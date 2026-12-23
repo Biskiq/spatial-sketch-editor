@@ -5,7 +5,11 @@
  * of one another. More batches or longer ones refine the same mean. The sample count is fixed
  * before any light is seen, so nothing here can stop on a lucky value.
  */
+import { tangentFrame } from '../emitters/sampling';
 import type { GatheredDeposit } from './production-u-store';
+import type { SurfaceShading } from '../optics/types';
+import { toLocal } from '../transport/context';
+import { matteRadiance, matteResponseOf } from './matte-response';
 import { leafPatchKeyOf, type ReceiverMesh } from './receiver-coverage';
 import {
 	gatherCell,
@@ -14,6 +18,7 @@ import {
 	prepareGatherCell,
 	type GatherSheets,
 	type GatherWork,
+	type DistantSource,
 	type GatheredSource,
 	type ReceiverGatherContext,
 } from './receiver-gather';
@@ -27,10 +32,16 @@ export const GATHER_BATCHES = 8;
 const SAMPLE_STEP = 32;
 
 export type GatheredField = {
+	readonly source: GatheredSource;
 	/** Samples every cell has taken. */
 	readonly samplesPerCell: number;
 	/** Mean basis irradiance, three values per cell. */
 	readonly density: Float64Array;
+	/**
+	 * Mean radiance that light has cells show along their normal, three values per cell. Only for
+	 * a source that eye paths sample themselves.
+	 */
+	readonly shown: Float64Array | null;
 	/** Light on all receivers together, and the covariance of that estimate. */
 	readonly flux: readonly [number, number, number];
 	readonly covariance: number[][] | null;
@@ -52,7 +63,15 @@ export type GatheredLight = {
 
 /** Bytes held for `sources` gathered sources on `cells` cells. */
 export const gatheredLightBytes = (cells: number, sources: number): number =>
-	sources * (cells * 3 + GATHER_BATCHES * 3) * 8;
+	sources * (cells * 6 + GATHER_BATCHES * 3) * 8;
+
+/**
+ * Whether eye paths sample this source at the points they see. A sun patch has an edge much
+ * sharper than a cell, and one sample of the sun is cheap and steady. The sky has neither: its
+ * light changes slowly, and one direction says little about it.
+ */
+export const isSampledWhereSeen = (source: GatheredSource): source is DistantSource =>
+	source.kind === 'distant';
 
 export function createGatheredLight(input: {
 	readonly ctx: ReceiverGatherContext;
@@ -63,6 +82,8 @@ export function createGatheredLight(input: {
 	readonly sources: readonly GatheredSource[];
 	/** Names the random streams of this run; runs with different seeds are independent. */
 	readonly seed: number;
+	readonly shadingByMaterialId: ReadonlyMap<string, SurfaceShading>;
+	/** Told every sample of light that stays with the cells. */
 	readonly onSample?: (deposit: GatheredDeposit) => void;
 }): GatheredLight {
 	const bindingByPatch = new Map(input.bindings.map((binding) => [binding.patchKey, binding]));
@@ -77,6 +98,7 @@ export function createGatheredLight(input: {
 				source,
 				index,
 				sums: new Float64Array(leaves.length * 3),
+				shown: isSampledWhereSeen(source) ? new Float64Array(leaves.length * 3) : null,
 				/** Light on all cells, summed over the samples of each batch. */
 				batchFlux: new Float64Array(GATHER_BATCHES * 3),
 				batchSamples: new Uint32Array(GATHER_BATCHES),
@@ -92,7 +114,7 @@ export function createGatheredLight(input: {
 		work,
 		*gatherSteps(sourceId, batches, samples) {
 			const entry = held.get(sourceId)!;
-			const { source, sums, batchFlux, batchSamples } = entry;
+			const { source, sums, shown, batchFlux, batchSamples } = entry;
 			const visit = entry.visits++;
 			let sinceYield = SAMPLE_STEP;
 			for (let i = 0; i < leaves.length; i++) {
@@ -100,12 +122,15 @@ export function createGatheredLight(input: {
 				const binding = bindingByPatch.get(leafPatchKeyOf(input.leafPatchKeys, leaf) ?? '');
 				if (!binding) continue;
 				const cell = prepareGatherCell(leaf, binding);
+				const shading = input.shadingByMaterialId.get(binding.material);
+				const response = shown && shading ? matteResponseOf(shading) : null;
+				const [t, u] = tangentFrame(cell.normal);
 				for (let b = 0; b < batches; b++) {
 					if (sinceYield >= SAMPLE_STEP) {
 						sinceYield = 0;
 						yield undefined;
 					}
-					sinceYield += samples;
+					const queries = work.queries;
 					const random = gatherStream(input.seed, i, entry.index * GATHER_BATCHES + b, visit);
 					gatherCell(
 						input.ctx,
@@ -122,15 +147,22 @@ export function createGatheredLight(input: {
 								sums[i * 3 + c]! += basis[c]!;
 								batchFlux[b * 3 + c]! += basis[c]! * leaf.coveredAreaM2;
 							}
-							input.onSample?.({
-								leafId: leaf.cellId,
-								sourceId,
-								payload,
-								incomingDirection,
-								shadingNormal: cell.normal,
-							});
+							if (!shown)
+								input.onSample?.({
+									leafId: leaf.cellId,
+									sourceId,
+									payload,
+									incomingDirection,
+									shadingNormal: cell.normal,
+								});
+							if (!shown || !response) return;
+							const wi = toLocal(incomingDirection, t, u, cell.normal);
+							const radiance = matteRadiance(response, payload, wi, [0, 0, 1]);
+							for (let c = 0; c < 3; c++) shown[i * 3 + c]! += radiance[c]!;
 						},
 					);
+					// A sample takes two ray queries at most, but a point behind a sheet draws the sun many times.
+					sinceYield += Math.max(samples, (work.queries - queries) / 2);
 				}
 			}
 			for (let b = 0; b < batches; b++) batchSamples[b]! += samples;
@@ -138,7 +170,7 @@ export function createGatheredLight(input: {
 		read(sourceId) {
 			const entry = held.get(sourceId);
 			if (!entry) return null;
-			const { sums, batchFlux, batchSamples } = entry;
+			const { sums, shown, batchFlux, batchSamples } = entry;
 			const samplesPerCell = batchSamples.reduce((sum, n) => sum + n, 0);
 			if (samplesPerCell === 0) return null;
 			const batches = batchSamples.filter((n) => n > 0).length;
@@ -157,7 +189,14 @@ export function createGatheredLight(input: {
 								return sum / (batches * (batches - 1));
 							}),
 						);
-			return { samplesPerCell, density: sums.map((v) => v / samplesPerCell), flux, covariance };
+			return {
+				source: entry.source,
+				samplesPerCell,
+				density: sums.map((v) => v / samplesPerCell),
+				shown: shown?.map((v) => v / samplesPerCell) ?? null,
+				flux,
+				covariance,
+			};
 		},
 	};
 }

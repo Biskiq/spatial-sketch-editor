@@ -34,7 +34,7 @@ import { SPECTRAL_BUNDLE_LANES, SpectralLanes } from './wavelength-lanes';
 const MAX_SHEETS = 32;
 const FAR = 1e4;
 
-type DistantSource = Extract<AdmittedForwardSource, { kind: 'distant' }>;
+export type DistantSource = Extract<AdmittedForwardSource, { kind: 'distant' }>;
 type SkySource = Extract<AdmittedForwardSource, { kind: 'sky' }>;
 /** A source part of whose light the receivers gather. */
 export type GatheredSource = DistantSource | SkySource;
@@ -431,8 +431,50 @@ function gatherEvenSky(
 	if (light.mean > 0) deposit(light, direction);
 }
 
+/**
+ * Draws at a point that a sheet stands between it and the source. A pane passes a ray or turns it
+ * back, and that choice is most of the noise.
+ */
+const AIMED_DRAWS = 8;
+/** Points this share beyond the edge of a sheet's light still count as behind it. */
+const AIMED_MARGIN = 1.2;
+
+/** The light of a distant source at one point. How often it draws depends on the point alone. */
+export function gatherAtPoint(
+	ctx: ReceiverGatherContext,
+	sheets: GatherSheets,
+	source: DistantSource,
+	point: GatherPoint,
+	lanes: () => SpectralLanes,
+	random: () => number,
+	work: GatherWork,
+	deposit: GatherDeposit,
+): void {
+	const towards = source.cone.direction;
+	for (const group of sheets.groups) {
+		const exit = dot(towards, group[0]!.normal);
+		const aimed =
+			Math.abs(exit) > 1e-9 &&
+			dot(towards, point.normal) > 0 &&
+			group.some((sheet) => crosses(sheet, point.position, towards, exit, AIMED_MARGIN));
+		const draws = aimed ? AIMED_DRAWS : 1;
+		const share = 1 / draws;
+		for (let draw = 0; draw < draws; draw++)
+			gatherFromSource(ctx, source, point, group, lanes, random, work, (light, direction) => {
+				light.scale([share, share, share]);
+				deposit(light, direction);
+			});
+	}
+}
+
 /** Whether the ray meets the rectangle; a hair too large, as the query decides. */
-function crosses(sheet: GatherSheet, at: Vec3, direction: Vec3, exit: number): boolean {
+function crosses(
+	sheet: GatherSheet,
+	at: Vec3,
+	direction: Vec3,
+	exit: number,
+	slack = 1 + 1e-6,
+): boolean {
 	const x = sheet.centre[0] - at[0];
 	const y = sheet.centre[1] - at[1];
 	const z = sheet.centre[2] - at[2];
@@ -440,7 +482,6 @@ function crosses(sheet: GatherSheet, at: Vec3, direction: Vec3, exit: number): b
 	const t = (x * n[0] + y * n[1] + z * n[2]) / exit;
 	if (!(t > 0)) return false;
 	const q: Vec3 = [t * direction[0] - x, t * direction[1] - y, t * direction[2] - z];
-	const slack = 1 + 1e-6;
 	return Math.abs(dot(q, u)) <= dot(u, u) * slack && Math.abs(dot(q, v)) <= dot(v, v) * slack;
 }
 
@@ -552,9 +593,12 @@ export function gatherCell(
 			if (cell.areaRatio !== 1) light.scale([cell.areaRatio, cell.areaRatio, cell.areaRatio]);
 			return light;
 		};
+		if (source.kind !== 'sky') {
+			gatherAtPoint(ctx, sheets, source, point, lanes, random, work, deposit);
+			continue;
+		}
 		for (const group of sheets.groups) {
 			gatherFromSource(ctx, source, point, group, lanes, random, work, deposit);
-			if (source.kind !== 'sky') continue;
 			const [a, b] = [spread(2, k), spread(3, k)];
 			for (const sheet of group)
 				gatherEvenSky(ctx, source, point, sheet, a, b, lanes, random, work, deposit);

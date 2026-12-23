@@ -18,7 +18,7 @@ import { queryOpticalScene } from '../optics/query';
 import type { OpticalHit } from '../optics/types';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from '../transport/broad-guide';
 import { newStats, type TraceContext } from '../transport/context';
-import { sampler } from '../transport/random';
+import { createPixelSampler } from '../transport/pixel-sampler';
 import { diffuseClosureScale } from '../transport/surface';
 import {
 	CAUSTIC_CLOSURE_EMITTER,
@@ -26,6 +26,7 @@ import {
 	type CausticClosure,
 	type EyeTransportInput,
 } from './eye-transport';
+import type { DaylightReader } from './received-daylight';
 
 /** Points of a patch whose own light is read: first of every patch, then of those that vary. */
 const READINGS = 16;
@@ -34,6 +35,8 @@ const MORE_READINGS = 64;
 const READING_ERROR = 0.05;
 /** Paths that start from each patch to find what the others send it. */
 const PATHS = 16;
+/** Patches are dealt out along a Z-curve in rows of this many. */
+const ROW = 256;
 const LIFT_M = 0.02;
 const SWEEPS = 64;
 const SETTLED = 1e-5;
@@ -41,7 +44,7 @@ const [READING_STREAM, MORE_STREAM, PATH_STREAM] = [0x57533847, 0x57533848, 0x57
 
 export type CausticSource = Pick<
 	EyeTransportInput,
-	'qProvider' | 'uStore' | 'uPointResolver' | 'uExpectedIdentity' | 'dispersiveReplay'
+	'qProvider' | 'uStore' | 'uPointResolver' | 'uExpectedIdentity' | 'dispersiveReplay' | 'daylight'
 >;
 
 export type SolvedCaustic = {
@@ -60,6 +63,8 @@ export function* solveCausticSteps(
 	context: TraceContext,
 	source: CausticSource,
 	targets: GuideTargets,
+	/** Gathered daylight as cell means, which are steadier over a patch than fresh samples. */
+	daylightMeans: DaylightReader | null = null,
 ): Generator<void, SolvedCaustic, void> {
 	const { count, areas, normals, targetOf } = targets;
 	const ctx: TraceContext = { ...context, guide: null, stats: newStats() };
@@ -73,6 +78,14 @@ export function* solveCausticSteps(
 			return [1, 1, 1];
 		},
 	};
+	const samplers = new Map<number, ReturnType<typeof createPixelSampler>>();
+	/** The paths of a patch are spread evenly, and so are those of its neighbours. */
+	const evenly = (stream: number, of: number) => {
+		const key = stream * 1024 + of;
+		let found = samplers.get(key);
+		if (!found) samplers.set(key, (found = createPixelSampler(stream, ROW, of)));
+		return found;
+	};
 	/** From the radiance a patch shows along its normal to its exitance. */
 	const factors = new Float64Array(count);
 	/**
@@ -80,8 +93,8 @@ export function* solveCausticSteps(
 	 * never land there, so what lies under it is no part of what the patch shows.
 	 */
 	const trace = (patch: number, stream: number, k: number, of: number, more: object) => {
-		const rng = sampler(stream, patch, k);
-		const y = targets.point(patch, (k + rng.next()) / of, rng.next(), rng.next());
+		const rng = evenly(stream, of)(patch, k);
+		const y = targets.point(patch, rng.next(), rng.next(), rng.next());
 		const [nx, ny, nz] = [normals[patch * 3]!, normals[patch * 3 + 1]!, normals[patch * 3 + 2]!];
 		const origin: Vec3 = [y[0] + LIFT_M * nx, y[1] + LIFT_M * ny, y[2] + LIFT_M * nz];
 		const direction: Vec3 = [-nx, -ny, -nz];
@@ -121,7 +134,10 @@ export function* solveCausticSteps(
 		let squares = 0;
 		const readings = (stream: number, of: number) => {
 			for (let k = 0; k < of; k++) {
-				const seen = trace(i, stream, k, of, { maxDepth: 1 });
+				const seen = trace(i, stream, k, of, {
+					maxDepth: 1,
+					daylight: daylightMeans ?? source.daylight,
+				});
 				if (!seen) continue;
 				for (let c = 0; c < 3; c++) sum[c]! += seen.radiance[c]!;
 				squares += luminance(seen.radiance) ** 2;

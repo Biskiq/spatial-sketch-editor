@@ -534,10 +534,11 @@ export function createTraceHost(
 					...(job.caustic?.uExpectedIdentity
 						? { uExpectedIdentity: job.caustic.uExpectedIdentity }
 						: {}),
+					...(g4Runtime.daylight ? { daylight: g4Runtime.daylight.sampler(scene) } : {}),
 					...(g4Runtime.dispersiveReplay ? { dispersiveReplay: g4Runtime.dispersiveReplay } : {}),
 				};
 				if (aim && g4Runtime && eyeSource && aim.caustic?.of !== g4Runtime.provider) {
-					const steps = solveCausticSteps(ctx, eyeSource, aim.targets);
+					const steps = solveCausticSteps(ctx, eyeSource, aim.targets, g4Runtime.daylight?.means);
 					let sliceStarted = performance.now();
 					let step = steps.next();
 					for (; !step.done; step = steps.next()) {

@@ -156,10 +156,26 @@ export function sourceValueReader(
 		field.cells[field.cellIds[row]!]?.perSource[sourceId]?.valuesBase[channel];
 }
 
-/** Most a packed field can hold: solved values, densities and radii per source, combined values and areas. */
-export function fieldBoundBytes(leaves: number, dimension: number, sources: number): number {
-	return 8 * leaves * (sources * (2 * dimension + 1) + dimension + 1);
+/**
+ * Most a packed field can hold: solved values, densities and radii per source, combined values and
+ * areas, and two values per channel for each source that eye paths sample where they see it.
+ */
+export function fieldBoundBytes(
+	leaves: number,
+	dimension: number,
+	sources: number,
+	sampledWhereSeen = 0,
+): number {
+	return (
+		8 * leaves * (sources * (2 * dimension + 1) + sampledWhereSeen * 2 * dimension + dimension + 1)
+	);
 }
+
+const daylightBytes = ({ daylight }: ReconstructedReceiverField): number =>
+	(daylight?.sources ?? []).reduce(
+		(sum, { irradiance, shown }) => sum + irradiance.byteLength + shown.byteLength,
+		0,
+	);
 
 /** Bytes of the numbers a field stores. */
 export function fieldValueBytes(field: ReconstructedReceiverField): number {
@@ -172,7 +188,7 @@ export function fieldValueBytes(field: ReconstructedReceiverField): number {
 				densities.values.byteLength +
 				densities.rows.byteLength +
 				radii.byteLength,
-			packed.combined.byteLength + packed.areas.byteLength,
+			packed.combined.byteLength + packed.areas.byteLength + daylightBytes(field),
 		);
 	let values = 0;
 	for (const id of field.cellIds) {

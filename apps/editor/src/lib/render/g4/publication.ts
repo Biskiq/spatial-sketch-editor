@@ -16,6 +16,12 @@
  * scheduler or capacity allowance.
  */
 import { portableField, restoreField, type PortableField } from './packed-field';
+import {
+	createDaylightMeans,
+	createDaylightSampler,
+	type DaylightReader,
+} from './received-daylight';
+import type { OpticalScene } from '../optics/scene';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
 import type { OpticalCapacity } from '../optics/capacity';
@@ -1012,6 +1018,13 @@ export function projectPublicationDisplayLinear(
 	};
 }
 
+export type CausticTraceDaylight = {
+	/** Gathered daylight at any point of the scene. */
+	readonly sampler: (scene: OpticalScene) => DaylightReader;
+	/** Its mean over the cell of a point. */
+	readonly means: DaylightReader;
+};
+
 /**
  * Rebuild the Stage 3b provider and U resolver from a plain trace payload
  * inside the optical worker. No second solver or operator is constructed.
@@ -1023,6 +1036,8 @@ export function buildCausticTraceRuntime(
 	readonly provider: CausticQProvider;
 	readonly uStore: UReceiverStore | null;
 	readonly uPointResolver: UReceiverHitResolver | null;
+	/** Present when receivers gathered daylight; eye paths then need it to see all light. */
+	readonly daylight?: CausticTraceDaylight;
 	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 } {
 	const reflectance = new Map<string, { rho: Rgb; labels?: readonly string[] }>();
@@ -1032,9 +1047,10 @@ export function buildCausticTraceRuntime(
 			...(entry.labels ? { labels: [...entry.labels] } : {}),
 		});
 	}
+	const field = restoreField(trace.field);
 	const provider = createCausticQProvider({
 		readback: trace.readback,
-		field: restoreField(trace.field),
+		field,
 		mesh: trace.mesh,
 		bindings: trace.bindings,
 		reflectance,
@@ -1045,12 +1061,22 @@ export function buildCausticTraceRuntime(
 		...(options?.isLive ? { isLive: options.isLive } : {}),
 	});
 	const uStore = trace.uStore ? createUReceiverStore(trace.uStore) : null;
+	const resolver =
+		uStore || field.daylight
+			? createV1UReceiverHitResolver({ mesh: trace.mesh, bindings: trace.bindings })
+			: null;
 	return {
 		provider,
 		uStore,
-		uPointResolver: uStore
-			? createV1UReceiverHitResolver({ mesh: trace.mesh, bindings: trace.bindings })
-			: null,
+		uPointResolver: uStore ? resolver : null,
+		...(field.daylight && resolver
+			? {
+					daylight: {
+						sampler: (scene: OpticalScene) => createDaylightSampler(field, scene)!,
+						means: createDaylightMeans(field, (hit) => resolver.resolve(hit)?.leafId ?? null)!,
+					},
+				}
+			: {}),
 		...(trace.dispersiveReplay ? { dispersiveReplay: trace.dispersiveReplay } : {}),
 	};
 }

@@ -14,7 +14,6 @@ import type { Vec3 } from '../atmosphere/types';
 import type { ReflectanceTable } from '../diffuse/types';
 import {
 	compareCodeUnits,
-	freezeContract,
 	issue,
 	isNonEmptyString,
 	isPlainObject,
@@ -31,6 +30,7 @@ import type { CausticWorldLabReadback } from './caustic-readback';
 import type { OpticalHit } from '../optics/types';
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
+import { daylightIrradiance } from './received-daylight';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 
 export const CAUSTIC_Q_PROVIDER_CONTRACT = 'g4-caustic-q-provider/v1' as const;
@@ -57,6 +57,8 @@ export type CausticQResult =
 			readonly ok: true;
 			readonly radiance: readonly [number, number, number];
 			readonly localExitance: readonly [number, number, number];
+			/** The part of `localExitance` that receivers gathered. */
+			readonly daylightExitance: readonly [number, number, number];
 			readonly bounceExitance: readonly [number, number, number];
 			readonly totalExitance: readonly [number, number, number];
 			readonly patchKey: string;
@@ -769,6 +771,8 @@ type BindingGroupIndex = {
 };
 
 type QProviderIndex = {
+	/** Gathered irradiance of a cell, when the field has any. */
+	readonly daylight?: ((cellId: string) => readonly [number, number, number] | null) | null;
 	readonly patchIndexByKey: ReadonlyMap<string, number>;
 	readonly bindings: BindingLookup;
 	readonly cells: CellLookup;
@@ -1117,6 +1121,7 @@ function buildQProviderIndex(config: CausticQProviderConfig): QProviderIndex {
 		patchIndexByKey,
 		bindings: buildBindingLookup(Array.isArray(config.bindings) ? config.bindings : []),
 		cells: buildCellLookup(config.mesh),
+		daylight: daylightIrradiance(config.field),
 	};
 }
 
@@ -1530,6 +1535,10 @@ function queryCausticQAtHitWithIndex(
 		rho[1] * fieldCell.combinedValues[1],
 		rho[2] * fieldCell.combinedValues[2],
 	];
+	const held = (index ? index.daylight : daylightIrradiance(field))?.(cell.cellId);
+	const daylightExitance: [number, number, number] = held
+		? [rho[0] * held[0], rho[1] * held[1], rho[2] * held[2]]
+		: [0, 0, 0];
 	const totalExitance: [number, number, number] = [
 		localExitance[0] + bounceExitance[0],
 		localExitance[1] + bounceExitance[1],
@@ -1575,6 +1584,7 @@ function queryCausticQAtHitWithIndex(
 		ok: true as const,
 		radiance: Object.freeze(radiance),
 		localExitance: Object.freeze(localExitance),
+		daylightExitance: Object.freeze(daylightExitance),
 		bounceExitance: Object.freeze(bounceExitance),
 		totalExitance: Object.freeze(totalExitance),
 		patchKey: match.binding.patchKey,

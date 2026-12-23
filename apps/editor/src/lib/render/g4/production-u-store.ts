@@ -17,14 +17,8 @@ import {
 	classifyProductionReceiverFamily,
 	productionReceiverDescriptor,
 } from './receiver-families';
-import {
-	resolveDiffuseKernel,
-	responseDescriptorKey,
-	supportsSeparableMoments,
-	type DiffuseKernel,
-	type Dir,
-} from './response-eval';
-import type { ResponseDescriptor } from './response-types';
+import { prepareResponse, type PreparedResponse } from './matte-response';
+import { responseDescriptorKey, type Dir } from './response-eval';
 import { hashString128 } from './measure-stage';
 import type { SurfaceShading } from '../optics/types';
 import { createUReceiverStore, type UReceiverStore } from './u-receiver';
@@ -38,10 +32,8 @@ import {
 	NODE_BAND,
 	SPECTRAL_BUNDLE_LANES,
 	WAVELENGTH_NODES,
-	nodeWavelength,
 	spectralBundlePower,
 	spectralBundleStride,
-	wavelengthTables,
 } from './wavelength-lanes';
 
 export type ProductionUSpectralMode = 'spectral-first' | 'rgb-control';
@@ -192,37 +184,6 @@ class RowPages<T extends RowValues> {
 	offset(row: number): number {
 		return (row % ROWS_PER_PAGE) * this.#stride;
 	}
-}
-
-/** One response, prepared so that a deposit costs one table lookup and one short sum. */
-type PreparedResponse = {
-	readonly descriptor: ResponseDescriptor;
-	readonly separable: boolean;
-	readonly kernel: DiffuseKernel;
-	/** Per term: `c(λ)·w_k(λ)` at each wavelength node, or the RGB factor. */
-	readonly terms: readonly Float64Array[];
-};
-
-function prepareResponse(
-	descriptor: ResponseDescriptor,
-	mode: ProductionUSpectralMode,
-): PreparedResponse {
-	const kernel = resolveDiffuseKernel(descriptor);
-	const { dual } = wavelengthTables();
-	return {
-		descriptor,
-		separable: supportsSeparableMoments(descriptor),
-		kernel,
-		terms: kernel.terms.map((term) => {
-			if (mode === 'rgb-control') return Float64Array.from(term.rgbFactor);
-			const values = new Float64Array(WAVELENGTH_NODES * 3);
-			for (let node = 0; node < WAVELENGTH_NODES; node++) {
-				const factor = term.spectralFactor(nodeWavelength(node));
-				for (let c = 0; c < 3; c++) values[node * 3 + c] = factor * dual[node * 3 + c]!;
-			}
-			return values;
-		}),
-	};
 }
 
 /**

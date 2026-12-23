@@ -52,7 +52,6 @@ import type { CausticModeSelection } from './caustic-modes';
 import type { ForwardSkyField, ForwardSourceCandidate } from './forward-source-admission';
 import { rehydrateSkyRadianceMap } from '../atmosphere/spectral/field';
 import type { SkyInput } from '../skylight/atlas';
-import type { Vec3 } from '../atmosphere/types';
 import {
 	deriveForwardProducerRecipe,
 	type ForwardTransportContext,
@@ -63,7 +62,8 @@ import type { ReceiverMesh } from './receiver-coverage';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import { packedCells, packedRadii, sparseRows, type PackedSource } from './packed-field';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
-import type { GatheredField } from './gathered-light';
+import { isSampledWhereSeen, type GatheredField } from './gathered-light';
+import type { FieldDaylight } from './received-daylight';
 import { createSamplingPlan, type SamplingPlan, type SpectralSamplingSpec } from './sampling-plan';
 import { createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
@@ -1129,8 +1129,10 @@ export type Ws6FieldInput = {
 	readonly broadSources?: ReadonlySet<string>;
 	/** What `ws6FieldOperatorSteps` returned, when the caller already ran it. */
 	readonly operators?: Ws6FieldOperators;
-	/** Light that receivers gathered, by source, as density per cell in the operator's order. */
-	readonly gathered?: ReadonlyMap<string, Pick<GatheredField, 'density'>>;
+	/** Light that receivers gathered, by source, with its cells in the operator's order. */
+	readonly gathered?: ReadonlyMap<string, GatheredField>;
+	/** What that light crossed on its way. */
+	readonly gatheredAir?: Pick<FieldDaylight, 'fog' | 'rectEmitters'>;
 };
 
 export type Ws6FieldResult =
@@ -1247,6 +1249,7 @@ export function* ws6ReconstructedFieldSteps(
 	let massDrift = 0;
 	const sourceReports: Record<string, ReconstructedReceiverField['sources'][string]> = {};
 	const packedSources: PackedSource[] = [];
+	const daylight: FieldDaylight['sources'][number][] = [];
 	let maxCollapsedFraction = 0;
 	let maxInheritedCountFraction = 0;
 	for (const sourceId of sourceIds) {
@@ -1316,6 +1319,32 @@ export function* ws6ReconstructedFieldSteps(
 				return fail('nonfinite-mass-drift', `WS6 mass drift is non-finite for ${sourceId}.`);
 			massDrift = Math.max(massDrift, relativeDrift);
 			for (let i = 0; i < cellCount; i++) values[i * dimension + channel] = lane.values[i]!;
+		}
+		const received = input.gathered?.get(sourceId);
+		if (received?.shown && isSampledWhereSeen(received.source)) {
+			// The operator is linear, so this is the gathered light's share of `values`.
+			const irradiance = new Float64Array(cellCount * dimension);
+			for (let channel = 0; channel < dimension; channel++) {
+				yield;
+				const share = yield* own.reconstructLaneSteps({
+					laneId: `${sourceId}:gathered:c${channel}`,
+					extensiveSums: cellIds.map(
+						(id, i) =>
+							received.density[i * dimension + channel]! *
+							leafById.get(id)!.coveredAreaM2 *
+							committedRoots,
+					),
+					committedRoots,
+					nonnegative: raw.channelSignedness[channel] !== true,
+				});
+				if (!share.ok)
+					return fail(
+						share.reason ?? 'lane-solve-failed',
+						`WS6 reconstruction failed for the gathered light of ${sourceId}.`,
+					);
+				for (let i = 0; i < cellCount; i++) irradiance[i * dimension + channel] = share.values[i]!;
+			}
+			daylight.push({ source: received.source, irradiance, shown: received.shown });
 		}
 		const totalFluxBase = new Array<number>(dimension).fill(0);
 		const totalFluxReconstructed = new Array<number>(dimension).fill(0);
@@ -1433,6 +1462,7 @@ export function* ws6ReconstructedFieldSteps(
 			hasNegativePublishedTotal,
 			maxInheritedCountFraction,
 		}),
+		...(daylight.length > 0 ? { daylight: { sources: daylight, ...input.gatheredAir } } : {}),
 	});
 	yield;
 	const scaling = yield* verifyReconstructedFieldScalingSteps(raw, field, {

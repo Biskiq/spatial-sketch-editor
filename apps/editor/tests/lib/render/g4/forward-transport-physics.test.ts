@@ -58,13 +58,14 @@ import { createBasisLayout } from '$lib/render/g4/units';
 import { fieldUnits, radiometricCoupledUnits, radiometricRgbUnits, rgbPlusPowerBasis } from './g4-fixtures';
 import { projection } from '$lib/render/transport/spectrum';
 import {
+	gatherAtPoint,
 	gatherCell,
 	gatherSheetsSteps,
 	gatherStream,
 	isGatheredSource,
 	newGatherWork,
 } from '$lib/render/g4/receiver-gather';
-import { projectSpectralBundle } from '$lib/render/g4/wavelength-lanes';
+import { SpectralLanes, projectSpectralBundle } from '$lib/render/g4/wavelength-lanes';
 
 const CEILINGS = { cpu: 512 * 1024 * 1024, gpu: 64 * 1024 * 1024 } as const;
 const budgetFor = (
@@ -1115,11 +1116,37 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 					);
 					return light * areas[id];
 				});
-				const [photons, gathered] = [stats(left), stats(batches)];
+				// Eye paths sample the sun at single points.
+				const points = Array.from({ length: source.kind === 'sky' ? 0 : 40_000 }, (_, i) => {
+					if (source.kind === 'sky') return 0;
+					const random = gatherStream(11, i, 1, 0);
+					const [u, v] = [random(), random()];
+					const [from, right, , up] = cell.corners;
+					const position = from.map(
+						(x, c) => x + u * (right[c]! - x) + v * (up[c]! - x),
+					) as [number, number, number];
+					let light = 0;
+					gatherAtPoint(
+						{ scene },
+						sheets,
+						source,
+						{ position, normal: [...cell.normal], positionError: 1e-7 },
+						() => new SpectralLanes(8, random()),
+						random,
+						newGatherWork(),
+						(lanes) => {
+							light += green({ payload: lanes.payload('basis', 'radiometric-extensive') });
+						},
+					);
+					return light * areas[id];
+				});
+				const photons = stats(left);
 				expect(photons.mean).toBeGreaterThan(0);
-				const error = Math.sqrt(photons.variance + gathered.variance);
-				expect(error / photons.mean).toBeLessThan(0.05);
-				expect(Math.abs(gathered.mean - photons.mean) / error).toBeLessThan(4);
+				for (const gathered of points.length ? [stats(batches), stats(points)] : [stats(batches)]) {
+					const error = Math.sqrt(photons.variance + gathered.variance);
+					expect(error / photons.mean).toBeLessThan(0.05);
+					expect(Math.abs(gathered.mean - photons.mean) / error).toBeLessThan(4);
+				}
 			}
 		}
 	}, 60_000);

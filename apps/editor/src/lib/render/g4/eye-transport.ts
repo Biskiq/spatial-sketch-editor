@@ -77,6 +77,7 @@ import type {
 	UReceiverStoreIdentity,
 } from './u-receiver-types';
 import { scatterForwardSheet } from './forward-scattering';
+import type { DaylightReader } from './received-daylight';
 import {
 	replayDispersiveEyeSuffix,
 	type CommonNodeSpectralField,
@@ -146,11 +147,22 @@ export type EyeTransportInput = {
 	readonly rouletteDepth?: number;
 	/** Where broad bounces find caustic light. Without it the lobe alone draws them. */
 	readonly guide?: BroadGuide | null;
+	/**
+	 * Daylight that receivers gathered, sampled where a path sees it. The cell means of the same
+	 * light are then left out. A field that holds such light must be read with this.
+	 */
+	readonly daylight?: DaylightReader | null;
 	/** Without it paths go on until roulette ends them. */
 	readonly closure?: CausticClosure | null;
 };
 
 export type EyeContributionOwner = 'retained-Q' | 'explicit-U';
+
+export type EyeContributionAuthority =
+	| 'stage-3a-local-q'
+	| 'g4-explicit-u'
+	| 'g4-gathered-daylight'
+	| 'g4-caustic-closure';
 
 export type EyeContributionTag = {
 	readonly kind: 'eye-path-contribution';
@@ -162,7 +174,7 @@ export type EyeContributionTag = {
 	readonly owner: EyeContributionOwner;
 	readonly term: 'Q' | 'U';
 	readonly responseClass: 'Q' | 'U';
-	readonly authority: 'stage-3a-local-q' | 'g4-explicit-u' | 'g4-caustic-closure';
+	readonly authority: EyeContributionAuthority;
 	readonly emitter: string;
 	readonly sourceId: string | null;
 	readonly eventIds: readonly string[];
@@ -267,7 +279,7 @@ type PendingContribution = {
 	readonly eyeOrder: number;
 	readonly owner: EyeContributionOwner;
 	readonly term: 'Q' | 'U';
-	readonly authority: 'stage-3a-local-q' | 'g4-explicit-u' | 'g4-caustic-closure';
+	readonly authority: EyeContributionAuthority;
 	readonly emitter: string;
 	readonly sourceId: string | null;
 	readonly eventIds: readonly string[];
@@ -394,7 +406,7 @@ function bandedContribution(
 ): { readonly throughput: Rgb; readonly rgb: Rgb } {
 	return {
 		throughput: [beta[0], beta[1], beta[2]],
-		rgb: [beta[0] * light[0], beta[0] * light[1], beta[0] * light[2]],
+		rgb: [beta[0] * light[0], beta[1] * light[1], beta[2] * light[2]],
 	};
 }
 
@@ -1251,13 +1263,18 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				stats.qQueries += 1;
 				qResult = qProvider.query(hit);
 				if (!qResult.ok) labels.add(`q-unavailable:${qResult.reason}`);
-				else if (input.closure) {
-					const [x, y, z] = qResult.localExitance;
+				else if (input.closure || input.daylight) {
+					const { localExitance, daylightExitance, bounceExitance } = qResult;
+					const local = rgbTuple(localExitance);
+					if (input.daylight) for (let c = 0; c < 3; c++) local[c]! -= daylightExitance[c]!;
+					const bounce = input.closure ? zeroRgb() : rgbTuple(bounceExitance);
+					const total: Rgb = [local[0] + bounce[0], local[1] + bounce[1], local[2] + bounce[2]];
 					qResult = {
 						...qResult,
-						radiance: [x / Math.PI, y / Math.PI, z / Math.PI],
-						bounceExitance: [0, 0, 0],
-						totalExitance: qResult.localExitance,
+						radiance: [total[0] / Math.PI, total[1] / Math.PI, total[2] / Math.PI],
+						localExitance: local,
+						bounceExitance: bounce,
+						totalExitance: total,
 					};
 				}
 			}
@@ -1283,6 +1300,31 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			if (route.kind === 'U' && route.explicitFallback) {
 				explicitUUsed = true;
 				labels.add('explicit-u-fallback');
+			}
+			if (input.daylight && hasDiffuse && route.kind !== 'gated-out') {
+				const seen = input.daylight.at(
+					{ hit, side, frame: [tx, bx, ns], wo: woL, shading, lambda: band.lambda },
+					() => sampler.next(),
+				);
+				const matte = familyName === 'lambert-uncoupled' ? 'Q' : 'U';
+				for (const { sourceId, radiance } of seen)
+					pendingContributions.push({
+						eyeOrder,
+						owner: matte === 'Q' ? 'retained-Q' : 'explicit-U',
+						term: matte,
+						authority: 'g4-gathered-daylight',
+						emitter: sourceId,
+						sourceId,
+						eventIds: [],
+						side: hit.side,
+						medium: state.stack[state.stack.length - 1]?.path ?? 'air',
+						response: radiance,
+						// The sampler has already projected a single wavelength.
+						...bandedContribution(state.beta, radiance),
+						labels: ['gathered-daylight'],
+						fallbackLabel: null,
+					});
+				if (seen.length > 0) labels.add('gathered-daylight');
 			}
 			const lobe = lobes(shading, woL, !hasDiffuse && familyName !== null);
 			const share = input.guide ? AIMED_SHARE * broadShare(lobe) : 0;

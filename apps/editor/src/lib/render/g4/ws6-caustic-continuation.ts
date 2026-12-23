@@ -196,9 +196,11 @@ import {
 	GATHER_BATCHES,
 	createGatheredLight,
 	gatheredLightBytes,
+	isSampledWhereSeen,
 	type GatheredField,
 	type GatheredLight,
 } from './gathered-light';
+import type { FieldDaylight } from './received-daylight';
 import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
 import { hashString128 } from './measure-stage';
 import { relightUReceiverStore } from './u-receiver';
@@ -629,6 +631,8 @@ async function runProductionSession(
 	/** Flat rough sheets whose daylight the receivers gather, and that light. */
 	let gatherSheets: GatherSheets | null = null;
 	let gatheredLight: GatheredLight | null = null;
+	/** What the gathered light crosses in the air. */
+	let gatheredAir: Pick<FieldDaylight, 'fog' | 'rectEmitters'> = {};
 	/** Charges the U rows to this session's lease as they grow. */
 	let reserveU: ((bytes: number) => boolean) | null = null;
 	/** Charge the store for this many lit entries; false when they do not fit. */
@@ -1414,7 +1418,12 @@ async function runProductionSession(
 			const exactFieldBytes =
 				relightMode || kind === 'allocate'
 					? 0
-					: fieldBoundBytes(leaves.length, laneCount, admitted.length);
+					: fieldBoundBytes(
+							leaves.length,
+							laneCount,
+							admitted.length,
+							gatheredSources.filter(isSampledWhereSeen).length,
+						);
 			const exactAuxiliary = exactFieldBytes;
 			const exactPeak = relightMode
 				? exactAuxiliary
@@ -2261,13 +2270,13 @@ async function runProductionSession(
 				orderedPrefix: true,
 				replayOrderedBlock,
 			});
+			const shadingByMaterialId = new Map<string, SurfaceShading>();
+			for (const occurrence of scene.occurrences.values())
+				for (const material of occurrence.materials) {
+					const surface = material?.drawableId ? shading.get(material.drawableId) : undefined;
+					if (surface) shadingByMaterialId.set(material!.id, surface);
+				}
 			if (uTransport) {
-				const shadingByMaterialId = new Map<string, SurfaceShading>();
-				for (const occurrence of scene.occurrences.values())
-					for (const material of occurrence.materials) {
-						const surface = material?.drawableId ? shading.get(material.drawableId) : undefined;
-						if (surface) shadingByMaterialId.set(material!.id, surface);
-					}
 				const collecting = createProductionUCollectorSteps({
 					mesh: activeMesh,
 					bindings: activePatchBindings,
@@ -2292,18 +2301,19 @@ async function runProductionSession(
 			}
 			if (gatherSheets) {
 				const collector = uCollector?.active ? uCollector : null;
+				gatheredAir = {
+					...(rectEmitters.length ? { rectEmitters } : {}),
+					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+				};
 				gatheredLight = createGatheredLight({
-					ctx: {
-						scene,
-						...(rectEmitters.length ? { rectEmitters } : {}),
-						...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-					},
+					ctx: { scene, ...gatheredAir },
 					mesh: activeMesh,
 					bindings: activePatchBindings,
 					leafPatchKeys: activeLeafPatchKeys,
 					sheets: gatherSheets,
 					sources: gatheredSources,
 					seed: Number.parseInt(hashString128(`g4-gather/v1:${designEpoch}`).slice(0, 8), 16),
+					shadingByMaterialId,
 					...(collector ? { onSample: (deposit) => collector.collectGathered(deposit) } : {}),
 				});
 				labels.add('receiver-gathered-daylight');
@@ -2668,6 +2678,7 @@ async function runProductionSession(
 						operators: pooled.operators,
 						broadSources,
 						gathered,
+						gatheredAir,
 					}),
 					sliceClock,
 					halted,

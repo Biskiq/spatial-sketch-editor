@@ -166,6 +166,7 @@ export type RetainedRelightEntry = {
 		readonly collapsedHistoryFraction: number;
 		readonly omittedMassBound: number;
 		readonly diagnostics: ReconstructedReceiverField['diagnostics'];
+		readonly daylight?: ReconstructedReceiverField['daylight'];
 	};
 	readonly baseSourceSummaries: Readonly<
 		Record<
@@ -945,6 +946,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 					hasNegativePublishedTotal: diagnostics.hasNegativePublishedTotal,
 					maxInheritedCountFraction: diagnostics.maxInheritedCountFraction,
 				}),
+				...(field.daylight ? { daylight: field.daylight } : {}),
 			} as const;
 
 			const retainedGraph = {
@@ -1249,6 +1251,7 @@ export async function recombineRetainedField(
 				template.diagnostics.hasNegativePublishedTotal || minCombinedValue < 0,
 			maxInheritedCountFraction: template.diagnostics.maxInheritedCountFraction,
 		}),
+		...(template.daylight ? { daylight: template.daylight } : {}),
 	}) as ReconstructedReceiverField;
 	return { ok: true, field, minCombinedValue };
 }

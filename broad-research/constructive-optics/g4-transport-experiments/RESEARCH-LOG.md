@@ -220,6 +220,68 @@ agrees with one-wavelength paths, and the squared error is less than half of the
 their own faults: smoothed normals on a three-sided prism, and an order check along the prism's axis, where
 the direction does not change.
 
+## 10. Bounces aimed at bright patches, then solved once · `cac474933`, `a9983985c`, `a7519322b`
+
+Pictures pending. Errors below are at 96 × 60 against independent path-traced references.
+
+- **Guide.** Half of the broad bounces aim at the bright patches of the solved room. It lowers noise
+  per sample, but at equal time it first lost, because preparing the aim cost more than it saved.
+- **Closure.** The caustic light of every patch is solved once (16 paths a patch), and eye paths end
+  on it after their first broad bounce. A first version came out too dark: it counted points of a
+  patch that something covers. Those are now left out.
+- **Even samples.** All pixels share one scrambled Sobol sequence along a Z-curve.
+
+| 16 samples a pixel | before (64 needed) | now |
+| --- | --- | --- |
+| gallery, relative error | 0.322 | 0.135 |
+| west, relative error | – | 0.069 |
+
+The solve is tested in a closed glowing room, where the answer is `own / (1 - reflectance)`: it is
+within 1.2 %. In the gallery, five random seeds of the solve put the light 0.9 % below to 2.3 %
+above the reference. That error is noise, but it stays fixed in a picture.
+
+## 11. The sun sampled where it is seen
+
+A sun patch showed as a staircase, because a cell holds one mean. Eye paths now sample the sun at
+the point they see, and the cell mean is taken out of the stored light.
+
+- **Rejected: sky and sun together.** One sky sample has 1.5 times its light as noise. At 16 samples
+  the gallery went from 0.135 to 0.273 and west from 0.069 to 0.202. The sky stays in the cells.
+- **Sun only.** One draw has 0.48 of the light as noise, since a pane passes a ray or turns it back.
+  Eight draws, only where a pane stands before the sun, give 0.19 for 3.7 µs. Eight draws everywhere
+  cost 24 µs.
+- **Found on the way.** The gallery came out 4.4 % bright. The cell means of the sun were noisy at
+  the first publication (3.4 % over all walls), and the closure fixed that noise in place. The cells
+  now also draw eight times behind a pane.
+- With steady means: gallery 0.133, west 0.098 at 16 samples. West lost against entry 10; the two
+  runs have different references, so the size of that loss is not settled.
+- Ordinary light is bit for bit the same with G4 on and off in both views (1, 4 and 8 samples).
+
+## 12. pmndrs/denoiser and pmndrs/upscaler
+
+Tested outside the product: denoiser 2.3.0 with the Open Image Denoise weights, upscaler 0.6.2.
+240 × 150 pixels, two views, two or three seeds, references of 256 samples a pixel split in halves
+so that their own noise drops out. Relative error over all pixels:
+
+| | gallery 4 | gallery 8 | gallery 16 | west 4 | west 8 | west 16 |
+| --- | --- | --- | --- | --- | --- | --- |
+| raw | 0.539 | 0.364 | 0.275 | 0.593 | 0.418 | 0.241 |
+| our bounce filter | 0.230 | 0.148 | 0.106 | 0.428 | 0.111 | 0.064 |
+| denoiser alone | 0.151 | 0.114 | 0.085 | 0.097 | 0.078 | 0.061 |
+| our filter, then denoiser | 0.161 | 0.118 | 0.094 | 0.080 | 0.077 | 0.049 |
+
+- The denoiser reaches with 8 samples about what our filter needs 14 to 16 for. Glass, gold and sun
+  patches keep their detail. It darkens the picture by 0.3 to 1.2 %, so it may only shape the display
+  and never a qualified number.
+- What our filter leaves over at edges is directly seen light, which it does not touch.
+- Cost on the M2 at 480 × 300, after a first run of 70 to 200 ms: small network 16 ms and 42 MB,
+  base 31 ms and 52 MB, large 74 ms and 69 MB. Buffers only, of a 96 MB budget.
+- **Upscaler rejected.** A clean picture at half size, scaled up, is off by 0.40 (gallery) and 0.50
+  (west); plain interpolation gives 0.49 in the gallery. Tracing costs by the sample, so fewer
+  pixels save nothing by themselves. For a still camera its temporal part averages shifted frames,
+  which our samples already do.
+- Using the denoiser in the product adds a dependency, which is the owner's decision.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

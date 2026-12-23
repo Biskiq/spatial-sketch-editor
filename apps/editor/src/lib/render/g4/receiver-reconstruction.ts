@@ -24,6 +24,7 @@ import {
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
 import type { RawMeasureReader, ScopedFunctional, ScopedRawReadResult } from './measure-types';
 import { resolveGain } from './units';
+import type { FieldDaylight } from './received-daylight';
 
 export type FiniteVolumeCellInput = {
 	readonly cellId: string;
@@ -2283,6 +2284,8 @@ export type ReconstructedReceiverField = {
 		readonly hasNegativePublishedTotal: boolean;
 		readonly maxInheritedCountFraction: number;
 	};
+	/** The part of the values that receivers gathered, when any did. */
+	readonly daylight?: FieldDaylight;
 };
 
 export type DeferredReconstructionResult =
