@@ -170,6 +170,8 @@
 		"matched-on.g4.qualifies-owned",
 		"matched-on.g4.no-provisional-or-refused",
 		"matched-on.g4.coverage",
+		"matched-on.same-view",
+		"matched-on.ordinary-equivalent",
 		"matched-on.linear-adds-radiance",
 		"matched-on.linear-finite-non-zero"
 	],

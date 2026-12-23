@@ -872,9 +872,16 @@ const fullToggle = {
 	},
 };
 
+/** Weight error, and share of unexplained light, allowed in the matched comparison. */
+const MATCHED_TOLERANCE = 0.01;
+
 /**
- * Matched G4 ON qualified product and positive radiance over G4 OFF. Owned by
- * WS8 as a merge-blocking obligation on the same terms as the full-scene witness.
+ * Matched G4 ON qualified product, composed once over the same ordinary light as G4 OFF. Owned
+ * by WS8 as a merge-blocking obligation on the same terms as the full-scene witness.
+ *
+ * Mean picture luminance, on against off, cannot decide this: off shows raster light that the
+ * traced pass blocks. `matched-composition.ts` compares ordinary light with ordinary light and
+ * then accounts for the displayed picture channel by channel.
  */
 const matchedOnQualification = {
 	id: 'ws6.matched-g4-on-qualification',
@@ -885,13 +892,45 @@ const matchedOnQualification = {
 	phases: ['caustic-toggle-full'],
 	evaluate(o, gate) {
 		const matched = () => need(o.row?.g4Matched, 'matched captures were not collected');
+		const composed = () => {
+			const c = need(matched().composition, 'matched pictures were not compared');
+			need(c.ordinary && c.composition, c.reason ?? 'matched pictures were not compared');
+			return c;
+		};
+		const near = (value, target) => Math.abs(value - target) <= MATCHED_TOLERANCE;
 		g4ProductGates(gate, 'matched-on.g4', 'matched G4 ON Stage', () => matched().on?.g3?.stage?.g4 ?? null, true);
-		gate('matched-on.linear-adds-radiance', () => {
-			const off = matched().off?.linear?.stage?.meanLuminance ?? Number.NaN;
-			const on = matched().on?.linear?.stage?.meanLuminance ?? Number.NaN;
+		gate('matched-on.same-view', () => {
+			const { off, on } = matched();
+			const a = need(off?.linear?.stage?.camera, 'matched OFF camera absent');
+			const b = need(on?.linear?.stage?.camera, 'matched ON camera absent');
+			const passes = [off?.g3?.stage, on?.g3?.stage];
+			const same =
+				JSON.stringify(a) === JSON.stringify(b) &&
+				off.info?.sourceContentId === on.info?.sourceContentId &&
+				passes.every((pass) => pass?.available && pass.final && pass.epochCurrent) &&
+				passes[0].epoch === passes[1].epoch &&
+				passes[0].spp === passes[1].spp &&
+				passes[0].g4 === null &&
+				passes[1].g4 !== null;
+			return [same, 'G4 OFF and ON are final passes of one scene, camera and epoch, and only ON carries G4'];
+		});
+		gate('matched-on.ordinary-equivalent', () => {
+			const { pixels, offMean, onMean, relativeL1 } = composed().ordinary;
 			return [
-				Number.isFinite(off) && Number.isFinite(on) && on > off,
-				`matched G4 ON Stage linear capture adds positive radiance over G4 OFF (${off} -> ${on})`,
+				pixels > 0 && relativeL1 <= MATCHED_TOLERANCE,
+				`ordinary light with G4 ON equals the G4 OFF pass on the ${pixels} pixels both own (${offMean} -> ${onMean}, L1 ${relativeL1})`,
+			];
+		});
+		gate('matched-on.linear-adds-radiance', () => {
+			const { weights, relativeL1, meanOrdinary, meanAttributable, meanDisplayed } = composed().composition;
+			return [
+				weights !== null &&
+					near(weights.ordinary, 1) &&
+					near(weights.retainedQ, 1) &&
+					near(weights.explicitU, 1) &&
+					relativeL1 <= MATCHED_TOLERANCE &&
+					meanAttributable > 0,
+				`the displayed picture holds ordinary, retained Q and explicit U light once each (weights ${JSON.stringify(weights)}, L1 ${relativeL1}; ordinary ${meanOrdinary} + G4 ${meanAttributable} = ${meanDisplayed})`,
 			];
 		});
 		gate('matched-on.linear-finite-non-zero', () => {

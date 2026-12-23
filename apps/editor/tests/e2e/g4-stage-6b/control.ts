@@ -8,6 +8,12 @@
  * control) and `__biskiqCanvasHosts` (host lifecycle). Nothing here changes a
  * production code path.
  */
+import {
+	matchComposition,
+	type DisplayedPlane,
+	type MatchedComposition,
+	type PassPlanes,
+} from './matched-composition';
 
 type Vec3 = [number, number, number];
 
@@ -21,7 +27,7 @@ type WorldQualification = {
 	startTelemetry(limit?: number): unknown;
 	stopTelemetry(): void;
 	telemetry(): unknown;
-	g3Readback(samples?: readonly { name: string; position: Vec3 }[], pixels?: readonly (readonly [number, number])[]): Record<string, unknown> | null;
+	g3Readback(samples?: readonly { name: string; position: Vec3 }[], pixels?: readonly (readonly [number, number])[], withPlanes?: boolean): Record<string, unknown> | null;
 };
 
 type CanvasQualification = {
@@ -85,7 +91,7 @@ type QualWindow = Window & {
 	__biskiqCanvasView?: (surface: string, next?: { position: Vec3; target: Vec3; fov?: number; projection?: readonly number[] }) => unknown;
 	__biskiqCanvasCapture?: (
 		surface: string,
-		options?: { mode?: 'graded' | 'linear'; points?: readonly Vec3[] },
+		options?: { mode?: 'graded' | 'linear'; points?: readonly Vec3[]; rgba?: boolean },
 	) => Promise<Record<string, unknown> | null>;
 	g4Exhibition?: {
 		load(options?: Record<string, unknown>): Promise<unknown>;
@@ -962,4 +968,29 @@ export function armWs8DispersiveReplay(): Record<string, unknown> {
 /** DEV qualification control: clear the explicit replay payload. */
 export function clearWs8DispersiveReplay(): Record<string, unknown> {
 	return setDispersiveReplay(null);
+}
+
+const matchedStage: { off: PassPlanes | null; on: PassPlanes | null; displayed: DisplayedPlane | null } =
+	{ off: null, on: null, displayed: null };
+
+/** Keep the Stage's settled pass, and with caustics on also its displayed linear picture. */
+export async function keepMatchedStage(side: 'off' | 'on'): Promise<boolean> {
+	const read = world('stage')?.g3Readback([], [], true) as { planes?: PassPlanes } | null | undefined;
+	matchedStage[side] = read?.planes ?? null;
+	if (side === 'off') return matchedStage.off !== null;
+	const picture = (await w().__biskiqCanvasCapture?.('stage', { mode: 'linear', rgba: true })) as
+		| { ok?: boolean; width: number; height: number; rgba?: Float32Array }
+		| null
+		| undefined;
+	matchedStage.displayed = picture?.ok && picture.rgba
+		? { width: picture.width, height: picture.height, rgba: picture.rgba }
+		: null;
+	return matchedStage.on !== null && matchedStage.displayed !== null;
+}
+
+/** Compare the two kept passes and let them go. */
+export function compareMatchedStage(): MatchedComposition {
+	const { off, on, displayed } = matchedStage;
+	Object.assign(matchedStage, { off: null, on: null, displayed: null });
+	return matchComposition(off, on, displayed);
 }

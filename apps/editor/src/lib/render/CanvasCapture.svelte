@@ -61,6 +61,8 @@
 					readonly direction: readonly [number, number, number];
 				};
 				readonly points: readonly LinearCapturePointSample[];
+				/** The picture itself, row 0 at the top, when asked for. */
+				readonly rgba?: Float32Array;
 		  }
 		| { readonly ok: false; readonly reason: string };
 
@@ -96,6 +98,8 @@
 	export type CanvasCaptureOptions = {
 		readonly mode?: 'graded' | 'linear';
 		readonly points?: readonly CanvasCapturePoint[];
+		/** Linear mode: also hand over every pixel, for a comparison inside the page. */
+		readonly rgba?: boolean;
 	};
 
 	type Capture = (options?: CanvasCaptureOptions) => Promise<CanvasCaptureResult | LinearCaptureResult | null>;
@@ -530,6 +534,7 @@
 			dataUrl: canvas.toDataURL('image/png'),
 			camera: { position: view.position, direction: view.direction },
 			points,
+			...(options?.rgba ? { rgba: pixels } : {}),
 		};
 	}
 

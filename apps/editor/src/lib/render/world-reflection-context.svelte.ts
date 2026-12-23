@@ -1227,6 +1227,8 @@ export function provideWorldReflections(
 		function g3Readback(
 			samples: readonly G3ReadbackSample[] = [],
 			pixels: readonly (readonly [number, number])[] = [],
+			/** Also hand over the pass's own arrays, for a comparison inside the page. */
+			withPlanes = false,
 		): unknown {
 			if (lastG3Pass === null)
 				return {
@@ -1435,6 +1437,9 @@ export function provideWorldReflections(
 				samples: projectedSamples,
 				pixels: rawPixels,
 				images,
+				...(withPlanes
+					? { planes: { width, height, radiance, channels: pass.g4?.channels ?? null } }
+					: {}),
 			};
 		}
 

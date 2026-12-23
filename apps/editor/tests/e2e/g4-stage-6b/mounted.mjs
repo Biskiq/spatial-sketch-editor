@@ -1440,6 +1440,7 @@ try {
 				};
 				await setPhase('collect-g4off');
 				const g4off = await collect(page, backend, 'g4off');
+				await page.evaluate(() => window.g4Control.keepMatchedStage('off'));
 				const startsBeforeOn = await page.evaluate(
 					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
 				);
@@ -1456,6 +1457,8 @@ try {
 				row.fullCausticToggle.onOutcome = await waitCausticOutcome(page, SETTLE_MS, startsBeforeOn);
 				await setPhase('collect-g4on');
 				const g4on = await collect(page, backend, 'g4on');
+				await page.evaluate(() => window.g4Control.keepMatchedStage('on'));
+				const composition = await page.evaluate(() => window.g4Control.compareMatchedStage());
 				const matchedSummary = (captured) => ({
 					info: captured.report.info,
 					snapshots: {
@@ -1472,7 +1475,7 @@ try {
 					},
 					images: captured.images.map((image) => image.fileName),
 				});
-				row.g4Matched = { off: matchedSummary(g4off), on: matchedSummary(g4on) };
+				row.g4Matched = { off: matchedSummary(g4off), on: matchedSummary(g4on), composition };
 				for (const image of [...g4off.images, ...g4on.images]) {
 					if (!/^(g4off|g4on)-stage-graded$/.test(image.key) && !/^(g4off|g4on)-stage-g3-radiance$/.test(image.key)) continue;
 					contactCellsByBackend[backend] ??= [];
