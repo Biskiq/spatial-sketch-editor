@@ -1,10 +1,12 @@
 /**
  * G4 Stage 6b WS8 · coupled wavelengths on one forward path.
  *
- * A path carries `N` wavelengths, one per equal stratum of 380–780 nm, spaced
- * exactly one stratum apart from a single uniform draw. Each is marginally
- * uniform over its stratum, so the mean of the lanes over the joint PDF is an
- * unbiased estimate of the wavelength integral. Everything on a path except the
+ * Wavelengths are the 800 midpoints, 0.5 nm apart, on which the dual projection is
+ * defined. Over them an RGB spectrum projects back to itself to rounding error, and
+ * every basis value comes from a table. A path carries `N` of them, one per equal
+ * stratum of 380–780 nm and exactly one stratum apart, from a single uniform draw.
+ * Each is uniform over its stratum, so the mean of the lanes over the PDF `1/400 nm`
+ * is an unbiased estimate of the wavelength sum. Everything on a path except the
  * index of a dispersive solid is independent of wavelength once discrete choices
  * use the RGB working weights, so all lanes share one path.
  *
@@ -14,7 +16,7 @@
  * At the first dispersive solid the lanes would part. The path keeps the hero
  * only, at `N` times its share of the mean. The hero is uniform over the lanes and
  * independent of every earlier choice, so the estimate stays unbiased; its
- * wavelength is `min + u·(max − min)`, exactly the single-wavelength law.
+ * wavelength follows exactly the single-wavelength law.
  */
 import type { Rgb } from '../diffuse/types';
 import type { SolidMedium } from '../optics/types';
@@ -22,8 +24,8 @@ import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_PDF, basis, projection } from '../
 import {
 	isNonEmptyString,
 	isNonNegativeFinite,
+	isNonNegativeInteger,
 	isPositiveInteger,
-	isFiniteNumber,
 	issue,
 	type ValidationIssue,
 } from './contract';
@@ -31,6 +33,32 @@ import type { SpectralMeasureTag } from './incident-quantity';
 
 /** Lanes per production path. */
 export const SPECTRAL_BUNDLE_LANES = 8;
+
+/** Wavelength nodes: the midpoints the dual projection integrates over. */
+export const WAVELENGTH_NODES = 800;
+const NODE_NM = (LAMBDA_MAX_NM - LAMBDA_MIN_NM) / WAVELENGTH_NODES;
+export const nodeWavelength = (node: number): number => LAMBDA_MIN_NM + (node + 0.5) * NODE_NM;
+
+let tables: {
+	readonly basis: Float64Array;
+	readonly dual: Float64Array;
+} | null = null;
+/** `basis(λ)` and `projection(λ)` at every node, three values each. */
+export function wavelengthTables(): {
+	readonly basis: Float64Array;
+	readonly dual: Float64Array;
+} {
+	if (tables) return tables;
+	const built = {
+		basis: new Float64Array(WAVELENGTH_NODES * 3),
+		dual: new Float64Array(WAVELENGTH_NODES * 3),
+	};
+	for (let node = 0; node < WAVELENGTH_NODES; node++) {
+		built.basis.set(basis(nodeWavelength(node)), node * 3);
+		built.dual.set(projection(nodeWavelength(node)), node * 3);
+	}
+	return (tables = built);
+}
 
 /** The wavelength law a plan declares for bundled paths. */
 export type SpectralBundleSpec = {
@@ -47,8 +75,8 @@ export type SpectralBundlePayload = {
 	readonly measureTag: SpectralMeasureTag;
 	/** Strata the path was launched with. */
 	readonly laneCount: number;
-	readonly firstWavelengthNm: number;
-	readonly spacingNm: number;
+	/** Node of the first weight; the others follow one stratum apart. */
+	readonly firstNode: number;
 	/** `laneCount` weights, or the hero's alone after a dispersive solid. */
 	readonly weights: readonly number[];
 };
@@ -70,9 +98,13 @@ export function validateSpectralBundleSpec(
 		issues.push(
 			issue(path, 'invalid-wavelength-range', 'A wavelength bundle covers the whole 380–780 nm.'),
 		);
-	if (!isPositiveInteger(value.laneCount) || value.laneCount > 64)
+	if (!isPositiveInteger(value.laneCount) || WAVELENGTH_NODES % value.laneCount !== 0)
 		issues.push(
-			issue(`${path}.laneCount`, 'invalid-lane-count', 'A wavelength bundle holds 1–64 lanes.'),
+			issue(
+				`${path}.laneCount`,
+				'invalid-lane-count',
+				'The lane count must divide the 800 wavelength nodes.',
+			),
 		);
 }
 
@@ -91,9 +123,9 @@ export function validateSpectralBundlePayload(
 		value.measureTag !== 'relative-extensive'
 	)
 		add('.measureTag', 'invalid-measure-tag', 'measureTag must be an extensive measure.');
-	const { laneCount, firstWavelengthNm: first, spacingNm: spacing, weights } = value;
-	if (!isPositiveInteger(laneCount)) {
-		add('.laneCount', 'invalid-lane-count', 'A wavelength bundle holds at least one lane.');
+	const { laneCount, firstNode, weights } = value;
+	if (!isPositiveInteger(laneCount) || WAVELENGTH_NODES % laneCount !== 0) {
+		add('.laneCount', 'invalid-lane-count', 'The lane count must divide the 800 wavelength nodes.');
 		return;
 	}
 	if (!Array.isArray(weights) || (weights.length !== laneCount && weights.length !== 1)) {
@@ -102,17 +134,14 @@ export function validateSpectralBundlePayload(
 	}
 	if (!weights.every(isNonNegativeFinite))
 		add('.weights', 'invalid-extensive-weight', 'Lane weights must be finite and nonnegative.');
-	const stratum = (LAMBDA_MAX_NM - LAMBDA_MIN_NM) / laneCount;
-	const whole = weights.length === laneCount;
-	if (spacing !== (whole ? stratum : 0))
-		add('.spacingNm', 'invalid-lane-spacing', 'Lanes lie exactly one stratum apart.');
-	if (
-		!isFiniteNumber(first) ||
-		first < LAMBDA_MIN_NM ||
-		first > (whole ? LAMBDA_MIN_NM + stratum : LAMBDA_MAX_NM)
-	)
-		add('.firstWavelengthNm', 'wavelength-outside-stratum-range', 'Lane 0 lies outside its stratum.');
+	const nodes = weights.length === laneCount ? WAVELENGTH_NODES / laneCount : WAVELENGTH_NODES;
+	if (!isNonNegativeInteger(firstNode) || firstNode >= nodes)
+		add('.firstNode', 'wavelength-outside-stratum-range', 'Lane 0 lies outside its stratum.');
 }
+
+/** Node step between consecutive weights. */
+export const spectralBundleStride = (payload: SpectralBundlePayload): number =>
+	WAVELENGTH_NODES / payload.laneCount;
 
 /** Total extensive power of one bundled deposit. */
 export function spectralBundlePower(payload: SpectralBundlePayload): number {
@@ -122,11 +151,13 @@ export function spectralBundlePower(payload: SpectralBundlePayload): number {
 }
 
 /** The lanes of one bundled deposit as wavelength and extensive weight. */
-export function spectralBundleLanes(
-	payload: SpectralBundlePayload,
-): readonly { readonly wavelengthNm: number; readonly extensiveWeight: number }[] {
+export function spectralBundleLanes(payload: SpectralBundlePayload): readonly {
+	readonly wavelengthNm: number;
+	readonly extensiveWeight: number;
+}[] {
+	const stride = spectralBundleStride(payload);
 	return payload.weights.map((extensiveWeight, j) => ({
-		wavelengthNm: payload.firstWavelengthNm + j * payload.spacingNm,
+		wavelengthNm: nodeWavelength(payload.firstNode + j * stride),
 		extensiveWeight,
 	}));
 }
@@ -134,13 +165,13 @@ export function spectralBundleLanes(
 /** Signed Rec.709 projection of one bundled deposit; negative lanes are kept. */
 export function projectSpectralBundle(payload: SpectralBundlePayload): Rgb {
 	const out: Rgb = [0, 0, 0];
-	for (let j = 0; j < payload.weights.length; j++) {
+	const { dual } = wavelengthTables();
+	const stride = spectralBundleStride(payload) * 3;
+	for (let j = 0, at = payload.firstNode * 3; j < payload.weights.length; j++, at += stride) {
 		const weight = payload.weights[j]!;
-		if (weight === 0) continue;
-		const dual = projection(payload.firstWavelengthNm + j * payload.spacingNm);
-		out[0] += weight * dual[0];
-		out[1] += weight * dual[1];
-		out[2] += weight * dual[2];
+		out[0] += weight * dual[at]!;
+		out[1] += weight * dual[at + 1]!;
+		out[2] += weight * dual[at + 2]!;
 	}
 	return out;
 }
@@ -152,23 +183,20 @@ const dispersive = (medium: SolidMedium): boolean =>
 export class SpectralLanes {
 	readonly laneCount: number;
 	readonly heroNm: number;
-	readonly #hero: number;
-	#firstNm: number;
-	#spacingNm: number;
+	readonly #heroNode: number;
+	readonly #basis = wavelengthTables().basis;
+	#node: number;
+	readonly #stride: number;
 	#weights: number[];
-	/** `basis(λ)` of each lane: an RGB working value upsamples by one dot product. */
-	#basis: Rgb[];
 
 	/** `u` is the path's only wavelength draw. */
 	constructor(laneCount: number, u: number) {
-		const t = Math.min(u, 1 - Number.EPSILON) * laneCount;
 		this.laneCount = laneCount;
-		this.#hero = Math.floor(t);
-		this.heroNm = LAMBDA_MIN_NM + u * (LAMBDA_MAX_NM - LAMBDA_MIN_NM);
-		this.#spacingNm = (LAMBDA_MAX_NM - LAMBDA_MIN_NM) / laneCount;
-		this.#firstNm = LAMBDA_MIN_NM + (t - this.#hero) * this.#spacingNm;
+		this.#heroNode = Math.min(WAVELENGTH_NODES - 1, Math.floor(u * WAVELENGTH_NODES));
+		this.heroNm = nodeWavelength(this.#heroNode);
+		this.#stride = WAVELENGTH_NODES / laneCount;
+		this.#node = this.#heroNode % this.#stride;
 		this.#weights = new Array<number>(laneCount).fill(1);
-		this.#basis = this.#weights.map((_, j) => basis(this.#firstNm + j * this.#spacingNm));
 	}
 
 	/** Mean conditional integrand: over the joint PDF this is the path's expected power. */
@@ -179,8 +207,9 @@ export class SpectralLanes {
 	}
 
 	#upsample(rgb: readonly [number, number, number], lane: number): number {
-		const b = this.#basis[lane]!;
-		return rgb[0] * b[0] + rgb[1] * b[1] + rgb[2] * b[2];
+		const at = (this.#node + lane * this.#stride) * 3;
+		const b = this.#basis;
+		return rgb[0] * b[at]! + rgb[1] * b[at + 1]! + rgb[2] * b[at + 2]!;
 	}
 
 	/** Multiply every lane by an RGB working value. */
@@ -205,9 +234,9 @@ export class SpectralLanes {
 		let total = 0;
 		for (let j = 0; j < this.#weights.length; j++) {
 			const weight = this.#weights[j]!;
-			const b = this.#basis[j]!;
+			const at = (this.#node + j * this.#stride) * 3;
 			total += weight;
-			for (let c = 0; c < 3; c++) out[c]! += weight * b[c]!;
+			for (let c = 0; c < 3; c++) out[c]! += weight * this.#basis[at + c]!;
 		}
 		return total > 0 ? [out[0] / total, out[1] / total, out[2] / total] : [0, 0, 0];
 	}
@@ -223,10 +252,8 @@ export class SpectralLanes {
 	/** Keep the hero alone. */
 	collapse(): void {
 		if (this.#weights.length === 1) return;
-		this.#weights = [this.#weights[this.#hero]!];
-		this.#basis = [this.#basis[this.#hero]!];
-		this.#firstNm = this.heroNm;
-		this.#spacingNm = 0;
+		this.#weights = [this.#weights[(this.#heroNode - this.#node) / this.#stride]!];
+		this.#node = this.#heroNode;
 	}
 
 	payload(spectralBasisId: string, measureTag: SpectralMeasureTag): SpectralBundlePayload {
@@ -236,8 +263,7 @@ export class SpectralLanes {
 			spectralBasisId,
 			measureTag,
 			laneCount: this.laneCount,
-			firstWavelengthNm: this.#firstNm,
-			spacingNm: this.#spacingNm,
+			firstNode: this.#node,
 			weights: this.#weights.map((weight) => weight * norm),
 		};
 	}

@@ -34,8 +34,11 @@ import {
 	type EyeTransportContext,
 } from '$lib/render/g4/eye-transport';
 import type { EyeDispersiveReplayInput } from '$lib/render/g4/eye-transport';
-import { evaluateExactResponse, resolveDiffuseKernel } from '$lib/render/g4/response-eval';
-import { createUReceiverStore, queryUReceiver } from '$lib/render/g4/u-receiver';
+import {
+	evaluateUReceiverTable,
+	findUReceiverTableLeaf,
+	type UReceiverTableLeaf,
+} from '$lib/render/g4/u-receiver-table';
 import { basis, projection, upsample } from '$lib/render/transport/spectrum';
 import {
 	cauchyRefractiveIndex,
@@ -227,12 +230,14 @@ describe('WS8 production spectral-first pipeline', () => {
 				family.family,
 			);
 		}
-		// The mirror caster (metalness 1) is outside the Stage 4a/4c diffuse
-		// receiver families and must stay explicitly withheld.
-		const withheld = published.report.receiverFamilies.filter((family) => !family.qualified);
-		for (const family of withheld) {
-			expect(family.labels).toContain('receiver-family-withheld');
-			expect(published.report.labels).toContain(`receiver-family-withheld:${family.materialId}`);
+		// The mirror caster (metalness 1) has no diffuse response to serve, so nothing is withheld.
+		const mirrors = published.report.receiverFamilies.filter((family) => !family.qualified);
+		expect(mirrors.length).toBeGreaterThan(0);
+		for (const family of mirrors) {
+			expect(family).toMatchObject({ transport: 'no-diffuse', family: null });
+			expect(published.report.labels).not.toContain(
+				`receiver-family-withheld:${family.materialId}`,
+			);
 		}
 	});
 
@@ -461,7 +466,7 @@ describe('WS8 accepted Stage 4c receiver families', () => {
 		});
 		for (const shading of [LAMBERT, coupled, charlie]) {
 			const descriptor = productionReceiverDescriptor({ id: 'material-1', shading });
-			expect(descriptor.family).toBe(classifyProductionReceiverFamily(shading).family);
+			expect(descriptor.family).toBe(classifyProductionReceiverFamily(shading)!.family);
 		}
 		const report = reportProductionReceiverFamilies([
 			['floor', LAMBERT],
@@ -475,11 +480,12 @@ describe('WS8 accepted Stage 4c receiver families', () => {
 		]);
 		expect(report.every((entry) => entry.descriptorValid)).toBe(true);
 		// Lambert Q stays on its radiative-transfer path; accepted Stage 4c U
-		// families are wired through the explicit-U event transport.
+		// families are wired through the explicit-U transport: moments when the response
+		// factors into arrival and exit, single deposits when it does not.
 		expect(report[0]).toMatchObject({ qualified: true, transport: 'lambert-q-rho' });
 		expect(report[1]).toMatchObject({
 			qualified: true,
-			transport: 'exact-u-events',
+			transport: 'exact-u-moments',
 			reason: null,
 		});
 		expect(report[2]).toMatchObject({
@@ -488,18 +494,20 @@ describe('WS8 accepted Stage 4c receiver families', () => {
 			reason: null,
 		});
 		expect(report[1]!.labels).toContain('receiver-family-descriptor-valid');
-		expect(report[1]!.labels).toContain('receiver-family-transport:exact-u-events');
-		// Unsupported configurations (a metallic specular caster) stay withheld.
-		const metallic = reportProductionReceiverFamilies([
-			['metal', { ...coupled, metalness: 1 }],
+		expect(report[1]!.labels).toContain('receiver-family-transport:exact-u-moments');
+		// A pure metal has no diffuse response; a value outside the model is withheld.
+		const [metallic, invalid] = reportProductionReceiverFamilies([
+			['metal', { ...coupled, metalness: 1, rho: [0, 0, 0] }],
+			['invalid', { ...coupled, metalness: 1.5 }],
 		]);
-		expect(metallic[0]).toMatchObject({
+		expect(metallic).toMatchObject({
 			qualified: false,
-			descriptorValid: false,
-			transport: 'not-wired',
+			transport: 'no-diffuse',
+			reason: 'no-diffuse-response',
 		});
-		expect(metallic[0]!.reason).toContain('metalness');
-		expect(metallic[0]!.labels).toContain('receiver-family-withheld');
+		expect(invalid).toMatchObject({ qualified: false, transport: 'not-wired' });
+		expect(invalid!.reason).toContain('metalness');
+		expect(invalid!.labels).toContain('receiver-family-withheld');
 	});
 });
 
@@ -507,6 +515,7 @@ describe('WS8 accepted Stage 4c receiver families', () => {
 type UProductionCase = {
 	readonly name: string;
 	readonly family: 'coupled-dielectric-diffuse' | 'charlie-sheen-layered';
+	readonly transport: 'exact-u-moments' | 'exact-u-events';
 	readonly shading: SurfaceShading;
 };
 
@@ -514,11 +523,13 @@ const U_PRODUCTION_CASES: readonly UProductionCase[] = [
 	{
 		name: 'coupled-dielectric-diffuse',
 		family: 'coupled-dielectric-diffuse',
+		transport: 'exact-u-moments',
 		shading: { ...COUPLED_SHADING, rho: [0.55, 0.42, 0.3] } as SurfaceShading,
 	},
 	{
 		name: 'charlie-sheen-layered',
 		family: 'charlie-sheen-layered',
+		transport: 'exact-u-events',
 		shading: { ...CHARLIE_SHADING, rho: [0.35, 0.3, 0.25] } as SurfaceShading,
 	},
 ];
@@ -599,7 +610,7 @@ function productionUProbe(
 	store: NonNullable<Published['candidate']['uStore']>,
 	runtime: ReturnType<typeof buildCausticTraceRuntime>,
 ): {
-	readonly entry: NonNullable<Published['candidate']['uStore']>['entries'][number];
+	readonly leaf: UReceiverTableLeaf;
 	readonly origin: [number, number, number];
 	readonly direction: [number, number, number];
 	readonly hit: Extract<Awaited<ReturnType<typeof queryOpticalScene>>, { status: 'hit' }>['hit'];
@@ -607,18 +618,16 @@ function productionUProbe(
 } {
 	const mesh = published.candidate.mesh;
 	const resolvePoint = runtime.uPointResolver!.resolve;
-	for (const entry of store.entries) {
-		if (entry.coverage !== 'supported' || entry.support.kind !== 's1-chart') continue;
-		const cell = mesh.cells.find((candidate) => candidate.cellId === entry.leafId);
-		if (!cell) continue;
-		const chartId = entry.support.chartId;
-		if (!chartId) continue;
+	for (const leafId of store.table!.leafIds) {
+		const leaf = findUReceiverTableLeaf(store.table!, leafId)!;
+		const cell = mesh.cells.find((candidate) => candidate.cellId === leafId);
+		if (!leaf.lit || cell?.chart.kind !== 's1-chart') continue;
+		const { chartId } = cell.chart;
 		const binding = published.candidate.bindings.find(
-			(candidate) =>
-				candidate.chartId === chartId && candidate.path === cell.occurrencePath,
+			(candidate) => candidate.chartId === chartId && candidate.path === cell.occurrencePath,
 		);
 		if (!binding) continue;
-		const centroid = polygonCentroid(entry.support.polygon);
+		const centroid = polygonCentroid(cell.polygon);
 		const frame = binding.frame;
 		const world: [number, number, number] = [
 			frame.origin[0] + frame.uAxis[0] * centroid[0] + frame.vAxis[0] * centroid[1],
@@ -634,12 +643,12 @@ function productionUProbe(
 		if (queried.status !== 'hit') continue;
 		const hit = queried.hit;
 		const point = resolvePoint(hit);
-		if (!point || point.leafId !== entry.leafId || point.side !== entry.side) continue;
+		if (!point || point.leafId !== leafId || point.side !== leaf.side) continue;
 		const ns: Vec3 = [hit.shading.normal[0], hit.shading.normal[1], hit.shading.normal[2]];
 		const [tx, bx] = tangentFrame(ns);
 		const woL = toLocal(neg(direction), tx, bx, ns);
 		if (!(woL[2] > 0)) continue;
-		return { entry, origin, direction, hit, woL };
+		return { leaf, origin, direction, hit, woL };
 	}
 	throw new Error('no positive production U leaf reachable by an optical eye ray');
 }
@@ -657,7 +666,7 @@ function constantEyeSampler(value = 0.99) {
 
 describe('WS8 production explicit-U receiver responses', () => {
 	for (const receiverCase of U_PRODUCTION_CASES) {
-		it(`transports ${receiverCase.name} spectral-first events through eye transport and publication`, async () => {
+		it(`transports ${receiverCase.name} spectral-first light through eye transport and publication`, async () => {
 			const fixture = await settled();
 			const { published, floorId, store, runtime, publication } = await produceUProduction(
 				fixture,
@@ -665,11 +674,13 @@ describe('WS8 production explicit-U receiver responses', () => {
 				'spectral-first',
 			);
 			expect(published.report.labels).toContain('u-store-built');
-			expect(published.report.labels).toContain('u-receiver-transport:exact-u-events');
+			expect(published.report.labels).toContain(
+				`u-receiver-transport:${receiverCase.transport}`,
+			);
 			expect(published.report.labels).toEqual(
 				expect.arrayContaining([
 					`receiver-family:${receiverCase.family}`,
-					'receiver-family-transport:exact-u-events',
+					`receiver-family-transport:${receiverCase.transport}`,
 				]),
 			);
 			const family = published.report.receiverFamilies.find(
@@ -680,7 +691,7 @@ describe('WS8 production explicit-U receiver responses', () => {
 				class: 'U',
 				qualified: true,
 				descriptorValid: true,
-				transport: 'exact-u-events',
+				transport: receiverCase.transport,
 				reason: null,
 			});
 			expect(published.candidate.uExpectedIdentity).toEqual(store.identity);
@@ -722,102 +733,23 @@ describe('WS8 production explicit-U receiver responses', () => {
 			if (!contribution) throw new Error('missing explicit-U contribution');
 			expect(contribution.tag.authority).toBe('g4-explicit-u');
 			expect(contribution.tag.responseClass).toBe('U');
-			expect(contribution.tag.side).toBe(probe.entry.side);
+			expect(contribution.tag.side).toBe(probe.leaf.side);
 			expect(contribution.tag.eventIds.length).toBeGreaterThan(0);
-			const eventIds = new Set(contribution.tag.eventIds);
-			const events = probe.entry.events.filter(
-				(event) =>
-					event.sourceId === contribution.tag.sourceId && eventIds.has(event.eventId),
+			// `u-receiver-table.test.ts` holds the table to the exact events; here the eye must
+			// carry that answer through the published copy unchanged.
+			const { rgb, incidentPower } = evaluateUReceiverTable(
+				store.table!,
+				probe.leaf.index,
+				store.table!.sourceIds.indexOf(contribution.tag.sourceId!),
+				probe.woL,
 			);
-			expect(events.length).toBe(contribution.tag.eventIds.length);
-			const exact = evaluateExactResponse(probe.entry.response, events, probe.woL);
-			// Independent direct evaluation of the accepted exact kernel: sum each
-			// spectral event's kernel scalar times the dual projection times measure.
-			const kernel = resolveDiffuseKernel(probe.entry.response);
-			const kernelReference: [number, number, number] = [0, 0, 0];
-			for (const event of events) {
-				if (event.kind !== 'spectral') continue;
-				const scalar = kernel.exactSpectralScalar(
-					event.direction,
-					probe.woL,
-					event.wavelengthNm,
-				);
-				const dual = projection(event.wavelengthNm);
-				for (let channel = 0; channel < 3; channel += 1)
-					kernelReference[channel] += scalar * dual[channel]! * event.measure;
-			}
+			expect(incidentPower).toBeGreaterThan(0);
 			for (let channel = 0; channel < 3; channel += 1) {
-				expect(contribution.tag.response[channel]).toBeCloseTo(exact.rgb[channel]!, 12);
-				expect(contribution.tag.response[channel]).toBeCloseTo(kernelReference[channel], 12);
-				expect(contribution.tag.rgb[channel]).toBeCloseTo(exact.rgb[channel]!, 12);
+				expect(contribution.tag.response[channel]).toBeCloseTo(rgb[channel]!, 12);
+				expect(contribution.tag.rgb[channel]).toBeCloseTo(rgb[channel]!, 12);
 			}
 			expect(sample.ownership.explicitU).toEqual(contribution.tag.rgb);
 			expect(sample.ownership.retainedQ).toEqual([0, 0, 0]);
-
-			// Signed spectral lanes are preserved by the production U response:
-			// a monochromatic event at a wavelength with a negative dual channel
-			// must come back signed (never clamped) and equal the exact kernel.
-			const signedWavelength = [450, 480, 520, 560, 600, 620].find((lambda) =>
-				projection(lambda).some((value) => value < 0),
-			);
-			expect(signedWavelength).toBeDefined();
-			if (signedWavelength !== undefined && probe.entry.support.kind === 's1-chart') {
-				const direction: Vec3 = [0, 0, 1];
-				const signedStore = createUReceiverStore({
-					contract: 'g4-u-receiver-store/v1',
-					identity: store.identity,
-					entries: [
-						{
-							...probe.entry,
-							coverage: 'supported',
-							events: [
-								{
-									eventId: 'signed-event',
-									sourceId: 'signed-source',
-									family: probe.entry.response.family,
-									side: probe.entry.side,
-									direction,
-									power: 1,
-									kind: 'spectral',
-									wavelengthNm: signedWavelength,
-									measure: 1,
-								},
-							],
-						},
-					],
-				});
-				const centroid = polygonCentroid(probe.entry.support.polygon);
-				const signedResult = queryUReceiver(signedStore, {
-					contract: 'g4-u-receiver-query/v1',
-					point: {
-						kind: 's1-chart',
-						chartKey: probe.entry.support.chartKey,
-						...(probe.entry.support.chartId !== undefined
-							? { chartId: probe.entry.support.chartId }
-							: {}),
-						point: centroid,
-						side: probe.entry.side,
-						leafId: probe.entry.leafId,
-					},
-					expected: { ...store.identity, leafId: probe.entry.leafId },
-					family: probe.entry.response.family,
-					sourceIds: ['signed-source'],
-					outgoingDirection: direction,
-				});
-				expect(signedResult.ok).toBe(true);
-				if (signedResult.ok) {
-					const kernel = resolveDiffuseKernel(probe.entry.response);
-					const scalar = kernel.exactSpectralScalar(direction, direction, signedWavelength);
-					const dual = projection(signedWavelength);
-					for (let channel = 0; channel < 3; channel += 1) {
-						expect(signedResult.rgb[channel]).toBeCloseTo(
-							scalar * dual[channel]!,
-							12,
-						);
-					}
-					if (scalar > 0) expect(signedResult.rgb.some((value) => value < 0)).toBe(true);
-				}
-			}
 		});
 	}
 
@@ -911,7 +843,7 @@ describe('WS8 production explicit-U receiver responses', () => {
 		expect(outcome.pass.g4.labels).not.toContain('refused-path');
 		expect(outcome.pass.g4.labels).not.toContain('missing-response:u-response-unavailable');
 		expect(outcome.pass.g4.labels).toEqual(
-			expect.arrayContaining(['exact-u-events', 'linear-spectral-first']),
+			expect.arrayContaining(['exact-u-moments', 'linear-spectral-first']),
 		);
 		const explicitU = outcome.pass.g4.channels.explicitU;
 		let magnitude = 0;
@@ -922,7 +854,7 @@ describe('WS8 production explicit-U receiver responses', () => {
 		expect(magnitude).toBeGreaterThan(0);
 	});
 
-	it('rejects stale U identity and replays forward on U gain edits instead of dropping the U store', async () => {
+	it('rejects stale U identity and relights U with the field it belongs to', async () => {
 		const fixture = await settled();
 		const receiverCase = U_PRODUCTION_CASES[0]!;
 		const { published, floorId, store } = await produceUProduction(
@@ -970,8 +902,7 @@ describe('WS8 production explicit-U receiver responses', () => {
 			expect(stale.reason).toBe('u-store-identity-mismatch');
 			expect(stale.labels).toContain('stale-u-identity');
 		}
-		// The mirror scene can retain/relight; a U scene must never reuse a stale
-		// U store after the retained field is recombined from gain edits.
+		// A gain edit scales the same incident light, for U exactly as for Q.
 		const capacity = createOpticalCapacity({ gpu: 16 * 1024 * 1024, cpu: 16 * 1024 * 1024 });
 		const relightStore = createCausticRelightableStore(capacity);
 		const job = fixture.causticJob({ ...SMALL, maxLeaves: 512, relightTopK: 4 });
@@ -1012,25 +943,24 @@ describe('WS8 production explicit-U receiver responses', () => {
 				{ capacity, relightable: relightStore },
 			),
 		);
-		expect(again.report.lifecycle.relight.mode).toBe('traced');
-		expect(again.report.lifecycle.relight.forwardSkipped).toBe(false);
-		expect(again.report.labels).toContain('relight-replay-u-receiver-store-required');
-		expect(again.report.labels).not.toContain('relight-reused');
-		const againStore = again.candidate.uStore;
-		expect(againStore).toBeDefined();
-		if (!againStore) return;
-		expect(again.report.memory!.uStoreBytes).toBeGreaterThan(0);
-		const eventMeasure = (candidate: NonNullable<Published['candidate']['uStore']>) => {
-			let sum = 0;
-			for (const entry of candidate.entries) {
-				for (const event of entry.events) {
-					if (event.kind === 'spectral') sum += event.measure;
-				}
-			}
-			return sum;
-		};
-		expect(eventMeasure(store)).toBeGreaterThan(0);
-		expect(eventMeasure(againStore)).toBeGreaterThan(0);
+		expect(again.report.lifecycle.relight.mode).toBe('recombined');
+		expect(again.report.lifecycle.relight.forwardSkipped).toBe(true);
+		expect(again.report.labels).toEqual(expect.arrayContaining(['relight-reused', 'u-store-relit']));
+		const firstStore = first.candidate.uStore!;
+		const againStore = again.candidate.uStore!;
+		expect(again.report.memory!.uStoreBytes).toBe(first.report.memory!.uStoreBytes);
+		expect(againStore.identity.fieldGeneration).not.toBe(firstStore.identity.fieldGeneration);
+		expect(again.candidate.uExpectedIdentity).toEqual(againStore.identity);
+		const source = firstStore.table!.sourceIds.findIndex((id) => id.includes(light.key));
+		expect(source).toBeGreaterThanOrEqual(0);
+		const sum = (candidate: typeof firstStore) =>
+			candidate.table!.leafIds.reduce(
+				(total, _, leaf) =>
+					total + evaluateUReceiverTable(candidate.table!, leaf, source, [0, 0, 1]).rgb[1],
+				0,
+			);
+		expect(sum(firstStore)).toBeGreaterThan(0);
+		expect(sum(againStore) / sum(firstStore)).toBeCloseTo(2, 12);
 	});
 
 	it('resolves a worker-resident U store and expected identity through the generation store', async () => {
@@ -1111,11 +1041,14 @@ describe('WS8 production explicit-U receiver responses', () => {
 			);
 			expect(contribution).toBeDefined();
 			if (contribution) {
-				const eventIds = new Set(contribution.tag.eventIds);
-				const events = probe.entry.events.filter((event) => eventIds.has(event.eventId));
-				const exact = evaluateExactResponse(probe.entry.response, events, probe.woL);
+				const { rgb } = evaluateUReceiverTable(
+					store.table!,
+					probe.leaf.index,
+					store.table!.sourceIds.indexOf(contribution.tag.sourceId!),
+					probe.woL,
+				);
 				for (let channel = 0; channel < 3; channel += 1)
-					expect(contribution.tag.response[channel]).toBeCloseTo(exact.rgb[channel]!, 12);
+					expect(contribution.tag.response[channel]).toBeCloseTo(rgb[channel]!, 12);
 			}
 		} finally {
 			generationStore.dispose();

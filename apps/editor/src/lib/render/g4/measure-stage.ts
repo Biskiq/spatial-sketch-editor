@@ -18,7 +18,8 @@ import {
 	type ClosedRootRecord,
 } from './incident-history';
 import { payloadPowerUnit } from './incident-quantity';
-import { spectralBundleLanes } from './wavelength-lanes';
+import { projection } from '../transport/spectrum';
+import { projectSpectralBundle, spectralBundleLanes } from './wavelength-lanes';
 import {
 	addLaunchToAccumChecked,
 	makeAccum,
@@ -211,6 +212,26 @@ export function projectDepositToBasis(
 					),
 				],
 			};
+		if (
+			payload.kind === 'spectral-bundle' &&
+			options.spectralDualMap === projection &&
+			dualIndices.length === 3
+		) {
+			const dual = projectSpectralBundle(payload);
+			for (let k = 0; k < 3; k++) out[dualIndices[k]!] = dual[k]! * unitScale;
+			if (dual.every((value) => Number.isFinite(value * unitScale)))
+				return { ok: true, value: out };
+			return {
+				ok: false,
+				issues: [
+					issue(
+						`$.deposits.${deposit.eventId}`,
+						'numerical-overflow',
+						'Signed-dual projection overflowed.',
+					),
+				],
+			};
+		}
 		for (const lane of lanes) {
 			let w: readonly number[];
 			try {

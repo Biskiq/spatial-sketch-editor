@@ -439,7 +439,7 @@ function resolvePublicationUStore(input: {
 		};
 	let uStore: UReceiverStore | null = null;
 	if (input.store) {
-		const issues = validateUReceiverStore(input.store);
+		const issues = isRegisteredUReceiverStore(input.store) ? [] : validateUReceiverStore(input.store);
 		if (issues.length > 0)
 			return {
 				ok: false,

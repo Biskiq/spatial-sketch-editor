@@ -4,7 +4,9 @@ import type { ValidationIssue } from '$lib/render/g4/contract';
 import {
 	SPECTRAL_BUNDLE_LANES,
 	SpectralLanes,
+	nodeWavelength,
 	projectSpectralBundle,
+	spectralBundleLanes,
 	spectralBundlePower,
 	validateSpectralBundlePayload,
 	type SpectralBundlePayload,
@@ -23,7 +25,7 @@ const medium = (b: number, transmittance: [number, number, number]): SolidMedium
 const payloadOf = (lanes: SpectralLanes) => lanes.payload('basis', 'relative-extensive');
 
 /** Mean and per-channel variance of one path's projection over the wavelength draw. */
-function moments(laneCount: number, act: (lanes: SpectralLanes) => void, draws = 4096) {
+function moments(laneCount: number, act: (lanes: SpectralLanes) => void, draws = 800) {
 	const mean = [0, 0, 0];
 	const square = [0, 0, 0];
 	for (let i = 0; i < draws; i++) {
@@ -48,7 +50,7 @@ describe('coupled wavelengths on one path', () => {
 		const rgb: [number, number, number] = [0.9, 0.4, 0.15];
 		for (const count of [1, SPECTRAL_BUNDLE_LANES]) {
 			const { mean } = moments(count, (lanes) => lanes.scale(rgb));
-			mean.forEach((value, c) => expect(value).toBeCloseTo(rgb[c]!, 2));
+			mean.forEach((value, c) => expect(value).toBeCloseTo(rgb[c]!, 12));
 		}
 	});
 
@@ -65,14 +67,14 @@ describe('coupled wavelengths on one path', () => {
 			lanes.scale(tint);
 			lanes.collapse();
 		});
-		collapsed.mean.forEach((value, c) => expect(value).toBeCloseTo(tint[c]!, 2));
+		collapsed.mean.forEach((value, c) => expect(value).toBeCloseTo(tint[c]!, 12));
 		for (const u of [0, 0.2, 0.61, 0.999]) {
 			const eight = new SpectralLanes(8, u);
 			const one = new SpectralLanes(1, u);
 			for (const lanes of [eight, one]) lanes.scale(tint);
 			eight.collapse();
 			const [a, b] = [payloadOf(eight), payloadOf(one)];
-			expect(a.firstWavelengthNm).toBeCloseTo(b.firstWavelengthNm, 9);
+			expect(a.firstNode).toBe(b.firstNode);
 			expect(a.weights).toHaveLength(1);
 			expect(a.weights[0]).toBeCloseTo(b.weights[0]!, 9);
 		}
@@ -94,9 +96,9 @@ describe('coupled wavelengths on one path', () => {
 		const glass = medium(0, [0.8, 0.5, 0.2]);
 		lanes.absorb(glass, 0.25);
 		const payload = payloadOf(lanes);
-		payload.weights.forEach((weight, j) => {
-			const t = upsample([0.8, 0.5, 0.2], payload.firstWavelengthNm + j * payload.spacingNm);
-			expect(weight / 50).toBeCloseTo(Math.sqrt(t), 12);
+		spectralBundleLanes(payload).forEach(({ wavelengthNm, extensiveWeight }) => {
+			const t = upsample([0.8, 0.5, 0.2], wavelengthNm);
+			expect(extensiveWeight / 50).toBeCloseTo(Math.sqrt(t), 12);
 		});
 		const clear = new SpectralLanes(8, 0.42);
 		clear.absorb(medium(0, [1, 1, 1]), 100);
@@ -122,9 +124,9 @@ describe('coupled wavelengths on one path', () => {
 		const payload = payloadOf(lanes) as SpectralBundlePayload;
 		expect(issuesOf(payload)).toEqual([]);
 		expect(spectralBundlePower(payload)).toBeCloseTo(400, 9);
-		const single = { ...payload, weights: [400], firstWavelengthNm: 505, spacingNm: 0 };
+		const single = { ...payload, weights: [400], firstNode: 250 };
 		expect(issuesOf(single)).toEqual([]);
-		expect(projectSpectralBundle(single)[0]).toBeCloseTo(400 * projection(505)[0], 9);
+		expect(projectSpectralBundle(single)[0]).toBeCloseTo(400 * projection(nodeWavelength(250))[0], 9);
 		expect(projection(505)[0]).toBeLessThan(0);
 		expect(basis(505)[0]).toBe(0);
 		expect(issuesOf({ ...payload, weights: payload.weights.slice(1) })).toEqual([
@@ -133,8 +135,8 @@ describe('coupled wavelengths on one path', () => {
 		expect(issuesOf({ ...payload, weights: payload.weights.map(() => -1) })).toEqual([
 			'invalid-extensive-weight',
 		]);
-		expect(issuesOf({ ...payload, spacingNm: 49 })).toEqual(['invalid-lane-spacing']);
-		expect(issuesOf({ ...payload, firstWavelengthNm: 431 })).toEqual([
+		expect(issuesOf({ ...payload, laneCount: 7 })).toEqual(['invalid-lane-count']);
+		expect(issuesOf({ ...payload, firstNode: 100 })).toEqual([
 			'wavelength-outside-stratum-range',
 		]);
 	});

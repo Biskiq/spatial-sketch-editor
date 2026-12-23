@@ -14,6 +14,7 @@ import type { CapacityLease, CapacityRefusal, OpticalCapacity } from '../optics/
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
 import type { CausticOutcome } from './caustic-producer';
+import { productionUStoreAccountedBytes } from './production-u-store';
 import { plainDataAccountedBytes } from './receiver-coverage';
 import {
 	CAUSTIC_GENERATION_CONTRACT,
@@ -128,13 +129,16 @@ function sameIdentity(a: DiffuseCausticIdentity, b: DiffuseCausticIdentity): boo
 }
 
 /** Stable across structured clones: key by store content, not object identity. */
-function uStoreDigest(value: unknown): string {
-	if (value === null || value === undefined) return '';
-	try {
-		return hashString(JSON.stringify(value));
-	} catch {
-		return '';
-	}
+function uStoreDigest(store: CausticTraceReference['uStore']): string {
+	if (!store) return '';
+	const { table, ...plain } = store;
+	// The field generation names the traced roots, so size and gains settle which table this is.
+	return hashString(
+		JSON.stringify([
+			plain,
+			table ? [table.gains, table.leafIds.length, table.momentKeys.length, table.events] : null,
+		]),
+	);
 }
 
 type RuntimeOptions = {
@@ -301,7 +305,11 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		const reflectanceBytes = plainDataAccountedBytes(reflectance);
 		const receiverBytes = payload.mesh.estimatedBytes;
 		const wrapperBytes = plainDataAccountedBytes(payload.bindings);
-		const uStoreBytes = plainDataAccountedBytes(payload.uStore ?? null);
+		const uStoreBytes = Math.max(
+			0,
+			productionUStoreAccountedBytes(payload.uStore ?? null) -
+				(payload.retentionId ? (payload.retainedUStoreBytes ?? 0) : 0),
+		);
 		return {
 			bytes:
 				receiverBytes +

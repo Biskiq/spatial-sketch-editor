@@ -1,37 +1,40 @@
 /**
- * G4 Stage 6b WS8 · production explicit-U store construction.
+ * G4 Stage 6b WS8 · production collection of incident light on U receivers.
  *
- * Turns actual forward-transport incident deposits at accepted Stage 4c U
- * receiver leaves (`coupled-dielectric-diffuse`, `charlie-sheen-layered`) into
- * the existing Stage 3b explicit-U store. The store carries exact directions,
- * sides, moments/coverage and one validated response descriptor per leaf; eye
- * transport resolves it through `queryUReceiver` and the retained exact
- * response evaluator. No second dielectric transport path is introduced.
+ * Folds the committed forward deposits of every accepted U leaf into the exact
+ * statistics of `u-receiver-table`. Rows are made only where light lands, and
+ * they live in fixed pages, so growth never copies what is already held.
  */
 import type { Vec3 } from '../atmosphere/types';
 import { tangentFrame } from '../emitters/sampling';
 import { toLocal } from '../transport/context';
 import { encodeCanonicalTuple } from './contract';
-import { spectralBundleLanes } from './wavelength-lanes';
 import type { BoundIncidentDeposit } from './incident-history';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
-import { plainDataAccountedBytes, type ReceiverCell, type ReceiverMesh } from './receiver-coverage';
+import { plainDataAccountedBytes, type ReceiverMesh } from './receiver-coverage';
 import {
 	classifyProductionReceiverFamily,
 	productionReceiverDescriptor,
-	productionReceiverTransportEligibility,
 } from './receiver-families';
-import { responseDescriptorKey } from './response-eval';
-import { hashString128 } from './measure-stage';
-import { uReceiverEventIsPositive } from './u-receiver-event-validation';
-import type { SurfaceShading } from '../optics/types';
 import {
-	createUReceiverStore,
-	type UReceiverIncidentEvent,
-	type UReceiverSide,
-	type UReceiverStore,
-	type UReceiverStoreEntry,
-} from './u-receiver';
+	resolveDiffuseKernel,
+	responseDescriptorKey,
+	supportsSeparableMoments,
+	type DiffuseKernel,
+	type Dir,
+} from './response-eval';
+import type { ResponseDescriptor } from './response-types';
+import { hashString128 } from './measure-stage';
+import type { SurfaceShading } from '../optics/types';
+import { createUReceiverStore, type UReceiverStore } from './u-receiver';
+import { U_DEPOSIT_STRIDE, U_MOMENT_STRIDE, uReceiverTableBytes } from './u-receiver-table';
+import {
+	WAVELENGTH_NODES,
+	nodeWavelength,
+	spectralBundlePower,
+	spectralBundleStride,
+	wavelengthTables,
+} from './wavelength-lanes';
 
 export type ProductionUSpectralMode = 'spectral-first' | 'rgb-control';
 
@@ -41,46 +44,125 @@ export type ProductionUCollectorInput = {
 	readonly leafPatchKeys: Readonly<Record<string, string>>;
 	readonly shadingByMaterialId: ReadonlyMap<string, SurfaceShading>;
 	readonly spectralMode: ProductionUSpectralMode;
+	readonly sourceIds: readonly string[];
 	readonly basisKey: string;
 	readonly snapshotKey: string;
 	readonly partitionGeneration: string;
 	readonly sourcesKey: string;
-	readonly maxEvents: number;
+	/** Ask for `bytes` in all; a refusal withholds U light with a stated reason. */
+	readonly reserve?: (bytes: number) => boolean;
 };
 
 export type ProductionUStoreOutcome = {
 	readonly store: UReceiverStore | null;
 	readonly withheldReason: string | null;
+	/** U leaves the store answers for, lit or not. */
 	readonly entries: number;
+	/** Incident deposits folded in. */
 	readonly events: number;
 	readonly bytes: number;
+};
+
+type CollectedRoot = {
+	readonly closedRoot: {
+		readonly deposits: readonly BoundIncidentDeposit[];
+	} | null;
 };
 
 export type ProductionUCollector = {
 	readonly active: boolean;
 	/** Supported U receiver leaf count, including leaves with no deposits. */
 	readonly entryCount: number;
-	/** U-family leaves that are recognised but withheld from production transport. */
+	/** Diffuse leaves whose material has no accepted family. */
 	readonly withheldLeafCount: number;
-	collect(root: {
-		readonly closedRoot: { readonly deposits: readonly BoundIncidentDeposit[] } | null;
-	}): void;
-	build(input: {
+	/** Bytes held now. */
+	readonly bytes: number;
+	collect(root: CollectedRoot): void;
+	/** Build the store of everything collected so far; pauses between rows. */
+	buildSteps(input: {
 		readonly totalRootsBySource: Readonly<Record<string, number>>;
-	}): ProductionUStoreOutcome;
-};
-
-type LeafPlan = {
-	readonly cell: ReceiverCell;
-	readonly side: UReceiverSide;
-	readonly family: ReturnType<typeof classifyProductionReceiverFamily>['family'];
-	readonly descriptor: ReturnType<typeof productionReceiverDescriptor>;
+	}): Generator<void, ProductionUStoreOutcome, void>;
 };
 
 const FRAME_GENERATION = 'production-frame-v1' as const;
+const ROWS_PER_PAGE = 1024;
+const BUILD_STEP_ROWS = 512;
+/** Map entry and bucket share of one leaf index. */
+const LEAF_INDEX_BYTES = 40;
 
-function withheldOutcome(reason: string, entries = 0, events = 0): ProductionUStoreOutcome {
-	return { store: null, withheldReason: reason, entries, events, bytes: 0 };
+const withheldOutcome = (reason: string, entries: number, events: number) => ({
+	store: null,
+	withheldReason: reason,
+	entries,
+	events,
+	bytes: 0,
+});
+
+/** Rows of `stride` FP64 values in fixed pages. */
+class RowPages {
+	readonly #stride: number;
+	readonly #pages: Float64Array[] = [];
+	readonly #grow: (bytes: number) => boolean;
+	rows = 0;
+
+	constructor(stride: number, grow: (bytes: number) => boolean) {
+		this.#stride = stride;
+		this.#grow = grow;
+	}
+
+	/** A new zero row, or −1 when the page was refused. */
+	add(): number {
+		if (this.rows === this.#pages.length * ROWS_PER_PAGE) {
+			const values = ROWS_PER_PAGE * this.#stride;
+			if (!this.#grow(values * 8)) return -1;
+			this.#pages.push(new Float64Array(values));
+		}
+		return this.rows++;
+	}
+
+	clear(): void {
+		this.#pages.length = 0;
+		this.rows = 0;
+	}
+
+	page(row: number): Float64Array {
+		return this.#pages[Math.floor(row / ROWS_PER_PAGE)]!;
+	}
+
+	offset(row: number): number {
+		return (row % ROWS_PER_PAGE) * this.#stride;
+	}
+}
+
+/** One response, prepared so that a deposit costs one table lookup and one short sum. */
+type PreparedResponse = {
+	readonly descriptor: ResponseDescriptor;
+	readonly separable: boolean;
+	readonly kernel: DiffuseKernel;
+	/** Per term: `c(λ)·w_k(λ)` at each wavelength node, or the RGB factor. */
+	readonly terms: readonly Float64Array[];
+};
+
+function prepareResponse(
+	descriptor: ResponseDescriptor,
+	mode: ProductionUSpectralMode,
+): PreparedResponse {
+	const kernel = resolveDiffuseKernel(descriptor);
+	const { dual } = wavelengthTables();
+	return {
+		descriptor,
+		separable: supportsSeparableMoments(descriptor),
+		kernel,
+		terms: kernel.terms.map((term) => {
+			if (mode === 'rgb-control') return Float64Array.from(term.rgbFactor);
+			const values = new Float64Array(WAVELENGTH_NODES * 3);
+			for (let node = 0; node < WAVELENGTH_NODES; node++) {
+				const factor = term.spectralFactor(nodeWavelength(node));
+				for (let c = 0; c < 3; c++) values[node * 3 + c] = factor * dual[node * 3 + c]!;
+			}
+			return values;
+		}),
+	};
 }
 
 /**
@@ -88,304 +170,380 @@ function withheldOutcome(reason: string, entries = 0, events = 0): ProductionUSt
  * (zero forward overhead) when the receiver mesh has no accepted U leaf.
  */
 export function createProductionUCollector(input: ProductionUCollectorInput): ProductionUCollector {
-	const bindingByPatchKey = new Map<string, V1PatchChartBinding>();
-	for (const binding of input.bindings) bindingByPatchKey.set(binding.patchKey, binding);
-
-	const planned: {
-		cell: ReceiverCell;
+	const materialByPatchKey = new Map(
+		input.bindings.map((binding) => [binding.patchKey, binding.material] as const),
+	);
+	const leaves: {
+		leafId: string;
 		materialId: string;
-		shading: SurfaceShading;
-		family: ReturnType<typeof classifyProductionReceiverFamily>['family'];
+		side: 'front' | 'back';
 	}[] = [];
-	const seenLeaves = new Set<string>();
 	let withheldLeafCount = 0;
-
+	const familyByMaterial = new Map<
+		string,
+		ReturnType<typeof classifyProductionReceiverFamily> | 'withheld'
+	>();
 	for (const cell of input.mesh.cells) {
-		if (!cell.isLeaf || seenLeaves.has(cell.cellId)) continue;
-		seenLeaves.add(cell.cellId);
-		const patchKey = input.leafPatchKeys[cell.cellId];
-		if (!patchKey) continue;
-		const binding = bindingByPatchKey.get(patchKey);
-		if (!binding) continue;
-		const shading = input.shadingByMaterialId.get(binding.material);
-		if (!shading) continue;
-		const classified = classifyProductionReceiverFamily(shading);
-		if (classified.class !== 'U') continue;
-		const eligibility = productionReceiverTransportEligibility(shading, classified);
-		if (eligibility) {
-			withheldLeafCount += 1;
-			continue;
+		if (!cell.isLeaf) continue;
+		const materialId = materialByPatchKey.get(input.leafPatchKeys[cell.cellId] ?? '');
+		const shading =
+			materialId === undefined ? undefined : input.shadingByMaterialId.get(materialId);
+		if (materialId === undefined || !shading) continue;
+		let family = familyByMaterial.get(materialId);
+		if (family === undefined) {
+			family = classifyProductionReceiverFamily(shading);
+			if (!family && shading.rho.some((value) => value > 0)) family = 'withheld';
+			familyByMaterial.set(materialId, family);
 		}
-		planned.push({ cell, materialId: binding.material, shading, family: classified.family });
+		if (family === 'withheld') withheldLeafCount += 1;
+		else if (family?.class === 'U')
+			leaves.push({
+				leafId: cell.cellId,
+				materialId,
+				side: cell.side === 'back' ? 'back' : 'front',
+			});
 	}
+	leaves.sort((a, b) => (a.leafId < b.leafId ? -1 : a.leafId > b.leafId ? 1 : 0));
 
-	const active = planned.length > 0;
-	const materialEntries = new Map<string, SurfaceShading>();
-	for (const plan of planned) materialEntries.set(plan.materialId, plan.shading);
+	const active = leaves.length > 0;
 	const materialGeneration = `production-u-material:${hashString128(
 		encodeCanonicalTuple([
-			'g4-ws8-u-material/v1',
+			'g4-ws8-u-material/v2',
 			input.spectralMode,
 			FRAME_GENERATION,
-			[...materialEntries.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+			[...new Set(leaves.map((leaf) => leaf.materialId))]
+				.sort()
+				.map((id) => [id, input.shadingByMaterialId.get(id)!]),
 		]),
 	)}`;
 
-	const plans: LeafPlan[] = [];
-	const descriptorKeys = new Set<string>();
-	for (const entry of planned) {
-		const side: UReceiverSide = entry.cell.side === 'back' ? 'back' : 'front';
-		const descriptor = productionReceiverDescriptor({
-			id: `production-u-${hashString128(entry.materialId)}-${side}`,
-			shading: entry.shading,
-			spectral: input.spectralMode,
-			materialGeneration,
-			frameGeneration: FRAME_GENERATION,
-			side,
-		});
-		const plan: LeafPlan = {
-			cell: entry.cell,
-			side,
-			family: entry.family,
-			descriptor,
-		};
-		plans.push(plan);
-		descriptorKeys.add(responseDescriptorKey(descriptor));
+	const responses: PreparedResponse[] = [];
+	const responseIndex = new Map<string, number>();
+	const leafResponse = new Uint16Array(leaves.length);
+	const leafIndex = new Map<string, number>();
+	leaves.forEach((leaf, index) => {
+		const key = `${leaf.side}:${leaf.materialId}`;
+		let response = responseIndex.get(key);
+		if (response === undefined) {
+			response = responses.length;
+			responseIndex.set(key, response);
+			responses.push(
+				prepareResponse(
+					productionReceiverDescriptor({
+						id: `production-u-${hashString128(leaf.materialId)}-${leaf.side}`,
+						shading: input.shadingByMaterialId.get(leaf.materialId)!,
+						spectral: input.spectralMode,
+						materialGeneration,
+						frameGeneration: FRAME_GENERATION,
+						side: leaf.side,
+					}),
+					input.spectralMode,
+				),
+			);
+		}
+		leafResponse[index] = response;
+		leafIndex.set(leaf.leafId, index);
+	});
+	const leafIds = Object.freeze(leaves.map((leaf) => leaf.leafId));
+	const areas = new Float64Array(leaves.length);
+	for (const cell of input.mesh.cells) {
+		const index = cell.isLeaf ? leafIndex.get(cell.cellId) : undefined;
+		if (index !== undefined) areas[index] = cell.coveredAreaM2;
 	}
-	const responseGeneration = `production-u-response:${hashString128(
-		encodeCanonicalTuple(['g4-ws8-u-response/v1', [...descriptorKeys].sort()]),
-	)}`;
-	const fieldGeneration = `production-u-field:${hashString128(
-		encodeCanonicalTuple([
-			'g4-ws8-u-field/v1',
-			input.snapshotKey,
-			input.partitionGeneration,
-			input.basisKey,
-			input.sourcesKey,
-			input.spectralMode,
-		]),
-	)}`;
 
-	const collectedByLeaf = new Map<string, BoundIncidentDeposit[]>();
-	for (const plan of plans) collectedByLeaf.set(plan.cell.cellId, []);
-	let collectedCount = 0;
-	let overflow = false;
+	const identity = {
+		snapshotKey: input.snapshotKey,
+		partitionGeneration: input.partitionGeneration,
+		fieldGeneration: `production-u-field:${hashString128(
+			encodeCanonicalTuple([
+				'g4-ws8-u-field/v2',
+				input.snapshotKey,
+				input.partitionGeneration,
+				input.basisKey,
+				input.sourcesKey,
+				input.spectralMode,
+			]),
+		)}`,
+		responseGeneration: `production-u-response:${hashString128(
+			encodeCanonicalTuple([
+				'g4-ws8-u-response/v2',
+				responses.map((response) => responseDescriptorKey(response.descriptor)).sort(),
+			]),
+		)}`,
+		materialGeneration,
+		frameGeneration: FRAME_GENERATION,
+	};
+
+	const sourceIndex = new Map(input.sourceIds.map((id, index) => [id, index] as const));
+	const sourceCount = input.sourceIds.length;
+	// `leaf·sources + source` → row. Sparse: most cells of a room never see a caustic.
+	const rowOf = new Map<number, number>();
+	let bytes = active
+		? leaves.length * (LEAF_INDEX_BYTES + 8 + 2) + responses.length * WAVELENGTH_NODES * 24
+		: 0;
+	let withheld: string | null = null;
+	const grow = (more: number): boolean => {
+		if (input.reserve && !input.reserve(bytes + more)) return false;
+		bytes += more;
+		return true;
+	};
+	if (active && input.reserve && !input.reserve(bytes)) withheld = 'u-store-capacity';
+	const moments = new RowPages(U_MOMENT_STRIDE, grow);
+	const deposits = new RowPages(U_DEPOSIT_STRIDE + 1, grow);
+	let events = 0;
+
+	/** This root's sums, one row per leaf it reached: a root is one sample, however often it lands. */
+	const rootKeys: number[] = [];
+	const rootValues: number[] = [];
+
+	const flushRoot = (): void => {
+		for (let i = 0; i < rootKeys.length; i++) {
+			const key = rootKeys[i]!;
+			let row = rowOf.get(key);
+			if (row === undefined) {
+				if (rowOf.size % ROWS_PER_PAGE === 0 && !grow(ROWS_PER_PAGE * LEAF_INDEX_BYTES))
+					withheld = 'u-store-capacity';
+				row = withheld ? -1 : moments.add();
+				if (row < 0) {
+					withheld ??= 'u-store-capacity';
+					break;
+				}
+				rowOf.set(key, row);
+			}
+			const page = moments.page(row);
+			const at = moments.offset(row);
+			const r = rootValues[i * 4]!;
+			const g = rootValues[i * 4 + 1]!;
+			const b = rootValues[i * 4 + 2]!;
+			page[at]! += r;
+			page[at + 1]! += g;
+			page[at + 2]! += b;
+			page[at + 3]! += rootValues[i * 4 + 3]!;
+			page[at + 4]! += r * r;
+			page[at + 5]! += r * g;
+			page[at + 6]! += r * b;
+			page[at + 7]! += g * g;
+			page[at + 8]! += g * b;
+			page[at + 9]! += b * b;
+		}
+		rootKeys.length = 0;
+		rootValues.length = 0;
+	};
+
+	/** Power of a deposit, or a reason why this light cannot be stored. */
+	const powerOf = (deposit: BoundIncidentDeposit): number | string => {
+		const { payload } = deposit;
+		if (input.spectralMode === 'spectral-first')
+			return payload.kind === 'spectral-bundle'
+				? spectralBundlePower(payload)
+				: 'u-store-payload-mode-mismatch';
+		if (payload.kind !== 'rgb-control') return 'u-store-payload-mode-mismatch';
+		// Working linear RGB is never turned into an invented calibrated power.
+		return payload.power ? payload.power.value : 'u-store-independent-power-unavailable';
+	};
+
+	const termSum = (
+		{ payload }: BoundIncidentDeposit,
+		factors: Float64Array,
+		scale: number,
+		out: number[],
+		to: number,
+	): void => {
+		if (payload.kind === 'spectral-bundle') {
+			const stride = spectralBundleStride(payload) * 3;
+			for (let j = 0, at = payload.firstNode * 3; j < payload.weights.length; j++, at += stride) {
+				const weight = payload.weights[j]! * scale;
+				out[to]! += weight * factors[at]!;
+				out[to + 1]! += weight * factors[at + 1]!;
+				out[to + 2]! += weight * factors[at + 2]!;
+			}
+		} else if (payload.kind === 'rgb-control')
+			for (let c = 0; c < 3; c++) out[to + c]! += payload.linearRgb[c]! * factors[c]! * scale;
+	};
+
+	const collect = (root: CollectedRoot): void => {
+		if (!active || withheld) return;
+		collectRoot(root);
+		if (!withheld) return;
+		// Partial light is never published, so nothing collected is worth its bytes.
+		rowOf.clear();
+		moments.clear();
+		deposits.clear();
+		bytes = 0;
+	};
+
+	const collectRoot = ({ closedRoot }: CollectedRoot): void => {
+		if (!closedRoot) return;
+		for (const deposit of closedRoot.deposits) {
+			const leaf = leafIndex.get(deposit.leafId);
+			if (leaf === undefined) continue;
+			const source = sourceIndex.get(deposit.sourceId);
+			if (source === undefined) {
+				withheld = 'u-store-source-unknown';
+				return;
+			}
+			const power = powerOf(deposit);
+			if (typeof power === 'string') {
+				withheld = power;
+				return;
+			}
+			const ns: Vec3 = [
+				deposit.address.shadingNormal[0],
+				deposit.address.shadingNormal[1],
+				deposit.address.shadingNormal[2],
+			];
+			const [tx, bx] = tangentFrame(ns);
+			const local = toLocal(deposit.incomingDirection, tx, bx, ns);
+			const norm = Math.hypot(local[0], local[1], local[2]);
+			// Bent normals can put an arrival below the shading horizon, where the response is zero.
+			if (!(local[2] > 1e-12 * norm) || !(power > 0)) continue;
+			const wi: Dir = [local[0] / norm, local[1] / norm, local[2] / norm];
+			const key = leaf * sourceCount + source;
+			const response = responses[leafResponse[leaf]!]!;
+			events += 1;
+			if (response.separable) {
+				let slot = rootKeys.indexOf(key);
+				if (slot < 0) {
+					slot = rootKeys.length;
+					rootKeys.push(key);
+					rootValues.push(0, 0, 0, 0);
+				}
+				const into = response.kernel.material.incidentFactor(wi) / Math.PI;
+				termSum(deposit, response.terms[0]!, into, rootValues, slot * 4);
+				rootValues[slot * 4 + 3]! += power;
+				continue;
+			}
+			const row = deposits.add();
+			if (row < 0) {
+				withheld = 'u-store-capacity';
+				return;
+			}
+			const sums = [0, 0, 0, 0, 0, 0];
+			response.terms.forEach((term, t) => termSum(deposit, term, 1, sums, t * 3));
+			deposits.page(row).set([key, ...wi, power, ...sums], deposits.offset(row));
+		}
+		flushRoot();
+	};
+
+	function* buildSteps({
+		totalRootsBySource,
+	}: {
+		readonly totalRootsBySource: Readonly<Record<string, number>>;
+	}): Generator<void, ProductionUStoreOutcome, void> {
+		if (!active)
+			return {
+				store: null,
+				withheldReason: null,
+				entries: 0,
+				events: 0,
+				bytes: 0,
+			};
+		if (withheld) return withheldOutcome(withheld, leaves.length, events);
+		const roots = input.sourceIds.map((id) => totalRootsBySource[id] ?? 0);
+		if (!roots.every((count) => Number.isInteger(count) && count > 1))
+			return withheldOutcome('u-store-source-roots-unavailable', leaves.length, events);
+
+		const momentKeys = Uint32Array.from(rowOf.keys()).sort();
+		yield;
+		const values = new Float64Array(momentKeys.length * U_MOMENT_STRIDE);
+		for (let i = 0; i < momentKeys.length; i++) {
+			if (i % BUILD_STEP_ROWS === 0) yield;
+			const key = momentKeys[i]!;
+			const n = roots[key % sourceCount]!;
+			const area = areas[Math.floor(key / sourceCount)]!;
+			const row = rowOf.get(key)!;
+			const page = moments.page(row);
+			const at = moments.offset(row);
+			const to = i * U_MOMENT_STRIDE;
+			const scale = 1 / (area * n);
+			for (let c = 0; c < 4; c++) values[to + c] = page[at + c]! * scale;
+			// Covariance of the mean over all roots, the ones that miss this cell included.
+			const spread = 1 / (area * area * n * (n - 1));
+			let slot = 4;
+			for (let c = 0; c < 3; c++)
+				for (let d = c; d < 3; d++, slot++)
+					values[to + slot] = (page[at + slot]! - (page[at + c]! * page[at + d]!) / n) * spread;
+		}
+
+		const order: number[] = [];
+		const keyOfRow = (row: number) => deposits.page(row)[deposits.offset(row)]!;
+		for (let row = 0; row < deposits.rows; row++) order.push(row);
+		order.sort((a, b) => keyOfRow(a) - keyOfRow(b) || a - b);
+		yield;
+		const depositKeys: number[] = [];
+		const depositStarts: number[] = [];
+		const depositValues = new Float64Array(order.length * U_DEPOSIT_STRIDE);
+		for (let i = 0; i < order.length; i++) {
+			if (i % BUILD_STEP_ROWS === 0) yield;
+			const page = deposits.page(order[i]!);
+			const at = deposits.offset(order[i]!);
+			const key = page[at]!;
+			if (depositKeys[depositKeys.length - 1] !== key) {
+				depositKeys.push(key);
+				depositStarts.push(i);
+			}
+			const scale = 1 / (areas[Math.floor(key / sourceCount)]! * roots[key % sourceCount]!);
+			for (let c = 0; c < U_DEPOSIT_STRIDE; c++)
+				depositValues[i * U_DEPOSIT_STRIDE + c] = page[at + 1 + c]! * (c < 3 ? 1 : scale);
+		}
+		depositStarts.push(order.length);
+		yield;
+		try {
+			const store = createUReceiverStore({
+				contract: 'g4-u-receiver-store/v1',
+				identity,
+				entries: [],
+				table: Object.freeze({
+					responses: Object.freeze(responses.map((response) => response.descriptor)),
+					sourceIds: Object.freeze([...input.sourceIds]),
+					gains: Object.freeze(input.sourceIds.map(() => 1)),
+					leafIds,
+					leafResponse,
+					momentKeys,
+					moments: values,
+					depositKeys: Uint32Array.from(depositKeys),
+					depositStarts: Uint32Array.from(depositStarts),
+					deposits: depositValues,
+					events,
+				}),
+			});
+			return {
+				store,
+				withheldReason: null,
+				entries: leaves.length,
+				events,
+				bytes: productionUStoreAccountedBytes(store),
+			};
+		} catch (error) {
+			return withheldOutcome(
+				`u-store-validation-failed:${error instanceof Error ? error.message : 'invalid'}`,
+				leaves.length,
+				events,
+			);
+		}
+	}
 
 	return {
 		active,
-		entryCount: plans.length,
+		entryCount: leaves.length,
 		withheldLeafCount,
-		collect(root) {
-			if (!active || overflow || !root.closedRoot) return;
-			for (const deposit of root.closedRoot.deposits) {
-				const bucket = collectedByLeaf.get(deposit.leafId);
-				if (!bucket) continue;
-				if (collectedCount >= input.maxEvents) {
-					overflow = true;
-					return;
-				}
-				bucket.push(deposit);
-				collectedCount += 1;
-			}
+		get bytes() {
+			return bytes;
 		},
-		build({ totalRootsBySource }): ProductionUStoreOutcome {
-			if (!active) return { store: null, withheldReason: null, entries: 0, events: 0, bytes: 0 };
-			if (overflow) return withheldOutcome('u-store-event-capacity', plans.length, collectedCount);
-			const entries: UReceiverStoreEntry[] = [];
-			let eventCount = 0;
-			for (const plan of plans) {
-				const cell = plan.cell;
-				const areaM2 = cell.coveredAreaM2;
-				if (!(areaM2 > 0) || !Number.isFinite(areaM2))
-					return withheldOutcome('u-store-invalid-support-area', plans.length, 0);
-				const events: UReceiverIncidentEvent[] = [];
-				let hasPositive = false;
-				for (const deposit of collectedByLeaf.get(plan.cell.cellId) ?? []) {
-					const totalRoots = totalRootsBySource[deposit.sourceId];
-					if (!(typeof totalRoots === 'number' && Number.isFinite(totalRoots) && totalRoots > 0))
-						return withheldOutcome('u-store-source-roots-unavailable', plans.length, eventCount);
-					const ns: Vec3 = [
-						deposit.address.shadingNormal[0],
-						deposit.address.shadingNormal[1],
-						deposit.address.shadingNormal[2],
-					];
-					const [tx, bx] = tangentFrame(ns);
-					const local = toLocal(deposit.incomingDirection, tx, bx, ns);
-					const norm = Math.hypot(local[0], local[1], local[2]);
-					if (!(norm > 0) || !Number.isFinite(norm)) continue;
-					const direction: Vec3 = [local[0] / norm, local[1] / norm, local[2] / norm];
-					if (!(direction[2] > 1e-12)) continue;
-					const denom = areaM2 * totalRoots;
-					const payload = deposit.payload;
-					const baseEventId = `u:${deposit.sourceId}:${deposit.replicateId}:${deposit.ordinal}:${deposit.eventId}`;
-					if (input.spectralMode === 'spectral-first') {
-						if (payload.kind !== 'spectral-bundle')
-							return withheldOutcome('u-store-payload-mode-mismatch', plans.length, eventCount);
-						const lanes = spectralBundleLanes(payload);
-						for (let laneIndex = 0; laneIndex < lanes.length; laneIndex += 1) {
-							const lane = lanes[laneIndex]!;
-							const measure = lane.extensiveWeight / denom;
-							if (!(measure > 0) || !Number.isFinite(measure)) continue;
-							if (events.length >= input.maxEvents || eventCount >= input.maxEvents)
-								return withheldOutcome('u-store-event-capacity', plans.length, eventCount);
-							events.push({
-								eventId: `${baseEventId}:l${laneIndex}`,
-								sourceId: deposit.sourceId,
-								family: plan.family,
-								side: plan.side,
-								direction,
-								power: measure,
-								kind: 'spectral',
-								wavelengthNm: lane.wavelengthNm,
-								measure,
-							});
-							hasPositive = true;
-							eventCount += 1;
-						}
-					} else {
-						if (payload.kind !== 'rgb-control')
-							return withheldOutcome('u-store-payload-mode-mismatch', plans.length, eventCount);
-						const linearRgb: [number, number, number] = [
-							payload.linearRgb[0] / denom,
-							payload.linearRgb[1] / denom,
-							payload.linearRgb[2] / denom,
-						];
-						if (!linearRgb.every((value) => Number.isFinite(value) && value >= 0)) continue;
-						const hasLinear = linearRgb[0] > 0 || linearRgb[1] > 0 || linearRgb[2] > 0;
-						// Preserve only the declared independent power channel. Working
-						// linear RGB is never converted into invented calibrated power.
-						if (!payload.power || !Number.isFinite(payload.power.value)) {
-							if (hasLinear)
-								return withheldOutcome(
-									'u-store-independent-power-unavailable',
-									plans.length,
-									eventCount,
-								);
-							continue;
-						}
-						const power = Math.max(0, payload.power.value) / denom;
-						if (!Number.isFinite(power)) continue;
-						if (!(power > 0) && !hasLinear) continue;
-						if (!(power > 0))
-							return withheldOutcome(
-								'u-store-nonpositive-independent-power',
-								plans.length,
-								eventCount,
-							);
-						if (eventCount >= input.maxEvents)
-							return withheldOutcome('u-store-event-capacity', plans.length, eventCount);
-						events.push({
-							eventId: baseEventId,
-							sourceId: deposit.sourceId,
-							family: plan.family,
-							side: plan.side,
-							direction,
-							power,
-							kind: 'rgb',
-							linearRgb,
-						});
-						hasPositive = true;
-						eventCount += 1;
-					}
-				}
-				if (!hasPositive) {
-					// A sampled leaf with no positive deposit carries zero-valued
-					// evidence per admitted source. This is a valid contract
-					// sampled-zero U answer (never an inferred power or a refusal).
-					for (const sourceId of Object.keys(totalRootsBySource).sort()) {
-						const totalRoots = totalRootsBySource[sourceId];
-						if (!(typeof totalRoots === 'number' && Number.isFinite(totalRoots) && totalRoots > 0))
-							return withheldOutcome('u-store-source-roots-unavailable', plans.length, eventCount);
-						if (eventCount >= input.maxEvents)
-							return withheldOutcome('u-store-event-capacity', plans.length, eventCount);
-						events.push(
-							input.spectralMode === 'spectral-first'
-								? {
-										eventId: `u:zero:${cell.cellId}:${sourceId}`,
-										sourceId,
-										family: plan.family,
-										side: plan.side,
-										direction: [0, 0, 1],
-										power: 0,
-										kind: 'spectral',
-										wavelengthNm: 520,
-										measure: 0,
-									}
-								: {
-										eventId: `u:zero:${cell.cellId}:${sourceId}`,
-										sourceId,
-										family: plan.family,
-										side: plan.side,
-										direction: [0, 0, 1],
-										power: 0,
-										kind: 'rgb',
-										linearRgb: [0, 0, 0],
-									},
-						);
-						eventCount += 1;
-					}
-				}
-				const positive = events.some(uReceiverEventIsPositive);
-				entries.push({
-					leafId: cell.cellId,
-					side: plan.side,
-					support:
-						cell.chart.kind === 's1-chart'
-							? {
-									kind: 's1-chart',
-									chartKey: cell.chartKey,
-									chartId: cell.chart.chartId,
-									chartAreaScaleM2: cell.chartAreaScaleM2,
-									polygon: cell.polygon,
-								}
-							: {
-									kind: 'triangle-barycentric',
-									occurrencePath: cell.occurrencePath,
-									activeRange: cell.chart.activeRange,
-									group: cell.chart.group,
-									triangle: cell.chart.triangle,
-									side: plan.side,
-									polygon: cell.polygon,
-								},
-					coverage: positive ? 'supported' : 'sampled-zero',
-					response: plan.descriptor,
-					events,
-				});
-			}
-			const identity = {
-				snapshotKey: input.snapshotKey,
-				partitionGeneration: input.partitionGeneration,
-				fieldGeneration,
-				responseGeneration,
-				materialGeneration,
-				frameGeneration: FRAME_GENERATION,
-			};
-			try {
-				const store = createUReceiverStore({
-					contract: 'g4-u-receiver-store/v1',
-					identity,
-					entries,
-				});
-				return {
-					store,
-					withheldReason: null,
-					entries: entries.length,
-					events: eventCount,
-					bytes: productionUStoreAccountedBytes(store),
-				};
-			} catch (error) {
-				return withheldOutcome(
-					`u-store-validation-failed:${error instanceof Error ? error.message : 'invalid'}`,
-					entries.length,
-					eventCount,
-				);
-			}
-		},
+		collect,
+		buildSteps,
 	};
 }
 
-/** Accounted plain-data bytes for resource reports and resident charges. */
+/** Accounted bytes of a store for resource reports and resident charges. */
 export function productionUStoreAccountedBytes(store: UReceiverStore | null): number {
 	if (!store) return 0;
-	return plainDataAccountedBytes(store);
+	const { table, ...plain } = store;
+	if (!table) return plainDataAccountedBytes(plain);
+	return (
+		plainDataAccountedBytes(plain) +
+		plainDataAccountedBytes(table.responses) +
+		plainDataAccountedBytes(table.leafIds) +
+		uReceiverTableBytes(table)
+	);
 }

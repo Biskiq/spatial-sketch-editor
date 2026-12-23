@@ -43,6 +43,7 @@ import { initForwardMediumStack } from './forward-scattering';
 import type { CausticQProvider, CausticQResult } from './q-receiver';
 import { listUReceiverSources, queryUReceiver, uReceiverEntryForLeaf } from './u-receiver';
 import { supportMatchesPoint } from './u-receiver-geometry';
+import { findUReceiverTableLeaf } from './u-receiver-table';
 import { validateUReceiverIdentityMatch } from './u-receiver-validation';
 import type {
 	UReceiverPoint,
@@ -347,7 +348,24 @@ function resolveUHitInfo(input: EyeTransportInput, hit: OpticalHit): UHitInfo {
 	if (!point) return { available: false, reason: 'u-support-unavailable' };
 	if (point.side !== hit.side) return { available: false, reason: 'support-mismatch' };
 	const entry = uReceiverEntryForLeaf(store, point.leafId);
-	if (!entry) return { available: false, reason: 'leaf-missing' };
+	if (!entry) {
+		const leaf = store.table ? findUReceiverTableLeaf(store.table, point.leafId) : null;
+		if (!leaf) return { available: false, reason: 'leaf-missing' };
+		if (leaf.side !== point.side) return { available: false, reason: 'support-mismatch' };
+		const stale = validateUReceiverIdentityMatch(
+			store.identity,
+			{ ...input.uExpectedIdentity, leafId: point.leafId },
+			point.leafId,
+		);
+		if (stale) return { available: false, reason: stale };
+		return {
+			available: true,
+			point,
+			family: leaf.family,
+			sourceIds: store.table!.sourceIds,
+			expectedIdentity: input.uExpectedIdentity,
+		};
+	}
 	if (entry.coverage === 'unavailable') return { available: false, reason: 'coverage-unavailable' };
 	if (!supportMatchesPoint(entry.support, point) || entry.side !== point.side)
 		return { available: false, reason: 'support-mismatch' };

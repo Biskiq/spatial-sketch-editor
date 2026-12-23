@@ -181,6 +181,7 @@ import {
 	type ProductionUCollector,
 	type ProductionUStoreOutcome,
 } from './production-u-store';
+import { relightUReceiverStore } from './u-receiver';
 
 /** Modeled heap bytes of one retained pilot observation with its root id and scores. */
 const PILOT_OBSERVATION_BYTES = 192;
@@ -465,14 +466,16 @@ async function runProductionSession(
 	const receiverFamilies = reportProductionReceiverFamilies(job.shading, spectralMode);
 	for (const family of receiverFamilies) {
 		for (const label of family.labels) labels.add(label);
-		if (!family.qualified) labels.add(`receiver-family-withheld:${family.materialId}`);
+		if (!family.qualified && family.transport !== 'no-diffuse')
+			labels.add(`receiver-family-withheld:${family.materialId}`);
 	}
 	for (const label of spectralFirst
 		? ['spectral-first', 'linear-spectral-first', 'display-projection-e2']
 		: ['rgb-control', 'linear-rgb-comparison-control'])
 		labels.add(label);
-	/** The retained field holds no incident U evidence, so U scenes trace every edit. */
-	const uTransport = receiverFamilies.some((entry) => entry.transport === 'exact-u-events');
+	const uTransport = receiverFamilies.some(
+		(entry) => entry.transport === 'exact-u-moments' || entry.transport === 'exact-u-events',
+	);
 	const pilotIdentities: PilotIdentity[] = [];
 	const seenPilotRandomizations = new Set<string>();
 	const seenPilotMeasurementEpochs = new Set<string>();
@@ -625,6 +628,8 @@ async function runProductionSession(
 	let retainedStatistics: readonly RetainedSourceMoment[] = [];
 	let uCollector: ProductionUCollector | null = null;
 	let uStoreOutcome: ProductionUStoreOutcome | null = null;
+	/** Charges the U rows to this session's lease as they grow. */
+	let reserveU: ((bytes: number) => boolean) | null = null;
 	let dispersiveReplayReport: CausticDispersiveReplayReport = {
 		required: false,
 		admitted: false,
@@ -1024,12 +1029,7 @@ async function runProductionSession(
 			job.ws6Allocation !== undefined &&
 			job.ws6Allocation.reason !== 'relight-reused';
 		if (tracesFreshPlan) relightMissReason = 'fresh-design';
-		if (uTransport && relightStore) {
-			relightMissReason = 'u-receiver-store-required';
-			labels.add('relight-replay');
-			labels.add('relight-replay-u-receiver-store-required');
-		}
-		if (relightStore && relightContext && !tracesFreshPlan && !uTransport) {
+		if (relightStore && relightContext && !tracesFreshPlan) {
 			const lookup = relightStore.acquire(relightContext);
 			if (lookup.hit) {
 				relightEntry = lookup.entry;
@@ -1385,23 +1385,25 @@ async function runProductionSession(
 					? incrementalReceiverBytes + exactStoreBytes
 					: incrementalReceiverBytes + exactStoreBytes + exactCgScratch + exactFieldBytes;
 			const exactForward = incrementalReceiverBytes + exactStoreBytes;
-			const exactPhaseTable = relightMode
-				? [
-						{ name: 'relight', bytes: { gpu: 0, cpu: exactAuxiliary } },
-						{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
-						{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
-						{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
-					]
-				: kind === 'allocate'
-					? [{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } }]
-					: [
-							{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } },
-							{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak } },
+			const phaseTable = (u: number) =>
+				relightMode
+					? [
+							{ name: 'relight', bytes: { gpu: 0, cpu: exactAuxiliary } },
 							{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
 							{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
 							{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
-						];
-			if (!timelineLease.trueUp({ gpu: 0, cpu: exactPeak }, { phaseTable: exactPhaseTable })) {
+						]
+					: kind === 'allocate'
+						? [{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } }]
+						: [
+								{ name: 'forward', bytes: { gpu: 0, cpu: exactForward + u } },
+								// The finished table is built beside the rows it is made from.
+								{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak + 2 * u } },
+								{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary + 2 * u } },
+								{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary + 2 * u } },
+								{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 + 2 * u } },
+							];
+			if (!timelineLease.trueUp({ gpu: 0, cpu: exactPeak }, { phaseTable: phaseTable(0) })) {
 				labels.add('capacity-admission-refused');
 				const refusal = sharedCapacity.stats().lastRefusal;
 				return failOpen(
@@ -1415,6 +1417,14 @@ async function runProductionSession(
 				);
 			}
 			timelineLease.advancePhase(relightMode ? 'relight' : 'forward');
+			reserveU = (bytes) => {
+				const charge = (u: number) =>
+					timelineLease?.trueUp({ gpu: 0, cpu: exactForward + u }, { phaseTable: phaseTable(u) }) ??
+					true;
+				if (charge(bytes)) return true;
+				charge(0);
+				return false;
+			};
 		}
 		const prepareSupport = async (
 			targetMesh: ReceiverMesh,
@@ -2162,9 +2172,13 @@ async function runProductionSession(
 					snapshotKey,
 					partitionGeneration: activeMesh.partitionGeneration,
 					sourcesKey,
-					maxEvents: Math.min(8192, Math.max(1024, Math.floor(budget.cpuBytes / 4096))),
+					sourceIds,
+					...(reserveU ? { reserve: reserveU } : {}),
 				});
-				if (uCollector.active) labels.add('u-receiver-transport:exact-u-events');
+				if (uCollector.active)
+					for (const entry of receiverFamilies)
+						if (entry.class === 'U' && entry.qualified)
+							labels.add(`u-receiver-transport:${entry.transport}`);
 			}
 			storeOwned = store;
 			await pause();
@@ -2233,7 +2247,7 @@ async function runProductionSession(
 		): Promise<{ status: 'ok' } | { status: 'outcome'; outcome: CausticOutcome }> => {
 			const context = contexts[contextIndex]!;
 			const transport = makeTransport!(context.source, context.plan, context.launchGuide);
-			for (let offset = 0; offset < count; ) {
+			for (let offset = 0; offset < count;) {
 				if (halted()) return { status: 'outcome', outcome: cancelled() };
 				const sliceCount = Math.min(ORDERED_PREFIX_BLOCK_SIZE, count - offset);
 				const first = firstOrdinal + offset;
@@ -2334,6 +2348,17 @@ async function runProductionSession(
 					terminalReport = evaluateWs6TerminalChecks(targets, retainedEvidence, gainsForRelight);
 				}
 				retainedStatistics = retained.statistics;
+				uStoreOutcome = retained.uStoreOutcome;
+				if (uStoreOutcome?.store) {
+					uStoreOutcome = {
+						...uStoreOutcome,
+						store: relightUReceiverStore(uStoreOutcome.store, gainsForRelight),
+					};
+					labels.add('u-store-relit');
+				} else if (uStoreOutcome?.withheldReason) {
+					labels.add('u-store-withheld');
+					labels.add(`u-store-withheld:${uStoreOutcome.withheldReason}`);
+				}
 				storeMomentBytes = 0;
 				ledger = ownership!.getStatus();
 				timelineLease?.advancePhase('rhs');
@@ -2348,7 +2373,15 @@ async function runProductionSession(
 					for (const entry of store!.getCommittedCounts().bySourceReplicate)
 						totalRootsBySource[entry.sourceId] =
 							(totalRootsBySource[entry.sourceId] ?? 0) + entry.roots;
-					uStoreOutcome = uCollector.build({ totalRootsBySource });
+					sliceClock.beginUnit('u-receiver-table');
+					const builtU = await runCooperativeSteps(
+						uCollector.buildSteps({ totalRootsBySource }),
+						sliceClock,
+						halted,
+					);
+					sliceClock.beginUnit(SESSION_PHASE);
+					if (!builtU) return cancelled();
+					uStoreOutcome = builtU.value;
 					if (uStoreOutcome.store) labels.add('u-store-built');
 					else if (uStoreOutcome.withheldReason) {
 						labels.add('u-store-withheld');
@@ -2672,7 +2705,10 @@ async function runProductionSession(
 					timelineLease.advancePhase('forward');
 				} else {
 					timelineLease.commit(
-						{ gpu: 0, cpu: receiverAccountedBytes + fieldBytes(field) * 2 },
+						{
+							gpu: 0,
+							cpu: receiverAccountedBytes + fieldBytes(field) * 2 + (uStoreOutcome?.bytes ?? 0),
+						},
 						'committed-optical',
 					);
 					timelineLease.release();
@@ -2739,6 +2775,7 @@ async function runProductionSession(
 						sourcesInOrder: sourceIds,
 						statistics: retainedStatistics,
 						reconstruction,
+						uStoreOutcome,
 						recomputeCostMs: measuredRecomputeCostMs,
 						...(plan
 							? {
@@ -2841,6 +2878,7 @@ async function runProductionSession(
 					? {
 							retentionId: retainedEntry.id,
 							retainedFieldBytes: retainedFieldSharedBytes,
+							retainedUStoreBytes: retainedEntry.uStoreOutcome?.bytes ?? 0,
 						}
 					: {}),
 			};

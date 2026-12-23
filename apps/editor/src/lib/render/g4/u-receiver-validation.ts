@@ -21,6 +21,7 @@ import {
 	validateUReceiverSide,
 } from './u-receiver-event-validation';
 import { validateUSupport, validateUReceiverPoint } from './u-receiver-geometry';
+import { validateUReceiverTable, type UReceiverTable } from './u-receiver-table';
 import {
 	U_RECEIVER_QUERY_CONTRACT,
 	U_RECEIVER_STORE_CONTRACT,
@@ -74,6 +75,51 @@ export function validateUReceiverIdentity(
 	return issues;
 }
 
+/** One response descriptor an explicit U leaf may answer with. */
+function validateUResponse(
+	response: unknown,
+	side: unknown,
+	identity: Partial<UReceiverStoreIdentity>,
+	path: string,
+): ValidationIssue[] {
+	const issues = validateResponseDescriptor(response, path);
+	if (issues.length > 0 || !isPlainObject(response)) return issues;
+	const add = (at: string, code: string, message: string) =>
+		issues.push(issue(`${path}${at}`, code, message));
+	if (response.class !== 'U')
+		add('.class', 'response-not-u', 'Explicit U store requires a U-class response descriptor.');
+	if (response.incidentEligible !== true)
+		add(
+			'.incidentEligible',
+			'response-withheld',
+			'Explicit U store requires incident-eligible response terms.',
+		);
+	const terms = Array.isArray(response.terms) ? response.terms : [];
+	terms.forEach((term, index) => {
+		if (isPlainObject(term) && (term.incidentEligible !== true || term.propagation === 'withheld'))
+			add(
+				`.terms[${index}]`,
+				'response-term-withheld',
+				'Explicit U store cannot resolve a withheld response term.',
+			);
+	});
+	if (response.side !== side)
+		add('.side', 'response-side-mismatch', 'Response descriptor side must match its support side.');
+	if (response.materialGeneration !== identity.materialGeneration)
+		add(
+			'.materialGeneration',
+			'response-material-generation-mismatch',
+			'Response material generation must match the store identity.',
+		);
+	if (isPlainObject(response.frame) && response.frame.frameGeneration !== identity.frameGeneration)
+		add(
+			'.frame.frameGeneration',
+			'response-frame-generation-mismatch',
+			'Response frame generation must match the store identity.',
+		);
+	return issues;
+}
+
 export function validateUReceiverStore(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	if (!isPlainObject(value)) {
@@ -92,7 +138,22 @@ export function validateUReceiverStore(value: unknown, path = '$'): ValidationIs
 		issues.push(issue(`${path}.entries`, 'missing-store-entries', 'Store entries are required.'));
 		return issues;
 	}
-	if (value.entries.length === 0)
+	if (value.table !== undefined) {
+		issues.push(...validateUReceiverTable(value.table, `${path}.table`));
+		const table = value.table as Partial<UReceiverTable>;
+		if (Array.isArray(table.responses))
+			table.responses.forEach((response, index) =>
+				issues.push(
+					...validateUResponse(
+						response,
+						response?.side,
+						identity,
+						`${path}.table.responses[${index}]`,
+					),
+				),
+			);
+	}
+	if (value.entries.length === 0 && value.table === undefined)
 		issues.push(
 			issue(`${path}.entries`, 'missing-store-entries', 'A U store needs at least one entry.'),
 		);
@@ -128,70 +189,14 @@ export function validateUReceiverStore(value: unknown, path = '$'): ValidationIs
 					'Barycentric support side must match its entry side.',
 				),
 			);
-		const responseIssues = validateResponseDescriptor(entry.response, `${entryPath}.response`);
+		const responseIssues = validateUResponse(
+			entry.response,
+			entry.side,
+			identity,
+			`${entryPath}.response`,
+		);
 		issues.push(...responseIssues);
 		const response = isPlainObject(entry.response) ? entry.response : null;
-		if (response && responseIssues.length === 0) {
-			if (response.class !== 'U')
-				issues.push(
-					issue(
-						`${entryPath}.response.class`,
-						'response-not-u',
-						'Explicit U store requires a U-class response descriptor.',
-					),
-				);
-			if (response.incidentEligible !== true)
-				issues.push(
-					issue(
-						`${entryPath}.response.incidentEligible`,
-						'response-withheld',
-						'Explicit U store requires incident-eligible response terms.',
-					),
-				);
-			const terms = Array.isArray(response.terms) ? response.terms : [];
-			for (let termIndex = 0; termIndex < terms.length; termIndex++) {
-				const term = terms[termIndex];
-				if (
-					isPlainObject(term) &&
-					(term.incidentEligible !== true || term.propagation === 'withheld')
-				) {
-					issues.push(
-						issue(
-							`${entryPath}.response.terms[${termIndex}]`,
-							'response-term-withheld',
-							'Explicit U store cannot resolve a withheld response term.',
-						),
-					);
-				}
-			}
-			if (response.side !== entry.side)
-				issues.push(
-					issue(
-						`${entryPath}.response.side`,
-						'response-side-mismatch',
-						'Response descriptor side must match its support side.',
-					),
-				);
-			if (response.materialGeneration !== identity.materialGeneration)
-				issues.push(
-					issue(
-						`${entryPath}.response.materialGeneration`,
-						'response-material-generation-mismatch',
-						'Response material generation must match the store identity.',
-					),
-				);
-			if (
-				isPlainObject(response.frame) &&
-				response.frame.frameGeneration !== identity.frameGeneration
-			)
-				issues.push(
-					issue(
-						`${entryPath}.response.frame.frameGeneration`,
-						'response-frame-generation-mismatch',
-						'Response frame generation must match the store identity.',
-					),
-				);
-		}
 		const events = Array.isArray(entry.events)
 			? entry.events
 			: (issues.push(
@@ -244,8 +249,11 @@ export function readUReceiverStore(value: unknown, path = '$'): ValidationResult
 }
 
 export function createUReceiverStore(input: UReceiverStore): UReceiverStore {
-	const checked = assertValid('UReceiverStore', readUReceiverStore(input));
-	const frozen = freezeContract(checked);
+	const { table, ...plain } = assertValid('UReceiverStore', readUReceiverStore(input));
+	// Typed rows cannot be frozen; their owner hands them over and never writes them again.
+	const frozen: UReceiverStore = table
+		? Object.freeze({ ...freezeContract(plain), table: Object.freeze({ ...table }) })
+		: freezeContract(plain);
 	REGISTERED_STORES.add(frozen);
 	const index = new Map<string, UReceiverStore['entries'][number]>();
 	for (const entry of frozen.entries) index.set(entry.leafId, entry);

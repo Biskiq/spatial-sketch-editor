@@ -23,6 +23,7 @@
  * non-proportional chromaticity → replay; any residual-source gain edit →
  * replay.
  */
+import type { ProductionUStoreOutcome } from './production-u-store';
 import type { DiffuseSources } from '../diffuse/types';
 import type { SurfaceShading } from '../optics/types';
 import type { CapacityTimelineLease, OpticalCapacity } from '../optics/capacity';
@@ -178,6 +179,8 @@ export type RetainedRelightEntry = {
 	>;
 	readonly statistics: readonly RetainedSourceMoment[];
 	readonly reconstruction: CausticReconstructionReport;
+	/** Incident U light of the same roots, or why it was withheld. */
+	readonly uStoreOutcome: ProductionUStoreOutcome | null;
 	/** Pilot design and terminal evidence of the retained production, when planned. */
 	readonly ws6Design?: Ws6RetainedDesign;
 };
@@ -701,6 +704,7 @@ type RetainInput = {
 	readonly context: RelightTransportContext;
 	readonly field: ReconstructedReceiverField;
 	readonly sourcesInOrder: readonly string[];
+	readonly uStoreOutcome?: ProductionUStoreOutcome | null;
 	readonly statistics: readonly RetainedSourceMoment[];
 	readonly reconstruction: CausticReconstructionReport;
 	readonly recomputeCostMs: number;
@@ -972,7 +976,8 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			};
 			const seen = nothingSeen();
 			const retainedGraphBytes = yield* plainDataAccountedSteps(retainedGraph, seen);
-			const chargedBytes = retainedGraphBytes + 256;
+			const uStoreOutcome = input.uStoreOutcome ?? null;
+			const chargedBytes = retainedGraphBytes + (uStoreOutcome?.bytes ?? 0) + 256;
 			// Exact shared bytes between the captured `field` and `retainedGraph`.
 			const retainedFieldBytes = yield* sharedFieldBytesSteps(field, seen);
 
@@ -1021,6 +1026,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				baseSourceSummaries,
 				statistics: statsNow,
 				reconstruction,
+				uStoreOutcome,
 				...(input.ws6Design ? { ws6Design: input.ws6Design } : {}),
 				live: true,
 				pinCount: 0,

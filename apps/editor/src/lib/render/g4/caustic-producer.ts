@@ -431,6 +431,8 @@ export type CausticCandidatePayload = {
 	readonly retentionId?: string;
 	/** WS4b: shared field bytes already charged by the retained entry. */
 	readonly retainedFieldBytes?: number;
+	/** Bytes of the U table that same entry already pays for. */
+	readonly retainedUStoreBytes?: number;
 	/** WS8: explicit-U response store for accepted coupled/sheen receivers. */
 	readonly uStore?: UReceiverStore | null;
 	readonly uExpectedIdentity?: UReceiverStoreIdentity | null;

@@ -9,7 +9,7 @@
  * selection is separate from scoring eligibility.
  */
 import type { SurfaceShading } from '../optics/types';
-import { responseFamilyCompatibilityIssues } from './response-eval';
+import { diffuseResponseFamily } from './response-eval';
 import type { DiffuseResponseFamily } from './response-types';
 import { INITIAL_EYE_WALK_STATE, type EyeWalkState, type ReverseLinkToken } from './reverse-cut';
 import {
@@ -164,7 +164,10 @@ export type EyeWordStep = {
 export type EyeWordEvaluation = {
 	readonly wordLightToEye: string;
 	readonly steps: readonly EyeWordStep[];
-	readonly scoredLightIndices: { readonly q: readonly number[]; readonly u: readonly number[] };
+	readonly scoredLightIndices: {
+		readonly q: readonly number[];
+		readonly u: readonly number[];
+	};
 	readonly state: EyeWalkState;
 };
 
@@ -258,21 +261,6 @@ export type EyeDiffuseRoute =
 			readonly reason: string;
 	  };
 
-export function classifyEyeDiffuseFamily(shading: SurfaceShading): DiffuseResponseFamily | null {
-	const hasDiffuse = shading.rho.some((value) => value > 0);
-	if (!hasDiffuse) return null;
-	if (shading.metalness === 0) {
-		for (const family of [
-			'lambert-uncoupled',
-			'coupled-dielectric-diffuse',
-			'charlie-sheen-layered',
-		] as const) {
-			if (responseFamilyCompatibilityIssues(family, shading).length === 0) return family;
-		}
-	}
-	return null;
-}
-
 export function resolveEyeDiffuseRoute(input: {
 	readonly policy: EyeWalkMode;
 	readonly shading: SurfaceShading;
@@ -281,7 +269,7 @@ export function resolveEyeDiffuseRoute(input: {
 	readonly qStateEligible?: boolean;
 	readonly uAvailable: (family: DiffuseResponseFamily) => boolean;
 }): EyeDiffuseRoute {
-	const family = classifyEyeDiffuseFamily(input.shading);
+	const family = diffuseResponseFamily(input.shading);
 	if (family === null) {
 		if (input.shading.rho.some((value) => value > 0))
 			return freezeContract({
@@ -319,7 +307,10 @@ export function resolveEyeDiffuseRoute(input: {
 				reason: 'q-prefix-closed' as const,
 			});
 		if (input.qAvailable)
-			return freezeContract({ kind: 'Q' as const, family: 'lambert-uncoupled' as const });
+			return freezeContract({
+				kind: 'Q' as const,
+				family: 'lambert-uncoupled' as const,
+			});
 		if (input.uAvailable(family))
 			return freezeContract({
 				kind: 'U' as const,

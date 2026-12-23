@@ -2,13 +2,16 @@
  * G4 Stage 6b WS8 · production adapter for the accepted Stage 4c receiver
  * families.
  *
- * Production shading is classified into exactly the three Stage 4a/4c accepted
- * diffuse response families:
+ * Production shading is classified by `diffuseResponseFamily`, the same function
+ * the eye uses, into the three Stage 4a/4c accepted diffuse response families.
+ * Every ordinary dielectric (`f0 > 0`, so the default 0.04 too) is U: its answer
+ * depends on the incoming direction, which the retained Q field does not keep.
+
  *
  * - `lambert-uncoupled` (Q): plain diffuse Lambert receiver, `spectral-lambert`
  *   query, `spectral-incident-basis` + `spectral-material-response` moments.
- * - `coupled-dielectric-diffuse` (U): coated, wet-film, anisotropic or
- *   dielectric-coupled receiver, `coupled-dielectric-diffuse` query.
+ * - `coupled-dielectric-diffuse` (U): any dielectric interface, coat, wet film or
+ *   partly metallic receiver, `coupled-dielectric-diffuse` query.
  * - `charlie-sheen-layered` (U): sheen/layered cloth receiver,
  *   `charlie-sheen-layered` query.
  *
@@ -19,6 +22,7 @@
  */
 import { G4_IDENTITY_VERSION, G4_RECIPE_VERSION } from './contract';
 import type { SurfaceShading } from '../optics/types';
+import { diffuseResponseFamily, supportsSeparableMoments } from './response-eval';
 import {
 	createResponseDescriptor,
 	type DiffuseResponseFamily,
@@ -44,69 +48,45 @@ export type ProductionReceiverFamilyClassification = {
 
 export type ProductionReceiverFamilyReport = {
 	readonly materialId: string;
-	readonly family: ProductionReceiverFamily;
-	readonly class: 'Q' | 'U';
-	readonly query: ResponseSpanQuery;
+	/** Null when the surface has no diffuse share, or none that an accepted family covers. */
+	readonly family: ProductionReceiverFamily | null;
+	readonly class: 'Q' | 'U' | null;
+	readonly query: ResponseSpanQuery | null;
 	/** True only when the Stage 4a/4c descriptor validates AND production applies that response. */
 	readonly qualified: boolean;
 	readonly descriptorValid: boolean;
-	/** Production response actually applied: Lambert Q albedo, or exact U events. */
-	readonly transport: 'lambert-q-rho' | 'exact-u-events' | 'not-wired';
+	/**
+	 * Production response actually applied: Lambert Q albedo, exact U moments where the response
+	 * factors by direction, exact U events where it does not, or none on a pure metal.
+	 */
+	readonly transport:
+		'lambert-q-rho' | 'exact-u-moments' | 'exact-u-events' | 'no-diffuse' | 'not-wired';
 	readonly reason: string | null;
 	readonly labels: readonly string[];
 };
 
 const SPECTRAL_MODEL = DEFAULT_SPECTRAL_BASIS.units.spectral;
-const RGB_MODEL = { kind: 'rgb', space: 'linear-rec709', modelVersion: 1 } as const;
+const RGB_MODEL = {
+	kind: 'rgb',
+	space: 'linear-rec709',
+	modelVersion: 1,
+} as const;
 
-function hasSheen(shading: SurfaceShading): boolean {
-	return shading.sheen !== undefined && shading.sheen.some((value) => value !== 0);
-}
-
-function hasCoupledLobe(shading: SurfaceShading): boolean {
-	// Plain production materials get the default dielectric f0 = 0.04 from
-	// surfaceShading(); that default is a Lambert diffuse receiver, not an
-	// authored coupled-dielectric lobe. A non-default f0, or any explicit
-	// coupled dielectric feature, selects the Stage 4c coupled U family.
-	const authoredF0 = shading.f0.some((value) => value > 0 && Math.abs(value - 0.04) > 1e-6);
-	return (
-		authoredF0 ||
-		(shading.ior !== undefined && shading.ior > 1) ||
-		(shading.clearcoat !== undefined && shading.clearcoat !== 0) ||
-		shading.wetFilm !== undefined ||
-		(shading.anisotropy !== undefined && shading.anisotropy !== 0)
-	);
-}
-
-/**
- * Explicit eligibility for production response transport. Accepted U
- * descriptors are still withheld when the production transport does not
- * implement that material configuration (metallic shadings are handled by the
- * ordinary specular caster path, not a diffuse U receiver response).
- */
-export function productionReceiverTransportEligibility(
-	shading: SurfaceShading,
-	classified: ProductionReceiverFamilyClassification,
-): string | null {
-	if (classified.class === 'U' && shading.metalness > 0)
-		return 'metallic-u-receiver-response-unsupported';
-	return null;
-}
-
-/** Classify one production shading into an accepted Stage 4c receiver family. */
+/** Classify one production shading; null when it has no diffuse share or no accepted family. */
 export function classifyProductionReceiverFamily(
 	shading: SurfaceShading,
-): ProductionReceiverFamilyClassification {
-	if (hasSheen(shading))
+): ProductionReceiverFamilyClassification | null {
+	const family = diffuseResponseFamily(shading);
+	if (family === 'charlie-sheen-layered')
 		return {
-			family: 'charlie-sheen-layered',
+			family,
 			class: 'U',
 			query: 'charlie-sheen-layered',
 			requiredMoments: ['charlie-joint-events', 'spectral-material-response', 'incident-power'],
 		};
-	if (hasCoupledLobe(shading))
+	if (family === 'coupled-dielectric-diffuse')
 		return {
-			family: 'coupled-dielectric-diffuse',
+			family,
 			class: 'U',
 			query: 'coupled-dielectric-diffuse',
 			requiredMoments: [
@@ -115,12 +95,14 @@ export function classifyProductionReceiverFamily(
 				'incident-power',
 			],
 		};
-	return {
-		family: 'lambert-uncoupled',
-		class: 'Q',
-		query: 'spectral-lambert',
-		requiredMoments: ['spectral-incident-basis', 'spectral-material-response', 'incident-power'],
-	};
+	if (family === 'lambert-uncoupled')
+		return {
+			family,
+			class: 'Q',
+			query: 'spectral-lambert',
+			requiredMoments: ['spectral-incident-basis', 'spectral-material-response', 'incident-power'],
+		};
+	return null;
 }
 
 function termsFor(family: ProductionReceiverFamily, cls: 'Q' | 'U') {
@@ -181,6 +163,8 @@ export function productionReceiverDescriptor(input: {
 	readonly angularBasis?: ResponseDescriptor['angularBasis'];
 }): ResponseDescriptor {
 	const classified = classifyProductionReceiverFamily(input.shading);
+	if (!classified)
+		throw new Error(`receiver-family-unsupported: metalness ${input.shading.metalness}`);
 	const frameGeneration = input.frameGeneration ?? 'production-frame-v1';
 	const spectral = input.spectral === 'rgb-control' ? RGB_MODEL : SPECTRAL_MODEL;
 	const requiredMoments = [...classified.requiredMoments];
@@ -225,74 +209,64 @@ export function reportProductionReceiverFamilies(
 	shading: readonly (readonly [string, SurfaceShading])[],
 	spectral: 'spectral-first' | 'rgb-control' = 'spectral-first',
 ): readonly ProductionReceiverFamilyReport[] {
-	return shading.map(([materialId, surface]) => {
+	return shading.map(([materialId, surface]): ProductionReceiverFamilyReport => {
 		const classified = classifyProductionReceiverFamily(surface);
-		try {
-			productionReceiverDescriptor({ id: materialId, shading: surface, spectral });
-			if (classified.family === 'lambert-uncoupled')
-				return {
-					materialId,
-					family: classified.family,
-					class: classified.class,
-					query: classified.query,
-					qualified: true,
-					descriptorValid: true,
-					transport: 'lambert-q-rho',
-					reason: null,
-					labels: [
-						`receiver-family:${classified.family}`,
-						`receiver-family-query:${classified.query}`,
-						'receiver-family-transport:lambert-q-rho',
-					],
-				};
-			const eligibility = productionReceiverTransportEligibility(surface, classified);
-			if (eligibility)
-				return {
-					materialId,
-					family: classified.family,
-					class: classified.class,
-					query: classified.query,
-					qualified: false,
-					descriptorValid: true,
-					transport: 'not-wired',
-					reason: eligibility,
-					labels: [
-						`receiver-family:${classified.family}`,
-						`receiver-family-query:${classified.query}`,
-						'receiver-family-descriptor-valid',
-						'receiver-family-withheld',
-					],
-				};
-			// Accepted Stage 4c U families are transported through the explicit-U
-			// event store; eye transport resolves the retained exact response and
-			// applies it once via the single terminal display projection.
+		if (!classified) {
+			const dark = !surface.rho.some((value) => value > 0);
 			return {
 				materialId,
-				family: classified.family,
+				family: null,
+				class: null,
+				query: null,
+				qualified: false,
+				descriptorValid: false,
+				transport: dark ? 'no-diffuse' : 'not-wired',
+				reason: dark
+					? 'no-diffuse-response'
+					: `unsupported-response-family: metalness ${surface.metalness}`,
+				labels: dark ? ['receiver-family:none'] : ['receiver-family-withheld'],
+			};
+		}
+		const { family, query } = classified;
+		try {
+			const descriptor = productionReceiverDescriptor({
+				id: materialId,
+				shading: surface,
+				spectral,
+			});
+			const transport =
+				classified.class === 'Q'
+					? 'lambert-q-rho'
+					: supportsSeparableMoments(descriptor)
+						? 'exact-u-moments'
+						: 'exact-u-events';
+			return {
+				materialId,
+				family,
 				class: classified.class,
-				query: classified.query,
+				query,
 				qualified: true,
 				descriptorValid: true,
-				transport: 'exact-u-events',
+				transport,
 				reason: null,
 				labels: [
-					`receiver-family:${classified.family}`,
-					`receiver-family-query:${classified.query}`,
-					'receiver-family-descriptor-valid',
-					'receiver-family-transport:exact-u-events',
+					`receiver-family:${family}`,
+					`receiver-family-query:${query}`,
+					...(classified.class === 'U' ? ['receiver-family-descriptor-valid'] : []),
+					`receiver-family-transport:${transport}`,
 				],
 			};
 		} catch (error) {
 			return {
 				materialId,
-				family: classified.family,
+				family,
 				class: classified.class,
-				query: classified.query,
+				query,
 				qualified: false,
 				descriptorValid: false,
 				transport: 'not-wired',
 				reason: error instanceof Error ? error.message : 'invalid-receiver-family',
-				labels: [`receiver-family:${classified.family}`, 'receiver-family-withheld'],
+				labels: [`receiver-family:${family}`, 'receiver-family-withheld'],
 			};
 		}
 	});
