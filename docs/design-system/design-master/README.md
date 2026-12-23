@@ -4,6 +4,8 @@
 
 These are interactive drawings. They run on their own small models, change no project data and are not evidence that production does any of it. Nothing here authorizes implementation. [Domain contracts](../../README.md) keep authority over meaning and validity.
 
+> **Champagne has replaced honey.** The owner chose champagne, `#f2dcae`, and `#94753a` on Paper, as the default picked colour on 22 December. The sheets were kept as drawn, so they still show honey as a stand-in and call the colour open.
+
 ## Open them
 
 GitHub shows the source, not the page. Serve the folder instead:
@@ -19,7 +21,7 @@ Then open <http://127.0.0.1:8861/design-master/sheets/master/index.html>. Use a 
 | Sheet | Governs | Status as a whole |
 | --- | --- | --- |
 | [Master](./sheets/master/index.html) | Feel, shell, shared rules, shared keys, moving things, and the five overall layouts: World, Plan, Studio, and Experience at rest and with a tour open. [Moving things](./sheets/master/moving.html) and [Icons](./sheets/master/icons.html) belong to it. | Accepted. Each rule carries its own tag. |
-| [Colours](./sheets/colors/index.html) | What each colour means, the candidates for the picked colour, and the one colour reference to build | **Picked colour open.** Honey stands in. |
+| [Colours](./sheets/colors/index.html) | What each colour means, the candidates for the picked colour, and the one colour reference to build | **Picked colour decided: "Champagne, lighter".** The page still says open. The reference system is for later. |
 | [Experience, Plan and sound](./sheets/experience/index.html) | Tours, stops, optional views, camera, preview, and how Plan is drawn. Sound is a silent sketch. | Structure and calm defaults locked. Sound later. |
 | [Brainstorm](./sheets/brainstorm/index.html) | Panels and list, sky panel, storeys, roofs, openings, frames, and how Studio feels | Accepted in general, with a few locked items |
 | [Guided lessons](./sheets/lessons/index.html) | Step-by-step teaching: a garden room, a table and a chair | Proposed |
@@ -40,7 +42,7 @@ Older sheets that still count: [Observatory](../observatory/README.md) for sky, 
 
 1. **The owner's later words** win over any sheet. The handoff quotes them where they settle something.
 2. **The master** wins on feel, shell, keys and layout, over every other sheet and over Forest Atelier.
-3. **Colours** wins on any colour value, over the master as well.
+3. **Colours** wins on any colour value, over the master as well, except the picked colour, where the handoff records the owner's choice.
 4. **Experience, Plan and sound** wins on tours, cameras and Plan. **Brainstorm** wins on roofs, openings, panels and storeys.
 5. **Atelier's Studio** wins on how a tool behaves in detail. **Observatory** wins on everything inside its instrument.
 6. **Lessons and Paint** decide nothing outside themselves.
@@ -48,7 +50,7 @@ Older sheets that still count: [Observatory](../observatory/README.md) for sky, 
 ## Reading them safely
 
 - The pages were written as a conversation with the owner. "You" is the owner. "I" is the design side.
-- Brainstorm, lessons and Paint still show picked things in white or another earlier colour. Read that as "the picked colour".
+- Brainstorm, lessons and Paint still show picked things in white or another earlier colour. Read that, and honey, as champagne.
 - "Accepted" on an older page can mean accepted in general. The handoff separates that from locked.
 - A tag on a sheet and the handoff can differ. The handoff checked each one against the owner's words.
 - The master draws brighter X, Y and Z than Atelier and the colour sheet name. That is an open question, not a decision.

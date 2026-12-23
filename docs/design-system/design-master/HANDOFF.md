@@ -6,6 +6,8 @@
 
 **Read at.** Production at main `ea045dbc5`, programme at `8bcf01f45`, both on 22 December 2026. Code was read, not run. Re-check a row before you dispatch it.
 
+> **Decided after the sheets were drawn.** On 22 December the owner chose **champagne, `#f2dcae`, and `#94753a` on Paper**, as the default colour for picked things. The owner asked for the sheets to stay as they are, so they still show honey and call the colour open. Read honey as champagne everywhere.
+
 ## How to read a row
 
 | Status | Meaning |
@@ -32,7 +34,7 @@ These cost little alone and shape every other row. Hold each new tool to them.
 | R4 | **Handles only with a tool on and something picked.** `G` `R` `S` act at once with no handles. | **Locked.** "only when we select the size and scale then select the object. short cut keys only invoke scale and move directly" |
 | R5 | **Axis colours only while a line or plane is locked,** and on the Move and Scale handles. Y is up. | **Locked.** "with axis lock showing the lines or plane lock", "y up is fine" |
 | R6 | **Slim white marks, no large icons on the Stage.** | **Locked.** "follow the same white elegant icon tiny glade style … no need to slap big icon everywhere" |
-| R7 | **One colour means picked.** Which colour is open. | **Accepted.** One colour rather than two came from "risk of over designing with both color ?". Value: [Q1](#questions-for-the-owner). |
+| R7 | **One colour means picked:** champagne, `#f2dcae`, and `#94753a` on Paper. | **Locked.** "champaign looks good, let's go with that option as the default". A second edge colour was set aside earlier as a "risk of over designing with both color ?". |
 | R8 | **Nothing plays when a dragged object lands.** | **Locked.** The expanding ring is "uneceesary". |
 | R9 | **One guest on the right side.** Light & Sky, Surface and Paint take turns there. Libraries sit along the bottom. | **Accepted** |
 | R10 | **Shared keys keep one meaning** across World, Studio, Experience and Plan. | **Accepted.** The `H` and `W` change is [Q9](#questions-for-the-owner). |
@@ -47,10 +49,10 @@ Sheets: [colours](./sheets/colors/index.html) · [Moving things](./sheets/master
 
 | ID | Deliverable | Status | Today | Build | Needs | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
-| CO1 | **One colour reference** for the shell, the 3D view and Plan | **Locked** that one is built ("build a reference system"). Colours only is the narrow reading, type, line weights and spacing the wide one: [Q2](#questions-for-the-owner) | [spatial-paint.ts](../../../apps/editor/src/lib/design/spatial-paint.ts) names twelve roles and the 3D view reads them. [presentation-tokens.css](../../../apps/editor/src/lib/design/presentation-tokens.css) repeats them by hand. Comments in both name a parity test that no longer exists. Values are also typed in at [paper-marks.ts](../../../apps/editor/src/lib/authoring/stage/paper-marks.ts) and other files listed on the sheet. | **Extend.** Add picked on Paper, handle, three axes, on and tour. Generate the CSS copy or restore the check, which commit `05d87c75e` removed. Replace typed-in values. | Nothing. Good first slice. | Changing one value changes 3D, Plan and panels together, and none is typed in elsewhere. |
-| CO2 | **The picked colour** | **Open.** Orange rejected: "too bright/saturated". Honey `#d0921c`, on Paper `#a06a14`, is a stand-in. | Gold `#d4ad45` with a dark edge | **Wire** after CO1 | CO1, Q1 | The owner has seen it on oak, brick, cream plaster, grass, terracotta and Paper in the real editor. |
-| CO3 | **Selection outline:** one thin line, softer while moving, no second accent | **Locked.** "keeping the thin white outline but making it more subdued" while dragging. Its white was later questioned, see CO2. | [StageSelectionLayer.svelte](../../../apps/editor/src/lib/authoring/stage/shell/StageSelectionLayer.svelte) draws a gold contour | **Extend.** Exact widths and opacities are on [Moving things](./sheets/master/moving.html). | CO1 | Overlapping objects and an assembly stay readable while one moves. |
-| CO4 | **White marks with a dark edge that never softens** | **Accepted** | Marks vary by adapter in [StageOverlay.svelte](../../../apps/editor/src/lib/authoring/stage/shell/StageOverlay.svelte) | **Extend.** One mark component for arrows, dots, rings and numbers. | CO1 | Each mark is legible on cream plaster and on dark timber. |
+| CO1 | **A reference system** that carries several themes, which people can edit and customize | **Locked** that it comes, **Later** as a design: "ideally we design a reference system later so multiple theme is supported and editable/customizable" | [spatial-paint.ts](../../../apps/editor/src/lib/design/spatial-paint.ts) names twelve roles and the 3D view reads them. [presentation-tokens.css](../../../apps/editor/src/lib/design/presentation-tokens.css) repeats them by hand. Comments in both name a parity test that no longer exists: commit `05d87c75e` removed it. Values are also typed in at [paper-marks.ts](../../../apps/editor/src/lib/authoring/stage/paper-marks.ts) and other files listed on the sheet. | Design first. See [GAP10](#gaps). The roles on the [colour sheet](./sheets/colors/index.html#roles) are the starting list. | Q2 | Changing one value changes 3D, Plan and panels together. A second theme needs no code change. |
+| CO2 | **The picked colour is champagne** | **Locked** as the default: `#f2dcae` in 3D and Living, `#94753a` on Paper. On the sheet it is "Champagne, lighter". **Not** Atelier's champagne `#e6c78d`, which is darker. | Gold `#d4ad45` with a dark edge | **Wire.** One named value per drawing look, read by every mark and by Plan. It doesn't wait for CO1. | None. How it shows on pale surfaces is [GAP11](#gaps). | No picked mark has its own typed-in colour. The owner has seen it on oak, brick, cream plaster, grass, terracotta and Paper in the real editor. |
+| CO3 | **Selection outline:** one thin line, softer while moving, no second accent | **Locked.** "keeping the thin white outline but making it more subdued" while dragging. Its white was later questioned, see CO2. | [StageSelectionLayer.svelte](../../../apps/editor/src/lib/authoring/stage/shell/StageSelectionLayer.svelte) draws a gold contour | **Extend.** Exact widths and opacities are on [Moving things](./sheets/master/moving.html). | CO2 | Overlapping objects and an assembly stay readable while one moves. |
+| CO4 | **White marks with a dark edge that never softens** | **Accepted** | Marks vary by adapter in [StageOverlay.svelte](../../../apps/editor/src/lib/authoring/stage/shell/StageOverlay.svelte) | **Extend.** One mark component for arrows, dots, rings and numbers. | CO2 | Each mark is legible on cream plaster and on dark timber. |
 
 ### Moving, turning and sizing · T1
 
@@ -87,7 +89,7 @@ Sheets: [master](./sheets/master/index.html) · [brainstorm, part 3](./sheets/br
 | LK2 | **Show everything:** one way back for all temporary views | **Proposed.** From the audit. | Put back, Done, 3D, Exit and others, ordered by [escape-ladder.ts](../../../apps/editor/src/lib/authoring/workspace/escape-ladder.ts) | **Extend** | LK1 | Any mix of hidden walls, lifted roofs and slices clears with one command. |
 | LK3 | **The sliding storey instrument stays,** with "Lift off above" in words | **Locked** to keep the slider. The words are **Accepted**, after the eye icon was "not sure what [it] is for". | [StageHeightSheet.svelte](../../../apps/editor/src/lib/authoring/stage/shell/StageHeightSheet.svelte), and Lift in [StageModePills.svelte](../../../apps/editor/src/lib/authoring/stage/shell/StageModePills.svelte) | **Wire** | None | Changing storey carries "Lift off above" with it. |
 | LK4 | **Plan is a view switch** in World and Experience, keys `2` and `3` | **Locked** to include ("yes add both"), **Accepted** in form | Ships as a reading of the same World | **Wire** into the new shell. Outside Studio only: `1` `2` `3` mean points, edges and faces there. | SH1 | A picked table stays picked through the switch. No Undo entry. |
-| LK5 | **Plan's drawing:** solid cut walls, quieter black lines, no white on Paper | **Locked.** "prefer the earlier drawing wall language with just quieter black lines", "white on paper does not look good" | Living and Paper ship: [paper-plan.ts](../../../apps/editor/src/lib/authoring/stage/paper-plan.ts) | **Extend.** Line weights are in the [notes](./sheets/experience/NOTES.md#plan). Living first, Paper second is **Proposed**. | CO1 | Walls lead, furniture is thin, floor edges are faint. |
+| LK5 | **Plan's drawing:** solid cut walls, quieter black lines, no white on Paper | **Locked.** "prefer the earlier drawing wall language with just quieter black lines", "white on paper does not look good" | Living and Paper ship: [paper-plan.ts](../../../apps/editor/src/lib/authoring/stage/paper-plan.ts) | **Extend.** Line weights are in the [notes](./sheets/experience/NOTES.md#plan). Living first, Paper second is **Proposed**. | CO2 | Walls lead, furniture is thin, floor edges are faint. |
 
 ### Roofs, openings and stairs · T1
 
@@ -131,7 +133,7 @@ Sheets: [Observatory](../observatory/README.md) owns the instrument. [Brainstorm
 | SU1 | **The Observatory instrument,** complete | **Locked**, accepted 16 December | A form and a small dial: [SkyPanel.svelte](../../../apps/editor/src/lib/authoring/environment/SkyPanel.svelte). Its edits rebuild time from hours and minutes, so seconds are lost. | **Extend**, as its [handoff](../observatory/HANDOFF.md) says. The programme already carries it. | None | Its own verification cases |
 | SU2 | **It opens on the right even when the list is hidden,** and can float | **Locked.** "the light should not be hidden if trigger and the side hierachy tab is hidden", then "yes fix it … looks good" | Opens from a corner control: [StageEnvironmentControl.svelte](../../../apps/editor/src/lib/authoring/stage/shell/StageEnvironmentControl.svelte) | **Wire** | SH2 | Closing it leaves the panels as they were. |
 | SU3 | **Find sunlight gets its button** | **Locked** through SU1 | [look-geographic.ts](../../../apps/editor/src/lib/authoring/look/look-geographic.ts) has `acceptSunlight`, with no caller | **Wire** | SU1 | An accepted second survives every later edit. |
-| SU4 | **Paint:** Fill, Brush, Stamp, Eraser and simple layers | **Locked** as a direction ("simple, predictable, user friendly and fun"). **Not a programme requirement:** the owner calls it "a separate design exploration". | A Brush drawn and switched off: [StagePaintTray.svelte](../../../apps/editor/src/lib/authoring/stage/shell/StagePaintTray.svelte) | **New** | Q10, CO1 | n/a until it is in scope |
+| SU4 | **Paint:** Fill, Brush, Stamp, Eraser and simple layers | **Locked** as a direction ("simple, predictable, user friendly and fun"). **Not a programme requirement:** the owner calls it "a separate design exploration". | A Brush drawn and switched off: [StagePaintTray.svelte](../../../apps/editor/src/lib/authoring/stage/shell/StagePaintTray.svelte) | **New** | Q10 | n/a until it is in scope |
 | SU5 | **Masks, nodes, painting on objects, unwrapping** | **Later.** "ideally future we will have uv unwrapping for object and painting on anything reusing the same system" | None | **New** | SU4 | n/a |
 
 ### Experience, camera and sound · T3
@@ -170,7 +172,9 @@ Sheet: [guided lessons](./sheets/lessons/index.html)
 | GAP6 | **Several things picked at once:** shared fields and mixed values | [SceneSelectionSetFields.svelte](../../../apps/editor/src/lib/authoring/adapters/scene/SceneSelectionSetFields.svelte) lists names and reasons only. |
 | GAP7 | **Doors and glass in Plan,** Paint in Plan, a crowded tour of fifty stops | Not drawn or tried. |
 | GAP8 | **The visitor's page.** The sheets design the maker's side only. | M10 and M11 |
-| GAP9 | **Doors that move, ground, water, plants, wind, lamp spread, themes** | A place is kept in the shell for each. The programme designs their behaviour, not their place in this shell. |
+| GAP9 | **Doors that move, ground, water, plants, wind, lamp spread** | A place is kept in the shell for each. The programme designs their behaviour, not their place in this shell. |
+| GAP10 | **The reference system and themes** (CO1). Which values belong in it, what a theme may change, where someone edits one, and where it is saved. | Wanted by the owner, for later. Until then one named picked colour is enough. The hand-kept copy and the missing check are the first things it has to replace. |
+| GAP11 | **Champagne on pale surfaces.** In the pictures on the colour sheet it nearly disappears on cream walls and pale stone. By calculation it has about 1.1 to 1 contrast against cream. | Atelier's [identity page](../foundation.md) already asks for "contrast support" and doesn't say what that is. The gold in the app today relies on a dark edge. The owner set aside a second colour, so treat that as a constraint and test answers on real materials. It touches the first M1 screenshot with a cream wall. |
 
 ### What production refuses or lacks
 
@@ -189,7 +193,7 @@ Nothing here has been edited. Each line needs an owner decision or a planner's c
 | [instruments.md, A place to work](../../plans/master-showcase/instruments.md#a-place-to-work) and [product.md](../../plans/master-showcase/product.md) | Keep two lenses. Don't promote Atelier's shell or the Studio proposal. | Three workspaces. The owner calls Studio approved (SH1). **No milestone delivers it, and no document permits building it.** | M1, M2 |
 | [Forest Atelier](../README.md) and [Studio](../studio/README.md) | Studio is a proposal | As above | Wording |
 | [instruments.md, The edge of the building](../../plans/master-showcase/instruments.md#the-edge-of-the-building) | A 1 m stub, paper caps, a 2 px ink edge, no hiding of single walls. Mounted work stays. | The whole wall goes, with its art, on purpose (LK1). | M1 |
-| Same section | Selection stays gold, distinct from proposal blue | One picked colour, value open (CO2). The new Plan draws unplaced walls in dashed black, and nobody asked the owner (Q2). | M1 |
+| Same section | Selection stays gold, distinct from proposal blue | One picked colour, champagne `#f2dcae` (CO2). The new Plan draws unplaced walls in dashed black, and nobody asked the owner (Q2). | M1 |
 | [experience.md](../../plans/master-showcase/experience.md#what-changes-in-experience) | Choices of two to four that rejoin | Tours don't split, for now (EX1). | **P6c, M6, M7, M8, M10** |
 | [experience contract](../../reference/experience.md#authoring-invariants) | A reorder adds a straight path | It never does (EX5). | M3 |
 | [product.md, Author the house](../../plans/master-showcase/product.md#author-the-house) | Qualify at six sizes down to 320 px | The editor targets one laptop (R11). | Every milestone's checks |
@@ -206,8 +210,8 @@ Ordered by what they hold up.
 
 | ID | Question | Holds up |
 | --- | --- | --- |
-| Q1 | Which colour means picked: honey, lime sage, champagne or copper? | CO2, then every accepted screenshot |
-| Q2 | Does the reference system cover colours only, or type, line weights, spacing and motion too? Does a wall that isn't placed yet stay dashed blue, as in the app and the November sheet, or go dashed black, as in the new Plan? Are X, Y and Z Atelier's muted colours, or the brighter ones the master draws? | CO1 |
+| Q1 | **Answered on 22 December: champagne** (CO2). | Nothing now |
+| Q2 | Does the reference system hold colours only, or type, line weights, spacing and motion too? Does a wall that isn't placed yet stay dashed blue, as in the app and the November sheet, or go dashed black, as in the new Plan? Are X, Y and Z Atelier's muted colours, or the brighter ones the master draws? | CO1, CO4, LK5 |
 | Q3 | Which programme builds Studio as a workspace: T5, or House of Impressions? | SH1, ST1 to ST10 |
 | Q4 | Tours don't split "first". Does House of Impressions drop its rejoining choice, or does it wait for a later version? | P6c and the visits in M6 to M8 and M10 |
 | Q5 | Does hiding a whole wall replace the automatic near-wall cut, or join it? Does art really go with the wall, against today's ruling that it stays? | LK1, and M1's first adoption test |
@@ -225,7 +229,7 @@ Ordered by what they hold up.
 
 | When | What fits | Because |
 | --- | --- | --- |
-| Before M1 | CO1, CO2, answers to Q1 to Q6 | Each accepted M1 screenshot fixes a colour and a way of looking inside. |
+| Before M1 | CO2, GAP11, answers to Q2 to Q6 | Each accepted M1 screenshot fixes a colour and a way of looking inside. |
 | M1 | LK1, LK3, LK4, LK5, CO3, CO4, MV1 to MV3, AR3, SH4, SU3 | M1 already covers Plan and 3D, the arch, looking inside and the sunlight search. |
 | M2 | SH1 to SH3, ST1 to ST3, ST7, ST10, LE1 (table and chair) | M2 is the first real Studio work: a seat, a frieze and stock. |
 | M3 | EX1 to EX5, AR4, AR5 | M3 rehearses both Guides and glazes the opening. |
@@ -234,7 +238,7 @@ Ordered by what they hold up.
 | M6 | AR1, AR2, AR6, AR7, ST5, ST6 | Three roofs, a clerestory and pressed relief |
 | M6 to M8 | Rework the visits if Q4 confirms no splitting | The programme's return path depends on a choice. |
 | M10 | GAP3, GAP8, lessons tried on a stranger | An unfamiliar maker and a fresh visitor |
-| Outside | SU4, SU5, ST4, ST8, AR8, themes | No milestone consumes them yet. |
+| Outside | CO1, SU4, SU5, ST4, ST8, AR8 | No milestone consumes them yet. |
 
 M2 carries the most risk: ST1 needs an ordered step model in the Scene format, and T5 doesn't plan it yet.
 
