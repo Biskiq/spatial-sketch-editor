@@ -32,6 +32,7 @@ import {
 	type TraceContext,
 	type TraceStats,
 } from './path';
+import { createPixelSampler } from './pixel-sampler';
 import { hashKey, sampler } from './random';
 import { specularOwned } from './surface';
 import { solveCausticSteps, type SolvedCaustic } from '../g4/caustic-closure';
@@ -569,6 +570,8 @@ export function createTraceHost(
 				const G4_NO_D1 = 32;
 				const G4_CLOSURE_MISS = 64;
 				const seed = hashKey(view.key);
+				const samplerOf = createPixelSampler(seed, width, final);
+				const eyeSamplerOf = createPixelSampler(eyeSeed, width, final);
 				let done = 0;
 				let chunkPaths = 0;
 				let chunkStarted = performance.now();
@@ -588,7 +591,7 @@ export function createTraceHost(
 								chunkStarted = performance.now();
 							}
 							chunkPaths += 1;
-							const rng = sampler(seed, pixel, s);
+							const rng = samplerOf(pixel, s);
 							const px = pixel % width;
 							const py = Math.floor(pixel / width);
 							const { origin, direction } = primaryRay(
@@ -610,7 +613,7 @@ export function createTraceHost(
 							if (g4Enabled && g4Sum && g4Flags && g4Unqualified && job.caustic) {
 								let eyeSample = null;
 								if (eyeSource) {
-									const eyeRng = sampler(eyeSeed, pixel, s);
+									const eyeRng = eyeSamplerOf(pixel, s);
 									const eyeRotation = sampler(eyeSeed, pixel, WAVELENGTH_STREAM).next();
 									eyeSample = traceEyePathSample({
 										ctx,
