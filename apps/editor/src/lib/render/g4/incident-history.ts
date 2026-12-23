@@ -49,6 +49,7 @@ import {
 import { sideCosine } from './surface-address';
 import { prefixAllowsIncidentDeposit, type PrefixFlags } from './path';
 import {
+	PLAN_KEY_STEP,
 	getRegisteredPlanSpec,
 	type ResolvedDraw,
 	type SamplingPlan,
@@ -140,6 +141,34 @@ const DIGEST_PREFIX_STATES: {
 }[] = [];
 const DIGEST_PREFIX_LIMIT = 16;
 
+const digestPrefixText = (planKey: string, proposalId: string): string =>
+	`["arr",[${encodeCanonicalStringElement('g4-closed-root-digest/v2')},${encodeCanonicalStringElement(planKey)},${encodeCanonicalStringElement(proposalId)}`;
+
+const digestPrefixState = (planKey: string, proposalId: string): DigestState | undefined =>
+	DIGEST_PREFIX_STATES.find((known) => known.planKey === planKey && known.proposalId === proposalId)
+		?.state;
+
+function keepDigestPrefix(planKey: string, proposalId: string, state: DigestState): DigestState {
+	if (DIGEST_PREFIX_STATES.length >= DIGEST_PREFIX_LIMIT) DIGEST_PREFIX_STATES.shift();
+	DIGEST_PREFIX_STATES.push({ planKey, proposalId, state });
+	return state;
+}
+
+/** Digest a plan's constant prefix in small steps, before its first root needs it. */
+export function* primeClosedRootDigestSteps(
+	planKey: string,
+	proposalId: string,
+): Generator<void, void, void> {
+	if (digestPrefixState(planKey, proposalId)) return;
+	const text = digestPrefixText(planKey, proposalId);
+	let state = DIGEST_SEED;
+	for (let at = 0; at < text.length; at += PLAN_KEY_STEP) {
+		yield;
+		state = feedDigest(state, text.slice(at, at + PLAN_KEY_STEP));
+	}
+	keepDigestPrefix(planKey, proposalId, state);
+}
+
 /**
  * Compact 128-bit digest of the canonical root tuple; retained per committed
  * root. The plan key and proposal embed whole scene recipes (tens of KiB), so
@@ -152,16 +181,14 @@ function compactRootTupleDigest(
 ): string {
 	// Compared by value, not joined into a lookup key: every root of a plan passes
 	// the same strings, so the comparison is one pointer check.
-	let entry = DIGEST_PREFIX_STATES.find(
-		(known) => known.planKey === planKey && known.proposalId === proposalId,
-	);
-	if (!entry) {
-		const prefix = `["arr",[${encodeCanonicalStringElement('g4-closed-root-digest/v2')},${encodeCanonicalStringElement(planKey)},${encodeCanonicalStringElement(proposalId)}`;
-		entry = { planKey, proposalId, state: feedDigest(DIGEST_SEED, prefix) };
-		if (DIGEST_PREFIX_STATES.length >= DIGEST_PREFIX_LIMIT) DIGEST_PREFIX_STATES.shift();
-		DIGEST_PREFIX_STATES.push(entry);
-	}
-	return `g4-closed-root-digest/v2:${feedDigest(entry.state, `,${rootElements.join(',')}]]`)
+	const state =
+		digestPrefixState(planKey, proposalId) ??
+		keepDigestPrefix(
+			planKey,
+			proposalId,
+			feedDigest(DIGEST_SEED, digestPrefixText(planKey, proposalId)),
+		);
+	return `g4-closed-root-digest/v2:${feedDigest(state, `,${rootElements.join(',')}]]`)
 		.map((value) => (value >>> 0).toString(16).padStart(8, '0'))
 		.join('')}`;
 }

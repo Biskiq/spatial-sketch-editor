@@ -10,6 +10,7 @@ import { drainSteps, type SliceClock } from '../optics/cooperative';
 import type { ForwardTransportContext } from './forward-surface-address';
 import {
 	type ForwardRootTraceResult,
+	primeForwardPlanSteps,
 	traceForwardRoot,
 	validateForwardProducerBinding,
 } from './forward-transport';
@@ -69,6 +70,8 @@ export async function traceWs6PilotRange(input: {
 	if (!binding.ok)
 		throw new Error(`Producer binding refused (${binding.reason}): ${binding.message}`);
 	clock.beginUnit(input.phase);
+	for (const _ of primeForwardPlanSteps(binding))
+		if (!(await clock.checkpoint(shouldStop))) return false;
 	for (let ordinal = 0; ordinal < count; ordinal++) {
 		// The first root of a session runs cold and can cost most of a slice alone.
 		const paused = ordinal <= 1 || ordinal % WS6_PILOT_MICRO_BATCH_ROOTS === 0;

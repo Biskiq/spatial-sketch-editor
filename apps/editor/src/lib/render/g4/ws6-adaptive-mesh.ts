@@ -404,13 +404,15 @@ export type Ws6DisplayFootprint = {
  * Fixed display footprints of the current support: world-aligned chart squares of
  * `edgeM` over every occupied chart. They depend on no camera and no pilot.
  */
-export function fixedWs6DisplayFootprints(
+export function* fixedWs6DisplayFootprintSteps(
 	mesh: ReceiverMesh,
 	edgeM: number,
-): readonly Ws6DisplayFootprint[] {
+): Generator<void, readonly Ws6DisplayFootprint[], void> {
 	if (!(Number.isFinite(edgeM) && edgeM > 0)) return [];
 	const footprints = new Map<string, Ws6DisplayFootprint>();
+	let scanned = 0;
 	for (const cell of mesh.cells) {
+		if (++scanned % 256 === 0) yield;
 		if (!cell.isLeaf) continue;
 		const i = Math.floor(cell.centroidChart[0] / edgeM);
 		const j = Math.floor(cell.centroidChart[1] / edgeM);

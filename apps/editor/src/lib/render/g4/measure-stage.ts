@@ -709,13 +709,31 @@ export type PlanKeyDigestContext = {
 	readonly hash: string;
 };
 
-let cachedPlanContext: PlanKeyDigestContext | null = null;
+/** Sources take turns, each with its own plan, so one entry would be rebuilt at every turn. */
+const PLAN_CONTEXTS: PlanKeyDigestContext[] = [];
+const PLAN_CONTEXT_LIMIT = 8;
+
+const knownPlanContext = (planKey: string): PlanKeyDigestContext | undefined =>
+	PLAN_CONTEXTS.find((known) => known.planKey === planKey);
+
+function keepPlanContext(context: PlanKeyDigestContext): PlanKeyDigestContext {
+	if (PLAN_CONTEXTS.length >= PLAN_CONTEXT_LIMIT) PLAN_CONTEXTS.shift();
+	PLAN_CONTEXTS.push(context);
+	return context;
+}
 
 export function createPlanKeyDigestContext(planKey: string): PlanKeyDigestContext {
-	if (cachedPlanContext?.planKey === planKey) return cachedPlanContext;
+	const known = knownPlanContext(planKey);
+	if (known) return known;
 	const encoded = encodeCanonicalStringElement(planKey);
-	cachedPlanContext = { planKey, encoded, hash: hashString128(encoded) };
-	return cachedPlanContext;
+	return keepPlanContext({ planKey, encoded, hash: hashString128(encoded) });
+}
+
+/** `createPlanKeyDigestContext` in small steps, before the first range needs it. */
+export function* primePlanKeyDigestSteps(planKey: string): Generator<void, void, void> {
+	if (knownPlanContext(planKey)) return;
+	const encoded = encodeCanonicalStringElement(planKey);
+	keepPlanContext({ planKey, encoded, hash: yield* digest128Steps(encoded) });
 }
 
 const BOUNDARY_SAMPLE = 64;

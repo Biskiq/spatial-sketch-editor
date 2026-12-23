@@ -27,7 +27,9 @@ import {
 	validateLaunchGuideForAperture,
 } from './launch-guide';
 import { isAdmittedForwardSurfaceResolver } from './forward-receiver-resolver';
-import { createRootRandomStream } from './forward-rng';
+import { createRootRandomStream, primeRandomPrefixSteps } from './forward-rng';
+import { primeClosedRootDigestSteps } from './incident-history';
+import { primePlanKeyDigestSteps } from './measure-stage';
 import {
 	initForwardMediumStack,
 	isCoincidentDuplicateCrossing,
@@ -495,6 +497,19 @@ function stepForwardPhoton(
 }
 
 /** Trace one deterministic forward root `(replicateId, ordinal)`, seal it, and compute both energy ledgers. */
+/**
+ * Per-plan hashing that the first root and the first range would otherwise do in one piece.
+ * The plan key embeds whole scene recipes. Results are identical with or without it.
+ */
+export function* primeForwardPlanSteps(binding: ProducerBindingCheck): Generator<void, void, void> {
+	const verified = VERIFIED_BINDINGS.get(binding);
+	if (!verified) return;
+	const { plan } = verified.generation.context;
+	yield* primeRandomPrefixSteps(plan);
+	yield* primeClosedRootDigestSteps(plan.planKey, verified.proposalId);
+	yield* primePlanKeyDigestSteps(plan.planKey);
+}
+
 export function traceForwardRoot(
 	ctx: ForwardTransportContext,
 	replicateId: string,

@@ -214,6 +214,9 @@ type PlanRecord = {
 	lastDraw: ValidationResult<ResolvedDraw> | null;
 };
 
+/** Characters of a plan key hashed between two pauses. */
+export const PLAN_KEY_STEP = 32_768;
+
 const REGISTERED_PLANS = new WeakMap<SamplingPlan, PlanRecord>();
 
 export function isRegisteredSamplingPlan(value: unknown): value is SamplingPlan {

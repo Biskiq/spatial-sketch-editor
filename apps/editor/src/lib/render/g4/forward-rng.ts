@@ -9,6 +9,7 @@
 import { G4_IDENTITY_VERSION } from './contract';
 import { RANDOM_ROLES } from './random-coordinates';
 import {
+	PLAN_KEY_STEP,
 	bounceDimension,
 	launchDimension,
 	type BounceDimensionSlot,
@@ -241,17 +242,36 @@ function rolePrefix(
 		const sharedKey = `${sourceId}\u0000${purpose}`;
 		let shared = byRole.get(sharedKey);
 		if (!shared) {
-			shared = feedKeyHash(
-				initialKeyHash(),
-				`["arr",[${str('g4-random-coord/v1')},${num(G4_IDENTITY_VERSION)},${str(plan.planKey)},` +
-					`${str(sourceId)},${str(purpose)},`,
-			);
+			shared = feedKeyHash(initialKeyHash(), sharedPrefixText(plan, sourceId, purpose));
 			byRole.set(sharedKey, shared);
 		}
 		state = feedKeyHash(shared, `${str(role)},`);
 		byRole.set(key, state);
 	}
 	return state;
+}
+
+const sharedPrefixText = (plan: SamplingPlan, sourceId: string, purpose: string): string =>
+	`["arr",[${str('g4-random-coord/v1')},${num(G4_IDENTITY_VERSION)},${str(plan.planKey)},` +
+	`${str(sourceId)},${str(purpose)},`;
+
+/** Hash a plan's shared prefix in small steps, so its first root does not pay for it at once. */
+export function* primeRandomPrefixSteps(plan: SamplingPlan): Generator<void, void, void> {
+	const { sourceId, purpose } = plan.getSpec();
+	let byRole = ROLE_PREFIXES.get(plan);
+	if (!byRole) {
+		byRole = new Map();
+		ROLE_PREFIXES.set(plan, byRole);
+	}
+	const sharedKey = `${sourceId}\u0000${purpose}`;
+	if (byRole.has(sharedKey)) return;
+	const text = sharedPrefixText(plan, sourceId, purpose);
+	let state = initialKeyHash();
+	for (let at = 0; at < text.length; at += PLAN_KEY_STEP) {
+		yield;
+		state = feedKeyHash(state, text.slice(at, at + PLAN_KEY_STEP));
+	}
+	byRole.set(sharedKey, state);
 }
 
 /** `rolePrefix` continued over every field that all ordinals of one sequence share. */

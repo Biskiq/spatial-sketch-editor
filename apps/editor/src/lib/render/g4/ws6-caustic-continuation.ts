@@ -114,7 +114,7 @@ import {
 	type Ws6PilotStream,
 	ws6PartitionReplaySteps,
 	ws6ValidationRegionVarianceSteps,
-	fixedWs6DisplayFootprints,
+	fixedWs6DisplayFootprintSteps,
 } from './ws6-adaptive-mesh';
 import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
 import { basisLayoutKey } from './units';
@@ -1693,7 +1693,13 @@ async function runProductionSession(
 					pilotStreams.push(moved.value);
 				}
 				await pause();
-				const displayFootprints = fixedWs6DisplayFootprints(activeMesh, WS6_DISPLAY_FOOTPRINT_M);
+				const footprintRun = await runCooperativeSteps(
+					fixedWs6DisplayFootprintSteps(activeMesh, WS6_DISPLAY_FOOTPRINT_M),
+					sliceClock,
+					designStopped,
+				);
+				if (!footprintRun) return failOpen(stoppedOutcome());
+				const displayFootprints = footprintRun.value;
 				await pause();
 				sliceClock.beginUnit('ws6-validation-variance');
 				const varianceRun = await runWs6MeshSteps(
@@ -1747,10 +1753,14 @@ async function runProductionSession(
 				}
 				design = { allocation, pilotPerReplicate };
 			}
-			const recipes: ProducerGuideRecipe[] = admitted.map((source) => {
+			// A recipe describes the whole scene, so one source is a slice of its own.
+			const recipes: ProducerGuideRecipe[] = [];
+			for (const source of admitted) {
+				if (!(await sliceClock.checkpoint(halted))) return failOpen(cancelled());
 				const launchGuide = productionGuide(source);
-				return { source, recipe: recipeFor(source, launchGuide), launchGuide };
-			});
+				recipes.push({ source, recipe: recipeFor(source, launchGuide), launchGuide });
+			}
+			if (!(await sliceClock.checkpoint(halted))) return failOpen(cancelled());
 			const appliedGuides = recipes.flatMap(({ source, launchGuide }) =>
 				launchGuide ? [[source.sourceId, launchGuide.key] as const] : [],
 			);

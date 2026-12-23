@@ -7,6 +7,7 @@ import type { AllocationCeilings, AllocationPlan } from './allocation';
 import { freezeContract } from './contract';
 import {
 	DEFAULT_FORWARD_LIMITS,
+	primeForwardPlanSteps,
 	traceForwardRoot,
 	validateForwardProducerBinding,
 	validatedForwardTransportContextFor,
@@ -452,6 +453,7 @@ function* forwardRangeSteps(
 			'producer-refused',
 			'unvalidated-forward-binding: Missing immutable validated producer generation for execution.',
 		);
+	for (const _ of primeForwardPlanSteps(binding)) if (!(yield)) break;
 	if (!getRegisteredStoreBasisLayout(store)) {
 		return refuse(
 			'producer-refused',
