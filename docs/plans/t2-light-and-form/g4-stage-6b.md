@@ -398,10 +398,9 @@ Wave 2  (adjudicated)          WS1 a–c, e; WS6-correct design
 Wave 3                         WS7 on the integrated tree
 ```
 
-- **After WS6.** Earlier WS8 work prepares the spectral contract. Land WS6 first, port WS8 onto
-  the landed kernel and qualify the joint witnesses on WS8. Use the
-  [transport handoff](./g4-transport-handoff.md) for the evidence to carry between PRs, the
-  material comparisons and the WS7 audit. Later research candidates add no Stage 6b gates.
+- **After WS6.** WS6 has landed. WS8 ports onto its kernel and qualifies the joint witnesses. The
+  [transport handoff](./g4-transport-handoff.md) holds the WS8 scope, the WS6 baseline, remaining
+  limitations and the WS7 audit. Later research candidates add no Stage 6b gates.
 - **Wave 1 produces the evidence the selections need.** It measures current spatial error,
   byte inventory, duplication and phase timings. It also removes waste that would otherwise
   distort the budget.

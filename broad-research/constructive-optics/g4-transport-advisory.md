@@ -1,6 +1,6 @@
 # Biskiq technical advisory — Efficient and physically consistent light transport
 
-> **Research snapshot · 22 December 2026.** The findings below refer to WS6 `dc5765f6a` and WS8 `80a630729`. Use the [downstream handoff](../../docs/plans/t2-light-and-form/g4-transport-handoff.md) for current assignments and evidence requirements. The numerical examples are exploratory. No Stage 6b acceptance follows from them.
+> **Research record · 22 December 2026, reconciled after WS6 landed.** The analysis describes WS6 `dc5765f6a` and WS8 `80a630729`. Notes marked **Outcome** state what WS6 then found. The derivations, measurements and negative results are the advisor's original text. Sections 13 and 14 held the original dispatch and now hold the dispositions; the first version is [kept at `c3486de9e`](https://github.com/Biskiq/spatial-sketch-editor/blob/c3486de9efdafc3888293c53aaeb3cb30b2ba5b8/broad-research/constructive-optics/g4-transport-advisory.md). Current assignments are in the [handoff](../../docs/plans/t2-light-and-form/g4-transport-handoff.md). Nothing here is Stage 6b acceptance evidence.
 
 **Scope:** G4 Stage 6b, WS6-correct, WS8 spectral integration and subsequent rendering development
 
@@ -10,8 +10,8 @@
 
 [Executive recommendation](#1-executive-recommendation) ·
 [Experiments A–H](#12-smallest-decisive-experimental-programme) ·
-[Workstream priorities](#13-engineering-disposition-by-workstream) ·
-[Original WS6 handoff](#14-standalone-implementation-handoff)
+[Dispositions](#13-engineering-disposition-by-workstream) ·
+[Scripts and data](./g4-transport-experiments/README.md)
 
 ---
 
@@ -41,20 +41,20 @@ The strongest immediate opportunities are more specific than a wholesale change 
 
 The benefit column describes potential engineering impact. It does not represent measured Biskiq speedups.
 
-| Priority | Recommendation | Expected benefit | Confidence | Complexity | Requalification cost | Long-term value |
-|---|---|---|---|---|---|---|
-| 1 | Exact intersections for authored optical spheres | Very high physical correctness and coverage | High | Medium | High | Very high |
-| 2 | Finish existing per-root and spatial bookkeeping work | High runtime | High | Low–medium | Low with parity | High |
-| 3 | Efficient scrambled Sobol production candidate | High, scene-dependent sampling savings | Medium-high | Medium | High | Very high |
-| 4 | Regular regions within the adaptive forest | High on broad illumination | High | Medium | Medium | Very high |
-| 5 | Correct receiver classification and exploit separability | Very high coverage and memory | High | Medium–high | High | Very high |
-| 6 | Improve allocation and pilot uncertainty treatment | Medium–high | High | Medium | High | Very high |
-| 7 | Incremental D1 assembly and operator reuse | High responsiveness, variable throughput | High | Medium | Medium | High |
-| 8 | Factorized directional-albedo tables | Moderate runtime, high numerical value | High | Medium | High | High |
-| 9 | Conditional sampling and photon differentials | Potentially very high on focused caustics | Medium | High | High | High |
-| 10 | Correlated edit updates and hierarchical reuse | Potentially transformative editing latency | Medium | High | Very high | Very high |
-| 11 | WASM/SIMD and bounded GPU compute | Potentially high after profiling | Medium | High | High | High |
-| 12 | Full GPU wavefront transport, manifold sampling, learned fields | High but workload-dependent | Medium–low for Biskiq | Very high | Very high | Research |
+| Priority | Recommendation | Expected benefit | Confidence | Complexity | Requalification cost | Long-term value | Outcome |
+|---|---|---|---|---|---|---|---|
+| 1 | Exact intersections for authored optical spheres | Very high physical correctness and coverage | High | Medium | High | Very high | Adopted |
+| 2 | Finish existing per-root and spatial bookkeeping work | High runtime | High | Low–medium | Low with parity | High | Completed |
+| 3 | Efficient scrambled Sobol production candidate | High, scene-dependent sampling savings | Medium-high | Medium | High | Very high | Deferred, gain measured |
+| 4 | Regular regions within the adaptive forest | High on broad illumination | High | Medium | Medium | Very high | Deferred to WS8 |
+| 5 | Correct receiver classification and exploit separability | Very high coverage and memory | High | Medium–high | High | Very high | Deferred to WS8 |
+| 6 | Improve allocation and pilot uncertainty treatment | Medium–high | High | Medium | High | Very high | Rejected as tested; pilot wording corrected |
+| 7 | Incremental D1 assembly and operator reuse | High responsiveness, variable throughput | High | Medium | Medium | High | Reuse already present; pausing completed; incremental assembly deferred |
+| 8 | Factorized directional-albedo tables | Moderate runtime, high numerical value | High | Medium | High | High | Deferred to WS8 |
+| 9 | Conditional sampling and photon differentials | Potentially very high on focused caustics | Medium | High | High | High | Deferred |
+| 10 | Correlated edit updates and hierarchical reuse | Potentially transformative editing latency | Medium | High | Very high | Very high | Deferred |
+| 11 | WASM/SIMD and bounded GPU compute | Potentially high after profiling | Medium | High | High | High | Deferred |
+| 12 | Full GPU wavefront transport, manifold sampling, learned fields | High but workload-dependent | Medium–low for Biskiq | Very high | Very high | Research | Deferred |
 
 ### The central performance conclusion
 
@@ -135,6 +135,8 @@ The current ownership decision also matters. The full-scene, matched G4-on, and 
 ## 3. Sampling efficiency and adaptive spatial estimation
 
 ### 3.1 Adopt randomized Sobol as the principal sampling candidate
+
+> **Outcome.** Deferred. On the WS6 kernel, total error at 6 cm fell by 19–21% at 32,768 paths per source and 7–9% at 131,072. Planning and calibration assume independent paths, so they must change with the sampler. [Results](../../docs/qa/g4-stage-6b/ws6-correct/transport-review.md#sobol-against-independent-random-paths).
 
 #### Why it is promising
 
@@ -317,6 +319,8 @@ Old IID evidence should remain reproducible under its existing law.
 
 ### 3.4 The current Sobol implementation has a removable performance problem
 
+> **Outcome.** The experiment used precomputed numeric seeds, as proposed here, with Owen and Burley scrambling. Their errors were similar. Production still uses independent paths. Run times came from a shared machine and do not settle cost.
+
 The branch's `owenSeedFor(seedKey, dimension)` hashes the entire seed string when evaluating each coordinate.
 
 Caching the sampler object does not eliminate this work.
@@ -465,6 +469,8 @@ The current evidence against the fitted receiver guide is sufficient reason to p
 
 ### 4.1 Uniform illumination should often produce a uniform representation
 
+> **Outcome.** Regular tiles are deferred to WS8, whose full-scene gate needs a 0.125 m base. Raising the base share from 50% to 95% was tested and rejected: the exhibition still fell back to 0.5 m. [Results](../../docs/qa/g4-stage-6b/ws6-correct/transport-review.md#allocation).
+
 The reported uniform-grid result is plausible. Adaptive discretization has costs that a regular layout avoids:
 
 - Tree construction and maintenance.
@@ -530,6 +536,8 @@ If the full-scene layout cannot be admitted at its required resolution, report t
 ---
 
 ### 4.2 Refine according to expected integrated error reduction
+
+> **Outcome.** The covariance penalty was tested in three forms and rejected: each lost in the glass focus or the hall. Pricing closure cells was rejected because balance added at most 7% of the cells and no test scene reached the limit. [Results](../../docs/qa/g4-stage-6b/ws6-correct/transport-review.md#allocation).
 
 For a cell $C$ of area $A$, with children $C_j$, define the expected extensive deposited flux by $\mu_C$.
 
@@ -909,6 +917,8 @@ The strongest solution for known curves is to represent the correct interface it
 
 ### 5.4 Preferred solution for the court — shared exact sphere intersections
 
+> **Outcome.** Adopted with owner approval for glass and pure-metal spheres clear of other geometry, on WebGPU. The court went from 2,368 refused pixels to none. [Results](../../docs/qa/g4-stage-6b/ws6-correct/transport-review.md#exact-spheres) · [contract](../../docs/plans/t2-light-and-form/transport.md#analytic-spheres).
+
 The two court spheres are authored primitives. Their semantic geometry is known.
 
 A sphere centred at $c$, with radius $R$, intersects a ray $o+td$ through
@@ -1195,6 +1205,8 @@ There is also a substantial storage penalty. The WS6 logical arena evidence reco
 
 ### 6.2 Separate pilot planning, operational status and formal acceptance
 
+> **Outcome.** The single extendable pilot stays. Its estimates are now described as heuristics, as argued here. Fixed-wave split statistics were not tested.
+
 Biskiq's current statistical architecture is already unusually cautious. Retain three separate purposes.
 
 | Purpose | Permitted evidence | Output |
@@ -1427,6 +1439,8 @@ Finally, relighting can move a caustic peak between leaves. For exact fast gain 
 ---
 
 ## 7. Repeated material-response integration
+
+> **Outcome.** Deferred to WS8 and not tested in WS6. After the WS6 cost work, all material response is about 5% of a hall session.
 
 ### 7.1 The present estimator is expensive and has measurable numerical error
 
@@ -1751,6 +1765,8 @@ This is worthwhile, particularly for numerical consistency and future material c
 
 ## 8. WS8 — The largest opportunity for economical material coverage
 
+> **Outcome.** Deferred to WS8. The [handoff](../../docs/plans/t2-light-and-form/g4-transport-handoff.md#ws8-integration) holds the current scope.
+
 ### 8.1 Correct receiver classification before optimizing it
 
 The current WS6 evidence identifies a serious integration mismatch.
@@ -1893,6 +1909,8 @@ For cloth, retain explicit directional response or the qualified bounded angular
 
 ### 9.1 Spatial lookup, copying and validation
 
+> **Outcome.** Completed with bit-identical results. Packed per-path records remain and move to WS8 with the port.
+
 The active implementation agent is already addressing the largest directly measured bookkeeping costs. I would continue that work without introducing a competing architecture.
 
 Three additional principles materially affect the design.
@@ -1970,6 +1988,8 @@ The same compact identity system can eventually serve Sobol scrambling, IID fall
 ---
 
 ### 9.3 D1 sparse assembly and solution
+
+> **Outcome.** Operator reuse on light-only changes was already present. Assembly and the conjugate-gradient solve now pause, with identical results. Incremental assembly after a geometry change is still open. [Results](../../docs/qa/g4-stage-6b/ws6-correct/transport-review.md#setup-stalls).
 
 The existing D1 equation is
 
@@ -2435,6 +2455,8 @@ The following sequence is intended to minimize unnecessary implementation expend
 
 ### Experiment A — Establish the corrected cost baseline
 
+> **Outcome.** Done. Two profiles, before and after the cost work: [first](../../docs/qa/g4-stage-6b/ws6-correct/README.md#cost-analysis-2026-12-22), [final](../../docs/qa/g4-stage-6b/ws6-correct/transport-review.md#remaining-cost).
+
 **Owner:** WS6, immediately.
 
 Finish the active bookkeeping changes and measure the same fixtures on the resulting committed head.
@@ -2463,6 +2485,8 @@ Record counts by actual physical interaction and useful receiver landing.
 ---
 
 ### Experiment B — Resolve the court geometry question
+
+> **Outcome.** Done; B4 adopted. B1 loses three quarters of the focus peak. B2 never reaches zero refusals. [Results](../../docs/qa/g4-stage-6b/ws6-correct/transport-review.md#refused-pixels-on-curved-casters).
 
 **Owner:** WS6 physical correctness.
 
@@ -2496,6 +2520,8 @@ A zero-refusal result obtained merely by changing the surface interpretation mus
 ---
 
 ### Experiment C — Determine whether RQMC earns production adoption
+
+> **Outcome.** Partly done at eight replicates on six scenes, equal paths only. Equal-time runs, 4 and 16 replicates, conditional strata, a rare caster and spectral scenes are open.
 
 **Owner:** WS6 development comparator.
 
@@ -2537,6 +2563,8 @@ If the realized variance gain is confined to smooth analytical controls, retain 
 
 ### Experiment D — Regular versus adaptive representation
 
+> **Outcome.** Partly done. Uniform and adaptive grids and the split scores were compared on mirror, glass and hall. Implicit tiles and the full phase suite are open.
+
 **Owner:** WS6 spatial estimation.
 
 Compare:
@@ -2568,6 +2596,8 @@ Do not interpret a resource-saturated adaptive comparison as qualification.
 
 ### Experiment E — Validate statistical decisions
 
+> **Outcome.** Open, apart from the split scores. The 200-update calibration belongs to WS7.
+
 **Owner:** WS6 statistical development and WS7 acceptance.
 
 Compare:
@@ -2596,6 +2626,8 @@ Then apply the existing 200-update calibration and fresh phase-specific acceptan
 ---
 
 ### Experiment F — Material-response integration
+
+> **Outcome.** Open, WS8.
 
 **Owner:** WS8.
 
@@ -2629,6 +2661,8 @@ The partial-metal reciprocal closure belongs in a separate physics comparison. A
 
 ### Experiment G — Explicit U versus exact response moments
 
+> **Outcome.** Open, WS8.
+
 **Owner:** WS8.
 
 Run both representations from identical complete roots.
@@ -2654,6 +2688,8 @@ Measure bytes per active leaf, bytes per source, replay costs and event-capacity
 ---
 
 ### Experiment H — D1 and hardware acceleration
+
+> **Outcome.** Pausing done; reuse already present; responsiveness limits met on the M2. Incremental assembly, SIMD and GPU work are open.
 
 **Owner:** WS6 responsiveness, WS7 integration, subsequent compute development.
 
@@ -2684,100 +2720,28 @@ Use the existing mounted WebGPU runbook and qualification fixtures. The current 
 
 ## 13. Engineering disposition by workstream
 
-### WS6 — Incorporate now
+Decided by the advisor and owner on 22 December 2026, from the WS6 results. This table replaces the original priorities.
 
-#### Essential
+| Workstream | Adopted or completed | Rejected | Open |
+|---|---|---|---|
+| WS6 | Refusal attribution, exact spheres, cost work, pausable bounce-light setup and solve, eight independent replicates, honest resource and cell-size labels | Triangle normals, finer meshes as the fix, covariance split scores, larger base share, closure pricing | None; three witnesses moved to WS8 |
+| WS8 | – | – | Receiver classification, spectral lanes, explicit U and the three witnesses, regular 0.125 m base, packed path records, response moments, reciprocity, directional tables, procedural coverage |
+| WS7 | – | – | Calibration, integrated journeys, M2 capacity, the formal exhibition worker-step result |
+| Later | – | – | Scrambled Sobol first, then incremental edits, conditional integration, prepared delivery, SIMD and GPU work |
 
-1. Complete the existing performance work and obtain a corrected cost breakdown.
-2. Split `shading-leak` diagnostics into physical causes without changing refusal.
-3. Develop the shared exact sphere intersection candidate for the court primitives.
-4. Preserve the current independent production estimator and R8.
-5. Eliminate remaining uninterruptible D1 construction and solver operations.
-6. Preserve actual resource and cell-size reporting.
-
-#### Strong development candidates
-
-7. Benchmark the existing Sobol implementation with compiled scramble state.
-8. Test an implicit regular storage layout inside the adaptive forest.
-9. Review the fixed half-leaf reservation and actual closure costs.
-10. Correctly describe the optional pilot extension's statistical selection effects.
-
-I would not make landing WS6 depend on adopting a new sampling law if the existing law meets its owning gates and the RQMC qualification remains unfinished. The experiment should proceed as a bounded comparison with a clear adoption decision.
-
-### WS8 — Coordinate with spectral and directional integration
-
-1. Unify receiver classification.
-2. Port spectral-first production through the WS6 kernel.
-3. Preserve signed channels, joint covariance and full-domain wavelength sampling.
-4. Complete explicit-U collection and the transferred witnesses.
-5. Resolve the partial-metal diffuse reciprocity question.
-6. Factorize and table the repeated directional integrals.
-7. Compare exact separable response moments against explicit events.
-8. Extend evaluated procedural material coverage.
-9. Recalibrate sampling efficiency and allocation under spectral transport.
-
-### WS7 — Integrated proof and capacity
-
-1. Freeze the selected combined estimator and hardware policy.
-2. Execute full independent numerical calibration.
-3. Complete the real exhibition and Grand Hall witnesses.
-4. Confirm the qualified budget envelope on the floor M2.
-5. Verify interaction, G3 competition, memory trends, relight and cancellation.
-6. Compare accepted appearance and convergence with independent physical references.
-
-### Subsequent rendering programme
-
-1. Incremental transport through correlated edit differences.
-2. Hierarchical spatial detail and prepared delivery.
-3. Conditional integration and photon differentials.
-4. Improved proposal reuse across compatible edits.
-5. WASM/SIMD and bounded GPU transport.
-6. Specular manifold proposals for demonstrated hard path families.
-7. Learned or reservoir-based acceleration as separately validated research.
+[Evidence for WS6](../../docs/qa/g4-stage-6b/ws6-correct/transport-review.md) · [assignments and deciding comparisons](../../docs/plans/t2-light-and-form/g4-transport-handoff.md).
 
 ---
 
 ## 14. Standalone implementation handoff
 
-The following is the concise technical direction I would give the current implementation agent.
-
-> **Preserve the current single WS6 continuation kernel, accepted transport partition, independent first-light epoch, independent design pilot, R8 production, bounded ordered accumulation and atomic delivery. Keep all qualification thresholds.**
->
-> **Geometry**
->
-> Attribute every court `shading-leak` to occurrence, surface type, incident-side failure or outgoing event mismatch, and path depth. Record $n_g$, $n_s$, direction cosines and adjoint-weight tails through an optional observer. The forward Veach factor is already present. Do not add another correction.
->
-> Prototype exact sphere intersections for the authored metal and glass spheres through the shared optical query representation. Preserve V1 authority, conservative BVH bounds, signed side classification, normal transforms, measured optical distances, medium transitions and all replay identities. Compare against the existing mesh, geometric-normal mesh and finer curved geometry. Do not change the refusal mechanism.
->
-> **Sampling**
->
-> Retain IID as the control. Compile the existing scrambled Sobol sampler's immutable seed and dimension state once per sequence. Avoid canonical tuple construction and textual hashing in its scalar draw loop. Preserve dimension-map v1 for the first comparison. Use absolute local ordinals, stable independent replicate scrambles, fixed child and rejection identities, and balanced dyadic publication.
->
-> Extend the producer and ordered-prefix law guards together for the experimental RQMC arm. Use independent-replicate uncertainty exclusively for the randomized net. Do not reuse per-root IID variance to qualify its output. Keep the existing geometry guide and quarter defensive component.
->
-> **Spatial planning**
->
-> Make the regular 0.125 m representation an admitted candidate within the same forest. Measure the effect of the fixed half-leaf reservation. Preserve exact clipped areas and charge balance closure. Use pilot-half cross-products to estimate removed integrated squared error. Investigate the full four-child contrast covariance and a measured cost model. Treat the optional second pilot wave as a planning selection rule.
->
-> **Statistics**
->
-> Keep raw replicate covariance and sparse-support evidence. Use smoothed or shrunk variance estimates only for planning. Treat missing rare paths as unresolved unless support exclusion or a valid independent bound establishes otherwise. Freeze production decisions before estimation and preserve the current independent qualification protocol.
->
-> **Materials**
->
-> Use the current GGX implementation to generate $A(\mu,\alpha)$ and $B(\mu,\alpha)$ for the exact Schlick directional decomposition $AF_0+B$. Independently validate interpolation and passivity boundaries. Preserve the existing craft Kulla–Conty model. Evaluate the non-craft partial-metal outgoing-only diffuse closure for reciprocity before adopting a replacement. Coordinate any changed physical model with WS8.
->
-> **Integration**
->
-> Keep receiver-family classification identical between producer and eye response. Preserve explicit U for its owning witnesses. Compare exact rank-one incoming-response moments for separable coupled dielectric diffuse materials. Preserve signed spectral products, covariance and dependency-aware replay.
->
-> **Performance**
->
-> Reprofile only after the current lookup, copying, hashing and overlap changes have settled. Separate setup, guide, physical trace, bookkeeping, solve and publication. Reuse immutable D1 operator state on RHS-only changes, and checkpoint inside large sparse operations. Evaluate all algorithmic alternatives at equal end-to-end accuracy, with the existing physical M2 responsiveness gates.
+Retired. The original text directed the WS6 agent, and that work is finished. Its unfinished items are in the [current handoff](../../docs/plans/t2-light-and-form/g4-transport-handoff.md). Its warnings still hold: do not add a second adjoint correction, do not change the refusal rule to gain coverage, do not qualify a Sobol result with single-path variance, and keep raw uncertainty beside any smoothed planning estimate.
 
 ---
 
 ## 15. Final assessment
+
+> **Outcome.** The first conclusion is confirmed and landed. The second is confirmed in part: the gain is real but shrinks as paths increase, because the remaining error comes from the chosen cells. The third is untested and drives the WS8 scope.
 
 The strongest overall direction is to make Biskiq's transport progressively more **analytic where the geometry or response is known, statistical where integration is genuinely necessary, and incremental where previous work remains valid**.
 

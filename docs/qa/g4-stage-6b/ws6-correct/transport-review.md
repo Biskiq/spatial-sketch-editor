@@ -1,8 +1,10 @@
 # WS6-correct · Transport review
 
-Outcome of each recommendation in the advisory report on
-[PR #642](https://github.com/Biskiq/spatial-sketch-editor/pull/642), tested on the WS6 kernel on
-2026-12-22. **Adopted** items are in the code. **Rejected** items have a measured or mathematical
+Outcome of each recommendation in the
+[transport advisory](../../../../broad-research/constructive-optics/g4-transport-advisory.md), tested
+on the WS6 kernel on 2026-12-22. [Scripts and per-seed data](../../../../broad-research/constructive-optics/g4-transport-experiments/README.md)
+reproduce the refusal, sampling and allocation tables. The
+[handoff](../../../plans/t2-light-and-form/g4-transport-handoff.md) assigns what is deferred. **Adopted** items are in the code. **Rejected** items have a measured or mathematical
 reason. **Deferred** items name the open question and its owner. No threshold changed.
 
 | Recommendation | Outcome | Reason or owner |
@@ -21,7 +23,7 @@ reason. **Deferred** items name the open question and its owner. No threshold ch
 | Implicit storage for regular 12.5 cm regions | Deferred · WS8, then G4 receiver follow-up | 97–99% of base cells stay regular, so the case is strong. It changes the forest, index, store and reconstruction together. WS8 needs it, or another way to reach a 12.5 cm base, for `ws6.full-scene-g4-qualification` |
 | Price the closure cells of a split | Rejected | Balance adds 10–61 splits, at most 7% of the cells, and no test scene reached the cell limit, where the price would act |
 | Bias from extending a pilot | Adopted (wording) | The extension depends on what the pilot saw, so the split estimate is a heuristic there. Pilots never enter the field, so the field stays unbiased |
-| Material-response factors, partial-metal reciprocity, receiver families, spectral integration, directional storage | Deferred · WS8 | Owned by WS8 per PR #642 |
+| Material-response factors, partial-metal reciprocity, receiver families, spectral integration, directional storage | Deferred · WS8 | Owned by WS8 |
 | Path guiding, bidirectional or photon methods, neural fields | Deferred · later programme | Outside WS6; the refusals and noise measured here do not need them |
 
 ## Refused pixels on curved casters
