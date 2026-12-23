@@ -71,7 +71,12 @@ import {
 	packedLinkBytes,
 	receiverNeighbors,
 } from './receiver-links';
-import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
+import {
+	drainSteps,
+	runCooperativeSteps,
+	sortedSteps,
+	type SliceClock,
+} from '../optics/cooperative';
 import type { SurfaceSide } from './surface-address';
 
 export type ReceiverBounds = ChartRect2;
@@ -2032,6 +2037,7 @@ function* refineReceiverMeshSteps(
 	const maxWork = options.maxWork ?? Number.MAX_SAFE_INTEGER;
 	const leaves = new Map<string, ReceiverCell>();
 	for (const cell of mesh.cells) if (cell.isLeaf) leaves.set(cell.cellId, cell);
+	yield;
 	const neighborsOf = receiverNeighbors(mesh);
 	const splitModeByCell = new Map<string, 'quad' | 'binary-u' | 'binary-v'>();
 	const rejected: { cellId: string; reason: string }[] = [];
@@ -2140,9 +2146,12 @@ function* refineReceiverMeshSteps(
 			created.push(child);
 		}
 	}
-	const allCells = [...cellsById.values()];
-	// Deterministic cell order: insertion order by cellId.
-	allCells.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
+	yield;
+	// Deterministic cell order, whatever the refinement order was.
+	const allCells = yield* sortedSteps([...cellsById.values()], (a, b) =>
+		a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0,
+	);
+	yield;
 	const nextPartitionGeneration = refinedPartitionGeneration(mesh.partitionGeneration, splitIds);
 	const closureCellIds = splitIds.filter((id) => !originalSplit.has(id));
 	return {

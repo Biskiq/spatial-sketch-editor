@@ -5,7 +5,7 @@
  * block, zeros included. The block never enters the estimate.
  */
 import type { ReceiverMesh } from './receiver-coverage';
-import { drainSteps } from '../optics/cooperative';
+import { drainSteps, sortedSteps } from '../optics/cooperative';
 
 import type { Ws6ValidationRegionSummary, Ws6ValidationVarianceSummary } from './ws6-adaptive-mesh';
 import type { Ws6TerminalObjective, Ws6TerminalTargets } from './ws6-terminal-checks';
@@ -169,7 +169,11 @@ export function* ws6ValidationAllocationSteps(
 	for (const chart of charts) for (const leafId of chart.leafIds) chartByLeaf.set(leafId, chart);
 
 	const objectives: Ws6AllocationObjective[] = [];
-	const leafIndex = new Map([...areaByLeaf.keys()].sort().map((id, index) => [id, index] as const));
+	yield;
+	const sortedLeafIds = yield* sortedSteps([...areaByLeaf.keys()], (a, b) =>
+		a < b ? -1 : a > b ? 1 : 0,
+	);
+	const leafIndex = new Map(sortedLeafIds.map((id, index) => [id, index] as const));
 	const terminal: Ws6TerminalObjective[] = [];
 	const fluxBySource = (region: Ws6ValidationRegionSummary, channel: number) =>
 		sourceIds.map((id) => Math.abs(region.channelsBySource[id]?.[channel]?.mean ?? 0));
@@ -349,7 +353,9 @@ export function* ws6ValidationAllocationSteps(
 	yield;
 	let signal = 0;
 	const rootNoise = new Map<string, number>(sourceIds.map((id) => [id, 0]));
-	for (const [leafId, area] of areaByLeaf)
+	let summed = 0;
+	for (const [leafId, area] of areaByLeaf) {
+		if (++summed % 1024 === 0) yield;
 		for (let channel = 0; channel < input.channelCount; channel++) {
 			let mean = 0;
 			let pilotNoise = 0;
@@ -362,6 +368,7 @@ export function* ws6ValidationAllocationSteps(
 			// The square of a noisy mean overstates the signal by its own variance.
 			signal += (mean * mean - pilotNoise) / area;
 		}
+	}
 	return {
 		result,
 		fieldTargets: ws6FieldTargets({

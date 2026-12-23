@@ -60,11 +60,15 @@ export function createLinkPacker(leaves: readonly ReceiverCell[]) {
 		*finish(): Generator<void, PackedFaceLinks, void> {
 			const n = counts.length;
 			const rank = canonicalRank(leaves);
-			const order = Uint32Array.from({ length: n }, (_, k) => k).sort(
-				(x, y) =>
-					rank(pairs[2 * x]!) - rank(pairs[2 * y]!) ||
-					rank(pairs[2 * x + 1]!) - rank(pairs[2 * y + 1]!),
-			);
+			yield;
+			// Both ranks and the position in one number, so the sort needs no comparison callback.
+			const cells = leaves.length;
+			if (cells * cells * Math.max(1, n) > Number.MAX_SAFE_INTEGER)
+				throw new Error('receiver-links-too-large');
+			const order = new Float64Array(n);
+			for (let k = 0; k < n; k++)
+				order[k] = (rank(pairs[2 * k]!) * cells + rank(pairs[2 * k + 1]!)) * n + k;
+			order.sort();
 			yield;
 			const from = new Uint32Array(n + 1);
 			for (let k = 0; k < n; k++) from[k + 1] = from[k]! + counts[k]!;
@@ -75,7 +79,7 @@ export function createLinkPacker(leaves: readonly ReceiverCell[]) {
 			const acrossProvedSeam = new Uint8Array(n);
 			for (let k = 0; k < n; k++) {
 				if (k % 4096 === 4095) yield;
-				const at = order[k]!;
+				const at = order[k]! % n;
 				cellA[k] = pairs[2 * at]!;
 				cellB[k] = pairs[2 * at + 1]!;
 				acrossProvedSeam[k] = seams[at]!;
