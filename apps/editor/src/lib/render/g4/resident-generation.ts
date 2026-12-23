@@ -9,8 +9,10 @@
  * controller release or worker disposal; released generations fail every
  * later resolve closed.
  */
+import { holdAllShared } from '../optics/shared-charge';
+import { receiverChargeParts } from './receiver-geometry-cache';
 import type { Epoch } from '../optics/types';
-import type { CapacityLease, CapacityRefusal, OpticalCapacity } from '../optics/capacity';
+import type { CapacityRefusal, OpticalCapacity } from '../optics/capacity';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
 import type { CausticOutcome } from './caustic-producer';
@@ -35,8 +37,7 @@ export type CausticResidentPublished = Omit<PublishedInline, 'candidate' | 'refl
 };
 
 export type CausticResidentOutcome =
-	| CausticResidentPublished
-	| Exclude<CausticOutcome, { status: 'published' }>;
+	CausticResidentPublished | Exclude<CausticOutcome, { status: 'published' }>;
 
 /** Worker acknowledgement of one explicit generation release request. */
 export type CausticReleaseAck =
@@ -101,7 +102,7 @@ type Entry = {
 	payload: PublishedInline['candidate'] | null;
 	descriptor: CausticGenerationDescriptor;
 	readonly runtimes: Map<string, CausticTraceRuntime>;
-	lease: CapacityLease | null;
+	lease: { release(): void } | null;
 };
 
 const epochKeyOf = (epoch: Epoch) =>
@@ -279,6 +280,8 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 
 	function computeOutcomeBytes(outcome: PublishedInline): {
 		readonly bytes: number;
+		/** The receiver part of `bytes`, which the session's shared charge covers when there is one. */
+		readonly receiverBytes: number;
 		readonly reflectance: readonly (readonly [
 			string,
 			{ readonly rho: Rgb; readonly labels?: readonly string[] },
@@ -318,6 +321,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 				readbackBytes +
 				reflectanceBytes +
 				uStoreBytes,
+			receiverBytes: receiverBytes + wrapperBytes,
 			reflectance,
 		};
 	}
@@ -330,7 +334,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			string,
 			{ readonly rho: Rgb; readonly labels?: readonly string[] },
 		])[],
-		lease: CapacityLease | null,
+		lease: { release(): void } | null,
 	): { readonly entry: Entry; readonly descriptor: CausticGenerationDescriptor } {
 		const payload = outcome.candidate;
 		const identity: DiffuseCausticIdentity = { ...outcome.identity };
@@ -436,18 +440,27 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 				detachedOldBeforeSwap = true;
 			}
 		}
-		const { bytes, reflectance } = computeOutcomeBytes(outcome);
+		const { bytes, receiverBytes, reflectance } = computeOutcomeBytes(outcome);
 		const sameEpochExisting = [...entries.values()];
 		const oldBytes = sameEpochExisting.reduce((sum, e) => sum + e.descriptor.residentBytes, 0);
 		const swapPeakBytes = oldBytes + bytes;
-		let lease: CapacityLease | null = null;
+		let lease: { release(): void } | null = null;
 		if (options?.capacity) {
-			const reserved = options.capacity.reserve(
-				'caustic-generation',
-				{ gpu: 0, cpu: bytes },
-				'committed-optical',
-			);
-			if (!reserved) {
+			const { capacity } = options;
+			// The mesh is the session's and the replaced picture's too: one charge for all.
+			const parts = receiverChargeParts(outcome.candidate.mesh);
+			const holds = parts
+				? holdAllShared(capacity, parts, 'g4-receiver-geometry', 'committed-optical')
+				: [];
+			const own =
+				holds &&
+				capacity.reserve(
+					'caustic-generation',
+					{ gpu: 0, cpu: parts ? bytes - receiverBytes : bytes },
+					'committed-optical',
+				);
+			if (!holds || !own) {
+				for (const hold of holds ?? []) hold.release();
 				const stats = options.capacity.stats();
 				return {
 					ok: false,
@@ -463,7 +476,12 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 					},
 				};
 			}
-			lease = reserved;
+			lease = {
+				release() {
+					own.release();
+					for (const hold of holds) hold.release();
+				},
+			};
 		}
 		const { descriptor } = buildEntry(outcome, epoch, bytes, reflectance, lease);
 		for (const old of sameEpochExisting) {

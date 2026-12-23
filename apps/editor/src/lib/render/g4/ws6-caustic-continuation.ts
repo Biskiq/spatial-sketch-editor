@@ -26,6 +26,7 @@ import {
 	type CapacityTimelinePhase,
 	type OpticalCapacity,
 } from '../optics/capacity';
+import { holdAllShared, type SharedCharge } from '../optics/shared-charge';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
 import { prepareReceiverLookupSteps } from './q-receiver';
 import { createSliceClock, runCooperativeSteps, type SliceClockStats } from '../optics/cooperative';
@@ -37,6 +38,7 @@ import { buildStudioWorldReadback } from './studio-readback';
 import {
 	baseLeafLimit,
 	receiverGeometryCache,
+	setReceiverChargeParts,
 	receiverGeometrySceneDigest,
 	type ReceiverGeometryCacheStats,
 } from './receiver-geometry-cache';
@@ -958,6 +960,8 @@ async function runProductionSession(
 	let ownership: ReturnType<typeof createOwnershipLedger> | null = null;
 	let capacity: OpticalCapacity | null = sharedCapacity;
 	let timelineLease: CapacityTimelineLease | null = null;
+	/** The receiver geometry, charged once for this session and the pictures it publishes. */
+	let receiverHolds: readonly SharedCharge[] = [];
 	const releaseStore = () => {
 		if (store && !store.isReleased()) store.release();
 		store = null;
@@ -978,6 +982,8 @@ async function runProductionSession(
 		geometryCache.pin(false);
 		if (timelineLease && !timelineLease.released()) timelineLease.release();
 		timelineLease = null;
+		for (const hold of receiverHolds) hold.release();
+		receiverHolds = [];
 		if (!acquired || !observers.onReleased) return;
 		const ledger = ownership?.getStatus();
 		const held = capacity?.stats();
@@ -1353,12 +1359,14 @@ async function runProductionSession(
 		if (adaptiveRefinement)
 			receiverAccountedBytes += Math.max(0, activeMesh.estimatedBytes - built.mesh.estimatedBytes);
 		receiverAccountedBytes += supportBytes(activeMesh);
+		/** Geometry that grew after it was held; the session's own lease carries it. */
+		const unheldReceiverBytes = () =>
+			Math.max(
+				0,
+				receiverAccountedBytes - receiverHolds.reduce((sum, hold) => sum + hold.bytes(), 0),
+			);
 		const leaves = activeMesh.cells.filter((cell) => cell.isLeaf);
 		if (timelineLease && sharedCapacity) {
-			const incrementalReceiverBytes = Math.max(
-				0,
-				receiverAccountedBytes - geometryCache.chargedBytes(),
-			);
 			const exactStoreBytes = relightMode
 				? 0
 				: kind === 'allocate'
@@ -1369,13 +1377,13 @@ async function runProductionSession(
 				relightMode || kind === 'allocate'
 					? 0
 					: fieldBoundBytes(leaves.length, laneCount, admitted.length);
-			const exactAuxiliary = incrementalReceiverBytes + exactFieldBytes;
+			const exactAuxiliary = exactFieldBytes;
 			const exactPeak = relightMode
 				? exactAuxiliary
 				: kind === 'allocate'
-					? incrementalReceiverBytes + exactStoreBytes
-					: incrementalReceiverBytes + exactStoreBytes + exactCgScratch + exactFieldBytes;
-			const exactForward = incrementalReceiverBytes + exactStoreBytes;
+					? exactStoreBytes
+					: exactStoreBytes + exactCgScratch + exactFieldBytes;
+			const exactForward = exactStoreBytes;
 			/** `u`: rows of the U table. `grown`: statistics beyond the first step. */
 			const phaseTable = (u: number, grown: number) =>
 				relightMode
@@ -1395,7 +1403,28 @@ async function runProductionSession(
 								{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary + 2 * u } },
 								{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 + 2 * u } },
 							];
-			if (!timelineLease.trueUp({ gpu: 0, cpu: exactPeak }, { phaseTable: phaseTable(0, 0) })) {
+			const baseBytes = built.accountedBytes;
+			const parts = [
+				{ object: built, bytes: baseBytes },
+				{
+					object: getRegisteredReceiverMeshSupport(activeMesh) ?? activeMesh,
+					bytes: receiverAccountedBytes - baseBytes,
+				},
+			].filter((part) => part.bytes > 0);
+			setReceiverChargeParts(activeMesh, parts);
+			// The estimate covered the geometry, which now gets a charge of its own.
+			timelineLease.trueUp({ gpu: 0, cpu: 0 }, { phaseTable: phaseTable(0, 0) });
+			const holds = holdAllShared(
+				sharedCapacity,
+				parts,
+				'g4-receiver-geometry',
+				'committed-optical',
+			);
+			receiverHolds = holds ?? [];
+			if (
+				!holds ||
+				!timelineLease.trueUp({ gpu: 0, cpu: exactPeak }, { phaseTable: phaseTable(0, 0) })
+			) {
 				labels.add('capacity-admission-refused');
 				const refusal = sharedCapacity.stats().lastRefusal;
 				return failOpen(
@@ -1734,7 +1763,7 @@ async function runProductionSession(
 					const bytes = {
 						gpu: 0,
 						cpu:
-							Math.max(0, receiverAccountedBytes - geometryCache.chargedBytes()) +
+							unheldReceiverBytes() +
 							guideReservationBytes +
 							chargedObservations * PILOT_OBSERVATION_BYTES,
 					};
@@ -2727,8 +2756,7 @@ async function runProductionSession(
 					timelineLease.commit(
 						{
 							gpu: 0,
-							cpu:
-								receiverAccountedBytes + fieldValueBytes(field) * 2 + (uStoreOutcome?.bytes ?? 0),
+							cpu: unheldReceiverBytes() + fieldValueBytes(field) * 2 + (uStoreOutcome?.bytes ?? 0),
 						},
 						'committed-optical',
 					);
