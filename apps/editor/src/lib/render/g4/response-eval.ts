@@ -20,7 +20,7 @@ import {
 } from '@portfolio/project-model/materials';
 import type { SurfaceShading } from '../optics/types';
 import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, basis, projection, upsample } from '../transport/spectrum';
-import { evaluateSurfaceSplit, lobes } from '../transport/surface';
+import { coupledDiffuseAlbedo, evaluateSurfaceSplit, lobes } from '../transport/surface';
 import {
 	G4ContractError,
 	encodeCanonicalTuple,
@@ -371,12 +371,12 @@ function makeResolvedMaterial(descriptor: ResponseDescriptor): ResolvedDiffuseMa
 	const denom = baseKind === 'dielectric' ? Math.max(1e-6, 1 - avg) : 1;
 	const capLambert = family === 'charlie-sheen-layered';
 	// `rho` already holds the dielectric share `1 − metalness`. A layered surface weights its
-	// dielectric component by that share, so the share divides out before the cap and returns after
-	// it. A plain partial metal has no cap and no incident-side coupling in the accepted evaluator.
-	const plainMetal = !craft && shading.metalness > 0;
+	// dielectric component by that share, so it divides out before the cap and returns after it.
 	const share = craft && wet === undefined ? 1 - shading.metalness : 1;
 	const capped = (rho: number): number =>
-		plainMetal ? rho : share * Math.min(1, rho / Math.max(1e-6, share * denom));
+		craft
+			? share * Math.min(1, rho / Math.max(1e-6, share * denom))
+			: coupledDiffuseAlbedo(rho, shading.metalness, denom);
 	const cappedRgb: Rgb =
 		wet !== undefined && porous
 			? ([
@@ -446,7 +446,7 @@ function makeResolvedMaterial(descriptor: ResponseDescriptor): ResolvedDiffuseMa
 		sheenRoughness,
 		sheenScale,
 		cappedRho: capped,
-		incidentFactor: plainMetal ? () => 1 : exitFactor,
+		incidentFactor: exitFactor,
 		exitFactor,
 	};
 }

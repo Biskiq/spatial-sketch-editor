@@ -224,17 +224,29 @@ function anisotropyAt(alpha: number, t: number): number {
 	return Math.sqrt(Math.min(1, Math.expm1(t * Math.log1p(span)) / span));
 }
 
-/** `eta === null` integrates the Fresnel-free (white) lobe used by Kulla–Conty. */
-const latticeKey = (ri: number, aj: number, eta: number | null): string =>
+/**
+ * What each half-vector reflects: a dielectric interface of this index, everything (`null`, the
+ * white lobe used by Kulla–Conty), or the share `(1 − cosθ)⁵` by which Schlick's rule rises.
+ */
+export type LobeFresnel = number | 'schlick-rise' | null;
+
+const latticeKey = (ri: number, aj: number, eta: LobeFresnel): string =>
 	`ggx|${ri}|${aj}|${eta ?? 'white'}`;
 
-function latticeSteps(ri: number, aj: number, eta: number | null): AlbedoSteps {
+function latticeSteps(ri: number, aj: number, eta: LobeFresnel): AlbedoSteps {
 	const r = roughnessAt(ri);
 	const alpha = ggxAlpha(r, anisotropyAt(r * r, aj / A_STEPS));
-	return ggxTableSteps(alpha, eta === null ? () => 1 : (cosVH) => fresnelDielectric(cosVH, eta));
+	return ggxTableSteps(
+		alpha,
+		eta === null
+			? () => 1
+			: eta === 'schlick-rise'
+				? (cosVH) => (1 - Math.min(1, Math.max(0, cosVH))) ** 5
+				: (cosVH) => fresnelDielectric(cosVH, eta),
+	);
 }
 
-function latticeTable(ri: number, aj: number, eta: number | null): AlbedoTable {
+function latticeTable(ri: number, aj: number, eta: LobeFresnel): AlbedoTable {
 	return cached(latticeKey(ri, aj, eta), () => latticeSteps(ri, aj, eta));
 }
 
@@ -246,7 +258,7 @@ function latticeTable(ri: number, aj: number, eta: number | null): AlbedoTable {
 export function ggxLobeAlbedo(
 	roughness: number,
 	anisotropy: number,
-	eta: number | null,
+	eta: LobeFresnel,
 	wo: Dir,
 ): { readonly e: number; readonly average: number } {
 	let e = 0;
@@ -259,11 +271,24 @@ export function ggxLobeAlbedo(
 	return { e, average };
 }
 
+/**
+ * The two numbers that give the albedo of a Schlick lobe for every colour at once. Schlick's
+ * `F0 + (1 − F0)(1 − cosθ)⁵` is linear in `F0`, so the integral is `F0·scale + bias`.
+ */
+export function ggxSchlickAlbedo(
+	roughness: number,
+	anisotropy: number,
+	wo: Dir,
+): { readonly scale: number; readonly bias: number } {
+	const bias = ggxLobeAlbedo(roughness, anisotropy, 'schlick-rise', wo).e;
+	return { scale: ggxLobeAlbedo(roughness, anisotropy, null, wo).e - bias, bias };
+}
+
 /** Build every table `ggxLobeAlbedo` reads for this lobe, in small steps. */
 export function* prepareGgxLobeAlbedoSteps(
 	roughness: number,
 	anisotropy: number,
-	eta: number | null,
+	eta: LobeFresnel,
 ): Generator<void, void, void> {
 	for (const { ri, aj } of latticeNodes(roughness, anisotropy))
 		yield* cachedSteps(latticeKey(ri, aj, eta), () => latticeSteps(ri, aj, eta));

@@ -3,10 +3,8 @@
  * for the forward photon walk (A4, A9, A10, C11).
  */
 import {
-	ggxAlpha,
 	ggxLobeAlbedo,
-	ggxVndfReflectionPdf,
-	sampleGgxVndf,
+	ggxSchlickAlbedo,
 } from '@portfolio/project-model/materials';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
@@ -15,7 +13,7 @@ import { sheetReflectance, sheetTransmissionLinear } from '../optical/sheet-opti
 import type { OpticalHit, SurfaceShading } from '../optics/types';
 import { dot, luminance, neg, toLocal } from '../transport/context';
 import { upsample } from '../transport/spectrum';
-import { evaluateSurfaceSplit, hasSpecularLobe, lobes, sampleSurface } from '../transport/surface';
+import { coupledDiffuseAlbedo, evaluateSurfaceSplit, hasSpecularLobe, lobes, sampleSurface } from '../transport/surface';
 import { freezeContract, sealContract } from './contract';
 import {
 	scatterForwardDielectric,
@@ -86,39 +84,31 @@ export function computeOpaqueDirectionalAlbedo(
 	let spec = 0;
 	if (!lobe.craft && !hasSpecularLobe(shading)) {
 		diff = Math.max(0, channelScalar(shading.rho, lambdaNm));
-	} else if (!lobe.craft && lobe.couplingEta !== null && shading.metalness === 0) {
-		const eo = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, woL);
-		const denom = Math.max(1e-6, 1 - eo.average);
-		const cappedRho: Rgb = [
-			Math.min(1, shading.rho[0] / denom),
-			Math.min(1, shading.rho[1] / denom),
-			Math.min(1, shading.rho[2] / denom),
-		];
-		diff = Math.max(0, channelScalar(cappedRho, lambdaNm) * (1 - eo.e));
-		spec = Math.max(0, eo.e);
 	} else if (!lobe.craft) {
-		// Partially metallic surfaces still have a dielectric interface that
-		// attenuates the diffuse lobe as the viewing angle grazes. Apply that
-		// coupling to the diffuse closure while keeping the coloured Schlick
-		// specular lobe below; a genuinely non-passive rho + F0 still exceeds 1.
-		const coupled = (() => {
-			if (lobe.couplingEta === null) return 1;
-			const eo = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, woL);
+		const { rho, f0, roughness, metalness } = shading;
+		let coupled: Rgb = [rho[0], rho[1], rho[2]];
+		let through = 1;
+		if (lobe.couplingEta !== null) {
+			const eo = ggxLobeAlbedo(roughness, 0, lobe.couplingEta, woL);
 			const denom = Math.max(1e-6, 1 - eo.average);
-			return Math.max(0, 1 - eo.e) / denom;
-		})();
-		diff = Math.max(0, channelScalar(shading.rho, lambdaNm) * coupled);
-		const alpha = ggxAlpha(shading.roughness, 0);
-		const n = 32;
-		for (let i = 0; i < n; i += 1) {
-			const m = sampleGgxVndf(woL, alpha, ((i + 0.5) * R2_A1) % 1, ((i + 0.5) * R2_A2) % 1);
-			const d = 2 * (woL[0] * m[0] + woL[1] * m[1] + woL[2] * m[2]);
-			const wi: Dir = [d * m[0] - woL[0], d * m[1] - woL[1], d * m[2] - woL[2]];
-			if (wi[2] <= 0) continue;
-			const pdf = ggxVndfReflectionPdf(wi, woL, alpha);
-			if (!(pdf > 0)) continue;
-			const split = evaluateSurfaceSplit(lobe, woL, wi);
-			spec += (Math.max(0, channelScalar(split.specular, lambdaNm)) * wi[2]) / (pdf * n);
+			coupled = [
+				coupledDiffuseAlbedo(rho[0], metalness, denom),
+				coupledDiffuseAlbedo(rho[1], metalness, denom),
+				coupledDiffuseAlbedo(rho[2], metalness, denom),
+			];
+			through = 1 - eo.e;
+			spec = Math.max(0, eo.e);
+		}
+		diff = Math.max(0, channelScalar(coupled, lambdaNm) * through);
+		if (metalness > 0) {
+			const { scale, bias } = ggxSchlickAlbedo(roughness, 0, woL);
+			spec = Math.max(
+				0,
+				channelScalar(
+					[f0[0] * scale + bias, f0[1] * scale + bias, f0[2] * scale + bias],
+					lambdaNm,
+				),
+			);
 		}
 	} else {
 		const n = 64;

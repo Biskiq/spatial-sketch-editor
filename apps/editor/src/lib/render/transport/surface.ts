@@ -117,12 +117,25 @@ export function* prepareSurfaceAlbedoSteps(shading: SurfaceShading): Generator<v
 		yield* prepareGgxLobeAlbedoSteps(roughness, 0, eta);
 		yield* prepareGgxLobeAlbedoSteps(roughness, anisotropy, eta);
 	}
-	if (!buildCraftBsdf(shading, true)) return;
-	if (metalness > 0) yield* prepareGgxLobeAlbedoSteps(roughness, anisotropy, null);
+	const layered = buildCraftBsdf(shading, true) !== null;
+	if (metalness > 0) {
+		yield* prepareGgxLobeAlbedoSteps(roughness, layered ? anisotropy : 0, null);
+		if (!layered) yield* prepareGgxLobeAlbedoSteps(roughness, 0, 'schlick-rise');
+	}
+	if (!layered) return;
 	if ((shading.clearcoat ?? 0) > 0)
 		yield* prepareGgxLobeAlbedoSteps(shading.clearcoatRoughness ?? 0, 0, CRAFT_COAT_IOR);
 	if (shading.sheen?.some((v) => v > 0))
 		yield* prepareSheenAlbedoSteps(shading.sheenRoughness ?? 1);
+}
+
+/**
+ * The diffuse albedo under a plain coupled interface whose mean transmission is `denom`. A
+ * dielectric's is capped at white. A partial metal's is not: `rho` and `f0` beyond unit albedo
+ * there are an impossible material, which the passivity guard must still see and refuse.
+ */
+export function coupledDiffuseAlbedo(rho: number, metalness: number, denom: number): number {
+	return metalness > 0 ? rho / denom : Math.min(1, rho / denom);
 }
 
 function effectiveEta(shading: SurfaceShading): number | null {
@@ -212,23 +225,13 @@ export function evaluateSurfaceSplit(
 	const diffuse: Rgb = [0, 0, 0];
 	const specular: Rgb = [0, 0, 0];
 	if (!lobe.diffuseClosed && (shading.rho[0] > 0 || shading.rho[1] > 0 || shading.rho[2] > 0)) {
-		if (lobe.couplingEta !== null && shading.metalness === 0) {
+		if (lobe.couplingEta !== null) {
 			const ei = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, wi);
 			const eo = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, wo);
 			const denom = Math.max(1e-6, 1 - eo.average);
 			const coupling = ((1 - ei.e) * (1 - eo.e)) / (Math.PI * denom);
-			for (let c = 0; c < 3; c++) {
-				const albedo = Math.min(1, shading.rho[c]! / denom);
-				diffuse[c] = albedo * coupling;
-			}
-		} else if (lobe.couplingEta !== null) {
-			// Partial-metal surfaces: attenuate the diffuse closure by the
-			// outgoing interface transmission, matching computeOpaqueDirectionalAlbedo
-			// while the coloured Schlick specular lobe stays unattenuated.
-			const eo = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, wo);
-			const denom = Math.max(1e-6, 1 - eo.average);
-			const coupling = Math.max(0, 1 - eo.e) / (Math.PI * denom);
-			for (let c = 0; c < 3; c++) diffuse[c] = shading.rho[c]! * coupling;
+			for (let c = 0; c < 3; c++)
+				diffuse[c] = coupledDiffuseAlbedo(shading.rho[c]!, shading.metalness, denom) * coupling;
 		} else {
 			diffuse[0] = shading.rho[0] / Math.PI;
 			diffuse[1] = shading.rho[1] / Math.PI;

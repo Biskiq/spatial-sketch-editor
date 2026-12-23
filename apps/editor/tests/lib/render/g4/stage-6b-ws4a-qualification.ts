@@ -470,7 +470,7 @@ async function weatherBlockerAlpha() {
 		blocker.rotation.y = Math.PI / 2;
 		state.root.add(blocker);
 		state.root.updateMatrixWorld(true);
-		state.reflectance.push([blockerMaterial.uuid, { rho: [0.1, 0.1, 0.1], labels: [] }]);
+		state.reflectance.push([blockerMaterial.uuid, { rho: [0, 0, 0], labels: [] }]);
 		state.queries.invalidate('source');
 		assert(state.frame().state !== 'valid', 'remote blocker hides presentation');
 		await state.settle();

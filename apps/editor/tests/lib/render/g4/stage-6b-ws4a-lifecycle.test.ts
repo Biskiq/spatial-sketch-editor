@@ -784,7 +784,7 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			blocker.rotation.y = Math.PI / 2;
 			state.root.add(blocker);
 			state.root.updateMatrixWorld(true);
-			state.reflectance.push([blockerMaterial.uuid, { rho: [0.1, 0.1, 0.1], labels: [] }]);
+			state.reflectance.push([blockerMaterial.uuid, { rho: [0, 0, 0], labels: [] }]);
 			const geometryKeyBefore = lastReport(state).lifecycle.receiverGeometryKey;
 			state.queries.invalidate('source');
 			expect(state.frame().state).not.toBe('valid');
