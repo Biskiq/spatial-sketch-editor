@@ -651,3 +651,26 @@ export function polygonBox(polygon: Polygon2): ChartBox {
  */
 export const separatedBoxes = (a: ChartBox, b: ChartBox): boolean =>
 	a.maxU < b.minU || b.maxU < a.minU || a.maxV < b.minV || b.maxV < a.minV;
+
+/**
+ * Where a point lies against triangles of six coordinates each: clear of every edge inside one
+ * (1), clear outside them all (-1), or near an edge, where only an exact ownership test decides (0).
+ */
+export function trianglesSide(chart: ArrayLike<number>, pu: number, pv: number): 1 | 0 | -1 {
+	const eps = 1e-10;
+	let near = false;
+	for (let at = 0; at < chart.length; at += 6) {
+		const au = chart[at]!;
+		const av = chart[at + 1]!;
+		const bu = chart[at + 2]!;
+		const bv = chart[at + 3]!;
+		const cu = chart[at + 4]!;
+		const cv = chart[at + 5]!;
+		const o1 = (bu - au) * (pv - av) - (bv - av) * (pu - au);
+		const o2 = (cu - bu) * (pv - bv) - (cv - bv) * (pu - bu);
+		const o3 = (au - cu) * (pv - cv) - (av - cv) * (pu - cu);
+		if ((o1 > eps && o2 > eps && o3 > eps) || (o1 < -eps && o2 < -eps && o3 < -eps)) return 1;
+		near ||= (o1 >= -eps && o2 >= -eps && o3 >= -eps) || (o1 <= eps && o2 <= eps && o3 <= eps);
+	}
+	return near ? 0 : -1;
+}

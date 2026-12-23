@@ -108,39 +108,50 @@ export function validateEyeWalkVertex(value: unknown, path = '$'): ValidationRes
 	return resultOf<EyeWalkVertex>(issues, value);
 }
 
+const CONTINUATIONS: readonly EyeContinuationTerm[] = ['S', 'Q', 'U', 'end'];
+/** Every possible step, made once: states × vertices is a small set. */
+const WALK_STEPS: EyeWalkStep[] = [];
+
 /** One state-gated reverse walk step. */
 export function stepEyeWalk(state: EyeWalkState, vertex: EyeWalkVertex): EyeWalkStep {
-	if (vertex.kind === 'identity')
-		return freezeContract({
+	const flags = (state.allowQ ? 1 : 0) + (state.gap ? 2 : 0);
+	const which =
+		vertex.kind === 'identity'
+			? 0
+			: vertex.kind === 'sheet-transmission'
+				? vertex.breaksExchange
+					? 1
+					: 2
+				: 3 +
+					(vertex.hasQ ? 1 : 0) +
+					(vertex.hasU ? 2 : 0) +
+					4 * CONTINUATIONS.indexOf(vertex.continuation);
+	return (WALK_STEPS[which * 4 + flags] ??= freezeContract(walkStep(state, vertex)));
+}
+
+function walkStep(state: EyeWalkState, vertex: EyeWalkVertex): EyeWalkStep {
+	const stateBefore = { allowQ: state.allowQ, gap: state.gap };
+	if (vertex.kind !== 'surface')
+		return {
 			vertex,
-			stateBefore: state,
-			stateAfter: { allowQ: state.allowQ, gap: state.gap },
-			scoreQ: false,
-			scoreU: false,
-		});
-	if (vertex.kind === 'sheet-transmission')
-		return freezeContract({
-			vertex,
-			stateBefore: state,
+			stateBefore,
 			stateAfter: {
 				allowQ: state.allowQ,
-				gap: vertex.breaksExchange ? true : state.gap,
+				gap: vertex.kind === 'sheet-transmission' && vertex.breaksExchange ? true : state.gap,
 			},
 			scoreQ: false,
 			scoreU: false,
-		});
-	const scoreQ = vertex.hasQ && (state.allowQ || state.gap);
-	const scoreU = vertex.hasU;
-	return freezeContract({
+		};
+	return {
 		vertex,
-		stateBefore: state,
+		stateBefore,
 		stateAfter: {
 			allowQ: vertex.continuation === 'S' || vertex.continuation === 'U',
 			gap: false,
 		},
-		scoreQ,
-		scoreU,
-	});
+		scoreQ: vertex.hasQ && (state.allowQ || state.gap),
+		scoreU: vertex.hasU,
+	};
 }
 
 export type EyeWordOptions = {
@@ -261,6 +272,32 @@ export type EyeDiffuseRoute =
 			readonly reason: string;
 	  };
 
+const ROUTES = new Map<string, EyeDiffuseRoute>();
+
+/** One frozen object per distinct route; there are only as many as families and reasons. */
+function routeOf<K extends EyeDiffuseRoute['kind']>(
+	kind: K,
+	family: DiffuseResponseFamily | null = null,
+	reason: string | null = null,
+	explicitFallback = false,
+): EyeDiffuseRoute {
+	const key = `${kind}|${family}|${reason}|${explicitFallback}`;
+	let route = ROUTES.get(key);
+	if (!route) {
+		route = freezeContract(
+			kind === 'no-diffuse'
+				? { kind }
+				: kind === 'Q'
+					? { kind, family }
+					: kind === 'U'
+						? { kind, family, explicitFallback, reason }
+						: { kind, family, reason },
+		) as EyeDiffuseRoute;
+		ROUTES.set(key, route);
+	}
+	return route;
+}
+
 export function resolveEyeDiffuseRoute(input: {
 	readonly policy: EyeWalkMode;
 	readonly shading: SurfaceShading;
@@ -268,74 +305,30 @@ export function resolveEyeDiffuseRoute(input: {
 	readonly qFailureReason?: string;
 	readonly qStateEligible?: boolean;
 	readonly uAvailable: (family: DiffuseResponseFamily) => boolean;
+	/** The family of `shading`, when the caller already has it. */
+	readonly family?: DiffuseResponseFamily | null;
 }): EyeDiffuseRoute {
-	const family = diffuseResponseFamily(input.shading);
-	if (family === null) {
-		if (input.shading.rho.some((value) => value > 0))
-			return freezeContract({
-				kind: 'withheld' as const,
-				family: null,
-				reason: 'unsupported-response-family',
-			});
-		return freezeContract({ kind: 'no-diffuse' as const });
-	}
-	if (input.policy === 'g3-only-fallback')
-		return freezeContract({
-			kind: 'withheld' as const,
-			family,
-			reason: 'g3-only-fallback',
-		});
-	if (input.policy === 'full-explicit') {
-		if (input.uAvailable(family))
-			return freezeContract({
-				kind: 'U' as const,
-				family,
-				explicitFallback: true,
-				reason: 'full-explicit-mode',
-			});
-		return freezeContract({
-			kind: 'withheld' as const,
-			family,
-			reason: 'u-response-unavailable',
-		});
-	}
+	const family = input.family === undefined ? diffuseResponseFamily(input.shading) : input.family;
+	if (family === null)
+		return input.shading.rho.some((value) => value > 0)
+			? routeOf('withheld', null, 'unsupported-response-family')
+			: routeOf('no-diffuse');
+	if (input.policy === 'g3-only-fallback') return routeOf('withheld', family, 'g3-only-fallback');
+	if (input.policy === 'full-explicit')
+		return input.uAvailable(family)
+			? routeOf('U', family, 'full-explicit-mode', true)
+			: routeOf('withheld', family, 'u-response-unavailable');
 	if (family === 'lambert-uncoupled') {
-		if (input.qStateEligible === false)
-			return freezeContract({
-				kind: 'gated-out' as const,
-				family,
-				reason: 'q-prefix-closed' as const,
-			});
-		if (input.qAvailable)
-			return freezeContract({
-				kind: 'Q' as const,
-				family: 'lambert-uncoupled' as const,
-			});
-		if (input.uAvailable(family))
-			return freezeContract({
-				kind: 'U' as const,
-				family,
-				explicitFallback: true,
-				reason: input.qFailureReason ?? 'q-unavailable',
-			});
-		return freezeContract({
-			kind: 'withheld' as const,
-			family,
-			reason: input.qFailureReason ?? 'q-unavailable',
-		});
+		if (input.qStateEligible === false) return routeOf('gated-out', family, 'q-prefix-closed');
+		if (input.qAvailable) return routeOf('Q', family);
+		const reason = input.qFailureReason ?? 'q-unavailable';
+		return input.uAvailable(family)
+			? routeOf('U', family, reason, true)
+			: routeOf('withheld', family, reason);
 	}
-	if (input.uAvailable(family))
-		return freezeContract({
-			kind: 'U' as const,
-			family,
-			explicitFallback: false,
-			reason: null,
-		});
-	return freezeContract({
-		kind: 'withheld' as const,
-		family,
-		reason: 'u-response-unavailable',
-	});
+	return input.uAvailable(family)
+		? routeOf('U', family)
+		: routeOf('withheld', family, 'u-response-unavailable');
 }
 
 export type EyeEstimatorAvailability = {
@@ -344,7 +337,17 @@ export type EyeEstimatorAvailability = {
 	readonly reason: string | null;
 };
 
+const AVAILABILITY: EyeEstimatorAvailability[] = [];
+
 export function resolveEyeEstimatorAvailability(input: {
+	readonly hasQProvider: boolean;
+	readonly hasUStore: boolean;
+}): EyeEstimatorAvailability {
+	const which = (input.hasQProvider ? 1 : 0) + (input.hasUStore ? 2 : 0);
+	return (AVAILABILITY[which] ??= estimatorAvailability(input));
+}
+
+function estimatorAvailability(input: {
 	readonly hasQProvider: boolean;
 	readonly hasUStore: boolean;
 }): EyeEstimatorAvailability {

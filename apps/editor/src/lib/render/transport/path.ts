@@ -50,7 +50,7 @@
 import { beerTransmittance } from '@portfolio/project-model/materials';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
-import type { OpticalHit, SolidMedium } from '../optics/types';
+import type { OpticalHit, QueryResult, SolidMedium } from '../optics/types';
 import { powerHeuristic } from '../emitters/sampling';
 import {
 	Band,
@@ -118,6 +118,8 @@ export type PathSample = {
 	radiance: Rgb;
 	/** False when any uncertain intersection, stack failure or non-finite throughput occurred. */
 	qualified: boolean;
+	/** What the camera ray met, for another estimator that starts with the same ray. */
+	first: QueryResult | null;
 };
 
 /** Trace one path, distinguishing qualified radiance from unresolved terminations. */
@@ -146,6 +148,7 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 		rotation: input.rotation,
 	};
 	const triangles0 = stats.triangles;
+	let first: QueryResult | null = null;
 	for (let depth = 0; ; depth++) {
 		if (depth >= MAX_DEPTH) {
 			stats.truncatedDepth++;
@@ -156,6 +159,7 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 			break;
 		}
 		const result = nearest(ctx, p.origin, p.direction, p.from);
+		first ??= result;
 		if (result.status === 'uncertain') {
 			uncertain(ctx, result.reason);
 			p.qualified = false;
@@ -228,7 +232,7 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 			for (let c = 0; c < 3; c++) p.beta[c] = p.beta[c]! / q;
 		}
 	}
-	return { radiance: p.out, qualified: p.qualified && p.out.every(Number.isFinite) };
+	return { radiance: p.out, qualified: p.qualified && p.out.every(Number.isFinite), first };
 }
 
 /** Trace one path; returns its linear RGB radiance estimate. */

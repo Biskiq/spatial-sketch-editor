@@ -229,7 +229,10 @@ function split(points: readonly Vec3[], n: ArrayLike<number>, d: number): [Vec3[
 	return [below, above];
 }
 
-function convexExposed(piece: Piece, normal: Vec3, solid: Solid, minArea: number): Piece[] {
+/** Pieces of one cut: what stays exposed and what the solid buries. */
+type Cut = { exposed: Piece[]; buried: Piece[] };
+
+function cutConvex(piece: Piece, normal: Vec3, solid: Solid, minArea: number): Cut {
 	const planes = solid.planes!;
 	const tol = solid.tolerance;
 	// Flush on a face and facing outward through it: outside this solid.
@@ -239,7 +242,7 @@ function convexExposed(piece: Piece, normal: Vec3, solid: Solid, minArea: number
 			dot(n, normal) > 1 - 1e-6 &&
 			piece.points.every((q) => Math.abs(dot(n, q) - planes[p + 3]!) <= tol)
 		)
-			return [piece];
+			return { exposed: [piece], buried: [] };
 	}
 	const out: Piece[] = [];
 	let rest = piece.points;
@@ -249,7 +252,8 @@ function convexExposed(piece: Piece, normal: Vec3, solid: Solid, minArea: number
 			out.push({ triangle: piece.triangle, points: outside });
 		rest = inside;
 	}
-	return out;
+	const buried = rest.length >= 3 && polygonArea3(rest) > minArea;
+	return { exposed: out, buried: buried ? [{ triangle: piece.triangle, points: rest }] : [] };
 }
 
 type Segment = readonly [Vec3, Vec3];
@@ -333,13 +337,13 @@ function halve(points: readonly Vec3[], segments: readonly Segment[]) {
 
 /**
  * Cut a flat piece by a faceted non-convex solid: split it along the outline the
- * solid leaves on it, then keep the parts outside the solid.
+ * solid leaves on it, then sort the parts into outside and inside the solid.
  */
-function outlineExposed(piece: Piece, normal: Vec3, solid: Solid, minArea: number): Piece[] {
+function cutOutline(piece: Piece, normal: Vec3, solid: Solid, minArea: number): Cut {
 	const lift = 10 * solid.tolerance + 1e-6;
 	const tol = solid.tolerance;
 	const outline = outlineOn(piece, normal, solid, lift);
-	const out: Piece[] = [];
+	const out: Cut = { exposed: [], buried: [] };
 	const pending: [Vec3[], readonly Segment[]][] = [[piece.points, outline]];
 	for (let next = pending.pop(); next; next = pending.pop()) {
 		const [points, segments] = next;
@@ -360,8 +364,8 @@ function outlineExposed(piece: Piece, normal: Vec3, solid: Solid, minArea: numbe
 		const cut = inside[0];
 		if (!cut) {
 			const centre = vec3((k) => points.reduce((sum, p) => sum + p[k]!, 0) / points.length);
-			if (turnsAround(outline, centre, normal) <= 0.5)
-				out.push({ triangle: piece.triangle, points });
+			const side = turnsAround(outline, centre, normal) <= 0.5 ? out.exposed : out.buried;
+			side.push({ triangle: piece.triangle, points });
 			continue;
 		}
 		const across = cross(normal, sub(cut[1], cut[0]));
@@ -494,32 +498,78 @@ export function contactSplit(
 	touching: readonly Solid[],
 ): ContactSplit | null {
 	if (!touching.length) return null;
-	let pieces: Piece[] = [];
-	for (let t = 0; t < patch.triangles.length / 9; t++)
-		pieces.push({
-			triangle: t,
-			points: [0, 1, 2].map(
-				(c) =>
-					Array.from(patch.triangles.subarray(t * 9 + c * 3, t * 9 + c * 3 + 3)) as unknown as Vec3,
-			),
-		});
 	const tol = Math.max(...touching.map((s) => s.tolerance));
 	const minArea = tol * tol;
-	for (const solid of touching) {
-		const next: Piece[] = [];
-		for (const piece of pieces) {
-			const normal = Array.from(
-				patch.normals.subarray(piece.triangle * 3, piece.triangle * 3 + 3),
-			) as unknown as Vec3;
-			const cut = solid.planes ? convexExposed : outlineExposed;
-			for (const part of cut(piece, normal, solid, minArea)) next.push(part);
-		}
-		pieces = next;
-	}
+	let pieces = wholePieces(patch);
+	for (const solid of touching) pieces = cutBy(pieces, patch, solid, minArea).exposed;
 	let exposedArea = 0;
 	for (const piece of pieces) exposedArea += polygonArea3(piece.points);
 	if (Math.abs(exposedArea - patch.area) <= 1e-9 * Math.max(1, patch.area)) return null;
-	// Edge-connected components.
+	return {
+		patches: components(patch, pieces, tol, (corner) => `${patch.key}~${corner}`),
+		exposed: patch.area > 0 ? exposedArea / patch.area : 0,
+	};
+}
+
+/**
+ * The parts of a patch that only transparent solids cover. D1 gives them no patch, because its
+ * chords cannot start inside a medium, but light still reaches them through the solid and the eye
+ * still sees them. `opaque` and `dielectric` are the solids touching the patch.
+ */
+export function contactUnderDielectric(
+	patch: PatchGeometry,
+	opaque: readonly Solid[],
+	dielectric: readonly Solid[],
+): PatchGeometry[] {
+	if (!dielectric.length) return [];
+	const tol = Math.max(...opaque.map((s) => s.tolerance), ...dielectric.map((s) => s.tolerance));
+	const minArea = tol * tol;
+	let pieces = wholePieces(patch);
+	for (const solid of opaque) pieces = cutBy(pieces, patch, solid, minArea).exposed;
+	const under: Piece[] = [];
+	for (const solid of dielectric) {
+		const cut = cutBy(pieces, patch, solid, minArea);
+		for (const piece of cut.buried) under.push(piece);
+		pieces = cut.exposed;
+	}
+	// A corner cut across a triangle's diagonal can leave a crumb too small to join its neighbour.
+	const crumb = (10 * tol) ** 2;
+	return components(patch, under, tol, (corner) => `${patch.key}~glass~${corner}`).filter(
+		(part) => part.area > crumb,
+	);
+}
+
+const wholePieces = (patch: PatchGeometry): Piece[] =>
+	Array.from({ length: patch.triangles.length / 9 }, (_, t) => ({
+		triangle: t,
+		points: [0, 1, 2].map(
+			(c) =>
+				Array.from(patch.triangles.subarray(t * 9 + c * 3, t * 9 + c * 3 + 3)) as unknown as Vec3,
+		),
+	}));
+
+function cutBy(pieces: readonly Piece[], patch: PatchGeometry, solid: Solid, minArea: number): Cut {
+	const all: Cut = { exposed: [], buried: [] };
+	const cut = solid.planes ? cutConvex : cutOutline;
+	for (const piece of pieces) {
+		const normal = Array.from(
+			patch.normals.subarray(piece.triangle * 3, piece.triangle * 3 + 3),
+		) as unknown as Vec3;
+		const part = cut(piece, normal, solid, minArea);
+		for (const p of part.exposed) all.exposed.push(p);
+		for (const p of part.buried) all.buried.push(p);
+	}
+	return all;
+}
+
+/** Edge-connected components as patches, keyed by their lowest rounded vertex. */
+function components(
+	patch: PatchGeometry,
+	pieces: readonly Piece[],
+	tol: number,
+	keyOf: (corner: string) => string,
+): PatchGeometry[] {
+	if (!pieces.length) return [];
 	const parent = pieces.map((_, i) => i);
 	const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
 	for (const [i, j] of neighbourPairs(pieces, 10 * tol))
@@ -532,8 +582,7 @@ export function contactSplit(
 		if (group) group.push(piece);
 		else groups.set(root, [piece]);
 	});
-	// Stable keys: components ordered by their lowest rounded vertex.
-	const keyed = [...groups.values()]
+	return [...groups.values()]
 		.map((group) => {
 			const corner = group
 				.flatMap((p) => p.points)
@@ -541,14 +590,9 @@ export function contactSplit(
 				.sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!)[0]!;
 			return { group, corner: corner.join(',') };
 		})
-		.sort((a, b) => (a.corner < b.corner ? -1 : a.corner > b.corner ? 1 : 0));
-	const patches = keyed
-		.map(({ group, corner }) => subPatch(patch, `${patch.key}~${corner}`, group))
-		.filter((p) => p.area > minArea);
-	return {
-		patches,
-		exposed: patch.area > 0 ? exposedArea / patch.area : 0,
-	};
+		.sort((a, b) => (a.corner < b.corner ? -1 : a.corner > b.corner ? 1 : 0))
+		.map(({ group, corner }) => subPatch(patch, keyOf(corner), group))
+		.filter((p) => p.area > tol * tol);
 }
 
 function distanceToTriangle(p: Vec3, t: Float64Array, at: number) {

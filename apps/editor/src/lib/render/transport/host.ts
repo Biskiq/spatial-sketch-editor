@@ -32,6 +32,8 @@ import {
 import { hashKey, sampler } from './random';
 import { specularOwned } from './surface';
 import { traceEyePathSample } from '../g4/eye-transport';
+import { uReceiverEntryForLeaf } from '../g4/u-receiver';
+import { findUReceiverTableLeaf } from '../g4/u-receiver-table';
 import {
 	ADDITIVE_TOLERANCE,
 	OWNERSHIP_PROBES,
@@ -216,8 +218,12 @@ function uReceiverTransportAvailable(
 	if (!store || !resolver) return false;
 	const point = resolver.resolve(hit);
 	if (!point || point.side !== hit.side) return false;
-	const entry = store.entries.find((candidate) => candidate.leafId === point.leafId);
-	if (!entry || entry.side !== point.side || entry.coverage === 'unavailable') return false;
+	const entry = uReceiverEntryForLeaf(store, point.leafId);
+	if (!entry) {
+		const leaf = store.table ? findUReceiverTableLeaf(store.table, point.leafId) : null;
+		return leaf !== null && leaf.side === point.side;
+	}
+	if (entry.side !== point.side || entry.coverage === 'unavailable') return false;
 	if (!entry.response.incidentEligible || entry.response.class !== 'U') return false;
 	// Empty source evidence (for example an unsampled producer leaf) cannot
 	// answer an exact U query. Keep it with the raster path instead of letting
@@ -555,6 +561,8 @@ export function createTraceHost(
 										stratum: s,
 										rotation: eyeRotation,
 										stack,
+										transient: true,
+										...(sample.first ? { first: sample.first } : {}),
 										qProvider: g4Runtime.provider,
 										...(g4Runtime.uStore ? { uStore: g4Runtime.uStore } : {}),
 										...(g4Runtime.uPointResolver

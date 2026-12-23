@@ -16,9 +16,25 @@ function interpolated(
 ): number[] | null {
 	const attr = attributes[name];
 	if (!attr) return null;
-	return Array.from({ length: attr.size }, (_, component) =>
-		ids.reduce((sum, id, i) => sum + attr.values[id * attr.size + component]! * weights[i]!, 0),
-	);
+	const { size, values } = attr;
+	const out = new Array<number>(size);
+	for (let component = 0; component < size; component++)
+		out[component] =
+			0 +
+			values[ids[0] * size + component]! * weights[0] +
+			values[ids[1] * size + component]! * weights[1] +
+			values[ids[2] * size + component]! * weights[2];
+	return out;
+}
+
+const UV_NAMES = new WeakMap<Attributes, readonly string[]>();
+function uvNames(attributes: Attributes): readonly string[] {
+	let names = UV_NAMES.get(attributes);
+	if (!names) {
+		names = Object.keys(attributes).filter((name) => /^uv[0-3]?$/.test(name));
+		UV_NAMES.set(attributes, names);
+	}
+	return names;
 }
 
 export function opacityAt(
@@ -118,19 +134,17 @@ export function evaluateHit(
 	const sourceTriangle = range.primitive.sourceTriangle[face]!;
 	const position = localPosition.clone().applyMatrix4(occurrence.world).toArray();
 	const m = occurrence.world.elements;
-	const error = Math.max(
-		1,
-		...[0, 1, 2].map(
-			(axis) =>
-				Math.abs(m[axis]! * localPosition.x) +
+	let error = 1;
+	for (let axis = 0; axis < 3; axis++)
+		error = Math.max(
+			error,
+			Math.abs(m[axis]! * localPosition.x) +
 				Math.abs(m[axis + 4]! * localPosition.y) +
 				Math.abs(m[axis + 8]! * localPosition.z) +
 				Math.abs(m[axis + 12]!),
-		),
-	);
+		);
 	const uv: Record<string, [number, number]> = {};
-	for (const name of Object.keys(attributes)) {
-		if (!/^uv[0-3]?$/.test(name)) continue;
+	for (const name of uvNames(attributes)) {
 		const coords = interpolated(attributes, name, ids, weights);
 		if (coords?.length === 2) uv[name] = [coords[0]!, coords[1]!];
 	}

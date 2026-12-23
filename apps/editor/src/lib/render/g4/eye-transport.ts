@@ -19,7 +19,7 @@ import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { tangentFrame } from '../emitters/sampling';
 import { queryOpticalScene } from '../optics/query';
-import type { OpticalHit, SurfaceShading } from '../optics/types';
+import type { OpticalHit, QueryResult, SurfaceShading } from '../optics/types';
 import type { OpticalScene } from '../optics/scene';
 import { sampler as createSampler } from '../transport/random';
 import type { Sampler } from '../transport/random';
@@ -43,7 +43,9 @@ import { initForwardMediumStack } from './forward-scattering';
 import type { CausticQProvider, CausticQResult } from './q-receiver';
 import { listUReceiverSources, queryUReceiver, uReceiverEntryForLeaf } from './u-receiver';
 import { supportMatchesPoint } from './u-receiver-geometry';
-import { findUReceiverTableLeaf } from './u-receiver-table';
+import { queryTableLeaf } from './u-receiver-eval';
+import { findUReceiverTableLeaf, type UReceiverTableLeaf } from './u-receiver-table';
+import { diffuseResponseFamily } from './response-eval';
 import { validateUReceiverIdentityMatch } from './u-receiver-validation';
 import type {
 	UReceiverPoint,
@@ -96,6 +98,10 @@ export type EyeTransportInput = {
 	readonly stratum?: number;
 	readonly rotation?: number;
 	readonly dispersiveReplay?: EyeDispersiveReplayInput;
+	/** The caller reads the result at once and drops it, so it need not be frozen. */
+	readonly transient?: boolean;
+	/** What the first ray meets, when the ordinary path already asked. */
+	readonly first?: QueryResult;
 	readonly stack?: readonly StackEntry[];
 	readonly qProvider?: CausticQProvider;
 	readonly uStore?: UReceiverStore;
@@ -235,6 +241,8 @@ type UHitInfo =
 			readonly family: string;
 			readonly sourceIds: readonly string[];
 			readonly expectedIdentity: UReceiverStoreIdentity;
+			/** Set when exact statistics answer for this leaf. */
+			readonly tableLeaf: UReceiverTableLeaf | null;
 	  }
 	| { readonly available: false; readonly reason: string };
 
@@ -364,6 +372,7 @@ function resolveUHitInfo(input: EyeTransportInput, hit: OpticalHit): UHitInfo {
 			family: leaf.family,
 			sourceIds: store.table!.sourceIds,
 			expectedIdentity: input.uExpectedIdentity,
+			tableLeaf: leaf,
 		};
 	}
 	if (entry.coverage === 'unavailable') return { available: false, reason: 'coverage-unavailable' };
@@ -386,6 +395,7 @@ function resolveUHitInfo(input: EyeTransportInput, hit: OpticalHit): UHitInfo {
 		family: entry.response.family,
 		sourceIds,
 		expectedIdentity,
+		tableLeaf: null,
 	};
 }
 
@@ -711,16 +721,19 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			};
 			break;
 		}
-		const result = queryOpticalScene(ctx.scene, {
-			kind: 'nearest',
-			ray: {
-				origin: state.origin,
-				direction: state.direction,
-				mip: 0,
-				...(state.from ? { from: state.from } : {}),
-			},
-		});
-		stats.queries += 1;
+		const known = step === 0 ? input.first : undefined;
+		const result =
+			known ??
+			queryOpticalScene(ctx.scene, {
+				kind: 'nearest',
+				ray: {
+					origin: state.origin,
+					direction: state.direction,
+					mip: 0,
+					...(state.from ? { from: state.from } : {}),
+				},
+			});
+		if (!known) stats.queries += 1;
 		stats.triangles += result.work.triangles;
 		if (stats.triangles > maxTriangles) {
 			stats.workCaps += 1;
@@ -1068,15 +1081,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				: { available: false as const, reason: 'no-diffuse-lobe' };
 			let qResult: CausticQResult | null = null;
 			const qProvider = input.qProvider;
-			const family = hasDiffuse
-				? resolveEyeDiffuseRoute({
-						policy: modeInfo.mode,
-						shading,
-						qAvailable: false,
-						uAvailable: () => false,
-					})
-				: ({ kind: 'no-diffuse' } as const);
-			const familyName = family.kind === 'no-diffuse' ? null : family.family;
+			const familyName = hasDiffuse ? diffuseResponseFamily(shading) : null;
 			const prefixEligible = state.allowQ || state.gap;
 			const qEligible =
 				prefixEligible &&
@@ -1092,6 +1097,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				? resolveEyeDiffuseRoute({
 						policy: modeInfo.mode,
 						shading,
+						family: familyName,
 						qAvailable: qResult?.ok === true,
 						...(qResult && !qResult.ok ? { qFailureReason: qResult.reason } : {}),
 						qStateEligible: prefixEligible,
@@ -1153,7 +1159,9 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 						outgoingDirection: woL,
 					};
 					stats.uQueries += 1;
-					const uResult = queryUReceiver(input.uStore, query);
+					const uResult = uInfo.tableLeaf
+						? queryTableLeaf(input.uStore!.identity, input.uStore!.table!, uInfo.tableLeaf, query)
+						: queryUReceiver(input.uStore, query);
 					if (uResult.ok) {
 						recordU(eyeOrder, hit, uResult, route.explicitFallback);
 					} else {
@@ -1348,7 +1356,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			label.startsWith('terminal-') ||
 			label.startsWith('missing-response:'),
 	);
-	return freezeTrustedResult({
+	const sample: EyePathSample = {
 		ok: true as const,
 		mode: modeInfo.mode,
 		radiance,
@@ -1373,5 +1381,6 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		pathWordEyeToLight,
 		qualified: qualified && radiance.every(Number.isFinite),
 		stats,
-	});
+	};
+	return input.transient ? sample : freezeTrustedResult(sample);
 }

@@ -28,7 +28,7 @@ import {
 } from '../optics/capacity';
 import { holdAllShared, type SharedCharge } from '../optics/shared-charge';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
-import { prepareReceiverLookupSteps } from './q-receiver';
+import { chartTriangles, prepareReceiverLookupSteps } from './q-receiver';
 import { createSliceClock, runCooperativeSteps, type SliceClockStats } from '../optics/cooperative';
 import { yieldCooperative } from '../optics/yield';
 import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
@@ -3186,8 +3186,14 @@ function* planarResolverRulesSteps(
 	bindings: readonly V1PatchChartBinding[],
 ): Generator<void, ForwardSurfaceResolverRule[], void> {
 	const frameByChart = new Map<string, V1PatchChartBinding>();
-	for (const binding of bindings)
+	const outlines = new Map<string, number[]>();
+	for (const binding of bindings) {
 		if (!frameByChart.has(binding.chartKey)) frameByChart.set(binding.chartKey, binding);
+		if (!binding.underDielectric) continue;
+		const outline = outlines.get(binding.chartKey) ?? [];
+		outlines.set(binding.chartKey, outline);
+		for (const value of chartTriangles(binding)) outline.push(value);
+	}
 	const byPath = new Map<string, { domainKey: string; charts: Map<string, ChartRects> }>();
 	let looked = 0;
 	for (const cell of mesh.cells) {
@@ -3200,7 +3206,7 @@ function* planarResolverRulesSteps(
 			entry = { domainKey: cell.domainKey, charts: new Map() };
 			byPath.set(cell.occurrencePath, entry);
 		}
-		const key = `${cell.chart.chartId}|${cell.side}`;
+		const key = cell.chartKey;
 		let chart = entry.charts.get(key);
 		if (!chart) {
 			const f = binding.frame;
@@ -3214,6 +3220,7 @@ function* planarResolverRulesSteps(
 				normal: [f.normal[0]!, f.normal[1]!, f.normal[2]!],
 				planeToleranceM: 1e-4,
 				rects: [],
+				...(outlines.has(key) ? { outline: outlines.get(key)! } : {}),
 			};
 			entry.charts.set(key, chart);
 		}

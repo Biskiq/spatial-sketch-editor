@@ -5,6 +5,7 @@
  * private registry. Arbitrary closure functions are not accepted as producer
  * inputs because their external mutable state cannot be bounded or published.
  */
+import { trianglesSide } from './chart-geometry';
 import type { Vec3 } from '../atmosphere/types';
 import { tangentFrame } from '../emitters/sampling';
 import type { OpticalHit } from '../optics/types';
@@ -63,6 +64,11 @@ export type ForwardPlanarChart = {
 	readonly planeToleranceM: number;
 	/** Leaf rectangles `[uMin, uMax, vMin, vMax]`, half-open as the domain resolves them. */
 	readonly rects: readonly (readonly [number, number, number, number])[];
+	/**
+	 * Exact support as triangles, six coordinates each. A chart under glass has one, because the
+	 * rectangles of cut cells beside it reach across the contact line. Inside it, this chart wins.
+	 */
+	readonly outline?: readonly number[];
 };
 
 /**
@@ -134,12 +140,19 @@ function validPlanarCharts(m: Record<string, unknown>): boolean {
 		const c = chart as Record<string, unknown>;
 		if (!nonEmpty(c.chartId) || !nonEmpty(c.component)) return false;
 		if (c.side !== 'front' && c.side !== 'back') return false;
-		const key = `${c.chartId}|${c.side}`;
+		const key = `${c.chartId}|${c.side}|${c.component}`;
 		if (ids.has(key)) return false;
 		ids.add(key);
 		if (![c.origin, c.uAxis, c.vAxis, c.normal].every(finiteVec3)) return false;
 		if (!finite(c.planeToleranceM) || (c.planeToleranceM as number) <= 0) return false;
 		if (!Array.isArray(c.rects) || c.rects.length === 0) return false;
+		if (
+			!optional(
+				c.outline,
+				(o) => Array.isArray(o) && o.length > 0 && o.length % 6 === 0 && o.every(finite),
+			)
+		)
+			return false;
 		for (const rect of c.rects as unknown[]) {
 			if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(finite)) return false;
 			if (
@@ -168,7 +181,13 @@ function resolvePlanarCharts(
 		const u = dx * chart.uAxis[0] + dy * chart.uAxis[1] + dz * chart.uAxis[2];
 		const v = dx * chart.vAxis[0] + dy * chart.vAxis[1] + dz * chart.vAxis[2];
 		if (!chart.rects.some((r) => u >= r[0] && u < r[1] && v >= r[2] && v < r[3])) continue;
-		if (best === null || distance < best.distance) best = { chart, u, v, distance };
+		if (chart.outline && trianglesSide(chart.outline, u, v) <= 0) continue;
+		if (
+			best === null ||
+			distance < best.distance ||
+			(distance === best.distance && chart.outline !== undefined)
+		)
+			best = { chart, u, v, distance };
 	}
 	if (best === null) return { kind: 'excluded', reason: 'outside-receiver-charts' };
 	return {

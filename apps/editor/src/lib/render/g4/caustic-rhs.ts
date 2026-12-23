@@ -158,6 +158,8 @@ export type CausticPatchTargets = {
 			readonly area: number;
 		}
 	>;
+	/** Receivers under glass: they answer with their own material and feed no D1 patch. */
+	readonly underDielectric: readonly ProjectedPatch[];
 };
 
 export type CausticPatchTargetsFailure = {
@@ -277,6 +279,19 @@ function projectTriangle(
 	return ensureCcw(points);
 }
 
+function underDielectricPatches(bindings: readonly V1PatchChartBinding[]): ProjectedPatch[] {
+	return bindings
+		.filter((binding) => binding.underDielectric)
+		.map((binding) => {
+			const polygons: Polygon2[] = [];
+			for (let t = 0; t < Math.floor(binding.triangles.length / 9); t++) {
+				const polygon = projectTriangle(binding, binding.triangles, t);
+				if (polygon) polygons.push(polygon);
+			}
+			return { binding, polygons, area: binding.area };
+		});
+}
+
 /**
  * Bind every D1 patch to the matching V1 chart frame and build clipped
  * footprints in chart coordinates. Missing/duplicated/stale bindings fail.
@@ -373,7 +388,12 @@ export function buildCausticD1PatchTargets(input: {
 		footprints.push({ footprintId: patch.key, pieces });
 		projectedByPatchKey.set(patch.key, { binding, polygons, area });
 	}
-	return { ok: true, footprints, projectedByPatchKey };
+	return {
+		ok: true,
+		footprints,
+		projectedByPatchKey,
+		underDielectric: underDielectricPatches(input.bindings),
+	};
 }
 
 function bindingOverlap(
@@ -401,7 +421,7 @@ function bindingLocator(
 	targets: CausticPatchTargets,
 ): (cell: ReceiverCell) => V1PatchChartBinding | null {
 	const charts = new Map<string, { patches: ProjectedPatch[]; index: ChartBoxIndex | null }>();
-	for (const projected of targets.projectedByPatchKey.values()) {
+	for (const projected of [...targets.projectedByPatchKey.values(), ...targets.underDielectric]) {
 		const chart = charts.get(projected.binding.chartKey);
 		if (chart) chart.patches.push(projected);
 		else charts.set(projected.binding.chartKey, { patches: [projected], index: null });
@@ -1502,7 +1522,12 @@ async function buildCausticD1PatchTargetsCooperative(
 		footprints.push({ footprintId: patch.key, pieces });
 		projectedByPatchKey.set(patch.key, { binding, polygons, area });
 	}
-	return { ok: true, footprints, projectedByPatchKey };
+	return {
+		ok: true,
+		footprints,
+		projectedByPatchKey,
+		underDielectric: underDielectricPatches(input.bindings),
+	};
 }
 
 async function resolveCellResponseCooperative(

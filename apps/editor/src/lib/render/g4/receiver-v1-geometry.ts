@@ -16,6 +16,7 @@
 import type { Vec3 } from '../atmosphere/types';
 import {
 	contactSplit,
+	contactUnderDielectric,
 	solidOf,
 	solidOfCooperative,
 	touchingSolids,
@@ -88,14 +89,40 @@ export type V1GeometryPreparation = {
 	readonly patchSizeM: number;
 	readonly patches: Map<string, ReturnType<typeof occurrencePatches>>;
 	readonly solids: Map<string, Solid>;
-	readonly splits: Map<PatchGeometry, ReturnType<typeof contactSplit>>;
+	readonly pieces: Map<PatchGeometry, ReceiverPieces>;
 };
+
+type ReceiverPieces = {
+	readonly pieces: readonly PatchGeometry[];
+	/** Pieces from here on lie under a transparent solid and have no D1 patch. */
+	readonly d1Count: number;
+	readonly cut: boolean;
+};
+
+/** Receiver pieces of a patch: D1's exposed parts, then the parts only glass covers. */
+function receiverPieces(
+	patch: PatchGeometry,
+	solids: readonly Solid[],
+	scene: OpticalScene,
+): ReceiverPieces {
+	const touching = touchingSolids(patch, solids);
+	const split = touching.length > 0 ? contactSplit(patch, touching) : null;
+	if (!split) return { pieces: [patch], d1Count: 1, cut: false };
+	const isDielectric = (solid: Solid) =>
+		scene.occurrences.get(solid.path)!.materials.some((m) => m?.surface.kind === 'dielectric');
+	const under = contactUnderDielectric(
+		patch,
+		touching.filter((solid) => !isDielectric(solid)),
+		touching.filter(isDielectric),
+	);
+	return { pieces: [...split.patches, ...under], d1Count: split.patches.length, cut: true };
+}
 
 export function createV1GeometryPreparation(
 	scene: OpticalScene,
 	patchSizeM: number,
 ): V1GeometryPreparation {
-	return { scene, patchSizeM, patches: new Map(), solids: new Map(), splits: new Map() };
+	return { scene, patchSizeM, patches: new Map(), solids: new Map(), pieces: new Map() };
 }
 
 export type V1OccurrenceGeometrySummary = {
@@ -123,6 +150,8 @@ export type V1PatchChartBinding = {
 	readonly barrierGroup: string;
 	readonly chartAreaScaleM2: number;
 	readonly area: number;
+	/** Covered by a transparent solid only: a G4 receiver that D1 has no patch for. */
+	readonly underDielectric?: true;
 	readonly triangles: readonly number[];
 	readonly frame: {
 		readonly origin: Vec3;
@@ -717,7 +746,7 @@ export function buildV1ReceiverGeometry(
 		string,
 		{ readonly kind: 's1-chart'; readonly chartId: string }
 	>();
-	const chartKeyByChartId = new Map<string, string>();
+	const chartKeyByOwner = new Map<string, string>();
 	let leafSerial = 0;
 	for (const [path, occurrence] of entries) {
 		const patches = patchesByPath.get(path)!;
@@ -735,11 +764,9 @@ export function buildV1ReceiverGeometry(
 			const materialIndex = occurrence.mesh.ranges[patch.range]?.range.materialIndex;
 			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
 			if (!material || material.surface.kind !== 'opaque') continue;
-			const touching = touchingSolids(patch, solids);
-			const split = touching.length > 0 ? contactSplit(patch, touching) : null;
-			const pieces = split ? split.patches : [patch];
-			if (split) contactCutCount += 1;
-			for (const piece of pieces) {
+			const { pieces, d1Count, cut } = receiverPieces(patch, solids, scene);
+			if (cut) contactCutCount += 1;
+			for (const [pi, piece] of pieces.entries()) {
 				patchCount += 1;
 				const sideName = piece.side === 0 ? 'front' : 'back';
 				sides.add(sideName);
@@ -764,7 +791,9 @@ export function buildV1ReceiverGeometry(
 						? projected.surfaceArea / projected.area
 						: 1;
 				const chartId = planeGroup.chartId;
-				const component = `v1-comp:${path}:${sideName}:p${parity}`;
+				// Its own component keeps the light under glass from being smoothed into the area beside it.
+				const component = `v1-comp:${path}:${sideName}:p${parity}${pi >= d1Count ? ':under-dielectric' : ''}`;
+				const chartOwner = `${component}\0${chartId}`;
 				const barrierGroup = encodeCanonicalTuple([
 					'g4-v1-barrier/v1',
 					path,
@@ -778,7 +807,7 @@ export function buildV1ReceiverGeometry(
 					chart = { kind: 's1-chart' as const, chartId };
 					chartObjectByChartId.set(chartId, chart);
 				}
-				let chartKey = chartKeyByChartId.get(chartId);
+				let chartKey = chartKeyByOwner.get(chartOwner);
 				if (!chartKey) {
 					chartKey = encodeCanonicalTuple([
 						domainKey,
@@ -788,7 +817,7 @@ export function buildV1ReceiverGeometry(
 						's1-chart',
 						chartId,
 					]);
-					chartKeyByChartId.set(chartId, chartKey);
+					chartKeyByOwner.set(chartOwner, chartKey);
 				}
 				const leafId = `v1-cell-${leafSerial++}`;
 				const alphaMasked = material.coverage !== null;
@@ -930,6 +959,7 @@ export function buildV1ReceiverGeometry(
 					barrierGroup,
 					chartAreaScaleM2,
 					area: projected.area,
+					...(pi >= d1Count ? { underDielectric: true as const } : {}),
 					triangles: Array.from(piece.triangles),
 					frame: {
 						origin: [frame.origin[0], frame.origin[1], frame.origin[2]],
@@ -1075,7 +1105,7 @@ export async function buildV1ReceiverGeometryCooperative(
 		string,
 		{ readonly kind: 's1-chart'; readonly chartId: string }
 	>();
-	const chartKeyByChartId = new Map<string, string>();
+	const chartKeyByOwner = new Map<string, string>();
 	let leafSerial = 0;
 	let patchesProcessed = 0;
 	for (const [path, occurrence] of entries) {
@@ -1101,14 +1131,10 @@ export async function buildV1ReceiverGeometryCooperative(
 			const materialIndex = occurrence.mesh.ranges[patch.range]?.range.materialIndex;
 			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
 			if (!material || material.surface.kind !== 'opaque') continue;
-			let split = prepared.splits.get(patch);
-			if (split === undefined) {
-				const touching = touchingSolids(patch, solids);
-				split = touching.length > 0 ? contactSplit(patch, touching) : null;
-				prepared.splits.set(patch, split);
-			}
-			const pieces = split ? split.patches : [patch];
-			if (split) contactCutCount += 1;
+			let found = prepared.pieces.get(patch);
+			if (!found) prepared.pieces.set(patch, (found = receiverPieces(patch, solids, scene)));
+			const { pieces, d1Count, cut } = found;
+			if (cut) contactCutCount += 1;
 			for (let pi = 0; pi < pieces.length; pi++) {
 				if (pi > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
 					return cancelledV1Geometry();
@@ -1137,7 +1163,9 @@ export async function buildV1ReceiverGeometryCooperative(
 						? projected.surfaceArea / projected.area
 						: 1;
 				const chartId = planeGroup.chartId;
-				const component = `v1-comp:${path}:${sideName}:p${parity}`;
+				// Its own component keeps the light under glass from being smoothed into the area beside it.
+				const component = `v1-comp:${path}:${sideName}:p${parity}${pi >= d1Count ? ':under-dielectric' : ''}`;
+				const chartOwner = `${component}\0${chartId}`;
 				const barrierGroup = encodeCanonicalTuple([
 					'g4-v1-barrier/v1',
 					path,
@@ -1151,7 +1179,7 @@ export async function buildV1ReceiverGeometryCooperative(
 					chart = { kind: 's1-chart' as const, chartId };
 					chartObjectByChartId.set(chartId, chart);
 				}
-				let chartKey = chartKeyByChartId.get(chartId);
+				let chartKey = chartKeyByOwner.get(chartOwner);
 				if (!chartKey) {
 					chartKey = encodeCanonicalTuple([
 						domainKey,
@@ -1161,7 +1189,7 @@ export async function buildV1ReceiverGeometryCooperative(
 						's1-chart',
 						chartId,
 					]);
-					chartKeyByChartId.set(chartId, chartKey);
+					chartKeyByOwner.set(chartOwner, chartKey);
 				}
 				const leafId = `v1-cell-${leafSerial++}`;
 				const alphaMasked = material.coverage !== null;
@@ -1306,6 +1334,7 @@ export async function buildV1ReceiverGeometryCooperative(
 					barrierGroup,
 					chartAreaScaleM2,
 					area: projected.area,
+					...(pi >= d1Count ? { underDielectric: true as const } : {}),
 					triangles: Array.from(piece.triangles),
 					frame: {
 						origin: [frame.origin[0], frame.origin[1], frame.origin[2]],

@@ -60,8 +60,11 @@ function exactEventsFor(
 	);
 }
 
-/** Answer from exact statistics. The point was located in the same partition the leaf ids name. */
-function queryTableLeaf(
+/**
+ * Answer from exact statistics. The point was located in the same partition the leaf ids name.
+ * `queryUReceiver` checks its input first; the eye walk calls this with a query it just built.
+ */
+export function queryTableLeaf(
 	identity: UReceiverStoreIdentity,
 	table: UReceiverTable,
 	leaf: UReceiverTableLeaf,
