@@ -159,3 +159,14 @@ Longest uninterrupted step in the first ordinary bounce-light solve of a scene, 
 Operator assembly in the exhibition takes longer in total (406 → 594 ms of a 4 s setup), which is
 the price of pausing. A later change to light or paint reuses the operator and takes 0.4 s, with
 no step over 17 ms.
+
+## Follow-up decisions
+
+Advisor and owner, 2026-12-22:
+
+- Exact spheres: approved with the eligibility limits in the contract.
+- Sobol sequences: deferred. Planning and calibration must change with them.
+- Split score: kept.
+- Implicit storage for the regular base: a WS8 prerequisite for the full-scene gate.
+- Packed path records: with the WS8 port.
+- Pausable bounce-light solve: accepted. Operator reuse: already present, closed.

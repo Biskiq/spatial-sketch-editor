@@ -38,8 +38,9 @@ direct, allocation and continuation sessions. `produceCaustic` is a thin wrapper
   budget allows, so they end `limited` with `predicted-target-shortfall`.
 - **Eight replicates give a noisy standard error** (7 degrees of freedom), which leans toward
   `limited`.
-- **Silhouettes of curved, tessellated casters** refuse about 2% of the court's matte pixels
-  (`shading-leak`, the accepted Stage 3c fail-closed rule).
+- **Curved casters that stay triangles** still refuse pixels at their silhouettes (`shading-leak`,
+  the accepted Stage 3c fail-closed rule). Spheres that meet the
+  [exact-sphere conditions](../../../plans/t2-light-and-form/transport.md#analytic-spheres) do not.
 - **Procedural wood, timber and cloth** withhold G4 light for the scene.
 - **Glossy receivers** need WS8's U store. Until then they fall back to ordinary light.
 - **The full-scene cell-size gate** cannot pass with a coarse adaptive base. It is unchanged.
@@ -133,7 +134,57 @@ not taken here: tabulating the directional albedo that partly metallic and craft
 with 32 or 64 samples per hit (about 8% of the hall), and a counter-based generator in place of
 hashed text coordinates.
 
-<!-- MOUNTED -->
+### Browser qualification (2026-12-22)
+
+Real Stage and Preview on WebGPU, base M2 16 GB, mains power, quiet host.
+
+**Matte court**, commit `0ae39ab38`, run `20261223T001103Z-3a8a6c`: **22 of 22 gates pass**,
+acceptance tier. Before exact spheres it was 19 of 22, because 2,368 of the 138,177 matte pixels were
+refused at sphere silhouettes.
+
+| | Before exact spheres | Final |
+| --- | ---: | ---: |
+| Refused matte pixels | 2,368 | **0** |
+| Caustic update, first start to last publication | 48.4 s | **23.4 s** |
+| Longest worker step | 14.0 ms | **11.6 ms** |
+| Relative standard error, sun · sky | 0.46% · 0.61% | 0.29% · 0.64% |
+
+The time also includes the cost work above; the two effects were not separated. The update ends
+`limited`: 99 of 2,625 base-tile and 49 of 120 peak objectives miss their targets at the root cap.
+
+**Exhibition**, same commit, run `20261222T235413Z-414b09`: the update publishes in 77 s and every
+gate that does not need glossy light is observed to pass. All 144,000 pixels of this view are refused
+for want of WS8's U store, so `stage.g4.qualified`, `qualifies-owned` and `no-provisional-or-refused`
+are observed to fail. The witness is **outstanding**, not passed. It blocks WS8.
+
+**A step over the hard limit, found and fixed.** That exhibition run had one 35.3 ms worker step;
+the hard limit is 32 ms. The first path of each source hashed the whole sampling-plan key, which
+embeds scene recipes, in one piece. That first path took 5–13 ms in two instrumented repeats of
+the page, and longer in the slow run. The
+hash now runs in pausable steps before the first path. Mirror, glass and hall sessions are
+bit-identical before and after.
+
+Six diagnostic sessions of the same page then stayed under the limit in the Stage worker (longest
+13.3–15.0 ms). One Preview worker reached 31.4 ms while building every source's launch recipe at
+once, so recipes and display footprints now also pause. Two further sessions, with media playing on
+the machine, peaked at 26.1 ms; the slow steps hit both workers together, which points to
+interruptions rather than one long piece of work. The formal exhibition run was not repeated after
+the fix. WS7 measures the integrated tree.
+
+**Responsiveness**, commit `ccfff7905`, [record](./m2-responsiveness.json), all targets met. The
+scene is the exhibition gallery with metal casters.
+
+| Target | Limit | Measured |
+| --- | ---: | ---: |
+| Frame p95 with caustics on · off, 8 AB/BA pairs | ≤33.3 ms | 17.16 · 17.38 ms |
+| Upper 95% bound of the increase, settled · during an update | ≤10% | 0.3% · 0.6% |
+| Cancellation p95, 33 confirmed of 33 caught in flight (60 attempts) | ≤50 ms | 5.5 ms |
+| Longest worker step, first settle | ≤32 ms | 11.0 ms |
+| Stale draws, light lost while navigating, sampling caused by camera motion | 0 | 0 |
+
+First light after an edit takes 2.6 s and the settled result 14.2 s. An earlier run on `0ae39ab38`
+also met every target but confirmed only 22 cancellations; the plan asks for 30, so it was repeated
+with more attempts.
 
 ### Transport review
 

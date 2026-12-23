@@ -16,7 +16,7 @@ inspect successive confidence intervals until one passes.
    development data. A phase is a physical shift in the fixture. A change in method, budget,
    support class, material family, pilot policy, source regime or sampling law needs new
    calibration. Reorderings with bitwise parity can share evidence.
-2. For each independent run, execute discovery, pilot selection, production, solve,
+2. For each independent run, execute the design pilot, production, solve,
    recombination and publication from cold. Use disjoint, domain-separated streams for each
    purpose, source, replicate and run, including fresh pilots at each decision. Audit seeds
    come from an independent reviewer after freeze. Keep the executed seed table for replay.

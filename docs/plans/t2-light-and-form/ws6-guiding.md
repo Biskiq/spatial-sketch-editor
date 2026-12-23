@@ -160,7 +160,8 @@ continuation. No finite miss count establishes p*=0.
 Removed 2026-12-22. The guide uses caster geometry only (`m=1`) for first light, the design
 pilot and production, with `proposalOrigin='analytic-fixed'`. The fitted 8×8 face tables
 needed their own discovery roots, and charging those roots erased their small advantage over
-geometry on the lens control below. A caster or source edit rebuilds the guide from geometry.
+geometry on the lens control below. Comparisons below that include a receiver guide are design
+evidence for that removal, not production behaviour. A caster or source edit rebuilds the guide from geometry.
 Gain, camera and display edits keep it.
 
 ## Bounded work and acceptance

@@ -887,7 +887,9 @@ WS6-correct adaptive focus leaves — see [`docs/qa/g4-stage-6b/ws5/README.md`](
   8 ms preferred, 16 ms soft watchdog (diagnostic only), 32 ms hard watchdog (zero breaches in
   qualification). It covers dedicated workers and does not permit equivalent main-thread blocking.
   The M2 floor accepts 30 FPS and aims for 60 FPS.
-- Watchdog status: **open**. WS5 did not meet its original 16 ms gate on settled 32,768-root
+- Watchdog status: **met by WS6-correct on the acceptance scene (2026-12-22)**, pending WS7 on the
+  integrated tree ([record](../../qa/g4-stage-6b/ws6-correct/README.md#browser-qualification-2026-12-22)).
+  Before that, WS5 did not meet its original 16 ms gate on settled 32,768-root
   refinement, mostly from coarse `raw-field` units, and its longest units (33.5–101.6 ms) also
   exceed 32 ms. WS5 is accepted under a scoped exception; WS6-correct owns the correction and WS7
   the integrated verification.
