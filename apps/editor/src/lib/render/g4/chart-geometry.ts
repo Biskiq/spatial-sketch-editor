@@ -192,9 +192,26 @@ function segmentsIntersect(a: Point2, b: Point2, c: Point2, d: Point2): boolean 
 	return false;
 }
 
+/**
+ * The polygon moved to its first corner and scaled to unit size. `GEOM_EPS` compares areas, so on a
+ * clipped piece a few micrometres across every corner looks like it touches every edge. At unit size
+ * the same tests judge its shape alone.
+ */
+function atUnitSize(poly: readonly Point2[]): Point2[] {
+	const [u, v] = poly[0]!;
+	let size = 0;
+	for (const point of poly)
+		size = Math.max(size, Math.abs(point[0] - u), Math.abs(point[1] - v));
+	return poly.map((point) => [(point[0] - u) / size, (point[1] - v) / size]);
+}
+
 function isSimplePolygonClean(poly: Point2[]): boolean {
+	if (poly.length < 3) return false;
+	return hasNoCrossing(poly) || hasNoCrossing(atUnitSize(poly));
+}
+
+function hasNoCrossing(poly: readonly Point2[]): boolean {
 	const n = poly.length;
-	if (n < 3) return false;
 	for (let i = 0; i < n; i++) {
 		const a = poly[i]!;
 		const b = poly[(i + 1) % n]!;
@@ -215,8 +232,19 @@ export function isSimplePolygon(polygon: Polygon2): boolean {
 export function triangulatePolygon(polygon: Polygon2): Triangle2[] {
 	const poly = ensureCounterClockwise(polygon);
 	if (poly.length < 3) return [];
-	if (!isSimplePolygonClean(poly)) throw new Error('triangulatePolygon: polygon is not simple.');
 	if (poly.length === 3) return [[poly[0]!, poly[1]!, poly[2]!]];
+	if (hasNoCrossing(poly)) return triangulateSimple(poly);
+	const unit = atUnitSize(poly);
+	if (!hasNoCrossing(unit)) throw new Error('triangulatePolygon: polygon is not simple.');
+	const corner = new Map(unit.map((point, index) => [point, poly[index]!]));
+	return triangulateSimple(unit).map(([a, b, c]) => [
+		corner.get(a)!,
+		corner.get(b)!,
+		corner.get(c)!,
+	]);
+}
+
+function triangulateSimple(poly: Point2[]): Triangle2[] {
 	if (isConvexPolygon(poly)) return triangulateConvex(poly);
 	const remaining = poly.map((_, index) => index);
 	const triangles: Triangle2[] = [];
@@ -266,41 +294,30 @@ export function triangulatePolygon(polygon: Polygon2): Triangle2[] {
 	return triangles;
 }
 
+/**
+ * Keep the part of a convex polygon left of an edge. `orient` grows with the edge's length, so the
+ * tolerance does too: it stays a distance of `GEOM_EPS`, and an edge a few micrometres long cannot
+ * let in points as far away as itself.
+ */
 function clipConvexAgainstEdge(input: Point2[], edgeA: Point2, edgeB: Point2): Point2[] {
 	if (input.length === 0) return [];
 	const output: Point2[] = [];
-	const inside = (point: Point2): boolean => orient(edgeA, edgeB, point) >= -GEOM_EPS;
-	for (let i = 0; i < input.length; i++) {
-		const current = input[i]!;
-		const previous = input[(i - 1 + input.length) % input.length]!;
-		const currentInside = inside(current);
-		const previousInside = inside(previous);
-		if (currentInside) {
-			if (!previousInside) {
-				const dPrev = orient(edgeA, edgeB, previous);
-				const dCurr = orient(edgeA, edgeB, current);
-				const denom = dPrev - dCurr;
-				if (Math.abs(denom) > GEOM_EPS) {
-					const t = dPrev / denom;
-					output.push([
-						previous[0] + (current[0] - previous[0]) * t,
-						previous[1] + (current[1] - previous[1]) * t,
-					]);
-				}
-			}
-			output.push(current);
-		} else if (previousInside) {
-			const dPrev = orient(edgeA, edgeB, previous);
-			const dCurr = orient(edgeA, edgeB, current);
-			const denom = dPrev - dCurr;
-			if (Math.abs(denom) > GEOM_EPS) {
-				const t = dPrev / denom;
-				output.push([
-					previous[0] + (current[0] - previous[0]) * t,
-					previous[1] + (current[1] - previous[1]) * t,
-				]);
-			}
+	const tolerance = GEOM_EPS * Math.min(1, distance(edgeA, edgeB));
+	let previous = input[input.length - 1]!;
+	let dPrevious = orient(edgeA, edgeB, previous);
+	for (const current of input) {
+		const dCurrent = orient(edgeA, edgeB, current);
+		const inside = dCurrent >= -tolerance;
+		if (inside !== dPrevious >= -tolerance) {
+			const t = Math.min(1, Math.max(0, dPrevious / (dPrevious - dCurrent)));
+			output.push([
+				previous[0] + (current[0] - previous[0]) * t,
+				previous[1] + (current[1] - previous[1]) * t,
+			]);
 		}
+		if (inside) output.push(current);
+		previous = current;
+		dPrevious = dCurrent;
 	}
 	return output;
 }

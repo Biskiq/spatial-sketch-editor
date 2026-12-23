@@ -79,4 +79,46 @@ describe('receiver of an optical hit', () => {
 			);
 		}
 	});
+
+	it('reads the bordering patch on the strip a contact cut leaves beside a resting solid', async () => {
+		const floor = new Mesh(new BoxGeometry(24, 0.2, 24), new MeshBasicMaterial({ side: FrontSide }));
+		floor.uuid = 'floor';
+		floor.position.y = -0.1;
+		const plinth = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ side: FrontSide }));
+		plinth.uuid = 'plinth';
+		plinth.position.set(9.5, 0.5, 9.5);
+		const world = opticalWorld([floor, plinth]);
+		await world.install();
+		const geometry = buildV1ReceiverGeometry({
+			scene: world.scene,
+			partitionGeneration: 'p',
+			coverageRevision: 'c',
+			contactRevision: 'k',
+			patchSizeM: 0.5,
+			cellSizeM: 0.25,
+		});
+		if (!geometry.ok) throw new Error(geometry.message);
+		const resolver = createV1UReceiverHitResolver({
+			mesh: geometry.mesh,
+			bindings: geometry.patchBindings,
+		});
+		const struck = (x: number, z: number) => {
+			const ray = { origin: [x, 0.5, z] as const, direction: [0, -1, 0] as const, mip: 0 };
+			const result = queryOpticalScene(world.scene, { kind: 'nearest', ray });
+			if (result.status !== 'hit') throw new Error(result.status);
+			return result.hit;
+		};
+		for (const gap of [1e-7, 2e-6, 5e-6, 9e-6, 2e-5, 1e-3])
+			for (const along of [9.13, 9.5, 9.871])
+				for (const hit of [struck(9 - gap, along), struck(along, 10 + gap)]) {
+					const match = findCausticQBindingForHit(geometry.patchBindings, hit);
+					expect(match, `${gap}`).not.toBeNull();
+					expect(Math.abs(match!.binding.frame.normal[1]!)).toBeCloseTo(1, 9);
+					expect(resolver.patchKeyFor(hit)).toBe(match!.binding.patchKey);
+					expect(resolver.resolve(hit)).not.toBeNull();
+				}
+		// Well under the plinth there is still no receiver.
+		const buried = { ...struck(8.9, 9.5), position: [9.2, 0, 9.5] as const };
+		expect(resolver.resolve(buried as OpticalHit)).toBeNull();
+	});
 });

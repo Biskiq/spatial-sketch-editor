@@ -222,7 +222,6 @@ export type CausticQBindingMatch = {
 	readonly point: Point2;
 };
 
-/** Find the unique V1 patch binding that covers an optical hit. */
 /**
  * A V1 patch binding stores the optical material identity (a JSON tuple whose
  * first element is the drawable UUID); an OpticalHit carries the drawable UUID.
@@ -240,6 +239,7 @@ function bindingMaterialMatches(binding: V1PatchChartBinding, materialId: string
 	}
 }
 
+/** Find the unique V1 patch binding that covers an optical hit. */
 export function findCausticQBindingForHit(
 	bindings: readonly V1PatchChartBinding[],
 	hit: OpticalHit,
@@ -272,6 +272,48 @@ export function findCausticQBindingForHit(
 	for (const candidate of candidates)
 		if (best === null || isBetterBinding(candidate.binding, best.binding, hit.normal))
 			best = candidate;
+	return best ?? findSeamBinding(bindings, hit, side);
+}
+
+/**
+ * D1 cuts a receiver a coordinate tolerance (1e-6 of the scene's reach) outside a solid that rests
+ * on it, so a visible strip some micrometres wide beside every contact belongs to no patch. A hit
+ * there is on the same flat surface as the patch it borders and reads that patch at its edge.
+ */
+const CONTACT_SEAM = DEFAULT_PLANE_TOLERANCE;
+/** How far inside the edge the point is put, beyond the 1 nm grid that cells snap to. */
+const SEAM_INSET = 1e-7;
+
+function findSeamBinding(
+	bindings: Iterable<V1PatchChartBinding>,
+	hit: OpticalHit,
+	side: 0 | 1,
+): CausticQBindingMatch | null {
+	let best: CausticQBindingMatch | null = null;
+	let nearest = CONTACT_SEAM;
+	for (const binding of bindings) {
+		if (binding.path !== hit.instancePath || binding.side !== side) continue;
+		if (facing(binding.frame, hit.normal) < 1023) continue;
+		if (!bindingMaterialMatches(binding, hit.materialId)) continue;
+		const { point, planeDistance } = projectPointToChart(binding, hit.position);
+		if (planeDistance > CONTACT_SEAM) continue;
+		const chart = chartTriangles(binding);
+		for (let t = 0; t < chart.length; t += 6)
+			for (let i = 0; i < 6; i += 2) {
+				const [au, av] = [chart[t + i]!, chart[t + i + 1]!];
+				const [eu, ev] = [chart[t + ((i + 2) % 6)]! - au, chart[t + ((i + 3) % 6)]! - av];
+				const along = ((point[0] - au) * eu + (point[1] - av) * ev) / (eu * eu + ev * ev);
+				const at = Math.min(1, Math.max(0, along));
+				const [u, v] = [au + at * eu, av + at * ev];
+				const distance = Math.hypot(point[0] - u, point[1] - v);
+				if (!(distance < nearest)) continue;
+				nearest = distance;
+				const du = (chart[t]! + chart[t + 2]! + chart[t + 4]!) / 3 - u;
+				const dv = (chart[t + 1]! + chart[t + 3]! + chart[t + 5]!) / 3 - v;
+				const inset = Math.min(1, SEAM_INSET / Math.hypot(du, dv));
+				best = { binding, point: [u + du * inset, v + dv * inset] };
+			}
+	}
 	return best;
 }
 
@@ -1101,10 +1143,33 @@ function findIndexedBindingForHit(
 	if (lookup.last?.hit === hit) return lookup.last.match;
 	const groups = lookup.groups.get(hit.instancePath)?.[hit.side === 'front' ? 0 : 1];
 	const match = groups
-		? (scanBindings(groups, hit, true) ?? scanBindings(groups, hit, false))
+		? (scanBindings(groups, hit, true) ??
+			scanBindings(groups, hit, false) ??
+			findSeamBinding(seamCandidates(groups, hit), hit, hit.side === 'front' ? 0 : 1))
 		: null;
 	lookup.last = { hit, match };
 	return match;
+}
+
+/** Patches whose chart bounds come within a contact seam of the hit. */
+function* seamCandidates(
+	groups: readonly BindingGroupIndex[],
+	hit: OpticalHit,
+): Generator<V1PatchChartBinding, void, void> {
+	for (const group of groups) {
+		const { point, planeDistance } = projectFrameToChart(group.frame, hit.position);
+		if (planeDistance > CONTACT_SEAM) continue;
+		const [u, v] = point;
+		for (const { binding, bounds } of group.bindings)
+			if (
+				bounds &&
+				u >= bounds.minU - CONTACT_SEAM &&
+				u <= bounds.maxU + CONTACT_SEAM &&
+				v >= bounds.minV - CONTACT_SEAM &&
+				v <= bounds.maxV + CONTACT_SEAM
+			)
+				yield binding;
+	}
 }
 
 function scanBindings(
