@@ -50,7 +50,8 @@ python3 harness/score-glass.py $OUT      # needs reference-glass-95.json and ref
 The glass references come from `glass-reference.ts` with `REFONLY=1 MODE=ws6 SCENES=glass`, seeds 95
 and 96. The production comparison ran `production-comparison.ts` twice: `MODE=ws6` at `93b66db47` and
 `MODE=main` at `5ff475e0e`, scenes `mirror9`, `glass` and `hall`, seeds 1–8, alternating order. `score-production.py` expects
-the outputs in the current directory as `f2-<main|ws6>-<scene>-<seed>`.
+the outputs in the current directory as `f2-<main|ws6>-<scene>-<seed>`, and the glass references as
+`q-ref-<seed>`.
 
 **Checked on 2026-12-22** from this archive in a fresh checkout. The mesh and exact silhouette counts
 and the exact-sphere optics matched the recorded output. One Sobol session (mirror, seed 1) and one
