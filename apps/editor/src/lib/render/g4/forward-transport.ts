@@ -61,6 +61,7 @@ import {
 	scaleThroughputAndPower,
 	syncLanePower,
 	terminateNoDepositWalk,
+	nextForwardBranch,
 	resumeForwardBranch,
 } from './forward-walk-handlers';
 import type { RootHistoryInput } from './incident-history';
@@ -382,7 +383,7 @@ function stepForwardPhoton(
 		terminateNoDepositWalk(ws, 'truncated', 'max-bounces', p);
 		return false;
 	}
-	if (ws.mNodes.length + ws.waiting.length >= rootNodeLimit(ws.limits.maxBounces)) {
+	if (ws.mNodes.length >= rootNodeLimit(ws.limits.maxBounces)) {
 		const p = curWalkPower(ws);
 		ws.omittedMassBound += p;
 		ws.truncated = true;
@@ -725,7 +726,7 @@ export function traceForwardRoot(
 		for (;;) {
 			assertSceneGenerationCurrent(generation.scene);
 			if (!(resumed ?? stepForwardPhoton(ws, step, lane, physicalDepth))) {
-				const next = ws.waiting.pop();
+				const next = nextForwardBranch(ws);
 				if (!next) break;
 				({ step, lane, physicalDepth } = next);
 				resumed = resumeForwardBranch(ws, next);

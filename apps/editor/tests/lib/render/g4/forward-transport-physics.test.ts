@@ -49,7 +49,8 @@ import {
 	type ForwardTransportContext,
 	type ForwardTransportLimits,
 } from '$lib/render/g4/forward-transport';
-import { rootNodeLimit } from '$lib/render/g4/forward-surface-address';
+import { rootNodeLimit, wavelengthsShareRoom } from '$lib/render/g4/forward-surface-address';
+import { nextForwardBranch } from '$lib/render/g4/forward-walk-handlers';
 import { createRawMeasureStore } from '$lib/render/g4/measure-store';
 import { createOwnershipLedger } from '$lib/render/g4/ownership';
 import { createSamplingPlan, type SamplingPlanSpec } from '$lib/render/g4/sampling-plan';
@@ -875,6 +876,52 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		for (const root of run(8, 2))
 			expect(root.rawHistory.descendants.length).toBeLessThanOrEqual(rootNodeLimit(2));
 	}, 60_000);
+
+	it('WS8: a root short of room draws one waiting wavelength to carry the rest, on average exactly', () => {
+		const maxBounces = 16;
+		// Whichever bounce parts the wavelengths, the first and the next each fit whole.
+		for (let step = 0; step <= maxBounces; step++)
+			expect(wavelengthsShareRoom(step, step, maxBounces)).toBe(true);
+		const pick = (u: number, nodes: number) => {
+			const lanes = new SpectralLanes(8, 0.03);
+			lanes.scale([0.9, 0.4, 0.05]);
+			const waiting = lanes.part().map((part, index) => ({
+				lanes: part,
+				index,
+				count: 8,
+				step: 1,
+				lane: 0,
+				at: { branchShare: 1 / 8 },
+			}));
+			waiting.splice(0, 2);
+			waiting.reverse();
+			const before = waiting.map((branch) => ({ index: branch.lanes.heroNm, mean: branch.lanes.mean }));
+			const ws = {
+				waiting,
+				mNodes: { length: nodes },
+				limits: { maxBounces },
+				rng: { bounce: () => u },
+			} as unknown as Parameters<typeof nextForwardBranch>[0];
+			return { next: nextForwardBranch(ws)!, left: ws.waiting.length, before };
+		};
+		const roomy = pick(0.5, 10);
+		expect([roomy.next.index, roomy.next.count, roomy.left]).toEqual([2, 8, 5]);
+
+		const full = rootNodeLimit(maxBounces) - (maxBounces + 1);
+		const draws = 20_000;
+		const carried = new Map<number, number>();
+		let total = 0;
+		for (let i = 0; i < draws; i++) {
+			const { next, left, before } = pick((i + 0.5) / draws, full);
+			total = before.reduce((sum, branch) => sum + branch.mean, 0);
+			expect([next.index, next.count, left]).toEqual([2, 3, 0]);
+			expect(next.lanes.mean).toBeCloseTo(total, 12);
+			expect(next.at.branchShare).toBeCloseTo(6 / 8, 12);
+			carried.set(next.lanes.heroNm, (carried.get(next.lanes.heroNm) ?? 0) + next.lanes.mean / draws);
+		}
+		for (const { index, mean } of pick(0, full).before)
+			expect(Math.abs((carried.get(index) ?? 0) - mean)).toBeLessThan((2 * total) / draws);
+	});
 
 	it('A1: the unlit back of a one-sided ceiling stops light, as D1 and G3 require', async () => {
 		const count = 500;

@@ -75,12 +75,16 @@ export type ForwardTransportLimits = {
 
 /**
  * Most history nodes one root may hold. A path has one node per bounce; where its wavelengths
- * part, each goes on alone. The room for that is four nodes a wavelength: over 131,072 sun paths
- * of the exhibition the largest root held 34. Light beyond it is booked as omitted, like light
- * beyond the last bounce.
+ * part, each goes on alone. There is room for two full paths and four nodes a wavelength: over
+ * 131,072 sun paths of the exhibition the largest root held 34. A root that would need more draws
+ * one of its waiting wavelengths to carry the rest (`wavelengthsShareRoom`), so none is cut off.
  */
 export const rootNodeLimit = (maxBounces: number): number =>
-	maxBounces + 1 + 4 * SPECTRAL_BUNDLE_LANES;
+	2 * (maxBounces + 1) + 4 * SPECTRAL_BUNDLE_LANES;
+
+/** Whether a branch from `step` and another after it both fit whole into what is left of a root. */
+export const wavelengthsShareRoom = (nodes: number, step: number, maxBounces: number): boolean =>
+	nodes + 2 * (maxBounces - step + 1) <= rootNodeLimit(maxBounces);
 
 /** Whether paths carry several wavelengths and the scene holds a solid that sends them apart. */
 export function wavelengthsCanPart(run: {
@@ -582,6 +586,8 @@ export function appendNoDepositSink(
 export type WaitingBranch = {
 	readonly lanes: SpectralLanes;
 	readonly index: number;
+	/** Branches the root has at this solid. */
+	readonly count: number;
 	readonly hit: OpticalHit;
 	readonly step: number;
 	readonly lane: number;

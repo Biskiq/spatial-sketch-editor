@@ -30,6 +30,7 @@ import {
 	fallbackRelativePower,
 	surfaceAddressFromOpticalHit,
 	type ForwardRootTraceResult,
+	wavelengthsShareRoom,
 	type ForwardWalkState,
 	type WaitingBranch,
 	type ResolvedReceiverAddress,
@@ -653,22 +654,53 @@ function partWavelengths(
 	const branchShare = ws.branchShare / parts.length;
 	const at = { currentNode, stack, flags, origin, direction, from, lastPath, branchShare };
 	for (let index = parts.length - 1; index >= 0; index--)
-		ws.waiting.push({ lanes: parts[index]!, index, hit, step, lane, physicalDepth, at });
-	startBranch(ws, ws.waiting.pop()!, parts.length);
+		ws.waiting.push({
+			lanes: parts[index]!,
+			index,
+			count: parts.length,
+			hit,
+			step,
+			lane,
+			physicalDepth,
+			at,
+		});
+	startBranch(ws, ws.waiting.pop()!);
 }
 
-function startBranch(ws: ForwardWalkState, branch: WaitingBranch, count: number): void {
+function startBranch(ws: ForwardWalkState, branch: WaitingBranch): void {
 	Object.assign(ws, branch.at);
 	ws.lanes = branch.lanes;
 	ws.gathering = 'off';
-	ws.branch = { index: branch.index, count };
+	ws.branch = { index: branch.index, count: branch.count };
 	syncLanePower(ws, branch.lanes);
+}
+
+/**
+ * The branch to go on with. When the root has no room for each of the waiting ones, one is drawn in
+ * proportion to its power and carries the power of all: on average every wavelength keeps its own.
+ */
+export function nextForwardBranch(ws: ForwardWalkState): WaitingBranch | undefined {
+	const next = ws.waiting.pop();
+	if (!next || ws.waiting.length === 0) return next;
+	if (wavelengthsShareRoom(ws.mNodes.length, next.step, ws.limits.maxBounces)) return next;
+	const left = [next, ...ws.waiting.splice(0).reverse()];
+	const total = left.reduce((sum, { lanes }) => sum + lanes.mean, 0);
+	let u = ws.rng.bounce(next.step, 'split-branch', { lane: next.lane }) * total;
+	const drawn = left.find(({ lanes }) => (u -= lanes.mean) < 0) ?? next;
+	const gain = drawn.lanes.mean > 0 ? total / drawn.lanes.mean : 1;
+	drawn.lanes.scale([gain, gain, gain]);
+	return {
+		...drawn,
+		index: next.index,
+		count: next.index + 1,
+		at: { ...drawn.at, branchShare: drawn.at.branchShare * left.length },
+	};
 }
 
 /** Take up a waiting branch at its solid; whether it goes on. */
 export function resumeForwardBranch(ws: ForwardWalkState, branch: WaitingBranch): boolean {
 	ws.foldSameStep = false;
-	startBranch(ws, branch, branch.lanes.laneCount);
+	startBranch(ws, branch);
 	return handleNonOpaqueWalkHit(ws, branch.hit, branch.step, branch.lane, branch.physicalDepth);
 }
 
