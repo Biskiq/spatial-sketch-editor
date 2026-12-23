@@ -79,6 +79,31 @@ chain v2.
 | Schlick albedo, per bounce | 10.2 µs | 1.2 µs |
 | Exact triangles against exact shapes, GPU | 0.237 ms | 0.332 ms |
 
+Tracing alone after the root fingerprints: about 1,830 → 1,470 ms on the hall, 20 % less, in both
+modes and with the same light bit for bit (three hashes each, four alternating pairs).
+
+## The four arms
+
+Full exhibition in the CPU bench, 131,072 roots over six sources, two runs each, within 2 %.
+U was turned off in a scratch checkout; production has no such switch. The first two rows are the
+landed WS6 kernel (`fe5812ece`) with the same scene and roots.
+
+| Arm | Cells | Total | Tracing | Ledger peak |
+| --- | ---: | ---: | ---: | ---: |
+| WS6, RGB, 0.5 m | 6,579 | 15.8 s | 10.9 s | 35.8 MiB |
+| WS6, RGB, 0.125 m (one run) | 62,660 | 34.7 s | 11.0 s | 237.6 MiB |
+| WS8, RGB, no U, 0.5 m | 6,557 | 9.6 s | 8.0 s | 24.4 MiB |
+| + spectral | 6,557 | 10.4 s | 8.3 s | 24.4 MiB |
+| + U light | 6,557 | 10.2 s | 8.3 s | 25.7 MiB |
+| + 0.125 m base | 62,539 | 14.2 s | 8.3 s | 100.5 MiB |
+
+Equal work is 39 % faster. Everything WS8 adds, on ten times the cells, still costs less time than
+WS6 did at 0.5 m. Spectral transport adds about 4 % to tracing; U adds nothing measurable in time.
+The peaks exclude what the mounted editor holds beside the update.
+
+The first-light job (4,096 roots, 0.5 m, cold): 5.4 s in WS6, 2.5 s RGB and 2.8–3.0 s spectral with U.
+In the browser on the exhibition, 7.9 s before and 4.8 s after. The 2.6 s often quoted is the small court.
+
 Receiver cells over the exhibition: 6,557–6,619 at 0.5 m, 18,687–18,803 at 0.25 m,
 62,539–62,923 at 0.125 m; 63,260–63,388 in the browser.
 
@@ -101,6 +126,8 @@ Light under a glass block at rest: 2.946 W and 2.817 W measured, 2.955 W analyti
 - **Refused U requests were charged** before they were given up, which raised the recorded peak past
   the limit. They are bids now, and the table is kept only if the field solve still fits beside it.
 - **Footprint search** was quadratic in cells of one chart; it goes through a chart index.
+- **Long worker steps.** Reconstruction and the raw-field read had loops over every cell without a
+  pause, up to 44 ms in the browser at 0.125 m. They pause now, and one needless Set per cell is gone.
 - **Light hidden after refinement.** The receiver cell size was sent as a scene dependency, so the
   first 0.125 m milestone read as an edit and hid the light already on screen.
 
@@ -114,6 +141,7 @@ Stage 3c rule was not relaxed. Tallies over the exhibition at 0.125 m:
 | Triangles | 288,000 | 21 |
 | Triangles | 512,000 | 39 |
 | Exact cylinder | 288,000 | 1, the contact seam above |
+| Exact cylinder, seam repaired | 288,000 | 0 |
 
 Every refusal on triangles was on the brass cylinder. That is the evidence on which the exact-shape
 contract was extended.
