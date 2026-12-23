@@ -395,6 +395,9 @@ function stepForwardPhoton(
 			direction: ws.direction,
 			mip: 0,
 			maxTriangleTests: remainingTriangles,
+			// As D1, G3 and the emitters trace light: the back of a one-sided surface blocks it. A
+			// room's ceiling is such a surface, and sunlight must not enter through it.
+			blockBackfaces: true,
 			...(ws.from ? { from: ws.from } : {}),
 		},
 	});

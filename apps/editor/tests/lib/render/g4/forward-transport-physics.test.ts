@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	BoxGeometry,
 	DoubleSide,
+	FrontSide,
 	Mesh,
 	MeshStandardMaterial,
 	PlaneGeometry,
@@ -720,6 +721,94 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 
 		// A smooth sheet stays T on both settings: D1 owns it.
 		expect((await throughPane(0, true)).deposits).toBe(0);
+	}, 30_000);
+
+	it('A1: the unlit back of a one-sided ceiling stops light, as D1 and G3 require', async () => {
+		const count = 500;
+		async function underCeiling(ceilingSide: typeof FrontSide | null) {
+			const paneMat = stableMaterial(
+				createThinPaneMaterial({ colour: '#ffffff', roughness: 0.2 }).material,
+				'pane-lid',
+			);
+			const sensorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'sensor-lid');
+			const lidMat = stableMaterial(new MeshStandardMaterial({ side: FrontSide }), 'ceiling-lid');
+			const { scene } = await buildV1Scene([
+				{ geometry: new PlaneGeometry(4, 4), material: paneMat, at: [0, 0, 0], uuid: 'pane-lid' },
+				{ geometry: new PlaneGeometry(40, 40), material: sensorMat, at: [0, 0, -1], uuid: 'floor-lid' },
+				...(ceilingSide === null
+					? []
+					: [
+							{
+								geometry: new PlaneGeometry(40, 40),
+								material: lidMat,
+								at: [0, 0, 0.5] as const,
+								uuid: 'ceiling-lid',
+								// Faces the room below, so the lamp above meets its back.
+								rotation: [Math.PI, 0, 0] as const,
+							},
+						]),
+			]);
+			const dom = buildDomainForSensors(scene, [
+				{ occurrencePath: 'floor-lid', leafId: 'leaf-lid', areaM2: 1600 },
+			]);
+			const shading = new Map([
+				[sensorMat.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5] })],
+				[lidMat.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5], f0: [0.04, 0.04, 0.04] })],
+			]);
+			const source = admitForwardSources([
+				{
+					kind: 'rect',
+					sourceId: 'lamp',
+					emitter: { kind: 'rect', center: [0, 0, 1], u: [0.05, 0, 0], v: [0, -0.05, 0] },
+					radiance: [100, 100, 100],
+					radiancePower: 100,
+					shadow: true,
+				},
+			]).admitted[0]!;
+			const aperture = computeOpticalSceneAperture(scene);
+			const plan = buildPlan(
+				dom.snapshotKey,
+				source,
+				scene,
+				shading,
+				aperture,
+				[{ replicateId: 'r0', randomizationId: 'rand-lid', count }],
+				{ resolveSurfaceAddress: dom.resolveSurfaceAddress },
+			);
+			const totals = { launched: 0, sensed: 0, absorbed: 0, deposits: 0, unresolved: 0 };
+			for (let ordinal = 0; ordinal < count; ordinal++) {
+				const root = traceForwardRoot(
+					{
+						scene,
+						domain: dom.domain,
+						plan,
+						source,
+						aperture,
+						shading,
+						coverageRevision: 'cov-1',
+						resolveSurfaceAddress: dom.resolveSurfaceAddress,
+						spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+					},
+					'r0',
+					ordinal,
+				);
+				totals.launched += root.exclusiveBreakdown.launchPower;
+				totals.sensed += root.sensorPower;
+				totals.absorbed += root.exclusiveBreakdown.absorbedPower;
+				totals.deposits += root.stats.deposits;
+				totals.unresolved += root.exclusiveBreakdown.omittedMassBound;
+			}
+			return totals;
+		}
+		const open = await underCeiling(null);
+		expect(open.sensed / open.launched).toBeGreaterThan(0.6);
+
+		const covered = await underCeiling(FrontSide);
+		expect(covered.deposits).toBe(0);
+		expect(covered.sensed).toBe(0);
+		expect(covered.unresolved).toBe(0);
+		// Every watt is accounted for: blocked light is absorbed, not lost from the ledger.
+		expect(covered.absorbed / covered.launched).toBeCloseTo(1, 10);
 	}, 30_000);
 
 	it('A10: shading-normal adjoint satisfies exact Veach reciprocity and rejects grazing leaks', () => {

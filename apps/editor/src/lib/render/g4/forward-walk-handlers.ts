@@ -348,9 +348,15 @@ export function handleOpaqueWalkHit(
 		terminateNoDepositWalk(ws, 'unresolved', 'unshaded-material', p);
 		return false;
 	}
+	const pArrive = curWalkPower(ws);
+	if (!hit.receives) {
+		// The unlit side of a one-sided surface has no response of its own.
+		ws.absorbedPower += pArrive;
+		terminateNoDepositWalk(ws, 'absorbed', 'non-receiving-surface');
+		return false;
+	}
 	for (const l of shading.labels) ws.labels.add(l);
 
-	const pArrive = curWalkPower(ws);
 	const incomingDir = neg(ws.direction);
 	const ns = hit.shading.normal as Vec3;
 	const [tx, bx] = tangentFrame(ns);
