@@ -105,3 +105,32 @@ Estimate basin mass p using 16,384 uniform horizontal starts and at most 20 decr
 | 64 | 22.053 (21.969–45.619) | 15,991 | 52,052 | 941 |
 
 About 2.9% fewer visits came with slightly more primitive tests and over four times the construction median. Keep the cheaper build as the first dynamic challenger. No inference about GPU traversal, triangle precision, warm refits, a real house or a portable time threshold. Counts are reproducible, timings vary.
+
+## Directional return
+
+Run `node docs/plans/master-showcase/smith-controls.mjs`. [Independent scalar experiment](smith-controls.mjs) for [the changed light model](three.md#why-irradiance-changed). This isolates lobe shape under ideal single-scatter integration. The first two comparisons use idealized lobe shapes from the two revisions. No split-sum environment filtering, AO, glass, absorption or GPU. Use a lossless isotropic GGX reflector with slope α, unit Fresnel and incoming cosine μ. Measure escaped flux into v=cos θ≥.8. Reciprocity makes this a useful directional lighting test.
+
+**Two constructions.** Integrate the height-correlated Smith single event over exit azimuth. With k=(1−α²)(μ+v)², a=2(1+μv)−k, b²=4(1−μ²)(1−v²), h=√(a²−b²), r(x)=√(α²+(1−α²)x²), the density in v is
+
+    p₁(v|μ) = α² v (1 + 2k/h + k²a/h³) / (μ r(v) + v r(μ)).
+
+This follows by expanding the GGX distribution factor (1+k/(a+b cos φ))² and using azimuth means 1/h and a/h³ for the reciprocal and its square. Integrate to get full single return R and cap return A. At α=1, R=1−μ log(1+1/μ). Check that limit and halve quadrature pitch from 1/512 to 1/1024. Compare higher orders distributed as cosine (add .36(1−R)), rescaled first lobe (total A/R) or [symmetric deficit](materials.md#one-finish-program).
+
+Independently walk [Smith heights, equations 28–29](https://jo.dreggn.org/2016_microfacets.pdf) with [spherical-cap visible normals](https://arxiv.org/abs/2306.05044). Start at log height CDF zero with travel z=−μ. Add −log(U)·2z/(r(z)−z) per free flight, exiting on upward crossing of zero. At a hit, stretch the direction back towards the last point by α in the tangent plane and normalize. Draw uniform azimuth and cap cosine in [z/r(z),1], add that vector to the stretched direction, scale transverse components by α again, normalize and reflect. Abort on order overflow. Track azimuth through every change of frame. First-order mass and cap mass must agree with quadrature within .004 in this smoke test.
+
+| α | μ | Diffuse recovery | Scaled reflection | Symmetric deficit | Eight bins | Walk mean ± one sample SE |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| .25 | .2 | .19779 | .16875 | .18612 | .18323 | .18310 ± .00049 |
+| .25 | .9 | .54478 | .56364 | .53766 | .53934 | .54074 ± .00092 |
+| .60 | .2 | .30788 | .29150 | .31620 | .30700 | .30626 ± .00068 |
+| .60 | .9 | .36704 | .37184 | .38115 | .38565 | .38589 ± .00041 |
+| 1 | .2 | .29254 | .25487 | .31043 | .27928 | .28147 ± .00033 |
+| 1 | .9 | .34199 | .30502 | .37557 | .39381 | .39175 ± .00086 |
+
+**A compact reciprocal alternative.** Use projected measure dν=cos θ dΩ/π and d=1−R. Split cosine into eight equal intervals. Learn only paths with two or more hits from 524,288 projected-uniform launches per α. Count bin pairs in both orders. With wᵢ=∫ᵢ d dν, scale both axes of the count matrix by √(wᵢ/rowSumᵢ) repeatedly until symmetric C has these marginals. Check the residual, reject missing positive rows. Then for directions x in i and y in j use
+
+    fextra(x,y) = d(x)d(y) Cᵢⱼ / (π wᵢ wⱼ).
+
+Zero deficit needs no added term. Symmetry gives reciprocity, and integrating against π dν(y) gives d(x) exactly for exact marginals. Taking C proportional to wwᵀ recovers the simpler deficit model. To sample the extra lobe choose j with probability Cᵢⱼ/wᵢ, then draw by d(y)dν(y)/wⱼ inside j. Include lobe probability and the full mixture PDF. For azimuthal variation multiply by an even, pair-symmetric nonnegative density relative to uniform azimuth with mean one. The script compares a bounded cosine harmonic and four equal bins of folded azimuth [0,π] with multiplier four times the conditional bin fraction. Integrated over azimuth, the table above is unchanged.
+
+**Adverse result.** At (.25,.2) the multiply scattered share of incident power leaving on the same azimuthal half as the source is .04732. The radial model gives .07592. Even the cosine harmonic gives .04176. Four sectors give .04729, but at (.25,.9) they give .03967 versus .03692. This half-plane aligns with a sector edge. Test rotated narrow windows, bin boundaries and unseen roughness before generalizing. Eight batches of 65,536 validation walks per case use disjoint counter ranges. The reported spread covers validation batches only. The fit uses the same walk law on other samples. No independent qualification, fitted uncertainty, speed or material accuracy is implied.
