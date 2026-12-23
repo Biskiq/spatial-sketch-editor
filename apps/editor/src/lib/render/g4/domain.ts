@@ -315,16 +315,18 @@ export function* acceptedDomainSteps(
 		leaves.push(freezeContract(leaf));
 		if (leaves.length % DOMAIN_STEP_LEAVES === 0) yield;
 	}
-	const partition = freezeContract({ ...validated, leaves });
+	// The leaves are frozen above. Freezing the list again would copy all of them in one step.
+	const partition = Object.freeze({ ...validated, leaves: Object.freeze(leaves) });
 	yield;
 	const snapshotKey = acceptedSnapshotKey(snapshot);
 	const participantsByPath = new Map(snapshot.participants.map((p) => [p.path, p]));
-	const leavesById = new Map(partition.leaves.map((leaf) => [leaf.leafId, leaf]));
+	const leavesById = new Map<string, DomainLeaf>();
 	const leavesByChart = new Map<string, DomainLeaf[]>();
 	const domainKeySet = new Set<string>();
 	let charted = 0;
 	for (const leaf of partition.leaves) {
 		if (++charted % DOMAIN_STEP_LEAVES === 0) yield;
+		leavesById.set(leaf.leafId, leaf);
 		domainKeySet.add(leaf.domainKey);
 		const key = chartKeyOfLeaf(leaf);
 		const list = leavesByChart.get(key) ?? [];
@@ -341,8 +343,9 @@ export function* acceptedDomainSteps(
 		domainKeys,
 		resultsByLeaf: new Map(),
 	};
-	const frozenLeaves = freezeContract([...partition.leaves]);
-	const frozenLeafIds = freezeContract(partition.leaves.map((leaf) => leaf.leafId));
+	yield;
+	const frozenLeaves = partition.leaves;
+	const frozenLeafIds = Object.freeze(partition.leaves.map((leaf) => leaf.leafId));
 	const frozenDomainKeys = freezeContract([...domainKeys]);
 	// The walk, its admission and the store each resolve the same deposit. A frozen
 	// address resolves to the same leaf until another support index is attached.

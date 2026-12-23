@@ -171,7 +171,10 @@ export function* verifyRawReceiverFieldScalingSteps(
 	const dimension = field.dimension;
 	if (!Number.isInteger(dimension) || dimension <= 0)
 		issues.push(`invalid-dimension:${String(dimension)}`);
-	for (const [cellId, cell] of Object.entries(field.cells)) {
+	const cellIds = Object.keys(field.cells);
+	yield;
+	for (const cellId of cellIds) {
+		const cell = field.cells[cellId]!;
 		checkedCells += 1;
 		if (checkedCells % SCALING_STEP_CELLS === 0) yield;
 		if (!(cell.coveredAreaM2 > 0) || !Number.isFinite(cell.coveredAreaM2))

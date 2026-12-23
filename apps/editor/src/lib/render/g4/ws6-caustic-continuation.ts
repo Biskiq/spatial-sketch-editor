@@ -35,6 +35,7 @@ import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
 import { buildStudioWorldReadback } from './studio-readback';
 import {
+	baseLeafLimit,
 	receiverGeometryCache,
 	receiverGeometrySceneDigest,
 	type ReceiverGeometryCacheStats,
@@ -109,7 +110,7 @@ import {
 	type Ws6ValidationAllocation,
 	type Ws6ValidationAllocationSource,
 } from './ws6-validation-allocation';
-import { encodeCanonicalTuple, type ValidationIssue } from './contract';
+import { compareCodeUnits, encodeCanonicalTuple, type ValidationIssue } from './contract';
 import { validateProposalOrigin } from './random-coordinates';
 import { validatePilotIndependence, type PilotIdentity } from './receiver-pilots';
 import { createPilotEpochRegistry } from './receiver-epochs';
@@ -181,7 +182,7 @@ import {
 import { validateDispersiveEyeReplayInput } from './spectral-eye-suffix';
 import { reportProductionReceiverFamilies } from './receiver-families';
 import {
-	createProductionUCollector,
+	createProductionUCollectorSteps,
 	productionUStoreAccountedBytes,
 	type ProductionUCollector,
 	type ProductionUStoreOutcome,
@@ -372,9 +373,6 @@ const DESIGN_DEFICITS = [
 
 /** Typical bytes of one receiver cell with its links and support, before the mesh exists. */
 const RECEIVER_LEAF_BYTES = 1440;
-
-/** Most of the cell limit the uniform base may take; the rest is for refinement. */
-const BASE_LEAF_SHARE = 0.5;
 
 function trustedWs6AllocationReport(
 	supplied: CausticAllocationReport | undefined,
@@ -1267,7 +1265,7 @@ async function runProductionSession(
 						contactRevision: snapshot.coverage.contactRevision,
 						patchSizeM,
 						cellSizeM: size,
-						maxLeaves: Math.floor(budget.maxLeaves * BASE_LEAF_SHARE),
+						maxLeaves: baseLeafLimit(budget.maxLeaves),
 					},
 					sliceClock,
 					halted,
@@ -1471,10 +1469,16 @@ async function runProductionSession(
 			);
 			const builtDomain = await runCooperativeSteps(steps, sliceClock, stop);
 			if (!builtDomain) return null;
+			const rules = await runCooperativeSteps(
+				planarResolverRulesSteps(targetMesh, activePatchBindings),
+				sliceClock,
+				stop,
+			);
+			if (!rules) return null;
 			const resolver = admitForwardSurfaceResolver({
 				coverageRevision: snapshot.coverage.revision,
 				default: { kind: 'excluded', reason: 'non-receiver-surface' },
-				rules: planarResolverRulesLocal(targetMesh, activePatchBindings),
+				rules: rules.value,
 			});
 			sliceClock.beginUnit(SESSION_PHASE);
 			return { domain: builtDomain.value, resolveSurfaceAddress: resolver };
@@ -2163,7 +2167,7 @@ async function runProductionSession(
 						const surface = material?.drawableId ? shading.get(material.drawableId) : undefined;
 						if (surface) shadingByMaterialId.set(material!.id, surface);
 					}
-				uCollector = createProductionUCollector({
+				const collecting = createProductionUCollectorSteps({
 					mesh: activeMesh,
 					bindings: activePatchBindings,
 					leafPatchKeys: activeLeafPatchKeys,
@@ -2176,6 +2180,9 @@ async function runProductionSession(
 					sourceIds,
 					...(reserveU ? { reserve: reserveU } : {}),
 				});
+				const collected = await runCooperativeSteps(collecting, sliceClock, halted);
+				if (!collected) return failOpen(cancelled());
+				uCollector = collected.value;
 				if (uCollector.active)
 					for (const entry of receiverFamilies)
 						if (entry.class === 'U' && entry.qualified)
@@ -3143,15 +3150,17 @@ async function runProductionSession(
 type ChartRects = ForwardPlanarChart & { rects: [number, number, number, number][] };
 
 /** Group leaves by chart and declare one planar-chart rule per occurrence. */
-function planarResolverRulesLocal(
+function* planarResolverRulesSteps(
 	mesh: ReceiverMesh,
 	bindings: readonly V1PatchChartBinding[],
-): ForwardSurfaceResolverRule[] {
+): Generator<void, ForwardSurfaceResolverRule[], void> {
 	const frameByChart = new Map<string, V1PatchChartBinding>();
 	for (const binding of bindings)
 		if (!frameByChart.has(binding.chartKey)) frameByChart.set(binding.chartKey, binding);
 	const byPath = new Map<string, { domainKey: string; charts: Map<string, ChartRects> }>();
+	let looked = 0;
 	for (const cell of mesh.cells) {
+		if (++looked % 1024 === 0) yield;
 		if (!cell.isLeaf || cell.chart.kind !== 's1-chart') continue;
 		const binding = frameByChart.get(cell.chartKey);
 		if (!binding) continue;
@@ -3179,17 +3188,17 @@ function planarResolverRulesLocal(
 		}
 		chart.rects.push([cell.bounds.uMin, cell.bounds.uMax, cell.bounds.vMin, cell.bounds.vMax]);
 	}
-	return [...byPath]
-		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-		.map(([occurrencePath, entry]) => ({
+	const rules: ForwardSurfaceResolverRule[] = [];
+	for (const [occurrencePath, entry] of [...byPath].sort(([a], [b]) => compareCodeUnits(a, b))) {
+		const charts: ForwardPlanarChart[] = [];
+		for (const chart of entry.charts.values()) {
+			yield;
+			charts.push({ ...chart, rects: mergeRects(chart.rects) });
+		}
+		rules.push({
 			match: { occurrencePath },
-			result: {
-				kind: 's1-planar-charts' as const,
-				domainKey: entry.domainKey,
-				charts: [...entry.charts.values()].map((chart) => ({
-					...chart,
-					rects: mergeRects(chart.rects),
-				})),
-			},
-		}));
+			result: { kind: 's1-planar-charts', domainKey: entry.domainKey, charts },
+		});
+	}
+	return rules;
 }

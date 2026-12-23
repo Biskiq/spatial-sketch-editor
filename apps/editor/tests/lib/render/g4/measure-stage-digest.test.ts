@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	encodeCanonicalElement,
 	encodeCanonicalStringElement,
+	encodeCanonicalTuple,
 	joinCanonicalTuple,
 } from '$lib/render/g4/contract';
 import {
@@ -10,6 +11,7 @@ import {
 	compactRootDigest,
 	compactRootDigestFromText,
 	createPlanKeyDigestContext,
+	digestCanonicalTablesSteps,
 	hashString128,
 } from '$lib/render/g4/measure-stage';
 import type { ReplicateState } from '$lib/render/g4/measure-types';
@@ -160,6 +162,20 @@ describe('G4 measure-stage · compact closed-root digest', () => {
 		expect(min).toBeGreaterThan(32);
 		// Length is part of the identity.
 		expect(hashString128('a')).not.toBe(hashString128('a\u0000'));
+	});
+
+	it('digests rows in small steps exactly as the whole tuple', () => {
+		const rows = Array.from({ length: 700 }, (_, i) => [`cell-${i}`, i / 7, null]);
+		const head = ['contract/v1', 3, { b: 1, a: [true] }];
+		const steps = digestCanonicalTablesSteps(head, [
+			{ count: rows.length, row: (i) => rows[i] },
+			{ count: 0, row: () => null },
+		]);
+		let pauses = 0;
+		let step = steps.next();
+		for (; !step.done; step = steps.next()) pauses += 1;
+		expect(step.value).toBe(hashString128(encodeCanonicalTuple([...head, rows, []])));
+		expect(pauses).toBeGreaterThan(1);
 	});
 });
 

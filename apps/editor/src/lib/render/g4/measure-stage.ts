@@ -168,7 +168,8 @@ export function projectDepositToBasis(
 		} else if (ch.kind === 'spectral-coefficient') {
 			let sum = 0;
 			for (const lane of lanes) {
-				const laneLabel = ('nodeKey' in lane ? lane.nodeKey : undefined) ?? `${lane.wavelengthNm}nm`;
+				const laneLabel =
+					('nodeKey' in lane ? lane.nodeKey : undefined) ?? `${lane.wavelengthNm}nm`;
 				if (ch.label === laneLabel || ch.id === laneLabel) {
 					sum += lane.extensiveWeight * unitScale;
 					if (!Number.isFinite(sum))
@@ -722,6 +723,32 @@ export function* digest128Steps(text: string): Generator<void, string, void> {
 		yield;
 		hasher.update(text.slice(at, at + DIGEST_STEP));
 	}
+	return hasher.digest();
+}
+
+/** Rows encoded between two pauses. */
+const ROW_STEP = 256;
+
+/**
+ * The 128-bit digest of `encodeCanonicalTuple([...head, ...tables])`, in small steps. The text
+ * of a large table is never held: every cell and face of a scene is megabytes.
+ */
+export function* digestCanonicalTablesSteps(
+	head: readonly unknown[],
+	tables: readonly { readonly count: number; readonly row: (index: number) => unknown }[],
+): Generator<void, string, void> {
+	const hasher = new String128Hasher();
+	hasher.update('["arr",[');
+	hasher.update(head.map(encodeCanonicalElement).join(','));
+	for (const [t, { count, row }] of tables.entries()) {
+		hasher.update(head.length + t > 0 ? ',["arr",[' : '["arr",[');
+		for (let i = 0; i < count; i++) {
+			if (i % ROW_STEP === 0) yield;
+			hasher.update((i > 0 ? ',' : '') + encodeCanonicalElement(row(i)));
+		}
+		hasher.update(']]');
+	}
+	hasher.update(']]');
 	return hasher.digest();
 }
 

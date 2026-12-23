@@ -1,3 +1,4 @@
+import { receiverGeometryKey } from '$lib/render/g4/lifecycle-dependencies';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	OPTICAL_CPU_TRIAL_BYTES,
@@ -306,6 +307,28 @@ describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
 		releaseReceiverGeometry(scene);
 		expect(capacity.stats().used.cpu).toBe(0);
 		expect(capacity.stats().cacheCount).toBe(0);
+	});
+
+	it('shares one full-resolution receiver mesh between cell limits it fits', () => {
+		const cache = receiverGeometryCache(new OpticalScene());
+		const deps = {
+			epoch: 'e:1:0:1',
+			sceneDigest: 'digest-1',
+			patchSizeM: 0.5,
+			cellSizeM: 0.125,
+			maxLeaves: 16_384,
+		};
+		const built = { accountedBytes: 1, mesh: { leafCount: 5_000 } } as unknown as BuiltReceiverGeometry;
+		cache.store(deps, built, 0.125);
+		const wider = cache.lookup({ ...deps, maxLeaves: 131_072 });
+		expect(wider?.built).toBe(built);
+		expect(wider?.key).toBe(receiverGeometryKey({ ...deps, maxLeaves: 131_072 }));
+		// 5,000 cells do not fit half of 8,192, so that limit builds its own coarser mesh.
+		expect(cache.lookup({ ...deps, maxLeaves: 8_192 })).toBeNull();
+
+		// A coarsened mesh belongs to the limit that forced it.
+		cache.store(deps, built, 0.25);
+		expect(cache.lookup({ ...deps, maxLeaves: 131_072 })).toBeNull();
 	});
 });
 

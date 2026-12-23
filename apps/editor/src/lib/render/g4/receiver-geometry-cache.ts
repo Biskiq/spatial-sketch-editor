@@ -34,6 +34,14 @@ export type ReceiverGeometryCacheStats = {
 	readonly lastProof: DependencyProof | null;
 };
 
+/** Most of the cell limit the uniform base may take; the rest is for refinement. */
+const BASE_LEAF_SHARE = 0.5;
+
+/** Cells a uniform base may use under a job's cell limit. */
+export function baseLeafLimit(maxLeaves: number): number {
+	return Math.floor(maxLeaves * BASE_LEAF_SHARE);
+}
+
 export type ReceiverGeometryAcquireResult = {
 	readonly key: string;
 	readonly dependencies: ReceiverGeometryDependencies;
@@ -45,8 +53,8 @@ export type ReceiverGeometryAcquireResult = {
 };
 
 type CacheEntry = {
-	readonly key: string;
-	readonly dependencies: ReceiverGeometryDependencies;
+	key: string;
+	dependencies: ReceiverGeometryDependencies;
 	readonly built: BuiltReceiverGeometry;
 	readonly resolvedCellSizeM: number;
 	readonly coarsened: boolean;
@@ -147,6 +155,16 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			const key = receiverGeometryKey(dependencies);
 			const entry = state.entry;
 			if (!entry) return null;
+			// The cell limit only decides whether a build coarsens. A full-resolution entry that
+			// fits another limit is the mesh that limit would build, so it takes its key.
+			if (
+				!entry.coarsened &&
+				entry.dependencies.maxLeaves !== dependencies.maxLeaves &&
+				entry.built.mesh.leafCount <= baseLeafLimit(dependencies.maxLeaves) &&
+				entry.key ===
+					receiverGeometryKey({ ...dependencies, maxLeaves: entry.dependencies.maxLeaves })
+			)
+				Object.assign(entry, { key, dependencies });
 			const proof = proveReceiverGeometryReuse(entry, dependencies);
 			if (entry.key !== key || proof.outcome !== 'reusable') {
 				unregisterEntry(entry);

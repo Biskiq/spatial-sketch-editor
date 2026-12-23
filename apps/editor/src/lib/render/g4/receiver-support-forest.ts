@@ -2352,10 +2352,12 @@ export function* restrictionOverlapSteps(
 			issues: Object.freeze(issues),
 		};
 	}
+	yield;
 	const clips = includedPatches.map((patch) => ({
 		patch,
 		triangles: triangulateSupportPolygon(patch.polygon),
 	}));
+	yield;
 	const clipIndex = createChartBoxIndex(includedPatches.map((patch) => polygonBox(patch.polygon)));
 	yield;
 	const columnAreas = new Float64Array(includedFragments.length);
@@ -2397,6 +2399,7 @@ export function* restrictionOverlapSteps(
 					0.5 * fragment.uncertainAreaM2 * Math.min(1, areaM2 / fragment.areaM2);
 		}
 	}
+	yield;
 	const tolerance = input.areaTolerance ?? 1e-9;
 	const patchErrors: Record<string, number> = {};
 	const fragmentErrors: Record<string, number> = {};

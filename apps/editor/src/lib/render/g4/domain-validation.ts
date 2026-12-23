@@ -13,6 +13,7 @@ import {
 	isPositiveFinite,
 	type ValidationIssue,
 } from './contract';
+import { createChartBoxIndex } from './chart-box-index';
 import { drainSteps } from '../optics/cooperative';
 import type { DomainLeaf, SupportCoverageStatus, SupportRectBounds } from './domain';
 import { acceptedSnapshotKey, type AcceptedSnapshot, type ParticipantTransform } from './snapshot';
@@ -293,19 +294,35 @@ export function* validateDomainPartitionSteps(
 		);
 		if (!leaf) continue;
 		const key = chartKeyOfLeaf(leaf);
-		const group = byChartDomain.get(key) ?? [];
-		for (const other of group) {
-			if (rectsOverlapHalfOpen(other.leaf.bounds, leaf.bounds))
-				issues.push(
-					issue(
-						`${path}.leaves[${index}]`,
-						'overlapping-domain-leaves',
-						`Leaf ${leaf.leafId} overlaps ${other.leaf.leafId} in half-open chart bounds.`,
-					),
-				);
+		const group = byChartDomain.get(key);
+		if (group) group.push({ leaf, index });
+		else byChartDomain.set(key, [{ leaf, index }]);
+	}
+	// A regular base puts thousands of leaves in one chart, too many to compare in pairs.
+	for (const group of byChartDomain.values()) {
+		yield;
+		const boxes = group.map(({ leaf: { bounds } }) => ({
+			minU: bounds.uMin,
+			maxU: bounds.uMax,
+			minV: bounds.vMin,
+			maxV: bounds.vMax,
+		}));
+		const boxIndex = createChartBoxIndex(boxes);
+		for (let k = 0; k < group.length; k++) {
+			if (k % DOMAIN_STEP_LEAVES === DOMAIN_STEP_LEAVES - 1) yield;
+			const { leaf, index } = group[k]!;
+			for (const j of boxIndex.query(boxes[k]!)) {
+				const other = group[j]!.leaf;
+				if (j < k && rectsOverlapHalfOpen(other.bounds, leaf.bounds))
+					issues.push(
+						issue(
+							`${path}.leaves[${index}]`,
+							'overlapping-domain-leaves',
+							`Leaf ${leaf.leafId} overlaps ${other.leafId} in half-open chart bounds.`,
+						),
+					);
+			}
 		}
-		group.push({ leaf, index });
-		byChartDomain.set(key, group);
 	}
 	return issues;
 }

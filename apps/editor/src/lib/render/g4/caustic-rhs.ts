@@ -512,9 +512,9 @@ function* restrictionCsrSteps(
 			coveredCellPieces.add(cellId);
 		}
 		totalFragments += fragmentCell.size;
+		yield;
 		const supportPatches: SupportPatchInput[] = [];
 		const parentBySubpatch = new Map<string, string>();
-		yield;
 		for (const [patchKey, projected] of input.targets.projectedByPatchKey) {
 			const binding = projected.binding;
 			if (
@@ -551,6 +551,7 @@ function* restrictionCsrSteps(
 				reason: `rhs-integration-restriction-${overlap.reason}`,
 				message: `${overlap.message} ${overlap.issues[0]?.message ?? ''}`.trim(),
 			};
+		yield;
 		for (const error of Object.values(overlap.margins.patchErrors))
 			maxRowAreaMarginErrorM2 = Math.max(maxRowAreaMarginErrorM2, error);
 		for (const error of Object.values(overlap.margins.fragmentErrors))
@@ -560,6 +561,7 @@ function* restrictionCsrSteps(
 		const incidentOf = new Float64Array(3 * cellCount);
 		const responseOf = new Float64Array(3 * cellCount);
 		for (let f = 0; f < cellCount; f++) {
+			if (f % 256 === 255) yield;
 			const cellId = fragmentCell.get(overlap.csr.fragmentIds[f]!);
 			const values = cellId === undefined ? undefined : input.field.cells[cellId]?.combinedValues;
 			if (cellId === undefined || !values) return { kind: 'unavailable' };
@@ -615,6 +617,7 @@ function* restrictionCsrSteps(
 			if (row % 256 === 255) yield;
 		}
 	}
+	yield;
 	for (const cellId of responseCells)
 		if (!coveredCellPieces.has(cellId)) return { kind: 'unavailable' };
 	for (const patch of input.set.patches)
@@ -646,9 +649,12 @@ function* restrictionCsrSteps(
 			csrTotals[channel]! += patch.area * exitance;
 		}
 	}
+	yield;
 	const directTotals = [0, 0, 0];
 	let areaUncertaintyM2 = 0;
+	let summed = 0;
 	for (const cell of meshLeaves) {
+		if (++summed % 256 === 0) yield;
 		areaUncertaintyM2 += cell.coverageErrorM2 + cell.supportErrorM2;
 		const values = input.field.cells[cell.cellId]!.combinedValues;
 		const response = input.responseByCell[cell.cellId]!;

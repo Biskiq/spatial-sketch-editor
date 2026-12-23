@@ -687,6 +687,7 @@ const causticLifecycleSummary = (caustic) => {
 		lastReport: report
 			? {
 					route: report.route ?? null,
+					detail: report.detail ?? null,
 					spectral: report.spectral ?? null,
 					dispersiveReplay: report.dispersiveReplay ?? null,
 					receiverFamilies: report.receiverFamilies ?? [],

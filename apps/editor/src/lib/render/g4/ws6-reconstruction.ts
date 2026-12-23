@@ -16,7 +16,7 @@
  */
 import { receiverFaces } from './receiver-links';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
-import { digest128Steps } from './measure-stage';
+import { digestCanonicalTablesSteps } from './measure-stage';
 import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 
 import {
@@ -911,7 +911,9 @@ export function* ws6NeumannOperatorSteps(
 	yield;
 	// Unique permeable face pairs for the bandwidth topology.
 	const pairTopology = new Map<string, { cellA: string; cellB: string }>();
+	let seen = 0;
 	for (const face of subfaces) {
+		if (++seen % 1024 === 0) yield;
 		const a = sorted[face.ia]!.cellId;
 		const b = sorted[face.ib]!.cellId;
 		const key = a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
@@ -956,6 +958,7 @@ export function* ws6NeumannOperatorSteps(
 		{ ia: number; ib: number; conductance: number; subfaceCount: number }
 	>();
 	for (const face of subfaces) {
+		if (++seen % 1024 === 0) yield;
 		const lo = Math.min(face.ia, face.ib);
 		const hi = Math.max(face.ia, face.ib);
 		const key = `${lo}:${hi}`;
@@ -980,8 +983,9 @@ export function* ws6NeumannOperatorSteps(
 	}
 	yield;
 	const pairList = [...pairMap.values()].sort((a, b) => a.ia - b.ia || a.ib - b.ib);
+	yield;
 	const faces: Ws6OperatorFace[] = pairList.map((pair) =>
-		freezeContract({
+		Object.freeze({
 			cellA: sorted[pair.ia]!.cellId,
 			cellB: sorted[pair.ib]!.cellId,
 			conductanceM2: pair.conductance,
@@ -1020,23 +1024,27 @@ export function* ws6NeumannOperatorSteps(
 	}
 	const groupKeys = [...groups.keys()].sort((a, b) => groups.get(a)![0]! - groups.get(b)![0]!);
 	const componentByIndex = new Int32Array(sorted.length);
+	for (let ci = 0; ci < groupKeys.length; ci++)
+		for (const gi of groups.get(groupKeys[ci]!)!) componentByIndex[gi] = ci;
+	// A pair always joins two cells of one component.
+	const pairsByComponent: (typeof pairList)[] = groupKeys.map(() => []);
+	for (const pair of pairList) pairsByComponent[componentByIndex[pair.ia]!]!.push(pair);
 	const components: OperatorComponent[] = [];
 	for (let ci = 0; ci < groupKeys.length; ci++) {
 		yield;
 		const globalIndices = [...groups.get(groupKeys[ci]!)!].sort((a, b) => a - b);
-		for (const gi of globalIndices) componentByIndex[gi] = ci;
 		const local = new Map<number, number>();
 		for (let li = 0; li < globalIndices.length; li++) local.set(globalIndices[li]!, li);
 		const n = globalIndices.length;
 		const area = new Float64Array(n);
 		for (let li = 0; li < n; li++) area[li] = sorted[globalIndices[li]!]!.areaM2;
 		const edges: Ws6PcgEdge[] = [];
-		for (const pair of pairList) {
-			const a = local.get(pair.ia);
-			const b = local.get(pair.ib);
-			if (a === undefined || b === undefined) continue;
-			edges.push({ a, b, conductance: pair.conductance });
-		}
+		for (const pair of pairsByComponent[ci]!)
+			edges.push({
+				a: local.get(pair.ia)!,
+				b: local.get(pair.ib)!,
+				conductance: pair.conductance,
+			});
 		const diag = new Float64Array(n);
 		for (let li = 0; li < n; li++) diag[li] = area[li]!;
 		for (const edge of edges) {
@@ -1058,37 +1066,53 @@ export function* ws6NeumannOperatorSteps(
 	const laneOrdering = input.laneOrdering ? [...input.laneOrdering] : [];
 	const arithmeticVersion = input.arithmeticVersion ?? WS6_OPERATOR_ARITHMETIC;
 	yield;
-	const operatorContent = encodeCanonicalTuple([
-		WS6_OPERATOR_CONTRACT,
-		WS6_NEUMANN_RECIPE,
-		input.topologyRevision ?? 'ws6-topology/default',
-		input.metricRevision ?? 'ws6-metric/default',
-		input.barrierRevision ?? 'ws6-barrier/default',
-		bandwidth.minimumCumulativeRoots,
-		bandwidth.bandwidthKey,
-		laneOrdering,
-		arithmeticVersion,
+	// The content lists every cell and face, so only its digest travels.
+	const operatorDigest = yield* digestCanonicalTablesSteps(
 		[
-			'steps',
-			WS6_NEUMANN_STEPS,
-			'relTol',
-			WS6_PCG_RELATIVE_TOLERANCE,
-			'absTol',
-			WS6_PCG_ABSOLUTE_TOLERANCE,
-			'guard',
-			WS6_PCG_RESIDUAL_GUARD,
-			'massTol',
-			WS6_MASS_RELATIVE_TOLERANCE,
-			'negativeTol',
-			WS6_NEGATIVE_ROUNDOFF_TOLERANCE,
-			'iterCap',
-			'max(100,min(2000,4L))',
+			WS6_OPERATOR_CONTRACT,
+			WS6_NEUMANN_RECIPE,
+			input.topologyRevision ?? 'ws6-topology/default',
+			input.metricRevision ?? 'ws6-metric/default',
+			input.barrierRevision ?? 'ws6-barrier/default',
+			bandwidth.minimumCumulativeRoots,
+			bandwidth.bandwidthKey,
+			laneOrdering,
+			arithmeticVersion,
+			[
+				'steps',
+				WS6_NEUMANN_STEPS,
+				'relTol',
+				WS6_PCG_RELATIVE_TOLERANCE,
+				'absTol',
+				WS6_PCG_ABSOLUTE_TOLERANCE,
+				'guard',
+				WS6_PCG_RESIDUAL_GUARD,
+				'massTol',
+				WS6_MASS_RELATIVE_TOLERANCE,
+				'negativeTol',
+				WS6_NEGATIVE_ROUNDOFF_TOLERANCE,
+				'iterCap',
+				'max(100,min(2000,4L))',
+			],
 		],
-		sorted.map((cell, i) => [cell.cellId, cell.areaM2, cell.nominalSideM, radii[i]]),
-		faces.map((face) => [face.cellA, face.cellB, face.conductanceM2]),
-	]);
-	// The content lists every cell and face: megabytes in a large scene, so only its digest travels.
-	const operatorKey = `ws6-operator:${yield* digest128Steps(operatorContent)}`;
+		[
+			{
+				count: sorted.length,
+				row: (i) => {
+					const cell = sorted[i]!;
+					return [cell.cellId, cell.areaM2, cell.nominalSideM, radii[i]];
+				},
+			},
+			{
+				count: faces.length,
+				row: (i) => {
+					const face = faces[i]!;
+					return [face.cellA, face.cellB, face.conductanceM2];
+				},
+			},
+		],
+	);
+	const operatorKey = `ws6-operator:${operatorDigest}`;
 	yield;
 	const metadata: Ws6OperatorMetadata = freezeContract({
 		recipe: WS6_NEUMANN_RECIPE,
@@ -1112,12 +1136,12 @@ export function* ws6NeumannOperatorSteps(
 		componentCount: components.length,
 		skewFaceCount: 0,
 	});
-	const sortedCells = freezeContract(sorted.map((cell) => ({ ...cell })));
+	const sortedCells = Object.freeze(sorted.map((cell) => Object.freeze({ ...cell })));
 	yield;
 	const workspace = createPcgWorkspace(Math.max(1, maxComponentSize));
-	const cellIds = freezeContract(sorted.map((cell) => cell.cellId));
-	const areasPublic = freezeContract(sorted.map((cell) => cell.areaM2));
-	const radiiPublic = freezeContract(sorted.map((cell, i) => radii[i]!));
+	const cellIds = Object.freeze(sorted.map((cell) => cell.cellId));
+	const areasPublic = Object.freeze(sorted.map((cell) => cell.areaM2));
+	const radiiPublic = Object.freeze(sorted.map((cell, i) => radii[i]!));
 	const runtime: OperatorRuntime = {
 		cells: sortedCells,
 		sortedCells,
@@ -1130,17 +1154,19 @@ export function* ws6NeumannOperatorSteps(
 		maxComponentSize,
 	};
 	void runtime.maxComponentSize;
+	// Results hold one number per cell, so they are plain arrays: deep-freezing 63,000 numbers
+	// for every lane took longer than solving it.
 	const applySteps = function* (
 		vector: readonly number[],
 		nonnegativeOption: boolean | undefined,
 		tighten = false,
 	): Generator<void, Ws6ApplyResult, void> {
 		const n = sorted.length;
-		const zeroValues = freezeContract(new Array<number>(n).fill(0));
+		const zeroValues = () => new Array<number>(n).fill(0);
 		const fail = (reason: string): Ws6ApplyResult =>
-			freezeContract({
+			Object.freeze({
 				ok: false as const,
-				values: zeroValues,
+				values: zeroValues(),
 				reason,
 				iterations: 0,
 				maxRelativeResidualInf: Number.POSITIVE_INFINITY,
@@ -1170,6 +1196,7 @@ export function* ws6NeumannOperatorSteps(
 		const absMassScale = compensatedSumWs6(
 			Float64Array.from(vector, (value, i) => areas[i]! * Math.abs(value)),
 		);
+		yield;
 		let current = Float64Array.from(vector);
 		// Single-cell components have identity operator; still verify mass/positivity.
 		let anyNonzero = false;
@@ -1177,9 +1204,9 @@ export function* ws6NeumannOperatorSteps(
 		if (!anyNonzero) {
 			const compMin = components.map(() => 0);
 			const compDrift = components.map(() => 0);
-			return freezeContract({
+			return Object.freeze({
 				ok: true as const,
-				values: freezeContract(Array.from(current)),
+				values: Array.from(current),
 				iterations: 0,
 				maxRelativeResidualInf: 0,
 				massBefore: 0,
@@ -1253,9 +1280,9 @@ export function* ws6NeumannOperatorSteps(
 			}
 		}
 		if (failureReason)
-			return freezeContract({
+			return Object.freeze({
 				ok: false as const,
-				values: zeroValues,
+				values: zeroValues(),
 				reason: failureReason,
 				iterations,
 				maxRelativeResidualInf,
@@ -1271,6 +1298,7 @@ export function* ws6NeumannOperatorSteps(
 				componentMinValues: freezeContract(new Array<number>(components.length).fill(0)),
 				componentMassDrifts: freezeContract(new Array<number>(components.length).fill(0)),
 			});
+		yield;
 		// Verify component mass drift against initial operator input.
 		const absDenominator = Math.max(1e-30, absMassScale);
 		const componentMassDrifts: number[] = [];
@@ -1316,9 +1344,9 @@ export function* ws6NeumannOperatorSteps(
 		if (!Number.isFinite(minValue)) minValue = 0;
 		if (!Number.isFinite(infinityNorm)) infinityNorm = 0;
 		if (failureReason)
-			return freezeContract({
+			return Object.freeze({
 				ok: false as const,
-				values: zeroValues,
+				values: zeroValues(),
 				reason: failureReason,
 				iterations,
 				maxRelativeResidualInf,
@@ -1337,9 +1365,9 @@ export function* ws6NeumannOperatorSteps(
 		if (nonnegativeInput) {
 			const roundoffBound = WS6_NEGATIVE_ROUNDOFF_TOLERANCE * Math.max(1, infinityNorm);
 			if (minValue < -roundoffBound)
-				return freezeContract({
+				return Object.freeze({
 					ok: false as const,
-					values: zeroValues,
+					values: zeroValues(),
 					reason: 'positivity-violation',
 					iterations,
 					maxRelativeResidualInf,
@@ -1360,9 +1388,9 @@ export function* ws6NeumannOperatorSteps(
 				// to nonnegative precision or withheld; never clamp.
 				const retry = yield* applySteps(vector, true, true);
 				if (!retry.ok || retry.minValue < 0)
-					return freezeContract({
+					return Object.freeze({
 						ok: false as const,
-						values: zeroValues,
+						values: zeroValues(),
 						reason: 'negative-physical-total',
 						iterations: iterations + retry.iterations,
 						maxRelativeResidualInf: Math.max(maxRelativeResidualInf, retry.maxRelativeResidualInf),
@@ -1378,12 +1406,12 @@ export function* ws6NeumannOperatorSteps(
 						componentMinValues: freezeContract(componentMinValues),
 						componentMassDrifts: freezeContract(componentMassDrifts),
 					});
-				return freezeContract({ ...retry, nonnegativeReSolved: true });
+				return Object.freeze({ ...retry, nonnegativeReSolved: true });
 			}
 			if (minValue < 0 && tighten)
-				return freezeContract({
+				return Object.freeze({
 					ok: false as const,
-					values: zeroValues,
+					values: zeroValues(),
 					reason: 'negative-physical-total',
 					iterations,
 					maxRelativeResidualInf,
@@ -1400,9 +1428,9 @@ export function* ws6NeumannOperatorSteps(
 					componentMassDrifts: freezeContract(componentMassDrifts),
 				});
 		}
-		return freezeContract({
+		return Object.freeze({
 			ok: true as const,
-			values: freezeContract(Array.from(current)),
+			values: Array.from(current),
 			iterations,
 			maxRelativeResidualInf,
 			massBefore,
@@ -1423,15 +1451,15 @@ export function* ws6NeumannOperatorSteps(
 		options?: Ws6ApplyOptions,
 	): Generator<void, Ws6LaneReconstructionResult, void> {
 		const n = sorted.length;
-		const zeroInitial = freezeContract(new Array<number>(n).fill(0));
+		const zeroInitial = () => new Array<number>(n).fill(0);
 		const fail = (reason: string): Ws6LaneReconstructionResult =>
-			freezeContract({
+			Object.freeze({
 				ok: false as const,
 				laneId: lane.laneId,
 				reason,
 				committedRoots: lane.committedRoots,
-				initialDensity: zeroInitial,
-				values: zeroInitial,
+				initialDensity: zeroInitial(),
+				values: zeroInitial(),
 				iterations: 0,
 				maxRelativeResidualInf: Number.POSITIVE_INFINITY,
 				massBefore: 0,
@@ -1465,16 +1493,17 @@ export function* ws6NeumannOperatorSteps(
 			massTerms[i] = areas[i]! * density;
 		}
 		const initialMass = compensatedSumWs6(massTerms);
+		yield;
 		const applied = yield* applySteps(
 			Array.from(initialDensity),
 			options?.nonnegative ?? nonnegativeInput,
 		);
-		return freezeContract({
+		return Object.freeze({
 			ok: applied.ok,
 			laneId: lane.laneId,
 			...(applied.reason ? { reason: applied.reason } : {}),
 			committedRoots: lane.committedRoots,
-			initialDensity: freezeContract(Array.from(initialDensity)),
+			initialDensity: Array.from(initialDensity),
 			values: applied.values,
 			iterations: applied.iterations,
 			maxRelativeResidualInf: applied.maxRelativeResidualInf,
@@ -1551,7 +1580,7 @@ export function* ws6NeumannOperatorSteps(
 		areasM2: areasPublic,
 		radiiM: radiiPublic,
 		minimumCumulativeRoots: bandwidth.minimumCumulativeRoots,
-		faces: freezeContract(faces),
+		faces: Object.freeze(faces),
 		metadata,
 		apply: (vector: readonly number[], options?: Ws6ApplyOptions) =>
 			drainSteps(applySteps(vector, options?.nonnegative)),

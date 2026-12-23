@@ -5,6 +5,7 @@
  * statistics of `u-receiver-table`. Rows are made only where light lands, and
  * they live in fixed pages, so growth never copies what is already held.
  */
+import { drainSteps } from '../optics/cooperative';
 import type { Vec3 } from '../atmosphere/types';
 import { tangentFrame } from '../emitters/sampling';
 import { toLocal } from '../transport/context';
@@ -170,6 +171,17 @@ function prepareResponse(
  * (zero forward overhead) when the receiver mesh has no accepted U leaf.
  */
 export function createProductionUCollector(input: ProductionUCollectorInput): ProductionUCollector {
+	return drainSteps(createProductionUCollectorSteps(input));
+}
+
+/** Cells looked at between two pauses. */
+const LEAF_STEP = 1024;
+
+/** `createProductionUCollector`, paused between groups of cells and between responses. */
+export function* createProductionUCollectorSteps(
+	input: ProductionUCollectorInput,
+): Generator<void, ProductionUCollector, void> {
+	let looked = 0;
 	const materialByPatchKey = new Map(
 		input.bindings.map((binding) => [binding.patchKey, binding.material] as const),
 	);
@@ -184,6 +196,7 @@ export function createProductionUCollector(input: ProductionUCollectorInput): Pr
 		ReturnType<typeof classifyProductionReceiverFamily> | 'withheld'
 	>();
 	for (const cell of input.mesh.cells) {
+		if (++looked % LEAF_STEP === 0) yield;
 		if (!cell.isLeaf) continue;
 		const materialId = materialByPatchKey.get(input.leafPatchKeys[cell.cellId] ?? '');
 		const shading =
@@ -203,7 +216,10 @@ export function createProductionUCollector(input: ProductionUCollectorInput): Pr
 				side: cell.side === 'back' ? 'back' : 'front',
 			});
 	}
+	yield;
 	leaves.sort((a, b) => (a.leafId < b.leafId ? -1 : a.leafId > b.leafId ? 1 : 0));
+
+	yield;
 
 	const active = leaves.length > 0;
 	const materialGeneration = `production-u-material:${hashString128(
@@ -221,12 +237,14 @@ export function createProductionUCollector(input: ProductionUCollectorInput): Pr
 	const responseIndex = new Map<string, number>();
 	const leafResponse = new Uint16Array(leaves.length);
 	const leafIndex = new Map<string, number>();
-	leaves.forEach((leaf, index) => {
+	for (const [index, leaf] of leaves.entries()) {
+		if (index % LEAF_STEP === LEAF_STEP - 1) yield;
 		const key = `${leaf.side}:${leaf.materialId}`;
 		let response = responseIndex.get(key);
 		if (response === undefined) {
 			response = responses.length;
 			responseIndex.set(key, response);
+			yield;
 			responses.push(
 				prepareResponse(
 					productionReceiverDescriptor({
@@ -243,10 +261,12 @@ export function createProductionUCollector(input: ProductionUCollectorInput): Pr
 		}
 		leafResponse[index] = response;
 		leafIndex.set(leaf.leafId, index);
-	});
+	}
+	yield;
 	const leafIds = Object.freeze(leaves.map((leaf) => leaf.leafId));
 	const areas = new Float64Array(leaves.length);
 	for (const cell of input.mesh.cells) {
+		if (++looked % LEAF_STEP === 0) yield;
 		const index = cell.isLeaf ? leafIndex.get(cell.cellId) : undefined;
 		if (index !== undefined) areas[index] = cell.coveredAreaM2;
 	}

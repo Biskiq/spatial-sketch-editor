@@ -11,6 +11,7 @@
  */
 import { receiverNeighbors } from './receiver-links';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { digestCanonicalTablesSteps } from './measure-stage';
 
 import { drainSteps, type SliceClock } from '../optics/cooperative';
 import type { ReceiverMesh } from './receiver-coverage';
@@ -775,7 +776,9 @@ export function* ws6BandwidthRadiiSteps(
 	}
 	yield;
 	const adjacencySets = sorted.map(() => new Set<number>());
+	let linked = 0;
 	for (const face of input.faces) {
+		if (++linked % 1024 === 0) yield;
 		const ia = indexById.get(face.cellA);
 		const ib = indexById.get(face.cellB);
 		if (ia === undefined || ib === undefined)
@@ -787,6 +790,7 @@ export function* ws6BandwidthRadiiSteps(
 		adjacencySets[ia]!.add(ib);
 		adjacencySets[ib]!.add(ia);
 	}
+	yield;
 	const adjacency = adjacencySets.map((set) => [...set].sort((a, b) => a - b));
 	yield;
 	const b = projectWs6TwoOneRadii(
@@ -815,7 +819,7 @@ export function* ws6BandwidthRadiiSteps(
 			);
 		const supportAreaM2 = Math.PI * radiusM * radiusM;
 		const secondMomentM2 = (radiusM * radiusM) / 4;
-		const entry: Ws6BandwidthCell = freezeContract({
+		const entry: Ws6BandwidthCell = Object.freeze({
 			cellId: cell.cellId,
 			areaM2: cell.areaM2,
 			nominalSideM: cell.nominalSideM,
@@ -832,24 +836,35 @@ export function* ws6BandwidthRadiiSteps(
 	const metricRevision = input.metricRevision ?? 'ws6-metric/default';
 	const barrierRevision = input.barrierRevision ?? 'ws6-barrier/default';
 	yield;
-	const bandwidthKey = encodeCanonicalTuple([
-		'g4-ws6-bandwidth/v1',
-		WS6_NEUMANN_RECIPE,
-		N,
-		topologyRevision,
-		metricRevision,
-		barrierRevision,
-		cells.map((cell) => [cell.cellId, cell.areaM2, cell.nominalSideM, cell.radiusM]),
-	]);
+	const contentDigest = yield* digestCanonicalTablesSteps(
+		[
+			'g4-ws6-bandwidth/v1',
+			WS6_NEUMANN_RECIPE,
+			N,
+			topologyRevision,
+			metricRevision,
+			barrierRevision,
+		],
+		[
+			{
+				count: cells.length,
+				row: (i) => {
+					const cell = cells[i]!;
+					return [cell.cellId, cell.areaM2, cell.nominalSideM, cell.radiusM];
+				},
+			},
+		],
+	);
+	const bandwidthKey = `g4-ws6-bandwidth/v1:${WS6_NEUMANN_RECIPE}:${contentDigest}`;
 	yield;
-	return freezeContract({
+	return Object.freeze({
 		ok: true as const,
 		contract: 'g4-ws6-bandwidth/v1' as const,
 		recipe: WS6_NEUMANN_RECIPE,
 		minimumCumulativeRoots: N,
 		decayFactor,
-		cells: freezeContract(cells),
-		radiiByCell: freezeContract(radiiByCell),
+		cells: Object.freeze(cells),
+		radiiByCell: Object.freeze(radiiByCell),
 		topologyRevision,
 		metricRevision,
 		barrierRevision,

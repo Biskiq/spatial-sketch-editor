@@ -81,6 +81,12 @@ import {
 	type DependencyProof,
 } from './lifecycle-dependencies';
 
+/**
+ * Cells of the first picture. A large scene gets a coarser one, so it appears in seconds and
+ * leaves room for the settled product that is built while it is on screen.
+ */
+const FIRST_LIGHT_MAX_LEAVES = 16_384;
+
 export type CausticControllerClient = {
 	caustic(
 		job: CausticJob,
@@ -745,7 +751,15 @@ export function createCausticController(options: {
 		const firstLightJob: CausticJob = {
 			...job,
 			designEpochTag: 'first-light',
-			budget: { ...degradedBudget, replicates: WS6_REPLICATE_COUNT, rootsPerReplicate: 512 },
+			budget: {
+				...degradedBudget,
+				replicates: WS6_REPLICATE_COUNT,
+				rootsPerReplicate: 512,
+				maxLeaves: Math.min(
+					FIRST_LIGHT_MAX_LEAVES,
+					degradedBudget.maxLeaves ?? DEFAULT_CAUSTIC_BUDGET.maxLeaves,
+				),
+			},
 		};
 		const beginTransaction = (
 			plan: Ws6ProductionPlan,
