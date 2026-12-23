@@ -65,6 +65,7 @@ import type {
 	ReconstructedReceiverCell,
 	ReconstructedReceiverField,
 } from './receiver-reconstruction';
+import { packedCells, packedRadii, sparseRows, type PackedSource } from './packed-field';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { createSamplingPlan, type SamplingPlan, type SpectralSamplingSpec } from './sampling-plan';
 import { createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
@@ -1172,8 +1173,9 @@ export function* ws6ReconstructedFieldSteps(
 	let maxRelativeResidualInf = 0;
 	let massDrift = 0;
 	const sourceReports: Record<string, ReconstructedReceiverField['sources'][string]> = {};
-	const perCellBySource = new Map<string, Map<string, ReconstructedCellSource>>();
-	for (const cellId of cellIds) perCellBySource.set(cellId, new Map());
+	const packedSources: PackedSource[] = [];
+	const radii = Float64Array.from(operator.radiiM);
+	const radiusByCell = packedRadii(cellIds, radii);
 	let maxCollapsedFraction = 0;
 	let maxInheritedCountFraction = 0;
 	for (const sourceId of sourceIds) {
@@ -1193,9 +1195,7 @@ export function* ws6ReconstructedFieldSteps(
 				'failed-physical-law',
 			);
 		const gainFactor = gainRes.value.factor;
-		const values: number[][] = Array.from({ length: cellCount }, () =>
-			new Array<number>(dimension).fill(0),
-		);
+		const values = new Float64Array(cellCount * dimension);
 		for (let channel = 0; channel < dimension; channel++) {
 			yield;
 			const extensiveSums = new Array<number>(cellCount);
@@ -1228,26 +1228,23 @@ export function* ws6ReconstructedFieldSteps(
 			if (!Number.isFinite(relativeDrift))
 				return fail('nonfinite-mass-drift', `WS6 mass drift is non-finite for ${sourceId}.`);
 			massDrift = Math.max(massDrift, relativeDrift);
-			for (let i = 0; i < cellCount; i++) values[i]![channel] = lane.values[i]!;
+			for (let i = 0; i < cellCount; i++) values[i * dimension + channel] = lane.values[i]!;
 		}
 		const totalFluxBase = new Array<number>(dimension).fill(0);
 		const totalFluxReconstructed = new Array<number>(dimension).fill(0);
 		const totalFluxAbsBase = new Array<number>(dimension).fill(0);
-		const bandwidthRadiusMByCell: Record<string, number> = {};
 		for (let i = 0; i < cellCount; i++) {
 			if (i % 256 === 0) yield;
 			const cellId = cellIds[i]!;
 			const leaf = leafById.get(cellId)!;
 			const rawEntry = raw.cells[cellId]!.perSource[sourceId]!;
-			const solved = values[i]!;
+			const solved = values.subarray(i * dimension, (i + 1) * dimension);
 			if (!solved.every(Number.isFinite))
 				return fail(
 					'nonfinite-iterate',
 					`WS6 reconstruction produced a non-finite value for ${cellId}.`,
 					'invalid-solver',
 				);
-			const radius = operator.radiiM[i]!;
-			bandwidthRadiusMByCell[cellId] = radius;
 			const collapsedFraction = rawEntry.collapsedFraction ?? 0;
 			const inheritedCountFraction =
 				rawEntry.roots > 0 ? (rawEntry.inheritedCount ?? 0) / rawEntry.roots : 0;
@@ -1262,18 +1259,21 @@ export function* ws6ReconstructedFieldSteps(
 					totalFluxAbsBase[channel]! +
 					leaf.coveredAreaM2 * Math.abs(rawEntry.densityBase[channel]!);
 			}
-			perCellBySource.get(cellId)!.set(sourceId, {
-				sourceId,
-				valuesBase: Object.freeze([...solved]),
-				densityBase: Object.freeze([...rawEntry.densityBase]),
-				roots: rawSource.roots,
-				gainFactor,
-				bandwidthRadiusM: radius,
-				supportAreaM2: Math.PI * radius * radius,
-				collapsedFraction,
-				inheritedCountFraction,
-			});
 		}
+		const rawAt = (row: number) => raw.cells[cellIds[row]!]!.perSource[sourceId]!;
+		packedSources.push({
+			sourceId,
+			roots: rawSource.roots,
+			gainFactor,
+			values,
+			densities: sparseRows(cellCount, dimension, (row, c) => rawAt(row).densityBase[c]!),
+			radii,
+			collapsed: sparseRows(cellCount, 1, (row) => rawAt(row).collapsedFraction ?? 0),
+			inherited: sparseRows(cellCount, 1, (row) => {
+				const { roots, inheritedCount } = rawAt(row);
+				return roots > 0 ? (inheritedCount ?? 0) / roots : 0;
+			}),
+		});
 		const conservationRelativeError = totalFluxBase.map((baseValue, channel) => {
 			const scale = Math.max(1e-30, Math.abs(baseValue), totalFluxAbsBase[channel]!);
 			return Math.abs(totalFluxReconstructed[channel]! - baseValue) / scale;
@@ -1287,49 +1287,35 @@ export function* ws6ReconstructedFieldSteps(
 			totalFluxBase: Object.freeze(totalFluxBase),
 			totalFluxReconstructed: Object.freeze(totalFluxReconstructed),
 			conservationRelativeError: Object.freeze(conservationRelativeError),
-			bandwidthRadiusMByCell: Object.freeze(bandwidthRadiusMByCell),
+			bandwidthRadiusMByCell: radiusByCell,
 		};
 	}
-	const cells: Record<string, ReconstructedReceiverCell> = {};
+	const combined = new Float64Array(cellCount * dimension);
 	const effectiveMethodBySource: Record<string, string> = {};
 	const negativeThresholdScale = { max: 0 };
 	for (const sourceId of sourceIds) effectiveMethodBySource[sourceId] = 'ws6-neumann-1';
-	for (let i = 0; i < cellCount; i++) {
-		if (i % 256 === 0) yield;
-		const cellId = cellIds[i]!;
-		const leaf = leafById.get(cellId)!;
-		const perSource: Record<string, ReconstructedCellSource> = {};
-		const combined = new Array<number>(dimension).fill(0);
-		for (const sourceId of sourceIds) {
-			const entry = perCellBySource.get(cellId)!.get(sourceId)!;
-			perSource[sourceId] = entry;
-			for (let channel = 0; channel < dimension; channel++) {
-				combined[channel] = combined[channel]! + entry.gainFactor * entry.valuesBase[channel]!;
-				negativeThresholdScale.max = Math.max(
-					negativeThresholdScale.max,
-					Math.abs(combined[channel]!),
-				);
-			}
+	for (const source of packedSources) {
+		yield;
+		for (let k = 0; k < combined.length; k++) {
+			combined[k]! += source.gainFactor * source.values[k]!;
+			negativeThresholdScale.max = Math.max(negativeThresholdScale.max, Math.abs(combined[k]!));
 		}
-		cells[cellId] = {
-			cellId,
-			coveredAreaM2: leaf.coveredAreaM2,
-			combinedValues: Object.freeze(combined),
-			perSource: Object.freeze(perSource),
-		};
 	}
+	const cells = packedCells({
+		cellIds,
+		dimension,
+		areas: Float64Array.from(cellIds, (cellId) => leafById.get(cellId)!.coveredAreaM2),
+		combined,
+		sources: packedSources,
+	});
 	yield;
 	const negativeThreshold = 1e-9 * Math.max(1, negativeThresholdScale.max);
 	let minPhysicalValue = Number.POSITIVE_INFINITY;
 	let hasNegativePublishedTotal = false;
-	for (const cellId of cellIds) {
-		const cell = cells[cellId]!;
-		for (let channel = 0; channel < dimension; channel++) {
-			if (raw.channelSignedness[channel] === true) continue;
-			const value = cell.combinedValues[channel]!;
-			minPhysicalValue = Math.min(minPhysicalValue, value);
-			if (value < -negativeThreshold) hasNegativePublishedTotal = true;
-		}
+	for (let k = 0; k < combined.length; k++) {
+		if (raw.channelSignedness[k % dimension] === true) continue;
+		minPhysicalValue = Math.min(minPhysicalValue, combined[k]!);
+		if (combined[k]! < -negativeThreshold) hasNegativePublishedTotal = true;
 	}
 	if (hasNegativePublishedTotal)
 		return fail(
@@ -1347,8 +1333,8 @@ export function* ws6ReconstructedFieldSteps(
 		dimension,
 		channelSignedness: Object.freeze([...raw.channelSignedness]),
 		channelUnits: Object.freeze([...raw.channelUnits]),
-		cellIds: Object.freeze([...cellIds]),
-		cells: Object.freeze(cells),
+		cellIds,
+		cells,
 		sources: Object.freeze(sourceReports),
 		collapsedHistoryFraction: maxCollapsedFraction,
 		omittedMassBound: raw.omittedMassBound,

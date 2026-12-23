@@ -64,6 +64,7 @@ import {
 } from './domain';
 import { chartKeyOfLeaf } from './domain-validation';
 import { createChartBoxIndex } from './chart-box-index';
+import { packedStorage } from './packed-views';
 import {
 	attachPackedLinks,
 	createLinkPacker,
@@ -354,6 +355,8 @@ const ACCOUNT_ARRAY_BASE_BYTES = 48;
 const ACCOUNT_STRING_BASE_BYTES = 22;
 const ACCOUNT_HEAP_NUMBER_BYTES = 16;
 const ACCOUNT_DICTIONARY_PROPERTY_BYTES = 40;
+/** A typed array with its buffer, or a packed view with its closures. */
+const ACCOUNT_VIEW_BASE_BYTES = 192;
 const ACCOUNT_SMI_LIMIT = 0x3fffffff;
 
 function meshStringBytes(value: string): number {
@@ -429,6 +432,16 @@ export function* plainDataAccountedSteps(
 		if (typeof item !== 'object') continue;
 		if (seen.objects.has(item)) continue;
 		seen.objects.add(item);
+		if (ArrayBuffer.isView(item)) {
+			bytes += ACCOUNT_VIEW_BASE_BYTES + item.byteLength;
+			continue;
+		}
+		const storage = packedStorage(item);
+		if (storage) {
+			bytes += ACCOUNT_VIEW_BASE_BYTES;
+			stack.push(...storage);
+			continue;
+		}
 		if (Array.isArray(item)) {
 			bytes += ACCOUNT_ARRAY_BASE_BYTES + item.length * ACCOUNT_SLOT_BYTES;
 			for (let i = item.length - 1; i >= 0; i--) stack.push(item[i]);

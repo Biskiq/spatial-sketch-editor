@@ -9,6 +9,7 @@
  * integrated flux (`Σ area · density`). Every boundary is checked so a field is
  * never double-divided by `roots`.
  */
+import { sourceValueReader } from './packed-field';
 import { basisLayoutKey, type BasisLayout } from './basis-layout';
 import { polygonContainsPointHalfOpen, type Point2 } from './chart-geometry';
 import { compareCodeUnits, freezeContract, type ValidationIssue } from './contract';
@@ -268,28 +269,28 @@ export function* verifyReconstructedFieldScalingSteps(
 		const rawMean = zeroVector(dimension);
 		const rawCumulative = zeroVector(dimension);
 		const reconstructedMean = zeroVector(dimension);
-		for (const cellId of field.cellIds) {
-			const cell = field.cells[cellId];
+		const valueAt = sourceValueReader(field, sourceId);
+		for (let row = 0; row < field.cellIds.length; row++) {
+			const cellId = field.cellIds[row]!;
 			const rawCell = rawField.cells[cellId];
-			if (!cell || !rawCell) {
+			if (!rawCell) {
 				issues.push(`missing-cell:${cellId}`);
 				continue;
 			}
 			checkedCells += 1;
 			if (checkedCells % SCALING_STEP_CELLS === 0) yield;
 			const rawEntry = rawCell.perSource[sourceId];
-			const reconstructedEntry = cell.perSource[sourceId];
-			if (!rawEntry || !reconstructedEntry) {
+			if (!rawEntry || valueAt(row, 0) === undefined) {
 				issues.push(`missing-cell-source:${cellId}:${sourceId}`);
 				continue;
 			}
 			for (let channel = 0; channel < dimension; channel++) {
 				checkedChannels += 1;
-				rawMean[channel] = rawMean[channel]! + cell.coveredAreaM2 * rawEntry.densityBase[channel]!;
+				rawMean[channel] =
+					rawMean[channel]! + rawCell.coveredAreaM2 * rawEntry.densityBase[channel]!;
 				rawCumulative[channel] = rawCumulative[channel]! + rawEntry.fluxBase[channel]!;
 				reconstructedMean[channel] =
-					reconstructedMean[channel]! +
-					cell.coveredAreaM2 * reconstructedEntry.valuesBase[channel]!;
+					reconstructedMean[channel]! + rawCell.coveredAreaM2 * valueAt(row, channel)!;
 			}
 		}
 		for (let channel = 0; channel < dimension; channel++) {

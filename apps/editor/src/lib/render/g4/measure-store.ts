@@ -1420,6 +1420,8 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 		readRawMeasure: (request: RawReadRequest) => liveReader().readRawMeasure(request),
 		readDomainIntegral: (request: DomainIntegralRequest) =>
 			liveReader().readDomainIntegral(request),
+		readUnlitSupport: (leafId: string, expectedPartitionGeneration?: string) =>
+			liveReader().readUnlitSupport?.(leafId, expectedPartitionGeneration) ?? null,
 		readReplicateLeafSums: (sourceId: string, leafIds: readonly string[]) => {
 			if (isStoreRetired()) return null;
 			const replicates = [...rt.replicates.values()]

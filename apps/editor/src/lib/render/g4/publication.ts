@@ -15,6 +15,7 @@
  * when this is the only lease. There is no second solver, operator, worker,
  * scheduler or capacity allowance.
  */
+import { portableField, restoreField, type PortableField } from './packed-field';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
 import type { OpticalCapacity } from '../optics/capacity';
@@ -168,8 +169,7 @@ export type CausticResidentPublicationCandidate = {
 };
 
 export type CausticPublicationCandidateInput =
-	| CausticPublicationCandidate
-	| CausticResidentPublicationCandidate;
+	CausticPublicationCandidate | CausticResidentPublicationCandidate;
 
 export type CausticPublicationCoverage = {
 	readonly noD1: boolean;
@@ -191,7 +191,7 @@ export type CausticTraceInput = {
 	readonly diagnostic: boolean;
 	readonly labels: readonly string[];
 	readonly readback: CausticWorldLabReadback;
-	readonly field: ReconstructedReceiverField;
+	readonly field: PortableField;
 	readonly mesh: ReceiverMesh;
 	readonly bindings: readonly V1PatchChartBinding[];
 	readonly reflectance: readonly (readonly [
@@ -439,7 +439,9 @@ function resolvePublicationUStore(input: {
 		};
 	let uStore: UReceiverStore | null = null;
 	if (input.store) {
-		const issues = isRegisteredUReceiverStore(input.store) ? [] : validateUReceiverStore(input.store);
+		const issues = isRegisteredUReceiverStore(input.store)
+			? []
+			: validateUReceiverStore(input.store);
 		if (issues.length > 0)
 			return {
 				ok: false,
@@ -739,14 +741,12 @@ export function buildCausticPublication(
 ): CausticPublicationOutcome<CausticAnyPublication> {
 	if (!nonEmpty(identity.viewKey))
 		return fail('invalid', 'stale-view-identity', ['stale-identity']);
-	if (
-		!(
-			Number.isInteger(identity.width) &&
-			identity.width > 0 &&
-			Number.isInteger(identity.height) &&
-			identity.height > 0
-		)
-	)
+	if (!(
+		Number.isInteger(identity.width) &&
+		identity.width > 0 &&
+		Number.isInteger(identity.height) &&
+		identity.height > 0
+	))
 		return fail('invalid', 'stale-view-identity', ['stale-identity']);
 	if (!nonEmpty(identity.sceneRevision))
 		return fail('invalid', 'stale-scene-revision', ['stale-identity']);
@@ -923,6 +923,7 @@ export function buildCausticPublication(
 		...(candidate.dispersiveReplay ? { dispersiveReplay: candidate.dispersiveReplay } : {}),
 	});
 	const version = hashString(keyInput);
+	const traceField = portableField(field);
 	const trace: CausticTraceInput = {
 		contract: CAUSTIC_TRACE_CONTRACT,
 		publicationVersion: version,
@@ -930,7 +931,7 @@ export function buildCausticPublication(
 		diagnostic,
 		labels: sortedLabels,
 		readback,
-		field,
+		field: traceField,
 		mesh,
 		bindings,
 		reflectance: reflectanceEntries,
@@ -944,7 +945,7 @@ export function buildCausticPublication(
 	};
 	const estimatedBytes = estimateCausticPublicationBytes({
 		readback,
-		field,
+		field: traceField,
 		mesh,
 		bindings,
 		reflectance: reflectanceEntries,
@@ -1028,7 +1029,7 @@ export function buildCausticTraceRuntime(
 	}
 	const provider = createCausticQProvider({
 		readback: trace.readback,
-		field: trace.field,
+		field: restoreField(trace.field),
 		mesh: trace.mesh,
 		bindings: trace.bindings,
 		reflectance,

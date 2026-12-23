@@ -11,6 +11,7 @@
  * persistent `RawMeasureStore`, ownership ledger and capacity timeline across
  * milestone requests and traces only newly declared contiguous prefixes.
  */
+import { fieldValueBytes } from './packed-field';
 import { receiverFaces } from './receiver-links';
 import { ordinaryBaselineResult } from '../diffuse/host';
 import type { DiffuseResult } from '../diffuse/engine';
@@ -314,15 +315,9 @@ function rawStoreMomentBytes(
 	);
 }
 
-function fieldBytes(field: ReconstructedReceiverField): number {
-	let values = 0;
-	for (const id of field.cellIds) {
-		const cell = field.cells[id]!;
-		values += cell.combinedValues.length;
-		for (const source of Object.values(cell.perSource))
-			values += source.valuesBase.length + source.densityBase.length;
-	}
-	return values * 8;
+/** Most a packed field can hold: solved values and densities per source, combined values and areas. */
+function fieldBoundBytes(leaves: number, lanes: number, sources: number): number {
+	return 8 * leaves * (sources * (2 * lanes + 1) + lanes + 1);
 }
 
 function modeledTransferBytes(payload: CausticCandidatePayload): number {
@@ -335,7 +330,7 @@ function modeledTransferBytes(payload: CausticCandidatePayload): number {
 		: 0;
 	return (
 		payload.mesh.estimatedBytes +
-		fieldBytes(payload.field) * 2 +
+		fieldValueBytes(payload.field) * 2 +
 		payload.bindings.length * 512 +
 		patchArrayBytes +
 		payload.readback.combined.patches.exitance.byteLength +
@@ -1170,7 +1165,9 @@ async function runProductionSession(
 						);
 			const preflightCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * preflightLeaves * 8;
 			const preflightFieldBytes =
-				relightMode || kind === 'allocate' ? 0 : preflightLeaves * laneCount * 8 * 2;
+				relightMode || kind === 'allocate'
+					? 0
+					: fieldBoundBytes(preflightLeaves, laneCount, admitted.length);
 			const preflightAuxiliary = preflightReceiverBytes + preflightFieldBytes;
 			const timelinePhases: CapacityTimelinePhase[] = relightMode
 				? [
@@ -1391,7 +1388,9 @@ async function runProductionSession(
 						);
 			const exactCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * leaves.length * 8;
 			const exactFieldBytes =
-				relightMode || kind === 'allocate' ? 0 : leaves.length * laneCount * 8 * 2;
+				relightMode || kind === 'allocate'
+					? 0
+					: fieldBoundBytes(leaves.length, laneCount, admitted.length);
 			const exactAuxiliary = incrementalReceiverBytes + exactFieldBytes;
 			const exactPeak = relightMode
 				? exactAuxiliary
@@ -2403,6 +2402,8 @@ async function runProductionSession(
 					getCommittedCounts: () => live.getCommittedCounts(),
 					deriveReplayMetadata: (sourceId) => live.deriveReplayMetadata(sourceId),
 					readRawMeasure: (request) => live.readRawMeasure(request),
+					readUnlitSupport: (leafId, generation) =>
+						live.readUnlitSupport?.(leafId, generation) ?? null,
 					readDomainIntegral: (request) => live.readDomainIntegral(request),
 				};
 				sliceClock.beginUnit('raw-field');
@@ -2712,7 +2713,8 @@ async function runProductionSession(
 					timelineLease.commit(
 						{
 							gpu: 0,
-							cpu: receiverAccountedBytes + fieldBytes(field) * 2 + (uStoreOutcome?.bytes ?? 0),
+							cpu:
+								receiverAccountedBytes + fieldValueBytes(field) * 2 + (uStoreOutcome?.bytes ?? 0),
 						},
 						'committed-optical',
 					);
@@ -2904,7 +2906,7 @@ async function runProductionSession(
 				receiverAccountedBytes,
 				graphAdjacencyBytes: 48 * receiverFaces(activeMesh).count,
 				cgTemporaryBytes: 11 * leaves.length * 8,
-				fieldBytes: fieldBytes(field) * 2,
+				fieldBytes: fieldValueBytes(field) * 2,
 				rhsResidentBytes,
 				d1RetainedBytes: combined?.work.memory?.retained ?? 0,
 				d1PeakBytes: combined?.work.memory?.peak ?? 0,

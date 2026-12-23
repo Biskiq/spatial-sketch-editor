@@ -674,6 +674,12 @@ export function createMeasureReader(
 		readRawMeasure: (request: RawReadRequest) => readRawMeasureFromContext(ctx, request),
 		readDomainIntegral: (request: DomainIntegralRequest) =>
 			readDomainIntegralFromContext(ctx, request),
+		readUnlitSupport: (leafId: string, expectedPartitionGeneration?: string) => {
+			if (ctx.isReleased()) return null;
+			for (const rep of ctx.data.replicates.values()) if (rep.byLeaf.has(leafId)) return null;
+			const resolved = ctx.domain.resolveLeaf(leafId, expectedPartitionGeneration);
+			return resolved.ok ? { coveredAreaM2: resolved.support.coveredAreaM2 } : null;
+		},
 		...(ctx.orderedPrefix
 			? {
 					getOrderedPrefixSummary,

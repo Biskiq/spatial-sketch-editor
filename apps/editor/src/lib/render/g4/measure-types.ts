@@ -340,6 +340,11 @@ export type RawMeasureReader = {
 	deriveReplayMetadata(sourceId: string): ValidationResult<SerializedReplayMetadata>;
 	readRawMeasure(request: RawReadRequest): ScopedRawReadResult;
 	readDomainIntegral(request: DomainIntegralRequest): ScopedDomainIntegralResult;
+	/** The covered area of a leaf on which no root landed; null for a lit or unknown leaf. */
+	readUnlitSupport?(
+		leafId: string,
+		expectedPartitionGeneration?: string,
+	): { readonly coveredAreaM2: number } | null;
 	/** Ordered-prefix summaries are additive; arbitrary-order readers omit them. */
 	getOrderedPrefixSummary?(sourceId: string, replicateId: string): OrderedPrefixSummary | null;
 	iterateOrderedBlocks?(sourceId: string, replicateId: string): Iterable<OrderedBlockSummary>;
@@ -362,6 +367,7 @@ export type RawMeasureStore = {
 	getCommittedCounts(): CommittedCountsSnapshot;
 	deriveReplayMetadata(sourceId: string): ValidationResult<SerializedReplayMetadata>;
 	readRawMeasure(request: RawReadRequest): ScopedRawReadResult;
+	readUnlitSupport?: RawMeasureReader['readUnlitSupport'];
 	readDomainIntegral(request: DomainIntegralRequest): ScopedDomainIntegralResult;
 	/** Raw replicate sums on the named leaves; null for a retired store or unknown source. */
 	readReplicateLeafSums(sourceId: string, leafIds: readonly string[]): ReplicateLeafSums | null;

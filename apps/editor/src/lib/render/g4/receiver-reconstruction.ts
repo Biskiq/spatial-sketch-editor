@@ -2035,10 +2035,12 @@ export async function readRawReceiverFieldCooperative(
 	let status: 'measured' | 'provisional' = 'measured';
 	let omittedMassBound = 0;
 	const sourceSummaries = new Map<string, RawReceiverFieldSource>();
-	const leafReads = new Map<
-		string,
-		ScopedRawReadResult & { readonly status: 'measured' | 'provisional' }
-	>();
+	type MeasuredRead = ScopedRawReadResult & { readonly status: 'measured' | 'provisional' };
+	const leafReads = new Map<string, MeasuredRead>();
+	// Light lands on few cells. One full read of an unlit leaf checks the request and
+	// gives the zero record of every source; the other unlit leaves share it.
+	let unlitRead: MeasuredRead | null = null;
+	const unlitAreas = new Map<string, number>();
 	for (let li = 0; li < uniqueMeasureLeafIds.length; li++) {
 		if (li > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
 			return {
@@ -2048,6 +2050,11 @@ export async function readRawReceiverFieldCooperative(
 				message: 'Cooperative raw receiver field read cancelled.',
 			};
 		const leafId = uniqueMeasureLeafIds[li]!;
+		const unlit = reader.readUnlitSupport?.(leafId, input.expectedPartitionGeneration) ?? null;
+		if (unlit && unlitRead) {
+			unlitAreas.set(leafId, unlit.coveredAreaM2);
+			continue;
+		}
 		const read = reader.readRawMeasure({
 			support: {
 				kind: 'leaf',
@@ -2096,6 +2103,7 @@ export async function readRawReceiverFieldCooperative(
 		if (read.status === 'provisional') status = 'provisional';
 		omittedMassBound = Math.max(omittedMassBound, read.omittedMassBound);
 		leafReads.set(leafId, read);
+		if (unlit) unlitRead = read;
 		for (const contribution of read.sourceContributions) {
 			const existing = sourceSummaries.get(contribution.sourceId);
 			if (existing) {
@@ -2132,6 +2140,7 @@ export async function readRawReceiverFieldCooperative(
 			message: 'channelSignedness must match the raw field dimension.',
 		};
 	const cells: Record<string, RawReceiverFieldCell> = {};
+	let unlitSources: RawReceiverFieldCell['perSource'] | null = null;
 	for (let ci = 0; ci < leafCells.length; ci++) {
 		if (ci > 0 && ci % 32 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
 			return {
@@ -2141,7 +2150,9 @@ export async function readRawReceiverFieldCooperative(
 				message: 'Cooperative raw receiver field read cancelled.',
 			};
 		const cell = leafCells[ci]!;
-		const read = leafReads.get(cell.measureLeafId)!;
+		const unlitArea = unlitAreas.get(cell.measureLeafId);
+		const read = unlitArea === undefined ? leafReads.get(cell.measureLeafId)! : unlitRead!;
+		const supportAreaM2 = unlitArea ?? read.support.coveredAreaM2;
 		const baseCell = baseCellsById.get(cell.baseCellId);
 		if (!baseCell)
 			return {
@@ -2150,8 +2161,8 @@ export async function readRawReceiverFieldCooperative(
 				reason: 'missing-base-cell',
 				message: `Mesh cell ${cell.cellId} has no base measurement cell ${cell.baseCellId}.`,
 			};
-		const areaTolerance = Math.max(1e-9, 1e-8 * Math.max(1, read.support.coveredAreaM2));
-		if (Math.abs(baseCell.coveredAreaM2 - read.support.coveredAreaM2) > areaTolerance)
+		const areaTolerance = Math.max(1e-9, 1e-8 * Math.max(1, supportAreaM2));
+		if (Math.abs(baseCell.coveredAreaM2 - supportAreaM2) > areaTolerance)
 			return {
 				ok: false,
 				status: 'unsupported',
@@ -2162,8 +2173,9 @@ export async function readRawReceiverFieldCooperative(
 			cell.cellId === baseCell.cellId
 				? 1
 				: cell.coveredAreaM2 / Math.max(baseCell.coveredAreaM2, 1e-30);
+		const shares = read === unlitRead && ratio === 1;
 		const perSource: Record<string, RawReceiverCellSource> = {};
-		for (const contribution of read.sourceContributions) {
+		for (const contribution of shares && unlitSources ? [] : read.sourceContributions) {
 			const roots = contribution.roots;
 			const fluxBase = Object.freeze(
 				contribution.integratedFluxBase.map((value) => value * roots * ratio),
@@ -2180,11 +2192,12 @@ export async function readRawReceiverFieldCooperative(
 				collapsedFraction: ratio < 1 ? 1 : 0,
 			});
 		}
+		if (shares) unlitSources ??= Object.freeze(perSource);
 		cells[cell.cellId] = Object.freeze({
 			cellId: cell.cellId,
 			supportLeafId: cell.measureLeafId,
 			coveredAreaM2: cell.coveredAreaM2,
-			perSource: Object.freeze(perSource),
+			perSource: shares ? unlitSources! : Object.freeze(perSource),
 		});
 	}
 	const sources: Record<string, RawReceiverFieldSource> = {};

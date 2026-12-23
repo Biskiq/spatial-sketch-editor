@@ -7,6 +7,7 @@
  * reference identity, WS5 capacity accounting/eviction/refusal/pinning and
  * cooperative cancellation.
  */
+import { packedFieldOf } from '$lib/render/g4/packed-field';
 import { describe, expect, it } from 'vitest';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import type { Epoch, SurfaceShading } from '$lib/render/optics/types';
@@ -118,7 +119,7 @@ function makeField(
 				roots: 64,
 				gainFactor: options.gainFactor ?? 1,
 				bandwidthRadiusM: 0.25,
-				supportAreaM2: 1,
+				supportAreaM2: Math.PI * 0.25 * 0.25,
 				collapsedFraction: 0,
 				inheritedCountFraction: 0,
 			};
@@ -296,7 +297,7 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		if (!recombined.ok) throw new Error(recombined.reason);
 		const cell = recombined.field.cells.c1!;
 		expect(cell.combinedValues).toEqual([2, 4, 6]);
-		expect(cell.perSource.sun!.valuesBase).toBe(built.field.cells.c1!.perSource.sun!.valuesBase);
+		expect(cell.perSource.sun!.valuesBase).toEqual(built.field.cells.c1!.perSource.sun!.valuesBase);
 		expect(cell.perSource.sun!.gainFactor).toBe(1);
 		expect(recombined.field.sources.sun!.gainFactor).toBe(1);
 		expect(built.field.sources.sun!.totalFluxReconstructed).toEqual([1, 2, 3]);
@@ -536,11 +537,10 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		if (!retained.ok) throw new Error(retained.reason);
 		const entry = retained.entry;
 		expect(entry.residualSources).toEqual([]);
-		// Retained per-source entries are references into the captured field.
-		expect(entry.cellEntriesBySource.sun!.c1).toBe(built.field.cells.c1!.perSource.sun);
-		expect(entry.cellEntriesBySource.moon!.c2!.valuesBase).toBe(
-			built.field.cells.c2!.perSource.moon!.valuesBase,
-		);
+		expect(entry.retained.sources.map((source) => [...source.values])).toEqual([
+			[4, -1, 0.5, 0, 2, -1],
+			[1, 2, -0.25, 0.5, 0, 1],
+		]);
 
 		const gains = { sun: 2, moon: 0.5 };
 		const result = await recombineRetainedField(entry, gains);
@@ -555,13 +555,18 @@ describe('Stage 6b WS4b relightable retention store', () => {
 				(c) => baseSun[c]! * gains.sun + baseMoon[c]! * gains.moon,
 			);
 			expect(approx(recombinedCell.combinedValues)).toEqual(approx(expected));
-			// No base-array copies; gain-1 wrappers are reused too.
-			expect(recombinedCell.perSource.sun!.valuesBase).toBe(baseSun);
-			expect(recombinedCell.perSource.moon!.valuesBase).toBe(baseMoon);
-			expect(recombinedCell.perSource.moon!.densityBase).toBe(baseCell.perSource.moon!.densityBase);
+			expect(recombinedCell.perSource.sun!.valuesBase).toEqual(baseSun);
+			expect(recombinedCell.perSource.moon!.valuesBase).toEqual(baseMoon);
+			expect(recombinedCell.perSource.moon!.densityBase).toEqual(baseCell.perSource.moon!.densityBase);
 			expect(recombinedCell.perSource.moon!.gainFactor).toBe(0.5);
 			expect(recombinedCell.coveredAreaM2).toBe(baseCell.coveredAreaM2);
 		}
+		// The base arrays are shared with the retained entry, not copied.
+		const recombined = packedFieldOf(result.field);
+		if (!recombined.ok) throw new Error(recombined.reason);
+		recombined.packed.sources.forEach((source, k) =>
+			expect(source.values).toBe(entry.retained.sources[k]!.values),
+		);
 		expect(result.field.sources.sun!.gainFactor).toBe(2);
 		expect(result.field.sources.sun!.totalFluxReconstructed).toEqual([16, 16, 16]);
 		expect(result.field.sources.moon!.gainFactor).toBe(0.5);
@@ -574,12 +579,12 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		expect(result.field.cells.c2!.combinedValues[2]).toBeCloseTo(-2 + 0.5, 12);
 		expect(result.minCombinedValue).toBeLessThan(0);
 
-		// Gain 1 reuses original per-source entry object by identity.
+		// Gain 1 reproduces the captured entries.
 		const identity = await recombineRetainedField(entry, { sun: 1, moon: 1 });
 		expect(identity.ok).toBe(true);
 		if (identity.ok) {
-			expect(identity.field.cells.c1!.perSource.sun).toBe(built.field.cells.c1!.perSource.sun);
-			expect(identity.field.cells.c1!.perSource.moon).toBe(built.field.cells.c1!.perSource.moon);
+			expect(identity.field.cells.c1!.perSource.sun).toEqual(built.field.cells.c1!.perSource.sun);
+			expect(identity.field.cells.c1!.perSource.moon).toEqual(built.field.cells.c1!.perSource.moon);
 			expect(identity.field.cells.c1!.combinedValues).toEqual(built.field.cells.c1!.combinedValues);
 		}
 
@@ -588,7 +593,7 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		expect(hidden.ok).toBe(true);
 		if (hidden.ok) {
 			expect(hidden.field.cells.c1!.perSource.sun!.gainFactor).toBe(0);
-			expect(hidden.field.cells.c1!.perSource.sun!.valuesBase).toBe(
+			expect(hidden.field.cells.c1!.perSource.sun!.valuesBase).toEqual(
 				built.field.cells.c1!.perSource.sun!.valuesBase,
 			);
 			expect(approx(hidden.field.cells.c1!.combinedValues)).toEqual([1, 2, -0.25]);
@@ -670,7 +675,7 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		const entry = retained.entry;
 		expect(entry.retainedChannels).toEqual(['sun']);
 		expect(entry.residualSources).toEqual(['moon', 'lamp']);
-		expect(entry.residualValuesByCell).not.toBeNull();
+		expect(entry.residualValues).not.toBeNull();
 		expect(entry.residualSources.join(',')).not.toContain('sun');
 
 		const result = await recombineRetainedField(entry, { sun: 2, moon: 1, lamp: 1 });
@@ -713,7 +718,7 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		});
 		if (!zeroRetained.ok) throw new Error(zeroRetained.reason);
 		expect(zeroRetained.entry.residualSources).toEqual(['moon']);
-		expect(zeroRetained.entry.residualValuesByCell).toBeNull();
+		expect(zeroRetained.entry.residualValues).toBeNull();
 		store.releaseAll();
 	});
 
@@ -1111,9 +1116,8 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		expect(baseShared).toBeGreaterThan(0);
 		expect(baseShared).toBeLessThan(baseFieldBytes);
 
-		// Recombination at gain 1 reuses cell wrappers by identity; gain != 1 allocates
-		// new per-cell ReconstructedCellSource wrappers that are not in retainedGraph,
-		// so sharedFieldBytes strictly decreases and the generation pays 100% of them.
+		// Recombination at any gain shares the retained arrays and allocates only the combined
+		// values, so the generation pays for exactly what the entry does not hold.
 		const recombSame = await recombineRetainedField(entry, { sun: 1, moon: 1, lamp: 1 });
 		const recombScaled = await recombineRetainedField(entry, { sun: 2.5, moon: 1, lamp: 1 });
 		if (!recombSame.ok || !recombScaled.ok) throw new Error('recombine failed');
@@ -1121,8 +1125,16 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		const sharedScaled = store.sharedFieldBytes(entry.id, recombScaled.field);
 		expect(sharedSame).toBeGreaterThan(0);
 		expect(sharedSame).toBeLessThanOrEqual(plainDataAccountedBytes(recombSame.field));
-		expect(sharedScaled).toBeGreaterThan(0);
-		expect(sharedScaled).toBeLessThan(sharedSame);
+		expect(sharedScaled).toBe(sharedSame);
+		for (const [field, shared] of [
+			[recombSame.field, sharedSame],
+			[recombScaled.field, sharedScaled],
+		] as const)
+			expect(shared).toBe(
+				plainDataAccountedBytes(field) +
+					plainDataAccountedBytes(retainedGraph) -
+					(plainDataAccountedBytes([field, retainedGraph]) - pair),
+			);
 		expect(sharedScaled).toBeLessThanOrEqual(plainDataAccountedBytes(recombScaled.field));
 
 		// After eviction, sharedFieldBytes returns 0 so no unowned bytes can be deducted.
