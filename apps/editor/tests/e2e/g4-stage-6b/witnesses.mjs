@@ -1219,6 +1219,9 @@ const ws8ChannelSum = (channels, name) => {
 	const sum = channels?.[name]?.sum;
 	return typeof sum === 'number' && Number.isFinite(sum) ? sum : Number.NaN;
 };
+/** Caustic light a scene's receivers return, whichever channel their finish belongs to. */
+const ws8ReceiverLight = (channels) =>
+	ws8ChannelSum(channels, 'retainedQ') + ws8ChannelSum(channels, 'explicitU');
 
 /** WS8 · spectral-first canonical contract, with qualified light behind dispersive glass. */
 const ws8SpectralFirstPublication = {
@@ -1402,18 +1405,25 @@ const ws8ExplicitUPublication = {
 		});
 		gate('ws8.u.receiver-family', () => {
 			const families = Array.isArray(report().receiverFamilies) ? report().receiverFamilies : [];
-			const entry = families.find((item) => item.materialId === 'finish-ws8-u-receiver');
+			// The report keys materials by drawable, so the gate covers every material: the ceramic
+			// receiver must be present, and whatever is not a pure metal must be exact U.
+			const receivers = families.filter((item) => item.reason !== 'no-diffuse-response');
 			return [
-				entry?.family === 'coupled-dielectric-diffuse' &&
-					entry.class === 'U' &&
-					entry.query === 'coupled-dielectric-diffuse' &&
-					entry.qualified === true &&
-					entry.descriptorValid === true &&
-					// Coupled dielectrics keep exact moments per lit cell; only layered sheen keeps deposits.
-					entry.transport === 'exact-u-moments' &&
-					entry.reason === null &&
-					!labels().includes('receiver-family-withheld:finish-ws8-u-receiver'),
-				`accepted ceramic receiver classifies as a qualified coupled-dielectric-diffuse exact-U family (${JSON.stringify(entry)})`,
+				(obs.info?.entityIds ?? []).includes('exhibit-ws8-u-floor-receiver') &&
+					receivers.length > 0 &&
+					receivers.every(
+						(entry) =>
+							entry.family === 'coupled-dielectric-diffuse' &&
+							entry.class === 'U' &&
+							entry.query === 'coupled-dielectric-diffuse' &&
+							entry.qualified === true &&
+							entry.descriptorValid === true &&
+							// Coupled dielectrics keep exact moments per lit cell; only layered sheen keeps deposits.
+							entry.transport === 'exact-u-moments' &&
+							entry.reason === null,
+					) &&
+					!labels().some((label) => label.startsWith('receiver-family-withheld')),
+				`every diffuse receiver, the accepted ceramic included, is a qualified coupled-dielectric-diffuse exact-U family (${JSON.stringify(receivers)})`,
 			];
 		});
 		gate('ws8.u.store-built', () => {
@@ -1495,7 +1505,7 @@ const ws8ExplicitUPublication = {
 	},
 };
 
-/** WS8 · U-active sky-gain edit forces forward replay and rebuilds explicit U. */
+/** WS8 · A sky-gain edit that arrives as a new revision retraces and rebuilds explicit U. */
 const ws8UGainReplay = {
 	id: 'ws8.u-gain-replay',
 	owner: 'WS8',
@@ -1519,7 +1529,8 @@ const ws8UGainReplay = {
 		gate('ws8.gain.epoch-changed', () => {
 			const j = gainJourney();
 			return [
-				j.epochChanged === true &&
+				j.epochChanged?.stage === true &&
+					j.epochChanged.preview === true &&
 					typeof j.info?.revisionId === 'string' &&
 					j.info.revisionId !== before?.info?.revisionId &&
 					after?.epochKey !== before?.epochKey,
@@ -1548,11 +1559,11 @@ const ws8UGainReplay = {
 			return [
 				relight?.mode === 'traced' &&
 					relight.forwardSkipped === false &&
-					relight.missReason === 'u-receiver-store-required' &&
+					relight.missReason === 'fresh-design' &&
 					relight.outcome !== 'recombined' &&
-					afterLabels().includes('relight-replay') &&
-					afterLabels().includes('relight-replay-u-receiver-store-required'),
-				`U-active gain edit traces forward transport because retained fields carry no exact U events (${JSON.stringify(relight)})`,
+					!afterLabels().includes('relight-reused') &&
+					!afterLabels().includes('u-store-relit'),
+				`a gain edit that arrives as a new project revision designs and traces its own transport (${JSON.stringify(relight)})`,
 			];
 		});
 		gate('ws8.gain.store-rebuilt', () => {
@@ -1746,8 +1757,7 @@ const ws8DispersiveAdmissionReplay = {
 					product.provisionalPixels === 0 &&
 					product.refusedPixels === 0 &&
 					product.dispersivePixels === 0 &&
-					(channels?.retainedQ?.nonzero ?? 0) > 0 &&
-					ws8ChannelSum(channels, 'retainedQ') > 0 &&
+					ws8ReceiverLight(channels) > 0 &&
 					ws8ChannelSum(channels, 'combined') > 0 &&
 					g4Labels.includes('dispersive-eye-suffix-replayed') &&
 					g4Labels.includes('single-dual-projection') &&
@@ -1757,7 +1767,7 @@ const ws8DispersiveAdmissionReplay = {
 					!g4Labels.includes('dispersive-eye-suffix-replay-required') &&
 					!g4Labels.includes('dispersive-eye-suffix-replay-invalid') &&
 					!g4Labels.includes('refused-path'),
-				`replayed eye transport removes boundary pixels and composes a qualified additive G4 product (dispersivePixels=${product.dispersivePixels}, retainedQ=${ws8ChannelSum(channels, 'retainedQ')})`,
+				`replayed eye transport removes boundary pixels and composes a qualified additive G4 product (dispersivePixels=${product.dispersivePixels}, receiver light=${ws8ReceiverLight(channels)})`,
 			];
 		});
 		gate('ws8.replay.medium-edit.invalidates', () => {
@@ -1770,7 +1780,8 @@ const ws8DispersiveAdmissionReplay = {
 			const g0 = beforeGen();
 			const g1 = afterGen();
 			return [
-				j.epochChanged === true &&
+				j.epochChanged?.stage === true &&
+					j.epochChanged.preview === true &&
 					j.replay?.armed === true &&
 					outcome.started === true &&
 					outcome.timedOut === false &&
@@ -1785,7 +1796,8 @@ const ws8DispersiveAdmissionReplay = {
 					r0?.dielectricKey !== r1?.dielectricKey &&
 					r0?.identityKey !== r1?.identityKey &&
 					r0?.replayManifestKey === r1?.replayManifestKey &&
-					g1.replayDigest !== g0.replayDigest &&
+					// The digest names the armed quadrature, which the edit keeps; the identity names the glass.
+					g1.replayDigest === g0.replayDigest &&
 					g1.hasDispersiveReplay === true,
 				`medium edit invalidates the dielectric/replay identity and republishes with the same quadrature manifest (dielectric ${r0?.dielectricKey} -> ${r1?.dielectricKey}, digest ${g0.replayDigest} -> ${g1.replayDigest})`,
 			];
@@ -1810,8 +1822,8 @@ const ws8DispersiveAdmissionReplay = {
 			const g4Labels = Array.isArray(product.labels) ? product.labels : [];
 			const channels = product.channels ?? null;
 			const previousChannels = previous.channels ?? null;
-			const afterRetained = ws8ChannelSum(channels, 'retainedQ');
-			const beforeRetained = ws8ChannelSum(previousChannels, 'retainedQ');
+			const afterLight = ws8ReceiverLight(channels);
+			const beforeLight = ws8ReceiverLight(previousChannels);
 			const afterCombined = ws8ChannelSum(channels, 'combined');
 			const beforeCombined = ws8ChannelSum(previousChannels, 'combined');
 			return [
@@ -1825,10 +1837,9 @@ const ws8DispersiveAdmissionReplay = {
 					product.dispersivePixels === 0 &&
 					channels &&
 					CHANNELS.every((name) => channels[name] && channels[name].nonFinite === 0) &&
-					(channels?.retainedQ?.nonzero ?? 0) > 0 &&
-					afterRetained > 0 &&
-					beforeRetained > 0 &&
-					Math.abs(afterRetained - beforeRetained) > Math.max(1e-9, beforeRetained * 1e-4) &&
+					afterLight > 0 &&
+					beforeLight > 0 &&
+					Math.abs(afterLight - beforeLight) > Math.max(1e-9, beforeLight * 1e-4) &&
 					Number.isFinite(afterCombined) &&
 					Math.abs(afterCombined - beforeCombined) > Math.max(1e-9, Math.abs(beforeCombined) * 1e-5) &&
 					g4Labels.includes('dispersive-eye-suffix-replayed') &&
@@ -1837,7 +1848,7 @@ const ws8DispersiveAdmissionReplay = {
 					!g4Labels.includes('dispersive-eye-suffix-replay-required') &&
 					!g4Labels.includes('dispersive-eye-suffix-replay-invalid') &&
 					!g4Labels.includes('refused-path'),
-				`medium edit changes the replayed G4 radiance while keeping it qualified and boundary-free (retainedQ ${beforeRetained} -> ${afterRetained}, combined ${beforeCombined} -> ${afterCombined})`,
+				`medium edit changes the replayed G4 radiance while keeping it qualified and boundary-free (receiver light ${beforeLight} -> ${afterLight}, combined ${beforeCombined} -> ${afterCombined})`,
 			];
 		});
 	},

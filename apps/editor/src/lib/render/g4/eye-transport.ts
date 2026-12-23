@@ -23,7 +23,7 @@ import type { OpticalHit, QueryResult, SurfaceShading } from '../optics/types';
 import type { OpticalScene } from '../optics/scene';
 import { sampler as createSampler } from '../transport/random';
 import type { Sampler } from '../transport/random';
-import { projection, sampleWavelength, upsample } from '../transport/spectrum';
+import { LAMBDA_PDF, projection, sampleWavelength, upsample } from '../transport/spectrum';
 import { lobes, sampleSurface } from '../transport/surface';
 import { MAX_STACK } from '../transport/vertex';
 import { Band, dot, neg, toLocal, toWorld, type From, type StackEntry } from '../transport/context';
@@ -84,7 +84,9 @@ export type EyeTransportContext = {
  * Opt-in Stage 4c physical dispersive eye-suffix replay data. When supplied at
  * a dispersive interface the stage-4b common-node quadrature replay selects
  * the wavelength and estimator weight, and the contribution is qualified with
- * `dispersive-eye-suffix-replayed` and `single-dual-projection`.
+ * `dispersive-eye-suffix-replayed` and `single-dual-projection`. Each receiver that
+ * kept its spectrum supplies its own light at that wavelength; the payload's field
+ * stands in, once per path, only for a receiver that kept none.
  */
 export type EyeDispersiveReplayInput = {
 	readonly quadrature: DispersiveEyeQuadrature;
@@ -331,7 +333,8 @@ function replayBandContribution(
 	replay: DispersiveEyeSuffixReplay,
 ): { readonly throughput: Rgb; readonly rgb: Rgb } {
 	const w = projection(band.lambda!);
-	const scalar = beta[0] * replay.incoming * replay.suffix * replay.estimatorWeight;
+	// `beta` already carries the quadrature's weight relative to a uniform wavelength.
+	const scalar = (beta[0] * replay.incoming * replay.suffix) / LAMBDA_PDF;
 	return {
 		throughput: [beta[0], beta[1], beta[2]],
 		rgb: [scalar * w[0], scalar * w[1], scalar * w[2]],
@@ -577,7 +580,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		banded: Rgb | null,
 	): void => {
 		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
-		const replayReady = band.lambda !== null && activeReplay !== null;
+		const replayReady = band.lambda !== null && activeReplay !== null && !banded;
 		const zeroRadiance = isZeroRgb(qResult.radiance);
 		let projectionResult: { readonly throughput: Rgb; readonly rgb: Rgb };
 		let boundaryLabels: readonly string[];
@@ -612,7 +615,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				qResult.bounceExitance[2] / Math.PI,
 			]);
 			addRgb(projectionResult.rgb, rgb);
-			boundaryLabels = EYE_BAND_LABELS;
+			boundaryLabels = activeReplay ? EYE_REPLAY_LABELS : EYE_BAND_LABELS;
 		} else {
 			projectionResult = projectBandContribution(band, state.beta, qResult.radiance);
 			boundaryLabels = eyeSpectralBoundaryLabels(band.lambda, false);
@@ -657,9 +660,9 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		banded: readonly Rgb[] | null,
 	): void => {
 		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
-		const replayReady = band.lambda !== null && activeReplay !== null;
 		for (const [index, contribution] of result.contributions.entries()) {
 			const light = banded?.[index];
+			const replayReady = band.lambda !== null && activeReplay !== null && !light;
 			const zeroRadiance = isZeroRgb(contribution.rgb);
 			let projectionResult: { readonly throughput: Rgb; readonly rgb: Rgb };
 			let boundaryLabels: readonly string[];
@@ -687,7 +690,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				}
 			} else if (light) {
 				projectionResult = bandedContribution(state.beta, light);
-				boundaryLabels = EYE_BAND_LABELS;
+				boundaryLabels = activeReplay ? EYE_REPLAY_LABELS : EYE_BAND_LABELS;
 			} else {
 				projectionResult = projectBandContribution(band, state.beta, contribution.rgb);
 				boundaryLabels = eyeSpectralBoundaryLabels(band.lambda, false);
@@ -954,7 +957,11 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					band.lambda =
 						drivenWavelength ?? sampleWavelength(input.rotation ?? 0, input.stratum ?? 0);
 					const spectralBeta = upsample(state.beta, band.lambda);
-					state.beta = [spectralBeta, spectralBeta, spectralBeta];
+					// Every contribution projects as if the wavelength were uniform; the
+					// quadrature's own density is corrected here once, for all of them.
+					const density = activeReplay ? activeReplay.estimatorWeight * LAMBDA_PDF : 1;
+					const weighted = spectralBeta * density;
+					state.beta = [weighted, weighted, weighted];
 					stats.spectral += 1;
 					labels.add('spectral-wavelength-sampled');
 				}

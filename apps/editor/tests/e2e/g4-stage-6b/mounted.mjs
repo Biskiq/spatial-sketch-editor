@@ -2074,9 +2074,10 @@ try {
 				row.ws8MediumEdit = await ws8Observation(page);
 			});
 
-			// Each matte view loads its own source, so it does not depend on which
-			// journeys ran before it.
+			// Each matte view loads its own source and disarms the replay payload, so it
+			// does not depend on which journeys ran before it.
 			const collectMatteView = async (pose, loadOptions) => {
+				await page.evaluate(() => window.g4Control.setDispersiveReplay(null));
 				const startsBefore = await page.evaluate(
 					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
 				);

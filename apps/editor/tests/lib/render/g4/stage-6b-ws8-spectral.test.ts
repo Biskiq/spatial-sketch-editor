@@ -1549,6 +1549,85 @@ describe('WS8 dispersive admission, replay identity and medium invalidation', ()
 	}, 180000);
 });
 
+describe('WS8 dispersive replay over receivers that kept their spectrum', () => {
+	it('samples the wavelength from the quadrature and reads every light from the receiver', async () => {
+		const fixture = await mirrorScene({
+			dielectric: true,
+			dielectricRecipe: CAUCHY_RECIPE,
+			twoSources: true,
+		});
+		// Both sources light the floor through the glass from one side, so their caustics overlap.
+		(fixture.sources.lights[1] as unknown as { direction: Vec3 }).direction = [0.6, 0.8, 0];
+		expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+		const { floorId, runtime } = await produceUProduction(fixture, COUPLED_SHADING, 'spectral-first');
+		expect(runtime.uStore!.table!.spectrum).toBeTruthy();
+		const ctx: EyeTransportContext = {
+			scene: fixture.world.scene,
+			shading: new Map<string, SurfaceShading>(fixture.shading).set(floorId, COUPLED_SHADING),
+			fog: [],
+			medium: null,
+		};
+		// Two unequal nodes, so a missing or repeated density correction cannot cancel.
+		const nodes = [
+			{ nodeKey: 'a', wavelengthNm: 440, integrationWeightNm: 120, selectionProbability: 0.7 },
+			{ nodeKey: 'b', wavelengthNm: 640, integrationWeightNm: 280, selectionProbability: 0.3 },
+		];
+		const domain = { minNm: 380, maxNm: 780 };
+		const replay = {
+			quadrature: {
+				kind: 'dispersive-eye-suffix-quadrature',
+				quadratureId: 'unequal',
+				replayManifestKey: 'replay-unequal',
+				domain,
+				nodes,
+			},
+			incoming: {
+				kind: 'common-node-spectral-field',
+				domain,
+				nodes: nodes.map(({ nodeKey, wavelengthNm }) => ({ nodeKey, wavelengthNm, measure: 1 })),
+			},
+			suffix: {
+				kind: 'common-node-suffix-response',
+				domain,
+				nodes: nodes.map(({ nodeKey, wavelengthNm }) => ({ nodeKey, wavelengthNm, response: 1 })),
+			},
+		} as unknown as EyeDispersiveReplayInput;
+		expect(validateDispersiveEyeReplayInput(replay)).toEqual([]);
+		const node = nodes[1]!;
+		const density = node.integrationWeightNm / node.selectionProbability / 400;
+		let severalLights = 0;
+		for (let i = 0; i < 24; i += 1)
+			for (let j = 0; j < 8; j += 1) {
+				const eye = {
+					ctx,
+					origin: [1.4 + i * 0.03, 1.5, -0.2 + j * 0.05] as Vec3,
+					direction: [-0.6, -0.8, 0] as Vec3,
+					sampler: constantEyeSampler(0.99),
+					pixelOwner: `ws8-replay-${i}-${j}`,
+					rouletteDepth: 1_000,
+					qProvider: runtime.provider,
+					uStore: runtime.uStore!,
+					uPointResolver: runtime.uPointResolver!.resolve,
+					uExpectedIdentity: runtime.uStore!.identity,
+				};
+				// The same wavelength without a payload: `rotation` places the uniform sample on it.
+				const uniform = traceEyePathSample({ ...eye, rotation: (node.wavelengthNm - 380) / 400 });
+				const replayed = traceEyePathSample({ ...eye, dispersiveReplay: replay });
+				if (!uniform.labels.includes('dispersive-eye-suffix-banded')) continue;
+				expect(uniform.qualified).toBe(true);
+				expect(replayed.qualified).toBe(true);
+				expect(replayed.labels).toContain('dispersive-eye-suffix-replayed');
+				expect(replayed.labels).not.toContain('dispersive-eye-suffix-replay-reuse');
+				expect(replayed.contributions).toHaveLength(uniform.contributions.length);
+				const lit = uniform.contributions.filter((entry) => entry.tag.rgb.some((v) => v !== 0));
+				if (lit.length > 1) severalLights += 1;
+				for (let c = 0; c < 3; c += 1)
+					expect(replayed.radiance[c]).toBeCloseTo(uniform.radiance[c]! * density, 10);
+			}
+		expect(severalLights).toBeGreaterThan(0);
+	});
+});
+
 describe('WS8 dispersive replay publication hook', () => {
 	it('carries the replay input through publication and trace runtime unchanged', () => {
 		const fixture = makeQProviderFixture();
