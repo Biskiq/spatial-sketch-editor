@@ -1355,6 +1355,8 @@ exchange wiring and Stage 6a full mode matrix are not pulled in. Base is current
   even with dispersive terms; provisional samples require `diagnosticOptIn` and are refused
   when fatal errors coexist. Non-refused diagnostic composition is allowed only when the
   sole unqualified reason is dispersive and/or opted-in provisional.
+  Since WS8 an eye path behind an admitted dispersive caster reads retained U light in twelve
+  wavelength bands (`dispersive-eye-suffix-banded`, `single-dual-projection`) and qualifies.
 - **Physical publication and binding (I2/I3).** `buildCausticPublication` produces one
   immutable versioned publication with a plain cloneable trace payload, retained terms and
   grading-independent attribution (`gradingIndependent: true`). `createCausticPublicationBinding`

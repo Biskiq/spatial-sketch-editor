@@ -1,8 +1,7 @@
-# WS8 canonical spectral basis and response contract (handoff to WS6)
+# WS8 canonical spectral basis and response contract
 
-**Status:** committed contract, authoritative for WS6-correct and the production G4 pipeline.
-Current WS6 seam ports and dependency status are recorded in
-`docs/qa/g4-stage-6b/ws8-evidence.md` ("WS6 seam coordination").
+**Status:** authoritative for the production G4 pipeline. Measurements are in
+[the WS8 evidence record](../../qa/g4-stage-6b/ws8-evidence.md).
 **Module:** `apps/editor/src/lib/render/g4/spectral-contract.ts`
 **Tests:** `apps/editor/tests/lib/render/g4/spectral-contract.test.ts`
 **Contract version:** `g4-spectral-contract/v1` (`SPECTRAL_CONTRACT_VERSION`)
@@ -113,14 +112,17 @@ The production producer uses `DEFAULT_SPECTRAL_BASIS` and
 legacy linear-RGB three-channel basis with `'rgb-control'` labels and is not a
 fallback architecture.
 
-- Production receiver families live in `receiver-families.ts`
-  (`lambert-uncoupled` Q, `coupled-dielectric-diffuse` U, `charlie-sheen-layered` U).
-  Descriptors validate for all three. Production transport wires Lambert Q and both
-  accepted U families: closed-root forward deposits build a validated U event store
-  (`production-u-store.ts`), which flows through publication, resident generation/runtime
-  and eye transport using the accepted Stage 4c exact response evaluator. Metallic U stays
-  withheld (`metallic-u-receiver-response-unsupported`); other non-conforming shadings stay
-  explicitly `receiver-family-withheld`.
+- Production receiver families live in `receiver-families.ts`: `lambert-uncoupled` (Q),
+  `coupled-dielectric-diffuse` and `charlie-sheen-layered` (U). The diffuse part of a partial metal
+  is scaled by `(1 − metalness)` once; a pure metal receives nothing. Other shadings are reported as
+  `receiver-family-withheld`.
+- A spectral deposit carries eight coupled nodes. Coupled U receivers keep one signed moment, its
+  power and its covariance per lit cell and source; cloth keeps its deposits
+  (`production-u-store.ts`, `u-receiver-table.ts`). Rows are bids against the shared memory ledger.
+  A refusal withholds all U light as `u-store-capacity` and leaves Q light as it was.
+- With an admitted dispersive caster the table also keeps twelve wavelength bands, read by eye paths
+  that carry one wavelength.
+- A gain edit relights the retained table. A medium, caster, material or geometry change replays it.
 - WS2 navigation consumes signed spectral-first field/readback values by projecting each
   triple once to nonnegative E2 display RGB with labels
   `linear-spectral-first` / `display-projection-e2`; RGB control keeps the existing
