@@ -5,6 +5,7 @@
  * block, zeros included. The block never enters the estimate.
  */
 import type { ReceiverMesh } from './receiver-coverage';
+import { WS6_BROAD_RADIUS_SCALE, ws6RetainedNoise } from './receiver-bandwidth';
 import { drainSteps, sortedSteps } from '../optics/cooperative';
 
 import type { Ws6ValidationRegionSummary, Ws6ValidationVarianceSummary } from './ws6-adaptive-mesh';
@@ -27,6 +28,8 @@ export type Ws6ValidationAllocationSource = {
 	readonly sourceId: string;
 	/** Validation mean work per root. */
 	readonly meanWork: number;
+	/** Reconstructed over the wider radius of `WS6_BROAD_RADIUS_SCALE`. */
+	readonly broad?: boolean;
 	/** Admitted casters without an analytic exclusion for this source. */
 	readonly requiredCasters: readonly string[];
 	/** Downstream root sums per caster per validation replicate (positive roots only). */
@@ -44,11 +47,10 @@ const ZERO: Ws6ValidationVarianceSummary = {
 };
 
 /**
- * Relative RMS noise of the raw cell densities at which more roots stop paying.
- * Reconstruction removes about two thirds of it on the control scenes, so the
- * published field is then within roughly 5% RMS at 6 cm.
+ * Relative RMS noise of the reconstructed field at which more roots stop paying. How much of the
+ * raw noise reconstruction leaves depends on the radius, so it is predicted per source.
  */
-export const WS6_FIELD_NOISE_TARGET = 0.15;
+export const WS6_FIELD_NOISE_TARGET = 0.05;
 
 type Ws6FieldTargetInput = {
 	readonly sources: readonly {
@@ -56,6 +58,7 @@ type Ws6FieldTargetInput = {
 		readonly meanWork: number;
 		/** Squared field error of one root, integrated over the receivers. */
 		readonly rootNoise: number;
+		readonly broad?: boolean;
 	}[];
 	/** Squared field value integrated over the receivers. */
 	readonly signal: number;
@@ -86,11 +89,14 @@ function fieldRoots(
 	const roots = input.sources.map(() => WS6_BASE_ROOTS as number);
 	const allowed = WS6_FIELD_NOISE_TARGET ** 2 * Math.max(0, input.signal);
 	for (;;) {
+		// Every source is smoothed by the radius of the smallest count.
+		const fewest = Math.min(...roots);
+		const retained = [ws6RetainedNoise(fewest), ws6RetainedNoise(fewest, WS6_BROAD_RADIUS_SCALE)];
 		let noise = 0;
 		let best = -1;
 		let bestRate = 0;
 		input.sources.forEach((source, index) => {
-			const current = source.rootNoise / roots[index]!;
+			const current = (source.rootNoise * retained[source.broad ? 1 : 0]!) / roots[index]!;
 			noise += current;
 			if (roots[index]! * 2 > maxRootsPerSource) return;
 			const rate = current / (roots[index]! * source.meanWork);
@@ -376,6 +382,7 @@ export function* ws6ValidationAllocationSteps(
 				sourceId: source.sourceId,
 				meanWork: source.meanWork,
 				rootNoise: rootNoise.get(source.sourceId)!,
+				broad: source.broad === true,
 			})),
 			signal,
 			maxRootsPerSource: input.maxRootsPerSource,

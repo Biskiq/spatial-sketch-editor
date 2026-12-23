@@ -249,13 +249,16 @@ split subtree iff Σ(removed − doubt − added − 3·price) > 0     (pruned b
 ## 4–5 · Production allocation and stopping
 
 Each source takes the larger of a field count and a regional count, up to the budget ceiling.
-The field count keeps predicted raw noise, integrated over the receivers, at or below 0.15 of
-the field (`WS6_FIELD_NOISE_TARGET`). Reconstruction removes about two thirds of it on
-the control scenes. Every source starts at 32,768 roots. The source that removes the most
+The field count keeps the predicted noise of the reconstructed field, integrated over the
+receivers, at or below 0.05 of the field (`WS6_FIELD_NOISE_TARGET`). WS8 restated this from 0.15 of
+the raw densities, which assumed that reconstruction removes two thirds of the noise. At the
+production root counts and radius it removes about a tenth, so `ws6RetainedNoise` now predicts the
+share kept, ρ, for each source. It assumes equal cells away from edges. Every source starts at 32,768 roots. The source that removes the most
 squared error per unit of traced work doubles until the target or the ceiling is met.
 
 ```text
-noise = Σ_i rootNoise_i / N_i ≤ 0.15² · signal
+noise = Σ_i ρ_i · rootNoise_i / N_i ≤ 0.05² · signal
+ρ_i = mean over grid waves of (1 + r²/(32 h²) · λ)⁻⁸,  r/h = (1 + min N/1000)^(−1/6), times 4 for the sky
 N_i ∈ 32768 · 2^e, N_i ≤ budget ceiling (131,072 in the default budget)
 ```
 

@@ -1,4 +1,6 @@
 /** WS6-correct production adaptive transport mesh selection and replay. */
+import { ws6RetainedNoise } from '$lib/render/g4/receiver-bandwidth';
+import { createWs6NeumannOperator } from '$lib/render/g4/ws6-reconstruction';
 import { describe, expect, it } from 'vitest';
 import { createReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import {
@@ -244,6 +246,36 @@ describe('WS6 adaptive transport mesh selection', () => {
 		expect(smallest.cellId.startsWith('base:q0')).toBe(true);
 	});
 
+	it('predicts how much noise the reconstruction of equal cells leaves', () => {
+		const n = 24;
+		const cells = Array.from({ length: n * n }, (_, i) => ({
+			cellId: String(i).padStart(4, '0'),
+			areaM2: 1,
+			nominalSideM: 1,
+		}));
+		const face = (a: number, b: number) => ({
+			cellA: cells[a]!.cellId,
+			cellB: cells[b]!.cellId,
+			sharedEdgeLengthM: 1,
+			centerToFaceA: 0.5,
+			centerToFaceB: 0.5,
+		});
+		const subfaces = cells.flatMap((_, k) => [
+			...(k + n < n * n ? [face(k, k + n)] : []),
+			...((k + 1) % n > 0 ? [face(k, k + 1)] : []),
+		]);
+		for (const minimumCumulativeRoots of [100, 32_768, 131_072]) {
+			const built = createWs6NeumannOperator({ cells, subfaces, minimumCumulativeRoots });
+			if (!built.ok) throw new Error(built.reason);
+			// Unit white noise keeps the squared length of the operator's row.
+			const middle = (n * n) / 2 + n / 2;
+			const row = built.operator.apply(cells.map((_, i) => (i === middle ? 1 : 0))).values;
+			const kept = row.reduce((sum, value) => sum + value * value, 0);
+			expect(ws6RetainedNoise(minimumCumulativeRoots)).toBeCloseTo(kept, 3);
+		}
+		expect(ws6RetainedNoise(131_072)).toBeCloseTo(0.83, 1);
+	});
+
 	it('doubles the noisiest source until the field target or the budget', () => {
 		const source = (sourceId: string, rootNoise: number, meanWork = 1) => ({
 			sourceId,
@@ -252,15 +284,22 @@ describe('WS6 adaptive transport mesh selection', () => {
 		});
 		const target = (rootNoise: number, maxRootsPerSource = 131_072) =>
 			ws6FieldTargets({ sources: [source('sun', rootNoise)], signal: 1, maxRootsPerSource }).sun;
-		const allowed = WS6_FIELD_NOISE_TARGET ** 2;
+		// Raw noise that the reconstruction of `roots` brings to the target.
+		const allowed = (roots: number, scale = 1) =>
+			(WS6_FIELD_NOISE_TARGET ** 2 / ws6RetainedNoise(roots, scale)) * roots;
 		expect(target(0)).toBe(32_768);
-		expect(target(allowed * 32_768)).toBe(32_768);
-		expect(target(allowed * 32_769)).toBe(65_536);
-		expect(target(allowed * 131_072)).toBe(131_072);
+		expect(target(allowed(32_768) * 0.999)).toBe(32_768);
+		expect(target(allowed(32_768) * 1.001)).toBe(65_536);
+		expect(target(allowed(131_072) * 0.999)).toBe(131_072);
 		// Past the budget the need is reported, not rounded down to the cap.
-		expect(target(allowed * 200_000)).toBe(262_144);
+		expect(target(allowed(131_072) * 1.5)).toBe(262_144);
+		// A wide radius removes most of the noise, so the same source needs fewer roots.
+		const broad = { ...source('sky', allowed(131_072) * 0.999), broad: true };
+		expect(
+			ws6FieldTargets({ sources: [broad], signal: 1, maxRootsPerSource: 131_072 }).sky,
+		).toBe(32_768);
 		const pair = ws6FieldTargets({
-			sources: [source('noisy', allowed * 60_000), source('quiet', allowed * 100)],
+			sources: [source('noisy', allowed(32_768) * 1.5), source('quiet', allowed(32_768) / 300)],
 			signal: 1,
 			maxRootsPerSource: 131_072,
 		});

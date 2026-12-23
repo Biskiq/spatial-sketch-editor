@@ -746,6 +746,26 @@ export function ws6BandwidthDecayFactor(minimumCumulativeRoots: number): number 
 	return Math.pow(1 + minimumCumulativeRoots / 1000, -1 / 6);
 }
 
+/**
+ * The sky fills a hemisphere, so what it lights has no edge as sharp as a lamp's or the sun's.
+ * It is reconstructed over a radius this many times wider. Measured on the exhibition against
+ * independent samples: 2 leaves more noise, 8 blurs the light beside a window.
+ */
+export const WS6_BROAD_RADIUS_SCALE = 4;
+
+/**
+ * Share of the squared noise of raw cell densities that `ws6-neumann-1` leaves, for equal cells
+ * away from edges. Its four steps damp a wave of the grid by (1 + r²/(32 h²) · λ)^-4 each way,
+ * and r/h depends on the root count alone.
+ */
+export function ws6RetainedNoise(minimumCumulativeRoots: number, radiusScale = 1): number {
+	const c = (radiusScale * ws6BandwidthDecayFactor(minimumCumulativeRoots)) ** 2 / 32;
+	const waves = Array.from({ length: 32 }, (_, i) => 4 * Math.sin((Math.PI * (i + 0.5)) / 64) ** 2);
+	let sum = 0;
+	for (const x of waves) for (const y of waves) sum += (1 + c * (x + y)) ** -8;
+	return sum / waves.length ** 2;
+}
+
 export function computeWs6BandwidthRadii(input: Ws6BandwidthInput): Ws6BandwidthResult {
 	return drainSteps(ws6BandwidthRadiiSteps(input));
 }

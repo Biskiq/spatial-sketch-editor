@@ -23,8 +23,8 @@ import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contrac
 
 /** Independent batches a variance can be measured from. */
 export const GATHER_BATCHES = 8;
-/** Cells between two pauses. */
-const CELL_STEP = 32;
+/** Samples between two pauses, about 3 ms. */
+const SAMPLE_STEP = 32;
 
 export type GatheredField = {
 	/** Samples every cell has taken. */
@@ -94,13 +94,18 @@ export function createGatheredLight(input: {
 			const entry = held.get(sourceId)!;
 			const { source, sums, batchFlux, batchSamples } = entry;
 			const visit = entry.visits++;
+			let sinceYield = SAMPLE_STEP;
 			for (let i = 0; i < leaves.length; i++) {
-				if (i % CELL_STEP === 0) yield undefined;
 				const leaf = leaves[i]!;
 				const binding = bindingByPatch.get(leafPatchKeyOf(input.leafPatchKeys, leaf) ?? '');
 				if (!binding) continue;
 				const cell = prepareGatherCell(leaf, binding);
 				for (let b = 0; b < batches; b++) {
+					if (sinceYield >= SAMPLE_STEP) {
+						sinceYield = 0;
+						yield undefined;
+					}
+					sinceYield += samples;
 					const random = gatherStream(input.seed, i, entry.index * GATHER_BATCHES + b, visit);
 					gatherCell(
 						input.ctx,

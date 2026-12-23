@@ -30,6 +30,7 @@
  * The result is plain data for the main-thread publication binding. Nothing
  * here owns a second solver, scheduler or worker.
  */
+import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { Ws6TerminalReport } from './ws6-terminal-checks';
 import { runDirectCausticProduction } from './ws6-caustic-continuation';
 import type { DiffuseJob } from '../diffuse/host';
@@ -1127,13 +1128,6 @@ export type Ws6FieldResult =
 			readonly message: string;
 			readonly label: string;
 	  };
-
-/**
- * The sky fills a hemisphere, so what it lights has no edge as sharp as a lamp's or the sun's.
- * It is reconstructed over a radius this many times wider. Measured on the exhibition against
- * independent samples: 2 leaves more noise, 8 blurs the light beside a window.
- */
-export const WS6_BROAD_RADIUS_SCALE = 4;
 
 /** One operator per source: every moment of that source's light is reconstructed with it. */
 export type Ws6FieldOperators = {

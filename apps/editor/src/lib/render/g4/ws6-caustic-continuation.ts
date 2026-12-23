@@ -1894,7 +1894,7 @@ async function runProductionSession(
 						if (chartKey !== undefined) litChartKeys.add(chartKey);
 					}
 					streams.push(pilot.stream);
-					allocationSources.push(pilot.allocation);
+					allocationSources.push({ ...pilot.allocation, broad: source.kind === 'sky' });
 				}
 				sliceClock.beginUnit('ws6-partition-select');
 				const selectionRun = await runWs6MeshSteps(

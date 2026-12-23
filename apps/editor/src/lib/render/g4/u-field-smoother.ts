@@ -5,10 +5,11 @@
  * with one condition: neighbours must share a response, because a moment already holds the
  * response of its own cell. Where a chart joins two responses the edge between them is closed.
  */
+import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { UFieldSmoother } from './production-u-store';
 import type { ReceiverMesh } from './receiver-coverage';
 import { receiverFaces } from './receiver-links';
-import { WS6_BROAD_RADIUS_SCALE, ws6OperatorOf, type Ws6FieldOperators } from './caustic-producer';
+import { ws6OperatorOf, type Ws6FieldOperators } from './caustic-producer';
 import {
 	ws6NeumannOperatorFromMeshSteps,
 	type Ws6NeumannOperatorResult,
