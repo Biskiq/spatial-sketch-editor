@@ -7,6 +7,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { produceCaustic, type CausticOutcome } from '$lib/render/g4/caustic-producer';
+import { momentEntryBytes } from '$lib/render/g4/forward-executor';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { mirrorScene } from '../stage-6a-fixtures';
 
 type Fixture = Awaited<ReturnType<typeof mirrorScene>>;
@@ -55,12 +57,67 @@ describe('WS6-correct production producer wiring', () => {
 		expect(report.patchRelativeL1).toBeUndefined();
 		expect(outcome.candidate.field.effectiveMethodBySource.sun).toBe('ws6-neumann-1');
 		expect(outcome.candidate.field.diagnostics.operatorFallbackSources).toEqual([]);
+		// One entry per lit leaf and domain in each of two replicates; unlit leaves cost nothing.
 		const leaves = outcome.candidate.mesh.cells.filter((cell) => cell.isLeaf);
 		const domains = new Set(leaves.map((cell) => cell.domainKey)).size;
+		const lit = Object.values(outcome.candidate.field.cells).filter((cell) =>
+			cell.perSource.sun!.densityBase.some((value) => value !== 0),
+		).length;
 		const d = outcome.candidate.field.dimension;
-		expect(outcome.report.memory!.storeMomentBytes).toBe(
-			8 * (leaves.length + domains) * (d + (d * (d + 1)) / 2) * 2 * 1,
-		);
+		const entries =
+			outcome.report.memory!.storeMomentBytes / ((d + (d * (d + 1)) / 2) * 8 + 160);
+		expect(lit).toBeGreaterThan(0);
+		expect(lit).toBeLessThan(leaves.length);
+		expect(entries).toBeGreaterThan(lit);
+		expect(entries).toBeLessThanOrEqual(2 * (lit + domains));
+	}, 60_000);
+
+	it('charges statistics as cells light up and stops when they no longer fit', async () => {
+		const fixture = await settled();
+		// A block reaches 256 * 15 of the cells, so a few lit entries need a second step.
+		const budget = {
+			replicates: 2,
+			rootsPerReplicate: 2048,
+			cellSizeM: 0.05,
+			maxBounces: 14,
+			maxLeaves: 32_768,
+		};
+		const trace = async (fillAfterFirstSlice: boolean) => {
+			const capacity = createOpticalCapacity({ gpu: 0, cpu: 512 * 1024 * 1024 });
+			const charged: number[] = [];
+			const outcome = await produceCaustic(
+				fixture.world.scene,
+				fixture.host,
+				2,
+				fixture.epoch(),
+				fixture.causticJob(budget),
+				() => false,
+				{
+					capacity,
+					onSlice: () => {
+						const { used, limits } = capacity.stats();
+						charged.push(used.cpu);
+						if (fillAfterFirstSlice && charged.length === 1)
+							capacity.require('test-fill', { gpu: 0, cpu: limits.cpu - used.cpu }, 'pinned-structural');
+					},
+				},
+			);
+			return { outcome, charged };
+		};
+		const free = await trace(false);
+		expect(free.outcome.status).toBe('published');
+		if (free.outcome.status !== 'published') return;
+		expect(free.outcome.candidate.mesh.leafCount).toBeGreaterThan(256 * 15);
+		const steps = free.charged.slice(1).map((bytes, i) => bytes - free.charged[i]!);
+		expect(steps.filter((step) => step !== 0)).toEqual([4096 * momentEntryBytes(3)]);
+
+		const full = await trace(true);
+		expect(full.outcome).toMatchObject({
+			status: 'withheld',
+			reason: 'capacity-admission-refused',
+		});
+		expect(full.charged.length).toBeGreaterThan(0);
+		expect(full.charged.length).toBeLessThan(free.charged.length);
 	}, 60_000);
 
 	it('skips the validation pilot on an 8 × 512 first-light run', async () => {

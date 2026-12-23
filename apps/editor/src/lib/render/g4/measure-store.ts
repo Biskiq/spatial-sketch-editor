@@ -1205,6 +1205,8 @@ export function getRegisteredStoreMemoryCounts(
 	readonly priorOrderedBlocks: number;
 	readonly priorFrontierOrdinal: number;
 	readonly priorTerminalCount: number;
+	/** Leaves and domains with moments, summed over all replicates. */
+	readonly momentEntries: number;
 } | null {
 	const rt = REGISTERED_STORES.get(store);
 	if (!rt) return null;
@@ -1212,7 +1214,9 @@ export function getRegisteredStoreMemoryCounts(
 	const existingRep = rt.replicates.get(repKey);
 	let priorTotalStoreRoots = 0;
 	let priorOrderedBlocks = 0;
+	let momentEntries = 0;
 	for (const rep of rt.replicates.values()) {
+		momentEntries += rep.byLeaf.size + rep.byDomain.size;
 		priorTotalStoreRoots += rep.roots;
 		if (rt.orderedPrefix) priorOrderedBlocks += rep.ordered?.blockCount ?? rep.intervals.length;
 	}
@@ -1229,6 +1233,7 @@ export function getRegisteredStoreMemoryCounts(
 		priorOrderedBlocks,
 		priorFrontierOrdinal: existingRep?.ordered?.nextOrdinal ?? 0,
 		priorTerminalCount: existingRep?.ordered?.terminalCount ?? meta?.terminalCount ?? 0,
+		momentEntries,
 	};
 }
 

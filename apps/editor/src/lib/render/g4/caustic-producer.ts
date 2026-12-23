@@ -175,12 +175,7 @@ export type CausticMemoryReport = {
 	/** Ownership ledger peaks over the update (accounted). */
 	readonly ledgerPeakLiveCpuBytes: number;
 	readonly ledgerPeakReservedCpuBytes: number;
-	/**
-	 * Store moment bytes for the active layout: spectral-first uses the packed
-	 * raw moment/covariance sizing for dimension D (spectralStorageSizing);
-	 * RGB control uses leaves × replicates × sources × 2 × 3 × 8. Derived from
-	 * counts; the ledger peak above is the charged figure.
-	 */
+	/** Store statistics at reconstruction: one entry per lit leaf and domain of each replicate. */
 	readonly storeMomentBytes: number;
 	/** Receiver leaves and face links (accounted from array lengths). */
 	readonly receiverLeaves: number;

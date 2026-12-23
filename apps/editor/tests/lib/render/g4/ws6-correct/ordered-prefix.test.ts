@@ -13,6 +13,7 @@ import { G4ContractError } from '$lib/render/g4/contract';
 import {
 	computeConservativeForwardRangeBytes,
 	computeConservativeOrderedPrefixRangeBytes,
+	momentEntryBytes,
 	computeForwardRangeMemoryBoundsForStore,
 } from '$lib/render/g4/forward-executor';
 import {
@@ -1306,6 +1307,27 @@ describe('WS6-correct Slice 1 · ordered-prefix accumulation (K1)', () => {
 		sealed.release();
 	});
 
+	it('bounds moments by lit entries, whatever the leaf count', () => {
+		const bound = (leafCount: number, momentEntries: number, count = 256) =>
+			computeConservativeOrderedPrefixRangeBytes({
+				count,
+				maxBounces: 12,
+				basisDimension: 3,
+				leafCount,
+				domainCount: 100,
+				priorReplicateRoots: 256,
+				priorReplicateCount: 48,
+				momentEntries,
+			}).minRetainedCpuBytes;
+		// 256 roots reach at most 256 * 13 leaves, so more leaves cost nothing.
+		expect(bound(1_000_000, 500)).toBe(bound(10_000, 500));
+		expect(bound(10_000, 501) - bound(10_000, 500)).toBe(momentEntryBytes(3));
+		expect(bound(1_000_000, 500, 1)).toBeLessThan(bound(1_000_000, 500));
+		// It never exceeds a store in which every leaf of every replicate is lit.
+		const dense = 48 * (50 + 100) * momentEntryBytes(3);
+		expect(bound(50, 48 * 150)).toBeLessThan(dense + 48 * 1024);
+	});
+
 	it('uses the compact retained bound only for ordered-prefix stores and reports O(1) frontier metadata', () => {
 		const snapshot = makeSnapshot();
 		const domain = makeWorkedExampleDomain(snapshot);
@@ -1374,7 +1396,12 @@ describe('WS6-correct Slice 1 · ordered-prefix accumulation (K1)', () => {
 			priorOrderedBlocks: 1,
 			priorFrontierOrdinal: 256,
 			priorTerminalCount: 512,
+			momentEntries: expect.any(Number),
 		});
+		const { momentEntries } = oCounts!;
+		const entryLimit = domain.listLeafIds().length + domain.listDomainKeys().length;
+		expect(momentEntries).toBeGreaterThan(0);
+		expect(momentEntries).toBeLessThanOrEqual(entryLimit);
 		expect(oCounts?.priorOrderedBlocks).toBe(1);
 		const directCompact = computeConservativeOrderedPrefixRangeBytes({
 			count: 256,
@@ -1388,6 +1415,7 @@ describe('WS6-correct Slice 1 · ordered-prefix accumulation (K1)', () => {
 			priorReplicateCount: 1,
 			isNewReplicate: false,
 			priorOrderedBlocks: 1,
+			momentEntries,
 		});
 		expect(oBounds).toEqual(directCompact);
 		const directGeneral = computeConservativeForwardRangeBytes({

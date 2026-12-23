@@ -6,6 +6,7 @@
  * Stage 4c receiver families, dispersive replay publication hook, and the
  * spectral versus RGB resource/performance measurement on the mirror fixture.
  */
+import { momentEntryBytes } from '$lib/render/g4/forward-executor';
 import { describe, expect, it } from 'vitest';
 import { BoxGeometry, Mesh, PerspectiveCamera, type Object3D } from 'three';
 import { createTraceHost } from '$lib/render/transport/host';
@@ -288,8 +289,11 @@ describe('WS8 production spectral-first pipeline', () => {
 			},
 		};
 		console.log('WS8_SPECTRAL_MEASUREMENT ' + JSON.stringify(measurement));
-		// Both layouts keep three lanes with their full covariance.
-		expect(sp.report.memory!.storeMomentBytes).toBe(rc.report.memory!.storeMomentBytes);
+		// Both layouts keep three lanes with their full covariance for each lit entry.
+		for (const { report } of [sp, rc]) {
+			expect(report.memory!.storeMomentBytes).toBeGreaterThan(0);
+			expect(report.memory!.storeMomentBytes % momentEntryBytes(3)).toBe(0);
+		}
 		expect(sp.report.memory!.ledgerPeakLiveCpuBytes).toBeGreaterThan(0);
 		expect(rc.report.memory!.ledgerPeakLiveCpuBytes).toBeGreaterThan(0);
 		expect(Number.isFinite(spectral.elapsedMs)).toBe(true);

@@ -57,6 +57,8 @@ import { computeOpticalSceneAperture } from './forward-aperture';
 import {
 	computeForwardRangeMemoryBoundsForStore,
 	executeForwardRangeCooperative,
+	momentEntryBytes,
+	touchedMomentEntries,
 } from './forward-executor';
 import {
 	admitForwardSurfaceResolver,
@@ -70,7 +72,7 @@ import {
 	type ForwardRootTraceResult,
 } from './forward-surface-address';
 import { traceForwardRoot, validateForwardProducerBinding } from './forward-transport';
-import { createRawMeasureStore } from './measure-store';
+import { createRawMeasureStore, getRegisteredStoreMemoryCounts } from './measure-store';
 import type { OrderedReplayBlockInput, RawMeasureReader, RawMeasureStore } from './measure-types';
 import { ORDERED_PREFIX_BLOCK_SIZE } from './ordered-prefix';
 import { createOwnershipLedger } from './ownership';
@@ -189,6 +191,8 @@ import { relightUReceiverStore } from './u-receiver';
 const PILOT_OBSERVATION_BYTES = 192;
 /** Pilot observations are charged in chunks of this many, before they grow. */
 const PILOT_OBSERVATION_CHUNK = 8192;
+/** Store statistics are charged in steps of this many lit entries, before a block can add them. */
+const STATISTICS_CHUNK = 4096;
 
 /** Edge of the fixed world-aligned display footprints used by allocation. */
 export const WS6_DISPLAY_FOOTPRINT_M = 0.25;
@@ -293,25 +297,6 @@ function rangesKey(ranges: readonly Ws6MilestoneRange[]): string {
 			.sort((a, b) =>
 				a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1] || a[2] - b[2] || a[3] - b[3],
 			),
-	);
-}
-
-/**
- * Per-source/replicate raw moment bytes from the WS6 execution layout:
- * 8(L + domains)(D + D(D+1)/2). D is the registered basis dimension.
- */
-function rawStoreMomentBytes(
-	leaves: number,
-	domains: number,
-	replicates: number,
-	sources: number,
-	dimension: number,
-): number {
-	const d = Math.max(1, Math.floor(dimension));
-	const perSourceReplicate =
-		8 * (Math.max(1, leaves) + Math.max(1, domains)) * (d + (d * (d + 1)) / 2);
-	return (
-		perSourceReplicate * Math.max(0, Math.floor(replicates)) * Math.max(0, Math.floor(sources))
 	);
 }
 
@@ -626,6 +611,8 @@ async function runProductionSession(
 	let uStoreOutcome: ProductionUStoreOutcome | null = null;
 	/** Charges the U rows to this session's lease as they grow. */
 	let reserveU: ((bytes: number) => boolean) | null = null;
+	/** Charge the store for this many lit entries; false when they do not fit. */
+	let reserveStatistics: ((entries: number) => boolean) | null = null;
 	let dispersiveReplayReport: CausticDispersiveReplayReport = {
 		required: false,
 		admitted: false,
@@ -1151,18 +1138,13 @@ async function runProductionSession(
 			const preflightReceiverBytes = cached
 				? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
 				: preflightLeaves * 768;
-			// Allocation keeps no measure store; its first growth step is a pilot chunk.
+			// Statistics grow with the cells that receive light, so only the first step is known.
+			// Allocation keeps no measure store; its first step is a pilot chunk.
 			const preflightStoreBytes = relightMode
 				? 0
 				: kind === 'allocate'
 					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
-					: rawStoreMomentBytes(
-							preflightLeaves,
-							preflightLeaves,
-							budget.replicates,
-							admitted.length,
-							laneCount,
-						);
+					: STATISTICS_CHUNK * momentEntryBytes(laneCount);
 			const preflightCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * preflightLeaves * 8;
 			const preflightFieldBytes =
 				relightMode || kind === 'allocate'
@@ -1374,18 +1356,11 @@ async function runProductionSession(
 				0,
 				receiverAccountedBytes - geometryCache.chargedBytes(),
 			);
-			const exactDomainCount = new Set(leaves.map((cell) => cell.domainKey)).size;
 			const exactStoreBytes = relightMode
 				? 0
 				: kind === 'allocate'
 					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
-					: rawStoreMomentBytes(
-							leaves.length,
-							exactDomainCount,
-							budget.replicates,
-							admitted.length,
-							laneCount,
-						);
+					: STATISTICS_CHUNK * momentEntryBytes(laneCount);
 			const exactCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * leaves.length * 8;
 			const exactFieldBytes =
 				relightMode || kind === 'allocate'
@@ -1398,7 +1373,8 @@ async function runProductionSession(
 					? incrementalReceiverBytes + exactStoreBytes
 					: incrementalReceiverBytes + exactStoreBytes + exactCgScratch + exactFieldBytes;
 			const exactForward = incrementalReceiverBytes + exactStoreBytes;
-			const phaseTable = (u: number) =>
+			/** `u`: rows of the U table. `grown`: statistics beyond the first step. */
+			const phaseTable = (u: number, grown: number) =>
 				relightMode
 					? [
 							{ name: 'relight', bytes: { gpu: 0, cpu: exactAuxiliary } },
@@ -1409,14 +1385,14 @@ async function runProductionSession(
 					: kind === 'allocate'
 						? [{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } }]
 						: [
-								{ name: 'forward', bytes: { gpu: 0, cpu: exactForward + u } },
+								{ name: 'forward', bytes: { gpu: 0, cpu: exactForward + grown + u } },
 								// The finished table is built beside the rows it is made from.
-								{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak + 2 * u } },
+								{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak + grown + 2 * u } },
 								{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary + 2 * u } },
 								{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary + 2 * u } },
 								{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 + 2 * u } },
 							];
-			if (!timelineLease.trueUp({ gpu: 0, cpu: exactPeak }, { phaseTable: phaseTable(0) })) {
+			if (!timelineLease.trueUp({ gpu: 0, cpu: exactPeak }, { phaseTable: phaseTable(0, 0) })) {
 				labels.add('capacity-admission-refused');
 				const refusal = sharedCapacity.stats().lastRefusal;
 				return failOpen(
@@ -1430,13 +1406,27 @@ async function runProductionSession(
 				);
 			}
 			timelineLease.advancePhase(relightMode ? 'relight' : 'forward');
+			let chargedU = 0;
+			let grownStatistics = 0;
+			const chargeForward = (u: number, grown: number): boolean => {
+				const fits =
+					!timelineLease ||
+					timelineLease.trueUp(
+						{ gpu: 0, cpu: exactForward + grown + u },
+						{ phaseTable: phaseTable(u, grown) },
+					);
+				if (fits) [chargedU, grownStatistics] = [u, grown];
+				return fits;
+			};
 			reserveU = (bytes) => {
-				const charge = (u: number) =>
-					timelineLease?.trueUp({ gpu: 0, cpu: exactForward + u }, { phaseTable: phaseTable(u) }) ??
-					true;
-				if (charge(bytes)) return true;
-				charge(0);
+				if (chargeForward(bytes, grownStatistics)) return true;
+				chargeForward(0, grownStatistics);
 				return false;
+			};
+			reserveStatistics = (entries) => {
+				const steps = Math.ceil(entries / STATISTICS_CHUNK);
+				const grown = Math.max(0, steps - 1) * STATISTICS_CHUNK * momentEntryBytes(laneCount);
+				return grown <= grownStatistics || chargeForward(chargedU, grown);
 			};
 		}
 		const buildDomainResolverFor = async (targetMesh: ReceiverMesh, stop: () => boolean) => {
@@ -2255,6 +2245,20 @@ async function runProductionSession(
 				if (halted()) return { status: 'outcome', outcome: cancelled() };
 				const sliceCount = Math.min(ORDERED_PREFIX_BLOCK_SIZE, count - offset);
 				const first = firstOrdinal + offset;
+				const held = getRegisteredStoreMemoryCounts(store!, context.source.sourceId, replicateId)!;
+				const reachable = touchedMomentEntries({
+					count: sliceCount,
+					maxBounces: transport.limits?.maxBounces ?? budget.maxBounces,
+					leafCount: activeMesh.leafCount,
+					domainCount: transport.domain.listDomainKeys().length,
+				});
+				if (reserveStatistics && !reserveStatistics(held.momentEntries + reachable)) {
+					labels.add('capacity-admission-refused');
+					return {
+						status: 'outcome',
+						outcome: refuse('withheld', 'capacity-admission-refused', 'phase=forward-statistics'),
+					};
+				}
 				sliceClock.beginUnit('forward-transport');
 				const bounds = computeForwardRangeMemoryBoundsForStore({
 					store: store!,
@@ -2544,13 +2548,9 @@ async function runProductionSession(
 				stagedVariability = variability;
 				retainedStatistics = retainedMoments;
 				ledger = ownership!.getStatus();
-				storeMomentBytes = rawStoreMomentBytes(
-					leaves.length,
-					domain.listDomainKeys().length,
-					budget.replicates,
-					admitted.length,
-					laneCount,
-				);
+				storeMomentBytes =
+					getRegisteredStoreMemoryCounts(live, admitted[0]!.sourceId, 'r0')!.momentEntries *
+					momentEntryBytes(laneCount);
 				if (kind === 'continuation' && !holdScratch && plan?.terminalTargets) {
 					sliceClock.beginUnit('ws6-terminal-checks');
 					const targets = await openTargets(plan.terminalTargets);

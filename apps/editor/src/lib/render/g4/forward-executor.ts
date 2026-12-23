@@ -59,6 +59,22 @@ export type ForwardRangeMemoryEstimateInput = {
 	readonly isNewReplicate?: boolean;
 };
 
+/** One leaf's or domain's moments: sums and packed covariance, with its two arrays and map slot. */
+export function momentEntryBytes(dimension: number): number {
+	return (dimension + (dimension * (dimension + 1)) / 2) * 8 + 160;
+}
+
+/** Most moment entries `count` roots can touch: each path node lands on one leaf and one domain. */
+export function touchedMomentEntries(input: {
+	readonly count: number;
+	readonly maxBounces: number;
+	readonly leafCount: number;
+	readonly domainCount: number;
+}): number {
+	const landings = input.count * (input.maxBounces + 1);
+	return Math.min(landings, input.leafCount) + Math.min(landings, input.domainCount);
+}
+
 /**
  * Conservative worst-case CPU bounds from the actual `RawMeasureStore` layout
  * and simultaneously live staging, history (O(B²) splitAncestry), admission
@@ -79,7 +95,7 @@ export function computeConservativeForwardRangeBytes(
 	const priorRepCount = Math.max(0, Math.floor(input.priorReplicateCount ?? 0));
 	const isNewRep = input.isNewReplicate ?? priorRepRoots === 0;
 
-	const momentAccumBytes = (d + (d * (d + 1)) / 2) * 8 + 160;
+	const momentAccumBytes = momentEntryBytes(d);
 	const perRootHistoryBytes = 384 + nodes * 704 + 4 * maxBounces * nodes;
 	const perRootClosedBytes = 640 + nodes * 448;
 	const perRootPreparedBytes =
@@ -105,12 +121,17 @@ export function computeConservativeForwardRangeBytes(
  * per-prior-root 544-byte retained term and the per-prior-root 384-byte
  * staging term are removed because the ordered store keeps only accumulated
  * moments and O(1) per-block metadata, with no retained launch-key set or
- * per-root history. Staging still includes the bounded prepared roots and
+ * per-root history. Moments exist only where light landed, so they are bounded by
+ * the entries held now plus those one range can touch, not by the leaf count. Staging still includes the bounded prepared roots and
  * touched-accumulator delta clone. Never use this unless
  * `isRegisteredOrderedPrefixStore(store)` is true.
  */
 export function computeConservativeOrderedPrefixRangeBytes(
-	input: ForwardRangeMemoryEstimateInput & { readonly priorOrderedBlocks?: number },
+	input: ForwardRangeMemoryEstimateInput & {
+		readonly priorOrderedBlocks?: number;
+		/** Entries the store holds now; without it every leaf of every replicate is assumed lit. */
+		readonly momentEntries?: number;
+	},
 ): ConservativeRangeMemoryBounds {
 	const count = Math.max(0, Math.floor(input.count));
 	const maxBounces = Math.max(0, Math.floor(input.maxBounces));
@@ -125,19 +146,27 @@ export function computeConservativeOrderedPrefixRangeBytes(
 
 	// Same prepared-root/history terms; the touched-accumulator delta clone omits
 	// the non-retained per-prior-root launch-key/digest term.
-	const momentAccumBytes = (d + (d * (d + 1)) / 2) * 8 + 160;
+	const momentAccumBytes = momentEntryBytes(d);
 	const perRootHistoryBytes = 384 + nodes * 704 + 4 * maxBounces * nodes;
 	const perRootClosedBytes = 640 + nodes * 448;
 	const perRootPreparedBytes =
 		perRootClosedBytes +
 		(Math.min(nodes, leaves) + Math.min(nodes, domains)) * momentAccumBytes +
 		256;
-	const stagedRepCloneBytes = (leaves + domains) * momentAccumBytes + priorRepIntervals * 160 + 512;
+	const touched = touchedMomentEntries({
+		count,
+		maxBounces,
+		leafCount: leaves,
+		domainCount: domains,
+	});
+	const stagedRepCloneBytes = touched * momentAccumBytes + priorRepIntervals * 160 + 512;
 	const minStagingCpuBytes =
 		count * (perRootHistoryBytes + perRootClosedBytes + perRootPreparedBytes) + stagedRepCloneBytes;
 
 	const totalReplicates = Math.max(1, priorRepCount + (isNewRep ? 1 : 0));
-	const retainedReplicatesBytes = totalReplicates * ((leaves + domains) * momentAccumBytes + 512);
+	const everyEntry = totalReplicates * (leaves + domains);
+	const retainedEntries = Math.min(everyEntry, (input.momentEntries ?? everyEntry) + touched);
+	const retainedReplicatesBytes = retainedEntries * momentAccumBytes + totalReplicates * 512;
 	const priorBlocks = Math.max(0, Math.floor(input.priorOrderedBlocks ?? 0));
 	const newBlocks = Math.ceil(count / ORDERED_PREFIX_BLOCK_SIZE);
 	const retainedOrderedMetadataBytes =
@@ -187,6 +216,7 @@ export function computeForwardRangeMemoryBoundsForStore(input: {
 		return computeConservativeOrderedPrefixRangeBytes({
 			...common,
 			priorOrderedBlocks: memCounts.priorOrderedBlocks,
+			momentEntries: memCounts.momentEntries,
 		});
 	return computeConservativeForwardRangeBytes(common);
 }
