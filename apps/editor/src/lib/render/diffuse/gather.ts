@@ -42,7 +42,6 @@ export function gatherRays(
 	offset: number,
 	work: CastWork,
 	guide: PortalGuide | null = null,
-	chordMode: ChordMode = 'rgb',
 ): RayRow {
 	const out = row ?? emptyRow(receiverKey(receiver));
 	if (!row) out.streamDomain = guide?.streamDomain ?? '';
@@ -53,12 +52,10 @@ export function gatherRays(
 		out.direction = grow(out.direction, count * 3);
 		out.transmission = grow(out.transmission, count * 3);
 		out.chord = grow(out.chord, count);
-		out.chordSpectral = grow(out.chordSpectral, count * 3);
-		out.spectralChord = grow(out.spectralChord, count);
 		out.weight = grow(out.weight, count);
 		const sample = streamForKey(seed, out.key, out.streamDomain);
 		for (let k = out.stored; k < count; k++)
-			castReceiverRay(scene, set, receiver, out, sample, k, offset, work, guide, chordMode);
+			castReceiverRay(scene, set, receiver, out, sample, k, offset, work, guide);
 		out.stored = count;
 		out.proposal = guide?.key ?? '';
 	}
@@ -77,13 +74,12 @@ export function castReceiverRay(
 	offset: number,
 	work: CastWork,
 	guide: PortalGuide | null = null,
-	chordMode: ChordMode = 'rgb',
 ) {
 	const origin = vec3((j) => position[j]! + normal[j]! * offset);
 	const proposal = guide ? guide.propose(origin, normal, sample, k) : null;
 	const d =
 		proposal?.direction ?? cosineDirection(normal, basis(normal), sample(k, 3), sample(k, 4));
-	const hit = classify(set, castRay(scene, origin, d, work, chordMode));
+	const hit = classify(set, castRay(scene, origin, d, work));
 	countHit(work, hit.target);
 	if (hit.chromaticChordGated) work.chromaticChordGated = (work.chromaticChordGated ?? 0) + 1;
 	row.target[k] = hit.target;
@@ -92,15 +88,7 @@ export function castReceiverRay(
 	row.direction.set(d, k * 3);
 	row.transmission.set(hit.transmission, k * 3);
 	row.chord[k] = hit.chord ? 1 : 0;
-	if (hit.chord && hit.spectral) {
-		row.chordSpectral.set(hit.spectral, k * 3);
-		row.spectralChord[k] = 1;
-	} else {
-		row.chordSpectral[k * 3] = 0;
-		row.chordSpectral[k * 3 + 1] = 0;
-		row.chordSpectral[k * 3 + 2] = 0;
-		row.spectralChord[k] = 0;
-	}
+	row.spectralChord[k] = 0;
 	row.weight[k] = proposal?.weight ?? 1;
 }
 

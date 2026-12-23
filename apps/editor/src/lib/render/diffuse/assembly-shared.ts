@@ -34,7 +34,6 @@ import {
 	coveredAt,
 	samplePatch,
 	type CastArgs,
-	type ChordMode,
 	type PatchSet,
 	type RowCast,
 } from './exchange';
@@ -303,7 +302,6 @@ function castShared(
 	work: CastWorkLike,
 	stats: SharedAssemblyWork,
 	cache: AssemblyRowCache,
-	chordMode: ChordMode,
 ): void {
 	const { runtime, pL, framePath, targetMap } = descriptor;
 	const slot = runtime.table.slots[pL]!;
@@ -317,7 +315,6 @@ function castShared(
 		row.distance[k] = 0;
 		row.weight[k] = 0;
 		row.chord[k] = 0;
-		row.spectralChord[k] = 0;
 		return;
 	}
 	const frameWorld = frameOf(scene.occurrences.get(framePath)!);
@@ -334,7 +331,7 @@ function castShared(
 	]);
 	if (targetLocal === SHARED_CAST) {
 		// Non-local/uncertain prototype outcome: cast this occurrence's own ray.
-		const result = castRay(scene, origin, direction, work, chordMode);
+		const result = castRay(scene, origin, direction, work);
 		stats.externalQueries++;
 		const hit = classify(set, result);
 		countHit(work, hit.target);
@@ -345,15 +342,6 @@ function castShared(
 		row.direction.set(direction, base);
 		row.transmission.set(hit.transmission, base);
 		row.chord[k] = hit.chord ? 1 : 0;
-		if (hit.chord && hit.spectral) {
-			row.chordSpectral.set(hit.spectral, base);
-			row.spectralChord[k] = 1;
-		} else {
-			row.chordSpectral[base] = 0;
-			row.chordSpectral[base + 1] = 0;
-			row.chordSpectral[base + 2] = 0;
-			row.spectralChord[k] = 0;
-		}
 		row.weight[k] = 1;
 		return;
 	}
@@ -365,10 +353,6 @@ function castShared(
 	row.transmission[base + 1] = 0;
 	row.transmission[base + 2] = 0;
 	row.chord[k] = 0;
-	row.chordSpectral[base] = 0;
-	row.chordSpectral[base + 1] = 0;
-	row.chordSpectral[base + 2] = 0;
-	row.spectralChord[k] = 0;
 	row.weight[k] = 1;
 	countHit(work, targetLocal);
 	stats.skippedInternal++;
@@ -385,7 +369,6 @@ export function prepareSharedExchange(args: {
 	options: DiffuseOptions;
 	cache: AssemblyRowCache;
 	guideActive: boolean;
-	chordMode?: ChordMode;
 }): PrepareSharedResult {
 	const { scene, set, plan, options: o, cache, guideActive } = args;
 	const groups = plan.groups.filter((group) => group.eligible.length > 0 && group.localPatches > 0);
@@ -512,7 +495,6 @@ export function prepareSharedExchange(args: {
 							castArgs.work as CastWorkLike,
 							work,
 							cache,
-							args.chordMode ?? 'rgb',
 						);
 					descriptors.set(global, descriptor);
 				}

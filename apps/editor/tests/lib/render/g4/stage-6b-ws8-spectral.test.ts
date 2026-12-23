@@ -54,7 +54,14 @@ import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-
 import type { OpticalSolidDescriptor } from '$lib/render/resources/material-descriptor';
 import { solidMedium } from '$lib/render/optical/solid-medium';
 import { opticalWorld } from '../diffuse/world';
-import { classify, emptyRow, chordChannelWeight, chordSpectralWeight } from '$lib/render/diffuse/exchange';
+import {
+	chordChannelWeight,
+	chordSpectralWeight,
+	classify,
+	completeSpectralChords,
+	emptyRow,
+	type CastWork,
+} from '$lib/render/diffuse/exchange';
 import { buildOperator } from '$lib/render/diffuse/operator';
 import { compressGather } from '$lib/render/diffuse/gather';
 import { polygonCentroid } from '$lib/render/g4/chart-geometry';
@@ -1157,6 +1164,55 @@ describe('WS8 wavelength-dependent chord and D1 transport', () => {
 		expect(info.nodeTransmissions[0]!).toBeLessThan(info.nodeTransmissions[info.nodeCount - 1]!);
 	});
 
+	it('evaluates coloured glass, a tinted sheet and haze at every node from one trace', async () => {
+		const recipe = (refraction: OpticalSolidDescriptor['refraction']) => {
+			const glass = createOpticalSolidMaterial({ ...CAUCHY_RECIPE, refraction });
+			const slab = new Mesh(new BoxGeometry(0.4, 2, 2), glass);
+			slab.rotation.z = 0.3;
+			return opticalWorld([slab]);
+		};
+		const query = {
+			kind: 'incident' as const,
+			ray: { origin: [-2, 0.13, 0.11] as Vec3, direction: [1, 0, 0] as Vec3, mip: 0 as const, far: 6 },
+			dielectrics: 'chord' as const,
+			extinction: [0.02, 0.05, 0.09] as Vec3,
+		};
+		const world = recipe({ kind: 'constant', ior: 1.52 });
+		await world.install();
+		const dual = queryOpticalScene(world.scene, { ...query, spectral: { kind: 'dual-lane' } });
+		if (dual.status !== 'incident') throw new Error(`expected a chord: ${JSON.stringify(dual)}`);
+		const info = dual.dielectric?.spectral;
+		if (info?.kind !== 'dual-lane') throw new Error('expected dual-lane spectral info');
+		info.nodeWavelengthsNm.forEach((wavelengthNm, i) => {
+			const mono = queryOpticalScene(world.scene, {
+				...query,
+				spectral: { kind: 'monochromatic', wavelengthNm },
+			});
+			if (mono.status !== 'incident') throw new Error('expected a monochromatic chord');
+			expect(info.nodeTransmissions[i]! / mono.transmission[0]!).toBeCloseTo(1, 12);
+		});
+	});
+
+	it('adds spectral weights only to chords that end on a patch, without recasting', async () => {
+		const glass = createOpticalSolidMaterial(CAUCHY_RECIPE);
+		const world = opticalWorld([new Mesh(new BoxGeometry(0.4, 2, 2), glass)]);
+		await world.install();
+		const row = emptyRow('ws8-complete');
+		row.cast = row.stored = 3;
+		row.target = Int32Array.from([0, -1, 0]);
+		row.chord = Uint8Array.from([1, 1, 0]);
+		row.origin = Float32Array.from([-2, 0.13, 0.11, -2, 0.13, 0.11, -2, 0.13, 0.11]);
+		row.direction = Float32Array.from([1, 0, 0, 1, 0, 0, 1, 0, 0]);
+		row.transmission = Float32Array.from([0.8, 0.7, 0.6, 0, 0, 0, 0, 0, 0]);
+		const work = { rays: 0, triangles: 0, uncertain: 0 } as CastWork;
+		for (const _ of completeSpectralChords(world.scene, [row], work)) void _;
+		expect([...row.spectralChord]).toEqual([1, 0, 0]);
+		expect(work).toMatchObject({ rays: 0, spectralChords: 1 });
+		for (let c = 0; c < 3; c++) expect(row.chordSpectral[c]).not.toBe(row.transmission[c]);
+		for (const _ of completeSpectralChords(world.scene, [row], work)) void _;
+		expect(work.spectralChords).toBe(1);
+	});
+
 	it('retains dual-lane chord weights and builds spectral operator and gather weights', async () => {
 		const glass = createOpticalSolidMaterial(CAUCHY_RECIPE);
 		(glass as { uuid: string }).uuid = 'ws8-d1-cauchy-glass';
@@ -1188,7 +1244,6 @@ describe('WS8 wavelength-dependent chord and D1 transport', () => {
 		);
 		expect(classified.chord).toBe(true);
 		expect(classified.target).toBeLessThan(0);
-		expect(classified.spectral).toEqual([0, 0, 0]);
 		const spectral = result.dielectric?.spectral;
 		if (!spectral || spectral.kind !== 'dual-lane') throw new Error('expected dual-lane spectral info');
 		const row = emptyRow('ws8-row');

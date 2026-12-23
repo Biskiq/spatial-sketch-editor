@@ -132,8 +132,8 @@ export type State = {
 	shadows: Map<string, ShadowRow[]>;
 	receivers: Map<string, ReceiverState>;
 	operator: Operator;
-	/** WS8 chord reduction the retained operator was built with. */
-	operatorChordMode?: 'rgb' | 'spectral';
+	/** WS8 chord weights the operator was built with; absent when no chord meets a patch. */
+	operatorChordMode?: ChordMode;
 	mediumKey?: string;
 	/** WS1b dielectric medium/caster revision key this state was built for. */
 	dielectricKey?: string;
@@ -163,8 +163,6 @@ export type Pass = {
 	/** The pinned proposal for this batch, or null when portals are off. */
 	guide: PortalGuide | null;
 	checkpoint: () => Promise<void>;
-	/** WS8 chord reduction: RGB baseline or signed spectral D1. */
-	chordMode: ChordMode;
 };
 
 export function newWork(): DiffuseWork {
@@ -337,12 +335,10 @@ export async function gatherPhase(
 	const guide = o.portalGather ? pass.guide : null;
 	const receiverStates = new Map<string, ReceiverState>();
 	const gathered: ReceiverState[] = [];
-	const modeChanged =
-		previous !== null && (previous.operatorChordMode ?? 'rgb') !== pass.chordMode;
 	for (const receiver of receivers) {
 		await checkpoint();
 		const key = receiverKey(receiver);
-		const old = modeChanged ? undefined : previous?.receivers.get(key);
+		const old = previous?.receivers.get(key);
 		let row: RayRow;
 		if (old) {
 			const { stale, target } =
@@ -354,7 +350,7 @@ export async function gatherPhase(
 			row.proposal = guide?.key ?? '';
 			const sample = streamForKey(o.seed, key, row.streamDomain);
 			for (const k of stale)
-				castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather, guide, pass.chordMode);
+				castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather, guide);
 			work.gather.recast += stale.length;
 			work.gather.retained += row.stored - stale.length;
 			row = gatherRays(
@@ -367,7 +363,6 @@ export async function gatherPhase(
 				o.offset,
 				work.gather,
 				guide,
-				pass.chordMode,
 			);
 		} else
 			row = gatherRays(
@@ -380,7 +375,6 @@ export async function gatherPhase(
 				o.offset,
 				work.gather,
 				guide,
-				pass.chordMode,
 			);
 		const state: ReceiverState = { row, shadows: new Map() };
 		const origin = vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset);

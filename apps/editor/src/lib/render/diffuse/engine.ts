@@ -13,7 +13,14 @@
  */
 import type { OpticalScene } from '../optics/scene';
 import { dielectricSceneSignature } from '../optics/query';
-import { patchSetSteps, globalPatch, type ChordMode, type PatchSet } from './exchange';
+import {
+	completeSpectralChords,
+	globalPatch,
+	hasWeighedChords,
+	patchSetSteps,
+	type ChordMode,
+	type PatchSet,
+} from './exchange';
 import { patchOfHit } from './patches';
 import { applyGather, compressGather } from './gather';
 import { operatorSteps } from './operator';
@@ -583,7 +590,6 @@ export class DiffuseEngine {
 				options: o,
 				cache: this.#assemblyCache,
 				guideActive: exchangeGuide !== null,
-				chordMode,
 			});
 			if (prepared.ok) {
 				sharedExchange = prepared.exchange;
@@ -608,7 +614,6 @@ export class DiffuseEngine {
 				guide: exchangeGuide,
 				checkpoint,
 				shared: sharedExchange,
-				chordMode,
 			});
 			rows = phase.rows;
 			exchangeChanged = phase.exchangeChanged;
@@ -618,12 +623,18 @@ export class DiffuseEngine {
 		await lap('exchange');
 		await lap('refine');
 
+		const chordsWeighed = hasWeighedChords(rows);
+		if (chordMode === 'spectral' && chordsWeighed)
+			await runWith(completeSpectralChords(scene, rows, work.exchange), checkpoint);
+
 		const mediumKey = JSON.stringify(fog ?? []);
 		const operator =
 			!exchangeChanged &&
 			previous &&
 			previous.mediumKey === mediumKey &&
-			(previous.operatorChordMode ?? 'rgb') === chordMode
+			(previous.operatorChordMode === undefined
+				? !chordsWeighed
+				: previous.operatorChordMode === chordMode)
 				? previous.operator
 				: await runWith(
 						operatorSteps(set, rows, ++this.#generation, o.projection, fog, chordMode),
@@ -669,7 +680,6 @@ export class DiffuseEngine {
 			work,
 			guide,
 			checkpoint,
-			chordMode,
 		};
 
 		// H0: sky from exchange escapes, direct from shadow rows.
@@ -802,6 +812,15 @@ export class DiffuseEngine {
 		);
 		const gatherMilliseconds = now() - gatherStart;
 		const m = request.receivers.length;
+		if (chordMode === 'spectral')
+			await runWith(
+				completeSpectralChords(
+					scene,
+					gathered.map((g) => g.row),
+					work.gather,
+				),
+				checkpoint,
+			);
 		const W = compressGather(
 			gathered.map((g) => g.row),
 			fog,
@@ -944,7 +963,7 @@ export class DiffuseEngine {
 			shadows,
 			receivers: receiverStates,
 			operator,
-			operatorChordMode: chordMode,
+			...(chordsWeighed ? { operatorChordMode: chordMode } : {}),
 			x: solution.x,
 			display,
 			hierarchy,

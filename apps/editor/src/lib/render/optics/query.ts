@@ -7,13 +7,7 @@ import { evaluateHit, evaluateSphereHit } from './hit';
 import type { OpticalScene } from './scene';
 import { dielectricFresnel, sheetTransmissionLinear } from '../optical/sheet-optics';
 import { mediumIndex, type SolidMedium } from '../optical/solid-medium';
-import {
-	LAMBDA_MAX_NM,
-	LAMBDA_MIN_NM,
-	basis,
-	projection,
-	upsample,
-} from '../transport/spectrum';
+import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, basis, projection, upsample } from '../transport/spectrum';
 import {
 	uncertainty,
 	type DielectricPolicy,
@@ -30,6 +24,7 @@ const MAX_HITS = 4_096;
 const MAX_OFFSET = 1e-6;
 const ZERO: Vec3 = [0, 0, 0];
 const ONE: Vec3 = [1, 1, 1];
+const vec3 = (at: (axis: number) => number): Vec3 => [at(0), at(1), at(2)];
 const tolerance = (t: number) => 32 * Number.EPSILON * Math.max(1, Math.abs(t));
 const finite = (v: Vec3) => v.every(Number.isFinite);
 const comparePath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -309,8 +304,8 @@ const GL8_NODES = [
 	0.1834346424956498, 0.525532409916329, 0.7966664774136267, 0.9602898564975363,
 ] as const;
 const GL8_WEIGHTS = [
-	0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362,
-	0.362683783378362, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763,
+	0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362, 0.362683783378362,
+	0.3137066458778873, 0.2223810344533745, 0.1012285362903763,
 ] as const;
 const CHORD_SPECTRAL_NODES: readonly { wavelengthNm: number; weightNm: number }[] = (() => {
 	const out: { wavelengthNm: number; weightNm: number }[] = [];
@@ -328,15 +323,19 @@ const CHORD_SPECTRAL_NODES: readonly { wavelengthNm: number; weightNm: number }[
 	}
 	return out;
 })();
-const CHORD_SPECTRAL_NORM: Vec3 = (() => {
-	const norm: [number, number, number] = [0, 0, 0];
-	for (const node of CHORD_SPECTRAL_NODES) {
+/** Quadrature weight × basis × dual of each lane at each node, normalized per lane. */
+const CHORD_LANE_WEIGHTS: readonly Vec3[] = (() => {
+	const raw = CHORD_SPECTRAL_NODES.map((node) => {
 		const b = basis(node.wavelengthNm);
 		const w = projection(node.wavelengthNm);
-		for (let k = 0; k < 3; k++) norm[k]! += node.weightNm * b[k]! * w[k]!;
-	}
-	return norm;
+		return vec3((k) => node.weightNm * b[k]! * w[k]!);
+	});
+	const norm = vec3((k) => raw.reduce((sum, lane) => sum + lane[k]!, 0));
+	return raw.map((lane) => vec3((k) => (norm[k]! > 0 ? lane[k]! / norm[k]! : 0)));
 })();
+const CHORD_NODE_WAVELENGTHS: readonly number[] = CHORD_SPECTRAL_NODES.map(
+	(node) => node.wavelengthNm,
+);
 
 type ChordModel = {
 	readonly index: (medium: SolidMedium) => number;
@@ -345,10 +344,7 @@ type ChordModel = {
 		medium: SolidMedium | undefined,
 		length: number,
 	) => void;
-	readonly sheet: (
-		hit: OpticalHit,
-		direction: Vector3,
-	) => readonly [number, number, number];
+	readonly sheet: (hit: OpticalHit, direction: Vector3) => readonly [number, number, number];
 	readonly extinction: (
 		transmission: [number, number, number],
 		extinction: Vec3,
@@ -387,6 +383,65 @@ function spectralChordModel(wavelengthNm: number): ChordModel {
 			const factor = sigma === 0 ? 1 : Math.exp(-sigma * distance);
 			return [transmission[0] * factor, transmission[1] * factor, transmission[2] * factor];
 		},
+	};
+}
+
+const dispersive = ({ refraction }: SolidMedium) =>
+	refraction.kind !== 'constant' && refraction.b !== 0;
+
+/**
+ * Chord transmittance at every node. The path depends on wavelength only through the index, so
+ * without a dispersive medium one trace yields them all: its Fresnel factor is common, and each
+ * coloured factor is kept as the RGB value it is upsampled from. Dispersion needs a trace a node.
+ */
+function chordNodeTransmissions(
+	trace: (model: ChordModel) => ReturnType<typeof traceChordModel>,
+):
+	{ readonly values: readonly number[] } | { readonly failed: ReturnType<typeof traceChordModel> } {
+	let disperses = false;
+	const powers: { readonly rgb: Vec3; readonly exponent: number }[] = [];
+	const sheets: Vec3[] = [];
+	const haze = { extinction: ZERO, distance: 0 };
+	const traced = trace({
+		index: (medium) => {
+			disperses ||= dispersive(medium);
+			return mediumIndex(medium);
+		},
+		absorb: (_, medium, length) => {
+			if (medium && length > 0)
+				powers.push({ rgb: medium.transmittance, exponent: length / medium.distance });
+		},
+		sheet: (hit, direction) => {
+			sheets.push(sheetAttenuation(hit, direction));
+			return ONE;
+		},
+		extinction: (transmission, extinction, distance) => {
+			Object.assign(haze, { extinction, distance });
+			return transmission;
+		},
+	});
+	if (traced.status === 'uncertain') return { failed: traced };
+	if (disperses) {
+		const values: number[] = [];
+		for (const wavelengthNm of CHORD_NODE_WAVELENGTHS) {
+			const node = trace(spectralChordModel(wavelengthNm));
+			if (node.status === 'uncertain') return { failed: node };
+			values.push(node.transmission[0]!);
+		}
+		return { values };
+	}
+	const { extinction, distance } = haze;
+	const fogged = extinction.some((value) => value > 0);
+	return {
+		values: CHORD_NODE_WAVELENGTHS.map((wavelengthNm) => {
+			let value = traced.transmission[0]!;
+			for (const { rgb, exponent } of powers) {
+				const t = upsample(rgb, wavelengthNm);
+				value *= t >= 1 ? 1 : t <= 0 ? 0 : Math.pow(t, exponent);
+			}
+			for (const rgb of sheets) value *= upsample(rgb, wavelengthNm);
+			return fogged ? value * Math.exp(-upsample(extinction, wavelengthNm) * distance) : value;
+		}),
 	};
 }
 
@@ -457,7 +512,9 @@ function traceChordModel(
 	candidates: readonly Candidate[],
 	work: QueryWork,
 	model: ChordModel,
-): Extract<QueryResult, { status: 'incident' | 'segment' }> | { status: 'uncertain'; reason: string; work: QueryWork } {
+):
+	| Extract<QueryResult, { status: 'incident' | 'segment' }>
+	| { status: 'uncertain'; reason: string; work: QueryWork } {
 	const { ray, near, far } = prepared;
 	const extinction = query.extinction ?? ZERO;
 	const transmission: [number, number, number] = [1, 1, 1];
@@ -509,7 +566,9 @@ function traceChordModel(
 				model.absorb(
 					transmission,
 					top.medium,
-					Number.isFinite(length) ? Math.max(0, length) : Math.max(0, first.distance - lastDistance),
+					Number.isFinite(length)
+						? Math.max(0, length)
+						: Math.max(0, first.distance - lastDistance),
 				);
 			}
 			break;
@@ -720,36 +779,22 @@ function resolveSpectralChord(
 	if (ordinary.status === 'uncertain') return ordinary;
 	const ordinaryInfo = ordinary.dielectric;
 	if (!ordinaryInfo || ordinaryInfo.policy !== 'chord') return ordinary;
-	let nodeTransmissions: number[];
+	let nodeTransmissions: readonly number[];
 	if (ordinaryInfo.g4Owned) {
 		nodeTransmissions = CHORD_SPECTRAL_NODES.map(() => 0);
 	} else {
-		nodeTransmissions = [];
-		for (const node of CHORD_SPECTRAL_NODES) {
-			const traced = traceChordModel(
-				query,
-				prepared,
-				candidates,
-				work,
-				spectralChordModel(node.wavelengthNm),
-			);
-			if (traced.status === 'uncertain') return traced;
-			nodeTransmissions.push(traced.transmission[0]!);
-		}
+		const nodes = chordNodeTransmissions((model) =>
+			traceChordModel(query, prepared, candidates, work, model),
+		);
+		if ('failed' in nodes) return nodes.failed;
+		nodeTransmissions = nodes.values;
 	}
 	const laneWeights: [number, number, number] = [0, 0, 0];
 	let scalar = 0;
 	for (let i = 0; i < CHORD_SPECTRAL_NODES.length; i++) {
-		const node = CHORD_SPECTRAL_NODES[i]!;
 		const t = nodeTransmissions[i]!;
-		const b = basis(node.wavelengthNm);
-		const w = projection(node.wavelengthNm);
-		scalar += node.weightNm * t;
-		for (let k = 0; k < 3; k++) laneWeights[k]! += node.weightNm * b[k]! * w[k]! * t;
-	}
-	for (let k = 0; k < 3; k++) {
-		const norm = CHORD_SPECTRAL_NORM[k]!;
-		laneWeights[k] = norm > 0 ? laneWeights[k]! / norm : 0;
+		scalar += CHORD_SPECTRAL_NODES[i]!.weightNm * t;
+		for (let k = 0; k < 3; k++) laneWeights[k]! += CHORD_LANE_WEIGHTS[i]![k]! * t;
 	}
 	return {
 		...ordinary,
@@ -759,7 +804,7 @@ function resolveSpectralChord(
 				kind: 'dual-lane',
 				quadrature: 'composite-gauss-legendre-8x5',
 				nodeCount: CHORD_SPECTRAL_NODES.length,
-				nodeWavelengthsNm: CHORD_SPECTRAL_NODES.map((node) => node.wavelengthNm),
+				nodeWavelengthsNm: CHORD_NODE_WAVELENGTHS,
 				nodeTransmissions,
 				laneWeights,
 				scalarTransmission: scalar / (LAMBDA_MAX_NM - LAMBDA_MIN_NM),
