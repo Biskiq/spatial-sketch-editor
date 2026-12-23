@@ -34,7 +34,9 @@ export const PHASES = [
 	{ id: 'preview-post-g4-settle', effect: 'wait', requires: ['caustic-terminal-preview'] },
 	{ id: 'collect-full', effect: 'read', requires: ['load'] },
 	{ id: 'mounted-epoch-fault', effect: 'action', requires: ['collect-full'] },
-	{ id: 'caustic-toggle-full', effect: 'action', requires: ['load'] },
+	// Off and on are matched only from a settled final pass: earlier, neither the
+	// first eye pass nor the indirect light has arrived.
+	{ id: 'caustic-toggle-full', effect: 'action', requires: ['post-g4-settle'] },
 	{ id: 'journey-noDielectric', effect: 'action', requires: ['load'] },
 	{ id: 'journey-skyEdit', effect: 'action', requires: ['load'] },
 	{ id: 'journey-skyGain', effect: 'action', requires: ['load'] },

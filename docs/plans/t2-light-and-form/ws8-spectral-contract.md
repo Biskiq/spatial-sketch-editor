@@ -122,6 +122,9 @@ fallback architecture.
   A refusal withholds all U light as `u-store-capacity` and leaves Q light as it was.
 - With an admitted dispersive caster the table also keeps twelve wavelength bands, read by eye paths
   that carry one wavelength.
+- An armed dispersive replay chooses the wavelength and its density. A receiver that kept its spectrum
+  supplies the light at that wavelength, once per vertex; the payload's own field is used only where
+  no spectrum was kept.
 - A gain edit relights the retained table. A medium, caster, material or geometry change replays it.
 - WS2 navigation consumes signed spectral-first field/readback values by projecting each
   triple once to nonnegative E2 display RGB with labels

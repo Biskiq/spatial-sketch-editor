@@ -131,6 +131,66 @@ Light under a glass block at rest: 2.946 W and 2.817 W measured, 2.955 W analyti
 - **Light hidden after refinement.** The receiver cell size was sent as a scene dependency, so the
   first 0.125 m milestone read as an edit and hid the light already on screen.
 
+## Acceptance
+
+Floor M2, mains power, quiet host, WebGPU, on `0c0361dec`. Run `20261223T134550Z-25ffe9`, 44 min.
+
+| Witness | Gates |
+| --- | ---: |
+| `ws6.full-scene-g4-qualification` | 14 / 14 |
+| `ws6.exhibition-artwork-qualification` | 17 / 17 |
+| `ws8.spectral-first-publication` | 23 / 23 |
+| `ws8.explicit-u-publication` | 9 / 9 |
+| `ws8.u-gain-replay` | 7 / 7 |
+| `ws8.dispersive-admission-replay` | 8 / 8 |
+| `run.health` | 4 / 4 |
+
+`ws6.matched-g4-on-qualification`, run `20261223T143232Z-9d32c6`: 14 / 15. **Open:**
+`matched-on.linear-adds-radiance` compares mean picture luminance, 4,427 off against 274 on.
+
+- Ray tracing from the west partition toward the real sun finds the ceiling or a wall in the way almost
+  everywhere; only a narrow strip near the north wall is lit, through a pane.
+- The off picture shows that wall in full sun because the raster lets it through: Room ceilings
+  receive shadows but do not cast them, a landed rule in `layout-room-representation.ts`.
+- With G4 on, the traced picture owns all 144,000 pixels and replaces the leak. Inside it caustic light
+  does add: the channel sum rises from 64.8 M ordinary to 116.3 M combined.
+
+The gate is unchanged. Changing it, or the ceiling rule, is an owner decision.
+
+The settled picture is still visibly blocky and speckled at 0.125 m: 786,432 roots leave the update
+`limited`, with 109 of 150 peak objectives short of their error target.
+
+The artwork and dispersive witnesses are independent, so the consolidated report also asks for them
+without earlier journeys; those runs are listed with the pull request.
+
+| Exhibition at 0.125 m, 786,432 roots | Stage | Preview | Artwork view |
+| --- | ---: | ---: | ---: |
+| Qualified pixels of 144,000 | 144,000 | 144,000 | 144,000 |
+| First light | 4.58 s | 4.59 s | 3.49 s |
+| Settled update | 61.1 s | 61.1 s | 62.0 s |
+| CPU peak of 320 MiB | 263.8 MiB | 263.0 MiB | 270.1 MiB |
+| Longest worker step | 27.4 ms | 25.7 ms | 27.4 ms |
+| Steps over 16 ms | 12 | 14 | 10 |
+
+The WS6 artwork baseline (`20261222T235413Z-414b09`) drew first light in 7.89 s, had a longest step
+of 35.3 ms and qualified none of the 144,000 pixels, on 0.5 m cells.
+
+### The failed run before it
+
+`20261223T071345Z-76de78` on `58f065cde` passed 71 of 82 gates. The causes:
+
+- **Product.** An armed dispersive replay supplied a fixed synthetic field and refused any path that
+  met two lights: 18,078 pixels. It now supplies only the wavelength and its density.
+- **Product, already on main.** A sky-gain edit swapped the haze texture; static objects kept the old
+  one and then submitted it destroyed: 82 page errors. The table is rewritten in place.
+- **Runner.** The replay armed by the dielectric journey leaked into the artwork view: 2,629 pixels.
+- **Gates of WS8's own draft witnesses.** Material ids are drawable ids; epochs are reported per
+  surface; a gain edit through a new revision is a fresh design; the dielectric scene's receivers
+  return U light, not only retained Q; a medium edit changes the glass identity, not the quadrature.
+  The receiver gate now covers every material except pure metal. WS6 gates and thresholds are unchanged.
+
+One stage worker step in that run took 132 ms. It did not recur and its cause is not known.
+
 ## Refused exhibition pixels
 
 A path is refused, never guessed, when drawn and true normals disagree about its side. The accepted
