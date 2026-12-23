@@ -2,6 +2,7 @@ import type { InstancedMesh, Mesh, Object3D, Texture } from 'three';
 import type { MeshStandardNodeMaterial } from 'three/webgpu';
 import { opticalVisibility } from '../render-layers';
 import { captureQuietOf } from '../resources/capture-fallback';
+import { exactSphereScale } from '../resources/exact-sphere-surface';
 
 export type SourceMaterial = MeshStandardNodeMaterial & {
 	readonly isShadowMaterial?: boolean;
@@ -106,7 +107,7 @@ export function coverageKey(entries: ReturnType<typeof participants>): string {
 					if (!material.visible || material.isShadowMaterial) return 'hidden';
 					if (uncertainCoverage(material)) return 'uncertain';
 					if (!(material.alphaTest > 0) && !material.alphaTestNode)
-						return 'opaque:' + material.side;
+						return `opaque:${material.side}:${exactSphereScale(material) ?? 'mesh'}`;
 					return [
 						material.alphaTest,
 						material.side,

@@ -186,14 +186,17 @@ function visitHeld(
 	visit(state.x, state.x.byteLength, 'solution');
 }
 
-/** Retained bytes of one engine state (gather compression passed separately). */
-export function retainedBytes(
+/**
+ * Retained bytes of one engine state (gather compression passed separately). `seen` receives
+ * every allocation the state holds.
+ */
+function retainedBytes(
 	state: Retained,
-	gatherBytes = 0,
-	multigridBytes = 0,
-	causticBytes = 0,
+	seen: Set<object>,
+	gatherBytes: number,
+	multigridBytes: number,
+	causticBytes: number,
 ): Omit<MemoryLedger, 'scratch' | 'previous' | 'peak' | 'transfer'> {
-	const seen = new Set<object>();
 	const held: Held = {
 		exchange: 0,
 		shadows: 0,
@@ -236,10 +239,8 @@ export function retainedBytes(
 	};
 }
 
-/** Bytes `prior` still holds that `next` does not (shared allocations are alive once). */
-function unsharedBytes(prior: Retained, next: Retained): number {
-	const kept = new Set<object>();
-	visitHeld(next, (key) => kept.add(key));
+/** Bytes `prior` still holds outside `kept` (shared allocations are alive once). */
+function unsharedBytes(prior: Retained, kept: Set<object>): number {
 	let unshared = 0;
 	visitHeld(prior, (key, bytes) => {
 		if (kept.has(key)) return;
@@ -257,8 +258,9 @@ export function memoryLedger(
 	multigridBytes = 0,
 	causticBytes = 0,
 ): MemoryLedger {
-	const held = retainedBytes(next, gatherBytes, multigridBytes, causticBytes);
-	const previous = prior ? prior.extras + unsharedBytes(prior.state, next) : 0;
+	const kept = new Set<object>();
+	const held = retainedBytes(next, kept, gatherBytes, multigridBytes, causticBytes);
+	const previous = prior ? prior.extras + unsharedBytes(prior.state, kept) : 0;
 	const n = next.set.patches.length;
 	const points = product?.stats.points ?? 0;
 	const scratch = 8 * (SCRATCH_PER_PATCH * n + (product?.components ? 15 : 3) * points);

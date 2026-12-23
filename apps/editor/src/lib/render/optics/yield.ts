@@ -8,6 +8,11 @@
  * top-level awaited yield does not exit early and idle ports never keep
  * test/CLI event loops alive. Falls back safely to `setTimeout(0)` when
  * `MessageChannel` is unavailable.
+ *
+ * Node drains up to 1000 chained port messages before it returns to its event
+ * loop, which starves timers and incoming requests for seconds. Where
+ * `setImmediate` exists (Node only, never a browser) it is one loop turn per
+ * yield, so it is used instead.
  */
 
 type YieldResolver = () => void;
@@ -39,6 +44,9 @@ function ensureChannel(): MessageChannel | null {
 
 /** Yield one macrotask turn without Chromium's >= 4 ms nested timer clamp. */
 export function yieldCooperative(): Promise<void> {
+	const immediate = (globalThis as { setImmediate?: (task: () => void) => unknown }).setImmediate;
+	if (typeof immediate === 'function')
+		return new Promise<void>((resolve) => void immediate(() => resolve()));
 	const mc = ensureChannel();
 	if (mc === null) {
 		return new Promise<void>((resolve) => setTimeout(resolve, 0));

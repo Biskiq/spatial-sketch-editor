@@ -366,6 +366,11 @@ transitions, withholding integrity and recovery, never for physical ceilings.
 
 ## 6. Workstreams
 
+The [WS6-correct implementation plan](./ws6-correct.md) specifies the proposed numerical
+pipeline, its ownership boundaries and [qualification matrix](../../qa/g4-stage-6b/ws6-correct/README.md).
+Its isolated experiments support design selection only. Production qualification and the
+joint §5.4 budget lock remain open.
+
 | WS | Content | Class | Depends on | Effort | Agent tier |
 | --- | --- | --- | --- | --- | --- |
 | WS0 | **Qualification runner, telemetry and exhibition World.** Boot Stage and detached Preview on production bindings, on verified WebGPU. Wrong-epoch frame probe; per-term linear readback; ledger phase timelines and device indicators; scheduling event log; M2 runbook. Author the exhibition World in ordinary F2 source: reflective and refractive objects, glazing, multiple rooms. Register reconciliation. | Mandatory (enabling) | — | M–L | Strong implementer |
@@ -399,6 +404,43 @@ Wave 3                         WS7
 - **Serialized files.** WS5 → WS4b → WS6-correct all edit `caustic-producer.ts`. WS3 → WS2 →
   WS8 share the publication and Stage files. WS1 owns the `diffuse/` estimators and caster
   admission.
+
+### 6.2 WS6 before WS8, and the transferred gates
+
+Owner decision, 2026-12-21. WS6 and WS8 each needed the other to pass the full-scene gates. WS6
+lands first, WS8 ports onto its production kernel, and WS8 then carries the joint evidence.
+
+| Transferred witness | Gates | Receiving owner |
+| --- | --- | --- |
+| `ws6.full-scene-g4-qualification` | 14 | WS8, PR #638 |
+| `ws6.matched-g4-on-qualification` | 15 | WS8, PR #638 |
+| `ws6.exhibition-artwork-qualification` | 17 | WS8, PR #638 |
+
+- **Unchanged.** The ids, every gate and every threshold are those WS6 owned. The gate ids are listed
+  in [`inventory.json`](../../../apps/editor/tests/e2e/g4-stage-6b/inventory.json).
+- **Prerequisites.** `ws6-correct` and `ws8-explicit-u` in `capabilities.json` must both be landed.
+  Until then all three witnesses report `outstanding`, which is neither a pass nor a failure.
+- **Evidence.** Acceptance-tier mounted WebGPU runs on the 16 GB floor M2, on the WS8 head, with the
+  full exhibition. The matched witness keeps its canonical journey history.
+- **Effect.** They block WS8 from being merge-ready. WS6 may merge before they run, and is **not
+  fully qualified** until they pass. WS7 keeps the final integrated qualification.
+- **Why the Artwork view moved.** The Artwork is matte, but light reaches it after bouncing off
+  the exhibition's dielectric walls and floor. That light needs explicit U, so before WS8 every
+  such pixel is refused, which is correct. WS6 added this witness on 2026-12-22 so that the view
+  stays required, and blocking, on the WS8 head.
+- **What WS6 proves alone.** `ws6.matte-receiver-qualification` applies the per-pixel gates to a
+  matte court: the exhibition's casters and matte Artwork without dielectric receivers. It
+  covers the adaptive retained-Q field and says nothing about light on glossy receivers. A matte
+  pass never offsets a glossy failure.
+- **One production path.** WS8 supplies spectral lanes, explicit-U transport, its covariance,
+  capacity, publication and relight through the WS6 kernel. No second kernel, and no WS8 event store
+  in WS6.
+- **One receiver rule.** Transport and display classify receivers with the accepted Stage 4a contract
+  (`responseFamilyCompatibilityIssues`). An ordinary dielectric reflectance selects explicit U; it
+  never drops the receiver's events.
+- **Partly metallic receivers** may use the diffuse family scaled by (1 − metalness). D1 reflectance
+  already contains that factor, so WS8 must show that it is applied exactly once, preserve Fresnel
+  and the energy balance, and cover matte, dielectric, intermediate and fully metallic cases.
 
 ## 7. Infrastructure, risks and alternatives
 
@@ -498,7 +540,7 @@ These are the starting choices. Evidence or adjudication may revise them.
 - h_min, the replicate split R × n, and caster-guided emission weights (WS6)
 - The rough-sheet disposition (adjudication A8)
 - Per-component invalidation (adjudication A12)
-- The slice parameters that meet the §5.3 worker limits (8 ms preferred, 16 ms soft, 32 ms hard) — **open; transferred from WS5 to WS6-correct.** WS5 record against the original 16 ms gate, not met: `3–8 ms` soft / `16 ms` watchdog via `MessageChannel` (`yieldCooperative`, in-worker p50 `0.0 ms` vs `setTimeout(0)` `5.0 ms`), cursor-sliced receivers/mesh/FV-graph/bandwidth/raw-read/PCG/RHS/D1 (`4.22 ms` mean over 13,776 WebGPU slices at `8732298b1`; `longestUnitLe16Ms` and `zeroWatchdogBreaches` false: 3 breaches, max `33.5 ms`; traced diagnostic: 20 breaches, 14 coarse `raw-field` units of 16.8–35.5 ms, 6 `forward-transport`, 7 of 20 overlapping worker GC; the earlier V8 GC attribution is withdrawn). Corrective owner and acceptance condition: [WS5 README §6](../../qa/g4-stage-6b/ws5/README.md#watchdog-obligation-transferred-to-ws6-correct); integrated verification in WS7
+- The slice parameters that meet the §5.3 worker limits (8 ms preferred, 16 ms soft, 32 ms hard) — **WS6-correct decided (2026-12-22):** the producer yields at 3 ms, soft watchdog 16 ms, hard watchdog 32 ms; [measured result](../../qa/g4-stage-6b/ws6-correct/README.md#browser-qualification-2026-12-22). Earlier WS5 record against the original 16 ms gate, not met: `3–8 ms` soft / `16 ms` watchdog via `MessageChannel` (`yieldCooperative`, in-worker p50 `0.0 ms` vs `setTimeout(0)` `5.0 ms`), cursor-sliced receivers/mesh/FV-graph/bandwidth/raw-read/PCG/RHS/D1 (`4.22 ms` mean over 13,776 WebGPU slices at `8732298b1`; `longestUnitLe16Ms` and `zeroWatchdogBreaches` false: 3 breaches, max `33.5 ms`; traced diagnostic: 20 breaches, 14 coarse `raw-field` units of 16.8–35.5 ms, 6 `forward-transport`, 7 of 20 overlapping worker GC; the earlier V8 GC attribution is withdrawn). Corrective owner and acceptance condition: [WS5 README §6](../../qa/g4-stage-6b/ws5/README.md#watchdog-obligation-transferred-to-ws6-correct); integrated verification in WS7
 - The margin m, the generalization factor, ageing intervals, cooldown and eviction half-life
   (WS5) — **WS5 provisional operating point:** `m = 0.25`, generalization `1.15`, ageing `500 ms` (floors `4.5`/`5.75`), navigation cooldown `150 ms`, upload cap `4 MiB`, eviction half-life `30,000 ms`
 - float32 retained RHS against the gates; top-K and the residual bucket (WS4b)

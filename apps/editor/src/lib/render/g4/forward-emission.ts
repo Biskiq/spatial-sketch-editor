@@ -15,9 +15,16 @@ import {
 	tangentFrame,
 } from '../emitters/sampling';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
-import { dot3, freezeContract } from './contract';
+import { dot3 } from './contract';
 import { sampleApertureLaunch, type SceneAperture, type SkyCasterGuide } from './forward-aperture';
 import type { AdmittedForwardSource, ForwardSkyField } from './forward-source-admission';
+import {
+	guidedScoreScale,
+	isRegisteredLaunchGuide,
+	sampleGuidedLaunch,
+	type LaunchGuide,
+	type LaunchTrace,
+} from './launch-guide';
 
 type PointProposalTable = {
 	readonly cosMin: number;
@@ -172,6 +179,18 @@ export type ForwardEmissionSample = {
 	readonly cloud: boolean;
 	readonly isDistant: boolean;
 	readonly pointDistanceFalloffLight: Extract<DiffuseLight, { kind: 'point' }> | null;
+	/** Conditional base/mixture launch PDFs when a launch guide was bound. */
+	readonly launchTrace?: LaunchTrace;
+};
+
+export type GuidedForwardEmissionUniforms = {
+	readonly pos1: number;
+	readonly pos2: number;
+	readonly dir1: number;
+	readonly dir2: number;
+	readonly choice: number;
+	/** Independent `launch-fallback` slot, never `proposal-choice`. */
+	readonly fallback: number;
 };
 
 function evaluatePointProposalPdf(table: PointProposalTable, direction: Vec3): number {
@@ -407,7 +426,7 @@ export function sampleForwardEmission(
 		const pt = emitterPoint(source.emitter, uPos1, uPos2);
 		const { direction, cos } = sampleCosineHemisphere(normal, uDir1, uDir2);
 		const factor = Math.PI * area;
-		return freezeContract({
+		return {
 			origin: [
 				pt[0] + EMITTER_OFFSET * normal[0],
 				pt[1] + EMITTER_OFFSET * normal[1],
@@ -428,7 +447,7 @@ export function sampleForwardEmission(
 			cloud: false,
 			isDistant: false,
 			pointDistanceFalloffLight: null,
-		});
+		};
 	}
 
 	if (source.kind === 'point') {
@@ -463,7 +482,7 @@ export function sampleForwardEmission(
 		}
 		const dirFactor = pointDirectionalFactor(light, direction);
 		const scale = pdfDirection > 0 ? dirFactor / pdfDirection : 0;
-		return freezeContract({
+		return {
 			origin: [...light.position] as Vec3,
 			direction,
 			scoreRgb: [
@@ -480,13 +499,13 @@ export function sampleForwardEmission(
 			cloud: false,
 			isDistant: false,
 			pointDistanceFalloffLight: light,
-		});
+		};
 	}
 
 	if (source.kind === 'distant') {
 		if (source.cone.angularRadius === 0) {
 			const launch = sampleApertureLaunch(aperture, source.cone.direction, uPos1, uPos2);
-			return freezeContract({
+			return {
 				origin: launch.origin,
 				direction: launch.direction,
 				scoreRgb: [
@@ -503,13 +522,13 @@ export function sampleForwardEmission(
 				cloud: source.cloud,
 				isDistant: true,
 				pointDistanceFalloffLight: null,
-			});
+			};
 		}
 		const { radiance, radiancePower, omega } = distantRadiometry(source);
 		const omegaDir = coneDirection(source.cone, uDir1, uDir2);
 		const launch = sampleApertureLaunch(aperture, omegaDir, uPos1, uPos2);
 		const invPdf = omega * launch.area;
-		return freezeContract({
+		return {
 			origin: launch.origin,
 			direction: launch.direction,
 			scoreRgb: [radiance[0] * invPdf, radiance[1] * invPdf, radiance[2] * invPdf],
@@ -522,7 +541,7 @@ export function sampleForwardEmission(
 			cloud: source.cloud,
 			isDistant: true,
 			pointDistanceFalloffLight: null,
-		});
+		};
 	}
 
 	if (source.kind === 'sky') {
@@ -531,7 +550,7 @@ export function sampleForwardEmission(
 		if (!skyGuide || skyGuide.boxes.length === 0) {
 			const launch = sampleApertureLaunch(aperture, s.direction, uPos1, uPos2);
 			const invPdf = s.pdf > 0 ? launch.area / s.pdf : 0;
-			return freezeContract({
+			return {
 				origin: launch.origin,
 				direction: launch.direction,
 				scoreRgb: [rad.radiance[0] * invPdf, rad.radiance[1] * invPdf, rad.radiance[2] * invPdf],
@@ -544,7 +563,7 @@ export function sampleForwardEmission(
 				cloud: false,
 				isDistant: true,
 				pointDistanceFalloffLight: null,
-			});
+			};
 		}
 		// Defensive caster-guided aperture mixture (A7, ADR §6): a base share of
 		// the unguided sky-aperture proposal plus a target component sampling a
@@ -563,7 +582,7 @@ export function sampleForwardEmission(
 			const conditionalPositionPdf = baseShare * (1 / aperture.area) + targetShare * targetDensity;
 			const invPdf =
 				conditionalPositionPdf > 0 && s.pdf > 0 ? 1 / (s.pdf * conditionalPositionPdf) : 0;
-			return freezeContract({
+			return {
 				origin: launch.origin,
 				direction: launch.direction,
 				scoreRgb: [rad.radiance[0] * invPdf, rad.radiance[1] * invPdf, rad.radiance[2] * invPdf],
@@ -576,7 +595,7 @@ export function sampleForwardEmission(
 				cloud: false,
 				isDistant: true,
 				pointDistanceFalloffLight: null,
-			});
+			};
 		}
 		// Conditional residual picks the sky-side face with projected-area weight:
 		// P(face j | d) = A_j max(0, n_j·d) / Z(d). Sampling a point uniformly on
@@ -621,7 +640,7 @@ export function sampleForwardEmission(
 		const conditionalPositionPdf = baseShare * (1 / aperture.area) + targetShare * targetDensity;
 		const invPdf =
 			conditionalPositionPdf > 0 && s.pdf > 0 ? 1 / (s.pdf * conditionalPositionPdf) : 0;
-		return freezeContract({
+		return {
 			origin,
 			direction: [-s.direction[0], -s.direction[1], -s.direction[2]],
 			scoreRgb: [rad.radiance[0] * invPdf, rad.radiance[1] * invPdf, rad.radiance[2] * invPdf],
@@ -634,7 +653,7 @@ export function sampleForwardEmission(
 			cloud: false,
 			isDistant: true,
 			pointDistanceFalloffLight: null,
-		});
+		};
 	}
 
 	// Normalized emissive mesh (A7 compare arm)
@@ -659,7 +678,7 @@ export function sampleForwardEmission(
 	];
 	const { direction, cos } = sampleCosineHemisphere(tri.normal, uDir1, uDir2);
 	const factor = (Math.PI * tri.area) / pTri;
-	return freezeContract({
+	return {
 		origin: [
 			pt[0] + EMITTER_OFFSET * tri.normal[0],
 			pt[1] + EMITTER_OFFSET * tri.normal[1],
@@ -679,7 +698,143 @@ export function sampleForwardEmission(
 		cloud: false,
 		isDistant: false,
 		pointDistanceFalloffLight: null,
+	};
+}
+
+/**
+ * Sample one forward launch through a registered defensive launch guide.
+ * The returned score rescales the physical numerator by `p(v|u)/q(v|u)` and
+ * carries the immutable conditional PDFs in `launchTrace` for pilots/audits.
+ * Refuses unsupported delta measures or numerically invalid mixtures instead
+ * of dropping the root.
+ */
+export function sampleForwardEmissionWithGuide(
+	source: AdmittedForwardSource,
+	aperture: SceneAperture,
+	uniforms: GuidedForwardEmissionUniforms,
+	guide: LaunchGuide,
+): ForwardEmissionSample {
+	if (!isRegisteredLaunchGuide(guide))
+		throw new Error('unregistered-launch-guide: Guided emission requires a registered guide.');
+	// The guide launches from this same draw, so it is sampled once.
+	const baseSampleFor = () => ({
+		origin: base.origin,
+		direction: base.direction,
+		pdfPosition: base.pdfPosition,
+		pdfDirection: base.pdfDirection,
+		deltaPosition: base.deltaPosition,
+		deltaDirection: base.deltaDirection,
 	});
+	let guidedBase: Parameters<typeof sampleGuidedLaunch>[0]['base'];
+	if (source.kind === 'distant' || source.kind === 'sky') {
+		const center = aperture.center;
+		const radius = aperture.radius;
+		const launchDistance = aperture.launchDistance;
+		const planePdf = 1 / (Math.PI * radius * radius);
+		guidedBase = {
+			kind: 'distant',
+			aperture: { center, radius, launchDistance },
+			sampleBase: baseSampleFor,
+			evaluatePositionPdf(omega, origin) {
+				const dx = origin[0] - center[0];
+				const dy = origin[1] - center[1];
+				const dz = origin[2] - center[2];
+				const along = dx * omega[0] + dy * omega[1] + dz * omega[2];
+				if (Math.abs(along - launchDistance) > 1e-7 * Math.max(1, launchDistance)) return 0;
+				const px = dx - along * omega[0];
+				const py = dy - along * omega[1];
+				const pz = dz - along * omega[2];
+				const radial = Math.hypot(px, py, pz);
+				return radial <= radius + 1e-9 * Math.max(1, radius) ? planePdf : 0;
+			},
+		};
+	} else if (source.kind === 'point' || source.kind === 'rect' || source.kind === 'disc') {
+		// Area emitters keep their base surface point; only the direction is guided,
+		// against the emitter's cosine-hemisphere density.
+		const localSource = source;
+		guidedBase = {
+			kind: 'local',
+			sampleBase: baseSampleFor,
+			evaluateDirectionPdf(_origin, direction) {
+				return evaluateForwardDirectionPdf(localSource, direction);
+			},
+		};
+	} else {
+		throw new Error(
+			'unsupported-launch-guide-source: Launch guides are not defined for emissive mesh sources.',
+		);
+	}
+	const base = sampleForwardEmission(
+		source,
+		aperture,
+		uniforms.pos1,
+		uniforms.pos2,
+		uniforms.dir1,
+		uniforms.dir2,
+		uniforms.choice,
+	);
+	const guided = sampleGuidedLaunch({
+		guide,
+		uniforms: {
+			pos1: uniforms.pos1,
+			pos2: uniforms.pos2,
+			dir1: uniforms.dir1,
+			dir2: uniforms.dir2,
+			choice: uniforms.choice,
+			fallback: uniforms.fallback,
+		},
+		base: guidedBase,
+	});
+	if (!guided.ok) throw new Error(`guided-launch-refused (${guided.reason}): ${guided.message}`);
+	const guidedDirection: Vec3 = [guided.direction[0], guided.direction[1], guided.direction[2]];
+	let scoreRgb: [number, number, number];
+	let scorePower: number | null;
+	if (source.kind === 'point') {
+		// A local target launch changes the direction, so the directional profile
+		// or cone factor must be evaluated at the returned direction, not at the
+		// base draw's direction.
+		const { light } = source;
+		const dirFactor = pointDirectionalFactor(light, guidedDirection);
+		const factor = guided.pdfDirection > 0 ? dirFactor / guided.pdfDirection : 0;
+		scoreRgb = [
+			light.intensity[0] * factor,
+			light.intensity[1] * factor,
+			light.intensity[2] * factor,
+		];
+		scorePower = source.intensityPower !== null ? source.intensityPower * factor : null;
+	} else if (source.kind === 'rect' || source.kind === 'disc') {
+		// L · cos⁺(ω) / (p₀ · q(ω)): directions behind the emitter close at zero.
+		const cos = Math.max(0, dot3(guidedDirection, emitterNormal(source.emitter)));
+		const density = guided.pdfPosition * guided.pdfDirection;
+		const factor = density > 0 ? cos / density : 0;
+		scoreRgb = [
+			source.radiance[0] * factor,
+			source.radiance[1] * factor,
+			source.radiance[2] * factor,
+		];
+		scorePower = source.radiancePower !== null ? source.radiancePower * factor : null;
+	} else {
+		// Distant and sky target launches keep the base direction and radiance;
+		// only the aperture position density changes.
+		const scale = guidedScoreScale(guided.trace);
+		scoreRgb = [base.scoreRgb[0] * scale, base.scoreRgb[1] * scale, base.scoreRgb[2] * scale];
+		scorePower = base.scorePower !== null ? base.scorePower * scale : null;
+	}
+	return {
+		origin: [guided.origin[0], guided.origin[1], guided.origin[2]],
+		direction: guidedDirection,
+		scoreRgb,
+		scorePower,
+		pdfPosition: guided.pdfPosition,
+		pdfDirection: guided.pdfDirection,
+		deltaPosition: guided.deltaPosition,
+		deltaDirection: guided.deltaDirection,
+		shadow: base.shadow,
+		cloud: base.cloud,
+		isDistant: base.isDistant,
+		pointDistanceFalloffLight: base.pointDistanceFalloffLight,
+		launchTrace: guided.trace,
+	};
 }
 
 /** Evaluable directional PDF `p_ω(direction)` for any admitted source family. */

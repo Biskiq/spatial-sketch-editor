@@ -5,6 +5,7 @@
 import {
 	assertValid,
 	freezeContract,
+	isDeeplyFrozen,
 	isNonEmptyString,
 	isNonNegativeInteger,
 	isPositiveInteger,
@@ -400,6 +401,11 @@ export function createOwnershipLedger(
 		reservations: new Map<string, InternalReservation>(),
 		residents: new Map<string, InternalResident>(),
 	};
+	/** The last snapshot found current, and the current one it was compared with. */
+	let knownCurrent: {
+		readonly snapshot: AcceptedSnapshot;
+		readonly current: AcceptedSnapshot;
+	} | null = null;
 
 	const releaseOwnReservation = (handle: RangeReservationHandle): ReleaseResult => {
 		const record = REGISTERED_RESERVATIONS.get(handle);
@@ -457,12 +463,17 @@ export function createOwnershipLedger(
 			});
 		},
 		isCurrentSnapshot(snapshot: AcceptedSnapshot): boolean {
+			// Every cell read asks this; the comparison encodes the whole scene snapshot.
+			if (snapshot === knownCurrent?.snapshot && knownCurrent.current === state.currentSnapshot)
+				return true;
 			const parsed = readAcceptedSnapshot(snapshot);
 			if (!parsed.ok) return false;
-			return (
+			const same =
 				sameSnapshotCurrency(parsed.value, state.currentSnapshot) &&
-				sameAcceptedSnapshot(parsed.value, state.currentSnapshot)
-			);
+				sameAcceptedSnapshot(parsed.value, state.currentSnapshot);
+			if (same && isDeeplyFrozen(snapshot))
+				knownCurrent = { snapshot, current: state.currentSnapshot };
+			return same;
 		},
 		advanceSnapshot(nextSnapshotInput: AcceptedSnapshot) {
 			const nextSnapshot = freezeContract(

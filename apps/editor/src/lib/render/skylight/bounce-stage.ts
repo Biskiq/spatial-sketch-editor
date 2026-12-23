@@ -29,6 +29,7 @@ import {
 	type HitShadingStats,
 } from './bounce-hits';
 import { bounceKey } from './bounce-key';
+import { exactSphereScale } from '../resources/exact-sphere-surface';
 import { createBlackCapture } from './bounce-material';
 import { runOpticalWorker } from './optical-worker';
 import { participants } from './participants';
@@ -110,7 +111,7 @@ type Stats = ReturnType<typeof newStats>;
 function captureParticipants(
 	entries: Entries,
 	receiver: BounceStageOptions['receiver'],
-	black: Material,
+	blackFor: (source: Material) => Material,
 	stats: Stats,
 ): BounceParticipant[] {
 	stats.participants = entries.length;
@@ -118,7 +119,7 @@ function captureParticipants(
 	return entries.map(({ mesh, source, uncertain }) => {
 		const twins = source.map((material) => (uncertain ? null : receiver.captureVariant(material)));
 		if (twins.some((twin) => twin === null)) stats.unsupportedParticipants += 1;
-		return { mesh, variants: twins.map((twin) => twin ?? black) };
+		return { mesh, variants: twins.map((twin, slot) => twin ?? blackFor(source[slot]!)) };
 	});
 }
 
@@ -160,7 +161,14 @@ export function createBounceStage(options: BounceStageOptions) {
 	const { owner, receiver, roots, scene } = options;
 	let capture: ReturnType<typeof createBounceCapture> | null = null;
 	let hits: ReturnType<typeof createHitShader> | null = null;
-	let black: Material | null = null;
+	/** Black twins by the exact sphere's proxy scale; null is the ordinary mesh. */
+	const blacks = new Map<number | null, Material>();
+	const blackFor = (source: Material): Material => {
+		const sphere = exactSphereScale(source);
+		const black = blacks.get(sphere) ?? createBlackCapture(sphere);
+		blacks.set(sphere, black);
+		return black;
+	};
 	let aborted = false;
 	let installed: string | null = null;
 	let failed: string | null = null;
@@ -275,8 +283,7 @@ export function createBounceStage(options: BounceStageOptions) {
 			failed = null;
 			lastRadiance = radiance;
 			try {
-				black ??= createBlackCapture();
-				const drawn = captureParticipants(entries, receiver, black, stats);
+				const drawn = captureParticipants(entries, receiver, blackFor, stats);
 				const captured = await captureSites(world, tier, drawn, signal);
 				const surface = options.surface();
 				const hitRadiance = surface && (await shadeHits(world, tier.grid, drawn, surface, signal));
@@ -351,7 +358,8 @@ export function createBounceStage(options: BounceStageOptions) {
 		dispose() {
 			capture?.dispose();
 			hits?.dispose();
-			black?.dispose();
+			for (const black of blacks.values()) black.dispose();
+			blacks.clear();
 		},
 	};
 }

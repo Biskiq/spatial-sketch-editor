@@ -12,6 +12,7 @@
  * channel (ρ = 1 and every ray landed on a patch) has no bounded solution with a
  * source in it: those entries are withheld and labelled, never solved by changing ρ.
  */
+import { drainSteps } from '../optics/cooperative';
 import { operatorObserved, operatorRowSum, operatorValue, type Operator } from './operator';
 import { cloneHierarchy, splitDipoles } from './dipole';
 import { type Accelerator, Multigrid, type MultigridStats } from './multigrid';
@@ -160,8 +161,15 @@ export function contraction(op: Operator, rho: Float64Array, withheld: Uint8Arra
 
 const WEIGHT_TERMS = 64;
 
-/** Per-channel weight w = Σ_{k<N} K^k 1 and its contraction q_w (Infinity-safe). */
-export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
+/**
+ * Per-channel weight w = Σ_{k<N} K^k 1 and its contraction q_w (Infinity-safe). It costs
+ * `WEIGHT_TERMS` operator products, so it pauses after each one.
+ */
+function* weightSteps(
+	op: Operator,
+	rho: Float64Array,
+	withheld: Uint8Array,
+): Generator<void, { w: Float64Array; q: number }, void> {
 	const n = op.n;
 	const w = new Float64Array(3 * n).fill(1);
 	let term = new Float64Array(3 * n).fill(1);
@@ -171,6 +179,7 @@ export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
 		for (let i = 0; i < 3 * n; i++) next[i] = withheld[(i / 3) | 0] ? 0 : rho[i]! * next[i]!;
 		term = Float64Array.from(next);
 		for (let i = 0; i < 3 * n; i++) w[i] += term[i]!;
+		yield;
 	}
 	// (K w)_i = w_i + (K^N 1)_i − 1.
 	exchangeMultiply(op, term, next);
@@ -180,6 +189,10 @@ export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
 		q = Math.max(q, 1 - (1 - tail) / w[i]!);
 	}
 	return { w, q };
+}
+
+export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
+	return drainSteps(weightSteps(op, rho, withheld));
 }
 
 export function solve(
@@ -225,7 +238,7 @@ export function solve(
 		return (peakWeight * weighted) / (1 - q);
 	};
 	if (solver === 'cg') {
-		sweeps = conjugate(op, rho, b, x, withheld, maxSweeps);
+		sweeps = drainSteps(conjugateSteps(op, rho, b, x, withheld, maxSweeps));
 		norm = residual(op, rho, b, x, r);
 	}
 	// D2 is a guarded acceleration of the same sweep: every correction is checked
@@ -288,9 +301,21 @@ export function solve(
 	};
 }
 
+/** Run paused steps to completion, offering a checkpoint at every pause. */
+export async function runWith<T>(
+	steps: Generator<void, T, void>,
+	checkpoint: () => Promise<void>,
+): Promise<T> {
+	for (;;) {
+		const step = steps.next();
+		if (step.done) return step.value;
+		await checkpoint();
+	}
+}
+
 /**
  * WS5/C20 cooperative D1 solve: identical math, residual, bound, sweeps and
- * status to `solve()`, yielding between sweeps via `checkpoint` so large
+ * status to `solve()`, yielding between weight terms and sweeps via `checkpoint` so large
  * solves stay inside the cooperative slice budget.
  */
 export async function solveCooperative(
@@ -310,7 +335,7 @@ export async function solveCooperative(
 	if (causticRhs) for (let k = 0; k < b.length; k++) b[k] = b[k]! + causticRhs[k]!;
 	const withheld = losslessWithheld(op, rho, b);
 	for (let i = 0; i < n; i++) if (withheld[i]) b[i * 3] = b[i * 3 + 1] = b[i * 3 + 2] = 0;
-	const { w, q } = weights(op, rho, withheld);
+	const { w, q } = await runWith(weightSteps(op, rho, withheld), checkpoint);
 	await checkpoint();
 	let peakWeight = 0;
 	for (const v of w) peakWeight = Math.max(peakWeight, v);
@@ -333,7 +358,7 @@ export async function solveCooperative(
 		return (peakWeight * weighted) / (1 - q);
 	};
 	if (options.solver === 'cg') {
-		sweeps = conjugate(op, rho, b, x, withheld, options.maxSweeps);
+		sweeps = await runWith(conjugateSteps(op, rho, b, x, withheld, options.maxSweeps), checkpoint);
 		norm = residual(op, rho, b, x, r);
 		await checkpoint();
 	}
@@ -396,15 +421,16 @@ export async function solveCooperative(
 /**
  * Jacobi-preconditioned CG per channel on diag(A/ρ) − S, S = A F (symmetric), to a
  * relative preconditioned residual of 1e-12. Rows with ρ = 0 or withheld stay at b.
+ * Pauses after every iteration.
  */
-function conjugate(
+function* conjugateSteps(
 	op: Operator,
 	rho: Float64Array,
 	b: Float64Array,
 	x: Float64Array,
 	withheld: Uint8Array,
 	maxIterations: number,
-) {
+): Generator<void, number, void> {
 	const n = op.n;
 	let iterations = 0;
 	for (let c = 0; c < 3; c++) {
@@ -450,6 +476,7 @@ function conjugate(
 			for (let i = 0; i < n; i++) p[i] = z[i]! + (next / rz) * p[i]!;
 			rz = next;
 			iterations++;
+			yield;
 		}
 		for (let i = 0; i < n; i++) if (free[i]) x[i * 3 + c] = xc[i]!;
 	}

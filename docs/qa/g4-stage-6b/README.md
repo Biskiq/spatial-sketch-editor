@@ -605,7 +605,8 @@ record, gate list, reference numbers and remaining limitations are in
   slab NRMS 2.49%, p95 5.20%, flux 0.03%. The historical straight comparator fails at NRMS
   29.80%, p95 67.52%.
 - **WS5 policy unchanged:** `OPTICAL_FLOOR_POLICY` remains `provisional-pre-measurement`; the
-  16 ms raw-field watchdog exception remains owned by WS6-correct with integrated verification
+  16 ms raw-field watchdog exception passed to WS6-correct, which
+  [closed it](./ws6-correct/README.md#browser-qualification-2026-12-22). Integrated verification is
   in WS7.
 
 ## Evidence bundle

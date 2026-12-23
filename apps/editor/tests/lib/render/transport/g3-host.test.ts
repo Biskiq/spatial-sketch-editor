@@ -138,6 +138,7 @@ describe('G3 stage lifetime', () => {
 		camera.position.set(0, 0, 6);
 		const world3 = new Scene();
 		let settled: D1Settled | null = { serial: 1, sources, reflectance: [], labels: [] };
+		let updating = false;
 		const stage = createG3Stage({
 			client,
 			scene: () => world3,
@@ -145,6 +146,7 @@ describe('G3 stage lifetime', () => {
 			roots: () => [],
 			settled: () => settled,
 			size: () => [48, 32],
+			caustic: { read: () => null, updating: () => updating },
 			invalidate: () => {},
 		});
 		const pass = (job: TraceJob): TraceOutcome => ({
@@ -180,6 +182,7 @@ describe('G3 stage lifetime', () => {
 			settle,
 			setEpoch: (e: Epoch) => (epoch = e),
 			setSettled: (s: D1Settled | null) => (settled = s),
+			setUpdating: (value: boolean) => (updating = value),
 			world: world3,
 		};
 	}
@@ -195,6 +198,27 @@ describe('G3 stage lifetime', () => {
 		await Promise.resolve();
 		expect(h.stage.stats().shown).toBe(true);
 		expect(h.stage.overlay.parent).toBe(h.world);
+	});
+
+	it('leaves the worker to a running caustic update, then traces once', async () => {
+		const h = harness();
+		await h.settle();
+		expect(h.jobs).toHaveLength(1);
+		h.setUpdating(true);
+		await h.settle();
+		expect(h.jobs[0]!.signal?.aborted).toBe(true);
+		expect(h.jobs).toHaveLength(1);
+
+		h.setUpdating(false);
+		await h.settle();
+		expect(h.jobs).toHaveLength(2);
+		h.jobs[1]!.resolve(h.pass(h.jobs[1]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(h.stage.stats().shown).toBe(true);
+		expect(h.stage.stats().last?.final).toBe(true);
+		await h.settle();
+		expect(h.jobs).toHaveLength(2);
 	});
 
 	it('camera motion hides the tile, aborts the job and restarts only at rest', async () => {

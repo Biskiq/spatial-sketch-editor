@@ -2516,3 +2516,21 @@ npm run check:docs
 npm run build
 npx vitest run --mode arch apps/editor/tests/arch
 ```
+
+## Stage 6b WS6-correct checkpoint record (2026-12-22)
+
+**Not fully qualified.** `ws6.full-scene-g4-qualification`, `ws6.matched-g4-on-qualification` and
+`ws6.exhibition-artwork-qualification` need WS8's U store. They block WS8 with ids and thresholds
+unchanged ([Stage 6b §6.2](./g4-stage-6b.md)).
+
+- **Kernel:** one production session (`ws6-caustic-continuation.ts`) for direct, allocation and
+  continuation work: one discarded design pilot, an adaptive balanced receiver forest,
+  `ws6-neumann-1`, R = 8 and frozen milestones up to 131,072 roots per source.
+- **Surface contract:** authored glass and pure-metal spheres clear of other geometry are exact
+  spheres in every WebGPU consumer ([rule](./rendering.md#what-a-capture-sees),
+  [V1](./transport.md#analytic-spheres)). Everything else keeps its triangles.
+- **Responsiveness:** the whole session is timed. World light waits for the caustic update.
+- **Evidence:** [production comparison, browser qualification, limits](../../qa/g4-stage-6b/ws6-correct/README.md)
+  and the [transport review](../../qa/g4-stage-6b/ws6-correct/transport-review.md).
+- **For WS8:** port onto this kernel through `CausticLanes`, the closed-root observer and the
+  sealed terminal targets. The full-scene gate also needs a cheaper regular base.

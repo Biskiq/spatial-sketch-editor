@@ -11,7 +11,14 @@
  */
 import { basisLayoutKey, type BasisLayout } from './basis-layout';
 import { polygonContainsPointHalfOpen, type Point2 } from './chart-geometry';
-import { freezeContract, issue, type ValidationIssue } from './contract';
+import {
+	encodeCanonicalTuple,
+	freezeContract,
+	issue,
+	isNonEmptyString,
+	isNonNegativeInteger,
+	type ValidationIssue,
+} from './contract';
 import { validateProposalOrigin, type ProposalOrigin } from './random-coordinates';
 import {
 	validatePilotIndependence,
@@ -37,6 +44,18 @@ import {
 import { projectFunctionalVector, type ScopedFunctional } from './measure-types';
 import type { SourceUnits } from './units';
 
+export type PilotSeedTuple = {
+	readonly runNamespace: string;
+	readonly recipeKey: string;
+	readonly physicalRevision: string;
+	readonly designAttempt: number;
+	readonly role: PilotPurpose;
+	readonly wave: number;
+	readonly sourceId: string;
+	readonly replicateId: string;
+	readonly randomizationId: string;
+};
+
 export type PilotEpoch = {
 	readonly epochId: string;
 	readonly sourceId: string;
@@ -46,6 +65,14 @@ export type PilotEpoch = {
 	readonly randomizationIds: Readonly<Record<PilotPurpose, string>>;
 	readonly pilots: readonly PilotIdentity[];
 	readonly proposalOrigin: ProposalOrigin;
+	/** Canonical run namespace and seed metadata for production pilot epochs. */
+	readonly runNamespace?: string;
+	readonly recipeKey?: string;
+	readonly physicalRevision?: string;
+	readonly designAttempt?: number;
+	readonly role?: PilotPurpose;
+	readonly wave?: number;
+	readonly seedTuples?: readonly PilotSeedTuple[];
 };
 
 export type PilotEpochAllocation =
@@ -64,6 +91,14 @@ export type PilotEpochRegistry = {
 		readonly estimation: EstimationIdentity;
 		readonly epochIndex?: number;
 		readonly purposes?: readonly PilotPurpose[];
+		/** Canonical run namespace: recipe, physical revision, attempt, role, wave and source. */
+		readonly runNamespace?: string;
+		readonly recipeKey?: string;
+		readonly physicalRevision?: string;
+		readonly designAttempt?: number;
+		readonly role?: PilotPurpose;
+		readonly wave?: number;
+		readonly replicateIds?: readonly string[];
 	}): PilotEpochAllocation;
 	validate(
 		epoch: PilotEpoch,
@@ -84,6 +119,27 @@ const DEFAULT_PILOT_PURPOSES: readonly PilotPurpose[] = [
 	'split-b',
 	'training',
 ];
+
+const VALID_PILOT_PURPOSES: readonly PilotPurpose[] = [
+	'discovery',
+	'split-a',
+	'split-b',
+	'training',
+	'validation',
+];
+
+/** Compact deterministic fingerprint so plan seed keys stay short. */
+function compactPilotFingerprint(value: string): string {
+	let h1 = 0x811c9dc5;
+	let h2 = 0x9e3779b9;
+	for (let index = 0; index < value.length; index += 1) {
+		const code = value.charCodeAt(index);
+		h1 = Math.imul(h1 ^ code, 0x01000193);
+		h2 = Math.imul(h2 ^ (code + index * 31), 0x85ebca6b);
+		h2 = ((h2 << 13) | (h2 >>> 19)) >>> 0;
+	}
+	return `${(h1 >>> 0).toString(36)}.${(h2 >>> 0).toString(36)}.${value.length.toString(36)}`;
+}
 
 function validateEpochAgainstEstimation(
 	epoch: PilotEpoch,
@@ -131,6 +187,77 @@ function validateEpochAgainstEstimation(
 				),
 			);
 	}
+	if (epoch.seedTuples !== undefined) {
+		if (!Array.isArray(epoch.seedTuples) || epoch.seedTuples.length === 0) {
+			issues.push(
+				issue('$.seedTuples', 'invalid-seed-tuples', 'Seed tuples must be a nonempty list.'),
+			);
+		} else {
+			const seenSeedIds = new Set<string>();
+			epoch.seedTuples.forEach((tuple, index) => {
+				const base = `$.seedTuples[${index}]`;
+				if (!tuple || typeof tuple !== 'object') {
+					issues.push(issue(base, 'invalid-seed-tuple', 'Seed tuple must be an object.'));
+					return;
+				}
+				for (const field of [
+					'runNamespace',
+					'recipeKey',
+					'physicalRevision',
+					'sourceId',
+					'replicateId',
+					'randomizationId',
+				] as const) {
+					if (!isNonEmptyString(tuple[field]))
+						issues.push(
+							issue(`${base}.${field}`, 'invalid-seed-tuple', 'Seed tuple field is required.'),
+						);
+				}
+				if (!isNonNegativeInteger(tuple.designAttempt))
+					issues.push(
+						issue(
+							`${base}.designAttempt`,
+							'invalid-seed-tuple',
+							'Seed tuple design attempt must be a nonnegative integer.',
+						),
+					);
+				if (!isNonNegativeInteger(tuple.wave))
+					issues.push(
+						issue(
+							`${base}.wave`,
+							'invalid-seed-tuple',
+							'Seed tuple wave must be a nonnegative integer.',
+						),
+					);
+				if (!VALID_PILOT_PURPOSES.includes(tuple.role))
+					issues.push(
+						issue(`${base}.role`, 'invalid-seed-tuple', 'Seed tuple role must be a pilot role.'),
+					);
+				if (tuple.sourceId !== epoch.sourceId)
+					issues.push(
+						issue(
+							`${base}.sourceId`,
+							'pilot-source-mismatch',
+							'Seed tuple source must match the epoch source.',
+						),
+					);
+				if (isNonEmptyString(tuple.randomizationId)) {
+					if (
+						seenSeedIds.has(tuple.randomizationId) ||
+						estimationRandomizations.has(tuple.randomizationId)
+					)
+						issues.push(
+							issue(
+								`${base}.randomizationId`,
+								'shared-randomization',
+								'Pilot seed randomization is duplicated or shared with estimation.',
+							),
+						);
+					seenSeedIds.add(tuple.randomizationId);
+				}
+			});
+		}
+	}
 	return issues;
 }
 
@@ -164,6 +291,175 @@ export function createPilotEpochRegistry(): PilotEpochRegistry {
 				};
 			const estimation = input.estimation;
 			const estimationRandomizations = new Set(estimation.randomizationIds);
+			const canonical =
+				input.runNamespace !== undefined ||
+				input.recipeKey !== undefined ||
+				input.physicalRevision !== undefined ||
+				input.designAttempt !== undefined ||
+				input.role !== undefined ||
+				input.wave !== undefined ||
+				input.replicateIds !== undefined;
+			if (canonical) {
+				const runNamespace = input.runNamespace;
+				const recipeKey = input.recipeKey;
+				const physicalRevision = input.physicalRevision;
+				const designAttempt = input.designAttempt;
+				const role = input.role;
+				const wave = input.wave;
+				if (!isNonEmptyString(runNamespace))
+					return {
+						ok: false,
+						reason: 'invalid-run-namespace',
+						message: 'Canonical pilot allocation requires a nonempty run namespace.',
+					};
+				if (!isNonEmptyString(recipeKey))
+					return {
+						ok: false,
+						reason: 'invalid-recipe-key',
+						message: 'Canonical pilot allocation requires a nonempty recipe key.',
+					};
+				if (!isNonEmptyString(physicalRevision))
+					return {
+						ok: false,
+						reason: 'invalid-physical-revision',
+						message: 'Canonical pilot allocation requires a nonempty physical revision.',
+					};
+				if (!isNonNegativeInteger(designAttempt))
+					return {
+						ok: false,
+						reason: 'invalid-design-attempt',
+						message: 'Canonical pilot design attempt must be a nonnegative integer.',
+					};
+				if (!isNonNegativeInteger(wave))
+					return {
+						ok: false,
+						reason: 'invalid-wave',
+						message: 'Canonical pilot wave must be a nonnegative integer.',
+					};
+				if (role === undefined || !VALID_PILOT_PURPOSES.includes(role))
+					return {
+						ok: false,
+						reason: 'invalid-role',
+						message: 'Canonical pilot allocation requires a pilot role.',
+					};
+				if (
+					input.purposes !== undefined &&
+					(input.purposes.length !== 1 || input.purposes[0] !== role)
+				)
+					return {
+						ok: false,
+						reason: 'invalid-purposes',
+						message: 'Canonical pilot allocation purposes must match its role.',
+					};
+				const replicateIds = input.replicateIds ?? ['r0'];
+				if (
+					!Array.isArray(replicateIds) ||
+					replicateIds.length === 0 ||
+					new Set(replicateIds).size !== replicateIds.length ||
+					replicateIds.some((id) => !isNonEmptyString(id))
+				)
+					return {
+						ok: false,
+						reason: 'invalid-replicate-ids',
+						message: 'Canonical pilot allocation requires unique nonempty replicate ids.',
+					};
+				const base = [
+					compactPilotFingerprint(runNamespace),
+					compactPilotFingerprint(recipeKey),
+					compactPilotFingerprint(physicalRevision),
+					designAttempt,
+					role,
+					wave,
+					input.sourceId,
+				] as const;
+				const measurementEpoch = encodeCanonicalTuple(['g4-pilot-measure/v1', ...base]);
+				const designEpoch = encodeCanonicalTuple(['g4-pilot-design/v1', ...base]);
+				const proposalEpoch = encodeCanonicalTuple(['g4-pilot-proposal/v1', ...base]);
+				if (
+					usedMeasurementEpochs.has(measurementEpoch) ||
+					usedDesignEpochs.has(designEpoch) ||
+					usedProposalEpochs.has(proposalEpoch)
+				)
+					return {
+						ok: false,
+						reason: 'duplicate-pilot-identity',
+						message: 'Canonical pilot epoch was already allocated in this registry.',
+					};
+				const seedTuples: PilotSeedTuple[] = replicateIds.map((replicateId) =>
+					freezeContract({
+						runNamespace,
+						recipeKey,
+						physicalRevision,
+						designAttempt,
+						role,
+						wave,
+						sourceId: input.sourceId,
+						replicateId,
+						randomizationId: encodeCanonicalTuple(['g4-pilot-rand/v1', ...base, replicateId]),
+					}),
+				);
+				for (const tuple of seedTuples) {
+					if (
+						usedRandomizations.has(tuple.randomizationId) ||
+						estimationRandomizations.has(tuple.randomizationId)
+					)
+						return {
+							ok: false,
+							reason: 'duplicate-pilot-identity',
+							message: `Pilot randomization ${tuple.randomizationId} already exists or is shared with estimation.`,
+						};
+				}
+				const randomizationIds = {} as Record<PilotPurpose, string>;
+				randomizationIds[role] = seedTuples[0]!.randomizationId;
+				const pilots: PilotIdentity[] = [
+					freezeContract({
+						purpose: role,
+						sourceId: input.sourceId,
+						measurementEpoch,
+						designEpoch,
+						randomizationId: seedTuples[0]!.randomizationId,
+					}),
+				];
+				const proposalOrigin: ProposalOrigin = freezeContract({
+					kind: 'frozen-pilot' as const,
+					pilotPurpose: role,
+					pilotMeasurementEpoch: measurementEpoch,
+					pilotDesignEpoch: designEpoch,
+					pilotRandomizationIds: seedTuples.map((tuple) => tuple.randomizationId),
+				});
+				const epoch: PilotEpoch = freezeContract({
+					epochId: encodeCanonicalTuple(['g4-pilot-epoch/v1', ...base]),
+					sourceId: input.sourceId,
+					measurementEpoch,
+					designEpoch,
+					proposalEpoch,
+					randomizationIds,
+					pilots,
+					proposalOrigin,
+					runNamespace,
+					recipeKey,
+					physicalRevision,
+					designAttempt,
+					role,
+					wave,
+					seedTuples,
+				});
+				const issues = validateEpochAgainstEstimation(epoch, estimation);
+				if (issues.length > 0)
+					return {
+						ok: false,
+						reason: 'pilot-epoch-not-independent',
+						message: 'Pilot epoch failed independence validation.',
+						issues,
+					};
+				sequence += 1;
+				epochs.set(epoch.epochId, epoch);
+				usedMeasurementEpochs.add(measurementEpoch);
+				usedDesignEpochs.add(designEpoch);
+				usedProposalEpochs.add(proposalEpoch);
+				for (const tuple of seedTuples) usedRandomizations.add(tuple.randomizationId);
+				return { ok: true, epoch };
+			}
 			const epochIndex = input.epochIndex ?? sequence + 1;
 			const purposes = input.purposes ?? DEFAULT_PILOT_PURPOSES;
 			if (purposes.length === 0 || new Set(purposes).size !== purposes.length)

@@ -14,7 +14,15 @@ The divisions above describe reads and writes. Implement them in the existing ow
 
 ## What a capture sees
 
-Use the **same rendered triangles, transforms, coverage and settled material inputs** as the accepted built World. A render-side entry comprises an instance/part key, evaluated geometry identity and revision, world transform and bounds, material/texture content and readiness, and pass participation. Keep named semantic surface/role and old/new bounds where an owner supplies them. A runtime portion carries leased draw objects and textures. The description portion stays Three-free. Material identity for a shared Finish cannot contain the current camera, per-frame probe coordinates or a mutable GPU handle.
+Use the **same accepted surface, transforms, coverage and settled material inputs** as the accepted built World. Each occurrence has one physical surface. Its rendered triangles are that surface unless an analytic surface is admitted (below). A render-side entry comprises an instance/part key, evaluated geometry identity and revision, world transform and bounds, material/texture content and readiness, and pass participation. Keep named semantic surface/role and old/new bounds where an owner supplies them. A runtime portion carries leased draw objects and textures. The description portion stays Three-free. Material identity for a shared Finish cannot contain the current camera, per-frame probe coordinates or a mutable GPU handle.
+
+**Analytic surfaces.** An accepted evaluated occurrence may supply an exact analytic surface when its
+authored primitive and evaluated transform establish that surface unambiguously. All qualified
+physical consumers must use that surface consistently. Rendering may use a derived rasterization
+proxy provided that its coverage, depth, surface position and normal are resolved against the
+accepted analytic surface. Occurrences without an admitted analytic representation retain the
+existing triangle authority. The sphere is the only admitted primitive. Its eligibility, identity
+and consumers are in [V1](./transport.md#analytic-spheres).
 
 | Participant | Capture and change behavior |
 | --- | --- |

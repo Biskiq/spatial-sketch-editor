@@ -18,8 +18,10 @@ import type { Epoch, SurfaceShading } from '$lib/render/optics/types';
 import {
 	DEFAULT_CAUSTIC_BUDGET,
 	U2_L1_BOUND,
+	createProducerLaunchGuide,
 	mergeRects,
 	produceCaustic,
+	scanCausticCasters,
 	type CausticBudget,
 	type CausticOutcome,
 } from '$lib/render/g4/caustic-producer';
@@ -1128,7 +1130,7 @@ type PreparedCabinetRunner = {
 		readonly rawByCellId: Map<string, number>;
 		readonly neumannByCellId: Map<string, number>;
 		readonly identityByCellId: Map<string, number>;
-		readonly selectedMethod: 'neumann-diffusion' | 'identity';
+		readonly selectedMethod: 'neumann-diffusion' | 'identity' | 'ws6-neumann-1';
 		readonly patchDisagreementL1: number;
 		readonly storeFlux: number;
 		readonly storeSe: number;
@@ -1219,12 +1221,20 @@ async function prepareCabinetAtScale(
 	};
 	const admission = admitForwardSources([candidate]);
 	const source = admission.admitted[0]!;
+	// The production sampler launches through the geometry guide on the base partition.
+	const launchGuide = createProducerLaunchGuide({
+		scene,
+		admission: scanCausticCasters(scene, shading).admission,
+		supportKey: mesh.partitionGeneration,
+	});
+	if (!launchGuide) throw new Error('Cabinet launch guide unavailable');
 	const recipe = deriveForwardProducerRecipe({
 		source,
 		aperture,
 		scene,
 		shading,
 		resolveSurfaceAddress,
+		launchGuide,
 		spectral: { mode: 'rgb-control' },
 		limits,
 	});
@@ -1356,6 +1366,7 @@ async function prepareCabinetAtScale(
 			coverageRevision: snapshot.coverage.revision,
 			expectedPartitionGeneration: mesh.partitionGeneration,
 			resolveSurfaceAddress,
+			launchGuide,
 			spectral: { mode: 'rgb-control' },
 			limits,
 		};
@@ -1515,7 +1526,7 @@ async function prepareCabinetAtScale(
 		});
 		if (!idRes.ok || !neuRes.ok) throw new Error('reconstruction failed');
 		const pL1 = patchRelativeL1(neuRes.field, idRes.field, leafPatchKeys);
-		const selectedMethod: 'neumann-diffusion' | 'identity' =
+		const selectedMethod: 'neumann-diffusion' | 'identity' | 'ws6-neumann-1' =
 			pL1 <= U2_L1_BOUND ? 'neumann-diffusion' : 'identity';
 
 		// Store variability (identical to caustic-producer.ts lines 970-988)
@@ -1608,7 +1619,7 @@ export type SceneLadderRung = {
 	 * (max |mean_r replicate - production|); null where no production field exists (fast grid).
 	 */
 	readonly replicateMeanVsProductionMaxAbsDiff: number | null;
-	readonly selectedMethod: 'neumann-diffusion' | 'identity';
+	readonly selectedMethod: 'neumann-diffusion' | 'identity' | 'ws6-neumann-1';
 	readonly patchDisagreementL1: number;
 	readonly neumannMetrics: ContinuousFieldMetrics;
 	readonly identityMetrics: ContinuousFieldMetrics;
@@ -1622,7 +1633,7 @@ export type HallRoomRung = {
 	readonly hM: number;
 	readonly totalLeaves: number;
 	readonly coarsenedByProductionCap: boolean;
-	readonly selectedMethod: 'neumann-diffusion' | 'identity';
+	readonly selectedMethod: 'neumann-diffusion' | 'identity' | 'ws6-neumann-1';
 	readonly patchDisagreementL1: number;
 	readonly perRoom: readonly {
 		readonly roomIndex: number;
@@ -1705,7 +1716,7 @@ export async function runSceneLadder(options: {
 			rawMap: Map<string, number>,
 			neumannMap: Map<string, number>,
 			identityMap: Map<string, number>,
-			selectedMethod: 'neumann-diffusion' | 'identity',
+			selectedMethod: 'neumann-diffusion' | 'identity' | 'ws6-neumann-1',
 			patchDisagreementL1: number,
 			repFluxes: readonly number[],
 		): SceneLadderRung => {

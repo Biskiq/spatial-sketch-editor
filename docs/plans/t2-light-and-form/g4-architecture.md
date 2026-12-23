@@ -887,10 +887,16 @@ WS6-correct adaptive focus leaves — see [`docs/qa/g4-stage-6b/ws5/README.md`](
   8 ms preferred, 16 ms soft watchdog (diagnostic only), 32 ms hard watchdog (zero breaches in
   qualification). It covers dedicated workers and does not permit equivalent main-thread blocking.
   The M2 floor accepts 30 FPS and aims for 60 FPS.
-- Watchdog status: **open**. WS5 did not meet its original 16 ms gate on settled 32,768-root
+- Watchdog status: **met by WS6-correct on the acceptance scene (2026-12-22)**, pending WS7 on the
+  integrated tree ([record](../../qa/g4-stage-6b/ws6-correct/README.md#browser-qualification-2026-12-22)).
+  Before that, WS5 did not meet its original 16 ms gate on settled 32,768-root
   refinement, mostly from coarse `raw-field` units, and its longest units (33.5–101.6 ms) also
   exceed 32 ms. WS5 is accepted under a scoped exception; WS6-correct owns the correction and WS7
   the integrated verification.
+- World light during a caustic update (WS6-correct, 2026-12-22): ordinary G3 does
+  not trace. The full `[1, 4, 16, 64]` schedule runs once when the update ends. A trace job does
+  not yield the worker inside a pass, so any trace delayed the next milestone and was then
+  replaced by it. Navigation light shows first light and every milestone meanwhile.
 - Coordinator scheduling: rank 5 split into 5a (`refined`, `first-valid`) and 5b (`settled`,
   `refinement`); same-epoch `trace-g3` `settled` deferral behind `caustic-g4` `first-valid`; 2:1
   weighted round-robin (`G3 : G4`) including equal-rank resume fairness; resumable rank-5 quanta

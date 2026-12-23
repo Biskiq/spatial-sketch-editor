@@ -68,6 +68,7 @@ describe('G4 Stage 6b WS0 exhibition World (ordinary F2 source)', () => {
 		expect(ids).toContain(EXHIBITION_IDS.entities.glassOrb);
 		expect(ids).toContain(EXHIBITION_IDS.entities.glassBlock);
 		expect(ids).toContain(EXHIBITION_IDS.entities.mirrorSphere);
+		expect(ids).toContain(EXHIBITION_IDS.entities.matteArtwork);
 		for (const pane of EXHIBITION_IDS.entities.panes) expect(ids).toContain(pane);
 		const sky = scene.environment?.sky;
 		expect(sky && typeof sky === 'object' && 'site' in sky).toBe(true);
@@ -91,6 +92,25 @@ describe('G4 Stage 6b WS0 exhibition World (ordinary F2 source)', () => {
 		expect(controlIds).toContain(EXHIBITION_IDS.entities.mirrorSphere);
 		expect(JSON.stringify(edited.units.scene.data)).not.toBe(JSON.stringify(full.units.scene.data));
 		expect(JSON.stringify(edited.units.layout.data)).toBe(JSON.stringify(full.units.layout.data));
+	});
+
+	it('builds a matte court whose only opaque surfaces are the Artwork and polished metal', async () => {
+		const envelope = await exhibitionEnvelope({ variant: 'matteCourt', compact: true });
+		const admitted = await admitSource(envelope, {
+			sessionEpoch: 'g4-stage-6b',
+			acceptedRevision: envelope.acceptedRevision,
+		});
+		expect(admitted.kind).toBe('admitted');
+		const runtime = prepareUnitRuntime(envelope);
+		if (runtime.kind !== 'ready') throw new Error('runtime refused');
+		expect(runtime.runtimeScene.entities.map((entity) => entity.id).sort()).toEqual(
+			[
+				EXHIBITION_IDS.entities.matteArtwork,
+				EXHIBITION_IDS.entities.mirrorSphere,
+				EXHIBITION_IDS.entities.mirrorPanel,
+				EXHIBITION_IDS.entities.glassOrb,
+			].sort(),
+		);
 	});
 
 	it('evaluates the pinned Stage poses and has named receivers', async () => {

@@ -103,6 +103,8 @@ export function closedSolid(occurrence: BuiltOccurrence): {
 		sides.add(material.side);
 	}
 	if (sides.size !== 1) return no;
+	// An exact sphere is admitted only in clear space, so it buries no receiver area.
+	if (occurrence.sphere) return { closed: true, solid: null };
 	const all: Face[] = [];
 	const edges = new Map<string, number>();
 	const welded = new Map<string, number>();
@@ -152,6 +154,8 @@ export async function closedSolidCooperative(
 		sides.add(material.side);
 	}
 	if (sides.size !== 1) return no;
+	// An exact sphere is admitted only in clear space, so it buries no receiver area.
+	if (occurrence.sphere) return { closed: true, solid: null };
 	const all: Face[] = [];
 	const edges = new Map<string, number>();
 	const welded = new Map<string, number>();

@@ -503,9 +503,13 @@ export async function gatherDisplay(
 	const normalsOf = (chart: Parameters<typeof chartNormals>[0]) =>
 		normals.get(chart) ?? normals.set(chart, chartNormals(chart)).get(chart)!;
 	if (request.charts)
-		for (const recorded of await chartSamples(request.charts, async (chart, x, y) =>
-			record(await acquire(chartPosition(chart, x, y), chart.normal), normalsOf(chart)),
+		for (const recorded of await chartSamples(
+			request.charts,
+			async (chart, x, y) =>
+				record(await acquire(chartPosition(chart, x, y), chart.normal), normalsOf(chart)),
+			checkpoint,
 		)) {
+			if (recorded.parts) await checkpoint();
 			chartValues.push(recorded.values);
 			chartDirect.push(recorded.direct);
 			keep(recorded.parts);

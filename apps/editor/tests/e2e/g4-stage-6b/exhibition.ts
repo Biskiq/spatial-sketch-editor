@@ -11,13 +11,22 @@
  * - polished metal PBR exhibits (a sphere, a wall mirror panel and a brass
  *   cylinder) with a resource-backed metallic-roughness material;
  * - refractive exhibits (a clear glass sphere and an amber glass block) with
- *   `optical-solid/v1` material resources.
+ *   `optical-solid/v1` material resources;
+ * - a framed Artwork laid flat between the brass cylinder and the glass orb: the
+ *   one genuinely matte (Lambert, no interface) receiver. Every other receiver
+ *   keeps an ordinary dielectric or metallic response.
  *
  * The `noDielectric` variant is the labelled matched control: the two optical
  * solids are removed while everything else stays the same, so the production
  * caustic admission path can be exercised against the dielectric-withheld
  * baseline. `localHour` produces a second accepted source for the real
  * epoch-change journey.
+ *
+ * The `matteCourt` variant is an open court whose every diffuse surface is
+ * Lambert: one floor-covering Artwork under two polished metals and a clear
+ * glass orb. No path from its view reaches a surface that needs the explicit-U
+ * store, so the retained-Q field can be qualified there on its own. In the full
+ * exhibition light also reaches the Artwork by way of glossy walls and floors.
  */
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
@@ -76,6 +85,7 @@ export const EXHIBITION_IDS = {
 		mirrorSphere: 'exhibit-mirror-sphere',
 		brassForm: 'exhibit-brass-form',
 		mirrorPanel: 'exhibit-mirror-panel',
+		matteArtwork: 'exhibit-matte-artwork',
 		glassOrb: 'exhibit-glass-orb',
 		glassBlock: 'exhibit-glass-block',
 		benchWest: 'gallery-bench-west',
@@ -102,6 +112,18 @@ export const EXHIBITION_IDS = {
 		diffuse: 'finish-ws2-diffuse',
 		brass: 'finish-brass-polished',
 	},
+} as const;
+
+/** Uniform opaque 4 × 3 sRGB 188 grey PNG (linear reflectance about 0.50). */
+export const EXHIBITION_ARTWORK = {
+	source: {
+		kind: 'image',
+		assetId: '00000000-0000-4000-8000-0000000006b0',
+		pixelWidth: 4,
+		pixelHeight: 3,
+	},
+	mime: 'image/png',
+	base64: 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAADklEQVR42mPYgwQYcHIAA80acWYeyQkAAAAASUVORK5CYII=',
 } as const;
 
 export const EXHIBITION_SUN_HOUR = 8.2;
@@ -485,7 +507,7 @@ function exhibitionFloorFinishes(layout: LayoutDocument) {
 	return surfaces;
 }
 
-export type ExhibitionVariant = 'full' | 'noDielectric' | 'ws2';
+export type ExhibitionVariant = 'full' | 'noDielectric' | 'ws2' | 'matteCourt';
 
 /** The exhibition Scene for the admitted materials and selected variant. */
 export function exhibitionScene(
@@ -610,6 +632,17 @@ export function exhibitionScene(
 			castShadow: false,
 			receiveShadow: false,
 		},
+		// Matte receiver: the production Artwork body draws Lambert materials.
+		{
+			kind: 'artwork' as const,
+			id: ids.matteArtwork,
+			name: 'Exhibit · matte floor study',
+			source: EXHIBITION_ARTWORK.source,
+			widthMeters: 1.2,
+			frame: { style: 'thin', mat: true, color: 'ivory' } as const,
+			position: [7.5, 0.04, 3.35] as Vec3,
+			rotation: [-Math.PI / 2, 0, 0] as Vec3,
+		},
 		// Refractive exhibits: optical-solid/v1 material resources (dielectric).
 		{
 			kind: 'primitive' as const,
@@ -705,8 +738,61 @@ export function exhibitionScene(
 			: variant === 'noDielectric'
 				? dielectricIds
 				: new Set<string>();
+	const court = variant === 'matteCourt';
 	const visible = entities.filter((entity) => !hidden.has(entity.id) && !(ws2 && entity.kind === 'light'));
-	const ws2Entities = ws2
+	const courtEntities = [
+		{
+			kind: 'artwork' as const,
+			id: ids.matteArtwork,
+			name: 'Court · matte floor study',
+			source: EXHIBITION_ARTWORK.source,
+			// 9 m x 6.75 m: hides the whole 6 m x 6 m slab, whose finish is glossy.
+			widthMeters: 9,
+			frame: { style: 'thin', mat: true, color: 'ivory' } as const,
+			position: [3, 0.04, 3] as Vec3,
+			rotation: [-Math.PI / 2, 0, 0] as Vec3,
+		},
+		{
+			kind: 'primitive' as const,
+			primitive: 'sphere' as const,
+			id: ids.mirrorSphere,
+			name: 'Court · polished mirror sphere',
+			dimensions: { radius: 0.38 },
+			position: [3.4, 0.5, 2.4] as Vec3,
+			rotation: rotate(0),
+			materialId: 'metal-stainless-satin' as const,
+			materialInstanceId: EXHIBITION_IDS.materials.mirror,
+			castShadow: true,
+			receiveShadow: true,
+		},
+		{
+			kind: 'primitive' as const,
+			primitive: 'box' as const,
+			id: ids.mirrorPanel,
+			name: 'Court · polished standing mirror',
+			dimensions: { width: 0.05, height: 1.5, depth: 1.0 },
+			position: [1.6, 0.85, 3.2] as Vec3,
+			rotation: rotate(0),
+			materialId: 'metal-stainless-satin' as const,
+			materialInstanceId: EXHIBITION_IDS.materials.mirror,
+			castShadow: true,
+			receiveShadow: true,
+		},
+		{
+			kind: 'primitive' as const,
+			primitive: 'sphere' as const,
+			id: ids.glassOrb,
+			name: 'Court · clear optical glass orb',
+			dimensions: { radius: 0.34 },
+			position: [3.2, 0.46, 3.7] as Vec3,
+			rotation: rotate(0),
+			materialId: 'marble-light' as const,
+			materialInstanceId: EXHIBITION_IDS.materials.opticalClear,
+			castShadow: true,
+			receiveShadow: true,
+		},
+	];
+	const ws2Entities = court ? courtEntities : ws2
 		? [
 				{
 					kind: 'primitive' as const,
@@ -773,6 +859,18 @@ export function exhibitionScene(
 					{ id: EXHIBITION_IDS.materials.mirror, name: 'Polished mirror metal', base: { material: hashes.mirror } },
 					{ id: EXHIBITION_IDS.materials.brass, name: 'Polished brass', base: { material: hashes.brass } },
 				],
+		...(ws2
+			? {}
+			: {
+					artworkLibrary: [
+						{
+							name: 'Matte floor study',
+							assetId: EXHIBITION_ARTWORK.source.assetId,
+							pixelWidth: EXHIBITION_ARTWORK.source.pixelWidth,
+							pixelHeight: EXHIBITION_ARTWORK.source.pixelHeight,
+						},
+					],
+				}),
 		entities: ws2Entities as CameraFreeSceneDocument['entities'],
 	};
 }
@@ -854,6 +952,10 @@ export const EXHIBITION_POSES = {
 	enfilade: { eye: [3.55, 1.65, 6.5] as Vec3, target: [8.7, 1.05, 4.4] as Vec3, fov: 60 },
 	/** West gallery: mirror sphere and bench. */
 	west: { eye: [3.9, 1.55, 7.3] as Vec3, target: [1.7, 1.05, 3.1] as Vec3, fov: 58 },
+	/** The matte Artwork fills the view, so every visible receiver is Lambert. */
+	matte: { eye: [7.5, 0.75, 3.75] as Vec3, target: [7.5, 0.04, 3.35] as Vec3, fov: 32 },
+	/** The matte court: the Artwork, its casters and the light they throw on it. */
+	matteCourt: { eye: [3.6, 2.6, 6.0] as Vec3, target: [2.8, 0.1, 3.1] as Vec3, fov: 40 },
 	/** Compact WS2 room: floor, diffuse walls, bench and polished mirror caster. */
 	ws2: { eye: [3.0, 1.6, 5.35] as Vec3, target: [2.6, 0.75, 2.6] as Vec3, fov: 58 },
 } as const;

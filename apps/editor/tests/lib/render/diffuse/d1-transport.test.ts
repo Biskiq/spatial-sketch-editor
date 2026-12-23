@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-	BoxGeometry, BufferGeometry, DataUtils, ExtrudeGeometry, Float32BufferAttribute, Mesh,
-	MeshBasicMaterial, MeshLambertMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Shape, Texture,
+	Box3, BoxGeometry, type BufferAttribute, BufferGeometry, DataUtils, ExtrudeGeometry, Float32BufferAttribute, Mesh,
+	MeshBasicMaterial, MeshLambertMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Shape, Texture, TorusGeometry,
 } from 'three';
 // @ts-expect-error three publishes no declaration for its source LUT module.
 import { getDFGLUT } from 'three/src/renderers/shaders/DFGLUTData.js';
@@ -15,6 +15,7 @@ import { participantReflectance } from '$lib/render/diffuse/binding';
 import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
 import { DFG_AT_FLUX, interfaceTransmission, reflectanceOf } from '$lib/render/diffuse/reflectance';
 import type { DiffuseSources } from '$lib/render/diffuse/types';
+import { createGeometryStore } from '$lib/render/resources/geometry-store';
 import { FLUX_NODES, GRAZING_POWER, GRAZING_SCALE } from '$lib/render/skylight/bounce-material';
 import { card, group, lambert, sealedRoom, uniformSky } from './fixtures';
 import { opticalWorld } from './world';
@@ -244,7 +245,6 @@ describe('D1 contact cuts', () => {
 		const axis = await exposedFloor(box);
 		// Within the coordinate tolerance band along the footprint's perimeter.
 		expect(axis.area).toBeCloseTo(FLOOR - 1, 4);
-		expect(axis.contact.uncertainArea).toBe(0);
 
 		const mirrored = resting(new BoxGeometry(1, 1, 2), (m) => {
 			m.position.set(0.1, 0.5, 0.2);
@@ -252,19 +252,46 @@ describe('D1 contact cuts', () => {
 		});
 		const flipped = await exposedFloor(mirrored);
 		expect(flipped.area).toBeCloseTo(FLOOR - 2, 4);
-		expect(flipped.contact.uncertainArea).toBe(0);
 	});
 
-	it('removes a non-convex footprint adaptively and reports what it could not resolve', async () => {
-		const { area, contact, labels } = await exposedFloor(resting(lPrism()));
-		const resolved = FLOOR - area - contact.uncertainArea;
-		expect(contact.adaptive).toBeGreaterThan(0);
-		// Mixed cells at the finest level are dropped, never bridged: the exposed area
-		// lies between the exact value less the unresolved area and the exact value.
-		expect(area).toBeLessThanOrEqual(FLOOR - 3 + 1e-6);
-		expect(area).toBeGreaterThanOrEqual(FLOOR - 3 - contact.uncertainArea - 1e-6);
-		expect(resolved).toBeGreaterThan(3 - 0.05);
-		if (contact.uncertainArea > 0) expect(labels).toContain('approximate-contact');
+	it('removes a non-convex footprint exactly, at any angle', async () => {
+		for (const angle of [0, 0.37]) {
+			const { area, labels } = await exposedFloor(resting(lPrism(), (m) => { m.rotation.y = angle; }));
+			expect(area).toBeCloseTo(FLOOR - 3, 4);
+			expect(labels).toEqual([]);
+		}
+	});
+
+	it('keeps the floor inside a ring, sunk or resting', async () => {
+		// An artwork frame laid flat: a closed ring whose opening is not covered.
+		const store = createGeometryStore();
+		const frame = store.acquire({ kind: 'artwork-frame', outerWidth: 1.2, outerHeight: 0.9, faceMeters: 0.05, depth: 0.03 });
+		const ring = 1.2 * 0.9 - 1.1 * 0.8;
+		const { min, max } = new Box3().setFromBufferAttribute(frame.geometry.getAttribute('position') as BufferAttribute);
+		for (const y of [-min.z, -(min.z + max.z) / 2]) {
+			const { area } = await exposedFloor(resting(frame.geometry, (m) => {
+				m.rotation.set(-Math.PI / 2, 0, 0.2);
+				m.position.set(0.31, y, -0.17);
+			}));
+			expect(area).toBeCloseTo(FLOOR - ring, 4);
+		}
+		frame.release();
+	});
+
+	it('cuts a curved outline to its facets, however dense', async () => {
+		// A torus half sunk: its section is the ring between two regular polygons.
+		const section = (tubular: number, size = 1) =>
+			(tubular / 2) * Math.sin((2 * Math.PI) / tubular) * (1.25 ** 2 - 0.75 ** 2) * size ** 2;
+		const torus = (tubular: number, size = 1) =>
+			resting(new TorusGeometry(size, size / 4, 8, tubular).rotateX(-Math.PI / 2));
+		const exact = await exposedFloor(torus(48));
+		// The outline is taken 13.5 µm above the floor, where walls leaning 22.5° over a
+		// 12.6 m perimeter have drawn in by 7e-5 m².
+		const drawnIn = 13.5e-6 * Math.tan(Math.PI / 8) * 4 * Math.PI;
+		expect(exact.area - (FLOOR - section(48))).toBeCloseTo(drawnIn, 5);
+
+		const dense = await exposedFloor(torus(1000, 0.15));
+		expect(dense.area).toBeCloseTo(FLOOR - section(1000, 0.15), 4);
 	});
 
 	it('cuts nothing under an open (non-closed) shell and leaks no light under it', async () => {

@@ -149,6 +149,7 @@ export function provideSpatialSkylight(
 		(causticController
 			? {
 					read: () => ((telemetry?.causticGate?.() ?? true) ? causticController.read() : null),
+					updating: () => (telemetry?.causticGate?.() ?? true) && causticController.updating(),
 				}
 			: undefined);
 	const g3 = optical

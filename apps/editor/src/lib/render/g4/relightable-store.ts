@@ -27,7 +27,13 @@ import type { DiffuseSources } from '../diffuse/types';
 import type { SurfaceShading } from '../optics/types';
 import type { CapacityTimelineLease, OpticalCapacity } from '../optics/capacity';
 import type { AdmittedForwardSource } from './forward-source-admission';
-import { plainDataAccountedBytes } from './receiver-coverage';
+import { drainSteps } from '../optics/cooperative';
+import {
+	accountFinishedGraphsSteps,
+	plainDataAccountedBytes,
+	plainDataAccountedSteps,
+	type AccountedSeen,
+} from './receiver-coverage';
 import type {
 	ReconstructedCellSource,
 	ReconstructedReceiverCell,
@@ -69,6 +75,8 @@ export type RelightTransportContext = {
 	readonly fingerprint: string;
 	readonly epochKey: string;
 	readonly geometryKey: string;
+	/** Adaptive partition bound to the retained field topology, if any. */
+	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
 	readonly route: CausticRoute;
 	readonly shadingDigest: string;
 	readonly fogDigest: string;
@@ -95,6 +103,20 @@ export type RetainedSourceMoment = {
 	readonly covarianceSamplingLaw: string | null;
 };
 
+/** What a gain-only relight needs to keep a planned production's limitations. */
+export type Ws6RetainedDesign = {
+	readonly planReasons: readonly string[];
+	readonly sources: readonly {
+		readonly sourceId: string;
+		/** Sealed roots per replicate; sources of one design may differ. */
+		readonly rootsPerReplicate: number;
+		readonly sparse: boolean;
+		readonly unresolvedFlags: readonly string[];
+	}[];
+	readonly terminalTargets: import('./ws6-terminal-checks').Ws6SealedTerminalTargets | null;
+	readonly terminalEvidence: import('./ws6-terminal-checks').Ws6TerminalEvidence | null;
+};
+
 /**
  * Public immutable view of one retained relight entry. All per-source entries
  * and shared arrays are references into the captured field, not copies.
@@ -105,6 +127,8 @@ export type RetainedRelightEntry = {
 	readonly fingerprint: string;
 	readonly epochKey: string;
 	readonly geometryKey: string;
+	/** Adaptive partition bound to the retained field topology, if any. */
+	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
 	readonly topK: number;
 	readonly retainedChannels: readonly string[];
 	readonly residualSources: readonly string[];
@@ -147,6 +171,8 @@ export type RetainedRelightEntry = {
 	>;
 	readonly statistics: readonly RetainedSourceMoment[];
 	readonly reconstruction: CausticReconstructionReport;
+	/** Pilot design and terminal evidence of the retained production, when planned. */
+	readonly ws6Design?: Ws6RetainedDesign;
 };
 
 export type RelightLookupResult =
@@ -181,7 +207,6 @@ type InternalEntry = Omit<RetainedRelightEntry, 'recomputeCostMs'> & {
 	lease: CapacityTimelineLease | null;
 	readonly cacheId: string;
 	readonly retainedGraph: object;
-	readonly retainedGraphBytes: number;
 };
 
 type StoreState = {
@@ -376,6 +401,7 @@ export function relightFogDigest(fog: unknown): string {
 export function buildRelightTransportContext(input: {
 	readonly epochKey: string;
 	readonly geometryKey: string;
+	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
 	readonly route: CausticRoute;
 	readonly shading: ReadonlyMap<string, SurfaceShading>;
 	readonly fog?: unknown;
@@ -428,6 +454,7 @@ export function buildRelightTransportContext(input: {
 		fingerprint: digestString(transportKey),
 		epochKey: input.epochKey,
 		geometryKey: input.geometryKey,
+		...(input.partitionRefinement ? { partitionRefinement: input.partitionRefinement } : {}),
 		route: input.route,
 		shadingDigest,
 		fogDigest,
@@ -626,24 +653,37 @@ function releaseUnpinned(
 	return count;
 }
 
-const PAIR_WRAPPER_BYTES = plainDataAccountedBytes([null, null]);
-
 /**
- * Exact shared-byte overlap between a candidate `field` and a retained entry's
- * accounted `retainedGraph`, via inclusion-exclusion on `plainDataAccountedBytes`.
- * Guarantees `(fieldBytes - shared) + entry.retainedBytes === unionBytes + 256`:
- * only objects, arrays and strings genuinely shared by identity/value with the
- * pinned retained entry are deducted from the generation's residency charge.
+ * Exact bytes of `field` that a retained graph already accounts for. `seen` holds what the walk
+ * of that graph counted. Guarantees `(fieldBytes - shared) + entry.retainedBytes === unionBytes +
+ * 256`: only objects, arrays and strings genuinely shared by identity/value with the pinned
+ * retained entry are deducted from the generation's residency charge.
  */
-function exactSharedFieldBytes(
+function* sharedFieldBytesSteps(
 	field: ReconstructedReceiverField,
-	retainedGraph: object,
-	retainedGraphBytes: number,
-): number {
-	const fieldBytes = plainDataAccountedBytes(field);
-	const unionBytes = plainDataAccountedBytes([field, retainedGraph]) - PAIR_WRAPPER_BYTES;
-	return Math.max(0, Math.min(fieldBytes, fieldBytes + retainedGraphBytes - unionBytes));
+	seen: AccountedSeen,
+): Generator<void, number, void> {
+	yield* accountFinishedGraphsSteps(field);
+	return plainDataAccountedBytes(field) - (yield* plainDataAccountedSteps(field, seen));
 }
+
+const nothingSeen = (): AccountedSeen => ({ objects: new WeakSet(), strings: new Set() });
+
+type RetainInput = {
+	readonly context: RelightTransportContext;
+	readonly field: ReconstructedReceiverField;
+	readonly sourcesInOrder: readonly string[];
+	readonly statistics: readonly RetainedSourceMoment[];
+	readonly reconstruction: CausticReconstructionReport;
+	readonly recomputeCostMs: number;
+	readonly ws6Design?: Ws6RetainedDesign;
+	/** Skip a lower-root first-light retention when a richer entry already exists. */
+	readonly preserveHigherRetained?: boolean;
+};
+
+type RetainResult =
+	| { readonly ok: true; readonly entry: RetainedRelightEntry }
+	| { readonly ok: false; readonly reason: string };
 
 export type CausticRelightableStore = ReturnType<typeof createCausticRelightableStore>;
 
@@ -764,20 +804,25 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 		 * summaries allocate new retained data. Capacity admission runs through
 		 * the shared WS5 timeline and registers the entry as an evictable cache.
 		 */
-		retain(input: {
-			readonly context: RelightTransportContext;
-			readonly field: ReconstructedReceiverField;
-			readonly sourcesInOrder: readonly string[];
-			readonly statistics: readonly RetainedSourceMoment[];
-			readonly reconstruction: CausticReconstructionReport;
-			readonly recomputeCostMs: number;
-		}):
-			| { readonly ok: true; readonly entry: RetainedRelightEntry }
-			| { readonly ok: false; readonly reason: string } {
+		retain(input: RetainInput): RetainResult {
+			return drainSteps(this.retainSteps(input));
+		},
+		/** `retain`, pausing while it counts bytes. The store changes only after the last pause. */
+		*retainSteps(input: RetainInput): Generator<void, RetainResult, void> {
 			const { context, field, sourcesInOrder, statistics, reconstruction } = input;
 			const density = field.dimension;
 			if (!Number.isInteger(density) || density <= 0)
 				return { ok: false, reason: 'invalid-field-dimension' };
+			if (
+				input.preserveHigherRetained === true &&
+				[...state.entries.values()].some(
+					(entry) =>
+						entry.live &&
+						entry.transportKey === context.transportKey &&
+						entry.rootsPerReplicate > context.rootsPerReplicate,
+				)
+			)
+				return { ok: false, reason: 'higher-roots-retained' };
 			const sourceIds = [...sourcesInOrder];
 			const baseSources: Record<string, RelightableSourceDescriptor> = {};
 			const orderedSources = context.sources;
@@ -895,11 +940,13 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				statistics: statsNow,
 				reconstruction,
 				baseSources,
+				ws6Design: input.ws6Design,
 			};
-			const retainedGraphBytes = plainDataAccountedBytes(retainedGraph);
+			const seen = nothingSeen();
+			const retainedGraphBytes = yield* plainDataAccountedSteps(retainedGraph, seen);
 			const chargedBytes = retainedGraphBytes + 256;
 			// Exact shared bytes between the captured `field` and `retainedGraph`.
-			const retainedFieldBytes = exactSharedFieldBytes(field, retainedGraph, retainedGraphBytes);
+			const retainedFieldBytes = yield* sharedFieldBytesSteps(field, seen);
 
 			// Admission dry-runs eviction through the shared WS5 capacity, so idle
 			// entries can pay for the new one without destroying an existing cache
@@ -924,6 +971,9 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				fingerprint: context.fingerprint,
 				epochKey: context.epochKey,
 				geometryKey: context.geometryKey,
+				...(context.partitionRefinement
+					? { partitionRefinement: context.partitionRefinement }
+					: {}),
 				topK: context.topK,
 				retainedChannels,
 				residualSources,
@@ -943,13 +993,13 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				baseSourceSummaries,
 				statistics: statsNow,
 				reconstruction,
+				...(input.ws6Design ? { ws6Design: input.ws6Design } : {}),
 				live: true,
 				pinCount: 0,
 				generationIds: new Set(),
 				lease: admission.lease,
 				cacheId,
 				retainedGraph,
-				retainedGraphBytes,
 			};
 			state.entries.set(id, entry);
 			state.currentKey = context.transportKey;
@@ -984,9 +1034,17 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 		 * when the entry is no longer live or leased.
 		 */
 		sharedFieldBytes(entryId: string, field: ReconstructedReceiverField): number {
+			return drainSteps(this.sharedFieldBytesSteps(entryId, field));
+		},
+		*sharedFieldBytesSteps(
+			entryId: string,
+			field: ReconstructedReceiverField,
+		): Generator<void, number, void> {
 			const entry = state.entries.get(entryId);
 			if (!entry || !entry.live || !entry.lease || entry.lease.released()) return 0;
-			return exactSharedFieldBytes(field, entry.retainedGraph, entry.retainedGraphBytes);
+			const seen = nothingSeen();
+			yield* plainDataAccountedSteps(entry.retainedGraph, seen);
+			return yield* sharedFieldBytesSteps(field, seen);
 		},
 		/**
 		 * Pin a live retained entry across the producer→install handoff so the

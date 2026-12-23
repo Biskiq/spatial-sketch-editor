@@ -13,10 +13,10 @@
  */
 import type { OpticalScene } from '../optics/scene';
 import { dielectricSceneSignature } from '../optics/query';
-import { buildPatchSet, globalPatch, type PatchSet } from './exchange';
+import { patchSetSteps, globalPatch, type PatchSet } from './exchange';
 import { patchOfHit } from './patches';
 import { applyGather, compressGather } from './gather';
-import { buildOperator } from './operator';
+import { operatorSteps } from './operator';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
 import { buildFineGraph } from './graph';
 import { FactorCache } from './coarse';
@@ -36,7 +36,7 @@ import {
 } from './passes';
 import { vec3 } from './random';
 import { changedBoxes, retentionDomain } from './retention';
-import { allFinite, type Solution, solve, solveCooperative } from './solve';
+import { allFinite, runWith, type Solution, solve, solveCooperative } from './solve';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import { memoryLedger } from './memory';
 import { newPortalStats } from './portal';
@@ -531,12 +531,15 @@ export class DiffuseEngine {
 			hasInternalSource: (box) => hasInternalSource(box, request.sources),
 		});
 		// Patches.
-		const { set, rebuilt, contact } = buildPatchSet(
-			scene,
-			o.patch,
-			previous?.set ?? null,
-			request.changes,
-			assemblyPlan.localFrames,
+		const { set, rebuilt, contact } = await runWith(
+			patchSetSteps(
+				scene,
+				o.patch,
+				previous?.set ?? null,
+				request.changes,
+				assemblyPlan.localFrames,
+			),
+			checkpoint,
 		);
 		const boundAssemblyPlan =
 			o.assemblies === 'off' ? assemblyPlan : bindAssemblyPlan(assemblyPlan, set, scene);
@@ -610,7 +613,10 @@ export class DiffuseEngine {
 		const operator =
 			!exchangeChanged && previous && previous.mediumKey === mediumKey
 				? previous.operator
-				: buildOperator(set, rows, ++this.#generation, o.projection, fog);
+				: await runWith(
+						operatorSteps(set, rows, ++this.#generation, o.projection, fog),
+						checkpoint,
+					);
 		work.operatorRebuilt = operator !== previous?.operator;
 		// D2: the hierarchy is a function of the frozen operator's measured links.
 		// A new operator generation invalidates it; a repaint does not.
@@ -900,6 +906,34 @@ export class DiffuseEngine {
 			work.paired.milliseconds = now() - baselineStart;
 		}
 		await checkpoint();
+		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
+		const retained = retainedDiagnostics(rows, shadows, gathered);
+		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
+		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
+		await checkpoint();
+		const next: State = {
+			mediumKey,
+			dielectricKey,
+			optionsKey,
+			set,
+			rows,
+			shadows,
+			receivers: receiverStates,
+			operator,
+			x: solution.x,
+			display,
+			hierarchy,
+			hierarchyKey,
+			portal,
+			portalEpoch: committedPortalEpoch(previous?.portal ?? null, portalEpoch, portal),
+			paired: stagedPaired,
+		};
+		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
+		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
+		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
+		const before = prior && { extras: this.#extras, state: held(prior) };
+		work.memory = memoryLedger(held(next), W.bytes, before, product, multigridBytes, causticBytes);
+		await checkpoint();
 		const publishLiveFailure = causticResolution?.inject
 			? causticLiveFailure(request.caustic)
 			: null;
@@ -907,13 +941,8 @@ export class DiffuseEngine {
 		if (causticFinal?.injected && causticFinal.readback.status === 'provisional')
 			labels.add('caustic-provisional-diagnostic');
 
-		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
-		const retained = retainedDiagnostics(rows, shadows, gathered);
-		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
-		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
 		if (work.retainedUncertain) labels.add('uncertain-rays');
 		if (work.retainedLost) labels.add('unresolved-contact');
-		if (work.contact.uncertainArea > 0) labels.add('approximate-contact');
 		// Publication safety: a non-finite value anywhere downstream of the solve
 		// invalidates the result (the solve itself checks its operator and solution).
 		let status = solution.status;
@@ -935,35 +964,7 @@ export class DiffuseEngine {
 			labels.add('non-finite');
 		}
 
-		this.#state = {
-			mediumKey,
-			dielectricKey,
-			optionsKey,
-			set,
-			rows,
-			shadows,
-			receivers: receiverStates,
-			operator,
-			x: solution.x,
-			display,
-			hierarchy,
-			hierarchyKey,
-			portal,
-			portalEpoch: committedPortalEpoch(previous?.portal ?? null, portalEpoch, portal),
-			paired: stagedPaired,
-		};
-		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
-		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
-		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
-		const before = prior && { extras: this.#extras, state: held(prior) };
-		work.memory = memoryLedger(
-			held(this.#state),
-			W.bytes,
-			before,
-			product,
-			multigridBytes,
-			causticBytes,
-		);
+		this.#state = next;
 		const cacheStats = this.#assemblyCache.stats();
 		const assemblyBytes = cacheStats.retainedBytes;
 		const assemblyPeakExtra = Math.max(0, cacheStats.peakBytes - assemblyBytes);

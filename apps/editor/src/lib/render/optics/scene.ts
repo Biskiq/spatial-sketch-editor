@@ -9,6 +9,7 @@ import {
 import { boxEntry, finiteBounds } from './bounds';
 import {
 	buildSolidExitTable,
+	type SolidAnalyticSphere,
 	buildSolidExitTableCooperative,
 	type SolidExitBuildOptions,
 	type SolidExitCastHit,
@@ -38,6 +39,12 @@ import {
 	type SolidMedium,
 	type Update,
 } from './types';
+import {
+	ANALYTIC_SPHERE,
+	ANALYTIC_SPHERE_RADIUS,
+	worldSphere,
+	type WorldSphere,
+} from './exact-sphere';
 /** Distinct solids V1 pairs for the crossing test in one install. */
 const MAX_SOLIDS = 256;
 const localSolids = new WeakMap<object, Map<string, LocalSolid>>();
@@ -94,7 +101,9 @@ function admitSolids(occurrences: Map<string, BuiltOccurrence>): [string, SolidA
 			}
 			occurrence.solid = {
 				status: 'qualified',
-				volume: local.volume * Math.abs(occurrence.world.determinant()),
+				volume: occurrence.sphere
+					? (4 / 3) * Math.PI * occurrence.sphere.radius ** 3
+					: local.volume * Math.abs(occurrence.world.determinant()),
 				components: local.components,
 				min: occurrence.bounds.min.toArray(),
 				max: occurrence.bounds.max.toArray(),
@@ -194,6 +203,13 @@ function buildMesh(data: MeshBytes) {
 			throw new Error('invalid-attribute');
 		bytes += values.byteLength;
 	}
+	if (data.analytic) {
+		if (data.analytic.kind !== 'sphere' || data.analytic.version !== ANALYTIC_SPHERE.version)
+			throw new Error('unsupported-analytic-surface');
+		if (data.ranges.length !== 1) throw new Error('invalid-analytic-ranges');
+		bounds.min.setScalar(-ANALYTIC_SPHERE_RADIUS);
+		bounds.max.setScalar(ANALYTIC_SPHERE_RADIUS);
+	}
 	if (!finiteBounds(bounds)) throw new Error('invalid-local-bounds');
 	return { data, bounds, ranges, bytes, accelerationBytes };
 }
@@ -217,6 +233,13 @@ function validMedium(
 	);
 }
 
+/** The sphere's own world box, widened past the rounding of its extremes. */
+function sphereBounds({ centre, radius }: WorldSphere): Box3 {
+	const reach = radius + 8 * Number.EPSILON * (radius + Math.hypot(...centre));
+	const c = new Vector3(...centre);
+	return new Box3(c.clone().subScalar(reach), c.addScalar(reach));
+}
+
 function buildOccurrence(
 	record: Occurrence,
 	mesh: Mesh,
@@ -225,7 +248,9 @@ function buildOccurrence(
 ) {
 	if (!validTransform(record.world)) throw new Error('invalid-transform');
 	const world = new Matrix4().fromArray(record.world);
-	const bounds = mesh.bounds.clone().applyMatrix4(world);
+	const sphere = mesh.data.analytic ? worldSphere(record.world) : null;
+	if (mesh.data.analytic && !sphere) throw new Error('invalid-analytic-transform');
+	const bounds = sphere ? sphereBounds(sphere) : mesh.bounds.clone().applyMatrix4(world);
 	if (!finiteBounds(bounds)) throw new Error('invalid-world-bounds');
 	const inverse = world.clone().invert();
 	if (!inverse.elements.every(Number.isFinite)) throw new Error('invalid-inverse');
@@ -235,6 +260,8 @@ function buildOccurrence(
 		world,
 		inverse,
 		bounds,
+		/** The accepted exact surface, or null where the triangles are the surface. */
+		sphere,
 		previousBounds: previous ?? null,
 		normal: new Matrix3().getNormalMatrix(world),
 		parity: world.determinant() < 0 ? (-1 as const) : (1 as const),
@@ -317,6 +344,7 @@ export class OpticalScene {
 			maxDistance: number,
 		) => SolidExitCastHit | null;
 		bounds: { min: [number, number, number]; max: [number, number, number] };
+		analytic?: SolidAnalyticSphere;
 	} | null {
 		const mesh = this.#meshes.get(meshKey);
 		if (!mesh) return null;
@@ -432,6 +460,15 @@ export class OpticalScene {
 			return best;
 		};
 		return {
+			...(mesh.data.analytic
+				? {
+						analytic: {
+							kind: 'sphere',
+							center: [0, 0, 0],
+							radius: ANALYTIC_SPHERE_RADIUS,
+						} as const,
+					}
+				: {}),
 			triangles,
 			cast,
 			bounds: {

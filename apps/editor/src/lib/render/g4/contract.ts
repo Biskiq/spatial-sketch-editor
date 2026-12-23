@@ -7,6 +7,7 @@
  * unsupported versions.
  */
 import type { Rgb } from '../atmosphere/types';
+import { createRecentWeakMap } from './recent-weak-map';
 
 export const G4_CONTRACT_VERSION = 1 as const;
 export const G4_RECIPE_VERSION = 1 as const;
@@ -75,38 +76,43 @@ export function compareCodeUnits(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function tagCanonicalValue(value: unknown, seen: WeakSet<object>): unknown {
-	if (value === null) return ['null'];
-	if (value === undefined) return ['undef'];
-	if (typeof value === 'boolean') return ['bool', value];
-	if (typeof value === 'number') {
-		if (!Number.isFinite(value)) return ['nonfinite', String(value)];
-		return ['num', Object.is(value, -0) ? 0 : value];
-	}
-	if (typeof value === 'string') return ['str', value];
+function writeCanonicalValue(value: unknown, active: object[]): string {
+	if (value === null) return '["null"]';
+	if (value === undefined) return '["undef"]';
+	if (typeof value === 'string') return `["str",${JSON.stringify(value)}]`;
+	if (typeof value === 'number')
+		return Number.isFinite(value)
+			? `["num",${value === 0 ? 0 : value}]`
+			: `["nonfinite","${value}"]`;
+	if (typeof value === 'boolean') return `["bool",${value}]`;
 	if (typeof value !== 'object')
 		throw new Error(`Canonical tuple codec rejects unsupported value type: ${typeof value}`);
-	if (seen.has(value)) throw new Error('Canonical tuple codec rejects circular references.');
-	seen.add(value);
-	try {
-		if (Array.isArray(value)) {
-			return ['arr', value.map((entry) => tagCanonicalValue(entry, seen))];
+	if (active.includes(value)) throw new Error('Canonical tuple codec rejects circular references.');
+	active.push(value);
+	let out: string;
+	if (Array.isArray(value)) {
+		out = '["arr",[';
+		for (let index = 0; index < value.length; index++) {
+			if (index > 0) out += ',';
+			out += index in value ? writeCanonicalValue(value[index], active) : 'null';
 		}
+	} else {
 		const proto = Object.getPrototypeOf(value);
 		if (proto !== Object.prototype && proto !== null)
 			throw new Error('Canonical tuple codec accepts only plain objects and arrays.');
-		const keys = Object.keys(value).sort(compareCodeUnits);
-		const entries: [string, unknown][] = [];
-		for (const key of keys) {
+		out = '["obj",[';
+		let first = true;
+		for (const key of Object.keys(value).sort(compareCodeUnits)) {
 			const descriptor = Object.getOwnPropertyDescriptor(value, key);
 			if (descriptor && (descriptor.get || descriptor.set))
 				throw new Error(`Canonical tuple codec rejects getter/setter property "${key}".`);
-			entries.push([key, tagCanonicalValue((value as Record<string, unknown>)[key], seen)]);
+			if (!first) out += ',';
+			first = false;
+			out += `[${JSON.stringify(key)},${writeCanonicalValue((value as Record<string, unknown>)[key], active)}]`;
 		}
-		return ['obj', entries];
-	} finally {
-		seen.delete(value);
 	}
+	active.pop();
+	return `${out}]]`;
 }
 
 /**
@@ -116,12 +122,12 @@ function tagCanonicalValue(value: unknown, seen: WeakSet<object>): unknown {
  * boundaries (`["a|b", "c"]` vs `["a", "b|c"]`), and code-unit key order.
  */
 export function encodeCanonicalTuple(tuple: readonly unknown[]): string {
-	return JSON.stringify(tagCanonicalValue(tuple, new WeakSet<object>()));
+	return writeCanonicalValue(tuple, []);
 }
 
 /** One tuple element as `encodeCanonicalTuple` writes it inside the tuple. */
 export function encodeCanonicalElement(value: unknown): string {
-	return JSON.stringify(tagCanonicalValue(value, new WeakSet<object>()));
+	return writeCanonicalValue(value, []);
 }
 
 const STRING_ELEMENT_CACHE = new Map<string, string>();
@@ -216,14 +222,122 @@ function assertPlainRecord(
 }
 
 /**
+ * Trees `freezeContract` returned: deeply frozen, with no mutable alias. Forgetting one
+ * only means it is cloned or validated again.
+ */
+const FROZEN_CONTRACTS = createRecentWeakMap<object, true>();
+
+const REFUSED = Symbol('refused');
+
+/**
+ * `freezeContract` for valid input. It checks each property once and builds no
+ * diagnostic path; anything it cannot admit is `REFUSED`, and the diagnostic
+ * walk below then names the exact fault.
+ */
+function cloneFrozen(item: unknown, active: object[]): unknown {
+	if (item === null || item === undefined) return item;
+	const kind = typeof item;
+	if (kind === 'number' || kind === 'string' || kind === 'boolean') return item;
+	if (kind !== 'object') return REFUSED;
+	const object = item as object;
+	if (FROZEN_CONTRACTS.get(object)) return object;
+	if (active.includes(object)) return REFUSED;
+	if (Array.isArray(object)) {
+		if (Object.getPrototypeOf(object) !== Array.prototype) return REFUSED;
+		active.push(object);
+		const copy = new Array<unknown>(object.length);
+		for (let index = 0; index < object.length; index++) {
+			const descriptor = Object.getOwnPropertyDescriptor(object, index);
+			if (descriptor && (descriptor.get || descriptor.set)) return REFUSED;
+			const entry = cloneFrozen(descriptor?.value, active);
+			if (entry === REFUSED) return REFUSED;
+			copy[index] = entry;
+		}
+		active.pop();
+		return Object.freeze(copy);
+	}
+	const proto = Object.getPrototypeOf(object);
+	if (proto !== Object.prototype && proto !== null) return REFUSED;
+	if (hasAccessorProperty(object) || Object.getOwnPropertySymbols(object).length > 0)
+		return REFUSED;
+	active.push(object);
+	// Spread keeps key order and V8 fast properties; see the diagnostic walk.
+	const copy = { ...object } as Record<string, unknown>;
+	for (const key in copy) {
+		const value = copy[key];
+		if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
+			if (typeof value === 'bigint' || typeof value === 'symbol') return REFUSED;
+			continue;
+		}
+		const entry = cloneFrozen(value, active);
+		if (entry === REFUSED) return REFUSED;
+		copy[key] = entry;
+	}
+	active.pop();
+	return Object.freeze(copy);
+}
+
+/**
  * Deep-clone owned plain data and recursively freeze it.
  *
  * Rejects ArrayBuffer, SharedArrayBuffer, typed-array views, Maps, Sets,
  * non-plain class instances, functions, circular graphs and getter/setter
  * accessors. Cloning ensures caller-retained references can never mutate an
- * owned immutable generation.
+ * owned immutable generation. A tree this function already returned is immutable
+ * and is reused as it is.
  */
 export function freezeContract<T>(value: T): T {
+	let frozen = cloneFrozen(value, []);
+	if (frozen === REFUSED) frozen = cloneFrozenWithDiagnostics(value);
+	if (typeof frozen === 'object' && frozen !== null) FROZEN_CONTRACTS.set(frozen, true);
+	return frozen as T;
+}
+
+function sealTree(object: object): void {
+	if (Object.isFrozen(object)) return;
+	if (Array.isArray(object)) {
+		for (let index = 0; index < object.length; index++) {
+			const entry: unknown = object[index];
+			if (typeof entry === 'object' && entry !== null) sealTree(entry);
+		}
+		Object.freeze(object);
+		return;
+	}
+	for (const key in object) {
+		const value = (object as Record<string, unknown>)[key];
+		if (typeof value === 'object' && value !== null) sealTree(value);
+	}
+	Object.freeze(object);
+}
+
+/**
+ * `freezeContract` without the copy, for a tree the caller has just built from literals and
+ * hands over: every part is either new here or already deeply frozen. Per-root records use it,
+ * where copying and re-checking them costs more than tracing the path. Anything that arrives
+ * from outside goes through `freezeContract`.
+ */
+export function sealContract<T extends object>(value: T): T {
+	sealTree(value);
+	FROZEN_CONTRACTS.set(value, true);
+	return value;
+}
+
+/** Whether `freezeContract` is known to have returned this exact object, so it can never change. */
+export function isFrozenContract(value: unknown): value is object {
+	return typeof value === 'object' && value !== null && FROZEN_CONTRACTS.get(value) === true;
+}
+
+/** Whether plain data can never change again, at any depth. */
+export function isDeeplyFrozen(value: unknown): boolean {
+	return (
+		typeof value !== 'object' ||
+		value === null ||
+		(Object.isFrozen(value) && Object.values(value).every(isDeeplyFrozen))
+	);
+}
+
+/** Admits exactly what the contract allows, and names the path of any fault. */
+function cloneFrozenWithDiagnostics(value: unknown): unknown {
 	const active = new WeakSet<object>();
 	const cloneAndFreeze = (item: unknown, path: string): unknown => {
 		if (item === null || item === undefined) return item;
@@ -276,7 +390,7 @@ export function freezeContract<T>(value: T): T {
 			active.delete(object);
 		}
 	};
-	return cloneAndFreeze(value, '$') as T;
+	return cloneAndFreeze(value, '$');
 }
 
 /**

@@ -42,11 +42,12 @@ export type SliceClockStats = {
 
 export type SliceClock = {
 	/**
-	 * Mark the start of a synchronous work slice (closing any prior active slice).
-	 * `phase` labels this and following slices until the next labelled call.
+	 * Start a slice, or relabel the one already running: work continues in the same task until
+	 * something yields, so consecutive phases count as one slice. `phase` labels this and
+	 * following slices until the next labelled call.
 	 */
 	beginUnit(phase?: string): void;
-	/** Explicitly close the current synchronous work slice and record its duration. */
+	/** Close and record the current slice. Call it only where the task really ends or yields. */
 	endUnit(): void;
 	/** True when elapsed work since `beginUnit()` reached `softBudgetMs`. */
 	shouldYield(): boolean;
@@ -70,6 +71,8 @@ export function createSliceClock(
 		readonly watchdogMs?: number;
 		readonly now?: () => number;
 		readonly yieldTask?: () => Promise<void>;
+		/** Totals of an earlier clock on the same job, continued by this one. */
+		readonly resume?: SliceClockStats;
 	} = {},
 ): SliceClock {
 	const softBudgetMs = Math.max(0.5, options.softBudgetMs ?? 8);
@@ -80,15 +83,15 @@ export function createSliceClock(
 
 	let unitStart = now();
 	let active = true;
-	let longestUnitMs = 0;
-	let sliceCount = 0;
-	let yieldCount = 0;
-	let watchdogBreaches = 0;
-	let totalWorkMs = 0;
+	let longestUnitMs = options.resume?.longestUnitMs ?? 0;
+	let sliceCount = options.resume?.sliceCount ?? 0;
+	let yieldCount = options.resume?.yieldCount ?? 0;
+	let watchdogBreaches = options.resume?.watchdogBreaches ?? 0;
+	let totalWorkMs = options.resume?.totalWorkMs ?? 0;
 	let phase: string | null = null;
 	let unitStartHeap: number | null = null;
 	let unitStartEpochMs = 0;
-	const breaches: SliceBreach[] = [];
+	const breaches: SliceBreach[] = [...(options.resume?.breaches ?? [])];
 	const heapUsed = (): number | null => {
 		const memory = (globalThis as { performance?: { memory?: { usedJSHeapSize?: number } } })
 			.performance?.memory;
@@ -137,9 +140,8 @@ export function createSliceClock(
 
 	return {
 		beginUnit(label) {
-			if (active) closeUnit();
 			if (label !== undefined) phase = label;
-			openUnit();
+			if (!active) openUnit();
 		},
 		endUnit() {
 			closeUnit();
@@ -170,6 +172,29 @@ export function createSliceClock(
 		},
 		stats: snapshot,
 	};
+}
+
+/** Run a paused build to completion without pausing. */
+export function drainSteps<T>(steps: Generator<void, T, void>): T {
+	let step = steps.next();
+	while (!step.done) step = steps.next();
+	return step.value;
+}
+
+/**
+ * Drive a paused build to completion, yielding whenever the slice budget is
+ * spent. Returns `null` when cancelled.
+ */
+export async function runCooperativeSteps<T>(
+	steps: Generator<void, T, void>,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<{ readonly value: T } | null> {
+	for (;;) {
+		const step = steps.next();
+		if (step.done) return { value: step.value };
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	}
 }
 
 /** Adaptive batch size: 32–256 operations or one elapsed-time ceiling. */

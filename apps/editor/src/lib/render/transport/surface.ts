@@ -23,6 +23,8 @@ import {
 	ggxD,
 	ggxG2,
 	ggxLobeAlbedo,
+	prepareGgxLobeAlbedoSteps,
+	prepareSheenAlbedoSteps,
 	ggxVndfReflectionPdf,
 	sampleCosine,
 	sampleCraftBsdf,
@@ -101,6 +103,26 @@ export function diffuseClosureScale(
 		approximate = true;
 	}
 	return { scale: Math.max(0, factor), approximate };
+}
+
+/**
+ * Build, in small steps, every directional-albedo table this surface's lobes read. They are
+ * otherwise built on the first hit, which holds one traced path for tens of milliseconds.
+ */
+export function* prepareSurfaceAlbedoSteps(shading: SurfaceShading): Generator<void, void, void> {
+	const { roughness, metalness } = shading;
+	const anisotropy = shading.anisotropy ?? 0;
+	const eta = metalness < 1 ? effectiveEta(shading) : null;
+	if (eta !== null) {
+		yield* prepareGgxLobeAlbedoSteps(roughness, 0, eta);
+		yield* prepareGgxLobeAlbedoSteps(roughness, anisotropy, eta);
+	}
+	if (!buildCraftBsdf(shading, true)) return;
+	if (metalness > 0) yield* prepareGgxLobeAlbedoSteps(roughness, anisotropy, null);
+	if ((shading.clearcoat ?? 0) > 0)
+		yield* prepareGgxLobeAlbedoSteps(shading.clearcoatRoughness ?? 0, 0, CRAFT_COAT_IOR);
+	if (shading.sheen?.some((v) => v > 0))
+		yield* prepareSheenAlbedoSteps(shading.sheenRoughness ?? 1);
 }
 
 function effectiveEta(shading: SurfaceShading): number | null {

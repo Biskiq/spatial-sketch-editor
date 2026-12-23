@@ -125,6 +125,10 @@ Bundle: [`simulated-pressure.json`](./simulated-pressure.json) (`allPassed: true
 
 ### Watchdog obligation transferred to WS6-correct
 
+**Update (WS6-correct, 2026-12-22): met on the acceptance scene.** Result and limits:
+[WS6-correct browser qualification](../ws6-correct/README.md#browser-qualification-2026-12-22).
+WS7 repeats it on the merged tree. The WS5 record below is unchanged.
+
 **Owner decision (2026-12-22).** WS5 is accepted under a scoped exception that covers only its
 outstanding watchdog obligation. WS6-correct owns the implementation and WS7 the final integrated
 verification. The gate is **not** declared passed.

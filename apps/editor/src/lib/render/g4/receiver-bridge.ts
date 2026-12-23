@@ -34,7 +34,7 @@ import {
 	type ReconstructionMethod,
 	type SinkhornOptions,
 } from './receiver-reconstruction';
-import type { SliceClock } from '../optics/cooperative';
+import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import {
 	isRegisteredReceiverMesh,
 	type ReceiverCell,
@@ -142,6 +142,9 @@ function zeroVector(dimension: number): number[] {
 	return new Array<number>(dimension).fill(0);
 }
 
+/** Cells checked between two pauses. */
+const SCALING_STEP_CELLS = 256;
+
 /**
  * Verify the factor-of-N raw-field invariant at every cell/source/channel:
  * `fluxBase = roots · coveredArea · densityBase`, and `absFluxBase ≥ |fluxBase|`.
@@ -150,6 +153,14 @@ export function verifyRawReceiverFieldScaling(
 	field: RawReceiverField,
 	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
 ): ScalingCheck {
+	return drainSteps(verifyRawReceiverFieldScalingSteps(field, options));
+}
+
+/** The same check, paused between groups of cells. */
+export function* verifyRawReceiverFieldScalingSteps(
+	field: RawReceiverField,
+	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
+): Generator<void, ScalingCheck, void> {
 	const relTol = options.relativeTolerance ?? 1e-9;
 	const absTol = options.absoluteTolerance ?? 1e-12;
 	const issues: string[] = [];
@@ -161,6 +172,7 @@ export function verifyRawReceiverFieldScaling(
 		issues.push(`invalid-dimension:${String(dimension)}`);
 	for (const [cellId, cell] of Object.entries(field.cells)) {
 		checkedCells += 1;
+		if (checkedCells % SCALING_STEP_CELLS === 0) yield;
 		if (!(cell.coveredAreaM2 > 0) || !Number.isFinite(cell.coveredAreaM2))
 			issues.push(`invalid-covered-area:${cellId}`);
 		for (const [sourceId, entry] of Object.entries(cell.perSource)) {
@@ -227,6 +239,15 @@ export function verifyReconstructedFieldScaling(
 	field: ReconstructedReceiverField,
 	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
 ): ScalingCheck {
+	return drainSteps(verifyReconstructedFieldScalingSteps(rawField, field, options));
+}
+
+/** The same check, paused between groups of cells. */
+export function* verifyReconstructedFieldScalingSteps(
+	rawField: RawReceiverField,
+	field: ReconstructedReceiverField,
+	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
+): Generator<void, ScalingCheck, void> {
 	const relTol = options.relativeTolerance ?? 1e-8;
 	const absTol = options.absoluteTolerance ?? 1e-10;
 	const issues: string[] = [];
@@ -255,6 +276,7 @@ export function verifyReconstructedFieldScaling(
 				continue;
 			}
 			checkedCells += 1;
+			if (checkedCells % SCALING_STEP_CELLS === 0) yield;
 			const rawEntry = rawCell.perSource[sourceId];
 			const reconstructedEntry = cell.perSource[sourceId];
 			if (!rawEntry || !reconstructedEntry) {
@@ -832,14 +854,19 @@ export async function resolveRawReceiverFieldFromReaderCooperative(
 > {
 	const read = await readRawReceiverFieldCooperative(input, clock, shouldStop);
 	if (!read.ok) return read;
-	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+	const checked = await runCooperativeSteps(
+		verifyRawReceiverFieldScalingSteps(read.field),
+		clock,
+		shouldStop,
+	);
+	if (!checked)
 		return {
 			ok: false,
 			status: 'cancelled',
 			reason: 'cancelled',
 			message: 'Cooperative raw receiver field read cancelled.',
 		};
-	const scaling = verifyRawReceiverFieldScaling(read.field);
+	const scaling = checked.value;
 	if (!scaling.ok)
 		return {
 			ok: false,

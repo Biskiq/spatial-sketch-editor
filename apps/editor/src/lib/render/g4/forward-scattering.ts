@@ -26,7 +26,6 @@ import { dot, luminance, neg, toLocal, toWorld, type From } from '../transport/c
 import { upsample } from '../transport/spectrum';
 import { evaluateSurfaceSplit, hasSpecularLobe, lobes, sampleSurface } from '../transport/surface';
 import { MAX_STACK } from '../transport/vertex';
-import { freezeContract } from './contract';
 import { mixedSpecularContinuationFactor } from './path';
 
 type Dir = readonly [number, number, number];
@@ -300,7 +299,7 @@ export function scatterForwardDielectric(
 			nextStack = rest;
 		}
 	}
-	return freezeContract({
+	return {
 		outcome: 'scatter',
 		outgoingDirection: wi,
 		weight,
@@ -309,7 +308,7 @@ export function scatterForwardDielectric(
 		event: sample.event,
 		etap: sample.etap,
 		nextStack,
-	});
+	};
 }
 
 const MAX_ROUGH_SHEET_BOUNCES = 128;
@@ -367,13 +366,13 @@ function scatterRoughForwardSheet(
 		const outgoingDirection = toWorld(wiLocal as Vec3, tx, bx, normal);
 		if (sample.event === 'reflection') {
 			if (!inside) {
-				return freezeContract({
+				return {
 					outcome: 'reflect',
 					outgoingDirection,
 					weight: [weight, weight, weight],
 					probability: 1,
 					fallbackConstant: !face.sheetColour,
-				});
+				};
 			}
 			// Internal reflection: stay in the sheet and approach the opposite
 			// face, whose incident-glass normal is reversed.
@@ -400,23 +399,23 @@ function scatterRoughForwardSheet(
 		if (outSide !== entrySide) {
 			// Exited back through the incident face: this is sheet reflection
 			// after one or more internal bounces, not transmission.
-			return freezeContract({
+			return {
 				outcome: 'reflect',
 				outgoingDirection,
 				weight: [weight, weight, weight],
 				probability: 1,
 				fallbackConstant: !face.sheetColour,
-			});
+			};
 		}
 		const filter = tintSpectralRgb(face.sheetColour ?? [1, 1, 1], lambdaNm);
-		return freezeContract({
+		return {
 			outcome: 'transmit',
 			outgoingDirection,
 			weight: [weight * filter[0], weight * filter[1], weight * filter[2]],
 			probability: 1,
 			breaksExchange: true,
 			fallbackConstant: !face.sheetColour,
-		});
+		};
 	}
 	return { outcome: 'absorbed', reason: 'sheet-bounce-limit' };
 }
@@ -467,26 +466,26 @@ export function scatterForwardSheet(
 			rayDirection[2] - k * ng[2],
 		];
 		const wr = r / pr;
-		return freezeContract({
+		return {
 			outcome: 'reflect',
 			outgoingDirection,
 			weight: [wr, wr, wr],
 			probability: pr,
 			fallbackConstant,
-		});
+		};
 	}
 	const pt = 1 - pr;
 	if (!(pt > 0)) return { outcome: 'absorbed', reason: 'zero-sheet-transfer' };
 	const isUnit =
 		Math.abs(rawT[0] - 1) <= 1e-9 && Math.abs(rawT[1] - 1) <= 1e-9 && Math.abs(rawT[2] - 1) <= 1e-9;
-	return freezeContract({
+	return {
 		outcome: 'transmit',
 		outgoingDirection: [rayDirection[0], rayDirection[1], rayDirection[2]],
 		weight: [t[0] / pt, t[1] / pt, t[2] / pt],
 		probability: pt,
 		breaksExchange: !isUnit,
 		fallbackConstant,
-	});
+	};
 }
 
 /**
@@ -559,12 +558,12 @@ export function scatterForwardOpaqueSpecular(
 			if (!res.ok) return { outcome: 'stop-diffuse-or-absorbed', reason: 'zero-sample' };
 			weight[c] = res.value;
 		}
-		return freezeContract({
+		return {
 			outcome: 'continue-specular',
 			outgoingDirection: wi,
 			weight,
 			proposalMode,
-		});
+		};
 	}
 
 	const fullLobe = lobes(shading, woL, false);
@@ -596,12 +595,12 @@ export function scatterForwardOpaqueSpecular(
 			if (!res.ok) return { outcome: 'stop-diffuse-or-absorbed', reason: 'zero-sample' };
 			weight[c] = res.value;
 		}
-		return freezeContract({
+		return {
 			outcome: 'continue-specular',
 			outgoingDirection: wi,
 			weight,
 			proposalMode,
-		});
+		};
 	}
 
 	// label-after-direction
@@ -627,10 +626,10 @@ export function scatterForwardOpaqueSpecular(
 		if (!res.ok) return { outcome: 'stop-diffuse-or-absorbed', reason: 'zero-sample' };
 		weight[c] = res.value;
 	}
-	return freezeContract({
+	return {
 		outcome: 'continue-specular',
 		outgoingDirection: wi,
 		weight,
 		proposalMode,
-	});
+	};
 }

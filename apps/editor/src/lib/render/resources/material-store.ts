@@ -41,6 +41,7 @@ import {
 	runtimeLocalSurface,
 	type LocalReflectionSurface,
 } from './reflection-material';
+import { applyExactSphere } from './exact-sphere-surface';
 import type { ReflectionBinding } from './reflection-store';
 import { reference } from 'three/tsl';
 import { createThinPaneMaterial } from './thin-pane-material';
@@ -128,6 +129,8 @@ export type MaterialStore = {
 		/** The GPU views a sampled descriptor's plan names, by view key. */
 		views?: FinishTextureViews,
 		reflection?: ReflectionBinding | null,
+		/** Draw V1's admitted exact sphere with this proxy scale (`exact-sphere-surface`). */
+		sphere?: number | null,
 	): MaterialLease;
 	/** The live instance for `descriptor`, or null. Takes no lease; for reads and tests. */
 	peek(descriptor: MaterialDescriptor): Material | null;
@@ -370,7 +373,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 	let disposed = false;
 
 	return {
-		acquire(descriptor, maps, source, views, reflection) {
+		acquire(descriptor, maps, source, views, reflection, sphere = null) {
 			if (disposed) throw new Error('the material store has been disposed');
 			const canonical = materialKey(descriptor);
 			// A sampled standard surface and an imported remap both sample the
@@ -400,7 +403,8 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 						: null;
 			const admission = reflectionAdmission(reflection?.kind, candidateSurface);
 			const binding = admission === null ? null : reflection;
-			const variant = usesViews ? `${canonical}|views=${viewSignature(views)}` : canonical;
+			const looks = usesViews ? `${canonical}|views=${viewSignature(views)}` : canonical;
+			const variant = sphere === null ? looks : `${looks}|sphere=${sphere}`;
 			const key = binding ? `${variant}|reflection=${binding.id}` : variant;
 			let entry = entries.get(key);
 			if (entry === undefined) {
@@ -430,9 +434,18 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 						}
 					}
 				}
+				if (sphere !== null) {
+					const nodeMaterial = prepareReflectionMaterial(material);
+					if (nodeMaterial === null) throw new Error('an exact sphere needs a node material');
+					if (nodeMaterial !== material) material.dispose();
+					material = nodeMaterial;
+				}
 				const role = skylightRole(descriptor);
 				if (options.bindSkylight && role !== null)
 					material = options.bindSkylight(material, variant, role);
+				// Last of the graph edits: it replaces only geometry nodes.
+				if (sphere !== null)
+					applyExactSphere(material as Parameters<typeof applyExactSphere>[0], sphere);
 				// **After** any `source.clone`: `Material.copy` clones each plane into a
 				// new array, so a material cloned by the imported path would otherwise
 				// keep a detached copy that never follows the cut.

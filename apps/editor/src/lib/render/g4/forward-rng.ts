@@ -9,11 +9,13 @@
 import { G4_IDENTITY_VERSION } from './contract';
 import { RANDOM_ROLES } from './random-coordinates';
 import {
+	PLAN_KEY_STEP,
 	bounceDimension,
 	launchDimension,
 	type BounceDimensionSlot,
 	type LaunchDimensionSlot,
 	type RandomRole,
+	type ResolvedDraw,
 	type SamplingPlan,
 } from './sampling-plan';
 import { createRqmcRootStream } from './sampling-rqmc';
@@ -133,13 +135,7 @@ export function createRootRandomStream(
 	// carried over that prefix once and continued over the per-draw suffix.
 	// `drawChecked` remains the reference this path is differentially tested on.
 	const rootPrefix = (role: RandomRole): KeyHashState => {
-		let state = rolePrefix(plan, draw.sourceId, draw.purpose, role);
-		state = feedKeyHash(
-			state,
-			`${str(draw.designEpoch)},${str(draw.randomizationId)},${str(draw.proposalEpoch)},` +
-				`${str(draw.replicateId)},${str(draw.sequenceId)},${num(draw.ordinal)},`,
-		);
-		return state;
+		return feedKeyHash(sequencePrefix(plan, draw, role), `${num(draw.ordinal)},`);
 	};
 	const prefixes = new Map<RandomRole, KeyHashState>();
 	const fast = (
@@ -242,12 +238,60 @@ function rolePrefix(
 	const key = `${sourceId}\u0000${purpose}\u0000${role}`;
 	let state = byRole.get(key);
 	if (!state) {
-		state = feedKeyHash(
-			initialKeyHash(),
-			`["arr",[${str('g4-random-coord/v1')},${num(G4_IDENTITY_VERSION)},${str(plan.planKey)},` +
-				`${str(sourceId)},${str(purpose)},${str(role)},`,
-		);
+		// The plan key can be tens of thousands of characters; hash it once for every role.
+		const sharedKey = `${sourceId}\u0000${purpose}`;
+		let shared = byRole.get(sharedKey);
+		if (!shared) {
+			shared = feedKeyHash(initialKeyHash(), sharedPrefixText(plan, sourceId, purpose));
+			byRole.set(sharedKey, shared);
+		}
+		state = feedKeyHash(shared, `${str(role)},`);
 		byRole.set(key, state);
+	}
+	return state;
+}
+
+const sharedPrefixText = (plan: SamplingPlan, sourceId: string, purpose: string): string =>
+	`["arr",[${str('g4-random-coord/v1')},${num(G4_IDENTITY_VERSION)},${str(plan.planKey)},` +
+	`${str(sourceId)},${str(purpose)},`;
+
+/** Hash a plan's shared prefix in small steps, so its first root does not pay for it at once. */
+export function* primeRandomPrefixSteps(plan: SamplingPlan): Generator<void, void, void> {
+	const { sourceId, purpose } = plan.getSpec();
+	let byRole = ROLE_PREFIXES.get(plan);
+	if (!byRole) {
+		byRole = new Map();
+		ROLE_PREFIXES.set(plan, byRole);
+	}
+	const sharedKey = `${sourceId}\u0000${purpose}`;
+	if (byRole.has(sharedKey)) return;
+	const text = sharedPrefixText(plan, sourceId, purpose);
+	let state = initialKeyHash();
+	for (let at = 0; at < text.length; at += PLAN_KEY_STEP) {
+		yield;
+		state = feedKeyHash(state, text.slice(at, at + PLAN_KEY_STEP));
+	}
+	byRole.set(sharedKey, state);
+}
+
+/** `rolePrefix` continued over every field that all ordinals of one sequence share. */
+const SEQUENCE_PREFIXES = new WeakMap<SamplingPlan, Map<string, KeyHashState>>();
+function sequencePrefix(plan: SamplingPlan, draw: ResolvedDraw, role: RandomRole): KeyHashState {
+	let known = SEQUENCE_PREFIXES.get(plan);
+	if (!known) {
+		known = new Map();
+		SEQUENCE_PREFIXES.set(plan, known);
+	}
+	// A plan fixes the source, purpose and epochs, and one replicate has one randomization.
+	const key = `${role}\u0000${draw.replicateId}\u0000${draw.sequenceId}`;
+	let state = known.get(key);
+	if (!state) {
+		state = feedKeyHash(
+			rolePrefix(plan, draw.sourceId, draw.purpose, role),
+			`${str(draw.designEpoch)},${str(draw.randomizationId)},${str(draw.proposalEpoch)},` +
+				`${str(draw.replicateId)},${str(draw.sequenceId)},`,
+		);
+		known.set(key, state);
 	}
 	return state;
 }

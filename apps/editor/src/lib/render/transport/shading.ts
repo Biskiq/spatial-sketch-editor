@@ -115,7 +115,9 @@ export function surfaceShading(
 	const colour = rgbOf(m.color, [1, 1, 1]);
 	const ior =
 		typeof m.ior === 'number' && Number.isFinite(m.ior) && m.ior >= 1 ? round(m.ior) : undefined;
-	const f0Dielectric = ior !== undefined ? ((ior - 1) / (ior + 1)) ** 2 : 0.04;
+	// A Lambert display material has no interface lobe, so it transports none.
+	const lambert = (m as { isMeshLambertMaterial?: boolean }).isMeshLambertMaterial === true;
+	const f0Dielectric = lambert ? 0 : ior !== undefined ? ((ior - 1) / (ior + 1)) ** 2 : 0.04;
 	const si = m.specularIntensity ?? 1;
 	const sc = rgbOf(m.specularColor, [1, 1, 1]);
 	const f0 = [0, 1, 2].map((c) =>

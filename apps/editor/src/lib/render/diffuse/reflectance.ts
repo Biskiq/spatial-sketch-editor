@@ -9,7 +9,10 @@
  * table at LF6's four Gauss–Legendre nodes. Authored colour is never changed: ρ is
  * derived, and anything this adapter cannot read as one uniform Lambert lobe is
  * labelled so the product is not qualified:
- * - `textured-reflectance`, `vertex-colour`: spatially varying albedo (colour factor used);
+ * - `mean-reflectance`: an image or vertex colour read as its measured area mean
+ *   (mean-appearance.ts), so the reflected flux is right and its pattern averaged;
+ * - `textured-reflectance`, `vertex-colour`: a varying albedo with no readable mean
+ *   (colour factor used);
  * - `metallic`: partially metallic diffuse (exact here, but outside uniform-Lambert qualification);
  * - `unqualified-lobe`: sheen, iridescence, rough-diffuse or retroreflection (ρ = 0, as LF6);
  * - `emissive`: emission is not a D1 source (G1);
@@ -25,6 +28,7 @@
 import { Color, type Material } from 'three';
 import { wetDiffuse, type Wettable } from '@portfolio/project-model/materials';
 import { CLEARCOAT_FLUX_FRESNEL, FLUX_NODES } from '../skylight/bounce-material';
+import { meanAppearance, type MeanAppearance } from './mean-appearance';
 
 export type Reflectance = {
 	wet?: Wettable;
@@ -95,12 +99,9 @@ export function interfaceTransmission(f0: number, f90: number, roughness: number
 
 type Readable = Material & {
 	color?: Color;
-	map?: unknown;
 	vertexColors?: boolean;
 	metalness?: number;
-	metalnessMap?: unknown;
 	roughness?: number;
-	roughnessMap?: unknown;
 	emissive?: Color;
 	emissiveIntensity?: number;
 	emissiveMap?: unknown;
@@ -123,16 +124,25 @@ type Readable = Material & {
 
 const pow2 = (v: number) => v * v;
 
-/** Effective diffuse reflectance of one display material (linear working colour space). */
-export function reflectanceOf(material: Material): Reflectance {
+/**
+ * Effective diffuse reflectance of one display material (linear working colour
+ * space). `vertexColor` is the drawing geometry's mean, when it carries one.
+ */
+export function reflectanceOf(
+	material: Material,
+	appearance: MeanAppearance = meanAppearance(material),
+	vertexColor: readonly [number, number, number] | null = null,
+): Reflectance {
 	const m = material as Readable;
 	const labels = new Set<string>();
 	const standard = !!m.isMeshStandardMaterial;
 	const physical = !!m.isMeshPhysicalMaterial;
 	if (!standard && !m.isMeshLambertMaterial && !m.isMeshPhongMaterial)
 		return { rho: [0, 0, 0], labels: ['unlit'] };
-	if (m.map) labels.add('textured-reflectance');
-	if (m.vertexColors) labels.add('vertex-colour');
+	if (appearance.color === null || (standard && appearance.roughness === null))
+		labels.add('textured-reflectance');
+	else if (appearance.sampled) labels.add('mean-reflectance');
+	if (m.vertexColors) labels.add(vertexColor ? 'mean-reflectance' : 'vertex-colour');
 	if (
 		m.emissiveMap ||
 		(m.emissive && (m.emissiveIntensity ?? 1) > 0 && m.emissive.r + m.emissive.g + m.emissive.b > 0)
@@ -152,16 +162,22 @@ export function reflectanceOf(material: Material): Reflectance {
 		return { rho: [0, 0, 0], labels: [...labels] };
 	}
 	const color = m.color ?? new Color(1, 1, 1);
-	const base: [number, number, number] = [color.r, color.g, color.b];
+	const image = appearance.color ?? [1, 1, 1];
+	const vertex = (m.vertexColors && vertexColor) || [1, 1, 1];
+	const base: [number, number, number] = [
+		color.r * image[0] * vertex[0],
+		color.g * image[1] * vertex[1],
+		color.b * image[2] * vertex[2],
+	];
 	if (!standard) {
 		if (m.isMeshPhongMaterial) labels.add('unqualified-lobe');
 		return { rho: base, labels: [...labels] };
 	}
-	const metalness = Math.min(1, Math.max(0, m.metalness ?? 0));
-	if (metalness > 0 || m.metalnessMap) labels.add('metallic');
-	if (m.roughnessMap) labels.add('textured-reflectance');
+	if (appearance.metalness === null) labels.add('textured-reflectance');
+	const metalness = Math.min(1, Math.max(0, (m.metalness ?? 0) * (appearance.metalness ?? 1)));
+	if (metalness > 0) labels.add('metallic');
 	// three.js PhysicalLightingModel: roughness floor 0.0525 (geometry roughness ≈ 0 on flat World faces).
-	const roughness = Math.min(1, Math.max(0.0525, m.roughness ?? 1));
+	const roughness = Math.min(1, Math.max(0.0525, (m.roughness ?? 1) * (appearance.roughness ?? 1)));
 	const rho = base.map((albedo, c) => {
 		let f0: number;
 		let f90: number;
@@ -195,7 +211,9 @@ export function reflectanceOf(material: Material): Reflectance {
  * the dry state reads its authored weight from `userData.dryClearcoat`.
  */
 export function wettableReflectance(material: Material, wet: Wettable) {
+	const appearance = meanAppearance(material);
 	const c = (material as Readable).color ?? new Color(1, 1, 1);
+	const [r, g, b] = appearance.color ?? [1, 1, 1];
 	const value = (v: unknown) => ({ value: v });
 	const dryCoat = material.userData.dryClearcoat as number | undefined;
 	const dry =
@@ -205,14 +223,22 @@ export function wettableReflectance(material: Material, wet: Wettable) {
 		wet.porous
 			? {
 					color: value(
-						new Color(wetDiffuse(c.r, 0, 0.5), wetDiffuse(c.g, 0, 0.5), wetDiffuse(c.b, 0, 0.5)),
+						new Color(
+							wetDiffuse(c.r * r, 0, 0.5),
+							wetDiffuse(c.g * g, 0, 0.5),
+							wetDiffuse(c.b * b, 0, 0.5),
+						),
 					),
 					roughness: value(0.12),
-					roughnessMap: value(null),
 					ior: value(1.333),
 					clearcoat: value(0),
 				}
 			: { clearcoat: value(1) },
 	);
-	return { rho: reflectanceOf(dry).rho, wetRho: reflectanceOf(wetView).rho };
+	// The film has its own roughness, and its colour above already holds the image mean.
+	const film: MeanAppearance = { ...appearance, color: [1, 1, 1], roughness: 1 };
+	return {
+		rho: reflectanceOf(dry, appearance).rho,
+		wetRho: reflectanceOf(wetView, wet.porous ? film : appearance).rho,
+	};
 }

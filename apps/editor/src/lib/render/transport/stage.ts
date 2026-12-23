@@ -33,6 +33,7 @@ import {
 	createPresentationEpochProbe,
 	type PresentationEpochWrongRecord,
 } from '../qualification/presentation-epoch';
+import { exactSphereScale } from '../resources/exact-sphere-surface';
 import { createRefusedSolidFallback } from '../resources/optical-solid-material';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
@@ -101,6 +102,7 @@ export type G3StageOptions = {
 		readonly capacity?: OpticalCapacity;
 		readonly owner?: string;
 		readonly read: () => CausticStageRequest | null;
+		readonly updating?: () => boolean;
 	};
 	/** Shared with the caustic controller so one shading table serves both. */
 	readonly shadingMemo?: TransportShadingMemo;
@@ -179,14 +181,18 @@ function createRefusedSolidTracker() {
 					activeRefused.add(m);
 					const existing = bindings.get(m);
 					if (existing) {
-						if (m.material !== existing.fallback) {
-							existing.original = m.material as Material;
+						if (m.material === existing.fallback) continue;
+						existing.original = m.material as Material;
+						if (exactSphereScale(existing.original) === exactSphereScale(existing.fallback)) {
 							m.material = existing.fallback;
+							continue;
 						}
-						continue;
+						// The surface itself changed form; its fallback must draw the same one.
+						existing.fallback.dispose();
+						bindings.delete(m);
 					}
 					const original = m.material as Material;
-					const fallback = createRefusedSolidFallback(medium);
+					const fallback = createRefusedSolidFallback(medium, exactSphereScale(original));
 					m.material = fallback;
 					bindings.set(m, { original, fallback });
 				}
@@ -612,8 +618,11 @@ export function createG3Stage(options: G3StageOptions) {
 					hide();
 					endedFor = '';
 				}
-				if (job && !valid(job)) abort();
-				if (!settled || !shading || job || (shown && valid(shown))) return;
+				// Both producers share one worker, and a trace holds it for whole passes. During a
+				// caustic update a tile would delay every later milestone and then be replaced by it.
+				const updating = options.caustic?.updating?.() ?? false;
+				if (job && (updating || !valid(job))) abort();
+				if (!settled || !shading || job || updating || (shown && valid(shown))) return;
 				const inputs =
 					`${key}#${settled.serial}#${sourcesKey}#${shadingKey}#${JSON.stringify(epoch)}` +
 					(causticVersion ? `#caustic=${causticVersion}` : '');
