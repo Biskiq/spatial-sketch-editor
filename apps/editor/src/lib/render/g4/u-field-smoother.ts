@@ -8,17 +8,17 @@
 import type { UFieldSmoother } from './production-u-store';
 import type { ReceiverMesh } from './receiver-coverage';
 import { receiverFaces } from './receiver-links';
+import { WS6_BROAD_RADIUS_SCALE, ws6OperatorOf, type Ws6FieldOperators } from './caustic-producer';
 import {
 	ws6NeumannOperatorFromMeshSteps,
-	type Ws6NeumannOperator,
 	type Ws6NeumannOperatorResult,
 } from './ws6-reconstruction';
 
 export function* createUFieldSmootherSteps(input: {
 	readonly mesh: ReceiverMesh;
-	/** The operator of the diffuse field on the same mesh. */
-	readonly operator: Ws6NeumannOperator;
-	readonly minimumCumulativeRoots: number;
+	/** The operators of the diffuse field on the same mesh. */
+	readonly operators: Ws6FieldOperators;
+	readonly broadSources: ReadonlySet<string>;
 	/** Which response a cell has; cells without moments share one group. */
 	readonly responseOf: (cellId: string) => number;
 }): Generator<
@@ -28,7 +28,7 @@ export function* createUFieldSmootherSteps(input: {
 	void
 > {
 	const { mesh, responseOf } = input;
-	let { operator } = input;
+	let { base, broad } = input.operators;
 	const faces = receiverFaces(mesh);
 	let mixed = false;
 	for (let k = 0; k < faces.count && !mixed; k++) {
@@ -37,27 +37,39 @@ export function* createUFieldSmootherSteps(input: {
 		mixed = responseOf(cellA) !== responseOf(cellB);
 	}
 	if (mixed) {
-		const split = yield* ws6NeumannOperatorFromMeshSteps({
-			mesh,
-			minimumCumulativeRoots: input.minimumCumulativeRoots,
-			topologyRevision: mesh.partitionGeneration,
-			barrierRevision: 'u-response',
-			barrierOf: responseOf,
-		});
-		if (!split.ok) return split;
-		operator = split.operator;
+		const split = (radiusScale: number) =>
+			ws6NeumannOperatorFromMeshSteps({
+				mesh,
+				minimumCumulativeRoots: input.operators.minimumCumulativeRoots,
+				topologyRevision: mesh.partitionGeneration,
+				barrierRevision: 'u-response',
+				barrierOf: responseOf,
+				radiusScale,
+			});
+		const narrow = yield* split(1);
+		if (!narrow.ok) return narrow;
+		base = narrow.operator;
+		if (broad) {
+			const wide = yield* split(WS6_BROAD_RADIUS_SCALE);
+			if (!wide.ok) return wide;
+			broad = wide.operator;
+		}
 	}
-	const { cellIds, areasM2 } = operator;
-	const sums = new Float64Array(cellIds.length);
+	const { cellIds, areasM2 } = base;
+	const sums = new Array<number>(cellIds.length).fill(0);
 	return {
 		ok: true,
 		smoother: {
 			cellIds,
-			*smooth(density, signed) {
+			*smooth(sourceId, density, signed) {
 				for (let i = 0; i < sums.length; i++) sums[i] = density[i]! * areasM2[i]!;
-				const lane = yield* operator.reconstructLaneSteps({
+				const lane = yield* ws6OperatorOf(
+					{ base, broad },
+					input.broadSources,
+					sourceId,
+				).reconstructLaneSteps({
 					laneId: 'u-moment',
-					extensiveSums: sums as unknown as readonly number[],
+					extensiveSums: sums,
 					committedRoots: 1,
 					nonnegative: !signed,
 				});

@@ -301,7 +301,7 @@ type ProductionSessionResult =
 const yieldTask = yieldCooperative;
 /** Slice label for session work outside a named phase. */
 /** Samples each of the eight gather batches has taken on every cell when a run settles. */
-const GATHER_SAMPLES_PER_BATCH = 4;
+const GATHER_SAMPLES_PER_BATCH = 2;
 /** First light gathers one sample in each of these batches. */
 const GATHER_FIRST_LIGHT_BATCHES = 2;
 const SESSION_PHASE = 'session';
@@ -1395,6 +1395,9 @@ async function runProductionSession(
 			if (!found) return failOpen(cancelled());
 			if (found.value.byPath.size > 0) gatherSheets = found.value;
 		}
+		const broadSources: ReadonlySet<string> = new Set(
+			admitted.filter((source) => source.kind === 'sky').map((source) => source.sourceId),
+		);
 		const gatheredSources = gatherSheets ? admitted.filter(isGatheredSource) : [];
 		const gatheredSheetPaths = gatherSheets ? [...gatherSheets.byPath.keys()].sort() : [];
 		/** What the photons of a source leave to the receivers. */
@@ -2537,7 +2540,7 @@ async function runProductionSession(
 				}
 				sliceClock.beginUnit('ws6-reconstruction');
 				const operatorRun = await runCooperativeSteps(
-					ws6FieldOperatorSteps({ mesh: activeMesh, committedBySource, sourceIds }),
+					ws6FieldOperatorSteps({ mesh: activeMesh, committedBySource, sourceIds, broadSources }),
 					sliceClock,
 					halted,
 				);
@@ -2568,8 +2571,8 @@ async function runProductionSession(
 					const smoothing = await runCooperativeSteps(
 						createUFieldSmootherSteps({
 							mesh: activeMesh,
-							operator: pooled.operator,
-							minimumCumulativeRoots: pooled.minimumCumulativeRoots,
+							operators: pooled.operators,
+							broadSources,
 							responseOf: uCollector.responseOf,
 						}),
 						sliceClock,
@@ -2586,6 +2589,7 @@ async function runProductionSession(
 								[...gathered].map(([id, light]) => [id, light.samplesPerCell]),
 							),
 							smoother: smoothing.value.smoother,
+							smoothBands: last && kind === 'continuation',
 							...(chargeUBuild ? { charge: chargeUBuild } : {}),
 						}),
 						sliceClock,
@@ -2660,7 +2664,8 @@ async function runProductionSession(
 						raw: raw.field,
 						committedBySource,
 						sourceIds,
-						operator: pooled.operator,
+						operators: pooled.operators,
+						broadSources,
 						gathered,
 					}),
 					sliceClock,

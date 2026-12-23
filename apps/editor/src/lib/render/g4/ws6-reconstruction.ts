@@ -1652,6 +1652,8 @@ export type Ws6MeshOperatorInput = {
 	readonly barrierRevision?: string;
 	/** Further groups that light must not be spread across. */
 	readonly barrierOf?: (cellId: string) => string | number;
+	/** Multiplies every smoothing radius that the root count gives. */
+	readonly radiusScale?: number;
 	readonly laneOrdering?: readonly string[];
 	readonly arithmeticVersion?: string;
 };
@@ -1692,6 +1694,7 @@ export function* ws6NeumannOperatorFromMeshSteps(
 	yield;
 	const subfaces: Ws6NeumannSubface[] = [];
 	let skewFaceCount = 0;
+	const { radiusScale = 1 } = input;
 	const faces = receiverFaces(input.mesh);
 	for (let k = 0; k < faces.count; k++) {
 		if (k % 256 === 255) yield;
@@ -1728,7 +1731,8 @@ export function* ws6NeumannOperatorFromMeshSteps(
 			subfaces.push({
 				cellA: cellA.cellId,
 				cellB: cellB.cellId,
-				sharedEdgeLengthM: lengthM,
+				// A radius enters only through the conductance r²·L/d, so r scales with √L.
+				sharedEdgeLengthM: lengthM * radiusScale ** 2,
 				centerToFaceA: distA.distanceM,
 				centerToFaceB: distB.distanceM,
 			});
@@ -1748,21 +1752,19 @@ export function* ws6NeumannOperatorFromMeshSteps(
 			: {}),
 	});
 	if (!result.ok) return result;
-	if (skewFaceCount > 0) {
-		const skewMetadata: Ws6OperatorMetadata = freezeContract({
-			...result.operator.metadata,
-			skewFaceCount,
-		});
-		// Bind the flagged skew count into a derived handle without mutating the frozen base.
-		const derived: Ws6NeumannOperator = Object.freeze({
-			...result.operator,
-			metadata: skewMetadata,
-		});
-		const runtime = WS6_OPERATORS.get(result.operator)!;
-		WS6_OPERATORS.set(derived, runtime);
-		return Object.freeze({ ok: true as const, operator: derived });
-	}
-	return result;
+	if (skewFaceCount === 0 && radiusScale === 1) return result;
+	// Bind the skew count and the radii in effect into a handle; the frozen base stays as it is.
+	const derived: Ws6NeumannOperator = Object.freeze({
+		...result.operator,
+		radiiM: Object.freeze(result.operator.radiiM.map((radius) => radius * radiusScale)),
+		bandwidthKey:
+			radiusScale === 1
+				? result.operator.bandwidthKey
+				: `${result.operator.bandwidthKey}*${radiusScale}`,
+		metadata: freezeContract({ ...result.operator.metadata, skewFaceCount }),
+	});
+	WS6_OPERATORS.set(derived, WS6_OPERATORS.get(result.operator)!);
+	return Object.freeze({ ok: true as const, operator: derived });
 }
 
 export function buildWs6FiniteVolumeTopologyGraph(

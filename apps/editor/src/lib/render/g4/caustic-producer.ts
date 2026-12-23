@@ -1107,8 +1107,10 @@ export type Ws6FieldInput = {
 	readonly raw: import('./receiver-reconstruction').RawReceiverField;
 	readonly committedBySource: Readonly<Record<string, readonly number[]>>;
 	readonly sourceIds: readonly string[];
-	/** The operator of `ws6FieldOperatorSteps`, when the caller already built it. */
-	readonly operator?: Ws6NeumannOperator;
+	/** Sources whose light has no fine detail; see `WS6_BROAD_RADIUS_SCALE`. */
+	readonly broadSources?: ReadonlySet<string>;
+	/** What `ws6FieldOperatorSteps` returned, when the caller already ran it. */
+	readonly operators?: Ws6FieldOperators;
 	/** Light that receivers gathered, by source, as density per cell in the operator's order. */
 	readonly gathered?: ReadonlyMap<string, Pick<GatheredField, 'density'>>;
 };
@@ -1126,16 +1128,32 @@ export type Ws6FieldResult =
 			readonly label: string;
 	  };
 
-/** The one operator that every light field of a mesh is reconstructed with. */
+/**
+ * The sky fills a hemisphere, so what it lights has no edge as sharp as a lamp's or the sun's.
+ * It is reconstructed over a radius this many times wider. Measured on the exhibition against
+ * independent samples: 2 leaves more noise, 8 blurs the light beside a window.
+ */
+export const WS6_BROAD_RADIUS_SCALE = 4;
+
+/** One operator per source: every moment of that source's light is reconstructed with it. */
+export type Ws6FieldOperators = {
+	readonly base: Ws6NeumannOperator;
+	readonly broad: Ws6NeumannOperator | null;
+	readonly minimumCumulativeRoots: number;
+};
+
+export const ws6OperatorOf = (
+	{ base, broad }: Pick<Ws6FieldOperators, 'base' | 'broad'>,
+	broadSources: ReadonlySet<string> | undefined,
+	sourceId: string,
+): Ws6NeumannOperator => (broad && broadSources?.has(sourceId) ? broad : base);
+
+/** The operators that the light fields of a mesh are reconstructed with. */
 export function* ws6FieldOperatorSteps(
-	input: Pick<Ws6FieldInput, 'mesh' | 'committedBySource' | 'sourceIds'>,
+	input: Pick<Ws6FieldInput, 'mesh' | 'committedBySource' | 'sourceIds' | 'broadSources'>,
 ): Generator<
 	void,
-	| {
-			readonly ok: true;
-			readonly operator: Ws6NeumannOperator;
-			readonly minimumCumulativeRoots: number;
-	  }
+	| { readonly ok: true; readonly operators: Ws6FieldOperators }
 	| { readonly ok: false; readonly reason: string; readonly message: string },
 	void
 > {
@@ -1149,13 +1167,24 @@ export function* ws6FieldOperatorSteps(
 	);
 	if (!minRoots.ok) return minRoots;
 	const { minimumCumulativeRoots } = minRoots;
-	const created = yield* ws6NeumannOperatorFromMeshSteps({
+	const shared = {
 		mesh: input.mesh,
 		minimumCumulativeRoots,
 		topologyRevision: input.mesh.partitionGeneration,
 		laneOrdering: sourceIds,
-	});
-	return created.ok ? { ok: true, operator: created.operator, minimumCumulativeRoots } : created;
+	};
+	const base = yield* ws6NeumannOperatorFromMeshSteps(shared);
+	if (!base.ok) return base;
+	let broad: Ws6NeumannOperator | null = null;
+	if (sourceIds.some((sourceId) => input.broadSources?.has(sourceId))) {
+		const created = yield* ws6NeumannOperatorFromMeshSteps({
+			...shared,
+			radiusScale: WS6_BROAD_RADIUS_SCALE,
+		});
+		if (!created.ok) return created;
+		broad = created.operator;
+	}
+	return { ok: true, operators: { base: base.operator, broad, minimumCumulativeRoots } };
 }
 
 export function buildWs6ReconstructedField(input: Ws6FieldInput): Ws6FieldResult {
@@ -1175,12 +1204,13 @@ export function* ws6ReconstructedFieldSteps(
 	const sourceIds = [...input.sourceIds].sort();
 	if (sourceIds.length === 0)
 		return fail('no-sources', 'WS6 reconstruction requires at least one source.');
-	let { operator } = input;
-	if (!operator) {
+	let { operators } = input;
+	if (!operators) {
 		const created = yield* ws6FieldOperatorSteps(input);
 		if (!created.ok) return fail(created.reason, created.message, 'failed-physical-law');
-		operator = created.operator;
+		operators = created.operators;
 	}
+	const operator = operators.base;
 	yield;
 	const raw = input.raw;
 	const dimension = raw.dimension;
@@ -1206,9 +1236,6 @@ export function* ws6ReconstructedFieldSteps(
 	let massDrift = 0;
 	const sourceReports: Record<string, ReconstructedReceiverField['sources'][string]> = {};
 	const packedSources: PackedSource[] = [];
-	const radii = Float64Array.from(operator.radiiM);
-	yield;
-	const radiusByCell = packedRadii(cellIds, radii);
 	let maxCollapsedFraction = 0;
 	let maxInheritedCountFraction = 0;
 	for (const sourceId of sourceIds) {
@@ -1220,6 +1247,9 @@ export function* ws6ReconstructedFieldSteps(
 				'failed-physical-law',
 			);
 		const committedRoots = rawSource.roots;
+		const own = ws6OperatorOf(operators, input.broadSources, sourceId);
+		const radii = Float64Array.from(own.radiiM);
+		const radiusByCell = packedRadii(cellIds, radii);
 		const gainRes = resolveGain(1, rawSource.baseGain);
 		if (!gainRes.ok)
 			return fail(
@@ -1255,7 +1285,7 @@ export function* ws6ReconstructedFieldSteps(
 							committedRoots
 						: 0);
 			}
-			const lane = yield* operator.reconstructLaneSteps({
+			const lane = yield* own.reconstructLaneSteps({
 				laneId: `${sourceId}:c${channel}`,
 				extensiveSums,
 				committedRoots,
@@ -1404,7 +1434,9 @@ export function* ws6ReconstructedFieldSteps(
 			`WS6 reconstructed field violates scaling: ${scaling.issues[0] ?? 'unknown'}.`,
 			'failed-physical-law',
 		);
-	const bandwidthKey = `ws6-bandwidth:${yield* digest128Steps(operator.bandwidthKey)}`;
+	const bandwidthKey = `ws6-bandwidth:${yield* digest128Steps(
+		[operator, ...(operators.broad ? [operators.broad] : [])].map((o) => o.bandwidthKey).join('|'),
+	)}`;
 	return {
 		ok: true,
 		field,
@@ -1412,7 +1444,9 @@ export function* ws6ReconstructedFieldSteps(
 			selected: 'ws6-neumann-1',
 			recipe: 'ws6-neumann-1',
 			reason: 'ws6-neumann-1',
-			operatorKey: operator.operatorKey,
+			operatorKey: [operator, ...(operators.broad ? [operators.broad] : [])]
+				.map((o) => o.operatorKey)
+				.join('|'),
 			bandwidthKey,
 			steps: 4,
 			minimumCumulativeRoots: operator.minimumCumulativeRoots,

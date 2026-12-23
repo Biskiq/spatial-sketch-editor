@@ -81,7 +81,7 @@ export type UFieldSmoother = {
 	/** Cells in the order of `smooth`'s values. */
 	readonly cellIds: readonly string[];
 	/** Reconstructs densities in place; `false` when the solve failed. */
-	smooth(density: Float64Array, signed: boolean): Generator<void, boolean, void>;
+	smooth(sourceId: string, density: Float64Array, signed: boolean): Generator<void, boolean, void>;
 };
 
 type CollectedRoot = {
@@ -115,6 +115,11 @@ export type ProductionUCollector = {
 		/** Samples gathered on every cell, for the sources that gather. */
 		readonly gatheredSamples?: Readonly<Record<string, number>>;
 		readonly smoother?: UFieldSmoother;
+		/**
+		 * Reconstruct the wavelength bands too. Only a view through dispersive glass reads them,
+		 * and they are nine tenths of the work, so a provisional table keeps the raw estimate.
+		 */
+		readonly smoothBands?: boolean;
 		/** Told the most bytes the rows and the new table will hold together; may refuse. */
 		readonly charge?: (peakBytes: number) => boolean;
 	}): Generator<void, ProductionUStoreOutcome, void>;
@@ -558,6 +563,7 @@ export function* createProductionUCollectorSteps(
 		last = false,
 		gatheredSamples = {},
 		smoother,
+		smoothBands = true,
 		charge,
 	}: Parameters<ProductionUCollector['buildSteps']>[0]): Generator<
 		void,
@@ -618,6 +624,7 @@ export function* createProductionUCollectorSteps(
 			pages: (set: RowSet) => RowPages<Float64Array> | RowPages<Float32Array>,
 			component: number,
 			signed: boolean,
+			reconstruct = true,
 		): Generator<void, boolean, void> {
 			yield;
 			density.fill(0);
@@ -625,7 +632,9 @@ export function* createProductionUCollectorSteps(
 				const from = pages(set);
 				density[cell]! += from.page(row)[from.offset(row) + component]! * scale;
 			}
-			return smoother ? yield* smoother.smooth(density, signed) : true;
+			return smoother && reconstruct
+				? yield* smoother.smooth(input.sourceIds[source]!, density, signed)
+				: true;
 		}
 		const failed = () => withheldOutcome('u-store-reconstruction-failed', leaves.length, events);
 
@@ -700,7 +709,7 @@ export function* createProductionUCollectorSteps(
 			const { cells } = lit[source]!;
 			const rows = targets[source]!;
 			for (let k = 0; k < U_BAND_STRIDE && cells.length > 0; k++) {
-				if (!(yield* solve(source, (set) => set.bands, k, true))) return failed();
+				if (!(yield* solve(source, (set) => set.bands, k, true, smoothBands))) return failed();
 				for (let i = 0; i < rows.length; i++)
 					split[rows[i]! * U_BAND_STRIDE + k] = density[cells[i]!]!;
 			}
