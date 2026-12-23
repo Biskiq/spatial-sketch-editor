@@ -311,6 +311,8 @@ export function* operatorSteps(
 			col.byteLength +
 			value.byteLength +
 			3 * n * 8 +
+			// The solve weight kept with the operator, with the ρ and withheld patches it holds for.
+			(6 * 8 + 1) * n +
 			(valueRgb?.byteLength ?? 0) +
 			(rowSumRgb?.byteLength ?? 0) +
 			(observedRgb?.byteLength ?? 0),

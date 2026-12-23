@@ -90,6 +90,7 @@ import {
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import {
 	buildV1ReceiverGeometryCooperative,
+	createV1GeometryPreparation,
 	type V1PatchChartBinding,
 	type V1ReceiverGeometryResult,
 } from './receiver-v1-geometry';
@@ -1261,6 +1262,7 @@ async function runProductionSession(
 			if (cached.coarsened) labels.add('receiver-coarsened');
 		} else {
 			const startCellSize = plannedPartition?.baseCellSizeM ?? budget.cellSizeM;
+			const preparation = createV1GeometryPreparation(scene, patchSizeM);
 			for (let size = startCellSize; size <= patchSizeM * (1 + 1e-9); size *= 2) {
 				sliceClock.beginUnit('receiver-geometry');
 				const attempt = await buildV1ReceiverGeometryCooperative(
@@ -1272,6 +1274,7 @@ async function runProductionSession(
 						patchSizeM,
 						cellSizeM: size,
 						maxLeaves: baseLeafLimit(budget.maxLeaves),
+						preparation,
 					},
 					sliceClock,
 					halted,

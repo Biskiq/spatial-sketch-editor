@@ -46,15 +46,27 @@ const LOSSLESS = 1 - 1e-12;
 
 /** `F x` on the frozen reciprocal operator. */
 export function exchangeMultiply(op: Operator, x: Float64Array, out: Float64Array) {
-	out.fill(0);
-	for (let i = 0; i < op.n; i++)
-		for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
-			const j = op.col[e]! * 3;
-			const o = i * 3;
-			out[o] += operatorValue(op, e, 0) * x[j]!;
-			out[o + 1] += operatorValue(op, e, 1) * x[j + 1]!;
-			out[o + 2] += operatorValue(op, e, 2) * x[j + 2]!;
+	// The solve's innermost loop: `operatorValue` is written out so it reads one array.
+	const { n, rowPtr, col } = op;
+	const value = op.valueRgb ?? op.value;
+	const stride = op.valueRgb ? 3 : 1;
+	const g = op.valueRgb ? 1 : 0;
+	const b = op.valueRgb ? 2 : 0;
+	for (let i = 0; i < n; i++) {
+		let s0 = 0;
+		let s1 = 0;
+		let s2 = 0;
+		for (let e = rowPtr[i]!, end = rowPtr[i + 1]!; e < end; e++) {
+			const j = col[e]! * 3;
+			const f = e * stride;
+			s0 += value[f]! * x[j]!;
+			s1 += value[f + g]! * x[j + 1]!;
+			s2 += value[f + b]! * x[j + 2]!;
 		}
+		out[i * 3] = s0;
+		out[i * 3 + 1] = s1;
+		out[i * 3 + 2] = s2;
+	}
 }
 
 /** One fair whole-domain D1 sweep, ordered by signed residual magnitude. */
@@ -161,6 +173,23 @@ export function contraction(op: Operator, rho: Float64Array, withheld: Uint8Arra
 
 const WEIGHT_TERMS = 64;
 
+type Weights = { readonly w: Float64Array; readonly q: number };
+
+/**
+ * The weight depends on the operator, ρ and the withheld patches, not on the light. A
+ * caustic update solves the same operator at every milestone, so the last one is kept.
+ */
+const LAST_WEIGHTS = new WeakMap<
+	Operator,
+	Weights & { readonly rho: Float64Array; readonly withheld: Uint8Array }
+>();
+
+const sameValues = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+	return true;
+};
+
 /**
  * Per-channel weight w = Σ_{k<N} K^k 1 and its contraction q_w (Infinity-safe). It costs
  * `WEIGHT_TERMS` operator products, so it pauses after each one.
@@ -169,8 +198,10 @@ function* weightSteps(
 	op: Operator,
 	rho: Float64Array,
 	withheld: Uint8Array,
-): Generator<void, { w: Float64Array; q: number }, void> {
+): Generator<void, Weights, void> {
 	const n = op.n;
+	const last = LAST_WEIGHTS.get(op);
+	if (last && sameValues(last.rho, rho) && sameValues(last.withheld, withheld)) return last;
 	const w = new Float64Array(3 * n).fill(1);
 	let term = new Float64Array(3 * n).fill(1);
 	const next = new Float64Array(3 * n);
@@ -188,6 +219,7 @@ function* weightSteps(
 		const tail = withheld[(i / 3) | 0] ? 0 : rho[i]! * next[i]!;
 		q = Math.max(q, 1 - (1 - tail) / w[i]!);
 	}
+	LAST_WEIGHTS.set(op, { w, q, rho: rho.slice(), withheld: withheld.slice() });
 	return { w, q };
 }
 

@@ -78,7 +78,25 @@ export type V1ReceiverGeometryOptions = {
 	readonly cellSizeM?: number;
 	/** Stage 6a · refuse (`receiver-leaf-budget-exceeded`) above this many leaves. */
 	readonly maxLeaves?: number;
+	/** What an earlier attempt at another cell size worked out for the same scene and patches. */
+	readonly preparation?: V1GeometryPreparation;
 };
+
+/** Patches, solids and contact cuts, none of which depend on the cell size. */
+export type V1GeometryPreparation = {
+	readonly scene: OpticalScene;
+	readonly patchSizeM: number;
+	readonly patches: Map<string, ReturnType<typeof occurrencePatches>>;
+	readonly solids: Map<string, Solid>;
+	readonly splits: Map<PatchGeometry, ReturnType<typeof contactSplit>>;
+};
+
+export function createV1GeometryPreparation(
+	scene: OpticalScene,
+	patchSizeM: number,
+): V1GeometryPreparation {
+	return { scene, patchSizeM, patches: new Map(), solids: new Map(), splits: new Map() };
+}
 
 export type V1OccurrenceGeometrySummary = {
 	readonly path: string;
@@ -1025,15 +1043,25 @@ export async function buildV1ReceiverGeometryCooperative(
 			message: 'No selected V1 occurrences are available for receiver geometry.',
 		};
 	// Stage 1: cooperative occurrence patch & solid extraction.
-	const patchesByPath = new Map<string, ReturnType<typeof occurrencePatches>>();
+	const given = options.preparation;
+	const prepared =
+		given?.scene === scene && given.patchSizeM === patchSize
+			? given
+			: createV1GeometryPreparation(scene, patchSize);
+	const patchesByPath = prepared.patches;
 	const solids: Solid[] = [];
 	for (const [path, occurrence] of entries) {
-		const patches = await occurrencePatchesCooperative(occurrence, patchSize, clock, shouldStop);
+		const patches =
+			patchesByPath.get(path) ??
+			(await occurrencePatchesCooperative(occurrence, patchSize, clock, shouldStop));
 		if (patches === null) return cancelledV1Geometry();
 		patchesByPath.set(path, patches);
 		if (patches.solid) {
-			const solid = await solidOfCooperative(path, patches.solid, clock, shouldStop);
+			const solid =
+				prepared.solids.get(path) ??
+				(await solidOfCooperative(path, patches.solid, clock, shouldStop));
 			if (solid === null) return cancelledV1Geometry();
+			prepared.solids.set(path, solid);
 			solids.push(solid);
 		}
 		if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledV1Geometry();
@@ -1073,8 +1101,12 @@ export async function buildV1ReceiverGeometryCooperative(
 			const materialIndex = occurrence.mesh.ranges[patch.range]?.range.materialIndex;
 			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
 			if (!material || material.surface.kind !== 'opaque') continue;
-			const touching = touchingSolids(patch, solids);
-			const split = touching.length > 0 ? contactSplit(patch, touching) : null;
+			let split = prepared.splits.get(patch);
+			if (split === undefined) {
+				const touching = touchingSolids(patch, solids);
+				split = touching.length > 0 ? contactSplit(patch, touching) : null;
+				prepared.splits.set(patch, split);
+			}
 			const pieces = split ? split.patches : [patch];
 			if (split) contactCutCount += 1;
 			for (let pi = 0; pi < pieces.length; pi++) {
