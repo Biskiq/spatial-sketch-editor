@@ -2,7 +2,7 @@ import { BoxGeometry, FrontSide, Mesh, MeshBasicMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createV1UReceiverHitResolver, findCausticQBindingForHit } from '$lib/render/g4/q-receiver';
 import { buildV1ReceiverGeometry } from '$lib/render/g4/receiver-v1-geometry';
-import type { OpticalHit } from '$lib/render/optics/types';
+import type { OpticalHit, RayInput } from '$lib/render/optics/types';
 import { queryOpticalScene } from '$lib/render/optics/query';
 import { opticalWorld } from '../diffuse/world';
 
@@ -81,7 +81,10 @@ describe('receiver of an optical hit', () => {
 	});
 
 	it('reads the bordering patch on the strip a contact cut leaves beside a resting solid', async () => {
-		const floor = new Mesh(new BoxGeometry(24, 0.2, 24), new MeshBasicMaterial({ side: FrontSide }));
+		const floor = new Mesh(
+			new BoxGeometry(24, 0.2, 24),
+			new MeshBasicMaterial({ side: FrontSide }),
+		);
 		floor.uuid = 'floor';
 		floor.position.y = -0.1;
 		const plinth = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ side: FrontSide }));
@@ -103,7 +106,7 @@ describe('receiver of an optical hit', () => {
 			bindings: geometry.patchBindings,
 		});
 		const struck = (x: number, z: number) => {
-			const ray = { origin: [x, 0.5, z] as const, direction: [0, -1, 0] as const, mip: 0 };
+			const ray: RayInput = { origin: [x, 0.5, z], direction: [0, -1, 0], mip: 0 };
 			const result = queryOpticalScene(world.scene, { kind: 'nearest', ray });
 			if (result.status !== 'hit') throw new Error(result.status);
 			return result.hit;

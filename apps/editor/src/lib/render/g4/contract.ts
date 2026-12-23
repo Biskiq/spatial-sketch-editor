@@ -160,6 +160,19 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 	return !hasAccessorProperty(value);
 }
 
+/**
+ * How a validator recognises plain data. `isPlainObject` also looks for accessors, which could
+ * answer differently on a second read. Data already owned by `freezeContract` or `sealContract`
+ * has none, so for it the prototype alone decides.
+ */
+export type PlainObjectTest = (value: unknown) => value is Record<string, unknown>;
+
+export const isOwnedPlainObject: PlainObjectTest = (value): value is Record<string, unknown> => {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+	const proto = Object.getPrototypeOf(value);
+	return proto === Object.prototype || proto === null;
+};
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return isPlainObject(value);
 }

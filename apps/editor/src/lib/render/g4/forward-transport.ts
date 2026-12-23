@@ -29,7 +29,6 @@ import {
 import { isAdmittedForwardSurfaceResolver } from './forward-receiver-resolver';
 import { createRootRandomStream, primeRandomPrefixSteps } from './forward-rng';
 import { primeClosedRootDigestSteps } from './incident-history';
-import { primePlanKeyDigestSteps } from './measure-stage';
 import {
 	initForwardMediumStack,
 	isCoincidentDuplicateCrossing,
@@ -519,7 +518,6 @@ export function* primeForwardPlanSteps(binding: ProducerBindingCheck): Generator
 	const { plan } = verified.generation.context;
 	yield* primeRandomPrefixSteps(plan);
 	yield* primeClosedRootDigestSteps(plan.planKey, verified.proposalId);
-	yield* primePlanKeyDigestSteps(plan.planKey);
 }
 
 export function traceForwardRoot(

@@ -72,6 +72,13 @@ export function uniformFromCoordinateKey(key: string): number {
 	return finishKeyHash(feedKeyHash(initialKeyHash(), key));
 }
 
+/**
+ * Key suffixes of plain draws (lane 0, no split, first attempt) by event dimension, which
+ * fixes the bounce as well (`launchDimension`, `bounceDimension`).
+ */
+const PLAIN_SUFFIX_LIMIT = 2_048;
+const PLAIN_SUFFIXES: (string | undefined)[] = [];
+
 export type RootRandomStream = {
 	readonly replicateId: string;
 	readonly ordinal: number;
@@ -146,40 +153,46 @@ export function createRootRandomStream(
 		eventDimension: number,
 		rejectionAttempt: number,
 	): number => {
-		if (
-			!RANDOM_ROLES.includes(role) ||
-			!isCount(lane) ||
-			!isCount(bounce) ||
-			!isCount(eventDimension) ||
-			!isCount(rejectionAttempt) ||
-			!Array.isArray(splitAncestry) ||
-			!splitAncestry.every(isCount)
-		)
-			return drawChecked(plan, {
-				replicateId,
-				ordinal,
-				role,
-				lane,
-				splitAncestry,
-				bounce,
-				eventDimension,
-				rejectionAttempt,
-			});
+		const plain =
+			lane === 0 &&
+			rejectionAttempt === 0 &&
+			splitAncestry.length === 0 &&
+			eventDimension < PLAIN_SUFFIX_LIMIT;
+		let suffix = plain ? PLAIN_SUFFIXES[eventDimension] : undefined;
+		if (suffix === undefined || !RANDOM_ROLES.includes(role)) {
+			if (
+				!RANDOM_ROLES.includes(role) ||
+				!isCount(lane) ||
+				!isCount(bounce) ||
+				!isCount(eventDimension) ||
+				!isCount(rejectionAttempt) ||
+				!Array.isArray(splitAncestry) ||
+				!splitAncestry.every(isCount)
+			)
+				return drawChecked(plan, {
+					replicateId,
+					ordinal,
+					role,
+					lane,
+					splitAncestry,
+					bounce,
+					eventDimension,
+					rejectionAttempt,
+				});
+			let ancestry = '';
+			for (let k = 0; k < splitAncestry.length; k++)
+				ancestry += (k ? ',' : '') + num(splitAncestry[k]!);
+			suffix =
+				`${num(lane)},["arr",[${ancestry}]],${num(bounce)},${num(eventDimension)},` +
+				`${num(rejectionAttempt)}]]`;
+			if (plain) PLAIN_SUFFIXES[eventDimension] = suffix;
+		}
 		let prefix = prefixes.get(role);
 		if (!prefix) {
 			prefix = rootPrefix(role);
 			prefixes.set(role, prefix);
 		}
-		let ancestry = '';
-		for (let k = 0; k < splitAncestry.length; k++)
-			ancestry += (k ? ',' : '') + num(splitAncestry[k]!);
-		return finishKeyHash(
-			feedKeyHash(
-				prefix,
-				`${num(lane)},["arr",[${ancestry}]],${num(bounce)},${num(eventDimension)},` +
-					`${num(rejectionAttempt)}]]`,
-			),
-		);
+		return finishKeyHash(feedKeyHash(prefix, suffix));
 	};
 	return Object.freeze({
 		replicateId,

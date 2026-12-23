@@ -12,6 +12,7 @@ import {
 	isPositiveFinite,
 	isPositiveInteger,
 	isRgb,
+	type PlainObjectTest,
 	type ValidationIssue,
 } from './contract';
 import {
@@ -90,9 +91,7 @@ export type SpectralLaneSample = {
 };
 
 export type SpectralMeasureTag =
-	| 'radiometric-extensive'
-	| 'photometric-extensive'
-	| 'relative-extensive';
+	'radiometric-extensive' | 'photometric-extensive' | 'relative-extensive';
 
 export type SpectralContributionPayload = {
 	readonly kind: 'spectral-contribution';
@@ -103,12 +102,7 @@ export type SpectralContributionPayload = {
 };
 
 export type NoDepositOutcome =
-	| 'miss'
-	| 'escape'
-	| 'absorbed'
-	| 'intercepted'
-	| 'truncated'
-	| 'unresolved';
+	'miss' | 'escape' | 'absorbed' | 'intercepted' | 'truncated' | 'unresolved';
 
 export type NoDepositPayload = {
 	readonly kind: 'no-deposit';
@@ -119,9 +113,7 @@ export type NoDepositPayload = {
 
 /** What one incident observation can carry. */
 export type IncidentPayload =
-	| RgbControlPayload
-	| SpectralContributionPayload
-	| SpectralBundlePayload;
+	RgbControlPayload | SpectralContributionPayload | SpectralBundlePayload;
 
 export type SinkPayload = IncidentPayload | NoDepositPayload;
 
@@ -230,8 +222,13 @@ export function validateNormalizationLaw(
 	add(issues, `${path}.kind`, 'unknown-normalization-law', 'Unknown spectral normalization law.');
 }
 
-export function validateSinkPayload(value: unknown, path: string, issues: ValidationIssue[]): void {
-	if (!isPlainObject(value)) {
+export function validateSinkPayload(
+	value: unknown,
+	path: string,
+	issues: ValidationIssue[],
+	isPlain: PlainObjectTest = isPlainObject,
+): void {
+	if (!isPlain(value)) {
 		add(issues, path, 'missing-sink-payload', 'Sink payload is required.');
 		return;
 	}

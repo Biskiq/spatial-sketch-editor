@@ -3,12 +3,12 @@
  */
 import type { Rgb } from '../atmosphere/types';
 import {
-	encodeCanonicalTuple,
 	issue,
 	isNonEmptyString,
 	isNonNegativeInteger,
 	isPlainObject,
 	isRgb,
+	type PlainObjectTest,
 	type ValidationIssue,
 } from './contract';
 import type { NoDepositOutcome } from './incident-quantity';
@@ -67,15 +67,21 @@ const TERMINAL_OUTCOMES: readonly DescendantOutcome[] = [
 	'unresolved',
 ];
 
-function validateMediumStack(stack: unknown, path: string, issues: ValidationIssue[]): void {
+function validateMediumStack(
+	stack: unknown,
+	path: string,
+	issues: ValidationIssue[],
+	isPlain: PlainObjectTest,
+): void {
 	if (!Array.isArray(stack)) {
 		issues.push(issue(path, 'missing-medium-stack', 'Medium stack list is required.'));
 		return;
 	}
+	if (stack.length === 0) return;
 	const seen = new Set<string>();
 	stack.forEach((raw, idx) => {
 		const base = `${path}[${idx}]`;
-		if (!isPlainObject(raw)) {
+		if (!isPlain(raw)) {
 			issues.push(issue(base, 'invalid-medium-entry', 'Medium entry must be a plain object.'));
 			return;
 		}
@@ -105,6 +111,7 @@ export function validateHistoryNodes(
 	rawNodes: unknown,
 	path: string,
 	issues: ValidationIssue[],
+	isPlain: PlainObjectTest = isPlainObject,
 ): {
 	readonly nodes: readonly HistoryNode[];
 	readonly byId: ReadonlyMap<string, HistoryNode>;
@@ -131,7 +138,7 @@ export function validateHistoryNodes(
 
 	rawNodes.forEach((raw, index) => {
 		const base = `${path}[${index}]`;
-		if (!isPlainObject(raw)) {
+		if (!isPlain(raw)) {
 			issues.push(issue(base, 'invalid-descendant', 'History node must be a plain object.'));
 			return;
 		}
@@ -188,8 +195,8 @@ export function validateHistoryNodes(
 					'throughput must be finite nonnegative RGB.',
 				),
 			);
-		validatePrefixFlags(raw.prefixFlags, `${base}.prefixFlags`, issues);
-		validateMediumStack(raw.mediumStack, `${base}.mediumStack`, issues);
+		validatePrefixFlags(raw.prefixFlags, `${base}.prefixFlags`, issues, isPlain);
+		validateMediumStack(raw.mediumStack, `${base}.mediumStack`, issues, isPlain);
 		if (raw.status !== 'continuing' && raw.status !== 'terminal' && raw.status !== 'cancelled')
 			issues.push(
 				issue(`${base}.status`, 'invalid-descendant-status', 'Unknown descendant status.'),
@@ -235,7 +242,8 @@ export function validateHistoryNodes(
 			byId.set(node.historyId, node);
 			children.set(node.historyId, []);
 			childIndices.set(node.historyId, []);
-			const branchKey = encodeCanonicalTuple([node.lane, node.splitAncestry]);
+			// Both are checked integers, so this text is unique.
+			const branchKey = `${node.lane}|${node.splitAncestry.join()}`;
 			if (seenBranch.has(branchKey))
 				issues.push(
 					issue(base, 'duplicate-branch', 'Lane and splitAncestry must be unique within a root.'),
@@ -354,6 +362,7 @@ export function validateHistoryNodes(
 					`Node expects ${node.expectedChildCount} children but has ${actualChildren}.`,
 				),
 			);
+		if (actualChildren === 0 && node.expectedChildCount === 0) return;
 		const indices = childIndices.get(node.historyId) ?? [];
 		const unique = new Set(indices);
 		if (

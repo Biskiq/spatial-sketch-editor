@@ -4,8 +4,6 @@
  */
 import {
 	encodeCanonicalElement,
-	encodeCanonicalStringElement,
-	encodeCanonicalTuple,
 	freezeContract,
 	issue,
 	isFiniteNumber,
@@ -38,6 +36,7 @@ import {
 	type QualifiedUnitConversion,
 	type SourceUnits,
 } from './units';
+import { ValueHasher } from './value-hasher';
 
 export type PreparedRootItem = {
 	readonly root: ClosedRootRecord;
@@ -373,6 +372,15 @@ export function admitRootForReservation(input: {
 	return { ok: true, root };
 }
 
+/** Most roots deliver nothing. */
+const NO_MOMENTS: ReadonlyMap<string, readonly number[]> = new Map();
+const NO_DEPOSITS = {
+	leafSums: NO_MOMENTS,
+	leafOuters: NO_MOMENTS,
+	domainSums: NO_MOMENTS,
+	domainOuters: NO_MOMENTS,
+};
+
 export function projectRootToPreparedItem(
 	root: ClosedRootRecord,
 	planSpec: SamplingPlanSpec,
@@ -382,6 +390,7 @@ export function projectRootToPreparedItem(
 ):
 	| { readonly ok: true; readonly item: PreparedRootItem }
 	| { readonly ok: false; readonly failure: RangeCommitResult } {
+	if (root.deposits.length === 0) return { ok: true, item: { root, ...NO_DEPOSITS } };
 	const d = layout.dimension;
 	const leafSums = new Map<string, number[]>();
 	const domainSums = new Map<string, number[]>();
@@ -543,30 +552,31 @@ export function prepareAndValidateBatch(
 			}),
 		};
 	items.sort((a, b) => a.root.draw.ordinal - b.root.draw.ordinal);
-	const planContext = createPlanKeyDigestContext(plan.planKey);
 	return {
 		ok: true,
 		batch: {
 			ordered: items,
-			digests: items.map((entry) => compactRootDigest(entry.root, planContext)),
+			digests: items.map((entry) => entry.root.canonicalDigest),
 			samplingLaw: planned.value.samplingLaw,
 		},
 	};
 }
 
-/** Initial 128-bit chain state for one ordered 256-root block. */
+/**
+ * Chained fingerprint of one ordered 256-root block: feed each root's digest in ordinal
+ * order with `text`, then read `digest`.
+ */
 export function createOrderedDigestChain(
 	sequenceId: string,
 	firstOrdinal: number,
 	count: number,
-): string {
-	return hashString128(
-		encodeCanonicalTuple(['g4-ordered-block/v1', sequenceId, firstOrdinal, count]),
-	);
-}
-
-export function extendOrderedDigestChain(chain: string, digest: string): string {
-	return hashString128(`${chain}|${digest}`);
+): ValueHasher {
+	const chain = new ValueHasher();
+	chain.text('g4-ordered-block/v2');
+	chain.text(sequenceId);
+	chain.number(firstOrdinal);
+	chain.number(count);
+	return chain;
 }
 
 /**
@@ -586,20 +596,25 @@ export function summarizeOrderedPreparedBlock(
 	readonly provisionalCount: number;
 	readonly omittedMassBound: number;
 } {
-	let chain = createOrderedDigestChain(sequenceId, firstOrdinal, count);
+	const chain = createOrderedDigestChain(sequenceId, firstOrdinal, count);
 	let missCount = 0;
 	let provisionalCount = 0;
 	let omittedMassBound = 0;
 	for (let i = 0; i < items.length; i++) {
 		const root = items[i]!.root;
-		chain = extendOrderedDigestChain(chain, digests[i]!);
+		chain.text(digests[i]!);
 		if (root.isAllMiss) missCount += 1;
 		if (root.quality === 'provisional-truncated') {
 			provisionalCount += 1;
 			omittedMassBound += root.omittedMassBound;
 		}
 	}
-	return freezeContract({ digestChain: chain, missCount, provisionalCount, omittedMassBound });
+	return freezeContract({
+		digestChain: chain.digest(),
+		missCount,
+		provisionalCount,
+		omittedMassBound,
+	});
 }
 
 /** Verify ordered batch roots are strictly consecutive from the reserved range start. */
@@ -613,14 +628,6 @@ export function orderedItemsCoverReservation(
 	}
 	return true;
 }
-
-/**
- * Exact canonical prefix of `ClosedRootRecord.canonicalDigest`
- * (`joinCanonicalTuple` over `g4-closed-root-digest/v1`, `launchKey`, plan key,
- * proposal id, deposits, sinks; see `incident-history.ts`). Includes the comma
- * that follows the version element; the launch-key element comes next.
- */
-export const CLOSED_ROOT_DIGEST_PREFIX = `["arr",[${encodeCanonicalElement('g4-closed-root-digest/v1')},`;
 
 const ROTL = (x: number, r: number): number => (x << r) | (x >>> (32 - r));
 
@@ -750,124 +757,6 @@ export function* digestCanonicalTablesSteps(
 	}
 	hasher.update(']]');
 	return hasher.digest();
-}
-
-/** Plan-key encoding and fingerprint, computed once per distinct plan key. */
-export type PlanKeyDigestContext = {
-	readonly planKey: string;
-	readonly encoded: string;
-	readonly hash: string;
-};
-
-/** Sources take turns, each with its own plan, so one entry would be rebuilt at every turn. */
-const PLAN_CONTEXTS: PlanKeyDigestContext[] = [];
-const PLAN_CONTEXT_LIMIT = 8;
-
-const knownPlanContext = (planKey: string): PlanKeyDigestContext | undefined =>
-	PLAN_CONTEXTS.find((known) => known.planKey === planKey);
-
-function keepPlanContext(context: PlanKeyDigestContext): PlanKeyDigestContext {
-	if (PLAN_CONTEXTS.length >= PLAN_CONTEXT_LIMIT) PLAN_CONTEXTS.shift();
-	PLAN_CONTEXTS.push(context);
-	return context;
-}
-
-export function createPlanKeyDigestContext(planKey: string): PlanKeyDigestContext {
-	const known = knownPlanContext(planKey);
-	if (known) return known;
-	const encoded = encodeCanonicalStringElement(planKey);
-	return keepPlanContext({ planKey, encoded, hash: hashString128(encoded) });
-}
-
-/** `createPlanKeyDigestContext` in small steps, before the first range needs it. */
-export function* primePlanKeyDigestSteps(planKey: string): Generator<void, void, void> {
-	if (knownPlanContext(planKey)) return;
-	const encoded = encodeCanonicalStringElement(planKey);
-	keepPlanContext({ planKey, encoded, hash: yield* digest128Steps(encoded) });
-}
-
-const BOUNDARY_SAMPLE = 64;
-
-/** Index one past the closing `"]` of a `["str","…"]` element starting at `start`, or -1. */
-function scanStringElementEnd(digest: string, start: number): number {
-	const head = '["str","';
-	if (!digest.startsWith(head, start)) return -1;
-	for (let i = start + head.length; i < digest.length; i++) {
-		const ch = digest.charCodeAt(i);
-		if (ch === 0x5c /* \ */) {
-			i += 1;
-		} else if (ch === 0x22 /* " */) {
-			return digest.charCodeAt(i + 1) === 0x5d /* ] */ ? i + 2 : -1;
-		}
-	}
-	return -1;
-}
-
-function segmentedDigest(launchElement: string, planHash: string, tail: string): string {
-	return `${planHash}|${hashString128(launchElement)}|${hashString128(tail)}`;
-}
-
-/**
- * Compact 128-bit-per-segment fingerprint of a root's `canonicalDigest`, so
- * `CommittedIntervalRecord.rootDigests` retains O(1) bytes per root without
- * re-hashing the constant 100 KB+ embedded plan key on every root.
- *
- * The digest is the segment triple `<plan>|<launchKey>|<tail>` where each part is
- * `hashString128` of the canonical launch-key element, the canonical plan-key
- * element and everything after the plan-key element's trailing comma (proposal,
- * deposits, sinks). Two derivations produce the identical result:
- *
- * - fast path: the plan-key hash is cached and the segment boundaries are
- *   *validated*, not assumed: exact prefix, exact launch-key element, comma, the
- *   plan-key element's first and last {@link BOUNDARY_SAMPLE} characters at the
- *   expected offsets, `root.planKey === ctx.planKey` (the full plan key is bound
- *   by the reservation/plan admission), and a following comma;
- * - fallback: when any check fails the digest is segmented by an escape-aware
- *   scan (O(plan key), no cache). A digest that is not a closed-root tuple at
- *   all is hashed whole under a `raw:` tag, which cannot collide with a triple.
- */
-export function compactRootDigest(
-	root: Pick<ClosedRootRecord, 'canonicalDigest' | 'launchKey' | 'planKey'>,
-	plan: PlanKeyDigestContext,
-): string {
-	const digest = root.canonicalDigest;
-	const launchElement = encodeCanonicalElement(root.launchKey);
-	const planStart = CLOSED_ROOT_DIGEST_PREFIX.length + launchElement.length + 1;
-	const tailStart = planStart + plan.encoded.length + 1;
-	const enc = plan.encoded;
-	const sample = Math.min(BOUNDARY_SAMPLE, enc.length);
-	if (
-		root.planKey === plan.planKey &&
-		tailStart <= digest.length &&
-		digest.startsWith(CLOSED_ROOT_DIGEST_PREFIX) &&
-		digest.startsWith(launchElement, CLOSED_ROOT_DIGEST_PREFIX.length) &&
-		digest.charCodeAt(planStart - 1) === 0x2c &&
-		digest.startsWith(enc.slice(0, sample), planStart) &&
-		digest.startsWith(enc.slice(enc.length - sample), tailStart - 1 - sample) &&
-		digest.charCodeAt(tailStart - 1) === 0x2c
-	) {
-		return segmentedDigest(launchElement, plan.hash, digest.slice(tailStart));
-	}
-	return compactRootDigestFromText(digest);
-}
-
-/** Cache-free segmentation of a canonical digest string (the fallback and test oracle). */
-export function compactRootDigestFromText(digest: string): string {
-	const launchStart = CLOSED_ROOT_DIGEST_PREFIX.length;
-	if (digest.startsWith(CLOSED_ROOT_DIGEST_PREFIX)) {
-		const launchEnd = scanStringElementEnd(digest, launchStart);
-		if (launchEnd > 0 && digest.charCodeAt(launchEnd) === 0x2c) {
-			const planEnd = scanStringElementEnd(digest, launchEnd + 1);
-			if (planEnd > 0 && digest.charCodeAt(planEnd) === 0x2c) {
-				return segmentedDigest(
-					digest.slice(launchStart, launchEnd),
-					hashString128(digest.slice(launchEnd + 1, planEnd)),
-					digest.slice(planEnd + 1),
-				);
-			}
-		}
-	}
-	return `raw:${hashString128(digest)}`;
 }
 
 export function checkIntervalConflict(

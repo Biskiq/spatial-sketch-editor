@@ -22,10 +22,7 @@ import { createMeasureReader } from './measure-read';
 import {
 	admitRootForReservation,
 	checkIntervalConflict,
-	compactRootDigest,
 	createOrderedDigestChain,
-	createPlanKeyDigestContext,
-	extendOrderedDigestChain,
 	prepareAndValidateBatch,
 	projectRootToPreparedItem,
 	stageReplicateTransition,
@@ -376,7 +373,6 @@ function createOrderedRangeWriter(
 ): OrderedRangeWriter {
 	const repKey = orderedReservationKey(reservation.sourceId, reservation.replicateId);
 	const baseRep = rt.replicates.get(repKey);
-	const planContext = createPlanKeyDigestContext(plan.planKey);
 	const d = rt.layout.dimension;
 	const rangeStart = reservation.firstOrdinal;
 	const rangeEnd = reservation.firstOrdinal + reservation.count;
@@ -397,7 +393,7 @@ function createOrderedRangeWriter(
 	let missCount = 0;
 	let provisionalCount = 0;
 	let blockOmittedMassBound = 0;
-	let digestChain = createOrderedDigestChain(
+	const digestChain = createOrderedDigestChain(
 		reservation.sequenceId,
 		reservation.firstOrdinal,
 		reservation.count,
@@ -496,7 +492,7 @@ function createOrderedRangeWriter(
 			blockOmittedMassBound = nextBound;
 			provisionalOmittedInOrder.push(delta.omittedMassBound);
 		}
-		digestChain = extendOrderedDigestChain(digestChain, delta.digest);
+		digestChain.text(delta.digest);
 		appliedCount += 1;
 		nextApplyOrdinal += 1;
 		return true;
@@ -587,10 +583,9 @@ function createOrderedRangeWriter(
 				return poisonAppendResult();
 			}
 			const item = projected.item;
-			const digest = compactRootDigest(root, planContext);
 			pending.set(ordinal, {
 				ordinal,
-				digest,
+				digest: root.canonicalDigest,
 				miss: root.isAllMiss,
 				provisional: root.quality === 'provisional-truncated',
 				omittedMassBound: root.quality === 'provisional-truncated' ? root.omittedMassBound : 0,
@@ -699,7 +694,7 @@ function createOrderedRangeWriter(
 			samplingLaw: context.meta.samplingLaw,
 			rootDigests: [],
 			orderedSummary: freezeContract({
-				digestChain,
+				digestChain: digestChain.digest(),
 				missCount,
 				provisionalCount,
 				omittedMassBound: blockOmittedMassBound,

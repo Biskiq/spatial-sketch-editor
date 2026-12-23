@@ -1,122 +1,133 @@
 import { describe, expect, it } from 'vitest';
+import { encodeCanonicalTuple } from '$lib/render/g4/contract';
 import {
-	encodeCanonicalElement,
-	encodeCanonicalStringElement,
-	encodeCanonicalTuple,
-	joinCanonicalTuple,
-} from '$lib/render/g4/contract';
-import {
-	CLOSED_ROOT_DIGEST_PREFIX,
 	checkIntervalConflict,
-	compactRootDigest,
-	compactRootDigestFromText,
-	createPlanKeyDigestContext,
+	createOrderedDigestChain,
 	digestCanonicalTablesSteps,
 	hashString128,
 } from '$lib/render/g4/measure-stage';
 import type { ReplicateState } from '$lib/render/g4/measure-types';
 import type { RangeReservationHandle } from '$lib/render/g4/ownership';
+import { ValueHasher } from '$lib/render/g4/value-hasher';
 
-type RootLike = { canonicalDigest: string; launchKey: string; planKey: string };
+const words = (value: unknown): string => {
+	const hasher = new ValueHasher();
+	hasher.value(value);
+	return hasher.digest();
+};
+const bitsOf = (hex: string): number[] =>
+	hex.split('').flatMap((c) => [8, 4, 2, 1].map((m) => (parseInt(c, 16) & m ? 1 : 0)));
+const expectAvalanche = (
+	digest: (value: string) => string,
+	texts: readonly [string, readonly string[]],
+) => {
+	const [text, neighbours] = texts;
+	const a = bitsOf(digest(text));
+	const moved = neighbours.map((other) =>
+		bitsOf(digest(other)).reduce((n, v, k) => n + (v !== a[k] ? 1 : 0), 0),
+	);
+	const mean = moved.reduce((n, v) => n + v, 0) / moved.length;
+	expect(mean).toBeGreaterThan(56);
+	expect(mean).toBeLessThan(72);
+	expect(Math.min(...moved)).toBeGreaterThan(32);
+};
 
-function makeRoot(launchKey: string, planKey: string, tail: unknown = 'p0'): RootLike {
-	const canonicalDigest = joinCanonicalTuple([
-		encodeCanonicalElement('g4-closed-root-digest/v1'),
-		encodeCanonicalElement(launchKey),
-		encodeCanonicalStringElement(planKey),
-		encodeCanonicalElement(tail),
-		encodeCanonicalElement([['d', 1, 2.5]]),
-		encodeCanonicalElement([['s', 'miss']]),
-	]);
-	return { canonicalDigest, launchKey, planKey };
-}
-
-const fastPath = (root: RootLike): string =>
-	compactRootDigest(root, createPlanKeyDigestContext(root.planKey));
-
-describe('G4 measure-stage · compact closed-root digest', () => {
-	it('derives the prefix from the exact canonical encoding (43 chars, no off-by-one)', () => {
-		expect(CLOSED_ROOT_DIGEST_PREFIX).toBe('["arr",[["str","g4-closed-root-digest/v1"],');
-		expect(CLOSED_ROOT_DIGEST_PREFIX.length).toBe(43);
-		const root = makeRoot('launch-A', 'plan-A');
-		expect(root.canonicalDigest.startsWith(CLOSED_ROOT_DIGEST_PREFIX)).toBe(true);
-		const launchEl = encodeCanonicalElement('launch-A');
-		const planEl = encodeCanonicalStringElement('plan-A');
-		const planStart = CLOSED_ROOT_DIGEST_PREFIX.length + launchEl.length + 1;
-		expect(root.canonicalDigest.startsWith(planEl, planStart)).toBe(true);
-		expect(root.canonicalDigest[planStart + planEl.length]).toBe(',');
-	});
-
-	it('fast path is bit-identical to cache-free hashing of the full canonicalDigest', () => {
-		const launchKeys = ['', 'l', 'launch-key-with-"quotes"-and-\\slashes', 'x'.repeat(300), 'é☃😀'];
-		const planKeys = [
-			'p',
-			'plan,with,commas]"',
-			'q'.repeat(5000),
-			'"'.repeat(70) + '\\'.repeat(70),
+describe('G4 value fingerprint', () => {
+	it('separates every pair of different values', () => {
+		const values: unknown[] = [
+			null,
+			undefined,
+			true,
+			false,
+			0,
+			1,
+			-1,
+			Number.MIN_VALUE,
+			1 + Number.EPSILON,
+			Number.NaN,
+			Number.POSITIVE_INFINITY,
+			'',
+			'0',
+			'1',
+			'null',
+			'ab',
+			'a\u0000',
+			'a',
+			[],
+			{},
+			[[]],
+			['ab'],
+			['a', 'b'],
+			['a|b', 'c'],
+			['a', 'b|c'],
+			[1, 2],
+			[[1], 2],
+			[1, [2]],
+			{ a: 1 },
+			{ a: 1, b: undefined },
+			{ b: 1 },
+			['a', 1],
 		];
-		for (const launchKey of launchKeys) {
-			for (const planKey of planKeys) {
-				const root = makeRoot(launchKey, planKey, `proposal-${launchKey.length}`);
-				const fast = fastPath(root);
-				expect(fast).toBe(compactRootDigestFromText(root.canonicalDigest));
-				expect(fast.startsWith('raw:')).toBe(false);
-			}
-		}
+		expect(new Set(values.map(words)).size).toBe(values.length);
 	});
 
-	it('falls back cleanly on non-matching prefix, launch key, plan key or boundary', () => {
-		const root = makeRoot('launch', 'plan-key-123');
-		const ctx = createPlanKeyDigestContext('plan-key-123');
-		// Foreign digest (wrong prefix): hashed whole under a distinct tag.
-		const foreign = {
-			...root,
-			canonicalDigest: `["arr",[["str","other/v2"],${root.canonicalDigest.slice(43)}`,
-		};
-		expect(compactRootDigest(foreign, ctx)).toBe(`raw:${hashString128(foreign.canonicalDigest)}`);
-		// Root bound to a different plan than the cached context: the digest is
-		// segmented from its own text instead of trusting the cached plan hash.
-		const other = makeRoot('launch', 'another-plan');
-		expect(compactRootDigest(other, ctx)).toBe(compactRootDigestFromText(other.canonicalDigest));
-		expect(compactRootDigest(other, ctx)).not.toBe(compactRootDigest(root, ctx));
-		// Launch key that disagrees with the digest text.
-		const liar = { ...root, launchKey: 'launcH' };
-		expect(compactRootDigest(liar, ctx)).toBe(compactRootDigestFromText(root.canonicalDigest));
-		// Truncated digest never reads past the end.
-		const short = {
-			...root,
-			canonicalDigest: root.canonicalDigest.slice(0, 60),
-		};
-		expect(compactRootDigest(short, ctx)).toBe(`raw:${hashString128(short.canonicalDigest)}`);
-		// Missing plan/tail separator.
-		const noComma = {
-			...root,
-			canonicalDigest: root.canonicalDigest.replace(
-				encodeCanonicalStringElement('plan-key-123') + ',',
-				encodeCanonicalStringElement('plan-key-123') + ';',
-			),
-		};
-		expect(compactRootDigest(noComma, ctx)).toBe(`raw:${hashString128(noComma.canonicalDigest)}`);
+	it('ignores key order and the sign of zero', () => {
+		expect(words({ b: 2, a: 1 })).toBe(words({ a: 1, b: 2 }));
+		expect(words(-0)).toBe(words(0));
 	});
 
-	it('single-character perturbations change the digest and trigger conflict detection', () => {
-		const base = makeRoot('launch-0001', 'plan-key-abcdefghij', 'proposal-0001');
-		const baseDigest = fastPath(base);
-		const perturbed: RootLike[] = [];
-		for (let i = 0; i < base.launchKey.length; i++)
-			perturbed.push(makeRoot(flip(base.launchKey, i), base.planKey, 'proposal-0001'));
-		for (let i = 0; i < base.planKey.length; i++)
-			perturbed.push(makeRoot(base.launchKey, flip(base.planKey, i), 'proposal-0001'));
-		for (let i = 0; i < 'proposal-0001'.length; i++)
-			perturbed.push(makeRoot(base.launchKey, base.planKey, flip('proposal-0001', i)));
-		const seen = new Set<string>([baseDigest]);
-		for (const root of perturbed) {
-			const digest = fastPath(root);
-			expect(digest).not.toBe(baseDigest);
-			seen.add(digest);
-		}
-		expect(seen.size).toBe(perturbed.length + 1);
+	it('reads a string in even parts as the whole, and continues a fork independently', () => {
+		const text = 'proposal"\\é😀-'.repeat(9);
+		const parts = new ValueHasher();
+		parts.beginText(text.length);
+		for (let at = 0; at < text.length; at += 10) parts.textPart(text.slice(at, at + 10));
+		expect(parts.digest()).toBe(words(text));
+		const fork = parts.fork();
+		fork.number(1);
+		expect(parts.digest()).toBe(words(text));
+		expect(fork.digest()).not.toBe(parts.digest());
+	});
 
+	it('avalanches: one flipped bit of a string or number moves about half of the output', () => {
+		const text = 'g4-closed-root-digest/v3'.repeat(8);
+		expectAvalanche(words, [text, [...text].map((_, i) => flip(text, i))]);
+		const bits = new BigUint64Array([0n]);
+		const float = new Float64Array(bits.buffer);
+		float[0] = 1.7;
+		const origin = bits[0]!;
+		expectAvalanche(
+			(value) => {
+				bits[0] = BigInt(value);
+				return words(float[0]);
+			},
+			[
+				String(origin),
+				// The exponent's top bits lead to infinities; the mantissa and sign do not.
+				Array.from({ length: 52 }, (_, i) => String(origin ^ (1n << BigInt(i)))),
+			],
+		);
+	});
+
+	it('rejects what is not plain data', () => {
+		expect(() => words(() => 0)).toThrow('unsupported type');
+	});
+});
+
+describe('G4 measure-stage digests', () => {
+	it('chains a block by identity, root digest and order', () => {
+		const chain = (id: string, first: number, digests: readonly string[]) => {
+			const state = createOrderedDigestChain(id, first, digests.length);
+			for (const digest of digests) state.text(digest);
+			return state.digest();
+		};
+		const base = chain('seq', 0, ['v3:a', 'v3:b']);
+		expect(chain('seq', 0, ['v3:a', 'v3:b'])).toBe(base);
+		expect(chain('seq', 0, ['v3:b', 'v3:a'])).not.toBe(base);
+		expect(chain('seq', 256, ['v3:a', 'v3:b'])).not.toBe(base);
+		expect(chain('seqq', 0, ['v3:a', 'v3:b'])).not.toBe(base);
+	});
+
+	it('tells an idempotent range from a conflicting one', () => {
 		const reservation = {
 			sequenceId: 'seq',
 			firstOrdinal: 0,
@@ -129,37 +140,20 @@ describe('G4 measure-stage · compact closed-root digest', () => {
 					firstOrdinal: 0,
 					count: 1,
 					samplingLaw: 'x',
-					rootDigests: [baseDigest],
+					rootDigests: ['v3:one'],
 				},
 			],
 		} as unknown as ReplicateState;
-		expect(checkIntervalConflict(rep, reservation, [baseDigest])).toBe('idempotent-duplicate');
-		for (const root of perturbed)
-			expect(checkIntervalConflict(rep, reservation, [fastPath(root)])).toBe(
-				'conflicting-duplicate-range',
-			);
+		expect(checkIntervalConflict(rep, reservation, ['v3:one'])).toBe('idempotent-duplicate');
+		expect(checkIntervalConflict(rep, reservation, ['v3:two'])).toBe('conflicting-duplicate-range');
 	});
 
 	it('hashString128 avalanches: one flipped bit moves ~half of the 128 output bits', () => {
 		const text = 'g4-closed-root-digest/v1'.repeat(8);
-		const bits = (h: string): number[] =>
-			h
-				.split(':')[1]!
-				.split('')
-				.flatMap((c) => [8, 4, 2, 1].map((m) => (parseInt(c, 16) & m ? 1 : 0)));
-		const a = bits(hashString128(text));
-		let total = 0;
-		let min = 128;
-		for (let i = 0; i < text.length; i++) {
-			const b = bits(hashString128(flip(text, i)));
-			const d = a.reduce((n, v, k) => n + (v !== b[k] ? 1 : 0), 0);
-			total += d;
-			min = Math.min(min, d);
-		}
-		const mean = total / text.length;
-		expect(mean).toBeGreaterThan(56);
-		expect(mean).toBeLessThan(72);
-		expect(min).toBeGreaterThan(32);
+		expectAvalanche(
+			(value) => hashString128(value).split(':')[1]!,
+			[text, [...text].map((_, i) => flip(text, i))],
+		);
 		// Length is part of the identity.
 		expect(hashString128('a')).not.toBe(hashString128('a\u0000'));
 	});
