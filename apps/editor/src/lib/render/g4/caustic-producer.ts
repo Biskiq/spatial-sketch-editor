@@ -120,7 +120,7 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	rootsPerReplicate: 16_384,
 	sliceRoots: 256,
 	cellSizeM: 0.125,
-	maxLeaves: 16_384,
+	maxLeaves: 131_072,
 	cpuBytes: OPTICAL_FLOOR_POLICY.limits.cpu,
 	maxBounces: 16,
 	relightTopK: DEFAULT_RELIGHT_TOP_K,
@@ -300,9 +300,17 @@ export type CausticAllocationReport = {
 	readonly sources: readonly CausticAllocationSourceReport[];
 	readonly unresolvedFlags: readonly string[];
 	readonly budgetCapped: boolean;
+	/** Cells the design settled on, and what they cost with their support; sizes the updates. */
+	readonly receiver: { readonly leaves: number; readonly bytes: number };
 	/** Slices of the design stage; the production run that follows adds its own to them. */
 	readonly sliceTelemetry?: SliceClockStats;
 };
+
+/** A receiver size that arrived in an allocation report. */
+export function validReceiverSize(value: unknown): value is CausticAllocationReport['receiver'] {
+	const size = value as CausticAllocationReport['receiver'] | undefined;
+	return Number.isSafeInteger(size?.leaves) && size!.leaves > 0 && size!.bytes >= 0;
+}
 
 export type CausticLifecycleRelightReport = {
 	/** Whether this update traced transport or recombined retained transport. */

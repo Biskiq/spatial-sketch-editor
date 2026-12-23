@@ -1,9 +1,9 @@
 {
 	"ws6-correct": {
-		"landed": false,
+		"landed": true,
 		"owner": "WS6",
 		"source": "PR #637 (WS6-correct pipeline)",
-		"note": "Adaptive leaves, receiver cell size and per-pixel qualification of the full-scene G4 product. Flip to true in the PR that lands WS6-correct on main."
+		"note": "Merged on main. Adaptive leaves, receiver cell size and per-pixel qualification of the full-scene G4 product."
 	},
 	"ws1-dielectric": {
 		"landed": true,
@@ -12,15 +12,15 @@
 		"note": "Merged on main. Wavelength-dependent chord dispersion and explicit replay remain WS8's responsibility."
 	},
 	"ws8-spectral": {
-		"landed": false,
+		"landed": true,
 		"owner": "WS8",
 		"source": "PR #638 (WS8 spectral integration)",
-		"note": "Spectral-first publication, explicit-U publication, U gain replay and dispersive admission/replay. Flip to true in the PR that lands WS8 on main."
+		"note": "Spectral-first publication, explicit-U publication, U gain replay and dispersive admission/replay. Lands with PR #638."
 	},
 	"ws8-explicit-u": {
-		"landed": false,
+		"landed": true,
 		"owner": "WS8",
 		"source": "PR #638 (WS8 spectral transport and explicit-U receivers)",
-		"note": "Explicit-U transport and display for coupled-dielectric receivers on the WS6 production kernel. Flip to true in the PR that lands WS8 on main; the three transferred ws6.* witnesses (full-scene, matched-ON and exhibition Artwork) must pass there before WS8 is merge-ready."
+		"note": "Explicit-U transport and display for coupled-dielectric receivers on the WS6 production kernel. Lands with PR #638, which is merge-ready only once the three transferred ws6.* witnesses (full-scene, matched-ON and exhibition Artwork) pass on its head at acceptance tier."
 	}
 }

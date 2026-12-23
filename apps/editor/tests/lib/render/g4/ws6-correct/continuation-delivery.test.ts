@@ -165,6 +165,7 @@ function allocationFor(plan: Ws6ProductionPlan): CausticAllocationReport {
 		})),
 		unresolvedFlags: [],
 		budgetCapped: false,
+		receiver: { leaves: 256, bytes: 256 * 1440 },
 	};
 }
 
@@ -1093,6 +1094,7 @@ describe('WS6 scene-host continuation recipe (real producer)', () => {
 					],
 					unresolvedFlags: [],
 					budgetCapped: false,
+					receiver: { leaves: 256, bytes: 256 * 1440 },
 				},
 			};
 			const baseRequest = {

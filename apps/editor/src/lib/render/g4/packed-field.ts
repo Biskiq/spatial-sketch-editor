@@ -156,6 +156,11 @@ export function sourceValueReader(
 		field.cells[field.cellIds[row]!]?.perSource[sourceId]?.valuesBase[channel];
 }
 
+/** Most a packed field can hold: solved values, densities and radii per source, combined values and areas. */
+export function fieldBoundBytes(leaves: number, dimension: number, sources: number): number {
+	return 8 * leaves * (sources * (2 * dimension + 1) + dimension + 1);
+}
+
 /** Bytes of the numbers a field stores. */
 export function fieldValueBytes(field: ReconstructedReceiverField): number {
 	const packed = PACKED_FIELDS.get(field.cells);

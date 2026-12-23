@@ -11,7 +11,7 @@
  * persistent `RawMeasureStore`, ownership ledger and capacity timeline across
  * milestone requests and traces only newly declared contiguous prefixes.
  */
-import { fieldValueBytes } from './packed-field';
+import { fieldBoundBytes, fieldValueBytes } from './packed-field';
 import { receiverFaces } from './receiver-links';
 import { ordinaryBaselineResult } from '../diffuse/host';
 import type { DiffuseResult } from '../diffuse/engine';
@@ -147,6 +147,7 @@ import {
 	CAUSTIC_PRODUCER_VERSION,
 	createProducerLaunchGuide,
 	DEFAULT_CAUSTIC_BUDGET,
+	validReceiverSize,
 	hashKey,
 	mergeRects,
 	planForSource,
@@ -300,11 +301,6 @@ function rangesKey(ranges: readonly Ws6MilestoneRange[]): string {
 	);
 }
 
-/** Most a packed field can hold: solved values and densities per source, combined values and areas. */
-function fieldBoundBytes(leaves: number, lanes: number, sources: number): number {
-	return 8 * leaves * (sources * (2 * lanes + 1) + lanes + 1);
-}
-
 function modeledTransferBytes(payload: CausticCandidatePayload): number {
 	const causticPatches = payload.readback.caustic.patches;
 	const patchArrayBytes = causticPatches
@@ -374,6 +370,9 @@ const DESIGN_DEFICITS = [
 	['ws6-adaptive-limited', 'partition-cell-limit'],
 ] as const;
 
+/** Typical bytes of one receiver cell with its links and support, before the mesh exists. */
+const RECEIVER_LEAF_BYTES = 1440;
+
 /** Most of the cell limit the uniform base may take; the rest is for refinement. */
 const BASE_LEAF_SHARE = 0.5;
 
@@ -389,6 +388,7 @@ function trustedWs6AllocationReport(
 		!Number.isSafeInteger(supplied.pilotRootsPerReplicate) ||
 		supplied.pilotRootsPerReplicate < 2 ||
 		typeof supplied.budgetCapped !== 'boolean' ||
+		!validReceiverSize(supplied.receiver) ||
 		!Array.isArray(supplied.unresolvedFlags) ||
 		!Array.isArray(supplied.sources)
 	)
@@ -427,6 +427,7 @@ function trustedWs6AllocationReport(
 			.sort((a, b) => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0)),
 		unresolvedFlags: [...supplied.unresolvedFlags],
 		budgetCapped: supplied.budgetCapped,
+		receiver: { ...supplied.receiver },
 	};
 }
 
@@ -1104,6 +1105,10 @@ async function runProductionSession(
 						})),
 						unresolvedFlags: created.plan.unresolvedFlags,
 						budgetCapped: false,
+						receiver: {
+							leaves: entry.cellIds.length,
+							bytes: entry.cellIds.length * RECEIVER_LEAF_BYTES,
+						},
 					};
 					allocationReport = allocation;
 					labels.add('ws6-allocation');
@@ -1137,7 +1142,7 @@ async function runProductionSession(
 				: Math.min(budget.maxLeaves, Math.max(64, scene.occurrences.size * 128));
 			const preflightReceiverBytes = cached
 				? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
-				: preflightLeaves * 768;
+				: preflightLeaves * RECEIVER_LEAF_BYTES;
 			// Statistics grow with the cells that receive light, so only the first step is known.
 			// Allocation keeps no measure store; its first step is a pilot chunk.
 			const preflightStoreBytes = relightMode
@@ -2050,6 +2055,7 @@ async function runProductionSession(
 					sources: sourceReports,
 					unresolvedFlags,
 					budgetCapped: cappedAny,
+					receiver: { leaves: activeMesh.leafCount, bytes: receiverAccountedBytes },
 				};
 				const estimationBySource = new Map(
 					admitted.map((source) => [
@@ -2102,6 +2108,7 @@ async function runProductionSession(
 						),
 						unresolvedFlags: [...frozenPlan.unresolvedFlags],
 						budgetCapped: false,
+						receiver: { leaves: activeMesh.leafCount, bytes: receiverAccountedBytes },
 					};
 					labels.add('ws6-allocation-frozen');
 				}

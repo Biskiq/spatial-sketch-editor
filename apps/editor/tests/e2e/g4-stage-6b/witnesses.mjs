@@ -1408,7 +1408,8 @@ const ws8ExplicitUPublication = {
 					entry.query === 'coupled-dielectric-diffuse' &&
 					entry.qualified === true &&
 					entry.descriptorValid === true &&
-					entry.transport === 'exact-u-events' &&
+					// Coupled dielectrics keep exact moments per lit cell; only layered sheen keeps deposits.
+					entry.transport === 'exact-u-moments' &&
 					entry.reason === null &&
 					!labels().includes('receiver-family-withheld:finish-ws8-u-receiver'),
 				`accepted ceramic receiver classifies as a qualified coupled-dielectric-diffuse exact-U family (${JSON.stringify(entry)})`,
@@ -1423,7 +1424,7 @@ const ws8ExplicitUPublication = {
 					m.uStoreBytes > 0 &&
 					m.uStoreWithheldReason === null &&
 					m.uStoreWithheldLeaves === 0,
-				`forward transport builds the exact U event store with no withheld leaves (entries=${m.uStoreEntries}, events=${m.uStoreEvents}, bytes=${m.uStoreBytes})`,
+				`forward transport builds the exact U store with no withheld leaves (cells=${m.uStoreEntries}, deposits=${m.uStoreEvents}, bytes=${m.uStoreBytes})`,
 			];
 		});
 		gate('ws8.u.generation-identity', () => {
@@ -1562,7 +1563,7 @@ const ws8UGainReplay = {
 					m.uStoreBytes > 0 &&
 					m.uStoreWithheldReason === null &&
 					m.uStoreWithheldLeaves === 0,
-				`replay rebuilds the exact U store (entries=${m.uStoreEntries}, events=${m.uStoreEvents}, bytes=${m.uStoreBytes})`,
+				`replay rebuilds the exact U store (cells=${m.uStoreEntries}, deposits=${m.uStoreEvents}, bytes=${m.uStoreBytes})`,
 			];
 		});
 		gate('ws8.gain.identity-authority', () => {

@@ -21,6 +21,8 @@
  * realm/snapshot residency change, invalidation and disposal release the token
  * and request the worker release explicitly.
  */
+import { momentEntryBytes, touchedMomentEntries } from './forward-executor';
+import { fieldBoundBytes } from './packed-field';
 import type { Object3D } from 'three';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
@@ -31,6 +33,7 @@ import type { DiffuseSources } from '../diffuse/types';
 import {
 	CAUSTIC_BASIS,
 	DEFAULT_CAUSTIC_BUDGET,
+	validReceiverSize,
 	progressiveRootStages,
 	type CausticAllocationReport,
 	type CausticBudget,
@@ -674,6 +677,7 @@ export function createCausticController(options: {
 			!Array.isArray(allocation.sources) ||
 			!Array.isArray(allocation.unresolvedFlags) ||
 			typeof allocation.budgetCapped !== 'boolean' ||
+			!validReceiverSize(allocation.receiver) ||
 			typeof allocation.status !== 'string'
 		)
 			return 'ws6-allocation-shape';
@@ -749,10 +753,6 @@ export function createCausticController(options: {
 		): void => {
 			if (disposed || controller.signal.aborted || key !== nextKey) return;
 			const basisDimension = CAUSTIC_BASIS.dimension;
-			const maxLeaves = Math.max(
-				1,
-				Math.floor(degradedBudget.maxLeaves ?? DEFAULT_CAUSTIC_BUDGET.maxLeaves),
-			);
 			const maxBounces = Math.max(
 				0,
 				Math.floor(degradedBudget.maxBounces ?? DEFAULT_CAUSTIC_BUDGET.maxBounces),
@@ -760,18 +760,13 @@ export function createCausticController(options: {
 			const nodes = maxBounces + 1;
 			const perRootBytes =
 				384 + nodes * 704 + 4 * maxBounces * nodes + 640 + nodes * 448 + 384 + 256;
-			// Real WS6 raw-store bound: 8(L + domains)(D + D(D+1)/2) per
-			// source/replicate, with domains bounded by leaves until the worker
-			// measures the exact count. Add receiver, field and slice staging.
+			// The design measured the receivers. Statistics grow with the cells that receive light,
+			// so this counts what one block can add to a replicate; the worker charges the rest.
+			const { leaves, bytes: receiverBytes } = allocation.receiver;
 			const storeBytes =
-				8 *
-				(maxLeaves + maxLeaves) *
-				(basisDimension + (basisDimension * (basisDimension + 1)) / 2) *
-				plan.sources.length *
-				plan.replicateCount;
-			const receiverBytes = maxLeaves * 768;
-			const fieldBytes =
-				8 * maxLeaves * basisDimension * (2 * (Math.min(4, plan.sources.length) + 1) + 1);
+				touchedMomentEntries({ count: 256, maxBounces, leafCount: leaves, domainCount: leaves }) *
+				momentEntryBytes(basisDimension);
+			const fieldBytes = fieldBoundBytes(leaves, basisDimension, plan.sources.length);
 			const sliceRoots = Math.min(256, Math.max(1, Math.floor(degradedBudget.sliceRoots ?? 256)));
 			const estimateMilestoneBytes = (ranges: readonly Ws6MilestoneRange[]): number =>
 				receiverBytes +
@@ -1305,7 +1300,13 @@ export function createCausticController(options: {
 					if (outcome.status === 'published') {
 						if (stageIndex === 0) published++;
 						const residency = options.client.residencyKey?.();
-						const built = requestOf(outcome, sceneRevision, residency, job.dispersiveReplay, replayDigest);
+						const built = requestOf(
+							outcome,
+							sceneRevision,
+							residency,
+							job.dispersiveReplay,
+							replayDigest,
+						);
 						// Same-epoch refinement swaps atomically: release prior main token
 						// without sending a duplicate worker release (worker already swapped via installAtomic).
 						if (current?.token) {
