@@ -86,8 +86,6 @@ export type TraceJob = {
 	passes?: readonly number[];
 	/** Close diffuse continuations on D1's retained solve when it matches. */
 	closure?: boolean;
-	/** Scene radius for source selection (metres). */
-	radius?: number;
 	/** Opt-in Stage 3c/6b caustic publication: inline payload or resident generation reference. */
 	caustic?: CausticTraceServerInput;
 };
@@ -248,8 +246,11 @@ async function findOwnedPixels(
 	owned: number[];
 	unresolved: number;
 	boundaries: Map<number, BoundaryPixelMeta>;
+	/** Owned pixels that only the caustic light brings in. */
+	g4Only: Set<number>;
 } | null> {
 	const owned: number[] = [];
+	const g4Only = new Set<number>();
 	const boundaries = new Map<number, BoundaryPixelMeta>();
 	let unresolved = 0;
 	let deferredPartial = 0;
@@ -265,6 +266,7 @@ async function findOwnedPixels(
 				sliceStarted = performance.now();
 			}
 			const results: OwnershipProbeResult[] = [];
+			const ordinaryResults: OwnershipProbeResult[] = [];
 			const hits: PixelProbeHit[] = [];
 			let ownedHits = 0;
 			let minOwnedDistance = Number.POSITIVE_INFINITY;
@@ -281,6 +283,7 @@ async function findOwnedPixels(
 				if (r.status === 'uncertain') {
 					if (r.reason.startsWith('solid-')) labels.add(r.reason);
 					results.push('unresolved');
+					ordinaryResults.push('unresolved');
 					hits.push({
 						result: 'unresolved',
 						surfaceId: null,
@@ -291,6 +294,7 @@ async function findOwnedPixels(
 				}
 				if (r.status !== 'hit') {
 					results.push('raster');
+					ordinaryResults.push('raster');
 					hits.push({
 						result: 'raster',
 						surfaceId: null,
@@ -304,9 +308,11 @@ async function findOwnedPixels(
 				const g4Receiver =
 					g4Runtime !== null &&
 					(g4Runtime.provider.query(r.hit).ok || uReceiverTransportAvailable(g4Runtime, r.hit));
-				const isOwned = face.kind !== 'opaque' || (sh && specularOwned(sh)) || g4Receiver;
+				const ordinaryOwned = face.kind !== 'opaque' || (sh && specularOwned(sh));
+				const isOwned = ordinaryOwned || g4Receiver;
 				const surfaceId = `${r.hit.instancePath}|${r.hit.materialId}`;
 				results.push(isOwned ? 'owned' : 'raster');
+				ordinaryResults.push(ordinaryOwned ? 'owned' : 'raster');
 				if (isOwned) {
 					ownedHits++;
 					minOwnedDistance = Math.min(minOwnedDistance, r.hit.distance);
@@ -324,6 +330,7 @@ async function findOwnedPixels(
 			else if (decision.owned) {
 				const pixel = y * width + x;
 				owned.push(pixel);
+				if (!resolvePixelOwnership(mode, ordinaryResults).owned) g4Only.add(pixel);
 				if (g4Runtime !== null && ownedHits > 0 && ownedHits < hits.length) {
 					let centerSurfaceId: string | undefined;
 					if (capped) {
@@ -348,7 +355,7 @@ async function findOwnedPixels(
 		}
 	}
 	if (deferredPartial > 0) labels.add('mixed-resolution-conservative-ownership');
-	return { owned, unresolved, boundaries };
+	return { owned, unresolved, boundaries, g4Only };
 }
 
 export function createTraceHost(
@@ -413,8 +420,7 @@ export function createTraceHost(
 				else labels.add('closure-diffuse-only');
 
 				const stats = newStats();
-				const radius = job.radius ?? sceneRadius(scene);
-				const lights = createLightSet(job.sources, radius);
+				const lights = createLightSet(job.sources);
 				const ctx: TraceContext = {
 					scene,
 					lights,
@@ -489,7 +495,7 @@ export function createTraceHost(
 					stopped,
 				);
 				if (!probe) return stop(epoch, scene);
-				const { owned, unresolved, boundaries } = probe;
+				const { owned, unresolved, boundaries, g4Only } = probe;
 
 				const passes = (job.passes ?? DEFAULT_PASSES).filter((n) => n > 0);
 				const final = passes[passes.length - 1] ?? 0;
@@ -499,7 +505,8 @@ export function createTraceHost(
 				const g4Sum = g4Enabled ? new Float64Array(width * height * 9) : null;
 				const g4Flags = g4Enabled ? new Uint8Array(width * height) : null;
 				const g4Unqualified = g4Enabled ? new Uint8Array(width * height) : null;
-				const g4Bounce = g4Enabled ? createBounceFilter(width, height) : null;
+				const g4Bounce = g4Enabled ? createBounceFilter(width, height, 2) : null;
+				const bounce = createBounceFilter(width, height, 1);
 				const g4Labels = new Set<string>();
 				let g4MaxSampleAdditiveError = 0;
 				const G4_PROVISIONAL = 1;
@@ -578,8 +585,6 @@ export function createTraceHost(
 											: {}),
 									});
 								}
-								if (g4Bounce && eyeSample?.bounce)
-									g4Bounce.add(pixel, eyeSample.bounce, bouncedLight(eyeSample));
 								const composed = composeCausticSample({
 									ordinary: sample.radiance,
 									ordinaryQualified: sample.qualified,
@@ -590,6 +595,9 @@ export function createTraceHost(
 									diagnosticOptIn: job.caustic.allowProvisional === true,
 									spectralFirst: job.caustic.spectralFirst === true,
 								});
+								// A refused eye path adds no light, so it has none to share.
+								if (g4Bounce && eyeSample?.bounce && composed.fallback === 'none')
+									g4Bounce.add(pixel, eyeSample.bounce, bouncedLight(eyeSample));
 								g4MaxSampleAdditiveError = Math.max(
 									g4MaxSampleAdditiveError,
 									composed.additive.maxError,
@@ -619,6 +627,10 @@ export function createTraceHost(
 								if (!composed.qualified) g4Unqualified[pixel] = 1;
 								for (const label of composed.coverage.labels) g4Labels.add(label);
 							}
+							// Pixels owned only for caustic light share among themselves, so that turning it
+							// on leaves the ordinary light of all others as it was.
+							if (sample.bounce)
+								bounce.add(pixel, sample.bounce, sample.bouncedLight, g4Only.has(pixel) ? 1 : 0);
 							const v = sample.radiance;
 							sum[pixel * 3] += v[0];
 							sum[pixel * 3 + 1] += v[1];
@@ -626,12 +638,12 @@ export function createTraceHost(
 							validCount[pixel]! += 1;
 						}
 					done = target;
-					let bounceCorrection: Float64Array | null = null;
-					if (g4Bounce) {
-						const steps = g4Bounce.correctionSteps();
+					const corrections: Float64Array[] = [];
+					for (const filter of g4Bounce ? [bounce, g4Bounce] : [bounce]) {
+						const steps = filter.correctionSteps();
 						for (let step = steps.next(); ; step = steps.next()) {
 							if (step.done) {
-								bounceCorrection = step.value;
+								corrections.push(step.value);
 								break;
 							}
 							if (performance.now() - chunkStarted < CHUNK_BUDGET_MS) continue;
@@ -640,6 +652,7 @@ export function createTraceHost(
 							chunkStarted = performance.now();
 						}
 					}
+					const [ordinaryCorrection, bounceCorrection] = corrections;
 					const radiance = new Float32Array(width * height * 4);
 					let validOwned = 0;
 					let withheldPixels = 0;
@@ -692,19 +705,15 @@ export function createTraceHost(
 							continue;
 						}
 						const ordinaryAvg = [
-							sum[pixel * 3]! / count,
-							sum[pixel * 3 + 1]! / count,
-							sum[pixel * 3 + 2]! / count,
+							(sum[pixel * 3]! + ordinaryCorrection![pixel * 3]!) / count,
+							(sum[pixel * 3 + 1]! + ordinaryCorrection![pixel * 3 + 1]!) / count,
+							(sum[pixel * 3 + 2]! + ordinaryCorrection![pixel * 3 + 2]!) / count,
 						] as const;
 						let combinedAvg: readonly [number, number, number] = ordinaryAvg;
 						let pixelAlpha = 1;
 						if (g4Channels && g4Sum && g4Flags && g4Unqualified && job.caustic) {
 							const base = pixel * 9;
-							let o: Rgb = [
-								g4Sum[base]! / count,
-								g4Sum[base + 1]! / count,
-								g4Sum[base + 2]! / count,
-							];
+							let o: Rgb = [ordinaryAvg[0], ordinaryAvg[1], ordinaryAvg[2]];
 							const averaged = (c: number) =>
 								(g4Sum[base + 3 + c]! + (bounceCorrection?.[pixel * 6 + c] ?? 0)) / count;
 							let rq: Rgb = [averaged(0), averaged(1), averaged(2)];
@@ -911,6 +920,7 @@ export function createTraceHost(
 								invalidCount.byteLength +
 								radiance.byteLength +
 								lights.bytes +
+								bounce.bytes +
 								g4Bytes,
 							...(g4Pass ? { g4: g4Pass } : {}),
 						},
@@ -932,16 +942,6 @@ function stop(epoch: Epoch, scene: OpticalScene): TraceOutcome {
 	return scene.current(epoch)
 		? { status: 'cancelled', epoch, reason: 'cancelled' }
 		: { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
-}
-
-function sceneRadius(scene: OpticalScene): number {
-	let r = 1;
-	for (const o of scene.occurrences.values()) {
-		const b = o.bounds;
-		if (b.isEmpty()) continue;
-		r = Math.max(r, ...b.min.toArray().map(Math.abs), ...b.max.toArray().map(Math.abs));
-	}
-	return r;
 }
 
 /** D1's published reflectance (JSON of its job table) equals G3's Lambert share. */

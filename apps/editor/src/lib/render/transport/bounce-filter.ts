@@ -18,9 +18,11 @@ import type { Rgb } from '../diffuse/types';
  * Spread of the average, as a share of the harmonic mean way to the surfaces around. Twice this
  * blurs the gallery measurably (squared error 0.005 ± 0.002 of the light); this does not.
  */
-const REACH_SHARE = 0.2;
+const REACH_SHARE = 0.1;
 /** Smallest spread, in metres, for corners where that way goes to nothing. */
 const MIN_SPREAD = 0.05;
+/** And in pixels: a corner seen from afar still needs neighbours to share with. */
+const MIN_SPREAD_PIXELS = 2;
 /** Passes of the 5 × 5 kernel; pass k reads pixels 2^k apart. */
 const LEVELS = 5;
 const TAPS = [1 / 16, 1 / 4, 3 / 8, 1 / 4, 1 / 16] as const;
@@ -49,26 +51,27 @@ export type EyeBounce = {
 	inverseReach: number;
 };
 
-export type BouncedLight = { readonly retainedQ: Rgb; readonly explicitU: Rgb };
-
-/** Sums per layer: weight, light in Q, light in U, position, normal, inverse reach, samples. */
-const STRIDE = 17;
-const [WEIGHT, LIGHT, POSITION, NORMAL, REACH, COUNT] = [0, 3, 9, 12, 15, 16];
-/** Values the kernel averages: weight and both lights. */
-const FILTERED = 9;
+/** Sums per layer: position, normal, inverse reach, samples, weight, then the lights. */
+const [POSITION, NORMAL, REACH, COUNT, WEIGHT, LIGHT] = [0, 3, 6, 7, 8, 11];
 
 export type BounceFilter = {
-	add(pixel: number, bounce: EyeBounce, light: BouncedLight): void;
+	/** `light`: what the path brought through its bounce, one colour per light. */
+	/** Pixels of different groups never share. */
+	add(pixel: number, bounce: EyeBounce, light: readonly number[], group?: number): void;
 	/**
-	 * What to add to each pixel's sums so that they hold the averaged light instead: six values
-	 * per pixel, Q then U.
+	 * What to add to each pixel's sums so that they hold the averaged light instead: one colour
+	 * per light and pixel.
 	 */
 	correctionSteps(): Generator<undefined, Float64Array, undefined>;
 	readonly bytes: number;
 };
 
 /** A pixel can see several surfaces; each is a layer of its own, averaged with its own kind. */
-export function createBounceFilter(width: number, height: number): BounceFilter {
+export function createBounceFilter(width: number, height: number, lights: number): BounceFilter {
+	const channels = 3 * lights;
+	const STRIDE = LIGHT + channels;
+	/** Values the kernel averages: the weight and the lights. */
+	const FILTERED = 3 + channels;
 	const pixels = width * height;
 	const first = new Int32Array(pixels).fill(-1);
 	const surfaces = new Map<string, number>();
@@ -106,25 +109,25 @@ export function createBounceFilter(width: number, height: number): BounceFilter 
 		get bytes() {
 			return first.byteLength + sums.byteLength + next.byteLength + owner.byteLength;
 		},
-		add(pixel, bounce, light) {
-			let surface = surfaces.get(bounce.surface);
+		add(pixel, bounce, light, group = 0) {
+			const key = group ? `${group}#${bounce.surface}` : bounce.surface;
+			let surface = surfaces.get(key);
 			if (surface === undefined) {
 				surface = surfaces.size;
-				surfaces.set(bounce.surface, surface);
+				surfaces.set(key, surface);
 			}
 			const at = layerOf(pixel, surface) * STRIDE;
 			for (let c = 0; c < 3; c++) {
 				sums[at + WEIGHT + c]! += bounce.weight[c]!;
-				sums[at + LIGHT + c]! += light.retainedQ[c]!;
-				sums[at + LIGHT + 3 + c]! += light.explicitU[c]!;
 				sums[at + POSITION + c]! += bounce.position[c]!;
 				sums[at + NORMAL + c]! += bounce.normal[c]!;
 			}
+			for (let c = 0; c < channels; c++) sums[at + LIGHT + c]! += light[c]!;
 			sums[at + REACH]! += bounce.inverseReach;
 			sums[at + COUNT]! += 1;
 		},
 		*correctionSteps() {
-			const correction = new Float64Array(pixels * 6);
+			const correction = new Float64Array(pixels * channels);
 			// Unit geometry per layer: position, normal, spread.
 			const geometry = new Float32Array(count * 7);
 			for (let layer = 0; layer < count; layer++) {
@@ -140,15 +143,43 @@ export function createBounceFilter(width: number, height: number): BounceFilter 
 				geometry[to + 3] = x / length;
 				geometry[to + 4] = y / length;
 				geometry[to + 5] = z / length;
-				geometry[to + 6] = Math.max(
-					MIN_SPREAD,
-					(REACH_SHARE * n) / Math.max(1e-9, sums[from + REACH]!),
-				);
+			}
+			// A single near hit moves one pixel's mean way a lot, so neighbours share theirs.
+			for (let pixel = 0; pixel < pixels; pixel++) {
+				if (pixel % STEP === 0) yield undefined;
+				const [px, py] = [pixel % width, Math.floor(pixel / width)];
+				for (let layer = first[pixel]!; layer >= 0; layer = next[layer]!) {
+					let reach = 0;
+					let n = 0;
+					let apart = 0;
+					let beside = 0;
+					for (let y = Math.max(0, py - 2); y <= Math.min(height - 1, py + 2); y++)
+						for (let x = Math.max(0, px - 2); x <= Math.min(width - 1, px + 2); x++)
+							for (let other = first[y * width + x]!; other >= 0; other = next[other]!) {
+								if (owner[other] !== owner[layer]) continue;
+								reach += sums[other * STRIDE + REACH]!;
+								n += sums[other * STRIDE + COUNT]!;
+								if (Math.abs(x - px) + Math.abs(y - py) !== 1) continue;
+								const [g, h] = [layer * 7, other * 7];
+								apart += Math.hypot(
+									geometry[h]! - geometry[g]!,
+									geometry[h + 1]! - geometry[g + 1]!,
+									geometry[h + 2]! - geometry[g + 2]!,
+								);
+								beside++;
+							}
+					geometry[layer * 7 + 6] = Math.max(
+						MIN_SPREAD,
+						beside ? (MIN_SPREAD_PIXELS * apart) / beside : 0,
+						(REACH_SHARE * n) / Math.max(1e-9, reach),
+					);
+				}
 			}
 			let from = new Float32Array(count * FILTERED);
 			let to = new Float32Array(count * FILTERED);
 			for (let layer = 0; layer < count; layer++)
-				for (let c = 0; c < FILTERED; c++) from[layer * FILTERED + c] = sums[layer * STRIDE + c]!;
+				for (let c = 0; c < FILTERED; c++)
+					from[layer * FILTERED + c] = sums[layer * STRIDE + WEIGHT + c]!;
 			for (let level = 0; level < LEVELS; level++) {
 				const gap = 1 << level;
 				for (let pixel = 0; pixel < pixels; pixel++) {
@@ -156,7 +187,6 @@ export function createBounceFilter(width: number, height: number): BounceFilter 
 					const [px, py] = [pixel % width, Math.floor(pixel / width)];
 					for (let layer = first[pixel]!; layer >= 0; layer = next[layer]!) {
 						const g = layer * 7;
-						const spread = geometry[g + 6]!;
 						const out = layer * FILTERED;
 						let total = 0;
 						for (let c = 0; c < FILTERED; c++) to[out + c] = 0;
@@ -174,6 +204,8 @@ export function createBounceFilter(width: number, height: number): BounceFilter 
 										geometry[g + 4]! * geometry[h + 4]! +
 										geometry[g + 5]! * geometry[h + 5]!;
 									if (!(facing > 0)) continue;
+									// Both ways alike: light from a tight corner stays in it.
+									const spread = Math.min(geometry[g + 6]!, geometry[h + 6]!);
 									const [dx, dy, dz] = [
 										geometry[h]! - geometry[g]!,
 										geometry[h + 1]! - geometry[g + 1]!,
@@ -201,12 +233,12 @@ export function createBounceFilter(width: number, height: number): BounceFilter 
 			for (let pixel = 0; pixel < pixels; pixel++)
 				for (let layer = first[pixel]!; layer >= 0; layer = next[layer]!) {
 					const [raw, mean] = [layer * STRIDE, layer * FILTERED];
-					for (let c = 0; c < 6; c++) {
+					for (let c = 0; c < channels; c++) {
 						const weight = from[mean + (c % 3)]!;
 						// Light arrives only through the weight, so without one there is none.
 						const averaged =
-							weight > 0 ? (sums[raw + (c % 3)]! / weight) * from[mean + LIGHT + c]! : 0;
-						correction[pixel * 6 + c]! += averaged - sums[raw + LIGHT + c]!;
+							weight > 0 ? (sums[raw + WEIGHT + (c % 3)]! / weight) * from[mean + 3 + c]! : 0;
+						correction[pixel * channels + c]! += averaged - sums[raw + LIGHT + c]!;
 					}
 				}
 			return correction;

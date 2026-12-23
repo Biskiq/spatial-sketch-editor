@@ -13,8 +13,12 @@
  *   V1 excludes the emitter's own panel.
  * - The **sky** is the lat-long proposal of `sky-sampler.ts`.
  *
- * One source is selected per next-event estimate in proportion to a power
- * proxy; the discrete probability is part of every MIS density.
+ * Far sources (distant, sky) and near ones (point, rect) are two sets, and each
+ * next-event estimate takes one source from both. A sun outweighs a lamp by
+ * the whole scene's area, yet indoors it is mostly blocked: in one set the lamp
+ * is hardly ever chosen, and then counts for all the times it was not. Far
+ * sources are chosen by their irradiance, near ones by what each would send to
+ * the receiver. The discrete probability is part of every MIS density.
  */
 import type { Vec3 } from '../atmosphere/types';
 import type { DiffuseLight, DiffuseSources, Rgb } from '../diffuse/types';
@@ -62,6 +66,8 @@ export type LightSample = {
 	/** Solid-angle density including the selection probability; Infinity for delta. */
 	pdf: number;
 	delta: boolean;
+	/** Probability this source was chosen with. */
+	selection: number;
 	/** The authored shadow switch (false: T ≡ 1, labelled artistic). */
 	shadow: boolean;
 	/** The segment's finite end (emitter point), or null for an infinite source. */
@@ -72,10 +78,13 @@ export type LightSample = {
 
 export type LightSet = {
 	lights: readonly TransportLight[];
-	weights: readonly number[];
-	/** Selection probability of each light. */
-	probability: readonly number[];
-	sample(receiver: Vec3, u0: number, u1: number, u2: number): LightSample | null;
+	/** Whether each set has a source at all; without one it needs no random numbers. */
+	readonly hasFar: boolean;
+	readonly hasNear: boolean;
+	/** One distant source or the sky. */
+	sampleFar(receiver: Vec3, u0: number, u1: number, u2: number): LightSample | null;
+	/** One lamp or area light, chosen by what it would send to `receiver` unblocked. */
+	sampleNear(receiver: Vec3, u0: number, u1: number, u2: number): LightSample | null;
 	/** Emitted radiance seen along a ray that escapes (sky + distant discs). */
 	escape(
 		direction: Vec3,
@@ -94,14 +103,49 @@ export type LightSet = {
 	readonly bytes: number;
 };
 
-/**
- * The source set. `sceneRadius` scales the power proxy of infinite sources
- * against finite ones (a variance choice only: selection never biases).
- */
-export function createLightSet(sources: DiffuseSources, sceneRadius: number): LightSet {
+/** Chances in proportion to the weights; even when none of them can be measured. */
+function chances(weights: readonly number[]): number[] {
+	const usable = weights.map((w) => (Number.isFinite(w) && w > 0 ? w : 0));
+	const total = usable.reduce((sum, w) => sum + w, 0);
+	return usable.map((w) => (total > 0 ? w / total : 1 / usable.length));
+}
+
+/** The entry `u` falls on, and where in it (uniform again). */
+function choose(probability: readonly number[], u: number): { at: number; within: number } {
+	let before = 0;
+	let last = 0;
+	for (let at = 0; at < probability.length; at++) {
+		const p = probability[at]!;
+		if (!(p > 0)) continue;
+		if (u < before + p) return { at, within: (u - before) / p };
+		before += p;
+		last = at;
+	}
+	return { at: last, within: 1 - Number.EPSILON };
+}
+
+type NearLight = Extract<TransportLight, { kind: 'point' | 'rect' }>;
+
+/** Irradiance a near source would send to `receiver`, unblocked and face on. */
+function nearWeight(light: NearLight, receiver: Vec3): number {
+	const at = light.kind === 'point' ? light.light.position : light.emitter.center;
+	const v: Vec3 = [at[0] - receiver[0], at[1] - receiver[1], at[2] - receiver[2]];
+	const d = Math.hypot(v[0], v[1], v[2]);
+	if (light.kind === 'rect') {
+		const area = emitterArea(light.emitter);
+		return (luminance(light.radiance) * area) / (d * d + area);
+	}
+	if (!(d > 0)) return 0;
+	return (
+		luminance(light.light.intensity) *
+		pointAttenuation(light.light, d, [v[0] / d, v[1] / d, v[2] / d])
+	);
+}
+
+export function createLightSet(sources: DiffuseSources): LightSet {
 	const lights: TransportLight[] = [];
+	/** Irradiance of each far source; unused for near ones. */
 	const weights: number[] = [];
-	const area = Math.PI * Math.max(sceneRadius, 1) ** 2;
 	const omega = coneSolidAngle(DISTANT_ANGULAR_RADIUS);
 	for (const light of sources.lights) {
 		if (light.kind === 'distant') {
@@ -121,11 +165,10 @@ export function createLightSet(sources: DiffuseSources, sceneRadius: number): Li
 					),
 				),
 			});
-			weights.push(luminance(light.irradiance) * area);
+			weights.push(luminance(light.irradiance));
 		} else if (light.kind === 'point') {
 			lights.push({ kind: 'point', key: light.key, light });
-			const solid = light.cone ? 2 * Math.PI * (1 - light.cone.cosOuter) : 4 * Math.PI;
-			weights.push(luminance(light.intensity) * solid);
+			weights.push(0);
 		} else {
 			lights.push({
 				kind: 'rect',
@@ -134,7 +177,7 @@ export function createLightSet(sources: DiffuseSources, sceneRadius: number): Li
 				radiance: light.radiance,
 				shadow: light.shadow,
 			});
-			weights.push(luminance(light.radiance) * emitterArea(light.emitter) * Math.PI);
+			weights.push(0);
 		}
 	}
 	let skyBytes = 0;
@@ -144,84 +187,102 @@ export function createLightSet(sources: DiffuseSources, sceneRadius: number): Li
 		const sampler = createSkySampler((d) => radiance(d));
 		skyBytes = sampler.bytes;
 		lights.push({ kind: 'sky', key: 'sky', sampler, radiance });
-		weights.push(sampler.power * area);
+		weights.push(sampler.power);
 	}
-	let total = 0;
-	for (const w of weights) total += Number.isFinite(w) && w > 0 ? w : 0;
-	// No measurable power anywhere: select uniformly, so every source keeps support.
-	const probability = weights.map((w) =>
-		total > 0 ? (Number.isFinite(w) && w > 0 ? w / total : 0) : 1 / Math.max(1, weights.length),
-	);
-	const cdf: number[] = [];
-	let running = 0;
-	for (const p of probability) cdf.push((running += p));
+	const indexOf = (near: boolean) =>
+		lights.flatMap((l, i) => ((l.kind === 'point' || l.kind === 'rect') === near ? [i] : []));
+	const far = indexOf(false);
+	const near = indexOf(true);
+	const farChances = chances(far.map((i) => weights[i]!));
+	const probability = new Map(far.map((i, at) => [i, farChances[at]!]));
+	const nearChances = (receiver: Vec3) =>
+		chances(near.map((i) => nearWeight(lights[i] as NearLight, receiver)));
 	const distantIndex = lights.flatMap((l, i) => (l.kind === 'distant' ? [i] : []));
 	const skyIndex = lights.findIndex((l) => l.kind === 'sky');
 	const weather = sources.sky?.field.weather;
 	const rectIndex = lights.flatMap((l, i) => (l.kind === 'rect' ? [i] : []));
 
-	return {
-		lights,
-		weights,
-		probability,
-		bytes: skyBytes,
-		sample(receiver, u0, u1, u2) {
-			if (!lights.length) return null;
-			let index = cdf.findIndex((c) => u0 < c);
-			if (index < 0) index = lights.length - 1;
-			const p = probability[index]!;
-			if (!(p > 0)) return null;
-			const light = lights[index]!;
-			if (light.kind === 'sky') {
-				const s = light.sampler.sample(u1, u2, (u0 - (cdf[index - 1] ?? 0)) / p);
-				return {
-					light: index,
-					direction: s.direction,
-					distance: Infinity,
-					value: light.radiance(s.direction),
-					pdf: s.pdf * p,
-					delta: false,
-					shadow: true,
-					end: null,
-					cloud: false,
-				};
-			}
-			if (light.kind === 'point') {
-				const v: Vec3 = [
-					light.light.position[0] - receiver[0],
-					light.light.position[1] - receiver[1],
-					light.light.position[2] - receiver[2],
-				];
-				const d = Math.hypot(v[0], v[1], v[2]);
-				if (!(d > 0)) return null;
-				const to: Vec3 = [v[0] / d, v[1] / d, v[2] / d];
-				const a = pointAttenuation(light.light, d, to);
-				return {
-					light: index,
-					direction: to,
-					distance: d,
-					value: light.light.intensity.map((i) => i * a) as Rgb,
-					pdf: Infinity,
-					delta: true,
-					shadow: light.light.shadow !== false,
-					end: light.light.position,
-					cloud: false,
-				};
-			}
-			const emitter = light.kind === 'distant' ? light.cone : light.emitter;
-			const s = sampleEmitter(emitter, receiver, u1, u2);
-			if (!s || !(s.pdfSolidAngle > 0)) return null;
+	/** A sample of light `index`, which was chosen with probability `p`; `within` is still uniform. */
+	const sampleLight = (
+		index: number,
+		p: number,
+		within: number,
+		receiver: Vec3,
+		u1: number,
+		u2: number,
+	): LightSample | null => {
+		if (!(p > 0)) return null;
+		const light = lights[index]!;
+		if (light.kind === 'sky') {
+			const s = light.sampler.sample(u1, u2, within);
 			return {
 				light: index,
+				selection: p,
 				direction: s.direction,
-				distance: s.distance,
-				value: light.radiance,
-				pdf: s.pdfSolidAngle * p,
+				distance: Infinity,
+				value: light.radiance(s.direction),
+				pdf: s.pdf * p,
 				delta: false,
-				shadow: light.kind === 'rect' ? light.shadow : true,
-				end: Number.isFinite(s.distance) ? s.point : null,
-				cloud: light.kind === 'distant' && light.cloud,
+				shadow: true,
+				end: null,
+				cloud: false,
 			};
+		}
+		if (light.kind === 'point') {
+			const v: Vec3 = [
+				light.light.position[0] - receiver[0],
+				light.light.position[1] - receiver[1],
+				light.light.position[2] - receiver[2],
+			];
+			const d = Math.hypot(v[0], v[1], v[2]);
+			if (!(d > 0)) return null;
+			const to: Vec3 = [v[0] / d, v[1] / d, v[2] / d];
+			const a = pointAttenuation(light.light, d, to);
+			return {
+				light: index,
+				selection: p,
+				direction: to,
+				distance: d,
+				value: light.light.intensity.map((i) => i * a) as Rgb,
+				pdf: Infinity,
+				delta: true,
+				shadow: light.light.shadow !== false,
+				end: light.light.position,
+				cloud: false,
+			};
+		}
+		const emitter = light.kind === 'distant' ? light.cone : light.emitter;
+		const s = sampleEmitter(emitter, receiver, u1, u2);
+		if (!s || !(s.pdfSolidAngle > 0)) return null;
+		return {
+			light: index,
+			selection: p,
+			direction: s.direction,
+			distance: s.distance,
+			value: light.radiance,
+			pdf: s.pdfSolidAngle * p,
+			delta: false,
+			shadow: light.kind === 'rect' ? light.shadow : true,
+			end: Number.isFinite(s.distance) ? s.point : null,
+			cloud: light.kind === 'distant' && light.cloud,
+		};
+	};
+
+	return {
+		lights,
+		bytes: skyBytes,
+		hasFar: far.length > 0,
+		hasNear: near.length > 0,
+		sampleFar: (receiver, u0, u1, u2) => {
+			if (!far.length) return null;
+			const { at, within } = choose(farChances, u0);
+			return sampleLight(far[at]!, farChances[at]!, within, receiver, u1, u2);
+		},
+		sampleNear: (receiver, u0, u1, u2) => {
+			if (!near.length) return null;
+			const p = nearChances(receiver);
+			const { at, within } = choose(p, u0);
+			return sampleLight(near[at]!, p[at]!, within, receiver, u1, u2);
 		},
 		escape(direction, origin) {
 			const value: Rgb = [0, 0, 0];
@@ -234,7 +295,7 @@ export function createLightSet(sources: DiffuseSources, sceneRadius: number): Li
 				value[0] += l[0];
 				value[1] += l[1];
 				value[2] += l[2];
-				pdf = sky.sampler.pdf(direction) * probability[skyIndex]!;
+				pdf = sky.sampler.pdf(direction) * probability.get(skyIndex)!;
 			}
 			for (const i of distantIndex) {
 				const light = lights[i] as Extract<TransportLight, { kind: 'distant' }>;
@@ -244,7 +305,7 @@ export function createLightSet(sources: DiffuseSources, sceneRadius: number): Li
 				distant[0] += light.radiance[0] * t;
 				distant[1] += light.radiance[1] * t;
 				distant[2] += light.radiance[2] * t;
-				distantPdf += p * probability[i]!;
+				distantPdf += p * probability.get(i)!;
 			}
 			return { value, pdf, distant, distantPdf };
 		},
@@ -266,7 +327,9 @@ export function createLightSet(sources: DiffuseSources, sceneRadius: number): Li
 				best = {
 					distance: hit.distance,
 					value: light.radiance,
-					pdf: ((d * d) / (emitterArea(light.emitter) * hit.cosLight)) * probability[i]!,
+					pdf:
+						((d * d) / (emitterArea(light.emitter) * hit.cosLight)) *
+						nearChances(neeOrigin ?? origin)[near.indexOf(i)]!,
 				};
 			}
 			return best;

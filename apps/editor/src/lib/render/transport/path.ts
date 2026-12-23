@@ -52,6 +52,7 @@ import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import type { OpticalHit, QueryResult, SolidMedium } from '../optics/types';
 import { powerHeuristic } from '../emitters/sampling';
+import type { EyeBounce } from './bounce-filter';
 import {
 	Band,
 	airSegment,
@@ -120,6 +121,9 @@ export type PathSample = {
 	qualified: boolean;
 	/** What the camera ray met, for another estimator that starts with the same ray. */
 	first: QueryResult | null;
+	/** The first broad bounce, and the light that reaches the eye through it. */
+	bounce: EyeBounce | null;
+	bouncedLight: Rgb;
 };
 
 /** Trace one path, distinguishing qualified radiance from unresolved terminations. */
@@ -146,6 +150,9 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 		lastPath: null,
 		stratum: input.stratum,
 		rotation: input.rotation,
+		bounced: false,
+		bounce: null,
+		outBeforeBounce: [0, 0, 0],
 	};
 	const triangles0 = stats.triangles;
 	let first: QueryResult | null = null;
@@ -169,6 +176,8 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 		const far = hit ? hit.distance : Infinity;
 		const top = p.stack[p.stack.length - 1] ?? null;
 		const { band, beta, out } = p;
+		// Still unset only on the first way after the bounce.
+		if (p.bounce && hit) p.bounce.inverseReach ||= 1 / Math.max(1e-6, p.bounce.breadth * far);
 		// A G1 Area in air, nearer than the surface (V1 excludes its panel).
 		const rect = top ? null : lights.rectHit(p.origin, p.direction, far, p.neeOrigin);
 		if (rect) {
@@ -232,7 +241,13 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 			for (let c = 0; c < 3; c++) p.beta[c] = p.beta[c]! / q;
 		}
 	}
-	return { radiance: p.out, qualified: p.qualified && p.out.every(Number.isFinite), first };
+	return {
+		radiance: p.out,
+		qualified: p.qualified && p.out.every(Number.isFinite),
+		first,
+		bounce: p.bounce,
+		bouncedLight: p.out.map((v, c) => v - p.outBeforeBounce[c]!) as Rgb,
+	};
 }
 
 /** Trace one path; returns its linear RGB radiance estimate. */

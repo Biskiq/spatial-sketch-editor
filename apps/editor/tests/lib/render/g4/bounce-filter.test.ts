@@ -1,7 +1,6 @@
 /** WS8 · light after a broad bounce is averaged along a surface without changing its amount. */
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '$lib/render/atmosphere/types';
-import type { Rgb } from '$lib/render/diffuse/types';
 import { createBounceFilter, type EyeBounce } from '$lib/render/transport/bounce-filter';
 import { sampler } from '$lib/render/transport/random';
 
@@ -9,6 +8,7 @@ const [W, H, SAMPLES] = [40, 30, 16];
 const SIDE = 0.05;
 
 type Seen = Partial<Pick<EyeBounce, 'surface' | 'normal' | 'weight' | 'inverseReach'>> & {
+	readonly group?: number;
 	readonly position?: Vec3;
 };
 
@@ -17,7 +17,7 @@ function run(
 	seen: (x: number, y: number) => Seen,
 	light: (x: number, y: number, random: () => number) => number,
 ) {
-	const filter = createBounceFilter(W, H);
+	const filter = createBounceFilter(W, H, 1);
 	const raw = new Float64Array(W * H);
 	for (let pixel = 0; pixel < W * H; pixel++) {
 		const [x, y] = [pixel % W, Math.floor(pixel / W)];
@@ -37,7 +37,8 @@ function run(
 					inverseReach: 0.2,
 					...seen(x, y),
 				},
-				{ retainedQ: [0, 0, 0] as Rgb, explicitU: [value, value, value] as Rgb },
+				[value, value, value],
+				seen(x, y).group,
 			);
 		}
 	}
@@ -47,7 +48,7 @@ function run(
 	const correction = step.value;
 	return {
 		raw: raw.map((v) => v / SAMPLES),
-		out: raw.map((v, pixel) => (v + correction[pixel * 6 + 3]!) / SAMPLES),
+		out: raw.map((v, pixel) => (v + correction[pixel * 3]!) / SAMPLES),
 	};
 }
 
@@ -80,6 +81,7 @@ describe('bounce filter', () => {
 	});
 
 	it.each([
+		['group', (x: number) => ({ group: x < W / 2 ? 0 : 1 })],
 		['surface', (x: number) => ({ surface: x < W / 2 ? 'a' : 'b' })],
 		['fold', (x: number) => ({ normal: (x < W / 2 ? [0, 0, 1] : [1, 0, 0]) as Vec3 })],
 		['step', (x: number, y: number) => ({ position: [x * SIDE, y * SIDE, x < W / 2 ? 0 : 1] as Vec3 })],

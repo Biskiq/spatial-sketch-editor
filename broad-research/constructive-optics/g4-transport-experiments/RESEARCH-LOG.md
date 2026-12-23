@@ -83,7 +83,7 @@ main and were left as they are. The longest step, 91.9 ms, is unreliable: other 
 Smoothing leaves about 82 % of the noise at 131,072 paths, not one third as WS6 assumed, so the noise
 target now describes the smoothed field (0.05) instead of the raw one.
 
-## 6. Light after the first broad bounce, averaged along a surface · picture pending
+## 6. Light after the first broad bounce, averaged along a surface · `a6804d905` · run `20261223T182448Z-42d1ec`
 
 The speckle comes from the viewing pass, not from the stored light. By path from the eye, nearly all of
 it follows a first matte bounce; paths that start with a reflection carry 5 % or less
@@ -108,6 +108,49 @@ noisy still, but its squared bias in the gallery is .0051 ± .0018.
 comparisons scored only pixels where the two references summed to 100 or less. Ordinary walls exceed that,
 so the noise itself chose the pixels, which looked like a squared bias of .02 to .41. The mask now comes
 from a separate render.
+
+The picture (`pictures/ba-bounce.png`): grain is gone from the G4 layers, and bright dots in the glossy layer
+fall from 15 to 1. All grain left is ordinary light. Longest step 43.9 ms against the 32 ms limit, from
+sorting every cell id in one go when the raw field is read; the order was never used, so the sort is gone.
+
+## 7. Ordinary light: lamps found, light averaged the same way · picture pending
+
+**A flaw older than G4.** One light was drawn per hit, in proportion to a weight in which the sun's
+brightness was multiplied by the size of the scene. The gallery's lamps were drawn with a probability of
+about 0.0000, so most of their light was missing and the rest arrived as rare huge dots. Far lights (sun,
+sky) and near ones (lamps) now each get one draw per hit, near ones by what they would bring unblocked.
+
+The average of entry 6 then covers ordinary light too, including skylight sampled directly. Root squared
+error over signal at 64 samples (`bench/ordf.test.ts`, `outputs/ordn-*.txt`):
+
+| View | One draw | Two draws | Averaged, 20 % |
+| --- | --- | --- | --- |
+| Gallery | 1.067 | .518 | .200 |
+| Enfilade | 2.90 | 1.018 | .124 |
+| West | 1.27 | .731 | .195 |
+| WS8 glossy view | .795 | .674 | .223 |
+
+**Kernel shape.** With the width taken from each pixel alone, walls beside windows showed stripes and
+corners were ragged (`pictures/ordinary-filter-asymmetric.png`). Sharing the mean way over 5 × 5 pixels,
+letting the narrower of a pair decide and allowing at least two pixels cured the corners; faint stripes remain
+(`pictures/ordinary-filter-final.png`).
+
+**Width.** Per pixel, noise hides the bias, so it was measured on 5 × 5 blocks against two 192-sample
+references (`bench/swp.test.ts`, `outputs/swp-*.txt`). Squared bias over signal, then noise at 64 samples:
+
+| View | 20 % | 10 % (chosen) |
+| --- | --- | --- |
+| Gallery | .0085 ± .0019, .256 | .0024 ± .0016, .258 |
+| Enfilade | .0023 ± .0014, .091 | .0011 ± .0013, .098 |
+| West | .0074 ± .0019, .185 | .0025 ± .0018, .191 |
+| WS8 glossy view | .0097 ± .0019, .135 | .0048 ± .0011, .141 |
+
+The bias left in the last view is significant, about 7 % of the light, and narrower settings do not
+remove it (.0053 ± .0020 at 3 %). Its cause is open.
+
+**Caught by an existing gate.** Turning G4 on changed ordinary light by up to 0.22, because pixels traced
+only for G4 joined their neighbours' averages. The two kinds of pixel now average apart, and the ordinary
+light is again the same bit for bit.
 
 ## Tried and rejected
 

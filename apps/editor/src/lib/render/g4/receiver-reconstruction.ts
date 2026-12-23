@@ -2029,7 +2029,9 @@ export async function readRawReceiverFieldCooperative(
 	for (const cell of mesh.cells)
 		if (cell.cellId === cell.baseCellId) baseCellsById.set(cell.cellId, cell);
 	if (await stop()) return cancelled;
-	const uniqueMeasureLeafIds = [...new Set(leafCells.map((cell) => cell.measureLeafId))].sort();
+	// In mesh order: nothing below depends on it, and sorting them takes one long step.
+	const uniqueMeasureLeafIds = [...new Set(leafCells.map((cell) => cell.measureLeafId))];
+	if (await stop()) return cancelled;
 	let dimension = 0;
 	let channelUnits: readonly string[] = [];
 	let basisKey = '';

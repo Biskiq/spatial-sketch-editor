@@ -23,6 +23,7 @@
 import {
 	dielectricPdf,
 	evaluateDielectric,
+	ggxAlpha,
 	isDispersive,
 	isMatchedIndex,
 	isSmoothDielectric,
@@ -46,6 +47,8 @@ import {
 	type StackEntry,
 	type TraceContext,
 } from './context';
+import { BOUNCE_MIN_BREADTH, type EyeBounce } from './bounce-filter';
+import type { LightSample } from './lights';
 import type { Sampler } from './random';
 import { sampleWavelength, upsample } from './spectrum';
 import {
@@ -92,7 +95,19 @@ export type PathState = {
 	lastPath: string | null;
 	stratum: number;
 	rotation: number;
+	/** Whether the path has left a surface in a broad lobe. */
+	bounced: boolean;
+	/** The first time it did, unless it carries one wavelength there. */
+	bounce: EyeBounce | null;
+	/** What the path had gathered by then, without the sky that vertex saw. */
+	outBeforeBounce: Rgb;
 };
+
+type LightResponse = (
+	wi: Vec3,
+	deltaLight: boolean,
+	lightPdf: number,
+) => { f: readonly number[]; pdf: number; cos: number; weighted?: boolean } | null;
 
 type NextRay = {
 	delta: boolean;
@@ -140,7 +155,7 @@ function duplicateCrossing(p: PathState, hit: OpticalHit): boolean {
 }
 
 /**
- * Next-event estimation at a non-delta vertex: one selected source, its
+ * Next-event estimation at a non-delta vertex: one far and one near source, each
  * segment through V1 (sheets attenuate; a dielectric refuses, counted as G4's
  * caustic class), MIS by the power heuristic against the vertex's BSDF.
  */
@@ -149,32 +164,48 @@ function nextEvent(
 	p: PathState,
 	hit: OpticalHit,
 	side: Vec3,
-	bsdf: (
-		wi: Vec3,
-		deltaLight: boolean,
-		lightPdf: number,
-	) => { f: readonly number[]; pdf: number; cos: number; weighted?: boolean } | null,
+	bsdf: LightResponse,
 	rng: Sampler,
-) {
+): Rgb {
 	const { lights } = ctx;
-	if (!lights.lights.length) return;
-	const ls = lights.sample(hit.position, rng.next(), rng.next(), rng.next());
-	if (!ls || dot(ls.direction, side) <= 0) return;
+	const draw = (): [number, number, number] => [rng.next(), rng.next(), rng.next()];
+	let sky: Rgb = [0, 0, 0];
+	if (lights.hasFar) {
+		const far = lights.sampleFar(hit.position, ...draw());
+		const added = addLight(ctx, p, hit, side, bsdf, far);
+		if (far && added && lights.lights[far.light]!.kind === 'sky') sky = added;
+	}
+	if (lights.hasNear) addLight(ctx, p, hit, side, bsdf, lights.sampleNear(hit.position, ...draw()));
+	return sky;
+}
+
+/** Adds one source's light to the path, and returns it. */
+function addLight(
+	ctx: TraceContext,
+	p: PathState,
+	hit: OpticalHit,
+	side: Vec3,
+	bsdf: LightResponse,
+	ls: LightSample | null,
+): Rgb | null {
+	if (!ls || dot(ls.direction, side) <= 0) return null;
 	const response = bsdf(ls.direction, ls.delta, ls.pdf);
-	if (!response || !response.f.some((v) => v > 0)) return;
+	if (!response || !response.f.some((v) => v > 0)) return null;
 	const from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
 	const vis = ls.shadow
 		? visibility(ctx, hit.position, from, ls.direction, ls.end, ls.cloud, () => {
 				p.qualified = false;
 			})
 		: ([1, 1, 1] as Rgb);
-	if (!vis) return;
+	if (!vis) return null;
 	const w = response.weighted ? 1 : ls.delta ? 1 : powerHeuristic(ls.pdf, response.pdf);
-	const k = (response.cos * w) / (ls.delta ? lights.probability[ls.light]! : ls.pdf);
+	const k = (response.cos * w) / (ls.delta ? ls.selection : ls.pdf);
 	const { band, beta } = p;
 	const l = band.tint(ls.value);
 	const v = band.tint(vis);
-	band.add(p.out, [0, 1, 2].map((c) => beta[c]! * response.f[c]! * l[c]! * v[c]! * k) as Rgb);
+	const added = [0, 1, 2].map((c) => beta[c]! * response.f[c]! * l[c]! * v[c]! * k) as Rgb;
+	band.add(p.out, added);
+	return added;
 }
 
 /**
@@ -398,7 +429,7 @@ export function opaqueVertex(
 	}
 	const lobe = lobes(shading, woL, diffuseClosed);
 	const inAir = p.stack.length === 0;
-	nextEvent(
+	const sky = nextEvent(
 		ctx,
 		p,
 		hit,
@@ -435,6 +466,23 @@ export function opaqueVertex(
 		return false;
 	}
 	scale(p.beta, band.tint(sample.f), sample.wi[2] / sample.pdf);
+	const breadth = sample.lobe === 'diffuse' ? 1 : ggxAlpha(shading.roughness, 0).y;
+	if (!p.bounced && breadth >= BOUNCE_MIN_BREADTH) {
+		p.bounced = true;
+		if (band.lambda === null) {
+			p.bounce = {
+				surface: `${hit.instancePath}|${hit.materialId}|${sample.lobe}`,
+				position: hit.position as Vec3,
+				normal: n,
+				weight: [...p.beta],
+				eyeOrder: 0,
+				breadth,
+				inverseReach: 0,
+			};
+			// The sky is as broad as a bounce, and rays through the bounce bring the rest of it.
+			p.outBeforeBounce = p.out.map((v, c) => v - sky[c]!) as Rgb;
+		}
+	}
 	const specularCaustic = sample.lobe === 'specular' && p.seenDiffuse;
 	if (sample.lobe === 'diffuse') {
 		p.seenDiffuse = true;

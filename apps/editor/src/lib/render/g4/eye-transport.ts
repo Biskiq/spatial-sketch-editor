@@ -24,7 +24,7 @@ import type { OpticalHit, QueryResult, SurfaceShading } from '../optics/types';
 import type { OpticalScene } from '../optics/scene';
 import { sampler as createSampler } from '../transport/random';
 import type { Sampler } from '../transport/random';
-import { BOUNCE_MIN_BREADTH, type BouncedLight, type EyeBounce } from '../transport/bounce-filter';
+import { BOUNCE_MIN_BREADTH, type EyeBounce } from '../transport/bounce-filter';
 import { LAMBDA_PDF, projection, sampleWavelength, upsample } from '../transport/spectrum';
 import { lobes, sampleSurface } from '../transport/surface';
 import { MAX_STACK } from '../transport/vertex';
@@ -221,17 +221,17 @@ export type EyePathSample = {
 	readonly stats: EyeTraceStats;
 };
 
-/** The light of a path that reaches the eye through its first broad bounce. */
+/** The light of a path that reaches the eye through its first broad bounce: Q, then U. */
 export function bouncedLight({
 	bounce,
 	contributions,
-}: Pick<EyePathSample, 'bounce' | 'contributions'>): BouncedLight {
+}: Pick<EyePathSample, 'bounce' | 'contributions'>): number[] {
 	const [retainedQ, explicitU] = [zeroRgb(), zeroRgb()];
 	if (bounce)
 		for (const { tag } of contributions)
 			if (tag.eyeOrder > bounce.eyeOrder)
 				addRgb(tag.owner === 'retained-Q' ? retainedQ : explicitU, tag.rgb);
-	return { retainedQ, explicitU };
+	return [...retainedQ, ...explicitU];
 }
 
 type PendingContribution = {

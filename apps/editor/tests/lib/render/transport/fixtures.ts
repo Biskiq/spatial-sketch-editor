@@ -74,7 +74,7 @@ export function context(
 	} as unknown as DiffuseSources;
 	return {
 		scene,
-		lights: createLightSet(sources, 5),
+		lights: createLightSet(sources),
 		shading,
 		closure: extra.closure ?? null,
 		fog: [],
