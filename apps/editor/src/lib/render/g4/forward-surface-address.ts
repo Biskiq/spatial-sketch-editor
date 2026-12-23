@@ -9,7 +9,6 @@ import { intersectEmitter, type RectEmitter } from '../emitters/sampling';
 import type { OpticalScene } from '../optics/scene';
 import type { Interface, SurfaceShading } from '../optics/types';
 import { luminance, type From } from '../transport/context';
-import { LAMBDA_PDF } from '../transport/spectrum';
 import type { Weather } from '../weather/clouds';
 import { compareCodeUnits, encodeCanonicalTuple } from './contract';
 import type { AcceptedDomain } from './domain';
@@ -44,7 +43,6 @@ import type {
 	RootSinkEvent,
 } from './incident-history';
 import {
-	normalizeFullDomainSample,
 	type PowerChannelBasis,
 	type SinkPayload,
 	type SpectralMeasureTag,
@@ -52,6 +50,7 @@ import {
 import { EMPTY_PREFIX_FLAGS, advancePrefixFlags } from './path';
 import type { SamplingPlan } from './sampling-plan';
 import type { QualifiedUnitConversion } from './units';
+import type { SpectralLanes } from './wavelength-lanes';
 
 export type ForwardSpectralConfig =
 	| {
@@ -59,7 +58,9 @@ export type ForwardSpectralConfig =
 			readonly powerBasis?: PowerChannelBasis;
 	  }
 	| {
-			readonly mode: 'full-domain-sampling';
+			readonly mode: 'hero-wavelength-bundle';
+			/** Wavelengths carried by one path; one lane is plain single-wavelength sampling. */
+			readonly laneCount: number;
 			readonly spectralBasisId: string;
 			readonly measureTag: SpectralMeasureTag;
 	  };
@@ -387,7 +388,12 @@ export function deriveForwardProducerRecipe(input: {
 	const spectralTerm =
 		input.spectral.mode === 'rgb-control'
 			? ['rgb-control', input.spectral.powerBasis ?? null]
-			: ['full-domain-sampling', input.spectral.spectralBasisId, input.spectral.measureTag];
+			: [
+					'hero-wavelength-bundle',
+					input.spectral.laneCount,
+					input.spectral.spectralBasisId,
+					input.spectral.measureTag,
+				];
 	const skyGuideTerm = input.skyCasterGuide
 		? [input.skyCasterGuide.baseShare, input.skyCasterGuide.boxes.map((box) => [box.min, box.max])]
 		: null;
@@ -422,8 +428,7 @@ export function buildIncidentPayload(
 	spectral: ForwardSpectralConfig,
 	throughput: Rgb,
 	scalarPower: number | null,
-	lambdaNm: number | null,
-	splitAncestry: readonly number[],
+	lanes: SpectralLanes | null,
 ): SinkPayload {
 	if (spectral.mode === 'rgb-control') {
 		const linearRgb: Rgb = [
@@ -440,28 +445,7 @@ export function buildIncidentPayload(
 				}
 			: { kind: 'rgb-control', workingBasis: 'linear-rec709', linearRgb };
 	}
-	const norm = normalizeFullDomainSample(
-		{
-			kind: 'unweighted-conditional',
-			wavelengthNm: lambdaNm!,
-			lane: 0,
-			splitAncestry,
-			conditionalIntegrand: Math.max(0, scalarPower ?? throughput[0]),
-		},
-		LAMBDA_PDF,
-	);
-	if (!norm.ok) {
-		throw new Error(
-			`Failed to normalize spectral sample: ${norm.issues.map((i) => i.code).join(',')}`,
-		);
-	}
-	return {
-		kind: 'spectral-contribution',
-		spectralBasisId: spectral.spectralBasisId,
-		measureTag: spectral.measureTag,
-		normalizationLaw: norm.value.normalizationLaw,
-		lanes: norm.value.lanes,
-	};
+	return lanes!.payload(spectral.spectralBasisId, spectral.measureTag);
 }
 
 /** Return nearest rect-emitter distance strictly closer than `far`, or null. */
@@ -569,7 +553,8 @@ export type ForwardWalkState = {
 	readonly limits: ForwardTransportLimits;
 	readonly rng: RootRandomStream;
 	readonly emission: ForwardEmissionSample;
-	readonly lambdaNm: number | null;
+	/** Wavelengths this path carries; absent in rgb-control. */
+	readonly lanes: SpectralLanes | null;
 	readonly spectralWeightScale: number;
 	readonly launchPower: number;
 	readonly labels: Set<string>;
@@ -579,7 +564,7 @@ export type ForwardWalkState = {
 	stack: readonly ForwardMediumEntry[];
 	flags: typeof EMPTY_PREFIX_FLAGS;
 	throughput: Rgb;
-	/** Independent scalar power (unweighted conditional integrand in spectral mode, or explicit power in rgb-control). */
+	/** Independent scalar power (mean conditional integrand of the lanes in spectral mode, or explicit power in rgb-control). */
 	scalarPower: number | null;
 	origin: Vec3;
 	direction: Vec3;

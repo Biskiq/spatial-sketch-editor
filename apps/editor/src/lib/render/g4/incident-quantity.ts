@@ -29,6 +29,7 @@ import {
 	validatePayloadAgainstPlan,
 } from './incident-spectral-binding';
 import { G4_SPECTRAL_MAX_NM, G4_SPECTRAL_MIN_NM } from './units';
+import { validateSpectralBundlePayload, type SpectralBundlePayload } from './wavelength-lanes';
 
 export {
 	normalizeDiscreteQuadratureNode,
@@ -116,7 +117,13 @@ export type NoDepositPayload = {
 	readonly omittedMassBound?: number;
 };
 
-export type SinkPayload = RgbControlPayload | SpectralContributionPayload | NoDepositPayload;
+/** What one incident observation can carry. */
+export type IncidentPayload =
+	| RgbControlPayload
+	| SpectralContributionPayload
+	| SpectralBundlePayload;
+
+export type SinkPayload = IncidentPayload | NoDepositPayload;
 
 const NO_DEPOSIT_OUTCOMES: readonly NoDepositOutcome[] = [
 	'miss',
@@ -267,6 +274,10 @@ export function validateSinkPayload(value: unknown, path: string, issues: Valida
 					add(issues, `${path}.power.basis`, 'invalid-power-basis', 'Unknown power channel basis.');
 			}
 		}
+		return;
+	}
+	if (value.kind === 'spectral-bundle') {
+		validateSpectralBundlePayload(value, path, issues);
 		return;
 	}
 	if (value.kind === 'spectral-contribution') {

@@ -12,6 +12,7 @@ import type { Vec3 } from '../atmosphere/types';
 import { tangentFrame } from '../emitters/sampling';
 import { toLocal } from '../transport/context';
 import { encodeCanonicalTuple } from './contract';
+import { spectralBundleLanes } from './wavelength-lanes';
 import type { BoundIncidentDeposit } from './incident-history';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { plainDataAccountedBytes, type ReceiverCell, type ReceiverMesh } from './receiver-coverage';
@@ -218,10 +219,11 @@ export function createProductionUCollector(input: ProductionUCollectorInput): Pr
 					const payload = deposit.payload;
 					const baseEventId = `u:${deposit.sourceId}:${deposit.replicateId}:${deposit.ordinal}:${deposit.eventId}`;
 					if (input.spectralMode === 'spectral-first') {
-						if (payload.kind !== 'spectral-contribution')
+						if (payload.kind !== 'spectral-bundle')
 							return withheldOutcome('u-store-payload-mode-mismatch', plans.length, eventCount);
-						for (let laneIndex = 0; laneIndex < payload.lanes.length; laneIndex += 1) {
-							const lane = payload.lanes[laneIndex]!;
+						const lanes = spectralBundleLanes(payload);
+						for (let laneIndex = 0; laneIndex < lanes.length; laneIndex += 1) {
+							const lane = lanes[laneIndex]!;
 							const measure = lane.extensiveWeight / denom;
 							if (!(measure > 0) || !Number.isFinite(measure)) continue;
 							if (events.length >= input.maxEvents || eventCount >= input.maxEvents)

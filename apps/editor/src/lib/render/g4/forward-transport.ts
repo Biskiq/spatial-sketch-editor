@@ -7,7 +7,7 @@ import type { OpticalScene } from '../optics/scene';
 import { queryOpticalScene } from '../optics/query';
 import type { Epoch, OpticalHit } from '../optics/types';
 import { luminance, neg } from '../transport/context';
-import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_PDF, upsample } from '../transport/spectrum';
+import { LAMBDA_PDF } from '../transport/spectrum';
 import { fogDepth } from '../weather/bounds';
 import { shadow as cloudShadow } from '../weather/clouds';
 import {
@@ -59,10 +59,12 @@ import {
 	handleNonOpaqueWalkHit,
 	pushChildWalkNode,
 	scaleThroughputAndPower,
+	syncLanePower,
 	terminateNoDepositWalk,
 } from './forward-walk-handlers';
 import type { RootHistoryInput } from './incident-history';
 import { EMPTY_PREFIX_FLAGS } from './path';
+import { SpectralLanes } from './wavelength-lanes';
 export {
 	DEFAULT_FORWARD_LIMITS,
 	FORWARD_PDF_FAMILY,
@@ -333,10 +335,16 @@ export function validateForwardProducerBinding(
 		if (spec.units.spectral.kind !== 'coupled-spectral')
 			return fail(
 				'spectral-mode-mismatch',
-				`full-domain-sampling requires coupled-spectral SamplingPlan units, got "${spec.units.spectral.kind}".`,
+				`hero-wavelength-bundle requires coupled-spectral SamplingPlan units, got "${spec.units.spectral.kind}".`,
 			);
-		if (spec.spectralSampling?.kind !== 'full-domain-sampling')
-			return fail('spectral-sampling-mismatch', 'Plan must declare full-domain-sampling.');
+		if (
+			spec.spectralSampling?.kind !== 'hero-wavelength-bundle' ||
+			spec.spectralSampling.laneCount !== owned.spectral.laneCount
+		)
+			return fail(
+				'spectral-sampling-mismatch',
+				'Plan must declare the same wavelength bundle as the producer.',
+			);
 	}
 	const context = owned.proposalId === proposalId ? owned : Object.freeze({ ...owned, proposalId });
 	const generation: ValidatedForwardGeneration = Object.freeze({
@@ -440,14 +448,18 @@ function stepForwardPhoton(
 			return false;
 		}
 		const pBefore = curWalkPower(ws);
-		const sigma = mediumSigmaAt(topMedium.medium, ws.lambdaNm);
-		const tr: Rgb = [
-			beerTransmittance(sigma[0]!, far),
-			beerTransmittance(sigma[1]!, far),
-			beerTransmittance(sigma[2]!, far),
-		];
-		const tPower = ws.lambdaNm === null ? luminance(tr) : tr[0];
-		scaleThroughputAndPower(ws, tr, tPower);
+		if (ws.lanes) {
+			ws.lanes.absorb(topMedium.medium, far);
+			syncLanePower(ws, ws.lanes);
+		} else {
+			const sigma = mediumSigmaAt(topMedium.medium, null);
+			const tr: Rgb = [
+				beerTransmittance(sigma[0]!, far),
+				beerTransmittance(sigma[1]!, far),
+				beerTransmittance(sigma[2]!, far),
+			];
+			scaleThroughputAndPower(ws, tr, luminance(tr));
+		}
 		ws.absorbedPower += Math.max(0, pBefore - curWalkPower(ws));
 	} else if (ws.ctx.fog?.length) {
 		const pBefore = curWalkPower(ws);
@@ -555,11 +567,11 @@ export function traceForwardRoot(
 	const draw = drawRes.value;
 	const rng = createRootRandomStream(execCtx.plan, replicateId, ordinal);
 
-	const lambdaNm =
-		execCtx.spectral.mode === 'full-domain-sampling'
-			? LAMBDA_MIN_NM + rng.launch('wavelength') * (LAMBDA_MAX_NM - LAMBDA_MIN_NM)
+	const lanes =
+		execCtx.spectral.mode === 'hero-wavelength-bundle'
+			? new SpectralLanes(execCtx.spectral.laneCount, rng.launch('wavelength'))
 			: null;
-	const spectralWeightScale = lambdaNm !== null ? 1 / LAMBDA_PDF : 1;
+	const spectralWeightScale = lanes !== null ? 1 / LAMBDA_PDF : 1;
 	const unitScale =
 		planSpec.units.kind === 'relative'
 			? 1
@@ -594,8 +606,13 @@ export function traceForwardRoot(
 
 	let throughput: Rgb;
 	let scalarPower: number | null;
-	if (lambdaNm !== null) {
-		const s = upsample(emission.scoreRgb, lambdaNm) * unitScale;
+	if (lanes !== null) {
+		lanes.scale([
+			emission.scoreRgb[0] * unitScale,
+			emission.scoreRgb[1] * unitScale,
+			emission.scoreRgb[2] * unitScale,
+		]);
+		const s = lanes.mean;
 		throughput = [s, s, s];
 		scalarPower = s;
 	} else {
@@ -634,7 +651,7 @@ export function traceForwardRoot(
 		limits,
 		rng,
 		emission,
-		lambdaNm,
+		lanes,
 		spectralWeightScale,
 		launchPower,
 		labels: new Set<string>(execCtx.source.labels),

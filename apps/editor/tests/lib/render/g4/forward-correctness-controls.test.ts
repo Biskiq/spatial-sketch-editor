@@ -172,7 +172,7 @@ function buildRig(
 		baseGain?: number;
 		samplingLaw?: SamplingLaw;
 		spectral?: ForwardSpectralConfig;
-		spectralSampling?: { kind: 'full-domain-sampling'; minNm: number; maxNm: number; expectedLane: number };
+		spectralSampling?: { kind: 'hero-wavelength-bundle'; minNm: number; maxNm: number; laneCount: number };
 		opaqueProposalMode?: OpaqueProposalMode;
 		limits?: Partial<ForwardTransportLimits>;
 		count?: number;
@@ -254,7 +254,8 @@ function buildRig(
 					planOver.spectral ??
 					(planOver.spectralSampling
 						? {
-								mode: 'full-domain-sampling',
+								mode: 'hero-wavelength-bundle',
+								laneCount: 1,
 								spectralBasisId: 'cie-1931-2deg-smooth-v1',
 								measureTag: 'radiometric-extensive',
 							}
@@ -820,7 +821,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				source: srcSpec,
 				shading: unitShading,
 				sourceId: `sun-${label}`,
-				spectralSampling: { kind: 'full-domain-sampling', minNm: 380, maxNm: 780, expectedLane: 0 },
+				spectralSampling: { kind: 'hero-wavelength-bundle', minNm: 380, maxNm: 780, laneCount: 1 },
 				limits: specLimits,
 				count: 8000,
 			});
@@ -843,7 +844,8 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 					coverageRevision: 'cov-1',
 					resolveSurfaceAddress: specRig.resolveSurfaceAddress,
 					spectral: {
-						mode: 'full-domain-sampling',
+						mode: 'hero-wavelength-bundle',
+						laneCount: 1,
 						spectralBasisId: 'cie-1931-2deg-smooth-v1',
 						measureTag: 'radiometric-extensive',
 					},
@@ -1681,7 +1683,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			{
 				source: wideSrc,
 				shading: boundedShading,
-				spectralSampling: { kind: 'full-domain-sampling', minNm: 380, maxNm: 780, expectedLane: 0 },
+				spectralSampling: { kind: 'hero-wavelength-bundle', minNm: 380, maxNm: 780, laneCount: 1 },
 			},
 		);
 		const wideOwn = createOwnershipLedger(wideRig.snapshot, CEILINGS);
@@ -1702,7 +1704,8 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			coverageRevision: 'cov-1',
 			resolveSurfaceAddress: wideRig.resolveSurfaceAddress,
 			spectral: {
-				mode: 'full-domain-sampling',
+				mode: 'hero-wavelength-bundle',
+				laneCount: 1,
 				spectralBasisId: 'cie-1931-2deg-smooth-v1',
 				measureTag: 'radiometric-extensive',
 			},
@@ -2025,7 +2028,8 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		live.source = otherSource;
 		live.scene = new OpticalScene();
 		live.spectral = {
-			mode: 'full-domain-sampling',
+			mode: 'hero-wavelength-bundle',
+			laneCount: 1,
 			spectralBasisId: 'mutated-basis',
 			measureTag: 'radiometric-extensive',
 		};

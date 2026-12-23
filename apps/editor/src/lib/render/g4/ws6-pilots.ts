@@ -14,6 +14,7 @@ import {
 	traceForwardRoot,
 	validateForwardProducerBinding,
 } from './forward-transport';
+import { projectSpectralBundle } from './wavelength-lanes';
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
 import type {
 	Ws6CasterEvidence,
@@ -45,11 +46,13 @@ export function ws6PilotDepositScores(payload: PilotDeposit['payload']): {
 	const channels =
 		payload.kind === 'rgb-control'
 			? payload.linearRgb.map(Math.abs)
-			: payload.lanes.map((lane) => Math.abs(lane.extensiveWeight));
+			: payload.kind === 'spectral-bundle'
+				? projectSpectralBundle(payload).map(Math.abs)
+				: payload.lanes.map((lane) => Math.abs(lane.extensiveWeight));
 	let ranking = 0;
 	for (const value of channels) ranking += value;
 	const luma =
-		payload.kind === 'rgb-control'
+		channels.length === 3
 			? LUMA[0] * channels[0]! + LUMA[1] * channels[1]! + LUMA[2] * channels[2]!
 			: ranking;
 	return { ranking, luma, channels };

@@ -18,6 +18,7 @@ import {
 	type ClosedRootRecord,
 } from './incident-history';
 import { payloadPowerUnit } from './incident-quantity';
+import { spectralBundleLanes } from './wavelength-lanes';
 import {
 	addLaunchToAccumChecked,
 	makeAccum,
@@ -141,8 +142,9 @@ export function projectDepositToBasis(
 		return { ok: true, value: out };
 	}
 
+	const lanes = payload.kind === 'spectral-bundle' ? spectralBundleLanes(payload) : payload.lanes;
 	let totalPower = 0;
-	for (const lane of payload.lanes) {
+	for (const lane of lanes) {
 		const scaledWeight = lane.extensiveWeight * unitScale;
 		totalPower += scaledWeight;
 		if (!Number.isFinite(scaledWeight) || !Number.isFinite(totalPower))
@@ -164,8 +166,8 @@ export function projectDepositToBasis(
 			out[i] = totalPower;
 		} else if (ch.kind === 'spectral-coefficient') {
 			let sum = 0;
-			for (const lane of payload.lanes) {
-				const laneLabel = lane.nodeKey ?? `${lane.wavelengthNm}nm`;
+			for (const lane of lanes) {
+				const laneLabel = ('nodeKey' in lane ? lane.nodeKey : undefined) ?? `${lane.wavelengthNm}nm`;
 				if (ch.label === laneLabel || ch.id === laneLabel) {
 					sum += lane.extensiveWeight * unitScale;
 					if (!Number.isFinite(sum))
@@ -209,7 +211,7 @@ export function projectDepositToBasis(
 					),
 				],
 			};
-		for (const lane of payload.lanes) {
+		for (const lane of lanes) {
 			let w: readonly number[];
 			try {
 				w = options.spectralDualMap(lane.wavelengthNm);

@@ -3,12 +3,13 @@
  */
 import { encodeCanonicalTuple, issue, type ValidationIssue } from './contract';
 import type {
-	RgbControlPayload,
+	IncidentPayload,
 	SpectralContributionPayload,
 	SpectralLaneSample,
 	SpectralNormalizationLaw,
 } from './incident-quantity';
 import type { SamplingPlanSpec, SpectralSamplingSpec } from './sampling-plan';
+import { LAMBDA_MAX_NM, LAMBDA_MIN_NM } from '../transport/spectrum';
 import {
 	resolveUnitConversionFactor,
 	type PowerUnitSymbol,
@@ -25,7 +26,7 @@ function approxEqual(actual: number, expected: number): boolean {
 }
 
 export function payloadPowerUnit(
-	payload: RgbControlPayload | SpectralContributionPayload,
+	payload: IncidentPayload,
 ): PowerUnitSymbol | null {
 	if (payload.kind === 'rgb-control') {
 		if (!payload.power) return null;
@@ -39,7 +40,7 @@ export function payloadPowerUnit(
 }
 
 export function payloadMatchesSpectralModel(
-	payload: RgbControlPayload | SpectralContributionPayload,
+	payload: IncidentPayload,
 	spectral: SpectralModel,
 ): boolean {
 	if (spectral.kind === 'rgb') return payload.kind === 'rgb-control';
@@ -49,6 +50,8 @@ export function payloadMatchesSpectralModel(
 			payload.lanes.length === 1 &&
 			payload.lanes[0]!.wavelengthNm === spectral.wavelengthNm
 		);
+	if (payload.kind === 'spectral-bundle')
+		return spectral.minNm === LAMBDA_MIN_NM && spectral.maxNm === LAMBDA_MAX_NM;
 	return (
 		payload.kind === 'spectral-contribution' &&
 		payload.lanes.every(
@@ -331,7 +334,7 @@ function checkDiscreteQuadratureAgainstPlan(
 
 /** Validate physical unit compatibility and plan spectralSampling membership. */
 export function validatePayloadAgainstPlan(
-	payload: RgbControlPayload | SpectralContributionPayload,
+	payload: IncidentPayload,
 	spec: SamplingPlanSpec,
 	unitConversion: QualifiedUnitConversion | undefined,
 	path: string,
@@ -360,7 +363,7 @@ export function validatePayloadAgainstPlan(
 		);
 		return;
 	}
-	if (payload.kind !== 'spectral-contribution') return;
+	if (payload.kind === 'rgb-control') return;
 	const planSpec = spec.spectralSampling;
 	if (!planSpec) {
 		add(
@@ -369,6 +372,16 @@ export function validatePayloadAgainstPlan(
 			'missing-plan-spectral-sampling',
 			'Plan lacks declared spectralSampling specification.',
 		);
+		return;
+	}
+	if (payload.kind === 'spectral-bundle') {
+		if (planSpec.kind !== 'hero-wavelength-bundle' || planSpec.laneCount !== payload.laneCount)
+			add(
+				issues,
+				`${path}.laneCount`,
+				'plan-normalization-law-mismatch',
+				`A ${payload.laneCount}-lane bundle disagrees with plan "${planSpec.kind}".`,
+			);
 		return;
 	}
 	const law = payload.normalizationLaw;

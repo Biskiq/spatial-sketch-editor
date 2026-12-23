@@ -73,7 +73,8 @@ import {
 } from './sampling-plan';
 import { createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
-import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, projection } from '../transport/spectrum';
+import { SPECTRAL_BUNDLE_LANES, spectralBundleSpec } from './wavelength-lanes';
+import { projection } from '../transport/spectrum';
 import {
 	DEFAULT_SPECTRAL_BASIS,
 	SPECTRAL_MEASURE_TAG,
@@ -603,17 +604,13 @@ export const SPECTRAL_FIRST_LANES: CausticLanes = Object.freeze<CausticLanes>({
 	basis: DEFAULT_SPECTRAL_BASIS.layout,
 	units: DEFAULT_SPECTRAL_BASIS.units,
 	forward: {
-		mode: 'full-domain-sampling',
+		mode: 'hero-wavelength-bundle',
+		laneCount: SPECTRAL_BUNDLE_LANES,
 		spectralBasisId: DEFAULT_SPECTRAL_BASIS.basisId,
 		measureTag: SPECTRAL_MEASURE_TAG,
 	},
 	spectrumKey: 'spectral-dual-rec709',
-	spectralSampling: {
-		kind: 'full-domain-sampling',
-		minNm: LAMBDA_MIN_NM,
-		maxNm: LAMBDA_MAX_NM,
-		expectedLane: 0,
-	},
+	spectralSampling: spectralBundleSpec(),
 	spectralDualMap: projection,
 });
 

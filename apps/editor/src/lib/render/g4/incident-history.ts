@@ -42,7 +42,7 @@ import {
 import {
 	validatePayloadAgainstPlan,
 	validateSinkPayload,
-	type RgbControlPayload,
+	type IncidentPayload,
 	type SinkPayload,
 	type SpectralContributionPayload,
 } from './incident-quantity';
@@ -99,7 +99,7 @@ export type BoundIncidentDeposit = {
 	readonly support: ResolvedSupport;
 	readonly address: SurfaceAddress;
 	readonly incomingDirection: Vec3;
-	readonly payload: RgbControlPayload | SpectralContributionPayload;
+	readonly payload: IncidentPayload;
 };
 
 export type ClosedRootRecord = {

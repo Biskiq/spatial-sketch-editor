@@ -1313,7 +1313,8 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		]).admitted[0]!;
 		const specAperture = computeOpticalSceneAperture(scene);
 		const spectralCfg: ForwardSpectralConfig = {
-			mode: 'full-domain-sampling',
+			mode: 'hero-wavelength-bundle',
+			laneCount: 1,
 			spectralBasisId: 'cie-1931-2deg-smooth-v1',
 			measureTag: 'radiometric-extensive',
 		};
@@ -1346,10 +1347,10 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			sourceId: 'sun-spec',
 			units: spectralUnits,
 			spectralSampling: {
-				kind: 'full-domain-sampling',
+				kind: 'hero-wavelength-bundle',
 				minNm: 380,
 				maxNm: 780,
-				expectedLane: 0,
+				laneCount: 1
 			},
 			baseGain: 1,
 			shapeKey: 'shape-1',
@@ -1404,7 +1405,8 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				coverageRevision: 'cov-1',
 				resolveSurfaceAddress: resolveAddr,
 				spectral: {
-					mode: 'full-domain-sampling',
+					mode: 'hero-wavelength-bundle',
+					laneCount: 1,
 					spectralBasisId: 'cie-1931-2deg-smooth-v1',
 					measureTag: 'radiometric-extensive',
 				},

@@ -41,6 +41,7 @@ import {
 	type RootHistoryInput,
 } from './incident-history';
 import { advancePrefixFlags, prefixAllowsIncidentDeposit } from './path';
+import type { SpectralLanes } from './wavelength-lanes';
 
 export const curWalkPower = (ws: ForwardWalkState): number => {
 	const base = ws.scalarPower !== null ? ws.scalarPower : fallbackRelativePower(ws.throughput);
@@ -62,14 +63,23 @@ const R2_A1 = 0.7548776662466927;
 const R2_A2 = 0.5698402909980532;
 const R2_A3 = 0.4301597090019468;
 
-const channelScalar = (rgb: readonly [number, number, number], lambdaNm: number | null): number =>
-	lambdaNm === null ? luminance([rgb[0], rgb[1], rgb[2]]) : upsample(rgb, lambdaNm);
+/** One wavelength, the basis shares of a lane bundle, or luminance for RGB. */
+type ChannelReading = number | Rgb | null;
+
+const channelScalar = (
+	rgb: readonly [number, number, number],
+	reading: ChannelReading,
+): number => {
+	if (reading === null) return luminance([rgb[0], rgb[1], rgb[2]]);
+	if (typeof reading === 'number') return upsample(rgb, reading);
+	return rgb[0] * reading[0] + rgb[1] * reading[1] + rgb[2] * reading[2];
+};
 
 /** Qualified directional-hemispherical lobe accounting for an opaque surface at `(woL, lambdaNm)`. */
 export function computeOpaqueDirectionalAlbedo(
 	shading: SurfaceShading,
 	woL: Dir,
-	lambdaNm: number | null,
+	lambdaNm: ChannelReading,
 ): DirectionalLobeAlbedo {
 	const lobe = lobes(shading, woL, false);
 	let diff = 0;
@@ -143,7 +153,7 @@ export function computeOpaqueDirectionalAlbedo(
 export function computeSheetDirectionalAlbedo(
 	face: Extract<OpticalHit['mediumInterface'], { kind: 'thin-sheet' }>,
 	cosIncident: number,
-	lambdaNm: number | null,
+	lambdaNm: ChannelReading,
 ): {
 	readonly reflected: number;
 	readonly transmitted: number;
@@ -164,11 +174,23 @@ export function computeSheetDirectionalAlbedo(
 	};
 }
 
+/** Copy the lanes' mean into the working throughput and scalar power. */
+export function syncLanePower(ws: ForwardWalkState, lanes: SpectralLanes): void {
+	const mean = lanes.mean;
+	ws.throughput = [mean, mean, mean];
+	ws.scalarPower = mean;
+}
+
 export function scaleThroughputAndPower(
 	ws: ForwardWalkState,
 	rgbFactor: Rgb,
 	powerFactor: number,
 ): void {
+	if (ws.lanes) {
+		ws.lanes.scale(rgbFactor);
+		syncLanePower(ws, ws.lanes);
+		return;
+	}
 	ws.throughput = [
 		ws.throughput[0] * rgbFactor[0],
 		ws.throughput[1] * rgbFactor[1],
@@ -297,8 +319,7 @@ function resolveOpaqueReceiverDeposit(
 			ws.ctx.spectral,
 			ws.throughput,
 			ws.scalarPower,
-			ws.lambdaNm,
-			ws.currentNode.splitAncestry,
+			ws.lanes,
 		),
 		address,
 		...(rawResolved.domainKey ? { domainKey: rawResolved.domainKey } : {}),
@@ -354,7 +375,7 @@ export function handleOpaqueWalkHit(
 	const woL = toLocal(incomingDir, tx, bx, ns);
 	const albedo =
 		woL[2] > 0
-			? computeOpaqueDirectionalAlbedo(shading, woL, ws.lambdaNm)
+			? computeOpaqueDirectionalAlbedo(shading, woL, ws.lanes ? ws.lanes.spread() : null)
 			: {
 					diffuseAlbedo: 0,
 					specularAlbedo: 0,
@@ -388,7 +409,7 @@ export function handleOpaqueWalkHit(
 				hit,
 				shading,
 				ws.direction,
-				ws.lambdaNm,
+				null,
 				ws.rng.bounce(step, 'proposal', { lane }),
 				ws.rng.bounce(step, 'direction-u', { lane }),
 				ws.rng.bounce(step, 'direction-v', { lane }),
@@ -402,20 +423,11 @@ export function handleOpaqueWalkHit(
 	const expectedSpecPower = pArrive * albedo.specularAlbedo;
 
 	if (specRes.outcome === 'continue-specular') {
-		const specPowerFactor = ws.lambdaNm === null ? luminance(specRes.weight) : specRes.weight[0];
-		const nextRgb: Rgb = [
-			ws.throughput[0] * specRes.weight[0],
-			ws.throughput[1] * specRes.weight[1],
-			ws.throughput[2] * specRes.weight[2],
-		];
-		const nextScalar =
-			ws.scalarPower !== null ? Math.max(0, ws.scalarPower * specPowerFactor) : null;
-		const pNext =
-			(nextScalar !== null ? nextScalar : fallbackRelativePower(nextRgb)) * ws.spectralWeightScale;
-		if (pNext > 0 && nextRgb.every(Number.isFinite)) {
+		// The incident deposit is already recorded, so a dead continuation may leave these scaled.
+		scaleThroughputAndPower(ws, specRes.weight, luminance(specRes.weight));
+		const pNext = curWalkPower(ws);
+		if (pNext > 0 && ws.throughput.every(Number.isFinite)) {
 			ws.rouletteResidual += expectedSpecPower - pNext;
-			ws.throughput = nextRgb;
-			ws.scalarPower = nextScalar;
 			ws.origin = hit.position;
 			ws.direction = specRes.outgoingDirection;
 			ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
@@ -451,7 +463,7 @@ export function handleNonOpaqueWalkHit(
 	if (face.kind === 'thin-sheet') {
 		const pBefore = curWalkPower(ws);
 		const cos = Math.min(1, Math.abs(dot(ws.direction, hit.normal as Vec3)));
-		const sheetAlb = computeSheetDirectionalAlbedo(face, cos, ws.lambdaNm);
+		const sheetAlb = computeSheetDirectionalAlbedo(face, cos, ws.lanes ? ws.lanes.spread() : null);
 		if (!sheetAlb.passive) {
 			ws.nonPassiveEvents += 1;
 			ws.passivityExcess += pBefore * Math.max(0, sheetAlb.reflected + sheetAlb.transmitted - 1);
@@ -466,7 +478,7 @@ export function handleNonOpaqueWalkHit(
 		const res = scatterForwardSheet(
 			hit,
 			ws.direction,
-			ws.lambdaNm,
+			null,
 			ws.rng.bounce(step, 'fresnel', { lane }),
 			() =>
 				ws.rng.bounce(step, 'spare', {
@@ -490,8 +502,7 @@ export function handleNonOpaqueWalkHit(
 			return false;
 		}
 		if (res.fallbackConstant) ws.labels.add('sheet-constant-fallback');
-		const pFactor = ws.lambdaNm === null ? luminance(res.weight) : res.weight[0];
-		scaleThroughputAndPower(ws, res.weight, pFactor);
+		scaleThroughputAndPower(ws, res.weight, luminance(res.weight));
 		ws.absorbedPower += pBefore * sheetAlb.absorbed;
 		ws.rouletteResidual += pBefore * (sheetAlb.reflected + sheetAlb.transmitted) - curWalkPower(ws);
 		ws.origin = hit.position;
@@ -535,25 +546,33 @@ export function handleNonOpaqueWalkHit(
 			terminateNoDepositWalk(ws, 'absorbed', 'shadow-disabled-dielectric');
 			return false;
 		}
+		// The lanes part here, so the hero carries the whole path from this vertex on. The change
+		// in this path's power is sampling noise with zero mean, like roulette.
+		if (ws.lanes?.partsAt(face.medium, ws.stack)) {
+			ws.lanes.collapse();
+			syncLanePower(ws, ws.lanes);
+			ws.rouletteResidual += pBefore - curWalkPower(ws);
+		}
+		const pHero = curWalkPower(ws);
 		const res = scatterForwardDielectric(
 			hit,
 			face.medium,
 			ws.direction,
 			ws.stack,
-			ws.lambdaNm,
+			ws.lanes ? ws.lanes.heroNm : null,
 			ws.rng.bounce(step, 'fresnel', { lane }),
 			ws.rng.bounce(step, 'direction-u', { lane }),
 			ws.rng.bounce(step, 'direction-v', { lane }),
 		);
 		if (res.outcome === 'unresolved') {
-			ws.omittedMassBound += pBefore;
+			ws.omittedMassBound += pHero;
 			ws.unresolved = true;
 			ws.unresolvedReason = res.reason;
-			terminateNoDepositWalk(ws, 'unresolved', res.reason, pBefore);
+			terminateNoDepositWalk(ws, 'unresolved', res.reason, pHero);
 			return false;
 		}
 		if (res.outcome === 'absorbed') {
-			ws.absorbedPower += pBefore;
+			ws.absorbedPower += pHero;
 			terminateNoDepositWalk(ws, 'absorbed', res.reason);
 			return false;
 		}
@@ -561,15 +580,15 @@ export function handleNonOpaqueWalkHit(
 		const pAfter = curWalkPower(ws);
 		if (res.bsdfWeight > 1 + 1e-6) {
 			ws.nonPassiveEvents += 1;
-			ws.passivityExcess += pAfter - pBefore;
+			ws.passivityExcess += pAfter - pHero;
 			ws.labels.add('non-passive-surface');
-			ws.omittedMassBound += pBefore;
+			ws.omittedMassBound += pHero;
 			ws.unresolved = true;
 			ws.unresolvedReason = 'non-passive-dielectric';
-			terminateNoDepositWalk(ws, 'unresolved', 'non-passive-dielectric', pBefore);
+			terminateNoDepositWalk(ws, 'unresolved', 'non-passive-dielectric', pHero);
 			return false;
 		}
-		ws.absorbedPower += Math.max(0, pBefore - pAfter);
+		ws.absorbedPower += Math.max(0, pHero - pAfter);
 		ws.stack = res.nextStack;
 		ws.origin = hit.position;
 		ws.direction = res.outgoingDirection;

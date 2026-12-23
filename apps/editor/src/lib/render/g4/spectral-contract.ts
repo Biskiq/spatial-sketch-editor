@@ -27,6 +27,7 @@
  *    D(D+1)/2; raw moment bytes are 8(L+domains)(D + D(D+1)/2) per
  *    source/replicate.
  */
+import { SPECTRAL_BUNDLE_LANES } from './wavelength-lanes';
 import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_PDF, projection } from '../transport/spectrum';
 import {
 	basisLayoutKey,
@@ -456,6 +457,8 @@ export type SpectralSamplingContract = {
 	readonly version: typeof SPECTRAL_CONTRACT_VERSION;
 	readonly kind: 'wavelength-sampling';
 	readonly law: 'full-domain-sampling';
+	/** Wavelengths one path carries, one per equal stratum; each keeps the marginal law above. */
+	readonly coupledLanes: number;
 	readonly domain: { readonly minNm: 380; readonly maxNm: 780 };
 	readonly proposal: {
 		readonly kind: 'uniform' | 'uniform-floor-mixture';
@@ -527,6 +530,7 @@ export function createSpectralSamplingContract(
 		version: SPECTRAL_CONTRACT_VERSION,
 		kind: 'wavelength-sampling' as const,
 		law: 'full-domain-sampling' as const,
+		coupledLanes: args.proposal ? 1 : SPECTRAL_BUNDLE_LANES,
 		domain: { minNm: LAMBDA_MIN_NM, maxNm: LAMBDA_MAX_NM } as const,
 		proposal,
 		weightLaw: {
@@ -569,6 +573,8 @@ export function validateSpectralSamplingContract(
 		add('.version', 'unsupported-spectral-contract-version', 'Unsupported spectral contract version.');
 	if (value.kind !== 'wavelength-sampling')
 		add('.kind', 'invalid-sampling-kind', 'Expected a wavelength sampling contract.');
+	if (value.coupledLanes !== 1 && value.coupledLanes !== SPECTRAL_BUNDLE_LANES)
+		add('.coupledLanes', 'invalid-coupled-lanes', 'Production paths carry one wavelength bundle.');
 	if (value.law !== 'full-domain-sampling')
 		add('.law', 'invalid-wavelength-law', 'Spectral wavelength law must be full-domain-sampling.');
 	if (!isPlainObject(value.domain) || value.domain.minNm !== LAMBDA_MIN_NM || value.domain.maxNm !== LAMBDA_MAX_NM)

@@ -5,6 +5,7 @@
  */
 import type { AllocationCeilings, AllocationPlan } from './allocation';
 import { freezeContract } from './contract';
+import { spectralBundlePower } from './wavelength-lanes';
 import {
 	DEFAULT_FORWARD_LIMITS,
 	primeForwardPlanSteps,
@@ -716,7 +717,9 @@ export function runGlobalMixtureControl(
 			const p =
 				dep.payload.kind === 'rgb-control'
 					? dep.payload.power!.value
-					: dep.payload.lanes.reduce((s, l) => s + l.extensiveWeight, 0);
+					: dep.payload.kind === 'spectral-bundle'
+						? spectralBundlePower(dep.payload)
+						: dep.payload.lanes.reduce((s, l) => s + l.extensiveWeight, 0);
 			const weighted = p * invP;
 			sumPowerByLeaf.set(dep.leafId, (sumPowerByLeaf.get(dep.leafId) ?? 0) + weighted);
 			totalPowerSum += weighted;
