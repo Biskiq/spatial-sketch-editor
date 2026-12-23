@@ -29,7 +29,7 @@ import {
 	type HitShadingStats,
 } from './bounce-hits';
 import { bounceKey } from './bounce-key';
-import { exactSphereScale } from '../resources/exact-sphere-surface';
+import { exactSurfaceOf, type SurfaceProxy } from '../resources/exact-surface-material';
 import { createBlackCapture } from './bounce-material';
 import { runOpticalWorker } from './optical-worker';
 import { participants } from './participants';
@@ -161,12 +161,12 @@ export function createBounceStage(options: BounceStageOptions) {
 	const { owner, receiver, roots, scene } = options;
 	let capture: ReturnType<typeof createBounceCapture> | null = null;
 	let hits: ReturnType<typeof createHitShader> | null = null;
-	/** Black twins by the exact sphere's proxy scale; null is the ordinary mesh. */
-	const blacks = new Map<number | null, Material>();
+	/** Black twins by the exact surface they draw; null is the ordinary mesh. */
+	const blacks = new Map<SurfaceProxy | null, Material>();
 	const blackFor = (source: Material): Material => {
-		const sphere = exactSphereScale(source);
-		const black = blacks.get(sphere) ?? createBlackCapture(sphere);
-		blacks.set(sphere, black);
+		const exact = exactSurfaceOf(source);
+		const black = blacks.get(exact) ?? createBlackCapture(exact);
+		blacks.set(exact, black);
 		return black;
 	};
 	let aborted = false;

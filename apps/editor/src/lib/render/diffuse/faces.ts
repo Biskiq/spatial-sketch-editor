@@ -3,6 +3,7 @@
  * that decides whether a mesh buries what lies inside it (see contact.ts).
  */
 import type { Vec3 } from '../atmosphere/types';
+import { cylinderPrism, type WorldSurface } from '../optics/exact-surface';
 import type { BuiltOccurrence } from '../optics/scene';
 import type { SliceClock } from '../optics/cooperative';
 
@@ -82,6 +83,15 @@ export function worldFaces(
 }
 
 /**
+ * The faces an exact surface cuts receivers with. A sphere is admitted only in clear space,
+ * so it buries nothing. A cylinder may rest a cap on another surface, and buries the disc
+ * under it; the prism keeps that outline within `RIM_TOLERANCE`.
+ */
+function exactContact(surface: WorldSurface, sides: ReadonlySet<number>): SolidFaces | null {
+	return surface.kind === 'sphere' || sides.has(1) ? null : cylinderPrism(surface);
+}
+
+/**
  * A closed solid: all ranges opaque and one-sided on the same side, and every welded
  * directed edge matched by exactly one opposite edge. A ray whose first hit is such a
  * mesh's non-receiving side started inside it.
@@ -103,8 +113,7 @@ export function closedSolid(occurrence: BuiltOccurrence): {
 		sides.add(material.side);
 	}
 	if (sides.size !== 1) return no;
-	// An exact sphere is admitted only in clear space, so it buries no receiver area.
-	if (occurrence.sphere) return { closed: true, solid: null };
+	if (occurrence.exact) return { closed: true, solid: exactContact(occurrence.exact, sides) };
 	const all: Face[] = [];
 	const edges = new Map<string, number>();
 	const welded = new Map<string, number>();
@@ -154,8 +163,7 @@ export async function closedSolidCooperative(
 		sides.add(material.side);
 	}
 	if (sides.size !== 1) return no;
-	// An exact sphere is admitted only in clear space, so it buries no receiver area.
-	if (occurrence.sphere) return { closed: true, solid: null };
+	if (occurrence.exact) return { closed: true, solid: exactContact(occurrence.exact, sides) };
 	const all: Face[] = [];
 	const edges = new Map<string, number>();
 	const welded = new Map<string, number>();

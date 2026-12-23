@@ -13,17 +13,17 @@ import {
 } from 'three';
 import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu';
 import {
-	createExactSphereAdmission,
-	registerSphereCandidate,
-	SPHERE_CLEARANCE,
-} from '$lib/render/optics/exact-sphere-admission';
-import { pointTriangleDistance } from '$lib/render/optics/exact-sphere';
+	createExactSurfaceAdmission,
+	registerExactCandidate,
+	SURFACE_CLEARANCE,
+} from '$lib/render/optics/exact-surface-admission';
+import { pointTriangleDistance } from '$lib/render/optics/exact-surface';
 import {
-	applyExactSphere,
-	clearExactSphere,
-	exactSphereScale,
-	sphereProxyScale,
-} from '$lib/render/resources/exact-sphere-surface';
+	applyExactSurface,
+	clearExactSurface,
+	exactSurfaceOf,
+	surfaceProxy,
+} from '$lib/render/resources/exact-surface-material';
 import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import { coverageKey, participants } from '$lib/render/skylight/participants';
 import { snapshotSurfaces } from '$lib/render/skylight/surface-meshes';
@@ -45,13 +45,14 @@ function ball(material: MeshStandardNodeMaterial, at: Vec3 = [0, 1, 0], radius =
 	mesh.scale.setScalar(2 * radius);
 	let binds = 0;
 	undo.push(
-		registerSphereCandidate(mesh, {
+		registerExactCandidate(mesh, {
+			kind: 'sphere',
 			material: () => mesh.material as Material,
-			bind(scale) {
+			bind(exact) {
 				binds++;
 				const drawn = mesh.material as MeshStandardNodeMaterial;
-				if (scale === null) clearExactSphere(drawn);
-				else applyExactSphere(drawn, scale);
+				if (exact === null) clearExactSurface(drawn);
+				else applyExactSurface(drawn, exact);
 			},
 		}),
 	);
@@ -62,9 +63,9 @@ const box = (size: Vec3, at: Vec3) => {
 	mesh.position.set(...at);
 	return mesh;
 };
-const isExact = (mesh: Mesh) => exactSphereScale(mesh.material as Material) !== null;
+const isExact = (mesh: Mesh) => exactSurfaceOf(mesh.material as Material) !== null;
 const decide = (roots: Object3D[], exact = true) => {
-	const admission = createExactSphereAdmission(() => exact);
+	const admission = createExactSurfaceAdmission(() => exact);
 	admission.sync(roots);
 	return admission;
 };
@@ -99,7 +100,7 @@ describe('who qualifies', () => {
 		decide([mesh]);
 		expect(isExact(mesh)).toBe(true);
 		change(material);
-		const admission = createExactSphereAdmission(() => true);
+		const admission = createExactSurfaceAdmission(() => true);
 		expect(admission.sync([mesh])).toEqual([mesh]);
 		expect(isExact(mesh)).toBe(false);
 	});
@@ -119,7 +120,7 @@ describe('who qualifies', () => {
 	it('returns to triangles when the backend changes under it', () => {
 		let webgpu = true;
 		const mesh = ball(metal());
-		const admission = createExactSphereAdmission(() => webgpu);
+		const admission = createExactSurfaceAdmission(() => webgpu);
 		admission.sync([mesh]);
 		expect(isExact(mesh)).toBe(true);
 		webgpu = false;
@@ -132,8 +133,8 @@ describe('who qualifies', () => {
 describe('contact', () => {
 	it('is measured to the surface: a touching box refuses, a clear one does not', () => {
 		const mesh = ball(metal());
-		const near = box([1, 1, 1], [0, 0.1 - SPHERE_CLEARANCE - 1e-4, 0]);
-		const admission = createExactSphereAdmission(() => true);
+		const near = box([1, 1, 1], [0, 0.1 - SURFACE_CLEARANCE - 1e-4, 0]);
+		const admission = createExactSurfaceAdmission(() => true);
 		admission.sync([mesh, near]);
 		expect(isExact(mesh)).toBe(true);
 		// The other object moves; the sphere does not.
@@ -160,7 +161,7 @@ describe('contact', () => {
 		const wall = new Mesh(new PlaneGeometry(4, 4), new MeshLambertMaterial());
 		const group = new Group().add(wall);
 		group.position.z = -1;
-		const admission = createExactSphereAdmission(() => true);
+		const admission = createExactSurfaceAdmission(() => true);
 		admission.sync([mesh, group]);
 		expect(isExact(mesh)).toBe(true);
 		group.position.z = -0.2;
@@ -213,8 +214,8 @@ describe('the skylight reads the same sphere', () => {
 		const roots = [floor(), mesh];
 		decide(roots);
 		const snapshot = (await snapshotSurfaces(roots, still))!;
-		const index = snapshot.triangles.findIndex((t) => t.sphere);
-		expect(snapshot.triangles.filter((t) => t.sphere)).toHaveLength(1);
+		const index = snapshot.triangles.findIndex((t) => t.exact);
+		expect(snapshot.triangles.filter((t) => t.exact)).toHaveLength(1);
 		expect(snapshot.triangles).toHaveLength(13);
 		expect(snapshot.objects.has(mesh)).toBe(false);
 		expect(snapshot.provisional).toBe(0);
@@ -275,9 +276,9 @@ describe('the skylight reads the same sphere', () => {
 		const mesh = ball(metal());
 		mesh.updateMatrixWorld();
 		const before = coverageKey(participants([mesh]));
-		applyExactSphere(mesh.material as never, sphereProxyScale(mesh.geometry)!);
+		applyExactSurface(mesh.material as never, surfaceProxy('sphere', mesh.geometry)!);
 		const during = coverageKey(participants([mesh]));
-		clearExactSphere(mesh.material as never);
+		clearExactSurface(mesh.material as never);
 		expect(during).not.toBe(before);
 		expect(coverageKey(participants([mesh]))).toBe(before);
 	});

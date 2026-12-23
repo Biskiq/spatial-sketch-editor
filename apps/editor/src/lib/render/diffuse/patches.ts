@@ -321,8 +321,8 @@ export function occurrencePatches(
 	}));
 	occurrence.mesh.ranges.forEach(({ range }, rangeIndex) => {
 		const material = occurrence.materials[range.materialIndex];
-		// An exact sphere is admitted only with no diffuse share: it blocks, never receives.
-		if (!material || material.surface.kind !== 'opaque' || occurrence.sphere) return;
+		// An exact surface is admitted only with no diffuse share: it blocks, never receives.
+		if (!material || material.surface.kind !== 'opaque' || occurrence.exact) return;
 		const sides = ([0, 1] as const).filter((side) =>
 			side === 0 ? material.side !== 1 : material.side !== 0,
 		);
@@ -432,7 +432,7 @@ export async function occurrencePatchesCooperative(
 		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
 		const { range } = occurrence.mesh.ranges[rangeIndex]!;
 		const material = occurrence.materials[range.materialIndex];
-		if (!material || material.surface.kind !== 'opaque' || occurrence.sphere) continue;
+		if (!material || material.surface.kind !== 'opaque' || occurrence.exact) continue;
 		const sides = ([0, 1] as const).filter((side) =>
 			side === 0 ? material.side !== 1 : material.side !== 0,
 		);

@@ -15,7 +15,8 @@ import { refreshEntityReflections } from './scene-entity-reflection';
 import { createAssemblyDrawRoots } from './scene-assembly-draw-roots';
 import { itemBounds } from './scene-item-bounds';
 import { registerOpticalEntity } from './optics/identity';
-import { registerSphereCandidate } from './optics/exact-sphere-admission';
+import type { SurfaceProxy } from './resources/exact-surface-material';
+import { registerExactCandidate } from './optics/exact-surface-admission';
 import { Group, Mesh, type Object3D } from 'three';
 import type { EntityReflection } from './reflection-bindings';
 import { countWork } from '@portfolio/layout-core/kernel';
@@ -133,9 +134,9 @@ type VariantLease = {
 };
 
 export type RetainedItem = {
-	/** The proxy scale of V1's admitted exact sphere, or null for triangles. */
-	sphere: number | null;
-	/** Withdraws an authored sphere from exact admission. */
+	/** V1's admitted exact surface, or null for triangles. */
+	exact: SurfaceProxy | null;
+	/** Withdraws an authored solid from exact admission. */
 	withdraw: (() => void) | null;
 	reflection?: ReflectionBinding | null;
 	materialInputs: Parameters<MaterialStore['acquire']>;
@@ -186,9 +187,9 @@ function texturedDescriptor(
 function withReflection(
 	[descriptor, maps, source, views]: RetainedItem['materialInputs'],
 	reflection?: ReflectionBinding | null,
-	sphere: number | null = null,
+	exact: SurfaceProxy | null = null,
 ): RetainedItem['materialInputs'] {
-	return [descriptor, maps, source, views, reflection, sphere];
+	return [descriptor, maps, source, views, reflection, exact];
 }
 
 /** The descriptor a retained item acquires, with a sampled plan kept beside it. */
@@ -225,7 +226,7 @@ function setMaterial(
 	inputs = entry.materialInputs,
 	reflection = entry.reflection,
 ) {
-	const next = store.acquire(...withReflection(inputs, reflection, entry.sphere));
+	const next = store.acquire(...withReflection(inputs, reflection, entry.exact));
 	entry.mesh.material = next.material;
 	entry.material.release();
 	entry.material = next;
@@ -427,7 +428,7 @@ export function createSceneEntityRepresentation(
 				? (object3d.add(group), onRoot(item.id, group) ?? null)
 				: assemblyRoots.attach(item.component, group, mesh);
 		const entry: RetainedItem = {
-			sphere: null,
+			exact: null,
 			withdraw: null,
 			materialInputs,
 			reflection,
@@ -445,11 +446,15 @@ export function createSceneEntityRepresentation(
 			generation: 0,
 			unregister,
 		};
-		if (item.geometry.kind === 'unit' && item.geometry.shape === 'sphere')
-			entry.withdraw = registerSphereCandidate(mesh, {
+		if (
+			item.geometry.kind === 'unit' &&
+			(item.geometry.shape === 'sphere' || item.geometry.shape === 'cylinder')
+		)
+			entry.withdraw = registerExactCandidate(mesh, {
+				kind: item.geometry.shape,
 				material: () => entry.material.material,
-				bind(scale) {
-					entry.sphere = scale;
+				bind(exact) {
+					entry.exact = exact;
 					setMaterial(options.store, entry);
 					// The silhouette changed: shadow maps and every World product re-read it.
 					options.casters?.publish({ kind: 'changed', entity: item.id });

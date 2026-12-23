@@ -17,15 +17,15 @@ import { occurrencePatches, patchOfHit } from '$lib/render/diffuse/patches';
 import { OCCLUDED } from '$lib/render/diffuse/types';
 import { closedSolid } from '$lib/render/diffuse/faces';
 import { createOpticalCapture } from '$lib/render/optics/capture';
-import { intersectSphere, worldSphere } from '$lib/render/optics/exact-sphere';
+import { intersectSurface, worldSurface } from '$lib/render/optics/exact-surface';
 import { queryOpticalScene } from '$lib/render/optics/query';
 import { OpticalScene } from '$lib/render/optics/scene';
 import type { OpticalHit, RayInput } from '$lib/render/optics/types';
 import {
-	applyExactSphere,
-	clearExactSphere,
-	sphereProxyScale,
-} from '$lib/render/resources/exact-sphere-surface';
+	applyExactSurface,
+	clearExactSurface,
+	surfaceProxy,
+} from '$lib/render/resources/exact-surface-material';
 import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import {
 	scatterForwardDielectric,
@@ -69,7 +69,7 @@ async function install(ball: Mesh, capture = createOpticalCapture()) {
 }
 
 function exact<T extends MeshStandardNodeMaterial>(material: T): T {
-	applyExactSphere(material, sphereProxyScale(unit())!);
+	applyExactSurface(material, surfaceProxy('sphere', unit())!);
 	return material;
 }
 const exactBall = (material: MeshStandardNodeMaterial) =>
@@ -95,23 +95,23 @@ describe('the accepted sphere', () => {
 		const placed = mesh('m', unit(), metal(), CENTRE, 2 * R);
 		placed.rotation.set(0.3, 1.1, -0.7);
 		placed.updateMatrixWorld();
-		const sphere = worldSphere(placed.matrixWorld.elements)!;
+		const sphere = worldSurface('sphere', placed.matrixWorld.elements)!;
 		expect(sphere.radius).toBeCloseTo(R, 14);
 		placed.scale.y *= 1.0001;
 		placed.updateMatrixWorld();
-		expect(worldSphere(placed.matrixWorld.elements)).toBeNull();
+		expect(worldSurface('sphere', placed.matrixWorld.elements)).toBeNull();
 	});
 
 	it('keeps its precision for a small sphere far away and at grazing incidence', () => {
-		const sphere = { centre: [0, 0, -5000] as Vec3, radius: 0.01 };
+		const sphere = { kind: 'sphere', centre: [0, 0, -5000], radius: 0.01 } as const;
 		for (const b of [0, 0.5, 0.99, 0.999999]) {
-			const [near, far] = intersectSphere([0.01 * b, 0, 0], [0, 0, -1], sphere)!;
+			const [near, far] = intersectSurface([0.01 * b, 0, 0], [0, 0, -1], sphere)!;
 			const half = 0.01 * Math.sqrt(1 - b * b);
-			expect(Math.abs(near - (5000 - half))).toBeLessThan(2e-12);
-			expect(Math.abs(far - (5000 + half))).toBeLessThan(2e-12);
+			expect(Math.abs(near.distance - (5000 - half))).toBeLessThan(2e-12);
+			expect(Math.abs(far.distance - (5000 + half))).toBeLessThan(2e-12);
 		}
-		expect(intersectSphere([0.01 * 1.000001, 0, 0], [0, 0, -1], sphere)).toBeNull();
-		expect(intersectSphere([0.01, 0, 0], [0, 0, -1], sphere)).toBeNull();
+		expect(intersectSurface([0.01 * 1.000001, 0, 0], [0, 0, -1], sphere)).toBeNull();
+		expect(intersectSurface([0.01, 0, 0], [0, 0, -1], sphere)).toBeNull();
 	});
 
 	it('gives V1 exact distance, facing, normal and bounds from outside and inside', async () => {
@@ -127,7 +127,11 @@ describe('the accepted sphere', () => {
 				? (near as Vec3)
 				: ((near as Vec3).map((c, k) => c - 1.5 * R * direction[k]!) as never as Vec3);
 			const hit = hitOf(scene, { origin, direction });
-			const roots = intersectSphere(origin, direction, { centre: CENTRE, radius: R });
+			const roots = intersectSurface(origin, direction, {
+				kind: 'sphere',
+				centre: CENTRE,
+				radius: R,
+			})?.map((root) => root.distance) as [number, number] | undefined;
 			if (!roots || roots[1] < 0) {
 				expect(hit?.instancePath.includes('ball') ?? false).toBe(false);
 				continue;
@@ -154,11 +158,11 @@ describe('the accepted sphere', () => {
 		const before = await install(ball, capture);
 		exact(material);
 		const during = await install(ball, capture);
-		clearExactSphere(material);
+		clearExactSurface(material);
 		const after = await install(ball, capture);
-		expect(before.occurrence.sphere).toBeNull();
-		expect(during.occurrence.sphere).toMatchObject({ radius: R });
-		expect(after.occurrence.sphere).toBeNull();
+		expect(before.occurrence.exact).toBeNull();
+		expect(during.occurrence.exact).toMatchObject({ radius: R });
+		expect(after.occurrence.exact).toBeNull();
 		expect(during.occurrence.record.mesh).not.toBe(before.occurrence.record.mesh);
 		expect(after.occurrence.record.mesh).toBe(before.occurrence.record.mesh);
 	});

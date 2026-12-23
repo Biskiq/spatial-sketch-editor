@@ -1,9 +1,9 @@
 /**
- * Exact sphere raster qualification on observed WebGPU: compares silhouettes, samples,
+ * Exact surface raster qualification on observed WebGPU: compares silhouettes, samples,
  * depth, position, normal, facing and shadow maps with an independent double-precision
  * intersection at the same sample positions. Exits non-zero on any failed case.
  *
- * node apps/editor/tests/e2e/exact-sphere/raster.mjs [out.json]
+ * node apps/editor/tests/e2e/exact-surface/raster.mjs [out.json]
  */
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
@@ -29,11 +29,11 @@ try {
 	page.on('console', (message) => {
 		if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text());
 	});
-	await page.goto(`${server.resolvedUrls.local[0]}tests/e2e/exact-sphere/raster.html`);
-	await page.waitForFunction(() => typeof window.runExactSphere === 'function', null, {
+	await page.goto(`${server.resolvedUrls.local[0]}tests/e2e/exact-surface/raster.html`);
+	await page.waitForFunction(() => typeof window.runExactSurface === 'function', null, {
 		timeout: 60_000,
 	});
-	const report = await page.evaluate(() => window.runExactSphere());
+	const report = await page.evaluate(() => window.runExactSurface());
 	report.errors = errors;
 	if (process.argv[2]) await writeFile(resolve(process.argv[2]), `${JSON.stringify(report, null, 2)}\n`);
 	for (const c of report.cases) console.log(c.pass ? 'pass' : 'FAIL', c.name, JSON.stringify(c.measured));

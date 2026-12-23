@@ -48,10 +48,11 @@ import {
 } from 'three/webgpu';
 
 import {
-	applyExactSphere,
-	clearExactSphere,
-	exactSphereScale,
-} from '../resources/exact-sphere-surface';
+	applyExactSurface,
+	clearExactSurface,
+	exactSurfaceOf,
+	type SurfaceProxy,
+} from '../resources/exact-surface-material';
 
 type Bindable = MeshStandardNodeMaterial | MeshLambertNodeMaterial;
 type Builder = Parameters<LightingNode['setup']>[0];
@@ -207,9 +208,9 @@ export function createCaptureVariant(
 	variant.lightsNode = null;
 	variant.setupEnvironment = () => environment(null, physical) as never;
 	variant.setupLightingModel = () => new DiffuseCaptureModel(fresnel) as never;
-	const sphere = exactSphereScale(material);
+	const exact = exactSurfaceOf(material);
 	if (hit) {
-		if (sphere !== null) clearExactSphere(variant);
+		if (exact !== null) clearExactSurface(variant);
 		variant.name = `${material.name}|lf6-hit`;
 		variant.side = FrontSide;
 		variant.flatShading = false;
@@ -222,18 +223,18 @@ export function createCaptureVariant(
 			() => clip;
 		const key = variant.customProgramCacheKey.bind(variant);
 		variant.customProgramCacheKey = () => `${key()}|lf6-hit`;
-	} else if (sphere !== null) applyExactSphere(variant, sphere);
+	} else if (exact !== null) applyExactSurface(variant, exact);
 	return variant;
 }
 
 /** Unqualified participants still occlude; they contribute no reflected light. */
-export function createBlackCapture(sphere: number | null = null): MeshBasicNodeMaterial {
+export function createBlackCapture(exact: SurfaceProxy | null = null): MeshBasicNodeMaterial {
 	const black = new MeshBasicNodeMaterial({
 		side: DoubleSide,
 		color: 0x000000,
 	});
 	black.colorNode = vec3(0);
 	black.fog = false;
-	if (sphere !== null) applyExactSphere(black, sphere);
+	if (exact !== null) applyExactSurface(black, exact);
 	return black;
 }

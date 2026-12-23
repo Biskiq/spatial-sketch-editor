@@ -1,6 +1,6 @@
 import type { Vec3 } from '../atmosphere/types';
 import type { ActiveTraceRange } from '../correspondence/trace-primitive';
-import type { AnalyticSurface } from './exact-sphere';
+import type { AnalyticSurface } from './exact-surface';
 import type { OpticalIdentity } from './identity';
 import type { Coverage } from '../skylight/surface-coverage';
 import type { SolidMedium } from '../optical/solid-medium';
@@ -212,7 +212,7 @@ export type OpticalHit = {
 	instancePath: string;
 	identity: OpticalIdentity | null;
 	meshRevision: string;
-	/** Always 0 on an analytic surface, which has one face. */
+	/** On an analytic surface, its smooth part (`SurfacePart`); 0 on a sphere. */
 	sourceTriangle: number;
 	groupIndex: number;
 	materialIndex: number;

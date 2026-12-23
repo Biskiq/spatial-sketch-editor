@@ -17,7 +17,7 @@ tree. This page owns the assignments. Thresholds stay in the
 
 | Advisory recommendation | Disposition | Next owner |
 | --- | --- | --- |
-| Exact authored spheres | **Adopted**, owner approved. Glass and pure-metal spheres clear of other geometry, WebGPU only ([rule](./transport.md#analytic-spheres)) | Closed |
+| Exact authored spheres | **Adopted**, owner approved. Glass and pure-metal spheres clear of other geometry, WebGPU only ([rule](./transport.md#analytic-surfaces)) | Closed |
 | Lookup, copying, hashing and overlap costs | **Completed**, bit-identical | Closed |
 | Pausable bounce-light assembly and solve | **Completed**, bit-identical | Closed |
 | Bounce-light operator reuse | **Already present** when geometry, coverage and media are unchanged | Closed |
@@ -48,7 +48,7 @@ predate it, so check each claim against `main`. The seams:
 - `primeForwardPlanSteps` after binding in any new driver, and `openWs6TerminalTargetsSteps` for the
   sealed targets.
 
-An exact sphere is one V1 occurrence with `sourceTriangle` 0. Read `isExactSphere`; never decide
+An exact surface is one V1 occurrence whose `sourceTriangle` is its part. Read `exactKindOf`; never decide
 eligibility again. Drop stored U events with the geometry generation. Add a dispersive exact-sphere
 test. New per-source or per-cell setup must pause, because the 32 ms worker limit has no exemption.
 

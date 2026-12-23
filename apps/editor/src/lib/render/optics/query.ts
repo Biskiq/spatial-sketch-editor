@@ -2,8 +2,8 @@ import { BackSide, Box3, FrontSide, Matrix3, Ray, Vector3 } from 'three';
 import type { Vec3 } from '../atmosphere/types';
 import { opticalTriangleCast } from '../bvh-adapter';
 import { boxEntry, normalized } from './bounds';
-import { intersectSphere } from './exact-sphere';
-import { evaluateHit, evaluateSphereHit } from './hit';
+import { intersectSurface } from './exact-surface';
+import { evaluateHit, evaluateExactHit } from './hit';
 import type { OpticalScene } from './scene';
 import { dielectricFresnel, sheetTransmissionLinear } from '../optical/sheet-optics';
 import { mediumIndex, type SolidMedium } from '../optical/solid-medium';
@@ -90,7 +90,7 @@ function collect(
 	work.tlasNodes = scene.index.cast(ray, near, bound, (path) => {
 		work.occurrences++;
 		const occurrence = scene.occurrences.get(path)!;
-		if (occurrence.sphere) {
+		if (occurrence.exact) {
 			const material = occurrence.materials[occurrence.mesh.ranges[0]!.range.materialIndex];
 			if (!material) return false;
 			if (work.triangles >= limit) {
@@ -98,12 +98,12 @@ function collect(
 				return true;
 			}
 			work.triangles++;
-			const roots = intersectSphere(
+			const roots = intersectSurface(
 				ray.origin.toArray(),
 				ray.direction.toArray(),
-				occurrence.sphere,
+				occurrence.exact,
 			);
-			for (const [root, distance] of (roots ?? []).entries()) {
+			for (const [root, { distance, part }] of (roots ?? []).entries()) {
 				const front = root === 0;
 				const receives = front ? material.side !== BackSide : material.side !== FrontSide;
 				if (!receives && !material.blockBothSides && !blockBackfaces) continue;
@@ -114,7 +114,7 @@ function collect(
 					occurrence.solid?.status !== 'qualified'
 				)
 					continue;
-				const hit = evaluateSphereHit(occurrence, material, ray, distance, front, receives);
+				const hit = evaluateExactHit(occurrence, material, ray, { distance, part }, front, receives);
 				add(typeof hit === 'string' ? { distance, reason: hit } : hit);
 				if (exhausted) return true;
 			}

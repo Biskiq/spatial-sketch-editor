@@ -57,7 +57,7 @@ metal (0.14682 against 0.14688). Forward and backward transport agree within one
 
 ## Exact spheres
 
-The [contract](../../../plans/t2-light-and-form/transport.md#analytic-spheres) sets eligibility, identity
+The [contract](../../../plans/t2-light-and-form/transport.md#analytic-surfaces) sets eligibility, identity
 and consumers. The refusal rule is unchanged: spheres that stay triangles still refuse. Evidence:
 
 | Check | Result |

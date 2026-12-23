@@ -2528,7 +2528,8 @@ unchanged ([Stage 6b §6.2](./g4-stage-6b.md)).
   `ws6-neumann-1`, R = 8 and frozen milestones up to 131,072 roots per source.
 - **Surface contract:** authored glass and pure-metal spheres clear of other geometry are exact
   spheres in every WebGPU consumer ([rule](./rendering.md#what-a-capture-sees),
-  [V1](./transport.md#analytic-spheres)). Everything else keeps its triangles.
+  [V1](./transport.md#analytic-surfaces)). WS8 adds finite cylinders. Everything else keeps its
+  triangles.
 - **Responsiveness:** the whole session is timed. World light waits for the caustic update.
 - **Evidence:** [production comparison, browser qualification, limits](../../qa/g4-stage-6b/ws6-correct/README.md)
   and the [transport review](../../qa/g4-stage-6b/ws6-correct/transport-review.md).

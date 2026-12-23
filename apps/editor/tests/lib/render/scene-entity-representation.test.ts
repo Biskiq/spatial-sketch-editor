@@ -6,8 +6,8 @@
  * rebuild only for a changed item, leases on the Canvas stores, a pick root per
  * entity, and nothing shared across Canvases.
  */
-import { createExactSphereAdmission } from '$lib/render/optics/exact-sphere-admission';
-import { exactSphereScale } from '$lib/render/resources/exact-sphere-surface';
+import { createExactSurfaceAdmission } from '$lib/render/optics/exact-surface-admission';
+import { exactSurfaceOf } from '$lib/render/resources/exact-surface-material';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	Mesh,
@@ -276,11 +276,11 @@ describe('E7/R4 — retained Scene entities', () => {
 				material: { kind: 'standard', color: '#ffffff', roughness: 0.1, metalness }
 			});
 		representation.update(description(sphere('a', 0), sphere('b', 3), item('box')));
-		const admission = createExactSphereAdmission(() => true);
+		const admission = createExactSurfaceAdmission(() => true);
 		const [a, b] = [bodyOf(representation, 'a'), bodyOf(representation, 'b')];
 		const triangles = a.material;
 		expect(admission.sync([representation.object3d])).toEqual([a, b]);
-		expect(exactSphereScale(a.material as Material)).toBeGreaterThan(1);
+		expect(exactSurfaceOf(a.material as Material)?.scale).toBeGreaterThan(1);
 		// One exact look, one material; the triangle look is released.
 		expect(a.material).toBe(b.material);
 		expect(a.material).not.toBe(triangles);
@@ -290,7 +290,7 @@ describe('E7/R4 — retained Scene entities', () => {
 		// An edited item is a new body: it is decided afresh, and the old one is withdrawn.
 		representation.update(description(sphere('a', 0, 0.5), item('box')));
 		expect(admission.sync([representation.object3d])).toEqual([]);
-		expect(exactSphereScale(bodyOf(representation, 'a').material as Material)).toBeNull();
+		expect(exactSurfaceOf(bodyOf(representation, 'a').material as Material)).toBeNull();
 		representation.dispose();
 		expect(store.stats().live).toBe(0);
 	});

@@ -21,8 +21,8 @@ authored primitive and evaluated transform establish that surface unambiguously.
 physical consumers must use that surface consistently. Rendering may use a derived rasterization
 proxy provided that its coverage, depth, surface position and normal are resolved against the
 accepted analytic surface. Occurrences without an admitted analytic representation retain the
-existing triangle authority. The sphere is the only admitted primitive. Its eligibility, identity
-and consumers are in [V1](./transport.md#analytic-spheres).
+existing triangle authority. Spheres and finite cylinders are the admitted
+primitives. Their eligibility, identity and consumers are in [V1](./transport.md#analytic-surfaces).
 
 | Participant | Capture and change behavior |
 | --- | --- |

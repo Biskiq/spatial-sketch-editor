@@ -24,8 +24,8 @@ import {
 import { worldTriangles } from '../optical/pane-geometry';
 import { transformAperture } from '../layout-apertures';
 import { captureDependency, digest } from './capture-dependency';
-import { ANALYTIC_SPHERE, ANALYTIC_SPHERE_KEY } from './exact-sphere';
-import { isExactSphere } from './exact-sphere-admission';
+import { ANALYTIC_SURFACES, analyticSurfaceKey } from './exact-surface';
+import { exactKindOf } from './exact-surface-admission';
 import type { OpticalAperture } from './types';
 
 const ATTRIBUTES = ['normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3', 'color'];
@@ -438,9 +438,10 @@ export function createOpticalCapture() {
 			];
 			const entries = meshCache.get(geometry) ?? new Map();
 			meshCache.set(geometry, entries);
-			// The representation is part of the content key: see `exact-sphere.ts`.
-			const analytic = isExactSphere(source);
-			const variant = `${drawMaterials}|${analytic}`;
+			// The representation is part of the content key: see `exact-surface.ts`.
+			const kind = exactKindOf(source);
+			const analytic = kind && ANALYTIC_SURFACES[kind];
+			const variant = `${drawMaterials}|${kind}`;
 			let entry = entries.get(variant);
 			if (
 				!entry ||
@@ -450,7 +451,7 @@ export function createOpticalCapture() {
 				try {
 					const copy = await copyMesh(geometry, ranges);
 					const data: MeshBytes = analytic
-						? { ...copy, key: copy.key + ANALYTIC_SPHERE_KEY, analytic: ANALYTIC_SPHERE }
+						? { ...copy, key: copy.key + analyticSurfaceKey(analytic), analytic }
 						: copy;
 					const dataBytes =
 						data.position.byteLength +

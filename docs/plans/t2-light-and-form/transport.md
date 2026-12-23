@@ -33,21 +33,31 @@ coverage reader against actual product raster with these probes and repeat the a
 qualification when making that change. V1 retains the existing LF convention.
 [V1 Laboratory replay and evidence](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/v1-qualification/README.md).
 
-### Analytic spheres
+### Analytic surfaces
 
-The [analytic-surface rule](./rendering.md#what-a-capture-sees) admits one primitive here. An
-authored Scene sphere is the exact sphere `|p − c| = r` in every consumer when all of these hold:
+The [analytic-surface rule](./rendering.md#what-a-capture-sees) admits two primitives here. An
+authored Scene sphere is the exact sphere `|p − c| = r`, and an authored Scene cylinder is the exact
+closed cylinder of radius `r` and half height `h` about its axis, in every consumer when all of
+these hold:
 
 - the backend is WebGPU;
-- its world transform is a similarity within 10⁻⁶ and does not mirror;
-- its tessellation is closed and inscribed in the sphere;
+- its world transform is a similarity within 10⁻⁶ and does not mirror. A cylinder may also stretch
+  along its own axis;
+- its tessellation is closed and inscribed in the surface;
 - its resolved material is a qualified optical solid, or a uniform metal with exactly zero diffuse
   share and no coat, sheen, texture or procedural node, with certain coverage;
 - every other participating surface is at least 3 mm away. That exceeds D1's contact pad and the
-  skylight's 2 mm tap offset. Contact clipping exists only for triangles.
+  skylight's 2 mm tap offset. A flat cap adds one exception: a surface may lie flush with it (within
+  10⁻⁶ of the scene's coordinates) or wholly beyond its plane, as when a cylinder stands on a plinth.
+  Two glass caps may not touch, because their shared interface has no exact owner.
 
-Any other sphere is triangles in every consumer. WebGL2 always uses triangles. Imported and Layout
-spheres, diffuse or coated spheres, ellipsoids and other primitives are not admitted.
+Any other sphere or cylinder is triangles in every consumer. WebGL2 always uses triangles. Imported
+and Layout primitives, diffuse or coated ones, ellipsoids, elliptic cylinders, cones and other
+primitives are not admitted.
+
+**Why cylinders.** At 12.5 cm receiver cells, 20 of 21 refused paths in a 288,000-path sample of the
+exhibition were shading leaks round one brass cylinder: its smooth normals disagreed with its flat
+faces. With the exact surface that sample refuses none there.
 
 **One decision.** Admission runs before each frame's captures and binds the exact raster to the
 drawn material. That binding is the only record. V1 capture, the skylight snapshots, D1, shadows and
@@ -56,23 +66,29 @@ any object, editing a material or changing backend re-decides it. A change repub
 The representation is part of the V1 mesh key, the skylight coverage key and the material-store key,
 so cached geometry, visibility and D1 results cannot cross it.
 
-**Hits.** One occurrence contributes two ordered roots of the ray equation. Distance, side and
-normal come from the sphere, and the shading normal equals the geometric normal. Bounds, enclosed
-volume and exit tables are closed-form. The sphere carries no D1 patches (it has no diffuse share)
-but still blocks. The skylight tree holds it as one primitive with exact distance, facing and
-identity, and a hit on it is black as before.
+**Hits.** One occurrence contributes two ordered roots of the ray equation. `sourceTriangle` names the
+part: 0 the sphere or the curved side, 1 the top cap, 2 the bottom cap. Distance, side and normal come
+from the surface, and the shading normal equals the geometric normal on every part. A ray through a
+rim takes one part, never both. Bounds, enclosed volume and the sphere's exit table are closed-form. A
+cylinder's exit table is built from its exact chords. The surface carries no D1 patches (it has no
+diffuse share) but still blocks. The skylight tree holds it as one primitive with exact distance,
+facing and identity, and a hit on it is black as before.
+
+**A cap at rest** buries the disc under it. D1 clips its receivers with a circumscribed prism whose
+outline stays within 0.1 mm of the circle, so exposed area is never overstated. Under glass that disc
+stays a receiver. Skylight chart cuts use a twelve-sided outline round the same circle.
 
 **Raster.** The proxy is the tessellation enlarged by the reciprocal of its own inradius, plus the
 rasterizer's 1/256 px vertex grid. The ray is interpolated per sample. The fragment stage resolves
-coverage, depth, position and normal against the sphere, including near-plane cuts and a camera
-inside. Shadow passes draw the two roots by side. A Stage slice through a two-sided sphere shows no
+coverage, depth, position and normal against the surface, including near-plane cuts and a camera
+inside. Shadow passes draw the two roots by side. A Stage slice through a two-sided surface shows no
 far wall where the slice removes the near root. This affects the view only.
 
-[Contact and admission](../../../apps/editor/src/lib/render/optics/exact-sphere-admission.ts) ·
-[intersection](../../../apps/editor/src/lib/render/optics/exact-sphere.ts) ·
-[raster](../../../apps/editor/src/lib/render/resources/exact-sphere-surface.ts) ·
-[tests](../../../apps/editor/tests/lib/render/exact-sphere) ·
-[GPU probe](../../../apps/editor/tests/e2e/exact-sphere)
+[Contact and admission](../../../apps/editor/src/lib/render/optics/exact-surface-admission.ts) ·
+[intersection](../../../apps/editor/src/lib/render/optics/exact-surface.ts) ·
+[raster](../../../apps/editor/src/lib/render/resources/exact-surface-material.ts) ·
+[tests](../../../apps/editor/tests/lib/render/exact-surface) ·
+[GPU probe](../../../apps/editor/tests/e2e/exact-surface)
 
 ## D1 · A retained diffuse solve on actual receivers
 

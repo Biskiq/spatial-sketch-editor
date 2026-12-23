@@ -17,11 +17,11 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { traceEyePathSample } from '$lib/render/g4/eye-transport';
 import { createOpticalCapture } from '$lib/render/optics/capture';
 import {
-	createExactSphereAdmission,
-	registerSphereCandidate,
-} from '$lib/render/optics/exact-sphere-admission';
+	createExactSurfaceAdmission,
+	registerExactCandidate,
+} from '$lib/render/optics/exact-surface-admission';
 import { OpticalScene } from '$lib/render/optics/scene';
-import { applyExactSphere } from '$lib/render/resources/exact-sphere-surface';
+import { applyExactSurface } from '$lib/render/resources/exact-surface-material';
 import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import { sampler } from '$lib/render/transport/random';
 
@@ -77,12 +77,13 @@ async function refusals(exact: boolean) {
 	];
 	const roots = [place('floor', new BoxGeometry(9, 0.04, 6.75), matte, [3, 0.02, 3]), ...balls];
 	const undo = balls.map((mesh) =>
-		registerSphereCandidate(mesh, {
+		registerExactCandidate(mesh, {
+			kind: 'sphere',
 			material: () => mesh.material as Material,
-			bind: (scale) => applyExactSphere(mesh.material as MeshStandardNodeMaterial, scale!),
+			bind: (exact) => applyExactSurface(mesh.material as MeshStandardNodeMaterial, exact!),
 		}),
 	);
-	const admission = createExactSphereAdmission(() => exact);
+	const admission = createExactSurfaceAdmission(() => exact);
 	admission.sync(roots);
 	expect(admission.stats().exact).toBe(exact ? 2 : 0);
 	for (const run of undo) run();

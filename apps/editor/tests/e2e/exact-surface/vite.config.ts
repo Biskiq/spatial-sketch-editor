@@ -7,10 +7,10 @@ export default defineConfig({
 	root: editorDir,
 	appType: 'mpa',
 	publicDir: false,
-	cacheDir: resolve(editorDir, 'node_modules/.vite/exact-sphere'),
+	cacheDir: resolve(editorDir, 'node_modules/.vite/exact-surface'),
 	resolve: { alias: { $lib: resolve(editorDir, 'src/lib') } },
 	server: { fs: { strict: false } },
 	optimizeDeps: {
-		entries: ['tests/e2e/exact-sphere/raster.html'],
+		entries: ['tests/e2e/exact-surface/raster.html'],
 		 include: ['three', 'three/webgpu', 'three/tsl'] },
 });
