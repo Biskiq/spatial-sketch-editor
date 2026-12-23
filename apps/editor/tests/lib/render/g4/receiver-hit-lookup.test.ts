@@ -2,7 +2,7 @@ import { BoxGeometry, FrontSide, Mesh, MeshBasicMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createV1UReceiverHitResolver, findCausticQBindingForHit } from '$lib/render/g4/q-receiver';
 import { buildV1ReceiverGeometry } from '$lib/render/g4/receiver-v1-geometry';
-import type { OpticalHit } from '$lib/render/optics/hit';
+import type { OpticalHit } from '$lib/render/optics/types';
 import { queryOpticalScene } from '$lib/render/optics/query';
 import { opticalWorld } from '../diffuse/world';
 

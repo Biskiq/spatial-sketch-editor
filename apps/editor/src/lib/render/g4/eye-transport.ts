@@ -44,7 +44,11 @@ import type { CausticQProvider, CausticQResult } from './q-receiver';
 import { listUReceiverSources, queryUReceiver, uReceiverEntryForLeaf } from './u-receiver';
 import { supportMatchesPoint } from './u-receiver-geometry';
 import { queryTableLeaf } from './u-receiver-eval';
-import { findUReceiverTableLeaf, type UReceiverTableLeaf } from './u-receiver-table';
+import {
+	evaluateUReceiverTableAt,
+	findUReceiverTableLeaf,
+	type UReceiverTableLeaf,
+} from './u-receiver-table';
 import { diffuseResponseFamily } from './response-eval';
 import { validateUReceiverIdentityMatch } from './u-receiver-validation';
 import type {
@@ -264,6 +268,9 @@ const EYE_REPLAY_LABELS = [
 	'wavelength-continuous-suffix',
 ] as const;
 
+/** One wavelength reads the light its receiver kept for that part of the spectrum. */
+const EYE_BAND_LABELS = ['dispersive-eye-suffix-banded', 'single-dual-projection'] as const;
+
 const EYE_REPLAY_REUSE_LABEL = 'dispersive-eye-suffix-replay-reuse' as const;
 
 export function eyeSpectralBoundaryLabels(
@@ -328,6 +335,17 @@ function replayBandContribution(
 	return {
 		throughput: [beta[0], beta[1], beta[2]],
 		rgb: [scalar * w[0], scalar * w[1], scalar * w[2]],
+	};
+}
+
+/** Throughput times light that is already projected. */
+function bandedContribution(
+	beta: Rgb,
+	light: Rgb,
+): { readonly throughput: Rgb; readonly rgb: Rgb } {
+	return {
+		throughput: [beta[0], beta[1], beta[2]],
+		rgb: [beta[0] * light[0], beta[0] * light[1], beta[0] * light[2]],
 	};
 }
 
@@ -555,6 +573,8 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		eyeOrder: number,
 		hit: OpticalHit,
 		qResult: Extract<CausticQResult, { ok: true }>,
+		/** Direct light at the path's wavelength, when it has one and the receiver kept it. */
+		banded: Rgb | null,
 	): void => {
 		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
 		const replayReady = band.lambda !== null && activeReplay !== null;
@@ -583,6 +603,16 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				projectionResult = replayBandContribution(band, state.beta, activeReplay);
 				boundaryLabels = EYE_REPLAY_LABELS;
 			}
+		} else if (banded) {
+			// D1 holds its bounce in RGB; a spectral path reads that as it reads ordinary bounce.
+			projectionResult = bandedContribution(state.beta, banded);
+			const { rgb } = projectBandContribution(band, state.beta, [
+				qResult.bounceExitance[0] / Math.PI,
+				qResult.bounceExitance[1] / Math.PI,
+				qResult.bounceExitance[2] / Math.PI,
+			]);
+			addRgb(projectionResult.rgb, rgb);
+			boundaryLabels = EYE_BAND_LABELS;
 		} else {
 			projectionResult = projectBandContribution(band, state.beta, qResult.radiance);
 			boundaryLabels = eyeSpectralBoundaryLabels(band.lambda, false);
@@ -596,7 +626,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		}
 		if (!qResult.qualified) qualified = false;
 		if (band.lambda !== null && !replayReady) {
-			qualified = false;
+			if (!banded) qualified = false;
 			for (const label of boundaryLabels) labels.add(label);
 		}
 		pendingContributions.push({
@@ -623,10 +653,13 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		hit: OpticalHit,
 		result: UReceiverQuerySuccess,
 		routeExplicitFallback: boolean,
+		/** Light of each contribution at the path's wavelength, when it has one. */
+		banded: readonly Rgb[] | null,
 	): void => {
 		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
 		const replayReady = band.lambda !== null && activeReplay !== null;
-		for (const contribution of result.contributions) {
+		for (const [index, contribution] of result.contributions.entries()) {
+			const light = banded?.[index];
 			const zeroRadiance = isZeroRgb(contribution.rgb);
 			let projectionResult: { readonly throughput: Rgb; readonly rgb: Rgb };
 			let boundaryLabels: readonly string[];
@@ -652,6 +685,9 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					projectionResult = replayBandContribution(band, state.beta, activeReplay);
 					boundaryLabels = EYE_REPLAY_LABELS;
 				}
+			} else if (light) {
+				projectionResult = bandedContribution(state.beta, light);
+				boundaryLabels = EYE_BAND_LABELS;
 			} else {
 				projectionResult = projectBandContribution(band, state.beta, contribution.rgb);
 				boundaryLabels = eyeSpectralBoundaryLabels(band.lambda, false);
@@ -664,7 +700,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				labels.add(EYE_REPLAY_REUSE_LABEL);
 			}
 			if (band.lambda !== null && !replayReady) {
-				qualified = false;
+				if (!light) qualified = false;
 				for (const label of boundaryLabels) labels.add(label);
 			}
 			const fallbackLabel = routeExplicitFallback ? 'explicit-u-fallback' : null;
@@ -1138,8 +1174,28 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					continuation: chosenTerm,
 				},
 			);
+			const spectralLight = (sourceIds: readonly string[]): Rgb[] | null => {
+				const table = input.uStore?.table;
+				if (band.lambda === null || !uInfo.available || !uInfo.tableLeaf || !table) return null;
+				const lights: Rgb[] = [];
+				for (const id of sourceIds) {
+					const light = evaluateUReceiverTableAt(
+						table,
+						uInfo.tableLeaf.index,
+						table.sourceIds.indexOf(id),
+						woL,
+						band.lambda,
+					);
+					if (!light) return null;
+					lights.push(light);
+				}
+				return lights;
+			};
 			if (walkStep.scoreQ && qResult && qResult.ok) {
-				recordQ(eyeOrder, hit, qResult);
+				const lights = uInfo.available ? spectralLight(uInfo.sourceIds) : null;
+				const direct = lights ? zeroRgb() : null;
+				if (direct) for (const light of lights!) addRgb(direct, light);
+				recordQ(eyeOrder, hit, qResult, direct);
 			}
 			if (walkStep.scoreU && route.kind === 'U') {
 				if (!uInfo.available) {
@@ -1163,7 +1219,13 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 						? queryTableLeaf(input.uStore!.identity, input.uStore!.table!, uInfo.tableLeaf, query)
 						: queryUReceiver(input.uStore, query);
 					if (uResult.ok) {
-						recordU(eyeOrder, hit, uResult, route.explicitFallback);
+						recordU(
+							eyeOrder,
+							hit,
+							uResult,
+							route.explicitFallback,
+							spectralLight(uResult.contributions.map((entry) => entry.sourceId)),
+						);
 					} else {
 						qualified = false;
 						const failure = uResult as UReceiverQueryFailure;

@@ -161,10 +161,13 @@ export function productionReceiverDescriptor(input: {
 	readonly frameGeneration?: string;
 	readonly side?: 'front' | 'back';
 	readonly angularBasis?: ResponseDescriptor['angularBasis'];
+	/** Answer a Q receiver explicitly, for an eye path the retained field cannot serve. */
+	readonly explicit?: boolean;
 }): ResponseDescriptor {
 	const classified = classifyProductionReceiverFamily(input.shading);
 	if (!classified)
 		throw new Error(`receiver-family-unsupported: metalness ${input.shading.metalness}`);
+	const responseClass = input.explicit ? 'U' : classified.class;
 	const frameGeneration = input.frameGeneration ?? 'production-frame-v1';
 	const spectral = input.spectral === 'rgb-control' ? RGB_MODEL : SPECTRAL_MODEL;
 	const requiredMoments = [...classified.requiredMoments];
@@ -191,8 +194,8 @@ export function productionReceiverDescriptor(input: {
 		shading: input.shading,
 		query: classified.query,
 		family: classified.family,
-		class: classified.class,
-		terms: termsFor(classified.family, classified.class),
+		class: responseClass,
+		terms: termsFor(classified.family, responseClass),
 		incidentEligible: true,
 		requiredMoments,
 		angularBasis,

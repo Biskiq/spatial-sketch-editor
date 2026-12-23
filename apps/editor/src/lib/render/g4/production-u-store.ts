@@ -28,8 +28,15 @@ import type { ResponseDescriptor } from './response-types';
 import { hashString128 } from './measure-stage';
 import type { SurfaceShading } from '../optics/types';
 import { createUReceiverStore, type UReceiverStore } from './u-receiver';
-import { U_DEPOSIT_STRIDE, U_MOMENT_STRIDE, uReceiverTableBytes } from './u-receiver-table';
 import {
+	U_BAND_STRIDE,
+	U_DEPOSIT_STRIDE,
+	U_MOMENT_STRIDE,
+	uReceiverTableBytes,
+} from './u-receiver-table';
+import {
+	NODE_BAND,
+	SPECTRAL_BUNDLE_LANES,
 	WAVELENGTH_NODES,
 	nodeWavelength,
 	spectralBundlePower,
@@ -50,6 +57,11 @@ export type ProductionUCollectorInput = {
 	readonly snapshotKey: string;
 	readonly partitionGeneration: string;
 	readonly sourcesKey: string;
+	/**
+	 * Keep the light's spectrum too, and Q leaves beside the U ones: an eye path behind
+	 * dispersive glass carries one wavelength and cannot read an RGB sum. Spectral-first only.
+	 */
+	readonly keepSpectrum?: boolean;
 	/** Ask for `bytes` in all; a refusal withholds U light with a stated reason. */
 	readonly reserve?: (bytes: number) => boolean;
 };
@@ -182,6 +194,7 @@ export function* createProductionUCollectorSteps(
 	input: ProductionUCollectorInput,
 ): Generator<void, ProductionUCollector, void> {
 	let looked = 0;
+	const keepSpectrum = input.keepSpectrum === true && input.spectralMode === 'spectral-first';
 	const materialByPatchKey = new Map(
 		input.bindings.map((binding) => [binding.patchKey, binding.material] as const),
 	);
@@ -209,7 +222,7 @@ export function* createProductionUCollectorSteps(
 			familyByMaterial.set(materialId, family);
 		}
 		if (family === 'withheld') withheldLeafCount += 1;
-		else if (family?.class === 'U')
+		else if (family?.class === 'U' || (family && keepSpectrum))
 			leaves.push({
 				leafId: cell.cellId,
 				materialId,
@@ -254,6 +267,7 @@ export function* createProductionUCollectorSteps(
 						materialGeneration,
 						frameGeneration: FRAME_GENERATION,
 						side: leaf.side,
+						explicit: true,
 					}),
 					input.spectralMode,
 				),
@@ -276,7 +290,8 @@ export function* createProductionUCollectorSteps(
 		partitionGeneration: input.partitionGeneration,
 		fieldGeneration: `production-u-field:${hashString128(
 			encodeCanonicalTuple([
-				'g4-ws8-u-field/v2',
+				'g4-ws8-u-field/v3',
+				keepSpectrum,
 				input.snapshotKey,
 				input.partitionGeneration,
 				input.basisKey,
@@ -310,11 +325,15 @@ export function* createProductionUCollectorSteps(
 	if (active && input.reserve && !input.reserve(bytes)) withheld = 'u-store-capacity';
 	const moments = new RowPages(U_MOMENT_STRIDE, grow);
 	const deposits = new RowPages(U_DEPOSIT_STRIDE + 1, grow);
+	// Same rows as `moments`, and as `deposits`: first node, lanes, then the weights.
+	const bands = new RowPages(U_BAND_STRIDE, grow);
+	const lanes = new RowPages(2 + SPECTRAL_BUNDLE_LANES, grow);
 	let events = 0;
 
 	/** This root's sums, one row per leaf it reached: a root is one sample, however often it lands. */
 	const rootKeys: number[] = [];
 	const rootValues: number[] = [];
+	const rootBands: number[] = [];
 
 	const flushRoot = (): void => {
 		for (let i = 0; i < rootKeys.length; i++) {
@@ -324,7 +343,7 @@ export function* createProductionUCollectorSteps(
 				if (rowOf.size % ROWS_PER_PAGE === 0 && !grow(ROWS_PER_PAGE * LEAF_INDEX_BYTES))
 					withheld = 'u-store-capacity';
 				row = withheld ? -1 : moments.add();
-				if (row < 0) {
+				if (row < 0 || (keepSpectrum && bands.add() < 0)) {
 					withheld ??= 'u-store-capacity';
 					break;
 				}
@@ -345,9 +364,14 @@ export function* createProductionUCollectorSteps(
 			page[at + 7]! += g * g;
 			page[at + 8]! += g * b;
 			page[at + 9]! += b * b;
+			if (!keepSpectrum) continue;
+			const split = bands.page(row);
+			const to = bands.offset(row);
+			for (let k = 0; k < U_BAND_STRIDE; k++) split[to + k]! += rootBands[i * U_BAND_STRIDE + k]!;
 		}
 		rootKeys.length = 0;
 		rootValues.length = 0;
+		rootBands.length = 0;
 	};
 
 	/** Power of a deposit, or a reason why this light cannot be stored. */
@@ -381,6 +405,21 @@ export function* createProductionUCollectorSteps(
 			for (let c = 0; c < 3; c++) out[to + c]! += payload.linearRgb[c]! * factors[c]! * scale;
 	};
 
+	const bandSum = (
+		{ payload }: BoundIncidentDeposit,
+		factors: Float64Array,
+		scale: number,
+		to: number,
+	): void => {
+		if (payload.kind !== 'spectral-bundle') return;
+		const stride = spectralBundleStride(payload);
+		for (let j = 0, node = payload.firstNode; j < payload.weights.length; j++, node += stride) {
+			const weight = payload.weights[j]! * scale;
+			const at = to + NODE_BAND[node]! * 3;
+			for (let c = 0; c < 3; c++) rootBands[at + c]! += weight * factors[node * 3 + c]!;
+		}
+	};
+
 	const collect = (root: CollectedRoot): void => {
 		if (!active || withheld) return;
 		collectRoot(root);
@@ -389,6 +428,8 @@ export function* createProductionUCollectorSteps(
 		rowOf.clear();
 		moments.clear();
 		deposits.clear();
+		bands.clear();
+		lanes.clear();
 		bytes = 0;
 	};
 
@@ -427,20 +468,39 @@ export function* createProductionUCollectorSteps(
 					slot = rootKeys.length;
 					rootKeys.push(key);
 					rootValues.push(0, 0, 0, 0);
+					if (keepSpectrum) for (let k = 0; k < U_BAND_STRIDE; k++) rootBands.push(0);
 				}
-				const into = response.kernel.material.incidentFactor(wi) / Math.PI;
+				// The Lambert term holds its own 1/π.
+				const into =
+					response.descriptor.family === 'lambert-uncoupled'
+						? 1
+						: response.kernel.material.incidentFactor(wi) / Math.PI;
 				termSum(deposit, response.terms[0]!, into, rootValues, slot * 4);
+				if (keepSpectrum) bandSum(deposit, response.terms[0]!, into, slot * U_BAND_STRIDE);
 				rootValues[slot * 4 + 3]! += power;
 				continue;
 			}
+			const { payload } = deposit;
+			if (
+				keepSpectrum &&
+				payload.kind === 'spectral-bundle' &&
+				payload.laneCount !== SPECTRAL_BUNDLE_LANES
+			) {
+				withheld = 'u-store-lane-count';
+				return;
+			}
 			const row = deposits.add();
-			if (row < 0) {
+			if (row < 0 || (keepSpectrum && lanes.add() < 0)) {
 				withheld = 'u-store-capacity';
 				return;
 			}
 			const sums = [0, 0, 0, 0, 0, 0];
 			response.terms.forEach((term, t) => termSum(deposit, term, 1, sums, t * 3));
 			deposits.page(row).set([key, ...wi, power, ...sums], deposits.offset(row));
+			if (keepSpectrum && payload.kind === 'spectral-bundle')
+				lanes
+					.page(row)
+					.set([payload.firstNode, payload.weights.length, ...payload.weights], lanes.offset(row));
 		}
 		flushRoot();
 	};
@@ -466,6 +526,7 @@ export function* createProductionUCollectorSteps(
 		const momentKeys = Uint32Array.from(rowOf.keys()).sort();
 		yield;
 		const values = new Float64Array(momentKeys.length * U_MOMENT_STRIDE);
+		const split = new Float32Array(keepSpectrum ? momentKeys.length * U_BAND_STRIDE : 0);
 		for (let i = 0; i < momentKeys.length; i++) {
 			if (i % BUILD_STEP_ROWS === 0) yield;
 			const key = momentKeys[i]!;
@@ -477,6 +538,12 @@ export function* createProductionUCollectorSteps(
 			const to = i * U_MOMENT_STRIDE;
 			const scale = 1 / (area * n);
 			for (let c = 0; c < 4; c++) values[to + c] = page[at + c]! * scale;
+			if (keepSpectrum) {
+				const from = bands.page(row);
+				const start = bands.offset(row);
+				for (let k = 0; k < U_BAND_STRIDE; k++)
+					split[i * U_BAND_STRIDE + k] = from[start + k]! * scale;
+			}
 			// Covariance of the mean over all roots, the ones that miss this cell included.
 			const spread = 1 / (area * area * n * (n - 1));
 			let slot = 4;
@@ -493,6 +560,10 @@ export function* createProductionUCollectorSteps(
 		const depositKeys: number[] = [];
 		const depositStarts: number[] = [];
 		const depositValues = new Float64Array(order.length * U_DEPOSIT_STRIDE);
+		const laneRows = keepSpectrum ? order.length : 0;
+		const laneNodes = new Uint16Array(laneRows);
+		const laneSizes = new Uint8Array(laneRows);
+		const laneWeights = new Float32Array(laneRows * SPECTRAL_BUNDLE_LANES);
 		for (let i = 0; i < order.length; i++) {
 			if (i % BUILD_STEP_ROWS === 0) yield;
 			const page = deposits.page(order[i]!);
@@ -505,6 +576,13 @@ export function* createProductionUCollectorSteps(
 			const scale = 1 / (areas[Math.floor(key / sourceCount)]! * roots[key % sourceCount]!);
 			for (let c = 0; c < U_DEPOSIT_STRIDE; c++)
 				depositValues[i * U_DEPOSIT_STRIDE + c] = page[at + 1 + c]! * (c < 3 ? 1 : scale);
+			if (!keepSpectrum) continue;
+			const from = lanes.page(order[i]!);
+			const start = lanes.offset(order[i]!);
+			laneNodes[i] = from[start]!;
+			laneSizes[i] = from[start + 1]!;
+			for (let j = 0; j < SPECTRAL_BUNDLE_LANES; j++)
+				laneWeights[i * SPECTRAL_BUNDLE_LANES + j] = from[start + 2 + j]! * scale;
 		}
 		depositStarts.push(order.length);
 		yield;
@@ -525,6 +603,17 @@ export function* createProductionUCollectorSteps(
 					depositStarts: Uint32Array.from(depositStarts),
 					deposits: depositValues,
 					events,
+					...(keepSpectrum
+						? {
+								spectrum: Object.freeze({
+									bands: split,
+									laneCount: SPECTRAL_BUNDLE_LANES,
+									laneNodes,
+									laneSizes,
+									laneWeights,
+								}),
+							}
+						: {}),
 				}),
 			});
 			return {

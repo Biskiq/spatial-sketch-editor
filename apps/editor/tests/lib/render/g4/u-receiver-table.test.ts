@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { tangentFrame } from '$lib/render/emitters/sampling';
 import type { SurfaceShading } from '$lib/render/optics/types';
-import { projection } from '$lib/render/transport/spectrum';
+import { LAMBDA_PDF, projection, upsample } from '$lib/render/transport/spectrum';
 import { toLocal } from '$lib/render/transport/context';
 import { createProductionUCollector } from '$lib/render/g4/production-u-store';
 import {
@@ -10,14 +10,18 @@ import {
 	productionReceiverDescriptor,
 } from '$lib/render/g4/receiver-families';
 import { evaluateExactResponse, type Dir } from '$lib/render/g4/response-eval';
-import { SpectralLanes, spectralBundleLanes } from '$lib/render/g4/wavelength-lanes';
+import {
+	SpectralLanes,
+	nodeWavelength,
+	spectralBundleLanes,
+} from '$lib/render/g4/wavelength-lanes';
 import {
 	queryUReceiver,
 	relightUReceiverStore,
 	type UReceiverIncidentEvent,
 	type UReceiverStore,
 } from '$lib/render/g4/u-receiver';
-import { U_MOMENT_STRIDE } from '$lib/render/g4/u-receiver-table';
+import { U_MOMENT_STRIDE, evaluateUReceiverTableAt } from '$lib/render/g4/u-receiver-table';
 import { CHARLIE_SHADING, COUPLED_SHADING } from './stage-3b-fixtures';
 
 type CollectorInput = Parameters<typeof createProductionUCollector>[0];
@@ -124,8 +128,7 @@ function events(roots: readonly Root[], shading: SurfaceShading, side: Side) {
 			const direction = toLocal(deposit.incomingDirection, tx, bx, normal) as Dir;
 			return spectralBundleLanes(deposit.payload).map(
 				({ wavelengthNm, extensiveWeight }, j): UReceiverIncidentEvent => {
-					const share =
-						extensiveWeight / (AREA * ROOTS[deposit.sourceId as keyof typeof ROOTS]);
+					const share = extensiveWeight / (AREA * ROOTS[deposit.sourceId as keyof typeof ROOTS]);
 					return {
 						eventId: `${r}:${d}:${j}`,
 						sourceId: deposit.sourceId,
@@ -256,7 +259,11 @@ describe('WS8 compact U table', () => {
 		// Per-root contribution to the first moment, from the explicit events of that root alone.
 		const response = table.responses[0]!;
 		const wo: Dir = [0, 0, 1];
-		const total = evaluateExactResponse(response, events(roots.slice(0, n), PLAIN, 'front'), wo).rgb;
+		const total = evaluateExactResponse(
+			response,
+			events(roots.slice(0, n), PLAIN, 'front'),
+			wo,
+		).rgb;
 		const exit = total[0]! / table.moments[0]!;
 		const samples = roots
 			.slice(0, n)
@@ -319,5 +326,125 @@ describe('WS8 compact U table', () => {
 				outgoingDirection: [0, 0, 1],
 			}),
 		).toMatchObject({ ok: false, reason: 'material-generation-mismatch' });
+	});
+
+	const LAMBERT: SurfaceShading = { ...PLAIN, f0: [0, 0, 0] };
+	/** What eye paths of one wavelength each see on average, through glass of colour `tint`. */
+	const throughGlass = (
+		store: UReceiverStore,
+		wo: Dir,
+		tint: readonly [number, number, number],
+		light: (lambda: number) => readonly number[],
+	) => {
+		const sum = [0, 0, 0];
+		for (let node = 0; node < 800; node++) {
+			const lambda = nodeWavelength(node);
+			const seen = light(lambda);
+			for (let c = 0; c < 3; c++) sum[c]! += (upsample(tint, lambda) * seen[c]!) / 800;
+		}
+		return sum;
+	};
+
+	for (const [name, shading] of [
+		['a matte wall', LAMBERT],
+		['a glossy wall', PLAIN],
+		['sheen', CHARLIE_SHADING as unknown as SurfaceShading],
+	] as const)
+		it(`keeps the colour of light on ${name} seen through dispersive glass`, () => {
+			const { input, normal } = scene(shading, 'front');
+			// Every wavelength once, half as whole bundles and half as the hero alone, so what is
+			// left is the bands' own error and no sampling noise.
+			const roots = Array.from({ length: 1600 }, (_, i) => {
+				const lanes = new SpectralLanes(8, ((i % 800) + 0.5) / 800);
+				lanes.scale([0.9, 0.5, 0.3]);
+				if (i >= 800) lanes.collapse();
+				return {
+					deposits: [
+						{
+							sourceId: 'key',
+							leafId: 'lit',
+							payload: lanes.payload('b', 'radiometric-extensive'),
+							incomingDirection: [0.6, normal[1] * 0.8, 0],
+							address: { shadingNormal: normal },
+						},
+					],
+				} as unknown as Root;
+			});
+			const { outcome } = build({ ...input, keepSpectrum: true }, roots);
+			expect(outcome.withheldReason).toBeNull();
+			const store = outcome.store!;
+			const table = store.table!;
+			const lit = table.leafIds.indexOf('lit');
+			const wo = EXITS[1]!;
+			const response = productionReceiverDescriptor({
+				id: 'reference',
+				shading,
+				spectral: 'spectral-first',
+				materialGeneration: 'g',
+				frameGeneration: 'f',
+				side: 'front',
+				explicit: true,
+			});
+			const reference = events(roots, shading, 'front').filter((event) => event.sourceId === 'key');
+			const banded = (lambda: number) =>
+				evaluateUReceiverTableAt(table, lit, table.sourceIds.indexOf('key'), wo, lambda)!;
+			let worstBanded = 0;
+			for (const tint of [
+				[1, 1, 1],
+				[0.9, 0.2, 0.05],
+				[0.1, 0.8, 0.3],
+				[0.05, 0.2, 0.9],
+			] as const) {
+				const exact = evaluateExactResponse(
+					response,
+					reference.map((event) =>
+						event.kind === 'spectral'
+							? { ...event, measure: event.measure * upsample(tint, event.wavelengthNm) }
+							: event,
+					),
+					wo,
+				).rgb;
+				const scale = Math.max(...exact.map(Math.abs));
+				const error = (light: (lambda: number) => readonly number[]) =>
+					Math.max(
+						...throughGlass(store, wo, tint, light).map(
+							(value, c) => Math.abs(value - exact[c]!) / scale,
+						),
+					);
+				if (tint[0] === 1 && tint[1] === 1) expect(error(banded)).toBeLessThan(1e-6);
+				worstBanded = Math.max(worstBanded, error(banded));
+			}
+			expect(worstBanded).toBeLessThan(0.01);
+		});
+
+	it('reads light of one narrow colour only on eye paths of that colour', () => {
+		const { input, normal } = scene(LAMBERT, 'front');
+		const lanes = new SpectralLanes(8, 0.21);
+		lanes.collapse();
+		const root = {
+			deposits: [
+				{
+					sourceId: 'key',
+					leafId: 'lit',
+					payload: lanes.payload('b', 'radiometric-extensive'),
+					incomingDirection: normal,
+					address: { shadingNormal: normal },
+				},
+			],
+		} as unknown as Root;
+		const table = build({ ...input, keepSpectrum: true }, [root]).outcome.store!.table!;
+		const lit = table.leafIds.indexOf('lit');
+		const at = (lambda: number) => evaluateUReceiverTableAt(table, lit, 0, [0, 0, 1], lambda)!;
+		expect(at(lanes.heroNm).some((value) => value !== 0)).toBe(true);
+		for (const lambda of [400, 540, 590, 650]) expect(at(lambda)).toEqual([0, 0, 0]);
+	});
+
+	it('keeps no spectrum, and no matte leaf, unless a spectral eye path can need them', () => {
+		const matte = scene(LAMBERT, 'front');
+		expect(createProductionUCollector(matte.input).active).toBe(false);
+		const { roots, input } = scene(PLAIN, 'front');
+		const table = build(input, roots).outcome.store!.table!;
+		expect(table.spectrum).toBeUndefined();
+		expect(evaluateUReceiverTableAt(table, 0, 0, [0, 0, 1], 550)).toBeNull();
 	});
 });

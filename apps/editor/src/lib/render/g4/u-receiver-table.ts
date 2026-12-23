@@ -21,11 +21,36 @@ import {
 	type Dir,
 } from './response-eval';
 import type { DiffuseResponseFamily, ResponseDescriptor } from './response-types';
+import {
+	NODE_BAND,
+	WAVELENGTH_BANDS,
+	WAVELENGTH_NODES,
+	bandProbability,
+	nodeWavelength,
+	wavelengthBand,
+	wavelengthTables,
+} from './wavelength-lanes';
 
 /** Signed rgb moment, incident power, then the covariance of the mean (rr rg rb gg gb bb). */
 export const U_MOMENT_STRIDE = 10;
 /** Incident direction, power, then the rgb sums of the first and second response term. */
 export const U_DEPOSIT_STRIDE = 10;
+/** The signed rgb moment of each wavelength band. */
+export const U_BAND_STRIDE = 3 * WAVELENGTH_BANDS;
+
+/**
+ * What a table keeps besides, when an eye path can reach a receiver through dispersive glass
+ * and then carries one wavelength. Its rows match those of the table.
+ */
+export type UReceiverSpectrum = {
+	/** Moment rows split by wavelength band; the bands of a row add up to its moment. */
+	readonly bands: Float32Array;
+	/** Lanes of each deposit: node of the first weight, how many, and the weights. */
+	readonly laneCount: number;
+	readonly laneNodes: Uint16Array;
+	readonly laneSizes: Uint8Array;
+	readonly laneWeights: Float32Array;
+};
 
 export type UReceiverTable = {
 	readonly responses: readonly ResponseDescriptor[];
@@ -44,6 +69,7 @@ export type UReceiverTable = {
 	readonly deposits: Float64Array;
 	/** Incident deposits folded into the rows. */
 	readonly events: number;
+	readonly spectrum?: UReceiverSpectrum;
 };
 
 export type UReceiverTableLeaf = {
@@ -136,6 +162,30 @@ export function validateUReceiverTable(value: unknown, path = '$'): ValidationIs
 		depositKeys.some((key) => key >= pairs || separable(key))
 	)
 		add('.momentKeys', 'invalid-u-table-key', 'A row does not suit the response of its leaf.');
+	const { spectrum } = table;
+	if (spectrum !== undefined) {
+		const rows = deposits.length / U_DEPOSIT_STRIDE;
+		if (
+			!isPlainObject(spectrum) ||
+			!(spectrum.bands instanceof Float32Array) ||
+			!(spectrum.laneNodes instanceof Uint16Array) ||
+			!(spectrum.laneSizes instanceof Uint8Array) ||
+			!(spectrum.laneWeights instanceof Float32Array) ||
+			!(spectrum.laneCount > 0 && WAVELENGTH_NODES % spectrum.laneCount === 0) ||
+			spectrum.bands.length !== momentKeys.length * U_BAND_STRIDE ||
+			spectrum.laneNodes.length !== rows ||
+			spectrum.laneSizes.length !== rows ||
+			spectrum.laneWeights.length !== rows * spectrum.laneCount ||
+			spectrum.laneSizes.some((size) => size !== 1 && size !== spectrum.laneCount) ||
+			spectrum.laneNodes.some(
+				(node, row) =>
+					node >= WAVELENGTH_NODES / (spectrum.laneSizes[row] === 1 ? 1 : spectrum.laneCount),
+			)
+		)
+			add('.spectrum', 'invalid-u-table-spectrum', 'Bands and lanes must match the rows.');
+		else if (!spectrum.bands.every(Number.isFinite) || !spectrum.laneWeights.every(Number.isFinite))
+			add('.spectrum', 'non-finite-u-table', 'Every table value must be finite.');
+	}
 	if (!moments.every(Number.isFinite) || !deposits.every(Number.isFinite))
 		add('.moments', 'non-finite-u-table', 'Every table value must be finite.');
 	return issues;
@@ -228,6 +278,54 @@ export function evaluateUReceiverTable(
 	return { rgb, incidentPower };
 }
 
+/**
+ * What an eye path that carries only `lambdaNm` adds per unit of its throughput, already
+ * projected to RGB. Averaged over uniform wavelengths at a fixed throughput it equals
+ * `evaluateUReceiverTable`. `null` when the table kept no spectrum.
+ */
+export function evaluateUReceiverTableAt(
+	table: UReceiverTable,
+	leaf: number,
+	source: number,
+	wo: Dir,
+	lambdaNm: number,
+): Rgb | null {
+	const { spectrum } = table;
+	if (!spectrum) return null;
+	const key = leaf * table.sourceIds.length + source;
+	const kernel = kernelOf(table, table.leafResponse[leaf]!);
+	const band = wavelengthBand(lambdaNm);
+	const gain = table.gains[source]! / bandProbability(band);
+	const rgb: Rgb = [0, 0, 0];
+	const moment = lowerBound(table.momentKeys, key);
+	if (table.momentKeys[moment] === key) {
+		const at = moment * U_BAND_STRIDE + band * 3;
+		const exit = wo[2] > 0 ? gain * kernel.material.exitFactor(wo) : 0;
+		for (let c = 0; c < 3; c++) rgb[c] = exit * spectrum.bands[at + c]!;
+		return rgb;
+	}
+	const run = lowerBound(table.depositKeys, key);
+	if (table.depositKeys[run] !== key) return rgb;
+	const { dual } = wavelengthTables();
+	const stride = WAVELENGTH_NODES / spectrum.laneCount;
+	for (let row = table.depositStarts[run]!; row < table.depositStarts[run + 1]!; row++) {
+		const at = row * U_DEPOSIT_STRIDE;
+		let angular: number[] | null = null;
+		for (let j = 0; j < spectrum.laneSizes[row]!; j++) {
+			const node = spectrum.laneNodes[row]! + j * stride;
+			if (NODE_BAND[node] !== band) continue;
+			const wi: Dir = [table.deposits[at]!, table.deposits[at + 1]!, table.deposits[at + 2]!];
+			angular ??= kernel.terms.map((term) => term.angular(wi, wo));
+			let response = 0;
+			for (let t = 0; t < kernel.terms.length; t++)
+				response += angular[t]! * kernel.terms[t]!.spectralFactor(nodeWavelength(node));
+			const value = gain * response * spectrum.laneWeights[row * spectrum.laneCount + j]!;
+			for (let c = 0; c < 3; c++) rgb[c] = rgb[c]! + value * dual[node * 3 + c]!;
+		}
+	}
+	return rgb;
+}
+
 /** The same traced light under other source gains; `gains` is relative to the traced field. */
 export function relightUReceiverTable(
 	table: UReceiverTable,
@@ -246,6 +344,12 @@ export function uReceiverTableBytes(table: UReceiverTable): number {
 		table.moments.byteLength +
 		table.depositKeys.byteLength +
 		table.depositStarts.byteLength +
-		table.deposits.byteLength
+		table.deposits.byteLength +
+		(table.spectrum
+			? table.spectrum.bands.byteLength +
+				table.spectrum.laneNodes.byteLength +
+				table.spectrum.laneSizes.byteLength +
+				table.spectrum.laneWeights.byteLength
+			: 0)
 	);
 }

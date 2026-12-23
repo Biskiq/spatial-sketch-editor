@@ -1220,7 +1220,7 @@ const ws8ChannelSum = (channels, name) => {
 	return typeof sum === 'number' && Number.isFinite(sum) ? sum : Number.NaN;
 };
 
-/** WS8 · spectral-first canonical contract and explicit dispersive boundary. */
+/** WS8 · spectral-first canonical contract, with qualified light behind dispersive glass. */
 const ws8SpectralFirstPublication = {
 	id: 'ws8.spectral-first-publication',
 	owner: 'WS8',
@@ -1287,12 +1287,14 @@ const ws8SpectralFirstPublication = {
 				`full-scene generation is spectral-first without an admitted replay (spectralFirst=${g.spectralFirst}, hasDispersiveReplay=${g.hasDispersiveReplay})`,
 			];
 		});
-		gate('ws8.spectral.report.replay-required', () => {
+		gate('ws8.spectral.report.receivers-keep-spectrum', () => {
 			const replay = report().dispersiveReplay ?? null;
 			return [
 				replay?.required === true &&
 					replay.admitted === false &&
-					replay.reason === 'dispersive-eye-suffix-replay-required' &&
+					replay.reason === null &&
+					labels().includes('dispersive-eye-suffix-banded') &&
+					!labels().includes('dispersive-eye-suffix-replay-required') &&
 					replay.quadratureId === null &&
 					replay.replayManifestKey === null &&
 					replay.nodeCount === null &&
@@ -1301,7 +1303,7 @@ const ws8SpectralFirstPublication = {
 					replay.dielectricKey.length > 0 &&
 					typeof replay.casterKey === 'string' &&
 					replay.casterKey.length > 0,
-				`dispersive production caster with no replay reports the explicit replay-required boundary (${JSON.stringify(replay)})`,
+				`receivers keep their spectrum for the dispersive production caster, so no replay is needed (${JSON.stringify(replay)})`,
 			];
 		});
 		gate('ws8.spectral.report.no-invalid-replay', () => [
@@ -1321,35 +1323,34 @@ const ws8SpectralFirstPublication = {
 				`Stage publication binding is valid and linear-spectral-first (state=${b.state}, version=${b.version}, labels=${(b.labels ?? []).join(', ')})`,
 			];
 		});
-		gate('ws8.spectral.g4.dispersive-boundary', () => {
+		gate('ws8.spectral.g4.dispersive-qualified', () => {
 			const product = g4();
 			const g4Labels = Array.isArray(product.labels) ? product.labels : [];
 			return [
-				product.dispersivePixels > 0 &&
-					product.qualified === false &&
+				product.dispersivePixels === 0 &&
+					product.qualified === true &&
 					product.diagnostic === false &&
 					product.refusedPixels === 0 &&
 					product.provisionalPixels === 0 &&
 					product.ownedPixels > 0 &&
-					product.qualifiedPixels === 0 &&
-					g4Labels.includes('dispersive-eye-suffix-replay-required') &&
-					g4Labels.includes('spectral-eye-suffix-rgb-boundary') &&
-					g4Labels.includes('dispersive-rgb-boundary-unqualified') &&
+					product.qualifiedPixels === product.ownedPixels &&
+					g4Labels.includes('dispersive-eye-suffix-banded') &&
+					g4Labels.includes('single-dual-projection') &&
 					!g4Labels.includes('dispersive-eye-suffix-replayed') &&
-					!g4Labels.includes('single-dual-projection') &&
 					!g4Labels.includes('refused-path'),
-				`G4 carries dispersive boundary pixels as labelled diagnostic composition, not qualified transport (dispersivePixels=${product.dispersivePixels}, qualified=${product.qualified}, refused=${product.refusedPixels})`,
+				`light behind dispersive glass is qualified G4 transport (dispersivePixels=${product.dispersivePixels}, qualified=${product.qualifiedPixels}/${product.ownedPixels}, refused=${product.refusedPixels})`,
 			];
 		});
-		g4ProductGates(gate, 'ws8.spectral.g4', 'WS8 spectral-first', g4, false);
-		gate('ws8.spectral.g4.boundary-labels', () => {
+		g4ProductGates(gate, 'ws8.spectral.g4', 'WS8 spectral-first', g4, true);
+		gate('ws8.spectral.g4.labels', () => {
 			const g4Labels = Array.isArray(g4().labels) ? g4().labels : [];
 			return [
 				g4Labels.includes('linear-spectral-first') &&
 					g4Labels.includes('display-projection-e2') &&
-					g4Labels.includes('dispersive-eye-suffix-replay-required') &&
-					g4Labels.includes('spectral-eye-suffix-rgb-boundary'),
-				`G4 labels carry spectral-first display labels and the replay-required boundary (${g4Labels.join(', ')})`,
+					!g4Labels.includes('dispersive-eye-suffix-replay-required') &&
+					!g4Labels.includes('spectral-eye-suffix-rgb-boundary') &&
+					!g4Labels.includes('dispersive-rgb-boundary-unqualified'),
+				`G4 labels carry spectral-first display labels and no unqualified boundary (${g4Labels.join(', ')})`,
 			];
 		});
 	},

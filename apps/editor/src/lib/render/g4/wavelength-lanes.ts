@@ -60,6 +60,32 @@ export function wavelengthTables(): {
 	return (tables = built);
 }
 
+/**
+ * Bands of stored light, for an eye path that carries one wavelength through dispersive
+ * glass. A row keeps the light of each band already projected, so the bands add up to the
+ * row's RGB moment. All that is lost is where inside its band a wavelength lay. The RGB
+ * basis is constant outside 480–510 and 570–600 nm, so only there are the bands narrow.
+ */
+const BAND_EDGES_NM = [
+	380, 430, 480, 487.5, 495, 502.5, 510, 570, 577.5, 585, 592.5, 600, 780,
+] as const;
+export const WAVELENGTH_BANDS = BAND_EDGES_NM.length - 1;
+
+/** Band of each wavelength node. */
+export const NODE_BAND: Uint8Array = Uint8Array.from({ length: WAVELENGTH_NODES }, (_, node) =>
+	wavelengthBand(nodeWavelength(node)),
+);
+
+export function wavelengthBand(wavelengthNm: number): number {
+	let band = 0;
+	while (band < WAVELENGTH_BANDS - 1 && wavelengthNm >= BAND_EDGES_NM[band + 1]!) band++;
+	return band;
+}
+
+/** Probability that a wavelength drawn uniformly over the range falls in `band`. */
+export const bandProbability = (band: number): number =>
+	(BAND_EDGES_NM[band + 1]! - BAND_EDGES_NM[band]!) * LAMBDA_PDF;
+
 /** The wavelength law a plan declares for bundled paths. */
 export type SpectralBundleSpec = {
 	readonly kind: 'hero-wavelength-bundle';

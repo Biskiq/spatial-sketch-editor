@@ -2210,6 +2210,7 @@ async function runProductionSession(
 					partitionGeneration: activeMesh.partitionGeneration,
 					sourcesKey,
 					sourceIds,
+					keepSpectrum: dispersiveReplayReport.required,
 					...(reserveU ? { reserve: reserveU } : {}),
 				});
 				const collected = await runCooperativeSteps(collecting, sliceClock, halted);
@@ -2919,6 +2920,12 @@ async function runProductionSession(
 			if (sharedCapacity)
 				capacityPeakCpuBytes = Math.max(capacityPeakCpuBytes, sharedCapacity.stats().peak.cpu);
 			const uStore = uStoreOutcome?.store ?? null;
+			if (uStore?.table?.spectrum && !replay) {
+				// Every receiver kept its spectrum, so eye paths need no replayed one.
+				labels.delete('dispersive-eye-suffix-replay-required');
+				labels.add('dispersive-eye-suffix-banded');
+				dispersiveReplayReport = { ...dispersiveReplayReport, reason: null };
+			}
 			const candidate: CausticCandidatePayload = {
 				readback,
 				field,

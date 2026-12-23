@@ -324,11 +324,12 @@
 		"ws8.spectral.report.contract",
 		"ws8.spectral.report.labels",
 		"ws8.spectral.generation",
-		"ws8.spectral.report.replay-required",
+		"ws8.spectral.report.receivers-keep-spectrum",
 		"ws8.spectral.report.no-invalid-replay",
 		"ws8.spectral.binding.valid",
-		"ws8.spectral.g4.dispersive-boundary",
+		"ws8.spectral.g4.dispersive-qualified",
 		"ws8.spectral.g4.present",
+		"ws8.spectral.g4.qualified",
 		"ws8.spectral.g4.not-diagnostic",
 		"ws8.spectral.g4.additive",
 		"ws8.spectral.g4.channels-finite",
@@ -336,7 +337,11 @@
 		"ws8.spectral.g4.retainedQ-non-zero",
 		"ws8.spectral.g4.combined-non-zero",
 		"ws8.spectral.g4.channel-sums-additive",
-		"ws8.spectral.g4.boundary-labels"
+		"ws8.spectral.g4.owns-pixels",
+		"ws8.spectral.g4.qualifies-owned",
+		"ws8.spectral.g4.no-provisional-or-refused",
+		"ws8.spectral.g4.coverage",
+		"ws8.spectral.g4.labels"
 	],
 	"ws8.explicit-u-publication": [
 		"ws8.u.terminal",
