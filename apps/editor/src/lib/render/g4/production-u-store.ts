@@ -525,7 +525,8 @@ export function* createProductionUCollectorSteps(
 				return;
 			}
 			const sums = [0, 0, 0, 0, 0, 0];
-			response.terms.forEach((term, t) => termSum(deposit, term, 1, sums, t * 3));
+			for (let t = 0; t < response.terms.length; t++)
+				termSum(deposit, response.terms[t]!, 1, sums, t * 3);
 			deposits.page(row).set([key, ...wi, power, ...sums], deposits.offset(row));
 			if (keepSpectrum && payload.kind === 'spectral-bundle')
 				lanes

@@ -251,7 +251,11 @@ function cylinderRoots(view: Tsl, origin: Tsl, direction: Tsl): Roots {
 			const from = point.sub(centre);
 			const side = from.sub(axis.mul(from.dot(axis))).normalize();
 			const cap = select(isNear, facing.negate(), facing);
-			const onCap = (select as Tsl)(isNear, slabNear.greaterThan(barNear), slabFar.lessThan(barFar));
+			const onCap = (select as Tsl)(
+				isNear,
+				slabNear.greaterThan(barNear),
+				slabFar.lessThan(barFar),
+			);
 			return select(onCap, cap, side);
 		},
 	};
@@ -265,10 +269,7 @@ export type ExactSurfaceNodes = {
 };
 
 /** Bind the exact surface to one node material. The material must draw only such solids. */
-export function applyExactSurface(
-	material: NodeMaterial,
-	exact: SurfaceProxy,
-): ExactSurfaceNodes {
+export function applyExactSurface(material: NodeMaterial, exact: SurfaceProxy): ExactSurfaceNodes {
 	const twoSided = material.side === DoubleSide;
 	const view = modelViewMatrix as Tsl;
 	const projection = cameraProjectionMatrix as Tsl;

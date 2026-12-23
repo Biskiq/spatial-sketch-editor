@@ -2,10 +2,7 @@
  * G4 Stage 2a · Per-vertex surface, receiver, sheet and dielectric handlers
  * for the forward photon walk (A4, A9, A10, C11).
  */
-import {
-	ggxLobeAlbedo,
-	ggxSchlickAlbedo,
-} from '@portfolio/project-model/materials';
+import { ggxLobeAlbedo, ggxSchlickAlbedo } from '@portfolio/project-model/materials';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { tangentFrame } from '../emitters/sampling';
@@ -13,7 +10,13 @@ import { sheetReflectance, sheetTransmissionLinear } from '../optical/sheet-opti
 import type { OpticalHit, SurfaceShading } from '../optics/types';
 import { dot, luminance, neg, toLocal } from '../transport/context';
 import { upsample } from '../transport/spectrum';
-import { coupledDiffuseAlbedo, evaluateSurfaceSplit, hasSpecularLobe, lobes, sampleSurface } from '../transport/surface';
+import {
+	coupledDiffuseAlbedo,
+	evaluateSurfaceSplit,
+	hasSpecularLobe,
+	lobes,
+	sampleSurface,
+} from '../transport/surface';
 import { freezeContract, sealContract } from './contract';
 import {
 	scatterForwardDielectric,
@@ -64,10 +67,7 @@ const R2_A3 = 0.4301597090019468;
 /** One wavelength, the basis shares of a lane bundle, or luminance for RGB. */
 type ChannelReading = number | Rgb | null;
 
-const channelScalar = (
-	rgb: readonly [number, number, number],
-	reading: ChannelReading,
-): number => {
+const channelScalar = (rgb: readonly [number, number, number], reading: ChannelReading): number => {
 	if (reading === null) return luminance([rgb[0], rgb[1], rgb[2]]);
 	if (typeof reading === 'number') return upsample(rgb, reading);
 	return rgb[0] * reading[0] + rgb[1] * reading[1] + rgb[2] * reading[2];
@@ -104,10 +104,7 @@ export function computeOpaqueDirectionalAlbedo(
 			const { scale, bias } = ggxSchlickAlbedo(roughness, 0, woL);
 			spec = Math.max(
 				0,
-				channelScalar(
-					[f0[0] * scale + bias, f0[1] * scale + bias, f0[2] * scale + bias],
-					lambdaNm,
-				),
+				channelScalar([f0[0] * scale + bias, f0[1] * scale + bias, f0[2] * scale + bias], lambdaNm),
 			);
 		}
 	} else {
@@ -305,12 +302,7 @@ function resolveOpaqueReceiverDeposit(
 	ws.sinks.push({
 		eventId: `e${ws.nextEventSeq++}`,
 		historyId: ws.currentNode.historyId,
-		payload: buildIncidentPayload(
-			ws.ctx.spectral,
-			ws.throughput,
-			ws.scalarPower,
-			ws.lanes,
-		),
+		payload: buildIncidentPayload(ws.ctx.spectral, ws.throughput, ws.scalarPower, ws.lanes),
 		address,
 		...(rawResolved.domainKey ? { domainKey: rawResolved.domainKey } : {}),
 		incomingDirection: incomingDir,

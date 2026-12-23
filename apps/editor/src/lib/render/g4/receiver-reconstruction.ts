@@ -1665,8 +1665,8 @@ export function verifyReconstructionOperatorLaws(
 	let maxComponentConstantError = 0;
 	let maxComponentWeightedError = 0;
 	for (const component of graph.components) {
-		const graphIndices = component.cellIds.map((id) =>
-			graphIndexOfOperatorIndex.find((_, i) => operator.cellIds[i] === id)!,
+		const graphIndices = component.cellIds.map(
+			(id) => graphIndexOfOperatorIndex.find((_, i) => operator.cellIds[i] === id)!,
 		);
 		const localIndices = component.cellIds.map((id) => operator.cellIds.indexOf(id));
 		let constantError = 0;

@@ -389,7 +389,11 @@ function summarizeRootTotals(
 }
 
 export type Ws6ValidationRegionKind =
-	'chart-component' | 'voted-interior' | 'base-tile' | 'd1-patch' | 'display-footprint';
+	| 'chart-component'
+	| 'voted-interior'
+	| 'base-tile'
+	| 'd1-patch'
+	| 'display-footprint';
 
 export type Ws6DisplayFootprint = {
 	readonly footprintId: string;

@@ -115,7 +115,9 @@ export function provideSpatialSkylight(
 		? () =>
 				(
 					globalThis as {
-						__biskiqCausticDispersiveReplay?: import('../g4/eye-transport').EyeDispersiveReplayInput | null;
+						__biskiqCausticDispersiveReplay?:
+							| import('../g4/eye-transport').EyeDispersiveReplayInput
+							| null;
 					}
 				).__biskiqCausticDispersiveReplay ?? null
 		: undefined;

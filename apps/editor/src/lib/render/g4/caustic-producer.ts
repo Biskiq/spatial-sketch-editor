@@ -38,7 +38,6 @@ import type { MemoryLedger } from '../diffuse/memory';
 import type { DiffuseOptions, DiffuseSources, Rgb } from '../diffuse/types';
 import { DISTANT_ANGULAR_RADIUS } from '../transport/lights';
 import type { OpticalScene } from '../optics/scene';
-import { dielectricSceneSignature } from '../optics/query';
 import type { Epoch, SurfaceShading } from '../optics/types';
 import type { CapacityLease, CapacityRefusal, OpticalCapacity } from '../optics/capacity';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
@@ -60,11 +59,7 @@ import {
 import { verifyReconstructedFieldScalingSteps } from './receiver-bridge';
 import { digest128Steps } from './measure-stage';
 import type { ReceiverMesh } from './receiver-coverage';
-import type {
-	ReconstructedCellSource,
-	ReconstructedReceiverCell,
-	ReconstructedReceiverField,
-} from './receiver-reconstruction';
+import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import { packedCells, packedRadii, sparseRows, type PackedSource } from './packed-field';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { createSamplingPlan, type SamplingPlan, type SpectralSamplingSpec } from './sampling-plan';
@@ -316,7 +311,11 @@ export type CausticLifecycleRelightReport = {
 	/** Whether this update traced transport or recombined retained transport. */
 	readonly mode: 'traced' | 'recombined';
 	readonly outcome:
-		'traced' | 'retained' | 'retention-refused' | 'retention-unavailable' | 'recombined';
+		| 'traced'
+		| 'retained'
+		| 'retention-refused'
+		| 'retention-unavailable'
+		| 'recombined';
 	readonly transportFingerprint: string | null;
 	readonly topK: number;
 	readonly retainedChannels: readonly string[];

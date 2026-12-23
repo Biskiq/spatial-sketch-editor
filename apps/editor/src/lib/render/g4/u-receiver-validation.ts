@@ -142,7 +142,7 @@ export function validateUReceiverStore(value: unknown, path = '$'): ValidationIs
 		issues.push(...validateUReceiverTable(value.table, `${path}.table`));
 		const table = value.table as Partial<UReceiverTable>;
 		if (Array.isArray(table.responses))
-			table.responses.forEach((response, index) =>
+			table.responses.forEach((response, index) => {
 				issues.push(
 					...validateUResponse(
 						response,
@@ -150,8 +150,8 @@ export function validateUReceiverStore(value: unknown, path = '$'): ValidationIs
 						identity,
 						`${path}.table.responses[${index}]`,
 					),
-				),
-			);
+				);
+			});
 	}
 	if (value.entries.length === 0 && value.table === undefined)
 		issues.push(

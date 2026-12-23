@@ -2323,7 +2323,7 @@ async function runProductionSession(
 		): Promise<{ status: 'ok' } | { status: 'outcome'; outcome: CausticOutcome }> => {
 			const context = contexts[contextIndex]!;
 			const transport = makeTransport!(context.source, context.plan, context.launchGuide);
-			for (let offset = 0; offset < count;) {
+			for (let offset = 0; offset < count; ) {
 				if (halted()) return { status: 'outcome', outcome: cancelled() };
 				const sliceCount = Math.min(ORDERED_PREFIX_BLOCK_SIZE, count - offset);
 				const first = firstOrdinal + offset;

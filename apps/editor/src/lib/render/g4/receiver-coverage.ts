@@ -21,7 +21,6 @@ import {
 	chartRectPolygon,
 	clipPolygonByConvex,
 	clipPolygonToRect,
-	distancePointToSegment,
 	freezePolygon,
 	intersectPolygonsArea,
 	isSimplePolygon,
@@ -31,7 +30,6 @@ import {
 	rectArea,
 	sharedBoundaryFragments,
 	triangulatePolygon,
-	type BoundaryFragment,
 	type ChartRect2,
 	type Point2,
 	type Polygon2,
@@ -40,7 +38,6 @@ import {
 	createSupportForestSteps,
 	WS6_MAX_SUPPORT_DEPTH,
 	type SupportFaceInput,
-	type SupportForest,
 	type SupportForestContext,
 } from './receiver-support-forest';
 import {

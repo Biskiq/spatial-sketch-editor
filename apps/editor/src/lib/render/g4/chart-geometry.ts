@@ -200,8 +200,7 @@ function segmentsIntersect(a: Point2, b: Point2, c: Point2, d: Point2): boolean 
 function atUnitSize(poly: readonly Point2[]): Point2[] {
 	const [u, v] = poly[0]!;
 	let size = 0;
-	for (const point of poly)
-		size = Math.max(size, Math.abs(point[0] - u), Math.abs(point[1] - v));
+	for (const point of poly) size = Math.max(size, Math.abs(point[0] - u), Math.abs(point[1] - v));
 	return poly.map((point) => [(point[0] - u) / size, (point[1] - v) / size]);
 }
 

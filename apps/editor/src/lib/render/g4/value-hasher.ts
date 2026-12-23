@@ -79,7 +79,7 @@ export class ValueHasher {
 	number(value: number): void {
 		this.word(TAG_NUMBER);
 		// Both zeros are one value, and so is every NaN.
-		FLOAT[0] = value === 0 ? 0 : value !== value ? Number.NaN : value;
+		FLOAT[0] = value === 0 ? 0 : Number.isNaN(value) ? Number.NaN : value;
 		this.word(WORDS[0]!);
 		this.word(WORDS[1]!);
 	}

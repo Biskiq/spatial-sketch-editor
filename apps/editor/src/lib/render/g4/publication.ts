@@ -169,7 +169,8 @@ export type CausticResidentPublicationCandidate = {
 };
 
 export type CausticPublicationCandidateInput =
-	CausticPublicationCandidate | CausticResidentPublicationCandidate;
+	| CausticPublicationCandidate
+	| CausticResidentPublicationCandidate;
 
 export type CausticPublicationCoverage = {
 	readonly noD1: boolean;
@@ -743,12 +744,14 @@ export function buildCausticPublication(
 ): CausticPublicationOutcome<CausticAnyPublication> {
 	if (!nonEmpty(identity.viewKey))
 		return fail('invalid', 'stale-view-identity', ['stale-identity']);
-	if (!(
-		Number.isInteger(identity.width) &&
-		identity.width > 0 &&
-		Number.isInteger(identity.height) &&
-		identity.height > 0
-	))
+	if (
+		!(
+			Number.isInteger(identity.width) &&
+			identity.width > 0 &&
+			Number.isInteger(identity.height) &&
+			identity.height > 0
+		)
+	)
 		return fail('invalid', 'stale-view-identity', ['stale-identity']);
 	if (!nonEmpty(identity.sceneRevision))
 		return fail('invalid', 'stale-scene-revision', ['stale-identity']);

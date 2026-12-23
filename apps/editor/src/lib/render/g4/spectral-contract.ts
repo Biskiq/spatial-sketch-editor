@@ -43,7 +43,6 @@ import {
 	encodeCanonicalTuple,
 	freezeContract,
 	isFiniteNumber,
-	isNonNegativeFinite,
 	isPlainObject,
 	isPositiveFinite,
 	isPositiveInteger,
@@ -60,11 +59,7 @@ import {
 } from './response';
 import { responseDescriptorKey } from './response-eval';
 import { RESPONSE_SPAN_MATRIX, responseSpanRow } from './response-span';
-import {
-	OBSERVER_Y_WEIGHTS,
-	REC709_Y_WEIGHTS,
-	type SpectralRgb,
-} from './spectral-moments';
+import { OBSERVER_Y_WEIGHTS, REC709_Y_WEIGHTS, type SpectralRgb } from './spectral-moments';
 import {
 	projectDisplayNonNegative,
 	type NonNegativeDisplayProjection,
@@ -114,8 +109,9 @@ function dualWeightBounds(): readonly [number, number, number] {
  * extensive power P projects to at most P·max|w_k| in lane k; a density field
  * over receiver area A is bounded by P·max|w_k|/A.
  */
-export const SPECTRAL_LANE_DUAL_WEIGHT_BOUNDS: readonly [number, number, number] =
-	freezeContract(dualWeightBounds());
+export const SPECTRAL_LANE_DUAL_WEIGHT_BOUNDS: readonly [number, number, number] = freezeContract(
+	dualWeightBounds(),
+);
 
 const DEFAULT_REFERENCE_POWER_W = 1;
 const DEFAULT_REFERENCE_AREA_M2 = 1;
@@ -159,11 +155,13 @@ export type SpectralBasisContract = {
 	readonly key: string;
 };
 
-export function spectralSourceUnits(args: {
-	readonly quadrature?: 'shared-nodes' | 'coupled-lanes';
-	readonly spectrumScale?: number;
-	readonly powerConversion?: number;
-} = {}): SourceUnits {
+export function spectralSourceUnits(
+	args: {
+		readonly quadrature?: 'shared-nodes' | 'coupled-lanes';
+		readonly spectrumScale?: number;
+		readonly powerConversion?: number;
+	} = {},
+): SourceUnits {
 	return {
 		kind: 'radiometric',
 		powerUnit: 'W',
@@ -200,7 +198,11 @@ export function spectralLaneAbsoluteBounds(args: {
 	}
 	if (!isPositiveFinite(args.receiverAreaM2)) {
 		issues.push(
-			issue('$.receiverAreaM2', 'invalid-receiver-area', 'Receiver area must be positive and finite.'),
+			issue(
+				'$.receiverAreaM2',
+				'invalid-receiver-area',
+				'Receiver area must be positive and finite.',
+			),
 		);
 	}
 	if (issues.length) throw new G4ContractError('SpectralAbsoluteBounds', issues);
@@ -304,10 +306,7 @@ export function createSpectralBasisContract(
 
 export const DEFAULT_SPECTRAL_BASIS: SpectralBasisContract = createSpectralBasisContract();
 
-export function validateSpectralBasisContract(
-	value: unknown,
-	path = '$',
-): ValidationIssue[] {
+export function validateSpectralBasisContract(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	const add = (relative: string, code: string, message: string) =>
 		issues.push(issue(`${path}${relative}`, code, message));
@@ -316,7 +315,11 @@ export function validateSpectralBasisContract(
 		return issues;
 	}
 	if (value.version !== SPECTRAL_CONTRACT_VERSION)
-		add('.version', 'unsupported-spectral-contract-version', 'Unsupported spectral contract version.');
+		add(
+			'.version',
+			'unsupported-spectral-contract-version',
+			'Unsupported spectral contract version.',
+		);
 	if (value.kind !== 'linear-spectral-basis')
 		add('.kind', 'invalid-spectral-basis-kind', 'Expected a linear spectral basis contract.');
 	if (value.basisId !== SPECTRAL_BASIS_ID)
@@ -337,7 +340,11 @@ export function validateSpectralBasisContract(
 				continue;
 			}
 			if (lane.id !== SPECTRAL_LANE_IDS[index])
-				add(`${base}.id`, 'lane-order-mismatch', `Lane ${index} must be ${SPECTRAL_LANE_IDS[index]}.`);
+				add(
+					`${base}.id`,
+					'lane-order-mismatch',
+					`Lane ${index} must be ${SPECTRAL_LANE_IDS[index]}.`,
+				);
 			if (lane.index !== index)
 				add(`${base}.index`, 'lane-index-mismatch', 'Lane index must match its position.');
 			if (lane.kind !== 'signed-dual')
@@ -349,7 +356,11 @@ export function validateSpectralBasisContract(
 			if (typeof lane.label !== 'string' || lane.label.length === 0)
 				add(`${base}.label`, 'invalid-lane-label', 'Lane label is required.');
 			if (!isPositiveFinite(lane.absoluteBound))
-				add(`${base}.absoluteBound`, 'invalid-lane-bound', 'Lane absolute bound must be positive and finite.');
+				add(
+					`${base}.absoluteBound`,
+					'invalid-lane-bound',
+					'Lane absolute bound must be positive and finite.',
+				);
 		}
 	}
 	const layoutIssues = validateBasisLayout(value.layout, `${path}.layout`);
@@ -372,21 +383,38 @@ export function validateSpectralBasisContract(
 		if (units.kind !== 'radiometric' || units.powerUnit !== 'W')
 			add('.units', 'invalid-spectral-source-units', 'Spectral-first uses radiometric watts.');
 		if (units.spectral?.kind !== 'coupled-spectral')
-			add('.units.spectral', 'spectral-model-required', 'Spectral-first requires coupled-spectral units.');
+			add(
+				'.units.spectral',
+				'spectral-model-required',
+				'Spectral-first requires coupled-spectral units.',
+			);
 		else {
 			if (units.spectral.observer !== 'cie-1931-2deg')
 				add('.units.spectral.observer', 'unsupported-observer', 'Observer must be cie-1931-2deg.');
-			if (units.spectral.basisVersion !== 1 || units.spectral.minNm !== LAMBDA_MIN_NM || units.spectral.maxNm !== LAMBDA_MAX_NM)
-				add('.units.spectral', 'spectral-domain-mismatch', 'Spectral basis must pin 380–780 nm basis version 1.');
+			if (
+				units.spectral.basisVersion !== 1 ||
+				units.spectral.minNm !== LAMBDA_MIN_NM ||
+				units.spectral.maxNm !== LAMBDA_MAX_NM
+			)
+				add(
+					'.units.spectral',
+					'spectral-domain-mismatch',
+					'Spectral basis must pin 380–780 nm basis version 1.',
+				);
 		}
 		if (value.sourceUnitsKey !== sourceUnitsKey(units))
 			add('.sourceUnitsKey', 'source-units-key-mismatch', 'Source units key disagrees with units.');
-		if (value.spectralModel && spectralModelKey(value.spectralModel as SpectralModel) !== spectralModelKey(units.spectral))
+		if (
+			value.spectralModel &&
+			spectralModelKey(value.spectralModel as SpectralModel) !== spectralModelKey(units.spectral)
+		)
 			add('.spectralModel', 'spectral-model-key-mismatch', 'Spectral model disagrees with units.');
 		if (Array.isArray(lanes) && isPlainObject(value.layout)) {
 			const compat = validateBasisUnitsCompatibility(value.layout as unknown as BasisLayout, units);
 			for (const entry of compat)
-				issues.push(issue(`${path}${entry.path.replace(/^\$\.basisLayout/, '')}`, entry.code, entry.message));
+				issues.push(
+					issue(`${path}${entry.path.replace(/^\$\.basisLayout/, '')}`, entry.code, entry.message),
+				);
 		}
 	}
 	const normalization = value.normalization;
@@ -394,29 +422,57 @@ export function validateSpectralBasisContract(
 		add('.normalization', 'missing-normalization', 'Spectral normalization is required.');
 	} else {
 		if (normalization.kind !== 'signed-linear-dual')
-			add('.normalization.kind', 'invalid-normalization', 'Normalization must be signed-linear-dual.');
+			add(
+				'.normalization.kind',
+				'invalid-normalization',
+				'Normalization must be signed-linear-dual.',
+			);
 		if (normalization.jointPdf !== LAMBDA_PDF)
-			add('.normalization.jointPdf', 'invalid-joint-pdf', 'Joint wavelength PDF must equal LAMBDA_PDF.');
+			add(
+				'.normalization.jointPdf',
+				'invalid-joint-pdf',
+				'Joint wavelength PDF must equal LAMBDA_PDF.',
+			);
 		if (normalization.extensiveWeightLaw !== 'conditional-integrand-divided-by-pdf')
-			add('.normalization.extensiveWeightLaw', 'invalid-weight-law', 'Weight law must divide the conditional integrand by the PDF.');
+			add(
+				'.normalization.extensiveWeightLaw',
+				'invalid-weight-law',
+				'Weight law must divide the conditional integrand by the PDF.',
+			);
 		if (normalization.clamped !== false)
-			add('.normalization.clamped', 'linear-channel-clamp-forbidden', 'Linear spectral lanes are never clamped.');
+			add(
+				'.normalization.clamped',
+				'linear-channel-clamp-forbidden',
+				'Linear spectral lanes are never clamped.',
+			);
 	}
 	const bounds = value.bounds;
 	if (!isPlainObject(bounds)) {
 		add('.bounds', 'missing-absolute-bounds', 'Absolute bounds are required.');
 	} else {
 		if (bounds.boundSource !== 'source-power-times-dual-weight-over-area')
-			add('.bounds.boundSource', 'invalid-bound-source', 'Bounds must derive from source power, dual weight and area.');
+			add(
+				'.bounds.boundSource',
+				'invalid-bound-source',
+				'Bounds must derive from source power, dual weight and area.',
+			);
 		if (!isPositiveFinite(bounds.referencePowerW) || !isPositiveFinite(bounds.referenceAreaM2))
-			add('.bounds', 'invalid-bound-reference', 'Bound reference power and area must be positive and finite.');
+			add(
+				'.bounds',
+				'invalid-bound-reference',
+				'Bound reference power and area must be positive and finite.',
+			);
 		const laneBounds = bounds.laneAbsoluteBounds;
 		if (
 			!Array.isArray(laneBounds) ||
 			laneBounds.length !== 3 ||
 			!laneBounds.every((bound) => isPositiveFinite(bound))
 		)
-			add('.bounds.laneAbsoluteBounds', 'invalid-lane-absolute-bounds', 'Three positive finite lane bounds are required.');
+			add(
+				'.bounds.laneAbsoluteBounds',
+				'invalid-lane-absolute-bounds',
+				'Three positive finite lane bounds are required.',
+			);
 		else if (
 			isPositiveFinite(bounds.referencePowerW) &&
 			isPositiveFinite(bounds.referenceAreaM2) &&
@@ -429,9 +485,17 @@ export function validateSpectralBasisContract(
 			for (let k = 0; k < 3; k++) {
 				const laneBound = Array.isArray(lanes[k]) ? undefined : lanes[k]?.absoluteBound;
 				if (laneBound !== laneBounds[k])
-					add(`.bounds.laneAbsoluteBounds[${k}]`, 'lane-bound-mismatch', 'Lane bound disagrees with lane entry.');
+					add(
+						`.bounds.laneAbsoluteBounds[${k}]`,
+						'lane-bound-mismatch',
+						'Lane bound disagrees with lane entry.',
+					);
 				if (Math.abs(laneBounds[k] - expected[k]) > 1e-6 * Math.max(1, expected[k]))
-					add(`.bounds.laneAbsoluteBounds[${k}]`, 'lane-bound-inconsistent', 'Lane bound disagrees with dual weight bound.');
+					add(
+						`.bounds.laneAbsoluteBounds[${k}]`,
+						'lane-bound-inconsistent',
+						'Lane bound disagrees with dual weight bound.',
+					);
 			}
 		}
 	}
@@ -448,9 +512,13 @@ export function validateSpectralBasisContract(
 export function readSpectralBasisContract(
 	value: unknown,
 	path = '$',
-): { readonly ok: true; readonly value: SpectralBasisContract } | { readonly ok: false; readonly issues: ValidationIssue[] } {
+):
+	| { readonly ok: true; readonly value: SpectralBasisContract }
+	| { readonly ok: false; readonly issues: ValidationIssue[] } {
 	const issues = validateSpectralBasisContract(value, path);
-	return issues.length ? { ok: false, issues } : { ok: true, value: value as SpectralBasisContract };
+	return issues.length
+		? { ok: false, issues }
+		: { ok: true, value: value as SpectralBasisContract };
 }
 
 export type SpectralSamplingContract = {
@@ -558,10 +626,7 @@ export const DEFAULT_SPECTRAL_PRODUCTION_CONTRACT = freezeContract({
 	measureTag: SPECTRAL_MEASURE_TAG,
 } as const);
 
-export function validateSpectralSamplingContract(
-	value: unknown,
-	path = '$',
-): ValidationIssue[] {
+export function validateSpectralSamplingContract(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	const add = (relative: string, code: string, message: string) =>
 		issues.push(issue(`${path}${relative}`, code, message));
@@ -570,34 +635,72 @@ export function validateSpectralSamplingContract(
 		return issues;
 	}
 	if (value.version !== SPECTRAL_CONTRACT_VERSION)
-		add('.version', 'unsupported-spectral-contract-version', 'Unsupported spectral contract version.');
+		add(
+			'.version',
+			'unsupported-spectral-contract-version',
+			'Unsupported spectral contract version.',
+		);
 	if (value.kind !== 'wavelength-sampling')
 		add('.kind', 'invalid-sampling-kind', 'Expected a wavelength sampling contract.');
 	if (value.coupledLanes !== 1 && value.coupledLanes !== SPECTRAL_BUNDLE_LANES)
 		add('.coupledLanes', 'invalid-coupled-lanes', 'Production paths carry one wavelength bundle.');
 	if (value.law !== 'full-domain-sampling')
 		add('.law', 'invalid-wavelength-law', 'Spectral wavelength law must be full-domain-sampling.');
-	if (!isPlainObject(value.domain) || value.domain.minNm !== LAMBDA_MIN_NM || value.domain.maxNm !== LAMBDA_MAX_NM)
+	if (
+		!isPlainObject(value.domain) ||
+		value.domain.minNm !== LAMBDA_MIN_NM ||
+		value.domain.maxNm !== LAMBDA_MAX_NM
+	)
 		add('.domain', 'spectral-domain-mismatch', 'Wavelength domain must be 380–780 nm.');
 	const proposal = value.proposal;
 	if (!isPlainObject(proposal)) {
 		add('.proposal', 'missing-pdf-normalization', 'Wavelength PDF normalization is required.');
 	} else {
 		if (proposal.kind !== 'uniform' && proposal.kind !== 'uniform-floor-mixture')
-			add('.proposal.kind', 'invalid-proposal-kind', 'Proposal is uniform or uniform-floor-mixture.');
+			add(
+				'.proposal.kind',
+				'invalid-proposal-kind',
+				'Proposal is uniform or uniform-floor-mixture.',
+			);
 		if (proposal.jointPdfNormalization !== 1)
-			add('.proposal.jointPdfNormalization', 'joint-pdf-not-normalized', 'Joint PDF normalization must equal one.');
+			add(
+				'.proposal.jointPdfNormalization',
+				'joint-pdf-not-normalized',
+				'Joint PDF normalization must equal one.',
+			);
 		if (!isFiniteNumber(proposal.unconditionalPdfMin) || proposal.unconditionalPdfMin <= 0)
-			add('.proposal.unconditionalPdfMin', 'pdf-not-positive', 'Unconditional PDF must stay strictly positive.');
+			add(
+				'.proposal.unconditionalPdfMin',
+				'pdf-not-positive',
+				'Unconditional PDF must stay strictly positive.',
+			);
 		if (!isFiniteNumber(proposal.unconditionalPdfMax) || proposal.unconditionalPdfMax <= 0)
-			add('.proposal.unconditionalPdfMax', 'pdf-not-positive', 'Unconditional PDF must stay strictly positive.');
-		if (!isFiniteNumber(proposal.normalizationResidual) || Math.abs(proposal.normalizationResidual) > 1e-9)
-			add('.proposal.normalizationResidual', 'pdf-normalization-residual', 'Wavelength PDF must integrate to one.');
+			add(
+				'.proposal.unconditionalPdfMax',
+				'pdf-not-positive',
+				'Unconditional PDF must stay strictly positive.',
+			);
+		if (
+			!isFiniteNumber(proposal.normalizationResidual) ||
+			Math.abs(proposal.normalizationResidual) > 1e-9
+		)
+			add(
+				'.proposal.normalizationResidual',
+				'pdf-normalization-residual',
+				'Wavelength PDF must integrate to one.',
+			);
 		if (proposal.kind === 'uniform') {
-			if (proposal.unconditionalPdfMin !== LAMBDA_PDF || proposal.unconditionalPdfMax !== LAMBDA_PDF)
+			if (
+				proposal.unconditionalPdfMin !== LAMBDA_PDF ||
+				proposal.unconditionalPdfMax !== LAMBDA_PDF
+			)
 				add('.proposal', 'invalid-uniform-pdf', 'Uniform wavelength PDF must equal LAMBDA_PDF.');
 		} else if (proposal.proposalModel && proposal.strata) {
-			const planIssues = validateSpectralWavelengthPlan(proposal.proposalModel, proposal.strata, `${path}.proposal`);
+			const planIssues = validateSpectralWavelengthPlan(
+				proposal.proposalModel,
+				proposal.strata,
+				`${path}.proposal`,
+			);
 			issues.push(...planIssues);
 		} else {
 			add('.proposal.strata', 'missing-strata', 'A mixture proposal requires its strata.');
@@ -606,17 +709,32 @@ export function validateSpectralSamplingContract(
 	if (!isPlainObject(value.weightLaw)) {
 		add('.weightLaw', 'missing-weight-law', 'Extensive weight law is required.');
 	} else {
-		if (value.weightLaw.kind !== 'extensive-weight' || value.weightLaw.formula !== 'conditionalIntegrand / pdf')
-			add('.weightLaw', 'invalid-weight-law', 'Weight law must be conditional integrand divided by PDF.');
+		if (
+			value.weightLaw.kind !== 'extensive-weight' ||
+			value.weightLaw.formula !== 'conditionalIntegrand / pdf'
+		)
+			add(
+				'.weightLaw',
+				'invalid-weight-law',
+				'Weight law must be conditional integrand divided by PDF.',
+			);
 		if (value.weightLaw.homogeneousInSourceRadiometry !== true)
-			add('.weightLaw', 'nonhomogeneous-weight-law', 'Weight law must stay homogeneous in source radiometry.');
+			add(
+				'.weightLaw',
+				'nonhomogeneous-weight-law',
+				'Weight law must stay homogeneous in source radiometry.',
+			);
 	}
 	if (
 		!isPlainObject(value.conditionalLaw) ||
 		value.conditionalLaw.independence !== 'wavelength-conditional-on-root' ||
 		value.conditionalLaw.achromaticProposalPerRoot !== true
 	)
-		add('.conditionalLaw', 'invalid-conditional-law', 'Wavelength is conditional on the root with one achromatic proposal.');
+		add(
+			'.conditionalLaw',
+			'invalid-conditional-law',
+			'Wavelength is conditional on the root with one achromatic proposal.',
+		);
 	if (typeof value.key !== 'string' || value.key.length === 0) {
 		add('.key', 'missing-contract-key', 'Spectral sampling key is required.');
 	} else {
@@ -637,7 +755,11 @@ export function spectralResponseSpanKey(
 	query: ResponseSpanQuery,
 	descriptor: ResponseDescriptor,
 ): string {
-	return encodeCanonicalTuple(['g4-response-span/v1', query, spectralResponseDescriptorKey(descriptor)]);
+	return encodeCanonicalTuple([
+		'g4-response-span/v1',
+		query,
+		spectralResponseDescriptorKey(descriptor),
+	]);
 }
 
 export type SpectralResponseContract = {
@@ -683,13 +805,19 @@ function responseBasisCompatibility(descriptor: ResponseDescriptor): {
 	return { ok: issues.length === 0, issues };
 }
 
-export function createSpectralResponseContract(descriptor: ResponseDescriptor): SpectralResponseContract {
+export function createSpectralResponseContract(
+	descriptor: ResponseDescriptor,
+): SpectralResponseContract {
 	const parsed = readResponseDescriptor(descriptor);
 	if (!parsed.ok) throw new G4ContractError('SpectralResponseContract', parsed.issues);
 	const row = responseSpanRow(descriptor.query);
 	if (!row)
 		throw new G4ContractError('SpectralResponseContract', [
-			issue('$.query', 'unknown-response-span', `Unknown response span query ${String(descriptor.query)}.`),
+			issue(
+				'$.query',
+				'unknown-response-span',
+				`Unknown response span query ${String(descriptor.query)}.`,
+			),
 		]);
 	const compatibility = responseBasisCompatibility(descriptor);
 	const descriptorKey = spectralResponseDescriptorKey(descriptor);
@@ -723,40 +851,78 @@ export function createSpectralResponseContract(descriptor: ResponseDescriptor): 
 	return freezeContract({ ...body, key });
 }
 
-export function validateSpectralResponseContract(
-	value: unknown,
-	path = '$',
-): ValidationIssue[] {
+export function validateSpectralResponseContract(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	if (!isPlainObject(value)) {
-		return [issue(path, 'missing-spectral-response-contract', 'Spectral response contract must be an object.')];
+		return [
+			issue(
+				path,
+				'missing-spectral-response-contract',
+				'Spectral response contract must be an object.',
+			),
+		];
 	}
 	if (value.version !== SPECTRAL_CONTRACT_VERSION)
-		issues.push(issue(`${path}.version`, 'unsupported-spectral-contract-version', 'Unsupported contract version.'));
+		issues.push(
+			issue(
+				`${path}.version`,
+				'unsupported-spectral-contract-version',
+				'Unsupported contract version.',
+			),
+		);
 	if (value.kind !== 'receiver-response')
-		issues.push(issue(`${path}.kind`, 'invalid-response-kind', 'Expected receiver-response contract.'));
+		issues.push(
+			issue(`${path}.kind`, 'invalid-response-kind', 'Expected receiver-response contract.'),
+		);
 	const descriptorIssues = validateResponseDescriptor(value.descriptor, `${path}.descriptor`);
 	issues.push(...descriptorIssues);
 	const descriptorValue = isPlainObject(value.descriptor) ? value.descriptor : null;
 	if (descriptorValue && typeof descriptorValue.query === 'string') {
 		const row = RESPONSE_SPAN_MATRIX.find((entry) => entry.query === descriptorValue.query);
 		if (!row)
-			issues.push(issue(`${path}.descriptor.query`, 'unknown-response-span', 'Unknown response span query.'));
-		else if (value.spanKey !== spectralResponseSpanKey(row.query, descriptorValue as unknown as ResponseDescriptor))
-			issues.push(issue(`${path}.spanKey`, 'response-span-key-mismatch', 'Response span key disagrees with descriptor.'));
+			issues.push(
+				issue(`${path}.descriptor.query`, 'unknown-response-span', 'Unknown response span query.'),
+			);
+		else if (
+			value.spanKey !==
+			spectralResponseSpanKey(row.query, descriptorValue as unknown as ResponseDescriptor)
+		)
+			issues.push(
+				issue(
+					`${path}.spanKey`,
+					'response-span-key-mismatch',
+					'Response span key disagrees with descriptor.',
+				),
+			);
 	}
 	if (value.frameValid !== true)
-		issues.push(issue(`${path}.frameValid`, 'invalid-response-frame', 'Response frame is invalid.'));
+		issues.push(
+			issue(`${path}.frameValid`, 'invalid-response-frame', 'Response frame is invalid.'),
+		);
 	if (value.responseValid !== true)
-		issues.push(issue(`${path}.responseValid`, 'invalid-response-descriptor', 'Response descriptor is invalid.'));
+		issues.push(
+			issue(
+				`${path}.responseValid`,
+				'invalid-response-descriptor',
+				'Response descriptor is invalid.',
+			),
+		);
 	if (isPlainObject(value.basisCompatibility) && value.basisCompatibility.ok !== true)
-		issues.push(issue(`${path}.basisCompatibility`, 'response-basis-mismatch', 'Response descriptor is not coupled-spectral.'));
+		issues.push(
+			issue(
+				`${path}.basisCompatibility`,
+				'response-basis-mismatch',
+				'Response descriptor is not coupled-spectral.',
+			),
+		);
 	if (typeof value.key !== 'string' || value.key.length === 0) {
 		issues.push(issue(`${path}.key`, 'missing-contract-key', 'Response contract key is required.'));
 	} else {
 		const { key, ...body } = value;
 		if (encodeCanonicalTuple(['g4-spectral-response/v1', body]) !== key)
-			issues.push(issue(`${path}.key`, 'contract-key-mismatch', 'Response key disagrees with content.'));
+			issues.push(
+				issue(`${path}.key`, 'contract-key-mismatch', 'Response key disagrees with content.'),
+			);
 	}
 	return issues;
 }
@@ -809,7 +975,11 @@ export function rankSpectralSources(
 			]);
 		if (!entry.dual || entry.dual.length !== 3 || !entry.dual.every(isFiniteNumber))
 			throw new G4ContractError('SpectralSourceRanking', [
-				issue('$.entries', 'invalid-source-lanes', 'Source spectral lanes must be three finite numbers.'),
+				issue(
+					'$.entries',
+					'invalid-source-lanes',
+					'Source spectral lanes must be three finite numbers.',
+				),
 			]);
 		return { sourceId: entry.sourceId, yObserver: gain * spectralObserverLuminance(entry.dual) };
 	});
@@ -861,7 +1031,11 @@ export function checkSpectralGainProportionality(args: {
 		args.scaled.some((value) => !isFiniteNumber(value))
 	)
 		throw new G4ContractError('SpectralGainProportionality', [
-			issue('$.base', 'invalid-lane-vector', 'Base and scaled lanes must be finite and equal length.'),
+			issue(
+				'$.base',
+				'invalid-lane-vector',
+				'Base and scaled lanes must be finite and equal length.',
+			),
 		]);
 	const absTol = args.absoluteTolerance ?? 1e-12;
 	const relTol = args.relativeTolerance ?? 1e-9;
@@ -921,14 +1095,16 @@ export function checkSpectralFrozenReuse(args: {
 }): SpectralFrozenReuseCheck {
 	const reasons: string[] = [];
 	if (args.previous.basisKey !== args.next.basisKey) reasons.push('basis-changed');
-	if (
-		(args.previous.responseSpanKey ?? null) !== (args.next.responseSpanKey ?? null)
-	)
+	if ((args.previous.responseSpanKey ?? null) !== (args.next.responseSpanKey ?? null))
 		reasons.push('response-span-changed');
 	if ((args.previous.replayKey ?? null) !== (args.next.replayKey ?? null))
 		reasons.push('replay-identity-changed');
 	if (args.previous.storedGain !== args.next.storedGain) reasons.push('stored-gain-changed');
-	if (!isPositiveFinite(args.previous.storedGain) || !isFiniteNumber(args.next.gain) || args.next.gain < 0)
+	if (
+		!isPositiveFinite(args.previous.storedGain) ||
+		!isFiniteNumber(args.next.gain) ||
+		args.next.gain < 0
+	)
 		reasons.push('invalid-gain');
 	const factor =
 		reasons.includes('invalid-gain') || args.previous.storedGain <= 0
@@ -1126,7 +1302,13 @@ export function createSpectralReplayIdentity(args: {
 	if (typeof args.quadratureId !== 'string' || args.quadratureId.length === 0)
 		issues.push(issue('$.quadratureId', 'invalid-quadrature-id', 'Quadrature id is required.'));
 	if (typeof args.replayManifestKey !== 'string' || args.replayManifestKey.length === 0)
-		issues.push(issue('$.replayManifestKey', 'invalid-replay-manifest-key', 'Replay manifest key is required.'));
+		issues.push(
+			issue(
+				'$.replayManifestKey',
+				'invalid-replay-manifest-key',
+				'Replay manifest key is required.',
+			),
+		);
 	if (issues.length) throw new G4ContractError('SpectralReplayIdentity', issues);
 	const suffixKey = spectralSuffixKey({
 		quadratureId: args.quadratureId,
@@ -1168,10 +1350,12 @@ export function spectralReplayMatches(
 	const reasons: string[] = [];
 	if (previous.basisKey !== next.basisKey) reasons.push('basis-changed');
 	if (previous.samplingKey !== next.samplingKey) reasons.push('sampling-law-changed');
-	if (previous.quadrature.quadratureId !== next.quadrature.quadratureId) reasons.push('quadrature-changed');
+	if (previous.quadrature.quadratureId !== next.quadrature.quadratureId)
+		reasons.push('quadrature-changed');
 	if (previous.quadrature.replayManifestKey !== next.quadrature.replayManifestKey)
 		reasons.push('replay-manifest-changed');
-	if (previous.quadrature.suffixKey !== next.quadrature.suffixKey) reasons.push('suffix-response-changed');
+	if (previous.quadrature.suffixKey !== next.quadrature.suffixKey)
+		reasons.push('suffix-response-changed');
 	if ((previous.responseSpanKey ?? null) !== (next.responseSpanKey ?? null))
 		reasons.push('response-span-changed');
 	if ((previous.materialGeneration ?? null) !== (next.materialGeneration ?? null))
@@ -1211,22 +1395,27 @@ export type SpectralProductionContract = {
  * are optional because a plan may be built before a caster is admitted; when
  * present they are validated against the same basis.
  */
-export function createSpectralProductionContract(args: {
-	readonly basis?: SpectralBasisContract;
-	readonly sampling?: SpectralSamplingContract;
-	readonly responseDescriptor?: ResponseDescriptor;
-	readonly replay?: Omit<
-		Parameters<typeof createSpectralReplayIdentity>[0],
-		'basis' | 'sampling' | 'responseSpanKey'
-	>;
-} = {}): SpectralProductionContract {
+export function createSpectralProductionContract(
+	args: {
+		readonly basis?: SpectralBasisContract;
+		readonly sampling?: SpectralSamplingContract;
+		readonly responseDescriptor?: ResponseDescriptor;
+		readonly replay?: Omit<
+			Parameters<typeof createSpectralReplayIdentity>[0],
+			'basis' | 'sampling' | 'responseSpanKey'
+		>;
+	} = {},
+): SpectralProductionContract {
 	const basis = args.basis ?? DEFAULT_SPECTRAL_BASIS;
 	const sampling = args.sampling ?? DEFAULT_SPECTRAL_SAMPLING;
 	const basisIssues = validateSpectralBasisContract(basis);
 	if (basisIssues.length) throw new G4ContractError('SpectralProductionContract', basisIssues);
 	const samplingIssues = validateSpectralSamplingContract(sampling);
-	if (samplingIssues.length) throw new G4ContractError('SpectralProductionContract', samplingIssues);
-	const response = args.responseDescriptor ? createSpectralResponseContract(args.responseDescriptor) : null;
+	if (samplingIssues.length)
+		throw new G4ContractError('SpectralProductionContract', samplingIssues);
+	const response = args.responseDescriptor
+		? createSpectralResponseContract(args.responseDescriptor)
+		: null;
 	if (response && !response.basisCompatibility.ok) {
 		throw new G4ContractError('SpectralProductionContract', [
 			issue(

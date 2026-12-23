@@ -15,7 +15,7 @@
  * operator and one PCG workspace, streamed one scope at a time.
  */
 import { receiverFaces } from './receiver-links';
-import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { compareCodeUnits, freezeContract } from './contract';
 import { digestCanonicalTablesSteps } from './measure-stage';
 import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 

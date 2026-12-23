@@ -42,11 +42,7 @@ import {
 	plainDataAccountedSteps,
 	type AccountedSeen,
 } from './receiver-coverage';
-import type {
-	ReconstructedCellSource,
-	ReconstructedReceiverCell,
-	ReconstructedReceiverField,
-} from './receiver-reconstruction';
+import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import type { CausticReconstructionReport, CausticVariabilityReport } from './caustic-producer';
 import type { CausticRoute } from './lifecycle-dependencies';
 

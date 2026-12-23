@@ -91,7 +91,9 @@ export type SpectralLaneSample = {
 };
 
 export type SpectralMeasureTag =
-	'radiometric-extensive' | 'photometric-extensive' | 'relative-extensive';
+	| 'radiometric-extensive'
+	| 'photometric-extensive'
+	| 'relative-extensive';
 
 export type SpectralContributionPayload = {
 	readonly kind: 'spectral-contribution';
@@ -102,7 +104,12 @@ export type SpectralContributionPayload = {
 };
 
 export type NoDepositOutcome =
-	'miss' | 'escape' | 'absorbed' | 'intercepted' | 'truncated' | 'unresolved';
+	| 'miss'
+	| 'escape'
+	| 'absorbed'
+	| 'intercepted'
+	| 'truncated'
+	| 'unresolved';
 
 export type NoDepositPayload = {
 	readonly kind: 'no-deposit';
@@ -113,7 +120,9 @@ export type NoDepositPayload = {
 
 /** What one incident observation can carry. */
 export type IncidentPayload =
-	RgbControlPayload | SpectralContributionPayload | SpectralBundlePayload;
+	| RgbControlPayload
+	| SpectralContributionPayload
+	| SpectralBundlePayload;
 
 export type SinkPayload = IncidentPayload | NoDepositPayload;
 

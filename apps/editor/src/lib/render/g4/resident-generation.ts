@@ -37,7 +37,8 @@ export type CausticResidentPublished = Omit<PublishedInline, 'candidate' | 'refl
 };
 
 export type CausticResidentOutcome =
-	CausticResidentPublished | Exclude<CausticOutcome, { status: 'published' }>;
+	| CausticResidentPublished
+	| Exclude<CausticOutcome, { status: 'published' }>;
 
 /** Worker acknowledgement of one explicit generation release request. */
 export type CausticReleaseAck =

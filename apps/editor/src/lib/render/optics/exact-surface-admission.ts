@@ -349,8 +349,7 @@ function solidsClear(a: WorldSurface, b: WorldSurface, bothMedia: boolean): bool
 		b.centre[2] - a.centre[2],
 	];
 	const dot = (u: Vec3, w: Vec3) => u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
-	const gap = (n: Vec3) =>
-		Math.abs(dot(between, n)) - surfaceSupport(a, n) - surfaceSupport(b, n);
+	const gap = (n: Vec3) => Math.abs(dot(between, n)) - surfaceSupport(a, n) - surfaceSupport(b, n);
 	const directions: Vec3[] = [between];
 	for (const solid of [a, b])
 		if (solid.kind === 'cylinder') {

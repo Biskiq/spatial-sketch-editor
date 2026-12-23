@@ -10,7 +10,7 @@
  * moment is calibrated as h²/4 for a uniform 2D interior disk.
  */
 import { receiverNeighbors } from './receiver-links';
-import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { compareCodeUnits, freezeContract } from './contract';
 import { digestCanonicalTablesSteps } from './measure-stage';
 
 import { drainSteps, type SliceClock } from '../optics/cooperative';

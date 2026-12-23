@@ -25,9 +25,7 @@ function approxEqual(actual: number, expected: number): boolean {
 	return Math.abs(actual - expected) <= 1e-12 * Math.max(1, Math.abs(expected), Math.abs(actual));
 }
 
-export function payloadPowerUnit(
-	payload: IncidentPayload,
-): PowerUnitSymbol | null {
+export function payloadPowerUnit(payload: IncidentPayload): PowerUnitSymbol | null {
 	if (payload.kind === 'rgb-control') {
 		if (!payload.power) return null;
 		if (payload.power.basis === 'calibrated-W') return 'W';

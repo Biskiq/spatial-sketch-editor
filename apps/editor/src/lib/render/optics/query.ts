@@ -114,7 +114,14 @@ function collect(
 					occurrence.solid?.status !== 'qualified'
 				)
 					continue;
-				const hit = evaluateExactHit(occurrence, material, ray, { distance, part }, front, receives);
+				const hit = evaluateExactHit(
+					occurrence,
+					material,
+					ray,
+					{ distance, part },
+					front,
+					receives,
+				);
 				add(typeof hit === 'string' ? { distance, reason: hit } : hit);
 				if (exhausted) return true;
 			}
@@ -397,7 +404,8 @@ const dispersive = ({ refraction }: SolidMedium) =>
 function chordNodeTransmissions(
 	trace: (model: ChordModel) => ReturnType<typeof traceChordModel>,
 ):
-	{ readonly values: readonly number[] } | { readonly failed: ReturnType<typeof traceChordModel> } {
+	| { readonly values: readonly number[] }
+	| { readonly failed: ReturnType<typeof traceChordModel> } {
 	let disperses = false;
 	const powers: { readonly rgb: Vec3; readonly exponent: number }[] = [];
 	const sheets: Vec3[] = [];

@@ -60,7 +60,11 @@ export type ProductionReceiverFamilyReport = {
 	 * factors by direction, exact U events where it does not, or none on a pure metal.
 	 */
 	readonly transport:
-		'lambert-q-rho' | 'exact-u-moments' | 'exact-u-events' | 'no-diffuse' | 'not-wired';
+		| 'lambert-q-rho'
+		| 'exact-u-moments'
+		| 'exact-u-events'
+		| 'no-diffuse'
+		| 'not-wired';
 	readonly reason: string | null;
 	readonly labels: readonly string[];
 };

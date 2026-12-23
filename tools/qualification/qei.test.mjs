@@ -186,7 +186,12 @@ test('the Preview witness runs without Stage convergence or journeys', () => {
 		.map((p) => p.id);
 	const lifecycle = planPhases(mounted.PHASES, [pick('ws4.lifecycle')]);
 	for (const id of actions) assert.ok(lifecycle.includes(id), id);
-	for (const id of ['journey-ws8-u', 'journey-ws8-u-gain', 'journey-ws8-dielectric', 'journey-ws8-medium-edit']) {
+	for (const id of [
+		'journey-ws8-u',
+		'journey-ws8-u-gain',
+		'journey-ws8-dielectric',
+		'journey-ws8-medium-edit',
+	]) {
 		assert.ok(!lifecycle.includes(id), `${id} is appended after the canonical lifecycle history`);
 	}
 });

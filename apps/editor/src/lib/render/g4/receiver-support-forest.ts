@@ -163,7 +163,8 @@ export type SupportForestRefusal = {
 };
 
 export type SupportForestBuildResult =
-	{ readonly ok: true; readonly forest: SupportForest } | SupportForestRefusal;
+	| { readonly ok: true; readonly forest: SupportForest }
+	| SupportForestRefusal;
 
 function isPositiveFinite(value: number): boolean {
 	return Number.isFinite(value) && value > 0;

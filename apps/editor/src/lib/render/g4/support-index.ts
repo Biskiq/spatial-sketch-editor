@@ -132,7 +132,8 @@ export type SupportIndexResolution =
 	  };
 
 export type SupportIndexBuildResult =
-	{ readonly ok: true; readonly index: SupportIndex } | SupportIndexRefusal;
+	| { readonly ok: true; readonly index: SupportIndex }
+	| SupportIndexRefusal;
 
 type TileNode = {
 	readonly level: number;

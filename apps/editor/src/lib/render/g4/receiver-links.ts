@@ -116,7 +116,9 @@ function canonicalRank(leaves: readonly ReceiverCell[]): (leaf: number) => numbe
 	const rank = new Uint32Array(leaves.length);
 	Array.from(leaves.keys())
 		.sort((a, b) => (encoded[a]! < encoded[b]! ? -1 : 1))
-		.forEach((leaf, at) => (rank[leaf] = at));
+		.forEach((leaf, at) => {
+			rank[leaf] = at;
+		});
 	return (leaf) => rank[leaf]!;
 }
 

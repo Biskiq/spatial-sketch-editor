@@ -144,8 +144,9 @@ const finiteNonNegativeScaled = (
 const READBACK_ROUNDOFF = 1e-9;
 
 /** Spectral-first generations carry signed dual lanes; navigation projects them once for display. */
-const isSpectralNavigationField = (field: { readonly channelSignedness?: readonly boolean[] }): boolean =>
-	Array.isArray(field.channelSignedness) && field.channelSignedness.some(Boolean);
+const isSpectralNavigationField = (field: {
+	readonly channelSignedness?: readonly boolean[];
+}): boolean => Array.isArray(field.channelSignedness) && field.channelSignedness.some(Boolean);
 
 const finiteSignedScaled = (values: ArrayLike<number>, length: number): boolean => {
 	if (values.length !== length) return false;
@@ -497,15 +498,20 @@ export async function evaluateCausticNavigation(
 								!Array.isArray(combined) ||
 								combined.length !== 3 ||
 								combined.some(
-									(v) =>
-										!Number.isFinite(v) || (!spectralFirst && v < -READBACK_ROUNDOFF),
+									(v) => !Number.isFinite(v) || (!spectralFirst && v < -READBACK_ROUNDOFF),
 								)
 							)
 								return withheld(epoch, 'invalid-caustic-navigation-field');
 							const combinedDisplay = projectNavigationTriple(combined, 0, spectralFirst);
-							if (combinedDisplay === null) return withheld(epoch, 'invalid-caustic-navigation-field');
-							const returnDisplay = projectNavigationTriple(patchReturn, patchIndex * 3, spectralFirst);
-							if (returnDisplay === null) return withheld(epoch, 'invalid-caustic-navigation-bounce');
+							if (combinedDisplay === null)
+								return withheld(epoch, 'invalid-caustic-navigation-field');
+							const returnDisplay = projectNavigationTriple(
+								patchReturn,
+								patchIndex * 3,
+								spectralFirst,
+							);
+							if (returnDisplay === null)
+								return withheld(epoch, 'invalid-caustic-navigation-bounce');
 							mappedChartSamples++;
 							raw[0] = combinedDisplay[0];
 							raw[1] = combinedDisplay[1];
