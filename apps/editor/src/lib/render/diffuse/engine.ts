@@ -12,6 +12,7 @@
  * followed by a whole-domain residual check.
  */
 import type { OpticalScene } from '../optics/scene';
+import type { OpticalHit } from '../optics/types';
 import { dielectricSceneSignature } from '../optics/query';
 import {
 	completeSpectralChords,
@@ -21,6 +22,7 @@ import {
 	type ChordMode,
 	type PatchSet,
 } from './exchange';
+import { patchTargets } from './guide-targets';
 import { patchOfHit } from './patches';
 import { applyGather, compressGather } from './gather';
 import { operatorSteps } from './operator';
@@ -403,18 +405,24 @@ export class DiffuseEngine {
 			this.#ordinary !== null && this.#ordinary.operatorGeneration === state.operator.generation;
 		const x = useOrdinary ? this.#ordinary!.x : state.x;
 		const withheld = useOrdinary ? this.#ordinary!.withheld : this.#withheld;
+		const patchAt = (hit: OpticalHit): number => {
+			if (!hit.receives) return -1;
+			const entry = set.occurrences.get(hit.instancePath);
+			if (!entry) return -1;
+			const local = patchOfHit(entry.local, hit);
+			if (local < 0) return -1;
+			const g = globalPatch(entry, local, hit.position);
+			return g < 0 || withheld?.[g] ? -1 : g;
+		};
 		return {
 			patches: set.patches.length,
 			radiance(hit) {
-				if (!hit.receives) return null;
-				const entry = set.occurrences.get(hit.instancePath);
-				if (!entry) return null;
-				const local = patchOfHit(entry.local, hit);
-				if (local < 0) return null;
-				const g = globalPatch(entry, local, hit.position);
-				if (g < 0 || withheld?.[g]) return null;
+				const g = patchAt(hit);
+				if (g < 0) return null;
 				return [x[3 * g]! / Math.PI, x[3 * g + 1]! / Math.PI, x[3 * g + 2]! / Math.PI];
 			},
+			targets: () => patchTargets(set.patches, x, patchAt),
+			solution: x,
 		};
 	}
 

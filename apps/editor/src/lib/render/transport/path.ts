@@ -62,8 +62,9 @@ import {
 	type StackEntry,
 	type TraceContext,
 } from './context';
+import { lobeShare } from './broad-guide';
 import type { Sampler } from './random';
-import { dielectricVertex, opaqueVertex, sheetVertex, type PathState } from './vertex';
+import { dielectricVertex, opaqueVertex, settleAim, sheetVertex, type PathState } from './vertex';
 
 export { newStats, type StackEntry, type TraceContext, type TraceStats } from './context';
 export const MAX_DEPTH = 48;
@@ -153,6 +154,7 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 		bounced: false,
 		bounce: null,
 		outBeforeBounce: [0, 0, 0],
+		aim: null,
 	};
 	const triangles0 = stats.triangles;
 	let first: QueryResult | null = null;
@@ -180,6 +182,9 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 		if (p.bounce && hit) p.bounce.inverseReach ||= 1 / Math.max(1e-6, p.bounce.breadth * far);
 		// A G1 Area in air, nearer than the surface (V1 excludes its panel).
 		const rect = top ? null : lights.rectHit(p.origin, p.direction, far, p.neeOrigin);
+		// A ray that passes a sheet may still meet the patch it was aimed at behind it.
+		const passing = p.aim !== null && !rect && hit?.mediumInterface.kind === 'thin-sheet';
+		if (p.aim && !passing && !settleAim(ctx, p, rect ? null : hit)) break;
 		if (rect) {
 			if (p.causticPrefix) {
 				stats.causticOmitted++;
@@ -201,7 +206,10 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 			const sigma = band.sigma(top.medium);
 			for (let c = 0; c < 3; c++) beta[c] = beta[c]! * beerTransmittance(sigma[c]!, far);
 		} else {
-			const t = airSegment(ctx, band, beta, p.origin, p.direction, far, out);
+			// Fog on the way to a sheet is a light of its own, which only the lobe's rays gather.
+			const lit = passing ? lobeShare(p.aim!) : 1;
+			const seen = lit === 1 ? beta : (beta.map((v) => v * lit) as Rgb);
+			const t = airSegment(ctx, band, seen, p.origin, p.direction, far, out);
 			for (let c = 0; c < 3; c++) beta[c] = beta[c]! * t[c]!;
 		}
 		if (!hit) {

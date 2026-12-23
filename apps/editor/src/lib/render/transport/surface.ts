@@ -44,6 +44,16 @@ const luminance = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.
 export const SPECULAR_OWNED_METALNESS = 0.5;
 export const SPECULAR_OWNED_ROUGHNESS = 0.5;
 
+export type SurfaceSample = {
+	readonly wi: Dir;
+	readonly f: Rgb;
+	/** Density of this direction and this lobe together. */
+	readonly pdf: number;
+	/** Density of the direction alone. */
+	readonly proposal: number;
+	readonly lobe: 'diffuse' | 'specular';
+};
+
 export type SurfaceLobes = {
 	shading: SurfaceShading;
 	/** The specular lobe's selection probability at this `wo`. */
@@ -279,7 +289,7 @@ export function sampleSurface(
 	u1: number,
 	u2: number,
 	u3 = 0.5,
-): { wi: Dir; f: Rgb; pdf: number; lobe: 'diffuse' | 'specular' } | null {
+): SurfaceSample | null {
 	if (wo[2] <= 0) return null;
 	let wi: Dir;
 	if (lobe.craft) {
@@ -295,6 +305,26 @@ export function sampleSurface(
 		} else wi = sampleCosine(u1, u2);
 		if (wi[2] <= 0) return null;
 	}
+	return scatterSurface(lobe, wo, wi, u3);
+}
+
+/** A reflection at least this dull takes light from everywhere, as a matte surface does. */
+const DULL_ROUGHNESS = 0.5;
+
+/** The part of the bounces that go in all directions, or a guess where the layers do not tell. */
+export function broadShare(lobe: SurfaceLobes): number {
+	if (lobe.shading.roughness >= DULL_ROUGHNESS) return 1;
+	if (lobe.diffuseClosed || !lobe.shading.rho.some((v) => v > 0)) return 0;
+	return lobe.craft ? 0.5 : 1 - lobe.specular;
+}
+
+/** The lobe that scatters toward a direction which is already chosen; `pdf` is that of the lobes. */
+export function scatterSurface(
+	lobe: SurfaceLobes,
+	wo: Dir,
+	wi: Dir,
+	u3: number,
+): SurfaceSample | null {
 	const { diffuse, specular, pdf } = evaluateSurfaceSplit(lobe, wo, wi);
 	if (!(pdf > 0)) return null;
 	const lumD = luminance(diffuse);
@@ -304,9 +334,9 @@ export function sampleSurface(
 	const pS = lumS / lumTot;
 	const pD = 1 - pS;
 	if (pD <= 0 || (pS > 0 && u3 < pS)) {
-		return { wi, f: specular, pdf: pS * pdf, lobe: 'specular' };
+		return { wi, f: specular, pdf: pS * pdf, proposal: pdf, lobe: 'specular' };
 	}
-	return { wi, f: diffuse, pdf: pD * pdf, lobe: 'diffuse' };
+	return { wi, f: diffuse, pdf: pD * pdf, proposal: pdf, lobe: 'diffuse' };
 }
 
 /** G3's sharp-view class: owned at rest, and never a diffuse closure point. */

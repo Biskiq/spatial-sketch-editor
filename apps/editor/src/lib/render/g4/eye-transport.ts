@@ -25,8 +25,16 @@ import type { OpticalScene } from '../optics/scene';
 import { sampler as createSampler } from '../transport/random';
 import type { Sampler } from '../transport/random';
 import { BOUNCE_MIN_BREADTH, type EyeBounce } from '../transport/bounce-filter';
+import {
+	AIMED_SHARE,
+	aimBounce,
+	behindSheet,
+	resolveAim,
+	type Aim,
+	type BroadGuide,
+} from '../transport/broad-guide';
 import { LAMBDA_PDF, projection, sampleWavelength, upsample } from '../transport/spectrum';
-import { lobes, sampleSurface } from '../transport/surface';
+import { broadShare, lobes, sampleSurface, scatterSurface } from '../transport/surface';
 import { MAX_STACK } from '../transport/vertex';
 import { Band, dot, neg, toLocal, toWorld, type From, type StackEntry } from '../transport/context';
 import { fogDepth } from '../weather/bounds';
@@ -119,6 +127,8 @@ export type EyeTransportInput = {
 	readonly maxDepth?: number;
 	readonly maxTriangleBudget?: number;
 	readonly rouletteDepth?: number;
+	/** Where broad bounces find caustic light. Without it the lobe alone draws them. */
+	readonly guide?: BroadGuide | null;
 };
 
 export type EyeContributionOwner = 'retained-Q' | 'explicit-U';
@@ -437,6 +447,15 @@ function resolveUHitInfo(input: EyeTransportInput, hit: OpticalHit): UHitInfo {
 	};
 }
 
+/** The path was aimed at light that it does not reach; other paths count that in. */
+const aimedAway = (order: number): EyeTermination => ({
+	reason: 'aim-missed',
+	order,
+	label: 'aim-missed',
+	terminalApproximation: false,
+	omittedMassBound: 0,
+});
+
 export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 	const modeInfo = resolveEyeEstimatorAvailability({
 		hasQProvider: Boolean(input.qProvider),
@@ -584,6 +603,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 	const pathLettersEyeToLight: string[] = [];
 	let bounced = false;
 	let bounce: EyeBounce | null = null;
+	let aim: Aim | null = null;
 	let termination: EyeTermination | null = null;
 	let activeReplay: DispersiveEyeSuffixReplay | null = null;
 	let replayConsumed = false;
@@ -847,6 +867,23 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		const hit = result.hit;
 		if (bounce && pathLettersEyeToLight.length === bounce.eyeOrder + 1)
 			bounce.inverseReach ||= 1 / Math.max(1e-6, bounce.breadth * hit.distance);
+		if (aim) {
+			let met: OpticalHit | null = hit;
+			if (hit.mediumInterface.kind === 'thin-sheet') {
+				const behind = behindSheet(ctx.scene, hit, state.direction);
+				aim.travelled = hit.distance;
+				met = behind && { ...behind.hit, distance: behind.distance };
+			}
+			const factor = resolveAim(input.guide!, aim, state.direction, met);
+			aim = null;
+			if (!(factor > 0)) {
+				termination = aimedAway(step);
+				break;
+			}
+			for (let c = 0; c < 3; c++) state.beta[c] = state.beta[c]! * factor;
+			// Aiming must not decide how long a path lives (see `settleAim`).
+			state.etaScale /= factor;
+		}
 		applySegmentTransmittance(hit.distance);
 		if (!(state.beta[0] > 0 || state.beta[1] > 0 || state.beta[2] > 0)) {
 			termination = {
@@ -1183,14 +1220,14 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				labels.add('explicit-u-fallback');
 			}
 			const lobe = lobes(shading, woL, false);
-			const sample = sampleSurface(
-				lobe,
-				woL,
-				sampler.next(),
-				sampler.next(),
-				sampler.next(),
-				sampler.next(),
-			);
+			const share = input.guide ? AIMED_SHARE * broadShare(lobe) : 0;
+			const place = share > 0 ? input.guide!.at(hit.position as Vec3, side) : null;
+			const aimed = place
+				? aimBounce(input.guide!, place, hit.position as Vec3, share, sampler)
+				: null;
+			const sample = aimed?.direction
+				? scatterSurface(lobe, woL, toLocal(aimed.direction, tx, bx, ns), sampler.next())
+				: sampleSurface(lobe, woL, sampler.next(), sampler.next(), sampler.next(), sampler.next());
 			let chosenTerm: EyeContinuationTerm;
 			if (!sample) chosenTerm = 'end';
 			else if (sample.lobe === 'specular') chosenTerm = 'S';
@@ -1272,6 +1309,10 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			};
 			if (!sample) {
 				pushScoredLetter();
+				if (aimed?.direction) {
+					termination = aimedAway(step);
+					break;
+				}
 				labels.add('no-scattering-lobe');
 				termination = {
 					reason: 'no-scattering-lobe',
@@ -1285,6 +1326,10 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			const wi = toWorld(sample.wi, tx, bx, ns);
 			if (dot(wi, side) <= 0) {
 				pushScoredLetter();
+				if (aimed?.direction) {
+					termination = aimedAway(step);
+					break;
+				}
 				stats.shadingLeak += 1;
 				qualified = false;
 				labels.add('shading-leak');
@@ -1297,6 +1342,16 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				};
 				break;
 			}
+			if (aimed && place)
+				aim = {
+					place,
+					route: aimed.route,
+					share,
+					lobePdf: sample.proposal,
+					travelled: 0,
+					mirror: -1,
+					odds: 1,
+				};
 			const weightRgb = band.tint(sample.f);
 			const weightScale = sample.wi[2] / sample.pdf;
 			scaleBeta(state.beta, weightRgb, weightScale);

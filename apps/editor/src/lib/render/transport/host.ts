@@ -16,6 +16,8 @@
  * next chunk; nothing published by a stopped run is ever reused.
  */
 import { createBounceFilter } from './bounce-filter';
+import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
+import { flatSheets } from '../optics/flat-sheet';
 import type { OpticalScene } from '../optics/scene';
 import { queryOpticalScene } from '../optics/query';
 import type { Epoch, OpticalHit, SurfaceShading } from '../optics/types';
@@ -32,6 +34,7 @@ import {
 } from './path';
 import { hashKey, sampler } from './random';
 import { specularOwned } from './surface';
+import { causticGuideSteps } from '../g4/caustic-guide';
 import { bouncedLight, traceEyePathSample } from '../g4/eye-transport';
 import { uReceiverEntryForLeaf } from '../g4/u-receiver';
 import { findUReceiverTableLeaf } from '../g4/u-receiver-table';
@@ -57,8 +60,8 @@ import {
 /** The longest tile edge G3 traces; larger views are upsampled (labelled). */
 export const TILE_MAX_EDGE = 480;
 export const DEFAULT_PASSES = [1, 4, 16, 64] as const;
-/** Paths between cancellation checks. */
-const MIN_CHUNK_PATHS = 32;
+/** Paths between cancellation checks; the first ones in a room also work out where to aim. */
+const MIN_CHUNK_PATHS = 4;
 const MAX_CHUNK_PATHS = 256;
 const CHUNK_BUDGET_MS = 4;
 /** Pixels whose ownership is settled between two looks at the clock. */
@@ -364,6 +367,30 @@ export function createTraceHost(
 	options: { readonly resolveCausticReference?: CausticTraceReferenceResolver } = {},
 ) {
 	let running: { id: number; stopped: boolean } | null = null;
+	/** Where bounces aim, kept for as long as D1 holds the solution it was made from. */
+	let aims: {
+		readonly solution: object;
+		readonly key: string;
+		readonly targets: GuideTargets;
+		readonly ordinary: BroadGuide;
+		caustic: { readonly of: object; readonly guide: BroadGuide } | null;
+	} | null = null;
+	const aimsFor = (closure: DiffuseClosure | null, epoch: Epoch, sources: string) => {
+		const { solution, targets } = closure ?? {};
+		const key = JSON.stringify([epoch, sources]);
+		if (!solution || !targets) aims = null;
+		else if (aims?.solution !== solution || aims.key !== key) {
+			const places = targets();
+			aims = {
+				solution,
+				key,
+				targets: places,
+				ordinary: createBroadGuide(places, scene, [...flatSheets(scene)]),
+				caustic: null,
+			};
+		}
+		return aims;
+	};
 	return {
 		interrupt() {
 			if (running) running.stopped = true;
@@ -416,6 +443,7 @@ export function createTraceHost(
 						closureHeld = true;
 					} else labels.add(held ? 'closure-reflectance-mismatch' : 'closure-unavailable');
 				}
+				const aim = aimsFor(closure, epoch, job.sources.key);
 				if (!closure) labels.add('traced-indirect');
 				else labels.add('closure-diffuse-only');
 
@@ -439,6 +467,7 @@ export function createTraceHost(
 							}
 						: null,
 					stats,
+					guide: aim?.ordinary ?? null,
 				};
 				if (ctx.medium) labels.add('fog-isotropic-sky-inscatter');
 				const stack = mediumStackAt(ctx, primaryRay(view, 0, 0).origin);
@@ -496,6 +525,29 @@ export function createTraceHost(
 				);
 				if (!probe) return stop(epoch, scene);
 				const { owned, unresolved, boundaries, g4Only } = probe;
+
+				const eyeSource = g4Runtime && {
+					qProvider: g4Runtime.provider,
+					...(g4Runtime.uStore ? { uStore: g4Runtime.uStore } : {}),
+					...(g4Runtime.uPointResolver ? { uPointResolver: g4Runtime.uPointResolver.resolve } : {}),
+					...(job.caustic?.uExpectedIdentity
+						? { uExpectedIdentity: job.caustic.uExpectedIdentity }
+						: {}),
+					...(g4Runtime.dispersiveReplay ? { dispersiveReplay: g4Runtime.dispersiveReplay } : {}),
+				};
+				if (aim && g4Runtime && eyeSource && aim.caustic?.of !== g4Runtime.provider) {
+					const steps = causticGuideSteps(ctx, eyeSource, aim.targets);
+					let sliceStarted = performance.now();
+					let step = steps.next();
+					for (; !step.done; step = steps.next()) {
+						if (performance.now() - sliceStarted < CHUNK_BUDGET_MS) continue;
+						await yieldTask();
+						if (stopped()) return stop(epoch, scene);
+						sliceStarted = performance.now();
+					}
+					aim.caustic = { of: g4Runtime.provider, guide: step.value };
+				}
+				const causticGuide = g4Runtime ? (aim?.caustic?.guide ?? null) : null;
 
 				const passes = (job.passes ?? DEFAULT_PASSES).filter((n) => n > 0);
 				const final = passes[passes.length - 1] ?? 0;
@@ -557,7 +609,7 @@ export function createTraceHost(
 							}
 							if (g4Enabled && g4Sum && g4Flags && g4Unqualified && job.caustic) {
 								let eyeSample = null;
-								if (g4Runtime) {
+								if (eyeSource) {
 									const eyeRng = sampler(eyeSeed, pixel, s);
 									const eyeRotation = sampler(eyeSeed, pixel, WAVELENGTH_STREAM).next();
 									eyeSample = traceEyePathSample({
@@ -572,17 +624,8 @@ export function createTraceHost(
 										stack,
 										transient: true,
 										...(sample.first ? { first: sample.first } : {}),
-										qProvider: g4Runtime.provider,
-										...(g4Runtime.uStore ? { uStore: g4Runtime.uStore } : {}),
-										...(g4Runtime.uPointResolver
-											? { uPointResolver: g4Runtime.uPointResolver.resolve }
-											: {}),
-										...(job.caustic.uExpectedIdentity
-											? { uExpectedIdentity: job.caustic.uExpectedIdentity }
-											: {}),
-										...(g4Runtime.dispersiveReplay
-											? { dispersiveReplay: g4Runtime.dispersiveReplay }
-											: {}),
+										...eyeSource,
+										guide: causticGuide,
 									});
 								}
 								const composed = composeCausticSample({
@@ -921,6 +964,8 @@ export function createTraceHost(
 								radiance.byteLength +
 								lights.bytes +
 								bounce.bytes +
+								(aim?.ordinary.bytes ?? 0) +
+								(causticGuide?.bytes ?? 0) +
 								g4Bytes,
 							...(g4Pass ? { g4: g4Pass } : {}),
 						},

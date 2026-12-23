@@ -2,6 +2,7 @@
  * G3 · the integrator's shared state: context, statistics, the spectral band
  * of one path, and the V1 segment helpers every vertex uses.
  */
+import type { BroadGuide } from './broad-guide';
 import { REFERENCE_WAVELENGTH_UM, refractiveIndex } from '@portfolio/project-model/materials';
 import type { FogVolume } from '@portfolio/project-model/units';
 import { fogDepth } from '../weather/bounds';
@@ -24,6 +25,8 @@ export type TraceContext = {
 	/** Surface response by drawable (Three material uuid, V1 `drawableId`). */
 	shading: ReadonlyMap<string, SurfaceShading>;
 	closure: DiffuseClosure | null;
+	/** Aims broad bounces at the light the closure holds. */
+	guide?: BroadGuide | null;
 	fog: readonly FogVolume[];
 	weather?: Weather;
 	/** E2's medium world for in-scatter on air segments (null without fog). */

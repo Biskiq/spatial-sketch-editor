@@ -48,15 +48,18 @@ import {
 	type TraceContext,
 } from './context';
 import { BOUNCE_MIN_BREADTH, type EyeBounce } from './bounce-filter';
+import { AIMED_SHARE, aimBounce, resolveAim, turnAim, type Aim } from './broad-guide';
 import type { LightSample } from './lights';
 import type { Sampler } from './random';
 import { sampleWavelength, upsample } from './spectrum';
 import {
+	broadShare,
 	diffuseClosureScale,
 	evaluateSurfaceSplit,
 	hasSpecularLobe,
 	lobes,
 	sampleSurface,
+	scatterSurface,
 } from './surface';
 
 export const MAX_STACK = 8;
@@ -65,7 +68,7 @@ export type PathState = {
 	out: Rgb;
 	band: Band;
 	beta: Rgb;
-	/** Accumulated η² of transmissions (radiance mode), for roulette. */
+	/** What roulette leaves out of the throughput: η² of transmissions and the aims' weights. */
 	etaScale: number;
 	origin: Vec3;
 	direction: Vec3;
@@ -99,6 +102,8 @@ export type PathState = {
 	bounced: boolean;
 	/** The first time it did, unless it carries one wavelength there. */
 	bounce: EyeBounce | null;
+	/** Set while the density of the last bounce still waits for what the ray meets. */
+	aim: Aim | null;
 	/** What the path had gathered by then, without the sky that vertex saw. */
 	outBeforeBounce: Rgb;
 };
@@ -234,6 +239,18 @@ function addLight(
 	return added;
 }
 
+/** Divide by the full density of the last bounce, now that it is known what the ray meets. */
+export function settleAim(ctx: TraceContext, p: PathState, hit: OpticalHit | null): boolean {
+	const factor = resolveAim(ctx.guide!, p.aim!, p.direction, hit);
+	p.aim = null;
+	if (!(factor > 0)) return false;
+	for (let c = 0; c < 3; c++) p.beta[c] = p.beta[c]! * factor;
+	// Roulette goes by what the surfaces reflect. A well aimed ray carries little, and one that
+	// survived on that little would come back at full weight and light a single pixel.
+	p.etaScale /= factor;
+	return true;
+}
+
 /**
  * A G2 pane: an incoherent R_sheet/T_sheet interface at the actual incidence.
  * Straight-through transmission preserves the preceding vertex's MIS provenance
@@ -261,13 +278,23 @@ export function sheetVertex(
 	const total = r + luminance(t);
 	const pr = total > 0 ? r / total : 1;
 	ctx.stats.labels.add('pane-delta-roughness');
-	if (rng.next() < pr) {
+	const turned = p.aim
+		? turnAim(ctx.guide!, p.aim, hit.instancePath, hit.distance, pr, rng)
+		: rng.next() < pr;
+	if (turned) {
+		if (!(pr > 0)) return false;
 		const k = 2 * dot(p.direction, ng);
 		const direction: Vec3 = [
 			p.direction[0] - k * ng[0],
 			p.direction[1] - k * ng[1],
 			p.direction[2] - k * ng[2],
 		];
+		if (p.aim) {
+			// Only the first pane that turns a ray, and only a flat one, shows images to aim at.
+			const mirror = ctx.guide!.mirrorOf(hit.instancePath);
+			if (p.aim.mirror < 0 && mirror >= 0) p.aim.mirror = mirror;
+			else if (!settleAim(ctx, p, null)) return false;
+		}
 		scale(p.beta, [r, r, r], 1 / pr);
 		p.causticPrefix = p.seenDiffuse;
 		continueFrom(p, hit, direction, {
@@ -457,6 +484,11 @@ export function opaqueVertex(
 		} else stats.tracedIndirect++;
 	}
 	const lobe = lobes(shading, woL, diffuseClosed);
+	const broad = ctx.guide ? AIMED_SHARE * broadShare(lobe) : 0;
+	const place = broad > 0 ? ctx.guide!.at(hit.position as Vec3, side) : null;
+	const share = place ? broad : 0;
+	// Only the lobe's own rays find lamps and sky, so next-event competes with that many.
+	const own = 1 - share;
 	const inAir = p.stack.length === 0;
 	const sky = nextEvent(
 		ctx,
@@ -475,9 +507,13 @@ export function opaqueVertex(
 			const pD = lumD / lumTot;
 			const pS = lumS / lumTot;
 			if (p.seenDiffuse && lumS > 0) stats.causticOmitted++;
-			const wD = lumD > 0 ? (deltaLight ? 1 : powerHeuristic(lightPdf, pD * pdf)) : 0;
+			const wD = lumD > 0 ? (deltaLight ? 1 : powerHeuristic(lightPdf, own * pD * pdf)) : 0;
 			const wS =
-				!p.seenDiffuse && lumS > 0 ? (deltaLight ? 1 : powerHeuristic(lightPdf, pS * pdf)) : 0;
+				!p.seenDiffuse && lumS > 0
+					? deltaLight
+						? 1
+						: powerHeuristic(lightPdf, own * pS * pdf)
+					: 0;
 			const fWeighted: Rgb = [
 				diffuse[0] * wD + specular[0] * wS,
 				diffuse[1] * wD + specular[1] * wS,
@@ -488,14 +524,22 @@ export function opaqueVertex(
 		},
 		rng,
 	);
-	const sample = sampleSurface(lobe, woL, rng.next(), rng.next(), rng.next(), rng.next());
+	const aimed = place ? aimBounce(ctx.guide!, place, hit.position as Vec3, share, rng) : null;
+	const sample = aimed?.direction
+		? scatterSurface(lobe, woL, toLocal(aimed.direction, tx, bx, n), rng.next())
+		: sampleSurface(lobe, woL, rng.next(), rng.next(), rng.next(), rng.next());
 	if (!sample) return false;
 	const wi = toWorld(sample.wi, tx, bx, n);
 	if (dot(wi, side) <= 0) {
-		stats.shadingLeak++;
+		if (!aimed?.direction) stats.shadingLeak++;
 		return false;
 	}
 	scale(p.beta, band.tint(sample.f), sample.wi[2] / sample.pdf);
+	if (aimed && place) {
+		const { route } = aimed;
+		const { proposal: lobePdf } = sample;
+		p.aim = { place, route, share, lobePdf, travelled: 0, mirror: -1, odds: 1 };
+	}
 	const breadth = sample.lobe === 'diffuse' ? 1 : ggxAlpha(shading.roughness, 0).y;
 	if (!p.bounced && breadth >= BOUNCE_MIN_BREADTH) {
 		p.bounced = true;
@@ -523,7 +567,7 @@ export function opaqueVertex(
 	continueFrom(p, hit, wi, {
 		delta: false,
 		neeEligible: inAir && !specularCaustic,
-		bsdfPdf: sample.pdf,
+		bsdfPdf: own * sample.pdf,
 		continuation: true,
 	});
 	return true;

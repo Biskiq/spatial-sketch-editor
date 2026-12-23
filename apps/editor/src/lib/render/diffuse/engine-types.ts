@@ -1,4 +1,5 @@
 /** Public request/result contracts of the retained D1 diffuse engine. */
+import type { GuideTargets } from '../transport/broad-guide';
 import type { Vec3 } from '../atmosphere/types';
 import type { OccurrenceBoundsChange, OpticalHit } from '../optics/types';
 import type { Components, DiffuseSources, Receiver, ReflectanceTable } from './types';
@@ -149,6 +150,10 @@ export type DiffuseResult = {
 export type DiffuseClosure = {
 	radiance(hit: OpticalHit): Vec3 | null;
 	readonly patches: number;
+	/** Its patches as places a bounce can aim at. */
+	targets?(): GuideTargets;
+	/** The same object for as long as the same solution is held. */
+	solution?: object;
 };
 
 export type SharedCertificate = {
