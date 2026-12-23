@@ -90,10 +90,16 @@ export type ProductionUCollector = {
 	readonly withheldLeafCount: number;
 	/** Bytes held now. */
 	readonly bytes: number;
+	/** Most bytes held while `buildSteps` runs, the collected rows included. */
+	buildPeakBytes(last: boolean): number;
 	collect(root: CollectedRoot): void;
-	/** Build the store of everything collected so far; pauses between rows. */
+	/**
+	 * Build the store of everything collected so far; pauses between rows. The `last` build
+	 * frees the rows as it reads them, and nothing can be collected after it.
+	 */
 	buildSteps(input: {
 		readonly totalRootsBySource: Readonly<Record<string, number>>;
+		readonly last?: boolean;
 	}): Generator<void, ProductionUStoreOutcome, void>;
 };
 
@@ -111,24 +117,36 @@ const withheldOutcome = (reason: string, entries: number, events: number) => ({
 	bytes: 0,
 });
 
-/** Rows of `stride` FP64 values in fixed pages. */
-class RowPages {
+type RowValues = Float64Array | Float32Array;
+
+/** Rows of `stride` values in fixed pages. */
+class RowPages<T extends RowValues> {
 	readonly #stride: number;
-	readonly #pages: Float64Array[] = [];
+	readonly #pages: T[] = [];
+	readonly #make: { new (length: number): T; readonly BYTES_PER_ELEMENT: number };
 	readonly #grow: (bytes: number) => boolean;
 	rows = 0;
 
-	constructor(stride: number, grow: (bytes: number) => boolean) {
+	constructor(
+		make: { new (length: number): T; readonly BYTES_PER_ELEMENT: number },
+		stride: number,
+		grow: (bytes: number) => boolean,
+	) {
+		this.#make = make;
 		this.#stride = stride;
 		this.#grow = grow;
+	}
+
+	get bytes(): number {
+		return this.#pages.length * ROWS_PER_PAGE * this.#stride * this.#make.BYTES_PER_ELEMENT;
 	}
 
 	/** A new zero row, or −1 when the page was refused. */
 	add(): number {
 		if (this.rows === this.#pages.length * ROWS_PER_PAGE) {
 			const values = ROWS_PER_PAGE * this.#stride;
-			if (!this.#grow(values * 8)) return -1;
-			this.#pages.push(new Float64Array(values));
+			if (!this.#grow(values * this.#make.BYTES_PER_ELEMENT)) return -1;
+			this.#pages.push(new this.#make(values));
 		}
 		return this.rows++;
 	}
@@ -138,7 +156,7 @@ class RowPages {
 		this.rows = 0;
 	}
 
-	page(row: number): Float64Array {
+	page(row: number): T {
 		return this.#pages[Math.floor(row / ROWS_PER_PAGE)]!;
 	}
 
@@ -323,11 +341,13 @@ export function* createProductionUCollectorSteps(
 		return true;
 	};
 	if (active && input.reserve && !input.reserve(bytes)) withheld = 'u-store-capacity';
-	const moments = new RowPages(U_MOMENT_STRIDE, grow);
-	const deposits = new RowPages(U_DEPOSIT_STRIDE + 1, grow);
+	const moments = new RowPages(Float64Array, U_MOMENT_STRIDE, grow);
+	const deposits = new RowPages(Float64Array, U_DEPOSIT_STRIDE + 1, grow);
 	// Same rows as `moments`, and as `deposits`: first node, lanes, then the weights.
-	const bands = new RowPages(U_BAND_STRIDE, grow);
-	const lanes = new RowPages(2 + SPECTRAL_BUNDLE_LANES, grow);
+	// Single precision, like the table they become: a cell sums a few thousand deposits at most.
+	const bands = new RowPages(Float32Array, U_BAND_STRIDE, grow);
+	const lanes = new RowPages(Float32Array, 2 + SPECTRAL_BUNDLE_LANES, grow);
+	let closed = false;
 	let events = 0;
 
 	/** This root's sums, one row per leaf it reached: a root is one sample, however often it lands. */
@@ -421,6 +441,7 @@ export function* createProductionUCollectorSteps(
 	};
 
 	const collect = (root: CollectedRoot): void => {
+		if (closed) throw new Error('The U collector is closed after its last build.');
 		if (!active || withheld) return;
 		collectRoot(root);
 		if (!withheld) return;
@@ -505,11 +526,42 @@ export function* createProductionUCollectorSteps(
 		flushRoot();
 	};
 
+	/** Bytes of the table's rows, by the pages they are read from. */
+	const tableParts = () => ({
+		moments: rowOf.size * (U_MOMENT_STRIDE * 8 + 4),
+		bands: keepSpectrum ? rowOf.size * U_BAND_STRIDE * 4 : 0,
+		// The sort order, then the rows; keys and starts are at most one a row.
+		deposits: deposits.rows * (8 + 8 + U_DEPOSIT_STRIDE * 8),
+		lanes: keepSpectrum ? deposits.rows * (3 + SPECTRAL_BUNDLE_LANES * 4) : 0,
+	});
+
+	const buildPeakBytes = (last: boolean): number => {
+		if (!active || withheld) return bytes;
+		const table = tableParts();
+		const sheen = table.deposits + table.lanes;
+		if (!last) return bytes + table.moments + table.bands + sheen;
+		const afterMoments = bytes - moments.bytes + table.moments + table.bands;
+		return Math.max(
+			bytes + table.moments,
+			afterMoments,
+			afterMoments - bands.bytes - rowOf.size * LEAF_INDEX_BYTES + sheen,
+		);
+	};
+
+	/** Free pages that the last build has read. */
+	const free = (pages: { readonly bytes: number; clear(): void }): void => {
+		bytes -= pages.bytes;
+		pages.clear();
+	};
+
 	function* buildSteps({
 		totalRootsBySource,
+		last = false,
 	}: {
 		readonly totalRootsBySource: Readonly<Record<string, number>>;
+		readonly last?: boolean;
 	}): Generator<void, ProductionUStoreOutcome, void> {
+		closed ||= last;
 		if (!active)
 			return {
 				store: null,
@@ -526,7 +578,6 @@ export function* createProductionUCollectorSteps(
 		const momentKeys = Uint32Array.from(rowOf.keys()).sort();
 		yield;
 		const values = new Float64Array(momentKeys.length * U_MOMENT_STRIDE);
-		const split = new Float32Array(keepSpectrum ? momentKeys.length * U_BAND_STRIDE : 0);
 		for (let i = 0; i < momentKeys.length; i++) {
 			if (i % BUILD_STEP_ROWS === 0) yield;
 			const key = momentKeys[i]!;
@@ -538,18 +589,30 @@ export function* createProductionUCollectorSteps(
 			const to = i * U_MOMENT_STRIDE;
 			const scale = 1 / (area * n);
 			for (let c = 0; c < 4; c++) values[to + c] = page[at + c]! * scale;
-			if (keepSpectrum) {
-				const from = bands.page(row);
-				const start = bands.offset(row);
-				for (let k = 0; k < U_BAND_STRIDE; k++)
-					split[i * U_BAND_STRIDE + k] = from[start + k]! * scale;
-			}
 			// Covariance of the mean over all roots, the ones that miss this cell included.
 			const spread = 1 / (area * area * n * (n - 1));
 			let slot = 4;
 			for (let c = 0; c < 3; c++)
 				for (let d = c; d < 3; d++, slot++)
 					values[to + slot] = (page[at + slot]! - (page[at + c]! * page[at + d]!) / n) * spread;
+		}
+		if (last) free(moments);
+		const split = new Float32Array(keepSpectrum ? momentKeys.length * U_BAND_STRIDE : 0);
+		if (keepSpectrum)
+			for (let i = 0; i < momentKeys.length; i++) {
+				if (i % BUILD_STEP_ROWS === 0) yield;
+				const key = momentKeys[i]!;
+				const scale = 1 / (areas[Math.floor(key / sourceCount)]! * roots[key % sourceCount]!);
+				const row = rowOf.get(key)!;
+				const from = bands.page(row);
+				const start = bands.offset(row);
+				for (let k = 0; k < U_BAND_STRIDE; k++)
+					split[i * U_BAND_STRIDE + k] = from[start + k]! * scale;
+			}
+		if (last) {
+			free(bands);
+			bytes -= Math.ceil(rowOf.size / ROWS_PER_PAGE) * ROWS_PER_PAGE * LEAF_INDEX_BYTES;
+			rowOf.clear();
 		}
 
 		const order: number[] = [];
@@ -585,6 +648,10 @@ export function* createProductionUCollectorSteps(
 				laneWeights[i * SPECTRAL_BUNDLE_LANES + j] = from[start + 2 + j]! * scale;
 		}
 		depositStarts.push(order.length);
+		if (last) {
+			free(deposits);
+			free(lanes);
+		}
 		yield;
 		try {
 			const store = createUReceiverStore({
@@ -639,6 +706,7 @@ export function* createProductionUCollectorSteps(
 		get bytes() {
 			return bytes;
 		},
+		buildPeakBytes,
 		collect,
 		buildSteps,
 	};

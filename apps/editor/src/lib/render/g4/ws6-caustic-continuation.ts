@@ -615,6 +615,9 @@ async function runProductionSession(
 	let reserveU: ((bytes: number) => boolean) | null = null;
 	/** Charge the store for this many lit entries; false when they do not fit. */
 	let reserveStatistics: ((entries: number) => boolean) | null = null;
+	/** Charge the U table while it is built, then what is left of it: collected rows and table. */
+	let chargeUBuild: ((peak: number) => boolean) | null = null;
+	let chargeUTable: ((rows: number, table: number, storeHeld: boolean) => void) | null = null;
 	let dispersiveReplayReport: CausticDispersiveReplayReport = {
 		required: false,
 		admitted: false,
@@ -1387,8 +1390,12 @@ async function runProductionSession(
 					? exactStoreBytes
 					: exactStoreBytes + exactCgScratch + exactFieldBytes;
 			const exactForward = exactStoreBytes;
-			/** `u`: rows of the U table. `grown`: statistics beyond the first step. */
-			const phaseTable = (u: number, grown: number) =>
+			/**
+			 * `u`: collected U rows, and the table made of them. `grown`: statistics beyond the
+			 * first step. `built`: the same once the table exists. `held`: statistics
+			 * that a later milestone still needs.
+			 */
+			const phaseTable = (u: number, grown: number, built = 2 * u, held = 0) =>
 				relightMode
 					? [
 							{ name: 'relight', bytes: { gpu: 0, cpu: exactAuxiliary } },
@@ -1400,11 +1407,13 @@ async function runProductionSession(
 						? [{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } }]
 						: [
 								{ name: 'forward', bytes: { gpu: 0, cpu: exactForward + grown + u } },
-								// The finished table is built beside the rows it is made from.
-								{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak + grown + 2 * u } },
-								{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary + 2 * u } },
-								{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary + 2 * u } },
-								{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 + 2 * u } },
+								{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak + grown + built } },
+								{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary + built + held } },
+								{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary + built + held } },
+								{
+									name: 'atomic-swap',
+									bytes: { gpu: 0, cpu: exactAuxiliary * 2 + built + held },
+								},
 							];
 			const baseBytes = built.accountedBytes;
 			const parts = [
@@ -1457,6 +1466,27 @@ async function runProductionSession(
 				if (chargeForward(bytes, grownStatistics)) return true;
 				chargeForward(0, grownStatistics);
 				return false;
+			};
+			// The table is finished before the field and its solver scratch exist.
+			chargeUBuild = (peak) =>
+				!timelineLease ||
+				timelineLease.trueUp(
+					{ gpu: 0, cpu: exactForward + grownStatistics + peak },
+					{ phaseTable: phaseTable(chargedU, grownStatistics, peak) },
+				);
+			chargeUTable = (rows, table, storeHeld) => {
+				timelineLease?.trueUp(
+					{ gpu: 0, cpu: exactForward + grownStatistics + rows + table },
+					{
+						phaseTable: phaseTable(
+							rows,
+							grownStatistics,
+							rows + table,
+							storeHeld ? exactForward + grownStatistics : 0,
+						),
+					},
+				);
+				chargedU = rows;
 			};
 			reserveStatistics = (entries) => {
 				const steps = Math.ceil(entries / STATISTICS_CHUNK);
@@ -2422,27 +2452,39 @@ async function runProductionSession(
 				await pause();
 				if (halted()) return cancelled();
 			} else {
-				timelineLease?.advancePhase('reconstruction');
 				if (uCollector?.active) {
+					const last = !holdScratch;
 					const totalRootsBySource: Record<string, number> = {};
 					for (const entry of store!.getCommittedCounts().bySourceReplicate)
 						totalRootsBySource[entry.sourceId] =
 							(totalRootsBySource[entry.sourceId] ?? 0) + entry.roots;
 					sliceClock.beginUnit('u-receiver-table');
-					const builtU = await runCooperativeSteps(
-						uCollector.buildSteps({ totalRootsBySource }),
-						sliceClock,
-						halted,
-					);
+					if (chargeUBuild?.(uCollector.buildPeakBytes(last)) === false)
+						uStoreOutcome = {
+							store: null,
+							withheldReason: 'u-store-capacity',
+							entries: uCollector.entryCount,
+							events: 0,
+							bytes: 0,
+						};
+					else {
+						const builtU = await runCooperativeSteps(
+							uCollector.buildSteps({ totalRootsBySource, last }),
+							sliceClock,
+							halted,
+						);
+						if (!builtU) return cancelled();
+						uStoreOutcome = builtU.value;
+					}
 					sliceClock.beginUnit(SESSION_PHASE);
-					if (!builtU) return cancelled();
-					uStoreOutcome = builtU.value;
+					chargeUTable?.(uCollector.bytes, uStoreOutcome.bytes, holdScratch);
 					if (uStoreOutcome.store) labels.add('u-store-built');
 					else if (uStoreOutcome.withheldReason) {
 						labels.add('u-store-withheld');
 						labels.add(`u-store-withheld:${uStoreOutcome.withheldReason}`);
 					}
 				}
+				timelineLease?.advancePhase('reconstruction');
 				const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
 				const live = store!;
 				const reader: RawMeasureReader = {
@@ -2609,7 +2651,8 @@ async function runProductionSession(
 						terminalReport = evaluateWs6TerminalChecks(targets, terminalEvidence);
 					sliceClock.beginUnit(SESSION_PHASE);
 				}
-				if (kind === 'direct') releaseStore();
+				// Nothing reads the statistics after the last milestone.
+				if (!holdScratch) releaseStore();
 				timelineLease?.advancePhase('rhs');
 				phase('reconstruction');
 				if (halted()) return cancelled();

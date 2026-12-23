@@ -108,14 +108,15 @@ function scene(shading: SurfaceShading, side: Side, seed = 7) {
 
 type Root = ReturnType<typeof scene>['roots'][number];
 
-function build(input: CollectorInput, roots: readonly Root[]) {
+function build(input: CollectorInput, roots: readonly Root[], last = false) {
 	const collector = createProductionUCollector(input);
 	for (const closedRoot of roots)
 		collector.collect({ closedRoot } as unknown as Parameters<typeof collector.collect>[0]);
-	const steps = collector.buildSteps({ totalRootsBySource: ROOTS });
+	const collected = collector.bytes;
+	const steps = collector.buildSteps({ totalRootsBySource: ROOTS, last });
 	let step = steps.next();
 	while (!step.done) step = steps.next();
-	return { collector, outcome: step.value };
+	return { collector, collected, outcome: step.value };
 }
 
 /** One explicit event per wavelength: the reference the table must match. */
@@ -308,6 +309,27 @@ describe('WS8 compact U table', () => {
 		expect(asked).toBeGreaterThan(60_000);
 		expect(outcome).toMatchObject({ store: null, withheldReason: 'u-store-capacity', bytes: 0 });
 		expect(collector.bytes).toBe(0);
+	});
+
+	it('frees collected rows as the last build reads them, and answers the same', () => {
+		for (const shading of [PLAIN, CHARLIE_SHADING]) {
+			const { roots, input } = scene(shading, 'front');
+			const spectral = { ...input, keepSpectrum: true };
+			const kept = build(spectral, roots);
+			const freed = build(spectral, roots, true);
+			expect(freed.outcome.store!.table).toEqual(kept.outcome.store!.table);
+			expect(kept.collector.bytes).toBe(kept.collected);
+			expect(freed.collector.bytes).toBeLessThan(freed.collected / 5);
+			// Sheen rows are the last to go, so only separable rows lower the peak.
+			const saved = kept.collector.buildPeakBytes(false) - kept.collector.buildPeakBytes(true);
+			if (shading === PLAIN) expect(saved).toBeGreaterThan(0);
+			else expect(saved).toBe(0);
+			expect(() =>
+				freed.collector.collect({ closedRoot: roots[0]! } as unknown as Parameters<
+					typeof freed.collector.collect
+				>[0]),
+			).toThrow('closed');
+		}
 	});
 
 	it('refuses stale identity, the other side, and an unknown source', () => {
