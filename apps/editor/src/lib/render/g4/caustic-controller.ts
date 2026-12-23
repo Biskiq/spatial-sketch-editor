@@ -552,7 +552,9 @@ export function createCausticController(options: {
 			dependencies: {
 				lensPresent: true,
 				roughness: outcome.maxCasterRoughness,
-				sizeM: outcome.report.cellSizeM ?? 0.5,
+				// The caster set and its geometry are in `casterKey` and the scene revision. The
+				// receiver cell size is not a scene dependency: milestones refine it on purpose.
+				sizeM: 1,
 				spectrumKey: outcome.sourcesKey,
 				casterKey: outcome.casterKey,
 			},

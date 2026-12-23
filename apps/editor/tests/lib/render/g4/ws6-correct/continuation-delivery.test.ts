@@ -201,6 +201,7 @@ let generationSerial = 0;
 function residentPublished(
 	epoch: Epoch,
 	labels: string[] = [],
+	cellSizeM = 0.5,
 ): CausticResidentPublished {
 	generationSerial += 1;
 	return {
@@ -226,7 +227,7 @@ function residentPublished(
 		},
 		casterKey: 'mirror-material',
 		maxCasterRoughness: 0,
-		report: fakeReport(labels),
+		report: { ...fakeReport(labels), cellSizeM },
 	};
 }
 
@@ -321,7 +322,7 @@ function controllerHarness(options: {
 				sealedRanges: cumulativeRanges(plan, request.step),
 				sealedBySource,
 				outcome: 'publication',
-				candidate: residentPublished(EPOCH),
+				candidate: residentPublished(EPOCH, [], 0.125),
 			};
 		},
 		releaseCausticContinuation: async (continuationId) => {
@@ -424,6 +425,29 @@ describe('WS6 controller single-continuation protocol', () => {
 			expect(stats.generationId).toBe(`gen-${generationSerial}`);
 			expect(harness.releasedContinuations).toHaveLength(1);
 			expect(harness.controller.read()).not.toBeNull();
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('keeps one scene identity when milestones refine the first light cells', async () => {
+		const harness = controllerHarness({ canonical: true });
+		const seen: unknown[] = [];
+		try {
+			harness.controller.observe((event) => {
+				if (event.event === 'published')
+					queueMicrotask(() => seen.push(harness.controller.read()?.identity.dependencies));
+			});
+			harness.controller.read();
+			await until(
+				() => harness.milestoneCalls.length === 2 && !harness.controller.stats().running,
+			);
+			await until(() => seen.length === 3);
+			// A changed dependency within one scene revision reads as an edit and hides the light.
+			expect(seen[0]).toBeTruthy();
+			expect(seen[1]).toEqual(seen[0]);
+			expect(seen[2]).toEqual(seen[0]);
+			expect(harness.controller.stats().lastReport?.cellSizeM).toBe(0.125);
 		} finally {
 			harness.controller.dispose();
 		}
