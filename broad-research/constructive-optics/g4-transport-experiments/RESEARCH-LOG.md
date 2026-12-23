@@ -110,10 +110,12 @@ so the noise itself chose the pixels, which looked like a squared bias of .02 to
 from a separate render.
 
 The picture (`pictures/ba-bounce.png`): grain is gone from the G4 layers, and bright dots in the glossy layer
-fall from 15 to 1. All grain left is ordinary light. Longest step 43.9 ms against the 32 ms limit, from
-sorting every cell id in one go when the raw field is read; the order was never used, so the sort is gone.
+fall from 15 to 1. All grain left is ordinary light. Longest step 43.9 ms against the 32 ms limit, when
+the raw field is read. This entry first blamed a needless sort of the cell ids. That was wrong: without it the
+step still took 42.3 ms. The causes were earlier work running into it without a pause and tables of every cell
+built in one go; with pauses in both, 36.5 ms became 7.8 ms (`bench/rawf.test.ts`).
 
-## 7. Ordinary light: lamps found, light averaged the same way · picture pending
+## 7. Ordinary light: lamps found, light averaged the same way · `fcbf65c22` · run `20261223T191440Z-46c2e5`
 
 **A flaw older than G4.** One light was drawn per hit, in proportion to a weight in which the sun's
 brightness was multiplied by the size of the scene. The gallery's lamps were drawn with a probability of
@@ -151,6 +153,38 @@ remove it (.0053 ± .0020 at 3 %). Its cause is open.
 **Caught by an existing gate.** Turning G4 on changed ordinary light by up to 0.22, because pixels traced
 only for G4 joined their neighbours' averages. The two kinds of pixel now average apart, and the ordinary
 light is again the same bit for bit.
+
+## 8. Window daylight was counted twice, and the sky was too coarse · picture pending
+
+Every picture up to entry 7 is too bright beside the windows. The parts had only been checked one by one;
+adding ordinary and G4 light and comparing with a full path trace showed skylight 1.2 to 1.9 times too
+strong on most surfaces, while lamps agreed (`bench/tot2.test.ts`, `outputs/tot-before.txt`).
+
+**Counted twice.** The panes are slightly rough, and light through a rough sheet belongs to G4. The diffuse
+solve already left it out. The viewing pass still let it straight through. It now leaves out what a
+matte surface receives through a rough sheet; views through the pane and reflections of it stay its own.
+
+**Too coarse.** What remained was tinted: walls 10 % short of red, floors 15 % over. G4 held the sky as cells of
+15 degrees, each read at its centre only, and red changes fastest at the horizon. Cells of 3.75 degrees holding
+true means keep each channel within 0.5 % in five directions (`bench/skyg.test.ts`), for 12 ms once per
+sky.
+
+Skylight at single points, red / green / blue (`outputs/tot3-sky.txt`; errors of the trace 2–3 %):
+
+| Point | Before | Both fixed | Full trace |
+| --- | --- | --- | --- |
+| Centre floor | 51 / 113 / 193 | 37 / 71 / 106 | 36 / 71 / 105 |
+| Centre wall | 140 / 236 / 265 | 82 / 136 / 144 | 90 / 148 / 154 |
+| West wall | 76 / 126 / 131 | 57 / 90 / 84 | 55 / 87 / 82 |
+| Block | 52 / 99 / 138 | 38 / 66 / 83 | 39 / 68 / 89 |
+
+**A reference that was itself incomplete.** Sunlight still summed to 1.3 to 1.5 times the trace. In the patch lit
+directly the two agree (4246 / 5908 / 4637 against 4251 / 5872 / 4730). The rest lies in a strip where the glass block
+stands between floor and sun: a real caustic, which the trace leaves out (`bench/{facesun,ray}.test.ts`).
+With few photons its rainbow is a scatter of tinted cells, the likely source of the coloured squares.
+
+**Consequence to know.** Until G4 has published, or where it refuses, matte surfaces show no window daylight.
+The diffuse solve already behaved so.
 
 ## Tried and rejected
 

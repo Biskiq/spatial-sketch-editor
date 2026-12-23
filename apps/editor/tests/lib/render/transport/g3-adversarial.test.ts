@@ -445,6 +445,34 @@ describe('G3 adversarial transport & MIS conservation', () => {
 		expect(transRes.mean[0]!).toBeGreaterThan(0.8);
 	});
 
+	it('G3/G4 physical-lobe: light a matte surface receives through a rough sheet is G4\'s', async () => {
+		const floor = new MeshStandardMaterial();
+		const pane = createThinPaneMaterial({ colour: '#ffffff', roughness: 0.04 }).material;
+		const { scene } = await world([
+			{ geometry: new BoxGeometry(20, 20, 0.2), material: floor, at: [0, 0, -0.1] },
+			{ geometry: new PlaneGeometry(400, 400), material: pane, at: [0, 0, 1] },
+		]);
+		const sky = { sky: uniformSky(2) };
+		const matte = new Map([[floor.uuid, opaque({ rho: [0.8, 0.8, 0.8] })]]);
+		const received = context(scene, [], matte, sky);
+		// Not quite nothing: a sliver of sky shows beyond the edges of the pane.
+		expect(estimate(received, [0, 0, 0.3], [0, 0, -1], 500).mean[0]!).toBeLessThan(1e-3);
+		expect(received.stats.causticOmitted).toBeGreaterThan(400);
+
+		// Seen through the pane, or in a mirror below it, the sky stays G3's.
+		const seen = estimate(context(scene, [], matte, sky), [0, 0, 0.3], [0, 0, 1], 500);
+		expect(seen.mean[0]!).toBeGreaterThan(1);
+		const mirror = new Map([[floor.uuid, opaque({ f0: [1, 1, 1], roughness: 0.3, metalness: 1 })]]);
+		const reflected = estimate(context(scene, [], mirror, sky), [0, 0, 0.3], [0, 0, -1], 500);
+		expect(reflected.mean[0]!).toBeGreaterThan(1);
+		// A glossy coat over the matte floor keeps only what the coat reflects.
+		const coat = opaque({ rho: [0.8, 0.8, 0.8], f0: [0.04, 0.04, 0.04], roughness: 0.3 });
+		const coated = context(scene, [], new Map([[floor.uuid, coat]]), sky);
+		const glossy = estimate(coated, [0, 0, 0.3], [0, 0, -1], 4000).mean[0]!;
+		expect(glossy).toBeGreaterThan(0.02);
+		expect(glossy).toBeLessThan(0.2);
+	});
+
 	it('G3/G4 emitter-type: emissive mesh excludes L_mesh S+ D E while preserving L_mesh S+ E and L_mesh D E', async () => {
 		const floor = new MeshStandardMaterial();
 		const glow = new MeshStandardMaterial();

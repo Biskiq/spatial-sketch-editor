@@ -725,32 +725,49 @@ export function scanCausticCasters(
 	};
 }
 
-/** Lat-long threshold of the G4 sky-field encoding (24 azimuth × 12 elevation cells). */
-export const SKY_FIELD_COLUMNS = 24;
-export const SKY_FIELD_ROWS = 12;
+/**
+ * Lat-long cells of the G4 sky field. Cells of 3.75 degrees keep the irradiance of level and upright
+ * surfaces within half a percent per channel; 15 degree cells lost a tenth of the red of a horizon.
+ */
+export const SKY_FIELD_COLUMNS = 96;
+export const SKY_FIELD_ROWS = 48;
+/** Samples a cell's mean takes along each axis: most across elevation, where the sky changes fast. */
+const SKY_CELL_COLUMNS = 2;
+const SKY_CELL_ROWS = 8;
 
 /**
- * Encode the frozen D1 sky radiance map into the complete G4 `ForwardSkyField`
- * contract. Cell centres follow `evaluateForwardSkyField` / `skySamplerFor`:
- * theta = acos(d.y) from +Y, phi = atan2(d.z, d.x). Returns null if any sample
- * is non-finite or negative, so an unencodable sky is never fabricated.
+ * Encode the frozen D1 sky radiance map into the complete G4 `ForwardSkyField` contract: each cell
+ * holds its mean radiance over solid angle. Cells follow `evaluateForwardSkyField`: theta =
+ * acos(d.y) from +Y, phi = atan2(d.z, d.x). Returns null if any sample is non-finite or negative,
+ * so an unencodable sky is never fabricated.
  */
 export function forwardSkyFieldFromInput(sky: SkyInput): ForwardSkyField | null {
 	const field = rehydrateSkyRadianceMap(sky.field);
 	const rgb = new Array<number>(SKY_FIELD_COLUMNS * SKY_FIELD_ROWS * 3);
+	const dPhi = (2 * Math.PI) / (SKY_FIELD_COLUMNS * SKY_CELL_COLUMNS);
+	const phis = Array.from({ length: SKY_FIELD_COLUMNS * SKY_CELL_COLUMNS }, (_, i) => {
+		const phi = (i + 0.5) * dPhi;
+		return [Math.cos(phi), Math.sin(phi)] as const;
+	});
+	const count = SKY_CELL_ROWS * SKY_CELL_COLUMNS;
 	for (let j = 0; j < SKY_FIELD_ROWS; j++) {
-		const theta = ((j + 0.5) / SKY_FIELD_ROWS) * Math.PI;
-		const sinT = Math.sin(theta);
-		const cosT = Math.cos(theta);
+		// Even steps in cosine share the cell's solid angle evenly.
+		const top = Math.cos((j * Math.PI) / SKY_FIELD_ROWS);
+		const step = (Math.cos(((j + 1) * Math.PI) / SKY_FIELD_ROWS) - top) / SKY_CELL_ROWS;
 		for (let i = 0; i < SKY_FIELD_COLUMNS; i++) {
-			const phi = ((i + 0.5) / SKY_FIELD_COLUMNS) * 2 * Math.PI;
-			const direction: Vec3 = [sinT * Math.cos(phi), cosT, sinT * Math.sin(phi)];
-			const sample = field.sample(direction) as readonly number[];
-			for (let c = 0; c < 3; c++) {
-				const value = sample[c] ?? 0;
-				if (!Number.isFinite(value) || value < 0) return null;
-				rgb[(j * SKY_FIELD_COLUMNS + i) * 3 + c] = value;
+			const sum: Rgb = [0, 0, 0];
+			for (let k = 0; k < count; k++) {
+				const y = top + (Math.floor(k / SKY_CELL_COLUMNS) + 0.5) * step;
+				const r = Math.sqrt(Math.max(0, 1 - y * y));
+				const [cos, sin] = phis[i * SKY_CELL_COLUMNS + (k % SKY_CELL_COLUMNS)]!;
+				const sample = field.sample([r * cos, y, r * sin]) as readonly number[];
+				for (let c = 0; c < 3; c++) {
+					const value = sample[c] ?? 0;
+					if (!Number.isFinite(value) || value < 0) return null;
+					sum[c]! += value;
+				}
 			}
+			for (let c = 0; c < 3; c++) rgb[(j * SKY_FIELD_COLUMNS + i) * 3 + c] = sum[c]! / count;
 		}
 	}
 	return { kind: 'lat-long-grid', columns: SKY_FIELD_COLUMNS, rows: SKY_FIELD_ROWS, rgb };

@@ -2628,6 +2628,7 @@ async function runProductionSession(
 						live.readUnlitSupport?.(leafId, generation) ?? null,
 					readDomainIntegral: (request) => live.readDomainIntegral(request),
 				};
+				if (!(await sliceClock.checkpoint(halted))) return cancelled();
 				sliceClock.beginUnit('raw-field');
 				const rawReadMesh = adaptiveRefinement
 					? ({

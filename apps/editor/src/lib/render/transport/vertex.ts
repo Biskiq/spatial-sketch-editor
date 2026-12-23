@@ -107,7 +107,14 @@ type LightResponse = (
 	wi: Vec3,
 	deltaLight: boolean,
 	lightPdf: number,
-) => { f: readonly number[]; pdf: number; cos: number; weighted?: boolean } | null;
+) => {
+	f: readonly number[];
+	/** The part of `f` that a matte lobe scatters. */
+	diffuse?: Rgb;
+	pdf: number;
+	cos: number;
+	weighted?: boolean;
+} | null;
 
 type NextRay = {
 	delta: boolean;
@@ -192,18 +199,37 @@ function addLight(
 	const response = bsdf(ls.direction, ls.delta, ls.pdf);
 	if (!response || !response.f.some((v) => v > 0)) return null;
 	const from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
-	const vis = ls.shadow
-		? visibility(ctx, hit.position, from, ls.direction, ls.end, ls.cloud, () => {
+	const seen = (afterDiffuse: boolean) =>
+		visibility(
+			ctx,
+			hit.position,
+			from,
+			ls.direction,
+			ls.end,
+			ls.cloud,
+			() => {
 				p.qualified = false;
-			})
-		: ([1, 1, 1] as Rgb);
-	if (!vis) return null;
+			},
+			afterDiffuse,
+		);
+	let f = response.f;
+	let vis: Rgb | 'caustic' | null = [1, 1, 1];
+	if (ls.shadow) {
+		const { diffuse } = response;
+		vis = seen(diffuse !== undefined && diffuse.some((v) => v > 0));
+		if (vis === 'caustic') {
+			// G4 brings this light to the matte lobe; the mirror lobe still sees it here.
+			f = response.f.map((v, c) => Math.max(0, v - diffuse![c]!));
+			vis = f.some((v) => v > 0) ? seen(false) : null;
+		}
+	}
+	if (!vis || vis === 'caustic') return null;
 	const w = response.weighted ? 1 : ls.delta ? 1 : powerHeuristic(ls.pdf, response.pdf);
 	const k = (response.cos * w) / (ls.delta ? ls.selection : ls.pdf);
 	const { band, beta } = p;
 	const l = band.tint(ls.value);
 	const v = band.tint(vis);
-	const added = [0, 1, 2].map((c) => beta[c]! * response.f[c]! * l[c]! * v[c]! * k) as Rgb;
+	const added = [0, 1, 2].map((c) => beta[c]! * f[c]! * l[c]! * v[c]! * k) as Rgb;
 	band.add(p.out, added);
 	return added;
 }
@@ -212,7 +238,8 @@ function addLight(
  * A G2 pane: an incoherent R_sheet/T_sheet interface at the actual incidence.
  * Straight-through transmission preserves the preceding vertex's MIS provenance
  * (`neeEligible`, `neeOrigin`, `bsdfPdf`, `continuation`), because NEE's
- * shadow segment crosses the same sheet with `T_sheet`.
+ * shadow segment crosses the same sheet with `T_sheet`. Light a matte vertex would
+ * receive through a rough sheet belongs to G4, as in D1 (`g4-owned-zero`).
  */
 export function sheetVertex(
 	ctx: TraceContext,
@@ -253,6 +280,8 @@ export function sheetVertex(
 	}
 	if (!(1 - pr > 0)) return false;
 	scale(p.beta, t, 1 / (1 - pr));
+	// A rough sheet scatters, so what a matte surface receives through it is G4's.
+	if ((face.roughness ?? 0) > 0 && p.seenDiffuse) p.causticPrefix = true;
 	// Straight-through transmission: keep direction, delta, neeEligible, neeOrigin, bsdfPdf, continuation.
 	p.origin = hit.position;
 	p.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
@@ -454,7 +483,8 @@ export function opaqueVertex(
 				diffuse[1] * wD + specular[1] * wS,
 				diffuse[2] * wD + specular[2] * wS,
 			];
-			return { f: band.tint(fWeighted), pdf: 0, cos: l[2], weighted: true };
+			const matte = band.tint([diffuse[0] * wD, diffuse[1] * wD, diffuse[2] * wD]);
+			return { f: band.tint(fWeighted), diffuse: matte, pdf: 0, cos: l[2], weighted: true };
 		},
 		rng,
 	);

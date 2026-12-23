@@ -2017,7 +2017,17 @@ export async function readRawReceiverFieldCooperative(
 	const stop = async () => clock.shouldYield() && !(await clock.checkpoint(shouldStop));
 	if (shouldStop?.() || (await stop())) return cancelled;
 	const { reader, mesh } = input;
-	const leafCells = mesh.cells.filter((cell) => cell.isLeaf);
+	const leafCells: ReceiverCell[] = [];
+	const baseCellsById = new Map<string, ReceiverCell>();
+	const measureLeafIds = new Set<string>();
+	for (let index = 0; index < mesh.cells.length; index++) {
+		if (index % 512 === 0 && (await stop())) return cancelled;
+		const cell = mesh.cells[index]!;
+		if (cell.cellId === cell.baseCellId) baseCellsById.set(cell.cellId, cell);
+		if (!cell.isLeaf) continue;
+		leafCells.push(cell);
+		measureLeafIds.add(cell.measureLeafId);
+	}
 	if (leafCells.length === 0)
 		return {
 			ok: false,
@@ -2025,13 +2035,9 @@ export async function readRawReceiverFieldCooperative(
 			reason: 'empty-mesh',
 			message: 'Cannot read a raw receiver field for an empty mesh.',
 		};
-	const baseCellsById = new Map<string, ReceiverCell>();
-	for (const cell of mesh.cells)
-		if (cell.cellId === cell.baseCellId) baseCellsById.set(cell.cellId, cell);
 	if (await stop()) return cancelled;
 	// In mesh order: nothing below depends on it, and sorting them takes one long step.
-	const uniqueMeasureLeafIds = [...new Set(leafCells.map((cell) => cell.measureLeafId))];
-	if (await stop()) return cancelled;
+	const uniqueMeasureLeafIds = [...measureLeafIds];
 	let dimension = 0;
 	let channelUnits: readonly string[] = [];
 	let basisKey = '';
