@@ -1278,6 +1278,7 @@ async function prepareCabinetAtScale(
 	const topFloorCellIds = new Set(topFloorLeaves.map((c) => c.cellId));
 	const topFloorMesh: ReceiverMesh = {
 		...mesh,
+		neighbors: mesh.neighbors,
 		cells: topFloorLeaves,
 		faceLinks: mesh.faceLinks.filter(
 			(fl) => topFloorCellIds.has(fl.cellA) && topFloorCellIds.has(fl.cellB),
@@ -1703,6 +1704,7 @@ export async function runSceneLadder(options: {
 		const floorCellIds = new Set(floorOnlyCells.map((c) => c.cellId));
 		const floorOnlyMesh: ReceiverMesh = {
 			...runner.mesh,
+			neighbors: runner.mesh.neighbors,
 			cells: floorOnlyCells,
 			faceLinks: runner.mesh.faceLinks.filter(
 				(fl) => floorCellIds.has(fl.cellA) && floorCellIds.has(fl.cellB),
@@ -3066,6 +3068,7 @@ export async function runCalibrationStudy(options: {
 	const floorCellIds = new Set(runner.topFloorLeaves.map((c) => c.cellId));
 	const floorOnlyMesh: ReceiverMesh = {
 		...runner.mesh,
+		neighbors: runner.mesh.neighbors,
 		cells: runner.topFloorLeaves,
 		faceLinks: runner.mesh.faceLinks.filter(
 			(fl) => floorCellIds.has(fl.cellA) && floorCellIds.has(fl.cellB),

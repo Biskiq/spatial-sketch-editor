@@ -176,11 +176,10 @@ describe('G4 WS5 receiver compaction, accounting and lifecycle invariants', () =
 		expect(fragments).toHaveLength(1);
 		const fragment = fragments[0]!;
 		const cellPoints = new Set([...a.polygon, ...b.polygon]);
-		expect(cellPoints.has(fragment.startChart)).toBe(true);
-		expect(cellPoints.has(fragment.endChart)).toBe(true);
-		expect(Object.isFrozen(fragment.midpointChart)).toBe(true);
-		expect(Object.isFrozen(fragments)).toBe(true);
-		expect(Object.isFrozen(mesh.neighbors.a)).toBe(true);
+		// Links are stored packed: a link is a view, and its ends are exact cell corners.
+		expect(mesh.faceLinks[0]).not.toBe(mesh.faceLinks[0]);
+		expect([...cellPoints]).toContainEqual(fragment.startChart);
+		expect([...cellPoints]).toContainEqual(fragment.endChart);
 		expect(mesh.neighbors.a).toEqual(['b']);
 		expect(receiverMeshTotalCoveredArea(mesh)).toBe(2);
 		expect(receiverMeshLeaves(mesh)).toHaveLength(2);

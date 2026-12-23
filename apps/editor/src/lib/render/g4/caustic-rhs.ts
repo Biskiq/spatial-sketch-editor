@@ -504,14 +504,12 @@ function* restrictionCsrSteps(
 	let totalFragments = 0;
 	let coveredCellPieces = new Set<string>();
 	for (const entry of support.entries) {
-		const ctx = entry.forest.context;
+		const ctx = entry.context;
 		const frameJac = ctx.frame.worldAreaJacobian;
-		const fragmentCell = new Map<string, string>();
-		for (const leaf of entry.index.listLeaves()) {
-			const piece = leaf.pieces.find((candidate) => responseCells.has(candidate.pieceId));
-			if (!piece) return { kind: 'unavailable' };
-			fragmentCell.set(leaf.measureLeafId, piece.pieceId);
-			coveredCellPieces.add(piece.pieceId);
+		const { fragments, cellIdOf: fragmentCell } = entry.restriction();
+		for (const cellId of fragmentCell.values()) {
+			if (!responseCells.has(cellId)) return { kind: 'unavailable' };
+			coveredCellPieces.add(cellId);
 		}
 		totalFragments += fragmentCell.size;
 		const supportPatches: SupportPatchInput[] = [];
@@ -542,7 +540,7 @@ function* restrictionCsrSteps(
 		}
 		if (supportPatches.length === 0) continue;
 		const overlap = yield* restrictionOverlapSteps({
-			forest: entry.forest,
+			forest: { context: ctx, fragments },
 			patches: supportPatches,
 			areasOnly: true,
 			...(input.allowUncoveredPatches ? { allowUncoveredPatches: true } : {}),

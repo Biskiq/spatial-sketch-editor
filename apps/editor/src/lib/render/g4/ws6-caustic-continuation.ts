@@ -11,6 +11,7 @@
  * persistent `RawMeasureStore`, ownership ledger and capacity timeline across
  * milestone requests and traces only newly declared contiguous prefixes.
  */
+import { receiverFaces } from './receiver-links';
 import { ordinaryBaselineResult } from '../diffuse/host';
 import type { DiffuseResult } from '../diffuse/engine';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
@@ -1352,11 +1353,24 @@ async function runProductionSession(
 			labels.add('ws6-adaptive-replay');
 		}
 		geometryCache.pin(true);
+		const prepareSupport = async (
+			targetMesh: ReceiverMesh,
+			stop: () => boolean,
+		): Promise<boolean> => {
+			sliceClock.beginUnit('receiver-support');
+			const ready = await prepareReceiverMeshSupportCooperative(targetMesh, sliceClock, stop);
+			sliceClock.beginUnit(SESSION_PHASE);
+			return ready;
+		};
+		/** Receiver geometry with the support index kept beside its mesh. */
+		const supportBytes = (mesh: ReceiverMesh) => getRegisteredReceiverMeshSupport(mesh)?.bytes ?? 0;
+		if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
 		const receiverMeshBytes = activeMesh.estimatedBytes;
 		const receiverWrapperBytes = built.wrapperAccountedBytes;
 		let receiverAccountedBytes = built.accountedBytes;
 		if (adaptiveRefinement)
 			receiverAccountedBytes += Math.max(0, activeMesh.estimatedBytes - built.mesh.estimatedBytes);
+		receiverAccountedBytes += supportBytes(activeMesh);
 		const leaves = activeMesh.cells.filter((cell) => cell.isLeaf);
 		if (timelineLease && sharedCapacity) {
 			const incrementalReceiverBytes = Math.max(
@@ -1426,15 +1440,6 @@ async function runProductionSession(
 				return false;
 			};
 		}
-		const prepareSupport = async (
-			targetMesh: ReceiverMesh,
-			stop: () => boolean,
-		): Promise<boolean> => {
-			sliceClock.beginUnit('receiver-support');
-			const ready = await prepareReceiverMeshSupportCooperative(targetMesh, sliceClock, stop);
-			sliceClock.beginUnit(SESSION_PHASE);
-			return ready;
-		};
 		const buildDomainResolverFor = async (targetMesh: ReceiverMesh, stop: () => boolean) => {
 			sliceClock.beginUnit('receiver-domain');
 			const targetLeaves = targetMesh.cells.filter((cell) => cell.isLeaf);
@@ -1480,7 +1485,6 @@ async function runProductionSession(
 			sliceClock.beginUnit(SESSION_PHASE);
 			return { domain: builtDomain.value, resolveSurfaceAddress: resolver };
 		};
-		if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
 		const receiverDomain = await buildDomainResolverFor(activeMesh, halted);
 		if (!receiverDomain) return failOpen(cancelled());
 		let { domain, resolveSurfaceAddress } = receiverDomain;
@@ -1819,7 +1823,8 @@ async function runProductionSession(
 					({ domain, resolveSurfaceAddress } = refinedDomain);
 					receiverAccountedBytes =
 						baseReceiverAccountedBytes +
-						Math.max(0, activeMesh.estimatedBytes - baseSupport.mesh.estimatedBytes);
+						Math.max(0, activeMesh.estimatedBytes - baseSupport.mesh.estimatedBytes) +
+						supportBytes(activeMesh);
 					if (!chargeDesign()) {
 						designRefused = true;
 						return failOpen(stoppedOutcome());
@@ -2892,11 +2897,12 @@ async function runProductionSession(
 				uStoreWithheldReason: uStoreOutcome?.withheldReason ?? null,
 				uStoreWithheldLeaves: uCollector?.withheldLeafCount ?? 0,
 				receiverLeaves: leaves.length,
-				receiverFaceLinks: activeMesh.faceLinks.length,
+				receiverFaceLinks: receiverFaces(activeMesh).count,
 				receiverMeshBytes,
 				receiverWrapperBytes,
+				receiverSupportBytes: supportBytes(activeMesh),
 				receiverAccountedBytes,
-				graphAdjacencyBytes: 48 * activeMesh.faceLinks.length,
+				graphAdjacencyBytes: 48 * receiverFaces(activeMesh).count,
 				cgTemporaryBytes: 11 * leaves.length * 8,
 				fieldBytes: fieldBytes(field) * 2,
 				rhsResidentBytes,

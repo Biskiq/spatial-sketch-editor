@@ -66,19 +66,12 @@ import type {
 	ReconstructedReceiverField,
 } from './receiver-reconstruction';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
-import {
-	createSamplingPlan,
-	type SamplingPlan,
-	type SpectralSamplingSpec,
-} from './sampling-plan';
+import { createSamplingPlan, type SamplingPlan, type SpectralSamplingSpec } from './sampling-plan';
 import { createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
 import { SPECTRAL_BUNDLE_LANES, spectralBundleSpec } from './wavelength-lanes';
 import { projection } from '../transport/spectrum';
-import {
-	DEFAULT_SPECTRAL_BASIS,
-	SPECTRAL_MEASURE_TAG,
-} from './spectral-contract';
+import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
 import type { EyeDispersiveReplayInput } from './eye-transport';
 import type { ProductionReceiverFamilyReport } from './receiver-families';
 import type { UReceiverStore, UReceiverStoreIdentity } from './u-receiver';
@@ -201,7 +194,9 @@ export type CausticMemoryReport = {
 	readonly uStoreWithheldLeaves: number;
 	/** Accounted receiver wrapper bytes (patch bindings, leaf patch keys, summaries, solids; incremental to mesh). */
 	readonly receiverWrapperBytes: number;
-	/** Accounted total receiver footprint (mesh + wrapper, shared strings counted once). */
+	/** Accounted support indexes kept beside the mesh: point lookup and patch restriction. */
+	readonly receiverSupportBytes: number;
+	/** Accounted total receiver footprint (mesh + wrapper + support). */
 	readonly receiverAccountedBytes: number;
 	/**
 	 * Neumann graph adjacency, derived from the face-link count F: the internal
@@ -317,11 +312,7 @@ export type CausticLifecycleRelightReport = {
 	/** Whether this update traced transport or recombined retained transport. */
 	readonly mode: 'traced' | 'recombined';
 	readonly outcome:
-		| 'traced'
-		| 'retained'
-		| 'retention-refused'
-		| 'retention-unavailable'
-		| 'recombined';
+		'traced' | 'retained' | 'retention-refused' | 'retention-unavailable' | 'recombined';
 	readonly transportFingerprint: string | null;
 	readonly topK: number;
 	readonly retainedChannels: readonly string[];

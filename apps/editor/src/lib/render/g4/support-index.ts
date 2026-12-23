@@ -71,8 +71,19 @@ export type SupportIndexRefusal = {
 	readonly issues?: readonly ValidationIssue[];
 };
 
+/** The one surface chart an index covers; every leaf shares it. */
+export type SupportIndexContext = {
+	readonly domainKey: string;
+	readonly occurrencePath: string;
+	readonly meshRevision: string;
+	readonly side: SurfaceSide;
+	readonly component: string;
+	readonly chartId: string;
+};
+
 export type SupportIndex = {
 	readonly contract: typeof WS6_SUPPORT_INDEX_VERSION;
+	readonly context: SupportIndexContext;
 	readonly partitionGeneration: string;
 	readonly leafCount: number;
 	listLeaves(): readonly SupportIndexLeaf[];
@@ -121,8 +132,7 @@ export type SupportIndexResolution =
 	  };
 
 export type SupportIndexBuildResult =
-	| { readonly ok: true; readonly index: SupportIndex }
-	| SupportIndexRefusal;
+	{ readonly ok: true; readonly index: SupportIndex } | SupportIndexRefusal;
 
 type TileNode = {
 	readonly level: number;
@@ -150,7 +160,8 @@ type SearchTile = {
 };
 
 type IndexRuntime = {
-	readonly forest: SupportForest;
+	/** Only the identity of the source forest; its fragments are not kept. */
+	readonly forest: Pick<SupportForest, 'context' | 'partitionGeneration'>;
 	readonly leaves: readonly SupportIndexLeaf[];
 	readonly leafById: ReadonlyMap<string, SupportIndexLeaf>;
 	/** Base tiles by `nodeKey(0, i, j)`. */
@@ -159,7 +170,7 @@ type IndexRuntime = {
 	readonly outerBoundaryByLeaf: ReadonlyMap<string, readonly BoundaryEdge[]>;
 };
 
-const REGISTERED_INDEXES = new WeakMap<SupportIndex, IndexRuntime>();
+const REGISTERED_INDEXES = new WeakMap<SupportIndex, IndexRuntime | null>();
 const BOUND_INDEX_PARTITIONS = new WeakMap<SupportIndex, string>();
 const EDGE_TOL = 1e-9;
 
@@ -661,7 +672,7 @@ export function* createSupportIndexSteps(
 		}
 	}
 	const runtime: IndexRuntime = {
-		forest,
+		forest: { context: forest.context, partitionGeneration: forest.partitionGeneration },
 		leaves,
 		leafById,
 		roots,
@@ -670,6 +681,7 @@ export function* createSupportIndexSteps(
 	};
 	const handle: SupportIndex = Object.freeze({
 		contract: WS6_SUPPORT_INDEX_VERSION,
+		context: forest.context,
 		partitionGeneration: forest.partitionGeneration,
 		leafCount: leaves.length,
 		listLeaves: () => leaves,
@@ -1223,12 +1235,19 @@ export function getRegisteredSupportIndexRuntime(index: SupportIndex): {
 	readonly partitionGeneration: string;
 	readonly leafCount: number;
 } | null {
+	if (!REGISTERED_INDEXES.has(index)) return null;
+	return { partitionGeneration: index.partitionGeneration, leafCount: index.leafCount };
+}
+
+/** Admit an index built by `regular-support.ts`, which keeps no explicit forest. */
+export function registerRegularSupportIndex(index: SupportIndex): void {
+	REGISTERED_INDEXES.set(index, null);
+}
+
+/** What an explicit index keeps in memory beside its forest. */
+export function supportIndexRetained(index: SupportIndex): readonly unknown[] {
 	const runtime = REGISTERED_INDEXES.get(index);
-	if (!runtime) return null;
-	return {
-		partitionGeneration: runtime.forest.partitionGeneration,
-		leafCount: runtime.leaves.length,
-	};
+	return runtime ? [runtime.leaves, runtime.boundaryEdges] : [];
 }
 
 /**

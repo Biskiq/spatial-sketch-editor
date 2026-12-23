@@ -9,6 +9,7 @@
  * deterministic log-space projection on connected cells. Achieved second
  * moment is calibrated as h²/4 for a uniform 2D interior disk.
  */
+import { receiverNeighbors } from './receiver-links';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 
 import { drainSteps, type SliceClock } from '../optics/cooperative';
@@ -249,6 +250,7 @@ export function createDefaultBandwidthPlan(
 		readonly featureScaleByCell?: Readonly<Record<string, number>>;
 	} = {},
 ): BandwidthPlan {
+	const neighborsOf = receiverNeighbors(mesh);
 	const seeds: BandwidthSeedCell[] = mesh.cells
 		.filter((cell) => cell.isLeaf)
 		.map((cell) => ({
@@ -258,7 +260,7 @@ export function createDefaultBandwidthPlan(
 			curvature: options.curvatureByCell?.[cell.cellId] ?? 0,
 			noiseVariance: options.noiseVarianceByCell?.[cell.cellId] ?? 0,
 			featureScaleM: options.featureScaleByCell?.[cell.cellId] ?? 2 * Math.sqrt(cell.coveredAreaM2),
-			neighborIds: mesh.neighbors[cell.cellId] ?? [],
+			neighborIds: neighborsOf(cell.cellId),
 		}));
 	return selectAdaptiveBandwidths(seeds, {
 		mode: options.mode ?? 'feature-half',
@@ -479,6 +481,7 @@ export async function createDefaultBandwidthPlanCooperative(
 	clock: SliceClock,
 	shouldStop?: () => boolean,
 ): Promise<BandwidthPlan | null> {
+	const neighborsOf = receiverNeighbors(mesh);
 	const seeds: BandwidthSeedCell[] = [];
 	for (let i = 0; i < mesh.cells.length; i++) {
 		if (i > 0 && i % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
@@ -492,7 +495,7 @@ export async function createDefaultBandwidthPlanCooperative(
 			curvature: options.curvatureByCell?.[cell.cellId] ?? 0,
 			noiseVariance: options.noiseVarianceByCell?.[cell.cellId] ?? 0,
 			featureScaleM: options.featureScaleByCell?.[cell.cellId] ?? 2 * Math.sqrt(cell.coveredAreaM2),
-			neighborIds: mesh.neighbors[cell.cellId] ?? [],
+			neighborIds: neighborsOf(cell.cellId),
 		});
 	}
 	return selectAdaptiveBandwidthsCooperative(

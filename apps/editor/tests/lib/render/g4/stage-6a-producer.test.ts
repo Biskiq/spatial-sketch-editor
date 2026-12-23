@@ -174,8 +174,9 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expect(memory.receiverMeshBytes).toBe(outcome.candidate.mesh.estimatedBytes);
 		expect(memory.receiverMeshBytes).toBeGreaterThan(0);
 		expect(memory.receiverWrapperBytes).toBeGreaterThan(0);
+		expect(memory.receiverSupportBytes).toBeGreaterThan(0);
 		expect(memory.receiverAccountedBytes).toBe(
-			memory.receiverMeshBytes + memory.receiverWrapperBytes,
+			memory.receiverMeshBytes + memory.receiverWrapperBytes + memory.receiverSupportBytes,
 		);
 		expect(memory.transferBytesModeled).toBeGreaterThan(0);
 		expect(outcome.casterKey).toBe('mirror-material');

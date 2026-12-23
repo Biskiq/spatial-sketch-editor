@@ -10,6 +10,7 @@ import type { ChartBox } from './chart-geometry';
 const MAX_BINS_PER_AXIS = 512;
 
 export type ChartBoxIndex = {
+	readonly bytes: number;
 	/** Indices of the boxes that touch `box` grown by `slack`, in ascending order. */
 	query(box: ChartBox, slack?: number): readonly number[];
 };
@@ -40,37 +41,49 @@ export function createChartBoxIndex(boxes: readonly ChartBox[]): ChartBoxIndex {
 	};
 	const u = axis(minU, maxU, width);
 	const v = axis(minV, maxV, height);
-	const bins: number[][] = Array.from({ length: n ? u.bins * v.bins : 0 }, () => []);
+	// Two passes: count each bin, then fill it, so the grid is a few flat arrays.
+	const start = new Uint32Array(n ? u.bins * v.bins + 1 : 1);
+	const packed = new Float64Array(4 * n);
+	const eachBin = (box: ChartBox, slack: number, visit: (bin: number) => void) => {
+		const x0 = u.at(box.minU - slack);
+		const x1 = u.at(box.maxU + slack);
+		const y1 = v.at(box.maxV + slack);
+		for (let y = v.at(box.minV - slack); y <= y1; y++)
+			for (let x = x0; x <= x1; x++) visit(y * u.bins + x);
+	};
 	for (let i = 0; i < n; i++) {
 		const box = boxes[i]!;
-		for (let y = v.at(box.minV); y <= v.at(box.maxV); y++)
-			for (let x = u.at(box.minU); x <= u.at(box.maxU); x++) bins[y * u.bins + x]!.push(i);
+		packed.set([box.minU, box.maxU, box.minV, box.maxV], 4 * i);
+		eachBin(box, 0, (bin) => start[bin + 1]!++);
 	}
+	for (let bin = 1; bin < start.length; bin++) start[bin]! += start[bin - 1]!;
+	const items = new Uint32Array(start[start.length - 1]!);
+	const next = start.slice(0, -1);
+	for (let i = 0; i < n; i++) eachBin(boxes[i]!, 0, (bin) => (items[next[bin]!++] = i));
 	const seenBy = new Uint32Array(n);
 	let turn = 0;
 	return {
+		bytes: start.byteLength + items.byteLength + packed.byteLength + seenBy.byteLength,
 		query(box, slack = 0) {
 			const found: number[] = [];
 			if (n === 0) return found;
 			turn += 1;
-			const x1 = u.at(box.maxU + slack);
-			const y1 = v.at(box.maxV + slack);
-			for (let y = v.at(box.minV - slack); y <= y1; y++)
-				for (let x = u.at(box.minU - slack); x <= x1; x++)
-					for (const i of bins[y * u.bins + x]!) {
-						if (seenBy[i] === turn) continue;
-						seenBy[i] = turn;
-						const other = boxes[i]!;
-						if (
-							other.minU > box.maxU + slack ||
-							other.maxU < box.minU - slack ||
-							other.minV > box.maxV + slack ||
-							other.maxV < box.minV - slack
-						)
-							continue;
-						found.push(i);
-					}
-			return found.sort((a, b) => a - b);
+			eachBin(box, slack, (bin) => {
+				for (let k = start[bin]!; k < start[bin + 1]!; k++) {
+					const i = items[k]!;
+					if (seenBy[i] === turn) continue;
+					seenBy[i] = turn;
+					if (
+						packed[4 * i]! > box.maxU + slack ||
+						packed[4 * i + 1]! < box.minU - slack ||
+						packed[4 * i + 2]! > box.maxV + slack ||
+						packed[4 * i + 3]! < box.minV - slack
+					)
+						continue;
+					found.push(i);
+				}
+			});
+			return found.length > 1 ? found.sort((a, b) => a - b) : found;
 		},
 	};
 }

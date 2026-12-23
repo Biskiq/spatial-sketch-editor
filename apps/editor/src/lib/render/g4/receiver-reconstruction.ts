@@ -11,6 +11,7 @@
  * positivity, residual and mass checks. Controls and fallback labels stay
  * explicit; unsupported/inexact results are never published as physical fields.
  */
+import { receiverFaces } from './receiver-links';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 import type { Point2 } from './chart-geometry';
 import type { SliceClock } from '../optics/cooperative';
@@ -327,22 +328,26 @@ export function finiteVolumeGraphFromReceiverMesh(
 		centroidChart: cell.centroidChart,
 		chartAreaScaleM2: cell.chartAreaScaleM2,
 	}));
-	const faceInputs: FiniteVolumeFaceInput[] = mesh.faceLinks.map((link) => ({
-		cellA: link.cellA,
-		cellB: link.cellB,
-		sharedEdgeLengthM: link.sharedEdgeLengthM,
-		centerToFaceA: link.centerToFaceA,
-		centerToFaceB: link.centerToFaceB,
-		diffusivityA: options.diffusivityByCell?.[link.cellA] ?? 1,
-		diffusivityB: options.diffusivityByCell?.[link.cellB] ?? 1,
-		bandwidthRadiusA:
-			options.bandwidthRadiusByCell?.[link.cellA] ??
-			Math.sqrt(leafById.get(link.cellA)?.coveredAreaM2 ?? 1),
-		bandwidthRadiusB:
-			options.bandwidthRadiusByCell?.[link.cellB] ??
-			Math.sqrt(leafById.get(link.cellB)?.coveredAreaM2 ?? 1),
-		centroidDistanceM: link.centroidDistanceM,
-	}));
+	const faces = receiverFaces(mesh);
+	const faceInputs = Array.from({ length: faces.count }, (_, k): FiniteVolumeFaceInput => {
+		const link = faces.at(k);
+		return {
+			cellA: link.cellA,
+			cellB: link.cellB,
+			sharedEdgeLengthM: link.sharedEdgeLengthM,
+			centerToFaceA: link.centerToFaceA,
+			centerToFaceB: link.centerToFaceB,
+			diffusivityA: options.diffusivityByCell?.[link.cellA] ?? 1,
+			diffusivityB: options.diffusivityByCell?.[link.cellB] ?? 1,
+			bandwidthRadiusA:
+				options.bandwidthRadiusByCell?.[link.cellA] ??
+				Math.sqrt(leafById.get(link.cellA)?.coveredAreaM2 ?? 1),
+			bandwidthRadiusB:
+				options.bandwidthRadiusByCell?.[link.cellB] ??
+				Math.sqrt(leafById.get(link.cellB)?.coveredAreaM2 ?? 1),
+			centroidDistanceM: link.centroidDistanceM,
+		};
+	});
 	return createFiniteVolumeGraph(cellInputs, faceInputs);
 }
 
@@ -376,10 +381,11 @@ export async function finiteVolumeGraphFromReceiverMeshCooperative(
 			chartAreaScaleM2: cell.chartAreaScaleM2,
 		};
 	}
-	const faceInputs: FiniteVolumeFaceInput[] = new Array(mesh.faceLinks.length);
-	for (let i = 0; i < mesh.faceLinks.length; i++) {
+	const faces = receiverFaces(mesh);
+	const faceInputs: FiniteVolumeFaceInput[] = new Array(faces.count);
+	for (let i = 0; i < faces.count; i++) {
 		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		const link = mesh.faceLinks[i]!;
+		const link = faces.at(i);
 		faceInputs[i] = {
 			cellA: link.cellA,
 			cellB: link.cellB,
@@ -1659,8 +1665,8 @@ export function verifyReconstructionOperatorLaws(
 	let maxComponentConstantError = 0;
 	let maxComponentWeightedError = 0;
 	for (const component of graph.components) {
-		const graphIndices = component.cellIds.map(
-			(id) => graphIndexOfOperatorIndex.find((_, i) => operator.cellIds[i] === id)!,
+		const graphIndices = component.cellIds.map((id) =>
+			graphIndexOfOperatorIndex.find((_, i) => operator.cellIds[i] === id)!,
 		);
 		const localIndices = component.cellIds.map((id) => operator.cellIds.indexOf(id));
 		let constantError = 0;

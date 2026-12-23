@@ -41,9 +41,17 @@ import {
 	WS6_MAX_SUPPORT_DEPTH,
 	type SupportFaceInput,
 	type SupportForest,
+	type SupportForestContext,
 } from './receiver-support-forest';
 import {
+	explicitRestriction,
+	isRegularCell,
+	regularSupportSteps,
+	type SupportRestriction,
+} from './regular-support';
+import {
 	bindSupportIndexPartition,
+	supportIndexRetained,
 	createSupportIndexSteps,
 	type SupportIndex,
 } from './support-index';
@@ -55,6 +63,13 @@ import {
 	type LeafChartDomain,
 } from './domain';
 import { chartKeyOfLeaf } from './domain-validation';
+import { createChartBoxIndex } from './chart-box-index';
+import {
+	attachPackedLinks,
+	createLinkPacker,
+	packedLinkBytes,
+	receiverNeighbors,
+} from './receiver-links';
 import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import type { SurfaceSide } from './surface-address';
 
@@ -255,16 +270,20 @@ export type ReceiverMeshSupportDiagnostic = {
 export type ReceiverMeshSupportEntry = {
 	readonly chartKey: string;
 	readonly barrierGroup: string;
-	readonly forest: SupportForest;
+	readonly context: SupportForestContext;
+	readonly cells: readonly ReceiverCell[];
 	readonly index: SupportIndex;
+	/** The support as fragments to restrict onto patches. */
+	restriction(): SupportRestriction;
 };
 
 /** WS6-correct support forest and index registered for one receiver mesh. */
 export type ReceiverMeshSupportRegistration = {
 	readonly entries: readonly ReceiverMeshSupportEntry[];
-	readonly forests: readonly SupportForest[];
 	readonly indexes: readonly SupportIndex[];
 	readonly diagnostics: readonly ReceiverMeshSupportDiagnostic[];
+	/** Memory kept beside the mesh. */
+	readonly bytes: number;
 };
 
 const REGISTERED_MESH_SUPPORT = new WeakMap<ReceiverMesh, ReceiverMeshSupportRegistration>();
@@ -421,6 +440,8 @@ export function* plainDataAccountedSteps(
 			ACCOUNT_OBJECT_BASE_BYTES +
 			keys.length * ACCOUNT_SLOT_BYTES +
 			(keys.length > 1024 ? keys.length * ACCOUNT_DICTIONARY_PROPERTY_BYTES : 0);
+		// A mesh hides its packed links from enumeration.
+		if (record.contract === 'g4-receiver-mesh/v1') bytes += packedLinkBytes(item as ReceiverMesh);
 		for (let i = keys.length - 1; i >= 0; i--) stack.push(record[keys[i]!]);
 	}
 	return bytes;
@@ -834,58 +855,65 @@ async function prepareCoverageSourceCooperative(
 	return { ok: true, source, polygon: clippedPolygon, boundsArea };
 }
 
-function buildMeshFromCells(
+type MeshBuildMeta = {
+	readonly partitionGeneration: string;
+	readonly coverageRevision: string;
+	readonly contactRevision: string;
+	readonly excludedLeafIds: readonly string[];
+	readonly provedSeamMap: ReadonlyMap<string, ReceiverSeamProof>;
+	readonly sourceByBaseCellId: ReadonlyMap<string, CoverageSource>;
+};
+
+/** Link, group and freeze cells into a registered mesh. */
+function* meshFromCellsSteps(
 	baseCells: readonly ReceiverCell[],
-	meta: {
-		readonly partitionGeneration: string;
-		readonly coverageRevision: string;
-		readonly contactRevision: string;
-		readonly excludedLeafIds: readonly string[];
-		readonly provedSeamMap: ReadonlyMap<string, ReceiverSeamProof>;
-		readonly sourceByBaseCellId: ReadonlyMap<string, CoverageSource>;
-	},
+	meta: MeshBuildMeta,
 	areaErrorBase: number,
-): ReceiverMesh {
+): Generator<void, ReceiverMesh, void> {
 	const points = new PointPool();
-	for (const cell of baseCells) {
-		const polygon = cell.polygon;
+	for (let i = 0; i < baseCells.length; i++) {
+		if (i % 256 === 255) yield;
+		const { polygon } = baseCells[i]!;
 		if (Object.isFrozen(polygon)) {
-			// Existing immutable cells from a previous mesh: register their point
-			// arrays so new fragments and children reuse them without cloning.
+			// Cells of a previous mesh: register their points so that children reuse them.
 			for (const point of polygon) points.register(point);
 		} else {
-			const mutablePolygon = polygon as Point2[];
-			for (let index = 0; index < mutablePolygon.length; index++) {
-				const point = mutablePolygon[index]!;
-				mutablePolygon[index] = points.intern(point[0], point[1]);
-			}
+			const owned = polygon as Point2[];
+			for (let k = 0; k < owned.length; k++) owned[k] = points.intern(owned[k]![0], owned[k]![1]);
 		}
 	}
-	const cellsById = new Map<string, ReceiverCell>();
-	for (const cell of baseCells) cellsById.set(cell.cellId, cell);
+	yield;
+	// Work on leaf positions in id order: comparing positions compares ids.
 	const leafCells = baseCells
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
-	const byChart = new Map<string, ReceiverCell[]>();
-	for (const cell of leafCells) {
-		const group = byChart.get(cell.chartKey) ?? [];
-		group.push(cell);
-		byChart.set(cell.chartKey, group);
+	yield;
+	const byChart = new Map<string, number[]>();
+	for (let i = 0; i < leafCells.length; i++) {
+		const key = leafCells[i]!.chartKey;
+		const group = byChart.get(key);
+		if (group) group.push(i);
+		else byChart.set(key, [i]);
 	}
-	interface RawLink {
-		readonly a: ReceiverCell;
-		readonly b: ReceiverCell;
-		readonly fragments: BoundaryFragment[];
-		readonly acrossProvedSeam: boolean;
-	}
-	const rawLinks = new Map<string, RawLink>();
-	const pairKey = (a: string, b: string): string =>
-		a <= b ? encodeCanonicalTuple(['g4-face', a, b]) : encodeCanonicalTuple(['g4-face', b, a]);
-	const addLinkIfShared = (a: ReceiverCell, b: ReceiverCell, acrossProvedSeam: boolean): void => {
-		if (a.cellId === b.cellId) return;
-		const key = pairKey(a.cellId, b.cellId);
-		if (rawLinks.has(key)) return;
-		if (acrossProvedSeam) {
+	const packer = createLinkPacker(leafCells);
+	const sharedChartLength = new Float64Array(leafCells.length);
+	const parent = Uint32Array.from(leafCells.keys());
+	const find = (leaf: number): number => {
+		let root = leaf;
+		while (parent[root] !== root) root = parent[root]!;
+		while (parent[leaf] !== root) [leaf, parent[leaf]] = [parent[leaf]!, root];
+		return root;
+	};
+	const connects = (a: ReceiverCell, b: ReceiverCell): boolean =>
+		a.barrierGroup === b.barrierGroup &&
+		a.occurrencePath === b.occurrencePath &&
+		a.side === b.side &&
+		a.component === b.component &&
+		a.domainKey === b.domainKey;
+	const linkIfShared = (ia: number, ib: number, acrossSeam: boolean): void => {
+		const a = leafCells[ia]!;
+		const b = leafCells[ib]!;
+		if (acrossSeam) {
 			const scaleTolerance = 1e-9 * Math.max(1, a.chartAreaScaleM2, b.chartAreaScaleM2);
 			if (Math.abs(a.chartAreaScaleM2 - b.chartAreaScaleM2) > scaleTolerance) return;
 			if (
@@ -895,197 +923,88 @@ function buildMeshFromCells(
 			)
 				return;
 		}
-		const fragments = sharedBoundaryFragments(a.polygon, b.polygon);
-		if (fragments.length === 0) return;
-		const totalChart = fragments.reduce((sum, fragment) => sum + fragment.lengthChart, 0);
+		const edges = sharedBoundaryFragments(a.polygon, b.polygon);
+		const totalChart = edges.reduce((sum, edge) => sum + edge.lengthChart, 0);
 		if (!(totalChart > 1e-10)) return;
-		rawLinks.set(key, { a, b, fragments, acrossProvedSeam });
+		packer.add(ia, ib, edges, acrossSeam);
+		sharedChartLength[ia]! += totalChart;
+		sharedChartLength[ib]! += totalChart;
+		const ra = find(ia);
+		const rb = find(ib);
+		parent[Math.max(ra, rb)] = Math.min(ra, rb);
 	};
-	for (const [, group] of byChart) {
+	let visited = 0;
+	for (const group of byChart.values()) {
 		const sorted = [...group].sort(
-			(a, b) => a.bounds.uMin - b.bounds.uMin || (a.cellId < b.cellId ? -1 : 1),
+			(a, b) => leafCells[a]!.bounds.uMin - leafCells[b]!.bounds.uMin || a - b,
 		);
+		const boxes = sorted.map((leaf) => {
+			const { uMin, uMax, vMin, vMax } = leafCells[leaf]!.bounds;
+			return { minU: uMin, maxU: uMax, minV: vMin, maxV: vMax };
+		});
+		const grid = createChartBoxIndex(boxes);
 		for (let i = 0; i < sorted.length; i++) {
-			const a = sorted[i]!;
-			for (let j = i + 1; j < sorted.length; j++) {
-				const b = sorted[j]!;
-				if (b.bounds.uMin > a.bounds.uMax + 1e-9) break;
-				if (a.barrierGroup !== b.barrierGroup) continue;
-				if (a.occurrencePath !== b.occurrencePath) continue;
-				if (a.side !== b.side || a.component !== b.component) continue;
-				if (a.domainKey !== b.domainKey) continue;
-				const vOverlap =
-					Math.min(a.bounds.vMax, b.bounds.vMax) - Math.max(a.bounds.vMin, b.bounds.vMin);
-				const vGap =
-					Math.max(a.bounds.vMin, b.bounds.vMin) - Math.min(a.bounds.vMax, b.bounds.vMax);
-				if (vOverlap <= 1e-10 && vGap > 1e-9) continue;
-				addLinkIfShared(a, b, false);
-			}
+			if (++visited % 16 === 0) yield;
+			for (const j of grid.query(boxes[i]!, 1e-9))
+				if (j > i && connects(leafCells[sorted[i]!]!, leafCells[sorted[j]!]!))
+					linkIfShared(sorted[i]!, sorted[j]!, false);
 		}
 	}
 	// Proved chart seams across different charts.
-	for (const proof of meta.provedSeamMap.values()) {
-		const groupA = byChart.get(proof.chartKeyA) ?? [];
-		const groupB = byChart.get(proof.chartKeyB) ?? [];
-		for (const a of groupA) {
-			for (const b of groupB) {
-				if (a.domainKey !== b.domainKey) continue;
-				if (a.occurrencePath !== b.occurrencePath) continue;
-				if (a.side !== b.side || a.component !== b.component) continue;
-				if (a.barrierGroup !== b.barrierGroup) continue;
-				addLinkIfShared(a, b, true);
+	const seamPairs = new Set<number>();
+	for (const proof of meta.provedSeamMap.values())
+		for (const a of byChart.get(proof.chartKeyA) ?? []) {
+			yield;
+			for (const b of byChart.get(proof.chartKeyB) ?? []) {
+				const pair = Math.min(a, b) * leafCells.length + Math.max(a, b);
+				if (a === b || seamPairs.has(pair) || !connects(leafCells[a]!, leafCells[b]!)) continue;
+				seamPairs.add(pair);
+				linkIfShared(a, b, true);
 			}
 		}
+	const links = yield* packer.finish();
+	const membersByRoot = new Map<number, number[]>();
+	for (let i = 0; i < leafCells.length; i++) {
+		if (i % 512 === 511) yield;
+		const root = find(i);
+		const members = membersByRoot.get(root);
+		if (members) members.push(i);
+		else membersByRoot.set(root, [i]);
 	}
-	const faceLinks: ReceiverFaceLink[] = new Array(rawLinks.size);
-	let faceLinkIndex = 0;
-	const adjacency = new Map<string, Set<string>>();
-	const sharedChartLengthByCell = new Map<string, number>();
-	for (const link of rawLinks.values()) {
-		const [a, b] = link.a.cellId <= link.b.cellId ? [link.a, link.b] : [link.b, link.a];
-		const scaleA = Math.sqrt(a.chartAreaScaleM2);
-		const scaleB = Math.sqrt(b.chartAreaScaleM2);
-		const averageScale = (scaleA + scaleB) / 2;
-		const builtFragments: ReceiverFaceFragment[] = [];
-		let sharedEdgeLengthM = 0;
-		let centerToFaceA = Number.POSITIVE_INFINITY;
-		let centerToFaceB = Number.POSITIVE_INFINITY;
-		for (const fragment of link.fragments) {
-			const lengthM = fragment.lengthChart * averageScale;
-			sharedEdgeLengthM += lengthM;
-			centerToFaceA = Math.min(
-				centerToFaceA,
-				distancePointToSegment(a.centroidChart, fragment.startChart, fragment.endChart) * scaleA,
-			);
-			centerToFaceB = Math.min(
-				centerToFaceB,
-				distancePointToSegment(b.centroidChart, fragment.startChart, fragment.endChart) * scaleB,
-			);
-			builtFragments.push({
-				lengthM,
-				startChart: points.intern(fragment.startChart[0], fragment.startChart[1]),
-				endChart: points.intern(fragment.endChart[0], fragment.endChart[1]),
-				midpointChart: points.intern(fragment.midpointChart[0], fragment.midpointChart[1]),
-			});
-		}
-		// A literal array has exact element capacity; push-grown arrays keep a
-		// much larger backing store (observed 152 B for one element versus 24 B).
-		const fragments: readonly ReceiverFaceFragment[] =
-			builtFragments.length === 1 ? [builtFragments[0]!] : builtFragments;
-		if (!Number.isFinite(centerToFaceA)) centerToFaceA = 0;
-		if (!Number.isFinite(centerToFaceB)) centerToFaceB = 0;
-		const centroidDistanceChart = Math.hypot(
-			a.centroidChart[0] - b.centroidChart[0],
-			a.centroidChart[1] - b.centroidChart[1],
-		);
-		const centroidDistanceM = centroidDistanceChart * averageScale;
-		const linkId = encodeCanonicalTuple(['g4-face-link/v1', a.cellId, b.cellId]);
-		faceLinks[faceLinkIndex++] = {
-			linkId,
-			cellA: a.cellId,
-			cellB: b.cellId,
-			sharedEdgeLengthM,
-			centerToFaceA,
-			centerToFaceB,
-			centroidDistanceM,
-			fragments,
-			acrossProvedSeam: link.acrossProvedSeam,
-		};
-		const setA = adjacency.get(a.cellId) ?? new Set<string>();
-		setA.add(b.cellId);
-		adjacency.set(a.cellId, setA);
-		const setB = adjacency.get(b.cellId) ?? new Set<string>();
-		setB.add(a.cellId);
-		adjacency.set(b.cellId, setB);
-		sharedChartLengthByCell.set(
-			a.cellId,
-			(sharedChartLengthByCell.get(a.cellId) ?? 0) +
-				link.fragments.reduce((sum, fragment) => sum + fragment.lengthChart, 0),
-		);
-		sharedChartLengthByCell.set(
-			b.cellId,
-			(sharedChartLengthByCell.get(b.cellId) ?? 0) +
-				link.fragments.reduce((sum, fragment) => sum + fragment.lengthChart, 0),
-		);
-	}
-	faceLinks.sort((a, b) => (a.linkId < b.linkId ? -1 : a.linkId > b.linkId ? 1 : 0));
-	// Connected components over leaf links.
-	const unionFind = new Map<string, string>();
-	const find = (id: string): string => {
-		let root = id;
-		while (unionFind.get(root) !== root) root = unionFind.get(root)!;
-		let current = id;
-		while (unionFind.get(current) !== root) {
-			const next = unionFind.get(current)!;
-			unionFind.set(current, root);
-			current = next;
-		}
-		return root;
-	};
-	for (const cell of leafCells) unionFind.set(cell.cellId, cell.cellId);
-	for (const link of faceLinks) {
-		const ra = find(link.cellA);
-		const rb = find(link.cellB);
-		if (ra !== rb) {
-			const chosen = ra <= rb ? ra : rb;
-			unionFind.set(ra, chosen);
-			unionFind.set(rb, chosen);
-		}
-	}
-	const componentCells = new Map<string, ReceiverCell[]>();
-	for (const cell of leafCells) {
-		const root = find(cell.cellId);
-		const list = componentCells.get(root) ?? [];
-		list.push(cell);
-		componentCells.set(root, list);
-	}
-	const componentIdByCell = new Map<string, string>();
+	const componentIdOf = new Map<number, string>();
 	const components: ReceiverComponent[] = [];
-	for (const [, list] of componentCells) {
-		const ids = list.map((cell) => cell.cellId).sort();
-		const componentId = encodeCanonicalTuple(['g4-receiver-component/v1', ids[0]!]);
-		const chartKeys = [...new Set(list.map((cell) => cell.chartKey))].sort();
-		const totalCoveredAreaM2 = list.reduce((sum, cell) => sum + cell.coveredAreaM2, 0);
-		for (const cell of list) componentIdByCell.set(cell.cellId, componentId);
-		components.push({
-			componentId,
-			cellIds: Object.freeze(ids),
-			chartKeys: Object.freeze(chartKeys),
-			totalCoveredAreaM2,
-		});
+	for (const [root, members] of membersByRoot) {
+		if (components.length % 64 === 63) yield;
+		const cells = members.map((leaf) => leafCells[leaf]!);
+		const componentId = encodeCanonicalTuple(['g4-receiver-component/v1', cells[0]!.cellId]);
+		componentIdOf.set(root, componentId);
+		components.push(
+			Object.freeze({
+				componentId,
+				cellIds: Object.freeze(cells.map((cell) => cell.cellId)),
+				chartKeys: Object.freeze([...new Set(cells.map((cell) => cell.chartKey))].sort()),
+				totalCoveredAreaM2: cells.reduce((sum, cell) => sum + cell.coveredAreaM2, 0),
+			}),
+		);
 	}
 	components.sort((a, b) => (a.componentId < b.componentId ? -1 : 1));
-	const boundaryByCell = new Map<string, boolean>();
-	for (const cell of leafCells) {
-		const perimeter = polygonPerimeter(cell.polygon);
-		const shared = sharedChartLengthByCell.get(cell.cellId) ?? 0;
-		boundaryByCell.set(cell.cellId, shared < perimeter - 1e-8);
+	yield;
+	// Freshly built cells are owned and updated in place. Immutable cells of an
+	// earlier mesh are replaced only when a value changed.
+	const finalLeaf = new Map<ReceiverCell, ReceiverCell>();
+	for (let i = 0; i < leafCells.length; i++) {
+		if (i % 256 === 255) yield;
+		const cell = leafCells[i]!;
+		const connectedComponentId = componentIdOf.get(find(i))!;
+		const boundary = sharedChartLength[i]! < polygonPerimeter(cell.polygon) - 1e-8;
+		if (!Object.isFrozen(cell)) Object.assign(cell, { connectedComponentId, boundary });
+		else if (cell.connectedComponentId !== connectedComponentId || cell.boundary !== boundary)
+			finalLeaf.set(cell, { ...cell, connectedComponentId, boundary });
 	}
-	// Freshly built cells are owned and updated in place, so the final mesh is
-	// frozen once without cloning it again. Immutable cells copied from an
-	// earlier mesh during refinement are replaced only when a value changed.
-	const cells: readonly ReceiverCell[] = baseCells.map((cell) => {
-		if (!cell.isLeaf) return cell;
-		const connectedComponentId = componentIdByCell.get(cell.cellId)!;
-		const boundary = boundaryByCell.get(cell.cellId) ?? true;
-		if (Object.isFrozen(cell)) {
-			if (cell.connectedComponentId === connectedComponentId && cell.boundary === boundary)
-				return cell;
-			return { ...cell, connectedComponentId, boundary };
-		}
-		const mutable = cell as { connectedComponentId: string; boundary: boolean };
-		mutable.connectedComponentId = connectedComponentId;
-		mutable.boundary = boundary;
-		return cell;
-	});
-	const neighborsRecord: Record<string, readonly string[]> = {};
-	for (const cell of leafCells) {
-		const set = adjacency.get(cell.cellId) ?? new Set<string>();
-		neighborsRecord[cell.cellId] = [...set].sort();
-	}
+	const cells = finalLeaf.size
+		? baseCells.map((cell) => finalLeaf.get(cell) ?? cell)
+		: [...baseCells];
 	const leaves = cells.filter((cell) => cell.isLeaf);
-	const areaErrorM2 = areaErrorBase + leaves.reduce((sum, cell) => sum + cell.coverageErrorM2, 0);
-	const maxDepth = leaves.reduce((max, cell) => Math.max(max, cell.depth), 0);
 	const draft = {
 		contract: 'g4-receiver-mesh/v1' as const,
 		partitionGeneration: meta.partitionGeneration,
@@ -1093,22 +1012,29 @@ function buildMeshFromCells(
 		contactRevision: meta.contactRevision,
 		cells,
 		leafIds: leafCells.map((cell) => cell.cellId),
-		faceLinks,
 		components,
-		neighbors: neighborsRecord,
-		areaErrorM2,
+		areaErrorM2: areaErrorBase + leaves.reduce((sum, cell) => sum + cell.coverageErrorM2, 0),
 		excludedLeafIds: meta.excludedLeafIds,
-		maxDepth,
+		maxDepth: leaves.reduce((max, cell) => Math.max(max, cell.depth), 0),
 		leafCount: leafCells.length,
 		estimatedBytes: 0,
 	};
-	draft.estimatedBytes = receiverMeshAccountedBytes(draft as unknown as ReceiverMesh);
-	const mesh = freezeOwned(draft) as ReceiverMesh;
-	const retainedSources = new Map(meta.sourceByBaseCellId);
+	yield;
+	draft.estimatedBytes = (yield* plainDataAccountedSteps(draft)) + links.bytes;
+	// Freeze in small steps so that large meshes never hold up a frame.
+	for (let i = 0; i < cells.length; i++) {
+		if (i % 64 === 63) yield;
+		if (!Object.isFrozen(cells[i])) freezeOwned(cells[i]);
+	}
+	Object.freeze(draft.cells);
+	Object.freeze(draft.leafIds);
+	Object.freeze(draft.components);
+	Object.freeze(draft.excludedLeafIds);
+	const mesh = attachPackedLinks(draft, links);
 	REGISTERED_MESHES.set(mesh, {
 		cells: mesh.cells,
 		cellById: null,
-		sourceByBaseCellId: retainedSources,
+		sourceByBaseCellId: new Map(meta.sourceByBaseCellId),
 		provedSeams: meta.provedSeamMap,
 	});
 	return mesh;
@@ -1358,6 +1284,7 @@ function* receiverMeshSupportSteps(
 ): Generator<void, void, void> {
 	const diagnostics: ReceiverMeshSupportDiagnostic[] = [];
 	const entries: ReceiverMeshSupportEntry[] = [];
+	let bytes = 0;
 	const leaves = mesh.cells
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
@@ -1399,19 +1326,6 @@ function* receiverMeshSupportSteps(
 			);
 			continue;
 		}
-		const faces: SupportFaceInput[] = [];
-		let failed = false;
-		for (const cell of cells) {
-			const built = supportFacesForCell(cell, sourceByBaseCellId.get(cell.baseCellId));
-			if (!built.ok) {
-				diagnostic(built.reason, built.message);
-				failed = true;
-				break;
-			}
-			faces.push(...built.faces);
-			yield;
-		}
-		if (failed || faces.length === 0) continue;
 		const pitches = cells
 			.map((cell) => Math.sqrt(rectArea(cell.bounds)))
 			.filter((value) => Number.isFinite(value) && value > 0)
@@ -1455,6 +1369,50 @@ function* receiverMeshSupportSteps(
 				worldAreaJacobian: scale,
 			},
 		};
+		const hasSource = (cell: ReceiverCell) => sourceByBaseCellId.has(cell.baseCellId);
+		const countExplicit = (index: SupportIndex) =>
+			plainDataAccountedSteps(supportIndexRetained(index));
+		if (cells.some((cell) => isRegularCell(cell, hasSource(cell)))) {
+			const regular = yield* regularSupportSteps(
+				context,
+				cells,
+				mesh.partitionGeneration,
+				hasSource,
+				(cell) => {
+					const built = supportFacesForCell(cell, sourceByBaseCellId.get(cell.baseCellId));
+					return built.ok ? built.faces : null;
+				},
+			);
+			if (regular) {
+				bindSupportIndexPartition(regular.index, mesh.partitionGeneration);
+				bytes += regular.gridBytes;
+				if (regular.irregular) bytes += yield* countExplicit(regular.irregular);
+				entries.push(
+					Object.freeze({
+						chartKey: first.chartKey,
+						barrierGroup: first.barrierGroup,
+						context,
+						cells,
+						index: regular.index,
+						restriction: regular.restriction,
+					}),
+				);
+				continue;
+			}
+		}
+		const faces: SupportFaceInput[] = [];
+		let failed = false;
+		for (const cell of cells) {
+			const built = supportFacesForCell(cell, sourceByBaseCellId.get(cell.baseCellId));
+			if (!built.ok) {
+				diagnostic(built.reason, built.message);
+				failed = true;
+				break;
+			}
+			faces.push(...built.faces);
+			yield;
+		}
+		if (failed || faces.length === 0) continue;
 		const forestResult = yield* createSupportForestSteps(context, faces);
 		if (!forestResult.ok) {
 			diagnostic(forestResult.reason, forestResult.message);
@@ -1466,20 +1424,23 @@ function* receiverMeshSupportSteps(
 			continue;
 		}
 		bindSupportIndexPartition(indexResult.index, mesh.partitionGeneration);
+		bytes += yield* countExplicit(indexResult.index);
 		entries.push(
 			Object.freeze({
 				chartKey: first.chartKey,
 				barrierGroup: first.barrierGroup,
-				forest: forestResult.forest,
+				context: forestResult.forest.context,
+				cells,
 				index: indexResult.index,
+				restriction: () => explicitRestriction(indexResult.index),
 			}),
 		);
 	}
 	const registration: ReceiverMeshSupportRegistration = Object.freeze({
 		entries: Object.freeze(entries),
-		forests: Object.freeze(entries.map((entry) => entry.forest)),
 		indexes: Object.freeze(entries.map((entry) => entry.index)),
 		diagnostics: Object.freeze(diagnostics),
+		bytes,
 	});
 	REGISTERED_MESH_SUPPORT.set(mesh, registration);
 }
@@ -1688,17 +1649,19 @@ export function createReceiverMesh(input: ReceiverMeshBuildInput): ReceiverMeshB
 			reason: 'empty-mesh',
 			message: 'No supported positive-area receiver cells remain after coverage reconciliation.',
 		};
-	const mesh = buildMeshFromCells(
-		baseCells,
-		{
-			partitionGeneration: input.partitionGeneration,
-			coverageRevision: input.coverageRevision,
-			contactRevision: input.contactRevision,
-			excludedLeafIds: Object.freeze(excludedLeafIds.sort()),
-			provedSeamMap: seamCheck.map,
-			sourceByBaseCellId,
-		},
-		0,
+	const mesh = drainSteps(
+		meshFromCellsSteps(
+			baseCells,
+			{
+				partitionGeneration: input.partitionGeneration,
+				coverageRevision: input.coverageRevision,
+				contactRevision: input.contactRevision,
+				excludedLeafIds: Object.freeze(excludedLeafIds.sort()),
+				provedSeamMap: seamCheck.map,
+				sourceByBaseCellId,
+			},
+			0,
+		),
 	);
 	return { ok: true, mesh, warnings: Object.freeze(warnings) };
 }
@@ -1709,360 +1672,6 @@ function cancelledMeshBuild(): ReceiverMeshBuildResult {
 		reason: 'cancelled',
 		message: 'Cooperative receiver mesh build cancelled.',
 	};
-}
-
-async function buildMeshFromCellsCooperative(
-	baseCells: readonly ReceiverCell[],
-	meta: {
-		readonly partitionGeneration: string;
-		readonly coverageRevision: string;
-		readonly contactRevision: string;
-		readonly excludedLeafIds: readonly string[];
-		readonly provedSeamMap: ReadonlyMap<string, ReceiverSeamProof>;
-		readonly sourceByBaseCellId: ReadonlyMap<string, CoverageSource>;
-	},
-	areaErrorBase: number,
-	clock: SliceClock,
-	shouldStop?: () => boolean,
-): Promise<ReceiverMesh | null> {
-	const points = new PointPool();
-	for (let i = 0; i < baseCells.length; i++) {
-		if (i > 0 && i % 256 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		const cell = baseCells[i]!;
-		const polygon = cell.polygon;
-		if (Object.isFrozen(polygon)) {
-			for (const point of polygon) points.register(point);
-		} else {
-			const mutablePolygon = polygon as Point2[];
-			for (let index = 0; index < mutablePolygon.length; index++) {
-				const point = mutablePolygon[index]!;
-				mutablePolygon[index] = points.intern(point[0], point[1]);
-			}
-		}
-	}
-	if (!(await clock.checkpoint(shouldStop))) return null;
-	const cellsById = new Map<string, ReceiverCell>();
-	for (let i = 0; i < baseCells.length; i++) {
-		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		const cell = baseCells[i]!;
-		cellsById.set(cell.cellId, cell);
-	}
-	const leafCells = baseCells
-		.filter((cell) => cell.isLeaf)
-		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
-	const byChart = new Map<string, ReceiverCell[]>();
-	for (let i = 0; i < leafCells.length; i++) {
-		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		const cell = leafCells[i]!;
-		const group = byChart.get(cell.chartKey) ?? [];
-		group.push(cell);
-		byChart.set(cell.chartKey, group);
-	}
-	interface RawLink {
-		readonly a: ReceiverCell;
-		readonly b: ReceiverCell;
-		readonly fragments: BoundaryFragment[];
-		readonly acrossProvedSeam: boolean;
-	}
-	const rawLinks = new Map<string, RawLink>();
-	const pairKey = (a: string, b: string): string =>
-		a <= b ? encodeCanonicalTuple(['g4-face', a, b]) : encodeCanonicalTuple(['g4-face', b, a]);
-	const addLinkIfShared = (a: ReceiverCell, b: ReceiverCell, acrossProvedSeam: boolean): void => {
-		if (a.cellId === b.cellId) return;
-		const key = pairKey(a.cellId, b.cellId);
-		if (rawLinks.has(key)) return;
-		if (acrossProvedSeam) {
-			const scaleTolerance = 1e-9 * Math.max(1, a.chartAreaScaleM2, b.chartAreaScaleM2);
-			if (Math.abs(a.chartAreaScaleM2 - b.chartAreaScaleM2) > scaleTolerance) return;
-			if (
-				intersectPolygonsArea(a.polygon, b.polygon) *
-					Math.max(a.chartAreaScaleM2, b.chartAreaScaleM2) >
-				1e-10
-			)
-				return;
-		}
-		const fragments = sharedBoundaryFragments(a.polygon, b.polygon);
-		if (fragments.length === 0) return;
-		const totalChart = fragments.reduce((sum, fragment) => sum + fragment.lengthChart, 0);
-		if (!(totalChart > 1e-10)) return;
-		rawLinks.set(key, { a, b, fragments, acrossProvedSeam });
-	};
-	let outerPairs = 0;
-	for (const [, group] of byChart) {
-		const sorted = [...group].sort(
-			(a, b) => a.bounds.uMin - b.bounds.uMin || (a.cellId < b.cellId ? -1 : 1),
-		);
-		for (let i = 0; i < sorted.length; i++) {
-			outerPairs += 1;
-			if ((outerPairs % 16 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
-				return null;
-			const a = sorted[i]!;
-			for (let j = i + 1; j < sorted.length; j++) {
-				if (j - i > 0 && (j - i) % 512 === 0 && clock.shouldYield()) {
-					if (!(await clock.checkpoint(shouldStop))) return null;
-				}
-				const b = sorted[j]!;
-				if (b.bounds.uMin > a.bounds.uMax + 1e-9) break;
-				if (a.barrierGroup !== b.barrierGroup) continue;
-				if (a.occurrencePath !== b.occurrencePath) continue;
-				if (a.side !== b.side || a.component !== b.component) continue;
-				if (a.domainKey !== b.domainKey) continue;
-				const vOverlap =
-					Math.min(a.bounds.vMax, b.bounds.vMax) - Math.max(a.bounds.vMin, b.bounds.vMin);
-				const vGap =
-					Math.max(a.bounds.vMin, b.bounds.vMin) - Math.min(a.bounds.vMax, b.bounds.vMax);
-				if (vOverlap <= 1e-10 && vGap > 1e-9) continue;
-				addLinkIfShared(a, b, false);
-			}
-		}
-	}
-	for (const proof of meta.provedSeamMap.values()) {
-		const groupA = byChart.get(proof.chartKeyA) ?? [];
-		const groupB = byChart.get(proof.chartKeyB) ?? [];
-		for (let i = 0; i < groupA.length; i++) {
-			if (i > 0 && (i % 64 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
-				return null;
-			const a = groupA[i]!;
-			for (const b of groupB) {
-				if (a.domainKey !== b.domainKey) continue;
-				if (a.occurrencePath !== b.occurrencePath) continue;
-				if (a.side !== b.side || a.component !== b.component) continue;
-				if (a.barrierGroup !== b.barrierGroup) continue;
-				addLinkIfShared(a, b, true);
-			}
-		}
-	}
-	const faceLinks: ReceiverFaceLink[] = new Array(rawLinks.size);
-	let faceLinkIndex = 0;
-	const adjacency = new Map<string, Set<string>>();
-	const sharedChartLengthByCell = new Map<string, number>();
-	for (const link of rawLinks.values()) {
-		if (
-			faceLinkIndex > 0 &&
-			(faceLinkIndex % 64 === 0 || clock.shouldYield()) &&
-			!(await clock.checkpoint(shouldStop))
-		)
-			return null;
-		const [a, b] = link.a.cellId <= link.b.cellId ? [link.a, link.b] : [link.b, link.a];
-		const scaleA = Math.sqrt(a.chartAreaScaleM2);
-		const scaleB = Math.sqrt(b.chartAreaScaleM2);
-		const averageScale = (scaleA + scaleB) / 2;
-		const builtFragments: ReceiverFaceFragment[] = [];
-		let sharedEdgeLengthM = 0;
-		let centerToFaceA = Number.POSITIVE_INFINITY;
-		let centerToFaceB = Number.POSITIVE_INFINITY;
-		for (const fragment of link.fragments) {
-			const lengthM = fragment.lengthChart * averageScale;
-			sharedEdgeLengthM += lengthM;
-			centerToFaceA = Math.min(
-				centerToFaceA,
-				distancePointToSegment(a.centroidChart, fragment.startChart, fragment.endChart) * scaleA,
-			);
-			centerToFaceB = Math.min(
-				centerToFaceB,
-				distancePointToSegment(b.centroidChart, fragment.startChart, fragment.endChart) * scaleB,
-			);
-			builtFragments.push({
-				lengthM,
-				startChart: points.intern(fragment.startChart[0], fragment.startChart[1]),
-				endChart: points.intern(fragment.endChart[0], fragment.endChart[1]),
-				midpointChart: points.intern(fragment.midpointChart[0], fragment.midpointChart[1]),
-			});
-		}
-		const fragments: readonly ReceiverFaceFragment[] =
-			builtFragments.length === 1 ? [builtFragments[0]!] : builtFragments;
-		if (!Number.isFinite(centerToFaceA)) centerToFaceA = 0;
-		if (!Number.isFinite(centerToFaceB)) centerToFaceB = 0;
-		const centroidDistanceChart = Math.hypot(
-			a.centroidChart[0] - b.centroidChart[0],
-			a.centroidChart[1] - b.centroidChart[1],
-		);
-		const centroidDistanceM = centroidDistanceChart * averageScale;
-		const linkId = encodeCanonicalTuple(['g4-face-link/v1', a.cellId, b.cellId]);
-		faceLinks[faceLinkIndex++] = {
-			linkId,
-			cellA: a.cellId,
-			cellB: b.cellId,
-			sharedEdgeLengthM,
-			centerToFaceA,
-			centerToFaceB,
-			centroidDistanceM,
-			fragments,
-			acrossProvedSeam: link.acrossProvedSeam,
-		};
-		const setA = adjacency.get(a.cellId) ?? new Set<string>();
-		setA.add(b.cellId);
-		adjacency.set(a.cellId, setA);
-		const setB = adjacency.get(b.cellId) ?? new Set<string>();
-		setB.add(a.cellId);
-		adjacency.set(b.cellId, setB);
-		const fragLength = link.fragments.reduce((sum, fragment) => sum + fragment.lengthChart, 0);
-		sharedChartLengthByCell.set(
-			a.cellId,
-			(sharedChartLengthByCell.get(a.cellId) ?? 0) + fragLength,
-		);
-		sharedChartLengthByCell.set(
-			b.cellId,
-			(sharedChartLengthByCell.get(b.cellId) ?? 0) + fragLength,
-		);
-	}
-	if (!(await clock.checkpoint(shouldStop))) return null;
-	faceLinks.sort((a, b) => (a.linkId < b.linkId ? -1 : a.linkId > b.linkId ? 1 : 0));
-	if (!(await clock.checkpoint(shouldStop))) return null;
-	const unionFind = new Map<string, string>();
-	const find = (id: string): string => {
-		let root = id;
-		while (unionFind.get(root) !== root) root = unionFind.get(root)!;
-		let current = id;
-		while (unionFind.get(current) !== root) {
-			const next = unionFind.get(current)!;
-			unionFind.set(current, root);
-			current = next;
-		}
-		return root;
-	};
-	for (let i = 0; i < leafCells.length; i++) {
-		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		unionFind.set(leafCells[i]!.cellId, leafCells[i]!.cellId);
-	}
-	for (let i = 0; i < faceLinks.length; i++) {
-		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		const link = faceLinks[i]!;
-		const ra = find(link.cellA);
-		const rb = find(link.cellB);
-		if (ra !== rb) {
-			const chosen = ra <= rb ? ra : rb;
-			unionFind.set(ra, chosen);
-			unionFind.set(rb, chosen);
-		}
-	}
-	const componentCells = new Map<string, ReceiverCell[]>();
-	for (let i = 0; i < leafCells.length; i++) {
-		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		const cell = leafCells[i]!;
-		const root = find(cell.cellId);
-		const list = componentCells.get(root) ?? [];
-		list.push(cell);
-		componentCells.set(root, list);
-	}
-	const componentIdByCell = new Map<string, string>();
-	const components: ReceiverComponent[] = [];
-	let compIdx = 0;
-	for (const [, list] of componentCells) {
-		if (compIdx > 0 && compIdx % 256 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		compIdx += 1;
-		const ids = list.map((cell) => cell.cellId).sort();
-		const componentId = encodeCanonicalTuple(['g4-receiver-component/v1', ids[0]!]);
-		const chartKeys = [...new Set(list.map((cell) => cell.chartKey))].sort();
-		const totalCoveredAreaM2 = list.reduce((sum, cell) => sum + cell.coveredAreaM2, 0);
-		for (const cell of list) componentIdByCell.set(cell.cellId, componentId);
-		components.push({
-			componentId,
-			cellIds: Object.freeze(ids),
-			chartKeys: Object.freeze(chartKeys),
-			totalCoveredAreaM2,
-		});
-	}
-	components.sort((a, b) => (a.componentId < b.componentId ? -1 : 1));
-	const boundaryByCell = new Map<string, boolean>();
-	for (let i = 0; i < leafCells.length; i++) {
-		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		const cell = leafCells[i]!;
-		const perimeter = polygonPerimeter(cell.polygon);
-		const shared = sharedChartLengthByCell.get(cell.cellId) ?? 0;
-		boundaryByCell.set(cell.cellId, shared < perimeter - 1e-8);
-	}
-	const cells: ReceiverCell[] = new Array(baseCells.length);
-	for (let i = 0; i < baseCells.length; i++) {
-		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		const cell = baseCells[i]!;
-		if (!cell.isLeaf) {
-			cells[i] = cell;
-			continue;
-		}
-		const connectedComponentId = componentIdByCell.get(cell.cellId)!;
-		const boundary = boundaryByCell.get(cell.cellId) ?? true;
-		if (Object.isFrozen(cell)) {
-			cells[i] =
-				cell.connectedComponentId === connectedComponentId && cell.boundary === boundary
-					? cell
-					: { ...cell, connectedComponentId, boundary };
-		} else {
-			const mutable = cell as { connectedComponentId: string; boundary: boolean };
-			mutable.connectedComponentId = connectedComponentId;
-			mutable.boundary = boundary;
-			cells[i] = cell;
-		}
-	}
-	const neighborsRecord: Record<string, readonly string[]> = {};
-	for (let i = 0; i < leafCells.length; i++) {
-		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		const cell = leafCells[i]!;
-		const set = adjacency.get(cell.cellId) ?? new Set<string>();
-		neighborsRecord[cell.cellId] = [...set].sort();
-	}
-	const leaves = cells.filter((cell) => cell.isLeaf);
-	const areaErrorM2 = areaErrorBase + leaves.reduce((sum, cell) => sum + cell.coverageErrorM2, 0);
-	const maxDepth = leaves.reduce((max, cell) => Math.max(max, cell.depth), 0);
-	const draft = {
-		contract: 'g4-receiver-mesh/v1' as const,
-		partitionGeneration: meta.partitionGeneration,
-		coverageRevision: meta.coverageRevision,
-		contactRevision: meta.contactRevision,
-		cells,
-		leafIds: leafCells.map((cell) => cell.cellId),
-		faceLinks,
-		components,
-		neighbors: neighborsRecord,
-		areaErrorM2,
-		excludedLeafIds: meta.excludedLeafIds,
-		maxDepth,
-		leafCount: leafCells.length,
-		estimatedBytes: 0,
-	};
-	if (!(await clock.checkpoint(shouldStop))) return null;
-	const estimatedBytes = await plainDataAccountedBytesCooperative(draft, clock, shouldStop);
-	if (estimatedBytes === null) return null;
-	draft.estimatedBytes = estimatedBytes;
-	if (!(await clock.checkpoint(shouldStop))) return null;
-	// Freeze all nested structures cooperatively so 8,192+ leaf meshes never stall >16 ms.
-	for (let i = 0; i < draft.cells.length; i++) {
-		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
-			return null;
-		if (!Object.isFrozen(draft.cells[i])) freezeOwned(draft.cells[i]);
-	}
-	Object.freeze(draft.cells);
-	Object.freeze(draft.leafIds);
-	for (let i = 0; i < draft.faceLinks.length; i++) {
-		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
-			return null;
-		if (!Object.isFrozen(draft.faceLinks[i])) freezeOwned(draft.faceLinks[i]);
-	}
-	Object.freeze(draft.faceLinks);
-	for (let i = 0; i < draft.components.length; i++) {
-		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
-			return null;
-		if (!Object.isFrozen(draft.components[i])) freezeOwned(draft.components[i]);
-	}
-	Object.freeze(draft.components);
-	const neighborKeys = Object.keys(draft.neighbors);
-	for (let i = 0; i < neighborKeys.length; i++) {
-		if (i > 0 && i % 128 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
-			return null;
-		Object.freeze(draft.neighbors[neighborKeys[i]!]);
-	}
-	Object.freeze(draft.neighbors);
-	Object.freeze(draft.excludedLeafIds);
-	const mesh = Object.freeze(draft) as unknown as ReceiverMesh;
-	if (!(await clock.checkpoint(shouldStop))) return null;
-	const retainedSources = new Map(meta.sourceByBaseCellId);
-	REGISTERED_MESHES.set(mesh, {
-		cells: mesh.cells,
-		cellById: null,
-		sourceByBaseCellId: retainedSources,
-		provedSeams: meta.provedSeamMap,
-	});
-	return mesh;
 }
 
 /**
@@ -2198,22 +1807,24 @@ export async function createReceiverMeshCooperative(
 			reason: 'empty-mesh',
 			message: 'No supported positive-area receiver cells remain after coverage reconciliation.',
 		};
-	const mesh = await buildMeshFromCellsCooperative(
-		baseCells,
-		{
-			partitionGeneration: input.partitionGeneration,
-			coverageRevision: input.coverageRevision,
-			contactRevision: input.contactRevision,
-			excludedLeafIds: Object.freeze(excludedLeafIds.sort()),
-			provedSeamMap: seamCheck.map,
-			sourceByBaseCellId,
-		},
-		0,
+	const built = await runCooperativeSteps(
+		meshFromCellsSteps(
+			baseCells,
+			{
+				partitionGeneration: input.partitionGeneration,
+				coverageRevision: input.coverageRevision,
+				contactRevision: input.contactRevision,
+				excludedLeafIds: Object.freeze(excludedLeafIds.sort()),
+				provedSeamMap: seamCheck.map,
+				sourceByBaseCellId,
+			},
+			0,
+		),
 		clock,
 		shouldStop,
 	);
-	if (!mesh) return cancelledMeshBuild();
-	return { ok: true, mesh, warnings: Object.freeze(warnings) };
+	if (!built) return cancelledMeshBuild();
+	return { ok: true, mesh: built.value, warnings: Object.freeze(warnings) };
 }
 
 export function createReceiverMeshFromDomain(
@@ -2350,7 +1961,7 @@ function refinedPartitionGeneration(parent: string, splitIds: readonly string[])
 
 type RefinedMeshBuild = {
 	readonly cells: readonly ReceiverCell[];
-	readonly meta: Parameters<typeof buildMeshFromCells>[1];
+	readonly meta: MeshBuildMeta;
 	readonly areaErrorM2: number;
 	readonly finish: (mesh: ReceiverMesh) => ReceiverRefineResult;
 };
@@ -2362,7 +1973,9 @@ export function refineReceiverMesh(
 ): ReceiverRefineResult {
 	const planned = drainSteps(refineReceiverMeshSteps(mesh, requests, options));
 	if ('ok' in planned) return planned;
-	return planned.finish(buildMeshFromCells(planned.cells, planned.meta, planned.areaErrorM2));
+	return planned.finish(
+		drainSteps(meshFromCellsSteps(planned.cells, planned.meta, planned.areaErrorM2)),
+	);
 }
 
 /** The same refinement on the slice clock; `null` when cancelled. */
@@ -2380,14 +1993,13 @@ export async function refineReceiverMeshCooperative(
 	);
 	if (!planned) return null;
 	if ('ok' in planned.value) return planned.value;
-	const built = await buildMeshFromCellsCooperative(
-		planned.value.cells,
-		planned.value.meta,
-		planned.value.areaErrorM2,
+	const { cells, meta, areaErrorM2 } = planned.value;
+	const built = await runCooperativeSteps(
+		meshFromCellsSteps(cells, meta, areaErrorM2),
 		clock,
 		shouldStop,
 	);
-	return built ? planned.value.finish(built) : null;
+	return built ? planned.value.finish(built.value) : null;
 }
 
 function* refineReceiverMeshSteps(
@@ -2407,8 +2019,7 @@ function* refineReceiverMeshSteps(
 	const maxWork = options.maxWork ?? Number.MAX_SAFE_INTEGER;
 	const leaves = new Map<string, ReceiverCell>();
 	for (const cell of mesh.cells) if (cell.isLeaf) leaves.set(cell.cellId, cell);
-	const neighborMap = new Map<string, readonly string[]>();
-	for (const [id, list] of Object.entries(mesh.neighbors)) neighborMap.set(id, list);
+	const neighborsOf = receiverNeighbors(mesh);
 	const splitModeByCell = new Map<string, 'quad' | 'binary-u' | 'binary-v'>();
 	const rejected: { cellId: string; reason: string }[] = [];
 	let plannedWork = 0;
@@ -2438,7 +2049,7 @@ function* refineReceiverMeshSteps(
 			const currentId = queue.shift()!;
 			const current = leaves.get(currentId);
 			if (!current) continue;
-			for (const neighborId of neighborMap.get(currentId) ?? []) {
+			for (const neighborId of neighborsOf(currentId)) {
 				const neighbor = leaves.get(neighborId);
 				if (!neighbor) continue;
 				if (splitModeByCell.has(neighborId) || closure.has(neighborId)) continue;

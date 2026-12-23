@@ -2174,16 +2174,15 @@ export type RestrictionOverlapResult =
 	  };
 
 function intersectConvexPolygons(
-	a: readonly Triangle2[],
+	a: readonly Polygon2[],
 	clipTriangles: readonly Triangle2[],
 ): Polygon2[] {
 	const out: Polygon2[] = [];
 	for (const ta of a) {
-		const polyA: Polygon2 = [ta[0], ta[1], ta[2]];
 		for (const tb of clipTriangles) {
 			const polyB: Polygon2 = [tb[0], tb[1], tb[2]];
-			// Both are convex ccw triangles; clip via chart-geometry convex clip.
-			const clipped = clipConvex(polyA, polyB);
+			// Both are convex; clip via chart-geometry convex clip.
+			const clipped = clipConvex(ta, polyB);
 			if (clipped.length >= 3 && polygonArea(clipped) > 1e-16) out.push(clipped);
 		}
 	}
@@ -2250,7 +2249,7 @@ function clipPolygonByRectLike(subject: Polygon2, clip: Polygon2): Point2[] {
 /** Clearance beyond the clipper's edge tolerance at which a pair cannot overlap. */
 const OVERLAP_BOX_SLACK = 1e-9;
 
-function trianglesBox(triangles: readonly Triangle2[]): ChartBox {
+function trianglesBox(triangles: readonly Polygon2[]): ChartBox {
 	let minU = Number.POSITIVE_INFINITY;
 	let maxU = Number.NEGATIVE_INFINITY;
 	let minV = Number.POSITIVE_INFINITY;
@@ -2269,8 +2268,20 @@ function trianglesBox(triangles: readonly Triangle2[]): ChartBox {
  * Build sparse CSR overlaps using the same clipped intersection stream as the
  * tree, and verify both area margins before any RHS is formed.
  */
+export type RestrictionFragment = {
+	readonly fragmentId: string;
+	readonly isLeaf: boolean;
+	/** Disjoint convex pieces. */
+	readonly triangles: readonly Polygon2[];
+	readonly areaM2: number;
+	readonly uncertainAreaM2: number;
+};
+
 export type RestrictionOverlapInput = {
-	readonly forest: SupportForest;
+	readonly forest: {
+		readonly context: Pick<SupportForestContext, 'frame'>;
+		readonly fragments: readonly RestrictionFragment[];
+	};
 	readonly patches: readonly SupportPatchInput[];
 	readonly excludedFragmentIds?: readonly string[];
 	readonly excludedPatchIds?: readonly string[];

@@ -14,6 +14,7 @@
  * The operator is immutable. Replicate and multi-lane solves share one pooled
  * operator and one PCG workspace, streamed one scope at a time.
  */
+import { receiverFaces } from './receiver-links';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 import { digest128Steps } from './measure-stage';
 import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
@@ -1649,15 +1650,16 @@ export function* ws6NeumannOperatorFromMeshSteps(
 	}
 	const subfaces: Ws6NeumannSubface[] = [];
 	let skewFaceCount = 0;
-	let linked = 0;
-	for (const link of input.mesh.faceLinks) {
-		if (++linked % 256 === 0) yield;
+	const faces = receiverFaces(input.mesh);
+	for (let k = 0; k < faces.count; k++) {
+		if (k % 256 === 255) yield;
+		const link = faces.at(k);
 		const cellA = leafById.get(link.cellA);
 		const cellB = leafById.get(link.cellB);
 		if (!cellA || !cellB)
 			return failureResult(
 				'unknown-face-cell',
-				`WS6 mesh face ${link.linkId} references an unknown or non-leaf cell.`,
+				`WS6 mesh face ${link.cellA}|${link.cellB} references an unknown or non-leaf cell.`,
 			);
 		if (cellA.barrierGroup !== cellB.barrierGroup) continue;
 		for (const fragment of link.fragments) {
@@ -1665,7 +1667,7 @@ export function* ws6NeumannOperatorFromMeshSteps(
 			if (!(Number.isFinite(lengthM) && lengthM > 0))
 				return failureResult(
 					'invalid-subface-length',
-					`WS6 mesh face ${link.linkId} has an invalid fragment length.`,
+					`WS6 mesh face ${link.cellA}|${link.cellB} has an invalid fragment length.`,
 				);
 			const distA = fragmentCentroidDistance(cellA, fragment);
 			const distB = fragmentCentroidDistance(cellB, fragment);
@@ -1678,7 +1680,7 @@ export function* ws6NeumannOperatorFromMeshSteps(
 			)
 				return failureResult(
 					'nonpositive-permeable-weight',
-					`WS6 mesh face ${link.linkId} has a zero or invalid centroid-to-face distance.`,
+					`WS6 mesh face ${link.cellA}|${link.cellB} has a zero or invalid centroid-to-face distance.`,
 				);
 			subfaces.push({
 				cellA: cellA.cellId,
