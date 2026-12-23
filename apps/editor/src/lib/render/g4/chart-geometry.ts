@@ -327,8 +327,101 @@ function convexIntersectionArea(a: Polygon2, b: Polygon2): number {
 	return polygonArea(clipped);
 }
 
+/** Twice the signed area, measured from the first vertex so that distant charts keep precision. */
+function twiceSignedArea(polygon: Polygon2): number {
+	const [u, v] = polygon[0]!;
+	let sum = 0;
+	for (let i = 1; i + 1 < polygon.length; i++) {
+		const b = polygon[i]!;
+		const c = polygon[i + 1]!;
+		sum += (b[0] - u) * (c[1] - v) - (b[1] - v) * (c[0] - u);
+	}
+	return sum;
+}
+
+/** Triangles and convex quads, the shapes nearly every overlap is between. */
+function isSmallConvex(polygon: Polygon2): boolean {
+	const n = polygon.length;
+	if (n === 3) return true;
+	if (n !== 4) return false;
+	let sign = 0;
+	for (let i = 0; i < 4; i++) {
+		const turn = orient(polygon[i]!, polygon[(i + 1) % 4]!, polygon[(i + 2) % 4]!);
+		if (turn === 0) continue;
+		if (sign !== 0 && turn > 0 !== sign > 0) return false;
+		sign = turn;
+	}
+	return sign !== 0;
+}
+
+/** Each clip edge adds at most one vertex to a convex subject. */
+let clipIn = new Float64Array(32);
+let clipOut = new Float64Array(32);
+
+/** `convexIntersectionArea` for two small convex polygons of either winding, without allocating. */
+function smallConvexOverlapArea(subject: Polygon2, clip: Polygon2, clipSign: number): number {
+	let count = subject.length;
+	for (let i = 0; i < count; i++) {
+		clipIn[2 * i] = subject[i]![0];
+		clipIn[2 * i + 1] = subject[i]![1];
+	}
+	for (let e = 0; e < clip.length; e++) {
+		const a = clip[e]!;
+		const b = clip[(e + 1) % clip.length]!;
+		const du = (b[0] - a[0]) * clipSign;
+		const dv = (b[1] - a[1]) * clipSign;
+		let out = 0;
+		let pu = clipIn[2 * count - 2]!;
+		let pv = clipIn[2 * count - 1]!;
+		let dPrevious = du * (pv - a[1]) - dv * (pu - a[0]);
+		for (let i = 0; i < count; i++) {
+			const cu = clipIn[2 * i]!;
+			const cv = clipIn[2 * i + 1]!;
+			const dCurrent = du * (cv - a[1]) - dv * (cu - a[0]);
+			const inside = dCurrent >= -GEOM_EPS;
+			if (inside !== dPrevious >= -GEOM_EPS) {
+				const denom = dPrevious - dCurrent;
+				if (Math.abs(denom) > GEOM_EPS) {
+					const t = dPrevious / denom;
+					clipOut[2 * out] = pu + (cu - pu) * t;
+					clipOut[2 * out + 1] = pv + (cv - pv) * t;
+					out++;
+				}
+			}
+			if (inside) {
+				clipOut[2 * out] = cu;
+				clipOut[2 * out + 1] = cv;
+				out++;
+			}
+			pu = cu;
+			pv = cv;
+			dPrevious = dCurrent;
+		}
+		if (out < 3) return 0;
+		[clipIn, clipOut] = [clipOut, clipIn];
+		count = out;
+	}
+	const u = clipIn[0]!;
+	const v = clipIn[1]!;
+	let twice = 0;
+	for (let i = 1; i + 1 < count; i++)
+		twice +=
+			(clipIn[2 * i]! - u) * (clipIn[2 * i + 3]! - v) -
+			(clipIn[2 * i + 1]! - v) * (clipIn[2 * i + 2]! - u);
+	return Math.abs(twice) / 2;
+}
+
 /** Exact area of two simple polygons (concave subject and clip allowed). */
 export function intersectPolygonsArea(a: Polygon2, b: Polygon2): number {
+	if (isSmallConvex(a) && isSmallConvex(b)) {
+		const twiceA = twiceSignedArea(a);
+		const twiceB = twiceSignedArea(b);
+		const least = Math.min(Math.abs(twiceA), Math.abs(twiceB)) / 2;
+		if (Number.isFinite(twiceA) && Number.isFinite(twiceB)) {
+			if (least <= GEOM_EPS) return 0;
+			return Math.min(smallConvexOverlapArea(a, b, twiceB < 0 ? -1 : 1), least);
+		}
+	}
 	const areaA = polygonArea(a);
 	const areaB = polygonArea(b);
 	if (areaA <= GEOM_EPS || areaB <= GEOM_EPS) return 0;
