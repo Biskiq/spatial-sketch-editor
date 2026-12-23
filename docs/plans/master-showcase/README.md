@@ -33,7 +33,7 @@ Start with [the first finished pair](first.md#the-first-picture), [execution and
 | Question | Owning design |
 | --- | --- |
 | What does the house look and feel like? | [Definitive art direction](art-direction.md) · [Curated visual library](references/README.md) · [Material book](materials.md) |
-| How does a creator do it? | [Stage, controls and three wireframes](instruments.md) · [Adoption and Observatory](product.md) · [Shared operations and correspondence](foundations.md) · [Composition and transfer](creation.md) |
+| How does a creator do it? | [Stage, controls and three wireframes](instruments.md) · [Adoption and Observatory](product.md) · [Shared operations and correspondence](foundations.md) · [Composition and transfer](creation.md) · [Design master and milestone handoff](../../design-system/design-master/HANDOFF.md), not yet folded into the milestones |
 | What is built and fitted? | [Construction](construction.md) · [Landscape and moving parts](site.md) · [Objects, rights and Factory](assets.md) · [Material book](materials.md) |
 | What moves and what light can survive? | [Time, rain, water and growth](dynamics.md) · [Optical ownership](transport.md) · [Graphics and photography](graphics.md) · [What survives an edit](editing.md) |
 | How does a visitor act, listen and return? | [Experience and conditional paths](experience.md) · [Sound](sound.md) · [Private edition](delivery.md) |

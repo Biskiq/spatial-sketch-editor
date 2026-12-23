@@ -12,7 +12,8 @@ Biskiq is a spatial creative instrument: **playful precision, artistic warmth, t
 4. [Panels and arrangements](./panels.md) and [Surface / optics compositions](./instruments.html) — workspace defaults, recovery and anticipated instrument depth.
 5. Choose a discipline: [World](./disciplines/world.md) · [Light & Atmosphere](./disciplines/light-atmosphere.md) · [Appearance](./disciplines/appearance.md) · [Experience](./disciplines/experience.md) · [Object Studio](./disciplines/object-studio.md). Object Studio now has a specialist proposal: the [Studio design authority](./studio/README.md) and its [interactive specimen](./studio/index.html), submitted for owner approval.
 6. [Observatory · celestial instrument](./observatory/README.md) — try the [Horizon Clock and sky compass](./observatory/index.html) and review the [design handoff](./observatory/HANDOFF.md). Owner-accepted on 16 December 2026 as the intended production design for geographic Worlds; production implementation requires separate execution authorization. The personal sky and location Library extension is deferred pending separate authorization. [#361](https://github.com/Biskiq/spatial-sketch-editor/issues/361)
-7. [Retained research and donors](../../prototypes/README.md) — older specimens and executable technical research; none sets the new visual target.
+7. [Design master](./design-master/README.md) — the owner-reviewed sheets for the next shell, colours, Experience and Plan, with a [handoff for milestone planning](./design-master/HANDOFF.md) that says item by item what is locked, open or still to design. It leads the pages above on feel, shell, keys and layout; it authorizes no implementation.
+8. [Retained research and donors](../../prototypes/README.md) — older specimens and executable technical research; none sets the new visual target.
 
 ```sh
 python3 -m http.server 8861 --bind 127.0.0.1 --directory docs/design-system
