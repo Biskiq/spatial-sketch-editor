@@ -717,6 +717,7 @@ describe('G3 stage lifecycle, refused fallback & non-geographic withholding', ()
 				height: 32,
 				spp: 1,
 				radiance: new Float32Array(48 * 32 * 4).fill(1),
+				guides: new Float32Array(0),
 				owned: 48 * 32,
 				unresolved: 0,
 				final: true,

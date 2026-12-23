@@ -331,6 +331,7 @@ describe('Refused GPU overlay generation does not retry-loop', () => {
 				height: size[1],
 				spp: 1,
 				radiance: new Float32Array(size[0] * size[1] * 4).fill(0.5),
+				guides: new Float32Array(0),
 				owned: size[0] * size[1],
 				unresolved: 0,
 				final: true,

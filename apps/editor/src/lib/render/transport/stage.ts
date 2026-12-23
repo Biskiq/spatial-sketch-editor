@@ -46,7 +46,8 @@ import {
 } from '../g4/publication-binding';
 import type { CausticAnyPublication, CausticSurface } from '../g4/publication';
 import type { TraceJob, TraceOutcome, TracePass } from './host';
-import { createTileOverlay, type TileOverlayDraw } from './overlay';
+import type { DisplayDenoiser, DisplayDenoiserStatus } from './display-denoiser';
+import { createTileOverlay, overlayBytes, type TileOverlayDraw } from './overlay';
 import {
 	createTransportShadingMemo,
 	type TransportShading,
@@ -106,6 +107,8 @@ export type G3StageOptions = {
 	};
 	/** Shared with the caustic controller so one shading table serves both. */
 	readonly shadingMemo?: TransportShadingMemo;
+	/** Cleans each pass for the screen; the stage owns it from here on. */
+	readonly denoiser?: DisplayDenoiser;
 	/** WS2 · caustic request observed for this frame (once per frame, before draw). */
 	readonly onCaustic?: (request: CausticStageRequest | null) => void;
 };
@@ -121,7 +124,7 @@ export type G3StageStats = {
 	lastReason: string | null;
 	withheldReason: string | null;
 	refusedSolids: readonly string[];
-	last: Omit<TracePass, 'radiance'> | null;
+	last: Omit<TracePass, 'radiance' | 'guides'> | null;
 	textureBytes: number;
 	/** Epoch of the overlay currently shown, or null. */
 	shownEpoch: string | null;
@@ -134,6 +137,8 @@ export type G3StageStats = {
 	lastWrongCurrentEpoch: string | null;
 	/** Present only when the stage was created with an opt-in caustic binding. */
 	caustic?: CausticBindingStatus;
+	/** Present only when the stage was given a display denoiser. */
+	denoiser?: DisplayDenoiserStatus;
 	/** Shared transport shading memo accounting (WS3 evidence). */
 	shadingMemo?: TransportShadingMemoStats;
 };
@@ -443,6 +448,7 @@ export function createG3Stage(options: G3StageOptions) {
 		job.live = false;
 		job.controller.abort('superseded');
 		job = null;
+		options.denoiser?.rest();
 	}
 
 	function attach(scene: Scene) {
@@ -474,7 +480,7 @@ export function createG3Stage(options: G3StageOptions) {
 		const current = job;
 		stats.requested++;
 		const traceJob = buildTraceJob(key, settled, camera, size, shading, causticTrace);
-		const accept = (outcome: TraceOutcome) => {
+		const accept = (outcome: TraceOutcome, clean: object | null) => {
 			if (disposed || !current.live || !options.scene() || outcome.status !== 'pass') return;
 			if (!sameEpoch(outcome.epoch, options.client.epoch())) return;
 			const expectedCaustic = activeCaustic?.version ?? '';
@@ -483,7 +489,7 @@ export function createG3Stage(options: G3StageOptions) {
 			// overlay bytes; an ordinary fallback tile after invalid/withheld publishes
 			// without a caustic lease.
 			if (caustic && activeCaustic) {
-				const expectedGpuBytes = outcome.pass.width * outcome.pass.height * 8;
+				const expectedGpuBytes = overlayBytes(outcome.pass, clean !== null);
 				if (!caustic.admitOverlayBytes(expectedGpuBytes)) {
 					tile.clear();
 					overlay.visible = false;
@@ -493,7 +499,7 @@ export function createG3Stage(options: G3StageOptions) {
 					return;
 				}
 			}
-			tile.install(outcome.pass, epochKey(outcome.epoch));
+			tile.install(outcome.pass, epochKey(outcome.epoch), clean);
 			stats.textureBytes = tile.bytes();
 			if (caustic && activeCaustic && !caustic.reportOverlayBytes(tile.bytes())) {
 				tile.clear();
@@ -515,18 +521,29 @@ export function createG3Stage(options: G3StageOptions) {
 			stats.shown = true;
 			stats.shownEpoch = epochKey(outcome.epoch);
 			stats.published++;
-			const { radiance: _r, ...rest } = outcome.pass;
+			const { radiance: _r, guides: _g, ...rest } = outcome.pass;
 			stats.last = rest;
 			options.onPass?.(outcome.pass, outcome.epoch);
 			options.invalidate();
 		};
-		void options.client.trace(traceJob, accept, controller.signal).then((outcome) => {
+		const { denoiser } = options;
+		const onPass = (outcome: TraceOutcome) => {
+			if (!denoiser || outcome.status !== 'pass') accept(outcome, null);
+			else void denoiser.clean(outcome.pass).then((clean) => accept(outcome, clean));
+		};
+		void options.client.trace(traceJob, onPass, controller.signal).then(async (outcome) => {
+			// The job stays the running one until its last pass is clean: a new view stops both.
+			const clean =
+				denoiser && current.live && outcome.status === 'pass'
+					? await denoiser.clean(outcome.pass)
+					: null;
 			if (job === current) job = null;
 			if (outcome.status === 'pass') {
 				if (!current.live) return;
 				endedFor = inputs;
-				accept(outcome);
+				accept(outcome, clean);
 				if (stats.last?.final) stats.finals++;
+				denoiser?.rest();
 				return;
 			}
 			stats.lastReason = outcome.reason;
@@ -646,6 +663,7 @@ export function createG3Stage(options: G3StageOptions) {
 				...stats,
 				refusedSolids: [...stats.refusedSolids],
 				shadingMemo: shadingMemo.stats(),
+				...(options.denoiser ? { denoiser: options.denoiser.status() } : {}),
 			};
 			return caustic ? { ...base, caustic: caustic.status() } : base;
 		},
@@ -666,6 +684,7 @@ export function createG3Stage(options: G3StageOptions) {
 			attachedTo = null;
 			caustic?.release();
 			tile.dispose();
+			options.denoiser?.dispose();
 			stats.textureBytes = 0;
 		},
 	};

@@ -394,6 +394,7 @@ describe('Stage 3c stage binding lifecycle', () => {
 				height: 24,
 				spp: 1,
 				radiance: new Float32Array(32 * 24 * 4).fill(0.5),
+				guides: new Float32Array(0),
 				owned: 32 * 24,
 				unresolved: 0,
 				final: true,

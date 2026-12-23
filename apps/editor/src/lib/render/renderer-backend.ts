@@ -204,6 +204,12 @@ async function requestAdapterLimits(renderer: WebGPURenderer): Promise<void> {
 	}
 }
 
+/** The device of an initialized WebGPU renderer, for compute work that shares its textures. */
+export function webgpuDevice(renderer: WebGPURenderer): object | null {
+	const backend = asThree(renderer).backend as { isWebGPUBackend?: boolean; device?: object };
+	return backend.isWebGPUBackend === true ? (backend.device ?? null) : null;
+}
+
 /** The largest 2D texture side the initialized device admits. */
 export function maxTextureSide(renderer: WebGPURenderer): number {
 	const backend = asThree(renderer).backend as unknown as {

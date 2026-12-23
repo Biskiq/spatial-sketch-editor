@@ -11,11 +11,13 @@ import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/u
 import { useTask, useThrelte } from '@threlte/core';
 import { onDestroy } from 'svelte';
 import { Vector2, type Object3D } from 'three';
+import { webgpuDevice } from '../renderer-backend';
 import { tryUseCanvasRendererState } from '../renderer-context';
 import type { D1Settled } from '../skylight/bounce-d1';
 import type { Epoch } from '../optics/types';
 import type { TracePass } from './host';
 import type { CausticStageRequest, CausticStageSource } from '../g4/publication-binding';
+import { createDisplayDenoiser } from './display-denoiser';
 import { createG3Stage, type G3LightInputs, type TraceClient } from './stage';
 import { nonGeoRouteAvailable, resolveNonGeoLighting } from './non-geo-lighting';
 import type { TransportShadingMemo } from './shading';
@@ -75,6 +77,11 @@ export function provideG3Stage(
 		withheld,
 		...(shadingMemo ? { shadingMemo } : {}),
 		renderer: () => rendererState?.renderer ?? null,
+		denoiser: createDisplayDenoiser({
+			device: () => (rendererState?.renderer ? webgpuDevice(rendererState.renderer) : null),
+			capacity: () => rendererState?.opticalCapacity ?? null,
+			owner: `display-denoiser:${caustic?.surface ?? 'stage'}`,
+		}),
 		size: () => {
 			const renderer = rendererState?.renderer;
 			if (!renderer) return null;

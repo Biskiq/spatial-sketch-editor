@@ -15,7 +15,8 @@
  * buffers. A new install, a cancel, or a superseding job stops the run at the
  * next chunk; nothing published by a stopped run is ever reused.
  */
-import { createBounceFilter } from './bounce-filter';
+import { createBounceFilter, type EyeBounce } from './bounce-filter';
+import { createGuideImages } from './guide-images';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
 import { flatSheets } from '../optics/flat-sheet';
 import type { OpticalScene } from '../optics/scene';
@@ -146,6 +147,8 @@ export type TracePass = {
 	spp: number;
 	/** Linear RGB radiance and ownership (alpha 1 owned, 0 raster) per pixel. */
 	radiance: Float32Array;
+	/** Colour and normal of what each pixel sees (`guide-images.ts`), for display only. */
+	guides: Float32Array;
 	/** Owned pixel count. */
 	owned: number;
 	/** Centre rays V1 could not resolve (left to the raster). */
@@ -561,6 +564,7 @@ export function createTraceHost(
 				const g4Unqualified = g4Enabled ? new Uint8Array(width * height) : null;
 				const g4Bounce = g4Enabled ? createBounceFilter(width, height, 2) : null;
 				const bounce = createBounceFilter(width, height, 1);
+				const guides = createGuideImages(width, height, shading);
 				const g4Labels = new Set<string>();
 				let g4MaxSampleAdditiveError = 0;
 				const G4_PROVISIONAL = 1;
@@ -602,6 +606,7 @@ export function createTraceHost(
 							);
 							// The pixel's own rotation of its wavelength sequence.
 							const rotation = sampler(seed, pixel, WAVELENGTH_STREAM).next();
+							let eyeBounce: EyeBounce | null = null;
 							const sample = tracePathSample(
 								ctx,
 								{ origin, direction, stack, stratum: s, rotation },
@@ -643,6 +648,7 @@ export function createTraceHost(
 									diagnosticOptIn: job.caustic.allowProvisional === true,
 									spectralFirst: job.caustic.spectralFirst === true,
 								});
+								eyeBounce = eyeSample?.bounce ?? null;
 								// A refused eye path adds no light, so it has none to share.
 								if (g4Bounce && eyeSample?.bounce && composed.fallback === 'none')
 									g4Bounce.add(pixel, eyeSample.bounce, bouncedLight(eyeSample));
@@ -679,6 +685,7 @@ export function createTraceHost(
 							// on leaves the ordinary light of all others as it was.
 							if (sample.bounce)
 								bounce.add(pixel, sample.bounce, sample.bouncedLight, g4Only.has(pixel) ? 1 : 0);
+							guides.add(pixel, sample.bounce ?? eyeBounce);
 							const v = sample.radiance;
 							sum[pixel * 3] += v[0];
 							sum[pixel * 3 + 1] += v[1];
@@ -955,6 +962,7 @@ export function createTraceHost(
 							height,
 							spp: done,
 							radiance,
+							guides: guides.read(validCount),
 							owned: validOwned,
 							unresolved: unresolved + withheldPixels,
 							final: target === final,
@@ -969,6 +977,7 @@ export function createTraceHost(
 								radiance.byteLength +
 								lights.bytes +
 								bounce.bytes +
+								guides.bytes +
 								(aim?.ordinary.bytes ?? 0) +
 								(solvedCaustic?.bytes ?? 0) +
 								g4Bytes,
