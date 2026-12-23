@@ -12,7 +12,7 @@ import { toLocal } from '../transport/context';
 import { encodeCanonicalTuple } from './contract';
 import type { BoundIncidentDeposit } from './incident-history';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
-import { plainDataAccountedBytes, type ReceiverMesh } from './receiver-coverage';
+import { leafPatchKeyOf, plainDataAccountedBytes, type ReceiverMesh } from './receiver-coverage';
 import {
 	classifyProductionReceiverFamily,
 	productionReceiverDescriptor,
@@ -229,10 +229,14 @@ export function* createProductionUCollectorSteps(
 	for (const cell of input.mesh.cells) {
 		if (++looked % LEAF_STEP === 0) yield;
 		if (!cell.isLeaf) continue;
-		const materialId = materialByPatchKey.get(input.leafPatchKeys[cell.cellId] ?? '');
-		const shading =
-			materialId === undefined ? undefined : input.shadingByMaterialId.get(materialId);
-		if (materialId === undefined || !shading) continue;
+		const materialId = materialByPatchKey.get(leafPatchKeyOf(input.leafPatchKeys, cell) ?? '');
+		// A leaf nobody can name a material for would refuse every path that reaches it.
+		if (materialId === undefined) {
+			withheldLeafCount += 1;
+			continue;
+		}
+		const shading = input.shadingByMaterialId.get(materialId);
+		if (!shading) continue;
 		let family = familyByMaterial.get(materialId);
 		if (family === undefined) {
 			family = classifyProductionReceiverFamily(shading);

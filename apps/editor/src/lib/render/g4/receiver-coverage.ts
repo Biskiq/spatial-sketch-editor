@@ -149,6 +149,17 @@ export type ReceiverCell = {
 	readonly boundary: boolean;
 };
 
+/**
+ * The D1 patch a leaf tiles. Keys are recorded for the leaves the geometry was built with;
+ * a leaf split later tiles the patch of the leaf it came from.
+ */
+export function leafPatchKeyOf(
+	keys: Readonly<Record<string, string>>,
+	leaf: Pick<ReceiverCell, 'cellId' | 'baseCellId'>,
+): string | undefined {
+	return keys[leaf.cellId] ?? keys[leaf.baseCellId];
+}
+
 export type ReceiverFaceFragment = {
 	readonly lengthM: number;
 	readonly startChart: Point2;

@@ -13,6 +13,7 @@ import { encodeCanonicalTuple } from './contract';
 import type { Point2 } from './chart-geometry';
 import type { SliceClock } from '../optics/cooperative';
 import {
+	leafPatchKeyOf,
 	refineReceiverMesh,
 	refineReceiverMeshCooperative,
 	type ReceiverCell,
@@ -671,7 +672,7 @@ export function* ws6ValidationRegionVarianceSteps(
 	const patchByLeaf = new Map<string, string>();
 	if (input.leafPatchKeys) {
 		for (const leaf of leaves) {
-			const patchKey = input.leafPatchKeys[leaf.cellId] ?? input.leafPatchKeys[leaf.baseCellId];
+			const patchKey = leafPatchKeyOf(input.leafPatchKeys, leaf);
 			if (typeof patchKey === 'string' && patchKey.length > 0)
 				patchByLeaf.set(leaf.cellId, patchKey);
 		}

@@ -311,6 +311,25 @@ describe('WS8 compact U table', () => {
 		expect(collector.bytes).toBe(0);
 	});
 
+	it('keeps a leaf that was split after the geometry was built, and counts one nobody can name', () => {
+		const { input } = scene(PLAIN, 'front');
+		const split = (cellId: string, baseCellId: string) => ({
+			cellId,
+			baseCellId,
+			isLeaf: true,
+			side: 'front',
+			coveredAreaM2: AREA / 4,
+		});
+		const cells = [
+			...input.mesh.cells.map((cell) => ({ ...cell, isLeaf: cell.cellId !== 'lit' })),
+			...['a', 'b', 'c', 'd'].map((name) => split(`lit/${name}`, 'lit')),
+			split('stray', 'unknown'),
+		];
+		const { collector, outcome } = build({ ...input, mesh: { cells } } as unknown as CollectorInput, []);
+		expect(outcome.store!.table!.leafIds).toEqual(['dark', 'lit/a', 'lit/b', 'lit/c', 'lit/d']);
+		expect(collector.withheldLeafCount).toBe(1);
+	});
+
 	it('frees collected rows as the last build reads them, and answers the same', () => {
 		for (const shading of [PLAIN, CHARLIE_SHADING]) {
 			const { roots, input } = scene(shading, 'front');

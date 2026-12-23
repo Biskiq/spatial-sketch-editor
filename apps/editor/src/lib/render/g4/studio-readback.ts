@@ -11,7 +11,7 @@
  */
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
-import type { ReceiverMesh } from './receiver-coverage';
+import { leafPatchKeyOf, type ReceiverMesh } from './receiver-coverage';
 import type {
 	CausticReadbackOutcome,
 	CausticReceiverTerms,
@@ -89,7 +89,7 @@ export function buildStudioWorldReadback(options: {
 		if (!cell.isLeaf) continue;
 		const fieldCell = field.cells[cell.cellId];
 		if (!fieldCell) continue;
-		const patchKey = leafPatchKeys[cell.cellId] ?? cell.cellId;
+		const patchKey = leafPatchKeyOf(leafPatchKeys, cell) ?? cell.cellId;
 		const index = patchIndex.get(patchKey);
 		if (index === undefined) continue;
 		const covered = cell.coveredAreaM2;
