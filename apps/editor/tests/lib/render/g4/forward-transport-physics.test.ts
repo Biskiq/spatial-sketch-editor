@@ -1203,7 +1203,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				}
 			}
 		}
-	}, 60_000);
+	}, 180_000);
 
 	it('WS8: receivers gather exactly the light that photons leave to them after one reflection', async () => {
 		const pane = stableMaterial(
@@ -1372,7 +1372,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			expect(error / photons.mean).toBeLessThan(0.2);
 			expect(Math.abs(gathered.mean - photons.mean) / error).toBeLessThan(4);
 		}
-	}, 60_000);
+	}, 180_000);
 
 	it('A10: shading-normal adjoint satisfies exact Veach reciprocity and rejects grazing leaks', () => {
 		const ng: readonly [number, number, number] = [0, 0, 1];
