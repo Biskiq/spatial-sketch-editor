@@ -447,13 +447,19 @@ export async function displayPhase(
 						// What an older scene left is not mixed with rays of this one.
 						const before = kept?.set === set && kept.boxes.length === 0 ? kept.state : null;
 						const { points, recorded, ...state } = soFar();
-						const known = before?.recorded?.solution === recorded?.solution ? before?.recorded : null;
+						const known =
+							before?.recorded?.solution === recorded?.solution ? before?.recorded : null;
 						return new Map(display).set(request.level, {
 							state: {
 								...state,
 								points: new Map([...(before?.points ?? []), ...points]),
 								...(recorded
-									? { recorded: { ...recorded, points: new Map([...(known?.points ?? []), ...recorded.points]) } }
+									? {
+											recorded: {
+												...recorded,
+												points: new Map([...(known?.points ?? []), ...recorded.points]),
+											},
+										}
 									: {}),
 							},
 							set,

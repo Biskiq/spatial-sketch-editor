@@ -231,7 +231,10 @@ function sameContent(a: unknown, b: unknown): boolean {
  * Give every member and every entity that an edit left alone back as the value it was. Renderers tell a new
  * sky from a new world by that, and a new world is solved again from nothing.
  */
-function keepUnchanged(previous: RetainedUnitRuntime | undefined, next: RuntimeScene): RuntimeScene {
+function keepUnchanged(
+	previous: RetainedUnitRuntime | undefined,
+	next: RuntimeScene,
+): RuntimeScene {
 	if (previous === undefined) return next;
 	const before = previous.runtimeScene;
 	const known = new Map(before.entities.map((entity) => [entity.id, entity]));

@@ -501,23 +501,29 @@ export async function gatherDisplay(
 	};
 
 	/** Cosine and solid angle of every direction, once per set of normals and hemisphere. */
-	const weightsOf = new WeakMap<readonly Vec3[], { indices: Uint16Array; weights: Float64Array[] }>();
+	const weightsOf = new WeakMap<
+		readonly Vec3[],
+		{ indices: Uint16Array; weights: Float64Array[] }
+	>();
 	const weigh = (normals: readonly Vec3[], indices: Uint16Array): Float64Array[] => {
 		const before = weightsOf.get(normals);
 		if (before?.indices === indices) return before.weights;
 		const weights = normals.map((normal) =>
 			Float64Array.from(indices, (j) => {
 				const d = ds.direction[j]!;
-				return (
-					Math.max(0, normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) * ds.omega[j]!
-				);
+				return Math.max(0, normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) * ds.omega[j]!;
 			}),
 		);
 		weightsOf.set(normals, { indices, weights });
 		return weights;
 	};
 	/** Irradiance of `values` for one normal, into `out`. */
-	const integrate = (weights: Float64Array, values: Float64Array, out: Float64Array, at: number) => {
+	const integrate = (
+		weights: Float64Array,
+		values: Float64Array,
+		out: Float64Array,
+		at: number,
+	) => {
 		let r = 0;
 		let g = 0;
 		let b = 0;
