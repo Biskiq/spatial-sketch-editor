@@ -113,6 +113,8 @@ try {
 				status: v.caustic?.lastStatus ?? null,
 				reason: v.caustic?.lastReason ?? null,
 				starts: v.caustic?.starts ?? 0,
+				/** How the last update used the light it had kept, and why not when it did not. */
+				kept: [v.caustic?.lastReport?.lifecycle?.relight?.outcome, v.caustic?.lastReport?.lifecycle?.relight?.missReason, ...(v.caustic?.lastReport?.labels ?? []).filter((label) => label.startsWith('relight'))].filter(Boolean).join(' '),
 				running: v.caustic?.running ?? false,
 				shown: g.shown ?? false,
 				spp: g.last?.spp ?? 0,

@@ -935,7 +935,8 @@ async function runProductionSession(
 		epoch: key,
 		sceneDigest,
 		patchSizeM,
-		cellSizeM: plannedPartition?.baseCellSizeM ?? budget.cellSizeM,
+		// The size asked for: a plan made on coarsened cells must find what its design built.
+		cellSizeM: budget.cellSizeM,
 		maxLeaves: budget.coarsenAbove ?? budget.maxLeaves,
 	};
 	const baseGeometryKey = receiverGeometryKey(geometryDependencies);
