@@ -18,6 +18,7 @@ import type { TraceClient } from '../transport/stage';
 import type { TracePass } from '../transport/host';
 import { createTransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
+import { solveTurn } from '../optics/site-locks';
 import type { CausticStageSource } from '../g4/publication-binding';
 import { createCausticController, type CausticControllerClient } from '../g4/caustic-controller';
 import {
@@ -140,6 +141,7 @@ export function provideSpatialSkylight(
 					sustainedLatencyBreach: () => owner.opticalCoordinator?.sustainedLatencyBreach() ?? false,
 					backend: () => owner.backend,
 					picturing: () => g3?.picturing() ?? null,
+					turn: solveTurn(globalThis.navigator?.locks),
 					...(qualificationBudget ? { budget: qualificationBudget } : {}),
 					...(qualificationDispersiveReplay
 						? { dispersiveReplay: qualificationDispersiveReplay }

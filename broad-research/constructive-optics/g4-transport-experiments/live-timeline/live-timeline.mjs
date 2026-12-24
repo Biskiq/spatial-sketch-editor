@@ -13,12 +13,14 @@
 // LOAD='{"variant":"hall"}' POSE=hall CAMERA=hallLower shows the Grand Hall instead of the gallery.
 // TRACER=cpu has the CPU trace every view.
 // TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json.
+// HEAP=1 reads the JavaScript memory of the page and every worker each second. They share one space of 4 GB.
+// ALLOC=1 samples what each worker keeps past young collections, also when it is dropped later: <worker>-<n>.heapprofile.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC } = process.env;
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
 const dir = `${OUT}/${tag}`;
@@ -43,6 +45,7 @@ const at = () => +((performance.now() - t0) / 1000).toFixed(2);
 try {
 	const page = await browser.newPage({ viewport: { width: 1920, height: 600 } });
 	page.on('console', (m) => m.type() === 'error' && record.log.push([at(), m.text().slice(0, 1800)]));
+	page.on('crash', () => record.log.push([at(), 'page crashed']));
 	page.on('pageerror', (e) => record.log.push([at(), String(e).slice(0, 500)]));
 
 	const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json();
@@ -70,6 +73,8 @@ try {
 			const { sessionId, targetInfo } = m.params;
 			void send('Target.setAutoAttach', AUTO, sessionId);
 			workers.set(sessionId, { name: targetInfo.url.split('/').pop().split('?')[0], from: at() });
+			if (ALLOC && /scene\.worker|tile\.worker/.test(targetInfo.url))
+				void send('HeapProfiler.startSampling', { samplingInterval: 2 ** 18, includeObjectsCollectedByMajorGC: true }, sessionId);
 			if (PROFILE && /scene\.worker|tile\.worker/.test(targetInfo.url)) {
 				void send('Profiler.enable', {}, sessionId);
 				void send('Profiler.setSamplingInterval', { interval: 4000 }, sessionId);
@@ -163,6 +168,18 @@ try {
 		}
 		record.memory.push({ at: at(), label, rows });
 	};
+	if (HEAP) {
+		record.heap = [];
+		const one = async (name, id) => {
+			const h = await Promise.race([send('Runtime.getHeapUsage', {}, id), new Promise((r) => setTimeout(() => r(null), 900))]);
+			return [name, ...(h ? [h.usedSize, h.totalSize, h.backingStorageSize].map((v) => Math.round((v ?? 0) / 2 ** 20)) : [null, null, null])];
+		};
+		setInterval(async () => {
+			const time = at();
+			const rows = await Promise.all([one('page', root), ...[...workers].map(([id, w]) => one(w.name, id))]);
+			record.heap.push([time, ...rows]);
+		}, 1000).unref();
+	}
 	if (FRAMES)
 		await page.evaluate(() => {
 			const canvas = document.body.appendChild(document.createElement('canvas'));
@@ -281,6 +298,14 @@ try {
 			});
 		writeFileSync(`${dir}/tasks.json`, JSON.stringify(long));
 		console.log('tasks over 32 ms', JSON.stringify(Object.entries(Object.groupBy(long.filter((t) => t.ms > 32), (t) => t.thread)).map(([k, v]) => [k, v.length, Math.round(Math.max(...v.map((t) => t.ms)))])));
+	}
+	if (ALLOC) {
+		let n = 0;
+		for (const [id, w] of workers) {
+			if (!/scene\.worker|tile\.worker/.test(w.name)) continue;
+			const { profile } = await send('HeapProfiler.stopSampling', {}, id);
+			if (profile) writeFileSync(`${dir}/${w.name.split('.')[0]}-${n++}.heapprofile`, JSON.stringify(profile));
+		}
 	}
 	if (PROFILE) {
 		let n = 0;

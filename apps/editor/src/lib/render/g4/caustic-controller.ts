@@ -30,6 +30,7 @@ import { participants } from '../skylight/participants';
 import { createTransportShadingMemo, type TransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
 import type { OpticalCapacity } from '../optics/capacity';
+import type { SolveTurn } from '../optics/site-locks';
 import type { DiffuseSources } from '../diffuse/types';
 import {
 	CAUSTIC_BASIS,
@@ -367,6 +368,8 @@ export function createCausticController(options: {
 	readonly capacity?: OpticalCapacity;
 	/** Whether a view waits for a picture of the light there is, or is getting one. */
 	readonly picturing?: () => 'waiting' | 'tracing' | null;
+	/** Waits until no other world of the site is solved in full. */
+	readonly turn?: SolveTurn;
 }) {
 	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
@@ -812,8 +815,16 @@ export function createCausticController(options: {
 		return null;
 	}
 
+	/** Ways to end the turn of an update that solves in full. */
+	const turns = new WeakMap<AbortController, () => void>();
+	function endTurn(controller: AbortController): void {
+		turns.get(controller)?.();
+		turns.delete(controller);
+	}
+
 	/** The stage traces its full budget only once no update runs, so it must see this. */
 	function finishRunning(controller: AbortController): void {
+		endTurn(controller);
 		if (running !== controller) return;
 		running = null;
 		options.invalidate();
@@ -1017,6 +1028,7 @@ export function createCausticController(options: {
 			);
 			activeTransaction = { tx, key: nextKey };
 			void tx.start().then((result) => {
+				endTurn(controller);
 				if (activeTransaction?.tx === tx) activeTransaction = null;
 				if (disposed || controller.signal.aborted || key !== nextKey) {
 					staleRejected++;
@@ -1201,6 +1213,22 @@ export function createCausticController(options: {
 				},
 			);
 		};
+		/** First light is on the screen; the rest waits until no other world is solved in full. */
+		const allocateInTurn = async (): Promise<void> => {
+			const { signal } = controller;
+			if (!options.turn) return requestAllocation();
+			try {
+				const release = await options.turn(signal);
+				if (signal.aborted) release();
+				else {
+					turns.set(controller, release);
+					signal.addEventListener('abort', () => endTurn(controller), { once: true });
+				}
+			} catch {
+				// The wait was ended with the update, which `requestAllocation` settles.
+			}
+			requestAllocation();
+		};
 		// First-light publication is deliberately separate from the production
 		// estimator: an independent design epoch at 8 × 512 roots per source.
 		// The validation-pilot allocator then derives the canonical plan.
@@ -1274,10 +1302,10 @@ export function createCausticController(options: {
 								: undefined,
 						);
 						options.invalidate();
-						if (!options.picturing) requestAllocation();
+						if (!options.picturing) void allocateInTurn();
 						else
 							void afterPicture(options.picturing, () => controller.signal.aborted).then(
-								requestAllocation,
+								allocateInTurn,
 							);
 						return;
 					}

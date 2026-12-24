@@ -8,6 +8,7 @@
  * canonical-aligned plan so no-retrace stepping, resident generation install,
  * protocol refusal and continuation release are exercised end to end.
  */
+import { solveTurn, type LockManagerLike, type SolveTurn } from '$lib/render/optics/site-locks';
 import { describe, expect, it } from 'vitest';
 import { Group, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { createOpticalCapture } from '$lib/render/optics/capture';
@@ -239,6 +240,7 @@ function controllerHarness(options: {
 	readonly allocationReply?: () => Ws6AllocationReply | null;
 	readonly sustainedLatencyBreach?: () => boolean;
 	readonly picturing?: () => 'waiting' | 'tracing' | null;
+	readonly turn?: SolveTurn;
 	readonly onMilestone?: (
 		request: Ws6MilestoneRequest,
 		plan: Ws6ProductionPlan,
@@ -354,6 +356,7 @@ function controllerHarness(options: {
 			? { sustainedLatencyBreach: options.sustainedLatencyBreach }
 			: {}),
 		...(options.picturing ? { picturing: options.picturing } : {}),
+		...(options.turn ? { turn: options.turn } : {}),
 	});
 	controller.observe((event) => events.push(event));
 	return {
@@ -458,6 +461,51 @@ describe('WS6 controller single-continuation protocol', () => {
 		restless.controller.read();
 		await until(() => restless.allocateCalls.length === 1, 3000);
 		restless.controller.dispose();
+	});
+
+	it('solves one world of the site in full at a time, and passes the turn on however it ends', async () => {
+		/** Locks as a browser keeps them for all tabs and workers of a site. */
+		let last: Promise<unknown> = Promise.resolve();
+		const locks: LockManagerLike = {
+			request: (_name, { signal }, run) => {
+				const before = last;
+				const mine = new Promise((resolve, reject) => {
+					signal?.addEventListener('abort', () => reject(signal.reason));
+					void before.catch(() => {}).then(() => resolve(signal?.aborted ? null : run({})));
+				});
+				last = Promise.allSettled([before, mine]);
+				return mine;
+			},
+		};
+		const turn = solveTurn(locks);
+		let finish: () => void = () => {};
+		const held = new Promise<null>((resolve) => (finish = () => resolve(null)));
+		const first = controllerHarness({ turn, onMilestone: () => held });
+		first.controller.read();
+		await until(() => first.milestoneCalls.length === 1);
+		// The second has its first light at once, and only then waits.
+		const second = controllerHarness({ turn });
+		second.controller.read();
+		await until(() => second.events.some((event) => event.event === 'published'));
+		// A third gives up while it waits, and holds nobody up.
+		const third = controllerHarness({ turn });
+		third.controller.read();
+		await until(() => third.events.some((event) => event.event === 'published'));
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(second.allocateCalls).toHaveLength(0);
+		expect(second.controller.stats().running).toBe(true);
+		third.controller.dispose();
+		// The first is stopped in the middle of its solve.
+		first.controller.dispose();
+		await until(() => second.milestoneCalls.length === 2 && !second.controller.stats().running);
+		expect(third.milestoneCalls).toHaveLength(0);
+		// The second has ended by itself, so the turn is free again.
+		const fourth = controllerHarness({ turn });
+		fourth.controller.read();
+		await until(() => fourth.milestoneCalls.length === 2 && !fourth.controller.stats().running);
+		finish();
+		second.controller.dispose();
+		fourth.controller.dispose();
 	});
 
 	it('keeps one scene identity when milestones refine the first light cells', async () => {

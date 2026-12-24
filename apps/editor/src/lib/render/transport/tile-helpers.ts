@@ -5,6 +5,8 @@
  * Each needs its own copy of the world, since workers here share no memory. A copy is charged to
  * the optical capacity before it is made and is the first thing to go when anything else needs the
  * room; without room there are fewer helpers, or none, and the work only takes longer.
+ *
+ * Their number is of the whole site, not of each world (`optics/site-locks.ts`).
  */
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
@@ -22,6 +24,7 @@ import type {
 import type { Ws6LaneReconstructionResult, Ws6LaneShape } from '../g4/ws6-reconstruction';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
+import type { HelperPlace } from '../optics/site-locks';
 import { yieldCooperative } from '../optics/yield';
 import type { OwnershipBlock } from './ownership';
 import type { TileBlock } from './tile-block';
@@ -36,7 +39,7 @@ export type TileWorkerLike = {
 };
 
 /** The other fast cores of the floor machine, less one for the page and one for this worker. */
-const HELPERS = 2;
+export const HELPERS = 2;
 /** Blocks sent ahead to each, so that it never waits for the next. */
 const AHEAD = 2;
 const SOLVE_AHEAD = 4;
@@ -90,6 +93,8 @@ type Helper = {
 	/** Whether a world is on its way to it. */
 	sending: boolean;
 	readonly waiting: Map<number, (block: never) => void>;
+	/** Gives its place back to the app. */
+	readonly leave: () => void;
 	gone: boolean;
 };
 
@@ -104,8 +109,9 @@ export function createTileHelpers(options: {
 	readonly spawn: () => TileWorkerLike;
 	readonly capacity?: OpticalCapacity;
 	readonly count?: number;
+	readonly place?: HelperPlace;
 }) {
-	const { spawn, capacity } = options;
+	const { spawn, capacity, place = async () => () => {} } = options;
 	const count = options.count ?? HELPERS;
 	let helpers: Helper[] = [];
 	let serial = 0;
@@ -121,13 +127,14 @@ export function createTileHelpers(options: {
 		helper.gone = true;
 		helpers = helpers.filter((other) => other !== helper);
 		helper.worker.terminate();
+		helper.leave();
 		capacity?.unregisterCache(helper.cacheId);
 		for (const lease of helper.leases) if (!lease.released()) lease.release();
 		for (const give of helper.waiting.values()) give(null as never);
 		helper.waiting.clear();
 	}
 
-	function open(bytes: number): Helper | null {
+	function open(bytes: number, leave: () => void): Helper | null {
 		const cost = { gpu: 0, cpu: bytes };
 		const lease = capacity?.reserve(OWNER, cost, 'reproducible-cache') ?? null;
 		if (capacity && !lease) return null;
@@ -155,6 +162,7 @@ export function createTileHelpers(options: {
 			held: 0,
 			sending: false,
 			waiting: new Map(),
+			leave,
 			gone: false,
 		};
 		worker.onerror = () => {
@@ -248,8 +256,14 @@ export function createTileHelpers(options: {
 				if (!runs(id)) return;
 			}
 			while (wanted()) {
-				const helper = open(bytes);
-				if (!helper) break;
+				const leave = await place();
+				if (!leave) break;
+				// The task may have ended meanwhile, or another one opened a helper.
+				const helper = runs(id) && wanted() ? open(bytes, leave) : null;
+				if (!helper) {
+					leave();
+					break;
+				}
 				if (kind === 'solve') helper.held = id;
 			}
 		}

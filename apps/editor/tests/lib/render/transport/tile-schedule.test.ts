@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import type { TileBlock, TileTracer } from '$lib/render/transport/tile-block';
+import { helperPlaces } from '$lib/render/optics/site-locks';
 import { createTileHelpers, type TileWorkerLike } from '$lib/render/transport/tile-helpers';
 import { tileBlocks, tracePass, type TileHelper } from '$lib/render/transport/tile-schedule';
 
@@ -188,5 +189,62 @@ describe('helper workers', () => {
 		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(fail).toHaveBeenCalledTimes(1);
 		expect(made).toHaveLength(0);
+	});
+
+	/** Locks as a browser keeps them for all tabs and workers of a site. */
+	function siteLocks() {
+		const held = new Set<string>();
+		return {
+			held,
+			async request(name: string, _: object, run: (lock: object | null) => Promise<void> | undefined) {
+				if (held.has(name)) return run(null);
+				held.add(name);
+				await Promise.resolve(run({ name })).finally(() => held.delete(name));
+			},
+		};
+	}
+
+	it('are two in the whole app, however many worlds are solved', async () => {
+		const locks = siteLocks();
+		const { made, spawn } = workers();
+		// Each world has a worker of its own, which knows nothing of the other.
+		const [stage, preview] = [0, 1].map(() =>
+			createTileHelpers({ spawn, place: helperPlaces(locks, 2) }),
+		);
+		stage!.beginView(world(), view);
+		preview!.beginView(world(), view);
+		await vi.waitFor(() => expect(made).toHaveLength(2));
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(stage!.count() + preview!.count()).toBe(2);
+		// Places are given back, and the other world may have them for its next task.
+		stage!.release();
+		preview!.release();
+		await vi.waitFor(() => expect(locks.held.size).toBe(0));
+		const later = preview!.beginView(world(), view);
+		await vi.waitFor(() => expect(later.viewers()).toHaveLength(2));
+		preview!.release();
+	});
+
+	it('give their place back when the worker cannot start or the task has ended', async () => {
+		const locks = siteLocks();
+		const broken = createTileHelpers({
+			spawn: () => {
+				throw new Error('no workers here');
+			},
+			place: helperPlaces(locks, 2),
+		});
+		broken.beginView(world(), view);
+		const { made, spawn } = workers();
+		const brief = createTileHelpers({
+			spawn,
+			place: async () => {
+				task.end();
+				return helperPlaces(locks, 2)();
+			},
+		});
+		const task = brief.beginView(world(), view);
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(made).toHaveLength(0);
+		expect(locks.held.size).toBe(0);
 	});
 });

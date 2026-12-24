@@ -1476,7 +1476,7 @@ try {
 					SETTLE_MS,
 				);
 				await waitCausticOutcome(page, SETTLE_MS, startsBeforeTraced);
-				await waitPostG4Settle(page, SETTLE_MS);
+				// `toggleCausticAndObserve` has waited for the last picture.
 				await page.evaluate(() => window.g4Control.keepMatchedStage('traced'));
 				await page.unroute('**/denoiser/**');
 				weightsBlocked = false;
