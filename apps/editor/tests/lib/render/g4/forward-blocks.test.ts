@@ -38,7 +38,13 @@ async function solve(
 		d1: fixture.host,
 		id: 2,
 		epoch,
-		job: fixture.causticJob({ rootsPerReplicate, cellSizeM: 0.5, maxLeaves: 4096 }),
+		job: {
+			...fixture.causticJob({ rootsPerReplicate, cellSizeM: 0.5, maxLeaves: 4096 }),
+			shading: fixture.shading.map(([id, surface]) => [
+				id,
+				id === 'floor-material' ? { ...surface, f0: [0.04, 0.04, 0.04], roughness: 0.6 } : surface,
+			]),
+		},
 		stopped: () => false,
 		observers: { onReleased: (state) => released.push(state), ...help },
 		continuationId: 'shared',
@@ -56,6 +62,7 @@ async function solve(
 		const { report, candidate } = outcome;
 		rounds.push({
 			field: candidate.field,
+			glossy: candidate.uStore?.table,
 			roots: report.roots,
 			variability: report.variability,
 			reconstruction: report.reconstruction,
@@ -124,12 +131,14 @@ describe('photon blocks', () => {
 		const capacity = createOpticalCapacity();
 		let traced = 0;
 		let started = 0;
+		let lanes = 0;
 		const pool = createTileHelpers({
 			capacity,
 			spawn: () => {
 				const first = started++ === 0;
 				const worker = lateWorker(
 					({ kind }) => {
+						if (kind === 'lane-block') lanes++;
 						if (kind !== 'photon-block') return;
 						traced++;
 						if (first && traced > 100) worker.onerror?.(new Error('gone'));
@@ -143,6 +152,8 @@ describe('photon blocks', () => {
 		expect(started).toBe(2);
 		expect(pool.count()).toBe(1);
 		expect(traced).toBeGreaterThan(150);
+		expect(lanes).toBeGreaterThan(0);
+		expect(alone.at(-1)!.glossy!.momentKeys.length).toBeGreaterThan(0);
 		expect(helped).toEqual(alone);
 		pool.release();
 		// Both keep the receiver geometry of their scene, and nothing else.

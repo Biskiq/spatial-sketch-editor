@@ -12,19 +12,35 @@ export type BlockHelper<B> = {
 	ask(block: number): Promise<B | null>;
 };
 
-/** Finishes every block once, in any order; false when stopped, with some unfinished. */
-export async function shareBlocks<B>(input: {
+type SharedBlocks<B> = {
 	readonly count: number;
 	/** One block computed here, paused where it can be. */
 	readonly steps: (block: number) => Generator<void, B, void>;
 	readonly helpers: () => readonly BlockHelper<B>[];
-	/** Whether it is time to pause, asked at every step. */
-	readonly due: () => boolean;
-	/** Lets others run; false when the work is stopped. */
-	readonly pause: () => Promise<boolean>;
 	readonly finish: (block: number, result: B) => void;
-}): Promise<boolean> {
-	const { count, steps, helpers, due, pause } = input;
+};
+
+/** Finishes every block once, in any order; false when stopped, with some unfinished. */
+export async function shareBlocks<B>(
+	input: SharedBlocks<B> & {
+		/** Whether it is time to pause, asked at every step. */
+		readonly due: () => boolean;
+		/** Lets others run; false when the work is stopped. */
+		readonly pause: () => Promise<boolean>;
+	},
+): Promise<boolean> {
+	const sharing = shareBlocksSteps(input);
+	while (!sharing.next().done)
+		if (input.due() && !(await input.pause())) {
+			sharing.return();
+			return false;
+		}
+	return true;
+}
+
+/** The same for a caller with a clock of its own: helpers answer while it is paused. */
+export function* shareBlocksSteps<B>(input: SharedBlocks<B>): Generator<void, void, void> {
+	const { count, steps, helpers } = input;
 	const done = new Uint8Array(count);
 	/** Blocks that a helper gave back. */
 	const returned: number[] = [];
@@ -54,17 +70,12 @@ export async function shareBlocks<B>(input: {
 			give();
 			const k = returned.pop() ?? (next < count ? next++ : done.indexOf(0));
 			const own = steps(k);
-			for (let step = own.next(); ; step = own.next()) {
-				if (step.done) {
-					finish(k, step.value);
-					break;
-				}
-				if (!due()) continue;
-				if (!(await pause())) return false;
-				if (done[k]) break;
+			while (!done[k]) {
+				const step = own.next();
+				if (step.done) finish(k, step.value);
+				else yield;
 			}
 		}
-		return true;
 	} finally {
 		ended = true;
 	}

@@ -47,6 +47,13 @@ import { OpticalScene } from '../optics/scene';
 import type { SurfaceShading, Update } from '../optics/types';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
 import { ownershipSteps, type OwnershipBlock, type OwnershipView } from './ownership';
+import { KEPT_OPERATORS } from '../g4/shared-lanes';
+import {
+	createWs6LaneSolver,
+	type Ws6LaneExtensiveInput,
+	type Ws6LaneReconstructionResult,
+	type Ws6LaneShape,
+} from '../g4/ws6-reconstruction';
 import { mediumStackAt } from './path';
 import { createTileTracer, type TileBlock, type TileSetup, type TileTracer } from './tile-block';
 import { traceContextOf } from './tile-context';
@@ -100,6 +107,14 @@ export type TileMessage =
 			readonly id: number;
 			readonly trace: ForwardTracerSetup | null;
 	  }
+	/** An operator of the solve; the newest `KEPT_OPERATORS` stay. */
+	| { readonly kind: 'operator'; readonly key: number; readonly shape: Ws6LaneShape }
+	| {
+			readonly kind: 'lane-block';
+			readonly id: number;
+			readonly key: number;
+			readonly lane: Ws6LaneExtensiveInput;
+	  }
 	/** The solve also has light for the receivers to gather. */
 	| { readonly kind: 'gather-setup'; readonly id: number; readonly setup: GatherSetup }
 	| { readonly kind: 'design'; readonly id: number; readonly design: CausticDesignSetup }
@@ -110,7 +125,7 @@ export type TileMessage =
 	| { readonly kind: 'photon-block'; readonly id: number; readonly range: OrderedRootRange };
 
 /** What a worker can be ready for. It learns to trace photons while it already gathers. */
-export type TileSkill = 'view' | 'tile' | 'gather' | 'trace' | 'points';
+export type TileSkill = 'lanes' | 'view' | 'tile' | 'gather' | 'trace' | 'points';
 
 type Range = readonly [from: number, to: number];
 type Block =
@@ -118,6 +133,7 @@ type Block =
 	| GatherBlock
 	| ForwardBlock
 	| PointBlock
+	| Ws6LaneReconstructionResult
 	| OwnershipBlock
 	| PatchReadings
 	| PatchPaths
@@ -162,6 +178,7 @@ export function serveTiles(port: TilePort): void {
 		null;
 	let patches: CausticPatches | null = null;
 	let aim: { readonly guide: BroadGuide; readonly exposed: Float64Array } | null = null;
+	const solvers = new Map<number, ReturnType<typeof createWs6LaneSolver>>();
 	/** The receivers of the solve it planned last, until that solve starts. */
 	let planned: ReceiverMesh | null = null;
 	let tracer: TileTracer | null = null;
@@ -209,6 +226,8 @@ export function serveTiles(port: TilePort): void {
 		tracer = gathering = photons = null;
 		const mesh = planned;
 		planned = null;
+		solvers.clear();
+		port.postMessage({ kind: 'ready', id, skill: 'lanes' }, []);
 		if (!trace) return;
 		// Takes seconds and pauses often, so blocks of gathered light go on meanwhile.
 		openForwardTracer(scene!, trace, () => task !== id, mesh).then(
@@ -315,6 +334,12 @@ export function serveTiles(port: TilePort): void {
 			);
 		} else if (message.kind === 'solve') {
 			solveSetUp(message.id, message.trace);
+		} else if (message.kind === 'operator') {
+			solvers.set(message.key, createWs6LaneSolver(message.shape));
+			for (const key of solvers.keys()) if (solvers.size > KEPT_OPERATORS) solvers.delete(key);
+		} else if (message.kind === 'lane-block') {
+			const block = solvers.get(message.key)!.reconstructLane(message.lane);
+			port.postMessage({ kind: 'block', id: message.id, block }, []);
 		} else if (message.kind === 'gather-setup') {
 			if (task !== message.id) return;
 			gathering = openGatherBlocks(scene!, drainSteps(gatherSheetsSteps(scene!)), message.setup);

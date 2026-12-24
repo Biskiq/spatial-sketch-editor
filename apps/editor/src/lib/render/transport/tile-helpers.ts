@@ -12,12 +12,14 @@ import type { PatchHelper, PatchPaths, PatchReadings, SolvedCaustic } from '../g
 import type { ForwardBlock } from '../g4/forward-blocks';
 import type { GatherBlock } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
+import { KEPT_OPERATORS } from '../g4/shared-lanes';
 import type { SolveHelp } from '../g4/solve-help';
 import { traceShareParts } from '../g4/trace-share';
 import type {
 	AllocateCausticProductionPlanResult,
 	CausticDesignSetup,
 } from '../g4/ws6-caustic-continuation';
+import type { Ws6LaneReconstructionResult, Ws6LaneShape } from '../g4/ws6-reconstruction';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import { yieldCooperative } from '../optics/yield';
@@ -81,6 +83,8 @@ type Helper = {
 	/** The task it is set up for, and what it can do for it. */
 	task: number;
 	readonly skills: Set<TileSkill>;
+	/** Operators it still has, the newest last. */
+	operators: readonly Ws6LaneShape[];
 	/** The solve that has it, or 0. */
 	held: number;
 	/** Whether a world is on its way to it. */
@@ -147,6 +151,7 @@ export function createTileHelpers(options: {
 			solved: null,
 			task: 0,
 			skills: new Set(),
+			operators: [],
 			held: 0,
 			sending: false,
 			waiting: new Map(),
@@ -317,6 +322,13 @@ export function createTileHelpers(options: {
 		};
 	}
 
+	const keys = new WeakMap<Ws6LaneShape, number>();
+	function keyOf(shape: Ws6LaneShape): number {
+		const key = keys.get(shape) ?? ++serial;
+		keys.set(shape, key);
+		return key;
+	}
+
 	/** Post one block of work; `null` when the helper goes before it is done. */
 	const ask = <T>(helper: Helper, message: (id: number) => TileMessage): Promise<T | null> =>
 		new Promise((resolve) => {
@@ -381,6 +393,7 @@ export function createTileHelpers(options: {
 		beginSolve(scene, trace, onRoom) {
 			const world = { scene, closure: null, caustic: null, solved: null };
 			const task = start('solve', count, world, (id) => ({ kind: 'solve', id, trace }), onRoom);
+			for (const helper of task.held()) helper.operators = [];
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
 				gather(setup) {
@@ -407,6 +420,26 @@ export function createTileHelpers(options: {
 						},
 						trace: (range) =>
 							ask<ForwardBlock>(helper, (id) => ({ kind: 'photon-block', id, range })),
+					})),
+				smoothers: () =>
+					task.ready('lanes').map((helper) => ({
+						get room() {
+							return helper.gone ? 0 : AHEAD - helper.waiting.size;
+						},
+						solve(shape, lane) {
+							if (!helper.operators.includes(shape)) {
+								helper.operators = [...helper.operators, shape].slice(-KEPT_OPERATORS);
+								charge(helper, 'operator', KEPT_OPERATORS * plainBytes(shape));
+								if (!helper.gone)
+									helper.worker.postMessage({ kind: 'operator', key: keyOf(shape), shape });
+							}
+							return ask<Ws6LaneReconstructionResult>(helper, (id) => ({
+								kind: 'lane-block',
+								id,
+								key: keyOf(shape),
+								lane,
+							}));
+						},
 					})),
 				end: task.end,
 			};

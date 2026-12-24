@@ -3,6 +3,7 @@ import type { OpticalScene } from '../optics/scene';
 import type { ForwardHelper } from './forward-blocks';
 import type { GatherSetup } from './gather-block';
 import type { GatherHelper } from './gathered-light';
+import type { LaneHelper } from './shared-lanes';
 import type { ForwardTracerSetup } from './ws6-caustic-continuation';
 
 export type SolveHelp = {
@@ -19,6 +20,7 @@ export type SolveHelp = {
 		gather(setup: GatherSetup): void;
 		gatherers(): readonly GatherHelper[];
 		tracers(): readonly ForwardHelper[];
+		smoothers(): readonly LaneHelper[];
 		end(): void;
 	};
 };

@@ -9,6 +9,7 @@ import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { UFieldSmoother } from './production-u-store';
 import type { ReceiverMesh } from './receiver-coverage';
 import { receiverFaces } from './receiver-links';
+import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
 import { ws6OperatorOf, type Ws6FieldOperators } from './caustic-producer';
 import {
 	ws6NeumannOperatorFromMeshSteps,
@@ -22,6 +23,7 @@ export function* createUFieldSmootherSteps(input: {
 	readonly broadSources: ReadonlySet<string>;
 	/** Which response a cell has; cells without moments share one group. */
 	readonly responseOf: (cellId: string) => number;
+	readonly helpers?: (() => readonly LaneHelper[]) | undefined;
 }): Generator<
 	void,
 	| { readonly ok: true; readonly smoother: UFieldSmoother }
@@ -57,26 +59,28 @@ export function* createUFieldSmootherSteps(input: {
 		}
 	}
 	const { cellIds, areasM2 } = base;
-	const sums = new Array<number>(cellIds.length).fill(0);
 	return {
 		ok: true,
 		smoother: {
 			cellIds,
-			*smooth(sourceId, density, signed) {
-				for (let i = 0; i < sums.length; i++) sums[i] = density[i]! * areasM2[i]!;
-				const lane = yield* ws6OperatorOf(
-					{ base, broad },
-					input.broadSources,
-					sourceId,
-				).reconstructLaneSteps({
-					laneId: 'u-moment',
-					extensiveSums: sums,
-					committedRoots: 1,
-					nonnegative: !signed,
+			*smooth(lanes, take) {
+				let ok = true;
+				yield* reconstructLanesSteps({
+					count: lanes.length,
+					operatorOf: (k) => ws6OperatorOf({ base, broad }, input.broadSources, lanes[k]!.sourceId),
+					laneOf: (k) => ({
+						laneId: 'u-moment',
+						extensiveSums: lanes[k]!.density().map((value, i) => value * areasM2[i]!),
+						committedRoots: 1,
+						nonnegative: !lanes[k]!.signed,
+					}),
+					helpers: input.helpers,
+					finish(k, lane) {
+						ok &&= lane.ok;
+						if (lane.ok) take(k, lane.values);
+					},
 				});
-				if (!lane.ok) return false;
-				density.set(lane.values);
-				return true;
+				return ok;
 			},
 		},
 	};

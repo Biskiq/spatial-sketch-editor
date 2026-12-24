@@ -72,8 +72,19 @@ export type ProductionUStoreOutcome = {
 export type UFieldSmoother = {
 	/** Cells in the order of `smooth`'s values. */
 	readonly cellIds: readonly string[];
-	/** Reconstructs densities in place; `false` when the solve failed. */
-	smooth(sourceId: string, density: Float64Array, signed: boolean): Generator<void, boolean, void>;
+	/** Reconstructs lanes and hands each over once, in any order; `false` when a solve failed. */
+	smooth(
+		lanes: readonly UFieldLane[],
+		take: (lane: number, values: ArrayLike<number>) => void,
+	): Generator<void, boolean, void>;
+};
+
+/** One value of every row of a source. */
+export type UFieldLane = {
+	readonly sourceId: string;
+	readonly signed: boolean;
+	/** The raw density of every cell. */
+	density(): Float64Array;
 };
 
 type CollectedRoot = {
@@ -584,41 +595,63 @@ export function* createProductionUCollectorSteps(
 					scale: scaleOf(set, key),
 				});
 			}
-		const density = new Float64Array(cellCount);
-		/** Reconstruct one value of every row of a source into `density`. */
+		type Lane = {
+			readonly source: number;
+			readonly pages: (set: RowSet) => RowPages<Float64Array> | RowPages<Float32Array>;
+			readonly component: number;
+			readonly signed: boolean;
+		};
+		/** Reconstruct lanes and hand each over once, in any order. */
 		function* solve(
-			source: number,
-			pages: (set: RowSet) => RowPages<Float64Array> | RowPages<Float32Array>,
-			component: number,
-			signed: boolean,
+			lanes: readonly Lane[],
+			take: (lane: Lane, values: ArrayLike<number>) => void,
 			reconstruct = true,
 		): Generator<void, boolean, void> {
-			yield;
-			density.fill(0);
-			for (const { set, row, cell, scale } of rawRows[source]!) {
-				const from = pages(set);
-				density[cell]! += from.page(row)[from.offset(row) + component]! * scale;
+			const densityOf = ({ source, pages, component }: Lane) => {
+				const density = new Float64Array(cellCount);
+				for (const { set, row, cell, scale } of rawRows[source]!) {
+					const from = pages(set);
+					density[cell]! += from.page(row)[from.offset(row) + component]! * scale;
+				}
+				return density;
+			};
+			if (smoother && reconstruct)
+				return yield* smoother.smooth(
+					lanes.map((lane) => ({
+						sourceId: input.sourceIds[lane.source]!,
+						signed: lane.signed,
+						density: () => densityOf(lane),
+					})),
+					(k, values) => take(lanes[k]!, values),
+				);
+			for (const lane of lanes) {
+				yield;
+				take(lane, densityOf(lane));
 			}
-			return smoother && reconstruct
-				? yield* smoother.smooth(input.sourceIds[source]!, density, signed)
-				: true;
+			return true;
 		}
 		const failed = () => withheldOutcome('u-store-reconstruction-failed', leaves.length, events);
 
 		// Power decides which cells have a row. It is never negative and bounds the other values.
 		const lit: { cells: Uint32Array; power: Float64Array }[] = [];
-		for (let source = 0; source < sourceCount; source++) {
-			if (!(yield* solve(source, (set) => set.moments, 3, false))) return failed();
+		const powers = input.sourceIds.map((_, source) => ({
+			source,
+			pages: (set: RowSet) => set.moments,
+			component: 3,
+			signed: false,
+		}));
+		const solvedPowers = yield* solve(powers, ({ source }, density) => {
 			let peak = 0;
-			for (const value of density) peak = Math.max(peak, value);
+			for (let cell = 0; cell < cellCount; cell++) peak = Math.max(peak, density[cell]!);
 			const cells: number[] = [];
 			for (let cell = 0; cell < cellCount; cell++)
 				if (leafOfCell[cell]! >= 0 && density[cell]! > DARK * peak) cells.push(cell);
-			lit.push({
+			lit[source] = {
 				cells: Uint32Array.from(cells),
 				power: Float64Array.from(cells, (cell) => density[cell]!),
-			});
-		}
+			};
+		});
+		if (!solvedPowers) return failed();
 		yield;
 		const momentKeys = new Uint32Array(lit.reduce((sum, { cells }) => sum + cells.length, 0));
 		let filled = 0;
@@ -659,28 +692,37 @@ export function* createProductionUCollectorSteps(
 		if (charge && !charge(buildPeak))
 			return withheldOutcome('u-store-capacity', leaves.length, events);
 
+		/** The lanes of `count` values a row, of every source that lights something. */
+		const lanesOf = (pages: Lane['pages'], count: number): Lane[] =>
+			lit.flatMap(({ cells }, source) =>
+				cells.length === 0
+					? []
+					: Array.from({ length: count }, (_, component) => ({
+							source,
+							pages,
+							component,
+							signed: true,
+						})),
+			);
+		const keep =
+			(into: Float64Array | Float32Array, stride: number) =>
+			({ source, component }: Lane, density: ArrayLike<number>) => {
+				const { cells } = lit[source]!;
+				const rows = targets[source]!;
+				for (let i = 0; i < rows.length; i++)
+					into[rows[i]! * stride + component] = density[cells[i]!]!;
+			};
 		const values = new Float64Array(momentKeys.length * U_MOMENT_STRIDE);
-		for (let source = 0; source < sourceCount; source++) {
-			const { cells, power } = lit[source]!;
+		for (const [source, { power }] of lit.entries()) {
 			const rows = targets[source]!;
 			for (let i = 0; i < rows.length; i++) values[rows[i]! * U_MOMENT_STRIDE + 3] = power[i]!;
-			for (let c = 0; c < 3 && cells.length > 0; c++) {
-				if (!(yield* solve(source, (set) => set.moments, c, true))) return failed();
-				for (let i = 0; i < rows.length; i++)
-					values[rows[i]! * U_MOMENT_STRIDE + c] = density[cells[i]!]!;
-			}
 		}
+		const moments = lanesOf((set) => set.moments, 3);
+		if (!(yield* solve(moments, keep(values, U_MOMENT_STRIDE)))) return failed();
 		if (last) for (const set of sets) free(set.moments);
 		const split = new Float32Array(keepSpectrum ? momentKeys.length * U_BAND_STRIDE : 0);
-		for (let source = 0; keepSpectrum && source < sourceCount; source++) {
-			const { cells } = lit[source]!;
-			const rows = targets[source]!;
-			for (let k = 0; k < U_BAND_STRIDE && cells.length > 0; k++) {
-				if (!(yield* solve(source, (set) => set.bands, k, true, smoothBands))) return failed();
-				for (let i = 0; i < rows.length; i++)
-					split[rows[i]! * U_BAND_STRIDE + k] = density[cells[i]!]!;
-			}
-		}
+		const bands = keepSpectrum ? lanesOf((set) => set.bands, U_BAND_STRIDE) : [];
+		if (!(yield* solve(bands, keep(split, U_BAND_STRIDE), smoothBands))) return failed();
 		if (last)
 			for (const { bands, rowOf } of sets) {
 				free(bands);

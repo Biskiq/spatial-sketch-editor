@@ -91,8 +91,10 @@ import {
 import {
 	ws6NeumannOperatorFromMeshSteps,
 	resolveWs6MinimumCumulativeRoots,
+	type Ws6LaneReconstructionResult,
 	type Ws6NeumannOperator,
 } from './ws6-reconstruction';
+import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
 
 export const CAUSTIC_PRODUCER_VERSION = 'g4-caustic-producer/1' as const;
 
@@ -1136,6 +1138,7 @@ export type Ws6FieldInput = {
 	readonly gathered?: ReadonlyMap<string, GatheredField>;
 	/** What that light crossed on its way. */
 	readonly gatheredAir?: Pick<FieldDaylight, 'fog' | 'rectEmitters'>;
+	readonly helpers?: () => readonly LaneHelper[];
 };
 
 export type Ws6FieldResult =
@@ -1220,12 +1223,11 @@ export function* ws6ReconstructedFieldSteps(
 	const sourceIds = [...input.sourceIds].sort();
 	if (sourceIds.length === 0)
 		return fail('no-sources', 'WS6 reconstruction requires at least one source.');
-	let { operators } = input;
-	if (!operators) {
-		const created = yield* ws6FieldOperatorSteps(input);
-		if (!created.ok) return fail(created.reason, created.message, 'failed-physical-law');
-		operators = created.operators;
-	}
+	const created = input.operators
+		? { ok: true as const, operators: input.operators }
+		: yield* ws6FieldOperatorSteps(input);
+	if (!created.ok) return fail(created.reason, created.message, 'failed-physical-law');
+	const { operators } = created;
 	const operator = operators.base;
 	yield;
 	const raw = input.raw;
@@ -1255,6 +1257,16 @@ export function* ws6ReconstructedFieldSteps(
 	const daylight: FieldDaylight['sources'][number][] = [];
 	let maxCollapsedFraction = 0;
 	let maxInheritedCountFraction = 0;
+	/** One channel of a source: all its light, or the share that eye paths sample. */
+	type FieldLane = {
+		readonly sourceId: string;
+		readonly channel: number;
+		readonly into: Float64Array;
+		readonly fluxAt: (cellId: string, row: number) => number;
+		readonly shown: boolean;
+	};
+	const lanes: FieldLane[] = [];
+	const valuesBySource = new Map<string, Float64Array>();
 	for (const sourceId of sourceIds) {
 		const rawSource = raw.sources[sourceId];
 		if (!rawSource)
@@ -1263,7 +1275,88 @@ export function* ws6ReconstructedFieldSteps(
 				`WS6 reconstruction is missing source ${sourceId}.`,
 				'failed-physical-law',
 			);
-		const committedRoots = rawSource.roots;
+		const { roots } = rawSource;
+		const received = input.gathered?.get(sourceId);
+		const gathered = received?.density;
+		if (gathered && gathered.length !== cellCount * dimension)
+			return fail('dimension-mismatch', `Gathered light of ${sourceId} is on another mesh.`);
+		for (let i = 0; i < cellCount; i++) {
+			if (i % 8192 === 8191) yield;
+			if (raw.cells[cellIds[i]!]?.perSource[sourceId]?.fluxBase.length !== dimension)
+				return fail(
+					'raw-field-missing-source-cell',
+					`WS6 reconstruction is missing ${sourceId} flux for cell ${cellIds[i]}.`,
+					'failed-physical-law',
+				);
+		}
+		const fluxOf = (light: Float64Array, cellId: string, k: number) =>
+			light[k]! * leafById.get(cellId)!.coveredAreaM2 * roots;
+		const add = (shown: boolean, fluxAt: (channel: number) => FieldLane['fluxAt']) => {
+			const into = new Float64Array(cellCount * dimension);
+			for (let channel = 0; channel < dimension; channel++)
+				lanes.push({ sourceId, channel, into, shown, fluxAt: fluxAt(channel) });
+			return into;
+		};
+		valuesBySource.set(
+			sourceId,
+			add(
+				false,
+				(channel) => (cellId, row) =>
+					raw.cells[cellId]!.perSource[sourceId]!.fluxBase[channel]! +
+					(gathered ? fluxOf(gathered, cellId, row * dimension + channel) : 0),
+			),
+		);
+		if (received?.shown && received.direct && isSampledWhereSeen(received.source)) {
+			// The operator is linear, so this is the share of the light that eye paths sample.
+			const { direct, source, shown } = received;
+			const irradiance = add(
+				true,
+				(channel) => (cellId, row) => fluxOf(direct, cellId, row * dimension + channel),
+			);
+			daylight.push({ source, irradiance, shown });
+		}
+	}
+	const solved: Ws6LaneReconstructionResult[] = [];
+	yield* reconstructLanesSteps({
+		count: lanes.length,
+		operatorOf: (k) => ws6OperatorOf(operators, input.broadSources, lanes[k]!.sourceId),
+		laneOf(k) {
+			const { sourceId, channel, fluxAt, shown } = lanes[k]!;
+			return {
+				laneId: `${sourceId}:${shown ? 'gathered:' : ''}c${channel}`,
+				extensiveSums: Float64Array.from(cellIds, fluxAt),
+				committedRoots: raw.sources[sourceId]!.roots,
+				nonnegative: raw.channelSignedness[channel] !== true,
+			};
+		},
+		helpers: input.helpers,
+		finish(k, lane) {
+			const { into, channel } = lanes[k]!;
+			solved[k] = lane;
+			if (lane.ok)
+				for (let i = 0; i < cellCount; i++) into[i * dimension + channel] = lane.values[i]!;
+		},
+	});
+	for (const [k, lane] of solved.entries()) {
+		const { sourceId, channel, shown } = lanes[k]!;
+		if (!lane.ok)
+			return fail(
+				lane.reason ?? 'lane-solve-failed',
+				`WS6 reconstruction failed for ${sourceId} channel ${channel}: ${lane.reason ?? 'unknown'}.`,
+			);
+		if (shown) continue;
+		laneCount += 1;
+		iterations += lane.iterations;
+		maxRelativeResidualInf = Math.max(maxRelativeResidualInf, lane.maxRelativeResidualInf);
+		const relativeDrift =
+			Math.abs(lane.massAfter - lane.massBefore) / Math.max(1e-30, Math.abs(lane.massBefore));
+		if (!Number.isFinite(relativeDrift))
+			return fail('nonfinite-mass-drift', `WS6 mass drift is non-finite for ${sourceId}.`);
+		massDrift = Math.max(massDrift, relativeDrift);
+	}
+	for (const sourceId of sourceIds) {
+		const rawSource = raw.sources[sourceId]!;
+		const values = valuesBySource.get(sourceId)!;
 		const own = ws6OperatorOf(operators, input.broadSources, sourceId);
 		const radii = Float64Array.from(own.radiiM);
 		const radiusByCell = packedRadii(cellIds, radii);
@@ -1276,78 +1369,10 @@ export function* ws6ReconstructedFieldSteps(
 			);
 		const gainFactor = gainRes.value.factor;
 		const gathered = input.gathered?.get(sourceId)?.density;
-		if (gathered && gathered.length !== cellCount * dimension)
-			return fail('dimension-mismatch', `Gathered light of ${sourceId} is on another mesh.`);
 		/** Raw density of a cell: what photons brought and what the receivers gathered. */
 		const densityOf = (row: number, channel: number): number =>
 			raw.cells[cellIds[row]!]!.perSource[sourceId]!.densityBase[channel]! +
 			(gathered ? gathered[row * dimension + channel]! : 0);
-		const values = new Float64Array(cellCount * dimension);
-		for (let channel = 0; channel < dimension; channel++) {
-			yield;
-			const extensiveSums = new Array<number>(cellCount);
-			for (let i = 0; i < cellCount; i++) {
-				const entry = raw.cells[cellIds[i]!]?.perSource[sourceId];
-				if (!entry || entry.fluxBase.length !== dimension)
-					return fail(
-						'raw-field-missing-source-cell',
-						`WS6 reconstruction is missing ${sourceId} flux for cell ${cellIds[i]}.`,
-						'failed-physical-law',
-					);
-				extensiveSums[i] =
-					entry.fluxBase[channel]! +
-					(gathered
-						? gathered[i * dimension + channel]! *
-							leafById.get(cellIds[i]!)!.coveredAreaM2 *
-							committedRoots
-						: 0);
-			}
-			const lane = yield* own.reconstructLaneSteps({
-				laneId: `${sourceId}:c${channel}`,
-				extensiveSums,
-				committedRoots,
-				nonnegative: raw.channelSignedness[channel] !== true,
-			});
-			laneCount += 1;
-			if (!lane.ok)
-				return fail(
-					lane.reason ?? 'lane-solve-failed',
-					`WS6 reconstruction failed for ${sourceId} channel ${channel}: ${lane.reason ?? 'unknown'}.`,
-				);
-			iterations += lane.iterations;
-			maxRelativeResidualInf = Math.max(maxRelativeResidualInf, lane.maxRelativeResidualInf);
-			const relativeDrift =
-				Math.abs(lane.massAfter - lane.massBefore) / Math.max(1e-30, Math.abs(lane.massBefore));
-			if (!Number.isFinite(relativeDrift))
-				return fail('nonfinite-mass-drift', `WS6 mass drift is non-finite for ${sourceId}.`);
-			massDrift = Math.max(massDrift, relativeDrift);
-			for (let i = 0; i < cellCount; i++) values[i * dimension + channel] = lane.values[i]!;
-		}
-		const received = input.gathered?.get(sourceId);
-		if (received?.shown && received.direct && isSampledWhereSeen(received.source)) {
-			// The operator is linear, so this is the share of `values` that eye paths sample.
-			const { direct } = received;
-			const irradiance = new Float64Array(cellCount * dimension);
-			for (let channel = 0; channel < dimension; channel++) {
-				yield;
-				const share = yield* own.reconstructLaneSteps({
-					laneId: `${sourceId}:gathered:c${channel}`,
-					extensiveSums: cellIds.map(
-						(id, i) =>
-							direct[i * dimension + channel]! * leafById.get(id)!.coveredAreaM2 * committedRoots,
-					),
-					committedRoots,
-					nonnegative: raw.channelSignedness[channel] !== true,
-				});
-				if (!share.ok)
-					return fail(
-						share.reason ?? 'lane-solve-failed',
-						`WS6 reconstruction failed for the gathered light of ${sourceId}.`,
-					);
-				for (let i = 0; i < cellCount; i++) irradiance[i * dimension + channel] = share.values[i]!;
-			}
-			daylight.push({ source: received.source, irradiance, shown: received.shown });
-		}
 		const totalFluxBase = new Array<number>(dimension).fill(0);
 		const totalFluxReconstructed = new Array<number>(dimension).fill(0);
 		const totalFluxAbsBase = new Array<number>(dimension).fill(0);
@@ -1356,8 +1381,8 @@ export function* ws6ReconstructedFieldSteps(
 			const cellId = cellIds[i]!;
 			const leaf = leafById.get(cellId)!;
 			const rawEntry = raw.cells[cellId]!.perSource[sourceId]!;
-			const solved = values.subarray(i * dimension, (i + 1) * dimension);
-			if (!solved.every(Number.isFinite))
+			const light = values.subarray(i * dimension, (i + 1) * dimension);
+			if (!light.every(Number.isFinite))
 				return fail(
 					'nonfinite-iterate',
 					`WS6 reconstruction produced a non-finite value for ${cellId}.`,
@@ -1372,7 +1397,7 @@ export function* ws6ReconstructedFieldSteps(
 				totalFluxBase[channel] =
 					totalFluxBase[channel]! + leaf.coveredAreaM2 * densityOf(i, channel);
 				totalFluxReconstructed[channel] =
-					totalFluxReconstructed[channel]! + leaf.coveredAreaM2 * solved[channel]!;
+					totalFluxReconstructed[channel]! + leaf.coveredAreaM2 * light[channel]!;
 				totalFluxAbsBase[channel] =
 					totalFluxAbsBase[channel]! + leaf.coveredAreaM2 * Math.abs(densityOf(i, channel));
 			}
