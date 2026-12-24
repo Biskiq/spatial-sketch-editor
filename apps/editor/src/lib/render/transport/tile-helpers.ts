@@ -7,6 +7,7 @@
  * room; without room there are fewer helpers, or none, and the work only takes longer.
  */
 import type { DiffuseClosure } from '../diffuse/engine-types';
+import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
 import type { SolvedCaustic } from '../g4/caustic-closure';
 import type { ForwardBlock } from '../g4/forward-blocks';
 import type { GatherBlock } from '../g4/gather-block';
@@ -48,6 +49,8 @@ export type TileWorld = {
 	readonly closure: DiffuseClosure | null;
 	readonly caustic: CausticTraceRuntime | null;
 	readonly solved: SolvedCaustic | null;
+	/** D1's patches while it still solves their light. */
+	readonly patches?: PointOccurrences;
 };
 
 /** About the bytes of a message once it is copied. */
@@ -200,6 +203,13 @@ export function createTileHelpers(options: {
 		const epoch = scene.epoch();
 		const fresh = has?.epoch !== epoch;
 		if (fresh) yield { kind: 'scene', update: scene.whole()! };
+		if (world.patches)
+			for (const [path, entry] of world.patches)
+				yield {
+					kind: 'patches',
+					path,
+					entry: { ...entry, local: { ...entry.local, solid: null } },
+				};
 		const newClosure = closure !== null && (fresh || has?.closure !== closure.solution);
 		if (newClosure) for (const part of closure.parts!()) yield { kind: 'closure', part };
 		const newCaustic = caustic !== null && (fresh || has?.caustic !== caustic);
@@ -347,6 +357,34 @@ export function createTileHelpers(options: {
 							ask<ForwardBlock>(helper, (id) => ({ kind: 'photon-block', id, range })),
 					})),
 				end: task.end,
+			};
+		},
+		/** Cast the display rays of an update of D1. */
+		beginPoints(scene: OpticalScene): PointHelp {
+			const world = { scene, closure: null, caustic: null, solved: null };
+			let task = start('tile', count, world, null);
+			let ended = false;
+			return {
+				open(patches) {
+					const holding = task;
+					void holding.prepared.then(() => {
+						if (ended) return;
+						task = start('tile', count, { ...world, patches }, (id) => ({ kind: 'points', id }));
+						holding.end();
+					});
+				},
+				helpers: () =>
+					task.ready('points').map((helper) => ({
+						get room() {
+							return helper.gone ? 0 : AHEAD - helper.waiting.size;
+						},
+						cast: (request) =>
+							ask<PointBlock>(helper, (id) => ({ kind: 'point-block', id, request })),
+					})),
+				end() {
+					ended = true;
+					task.end();
+				},
 			};
 		},
 		/** Have one helper plan a solve; `null` when it cannot. */

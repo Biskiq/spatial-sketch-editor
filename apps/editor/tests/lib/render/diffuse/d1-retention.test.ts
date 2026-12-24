@@ -17,6 +17,11 @@ import {
 	shadowValue,
 } from '$lib/render/diffuse/sources';
 import type { DiffuseLight, DiffuseSources, Receiver } from '$lib/render/diffuse/types';
+import type { PointHelp } from '$lib/render/diffuse/point-blocks';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
+import { createTileHelpers } from '$lib/render/transport/tile-helpers';
+import { lateWorker } from '../g4/late-worker';
 import { registerOpticalStandIn } from '$lib/render/optics/identity';
 import { tileOffset } from '$lib/render/skylight/atlas';
 import { directions, IRRADIANCE_SIZE, paddedOctTile } from '$lib/render/skylight/sampling';
@@ -147,6 +152,48 @@ describe('D1 display bank', () => {
 		expect(worst.bounceOne).toBeLessThan(0.02);
 		expect(worst.remaining).toBeLessThan(0.02);
 		expect(worst.sky).toBeGreaterThan(0);
+	});
+
+	it('is the same whoever casts its rays', async () => {
+		const { root } = scene();
+		const pane = new Mesh(
+			new BoxGeometry(1.4, 1.4, 0.05),
+			createOpticalSolidMaterial({ transmittance: [0.3, 0.6, 0.9], distance: 0.05, refraction: { kind: 'constant', ior: 1.5 }, roughness: 0 }),
+		);
+		pane.position.set(-0.6, 1, 0.7);
+		root.add(pane);
+		root.updateMatrixWorld(true);
+		const world = opticalWorld([root]);
+		await world.install();
+		const changes = world.take();
+		const sites: Vec3[] = Array.from({ length: 150 }, (_, i) => [
+			0.013 + (i % 10) * 0.17 - 0.8, 0.313 + ((i / 10) | 0) * 0.09, 1.021 - (i % 7) * 0.13,
+		]);
+		const gather = async (help?: PointHelp) => {
+			const engine = new DiffuseEngine({ rays: 64, maxRays: 64 });
+			const result = await engine.update(world.scene, {
+				reflectance: world.reflectance(), sources: SOURCES, receivers: [], changes,
+				display: { level: 'fine', sites, charts: null, sky: SOURCES.sky },
+				pause: () => new Promise((resolve) => setTimeout(resolve)),
+				...(help ? { help } : {}),
+			});
+			help?.end();
+			if (result === 'cancelled') throw new Error('cancelled');
+			return { display: result.display, points: engine.displayRetained('fine')!.state.points };
+		};
+		const alone = await gather();
+		let asked = 0;
+		const capacity = createOpticalCapacity();
+		const pool = createTileHelpers({
+			capacity,
+			spawn: () => lateWorker((message) => (asked += message.kind === 'point-block' ? 1 : 0), () => asked % 3),
+		});
+		const together = await gather(pool.beginPoints(world.scene));
+		expect(asked).toBeGreaterThan(5);
+		expect([...alone.points.values()].some((rays) => rays.transmission.size > 0)).toBe(true);
+		expect(together).toEqual(alone);
+		pool.release();
+		expect(capacity.stats().used.cpu).toBe(0);
 	});
 
 	it('retains display rays exactly: repaint recasts nothing, an edit recasts only crossing rays, both equal a cold rebuild', async () => {

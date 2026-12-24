@@ -416,7 +416,7 @@ export type Classification = {
 
 /** Classify one V1 incident result for exchange or gather. */
 export function classify(
-	set: PatchSet,
+	set: Pick<PatchSet, 'occurrences'>,
 	result: QueryResult,
 	_mode: 'scalar' | 'rgb' = 'scalar',
 ): Classification {

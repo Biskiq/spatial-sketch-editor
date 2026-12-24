@@ -168,7 +168,6 @@ export function createSceneHost(
 			held: { gpu: Math.max(0, gpu - external.gpu), cpu: Math.max(0, cpu - external.cpu) },
 		};
 	};
-	const diffuse = createDiffuseHost(scene);
 	/** WS4b: worker-owned relightable retention integrated with `capacity`. */
 	const relightStore = createCausticRelightableStore(capacity);
 	/** Last caustic generation delivered by token id, for cancelled-delivery cleanup. */
@@ -186,6 +185,10 @@ export function createSceneHost(
 	const tileHelpers = hostOptions.spawnTileWorker
 		? createTileHelpers({ spawn: hostOptions.spawnTileWorker, capacity })
 		: null;
+	const diffuse = createDiffuseHost(
+		scene,
+		tileHelpers ? () => tileHelpers.beginPoints(scene) : undefined,
+	);
 	const producing = {
 		capacity,
 		relightable: relightStore,

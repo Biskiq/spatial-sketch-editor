@@ -20,6 +20,7 @@ import {
 } from '../g4/navigation-display';
 import type { CausticOutcome } from '../g4/caustic-producer';
 import type { DisplayRequest } from './display';
+import type { PointHelp } from './point-blocks';
 
 /** A resolved resident caustic generation for the WS2 navigation term. */
 export type CausticNavigationGeneration = {
@@ -159,7 +160,11 @@ export function ordinaryBaselineResult(result: DiffusePublication): DiffuseResul
 	};
 }
 
-export function createDiffuseHost(scene: OpticalScene) {
+export function createDiffuseHost(
+	scene: OpticalScene,
+	/** Get helpers ready for the display rays of an update. */
+	help?: () => PointHelp,
+) {
 	let engine: DiffuseEngine | null = null;
 	let optionsKey = '';
 	let pending: OccurrenceBoundsChange[] = [];
@@ -296,6 +301,7 @@ export function createDiffuseHost(scene: OpticalScene) {
 				settled: new Promise<void>((resolve) => (settle = resolve)),
 			};
 			running = token;
+			let helping: PointHelp | null = null;
 			try {
 				if (previousRun) await previousRun.settled;
 				if (token.stopped || !scene.current(epoch))
@@ -337,7 +343,9 @@ export function createDiffuseHost(scene: OpticalScene) {
 						const entry = material?.drawableId ? byDrawable.get(material.drawableId) : undefined;
 						if (material && entry) reflectance.set(material.id, entry);
 					}
+				helping = job.display ? (help?.() ?? null) : null;
 				const result = await activeEngine.update(scene, {
+					...(helping ? { help: helping } : {}),
 					reflectance,
 					sources: job.sources,
 					receivers: job.receivers,
@@ -399,6 +407,7 @@ export function createDiffuseHost(scene: OpticalScene) {
 					result: { ...result, patches: job.patches ? result.patches : null },
 				};
 			} finally {
+				helping?.end();
 				if (running === token) running = null;
 				settle();
 			}

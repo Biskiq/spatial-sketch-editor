@@ -44,6 +44,7 @@ import {
 	type DisplayState,
 	gatherDisplay,
 } from './display';
+import type { PointHelp } from './point-blocks';
 import type { MemoryLedger } from './memory';
 import type { PortalGuide, PortalStats } from './portal';
 import { newPairedWork, type PairedWork } from './paired';
@@ -413,6 +414,7 @@ export async function displayPhase(
 	request: DisplayRequest | undefined,
 	x: { x: Float64Array; first: Float64Array; fog?: import('../weather/bounds').Fog },
 	lights: readonly DiffuseLight[],
+	help: PointHelp | null = null,
 ) {
 	const { scene, set, previous, boxes, checkpoint, options } = pass;
 	const display = new Map<DisplayLevel, DisplayRetained>();
@@ -441,6 +443,7 @@ export async function displayPhase(
 			options.offset,
 			options.shadowRays,
 			options.seed,
+			help,
 		);
 		product = gathered.product;
 		display.set(request.level, {

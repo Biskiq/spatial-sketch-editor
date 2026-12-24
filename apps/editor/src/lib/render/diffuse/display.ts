@@ -56,8 +56,14 @@ import {
 	type SettledRectSource,
 } from './direct';
 import { directionSet } from './directions';
-import { chartSamples } from './display-pages';
+import { chartSamples, recordedSamples } from './display-pages';
 import { castPoint, type PointRays, refresh } from './display-rays';
+import {
+	castPointsTogether,
+	hemisphereOf,
+	type DisplayPoint,
+	type PointHelp,
+} from './point-blocks';
 import { packBank, packDirectBank } from './display-pack';
 import { directTotalAt } from './direct-total';
 import { stream } from './random';
@@ -201,6 +207,8 @@ export async function gatherDisplay(
 	directSamples: number,
 	/** Sample seed (the engine's `options.seed`). */
 	seed: number,
+	/** Who may cast some of the rays. */
+	help: PointHelp | null = null,
 ): Promise<{ product: DisplayProduct; state: DisplayState }> {
 	const stride = request.level === 'coarse' ? 2 : 1;
 	const ds = directionSet(stride);
@@ -251,8 +259,42 @@ export async function gatherDisplay(
 		set,
 		fog: solved.fog && solved.fog.length > 0 ? solved.fog : undefined,
 	};
-	const hemispheres = new Map<string, Uint16Array>();
+	const above = hemisphereOf(ds);
 	const { previous, reused, boxes } = retained;
+	const wide = set.patches.length > 0x7fff;
+
+	/** Rays of new points that were cast together, by point. */
+	const together = new Map<string, Pick<PointRays, 'target' | 'distance' | 'transmission'>>();
+	if (help) {
+		const points: DisplayPoint[] = [];
+		const keys: string[] = [];
+		const want = (origin: Vec3, hemisphere: Vec3 | null) => {
+			const key = pointKey(request.level, origin, hemisphere);
+			if (previous && retained.state.points.has(key)) return;
+			points.push({ origin, hemisphere });
+			keys.push(key);
+		};
+		for (const origin of request.sites) if (origin) want(origin, null);
+		let seen = 0;
+		if (request.charts)
+			for (const [chart, x, y] of recordedSamples(request.charts)) {
+				if (++seen % 256 === 0) await checkpoint();
+				want(chartPosition(chart, x, y), chart.normal);
+			}
+		const cast = await castPointsTogether({
+			scene,
+			occurrences: set.occurrences,
+			points,
+			stride,
+			wide,
+			help,
+			checkpoint,
+			work,
+		});
+		cast?.forEach((rays, i) => {
+			together.set(keys[i]!, rays);
+		});
+	}
 
 	const acquire = async (origin: Vec3, hemisphere: Vec3 | null) => {
 		await checkpoint();
@@ -331,29 +373,19 @@ export async function gatherDisplay(
 			next.points.set(key, rays);
 			return rays;
 		}
-		const side = hemisphere?.join(',') ?? 'sphere';
-		let indices = hemispheres.get(side);
-		if (!indices) {
-			const own: number[] = [];
-			ds.direction.forEach((d, j) => {
-				if (!hemisphere || d[0] * hemisphere[0] + d[1] * hemisphere[1] + d[2] * hemisphere[2] > 0)
-					own.push(j);
-			});
-			indices = Uint16Array.from(own);
-			hemispheres.set(side, indices);
-		}
+		const indices = above(hemisphere);
+		const ahead = together.get(key);
 		const rays: PointRays = {
 			origin,
 			indices,
-			target:
-				set.patches.length > 0x7fff
-					? new Int32Array(indices.length)
-					: new Int16Array(indices.length),
-			distance: new Float32Array(indices.length),
-			transmission: new Map(),
+			...(ahead ?? {
+				target: wide ? new Int32Array(indices.length) : new Int16Array(indices.length),
+				distance: new Float32Array(indices.length),
+				transmission: new Map(),
+			}),
 			direct: new Map(),
 		};
-		for (let k = 0; k < indices.length; k++) castPoint(scene, set, ds, rays, k, work);
+		if (!ahead) for (let k = 0; k < indices.length; k++) castPoint(scene, set, ds, rays, k, work);
 		for (const source of settled.sources) {
 			if (source.kind !== 'rect') continue;
 			rays.direct.set(source.key, rebuild(source, false));

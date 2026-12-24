@@ -8,6 +8,8 @@
  */
 import { joinClosure, type ClosurePart } from '../diffuse/closure';
 import type { DiffuseClosure } from '../diffuse/engine-types';
+import type { OccurrenceEntry } from '../diffuse/exchange';
+import { pointBlockSteps, type PointBlock, type PointRequest } from '../diffuse/point-blocks';
 import type { DiffuseSources } from '../diffuse/types';
 import { solvedCausticOf, type SolvedCaustic } from '../g4/caustic-closure';
 import { blockBuffers, type ForwardBlock, type ForwardBlockTracer } from '../g4/forward-blocks';
@@ -58,6 +60,8 @@ export type SharedTile = Pick<TileSetup, 'view' | 'width' | 'height' | 'samples'
 export type TileMessage =
 	| { readonly kind: 'scene'; readonly update: Update }
 	| { readonly kind: 'closure'; readonly part: ClosurePart }
+	/** D1's patches of one object, before their light is solved. */
+	| { readonly kind: 'patches'; readonly path: string; readonly entry: OccurrenceEntry }
 	| { readonly kind: 'caustic'; readonly part: TraceSharePart }
 	/** Solved caustic light of each patch, and how much of it guides. */
 	| { readonly kind: 'solved'; readonly exitance: Float64Array; readonly powers: Float64Array }
@@ -75,13 +79,21 @@ export type TileMessage =
 			readonly setup: { readonly gather?: GatherSetup; readonly trace?: ForwardTracerSetup };
 	  }
 	| { readonly kind: 'design'; readonly id: number; readonly design: CausticDesignSetup }
+	/** The scene and its patches are here, so display rays may be asked for. */
+	| { readonly kind: 'points'; readonly id: number }
+	| { readonly kind: 'point-block'; readonly id: number; readonly request: PointRequest }
 	| { readonly kind: 'gather-block'; readonly id: number; readonly request: GatherRequest }
 	| { readonly kind: 'photon-block'; readonly id: number; readonly range: OrderedRootRange };
 
 /** What a worker can be ready for. It learns to trace photons while it already gathers. */
-export type TileSkill = 'tile' | 'gather' | 'trace';
+export type TileSkill = 'tile' | 'gather' | 'trace' | 'points';
 
-type Block = TileBlock | GatherBlock | ForwardBlock | AllocateCausticProductionPlanResult;
+type Block =
+	| TileBlock
+	| GatherBlock
+	| ForwardBlock
+	| PointBlock
+	| AllocateCausticProductionPlanResult;
 export type TileReply =
 	| { readonly kind: 'ready'; readonly id: number; readonly skill: TileSkill }
 	| {
@@ -121,6 +133,7 @@ export function serveTiles(port: TilePort): void {
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
 	let photons: ForwardBlockTracer | null = null;
+	const occurrences = new Map<string, OccurrenceEntry>();
 	/** The task it was last told of. */
 	let task = 0;
 
@@ -187,6 +200,21 @@ export function serveTiles(port: TilePort): void {
 			const installed = scene.install(message.update);
 			if (installed.status !== 'installed') throw new Error(installed.reason);
 			closure = caustic = solved = tracer = gathering = photons = null;
+			occurrences.clear();
+		} else if (message.kind === 'patches') {
+			occurrences.set(message.path, message.entry);
+		} else if (message.kind === 'points') {
+			task = message.id;
+			tracer = gathering = photons = null;
+			port.postMessage({ kind: 'ready', id: message.id, skill: 'points' }, []);
+		} else if (message.kind === 'point-block') {
+			const block = drainSteps(pointBlockSteps(scene!, occurrences, message.request));
+			port.postMessage(
+				{ kind: 'block', id: message.id, block },
+				[block.target, block.distance, block.tinted, block.transmission].map(
+					(array) => array.buffer as ArrayBuffer,
+				),
+			);
 		} else if (message.kind === 'closure') {
 			closureParts.push(message.part);
 			const joined = joinClosure(closureParts);

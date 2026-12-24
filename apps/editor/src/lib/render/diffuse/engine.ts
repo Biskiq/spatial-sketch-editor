@@ -909,6 +909,7 @@ export class DiffuseEngine {
 			request.display,
 			{ x: solution.x, fog, first },
 			lights,
+			request.help,
 		);
 		await lap('display');
 

@@ -6,6 +6,7 @@ import type { OccurrenceBoundsChange, OpticalHit } from '../optics/types';
 import type { Components, DiffuseSources, Receiver, ReflectanceTable } from './types';
 import type { DisplayProduct, DisplayRequest } from './display';
 import type { DiffuseWork } from './passes';
+import type { PointHelp } from './point-blocks';
 import type { Solution } from './solve';
 
 export type DiffuseCausticStatus = 'qualified' | 'withheld' | 'off' | 'provisional';
@@ -74,6 +75,8 @@ export type DiffuseRequest = {
 	gatherRays?: number;
 	/** LF display receivers to fill with this solution (coarse, then fine in a later update). */
 	display?: DisplayRequest;
+	/** Who may cast some of the display rays. */
+	help?: PointHelp;
 	/** Polled at every checkpoint; true abandons the update without committing. */
 	shouldStop?: () => boolean;
 	/** Awaited at checkpoints once a time slice has elapsed (a worker yields its task here). */
