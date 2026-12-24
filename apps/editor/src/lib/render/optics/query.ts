@@ -1,10 +1,10 @@
-import { BackSide, Box3, FrontSide, Matrix3, Ray, Vector3 } from 'three';
+import { BackSide, Box3, FrontSide, Matrix3, Ray, Triangle, Vector3 } from 'three';
 import type { Vec3 } from '../atmosphere/types';
-import { opticalTriangleCast } from '../bvh-adapter';
-import { boxEntry, normalized } from './bounds';
+import { boxEntry, normalized, tuple } from './bounds';
 import { intersectSurface } from './exact-surface';
 import { evaluateHit, evaluateExactHit } from './hit';
 import type { OpticalScene } from './scene';
+import { castTriangles } from './triangle-cast';
 import { dielectricFresnel, sheetTransmissionLinear } from '../optical/sheet-optics';
 import { mediumIndex, type SolidMedium } from '../optical/solid-medium';
 import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, basis, projection, upsample } from '../transport/spectrum';
@@ -26,7 +26,7 @@ const ZERO: Vec3 = [0, 0, 0];
 const ONE: Vec3 = [1, 1, 1];
 const vec3 = (at: (axis: number) => number): Vec3 => [at(0), at(1), at(2)];
 const tolerance = (t: number) => 32 * Number.EPSILON * Math.max(1, Math.abs(t));
-const finite = (v: Vec3) => v.every(Number.isFinite);
+const finite = (v: Vec3) => Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
 const comparePath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 function makeRay(input: RayInput, endpoint: Vec3 | undefined) {
@@ -87,6 +87,12 @@ function collect(
 	const point = new Vector3();
 	const outward = new Vector3();
 	const localBox = new Box3();
+	const triangle = new Triangle();
+	const worldOrigin = tuple(ray.origin);
+	const worldDirection = tuple(ray.direction);
+	const local = new Ray();
+	const { origin, direction } = local;
+	const linear = new Matrix3();
 	work.tlasNodes = scene.index.cast(ray, near, bound, (path) => {
 		work.occurrences++;
 		const occurrence = scene.occurrences.get(path)!;
@@ -98,11 +104,7 @@ function collect(
 				return true;
 			}
 			work.triangles++;
-			const roots = intersectSurface(
-				ray.origin.toArray(),
-				ray.direction.toArray(),
-				occurrence.exact,
-			);
+			const roots = intersectSurface(worldOrigin, worldDirection, occurrence.exact);
 			for (const [root, { distance, part }] of (roots ?? []).entries()) {
 				const front = root === 0;
 				const receives = front ? material.side !== BackSide : material.side !== FrontSide;
@@ -127,38 +129,32 @@ function collect(
 			}
 			return false;
 		}
-		const direction = ray.direction
-			.clone()
-			.applyMatrix3(new Matrix3().setFromMatrix4(occurrence.inverse));
+		direction.copy(ray.direction).applyMatrix3(linear.setFromMatrix4(occurrence.inverse));
 		const scale = Math.hypot(direction.x, direction.y, direction.z);
-		const origin = ray.origin.clone().applyMatrix4(occurrence.inverse);
+		origin.copy(ray.origin).applyMatrix4(occurrence.inverse);
 		if (
 			!(scale > 0 && Number.isFinite(scale)) ||
-			!finite(origin.toArray()) ||
+			!finite(tuple(origin)) ||
 			!Number.isFinite(near * scale) ||
 			(Number.isFinite(far) && !Number.isFinite(far * scale))
 		) {
 			add({ distance: near, reason: 'unqualified-local-ray' });
 			return exhausted;
 		}
-		const local = new Ray(origin, direction.divideScalar(scale));
+		direction.divideScalar(scale);
 		const entry = (box: Box3) => boxEntry(box, local, near * scale, bound() * scale);
 		for (const range of occurrence.mesh.ranges) {
 			const material = occurrence.materials[range.range.materialIndex];
 			if (!material) continue;
-			opticalTriangleCast(
+			exhausted = castTriangles(
 				range.tree,
-				entry,
-				(box) => {
-					work.blasNodes++;
-					return entry(box) !== Infinity;
-				},
-				(triangle, face) => {
-					if (work.triangles >= limit) {
-						exhausted = true;
-						return true;
-					}
-					work.triangles++;
+				local,
+				near * scale,
+				() => bound() * scale,
+				limit,
+				work,
+				triangle,
+				(face) => {
 					triangle.getNormal(outward);
 					if (!(outward.lengthSq() > 0)) return false; // zero raster area
 					const dot = outward.dot(local.direction);
@@ -182,7 +178,11 @@ function collect(
 						}
 						return exhausted;
 					}
-					const distance = point.clone().sub(origin).dot(local.direction) / scale;
+					const distance =
+						((point.x - origin.x) * direction.x +
+							(point.y - origin.y) * direction.y +
+							(point.z - origin.z) * direction.z) /
+						scale;
 					if (!Number.isFinite(distance)) {
 						add({ distance: near, reason: 'invalid-intersection' });
 						return exhausted;
@@ -490,7 +490,7 @@ function refractDirection(
 		.clone()
 		.multiplyScalar(eta)
 		.addScaledVector(normal, eta * cosIncident - cosTransmitted);
-	if (!(out.lengthSq() > 0) || !finite(out.toArray())) return null;
+	if (!(out.lengthSq() > 0) || !finite(tuple(out))) return null;
 	return out.normalize();
 }
 
@@ -843,7 +843,7 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 			};
 		input = {
 			origin: query.start,
-			direction: delta.toArray(),
+			direction: tuple(delta),
 			mip: query.mip,
 			from: query.from,
 			maxTriangleTests: query.maxTriangleTests,

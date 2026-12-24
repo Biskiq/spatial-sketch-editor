@@ -23,6 +23,24 @@ export function boxEntry(box: Box3, ray: Ray, near: number, far: number): number
 	return near;
 }
 
+/**
+ * What a walk over many boxes, kept as six numbers each, needs of `boxEntry`: a margin that covers
+ * any box within `reach` of the origin, and divisors that are never zero. The slabs are then
+ * `(min - margin - o) * inverse` and `(max + margin - o) * inverse`.
+ */
+export const slabMargin = (reach: number, o: number) =>
+	16 * Number.EPSILON * Math.max(1, reach, Math.abs(o));
+/** Along an axis the ray does not move on, a slab holds all of it or nothing. */
+export const slabInverse = (d: number) => (d === 0 ? 1e300 : 1 / d);
+
+/** Largest distance from zero of any coordinate. */
+export function slabReach(boxes: Float32Array | Float64Array, stride: number): number {
+	let reach = 0;
+	for (let at = 0; at < boxes.length; at += stride)
+		for (let i = at; i < at + 6; i++) reach = Math.max(reach, Math.abs(boxes[i]!));
+	return reach;
+}
+
 export function boxArea({ min, max }: Box3): number {
 	if (max.x < min.x) return 0;
 	const x = max.x - min.x;
@@ -34,6 +52,9 @@ export function boxArea({ min, max }: Box3): number {
 export function finiteBounds(box: Box3) {
 	return !box.isEmpty() && [...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite);
 }
+
+/** `v.toArray()` fills an empty array one number after another, which costs more than a ray's walk. */
+export const tuple = ({ x, y, z }: Vector3): [number, number, number] => [x, y, z];
 
 export function normalized(v: Vector3): Vector3 | null {
 	const length = Math.hypot(v.x, v.y, v.z);

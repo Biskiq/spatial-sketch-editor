@@ -1,7 +1,7 @@
 import { Matrix3, Triangle, Vector3, type Ray } from 'three';
 import type { Vec3 } from '../atmosphere/types';
 import { readCoverage } from '../skylight/surface-coverage';
-import { normalized } from './bounds';
+import { normalized, tuple } from './bounds';
 import { surfacePoint, type SurfaceRoot } from './exact-surface';
 import type { BuiltOccurrence } from './scene';
 import type { OpticalHit, OpticalMaterial } from './types';
@@ -18,13 +18,14 @@ function interpolated(
 	const attr = attributes[name];
 	if (!attr) return null;
 	const { size, values } = attr;
-	const out = new Array<number>(size);
+	const out: number[] = [];
 	for (let component = 0; component < size; component++)
-		out[component] =
+		out.push(
 			0 +
-			values[ids[0] * size + component]! * weights[0] +
-			values[ids[1] * size + component]! * weights[1] +
-			values[ids[2] * size + component]! * weights[2];
+				values[ids[0] * size + component]! * weights[0] +
+				values[ids[1] * size + component]! * weights[1] +
+				values[ids[2] * size + component]! * weights[2],
+		);
 	return out;
 }
 
@@ -73,7 +74,7 @@ function shadingBasis(
 		if (normalized(tangent))
 			return {
 				kind: 'mesh-tangent',
-				tangent: tangent.toArray(),
+				tangent: tuple(tangent),
 				parity: handedness < 0 ? (occurrence.parity === 1 ? -1 : 1) : occurrence.parity,
 			};
 	}
@@ -83,7 +84,7 @@ function shadingBasis(
 		const seed = Math.abs(normal.x) < 0.8 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
 		axis.crossVectors(seed, normal).normalize();
 	}
-	return { kind: 'sampling', axis: axis.toArray() };
+	return { kind: 'sampling', axis: tuple(axis) };
 }
 
 export function evaluateHit(
@@ -103,7 +104,8 @@ export function evaluateHit(
 	if (material.surface.kind === 'dielectric' && occurrence.solid?.status !== 'qualified')
 		return occurrence.solid?.status === 'refused' ? occurrence.solid.reason : 'solid-unadmitted';
 	const { attributes } = occurrence.mesh.data;
-	const weights = triangle.getBarycoord(localPosition, new Vector3())?.toArray();
+	const barycentric = triangle.getBarycoord(localPosition, new Vector3());
+	const weights = barycentric && tuple(barycentric);
 	if (
 		!weights ||
 		!weights.every((weight) => Number.isFinite(weight) && weight >= -1e-7 && weight <= 1 + 1e-7)
@@ -133,7 +135,7 @@ export function evaluateHit(
 		interpolated(attributes, 'tangent', ids, weights),
 	);
 	const sourceTriangle = range.primitive.sourceTriangle[face]!;
-	const position = localPosition.clone().applyMatrix4(occurrence.world).toArray();
+	const position = tuple(localPosition.clone().applyMatrix4(occurrence.world));
 	const m = occurrence.world.elements;
 	let error = 1;
 	for (let axis = 0; axis < 3; axis++)
@@ -166,9 +168,9 @@ export function evaluateHit(
 		barycentric: weights,
 		side: front ? 'front' : 'back',
 		receives,
-		normal: normal.toArray(),
+		normal: tuple(normal),
 		windingParity: occurrence.parity,
-		shading: { normal: shading.toArray(), basis },
+		shading: { normal: tuple(shading), basis },
 		uv,
 		coverage: { opacity, mip: 0 },
 		mediumInterface: material.surface,
@@ -192,7 +194,7 @@ export function evaluateExactHit(
 	if (material.surface.kind === 'dielectric' && occurrence.solid?.status !== 'qualified')
 		return occurrence.solid?.status === 'refused' ? occurrence.solid.reason : 'solid-unadmitted';
 	const surface = occurrence.exact!;
-	const at = surfacePoint(surface, part, ray.at(distance, new Vector3()).toArray());
+	const at = surfacePoint(surface, part, tuple(ray.at(distance, new Vector3())));
 	if (!at) return 'unqualified-normal';
 	const { centre, radius } = surface;
 	const extent = surface.kind === 'sphere' ? radius : radius + surface.half;
@@ -220,9 +222,9 @@ export function evaluateExactHit(
 		barycentric: [1, 0, 0],
 		side: front ? 'front' : 'back',
 		receives,
-		normal: normal.toArray(),
+		normal: tuple(normal),
 		windingParity: occurrence.parity,
-		shading: { normal: shading.toArray(), basis: { kind: 'sampling', axis: axis.toArray() } },
+		shading: { normal: tuple(shading), basis: { kind: 'sampling', axis: tuple(axis) } },
 		uv: {},
 		coverage: { opacity: 1, mip: 0 },
 		mediumInterface: material.surface,

@@ -44,6 +44,7 @@ export type GuidePlace = {
 	pick(u: number): number;
 	/** Chance that `pick` returns this route. */
 	chance(route: number): number;
+	readonly bytes: number;
 };
 
 export type BroadGuide = {
@@ -73,8 +74,11 @@ const PROBED = 12;
 const HIDDEN_SHARE = 0.05;
 /** Blocks that bring less than this share of the strongest are left to the lobe. */
 const FAINT = 1e-3;
-/** Places are dropped together beyond this and made again when needed; each depends on itself alone. */
-const PLACES_MAX_BYTES = 12 * 2 ** 20;
+/**
+ * Places used since the last time this filled up are kept and the others dropped, to be made again
+ * when needed; each depends on itself alone. So twice this is the most they take.
+ */
+const PLACES_MAX_BYTES = 8 * 2 ** 20;
 
 type Block = {
 	/** Its patches are `members[first … end)`. */
@@ -84,6 +88,18 @@ type Block = {
 	readonly normal: [number, number, number];
 	power: number;
 };
+
+/** The heaviest entries, the heaviest first. */
+function strongestOf<T extends { readonly weight: number }>(entries: readonly T[], most: number) {
+	const best: T[] = [];
+	for (const entry of entries) {
+		if (best.length === most && !(entry.weight > best[most - 1]!.weight)) continue;
+		let at = best.length === most ? most - 1 : best.length;
+		for (; at > 0 && entry.weight > best[at - 1]!.weight; at--) best[at] = best[at - 1]!;
+		best[at] = entry;
+	}
+	return best;
+}
 
 /** How far short of a patch its view is tested. */
 const TOUCH_M = 0.005;
@@ -109,6 +125,16 @@ function mirrored(x: Vec3, sheet: FlatSheet): Vec3 {
 	return [x[0] - k * n[0], x[1] - k * n[1], x[2] - k * n[2]];
 }
 
+/** Whether a point of a pane's plane lies more than `margin` past its edge, along half of it. */
+function beyond(p: Vec3, centre: Vec3, half: Vec3, margin: number): boolean {
+	const square = half[0] * half[0] + half[1] * half[1] + half[2] * half[2];
+	const along =
+		Math.abs(
+			(p[0] - centre[0]) * half[0] + (p[1] - centre[1]) * half[1] + (p[2] - centre[2]) * half[2],
+		) - square;
+	return along > 0 && along * along > margin * margin * square;
+}
+
 /** Where the way from an image to a point crosses the pane, or `null` when it misses by `margin`. */
 function crossing(
 	image: Vec3,
@@ -118,21 +144,17 @@ function crossing(
 	margin: number,
 ) {
 	const { centre: c, normal: n, u, v } = sheet;
-	const d = [to[at]! - image[0], to[at + 1]! - image[1], to[at + 2]! - image[2]] as const;
-	const toward = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+	const dx = to[at]! - image[0];
+	const dy = to[at + 1]! - image[1];
+	const dz = to[at + 2]! - image[2];
+	const toward = dx * n[0] + dy * n[1] + dz * n[2];
 	const t =
 		((c[0] - image[0]) * n[0] + (c[1] - image[1]) * n[1] + (c[2] - image[2]) * n[2]) / toward;
 	// A patch that runs through the pane may have its middle behind it.
 	if (!(t > 0 && (t - 1) * Math.abs(toward) < margin)) return null;
-	const p: Vec3 = [image[0] + t * d[0], image[1] + t * d[1], image[2] + t * d[2]];
-	const out = [p[0] - c[0], p[1] - c[1], p[2] - c[2]] as const;
-	for (const e of [u, v]) {
-		const square = e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
-		const along = Math.abs(out[0] * e[0] + out[1] * e[1] + out[2] * e[2]) - square;
-		if (along > 0 && along * along > margin * margin * square) return null;
-	}
-	const cos = Math.abs(toward) / Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-	return { point: p, cos };
+	const point: Vec3 = [image[0] + t * dx, image[1] + t * dy, image[2] + t * dz];
+	if (beyond(point, c, u, margin) || beyond(point, c, v, margin)) return null;
+	return { point, cos: Math.abs(toward) / Math.sqrt(dx * dx + dy * dy + dz * dz) };
 }
 
 /** With a `scene`, places prefer the patches they can see. `mirrors` are its flat panes. */
@@ -185,6 +207,8 @@ export function createBroadGuide(
 		}
 		blocks.push(block);
 	}
+	const blockCentres = Float64Array.from(blocks.flatMap((block) => block.centre));
+	const blockNormals = Float64Array.from(blocks.flatMap((block) => block.normal));
 
 	/** Light a small source of this power sends to a surface, unblocked. */
 	const received = (
@@ -207,7 +231,8 @@ export function createBroadGuide(
 		return (power * here * there) / (square * Math.max(square, softness));
 	};
 
-	const places = new Map<string, GuidePlace | null>();
+	let places = new Map<string, GuidePlace | null>();
+	let olderPlaces = places;
 	const fixedBytes =
 		blockOf.byteLength +
 		members.byteLength +
@@ -216,11 +241,16 @@ export function createBroadGuide(
 		centres.byteLength +
 		normals.byteLength +
 		areas.byteLength +
-		powers.byteLength;
-	let bytes = fixedBytes;
+		powers.byteLength +
+		blockCentres.byteLength +
+		blockNormals.byteLength;
+	let placeBytes = 0;
+	let olderBytes = 0;
 
 	/** Blocks and single patches in one ascending numbering, once for each way to see them. */
 	const stride = blocks.length + members.length;
+
+	const Ids = stride * (mirrors.length + 1) <= 0xffff ? Uint16Array : Int32Array;
 
 	const createPlace = (x: Vec3, n: Vec3): GuidePlace | null => {
 		type View = { readonly eye: Vec3; readonly up: Vec3; readonly sheet: FlatSheet | null };
@@ -240,21 +270,29 @@ export function createBroadGuide(
 		const found: { view: number; block: number; weight: number; split: boolean }[] = [];
 		let strongest = 0;
 		views.forEach((view, at) => {
+			const { eye, up, sheet } = view;
 			for (let b = 0; b < blocks.length; b++) {
 				const block = blocks[b]!;
-				const { eye, up, sheet } = view;
-				const square =
-					(block.centre[0] - eye[0]) ** 2 +
-					(block.centre[1] - eye[1]) ** 2 +
-					(block.centre[2] - eye[2]) ** 2;
+				const dx = blockCentres[b * 3]! - eye[0];
+				const dy = blockCentres[b * 3 + 1]! - eye[1];
+				const dz = blockCentres[b * 3 + 2]! - eye[2];
+				const square = dx * dx + dy * dy + dz * dz;
 				const split = square < (NEAR_BLOCKS * BLOCK_M) ** 2;
 				let weight = 0;
 				if (split)
 					for (let m = block.first; m < block.end; m++) weight += patchLight(view, members[m]!);
 				else {
-					weight = received(block.power, block.centre, block.normal, 0, eye, up, BLOCK_M * BLOCK_M);
+					weight = received(
+						block.power,
+						blockCentres,
+						blockNormals,
+						b * 3,
+						eye,
+						up,
+						BLOCK_M * BLOCK_M,
+					);
 					if (sheet && weight > 0) {
-						const met = crossing(eye, block.centre, 0, sheet, BLOCK_M / 2);
+						const met = crossing(eye, blockCentres, b * 3, sheet, BLOCK_M / 2);
 						weight *= met ? sheetReflectance(met.cos) : 0;
 					}
 				}
@@ -265,7 +303,7 @@ export function createBroadGuide(
 		});
 		if (!found.length) return null;
 		if (scene) {
-			for (const entry of found.toSorted((a, b) => b.weight - a.weight).slice(0, PROBED)) {
+			for (const entry of strongestOf(found, PROBED)) {
 				const block = blocks[entry.block]!;
 				const middle = 3 * members[(block.first + block.end) >> 1]!;
 				const to: Vec3 = [centres[middle]!, centres[middle + 1]!, centres[middle + 2]!];
@@ -297,7 +335,7 @@ export function createBroadGuide(
 		}
 		if (!entries.length) return null;
 		entries.sort((a, b) => a[0] - b[0]);
-		const id = new Int32Array(entries.length);
+		const id = new Ids(entries.length);
 		const sum = new Float32Array(entries.length);
 		let running = 0;
 		entries.forEach(([entry, weight], at) => {
@@ -305,7 +343,7 @@ export function createBroadGuide(
 			sum[at] = running += weight / strongest;
 		});
 		const total = sum[sum.length - 1]!;
-		bytes += id.byteLength + sum.byteLength;
+		placeBytes += id.byteLength + sum.byteLength;
 		const chanceOf = (entry: number): number => {
 			let low = 0;
 			let high = id.length - 1;
@@ -318,6 +356,7 @@ export function createBroadGuide(
 			return 0;
 		};
 		return {
+			bytes: id.byteLength + sum.byteLength,
 			pick(u) {
 				const v = u * total;
 				let low = 0;
@@ -368,25 +407,33 @@ export function createBroadGuide(
 		routeOf: (target, mirror) => target + (mirror + 1) * count,
 		mirrorOfRoute: (route) => Math.floor(route / count) - 1,
 		at(position, normal) {
-			const cell = [0, 1, 2].map((c) => Math.floor(position[c]! / PLACE_M));
-			const key = `${cell.join()}|${normal.map((v) => Math.round(8 * v)).join()}`;
+			const cx = Math.floor(position[0] / PLACE_M);
+			const cy = Math.floor(position[1] / PLACE_M);
+			const cz = Math.floor(position[2] / PLACE_M);
+			const [nx, ny, nz] = normal;
+			const key = `${cx},${cy},${cz}|${Math.round(8 * nx)},${Math.round(8 * ny)},${Math.round(8 * nz)}`;
 			let place = places.get(key);
-			if (place === undefined) {
+			if (place !== undefined) return place;
+			if (placeBytes > PLACES_MAX_BYTES) {
+				olderPlaces = places;
+				olderBytes = placeBytes;
+				places = new Map();
+				placeBytes = 0;
+			}
+			place = olderPlaces.get(key);
+			if (place) placeBytes += place.bytes;
+			else if (place === undefined) {
 				// The middle of the place, put back on this surface.
-				const middle = cell.map((v) => (v + 0.5) * PLACE_M);
+				const middle = [cx, cy, cz].map((v) => (v + 0.5) * PLACE_M);
 				const off =
-					(position[0] - middle[0]!) * normal[0] +
-					(position[1] - middle[1]!) * normal[1] +
-					(position[2] - middle[2]!) * normal[2] +
+					(position[0] - middle[0]!) * nx +
+					(position[1] - middle[1]!) * ny +
+					(position[2] - middle[2]!) * nz +
 					PLACE_LIFT_M;
-				if (bytes - fixedBytes > PLACES_MAX_BYTES) {
-					places.clear();
-					bytes = fixedBytes;
-				}
 				const [x, y, z] = middle.map((v, c) => v + off * normal[c]!);
 				place = createPlace([x!, y!, z!], normal);
-				places.set(key, place);
 			}
+			places.set(key, place);
 			return place;
 		},
 		density(place, route, distance, cos) {
@@ -394,7 +441,7 @@ export function createBroadGuide(
 			return (place.chance(route) * distance * distance) / (areas[route % count]! * cos);
 		},
 		get bytes() {
-			return bytes;
+			return fixedBytes + placeBytes + olderBytes;
 		},
 	};
 }

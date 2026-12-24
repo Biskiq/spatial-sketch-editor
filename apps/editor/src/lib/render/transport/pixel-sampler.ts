@@ -40,6 +40,18 @@ const directions = (() => {
 	return table;
 })();
 
+/** The same for whole bytes of an index: one table of 256 for each byte of each dimension. */
+const byteDirections = (() => {
+	const table = new Uint32Array(GROUP * 4 * 256);
+	for (let d = 0; d < GROUP; d++)
+		for (let byte = 0; byte < 4; byte++)
+			for (let value = 0; value < 256; value++)
+				for (let bit = 0; bit < 8; bit++)
+					if ((value >> bit) & 1)
+						table[((4 * d + byte) << 8) + value]! ^= directions[d * BITS + 8 * byte + bit]!;
+	return table;
+})();
+
 function reversed(x: number): number {
 	x = ((x >>> 1) & 0x55555555) | ((x & 0x55555555) << 1);
 	x = ((x >>> 2) & 0x33333333) | ((x & 0x33333333) << 2);
@@ -65,9 +77,14 @@ function scrambled(x: number, seed: number): number {
 }
 
 function sobol(index: number, dimension: number): number {
-	let v = 0;
-	for (let at = dimension * BITS; index; index >>>= 1, at++) if (index & 1) v ^= directions[at]!;
-	return v >>> 0;
+	const at = dimension << 10;
+	return (
+		(byteDirections[at + (index & 255)]! ^
+			byteDirections[at + 256 + ((index >>> 8) & 255)]! ^
+			byteDirections[at + 512 + ((index >>> 16) & 255)]! ^
+			byteDirections[at + 768 + (index >>> 24)]!) >>>
+		0
+	);
 }
 
 /** Every second bit of a number below 2^16. */
