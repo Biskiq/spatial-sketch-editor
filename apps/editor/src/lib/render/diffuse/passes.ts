@@ -415,6 +415,8 @@ export async function displayPhase(
 	x: { x: Float64Array; first: Float64Array; fog?: import('../weather/bounds').Fog },
 	lights: readonly DiffuseLight[],
 	help: PointHelp | null = null,
+	/** Nothing but the request differs from the update that left this state. */
+	same = false,
 ) {
 	const { scene, set, previous, boxes, checkpoint, options } = pass;
 	const display = new Map<DisplayLevel, DisplayRetained>();
@@ -437,6 +439,7 @@ export async function displayPhase(
 				previous: kept?.set ?? null,
 				reused: keptReused,
 				boxes: kept?.boxes ?? [],
+				same,
 			},
 			checkpoint,
 			lights,

@@ -75,6 +75,11 @@ export type DiffuseRequest = {
 	gatherRays?: number;
 	/** LF display receivers to fill with this solution (coarse, then fine in a later update). */
 	display?: DisplayRequest;
+	/**
+	 * The caller knows that scene, reflectance, sources and options are those of the last
+	 * update, so only what is asked for can differ.
+	 */
+	same?: boolean;
 	/** Who may cast some of the display rays. */
 	help?: PointHelp;
 	/** Polled at every checkpoint; true abandons the update without committing. */

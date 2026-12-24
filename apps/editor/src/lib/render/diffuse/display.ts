@@ -154,9 +154,25 @@ function nonFiniteHalves(values: Uint16Array | undefined): number {
 	return count;
 }
 
+/** What one display point gathered: per normal, and what it adds to the counts. */
+type Recorded = {
+	readonly values: Float64Array;
+	readonly direct: Float64Array;
+	readonly parts: Float64Array | null;
+	readonly peak: number;
+	readonly uncertain: number;
+	readonly lost: number;
+};
+
 export type DisplayState = {
 	points: Map<string, PointRays>;
 	set: PatchSet | null;
+	/** What the points gathered, and the solution they read. */
+	recorded?: {
+		readonly solution: Float64Array;
+		readonly components: boolean;
+		readonly points: Map<string, Recorded>;
+	};
 	/** Fog volumes of the solve that produced these rays (site integration attenuation). */
 	fog?: import('../weather/bounds').Fog;
 };
@@ -164,6 +180,14 @@ export type DisplayState = {
 export const displayPointKey = (level: DisplayLevel, origin: Vec3, hemisphere: Vec3 | null) =>
 	`${level}|${origin.map((v) => v.toFixed(6)).join(',')}|${hemisphere?.map((v) => v.toFixed(6)).join(',') ?? 'sphere'}`;
 const pointKey = displayPointKey;
+
+/** Bytes of what the points of a level gathered. */
+export function recordedBytes(state: DisplayState): number {
+	let bytes = 0;
+	for (const { values, direct, parts } of state.recorded?.points.values() ?? [])
+		bytes += values.byteLength + direct.byteLength + (parts?.byteLength ?? 0);
+	return bytes;
+}
 
 /** Samples whose segment meets a changed box, or whose answer V1 could not certify. */
 function staleDirect(row: DirectRow, start: Vec3, boxes: readonly Box[]): number[] {
@@ -197,6 +221,8 @@ export async function gatherDisplay(
 		previous: PatchSet | null;
 		reused: ReadonlySet<string>;
 		boxes: readonly Box[];
+		/** The scene, its materials and its lights are those the state was gathered for. */
+		same?: boolean;
 	},
 	checkpoint: () => Promise<void>,
 	/** Every physical source: the eligible raster previews are found here (`direct.ts`). */
@@ -258,7 +284,19 @@ export async function gatherDisplay(
 		points: new Map(),
 		set,
 		fog: solved.fog && solved.fog.length > 0 ? solved.fog : undefined,
+		recorded: {
+			solution: solved.x,
+			components: request.components === true,
+			points: new Map(),
+		},
 	};
+	const before = retained.state.recorded;
+	const known =
+		retained.same &&
+		before?.solution === solved.x &&
+		before.components === (request.components === true)
+			? before.points
+			: null;
 	const above = hemisphereOf(ds);
 	const { previous, reused, boxes } = retained;
 	const wide = set.patches.length > 0x7fff;
@@ -473,6 +511,7 @@ export async function gatherDisplay(
 	const componentDirectTotal: number[] = [];
 	let peak = 0;
 	const record = (rays: PointRays, normals: readonly Vec3[]) => {
+		const doubts = { uncertain: stats.uncertain, lost: stats.lost };
 		const { total, parts } = radiance(rays);
 		const corrections = normals.map((normal) => {
 			const correction: Rgb = [0, 0, 0];
@@ -495,7 +534,8 @@ export async function gatherDisplay(
 			work.triangles += totalWork.triangles;
 			stats.uncertain += totalWork.uncertain;
 		}
-		for (const v of total) peak = Math.max(peak, v);
+		let brightest = 0;
+		for (const v of total) brightest = Math.max(brightest, v);
 		const out = new Float64Array(3 * normals.length);
 		const direct = new Float64Array(3 * normals.length);
 		normals.forEach((n, i) => {
@@ -512,8 +552,35 @@ export async function gatherDisplay(
 				split.set(corrections[i]!, i * 15 + 9);
 				if (fullDirect) split.set(fullDirect.subarray(i * 3, i * 3 + 3), i * 15 + 12);
 			});
+		return {
+			values: out,
+			direct,
+			parts: split,
+			peak: brightest,
+			uncertain: stats.uncertain - doubts.uncertain,
+			lost: stats.lost - doubts.lost,
+		};
+	};
+	/** A point's light: what it gathered before when nothing it reads has changed. */
+	const sample = async (
+		origin: Vec3,
+		hemisphere: Vec3 | null,
+		normals: readonly Vec3[],
+	): Promise<Recorded> => {
+		const key = pointKey(request.level, origin, hemisphere);
+		let recorded = known?.get(key);
+		if (recorded) {
+			const rays = retained.state.points.get(key)!;
+			next.points.set(key, rays);
+			stats.retained += rays.target.length;
+			for (const row of rays.direct.values()) stats.direct.retained += row.count;
+			stats.uncertain += recorded.uncertain;
+			stats.lost += recorded.lost;
+		} else recorded = record(await acquire(origin, hemisphere), normals);
+		next.recorded!.points.set(key, recorded);
+		peak = Math.max(peak, recorded.peak);
 		stats.points++;
-		return { values: out, direct, parts: split };
+		return recorded;
 	};
 	// Components follow pack order, so a page's are its parent's, resampled like its values.
 	const keep = (split: Float64Array | null) => {
@@ -526,7 +593,7 @@ export async function gatherDisplay(
 		}
 	};
 	for (const origin of request.sites) {
-		const recorded = origin ? record(await acquire(origin, null), tileNormals) : null;
+		const recorded = origin ? await sample(origin, null, tileNormals) : null;
 		siteValues.push(recorded?.values ?? null);
 		siteDirect.push(recorded?.direct ?? null);
 		keep(recorded?.parts ?? null);
@@ -537,8 +604,7 @@ export async function gatherDisplay(
 	if (request.charts)
 		for (const recorded of await chartSamples(
 			request.charts,
-			async (chart, x, y) =>
-				record(await acquire(chartPosition(chart, x, y), chart.normal), normalsOf(chart)),
+			(chart, x, y) => sample(chartPosition(chart, x, y), chart.normal, normalsOf(chart)),
 			checkpoint,
 		)) {
 			if (recorded.parts) await checkpoint();
@@ -576,6 +642,7 @@ export async function gatherDisplay(
 			for (const uncertain of row.uncertain) stats.direct.uncertain += uncertain;
 		}
 	}
+	stats.bytes += recordedBytes(next);
 	work.rays += directWork.rays;
 	work.triangles += directWork.triangles;
 	stats.direct.rays = directWork.rays;

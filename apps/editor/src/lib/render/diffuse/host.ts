@@ -313,20 +313,19 @@ export function createDiffuseHost(
 				// Stage 6a · a coupled caustic solve on the very retained solve it reads
 				// leaves the engine's `#state` and `#ordinary` untouched until commit;
 				// keep `solved` intact so `closure()` continues returning `B_ordinary / π`
-				// without aborting in-flight G3 tiles.
+				// without aborting in-flight G3 tiles. The same holds for one more display of it.
 				const previous = solved;
 				const reflectanceKey = JSON.stringify(job.reflectance);
 				const key = JSON.stringify(job.options);
-				const restorable =
-					job.caustic !== undefined &&
+				const same =
 					previous !== null &&
 					pending.length === 0 &&
 					sameEpoch(previous.epoch, epoch) &&
 					previous.sources === job.sources.key &&
 					previous.reflectance === reflectanceKey &&
 					key === optionsKey;
-				token.restorable = restorable;
-				if (!restorable) solved = null;
+				token.restorable = same;
+				if (!same) solved = null;
 				if (!engine || key !== optionsKey) {
 					engine = new DiffuseEngine(job.options);
 					optionsKey = key;
@@ -346,6 +345,7 @@ export function createDiffuseHost(
 				helping = job.display ? (help?.() ?? null) : null;
 				const result = await activeEngine.update(scene, {
 					...(helping ? { help: helping } : {}),
+					...(same ? { same } : {}),
 					reflectance,
 					sources: job.sources,
 					receivers: job.receivers,
@@ -359,7 +359,7 @@ export function createDiffuseHost(
 				if (result === 'cancelled') {
 					if (
 						running === token &&
-						restorable &&
+						same &&
 						scene.current(epoch) &&
 						engine === activeEngine &&
 						activeEngine.closure()

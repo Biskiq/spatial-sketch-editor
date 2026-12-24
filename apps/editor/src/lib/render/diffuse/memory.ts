@@ -13,7 +13,7 @@
  * overhead (keys, maps, small vectors) is the stated per-entry estimate.
  */
 import { type DirectRow, directBytes } from './direct';
-import type { DisplayLevel, DisplayProduct } from './display';
+import type { DisplayLevel, DisplayProduct, DisplayState } from './display';
 import type { PatchGeometry } from './patches';
 import type { PatchSet } from './exchange';
 import type { RayRow } from './exchange';
@@ -115,6 +115,7 @@ type Retained = {
 					}
 				>;
 				set: PatchSet | null;
+				recorded?: DisplayState['recorded'];
 			};
 			set: PatchSet;
 		}
@@ -188,6 +189,15 @@ function visitHeld(
 			// the targets copy-on-write while old and new direct rows coexist.
 			for (const row of rays.direct.values()) visit(row, directBytes(row), level);
 		}
+		for (const recorded of kept.state.recorded?.points.values() ?? [])
+			visit(
+				recorded,
+				recorded.values.byteLength +
+					recorded.direct.byteLength +
+					(recorded.parts?.byteLength ?? 0) +
+					POINT_OVERHEAD,
+				level,
+			);
 		for (const set of [kept.set, kept.state.set]) if (set) for (const p of set.patches) patch(p);
 	}
 	visit(state.operator, state.operator.bytes, 'operator');

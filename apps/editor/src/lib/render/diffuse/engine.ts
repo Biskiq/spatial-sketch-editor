@@ -105,11 +105,40 @@ type OrdinaryCache = {
 	readonly bytes: number;
 };
 
+/** Let others run after each slice of work, and stop when asked. */
+function slicedCheckpoint(request: DiffuseRequest, paused: (milliseconds: number) => void) {
+	let resumed = now();
+	const slice = request.slice ?? 4;
+	// The scene may change while paused: stop is checked after every pause, before any read.
+	return async () => {
+		if (request.pause && now() - resumed > slice) {
+			const t = now();
+			await request.pause();
+			resumed = now();
+			paused(resumed - t);
+		}
+		if (request.shouldStop?.()) throw new Cancelled();
+	};
+}
+
 function sameFloat64(a: Float64Array, b: Float64Array): boolean {
 	if (a.length !== b.length) return false;
 	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
 	return true;
 }
+
+/** The last solve without caustic light, for another display of the same world. */
+type Published = {
+	readonly x: Float64Array;
+	readonly first: Float64Array;
+	readonly result: Omit<
+		DiffuseResult,
+		'work' | 'display' | 'patches' | 'receivers' | 'caustic' | 'ordinary'
+	>;
+	readonly labels: readonly string[];
+	readonly uncertain: number;
+	readonly lost: number;
+};
 
 type CausticResolution =
 	| { readonly inject: false; readonly readback: DiffuseCausticReadback }
@@ -307,6 +336,7 @@ export class DiffuseEngine {
 	 * `closure()` returns `B_ordinary / π` (never `B_combined / π`).
 	 */
 	#ordinary: OrdinaryCache | null = null;
+	#published: Published | null = null;
 	/** Retained bytes of `#state` the ledger does not walk (gather, multigrid, D3, D4). */
 	#extras = 0;
 	#generation = 0;
@@ -419,6 +449,7 @@ export class DiffuseEngine {
 	reset() {
 		this.#withheld = null;
 		this.#ordinary = null;
+		this.#published = null;
 		this.#state = null;
 		this.#sampler = null;
 		this.#samplerKey = '';
@@ -427,12 +458,86 @@ export class DiffuseEngine {
 
 	async update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | 'cancelled'> {
 		try {
-			return await this.#update(scene, request, false);
+			return (await this.#again(scene, request)) ?? (await this.#update(scene, request, false));
 		} catch (error) {
 			if (error instanceof Cancelled) return 'cancelled';
 			throw error;
 		}
 	}
+	/**
+	 * Another display of the world and lights that were solved last: only its new points are
+	 * gathered, and the solution stays the very same. Null when it takes a solve.
+	 */
+	async #again(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | null> {
+		const state = this.#state;
+		const published = this.#published;
+		if (!request.same || !request.display || !state || !published) return null;
+		if (request.caustic || request.receivers.length > 0) return null;
+		const work = newWork();
+		work.patches = state.set.patches.length;
+		let start = now();
+		const checkpoint = slicedCheckpoint(request, (paused) => {
+			start += paused;
+		});
+		const { display, product } = await displayPhase(
+			{
+				scene,
+				set: state.set,
+				previous: state,
+				reused: new Set(state.set.occurrences.keys()),
+				boxes: [],
+				options: this.options,
+				work,
+				guide: null,
+				checkpoint,
+			},
+			request.display,
+			{ x: published.x, fog: request.sources.fog, first: published.first },
+			request.sources.lights,
+			request.help,
+			true,
+		);
+		work.milliseconds.display = now() - start;
+		work.retainedUncertain = published.uncertain + (product?.stats.uncertain ?? 0);
+		work.retainedLost = published.lost + (product?.stats.lost ?? 0);
+		const next: State = { ...state, display };
+		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
+		work.memory = memoryLedger(held(next), 0, { extras: 0, state: held(state) }, product);
+		work.memory.retained += this.#extras;
+		work.memory.peak += this.#extras;
+		work.retainedBytes = work.memory.retained;
+		await checkpoint();
+		const labels = new Set(published.labels);
+		if (work.retainedUncertain) labels.add('uncertain-rays');
+		if (work.retainedLost) labels.add('unresolved-contact');
+		const finite = (product?.stats.nonFinite ?? 0) === 0;
+		if (!finite) return null;
+		this.#state = next;
+		const { result } = published;
+		return {
+			...result,
+			quality: quality(result.status, labels),
+			labels: [...labels].sort(),
+			patches: {
+				keys: [],
+				area: new Float64Array(),
+				rho: new Float64Array(),
+				h0: new Float64Array(),
+				b: new Float64Array(),
+				withheld: new Uint8Array(),
+			},
+			receivers: {
+				direct: new Float64Array(),
+				sky: new Float64Array(),
+				bounceOne: new Float64Array(),
+				remaining: new Float64Array(),
+				uncertain: new Float32Array(),
+			},
+			work,
+			display: product,
+		};
+	}
+
 	async #update(
 		scene: OpticalScene,
 		request: DiffuseRequest,
@@ -442,18 +547,9 @@ export class DiffuseEngine {
 		const prior = this.#state;
 		const work = newWork();
 		let mark = now();
-		let resumed = mark;
-		const slice = request.slice ?? 4;
-		// The scene may change while paused: stop is checked after every pause, before any read.
-		const checkpoint = async () => {
-			if (request.pause && now() - resumed > slice) {
-				const t = now();
-				await request.pause();
-				resumed = now();
-				mark += resumed - t;
-			}
-			if (request.shouldStop?.()) throw new Cancelled();
-		};
+		const checkpoint = slicedCheckpoint(request, (paused) => {
+			mark += paused;
+		});
 		const lap = async (phase: Phase) => {
 			const t = now();
 			work.milliseconds[phase] += t - mark;
@@ -978,6 +1074,7 @@ export class DiffuseEngine {
 		if (causticFinal?.injected && causticFinal.readback.status === 'provisional')
 			labels.add('caustic-provisional-diagnostic');
 
+		const solveLabels = [...labels];
 		if (work.retainedUncertain) labels.add('uncertain-rays');
 		if (work.retainedLost) labels.add('unresolved-contact');
 		// Publication safety: a non-finite value anywhere downstream of the solve
@@ -1016,6 +1113,7 @@ export class DiffuseEngine {
 		if (quality(status, labels) === 'invalid') {
 			this.#state = null;
 			this.#ordinary = null;
+			this.#published = null;
 			this.#extras = 0;
 			work.retention = 'discarded-invalid';
 		} else {
@@ -1023,10 +1121,34 @@ export class DiffuseEngine {
 		}
 		const { x, withheld, ...stats } = solution;
 		this.#withheld = this.#state ? Uint8Array.from(withheld) : null;
-		return {
+		const result: Published['result'] = {
 			status,
 			quality: quality(status, labels),
 			generation: operator.generation,
+			solve: stats,
+			operator: {
+				nonzeros: operator.col.length,
+				projectionMass: operator.projectionMass,
+				rawMass: operator.rawMass,
+				bytes: operator.bytes,
+				q: solution.q,
+			},
+			labels: [...labels].sort(),
+		};
+		if (request.caustic) {
+			// Caustic light joins a solve of its own; the ordinary one it reads still stands.
+			if (!request.same) this.#published = null;
+		} else if (this.#state)
+			this.#published = {
+				x,
+				first,
+				result,
+				labels: solveLabels,
+				uncertain: retained.uncertain,
+				lost: retained.lost,
+			};
+		return {
+			...result,
 			// Never alias retained state (operator.area, state.x): a host may transfer
 			// every array of a result to another thread.
 			patches: {
@@ -1038,15 +1160,6 @@ export class DiffuseEngine {
 				withheld,
 			},
 			receivers,
-			solve: stats,
-			operator: {
-				nonzeros: operator.col.length,
-				projectionMass: operator.projectionMass,
-				rawMass: operator.rawMass,
-				bytes: operator.bytes,
-				q: solution.q,
-			},
-			labels: [...labels].sort(),
 			work,
 			display: product,
 			...(causticFinal ? { caustic: causticFinal.readback } : {}),

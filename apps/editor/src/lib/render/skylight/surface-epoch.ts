@@ -1,7 +1,12 @@
 import type { Object3D } from 'three';
 import type { CapacityBytes, CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { runOpticalWorker } from './optical-worker';
-import type { SurfaceLight, SurfaceTraceRequest, SurfaceVisibility } from './surface-field';
+import {
+	joinSurfaceVisibility,
+	type SurfaceLight,
+	type SurfaceTraceRequest,
+	type SurfaceVisibility,
+} from './surface-field';
 import {
 	layoutFromDirectory,
 	makeSurfaceDirectory,
@@ -26,6 +31,9 @@ import { DIRECTION_COUNT } from './sampling';
 import { DataUtils } from 'three';
 
 const WORDS = DIRECTION_COUNT / 32;
+/** Workers that trace one field together, and the samples that are worth another one. */
+const TRACE_WORKERS = 3;
+const SAMPLES_PER_WORKER = 1024;
 /** Bytes of one field sample in one bank: nine RGBA16F normals. */
 const SAMPLE_BANK_BYTES = SURFACE_NORMALS * 8;
 const META_BYTES = MAX_SURFACE_CHARTS * (20 + MAX_CHART_CUTS * 4) * 4;
@@ -161,11 +169,29 @@ export function createSurfaceEpoch(
 		request: SurfaceTraceRequest,
 		signal: AbortSignal,
 	): Promise<SurfaceVisibility> {
-		return runOpticalWorker<SurfaceTraceRequest, SurfaceVisibility>(
-			new Worker(new URL('./surface.worker.ts', import.meta.url), { type: 'module' }),
-			request,
-			signal,
+		const samples = request.layout!.charts.reduce(
+			(sum, chart, i) => sum + (request.skip?.[i] ? 0 : chart.width * chart.height),
+			0,
 		);
+		// One core stays with the page.
+		const cores = (globalThis.navigator?.hardwareConcurrency ?? 2) - 1;
+		const of = request.hits
+			? 1
+			: Math.max(1, Math.min(TRACE_WORKERS, cores, Math.ceil(samples / SAMPLES_PER_WORKER)));
+		const together = new AbortController();
+		const parts = await Promise.all(
+			Array.from({ length: of }, (_, index) =>
+				runOpticalWorker<SurfaceTraceRequest, SurfaceVisibility>(
+					new Worker(new URL('./surface.worker.ts', import.meta.url), { type: 'module' }),
+					{ ...request, part: { index, of } },
+					AbortSignal.any([signal, together.signal]),
+				),
+			),
+		).catch((error) => {
+			together.abort(error); // Without one part the others are of no use.
+			throw error;
+		});
+		return joinSurfaceVisibility(parts);
 	}
 
 	/**

@@ -565,6 +565,51 @@ helpers that answer out of order, one of which leaves in the middle (`forward-bl
 Expected before any live run: finished picture from 165 s to about 100 s; first coherent picture from
 165 s to about 46 s, at about 15 s more until all is settled.
 
+## 26. Live gains, one at a time
+
+Gallery, cold start, seconds from opening, floor machine (M2, 16 GB). "Traced" is the first traced picture
+of any light, "finished" the first one of finished light.
+
+| Change | First light | Traced | Finished | Expected |
+|---|---|---|---|---|
+| Before helpers | 30.7 | 165.3 | 165.3 | |
+| Helpers for the solve, a picture during it (section 25) | 30.5 | 93.6 | 139.5 | 46 / 100 |
+| A helper plans the solve while the view is traced · `e795baa81`, `7f849a3d5` | 30.8 | 44.5 | 110.4 | 55 / 120 |
+| Helpers cast the display rays of ordinary light, flat solver | 24.8 | 37.8 | 95.9 | 38 / 98 |
+| Helpers settle a view's pixels and solve its caustic light · `00e3a7989` | 24.9 | 35.2 | 91.6 | 34 / 91 |
+| Photons start with the plan, cells linked from outlines | 24.7 | 35.3 | 84.8 | – / 85 |
+| Helpers reconstruct lanes of light | 24.7 | 35.1 | 82.2 | – / 79.5 |
+| Milestones grow fourfold | 24.7 | 35.3 | 80.0 | – / 76.5 |
+
+After a camera move the first traced picture comes after 5.9 s instead of 9.3.
+
+Every change but the last gives the same bits as before it, with helpers or without; each has a test that
+says so. The last drops the look at 65,536 photons a source. A look never ends a run early, so nothing
+statistical depends on it, but it reconstructs all the light.
+
+What the misses taught:
+
+- **Section 25 missed by a factor of two** because the picture and the plan both ran on the scene worker,
+  one after the other. Only moving the plan away gave the early picture.
+- **The first live run of that plan never delivered it.** First light started a task of its own and took
+  the helper that was planning. No test had run two tasks at once. A held helper now belongs to one task.
+- **A step that overlaps other work costs less than its own time.** The look at 65,536 photons took 6.5 s,
+  but helpers traced the next photons meanwhile, so dropping it gained 2.1. The same holds for lanes in
+  the first round. Expect the gain on the longest chain, not the time of the step.
+
+**Rejected live: one shared ray for both kinds of light (section 23).** It won in the bench. In the app, the
+settled cold picture had rms 1.71 instead of 1.70 against the reference (99 % of pixels: 1.21 instead of
+1.16), the picture after a camera move 1.42 instead of 1.31, and it settled 10 to 13 s later. Removed.
+
+**The faint squares on the walls are noise of stored light.** Eight times more gathered sky samples lower the
+error of 99 % of the pixels from 1.11–1.16 to 1.00, over 4 px blocks to 0.97, over 16 px to 0.83.
+Gathering makes about 0.27 of the squared error and 0.43 of a picture's own variance; photons make most of the
+rest. More samples are worth taking only on time that helpers have to spare.
+
+**Where set-up goes.** Of the 23 s before first light, 10 pass before ordinary light may start: the sky worker
+(3 to 7.5 s), then captures of the skylight, one face at a time. Overlapping them with ordinary light could
+save about 2.5 s but would change what ordinary light is guided by. Not pursued.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
