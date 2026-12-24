@@ -7,19 +7,15 @@
  * record is intentionally not reactive: every read is a frame-time read, and a
  * backend never changes inside a generation.
  */
-import { getContext, setContext } from 'svelte';
+import { getContext, onDestroy, setContext } from 'svelte';
 import type { WebGPURenderer } from 'three/webgpu';
 import type { RendererBackend, RendererSurface } from './renderer-backend';
 import type { FramePresenter } from './presentation/frame-presenter';
 import type { FinishViewGeneration } from './resources/finish-views';
 import type { OpticalCoordinator } from './optics/coordinator';
-import { createOpticalCapacity, type OpticalCapacity } from './optics/capacity';
-import {
-	detectOpticalTier,
-	limitsForTier,
-	OPTICAL_FLOOR_POLICY,
-	readHostDeviceMemory,
-} from './optics/resource-policy';
+import { createAppCapacity } from './optics/app-capacity';
+import type { OpticalCapacity } from './optics/capacity';
+import { appLimits, OPTICAL_FLOOR_POLICY, readHostDeviceMemory } from './optics/resource-policy';
 
 export type CanvasRendererState = {
 	/** The surface this host serves (`stage`, `preview`, ...), set once by CanvasHost. */
@@ -58,8 +54,9 @@ export type CanvasRendererState = {
 	 */
 	opticalCoordinator: OpticalCoordinator | null;
 	/**
-	 * The per-Canvas optical capacity admission ledger (I2): incremental optical
-	 * GPU and worker bytes are reserved here before dispatch.
+	 * The optical capacity admission ledger (I2) of this Canvas: incremental optical
+	 * GPU and worker bytes are reserved here before dispatch. All canvases of the page
+	 * share one budget.
 	 */
 	opticalCapacity: OpticalCapacity;
 	/** Presented frames of this host (CanvasHost's onPresented callback). */
@@ -69,10 +66,17 @@ export type CanvasRendererState = {
 
 const KEY = Symbol('biskiq.canvas-renderer-state');
 
+/** The page's one optical budget, made when the first canvas asks for it. */
+let appCapacity: ReturnType<typeof createAppCapacity> | null = null;
+
 /** Called once by `CanvasHost`, during its own initialisation. */
 export function provideCanvasRendererState(): CanvasRendererState {
-	const tier = detectOpticalTier({ deviceMemory: readHostDeviceMemory() });
-	const limits = limitsForTier(OPTICAL_FLOOR_POLICY, tier.tier);
+	appCapacity ??= createAppCapacity(
+		appLimits({ deviceMemory: readHostDeviceMemory() }),
+		OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
+	);
+	const share = appCapacity.join();
+	onDestroy(share.leave);
 	const state: CanvasRendererState = {
 		surface: null,
 		backend: null,
@@ -82,10 +86,7 @@ export function provideCanvasRendererState(): CanvasRendererState {
 		presenter: null,
 		capture: { depth: 0, reason: null },
 		opticalCoordinator: null,
-		opticalCapacity: createOpticalCapacity(limits, {
-			ceiling: limits,
-			evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
-		}),
+		opticalCapacity: share.capacity,
 		presentedFrames: 0,
 		lastPresentedAt: null,
 	};

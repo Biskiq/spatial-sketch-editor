@@ -54,9 +54,9 @@ import {
 	type OpticalCapacity,
 } from './capacity';
 import {
-	detectOpticalTier,
-	limitsForTier,
+	appLimits,
 	OPTICAL_FLOOR_POLICY,
+	OPTICAL_WORKING_TARGET_BYTES,
 	readHostDeviceMemory,
 } from './resource-policy';
 import { decodePayload } from './payload';
@@ -81,6 +81,7 @@ import {
 	type SceneContent,
 	type SolidTableInput,
 	type TraceInput,
+	type WorkerHeld,
 } from './scene-recipes';
 import { sameEpoch, uncertainty, type Epoch } from './types';
 import { meshUploadBytes, planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
@@ -134,11 +135,9 @@ export function createSceneHost(
 	hostOptions: SceneHostOptions = {},
 ) {
 	const scene = new OpticalScene();
-	const detectedTier = detectOpticalTier({ deviceMemory: readHostDeviceMemory() });
 	const initialLimits =
-		hostOptions.capacityLimits ?? limitsForTier(OPTICAL_FLOOR_POLICY, detectedTier.tier);
+		hostOptions.capacityLimits ?? appLimits({ deviceMemory: readHostDeviceMemory() });
 	const capacity: OpticalCapacity = createOpticalCapacity(initialLimits, {
-		ceiling: OPTICAL_FLOOR_POLICY.limits,
 		evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
 	});
 	/** Synchronized lease representing main-thread GPU + non-caustic CPU bytes (D1, display). */
@@ -155,6 +154,15 @@ export function createSceneHost(
 		} else {
 			externalCanvasLease.commit(used);
 		}
+	};
+	/** A reply with what this worker holds itself, for the page's count. */
+	const counted = <T extends object>(value: T): T & WorkerHeld => {
+		const { gpu, cpu } = capacity.held();
+		const external = externalCanvasLease?.bytes() ?? { gpu: 0, cpu: 0 };
+		return {
+			...value,
+			held: { gpu: Math.max(0, gpu - external.gpu), cpu: Math.max(0, cpu - external.cpu) },
+		};
 	};
 	const diffuse = createDiffuseHost(scene);
 	/** WS4b: worker-owned relightable retention integrated with `capacity`. */
@@ -369,7 +377,7 @@ export function createSceneHost(
 				epoch,
 				reason: 'worker-diffuse-error',
 			}));
-			if (!context.signal.aborted) emit(context, { outcome }, true);
+			if (!context.signal.aborted) emit(context, counted({ outcome }), true);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
 		}
@@ -383,14 +391,16 @@ export function createSceneHost(
 		try {
 			const outcome = await trace
 				.run(id, epoch, job, (pass) => {
-					emit(context, { outcome: pass }, false);
+					emit(context, counted({ outcome: pass }), false);
 				})
 				.catch(() => ({
 					status: 'cancelled' as const,
 					epoch,
 					reason: 'worker-trace-error',
 				}));
-			if (!context.signal.aborted) emit(context, { outcome }, true);
+			// The picture is settled: what is kept only to make the next one sooner may go.
+			capacity.trim(OPTICAL_WORKING_TARGET_BYTES);
+			if (!context.signal.aborted) emit(context, counted({ outcome }), true);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
 		}
@@ -616,7 +626,7 @@ export function createSceneHost(
 				outcome = published;
 				let delivered = false;
 				try {
-					delivered = emit(context, { outcome: published }, true);
+					delivered = emit(context, counted({ outcome: published }), true);
 				} finally {
 					if (delivered) deliveredGenerations.set(token.id, descriptor.generationId);
 					else generations.release(descriptor.generationId, 'delivery-failed');
@@ -783,7 +793,8 @@ export function createSceneHost(
 			context.signal.removeEventListener('abort', stop);
 			settle();
 		}
-		if (!context.signal.aborted) emit(context, { reply } satisfies CausticAllocateOutput, true);
+		if (!context.signal.aborted)
+			emit(context, counted({ reply }) satisfies CausticAllocateOutput, true);
 	}
 
 	/**
@@ -1069,7 +1080,7 @@ export function createSceneHost(
 					deliveredGenerationId = null;
 					reply = null;
 				}
-				const delivered = emit(context, { reply } satisfies CausticMilestoneOutput, true);
+				const delivered = emit(context, counted({ reply }) satisfies CausticMilestoneOutput, true);
 				if (deliveredGenerationId) {
 					if (delivered) deliveredGenerations.set(id, deliveredGenerationId);
 					else generations.release(deliveredGenerationId, 'delivery-failed');

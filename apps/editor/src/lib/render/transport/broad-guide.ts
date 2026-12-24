@@ -256,6 +256,60 @@ export function createBroadGuide(
 
 	const Ids = stride * (mirrors.length + 1) <= 0xffff ? Uint16Array : Int32Array;
 
+	/**
+	 * A place holds its entries alone. Made in `createPlace`, it would keep alive all that was
+	 * worked out there, some twenty times as much.
+	 */
+	const placeOfEntries = (id: Uint16Array | Int32Array, sum: Float32Array): GuidePlace => {
+		const total = sum[sum.length - 1]!;
+		const chanceOf = (entry: number): number => {
+			let low = 0;
+			let high = id.length - 1;
+			while (low <= high) {
+				const mid = (low + high) >> 1;
+				if (id[mid] === entry) return (sum[mid]! - (mid ? sum[mid - 1]! : 0)) / total;
+				if (id[mid]! < entry) low = mid + 1;
+				else high = mid - 1;
+			}
+			return 0;
+		};
+		return {
+			bytes: id.byteLength + sum.byteLength,
+			pick(u) {
+				const v = u * total;
+				let low = 0;
+				let high = sum.length - 1;
+				while (low < high) {
+					const mid = (low + high) >> 1;
+					if (v < sum[mid]!) high = mid;
+					else low = mid + 1;
+				}
+				const view = Math.floor(id[low]! / stride);
+				const entry = id[low]! - view * stride;
+				if (entry >= blocks.length) return view * count + members[entry - blocks.length]!;
+				const block = blocks[entry]!;
+				const before = low ? sum[low - 1]! : 0;
+				const w = (block.power * (v - before)) / (sum[low]! - before);
+				let a = block.first;
+				let b = block.end - 1;
+				while (a < b) {
+					const mid = (a + b) >> 1;
+					if (w < within[mid]!) b = mid;
+					else a = mid + 1;
+				}
+				return view * count + members[a]!;
+			},
+			chance(route) {
+				const view = Math.floor(route / count);
+				const target = route - view * count;
+				const b = blockOf[target]!;
+				if (b < 0) return 0;
+				const own = chanceOf(view * stride + blocks.length + placeOf[target]!);
+				return own > 0 ? own : (chanceOf(view * stride + b) * powers[target]!) / blocks[b]!.power;
+			},
+		};
+	};
+
 	const createPlace = (x: Vec3, n: Vec3): GuidePlace | null => {
 		type View = { readonly eye: Vec3; readonly up: Vec3; readonly sheet: FlatSheet | null };
 		const views: View[] = [{ eye: x, up: n, sheet: null }];
@@ -346,54 +400,8 @@ export function createBroadGuide(
 			id[at] = entry;
 			sum[at] = running += weight / strongest;
 		});
-		const total = sum[sum.length - 1]!;
 		placeBytes += id.byteLength + sum.byteLength;
-		const chanceOf = (entry: number): number => {
-			let low = 0;
-			let high = id.length - 1;
-			while (low <= high) {
-				const mid = (low + high) >> 1;
-				if (id[mid] === entry) return (sum[mid]! - (mid ? sum[mid - 1]! : 0)) / total;
-				if (id[mid]! < entry) low = mid + 1;
-				else high = mid - 1;
-			}
-			return 0;
-		};
-		return {
-			bytes: id.byteLength + sum.byteLength,
-			pick(u) {
-				const v = u * total;
-				let low = 0;
-				let high = sum.length - 1;
-				while (low < high) {
-					const mid = (low + high) >> 1;
-					if (v < sum[mid]!) high = mid;
-					else low = mid + 1;
-				}
-				const view = Math.floor(id[low]! / stride);
-				const entry = id[low]! - view * stride;
-				if (entry >= blocks.length) return view * count + members[entry - blocks.length]!;
-				const block = blocks[entry]!;
-				const before = low ? sum[low - 1]! : 0;
-				const w = (block.power * (v - before)) / (sum[low]! - before);
-				let a = block.first;
-				let b = block.end - 1;
-				while (a < b) {
-					const mid = (a + b) >> 1;
-					if (w < within[mid]!) b = mid;
-					else a = mid + 1;
-				}
-				return view * count + members[a]!;
-			},
-			chance(route) {
-				const view = Math.floor(route / count);
-				const target = route - view * count;
-				const b = blockOf[target]!;
-				if (b < 0) return 0;
-				const own = chanceOf(view * stride + blocks.length + placeOf[target]!);
-				return own > 0 ? own : (chanceOf(view * stride + b) * powers[target]!) / blocks[b]!.power;
-			},
-		};
+		return placeOfEntries(id, sum);
 	};
 
 	const mirrorAt = new Map(mirrors.map((sheet, i) => [sheet.path, i]));

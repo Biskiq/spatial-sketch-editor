@@ -24,7 +24,7 @@ import {
 import { createBoundedWorkerClient, type BoundedWorkerLike } from './bounded-worker';
 import { MAX_BOUNDED_PAGE_BYTES, type BoundedHandle, type ProductToken } from './bounded-protocol';
 import { decodePayload, encodePackedPayload, encodeReferencePayload } from './payload';
-import type { CapacityLease, OpticalCapacity } from './capacity';
+import type { CapacityBytes, CapacityLease, OpticalCapacity } from './capacity';
 import {
 	SCENE_MANIFEST_VERSION,
 	SCENE_PAGE_RANGE,
@@ -39,6 +39,7 @@ import {
 	type CausticWorkerStatus,
 	type QueryOutput,
 	type SolidTableOutput,
+	type WorkerHeld,
 } from './scene-recipes';
 import { planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
 import {
@@ -134,22 +135,30 @@ export function createWorldOpticalQueries(
 		} else {
 			causticCommittedLease.commit({ gpu: 0, cpu: safeBytes });
 		}
+		chargeWorker();
+	};
+	/** The rest of what the worker says it holds: only the page can add everything up. */
+	let workerHeld: CapacityBytes = { gpu: 0, cpu: 0 };
+	let workerLease: CapacityLease | null = null;
+	const chargeWorker = () => {
+		if (!capacity || disposed) return;
+		workerLease ??= capacity.require('scene-worker', { gpu: 0, cpu: 0 }, 'committed-optical');
+		workerLease.commit({
+			gpu: workerHeld.gpu,
+			cpu: Math.max(0, workerHeld.cpu - (causticCommittedLease?.bytes().cpu ?? 0)),
+		});
 	};
 	const buildCausticCapacitySync = (): CausticCapacitySync | undefined => {
 		if (!capacity) return undefined;
 		const stats = capacity.stats();
-		const ownCommitted = causticCommittedLease?.released()
-			? 0
-			: (causticCommittedLease?.bytes().cpu ?? 0);
+		const worker = workerLease?.bytes() ?? { gpu: 0, cpu: 0 };
+		const ownCommitted = worker.cpu + (causticCommittedLease?.bytes().cpu ?? 0);
+		const others = capacity.others();
 		return {
-			limits: {
-				gpu: stats.limits.gpu,
-				cpu: stats.limits.cpu,
-				...(stats.limits.unified === undefined ? {} : { unified: stats.limits.unified }),
-			},
+			limits: stats.limits,
 			externalUsed: {
-				gpu: stats.used.gpu,
-				cpu: Math.max(0, stats.used.cpu - ownCommitted),
+				gpu: Math.max(0, stats.used.gpu - worker.gpu) + others.gpu,
+				cpu: Math.max(0, stats.used.cpu - ownCommitted) + others.cpu,
 			},
 		};
 	};
@@ -289,6 +298,11 @@ export function createWorldOpticalQueries(
 					leases.push(page.lease);
 					if (page.payload === undefined) return;
 					const decoded = decodePayload<T>(page.payload, pages);
+					const { held } = decoded as WorkerHeld;
+					if (held) {
+						workerHeld = held;
+						chargeWorker();
+					}
 					pages.length = 0;
 					if (page.final) result = { value: decoded };
 					else progress?.(decoded);
@@ -1137,6 +1151,7 @@ export function createWorldOpticalQueries(
 		dispose() {
 			disposed = true;
 			releaseCausticCommittedLease();
+			workerLease?.release();
 			controller.abort('disposed');
 			worker.dispose();
 		},

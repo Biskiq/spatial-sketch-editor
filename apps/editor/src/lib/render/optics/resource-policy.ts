@@ -166,6 +166,23 @@ export const OPTICAL_FLOOR_POLICY: OpticalResourcePolicy = Object.freeze({
 	cancellationMechanism: 'message-channel-abort',
 });
 
+/**
+ * WS8's experimental budget for the whole app, on machines that report the floor tier's memory
+ * (owner decision, 2026-12-23). Every canvas and worker shares it. It is not a qualified floor:
+ * `OPTICAL_FLOOR_POLICY` stays the mode of all other machines.
+ */
+export const OPTICAL_APP_LIMITS = Object.freeze({
+	cpu: 1024 * 2 ** 20,
+	gpu: 256 * 2 ** 20,
+	/** What stays in memory, both kinds together. */
+	unified: 1024 * 2 ** 20,
+	/** The same while a job's scratch is part of it. */
+	peak: 1280 * 2 ** 20,
+}) satisfies CapacityLimits;
+
+/** What the app aims to hold once it has settled: caches above it are let go. */
+export const OPTICAL_WORKING_TARGET_BYTES = 750 * 2 ** 20;
+
 /** @deprecated Alias kept for transitional callers; use `OPTICAL_FLOOR_POLICY`. */
 export const PROVISIONAL_FLOOR_POLICY: OpticalResourcePolicy = OPTICAL_FLOOR_POLICY;
 
@@ -215,6 +232,14 @@ export function detectOpticalTier(env: TierEnvironment = {}): {
 
 export function limitsForTier(policy: OpticalResourcePolicy, tier: OpticalTier): CapacityLimits {
 	return tier === 'tier-0-subfloor' ? { ...policy.subfloorLimits } : { ...policy.limits };
+}
+
+/** The limits of the whole app on this machine. Unknown memory gets the floor's. */
+export function appLimits(env: TierEnvironment = {}): CapacityLimits {
+	const { tier } = detectOpticalTier(env);
+	return tier === 'tier-1-floor-m2-16gb' && (env.deviceMemory ?? 0) >= 8
+		? { ...OPTICAL_APP_LIMITS }
+		: limitsForTier(OPTICAL_FLOOR_POLICY, tier);
 }
 
 export type WithholdingTriggerInput = {
