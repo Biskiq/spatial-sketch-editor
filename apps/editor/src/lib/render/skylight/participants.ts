@@ -17,7 +17,7 @@ export type SourceMaterial = MeshStandardNodeMaterial & {
  * not a binding is currently shown, so camera-driven admission changes never
  * restart physical work.
  */
-function physicalMaterial(material: SourceMaterial): SourceMaterial {
+export function physicalMaterial(material: SourceMaterial): SourceMaterial {
 	const quiet = captureQuietOf(material);
 	if (quiet === null) return material;
 	const authored = quiet.kind === 'hide' ? quiet.authored : quiet.material;

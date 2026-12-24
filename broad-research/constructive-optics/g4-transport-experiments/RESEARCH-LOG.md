@@ -373,6 +373,63 @@ gain below comes from entries 16 and 17 alone. Time until each pass ended, Stage
 **Found on the way.** Stage and Preview each have a scene worker of their own, and each solves the same light, holds the
 same world and traces the same kind of tile. Both were busy at 97 to 99 % throughout.
 
+## 19. How good could a surface light cache be? (bench only)
+
+The first broad bounce replaced by its exact mean ("perfect cache"), 240 × 150, noise relative to
+the light, trimmed as elsewhere in this log:
+
+| Samples per pixel | 4 | 8 | 16 | 32 |
+| --- | --- | --- | --- | --- |
+| Gallery, as today | .497 | .339 | .230 | .177 |
+| Gallery, matte bounces cached | .223 | .158 | .095 | .084 |
+| Gallery, all broad bounces cached | .208 | .139 | .077 | .070 |
+| West, as today | .423 | .298 | .287 | .182 |
+| West, matte bounces cached | .129 | .110 | .070 | .046 |
+| West, all broad bounces cached | .072 | .021 | .026 | .017 |
+
+So a perfect cache is worth 5 to 10 times the samples, and what is left sits on about 1 % of the
+pixels. Error from interpolating between points: gallery .040 / .068 / .163 and west
+.036 / .020 / .012 at .125 / .25 / .5 m. A point needs about 1,000 rays.
+
+What a point costs. A **simple gather** sends one ray from a matte point to the nearest surface and
+reads the light stored there. A second, randomly chosen full path along the same ray adds what is
+not stored: gloss, glass solids, open surfaces. 40 points, 1,024 rays each:
+
+| View | Mean, full path | Mean, simple gather | µs per ray, full → simple | Noise, full → simple | Gain at equal error |
+| --- | --- | --- | --- | --- | --- |
+| Gallery | 118.00 | 117.80 | 215 → 24.8 | .0376 → .0479 | 5.4 |
+| West | 59.56 | 59.39 | 214 → 23.7 | .0335 → .0443 | 5.2 |
+
+Two mistakes on the way. Rays that crossed a frosted pane were dropped (light 9–17 % too weak); then
+the sky seen through frosted glass was counted, which the stored light already has (31–49 % too
+strong). The noise that remains comes from glass solids. At 24 µs the whole gallery (about 15,600
+points) would take some 380 s on one thread. That is too long without fewer rays or sharing between
+neighbours, so the cache is not built yet: where points go and how their error is bounded wait for
+the commissioned research.
+
+## 20. Real memory, and the guide that kept too much
+
+The budget of the app counted about 250 MiB. The browser's own numbers said several times that. Live,
+one view, two helper workers, memory still in use after a forced collection early in the viewing
+pass:
+
+| | Before | After |
+| --- | --- | --- |
+| Scene worker, heap + buffers (MiB) | 577 + 239 | 190 + 254 |
+| Each helper, heap + buffers (MiB) | 433 + 75 | 61 + 78 |
+| Whole page, all workers (MiB) | about 1,900 | about 980 |
+| Settled picture | 358.5 s | 324.7 s |
+
+Every place of the broad guide kept alive the whole computation that made it, because the function
+that draws from a place was created inside it. It now has only its own entries. The same run without
+helpers was not finished after 460 s (one run each, other programs running).
+
+The page now has one budget for all its views instead of one per view: 1 GiB in all, up to 1.25 GiB
+while a job's scratch is held, and caches trimmed to 750 MiB when a picture settles. It applies from
+8 GB of device memory; below that the old floor of 320 MiB stays. **Not yet true of the browser's
+own figures:** during the world solve the scene worker's heap still grows to about 1.1 GiB, most of
+it garbage, and two full views with four helpers ended a page once.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

@@ -3,6 +3,7 @@ import {
 	BoxGeometry,
 	CubeCamera,
 	Mesh,
+	MeshBasicMaterial,
 	MeshStandardMaterial,
 	Vector3,
 	WebGLCoordinateSystem,
@@ -23,6 +24,7 @@ import {
 	type LocalReflectionRoom,
 } from '$lib/render/reflection/local-reflection-geometry';
 import { scanReceivers } from '$lib/render/reflection/receiver-scan';
+import { tagCaptureQuiet } from '$lib/render/resources/capture-fallback';
 import {
 	admitsLocalReflection,
 	localDielectricWeight,
@@ -248,6 +250,34 @@ describe('LF3 qualified local reflection geometry', () => {
 		expect(scan.occupiedBounds).toEqual([]);
 		expect(localCaptureOrigin(room.box, scan.occupiedBounds, 0.02)?.choice).toBe('centre');
 		expect(localCaptureOrigin(room.box, scan.bounds, 0.02)?.choice).not.toBe('centre');
+	});
+
+	it('counts a surface that a stand-in shows for the moment as what it is', () => {
+		const room = {
+			roomId: 'room',
+			key: 'room',
+			box: {
+				roomId: 'room',
+				center: [0, 1.5, 0],
+				halfExtents: [3, 1.5, 3],
+				axisX: [1, 0],
+				axisZ: [0, 1],
+				planArea: 36,
+				floorElevation: 0,
+				ceilingElevation: 3,
+			},
+		} as Parameters<typeof scanReceivers>[1][number];
+		const authored = new MeshStandardMaterial({ metalness: 0, roughness: 0.04 });
+		const pane = new Mesh(new BoxGeometry(1, 1, 0.02), authored);
+		pane.position.y = 1.5;
+		pane.updateMatrixWorld(true);
+		const areas = () => scanReceivers([{ object: pane, role: 'content' }], [room]).areas;
+		const before = areas();
+		expect(before).toHaveLength(1);
+		const shown = new MeshBasicMaterial();
+		tagCaptureQuiet(shown, { kind: 'hide', authored });
+		pane.material = shown as unknown as MeshStandardMaterial;
+		expect(areas()).toEqual(before);
 	});
 
 	it('projects a reflected ray to the nearest forward face and samples from the capture origin', async () => {

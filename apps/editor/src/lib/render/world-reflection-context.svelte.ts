@@ -855,7 +855,8 @@ export function provideWorldReflections(
 			return () => {
 				const index = registrations.indexOf(registration);
 				if (index >= 0) registrations.splice(index, 1);
-				opticalQueries.invalidate();
+				// A view that closes takes its roots away first: the world is still whole here.
+				if (!opticalQueries.handOver()) opticalQueries.invalidate();
 				skylight?.geometryChanged();
 				markOpticalDependencyChanged();
 				scheduleRefresh();
