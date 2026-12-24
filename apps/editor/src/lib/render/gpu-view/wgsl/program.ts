@@ -4,6 +4,8 @@ import { CAUSTIC_WGSL } from './caustic';
 import { INTERSECT_WGSL } from './intersect';
 import { MATERIALS_WGSL } from './materials';
 import { ORDINARY_WGSL } from './ordinary';
+import { PATCHES_WGSL } from './patches';
+import { PROBES_WGSL } from './probes';
 import { RANDOM_WGSL } from './random';
 import { SCATTER_WGSL } from './scatter';
 import { SPECTRUM_WGSL } from './spectrum';
@@ -22,7 +24,14 @@ const COMMON = [
 	AIM_WGSL,
 ];
 
-/** Entry point `addSample`. */
-export const VIEW_PROGRAM = [...COMMON, ORDINARY_WGSL, CAUSTIC_WGSL, SUMS_WGSL].join('\n');
+/** Entry points `addSample`, `probePixel` and `tracePatch`. */
+export const VIEW_PROGRAM = [
+	...COMMON,
+	ORDINARY_WGSL,
+	CAUSTIC_WGSL,
+	SUMS_WGSL,
+	PROBES_WGSL,
+	PATCHES_WGSL,
+].join('\n');
 /** Entry point `aimLists`. */
 export const LISTS_PROGRAM = [...COMMON, AIM_LISTS_WGSL].join('\n');

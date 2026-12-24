@@ -78,11 +78,13 @@ it('a view with caustic light is the same whoever helps', async () => {
 	const failing: GpuView = {
 		run: 4,
 		warm: async () => {},
+		solve: async () => null,
 		release: () => {},
 		status: () => ({ refused: null }) as ReturnType<GpuView['status']>,
 		begin: async () => {
 			open++;
 			return {
+				own: async () => null,
 				trace: async ({ pixels }) => (runs++, pixels),
 				average: async () => null,
 				live: () => runs < 2,

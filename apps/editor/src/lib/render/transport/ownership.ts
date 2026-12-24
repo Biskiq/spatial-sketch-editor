@@ -73,6 +73,112 @@ export type OwnershipBlock = {
 	readonly labels: readonly string[];
 };
 
+/** What one point of a pixel looks at. */
+export type OwnershipProbe =
+	| { readonly status: 'nothing' }
+	| { readonly status: 'uncertain'; readonly reason?: string }
+	| {
+			readonly status: 'surface';
+			readonly surfaceId: string;
+			readonly materialId: string;
+			readonly opaque: boolean;
+			readonly distance: number;
+			/** Whether it has caustic light to show. */
+			readonly caustic: boolean;
+	  };
+
+export const ownershipMode = (capped: boolean) =>
+	capped ? ('capped-5x5' as const) : ('native-2x2' as const);
+
+/** Surfaces that the tile shows with or without caustic light. */
+export function ordinaryOwned(
+	shading: ReadonlyMap<string, SurfaceShading>,
+	materialId: string,
+	opaque: boolean,
+): boolean {
+	const sh = shading.get(materialId);
+	return !opaque || (sh !== undefined && specularOwned(sh));
+}
+
+/** Decides pixel by pixel, whoever looked at them. */
+export function createOwnershipCollector(
+	capped: boolean,
+	shading: ReadonlyMap<string, SurfaceShading>,
+	g4: boolean,
+) {
+	const mode = ownershipMode(capped);
+	const owned: number[] = [];
+	const g4Only: number[] = [];
+	const boundaries: [number, BoundaryPixelMeta][] = [];
+	const labels = new Set<string>();
+	let unresolved = 0;
+	return {
+		/** The probes in the order of the mode; `centre` looks through the middle of the pixel. */
+		add(pixel: number, probes: Iterable<OwnershipProbe>, centre: () => OwnershipProbe): void {
+			const results: OwnershipProbeResult[] = [];
+			const ordinaryResults: OwnershipProbeResult[] = [];
+			const hits: PixelProbeHit[] = [];
+			let ownedHits = 0;
+			let minOwnedDistance = Number.POSITIVE_INFINITY;
+			for (const probe of probes) {
+				if (probe.status !== 'surface') {
+					const result = probe.status === 'uncertain' ? 'unresolved' : 'raster';
+					if (probe.status === 'uncertain' && probe.reason?.startsWith('solid-'))
+						labels.add(probe.reason);
+					results.push(result);
+					ordinaryResults.push(result);
+					hits.push({
+						result,
+						surfaceId: null,
+						distance: Number.POSITIVE_INFINITY,
+						opaqueNonG4: false,
+					});
+					if (result === 'unresolved') break;
+					continue;
+				}
+				const ordinary = ordinaryOwned(shading, probe.materialId, probe.opaque);
+				const isOwned = ordinary || probe.caustic;
+				results.push(isOwned ? 'owned' : 'raster');
+				ordinaryResults.push(ordinary ? 'owned' : 'raster');
+				if (isOwned) {
+					ownedHits++;
+					minOwnedDistance = Math.min(minOwnedDistance, probe.distance);
+				}
+				hits.push({
+					result: isOwned ? 'owned' : 'raster',
+					surfaceId: probe.surfaceId,
+					distance: probe.distance,
+					opaqueNonG4: !isOwned && probe.opaque,
+				});
+			}
+			const decision = resolvePixelOwnership(mode, results);
+			for (const label of decision.labels) labels.add(label);
+			if (decision.unresolved) unresolved++;
+			else if (decision.owned) {
+				owned.push(pixel);
+				if (!resolvePixelOwnership(mode, ordinaryResults).owned) g4Only.push(pixel);
+				if (g4 && ownedHits > 0 && ownedHits < hits.length) {
+					const middle = centre();
+					const centerSurfaceId = middle.status === 'surface' ? middle.surfaceId : undefined;
+					boundaries.push([pixel, { centerSurfaceId, probes: hits, minOwnedDistance }]);
+				}
+			} else if (decision.deferredPartial) labels.add('mixed-resolution-conservative-ownership');
+		},
+		/** The same for a pixel that looks at owned surfaces only. */
+		addWhole(pixel: number, onlyCaustic: boolean): void {
+			owned.push(pixel);
+			if (onlyCaustic) g4Only.push(pixel);
+		},
+		block: (): OwnershipBlock => ({
+			owned: Int32Array.from(owned),
+			g4Only: Int32Array.from(g4Only),
+			boundaries,
+			unresolved,
+			labels: [...labels],
+		}),
+	};
+}
+
 /** Settle the pixels of some rows. */
 export function* ownershipSteps(
 	scene: OpticalScene,
@@ -82,112 +188,37 @@ export function* ownershipSteps(
 	fromRow: number,
 	toRow: number,
 ): Generator<void, OwnershipBlock, void> {
-	const owned: number[] = [];
-	const g4Only: number[] = [];
-	const boundaries: [number, BoundaryPixelMeta][] = [];
-	const labels = new Set<string>();
-	let unresolved = 0;
-	const mode = capped ? ('capped-5x5' as const) : ('native-2x2' as const);
-	const probes = OWNERSHIP_PROBES[mode];
-	for (let y = fromRow; y < toRow; y++) {
+	const collector = createOwnershipCollector(capped, shading, g4Runtime !== null);
+	const points = OWNERSHIP_PROBES[ownershipMode(capped)];
+	const look = (x: number, y: number, ox: number, oy: number): OwnershipProbe => {
+		const { origin, direction } = primaryRay(
+			view,
+			((x + ox) / width) * 2 - 1,
+			1 - ((y + oy) / height) * 2,
+		);
+		const r = queryOpticalScene(scene, { kind: 'nearest', ray: { origin, direction, mip: 0 } });
+		if (r.status === 'uncertain') return { status: 'uncertain', reason: r.reason };
+		if (r.status !== 'hit') return { status: 'nothing' };
+		return {
+			status: 'surface',
+			surfaceId: `${r.hit.instancePath}|${r.hit.materialId}`,
+			materialId: r.hit.materialId,
+			opaque: r.hit.mediumInterface.kind === 'opaque',
+			distance: r.hit.distance,
+			caustic:
+				g4Runtime !== null &&
+				(g4Runtime.provider.query(r.hit).ok || uReceiverTransportAvailable(g4Runtime, r.hit)),
+		};
+	};
+	function* probesOf(x: number, y: number) {
+		for (const [ox, oy] of points) yield look(x, y, ox, oy);
+	}
+	for (let y = fromRow; y < toRow; y++)
 		for (let x = 0; x < width; x++) {
 			if (x % STEP_PIXELS === 0) yield;
-			const results: OwnershipProbeResult[] = [];
-			const ordinaryResults: OwnershipProbeResult[] = [];
-			const hits: PixelProbeHit[] = [];
-			let ownedHits = 0;
-			let minOwnedDistance = Number.POSITIVE_INFINITY;
-			for (const [ox, oy] of probes) {
-				const { origin, direction } = primaryRay(
-					view,
-					((x + ox) / width) * 2 - 1,
-					1 - ((y + oy) / height) * 2,
-				);
-				const r = queryOpticalScene(scene, {
-					kind: 'nearest',
-					ray: { origin, direction, mip: 0 },
-				});
-				if (r.status === 'uncertain') {
-					if (r.reason.startsWith('solid-')) labels.add(r.reason);
-					results.push('unresolved');
-					ordinaryResults.push('unresolved');
-					hits.push({
-						result: 'unresolved',
-						surfaceId: null,
-						distance: Number.POSITIVE_INFINITY,
-						opaqueNonG4: false,
-					});
-					break;
-				}
-				if (r.status !== 'hit') {
-					results.push('raster');
-					ordinaryResults.push('raster');
-					hits.push({
-						result: 'raster',
-						surfaceId: null,
-						distance: Number.POSITIVE_INFINITY,
-						opaqueNonG4: false,
-					});
-					continue;
-				}
-				const face = r.hit.mediumInterface;
-				const sh = shading.get(r.hit.materialId);
-				const g4Receiver =
-					g4Runtime !== null &&
-					(g4Runtime.provider.query(r.hit).ok || uReceiverTransportAvailable(g4Runtime, r.hit));
-				const ordinaryOwned = face.kind !== 'opaque' || (sh && specularOwned(sh));
-				const isOwned = ordinaryOwned || g4Receiver;
-				const surfaceId = `${r.hit.instancePath}|${r.hit.materialId}`;
-				results.push(isOwned ? 'owned' : 'raster');
-				ordinaryResults.push(ordinaryOwned ? 'owned' : 'raster');
-				if (isOwned) {
-					ownedHits++;
-					minOwnedDistance = Math.min(minOwnedDistance, r.hit.distance);
-				}
-				hits.push({
-					result: isOwned ? 'owned' : 'raster',
-					surfaceId,
-					distance: r.hit.distance,
-					opaqueNonG4: !isOwned && face.kind === 'opaque',
-				});
-			}
-			const decision = resolvePixelOwnership(mode, results);
-			for (const label of decision.labels) labels.add(label);
-			if (decision.unresolved) unresolved++;
-			else if (decision.owned) {
-				const pixel = y * width + x;
-				owned.push(pixel);
-				if (!resolvePixelOwnership(mode, ordinaryResults).owned) g4Only.push(pixel);
-				if (g4Runtime !== null && ownedHits > 0 && ownedHits < hits.length) {
-					let centerSurfaceId: string | undefined;
-					if (capped) {
-						centerSurfaceId = hits[0]?.surfaceId ?? undefined;
-					} else {
-						const centerRay = primaryRay(
-							view,
-							((x + 0.5) / width) * 2 - 1,
-							1 - ((y + 0.5) / height) * 2,
-						);
-						const centerHit = queryOpticalScene(scene, {
-							kind: 'nearest',
-							ray: { origin: centerRay.origin, direction: centerRay.direction, mip: 0 },
-						});
-						if (centerHit.status === 'hit') {
-							centerSurfaceId = `${centerHit.hit.instancePath}|${centerHit.hit.materialId}`;
-						}
-					}
-					boundaries.push([pixel, { centerSurfaceId, probes: hits, minOwnedDistance }]);
-				}
-			} else if (decision.deferredPartial) labels.add('mixed-resolution-conservative-ownership');
+			collector.add(y * width + x, probesOf(x, y), () => look(x, y, 0.5, 0.5));
 		}
-	}
-	return {
-		owned: Int32Array.from(owned),
-		g4Only: Int32Array.from(g4Only),
-		boundaries,
-		unresolved,
-		labels: [...labels],
-	};
+	return collector.block();
 }
 
 /** Put the blocks of a view together, in the order of its rows. */

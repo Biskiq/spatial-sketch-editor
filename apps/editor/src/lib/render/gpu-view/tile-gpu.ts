@@ -10,15 +10,29 @@
  * be made again, and leaves when others need the room.
  */
 import type { CausticTraceRuntime } from '../g4/publication';
-import type { SolvedCaustic } from '../g4/caustic-closure';
+import type { CausticPatches, SolvedCaustic } from '../g4/caustic-closure';
+import { daylightShown } from '../g4/received-daylight';
 import type { UReceiverStoreIdentity } from '../g4/u-receiver-types';
 import type { DiffuseSources } from '../diffuse/types';
+import type { GuideTargets } from '../transport/broad-guide';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { flatSheets } from '../optics/flat-sheet';
 import type { StackEntry, TraceContext } from '../transport/context';
+import type { SurfaceShading } from '../optics/types';
+import type { OwnershipBlock } from '../transport/ownership';
 import type { BounceFilter } from '../transport/bounce-filter';
 import type { TileBlock } from '../transport/tile-block';
 import type { TraceView } from '../transport/view-rays';
+import {
+	BATCH,
+	BATCHES,
+	createPacer,
+	openBatches,
+	RUN,
+	SUM_BYTES,
+	UNIFORM_STRIDE,
+	type Pace,
+} from './batches';
 import {
 	COMPUTE,
 	MAP_READ,
@@ -29,25 +43,22 @@ import {
 	type GpuPipeline,
 } from './device';
 import { createGpuFilter, type GpuFilter } from './filter-gpu';
-import type { PackedEntry } from './scene-pack';
+import { solvePatches, type PatchSweep } from './patch-paths';
+import { probesReader } from './probes-reader';
 import { sumsReader } from './sums-reader';
-import { packView, packWorldSteps, UNIFORM_BYTES } from './view-pack';
+import {
+	packCausticLightSteps,
+	packView,
+	packWorldSteps,
+	UNIFORM_BYTES,
+	type PackedWorld,
+} from './view-pack';
+import { MOST_PATCHES, PATCH_ROWS } from './wgsl/patches';
+import { PROBE_ROWS } from './wgsl/probes';
 import { LISTS_PROGRAM, VIEW_PROGRAM } from './wgsl/program';
-import { SUM_ROWS } from './wgsl/sums';
 
-/** Pixels whose sums are on the GPU at a time, twice: one batch is read while the next is traced. */
-const BATCH = 16_384;
-const BATCHES = 2;
-const SUM_BYTES = SUM_ROWS * 16;
-/** Samples of a pixel before its sums are read; its surfaces are counted anew after that. */
-const RUN = 16;
-/** What one submission should take, in milliseconds, and how many may wait on the GPU. */
-const SUBMISSION_MS = 6;
-const AHEAD = 2;
 /** Patches whose lists one submission makes at first. */
 const FIRST_LISTS = 512;
-/** Uniforms of one sample, at an offset that every device takes. */
-const UNIFORM_STRIDE = 512;
 const OWNER = 'gpu-view';
 
 /** What a view reads. The same objects mean the same world. */
@@ -57,9 +68,11 @@ export type GpuWorldInput = {
 	readonly caustic: {
 		readonly runtime: CausticTraceRuntime;
 		readonly identity: UReceiverStoreIdentity | null;
-		readonly solved: SolvedCaustic;
+		/** `null` as long as it is being solved. */
+		readonly solved: SolvedCaustic | null;
 	} | null;
 };
+type Clock = { readonly due: () => boolean; readonly pause: () => Promise<boolean> };
 export type GpuTileInput = {
 	readonly view: TraceView;
 	readonly width: number;
@@ -69,13 +82,19 @@ export type GpuTileInput = {
 	/** 0 without caustic light. */
 	readonly eyeSeed: number;
 	readonly stack: readonly StackEntry[];
-	/** Pixels that only the caustic light brings in. */
-	readonly only: ReadonlySet<number>;
 };
 export type GpuTile = {
+	/** Which pixels the tile owns, or `null` when the CPU has to say. */
+	own(input: {
+		readonly shading: ReadonlyMap<string, SurfaceShading>;
+		readonly capped: boolean;
+		readonly stopped: () => boolean;
+	}): Promise<OwnershipBlock | null>;
 	/** Adds samples `from … to` of the pixels and gives back those it could not; `null` when stopped. */
 	trace(input: {
 		readonly pixels: readonly number[];
+		/** Pixels that only the caustic light brings in. */
+		readonly only: ReadonlySet<number>;
 		readonly from: number;
 		readonly to: number;
 		readonly stopped: () => boolean;
@@ -103,7 +122,12 @@ export type GpuViewStatus = {
 
 type Kernels = {
 	readonly device: GpuDevice;
-	readonly view: Promise<{ readonly pipeline: GpuPipeline; readonly layout: unknown }>;
+	readonly view: Promise<{
+		readonly pipeline: GpuPipeline;
+		readonly probes: GpuPipeline;
+		readonly paths: GpuPipeline;
+		readonly layout: unknown;
+	}>;
 	readonly lists: Promise<GpuPipeline>;
 	readonly filter: Promise<GpuFilter>;
 	lost: boolean;
@@ -111,10 +135,12 @@ type Kernels = {
 type World = {
 	readonly key: readonly unknown[];
 	readonly buffers: readonly GpuBuffer[];
-	readonly entries: readonly PackedEntry[];
-	readonly uniforms: Parameters<typeof packView>[0];
+	readonly packed: PackedWorld;
 	readonly lease: CapacityLease | null;
-	readonly aimed: boolean;
+	/** Patches whose lists are made for ordinary and for caustic light. */
+	readonly listed: [number, number];
+	/** The caustic light it has, or the powers that its lists were made for. */
+	lit: object | null;
 	gone: boolean;
 };
 
@@ -130,8 +156,12 @@ export function createGpuView(options: {
 	/** Whether a tile reads the world now. */
 	let busy = 0;
 	/** Units of work that fill one submission: pixels times samples, and patches. */
-	const samplePace = { units: BATCH / 4 };
-	const listPace = { units: FIRST_LISTS };
+	const paces: Record<'sample' | 'probe' | 'list' | 'path', Pace> = {
+		sample: { units: BATCH / 4 },
+		probe: { units: BATCH },
+		list: { units: FIRST_LISTS },
+		path: { units: BATCH / 4 },
+	};
 	let status: GpuViewStatus = {
 		refused: null,
 		packMs: 0,
@@ -174,11 +204,20 @@ export function createGpuView(options: {
 			});
 		const made: Kernels = {
 			device,
-			view: compile(
-				VIEW_PROGRAM,
-				'addSample',
-				device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-			).then((pipeline) => ({ pipeline, layout })),
+			view: Promise.all(
+				['addSample', 'probePixel', 'tracePatch'].map((entryPoint) =>
+					compile(
+						VIEW_PROGRAM,
+						entryPoint,
+						device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+					),
+				),
+			).then(([pipeline, probes, paths]) => ({
+				pipeline: pipeline!,
+				probes: probes!,
+				paths: paths!,
+				layout,
+			})),
 			lists: compile(LISTS_PROGRAM, 'aimLists', 'auto'),
 			filter: createGpuFilter(device, capacity),
 			lost: false,
@@ -206,54 +245,28 @@ export function createGpuView(options: {
 		status = { ...status, bytes: 0 };
 	}
 
-	/** Submits work in pieces that take about as long as they should. */
-	function pacer(device: GpuDevice, pace: { units: number }) {
-		const waiting: Promise<void>[] = [];
-		let since = 0;
-		return {
-			async submit(commands: unknown, units: number): Promise<void> {
-				const idle = waiting.length === 0;
-				device.queue.submit([commands]);
-				const sent = performance.now();
-				waiting.push(
-					device.queue.onSubmittedWorkDone().then(() => {
-						const now = performance.now();
-						const ms = now - Math.max(since, sent);
-						since = now;
-						status = {
-							...status,
-							submissions: status.submissions + 1,
-							longestSubmissionMs: Math.max(status.longestSubmissionMs, ms),
-						};
-						// After a pause the answer takes a while whatever the work: that says nothing.
-						if (idle) return;
-						const fits = (units * SUBMISSION_MS) / Math.max(0.1, ms);
-						pace.units = Math.max(64, Math.min(2 * pace.units, 0.5 * (pace.units + fits)));
-					}),
-				);
-				while (waiting.length >= AHEAD) await waiting.shift();
-			},
-			async done(): Promise<void> {
-				await Promise.all(waiting.splice(0));
-			},
+	const onDone = (ms: number) => {
+		status = {
+			...status,
+			submissions: status.submissions + 1,
+			longestSubmissionMs: Math.max(status.longestSubmissionMs, ms),
 		};
-	}
+	};
+	const pacerOf = (device: GpuDevice, pace: Pace) => createPacer(device, pace, onDone);
 
 	/** The world on the GPU, made anew when anything it is made from has changed. */
 	async function worldFor(
-		input: GpuWorldInput,
-		{ device, lists }: Kernels,
-		pause: () => Promise<boolean>,
-		due: () => boolean,
+		{ ctx, sources, caustic }: GpuWorldInput,
+		kernels: Kernels,
+		{ due, pause }: Clock,
 	): Promise<World | string | null> {
-		const { ctx, sources, caustic } = input;
+		const { device } = kernels;
 		const key = [
 			ctx.scene.epoch(),
 			ctx.closure?.solution ?? null,
 			sources.key,
 			JSON.stringify([...ctx.shading]),
 			caustic?.runtime.provider ?? null,
-			caustic?.solved ?? null,
 		];
 		if (world && !world.gone && world.key.every((part, i) => part === key[i])) {
 			capacity?.touchCache(OWNER);
@@ -264,11 +277,7 @@ export function createGpuView(options: {
 		const steps = packWorldSteps(
 			ctx,
 			sources,
-			caustic && {
-				runtime: caustic.runtime,
-				identity: caustic.identity,
-				exitance: caustic.solved.exitance,
-			},
+			caustic && { runtime: caustic.runtime, identity: caustic.identity },
 			[...flatSheets(ctx.scene)],
 		);
 		let step = steps.next();
@@ -278,133 +287,141 @@ export function createGpuView(options: {
 		const parts = [packed.geometry, packed.world, packed.patches, packed.patchLight];
 		const sizes = [...parts.map((part) => part.byteLength), packed.listBytes];
 		if (Math.max(...sizes) > device.limits.maxStorageBufferBindingSize) return 'buffer-size';
-		const bytes = sizes.reduce((sum, size) => sum + size, 0);
-		const lease = capacity?.reserve(OWNER, { gpu: bytes, cpu: 0 }, 'reproducible-cache') ?? null;
+		const bytes = {
+			gpu: sizes.reduce((sum, size) => sum + size, 0),
+			cpu: parts.reduce((sum, part) => sum + part.byteLength, 0),
+		};
+		const lease = capacity?.reserve(OWNER, bytes, 'reproducible-cache') ?? null;
 		if (capacity && !lease) return 'optical-budget';
 		const buffers = sizes.map((size) =>
 			device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
 		);
-		const aimed = packed.patchCount > 0;
-		const made: World = {
-			key,
-			buffers,
-			entries: packed.scene.entries,
-			uniforms: packed,
-			lease,
-			aimed,
-			gone: false,
-		};
-		world = made;
+		world = { key, buffers, packed, lease, listed: [0, 0], lit: null, gone: false };
 		for (const [i, part] of parts.entries()) device.queue.writeBuffer(buffers[i]!, 0, part);
 		const packMs = performance.now() - started;
-		if (aimed) {
-			const pipeline = await lists;
-			const view = { key: '', width: 1, height: 1, inverseProjection: UNIT, world: UNIT };
-			const words = new Uint32Array(packView(packed, { view, samples: 1, seed: 0, stack: [] }));
-			const pace = pacer(device, listPace);
-			const spent: GpuBuffer[] = [];
-			for (let first = 0; first < packed.patchCount && !made.gone; ) {
-				const wanted = 16 * Math.ceil(listPace.units / 16);
-				const count = Math.min(wanted, packed.patchCount - first);
-				words[41] = first;
-				words[42] = count;
-				const uniform = device.createBuffer({
-					size: UNIFORM_BYTES,
-					usage: USAGE.uniform | USAGE.to,
-				});
-				spent.push(uniform);
-				device.queue.writeBuffer(uniform, 0, words);
-				const encoder = device.createCommandEncoder();
-				const pass = encoder.beginComputePass();
-				pass.setPipeline(pipeline);
-				pass.setBindGroup(
-					0,
-					device.createBindGroup({
-						layout: pipeline.getBindGroupLayout(0),
-						entries: [uniform, ...buffers].map((buffer, i) => ({
-							binding: i === 5 ? 6 : i,
-							resource: { buffer },
-						})),
-					}),
-				);
-				pass.dispatchWorkgroups(Math.ceil(count / 16));
-				pass.end();
-				await pace.submit(encoder.finish(), count);
-				first += count;
-				if (due() && !(await pause())) drop();
-			}
-			await pace.done();
-			for (const uniform of spent) uniform.destroy();
-			if (made.gone) return null;
-		}
-		status = { ...status, packMs, listsMs: performance.now() - started - packMs, bytes };
+		status = { ...status, packMs, listsMs: 0, bytes: bytes.gpu };
 		capacity?.registerCache({
 			id: OWNER,
 			owner: OWNER,
-			bytes: { gpu: bytes, cpu: 0 },
-			recomputeCostMs: performance.now() - started,
+			bytes,
+			recomputeCostMs: 2 * packMs,
 			isPinned: () => busy > 0,
 			evict: drop,
 		});
-		return made;
+		return world;
+	}
+
+	/** Has the world's bounces aim at caustic light, and shows that light once it is solved. */
+	async function light(
+		held: World,
+		{ device }: Kernels,
+		lit: object,
+		targets: Parameters<typeof packCausticLightSteps>[1],
+		exitance: Float64Array | null,
+		{ due, pause }: Clock,
+	): Promise<boolean> {
+		if (held.lit === lit) return true;
+		held.lit = null;
+		held.listed[1] = 0;
+		const steps = packCausticLightSteps(held.packed, targets, exitance);
+		let step = steps.next();
+		for (; !step.done; step = steps.next()) if (due() && !(await pause())) return false;
+		if (held.gone) return false;
+		const { patchLight } = held.packed;
+		for (const { at, count } of step.value)
+			device.queue.writeBuffer(held.buffers[3]!, 4 * at, patchLight, at, count);
+		held.lit = lit;
+		return true;
+	}
+
+	/** Makes the lists of one kind of light that are still missing. */
+	async function list(
+		held: World,
+		{ device, lists }: Kernels,
+		kind: 0 | 1,
+		{ due, pause }: Clock,
+	): Promise<boolean> {
+		const { packed, buffers, listed } = held;
+		if (listed[kind] >= packed.patchCount) return !held.gone;
+		const started = performance.now();
+		const pipeline = await lists;
+		const view = { key: '', width: 1, height: 1, inverseProjection: UNIT, world: UNIT };
+		const words = new Uint32Array(packView(packed, { view, samples: 1, seed: 0, stack: [] }));
+		const pace = paces.list;
+		const pacer = pacerOf(device, pace);
+		const spent: GpuBuffer[] = [];
+		let sound = !held.gone;
+		while (sound && listed[kind] < packed.patchCount) {
+			const first = listed[kind];
+			const count = Math.min(16 * Math.ceil(pace.units / 16), packed.patchCount - first);
+			words.set([first, count, kind], 41);
+			const uniform = device.createBuffer({
+				size: UNIFORM_BYTES,
+				usage: USAGE.uniform | USAGE.to,
+			});
+			spent.push(uniform);
+			device.queue.writeBuffer(uniform, 0, words);
+			const encoder = device.createCommandEncoder();
+			const pass = encoder.beginComputePass();
+			pass.setPipeline(pipeline);
+			pass.setBindGroup(
+				0,
+				device.createBindGroup({
+					layout: pipeline.getBindGroupLayout(0),
+					entries: [uniform, ...buffers].map((buffer, i) => ({
+						binding: i === 5 ? 6 : i,
+						resource: { buffer },
+					})),
+				}),
+			);
+			pass.dispatchWorkgroups(Math.ceil(count / 16));
+			pass.end();
+			await pacer.submit(encoder.finish(), count);
+			listed[kind] = first + count;
+			sound = (!due() || (await pause())) && !held.gone;
+		}
+		await pacer.done();
+		for (const uniform of spent) uniform.destroy();
+		status = { ...status, listsMs: status.listsMs + performance.now() - started };
+		return sound && !held.gone;
 	}
 
 	function tileOf(
 		held: World,
 		ready: Kernels,
-		{ pipeline, layout }: Awaited<Kernels['view']>,
+		{ pipeline, probes, layout }: Awaited<Kernels['view']>,
 		input: GpuTileInput,
 	): GpuTile | null {
 		const { device, filter } = ready;
-		const { view, width, height, samples, seed, eyeSeed, stack, only } = input;
+		const { packed, buffers } = held;
+		const { view, width, height, samples, seed, eyeSeed, stack } = input;
 		const uniforms = new Uint32Array(
-			packView(held.uniforms, {
+			packView(packed, {
 				view: { ...view, width, height },
 				samples,
 				seed,
 				eyeSeed,
-				aimed: held.aimed,
+				aimed: packed.patchCount > 0,
 				stack,
 			}),
 		);
-		const bytes = BATCHES * (2 * BATCH * SUM_BYTES + 4 * BATCH + RUN * UNIFORM_STRIDE);
 		// In use from here on, so that making room for the batches does not evict the world.
 		busy++;
-		const lease = capacity?.reserve(OWNER, { gpu: bytes, cpu: 0 }, 'job-scratch') ?? null;
-		if (capacity && !lease) {
+		const batches = openBatches({ device, layout, world: buffers, owner: OWNER, capacity, onDone });
+		if (!batches) {
 			busy--;
 			return null;
 		}
-		const buffer = (size: number, usage: number) => device.createBuffer({ size, usage });
-		const slots = Array.from({ length: BATCHES }, () => {
-			const list = buffer(4 * BATCH, USAGE.storage | USAGE.to);
-			const sums = buffer(BATCH * SUM_BYTES, USAGE.storage | USAGE.from | USAGE.to);
-			const uniform = buffer(RUN * UNIFORM_STRIDE, USAGE.uniform | USAGE.to);
-			return {
-				list,
-				sums,
-				uniform,
-				result: buffer(BATCH * SUM_BYTES, USAGE.read | USAGE.to),
-				group: device.createBindGroup({
-					layout,
-					entries: [uniform, ...held.buffers, list, sums].map((part, binding) => ({
-						binding,
-						resource: binding === 0 ? { buffer: part, size: UNIFORM_BYTES } : { buffer: part },
-					})),
-				}),
-				reading: Promise.resolve(),
-			};
-		});
-		const read = sumsReader(held.entries, only, eyeSeed !== 0);
+		const { slots } = batches;
+		const { entries } = packed.scene;
+		const read = sumsReader(entries, eyeSeed !== 0);
 		let ended = false;
 		return {
 			end() {
 				if (ended) return;
 				ended = true;
 				busy--;
-				for (const { list, sums, uniform, result } of slots)
-					for (const part of [list, sums, uniform, result]) part.destroy();
-				lease?.release();
+				batches.close();
 			},
 			live: () => !ended && !held.gone && !ready.lost,
 			average: (layers) =>
@@ -412,15 +429,31 @@ export function createGpuView(options: {
 					(held) => held.average(layers),
 					() => null,
 				),
-			async trace({ pixels, from, to, stopped, add }) {
+			async own({ shading, capped, stopped }) {
+				const reader = probesReader(entries, shading, capped, eyeSeed !== 0);
+				const sound = await batches.sweep({
+					pipeline: probes,
+					pace: paces.probe,
+					total: width * height,
+					rows: PROBE_ROWS,
+					uniforms,
+					words: (first, count) => [first, count],
+					stopped: () => stopped() || held.gone,
+					read: reader.add,
+				});
+				return sound && !reader.uncertain() ? reader.block() : null;
+			},
+			async trace({ pixels, only, from, to, stopped, add }) {
 				const left: number[] = [];
 				status = { ...status, asked: status.asked + pixels.length * (to - from) };
-				const pace = pacer(device, samplePace);
+				const pace = paces.sample;
+				const pacer = pacerOf(device, pace);
+				const readings = slots.map(() => Promise.resolve());
 				const order = tiled(pixels, width);
 				let at = 0;
 				for (let turn = 0; at < order.length; turn++) {
 					const slot = slots[turn % BATCHES]!;
-					await slot.reading;
+					await readings[turn % BATCHES];
 					if (stopped()) return null;
 					if (held.gone) break;
 					const batch = order.subarray(at, at + BATCH);
@@ -438,10 +471,7 @@ export function createGpuView(options: {
 						if (s === from) encoder.clearBuffer(slot.sums, 0, size);
 						const pass = encoder.beginComputePass();
 						pass.setPipeline(pipeline);
-						const until = Math.min(
-							to,
-							s + Math.max(1, Math.round(samplePace.units / batch.length)),
-						);
+						const until = Math.min(to, s + Math.max(1, Math.round(pace.units / batch.length)));
 						const units = (until - s) * batch.length;
 						for (; s < until; s++) {
 							pass.setBindGroup(0, slot.group, [(s - from) * UNIFORM_STRIDE]);
@@ -449,14 +479,14 @@ export function createGpuView(options: {
 						}
 						pass.end();
 						if (s === to) encoder.copyBufferToBuffer(slot.sums, 0, slot.result, 0, size);
-						await pace.submit(encoder.finish(), units);
+						await pacer.submit(encoder.finish(), units);
 						if (stopped()) return null;
 					}
-					slot.reading = slot.result.mapAsync(MAP_READ, 0, size).then(
+					readings[turn % BATCHES] = slot.result.mapAsync(MAP_READ, 0, size).then(
 						() => {
 							if (stopped()) return;
 							const sums = new Float32Array(slot.result.getMappedRange(0, size));
-							const { block, undecided } = read(batch, sums, to - from);
+							const { block, undecided } = read(batch, sums, to - from, only);
 							slot.result.unmap();
 							add(block);
 							for (const pixel of undecided) left.push(pixel);
@@ -468,7 +498,7 @@ export function createGpuView(options: {
 					);
 					at += batch.length;
 				}
-				await Promise.all(slots.map(({ reading }) => reading));
+				await Promise.all(readings);
 				if (stopped()) return null;
 				for (const pixel of order.subarray(at)) left.push(pixel);
 				status = { ...status, returned: status.returned + left.length * (to - from) };
@@ -491,7 +521,7 @@ export function createGpuView(options: {
 				const parts = Array.from({ length: 8 }, () =>
 					device.createBuffer({ size: UNIFORM_STRIDE, usage }),
 				);
-				const { pipeline, layout } = await ready.view;
+				const { pipeline, probes, paths, layout } = await ready.view;
 				const lists = await ready.lists;
 				const entry = (binding: number) => ({
 					binding,
@@ -503,6 +533,10 @@ export function createGpuView(options: {
 				const all = [0, 1, 2, 3, 4, 5, 6, 7].map(entry);
 				pass.setBindGroup(0, device.createBindGroup({ layout, entries: all }), [0]);
 				pass.dispatchWorkgroups(1);
+				for (const other of [probes, paths]) {
+					pass.setPipeline(other);
+					pass.dispatchWorkgroups(1);
+				}
 				pass.setPipeline(lists);
 				const some = [0, 1, 2, 3, 4, 6].map(entry);
 				const group = { layout: lists.getBindGroupLayout(0), entries: some };
@@ -517,11 +551,7 @@ export function createGpuView(options: {
 			}
 		},
 		/** A tile the GPU traces, or `null` when the CPU has to. */
-		async begin(
-			input: GpuWorldInput,
-			tile: GpuTileInput,
-			clock: { readonly due: () => boolean; readonly pause: () => Promise<boolean> },
-		): Promise<GpuTile | null> {
+		async begin(input: GpuWorldInput, tile: GpuTileInput, clock: Clock): Promise<GpuTile | null> {
 			const refuse = (refused: string) => {
 				status = { ...status, refused };
 				return null;
@@ -529,9 +559,19 @@ export function createGpuView(options: {
 			const ready = await kernels();
 			if (!ready) return refuse('no-webgpu');
 			try {
-				const held = await worldFor(input, ready, clock.pause, clock.due);
+				const held = await worldFor(input, ready, clock);
 				if (held === null) return refuse('stopped');
 				if (typeof held === 'string') return refuse(held);
+				const { targets, solved } = input.ctx.closure
+					? { targets: input.ctx.closure.targets?.(), solved: input.caustic?.solved }
+					: {};
+				if (solved && targets) {
+					const lit = { ...targets, powers: solved.powers };
+					if (!(await light(held, ready, solved, lit, solved.exitance, clock)))
+						return refuse('stopped');
+					if (!(await list(held, ready, 1, clock))) return refuse('stopped');
+				}
+				if (!(await list(held, ready, 0, clock))) return refuse('stopped');
 				const view = await ready.view;
 				if (held.gone) return refuse('evicted');
 				status = { ...status, refused: null };
@@ -539,6 +579,78 @@ export function createGpuView(options: {
 			} catch (error) {
 				drop();
 				return refuse(error instanceof Error ? error.message : 'gpu-view-failed');
+			}
+		},
+		/**
+		 * The caustic light of the patches, or `null` when it was stopped or the CPU has to solve it.
+		 * It leaves the world ready for the view.
+		 */
+		async solve(
+			input: GpuWorldInput & { readonly targets: GuideTargets; readonly patches: CausticPatches },
+			clock: Clock,
+			stopped: () => boolean,
+		): Promise<SolvedCaustic | null> {
+			const ready = await kernels();
+			const { ctx, caustic, targets, patches } = input;
+			if (!ready || !caustic || targets.count > MOST_PATCHES) return null;
+			try {
+				const held = await worldFor(input, ready, clock);
+				if (held === null || typeof held === 'string') return null;
+				const { paths, layout } = await ready.view;
+				if (held.gone || held.packed.patchCount !== targets.count) return null;
+				busy++;
+				const batches = openBatches({
+					device: ready.device,
+					layout,
+					world: held.buffers,
+					owner: OWNER,
+					capacity,
+					onDone,
+				});
+				try {
+					if (!batches) return null;
+					const view = { key: '', width: 1, height: 1, inverseProjection: UNIT, world: UNIT };
+					const sweep: PatchSweep = (mode, seed, paths_, read) =>
+						batches.sweep({
+							pipeline: paths,
+							pace: paces.path,
+							total: paths_.length,
+							rows: PATCH_ROWS,
+							uniforms: new Uint32Array(
+								packView(held.packed, {
+									view,
+									samples: 1,
+									seed,
+									eyeSeed: seed,
+									aimed: true,
+									stack: [],
+								}),
+							),
+							words: (_, count) => [0, count, mode],
+							list: paths_,
+							stopped: () => stopped() || held.gone,
+							read,
+						});
+					const shown = daylightShown(caustic.runtime.field);
+					const { cells } = held.packed;
+					return await solvePatches({
+						targets,
+						patches,
+						scene: ctx.scene,
+						sweep,
+						shown: shown && ((cell) => shown(cells[cell]!.cellId)),
+						aim: async (powers) =>
+							(await light(held, ready, powers, { ...targets, powers }, null, clock)) &&
+							(await list(held, ready, 1, clock)),
+						...clock,
+					});
+				} finally {
+					batches?.close();
+					busy--;
+				}
+			} catch {
+				drop();
+				return null;
 			}
 		},
 		release: drop,

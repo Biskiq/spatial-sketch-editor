@@ -35,8 +35,6 @@ const STEP = 4096;
 export type CausticWorld = {
 	readonly runtime: CausticTraceRuntime;
 	readonly identity: UReceiverStoreIdentity | null;
-	/** Caustic exitance of each patch, three values each. */
-	readonly exitance: Float64Array;
 };
 
 export type PackedPlaces = {

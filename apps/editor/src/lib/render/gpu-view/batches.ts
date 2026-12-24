@@ -1,0 +1,174 @@
+/**
+ * WS8 · batches of GPU work whose results come back to the CPU.
+ *
+ * Work goes out in short submissions, so that the page can draw between them; how much goes into
+ * one follows from how long the last ones took, whatever the machine. Two sets of buffers take
+ * turns: one is read while the next is filled.
+ */
+import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
+import { MAP_READ, USAGE, type GpuBuffer, type GpuDevice, type GpuPipeline } from './device';
+import { UNIFORM_BYTES } from './view-pack';
+import { SUM_ROWS } from './wgsl/sums';
+
+/** Pixels whose sums are on the GPU at a time, twice. */
+export const BATCH = 16_384;
+export const BATCHES = 2;
+export const SUM_BYTES = SUM_ROWS * 16;
+/** Samples of a pixel before its sums are read; its surfaces are counted anew after that. */
+export const RUN = 16;
+/** Uniforms of one sample, at an offset that every device takes. */
+export const UNIFORM_STRIDE = 512;
+/** What one submission should take, in milliseconds, and how many may wait on the GPU. */
+const SUBMISSION_MS = 6;
+const AHEAD = 2;
+
+/** Units of work that fill one submission. It is kept from job to job. */
+export type Pace = { units: number };
+
+/** Submits work in pieces that take about as long as they should. */
+export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) => void) {
+	const waiting: Promise<void>[] = [];
+	let since = 0;
+	return {
+		async submit(commands: unknown, units: number): Promise<void> {
+			const idle = waiting.length === 0;
+			device.queue.submit([commands]);
+			const sent = performance.now();
+			waiting.push(
+				device.queue.onSubmittedWorkDone().then(() => {
+					const now = performance.now();
+					const ms = now - Math.max(since, sent);
+					since = now;
+					onDone(ms);
+					// After a pause the answer takes a while whatever the work: that says nothing.
+					if (idle) return;
+					const fits = (units * SUBMISSION_MS) / Math.max(0.1, ms);
+					pace.units = Math.max(64, Math.min(2 * pace.units, 0.5 * (pace.units + fits)));
+				}),
+			);
+			while (waiting.length >= AHEAD) await waiting.shift();
+		},
+		async done(): Promise<void> {
+			await Promise.all(waiting.splice(0));
+		},
+	};
+}
+
+export type Slot = {
+	readonly list: GpuBuffer;
+	readonly sums: GpuBuffer;
+	readonly uniform: GpuBuffer;
+	readonly result: GpuBuffer;
+	readonly group: unknown;
+};
+export type Batches = {
+	readonly slots: readonly Slot[];
+	/**
+	 * Runs a kernel over `0 … total`, one invocation each, and reads what each wrote down, in order.
+	 * False when it was stopped or the GPU is gone.
+	 */
+	sweep(input: {
+		readonly pipeline: GpuPipeline;
+		readonly pace: Pace;
+		readonly total: number;
+		/** Rows of four that one invocation writes. */
+		readonly rows: number;
+		readonly uniforms: Uint32Array;
+		/** Uniform words 41 to 43 of a part. */
+		readonly words: (first: number, count: number) => readonly number[];
+		/** What `pixels` holds; a part reads its own piece from the start. */
+		readonly list?: Uint32Array;
+		readonly stopped: () => boolean;
+		readonly read: (first: number, count: number, rows: Float32Array) => void;
+	}): Promise<boolean>;
+	close(): void;
+};
+
+/** `null` when the capacity has no room. */
+export function openBatches(options: {
+	readonly device: GpuDevice;
+	readonly layout: unknown;
+	readonly world: readonly GpuBuffer[];
+	readonly owner: string;
+	readonly capacity: OpticalCapacity | undefined;
+	readonly onDone: (ms: number) => void;
+}): Batches | null {
+	const { device, layout, world, owner, capacity } = options;
+	const bytes = BATCHES * (2 * BATCH * SUM_BYTES + 4 * BATCH + RUN * UNIFORM_STRIDE);
+	const lease: CapacityLease | null =
+		capacity?.reserve(owner, { gpu: bytes, cpu: 0 }, 'job-scratch') ?? null;
+	if (capacity && !lease) return null;
+	const buffer = (size: number, usage: number) => device.createBuffer({ size, usage });
+	const slots = Array.from({ length: BATCHES }, (): Slot => {
+		const list = buffer(4 * BATCH, USAGE.storage | USAGE.to);
+		const sums = buffer(BATCH * SUM_BYTES, USAGE.storage | USAGE.from | USAGE.to);
+		const uniform = buffer(RUN * UNIFORM_STRIDE, USAGE.uniform | USAGE.to);
+		const group = device.createBindGroup({
+			layout,
+			entries: [uniform, ...world, list, sums].map((part, binding) => ({
+				binding,
+				resource: binding === 0 ? { buffer: part, size: UNIFORM_BYTES } : { buffer: part },
+			})),
+		});
+		return {
+			list,
+			sums,
+			uniform,
+			group,
+			result: buffer(BATCH * SUM_BYTES, USAGE.read | USAGE.to),
+		};
+	});
+	let closed = false;
+	return {
+		slots,
+		async sweep({ pipeline, pace, total, rows, uniforms, words, list, stopped, read }) {
+			const pacer = createPacer(device, pace, options.onDone);
+			const most = Math.min(
+				Math.floor((BATCH * SUM_ROWS) / rows),
+				list ? BATCH : Number.POSITIVE_INFINITY,
+			);
+			const reads = slots.map(() => Promise.resolve(true));
+			let last = reads[0]!;
+			for (let first = 0, turn = 0; first < total; turn++) {
+				const at = turn % BATCHES;
+				const slot = slots[at]!;
+				if (!(await reads[at]!) || stopped() || closed) return false;
+				const count = Math.min(most, total - first, 64 * Math.ceil(pace.units / 64));
+				const own = uniforms.slice();
+				own.set(words(first, count), 41);
+				device.queue.writeBuffer(slot.uniform, 0, own);
+				if (list) device.queue.writeBuffer(slot.list, 0, list.subarray(first, first + count));
+				const encoder = device.createCommandEncoder();
+				const pass = encoder.beginComputePass();
+				pass.setPipeline(pipeline);
+				pass.setBindGroup(0, slot.group, [0]);
+				pass.dispatchWorkgroups(Math.ceil(count / 64));
+				pass.end();
+				const size = count * rows * 16;
+				encoder.copyBufferToBuffer(slot.sums, 0, slot.result, 0, size);
+				await pacer.submit(encoder.finish(), count);
+				const from = first;
+				const before = last;
+				last = reads[at] = slot.result.mapAsync(MAP_READ, 0, size).then(
+					async () => {
+						const sound = (await before) && !closed && !stopped();
+						if (sound) read(from, count, new Float32Array(slot.result.getMappedRange(0, size)));
+						if (!closed) slot.result.unmap();
+						return sound;
+					},
+					// The device is gone.
+					() => false,
+				);
+				first += count;
+			}
+			return (await last) && !stopped();
+		},
+		close() {
+			if (closed) return;
+			closed = true;
+			for (const { list, sums, uniform, result } of slots)
+				for (const part of [list, sums, uniform, result]) part.destroy();
+			lease?.release();
+		},
+	};
+}

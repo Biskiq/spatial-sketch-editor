@@ -10,19 +10,18 @@ export const GPU_VIEW_LABEL = 'gpu-view';
 /** What the CPU says of every sample it composes this way. */
 const CAUSTIC_LABELS = ['linear-spectral-first', 'display-projection-e2', GPU_VIEW_LABEL];
 
-export function sumsReader(
-	entries: readonly PackedEntry[],
-	only: ReadonlySet<number>,
-	caustic: boolean,
-) {
+export function sumsReader(entries: readonly PackedEntry[], caustic: boolean) {
 	/** Surface names as `transport/vertex.ts` and `g4/eye-transport.ts` give them. */
 	const named = (lobes: readonly [string, string]) =>
-		entries.flatMap(({ path, material }) => lobes.map((lobe) => `${path}|${material.id}|${lobe}`));
+		entries.flatMap(({ path, material }) =>
+			lobes.map((lobe) => `${path}|${material.drawableId ?? material.id}|${lobe}`),
+		);
 	const plain = named(['diffuse', 'specular']);
 	const ordinaryNames = [...plain, ...plain.map((name) => `1#${name}`)];
 	const causticNames = named(['D', 'S']);
 
-	return (pixels: Uint32Array, sums: Float32Array, samples: number) => {
+	/** `only`: pixels that only the caustic light brings in. */
+	return (pixels: Uint32Array, sums: Float32Array, samples: number, only: ReadonlySet<number>) => {
 		const n = pixels.length;
 		const undecided: number[] = [];
 		const settled: number[] = [];

@@ -6,7 +6,14 @@ import type { StackEntry, TraceContext } from '../transport/context';
 import { patchTargets } from '../diffuse/guide-targets';
 import type { DiffuseSources } from '../diffuse/types';
 import type { TraceView } from '../transport/view-rays';
-import { buildAimTreeSteps, LIST_ROWS, MOST_PANES, packAimTargets, packAimTrees } from './aim-tree';
+import {
+	buildAimTreeSteps,
+	LIST_ROWS,
+	MOST_PANES,
+	NODE_ROWS,
+	packAimTargets,
+	type AimTree,
+} from './aim-tree';
 import { packClosure, packPatchLight } from './closure-pack';
 import { lightRefusal, packLights } from './light-pack';
 import { materialRefusal, packMaterialsSteps } from './material-pack';
@@ -32,6 +39,8 @@ export type PackedWorld = {
 	/** Seven words that tell where to aim, and how large the lists of all patches are. */
 	readonly aims: readonly number[];
 	readonly patchCount: number;
+	/** The cells of caustic light in the order of their numbers. */
+	readonly cells: readonly { readonly cellId: string }[];
 	readonly listBytes: number;
 };
 
@@ -68,7 +77,8 @@ export function* packWorldSteps(
 	const light = places && caustic && (yield* packCellLightSteps(places, caustic, ctx.shading));
 	yield;
 	const patches = state?.patches ?? [];
-	const solved = caustic && packExitance(caustic.exitance);
+	/** Filled by `packCausticLightSteps` once it is solved. */
+	const solved = caustic && new Float32Array(4 * patches.length);
 	/** Where each part of a buffer begins, in groups of four words. */
 	const starts = (...parts: ({ readonly length: number } | null | undefined)[]) => {
 		let at = 0;
@@ -87,18 +97,18 @@ export function* packWorldSteps(
 		const nowhere = () => -1;
 		const ordinary = yield* buildAimTreeSteps(patchTargets(patches, state.exitance, nowhere));
 		yield;
-		const other =
-			caustic && (yield* buildAimTreeSteps(patchTargets(patches, caustic.exitance, nowhere)));
-		const trees = packAimTrees(ordinary, other);
 		yield;
+		const room = caustic && new Float32Array(Math.max(1, 2 * patches.length - 1) * NODE_ROWS * 4);
+		const leaves = new Float32Array(4 * patches.length).fill(-1);
+		for (let i = 0; i < patches.length; i++) leaves[4 * i] = ordinary.leafOf[i]!;
 		const shown = panes.slice(0, MOST_PANES);
 		const targets = packAimTargets(scene, patches, shown);
 		words.push(targets.words);
-		lit.push(trees.ordinary, trees.caustic, trees.leaves);
-		const [, causticAt, leavesAt] = starts(trees.ordinary, trees.caustic, null);
+		lit.push(ordinary.nodes, room, leaves);
+		const [, causticAt, leavesAt] = starts(ordinary.nodes, room, null);
 		aims = [
 			treesAt!,
-			other ? treesAt! + causticAt! : 0,
+			room ? treesAt! + causticAt! : 0,
 			treesAt! + leavesAt!,
 			LIST_ROWS.both * patches.length,
 			targetsAt!,
@@ -151,7 +161,33 @@ export function* packWorldSteps(
 		listBytes: patches.length
 			? (LIST_ROWS.both + (caustic ? LIST_ROWS.straight : 0)) * patches.length * 16
 			: 16,
+		cells: places?.cells ?? [],
 	};
+}
+
+/** Where to aim for caustic light, and once it is solved the light itself: put into `patchLight`. */
+export function* packCausticLightSteps(
+	world: PackedWorld,
+	/** Its powers say how much to aim at each patch. */
+	targets: Parameters<typeof buildAimTreeSteps>[0],
+	/** Three values for each patch. */
+	exitance: Float64Array | null,
+): Generator<undefined, readonly { readonly at: number; readonly count: number }[], undefined> {
+	const { patchLight, patchCount } = world;
+	const tree: AimTree = yield* buildAimTreeSteps(targets);
+	const [, treeAt, leavesAt] = world.aims.map((row) => 4 * row);
+	patchLight.set(tree.nodes, treeAt);
+	for (let i = 0; i < patchCount; i++) patchLight[leavesAt! + 4 * i + 1] = tree.leafOf[i]!;
+	const changed = [
+		{ at: treeAt!, count: tree.nodes.length },
+		{ at: leavesAt!, count: 4 * patchCount },
+	];
+	if (exitance) {
+		const at = 4 * world.caustic[3]!;
+		patchLight.set(packExitance(exitance), at);
+		changed.push({ at, count: 4 * patchCount });
+	}
+	return changed;
 }
 
 /** The same in one go. */

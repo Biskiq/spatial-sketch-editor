@@ -211,17 +211,6 @@ export function* buildAimTreeSteps({
 /** The same in one go. */
 export const buildAimTree = (lit: Lit): AimTree => drainSteps(buildAimTreeSteps(lit));
 
-/** Both trees, then the two leaves of each patch. `patchLight` holds it, for it goes with the light. */
-export function packAimTrees(ordinary: AimTree, caustic: AimTree | null) {
-	const count = ordinary.leafOf.length;
-	const trees = caustic ? [ordinary, caustic] : [ordinary];
-	const leaves = new Float32Array(count * 4).fill(-1);
-	trees.forEach(({ leafOf }, t) => {
-		for (let i = 0; i < count; i++) leaves[4 * i + t] = leafOf[i]!;
-	});
-	return { ordinary: ordinary.nodes, caustic: caustic?.nodes ?? new Float32Array(0), leaves };
-}
-
 /**
  * What stays when the light changes: size and triangles of each patch, to aim at a point of it, and
  * the flat panes. The entries of a pane learn its number.

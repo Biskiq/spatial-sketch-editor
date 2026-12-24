@@ -42,7 +42,7 @@ describe('sums of the GPU view', () => {
 		row(0, SUMS.head + 1, [0, 2, 0, 0.5]);
 		row(0, SUMS.head + 2, [1, 0.5, 1.5, 2]);
 		row(0, SUMS.head + 3, [10, 20, 30, 0]);
-		const { block, undecided } = sumsReader(entries, new Set(), true)(Uint32Array.of(77), sums, 2);
+		const { block, undecided } = sumsReader(entries, true)(Uint32Array.of(77), sums, 2, new Set());
 
 		expect(undecided).toEqual([]);
 		expect([...block.pixels]).toEqual([77]);
@@ -71,10 +71,11 @@ describe('sums of the GPU view', () => {
 		row(1, 1, [0, 0, 0, 1]);
 		row(2, 0, [Number.NaN, 0, 0, 4]);
 		row(3, 0, [0, 0, 0, 3]);
-		const { block, undecided } = sumsReader(entries, new Set(), false)(
+		const { block, undecided } = sumsReader(entries, false)(
 			Uint32Array.of(5, 6, 7, 8),
 			sums,
 			4,
+			new Set(),
 		);
 		expect([...block.pixels]).toEqual([5]);
 		expect(undecided).toEqual([6, 7, 8]);
@@ -84,7 +85,7 @@ describe('sums of the GPU view', () => {
 	it('keeps pixels apart that only caustic light brings in', () => {
 		const { sums, row } = sumsOf(2, 1);
 		for (const pixel of [0, 1]) row(pixel, SUMS.head, [0, 0, 0, 1]);
-		const { block } = sumsReader(entries, new Set([9]), false)(Uint32Array.of(8, 9), sums, 1);
+		const { block } = sumsReader(entries, false)(Uint32Array.of(8, 9), sums, 1, new Set([9]));
 		const names = [...block.bounce.surfaces].map((surface) => block.bounce.names[surface]);
 		expect(names).toEqual(['wall|paint|diffuse', '1#wall|paint|diffuse']);
 	});

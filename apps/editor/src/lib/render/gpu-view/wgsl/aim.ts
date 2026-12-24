@@ -206,7 +206,7 @@ fn aimFactor(d: vec3f, met: bool, h: Hit, x: SurfacePoint) -> f32 {
 const AIMED = ${AIMED_SHARE};
 `;
 
-/** Makes the lists of all patches, one workgroup for each. */
+/** Makes the lists of the patches from `u.first` on, for the light that `u.sample` names. */
 export const AIM_LISTS_WGSL = /* wgsl */ `
 @group(0) @binding(6) var<storage, read_write> lists: array<vec4u>;
 
@@ -324,7 +324,6 @@ fn listsOf(patch_: u32, kind: u32) {
 @compute @workgroup_size(16) fn aimLists(@builtin(global_invocation_id) g: vec3u) {
 	let i = g.x + u.first;
 	if (i >= u.first + u.count) { return; }
-	listsOf(i, 0u);
-	if (u.causticTree != 0u) { listsOf(i, 1u); }
+	listsOf(i, u.sample);
 }
 `;

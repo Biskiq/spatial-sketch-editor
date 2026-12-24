@@ -31,18 +31,18 @@ import {
 import type { DaylightReader } from './received-daylight';
 
 /** Points of a patch whose own light is read: first of every patch, then of those that vary. */
-const READINGS = 16;
-const MORE_READINGS = 64;
+export const READINGS = 16;
+export const MORE_READINGS = 64;
 /** Relative standard error of a patch's own light that needs no more readings. */
 const READING_ERROR = 0.05;
 /** Paths that start from each patch to find what the others send it. */
-const PATHS = 16;
+export const PATHS = 16;
 /** Patches are dealt out along a Z-curve in rows of this many. */
-const ROW = 256;
-const LIFT_M = 0.02;
+export const ROW = 256;
+export const LIFT_M = 0.02;
 const SWEEPS = 64;
 const SETTLED = 1e-5;
-const [READING_STREAM, MORE_STREAM, PATH_STREAM] = [0x57533847, 0x57533848, 0x57533849];
+export const PATCH_STREAMS = { read: 0x57533847, more: 0x57533848, path: 0x57533849 } as const;
 
 export type CausticSource = Pick<
 	EyeTransportInput,
@@ -59,8 +59,19 @@ export type SolvedCaustic = {
 	readonly bytes: number;
 };
 
-const luminance = (c: ArrayLike<number>, at = 0) =>
+export const luminance = (c: ArrayLike<number>, at = 0) =>
 	0.2126 * c[at]! + 0.7152 * c[at + 1]! + 0.0722 * c[at + 2]!;
+
+/** How many readings a patch needs instead of its first `n`, or 0 when they will do. */
+export function readingsWanted(sum: number, squares: number, n: number): number {
+	const mean = sum / Math.max(1, n);
+	const variance = Math.max(0, squares / Math.max(1, n) - mean * mean);
+	if (!(variance > (READING_ERROR * mean) ** 2 * n)) return 0;
+	return Math.max(
+		READINGS,
+		Math.min(MORE_READINGS, Math.ceil(variance / (READING_ERROR * mean) ** 2)),
+	);
+}
 
 /** What some patches send out by themselves, seen from outside. */
 export type PatchReadings = {
@@ -168,15 +179,13 @@ export function openCausticPatches(
 					}
 					exposed[i - start] = n / of;
 				};
-				readings(READING_STREAM, READINGS);
-				const mean = luminance(sum) / Math.max(1, n);
-				const variance = Math.max(0, squares / Math.max(1, n) - mean * mean);
-				if (variance > (READING_ERROR * mean) ** 2 * n) {
-					const wanted = Math.min(MORE_READINGS, Math.ceil(variance / (READING_ERROR * mean) ** 2));
+				readings(PATCH_STREAMS.read, READINGS);
+				const wanted = readingsWanted(luminance(sum), squares, n);
+				if (wanted) {
 					// The first ones chose how many more there are, so they do not count.
 					sum.fill(0);
 					n = 0;
-					readings(MORE_STREAM, Math.max(READINGS, wanted));
+					readings(PATCH_STREAMS.more, wanted);
 				}
 				for (let c = 0; c < 3; c++)
 					own[(i - start) * 3 + c] = (factors[i]! * sum[c]!) / Math.max(1, n);
@@ -198,7 +207,7 @@ export function openCausticPatches(
 			for (let i = start; i < end; i++) {
 				const paths = [];
 				for (let k = 0; k < PATHS && exposed[i]; k++) {
-					const path = trace(i, PATH_STREAM, k, PATHS, { guide: aim });
+					const path = trace(i, PATCH_STREAMS.path, k, PATHS, { guide: aim });
 					if (path) paths.push({ path, read });
 				}
 				const before = from.length;
@@ -303,7 +312,7 @@ export async function solveCaustic(input: {
 }
 
 /** Sum all bounces between the patches. */
-function* gatherPatchesSteps(
+export function* gatherPatchesSteps(
 	targets: GuideTargets,
 	own: Float64Array,
 	exposed: Float64Array,

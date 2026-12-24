@@ -144,13 +144,19 @@ export function createDaylightSampler(
 	};
 }
 
+/** Mean radiance along the normal that gathered daylight has a cell show, or `null` without any. */
+export const daylightShown = (
+	field: ReconstructedReceiverField,
+): ((cellId: string) => Rgb | null) | null =>
+	field.daylight ? readerOf(field.cellIds, total(field, 'shown')) : null;
+
 /** The mean over the cell that was hit, seen along its normal. */
 export function createDaylightMeans(
 	field: ReconstructedReceiverField,
 	cellOf: (hit: OpticalHit) => string | null,
 ): DaylightReader | null {
-	if (!field.daylight) return null;
-	const read = readerOf(field.cellIds, total(field, 'shown'));
+	const read = daylightShown(field);
+	if (!read) return null;
 	return {
 		at({ hit }) {
 			const cell = cellOf(hit);

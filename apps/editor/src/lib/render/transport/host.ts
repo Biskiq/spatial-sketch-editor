@@ -216,7 +216,7 @@ export function createTraceHost(
 				g4ReferenceReleased() ||
 				(closureHeld && closureSource(epoch, job.sources.key) === null);
 			const started = performance.now();
-			let helping: ReturnType<TileHelpers['beginView']> | null = null;
+			let helping = null as ReturnType<TileHelpers['beginView']> | null;
 			let gpuTile: GpuTile | null = null;
 			try {
 				const { view } = job;
@@ -291,21 +291,24 @@ export function createTraceHost(
 				const eyeSource =
 					g4Runtime && eyeSourceOf(g4Runtime, scene, job.caustic?.uExpectedIdentity ?? null);
 				const place = { view, width, height, capped: scale < 1 };
-				if (options.helpers && width * height * final >= HELPED_PATHS)
-					helping = options.helpers.beginView(
-						{ scene, closure, caustic: g4Runtime, solved: null },
-						{
-							...place,
-							sources: job.sources,
-							shading: job.shading,
-							closed: closure !== null,
-							caustic: {
-								read: eyeSource !== null,
-								uExpectedIdentity: job.caustic?.uExpectedIdentity ?? null,
+				const openHelping = () => {
+					if (options.helpers && width * height * final >= HELPED_PATHS)
+						helping ??= options.helpers.beginView(
+							{ scene, closure, caustic: g4Runtime, solved: null },
+							{
+								...place,
+								sources: job.sources,
+								shading: job.shading,
+								closed: closure !== null,
+								caustic: {
+									read: eyeSource !== null,
+									uExpectedIdentity: job.caustic?.uExpectedIdentity ?? null,
+								},
 							},
-						},
-					);
-				const viewers = () => helping?.viewers() ?? [];
+						);
+					return helping;
+				};
+				const viewers = () => openHelping()?.viewers() ?? [];
 				let sliceStarted = performance.now();
 				const due = () => performance.now() - sliceStarted >= CHUNK_BUDGET_MS;
 				const pause = async () => {
@@ -313,46 +316,29 @@ export function createTraceHost(
 					sliceStarted = performance.now();
 					return !stopped();
 				};
-				const rowBlocks: OwnershipBlock[] = [];
-				const rows = (k: number) =>
-					[k * OWNERSHIP_ROWS, Math.min(height, (k + 1) * OWNERSHIP_ROWS)] as const;
-				const settled = await shareBlocks<OwnershipBlock>({
-					count: Math.ceil(height / OWNERSHIP_ROWS),
-					steps: (k) => ownershipSteps(scene, place, shading, g4Runtime, ...rows(k)),
-					helpers: () =>
-						viewers().map((helper) => ({
-							get room() {
-								return helper.room;
-							},
-							ask: (k) => helper.own(...rows(k)),
-						})),
-					due,
-					pause,
-					finish(k, block) {
-						rowBlocks[k] = block;
-					},
-				});
-				if (!settled) return stop(epoch, scene);
-				const { owned, unresolved, boundaries, g4Only, ...probed } = joinOwnership(rowBlocks);
-				for (const label of probed.labels) labels.add(label);
-
 				if (aim && g4Runtime && eyeSource && aim.caustic?.of !== g4Runtime.provider) {
 					const { targets } = aim;
-					const solved = await solveCaustic({
-						patches: openCausticPatches(ctx, eyeSource, targets, g4Runtime.daylight?.means),
-						targets,
-						scene,
-						helpers: viewers,
-						due,
-						pause,
-					});
+					const patches = openCausticPatches(ctx, eyeSource, targets, g4Runtime.daylight?.means);
+					const identity = job.caustic?.uExpectedIdentity ?? null;
+					const caustic = { runtime: g4Runtime, identity, solved: null };
+					const byGpu =
+						options.gpu && job.tracer !== 'cpu'
+							? await options.gpu.solve(
+									{ ctx, sources: job.sources, caustic, targets, patches },
+									{ due, pause },
+									stopped,
+								)
+							: null;
+					if (stopped()) return stop(epoch, scene);
+					const solved =
+						byGpu ??
+						(await solveCaustic({ patches, targets, scene, helpers: viewers, due, pause }));
 					if (!solved) return stop(epoch, scene);
 					aim.caustic = { of: g4Runtime.provider, solved };
 				}
 				const solvedCaustic = g4Runtime ? (aim?.caustic?.solved ?? null) : null;
 
 				const refinement = job.refinement ?? (job.passes ? null : DEFAULT_REFINEMENT);
-				let sampled = owned;
 				let samples = 0;
 				const sums = createTileSums(width, height, g4Enabled, shading);
 				const {
@@ -370,14 +356,7 @@ export function createTraceHost(
 					refused: g4Refused,
 					allowProvisional: job.caustic.allowProvisional === true,
 					spectralFirst: job.caustic.spectralFirst === true,
-					only: g4Only,
 				};
-				const tracer = createTileTracer({
-					ctx,
-					...tile,
-					stack,
-					caustic: g4Tile ? { ...g4Tile, source: eyeSource, solved: solvedCaustic } : null,
-				});
 				const whole = !g4Tile || (g4Runtime && eyeSource && solvedCaustic && !g4Refused);
 				if (options.gpu && job.tracer !== 'cpu' && whole)
 					gpuTile = await options.gpu.begin(
@@ -393,7 +372,7 @@ export function createTraceHost(
 										}
 									: null,
 						},
-						{ ...tile, eyeSeed: g4Tile?.seed ?? 0, stack, only: g4Only },
+						{ ...tile, eyeSeed: g4Tile?.seed ?? 0, stack },
 						{ due, pause },
 					);
 				if (stopped()) return stop(epoch, scene);
@@ -401,8 +380,44 @@ export function createTraceHost(
 					labels.add(
 						`gpu-view-refused:${whole ? options.gpu.status().refused : 'no-caustic-light'}`,
 					);
+				const rowBlocks: OwnershipBlock[] = [];
+				const rows = (k: number) =>
+					[k * OWNERSHIP_ROWS, Math.min(height, (k + 1) * OWNERSHIP_ROWS)] as const;
+				const probed = await gpuTile?.own({ shading, capped: place.capped, stopped });
+				if (stopped()) return stop(epoch, scene);
+				if (probed) rowBlocks.push(probed);
+				const settled = probed
+					? true
+					: await shareBlocks<OwnershipBlock>({
+							count: Math.ceil(height / OWNERSHIP_ROWS),
+							steps: (k) => ownershipSteps(scene, place, shading, g4Runtime, ...rows(k)),
+							helpers: () =>
+								viewers().map((helper) => ({
+									get room() {
+										return helper.room;
+									},
+									ask: (k) => helper.own(...rows(k)),
+								})),
+							due,
+							pause,
+							finish(k, block) {
+								rowBlocks[k] = block;
+							},
+						});
+				if (!settled) return stop(epoch, scene);
+				const { owned, unresolved, boundaries, g4Only, ...others } = joinOwnership(rowBlocks);
+				for (const label of others.labels) labels.add(label);
+				let sampled = owned;
+				const tracer = createTileTracer({
+					ctx,
+					...tile,
+					stack,
+					caustic: g4Tile
+						? { ...g4Tile, only: g4Only, source: eyeSource, solved: solvedCaustic }
+						: null,
+				});
 				const openHelpers = () =>
-					helping?.open(solvedCaustic, {
+					openHelping()?.open(solvedCaustic, {
 						...tile,
 						sources: job.sources,
 						shading: job.shading,
@@ -410,6 +425,7 @@ export function createTraceHost(
 						caustic: g4Tile
 							? {
 									...g4Tile,
+									only: g4Only,
 									read: eyeSource !== null,
 									solved: solvedCaustic !== null,
 									uExpectedIdentity: job.caustic?.uExpectedIdentity ?? null,
@@ -427,7 +443,9 @@ export function createTraceHost(
 					for (let from = done, run = 0; from < target; from += run) {
 						run = gpuTile ? options.gpu!.run : target - from;
 						const range = { from, to: Math.min(target, from + run), stopped, add: sums.add };
-						const pixels = gpuTile ? await gpuTile.trace({ ...range, pixels: sampled }) : sampled;
+						const pixels = gpuTile
+							? await gpuTile.trace({ ...range, only: g4Only, pixels: sampled })
+							: sampled;
 						if (!pixels) return stop(epoch, scene);
 						if (gpuTile && !gpuTile.live()) {
 							// It lost its world or its device: the rest is for the CPU and its helpers.

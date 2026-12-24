@@ -1,3 +1,6 @@
+/** Patches that one path of a patch may land on; the CPU traces what lands on more. */
+export const PATCH_LINKS = 6;
+
 /**
  * WS8 · the caustic light of one view sample on the GPU: `g4/eye-transport.ts` with the same draws in
  * the same order. It follows the ordinary path of the sample and takes over its state. A path the
@@ -15,6 +18,17 @@ struct Caustic {
 	qBefore: vec3f, cBefore: vec3f,
 }
 var<private> e: Caustic;
+
+/** What a path from a patch writes down (\`wgsl/patches.ts\`): 1 its own light, 2 the patches it lands on. */
+var<private> keeps: u32;
+var<private> keptCell: u32;
+const LINKS = ${PATCH_LINKS}u;
+var<private> links: array<vec4f, LINKS>;
+var<private> linkCount: u32;
+fn keepLink(patch_: u32, weight: vec3f) {
+	if (linkCount < LINKS) { links[linkCount] = vec4f(weight, f32(patch_)); }
+	linkCount++;
+}
 
 /** \`light\` is projected already, but not multiplied by the path. */
 fn score(coupled: bool, light: vec3f) {
@@ -247,13 +261,15 @@ fn eyeSurface(v: Vertex) -> bool {
 	let patch_ = patchAt(v.hit, v.x.position);
 	if (matte) {
 		if (p.bounced && patch_ != NONE && patchLight[patch_].w != 0.) {
-			let light = patchLight[u.solved + patch_].xyz * closureScale(m, v.wo);
-			score(coupled, untint(p.beta * tint(light, p.band), p.band));
+			let scale = closureScale(m, v.wo);
+			if (keeps == 2u) { keepLink(patch_, untint(p.beta * tint(vec3f(scale), p.band), p.band)); }
+			else { score(coupled, untint(p.beta * tint(patchLight[u.solved + patch_].xyz * scale, p.band), p.band)); }
 			solved = true;
 			if (!any(materialRow(m, 1u).xyz > vec3f(0.))) { return false; }
 		} else {
 			let cell = cellAt(patch_, v.hit, v.x.position);
 			if (cell == NONE) { e.refused = true; return false; }
+			keptCell = cell;
 			let row = patchLight[u.cells + cell];
 			if (row.w == 0.) { e.refused = true; return false; }
 			var light = row.xyz;
@@ -266,6 +282,7 @@ fn eyeSurface(v: Vertex) -> bool {
 			}
 			if (coupled) { light *= 1. - albedoAt(u32(materialRow(m, 6u).x), v.wo); }
 			score(coupled, light);
+			if (keeps == 1u) { return false; }
 			if (u.sunCount > 0u) { score(coupled, p.beta * gathered(v, m)); }
 		}
 	}
