@@ -1322,9 +1322,11 @@ export function* ws6ReconstructedFieldSteps(
 		operatorOf: (k) => ws6OperatorOf(operators, input.broadSources, lanes[k]!.sourceId),
 		laneOf(k) {
 			const { sourceId, channel, fluxAt, shown } = lanes[k]!;
+			const extensiveSums = new Float64Array(cellIds.length);
+			for (let i = 0; i < cellIds.length; i++) extensiveSums[i] = fluxAt(cellIds[i]!, i);
 			return {
 				laneId: `${sourceId}:${shown ? 'gathered:' : ''}c${channel}`,
-				extensiveSums: Float64Array.from(cellIds, fluxAt),
+				extensiveSums,
 				committedRoots: raw.sources[sourceId]!.roots,
 				nonnegative: raw.channelSignedness[channel] !== true,
 			};

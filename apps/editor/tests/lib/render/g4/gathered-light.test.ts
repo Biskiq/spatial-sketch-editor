@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { FrontSide, Mesh, MeshStandardMaterial, PlaneGeometry, type Material } from 'three';
 import { admitForwardSources } from '$lib/render/g4/forward-source-admission';
-import { createGatheredLight, type GatherHelper } from '$lib/render/g4/gathered-light';
+import { createGatheredLightSteps, type GatherHelper } from '$lib/render/g4/gathered-light';
 import type { GatherBlock, GatherRequest } from '$lib/render/g4/gather-block';
 import type { GatheredDeposit } from '$lib/render/g4/production-u-store';
 import type { ReceiverMesh } from '$lib/render/g4/receiver-coverage';
@@ -96,11 +96,12 @@ type Room = Awaited<ReturnType<typeof room>>;
 
 async function gather(input: Room, helpers?: () => readonly GatherHelper[]) {
 	const samples: GatheredDeposit[] = [];
-	const light = createGatheredLight({
+	const opening = createGatheredLightSteps({
 		...input,
 		onSample: (deposit) => samples.push(deposit),
 		...(helpers ? { helpers } : {}),
 	});
+	const light = drainSteps(opening);
 	light.ask(8, 2);
 	const steps = light.finishSteps();
 	for (let step = steps.next(); !step.done; step = steps.next())
@@ -125,7 +126,7 @@ describe('gathered light', () => {
 			);
 		const capacity = createOpticalCapacity();
 		const pool = createTileHelpers({ spawn, capacity });
-		const setup = createGatheredLight(input).setup;
+		const setup = drainSteps(createGatheredLightSteps(input)).setup;
 		const task = pool.beginSolve(input.ctx.scene, null, () => {});
 		task.gather(setup);
 		while (task.gatherers().length < 2) await new Promise((resolve) => setTimeout(resolve));

@@ -15,7 +15,7 @@ import {
 	isSampledWhereSeen,
 	LIT_PHOTONS,
 	openGatherBlocks,
-	packGatherCells,
+	packGatherCellsSteps,
 	type GatherBlock,
 	type GatherRequest,
 	type GatherSetup,
@@ -35,8 +35,8 @@ import type { V1PatchChartBinding } from './receiver-v1-geometry';
 export { GATHER_BATCHES, isSampledWhereSeen };
 
 /** Cells of one block: 10 to 20 ms of work. */
-const DIRECT_CELLS = 128;
-const REFLECTED_CELLS = 1024;
+const DIRECT_CELLS = 48;
+const REFLECTED_CELLS = 512;
 const LIT_PHOTON_BYTES = 640;
 /** Bytes of one cell as blocks read it. */
 const CELL_BYTES = 200;
@@ -93,7 +93,7 @@ export const gatheredLightBytes = (cells: number, sources: number): number =>
 	sources * (cells * 9 + GATHER_BATCHES * 3) * 8 +
 	(sources > 0 ? cells * CELL_BYTES + 2 * LIT_PHOTONS * LIT_PHOTON_BYTES : 0);
 
-export function createGatheredLight(input: {
+export function* createGatheredLightSteps(input: {
 	readonly ctx: ReceiverGatherContext;
 	readonly mesh: ReceiverMesh;
 	readonly bindings: readonly V1PatchChartBinding[];
@@ -111,14 +111,14 @@ export function createGatheredLight(input: {
 	/** Told every sample of light that stays with the cells. */
 	readonly onSample?: (deposit: GatheredDeposit) => void;
 	readonly helpers?: () => readonly GatherHelper[];
-}): GatheredLight {
+}): Generator<void, GatheredLight, void> {
 	const { scene, ...air } = input.ctx;
 	const leaves = input.mesh.cells
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
 	const cellIds = Object.freeze(leaves.map((leaf) => leaf.cellId));
 	const setup: GatherSetup = {
-		cells: packGatherCells(leaves, input.bindings, input.leafPatchKeys),
+		cells: yield* packGatherCellsSteps(leaves, input.bindings, input.leafPatchKeys),
 		sources: input.sources,
 		air,
 		seed: input.seed,

@@ -7,6 +7,7 @@
  * unsupported versions.
  */
 import type { Rgb } from '../atmosphere/types';
+import { packedStorage } from './packed-views';
 import { createRecentWeakMap } from './recent-weak-map';
 
 export const G4_CONTRACT_VERSION = 1 as const;
@@ -178,6 +179,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function hasAccessorProperty(value: object): boolean {
+	// A packed view has none, and asking for its descriptors would build every record.
+	if (packedStorage(value)) return false;
 	for (const key of Object.getOwnPropertyNames(value)) {
 		const descriptor = Object.getOwnPropertyDescriptor(value, key);
 		if (descriptor && (descriptor.get || descriptor.set)) return true;

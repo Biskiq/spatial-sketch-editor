@@ -57,11 +57,11 @@ export type GatherCells = {
 };
 const FRAME = 5;
 
-export function packGatherCells(
+export function* packGatherCellsSteps(
 	leaves: ReceiverMesh['cells'],
 	bindings: readonly V1PatchChartBinding[],
 	leafPatchKeys: Readonly<Record<string, string>>,
-): GatherCells {
+): Generator<void, GatherCells, void> {
 	const bindingByPatch = new Map(bindings.map((binding) => [binding.patchKey, binding]));
 	const materials = [...new Set(bindings.map((binding) => binding.material))];
 	const indexOf = new Map(materials.map((id, index) => [id, index]));
@@ -72,6 +72,7 @@ export function packGatherCells(
 	const frames = new Float64Array(leaves.length * FRAME);
 	const material = new Int32Array(leaves.length).fill(-1);
 	for (const [i, leaf] of leaves.entries()) {
+		if (i % 2048 === 2047) yield;
 		const binding = bindingByPatch.get(leafPatchKeyOf(leafPatchKeys, leaf) ?? '');
 		if (!binding) continue;
 		const cell = prepareGatherCell(leaf, binding);

@@ -9,8 +9,8 @@ import { directionSet, type DirectionSet } from './directions';
 import { castPoint, type PointRays } from './display-rays';
 import type { CastWork, PatchSet } from './exchange';
 
-/** Rays of a block, about 40 ms of work, and between two looks at the clock. */
-const BLOCK_RAYS = 8192;
+/** Rays of a block, about 20 ms of work, and between two looks at the clock. */
+const BLOCK_RAYS = 4096;
 const STEP_RAYS = 64;
 /** Fewer rays than this are cast before a helper could start. */
 const WORTH_SHARING = 200_000;

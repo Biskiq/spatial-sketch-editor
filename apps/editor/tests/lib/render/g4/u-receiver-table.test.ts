@@ -21,7 +21,12 @@ import {
 	type UReceiverIncidentEvent,
 	type UReceiverStore,
 } from '$lib/render/g4/u-receiver';
-import { U_MOMENT_STRIDE, evaluateUReceiverTableAt } from '$lib/render/g4/u-receiver-table';
+import {
+	U_MOMENT_STRIDE,
+	evaluateUReceiverTableAt,
+	validateUReceiverTable,
+	type UReceiverTable,
+} from '$lib/render/g4/u-receiver-table';
 import { CHARLIE_SHADING, COUPLED_SHADING } from './stage-3b-fixtures';
 
 type CollectorInput = Parameters<typeof createProductionUCollector>[0];
@@ -267,6 +272,19 @@ describe('WS8 compact U table', () => {
 			expect(relit.table!.moments).toBe(store.table!.moments);
 			expect(relightUReceiverStore(store, { key: 1, fill: 1 })).toBe(store);
 		}
+	});
+
+	it('still refuses bad gains and changed rows over a table that passed', () => {
+		const { roots, input } = scene(PLAIN, 'front');
+		const table = build(input, roots).outcome.store!.table!;
+		const codes = (change: Partial<UReceiverTable>) =>
+			validateUReceiverTable({ ...table, ...change }).map((issue) => issue.code);
+		expect(codes({})).toEqual([]);
+		expect(codes({ gains: [-1, 1] })).toEqual(['invalid-source-gain']);
+		expect(codes({ leafIds: [...table.leafIds, 'more'] })).toEqual(['invalid-u-table-leaves']);
+		const moments = table.moments.slice();
+		moments[0] = Number.NaN;
+		expect(codes({ moments })).toEqual(['non-finite-u-table']);
 	});
 
 	it('withholds every bit of U light, and frees it, when memory is refused', () => {

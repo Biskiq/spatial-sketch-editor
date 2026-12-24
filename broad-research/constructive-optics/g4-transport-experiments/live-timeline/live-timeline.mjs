@@ -10,12 +10,14 @@
 // PROFILE=1 samples every worker's stack, so `timeline-blocks.py` can say what each stretch was spent on.
 // REFERENCE=1 traces every pixel 256 times from a pose 10 µm away: the same picture from other random numbers.
 // FRAMES=1 draws something every frame and says how far apart the frames of each step were.
+// TRACER=cpu has the CPU trace every view.
+// TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', TRACER } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', TRACER, TASKS } = process.env;
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
 const dir = `${OUT}/${tag}`;
@@ -54,6 +56,9 @@ try {
 			waiting.set(id, r);
 			ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
 		});
+	const threads = new Map();
+	const tasks = [];
+	let traced;
 	const AUTO = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true };
 	ws.onmessage = ({ data }) => {
 		const m = JSON.parse(data);
@@ -69,7 +74,13 @@ try {
 				void send('Profiler.setSamplingInterval', { interval: 4000 }, sessionId);
 				void send('Profiler.start', {}, sessionId);
 			}
-		} else if (m.method === 'Target.detachedFromTarget') workers.delete(m.params.sessionId);
+		} else if (m.method === 'Tracing.dataCollected') {
+			for (const e of m.params.value)
+				if (e.name === 'thread_name') threads.set(`${e.pid}:${e.tid}`, e.args.name);
+				else if (e.dur >= 1000 && /^(RunTask|MajorGC|MinorGC)$/.test(e.name))
+					tasks.push({ name: e.name, thread: `${e.pid}:${e.tid}`, ts: e.ts, ms: e.dur / 1000 });
+		} else if (m.method === 'Tracing.tracingComplete') traced();
+		else if (m.method === 'Target.detachedFromTarget') workers.delete(m.params.sessionId);
 	};
 
 	await page.goto(server.resolvedUrls.local[0] + 'tests/e2e/g4-stage-6b/mounted.html?backend=webgpu');
@@ -78,6 +89,10 @@ try {
 	const target = targetInfos.find((t) => t.type === 'page' && /mounted/.test(t.url));
 	const { sessionId: root } = await send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
 	await send('Target.setAutoAttach', AUTO, root);
+	if (TASKS) {
+		const includedCategories = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8', '__metadata'];
+		await send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', excludedCategories: ['*'], includedCategories } });
+	}
 	if (PROFILE) {
 		await send('Profiler.enable', {}, root);
 		await send('Profiler.setSamplingInterval', { interval: 4000 }, root);
@@ -225,6 +240,19 @@ try {
 	}
 	for (const name of STEPS.split(',')) await step(name);
 	await heap('end');
+	if (TASKS) {
+		const done = new Promise((resolve) => (traced = resolve));
+		await send('Tracing.end');
+		await done;
+		const long = tasks
+			.filter((t) => t.name === 'RunTask' && t.ms >= 16)
+			.map((t) => {
+				const inside = tasks.filter((g) => g.name !== 'RunTask' && g.thread === t.thread && g.ts >= t.ts && g.ts < t.ts + 1000 * t.ms);
+				return { ...t, thread: threads.get(t.thread) ?? t.thread, id: t.thread, gc: inside.reduce((sum, g) => sum + g.ms, 0) };
+			});
+		writeFileSync(`${dir}/tasks.json`, JSON.stringify(long));
+		console.log('tasks over 32 ms', JSON.stringify(Object.entries(Object.groupBy(long.filter((t) => t.ms > 32), (t) => t.thread)).map(([k, v]) => [k, v.length, Math.round(Math.max(...v.map((t) => t.ms)))])));
+	}
 	if (PROFILE) {
 		let n = 0;
 		const { profile } = await send('Profiler.stop', {}, root);

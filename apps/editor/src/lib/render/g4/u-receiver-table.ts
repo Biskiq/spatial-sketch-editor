@@ -105,6 +105,25 @@ function lowerBound(keys: Uint32Array, key: number): number {
 }
 
 /** Shape, order and finiteness of a table; its responses are validated by the store. */
+/** Tables whose rows passed, by their moments: a relit table is new gains over the same rows. */
+const CHECKED_ROWS = new WeakMap<Float64Array, UReceiverTable>();
+
+/** For the owner of a table that passed and that nobody writes again. */
+export function keepCheckedRows(table: UReceiverTable): void {
+	CHECKED_ROWS.set(table.moments, table);
+}
+
+function rowsChecked(table: UReceiverTable): boolean {
+	const checked = CHECKED_ROWS.get(table.moments);
+	return (
+		!!checked &&
+		Object.keys(table).every((key) => key in checked || key === 'gains') &&
+		(Object.keys(checked) as (keyof UReceiverTable)[]).every(
+			(key) => key === 'gains' || table[key] === checked[key],
+		)
+	);
+}
+
 export function validateUReceiverTable(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	const add = (at: string, code: string, message: string) =>
@@ -123,6 +142,7 @@ export function validateUReceiverTable(value: unknown, path = '$'): ValidationIs
 		!table.gains.every((gain) => Number.isFinite(gain) && gain >= 0)
 	)
 		add('.gains', 'invalid-source-gain', 'Each source needs one finite nonnegative gain.');
+	if (issues.length === 0 && rowsChecked(table)) return issues;
 	if (
 		!Array.isArray(table.leafIds) ||
 		!(table.leafResponse instanceof Uint16Array) ||

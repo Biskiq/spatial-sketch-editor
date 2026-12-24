@@ -437,8 +437,12 @@ export function createTraceHost(
 				let last: Extract<TraceOutcome, { status: 'pass' }> | null = null;
 				for (const target of passes) {
 					if (g4ReferenceReleased()) return stop(epoch, scene);
-					if (refinement && last && done >= refinement.whole && sampled === owned)
+					if (refinement && last && done >= refinement.whole && sampled === owned) {
+						await yieldTask();
+						if (stopped()) return stop(epoch, scene);
 						sampled = unevenPixels(last.pass.radiance, width, height, owned, refinement.share);
+						await yieldTask();
+					}
 					samples += sampled.length * (target - done);
 					for (let from = done, run = 0; from < target; from += run) {
 						run = gpuTile ? gpu!.run : target - from;
@@ -526,7 +530,12 @@ export function createTraceHost(
 						dispersiveRgbBoundary: false,
 						qualified: false,
 					};
-					for (const pixel of owned) {
+					for (const [i, pixel] of owned.entries()) {
+						if (i % 4096 === 0 && performance.now() - chunkStarted >= CHUNK_BUDGET_MS) {
+							await yieldTask();
+							if (stopped()) return stop(epoch, scene);
+							chunkStarted = performance.now();
+						}
 						const count = validCount[pixel]!;
 						if (count === 0 || invalidCount[pixel]! > 0) {
 							withheldPixels++;

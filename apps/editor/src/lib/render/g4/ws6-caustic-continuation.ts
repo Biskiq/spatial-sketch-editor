@@ -194,7 +194,7 @@ import {
 import { createUFieldSmootherSteps } from './u-field-smoother';
 import {
 	GATHER_BATCHES,
-	createGatheredLight,
+	createGatheredLightSteps,
 	gatheredLightBytes,
 	isSampledWhereSeen,
 	type GatheredField,
@@ -2490,7 +2490,7 @@ async function runProductionSession(
 					...(rectEmitters.length ? { rectEmitters } : {}),
 					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 				};
-				gatheredLight = createGatheredLight({
+				const gathering = createGatheredLightSteps({
 					ctx: { scene, ...gatheredAir },
 					mesh: activeMesh,
 					bindings: activePatchBindings,
@@ -2503,6 +2503,9 @@ async function runProductionSession(
 					...(collector ? { onSample: (deposit) => collector.collectGathered(deposit) } : {}),
 					helpers: () => help?.gatherers() ?? [],
 				});
+				const gathered = await runCooperativeSteps(gathering, sliceClock, halted);
+				if (!gathered) return failOpen(cancelled());
+				gatheredLight = gathered.value;
 				// Every sample is asked for at once: helpers gather while this worker traces photons.
 				if (kind === 'direct') gatheredLight.ask(GATHER_FIRST_LIGHT_BATCHES, 1);
 				else gatheredLight.ask(GATHER_BATCHES, GATHER_SAMPLES_PER_BATCH);

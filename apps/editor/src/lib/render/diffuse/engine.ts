@@ -509,6 +509,7 @@ export class DiffuseEngine {
 		work.milliseconds.display = now() - start;
 		work.retainedUncertain = published.uncertain + (product?.stats.uncertain ?? 0);
 		work.retainedLost = published.lost + (product?.stats.lost ?? 0);
+		await checkpoint();
 		const next: State = { ...state, display };
 		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
 		work.memory = memoryLedger(held(next), 0, { extras: 0, state: held(state) }, product);

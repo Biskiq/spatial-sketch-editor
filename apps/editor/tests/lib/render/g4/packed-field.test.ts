@@ -6,7 +6,8 @@ import {
 	portableField,
 	restoreField,
 } from '$lib/render/g4/packed-field';
-import { rowLookup } from '$lib/render/g4/packed-views';
+import { isPlainObject } from '$lib/render/g4/contract';
+import { packedRecord, rowLookup } from '$lib/render/g4/packed-views';
 import { plainDataAccountedBytes } from '$lib/render/g4/receiver-coverage';
 import type { ReconstructedReceiverField } from '$lib/render/g4/receiver-reconstruction';
 
@@ -90,6 +91,14 @@ function packed(plain: ReconstructedReceiverField): ReconstructedReceiverField {
 }
 
 describe('packed receiver field', () => {
+	it('is plain data without building a record', () => {
+		let built = 0;
+		const ids = ['a', 'b'];
+		const view = packedRecord(ids, (id) => ids.indexOf(id), () => ++built, []);
+		expect(isPlainObject(view)).toBe(true);
+		expect(built).toBe(0);
+	});
+
 	it('reads back exactly the records it was given', () => {
 		const plain = plainField();
 		const field = packed(plain);

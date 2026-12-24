@@ -21,7 +21,7 @@ import {
 	validateUReceiverSide,
 } from './u-receiver-event-validation';
 import { validateUSupport, validateUReceiverPoint } from './u-receiver-geometry';
-import { validateUReceiverTable, type UReceiverTable } from './u-receiver-table';
+import { keepCheckedRows, validateUReceiverTable, type UReceiverTable } from './u-receiver-table';
 import {
 	U_RECEIVER_QUERY_CONTRACT,
 	U_RECEIVER_STORE_CONTRACT,
@@ -249,11 +249,13 @@ export function readUReceiverStore(value: unknown, path = '$'): ValidationResult
 }
 
 export function createUReceiverStore(input: UReceiverStore): UReceiverStore {
+	if (isRegisteredUReceiverStore(input)) return input;
 	const { table, ...plain } = assertValid('UReceiverStore', readUReceiverStore(input));
 	// Typed rows cannot be frozen; their owner hands them over and never writes them again.
 	const frozen: UReceiverStore = table
 		? Object.freeze({ ...freezeContract(plain), table: Object.freeze({ ...table }) })
 		: freezeContract(plain);
+	if (table) keepCheckedRows(table);
 	REGISTERED_STORES.add(frozen);
 	const index = new Map<string, UReceiverStore['entries'][number]>();
 	for (const entry of frozen.entries) index.set(entry.leafId, entry);
