@@ -150,7 +150,7 @@ describe('helper workers', () => {
 		await vi.waitFor(() => expect(picture.viewers()).toHaveLength(1));
 		expect(made).toHaveLength(2);
 		// First light, solved meanwhile, does not take the one that plans.
-		const light = helpers.beginSolve(scene, {}, () => {});
+		const light = helpers.beginSolve(scene, null, () => {});
 		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(kinds.map((sent) => sent.filter((kind) => /design|solve/.test(kind)))).toEqual([
 			['design'],
@@ -159,7 +159,7 @@ describe('helper workers', () => {
 		light.end();
 		// The solve itself takes both, and gives them back when it ends.
 		design.end();
-		const solve = helpers.beginSolve(scene, {}, () => {});
+		const solve = helpers.beginSolve(scene, null, () => {});
 		expect(helpers.beginView(world(), view).viewers()).toHaveLength(0);
 		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(helpers.beginView(world(), view).viewers()).toHaveLength(0);

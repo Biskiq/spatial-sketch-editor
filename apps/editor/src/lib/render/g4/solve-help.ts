@@ -8,11 +8,17 @@ import type { ForwardTracerSetup } from './ws6-caustic-continuation';
 export type SolveHelp = {
 	/**
 	 * Get helpers ready for one session, in the background. `onRoom` is told whenever one of them
-	 * can take more work.
+	 * can take more work. With `trace` they trace its photons; what the receivers gather may follow
+	 * once the session knows it.
 	 */
 	beginSolve(
 		scene: OpticalScene,
-		setup: { readonly gather?: GatherSetup; readonly trace?: ForwardTracerSetup },
+		trace: ForwardTracerSetup | null,
 		onRoom: () => void,
-	): { gatherers(): readonly GatherHelper[]; tracers(): readonly ForwardHelper[]; end(): void };
+	): {
+		gather(setup: GatherSetup): void;
+		gatherers(): readonly GatherHelper[];
+		tracers(): readonly ForwardHelper[];
+		end(): void;
+	};
 };

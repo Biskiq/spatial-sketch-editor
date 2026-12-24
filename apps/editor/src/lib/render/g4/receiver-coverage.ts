@@ -28,7 +28,9 @@ import {
 	polygonCentroid,
 	polygonSignedArea,
 	rectArea,
-	sharedBoundaryFragments,
+	polygonOutline,
+	sharedOutlineFragments,
+	type PolygonOutline,
 	triangulatePolygon,
 	type ChartRect2,
 	type Point2,
@@ -936,6 +938,8 @@ function* meshFromCellsSteps(
 		a.side === b.side &&
 		a.component === b.component &&
 		a.domainKey === b.domainKey;
+	const outlines: PolygonOutline[] = [];
+	const outlineOf = (leaf: number) => (outlines[leaf] ??= polygonOutline(leafCells[leaf]!.polygon));
 	const linkIfShared = (ia: number, ib: number, acrossSeam: boolean): void => {
 		const a = leafCells[ia]!;
 		const b = leafCells[ib]!;
@@ -949,7 +953,7 @@ function* meshFromCellsSteps(
 			)
 				return;
 		}
-		const edges = sharedBoundaryFragments(a.polygon, b.polygon);
+		const edges = sharedOutlineFragments(outlineOf(ia), outlineOf(ib));
 		const totalChart = edges.reduce((sum, edge) => sum + edge.lengthChart, 0);
 		if (!(totalChart > 1e-10)) return;
 		packer.add(ia, ib, edges, acrossSeam);

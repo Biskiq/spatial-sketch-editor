@@ -467,46 +467,66 @@ export function distancePointToSegment(point: Point2, a: Point2, b: Point2): num
 	return distance(point, add(a, mul(ab, t)));
 }
 
-function normalizeAngle(direction: Point2): Point2 {
-	const len = length2(direction);
-	return len > GEOM_EPS ? [direction[0] / len, direction[1] / len] : [0, 0];
+/** Start x and y, unit direction x and y, length. */
+const OUTLINE_STRIDE = 5;
+/** The edges of a simple polygon, prepared for comparing it with many others. */
+export type PolygonOutline = Float64Array;
+
+export function polygonOutline(polygon: Polygon2): PolygonOutline {
+	const points = cleanPolygon(polygon);
+	const edges = new Float64Array(points.length * OUTLINE_STRIDE);
+	for (let i = 0; i < points.length; i++) {
+		const from = points[i]!;
+		const along = sub(points[(i + 1) % points.length]!, from);
+		const length = length2(along);
+		const real = length > GEOM_EPS;
+		edges.set(
+			[from[0], from[1], real ? along[0] / length : 0, real ? along[1] / length : 0, length],
+			i * OUTLINE_STRIDE,
+		);
+	}
+	return edges;
 }
 
 /** Collinear shared boundary fragments between two simple polygons. */
-export function sharedBoundaryFragments(a: Polygon2, b: Polygon2): BoundaryFragment[] {
-	const polyA = cleanPolygon(a);
-	const polyB = cleanPolygon(b);
-	if (polyA.length < 3 || polyB.length < 3) return [];
+export const sharedBoundaryFragments = (a: Polygon2, b: Polygon2): BoundaryFragment[] =>
+	sharedOutlineFragments(polygonOutline(a), polygonOutline(b));
+
+/** The same from their outlines. */
+export function sharedOutlineFragments(a: PolygonOutline, b: PolygonOutline): BoundaryFragment[] {
 	const fragments: BoundaryFragment[] = [];
-	for (let i = 0; i < polyA.length; i++) {
-		const a0 = polyA[i]!;
-		const a1 = polyA[(i + 1) % polyA.length]!;
-		const dir = normalizeAngle(sub(a1, a0));
-		if (length2(dir) <= GEOM_EPS) continue;
-		const lenA = distance(a0, a1);
-		for (let j = 0; j < polyB.length; j++) {
-			const b0 = polyB[j]!;
-			const b1 = polyB[(j + 1) % polyB.length]!;
-			const dirB = normalizeAngle(sub(b1, b0));
-			if (Math.abs(cross2(dir, dirB)) > 1e-9) continue;
-			const distB0 = Math.abs(cross2(dir, sub(b0, a0)));
-			const distB1 = Math.abs(cross2(dir, sub(b1, a0)));
-			if (distB0 > 1e-8 || distB1 > 1e-8) continue;
-			const t0 = dot2(sub(a0, a0), dir);
-			const t1 = dot2(sub(a1, a0), dir);
-			const u0 = dot2(sub(b0, a0), dir);
-			const u1 = dot2(sub(b1, a0), dir);
+	if (a.length < 3 * OUTLINE_STRIDE || b.length < 3 * OUTLINE_STRIDE) return fragments;
+	for (let i = 0; i < a.length; i += OUTLINE_STRIDE) {
+		const x = a[i]!;
+		const y = a[i + 1]!;
+		const dx = a[i + 2]!;
+		const dy = a[i + 3]!;
+		if (dx === 0 && dy === 0) continue;
+		const lengthA = a[i + 4]!;
+		const next = i + OUTLINE_STRIDE < a.length ? i + OUTLINE_STRIDE : 0;
+		const t0 = 0 * dx + 0 * dy;
+		const t1 = (a[next]! - x) * dx + (a[next + 1]! - y) * dy;
+		for (let j = 0; j < b.length; j += OUTLINE_STRIDE) {
+			if (Math.abs(dx * b[j + 3]! - dy * b[j + 2]!) > 1e-9) continue;
+			const x0 = b[j]! - x;
+			const y0 = b[j + 1]! - y;
+			if (Math.abs(dx * y0 - dy * x0) > 1e-8) continue;
+			const end = j + OUTLINE_STRIDE < b.length ? j + OUTLINE_STRIDE : 0;
+			const x1 = b[end]! - x;
+			const y1 = b[end + 1]! - y;
+			if (Math.abs(dx * y1 - dy * x1) > 1e-8) continue;
+			const u0 = x0 * dx + y0 * dy;
+			const u1 = x1 * dx + y1 * dy;
 			const lo = Math.max(Math.min(t0, t1), Math.min(u0, u1));
 			const hi = Math.min(Math.max(t0, t1), Math.max(u0, u1));
 			const overlap = hi - lo;
 			if (overlap <= 1e-9) continue;
-			const clampedOverlap = Math.min(overlap, lenA);
-			const midT = (lo + hi) / 2;
+			const at = (t: number): Point2 => [x + dx * t, y + dy * t];
 			fragments.push({
-				lengthChart: clampedOverlap,
-				startChart: add(a0, mul(dir, lo)),
-				endChart: add(a0, mul(dir, hi)),
-				midpointChart: add(a0, mul(dir, midT)),
+				lengthChart: Math.min(overlap, lengthA),
+				startChart: at(lo),
+				endChart: at(hi),
+				midpointChart: at((lo + hi) / 2),
 			});
 		}
 	}

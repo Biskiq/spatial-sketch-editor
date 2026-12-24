@@ -126,7 +126,8 @@ describe('gathered light', () => {
 		const capacity = createOpticalCapacity();
 		const pool = createTileHelpers({ spawn, capacity });
 		const setup = createGatheredLight(input).setup;
-		const task = pool.beginSolve(input.ctx.scene, { gather: setup }, () => {});
+		const task = pool.beginSolve(input.ctx.scene, null, () => {});
+		task.gather(setup);
 		while (task.gatherers().length < 2) await new Promise((resolve) => setTimeout(resolve));
 		expect(capacity.stats().used.cpu).toBeGreaterThan(0);
 		let leaving = 6;

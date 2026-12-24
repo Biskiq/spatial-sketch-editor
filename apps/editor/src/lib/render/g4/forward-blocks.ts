@@ -246,12 +246,13 @@ export type ForwardBlocks = ReturnType<typeof createForwardBlocks>;
 /** The blocks of `ranges`, given out in that order. */
 export function createForwardBlocks(input: {
 	readonly ranges: readonly OrderedRootRange[];
-	readonly tracer: ForwardBlockTracer;
+	/** The session's own, once it can trace. */
+	readonly tracer: () => ForwardBlockTracer | null;
 	readonly helpers?: () => readonly ForwardHelper[];
 	/** Room for blocks that wait for their turn; when refused, nobody helps. */
 	readonly reserve?: (bytes: number) => { release(): unknown } | null;
 }) {
-	const { ranges, tracer } = input;
+	const { ranges } = input;
 	/** Blocks traced but not yet given out, by their place in `ranges`. */
 	const waiting = new Map<number, { readonly block: ForwardBlock; readonly bytes: number }>();
 	const returned: number[] = [];
@@ -283,7 +284,7 @@ export function createForwardBlocks(input: {
 				const k = next++;
 				void helper.trace(ranges[k]!).then((block) => {
 					if (released) return;
-					if (block?.planId === tracer.planIdOf(ranges[k]!.sourceId)) keep(k, block);
+					if (block) keep(k, block);
 					else returned.push(k);
 					share();
 				});
@@ -294,13 +295,18 @@ export function createForwardBlocks(input: {
 		share,
 		/** The next block; traced here when no helper has it. */
 		*nextSteps(): Generator<void, ForwardBlock, void> {
+			const tracer = input.tracer()!;
 			for (;;) {
 				share();
 				const ready = waiting.get(given);
 				if (ready) {
-					waiting.delete(given++);
 					held -= ready.bytes;
-					return ready.block;
+					waiting.delete(given);
+					if (ready.block.planId === tracer.planIdOf(ranges[given]!.sourceId)) {
+						given++;
+						return ready.block;
+					}
+					returned.push(given);
 				}
 				// When none is left to take, trace one that is still out: whichever copy is first counts.
 				const k =

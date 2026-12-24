@@ -302,6 +302,7 @@ export function createTileHelpers(options: {
 			for (const helper of [...helpers]) drop(helper);
 		});
 		return {
+			id,
 			ready: (skill: TileSkill) =>
 				helpers.filter((helper) => helper.task === id && helper.skills.has(skill)),
 			held: () => helpers.filter((helper) => helper.held === id),
@@ -377,11 +378,20 @@ export function createTileHelpers(options: {
 				},
 			};
 		},
-		beginSolve(scene, setup, onRoom) {
+		beginSolve(scene, trace, onRoom) {
 			const world = { scene, closure: null, caustic: null, solved: null };
-			const task = start('solve', count, world, (id) => ({ kind: 'solve', id, setup }), onRoom);
+			const task = start('solve', count, world, (id) => ({ kind: 'solve', id, trace }), onRoom);
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
+				gather(setup) {
+					void task.prepared.then(() => {
+						for (const helper of task.held()) {
+							const message: TileMessage = { kind: 'gather-setup', id: task.id, setup };
+							charge(helper, message.kind, plainBytes(message));
+							if (!helper.gone) helper.worker.postMessage(message);
+						}
+					});
+				},
 				gatherers: () =>
 					task.ready('gather').map((helper) => ({
 						get room() {

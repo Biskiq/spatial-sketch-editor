@@ -309,7 +309,11 @@ export type ForwardTracerSetup = Pick<
 type ProductionSessionInput =
 	| (DirectCausticProductionInput & { readonly kind: 'direct' })
 	| (AllocateCausticProductionPlanInput & { readonly kind: 'allocate' })
-	| (OpenCausticContinuationInput & { readonly kind: 'continuation'; readonly tracesOnly?: true });
+	| (OpenCausticContinuationInput & {
+			readonly kind: 'continuation';
+			readonly tracesOnly?: true;
+			readonly plannedMesh?: ReceiverMesh | null;
+	  });
 
 type ProductionSessionResult =
 	| { readonly ok: true; readonly continuation: CausticContinuation }
@@ -317,6 +321,8 @@ type ProductionSessionResult =
 	| {
 			readonly ok: true;
 			readonly plan: Ws6ProductionPlan;
+			/** `null` when an earlier solve is relit instead. */
+			readonly mesh: ReceiverMesh | null;
 			readonly allocation: CausticAllocationReport;
 			readonly guideKey: string | null;
 			readonly labels: readonly string[];
@@ -412,8 +418,8 @@ export const designCausticProduction = (
 	scene: OpticalScene,
 	{ epoch, job, cpuBytes }: CausticDesignSetup,
 	stopped: () => boolean,
-): Promise<AllocateCausticProductionPlanResult> =>
-	allocateCausticProductionPlan({
+): Promise<PlannedProduction> =>
+	planProduction({
 		scene,
 		d1: NO_D1,
 		id: 0,
@@ -438,6 +444,8 @@ export async function openForwardTracer(
 	scene: OpticalScene,
 	setup: ForwardTracerSetup,
 	stopped: () => boolean = () => false,
+	/** The receivers of the plan, when they are still at hand. */
+	mesh: ReceiverMesh | null = null,
 ): Promise<ForwardBlockTracer> {
 	const result = await runProductionSession({
 		...setup,
@@ -447,6 +455,7 @@ export async function openForwardTracer(
 		stopped,
 		kind: 'continuation',
 		tracesOnly: true,
+		plannedMesh: mesh,
 	});
 	if (result.ok && 'tracer' in result) return result.tracer;
 	throw new Error(result.ok || !('reason' in result.outcome) ? 'no-tracer' : result.outcome.reason);
@@ -466,18 +475,28 @@ export async function runDirectCausticProduction(
 export async function allocateCausticProductionPlan(
 	input: AllocateCausticProductionPlanInput,
 ): Promise<AllocateCausticProductionPlanResult> {
-	const result = await runProductionSession({ ...input, kind: 'allocate' });
-	if (result.ok && 'plan' in result)
+	return (await planProduction(input)).result;
+}
+
+/** A plan and, for whoever goes on to trace it, the receivers it is made for. */
+type PlannedProduction = {
+	readonly result: AllocateCausticProductionPlanResult;
+	readonly mesh: ReceiverMesh | null;
+};
+
+async function planProduction(
+	input: AllocateCausticProductionPlanInput,
+): Promise<PlannedProduction> {
+	const planned = await runProductionSession({ ...input, kind: 'allocate' });
+	if (planned.ok && 'plan' in planned) {
+		const { mesh, ...result } = planned;
+		return { result, mesh };
+	}
+	if ('outcome' in planned)
 		return {
-			ok: true,
-			plan: result.plan,
-			allocation: result.allocation,
-			guideKey: result.guideKey,
-			labels: result.labels,
+			result: { ok: false, outcome: planned.outcome as CausticContinuationRefusal },
+			mesh: null,
 		};
-	if (!result.ok) return { ok: false, outcome: result.outcome };
-	if ('outcome' in result)
-		return { ok: false, outcome: result.outcome as CausticContinuationRefusal };
 	throw new Error('unexpected-allocation-result');
 }
 
@@ -1092,6 +1111,27 @@ async function runProductionSession(
 	let timelineLease: CapacityTimelineLease | null = null;
 	/** The receiver geometry, charged once for this session and the pictures it publishes. */
 	let receiverHolds: readonly SharedCharge[] = [];
+	const openBlocks = (ranges: readonly Ws6MilestoneRange[]) =>
+		createForwardBlocks({
+			tracer: () => forwardTracer,
+			ranges: ranges.flatMap(orderedBlocksOf),
+			helpers: () => help?.tracers() ?? [],
+			...(sharedCapacity
+				? {
+						reserve: (bytes: number) =>
+							sharedCapacity.reserve(
+								'g4-photons-ahead',
+								{ gpu: 0, cpu: bytes },
+								'reproducible-cache',
+							),
+					}
+				: {}),
+		});
+	const beginHelp = (trace: ForwardTracerSetup | null) =>
+		observers.helpers?.beginSolve(scene, trace, () => {
+			gatheredLight?.share();
+			forwardBlocks?.share();
+		}) ?? null;
 	const releaseStore = () => {
 		if (store && !store.isReleased()) store.release();
 		store = null;
@@ -1254,6 +1294,7 @@ async function runProductionSession(
 					return {
 						ok: true,
 						plan: created.plan,
+						mesh: null,
 						allocation,
 						guideKey,
 						labels: Object.freeze([...labels].sort()),
@@ -1387,6 +1428,11 @@ async function runProductionSession(
 			}
 			timelineLease = timelineAdmission.lease;
 		}
+		if (input.kind === 'continuation' && !input.tracesOnly && !relightMode) {
+			// The plan says all that a photon needs, so helpers start before the receivers stand here.
+			forwardBlocks = openBlocks(plan!.milestones.flatMap((milestone) => milestone.ranges));
+			help = beginHelp(tracerSetupOf(input));
+		}
 		if (cached) {
 			built = cached.built;
 			geometryKey = cached.key;
@@ -1437,7 +1483,10 @@ async function runProductionSession(
 		let activePatchBindings: readonly V1PatchChartBinding[] = built.patchBindings;
 		let activeLeafPatchKeys: Readonly<Record<string, string>> = built.leafPatchKeys;
 		let adaptiveRefinement: Ws6PartitionRefinement | undefined;
-		if (plannedPartition) {
+		const known = 'plannedMesh' in input ? input.plannedMesh : null;
+		if (plannedPartition && known?.partitionGeneration === plannedPartition.partitionGeneration)
+			activeMesh = known;
+		else if (plannedPartition) {
 			sliceClock.beginUnit('ws6-partition-replay');
 			const replay = await runWs6MeshSteps(
 				ws6PartitionReplaySteps(activeMesh, plannedPartition.splitRounds, {
@@ -2301,6 +2350,7 @@ async function runProductionSession(
 				return {
 					ok: true,
 					plan: allocatedPlan,
+					mesh: activeMesh,
 					allocation: allocationReport,
 					guideKey,
 					labels: Object.freeze([...labels].sort()),
@@ -2403,24 +2453,7 @@ async function runProductionSession(
 					firstOrdinal: 0,
 					count: plannedPerReplicate[sourceId]!,
 				}));
-			forwardBlocks = createForwardBlocks({
-				tracer,
-				ranges: (kind === 'continuation'
-					? plan!.milestones.flatMap((milestone) => milestone.ranges)
-					: contexts.flatMap((context) => whole(context.source.sourceId))
-				).flatMap(orderedBlocksOf),
-				helpers: () => help?.tracers() ?? [],
-				...(sharedCapacity
-					? {
-							reserve: (bytes: number) =>
-								sharedCapacity.reserve(
-									'g4-photons-ahead',
-									{ gpu: 0, cpu: bytes },
-									'reproducible-cache',
-								),
-						}
-					: {}),
-			});
+			forwardBlocks ??= openBlocks(contexts.flatMap((context) => whole(context.source.sourceId)));
 			forwardTracer = tracer;
 			const shadingByMaterialId = new Map<string, SurfaceShading>();
 			for (const occurrence of scene.occurrences.values())
@@ -2474,22 +2507,10 @@ async function runProductionSession(
 				if (kind === 'direct') gatheredLight.ask(GATHER_FIRST_LIGHT_BATCHES, 1);
 				else gatheredLight.ask(GATHER_BATCHES, GATHER_SAMPLES_PER_BATCH);
 				labels.add('receiver-gathered-daylight');
+				// First light has too few photons to be worth setting up a helper for them.
+				help ??= beginHelp(null);
+				help?.gather(gatheredLight.setup);
 			}
-			// First light has too few photons to be worth setting up a helper for them.
-			help =
-				observers.helpers?.beginSolve(
-					scene,
-					{
-						...(gatheredLight ? { gather: gatheredLight.setup } : {}),
-						...(kind === 'continuation'
-							? { trace: tracerSetupOf(input as OpenCausticContinuationInput) }
-							: {}),
-					},
-					() => {
-						gatheredLight?.share();
-						forwardBlocks?.share();
-					},
-				) ?? null;
 			storeOwned = store;
 			await pause();
 			if (halted()) return failOpen(cancelled());

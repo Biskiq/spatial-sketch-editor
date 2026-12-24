@@ -28,6 +28,7 @@ import {
 	type GatherRequest,
 	type GatherSetup,
 } from '../g4/gather-block';
+import type { ReceiverMesh } from '../g4/receiver-coverage';
 import { buildCausticTraceRuntime, eyeSourceOf, type CausticTraceRuntime } from '../g4/publication';
 import { gatherSheetsSteps } from '../g4/receiver-gather';
 import { joinTraceShare, type TraceSharePart } from '../g4/trace-share';
@@ -97,8 +98,10 @@ export type TileMessage =
 	| {
 			readonly kind: 'solve';
 			readonly id: number;
-			readonly setup: { readonly gather?: GatherSetup; readonly trace?: ForwardTracerSetup };
+			readonly trace: ForwardTracerSetup | null;
 	  }
+	/** The solve also has light for the receivers to gather. */
+	| { readonly kind: 'gather-setup'; readonly id: number; readonly setup: GatherSetup }
 	| { readonly kind: 'design'; readonly id: number; readonly design: CausticDesignSetup }
 	/** The scene and its patches are here, so display rays may be asked for. */
 	| { readonly kind: 'points'; readonly id: number }
@@ -159,6 +162,8 @@ export function serveTiles(port: TilePort): void {
 		null;
 	let patches: CausticPatches | null = null;
 	let aim: { readonly guide: BroadGuide; readonly exposed: Float64Array } | null = null;
+	/** The receivers of the solve it planned last, until that solve starts. */
+	let planned: ReceiverMesh | null = null;
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
 	let photons: ForwardBlockTracer | null = null;
@@ -199,19 +204,14 @@ export function serveTiles(port: TilePort): void {
 		});
 	}
 
-	function solveSetUp(
-		id: number,
-		{ gather, trace }: { gather?: GatherSetup; trace?: ForwardTracerSetup },
-	) {
+	function solveSetUp(id: number, trace: ForwardTracerSetup | null) {
 		task = id;
 		tracer = gathering = photons = null;
-		if (gather) {
-			gathering = openGatherBlocks(scene!, drainSteps(gatherSheetsSteps(scene!)), gather);
-			port.postMessage({ kind: 'ready', id, skill: 'gather' }, []);
-		}
+		const mesh = planned;
+		planned = null;
 		if (!trace) return;
 		// Takes seconds and pauses often, so blocks of gathered light go on meanwhile.
-		openForwardTracer(scene!, trace, () => task !== id).then(
+		openForwardTracer(scene!, trace, () => task !== id, mesh).then(
 			(opened) => {
 				if (task !== id) return;
 				photons = opened;
@@ -230,6 +230,7 @@ export function serveTiles(port: TilePort): void {
 			if (installed.status !== 'installed') throw new Error(installed.reason);
 			closure = caustic = solved = tracer = gathering = photons = null;
 			shared = patches = aim = null;
+			planned = null;
 			occurrences.clear();
 		} else if (message.kind === 'patches') {
 			occurrences.set(message.path, message.entry);
@@ -304,13 +305,20 @@ export function serveTiles(port: TilePort): void {
 		} else if (message.kind === 'design') {
 			const { id } = message;
 			task = id;
-			tracer = gathering = photons = null;
+			tracer = gathering = photons = planned = null;
 			designCausticProduction(scene!, message.design, () => task !== id).then(
-				(result) => port.postMessage({ kind: 'block', id, block: task === id ? result : null }, []),
+				({ result, mesh }) => {
+					if (task === id) planned = mesh;
+					port.postMessage({ kind: 'block', id, block: task === id ? result : null }, []);
+				},
 				() => port.postMessage({ kind: 'block', id, block: null }, []),
 			);
 		} else if (message.kind === 'solve') {
-			solveSetUp(message.id, message.setup);
+			solveSetUp(message.id, message.trace);
+		} else if (message.kind === 'gather-setup') {
+			if (task !== message.id) return;
+			gathering = openGatherBlocks(scene!, drainSteps(gatherSheetsSteps(scene!)), message.setup);
+			port.postMessage({ kind: 'ready', id: message.id, skill: 'gather' }, []);
 		} else if (message.kind === 'gather-block') {
 			const block = drainSteps(gathering!.steps(message.request));
 			port.postMessage({ kind: 'block', id: message.id, block }, gatheredBuffersOf(block));

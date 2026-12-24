@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CausticReleaseState } from '$lib/render/g4/caustic-producer';
 import type { SolveHelp } from '$lib/render/g4/solve-help';
-import { createWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
@@ -12,15 +12,25 @@ import { createTileHelpers } from '$lib/render/transport/tile-helpers';
 import { lateWorker } from './late-worker';
 import { mirrorScene } from './stage-6a-fixtures';
 
-async function solve(help: { helpers?: SolveHelp; capacity?: OpticalCapacity } = {}) {
-	const fixture = await mirrorScene({ twoSources: true });
-	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+const scene = () => mirrorScene({ twoSources: true });
+type Fixture = Awaited<ReturnType<typeof scene>>;
+
+function evenPlan() {
 	const planned = createWs6ProductionPlan({
 		sources: ['moon', 'sun'].map((sourceId) => ({ sourceId, targetRoots: 65536, exponent: 1 })),
 		replicateCount: 8,
 	});
 	if (!planned.ok) throw new Error(planned.message);
-	const { plan } = planned;
+	return planned.plan;
+}
+
+async function solve(
+	fixture: Fixture,
+	plan: Ws6ProductionPlan,
+	rootsPerReplicate: number,
+	help: { helpers?: SolveHelp; capacity?: OpticalCapacity } = {},
+) {
+	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 	const epoch = fixture.epoch();
 	const released: CausticReleaseState[] = [];
 	const opened = await openCausticContinuation({
@@ -28,7 +38,7 @@ async function solve(help: { helpers?: SolveHelp; capacity?: OpticalCapacity } =
 		d1: fixture.host,
 		id: 2,
 		epoch,
-		job: fixture.causticJob({ rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 4096 }),
+		job: fixture.causticJob({ rootsPerReplicate, cellSizeM: 0.5, maxLeaves: 4096 }),
 		stopped: () => false,
 		observers: { onReleased: (state) => released.push(state), ...help },
 		continuationId: 'shared',
@@ -41,7 +51,7 @@ async function solve(help: { helpers?: SolveHelp; capacity?: OpticalCapacity } =
 	if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
 	const rounds = [];
 	for (const [step, { ranges }] of plan.milestones.entries()) {
-		const outcome = await opened.continuation.runStep({ step, ranges, finalSeal: step === 1 });
+		const outcome = await opened.continuation.runStep({ step, ranges, finalSeal: step === plan.milestones.length - 1 });
 		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 		const { report, candidate } = outcome;
 		rounds.push({
@@ -58,8 +68,8 @@ async function solve(help: { helpers?: SolveHelp; capacity?: OpticalCapacity } =
 }
 
 describe('the plan of a solve', () => {
-	it('is the same when a helper makes it', async () => {
-		const fixture = await mirrorScene({ twoSources: true });
+	it('is the same when a helper makes it, and so is the light when it goes on to help', async () => {
+		const fixture = await scene();
 		const epoch = fixture.epoch();
 		const job = fixture.causticJob({ rootsPerReplicate: 4096, cellSizeM: 0.5, maxLeaves: 4096 });
 		const here = await allocateCausticProductionPlan({
@@ -71,11 +81,12 @@ describe('the plan of a solve', () => {
 			stopped: () => false,
 		});
 		const capacity = createOpticalCapacity();
+		let traced = 0;
 		const pool = createTileHelpers({
 			capacity,
 			spawn: () =>
 				lateWorker(
-					() => {},
+					({ kind }) => kind === 'photon-block' && traced++,
 					() => 0,
 				),
 		});
@@ -93,6 +104,12 @@ describe('the plan of a solve', () => {
 		});
 		expect(untimed(there)).toEqual(untimed(here));
 		task.end();
+		// The one that planned has the receivers already, and starts at once.
+		expect(here.plan.partitionRefinement?.splitRounds.length).toBeGreaterThan(0);
+		const alone = await solve(await scene(), here.plan, 4096);
+		expect(await solve(fixture, there.plan, 4096, { helpers: pool })).toEqual(alone);
+		expect(await solve(await scene(), here.plan, 4096, { helpers: pool })).toEqual(alone);
+		expect(traced).toBeGreaterThan(0);
 		pool.release();
 		expect(capacity.stats().used.cpu).toBe(0);
 	}, 120_000);
@@ -101,7 +118,7 @@ describe('the plan of a solve', () => {
 describe('photon blocks', () => {
 	it('give the same light whoever traces them', async () => {
 		const quiet = createOpticalCapacity();
-		const alone = await solve({ capacity: quiet });
+		const alone = await solve(await scene(), evenPlan(), 8192, { capacity: quiet });
 
 		// Two workers that answer out of order; the first one leaves in the middle of a round.
 		const capacity = createOpticalCapacity();
@@ -122,7 +139,7 @@ describe('photon blocks', () => {
 				return worker;
 			},
 		});
-		const helped = await solve({ helpers: pool, capacity });
+		const helped = await solve(await scene(), evenPlan(), 8192, { helpers: pool, capacity });
 		expect(started).toBe(2);
 		expect(pool.count()).toBe(1);
 		expect(traced).toBeGreaterThan(150);
