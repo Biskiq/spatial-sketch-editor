@@ -14,6 +14,7 @@ import type { FramePresenter } from './presentation/frame-presenter';
 import type { FinishViewGeneration } from './resources/finish-views';
 import type { OpticalCoordinator } from './optics/coordinator';
 import { createAppCapacity } from './optics/app-capacity';
+import { createWorldShelf, type WorldShelf } from './optics/world-shelf';
 import type { OpticalCapacity } from './optics/capacity';
 import { appLimits, OPTICAL_FLOOR_POLICY, readHostDeviceMemory } from './optics/resource-policy';
 
@@ -68,14 +69,20 @@ const KEY = Symbol('biskiq.canvas-renderer-state');
 
 /** The page's one optical budget, made when the first canvas asks for it. */
 let appCapacity: ReturnType<typeof createAppCapacity> | null = null;
+const pageCapacity = () =>
+	(appCapacity ??= createAppCapacity(
+		appLimits({ deviceMemory: readHostDeviceMemory() }),
+		OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
+	));
+
+let worldShelf: WorldShelf | null = null;
+/** Where the views of this page leave a solved world for each other. */
+export const pageWorldShelf = (): WorldShelf =>
+	(worldShelf ??= createWorldShelf(() => pageCapacity().join()));
 
 /** Called once by `CanvasHost`, during its own initialisation. */
 export function provideCanvasRendererState(): CanvasRendererState {
-	appCapacity ??= createAppCapacity(
-		appLimits({ deviceMemory: readHostDeviceMemory() }),
-		OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
-	);
-	const share = appCapacity.join();
+	const share = pageCapacity().join();
 	onDestroy(share.leave);
 	const state: CanvasRendererState = {
 		surface: null,

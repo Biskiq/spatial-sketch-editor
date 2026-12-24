@@ -30,7 +30,7 @@ import {
 	type LocalReflectionTransfer,
 } from './resources/local-reflection-transfer';
 import type { LocalBounds3 } from './reflection-bindings';
-import { tryUseCanvasRendererState } from './renderer-context';
+import { pageWorldShelf, tryUseCanvasRendererState } from './renderer-context';
 import { tryUseRenderResources } from './resources/render-resources';
 import { createWorldOpticalQueries } from './optics/client';
 import { createOpticalCoordinator, type OpticalCoordinatorEvent } from './optics/coordinator';
@@ -226,6 +226,7 @@ export function provideWorldReflections(
 		opticalCoordinator,
 		undefined,
 		rendererState?.opticalCapacity,
+		pageWorldShelf(),
 	);
 	opticalQueriesRef = opticalQueries;
 	let skylightIllumination = $state.raw<IlluminationField | null>(null);
@@ -748,7 +749,7 @@ export function provideWorldReflections(
 		const suspended = captureSuspended;
 		if (suspended === wasSuspended) return;
 		wasSuspended = suspended;
-		opticalQueries.invalidate();
+		if (!suspended || !opticalQueries.handOver()) opticalQueries.invalidate();
 		if (suspended) {
 			cancelProbe();
 			clearFallbackTimer();

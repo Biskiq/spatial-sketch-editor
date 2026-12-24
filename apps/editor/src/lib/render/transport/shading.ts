@@ -14,6 +14,7 @@ import type { Color, Material, MeshPhysicalMaterial } from 'three';
 import type { participants } from '../skylight/participants';
 import type { SurfaceShading, WetFilmShading } from '../optics/types';
 import type { D1Settled } from '../skylight/bounce-d1';
+import { drawableIdOf } from '../optics/drawable-id';
 
 type Entries = ReturnType<typeof participants>;
 type Physical = Partial<
@@ -189,10 +190,10 @@ export function transportShading(
 	const seen = new Set<string>();
 	for (const { source } of entries)
 		for (const material of source) {
-			if (seen.has(material.uuid)) continue;
-			seen.add(material.uuid);
-			const entry = rho.get(material.uuid);
-			table.push([material.uuid, surfaceShading(material, entry?.rho ?? [0, 0, 0])]);
+			if (seen.has(drawableIdOf(material))) continue;
+			seen.add(drawableIdOf(material));
+			const entry = rho.get(drawableIdOf(material));
+			table.push([drawableIdOf(material), surfaceShading(material, entry?.rho ?? [0, 0, 0])]);
 		}
 	return { table, key: JSON.stringify(table) };
 }
@@ -262,7 +263,7 @@ function shadeColor(
  */
 function digestMaterial(digest: ShadingDigest, material: Material, rho: readonly number[]): void {
 	const m = material as Material & Physical;
-	shadeString(digest, material.uuid);
+	shadeString(digest, drawableIdOf(material));
 	shadeString(digest, material.type);
 	shadeInt(
 		digest,
@@ -338,9 +339,9 @@ export function createTransportShadingMemo(maxEntries = 8): TransportShadingMemo
 		shadeNullableNumber(digest, settled.serial);
 		for (const { source } of entries)
 			for (const material of source) {
-				if (seen.has(material.uuid)) continue;
-				seen.add(material.uuid);
-				const entry = rhoByMaterial.get(material.uuid);
+				if (seen.has(drawableIdOf(material))) continue;
+				seen.add(drawableIdOf(material));
+				const entry = rhoByMaterial.get(drawableIdOf(material));
 				digestMaterial(digest, material, entry?.rho ?? ZERO_RHO);
 			}
 		const key = `${(digest.a >>> 0).toString(16).padStart(8, '0')}${(digest.b >>> 0).toString(16).padStart(8, '0')}`;

@@ -57,6 +57,8 @@
 	let evaluationGeneration = 0;
 	let loadCount = 0;
 	let preview = $state(true);
+	/** One view at a time, as in the product: the Stage unmounts and the Preview pauses. */
+	let turn = $state<'both' | 'stage' | 'preview'>('both');
 	let lastError = $state<string | null>(null);
 	const scenePick = createScenePickSource();
 	const resolveTexture = () => null;
@@ -129,6 +131,11 @@
 		}
 	}
 
+	export function setTurn(next: typeof turn): void {
+		turn = next;
+		if (next === 'preview') preview = true;
+	}
+
 	export function setPose(next: PoseSpec): unknown {
 		pose = next;
 		if (source === null) return null;
@@ -171,7 +178,7 @@
 
 <div class="exhibition-harness">
 	<div class="pane pane-stage" data-pane="stage" data-ready={source !== null && evaluation !== null}>
-		{#if source !== null && evaluation !== null}
+		{#if source !== null && evaluation !== null && turn !== 'preview'}
 			<StageCanvas
 				geometry={source.geometry}
 				layoutRevision={source.generationId}
@@ -201,7 +208,7 @@
 				artworkScope={previewArtwork}
 				mode="preview"
 				startMode="free"
-				active={true}
+				active={turn !== 'stage'}
 				program={null}
 			/>
 		{:else}

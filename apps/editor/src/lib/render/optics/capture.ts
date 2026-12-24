@@ -26,6 +26,7 @@ import { transformAperture } from '../layout-apertures';
 import { captureDependency, digest } from './capture-dependency';
 import { ANALYTIC_SURFACES, analyticSurfaceKey } from './exact-surface';
 import { exactKindOf } from './exact-surface-admission';
+import { drawableIdOf } from './drawable-id';
 import type { OpticalAperture } from './types';
 
 const ATTRIBUTES = ['normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3', 'color'];
@@ -218,6 +219,8 @@ export type CaptureLease = {
 	meshes: ReadonlySet<string>;
 	materials: ReadonlySet<string>;
 	coveragePlanes: CoveragePlanes;
+	/** What each occurrence is drawn with, slot by slot (`OpticalMaterial.drawableId`). */
+	drawables: ReadonlyMap<string, readonly (string | null)[]>;
 	/**
 	 * Stable SHA-256 of the accepted optical structure: occurrence identities,
 	 * mesh content keys, resolved optical material content (side, interface and
@@ -349,7 +352,7 @@ function createMaterialResolver(
 			const id = key + (unsupported ?? '');
 			const result: OpticalMaterial = {
 				id,
-				drawableId: material.uuid,
+				drawableId: drawableIdOf(material),
 				side: material.side,
 				surface:
 					pane !== null
@@ -390,6 +393,8 @@ export function createOpticalCapture() {
 		signal?: AbortSignal,
 	) {
 		const occurrences = new Map<string, { structure: string; transform: string }>();
+		const drawables = new Map<string, readonly (string | null)[]>();
+		const drawn = new Map<string, readonly SourceMaterial[]>();
 		const meshes = new Set<string>();
 		const materials = new Set<string>();
 		const changed: Occurrence[] = [];
@@ -533,6 +538,11 @@ export function createOpticalCapture() {
 					...(repeat === undefined ? {} : { repeat }),
 				};
 				stableOccurrences.push(record);
+				drawables.set(
+					id,
+					materialIds.map((name, slot) => (name === null ? null : drawableIdOf(source[slot]!))),
+				);
+				drawn.set(id, source);
 				const structure = JSON.stringify([
 					record.identity,
 					record.mesh,
@@ -567,11 +577,14 @@ export function createOpticalCapture() {
 		);
 		return {
 			update,
+			/** The materials behind `lease.drawables`; not kept, for they hold on to their scene. */
+			drawn,
 			lease: {
 				occurrences,
 				meshes,
 				materials,
 				coveragePlanes: coverage.retained,
+				drawables,
 				dependency,
 			} satisfies CaptureLease,
 		};

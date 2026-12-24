@@ -124,6 +124,12 @@ export type CausticControllerClient = {
 	): Promise<boolean | CausticReleaseAck> | boolean | CausticReleaseAck | void;
 	/** Worker realm/snapshot residency identity; null when residency is lost. */
 	residencyKey?(): string | null;
+	/** The materials that the accepted capture shows, by drawable. */
+	drawables?(): ReadonlySet<string> | null;
+	/** What goes along when another view takes the World over (`optics/world-shelf.ts`). */
+	onHandOver?(keep: () => void): () => void;
+	keep?(name: string, value: unknown): void;
+	takeKept?(name: string): unknown;
 };
 
 /** Explicit non-geographic lighting for the studio/no-D1 route. */
@@ -230,6 +236,8 @@ type ResidentToken = {
 	readonly bytes: number;
 	live: boolean;
 	reason: string | null;
+	/** Residency as the view sees it that has the World now. */
+	residency: () => string | null | undefined;
 };
 
 type PendingRelease = {
@@ -254,6 +262,14 @@ type RetainedProduct = {
 	/** First-light/in-flight refinement product; never a settled proof for reuse. */
 	provisional: boolean;
 };
+
+/** A settled product on its way to another view. */
+type HandedProduct = {
+	readonly product: RetainedProduct;
+	readonly report: CausticReport | null;
+	readonly progress: Ws6Progress | null;
+};
+const HANDED_PRODUCT = 'caustic';
 
 const epochKey = (epoch: Epoch) =>
 	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
@@ -466,6 +482,46 @@ export function createCausticController(options: {
 		requestRelease(entry.token.id, entry.token.epoch);
 	}
 
+	/** A settled product goes to the next view with its World instead of being released. */
+	function handOver(): void {
+		if (!options.client.keep || running || !current?.token?.live || current.provisional) return;
+		options.client.keep(HANDED_PRODUCT, {
+			product: current,
+			report: lastReport,
+			progress: ws6Progress,
+		} satisfies HandedProduct);
+		current = null;
+		key = null;
+	}
+	const stopHandingOver = options.client.onHandOver?.(handOver);
+
+	/** Take what came with the World. It is used only once its dependencies prove equal. */
+	function takeHanded(): void {
+		const handed = options.client.takeKept?.(HANDED_PRODUCT) as HandedProduct | undefined;
+		if (!handed?.product.token) return;
+		current = handed.product;
+		handed.product.token.residency = () => options.client.residencyKey?.();
+		lastReport = handed.report;
+		ws6Progress = handed.progress;
+		lastStatus = 'published';
+		lastReason = null;
+	}
+
+	/** The key of the surfaces that light can meet: a view may have materials that nothing shows. */
+	let shadingKey: { readonly of: object; readonly shown: object; readonly key: string } | null =
+		null;
+	function shadingKeyOf(shading: ReturnType<TransportShadingMemo>): string {
+		const shown = options.client.drawables?.();
+		if (!shown) return shading.key;
+		if (shadingKey?.of !== shading || shadingKey.shown !== shown)
+			shadingKey = {
+				of: shading,
+				shown,
+				key: JSON.stringify(shading.table.filter(([id]) => shown.has(id))),
+			};
+		return shadingKey.key;
+	}
+
 	function releaseProvisionalFor(targetKey: string, reason: string): void {
 		if (current?.key === targetKey && current.provisional) releaseCurrent(reason);
 	}
@@ -569,6 +625,7 @@ export function createCausticController(options: {
 				bytes: outcome.generation.residentBytes,
 				live: true,
 				reason: null,
+				residency: () => options.client.residencyKey?.(),
 			};
 			const expectedResidency = residency;
 			return {
@@ -580,7 +637,7 @@ export function createCausticController(options: {
 							if (!token.live) return { live: false, reason: token.reason ?? 'resident-released' };
 							if (
 								expectedResidency !== undefined &&
-								options.client.residencyKey?.() !== expectedResidency
+								token.residency() !== expectedResidency
 							)
 								return { live: false, reason: 'worker-realm-lost' };
 							return { live: true };
@@ -1451,6 +1508,7 @@ export function createCausticController(options: {
 				lastReason = null;
 			}
 			retryPendingReleases();
+			if (!current && !running) takeHanded();
 			const residency = options.client.residencyKey?.();
 			if (residency !== undefined) {
 				const previous = lastResidency;
@@ -1565,7 +1623,7 @@ export function createCausticController(options: {
 				capture: dependency,
 				route,
 				sources: sources.key,
-				shading: shading.key,
+				shading: shadingKeyOf(shading),
 			};
 			const dependencyKey = causticTransportKey(dependencies);
 			const replay = options.dispersiveReplay?.() ?? null;
@@ -1752,6 +1810,8 @@ export function createCausticController(options: {
 		},
 		dispose(): void {
 			disposed = true;
+			handOver();
+			stopHandingOver?.();
 			stop();
 			releaseCurrent('disposed');
 			key = null;

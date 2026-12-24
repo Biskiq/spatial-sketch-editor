@@ -53,6 +53,7 @@ Object.assign(window, {
 	g4Exhibition: {
 		load: (options?: Record<string, unknown>) => exports.load(options),
 		setPose: (pose: Parameters<AppExports['setPose']>[0]) => exports.setPose(pose),
+		setTurn: (turn: Parameters<AppExports['setTurn']>[0]) => exports.setTurn(turn),
 		setNamedPose: (name: string) => exports.setNamedPose(name),
 		info: () => exports.info(),
 	},
