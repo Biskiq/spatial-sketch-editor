@@ -863,11 +863,14 @@ export function provideWorldReflections(
 				scheduleRefresh();
 			};
 		},
-		/** `reflections`: only what surfaces mirror, which no light in the solved world depends on. */
-		markWorldChanged(kind: 'source' | 'assets' | 'reflections' = 'source') {
+		/**
+		 * The captured world holds surfaces, not `lights`: those are solved again in the same
+		 * world. `reflections` is only what surfaces mirror, which no solved light depends on.
+		 */
+		markWorldChanged(kind: 'source' | 'assets' | 'lights' | 'reflections' = 'source') {
 			if (kind === 'source') receiversMoved();
+			if (kind === 'source' || kind === 'assets') opticalQueries.invalidate(kind);
 			if (kind !== 'reflections') {
-				opticalQueries.invalidate(kind);
 				skylight?.geometryChanged();
 				markOpticalDependencyChanged();
 			}

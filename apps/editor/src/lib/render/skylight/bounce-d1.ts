@@ -678,6 +678,7 @@ export function createD1Stage(options: D1StageOptions) {
 			const radiance = radianceKey(entries);
 			if (radiance === null || radiance === lastRadiance) return false;
 			lastRadiance = radiance;
+			settled = null;
 			if (installed !== null || provisional) {
 				installed = null;
 				provisional = false;

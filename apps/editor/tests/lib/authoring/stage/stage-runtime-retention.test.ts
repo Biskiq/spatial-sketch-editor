@@ -42,6 +42,7 @@ import { DEFAULT_STARTER_TEMPLATE } from '$lib/authoring/stage/starter-gallery';
 import { admitSource, type StageReadSnapshot } from '$lib/authoring/stage/source-admission';
 import { createStageFacade, type StageFacade } from '$lib/authoring/stage/stage-facade';
 import { createStageSession } from '$lib/authoring/stage/stage-session';
+import { samePhysicalScene } from '$lib/visitor/physical-scene';
 import { stageEnvelope } from '$lib/authoring/stage/unit-stage-source';
 
 import { startStageCounting } from '../../../helpers/stage-counts';
@@ -276,6 +277,13 @@ describe('per-unit retention by unit content identity', () => {
 		const moved = (await admit(renamed, 'revision-name', retained(baselineAdmission.snapshot))).snapshot.domain.scene;
 		expect(moved.entities).not.toBe(before.entities);
 		expect(moved.entities[0]!.name).toBe('Renamed again');
+		expect(moved.entities.slice(1).every((entity, i) => entity === before.entities[i + 1])).toBe(true);
+		expect(samePhysicalScene(before, sky)).toBe(true);
+		expect(samePhysicalScene(before, moved)).toBe(false);
+		const lamp = { ...before.entities[0]!, id: 'lamp', kind: 'light' } as (typeof before.entities)[number];
+		const lamps = { ...before, entities: [...before.entities, lamp] };
+		expect(samePhysicalScene(before, lamps)).toBe(true);
+		expect(samePhysicalScene(lamps, { ...lamps, entities: lamps.entities.slice(1) })).toBe(false);
 		expect(moved).toEqual((await admit(renamed, 'revision-name-cold')).snapshot.domain.scene);
 	});
 

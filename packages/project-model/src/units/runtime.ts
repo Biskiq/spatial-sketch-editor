@@ -228,16 +228,25 @@ function sameContent(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Give every member that an edit left alone back as the value it was. Renderers tell a new
+ * Give every member and every entity that an edit left alone back as the value it was. Renderers tell a new
  * sky from a new world by that, and a new world is solved again from nothing.
  */
 function keepUnchanged(previous: RetainedUnitRuntime | undefined, next: RuntimeScene): RuntimeScene {
 	if (previous === undefined) return next;
-	const before = previous.runtimeScene as unknown as Record<string, unknown>;
+	const before = previous.runtimeScene;
+	const known = new Map(before.entities.map((entity) => [entity.id, entity]));
+	const scene: RuntimeScene = {
+		...next,
+		entities: next.entities.map((entity) => {
+			const old = known.get(entity.id);
+			return old !== undefined && sameContent(old, entity) ? old : entity;
+		}),
+	};
+	const old = before as unknown as Record<string, unknown>;
 	return Object.fromEntries(
-		Object.entries(next).map(([key, value]) => [
+		Object.entries(scene).map(([key, value]) => [
 			key,
-			sameContent(before[key], value) ? before[key] : value,
+			sameContent(old[key], value) ? old[key] : value,
 		]),
 	) as unknown as RuntimeScene;
 }

@@ -270,7 +270,7 @@
 			previousPhysicalKey === null
 				? structural || stats.updated > 0
 				: nextPhysicalKey !== previousPhysicalKey;
-		if (structural || physicalLightChanged) reflections?.markWorldChanged();
+		if (structural || physicalLightChanged) reflections?.markWorldChanged('lights');
 		if (stats.built + stats.updated + stats.moved + stats.released > 0) invalidate();
 	});
 	$effect(() => () => {

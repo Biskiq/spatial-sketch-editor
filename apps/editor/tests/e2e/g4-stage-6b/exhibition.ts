@@ -163,6 +163,8 @@ export type ExhibitionWorldOptions = {
 	readonly preview?: boolean;
 	/** Linear gain on the disc-free sky (`artistic.skyTint`, channels in [0, 4]). */
 	readonly skyGain?: number;
+	/** Gain on the centre gallery fixture. */
+	readonly lampGain?: number;
 	readonly clouds?: CloudLayer;
 	readonly fog?: readonly FogVolume[];
 	/** WS8 dielectric medium-edit journey: changed amber transmittance and Cauchy coefficients. */
@@ -737,7 +739,7 @@ export function exhibitionScene(
 			id: ids.lights[1],
 			name: 'Centre gallery fixture',
 			color: '#ffd9a8',
-			intensity: 160,
+			intensity: 160 * (options.lampGain ?? 1),
 			range: 10,
 			castShadow: false,
 			position: [7.0, 2.9, 6.8] as Vec3,
