@@ -115,7 +115,8 @@ function createStore(pixels: number, lights: number) {
 	const STRIDE = LIGHT + channels;
 	const first = new Int32Array(pixels).fill(-1);
 	const surfaces = new Map<string, number>();
-	let capacity = pixels + (pixels >> 2);
+	// At least two, or growing by half never grows it.
+	let capacity = Math.max(2, pixels + (pixels >> 2));
 	let count = 0;
 	let sums = new Float32Array(capacity * STRIDE);
 	let next = new Int32Array(capacity);

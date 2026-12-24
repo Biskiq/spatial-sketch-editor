@@ -1,7 +1,11 @@
 /** WS8 · light after a broad bounce is averaged along a surface without changing its amount. */
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '$lib/render/atmosphere/types';
-import { createBounceFilter, type EyeBounce } from '$lib/render/transport/bounce-filter';
+import {
+	createBounceFilter,
+	createBounceSums,
+	type EyeBounce,
+} from '$lib/render/transport/bounce-filter';
 import { sampler } from '$lib/render/transport/random';
 
 const [W, H, SAMPLES] = [40, 30, 16];
@@ -100,5 +104,28 @@ describe('bounce filter', () => {
 		};
 		expect(edge(0.2)).toBeGreaterThan(0.1);
 		expect(edge(1000)).toBeLessThan(edge(0.2) / 2);
+	});
+
+	it('keeps every surface of a pixel traced alone', () => {
+		const alone = createBounceSums(1, 1);
+		for (const surface of ['a', 'b', 'c', 'd'])
+			alone.add(
+				0,
+				{
+					surface,
+					position: [0, 0, 0],
+					normal: [0, 0, 1],
+					weight: [1, 1, 1],
+					eyeOrder: 0,
+					breadth: 1,
+					inverseReach: 0.2,
+				},
+				[1, 2, 3],
+			);
+		const { pixels, surfaces, names, sums } = alone.layers();
+		expect([...pixels]).toEqual([0, 0, 0, 0]);
+		expect([...surfaces].map((surface) => names[surface])).toEqual(['a', 'b', 'c', 'd']);
+		expect(sums.every(Number.isFinite)).toBe(true);
+		expect(sums).toHaveLength(4 * 14);
 	});
 });
