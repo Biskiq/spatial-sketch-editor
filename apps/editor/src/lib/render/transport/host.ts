@@ -58,6 +58,8 @@ export type TraceJob = {
 	passes?: readonly number[];
 	/** Passes beyond `whole` go to this share of the pixels. By default only without `passes`. */
 	refinement?: { readonly whole: number; readonly share: number };
+	/** Another job for this view follows, so no pass of this one is the final picture. */
+	interim?: boolean;
 	/** Close diffuse continuations on D1's retained solve when it matches. */
 	closure?: boolean;
 	/** Opt-in Stage 3c/6b caustic publication: inline payload or resident generation reference. */
@@ -820,7 +822,7 @@ export function createTraceHost(
 							guides: guides.read(validCount),
 							owned: validOwned,
 							unresolved: unresolved + withheldPixels,
-							final: target === final,
+							final: target === final && !job.interim,
 							labels: [...labels].sort(),
 							closure: closure ? 'd1' : 'traced',
 							stats: { ...stats, uncertain: { ...stats.uncertain }, labels: [...stats.labels] },

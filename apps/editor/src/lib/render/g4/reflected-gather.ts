@@ -129,11 +129,11 @@ export function* litPointsSteps(
 	count: number,
 	random: () => number,
 	work: GatherWork,
-): Generator<undefined, LitPoints, undefined> {
+): Generator<void, LitPoints, void> {
 	const points: LitPoint[] = [];
 	const total = sheets.groups.reduce((sum, group) => sum + areaOf(group), 0);
 	for (let i = 0; i < count; i++) {
-		if (i % TRACE_STEP === 0) yield undefined;
+		if (i % TRACE_STEP === 0) yield;
 		const hero = random();
 		let target = ((i + random()) / count) * total;
 		let group = sheets.groups[0]!;
@@ -144,9 +144,7 @@ export function* litPointsSteps(
 				target -= sheet.area;
 			}
 		const [a, b] = [2 * Math.min(1, Math.max(0, target / sheet.area)) - 1, 2 * random() - 1];
-		const at = sheet.centre.map(
-			(x, c) => x + a * sheet.u[c]! + b * sheet.v[c]!,
-		) as unknown as Vec3;
+		const at = sheet.centre.map((x, c) => x + a * sheet.u[c]! + b * sheet.v[c]!) as unknown as Vec3;
 		const s = sampleDistant(source, at, random(), random());
 		if (!s) continue;
 		const entry = Math.abs(dot(s.direction, sheet.normal));

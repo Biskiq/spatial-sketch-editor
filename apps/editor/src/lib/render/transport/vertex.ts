@@ -60,6 +60,7 @@ import {
 	lobes,
 	sampleSurface,
 	scatterSurface,
+	type SurfaceLobes,
 } from './surface';
 
 export const MAX_STACK = 8;
@@ -106,6 +107,25 @@ export type PathState = {
 	aim: Aim | null;
 	/** What the path had gathered by then, without the sky that vertex saw. */
 	outBeforeBounce: Rgb;
+	/** Leave the broad bounces of the first surface to the caller (`bounce-gather.ts`). */
+	leaveBroad: boolean;
+	/** That surface, when its broad bounces were left. */
+	left: BroadVertex | null;
+};
+
+/** A matte or dull surface that a ray from the eye meets, with all that its bounces need. */
+export type BroadVertex = {
+	readonly hit: OpticalHit;
+	/** Geometric normal on the side that is seen, and the shading frame. */
+	readonly side: Vec3;
+	readonly frame: readonly [Vec3, Vec3, Vec3];
+	readonly wo: Vec3;
+	readonly lobe: SurfaceLobes;
+	/** Width of its reflection. */
+	readonly breadth: number;
+	/** Part of the bounces that may be aimed, and the part that next-event competed with. */
+	readonly share: number;
+	readonly own: number;
 };
 
 type LightResponse = (
@@ -490,6 +510,12 @@ export function opaqueVertex(
 	// Only the lobe's own rays find lamps and sky, so next-event competes with that many.
 	const own = 1 - share;
 	const inAir = p.stack.length === 0;
+	const dullness = ggxAlpha(shading.roughness, 0).y;
+	const leaves = hasDiffuse || dullness >= BOUNCE_MIN_BREADTH;
+	if (p.leaveBroad && leaves && inAir && !diffuseClosed && band.lambda === null) {
+		const share = AIMED_SHARE * broadShare(lobe);
+		p.left = { hit, side, frame: [tx, bx, n], wo: woL, lobe, breadth: dullness, share, own };
+	}
 	const sky = nextEvent(
 		ctx,
 		p,
@@ -540,7 +566,7 @@ export function opaqueVertex(
 		const { proposal: lobePdf } = sample;
 		p.aim = { place, route, share, lobePdf, travelled: 0, mirror: -1, odds: 1 };
 	}
-	const breadth = sample.lobe === 'diffuse' ? 1 : ggxAlpha(shading.roughness, 0).y;
+	const breadth = sample.lobe === 'diffuse' ? 1 : dullness;
 	if (!p.bounced && breadth >= BOUNCE_MIN_BREADTH) {
 		p.bounced = true;
 		if (band.lambda === null) {
@@ -557,6 +583,7 @@ export function opaqueVertex(
 			p.outBeforeBounce = p.out.map((v, c) => v - sky[c]!) as Rgb;
 		}
 	}
+	if (p.leaveBroad && p.left && breadth >= BOUNCE_MIN_BREADTH) return false;
 	const specularCaustic = sample.lobe === 'specular' && p.seenDiffuse;
 	if (sample.lobe === 'diffuse') {
 		p.seenDiffuse = true;

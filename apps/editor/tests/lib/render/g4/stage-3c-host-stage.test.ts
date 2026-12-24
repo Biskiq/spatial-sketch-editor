@@ -368,6 +368,7 @@ describe('Stage 3c stage binding lifecycle', () => {
 		};
 		let request: ReturnType<typeof witnessStageRequest> | null = null;
 		let causticReads = 0;
+		let updating = false;
 		const stage = createG3Stage({
 			client,
 			scene: () => world3,
@@ -382,6 +383,7 @@ describe('Stage 3c stage binding lifecycle', () => {
 					causticReads += 1;
 					return request;
 				},
+				updating: () => updating,
 			},
 			invalidate: () => {},
 		});
@@ -461,8 +463,81 @@ describe('Stage 3c stage binding lifecycle', () => {
 			setSettled(next: D1Settled | null) {
 				settled = next;
 			},
+			setUpdating(next: boolean) {
+				updating = next;
+			},
+			async deliver() {
+				const { job, resolve } = jobs.at(-1)!;
+				resolve(pass(job));
+				await Promise.resolve();
+				await Promise.resolve();
+			},
 		};
 	}
+
+	it('gives a view one quick picture during an update, which stays until finished light is traced', async () => {
+		const witness = await loadStage3cWitness();
+		const h = harness();
+		const finer = { identity: { diagnosticOptIn: true } };
+		const visible = () => h.stage.overlay.visible && h.stage.stats().shown;
+		h.setUpdating(true);
+		await h.settle();
+		// Without any caustic light the picture would lack what the update is about to bring.
+		expect(h.jobs).toHaveLength(0);
+
+		h.setRequest(witnessStageRequest(witness));
+		await h.settle();
+		expect(h.jobs).toHaveLength(1);
+		expect(h.jobs[0]!.job).toMatchObject({ passes: [1], interim: true });
+		await h.deliver();
+		expect(visible()).toBe(true);
+
+		// Finer light replaces the light, not the picture, and asks for no other one yet.
+		h.setRequest(witnessStageRequest(witness, finer));
+		await h.settle();
+		expect(h.stage.stats().caustic?.installs).toBe(2);
+		expect(visible()).toBe(true);
+		expect(h.capacity.stats().used.gpu).toBe(32 * 24 * 8);
+		expect(h.jobs).toHaveLength(1);
+
+		h.setUpdating(false);
+		await h.settle();
+		expect(h.jobs).toHaveLength(2);
+		expect(h.jobs[1]!.job.interim).toBeUndefined();
+		expect(h.jobs[1]!.job.passes).toBeUndefined();
+		expect(visible()).toBe(true);
+		await h.deliver();
+		expect(visible()).toBe(true);
+		await h.settle();
+		expect(h.jobs).toHaveLength(2);
+
+		// Light of another scene never keeps the picture, even within one epoch.
+		h.setUpdating(true);
+		h.setRequest(witnessStageRequest(witness, { identity: { sceneRevision: 'cabinet-v2' } }));
+		h.stage.frame();
+		expect(visible()).toBe(false);
+		expect(h.stage.stats().caustic?.ghostFrames).toBe(0);
+		h.stage.dispose();
+		expect(h.capacity.stats().leases).toBe(0);
+	});
+
+	it('gives a view that moves during an update its own quick picture', async () => {
+		const witness = await loadStage3cWitness();
+		const h = harness();
+		h.setUpdating(true);
+		h.setRequest(witnessStageRequest(witness));
+		await h.settle();
+		await h.deliver();
+		h.camera.position.x += 0.1;
+		h.stage.frame();
+		expect(h.stage.overlay.visible).toBe(false);
+		await h.settle();
+		expect(h.jobs).toHaveLength(2);
+		expect(h.jobs[1]!.job.interim).toBe(true);
+		h.setUpdating(false);
+		h.stage.frame();
+		expect(h.jobs[1]!.signal?.aborted).toBe(true);
+	});
 
 	it('installs, clears synchronously on valid→invalid, falls back ordinary and releases capacity', async () => {
 		const witness = await loadStage3cWitness();

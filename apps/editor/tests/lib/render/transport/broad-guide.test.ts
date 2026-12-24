@@ -13,7 +13,13 @@ import {
 	type BroadGuide,
 	type GuideTargets,
 } from '$lib/render/transport/broad-guide';
-import { context, estimate, world, type Part, type Vec3 } from './fixtures';
+import { gatherBounce } from '$lib/render/transport/bounce-gather';
+import { tracePathSample } from '$lib/render/transport/path';
+import { sampler } from '$lib/render/transport/random';
+import type { DiffuseLight } from '$lib/render/diffuse/types';
+import type { SkyInput } from '$lib/render/skylight/atlas';
+import { uniformSky } from '../diffuse/fixtures';
+import { context, estimate, panel, world, type Part, type Vec3 } from './fixtures';
 
 /** A square facing down, `half` from middle to edge. */
 type Panel = { readonly at: Vec3; readonly half: number; readonly radiance: number };
@@ -28,7 +34,12 @@ const surface = (over: Partial<SurfaceShading> = {}): SurfaceShading => ({
 	...over,
 });
 
-async function room(panels: readonly Panel[], shading: SurfaceShading, others: readonly Part[] = []) {
+async function room(
+	panels: readonly Panel[],
+	shading: SurfaceShading,
+	others: readonly Part[] = [],
+	lit: { readonly lights?: DiffuseLight[]; readonly sky?: SkyInput; readonly bright?: SurfaceShading } = {},
+) {
 	const plain = new MeshStandardMaterial();
 	const bright = new MeshStandardMaterial();
 	const { scene } = await world([
@@ -66,11 +77,11 @@ async function room(panels: readonly Panel[], shading: SurfaceShading, others: r
 			return [l, l, l];
 		},
 	};
-	return { ctx: context(scene, [], new Map([
+	return { ctx: context(scene, lit.lights ?? [], new Map([
 		[plain.uuid, shading],
-		[bright.uuid, surface()],
+		[bright.uuid, lit.bright ?? surface()],
 		[WALL.uuid, surface()],
-	]), { closure }), scene, targets };
+	]), { closure, ...(lit.sky ? { sky: lit.sky } : {}) }), scene, targets };
 }
 
 const down = [0, 0, -1] as const;
@@ -188,5 +199,52 @@ describe('aimed bounces', () => {
 			return [place.chance(0), place.chance(1)];
 		});
 		expect(chances[0]).toEqual(chances[1]);
+	});
+});
+
+/** The first broad bounce followed by several short rays instead of by the path itself. */
+function gathered({ ctx }: Awaited<ReturnType<typeof room>>, guide: BroadGuide, count: number) {
+	const traced = { ...ctx, guide };
+	const [sum, square] = [[0, 0, 0], [0, 0, 0]];
+	for (let i = 0; i < count; i++) {
+		const path = { origin: [0, 0, 1] as Vec3, direction: down, stack: [], stratum: i, rotation: 0.3 };
+		const own = tracePathSample(traced, { ...path, leaveBroad: true }, sampler(5, 0, i));
+		expect(own.left).not.toBeNull();
+		const rays = gatherBounce(
+			{ ctx: traced, caustic: null },
+			own.left!,
+			{ shared: 4, caustic: 0 },
+			(ray) => sampler(6, ray, i),
+			i,
+			0.3,
+		);
+		for (let c = 0; c < 3; c++) {
+			const light = own.radiance[c]! + rays.ordinary.diffuse.light[c]! + rays.ordinary.specular.light[c]!;
+			sum[c]! += light / count;
+			square[c]! += (light * light) / count;
+		}
+	}
+	return { mean: sum, sigma: square.map((v, c) => Math.sqrt((v - sum[c]! ** 2) / count)) };
+}
+
+describe('gathered bounces', () => {
+	const lamp = panel(2.6, [3, 2, 1], 1.5, 0.4);
+	const dull = surface({ f0: [0.3, 0.3, 0.3], roughness: 0.55 });
+	it.each([
+		['matte under sky and a lamp', surface(), [], surface()],
+		['dull under sky and a lamp', dull, [], surface()],
+		['dull beside a pane', dull, [pane()], surface()],
+		['dull beside a frosted pane', dull, [pane(0.4)], surface()],
+		['dull below patches that also reflect', dull, [], surface({ f0: [0.5, 0.4, 0.3], roughness: 0.3 })],
+	] as const)('bring the light of the full paths: %s', async (_, floor, others, bright) => {
+		const scene = await room(small, floor, others, { lights: [lamp], sky: uniformSky(2), bright });
+		const guide = createBroadGuide(scene.targets, scene.scene, [...flatSheets(scene.scene)]);
+		const full = estimate({ ...scene.ctx, guide: null }, [0, 0, 1], down, 160_000, 3);
+		const rays = gathered(scene, guide, 20_000);
+		for (let c = 0; c < 3; c++) {
+			const z = (rays.mean[c]! - full.mean[c]!) / Math.hypot(rays.sigma[c]!, full.sigma[c]!);
+			expect(Math.abs(z)).toBeLessThan(4);
+			expect(rays.sigma[c]! / rays.mean[c]!).toBeLessThan(0.02);
+		}
 	});
 });

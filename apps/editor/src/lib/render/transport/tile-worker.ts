@@ -1,17 +1,27 @@
 /**
- * G4 Stage 6b WS8 · a worker that traces blocks of view tiles for the optical scene worker.
+ * G4 Stage 6b WS8 · a worker that computes blocks for the optical scene worker: of view tiles, and
+ * of the light that receivers gather.
  *
  * It holds a copy of what eye paths read: the scene, D1's solved light, the caustic light and its
  * solution. It gets them in parts, each replacing what it had of the kind, and never decides
- * anything: which pixels, which samples and what becomes of them is up to the tile's host.
+ * anything: which pixels or cells, which samples and what becomes of them is up to the host.
  */
 import { joinClosure, type ClosurePart } from '../diffuse/closure';
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { DiffuseSources } from '../diffuse/types';
 import { solvedCausticOf, type SolvedCaustic } from '../g4/caustic-closure';
+import {
+	openGatherBlocks,
+	type GatherBlock,
+	type GatherBlocks,
+	type GatherRequest,
+	type GatherSetup,
+} from '../g4/gather-block';
 import { buildCausticTraceRuntime, eyeSourceOf, type CausticTraceRuntime } from '../g4/publication';
+import { gatherSheetsSteps } from '../g4/receiver-gather';
 import { joinTraceShare, type TraceSharePart } from '../g4/trace-share';
 import type { UReceiverStoreIdentity } from '../g4/u-receiver-types';
+import { drainSteps } from '../optics/cooperative';
 import { flatSheets } from '../optics/flat-sheet';
 import { OpticalScene } from '../optics/scene';
 import type { SurfaceShading, Update } from '../optics/types';
@@ -49,11 +59,13 @@ export type TileMessage =
 			readonly pixels: Int32Array;
 			readonly from: number;
 			readonly to: number;
-	  };
+	  }
+	| { readonly kind: 'gather'; readonly id: number; readonly setup: GatherSetup }
+	| { readonly kind: 'gather-block'; readonly id: number; readonly request: GatherRequest };
 
 export type TileReply =
 	| { readonly kind: 'ready'; readonly id: number }
-	| { readonly kind: 'block'; readonly id: number; readonly block: TileBlock }
+	| { readonly kind: 'block'; readonly id: number; readonly block: TileBlock | GatherBlock }
 	| { readonly kind: 'failed'; readonly reason: string };
 
 export type TilePort = {
@@ -71,6 +83,9 @@ const buffersOf = ({ sum, valid, invalid, guides, bounce, caustic }: TileBlock) 
 		...(caustic ? [caustic.sum, caustic.flags, caustic.unqualified, caustic.bounce.sums] : []),
 	].map((array) => array.buffer as ArrayBuffer);
 
+const gatheredBuffersOf = ({ sums, shown, flux, cells, light }: GatherBlock) =>
+	[sums, flux, cells, light, ...(shown ? [shown] : [])].map((array) => array.buffer as ArrayBuffer);
+
 export function serveTiles(port: TilePort): void {
 	let scene: OpticalScene | null = null;
 	let closureParts: ClosurePart[] = [];
@@ -81,6 +96,7 @@ export function serveTiles(port: TilePort): void {
 	let caustic: CausticTraceRuntime | null = null;
 	let solved: Pick<SolvedCaustic, 'guide' | 'closure'> | null = null;
 	let tracer: TileTracer | null = null;
+	let gathering: GatherBlocks | null = null;
 
 	function setUp(tile: SharedTile): TileTracer {
 		if (!scene) throw new Error('no-scene');
@@ -120,7 +136,7 @@ export function serveTiles(port: TilePort): void {
 			scene = new OpticalScene();
 			const installed = scene.install(message.update);
 			if (installed.status !== 'installed') throw new Error(installed.reason);
-			closure = caustic = solved = tracer = null;
+			closure = caustic = solved = tracer = gathering = null;
 		} else if (message.kind === 'closure') {
 			closureParts.push(message.part);
 			const joined = joinClosure(closureParts);
@@ -143,11 +159,16 @@ export function serveTiles(port: TilePort): void {
 		} else if (message.kind === 'tile') {
 			tracer = setUp(message.tile);
 			port.postMessage({ kind: 'ready', id: message.id }, []);
+			gathering = null;
+		} else if (message.kind === 'gather') {
+			gathering = openGatherBlocks(scene!, drainSteps(gatherSheetsSteps(scene!)), message.setup);
+			port.postMessage({ kind: 'ready', id: message.id }, []);
+		} else if (message.kind === 'gather-block') {
+			const block = drainSteps(gathering!.steps(message.request));
+			port.postMessage({ kind: 'block', id: message.id, block }, gatheredBuffersOf(block));
 		} else {
-			const steps = tracer!.trace(message.pixels, message.from, message.to);
-			let step = steps.next();
-			while (!step.done) step = steps.next();
-			port.postMessage({ kind: 'block', id: message.id, block: step.value }, buffersOf(step.value));
+			const block = drainSteps(tracer!.trace(message.pixels, message.from, message.to));
+			port.postMessage({ kind: 'block', id: message.id, block }, buffersOf(block));
 		}
 	}
 

@@ -198,6 +198,7 @@ import {
 	gatheredLightBytes,
 	isSampledWhereSeen,
 	type GatheredField,
+	type GatherHelp,
 	type GatheredLight,
 } from './gathered-light';
 import type { FieldDaylight } from './received-daylight';
@@ -632,6 +633,7 @@ async function runProductionSession(
 	/** Flat rough sheets whose daylight the receivers gather, and that light. */
 	let gatherSheets: GatherSheets | null = null;
 	let gatheredLight: GatheredLight | null = null;
+	let gatherHelp: ReturnType<GatherHelp['beginGather']> | null = null;
 	/** What the gathered light crosses in the air. */
 	let gatheredAir: Pick<FieldDaylight, 'fog' | 'rectEmitters'> = {};
 	/** Charges the U rows to this session's lease as they grow. */
@@ -1003,6 +1005,9 @@ async function runProductionSession(
 		if (released) return;
 		released = true;
 		continuationStopped = true;
+		gatheredLight?.release();
+		gatherHelp?.end();
+		gatherHelp = null;
 		const acquired = timelineLease !== null || ownership !== null || storeOwned !== null;
 		releaseStore();
 		releaseRelightPin();
@@ -2323,7 +2328,15 @@ async function runProductionSession(
 					shadingByMaterialId,
 					reflected: { sourceIds: reflectedSources, shading },
 					...(collector ? { onSample: (deposit) => collector.collectGathered(deposit) } : {}),
+					helpers: () => gatherHelp?.ready() ?? [],
 				});
+				// Every sample is asked for at once: helpers gather while this worker traces photons.
+				if (kind === 'direct') gatheredLight.ask(GATHER_FIRST_LIGHT_BATCHES, 1);
+				else gatheredLight.ask(GATHER_BATCHES, GATHER_SAMPLES_PER_BATCH);
+				gatherHelp =
+					observers.helpers?.beginGather(scene, gatheredLight.setup, () =>
+						gatheredLight?.share(),
+					) ?? null;
 				labels.add('receiver-gathered-daylight');
 			}
 			storeOwned = store;
@@ -2472,16 +2485,14 @@ async function runProductionSession(
 			return { status: 'ok' };
 		};
 
-		/** Bring every gathered source to `samples` samples per batch; false when stopped. */
-		let gatheredPerBatch = 0;
-		const gatherTo = async (batches: number, samples: number): Promise<boolean> => {
-			if (!gatheredLight || samples <= gatheredPerBatch) return true;
+		/** Finish the light that receivers gather; false when stopped. */
+		const finishGathering = async (): Promise<boolean> => {
+			if (!gatheredLight) return true;
 			sliceClock.beginUnit('receiver-gather');
-			for (const sourceId of gatheredLight.sourceIds) {
-				const steps = gatheredLight.gatherSteps(sourceId, batches, samples - gatheredPerBatch);
-				if (!(await runCooperativeSteps(steps, sliceClock, halted))) return false;
-			}
-			gatheredPerBatch = samples;
+			if (!(await runCooperativeSteps(gatheredLight.finishSteps(), sliceClock, halted)))
+				return false;
+			gatherHelp?.end();
+			gatherHelp = null;
 			sliceClock.beginUnit(SESSION_PHASE);
 			return true;
 		};
@@ -3327,13 +3338,9 @@ async function runProductionSession(
 								range.firstOrdinal + range.count;
 						}
 						stepDone += 1;
-						// Gathered light refines in step with the photons, up to its own fixed count.
-						if (!relightMode) {
-							const share = (stepInput.step + 1) / plan.milestones.length;
-							if (!(await gatherTo(GATHER_BATCHES, Math.ceil(GATHER_SAMPLES_PER_BATCH * share)))) {
-								release();
-								return cancelled();
-							}
+						if (!(await finishGathering())) {
+							release();
+							return cancelled();
 						}
 						phase('forward');
 						const outcome = await executeStep(!stepInput.finalSeal);
@@ -3371,7 +3378,7 @@ async function runProductionSession(
 						return failOpen(traced.outcome as CausticContinuationRefusal);
 				}
 			}
-			if (!(await gatherTo(GATHER_FIRST_LIGHT_BATCHES, 1))) return failOpen(cancelled());
+			if (!(await finishGathering())) return failOpen(cancelled());
 			phase('forward');
 			if (halted()) return failOpen(cancelled());
 			await pause();

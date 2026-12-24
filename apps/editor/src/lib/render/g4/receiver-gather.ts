@@ -69,16 +69,14 @@ export type GatherSheets = {
 };
 
 /** Every flat rough sheet of the scene. */
-export function* gatherSheetsSteps(
-	scene: OpticalScene,
-): Generator<undefined, GatherSheets, undefined> {
+export function* gatherSheetsSteps(scene: OpticalScene): Generator<void, GatherSheets, void> {
 	const byPath = new Map<string, GatherSheet>();
 	const groups = new Map<string, GatherSheet[]>();
 	for (const [path, occurrence] of scene.occurrences) {
 		const surface = occurrence.materials[0]?.surface;
 		if (surface?.kind !== 'thin-sheet' || !((surface.roughness ?? 0) > 0)) continue;
 		if (new Set(occurrence.materials.map((material) => material?.id)).size !== 1) continue;
-		yield undefined;
+		yield;
 		const { min, max } = occurrence.bounds;
 		const sheet = flatSheet(scene, path, [min.x, min.y, min.z], [max.x, max.y, max.z]);
 		if (!sheet) continue;

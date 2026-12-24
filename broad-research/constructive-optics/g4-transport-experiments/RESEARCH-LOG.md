@@ -454,8 +454,9 @@ What stood in the way, each found only in the live app:
 2. **A closing view had nothing left to leave**, because its scene roots went first. It now leaves its
    world when the first root goes.
 3. **Lights were keyed in the order they were added to the scene**, which differs when a view is built
-   again. They now have a fixed order. With 1,024 roots per replicate the light was then kept both ways;
-   the full budget has not been repeated yet.
+   again. They now have a fixed order. The full budget was then
+   repeated: Stage from nothing 181.5 s, Preview 30.8 s, Stage again 58.5 s, Preview again 32.6 s, the
+   light solved once. Why the return to the Stage takes longer has not been looked into.
 
 Limits: a view that stops in the middle of a solve leaves nothing, and the next one starts over. About
 9 s of the switch is the ordinary diffuse solve running again for the new view.
@@ -477,6 +478,44 @@ or left metal. Squared error in the gallery, two independent halves of 262,144 p
 × 4 blurs the light behind the glass block; × 2 is undecided. The other views had too few paths for a
 reference. Light that met neither glass nor metal is only 0.18 % of the sunlight, but it makes the
 single bright cells, so it may deserve smoothing of its own. Bench: `sm2.test.ts`.
+
+## 23. One cheap ray for both kinds of light
+
+Ordinary and caustic light were each found by a full path that left the first matte or dull surface in
+its own direction, only to read stored light where it landed. Now both paths end there, and four short
+rays read both at once (`transport/bounce-gather.ts`). What is not stored (reflections, glass solids)
+comes from the full paths, resumed at random and weighted by the chance, so the mean stays. About 6 %
+of the rays need one.
+
+Per path, before the bounce filter, 8 samples, 2,250 pixels, 6 seeds, four rays, error over the light:
+
+| View | Before | Now | Gain at equal error | Gain without the worst 1 % |
+|---|---|---|---|---|
+| Gallery | .379 | .250 | 2.2 | 2.9 |
+| West | .295 | .195 | 2.0 | 1.9 |
+
+Whole tiles through the host, 240 × 150, today's schedule, two seeds each, old and new side by side,
+against four older tiles of 64 samples everywhere:
+
+| View | Error, all | Error, 99 % of pixels | Time |
+|---|---|---|---|
+| Gallery before | .053, .048 | .026, .026 | 80, 79 s |
+| Gallery now | .042, .042 | .015, .016 | 98, 90 s |
+| West before | .033, .031 | .022, .022 | 84, 77 s |
+| West now | .035, .027 | .013, .013 | 99, 90 s |
+
+So the finished picture takes about 17 % longer, with about 2.8 times less squared error in 99 % of the
+pixels. The worst 1 % (glass, edges, bright spots) hardly changes, and it holds most of the total. The gain
+is smaller than per path, since the bounce filter already removed much of the same noise.
+
+- Aiming at ordinary light alone would keep ordinary light bit-identical with G4 on and off, but the
+  gathered noise in the gallery is .287 against .146 (without the worst 1 %). Both are aimed at. So where
+  stored light exists, ordinary light with and without G4 now agrees in the mean, no longer sample for
+  sample. Without stored light nothing changed.
+- **Rejected: other schedules.** 8 whole then 20 % to 64; 8 then 10 % to 128; 8 then 5 % to 256; 16 then
+  5 % to 256; 4 then 10 % to 128. None was better at both the worst pixels and the rest for its time. An
+  earlier look suggested that the 99 % were nearly done after 16 samples; that came from a reference of
+  two noisy tiles and was wrong.
 
 ## Tried and rejected
 

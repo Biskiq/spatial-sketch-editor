@@ -182,6 +182,11 @@ export function createSceneHost(
 	const tileHelpers = hostOptions.spawnTileWorker
 		? createTileHelpers({ spawn: hostOptions.spawnTileWorker, capacity })
 		: null;
+	const producing = {
+		capacity,
+		relightable: relightStore,
+		...(tileHelpers ? { helpers: tileHelpers } : {}),
+	};
 	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources), {
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
@@ -555,7 +560,7 @@ export function createSceneHost(
 					epoch,
 					job,
 					() => token.stopped || context.signal.aborted,
-					{ capacity, relightable: relightStore },
+					producing,
 				);
 			} catch (error) {
 				// A producer fault is reported as failed, never light: the controller
@@ -743,7 +748,7 @@ export function createSceneHost(
 						epoch,
 						job,
 						stopped: () => token.stopped || context.signal.aborted,
-						observers: { capacity, relightable: relightStore },
+						observers: producing,
 					});
 					if (
 						!token.stopped &&
@@ -935,7 +940,7 @@ export function createSceneHost(
 						epoch,
 						job,
 						stopped: () => token.stopped || context.signal.aborted || entryRef?.stopped === true,
-						observers: { capacity, relightable: relightStore },
+						observers: producing,
 						continuationId: request.continuationId,
 						plan,
 						physicalKey: request.physicalKey,
