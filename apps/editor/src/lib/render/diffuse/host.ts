@@ -315,7 +315,13 @@ export function createDiffuseHost(
 				// keep `solved` intact so `closure()` continues returning `B_ordinary / π`
 				// without aborting in-flight G3 tiles. The same holds for one more display of it.
 				const previous = solved;
-				const reflectanceKey = JSON.stringify(job.reflectance);
+				// A view may list materials that no surface of the accepted scene shows.
+				const shown = new Set<string | undefined>();
+				for (const occurrence of scene.occurrences.values())
+					for (const material of occurrence.materials) shown.add(material?.drawableId);
+				const reflectanceKey = JSON.stringify(
+					job.reflectance.filter(([drawable]) => shown.has(drawable)),
+				);
 				const key = JSON.stringify(job.options);
 				const same =
 					previous !== null &&
@@ -345,7 +351,8 @@ export function createDiffuseHost(
 				helping = job.display ? (help?.() ?? null) : null;
 				const result = await activeEngine.update(scene, {
 					...(helping ? { help: helping } : {}),
-					...(same ? { same } : {}),
+					// Patch arrays are only at hand in a solve.
+					...(same && (job.caustic || !job.patches) ? { same } : {}),
 					reflectance,
 					sources: job.sources,
 					receivers: job.receivers,

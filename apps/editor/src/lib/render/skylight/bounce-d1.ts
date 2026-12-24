@@ -261,6 +261,26 @@ export type D1StageOptions = {
 
 type Entries = ReturnType<typeof readParticipants>;
 
+/** Solve the light exchange before there is a place to show it, so that its rays are cast. */
+export async function solveAhead(
+	client: DiffuseClient,
+	inputs: ReturnType<typeof d1Inputs>,
+	signal: AbortSignal,
+	meter?: TransportMeter,
+): Promise<void> {
+	meter?.reserveBeforeDispatch({ level: 'coarse' });
+	await client.diffuse(
+		{
+			options: PRODUCTION_DIFFUSE_OPTIONS,
+			reflectance: inputs.reflectance,
+			sources: inputs.sources,
+			receivers: [],
+			gatherRays: 0,
+		},
+		signal,
+	);
+}
+
 /**
  * The inputs of the fine level on screen: G3 traces with exactly these sources
  * and closes diffuse continuations on the solve they produced.
@@ -585,7 +605,22 @@ export function createD1Stage(options: D1StageOptions) {
 		}
 	}
 
+	/** The solve that runs ahead of the display, until it ends. */
+	let ahead: Promise<void> | null = null;
+	const ends = new AbortController();
+
 	return {
+		/** The sites and charts are still captured: let D1 begin with the exchange. */
+		prepare(direct: string, product: GeographicOpticalProduct): void {
+			const world = scene();
+			if (world === null || ahead) return;
+			const inputs = d1Inputs(world, readParticipants(roots()), [], undefined, product, direct);
+			ahead = solveAhead(optical, inputs, ends.signal, options.meter)
+				.catch(() => {}) // `run` will find out, and say so.
+				.finally(() => {
+					ahead = null;
+				});
+		},
 		async run(
 			direct: string,
 			revision: number | string,
@@ -604,6 +639,8 @@ export function createD1Stage(options: D1StageOptions) {
 			settled = null;
 			lastRadiance = radiance;
 			try {
+				if (ahead) await ahead;
+				signal.throwIfAborted();
 				await levels(
 					world,
 					direct,
@@ -660,6 +697,9 @@ export function createD1Stage(options: D1StageOptions) {
 		},
 		pending: () => installed === null && failed === null && scene() !== null,
 		stats: () => ({ ...stats, installed: installed !== null, provisional, failed }),
-		dispose: () => options.meter?.release(),
+		dispose() {
+			ends.abort();
+			options.meter?.release();
+		},
 	};
 }

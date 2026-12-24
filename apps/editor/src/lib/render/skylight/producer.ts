@@ -253,13 +253,20 @@ async function integrateTier(
 		kind: 'gpu' | 'worker',
 		run: (combined: AbortSignal) => T | Promise<T>,
 	) => Promise<T>,
+	token: OpticalWorkToken | null,
 ) {
 	const { scratch, visibility, surfaces } = scene;
+	const stopped = token ? AbortSignal.any([signal, token.signal]) : signal;
 	const settled = level === 'settled';
 	const replan = settled && surfaces.wantsPlan() && surfaces.visibility() !== undefined;
 	const work = await Promise.allSettled([
 		captureTier(tier, level, scratch, visibility, owner, signal, stats, runUnit),
-		settled ? runUnit('worker', (combined) => surfaces.prepare(scene.roots, combined)) : undefined,
+		// Its workers end with it, so it leaves the lane to the scene's own worker.
+		settled
+			? surfaces.prepare(scene.roots, stopped).catch((error) => {
+					throw stopped.aborted ? abortError() : error;
+				})
+			: undefined,
 	]);
 	for (const result of work) if (result.status === 'rejected') throw result.reason;
 	if (replan && work[1]?.status === 'fulfilled' && work[1].value === false) return null;
@@ -456,6 +463,7 @@ export function createSpatialSkylight(
 			builtRevision = revision;
 			tiers = makeTiers(visibility.occupied);
 			surfaces.reset();
+			if (tiers && 'prepare' in bounce) bounce.prepare(key, product);
 		}
 		if (!visibility) return;
 		if (!tiers) {
@@ -485,7 +493,17 @@ export function createSpatialSkylight(
 			const runUnit = unitRunner(unit, signal);
 			let atlas: (AtlasResult & { surface?: SurfaceLight }) | null;
 			try {
-				atlas = await integrateTier(tier, level, scene, owner, product, signal, stats, runUnit);
+				atlas = await integrateTier(
+					tier,
+					level,
+					scene,
+					owner,
+					product,
+					signal,
+					stats,
+					runUnit,
+					unit?.token ?? null,
+				);
 			} finally {
 				if (unit !== null) coordinator?.close(unit.token);
 			}

@@ -465,13 +465,14 @@ export class DiffuseEngine {
 		}
 	}
 	/**
-	 * Another display of the world and lights that were solved last: only its new points are
-	 * gathered, and the solution stays the very same. Null when it takes a solve.
+	 * Another display, or none, of the world and lights that were solved last: only its new
+	 * points are gathered, and the solution stays the very same. When it is stopped, the rays it
+	 * cast are kept for the next. Null when it takes a solve.
 	 */
 	async #again(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | null> {
 		const state = this.#state;
 		const published = this.#published;
-		if (!request.same || !request.display || !state || !published) return null;
+		if (!request.same || !state || !published) return null;
 		if (request.caustic || request.receivers.length > 0) return null;
 		const work = newWork();
 		work.patches = state.set.patches.length;
@@ -479,6 +480,7 @@ export class DiffuseEngine {
 		const checkpoint = slicedCheckpoint(request, (paused) => {
 			start += paused;
 		});
+		let soFar: (() => State['display']) | null = null;
 		const { display, product } = await displayPhase(
 			{
 				scene,
@@ -496,7 +498,14 @@ export class DiffuseEngine {
 			request.sources.lights,
 			request.help,
 			true,
-		);
+			(gathered) => {
+				soFar = gathered;
+			},
+		).catch((error) => {
+			if (error instanceof Cancelled && this.#state === state && soFar)
+				this.#state = { ...state, display: soFar() };
+			throw error;
+		});
 		work.milliseconds.display = now() - start;
 		work.retainedUncertain = published.uncertain + (product?.stats.uncertain ?? 0);
 		work.retainedLost = published.lost + (product?.stats.lost ?? 0);

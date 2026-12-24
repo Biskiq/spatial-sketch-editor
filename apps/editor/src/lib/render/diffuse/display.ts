@@ -59,6 +59,7 @@ import { directionSet } from './directions';
 import { chartSamples, recordedSamples } from './display-pages';
 import { castPoint, type PointRays, refresh } from './display-rays';
 import {
+	type CastRays,
 	castPointsTogether,
 	hemisphereOf,
 	type DisplayPoint,
@@ -223,6 +224,8 @@ export async function gatherDisplay(
 		boxes: readonly Box[];
 		/** The scene, its materials and its lights are those the state was gathered for. */
 		same?: boolean;
+		/** Takes a way to what was gathered so far, for when the update is stopped. */
+		onStart?: (soFar: () => DisplayState) => void;
 	},
 	checkpoint: () => Promise<void>,
 	/** Every physical source: the eligible raster previews are found here (`direct.ts`). */
@@ -302,7 +305,17 @@ export async function gatherDisplay(
 	const wide = set.patches.length > 0x7fff;
 
 	/** Rays of new points that were cast together, by point. */
-	const together = new Map<string, Pick<PointRays, 'target' | 'distance' | 'transmission'>>();
+	const together = new Map<string, CastRays>();
+	const asked = new Map<string, DisplayPoint>();
+	retained.onStart?.(() => {
+		// Rays that were cast already, of points that came no further. Rays know no light.
+		for (const [key, rays] of together) {
+			if (next.points.has(key)) continue;
+			const { origin, hemisphere } = asked.get(key)!;
+			next.points.set(key, { origin, indices: above(hemisphere), ...rays, direct: new Map() });
+		}
+		return next;
+	});
 	if (help) {
 		const points: DisplayPoint[] = [];
 		const keys: string[] = [];
@@ -311,6 +324,7 @@ export async function gatherDisplay(
 			if (previous && retained.state.points.has(key)) return;
 			points.push({ origin, hemisphere });
 			keys.push(key);
+			asked.set(key, points.at(-1)!);
 		};
 		for (const origin of request.sites) if (origin) want(origin, null);
 		let seen = 0;
@@ -319,7 +333,7 @@ export async function gatherDisplay(
 				if (++seen % 256 === 0) await checkpoint();
 				want(chartPosition(chart, x, y), chart.normal);
 			}
-		const cast = await castPointsTogether({
+		await castPointsTogether({
 			scene,
 			occurrences: set.occurrences,
 			points,
@@ -328,9 +342,9 @@ export async function gatherDisplay(
 			help,
 			checkpoint,
 			work,
-		});
-		cast?.forEach((rays, i) => {
-			together.set(keys[i]!, rays);
+			onCast: (i, rays) => {
+				together.set(keys[i]!, rays);
+			},
 		});
 	}
 

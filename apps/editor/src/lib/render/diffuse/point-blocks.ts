@@ -110,7 +110,9 @@ export function* pointBlockSteps(
 	};
 }
 
-/** Cast all rays of `points` with whoever helps; `null` when they are too few to share. */
+export type CastRays = Pick<PointRays, 'target' | 'distance' | 'transmission'>;
+
+/** Cast all rays of `points` with whoever helps; none when they are too few to share. */
 export async function castPointsTogether(input: {
 	readonly scene: OpticalScene;
 	readonly occurrences: PointOccurrences;
@@ -120,7 +122,9 @@ export async function castPointsTogether(input: {
 	readonly help: PointHelp;
 	readonly checkpoint: () => Promise<void>;
 	readonly work: CastWork;
-}): Promise<Pick<PointRays, 'target' | 'distance' | 'transmission'>[] | null> {
+	/** Each point's rays as soon as they are cast, so that a stop loses only what is under way. */
+	readonly onCast: (point: number, rays: CastRays) => void;
+}): Promise<void> {
 	const { scene, occurrences, points, stride, wide, help, checkpoint, work } = input;
 	const above = hemisphereOf(directionSet(stride));
 	const starts: number[] = [];
@@ -132,12 +136,11 @@ export async function castPointsTogether(input: {
 		total += n;
 		rays = rays + n >= BLOCK_RAYS ? 0 : rays + n;
 	}
-	if (total < WORTH_SHARING) return null;
+	if (total < WORTH_SHARING) return;
 	help.open(occurrences);
 	const requests = starts.map(
 		(from, k): PointRequest => ({ points: points.slice(from, starts[k + 1]), stride, wide }),
 	);
-	const cast: Pick<PointRays, 'target' | 'distance' | 'transmission'>[] = [];
 	let checked = performance.now();
 	await shareBlocks<PointBlock>({
 		count: requests.length,
@@ -167,16 +170,15 @@ export async function castPointsTogether(input: {
 						block.transmission[tint * 3 + 1]!,
 						block.transmission[tint * 3 + 2]!,
 					]);
-				cast[starts[k]! + i] = {
+				input.onCast(starts[k]! + i, {
 					target: block.target.slice(at, end),
 					distance: block.distance.slice(at, end),
 					transmission,
-				};
+				});
 				at = end;
 			}
 			for (const [name, n] of Object.entries(block.work) as [keyof CastWork, number][])
 				work[name] = (work[name] ?? 0) + n;
 		},
 	});
-	return cast;
 }

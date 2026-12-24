@@ -197,6 +197,44 @@ describe('D1 display bank', () => {
 		expect(capacity.stats().used.cpu).toBe(0);
 	});
 
+	it('keeps the rays of a display that was stopped, and ends with the same light', async () => {
+		const { root } = scene();
+		const world = opticalWorld([root]);
+		await world.install();
+		const changes = world.take();
+		const sites: Vec3[] = Array.from({ length: 300 }, (_, i) => [
+			0.013 + (i % 10) * 0.17 - 0.8, 0.313 + ((i / 10) | 0) * 0.05, 1.021 - (i % 7) * 0.13,
+		]);
+		const capacity = createOpticalCapacity();
+		const open = async () => {
+			const engine = new DiffuseEngine({ rays: 64, maxRays: 64 });
+			const request = {
+				reflectance: world.reflectance(), sources: SOURCES, receivers: [], slice: 0,
+				pause: () => new Promise<void>((resolve) => setTimeout(resolve)),
+			};
+			await engine.update(world.scene, { ...request, changes });
+			return (more: { shouldStop?: () => boolean; help?: PointHelp } = {}) => engine.update(world.scene, {
+				...request, changes: [], same: true, ...more,
+				display: { level: 'fine', sites, charts: null, sky: SOURCES.sky, components: true },
+			});
+		};
+		const whole = await (await open())() as DiffuseResult;
+		for (const shared of [false, true]) {
+			const show = await open();
+			const pool = createTileHelpers({ capacity, spawn: () => lateWorker(() => {}, () => 1) });
+			const help = () => (shared ? { help: pool.beginPoints(world.scene) } : {});
+			let looks = 0;
+			// Shared work looks up less often, but its last looks come when all rays are cast.
+			expect(await show({ ...help(), shouldStop: () => ++looks > (shared ? 40 : 150) })).toBe('cancelled');
+			const rest = await show(help()) as DiffuseResult;
+			expect(rest.display!.stats.rays).toBeGreaterThan(0);
+			expect(rest.display!.stats.rays).toBeLessThan(whole.display!.stats.rays);
+			expect(rest.display!.irradiance).toEqual(whole.display!.irradiance);
+			expect(rest.display!.components).toEqual(whole.display!.components);
+			pool.release();
+		}
+	});
+
 	it('retains display rays exactly: repaint recasts nothing, an edit recasts only crossing rays, both equal a cold rebuild', async () => {
 		const { root, wall, blocker } = scene();
 		const world = opticalWorld([root]);
@@ -306,7 +344,7 @@ describe('D1 worker host', () => {
 		};
 		const reflectance: DiffuseJob['reflectance'] = [];
 		root.traverse((object) => {
-			const material = (object as Mesh).material as { uuid: string; color: { r: number; g: number; b: number } } | undefined;
+			const material = (object as Mesh).material as unknown as { uuid: string; color: { r: number; g: number; b: number } } | undefined;
 			if (material) reflectance.push([material.uuid, { rho: [material.color.r, material.color.g, material.color.b] }]);
 		});
 		const job = (sites: Vec3[], change: Partial<DiffuseJob> = {}): DiffuseJob => ({
@@ -339,13 +377,15 @@ describe('D1 worker host', () => {
 		const ready = await run(host, job(SITES, { patches: true }));
 		const identity = { snapshotKey: 's', partitionGeneration: 'p', coverageRevision: 'c', contactRevision: 'k', basisKey: 'b' };
 		const before = await run(host, job(SITES));
-		await run(host, job(SITES, {
+		expect(ready.patches!.keys.length).toBeGreaterThan(0);
+		const coupled = await run(host, job(SITES, {
 			display: undefined,
 			caustic: {
 				status: 'qualified', identity, expected: identity, patchKeys: ready.patches!.keys,
 				rhs: new Float64Array(3 * ready.patches!.keys.length).fill(5),
 			},
 		}));
+		expect(coupled.caustic!.status).toBe('qualified');
 		expect(bank(await run(host, job(SITES)))).toEqual(bank(before));
 
 		// One more point: it alone is traced, and the bank is that of a host that saw it at once.
