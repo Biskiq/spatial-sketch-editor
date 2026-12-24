@@ -373,6 +373,12 @@ describe('D1 worker host', () => {
 			quality: first.quality, labels: first.labels, solve: first.solve,
 		});
 
+		// So does a table that names a surface nobody sees, and the closure knows that name.
+		const named: DiffuseJob['reflectance'] = [...reflectance, ['unseen', { rho: [0.5, 0.5, 0.5] }]];
+		expect(bank(await run(host, job(SITES, { reflectance: named })))).toEqual(bank(first));
+		expect(host.closure(epoch, SOURCES.key)!.closure.solution).toBe(solution);
+		expect(JSON.parse(host.closure(epoch, SOURCES.key)!.reflectance)).toEqual(named);
+
 		// Caustic light joins on a solve of its own; the ordinary one still stands.
 		const ready = await run(host, job(SITES, { patches: true }));
 		const identity = { snapshotKey: 's', partitionGeneration: 'p', coverageRevision: 'c', contactRevision: 'k', basisKey: 'b' };

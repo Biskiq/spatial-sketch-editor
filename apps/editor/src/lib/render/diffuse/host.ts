@@ -178,7 +178,9 @@ export function createDiffuseHost(
 	let solved: {
 		epoch: Epoch;
 		sources: string;
+		/** As the caller gave it; `surfaces` is the part that the scene reads. */
 		reflectance: string;
+		surfaces: string;
 		quality: DiffuseResult['quality'];
 		labels: readonly string[];
 	} | null = null;
@@ -319,7 +321,7 @@ export function createDiffuseHost(
 				const shown = new Set<string | undefined>();
 				for (const occurrence of scene.occurrences.values())
 					for (const material of occurrence.materials) shown.add(material?.drawableId);
-				const reflectanceKey = JSON.stringify(
+				const surfaces = JSON.stringify(
 					job.reflectance.filter(([drawable]) => shown.has(drawable)),
 				);
 				const key = JSON.stringify(job.options);
@@ -328,7 +330,7 @@ export function createDiffuseHost(
 					pending.length === 0 &&
 					sameEpoch(previous.epoch, epoch) &&
 					previous.sources === job.sources.key &&
-					previous.reflectance === reflectanceKey &&
+					previous.surfaces === surfaces &&
 					key === optionsKey;
 				token.restorable = same;
 				if (!same) solved = null;
@@ -404,7 +406,8 @@ export function createDiffuseHost(
 				solved = {
 					epoch,
 					sources: job.sources.key,
-					reflectance: reflectanceKey,
+					reflectance: JSON.stringify(job.reflectance),
+					surfaces,
 					quality: result.quality,
 					labels: result.labels,
 				};
