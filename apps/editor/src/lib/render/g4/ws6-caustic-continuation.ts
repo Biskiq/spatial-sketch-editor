@@ -160,6 +160,7 @@ import {
 	scanCausticCasters,
 	type CausticAllocationReport,
 	type CausticAllocationSourceReport,
+	type CausticGatheredReport,
 	type CausticBudget,
 	type CausticCandidatePayload,
 	type CausticDispersiveReplayReport,
@@ -735,6 +736,8 @@ async function runProductionSession(
 	let geometryReused = false;
 	let casters: readonly string[] = [];
 	let casterAdmission: readonly CausticCasterAdmission[] = [];
+	let rootRanges: readonly Ws6MilestoneRange[] = [];
+	let gatheredReport: readonly CausticGatheredReport[] = [];
 	let sourceIds: string[] = [];
 	let untransported: string[] = [];
 	let cellSizeM: number | null = null;
@@ -830,6 +833,8 @@ async function runProductionSession(
 		untransported,
 		cellSizeM,
 		roots,
+		rootRanges,
+		gathered: gatheredReport,
 		slices,
 		timingsMs: { ...timings, total: performance.now() - started },
 		memory: extra.memory ?? null,
@@ -2744,6 +2749,12 @@ async function runProductionSession(
 					const light = gatheredLight!.read(sourceId);
 					if (light) gathered.set(sourceId, light);
 				}
+				rootRanges = sealedRangesMutable.map((range) => ({ ...range }));
+				gatheredReport = [...gathered].map(([sourceId, { samplesPerCell, flux }]) => ({
+					sourceId,
+					samplesPerCell,
+					flux,
+				}));
 				sliceClock.beginUnit('ws6-reconstruction');
 				const operatorRun = await runCooperativeSteps(
 					ws6FieldOperatorSteps({ mesh: activeMesh, committedBySource, sourceIds, broadSources }),

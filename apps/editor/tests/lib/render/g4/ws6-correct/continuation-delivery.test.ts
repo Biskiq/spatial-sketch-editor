@@ -1019,6 +1019,43 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 			// resident scene host with one producer resident at a time.
 			expect(state.worker().causticRequests).toBeGreaterThanOrEqual(1);
 			expect(state.frame().state).toBe('valid');
+			expect(stats.ws6FirstLightMs).not.toBeNull();
+			// Every root of the plan is reported, once.
+			const ranges = stats.lastReport!.rootRanges;
+			for (let replicate = 0; replicate < 8; replicate++)
+				expect(ranges.filter((range) => range.replicateIndex === replicate)).toEqual(
+					[0, 4096].map((firstOrdinal) => ({
+						sourceId: 'sun',
+						replicateIndex: replicate,
+						firstOrdinal,
+						count: 4096,
+					})),
+				);
+
+			// The same sun, twice as bright: its finished light answers, so there is no first look.
+			const { sources } = state as unknown as {
+				sources: { key: string; lights: { irradiance: number[] }[] };
+			};
+			sources.lights[0]!.irradiance = [20, 20, 20];
+			sources.key = 'sun-2';
+			await state.settle();
+			state.frame();
+			await untilHarness(
+				() => state.controller.stats().starts === 2 && !state.controller.stats().running,
+				'the brighter sun',
+				60_000,
+			);
+			const brighter = state.controller.stats();
+			expect(brighter.lastStatus).toBe('published');
+			expect(brighter.ws6FirstLightMs).toBeNull();
+			expect(brighter.lastReport?.roots).toBe(0);
+			expect(brighter.lastReport?.rootRanges).toEqual([]);
+			expect(brighter.lastReport?.lifecycle.relight).toMatchObject({
+				mode: 'recombined',
+				gains: { sun: 2 },
+			});
+			const flux = (report: typeof stats.lastReport) => report!.variability!.perSource.sun!.flux;
+			expect(flux(brighter.lastReport) / flux(stats.lastReport)).toBeCloseTo(2, 9);
 		} finally {
 			state.dispose();
 		}

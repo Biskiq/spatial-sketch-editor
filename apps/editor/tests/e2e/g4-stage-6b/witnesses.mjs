@@ -334,6 +334,30 @@ const fullSceneReadback = {
 	},
 };
 
+/** What the full scene asks for: six sources, each traced this often in independent parts. */
+const FULL_SOURCES = 6;
+const FULL_REPLICATES = 8;
+const FULL_ROOTS_PER_REPLICATE = 16_384;
+
+/** Source and replicate whose committed ranges leave a root out, repeat one or go past the last. */
+function brokenRootRanges(ranges, sources) {
+	const broken = [];
+	for (const sourceId of sources)
+		for (let replicate = 0; replicate < FULL_REPLICATES; replicate++) {
+			let next = 0;
+			const own = ranges
+				.filter((range) => range.sourceId === sourceId && range.replicateIndex === replicate)
+				.sort((a, b) => a.firstOrdinal - b.firstOrdinal);
+			const whole = own.every(({ firstOrdinal, count }) => {
+				const follows = firstOrdinal === next && count > 0;
+				next += count;
+				return follows;
+			});
+			if (!whole || next !== FULL_ROOTS_PER_REPLICATE) broken.push(`${sourceId} ${replicate}`);
+		}
+	return broken;
+}
+
 /** WS1 · full-scene Stage G4 publication, dielectric admission and budget shape. */
 const fullSceneG4Publication = {
 	id: 'ws1.full-scene-g4-publication',
@@ -384,10 +408,24 @@ const fullSceneG4Publication = {
 			labels().includes('dielectric-caster-active'),
 			`full-scene G4 report carries dielectric-caster-active (${labels().join(', ')})`,
 		]);
-		gate('stage.labels.sky-caster-guided', () => [
-			labels().includes('sky-caster-guided'),
-			`full-scene G4 report carries sky-caster-guided (${labels().join(', ')})`,
-		]);
+		gate('stage.labels.sky-caster-guided', () => {
+			// The sky reaches the scene two ways: roots aimed by the launch guide, and samples that
+			// receivers take of it. Labels alone show neither.
+			const sky = sources().filter((id) => id === 'sky').length;
+			const aimed = labels().includes('ws6-launch-guide') && Boolean(report().guideKey);
+			const { flux = 0 } = variability()?.perSource?.sky ?? {};
+			const gathered = (report().gathered ?? []).filter((entry) => entry.sourceId === 'sky');
+			const arrives = gathered[0]?.flux?.some((value) => value > 0) === true;
+			return [
+				sky === 1 &&
+					aimed &&
+					flux > 0 &&
+					gathered.length === 1 &&
+					gathered[0].samplesPerCell > 0 &&
+					arrives,
+				`full-scene G4 aims at the casters for the sky and gathers it on the receivers (sources=${sky}, guide=${aimed}, flux=${flux}, samples per cell=${gathered[0]?.samplesPerCell})`,
+			];
+		});
 		gate('stage.admission.mixed-casters', () => {
 			const dielectric = admission().filter((entry) => entry.kind === 'dielectric' && entry.admitted);
 			const specular = admission().filter((entry) => entry.kind === 'specular' && entry.admitted);
@@ -404,10 +442,36 @@ const fullSceneG4Publication = {
 			!labels().includes('preview-approx-transmission'),
 			'full-scene G4 report carries no preview-approx-transmission fallback label',
 		]);
-		gate('stage.labels.no-refusal', () => [
-			!labels().some((label) => /refus|non-passive|allocation|invalid-root|unresolved/.test(label)),
-			`full-scene G4 report carries no refusal or failure label (${labels().join(', ')})`,
-		]);
+		gate('stage.labels.no-refusal', () => {
+			const allocation = report().allocation;
+			const refused = labels().filter((label) =>
+				/refus|non-passive|invalid|untrusted|withheld|failed|unresolved/.test(label),
+			);
+			const judged = new Set(
+				(report().terminal?.casters ?? []).map((entry) => `${entry.sourceId} ${entry.casterId}`),
+			);
+			const checks = {
+				labels: refused.length === 0,
+				detail: report().detail === null,
+				allocated: allocation?.status === 'allocated' && Boolean(allocation.planKey),
+				transported: Array.isArray(report().untransported) && report().untransported.length === 0,
+				receivers: (report().receiverFamilies ?? []).every((family) => family.qualified === true),
+				explicitU: memory()?.uStoreWithheldReason === null && memory().uStoreWithheldLeaves === 0,
+				// Sparse support is allowed, but every source has to be judged on every caster.
+				casters: judged.size > 0 && judged.size === sources().length * admission().length,
+			};
+			const groups = report().terminal?.groups ?? [];
+			const missed = groups.map(({ group, missed: n, objectives }) => `${group} ${n}/${objectives}`);
+			return [
+				Object.values(checks).every(Boolean),
+				`full-scene G4 refuses nothing and leaves no work out (${Object.entries(checks)
+					.filter(([, ok]) => !ok)
+					.map(([name]) => name)
+					.join(
+						', ',
+					)}; ${refused.join(', ')}; flags: ${(allocation?.unresolvedFlags ?? []).filter((flag) => !flag.includes(':')).join(', ')}; accuracy goals missed: ${missed.join(', ')})`,
+			];
+		});
 		gate('stage.sources.six', () => [
 			sources().length === 6,
 			`full-scene G4 report covers all six D1 sources (${sources().length})`,
@@ -420,16 +484,22 @@ const fullSceneG4Publication = {
 			variability()?.replicates === 8,
 			`full-scene G4 report uses 8 IID replicates per source (${variability()?.replicates})`,
 		]);
-		gate('stage.variability.roots-per-replicate', () => [
-			variability()?.rootsPerReplicate === 4096,
-			`full-scene G4 report uses 4096 roots per replicate (${variability()?.rootsPerReplicate})`,
-		]);
-		gate('stage.roots.complete', () => {
-			const expected =
-				sources().length * (variability()?.replicates ?? 0) * (variability()?.rootsPerReplicate ?? 0);
+		gate('stage.variability.roots-per-replicate', () => {
+			const planned = report().allocation?.sources ?? [];
+			const counts = planned.map((entry) => entry.actualRootsPerReplicate);
 			return [
-				expected === 6 * 8 * 4096 && report().roots === expected,
-				`full-scene G4 report completes every queued root (${report().roots}/${expected})`,
+				variability()?.rootsPerReplicate === FULL_ROOTS_PER_REPLICATE &&
+					counts.length === FULL_SOURCES &&
+					counts.every((count) => count === FULL_ROOTS_PER_REPLICATE),
+				`full-scene G4 plans and reports ${FULL_ROOTS_PER_REPLICATE} roots per replicate of every source (${variability()?.rootsPerReplicate}; ${counts.join(', ')})`,
+			];
+		});
+		gate('stage.roots.complete', () => {
+			const expected = FULL_SOURCES * FULL_REPLICATES * FULL_ROOTS_PER_REPLICATE;
+			const broken = brokenRootRanges(report().rootRanges ?? [], sources());
+			return [
+				sources().length === FULL_SOURCES && broken.length === 0 && report().roots === expected,
+				`full-scene G4 commits every root once (${report().roots}/${expected}; not whole: ${broken.join(', ')})`,
 			];
 		});
 		gate('stage.variability.per-source', () => {
@@ -1299,6 +1369,22 @@ const ws8SpectralFirstPublication = {
 			return [
 				settled.settled === true && settled.timedOut === false,
 				`Stage shows a current final G3 pass after G4 (settled=${settled.settled}, elapsed=${settled.elapsedMs} ms)`,
+			];
+		});
+		gate('ws8.spectral.preview.published', () => {
+			const preview = need(o.row?.full?.snapshots?.preview?.caustic, 'Preview caustic state was not collected');
+			const g3 = need(o.row?.full?.g3?.preview, 'Preview G3 readback was not collected');
+			const { qualified, ownedPixels, qualifiedPixels } = g3.g4 ?? {};
+			return [
+				preview.lastStatus === 'published' &&
+					preview.running === false &&
+					preview.transmissionFallback === null &&
+					g3.final === true &&
+					g3.epochCurrent === true &&
+					qualified === true &&
+					ownedPixels > 0 &&
+					qualifiedPixels === ownedPixels,
+				`visitor Preview shows its own published, qualified G4 light (status=${preview.lastStatus}, reason=${preview.lastReason}, final=${g3.final}, qualified=${qualifiedPixels}/${ownedPixels})`,
 			];
 		});
 		gate('ws8.spectral.report.contract', () => {

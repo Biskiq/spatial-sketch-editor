@@ -111,6 +111,162 @@ test('with nothing observed every mounted gate stays visible and no witness pass
 	}
 });
 
+test('the full-scene publication gates read what was done, not what it is called', () => {
+	const w = mounted.WITNESSES.find((item) => item.id === 'ws1.full-scene-g4-publication');
+	const sources = ['west', 'centre', 'east', 'sun', 'moon', 'sky'];
+	const replicates = Array.from({ length: 8 }, (_, i) => i);
+	const good = () => ({
+		labels: ['ws6-allocation', 'ws6-allocation-capped', 'ws6-launch-guide', 'limited'],
+		guideKey: 'guide',
+		detail: null,
+		sources: [...sources],
+		untransported: [],
+		roots: 786_432,
+		// Two milestones, as a real update commits them.
+		rootRanges: [0, 4096].flatMap((firstOrdinal) =>
+			sources.flatMap((sourceId) =>
+				replicates.map((replicateIndex) => ({
+					sourceId,
+					replicateIndex,
+					firstOrdinal,
+					count: firstOrdinal ? 12_288 : 4096,
+				})),
+			),
+		),
+		gathered: [{ sourceId: 'sky', samplesPerCell: 32, flux: [1, 2, 3] }],
+		receiverFamilies: [{ qualified: true }],
+		casterAdmission: [{ kind: 'dielectric', admitted: true }],
+		memory: { uStoreWithheldReason: null, uStoreWithheldLeaves: 0 },
+		variability: {
+			replicates: 8,
+			rootsPerReplicate: 16_384,
+			perSource: Object.fromEntries(sources.map((id) => [id, { flux: 1 }])),
+		},
+		allocation: {
+			status: 'allocated',
+			planKey: 'plan',
+			unresolvedFlags: ['sparse-caster-support'],
+			sources: sources.map((sourceId) => ({ sourceId, actualRootsPerReplicate: 16_384 })),
+		},
+		terminal: { casters: sources.map((sourceId) => ({ sourceId, casterId: 'orb' })), groups: [] },
+	});
+	const failed = (change) => {
+		const lastReport = good();
+		change(lastReport);
+		const { gates } = evaluateWitness(w, {
+			row: { full: { snapshots: { stage: { caustic: { lastReport } } } } },
+		});
+		return [
+			'labels.sky-caster-guided',
+			'labels.no-refusal',
+			'variability.roots-per-replicate',
+			'roots.complete',
+		].filter((id) => gates.find((g) => g.id === `stage.${id}`).disposition !== 'pass');
+	};
+	const [sky, refusal, count, complete] = [
+		['labels.sky-caster-guided'],
+		['labels.no-refusal'],
+		['variability.roots-per-replicate'],
+		['roots.complete'],
+	];
+	assert.deepEqual(
+		failed(() => {}),
+		[],
+	);
+
+	// The labels stay; the work behind them does not.
+	assert.deepEqual(
+		failed((r) => (r.gathered = [])),
+		sky,
+	);
+	assert.deepEqual(
+		failed((r) => (r.gathered[0].samplesPerCell = 0)),
+		sky,
+	);
+	assert.deepEqual(
+		failed((r) => (r.variability.perSource.sky.flux = 0)),
+		sky,
+	);
+	assert.deepEqual(
+		failed((r) => (r.guideKey = null)),
+		sky,
+	);
+
+	for (const change of [
+		(r) => (r.allocation.status = 'refused'),
+		(r) => r.labels.push('ws6-allocation-untrusted'),
+		(r) => r.labels.push('forward-refused'),
+		(r) => r.labels.push('non-passive-transport'),
+		(r) => r.untransported.push('sun'),
+		(r) => (r.receiverFamilies[0].qualified = false),
+		(r) => (r.memory.uStoreWithheldLeaves = 1),
+		(r) => r.terminal.casters.pop(),
+	])
+		assert.deepEqual(failed(change), refusal, String(change));
+
+	assert.deepEqual(
+		failed((r) => (r.allocation.sources[2].actualRootsPerReplicate = 4096)),
+		count,
+	);
+	assert.deepEqual(
+		failed((r) => (r.variability.rootsPerReplicate = 4096)),
+		count,
+	);
+
+	// One range left out and another counted twice: the total still agrees.
+	assert.deepEqual(
+		failed((r) => (r.rootRanges[0] = { ...r.rootRanges[1] })),
+		complete,
+	);
+	assert.deepEqual(
+		failed((r) => (r.rootRanges[0].firstOrdinal = 1)),
+		complete,
+	);
+	assert.deepEqual(
+		failed((r) => (r.roots -= 256)),
+		complete,
+	);
+});
+
+test('a Preview without its own light fails WS8 publication', () => {
+	const w = mounted.WITNESSES.find((item) => item.id === 'ws8.spectral-first-publication');
+	const disposition = (caustic = {}, g3 = {}) => {
+		const { gates } = evaluateWitness(w, {
+			row: {
+				full: {
+					snapshots: {
+						preview: {
+							caustic: {
+								lastStatus: 'published',
+								running: false,
+								transmissionFallback: null,
+								...caustic,
+							},
+						},
+					},
+					g3: {
+						preview: {
+							final: true,
+							epochCurrent: true,
+							g4: { qualified: true, ownedPixels: 9, qualifiedPixels: 9 },
+							...g3,
+						},
+					},
+				},
+			},
+		});
+		return gates.find((g) => g.id === 'ws8.spectral.preview.published').disposition;
+	};
+	assert.equal(disposition(), 'pass');
+	assert.equal(
+		disposition({ lastStatus: 'withheld', lastReason: 'forward-commit-refused' }),
+		'fail',
+	);
+	assert.equal(disposition({ transmissionFallback: 'preview-approx-transmission' }), 'fail');
+	assert.equal(disposition({}, { g4: null }), 'fail');
+	assert.equal(disposition({}, { epochCurrent: false }), 'fail');
+});
+
 test('an unfinished or early-withheld Preview job does not pass the refusal gates', () => {
 	const w = mounted.WITNESSES.find((item) => item.id === 'ws1.preview-initial-publication');
 	const ids = ['root-history-valid', 'forward-commit-accepted', 'no-transmission-fallback'].map(

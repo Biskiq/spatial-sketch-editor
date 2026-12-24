@@ -293,6 +293,19 @@ export type CausticAllocationSourceReport = {
 	readonly unresolvedFlags: readonly string[];
 };
 
+export type CausticRootRange = {
+	readonly sourceId: string;
+	readonly replicateIndex: number;
+	readonly firstOrdinal: number;
+	readonly count: number;
+};
+
+export type CausticGatheredReport = {
+	readonly sourceId: string;
+	readonly samplesPerCell: number;
+	readonly flux: readonly [number, number, number];
+};
+
 export type CausticAllocationReport = {
 	readonly status: 'allocated' | 'refused';
 	readonly reason: string | null;
@@ -406,6 +419,10 @@ export type CausticReport = {
 	readonly untransported: readonly string[];
 	readonly cellSizeM: number | null;
 	readonly roots: number;
+	/** The roots of a planned update as they were committed; empty where none were traced. */
+	readonly rootRanges: readonly CausticRootRange[];
+	/** Sources whose light the receivers gather, with the work that was done for each. */
+	readonly gathered: readonly CausticGatheredReport[];
 	readonly slices: number;
 	readonly timingsMs: Readonly<Record<string, number>>;
 	readonly memory: CausticMemoryReport | null;

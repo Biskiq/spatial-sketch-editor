@@ -86,9 +86,9 @@ export async function openParity(
 		},
 	} as unknown as GpuView;
 	const host = createTraceHost(scene, () => ({ closure, reflectance }), { gpu });
-	const trace = async (view: ViewName, picture: number): Promise<Picture> => {
+	const shoot = async (view: ViewName, picture: number, lit: typeof caustic | null) => {
 		const { eye, target } = SAMPLING.views[view];
-		const { width, height, samples, block } = SAMPLING;
+		const { width, height, samples } = SAMPLING;
 		const camera = new PerspectiveCamera(58, width / height, 0.05, 100);
 		camera.position.fromArray(eye);
 		camera.lookAt(new Vector3().fromArray(target));
@@ -107,12 +107,32 @@ export async function openParity(
 				sources: problem.sources,
 				shading: problem.shading,
 				passes: [samples],
-				caustic,
+				...(lit ? { caustic: lit } : {}),
 			},
 			() => {},
 		);
 		if (outcome.status !== 'pass') throw new Error(`${outcome.status}: ${outcome.reason}`);
-		const { pass } = outcome;
+		return outcome.pass;
+	};
+	/**
+	 * The ordinary light with and without caustic light, over the pixels that are drawn from both:
+	 * matte ones are left to the raster picture when there is no caustic light to add.
+	 */
+	const ordinaryChanged = async (view: ViewName) => {
+		const alone = (await shoot(view, 0, null)).radiance.slice();
+		const ordinary = (await shoot(view, 0, caustic)).g4!.channels.ordinary;
+		let pixels = 0;
+		let changed = 0;
+		for (let i = 0; i < alone.length / 4; i++) {
+			if (!(alone[4 * i + 3]! > 0)) continue;
+			pixels++;
+			if ([0, 1, 2].some((c) => Math.fround(ordinary[3 * i + c]!) !== alone[4 * i + c])) changed++;
+		}
+		return { pixels, changed };
+	};
+	const trace = async (view: ViewName, picture: number): Promise<Picture> => {
+		const { width, height, block } = SAMPLING;
+		const pass = await shoot(view, picture, caustic);
 		const channels = pass.g4?.channels;
 		if (!channels) throw new Error(`No caustic light: ${pass.labels.join(' ')}`);
 		const across = width / block;
@@ -142,5 +162,5 @@ export async function openParity(
 		if (!solved) throw new Error('The patches were not solved.');
 		return { solve: k, exitance: [...solved.exitance], areas: [...asked.targets.areas] };
 	};
-	return { trace, solve, clock: CLOCK };
+	return { trace, solve, ordinaryChanged, clock: CLOCK };
 }

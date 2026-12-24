@@ -512,7 +512,19 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		expect(
 			classifyRetainedGains(retained.entry, contextOf(sourcesOf({ sun: [Number.NaN, 10, 10], moon: [2, 2, 2] })).sources),
 		).toEqual({ ok: false, reason: 'invalid-radiometry' });
+		// Whether to skip the first look at a world is asked before the job is known, and holds nothing.
+		const answers = (epochKey: string, rads: Parameters<typeof sourcesOf>[0]) =>
+			store.answers(epochKey, contextOf(sourcesOf(rads)).sources);
+		const { hits, misses } = store.stats();
+		const world = context.epochKey;
+		expect(answers(world, { sun: [25, 25, 25], moon: [2, 2, 2] })).toBe(true);
+		expect(answers('another world', { sun: [25, 25, 25], moon: [2, 2, 2] })).toBe(false);
+		expect(answers(world, { sun: [10, 12, 10], moon: [2, 2, 2] })).toBe(false);
+		expect(answers(world, { sun: [10, 10, 10], moon: [5, 5, 5] })).toBe(false);
+		expect(answers(world, { sun: [10, 10, 10] })).toBe(false);
+		expect(store.stats()).toMatchObject({ hits, misses, entries: 1 });
 		store.releaseAll();
+		expect(answers(world, { sun: [10, 10, 10], moon: [2, 2, 2] })).toBe(false);
 		expect(capacity.stats().leases).toBe(0);
 	});
 

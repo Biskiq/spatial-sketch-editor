@@ -23,7 +23,7 @@ await gpu.warm();
 const problem = decode(text, bytes) as ParityProblem;
 Object.assign(window, {
 	parity: async (solution: { exitance: number[]; powers: number[] }) => {
-		const { trace, solve, clock } = await openParity(
+		const { trace, solve, ordinaryChanged, clock } = await openParity(
 			problem,
 			gpu,
 			(input) => gpu.solve(input, clock, () => false),
@@ -38,6 +38,8 @@ Object.assign(window, {
 				pictures.push(await trace(view, picture));
 		const solves: Solve[] = [];
 		for (let k = 0; k < SAMPLING.solves; k++) solves.push(await solve(k));
-		return { pictures, solves };
+		const ordinary: Record<string, { pixels: number; changed: number }> = {};
+		for (const view of VIEW_NAMES) ordinary[view] = await ordinaryChanged(view);
+		return { pictures, solves, ordinary };
 	},
 });

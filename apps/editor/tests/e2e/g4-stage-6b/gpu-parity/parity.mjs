@@ -267,6 +267,14 @@ try {
 		{ id: 'tracers', pass: byGpu && byCpu, value: `gpu ${byGpu}, cpu ${byCpu}` },
 		...compare(reference.data.pictures, traced.pictures),
 		...compareSolves(reference.data.solves, traced.solves),
+		// The GPU against itself: caustic light may not touch the ordinary light under it.
+		...Object.entries(traced.ordinary).map(([view, { pixels, changed }]) => ({
+			id: `${view}.ordinary-unchanged`,
+			pass: pixels > 0 && changed === 0,
+			value: changed,
+			limit: 0,
+			detail: `${pixels} pixels`,
+		})),
 	];
 	failed = gates.some(({ pass }) => !pass);
 	const record = {

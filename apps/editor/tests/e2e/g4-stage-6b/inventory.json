@@ -323,6 +323,7 @@
 	"ws8.spectral-first-publication": [
 		"ws8.spectral.g4.terminal",
 		"ws8.spectral.g3.current-after-g4",
+		"ws8.spectral.preview.published",
 		"ws8.spectral.report.contract",
 		"ws8.spectral.report.labels",
 		"ws8.spectral.generation",
