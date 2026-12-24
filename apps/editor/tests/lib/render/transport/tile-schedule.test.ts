@@ -106,7 +106,7 @@ describe('helper workers', () => {
 				onerror: null,
 				terminate: vi.fn(),
 				postMessage(message: Parameters<TileWorkerLike['postMessage']>[0]) {
-					if (message.kind === 'tile') this.onmessage?.({ data: { kind: 'ready', id: message.id } });
+					if (message.kind === 'tile') this.onmessage?.({ data: { kind: 'ready', id: message.id, skill: 'tile' } });
 				},
 			};
 			made.push(worker);

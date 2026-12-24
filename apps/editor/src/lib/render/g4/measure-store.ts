@@ -27,7 +27,9 @@ import {
 	projectRootToPreparedItem,
 	stageReplicateTransition,
 	summarizeOrderedPreparedBlock,
+	type PreparedRootItem,
 } from './measure-stage';
+import { outerProductUpperTriangle } from './moments';
 import {
 	buildOrderedPlanMeta,
 	buildOrderedPrefixSummary,
@@ -56,7 +58,7 @@ import {
 	type OrderedBlockPreparation,
 	type OrderedRangeWriter,
 	type OrderedRootRange,
-	type PreparedMoments,
+	type PreparedLight,
 	type PreparedOrderedBlock,
 	type PrepareOrderedResult,
 	type RangeCommitResult,
@@ -157,7 +159,7 @@ type PreparedOrderedRoot = {
 	readonly miss: boolean;
 	readonly provisional: boolean;
 	readonly omittedMassBound: number;
-	readonly moments: PreparedMoments;
+	readonly moments: Omit<PreparedRootItem, 'root'>;
 };
 
 function orderedFailure(
@@ -412,6 +414,25 @@ function prepareOrderedRoot(
 	};
 }
 
+function lightPacker() {
+	const names = new Map<string, number>();
+	const place: number[] = [];
+	const sums: number[] = [];
+	return {
+		add(name: string, sum: readonly number[]): void {
+			let index = names.get(name);
+			if (index === undefined) names.set(name, (index = names.size));
+			place.push(index);
+			sums.push(...sum);
+		},
+		pack: (): PreparedLight => ({
+			names: [...names.keys()],
+			place: Uint32Array.from(place),
+			sums: Float64Array.from(sums),
+		}),
+	};
+}
+
 function prepareOrderedBlockOnRuntime(
 	rt: StoreRuntime,
 	range: OrderedRootRange,
@@ -428,7 +449,8 @@ function prepareOrderedBlockOnRuntime(
 	const { sequenceId } = meta;
 	const { sourceId, replicateId, firstOrdinal, count } = range;
 	const chain = createOrderedDigestChain(sequenceId, firstOrdinal, count);
-	const lit: PreparedMoments[] = [];
+	const leaves = lightPacker();
+	const domains = lightPacker();
 	const omitted: number[] = [];
 	let missCount = 0;
 	let next = 0;
@@ -457,7 +479,8 @@ function prepareOrderedBlockOnRuntime(
 					chain.text(root.digest);
 					if (root.miss) missCount += 1;
 					if (root.provisional) omitted.push(root.omittedMassBound);
-					if (root.moments.leafSums.size > 0) lit.push(root.moments);
+					for (const [leafId, sum] of root.moments.leafSums) leaves.add(leafId, sum);
+					for (const [key, sum] of root.moments.domainSums) domains.add(key, sum);
 				}
 				return { ok: true, value: null };
 			},
@@ -474,7 +497,8 @@ function prepareOrderedBlockOnRuntime(
 								digestChain: chain.digest(),
 								missCount,
 								provisional: omitted,
-								lit,
+								leaves: leaves.pack(),
+								domains: domains.pack(),
 							},
 						}
 					: {
@@ -588,26 +612,42 @@ function createOrderedRangeWriter(
 		return true;
 	};
 
-	const applyMoments = (moments: PreparedMoments): boolean => {
-		for (const [leafId, vec] of moments.leafSums) {
-			const acc = ensureLeafAccum(leafId);
-			if (!addLaunchToAccumChecked(acc, vec, moments.leafOuters.get(leafId)!)) {
-				poisonWriter(
-					'numerical-overflow',
-					`Accumulated leaf moments overflowed finite range on leaf "${leafId}".`,
-				);
-				return false;
-			}
-		}
-		for (const [domKey, domVec] of moments.domainSums) {
-			const acc = ensureDomainAccum(domKey);
-			if (!addLaunchToAccumChecked(acc, domVec, moments.domainOuters.get(domKey)!)) {
-				poisonWriter(
-					'numerical-overflow',
-					`Accumulated domain moments overflowed finite range on domain "${domKey}".`,
-				);
-				return false;
-			}
+	const addToLeaf = (leafId: string, sum: readonly number[], outer: readonly number[]) => {
+		if (addLaunchToAccumChecked(ensureLeafAccum(leafId), sum, outer)) return true;
+		poisonWriter(
+			'numerical-overflow',
+			`Accumulated leaf moments overflowed finite range on leaf "${leafId}".`,
+		);
+		return false;
+	};
+
+	const addToDomain = (domainKey: string, sum: readonly number[], outer: readonly number[]) => {
+		if (addLaunchToAccumChecked(ensureDomainAccum(domainKey), sum, outer)) return true;
+		poisonWriter(
+			'numerical-overflow',
+			`Accumulated domain moments overflowed finite range on domain "${domainKey}".`,
+		);
+		return false;
+	};
+
+	const applyMoments = ({
+		leafSums,
+		leafOuters,
+		domainSums,
+		domainOuters,
+	}: PreparedOrderedRoot['moments']) => {
+		for (const [leafId, sum] of leafSums)
+			if (!addToLeaf(leafId, sum, leafOuters.get(leafId)!)) return false;
+		for (const [key, sum] of domainSums)
+			if (!addToDomain(key, sum, domainOuters.get(key)!)) return false;
+		return true;
+	};
+
+	const applyLight = ({ names, place, sums }: PreparedLight, add: typeof addToLeaf): boolean => {
+		const { dimension } = rt.layout;
+		for (let i = 0; i < place.length; i++) {
+			const sum = Array.from(sums.subarray(i * dimension, (i + 1) * dimension));
+			if (!add(names[place[i]!]!, sum, outerProductUpperTriangle(sum))) return false;
 		}
 		return true;
 	};
@@ -717,7 +757,8 @@ function createOrderedRangeWriter(
 			return poisonAppendResult();
 		}
 		if (!countRoots(block.count, block.missCount)) return poisonAppendResult();
-		for (const moments of block.lit) if (!applyMoments(moments)) return poisonAppendResult();
+		if (!applyLight(block.leaves, addToLeaf) || !applyLight(block.domains, addToDomain))
+			return poisonAppendResult();
 		for (const bound of block.provisional)
 			if (!applyProvisional(bound)) return poisonAppendResult();
 		blockChain = block.digestChain;

@@ -93,12 +93,14 @@ export type OrderedRangeAppendResult =
 			readonly issues?: readonly ValidationIssue[];
 	  };
 
-/** Light of one admitted root on each leaf and domain it reached, with its outer products. */
-export type PreparedMoments = {
-	readonly leafSums: ReadonlyMap<string, readonly number[]>;
-	readonly leafOuters: ReadonlyMap<string, readonly number[]>;
-	readonly domainSums: ReadonlyMap<string, readonly number[]>;
-	readonly domainOuters: ReadonlyMap<string, readonly number[]>;
+/** Light that roots brought, one entry for each root and place it reached, in root order. */
+export type PreparedLight = {
+	/** Leaf ids or domain keys, each once. */
+	readonly names: readonly string[];
+	/** Index into `names`, one per entry. */
+	readonly place: Uint32Array;
+	/** One vector per entry. */
+	readonly sums: Float64Array;
 };
 
 /** Consecutive planned roots of one source and replicate. */
@@ -119,8 +121,8 @@ export type PreparedOrderedBlock = OrderedRootRange & {
 	readonly missCount: number;
 	/** Omitted mass bound of each provisional root, in order. */
 	readonly provisional: readonly number[];
-	/** Moments of the roots that lit something, in order. */
-	readonly lit: readonly PreparedMoments[];
+	readonly leaves: PreparedLight;
+	readonly domains: PreparedLight;
 };
 
 export type OrderedBlockPreparation = {

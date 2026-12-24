@@ -10,7 +10,7 @@ import { joinClosure, type ClosurePart } from '../diffuse/closure';
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { DiffuseSources } from '../diffuse/types';
 import { solvedCausticOf, type SolvedCaustic } from '../g4/caustic-closure';
-import type { ForwardBlock, ForwardBlockTracer } from '../g4/forward-blocks';
+import { blockBuffers, type ForwardBlock, type ForwardBlockTracer } from '../g4/forward-blocks';
 import {
 	openGatherBlocks,
 	type GatherBlock,
@@ -210,7 +210,7 @@ export function serveTiles(port: TilePort): void {
 			port.postMessage({ kind: 'block', id: message.id, block }, gatheredBuffersOf(block));
 		} else if (message.kind === 'photon-block') {
 			const block = drainSteps(photons!.steps(message.range));
-			port.postMessage({ kind: 'block', id: message.id, block }, []);
+			port.postMessage({ kind: 'block', id: message.id, block }, blockBuffers(block));
 		} else {
 			const block = drainSteps(tracer!.trace(message.pixels, message.from, message.to));
 			port.postMessage({ kind: 'block', id: message.id, block }, buffersOf(block));

@@ -21,7 +21,6 @@ import {
 	type GatherSetup,
 } from './gather-block';
 import type { GatheredDeposit } from './production-u-store';
-import type { OpticalScene } from '../optics/scene';
 import type { SurfaceShading } from '../optics/types';
 import type { ReceiverMesh } from './receiver-coverage';
 import {

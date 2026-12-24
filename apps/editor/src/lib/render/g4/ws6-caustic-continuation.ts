@@ -204,6 +204,7 @@ import type { FieldDaylight } from './received-daylight';
 import {
 	createForwardBlocks,
 	createForwardBlockTracer,
+	depositsOf,
 	type ForwardBlocks,
 	type ForwardBlockTracer,
 } from './forward-blocks';
@@ -2385,6 +2386,16 @@ async function runProductionSession(
 					: contexts.flatMap((context) => whole(context.source.sourceId))
 				).flatMap(orderedBlocksOf),
 				helpers: () => help?.tracers() ?? [],
+				...(sharedCapacity
+					? {
+							reserve: (bytes: number) =>
+								sharedCapacity.reserve(
+									'g4-photons-ahead',
+									{ gpu: 0, cpu: bytes },
+									'reproducible-cache',
+								),
+						}
+					: {}),
 			});
 			forwardTracer = tracer;
 			const shadingByMaterialId = new Map<string, SurfaceShading>();
@@ -2584,7 +2595,7 @@ async function runProductionSession(
 						outcome: refuse('withheld', `forward-${exec.status}`, exec.reason),
 					};
 				}
-				if (uCollector?.active) uCollector.collect({ closedRoot: block });
+				if (uCollector?.active) uCollector.collect({ closedRoot: { deposits: depositsOf(block) } });
 				if (kind === 'continuation') {
 					const tally = casterScreens.get(context.source.sourceId)!;
 					const replicate = Number(replicateId.slice(1));

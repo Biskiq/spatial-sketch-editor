@@ -4,12 +4,12 @@ import type { CausticReleaseState } from '$lib/render/g4/caustic-producer';
 import type { SolveHelp } from '$lib/render/g4/solve-help';
 import { createWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import { openCausticContinuation } from '$lib/render/g4/ws6-caustic-continuation';
-import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { createOpticalCapacity, type OpticalCapacity } from '$lib/render/optics/capacity';
 import { createTileHelpers } from '$lib/render/transport/tile-helpers';
 import { lateWorker } from './late-worker';
 import { mirrorScene } from './stage-6a-fixtures';
 
-async function solve(helpers?: SolveHelp) {
+async function solve(help: { helpers?: SolveHelp; capacity?: OpticalCapacity } = {}) {
 	const fixture = await mirrorScene({ twoSources: true });
 	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 	const planned = createWs6ProductionPlan({
@@ -27,7 +27,7 @@ async function solve(helpers?: SolveHelp) {
 		epoch,
 		job: fixture.causticJob({ rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 4096 }),
 		stopped: () => false,
-		observers: { onReleased: (state) => released.push(state), ...(helpers ? { helpers } : {}) },
+		observers: { onReleased: (state) => released.push(state), ...help },
 		continuationId: 'shared',
 		plan,
 		physicalKey: 'physical',
@@ -56,7 +56,8 @@ async function solve(helpers?: SolveHelp) {
 
 describe('photon blocks', () => {
 	it('give the same light whoever traces them', async () => {
-		const alone = await solve();
+		const quiet = createOpticalCapacity();
+		const alone = await solve({ capacity: quiet });
 
 		// Two workers that answer out of order; the first one leaves in the middle of a round.
 		const capacity = createOpticalCapacity();
@@ -77,12 +78,13 @@ describe('photon blocks', () => {
 				return worker;
 			},
 		});
-		const helped = await solve(pool);
+		const helped = await solve({ helpers: pool, capacity });
 		expect(started).toBe(2);
 		expect(pool.count()).toBe(1);
 		expect(traced).toBeGreaterThan(150);
 		expect(helped).toEqual(alone);
 		pool.release();
-		expect(capacity.stats().used.cpu).toBe(0);
+		// Both keep the receiver geometry of their scene, and nothing else.
+		expect(capacity.stats().used).toEqual(quiet.stats().used);
 	}, 120_000);
 });
