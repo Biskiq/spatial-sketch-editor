@@ -39,6 +39,7 @@ type AppExports = {
 		readonly target: readonly [number, number, number];
 		readonly fov: number;
 	}) => unknown;
+	setTurn: (turn: 'both' | 'stage' | 'preview') => void;
 	setNamedPose: (name: string) => unknown;
 	info: () => unknown;
 };

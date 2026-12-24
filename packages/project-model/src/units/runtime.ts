@@ -199,6 +199,49 @@ function retainedSceneOf(
 	return previous.runtimeScene;
 }
 
+function sameContent(a: unknown, b: unknown): boolean {
+	if (Object.is(a, b)) return true;
+	if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+	const kind = Object.getPrototypeOf(a);
+	if (kind !== Object.getPrototypeOf(b)) return false;
+	if (Array.isArray(a)) {
+		const other = b as readonly unknown[];
+		return a.length === other.length && a.every((value, i) => sameContent(value, other[i]));
+	}
+	if (a instanceof Map) {
+		const other = b as ReadonlyMap<unknown, unknown>;
+		return (
+			a.size === other.size &&
+			[...a].every(([key, value]) => other.has(key) && sameContent(value, other.get(key)))
+		);
+	}
+	if (kind !== Object.prototype && kind !== null) return false;
+	const keys = Object.keys(a);
+	return (
+		keys.length === Object.keys(b).length &&
+		keys.every(
+			(key) =>
+				Object.hasOwn(b, key) &&
+				sameContent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+		)
+	);
+}
+
+/**
+ * Give every member that an edit left alone back as the value it was. Renderers tell a new
+ * sky from a new world by that, and a new world is solved again from nothing.
+ */
+function keepUnchanged(previous: RetainedUnitRuntime | undefined, next: RuntimeScene): RuntimeScene {
+	if (previous === undefined) return next;
+	const before = previous.runtimeScene as unknown as Record<string, unknown>;
+	return Object.fromEntries(
+		Object.entries(next).map(([key, value]) => [
+			key,
+			sameContent(before[key], value) ? before[key] : value,
+		]),
+	) as unknown as RuntimeScene;
+}
+
 /** The resources unit's approved model footprints, keyed by resource id. */
 function modelFootprintsOf(
 	resources: ResourceUnitPayload,
@@ -268,7 +311,8 @@ export function prepareValidatedUnitRuntime(
 	 *
 	 * Each part is reused only when its own authored inputs are unchanged: the
 	 * Scene when the Scene and resources units are, navigation when the Camera
-	 * unit is. `sceneOptions` is the caller's host policy for those same units, so
+	 * unit is. A Scene that was resolved again keeps the members whose content is
+	 * the same. `sceneOptions` is the caller's host policy for those same units, so
 	 * a caller whose policy changes while the units stay identical must not offer
 	 * a previous runtime — admission derives it from the envelope and the host
 	 * catalogue, which is what makes the reuse sound there.
@@ -363,6 +407,7 @@ export function prepareValidatedUnitRuntime(
 					: { surfaceFinishes: sceneUnit.surfaceFinishes }),
 			};
 		}
+		runtimeScene = keepUnchanged(previous, runtimeScene);
 	}
 
 	let graph = retainedNavigationOf(previous, envelope);

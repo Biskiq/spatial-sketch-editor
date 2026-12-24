@@ -13,13 +13,18 @@
 	 * wrong-epoch journey) rather than remounting.
 	 */
 	import { physicalGroundDatum } from '@portfolio/layout-core/geometry';
-	import type { LayoutBounds3 } from '@portfolio/layout-core/geometry';
+	import {
+		createLayoutDocumentCompileSession,
+		type LayoutBounds3,
+	} from '@portfolio/layout-core/geometry';
 	import { admitSource } from '$lib/authoring/stage/source-admission';
 	import { createScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 	import StageCanvas from '$lib/authoring/stage/shell/StageCanvas.svelte';
 	import VisitorPreviewSurface from '$lib/visitor/VisitorPreviewSurface.svelte';
 	import {
 		prepareUnitRuntime,
+		prepareValidatedUnitRuntime,
+		validateProjectEnvelope,
 		type ProjectEnvelope,
 		type SceneSkySource,
 	} from '@portfolio/project-model/units';
@@ -37,7 +42,11 @@
 
 	const PANE = { width: 960, height: 600 } as const;
 
-	type LoadOptions = ExhibitionWorldOptions;
+	type LoadOptions = ExhibitionWorldOptions & {
+		/** An accepted edit of the source on screen, as the Stage's own host admits it. */
+		readonly edit?: boolean;
+	};
+	const compileSession = createLayoutDocumentCompileSession();
 	type PoseSpec = { readonly eye: readonly [number, number, number]; readonly target: readonly [number, number, number]; readonly fov: number };
 	type Source = {
 		readonly envelope: ProjectEnvelope;
@@ -93,14 +102,20 @@
 						options.variant === 'ws8U' ||
 						options.variant === 'ws8Dielectric'),
 			});
-			const admitted = await admitSource(envelope, {
-				sessionEpoch: 'g4-stage-6b',
-				acceptedRevision: envelope.acceptedRevision,
-			});
+			const previous = options.edit && source !== null ? source.runtime : null;
+			const admitted = await admitSource(
+				envelope,
+				{ sessionEpoch: 'g4-stage-6b', acceptedRevision: envelope.acceptedRevision },
+				{ compileSession, ...(previous ? { previousRuntime: previous } : {}) },
+			);
 			if (admitted.kind !== 'admitted') {
 				throw new Error(`admission ${admitted.kind}: ${JSON.stringify(admitted).slice(0, 700)}`);
 			}
-			const runtime = prepareUnitRuntime(envelope);
+			const validated = validateProjectEnvelope(envelope);
+			if (!validated.success) throw new Error('runtime rejected: invalid-envelope');
+			const runtime = previous
+				? prepareValidatedUnitRuntime(validated, {}, compileSession, previous)
+				: prepareUnitRuntime(envelope);
 			if (runtime.kind !== 'ready') {
 				throw new Error(`runtime ${runtime.kind}: ${JSON.stringify(runtime).slice(0, 700)}`);
 			}

@@ -31,6 +31,7 @@ import {
 	UNIT_SOURCE_KIND,
 	UNIT_SOURCE_VERSION,
 	prepareUnitRuntime,
+	skyFromPreset,
 	type ExperienceUnitPayload,
 	type ProjectEnvelope,
 	type RetainedUnitRuntime
@@ -252,6 +253,30 @@ describe('per-unit retention by unit content identity', () => {
 		expect(countOf(next.counts, 'navigation:resolve')).toBe(0);
 		expect(next.snapshot.domain.scene).not.toBe(baselineAdmission.snapshot.domain.scene);
 		expect(next.snapshot.domain.graph).toBe(baselineAdmission.snapshot.domain.graph);
+	});
+
+	it('a Scene resolved again keeps every member whose content the edit left alone', async () => {
+		const before = baselineAdmission.snapshot.domain.scene;
+		const data = baseline.units.scene.data;
+		const lit = await withUnit(baseline, 'scene', {
+			...data,
+			environment: { ...data.environment, sky: skyFromPreset('studio', 1) }
+		} as typeof data);
+		const sky = (await admit(lit, 'revision-sky', retained(baselineAdmission.snapshot))).snapshot.domain.scene;
+		expect(sky.environment).not.toEqual(before.environment);
+		for (const key of Object.keys(before) as (keyof typeof before)[])
+			if (key !== 'environment') expect(sky[key], key).toBe(before[key]);
+
+		const renamed = await withUnit(baseline, 'scene', {
+			...data,
+			entities: data.entities.map((entity, index) =>
+				index === 0 ? { ...entity, name: 'Renamed again' } : entity
+			)
+		});
+		const moved = (await admit(renamed, 'revision-name', retained(baselineAdmission.snapshot))).snapshot.domain.scene;
+		expect(moved.entities).not.toBe(before.entities);
+		expect(moved.entities[0]!.name).toBe('Renamed again');
+		expect(moved).toEqual((await admit(renamed, 'revision-name-cold')).snapshot.domain.scene);
 	});
 
 	it('a resources-only edit re-resolves the Scene the resource feeds', async () => {
