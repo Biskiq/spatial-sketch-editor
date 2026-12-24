@@ -862,11 +862,14 @@ export function provideWorldReflections(
 				scheduleRefresh();
 			};
 		},
-		markWorldChanged(kind: 'source' | 'assets' = 'source') {
+		/** `reflections`: only what surfaces mirror, which no light in the solved world depends on. */
+		markWorldChanged(kind: 'source' | 'assets' | 'reflections' = 'source') {
 			if (kind === 'source') receiversMoved();
-			opticalQueries.invalidate(kind);
-			skylight?.geometryChanged();
-			markOpticalDependencyChanged();
+			if (kind !== 'reflections') {
+				opticalQueries.invalidate(kind);
+				skylight?.geometryChanged();
+				markOpticalDependencyChanged();
+			}
 			epoch += 1;
 			scheduleRefresh();
 		},

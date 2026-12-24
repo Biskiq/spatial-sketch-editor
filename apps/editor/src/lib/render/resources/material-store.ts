@@ -43,6 +43,7 @@ import {
 } from './reflection-material';
 import { applyExactSurface, type SurfaceProxy } from './exact-surface-material';
 import type { ReflectionBinding } from './reflection-store';
+import { drawableIdOf, nameDrawable } from '../optics/drawable-id';
 import { reference } from 'three/tsl';
 import { createThinPaneMaterial } from './thin-pane-material';
 import { createOpticalSolidMaterial } from './optical-solid-material';
@@ -364,6 +365,8 @@ function clipsWithStore(descriptor: MaterialDescriptor): boolean {
 
 export function createMaterialStore(options: MaterialStoreOptions = {}): MaterialStore {
 	const entries = new Map<string, Entry>();
+	/** What is drawn of each look, whatever its reflections are bound to. */
+	const looksDrawn = new Map<string, Set<Material>>();
 	let created = 0;
 	let disposedCount = 0;
 	let acquired = 0;
@@ -464,6 +467,14 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 						target.maskShadowNode = masks.shadow;
 					}
 				}
+				// Light does not see what a look's reflections are bound to: for the solved
+				// world, another binding is the same surface.
+				const twins = looksDrawn.get(variant) ?? new Set();
+				for (const twin of twins) {
+					nameDrawable(material, drawableIdOf(twin));
+					break;
+				}
+				looksDrawn.set(variant, twins.add(material));
 				entry = { descriptor, material, unbind, refCount: 0 };
 				entries.set(key, entry);
 				created += 1;
@@ -488,6 +499,8 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 					held.refCount -= 1;
 					if (held.refCount > 0) return;
 					entries.delete(key);
+					const twins = looksDrawn.get(variant);
+					if (twins?.delete(held.material) && twins.size === 0) looksDrawn.delete(variant);
 					held.unbind?.();
 					held.material.dispose();
 					disposedCount += 1;
@@ -524,6 +537,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				disposedCount += 1;
 			}
 			entries.clear();
+			looksDrawn.clear();
 		},
 	};
 }

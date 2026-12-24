@@ -95,6 +95,8 @@ export type SceneEntityRepresentationOptions = {
 	readonly onModelDrawn?: (id: string) => void;
 	/** A primitive/Form item drew its arrived texture look. */
 	readonly onItemDrawn?: (id: string) => void;
+	/** A primitive/Form item reflects another capture; its surface is what it was. */
+	readonly onReflectionBound?: (id: string) => void;
 	/** A model's load status changed. */
 	readonly onModelState?: (id: string, state: SceneModelState) => void;
 	/** Optional Stage-only sink for sampled Finish view outcomes. */

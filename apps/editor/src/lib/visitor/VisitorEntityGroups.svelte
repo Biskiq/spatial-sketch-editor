@@ -27,6 +27,7 @@
 	import type { FinishOutcomeSink } from '$lib/render/resources/finish-outcome-sink';
 	import { useRenderResources } from '$lib/render/resources/render-resources';
 	import { tryUseCanvasRendererState } from '$lib/render/renderer-context';
+	import { samePhysicalScene } from './physical-scene';
 	import { createSceneEntityRepresentation } from '$lib/render/scene-entity-representation';
 	import type { SceneRenderDescription } from '$lib/render/resources/scene-render-item';
 	import type { SceneModelSupport } from '$lib/render/scene-model-representation';
@@ -103,23 +104,6 @@
 		const artwork = realizedDescription.artworks.find(({ id }) => !entities.objectOf(id)?.parent);
 		return artwork ? 'artwork:' + artwork.id : null;
 	}
-	/**
-	 * Physical source identity of a Scene: every top-level member except the
-	 * presentation-bearing environment. A presentation-only edit (lens, halo,
-	 * material variant, artistic light scale) republishes `environment` and keeps
-	 * every other member by reference, so it must not invalidate physical optical
-	 * transport. Geometry, entity, material, texture and palette edits still do.
-	 */
-	function samePhysicalScene(a: RuntimeScene, b: RuntimeScene): boolean {
-		const left = a as unknown as Record<string, unknown>;
-		const right = b as unknown as Record<string, unknown>;
-		const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
-		for (const key of keys) {
-			if (key === 'environment') continue;
-			if (!Object.is(left[key], right[key])) return false;
-		}
-		return true;
-	}
 	$effect(() => {
 		if (sceneIdentity === scene) return;
 		const previous = sceneIdentity;
@@ -154,6 +138,11 @@
 		},
 		onItemDrawn: () => {
 			reflections?.markWorldChanged('assets');
+			invalidate();
+			onModelDrawn?.();
+		},
+		onReflectionBound: () => {
+			reflections?.markWorldChanged('reflections');
 			invalidate();
 			onModelDrawn?.();
 		},
