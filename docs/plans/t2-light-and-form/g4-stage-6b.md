@@ -381,6 +381,8 @@ joint §5.4 budget lock remain open.
 | WS5 | **Shared capacity, efficient residency and scheduling.** One pool with four residency classes and CPU, GPU and unified caps. Reserve-before-dispatch for every family: whole-job timelines, and preflight envelopes with labelled clamping for D1 and adaptive G4. Dry-run eviction by cost-aware GreedyDual-Size. The §5.4 protocol, ladder and withholding criterion. Cursor-sliced receivers, roots, CG row blocks, RHS and coupled solve at 8 ms, yielding through `MessageChannel`. Resumable rank-5 quanta; split 5a/5b with G3 : G4 = 2 : 1; floored ageing; navigation cooldown; upload pacing. Epoch-gated transferable publication and worker-resident G3 handles. (inventory — **complete for the measured headless CPU receiver/candidate path**, [evidence](../../qa/g4-stage-6b/ws5-inventory/README.md)): the WS6-measure defect (`ReceiverMesh.estimatedBytes` understated retained V1 mesh about 10.6× at 31.25 mm) is corrected with a calibrated V8 heap-shape model; the receiver graph is compacted (retained 2.76–3.21× lower, post-build heap about 1.5–3.8× lower, mesh amplification 1.01–1.26×) and the geometry wrapper is accounted, reported and charged separately (combined receiver estimate 1.00–1.21× observed retention); finding 10/adjudication C7 duplication is absent on the WS3 resident path. Single per-Canvas UMA capacity propagation (`CausticCapacitySync`), D1 ledger calibration (`2.0×`), reserve-before-dispatch phase-timeline admission, cooperative `MessageChannel` slicing, rank 5a/5b + 2:1 WRR + resumable quanta, 2-stage progressive `12.5% → 100%` delivery, dual-slot `installAtomic()`, physical M2 WebGPU verification (`B_min = 306.8 MiB`, `B_max = 1,200 MiB` at `alpha_tree = 7.04`, `m = 0.25`; settled-presentation orbit WebGPU AB/BA `[+0.37%, +5.53%]` at `8732298b1`, worker-reported cancel p95 `15.4 ms` (main-thread `5.4 ms` figure withdrawn), 10-edit leak slope `-23 MiB/edit`; original 16 ms watchdog targets **not met**, coarse `raw-field` unit; accepted under the scoped §5.3 exception, with the ≤32 ms hard watchdog owned by WS6-correct and verified by WS7), and provisional operating point `OPTICAL_FLOOR_POLICY` (`status: 'provisional-pre-measurement'`, `320 CPU / 96 GPU / 384 unified MiB`) are **complete** ([evidence](../../qa/g4-stage-6b/ws5/README.md)); full §5.4 64 MiB knee sweep awaits WS1 dielectric qualification closeout and WS6-correct adaptive focus leaves; WebGL2 G4 obligations are superseded by the owner's WebGPU-exclusive G4 directive. | Mandatory + correction | WS0; WS3 | L–XL | Frontier policy; strong implementer |
 | WS6 | **Production-scale spatial accuracy.** (measure — **complete**, [evidence](../../qa/g4-stage-6b/ws6-measure/README.md)) The five-term decomposition, the three-tier reference, both ladders, a 10-phase sweep of U2, and M = 200 calibration of the current configuration on pinned post-WS0 baseline `0d4d41312`. Revised after review: every Neumann field is evaluated on the production bandwidth schedule; the guard does not track true L1; all gates pass for h/σ ≤ 0.25 on the isotropic-Gaussian fixture; the 5% lens peak gate is still inconclusive at 500k launched rays; repeated progressive looks need a sequential correction. (correct) Adaptive 2:1 leaves by the ADR §4 pilot protocol, with runtime, memory and pilot discovery still to be verified. Retire or replace the disagreement guard; Replicate-SURE is an unverified candidate that needs an N-decay law, a heteroscedastic tr(S_τ Σ̂) risk with off-diagonal terms, and qualification on discontinuities and the h/σ ≤ 0.25 envelope before selection. Progressive accumulation to a settled field. Caster-guided emission. Selection of h_min and R. Recalibration. Owns the worker watchdog correction transferred from WS5: zero units over 32 ms on settled refinement ([§5.3](#53-responsiveness-and-continuity-targets), [acceptance condition](../../qa/g4-stage-6b/ws5/README.md#watchdog-obligation-transferred-to-ws6-correct)). | Mandatory | Measure: WS0 (done). Correct: WS5 value curves and settle-time policy | L | Frontier statistics; strong implementer |
 | WS8 | **Accepted 4c policies in production.** Spectral-first composition with display projection; dispersive replay for glass casters; full state-gated suffix with a labelled terminal fallback; 4c receiver families; RGB kept as a labelled control. Spectral and dispersive worker units stay inside the §5.3 slice limits. | Mandatory | WS3; WS1 for dispersive casters | M–L | Strong implementer; frontier review |
+| WS9 | **Atmosphere and world illumination on the GPU.** Scope and exit in [§6.3](#63-ws9-and-ws10-before-ws7). | Owner decision, 2026-12-24 | WS8 merged | XL | Frontier design and review; strong implementer |
+| WS10 | **Incremental repair, adaptive retention, elastic hardware use.** Scope and exit in [§6.3](#63-ws9-and-ws10-before-ws7). | Owner decision, 2026-12-24 | WS9 merged | XL | Frontier design and review; strong implementer |
 | WS7 | **Final qualification.** Live Stage and Preview on WebGPU; Grand Hall with mirror and lens witness; exhibition visual review; **graded-frame visual-convergence acceptance and G3 pixel-withholding gates** (reject severe speckle or highlight clipping on settled graded frames); U9, U11, D10, H5; every §5.3 target on the integrated tree, including zero hard-watchdog (32 ms) breaches and frame p95 ≤33.3 ms; H8 audit; I6 promotion; reconciled register; unresolved-limit record. | Mandatory | All | L | Strong implementer; independent auditor |
 
 ### 6.1 Sequencing
@@ -395,7 +397,7 @@ Wave 2  (adjudicated)          WS1 a–c, e; WS6-correct design
                                WS5 policy, slicing and selection ── WS4b, WS1d
                                WS1 (a, b first; then c, e; d after WS5) ── WS8 dispersive
                                WS6-correct (uses WS5 value curves) → WS8 production port and joint witnesses
-Wave 3                         WS7 on the integrated tree
+Wave 3                         WS8 → WS9 → WS10 → WS7 on the integrated tree, which closes G4
 ```
 
 - **After WS6.** WS6 has landed. WS8 ports onto its kernel and qualifies the joint witnesses. The
@@ -444,6 +446,36 @@ lands first, WS8 ports onto its production kernel, and WS8 then carries the join
 - **Partly metallic receivers** may use the diffuse family scaled by (1 − metalness). D1 reflectance
   already contains that factor, so WS8 must show that it is applied exactly once, preserve Fresnel
   and the energy balance, and cover matte, dielectric, intermediate and fully metallic cases.
+
+### 6.3 WS9 and WS10 before WS7
+
+Owner decision, 2026-12-24. WS8 ends with the view on the GPU. The rest of the approved compute
+architecture follows in two slices, and WS7 then qualifies the integrated tree and closes G4.
+
+The architecture in one rule: **keep valuable results, regenerate paths**, and let measured hardware
+decide how much is kept. Physics, D1, the ray tree, I1, I2 and QEI stay the only authorities; the CPU path
+stays as reference and fallback. Areas are derived from the scene to organize computation. They are never
+authored or saved, do not follow Rooms, and do not cut off light between them.
+
+| Slice | In scope | Exit |
+| --- | --- | --- |
+| **WS8** | The view, pixel ownership, bounce filter and caustic closure on the GPU, with the CPU as fallback; its cost at 1, 4 and 16 areas; the transferred and spectral witnesses | Its witnesses pass on its head; independent acceptance; owner merge |
+| **WS9** | Atmosphere tables by recipe: the default shipped, others cached, new ones solved on the GPU. First arrivals, gathering, reconstruction and the hand-off to D1 on the GPU, by area. Cell size for each area. Path budgets for each source and glass object | Same light as the CPU reference within the accepted gates, for cold, lamp, sky and hour updates, in open, connected and multilevel Worlds |
+| **WS10** | Repair of affected paths after an edit, from a compact note per path. Sky light split at the horizon. Retention by recompute cost. Memory, batches, cells and samples from measured headroom | A repaired World equals a fresh solve, also for formerly empty space, changed trajectories and changed sampling. Each quality level has its own evidence, and a stronger machine has run it |
+| **WS7** | [Integrated audit](./g4-transport-handoff.md#ws7-integrated-audit) of the merged tree | G4 closes |
+
+Initial targets on the 16 GB M2 with one gallery, in seconds until finished light is on screen. They are
+neither gates nor ceilings; the gates stay those of §5.
+
+| | Before the GPU view | WS8 | WS9 and WS10 |
+| --- | ---: | ---: | ---: |
+| Camera move | 5.9 | 0.5–1 | 0.5–1 |
+| Lamp edit | 17 | 8–9 | 2–3 |
+| Sky or hour edit | 60–72 | 50–62 | about 5 |
+| Cold start | 76 | about 65 | 12–25 |
+
+World streaming, several GPUs, a second renderer or ray tree, a stored-ray network and saved view records
+are outside all four slices.
 
 ## 7. Infrastructure, risks and alternatives
 

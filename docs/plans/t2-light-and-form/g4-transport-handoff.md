@@ -2,8 +2,9 @@
 
 WS6 landed on 2026-12-22 ([PR #637](https://github.com/Biskiq/spatial-sketch-editor/pull/637)).
 WS8 ([PR #638](https://github.com/Biskiq/spatial-sketch-editor/pull/638)) now ports the spectral and
-directional work onto that kernel and runs three transferred witnesses. WS7 then qualifies the merged
-tree. This page owns the assignments. Thresholds stay in the
+directional work onto that kernel, runs three transferred witnesses and moves the view to the GPU. WS9 and
+WS10 [carry the rest of the compute architecture](./g4-stage-6b.md#63-ws9-and-ws10-before-ws7). WS7 then
+qualifies the merged tree. This page owns the assignments. Thresholds stay in the
 [Stage 6b brief](./g4-stage-6b.md#5-qualification-methodology).
 
 | Need | Read |
@@ -31,7 +32,8 @@ tree. This page owns the assignments. Thresholds stay in the
 | Exact response moments for U | **Deferred** | [WS8](#2-compact-numerical-storage) |
 | Receiver classification, reciprocity, directional tables, procedural materials | **Deferred** | [WS8](#4-material-response-comparisons) |
 | Scrambled Sobol sampling | **Deferred**, a measured gain | [Later work](#later-transport-work) |
-| Incremental edits, footprints, SIMD, GPU transport, learned guiding | **Deferred** | [Later work](#later-transport-work) |
+| GPU transport; incremental edits | **Scheduled** | [WS9; WS10](./g4-stage-6b.md#63-ws9-and-ws10-before-ws7) |
+| Footprints, SIMD, learned guiding | **Deferred** | [Later work](#later-transport-work) |
 
 Closed items reopen only on new evidence that contradicts the recorded result.
 
@@ -216,7 +218,8 @@ seeds, budget and evidence digests. Apply [QEI validity rules](../../qa/qei/READ
 
 ## Later transport work
 
-Candidates outside the Stage 6b commitments. They add no gates.
+Candidates outside the Stage 6b commitments. They add no gates. WS9 now owns the GPU part of row 5 and
+WS10 the incremental part of row 3.
 
 | Order · area | Start from | Next step and what would justify adoption |
 | --- | --- | --- |
