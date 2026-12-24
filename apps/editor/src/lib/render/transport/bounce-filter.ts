@@ -26,7 +26,6 @@ const MIN_SPREAD_PIXELS = 2;
 /** Passes of the 5 × 5 kernel; pass k reads pixels 2^k apart. */
 const LEVELS = 5;
 const TAPS = [1 / 16, 1 / 4, 3 / 8, 1 / 4, 1 / 16] as const;
-const NORMAL_POWER = 32;
 /** A surface may leave the plane of its neighbour by this share of the spread. */
 const PLANE_SHARE = 0.25;
 /** Pixels between two pauses. */
@@ -240,6 +239,14 @@ export function createBounceFilter(width: number, height: number, lights: number
 					for (let layer = first[pixel]!; layer >= 0; layer = next[layer]!) {
 						const g = layer * 7;
 						const out = layer * FILTERED;
+						const surface = owner[layer]!;
+						const gx = geometry[g]!;
+						const gy = geometry[g + 1]!;
+						const gz = geometry[g + 2]!;
+						const nx = geometry[g + 3]!;
+						const ny = geometry[g + 4]!;
+						const nz = geometry[g + 5]!;
+						const reach = geometry[g + 6]!;
 						let total = 0;
 						for (let c = 0; c < FILTERED; c++) to[out + c] = 0;
 						for (let j = -2; j <= 2; j++) {
@@ -248,32 +255,32 @@ export function createBounceFilter(width: number, height: number, lights: number
 							for (let i = -2; i <= 2; i++) {
 								const x = px + i * gap;
 								if (x < 0 || x >= width) continue;
+								const taps = TAPS[i + 2]! * TAPS[j + 2]!;
 								for (let other = first[y * width + x]!; other >= 0; other = next[other]!) {
-									if (owner[other] !== owner[layer]) continue;
+									if (owner[other] !== surface) continue;
 									const h = other * 7;
 									const facing =
-										geometry[g + 3]! * geometry[h + 3]! +
-										geometry[g + 4]! * geometry[h + 4]! +
-										geometry[g + 5]! * geometry[h + 5]!;
+										nx * geometry[h + 3]! + ny * geometry[h + 4]! + nz * geometry[h + 5]!;
 									if (!(facing > 0)) continue;
 									// Both ways alike: light from a tight corner stays in it.
-									const spread = Math.min(geometry[g + 6]!, geometry[h + 6]!);
-									const [dx, dy, dz] = [
-										geometry[h]! - geometry[g]!,
-										geometry[h + 1]! - geometry[g + 1]!,
-										geometry[h + 2]! - geometry[g + 2]!,
-									];
-									const off =
-										(dx * geometry[g + 3]! + dy * geometry[g + 4]! + dz * geometry[g + 5]!) /
-										(PLANE_SHARE * spread);
+									const spread = Math.min(reach, geometry[h + 6]!);
+									const dx = geometry[h]! - gx;
+									const dy = geometry[h + 1]! - gy;
+									const dz = geometry[h + 2]! - gz;
+									const off = (dx * nx + dy * ny + dz * nz) / (PLANE_SHARE * spread);
 									const exponent =
 										(dx * dx + dy * dy + dz * dz) / (2 * spread * spread) + off * off;
 									if (exponent > 12) continue;
-									const k =
-										TAPS[i + 2]! * TAPS[j + 2]! * Math.exp(-exponent) * facing ** NORMAL_POWER;
+									// To the 32nd: five squares.
+									let turned = facing * facing;
+									turned *= turned;
+									turned *= turned;
+									turned *= turned;
+									turned *= turned;
+									const k = taps * Math.exp(-exponent) * turned;
 									total += k;
-									for (let c = 0; c < FILTERED; c++)
-										to[out + c]! += k * from[other * FILTERED + c]!;
+									const at = other * FILTERED;
+									for (let c = 0; c < FILTERED; c++) to[out + c]! += k * from[at + c]!;
 								}
 							}
 						}
