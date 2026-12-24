@@ -621,7 +621,8 @@ a slower kernel. Every row is one live run; two runs of the same code differ by 
 | Cold: first finished light on screen | 79.7 | 76.0 | 75.5 |
 | Stage to Preview, finished light | 13.3 | 8.9 | 9 |
 | Preview to Stage, finished light | 14.4 | 10.0 | 9 |
-| One lamp at half, finished light | 69 (as a new world) | 16.7 | not predicted |
+| One lamp at half, finished light | 69.9 (traced again) | 16.7 | not predicted |
+| One lamp at 400 times, finished light | 78.4 (from opening) | 17.1 | not predicted |
 
 What was thrown away, and what holds it now:
 
@@ -642,6 +643,19 @@ What was thrown away, and what holds it now:
 each edit, the first look at new light dropped the retained field because it asks for coarser cells, and
 two of six sources shared one bucket that cannot be scaled. Now the first look is skipped when the retained
 field can answer, and each source keeps its own channel: 98.6 MB instead of 95.9.
+
+**Is the reused light right?** A lamp at half cannot tell: from this view the undimmed room is as close to the
+dimmed one as the reused picture is (1.08 both). So a lamp at 400 times was solved from nothing and
+compared (levels of 255, root mean square over the closest 99 % of pixels):
+
+| Compared with the full solve at 400 times | 1 px | 4 px | 16 px | Mean difference, R G B |
+|---|---|---|---|---|
+| Reused | 1.05 | 1.02 | 0.83 | +0.04 +0.06 +0.02 |
+| Not edited | 37.99 | 37.96 | 37.59 | -43.96 -28.94 -15.49 |
+| Two full solves of the same light, for scale (lamps at 1) | 1.11 | 1.09 | 0.94 | -0.01 -0.01 +0.02 |
+
+One scene, one view, one run each. Most of the change is the lamp's ordinary light, which is solved again
+either way; the reused part is what the lamp sends through glass and off metal.
 
 **The gain of the sky is no scaling of one source.** It scales the half above the horizon and not the ground
 below it. The check refuses that, rightly, so such an edit traces again, in the same world.
