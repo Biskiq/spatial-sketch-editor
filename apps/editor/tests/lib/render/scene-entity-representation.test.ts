@@ -6,6 +6,8 @@
  * rebuild only for a changed item, leases on the Canvas stores, a pick root per
  * entity, and nothing shared across Canvases.
  */
+import { drawableIdOf } from '$lib/render/optics/drawable-id';
+import { createReflectionStore } from '$lib/render/resources/reflection-store';
 import { createExactSurfaceAdmission } from '$lib/render/optics/exact-surface-admission';
 import { exactSurfaceOf } from '$lib/render/resources/exact-surface-material';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -406,6 +408,53 @@ describe('E7/R2b — texture variants on a retained Scene item', () => {
 		await representation.idle();
 		expect((bodyOf(representation, 'box-a').material as MeshStandardMaterial).map).toBeNull();
 		representation.dispose();
+	});
+
+	it('keeps an arrived texture and its place in the solved world when only its reflections change', async () => {
+		setDefaultTextureSourceLoader(async () => new Texture());
+		const store = createMaterialStore();
+		const reflections = createReflectionStore();
+		let binding = reflections.createHandle('analytic').binding;
+		const onItemDrawn = vi.fn();
+		const onReflectionBound = vi.fn();
+		const representation = createSceneEntityRepresentation({
+			store,
+			geometry: createGeometryStore(),
+			reflectionAt: () => binding,
+			onItemDrawn,
+			onReflectionBound
+		});
+		const brass = () =>
+			description(
+				item('box-a', {
+					material: { ...SURFACE, metalness: 1, roughness: 0.2 } as typeof SURFACE,
+					textures: {
+						variantSeed: 'seed-reflection',
+						slotUris: { map: '/textures/arrival.png' },
+						repeat: [1, 1],
+						rotation: 0,
+						offset: [0, 0]
+					}
+				})
+			);
+		representation.update(brass());
+		await representation.idle();
+		const body = () => bodyOf(representation, 'box-a').material as MeshStandardMaterial;
+		const [first, map, name] = [body(), body().map, drawableIdOf(body())];
+		expect(map).not.toBeNull();
+		onItemDrawn.mockClear();
+		// The scene is described again, and then the capture that the item mirrors changes.
+		representation.update(brass());
+		binding = reflections.createHandle('analytic').binding;
+		expect(representation.refreshReflection()).toBe(1);
+		expect(body()).not.toBe(first);
+		expect(body().map).toBe(map);
+		expect(drawableIdOf(body())).toBe(name);
+		expect(onItemDrawn).not.toHaveBeenCalled();
+		expect(onReflectionBound).toHaveBeenCalledWith('box-a');
+		representation.dispose();
+		store.dispose();
+		reflections.dispose();
 	});
 
 	it('notifies the Canvas when an arrived texture look is bound', async () => {

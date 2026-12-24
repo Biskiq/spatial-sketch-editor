@@ -509,8 +509,12 @@ export function createSceneEntityRepresentation(
 						);
 					}
 					existing.item = item;
+					// With the same key only the glow can differ: arrived textures stay.
 					existing.materialInputs = [
-						nextBase,
+						{
+							...existing.materialInputs[0],
+							emissiveLinear: nextBase.emissiveLinear,
+						} as StandardMaterialDescriptor,
 						existing.materialInputs[1],
 						existing.materialInputs[2],
 						existing.materialInputs[3],
@@ -518,7 +522,7 @@ export function createSceneEntityRepresentation(
 					];
 					if (existing.reflection !== reflection) {
 						setMaterial(options.store, existing, existing.materialInputs, reflection);
-						options.onItemDrawn?.(item.id);
+						options.onReflectionBound?.(item.id);
 					} else if (emissionChangedNow) {
 						options.onItemDrawn?.(item.id);
 					}
