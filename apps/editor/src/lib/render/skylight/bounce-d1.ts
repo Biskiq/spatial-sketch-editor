@@ -46,6 +46,8 @@ export type D1DisplayLayout = {
 
 export type D1Stats = {
 	level: DisplayLevel;
+	/** Only the display is new: the solution is the one before. */
+	reused: boolean;
 	/** `qualified` only when converged with no label (diffuse/engine.ts). */
 	quality: string;
 	status: string;
@@ -197,6 +199,7 @@ export async function solveLevel(
 	const labels = [...new Set([...result.labels, ...inputs.punctual.labels, ...extraLabels])].sort();
 	const stats: D1Stats = {
 		level,
+		reused: result.reused === true,
 		quality:
 			inputs.punctual.labels.length && result.quality === 'qualified'
 				? 'provisional'
@@ -416,6 +419,8 @@ export function createD1Stage(options: D1StageOptions) {
 	let running = false;
 	let aborted = false;
 	let settled: D1Settled | null = null;
+	/** The light that `settled` belongs to; it outlives the display it was first shown in. */
+	let settledLight: string | null = null;
 	/** The read-only presentation illumination of the display on screen. */
 	let activeField: IlluminationField | null = null;
 	const stats = {
@@ -584,7 +589,11 @@ export function createD1Stage(options: D1StageOptions) {
 				}),
 				{ level, sites: inputs.sites, charts: inputs.charts },
 			);
-			settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
+			// Whoever traces with these sources goes on when only the display is another.
+			if (!settled || !solved.stats.reused || settled.epochKey !== epochKey) {
+				settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
+				settledLight = `${direct}#${radiance}`;
+			}
 			stats[level] += 1;
 			provisional = level === 'coarse';
 			if (level === 'coarse') coarseCertified = solved.certified;
@@ -636,7 +645,7 @@ export function createD1Stage(options: D1StageOptions) {
 			if (installed === key) return;
 			running = true;
 			failed = null;
-			settled = null;
+			if (settledLight !== `${direct}#${radiance}`) settled = null;
 			lastRadiance = radiance;
 			try {
 				if (ahead) await ahead;
@@ -677,10 +686,11 @@ export function createD1Stage(options: D1StageOptions) {
 			}
 			return true;
 		},
-		forget() {
+		/** The display is gone; `light` too, unless only its layout is another. */
+		forget(light = true) {
 			installed = null;
 			provisional = false;
-			settled = null;
+			if (light) settled = null;
 			activeField = null;
 			shownLayout = null;
 		},

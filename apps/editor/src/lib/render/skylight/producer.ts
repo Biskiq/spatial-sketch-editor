@@ -513,7 +513,7 @@ export function createSpatialSkylight(
 				replanQueued = surfaces.installed(atlas.surface);
 				surfaceSerial += 1;
 			}
-			bounce.forget();
+			bounce.forget(installed?.key !== key);
 			installed = { level, key };
 			recordPublication(stats, tier, atlas, {
 				level,

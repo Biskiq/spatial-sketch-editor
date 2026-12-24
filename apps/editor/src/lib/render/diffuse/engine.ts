@@ -525,6 +525,7 @@ export class DiffuseEngine {
 		const { result } = published;
 		return {
 			...result,
+			reused: true,
 			quality: quality(result.status, labels),
 			labels: [...labels].sort(),
 			patches: {

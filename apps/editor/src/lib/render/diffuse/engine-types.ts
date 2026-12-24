@@ -117,6 +117,8 @@ export const quality = (status: Solution['status'], labels: ReadonlySet<string>)
 				: 'provisional';
 
 export type DiffuseResult = {
+	/** No solve was needed: the solution is that of the update before. */
+	reused?: true;
 	status: Solution['status'];
 	quality: DiffuseQuality;
 	generation: number;
