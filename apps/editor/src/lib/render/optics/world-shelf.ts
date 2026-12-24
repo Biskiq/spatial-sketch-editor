@@ -65,7 +65,9 @@ export function matchDrawables(
 
 export type WorldShelf = ReturnType<typeof createWorldShelf>;
 
-export function createWorldShelf(join?: () => { readonly capacity: OpticalCapacity; leave(): void }) {
+export function createWorldShelf(
+	join?: () => { readonly capacity: OpticalCapacity; leave(): void },
+) {
 	let world: ShelvedWorld | null = null;
 	let release = () => {};
 	const clear = () => {

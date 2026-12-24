@@ -23,7 +23,13 @@ import { gatherSheetsSteps } from '../g4/receiver-gather';
 import { joinTraceShare, type TraceSharePart } from '../g4/trace-share';
 import type { OrderedRootRange } from '../g4/measure-types';
 import type { UReceiverStoreIdentity } from '../g4/u-receiver-types';
-import { openForwardTracer, type ForwardTracerSetup } from '../g4/ws6-caustic-continuation';
+import {
+	designCausticProduction,
+	openForwardTracer,
+	type AllocateCausticProductionPlanResult,
+	type CausticDesignSetup,
+	type ForwardTracerSetup,
+} from '../g4/ws6-caustic-continuation';
 import { drainSteps } from '../optics/cooperative';
 import { flatSheets } from '../optics/flat-sheet';
 import { OpticalScene } from '../optics/scene';
@@ -68,18 +74,20 @@ export type TileMessage =
 			readonly id: number;
 			readonly setup: { readonly gather?: GatherSetup; readonly trace?: ForwardTracerSetup };
 	  }
+	| { readonly kind: 'design'; readonly id: number; readonly design: CausticDesignSetup }
 	| { readonly kind: 'gather-block'; readonly id: number; readonly request: GatherRequest }
 	| { readonly kind: 'photon-block'; readonly id: number; readonly range: OrderedRootRange };
 
 /** What a worker can be ready for. It learns to trace photons while it already gathers. */
 export type TileSkill = 'tile' | 'gather' | 'trace';
 
+type Block = TileBlock | GatherBlock | ForwardBlock | AllocateCausticProductionPlanResult;
 export type TileReply =
 	| { readonly kind: 'ready'; readonly id: number; readonly skill: TileSkill }
 	| {
 			readonly kind: 'block';
 			readonly id: number;
-			readonly block: TileBlock | GatherBlock | ForwardBlock;
+			readonly block: Block | null;
 	  }
 	| { readonly kind: 'failed'; readonly reason: string };
 
@@ -203,6 +211,14 @@ export function serveTiles(port: TilePort): void {
 			gathering = photons = null;
 			tracer = setUp(message.tile);
 			port.postMessage({ kind: 'ready', id: message.id, skill: 'tile' }, []);
+		} else if (message.kind === 'design') {
+			const { id } = message;
+			task = id;
+			tracer = gathering = photons = null;
+			designCausticProduction(scene!, message.design, () => task !== id).then(
+				(result) => port.postMessage({ kind: 'block', id, block: task === id ? result : null }, []),
+				() => port.postMessage({ kind: 'block', id, block: null }, []),
+			);
 		} else if (message.kind === 'solve') {
 			solveSetUp(message.id, message.setup);
 		} else if (message.kind === 'gather-block') {

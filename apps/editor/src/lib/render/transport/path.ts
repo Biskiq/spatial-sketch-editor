@@ -64,14 +64,7 @@ import {
 } from './context';
 import { lobeShare } from './broad-guide';
 import type { Sampler } from './random';
-import {
-	dielectricVertex,
-	opaqueVertex,
-	settleAim,
-	sheetVertex,
-	type BroadVertex,
-	type PathState,
-} from './vertex';
+import { dielectricVertex, opaqueVertex, settleAim, sheetVertex, type PathState } from './vertex';
 
 export { newStats, type StackEntry, type TraceContext, type TraceStats } from './context';
 export const MAX_DEPTH = 48;
@@ -121,20 +114,6 @@ export type PathInput = {
 	stratum: number;
 	/** The pixel's fixed rotation of that sequence, uniform in [0, 1). */
 	rotation: number;
-	/** Leave the broad bounces of the first surface to the caller, who gathers it. */
-	leaveBroad?: boolean;
-	/** Go on with a ray that left a broad surface and has met `first`. */
-	resume?: ResumedRay;
-};
-
-/** A ray on its way after a broad bounce, at a surface that its owner cannot answer for. */
-export type ResumedRay = {
-	readonly first: Extract<QueryResult, { status: 'hit' }>;
-	/** Its throughput by then. */
-	readonly beta: Rgb;
-	/** Whether it left in the matte lobe, and whether a pane has since made its light G4's. */
-	readonly matte: boolean;
-	readonly causticPrefix: boolean;
 };
 
 export type PathSample = {
@@ -146,19 +125,16 @@ export type PathSample = {
 	/** The first broad bounce, and the light that reaches the eye through it. */
 	bounce: EyeBounce | null;
 	bouncedLight: Rgb;
-	/** The surface whose broad bounces were left to the caller. */
-	left: BroadVertex | null;
 };
 
 /** Trace one path, distinguishing qualified radiance from unresolved terminations. */
 export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sampler): PathSample {
 	const { stats, lights } = ctx;
-	const { resume } = input;
-	if (!resume) stats.paths++;
+	stats.paths++;
 	const p: PathState = {
 		out: [0, 0, 0],
 		band: new Band(),
-		beta: resume ? [...resume.beta] : [1, 1, 1],
+		beta: [1, 1, 1],
 		etaScale: 1,
 		origin: input.origin,
 		direction: input.direction,
@@ -168,19 +144,17 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 		neeEligible: false,
 		neeOrigin: input.origin,
 		bsdfPdf: 0,
-		continuation: resume !== undefined,
-		seenDiffuse: resume?.matte ?? false,
-		causticPrefix: resume?.causticPrefix ?? false,
+		continuation: false,
+		seenDiffuse: false,
+		causticPrefix: false,
 		qualified: true,
 		lastPath: null,
 		stratum: input.stratum,
 		rotation: input.rotation,
-		bounced: resume !== undefined,
+		bounced: false,
 		bounce: null,
 		outBeforeBounce: [0, 0, 0],
 		aim: null,
-		leaveBroad: input.leaveBroad === true,
-		left: null,
 	};
 	const triangles0 = stats.triangles;
 	let first: QueryResult | null = null;
@@ -193,8 +167,7 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 			stats.truncatedWork++;
 			break;
 		}
-		const resumed = depth === 0 && resume !== undefined;
-		const result = resumed ? resume.first : nearest(ctx, p.origin, p.direction, p.from);
+		const result = nearest(ctx, p.origin, p.direction, p.from);
 		first ??= result;
 		if (result.status === 'uncertain') {
 			uncertain(ctx, result.reason);
@@ -208,7 +181,7 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 		// Still unset only on the first way after the bounce.
 		if (p.bounce && hit) p.bounce.inverseReach ||= 1 / Math.max(1e-6, p.bounce.breadth * far);
 		// A G1 Area in air, nearer than the surface (V1 excludes its panel).
-		const rect = top || resumed ? null : lights.rectHit(p.origin, p.direction, far, p.neeOrigin);
+		const rect = top ? null : lights.rectHit(p.origin, p.direction, far, p.neeOrigin);
 		// A ray that passes a sheet may still meet the patch it was aimed at behind it.
 		const passing = p.aim !== null && !rect && hit?.mediumInterface.kind === 'thin-sheet';
 		if (p.aim && !passing && !settleAim(ctx, p, rect ? null : hit)) break;
@@ -260,7 +233,6 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 				: face.kind === 'dielectric'
 					? dielectricVertex(ctx, p, hit, face.medium, rng)
 					: opaqueVertex(ctx, p, hit, rng);
-		p.leaveBroad = false;
 		if (!next) break;
 		if (!(p.beta[0] > 0 || p.beta[1] > 0 || p.beta[2] > 0)) break;
 		if (!p.beta.every(Number.isFinite)) {
@@ -283,7 +255,6 @@ export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sample
 		first,
 		bounce: p.bounce,
 		bouncedLight: p.out.map((v, c) => v - p.outBeforeBounce[c]!) as Rgb,
-		left: p.left,
 	};
 }
 

@@ -71,6 +71,8 @@ export type CausticCapacitySync = {
 export type CausticInput = {
 	readonly epoch: Epoch;
 	readonly job: CausticJob;
+	/** The update whose plan is asked for next, so that a helper can start on it. */
+	readonly next?: { readonly key: string; readonly job: CausticJob };
 	/** Synchronized per-Canvas limits and non-caustic usage so worker enforces one joint UMA cap. */
 	readonly capacitySync?: CausticCapacitySync;
 };
@@ -80,6 +82,8 @@ export type CausticOutput = WorkerHeld & { readonly outcome: CausticResidentOutc
 export type CausticAllocateInput = {
 	readonly epoch: Epoch;
 	readonly job: CausticJob;
+	/** Names the update, as `CausticInput.next` does. */
+	readonly key: string;
 	/** Synchronized per-Canvas capacity, as for `CausticInput`. */
 	readonly capacitySync?: CausticCapacitySync;
 };

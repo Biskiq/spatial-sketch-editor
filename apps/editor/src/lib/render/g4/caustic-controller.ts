@@ -93,7 +93,11 @@ export type CausticControllerClient = {
 		job: CausticJob,
 		dependency: string,
 		signal?: AbortSignal,
-		options?: { readonly purpose?: 'first-valid' | 'refinement' | 'settled' },
+		options?: {
+			readonly purpose?: 'first-valid' | 'refinement' | 'settled';
+			/** The update whose plan is asked for next. */
+			readonly next?: { readonly key: string; readonly job: CausticJob };
+		},
 	): Promise<CausticOutcome | CausticResidentOutcome>;
 	/** WS6 validation-pilot allocation preflight (absent in legacy mocks). */
 	causticAllocate?(
@@ -315,6 +319,22 @@ function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
 const CAPACITY_REFUSAL =
 	/^(capacity-|budget-|receiver-leaf-budget-exceeded|forward-reservation-refused)/;
 
+const PICTURE_POLL_MS = 50;
+/** A view that has not come to rest by then gets its picture later. */
+const PICTURE_WAIT_MS = 1500;
+
+/** The worker does one thing at a time, so a solve lets the first picture of its light go ahead. */
+async function afterPicture(
+	picturing: () => 'waiting' | 'tracing' | null,
+	stopped: () => boolean,
+): Promise<void> {
+	let waited = 0;
+	do {
+		await new Promise((resolve) => setTimeout(resolve, PICTURE_POLL_MS));
+		if (picturing() === 'waiting') waited += PICTURE_POLL_MS;
+	} while (!stopped() && picturing() !== null && waited < PICTURE_WAIT_MS);
+}
+
 export function createCausticController(options: {
 	readonly client: CausticControllerClient;
 	readonly settled: () => D1Settled | null;
@@ -336,6 +356,8 @@ export function createCausticController(options: {
 	readonly dispersiveReplay?: () => EyeDispersiveReplayInput | null | undefined;
 	/** Optional shared optical capacity ledger for delivery admission accounting. */
 	readonly capacity?: OpticalCapacity;
+	/** Whether a view waits for a picture of the light there is, or is getting one. */
+	readonly picturing?: () => 'waiting' | 'tracing' | null;
 }) {
 	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
@@ -1176,7 +1198,10 @@ export function createCausticController(options: {
 		// estimator: an independent design epoch at 8 × 512 roots per source.
 		// The validation-pilot allocator then derives the canonical plan.
 		void options.client
-			.caustic(firstLightJob, nextKey, controller.signal, { purpose: 'first-valid' })
+			.caustic(firstLightJob, nextKey, controller.signal, {
+				purpose: 'first-valid',
+				next: { key: nextKey, job: { ...job, budget: degradedBudget } },
+			})
 			.then(
 				(outcome) => {
 					if (disposed || controller.signal.aborted || key !== nextKey) {
@@ -1238,7 +1263,11 @@ export function createCausticController(options: {
 								: undefined,
 						);
 						options.invalidate();
-						requestAllocation();
+						if (!options.picturing) requestAllocation();
+						else
+							void afterPicture(options.picturing, () => controller.signal.aborted).then(
+								requestAllocation,
+							);
 						return;
 					}
 					finishRunning(controller);

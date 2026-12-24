@@ -36,7 +36,11 @@ import {
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
 import { createTraceHost } from '../transport/host';
-import { createTileHelpers, type TileWorkerLike } from '../transport/tile-helpers';
+import {
+	createTileHelpers,
+	type TileHelpers,
+	type TileWorkerLike,
+} from '../transport/tile-helpers';
 import {
 	createBoundedWorkerHost,
 	serveBoundedWorkerHost,
@@ -191,6 +195,14 @@ export function createSceneHost(
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
 	});
+	/** The plan that a helper makes of the solve that is to follow first light. */
+	let designing:
+		| ({ readonly key: string; readonly epoch: Epoch } & ReturnType<TileHelpers['beginDesign']>)
+		| null = null;
+	const dropDesign = () => {
+		designing?.end();
+		designing = null;
+	};
 	/** The running G4 caustic update (one at a time; a newer one stops it). */
 	type CausticToken = {
 		id: number;
@@ -390,6 +402,8 @@ export function createSceneHost(
 
 	async function traceProduct(context: BoundedProductContext): Promise<void> {
 		const { epoch, job } = input<TraceInput>(context);
+		// Only an update is followed by a solve, so nobody will ask for its plan any more.
+		if (!job.interim) dropDesign();
 		const id = context.token.id;
 		const stop = () => trace.cancel(id);
 		context.signal.addEventListener('abort', stop, { once: true });
@@ -404,7 +418,7 @@ export function createSceneHost(
 					reason: 'worker-trace-error',
 				}));
 			// The picture is settled: what is kept only to make the next one sooner may go.
-			capacity.trim(OPTICAL_WORKING_TARGET_BYTES);
+			if (!job.interim) capacity.trim(OPTICAL_WORKING_TARGET_BYTES);
 			if (!context.signal.aborted) emit(context, counted({ outcome }), true);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
@@ -517,8 +531,20 @@ export function createSceneHost(
 	 * cancels it between bounded units, and it holds nothing once settled.
 	 */
 	async function causticProduct(context: BoundedProductContext): Promise<void> {
-		const { epoch, job, capacitySync } = input<CausticInput>(context);
+		const { epoch, job, next, capacitySync } = input<CausticInput>(context);
 		syncExternalCapacity(capacitySync);
+		dropDesign();
+		// A design that is still retained may be used again, and only this worker knows it.
+		if (next && tileHelpers && scene.current(epoch) && relightStore.stats().entries === 0)
+			designing = {
+				key: next.key,
+				epoch,
+				...tileHelpers.beginDesign(scene, {
+					epoch,
+					job: next.job,
+					cpuBytes: capacity.limits().cpu,
+				}),
+			};
 		releaseAllContinuations('superseded');
 		const previous = causticRunning;
 		if (previous) {
@@ -709,7 +735,7 @@ export function createSceneHost(
 	 * generation is installed and no continuation is opened.
 	 */
 	async function causticAllocateProduct(context: BoundedProductContext): Promise<void> {
-		const { epoch, job, capacitySync } = input<CausticAllocateInput>(context);
+		const { epoch, job, key, capacitySync } = input<CausticAllocateInput>(context);
 		syncExternalCapacity(capacitySync);
 		releaseAllContinuations('superseded');
 		const id = context.token.id;
@@ -741,15 +767,27 @@ export function createSceneHost(
 				observers.onCausticResidency?.(causticResident);
 				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
 				try {
-					const result = await allocateCausticProductionPlan({
-						scene,
-						d1: diffuse,
-						id,
-						epoch,
-						job,
-						stopped: () => token.stopped || context.signal.aborted,
-						observers: producing,
-					});
+					const planned =
+						designing && designing.key === key && sameEpoch(designing.epoch, epoch)
+							? await Promise.race([
+									designing.result,
+									new Promise<null>((resolve) =>
+										context.signal.addEventListener('abort', () => resolve(null), { once: true }),
+									),
+								])
+							: null;
+					dropDesign();
+					const result =
+						planned ??
+						(await allocateCausticProductionPlan({
+							scene,
+							d1: diffuse,
+							id,
+							epoch,
+							job,
+							stopped: () => token.stopped || context.signal.aborted,
+							observers: producing,
+						}));
 					if (
 						!token.stopped &&
 						!context.signal.aborted &&

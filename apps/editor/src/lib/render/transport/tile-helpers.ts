@@ -13,6 +13,10 @@ import type { GatherBlock } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
 import type { SolveHelp } from '../g4/solve-help';
 import { traceShareParts } from '../g4/trace-share';
+import type {
+	AllocateCausticProductionPlanResult,
+	CausticDesignSetup,
+} from '../g4/ws6-caustic-continuation';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import { yieldCooperative } from '../optics/yield';
@@ -73,6 +77,10 @@ type Helper = {
 	/** The task it is set up for, and what it can do for it. */
 	task: number;
 	readonly skills: Set<TileSkill>;
+	/** The solve that has it, or 0. */
+	held: number;
+	/** Whether a world is on its way to it. */
+	sending: boolean;
 	readonly waiting: Map<number, (block: never) => void>;
 	gone: boolean;
 };
@@ -88,8 +96,12 @@ export function createTileHelpers(options: {
 	const count = options.count ?? HELPERS;
 	let helpers: Helper[] = [];
 	let serial = 0;
-	let running = 0;
-	let onRoom: (() => void) | null = null;
+	type Running = { readonly id: number; readonly onRoom: (() => void) | null };
+	const running: { tile: Running | null; solve: Running | null } = { tile: null, solve: null };
+	const runs = (id: number) => running.tile?.id === id || running.solve?.id === id;
+	const tellRoom = (id: number) => {
+		for (const task of [running.tile, running.solve]) if (task?.id === id) task.onRoom?.();
+	};
 	let idle: ReturnType<typeof setTimeout> | null = null;
 	/** A worker that could not start will not start later either. */
 	let broken = false;
@@ -129,6 +141,8 @@ export function createTileHelpers(options: {
 			solved: null,
 			task: 0,
 			skills: new Set(),
+			held: 0,
+			sending: false,
 			waiting: new Map(),
 			gone: false,
 		};
@@ -142,12 +156,12 @@ export function createTileHelpers(options: {
 				if (helper.task !== data.id) helper.skills.clear();
 				helper.task = data.id;
 				helper.skills.add(data.skill);
-				if (data.id === running) onRoom?.();
+				tellRoom(data.id);
 			} else {
 				const give = helper.waiting.get(data.id);
 				helper.waiting.delete(data.id);
 				give?.(data.block as never);
-				if (helper.task === running) onRoom?.();
+				tellRoom(helper.task);
 			}
 		};
 		register(helper);
@@ -198,18 +212,33 @@ export function createTileHelpers(options: {
 			yield { kind: 'solved', exitance: solved.exitance, powers: solved.powers };
 	}
 
-	async function prepare(id: number, world: TileWorld, last: TileMessage): Promise<void> {
+	async function prepare(
+		kind: 'tile' | 'solve',
+		id: number,
+		most: number,
+		world: TileWorld,
+		last: TileMessage | null,
+	): Promise<void> {
 		if (broken || (world.closure && !world.closure.parts)) return;
-		if (helpers.length < count) {
+		const mine = () => helpers.filter((helper) => helper.held === (kind === 'solve' ? id : 0));
+		const wanted = () => mine().length < most && helpers.length < count;
+		if (wanted()) {
 			let bytes = WORKING_BYTES;
-			for (const message of [...messages(world, null), last]) {
+			for (const message of [...messages(world, null), ...(last ? [last] : [])]) {
 				bytes += plainBytes(message);
 				await yieldCooperative();
-				if (running !== id) return;
+				if (!runs(id)) return;
 			}
-			while (helpers.length < count && open(bytes));
+			while (wanted()) {
+				const helper = open(bytes);
+				if (!helper) break;
+				if (kind === 'solve') helper.held = id;
+			}
 		}
-		for (const helper of [...helpers]) {
+		for (const helper of mine()) {
+			// A solve may have taken it meanwhile.
+			if (helper.gone || helper.held !== (kind === 'solve' ? id : 0)) continue;
+			helper.sending = true;
 			const sent = new Map<string, number>();
 			for (const message of messages(world, helper)) {
 				const bytes = (sent.get(message.kind) ?? 0) + plainBytes(message);
@@ -219,38 +248,57 @@ export function createTileHelpers(options: {
 				helper.worker.postMessage(message);
 				await yieldCooperative();
 				// A helper that got only some of the parts is of no use to anyone.
-				if (running !== id) return drop(helper);
+				if (!runs(id)) return drop(helper);
 				if (helper.gone) break;
 			}
+			helper.sending = false;
 			if (helper.gone) continue;
 			helper.epoch = world.scene.epoch();
 			helper.closure = world.closure?.solution ?? null;
 			helper.caustic = world.caustic;
 			helper.solved = world.solved;
+			if (!last) continue;
 			charge(helper, last.kind, plainBytes(last));
 			if (!helper.gone) helper.worker.postMessage(last);
 		}
 	}
 
-	/** Get helpers ready for a task, in the background. They join in as they become ready. */
-	function start(world: TileWorld, last: (id: number) => TileMessage, room?: () => void) {
+	/**
+	 * Get helpers ready for a task, in the background. They join in as they become ready. A solve
+	 * holds its helpers until it ends, so a tile makes do with the others.
+	 */
+	function start(
+		kind: 'tile' | 'solve',
+		most: number,
+		world: TileWorld,
+		last: ((id: number) => TileMessage) | null,
+		room?: () => void,
+	) {
 		const id = ++serial;
-		running = id;
-		onRoom = room ?? null;
+		running[kind] = { id, onRoom: room ?? null };
 		if (idle !== null) clearTimeout(idle);
 		idle = null;
-		void prepare(id, world, last(id)).catch(() => {
+		if (kind === 'solve')
+			for (const helper of helpers.slice(0, most)) {
+				// What a tile was sending it is not whole, so it is of no use to anyone.
+				if (helper.sending) drop(helper);
+				else helper.held = id;
+			}
+		const prepared = prepare(kind, id, most, world, last && last(id)).catch(() => {
 			broken = true;
 			for (const helper of [...helpers]) drop(helper);
 		});
 		return {
 			ready: (skill: TileSkill) =>
 				helpers.filter((helper) => helper.task === id && helper.skills.has(skill)),
+			held: () => helpers.filter((helper) => helper.held === id),
+			/** Settles once every helper there is has been sent the world. */
+			prepared,
 			end() {
-				if (running !== id) return;
-				running = 0;
-				onRoom = null;
-				idle = setTimeout(release, IDLE_MS);
+				for (const helper of helpers) if (helper.held === id) helper.held = 0;
+				if (!runs(id)) return;
+				running[kind] = null;
+				if (!running.tile && !running.solve) idle = setTimeout(release, IDLE_MS);
 			},
 		};
 	}
@@ -267,7 +315,7 @@ export function createTileHelpers(options: {
 	return {
 		/** Trace a tile. */
 		begin(world: TileWorld, tile: SharedTile) {
-			const task = start(world, (id) => ({ kind: 'tile', id, tile }));
+			const task = start('tile', count, world, (id) => ({ kind: 'tile', id, tile }));
 			return {
 				ready: (): readonly TileHelper[] =>
 					task.ready('tile').map((helper) => ({
@@ -282,7 +330,7 @@ export function createTileHelpers(options: {
 		},
 		beginSolve(scene, setup, onRoom) {
 			const world = { scene, closure: null, caustic: null, solved: null };
-			const task = start(world, (id) => ({ kind: 'solve', id, setup }), onRoom);
+			const task = start('solve', count, world, (id) => ({ kind: 'solve', id, setup }), onRoom);
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
 				gatherers: () =>
@@ -304,14 +352,28 @@ export function createTileHelpers(options: {
 				end: task.end,
 			};
 		},
+		/** Have one helper plan a solve; `null` when it cannot. */
+		beginDesign(scene: OpticalScene, design: CausticDesignSetup) {
+			const world = { scene, closure: null, caustic: null, solved: null };
+			const task = start('solve', 1, world, null);
+			const result = task.prepared.then(() => {
+				const [helper] = task.held();
+				if (!helper) return null;
+				return ask<AllocateCausticProductionPlanResult>(helper, (id) => ({
+					kind: 'design',
+					id,
+					design,
+				}));
+			});
+			return { result, end: task.end };
+		},
 		release,
 		count: () => helpers.length,
 	} satisfies SolveHelp & Record<string, unknown>;
 
 	/** Let go of all helpers and what they hold. */
 	function release(): void {
-		running = 0;
-		onRoom = null;
+		running.tile = running.solve = null;
 		if (idle !== null) clearTimeout(idle);
 		idle = null;
 		for (const helper of [...helpers]) drop(helper);

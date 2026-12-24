@@ -34,6 +34,7 @@ import {
 	type CausticCapacitySync,
 	type CausticGenerationInput,
 	type CausticGenerationOutput,
+	type CausticInput,
 	type CausticMilestoneOutput,
 	type CausticStatusInput,
 	type CausticStatusOutput,
@@ -761,7 +762,10 @@ export function createWorldOpticalQueries(
 		job: CausticJob,
 		dependency: string,
 		signal?: AbortSignal,
-		options?: { readonly purpose?: 'first-valid' | 'refinement' | 'settled' },
+		options?: {
+			readonly purpose?: 'first-valid' | 'refinement' | 'settled';
+			readonly next?: CausticInput['next'];
+		},
 	): Promise<CausticResidentOutcome> => {
 		const purpose = options?.purpose ?? 'settled';
 		return coordinated(
@@ -783,7 +787,10 @@ export function createWorldOpticalQueries(
 					purpose,
 					combined,
 					undefined,
-					capacitySync ? { capacitySync } : undefined,
+					{
+						...(capacitySync ? { capacitySync } : {}),
+						...(options?.next ? { next: options.next } : {}),
+					},
 				);
 				if (outcome.status === 'published') {
 					commitCausticCommittedBytes(outcome.generation.residentBytes);
@@ -829,6 +836,7 @@ export function createWorldOpticalQueries(
 						{
 							epoch: expected,
 							job,
+							key: dependency,
 							...(capacitySync ? { capacitySync } : {}),
 						},
 						combined,

@@ -236,6 +236,7 @@ function controllerHarness(options: {
 	readonly withAllocate?: boolean;
 	readonly allocationReply?: () => Ws6AllocationReply | null;
 	readonly sustainedLatencyBreach?: () => boolean;
+	readonly picturing?: () => 'waiting' | 'tracing' | null;
 	readonly onMilestone?: (
 		request: Ws6MilestoneRequest,
 		plan: Ws6ProductionPlan,
@@ -262,7 +263,11 @@ function controllerHarness(options: {
 		reflectance: [[mirrorMat.uuid, { rho: [0, 0, 0], labels: [] }]],
 		labels: [],
 	};
-	const causticCalls: { readonly job: CausticJob; readonly purpose?: string }[] = [];
+	const causticCalls: {
+		readonly job: CausticJob;
+		readonly purpose?: string;
+		readonly next?: { readonly key: string; readonly job: CausticJob };
+	}[] = [];
 	const allocateCalls: { readonly job: CausticJob }[] = [];
 	const milestoneCalls: {
 		readonly job: CausticJob;
@@ -277,7 +282,7 @@ function controllerHarness(options: {
 		dependencyKey: () => 'dep-1',
 		residencyKey: () => 'realm:1:snap:1',
 		caustic: async (job, _dependency, _signal, callOptions) => {
-			causticCalls.push({ job, purpose: callOptions?.purpose });
+			causticCalls.push({ job, purpose: callOptions?.purpose, next: callOptions?.next });
 			return residentPublished(EPOCH, ['ws6-launch-guide']);
 		},
 		...(options.withAllocate === false
@@ -346,6 +351,7 @@ function controllerHarness(options: {
 		...(options.sustainedLatencyBreach
 			? { sustainedLatencyBreach: options.sustainedLatencyBreach }
 			: {}),
+		...(options.picturing ? { picturing: options.picturing } : {}),
 	});
 	controller.observe((event) => events.push(event));
 	return {
@@ -428,6 +434,28 @@ describe('WS6 controller single-continuation protocol', () => {
 		} finally {
 			harness.controller.dispose();
 		}
+	});
+
+	it('plans the solve once the view has its first picture, and does not wait for one that never rests', async () => {
+		let picturing: 'waiting' | 'tracing' | null = 'waiting';
+		const h = controllerHarness({ picturing: () => picturing });
+		h.controller.read();
+		await until(() => h.causticCalls.length === 1);
+		const [first] = h.causticCalls;
+		expect(first!.next?.job.designEpochTag).toBeUndefined();
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		picturing = 'tracing';
+		await new Promise((resolve) => setTimeout(resolve, 1800));
+		expect(h.allocateCalls).toHaveLength(0);
+		picturing = null;
+		await until(() => h.allocateCalls.length === 1, 500);
+		expect(first!.next?.job).toEqual(h.allocateCalls[0]!.job);
+		h.controller.dispose();
+
+		const restless = controllerHarness({ picturing: () => 'waiting' });
+		restless.controller.read();
+		await until(() => restless.allocateCalls.length === 1, 3000);
+		restless.controller.dispose();
 	});
 
 	it('keeps one scene identity when milestones refine the first light cells', async () => {

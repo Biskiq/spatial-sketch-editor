@@ -305,6 +305,8 @@ export function createG3Stage(options: G3StageOptions) {
 		live: boolean;
 	} | null = null;
 	let activeCaustic: CausticAnyPublication | null = null;
+	/** Whether the view is to get a quick picture as soon as it has come to rest. */
+	let awaitsPicture = false;
 	/** The scene that the caustic light was solved for. */
 	let causticScene = '';
 	let lastKey = '';
@@ -573,6 +575,9 @@ export function createG3Stage(options: G3StageOptions) {
 
 	return {
 		overlay,
+		/** Whether the view waits for its quick picture during an update, or is getting it. */
+		picturing: (): 'waiting' | 'tracing' | null =>
+			job?.interim ? 'tracing' : awaitsPicture ? 'waiting' : null,
 		/**
 		 * Called once per World frame before the draw. Hides a stale tile, aborts
 		 * a stale or paused job, enforces refused-solid fallbacks, and schedules a
@@ -662,6 +667,7 @@ export function createG3Stage(options: G3StageOptions) {
 				// caustic update a view gets one quick picture, which stays until the update ends.
 				const updating = options.caustic?.updating?.() ?? false;
 				if (job && (job.interim !== updating || !valid(job))) abort();
+				awaitsPicture = false;
 				if (!settled || !shading || job) return;
 				if (updating && (!activeCaustic || shown)) return;
 				if (shown && !shown.interim && valid(shown)) return;
@@ -671,6 +677,7 @@ export function createG3Stage(options: G3StageOptions) {
 					(updating ? '#interim' : '');
 				if (inputs === endedFor) return;
 				const wait = REST_MS - (performance.now() - lastChange);
+				awaitsPicture = updating;
 				if (wait > 0) {
 					if (restTimer === null)
 						restTimer = setTimeout(() => {

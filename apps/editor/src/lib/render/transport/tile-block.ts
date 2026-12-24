@@ -7,14 +7,7 @@
  */
 import type { SolvedCaustic } from '../g4/caustic-closure';
 import { composeCausticSample } from '../g4/composition-policy';
-import {
-	BOUNCE_LEFT,
-	bouncedLight,
-	traceEyePathSample,
-	type EyePathSample,
-	type EyeTransportInput,
-} from '../g4/eye-transport';
-import type { Rgb } from '../diffuse/types';
+import { bouncedLight, traceEyePathSample, type EyeTransportInput } from '../g4/eye-transport';
 import type { SurfaceShading } from '../optics/types';
 import {
 	createBounceFilter,
@@ -22,7 +15,6 @@ import {
 	type BounceLayers,
 	type EyeBounce,
 } from './bounce-filter';
-import { bounceOf, gatherBounce, joinGathered, LOBES, type GatherRays } from './bounce-gather';
 import { newStats, type StackEntry, type TraceContext, type TraceStats } from './context';
 import { createGuideImages } from './guide-images';
 import { tracePathSample } from './path';
@@ -32,11 +24,6 @@ import { primaryRay, type TraceView } from './view-rays';
 
 /** The sampler stream of a pixel's wavelength rotation (no sample index reaches it). */
 const WAVELENGTH_STREAM = 0x7fffffff;
-
-/** Rays that look for the light of a matte or dull surface, for each sample. */
-const GATHER_RAYS: GatherRays = { shared: 2, caustic: 2 };
-const GATHERED = GATHER_RAYS.shared + GATHER_RAYS.caustic;
-const GATHER_SEED = 0x67617468;
 
 /** What the caustic samples of a pixel met, as bits. */
 export const G4_FLAG = {
@@ -48,9 +35,6 @@ export const G4_FLAG = {
 	noD1: 32,
 	closureMiss: 64,
 } as const;
-
-/** Whether a caustic path left its bounce to the gathered rays. */
-const endsAt = (path: EyePathSample) => path.termination.reason === BOUNCE_LEFT;
 
 export type TileBlock = {
 	readonly pixels: Int32Array;
@@ -114,14 +98,6 @@ export function createTileTracer(setup: TileSetup): TileTracer {
 	const stack = [...setup.stack];
 	const samplerOf = createPixelSampler(seed, width, setup.samples);
 	const eyeSamplerOf = caustic && createPixelSampler(caustic.seed, width, setup.samples);
-	// Stored light answers for most rays, so without it full paths do as well. Fog lights every ray.
-	const source = caustic?.source ?? null;
-	const solved = caustic?.solved ?? null;
-	const gathers = Boolean(ctx.closure && ctx.guide) && !ctx.fog.length;
-	const gatherSamplers = {
-		shared: createPixelSampler(seed ^ GATHER_SEED, width, setup.samples * GATHERED),
-		caustic: createPixelSampler(~seed ^ GATHER_SEED, width, setup.samples * GATHERED),
-	};
 	return {
 		*trace(pixels, from, to) {
 			const n = pixels.length;
@@ -156,76 +132,34 @@ export function createTileTracer(setup: TileSetup): TileTracer {
 					let eyeBounce: EyeBounce | null = null;
 					const sample = tracePathSample(
 						ctx,
-						{ origin, direction, stack, stratum: s, rotation, leaveBroad: gathers },
+						{ origin, direction, stack, stratum: s, rotation },
 						rng,
 					);
 					if (!sample.qualified) {
 						invalid[at]! += 1;
 						continue;
 					}
-					const eyePath = {
-						ctx,
-						pixelOwner: `${view.key}:${pixel}`,
-						pathTag: `g4:${pixel}`,
-						rotation: eyeRotation,
-						transient: true,
-						...source,
-						guide: solved?.guide ?? null,
-						closure: solved?.closure ?? null,
-					};
-					const { left } = sample;
-					const gathered =
-						left &&
-						gatherBounce(
-							{
-								ctx,
-								caustic: source &&
-									solved && {
-										guide: solved.guide,
-										closure: solved.closure,
-										resume: (origin, direction, first, resumed, stratum, sampler) =>
-											traceEyePathSample({
-												...eyePath,
-												origin,
-												direction,
-												first,
-												resumed,
-												stratum,
-												sampler,
-												stack,
-											}),
-									},
-							},
-							left,
-							GATHER_RAYS,
-							(ray, kind) => gatherSamplers[kind](pixel, s * GATHERED + ray),
-							s,
-							rotation,
-						);
-					if (gathered && !gathered.ordinaryQualified) {
-						invalid[at]! += 1;
-						continue;
-					}
-					const ordinary = [...sample.radiance] as Rgb;
-					if (gathered)
-						for (const lobe of LOBES)
-							for (let c = 0; c < 3; c++) ordinary[c]! += gathered.ordinary[lobe].light[c]!;
 					if (caustic) {
-						const ownSample = source
+						const eyeSample = caustic.source
 							? traceEyePathSample({
-									...eyePath,
+									ctx,
 									origin,
 									direction,
 									sampler: eyeSamplerOf!(pixel, s),
+									pixelOwner: `${view.key}:${pixel}`,
+									pathTag: `g4:${pixel}`,
 									stratum: s,
+									rotation: eyeRotation,
 									stack,
-									leaveBroad: left !== null,
+									transient: true,
 									...(sample.first ? { first: sample.first } : {}),
+									...caustic.source,
+									guide: caustic.solved?.guide ?? null,
+									closure: caustic.solved?.closure ?? null,
 								})
 							: null;
-						const eyeSample = ownSample && gathered ? joinGathered(ownSample, gathered) : ownSample;
 						const composed = composeCausticSample({
-							ordinary,
+							ordinary: sample.radiance,
 							ordinaryQualified: sample.qualified,
 							eye: eyeSample,
 							d1: ctx.closure ? 'available' : 'missing',
@@ -236,20 +170,12 @@ export function createTileTracer(setup: TileSetup): TileTracer {
 						});
 						eyeBounce = eyeSample?.bounce ?? null;
 						// A refused eye path adds no light, so it has none to share.
-						if (composed.fallback === 'none') {
-							if (ownSample?.bounce && !(gathered && endsAt(ownSample)))
-								causticBounce.add(at, ownSample.bounce, bouncedLight(ownSample));
-							if (left && gathered)
-								for (const lobe of LOBES) {
-									const layer = gathered.caustic[lobe];
-									const shared = bounceOf(left, lobe, layer);
-									if (shared) causticBounce.add(at, shared, layer.light);
-								}
-						}
+						if (eyeSample?.bounce && composed.fallback === 'none')
+							causticBounce.add(at, eyeSample.bounce, bouncedLight(eyeSample));
 						maxAdditiveError = Math.max(maxAdditiveError, composed.additive.maxError);
-						const { retainedQ, explicitU } = composed.channels;
+						const { ordinary, retainedQ, explicitU } = composed.channels;
 						for (let c = 0; c < 3; c++) {
-							causticSum[at * 9 + c]! += composed.channels.ordinary[c]!;
+							causticSum[at * 9 + c]! += ordinary[c]!;
 							causticSum[at * 9 + 3 + c]! += retainedQ[c]!;
 							causticSum[at * 9 + 6 + c]! += explicitU[c]!;
 						}
@@ -266,21 +192,10 @@ export function createTileTracer(setup: TileSetup): TileTracer {
 					}
 					// Pixels owned only for caustic light share among themselves, so that turning it
 					// on leaves the ordinary light of all others as it was.
-					const group = caustic?.only.has(pixel) ? 1 : 0;
-					const own = sample.bounce;
-					const here = left !== null && own?.position === left.hit.position;
-					if (own && !here) bounce.add(at, own, sample.bouncedLight, group);
-					if (left && gathered)
-						for (const lobe of LOBES) {
-							const layer = gathered.ordinary[lobe];
-							const shared = bounceOf(left, lobe, layer);
-							// The sky this surface sees is as broad as its bounce and goes with it.
-							const sky = here && own!.surface.endsWith(`|${lobe}`) ? sample.bouncedLight : null;
-							const light = layer.light.map((v, c) => v + (sky?.[c] ?? 0));
-							if (shared) bounce.add(at, shared, light, group);
-						}
+					if (sample.bounce)
+						bounce.add(at, sample.bounce, sample.bouncedLight, caustic?.only.has(pixel) ? 1 : 0);
 					guides.add(at, sample.bounce ?? eyeBounce);
-					for (let c = 0; c < 3; c++) sum[at * 3 + c]! += ordinary[c]!;
+					for (let c = 0; c < 3; c++) sum[at * 3 + c]! += sample.radiance[c]!;
 					valid[at]! += 1;
 				}
 			}

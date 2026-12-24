@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { CausticReleaseState } from '$lib/render/g4/caustic-producer';
 import type { SolveHelp } from '$lib/render/g4/solve-help';
 import { createWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
-import { openCausticContinuation } from '$lib/render/g4/ws6-caustic-continuation';
+import {
+	allocateCausticProductionPlan,
+	openCausticContinuation,
+} from '$lib/render/g4/ws6-caustic-continuation';
 import { createOpticalCapacity, type OpticalCapacity } from '$lib/render/optics/capacity';
 import { createTileHelpers } from '$lib/render/transport/tile-helpers';
 import { lateWorker } from './late-worker';
@@ -53,6 +56,47 @@ async function solve(help: { helpers?: SolveHelp; capacity?: OpticalCapacity } =
 	expect(released.at(-1)?.storeReleased).toBe(true);
 	return rounds;
 }
+
+describe('the plan of a solve', () => {
+	it('is the same when a helper makes it', async () => {
+		const fixture = await mirrorScene({ twoSources: true });
+		const epoch = fixture.epoch();
+		const job = fixture.causticJob({ rootsPerReplicate: 4096, cellSizeM: 0.5, maxLeaves: 4096 });
+		const here = await allocateCausticProductionPlan({
+			scene: fixture.world.scene,
+			d1: fixture.host,
+			id: 1,
+			epoch,
+			job,
+			stopped: () => false,
+		});
+		const capacity = createOpticalCapacity();
+		const pool = createTileHelpers({
+			capacity,
+			spawn: () =>
+				lateWorker(
+					() => {},
+					() => 0,
+				),
+		});
+		const task = pool.beginDesign(fixture.world.scene, {
+			epoch,
+			job,
+			cpuBytes: capacity.limits().cpu,
+		});
+		const there = await task.result;
+		expect(pool.count()).toBe(1);
+		if (!here.ok || !there?.ok) throw new Error(JSON.stringify([here, there]).slice(0, 500));
+		const untimed = ({ allocation, ...rest }: typeof here) => ({
+			...rest,
+			allocation: { ...allocation, sliceTelemetry: null },
+		});
+		expect(untimed(there)).toEqual(untimed(here));
+		task.end();
+		pool.release();
+		expect(capacity.stats().used.cpu).toBe(0);
+	}, 120_000);
+});
 
 describe('photon blocks', () => {
 	it('give the same light whoever traces them', async () => {

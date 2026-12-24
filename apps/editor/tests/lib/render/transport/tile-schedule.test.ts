@@ -137,6 +137,28 @@ describe('helper workers', () => {
 		expect(capacity.stats().used.cpu).toBe(0);
 	});
 
+	it('stay with a solve while a view is traced beside it', async () => {
+		const { made, spawn } = workers();
+		const helpers = createTileHelpers({ spawn, count: 2 });
+		const { scene } = world();
+		const design = helpers.beginDesign(scene, {} as Parameters<typeof helpers.beginDesign>[1]);
+		const picture = helpers.begin(world(), tile);
+		await vi.waitFor(() => expect(picture.ready()).toHaveLength(1));
+		expect(made).toHaveLength(2);
+		// The solve itself takes both, and gives them back when it ends.
+		design.end();
+		const solve = helpers.beginSolve(scene, {}, () => {});
+		expect(helpers.begin(world(), tile).ready()).toHaveLength(0);
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(helpers.begin(world(), tile).ready()).toHaveLength(0);
+		solve.end();
+		const next = helpers.begin(world(), tile);
+		await vi.waitFor(() => expect(next.ready()).toHaveLength(2));
+		expect(made).toHaveLength(2);
+		helpers.release();
+		expect(await design.result).toBeNull();
+	});
+
 	it('are not started without room, nor again after one failed to start', async () => {
 		const { made, spawn } = workers();
 		const full = createTileHelpers({

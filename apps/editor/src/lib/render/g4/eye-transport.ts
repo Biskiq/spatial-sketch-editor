@@ -154,10 +154,6 @@ export type EyeTransportInput = {
 	readonly daylight?: DaylightReader | null;
 	/** Without it paths go on until roulette ends them. */
 	readonly closure?: CausticClosure | null;
-	/** End a path that leaves the first surface in a broad lobe: the caller gathers that light. */
-	readonly leaveBroad?: boolean;
-	/** The path has left a broad surface with this throughput and has met `first`. */
-	readonly resumed?: Rgb;
 };
 
 export type EyeContributionOwner = 'retained-Q' | 'explicit-U';
@@ -265,9 +261,6 @@ export type EyePathSample = {
 	readonly qualified: boolean;
 	readonly stats: EyeTraceStats;
 };
-
-/** Why a path ended when its first bounce was left to the caller. */
-export const BOUNCE_LEFT = 'broad-bounce-left';
 
 /** The light of a path that reaches the eye through its first broad bounce: Q, then U. */
 export function bouncedLight({
@@ -572,7 +565,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 	const sampler = input.sampler ?? createSampler(1, 0, 0);
 	const band = new Band();
 	const state = {
-		beta: (input.resumed ? [...input.resumed] : [1, 1, 1]) as Rgb,
+		beta: [1, 1, 1] as Rgb,
 		etaScale: 1,
 		origin: input.origin,
 		direction: input.direction,
@@ -639,7 +632,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 	const rouletteDepth = input.rouletteDepth ?? EYE_TRANSPORT_DEFAULT_ROULETTE_DEPTH;
 	const exchangePolicy: ExchangeSheetPolicy = input.exchangePolicy ?? 'stage3a-d1-reject-all';
 	const pathLettersEyeToLight: string[] = [];
-	let bounced = input.resumed !== undefined;
+	let bounced = false;
 	let bounce: EyeBounce | null = null;
 	let aim: Aim | null = null;
 	let termination: EyeTermination | null = null;
@@ -1498,17 +1491,6 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 						inverseReach: 0,
 					};
 				bounced = true;
-			}
-			if (input.leaveBroad && step === 1 && breadth >= BOUNCE_MIN_BREADTH) {
-				pathLettersEyeToLight.push(chosenTerm);
-				termination = {
-					reason: BOUNCE_LEFT,
-					order: step,
-					label: BOUNCE_LEFT,
-					terminalApproximation: false,
-					omittedMassBound: 0,
-				};
-				break;
 			}
 			if (chosenTerm === 'S') {
 				pathLettersEyeToLight.push('S');

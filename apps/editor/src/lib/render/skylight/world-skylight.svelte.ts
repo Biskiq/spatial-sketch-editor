@@ -122,6 +122,7 @@ export function provideSpatialSkylight(
 				).__biskiqCausticDispersiveReplay ?? null
 		: undefined;
 	const settledDiffuse = producer.settledDiffuse;
+	let g3: ReturnType<typeof provideG3Stage> | null = null;
 	const shadingMemo = createTransportShadingMemo();
 	const causticController =
 		optical && !caustic && optical.caustic && optical.dependencyKey
@@ -138,6 +139,7 @@ export function provideSpatialSkylight(
 					progressive: qualificationProgressive ?? true,
 					sustainedLatencyBreach: () => owner.opticalCoordinator?.sustainedLatencyBreach() ?? false,
 					backend: () => owner.backend,
+					picturing: () => g3?.picturing() ?? null,
 					...(qualificationBudget ? { budget: qualificationBudget } : {}),
 					...(qualificationDispersiveReplay
 						? { dispersiveReplay: qualificationDispersiveReplay }
@@ -168,7 +170,7 @@ export function provideSpatialSkylight(
 					updating: () => (telemetry?.causticGate?.() ?? true) && causticController.updating(),
 				}
 			: undefined);
-	const g3 = optical
+	g3 = optical
 		? provideG3Stage(
 				optical,
 				() => {

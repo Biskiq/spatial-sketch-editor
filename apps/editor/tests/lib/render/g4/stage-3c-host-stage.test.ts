@@ -484,13 +484,17 @@ describe('Stage 3c stage binding lifecycle', () => {
 		await h.settle();
 		// Without any caustic light the picture would lack what the update is about to bring.
 		expect(h.jobs).toHaveLength(0);
+		expect(h.stage.picturing()).toBeNull();
 
 		h.setRequest(witnessStageRequest(witness));
 		await h.settle();
 		expect(h.jobs).toHaveLength(1);
 		expect(h.jobs[0]!.job).toMatchObject({ passes: [1], interim: true });
+		expect(h.stage.picturing()).toBe('tracing');
 		await h.deliver();
 		expect(visible()).toBe(true);
+		h.stage.frame();
+		expect(h.stage.picturing()).toBeNull();
 
 		// Finer light replaces the light, not the picture, and asks for no other one yet.
 		h.setRequest(witnessStageRequest(witness, finer));

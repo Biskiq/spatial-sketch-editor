@@ -399,6 +399,30 @@ export async function openCausticContinuation(
 	throw new Error('unexpected-continuation-result');
 }
 
+/** What a helper needs to plan a solve on its own copy of the scene. */
+export type CausticDesignSetup = {
+	readonly epoch: Epoch;
+	readonly job: CausticJob;
+	/** Memory that the plan may count on. */
+	readonly cpuBytes: number;
+};
+
+/** Plan a solve; the same scene and job give the same plan wherever it is made. */
+export const designCausticProduction = (
+	scene: OpticalScene,
+	{ epoch, job, cpuBytes }: CausticDesignSetup,
+	stopped: () => boolean,
+): Promise<AllocateCausticProductionPlanResult> =>
+	allocateCausticProductionPlan({
+		scene,
+		d1: NO_D1,
+		id: 0,
+		epoch,
+		job,
+		stopped,
+		observers: { capacity: createOpticalCapacity({ cpu: cpuBytes, gpu: 0 }) },
+	});
+
 const NO_D1: CausticD1Host = {
 	busy: () => false,
 	closure: () => null,
