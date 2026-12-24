@@ -223,6 +223,13 @@ export class SpectralLanes {
 		this.#weights = new Array<number>(laneCount).fill(1);
 	}
 
+	clone(): SpectralLanes {
+		const copy = new SpectralLanes(this.laneCount, (this.#heroNode + 0.5) / WAVELENGTH_NODES);
+		copy.#node = this.#node;
+		copy.#weights = [...this.#weights];
+		return copy;
+	}
+
 	/** The wavelength of a path that carries only one. */
 	get heroNm(): number {
 		return nodeWavelength(this.#heroNode);

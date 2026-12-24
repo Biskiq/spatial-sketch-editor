@@ -44,6 +44,7 @@ import {
 	type RootHistoryInput,
 } from './incident-history';
 import { advancePrefixFlags, prefixAllowsIncidentDeposit } from './path';
+import { reflectsBroadly } from './reflected-gather';
 import type { SpectralLanes } from './wavelength-lanes';
 
 export const curWalkPower = (ws: ForwardWalkState): number => {
@@ -389,7 +390,8 @@ export function handleOpaqueWalkHit(
 		return false;
 	}
 
-	const gathered = ws.gathering === 'gathered';
+	const crossedSheet = ws.gathering === 'gathered';
+	const gathered = crossedSheet || ws.gathering === 'reflected';
 	const canDeposit = prefixAllowsIncidentDeposit(ws.flags) && !gathered;
 	ws.gathering = 'off';
 	let depositedHere = false;
@@ -428,6 +430,8 @@ export function handleOpaqueWalkHit(
 			ws.direction = specRes.outgoingDirection;
 			ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
 			ws.lastPath = hit.instancePath;
+			if (crossedSheet && ws.ctx.gathersReflected && reflectsBroadly(shading))
+				ws.gathering = 'reflected';
 			pushChildWalkNode(ws, 'specular', 'density');
 			return applyContinuationRoulette(ws, step, lane, physicalDepth);
 		}
@@ -506,7 +510,7 @@ export function handleNonOpaqueWalkHit(
 				rough && ws.gathering === 'clear' && ws.ctx.gatheredSheets!.includes(hit.instancePath)
 					? 'gathered'
 					: 'off';
-		else if (ws.gathering === 'gathered') ws.gathering = 'off';
+		else if (ws.gathering !== 'clear') ws.gathering = 'off';
 		if (res.fallbackConstant) ws.labels.add('sheet-constant-fallback');
 		scaleThroughputAndPower(ws, res.weight, luminance(res.weight));
 		ws.absorbedPower += pBefore * sheetAlb.absorbed;

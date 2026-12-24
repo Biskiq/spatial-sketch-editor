@@ -202,6 +202,7 @@ import {
 } from './gathered-light';
 import type { FieldDaylight } from './received-daylight';
 import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
+import { reflectedSourcesOf } from './reflected-gather';
 import { hashString128 } from './measure-stage';
 import { relightUReceiverStore } from './u-receiver';
 
@@ -1404,9 +1405,15 @@ async function runProductionSession(
 		);
 		const gatheredSources = gatherSheets ? admitted.filter(isGatheredSource) : [];
 		const gatheredSheetPaths = gatherSheets ? [...gatherSheets.byPath.keys()].sort() : [];
+		const reflectedSources = reflectedSourcesOf(gatheredSources, shading.values());
 		/** What the photons of a source leave to the receivers. */
 		const gatheredSheetsOf = (source: ForwardTransportContext['source']) =>
-			gatherSheets && isGatheredSource(source) ? { gatheredSheets: gatheredSheetPaths } : {};
+			gatherSheets && isGatheredSource(source)
+				? {
+						gatheredSheets: gatheredSheetPaths,
+						...(reflectedSources.has(source.sourceId) ? { gathersReflected: true } : {}),
+					}
+				: {};
 		if (timelineLease && sharedCapacity) {
 			const exactStoreBytes = relightMode
 				? 0
@@ -2314,6 +2321,7 @@ async function runProductionSession(
 					sources: gatheredSources,
 					seed: Number.parseInt(hashString128(`g4-gather/v1:${designEpoch}`).slice(0, 8), 16),
 					shadingByMaterialId,
+					reflected: { sourceIds: reflectedSources, shading },
 					...(collector ? { onSample: (deposit) => collector.collectGathered(deposit) } : {}),
 				});
 				labels.add('receiver-gathered-daylight');

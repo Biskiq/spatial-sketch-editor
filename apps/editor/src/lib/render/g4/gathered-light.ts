@@ -20,8 +20,10 @@ import {
 	type GatherWork,
 	type DistantSource,
 	type GatheredSource,
+	pointOn,
 	type ReceiverGatherContext,
 } from './receiver-gather';
+import { gatherReflected, litPointsSteps, type ReflectedGatherContext } from './reflected-gather';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { projectSpectralBundle } from './wavelength-lanes';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
@@ -30,6 +32,9 @@ import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contrac
 export const GATHER_BATCHES = 8;
 /** Samples between two pauses, about 3 ms. */
 const SAMPLE_STEP = 32;
+/** Photons traced to lit surfaces for each batch, and the most bytes one takes. */
+const LIT_PHOTONS = 4096;
+const LIT_PHOTON_BYTES = 640;
 
 export type GatheredField = {
 	readonly source: GatheredSource;
@@ -37,6 +42,11 @@ export type GatheredField = {
 	readonly samplesPerCell: number;
 	/** Mean basis irradiance, three values per cell. */
 	readonly density: Float64Array;
+	/**
+	 * The part of `density` that came straight from a sheet, where eye paths sample it for
+	 * themselves. Null where the cells keep it all.
+	 */
+	readonly direct: Float64Array | null;
 	/**
 	 * Mean radiance that light has cells show along their normal, three values per cell. Only for
 	 * a source that eye paths sample themselves.
@@ -63,7 +73,8 @@ export type GatheredLight = {
 
 /** Bytes held for `sources` gathered sources on `cells` cells. */
 export const gatheredLightBytes = (cells: number, sources: number): number =>
-	sources * (cells * 6 + GATHER_BATCHES * 3) * 8;
+	sources * (cells * 9 + GATHER_BATCHES * 3) * 8 +
+	(sources > 0 ? LIT_PHOTONS * LIT_PHOTON_BYTES : 0);
 
 /**
  * Whether eye paths sample this source at the points they see. A sun patch has an edge much
@@ -83,6 +94,11 @@ export function createGatheredLight(input: {
 	/** Names the random streams of this run; runs with different seeds are independent. */
 	readonly seed: number;
 	readonly shadingByMaterialId: ReadonlyMap<string, SurfaceShading>;
+	/** Sources whose light is also gathered after one broad reflection, and what reflects it. */
+	readonly reflected?: {
+		readonly sourceIds: ReadonlySet<string>;
+		readonly shading: ReflectedGatherContext['shading'];
+	};
 	/** Told every sample of light that stays with the cells. */
 	readonly onSample?: (deposit: GatheredDeposit) => void;
 }): GatheredLight {
@@ -99,6 +115,9 @@ export function createGatheredLight(input: {
 				index,
 				sums: new Float64Array(leaves.length * 3),
 				shown: isSampledWhereSeen(source) ? new Float64Array(leaves.length * 3) : null,
+				reflected: input.reflected?.sourceIds.has(source.sourceId)
+					? new Float64Array(leaves.length * 3)
+					: null,
 				/** Light on all cells, summed over the samples of each batch. */
 				batchFlux: new Float64Array(GATHER_BATCHES * 3),
 				batchSamples: new Uint32Array(GATHER_BATCHES),
@@ -107,6 +126,11 @@ export function createGatheredLight(input: {
 		]),
 	);
 	const work = newGatherWork();
+	const reflectedCtx = { ...input.ctx, shading: input.reflected?.shading ?? new Map() };
+	const cellOf = (leaf: (typeof leaves)[number]) => {
+		const binding = bindingByPatch.get(leafPatchKeyOf(input.leafPatchKeys, leaf) ?? '');
+		return binding ? { binding, cell: prepareGatherCell(leaf, binding) } : null;
+	};
 	return {
 		cellIds,
 		sourceIds: Object.freeze([...held.keys()]),
@@ -119,9 +143,9 @@ export function createGatheredLight(input: {
 			let sinceYield = SAMPLE_STEP;
 			for (let i = 0; i < leaves.length; i++) {
 				const leaf = leaves[i]!;
-				const binding = bindingByPatch.get(leafPatchKeyOf(input.leafPatchKeys, leaf) ?? '');
-				if (!binding) continue;
-				const cell = prepareGatherCell(leaf, binding);
+				const prepared = cellOf(leaf);
+				if (!prepared) continue;
+				const { binding, cell } = prepared;
 				const shading = input.shadingByMaterialId.get(binding.material);
 				const response = shown && shading ? matteResponseOf(shading) : null;
 				const [t, u] = tangentFrame(cell.normal);
@@ -165,12 +189,63 @@ export function createGatheredLight(input: {
 					sinceYield += Math.max(samples, (work.queries - queries) / 2);
 				}
 			}
+			for (let b = 0; entry.reflected && b < batches; b++) {
+				if (source.kind !== 'distant') break;
+				const { reflected } = entry;
+				const stream = entry.index * GATHER_BATCHES + b;
+				const lit = yield* litPointsSteps(
+					reflectedCtx,
+					input.sheets,
+					source,
+					LIT_PHOTONS,
+					gatherStream(input.seed, -1, stream, visit),
+					work,
+				);
+				let from = work.queries;
+				for (let i = 0; i < leaves.length; i++) {
+					// A cell takes four ray queries, or a few dozen when it looks into the sun patch.
+					if (work.queries - from >= 2 * SAMPLE_STEP || i % 64 === 0) {
+						from = work.queries;
+						yield undefined;
+					}
+					const leaf = leaves[i]!;
+					const cell = cellOf(leaf)?.cell;
+					if (!cell || cell.cumulativeArea.length === 0) continue;
+					const random = gatherStream(input.seed, i, stream, -1 - visit);
+					for (let k = 0; k < samples; k++)
+						gatherReflected(
+							reflectedCtx,
+							input.sheets,
+							source,
+							lit,
+							pointOn(cell, random(), random(), random()),
+							cell.areaRatio,
+							random,
+							work,
+							(light, incomingDirection) => {
+								const payload = light.payload(DEFAULT_SPECTRAL_BASIS.basisId, SPECTRAL_MEASURE_TAG);
+								const basis = projectSpectralBundle(payload);
+								for (let c = 0; c < 3; c++) {
+									reflected[i * 3 + c]! += basis[c]!;
+									batchFlux[b * 3 + c]! += basis[c]! * leaf.coveredAreaM2;
+								}
+								input.onSample?.({
+									leafId: leaf.cellId,
+									sourceId,
+									payload,
+									incomingDirection,
+									shadingNormal: cell.normal,
+								});
+							},
+						);
+				}
+			}
 			for (let b = 0; b < batches; b++) batchSamples[b]! += samples;
 		},
 		read(sourceId) {
 			const entry = held.get(sourceId);
 			if (!entry) return null;
-			const { sums, shown, batchFlux, batchSamples } = entry;
+			const { sums, shown, reflected, batchFlux, batchSamples } = entry;
 			const samplesPerCell = batchSamples.reduce((sum, n) => sum + n, 0);
 			if (samplesPerCell === 0) return null;
 			const batches = batchSamples.filter((n) => n > 0).length;
@@ -192,7 +267,8 @@ export function createGatheredLight(input: {
 			return {
 				source: entry.source,
 				samplesPerCell,
-				density: sums.map((v) => v / samplesPerCell),
+				density: sums.map((v, i) => (v + (reflected?.[i] ?? 0)) / samplesPerCell),
+				direct: shown && sums.map((v) => v / samplesPerCell),
 				shown: shown?.map((v) => v / samplesPerCell) ?? null,
 				flux,
 				covariance,

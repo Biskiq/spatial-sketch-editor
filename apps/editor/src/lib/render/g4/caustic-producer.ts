@@ -1321,8 +1321,9 @@ export function* ws6ReconstructedFieldSteps(
 			for (let i = 0; i < cellCount; i++) values[i * dimension + channel] = lane.values[i]!;
 		}
 		const received = input.gathered?.get(sourceId);
-		if (received?.shown && isSampledWhereSeen(received.source)) {
-			// The operator is linear, so this is the gathered light's share of `values`.
+		if (received?.shown && received.direct && isSampledWhereSeen(received.source)) {
+			// The operator is linear, so this is the share of `values` that eye paths sample.
+			const { direct } = received;
 			const irradiance = new Float64Array(cellCount * dimension);
 			for (let channel = 0; channel < dimension; channel++) {
 				yield;
@@ -1330,9 +1331,7 @@ export function* ws6ReconstructedFieldSteps(
 					laneId: `${sourceId}:gathered:c${channel}`,
 					extensiveSums: cellIds.map(
 						(id, i) =>
-							received.density[i * dimension + channel]! *
-							leafById.get(id)!.coveredAreaM2 *
-							committedRoots,
+							direct[i * dimension + channel]! * leafById.get(id)!.coveredAreaM2 * committedRoots,
 					),
 					committedRoots,
 					nonnegative: raw.channelSignedness[channel] !== true,

@@ -92,7 +92,7 @@ export function* gatherSheetsSteps(
 }
 
 /** Fog and area lights between two points, as light travelling from `b` to `a` meets them. */
-function airTransmission(
+export function airTransmission(
 	ctx: ReceiverGatherContext,
 	a: Vec3,
 	direction: Vec3,
@@ -109,7 +109,7 @@ function airTransmission(
 /** Light arriving along the returned direction, per unit area across it. */
 type SourceSample = { readonly direction: Vec3; readonly value: Rgb };
 
-function sampleDistant(
+export function sampleDistant(
 	source: DistantSource,
 	at: Vec3,
 	u1: number,
@@ -217,9 +217,9 @@ function sampleHalo(source: SkySource, u0: number, u1: number, u2: number): Sour
 }
 
 /** Transmission of the way from a surface to its source: only smooth sheets let light through. */
-function sourceVisibility(
+export function sourceVisibility(
 	ctx: ReceiverGatherContext,
-	hit: OpticalHit,
+	hit: Pick<OpticalHit, 'position' | 'normal' | 'positionError'>,
 	direction: Vec3,
 	random: () => number,
 	work: GatherWork,
@@ -283,6 +283,8 @@ function seenSheet(
 }
 
 export type GatherDeposit = (light: SpectralLanes, direction: Vec3) => void;
+/** What light from `direction`, leaving a sheet at cosine `exit`, is worth; null to drop it. */
+export type GatherWeigh = (direction: Vec3, exit: number) => Rgb | null;
 
 /**
  * One sample of the light of a distant source, or of the halo of the sky, behind one group of
@@ -299,6 +301,7 @@ function gatherFromSource(
 	random: () => number,
 	work: GatherWork,
 	deposit: GatherDeposit,
+	weigh?: GatherWeigh,
 ): void {
 	const s =
 		source.kind === 'sky'
@@ -317,6 +320,8 @@ function gatherFromSource(
 	const exit = dot(direction, n);
 	if (!(cos > 0) || Math.abs(exit) < 1e-9) return;
 	if (!group.some((sheet) => crosses(sheet, point.position, direction, exit))) return;
+	const worth = weigh?.(direction, exit);
+	if (worth === null) return;
 	const seen = seenSheet(ctx, point, direction, group, work);
 	if (!seen) return;
 	const through = sourceVisibility(ctx, seen.hit, s.direction, random, work);
@@ -331,6 +336,7 @@ function gatherFromSource(
 	light.scale(through);
 	light.scale(s.value);
 	light.scale([k, k, k]);
+	if (worth) light.scale(worth);
 	if (light.mean > 0) deposit(light, direction);
 }
 
@@ -449,6 +455,7 @@ export function gatherAtPoint(
 	random: () => number,
 	work: GatherWork,
 	deposit: GatherDeposit,
+	weigh?: GatherWeigh,
 ): void {
 	const towards = source.cone.direction;
 	for (const group of sheets.groups) {
@@ -460,10 +467,20 @@ export function gatherAtPoint(
 		const draws = aimed ? AIMED_DRAWS : 1;
 		const share = 1 / draws;
 		for (let draw = 0; draw < draws; draw++)
-			gatherFromSource(ctx, source, point, group, lanes, random, work, (light, direction) => {
-				light.scale([share, share, share]);
-				deposit(light, direction);
-			});
+			gatherFromSource(
+				ctx,
+				source,
+				point,
+				group,
+				lanes,
+				random,
+				work,
+				(light, direction) => {
+					light.scale([share, share, share]);
+					deposit(light, direction);
+				},
+				weigh,
+			);
 	}
 }
 
@@ -545,7 +562,7 @@ export function prepareGatherCell(
 	};
 }
 
-function pointOn(cell: GatherCell, u0: number, u1: number, u2: number): GatherPoint {
+export function pointOn(cell: GatherCell, u0: number, u1: number, u2: number): GatherPoint {
 	const { cumulativeArea: areas, corners } = cell;
 	const target = u0 * areas[areas.length - 1]!;
 	let i = 0;
