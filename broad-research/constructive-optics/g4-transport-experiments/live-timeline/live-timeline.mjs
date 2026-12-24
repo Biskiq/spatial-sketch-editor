@@ -10,6 +10,7 @@
 // PROFILE=1 samples every worker's stack, so `timeline-blocks.py` can say what each stretch was spent on.
 // REFERENCE=1 traces every pixel 256 times from a pose 10 µm away: the same picture from other random numbers.
 // FRAMES=1 draws something every frame and says how far apart the frames of each step were.
+// LOAD='{"variant":"hall"}' POSE=hall CAMERA=hallLower shows the Grand Hall instead of the gallery.
 // TRACER=cpu has the CPU trace every view.
 // TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
@@ -17,7 +18,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', TRACER, TASKS } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS } = process.env;
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
 const dir = `${OUT}/${tag}`;
@@ -167,11 +168,12 @@ try {
 		if (name === 'cold') {
 			await page.evaluate((options) => {
 				window.g4Exhibition.setTurn('stage');
+				window.world = options;
 				return window.g4Exhibition.load({ revisionId: 'g4-stage-6b-1', preview: false, ...options });
 			}, JSON.parse(process.env.LOAD ?? '{}'));
 			await pose(POSE);
 		} else if (name === 'preview' || name === 'stage') await page.evaluate((t) => window.g4Exhibition.setTurn(t), which);
-		else if (name === 'camera') await pose('west');
+		else if (name === 'camera') await pose(CAMERA);
 		else if (name === 'cpu' || name === 'gpu')
 			// The same world and view (10 µm away) from the other tracer.
 			await page.evaluate((tracer) => {
@@ -181,19 +183,21 @@ try {
 				window.g4Exhibition.setPose({ ...pose, eye: [x + 1e-5, y, z] });
 			}, name);
 		else if (name === 'relight')
-			await page.evaluate((lampGain) => window.g4Exhibition.load({ revisionId: 'g4-stage-6b-4', lampGain, preview: false, edit: true }), Number(process.env.LAMP ?? 0.5));
+			await page.evaluate((lampGain) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-4', lampGain, preview: false, edit: true }), Number(process.env.LAMP ?? 0.5));
 		else if (name === 'sky')
-			await page.evaluate(() => window.g4Exhibition.load({ revisionId: 'g4-stage-6b-7', skyGain: 1.5, preview: false, edit: true }));
+			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-7', skyGain: 1.5, preview: false, edit: true }));
 		else if (name === 'hour')
-			await page.evaluate((hour) => window.g4Exhibition.load({ revisionId: 'g4-stage-6b-5', localHour: hour, preview: false, edit: true }), Number(process.env.HOUR ?? 11));
+			await page.evaluate((hour) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-5', localHour: hour, preview: false, edit: true }), Number(process.env.HOUR ?? 11));
 		else if (name === 'replace')
-			await page.evaluate(() => window.g4Exhibition.load({ revisionId: 'g4-stage-6b-6', skyGain: 1.5, preview: false }));
+			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-6', skyGain: 1.5, preview: false }));
 		else throw new Error(`Unknown step ${name}.`);
 		const clocks = { name, from };
 		// A picture of earlier light stays on the screen when an update ends, so a new one must come.
 		let early = before?.published ?? 0;
 		if (name === 'cold' || name === 'preview' || name === 'stage') early = 0;
 		let seen = '';
+		/** When it last had something to wait for. */
+		let idle = at();
 		// A view that was not unmounted still shows its old picture: wait until that has gone.
 		let fresh = name === 'cold' || name === 'preview' || name === 'stage';
 		for (;;) {
@@ -223,7 +227,10 @@ try {
 					if (SETTLE === '0' && clocks.lit !== undefined) break;
 				}
 			}
-			if (at() - from > +LIMIT) {
+			const refused = seen && /withheld|failed/.test(seen) && !JSON.parse(seen).running;
+			if (!refused) idle = at();
+			if (at() - from > +LIMIT || at() - idle > 8) {
+				if (refused) clocks.refused = JSON.parse(seen).reason;
 				clocks.limit = true;
 				break;
 			}

@@ -37,6 +37,7 @@ import {
 	issue,
 	type ValidationIssue,
 } from './contract';
+import { createChartBoxIndex } from './chart-box-index';
 import { chartKeyOfLeaf } from './domain-validation';
 import {
 	clipPolygonByConvex,
@@ -233,10 +234,21 @@ type ChartPlaneGroup = {
 	readonly normal: Vec3;
 	readonly planeOffset: number;
 	readonly chartId: string;
+	/** Of each draw range on this plane, its chart; and the boxes that lie in each chart. */
+	readonly chartOfRange: Map<number, number>;
+	readonly charts: ReceiverBounds[][];
 };
 
 const V1_PLANAR_COS = Math.cos((0.5 * Math.PI) / 180);
 const V1_PLANE_TOLERANCE = 1e-5;
+
+function onPlane(group: ChartPlaneGroup, piece: PatchGeometry): boolean {
+	return (
+		dot(group.normal, normalize(piece.normal)) >= V1_PLANAR_COS &&
+		Math.abs(dot(group.normal, piece.centroid) - group.planeOffset) <=
+			V1_PLANE_TOLERANCE * Math.max(1, Math.sqrt(piece.area))
+	);
+}
 
 /**
  * Build a deterministic plane frame shared by every coplanar patch on one
@@ -253,13 +265,7 @@ function chartPlaneGroup(
 ): ChartPlaneGroup {
 	const normal = normalize(piece.normal);
 	const planeOffset = dot(normal, piece.centroid);
-	const planeScale = Math.max(1, Math.sqrt(piece.area));
-	const match = groups.find(
-		(group) =>
-			dot(group.normal, normal) >= V1_PLANAR_COS &&
-			Math.abs(dot(group.normal, piece.centroid) - group.planeOffset) <=
-				V1_PLANE_TOLERANCE * planeScale,
-	);
+	const match = groups.find((group) => onPlane(group, piece));
 	if (match) return match;
 	const reference: Vec3 = Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
 	let uAxis = normalize(cross(normal, reference));
@@ -271,9 +277,69 @@ function chartPlaneGroup(
 		normal,
 		planeOffset,
 		chartId: `v1-chart:${path}:${sideName}:p${parity}:g${groups.length}`,
+		chartOfRange: new Map(),
+		charts: [],
 	};
 	groups.push(group);
 	return group;
+}
+
+/**
+ * The chart of a patch on its plane. Cells are found by their boxes, so no two may overlap in a
+ * chart. Patches of one draw range share a grid and never do. Two ranges that meet on a slant, such
+ * as the floors of two rooms, can: the later one then gets a chart of its own.
+ */
+function chartOfPatch(
+	group: ChartPlaneGroup,
+	patch: PatchGeometry,
+	patches: readonly PatchGeometry[],
+	ranges: number,
+): string {
+	if (ranges === 1) return group.chartId;
+	let at = group.chartOfRange.get(patch.range);
+	if (at === undefined) {
+		const boxes: ReceiverBounds[] = [];
+		for (const other of patches)
+			if (other.range === patch.range && other.side === patch.side && onPlane(group, other))
+				boxes.push(projectedBounds(other, group.frame));
+		at = group.charts.findIndex((held) => !anyOverlap(held, boxes));
+		if (at < 0) at = group.charts.push([]) - 1;
+		for (const box of boxes) group.charts[at]!.push(box);
+		group.chartOfRange.set(patch.range, at);
+	}
+	return at === 0 ? group.chartId : `${group.chartId}:r${at}`;
+}
+
+function projectedBounds({ triangles }: PatchGeometry, frame: ChartFrame): ReceiverBounds {
+	let [uMin, uMax, vMin, vMax] = [Infinity, -Infinity, Infinity, -Infinity];
+	for (let i = 0; i + 2 < triangles.length; i += 3) {
+		const [u, v] = projectPoint(frame, [triangles[i]!, triangles[i + 1]!, triangles[i + 2]!]);
+		uMin = Math.min(uMin, u);
+		uMax = Math.max(uMax, u);
+		vMin = Math.min(vMin, v);
+		vMax = Math.max(vMax, v);
+	}
+	return { uMin, uMax, vMin, vMax };
+}
+
+/** Whether a box of `a` and one of `b` share area. Boxes that only touch do not. */
+function anyOverlap(a: readonly ReceiverBounds[], b: readonly ReceiverBounds[]): boolean {
+	if (a.length === 0 || b.length === 0) return false;
+	const boxOf = ({ uMin, uMax, vMin, vMax }: ReceiverBounds) => ({
+		minU: uMin,
+		maxU: uMax,
+		minV: vMin,
+		maxV: vMax,
+	});
+	const index = createChartBoxIndex(a.map(boxOf));
+	return b.some((box) =>
+		index.query(boxOf(box)).some((i) => {
+			const held = a[i]!;
+			return (
+				held.uMin < box.uMax && box.uMin < held.uMax && held.vMin < box.vMax && box.vMin < held.vMax
+			);
+		}),
+	);
 }
 
 function projectPoint(frame: ChartFrame, world: Vec3): Point2 {
@@ -790,7 +856,12 @@ export function buildV1ReceiverGeometry(
 					Math.abs(projected.surfaceArea - projected.area) > areaScaleTolerance
 						? projected.surfaceArea / projected.area
 						: 1;
-				const chartId = planeGroup.chartId;
+				const chartId = chartOfPatch(
+					planeGroup,
+					patch,
+					patches.patches,
+					occurrence.mesh.ranges.length,
+				);
 				// Its own component keeps the light under glass from being smoothed into the area beside it.
 				const component = `v1-comp:${path}:${sideName}:p${parity}${pi >= d1Count ? ':under-dielectric' : ''}`;
 				const chartOwner = `${component}\0${chartId}`;
@@ -1162,7 +1233,12 @@ export async function buildV1ReceiverGeometryCooperative(
 					Math.abs(projected.surfaceArea - projected.area) > areaScaleTolerance
 						? projected.surfaceArea / projected.area
 						: 1;
-				const chartId = planeGroup.chartId;
+				const chartId = chartOfPatch(
+					planeGroup,
+					patch,
+					patches.patches,
+					occurrence.mesh.ranges.length,
+				);
 				// Its own component keeps the light under glass from being smoothed into the area beside it.
 				const component = `v1-comp:${path}:${sideName}:p${parity}${pi >= d1Count ? ':under-dielectric' : ''}`;
 				const chartOwner = `${component}\0${chartId}`;

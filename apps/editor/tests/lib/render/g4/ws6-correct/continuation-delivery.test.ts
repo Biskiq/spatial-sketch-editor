@@ -388,7 +388,7 @@ describe('WS6 controller single-continuation protocol', () => {
 			expect(firstLight.job.designEpochTag).toBe('first-light');
 			expect(firstLight.job.budget).toMatchObject({ replicates: 8, rootsPerReplicate: 512 });
 			// A large scene gets a coarser first picture; a small one keeps its full resolution.
-			expect(firstLight.job.budget?.maxLeaves).toBeLessThanOrEqual(16_384);
+			expect(firstLight.job.budget?.coarsenAbove).toBeLessThanOrEqual(16_384);
 			expect(harness.allocateCalls).toHaveLength(1);
 			expect(harness.allocateCalls[0]!.job.budget).toMatchObject({
 				replicates: 8,

@@ -1915,6 +1915,9 @@ function childLayout(
 	];
 }
 
+/** Less than this is no surface, as in the clipper. */
+const LEAST_AREA_M2 = 1e-12;
+
 function splitCell(
 	cell: ReceiverCell,
 	mode: 'quad' | 'binary-u' | 'binary-v',
@@ -1929,7 +1932,8 @@ function splitCell(
 		if (!(chartArea > 1e-14)) continue;
 		const polygon = clipped;
 		const area = measureCellArea(polygon, entry.bounds, source);
-		if (!(area.coveredAreaM2 > 0)) continue;
+		// Clipping along a slant leaves areas made of rounding error, which no patch overlaps.
+		if (!(area.coveredAreaM2 > LEAST_AREA_M2)) continue;
 		const areaShare = parentChartArea > 0 ? chartArea / parentChartArea : 0;
 		const childId = `${cell.cellId}:${entry.suffix}`;
 		children.push({

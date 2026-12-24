@@ -108,6 +108,8 @@ export type CausticBudget = {
 	/** Receiver leaf edge (m), doubled up to the D1 patch size under `maxLeaves`. */
 	readonly cellSizeM: number;
 	readonly maxLeaves: number;
+	/** Cells the mesh is coarsened to keep under while there are larger ones; `maxLeaves` when absent. */
+	readonly coarsenAbove?: number;
 	/** G4's worker CPU residency ceiling (ADR §7: 128 MiB). */
 	readonly cpuBytes: number;
 	readonly maxBounces: number;

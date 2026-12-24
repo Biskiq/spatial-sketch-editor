@@ -31,6 +31,15 @@ describe('G4 Stage 6b WS0 exhibition World (ordinary F2 source)', () => {
 		expect(first.acceptedRevision).toEqual(second.acceptedRevision);
 	});
 
+	it('admits the Grand Hall as a second World', async () => {
+		const envelope = await exhibitionEnvelope({ variant: 'hall' });
+		const revision = { sessionEpoch: 'g4-stage-6b', acceptedRevision: envelope.acceptedRevision };
+		expect((await admitSource(envelope, revision)).kind).toBe('admitted');
+		const runtime = prepareUnitRuntime(envelope);
+		expect(runtime.kind).toBe('ready');
+		if (runtime.kind === 'ready') expect(runtime.geometry.rooms.length).toBe(5);
+	});
+
 	it('admits resources and locks, prepares the runtime, and carries a low-sun geographic sky', async () => {
 		const envelope = await exhibitionEnvelope();
 		const admitted = await admitSource(envelope, {

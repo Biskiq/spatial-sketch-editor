@@ -82,11 +82,20 @@ import {
 	type DependencyProof,
 } from './lifecycle-dependencies';
 
+/** Why an update gave no light; a fault in the worker says what it was. */
+function reasonOf(outcome: object): string | null {
+	const { reason, detail } = outcome as {
+		readonly reason?: string;
+		readonly detail?: string;
+	};
+	return reason && detail ? `${reason}: ${detail}` : (reason ?? null);
+}
+
 /**
  * Cells of the first picture. A large scene gets a coarser one, so it appears in seconds and
  * leaves room for the settled product that is built while it is on screen.
  */
-const FIRST_LIGHT_MAX_LEAVES = 16_384;
+const FIRST_LIGHT_LEAVES = 16_384;
 
 export type CausticControllerClient = {
 	caustic(
@@ -833,8 +842,8 @@ export function createCausticController(options: {
 				...degradedBudget,
 				replicates: WS6_REPLICATE_COUNT,
 				rootsPerReplicate: 512,
-				maxLeaves: Math.min(
-					FIRST_LIGHT_MAX_LEAVES,
+				coarsenAbove: Math.min(
+					FIRST_LIGHT_LEAVES,
 					degradedBudget.maxLeaves ?? DEFAULT_CAUSTIC_BUDGET.maxLeaves,
 				),
 			},
@@ -1095,7 +1104,7 @@ export function createCausticController(options: {
 					if (!reply.ok) {
 						finishRunning(controller);
 						const outcome = reply.outcome;
-						const reason = 'reason' in outcome ? outcome.reason : null;
+						const reason = reasonOf(outcome);
 						lastStatus = outcome.status;
 						lastReason = reason;
 						if (outcome.status === 'absent') {
@@ -1214,7 +1223,7 @@ export function createCausticController(options: {
 						return;
 					}
 					lastStatus = outcome.status;
-					lastReason = 'reason' in outcome ? outcome.reason : null;
+					lastReason = reasonOf(outcome);
 					// A refusal keeps its report, so diagnostics can say why light is withheld.
 					if ('report' in outcome) lastReport = outcome.report;
 					if (outcome.status === 'published') {
@@ -1387,7 +1396,7 @@ export function createCausticController(options: {
 						return;
 					}
 					lastStatus = outcome.status;
-					lastReason = 'reason' in outcome ? outcome.reason : null;
+					lastReason = reasonOf(outcome);
 					if ('report' in outcome) {
 						const existingLabels = Array.isArray(outcome.report.labels)
 							? outcome.report.labels

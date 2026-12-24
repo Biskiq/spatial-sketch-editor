@@ -62,6 +62,8 @@ import {
 	type Recipe,
 } from '@portfolio/project-model/materials';
 import { createUnitProject } from '../../../../../packages/project-model/tests/__fixtures__/unit-envelope';
+import { grandHallLayout } from '../i2-qualification/hall';
+import { HALL_EXHIBITION_POSES, hallExhibitionScene } from './hall-exhibition';
 import { captureFor } from '../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
 export const EXHIBITION = {
@@ -535,7 +537,9 @@ export type ExhibitionVariant =
 	| 'ws2'
 	| 'matteCourt'
 	| 'ws8U'
-	| 'ws8Dielectric';
+	| 'ws8Dielectric'
+	/** The Grand Hall instead of the gallery. */
+	| 'hall';
 
 /** The exhibition Scene for the admitted materials and selected variant. */
 export function exhibitionScene(
@@ -961,9 +965,13 @@ export function exhibitionScene(
 export async function exhibitionEnvelope(
 	options: ExhibitionWorldOptions = {},
 ): Promise<ProjectEnvelope> {
-	const layout = exhibitionLayout({ compact: options.compact });
+	const hall = options.variant === 'hall';
+	const layout = hall ? grandHallLayout() : exhibitionLayout({ compact: options.compact });
 	const { recipes, hashes } = await exhibitionMaterials(options);
-	const scene = exhibitionScene(layout, hashes, options);
+	const { glazing, mirror, brass, opticalClear, opticalAmber } = hashes;
+	const scene = hall
+		? hallExhibitionScene({ glazing, mirror, brass, opticalClear, opticalAmber }, options)
+		: exhibitionScene(layout, hashes, options);
 	const resourceEntries =
 		options.variant === 'ws8U'
 			? [
@@ -1054,6 +1062,7 @@ export const EXHIBITION_POSES = {
 	ws2: { eye: [3.0, 1.6, 5.35] as Vec3, target: [2.6, 0.75, 2.6] as Vec3, fov: 58 },
 	ws8U: { eye: [3.0, 1.6, 5.35] as Vec3, target: [3.0, 0.85, 2.4] as Vec3, fov: 58 },
 	ws8Dielectric: { eye: [3.0, 1.5, 5.35] as Vec3, target: [3.2, 0.8, 2.5] as Vec3, fov: 58 },
+	...HALL_EXHIBITION_POSES,
 } as const;
 
 export const EXHIBITION_WS2_RECEIVERS = [

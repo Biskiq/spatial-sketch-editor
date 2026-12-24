@@ -936,7 +936,7 @@ async function runProductionSession(
 		sceneDigest,
 		patchSizeM,
 		cellSizeM: plannedPartition?.baseCellSizeM ?? budget.cellSizeM,
-		maxLeaves: budget.maxLeaves,
+		maxLeaves: budget.coarsenAbove ?? budget.maxLeaves,
 	};
 	const baseGeometryKey = receiverGeometryKey(geometryDependencies);
 	const requestedGeometryKey = baseGeometryKey;
@@ -1442,7 +1442,10 @@ async function runProductionSession(
 		} else {
 			const startCellSize = plannedPartition?.baseCellSizeM ?? budget.cellSizeM;
 			const preparation = createV1GeometryPreparation(scene, patchSizeM);
-			for (let size = startCellSize; size <= patchSizeM * (1 + 1e-9); size *= 2) {
+			const coarsest = patchSizeM * (1 + 1e-9);
+			for (let size = startCellSize; size <= coarsest; size *= 2) {
+				// Cells as large as the patches are the fewest there can be: only the full limit refuses them.
+				const most = 2 * size <= coarsest ? budget.coarsenAbove : undefined;
 				sliceClock.beginUnit('receiver-geometry');
 				const attempt = await buildV1ReceiverGeometryCooperative(
 					{
@@ -1452,7 +1455,7 @@ async function runProductionSession(
 						contactRevision: snapshot.coverage.contactRevision,
 						patchSizeM,
 						cellSizeM: size,
-						maxLeaves: baseLeafLimit(budget.maxLeaves),
+						maxLeaves: baseLeafLimit(Math.min(most ?? budget.maxLeaves, budget.maxLeaves)),
 						preparation,
 					},
 					sliceClock,
