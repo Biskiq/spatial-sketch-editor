@@ -668,6 +668,25 @@ because the solve waited for the final sky anyway.
 **A defect found on the way, older than WS8:** an item that survived an edit of the scene lost its textures
 the next time its reflections were bound. Plinths of travertine turned plain white after a sky edit.
 
+## 28. From finished light to the picture
+
+After a lamp edit the light is finished 7.2 s after the edit and the picture is there at 17. Those last
+9.9 s, by the main worker's own samples (`gap-p1`, profiler on): tracing the view 3.9, caustic light for
+the view 1.9, the bounce filter 1.2, setting up the scene 0.7, the rest 2.2. Both helpers trace too, and
+then wait 2.1 to 2.3 s. A camera move has the same parts without the caustic light, 5.9 s.
+
+- **The caustic light is already shared.** Each worker shows about 1.8 s of it, which looks like the same work
+  three times. It is not: they solve different blocks, 5.5 s in all. There is nothing to win by dividing.
+- **The filter's inner loop** now does less for each neighbour. On a synthetic 480 by 300 picture
+  one filter went from about 830 to 580 ms, with not one bit different. Expected live: 0.35 s a picture. Found: 0.19
+  (4.45 to 3.71 s over four pictures), too little to see on the clock.
+- **What is left** is tracing: 13 s of worker time for one picture of 480 by 300 pixels at one path each. No
+  trim of the code around it changes that, so the next thing to try is the view on the graphics
+  processor, reading the light the workers have solved.
+
+The timeline tool and its readers are in `live-timeline/`; the runs named here and in section 27 are kept
+under `.git/qei/ws8-development/timelines`, on the machine that made them.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
