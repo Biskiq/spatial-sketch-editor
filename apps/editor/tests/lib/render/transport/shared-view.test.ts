@@ -65,14 +65,20 @@ it('a view with caustic light is the same whoever helps', async () => {
 				() => asked.size % 3,
 			),
 	});
-	// The first time they are ready late; the second time they still have most of the world.
-	for (let round = 0; round < 2; round++) expect(await run(pool)).toEqual(alone);
-	for (const kind of ['ownership-block', 'patch-block', 'path-block', 'block'])
-		expect(asked.get(kind), kind).toBeGreaterThan(0);
+	// The first time they are ready late; after that they still have most of the world. This one is
+	// small, so some work may be done before they join: go on until they had a part in all of it.
+	const kinds = ['ownership-block', 'patch-block', 'path-block', 'block'] as const;
+	for (let round = 0; round < 2 || (round < 12 && !kinds.every((k) => asked.has(k))); round++)
+		expect(await run(pool)).toEqual(alone);
+	for (const kind of kinds) expect(asked.get(kind), kind).toBeGreaterThan(0);
 
 	// A GPU that gives every pixel back and then loses its device leaves the same picture, and the
 	// helpers take over once it is gone.
-	asked.clear();
+	let called = 0;
+	const watched: TileHelpers = {
+		...pool,
+		beginView: (...view) => (called++, pool.beginView(...view)),
+	};
 	let runs = 0;
 	let open = 0;
 	const failing: GpuView = {
@@ -92,7 +98,7 @@ it('a view with caustic light is the same whoever helps', async () => {
 			};
 		},
 	};
-	const [first, last] = await run(pool, failing);
+	const [first, last] = await run(watched, failing);
 	expect(last!.labels).toContain('gpu-view-lost');
 	expect(last!.g4!.ownedPixels).toBe(alone[1]!.g4!.ownedPixels);
 	// Added up in shorter runs, so equal but for rounding.
@@ -102,7 +108,7 @@ it('a view with caustic light is the same whoever helps', async () => {
 	expect(worst(last!.radiance, alone[1]!.radiance)).toBeLessThan(1e-6);
 	expect(worst(last!.g4!.channels.combined, alone[1]!.g4!.channels.combined)).toBeLessThan(1e-6);
 	expect([runs, open]).toEqual([2, 0]);
-	expect(asked.get('block')).toBeGreaterThan(0);
+	expect(called).toBeGreaterThan(0);
 	pool.release();
 	expect(capacity.stats().used.cpu).toBe(0);
 }, 120_000);

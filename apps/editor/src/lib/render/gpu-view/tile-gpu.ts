@@ -16,6 +16,7 @@ import type { UReceiverStoreIdentity } from '../g4/u-receiver-types';
 import type { DiffuseSources } from '../diffuse/types';
 import type { GuideTargets } from '../transport/broad-guide';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
+import { yieldCooperative } from '../optics/yield';
 import { flatSheets } from '../optics/flat-sheet';
 import type { StackEntry, TraceContext } from '../transport/context';
 import type { SurfaceShading } from '../optics/types';
@@ -55,10 +56,13 @@ import {
 } from './view-pack';
 import { MOST_PATCHES, PATCH_ROWS } from './wgsl/patches';
 import { PROBE_ROWS } from './wgsl/probes';
+import { SUM_ROWS } from './wgsl/sums';
 import { LISTS_PROGRAM, VIEW_PROGRAM } from './wgsl/program';
 
 /** Patches whose lists one submission makes at first. */
 const FIRST_LISTS = 512;
+/** Pixels whose sums are read at a time, about 10 ms of work. */
+const READ = 4096;
 const OWNER = 'gpu-view';
 
 /** What a view reads. The same objects mean the same world. */
@@ -483,13 +487,22 @@ export function createGpuView(options: {
 						if (stopped()) return null;
 					}
 					readings[turn % BATCHES] = slot.result.mapAsync(MAP_READ, 0, size).then(
-						() => {
-							if (stopped()) return;
+						async () => {
 							const sums = new Float32Array(slot.result.getMappedRange(0, size));
-							const { block, undecided } = read(batch, sums, to - from, only);
+							for (let i = 0; i < batch.length; i += READ) {
+								if (i) await yieldCooperative();
+								if (stopped() || ended) return;
+								const part = sums.subarray(i * SUM_ROWS * 4, (i + READ) * SUM_ROWS * 4);
+								const { block, undecided } = read(
+									batch.subarray(i, i + READ),
+									part,
+									to - from,
+									only,
+								);
+								add(block);
+								for (const pixel of undecided) left.push(pixel);
+							}
 							slot.result.unmap();
-							add(block);
-							for (const pixel of undecided) left.push(pixel);
 						},
 						// The device is gone, and what it had with it.
 						() => {
@@ -661,11 +674,20 @@ export function createGpuView(options: {
 const UNIT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 /** Pixels in the order of small squares, whose paths run alike. */
-function tiled(pixels: readonly number[], width: number): Uint32Array {
-	const keys = Float64Array.from(pixels, (pixel) => {
-		const [x, y] = [pixel % width, Math.floor(pixel / width)];
-		const square = (y >> 3) * (Math.floor(width / 8) + 1) + (x >> 3);
-		return (square * 64 + (y & 7) * 8 + (x & 7)) * 2 ** 24 + pixel;
-	}).sort();
-	return Uint32Array.from(keys, (key) => key % 2 ** 24);
+export function tiled(pixels: readonly number[], width: number): Uint32Array {
+	const squares = Math.ceil(width / 8);
+	let last = 0;
+	for (const pixel of pixels) if (pixel > last) last = pixel;
+	const rows = (Math.floor(last / width) >> 3) + 1;
+	/** One more than the pixel at each place, or 0. */
+	const places = new Uint32Array(rows * squares * 64);
+	for (const pixel of pixels) {
+		const y = Math.floor(pixel / width);
+		const x = pixel - y * width;
+		places[((y >> 3) * squares + (x >> 3)) * 64 + (y & 7) * 8 + (x & 7)] = pixel + 1;
+	}
+	const order = new Uint32Array(pixels.length);
+	let at = 0;
+	for (const place of places) if (place) order[at++] = place - 1;
+	return order;
 }

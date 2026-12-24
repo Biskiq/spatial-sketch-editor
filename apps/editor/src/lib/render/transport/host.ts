@@ -309,6 +309,9 @@ export function createTraceHost(
 					return helping;
 				};
 				const viewers = () => openHelping()?.viewers() ?? [];
+				const gpu = job.tracer === 'cpu' ? undefined : options.gpu;
+				// They take a while to get ready, and without a GPU they are needed from the start.
+				if (!gpu) openHelping();
 				let sliceStarted = performance.now();
 				const due = () => performance.now() - sliceStarted >= CHUNK_BUDGET_MS;
 				const pause = async () => {
@@ -321,14 +324,13 @@ export function createTraceHost(
 					const patches = openCausticPatches(ctx, eyeSource, targets, g4Runtime.daylight?.means);
 					const identity = job.caustic?.uExpectedIdentity ?? null;
 					const caustic = { runtime: g4Runtime, identity, solved: null };
-					const byGpu =
-						options.gpu && job.tracer !== 'cpu'
-							? await options.gpu.solve(
-									{ ctx, sources: job.sources, caustic, targets, patches },
-									{ due, pause },
-									stopped,
-								)
-							: null;
+					const byGpu = gpu
+						? await gpu.solve(
+								{ ctx, sources: job.sources, caustic, targets, patches },
+								{ due, pause },
+								stopped,
+							)
+						: null;
 					if (stopped()) return stop(epoch, scene);
 					const solved =
 						byGpu ??
@@ -358,8 +360,8 @@ export function createTraceHost(
 					spectralFirst: job.caustic.spectralFirst === true,
 				};
 				const whole = !g4Tile || (g4Runtime && eyeSource && solvedCaustic && !g4Refused);
-				if (options.gpu && job.tracer !== 'cpu' && whole)
-					gpuTile = await options.gpu.begin(
+				if (gpu && whole)
+					gpuTile = await gpu.begin(
 						{
 							ctx,
 							sources: job.sources,
@@ -376,9 +378,9 @@ export function createTraceHost(
 						{ due, pause },
 					);
 				if (stopped()) return stop(epoch, scene);
-				if (options.gpu && !gpuTile && job.tracer !== 'cpu')
+				if (gpu && !gpuTile)
 					labels.add(
-						`gpu-view-refused:${whole ? options.gpu.status().refused : 'no-caustic-light'}`,
+						`gpu-view-refused:${whole ? gpu.status().refused : 'no-caustic-light'}`,
 					);
 				const rowBlocks: OwnershipBlock[] = [];
 				const rows = (k: number) =>
@@ -441,7 +443,7 @@ export function createTraceHost(
 						sampled = unevenPixels(last.pass.radiance, width, height, owned, refinement.share);
 					samples += sampled.length * (target - done);
 					for (let from = done, run = 0; from < target; from += run) {
-						run = gpuTile ? options.gpu!.run : target - from;
+						run = gpuTile ? gpu!.run : target - from;
 						const range = { from, to: Math.min(target, from + run), stopped, add: sums.add };
 						const pixels = gpuTile
 							? await gpuTile.trace({ ...range, only: g4Only, pixels: sampled })
