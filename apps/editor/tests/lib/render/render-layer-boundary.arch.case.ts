@@ -64,6 +64,8 @@ const EXACT_SURFACE = `${LIB}/render/resources/exact-surface-material.ts`;
 // Pure shape mathematics, shared with the ray consumers; its only import is a vector type.
 const SURFACE_SHAPES = 'apps/editor/src/lib/render/optics/exact-surface.ts';
 const VECTOR_TYPES = 'apps/editor/src/lib/render/atmosphere/types.ts';
+/** Names only: what a surface is called in the captured world. */
+const DRAWABLE_ID = 'apps/editor/src/lib/render/optics/drawable-id.ts';
 const SOLID_MEDIUM = `${LIB}/render/optical/solid-medium.ts`;
 const TEXTURE_STORE = `${LIB}/render/resources/texture-store.ts`;
 const DESCRIPTION = `${LIB}/render/scene-render-description.ts`;
@@ -165,6 +167,7 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 					specifier !== './optical-solid-material' &&
 					specifier !== './exact-surface-material' &&
 					specifier !== './reflection-store' &&
+					specifier !== '../optics/drawable-id' &&
 					specifier !== '$lib/render/clip/slice-clip-mask'
 			)
 		).toEqual([]);
@@ -190,7 +193,8 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 				EXACT_SURFACE,
 				SURFACE_SHAPES,
 				VECTOR_TYPES,
-				SOLID_MEDIUM
+				SOLID_MEDIUM,
+				DRAWABLE_ID
 			].sort()
 		);
 	});
