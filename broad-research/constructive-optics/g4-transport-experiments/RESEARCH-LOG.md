@@ -610,6 +610,50 @@ rest. More samples are worth taking only on time that helpers have to spare.
 (3 to 7.5 s), then captures of the skylight, one face at a time. Overlapping them with ordinary light could
 save about 2.5 s but would change what ordinary light is guided by. Not pursued.
 
+## 27. Work that was thrown away: set-up, view switches and edits
+
+Same scene and machine as section 26. This round started from a list of what each step repeats, not from
+a slower kernel. Every row is one live run; two runs of the same code differ by about 1 s.
+
+| Step, seconds after it began (cold: from opening) | Before | After | Expected |
+|---|---|---|---|
+| Cold: first light | 24.8 | 21.4 | 20.5 |
+| Cold: first finished light on screen | 79.7 | 76.0 | 75.5 |
+| Stage to Preview, finished light | 13.3 | 8.9 | 9 |
+| Preview to Stage, finished light | 14.4 | 10.0 | 9 |
+| One lamp at half, finished light | 69 (as a new world) | 16.7 | not predicted |
+
+What was thrown away, and what holds it now:
+
+- **The first solve of ordinary light.** The final sky arrives about 14 s in and stops the solve that the
+  preliminary sky had started, with all its rays. The exchange between surfaces depends on no sky, so it now
+  starts while the skylight is still captured, on a worker that was idle. A display that is stopped keeps
+  the rays it had cast; rays know no light.
+- **Ordinary light at a view switch.** The Preview lists one material more than the Stage, which no surface
+  shows. That alone changed the key. The key now has only the surfaces of the captured scene.
+- **The whole world, at every edit of the sky or a lamp.** An accepted edit resolves the Scene again, into
+  new objects with the same content, and the world was compared by object. A comment in the code said
+  that unchanged members keep their identity. They did not. Now they do, and a light, which is no surface,
+  is not part of the comparison.
+- **The names of surfaces.** A surface that mirrors a new capture gets a new material, and with it a new
+  name in the solved world. Names now follow what a surface is.
+
+**The reuse of finished light had never run in the app.** Tests covered it. In the app the world was new after
+each edit, the first look at new light dropped the retained field because it asks for coarser cells, and
+two of six sources shared one bucket that cannot be scaled. Now the first look is skipped when the retained
+field can answer, and each source keeps its own channel: 98.6 MB instead of 95.9.
+
+**The gain of the sky is no scaling of one source.** It scales the half above the horizon and not the ground
+below it. The check refuses that, rightly, so such an edit traces again, in the same world.
+
+**Two mistakes on the way.** With the key trimmed, the view no longer recognised its own closure and traced
+without it: a camera move took 1.3 s instead of 5.9 and the room was black. The time gave it away, the
+tests did not; one now does. And sharing the surface trace among workers (4.3 to 2.0 s) gained nothing cold,
+because the solve waited for the final sky anyway.
+
+**A defect found on the way, older than WS8:** an item that survived an edit of the scene lost its textures
+the next time its reflections were bound. Plinths of travertine turned plain white after a sky edit.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
