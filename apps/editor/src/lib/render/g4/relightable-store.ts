@@ -46,7 +46,7 @@ import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import type { CausticReconstructionReport, CausticVariabilityReport } from './caustic-producer';
 import type { CausticRoute } from './lifecycle-dependencies';
 
-export const DEFAULT_RELIGHT_TOP_K = 4;
+export const DEFAULT_RELIGHT_TOP_K = 16;
 export const RELIGHT_RETENTION_OWNER = 'g4-relightable-retention';
 
 /** Relative tolerance for accepting changed radiometry as proportional (same chromaticity). */
