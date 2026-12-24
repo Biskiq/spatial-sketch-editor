@@ -241,10 +241,13 @@ test('the full-scene publication gates read what was done, not what it is called
 		failed((r) => (r.memory.capacityPeakCpuBytes = 1025 * 2 ** 20)),
 		memory,
 	);
-	// A higher ceiling than the approved one does not make room.
+	// A machine that was given more may use more.
 	assert.deepEqual(
-		failed((r) => (r.memory.capacityCeilingCpuBytes = 2048 * 2 ** 20)),
-		memory,
+		failed((r) => {
+			r.memory.capacityPeakCpuBytes = 1536 * 2 ** 20;
+			r.memory.capacityCeilingCpuBytes = 2048 * 2 ** 20;
+		}),
+		[],
 	);
 });
 

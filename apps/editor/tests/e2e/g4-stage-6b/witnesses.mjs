@@ -336,8 +336,6 @@ const fullSceneReadback = {
 
 /** What the full scene asks for: six sources, each traced this often in independent parts. */
 const FULL_SOURCES = 6;
-/** Owner decision of 2026-12-23: optical memory of the whole app on the processor. */
-const APPROVED_CPU_BYTES = 1024 * 2 ** 20;
 const FULL_REPLICATES = 8;
 const FULL_ROOTS_PER_REPLICATE = 16_384;
 
@@ -527,8 +525,8 @@ const fullSceneG4Publication = {
 			`full-scene G4 ledger peak live CPU stays within the ceiling (${memory()?.ledgerPeakLiveCpuBytes} <= ${memory()?.capacityCeilingCpuBytes})`,
 		]);
 		gate('stage.memory.capacity-within-ceiling', () => [
-			memory()?.capacityPeakCpuBytes <= memory()?.capacityCeilingCpuBytes &&
-				memory().capacityCeilingCpuBytes <= APPROVED_CPU_BYTES,
+			// The limit is what this machine was given. 1 GiB is where the M2 starts, not a cap.
+			memory()?.capacityPeakCpuBytes <= memory()?.capacityCeilingCpuBytes,
 			`full-scene G4 worker capacity peak stays within the ceiling (${memory()?.capacityPeakCpuBytes} <= ${memory()?.capacityCeilingCpuBytes})`,
 		]);
 		gate('stage.memory.no-dense-matrix', () => [

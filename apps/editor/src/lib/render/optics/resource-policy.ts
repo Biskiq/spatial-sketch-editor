@@ -168,8 +168,9 @@ export const OPTICAL_FLOOR_POLICY: OpticalResourcePolicy = Object.freeze({
 
 /**
  * WS8's experimental budget for the whole app, on machines that report the floor tier's memory
- * (owner decision, 2026-12-23). Every canvas and worker shares it. It is not a qualified floor:
- * `OPTICAL_FLOOR_POLICY` stays the mode of all other machines.
+ * (owner decision, 2026-12-23). Every canvas and worker shares it. It is where the 16 GB M2
+ * starts, not a cap on the architecture: WS10 raises it from measured headroom. Machines that
+ * report less memory, or none, get `OPTICAL_FLOOR_POLICY`.
  */
 export const OPTICAL_APP_LIMITS = Object.freeze({
 	cpu: 1024 * 2 ** 20,
