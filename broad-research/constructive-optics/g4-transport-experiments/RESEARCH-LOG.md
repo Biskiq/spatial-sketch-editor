@@ -430,6 +430,54 @@ while a job's scratch is held, and caches trimmed to 750 MiB when a picture sett
 own figures:** during the world solve the scene worker's heap still grows to about 1.1 GiB, most of
 it garbage, and two full views with four helpers ended a page once.
 
+## 21. One solved world for Stage and Preview
+
+Stage and Preview take turns, yet each solved the same light for itself. Now the view that stops leaves
+its worker, scene and finished light for 60 s, and the next view takes them when its own capture has the
+same content, material by material. Every product must still prove its dependencies to its new owner.
+
+Live, gallery, two helpers, one run each, other apps open. Time from the switch to the first picture
+with finished light:
+
+| Switch | Time | Light solved again |
+| --- | --- | --- |
+| Stage, from nothing | 171.5 s | yes |
+| Stage → Preview | 24.6 s | no |
+| Preview → Stage, first attempt | 174.7 s | yes, see 3 below |
+
+What stood in the way, each found only in the live app:
+
+1. **The Preview restarted itself about every 2 s.** The room for local reflections was chosen from the
+   material on show. A pane shown by a stand-in lost its area, the choice flipped between two rooms,
+   every material was made again, and the world counted as changed. The choice now reads the surface's
+   own material.
+2. **A closing view had nothing left to leave**, because its scene roots went first. It now leaves its
+   world when the first root goes.
+3. **Lights were keyed in the order they were added to the scene**, which differs when a view is built
+   again. They now have a fixed order. With 1,024 roots per replicate the light was then kept both ways;
+   the full budget has not been repeated yet.
+
+Limits: a view that stops in the middle of a solve leaves nothing, and the next one starts over. About
+9 s of the switch is the ordinary diffuse solve running again for the new view.
+
+## 22. Wide smoothing for stored sunlight, again rejected (bench only)
+
+Entry 5 rejected it while the patch edge was still in stored light. Eye paths and receivers gather that
+now, so it was tried again on what is still stored: 5.6 % of the sunlight, of which 97 % passed glass
+or left metal. Squared error in the gallery, two independent halves of 262,144 paths:
+
+| Radius | One half | Other half |
+| --- | --- | --- |
+| none | .031 | .025 |
+| × 1 (in use) | .020 | .027 |
+| × 2 | .005 | .038 |
+| × 4 | .034 | .100 |
+| × 8 | .225 | .297 |
+
+× 4 blurs the light behind the glass block; × 2 is undecided. The other views had too few paths for a
+reference. Light that met neither glass nor metal is only 0.18 % of the sunlight, but it makes the
+single bright cells, so it may deserve smoothing of its own. Bench: `sm2.test.ts`.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

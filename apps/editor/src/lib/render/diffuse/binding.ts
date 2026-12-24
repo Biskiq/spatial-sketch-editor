@@ -261,17 +261,26 @@ export function punctualSources(scene: Scene): {
 		}
 		lights.push(point);
 	}
+	// A view that is built again adds its lights to the scene in another order, and
+	// solved light is kept by its sources: their order must not depend on that.
+	const rank = new Map(
+		lights.map((light) => [
+			light,
+			`${light.kind === 'distant' ? 0 : 1}${JSON.stringify([light.key, roundedKeyValue(light)])}`,
+		]),
+	);
+	lights.sort((a, b) => (rank.get(a)! < rank.get(b)! ? -1 : rank.get(a)! > rank.get(b)! ? 1 : 0));
 	const rects = lights.filter((light) => light.kind === 'rect');
 	const points = lights.filter((light) => light.kind === 'point');
 	if (duplicatedProxies(rects, points).length > 0) labels.add('duplicate-proxy-energy');
 	return {
 		lights,
-		labels: [...labels],
+		labels: [...labels].sort(),
 		// A shared World must key identically on the Stage, in Preview and after
 		// reopen. World matrices can differ in the last bits between renderers
 		// (for example a sun direction of 0.4694715627858908 vs ...86), so the
 		// optical identity carries quantized inputs while the solver keeps the
 		// full-precision values above.
-		key: JSON.stringify([roundedKeyValue(lights), [...labels]]),
+		key: JSON.stringify([roundedKeyValue(lights), [...labels].sort()]),
 	};
 }

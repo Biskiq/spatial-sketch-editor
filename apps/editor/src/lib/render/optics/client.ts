@@ -1248,7 +1248,12 @@ export function createWorldOpticalQueries(
 			return () => leaving.delete(keep);
 		},
 		/** A finished product of the accepted World that goes along with it. */
-		keep: (name: string, value: unknown): void => void kept.set(name, value),
+		/** False when no other view can take it: the caller still owns what it offered. */
+		keep(name: string, value: unknown): boolean {
+			if (disposed || !shelf || currentInstall()?.status !== 'installed') return false;
+			kept.set(name, value);
+			return true;
+		},
 		takeKept(name: string): unknown {
 			const value = kept.get(name);
 			kept.delete(name);

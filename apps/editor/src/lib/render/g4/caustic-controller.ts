@@ -128,7 +128,7 @@ export type CausticControllerClient = {
 	drawables?(): ReadonlySet<string> | null;
 	/** What goes along when another view takes the World over (`optics/world-shelf.ts`). */
 	onHandOver?(keep: () => void): () => void;
-	keep?(name: string, value: unknown): void;
+	keep?(name: string, value: unknown): boolean;
 	takeKept?(name: string): unknown;
 };
 
@@ -485,11 +485,12 @@ export function createCausticController(options: {
 	/** A settled product goes to the next view with its World instead of being released. */
 	function handOver(): void {
 		if (!options.client.keep || running || !current?.token?.live || current.provisional) return;
-		options.client.keep(HANDED_PRODUCT, {
+		const taken = options.client.keep(HANDED_PRODUCT, {
 			product: current,
 			report: lastReport,
 			progress: ws6Progress,
 		} satisfies HandedProduct);
+		if (!taken) return;
 		current = null;
 		key = null;
 	}
@@ -635,10 +636,7 @@ export function createCausticController(options: {
 						...(admittedReplay ? { dispersiveReplay: admittedReplay } : {}),
 						isLive: () => {
 							if (!token.live) return { live: false, reason: token.reason ?? 'resident-released' };
-							if (
-								expectedResidency !== undefined &&
-								token.residency() !== expectedResidency
-							)
+							if (expectedResidency !== undefined && token.residency() !== expectedResidency)
 								return { live: false, reason: 'worker-realm-lost' };
 							return { live: true };
 						},
