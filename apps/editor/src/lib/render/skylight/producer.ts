@@ -257,22 +257,22 @@ async function integrateTier(
 ) {
 	const { scratch, visibility, surfaces } = scene;
 	const stopped = token ? AbortSignal.any([signal, token.signal]) : signal;
+	// Workers that end with their task leave the lane to the scene's own worker.
+	const beside = <T>(work: Promise<T>) =>
+		work.catch((error) => {
+			throw stopped.aborted ? abortError() : error;
+		});
 	const settled = level === 'settled';
 	const replan = settled && surfaces.wantsPlan() && surfaces.visibility() !== undefined;
 	const work = await Promise.allSettled([
 		captureTier(tier, level, scratch, visibility, owner, signal, stats, runUnit),
-		// Its workers end with it, so it leaves the lane to the scene's own worker.
-		settled
-			? surfaces.prepare(scene.roots, stopped).catch((error) => {
-					throw stopped.aborted ? abortError() : error;
-				})
-			: undefined,
+		settled ? beside(surfaces.prepare(scene.roots, stopped)) : undefined,
 	]);
 	for (const result of work) if (result.status === 'rejected') throw result.reason;
 	if (replan && work[1]?.status === 'fulfilled' && work[1].value === false) return null;
 	const start = performance.now();
-	const atlas = await runUnit('worker', (combined) =>
-		pack(tier, product, settled ? surfaces.visibility() : undefined, combined),
+	const atlas = await beside(
+		pack(tier, product, settled ? surfaces.visibility() : undefined, stopped),
 	);
 	stats.integrationMs += performance.now() - start;
 	signal.throwIfAborted();

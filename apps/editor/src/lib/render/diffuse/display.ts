@@ -500,16 +500,37 @@ export async function gatherDisplay(
 		return { total, parts };
 	};
 
-	const integrate = (rays: PointRays, values: Float64Array, normal: Vec3) => {
-		const out = [0, 0, 0];
-		for (let k = 0; k < rays.target.length; k++) {
-			const j = rays.indices[k]!;
-			const d = ds.direction[j]!;
-			const w = Math.max(0, normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) * ds.omega[j]!;
+	/** Cosine and solid angle of every direction, once per set of normals and hemisphere. */
+	const weightsOf = new WeakMap<readonly Vec3[], { indices: Uint16Array; weights: Float64Array[] }>();
+	const weigh = (normals: readonly Vec3[], indices: Uint16Array): Float64Array[] => {
+		const before = weightsOf.get(normals);
+		if (before?.indices === indices) return before.weights;
+		const weights = normals.map((normal) =>
+			Float64Array.from(indices, (j) => {
+				const d = ds.direction[j]!;
+				return (
+					Math.max(0, normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) * ds.omega[j]!
+				);
+			}),
+		);
+		weightsOf.set(normals, { indices, weights });
+		return weights;
+	};
+	/** Irradiance of `values` for one normal, into `out`. */
+	const integrate = (weights: Float64Array, values: Float64Array, out: Float64Array, at: number) => {
+		let r = 0;
+		let g = 0;
+		let b = 0;
+		for (let k = 0, v = 0; k < weights.length; k++, v += 3) {
+			const w = weights[k]!;
 			if (w === 0) continue;
-			for (let c = 0; c < 3; c++) out[c] += w * values[k * 3 + c]!;
+			r += w * values[v]!;
+			g += w * values[v + 1]!;
+			b += w * values[v + 2]!;
 		}
-		return out;
+		out[at] = r;
+		out[at + 1] = g;
+		out[at + 2] = b;
 	};
 
 	// Gather everything in linear float first; the exponent depends on the peak.
@@ -552,17 +573,18 @@ export async function gatherDisplay(
 		for (const v of total) brightest = Math.max(brightest, v);
 		const out = new Float64Array(3 * normals.length);
 		const direct = new Float64Array(3 * normals.length);
-		normals.forEach((n, i) => {
-			out.set(integrate(rays, total, n), i * 3);
+		const weights = weigh(normals, rays.indices);
+		normals.forEach((_, i) => {
+			integrate(weights[i]!, total, out, i * 3);
 			direct.set(corrections[i]!, i * 3);
 		});
 		// Per normal: sky, one reflection, further reflections, direct, direct total.
 		const split = parts ? new Float64Array(15 * normals.length) : null;
 		if (split && parts)
-			normals.forEach((n, i) => {
-				split.set(integrate(rays, parts.sky, n), i * 15);
-				split.set(integrate(rays, parts.first, n), i * 15 + 3);
-				split.set(integrate(rays, parts.rest, n), i * 15 + 6);
+			normals.forEach((_, i) => {
+				integrate(weights[i]!, parts.sky, split, i * 15);
+				integrate(weights[i]!, parts.first, split, i * 15 + 3);
+				integrate(weights[i]!, parts.rest, split, i * 15 + 6);
 				split.set(corrections[i]!, i * 15 + 9);
 				if (fullDirect) split.set(fullDirect.subarray(i * 3, i * 3 + 3), i * 15 + 12);
 			});
