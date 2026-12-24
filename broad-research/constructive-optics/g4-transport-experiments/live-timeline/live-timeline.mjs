@@ -124,6 +124,25 @@ try {
 				tracer: (g.last?.labels ?? []).filter((label) => label.startsWith('gpu-view')).join(),
 			};
 		}, which);
+	/** What the settled light says of its own accuracy: aims met and missed, and thinly sampled objects. */
+	const accuracy = (which) =>
+		page.evaluate((k) => {
+			const r = window.__biskiqWorldQualification?.[k]?.snapshot()?.caustic?.lastReport;
+			if (!r) return null;
+			return {
+				groups: r.terminal?.groups,
+				casters: r.terminal?.casters?.filter((caster) => caster.sparse),
+				casterCount: r.terminal?.casters?.length,
+				sources: r.allocation?.sources?.map((source) => ({
+					...source,
+					perObjective: undefined,
+					unresolvedFlags: source.unresolvedFlags?.slice(0, 12),
+					planReasons: source.planReasons?.slice(0, 12),
+					flags: source.unresolvedFlags?.length,
+				})),
+				labels: r.labels,
+			};
+		}, which);
 	const pose = (name) =>
 		page.evaluate(
 			([name, shift]) => {
@@ -244,8 +263,9 @@ try {
 			const at = (share) => +gaps[Math.min(gaps.length - 1, Math.floor(share * gaps.length))].toFixed(1);
 			clocks.frames = { count: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), most: at(1) };
 		}
+		clocks.accuracy = await accuracy(which);
 		record.steps.push(clocks);
-		console.log(JSON.stringify(clocks));
+		console.log(JSON.stringify({ ...clocks, accuracy: undefined }));
 	}
 	for (const name of STEPS.split(',')) await step(name);
 	await heap('end');

@@ -17,6 +17,7 @@ import { createDiffuseHost, type DiffuseJob } from '$lib/render/diffuse/host';
 import { OpticalScene } from '$lib/render/optics/scene';
 import type { Update } from '$lib/render/optics/types';
 import { createOpticalCapture, occurrencePath } from '$lib/render/optics/capture';
+import { createExactSurfaceAdmission } from '$lib/render/optics/exact-surface-admission';
 import { registerOpticalEntity } from '$lib/render/optics/identity';
 import { createRoomRepresentation } from '$lib/render/layout-room-representation';
 import { createWallRepresentation } from '$lib/render/layout-wall-representation';
@@ -53,6 +54,8 @@ export type ProductionFixture = {
 	readonly reflectance: DiffuseJob['reflectance'];
 	readonly revision: string;
 	readonly note: string;
+	/** What the scene was made from, for a second one elsewhere. */
+	readonly update?: Update;
 };
 
 const sun = (irradiance = SUN_E): DiffuseJob['sources'] => ({
@@ -227,7 +230,7 @@ export async function buildGrandHall(): Promise<ProductionFixture> {
 	};
 }
 
-async function buildExhibitionScene(variant: ExhibitionVariant) {
+async function buildExhibitionScene(variant: ExhibitionVariant, exact = false) {
 	const name: InventoryScene = variant === 'full' ? 'exhibition-full' : 'exhibition-no-dielectric';
 	const envelope: ProjectEnvelope = await exhibitionEnvelope({ variant });
 	const runtime = prepareUnitRuntime(envelope);
@@ -250,8 +253,9 @@ async function buildExhibitionScene(variant: ExhibitionVariant) {
 	const entities = createSceneEntityRepresentation({ store: materials, geometry: geometryStore });
 	entities.update(describeSceneRender(runtime.runtimeScene));
 	root.add(entities.object3d);
-	stabiliseMaterialUuids(root, name);
 	stabiliseIdentities(root, name);
+	if (exact) createExactSurfaceAdmission(() => true).sync([root]);
+	stabiliseMaterialUuids(root, name);
 	const epoch: Epoch = { project: 'g4-stage-6b-exhibition', source: 0, assets: 0, acceptance: 0 };
 	const capture = createOpticalCapture();
 	const prepared = await capture([root], epoch, null);
@@ -277,6 +281,7 @@ async function buildExhibitionScene(variant: ExhibitionVariant) {
 		shading: tables.shading,
 		reflectance: tables.reflectance,
 		revision: `ws5-${name}`,
+		update: prepared.update,
 		note:
 			variant === 'full'
 				? 'WS0 Exhibition World through the production Room/Wall/Object/Region and Scene entity representations with admitted material resources; 45° distant sun replaces the geographic sky for headless D1/G4 inventory.'
@@ -284,6 +289,8 @@ async function buildExhibitionScene(variant: ExhibitionVariant) {
 	} satisfies ProductionFixture;
 }
 
-export const buildExhibitionFull = (): Promise<ProductionFixture> => buildExhibitionScene('full');
+/** `exact`: spheres and cylinders are themselves rather than their triangles, as on WebGPU. */
+export const buildExhibitionFull = (exact = false): Promise<ProductionFixture> =>
+	buildExhibitionScene('full', exact);
 export const buildExhibitionNoDielectric = (): Promise<ProductionFixture> =>
 	buildExhibitionScene('noDielectric');
