@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery' } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', TRACER } = process.env;
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
 const dir = `${OUT}/${tag}`;
@@ -115,6 +115,7 @@ try {
 			},
 			[name, REFERENCE ? 1e-5 : 0],
 		);
+	if (TRACER) await page.evaluate((tracer) => (window.__biskiqG3Tracer = tracer), TRACER);
 	if (REFERENCE) await page.evaluate(() => (window.__biskiqG3Passes = [16, 64, 256]));
 	const heap = async (label) => {
 		const mb = (v) => Math.round((v ?? 0) / 2 ** 20);

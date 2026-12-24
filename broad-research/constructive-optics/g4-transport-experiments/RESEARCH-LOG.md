@@ -724,9 +724,12 @@ comparison three neighbouring patches stood out at about 4 standard errors, 12 %
 and 1,500 CPU solves they are within 1.2. One difference stayed: some almost dark patches get about
 0.0003 on the CPU and nothing on the GPU, where lit ones have hundreds. The cause is not known.
 
-**Without a GPU** (`gpu13`) the CPU and its helpers light a camera move in 9.0 s, the Preview in 12.4, the Stage in 12.9
-and a lamp edit in 20.9, and need 47 to 98 s to settle. The camera move, Preview and lamp edit were 5.9, 8.9
-and 16.7 before this round: the fallback has become slower, and why has not been looked into.
+**Without a GPU.** `gpu13` changed to the CPU half way, with helpers that had nothing loaded yet: 9.0 s for a camera
+move. Traced by the CPU from the start (`cpu1`, `TRACER=cpu`) it takes 6.4 s, and 5.6 to 6.3 before this round, so the
+camera move has not become slower. A lamp edit took 19.4 s against 16.7 to 17.1; that is one run, whose
+cold start was slow as well (84 s against 76 to 80), so it does not settle the question. The Preview and
+Stage took 12.9 and 13.0 s. The 8.9 and 10.0 in the table come from runs that did not wait for each picture to
+settle, so they cannot be compared with these. Pictures need 48 to 98 s more to settle.
 
 **Frames.** In every step the gap between two frames had a 95th percentile of 16.8 ms. The longest single gaps
 were 633 ms cold, 300 after a sky edit and 283 after an hour edit; none over 17 on a camera move.
