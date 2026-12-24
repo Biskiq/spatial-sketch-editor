@@ -937,21 +937,21 @@ describe('WS6-correct Slice 4 · allocation objectives and targets', () => {
 		if (!planRes.ok) return;
 		const plan = planRes.plan;
 		expect(plan.sources.map((s) => s.sourceId)).toEqual(['A', 'B']);
-		expect(plan.milestones).toHaveLength(3);
+		expect(plan.milestones).toHaveLength(2);
 		expect(plan.milestones[0]!.sources.map((s) => s.cumulativePerReplicate)).toEqual([
 			4096, 4096,
 		]);
-		expect(plan.milestones[2]!.sources.map((s) => s.cumulativePerReplicate)).toEqual([
+		expect(plan.milestones[1]!.sources.map((s) => s.cumulativePerReplicate)).toEqual([
 			16384, 4096,
 		]);
-		expect(plan.milestones[2]!.sources[1]!.appendPerReplicate).toBe(0);
+		expect(plan.milestones[1]!.sources[1]!.appendPerReplicate).toBe(0);
 		// Ranges only for sources with a new milestone; canonical source/replicate order.
-		expect(plan.milestones[2]!.ranges).toHaveLength(8);
-		expect(plan.milestones[2]!.ranges[0]).toEqual({
+		expect(plan.milestones[1]!.ranges).toHaveLength(8);
+		expect(plan.milestones[1]!.ranges[0]).toEqual({
 			sourceId: 'A',
 			replicateIndex: 0,
-			firstOrdinal: 8192,
-			count: 8192,
+			firstOrdinal: 4096,
+			count: 12288,
 		});
 		for (const milestone of plan.milestones)
 			for (const range of milestone.ranges)
@@ -1043,10 +1043,10 @@ describe('WS6-correct Slice 4 · terminal stopping and progress', () => {
 	});
 
 	it('counts completed milestones without stopping early for small SE or observed peaks', () => {
-		const plan = singleSourcePlan(131072, 2);
+		const plan = singleSourcePlan(262144, 3);
 		const partial = evaluateWs6Progress({
 			plan,
-			committedBySource: { A: [8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192] },
+			committedBySource: { A: [16384, 16384, 16384, 16384, 16384, 16384, 16384, 16384] },
 			realizationKey: 'real-2',
 			terminalLinearSeChecks: [
 				{ objectiveId: 'flux', sourceId: 'A', se: 100, target: 0.1 },
@@ -1060,7 +1060,7 @@ describe('WS6-correct Slice 4 · terminal stopping and progress', () => {
 		expect(partial.progress.reason).toEqual([]);
 		const full = evaluateWs6Progress({
 			plan,
-			committedBySource: { A: [16384, 16384, 16384, 16384, 16384, 16384, 16384, 16384] },
+			committedBySource: { A: [32768, 32768, 32768, 32768, 32768, 32768, 32768, 32768] },
 			realizationKey: 'real-2',
 			terminalLinearSeChecks: [
 				{ objectiveId: 'flux', sourceId: 'A', se: 100, target: 0.1 },

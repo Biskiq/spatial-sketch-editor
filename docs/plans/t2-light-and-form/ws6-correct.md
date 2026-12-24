@@ -277,8 +277,9 @@ extra roots refine an image that is already shown. Terminal linear standard erro
 compared with these scales. A miss changes the label to `limited`; it never adds or selects
 samples. 
 Use one immutable plan per source. At milestone k append through
-`min(target_i, 32768 × 2^k)/8` per replicate, in canonical order, k from zero until all targets
-are met. Each prefix is a complete estimator with its own frozen operator. Reconstruct from
+`min(target_i, 32768 × 4^k)/8` per replicate, in canonical order, k from zero until all targets
+are met. A milestone never ends a run early: it publishes the light so far, and each one
+reconstructs the whole field, so the steps grow fourfold. Each prefix is a complete estimator with its own frozen operator. Reconstruct from
 **all** raw scores of that prefix. If `X` sums all contributions of a closed root to a cell,
 `q_i=Σ X/(N_i A)`, `K_i=R q_i` at base radiometry, then sum `gainFactor_i K_i` before nonlinear
 operations. Never multiply by reciprocal source selection, divide by hits or average milestones.
