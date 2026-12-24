@@ -687,6 +687,56 @@ then wait 2.1 to 2.3 s. A camera move has the same parts without the caustic lig
 The timeline tool and its readers are in `live-timeline/`; the runs named here and in section 27 are kept
 under `.git/qei/ws8-development/timelines`, on the machine that made them.
 
+## 29. The view on the graphics processor
+
+Same scene and machine as section 26. The GPU traces the view, decides which pixels the tile owns, filters
+the bounces, and works out the caustic light of the patches. The CPU does the same by the same draws, as reference and
+fallback: it takes over single pixels or patches the GPU cannot settle, and everything when the device is lost.
+
+| Step, seconds until the finished light is lit | Before | View and filter | + ownership and patches | Expected |
+|---|---|---|---|---|
+| Camera move | 5.9 | 1.9 | 0.8 | 0.5 to 1 |
+| Stage to Preview | 8.9 | 8.2 to 8.7 | 5.4 | not predicted |
+| Preview to Stage | 10.0 | 6.2 to 7.6 | 5.3 | not predicted |
+| One lamp at half | 16.7 | 14.1 | 9.2 | 8 to 9 |
+| Cold | 76.0 | 72.7 to 77.7 | 75.5 | about 65 |
+| Sky at 1.5 times | 71.5 | not run | 77.0 | 50 to 62 |
+| The sun an hour on | 60.1 | not run | 59.1 | 50 to 62 |
+
+One to three runs each. The sky and hour runs, and one cold run that took 82.3, had the page draw every
+frame, which slows the workers; they are not comparable with the column before. **Cold and sky did not
+reach what was expected.** Their time is in the world, which is still solved on the CPU.
+
+**The same light.** One view by both tracers in the live app, 64 samples a pixel: 3.3 s against 115.6 (4.2
+against 86.8 in the round before), 0.19 of 255 apart on average, 99 % of pixels within 1.
+
+| Compared with the CPU | Result |
+|---|---|
+| Ownership, with caustic light | 1 pixel of 468,000 differs |
+| Ownership, without | 2 pixels of 468,000 |
+| What the patches send out by themselves, same draws | 7e-8 (relative, root mean square) |
+| What they send each other, 200 GPU and 40 CPU solves | +0.09 % (standard error 0.20 %) |
+| Whole solution, 12 solves each with other draws | -0.48 % (standard error 0.40 %) |
+| Time of a solve, one CPU thread | 142 ms against 3,368 |
+
+The links between patches use other aims than the CPU, so they agree in the mean and not path by path. In that
+comparison three neighbouring patches stood out at about 4 standard errors, 12 % too bright. With 400 GPU
+and 1,500 CPU solves they are within 1.2. One difference stayed: some almost dark patches get about
+0.0003 on the CPU and nothing on the GPU, where lit ones have hundreds. The cause is not known.
+
+**Frames.** In every step the gap between two frames had a 95th percentile of 16.8 ms. The longest single gaps
+were 633 ms cold, 300 after a sky edit and 283 after an hour edit; none over 17 on a camera move.
+
+**Found on the way:**
+
+- **The final light was refused** on the GPU because its cells came in another order than the first light's.
+  Cells are now found by where they are.
+- **The switch to Preview solved the world again**, 82 to 89 s. Two materials that light cannot tell apart share
+  one name, and the check took them for a change. This was a defect of this branch.
+- **A lamp edit after such a switch traced again**, 55 s: the kept table listed a surface that the
+  key did not.
+- **One run was spoiled** by an edit of the source while it went on; its Preview time was not used.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
