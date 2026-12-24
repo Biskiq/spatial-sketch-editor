@@ -8,6 +8,7 @@ import type { DiffuseSources, Rgb } from '../diffuse/types';
 import type { DiffuseClosure } from '../diffuse/engine';
 import { joinOwnership, OWNERSHIP_ROWS, ownershipSteps, type OwnershipBlock } from './ownership';
 import { mediumStackAt, type TraceStats } from './path';
+import type { GpuTile, GpuView } from '../gpu-view/tile-gpu';
 import { createTileSums, createTileTracer, G4_FLAG } from './tile-block';
 import type { TileHelpers } from './tile-helpers';
 import { CHUNK_BUDGET_MS, tracePass } from './tile-schedule';
@@ -57,6 +58,8 @@ export type TraceJob = {
 	closure?: boolean;
 	/** Opt-in Stage 3c/6b caustic publication: inline payload or resident generation reference. */
 	caustic?: CausticTraceServerInput;
+	/** Leaves the GPU out, to compare the two. */
+	tracer?: 'cpu';
 };
 
 export type TraceStatsOut = Omit<TraceStats, 'labels'> & { labels: string[] };
@@ -154,6 +157,8 @@ export function createTraceHost(
 		readonly resolveCausticReference?: CausticTraceReferenceResolver;
 		/** Workers that share the tracing. */
 		readonly helpers?: TileHelpers;
+		/** Traces the tile instead, where it can. */
+		readonly gpu?: GpuView;
 	} = {},
 ) {
 	let running: { id: number; stopped: boolean } | null = null;
@@ -212,6 +217,7 @@ export function createTraceHost(
 				(closureHeld && closureSource(epoch, job.sources.key) === null);
 			const started = performance.now();
 			let helping: ReturnType<TileHelpers['beginView']> | null = null;
+			let gpuTile: GpuTile | null = null;
 			try {
 				const { view } = job;
 				if (!perspective(view))
@@ -372,20 +378,45 @@ export function createTraceHost(
 					stack,
 					caustic: g4Tile ? { ...g4Tile, source: eyeSource, solved: solvedCaustic } : null,
 				});
-				helping?.open(solvedCaustic, {
-					...tile,
-					sources: job.sources,
-					shading: job.shading,
-					closed: closure !== null,
-					caustic: g4Tile
-						? {
-								...g4Tile,
-								read: eyeSource !== null,
-								solved: solvedCaustic !== null,
-								uExpectedIdentity: job.caustic?.uExpectedIdentity ?? null,
-							}
-						: null,
-				});
+				const whole = !g4Tile || (g4Runtime && eyeSource && solvedCaustic && !g4Refused);
+				if (options.gpu && job.tracer !== 'cpu' && whole)
+					gpuTile = await options.gpu.begin(
+						{
+							ctx,
+							sources: job.sources,
+							caustic:
+								g4Runtime && solvedCaustic
+									? {
+											runtime: g4Runtime,
+											identity: job.caustic?.uExpectedIdentity ?? null,
+											solved: solvedCaustic,
+										}
+									: null,
+						},
+						{ ...tile, eyeSeed: g4Tile?.seed ?? 0, stack, only: g4Only },
+						{ due, pause },
+					);
+				if (stopped()) return stop(epoch, scene);
+				if (options.gpu && !gpuTile && job.tracer !== 'cpu')
+					labels.add(
+						`gpu-view-refused:${whole ? options.gpu.status().refused : 'no-caustic-light'}`,
+					);
+				const openHelpers = () =>
+					helping?.open(solvedCaustic, {
+						...tile,
+						sources: job.sources,
+						shading: job.shading,
+						closed: closure !== null,
+						caustic: g4Tile
+							? {
+									...g4Tile,
+									read: eyeSource !== null,
+									solved: solvedCaustic !== null,
+									uExpectedIdentity: job.caustic?.uExpectedIdentity ?? null,
+								}
+							: null,
+					});
+				if (!gpuTile) openHelpers();
 				let done = 0;
 				let last: Extract<TraceOutcome, { status: 'pass' }> | null = null;
 				for (const target of passes) {
@@ -393,23 +424,32 @@ export function createTraceHost(
 					if (refinement && last && done >= refinement.whole && sampled === owned)
 						sampled = unevenPixels(last.pass.radiance, width, height, owned, refinement.share);
 					samples += sampled.length * (target - done);
-					if (
-						sampled.length &&
-						!(await tracePass({
-							pixels: sampled,
-							from: done,
-							to: target,
-							tracer,
-							helpers: () => helping?.tracers() ?? [],
-							stopped,
-							add: sums.add,
-						}))
-					)
-						return stop(epoch, scene);
+					for (let from = done, run = 0; from < target; from += run) {
+						run = gpuTile ? options.gpu!.run : target - from;
+						const range = { from, to: Math.min(target, from + run), stopped, add: sums.add };
+						const pixels = gpuTile ? await gpuTile.trace({ ...range, pixels: sampled }) : sampled;
+						if (!pixels) return stop(epoch, scene);
+						if (gpuTile && !gpuTile.live()) {
+							// It lost its world or its device: the rest is for the CPU and its helpers.
+							gpuTile.end();
+							gpuTile = null;
+							labels.add('gpu-view-lost');
+							openHelpers();
+						}
+						const helpers = () => (gpuTile ? [] : (helping?.tracers() ?? []));
+						if (pixels.length && !(await tracePass({ ...range, pixels, tracer, helpers })))
+							return stop(epoch, scene);
+					}
 					let chunkStarted = performance.now();
 					done = target;
-					const corrections: Float64Array[] = [];
+					const corrections: (Float64Array | Float32Array)[] = [];
 					for (const filter of g4 ? [bounce, g4.bounce] : [bounce]) {
+						const averaged = await gpuTile?.average(filter);
+						if (stopped()) return stop(epoch, scene);
+						if (averaged) {
+							corrections.push(averaged);
+							continue;
+						}
 						const steps = filter.correctionSteps();
 						for (let step = steps.next(); ; step = steps.next()) {
 							if (step.done) {
@@ -707,6 +747,7 @@ export function createTraceHost(
 				}
 				return last ?? { status: 'refused', epoch, reason: 'no-passes' };
 			} finally {
+				gpuTile?.end();
 				helping?.end();
 				if (running === token) running = null;
 			}

@@ -725,7 +725,8 @@ function indexPatchKeys(config: unknown): Map<string, number> {
 	return index;
 }
 
-function bindingDrawableId(binding: V1PatchChartBinding): string | null {
+/** The drawable whose material a binding carries, as an optical hit names it. */
+export function bindingDrawableId(binding: V1PatchChartBinding): string | null {
 	if (!binding.material.startsWith('[')) return binding.material;
 	try {
 		const parsed = JSON.parse(binding.material) as unknown;

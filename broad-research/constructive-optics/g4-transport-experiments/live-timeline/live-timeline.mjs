@@ -3,18 +3,19 @@
 //   traced     the first traced picture, of whatever light there is
 //   lit        the first traced picture of the finished light
 //   settled    the last pass of that picture
-// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), relight (one lamp at half), sky (× 1.5), hour (the sun moves), replace (another source).
+// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), replace (another source).
 //
 //   ED=<checkout>/apps/editor OUT=<folder> STEPS=cold,preview,stage node live-timeline.mjs <tag>
 //
 // PROFILE=1 samples every worker's stack, so `timeline-blocks.py` can say what each stretch was spent on.
 // REFERENCE=1 traces every pixel 256 times from a pose 10 µm away: the same picture from other random numbers.
+// FRAMES=1 draws something every frame and says how far apart the frames of each step were.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, SETTLE = '1', LIMIT = '900', POSE = 'gallery' } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery' } = process.env;
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
 const dir = `${OUT}/${tag}`;
@@ -102,6 +103,7 @@ try {
 				published: g.published ?? 0,
 				finals: g.finals ?? 0,
 				taken: v.optical?.worldsTaken ?? 0,
+				tracer: (g.last?.labels ?? []).filter((label) => label.startsWith('gpu-view')).join(),
 			};
 		}, which);
 	const pose = (name) =>
@@ -123,6 +125,23 @@ try {
 		}
 		record.memory.push({ at: at(), label, rows });
 	};
+	if (FRAMES)
+		await page.evaluate(() => {
+			const canvas = document.body.appendChild(document.createElement('canvas'));
+			canvas.width = canvas.height = 256;
+			canvas.style.cssText = 'position:fixed;right:0;bottom:0;z-index:99';
+			const gl = canvas.getContext('webgl2');
+			const gaps = (window.frameGaps = []);
+			let last = performance.now();
+			const tick = (now) => {
+				gaps.push(now - last);
+				last = now;
+				gl.clearColor((now / 1000) % 1, 0, 0, 1);
+				gl.clear(gl.COLOR_BUFFER_BIT);
+				requestAnimationFrame(tick);
+			};
+			requestAnimationFrame(tick);
+		});
 	const start = { gallery: null };
 	async function step(name) {
 		const which = name.startsWith('preview') ? 'preview' : 'stage';
@@ -137,6 +156,14 @@ try {
 			await pose(POSE);
 		} else if (name === 'preview' || name === 'stage') await page.evaluate((t) => window.g4Exhibition.setTurn(t), which);
 		else if (name === 'camera') await pose('west');
+		else if (name === 'cpu' || name === 'gpu')
+			// The same world and view (10 µm away) from the other tracer.
+			await page.evaluate((tracer) => {
+				window.__biskiqG3Tracer = tracer;
+				const { pose } = window.g4Exhibition.info();
+				const [x, y, z] = pose.eye;
+				window.g4Exhibition.setPose({ ...pose, eye: [x + 1e-5, y, z] });
+			}, name);
 		else if (name === 'relight')
 			await page.evaluate((lampGain) => window.g4Exhibition.load({ revisionId: 'g4-stage-6b-4', lampGain, preview: false, edit: true }), Number(process.env.LAMP ?? 0.5));
 		else if (name === 'sky')
@@ -173,7 +200,7 @@ try {
 						clocks.lit = +(time - from).toFixed(2);
 						await heap(`${name}:lit`);
 					}
-					if (done && s.finals > (clocks.finals ??= ['camera', 'relight', 'sky', 'hour', 'replace'].includes(name) ? (before?.finals ?? 0) : 0)) {
+					if (done && s.finals > (clocks.finals ??= ['camera', 'cpu', 'gpu', 'relight', 'sky', 'hour', 'replace'].includes(name) ? (before?.finals ?? 0) : 0)) {
 						clocks.settled = +(at() - from).toFixed(2);
 						break;
 					}
@@ -187,6 +214,11 @@ try {
 			await page.waitForTimeout(150);
 		}
 		delete clocks.finals;
+		if (FRAMES) {
+			const gaps = (await page.evaluate(() => window.frameGaps.splice(0))).sort((a, b) => a - b);
+			const at = (share) => +gaps[Math.min(gaps.length - 1, Math.floor(share * gaps.length))].toFixed(1);
+			clocks.frames = { count: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), most: at(1) };
+		}
 		record.steps.push(clocks);
 		console.log(JSON.stringify(clocks));
 	}

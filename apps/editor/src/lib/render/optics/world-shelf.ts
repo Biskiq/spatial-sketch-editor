@@ -35,7 +35,8 @@ const SHELF_LIFE_MS = 60_000;
 
 /**
  * The surfaces of a new capture under their names in an older one, or `null` unless both have the
- * same occurrences and each material stands for exactly one other.
+ * same occurrences and each name stands for exactly one other. Materials that light cannot tell apart
+ * share a name.
  */
 export function matchDrawables(
 	older: Drawables,
@@ -44,20 +45,21 @@ export function matchDrawables(
 ): Map<{ readonly uuid: string }, string> | null {
 	if (older.size !== newer.size) return null;
 	const names = new Map<{ readonly uuid: string }, string>();
-	const owners = new Map<string, { readonly uuid: string }>();
+	const olderOf = new Map<string, string>();
+	const newerOf = new Map<string, string>();
 	for (const [path, slots] of newer) {
 		const before = older.get(path);
 		const materials = drawn.get(path);
 		if (!before || !materials || before.length !== slots.length) return null;
 		for (let slot = 0; slot < slots.length; slot++) {
 			const name = before[slot]!;
-			if ((name === null) !== (slots[slot] === null)) return null;
+			const own = slots[slot]!;
+			if ((name === null) !== (own === null)) return null;
 			if (name === null) continue;
-			const material = materials[slot]!;
-			if ((names.get(material) ?? name) !== name) return null;
-			if ((owners.get(name) ?? material) !== material) return null;
-			names.set(material, name);
-			owners.set(name, material);
+			if ((olderOf.get(own) ?? name) !== name || (newerOf.get(name) ?? own) !== own) return null;
+			olderOf.set(own, name);
+			newerOf.set(name, own);
+			names.set(materials[slot]!, name);
 		}
 	}
 	return names;

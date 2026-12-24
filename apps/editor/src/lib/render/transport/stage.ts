@@ -255,6 +255,10 @@ function buildTraceJob(
 		qualificationPasses.every((value) => Number.isInteger(value) && Number(value) > 0)
 			? (qualificationPasses as number[])
 			: null;
+	// The same for the tracer: the CPU's picture of a world that the GPU has shown.
+	const byCpu =
+		import.meta.env.DEV &&
+		(globalThis as { __biskiqG3Tracer?: unknown }).__biskiqG3Tracer === 'cpu';
 	return {
 		view: {
 			key,
@@ -268,6 +272,7 @@ function buildTraceJob(
 		closure: settled.closure !== false,
 		...(interim ? { passes: [1], interim } : passes ? { passes } : {}),
 		...(caustic ? { caustic } : {}),
+		...(byCpu ? { tracer: 'cpu' as const } : {}),
 	};
 }
 

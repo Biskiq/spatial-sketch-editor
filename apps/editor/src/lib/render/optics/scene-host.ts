@@ -43,6 +43,7 @@ import {
 	type CausticResidentOutcome,
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
+import { createGpuView } from '../gpu-view/tile-gpu';
 import { createTraceHost } from '../transport/host';
 import {
 	createTileHelpers,
@@ -202,9 +203,12 @@ export function createSceneHost(
 		relightable: relightStore,
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
 	};
+	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity }) : null;
+	void gpuView?.warm();
 	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources), {
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
+		...(gpuView ? { gpu: gpuView } : {}),
 	});
 	/** The plan that a helper makes of the solve that is to follow first light. */
 	let designing:
@@ -327,6 +331,7 @@ export function createSceneHost(
 		diffuse.interrupt();
 		trace.interrupt();
 		tileHelpers?.release();
+		gpuView?.release();
 		if (causticRunning) stopCausticToken(causticRunning);
 		releaseAllContinuations('snapshot-installed');
 		const result = scene.install(
@@ -1357,6 +1362,7 @@ export function createSceneHost(
 		capacity,
 		relightStore,
 		tileHelpers,
+		gpuView,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
 		causticStatus,
 		causticContinuationCount: () => activeContinuations.size,
@@ -1377,6 +1383,7 @@ export function serveSceneHost(
 		dispose() {
 			sceneHost.releaseCausticContinuations('worker-disposed');
 			sceneHost.tileHelpers?.release();
+			sceneHost.gpuView?.release();
 			releaseReceiverGeometry(sceneHost.scene);
 			sceneHost.generations.dispose();
 			sceneHost.relightStore.releaseAll();

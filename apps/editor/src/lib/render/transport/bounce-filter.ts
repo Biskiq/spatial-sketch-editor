@@ -82,6 +82,31 @@ export type BounceFilter = BounceSums & {
 	 * per light and pixel.
 	 */
 	correctionSteps(): Generator<undefined, Float64Array, undefined>;
+	/** The sums it averages, as they are now. */
+	chains(): BounceChains;
+	readonly width: number;
+	readonly height: number;
+	readonly lights: number;
+};
+
+/** What the average is made with, for the GPU that makes the same one. */
+export const BOUNCE_KERNEL = {
+	reachShare: REACH_SHARE,
+	minSpread: MIN_SPREAD,
+	minSpreadPixels: MIN_SPREAD_PIXELS,
+	levels: LEVELS,
+	taps: TAPS,
+	planeShare: PLANE_SHARE,
+	light: LIGHT,
+} as const;
+
+/** The layers of all pixels: a chain for each, and their sums. */
+export type BounceChains = {
+	readonly first: Int32Array;
+	readonly next: Int32Array;
+	readonly owner: Int32Array;
+	readonly sums: Float32Array;
+	readonly count: number;
 };
 
 /** A pixel can see several surfaces; each is a layer of its own, averaged with its own kind. */
@@ -176,6 +201,10 @@ export function createBounceFilter(width: number, height: number, lights: number
 	const pixels = width * height;
 	const { store, view } = createStore(pixels, lights);
 	return Object.assign(store, {
+		width,
+		height,
+		lights,
+		chains: view,
 		*correctionSteps(): Generator<undefined, Float64Array, undefined> {
 			const { first, next, owner, sums, count } = view();
 			const correction = new Float64Array(pixels * channels);

@@ -38,6 +38,7 @@ export function closureOf(state: ClosureState): DiffuseClosure {
 		targets: () => patchTargets(patches, x, patchAt),
 		solution: x,
 		parts: () => closureParts(state),
+		state: () => state,
 	};
 }
 

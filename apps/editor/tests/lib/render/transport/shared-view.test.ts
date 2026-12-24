@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest';
 import { createDiffuseHost } from '$lib/render/diffuse/host';
 import type { DiffuseSources } from '$lib/render/diffuse/types';
+import type { GpuView } from '$lib/render/gpu-view/tile-gpu';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createTraceHost, type TraceOutcome } from '$lib/render/transport/host';
 import { createTileHelpers, type TileHelpers } from '$lib/render/transport/tile-helpers';
@@ -34,9 +35,10 @@ it('a view with caustic light is the same whoever helps', async () => {
 	expect(solved.status).toBe('published');
 	const [width, height] = [96, 72];
 	const { trace: caustic } = witnessPublication(witness, { view: { key: 'shared', width, height } });
-	const run = async (helpers?: TileHelpers) => {
+	const run = async (helpers?: TileHelpers, gpu?: GpuView) => {
 		const host = createTraceHost(cabinet.scene, (epoch, key) => diffuse.closure(epoch, key), {
 			...(helpers ? { helpers } : {}),
+			...(gpu ? { gpu } : {}),
 		});
 		const seen: TraceOutcome[] = [];
 		const view = traceViewOf(cabinetCamera('primary'), 'shared', width, height);
@@ -67,6 +69,38 @@ it('a view with caustic light is the same whoever helps', async () => {
 	for (let round = 0; round < 2; round++) expect(await run(pool)).toEqual(alone);
 	for (const kind of ['ownership-block', 'patch-block', 'path-block', 'block'])
 		expect(asked.get(kind), kind).toBeGreaterThan(0);
+
+	// A GPU that gives every pixel back and then loses its device leaves the same picture, and the
+	// helpers take over once it is gone.
+	asked.clear();
+	let runs = 0;
+	let open = 0;
+	const failing: GpuView = {
+		run: 4,
+		warm: async () => {},
+		release: () => {},
+		status: () => ({ refused: null }) as ReturnType<GpuView['status']>,
+		begin: async () => {
+			open++;
+			return {
+				trace: async ({ pixels }) => (runs++, pixels),
+				average: async () => null,
+				live: () => runs < 2,
+				end: () => open--,
+			};
+		},
+	};
+	const [first, last] = await run(pool, failing);
+	expect(last!.labels).toContain('gpu-view-lost');
+	expect(last!.g4!.ownedPixels).toBe(alone[1]!.g4!.ownedPixels);
+	// Added up in shorter runs, so equal but for rounding.
+	const worst = (a: ArrayLike<number>, b: ArrayLike<number>) =>
+		Array.from(a).reduce((most, x, i) => Math.max(most, Math.abs(x - b[i]!)), 0);
+	expect(worst(first!.radiance, alone[0]!.radiance)).toBeLessThan(1e-6);
+	expect(worst(last!.radiance, alone[1]!.radiance)).toBeLessThan(1e-6);
+	expect(worst(last!.g4!.channels.combined, alone[1]!.g4!.channels.combined)).toBeLessThan(1e-6);
+	expect([runs, open]).toEqual([2, 0]);
+	expect(asked.get('block')).toBeGreaterThan(0);
 	pool.release();
 	expect(capacity.stats().used.cpu).toBe(0);
 }, 120_000);

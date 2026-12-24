@@ -530,19 +530,17 @@ export function createCausticController(options: {
 		lastReason = null;
 	}
 
-	/** The key of the surfaces that light can meet: a view may have materials that nothing shows. */
-	let shadingKey: { readonly of: object; readonly shown: object; readonly key: string } | null =
-		null;
-	function shadingKeyOf(shading: ReturnType<TransportShadingMemo>): string {
-		const shown = options.client.drawables?.();
-		if (!shown) return shading.key;
-		if (shadingKey?.of !== shading || shadingKey.shown !== shown)
-			shadingKey = {
-				of: shading,
-				shown,
-				key: JSON.stringify(shading.table.filter(([id]) => shown.has(id))),
-			};
-		return shadingKey.key;
+	type Shading = Pick<ReturnType<TransportShadingMemo>, 'table' | 'key'>;
+	let shown: { readonly of: Shading; readonly by: object; readonly shading: Shading } | null = null;
+	/** The surfaces that light can meet: a view may have materials that nothing shows. */
+	function shownShading(shading: Shading): Shading {
+		const by = options.client.drawables?.();
+		if (!by) return shading;
+		if (shown?.of !== shading || shown.by !== by) {
+			const table = shading.table.filter(([id]) => by.has(id));
+			shown = { of: shading, by, shading: { table, key: JSON.stringify(table) } };
+		}
+		return shown.shading;
 	}
 
 	function releaseProvisionalFor(targetKey: string, reason: string): void {
@@ -1648,13 +1646,15 @@ export function createCausticController(options: {
 			// passes the full settled D1 state (including serial). The returned
 			// `shading.key` remains the material/reflectance table key only, so the
 			// physical dependency stays invariant to D1 rescheduling.
-			const shading = shadingMemo(participants(options.roots()), d1 ?? { reflectance });
+			const shading = shownShading(
+				shadingMemo(participants(options.roots()), d1 ?? { reflectance }),
+			);
 			const dependencies: CausticTransportDependencies = {
 				epoch: epochKey(epoch),
 				capture: dependency,
 				route,
 				sources: sources.key,
-				shading: shadingKeyOf(shading),
+				shading: shading.key,
 			};
 			const dependencyKey = causticTransportKey(dependencies);
 			const replay = options.dispersiveReplay?.() ?? null;

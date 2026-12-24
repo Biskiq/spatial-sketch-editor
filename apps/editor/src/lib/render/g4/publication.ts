@@ -1034,6 +1034,7 @@ export function buildCausticTraceRuntime(
 	options?: { readonly isLive?: () => { readonly live: boolean; readonly reason?: string } },
 ): {
 	readonly provider: CausticQProvider;
+	readonly field: ReconstructedReceiverField;
 	readonly uStore: UReceiverStore | null;
 	readonly uPointResolver: UReceiverHitResolver | null;
 	/** Present when receivers gathered daylight; eye paths then need it to see all light. */
@@ -1069,6 +1070,7 @@ export function buildCausticTraceRuntime(
 			: null;
 	return {
 		provider,
+		field,
 		uStore,
 		uPointResolver: uStore ? resolver : null,
 		...(field.daylight && resolver

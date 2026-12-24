@@ -1,5 +1,5 @@
 /** Public request/result contracts of the retained D1 diffuse engine. */
-import type { ClosurePart } from './closure';
+import type { ClosurePart, ClosureState } from './closure';
 import type { GuideTargets } from '../transport/broad-guide';
 import type { Vec3 } from '../atmosphere/types';
 import type { OccurrenceBoundsChange, OpticalHit } from '../optics/types';
@@ -167,6 +167,8 @@ export type DiffuseClosure = {
 	solution?: object;
 	/** What another worker needs to read it as well (`joinClosure`). */
 	parts?(): Iterable<ClosurePart>;
+	/** What it reads, for a copy in another form. */
+	state?(): ClosureState;
 };
 
 export type SharedCertificate = {

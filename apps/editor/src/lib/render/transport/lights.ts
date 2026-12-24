@@ -81,6 +81,8 @@ export type LightSet = {
 	/** Whether each set has a source at all; without one it needs no random numbers. */
 	readonly hasFar: boolean;
 	readonly hasNear: boolean;
+	/** The chance that `sampleFar` takes this source; zero for a near one. */
+	farChance(key: string): number;
 	/** One distant source or the sky. */
 	sampleFar(receiver: Vec3, u0: number, u1: number, u2: number): LightSample | null;
 	/** One lamp or area light, chosen by what it would send to `receiver` unblocked. */
@@ -273,6 +275,7 @@ export function createLightSet(sources: DiffuseSources): LightSet {
 		bytes: skyBytes,
 		hasFar: far.length > 0,
 		hasNear: near.length > 0,
+		farChance: (key) => probability.get(lights.findIndex((l) => l.key === key)) ?? 0,
 		sampleFar: (receiver, u0, u1, u2) => {
 			if (!far.length) return null;
 			const { at, within } = choose(farChances, u0);

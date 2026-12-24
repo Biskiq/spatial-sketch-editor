@@ -179,5 +179,13 @@ describe('matching the materials of two captures', () => {
 		expect(
 			matchDrawables(older, new Map([...newer, ['wall', ['a', null]]]), new Map([...drawn, ['wall', [a, a]]])),
 		).toBeNull();
+		// Two looks of one surface, bound to other reflections, have one name.
+		expect(
+			matchDrawables(
+				new Map([['floor', ['x']], ['wall', ['x']]]),
+				new Map([['floor', ['a']], ['wall', ['a']]]),
+				new Map([['floor', [a]], ['wall', [b]]]),
+			),
+		).toEqual(new Map([[a, 'x'], [b, 'x']]));
 	});
 });

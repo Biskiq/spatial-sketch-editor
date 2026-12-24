@@ -148,13 +148,17 @@ export function coupledDiffuseAlbedo(rho: number, metalness: number, denom: numb
 	return metalness > 0 ? rho / denom : Math.min(1, rho / denom);
 }
 
-function effectiveEta(shading: SurfaceShading): number | null {
+export function effectiveEta(shading: SurfaceShading): number | null {
 	if (shading.ior !== undefined && shading.ior > 1) return shading.ior;
 	const f0 = Math.max(shading.f0[0], shading.f0[1], shading.f0[2]);
 	if (!(f0 > 0)) return null;
 	const s = Math.sqrt(Math.min(0.999, f0));
 	return (1 + s) / (1 - s);
 }
+
+/** Whether a surface has layers beyond a plain matte and mirror lobe. */
+export const isLayered = (shading: SurfaceShading): boolean =>
+	buildCraftBsdf(shading, true) !== null;
 
 function buildCraftBsdf(shading: SurfaceShading, diffuseClosed: boolean): CraftBsdf | null {
 	const hasCoat = (shading.clearcoat ?? 0) > 0;

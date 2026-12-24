@@ -41,7 +41,7 @@ const directions = (() => {
 })();
 
 /** The same for whole bytes of an index: one table of 256 for each byte of each dimension. */
-const byteDirections = (() => {
+export const byteDirections = (() => {
 	const table = new Uint32Array(GROUP * 4 * 256);
 	for (let d = 0; d < GROUP; d++)
 		for (let byte = 0; byte < 4; byte++)
