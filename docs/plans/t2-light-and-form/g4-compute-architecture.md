@@ -61,6 +61,10 @@ many different rooms are not covered.
 | GPU sky solve | 0.17 s, error under 1e-6 | WS9 atmosphere |
 | Gallery cells against the limit that coarsens the World | 62,300 of 65,536 | Decision 3 |
 
+The Grand Hall, two floors with an open stair, is the second World measured: 84–86 s cold and 13.6 s for a lamp. It
+broke four assumptions that the gallery had hidden ([log, section 30](../../../broad-research/constructive-optics/g4-transport-experiments/RESEARCH-LOG.md)).
+New paths are therefore tested on both.
+
 Projected, not measured: 0.5–1.2 s of world light for an area on the M2; 3–4 areas at full detail in 256 MiB,
 about 100 in 4 GiB; time saved for each MiB kept is 43–101 ms for path notes, 6–13 for the light of each source,
 4–9 for D1's rays, about 3 for a full ray network.
@@ -77,10 +81,14 @@ All in `apps/editor/src/lib/render/`:
 | Paths that start on patches | `gpu-view/patch-paths.ts`, `gpu-view/wgsl/patches.ts` |
 | Residency, loss of the device, hand-over to the CPU | `gpu-view/tile-gpu.ts`, `transport/host.ts` |
 | CPU references | `g4/caustic-producer.ts`, `g4/receiver-gather.ts`, `g4/caustic-closure.ts`, `transport/path.ts` |
-| Relightable light for each source | `g4/relight-store.ts` |
+| Relightable light for each source | `g4/relightable-store.ts` |
+| GPU against CPU on one frozen World, with the CPU's side kept | `tests/e2e/g4-stage-6b/gpu-parity/` |
 
 Two rules proved themselves: the GPU draws the same random numbers as the CPU, so errors show path by
 path; and it gives back whatever it cannot settle, so a hard case costs time and not correctness.
+
+**A solve shared by several pictures adds the same error to all of them.** Compare solves over repeats, and
+pictures on one solution; the parity test does both.
 
 The view on the GPU does not yet take coverage, fog, weather, profiled lights, layered materials, receiver
 events, dispersive replay or provisional light. Those views run on the CPU.
@@ -107,6 +115,7 @@ C1 already writes the path note that WS10 needs. Defining it later would open th
 | D2 · Repair: subtract the old light of named paths, add the new | Bit-identical to a fresh solve of the edited World with the same aims. Any change of aims is itself a dependency |
 | D3 · Sky light split at the horizon | A gain edit of the sky scales its half and equals a fresh solve |
 | **D4 · Repair switched on** | Object, lamp, sky, material and undo journeys; cost of an object edit about the same at 1, 4 and 16 areas |
+| D5 · Aim and status by contribution | `missing-sampled-strata` tells a caster that is out of sight from one that was missed; peaks that matter on screen meet their goals |
 | E1 · Retention by the time a result saves for its bytes | Evicting anything changes time and never light |
 | E2 · Budgets from measured headroom | Frames and cancellation hold while budgets grow; a busy or hot machine gives them back |
 | **E3 · Quality levels** | Evidence for each level; one stronger machine has run the higher ones |
@@ -125,6 +134,10 @@ edit that changes where paths aim, and undo.
 | Recomputing everything on each edit | 50–120 s projected at 100 areas | – |
 | Live weights in the aim lists | Did not pay | New evidence |
 | Streaming Worlds, several GPUs, a separate high-end renderer | Outside the scope | Owner |
+
+A solved gallery compresses to 11–14 MB, 4–5 MB with coarser cells, and a page has drawn from such a file without
+solving anything ([log, section 32](../../../broad-research/constructive-optics/g4-transport-experiments/RESEARCH-LOG.md)). Keep solved light free of camera,
+editor and device state, so that prepared delivery to visitors stays open. It is not part of WS9 or WS10.
 
 To be tried when its trigger appears: compressed results (I2 evicts often), an old solution as the start for a sky
 or hour edit (after C3), fast exchange between facing walls (large regular rooms).

@@ -60,7 +60,10 @@ Evidence is stored in `<git common dir>/qei/`, shared by all worktrees and never
   head with `ws8-explicit-u.landed` set to `true`. WS8 also adds its own witnesses, regenerates
   `inventory.json`, and removes `ws8.spectral` from `OBLIGATIONS`.
 - **Offline references:** `cachedReference()` in `qei.mjs` keys an artifact by problem, algorithm,
-  precision, sampling and generator digest. No producer uses it yet.
+  precision, sampling and generator digest. The first producer is
+  [`gpu-parity`](../../../apps/editor/tests/e2e/g4-stage-6b/gpu-parity/parity.mjs), which keeps the CPU's
+  pictures of a frozen World. Its generator is the content of every file the CPU tracer is built from,
+  and it refuses to run if one of them is GPU code. What the GPU draws is never kept.
 
 A new witness calls `gate(id, check)` unconditionally and wraps observations that may be absent
 in `need()`.
@@ -116,7 +119,7 @@ has not merged, so its times are not a like-for-like comparison with the WS1 bas
 - One browser session per run. Resume restarts at the witness, not in the middle of a phase.
 - Any production or harness change invalidates every mounted witness. This is deliberate, and
   narrower dependency groups would need proof that they are safe.
-- `cachedReference()` is tested but no producer uses it yet.
+- `cachedReference()` serves numerical references only. A mounted witness never reads one.
 - Evidence is local to one clone and has no automatic cleanup.
 - Capacity, responsiveness and watchdog qualification on the physical M2 are outside this runner. The
   `ws7.m2-capacity-responsiveness-watchdog` obligation tracks them against

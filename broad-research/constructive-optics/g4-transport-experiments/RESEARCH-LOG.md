@@ -744,6 +744,86 @@ were 633 ms cold, 300 after a sky edit and 283 after an hour edit; none over 17 
   key did not.
 - **One run was spoiled** by an edit of the source while it went on; its Preview time was not used.
 
+## 30. A second World, and what it broke
+
+The Grand Hall (`hall-exhibition.ts`) has two floors, a stair opening and slanted room edges, and is several times the
+gallery. It is the first World that is too large for cells of 0.125 m, and nothing had been tuned on it.
+
+| Seconds until lit | Gallery (`gal7`, quiet machine) | Hall, first runs | Hall, now |
+|---|---|---|---|
+| Cold | 67.1, first light at 20.8 | light refused | 84 to 86 |
+| One lamp changed | 7.9 | 54 to 90 | 13.6 |
+| Camera move | 0.7 | | |
+| Stage to Preview, and back | 4.7, 4.3 | | |
+
+One to three runs each. Every one of these was a defect that the gallery could not show:
+
+- **Slanted edges lost the light.** Cells cut by a slanted edge were refused in a large World.
+- **A lamp edit traced again.** The key of the retained light held the cell size that was asked for, and not the
+  coarser one that was used.
+- **Patches aimed with lists of their own.** Those of a large World did not fit. Neighbours now share one.
+- **Worker steps** over 32 ms in four places that grow with the World. They pause now.
+
+On the lower floor the GPU's picture at 64 paths is 1.4 to 2.0 % brighter than the CPU's at one path, and blocks differ
+by 2.5 % in the median, which is the CPU's noise. A full CPU picture of the Hall takes more than 170 s, so there is
+no better comparison of this World.
+
+**A path for a first look at new light, written and never run, was removed** and not kept for later.
+
+## 31. The GPU against the CPU, to the third digit
+
+Section 29 compared one view at 64 paths. `gpu-parity/` now does it as a test: one frozen gallery, two views, eight
+pictures each with other draws, and 16 solves of the light between patches by each tracer. The limits were set before
+the first comparison. The CPU's pictures take three to five minutes and are kept; a run that finds them takes
+about one.
+
+| GPU against CPU, ± one standard error | Exhibits | West | Limit |
+|---|---|---|---|
+| Which pixels are drawn | same | same | 0.1 % |
+| Ordinary light, worst colour | +0.12 ± 0.08 % | 0.00 ± 0.05 % | 1 % |
+| Caustic light in glossy surfaces, worst colour | -0.17 ± 0.14 % | +0.13 ± 0.09 % | 1 % |
+| All light, worst colour | -0.03 ± 0.07 % | +0.06 ± 0.05 % | 1 % |
+| Darkest part of the picture | -0.08 ± 0.12 % | +0.11 ± 0.13 % | 2 % |
+| Light between patches, 16 solves each | -0.07 ± 0.45 % red, +0.03 ± 0.39, +0.09 ± 0.24 | | 2 % |
+| Ordinary light with and without caustic light, GPU | same bits | same bits | none |
+
+The test holds the shift plus its 95 % interval against the limit; the largest of these is 0.99 % of 2, for the solves in red.
+
+- **The first run failed**, 3 % too dark in red. Each tracer had solved the patches once with draws of its own, and all
+  eight pictures read that one solution, so its error was in none of the intervals. With the reference's
+  solution in both, the difference is gone; and 16 solves each show the solves agree. The spread
+  of one solve is about 1.4 % in red.
+- **It notices.** Matte reflection made 2 % too bright on the GPU fails eleven checks.
+- **A pixel traced alone lost surfaces.** The store of the bounce filter began with room for one and could not grow
+  from there. Found because a comparison came out as not-a-number.
+
+**The bias of glossy views is gone.** Section 26 had left the shared bounce with a relative squared bias of 0.0053. The same
+four views on the present GPU tracer give at most 0.0003, and no band of brightness is off by more than
+0.8 %. Which of the later corrections removed it was not isolated.
+
+**`missing-sampled-strata` is not missing light in this scene.** An object counts as sampled when each source has
+been seen to reach it. 28 of 60 pairs never were, and with 20,000 rays aimed at each of them still none was: they are out
+of sight. The status stays, because the check cannot tell this from bad luck. What does fall short: 924 of 40,314
+goals for a cell's noise, 48 of 72 for peaks.
+
+## 32. What a visitor would download
+
+`gpu-parity` opens a page that is given a solved World and nothing else, and draws from it. From the same machine the page is ready
+in 0.4 to 3 s, and it solves no light. That is the visitor's case, so its file was measured, all of it: geometry, D1's
+closure, caustic light by source, glossy moments, gathered daylight.
+
+| Gallery | Cells | In memory | Compressed (zstd) | With 32-bit numbers |
+|---|---|---|---|---|
+| Preview quality, 0.25 m | 18,687 | 27 MB | 4.9 MB | 3.6 MB |
+| Full quality, 0.125 m | 62,539 | 55 MB | 13.9 MB | 10.6 MB |
+
+- The caustic light by source is most of it, and it splits by source and by area. Progressive loading is
+  possible without a new format of the light.
+- Text, mostly names of cells, is a quarter to a half of the size in memory and almost nothing once compressed.
+- **Kept open:** the light has no camera, no editor state and no machine in it, so it can be a delivery derivative
+  beside the authored project. Smaller numbers and coarser cells for weak machines need evidence of their own.
+- **Not done:** a file format, versions, or anything in the publishing system. Pictures with 32-bit values were not compared.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

@@ -185,6 +185,8 @@ function fakeReport(labels: string[]): CausticReport {
 		untransported: [],
 		cellSizeM: 0.5,
 		roots: 512,
+		rootRanges: [],
+		gathered: [],
 		slices: 1,
 		timingsMs: {},
 		memory: null,

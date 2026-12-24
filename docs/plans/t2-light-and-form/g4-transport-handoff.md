@@ -128,10 +128,8 @@ Ids, gates and thresholds are unchanged ([decision](./g4-stage-6b.md#62-ws6-befo
 All three run at acceptance tier on the WS8 head, on the 16 GB M2 with verified WebGPU, and must pass
 before WS8 is merge-ready. The matte court cannot stand in for them.
 
-**Flags.** `ws6-correct` is still `landed: false` in
-[`capabilities.json`](../../../apps/editor/tests/e2e/g4-stage-6b/capabilities.json), although #637 has
-merged. WS8 sets it together with `ws8-explicit-u`; until both are true the witnesses report
-`outstanding`. Link the spectral witnesses separately from these three.
+**Flags.** WS8 set `ws6-correct`, `ws8-spectral` and `ws8-explicit-u` to `landed: true` in
+[`capabilities.json`](../../../apps/editor/tests/e2e/g4-stage-6b/capabilities.json).
 
 ## WS6 baseline for WS8
 
@@ -203,13 +201,11 @@ seeds, budget and evidence digests. Apply [QEI validity rules](../../qa/qei/READ
 
 | Limitation | Owner |
 | --- | --- |
-| Glossy receivers get no focused light; exhibition pixels are refused | WS8 |
-| 0.125 m base over the exhibition | WS8 |
 | Procedural wood, timber and cloth withhold focused light for the scene | WS8 comparison, then craft and receiver owners |
-| Partly metallic receivers have no accepted family | WS8 |
 | Formal exhibition worker-step result | WS7 |
 | Full 200-update calibration and WS6 acceptance matrix rows | WS7 |
-| Sources that need more than 131,072 roots end `limited` | G4 sampling |
+| Sources that need more than 131,072 roots end `limited`; peaks fall short most | [WS10, D5](./g4-compute-architecture.md#ws10--repair-retention-and-elastic-use-of-hardware) |
+| Cold, sky and hour updates still take about a minute | [WS9](./g4-compute-architecture.md#ws9--atmosphere-and-world-illumination-on-the-gpu) |
 | Eight replicates give a noisy standard error, leaning to `limited` | G4 sampling |
 | Gain-only relight keeps the old peak cells | G4 receiver |
 | Pilot overhead on evenly lit areas aligned with the grid | G4 receiver |
