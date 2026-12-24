@@ -524,6 +524,7 @@ function stageTransitionControl(witness: Awaited<ReturnType<typeof loadStage3cWi
 					width: size[0],
 					height: size[1],
 					spp: 1,
+					samples: size[0] * size[1],
 					radiance,
 					owned: size[0] * size[1],
 					unresolved: 0,

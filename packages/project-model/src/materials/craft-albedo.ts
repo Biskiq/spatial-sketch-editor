@@ -179,11 +179,42 @@ function* ggxTableSteps(
 export const CRAFT_TABLE_LIMIT = 1024;
 const cache = new Map<string, AlbedoTable>();
 
+/** Tables between which one lobe is interpolated, by response, then roughness, then anisotropy. */
+type Blend = readonly { readonly table: AlbedoTable; readonly w: number }[];
+/** A scene has few lobes and asks for each again and again. Textured ones do not pile up here. */
+const BLEND_LIMIT = 256;
+const blends = new Map<LobeFresnel, Map<number, Map<number, Blend>>>();
+let blendCount = 0;
+
+function blendOf(roughness: number, anisotropy: number, eta: LobeFresnel): Blend {
+	const known = blends.get(eta)?.get(roughness)?.get(anisotropy);
+	if (known !== undefined) return known;
+	// Making the tables may drop others, and with them every blend: so they come first.
+	const blend = latticeNodes(roughness, anisotropy).map(({ ri, aj, w }) => ({
+		table: latticeTable(ri, aj, eta),
+		w,
+	}));
+	if (blendCount >= BLEND_LIMIT || blends.size === 0) {
+		blends.clear();
+		blendCount = 0;
+	}
+	let byRoughness = blends.get(eta);
+	if (!byRoughness) blends.set(eta, (byRoughness = new Map()));
+	let byAnisotropy = byRoughness.get(roughness);
+	if (!byAnisotropy) byRoughness.set(roughness, (byAnisotropy = new Map()));
+	byAnisotropy.set(anisotropy, blend);
+	blendCount += 1;
+	return blend;
+}
+
 function* cachedSteps(key: string, build: () => AlbedoSteps): AlbedoSteps {
 	const known = cache.get(key);
 	if (known !== undefined) return known;
 	const table = yield* build();
-	if (cache.size >= CRAFT_TABLE_LIMIT) cache.delete(cache.keys().next().value!);
+	if (cache.size >= CRAFT_TABLE_LIMIT) {
+		cache.delete(cache.keys().next().value!);
+		blends.clear();
+	}
 	cache.set(key, table);
 	return table;
 }
@@ -263,8 +294,7 @@ export function ggxLobeAlbedo(
 ): { readonly e: number; readonly average: number } {
 	let e = 0;
 	let average = 0;
-	for (const { ri, aj, w } of latticeNodes(roughness, anisotropy)) {
-		const table = latticeTable(ri, aj, eta);
+	for (const { table, w } of blendOf(roughness, anisotropy, eta)) {
 		e += w * albedoAt(table, wo);
 		average += w * table.average;
 	}
@@ -373,6 +403,7 @@ export function* prepareSheenAlbedoSteps(sheenRoughness: number): Generator<void
 /** Drop every lazily built table (tests measure cold build cost with this). */
 export function clearCraftAlbedoTables(): void {
 	cache.clear();
+	blends.clear();
 }
 
 export function craftAlbedoTableCount(): number {

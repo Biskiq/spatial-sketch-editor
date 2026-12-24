@@ -128,7 +128,7 @@ export function queryTableLeaf(
 	if (sampledZero) labels.unshift('sampled-zero');
 	if (contributions.some((entry) => entry.rgb.some((value) => value < 0)))
 		labels.push('signed-negative-lobe-preserved');
-	return sealContract({
+	return {
 		ok: true as const,
 		status: sampledZero ? ('sampled-zero' as const) : ('measured' as const),
 		sampledZero,
@@ -140,7 +140,7 @@ export function queryTableLeaf(
 		family: leaf.family,
 		coverage,
 		labels,
-	});
+	};
 }
 
 export function queryUReceiver(store: unknown, queryInput: unknown): UReceiverQueryResult {
@@ -156,7 +156,7 @@ export function queryUReceiver(store: unknown, queryInput: unknown): UReceiverQu
 	const entry = findUReceiverStoreEntry(store, query.expected.leafId);
 	if (!entry && store.table) {
 		const leaf = findUReceiverTableLeaf(store.table, query.expected.leafId);
-		if (leaf) return queryTableLeaf(store.identity, store.table, leaf, query);
+		if (leaf) return sealContract(queryTableLeaf(store.identity, store.table, leaf, query));
 	}
 	if (!entry)
 		return fail(

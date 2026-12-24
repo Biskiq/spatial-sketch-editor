@@ -34,6 +34,7 @@ import {
 	type TraceStats,
 } from './path';
 import { createPixelSampler } from './pixel-sampler';
+import { unevenPixels } from './uneven-pixels';
 import { hashKey, sampler } from './random';
 import { specularOwned } from './surface';
 import { solveCausticSteps, type SolvedCaustic } from '../g4/caustic-closure';
@@ -62,6 +63,11 @@ import {
 /** The longest tile edge G3 traces; larger views are upsampled (labelled). */
 export const TILE_MAX_EDGE = 480;
 export const DEFAULT_PASSES = [1, 4, 16, 64] as const;
+/**
+ * Beyond `whole` samples a pixel, only this share of the pixels gets more. In the gallery that
+ * leaves 0.054 of relative error where 64 samples everywhere leave 0.050, for 26 a pixel.
+ */
+export const DEFAULT_REFINEMENT = { whole: 16, share: 0.2 } as const;
 /** Paths between cancellation checks; the first ones in a room also work out where to aim. */
 const MIN_CHUNK_PATHS = 4;
 const MAX_CHUNK_PATHS = 256;
@@ -89,6 +95,8 @@ export type TraceJob = {
 	shading: [string, SurfaceShading][];
 	/** Cumulative samples per pixel after each published pass. */
 	passes?: readonly number[];
+	/** Passes beyond `whole` go to this share of the pixels. By default only without `passes`. */
+	refinement?: { readonly whole: number; readonly share: number };
 	/** Close diffuse continuations on D1's retained solve when it matches. */
 	closure?: boolean;
 	/** Opt-in Stage 3c/6b caustic publication: inline payload or resident generation reference. */
@@ -144,7 +152,10 @@ export type TracePass = {
 	view: string;
 	width: number;
 	height: number;
+	/** Samples of the pixels with the most. */
 	spp: number;
+	/** Samples taken so far, over all pixels. */
+	samples: number;
 	/** Linear RGB radiance and ownership (alpha 1 owned, 0 raster) per pixel. */
 	radiance: Float32Array;
 	/** Colour and normal of what each pixel sees (`guide-images.ts`), for display only. */
@@ -556,6 +567,9 @@ export function createTraceHost(
 
 				const passes = (job.passes ?? DEFAULT_PASSES).filter((n) => n > 0);
 				const final = passes[passes.length - 1] ?? 0;
+				const refinement = job.refinement ?? (job.passes ? null : DEFAULT_REFINEMENT);
+				let sampled = owned;
+				let samples = 0;
 				const sum = new Float64Array(width * height * 3);
 				const validCount = new Uint32Array(width * height);
 				const invalidCount = new Uint32Array(width * height);
@@ -580,11 +594,14 @@ export function createTraceHost(
 				let done = 0;
 				let chunkPaths = 0;
 				let chunkStarted = performance.now();
-				let last: TraceOutcome | null = null;
+				let last: Extract<TraceOutcome, { status: 'pass' }> | null = null;
 				for (const target of passes) {
 					if (g4ReferenceReleased()) return stop(epoch, scene);
+					if (refinement && last && done >= refinement.whole && sampled === owned)
+						sampled = unevenPixels(last.pass.radiance, width, height, owned, refinement.share);
+					samples += sampled.length * (target - done);
 					for (let s = done; s < target; s++)
-						for (const pixel of owned) {
+						for (const pixel of sampled) {
 							if (
 								chunkPaths >= MIN_CHUNK_PATHS &&
 								(chunkPaths >= MAX_CHUNK_PATHS ||
@@ -961,6 +978,7 @@ export function createTraceHost(
 							width,
 							height,
 							spp: done,
+							samples,
 							radiance,
 							guides: guides.read(validCount),
 							owned: validOwned,

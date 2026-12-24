@@ -17,6 +17,7 @@ const passOf = (view: string, spp: number, final: boolean): TracePass => ({
 	width: 48,
 	height: 32,
 	spp,
+	samples: spp * 48 * 32,
 	radiance: new Float32Array(48 * 32 * 4).fill(1),
 	guides: new Float32Array(48 * 32 * GUIDE_CHANNELS),
 	owned: 48 * 32,
