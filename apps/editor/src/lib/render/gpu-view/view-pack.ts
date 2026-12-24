@@ -36,13 +36,32 @@ export type PackedWorld = {
 	/** The first twelve words of the uniforms, and the twelve that tell of caustic light. */
 	readonly uniforms: readonly number[];
 	readonly caustic: readonly number[];
-	/** Seven words that tell where to aim, and how large the lists of all patches are. */
+	/** Six words that tell where to aim. */
 	readonly aims: readonly number[];
 	readonly patchCount: number;
+	/** Whether caustic light has lists of its own. */
+	readonly causticLists: boolean;
 	/** The cells of caustic light in the order of their numbers. */
 	readonly cells: readonly { readonly cellId: string }[];
-	readonly listBytes: number;
+	readonly lists: AimLists;
 };
+
+export type AimLists = {
+	/** How many patches in a row share a list, as a power of two. */
+	readonly sharing: number;
+	readonly count: number;
+	readonly bytes: number;
+};
+
+/**
+ * Lists for all patches, shared as often as `sharing` says. A shared list aims less well, which
+ * costs noise and never light: every direction is divided by the chance that this list gives it.
+ */
+export function aimListsOf(patches: number, caustic: boolean, sharing: number): AimLists {
+	const count = Math.ceil(patches / 2 ** sharing);
+	const rows = LIST_ROWS.both + (caustic ? LIST_ROWS.straight : 0);
+	return { sharing, count, bytes: Math.max(16, rows * count * 16) };
+}
 
 /** Pauses between its parts, none of which takes long. */
 export function* packWorldSteps(
@@ -92,7 +111,7 @@ export function* packWorldSteps(
 	const lit = [closure?.light, solved, light?.cells, light?.bands];
 	const [, placesAt, underAt, targetsAt] = starts(...words, null);
 	const [, solvedAt, cellsAt, bandsAt, treesAt] = starts(...lit, null);
-	let aims: number[] = new Array<number>(7).fill(0);
+	let aims: number[] = new Array<number>(6).fill(0);
 	if (state && closure) {
 		const nowhere = () => -1;
 		const ordinary = yield* buildAimTreeSteps(patchTargets(patches, state.exitance, nowhere));
@@ -110,7 +129,6 @@ export function* packWorldSteps(
 			treesAt!,
 			room ? treesAt! + causticAt! : 0,
 			treesAt! + leavesAt!,
-			LIST_ROWS.both * patches.length,
 			targetsAt!,
 			targetsAt! + targets.panesAt,
 			shown.length,
@@ -158,9 +176,8 @@ export function* packWorldSteps(
 				: new Array<number>(12).fill(0),
 		aims,
 		patchCount: patches.length,
-		listBytes: patches.length
-			? (LIST_ROWS.both + (caustic ? LIST_ROWS.straight : 0)) * patches.length * 16
-			: 16,
+		lists: aimListsOf(patches.length, !!caustic, 0),
+		causticLists: !!caustic,
 		cells: places?.cells ?? [],
 	};
 }
@@ -263,8 +280,10 @@ export function packView(world: PackedWorld, setup: ViewSetup): ArrayBuffer {
 	words[40] = stack.length;
 	words.set(world.caustic, 44);
 	words[56] = setup.eyeSeed ?? 0;
-	words.set(world.aims, 57);
-	words[64] = setup.aimed ? 1 : 0;
+	const [trees, targets] = [world.aims.slice(0, 3), world.aims.slice(3)];
+	const { sharing, count } = world.lists;
+	words.set([...trees, LIST_ROWS.both * count, ...targets, setup.aimed ? 1 : 0], 57);
+	words.set([sharing, world.patchCount], 65);
 	return buffer;
 }
 

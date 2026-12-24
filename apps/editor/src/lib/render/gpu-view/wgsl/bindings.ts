@@ -17,6 +17,9 @@ struct Uniforms {
 	tree: u32, causticTree: u32, leaves: u32,
 	causticLists: u32, targets: u32, panes: u32, paneCount: u32,
 	aimed: u32,
+	/** How many patches in a row share a list, as a power of two. */
+	sharing: u32,
+	patchCount: u32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> geometry: array<vec4u>;

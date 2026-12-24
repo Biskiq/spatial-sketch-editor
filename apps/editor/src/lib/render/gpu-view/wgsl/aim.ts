@@ -116,7 +116,8 @@ fn aimsAt(kind: u32) {
 }
 /** A list has its clusters in order, then the running sum of the light each should send. */
 fn listOf(patch_: u32) -> u32 {
-	return select(${LIST_ROWS.both}u * patch_, u.causticLists + ${LIST_ROWS.straight}u * patch_, aimKind == 1u);
+	let i = patch_ >> u.sharing;
+	return select(${LIST_ROWS.both}u * i, u.causticLists + ${LIST_ROWS.straight}u * i, aimKind == 1u);
 }
 fn listLength() -> u32 { return select(2u * CUT, CUT, aimKind == 1u); }
 fn clusterAt(j: u32) -> u32 { return aims[aim.list + (j >> 2u)][j & 3u]; }
@@ -206,7 +207,7 @@ fn aimFactor(d: vec3f, met: bool, h: Hit, x: SurfacePoint) -> f32 {
 const AIMED = ${AIMED_SHARE};
 `;
 
-/** Makes the lists of the patches from `u.first` on, for the light that `u.sample` names. */
+/** Makes the lists from `u.first` on, for the light that `u.sample` names. */
 export const AIM_LISTS_WGSL = /* wgsl */ `
 @group(0) @binding(6) var<storage, read_write> lists: array<vec4u>;
 
@@ -324,6 +325,7 @@ fn listsOf(patch_: u32, kind: u32) {
 @compute @workgroup_size(16) fn aimLists(@builtin(global_invocation_id) g: vec3u) {
 	let i = g.x + u.first;
 	if (i >= u.first + u.count) { return; }
-	listsOf(i, u.sample);
+	// One in their middle stands for all that share it.
+	listsOf(min(((2u * i + 1u) << u.sharing) >> 1u, u.patchCount - 1u), u.sample);
 }
 `;

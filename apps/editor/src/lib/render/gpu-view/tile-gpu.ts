@@ -48,10 +48,12 @@ import { solvePatches, type PatchSweep } from './patch-paths';
 import { probesReader } from './probes-reader';
 import { sumsReader } from './sums-reader';
 import {
+	aimListsOf,
 	packCausticLightSteps,
 	packView,
 	packWorldSteps,
 	UNIFORM_BYTES,
+	type AimLists,
 	type PackedWorld,
 } from './view-pack';
 import { MOST_PATCHES, PATCH_ROWS } from './wgsl/patches';
@@ -59,7 +61,14 @@ import { PROBE_ROWS } from './wgsl/probes';
 import { SUM_ROWS } from './wgsl/sums';
 import { LISTS_PROGRAM, VIEW_PROGRAM } from './wgsl/program';
 
-/** Patches whose lists one submission makes at first. */
+/** Patches that share a list at most, as a power of two: past this it says little about them. */
+const MOST_SHARING = 4;
+/**
+ * Lists take no more than this while sharing can help: about six galleries with one for each patch.
+ * In Worlds of sixteen, four patches to a list cost 2 % more noise and sixteen 4 %.
+ */
+const MOST_LIST_BYTES = 32 * 2 ** 20;
+/** Lists that one submission makes at first. */
 const FIRST_LISTS = 512;
 /** Pixels whose sums are read at a time, about 10 ms of work. */
 const READ = 4096;
@@ -141,7 +150,7 @@ type World = {
 	readonly buffers: readonly GpuBuffer[];
 	readonly packed: PackedWorld;
 	readonly lease: CapacityLease | null;
-	/** Patches whose lists are made for ordinary and for caustic light. */
+	/** Lists that are made for ordinary and for caustic light. */
 	readonly listed: [number, number];
 	/** The caustic light it has, or the powers that its lists were made for. */
 	lit: object | null;
@@ -286,17 +295,29 @@ export function createGpuView(options: {
 		);
 		let step = steps.next();
 		for (; !step.done; step = steps.next()) if (due() && !(await pause())) return null;
-		const packed = step.value;
-		if ('refused' in packed) return packed.refused;
-		const parts = [packed.geometry, packed.world, packed.patches, packed.patchLight];
-		const sizes = [...parts.map((part) => part.byteLength), packed.listBytes];
-		if (Math.max(...sizes) > device.limits.maxStorageBufferBindingSize) return 'buffer-size';
-		const bytes = {
-			gpu: sizes.reduce((sum, size) => sum + size, 0),
-			cpu: parts.reduce((sum, part) => sum + part.byteLength, 0),
-		};
-		const lease = capacity?.reserve(OWNER, bytes, 'reproducible-cache') ?? null;
-		if (capacity && !lease) return 'optical-budget';
+		const whole = step.value;
+		if ('refused' in whole) return whole.refused;
+		const parts = [whole.geometry, whole.world, whole.patches, whole.patchLight];
+		const own = parts.map((part) => part.byteLength);
+		const most = device.limits.maxStorageBufferBindingSize;
+		if (Math.max(...own) > most) return 'buffer-size';
+		const cpu = own.reduce((sum, size) => sum + size, 0);
+		const reserve = ({ bytes }: AimLists) =>
+			capacity?.reserve(OWNER, { gpu: cpu + bytes, cpu }, 'reproducible-cache') ?? null;
+		let { lists } = whole;
+		let lease: ReturnType<typeof reserve> = null;
+		// A World that is too large for lists of every patch has neighbours share them.
+		for (; ; lists = aimListsOf(whole.patchCount, whole.causticLists, lists.sharing + 1)) {
+			const last = lists.sharing === MOST_SHARING;
+			if (lists.bytes <= (last ? most : Math.min(most, MOST_LIST_BYTES))) {
+				lease = reserve(lists);
+				if (lease || !capacity) break;
+			}
+			if (last) return 'optical-budget';
+		}
+		const packed: PackedWorld = { ...whole, lists };
+		const sizes = [...own, lists.bytes];
+		const bytes = { gpu: cpu + lists.bytes, cpu };
 		const buffers = sizes.map((size) =>
 			device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
 		);
@@ -346,7 +367,7 @@ export function createGpuView(options: {
 		{ due, pause }: Clock,
 	): Promise<boolean> {
 		const { packed, buffers, listed } = held;
-		if (listed[kind] >= packed.patchCount) return !held.gone;
+		if (listed[kind] >= packed.lists.count) return !held.gone;
 		const started = performance.now();
 		const pipeline = await lists;
 		const view = { key: '', width: 1, height: 1, inverseProjection: UNIT, world: UNIT };
@@ -355,9 +376,9 @@ export function createGpuView(options: {
 		const pacer = pacerOf(device, pace);
 		const spent: GpuBuffer[] = [];
 		let sound = !held.gone;
-		while (sound && listed[kind] < packed.patchCount) {
+		while (sound && listed[kind] < packed.lists.count) {
 			const first = listed[kind];
-			const count = Math.min(16 * Math.ceil(pace.units / 16), packed.patchCount - first);
+			const count = Math.min(16 * Math.ceil(pace.units / 16), packed.lists.count - first);
 			words.set([first, count, kind], 41);
 			const uniform = device.createBuffer({
 				size: UNIFORM_BYTES,
