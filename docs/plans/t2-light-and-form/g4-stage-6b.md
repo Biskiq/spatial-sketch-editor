@@ -464,6 +464,27 @@ authored or saved, do not follow Rooms, and do not cut off light between them.
 | **WS10** | Repair of affected paths after an edit, from a compact note per path. Sky light split at the horizon. Retention by recompute cost. Memory, batches, cells and samples from measured headroom | A repaired World equals a fresh solve, also for formerly empty space, changed trajectories and changed sampling. Each quality level has its own evidence, and a stronger machine has run it |
 | **WS7** | [Integrated audit](./g4-transport-handoff.md#ws7-integrated-audit) of the merged tree | G4 closes |
 
+**Delivery, owner decision of 2026-12-24.** WS8 merges as one PR. WS9 and WS10 keep separate objectives and
+exits but are **one continuous programme** of small merged checkpoints. WS7 follows with the one full campaign.
+
+| Stage | Merges as | Evidence |
+| --- | --- | --- |
+| WS8 | PR #638 | Its witnesses on its head, independent acceptance |
+| WS9 and WS10, each checkpoint | A small PR whose new path is off | CI, and GPU against CPU on the same draws |
+| WS9 switched on | A checkpoint of its own | The affected witnesses; open, connected and multilevel Worlds |
+| WS10 switched on | A checkpoint of its own | Repaired equals fresh; edit, memory and responsiveness witnesses |
+| WS7 | The final audit | The full campaign and the 200-update calibration, on the frozen tree |
+
+- **Why.** Any change of production or harness code invalidates all mounted evidence, so a full campaign before
+  the last change describes a tree that no longer exists. WS10 repairs what WS9's kernels write down, so the two
+  are designed together.
+- **Order.** Repair is checked against a fresh solve, so it is switched on only after WS9 is.
+- **Calibration once.** WS9 and WS10 both change sampling. Earlier slices report their statistics but do not
+  claim the final calibration.
+- **QEI is unchanged.** CPU references may be kept with its `cachedReference()`, keyed by problem, algorithm,
+  precision, sampling and generator. Evidence about the product itself is never carried over a code change.
+- **Handoff.** Architecture, evidence, checkpoints and their exits: [G4 compute architecture](./g4-compute-architecture.md).
+
 Initial targets on the 16 GB M2 with one gallery, in seconds until finished light is on screen. They are
 neither gates nor ceilings; the gates stay those of §5.
 
