@@ -482,8 +482,9 @@ single bright cells, so it may deserve smoothing of its own. Bench: `sm2.test.ts
 ## 23. One cheap ray for both kinds of light
 
 Ordinary and caustic light were each found by a full path that left the first matte or dull surface in
-its own direction, only to read stored light where it landed. Now both paths end there, and four short
-rays read both at once (`transport/bounce-gather.ts`). What is not stored (reflections, glass solids)
+its own direction, only to read stored light where it landed. Now both paths end there and short rays
+read the light instead (`transport/bounce-gather.ts`). **The tables below are of the first version**, in
+which four rays read both kinds. It was replaced: see the end of this entry. What is not stored (reflections, glass solids)
 comes from the full paths, resumed at random and weighted by the chance, so the mean stays. About 6 %
 of the rays need one.
 
@@ -508,14 +509,61 @@ So the finished picture takes about 17 % longer, with about 2.8 times less squar
 pixels. The worst 1 % (glass, edges, bright spots) hardly changes, and it holds most of the total. The gain
 is smaller than per path, since the bounce filter already removed much of the same noise.
 
-- Aiming at ordinary light alone would keep ordinary light bit-identical with G4 on and off, but the
-  gathered noise in the gallery is .287 against .146 (without the worst 1 %). Both are aimed at. So where
-  stored light exists, ordinary light with and without G4 now agrees in the mean, no longer sample for
-  sample. Without stored light nothing changed.
+- **The first version failed a gate.** Aimed at both kinds of light at once, ordinary light with and
+  without G4 agreed only in the mean, and `stage-3c-qualification` asks for the same bits. Now two rays
+  are aimed at ordinary light alone and read both kinds, and two more, aimed at caustic light, read only
+  that. Ordinary light has the same bits with G4 on and off. In the gallery, at equal samples, the error
+  goes from .0526 to .047 over all pixels and from .026 to .016 over 99 % of them; the broad tone error
+  from .0205 to .0165.
 - **Rejected: other schedules.** 8 whole then 20 % to 64; 8 then 10 % to 128; 8 then 5 % to 256; 16 then
   5 % to 256; 4 then 10 % to 128. None was better at both the worst pixels and the rest for its time. An
   earlier look suggested that the 99 % were nearly done after 16 samples; that came from a reference of
   two noisy tiles and was wrong.
+
+## 24. The live app decides: a clock for each stage of a picture
+
+From here on a change counts when it helps the running editor, not when it helps a bench. The method:
+find the largest block on the live timeline, ask what a perfect answer to it could gain, write down
+what is expected, build it in the app, compare. Tools: `harness/ws8/live-timeline.mjs` (clocks, saved
+pictures, stack profiles), `timeline-blocks.py` (what each stretch was spent on), `timeline-pictures.py`
+(when a picture became coherent and convincing).
+
+Where a cold start goes, scene worker, seconds after opening (profiled, `6f96fbafb`):
+
+| Stretch | Seconds |
+|---|---|
+| Set-up until ordinary light is ready | 28.7, of which 10.4 idle |
+| First caustic light | to 33.4 |
+| Three rounds of photons | 51.9, 32.5, 34.6 |
+| Finished light | at 152.3 |
+| First traced picture | at 166.8 |
+
+Of the 124 s of rounds, tracing photons takes 45 (14.5 of it checking and hashing records), gathering
+31.5, reconstruction 13.1 (only about 8 of it repeated), the glossy table 11.3. The two helpers do
+nothing meanwhile.
+
+**The largest fault is not noise.** Until the first traced picture, about 163 s, the editor shows the
+raster view, whose daylight comes through the ceiling. It is 107 to 120 (of 255, block rms) away from the
+traced picture. After a camera move the same view is back for about 7 s.
+
+Two readings that changed the plan: repeated reconstruction is much smaller than thought, and a
+convincing picture follows 10 to 12 s after the first traced one, so the rest of the settling is polish.
+
+## 25. Helpers for the solve, and a picture while it runs · `6b7a0d76b`, `aefb9a9f2`, `5a4943bca`
+
+- **Gathering in blocks.** Any worker computes a block, blocks are added in one order, the sums have the
+  same bits.
+- **Photons in blocks.** The same for 256 photons at a time, over all rounds, so helpers trace later
+  rounds while this worker reconstructs the present one. A helper also checks and hashes the records. A
+  block travels as flat arrays; the session holds at most 48 MB of them.
+- **One traced picture during the solve.** A view at rest gets a single quick pass of the light there is.
+  It stays until finished light is traced.
+
+Tests: a solve of two rounds and two sources has the same field, variability and reconstruction with two
+helpers that answer out of order, one of which leaves in the middle (`forward-blocks.test.ts`).
+
+Expected before any live run: finished picture from 165 s to about 100 s; first coherent picture from
+165 s to about 46 s, at about 15 s more until all is settled.
 
 ## Tried and rejected
 
