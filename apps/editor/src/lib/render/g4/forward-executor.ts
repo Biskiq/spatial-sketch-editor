@@ -11,6 +11,7 @@ import {
 	primeForwardPlanSteps,
 	traceForwardRoot,
 	validateForwardProducerBinding,
+	bindingCovers,
 	validatedForwardTransportContextFor,
 	type ExclusiveEnergyBreakdown,
 	type ForwardRootTraceResult,
@@ -31,6 +32,7 @@ import {
 	ORDERED_PREFIX_BLOCK_SIZE,
 	ORDERED_PREFIX_REPLICATE_METADATA_BYTES,
 } from './ordered-prefix';
+import type { ForwardBlock } from './forward-blocks';
 import type { OwnershipLedger, OwnershipLedgerStatus } from './ownership';
 import type { AcceptedSnapshot } from './snapshot';
 
@@ -239,8 +241,10 @@ export type ExecuteForwardRangeRequest = {
 	readonly memory: ForwardRangeMemoryBudget;
 	/** Optional cancellation probe checked before each root; returns true to abort cleanly. */
 	readonly shouldCancel?: (completedInBatch: number) => boolean;
-	/** Optional observer of the traced roots, called only after they are committed. */
-	readonly onCommitted?: (roots: readonly ForwardRootTraceResult[]) => void;
+	/** The roots of this range, already traced and admitted. An ordered store only commits them. */
+	readonly block?: ForwardBlock;
+	/** A binding of `transport` that covers this range, so that it is not made again. */
+	readonly binding?: ProducerBindingCheck;
 };
 
 export type ForwardRangeAggregateStats = {
@@ -308,12 +312,12 @@ function buildRangeAllocationPlan(
 }
 
 /** Names the first root that ended unresolved, which is what a refused commit rejects. */
-function unresolvedNote(roots: readonly ForwardRootTraceResult[]): string {
+export function unresolvedNote(roots: readonly ForwardRootTraceResult[]): string {
 	const root = roots.find((entry) => entry.stats.unresolvedReason !== null);
 	return root ? ` First unresolved root: ${root.stats.unresolvedReason}.` : '';
 }
 
-function aggregateRoots(roots: readonly ForwardRootTraceResult[]): {
+export function aggregateRoots(roots: readonly ForwardRootTraceResult[]): {
 	readonly stats: ForwardRangeAggregateStats;
 	readonly labels: readonly string[];
 } {
@@ -482,7 +486,11 @@ function* forwardRangeSteps(
 		});
 	};
 
-	const binding = validateForwardProducerBinding(transport, replicateId, firstOrdinal, count);
+	const { block } = request;
+	const binding =
+		request.binding && bindingCovers(request.binding, transport, replicateId, firstOrdinal, count)
+			? request.binding
+			: validateForwardProducerBinding(transport, replicateId, firstOrdinal, count);
 	if (!binding.ok) return refuse('producer-refused', `${binding.reason}: ${binding.message}`);
 	const validatedTransport = validatedForwardTransportContextFor(binding);
 	if (!validatedTransport)
@@ -570,10 +578,20 @@ function* forwardRangeSteps(
 		const writer = begun?.ok ? begun.writer : null;
 		let appended = 0;
 		let appendFailure: Extract<RangeCommitResult, { ok: false }> | null = null;
-		for (let i = 0; i <= count; i += 1) {
+		if (block) {
+			const append = !block.prepared.ok
+				? block.prepared
+				: (writer?.appendBlock(block.prepared.value) ?? {
+						ok: false as const,
+						reason: 'ordered-prefix-required',
+						message: 'Only an ordered store takes traced blocks.',
+					});
+			if (!append.ok) appendFailure = append;
+		}
+		for (let i = block ? count : 0; i <= count; i += 1) {
 			// The first root of a session runs cold and can cost most of a slice alone.
 			const paused = i <= 1 || i === count || i % FORWARD_RANGE_MICRO_BATCH_ROOTS === 0;
-			if (paused && writer && !appendFailure && traced.length > appended) {
+			if (paused && !block && writer && !appendFailure && traced.length > appended) {
 				const append = writer.append(traced.slice(appended).map((r) => r.rawHistory));
 				if (append.ok) appended = traced.length;
 				else appendFailure = append;
@@ -582,7 +600,7 @@ function* forwardRangeSteps(
 			if (!proceed || (i < count && request.shouldCancel?.(i))) {
 				ownership.cancelReservation(reservation.handle);
 				settled = true;
-				const agg = aggregateRoots(traced);
+				const agg = block ?? aggregateRoots(traced);
 				return freezeContract({
 					status: 'cancelled',
 					reason: 'cancelled-by-caller',
@@ -595,7 +613,7 @@ function* forwardRangeSteps(
 				traced.push(traceForwardRoot(transport, replicateId, firstOrdinal + i, binding));
 		}
 
-		const agg = aggregateRoots(traced);
+		const agg = block ?? aggregateRoots(traced);
 		if (agg.stats.nonPassiveEvents > 0) {
 			ownership.releaseReservation(reservation.handle);
 			settled = true;
@@ -621,7 +639,7 @@ function* forwardRangeSteps(
 			settled = true;
 			return freezeContract({
 				status: 'commit-refused',
-				reason: `${commit.reason}: ${commit.message}${unresolvedNote(traced)}`,
+				reason: `${commit.reason}: ${commit.message}${block?.note ?? unresolvedNote(traced)}`,
 				stats: agg.stats,
 				ownershipStatus: ownership.getStatus(),
 				labels: agg.labels,
@@ -629,7 +647,6 @@ function* forwardRangeSteps(
 		}
 
 		settled = true;
-		request.onCommitted?.(traced);
 		return freezeContract({
 			status: 'committed',
 			commit,

@@ -93,11 +93,59 @@ export type OrderedRangeAppendResult =
 			readonly issues?: readonly ValidationIssue[];
 	  };
 
+/** Light of one admitted root on each leaf and domain it reached, with its outer products. */
+export type PreparedMoments = {
+	readonly leafSums: ReadonlyMap<string, readonly number[]>;
+	readonly leafOuters: ReadonlyMap<string, readonly number[]>;
+	readonly domainSums: ReadonlyMap<string, readonly number[]>;
+	readonly domainOuters: ReadonlyMap<string, readonly number[]>;
+};
+
+/** Consecutive planned roots of one source and replicate. */
+export type OrderedRootRange = {
+	readonly sourceId: string;
+	readonly replicateId: string;
+	readonly firstOrdinal: number;
+	readonly count: number;
+};
+
+/**
+ * What an ordered store takes from one block of admitted roots. Plain data, so another worker may
+ * prepare it; the digest chain names every root in it, also those that lit nothing.
+ */
+export type PreparedOrderedBlock = OrderedRootRange & {
+	readonly sequenceId: string;
+	readonly digestChain: string;
+	readonly missCount: number;
+	/** Omitted mass bound of each provisional root, in order. */
+	readonly provisional: readonly number[];
+	/** Moments of the roots that lit something, in order. */
+	readonly lit: readonly PreparedMoments[];
+};
+
+export type OrderedBlockPreparation = {
+	/** Admit the next roots of the block, in order. */
+	add(rawRoots: readonly unknown[]): PrepareOrderedResult<null>;
+	/** The block once every root is in. */
+	finish(): PrepareOrderedResult<PreparedOrderedBlock>;
+};
+
+export type PrepareOrderedResult<T> =
+	| { readonly ok: true; readonly value: T }
+	| {
+			readonly ok: false;
+			readonly reason: string;
+			readonly message: string;
+			readonly issues?: readonly ValidationIssue[];
+	  };
+
 export type OrderedRangeWriter = {
 	readonly reservation: RangeReservationHandle;
 	readonly count: number;
 	readonly receivedCount: number;
 	append(rawRoots: readonly unknown[]): OrderedRangeAppendResult;
+	/** Append the whole range as one block that `prepareOrderedBlock` made, here or in a helper. */
+	appendBlock(block: PreparedOrderedBlock): OrderedRangeAppendResult;
 	commit(options?: { readonly shouldCancel?: () => boolean }): RangeCommitResult;
 	cancel(): ReleaseResult;
 };
@@ -376,6 +424,8 @@ export type RawMeasureStore = {
 	/** WS6-correct Slice 1 ordered-prefix extensions (additive). */
 	isOrderedPrefix?(): boolean;
 	beginOrderedRange?(reservation: RangeReservationHandle): OrderedRangeBeginResult;
+	/** Admit traced roots and reduce them to what this store takes. The store does not change. */
+	prepareOrderedBlock?(range: OrderedRootRange): PrepareOrderedResult<OrderedBlockPreparation>;
 	getOrderedPrefixSummary?(sourceId: string, replicateId: string): OrderedPrefixSummary | null;
 	iterateOrderedBlocks?(sourceId: string, replicateId: string): Iterable<OrderedBlockSummary>;
 };

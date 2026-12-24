@@ -78,9 +78,15 @@ export type UFieldSmoother = {
 
 type CollectedRoot = {
 	readonly closedRoot: {
-		readonly deposits: readonly BoundIncidentDeposit[];
+		readonly deposits: readonly KeptDeposit[];
 	} | null;
 };
+
+/** What of a deposit is collected. */
+export type KeptDeposit = Pick<
+	BoundIncidentDeposit,
+	'leafId' | 'sourceId' | 'payload' | 'incomingDirection'
+> & { readonly address: Pick<BoundIncidentDeposit['address'], 'shadingNormal'> };
 
 export type ProductionUCollector = {
 	readonly active: boolean;

@@ -71,15 +71,6 @@ export type GatherHelper = {
 	gather(request: GatherRequest): Promise<GatherBlock | null>;
 };
 
-/** Where helpers come from. They join in as they become ready, which `onReady` tells of. */
-export type GatherHelp = {
-	beginGather(
-		scene: OpticalScene,
-		setup: GatherSetup,
-		onReady: () => void,
-	): { ready(): readonly GatherHelper[]; end(): void };
-};
-
 export type GatheredLight = {
 	readonly cellIds: readonly string[];
 	readonly sourceIds: readonly string[];

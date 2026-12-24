@@ -1,6 +1,6 @@
 /**
- * G4 Stage 6b WS8 · a worker that computes blocks for the optical scene worker: of view tiles, and
- * of the light that receivers gather.
+ * G4 Stage 6b WS8 · a worker that computes blocks for the optical scene worker: of view tiles, of
+ * the light that receivers gather, and of photons.
  *
  * It holds a copy of what eye paths read: the scene, D1's solved light, the caustic light and its
  * solution. It gets them in parts, each replacing what it had of the kind, and never decides
@@ -10,6 +10,7 @@ import { joinClosure, type ClosurePart } from '../diffuse/closure';
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { DiffuseSources } from '../diffuse/types';
 import { solvedCausticOf, type SolvedCaustic } from '../g4/caustic-closure';
+import type { ForwardBlock, ForwardBlockTracer } from '../g4/forward-blocks';
 import {
 	openGatherBlocks,
 	type GatherBlock,
@@ -20,7 +21,9 @@ import {
 import { buildCausticTraceRuntime, eyeSourceOf, type CausticTraceRuntime } from '../g4/publication';
 import { gatherSheetsSteps } from '../g4/receiver-gather';
 import { joinTraceShare, type TraceSharePart } from '../g4/trace-share';
+import type { OrderedRootRange } from '../g4/measure-types';
 import type { UReceiverStoreIdentity } from '../g4/u-receiver-types';
+import { openForwardTracer, type ForwardTracerSetup } from '../g4/ws6-caustic-continuation';
 import { drainSteps } from '../optics/cooperative';
 import { flatSheets } from '../optics/flat-sheet';
 import { OpticalScene } from '../optics/scene';
@@ -60,12 +63,24 @@ export type TileMessage =
 			readonly from: number;
 			readonly to: number;
 	  }
-	| { readonly kind: 'gather'; readonly id: number; readonly setup: GatherSetup }
-	| { readonly kind: 'gather-block'; readonly id: number; readonly request: GatherRequest };
+	| {
+			readonly kind: 'solve';
+			readonly id: number;
+			readonly setup: { readonly gather?: GatherSetup; readonly trace?: ForwardTracerSetup };
+	  }
+	| { readonly kind: 'gather-block'; readonly id: number; readonly request: GatherRequest }
+	| { readonly kind: 'photon-block'; readonly id: number; readonly range: OrderedRootRange };
+
+/** What a worker can be ready for. It learns to trace photons while it already gathers. */
+export type TileSkill = 'tile' | 'gather' | 'trace';
 
 export type TileReply =
-	| { readonly kind: 'ready'; readonly id: number }
-	| { readonly kind: 'block'; readonly id: number; readonly block: TileBlock | GatherBlock }
+	| { readonly kind: 'ready'; readonly id: number; readonly skill: TileSkill }
+	| {
+			readonly kind: 'block';
+			readonly id: number;
+			readonly block: TileBlock | GatherBlock | ForwardBlock;
+	  }
 	| { readonly kind: 'failed'; readonly reason: string };
 
 export type TilePort = {
@@ -97,6 +112,9 @@ export function serveTiles(port: TilePort): void {
 	let solved: Pick<SolvedCaustic, 'guide' | 'closure'> | null = null;
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
+	let photons: ForwardBlockTracer | null = null;
+	/** The task it was last told of. */
+	let task = 0;
 
 	function setUp(tile: SharedTile): TileTracer {
 		if (!scene) throw new Error('no-scene');
@@ -131,12 +149,36 @@ export function serveTiles(port: TilePort): void {
 		});
 	}
 
+	function solveSetUp(
+		id: number,
+		{ gather, trace }: { gather?: GatherSetup; trace?: ForwardTracerSetup },
+	) {
+		task = id;
+		tracer = gathering = photons = null;
+		if (gather) {
+			gathering = openGatherBlocks(scene!, drainSteps(gatherSheetsSteps(scene!)), gather);
+			port.postMessage({ kind: 'ready', id, skill: 'gather' }, []);
+		}
+		if (!trace) return;
+		// Takes seconds and pauses often, so blocks of gathered light go on meanwhile.
+		openForwardTracer(scene!, trace, () => task !== id).then(
+			(opened) => {
+				if (task !== id) return;
+				photons = opened;
+				port.postMessage({ kind: 'ready', id, skill: 'trace' }, []);
+			},
+			(error) => {
+				if (task === id) fail(error);
+			},
+		);
+	}
+
 	function handle(message: TileMessage): void {
 		if (message.kind === 'scene') {
 			scene = new OpticalScene();
 			const installed = scene.install(message.update);
 			if (installed.status !== 'installed') throw new Error(installed.reason);
-			closure = caustic = solved = tracer = gathering = null;
+			closure = caustic = solved = tracer = gathering = photons = null;
 		} else if (message.kind === 'closure') {
 			closureParts.push(message.part);
 			const joined = joinClosure(closureParts);
@@ -157,29 +199,35 @@ export function serveTiles(port: TilePort): void {
 		} else if (message.kind === 'solved') {
 			solved = solvedCausticOf(targets!, message.exitance, message.powers, scene!);
 		} else if (message.kind === 'tile') {
+			task = message.id;
+			gathering = photons = null;
 			tracer = setUp(message.tile);
-			port.postMessage({ kind: 'ready', id: message.id }, []);
-			gathering = null;
-		} else if (message.kind === 'gather') {
-			gathering = openGatherBlocks(scene!, drainSteps(gatherSheetsSteps(scene!)), message.setup);
-			port.postMessage({ kind: 'ready', id: message.id }, []);
+			port.postMessage({ kind: 'ready', id: message.id, skill: 'tile' }, []);
+		} else if (message.kind === 'solve') {
+			solveSetUp(message.id, message.setup);
 		} else if (message.kind === 'gather-block') {
 			const block = drainSteps(gathering!.steps(message.request));
 			port.postMessage({ kind: 'block', id: message.id, block }, gatheredBuffersOf(block));
+		} else if (message.kind === 'photon-block') {
+			const block = drainSteps(photons!.steps(message.range));
+			port.postMessage({ kind: 'block', id: message.id, block }, []);
 		} else {
 			const block = drainSteps(tracer!.trace(message.pixels, message.from, message.to));
 			port.postMessage({ kind: 'block', id: message.id, block }, buffersOf(block));
 		}
 	}
 
+	const fail = (error: unknown) =>
+		port.postMessage(
+			{ kind: 'failed', reason: error instanceof Error ? error.message : 'tile-worker-error' },
+			[],
+		);
+
 	port.onmessage = ({ data }) => {
 		try {
 			handle(data);
 		} catch (error) {
-			port.postMessage(
-				{ kind: 'failed', reason: error instanceof Error ? error.message : 'tile-worker-error' },
-				[],
-			);
+			fail(error);
 		}
 	};
 }

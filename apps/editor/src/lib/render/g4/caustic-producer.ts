@@ -47,7 +47,7 @@ import type { CausticWorldLabReadback } from './caustic-readback';
 import type { ReceiverGeometryCacheStats } from './receiver-geometry-cache';
 
 import type { CausticRoute } from './lifecycle-dependencies';
-import type { GatherHelp } from './gathered-light';
+import type { SolveHelp } from './solve-help';
 import { DEFAULT_RELIGHT_TOP_K, type CausticRelightableStore } from './relightable-store';
 import type { CausticModeSelection } from './caustic-modes';
 import type { ForwardSkyField, ForwardSourceCandidate } from './forward-source-admission';
@@ -495,8 +495,8 @@ export type CausticProducerObservers = {
 	readonly capacity?: OpticalCapacity;
 	/** WS4b worker-owned relightable retention store integrated with `capacity`. */
 	readonly relightable?: CausticRelightableStore;
-	/** Workers that gather light on receivers while this one traces photons. */
-	readonly helpers?: GatherHelp;
+	/** Workers that gather light on receivers and trace photons beside this one. */
+	readonly helpers?: SolveHelp;
 };
 
 /**

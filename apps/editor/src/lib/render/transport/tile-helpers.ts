@@ -1,6 +1,6 @@
 /**
- * G4 Stage 6b WS8 · the workers that help the optical scene worker: they gather light on receivers
- * while it traces photons, and trace view tiles with it.
+ * G4 Stage 6b WS8 · the workers that help the optical scene worker: they gather light on receivers,
+ * trace photons ahead of it, and trace view tiles with it.
  *
  * Each needs its own copy of the world, since workers here share no memory. A copy is charged to
  * the optical capacity before it is made and is the first thing to go when anything else needs the
@@ -8,16 +8,17 @@
  */
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { SolvedCaustic } from '../g4/caustic-closure';
-import type { GatherBlock, GatherSetup } from '../g4/gather-block';
-import type { GatherHelper } from '../g4/gathered-light';
+import type { ForwardBlock } from '../g4/forward-blocks';
+import type { GatherBlock } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
+import type { SolveHelp } from '../g4/solve-help';
 import { traceShareParts } from '../g4/trace-share';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import { yieldCooperative } from '../optics/yield';
 import type { TileBlock } from './tile-block';
 import type { TileHelper } from './tile-schedule';
-import type { SharedTile, TileMessage, TileReply } from './tile-worker';
+import type { SharedTile, TileMessage, TileReply, TileSkill } from './tile-worker';
 
 export type TileWorkerLike = {
 	postMessage(message: TileMessage): void;
@@ -30,7 +31,7 @@ export type TileWorkerLike = {
 const HELPERS = 2;
 /** Blocks sent ahead to each, so that it never waits for the next. */
 const AHEAD = 2;
-const GATHER_AHEAD = 4;
+const SOLVE_AHEAD = 4;
 /** Helpers with nothing to do go away after this long. */
 const IDLE_MS = 15_000;
 /** What a copy grows by in use: guide places of both lights, and the tables of the shading. */
@@ -69,8 +70,9 @@ type Helper = {
 	closure: object | null;
 	caustic: object | null;
 	solved: object | null;
-	/** The tile or the gathering it is set up for. */
+	/** The task it is set up for, and what it can do for it. */
 	task: number;
+	readonly skills: Set<TileSkill>;
 	readonly waiting: Map<number, (block: never) => void>;
 	gone: boolean;
 };
@@ -87,7 +89,7 @@ export function createTileHelpers(options: {
 	let helpers: Helper[] = [];
 	let serial = 0;
 	let running = 0;
-	let onReady: (() => void) | null = null;
+	let onRoom: (() => void) | null = null;
 	let idle: ReturnType<typeof setTimeout> | null = null;
 	/** A worker that could not start will not start later either. */
 	let broken = false;
@@ -126,6 +128,7 @@ export function createTileHelpers(options: {
 			caustic: null,
 			solved: null,
 			task: 0,
+			skills: new Set(),
 			waiting: new Map(),
 			gone: false,
 		};
@@ -136,12 +139,15 @@ export function createTileHelpers(options: {
 		worker.onmessage = ({ data }) => {
 			if (data.kind === 'failed') drop(helper);
 			else if (data.kind === 'ready') {
+				if (helper.task !== data.id) helper.skills.clear();
 				helper.task = data.id;
-				if (data.id === running) onReady?.();
+				helper.skills.add(data.skill);
+				if (data.id === running) onRoom?.();
 			} else {
 				const give = helper.waiting.get(data.id);
 				helper.waiting.delete(data.id);
 				give?.(data.block as never);
+				if (helper.task === running) onRoom?.();
 			}
 		};
 		register(helper);
@@ -227,10 +233,10 @@ export function createTileHelpers(options: {
 	}
 
 	/** Get helpers ready for a task, in the background. They join in as they become ready. */
-	function start(world: TileWorld, last: (id: number) => TileMessage, ready?: () => void) {
+	function start(world: TileWorld, last: (id: number) => TileMessage, room?: () => void) {
 		const id = ++serial;
 		running = id;
-		onReady = ready ?? null;
+		onRoom = room ?? null;
 		if (idle !== null) clearTimeout(idle);
 		idle = null;
 		void prepare(id, world, last(id)).catch(() => {
@@ -238,11 +244,12 @@ export function createTileHelpers(options: {
 			for (const helper of [...helpers]) drop(helper);
 		});
 		return {
-			ready: () => helpers.filter((helper) => helper.task === id),
+			ready: (skill: TileSkill) =>
+				helpers.filter((helper) => helper.task === id && helper.skills.has(skill)),
 			end() {
 				if (running !== id) return;
 				running = 0;
-				onReady = null;
+				onRoom = null;
 				idle = setTimeout(release, IDLE_MS);
 			},
 		};
@@ -263,7 +270,7 @@ export function createTileHelpers(options: {
 			const task = start(world, (id) => ({ kind: 'tile', id, tile }));
 			return {
 				ready: (): readonly TileHelper[] =>
-					task.ready().map((helper) => ({
+					task.ready('tile').map((helper) => ({
 						get room() {
 							return helper.gone ? 0 : AHEAD - helper.waiting.size;
 						},
@@ -273,30 +280,38 @@ export function createTileHelpers(options: {
 				end: task.end,
 			};
 		},
-		/** Gather light on receivers; `onReady` is told of each helper that can start. */
-		beginGather(scene: OpticalScene, setup: GatherSetup, onReady: () => void) {
+		beginSolve(scene, setup, onRoom) {
 			const world = { scene, closure: null, caustic: null, solved: null };
-			const task = start(world, (id) => ({ kind: 'gather', id, setup }), onReady);
+			const task = start(world, (id) => ({ kind: 'solve', id, setup }), onRoom);
+			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
-				ready: (): readonly GatherHelper[] =>
-					task.ready().map((helper) => ({
+				gatherers: () =>
+					task.ready('gather').map((helper) => ({
 						get room() {
-							return helper.gone ? 0 : GATHER_AHEAD - helper.waiting.size;
+							return room(helper);
 						},
 						gather: (request) =>
 							ask<GatherBlock>(helper, (id) => ({ kind: 'gather-block', id, request })),
+					})),
+				tracers: () =>
+					task.ready('trace').map((helper) => ({
+						get room() {
+							return room(helper);
+						},
+						trace: (range) =>
+							ask<ForwardBlock>(helper, (id) => ({ kind: 'photon-block', id, range })),
 					})),
 				end: task.end,
 			};
 		},
 		release,
 		count: () => helpers.length,
-	};
+	} satisfies SolveHelp & Record<string, unknown>;
 
 	/** Let go of all helpers and what they hold. */
 	function release(): void {
 		running = 0;
-		onReady = null;
+		onRoom = null;
 		if (idle !== null) clearTimeout(idle);
 		idle = null;
 		for (const helper of [...helpers]) drop(helper);

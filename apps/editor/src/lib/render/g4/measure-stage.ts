@@ -283,7 +283,10 @@ export function projectDepositToBasis(
 export function admitRootForReservation(input: {
 	readonly rawRoot: unknown;
 	readonly index: number;
-	readonly reservation: RangeReservationHandle;
+	readonly reservation: Pick<
+		RangeReservationHandle,
+		'sourceId' | 'replicateId' | 'sequenceId' | 'firstOrdinal' | 'count'
+	>;
 	readonly plan: SamplingPlan;
 	readonly planSpec: SamplingPlanSpec;
 	readonly config: RawMeasureStoreConfig;

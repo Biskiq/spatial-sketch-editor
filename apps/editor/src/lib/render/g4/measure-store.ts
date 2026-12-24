@@ -53,7 +53,12 @@ import {
 	type OrderedPrefixSummary,
 	type OrderedRangeAppendResult,
 	type OrderedRangeBeginResult,
+	type OrderedBlockPreparation,
 	type OrderedRangeWriter,
+	type OrderedRootRange,
+	type PreparedMoments,
+	type PreparedOrderedBlock,
+	type PrepareOrderedResult,
 	type RangeCommitResult,
 	type RawMeasureReader,
 	type RawMeasureStore,
@@ -146,16 +151,13 @@ type StoreRuntime = {
 	replayDepth: number;
 };
 
-type OrderedPendingDelta = {
+type PreparedOrderedRoot = {
 	readonly ordinal: number;
 	readonly digest: string;
 	readonly miss: boolean;
 	readonly provisional: boolean;
 	readonly omittedMassBound: number;
-	readonly leafSums: ReadonlyMap<string, readonly number[]>;
-	readonly leafOuters: ReadonlyMap<string, readonly number[]>;
-	readonly domainSums: ReadonlyMap<string, readonly number[]>;
-	readonly domainOuters: ReadonlyMap<string, readonly number[]>;
+	readonly moments: PreparedMoments;
 };
 
 function orderedFailure(
@@ -365,6 +367,125 @@ function resolveOrderedContext(
 	return { ok: true, plan, planSpec, meta };
 }
 
+/** Admit one raw root and reduce it to what the store adds up. */
+function prepareOrderedRoot(
+	rt: StoreRuntime,
+	range: OrderedRootRange & { readonly sequenceId: string },
+	plan: SamplingPlan,
+	planSpec: SamplingPlanSpec,
+	rawRoot: unknown,
+	index: number,
+): PrepareOrderedResult<PreparedOrderedRoot> {
+	const refusal = (failure: RangeCommitResult) =>
+		failure as Extract<RangeCommitResult, { readonly ok: false }>;
+	const admitted = admitRootForReservation({
+		rawRoot,
+		index,
+		reservation: range,
+		plan,
+		planSpec,
+		config: rt.config,
+		requireOrderedLaunchIdentity: true,
+	});
+	if (!admitted.ok) return refusal(admitted.failure);
+	const { root } = admitted;
+	const projected = projectRootToPreparedItem(
+		root,
+		planSpec,
+		rt.layout,
+		rt.domainSnapshot.units.source,
+		rt.config,
+	);
+	if (!projected.ok) return refusal(projected.failure);
+	const provisional = root.quality === 'provisional-truncated';
+	const { root: _, ...moments } = projected.item;
+	return {
+		ok: true,
+		value: {
+			ordinal: root.draw.ordinal,
+			digest: root.canonicalDigest,
+			miss: root.isAllMiss,
+			provisional,
+			omittedMassBound: provisional ? root.omittedMassBound : 0,
+			moments,
+		},
+	};
+}
+
+function prepareOrderedBlockOnRuntime(
+	rt: StoreRuntime,
+	range: OrderedRootRange,
+): PrepareOrderedResult<OrderedBlockPreparation> {
+	const plan = rt.plansBySource.get(range.sourceId);
+	const planSpec = rt.planSpecsBySource.get(range.sourceId);
+	const meta = rt.orderedMetaBySource.get(range.sourceId)?.get(range.replicateId);
+	if (!rt.orderedPrefix || !plan || !planSpec || !meta)
+		return {
+			ok: false,
+			reason: 'unknown-ordered-replicate',
+			message: `Ordered replicate "${range.replicateId}" for source "${range.sourceId}" is not declared by one IID sequence.`,
+		};
+	const { sequenceId } = meta;
+	const { sourceId, replicateId, firstOrdinal, count } = range;
+	const chain = createOrderedDigestChain(sequenceId, firstOrdinal, count);
+	const lit: PreparedMoments[] = [];
+	const omitted: number[] = [];
+	let missCount = 0;
+	let next = 0;
+	return {
+		ok: true,
+		value: {
+			add(rawRoots) {
+				for (const rawRoot of rawRoots) {
+					const prepared = prepareOrderedRoot(
+						rt,
+						{ sourceId, replicateId, firstOrdinal, count, sequenceId },
+						plan,
+						planSpec,
+						rawRoot,
+						next,
+					);
+					if (!prepared.ok) return prepared;
+					const root = prepared.value;
+					if (root.ordinal !== firstOrdinal + next)
+						return {
+							ok: false,
+							reason: 'block-out-of-order',
+							message: `Expected ordinal ${firstOrdinal + next}, got ${root.ordinal}.`,
+						};
+					next += 1;
+					chain.text(root.digest);
+					if (root.miss) missCount += 1;
+					if (root.provisional) omitted.push(root.omittedMassBound);
+					if (root.moments.leafSums.size > 0) lit.push(root.moments);
+				}
+				return { ok: true, value: null };
+			},
+			finish: () =>
+				next === count
+					? {
+							ok: true,
+							value: {
+								sourceId,
+								replicateId,
+								firstOrdinal,
+								count,
+								sequenceId,
+								digestChain: chain.digest(),
+								missCount,
+								provisional: omitted,
+								lit,
+							},
+						}
+					: {
+							ok: false,
+							reason: 'incomplete-range-coverage',
+							message: `The block has ${next} of ${count} roots.`,
+						},
+		},
+	};
+}
+
 function createOrderedRangeWriter(
 	rt: StoreRuntime,
 	reservation: RangeReservationHandle,
@@ -385,7 +506,7 @@ function createOrderedRangeWriter(
 	const touchedLeaves = new Map<string, MomentAccum>();
 	const touchedDomains = new Map<string, MomentAccum>();
 	const touchedSeqs = new Map<string, { roots: number; misses: number }>();
-	const pending = new Map<number, OrderedPendingDelta>();
+	const pending = new Map<number, PreparedOrderedRoot>();
 	const provisionalOmittedInOrder: number[] = [];
 	let nextApplyOrdinal = rangeStart;
 	let receivedCount = 0;
@@ -393,6 +514,8 @@ function createOrderedRangeWriter(
 	let missCount = 0;
 	let provisionalCount = 0;
 	let blockOmittedMassBound = 0;
+	/** Set when the whole range came as one block, which holds its own chain. */
+	let blockChain: string | null = null;
 	const digestChain = createOrderedDigestChain(
 		reservation.sequenceId,
 		reservation.firstOrdinal,
@@ -447,7 +570,7 @@ function createOrderedRangeWriter(
 		return acc;
 	};
 
-	const applyDelta = (delta: OrderedPendingDelta): boolean => {
+	const countRoots = (count: number, misses: number): boolean => {
 		const seqId = reservation.sequenceId;
 		let seq = touchedSeqs.get(seqId);
 		if (!seq) {
@@ -455,15 +578,20 @@ function createOrderedRangeWriter(
 			seq = prior ? { roots: prior.roots, misses: prior.misses } : { roots: 0, misses: 0 };
 			touchedSeqs.set(seqId, seq);
 		}
-		seq.roots += 1;
+		seq.roots += count;
 		if (!Number.isSafeInteger(seq.roots)) {
 			poisonWriter('numerical-overflow', 'Sequence root count exceeded safe integer range.');
 			return false;
 		}
-		if (delta.miss) seq.misses += 1;
-		for (const [leafId, vec] of delta.leafSums) {
+		seq.misses += misses;
+		missCount += misses;
+		return true;
+	};
+
+	const applyMoments = (moments: PreparedMoments): boolean => {
+		for (const [leafId, vec] of moments.leafSums) {
 			const acc = ensureLeafAccum(leafId);
-			if (!addLaunchToAccumChecked(acc, vec, delta.leafOuters.get(leafId)!)) {
+			if (!addLaunchToAccumChecked(acc, vec, moments.leafOuters.get(leafId)!)) {
 				poisonWriter(
 					'numerical-overflow',
 					`Accumulated leaf moments overflowed finite range on leaf "${leafId}".`,
@@ -471,9 +599,9 @@ function createOrderedRangeWriter(
 				return false;
 			}
 		}
-		for (const [domKey, domVec] of delta.domainSums) {
+		for (const [domKey, domVec] of moments.domainSums) {
 			const acc = ensureDomainAccum(domKey);
-			if (!addLaunchToAccumChecked(acc, domVec, delta.domainOuters.get(domKey)!)) {
+			if (!addLaunchToAccumChecked(acc, domVec, moments.domainOuters.get(domKey)!)) {
 				poisonWriter(
 					'numerical-overflow',
 					`Accumulated domain moments overflowed finite range on domain "${domKey}".`,
@@ -481,18 +609,25 @@ function createOrderedRangeWriter(
 				return false;
 			}
 		}
-		if (delta.miss) missCount += 1;
-		if (delta.provisional) {
-			provisionalCount += 1;
-			const nextBound = blockOmittedMassBound + delta.omittedMassBound;
-			if (!Number.isFinite(nextBound)) {
-				poisonWriter('numerical-overflow', 'Accumulated omittedMassBound overflowed finite range.');
-				return false;
-			}
-			blockOmittedMassBound = nextBound;
-			provisionalOmittedInOrder.push(delta.omittedMassBound);
+		return true;
+	};
+
+	const applyProvisional = (bound: number): boolean => {
+		provisionalCount += 1;
+		const nextBound = blockOmittedMassBound + bound;
+		if (!Number.isFinite(nextBound)) {
+			poisonWriter('numerical-overflow', 'Accumulated omittedMassBound overflowed finite range.');
+			return false;
 		}
-		digestChain.text(delta.digest);
+		blockOmittedMassBound = nextBound;
+		provisionalOmittedInOrder.push(bound);
+		return true;
+	};
+
+	const applyRoot = (root: PreparedOrderedRoot): boolean => {
+		if (!countRoots(1, root.miss ? 1 : 0) || !applyMoments(root.moments)) return false;
+		if (root.provisional && !applyProvisional(root.omittedMassBound)) return false;
+		digestChain.text(root.digest);
 		appliedCount += 1;
 		nextApplyOrdinal += 1;
 		return true;
@@ -503,7 +638,7 @@ function createOrderedRangeWriter(
 			const delta = pending.get(nextApplyOrdinal);
 			if (!delta) break;
 			pending.delete(nextApplyOrdinal);
-			if (!applyDelta(delta)) break;
+			if (!applyRoot(delta)) break;
 		}
 	};
 
@@ -540,60 +675,20 @@ function createOrderedRangeWriter(
 				);
 				return poisonAppendResult();
 			}
-			const admitted = admitRootForReservation({
-				rawRoot,
-				index: i,
-				reservation,
-				plan,
-				planSpec,
-				config: rt.config,
-				requireOrderedLaunchIdentity: true,
-			});
-			if (!admitted.ok) {
-				const failure = admitted.failure;
-				if (!failure.ok) poisonWriter(failure.reason, failure.message, failure.issues);
+			const prepared = prepareOrderedRoot(rt, reservation, plan, planSpec, rawRoot, i);
+			if (!prepared.ok) {
+				poisonWriter(prepared.reason, prepared.message, prepared.issues);
 				return poisonAppendResult();
 			}
-			const root = admitted.root;
-			const ordinal = root.draw.ordinal;
-			if (ordinal < rangeStart || ordinal >= rangeEnd) {
-				poisonWriter(
-					'root-outside-reserved-range',
-					`Root ordinal ${ordinal} lies outside [${rangeStart}, ${rangeEnd}).`,
-				);
-				return poisonAppendResult();
-			}
-			if (pending.has(ordinal) || ordinal < nextApplyOrdinal) {
+			const root = prepared.value;
+			if (pending.has(root.ordinal) || root.ordinal < nextApplyOrdinal) {
 				poisonWriter(
 					'duplicate-root-in-range',
-					`Duplicate launch ordinal ${ordinal} in ordered reserved range.`,
+					`Duplicate launch ordinal ${root.ordinal} in ordered reserved range.`,
 				);
 				return poisonAppendResult();
 			}
-			const projected = projectRootToPreparedItem(
-				root,
-				planSpec,
-				rt.layout,
-				rt.domainSnapshot.units.source,
-				rt.config,
-			);
-			if (!projected.ok) {
-				const failure = projected.failure;
-				if (!failure.ok) poisonWriter(failure.reason, failure.message, failure.issues);
-				return poisonAppendResult();
-			}
-			const item = projected.item;
-			pending.set(ordinal, {
-				ordinal,
-				digest: root.canonicalDigest,
-				miss: root.isAllMiss,
-				provisional: root.quality === 'provisional-truncated',
-				omittedMassBound: root.quality === 'provisional-truncated' ? root.omittedMassBound : 0,
-				leafSums: item.leafSums,
-				leafOuters: item.leafOuters,
-				domainSums: item.domainSums,
-				domainOuters: item.domainOuters,
-			});
+			pending.set(root.ordinal, root);
 			receivedCount += 1;
 			drain();
 			if (state !== 'active') return poisonAppendResult();
@@ -601,6 +696,36 @@ function createOrderedRangeWriter(
 		return freezeContract({
 			ok: true,
 			appended: rawRoots.length,
+			received: receivedCount,
+			count: reservation.count,
+		});
+	};
+
+	const appendBlock = (block: PreparedOrderedBlock): OrderedRangeAppendResult => {
+		if (state === 'poisoned') return poisonAppendResult();
+		if (state !== 'active')
+			return orderedAppendFailure('ordered-writer-closed', 'Ordered writer is no longer active.');
+		if (
+			receivedCount > 0 ||
+			block.sourceId !== reservation.sourceId ||
+			block.replicateId !== reservation.replicateId ||
+			block.sequenceId !== reservation.sequenceId ||
+			block.firstOrdinal !== reservation.firstOrdinal ||
+			block.count !== reservation.count
+		) {
+			poisonWriter('block-reservation-mismatch', 'The block is not the reserved range.');
+			return poisonAppendResult();
+		}
+		if (!countRoots(block.count, block.missCount)) return poisonAppendResult();
+		for (const moments of block.lit) if (!applyMoments(moments)) return poisonAppendResult();
+		for (const bound of block.provisional)
+			if (!applyProvisional(bound)) return poisonAppendResult();
+		blockChain = block.digestChain;
+		receivedCount = appliedCount = block.count;
+		nextApplyOrdinal = rangeEnd;
+		return freezeContract({
+			ok: true,
+			appended: block.count,
 			received: receivedCount,
 			count: reservation.count,
 		});
@@ -694,7 +819,7 @@ function createOrderedRangeWriter(
 			samplingLaw: context.meta.samplingLaw,
 			rootDigests: [],
 			orderedSummary: freezeContract({
-				digestChain: digestChain.digest(),
+				digestChain: blockChain ?? digestChain.digest(),
 				missCount,
 				provisionalCount,
 				omittedMassBound: blockOmittedMassBound,
@@ -773,6 +898,7 @@ function createOrderedRangeWriter(
 			return receivedCount;
 		},
 		append,
+		appendBlock,
 		commit,
 		cancel,
 	};
@@ -1449,6 +1575,7 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 		isOrderedPrefix: () => rt.orderedPrefix,
 		beginOrderedRange: (reservation: RangeReservationHandle) =>
 			beginOrderedWriterOnRuntime(rt, reservation),
+		prepareOrderedBlock: (range: OrderedRootRange) => prepareOrderedBlockOnRuntime(rt, range),
 		getOrderedPrefixSummary: orderedSummaryFor,
 		iterateOrderedBlocks: orderedBlocksFor,
 	});

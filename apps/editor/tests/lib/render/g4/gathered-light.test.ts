@@ -14,8 +14,8 @@ import { drainSteps } from '$lib/render/optics/cooperative';
 import { OpticalScene } from '$lib/render/optics/scene';
 import type { SurfaceShading } from '$lib/render/optics/types';
 import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
-import { createTileHelpers, type TileWorkerLike } from '$lib/render/transport/tile-helpers';
-import { serveTiles, type TileMessage, type TilePort } from '$lib/render/transport/tile-worker';
+import { createTileHelpers } from '$lib/render/transport/tile-helpers';
+import { lateWorker } from './late-worker';
 
 /** Cells along each side of the floor. */
 const N = 24;
@@ -118,32 +118,20 @@ describe('gathered light', () => {
 
 		// Real workers' code, answering late and out of order; the second one leaves half-way.
 		let asked = 0;
-		const spawn = (): TileWorkerLike => {
-			const port: TilePort = {
-				onmessage: null,
-				postMessage: (data) => setTimeout(() => worker.onmessage?.({ data }), asked % 3),
-			};
-			const worker: TileWorkerLike = {
-				onmessage: null,
-				onerror: null,
-				terminate: () => (port.onmessage = null),
-				postMessage: (data: TileMessage) => {
-					if (data.kind === 'gather-block') asked++;
-					port.onmessage?.({ data: structuredClone(data) });
-				},
-			};
-			serveTiles(port);
-			return worker;
-		};
+		const spawn = () =>
+			lateWorker(
+				(message) => message.kind === 'gather-block' && asked++,
+				() => asked % 3,
+			);
 		const capacity = createOpticalCapacity();
 		const pool = createTileHelpers({ spawn, capacity });
 		const setup = createGatheredLight(input).setup;
-		const task = pool.beginGather(input.ctx.scene, setup, () => {});
-		while (task.ready().length < 2) await new Promise((resolve) => setTimeout(resolve));
+		const task = pool.beginSolve(input.ctx.scene, { gather: setup }, () => {});
+		while (task.gatherers().length < 2) await new Promise((resolve) => setTimeout(resolve));
 		expect(capacity.stats().used.cpu).toBeGreaterThan(0);
 		let leaving = 6;
 		const helped = await gather(input, () => {
-			const [first, second] = task.ready();
+			const [first, second] = task.gatherers();
 			if (!first || !second) return first ? [first] : [];
 			return [
 				first,

@@ -121,13 +121,14 @@ function captureSceneGeneration(scene: OpticalScene, epoch: Epoch): ForwardScene
 	});
 }
 
+const isSceneGenerationCurrent = (g: ForwardSceneGeneration): boolean =>
+	g.scene.current(g.epoch) &&
+	g.scene.occurrences === g.occurrences &&
+	g.scene.index === g.index &&
+	g.scene.unqualified === g.unqualified;
+
 function assertSceneGenerationCurrent(g: ForwardSceneGeneration): void {
-	if (
-		!g.scene.current(g.epoch) ||
-		g.scene.occurrences !== g.occurrences ||
-		g.scene.index !== g.index ||
-		g.scene.unqualified !== g.unqualified
-	)
+	if (!isSceneGenerationCurrent(g))
 		throw new Error('Producer binding refused (scene-generation-changed).');
 }
 
@@ -144,6 +145,24 @@ export function validatedForwardTransportContextFor(binding: ProducerBindingChec
 		spectral: context.spectral,
 		limits: context.limits,
 	});
+}
+
+/** Whether a binding made earlier still vouches for this range of the same transport. */
+export function bindingCovers(
+	binding: ProducerBindingCheck,
+	ctx: ForwardTransportContext,
+	replicateId: string,
+	firstOrdinal: number,
+	count: number,
+): boolean {
+	const known = VERIFIED_BINDINGS.get(binding);
+	if (!known || known.ctx !== ctx || known.replicateId !== replicateId) return false;
+	const { scene } = known.generation;
+	return (
+		firstOrdinal >= known.firstOrdinal &&
+		firstOrdinal + count <= known.firstOrdinal + known.count &&
+		isSceneGenerationCurrent(scene)
+	);
 }
 
 type ForwardHandles = Pick<ForwardTransportContext, 'scene' | 'domain' | 'plan' | 'source'>;

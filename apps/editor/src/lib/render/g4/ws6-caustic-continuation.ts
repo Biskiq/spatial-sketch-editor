@@ -198,10 +198,17 @@ import {
 	gatheredLightBytes,
 	isSampledWhereSeen,
 	type GatheredField,
-	type GatherHelp,
 	type GatheredLight,
 } from './gathered-light';
 import type { FieldDaylight } from './received-daylight';
+import {
+	createForwardBlocks,
+	createForwardBlockTracer,
+	type ForwardBlocks,
+	type ForwardBlockTracer,
+} from './forward-blocks';
+import type { OrderedRootRange } from './measure-types';
+import type { SolveHelp } from './solve-help';
 import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
 import { reflectedSourcesOf } from './reflected-gather';
 import { hashString128 } from './measure-stage';
@@ -285,13 +292,27 @@ export type AllocateCausticProductionPlanResult =
 	  }
 	| { readonly ok: false; readonly outcome: CausticContinuationRefusal };
 
+/** The plan and identity of a continuation, and the job it answers: all a helper needs. */
+export type ForwardTracerSetup = Pick<
+	OpenCausticContinuationInput,
+	| 'epoch'
+	| 'job'
+	| 'plan'
+	| 'continuationId'
+	| 'physicalKey'
+	| 'realizationKey'
+	| 'epochKey'
+	| 'captureKey'
+>;
+
 type ProductionSessionInput =
 	| (DirectCausticProductionInput & { readonly kind: 'direct' })
 	| (AllocateCausticProductionPlanInput & { readonly kind: 'allocate' })
-	| (OpenCausticContinuationInput & { readonly kind: 'continuation' });
+	| (OpenCausticContinuationInput & { readonly kind: 'continuation'; readonly tracesOnly?: true });
 
 type ProductionSessionResult =
 	| { readonly ok: true; readonly continuation: CausticContinuation }
+	| { readonly ok: true; readonly tracer: ForwardBlockTracer }
 	| {
 			readonly ok: true;
 			readonly plan: Ws6ProductionPlan;
@@ -312,6 +333,30 @@ const SESSION_PHASE = 'session';
 
 function epochKeyOf(epoch: Epoch): string {
 	return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+}
+
+const tracerSetupOf = (input: OpenCausticContinuationInput): ForwardTracerSetup => ({
+	epoch: input.epoch,
+	job: input.job,
+	plan: input.plan,
+	continuationId: input.continuationId,
+	physicalKey: input.physicalKey,
+	realizationKey: input.realizationKey,
+	epochKey: input.epochKey,
+	captureKey: input.captureKey,
+});
+
+/** A planned range as the blocks an ordered store commits. */
+function orderedBlocksOf(range: Ws6MilestoneRange): OrderedRootRange[] {
+	const blocks: OrderedRootRange[] = [];
+	for (let offset = 0; offset < range.count; offset += ORDERED_PREFIX_BLOCK_SIZE)
+		blocks.push({
+			sourceId: range.sourceId,
+			replicateId: `r${range.replicateIndex}`,
+			firstOrdinal: range.firstOrdinal + offset,
+			count: Math.min(ORDERED_PREFIX_BLOCK_SIZE, range.count - offset),
+		});
+	return blocks;
 }
 
 function rangesKey(ranges: readonly Ws6MilestoneRange[]): string {
@@ -351,6 +396,35 @@ export async function openCausticContinuation(
 	if (result.ok && 'continuation' in result) return { ok: true, continuation: result.continuation };
 	if (!result.ok) return { ok: false, outcome: result.outcome };
 	throw new Error('unexpected-continuation-result');
+}
+
+const NO_D1: CausticD1Host = {
+	busy: () => false,
+	closure: () => null,
+	patches: () => null,
+	run: () => Promise.reject(new Error('no-d1')),
+};
+
+/**
+ * Everything a continuation sets up before it traces its first photon, for a worker that only
+ * traces for it. The same scene, job and plan give the same receivers, sources and roots.
+ */
+export async function openForwardTracer(
+	scene: OpticalScene,
+	setup: ForwardTracerSetup,
+	stopped: () => boolean = () => false,
+): Promise<ForwardBlockTracer> {
+	const result = await runProductionSession({
+		...setup,
+		scene,
+		d1: NO_D1,
+		id: 0,
+		stopped,
+		kind: 'continuation',
+		tracesOnly: true,
+	});
+	if (result.ok && 'tracer' in result) return result.tracer;
+	throw new Error(result.ok || !('reason' in result.outcome) ? 'no-tracer' : result.outcome.reason);
 }
 
 /** Run one direct production caustic update through the shared kernel. */
@@ -633,7 +707,9 @@ async function runProductionSession(
 	/** Flat rough sheets whose daylight the receivers gather, and that light. */
 	let gatherSheets: GatherSheets | null = null;
 	let gatheredLight: GatheredLight | null = null;
-	let gatherHelp: ReturnType<GatherHelp['beginGather']> | null = null;
+	let help: ReturnType<SolveHelp['beginSolve']> | null = null;
+	let forwardBlocks: ForwardBlocks | null = null;
+	let forwardTracer: ForwardBlockTracer | null = null;
 	/** What the gathered light crosses in the air. */
 	let gatheredAir: Pick<FieldDaylight, 'fog' | 'rectEmitters'> = {};
 	/** Charges the U rows to this session's lease as they grow. */
@@ -1006,8 +1082,9 @@ async function runProductionSession(
 		released = true;
 		continuationStopped = true;
 		gatheredLight?.release();
-		gatherHelp?.end();
-		gatherHelp = null;
+		forwardBlocks?.release();
+		help?.end();
+		help = null;
 		const acquired = timelineLease !== null || ownership !== null || storeOwned !== null;
 		releaseStore();
 		releaseRelightPin();
@@ -2282,6 +2359,34 @@ async function runProductionSession(
 				orderedPrefix: true,
 				replayOrderedBlock,
 			});
+			const transports = new Map(
+				contexts.map((context) => [
+					context.source.sourceId,
+					makeTransport!(context.source, context.plan, context.launchGuide),
+				]),
+			);
+			const tracer = createForwardBlockTracer({
+				store,
+				transportOf: (sourceId) => transports.get(sourceId)!,
+				plannedOf: (sourceId) => plannedPerReplicate[sourceId]!,
+			});
+			if ('tracesOnly' in input && input.tracesOnly) return { ok: true, tracer };
+			const whole = (sourceId: string) =>
+				Array.from({ length: budget.replicates }, (_, replicateIndex) => ({
+					sourceId,
+					replicateIndex,
+					firstOrdinal: 0,
+					count: plannedPerReplicate[sourceId]!,
+				}));
+			forwardBlocks = createForwardBlocks({
+				tracer,
+				ranges: (kind === 'continuation'
+					? plan!.milestones.flatMap((milestone) => milestone.ranges)
+					: contexts.flatMap((context) => whole(context.source.sourceId))
+				).flatMap(orderedBlocksOf),
+				helpers: () => help?.tracers() ?? [],
+			});
+			forwardTracer = tracer;
 			const shadingByMaterialId = new Map<string, SurfaceShading>();
 			for (const occurrence of scene.occurrences.values())
 				for (const material of occurrence.materials) {
@@ -2328,17 +2433,28 @@ async function runProductionSession(
 					shadingByMaterialId,
 					reflected: { sourceIds: reflectedSources, shading },
 					...(collector ? { onSample: (deposit) => collector.collectGathered(deposit) } : {}),
-					helpers: () => gatherHelp?.ready() ?? [],
+					helpers: () => help?.gatherers() ?? [],
 				});
 				// Every sample is asked for at once: helpers gather while this worker traces photons.
 				if (kind === 'direct') gatheredLight.ask(GATHER_FIRST_LIGHT_BATCHES, 1);
 				else gatheredLight.ask(GATHER_BATCHES, GATHER_SAMPLES_PER_BATCH);
-				gatherHelp =
-					observers.helpers?.beginGather(scene, gatheredLight.setup, () =>
-						gatheredLight?.share(),
-					) ?? null;
 				labels.add('receiver-gathered-daylight');
 			}
+			// First light has too few photons to be worth setting up a helper for them.
+			help =
+				observers.helpers?.beginSolve(
+					scene,
+					{
+						...(gatheredLight ? { gather: gatheredLight.setup } : {}),
+						...(kind === 'continuation'
+							? { trace: tracerSetupOf(input as OpenCausticContinuationInput) }
+							: {}),
+					},
+					() => {
+						gatheredLight?.share();
+						forwardBlocks?.share();
+					},
+				) ?? null;
 			storeOwned = store;
 			await pause();
 			if (halted()) return failOpen(cancelled());
@@ -2405,7 +2521,8 @@ async function runProductionSession(
 			count: number,
 		): Promise<{ status: 'ok' } | { status: 'outcome'; outcome: CausticOutcome }> => {
 			const context = contexts[contextIndex]!;
-			const transport = makeTransport!(context.source, context.plan, context.launchGuide);
+			const tracer = forwardTracer!;
+			const transport = tracer.transportOf(context.source.sourceId);
 			for (let offset = 0; offset < count; ) {
 				if (halted()) return { status: 'outcome', outcome: cancelled() };
 				const sliceCount = Math.min(ORDERED_PREFIX_BLOCK_SIZE, count - offset);
@@ -2431,9 +2548,14 @@ async function runProductionSession(
 					replicateId,
 					count: sliceCount,
 				});
+				const traced = await runCooperativeSteps(forwardBlocks!.nextSteps(), sliceClock, halted);
+				if (!traced) return { status: 'outcome', outcome: cancelled() };
+				const block = traced.value;
 				const exec = await executeForwardRangeCooperative(
 					{
 						transport,
+						block,
+						binding: tracer.bindingOf(block.range),
 						ownership: ownership!,
 						store: store!,
 						snapshot,
@@ -2449,19 +2571,6 @@ async function runProductionSession(
 							sharedHeadroomOwner: 'g4-ledger',
 						},
 						shouldCancel: () => halted(),
-						...(kind === 'continuation' || uCollector?.active
-							? {
-									onCommitted: (traced: readonly ForwardRootTraceResult[]) => {
-										if (uCollector?.active) for (const trace of traced) uCollector.collect(trace);
-										if (kind !== 'continuation') return;
-										const tally = casterScreens.get(context.source.sourceId)!;
-										const replicate = Number(replicateId.slice(1));
-										for (const trace of traced)
-											if (trace.firstCasterOccurrencePath !== undefined)
-												tally.add(trace.firstCasterOccurrencePath, replicate, ws6RootScore(trace));
-									},
-								}
-							: {}),
 					},
 					() => sliceClock.checkpoint(halted),
 				);
@@ -2474,6 +2583,13 @@ async function runProductionSession(
 						status: 'outcome',
 						outcome: refuse('withheld', `forward-${exec.status}`, exec.reason),
 					};
+				}
+				if (uCollector?.active) uCollector.collect({ closedRoot: block });
+				if (kind === 'continuation') {
+					const tally = casterScreens.get(context.source.sourceId)!;
+					const replicate = Number(replicateId.slice(1));
+					const { paths, path, score } = block.casters;
+					for (let i = 0; i < path.length; i++) tally.add(paths[path[i]!]!, replicate, score[i]!);
 				}
 				for (const label of exec.labels) labels.add(label);
 				offset += sliceCount;
@@ -2491,8 +2607,6 @@ async function runProductionSession(
 			sliceClock.beginUnit('receiver-gather');
 			if (!(await runCooperativeSteps(gatheredLight.finishSteps(), sliceClock, halted)))
 				return false;
-			gatherHelp?.end();
-			gatherHelp = null;
 			sliceClock.beginUnit(SESSION_PHASE);
 			return true;
 		};
@@ -3314,7 +3428,7 @@ async function runProductionSession(
 							continuationStopped || input.stopped() || stepInput.stopped?.() === true;
 						currentD1Id = stepInput.d1Id ?? input.id;
 						if (!relightMode) {
-							for (const range of stepInput.ranges) {
+							for (const range of milestone.ranges) {
 								const contextIndex = contexts.findIndex(
 									(c) => c.source.sourceId === range.sourceId,
 								);
