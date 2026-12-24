@@ -45,7 +45,6 @@ import {
 } from '../g4/resident-generation';
 import { createGpuView } from '../gpu-view/tile-gpu';
 import { createTraceHost } from '../transport/host';
-import type { HelperPlace } from './site-locks';
 import {
 	createTileHelpers,
 	type TileHelpers,
@@ -142,8 +141,6 @@ export type SceneHostOptions = {
 	readonly capacityLimits?: CapacityLimits;
 	/** Starts a worker that helps trace view tiles. */
 	readonly spawnTileWorker?: () => TileWorkerLike;
-	/** Asks the app for room for one more of them. */
-	readonly tileWorkerPlace?: HelperPlace;
 };
 
 export function createSceneHost(
@@ -195,11 +192,7 @@ export function createSceneHost(
 		observers.onCausticGeneration?.(event);
 	});
 	const tileHelpers = hostOptions.spawnTileWorker
-		? createTileHelpers({
-				spawn: hostOptions.spawnTileWorker,
-				capacity,
-				...(hostOptions.tileWorkerPlace ? { place: hostOptions.tileWorkerPlace } : {}),
-			})
+		? createTileHelpers({ spawn: hostOptions.spawnTileWorker, capacity })
 		: null;
 	const diffuse = createDiffuseHost(
 		scene,

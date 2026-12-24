@@ -474,7 +474,6 @@ export type PostG4SettleResult = {
  */
 export async function waitPostG4Settled(options: {
 	timeoutMs: number;
-	stageMinPassAt: number;
 }): Promise<PostG4SettleResult> {
 	const started = performance.now();
 	// Let any G4 publication reach the mounted consumers before sampling.
@@ -485,7 +484,14 @@ export async function waitPostG4Settled(options: {
 	let lastLabel = '';
 	while (performance.now() - started < options.timeoutMs) {
 		const state = readState();
-		const stageNow = settledOf(state.stage, { minPassAt: options.stageMinPassAt });
+		// The views may be solved in turn, so the Stage's last pass can be older than this wait. A
+		// final pass is only traced once the update has ended, and has to carry its light.
+		const stage = state.stage?.caustic;
+		const finished =
+			stage?.running === false &&
+			(stage.lastStatus !== 'published' ||
+				(state.stage?.lastPass as { hasG4?: boolean } | null)?.hasG4 === true);
+		const stageNow = finished && settledOf(state.stage);
 		const previewNow = settledOf(state.preview);
 		if (stageNow && stageAt === null) stageAt = performance.now() - started;
 		if (previewNow && previewAt === null) previewAt = performance.now() - started;

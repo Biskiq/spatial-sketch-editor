@@ -470,8 +470,8 @@ describe('WS6 controller single-continuation protocol', () => {
 			request: (_name, { signal }, run) => {
 				const before = last;
 				const mine = new Promise((resolve, reject) => {
-					signal?.addEventListener('abort', () => reject(signal.reason));
-					void before.catch(() => {}).then(() => resolve(signal?.aborted ? null : run({})));
+					signal.addEventListener('abort', () => reject(signal.reason));
+					void before.catch(() => {}).then(() => resolve(signal.aborted ? null : run()));
 				});
 				last = Promise.allSettled([before, mine]);
 				return mine;

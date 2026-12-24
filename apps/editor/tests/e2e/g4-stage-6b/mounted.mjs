@@ -958,17 +958,10 @@ async function waitCausticOutcome(page, timeoutMs, minStarts = 1, surface = 'sta
 /**
  * Wait for both surfaces' G4 jobs to reach a terminal outcome, then for the
  * post-G4 Stage G3 pass to settle and Preview to show a current-epoch final
- * overlay. A G4 publication hides and reschedules the Stage overlay; Preview
- * is not given a minimum pass time because a withheld Preview G4 leaves its
- * existing pass valid.
+ * overlay. A withheld Preview G4 leaves its existing pass valid.
  */
 async function waitPostG4Settle(page, timeoutMs) {
-	const stageMinPassAt = await page.evaluate(() => performance.now());
-	return page.evaluate(
-		({ timeoutMs: limit, stageMinPassAt: minAt }) =>
-			window.g4Control.waitPostG4Settled({ timeoutMs: limit, stageMinPassAt: minAt }),
-		{ timeoutMs, stageMinPassAt },
-	);
+	return page.evaluate((limit) => window.g4Control.waitPostG4Settled({ timeoutMs: limit }), timeoutMs);
 }
 
 function summarizeSettle(result) {

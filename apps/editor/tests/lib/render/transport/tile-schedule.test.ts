@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import type { TileBlock, TileTracer } from '$lib/render/transport/tile-block';
-import { helperPlaces } from '$lib/render/optics/site-locks';
 import { createTileHelpers, type TileWorkerLike } from '$lib/render/transport/tile-helpers';
 import { tileBlocks, tracePass, type TileHelper } from '$lib/render/transport/tile-schedule';
 
@@ -100,7 +99,7 @@ describe('helper workers', () => {
 	};
 	const view = {} as Parameters<ReturnType<typeof createTileHelpers>['beginView']>[1];
 	function workers() {
-		const made: (TileWorkerLike & { terminate: ReturnType<typeof vi.fn> })[] = [];
+		const made: (TileWorkerLike & { terminate: ReturnType<typeof vi.fn>; ids: number[] })[] = [];
 		const kinds: string[][] = [];
 		const spawn = () => {
 			const sent: string[] = [];
@@ -109,7 +108,9 @@ describe('helper workers', () => {
 				onmessage: null as TileWorkerLike['onmessage'],
 				onerror: null,
 				terminate: vi.fn(),
+				ids: [] as number[],
 				postMessage(message: Parameters<TileWorkerLike['postMessage']>[0]) {
+					if ('id' in message) this.ids.push(message.id);
 					sent.push(message.kind);
 					if (message.kind === 'view') this.onmessage?.({ data: { kind: 'ready', id: message.id, skill: 'view' } });
 				},
@@ -172,6 +173,22 @@ describe('helper workers', () => {
 		expect(await design.result).toBeNull();
 	});
 
+	it('are free again once a plan is made, whether or not its solve may start yet', async () => {
+		const { made, spawn } = workers();
+		const helpers = createTileHelpers({ spawn, count: 1 });
+		const { scene } = world();
+		const design = helpers.beginDesign(scene, {} as Parameters<typeof helpers.beginDesign>[1]);
+		await vi.waitFor(() => expect(made[0]?.postMessage).toBeDefined());
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		const [id] = made[0]!.ids.slice(-1);
+		const plan = { ok: true };
+		made[0]!.onmessage?.({ data: { kind: 'block', id: id!, block: plan } as never });
+		expect(await design.result).toBe(plan);
+		const picture = helpers.beginView(world(), view);
+		await vi.waitFor(() => expect(picture.viewers()).toHaveLength(1));
+		helpers.release();
+	});
+
 	it('are not started without room, nor again after one failed to start', async () => {
 		const { made, spawn } = workers();
 		const full = createTileHelpers({
@@ -189,62 +206,5 @@ describe('helper workers', () => {
 		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(fail).toHaveBeenCalledTimes(1);
 		expect(made).toHaveLength(0);
-	});
-
-	/** Locks as a browser keeps them for all tabs and workers of a site. */
-	function siteLocks() {
-		const held = new Set<string>();
-		return {
-			held,
-			async request(name: string, _: object, run: (lock: object | null) => Promise<void> | undefined) {
-				if (held.has(name)) return run(null);
-				held.add(name);
-				await Promise.resolve(run({ name })).finally(() => held.delete(name));
-			},
-		};
-	}
-
-	it('are two in the whole app, however many worlds are solved', async () => {
-		const locks = siteLocks();
-		const { made, spawn } = workers();
-		// Each world has a worker of its own, which knows nothing of the other.
-		const [stage, preview] = [0, 1].map(() =>
-			createTileHelpers({ spawn, place: helperPlaces(locks, 2) }),
-		);
-		stage!.beginView(world(), view);
-		preview!.beginView(world(), view);
-		await vi.waitFor(() => expect(made).toHaveLength(2));
-		await new Promise((resolve) => setTimeout(resolve, 30));
-		expect(stage!.count() + preview!.count()).toBe(2);
-		// Places are given back, and the other world may have them for its next task.
-		stage!.release();
-		preview!.release();
-		await vi.waitFor(() => expect(locks.held.size).toBe(0));
-		const later = preview!.beginView(world(), view);
-		await vi.waitFor(() => expect(later.viewers()).toHaveLength(2));
-		preview!.release();
-	});
-
-	it('give their place back when the worker cannot start or the task has ended', async () => {
-		const locks = siteLocks();
-		const broken = createTileHelpers({
-			spawn: () => {
-				throw new Error('no workers here');
-			},
-			place: helperPlaces(locks, 2),
-		});
-		broken.beginView(world(), view);
-		const { made, spawn } = workers();
-		const brief = createTileHelpers({
-			spawn,
-			place: async () => {
-				task.end();
-				return helperPlaces(locks, 2)();
-			},
-		});
-		const task = brief.beginView(world(), view);
-		await new Promise((resolve) => setTimeout(resolve, 30));
-		expect(made).toHaveLength(0);
-		expect(locks.held.size).toBe(0);
 	});
 });

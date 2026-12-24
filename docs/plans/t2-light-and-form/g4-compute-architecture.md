@@ -41,6 +41,7 @@ D1 keeps the ordinary diffuse solve with its stored rays. It is not replaced.
    bounds before they are used.
 9. **The M2 with 16 GB is the floor, not the ceiling.** It keeps 1 GiB CPU, 256 MiB GPU and 1.25 GiB together.
    A machine with measured headroom may exceed them. Advertised buffer limits are no evidence of headroom.
+   Until E2 the app gives every machine at most these numbers (`optics/resource-policy.ts`).
 10. **The CPU path is the reference and the fallback** until WS7 has passed.
 
 ## Evidence behind them
@@ -104,6 +105,23 @@ events, dispersive replay or provisional light. Those views run on the CPU.
 | C1 · First arrivals on the GPU | Same draws, same paths but for a stated share; conservation within 1e-5; what is unsupported goes to the CPU |
 | C2 · Gathering, reconstruction and the hand-off to D1 | Same field as the CPU within the accepted peak, width and flux limits |
 | **C3 · Switched on** | Affected witnesses pass; cold, lamp, sky and hour in open, connected and multilevel Worlds; worker steps and frames within §5.3; memory within the floor |
+
+**JavaScript memory is a target of WS9, not a limit.** The pages and workers that a browser puts in one process
+share about 4 GB for JavaScript objects, on every machine. The optical budget does not count this space. One cold
+solve on the CPU reserves 2.2–2.6 GB of it, mostly garbage; two at once reached 4.07 GB and Chrome ended the page.
+WS8 therefore solves one World in full at a time for the whole site (`optics/site-locks.ts`), which peaked at 3.1 GB with
+two views open.
+
+- **Aim (owner, 2026-12-24):** about 1 GB reserved for a cold solve of one gallery. It measures efficiency. No gate
+  fails and no work is refused because of it, and a larger World, higher quality or a faster solve may use more.
+- **What must hold** is that no page runs out. Report the peak at C1, C2 and C3, for the gallery and the Hall.
+- **How:** whole paths and gathering on the GPU first; about 37 % of the longer-lived garbage came from tracing
+  photons. Then typed arrays for what stays on the CPU: they lie outside this space and suit the GPU too.
+- **The turn is a stopgap.** A second view waits for its refined light, and a hidden tab can hold up the visible one.
+  Revisit it once the peak leaves room for two solves.
+- **Rust, compiled to WebAssembly,** is tried on one hot function if the peak stays far above the aim after C3, or if the
+  CPU's speed becomes the limit where there is no usable GPU. Pauses for garbage took only 2–4 % of a worker's time,
+  so memory is the reason to try it, and speed has to be measured. It is a new toolchain: the owner decides on adoption.
 
 C1 already writes the path note that WS10 needs. Defining it later would open the kernels again.
 
