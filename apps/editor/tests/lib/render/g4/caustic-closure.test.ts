@@ -5,14 +5,14 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MeshStandardMaterial, PlaneGeometry } from 'three';
-import { solveCausticSteps } from '$lib/render/g4/caustic-closure';
+import { openCausticPatches, solveCaustic, type CausticSource } from '$lib/render/g4/caustic-closure';
 import { traceEyePathSample } from '$lib/render/g4/eye-transport';
 import type { CausticQProvider } from '$lib/render/g4/q-receiver';
 import type { DaylightReader } from '$lib/render/g4/received-daylight';
-import { drainSteps } from '$lib/render/optics/cooperative';
 import type { OpticalHit, SurfaceShading } from '$lib/render/optics/types';
 import type { GuideTargets } from '$lib/render/transport/broad-guide';
 import { sampler } from '$lib/render/transport/random';
+import type { TraceContext } from '$lib/render/transport/context';
 import { context, world, type Vec3 } from '../transport/fixtures';
 
 const RHO = [0.6, 0.4, 0.2] as const;
@@ -153,10 +153,26 @@ const reader = (share: number): DaylightReader => ({
 	],
 });
 
+async function solve(
+	ctx: TraceContext,
+	source: CausticSource,
+	targets: GuideTargets,
+	means: DaylightReader | null = null,
+) {
+	const solved = await solveCaustic({
+		patches: openCausticPatches(ctx, source, targets, means),
+		targets,
+		scene: ctx.scene,
+		due: () => false,
+		pause: async () => true,
+	});
+	return solved!;
+}
+
 describe('the caustic light of every patch, solved once', () => {
 	it('sums all bounces of a closed room, with part of a wall hidden', async () => {
 		const { ctx, targets } = await room();
-		const solved = drainSteps(solveCausticSteps(ctx, { qProvider: glow(0) }, targets));
+		const solved = await solve(ctx, { qProvider: glow(0) }, targets);
 		for (const ratio of level(solved.exitance)) expect(Math.abs(ratio - 1)).toBeLessThan(0.03);
 	});
 
@@ -165,11 +181,13 @@ describe('the caustic light of every patch, solved once', () => {
 		const daylight = reader(0.5);
 		const whole = { qProvider: glow(0.5), daylight };
 		for (const means of [null, reader(0.5)]) {
-			const solved = drainSteps(solveCausticSteps(ctx, whole, targets, means));
+			const solved = await solve(ctx, whole, targets, means);
 			for (const ratio of level(solved.exitance)) expect(Math.abs(ratio - 1)).toBeLessThan(0.03);
 		}
-		const dark = drainSteps(
-			solveCausticSteps(ctx, { qProvider: glow(0.5), daylight: { at: () => [] } }, targets),
+		const dark = await solve(
+			ctx,
+			{ qProvider: glow(0.5), daylight: { at: () => [] } },
+			targets,
 		);
 		for (const ratio of level(dark.exitance)) expect(Math.abs(ratio - 0.5)).toBeLessThan(0.015);
 	});
@@ -177,7 +195,7 @@ describe('the caustic light of every patch, solved once', () => {
 	it('gives an eye path the light of the whole series', async () => {
 		const { ctx, targets } = await room();
 		const source = { qProvider: glow(0) };
-		const { closure } = drainSteps(solveCausticSteps(ctx, source, targets));
+		const { closure } = await solve(ctx, source, targets);
 		const sum = [0, 0, 0];
 		const paths = 2048;
 		for (let k = 0; k < paths; k++) {

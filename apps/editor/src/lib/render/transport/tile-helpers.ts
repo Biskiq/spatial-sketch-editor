@@ -8,7 +8,7 @@
  */
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
-import type { SolvedCaustic } from '../g4/caustic-closure';
+import type { PatchHelper, PatchPaths, PatchReadings, SolvedCaustic } from '../g4/caustic-closure';
 import type { ForwardBlock } from '../g4/forward-blocks';
 import type { GatherBlock } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
@@ -21,9 +21,10 @@ import type {
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import { yieldCooperative } from '../optics/yield';
+import type { OwnershipBlock } from './ownership';
 import type { TileBlock } from './tile-block';
 import type { TileHelper } from './tile-schedule';
-import type { SharedTile, TileMessage, TileReply, TileSkill } from './tile-worker';
+import type { SharedTile, SharedView, TileMessage, TileReply, TileSkill } from './tile-worker';
 
 export type TileWorkerLike = {
 	postMessage(message: TileMessage): void;
@@ -86,6 +87,11 @@ type Helper = {
 	sending: boolean;
 	readonly waiting: Map<number, (block: never) => void>;
 	gone: boolean;
+};
+
+/** Settles rows of a view and traces from patches. */
+export type ViewHelper = PatchHelper & {
+	own(from: number, to: number): Promise<OwnershipBlock | null>;
 };
 
 export type TileHelpers = ReturnType<typeof createTileHelpers>;
@@ -320,11 +326,44 @@ export function createTileHelpers(options: {
 		});
 
 	return {
-		/** Trace a tile. */
-		begin(world: TileWorld, tile: SharedTile) {
-			const task = start('tile', count, world, (id) => ({ kind: 'tile', id, tile }));
+		/** Trace a view: first what its tile needs to know, then the tile. */
+		beginView(world: TileWorld, view: SharedView) {
+			let task = start('tile', count, world, (id) => ({ kind: 'view', id, view }));
+			let ended = false;
+			/** Helpers that know where the paths of the patches aim. */
+			const aimed = new Set<Helper>();
 			return {
-				ready: (): readonly TileHelper[] =>
+				viewers: (): readonly ViewHelper[] =>
+					task.ready('view').map((helper) => ({
+						get room() {
+							return helper.gone ? 0 : AHEAD - helper.waiting.size;
+						},
+						own: (...rows) =>
+							ask<OwnershipBlock>(helper, (id) => ({ kind: 'ownership-block', id, rows })),
+						read: (...patches) =>
+							ask<PatchReadings>(helper, (id) => ({ kind: 'patch-block', id, patches })),
+						paths(from, to, aim) {
+							if (!aimed.has(helper) && !helper.gone) {
+								aimed.add(helper);
+								helper.worker.postMessage({ kind: 'patch-aim', aim });
+							}
+							return ask<PatchPaths>(helper, (id) => ({
+								kind: 'path-block',
+								id,
+								patches: [from, to],
+							}));
+						},
+					})),
+				/** All is known, and the tile may start. */
+				open(solved: SolvedCaustic | null, tile: SharedTile) {
+					const before = task;
+					void before.prepared.then(() => {
+						if (ended) return;
+						task = start('tile', count, { ...world, solved }, (id) => ({ kind: 'tile', id, tile }));
+						before.end();
+					});
+				},
+				tracers: (): readonly TileHelper[] =>
 					task.ready('tile').map((helper) => ({
 						get room() {
 							return helper.gone ? 0 : AHEAD - helper.waiting.size;
@@ -332,7 +371,10 @@ export function createTileHelpers(options: {
 						trace: (pixels, from, to) =>
 							ask<TileBlock>(helper, (id) => ({ kind: 'block', id, pixels, from, to })),
 					})),
-				end: task.end,
+				end() {
+					ended = true;
+					task.end();
+				},
 			};
 		},
 		beginSolve(scene, setup, onRoom) {

@@ -95,9 +95,9 @@ describe('helper workers', () => {
 			closure: null,
 			caustic: null,
 			solved: null,
-		} as unknown as Parameters<ReturnType<typeof createTileHelpers>['begin']>[0];
+		} as unknown as Parameters<ReturnType<typeof createTileHelpers>['beginView']>[0];
 	};
-	const tile = {} as Parameters<ReturnType<typeof createTileHelpers>['begin']>[1];
+	const view = {} as Parameters<ReturnType<typeof createTileHelpers>['beginView']>[1];
 	function workers() {
 		const made: (TileWorkerLike & { terminate: ReturnType<typeof vi.fn> })[] = [];
 		const kinds: string[][] = [];
@@ -110,7 +110,7 @@ describe('helper workers', () => {
 				terminate: vi.fn(),
 				postMessage(message: Parameters<TileWorkerLike['postMessage']>[0]) {
 					sent.push(message.kind);
-					if (message.kind === 'tile') this.onmessage?.({ data: { kind: 'ready', id: message.id, skill: 'tile' } });
+					if (message.kind === 'view') this.onmessage?.({ data: { kind: 'ready', id: message.id, skill: 'view' } });
 				},
 			};
 			made.push(worker);
@@ -123,10 +123,10 @@ describe('helper workers', () => {
 		const capacity = createOpticalCapacity();
 		const { made, spawn } = workers();
 		const helpers = createTileHelpers({ spawn, capacity, count: 2 });
-		const share = helpers.begin(world(), tile);
-		await vi.waitFor(() => expect(share.ready()).toHaveLength(2));
-		const [first] = share.ready();
-		const waiting = first!.trace(new Int32Array([1]), 0, 1);
+		const share = helpers.beginView(world(), view);
+		await vi.waitFor(() => expect(share.viewers()).toHaveLength(2));
+		const [first] = share.viewers();
+		const waiting = first!.own(0, 4);
 		expect(capacity.stats().used.cpu).toBeGreaterThan(0);
 		// Room for one of them is needed, then for everything.
 		const { used, limits } = capacity.stats();
@@ -146,8 +146,8 @@ describe('helper workers', () => {
 		const helpers = createTileHelpers({ spawn, count: 2 });
 		const { scene } = world();
 		const design = helpers.beginDesign(scene, {} as Parameters<typeof helpers.beginDesign>[1]);
-		const picture = helpers.begin(world(), tile);
-		await vi.waitFor(() => expect(picture.ready()).toHaveLength(1));
+		const picture = helpers.beginView(world(), view);
+		await vi.waitFor(() => expect(picture.viewers()).toHaveLength(1));
 		expect(made).toHaveLength(2);
 		// First light, solved meanwhile, does not take the one that plans.
 		const light = helpers.beginSolve(scene, {}, () => {});
@@ -160,12 +160,12 @@ describe('helper workers', () => {
 		// The solve itself takes both, and gives them back when it ends.
 		design.end();
 		const solve = helpers.beginSolve(scene, {}, () => {});
-		expect(helpers.begin(world(), tile).ready()).toHaveLength(0);
+		expect(helpers.beginView(world(), view).viewers()).toHaveLength(0);
 		await new Promise((resolve) => setTimeout(resolve, 30));
-		expect(helpers.begin(world(), tile).ready()).toHaveLength(0);
+		expect(helpers.beginView(world(), view).viewers()).toHaveLength(0);
 		solve.end();
-		const next = helpers.begin(world(), tile);
-		await vi.waitFor(() => expect(next.ready()).toHaveLength(2));
+		const next = helpers.beginView(world(), view);
+		await vi.waitFor(() => expect(next.viewers()).toHaveLength(2));
 		expect(made).toHaveLength(2);
 		helpers.release();
 		expect(await design.result).toBeNull();
@@ -177,14 +177,14 @@ describe('helper workers', () => {
 			spawn,
 			capacity: createOpticalCapacity({ cpu: 1, gpu: 1 }),
 		});
-		full.begin(world(), tile);
+		full.beginView(world(), view);
 		const fail = vi.fn(() => {
 			throw new Error('no workers here');
 		});
 		const broken = createTileHelpers({ spawn: fail });
-		broken.begin(world(), tile);
+		broken.beginView(world(), view);
 		await vi.waitFor(() => expect(fail).toHaveBeenCalledTimes(1));
-		broken.begin(world(), tile);
+		broken.beginView(world(), view);
 		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(fail).toHaveBeenCalledTimes(1);
 		expect(made).toHaveLength(0);

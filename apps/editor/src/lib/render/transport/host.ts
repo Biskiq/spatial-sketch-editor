@@ -2,10 +2,11 @@ import { yieldCooperative } from '../optics/yield';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
 import { flatSheets } from '../optics/flat-sheet';
 import type { OpticalScene } from '../optics/scene';
-import { queryOpticalScene } from '../optics/query';
-import type { Epoch, OpticalHit, SurfaceShading } from '../optics/types';
+import { shareBlocks } from '../optics/shared-blocks';
+import type { Epoch, SurfaceShading } from '../optics/types';
 import type { DiffuseSources, Rgb } from '../diffuse/types';
 import type { DiffuseClosure } from '../diffuse/engine';
+import { joinOwnership, OWNERSHIP_ROWS, ownershipSteps, type OwnershipBlock } from './ownership';
 import { mediumStackAt, type TraceStats } from './path';
 import { createTileSums, createTileTracer, G4_FLAG } from './tile-block';
 import type { TileHelpers } from './tile-helpers';
@@ -14,18 +15,12 @@ import { traceContextOf } from './tile-context';
 import { unevenPixels } from './uneven-pixels';
 import { primaryRay, type TraceView } from './view-rays';
 import { hashKey } from './random';
-import { specularOwned } from './surface';
-import { solveCausticSteps, type SolvedCaustic } from '../g4/caustic-closure';
-import { uReceiverEntryForLeaf } from '../g4/u-receiver';
-import { findUReceiverTableLeaf } from '../g4/u-receiver-table';
+import { openCausticPatches, solveCaustic, type SolvedCaustic } from '../g4/caustic-closure';
 import {
 	ADDITIVE_TOLERANCE,
-	OWNERSHIP_PROBES,
 	filterFractionalComposition,
-	resolvePixelOwnership,
 	tileReplacesRasterSuffix,
 	type CompositionFilterSample,
-	type OwnershipProbeResult,
 } from '../g4/composition-policy';
 import {
 	CAUSTIC_TRACE_CONTRACT,
@@ -47,8 +42,6 @@ export const DEFAULT_PASSES = [1, 4, 16, 64] as const;
 export const DEFAULT_REFINEMENT = { whole: 16, share: 0.2 } as const;
 /** A tile with fewer paths is done before a helper would be ready. */
 const HELPED_PATHS = 2 ** 16;
-/** Pixels whose ownership is settled between two looks at the clock. */
-const OWNERSHIP_SLICE_PIXELS = 8;
 export type TraceJob = {
 	view: TraceView;
 	sources: DiffuseSources;
@@ -154,169 +147,6 @@ export type TraceClosureSource = (
 	sources: string,
 ) => { closure: DiffuseClosure; reflectance: string } | null;
 
-type PixelProbeHit = {
-	readonly result: OwnershipProbeResult;
-	readonly surfaceId: string | null;
-	readonly distance: number;
-	readonly opaqueNonG4: boolean;
-};
-
-type BoundaryPixelMeta = {
-	readonly centerSurfaceId: string | undefined;
-	readonly probes: readonly PixelProbeHit[];
-	readonly minOwnedDistance: number;
-};
-
-function uReceiverTransportAvailable(
-	runtime: ReturnType<typeof buildCausticTraceRuntime>,
-	hit: OpticalHit,
-): boolean {
-	const store = runtime.uStore;
-	const resolver = runtime.uPointResolver;
-	if (!store || !resolver) return false;
-	const point = resolver.resolve(hit);
-	if (!point || point.side !== hit.side) return false;
-	const entry = uReceiverEntryForLeaf(store, point.leafId);
-	if (!entry) {
-		const leaf = store.table ? findUReceiverTableLeaf(store.table, point.leafId) : null;
-		return leaf !== null && leaf.side === point.side;
-	}
-	if (entry.side !== point.side || entry.coverage === 'unavailable') return false;
-	if (!entry.response.incidentEligible || entry.response.class !== 'U') return false;
-	// Empty source evidence (for example an unsampled producer leaf) cannot
-	// answer an exact U query. Keep it with the raster path instead of letting
-	// G4 own and refuse the pixel.
-	return entry.events.some(
-		(event) => event.family === entry.response.family && event.side === point.side,
-	);
-}
-
-async function findOwnedPixels(
-	scene: OpticalScene,
-	view: TraceView,
-	width: number,
-	height: number,
-	capped: boolean,
-	shading: ReadonlyMap<string, SurfaceShading>,
-	g4Runtime: ReturnType<typeof buildCausticTraceRuntime> | null,
-	labels: Set<string>,
-	stopped: () => boolean,
-): Promise<{
-	owned: number[];
-	unresolved: number;
-	boundaries: Map<number, BoundaryPixelMeta>;
-	/** Owned pixels that only the caustic light brings in. */
-	g4Only: Set<number>;
-} | null> {
-	const owned: number[] = [];
-	const g4Only = new Set<number>();
-	const boundaries = new Map<number, BoundaryPixelMeta>();
-	let unresolved = 0;
-	let deferredPartial = 0;
-	let sliceStarted = performance.now();
-	const mode = capped ? ('capped-5x5' as const) : ('native-2x2' as const);
-	const probes = OWNERSHIP_PROBES[mode];
-	for (let y = 0; y < height; y++) {
-		for (let x = 0; x < width; x++) {
-			// One row of a scene with caustic light can cost several slices.
-			if (x % OWNERSHIP_SLICE_PIXELS === 0 && performance.now() - sliceStarted >= 4) {
-				await yieldTask();
-				if (stopped()) return null;
-				sliceStarted = performance.now();
-			}
-			const results: OwnershipProbeResult[] = [];
-			const ordinaryResults: OwnershipProbeResult[] = [];
-			const hits: PixelProbeHit[] = [];
-			let ownedHits = 0;
-			let minOwnedDistance = Number.POSITIVE_INFINITY;
-			for (const [ox, oy] of probes) {
-				const { origin, direction } = primaryRay(
-					view,
-					((x + ox) / width) * 2 - 1,
-					1 - ((y + oy) / height) * 2,
-				);
-				const r = queryOpticalScene(scene, {
-					kind: 'nearest',
-					ray: { origin, direction, mip: 0 },
-				});
-				if (r.status === 'uncertain') {
-					if (r.reason.startsWith('solid-')) labels.add(r.reason);
-					results.push('unresolved');
-					ordinaryResults.push('unresolved');
-					hits.push({
-						result: 'unresolved',
-						surfaceId: null,
-						distance: Number.POSITIVE_INFINITY,
-						opaqueNonG4: false,
-					});
-					break;
-				}
-				if (r.status !== 'hit') {
-					results.push('raster');
-					ordinaryResults.push('raster');
-					hits.push({
-						result: 'raster',
-						surfaceId: null,
-						distance: Number.POSITIVE_INFINITY,
-						opaqueNonG4: false,
-					});
-					continue;
-				}
-				const face = r.hit.mediumInterface;
-				const sh = shading.get(r.hit.materialId);
-				const g4Receiver =
-					g4Runtime !== null &&
-					(g4Runtime.provider.query(r.hit).ok || uReceiverTransportAvailable(g4Runtime, r.hit));
-				const ordinaryOwned = face.kind !== 'opaque' || (sh && specularOwned(sh));
-				const isOwned = ordinaryOwned || g4Receiver;
-				const surfaceId = `${r.hit.instancePath}|${r.hit.materialId}`;
-				results.push(isOwned ? 'owned' : 'raster');
-				ordinaryResults.push(ordinaryOwned ? 'owned' : 'raster');
-				if (isOwned) {
-					ownedHits++;
-					minOwnedDistance = Math.min(minOwnedDistance, r.hit.distance);
-				}
-				hits.push({
-					result: isOwned ? 'owned' : 'raster',
-					surfaceId,
-					distance: r.hit.distance,
-					opaqueNonG4: !isOwned && face.kind === 'opaque',
-				});
-			}
-			const decision = resolvePixelOwnership(mode, results);
-			for (const label of decision.labels) labels.add(label);
-			if (decision.unresolved) unresolved++;
-			else if (decision.owned) {
-				const pixel = y * width + x;
-				owned.push(pixel);
-				if (!resolvePixelOwnership(mode, ordinaryResults).owned) g4Only.add(pixel);
-				if (g4Runtime !== null && ownedHits > 0 && ownedHits < hits.length) {
-					let centerSurfaceId: string | undefined;
-					if (capped) {
-						centerSurfaceId = hits[0]?.surfaceId ?? undefined;
-					} else {
-						const centerRay = primaryRay(
-							view,
-							((x + 0.5) / width) * 2 - 1,
-							1 - ((y + 0.5) / height) * 2,
-						);
-						const centerHit = queryOpticalScene(scene, {
-							kind: 'nearest',
-							ray: { origin: centerRay.origin, direction: centerRay.direction, mip: 0 },
-						});
-						if (centerHit.status === 'hit') {
-							centerSurfaceId = `${centerHit.hit.instancePath}|${centerHit.hit.materialId}`;
-						}
-					}
-					boundaries.set(pixel, { centerSurfaceId, probes: hits, minOwnedDistance });
-				}
-			} else if (decision.deferredPartial) deferredPartial++;
-		}
-	}
-	if (deferredPartial > 0) labels.add('mixed-resolution-conservative-ownership');
-	return { owned, unresolved, boundaries, g4Only };
-}
-
 export function createTraceHost(
 	scene: OpticalScene,
 	closureSource: TraceClosureSource,
@@ -381,7 +211,7 @@ export function createTraceHost(
 				g4ReferenceReleased() ||
 				(closureHeld && closureSource(epoch, job.sources.key) === null);
 			const started = performance.now();
-			let helping: ReturnType<TileHelpers['begin']> | null = null;
+			let helping: ReturnType<TileHelpers['beginView']> | null = null;
 			try {
 				const { view } = job;
 				if (!perspective(view))
@@ -450,38 +280,71 @@ export function createTraceHost(
 				// Ownership: 2×2 at native resolution; conservative 5/5 interior-only
 				// when capped below viewport resolution so thin foreground occluders and
 				// partial silhouettes stay crisp in the native raster.
-				const probe = await findOwnedPixels(
-					scene,
-					view,
-					width,
-					height,
-					scale < 1,
-					shading,
-					g4Runtime,
-					labels,
-					stopped,
-				);
-				if (!probe) return stop(epoch, scene);
-				const { owned, unresolved, boundaries, g4Only } = probe;
-
+				const passes = (job.passes ?? DEFAULT_PASSES).filter((n) => n > 0);
+				const final = passes[passes.length - 1] ?? 0;
 				const eyeSource =
 					g4Runtime && eyeSourceOf(g4Runtime, scene, job.caustic?.uExpectedIdentity ?? null);
+				const place = { view, width, height, capped: scale < 1 };
+				if (options.helpers && width * height * final >= HELPED_PATHS)
+					helping = options.helpers.beginView(
+						{ scene, closure, caustic: g4Runtime, solved: null },
+						{
+							...place,
+							sources: job.sources,
+							shading: job.shading,
+							closed: closure !== null,
+							caustic: {
+								read: eyeSource !== null,
+								uExpectedIdentity: job.caustic?.uExpectedIdentity ?? null,
+							},
+						},
+					);
+				const viewers = () => helping?.viewers() ?? [];
+				let sliceStarted = performance.now();
+				const due = () => performance.now() - sliceStarted >= CHUNK_BUDGET_MS;
+				const pause = async () => {
+					await yieldTask();
+					sliceStarted = performance.now();
+					return !stopped();
+				};
+				const rowBlocks: OwnershipBlock[] = [];
+				const rows = (k: number) =>
+					[k * OWNERSHIP_ROWS, Math.min(height, (k + 1) * OWNERSHIP_ROWS)] as const;
+				const settled = await shareBlocks<OwnershipBlock>({
+					count: Math.ceil(height / OWNERSHIP_ROWS),
+					steps: (k) => ownershipSteps(scene, place, shading, g4Runtime, ...rows(k)),
+					helpers: () =>
+						viewers().map((helper) => ({
+							get room() {
+								return helper.room;
+							},
+							ask: (k) => helper.own(...rows(k)),
+						})),
+					due,
+					pause,
+					finish(k, block) {
+						rowBlocks[k] = block;
+					},
+				});
+				if (!settled) return stop(epoch, scene);
+				const { owned, unresolved, boundaries, g4Only, ...probed } = joinOwnership(rowBlocks);
+				for (const label of probed.labels) labels.add(label);
+
 				if (aim && g4Runtime && eyeSource && aim.caustic?.of !== g4Runtime.provider) {
-					const steps = solveCausticSteps(ctx, eyeSource, aim.targets, g4Runtime.daylight?.means);
-					let sliceStarted = performance.now();
-					let step = steps.next();
-					for (; !step.done; step = steps.next()) {
-						if (performance.now() - sliceStarted < CHUNK_BUDGET_MS) continue;
-						await yieldTask();
-						if (stopped()) return stop(epoch, scene);
-						sliceStarted = performance.now();
-					}
-					aim.caustic = { of: g4Runtime.provider, solved: step.value };
+					const { targets } = aim;
+					const solved = await solveCaustic({
+						patches: openCausticPatches(ctx, eyeSource, targets, g4Runtime.daylight?.means),
+						targets,
+						scene,
+						helpers: viewers,
+						due,
+						pause,
+					});
+					if (!solved) return stop(epoch, scene);
+					aim.caustic = { of: g4Runtime.provider, solved };
 				}
 				const solvedCaustic = g4Runtime ? (aim?.caustic?.solved ?? null) : null;
 
-				const passes = (job.passes ?? DEFAULT_PASSES).filter((n) => n > 0);
-				const final = passes[passes.length - 1] ?? 0;
 				const refinement = job.refinement ?? (job.passes ? null : DEFAULT_REFINEMENT);
 				let sampled = owned;
 				let samples = 0;
@@ -509,24 +372,20 @@ export function createTraceHost(
 					stack,
 					caustic: g4Tile ? { ...g4Tile, source: eyeSource, solved: solvedCaustic } : null,
 				});
-				if (options.helpers && owned.length * final >= HELPED_PATHS)
-					helping = options.helpers.begin(
-						{ scene, closure, caustic: g4Runtime, solved: solvedCaustic },
-						{
-							...tile,
-							sources: job.sources,
-							shading: job.shading,
-							closed: closure !== null,
-							caustic: g4Tile
-								? {
-										...g4Tile,
-										read: eyeSource !== null,
-										solved: solvedCaustic !== null,
-										uExpectedIdentity: job.caustic?.uExpectedIdentity ?? null,
-									}
-								: null,
-						},
-					);
+				helping?.open(solvedCaustic, {
+					...tile,
+					sources: job.sources,
+					shading: job.shading,
+					closed: closure !== null,
+					caustic: g4Tile
+						? {
+								...g4Tile,
+								read: eyeSource !== null,
+								solved: solvedCaustic !== null,
+								uExpectedIdentity: job.caustic?.uExpectedIdentity ?? null,
+							}
+						: null,
+				});
 				let done = 0;
 				let last: Extract<TraceOutcome, { status: 'pass' }> | null = null;
 				for (const target of passes) {
@@ -541,7 +400,7 @@ export function createTraceHost(
 							from: done,
 							to: target,
 							tracer,
-							helpers: () => helping?.ready() ?? [],
+							helpers: () => helping?.tracers() ?? [],
 							stopped,
 							add: sums.add,
 						}))

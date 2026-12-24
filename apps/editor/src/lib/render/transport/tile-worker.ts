@@ -11,7 +11,15 @@ import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { OccurrenceEntry } from '../diffuse/exchange';
 import { pointBlockSteps, type PointBlock, type PointRequest } from '../diffuse/point-blocks';
 import type { DiffuseSources } from '../diffuse/types';
-import { solvedCausticOf, type SolvedCaustic } from '../g4/caustic-closure';
+import {
+	openCausticPatches,
+	solvedCausticOf,
+	type CausticPatches,
+	type PatchAim,
+	type PatchPaths,
+	type PatchReadings,
+	type SolvedCaustic,
+} from '../g4/caustic-closure';
 import { blockBuffers, type ForwardBlock, type ForwardBlockTracer } from '../g4/forward-blocks';
 import {
 	openGatherBlocks,
@@ -37,6 +45,7 @@ import { flatSheets } from '../optics/flat-sheet';
 import { OpticalScene } from '../optics/scene';
 import type { SurfaceShading, Update } from '../optics/types';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
+import { ownershipSteps, type OwnershipBlock, type OwnershipView } from './ownership';
 import { mediumStackAt } from './path';
 import { createTileTracer, type TileBlock, type TileSetup, type TileTracer } from './tile-block';
 import { traceContextOf } from './tile-context';
@@ -57,6 +66,12 @@ export type SharedTile = Pick<TileSetup, 'view' | 'width' | 'height' | 'samples'
 		| null;
 };
 
+/** What settles which pixels a tile has, and solves the caustic light it reads, before it starts. */
+export type SharedView = OwnershipView &
+	Pick<SharedTile, 'sources' | 'shading' | 'closed'> & {
+		readonly caustic: Pick<NonNullable<SharedTile['caustic']>, 'read' | 'uExpectedIdentity'>;
+	};
+
 export type TileMessage =
 	| { readonly kind: 'scene'; readonly update: Update }
 	| { readonly kind: 'closure'; readonly part: ClosurePart }
@@ -65,6 +80,12 @@ export type TileMessage =
 	| { readonly kind: 'caustic'; readonly part: TraceSharePart }
 	/** Solved caustic light of each patch, and how much of it guides. */
 	| { readonly kind: 'solved'; readonly exitance: Float64Array; readonly powers: Float64Array }
+	| { readonly kind: 'view'; readonly id: number; readonly view: SharedView }
+	| { readonly kind: 'ownership-block'; readonly id: number; readonly rows: Range }
+	| { readonly kind: 'patch-block'; readonly id: number; readonly patches: Range }
+	/** For the path blocks that follow. */
+	| { readonly kind: 'patch-aim'; readonly aim: PatchAim }
+	| { readonly kind: 'path-block'; readonly id: number; readonly patches: Range }
 	| { readonly kind: 'tile'; readonly id: number; readonly tile: SharedTile }
 	| {
 			readonly kind: 'block';
@@ -86,13 +107,17 @@ export type TileMessage =
 	| { readonly kind: 'photon-block'; readonly id: number; readonly range: OrderedRootRange };
 
 /** What a worker can be ready for. It learns to trace photons while it already gathers. */
-export type TileSkill = 'tile' | 'gather' | 'trace' | 'points';
+export type TileSkill = 'view' | 'tile' | 'gather' | 'trace' | 'points';
 
+type Range = readonly [from: number, to: number];
 type Block =
 	| TileBlock
 	| GatherBlock
 	| ForwardBlock
 	| PointBlock
+	| OwnershipBlock
+	| PatchReadings
+	| PatchPaths
 	| AllocateCausticProductionPlanResult;
 export type TileReply =
 	| { readonly kind: 'ready'; readonly id: number; readonly skill: TileSkill }
@@ -130,6 +155,10 @@ export function serveTiles(port: TilePort): void {
 	let traceParts: TraceSharePart[] = [];
 	let caustic: CausticTraceRuntime | null = null;
 	let solved: Pick<SolvedCaustic, 'guide' | 'closure'> | null = null;
+	let shared: { readonly view: SharedView; readonly shading: Map<string, SurfaceShading> } | null =
+		null;
+	let patches: CausticPatches | null = null;
+	let aim: { readonly guide: BroadGuide; readonly exposed: Float64Array } | null = null;
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
 	let photons: ForwardBlockTracer | null = null;
@@ -200,6 +229,7 @@ export function serveTiles(port: TilePort): void {
 			const installed = scene.install(message.update);
 			if (installed.status !== 'installed') throw new Error(installed.reason);
 			closure = caustic = solved = tracer = gathering = photons = null;
+			shared = patches = aim = null;
 			occurrences.clear();
 		} else if (message.kind === 'patches') {
 			occurrences.set(message.path, message.entry);
@@ -234,8 +264,40 @@ export function serveTiles(port: TilePort): void {
 			solved = null;
 		} else if (message.kind === 'solved') {
 			solved = solvedCausticOf(targets!, message.exitance, message.powers, scene!);
+		} else if (message.kind === 'view') {
+			task = message.id;
+			tracer = gathering = photons = aim = null;
+			const { view } = message;
+			shared = { view, shading: new Map(view.shading) };
+			if (view.closed && !closure) throw new Error('no-closure');
+			if (view.caustic.read && !caustic) throw new Error('no-caustic');
+			patches =
+				view.closed && view.caustic.read
+					? openCausticPatches(
+							traceContextOf(scene!, view.sources, shared.shading, closure, null),
+							eyeSourceOf(caustic!, scene!, view.caustic.uExpectedIdentity),
+							targets!,
+							caustic!.daylight?.means,
+						)
+					: null;
+			port.postMessage({ kind: 'ready', id: message.id, skill: 'view' }, []);
+		} else if (message.kind === 'ownership-block') {
+			const { view, shading } = shared!;
+			const runtime = view.caustic.read ? caustic : null;
+			const block = drainSteps(ownershipSteps(scene!, view, shading, runtime, ...message.rows));
+			port.postMessage({ kind: 'block', id: message.id, block }, []);
+		} else if (message.kind === 'patch-block') {
+			const block = drainSteps(patches!.read(...message.patches));
+			port.postMessage({ kind: 'block', id: message.id, block }, []);
+		} else if (message.kind === 'patch-aim') {
+			const { powers, exposed } = message.aim;
+			aim = { guide: createBroadGuide({ ...targets!, powers }, scene!), exposed };
+		} else if (message.kind === 'path-block') {
+			const block = drainSteps(patches!.paths(...message.patches, aim!.guide, aim!.exposed));
+			port.postMessage({ kind: 'block', id: message.id, block }, []);
 		} else if (message.kind === 'tile') {
 			task = message.id;
+			shared = patches = aim = null;
 			gathering = photons = null;
 			tracer = setUp(message.tile);
 			port.postMessage({ kind: 'ready', id: message.id, skill: 'tile' }, []);
