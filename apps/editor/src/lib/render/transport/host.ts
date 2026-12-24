@@ -379,9 +379,7 @@ export function createTraceHost(
 					);
 				if (stopped()) return stop(epoch, scene);
 				if (gpu && !gpuTile)
-					labels.add(
-						`gpu-view-refused:${whole ? gpu.status().refused : 'no-caustic-light'}`,
-					);
+					labels.add(`gpu-view-refused:${whole ? gpu.status().refused : 'no-caustic-light'}`);
 				const rowBlocks: OwnershipBlock[] = [];
 				const rows = (k: number) =>
 					[k * OWNERSHIP_ROWS, Math.min(height, (k + 1) * OWNERSHIP_ROWS)] as const;
