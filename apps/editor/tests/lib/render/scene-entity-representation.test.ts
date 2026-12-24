@@ -427,7 +427,7 @@ describe('E7/R2b — texture variants on a retained Scene item', () => {
 		const brass = () =>
 			description(
 				item('box-a', {
-					material: { ...SURFACE, metalness: 1, roughness: 0.2 } as typeof SURFACE,
+					material: { ...SURFACE, metalness: 1, roughness: 0.2 } as unknown as typeof SURFACE,
 					textures: {
 						variantSeed: 'seed-reflection',
 						slotUris: { map: '/textures/arrival.png' },

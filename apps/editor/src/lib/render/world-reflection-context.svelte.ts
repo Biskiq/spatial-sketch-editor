@@ -785,7 +785,8 @@ export function provideWorldReflections(
 		const identity = skyContentIdentity(next);
 		if (skyIdentity === identity) return;
 		skyIdentity = identity;
-		opticalQueries.invalidate();
+		// The captured world holds surfaces only. What was solved in it for the old sky is
+		// told apart by its sources, and a rescaled sky may answer from there.
 		markOpticalDependencyChanged();
 		epoch += 1;
 		scheduleRefresh();

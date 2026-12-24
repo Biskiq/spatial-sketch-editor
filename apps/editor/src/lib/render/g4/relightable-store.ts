@@ -821,6 +821,17 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			state.lastGainClassification = null;
 			return { hit: false, reason: lastReason };
 		},
+		/**
+		 * Whether these sources look like brighter or dimmer versions of the retained ones in the
+		 * same world. Pins and drops nothing; `acquire` decides with the whole context.
+		 */
+		answers(epochKey: string, current: readonly RelightableSourceDescriptor[]): boolean {
+			for (const entry of state.entries.values()) {
+				if (!entry.live || entry.epochKey !== epochKey) continue;
+				if (classifyRetainedGains(entry, current).ok) return true;
+			}
+			return false;
+		},
 		releaseHandle(entryId: string): void {
 			const entry = state.entries.get(entryId);
 			if (!entry) return;

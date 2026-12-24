@@ -10,7 +10,12 @@
  * product's signal and is answered only after its work settled.
  */
 import { createDiffuseHost } from '../diffuse/host';
-import { produceCaustic, type CausticOutcome } from '../g4/caustic-producer';
+import {
+	causticSourceCandidates,
+	produceCaustic,
+	type CausticOutcome,
+} from '../g4/caustic-producer';
+import { admitForwardSources } from '../g4/forward-source-admission';
 import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
@@ -28,7 +33,10 @@ import {
 } from '../g4/ws6-delivery';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
 import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
-import { createCausticRelightableStore } from '../g4/relightable-store';
+import {
+	createCausticRelightableStore,
+	relightSourceDescriptorsFromAdmitted,
+} from '../g4/relightable-store';
 import {
 	createCausticGenerationStore,
 	type CausticGenerationEvent,
@@ -537,6 +545,28 @@ export function createSceneHost(
 		const { epoch, job, next, capacitySync } = input<CausticInput>(context);
 		syncExternalCapacity(capacitySync);
 		dropDesign();
+		if (
+			next &&
+			scene.current(epoch) &&
+			relightStore.stats().entries > 0 &&
+			relightStore.answers(
+				milestoneEpochKey(epoch),
+				relightSourceDescriptorsFromAdmitted(
+					admitForwardSources(causticSourceCandidates(next.job.sources).candidates).admitted.filter(
+						(source) => source.storedGain > 0,
+					),
+				),
+			)
+		) {
+			// Finished light for this world is at hand: a first look at it would only take time.
+			const outcome: CausticResidentOutcome = {
+				status: 'cancelled',
+				epoch,
+				reason: 'relight-ready',
+			};
+			emit(context, { outcome }, true);
+			return;
+		}
 		// A design that is still retained may be used again, and only this worker knows it.
 		if (next && tileHelpers && scene.current(epoch) && relightStore.stats().entries === 0)
 			designing = {

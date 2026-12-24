@@ -1211,6 +1211,10 @@ export function createCausticController(options: {
 						if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
 						return;
 					}
+					if (outcome.status === 'cancelled' && outcome.reason === 'relight-ready') {
+						requestAllocation();
+						return;
+					}
 					lastStatus = outcome.status;
 					lastReason = 'reason' in outcome ? outcome.reason : null;
 					// A refusal keeps its report, so diagnostics can say why light is withheld.
