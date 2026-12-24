@@ -463,7 +463,6 @@ export function createSpatialSkylight(
 			builtRevision = revision;
 			tiers = makeTiers(visibility.occupied);
 			surfaces.reset();
-			if (tiers && 'prepare' in bounce) bounce.prepare(key, product);
 		}
 		if (!visibility) return;
 		if (!tiers) {
@@ -476,6 +475,7 @@ export function createSpatialSkylight(
 		if (installed?.key === key && installed.level === 'settled' && !replan)
 			return bounce.run(key, bounceRevision(), tiers.settled, product, signal);
 		failed = null;
+		if ('prepare' in bounce) bounce.prepare(key, product);
 		scratch ??= createVisibilityCapture(renderer);
 		const levels = tierLevels(tiers);
 		let replanQueued = false;
