@@ -96,12 +96,9 @@ export function createTileHelpers(options: {
 	const count = options.count ?? HELPERS;
 	let helpers: Helper[] = [];
 	let serial = 0;
-	type Running = { readonly id: number; readonly onRoom: (() => void) | null };
-	const running: { tile: Running | null; solve: Running | null } = { tile: null, solve: null };
-	const runs = (id: number) => running.tile?.id === id || running.solve?.id === id;
-	const tellRoom = (id: number) => {
-		for (const task of [running.tile, running.solve]) if (task?.id === id) task.onRoom?.();
-	};
+	/** Every task that has not ended, and whom to tell when a helper can take more for it. */
+	const running = new Map<number, (() => void) | undefined>();
+	const runs = (id: number) => running.has(id);
 	let idle: ReturnType<typeof setTimeout> | null = null;
 	/** A worker that could not start will not start later either. */
 	let broken = false;
@@ -156,12 +153,12 @@ export function createTileHelpers(options: {
 				if (helper.task !== data.id) helper.skills.clear();
 				helper.task = data.id;
 				helper.skills.add(data.skill);
-				tellRoom(data.id);
+				running.get(data.id)?.();
 			} else {
 				const give = helper.waiting.get(data.id);
 				helper.waiting.delete(data.id);
 				give?.(data.block as never);
-				tellRoom(helper.task);
+				running.get(helper.task)?.();
 			}
 		};
 		register(helper);
@@ -265,7 +262,7 @@ export function createTileHelpers(options: {
 
 	/**
 	 * Get helpers ready for a task, in the background. They join in as they become ready. A solve
-	 * holds its helpers until it ends, so a tile makes do with the others.
+	 * holds its helpers until it ends, so other tasks make do with the rest.
 	 */
 	function start(
 		kind: 'tile' | 'solve',
@@ -275,11 +272,11 @@ export function createTileHelpers(options: {
 		room?: () => void,
 	) {
 		const id = ++serial;
-		running[kind] = { id, onRoom: room ?? null };
+		running.set(id, room);
 		if (idle !== null) clearTimeout(idle);
 		idle = null;
 		if (kind === 'solve')
-			for (const helper of helpers.slice(0, most)) {
+			for (const helper of helpers.filter(({ held }) => held === 0).slice(0, most)) {
 				// What a tile was sending it is not whole, so it is of no use to anyone.
 				if (helper.sending) drop(helper);
 				else helper.held = id;
@@ -297,8 +294,8 @@ export function createTileHelpers(options: {
 			end() {
 				for (const helper of helpers) if (helper.held === id) helper.held = 0;
 				if (!runs(id)) return;
-				running[kind] = null;
-				if (!running.tile && !running.solve) idle = setTimeout(release, IDLE_MS);
+				running.delete(id);
+				if (running.size === 0) idle = setTimeout(release, IDLE_MS);
 			},
 		};
 	}
@@ -373,7 +370,7 @@ export function createTileHelpers(options: {
 
 	/** Let go of all helpers and what they hold. */
 	function release(): void {
-		running.tile = running.solve = null;
+		running.clear();
 		if (idle !== null) clearTimeout(idle);
 		idle = null;
 		for (const helper of [...helpers]) drop(helper);

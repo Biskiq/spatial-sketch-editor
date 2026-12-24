@@ -100,19 +100,23 @@ describe('helper workers', () => {
 	const tile = {} as Parameters<ReturnType<typeof createTileHelpers>['begin']>[1];
 	function workers() {
 		const made: (TileWorkerLike & { terminate: ReturnType<typeof vi.fn> })[] = [];
+		const kinds: string[][] = [];
 		const spawn = () => {
+			const sent: string[] = [];
+			kinds.push(sent);
 			const worker = {
 				onmessage: null as TileWorkerLike['onmessage'],
 				onerror: null,
 				terminate: vi.fn(),
 				postMessage(message: Parameters<TileWorkerLike['postMessage']>[0]) {
+					sent.push(message.kind);
 					if (message.kind === 'tile') this.onmessage?.({ data: { kind: 'ready', id: message.id, skill: 'tile' } });
 				},
 			};
 			made.push(worker);
 			return worker;
 		};
-		return { made, spawn };
+		return { made, kinds, spawn };
 	}
 
 	it('are charged, and give way when the room is needed', async () => {
@@ -138,13 +142,21 @@ describe('helper workers', () => {
 	});
 
 	it('stay with a solve while a view is traced beside it', async () => {
-		const { made, spawn } = workers();
+		const { made, kinds, spawn } = workers();
 		const helpers = createTileHelpers({ spawn, count: 2 });
 		const { scene } = world();
 		const design = helpers.beginDesign(scene, {} as Parameters<typeof helpers.beginDesign>[1]);
 		const picture = helpers.begin(world(), tile);
 		await vi.waitFor(() => expect(picture.ready()).toHaveLength(1));
 		expect(made).toHaveLength(2);
+		// First light, solved meanwhile, does not take the one that plans.
+		const light = helpers.beginSolve(scene, {}, () => {});
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(kinds.map((sent) => sent.filter((kind) => /design|solve/.test(kind)))).toEqual([
+			['design'],
+			['solve'],
+		]);
+		light.end();
 		// The solve itself takes both, and gives them back when it ends.
 		design.end();
 		const solve = helpers.beginSolve(scene, {}, () => {});
