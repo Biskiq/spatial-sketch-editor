@@ -18,6 +18,13 @@ export function createGuideImages(
 	const sums = new Float32Array(width * height * GUIDE_CHANNELS);
 	return {
 		bytes: 2 * sums.byteLength,
+		sums,
+		/** Add sums made elsewhere for these pixels. */
+		merge(part: Float32Array, pixels: ArrayLike<number>) {
+			for (let i = 0; i < pixels.length; i++)
+				for (let c = 0; c < GUIDE_CHANNELS; c++)
+					sums[pixels[i]! * GUIDE_CHANNELS + c]! += part[i * GUIDE_CHANNELS + c]!;
+		},
 		/** One sample. Without a broad bounce nothing tells the surfaces apart: plain white. */
 		add(pixel: number, bounce: EyeBounce | null) {
 			const at = pixel * GUIDE_CHANNELS;

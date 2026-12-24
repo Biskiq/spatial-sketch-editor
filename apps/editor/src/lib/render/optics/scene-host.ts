@@ -36,6 +36,7 @@ import {
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
 import { createTraceHost } from '../transport/host';
+import { createTileHelpers, type TileWorkerLike } from '../transport/tile-helpers';
 import {
 	createBoundedWorkerHost,
 	serveBoundedWorkerHost,
@@ -124,6 +125,8 @@ function input<T>(context: BoundedProductContext): T {
 export type SceneHostOptions = {
 	/** Optional initial capacity limits (defaults to tier-detected floor/sub-floor limits). */
 	readonly capacityLimits?: CapacityLimits;
+	/** Starts a worker that helps trace view tiles. */
+	readonly spawnTileWorker?: () => TileWorkerLike;
 };
 
 export function createSceneHost(
@@ -168,8 +171,12 @@ export function createSceneHost(
 		}
 		observers.onCausticGeneration?.(event);
 	});
+	const tileHelpers = hostOptions.spawnTileWorker
+		? createTileHelpers({ spawn: hostOptions.spawnTileWorker, capacity })
+		: null;
 	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources), {
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
+		...(tileHelpers ? { helpers: tileHelpers } : {}),
 	});
 	/** The running G4 caustic update (one at a time; a newer one stops it). */
 	type CausticToken = {
@@ -283,6 +290,7 @@ export function createSceneHost(
 		// Commit: nothing below observes the abandonment signal.
 		diffuse.interrupt();
 		trace.interrupt();
+		tileHelpers?.release();
 		if (causticRunning) stopCausticToken(causticRunning);
 		releaseAllContinuations('snapshot-installed');
 		const result = scene.install(
@@ -1261,6 +1269,7 @@ export function createSceneHost(
 		generations,
 		capacity,
 		relightStore,
+		tileHelpers,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
 		causticStatus,
 		causticContinuationCount: () => activeContinuations.size,
@@ -1269,13 +1278,18 @@ export function createSceneHost(
 }
 
 /** Attach the production scene host to a worker global. */
-export function serveSceneHost(port: BoundedWorkerHostPort, observers: SceneHostObservers = {}) {
-	const sceneHost = createSceneHost(observers);
+export function serveSceneHost(
+	port: BoundedWorkerHostPort,
+	observers: SceneHostObservers = {},
+	hostOptions: SceneHostOptions = {},
+) {
+	const sceneHost = createSceneHost(observers, hostOptions);
 	const served = serveBoundedWorkerHost(port, sceneHost.options);
 	return {
 		...served,
 		dispose() {
 			sceneHost.releaseCausticContinuations('worker-disposed');
+			sceneHost.tileHelpers?.release();
 			releaseReceiverGeometry(sceneHost.scene);
 			sceneHost.generations.dispose();
 			sceneHost.relightStore.releaseAll();

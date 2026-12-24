@@ -69,6 +69,10 @@ const NEAR_BLOCKS = 1.5;
 /** Edge of the places that share one proposal. */
 const PLACE_M = 0.25;
 const PLACE_LIFT_M = 0.01;
+/** Surfaces this close together along their normal share a place. */
+const PLACE_STEP_M = PLACE_M / 16;
+/** Of a step: a surface at a whole step stays there. */
+const ROUNDING = 1e-6;
 /** Strongest blocks whose view is tested, and what a hidden one keeps. */
 const PROBED = 12;
 const HIDDEN_SHARE = 0.05;
@@ -410,8 +414,19 @@ export function createBroadGuide(
 			const cx = Math.floor(position[0] / PLACE_M);
 			const cy = Math.floor(position[1] / PLACE_M);
 			const cz = Math.floor(position[2] / PLACE_M);
-			const [nx, ny, nz] = normal;
-			const key = `${cx},${cy},${cz}|${Math.round(8 * nx)},${Math.round(8 * ny)},${Math.round(8 * nz)}`;
+			const [nx, ny, nz] = normal.map((v) => Math.round(8 * v)) as [number, number, number];
+			const middle = [cx, cy, cz].map((v) => (v + 0.5) * PLACE_M) as [number, number, number];
+			// How far the surface is above the middle, rounded up so that no place is behind it.
+			const length = Math.hypot(nx, ny, nz);
+			const above = Math.ceil(
+				((position[0] - middle[0]) * nx +
+					(position[1] - middle[1]) * ny +
+					(position[2] - middle[2]) * nz) /
+					length /
+					PLACE_STEP_M -
+					ROUNDING,
+			);
+			const key = `${cx},${cy},${cz}|${nx},${ny},${nz}|${above}`;
 			let place = places.get(key);
 			if (place !== undefined) return place;
 			if (placeBytes > PLACES_MAX_BYTES) {
@@ -423,15 +438,13 @@ export function createBroadGuide(
 			place = olderPlaces.get(key);
 			if (place) placeBytes += place.bytes;
 			else if (place === undefined) {
-				// The middle of the place, put back on this surface.
-				const middle = [cx, cy, cz].map((v) => (v + 0.5) * PLACE_M);
-				const off =
-					(position[0] - middle[0]!) * nx +
-					(position[1] - middle[1]!) * ny +
-					(position[2] - middle[2]!) * nz +
-					PLACE_LIFT_M;
-				const [x, y, z] = middle.map((v, c) => v + off * normal[c]!);
-				place = createPlace([x!, y!, z!], normal);
+				// Made from the key alone: whoever comes first, the place is the same.
+				const up: Vec3 = [nx / length, ny / length, nz / length];
+				const off = above * PLACE_STEP_M + PLACE_LIFT_M;
+				place = createPlace(
+					[middle[0] + off * up[0], middle[1] + off * up[1], middle[2] + off * up[2]],
+					up,
+				);
 			}
 			places.set(key, place);
 			return place;

@@ -65,6 +65,8 @@ export type ReproducibleCacheRegistration = {
 	readonly lastUsedAt?: number;
 	/** Pinned entries cannot be evicted by GreedyDual-Size. */
 	readonly isPinned?: () => boolean;
+	/** Goes before anything but another cache is refused, however it was asked for. */
+	readonly yields?: boolean;
 	/** Synchronous eviction callback that releases the entry's backing memory. */
 	readonly evict: () => void;
 };
@@ -219,6 +221,7 @@ type CacheEntry = {
 	recomputeCostMs: number;
 	lastUsedAt: number;
 	readonly isPinned?: () => boolean;
+	readonly yields?: boolean;
 	readonly evict: () => void;
 };
 
@@ -510,6 +513,15 @@ export function createOpticalCapacity(
 		return ids;
 	}
 
+	/** Whether it fits, once those that yield have made way. */
+	function roomFor(gpu: number, cpu: number): boolean {
+		for (const entry of [...caches.values()]) {
+			if (fits(gpu, cpu)) return true;
+			if (entry.yields) executeEviction([entry]);
+		}
+		return fits(gpu, cpu);
+	}
+
 	function open(
 		owner: string,
 		request: CapacityBytes,
@@ -530,7 +542,7 @@ export function createOpticalCapacity(
 				const deltaGpu = measured.gpu - entry.gpu;
 				const deltaCpu = measured.cpu - entry.cpu;
 				const grows = deltaGpu > 0 || deltaCpu > 0;
-				const ok = !grows || fits(deltaGpu, deltaCpu);
+				const ok = !grows || roomFor(deltaGpu, deltaCpu);
 				if (!ok) {
 					overruns += 1;
 					lastRefusal = makeRefusal('commit', owner, deltaGpu, deltaCpu, 0, 0);
@@ -544,7 +556,7 @@ export function createOpticalCapacity(
 				if (next.gpu === entry.gpu && next.cpu === entry.cpu) return true;
 				const deltaGpu = next.gpu - entry.gpu;
 				const deltaCpu = next.cpu - entry.cpu;
-				if (!fits(deltaGpu, deltaCpu)) {
+				if (!roomFor(deltaGpu, deltaCpu)) {
 					refusals += 1;
 					const refusal = makeRefusal('resize', owner, deltaGpu, deltaCpu, 0, 0);
 					lastRefusal = refusal;
@@ -809,7 +821,8 @@ export function createOpticalCapacity(
 			residencyClass: CapacityResidencyClass = 'committed-optical',
 		): CapacityLease | null {
 			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
-			if (!fits(request.gpu, request.cpu)) {
+			const room = residencyClass === 'reproducible-cache' ? fits : roomFor;
+			if (!room(request.gpu, request.cpu)) {
 				refusals += 1;
 				const refusal = makeRefusal('reserve', owner, request.gpu, request.cpu, 0, 0);
 				lastRefusal = refusal;
@@ -831,7 +844,7 @@ export function createOpticalCapacity(
 			residencyClass: CapacityResidencyClass = 'pinned-structural',
 		): CapacityLease {
 			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
-			const ok = fits(request.gpu, request.cpu);
+			const ok = roomFor(request.gpu, request.cpu);
 			if (!ok) {
 				overruns += 1;
 				lastRefusal = makeRefusal('require', owner, request.gpu, request.cpu, 0, 0);
@@ -860,6 +873,7 @@ export function createOpticalCapacity(
 				recomputeCostMs: Math.max(0, registration.recomputeCostMs),
 				lastUsedAt: registration.lastUsedAt ?? now(),
 				...(registration.isPinned ? { isPinned: registration.isPinned } : {}),
+				...(registration.yields ? { yields: true } : {}),
 				evict: registration.evict,
 			});
 		},

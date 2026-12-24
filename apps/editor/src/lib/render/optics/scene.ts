@@ -557,6 +557,21 @@ export class OpticalScene {
 		return sameEpoch(this.#epoch, epoch);
 	}
 
+	/** An update that installs this scene afresh, over the same arrays; `null` before an install. */
+	whole(): Update | null {
+		if (!this.#epoch) return null;
+		return {
+			epoch: this.#epoch,
+			meshes: [...this.#meshes.values()].map(({ data }) => data),
+			materials: [...this.#materials.values()],
+			changed: [...this.#occurrences.values()].map(({ record }) => record),
+			moved: [],
+			removed: [],
+			unqualified: this.#unqualified,
+			apertures: this.#apertures,
+		};
+	}
+
 	/** The accepted source/asset generation this resident scene was installed from. */
 	epoch(): Epoch | null {
 		return this.#epoch;

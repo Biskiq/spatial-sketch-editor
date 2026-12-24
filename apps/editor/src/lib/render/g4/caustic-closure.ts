@@ -15,6 +15,7 @@
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { queryOpticalScene } from '../optics/query';
+import type { OpticalScene } from '../optics/scene';
 import type { OpticalHit } from '../optics/types';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from '../transport/broad-guide';
 import { newStats, type TraceContext } from '../transport/context';
@@ -52,6 +53,8 @@ export type SolvedCaustic = {
 	readonly closure: CausticClosure;
 	/** Caustic exitance of each patch, three values each. */
 	readonly exitance: Float64Array;
+	/** Light that each exposed patch sends out, for the guide. */
+	readonly powers: Float64Array;
 	readonly bytes: number;
 };
 
@@ -205,10 +208,22 @@ export function* solveCausticSteps(
 	}
 	for (let i = 0; i < count; i++)
 		powers[i] = exposed[i]! * areas[i]! * Math.max(0, luminance(x, i * 3));
-	const guide = createBroadGuide({ ...targets, powers }, context.scene);
+	return solvedCausticOf(targets, x, powers, context.scene);
+}
+
+/** The readers of a solution, for whoever holds the patches. */
+export function solvedCausticOf(
+	targets: GuideTargets,
+	x: Float64Array,
+	powers: Float64Array,
+	scene: OpticalScene,
+): SolvedCaustic {
+	const { targetOf } = targets;
+	const guide = createBroadGuide({ ...targets, powers }, scene);
 	return {
 		guide,
 		exitance: x,
+		powers,
 		closure: {
 			radiance(hit: OpticalHit): Rgb | null {
 				const i = targetOf(hit);
@@ -217,7 +232,7 @@ export function* solveCausticSteps(
 			},
 		},
 		get bytes() {
-			return guide.bytes + x.byteLength;
+			return guide.bytes + x.byteLength + powers.byteLength;
 		},
 	};
 }

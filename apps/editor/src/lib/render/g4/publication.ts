@@ -1039,6 +1039,8 @@ export function buildCausticTraceRuntime(
 	/** Present when receivers gathered daylight; eye paths then need it to see all light. */
 	readonly daylight?: CausticTraceDaylight;
 	readonly dispersiveReplay?: EyeDispersiveReplayInput;
+	/** What it was built from, for workers that need one of their own. */
+	readonly trace: CausticTraceInput;
 } {
 	const reflectance = new Map<string, { rho: Rgb; labels?: readonly string[] }>();
 	for (const [id, entry] of trace.reflectance) {
@@ -1078,10 +1080,27 @@ export function buildCausticTraceRuntime(
 				}
 			: {}),
 		...(trace.dispersiveReplay ? { dispersiveReplay: trace.dispersiveReplay } : {}),
+		trace,
 	};
 }
 
 export type CausticTraceRuntime = ReturnType<typeof buildCausticTraceRuntime>;
+
+/** What eye paths over a scene read of it. */
+export function eyeSourceOf(
+	runtime: CausticTraceRuntime,
+	scene: OpticalScene,
+	uExpectedIdentity: UReceiverStoreIdentity | null = runtime.trace.uExpectedIdentity,
+) {
+	return {
+		qProvider: runtime.provider,
+		...(runtime.uStore ? { uStore: runtime.uStore } : {}),
+		...(runtime.uPointResolver ? { uPointResolver: runtime.uPointResolver.resolve } : {}),
+		...(uExpectedIdentity ? { uExpectedIdentity } : {}),
+		...(runtime.daylight ? { daylight: runtime.daylight.sampler(scene) } : {}),
+		...(runtime.dispersiveReplay ? { dispersiveReplay: runtime.dispersiveReplay } : {}),
+	};
+}
 
 export type CausticTraceResolution =
 	| {

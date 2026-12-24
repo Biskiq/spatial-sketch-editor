@@ -302,6 +302,77 @@ carries the power of all. Each wavelength keeps its own power on average, and th
 is now 66 nodes at 16 bounces, which guarantees every branch room for a full path; roots up to 34 nodes, the
 largest seen in entry 9, are traced as before. After it: none in 3.1 million sun paths.
 
+## 14. The denoiser in the product · `d328fab4f`, `f62298d42`
+
+The small network runs on the traced tile in the app's own GPU device, for the display only. Stored light,
+layers and every qualified number stay as traced. One live run of the gallery (18 minutes, no errors):
+
+- The first tile takes 1.2 s because the pipelines are built then, later ones 42 to 67 ms.
+- GPU memory peaks at 57.5 of 96 MB, and 46.9 MB of it is given back.
+- Distance to the denoised 64-sample tile: .246 at 1 sample, .106 at 4, .034 at 16. Single samples leave black dots.
+- The passes of the Stage ended after 29, 69, 219 and 824 s (`pictures/12-live-denoised-1-4-16-64.png`).
+
+## 15. Sunlight gathered after one reflection · `e10c21173`
+
+Receivers now also gather sunlight that crosses a pane and reflects once, weighed against photons that do the
+same (MIS). Sun noise, squared, at 8 × 4096 paths: 5.96e5 → 2.04e5; on the east wall about 31 times less. The
+solve takes 29.5 instead of 28 s. Both agree without it and with it: floor 3.407 ± .053 and 3.338 ± .101,
+wall 7.591 ± .029 and 7.570 ± .088. The bright cells left on the east wall are rare paths of several reflections.
+
+## 16. The same picture in 1.7 times less time · `3e41de127`
+
+Rays walk the tree's own arrays, guide places in use survive a full cache, and samples are drawn by the byte.
+Gallery at 240 × 150, all passes up to 16 samples: 77 → 45.5 s. The ray hits are identical bit for bit and all
+printed errors are the same.
+
+## 17. More samples only where the picture needs them · `65abb8243`
+
+After 16 samples, only the fifth of the pixels that differ most from their neighbours go on to 64: 25.6 samples a
+pixel on average. The real tile code at 240 × 150, two seeds each, against two other 64-sample tiles
+(times taken with two such runs side by side):
+
+| | all 64 | a fifth |
+| --- | --- | --- |
+| gallery, relative error | .037, .045 | .043, .050 |
+| west, relative error | .025, .026 | .030, .031 |
+| light against the reference | .9993–1.0002 | 1.0022–1.0038 |
+| time | 202–336 s | 79–91 s |
+
+**Two costs.** The error is 11 to 23 % higher than with 64 everywhere. And the light is 0.2 to 0.4 % too strong in all
+four runs, because the samples that choose the pixels are also kept. An earlier estimate from saved renders
+showed the first cost smaller and missed the second.
+
+## 18. Extra workers for the viewing pass: work in the bench, refused in the app
+
+A tile is traced in blocks that any worker can do; each block starts from zero, and a pixel is in one block of a
+pass. Light-guide places used to depend on which path reached them first, and now depend on the place alone. With
+both, the picture is the same bit for bit with 0, 1 and 2 helpers. A helper that is slow or dies never holds up
+a tile. Its memory is charged, and it goes before anything else is refused.
+
+Gallery, 240 × 150, up to 16 samples, one run each, other apps open (`par.test.ts`):
+
+| Helpers | Whole view | 16-sample pass alone |
+| --- | --- | --- |
+| 0 | 40.8 s, 48.4 s | 24.5 s, 31.1 s |
+| 1 | 36.0 s | 21.7 s |
+| 2 | 24.7 s, 35.9 s | 10.8 s, 16.1 s |
+
+The light solve before the first pass (8 to 13 s) is not shared yet. Handing a world over takes at most 21 ms at a time.
+
+**In the live app no helper starts.** A copy of the world is charged 82 MiB, and 250 of the 320 MiB are in use when
+viewing begins (kept light by source 91, receiver geometry 59 + 23, canvas 71, the published light 7). So the live
+gain below comes from entries 16 and 17 alone. Time until each pass ended, Stage, 480 × 300:
+
+| Samples | Entry 14 | Now |
+| --- | --- | --- |
+| 1 | 29 s | 23 s |
+| 4 | 69 s | 55 s |
+| 16 | 219 s | 176 s |
+| 64 (now a fifth of the pixels) | 824 s | 264 s |
+
+**Found on the way.** Stage and Preview each have a scene worker of their own, and each solves the same light, holds the
+same world and traces the same kind of tile. Both were busy at 97 to 99 % throughout.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

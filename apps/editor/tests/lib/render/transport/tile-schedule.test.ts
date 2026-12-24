@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import type { TileBlock, TileTracer } from '$lib/render/transport/tile-block';
+import { createTileHelpers, type TileWorkerLike } from '$lib/render/transport/tile-helpers';
+import { tileBlocks, tracePass, type TileHelper } from '$lib/render/transport/tile-schedule';
+
+const PIXELS = Array.from({ length: 5000 }, (_, i) => i * 3);
+const block = (pixels: Int32Array) => ({ pixels }) as TileBlock;
+const tracer: TileTracer = {
+	*trace(pixels) {
+		for (let i = 0; i < pixels.length; i++) yield;
+		return block(pixels);
+	},
+};
+
+function helper(answer: (pixels: Int32Array) => Promise<TileBlock | null>) {
+	let out = 0;
+	const it: TileHelper & { asked: number } = {
+		asked: 0,
+		get room() {
+			return 2 - out;
+		},
+		async trace(pixels) {
+			out++;
+			it.asked++;
+			const got = await answer(pixels);
+			out--;
+			return got;
+		},
+	};
+	return it;
+}
+
+async function run(helpers: TileHelper[], stopped = () => false) {
+	const seen: number[] = [];
+	const done = await tracePass({
+		pixels: PIXELS,
+		from: 0,
+		to: 4,
+		tracer,
+		helpers: () => helpers,
+		stopped,
+		add: ({ pixels }) => seen.push(...pixels),
+	});
+	return { done, seen: seen.sort((a, b) => a - b) };
+}
+
+describe('blocks of a tile', () => {
+	it('hold every pixel once', () => {
+		expect(tileBlocks(PIXELS, 4).flatMap((pixels) => [...pixels])).toEqual(PIXELS);
+	});
+
+	it('are each added once, whoever traces them', async () => {
+		const quick = helper(async (pixels) => block(pixels));
+		expect(await run([])).toEqual({ done: true, seen: PIXELS });
+		expect(await run([quick])).toEqual({ done: true, seen: PIXELS });
+		expect(quick.asked).toBeGreaterThan(0);
+	});
+
+	it('are finished here when a helper never answers or gives them back', async () => {
+		const silent = helper(() => new Promise(() => {}));
+		expect(await run([silent])).toEqual({ done: true, seen: PIXELS });
+		expect(silent.asked).toBe(2);
+		let left = 3;
+		const gone = helper(async () => null);
+		const leaving: TileHelper = {
+			get room() {
+				return left > 0 ? gone.room : 0;
+			},
+			trace: (...input) => {
+				left--;
+				return gone.trace(...input);
+			},
+		};
+		expect(await run([leaving])).toEqual({ done: true, seen: PIXELS });
+	});
+
+	it('are dropped once the tile is stopped', async () => {
+		let answer: (value: TileBlock) => void = () => {};
+		const late = helper(() => new Promise((resolve) => (answer = resolve)));
+		const { done, seen } = await run([late], () => true);
+		expect(done).toBe(false);
+		const before = seen.length;
+		answer(block(new Int32Array([1])));
+		await Promise.resolve();
+		expect(seen.length).toBe(before);
+	});
+});
+
+describe('helper workers', () => {
+	const world = () => {
+		const epoch = {};
+		return {
+			scene: { epoch: () => epoch, whole: () => ({ epoch }) },
+			closure: null,
+			caustic: null,
+			solved: null,
+		} as unknown as Parameters<ReturnType<typeof createTileHelpers>['begin']>[0];
+	};
+	const tile = {} as Parameters<ReturnType<typeof createTileHelpers>['begin']>[1];
+	function workers() {
+		const made: (TileWorkerLike & { terminate: ReturnType<typeof vi.fn> })[] = [];
+		const spawn = () => {
+			const worker = {
+				onmessage: null as TileWorkerLike['onmessage'],
+				onerror: null,
+				terminate: vi.fn(),
+				postMessage(message: Parameters<TileWorkerLike['postMessage']>[0]) {
+					if (message.kind === 'tile') this.onmessage?.({ data: { kind: 'ready', id: message.id } });
+				},
+			};
+			made.push(worker);
+			return worker;
+		};
+		return { made, spawn };
+	}
+
+	it('are charged, and give way when the room is needed', async () => {
+		const capacity = createOpticalCapacity();
+		const { made, spawn } = workers();
+		const helpers = createTileHelpers({ spawn, capacity, count: 2 });
+		const share = helpers.begin(world(), tile);
+		await vi.waitFor(() => expect(share.ready()).toHaveLength(2));
+		const [first] = share.ready();
+		const waiting = first!.trace(new Int32Array([1]), 0, 1);
+		expect(capacity.stats().used.cpu).toBeGreaterThan(0);
+		// Room for one of them is needed, then for everything.
+		const { used, limits } = capacity.stats();
+		const one = capacity.reserve('light', { gpu: 0, cpu: limits.cpu - used.cpu + 1 });
+		expect(one).not.toBeNull();
+		expect(helpers.count()).toBe(1);
+		one!.release();
+		capacity.reserve('light', { gpu: 0, cpu: limits.cpu })!.release();
+		expect(await waiting).toBeNull();
+		expect(first!.room).toBe(0);
+		expect(made.every((worker) => worker.terminate.mock.calls.length === 1)).toBe(true);
+		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('are not started without room, nor again after one failed to start', async () => {
+		const { made, spawn } = workers();
+		const full = createTileHelpers({
+			spawn,
+			capacity: createOpticalCapacity({ cpu: 1, gpu: 1 }),
+		});
+		full.begin(world(), tile);
+		const fail = vi.fn(() => {
+			throw new Error('no workers here');
+		});
+		const broken = createTileHelpers({ spawn: fail });
+		broken.begin(world(), tile);
+		await vi.waitFor(() => expect(fail).toHaveBeenCalledTimes(1));
+		broken.begin(world(), tile);
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(fail).toHaveBeenCalledTimes(1);
+		expect(made).toHaveLength(0);
+	});
+});

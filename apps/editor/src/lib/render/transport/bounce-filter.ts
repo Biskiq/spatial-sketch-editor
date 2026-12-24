@@ -54,25 +54,41 @@ export type EyeBounce = {
 /** Sums per layer: position, normal, inverse reach, samples, weight, then the lights. */
 const [POSITION, NORMAL, REACH, COUNT, WEIGHT, LIGHT] = [0, 3, 6, 7, 8, 11];
 
-export type BounceFilter = {
-	/** `light`: what the path brought through its bounce, one colour per light. */
-	/** Pixels of different groups never share. */
+/** Bounces summed for a few pixels, to be added to a filter. */
+export type BounceLayers = {
+	/** One entry per layer: the pixel, by its place in the list the sums were made for. */
+	readonly pixels: Int32Array;
+	/** And its surface, by its place in `names`. */
+	readonly surfaces: Int32Array;
+	readonly names: readonly string[];
+	readonly sums: Float32Array;
+};
+
+export type BounceSums = {
+	/**
+	 * `light`: what the path brought through its bounce, one colour per light. Pixels of different
+	 * groups never share.
+	 */
 	add(pixel: number, bounce: EyeBounce, light: readonly number[], group?: number): void;
+	/** All sums so far. */
+	layers(): BounceLayers;
+	/** Add sums made elsewhere; `pixels` lists the pixels they were made for. */
+	merge(part: BounceLayers, pixels: ArrayLike<number>): void;
+	readonly bytes: number;
+};
+
+export type BounceFilter = BounceSums & {
 	/**
 	 * What to add to each pixel's sums so that they hold the averaged light instead: one colour
 	 * per light and pixel.
 	 */
 	correctionSteps(): Generator<undefined, Float64Array, undefined>;
-	readonly bytes: number;
 };
 
 /** A pixel can see several surfaces; each is a layer of its own, averaged with its own kind. */
-export function createBounceFilter(width: number, height: number, lights: number): BounceFilter {
+function createStore(pixels: number, lights: number) {
 	const channels = 3 * lights;
 	const STRIDE = LIGHT + channels;
-	/** Values the kernel averages: the weight and the lights. */
-	const FILTERED = 3 + channels;
-	const pixels = width * height;
 	const first = new Int32Array(pixels).fill(-1);
 	const surfaces = new Map<string, number>();
 	let capacity = pixels + (pixels >> 2);
@@ -105,17 +121,36 @@ export function createBounceFilter(width: number, height: number, lights: number
 		else next[last] = layer;
 		return layer;
 	};
-	return {
+	const surfaceOf = (key: string): number => {
+		let surface = surfaces.get(key);
+		if (surface === undefined) surfaces.set(key, (surface = surfaces.size));
+		return surface;
+	};
+	const store: BounceSums = {
 		get bytes() {
 			return first.byteLength + sums.byteLength + next.byteLength + owner.byteLength;
 		},
+		layers() {
+			const at = new Int32Array(count);
+			// In the order of each pixel's own list, which `merge` keeps.
+			for (let pixel = 0; pixel < pixels; pixel++)
+				for (let layer = first[pixel]!; layer >= 0; layer = next[layer]!) at[layer] = pixel;
+			return {
+				pixels: at,
+				surfaces: owner.slice(0, count),
+				names: [...surfaces.keys()],
+				sums: sums.slice(0, count * STRIDE),
+			};
+		},
+		merge(part, list) {
+			const known = part.names.map(surfaceOf);
+			part.pixels.forEach((place, layer) => {
+				const at = layerOf(list[place]!, known[part.surfaces[layer]!]!) * STRIDE;
+				for (let c = 0; c < STRIDE; c++) sums[at + c]! += part.sums[layer * STRIDE + c]!;
+			});
+		},
 		add(pixel, bounce, light, group = 0) {
-			const key = group ? `${group}#${bounce.surface}` : bounce.surface;
-			let surface = surfaces.get(key);
-			if (surface === undefined) {
-				surface = surfaces.size;
-				surfaces.set(key, surface);
-			}
+			const surface = surfaceOf(group ? `${group}#${bounce.surface}` : bounce.surface);
 			const at = layerOf(pixel, surface) * STRIDE;
 			for (let c = 0; c < 3; c++) {
 				sums[at + WEIGHT + c]! += bounce.weight[c]!;
@@ -126,7 +161,24 @@ export function createBounceFilter(width: number, height: number, lights: number
 			sums[at + REACH]! += bounce.inverseReach;
 			sums[at + COUNT]! += 1;
 		},
-		*correctionSteps() {
+	};
+	return { store, view: () => ({ first, next, owner, sums, count }) };
+}
+
+/** Sums alone, for pixels traced apart from the filter. */
+export const createBounceSums = (pixels: number, lights: number): BounceSums =>
+	createStore(pixels, lights).store;
+
+export function createBounceFilter(width: number, height: number, lights: number): BounceFilter {
+	const channels = 3 * lights;
+	const STRIDE = LIGHT + channels;
+	/** Values the kernel averages: the weight and the lights. */
+	const FILTERED = 3 + channels;
+	const pixels = width * height;
+	const { store, view } = createStore(pixels, lights);
+	return Object.assign(store, {
+		*correctionSteps(): Generator<undefined, Float64Array, undefined> {
+			const { first, next, owner, sums, count } = view();
 			const correction = new Float64Array(pixels * channels);
 			// Unit geometry per layer: position, normal, spread.
 			const geometry = new Float32Array(count * 7);
@@ -243,5 +295,5 @@ export function createBounceFilter(width: number, height: number, lights: number
 				}
 			return correction;
 		},
-	};
+	});
 }
