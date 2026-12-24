@@ -9,7 +9,9 @@
  *    the off pass, which was traced without caustics. Any caustic light counted as
  *    ordinary, or ordinary light lost to G4, shows here;
  * 2. the displayed picture must be ordinary + retained Q + explicit U, each with weight
- *    one. A weight of zero is an omission and two is a double count.
+ *    one. A weight of zero is an omission and two is a double count. It is shown as traced
+ *    for this, because the display denoiser moves light between pixels;
+ * 3. the denoised picture, which is what people see, must hold the same light in total.
  */
 
 export type PassPlanes = {
@@ -59,6 +61,10 @@ export type CompositionFit = {
 export type MatchedComposition = {
 	readonly ordinary: OrdinaryComparison | null;
 	readonly composition: CompositionFit | null;
+	/** Why the picture of `composition` was not denoised; null when it was. */
+	readonly asTraced: string | null;
+	readonly denoised: CompositionFit | null;
+	readonly cleaned: boolean;
 	readonly reason: string | null;
 };
 
@@ -175,16 +181,30 @@ export function fitComposition(displayed: DisplayedPlane, on: PassPlanes): Compo
 	};
 }
 
-export function matchComposition(
-	off: PassPlanes | null,
-	on: PassPlanes | null,
-	displayed: DisplayedPlane | null,
-): MatchedComposition {
-	const ordinary = off && on ? compareOrdinary(off, on) : null;
-	const composition = on && displayed ? fitComposition(displayed, on) : null;
+export type MatchedSide = {
+	readonly pass: PassPlanes | null;
+	readonly displayed: DisplayedPlane | null;
+	/** Why the last tile was not denoised; null when it was. */
+	readonly skipped: string | null;
+};
+
+export function matchComposition(sides: {
+	readonly off: MatchedSide | null;
+	readonly on: MatchedSide | null;
+	/** `on` again, shown as traced. */
+	readonly traced: MatchedSide | null;
+}): MatchedComposition {
+	const { off, on, traced } = sides;
+	const ordinary = off?.pass && on?.pass ? compareOrdinary(off.pass, on.pass) : null;
+	const fit = (side: MatchedSide | null) =>
+		side?.pass && side.displayed ? fitComposition(side.displayed, side.pass) : null;
+	const composition = fit(traced);
 	return {
 		ordinary,
 		composition,
+		asTraced: traced?.skipped ?? null,
+		denoised: fit(on),
+		cleaned: on !== null && on.skipped === null,
 		reason: ordinary && composition ? null : 'a matched pass or the displayed picture is missing',
 	};
 }

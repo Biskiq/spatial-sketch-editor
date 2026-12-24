@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareOrdinary, fitComposition, type PassPlanes } from './matched-composition';
+import { compareOrdinary, fitComposition, matchComposition, type PassPlanes } from './matched-composition';
 
 const WIDTH = 12;
 const HEIGHT = 8;
@@ -88,5 +88,20 @@ describe('matched caustics off/on comparison', () => {
 		const picture = enlarge(mix(1, 1, 1));
 		picture.rgba.fill(1e6, WIDTH * 2 * 8 * 4);
 		expect(fitComposition(picture, partial)!.relativeL1).toBeLessThan(1e-6);
+	});
+
+	it('fits channels in the traced picture and keeps the denoised one apart', () => {
+		const side = (picture: ArrayLike<number>, skipped: string | null) => ({
+			pass: on,
+			displayed: enlarge(picture),
+			skipped,
+		});
+		const off = { pass: pass(null, ordinary), displayed: null, skipped: null };
+		const traced = side(mix(1, 1, 1), 'weights refused');
+		const matched = matchComposition({ off, on: side(mix(1, 1, 1.5), null), traced });
+		expect(matched).toMatchObject({ asTraced: 'weights refused', cleaned: true, reason: null });
+		expect(matched.composition!.weights!.explicitU).toBeCloseTo(1, 5);
+		expect(matched.denoised!.weights!.explicitU).toBeCloseTo(1.5, 5);
+		expect(matchComposition({ off, on: traced, traced: null }).composition).toBeNull();
 	});
 });

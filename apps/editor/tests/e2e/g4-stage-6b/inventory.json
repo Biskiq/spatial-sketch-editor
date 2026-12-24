@@ -173,6 +173,7 @@
 		"matched-on.same-view",
 		"matched-on.ordinary-equivalent",
 		"matched-on.linear-adds-radiance",
+		"matched-on.denoised-keeps-light",
 		"matched-on.linear-finite-non-zero"
 	],
 	"ws4.epoch-journeys": [

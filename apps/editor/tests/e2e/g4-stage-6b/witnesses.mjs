@@ -336,6 +336,8 @@ const fullSceneReadback = {
 
 /** What the full scene asks for: six sources, each traced this often in independent parts. */
 const FULL_SOURCES = 6;
+/** Owner decision of 2026-12-23: optical memory of the whole app on the processor. */
+const APPROVED_CPU_BYTES = 1024 * 2 ** 20;
 const FULL_REPLICATES = 8;
 const FULL_ROOTS_PER_REPLICATE = 16_384;
 
@@ -455,7 +457,10 @@ const fullSceneG4Publication = {
 				detail: report().detail === null,
 				allocated: allocation?.status === 'allocated' && Boolean(allocation.planKey),
 				transported: Array.isArray(report().untransported) && report().untransported.length === 0,
-				receivers: (report().receiverFamilies ?? []).every((family) => family.qualified === true),
+				// A pure metal has no diffuse light to keep; every other surface has to be qualified.
+				receivers: (report().receiverFamilies ?? []).every(
+					(family) => family.qualified === true || family.transport === 'no-diffuse',
+				),
 				explicitU: memory()?.uStoreWithheldReason === null && memory().uStoreWithheldLeaves === 0,
 				// Sparse support is allowed, but every source has to be judged on every caster.
 				casters: judged.size > 0 && judged.size === sources().length * admission().length,
@@ -522,7 +527,8 @@ const fullSceneG4Publication = {
 			`full-scene G4 ledger peak live CPU stays within the ceiling (${memory()?.ledgerPeakLiveCpuBytes} <= ${memory()?.capacityCeilingCpuBytes})`,
 		]);
 		gate('stage.memory.capacity-within-ceiling', () => [
-			memory()?.capacityPeakCpuBytes <= memory()?.capacityCeilingCpuBytes,
+			memory()?.capacityPeakCpuBytes <= memory()?.capacityCeilingCpuBytes &&
+				memory().capacityCeilingCpuBytes <= APPROVED_CPU_BYTES,
 			`full-scene G4 worker capacity peak stays within the ceiling (${memory()?.capacityPeakCpuBytes} <= ${memory()?.capacityCeilingCpuBytes})`,
 		]);
 		gate('stage.memory.no-dense-matrix', () => [
@@ -993,14 +999,29 @@ const matchedOnQualification = {
 		});
 		gate('matched-on.linear-adds-radiance', () => {
 			const { weights, relativeL1, meanOrdinary, meanAttributable, meanDisplayed } = composed().composition;
+			const { asTraced } = matched().composition;
 			return [
-				weights !== null &&
+				// The display denoiser moves light between pixels, so channels are fitted without it.
+				typeof asTraced === 'string' &&
+					weights !== null &&
 					near(weights.ordinary, 1) &&
 					near(weights.retainedQ, 1) &&
 					near(weights.explicitU, 1) &&
 					relativeL1 <= MATCHED_TOLERANCE &&
 					meanAttributable > 0,
-				`the displayed picture holds ordinary, retained Q and explicit U light once each (weights ${JSON.stringify(weights)}, L1 ${relativeL1}; ordinary ${meanOrdinary} + G4 ${meanAttributable} = ${meanDisplayed})`,
+				`the picture shown as traced (${asTraced}) holds ordinary, retained Q and explicit U light once each (weights ${JSON.stringify(weights)}, L1 ${relativeL1}; ordinary ${meanOrdinary} + G4 ${meanAttributable} = ${meanDisplayed})`,
+			];
+		});
+		gate('matched-on.denoised-keeps-light', () => {
+			const { cleaned, denoised } = need(matched().composition, 'matched pictures were not compared');
+			const { relativeL1, meanOrdinary, meanAttributable, meanDisplayed } = need(
+				denoised,
+				'the denoised picture was not compared',
+			);
+			const total = meanDisplayed / (meanOrdinary + meanAttributable);
+			return [
+				cleaned === true && near(total, 1) && relativeL1 <= MATCHED_TOLERANCE,
+				`the denoised picture shows the light of its pass (cleaned=${cleaned}, total ${total}, L1 ${relativeL1})`,
 			];
 		});
 		gate('matched-on.linear-finite-non-zero', () => {

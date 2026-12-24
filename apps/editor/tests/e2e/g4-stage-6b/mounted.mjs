@@ -1102,6 +1102,7 @@ try {
 		const crashEvents = [];
 		const phaseTimeline = [];
 		const errors = [];
+		let weightsBlocked = false;
 		const warnings = [];
 		const warningCountsByPhase = {};
 		let warningPhase = 'boot';
@@ -1183,7 +1184,9 @@ try {
 			page.on('pageerror', (error) => errors.push(String(error).slice(0, 800)));
 			page.on('console', (message) => {
 				const text = message.text();
-				if (message.type() === 'error') errors.push(text.slice(0, 600));
+				// Requests this run refuses itself are no faults of the page.
+				const refused = weightsBlocked && message.location().url.includes('/denoiser/');
+				if (message.type() === 'error' && !refused) errors.push(text.slice(0, 600));
 				if (message.type() === 'warning') {
 					warnings.push(text.slice(0, 400));
 					warningCountsByPhase[warningPhase] = (warningCountsByPhase[warningPhase] ?? 0) + 1;
@@ -1458,6 +1461,25 @@ try {
 				await setPhase('collect-g4on');
 				const g4on = await collect(page, backend, 'g4on');
 				await page.evaluate(() => window.g4Control.keepMatchedStage('on'));
+				// The same picture once more without the denoiser's weights: the app then shows the pass.
+				await setPhase('matched-as-traced');
+				weightsBlocked = true;
+				await page.route('**/denoiser/**', (route) => route.abort());
+				await page.evaluate(async (timeoutMs) => {
+					await window.g4Control.toggleCausticAndObserve(false, timeoutMs);
+				}, SETTLE_MS);
+				const startsBeforeTraced = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				await page.evaluate(
+					(timeoutMs) => window.g4Control.toggleCausticAndObserve(true, timeoutMs),
+					SETTLE_MS,
+				);
+				await waitCausticOutcome(page, SETTLE_MS, startsBeforeTraced);
+				await waitPostG4Settle(page, SETTLE_MS);
+				await page.evaluate(() => window.g4Control.keepMatchedStage('traced'));
+				await page.unroute('**/denoiser/**');
+				weightsBlocked = false;
 				const composition = await page.evaluate(() => window.g4Control.compareMatchedStage());
 				const matchedSummary = (captured) => ({
 					info: captured.report.info,

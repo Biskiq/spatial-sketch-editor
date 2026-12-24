@@ -12,6 +12,7 @@ import {
 	matchComposition,
 	type DisplayedPlane,
 	type MatchedComposition,
+	type MatchedSide,
 	type PassPlanes,
 } from './matched-composition';
 
@@ -970,27 +971,34 @@ export function clearWs8DispersiveReplay(): Record<string, unknown> {
 	return setDispersiveReplay(null);
 }
 
-const matchedStage: { off: PassPlanes | null; on: PassPlanes | null; displayed: DisplayedPlane | null } =
-	{ off: null, on: null, displayed: null };
+const matchedStage: Record<'off' | 'on' | 'traced', MatchedSide | null> = {
+	off: null,
+	on: null,
+	traced: null,
+};
 
 /** Keep the Stage's settled pass, and with caustics on also its displayed linear picture. */
-export async function keepMatchedStage(side: 'off' | 'on'): Promise<boolean> {
+export async function keepMatchedStage(side: 'off' | 'on' | 'traced'): Promise<boolean> {
 	const read = world('stage')?.g3Readback([], [], true) as { planes?: PassPlanes } | null | undefined;
-	matchedStage[side] = read?.planes ?? null;
-	if (side === 'off') return matchedStage.off !== null;
+	const pass = read?.planes ?? null;
+	const g3 = readState().stage?.g3 as { denoiser?: { skipped: string | null } } | null | undefined;
+	const skipped = g3?.denoiser ? g3.denoiser.skipped : 'no-denoiser';
+	matchedStage[side] = { pass, displayed: null, skipped };
+	if (side === 'off') return pass !== null;
 	const picture = (await w().__biskiqCanvasCapture?.('stage', { mode: 'linear', rgba: true })) as
 		| { ok?: boolean; width: number; height: number; rgba?: Float32Array }
 		| null
 		| undefined;
-	matchedStage.displayed = picture?.ok && picture.rgba
+	const displayed = picture?.ok && picture.rgba
 		? { width: picture.width, height: picture.height, rgba: picture.rgba }
 		: null;
-	return matchedStage.on !== null && matchedStage.displayed !== null;
+	matchedStage[side] = { pass, displayed, skipped };
+	return pass !== null && displayed !== null;
 }
 
-/** Compare the two kept passes and let them go. */
+/** Compare the kept passes and let them go. */
 export function compareMatchedStage(): MatchedComposition {
-	const { off, on, displayed } = matchedStage;
-	Object.assign(matchedStage, { off: null, on: null, displayed: null });
-	return matchComposition(off, on, displayed);
+	const kept = { ...matchedStage };
+	Object.assign(matchedStage, { off: null, on: null, traced: null });
+	return matchComposition(kept);
 }

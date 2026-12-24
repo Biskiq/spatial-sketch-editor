@@ -3366,7 +3366,8 @@ async function runProductionSession(
 				relightForwardSkipped: relightEntry !== null,
 				relightRecombinedCells: relightEntry ? field.cellIds.length : 0,
 				capacityPeakCpuBytes,
-				capacityCeilingCpuBytes: budget.cpuBytes,
+				// The peak is of everything that shares the capacity, so its limit is the ceiling.
+				capacityCeilingCpuBytes: sharedCapacity?.limits().cpu ?? budget.cpuBytes,
 				denseQualificationMatrixBytes: 0,
 			};
 			if (combined && combined.quality !== 'qualified') {

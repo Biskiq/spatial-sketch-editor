@@ -134,9 +134,17 @@ test('the full-scene publication gates read what was done, not what it is called
 			),
 		),
 		gathered: [{ sourceId: 'sky', samplesPerCell: 32, flux: [1, 2, 3] }],
-		receiverFamilies: [{ qualified: true }],
+		receiverFamilies: [
+			{ qualified: true, transport: 'lambert-q-rho' },
+			{ qualified: false, transport: 'no-diffuse' },
+		],
 		casterAdmission: [{ kind: 'dielectric', admitted: true }],
-		memory: { uStoreWithheldReason: null, uStoreWithheldLeaves: 0 },
+		memory: {
+			uStoreWithheldReason: null,
+			uStoreWithheldLeaves: 0,
+			capacityPeakCpuBytes: 780 * 2 ** 20,
+			capacityCeilingCpuBytes: 1024 * 2 ** 20,
+		},
 		variability: {
 			replicates: 8,
 			rootsPerReplicate: 16_384,
@@ -161,13 +169,15 @@ test('the full-scene publication gates read what was done, not what it is called
 			'labels.no-refusal',
 			'variability.roots-per-replicate',
 			'roots.complete',
+			'memory.capacity-within-ceiling',
 		].filter((id) => gates.find((g) => g.id === `stage.${id}`).disposition !== 'pass');
 	};
-	const [sky, refusal, count, complete] = [
+	const [sky, refusal, count, complete, memory] = [
 		['labels.sky-caster-guided'],
 		['labels.no-refusal'],
 		['variability.roots-per-replicate'],
 		['roots.complete'],
+		['memory.capacity-within-ceiling'],
 	];
 	assert.deepEqual(
 		failed(() => {}),
@@ -226,6 +236,59 @@ test('the full-scene publication gates read what was done, not what it is called
 		failed((r) => (r.roots -= 256)),
 		complete,
 	);
+
+	assert.deepEqual(
+		failed((r) => (r.memory.capacityPeakCpuBytes = 1025 * 2 ** 20)),
+		memory,
+	);
+	// A higher ceiling than the approved one does not make room.
+	assert.deepEqual(
+		failed((r) => (r.memory.capacityCeilingCpuBytes = 2048 * 2 ** 20)),
+		memory,
+	);
+});
+
+test('the matched picture is fitted as traced and judged again as denoised', () => {
+	const w = mounted.WITNESSES.find((item) => item.id === 'ws6.matched-g4-on-qualification');
+	const failed = (change) => {
+		const fit = () => ({
+			weights: { ordinary: 1, retainedQ: 1, explicitU: 1 },
+			relativeL1: 0.001,
+			meanOrdinary: 100,
+			meanAttributable: 50,
+			meanDisplayed: 150,
+		});
+		const composition = {
+			ordinary: { pixels: 9, offMean: 1, onMean: 1, relativeL1: 0 },
+			composition: fit(),
+			asTraced: 'weights refused',
+			denoised: fit(),
+			cleaned: true,
+			reason: null,
+		};
+		change(composition);
+		const { gates } = evaluateWitness(w, { row: { g4Matched: { composition } } });
+		return ['linear-adds-radiance', 'denoised-keeps-light'].filter(
+			(id) => gates.find((g) => g.id === `matched-on.${id}`).disposition !== 'pass',
+		);
+	};
+	assert.deepEqual(
+		failed(() => {}),
+		[],
+	);
+	for (const change of [
+		(c) => (c.asTraced = null),
+		(c) => (c.composition.weights.retainedQ = 1.011),
+		(c) => (c.composition.relativeL1 = 0.011),
+	])
+		assert.deepEqual(failed(change), ['linear-adds-radiance'], String(change));
+	for (const change of [
+		(c) => (c.cleaned = false),
+		(c) => (c.denoised = null),
+		(c) => (c.denoised.meanDisplayed = 152),
+		(c) => (c.denoised.relativeL1 = 0.011),
+	])
+		assert.deepEqual(failed(change), ['denoised-keeps-light'], String(change));
 });
 
 test('a Preview without its own light fails WS8 publication', () => {
