@@ -31,6 +31,16 @@ describe('G4 Stage 6b WS0 exhibition World (ordinary F2 source)', () => {
 		expect(first.acceptedRevision).toEqual(second.acceptedRevision);
 	});
 
+	it.each([undefined, 'hall'] as const)('edits the World it was asked for (%s)', async (variant) => {
+		const scene = async (options = {}) =>
+			JSON.stringify((await exhibitionEnvelope({ ...(variant ? { variant } : {}), ...options })).units.scene.data);
+		const id = variant ? 'hall-column-0' : EXHIBITION_IDS.entities.benchCentre;
+		const edits = [{ localHour: 11 }, { skyGain: 1.5 }, { lampGain: 0.5 }, { moved: { id, by: [0.5, 0, 0] } }];
+		const scenes = await Promise.all([{}, ...edits].map(scene));
+		expect(new Set(scenes).size).toBe(edits.length + 1);
+		await expect(scene({ moved: { id: 'nothing', by: [1, 0, 0] } })).rejects.toThrow('nothing');
+	});
+
 	it('admits the Grand Hall as a second World', async () => {
 		const envelope = await exhibitionEnvelope({ variant: 'hall' });
 		const revision = { sessionEpoch: 'g4-stage-6b', acceptedRevision: envelope.acceptedRevision };

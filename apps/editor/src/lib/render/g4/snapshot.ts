@@ -349,13 +349,15 @@ export function readAcceptedSnapshot(
 	value: unknown,
 	path = '$',
 ): ValidationResult<AcceptedSnapshot> {
-	return resultOf<AcceptedSnapshot>(validateAcceptedSnapshot(value, path), value);
+	const known = KEYS.has(value as AcceptedSnapshot);
+	return resultOf<AcceptedSnapshot>(known ? [] : validateAcceptedSnapshot(value, path), value);
 }
 
 /** Keys of snapshots made here. These are frozen all through, so a key never goes stale. */
 const KEYS = new WeakMap<AcceptedSnapshot, string | null>();
 
 export function createAcceptedSnapshot(value: AcceptedSnapshot): AcceptedSnapshot {
+	if (KEYS.has(value)) return value;
 	const snapshot = freezeContract(assertValid('AcceptedSnapshot', readAcceptedSnapshot(value)));
 	KEYS.set(snapshot, null);
 	return snapshot;

@@ -16,6 +16,18 @@ import {
 } from './moments';
 import type { SamplingLaw, SamplingPlanSpec } from './sampling-plan';
 
+/** Every cell that is read asks for the same replicates. */
+const REPLICATE_KEYS = new WeakMap<SamplingPlanSpec, readonly string[]>();
+
+function replicateKeys(spec: SamplingPlanSpec): readonly string[] {
+	let keys = REPLICATE_KEYS.get(spec);
+	if (!keys) {
+		keys = spec.replicates.map((rep) => encodeCanonicalTuple([spec.sourceId, rep.replicateId]));
+		REPLICATE_KEYS.set(spec, keys);
+	}
+	return keys;
+}
+
 /**
  * Evaluate sampling-design completeness for positive-gain selected sources.
  * Every replicate declared in each source's SamplingPlanSpec must have at
@@ -37,9 +49,9 @@ export function findMissingDesignReplicates(
 		if (gains[sourceId]! === 0) continue;
 		const spec = planSpecsBySource.get(sourceId)!;
 		let sourceMissing = false;
-		for (const repSpec of spec.replicates) {
-			const key = encodeCanonicalTuple([sourceId, repSpec.replicateId]);
-			const committed = data.replicates.get(key);
+		const keys = replicateKeys(spec);
+		for (const [i, repSpec] of spec.replicates.entries()) {
+			const committed = data.replicates.get(keys[i]!);
 			if (!committed || committed.roots === 0) {
 				sourceMissing = true;
 				missingReplicates.push({ sourceId, replicateId: repSpec.replicateId });

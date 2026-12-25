@@ -911,8 +911,6 @@ export function exhibitionScene(
 				},
 			]
 		: visible;
-	if (options.moved && !ws2Entities.some(({ id }) => id === options.moved!.id))
-		throw new Error(`No object ${options.moved.id} to move.`);
 	return {
 		...createEmptyUnitSceneDocument(),
 		environment: {
@@ -961,9 +959,20 @@ export function exhibitionScene(
 						},
 					],
 				}),
-		entities: ws2Entities.map((entity) =>
-			options.moved?.id === entity.id && 'position' in entity
-				? { ...entity, position: entity.position.map((v, i) => v + options.moved!.by[i]!) as Vec3 }
+		entities: ws2Entities as CameraFreeSceneDocument['entities'],
+	};
+}
+
+function withMoved(
+	scene: CameraFreeSceneDocument,
+	{ id, by }: NonNullable<ExhibitionWorldOptions['moved']>,
+): CameraFreeSceneDocument {
+	if (!scene.entities.some((entity) => entity.id === id)) throw new Error(`No object ${id} to move.`);
+	return {
+		...scene,
+		entities: scene.entities.map((entity) =>
+			entity.id === id && 'position' in entity
+				? { ...entity, position: entity.position.map((v, i) => v + by[i]!) as Vec3 }
 				: entity,
 		) as CameraFreeSceneDocument['entities'],
 	};
@@ -977,9 +986,10 @@ export async function exhibitionEnvelope(
 	const layout = hall ? grandHallLayout() : exhibitionLayout({ compact: options.compact });
 	const { recipes, hashes } = await exhibitionMaterials(options);
 	const { glazing, mirror, brass, opticalClear, opticalAmber } = hashes;
-	const scene = hall
+	const built = hall
 		? hallExhibitionScene({ glazing, mirror, brass, opticalClear, opticalAmber }, options)
 		: exhibitionScene(layout, hashes, options);
+	const scene = options.moved ? withMoved(built, options.moved) : built;
 	const resourceEntries =
 		options.variant === 'ws8U'
 			? [

@@ -57,7 +57,7 @@ import {
 } from './direct';
 import { directionSet } from './directions';
 import { chartSamples, recordedSamples } from './display-pages';
-import { castPoint, type PointRays, refresh } from './display-rays';
+import { castPoint, type PointRays, staleRays } from './display-rays';
 import {
 	type CastRays,
 	castPointsTogether,
@@ -307,6 +307,12 @@ export async function gatherDisplay(
 	/** Rays of new points that were cast together, by point. */
 	const together = new Map<string, CastRays>();
 	const asked = new Map<string, DisplayPoint>();
+	/** Points known from before in the patches of now, and which of their rays are to be cast. */
+	const refreshed = new Map<string, { readonly rays: PointRays; stale: readonly number[] }>();
+	const carry = (old: PointRays, was: PatchSet) => {
+		const rays = { ...old, transmission: new Map(old.transmission), direct: new Map() };
+		return { rays, stale: staleRays(was, set, reused, boxes, ds, rays) };
+	};
 	retained.onStart?.(() => {
 		// Rays that were cast already, of points that came no further. Rays know no light.
 		for (const [key, rays] of together) {
@@ -321,10 +327,18 @@ export async function gatherDisplay(
 		const keys: string[] = [];
 		const want = (origin: Vec3, hemisphere: Vec3 | null) => {
 			const key = pointKey(request.level, origin, hemisphere);
-			if (previous && retained.state.points.has(key)) return;
-			points.push({ origin, hemisphere });
+			const old = previous && retained.state.points.get(key);
+			if (old) {
+				if (refreshed.has(key)) return;
+				const known = carry(old, previous);
+				refreshed.set(key, known);
+				if (known.stale.length === 0) return;
+				points.push({ origin, hemisphere, only: Uint16Array.from(known.stale) });
+			} else {
+				points.push({ origin, hemisphere });
+				asked.set(key, points.at(-1)!);
+			}
 			keys.push(key);
-			asked.set(key, points.at(-1)!);
 		};
 		for (const origin of request.sites) if (origin) want(origin, null);
 		let seen = 0;
@@ -343,7 +357,18 @@ export async function gatherDisplay(
 			checkpoint,
 			work,
 			onCast: (i, rays) => {
-				together.set(keys[i]!, rays);
+				const known = refreshed.get(keys[i]!);
+				if (!known) return void together.set(keys[i]!, rays);
+				for (const [n, k] of known.stale.entries()) {
+					known.rays.target[k] = rays.target[n]!;
+					known.rays.distance[k] = rays.distance[n]!;
+					const left = rays.transmission.get(n);
+					if (left) known.rays.transmission.set(k, left);
+					else known.rays.transmission.delete(k);
+				}
+				stats.recast += known.stale.length;
+				stats.retained -= known.stale.length;
+				known.stale = [];
 			},
 		});
 	}
@@ -388,14 +413,11 @@ export async function gatherDisplay(
 		};
 		const old = retained.state.points.get(key);
 		if (old && previous) {
-			const rays: PointRays = {
-				...old,
-				transmission: new Map(old.transmission),
-				direct: new Map(),
-			};
-			const recast = refresh(scene, previous, set, reused, boxes, ds, rays, work);
-			stats.recast += recast;
-			stats.retained += rays.target.length - recast;
+			const { rays, stale: left } = refreshed.get(key) ?? carry(old, previous);
+			refreshed.delete(key);
+			for (const k of left) castPoint(scene, set, ds, rays, k, work);
+			stats.recast += left.length;
+			stats.retained += rays.target.length - left.length;
 			for (const source of settled.sources) {
 				if (source.kind !== 'rect') continue;
 				const prior = old.direct.get(source.key);

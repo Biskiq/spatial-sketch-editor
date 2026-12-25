@@ -29,7 +29,12 @@ import {
 import { holdAllShared, type SharedCharge } from '../optics/shared-charge';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
 import { chartTriangles, prepareReceiverLookupSteps } from './q-receiver';
-import { createSliceClock, runCooperativeSteps, type SliceClockStats } from '../optics/cooperative';
+import {
+	createSliceClock,
+	runCooperativeSteps,
+	sortedSteps,
+	type SliceClockStats,
+} from '../optics/cooperative';
 import { yieldCooperative } from '../optics/yield';
 import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
@@ -43,6 +48,7 @@ import {
 } from './receiver-geometry-cache';
 import { coarsestCellM, type BaseCells } from './receiver-areas';
 import { buildBaseReceivers } from './receiver-base';
+import { causticDesignKey, fitTargetsSteps, keptDesignFor, type KeptDesign } from './kept-design';
 import { receiverGeometryKey, type CausticRoute } from './lifecycle-dependencies';
 import {
 	DEFAULT_RELIGHT_TOP_K,
@@ -719,6 +725,79 @@ async function runProductionSession(
 	): Promise<Ws6TerminalTargets | null> =>
 		(await runCooperativeSteps(openWs6TerminalTargetsSteps(sealed), sliceClock, halted))?.value ??
 		null;
+	/** The same design for the receivers of this scene. */
+	const fitDesign = async (design: KeptDesign, base: ReceiverMesh) => {
+		sliceClock.beginUnit('ws6-fit-design');
+		const { partitionRefinement: refinement, terminalTargets: sealed } = design.plan;
+		const replay = await runWs6MeshSteps(
+			ws6PartitionReplaySteps(base, refinement?.splitRounds ?? [], {
+				maxLiveCells: budget.maxLeaves,
+				carry: true,
+			}),
+			sliceClock,
+			halted,
+		);
+		if (!replay) return null;
+		if (!replay.value.ok) return { ok: false as const };
+		const { mesh, splitRounds } = replay.value;
+		const cells = new Map(mesh.cells.filter((cell) => cell.isLeaf).map((c) => [c.cellId, c]));
+		const cellIds = await runCooperativeSteps(
+			sortedSteps([...cells.keys()], (a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+			sliceClock,
+			halted,
+		);
+		const targets = sealed && (await openTargets(sealed));
+		if (!cellIds || (sealed && !targets)) return null;
+		const fitted =
+			targets &&
+			(await runCooperativeSteps(
+				fitTargetsSteps(
+					targets,
+					design.cellIds,
+					cellIds.value,
+					(id) => cells.get(id)!.coveredAreaM2,
+				),
+				sliceClock,
+				halted,
+			));
+		if (targets && !fitted) return null;
+		const created = await runCooperativeSteps(
+			ws6ProductionPlanSteps({
+				sources: design.plan.sources,
+				replicateCount: design.plan.replicateCount,
+				oneLook: design.plan.milestones.length === 1,
+				unresolvedFlags: design.plan.unresolvedFlags,
+				planReasons: design.plan.planReasons,
+				...(fitted ? { terminalTargets: fitted.value } : {}),
+				...(splitRounds.length > 0
+					? {
+							partitionRefinement: {
+								baseCellSizeM: baseCells?.sizeM ?? budget.cellSizeM,
+								...(baseCells?.coarser.length ? { coarserAreas: baseCells.coarser } : {}),
+								splitRounds,
+								partitionGeneration: mesh.partitionGeneration,
+							},
+						}
+					: {}),
+			}),
+			sliceClock,
+			halted,
+		);
+		sliceClock.beginUnit(SESSION_PHASE);
+		if (!created) return null;
+		if (!created.value.ok) return { ok: false as const };
+		const { plan } = created.value;
+		return {
+			ok: true as const,
+			plan,
+			mesh,
+			allocation: {
+				...design.allocation,
+				planKey: plan.planKey,
+				receiver: { leaves: mesh.leafCount, bytes: mesh.leafCount * RECEIVER_LEAF_BYTES },
+			},
+		};
+	};
 	const sliceTelemetry = (): SliceClockStats => {
 		const stats = sliceClock.finish();
 		sliceClock.beginUnit();
@@ -1106,6 +1185,8 @@ async function runProductionSession(
 	if (admitted.length === 0) {
 		return { ok: false, outcome: refuse('absent', 'no-transported-source') };
 	}
+	const designs = kind === 'direct' ? null : (observers.designs ?? null);
+	const keptDesign = kind === 'allocate' && designs ? keptDesignFor(designs, scene, job) : null;
 	if (kind === 'continuation') {
 		const frozenPlan = plan!;
 		const admittedSet = new Set(sourceIds);
@@ -1473,6 +1554,7 @@ async function runProductionSession(
 			if (cached.coarsened) labels.add('receiver-coarsened');
 		} else {
 			sliceClock.beginUnit('receiver-geometry');
+			const basePartition = plannedPartition ?? keptDesign?.plan.partitionRefinement;
 			const base = await buildBaseReceivers(
 				{
 					scene,
@@ -1481,11 +1563,11 @@ async function runProductionSession(
 					contactRevision: snapshot.coverage.contactRevision,
 					patchSizeM,
 					budget,
-					...(plannedPartition
+					...(basePartition
 						? {
 								planned: {
-									sizeM: plannedPartition.baseCellSizeM,
-									coarser: plannedPartition.coarserAreas ?? [],
+									sizeM: basePartition.baseCellSizeM,
+									coarser: basePartition.coarserAreas ?? [],
 								},
 							}
 						: {}),
@@ -1522,7 +1604,9 @@ async function runProductionSession(
 		let activePatchBindings: readonly V1PatchChartBinding[] = built.patchBindings;
 		let activeLeafPatchKeys: Readonly<Record<string, string>> = built.leafPatchKeys;
 		let adaptiveRefinement: Ws6PartitionRefinement | undefined;
-		const known = 'plannedMesh' in input ? input.plannedMesh : null;
+		const known =
+			('plannedMesh' in input ? input.plannedMesh : null) ??
+			(plannedPartition && designs?.receivers(plannedPartition.partitionGeneration));
 		if (plannedPartition && known?.partitionGeneration === plannedPartition.partitionGeneration)
 			activeMesh = known;
 		else if (plannedPartition) {
@@ -1555,6 +1639,8 @@ async function runProductionSession(
 				);
 			activeMesh = replayed.mesh;
 			for (const label of replayed.labels) labels.add(label);
+		}
+		if (plannedPartition) {
 			adaptiveRefinement = plannedPartition;
 			geometryKey = encodeCanonicalTuple([
 				'g4-ws6-adaptive-geometry/v1',
@@ -1563,6 +1649,24 @@ async function runProductionSession(
 				plannedPartition.partitionGeneration,
 			]);
 			labels.add('ws6-adaptive-replay');
+		}
+		if (keptDesign && !('receiversOnly' in input)) {
+			const fitted = await fitDesign(keptDesign, activeMesh);
+			if (!fitted) return failOpen(cancelled());
+			if (fitted.ok) {
+				designs!.fitted(fitted.mesh);
+				labels.add('ws6-allocation');
+				labels.add('ws6-design-kept');
+				release();
+				return {
+					ok: true,
+					plan: fitted.plan,
+					mesh: fitted.mesh,
+					allocation: fitted.allocation,
+					guideKey,
+					labels: Object.freeze([...labels].sort()),
+				};
+			}
 		}
 		geometryCache.pin(true);
 		const prepareSupport = async (
@@ -2532,6 +2636,17 @@ async function runProductionSession(
 					};
 					labels.add('ws6-allocation-frozen');
 				}
+				if (trusted && designs) {
+					// The first design stays: an edit and its undo then leave no trace in it.
+					const designed = causticDesignKey(scene, job);
+					if (!designs.find(designed))
+						designs.keep({
+							key: designed,
+							plan: frozenPlan,
+							allocation: trusted,
+							cellIds: leaves.map((cell) => cell.cellId).sort(compareCodeUnits),
+						});
+				}
 				labels.add('ws6-milestone-continuation');
 				for (const planSource of frozenPlan.sources)
 					plannedPerReplicate[planSource.sourceId] = planSource.targetPerReplicate;
@@ -2636,7 +2751,10 @@ async function runProductionSession(
 					leafPatchKeys: activeLeafPatchKeys,
 					sheets: gatherSheets,
 					sources: gatheredSources,
-					seed: Number.parseInt(hashString128(`g4-gather/v1:${designEpoch}`).slice(0, 8), 16),
+					seed: Number.parseInt(
+						hashString128(`g4-gather/v2:${pathStream('gather')}`).slice(0, 8),
+						16,
+					),
 					shadingByMaterialId,
 					reflected: { sourceIds: reflectedSources, shading },
 					...(collector ? { onSample: (deposit) => collector.collectGathered(deposit) } : {}),

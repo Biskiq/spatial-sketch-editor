@@ -1034,6 +1034,37 @@ last digit, for the blotchy walls and the clean ones: **it does not see the nois
 **A test that failed by chance.** Two materials got new random names each run, and names seed the paths. Over 60 seeds a pair of results
 differs by 1.8 %, so its limit of 5 % fails about once in 200 runs. The names are now fixed and the limit is unchanged.
 
+## 43. An edit that leaves most of the light alone · `7bece0662` and the commit after it, 25 December
+
+**Changed.** An edit used to rename every cell, plan everything anew and draw new random numbers. Now cells keep their names, and an edit that
+touches neither a light nor anything that throws light keeps the design: how many paths each light gets, where they aim, which cells are split.
+
+| Seconds until the finished light | Gallery, object moved | Undone | Hall, column moved | Undone |
+| --- | ---: | ---: | ---: | ---: |
+| Names kept | 31.4 | 31.1 | 43.3 | 41.6 |
+| Design kept too | 25.6 | 25.2 | – | – |
+| And commits, reads and display points | 23.6–23.8 | 23.4–23.6 | 29.5 | 29.3 |
+
+- **An undo gives the light back.** All numbers of the accuracy report are the same as before the edit, also those of gathered light. A test compares
+  the light of each source bit for bit. Gathering had drawn from the number of the revision and the place of a cell in the list; it now draws from
+  the cell's name. The pictures still differ a little (rms 0.38 of 255), since the view draws new noise for every revision.
+- **Is the kept design as good?** Any design gives the same light on average. After the move the gallery misses 891 of 38,994 goals for cells,
+  before it 982 of 39,342. **A known weakness:** when an object that shaded a glass or a mirror goes away, the design does not know the light that
+  now gets there. That costs noise and no bias. D5 has to notice it.
+- **What it costs.** With no pilots to wait for, there is no first look either: light comes after 23 s, where the first look came after 9 s. Fine if
+  the whole edit gets fast, and not before. This is still open.
+- **Memory that nobody counted.** The design was listed as a cache but never charged. Listing says only that something may be evicted. A test that asked
+  for the bytes found it.
+
+**Rounding refused whole solves.** A flat mirror had an edge of 1e-17 m where the arithmetic did not cancel. For some seeds an aim at it could not be
+turned back, and the solve ended without light: 6 of 60 before, 0 of 60 after. Thickness below a nanometre is now zero.
+
+**The bench measured nothing, twice.** After an edit it took the old light for the new, so the Hall seemed to need 0.3 s. And the Hall ignored
+two options, moved objects and a brighter sky, without a word. Its "sky, 15.8 s" was a lamp being switched back. Unknown objects are now an error.
+
+**Where the time went that is gone now.** Every commit wrote out the whole scene again to compare it with itself (0.8 s). Every read of a cell was copied
+twice (0.7 s). Display points that an edit had made stale were cast by one thread while the others stood idle (2 s).
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

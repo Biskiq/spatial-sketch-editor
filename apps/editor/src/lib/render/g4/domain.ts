@@ -20,7 +20,7 @@ import {
 import { createRecentWeakMap } from './recent-weak-map';
 import {
 	acceptedSnapshotKey,
-	readAcceptedSnapshot,
+	createAcceptedSnapshot,
 	type AcceptedSnapshot,
 	type ParticipantTransform,
 } from './snapshot';
@@ -302,9 +302,7 @@ export function* acceptedDomainSteps(
 	partitionInput: DomainPartition,
 	options?: AcceptedDomainOptions,
 ): Generator<void, AcceptedDomain, void> {
-	const snapshot = freezeContract(
-		assertValid('AcceptedSnapshot', readAcceptedSnapshot(snapshotInput)),
-	);
+	const snapshot = createAcceptedSnapshot(snapshotInput);
 	const partitionIssues = yield* validateDomainPartitionSteps(partitionInput, snapshot);
 	const validated = assertValid(
 		'DomainPartition',

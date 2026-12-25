@@ -27,9 +27,9 @@ type Materials = {
 
 export function hallExhibitionScene(
 	materials: Materials,
-	options: { readonly localHour?: number; readonly lampGain?: number } = {},
+	options: { readonly localHour?: number; readonly lampGain?: number; readonly skyGain?: number } = {},
 ): CameraFreeSceneDocument {
-	const scene = hallScene(options.localHour ?? HALL_SUNLIT_HOUR);
+	const scene = hallScene(options.localHour ?? HALL_SUNLIT_HOUR, options.skyGain);
 	const still: Vec3 = [0, 0, 0];
 	const pane = (id: string, position: Vec3, width: number, height: number, turn = 0) => ({
 		kind: 'primitive' as const,

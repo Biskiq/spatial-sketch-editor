@@ -7,6 +7,7 @@
  * descriptor: a continuation rebuilds the same base mesh and applies the same
  * rounds to obtain the identical partition.
  */
+import { cellFinder } from './receiver-v1-geometry';
 import { createChartBoxIndex, type ChartBoxIndex } from './chart-box-index';
 import type { ChartBox } from './chart-geometry';
 import { encodeCanonicalTuple } from './contract';
@@ -947,16 +948,31 @@ export function replayWs6PartitionRefinement(
 	return drainMeshSteps(ws6PartitionReplaySteps(baseMesh, splitRounds, options));
 }
 
-/** The same replay as pausable steps. */
+/**
+ * The same replay as pausable steps. With `carry` the rounds come from the receivers of an earlier
+ * scene: each cell is found by its place, and a split that no longer applies is left out.
+ */
 export function* ws6PartitionReplaySteps(
 	baseMesh: ReceiverMesh,
 	splitRounds: readonly (readonly string[])[],
-	options: { readonly maxLiveCells?: number; readonly maxWork?: number } = {},
+	options: {
+		readonly maxLiveCells?: number;
+		readonly maxWork?: number;
+		readonly carry?: boolean;
+	} = {},
 ): Ws6MeshSteps<Ws6AdaptivePartitionResult> {
 	let currentMesh = baseMesh;
 	const rounds: (readonly string[])[] = [];
 	let remainingWork = options.maxWork ?? Number.MAX_SAFE_INTEGER;
-	for (const round of splitRounds) {
+	for (const planned of splitRounds) {
+		let round = planned;
+		if (options.carry) {
+			const find = cellFinder(
+				currentMesh.cells.filter((cell) => cell.isLeaf).map((cell) => cell.cellId),
+			);
+			round = [...new Set(planned.map(find))].filter((id) => id !== undefined);
+			if (round.length === 0) continue;
+		}
 		if (round.length === 0)
 			return {
 				ok: false,
@@ -984,7 +1000,8 @@ export function* ws6PartitionReplaySteps(
 			},
 		);
 		if (!refined.ok) return { ok: false, reason: refined.reason, message: refined.message };
-		if (refined.rejected.length > 0 || refined.splitCellIds.length === 0)
+		if (options.carry && refined.splitCellIds.length === 0) continue;
+		if ((refined.rejected.length > 0 && !options.carry) || refined.splitCellIds.length === 0)
 			return {
 				ok: false,
 				reason: 'split-round-rejected',

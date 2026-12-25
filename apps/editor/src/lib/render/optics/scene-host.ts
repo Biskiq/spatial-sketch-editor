@@ -22,6 +22,7 @@ import {
 	openCausticContinuation,
 	type CausticContinuation,
 } from '../g4/ws6-caustic-continuation';
+import { createDesignStore, keptDesignFor } from '../g4/kept-design';
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import {
 	WS6_ALLOCATION_REPLY_CONTRACT,
@@ -217,9 +218,11 @@ export function createSceneHost(
 		scene,
 		tileHelpers ? () => tileHelpers.beginPoints(scene) : undefined,
 	);
+	const designs = createDesignStore(capacity);
 	const producing = {
 		capacity,
 		relightable: relightStore,
+		designs,
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
 	};
 	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity, device }) : null;
@@ -588,6 +591,16 @@ export function createSceneHost(
 				status: 'cancelled',
 				epoch,
 				reason: 'relight-ready',
+			};
+			emit(context, { outcome }, true);
+			return;
+		}
+		if (next && scene.current(epoch) && keptDesignFor(designs, scene, next.job)) {
+			// No pilots to wait for: the light itself comes about as soon as a first look would.
+			const outcome: CausticResidentOutcome = {
+				status: 'cancelled',
+				epoch,
+				reason: 'design-ready',
 			};
 			emit(context, { outcome }, true);
 			return;
@@ -1375,6 +1388,7 @@ export function createSceneHost(
 					releaseReceiverGeometry(scene);
 					generations.dispose();
 					relightStore.releaseAll();
+					designs.release();
 					externalCanvasLease?.release();
 					externalCanvasLease = null;
 					host.dispose();
@@ -1385,6 +1399,7 @@ export function createSceneHost(
 		generations,
 		capacity,
 		relightStore,
+		designs,
 		tileHelpers,
 		gpuView,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
@@ -1411,6 +1426,7 @@ export function serveSceneHost(
 			releaseReceiverGeometry(sceneHost.scene);
 			sceneHost.generations.dispose();
 			sceneHost.relightStore.releaseAll();
+			sceneHost.designs.release();
 			served.dispose();
 		},
 	};

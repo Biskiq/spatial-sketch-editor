@@ -25,6 +25,7 @@ import {
 	type GatherWork,
 	type ReceiverGatherContext,
 } from './receiver-gather';
+import { hashString128 } from './measure-stage';
 import { gatherReflected, litPointsSteps, type LitPoints } from './reflected-gather';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
@@ -45,6 +46,8 @@ export const LIT_PHOTONS = 4096;
 /** The cells that gather, as flat arrays: they are sent to other workers. */
 export type GatherCells = {
 	readonly count: number;
+	/** A number of each cell that it keeps whatever else changes; its random numbers follow from it. */
+	readonly names: Uint32Array;
 	/** First triangle of each cell, and one more entry for the end. */
 	readonly starts: Uint32Array;
 	/** World-space corners of the triangles, and the area of the cell up to and with each. */
@@ -67,6 +70,7 @@ export function* packGatherCellsSteps(
 	const bindingByPatch = new Map(bindings.map((binding) => [binding.patchKey, binding]));
 	const materials = [...new Set(bindings.map((binding) => binding.material))];
 	const indexOf = new Map(materials.map((id, index) => [id, index]));
+	const names = new Uint32Array(leaves.length);
 	const starts = new Uint32Array(leaves.length + 1);
 	const corners = createFloats();
 	const areas = createFloats();
@@ -77,6 +81,7 @@ export function* packGatherCellsSteps(
 		starts[i + 1] = starts[i]!;
 		const binding = bindingByPatch.get(leafPatchKeyOf(leafPatchKeys, leaf) ?? '');
 		if (!binding) continue;
+		names[i] = Number.parseInt(hashString128(leaf.cellId).slice(-8), 16);
 		const cell = prepareGatherCell(mesh, leaf, binding);
 		for (const corner of cell.corners) corners.add(corner);
 		areas.add(cell.cumulativeArea);
@@ -86,6 +91,7 @@ export function* packGatherCellsSteps(
 	}
 	return {
 		count: leaves.length,
+		names,
 		starts,
 		corners: corners.all(),
 		areas: areas.all(),
@@ -321,7 +327,12 @@ export function openGatherBlocks(
 				const queries = work.queries;
 				const deposit: GatherDeposit = (light, incomingDirection) =>
 					add(b, payloadOf(light), incomingDirection);
-				const random = gatherStream(seed, i, request.source * GATHER_BATCHES + b, visit);
+				const random = gatherStream(
+					seed,
+					cells.names[i]!,
+					request.source * GATHER_BATCHES + b,
+					visit,
+				);
 				gatherCell(ctx, sheets, source, cell, samples, random, work, deposit);
 				// A sample takes two ray queries at most, but a point behind a sheet draws the sun many times.
 				sinceYield += Math.max(samples, (work.queries - queries) / 2);
@@ -349,7 +360,7 @@ export function openGatherBlocks(
 			if (cells.material[i]! < 0) continue;
 			const cell = cellAt(cells, i);
 			if (cell.cumulativeArea.length === 0) continue;
-			const random = gatherStream(seed, i, stream, -1 - visit);
+			const random = gatherStream(seed, cells.names[i]!, stream, -1 - visit);
 			const add = of(i);
 			const deposit: GatherDeposit = (light, incomingDirection) =>
 				add(0, payloadOf(light), incomingDirection);

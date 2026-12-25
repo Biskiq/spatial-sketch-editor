@@ -238,9 +238,11 @@ materials, glass and lamps are still to be tested, with repair.
 | Cold | 36.3 | 50.6 | 16.8 ms |
 | Camera | 0.85 | 2.2 | 16.8 ms |
 | Lamp | 8.6 | 15.8 | 16.8 ms |
-| Sky, 1.5 times brighter | 43.3, then 9.8 (D3) | 15.8 | 16.8 ms |
+| Sky, 1.5 times brighter | 43.3, then 9.8 (D3) | 20.7 (corrected) | 16.8 ms |
 | Hour | 40.1 | 59.0 | 16.8 ms |
 
+- **Corrected:** this table first gave 15.8 s for the Hall's sky. The bench had ignored the option there and timed a lamp being switched
+  back. The 20.7 s follow right after the lamp step, so they include the lamps going back.
 - **Targets not met:** cold 12–25, lamp 2–3, sky and hour about 5, camera 0.5–1 in the Hall. A lamp edit traces nothing; it rebuilds
   the divided receivers and their overlap with D1, and samples what single points receive. An hour edit traces the lamps again although
   only sun, moon and sky changed.
@@ -258,6 +260,22 @@ materials, glass and lamps are still to be tested, with repair.
 one of them, and neither has a halo. Settled gallery against the unsplit one: 0.15 % more light in all, walls less blotchy, 2 s more when cold.
 **Open:** the accuracy report does not count the noise of gathering.
 
+## WS10 · A design kept across edits
+
+An edit that changes no light and nothing that throws light keeps cell names, the plan and the divided cells. Live, 16 GB M2, one run each:
+
+| Edit | Gallery | Hall |
+| --- | ---: | ---: |
+| Object moved | 31.4 → 23.6 | 43.3 → 29.5 |
+| Undone | 31.1 → 23.6 | 41.6 → 29.3 |
+
+- `kept-design.test.ts`: the light agrees with that of a fresh design within its error; an undo returns the plan and the light of every source bit
+  for bit; another light, mirror, shading or limit gets a design of its own; the ledger holds its bytes and gets them back.
+- `d1-retention.test.ts`: display points that an edit made stale are the same whoever casts them.
+- `stable-names.test.ts`: cells that an edit does not touch keep their names.
+- GPU and CPU gather the same with seeds by cell name (`ONLY=gather … photons.mjs`, gallery, 0.000 % apart).
+- **Open:** no first look when a design is kept, so light first appears after 23 s (it was 9 s). A design may fit badly once something that
+  shaded a caster is gone.
 
 ## Candidates for consolidation before WS7
 

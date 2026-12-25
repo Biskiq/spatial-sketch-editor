@@ -171,7 +171,16 @@ export function createGpuGatherTracer(options: {
 					for (let b = 0; b < batches; b++, at += GATHER_ASKED)
 						asked.set(
 							batch === null
-								? [i, samples, stream + b, visit, sourceRows[request.source]!, 0, 0, 0]
+								? [
+										i,
+										samples,
+										stream + b,
+										visit,
+										sourceRows[request.source]!,
+										0,
+										0,
+										cells.names[i]!,
+									]
 								: [
 										i,
 										samples,
@@ -180,7 +189,7 @@ export function createGpuGatherTracer(options: {
 										sourceRows[request.source]!,
 										litRow,
 										lit.get(stream)!,
-										1,
+										cells.names[i]!,
 									],
 							at,
 						);

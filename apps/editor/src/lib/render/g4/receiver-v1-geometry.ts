@@ -412,6 +412,17 @@ function createCellNames() {
 	};
 }
 
+/** A cell's name without its shape: what lies there after an edit has the same one. */
+const cellPlace = (cellId: string) =>
+	cellId.replace(/^(v1-cell-[0-9a-z]{16})[0-9a-z]{6}(\.\d+)?/, '$1');
+
+/** Finds the cell that an earlier scene knew as `id`: itself, or what lies there now. */
+export function cellFinder(cellIds: readonly string[]): (id: string) => string | undefined {
+	const same = new Set(cellIds);
+	const there = new Map(cellIds.map((id) => [cellPlace(id), id]));
+	return (id) => (same.has(id) ? id : there.get(cellPlace(id)));
+}
+
 /**
  * The chart of a patch on its plane. Cells are found by their boxes, so no two may overlap in a
  * chart. Patches of one draw range share a grid and never do. Two ranges that meet on a slant, such

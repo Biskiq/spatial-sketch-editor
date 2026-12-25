@@ -1266,7 +1266,10 @@ export function createCausticController(options: {
 						if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
 						return;
 					}
-					if (outcome.status === 'cancelled' && outcome.reason === 'relight-ready') {
+					if (
+						outcome.status === 'cancelled' &&
+						(outcome.reason === 'relight-ready' || outcome.reason === 'design-ready')
+					) {
 						requestAllocation();
 						return;
 					}

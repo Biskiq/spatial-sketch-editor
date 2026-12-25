@@ -6,6 +6,7 @@ import {
 	compareCodeUnits,
 	encodeCanonicalTuple,
 	freezeContract,
+	sealContract,
 	issue,
 	type ValidationResult,
 } from './contract';
@@ -405,7 +406,7 @@ function readRawMeasureFromContext(
 			integratedFluxCovarianceBase,
 		});
 	}
-	return freezeContract({
+	return sealContract({
 		status: ctx.data.isProvisional ? 'provisional' : 'measured',
 		generation: ctx.data.generation,
 		basisKey: ctx.layoutKey,
@@ -576,7 +577,7 @@ function readDomainIntegralFromContext(
 			integratedCovarianceBase,
 		});
 	}
-	return freezeContract({
+	return sealContract({
 		status: ctx.data.isProvisional ? 'provisional' : 'measured',
 		generation: ctx.data.generation,
 		basisKey: ctx.layoutKey,

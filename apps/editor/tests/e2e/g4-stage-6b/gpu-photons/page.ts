@@ -97,6 +97,7 @@ function cellsOf(scene: OpticalScene, most: number): GatherCells {
 	const areas = kept.map(({ corners: [a, b, c] }) => new Vector3().subVectors(b!, a!).cross(new Vector3().subVectors(c!, a!)).length() / 2);
 	return {
 		count: kept.length,
+		names: Uint32Array.from(kept, (_, i) => Math.imul(i + 1, 0x9e3779b1)),
 		starts: Uint32Array.from({ length: kept.length + 1 }, (_, i) => i),
 		corners: Float64Array.from(kept.flatMap(({ corners }) => corners.flatMap((corner) => corner.toArray()))),
 		areas: Float64Array.from(areas),

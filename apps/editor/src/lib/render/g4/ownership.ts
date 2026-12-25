@@ -40,6 +40,7 @@ import {
 import { getRegisteredPlanSpec, type SamplingPlan } from './sampling-plan';
 import {
 	acceptedSnapshotKey,
+	createAcceptedSnapshot,
 	readAcceptedSnapshot,
 	sameAcceptedSnapshot,
 	sameSnapshotCurrency,
@@ -383,9 +384,7 @@ export function createOwnershipLedger(
 	initialSnapshotInput: AcceptedSnapshot,
 	policyCeilingsInput: AllocationCeilings,
 ): OwnershipLedger {
-	const initialSnapshot = freezeContract(
-		assertValid('AcceptedSnapshot', readAcceptedSnapshot(initialSnapshotInput)),
-	);
+	const initialSnapshot = createAcceptedSnapshot(initialSnapshotInput);
 	if (
 		!isNonNegativeInteger(policyCeilingsInput?.cpu) ||
 		!isNonNegativeInteger(policyCeilingsInput?.gpu)
@@ -476,9 +475,7 @@ export function createOwnershipLedger(
 			return same;
 		},
 		advanceSnapshot(nextSnapshotInput: AcceptedSnapshot) {
-			const nextSnapshot = freezeContract(
-				assertValid('AcceptedSnapshot', readAcceptedSnapshot(nextSnapshotInput)),
-			);
+			const nextSnapshot = createAcceptedSnapshot(nextSnapshotInput);
 			state.currentSnapshot = nextSnapshot;
 			state.currentSnapshotKey = acceptedSnapshotKey(nextSnapshot);
 			state.installGeneration += 1;

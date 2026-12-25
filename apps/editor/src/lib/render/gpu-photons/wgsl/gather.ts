@@ -42,8 +42,8 @@ struct Uniforms {
 	/** Area of all sheets. */
 	seed: u32, area: f32, spare0: u32, spare1: u32,
 }
-/** Of each item \`asked\` holds its cell, samples and two seeds; then its source, photons and whether
- * the light reflected once. */
+/** Of each item \`asked\` holds its cell, samples and two seeds, the last of which is negative for light
+ * that reflected once; then its source, photons and the name of the cell. */
 `;
 
 const gatherWgsl = (laws: GatherLaws) => /* wgsl */ `
@@ -447,9 +447,9 @@ fn gatherReflected(p: Start, row: u32, lit: u32, litCount: u32) {
 	let header = launch[u.cells + what.x];
 	let count = (bitcast<u32>(launch[u.cells + what.x + 1u].w) - bitcast<u32>(header.w)) / ${GATHER_ROWS.triangle}u;
 	if (count > 0u) {
-		streamState = vec4u(u.seed, what.x, what.z, what.w);
+		streamState = vec4u(u.seed, of_.w, what.z, what.w);
 		for (var i = 0u; i < 12u; i++) { nextWord(); }
-		if (of_.w != 0u) {
+		if (bitcast<i32>(what.w) < 0) {
 			for (var k = 0u; k < what.y && !lost; k++) {
 				let u0 = next(); let u1 = next(); let u2 = next();
 				gatherReflected(pointOn(header, count, u0, u1, u2), of_.x, of_.y, of_.z);

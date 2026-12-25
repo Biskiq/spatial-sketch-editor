@@ -54,20 +54,18 @@ export function castPoint(
 }
 
 /**
- * Remap retained targets into `set`; recast records whose target patch was rebuilt or
- * whose segment meets a changed box.
+ * Remap retained targets into `set`, and tell which records have to be cast again: those whose
+ * target patch was rebuilt or whose segment meets a changed box. Their place in `rays` is its own.
  */
-export function refresh(
-	scene: OpticalScene,
+export function staleRays(
 	previous: PatchSet,
 	set: PatchSet,
 	reused: ReadonlySet<string>,
 	boxes: readonly Box[],
 	ds: DirectionSet,
 	rays: PointRays,
-	work: CastWork,
-) {
-	let recast = 0;
+): number[] {
+	const recast: number[] = [];
 	const d = new Float64Array(3);
 	const o = Float64Array.from(rays.origin);
 	// Copy-on-write: an unchanged point keeps sharing the previous epoch's arrays.
@@ -99,8 +97,7 @@ export function refresh(
 		}
 		if (stale) {
 			own();
-			castPoint(scene, set, ds, rays, k, work);
-			recast++;
+			recast.push(k);
 		}
 	}
 	return recast;

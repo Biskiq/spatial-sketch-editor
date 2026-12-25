@@ -197,6 +197,57 @@ describe('D1 display bank', () => {
 		expect(capacity.stats().used.cpu).toBe(0);
 	});
 
+	it('casts what an edit made stale with whoever helps, and gets what one engine casts alone', async () => {
+		const run = async (help?: (scene: Parameters<ReturnType<typeof createTileHelpers>['beginPoints']>[0]) => PointHelp) => {
+			const { root, blocker, wall } = scene();
+			const floor = root.children[0]!;
+			const glass = new Mesh(
+				new BoxGeometry(1.4, 1.4, 0.05),
+				createOpticalSolidMaterial({ transmittance: [0.3, 0.6, 0.9], distance: 0.05, refraction: { kind: 'constant', ior: 1.5 }, roughness: 0 }),
+			);
+			glass.position.set(-0.6, 1, 0.7);
+			root.add(glass);
+			root.updateMatrixWorld(true);
+			const world = opticalWorld([root]);
+			await world.install();
+			const engine = new DiffuseEngine({ rays: 64, maxRays: 64 });
+			const sites: Vec3[] = Array.from({ length: 480 }, (_, i) => [
+				0.013 + (i % 10) * 0.17 - 0.8, 0.313 + ((i / 10) | 0) * 0.03, 1.021 - (i % 7) * 0.13,
+			]);
+			const show = async (helper?: PointHelp) => {
+				const result = await engine.update(world.scene, {
+					reflectance: world.reflectance(), sources: SOURCES, receivers: [], changes: world.take(),
+					display: { level: 'fine', sites, charts: null, sky: SOURCES.sky },
+					pause: () => new Promise((resolve) => setTimeout(resolve)),
+					...(helper ? { help: helper } : {}),
+				});
+				helper?.end();
+				if (result === 'cancelled') throw new Error('cancelled');
+				return result;
+			};
+			await show();
+			wall.position.z -= 0.2;
+			floor.position.y -= 0.1;
+			blocker.position.x += 0.3;
+			glass.position.x += 0.4;
+			await world.install();
+			const moved = await show(help?.(world.scene));
+			return { display: moved.display!, points: engine.displayRetained('fine')!.state.points };
+		};
+		const alone = await run();
+		let asked = 0;
+		const pool = createTileHelpers({
+			capacity: createOpticalCapacity(),
+			spawn: () => lateWorker((message) => (asked += message.kind === 'point-block' ? 1 : 0), () => asked % 3),
+		});
+		const together = await run((of) => pool.beginPoints(of));
+		pool.release();
+		expect(asked).toBeGreaterThan(5);
+		expect(alone.display.stats.recast).toBeGreaterThan(0);
+		expect(alone.display.stats.retained).toBeGreaterThan(0);
+		expect(together).toEqual(alone);
+	});
+
 	it('keeps the rays of a display that was stopped, and ends with the same light', async () => {
 		const { root } = scene();
 		const world = opticalWorld([root]);

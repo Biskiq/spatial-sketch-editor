@@ -3,7 +3,7 @@
 //   traced     the first traced picture, of whatever light there is
 //   lit        the first traced picture of the finished light
 //   settled    the last pass of that picture
-// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench, half a metre), moveglass (the glass orb), undo (as it was), replace (another source).
+// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench or a column, half a metre), moveglass (the glass orb), undo (as it was), replace (another source).
 //
 //   ED=<checkout>/apps/editor OUT=<folder> STEPS=cold,preview,stage node live-timeline.mjs <tag>
 //
@@ -199,6 +199,11 @@ try {
 			requestAnimationFrame(tick);
 		});
 	const start = { gallery: null };
+	const inHall = JSON.parse(process.env.LOAD ?? '{}').variant === 'hall';
+	const moves = {
+		move: { id: inHall ? 'hall-column-0' : 'gallery-bench-centre', by: [0.5, 0, 0] },
+		moveglass: { id: inHall ? 'hall-orb' : 'exhibit-glass-orb', by: [0.1, 0, 0] },
+	};
 	async function step(name) {
 		const which = name.startsWith('preview') ? 'preview' : 'stage';
 		const before = await read(which);
@@ -230,7 +235,7 @@ try {
 		else if (name === 'move' || name === 'moveglass' || name === 'undo')
 			await page.evaluate(
 				([name, moved]) => window.g4Exhibition.load({ ...window.world, revisionId: `g4-stage-6b-${name}`, preview: false, edit: true, ...(moved ? { moved } : {}) }),
-				[name, { move: { id: 'gallery-bench-centre', by: [0.5, 0, 0] }, moveglass: { id: 'exhibit-glass-orb', by: [0.1, 0, 0] } }[name]],
+				[name, moves[name]],
 			);
 		else if (name === 'replace')
 			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-6', skyGain: 1.5, preview: false }));
@@ -239,6 +244,8 @@ try {
 		// A picture of earlier light stays on the screen when an update ends, so a new one must come.
 		let early = before?.published ?? 0;
 		if (name === 'cold' || name === 'preview' || name === 'stage') early = 0;
+		// After an edit, neither a new picture nor a status counts until there is new light.
+		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'undo', 'replace'].includes(name);
 		let seen = '';
 		/** When it last had something to wait for. */
 		let idle = at();
@@ -256,10 +263,11 @@ try {
 					const time = at();
 					await page.screenshot({ path: `${dir}/${file}`, clip: { x: which === 'stage' ? 0 : 960, y: 0, width: 960, height: 600 } });
 					record.pictures.push({ file, at: time, step: name, gen: s.gen, shown: s.shown, spp: s.shown ? s.spp : 0 });
-					if (clocks.first === undefined && s.status === 'published' && s.gen) clocks.first = +(time - from).toFixed(2);
+					const newLight = !edit || s.gen !== before?.gen;
+					if (clocks.first === undefined && newLight && s.status === 'published' && s.gen) clocks.first = +(time - from).toFixed(2);
 					if (clocks.traced === undefined && s.shown) clocks.traced = +(time - from).toFixed(2);
 					if (s.running) early = s.published;
-					const done = s.status === 'published' && !s.running && s.shown && s.published > early;
+					const done = newLight && s.status === 'published' && !s.running && s.shown && s.published > early;
 					if (clocks.lit === undefined && done) {
 						clocks.lit = +(time - from).toFixed(2);
 						await heap(`${name}:lit`);
