@@ -25,6 +25,7 @@
 
 import { bodyAt, cloudyWorld } from './weather/field';
 import {
+	geographicSkyFrom,
 	isGeographicSky,
 	type SceneArtisticSky,
 	type SceneExposureHold,
@@ -107,6 +108,13 @@ export function earthRecipeOf(sky: SceneGeographicSky): EarthRecipe {
 		scatteringScale: sky.artistic?.scatteringScale ?? 1,
 		absorptionScale: sky.artistic?.absorptionScale ?? 1,
 	};
+}
+
+/** The recipe of a Sky that nobody has edited yet; the app ships the table for this one. */
+export function defaultSkyRecipe(): EarthRecipe {
+	return earthRecipeOf(
+		geographicSkyFrom({ site: DEFAULT_SKY_SITE, instant: { utcSeconds: 0, offsetMinutes: 0 } }),
+	);
 }
 
 export type GeographicBodyReading = {

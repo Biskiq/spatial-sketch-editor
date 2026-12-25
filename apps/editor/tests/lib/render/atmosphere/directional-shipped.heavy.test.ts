@@ -9,7 +9,7 @@ import {
 } from '$lib/render/atmosphere/spectral/ms-recipe';
 import { encodeDirectionalTable } from '$lib/render/atmosphere/spectral/ms-table-file';
 import { worldBasis } from '$lib/render/atmosphere/spectral/world';
-import { defaultSkyRecipe } from '$lib/render/directional-tables';
+import { defaultSkyRecipe } from '$lib/render/geographic-environment';
 
 describe('the shipped directional table', () => {
 	it('is exactly what the solver writes', { timeout: 120_000 }, () => {

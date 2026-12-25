@@ -14,10 +14,20 @@ import {
 	type GeographicSkyQuality,
 } from './geographic-environment';
 import { installWorldDirectional, type SkyRadianceMapData } from './atmosphere';
-import { createSpectralMedium, type EarthRecipe } from './atmosphere/spectral/medium';
+import { createDirectionalSolver } from './atmosphere/gpu/session';
+import {
+	createSpectralMedium,
+	type EarthRecipe,
+	type SpectralMedium,
+} from './atmosphere/spectral/medium';
 import type { MsBandSolution } from './atmosphere/spectral/ms-chords';
 import { assembleDirectionalTable } from './atmosphere/spectral/ms-recipe';
-import { heldDirectionalKeys, worldBasis, worldDirectional } from './atmosphere/spectral/world';
+import {
+	heldDirectionalKeys,
+	worldBasis,
+	worldColumnOptics,
+	worldDirectional,
+} from './atmosphere/spectral/world';
 
 export type GeographicSkyWorkerRequest =
 	| {
@@ -72,16 +82,30 @@ const workerScope = globalThis as unknown as {
 };
 
 const tables = createDirectionalTables();
+const solveOnGpu = createDirectionalSolver();
+/** The last table solved here, until its recipe is accepted: a drag passes through many. */
+let unkept: { readonly medium: SpectralMedium; readonly blocks: MsBandSolution[] } | null = null;
 
-/** A table that is at hand is used at once, so its recipe is never shown as a preview first. */
-async function findDirectional(sky: SceneGeographicSky): Promise<void> {
-	const recipe = earthRecipeOf(sky);
+/**
+ * Has the recipe's table ready before its picture: one at hand, or one the GPU solves in less time
+ * than a preview takes. Without either, the recipe is shown as the labelled preview.
+ */
+async function readyDirectional(recipe: EarthRecipe): Promise<void> {
 	if (worldDirectional(recipe) !== null) return;
-	const medium = createSpectralMedium(recipe, worldBasis());
+	const { medium, columns } = worldColumnOptics(recipe);
 	const found = await tables.find(medium);
-	if (found === null) return;
-	installWorldDirectional(assembleDirectionalTable(medium, [found]));
+	const blocks = found ? [found] : await solveOnGpu(medium, columns);
+	if (blocks === null) return;
+	installWorldDirectional(assembleDirectionalTable(medium, blocks));
+	if (!found) unkept = { medium, blocks };
 	workerScope.postMessage({ kind: 'held', recipeKeys: heldDirectionalKeys() });
+}
+
+/** Only accepted recipes go to disk, where they would otherwise push each other out. */
+function keepAccepted(recipe: EarthRecipe): void {
+	if (unkept?.medium.recipeKey !== createSpectralMedium(recipe, worldBasis()).recipeKey) return;
+	void tables.keep(unkept.medium, unkept.blocks);
+	unkept = null;
 }
 
 /** Messages are answered one after the other, in the order they came. */
@@ -110,7 +134,9 @@ async function answer(message: GeographicSkyWorkerRequest): Promise<void> {
 	}
 	const { id, sky, quality } = message;
 	try {
-		await findDirectional(sky);
+		const recipe = earthRecipeOf(sky);
+		await readyDirectional(recipe);
+		if (quality === 'full') keepAccepted(recipe);
 		const product = resolveGeographicOpticalProduct(sky, quality);
 		// Clone the Float32Arrays so the worker's own cache retains its buffers
 		// while the transferred buffers cross to the main thread zero-copy.

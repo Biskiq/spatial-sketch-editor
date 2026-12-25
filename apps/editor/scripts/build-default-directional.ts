@@ -13,7 +13,7 @@ import {
 } from '../src/lib/render/atmosphere/spectral/ms-recipe';
 import { encodeDirectionalTable } from '../src/lib/render/atmosphere/spectral/ms-table-file';
 import { worldBasis } from '../src/lib/render/atmosphere/spectral/world';
-import { defaultSkyRecipe } from '../src/lib/render/directional-tables';
+import { defaultSkyRecipe } from '../src/lib/render/geographic-environment';
 
 const medium = createSpectralMedium(defaultSkyRecipe(), worldBasis());
 const columns = buildColumnTable(medium);

@@ -37,17 +37,17 @@ import {
 	MS_SOLVER_DEFAULTS,
 	type ChordWeights,
 	type Chords,
-	type MsBandDiagnostics,
 	type MsBandSolution,
 	type MsSolverOptions,
 } from './ms-chords';
 import { azimuthIndex, buildMsGrid, cosineIndex, meridianCosine, type MsGrid } from './ms-grid';
+import { createOrderSum } from './ms-order-sum';
 import { projectMoments, synthesizeFields } from './ms-harmonics';
 import { buildMsPaths, MS_PATH_DEFAULTS, firstOrderLong, msPathWeights } from './ms-first';
 import { henyeyGreensteinPhase, rayleighPhase } from './transport';
 
 /** Exit interpolation of every node: base corner, body-cosine and azimuth fractions. */
-type Corners = { base: Int32Array; tu: Float32Array; tq: Float32Array };
+export type Corners = { base: Int32Array; tu: Float32Array; tq: Float32Array };
 
 export function nodeIndex(grid: MsGrid, i: number, j: number, k: number, q: number): number {
 	return ((i * grid.options.cosineCount + j) * grid.viewCount + k) * grid.azimuthCount + q;
@@ -61,7 +61,7 @@ function lookDirection(grid: MsGrid, i: number, j: number, k: number, q: number)
 	);
 }
 
-function buildCorners(grid: MsGrid, chords: Chords): Corners {
+export function buildCorners(grid: MsGrid, chords: Chords): Corners {
 	const n = grid.nodeCount;
 	const base = new Int32Array(n).fill(-1);
 	const tu = new Float32Array(n);
@@ -208,27 +208,6 @@ function sweep(
 	for (let i = 0; i < o.radiusCount; i += 1) for (let k = g[1]; k < g[3]; k += 1) visit(i, k);
 }
 
-/**
- * Relative tolerance on successive order ratios before the geometric tail is
- * added. In thick forward-scattering media the ratio overshoots and decays to
- * its asymptote; a looser test (1 %) fired at the transient peak and overstated
- * the tail (AOD 3, ω 1, g 0.95: 1.20 × the conservative energy bound).
- */
-export const MS_RATIO_STABILITY = 0.002;
-
-/** Three successive ratio differences all within `MS_RATIO_STABILITY`. */
-function ratioStable(history: readonly number[], ratio: number): boolean {
-	const n = history.length;
-	if (n < 6) return false;
-	let previous = ratio;
-	for (let k = 2; k <= 4; k += 1) {
-		const r = history[n - k]! / history[n - k - 1]!;
-		if (!(Math.abs(previous - r) < MS_RATIO_STABILITY * ratio)) return false;
-		previous = r;
-	}
-	return true;
-}
-
 /** Cosine-weighted upward hemisphere of the current radiance at the ground row: [band][cosine]. */
 function groundIrradiance(grid: MsGrid, block: Block, out: Float64Array): void {
 	const o = grid.options;
@@ -246,7 +225,7 @@ function groundIrradiance(grid: MsGrid, block: Block, out: Float64Array): void {
 		}
 }
 
-function directGround(
+export function directGround(
 	medium: SpectralMedium,
 	columns: ColumnTable,
 	grid: MsGrid,
@@ -296,21 +275,10 @@ export function solveMsBands(
 		ground: new Float64Array(nb * go.cosineCount),
 	};
 	const moments = new Float64Array(nb * cells * T);
-	const total = new Float64Array(nb * cells * T);
 	const irradiance = new Float64Array(nb * go.cosineCount);
-	const groundTotal = new Float64Array(nb * go.cosineCount);
-	const norms: number[][] = bands.map(() => []);
-	const done = new Array<boolean>(nb).fill(false);
-	const diagnostics: MsBandDiagnostics[] = bands.map((band) => ({
-		band,
-		orders: 0,
-		stop: 'limit',
-		ratio: 0,
-		tail: 0,
-		remainder: 0,
-	}));
+	const sum = createOrderSum(grid, bands, o);
 	directGround(medium, columns, grid, bands, block.ground);
-	for (let order = 1; order <= o.maxOrders && done.some((d) => !d); order += 1) {
+	for (let order = 1; order <= o.maxOrders && !sum.done(); order += 1) {
 		if (order === 1 && o.firstOrder === 'long') {
 			const paths = buildMsPaths(medium, grid, o);
 			const weights = bands.map((band) => msPathWeights(medium, paths, band));
@@ -335,50 +303,7 @@ export function solveMsBands(
 		o.observeRadiance?.(order, block.radiance);
 		projectMoments(grid, nb, block.radiance, moments);
 		groundIrradiance(grid, block, irradiance);
-		for (let b = 0; b < nb; b += 1) {
-			if (done[b]) continue;
-			let norm = 0;
-			let sum = 0;
-			for (let cell = 0; cell < cells; cell += 1) {
-				const at = (b * cells + cell) * T;
-				norm += moments[at]!;
-				for (let t = 0; t < T; t += 1) total[at + t] += moments[at + t]!;
-				sum += total[at]!;
-			}
-			for (let j = 0; j < go.cosineCount; j += 1)
-				groundTotal[b * go.cosineCount + j] += irradiance[b * go.cosineCount + j]!;
-			const history = norms[b]!;
-			history.push(norm);
-			o.observe?.(order, bands[b]!, norm);
-			const n = history.length;
-			const ratio = n >= 2 && history[n - 2]! > 0 ? Math.min(0.999, norm / history[n - 2]!) : 0;
-			const remainder = sum > 0 ? (norm * ratio) / (1 - ratio) / sum : 0;
-			const stable = ratioStable(history, ratio);
-			const converged = norm === 0 || (n >= 3 && remainder < o.tolerance);
-			const accelerated = o.accelerate && stable;
-			if (converged || accelerated || order === o.maxOrders) {
-				let tail = 0;
-				if ((accelerated || order === o.maxOrders) && o.accelerate && ratio > 0 && !converged) {
-					const factor = ratio / (1 - ratio);
-					for (let cell = 0; cell < cells; cell += 1) {
-						const at = (b * cells + cell) * T;
-						for (let t = 0; t < T; t += 1) total[at + t] += moments[at + t]! * factor;
-					}
-					for (let j = 0; j < go.cosineCount; j += 1)
-						groundTotal[b * go.cosineCount + j] += irradiance[b * go.cosineCount + j]! * factor;
-					tail = sum > 0 ? (norm * factor) / sum : 0;
-				}
-				done[b] = true;
-				diagnostics[b] = {
-					band: bands[b]!,
-					orders: order,
-					stop: converged ? 'converged' : accelerated ? 'accelerated' : 'limit',
-					ratio,
-					tail,
-					remainder,
-				};
-			}
-		}
+		sum.add(order, moments, irradiance);
 		// Next order's sources from this order's radiance (all bands; finished ones are unused).
 		synthesizeFields(
 			grid,
@@ -394,13 +319,5 @@ export function solveMsBands(
 				block.ground[b * go.cosineCount + j] = albedo * irradiance[b * go.cosineCount + j]!;
 		}
 	}
-	return {
-		grid,
-		bands,
-		moments: Float32Array.from(total),
-		groundIrradiance: groundTotal,
-		diagnostics,
-	};
+	return { grid, ...sum.solution() };
 }
-
-export type { Corners as MsCorners };

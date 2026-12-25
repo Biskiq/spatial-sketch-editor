@@ -24,7 +24,7 @@ import { createSpectralMedium, type EarthRecipe, type SpectralMedium } from './m
 import {
 	buildRecipeTables,
 	recipeTransport,
-	withDirectional,
+	directionalRecipeTables,
 	type RecipeTableOptions,
 	type RecipeTables,
 	type RecipeTransport,
@@ -158,19 +158,23 @@ export function prepareWorldDirectional(recipe: EarthRecipe): MsTable {
 
 /**
  * Recipe tables for one recipe and quality, cached; columns reuse by geometry.
- * The directional table is attached when one is resident for the recipe.
+ * A resident directional table replaces the preview's.
  */
 export function worldRecipeTables(
 	recipe: EarthRecipe,
 	quality: WorldAtmosphereQuality,
 ): RecipeTables {
-	const preview = previewRecipeTables(recipe, quality);
-	const directional = directionalCache.get(preview.medium.recipeKey);
-	return directional === undefined ? preview : withDirectional(preview, directional);
+	const medium = createSpectralMedium(recipe, worldBasis());
+	const directional = directionalCache.get(medium.recipeKey);
+	return directional === undefined
+		? previewRecipeTables(medium, quality)
+		: directionalRecipeTables(medium, columnsFor(medium), directional);
 }
 
-function previewRecipeTables(recipe: EarthRecipe, quality: WorldAtmosphereQuality): RecipeTables {
-	const medium = createSpectralMedium(recipe, worldBasis());
+function previewRecipeTables(
+	medium: SpectralMedium,
+	quality: WorldAtmosphereQuality,
+): RecipeTables {
 	const key = `${quality}|${medium.recipeKey}`;
 	const cached = recipeCache.get(key);
 	if (cached !== undefined) {

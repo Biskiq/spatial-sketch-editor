@@ -8,7 +8,6 @@
  * Everything here is optional: without storage or network a table is solved.
  */
 
-import { geographicSkyFrom } from '@portfolio/project-model/units';
 import { worldBasis } from './atmosphere/spectral/world';
 import { createSpectralMedium, type SpectralMedium } from './atmosphere/spectral/medium';
 import type { MsBandSolution } from './atmosphere/spectral/ms-chords';
@@ -17,20 +16,13 @@ import {
 	decodeDirectionalTable,
 	encodeDirectionalTable,
 } from './atmosphere/spectral/ms-table-file';
-import { DEFAULT_SKY_SITE, earthRecipeOf } from './geographic-environment';
+import { defaultSkyRecipe } from './geographic-environment';
 import shippedUrl from './atmosphere/spectral/default-directional.bin?url';
 
 export const KEPT_TABLES = 12;
 const STORE = 'biskiq-directional-tables';
 /** A picture never waits longer than this for a table that may not come. */
 const FIND_TIMEOUT_MS = 2_000;
-
-/** The recipe of a Sky that nobody has edited yet: the shipped table is for this one. */
-export function defaultSkyRecipe() {
-	return earthRecipeOf(
-		geographicSkyFrom({ site: DEFAULT_SKY_SITE, instant: { utcSeconds: 0, offsetMinutes: 0 } }),
-	);
-}
 
 type Storage = Pick<CacheStorage, 'open'>;
 

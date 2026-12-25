@@ -28,6 +28,7 @@ import {
 	storeRoot,
 	writeJsonAtomic,
 } from '../../../../../../tools/qualification/qei.mjs';
+import { generatorOf } from '../generator.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const editor = resolve(here, '../../../..');
@@ -43,33 +44,6 @@ const node = (script, ...args) =>
 		const at = stderr.search(/^\w*Error/m);
 		throw new Error(`${script}: ${stderr.slice(Math.max(0, at), at + 1500)}`);
 	});
-
-/** Everything the reference is built from, by content: its modules, the engine and the packages. */
-async function generatorOf(entry) {
-	const esbuild = createRequire(req.resolve('vite'))('esbuild');
-	const { metafile } = await esbuild.build({
-		entryPoints: [join(here, entry)],
-		absWorkingDir: repo,
-		bundle: true,
-		write: false,
-		metafile: true,
-		platform: 'node',
-		format: 'esm',
-		alias: { $lib: join(editor, 'src/lib') },
-		loader: { '.wasm': 'file' },
-		outdir: tmpdir(),
-		logLevel: 'error',
-	});
-	const files = Object.keys(metafile.inputs)
-		.filter((file) => !file.includes('node_modules/'))
-		.sort();
-	return {
-		files: Object.fromEntries(files.map((file) => [file, sha256(readFileSync(join(repo, file)))])),
-		packages: sha256(readFileSync(join(repo, 'package-lock.json'))),
-		node: process.version,
-		arch: process.arch,
-	};
-}
 
 /** Two-sided 95 % for eight pictures, for four, and for two times sixteen solves. */
 const T7 = 2.365;
@@ -210,7 +184,7 @@ try {
 	const sampling = /export const SAMPLING = (\{[\s\S]*?\n\}) as const;/.exec(
 		readFileSync(join(here, 'trace.ts'), 'utf8'),
 	)[1];
-	const generator = await generatorOf('reference.ts');
+	const generator = await generatorOf(join(here, 'reference.ts'));
 	const gpuFiles = Object.keys(generator.files).filter((file) => file.includes('/gpu-view/'));
 	if (gpuFiles.length) throw new Error(`The reference depends on the GPU view: ${gpuFiles.join(' ')}`);
 	const PARTS = 4;

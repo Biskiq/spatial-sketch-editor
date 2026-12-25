@@ -21,9 +21,9 @@ import {
 	encodeDirectionalTable,
 } from '$lib/render/atmosphere/spectral/ms-table-file';
 import { worldBasis } from '$lib/render/atmosphere/spectral/world';
+import { defaultSkyRecipe } from '$lib/render/geographic-environment';
 import {
 	createDirectionalTables,
-	defaultSkyRecipe,
 	KEPT_TABLES,
 } from '$lib/render/directional-tables';
 
