@@ -3,7 +3,8 @@
 WS6 landed on 2026-12-22 ([PR #637](https://github.com/Biskiq/spatial-sketch-editor/pull/637)).
 WS8 ([PR #638](https://github.com/Biskiq/spatial-sketch-editor/pull/638)) now ports the spectral and
 directional work onto that kernel, runs three transferred witnesses and moves the view to the GPU. WS9 and
-WS10 [carry the rest of the compute architecture](./g4-stage-6b.md#63-ws9-and-ws10-before-ws7). WS7 then
+WS10 [carry the rest of the compute architecture](./g4-stage-6b.md#63-ws9-and-ws10-before-ws7); WS9 keeps its
+[evidence](../../qa/g4-stage-6b/ws9-evidence.md) as it lands. WS7 then
 qualifies the merged tree. This page owns the assignments. Thresholds stay in the
 [Stage 6b brief](./g4-stage-6b.md#5-qualification-methodology).
 

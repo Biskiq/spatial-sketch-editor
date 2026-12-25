@@ -143,8 +143,6 @@ describe('E1 directional solver', () => {
 			expect(d.stop).not.toBe('limit');
 			if (d.stop === 'converged') expect(d.remainder).toBeLessThan(2e-4);
 			else expect(d.tail).toBeGreaterThan(0);
-			// Truncated-harmonic ringing; small at this reduced degree, ~0 at L12.
-			expect(d.negativity).toBeGreaterThan(-0.02);
 		}
 		// Shorter wavelengths scatter more, so their higher orders persist longer.
 		expect(solution.diagnostics[0]!.ratio).toBeGreaterThan(solution.diagnostics[1]!.ratio);
@@ -159,6 +157,8 @@ describe('E1 directional solver', () => {
 		const table = assembleDirectionalTable(medium, solved, SMALL);
 		expect(table.key).toBe(directionalTableKey(medium, SMALL));
 		expect(table.recipeKey).toBe(medium.recipeKey);
+		// Truncated-harmonic ringing; small at this reduced degree, ~0 at L12.
+		expect(Math.min(...table.negativity)).toBeGreaterThan(-0.02);
 		const source = new Float64Array(12);
 		const r = medium.groundRadius + 1_000;
 		sampleMsSource(table, r, 0.2, 0.5, 0.3, 0.9, 0.4, new MsLookup(), source);
