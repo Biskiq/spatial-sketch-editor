@@ -177,6 +177,12 @@ export class PortalGuide {
 		stats.canonicalCharacters = table.canonicalCharacters;
 	}
 
+	/** What another worker needs to make this guide; `null` when it also samples the sky. */
+	plain() {
+		if (this.#sampler) return null;
+		return { table: this.table, shares: { portal: this.#portal, sky: 0 } };
+	}
+
 	#same(a: Vec3, b: Vec3) {
 		return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 	}

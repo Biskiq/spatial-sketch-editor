@@ -6,6 +6,7 @@
  * the optical capacity before it is made and is the first thing to go when anything else needs the
  * room; without room there are fewer helpers, or none, and the work only takes longer.
  */
+import type { RowBlock } from '../diffuse/row-blocks';
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
 import type { PatchHelper, PatchPaths, PatchReadings, SolvedCaustic } from '../g4/caustic-closure';
@@ -467,9 +468,12 @@ export function createTileHelpers(options: {
 		beginPoints(scene: OpticalScene): PointHelp {
 			const world = { scene, closure: null, caustic: null, solved: null };
 			let task = start('tile', count, world, null);
+			let opened: PointOccurrences | null = null;
 			let ended = false;
 			return {
 				open(patches) {
+					if (patches === opened) return;
+					opened = patches;
 					const holding = task;
 					void holding.prepared.then(() => {
 						if (ended) return;
@@ -484,6 +488,8 @@ export function createTileHelpers(options: {
 						},
 						cast: (request) =>
 							ask<PointBlock>(helper, (id) => ({ kind: 'point-block', id, request })),
+						exchange: (request) =>
+							ask<RowBlock>(helper, (id) => ({ kind: 'row-block', id, request })),
 					})),
 				end() {
 					ended = true;

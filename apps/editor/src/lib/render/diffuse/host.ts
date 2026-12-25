@@ -162,7 +162,7 @@ export function ordinaryBaselineResult(result: DiffusePublication): DiffuseResul
 
 export function createDiffuseHost(
 	scene: OpticalScene,
-	/** Get helpers ready for the display rays of an update. */
+	/** Get helpers ready for the rays of an update. */
 	help?: () => PointHelp,
 ) {
 	let engine: DiffuseEngine | null = null;
@@ -350,7 +350,8 @@ export function createDiffuseHost(
 						const entry = material?.drawableId ? byDrawable.get(material.drawableId) : undefined;
 						if (material && entry) reflectance.set(material.id, entry);
 					}
-				helping = job.display ? (help?.() ?? null) : null;
+				// A solve with caustic light has its helpers already.
+				helping = job.display || !(same || job.caustic) ? (help?.() ?? null) : null;
 				const result = await activeEngine.update(scene, {
 					...(helping ? { help: helping } : {}),
 					// Patch arrays are only at hand in a solve.

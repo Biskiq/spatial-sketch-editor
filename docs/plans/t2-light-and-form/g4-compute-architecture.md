@@ -39,8 +39,9 @@ D1 keeps the ordinary diffuse solve with its stored rays. It is not replaced.
 7. **I1 schedules and I2 governs memory.** No second scheduler, cache or evidence mechanism.
 8. **Sums that must not depend on order are whole numbers.** Range and the rounding of each deposit need
    bounds before they are used.
-9. **The M2 with 16 GB is the floor, not the ceiling.** It keeps 1 GiB CPU, 256 MiB GPU and 1.25 GiB together.
-   A machine with measured headroom may exceed them. Advertised buffer limits are no evidence of headroom.
+9. **The M2 with 16 GB is the floor, not the ceiling.** It starts from 1 GiB CPU, 256 MiB GPU and 1.25 GiB
+   together. These are where budgets begin, not hard limits (owner, 2026-12-25): with measured headroom any machine,
+   the M2 included, may use more where that buys speed, and gives it back under pressure. Advertised buffer limits are no evidence of headroom.
    Until E2 the app gives every machine at most these numbers (`optics/resource-policy.ts`).
 10. **The CPU path is the reference and the fallback** until WS7 has passed.
 

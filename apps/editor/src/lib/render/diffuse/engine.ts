@@ -713,6 +713,7 @@ export class DiffuseEngine {
 				guide: exchangeGuide,
 				checkpoint,
 				shared: sharedExchange,
+				help: request.help ?? null,
 			});
 			rows = phase.rows;
 			exchangeChanged = phase.exchangeChanged;

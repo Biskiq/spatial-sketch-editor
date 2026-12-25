@@ -8,6 +8,7 @@ import type { OpticalScene } from '../optics/scene';
 import { directionSet, type DirectionSet } from './directions';
 import { castPoint, type PointRays } from './display-rays';
 import type { CastWork, PatchSet } from './exchange';
+import type { RowBlock, RowRequest } from './row-blocks';
 
 /** Rays of a block, about 20 ms of work, and between two looks at the clock. */
 const BLOCK_RAYS = 4096;
@@ -39,9 +40,10 @@ export type PointBlock = {
 export type PointHelper = {
 	readonly room: number;
 	cast(request: PointRequest): Promise<PointBlock | null>;
+	exchange(request: RowRequest): Promise<RowBlock | null>;
 };
 
-/** Helpers for the display rays of one update. */
+/** Helpers for the rays of one update, between patches and for its display. */
 export type PointHelp = {
 	/** Send them the patches too; until then they only hold the scene. */
 	open(occurrences: PointOccurrences): void;
