@@ -1036,6 +1036,8 @@ differs by 1.8 %, so its limit of 5 % fails about once in 200 runs. The names ar
 
 ## 43. An edit that leaves most of the light alone · `7bece0662` and the commit after it, 25 December
 
+> **Corrected in section 52:** a design no longer serves another World. It changed the finished light, not only its noise.
+
 **Changed.** An edit used to rename every cell, plan everything anew and draw new random numbers. Now cells keep their names, and an edit that
 touches neither a light nor anything that throws light keeps the design: how many paths each light gets, where they aim, which cells are split.
 
@@ -1128,6 +1130,8 @@ light changed are smoothed again. (3) The bench can build a World of several gal
 
 ## 46. What an edit of light does not change · `3be8c5e4d` and the commit after it, 25 December
 
+> **Corrected in section 52:** times of moves are those of designs kept too freely.
+
 **Changed.** (1) A block of paths that no edit touched is taken whole, and reading light skips the covariance that nobody reads. (2) Light that is only rescaled is
 shown once, not at every milestone. (3) The cells, and the areas that cells share with patches, are kept while neither changes. (4) A design serves other strengths of
 its lights, and two designs are kept. (5) A GPU helper plans the design after any edit that needs a new one, not only in a fresh World.
@@ -1155,6 +1159,8 @@ Four galleries: a move takes 36.2 s, before 40.9.
 - The targets are 2–3 s for a lamp and 5 s for the sky. Of the lamp's 4.7 s, light exchanged between surfaces takes 0.8, its display 1.6 and the last picture 0.8.
 
 ## 47. Large Worlds and the 4 GB of JavaScript · 25 December
+
+> **Corrected in section 52:** times and memory at eight galleries have changed.
 
 **Question.** What happens past four galleries, now that budgets grow? The page and its workers share about 4 GB of JavaScript objects on any machine, however
 much memory it has, and the memory ledger does not see them.
@@ -1185,6 +1191,8 @@ and is replaced, because a worker gives its memory back only so. (4) The control
 
 ## 48. A caster out of sight, or missed? · 25 December
 
+> **Corrected in section 52:** no caster is called dark any more.
+
 **Question.** `missing-sampled-strata` was raised for every light and glass, mirror or metal object of which too little was seen. A lamp and a pane in another room raised it for ever.
 
 **Changed.** Production knows how many paths it aimed at each object. If at least 300 did and none carried any light, then with 95 % confidence less than 3 in that number would:
@@ -1201,6 +1209,8 @@ the object is dark for that light, and the report says below which share. All ot
 - **Peaks do not meet their goals.** 42 of 63 peaks in the gallery miss them. This changes no path and no light; it only names what is missing.
 
 ## 49. What to keep when there is no room, and what losing it costs · 25 December
+
+> **Corrected in section 52:** with correct designs an edit without caches takes 30–34 s.
 
 **Changed.** (1) A cache that finds no room may now take the place of caches that save less time for their bytes. If those are not enough it is refused, and nothing goes. Before, it was always
 refused, however little the others were worth. (2) When the GPU leaves paths to the workers, the report says why (`gpu-paths-refused:…`). Before, it was only slower.
@@ -1224,6 +1234,8 @@ refused, however little the others were worth. (2) When the GPU leaves paths to 
 
 ## 50. What more paths buy · 25 December
 
+> **Corrected in section 52:** seeds were shared, so the errors in the table and "halves with each doubling" do not hold.
+
 **Question.** Which quality levels are worth having? Cells stay at 12.5 cm, since finer ones do not fit the cell limit. One gallery, 16 GB M2, one run each.
 
 | Paths for each light and replicate | Cold | Move | Peak JavaScript | Worst error of a peak | Peaks missing their goal | Picture against four times the paths |
@@ -1240,6 +1252,8 @@ refused, however little the others were worth. (2) When the GPU leaves paths to 
 
 ## 51. Moving a glass, and undoing it · 25 December
 
+> **Corrected in section 52:** a design now belongs to one World, and an edit has a first look again.
+
 **Found.** A moved glass orb took 29.6 s, and undoing that 33.5 s, although the design from before was still kept. Its key named the material of the glass by an id that is
 new each time the object is built. **Changed:** a material is named by the place where it is used. The undo now takes 23.8 s and ends in the same light as the undo of a bench.
 
@@ -1247,8 +1261,46 @@ new each time the object is built. **Changed:** a material is named by the place
 - **No first look where a design is kept.** A new look at caustics after 6 s instead of 17 s would delay the finished light from 17.8 s to 26–28 s, because its display takes the scene thread. The comment in the code said that
   both come at about the same time. That was wrong. It is a choice between early and finished, and is left as it was for the owner to judge.
 
+## 52. What an independent review found · `ba45c3fef`, `43a83c321`, `1e6d051cd` and the commits after them, 25 December
+
+**Question.** Someone else read all of it. Six findings blocked the merge, and all six were right.
+
+**Light that was wrong.**
+
+- **A kept design changed the light.** Section 43 said that any design gives the same light on average, so a bad fit costs noise only. That holds for paths, not for cells and accuracy goals.
+  Take away an object that shaded a glass, and the old cells flatten the new caustic. A design now belongs to one World exactly. What carries over is where paths aim, which pilots check.
+- **Random streams were not independent.** The seed of a path was read from the text of a digest, which starts with the length of the name. So the first of its two words said only how long the name was.
+  Reported errors assume independent draws, so the accuracy numbers since path budgets (section 36) rested on it. Both words now come from the digest. Over 36 seeds the scatter is 1.07 ± 0.12 of
+  the reported error, for traced and for gathered light.
+- **A lit glass was called dark.** The rule of section 48 counted traced paths and forgot that much light is gathered instead. It is withdrawn.
+- **The GPU aimed at one box and weighed another.** A tolerance let a launch count as inside a pane it had missed. Invisible in the gallery: totals agreed, and so did CPU and GPU within noise. With panes
+  0.5 mm apart at 1 km from the origin the sun came out 8 % low (13.6 standard errors) and a lamp 17 %. Only the share *entering the panes* shows it.
+
+**Work and memory without an owner.** A cancelled plan freed its memory while its worker went on, and its late end could stop the next plan. Plans, sky tables and failed evictions were not in the ledger, or wrongly.
+A plan now owns its worker, and cancelling ends both. 30 edits at random moments: a solve stops after 4.3 ms, 12.8 ms at p95.
+
+**What correctness costs.** An edit plans again.
+
+| Seconds until finished, 16 GB M2 | Kept too freely | Correct |
+| --- | ---: | ---: |
+| Gallery, move | 18 | 25–31, first look at 7 |
+| Hall, move | 26.4 | 45.8 |
+| 4 galleries, move | 36–41 | 57–60 |
+| 8 galleries, move | 77–78 | 114 |
+
+**And it brought the crash back.** At eight galleries a move ended the page in most runs.
+
+- **Most of the memory was garbage.** The scene worker used 2.4 GB and held 0.7–0.9. Each worker clears up by its own measure and does not know that all share 4 GB.
+- **Accuracy goals were 98 MB of text** at four galleries, copied at each step between threads. As bytes they are not part of the 4 GB. Reserved: 3.9 GB, still too close.
+- **Small arrays cost more than their contents.** Each row of shadow samples was four of them. One buffer now holds a block of rows: 3.8 GB.
+- **One helper instead of two** in a World this large: 2.9 GB, and no slower (142 s cold and 114 s for a move, against 144 and 118).
+
+**Lessons.** An average over all light hides an error at one pane. An error bar is worth what its random numbers are worth. And a cache that is "only a hint" must be shown to be one.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
 - Resampling sky directions (RIS): no gain.
 - One radius three times wider for all light: keeps only 57–72 % of caustic peaks.
+- Keeping a design across edits that throw no light: fast, and wrong once something is uncovered.
+- Calling a caster dark after 300 paths without light: blind to gathered light.

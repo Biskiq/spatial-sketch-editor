@@ -262,20 +262,16 @@ one of them, and neither has a halo. Settled gallery against the unsplit one: 0.
 
 ## WS10 · A design kept across edits
 
-An edit that changes no light and nothing that throws light keeps cell names, the plan and the divided cells. Live, 16 GB M2, one run each:
+**Corrected after the independent review.** A design was once reused after any edit that threw no light of its own. If the edit uncovered a caster, the old cells and accuracy
+goals then changed the finished light. A design now serves only the exact World it was made for: every object, light, option and random stream. Other edits plan anew and take
+over only where paths aim, with pilots that check it. Times are under [Independent review](#independent-review).
 
-| Edit | Gallery | Hall |
-| --- | ---: | ---: |
-| Object moved | 31.4 → 23.6 | 43.3 → 29.5 |
-| Undone | 31.1 → 23.6 | 41.6 → 29.3 |
-
-- `kept-design.test.ts`: the light agrees with that of a fresh design within its error; an undo returns the plan and the light of every source bit
-  for bit; another light, mirror, shading or limit gets a design of its own; the ledger holds its bytes and gets them back.
+- `kept-design.test.ts`: uncovering a caster gives the light of a fresh design; an undo returns the plan and the light of every source bit for bit; other lights, mirrors, shading or
+  limits get a design of their own; the ledger holds its bytes and gets them back.
 - `d1-retention.test.ts`: display points that an edit made stale are the same whoever casts them.
 - `stable-names.test.ts`: cells that an edit does not touch keep their names.
 - GPU and CPU gather the same with seeds by cell name (`ONLY=gather … photons.mjs`, gallery, 0.000 % apart).
-- **Open:** no first look when a design is kept, so light first appears after 23 s (it was 9 s). A design may fit badly once something that
-  shaded a caster is gone.
+- An edit shows a first look again, after about 7 s in the gallery.
 
 ## D1 and D2 · Path notes and exact repair
 
@@ -325,7 +321,7 @@ Live, 16 GB M2. One gallery: cold 34.7 s, move 20.7 s, undo 20.7 s, with the sam
 
 ## Edits of light
 
-Live gallery, 16 GB M2: lamp 4.7–4.9 s (before 8.7–9.0), sky 6.0 s (10.1), hour 22.4 s once and 28.0 s once (36.7), move 17.9 s, move beside a dimmed lamp 18.4 s, undo of
+**Before the corrections of the [review](#independent-review), which made moves slower.** Live gallery, 16 GB M2: lamp 4.7–4.9 s (before 8.7–9.0), sky 6.0 s (10.1), hour 22.4 s once and 28.0 s once (36.7), move 17.9 s, move beside a dimmed lamp 18.4 s, undo of
 hour, move and lamp together 16.0 s. **All miss their targets, and so does cold (33.5 s against 12–25).** Settled lamp and sky pictures are pixel-identical to those before; after six edits, undo and
 move have the accuracy reports of a first undo and move.
 
@@ -337,28 +333,34 @@ move have the accuracy reports of a first undo and move.
 
 ## Large Worlds
 
-Live, 16 GB M2, peak JavaScript of all threads. Eight galleries: cold 140–143 s, move 77–78 s, 3.3 GB used and 3.8 GB reserved of about 4; before, the page crashed. The
-same accuracy report in two runs. Twelve and sixteen galleries are refused with `receiver-leaf-budget-exceeded` and keep their ordinary light. One gallery is unchanged.
+Live, 16 GB M2, current code, seconds until finished; JavaScript memory of all threads at its peak. They share about 4 GB on any machine.
 
-- **Eight galleries is the edge, and one crash away.** Nothing measures JavaScript memory while the engine runs; the cell limit is what stands in for it.
-- The limit of 131,072 cells does not grow with memory. Letting it grow crashed the page at twelve and sixteen galleries.
-- Recipe keys are digests (`g4-forward-*/v2`). Budgeted paths do not change; CPU reference paths take other random numbers. Mean flux over 240 seeds: 1.1 standard errors
-  from the analytic value. Two tests of one draw now use more paths under the same bounds.
-- A cost of an edit that does not depend on the size of the World is **not reached**: a move takes 18 s at one gallery, 36 s at four and 78 s at eight.
+| Galleries | Cold | Move | Undo | Used / reserved |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 33.7–38.7 | 29.4–30.3 | 18.1–19.2 | 1.2 / 1.4 GB |
+| 4 | 76.9 | 56.7 | 35.5 | 2.4 / 2.6 GB |
+| 8 | 142.4 | 114.3 | 58.6 | 2.7 / 2.9 GB |
+
+- **A crash came back and is gone.** With correct designs a move plans anew, and at eight galleries that ended the page in most runs. Three changes: accuracy goals travel as bytes
+  (they were 98 MB of text at four galleries), rows of shadow samples share their storage, and a World this large has one helper (`tile-schedule.test.ts`), which made it no slower.
+- **Still true:** nothing measures JavaScript memory while the engine runs; the limit of 131,072 cells stands in for it. Twelve and sixteen galleries are refused with
+  `receiver-leaf-budget-exceeded` and keep their ordinary light.
+- Recipe keys are digests (`g4-forward-*/v2`). Mean flux over 240 seeds: 1.1 standard errors from the analytic value. Two tests of one draw use more paths under the same bounds.
+- A cost of an edit that does not depend on the size of the World is **not reached**.
 
 ## D5 · What a light misses
 
-A caster is dark for a light when at least 300 production paths aimed at it and none carried light (`darkBelow`: 3 over their number). Gallery: 12 of 70 pairs dark, 57 seen by too few
-paths. Hall: 30 dark and 66 of 96. The accuracy groups of the gallery are the same as before. **Not reached:** 42 of 63 peaks miss their goals, and both Worlds end as `missing-sampled-strata`.
+**Withdrawn after the independent review:** calling a caster dark after 300 paths without light. Light that is gathered never showed in those paths, so a lit caster could be called dark.
+Gathered light and its spread now count as evidence, and what remains unclear stays unclear. Both Worlds still end as `missing-sampled-strata`, and most peaks miss their goals (E3).
 
-- `terminal-checks.test.ts`: a caster that light reaches only through a pane is not dark, nor is one at which too few paths aimed.
+- `gathered-evidence.test.ts`: a caster lit only by gathered light is not dark, and its spread enters the accuracy report.
 - `adaptive-mesh.test.ts`: production's casters outrank the pilot's.
 - `stale-shadows.test.ts`: skipping whole rows of shadow rays gives the answer of testing each ray.
 
 ## E1 and E2 · Retention and budgets
 
-Live gallery, all caches evicted before each edit: move 28.4 s instead of 17.8, undo 28.2 (16.7), lamp 23.9 (4.8), sky 24.1 (6.0). Finished pictures of move and undo are byte-identical; those of lamp and
-sky differ in 5 % of pixels by at most 2 of 255, with a mean shift under 1e-5.
+Live gallery, all caches evicted before each edit, current code: move 30.4 s, undo 32.9, lamp 32.7, sky 34.0. Pictures and accuracy reports of move and undo are the same as with caches; those of lamp and
+sky differ in about 5 % of pixels by at most 2 of 255.
 
 - `ws5-shared-capacity.test.ts`: a cache displaces those that save less for their bytes, none in use, and none at all when that would not be enough.
 - `forward-blocks.test.ts`: without a GPU the light is the same, and the report says why it was not used.
@@ -366,29 +368,53 @@ sky differ in 5 % of pixels by at most 2 of 255, with a mean shift under 1e-5.
 
 ## E3 · Quality levels
 
-Live gallery, 16 GB M2, one run each, with 8,192 / 16,384 (used) / 32,768 / 65,536 paths for each light and replicate: cold 32.1 / 33.8 / 39.5 / 43.6 s, move 17.3 / 18.1 / 20.5 / 22.7 s, worst standard error of a peak
-1,241 / 620 / 310 / 155. The finished picture at the used count is 0.66 of 255 rms from that at four times the count.
+Live gallery, 16 GB M2, one run each, current code. **The earlier claim that the worst error halves with each doubling is withdrawn**: its seeds were shared.
 
-**Not reached:** no stronger machine has run a higher level, and there is no setting to choose one. Finer cells need the cell limit lifted first.
+| Paths for each light and replicate | Cold | Move | Worst standard error of a peak | Peaks missing their goal |
+| ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 35.6 s | 26.8 s | 3,616 | 30 of 36 |
+| 16,384 (used) | 36.1 s | 31.0 s | 3,438 | 33 of 39 |
+| 32,768 | 39.1 s | 29.4 s | 3,057 | 36 of 42 |
+
+**Not reached:** the goals of the peaks at any level; no stronger machine has run a higher one, and there is no setting to choose one. Finer cells need the cell limit lifted first.
+
+## Independent review
+
+A review of PR 646 found six faults that blocked a merge. All are fixed.
+
+| Finding | Now | Evidence |
+| --- | --- | --- |
+| Kept designs changed the finished light | A design serves only its own World; aims alone carry over | `kept-design.test.ts` |
+| Random streams were shared | Both words of a seed come from its digest; one held only the length of the name | `path-budgets.test.ts`; 36 independent seeds: scatter over reported error 1.07 ± 0.12, traced and gathered alike |
+| A lit caster was called dark | Gathered light is evidence; the class is gone | `gathered-evidence.test.ts` |
+| A cancelled plan could end a newer one | A plan owns its helper, which leaves with it; memory is freed only then | `tile-schedule.test.ts`; 30 live cancellations |
+| Memory was used before it was reserved | Plans and the sky solver reserve first; failed evictions do not count; photon blocks are released | `ws5-shared-capacity.test.ts`, `geographic-sky-gpu-table.test.ts` |
+| The GPU's launch density did not match its samples | No tolerance at panes, positions relative to the pane | below |
+
+Two that did not block: a light evicted between plan and solve is traced along the same paths, and a better quality level no longer finds the design of a lower one (`kept-design.test.ts`).
+
+- **Density** (`ONLY=launch … photons.mjs`): panes of 2 mm, 0.5 mm apart, 1 km from the origin, 131,072 paths. Share of the sun that enters: exact 9.277e-4, GPU 9.241e-4 (0.6 standard errors). The old rule gave 8.515e-4,
+  13.6 standard errors low, and 17 % too little for a lamp.
+- **Cancellation**, 30 edits at random moments in one gallery: a solve ended after 4.3 ms (median), 12.8 ms (p95), 24.3 ms (longest). Target: p95 50 ms.
+- **Price of correct designs:** a move takes 25–31 s instead of 18, in the Hall 45.8 s instead of 26.4.
+- **Not covered by a test:** the scene host calling off a plan in a helper. It was only run live.
 
 ## Closing checks
 
-- **Paths on the GPU** (`gpu-photons/photons.mjs`, new plans): all 33 checks pass. Replays differ in no root, repaired blocks in none, gathered light in no cell.
-- **View** (`gpu-parity/parity.mjs`): all pass.
-- **Journeys**, 16 GB M2: camera 0.7 s, glass moved 30.4 s, its undo 23.8 s, hour 24.3 s, another source 26.7 s. The Hall: cold 50.8 s, move 26.4 s, undo 25.4 s.
-- **Frames** during all journeys of the gallery: p95 16.8 ms, p99 16.8 ms, longest 667 ms (cold) and 133–250 ms (edits).
-- **Units of work: the hard limit of 32 ms is broken.** In one cold solve and a move the scene worker had 13 tasks above it, the longest 69 ms, and 237 above the soft 16 ms. Helpers had more, up to 54 ms apart from their start.
-  Cancellation was not timed. From the lengths of these tasks a random stop would wait over 50 ms in about 0.1 % of cases.
-- **Suites:** fast lane 9,360, heavy lane 125, architecture 298, stage 5c 8 and slicing 12 alone, `npm run check`, docs and the production build. Mounted witnesses and the 200-update calibration are left to WS7.
-- `kept-design.test.ts`: an object whose materials were built anew finds its design again.
+All on the code of the last commit that changes any.
+
+- **Paths on the GPU** (`gpu-photons/photons.mjs`): all 35 checks pass. **View** (`gpu-parity/parity.mjs`): all 53 pass.
+- **Edits**, one gallery, 16 GB M2: camera 0.7 s, lamp 4.4–5.1, sky 5.8–6.5, hour 26.5, glass moved 29.0.
+- **Frames** during all of them: p95 16.8 ms, p99 16.8 ms, longest 667 ms (cold) and 233–283 ms (edits).
+- **Units of work: the hard limit of 32 ms is broken.** Each main worker had 28–39 tasks above it after start-up in a cold solve, a move and an undo; one had 81, up to 192 ms. New helpers take up to 510 ms to start.
+- **Suites:** fast lane 9,372, heavy lane 125, architecture 298, stage 5c 8 and slicing 12 alone, `npm run check`, docs and the production build. Mounted witnesses and the 200-update calibration are left to WS7.
 
 ## Candidates for consolidation before WS7
 
 - `gpu-view/device.ts` serves the sky as well as the view and belongs in a shared place.
-- Cells, objectives and identity keys are JavaScript objects. In typed arrays they would lie outside the 4 GB that stops Worlds past eight galleries.
+- Cells, objectives and identity keys are JavaScript objects. In typed arrays they would lie outside the 4 GB that stops Worlds past eight galleries. Most of a worker's peak is garbage from them, not data in use.
 - Receiver mesh, support and reconstruction are rebuilt whole after every edit; they are most of what a move costs in a larger World.
 - `buildV1ReceiverGeometry`, the build without pauses, serves only tests and repeats 250 lines of the other.
 - The preparation pool and the preview now serve only machines without a usable GPU.
-- The sky solver's 30–40 MB on the GPU, held for a second or less, are outside the I2 ledger.
 - The view and the photons each keep the World's geometry on the GPU, 0.3 MB for the gallery.
 - `ws6-caustic-continuation.ts` (3,700 lines) and `launch-guide.ts` (2,800) each hold several responsibilities.
