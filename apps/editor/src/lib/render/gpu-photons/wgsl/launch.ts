@@ -78,7 +78,6 @@ fn boxDensity(row: u32, far: bool, x: vec3f, d: vec3f, base: f32) -> f32 {
 	var weights = facesOf(lo, hi, far, toward);
 	let total = totalOf(weights);
 	if (!(total > 0.)) { return base; }
-	let tolerance = 1e-6 * max(vec3f(1.), max(abs(lo), abs(hi)));
 	for (var f = 0u; f < 6u; f++) {
 		if (!(weights[f] > 0.)) { continue; }
 		let axis = f >> 1u;
@@ -88,12 +87,14 @@ fn boxDensity(row: u32, far: bool, x: vec3f, d: vec3f, base: f32) -> f32 {
 		if (!(c > 0.)) { continue; }
 		let t = (select(lo[axis], hi[axis], (f & 1u) == 1u) - x[axis]) / d[axis];
 		if (!far && !(t > 0.)) { continue; }
-		let at = x + t * d;
-		if (at[i] < lo[i] - tolerance[i] || at[i] > hi[i] + tolerance[i]) { continue; }
-		if (at[j] < lo[j] - tolerance[j] || at[j] > hi[j] + tolerance[j]) { continue; }
+		// Along the face and as a share of it, so that no part of it is as coarse as the World's own
+		// coordinates. A point is drawn on the face and never beyond, so nothing beyond has a density.
 		let a = hi[i] - lo[i];
 		let b = hi[j] - lo[j];
-		let bin = 8u * u32(clamp(floor(8. * (at[i] - lo[i]) / a), 0., 7.)) + u32(clamp(floor(8. * (at[j] - lo[j]) / b), 0., 7.));
+		let u = ((x[i] - lo[i]) + t * d[i]) / a;
+		let v = ((x[j] - lo[j]) + t * d[j]) / b;
+		if (!(u >= 0. && u <= 1. && v >= 0. && v <= 1.)) { continue; }
+		let bin = 8u * min(7u, u32(8. * u)) + min(7u, u32(8. * v));
 		let density = weights[f] / total * binGain(bitcast<u32>(r1.w), f, bin) / (a * b * c);
 		return select(density * t * t, density, far);
 	}

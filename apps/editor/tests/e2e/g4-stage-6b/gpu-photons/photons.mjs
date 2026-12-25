@@ -43,7 +43,7 @@ const GATHER = { apart: 0.02, shown: 1e-4 };
 const keep = process.env.KEEP;
 const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
 mkdirSync(folder, { recursive: true });
-const names = (process.env.WORLDS ?? 'samples,gallery').split(',');
+const names = (process.env.WORLDS ?? 'samples,gallery,far').split(',');
 let failed = false;
 try {
 	const started = performance.now();
@@ -96,7 +96,15 @@ try {
 			failed ||= !result.kinds;
 			console.log(JSON.stringify({ name, gpuMs: Math.round(result.gpuMs), cpuMs: Math.round(result.cpuMs), cells: result.cells, ...result.status }));
 		}
-		for (const name of process.env.ONLY && process.env.ONLY !== 'replay' ? [] : names) {
+		for (const name of process.env.ONLY && process.env.ONLY !== 'launch' ? [] : names.filter((name) => name === 'far'))
+			for (const { sourceId, kind, exact, roots, gpu, cpu } of await page.evaluate((world) => window.launched(world), name)) {
+				const off = (a, share, error = 0) => (a.share - share) / Math.hypot(a.error, error);
+				const errors = [off(gpu, cpu.share, cpu.error), ...(exact === null ? [] : [off(gpu, exact), off(cpu, exact)])];
+				const pass = gpu.share > 0 && gpu.error < 0.03 * gpu.share && errors.every((error) => Math.abs(error) <= 4);
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} into the panes, ${kind} ${sourceId.slice(-24)}  roots ${roots}  share GPU ${gpu.share.toExponential(3)} ± ${gpu.error.toExponential(1)}, CPU ${cpu.share.toExponential(3)}, exact ${exact?.toExponential(3) ?? '-'}  off by ${errors.map((e) => e.toFixed(1)).join(', ')} s.e.`);
+			}
+		for (const name of process.env.ONLY && process.env.ONLY !== 'replay' ? [] : names.filter((name) => name !== 'far')) {
 			// Repair takes away single paths: these have no limit but nothing.
 			const result = await page.evaluate(([world, blocks]) => window.replayed(world, blocks), [name, Number(process.env.BLOCKS ?? 64)]);
 			for (const [how, { roots, differ, named, changed, missed, examples }] of Object.entries(result)) {
@@ -117,7 +125,7 @@ try {
 			// A repair that repairs nothing would be exact too.
 			failed ||= !kept;
 		}
-		for (const name of process.env.ONLY ? [] : names) {
+		for (const name of process.env.ONLY ? [] : names.filter((name) => name !== 'far')) {
 			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [
 				name,
 				Number(process.env.BLOCKS ?? 64),

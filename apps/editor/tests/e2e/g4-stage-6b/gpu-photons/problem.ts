@@ -20,6 +20,7 @@ import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-
 import { lambert } from '../../../lib/render/diffuse/fixtures';
 import { buildExhibitionFull } from '../../../lib/render/g4/ws5-inventory/fixtures';
 import { encode } from '../gpu-parity/codec';
+import { PANES } from './panes';
 import { gallerySources, matteRows } from '../gpu-parity/gallery-sources';
 
 type Planned = { readonly update: Update; readonly setup: ForwardTracerSetup };
@@ -49,6 +50,52 @@ async function gallery(): Promise<World> {
 	const solved = await host.run(1, epoch(), { ...d1Job(), reflectance, sources });
 	if (solved.status !== 'published') throw new Error(`${solved.status}: ${solved.reason}`);
 	const budget = { replicates: 8, rootsPerReplicate: 8192, cellSizeM: 0.25, pathBudgets: true };
+	return { scene, host, epoch, update, job: { revision: 'r', sources, reflectance, options, shading, budget } };
+}
+
+async function far(): Promise<World> {
+	const [x, y, z] = PANES.at;
+	const plain: SurfaceShading = { rho: [0, 0, 0], f0: [0, 0, 0], roughness: 1, metalness: 0, emission: [0, 0, 0], labels: [] };
+	const floor = new Mesh(new PlaneGeometry(2, 2), lambert(0.5, DoubleSide));
+	floor.rotation.x = -Math.PI / 2;
+	floor.position.set(x, y, z);
+	const glass = createOpticalSolidMaterial({ transmittance: [1, 1, 1], distance: 1, refraction: { kind: 'constant', ior: 1.5 }, roughness: 0 });
+	const panes = Array.from({ length: PANES.count }, (_, i) => {
+		const pane = new Mesh(new BoxGeometry(PANES.thick, PANES.size, PANES.size), glass);
+		pane.position.set(x + (i - (PANES.count - 1) / 2) * PANES.pitch, y + 0.5, z);
+		return pane;
+	});
+	const roots = [floor, ...panes];
+	for (const [i, root] of roots.entries()) {
+		registerOpticalEntity(root, `far:${i}`);
+		root.updateMatrixWorld(true);
+	}
+	const sources: DiffuseSources = {
+		sky: null,
+		lights: [
+			// Down onto the edges of the panes, which is where a wrong border weighs the most.
+			{ kind: 'distant', key: 'sun', direction: [0.02, Math.sqrt(1 - 0.0004), 0], irradiance: [10, 9, 8] },
+			{ kind: 'point', key: 'bulb', position: [x + 0.01, y + 1.5, z], intensity: [5, 5, 5], range: 9 },
+		],
+		key: 'far',
+	};
+	const { update } = await createOpticalCapture()(roots, { project: 'far', source: 1, assets: 0, acceptance: 1 }, null);
+	const scene = new OpticalScene();
+	const installed = scene.install(update);
+	if (installed.status !== 'installed') throw new Error(installed.reason);
+	const host = createDiffuseHost(scene);
+	host.installed([...installed.bounds]);
+	const idOf = (mesh: Mesh) => (mesh.material as { uuid: string }).uuid;
+	const shading: [string, SurfaceShading][] = [
+		[idOf(floor), { ...plain, rho: [0.5, 0.5, 0.5] }],
+		[idOf(panes[0]!), plain],
+	];
+	const reflectance: DiffuseJob['reflectance'] = shading.map(([id, { rho }]) => [id, { rho: [...rho] }]);
+	const options = { portals: 'auto', portalShare: 0.5, skyShare: 0 } as const;
+	const epoch = () => scene.epoch()!;
+	const solved = await host.run(1, epoch(), { options, reflectance, sources, receivers: [], gatherRays: 0 });
+	if (solved.status !== 'published') throw new Error(`${solved.status}: ${solved.reason}`);
+	const budget = { replicates: 8, rootsPerReplicate: 16384, cellSizeM: 0.25, pathBudgets: true };
 	return { scene, host, epoch, update, job: { revision: 'r', sources, reflectance, options, shading, budget } };
 }
 
@@ -184,6 +231,7 @@ async function plan({ scene, host, epoch, update, job }: World): Promise<Planned
 const [first, ...edits] = await (async () => {
 	const states: (Planned & { name: string })[] = [];
 	if (name === 'gallery') return [{ name, ...(await plan(await gallery())) }];
+	if (name === 'far') return [{ name, ...(await plan(await far())) }];
 	for await (const world of samples()) states.push({ name: world.name, ...(await plan(world)) });
 	return states;
 })();

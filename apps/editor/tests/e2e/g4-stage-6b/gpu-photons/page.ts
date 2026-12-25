@@ -5,6 +5,7 @@ import type { ForwardBlock, ForwardBlockTracer } from '$lib/render/g4/forward-bl
 import { traceForwardRoot, type ForwardRootTraceResult } from '$lib/render/g4/forward-transport';
 import type { OrderedRootRange } from '$lib/render/g4/measure-types';
 import { openForwardTracer } from '$lib/render/g4/ws6-caustic-continuation';
+import { PATH_CYCLE } from '$lib/render/g4/path-budgets';
 import { spectralBundlePower } from '$lib/render/g4/wavelength-lanes';
 import { createGpuPhotonTracer } from '$lib/render/gpu-photons/photon-tracer';
 import { GATHER_BATCHES, openGatherBlocks, type GatherBlock, type GatherCells, type GatherRequest, type GatherSetup } from '$lib/render/g4/gather-block';
@@ -17,6 +18,7 @@ import { packScene } from '$lib/render/gpu-view/scene-pack';
 import { type Box3, Matrix4, Vector3 } from 'three';
 import { noteGridOf } from '$lib/render/gpu-photons/photon-pack';
 import { decode } from '../gpu-parity/codec';
+import { PANES } from './panes';
 import type { PhotonProblem } from './problem';
 
 const BLOCK = 256;
@@ -170,7 +172,14 @@ async function gathered(name: string, most: number) {
 		sum.samples += own.cells.length;
 		for (let cell = 0; cell < request.to - request.from; cell++) {
 			const area = setup.cells.frames[4 * (request.from + cell) + 3]!;
-			const light = (block: GatherBlock) => [0, 1, 2].reduce((total, c) => total + block.sums[3 * cell + c]!, 0) * area;
+			// Of each batch, each cell, three values.
+			const row = 3 * (request.to - request.from);
+			const light = (block: GatherBlock) => {
+				let total = 0;
+				for (let from = 0; from < block.sums.length; from += row)
+					for (let c = 0; c < 3; c++) total += block.sums[from + 3 * cell + c]!;
+				return total * area;
+			};
 			const [a, b] = [light(own), light(mine)];
 			sum.cells++;
 			sum.cpu += a;
@@ -210,7 +219,7 @@ async function recordsOf(world: Awaited<ReturnType<typeof worldOf>>, ranges: rea
 		let out = 0;
 		tell = () => {
 			const [helper] = session.helpers();
-			if (!helper) return reject(new Error(gpu.status().refused ?? 'no-helper'));
+			if (!helper) return reject(new Error(gpu.status().refused ?? `no-helper: ${JSON.stringify(gpu.status())}`));
 			while (next < ranges.length && out < together && helper.room > 0) {
 				out++;
 				void helper.trace(ranges[next++]!).then(() => {
@@ -224,6 +233,53 @@ async function recordsOf(world: Awaited<ReturnType<typeof worldOf>>, ranges: rea
 	});
 	session.end();
 	return kept;
+}
+
+/**
+ * The share of a light's power that whole cycles of paths send into the stack of panes. However they
+ * are aimed, the sun's is the stack's shadow against the disc that starts them, known without a path.
+ */
+async function launched(name: string) {
+	const world = await worldOf(name);
+	const cycles = 4;
+	const result = [];
+	for (const { sourceId } of world.setup.plan.sources) {
+		const ctx = world.tracer.transportOf(sourceId);
+		const { source, aperture } = ctx;
+		const ranges = Array.from({ length: (8 * cycles * PATH_CYCLE) / BLOCK }, (_, k) => ({
+			sourceId,
+			replicateId: `r${k % 8}`,
+			firstOrdinal: BLOCK * (k >> 3),
+			count: BLOCK,
+		}));
+		const records = await recordsOf(world, ranges, 64);
+		const { count, pitch, thick, size } = PANES;
+		// It leans by more than the gaps between the panes, so none of them is seen.
+		const shadow = (cos: number) => size * (((count - 1) * pitch + thick) * cos + size * Math.sqrt(1 - cos * cos));
+		const exact = source.kind === 'distant' ? shadow(source.cone.direction[1]) / (Math.PI * aperture.radius ** 2) : null;
+		const sides = { gpu: [] as [number, number][], cpu: [] as [number, number][] };
+		for (const range of ranges) {
+			const { roots } = records.get(JSON.stringify(range))!;
+			const floats = new Float32Array(roots.buffer, roots.byteOffset, roots.length);
+			const binding = world.tracer.bindingOf(range);
+			for (let i = 0; i < range.count; i++) {
+				const at = i * ROOT_WORDS;
+				const power = floats[at + ROOT.launch]!;
+				sides.gpu.push([power, roots[at + ROOT.caster] === NO_CASTER ? 0 : power]);
+				const root = traceForwardRoot(ctx, range.replicateId, range.firstOrdinal + i, binding);
+				const own = root.exclusiveBreakdown.launchPower;
+				sides.cpu.push([own, root.firstCasterOccurrencePath === undefined ? 0 : own]);
+			}
+		}
+		const shareOf = (samples: readonly [number, number][]) => {
+			const [all, into] = [0, 1].map((k) => samples.reduce((sum, sample) => sum + sample[k]!, 0)) as [number, number];
+			const share = into / all;
+			const spread = samples.reduce((sum, [a, b]) => sum + (b - share * a) ** 2, 0);
+			return { share, error: Math.sqrt(spread) / all };
+		};
+		result.push({ sourceId, kind: source.kind, exact, roots: sides.gpu.length, gpu: shareOf(sides.gpu), cpu: shareOf(sides.cpu) });
+	}
+	return result;
 }
 
 /** One root as text: every bit of it, with names in place of the numbers a pack gave. */
@@ -404,6 +460,7 @@ async function repaired(name: string) {
 }
 
 Object.assign(window, {
+	launched,
 	repaired,
 	gathered,
 	replayed,
