@@ -66,7 +66,7 @@ the operator, 5.5 s for what single points receive, 1 s for the solve. C2 has to
 
 ## B1 · Areas
 
-**Result.** A World above the cell limit can keep fine cells where glass and metal throw light. Built, and off until C3
+**Result.** A World above the cell limit can keep fine cells where glass and metal throw light. On since C3
 (`cellsByArea`). With it off, and in every World that fits, results are the same bits as before.
 
 - An area is a block of 4 m of a grid fixed in World space, so no edit moves a border.
@@ -89,7 +89,7 @@ Tried: blocks of 8 × 4 × 8 m. They hold too much beside an exhibit to tell nea
 ## B2 · Path budgets
 
 **Result.** Paths can be given out in fixed numbers for each source and glass object. A new pane leaves every path
-that misses it as it was, to the bit. Built, and off until C3 (`pathBudgets`).
+that misses it as it was, to the bit. On since C3 (`pathBudgets`).
 
 - Roots repeat in cycles of 4,096: at least a quarter start anywhere, every object has an even power of two, and what is
   left goes where a pilot finds the most noise for the work. Slots nobody has are idle and cost nothing.
@@ -229,7 +229,35 @@ World and 98,304 of the gallery again, in another order and three blocks at a ti
 1.5 m, every path that changed is named by its note, before and after (7,190 changed in the small World, 25 in the gallery). Moved objects,
 materials, glass and lamps are still to be tested, with repair.
 
-**Still to do in C2.** Reconstruction and the hand-off to D1; the memory peak.
+## C3 · Budgets on in every World
+
+`cellsByArea` and `pathBudgets` are on by default. Live, 16 GB M2, one run each, seconds until the finished light; frames are for the whole edit:
+
+| Edit | Gallery | Hall | Frames, p95 |
+| --- | ---: | ---: | ---: |
+| Cold | 36.3 | 50.6 | 16.8 ms |
+| Camera | 0.85 | 2.2 | 16.8 ms |
+| Lamp | 8.6 | 15.8 | 16.8 ms |
+| Sky, 1.5 times brighter | 43.3, then 9.8 (D3) | 15.8 | 16.8 ms |
+| Hour | 40.1 | 59.0 | 16.8 ms |
+
+- **Targets not met:** cold 12–25, lamp 2–3, sky and hour about 5, camera 0.5–1 in the Hall. A lamp edit traces nothing; it rebuilds
+  the divided receivers and their overlap with D1, and samples what single points receive. An hour edit traces the lamps again although
+  only sun, moon and sky changed.
+- **Memory:** all JavaScript heaps together reserve 1.86 GB at most in the gallery and 1.99 GB in the Hall, 1.47 and 1.63 GB in use. The aim
+  is about 1 GB, and it is not a limit.
+- **Worker tasks:** the hard limit of 32 ms is broken in both Worlds, also after start-up: 300 ms in the scene worker at 13 s of the gallery,
+  40–140 ms now and then. Frames do not show it. Cancellation has not been measured again.
+- **Receivers without crumbs.** A piece of a cell is kept only if it is larger than 16 times its rounding (`receiver-areas.test.ts`).
+  One such piece had cost the Hall 7–8 s.
+- **Not run:** the mounted witnesses. They belong to the integrated run of WS7; the full checks before review are still to do.
+
+## D3 · Sky split at the horizon
+
+`sky` and `sky-ground` are separate sources. `stage-6b-ws1.test.ts`: the halves add up to the whole exactly, a brighter sky is a gain on
+one of them, and neither has a halo. Settled gallery against the unsplit one: 0.15 % more light in all, walls less blotchy, 2 s more when cold.
+**Open:** the accuracy report does not count the noise of gathering.
+
 
 ## Candidates for consolidation before WS7
 

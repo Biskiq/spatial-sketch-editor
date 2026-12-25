@@ -1007,6 +1007,33 @@ tolerance: 65,536 roots in the small World and 98,304 in the gallery.
 - **Not tested yet:** objects that move or change their material, glass, and lamps. The gallery's few changed paths are weak evidence;
   the small World's thousands carry the result.
 
+## 42. A crumb of a cell, a sky in two halves, and a report that looks away · 25 December
+
+**Changed.** Cells and paths are now budgeted by area in every World. Two things had to be right first.
+
+**A crumb of a cell cost the Hall 8 s.** With cells by area, dividing its floor left one piece of a few millionths of a square millimetre, no
+more than rounding makes. That one piece failed the check that lets D1 read the floor quickly, so all of it took the slow route. A
+piece now has to be larger than 16 times what rounding can make of it. Hall 57.0 → 49.8 s, with 65,400 cells where it had 24,644, most
+of them half as wide. Goals missed: 1,326 of 18,432 → 886 of 27,678. The gallery is as before.
+
+**Why a brighter sky took 41 s.** The light kept from the last solve can be scaled by one factor for each source. An edit of the sky
+brightens the upper half by 1.5 and leaves the ground as it was, so no single factor fits, and everything was traced again. Sky and ground are
+now two sources. The horizon falls between two rows of both tables, so nothing is lost: the halves add up to the whole exactly.
+
+| Gallery, seconds | One sky | Two halves |
+| --- | ---: | ---: |
+| Cold | 33.9 | 35.9 |
+| Sky 1.5 times brighter | 40.9–43.3 | 9.8 |
+
+**What it broke, and what noticed.** Total light agreed to 0.15 % and fewer goals were missed, but the walls had turned blotchy. Only the
+picture showed it. Gathering draws the bright halo of a sky separately, and what counts as halo was measured on the upper half. For the
+ground that half is black, so all of its light was halo, drawn a few rays at a time. The threshold now comes from the half
+that has light, and the walls are smoother than before the split. The accuracy report gave the same figures, to the
+last digit, for the blotchy walls and the clean ones: **it does not see the noise of gathering**. That belongs to D5.
+
+**A test that failed by chance.** Two materials got new random names each run, and names seed the paths. Over 60 seeds a pair of results
+differs by 1.8 %, so its limit of 5 % fails about once in 200 runs. The names are now fixed and the limit is unchanged.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
