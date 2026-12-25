@@ -43,7 +43,7 @@ export function probesReader(
 				let any = 0;
 				for (let k = 0; k < PROBE_ROWS; k++) {
 					const o = at + 4 * k;
-					uncertain ||= rows[o] === PROBE.uncertain;
+					uncertain ||= rows[o] !== PROBE.nothing && rows[o] !== PROBE.surface;
 					if (k < from) continue;
 					const kind =
 						rows[o] === PROBE.surface

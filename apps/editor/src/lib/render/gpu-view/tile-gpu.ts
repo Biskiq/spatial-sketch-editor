@@ -33,9 +33,11 @@ import {
 	SUM_BYTES,
 	UNIFORM_STRIDE,
 	type Pace,
+	type Slot,
 } from './batches';
 import {
 	COMPUTE,
+	hasRoom,
 	MAP_READ,
 	openDevice,
 	USAGE,
@@ -49,6 +51,7 @@ import { probesReader } from './probes-reader';
 import { sumsReader } from './sums-reader';
 import {
 	aimListsOf,
+	cameraMedia,
 	packCausticLightSteps,
 	packView,
 	packWorldSteps,
@@ -165,6 +168,8 @@ export function createGpuView(options: {
 }) {
 	const { capacity } = options;
 	let opening: Promise<Kernels | null> | null = null;
+	/** What went wrong on the device. It answers with zeros from then on, so it is not asked again. */
+	let failure: string | null = null;
 	let world: World | null = null;
 	/** Whether a tile reads the world now. */
 	let busy = 0;
@@ -245,7 +250,14 @@ export function createGpuView(options: {
 			// A device that was lost may come back once.
 			if (opening) opening = null;
 		});
+		device.addEventListener('uncapturederror', ({ error }) => fail(made, error.message));
 		return made;
+	}
+	function fail(kernels: Kernels, reason: string): void {
+		if (kernels.lost) return;
+		kernels.lost = true;
+		failure = `gpu-error: ${reason.slice(0, 200)}`;
+		drop();
 	}
 
 	function drop(): void {
@@ -318,10 +330,20 @@ export function createGpuView(options: {
 		const packed: PackedWorld = { ...whole, lists };
 		const sizes = [...own, lists.bytes];
 		const bytes = { gpu: cpu + lists.bytes, cpu };
-		const buffers = sizes.map((size) =>
-			device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
-		);
-		world = { key, buffers, packed, lease, listed: [0, 0], lit: null, gone: false };
+		const buffers: GpuBuffer[] = [];
+		const held: World = { key, buffers, packed, lease, listed: [0, 0], lit: null, gone: false };
+		world = held;
+		const room = await hasRoom(device, () => {
+			for (const size of sizes)
+				buffers.push(
+					device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
+				);
+		});
+		if (held.gone) return null;
+		if (!room) {
+			drop();
+			return 'out-of-memory';
+		}
 		for (const [i, part] of parts.entries()) device.queue.writeBuffer(buffers[i]!, 0, part);
 		const packMs = performance.now() - started;
 		status = { ...status, packMs, listsMs: 0, bytes: bytes.gpu };
@@ -333,7 +355,7 @@ export function createGpuView(options: {
 			isPinned: () => busy > 0,
 			evict: drop,
 		});
-		return world;
+		return held;
 	}
 
 	/** Has the world's bounces aim at caustic light, and shows that light once it is solved. */
@@ -411,12 +433,12 @@ export function createGpuView(options: {
 		return sound && !held.gone;
 	}
 
-	function tileOf(
+	async function tileOf(
 		held: World,
 		ready: Kernels,
 		{ pipeline, probes, layout }: Awaited<Kernels['view']>,
 		input: GpuTileInput,
-	): GpuTile | null {
+	): Promise<GpuTile | null> {
 		const { device, filter } = ready;
 		const { packed, buffers } = held;
 		const { view, width, height, samples, seed, eyeSeed, stack } = input;
@@ -432,8 +454,16 @@ export function createGpuView(options: {
 		);
 		// In use from here on, so that making room for the batches does not evict the world.
 		busy++;
-		const batches = openBatches({ device, layout, world: buffers, owner: OWNER, capacity, onDone });
-		if (!batches) {
+		const batches = await openBatches({
+			device,
+			layout,
+			world: buffers,
+			owner: OWNER,
+			capacity,
+			onDone,
+		});
+		if (!batches || held.gone) {
+			batches?.close();
 			busy--;
 			return null;
 		}
@@ -450,10 +480,12 @@ export function createGpuView(options: {
 			},
 			live: () => !ended && !held.gone && !ready.lost,
 			average: (layers) =>
-				filter.then(
-					(held) => held.average(layers),
-					() => null,
-				),
+				filter
+					.then((held) => held.average(layers))
+					.then(
+						(averaged) => (ready.lost ? null : averaged),
+						() => null,
+					),
 			async own({ shading, capped, stopped }) {
 				const reader = probesReader(entries, shading, capped, eyeSeed !== 0);
 				const sound = await batches.sweep({
@@ -475,6 +507,32 @@ export function createGpuView(options: {
 				const pacer = pacerOf(device, pace);
 				const readings = slots.map(() => Promise.resolve());
 				const order = tiled(pixels, width);
+				/** Adds what the GPU has made of a batch; the rest of it, if any, is for the CPU. */
+				const settle = async ({ result }: Slot, batch: Uint32Array, size: number) => {
+					const sums = await result
+						.mapAsync(MAP_READ, 0, size)
+						.then(() => (ended ? null : new Float32Array(result.getMappedRange(0, size))))
+						.catch(() => null);
+					let done = 0;
+					while (sums && done < batch.length) {
+						if (done) await yieldCooperative();
+						if (stopped() || ended) return;
+						// Its memory goes with the device.
+						if (held.gone || sums.length === 0) break;
+						const part = sums.subarray(done * SUM_ROWS * 4, (done + READ) * SUM_ROWS * 4);
+						const some = batch.subarray(done, done + READ);
+						const { block, undecided, written } = read(some, part, to - from, only);
+						if (!written) {
+							fail(ready, 'a batch was not traced');
+							break;
+						}
+						add(block);
+						for (const pixel of undecided) left.push(pixel);
+						done += some.length;
+					}
+					if (sums && !ended) result.unmap();
+					for (const pixel of batch.subarray(done)) left.push(pixel);
+				};
 				let at = 0;
 				for (let turn = 0; at < order.length; turn++) {
 					const slot = slots[turn % BATCHES]!;
@@ -491,7 +549,7 @@ export function createGpuView(options: {
 					device.queue.writeBuffer(slot.list, 0, batch);
 					device.queue.writeBuffer(slot.uniform, 0, sample);
 					const size = batch.length * SUM_BYTES;
-					for (let s = from; s < to; ) {
+					for (let s = from; s < to && !held.gone; ) {
 						const encoder = device.createCommandEncoder();
 						if (s === from) encoder.clearBuffer(slot.sums, 0, size);
 						const pass = encoder.beginComputePass();
@@ -507,29 +565,9 @@ export function createGpuView(options: {
 						await pacer.submit(encoder.finish(), units);
 						if (stopped()) return null;
 					}
-					readings[turn % BATCHES] = slot.result.mapAsync(MAP_READ, 0, size).then(
-						async () => {
-							const sums = new Float32Array(slot.result.getMappedRange(0, size));
-							for (let i = 0; i < batch.length; i += READ) {
-								if (i) await yieldCooperative();
-								if (stopped() || ended) return;
-								const part = sums.subarray(i * SUM_ROWS * 4, (i + READ) * SUM_ROWS * 4);
-								const { block, undecided } = read(
-									batch.subarray(i, i + READ),
-									part,
-									to - from,
-									only,
-								);
-								add(block);
-								for (const pixel of undecided) left.push(pixel);
-							}
-							slot.result.unmap();
-						},
-						// The device is gone, and what it had with it.
-						() => {
-							for (const pixel of batch) left.push(pixel);
-						},
-					);
+					// It may have stopped halfway, and then says nothing.
+					if (held.gone) break;
+					readings[turn % BATCHES] = settle(slot, batch, size);
 					at += batch.length;
 				}
 				await Promise.all(readings);
@@ -591,11 +629,12 @@ export function createGpuView(options: {
 				return null;
 			};
 			const ready = await kernels();
-			if (!ready) return refuse('no-webgpu');
+			if (!ready) return refuse(failure ?? 'no-webgpu');
 			try {
 				const held = await worldFor(input, ready, clock);
 				if (held === null) return refuse('stopped');
 				if (typeof held === 'string') return refuse(held);
+				if (!cameraMedia(held.packed, tile.stack)) return refuse('camera-media');
 				const { targets, solved } = input.ctx.closure
 					? { targets: input.ctx.closure.targets?.(), solved: input.caustic?.solved }
 					: {};
@@ -609,7 +648,7 @@ export function createGpuView(options: {
 				const view = await ready.view;
 				if (held.gone) return refuse('evicted');
 				status = { ...status, refused: null };
-				return tileOf(held, ready, view, tile) ?? refuse('optical-budget');
+				return (await tileOf(held, ready, view, tile)) ?? refuse('optical-budget');
 			} catch (error) {
 				drop();
 				return refuse(error instanceof Error ? error.message : 'gpu-view-failed');
@@ -633,7 +672,7 @@ export function createGpuView(options: {
 				const { paths, layout } = await ready.view;
 				if (held.gone || held.packed.patchCount !== targets.count) return null;
 				busy++;
-				const batches = openBatches({
+				const batches = await openBatches({
 					device: ready.device,
 					layout,
 					world: held.buffers,

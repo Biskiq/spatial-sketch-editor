@@ -1,6 +1,7 @@
 /** WS8 · all that the kernels of one view read, put together. */
 import { drainSteps } from '../optics/cooperative';
 import type { FlatSheet } from '../optics/flat-sheet';
+import { MAX_STACK } from '../transport/vertex';
 import { byteDirections } from '../transport/pixel-sampler';
 import type { StackEntry, TraceContext } from '../transport/context';
 import { patchTargets } from '../diffuse/guide-targets';
@@ -24,6 +25,7 @@ import {
 	packPlacesSteps,
 	type CausticWorld,
 } from './receiver-pack';
+import { MOST_PATCHES } from './wgsl/patches';
 import { packScene, sceneRefusal, NONE, type PackedScene } from './scene-pack';
 
 export type PackedWorld = {
@@ -76,6 +78,7 @@ export function* packWorldSteps(
 		lightRefusal(sources) ??
 		(caustic && (state ? causticRefusal(caustic) : 'no-closure'));
 	if (early) return { refused: early };
+	if (state && state.patches.length > MOST_PATCHES) return { refused: 'patch-count' };
 	const scene = packScene(ctx.scene);
 	yield;
 	const late = materialRefusal(scene.materials, ctx.shading);
@@ -107,9 +110,9 @@ export function* packWorldSteps(
 			return start;
 		});
 	};
-	const words = [closure?.references, places?.records, places?.under];
+	const words = [closure?.references, places?.records, places?.under, places?.outlines];
 	const lit = [closure?.light, solved, light?.cells, light?.bands];
-	const [, placesAt, underAt, targetsAt] = starts(...words, null);
+	const [, placesAt, underAt, , targetsAt] = starts(...words, null);
 	const [, solvedAt, cellsAt, bandsAt, treesAt] = starts(...lit, null);
 	let aims: number[] = new Array<number>(6).fill(0);
 	if (state && closure) {
@@ -248,6 +251,17 @@ export type ViewSetup = {
 	readonly stack: readonly StackEntry[];
 };
 
+/** The solids around the camera from outside in, or `null` when the GPU has no way to tell. */
+export function cameraMedia(
+	{ scene }: PackedWorld,
+	stack: readonly StackEntry[],
+): readonly number[] | null {
+	const media = stack.map(({ path }) =>
+		scene.entries.findIndex((e) => e.path === path && e.material.surface.kind === 'dielectric'),
+	);
+	return media.length > MAX_STACK || media.includes(-1) ? null : media;
+}
+
 /** The uniforms of one view; words 41 to 43 say which pixels and which sample. */
 export function packView(world: PackedWorld, setup: ViewSetup): ArrayBuffer {
 	const buffer = new ArrayBuffer(UNIFORM_BYTES);
@@ -272,11 +286,7 @@ export function packView(world: PackedWorld, setup: ViewSetup): ArrayBuffer {
 		28,
 	);
 	words.fill(NONE, 32, 40);
-	stack.forEach(({ path }, i) => {
-		words[32 + i] = world.scene.entries.findIndex(
-			(e) => e.path === path && e.material.surface.kind === 'dielectric',
-		);
-	});
+	words.set(cameraMedia(world, stack)!, 32);
 	words[40] = stack.length;
 	words.set(world.caustic, 44);
 	words[56] = setup.eyeSeed ?? 0;

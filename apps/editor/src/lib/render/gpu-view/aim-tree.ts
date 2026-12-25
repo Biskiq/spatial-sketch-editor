@@ -102,6 +102,12 @@ export function* buildAimTreeSteps({
 	for (let i = 0; i < count; i++) if (powers[i]! > 0 && areas[i]! > 0) ids.push(i);
 	const nodes = new Float32Array(Math.max(1, 2 * ids.length - 1) * NODE_ROWS * 4);
 	const leafOf = new Int32Array(count).fill(-1);
+	// Without light the root is a leaf that sends nothing.
+	if (!ids.length) {
+		nodes[4 * 3 + 3] = -2;
+		nodes[4 * 4 + 3] = 1;
+		return { nodes, leafOf };
+	}
 	const centre = (i: number, k: number) => centres[3 * i + k]!;
 	const leaves = new Map(
 		ids.map((i): [number, Bounds] => {

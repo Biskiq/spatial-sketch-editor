@@ -847,6 +847,23 @@ does not see it.
 Live times afterwards, two runs on a quiet machine: cold 70.6 and 68.4 s, camera 0.83 and 0.67, to Preview 4.9 and 4.7, to Stage 5.0 and 4.5,
 lamp 8.1 and 8.1. A run straight after the test suites took 87 s cold.
 
+## 34. What an outside review found, and what its fixes broke
+
+The review of `b6ba08ce1` named 31 merge-blocking defects in five areas; 29 held up. The list and the outcome are in the
+[evidence](../../../docs/qa/g4-stage-6b/ws8-evidence.md). What is worth remembering:
+
+- **A large error hid in a small place.** On the gallery the GPU agreed with the CPU to 0.2 % in glossy light, and yet every cell under
+  a resting glass body was looked up wrongly. Two glass boxes on one floor show it at once: 15.4 % of the glossy light was missing.
+  The gallery holds too little such floor to show it. The small scene is now part of the comparison.
+- **Three wrong repairs before the right one.** The patch first, then the floor under the glass: 0.9 % missing, a 1 mm band inside the edge, where the
+  patch beside it also answers. Under the glass first, by cells: 17 % too much, because cut cells reach past the contact line. By the exact outline: no
+  difference to 3e-8, but a plinth lit its own underside, since the outline of its top was asked without its height. The comparison
+  of separate solves found that one: the spread between patches was 2.56 where 1.25 is allowed. With outline and height it is 0.82.
+- **The reference can be wrong too.** Another repair let the bounce filter keep light in a colour that a surface barely returns. A weight at the
+  smallest 32-bit numbers averaged to zero, and the *CPU* picture had three values that were no numbers. Shares below 1e-30 now stay unshared.
+- **Rejected.** A second meeting of one thin sheet: capture admits only sheets that are flat within 1 mm. Straight light behind a solid that stops or bends
+  it: zero whatever stands in front.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

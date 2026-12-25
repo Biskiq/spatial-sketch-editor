@@ -75,6 +75,7 @@
 		"stage.memory.ledger-peak-recorded",
 		"stage.memory.ledger-within-ceiling",
 		"stage.memory.capacity-within-ceiling",
+		"stage.memory.views-within-budget",
 		"stage.memory.no-dense-matrix",
 		"stage.g3.final-current-finite",
 		"stage.g3.zero-unresolved",

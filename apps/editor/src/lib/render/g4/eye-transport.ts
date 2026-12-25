@@ -1209,9 +1209,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			const [tx, bx] = tangentFrame(ns);
 			const woL = toLocal(wo, tx, bx, ns);
 			const eyeOrder: number = pathLettersEyeToLight.length;
-			const familyName = shading.rho.some((value) => value > 0)
-				? diffuseResponseFamily(shading)
-				: null;
+			const familyName = diffuseResponseFamily(shading);
 			const solved = bounced && familyName !== null ? input.closure?.radiance(hit) : null;
 			if (solved) {
 				const { scale } = diffuseClosureScale(shading, woL);
@@ -1246,7 +1244,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				}
 			}
 			/** Its matte light is still to be found. */
-			const hasDiffuse = familyName !== null && !solved;
+			const hasDiffuse = !solved && (familyName !== null || shading.rho.some((v) => v > 0));
 			const uInfo = hasDiffuse
 				? resolveUHitInfo(input, hit)
 				: { available: false as const, reason: 'no-diffuse-lobe' };
@@ -1282,7 +1280,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				? resolveEyeDiffuseRoute({
 						policy: modeInfo.mode,
 						shading,
-						family: hasDiffuse ? familyName : null,
+						family: familyName,
 						qAvailable: qResult?.ok === true,
 						...(qResult && !qResult.ok ? { qFailureReason: qResult.reason } : {}),
 						qStateEligible: prefixEligible,
@@ -1301,7 +1299,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				explicitUUsed = true;
 				labels.add('explicit-u-fallback');
 			}
-			if (input.daylight && hasDiffuse && route.kind !== 'gated-out') {
+			if (input.daylight && hasDiffuse && familyName && route.kind !== 'gated-out') {
 				const seen = input.daylight.at(
 					{ hit, side, frame: [tx, bx, ns], wo: woL, shading, lambda: band.lambda },
 					() => sampler.next(),
@@ -1326,7 +1324,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					});
 				if (seen.length > 0) labels.add('gathered-daylight');
 			}
-			const lobe = lobes(shading, woL, !hasDiffuse && familyName !== null);
+			const lobe = lobes(shading, woL, Boolean(solved));
 			const share = input.guide ? AIMED_SHARE * broadShare(lobe) : 0;
 			const place = share > 0 ? input.guide!.at(hit.position as Vec3, side) : null;
 			const aimed = place
@@ -1335,6 +1333,18 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			const sample = aimed?.direction
 				? scatterSurface(lobe, woL, toLocal(aimed.direction, tx, bx, ns), sampler.next())
 				: sampleSurface(lobe, woL, sampler.next(), sampler.next(), sampler.next(), sampler.next());
+			// The solved light includes what sheen reflects, which closing the matte base leaves open.
+			if (solved && sample?.lobe === 'diffuse') {
+				pathLettersEyeToLight.push('U');
+				termination = {
+					reason: CAUSTIC_CLOSURE_EMITTER,
+					order: step,
+					label: CAUSTIC_CLOSURE_EMITTER,
+					terminalApproximation: false,
+					omittedMassBound: 0,
+				};
+				break;
+			}
 			let chosenTerm: EyeContinuationTerm;
 			if (!sample) chosenTerm = 'end';
 			else if (sample.lobe === 'specular') chosenTerm = 'S';

@@ -564,6 +564,7 @@ function validateSeamProofs(proofs: readonly ReceiverSeamProof[]):
 	return issues.length > 0 ? { ok: false, issues } : { ok: true, map };
 }
 
+/** Tell the covered pieces of a rectangle. One of which only a part is covered counts half. */
 function classifyQuadrature(
 	rect: ReceiverBounds,
 	spec: {
@@ -571,16 +572,12 @@ function classifyQuadrature(
 		readonly maxDepth: number;
 	},
 	depth: number,
-	accum: { insideChartArea: number; unresolvedChartArea: number },
+	covered: (rect: ReceiverBounds, share: 1 | 0.5) => void,
 ): void {
 	const classification = spec.classify(rect);
-	if (classification === 'inside') {
-		accum.insideChartArea += rectArea(rect);
-		return;
-	}
 	if (classification === 'outside') return;
-	if (depth >= spec.maxDepth) {
-		accum.unresolvedChartArea += rectArea(rect);
+	if (classification === 'inside' || depth >= spec.maxDepth) {
+		covered(rect, classification === 'inside' ? 1 : 0.5);
 		return;
 	}
 	const uMid = (rect.uMin + rect.uMax) / 2;
@@ -591,7 +588,7 @@ function classifyQuadrature(
 		{ uMin: rect.uMin, uMax: uMid, vMin: vMid, vMax: rect.vMax },
 		{ uMin: uMid, uMax: rect.uMax, vMin: vMid, vMax: rect.vMax },
 	];
-	for (const child of children) classifyQuadrature(child, spec, depth + 1, accum);
+	for (const child of children) classifyQuadrature(child, spec, depth + 1, covered);
 }
 
 type AreaMeasurement = {
@@ -635,7 +632,10 @@ function measureCellArea(
 		};
 	}
 	const accum = { insideChartArea: 0, unresolvedChartArea: 0 };
-	classifyQuadrature(bounds, source, 0, accum);
+	classifyQuadrature(bounds, source, 0, (rect, share) => {
+		if (share === 1) accum.insideChartArea += rectArea(rect);
+		else accum.unresolvedChartArea += rectArea(rect);
+	});
 	const coveredAreaM2 =
 		(accum.insideChartArea + 0.5 * accum.unresolvedChartArea) * source.chartAreaScaleM2;
 	const error = 0.5 * accum.unresolvedChartArea * source.chartAreaScaleM2;
@@ -2285,6 +2285,36 @@ export function receiverCellCoverageInfo(
 		geometricAreaM2: cell.geometricAreaM2,
 		coveredAreaM2: cell.coveredAreaM2,
 	});
+}
+
+/** A triangle of a cell that carries surface, and how much of its area does. */
+export type CoveredTriangle = {
+	readonly corners: readonly [Point2, Point2, Point2];
+	readonly chartArea: number;
+};
+
+/** The part of a cell that is surface. A cell can be cut by an edge, a contact or an alpha mask. */
+export function receiverCellCoveredTriangles(
+	mesh: ReceiverMesh,
+	cell: ReceiverCell,
+): readonly CoveredTriangle[] {
+	const triangles: CoveredTriangle[] = [];
+	const fan = (polygon: Polygon2, share: number) => {
+		for (let i = 1; i + 1 < polygon.length; i++) {
+			const corners = [polygon[0]!, polygon[i]!, polygon[i + 1]!] as const;
+			const [o, a, b] = corners;
+			const twice = Math.abs((a[0] - o[0]) * (b[1] - o[1]) - (b[0] - o[0]) * (a[1] - o[1]));
+			triangles.push({ corners, chartArea: (share * twice) / 2 });
+		}
+	};
+	const source = REGISTERED_MESHES.get(mesh)?.sourceByBaseCellId.get(cell.baseCellId);
+	if (source?.kind === 'polygons') {
+		for (const piece of clipCoveragePolygonsToFootprint(cell.polygon, source.polygons))
+			fan(piece, 1);
+	} else if (source?.kind === 'quadrature') {
+		classifyQuadrature(cell.bounds, source, 0, (rect, share) => fan(chartRectPolygon(rect), share));
+	} else fan(cell.polygon, 1);
+	return triangles;
 }
 
 export function receiverLeafChartKey(leaf: DomainLeaf): string {

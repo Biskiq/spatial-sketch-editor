@@ -201,7 +201,7 @@ import {
 	type GatheredField,
 	type GatheredLight,
 } from './gathered-light';
-import type { FieldDaylight } from './received-daylight';
+import type { DaylightAir } from './received-daylight';
 import {
 	createForwardBlocks,
 	createForwardBlockTracer,
@@ -757,8 +757,8 @@ async function runProductionSession(
 	let help: ReturnType<SolveHelp['beginSolve']> | null = null;
 	let forwardBlocks: ForwardBlocks | null = null;
 	let forwardTracer: ForwardBlockTracer | null = null;
-	/** What the gathered light crosses in the air. */
-	let gatheredAir: Pick<FieldDaylight, 'fog' | 'rectEmitters'> = {};
+	/** What light crosses in the air. */
+	let air: DaylightAir = {};
 	/** Charges the U rows to this session's lease as they grow. */
 	let reserveU: ((bytes: number) => boolean) | null = null;
 	/** Charge the store for this many lit entries; false when they do not fit. */
@@ -1905,6 +1905,19 @@ async function runProductionSession(
 				});
 				return issues.length === 0 ? candidate : undefined;
 			};
+			const clouds = job.sources.sky?.field.weather;
+			// Without the baked sky, which light does not cross and helpers need no copy of.
+			const weather = clouds && {
+				layer: clouds.layer,
+				bodies: clouds.bodies,
+				sky: clouds.sky,
+				ground: clouds.ground,
+			};
+			air = {
+				...(rectEmitters.length ? { rectEmitters } : {}),
+				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+				...(weather ? { weather } : {}),
+			};
 			makeTransport = (
 				source: ForwardTransportContext['source'],
 				planInput: SamplingPlan,
@@ -1919,8 +1932,7 @@ async function runProductionSession(
 				shading,
 				...(requiredCasters.length > 0 ? { casterOccurrencePaths: requiredCasters } : {}),
 				...(launchGuide ? { launchGuide } : {}),
-				...(rectEmitters.length ? { rectEmitters } : {}),
-				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+				...air,
 				...gatheredSheetsOf(source),
 				coverageRevision: snapshot.coverage.revision,
 				expectedPartitionGeneration: support.mesh.partitionGeneration,
@@ -1940,8 +1952,7 @@ async function runProductionSession(
 					shading,
 					resolveSurfaceAddress: support.resolveSurfaceAddress,
 					...(launchGuide ? { launchGuide } : {}),
-					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-					...(rectEmitters.length ? { rectEmitters } : {}),
+					...air,
 					...gatheredSheetsOf(source),
 					spectral: lanes.forward,
 					limits,
@@ -2495,12 +2506,8 @@ async function runProductionSession(
 			}
 			if (gatherSheets) {
 				const collector = uCollector?.active ? uCollector : null;
-				gatheredAir = {
-					...(rectEmitters.length ? { rectEmitters } : {}),
-					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-				};
 				const gathering = createGatheredLightSteps({
-					ctx: { scene, ...gatheredAir },
+					ctx: { scene, ...air },
 					mesh: activeMesh,
 					bindings: activePatchBindings,
 					leafPatchKeys: activeLeafPatchKeys,
@@ -2886,7 +2893,7 @@ async function runProductionSession(
 						operators: pooled.operators,
 						broadSources,
 						gathered,
-						gatheredAir,
+						gatheredAir: air,
 						helpers: () => help?.smoothers() ?? [],
 					}),
 					sliceClock,
@@ -3338,6 +3345,7 @@ async function runProductionSession(
 			};
 			const memory: CausticMemoryReport = {
 				ledgerPeakLiveCpuBytes: ledger.peakLiveBytes.cpu,
+				ledgerCeilingCpuBytes: ceilings.cpu,
 				ledgerPeakReservedCpuBytes: ledger.peakReservedBytes.cpu,
 				storeMomentBytes,
 				uStoreEntries: uStore ? uStoreOutcome!.entries : 0,

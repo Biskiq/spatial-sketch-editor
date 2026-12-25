@@ -167,7 +167,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		const memory = outcome.report.memory!;
 		expect(memory.denseQualificationMatrixBytes).toBe(0);
 		expect(memory.ledgerPeakLiveCpuBytes).toBeGreaterThan(0);
-		expect(memory.ledgerPeakLiveCpuBytes).toBeLessThanOrEqual(memory.capacityCeilingCpuBytes);
+		expect(memory.ledgerPeakLiveCpuBytes).toBeLessThanOrEqual(memory.ledgerCeilingCpuBytes);
 		expect(memory.capacityPeakCpuBytes).toBe(memory.rhsResidentBytes);
 		expect(memory.graphAdjacencyBytes).toBe(48 * memory.receiverFaceLinks);
 		expect(memory.cgTemporaryBytes).toBe(11 * memory.receiverLeaves * 8);

@@ -64,7 +64,7 @@ import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import { packedCells, packedRadii, sparseRows, type PackedSource } from './packed-field';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { isSampledWhereSeen, type GatheredField } from './gathered-light';
-import type { FieldDaylight } from './received-daylight';
+import type { DaylightAir, FieldDaylight } from './received-daylight';
 import { createSamplingPlan, type SamplingPlan, type SpectralSamplingSpec } from './sampling-plan';
 import { createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
@@ -176,6 +176,8 @@ export type CausticJob = {
 export type CausticMemoryReport = {
 	/** Ownership ledger peaks over the update (accounted). */
 	readonly ledgerPeakLiveCpuBytes: number;
+	/** What the ledger was given, which is less than the capacity it shares. */
+	readonly ledgerCeilingCpuBytes: number;
 	readonly ledgerPeakReservedCpuBytes: number;
 	/** Store statistics at reconstruction: one entry per lit leaf and domain of each replicate. */
 	readonly storeMomentBytes: number;
@@ -1156,7 +1158,7 @@ export type Ws6FieldInput = {
 	/** Light that receivers gathered, by source, with its cells in the operator's order. */
 	readonly gathered?: ReadonlyMap<string, GatheredField>;
 	/** What that light crossed on its way. */
-	readonly gatheredAir?: Pick<FieldDaylight, 'fog' | 'rectEmitters'>;
+	readonly gatheredAir?: DaylightAir;
 	readonly helpers?: () => readonly LaneHelper[];
 };
 

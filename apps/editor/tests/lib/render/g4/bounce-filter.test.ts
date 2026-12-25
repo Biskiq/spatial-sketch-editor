@@ -75,6 +75,23 @@ describe('bounce filter', () => {
 		);
 	});
 
+	it('keeps light of a colour that the bounce itself does not return', () => {
+		// A red mirror image of the sky over a surface that is matte in green and blue only.
+		const { out } = run(
+			() => ({ weight: [0, 1, 1] }),
+			() => 2,
+		);
+		for (const value of out) expect(value).toBeCloseTo(2, 10);
+	});
+
+	it('leaves light alone whose bounce is too faint to share it by', () => {
+		const { out } = run(
+			() => ({ weight: [1.4e-45, 1, 1] }),
+			() => 2,
+		);
+		for (const value of out) expect(value).toBeCloseTo(2, 10);
+	});
+
 	it('spreads rare bright samples and keeps the amount of light', () => {
 		const { raw, out } = run(
 			() => ({}),

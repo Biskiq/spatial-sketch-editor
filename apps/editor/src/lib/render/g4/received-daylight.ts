@@ -7,10 +7,8 @@
  * All other light still comes from the cells, and the cell means of what is sampled anew are taken
  * out there, so that every path of light counts once.
  */
-import type { FogVolume } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
-import type { RectEmitter } from '../emitters/sampling';
 import type { OpticalHit, SurfaceShading } from '../optics/types';
 import type { OpticalScene } from '../optics/scene';
 import { toLocal } from '../transport/context';
@@ -25,6 +23,7 @@ import {
 	type GatherDeposit,
 	type DistantSource,
 	type GatherSheets,
+	type ReceiverGatherContext,
 } from './receiver-gather';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import type { Dir } from './response-eval';
@@ -40,9 +39,10 @@ export type FieldDaylight = {
 		/** Mean radiance along the normal that this light has a cell show, three values per cell. */
 		readonly shown: Float64Array;
 	}[];
-	readonly fog?: readonly FogVolume[];
-	readonly rectEmitters?: readonly RectEmitter[];
-};
+} & DaylightAir;
+
+/** What the light crosses on its way: fog, area lights and the shadow of clouds. */
+export type DaylightAir = Pick<ReceiverGatherContext, 'fog' | 'weather' | 'rectEmitters'>;
 
 /** Sum over the sources, under the gains of the field. */
 function total(field: ReconstructedReceiverField, part: 'irradiance' | 'shown'): Float64Array {
@@ -88,7 +88,20 @@ export type DaylightReader = {
 	at(point: SeenPoint, random: () => number): readonly SeenDaylight[];
 };
 
-const SHEETS = new WeakMap<OpticalScene, GatherSheets>();
+/** The sheets of a scene as it was last read; an install changes them under the same scene. */
+const SHEETS = new WeakMap<
+	OpticalScene,
+	{ readonly epoch: string; readonly sheets: GatherSheets }
+>();
+
+function sheetsOf(scene: OpticalScene): GatherSheets {
+	const epoch = JSON.stringify(scene.epoch());
+	const known = SHEETS.get(scene);
+	if (known?.epoch === epoch) return known.sheets;
+	const sheets = drainSteps(gatherSheetsSteps(scene));
+	SHEETS.set(scene, { epoch, sheets });
+	return sheets;
+}
 
 /** Fresh samples at each point. */
 export function createDaylightSampler(
@@ -97,12 +110,11 @@ export function createDaylightSampler(
 ): DaylightReader | null {
 	const { daylight } = field;
 	if (!daylight) return null;
-	let sheets = SHEETS.get(scene);
-	if (!sheets) SHEETS.set(scene, (sheets = drainSteps(gatherSheetsSteps(scene))));
-	const found = sheets;
+	const sheets = sheetsOf(scene);
 	const ctx = {
 		scene,
 		...(daylight.fog ? { fog: daylight.fog } : {}),
+		...(daylight.weather ? { weather: daylight.weather } : {}),
 		...(daylight.rectEmitters ? { rectEmitters: daylight.rectEmitters } : {}),
 	};
 	const sources = daylight.sources.map(({ source }) => ({
@@ -135,7 +147,7 @@ export function createDaylightSampler(
 					const shown = matteRadiance(response, payload, wi, wo);
 					for (let c = 0; c < 3; c++) radiance[c]! += gain * shown[c]!;
 				};
-				gatherAtPoint(ctx, found, source, point, lanes, random, work, deposit);
+				gatherAtPoint(ctx, sheets, source, point, lanes, random, work, deposit);
 				if (radiance[0] !== 0 || radiance[1] !== 0 || radiance[2] !== 0)
 					seen.push({ sourceId: source.sourceId, radiance });
 			}

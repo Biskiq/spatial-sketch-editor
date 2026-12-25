@@ -71,8 +71,9 @@ async function generatorOf(entry) {
 	};
 }
 
-/** Two-sided 95 % for eight pictures, and for two times sixteen solves. */
+/** Two-sided 95 % for eight pictures, for four, and for two times sixteen solves. */
 const T7 = 2.365;
+const T3 = 3.182;
 const T30 = 2.042;
 /** Set before the first comparison. */
 const LIMITS = {
@@ -92,7 +93,10 @@ const LIMITS = {
 	lean: 0.1,
 };
 
-function compare(reference, traced) {
+/** Both read one solution with one set of draws, so hardly anything may be left between them. */
+const STILL_LIMITS = { ...LIMITS, total: 0.001, dark: 0.001, blocks: 0.001 };
+
+function compare(reference, traced, t = T7, limits = LIMITS) {
 	const gates = [];
 	const gate = (id, value, limit, detail) =>
 		gates.push({ id, pass: value <= limit, value, limit, ...detail });
@@ -105,7 +109,7 @@ function compare(reference, traced) {
 		let apart = 0;
 		for (const [cpu, gpu] of pairs)
 			for (let i = 0; i < cpu.owned.length; i++) if (cpu.owned[i] !== gpu.owned[i]) apart++;
-		gate(`${view}.ownership`, apart / pixels, LIMITS.ownership, { apart });
+		gate(`${view}.ownership`, apart / pixels, limits.ownership, { apart });
 		const all = pairs[0][0].blocks.combined.map(
 			(_, i) => pairs.reduce((sum, [cpu]) => sum + cpu.blocks.combined[i], 0) / pairs.length,
 		);
@@ -119,7 +123,7 @@ function compare(reference, traced) {
 			const mean = off.reduce((a, b) => a + b, 0) / off.length;
 			const se = Math.sqrt(off.reduce((s, x) => s + (x - mean) ** 2, 0) / (off.length - 1) / off.length);
 			const total = light.reduce((a, b) => a + b, 0) / light.length;
-			return { total, value: (Math.abs(mean) + T7 * se) / total, shift: mean / total, se: se / total };
+			return { total, value: (Math.abs(mean) + t * se) / total, shift: mean / total, se: se / total };
 		};
 		for (const channel of Object.keys(pairs[0][0].blocks))
 			for (let c = 0; c < 3; c++) {
@@ -133,11 +137,11 @@ function compare(reference, traced) {
 				}
 				// A part with hardly any light is judged by the light it belongs to.
 				const share = Math.max(1, (0.01 * whole) / 3 / Math.max(total, 1e-30));
-				gate(`${view}.${channel}.${'rgb'[c]}`, value / share, LIMITS.total, { ...detail, total });
+				gate(`${view}.${channel}.${'rgb'[c]}`, value / share, limits.total, { ...detail, total });
 			}
 		const order = all.map((_, i) => i).sort((a, b) => all[a] - all[b]);
 		const dark = bound(order.slice(0, order.length >> 2), 'combined');
-		gate(`${view}.dark`, dark.value, LIMITS.dark, { shift: dark.shift, se: dark.se });
+		gate(`${view}.dark`, dark.value, limits.dark, { shift: dark.shift, se: dark.se });
 		const distance = all.reduce(
 			(sum, _, i) =>
 				sum +
@@ -147,7 +151,7 @@ function compare(reference, traced) {
 				),
 			0,
 		);
-		gate(`${view}.blocks`, distance / whole, LIMITS.blocks);
+		gate(`${view}.blocks`, distance / whole, limits.blocks);
 	}
 	return gates;
 }
@@ -197,7 +201,9 @@ const timed = async (name, work) => {
 };
 let failed = true;
 try {
-	await timed('problem', () => node('problem.ts', folder));
+	await timed('problem', () =>
+		Promise.all([node('problem.ts', folder), node('still-life.ts', folder)]),
+	);
 	const problem = sha256(
 		sha256(readFileSync(join(folder, 'problem.json'))) + sha256(readFileSync(join(folder, 'problem.bin'))),
 	);
@@ -244,28 +250,31 @@ try {
 		args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
 	});
 	let traced;
+	let stillLife;
 	const errors = [];
 	try {
 		const page = await browser.newPage();
 		page.on('pageerror', (error) => errors.push(String(error).slice(0, 500)));
-		await page.route('**/parity/problem.*', (route) =>
+		await page.route('**/parity/*.{json,bin}', (route) =>
 			route.fulfill({ path: join(folder, route.request().url().split('/').pop()) }),
 		);
 		await page.goto(
 			`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`,
 		);
 		await timed('open', () => page.waitForFunction(() => window.parity, null, { timeout: 120_000 }));
+		stillLife = await timed('still-life', () => page.evaluate(() => window.stillLife()));
 		traced = await timed('gpu', () => page.evaluate((solution) => window.parity(solution), reference.data.solution));
 	} finally {
 		if (errors.length) console.error(errors.join('\n'));
 		await browser.close();
 		await server.close();
 	}
-	const byGpu = traced.pictures.every(({ labels }) => labels.includes('gpu-view'));
-	const byCpu = reference.data.pictures.every(({ labels }) => !labels.includes('gpu-view'));
+	const byGpu = [...traced.pictures, ...stillLife.gpu].every(({ labels }) => labels.includes('gpu-view'));
+	const byCpu = [...reference.data.pictures, ...stillLife.cpu].every(({ labels }) => !labels.includes('gpu-view'));
 	const gates = [
 		{ id: 'tracers', pass: byGpu && byCpu, value: `gpu ${byGpu}, cpu ${byCpu}` },
 		...compare(reference.data.pictures, traced.pictures),
+		...compare(stillLife.cpu, stillLife.gpu, T3, STILL_LIMITS).map((gate) => ({ ...gate, id: `still-life.${gate.id}` })),
 		...compareSolves(reference.data.solves, traced.solves),
 		// The GPU against itself: caustic light may not touch the ordinary light under it.
 		...Object.entries(traced.ordinary).map(([view, { pixels, changed }]) => ({

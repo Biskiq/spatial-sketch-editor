@@ -65,6 +65,8 @@ export type ProductionReceiverFamilyReport = {
 		| 'exact-u-events'
 		| 'no-diffuse'
 		| 'not-wired';
+	/** One where a surface without diffuse light is a pure metal; nothing else has a reason for it. */
+	readonly metalness: number;
 	readonly reason: string | null;
 	readonly labels: readonly string[];
 };
@@ -218,10 +220,12 @@ export function reportProductionReceiverFamilies(
 ): readonly ProductionReceiverFamilyReport[] {
 	return shading.map(([materialId, surface]): ProductionReceiverFamilyReport => {
 		const classified = classifyProductionReceiverFamily(surface);
+		const { metalness } = surface;
 		if (!classified) {
-			const dark = !surface.rho.some((value) => value > 0);
+			const dark = surface.rho.every((value) => value === 0);
 			return {
 				materialId,
+				metalness,
 				family: null,
 				class: null,
 				query: null,
@@ -230,7 +234,7 @@ export function reportProductionReceiverFamilies(
 				transport: dark ? 'no-diffuse' : 'not-wired',
 				reason: dark
 					? 'no-diffuse-response'
-					: `unsupported-response-family: metalness ${surface.metalness}`,
+					: `unsupported-response-family: metalness ${metalness}`,
 				labels: dark ? ['receiver-family:none'] : ['receiver-family-withheld'],
 			};
 		}
@@ -249,6 +253,7 @@ export function reportProductionReceiverFamilies(
 						: 'exact-u-events';
 			return {
 				materialId,
+				metalness,
 				family,
 				class: classified.class,
 				query,
@@ -266,6 +271,7 @@ export function reportProductionReceiverFamilies(
 		} catch (error) {
 			return {
 				materialId,
+				metalness,
 				family,
 				class: classified.class,
 				query,

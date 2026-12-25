@@ -6,13 +6,15 @@ import {
 	PATHS,
 	READINGS,
 } from '$lib/render/g4/caustic-closure';
-import { linkPatches, readPatches, type PatchSweep } from '$lib/render/gpu-view/patch-paths';
+import { linkPatches, readPatches, solvePatches, type PatchSweep } from '$lib/render/gpu-view/patch-paths';
 import { PATCH_PATH, PATCH_ROWS } from '$lib/render/gpu-view/wgsl/patches';
 
 type Path = {
 	readonly light?: readonly number[];
 	readonly state?: number;
 	readonly cell?: number;
+	/** What turns its radiance into exitance; zero where the path never got to its patch. */
+	readonly scale?: number;
 	/** Patch and weight of each link. */
 	readonly links?: readonly (readonly [number, number])[];
 };
@@ -30,7 +32,7 @@ function sweepOf(path: (mode: 1 | 2, seed: number, patch: number, k: number) => 
 				const p = path(mode, seed, word & 0xfffff, (word >>> 20) & 63);
 				const at = i * PATCH_ROWS * 4;
 				rows.set([...(p.light ?? [0, 0, 0]), p.state ?? PATCH_PATH.good], at);
-				rows.set([SCALE, p.cell ?? -1, p.links?.length ?? 0, 0], at + 4);
+				rows.set([p.scale ?? SCALE, p.cell ?? -1, p.links?.length ?? 0, 0], at + 4);
 				p.links?.forEach(([from, w], l) => rows.set([w, w, w, from], at + 8 + 4 * l));
 			});
 			read(first, part.length, rows);
@@ -89,6 +91,55 @@ describe('paths of the patches on the GPU', () => {
 		expect(found.weights[0]).toBeCloseTo(SCALE / 8 / Math.PI, 12);
 		expect(found.weights[3]).toBeCloseTo((0.5 * SCALE) / 8 / Math.PI, 12);
 		expect(luminance(found.more, 6)).toBeCloseTo(3 * SCALE, 12);
+	});
+
+	it('leaves to the CPU what no kernel has written', async () => {
+		const sweep: PatchSweep = async (_, __, list, read) => {
+			read(0, list.length, new Float32Array(list.length * PATCH_ROWS * 4));
+			return true;
+		};
+		expect((await readPatches(2, sweep, null))!.undecided.size).toBe(2);
+	});
+
+	it('takes over how a patch scales when the CPU has traced it', async () => {
+		const count = 40;
+		// Every path of the first patch runs out of room on the GPU before it gets anywhere.
+		const { sweep } = sweepOf((mode, _, patch) =>
+			mode === 1 && patch === 0
+				? { state: PATCH_PATH.undecided, scale: 0 }
+				: mode === 1
+					? { light: [1, 1, 1] }
+					: { light: patch === 0 ? [1, 1, 1] : [0, 0, 0] },
+		);
+		const solved = await solvePatches({
+			targets: {
+				count,
+				areas: new Float64Array(count).fill(1),
+				centres: new Float64Array(3 * count),
+				normals: new Float64Array(3 * count),
+				powers: new Float64Array(count),
+				targetOf: () => -1,
+				point: () => [0, 0, 0],
+			},
+			patches: {
+				*read() {
+					return {
+						own: Float64Array.of(4, 4, 4),
+						exposed: Float64Array.of(1),
+						factors: Float64Array.of(SCALE),
+					};
+				},
+			} as unknown as Parameters<typeof solvePatches>[0]['patches'],
+			scene: {} as never,
+			sweep,
+			shown: null,
+			aim: async () => true,
+			due: () => false,
+			pause: async () => true,
+		});
+		// Its own light, and what it met on the way.
+		expect(solved!.exitance[0]).toBeCloseTo(4 + SCALE, 9);
+		expect(solved!.exitance[3]).toBeCloseTo(SCALE, 9);
 	});
 
 	it('gives nothing once stopped', async () => {

@@ -118,7 +118,7 @@ export function* createGatheredLightSteps(input: {
 		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
 	const cellIds = Object.freeze(leaves.map((leaf) => leaf.cellId));
 	const setup: GatherSetup = {
-		cells: yield* packGatherCellsSteps(leaves, input.bindings, input.leafPatchKeys),
+		cells: yield* packGatherCellsSteps(input.mesh, leaves, input.bindings, input.leafPatchKeys),
 		sources: input.sources,
 		air,
 		seed: input.seed,

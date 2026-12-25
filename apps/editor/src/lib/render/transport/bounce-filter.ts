@@ -28,6 +28,8 @@ const LEVELS = 5;
 const TAPS = [1 / 16, 1 / 4, 3 / 8, 1 / 4, 1 / 16] as const;
 /** A surface may leave the plane of its neighbour by this share of the spread. */
 const PLANE_SHARE = 0.25;
+/** A bounce fainter than this carries no light worth sharing, and its ratio has no digits left. */
+const LEAST_WEIGHT = 1e-30;
 /** Pixels between two pauses. */
 const STEP = 2048;
 
@@ -97,6 +99,7 @@ export const BOUNCE_KERNEL = {
 	levels: LEVELS,
 	taps: TAPS,
 	planeShare: PLANE_SHARE,
+	leastWeight: LEAST_WEIGHT,
 	light: LIGHT,
 } as const;
 
@@ -323,10 +326,11 @@ export function createBounceFilter(width: number, height: number, lights: number
 				for (let layer = first[pixel]!; layer >= 0; layer = next[layer]!) {
 					const [raw, mean] = [layer * STRIDE, layer * FILTERED];
 					for (let c = 0; c < channels; c++) {
+						const own = sums[raw + WEIGHT + (c % 3)]!;
+						// Light that did not come through the bounce cannot be shared by its weight.
 						const weight = from[mean + (c % 3)]!;
-						// Light arrives only through the weight, so without one there is none.
-						const averaged =
-							weight > 0 ? (sums[raw + WEIGHT + (c % 3)]! / weight) * from[mean + 3 + c]! : 0;
+						if (!(own > LEAST_WEIGHT && weight > LEAST_WEIGHT)) continue;
+						const averaged = (own / weight) * from[mean + 3 + c]!;
 						correction[pixel * channels + c]! += averaged - sums[raw + LIGHT + c]!;
 					}
 				}

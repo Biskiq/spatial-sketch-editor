@@ -27,7 +27,11 @@ import { evaluateForwardSkyField, skyFieldCellOf } from './forward-emission';
 import { scatterForwardSheet } from './forward-scattering';
 import type { AdmittedForwardSource } from './forward-source-admission';
 import { nearestRectEmitterHit, type ForwardTransportContext } from './forward-surface-address';
-import type { ReceiverCell } from './receiver-coverage';
+import {
+	receiverCellCoveredTriangles,
+	type ReceiverCell,
+	type ReceiverMesh,
+} from './receiver-coverage';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { SPECTRAL_BUNDLE_LANES, SpectralLanes } from './wavelength-lanes';
 
@@ -519,45 +523,37 @@ export function gatherStream(a: number, b: number, c: number, d: number): () => 
 /** A receiver cell, prepared for sampling points on it. */
 export type GatherCell = {
 	readonly normal: Vec3;
-	/** World-space polygon, sampled as a triangle fan. */
-	readonly corners: readonly Vec3[];
-	readonly cumulativeArea: Float64Array;
 	/**
-	 * Sampled area over covered area. Points under something resting on the cell see no light,
-	 * and the light of a cell is spread over the part that is not covered.
+	 * World-space triangles of its surface, three corners each. The light of a cell is spread over
+	 * its surface only, so a point next to an edge or in a hole must not count.
 	 */
-	readonly areaRatio: number;
+	readonly corners: readonly Vec3[];
+	/** Area of the triangles up to and with each. */
+	readonly cumulativeArea: Float64Array;
 };
 
 /** Rounding of a point computed from its chart. */
 const POSITION_ERROR_M = 4e-7;
 
 export function prepareGatherCell(
+	mesh: ReceiverMesh,
 	cell: ReceiverCell,
 	{ frame }: Pick<V1PatchChartBinding, 'frame'>,
 ): GatherCell {
 	const { origin, uAxis, vAxis, normal } = frame;
-	const { polygon } = cell;
-	const corners = polygon.map(
-		([u, v]): Vec3 => [
-			origin[0] + u * uAxis[0] + v * vAxis[0],
-			origin[1] + u * uAxis[1] + v * vAxis[1],
-			origin[2] + u * uAxis[2] + v * vAxis[2],
-		],
+	const triangles = receiverCellCoveredTriangles(mesh, cell);
+	const corners = triangles.flatMap((triangle) =>
+		triangle.corners.map(
+			([u, v]): Vec3 => [
+				origin[0] + u * uAxis[0] + v * vAxis[0],
+				origin[1] + u * uAxis[1] + v * vAxis[1],
+				origin[2] + u * uAxis[2] + v * vAxis[2],
+			],
+		),
 	);
-	const cumulativeArea = new Float64Array(Math.max(0, corners.length - 2));
 	let area = 0;
-	for (let i = 0; i < cumulativeArea.length; i++) {
-		const [o, a, b] = [polygon[0]!, polygon[i + 1]!, polygon[i + 2]!];
-		area += Math.abs((a[0] - o[0]) * (b[1] - o[1]) - (b[0] - o[0]) * (a[1] - o[1])) / 2;
-		cumulativeArea[i] = area;
-	}
-	return {
-		normal,
-		corners,
-		cumulativeArea,
-		areaRatio: (area * cell.chartAreaScaleM2) / cell.coveredAreaM2,
-	};
+	const cumulativeArea = Float64Array.from(triangles, ({ chartArea }) => (area += chartArea));
+	return { normal, corners, cumulativeArea };
 }
 
 export function pointOn(cell: GatherCell, u0: number, u1: number, u2: number): GatherPoint {
@@ -567,7 +563,7 @@ export function pointOn(cell: GatherCell, u0: number, u1: number, u2: number): G
 	while (i < areas.length - 1 && target >= areas[i]!) i++;
 	const r = Math.sqrt(u1);
 	const [a, b, c] = [1 - r, r * (1 - u2), r * u2];
-	const [p, q, s] = [corners[0]!, corners[i + 1]!, corners[i + 2]!];
+	const [p, q, s] = [corners[3 * i]!, corners[3 * i + 1]!, corners[3 * i + 2]!];
 	return {
 		position: [
 			a * p[0] + b * q[0] + c * s[0],
@@ -603,11 +599,7 @@ export function gatherCell(
 	const hero = random();
 	for (let k = 0; k < count; k++) {
 		const point = pointOn(cell, random(), spread(0, k), spread(1, k));
-		const lanes = () => {
-			const light = new SpectralLanes(SPECTRAL_BUNDLE_LANES, (hero + k / count) % 1);
-			if (cell.areaRatio !== 1) light.scale([cell.areaRatio, cell.areaRatio, cell.areaRatio]);
-			return light;
-		};
+		const lanes = () => new SpectralLanes(SPECTRAL_BUNDLE_LANES, (hero + k / count) % 1);
 		if (source.kind !== 'sky') {
 			gatherAtPoint(ctx, sheets, source, point, lanes, random, work, deposit);
 			continue;

@@ -11,7 +11,11 @@
  * 2. the displayed picture must be ordinary + retained Q + explicit U, each with weight
  *    one. A weight of zero is an omission and two is a double count. It is shown as traced
  *    for this, because the display denoiser moves light between pixels;
- * 3. the denoised picture, which is what people see, must hold the same light in total.
+ * 3. the denoised picture, which is what people see, must hold the same light in total and in
+ *    each channel.
+ *
+ * Without caustics matte pixels stay with the raster, so part 1 has no traced picture to hold them
+ * against. The GPU comparison (`gpu-parity`) judges ordinary light on those against the CPU.
  */
 
 export type PassPlanes = {
@@ -65,6 +69,8 @@ export type MatchedComposition = {
 	readonly asTraced: string | null;
 	readonly denoised: CompositionFit | null;
 	readonly cleaned: boolean;
+	/** How far the pass shown as traced is from the one shown denoised: one solve each. */
+	readonly samePass: { readonly relativeL1: number } | null;
 	readonly reason: string | null;
 };
 
@@ -94,6 +100,21 @@ export function compareOrdinary(off: PassPlanes, on: PassPlanes): OrdinaryCompar
 		onMean: onSum / (3 * pixels),
 		relativeL1: difference / offSum,
 	};
+}
+
+/** Difference between the caustic channels and ordinary light of two passes of one view. */
+export function comparePasses(a: PassPlanes, b: PassPlanes): { readonly relativeL1: number } | null {
+	if (!a.channels || !b.channels || a.width !== b.width || a.height !== b.height) return null;
+	let total = 0;
+	let difference = 0;
+	for (const name of ['ordinary', 'retainedQ', 'explicitU'] as const) {
+		const [x, y] = [a.channels[name], b.channels[name]];
+		for (let i = 0; i < x.length; i++) {
+			total += Math.abs(x[i]!);
+			difference += Math.abs(x[i]! - y[i]!);
+		}
+	}
+	return { relativeL1: difference / total };
 }
 
 /** Solve a symmetric 3×3 system; `null` when a channel is absent or not separable. */
@@ -205,6 +226,7 @@ export function matchComposition(sides: {
 		asTraced: traced?.skipped ?? null,
 		denoised: fit(on),
 		cleaned: on !== null && on.skipped === null,
+		samePass: on?.pass && traced?.pass ? comparePasses(on.pass, traced.pass) : null,
 		reason: ordinary && composition ? null : 'a matched pass or the displayed picture is missing',
 	};
 }

@@ -43,18 +43,43 @@ fn away2(p: vec2f, a: vec2f, b: vec2f) -> f32 {
 fn turn(a: vec2f, b: vec2f) -> f32 { return a.x * b.y - a.y * b.x; }
 /** The cell of a hit, given its patch, or \`NONE\`. */
 fn cellAt(patch_: u32, h: Hit, x: vec3f) -> u32 {
-	var place = patch_;
-	var within = false;
-	for (var i = 0u; place == NONE && i < u.underCount; i++) {
+	// What lies under a solid comes first: the patch beside it is met a little way past its edge.
+	var place = placeUnder(h, x, 0.);
+	if (place == NONE) { place = patch_; }
+	if (place == NONE) { place = placeUnder(h, x, 1e-6); }
+	if (place == NONE) { return NONE; }
+	return cellOf(place, x);
+}
+/** Square of the way from a point to a flat triangle; zero inside it. */
+fn awayFlat(at: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {
+	let s = vec3f(turn(b - a, at - a), turn(c - b, at - b), turn(a - c, at - c));
+	if (all(s >= vec3f(0.)) || all(s <= vec3f(0.))) { return 0.; }
+	return min(away2(at, a, b), min(away2(at, b, c), away2(at, c, a)));
+}
+/** The place under a solid whose outline has this point, or as near as \`near\`, a square, says. */
+fn placeUnder(h: Hit, x: vec3f, near: f32) -> u32 {
+	for (var i = 0u; i < u.underCount; i++) {
 		let row = patches[u.under + i];
 		if (row.x != h.entry || row.y != select(1u, 0u, h.front)) { continue; }
-		let r = patches[u.places + 3u * row.z + 2u];
-		if (r.z == NONE) { place = row.z; continue; }
-		let a = dot(x, bitcast<vec3f>(patches[u.places + 3u * row.z].xyz)) + bitcast<f32>(patches[u.places + 3u * row.z].w);
-		let b = dot(x, bitcast<vec3f>(patches[u.places + 3u * row.z + 1u].xyz)) + bitcast<f32>(patches[u.places + 3u * row.z + 1u].w);
-		if (a > -0.001 && a < f32(r.y) + 0.001 && b > -0.001 && b < f32(r.z) + 0.001) { place = row.z; }
+		let outline = u.under + u.underCount + row.w;
+		let r0 = bitcast<vec4f>(patches[outline]);
+		let r1 = bitcast<vec4f>(patches[outline + 1u]);
+		let r2 = bitcast<vec4f>(patches[outline + 2u]);
+		// Another face of the same thing can lie across the outline.
+		if (abs(dot(x, r2.xyz) + r2.w) > 0.0001) { continue; }
+		let box = bitcast<vec4f>(patches[outline + 3u]);
+		let at = vec2f(dot(x, r0.xyz) + r0.w, dot(x, r1.xyz) + r1.w);
+		if (any(at < box.xy - 0.001) || any(at > box.zw + 0.001)) { continue; }
+		let count = patches[outline + 4u].x;
+		for (var t = 0u; t < count; t++) {
+			let ab = bitcast<vec4f>(patches[outline + 5u + 2u * t]);
+			let c = bitcast<vec4f>(patches[outline + 6u + 2u * t]);
+			if (awayFlat(at, ab.xy, ab.zw, c.xy) <= near) { return row.z; }
+		}
 	}
-	if (place == NONE) { return NONE; }
+	return NONE;
+}
+fn cellOf(place: u32, x: vec3f) -> u32 {
 	let r0 = patches[u.places + 3u * place];
 	let r1 = patches[u.places + 3u * place + 1u];
 	let r2 = patches[u.places + 3u * place + 2u];
@@ -77,9 +102,8 @@ fn cellAt(patch_: u32, h: Hit, x: vec3f) -> u32 {
 		let ab = bitcast<vec4f>(patches[u.places + bucket.y + 2u * t]);
 		let c = patches[u.places + bucket.y + 2u * t + 1u];
 		let c2 = bitcast<vec2f>(c.xy);
-		let s = vec3f(turn(ab.zw - ab.xy, at - ab.xy), turn(c2 - ab.zw, at - ab.zw), turn(ab.xy - c2, at - c2));
-		if (all(s >= vec3f(0.)) || all(s <= vec3f(0.))) { return c.z; }
-		let d = min(away2(at, ab.xy, ab.zw), min(away2(at, ab.zw, c2), away2(at, c2, ab.xy)));
+		let d = awayFlat(at, ab.xy, ab.zw, c2);
+		if (d == 0.) { return c.z; }
 		if (d < least) { least = d; cell = c.z; }
 	}
 	return cell;

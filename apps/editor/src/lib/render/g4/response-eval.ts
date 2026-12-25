@@ -273,11 +273,11 @@ export function responseFamilyCompatibilityIssues(
 
 /**
  * The diffuse family a surface answers with, or null when it has no diffuse share or no accepted
- * family. Transport, storage, publication and the eye all ask this one function, so a receiver is
+ * family. Sheen is such a share too, even over a base that is taken as black. Transport, storage, publication and the eye all ask this one function, so a receiver is
  * never collected under one family and read under another.
  */
 export function diffuseResponseFamily(shading: SurfaceShading): DiffuseResponseFamily | null {
-	if (!shading.rho.some((value) => value > 0)) return null;
+	if (!hasSheen(shading) && !shading.rho.some((value) => value > 0)) return null;
 	for (const family of [
 		'lambert-uncoupled',
 		'coupled-dielectric-diffuse',

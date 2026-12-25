@@ -105,10 +105,12 @@ fn three(at: u32) -> vec3f { return vec3f(sums[at], sums[at + 1u], sums[at + 2u]
 		for (var o = first[g.x]; o >= 0; o = chain[o].next) {
 			let raw = u32(o) * stride();
 			let mean = u32(o) * values;
+			let own = sums[raw + 8u + c % 3u];
 			let weight = before[mean + c % 3u];
-			// Light arrives only through the weight, so without one there is none.
-			if (weight > 0.) { sum += sums[raw + 8u + c % 3u] / weight * before[mean + 3u + c]; }
-			sum -= sums[raw + LIGHT + c];
+			// Light that did not come through the bounce cannot be shared by its weight.
+			if (own > ${K.leastWeight} && weight > ${K.leastWeight}) {
+				sum += own / weight * before[mean + 3u + c] - sums[raw + LIGHT + c];
+			}
 		}
 		after[g.x * u.channels + c] = sum;
 	}

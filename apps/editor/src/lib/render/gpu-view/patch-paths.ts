@@ -69,7 +69,7 @@ export async function readPatches(
 				const patch = list[first + i]! & 0xfffff;
 				if (rows[at + 3] === PATCH_PATH.covered) continue;
 				if (rows[at + 3] !== PATCH_PATH.good) undecided.add(patch);
-				factors[patch] = rows[at + 4]!;
+				if (rows[at + 4]! > 0) factors[patch] = rows[at + 4]!;
 				const cell = rows[at + 5]!;
 				const daylight = cell < 0 ? null : shown?.(cell);
 				const light = [0, 1, 2].map((c) => rows[at + c]! + (daylight?.[c] ?? 0));
@@ -209,6 +209,7 @@ export async function solvePatches(input: {
 		if (!block) return null;
 		own.set(block.own, 3 * i);
 		exposed[i] = block.exposed[0]!;
+		read.factors[i] = block.factors[0]!;
 	}
 	const powers = new Float64Array(count);
 	for (let i = 0; i < count; i++)

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { produceCaustic, type CausticOutcome } from '$lib/render/g4/caustic-producer';
 import { momentEntryBytes } from '$lib/render/g4/forward-executor';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { shadow, type Weather } from '$lib/render/weather/clouds';
 import { mirrorScene } from '../stage-6a-fixtures';
 
 type Fixture = Awaited<ReturnType<typeof mirrorScene>>;
@@ -70,6 +71,60 @@ describe('WS6-correct production producer wiring', () => {
 		expect(lit).toBeLessThan(leaves.length);
 		expect(entries).toBeGreaterThan(lit);
 		expect(entries).toBeLessThanOrEqual(2 * (lit + domains));
+	}, 60_000);
+
+	it('sends the light of the sun through the clouds', async () => {
+		const fixture = await settled();
+		const layer = {
+			base: 100,
+			top: 200,
+			coverage: 1,
+			opticalDepth: 1.2,
+			originX: 0,
+			originZ: 0,
+			phaseX: 0,
+			phaseZ: 0,
+			seed: 1,
+			precipitation: 0,
+		};
+		const { direction } = fixture.sources.lights[0] as unknown as { direction: [number, number, number] };
+		const flux = async (weather?: Weather) => {
+			const job = fixture.causticJob(SMALL);
+			const field = {
+				layout: 'e1-horizon/1',
+				width: 2,
+				height: 2,
+				observerHeightMeters: 0,
+				frame: { up: [0, 1, 0], east: [1, 0, 0], north: [0, 0, -1] },
+				profileKey: '',
+				sourcesKey: '',
+				recipeKey: '',
+				data: new Float32Array(12),
+			};
+			const sky = { field: { ...field, ...(weather ? { weather } : {}) } };
+			const outcome = await produceCaustic(
+				fixture.world.scene,
+				fixture.host,
+				2,
+				fixture.epoch(),
+				{ ...job, sources: { ...job.sources, sky } as unknown as typeof job.sources },
+				() => false,
+			);
+			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+			return outcome.report.variability!.perSource.sun!.flux as unknown as number;
+		};
+		const clear = await flux();
+		const overcast = await flux({
+			layer,
+			bodies: [{ direction, directNormalIlluminance: [0, 0, 0] }],
+			sky: [0, 0, 0],
+			ground: [0, 0, 0],
+			clear: new Float32Array(12),
+		} as unknown as Weather);
+		expect(clear).toBeGreaterThan(0);
+		// A complete cover is even, so all of the light is dimmed by one factor. The two runs aim
+		// their paths differently, which leaves some noise.
+		expect(Math.abs(overcast / clear / shadow(layer, [0, 0, 0], direction) - 1)).toBeLessThan(0.05);
 	}, 60_000);
 
 	it('charges statistics as cells light up and stops when they no longer fit', async () => {

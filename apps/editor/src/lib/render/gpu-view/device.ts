@@ -29,6 +29,7 @@ export type GpuDevice = {
 	readonly limits: {
 		readonly maxBufferSize: number;
 		readonly maxStorageBufferBindingSize: number;
+		readonly maxComputeWorkgroupsPerDimension: number;
 	};
 	readonly lost: Promise<unknown>;
 	readonly queue: {
@@ -51,6 +52,10 @@ export type GpuDevice = {
 	createCommandEncoder(): GpuEncoder;
 	pushErrorScope(filter: 'out-of-memory' | 'validation'): void;
 	popErrorScope(): Promise<unknown>;
+	addEventListener(
+		type: 'uncapturederror',
+		listener: (event: { readonly error: { readonly message: string } }) => void,
+	): void;
 	destroy(): void;
 };
 type Gpu = {
@@ -64,6 +69,26 @@ type Gpu = {
 export const USAGE = { read: 0x01, from: 0x04, to: 0x08, uniform: 0x40, storage: 0x80 } as const;
 export const MAP_READ = 0x01;
 export const COMPUTE = 0x4;
+
+/**
+ * Whether the device had room for what `make` creates. A buffer without memory does not throw: all
+ * work with it is skipped, and what is read back are zeros.
+ */
+export async function hasRoom(device: GpuDevice, make: () => void): Promise<boolean> {
+	device.pushErrorScope('validation');
+	device.pushErrorScope('out-of-memory');
+	let errors: Promise<unknown[]>;
+	try {
+		make();
+	} finally {
+		errors = Promise.all([device.popErrorScope(), device.popErrorScope()]);
+		errors.catch(() => {});
+	}
+	return errors.then(
+		(found) => found.every((error) => !error),
+		() => false,
+	);
+}
 
 /** A device with as large buffers as there are, or `null` without WebGPU. */
 export async function openDevice(): Promise<GpuDevice | null> {

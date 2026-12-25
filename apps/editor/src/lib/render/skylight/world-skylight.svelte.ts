@@ -201,9 +201,12 @@ export function provideSpatialSkylight(
 		producer.geometryChanged();
 		bump();
 	});
+	let wasPaused = false;
 	$effect(() => {
 		const sky = readSky();
 		const paused = readPaused();
+		if (wasPaused && !paused) causticController?.resume();
+		wasPaused = paused;
 		const geographic = sky !== null && isGeographicSky(sky);
 		producer.source(
 			geographic,
@@ -261,5 +264,12 @@ export function provideSpatialSkylight(
 		void publications;
 		return producer.presents(local(product)!);
 	});
-	return producer;
+	return {
+		...producer,
+		/** The tab is shown again. */
+		resume() {
+			producer.resume();
+			causticController?.resume();
+		},
+	};
 }

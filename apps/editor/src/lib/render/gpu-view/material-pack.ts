@@ -18,11 +18,17 @@ export function materialRefusal(
 	materials: readonly OpticalMaterial[],
 	shading: ReadonlyMap<string, SurfaceShading>,
 ): string | null {
-	const layered = materials.some(({ id, drawableId }) => {
+	for (const { id, drawableId, surface } of materials) {
 		const s = shading.get(drawableId ?? id);
-		return s !== undefined && isLayered(s);
-	});
-	return layered ? 'layered-material' : null;
+		if (!s) {
+			if (surface.kind === 'opaque') return 'unshaded-material';
+			continue;
+		}
+		if (isLayered(s)) return 'layered-material';
+		if ((s.wetFilm?.coverage ?? 0) > 0) return 'wet-material';
+		if (s.rho.some((v) => v > 0) && !diffuseResponseFamily(s)) return 'unsupported-response-family';
+	}
+	return null;
 }
 
 /** The share a plain dielectric lobe reflects, over the grid its own tables use. */

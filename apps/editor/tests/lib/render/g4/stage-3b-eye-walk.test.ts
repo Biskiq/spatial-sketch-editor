@@ -197,6 +197,10 @@ describe('G4 Stage 3b state-gated eye walk', () => {
 		expect(diffuseResponseFamily(COUPLED_SHADING)).toBe('coupled-dielectric-diffuse');
 		expect(diffuseResponseFamily(CHARLIE_SHADING)).toBe('charlie-sheen-layered');
 		expect(diffuseResponseFamily(BLACK_SHADING)).toBeNull();
+		// Production cloth: D1 takes its base as black, but its sheen still answers to light.
+		expect(diffuseResponseFamily({ ...CHARLIE_SHADING, rho: [0, 0, 0] })).toBe(
+			'charlie-sheen-layered',
+		);
 
 		expect(resolveEyeDiffuseRoute(routeInput('gated-hybrid', LAMBERT_SHADING, true, true))).toEqual({
 			kind: 'Q',

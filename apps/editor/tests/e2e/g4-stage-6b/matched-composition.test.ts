@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareOrdinary, fitComposition, matchComposition, type PassPlanes } from './matched-composition';
+import { compareOrdinary, comparePasses, fitComposition, matchComposition, type PassPlanes } from './matched-composition';
 
 const WIDTH = 12;
 const HEIGHT = 8;
@@ -81,6 +81,13 @@ describe('matched caustics off/on comparison', () => {
 	] as const)('sees %s', (_, [o, q, u], channel, weight) => {
 		const fit = fitComposition(enlarge(mix(o, q, u)), on)!;
 		expect(fit.weights![channel]).toBeCloseTo(weight, 3);
+	});
+
+	it('tells a pass shown as traced from the one shown denoised', () => {
+		expect(comparePasses(on, on)).toEqual({ relativeL1: 0 });
+		const other = pass({ ordinary, retainedQ, explicitU: explicitU.map((v) => 0.9 * v) }, mix(1, 1, 0.9));
+		expect(comparePasses(on, other)!.relativeL1).toBeGreaterThan(0.03);
+		expect(comparePasses(on, pass(null, ordinary))).toBeNull();
 	});
 
 	it('ignores pixels that mix in the raster picture', () => {

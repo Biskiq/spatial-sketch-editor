@@ -358,6 +358,18 @@ function brokenRootRanges(ranges, sources) {
 	return broken;
 }
 
+/** The luminance of a flux, as the variability report of a source gives it. */
+const lumaOf = ([r = 0, g = 0, b = 0] = []) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+/** Only a pure metal has no diffuse light to keep; every other surface has to be qualified. */
+const isPureMetal = ({ transport, metalness }) => transport === 'no-diffuse' && metalness === 1;
+
+const isAmount = (value) => Number.isFinite(value) && value > 0;
+
+/** Work left out, done with less, or done without its guide. */
+const REFUSED_LABEL =
+	/refus|non-passive|invalid|untrusted|withheld|failed|unresolved|allocation-frozen|guide-unavailable|coarsened|capacity-limited/;
+
 /** WS1 · full-scene Stage G4 publication, dielectric admission and budget shape. */
 const fullSceneG4Publication = {
 	id: 'ws1.full-scene-g4-publication',
@@ -410,20 +422,25 @@ const fullSceneG4Publication = {
 		]);
 		gate('stage.labels.sky-caster-guided', () => {
 			// The sky reaches the scene two ways: roots aimed by the launch guide, and samples that
-			// receivers take of it. Labels alone show neither.
+			// receivers take of it. Labels alone show neither, and the flux of a source is both together.
 			const sky = sources().filter((id) => id === 'sky').length;
-			const aimed = labels().includes('ws6-launch-guide') && Boolean(report().guideKey);
+			// A source without a guide adds the second label, whatever the others have.
+			const aimed =
+				labels().includes('ws6-launch-guide') &&
+				!labels().includes('ws6-launch-guide-unavailable') &&
+				Boolean(report().guideKey);
 			const { flux = 0 } = variability()?.perSource?.sky ?? {};
 			const gathered = (report().gathered ?? []).filter((entry) => entry.sourceId === 'sky');
 			const arrives = gathered[0]?.flux?.some((value) => value > 0) === true;
+			const traced = flux - lumaOf(gathered[0]?.flux);
 			return [
 				sky === 1 &&
 					aimed &&
-					flux > 0 &&
+					traced > 1e-6 * flux &&
 					gathered.length === 1 &&
 					gathered[0].samplesPerCell > 0 &&
 					arrives,
-				`full-scene G4 aims at the casters for the sky and gathers it on the receivers (sources=${sky}, guide=${aimed}, flux=${flux}, samples per cell=${gathered[0]?.samplesPerCell})`,
+				`full-scene G4 aims at the casters for the sky and gathers it on the receivers (sources=${sky}, guide=${aimed}, traced flux=${traced} of ${flux}, samples per cell=${gathered[0]?.samplesPerCell})`,
 			];
 		});
 		gate('stage.admission.mixed-casters', () => {
@@ -444,21 +461,22 @@ const fullSceneG4Publication = {
 		]);
 		gate('stage.labels.no-refusal', () => {
 			const allocation = report().allocation;
-			const refused = labels().filter((label) =>
-				/refus|non-passive|invalid|untrusted|withheld|failed|unresolved/.test(label),
-			);
+			const refused = labels().filter((label) => REFUSED_LABEL.test(label));
+			const families = report().receiverFamilies ?? [];
 			const judged = new Set(
 				(report().terminal?.casters ?? []).map((entry) => `${entry.sourceId} ${entry.casterId}`),
 			);
 			const checks = {
 				labels: refused.length === 0,
 				detail: report().detail === null,
-				allocated: allocation?.status === 'allocated' && Boolean(allocation.planKey),
+				allocated:
+					allocation?.status === 'allocated' &&
+					Boolean(allocation.planKey) &&
+					allocation.pilotReplicates > 0,
 				transported: Array.isArray(report().untransported) && report().untransported.length === 0,
-				// A pure metal has no diffuse light to keep; every other surface has to be qualified.
-				receivers: (report().receiverFamilies ?? []).every(
-					(family) => family.qualified === true || family.transport === 'no-diffuse',
-				),
+				receivers:
+					families.some((family) => family.qualified === true) &&
+					families.every((family) => family.qualified === true || isPureMetal(family)),
 				explicitU: memory()?.uStoreWithheldReason === null && memory().uStoreWithheldLeaves === 0,
 				// Sparse support is allowed, but every source has to be judged on every caster.
 				casters: judged.size > 0 && judged.size === sources().length * admission().length,
@@ -472,7 +490,7 @@ const fullSceneG4Publication = {
 					.map(([name]) => name)
 					.join(
 						', ',
-					)}; ${refused.join(', ')}; flags: ${(allocation?.unresolvedFlags ?? []).filter((flag) => !flag.includes(':')).join(', ')}; accuracy goals missed: ${missed.join(', ')})`,
+					)}; ${refused.join(', ')}; D1 between patches: ${labels().includes('d1-provisional') ? 'provisional' : 'qualified'}; flags: ${(allocation?.unresolvedFlags ?? []).filter((flag) => !flag.includes(':')).join(', ')}; accuracy goals missed: ${missed.join(', ')})`,
 			];
 		});
 		gate('stage.sources.six', () => [
@@ -521,14 +539,42 @@ const fullSceneG4Publication = {
 			`full-scene G4 report records ledger peak live CPU bytes (${memory()?.ledgerPeakLiveCpuBytes})`,
 		]);
 		gate('stage.memory.ledger-within-ceiling', () => [
-			memory()?.ledgerPeakLiveCpuBytes <= memory()?.capacityCeilingCpuBytes,
-			`full-scene G4 ledger peak live CPU stays within the ceiling (${memory()?.ledgerPeakLiveCpuBytes} <= ${memory()?.capacityCeilingCpuBytes})`,
+			isAmount(memory()?.ledgerCeilingCpuBytes) &&
+				memory().ledgerPeakLiveCpuBytes <= memory().ledgerCeilingCpuBytes,
+			`full-scene G4 ledger peak live CPU stays within the ledger's own ceiling (${memory()?.ledgerPeakLiveCpuBytes} <= ${memory()?.ledgerCeilingCpuBytes})`,
 		]);
 		gate('stage.memory.capacity-within-ceiling', () => [
 			// The limit is what this machine was given. 1 GiB is where the M2 starts, not a cap.
-			memory()?.capacityPeakCpuBytes <= memory()?.capacityCeilingCpuBytes,
+			isAmount(memory()?.capacityPeakCpuBytes) &&
+				isAmount(memory().capacityCeilingCpuBytes) &&
+				memory().capacityPeakCpuBytes <= memory().capacityCeilingCpuBytes,
 			`full-scene G4 worker capacity peak stays within the ceiling (${memory()?.capacityPeakCpuBytes} <= ${memory()?.capacityCeilingCpuBytes})`,
 		]);
+		gate('stage.memory.views-within-budget', () => {
+			// What the page holds itself, CPU and GPU. The sum may pass its normal limit for a while, up
+			// to the peak it was given; how often it did is told, not judged.
+			const views = ['stage', 'preview'].map((view) => {
+				const { limits, peak, unified, overruns, lastRefusal } = need(
+					o.row?.full?.snapshots?.[view]?.capacity,
+					`${view} capacity was not collected`,
+				);
+				const together = Math.max(unified?.peak, lastRefusal?.requiredBytes ?? 0);
+				return {
+					ok:
+						[peak?.cpu, peak?.gpu, unified?.peak, limits?.cpu, limits?.gpu, limits?.unified].every(
+							isAmount,
+						) &&
+						peak.cpu <= limits.cpu &&
+						peak.gpu <= limits.gpu &&
+						together <= (limits.peak ?? limits.unified),
+					text: `${view} cpu ${peak?.cpu}/${limits?.cpu}, gpu ${peak?.gpu}/${limits?.gpu}, together ${together}/${limits?.unified} (peak ${limits?.peak}), over the normal limit ${overruns} times`,
+				};
+			});
+			return [
+				views.every(({ ok }) => ok),
+				`both views stay within the memory this machine was given (${views.map(({ text }) => text).join('; ')})`,
+			];
+		});
 		gate('stage.memory.no-dense-matrix', () => [
 			memory()?.denseQualificationMatrixBytes === 0,
 			'full-scene G4 report forms no dense qualification matrix',
@@ -939,8 +985,10 @@ const fullToggle = {
 			const r = need(toggle().onOutcome, 're-enabled G4 terminal wait did not run');
 			const labels = r.state?.labels ?? [];
 			return [
-				labels.includes('dielectric-caster-active') && labels.includes('sky-caster-guided'),
-				`re-enabled full-scene G4 report keeps dielectric and sky caster labels (${labels.join(', ')})`,
+				labels.includes('dielectric-caster-active') &&
+					labels.includes('ws6-launch-guide') &&
+					!labels.some((label) => REFUSED_LABEL.test(label)),
+				`re-enabled full-scene G4 report keeps its dielectric casters and the guides of every source (${labels.join(', ')})`,
 			];
 		});
 	},
@@ -948,6 +996,11 @@ const fullToggle = {
 
 /** Weight error, and share of unexplained light, allowed in the matched comparison. */
 const MATCHED_TOLERANCE = 0.01;
+/**
+ * Weight error of one channel in the denoised picture. The denoiser moves light between pixels, so
+ * the fit is looser than as traced; a channel that it removes, doubles or washes out is far beyond.
+ */
+const DENOISED_WEIGHT_TOLERANCE = 0.05;
 
 /**
  * Matched G4 ON qualified product, composed once over the same ordinary light as G4 OFF. Owned
@@ -997,29 +1050,36 @@ const matchedOnQualification = {
 		});
 		gate('matched-on.linear-adds-radiance', () => {
 			const { weights, relativeL1, meanOrdinary, meanAttributable, meanDisplayed } = composed().composition;
-			const { asTraced } = matched().composition;
+			const { asTraced, samePass } = matched().composition;
 			return [
 				// The display denoiser moves light between pixels, so channels are fitted without it.
 				typeof asTraced === 'string' &&
+					samePass?.relativeL1 <= MATCHED_TOLERANCE &&
 					weights !== null &&
 					near(weights.ordinary, 1) &&
 					near(weights.retainedQ, 1) &&
 					near(weights.explicitU, 1) &&
 					relativeL1 <= MATCHED_TOLERANCE &&
 					meanAttributable > 0,
-				`the picture shown as traced (${asTraced}) holds ordinary, retained Q and explicit U light once each (weights ${JSON.stringify(weights)}, L1 ${relativeL1}; ordinary ${meanOrdinary} + G4 ${meanAttributable} = ${meanDisplayed})`,
+				`the picture shown as traced (${asTraced}; pass differs by ${samePass?.relativeL1} from the denoised one's) holds ordinary, retained Q and explicit U light once each (weights ${JSON.stringify(weights)}, L1 ${relativeL1}; ordinary ${meanOrdinary} + G4 ${meanAttributable} = ${meanDisplayed})`,
 			];
 		});
 		gate('matched-on.denoised-keeps-light', () => {
 			const { cleaned, denoised } = need(matched().composition, 'matched pictures were not compared');
-			const { relativeL1, meanOrdinary, meanAttributable, meanDisplayed } = need(
+			const { weights, relativeL1, meanOrdinary, meanAttributable, meanDisplayed } = need(
 				denoised,
 				'the denoised picture was not compared',
 			);
 			const total = meanDisplayed / (meanOrdinary + meanAttributable);
 			return [
-				cleaned === true && near(total, 1) && relativeL1 <= MATCHED_TOLERANCE,
-				`the denoised picture shows the light of its pass (cleaned=${cleaned}, total ${total}, L1 ${relativeL1})`,
+				cleaned === true &&
+					near(total, 1) &&
+					relativeL1 <= MATCHED_TOLERANCE &&
+					weights !== null &&
+					['ordinary', 'retainedQ', 'explicitU'].every(
+						(channel) => Math.abs(weights[channel] - 1) <= DENOISED_WEIGHT_TOLERANCE,
+					),
+				`the denoised picture shows the light of its pass, each channel within ${DENOISED_WEIGHT_TOLERANCE} (cleaned=${cleaned}, total ${total}, L1 ${relativeL1}, weights ${JSON.stringify(weights)})`,
 			];
 		});
 		gate('matched-on.linear-finite-non-zero', () => {
@@ -1332,6 +1392,8 @@ const lifecycle = {
 
 // ---------------------------------------------------------------- WS8
 
+/** What `journey-ws8-u-gain` sets the sky to. */
+const WS8_SKY_GAIN = 1.5;
 const ws8Observation = (o, key) => o.row?.[key] ?? null;
 const ws8Report = (obs) =>
 	need(
@@ -1393,7 +1455,8 @@ const ws8SpectralFirstPublication = {
 		gate('ws8.spectral.preview.published', () => {
 			const preview = need(o.row?.full?.snapshots?.preview?.caustic, 'Preview caustic state was not collected');
 			const g3 = need(o.row?.full?.g3?.preview, 'Preview G3 readback was not collected');
-			const { qualified, ownedPixels, qualifiedPixels } = g3.g4 ?? {};
+			const { qualified, ownedPixels, qualifiedPixels, publicationVersion } = g3.g4 ?? {};
+			const shown = o.row.full.snapshots.preview.g3;
 			return [
 				preview.lastStatus === 'published' &&
 					preview.running === false &&
@@ -1402,8 +1465,12 @@ const ws8SpectralFirstPublication = {
 					g3.epochCurrent === true &&
 					qualified === true &&
 					ownedPixels > 0 &&
-					qualifiedPixels === ownedPixels,
-				`visitor Preview shows its own published, qualified G4 light (status=${preview.lastStatus}, reason=${preview.lastReason}, final=${g3.final}, qualified=${qualifiedPixels}/${ownedPixels})`,
+					qualifiedPixels === ownedPixels &&
+					Boolean(publicationVersion) &&
+					publicationVersion === shown?.caustic?.version &&
+					shown.denoiser?.cleaned > 0 &&
+					shown.denoiser.skipped === null,
+				`visitor Preview shows its own published, qualified G4 light, denoised (status=${preview.lastStatus}, reason=${preview.lastReason}, final=${g3.final}, qualified=${qualifiedPixels}/${ownedPixels}, version ${publicationVersion} of ${shown?.caustic?.version}, denoiser ${JSON.stringify(shown?.denoiser)})`,
 			];
 		});
 		gate('ws8.spectral.report.contract', () => {
@@ -1553,7 +1620,7 @@ const ws8ExplicitUPublication = {
 			const families = Array.isArray(report().receiverFamilies) ? report().receiverFamilies : [];
 			// The report keys materials by drawable, so the gate covers every material: the ceramic
 			// receiver must be present, and whatever is not a pure metal must be exact U.
-			const receivers = families.filter((item) => item.reason !== 'no-diffuse-response');
+			const receivers = families.filter((item) => !isPureMetal(item));
 			return [
 				(obs.info?.entityIds ?? []).includes('exhibit-ws8-u-floor-receiver') &&
 					receivers.length > 0 &&
@@ -1750,15 +1817,26 @@ const ws8UGainReplay = {
 			const u1 = ws8ChannelSum(c1, 'explicitU');
 			const combined0 = ws8ChannelSum(c0, 'combined');
 			const combined1 = ws8ChannelSum(c1, 'combined');
+			// Two independent solves: every source brings its gain times what it brought, within noise.
+			const [b, a] = [before, after].map((obs) => ws8Report(obs).variability?.perSource ?? {});
+			const ids = Object.keys(b);
+			const off = ids.map((id) => {
+				const gain = id === 'sky' ? WS8_SKY_GAIN : 1;
+				const noise = Math.hypot(gain * b[id].standardError, a[id]?.standardError);
+				return Math.abs(a[id]?.flux - gain * b[id].flux) / noise;
+			});
 			return [
-				u0 > 0 &&
+				ids.includes('sky') &&
+					ids.length === Object.keys(a).length &&
+					off.every((z) => z <= 4) &&
+					u0 > 0 &&
 					Number.isFinite(u1) &&
 					u1 > u0 &&
 					(c1?.explicitU?.nonzero ?? 0) > 0 &&
 					Number.isFinite(combined0) &&
 					combined1 > combined0 &&
 					Math.abs(combined1 - combined0) > Math.max(1e-9, combined0 * 1e-6),
-				`sky gain 1.5 increases the explicit-U contribution and the combined radiance (explicitU ${u0} -> ${u1}, combined ${combined0} -> ${combined1})`,
+				`sky gain 1.5 increases the explicit-U contribution and the combined radiance (explicitU ${u0} -> ${u1}, combined ${combined0} -> ${combined1}; each source off its gain by ${off.map((z) => z.toFixed(1)).join(', ')} standard errors)`,
 			];
 		});
 		gate('ws8.gain.g4-current-additive', () => {

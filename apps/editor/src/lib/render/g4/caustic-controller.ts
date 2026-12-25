@@ -339,9 +339,12 @@ async function afterPicture(
 	stopped: () => boolean,
 ): Promise<void> {
 	let waited = 0;
+	let asked = performance.now();
 	do {
 		await new Promise((resolve) => setTimeout(resolve, PICTURE_POLL_MS));
-		if (picturing() === 'waiting') waited += PICTURE_POLL_MS;
+		const now = performance.now();
+		if (picturing() === 'waiting') waited += now - asked;
+		asked = now;
 	} while (!stopped() && picturing() !== null && waited < PICTURE_WAIT_MS);
 }
 
@@ -378,7 +381,13 @@ export function createCausticController(options: {
 	let running: AbortController | null = null;
 	let current: RetainedProduct | null = null;
 	/** After a D1-superseded, failed, cancelled or rejected update, wait for D1 to settle anew (no hot retry). */
-	let retryAfter: { readonly serial: number; readonly key: string } | null = null;
+	let retryAfter: {
+		readonly serial: number;
+		readonly key: string;
+		readonly resumes: number;
+	} | null = null;
+	/** Times the view came back. An update that its absence ended may start again. */
+	let resumes = 0;
 	/** True after a transient loss of physical inputs while a product was retained. */
 	let sawUnsettled = false;
 	let starts = 0;
@@ -842,6 +851,7 @@ export function createCausticController(options: {
 	): void {
 		const controller = new AbortController();
 		running = controller;
+		const since = resumes;
 		ws6Progress = null;
 		ws6FirstLightMs = null;
 		const requestedAtMs = performance.now();
@@ -1060,13 +1070,13 @@ export function createCausticController(options: {
 					markProvisionalFor(nextKey);
 					cancelled++;
 					emit('cancelled', nextKey, result.reason ?? 'cancelled');
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				} else if (result.status === 'stale-discarded') {
 					markProvisionalFor(nextKey);
 					staleRejected++;
 					emit('stale-rejected', nextKey, result.reason ?? 'stale');
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				} else {
 					markProvisionalFor(nextKey);
@@ -1075,10 +1085,31 @@ export function createCausticController(options: {
 					lastStatus = 'failed';
 					lastReason = result.reason ?? result.status;
 					emit('failed', nextKey, lastReason);
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				}
 			});
+		};
+		/** Settle an update that was stopped or replaced; it must not do anything more. */
+		const stale = (): boolean => {
+			if (!disposed && !controller.signal.aborted && key === nextKey) return false;
+			finishRunning(controller);
+			staleRejected++;
+			emit('stale-rejected', nextKey, 'stale');
+			return true;
+		};
+		/** Wait until no other world of the site is solved in full, and keep the turn to the end. */
+		const takeTurn = async (): Promise<void> => {
+			const { signal } = controller;
+			if (!options.turn || turns.has(controller) || signal.aborted) return;
+			try {
+				const release = await options.turn(signal);
+				if (signal.aborted) return release();
+				turns.set(controller, release);
+				signal.addEventListener('abort', () => endTurn(controller), { once: true });
+			} catch {
+				// The wait was ended with the update.
+			}
 		};
 		const requestAllocation = (): void => {
 			const allocate = options.client.causticAllocate;
@@ -1090,18 +1121,13 @@ export function createCausticController(options: {
 				lastStatus = 'failed';
 				lastReason = 'ws6-allocation-unavailable';
 				emit('failed', nextKey, lastReason);
-				retryAfter = { serial, key: nextKey };
+				retryAfter = { serial, key: nextKey, resumes: since };
 				key = null;
 				return;
 			}
 			void allocate({ ...job, budget: degradedBudget }, nextKey, controller.signal).then(
-				(reply) => {
-					if (disposed || controller.signal.aborted || key !== nextKey) {
-						finishRunning(controller);
-						staleRejected++;
-						emit('stale-rejected', nextKey, 'stale');
-						return;
-					}
+				async (reply) => {
+					if (stale()) return;
 					if (!reply) {
 						finishRunning(controller);
 						markProvisionalFor(nextKey);
@@ -1109,7 +1135,7 @@ export function createCausticController(options: {
 						lastStatus = 'cancelled';
 						lastReason = 'allocation-cancelled';
 						emit('cancelled', nextKey, lastReason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 						return;
 					}
@@ -1144,20 +1170,20 @@ export function createCausticController(options: {
 							markProvisionalFor(nextKey);
 							cancelled++;
 							emit('cancelled', nextKey, reason ?? 'ws6-allocation-cancelled');
-							retryAfter = { serial, key: nextKey };
+							retryAfter = { serial, key: nextKey, resumes: since };
 							key = null;
 						} else if (outcome.status === 'superseded') {
 							markProvisionalFor(nextKey);
 							superseded++;
 							emit('superseded', nextKey, reason ?? 'ws6-allocation-superseded');
-							retryAfter = { serial, key: nextKey };
+							retryAfter = { serial, key: nextKey, resumes: since };
 							key = null;
 						} else {
 							markProvisionalFor(nextKey);
 							stepDownDegradationInternal();
 							failed++;
 							emit('failed', nextKey, reason ?? 'ws6-allocation-failed');
-							retryAfter = { serial, key: nextKey };
+							retryAfter = { serial, key: nextKey, resumes: since };
 							key = null;
 						}
 						return;
@@ -1176,10 +1202,13 @@ export function createCausticController(options: {
 						lastStatus = 'failed';
 						lastReason = invalid;
 						emit('failed', nextKey, invalid);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 						return;
 					}
+					// Retained light was to answer, but what came is a plan that has to be traced.
+					if (reply.allocation.reason !== 'relight-reused') await takeTurn();
+					if (stale()) return;
 					try {
 						beginTransaction(reply.plan, reply.allocation);
 					} catch (error) {
@@ -1191,7 +1220,7 @@ export function createCausticController(options: {
 						lastStatus = 'failed';
 						lastReason = reason;
 						emit('failed', nextKey, reason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					}
 				},
@@ -1208,26 +1237,17 @@ export function createCausticController(options: {
 					lastStatus = 'cancelled';
 					lastReason = 'transport-rejected';
 					emit('cancelled', nextKey, lastReason);
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				},
 			);
 		};
 		/** First light is on the screen; the rest waits until no other world is solved in full. */
 		const allocateInTurn = async (): Promise<void> => {
-			const { signal } = controller;
-			if (!options.turn) return requestAllocation();
-			try {
-				const release = await options.turn(signal);
-				if (signal.aborted) release();
-				else {
-					turns.set(controller, release);
-					signal.addEventListener('abort', () => endTurn(controller), { once: true });
-				}
-			} catch {
-				// The wait was ended with the update, which `requestAllocation` settles.
-			}
-			requestAllocation();
+			await takeTurn();
+			// An update that ended meanwhile must not reach the worker: its request would take the
+			// place of the one that replaced it.
+			if (!stale()) requestAllocation();
 		};
 		// First-light publication is deliberately separate from the production
 		// estimator: an independent design epoch at 8 × 512 roots per source.
@@ -1327,18 +1347,18 @@ export function createCausticController(options: {
 					} else if (outcome.status === 'cancelled') {
 						cancelled++;
 						emit('cancelled', nextKey, lastReason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					} else if (outcome.status === 'failed') {
 						stepDownDegradationInternal();
 						failed++;
 						emit('failed', nextKey, lastReason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					} else {
 						superseded++;
 						emit('superseded', nextKey, lastReason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					}
 				},
@@ -1352,7 +1372,7 @@ export function createCausticController(options: {
 					stepDownDegradationInternal();
 					cancelled++;
 					emit('cancelled', nextKey, 'transport-rejected');
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				},
 			);
@@ -1370,6 +1390,7 @@ export function createCausticController(options: {
 		clearOutcome();
 		const controller = new AbortController();
 		running = controller;
+		const since = resumes;
 		starts++;
 		emit('start', nextKey);
 		// The update's whole key is its revision: a source, gain, albedo or route edit keeps or
@@ -1506,19 +1527,19 @@ export function createCausticController(options: {
 					} else if (outcome.status === 'cancelled') {
 						cancelled++;
 						emit('cancelled', nextKey, reason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					} else if (outcome.status === 'failed') {
 						// WS5/C13: step down one degradation rung on worker execution failure.
 						stepDownDegradationInternal();
 						failed++;
 						emit('failed', nextKey, reason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					} else {
 						superseded++;
 						emit('superseded', nextKey, reason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					}
 				},
@@ -1533,7 +1554,7 @@ export function createCausticController(options: {
 					stepDownDegradationInternal();
 					cancelled++;
 					emit('cancelled', nextKey, 'transport-rejected');
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				},
 			);
@@ -1699,9 +1720,9 @@ export function createCausticController(options: {
 			const nextKey = replayDigest ? `${dependencyKey}|ws8-replay:${replayDigest}` : dependencyKey;
 			if (retryAfter !== null) {
 				const blocked =
-					route === 'd1-coupled'
-						? serial === retryAfter.serial && nextKey === retryAfter.key
-						: nextKey === retryAfter.key;
+					nextKey === retryAfter.key &&
+					resumes === retryAfter.resumes &&
+					(route !== 'd1-coupled' || serial === retryAfter.serial);
 				if (blocked) return current && current.key === nextKey ? current.request : null;
 				retryAfter = null;
 			}
@@ -1872,6 +1893,11 @@ export function createCausticController(options: {
 			degradationLevel = 0;
 		},
 		/** Opt-in event observer for qualification event timelines. */
+		/** The view is shown again. What was cancelled while it was away is due. */
+		resume(): void {
+			resumes += 1;
+			options.invalidate();
+		},
 		observe(observer: (event: CausticControllerEvent) => void): () => void {
 			observers.add(observer);
 			return () => observers.delete(observer);

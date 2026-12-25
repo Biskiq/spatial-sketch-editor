@@ -82,6 +82,27 @@ describe('sums of the GPU view', () => {
 		expect(block.caustic).toBeNull();
 	});
 
+	it('keeps light that is not finite out of the average over neighbours', () => {
+		const { sums, row } = sumsOf(2, 1);
+		row(1, SUMS.head, [0, 0, 0, 1]);
+		row(1, SUMS.head + 2, [Number.POSITIVE_INFINITY, 0, 0, 1]);
+		const { undecided, written } = sumsReader(entries, false)(
+			Uint32Array.of(5, 6),
+			sums,
+			1,
+			new Set(),
+		);
+		expect(undecided).toEqual([6]);
+		expect(written).toBe(true);
+	});
+
+	it('tells sums that no kernel has written from undecided ones', () => {
+		const blank = new Float32Array(SUM_ROWS * 4);
+		const { undecided, written } = sumsReader(entries, true)(Uint32Array.of(5), blank, 2, new Set());
+		expect(undecided).toEqual([5]);
+		expect(written).toBe(false);
+	});
+
 	it('keeps pixels apart that only caustic light brings in', () => {
 		const { sums, row } = sumsOf(2, 1);
 		for (const pixel of [0, 1]) row(pixel, SUMS.head, [0, 0, 0, 1]);

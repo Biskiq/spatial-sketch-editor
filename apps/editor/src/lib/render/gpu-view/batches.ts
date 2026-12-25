@@ -6,7 +6,14 @@
  * turns: one is read while the next is filled.
  */
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
-import { MAP_READ, USAGE, type GpuBuffer, type GpuDevice, type GpuPipeline } from './device';
+import {
+	hasRoom,
+	MAP_READ,
+	USAGE,
+	type GpuBuffer,
+	type GpuDevice,
+	type GpuPipeline,
+} from './device';
 import { UNIFORM_BYTES } from './view-pack';
 import { SUM_ROWS } from './wgsl/sums';
 
@@ -24,6 +31,9 @@ const AHEAD = 2;
 
 /** Units of work that fill one submission. It is kept from job to job. */
 export type Pace = { units: number };
+
+/** A device that is gone answers nothing more; whoever reads its results finds out. */
+const lost = () => {};
 
 /** Submits work in pieces that take about as long as they should. */
 export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) => void) {
@@ -44,7 +54,7 @@ export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) 
 					if (idle) return;
 					const fits = (units * SUBMISSION_MS) / Math.max(0.1, ms);
 					pace.units = Math.max(64, Math.min(2 * pace.units, 0.5 * (pace.units + fits)));
-				}),
+				}, lost),
 			);
 			while (waiting.length >= AHEAD) await waiting.shift();
 		},
@@ -84,22 +94,22 @@ export type Batches = {
 	close(): void;
 };
 
-/** `null` when the capacity has no room. */
-export function openBatches(options: {
+/** `null` when the capacity or the device has no room. */
+export async function openBatches(options: {
 	readonly device: GpuDevice;
 	readonly layout: unknown;
 	readonly world: readonly GpuBuffer[];
 	readonly owner: string;
 	readonly capacity: OpticalCapacity | undefined;
 	readonly onDone: (ms: number) => void;
-}): Batches | null {
+}): Promise<Batches | null> {
 	const { device, layout, world, owner, capacity } = options;
 	const bytes = BATCHES * (2 * BATCH * SUM_BYTES + 4 * BATCH + RUN * UNIFORM_STRIDE);
 	const lease: CapacityLease | null =
 		capacity?.reserve(owner, { gpu: bytes, cpu: 0 }, 'job-scratch') ?? null;
 	if (capacity && !lease) return null;
 	const buffer = (size: number, usage: number) => device.createBuffer({ size, usage });
-	const slots = Array.from({ length: BATCHES }, (): Slot => {
+	const makeSlot = (): Slot => {
 		const list = buffer(4 * BATCH, USAGE.storage | USAGE.to);
 		const sums = buffer(BATCH * SUM_BYTES, USAGE.storage | USAGE.from | USAGE.to);
 		const uniform = buffer(RUN * UNIFORM_STRIDE, USAGE.uniform | USAGE.to);
@@ -117,8 +127,23 @@ export function openBatches(options: {
 			group,
 			result: buffer(BATCH * SUM_BYTES, USAGE.read | USAGE.to),
 		};
-	});
+	};
+	const slots: Slot[] = [];
 	let closed = false;
+	const close = () => {
+		if (closed) return;
+		closed = true;
+		for (const { list, sums, uniform, result } of slots)
+			for (const part of [list, sums, uniform, result]) part.destroy();
+		lease?.release();
+	};
+	const room = await hasRoom(device, () => {
+		for (let i = 0; i < BATCHES; i++) slots.push(makeSlot());
+	}).catch(() => false);
+	if (!room) {
+		close();
+		return null;
+	}
 	return {
 		slots,
 		async sweep({ pipeline, pace, total, rows, uniforms, words, list, stopped, read }) {
@@ -149,26 +174,20 @@ export function openBatches(options: {
 				await pacer.submit(encoder.finish(), count);
 				const from = first;
 				const before = last;
-				last = reads[at] = slot.result.mapAsync(MAP_READ, 0, size).then(
-					async () => {
+				last = reads[at] = slot.result
+					.mapAsync(MAP_READ, 0, size)
+					.then(async () => {
 						const sound = (await before) && !closed && !stopped();
 						if (sound) read(from, count, new Float32Array(slot.result.getMappedRange(0, size)));
 						if (!closed) slot.result.unmap();
 						return sound;
-					},
-					// The device is gone.
-					() => false,
-				);
+					})
+					// The device is gone, and what it had with it.
+					.catch(() => false);
 				first += count;
 			}
 			return (await last) && !stopped();
 		},
-		close() {
-			if (closed) return;
-			closed = true;
-			for (const { list, sums, uniform, result } of slots)
-				for (const part of [list, sums, uniform, result]) part.destroy();
-			lease?.release();
-		},
+		close,
 	};
 }

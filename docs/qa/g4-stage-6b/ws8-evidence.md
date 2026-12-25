@@ -135,11 +135,14 @@ Light under a glass block at rest: 2.946 W and 2.817 W measured, 2.955 W analyti
 
 Tracing, pixel ownership, the bounce filter and the caustic light between surfaces run on the GPU, with the same
 random numbers as the CPU. The CPU is the reference and takes over what the GPU does not support: coverage,
-fog, weather, profiled lights and layered materials.
+fog, weather, profiled lights, layered, wet and unshaded materials, a camera inside media it does not know, and a
+GPU that runs out of memory or reports an error.
 
 `tests/e2e/g4-stage-6b/gpu-parity/parity.mjs` compares both on one frozen World, over two views and 16 separate solves
 each: total light within 0.1 %, U light within 0.2 %, light between surfaces within 0.1 ± 0.5 %. Ordinary light has the same bits
 with and without caustic light. A deliberate 2 % fault in the GPU's share fails eleven of its gates.
+A second, small scene sets two glass boxes on a glossy floor, where a wrong receiver cannot hide in noise: both read one solution
+with one set of draws, and may differ by 0.1 %. They differ by less than 0.001 %.
 
 Derivations, the second World (the Grand Hall) and what went wrong are in the
 [research log](../../../broad-research/constructive-optics/g4-transport-experiments/RESEARCH-LOG.md), sections 30 to 32.
@@ -178,6 +181,36 @@ No tolerance on light was raised.
 - **WS8** gained a gate that Preview shows its own qualified light.
 
 Each has cases that must fail, in `tools/qualification/qei.test.mjs`.
+
+### The independent review of `b6ba08ce1`
+
+A review by five risk areas asked for changes before merging. Each finding was checked against the code; the confirmed ones are
+fixed, each with a test or gate that fails on the old code.
+
+| Area | Fixed | What was wrong |
+| --- | ---: | --- |
+| Reuse after an edit | 4 of 4 | Frosted panes changed in place kept their old daylight; a view could take over a World that was not qualified, or one with two things swapped; dim lights kept old light after an edit |
+| Light counted once | 5 of 5 | Light gathered on covered parts of a cell; the clear sun under clouds; filtered light lost where a surface returns none of a colour; sheen counted twice, or missing without a report |
+| GPU and CPU | 8 of 10 | Unsupported materials and media drawn on the GPU; **15 % of the glossy light under glass missing**; silent GPU errors; results that never arrived |
+| Hangs and turns | 4 of 4 | A job that was already replaced could stop its successor; two full solves could run at once; a solve left in a hidden tab was not taken up again; an error could keep the turn |
+| Checks | 6 of 8, two in part | Below |
+
+Two GPU findings were rejected. A ray cannot meet one thin sheet twice, because capture admits only flat ones. Straight light behind
+an opaque or refracting body is zero whatever stands in front of it.
+
+The gates now ask for more:
+
+- every source has its guide, and light is traced from the sky and not only sampled by the receivers;
+- a frozen or unguided plan, coarser receivers, a capacity limit and an empty receiver list are refusals; only a surface of metalness one is a pure metal;
+- memory figures have to be there and positive; the ownership ledger is held to its own ceiling; both views to their CPU, GPU and joint
+  budgets. The budgets are those the machine was given: there is no fixed cap, by the owner's rule. How often the normal joint limit was passed is told;
+- each channel of the denoised picture is within 5 % (looser than the 1 % as traced, because the denoiser moves light between pixels), and both pictures
+  come from the same pass;
+- Preview shows the version it published, denoised; a brighter sky brings 1.5 times its light and leaves the other sources alone, within four standard errors.
+
+**What they still do not show.** Without caustics matte pixels stay with the raster, so the matched witness has no traced ordinary light to
+hold them against; the GPU comparison judges those against the CPU. Pixels that mix with the raster, and tone mapping over the overlay, are not
+compared. The memory of the page process as a whole is recorded and not judged. The light between patches is `d1-provisional` in the exhibition, which the gate now says.
 
 ### Runs that failed on 2026-12-24
 

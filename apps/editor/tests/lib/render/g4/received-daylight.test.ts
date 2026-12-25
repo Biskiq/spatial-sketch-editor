@@ -45,13 +45,24 @@ async function skylight() {
 		return mesh;
 	};
 	const pane = createThinPaneMaterial({ colour: '#e8c0a0', roughness: 0.04 }).material;
-	const captured = await createOpticalCapture()(
-		[part(pane, 1, 1.5, 'pane'), part(new MeshStandardMaterial({ side: FrontSide }), 2, 0, 'floor')],
-		{ project: 'daylight', source: 1, assets: 0, acceptance: 1 },
-		null,
-	);
+	const parts = [
+		part(pane, 1, 1.5, 'pane'),
+		part(new MeshStandardMaterial({ side: FrontSide }), 2, 0, 'floor'),
+	];
+	const read = createOpticalCapture();
 	const scene = new OpticalScene();
-	expect(scene.install(captured.update).status).toBe('installed');
+	let captured: Awaited<ReturnType<typeof read>> | null = null;
+	const install = async (acceptance: number) => {
+		const epoch = { project: 'daylight', source: 1, assets: 0, acceptance };
+		captured = await read(parts, epoch, captured?.lease ?? null);
+		expect(scene.install(captured.update).status).toBe('installed');
+	};
+	await install(1);
+	const movePane = (x: number) => {
+		parts[0]!.position.x = x;
+		parts[0]!.updateMatrixWorld();
+		return install(2);
+	};
 	const [sun] = admitForwardSources([
 		{
 			kind: 'distant',
@@ -62,7 +73,7 @@ async function skylight() {
 		},
 	]).admitted;
 	if (sun?.kind !== 'distant') throw new Error('the sun is not gathered');
-	return { scene, sun };
+	return { scene, sun, movePane };
 }
 
 const field = (source: DistantSource, gainFactor = 1) =>
@@ -104,9 +115,11 @@ describe('gathered daylight at seen points', () => {
 		const sheets = drainSteps(gatherSheetsSteps(scene));
 		const cell = {
 			normal: [0, 1, 0] as [number, number, number],
-			corners: [[-1, 0, 1], [1, 0, 1], [1, 0, -1], [-1, 0, -1]] as [number, number, number][],
+			corners: [
+				[-1, 0, 1], [1, 0, 1], [1, 0, -1],
+				[-1, 0, 1], [1, 0, -1], [-1, 0, -1],
+			] as [number, number, number][],
 			cumulativeArea: Float64Array.of(2, 4),
-			areaRatio: 1,
 		};
 		const irradiance = stats(
 			Array.from({ length: 6000 }, (_, i) => {
@@ -151,6 +164,25 @@ describe('gathered daylight at seen points', () => {
 				}),
 			)[1]!.mean;
 		expect(lit(edge + 0.05)).toBeLessThan(0.02 * lit(edge - 0.05));
+	});
+
+	it('reads the sheets where they are now, not where the scene once had them', async () => {
+		const { scene, sun, movePane } = await skylight();
+		const lit = (x: number) => {
+			const reader = createDaylightSampler(field(sun), scene)!;
+			return stats(
+				Array.from({ length: 200 }, (_, i) => {
+					const seen = reader.at(seenAt(x, -(1.5 * 0.48) / 0.8), gatherStream(9, i, 1, 0));
+					return seen[0]?.radiance ?? [0, 0, 0];
+				}),
+			)[1]!.mean;
+		};
+		const middle = -(1.5 * 0.36) / 0.8;
+		const before = lit(middle);
+		expect(before).toBeGreaterThan(0);
+		await movePane(2);
+		expect(lit(middle)).toBe(0);
+		expect(lit(middle + 2)).toBeCloseTo(before, 6);
 	});
 
 	it('follows the gain of its source, in the samples and in the cell means', async () => {

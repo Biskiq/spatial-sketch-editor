@@ -44,20 +44,21 @@ export const LIT_PHOTONS = 4096;
 /** The cells that gather, as flat arrays: they are sent to other workers. */
 export type GatherCells = {
 	readonly count: number;
-	/** First corner of each cell, and one more entry for the end. */
+	/** First triangle of each cell, and one more entry for the end. */
 	readonly starts: Uint32Array;
-	/** World-space corners, and at each the area of the fan up to it. */
+	/** World-space corners of the triangles, and the area of the cell up to and with each. */
 	readonly corners: Float64Array;
-	readonly fan: Float64Array;
-	/** Normal, sampled over covered area, covered area. */
+	readonly areas: Float64Array;
+	/** Normal, covered area. */
 	readonly frames: Float64Array;
 	/** Index into `materials`, or −1. */
 	readonly material: Int32Array;
 	readonly materials: readonly string[];
 };
-const FRAME = 5;
+const FRAME = 4;
 
 export function* packGatherCellsSteps(
+	mesh: ReceiverMesh,
 	leaves: ReceiverMesh['cells'],
 	bindings: readonly V1PatchChartBinding[],
 	leafPatchKeys: Readonly<Record<string, string>>,
@@ -66,35 +67,61 @@ export function* packGatherCellsSteps(
 	const materials = [...new Set(bindings.map((binding) => binding.material))];
 	const indexOf = new Map(materials.map((id, index) => [id, index]));
 	const starts = new Uint32Array(leaves.length + 1);
-	for (let i = 0; i < leaves.length; i++) starts[i + 1] = starts[i]! + leaves[i]!.polygon.length;
-	const corners = new Float64Array(starts[leaves.length]! * 3);
-	const fan = new Float64Array(starts[leaves.length]!);
+	const corners = createFloats();
+	const areas = createFloats();
 	const frames = new Float64Array(leaves.length * FRAME);
 	const material = new Int32Array(leaves.length).fill(-1);
 	for (const [i, leaf] of leaves.entries()) {
 		if (i % 2048 === 2047) yield;
+		starts[i + 1] = starts[i]!;
 		const binding = bindingByPatch.get(leafPatchKeyOf(leafPatchKeys, leaf) ?? '');
 		if (!binding) continue;
-		const cell = prepareGatherCell(leaf, binding);
-		for (const [k, corner] of cell.corners.entries()) corners.set(corner, (starts[i]! + k) * 3);
-		fan.set(cell.cumulativeArea, starts[i]! + 2);
-		frames.set([...cell.normal, cell.areaRatio, leaf.coveredAreaM2], i * FRAME);
+		const cell = prepareGatherCell(mesh, leaf, binding);
+		for (const corner of cell.corners) corners.add(corner);
+		areas.add(cell.cumulativeArea);
+		starts[i + 1]! += cell.cumulativeArea.length;
+		frames.set([...cell.normal, leaf.coveredAreaM2], i * FRAME);
 		material[i] = indexOf.get(binding.material)!;
 	}
-	return { count: leaves.length, starts, corners, fan, frames, material, materials };
+	return {
+		count: leaves.length,
+		starts,
+		corners: corners.all(),
+		areas: areas.all(),
+		frames,
+		material,
+		materials,
+	};
 }
 
-function cellAt({ starts, corners, fan, frames }: GatherCells, i: number): GatherCell {
+/** Numbers of which there is no telling how many come. */
+function createFloats() {
+	let held = new Float64Array(1024);
+	let count = 0;
+	return {
+		add(values: ArrayLike<number>) {
+			if (count + values.length > held.length) {
+				const more = new Float64Array(2 * held.length + values.length);
+				more.set(held);
+				held = more;
+			}
+			held.set(values, count);
+			count += values.length;
+		},
+		all: () => held.slice(0, count),
+	};
+}
+
+function cellAt({ starts, corners, areas, frames }: GatherCells, i: number): GatherCell {
 	const [from, to] = [starts[i]!, starts[i + 1]!];
-	const polygon: Vec3[] = [];
-	for (let k = from; k < to; k++)
-		polygon.push([corners[k * 3]!, corners[k * 3 + 1]!, corners[k * 3 + 2]!]);
+	const points: Vec3[] = [];
+	for (let k = 3 * from; k < 3 * to; k++)
+		points.push([corners[k * 3]!, corners[k * 3 + 1]!, corners[k * 3 + 2]!]);
 	const at = i * FRAME;
 	return {
 		normal: [frames[at]!, frames[at + 1]!, frames[at + 2]!],
-		corners: polygon,
-		cumulativeArea: fan.subarray(Math.min(from + 2, to), to),
-		areaRatio: frames[at + 3]!,
+		corners: points,
+		cumulativeArea: areas.subarray(from, to),
 	};
 }
 
@@ -197,7 +224,7 @@ export function openGatherBlocks(
 			const material = cells.material[i]!;
 			if (material < 0) continue;
 			const cell = cellAt(cells, i);
-			const area = cells.frames[i * FRAME + 4]!;
+			const area = cells.frames[i * FRAME + 3]!;
 			const response = shown ? responses[material]! : null;
 			const [t, u] = tangentFrame(cell.normal);
 			for (let b = 0; b < batches; b++) {
@@ -250,7 +277,7 @@ export function openGatherBlocks(
 			if (cells.material[i]! < 0) continue;
 			const cell = cellAt(cells, i);
 			if (cell.cumulativeArea.length === 0) continue;
-			const area = cells.frames[i * FRAME + 4]!;
+			const area = cells.frames[i * FRAME + 3]!;
 			const random = gatherStream(seed, i, stream, -1 - visit);
 			const deposit: GatherDeposit = (light, incomingDirection) => {
 				const payload = light.payload(DEFAULT_SPECTRAL_BASIS.basisId, SPECTRAL_MEASURE_TAG);
@@ -259,7 +286,7 @@ export function openGatherBlocks(
 			};
 			for (let k = 0; k < samples; k++) {
 				const point = pointOn(cell, random(), random(), random());
-				gatherReflected(ctx, sheets, source, points, point, cell.areaRatio, random, work, deposit);
+				gatherReflected(ctx, sheets, source, points, point, random, work, deposit);
 			}
 		}
 		return { sums, shown: null, flux, work, ...out.kept() };

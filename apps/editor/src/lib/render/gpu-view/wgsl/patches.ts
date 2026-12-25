@@ -4,11 +4,13 @@ import { PATCH_LINKS } from './caustic';
 /** Rows of four of one path of a patch: light + what became of it, scale + cell + links, the links. */
 export const PATCH_ROWS = 2 + PATCH_LINKS;
 /** What became of a path: its patch is covered there, it is good, the CPU has to trace it. */
-export const PATCH_PATH = { covered: 0, good: 1, undecided: 2 } as const;
+/** Zero is what a kernel leaves that never ran. */
+export const PATCH_PATH = { covered: 1, good: 2, undecided: 3 } as const;
 /** A path in the list: patch, number of the path, power of two that its patch takes of them. */
 export const patchPath = (patch: number, k: number, log2: number) =>
 	(patch | (k << 20) | (log2 << 26)) >>> 0;
-export const MOST_PATCHES = 1 << 20;
+/** A cluster of the aim lists has 20 bits for its node, and a tree has two nodes for a patch. */
+export const MOST_PATCHES = 1 << 19;
 
 /** WS8 · the paths of `g4/caustic-closure.ts`: from the patches, with the same draws. */
 export const PATCHES_WGSL = /* wgsl */ `
@@ -19,7 +21,8 @@ export const PATCHES_WGSL = /* wgsl */ `
 	let k = (pixels[g.x] >> 20u) & 63u;
 	let block = 1u << (pixels[g.x] >> 26u);
 	let at = ${PATCH_ROWS}u * g.x;
-	sums[at] = vec4f(0.);
+	sums[at] = vec4f(0., 0., 0., ${PATCH_PATH.covered}.);
+	sums[at + 1u] = vec4f(0., -1., 0., 0.);
 	aimsAt(1u);
 	let z = spreadBits(patch_ % ${ROW}u) + 2u * spreadBits(patch_ / ${ROW}u);
 	p.draws = Draws(u.seed, z * block + k, 0u, 0u);

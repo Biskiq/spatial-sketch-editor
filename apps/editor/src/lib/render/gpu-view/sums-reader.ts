@@ -25,11 +25,17 @@ export function sumsReader(entries: readonly PackedEntry[], caustic: boolean) {
 		const n = pixels.length;
 		const undecided: number[] = [];
 		const settled: number[] = [];
+		/** Every sample either counts or says that it is undecided, unless its kernel never ran. */
+		let written = true;
 		for (let i = 0; i < n; i++) {
 			const at = i * SUM_ROWS * 4;
-			let sound = sums[at + 7] === 0 && sums[at + 3] === samples;
-			for (let c = 0; c < 11; c++) sound &&= Number.isFinite(sums[at + c]!);
-			if (sound) settled.push(i);
+			const counted = sums[at + 3] === samples;
+			const decided = sums[at + 7] === 0;
+			if (decided && !counted) written = false;
+			// Anything that is not finite, also in how the light bounced, would spread to neighbours.
+			let all = 0;
+			for (let c = 0; c < SUM_ROWS * 4; c++) all += sums[at + c]!;
+			if (decided && counted && Number.isFinite(all)) settled.push(i);
 			else undecided.push(pixels[i]!);
 		}
 		const count = settled.length;
@@ -115,6 +121,6 @@ export function sumsReader(entries: readonly PackedEntry[], caustic: boolean) {
 					}
 				: null,
 		};
-		return { block, undecided };
+		return { block, undecided, written };
 	};
 }

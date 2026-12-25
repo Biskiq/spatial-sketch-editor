@@ -3,7 +3,8 @@
 /** Rows of four of one pixel, one for each point: `PROBE`, surface, whether it has caustic light, distance. */
 export const PROBE_ROWS = 5;
 /** The points in their order: the middle, then the middles of the quarters, row by row. */
-export const PROBE = { nothing: 0, surface: 1, uncertain: 2 } as const;
+/** Zero is what a kernel leaves that never ran. */
+export const PROBE = { nothing: 1, surface: 2, uncertain: 3 } as const;
 
 export const PROBES_WGSL = /* wgsl */ `
 const PROBES = array<vec2f, ${PROBE_ROWS}>(vec2f(.5), vec2f(.25), vec2f(.75, .25), vec2f(.25, .75), vec2f(.75));

@@ -64,7 +64,7 @@ fn pointFalloff(l: u32, d: f32, to: vec3f) -> f32 {
 	if (r4.y != 0.) {
 		let r3 = lightRow(l, 3u);
 		let c = -dot(to, r3.xyz);
-		v *= select(select(0., 1., c >= r3.w), smoothstep(r3.w, r4.x, c), r4.x > r3.w);
+		v *= select(select(0., 1., c >= r3.w), smoothstep(r3.w, max(r4.x, r3.w + 1e-6), c), r4.x > r3.w);
 	}
 	return v;
 }

@@ -40,8 +40,13 @@ export type CausticWorld = {
 export type PackedPlaces = {
 	/** Of each patch, then of each receiver under glass; then the lists some of them name. */
 	readonly records: Uint32Array;
-	/** Entry, side and record of each receiver under glass, which has no patch. */
+	/** Entry, side, record and outline of each receiver under glass, which has no patch. */
 	readonly under: Uint32Array;
+	/**
+	 * Where a point lies on the chart and how far off it (three rows), the box around the outline, how many triangles it
+	 * has, and two rows for each. The outline of a receiver is counted in rows from its first one.
+	 */
+	readonly outlines: Uint32Array;
 	/** The cells in the order the GPU numbers them, and the binding of each. */
 	readonly cells: readonly ReceiverCell[];
 	readonly bindingOfCell: Uint32Array;
@@ -83,6 +88,7 @@ export function* packPlacesSteps(
 	const floats = new Float32Array(records.buffer);
 	const lists: number[] = [];
 	const under: number[] = [];
+	const outlines: number[] = [];
 	const cells: ReceiverCell[] = [];
 	const bindingOfCell = new Uint32Array(leaves.length);
 	let place = patches.length;
@@ -94,7 +100,7 @@ export function* packPlacesSteps(
 		}
 		const own = mine[b]!;
 		if (own.length === 0) continue;
-		const { box } = charts[b]!;
+		const { box, triangles } = charts[b]!;
 		const first = cells.length;
 		bindingOfCell.fill(b, first, first + own.length);
 		let at = patchAt.get(binding.patchKey);
@@ -103,7 +109,19 @@ export function* packPlacesSteps(
 			const entry = scene.entries.findIndex(
 				(e) => e.path === binding.path && e.range === binding.range,
 			);
-			under.push(entry, binding.side, at, 0);
+			under.push(entry, binding.side, at, outlines.length / 4);
+			const { origin, uAxis, vAxis, normal } = binding.frame;
+			for (const axis of [uAxis, vAxis, normal])
+				outlines.push(...bits([...axis, -axis.reduce((sum, v, k) => sum + v * origin[k]!, 0)]));
+			outlines.push(
+				...bits([box.uMin, box.vMin, box.uMax, box.vMax]),
+				triangles.length / 6,
+				0,
+				0,
+				0,
+			);
+			for (let t = 0; t < triangles.length; t += 6)
+				outlines.push(...bits([...triangles.subarray(t, t + 6), 0, 0]));
 		}
 		const o = at * PLACE_ROWS * 4;
 		const { origin, uAxis, vAxis } = binding.frame;
@@ -134,7 +152,13 @@ export function* packPlacesSteps(
 	const all = new Uint32Array(records.length + lists.length);
 	all.set(records);
 	all.set(lists, records.length);
-	return { records: all, under: Uint32Array.from(under), cells, bindingOfCell };
+	return {
+		records: all,
+		under: Uint32Array.from(under),
+		outlines: Uint32Array.from(outlines),
+		cells,
+		bindingOfCell,
+	};
 }
 
 type Chart = { readonly triangles: Float64Array; readonly box: Box };

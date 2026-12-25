@@ -241,6 +241,7 @@ function controllerHarness(options: {
 	readonly sustainedLatencyBreach?: () => boolean;
 	readonly picturing?: () => 'waiting' | 'tracing' | null;
 	readonly turn?: SolveTurn;
+	readonly firstLight?: () => CausticResidentPublished | CausticOutcome;
 	readonly onMilestone?: (
 		request: Ws6MilestoneRequest,
 		plan: Ws6ProductionPlan,
@@ -287,6 +288,7 @@ function controllerHarness(options: {
 		residencyKey: () => 'realm:1:snap:1',
 		caustic: async (job, _dependency, _signal, callOptions) => {
 			causticCalls.push({ job, purpose: callOptions?.purpose, next: callOptions?.next });
+			if (options.firstLight) return options.firstLight() as CausticResidentPublished;
 			return residentPublished(EPOCH, ['ws6-launch-guide']);
 		},
 		...(options.withAllocate === false
@@ -506,6 +508,97 @@ describe('WS6 controller single-continuation protocol', () => {
 		finish();
 		second.controller.dispose();
 		fourth.controller.dispose();
+	});
+
+	it('asks the worker for nothing more once it was stopped while it waited for its turn', async () => {
+		const turn: SolveTurn = (signal) =>
+			new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+		const h = controllerHarness({ turn });
+		h.controller.read();
+		await until(() => h.events.some((event) => event.event === 'published'));
+		(h.settled as { serial: number }).serial = 2;
+		(h.settled.sources as { key: string }).key = 'sun-edited';
+		h.controller.read();
+		await until(() => h.causticCalls.length === 2);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		// Such a request would take the place of the one the new update makes.
+		expect(h.allocateCalls).toHaveLength(0);
+		expect(h.events.filter((event) => event.event === 'stale-rejected')).toHaveLength(1);
+		h.controller.dispose();
+	});
+
+	it('takes a turn when retained light was to answer but a fresh plan came', async () => {
+		const answered = () => {
+			const plan = canonicalPlan(1, ['sun']);
+			return { plan, allocation: allocationFor(plan) };
+		};
+		const run = async (retained: boolean) => {
+			let give: () => void = () => {};
+			let asked = 0;
+			const h = controllerHarness({
+				turn: () => {
+					asked++;
+					return new Promise((resolve) => (give = () => resolve(() => {})));
+				},
+				firstLight: () =>
+					({ status: 'cancelled', reason: 'relight-ready', epoch: EPOCH }) as CausticOutcome,
+				allocationReply: () => {
+					const { plan, allocation } = answered();
+					return {
+						contract: WS6_ALLOCATION_REPLY_CONTRACT,
+						ok: true,
+						plan,
+						allocation: retained
+							? {
+									...allocation,
+									reason: 'relight-reused',
+									pilotReplicates: 0,
+									pilotRootsPerReplicate: 0,
+								}
+							: allocation,
+						guideKey: null,
+						labels: [],
+					};
+				},
+			});
+			h.controller.read();
+			await until(() => (retained ? h.milestoneCalls.length === 2 : asked === 1));
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			const before = { asked, milestones: h.milestoneCalls.length };
+			give();
+			await until(() => h.milestoneCalls.length === 2 && !h.controller.stats().running);
+			h.controller.dispose();
+			return before;
+		};
+		expect(await run(false)).toEqual({ asked: 1, milestones: 0 });
+		expect(await run(true)).toEqual({ asked: 0, milestones: 2 });
+	});
+
+	it('starts again what the absence of the view cancelled, but only once it is back', async () => {
+		let away = true;
+		const h = controllerHarness({ allocationReply: () => (away ? null : allocated()) });
+		const allocated = (): Ws6AllocationReply => {
+			const plan = canonicalPlan(1, ['sun']);
+			return {
+				contract: WS6_ALLOCATION_REPLY_CONTRACT,
+				ok: true,
+				plan,
+				allocation: allocationFor(plan),
+				guideKey: null,
+				labels: [],
+			};
+		};
+		h.controller.read();
+		await until(() => h.controller.stats().cancelled === 1);
+		away = false;
+		h.controller.read();
+		expect(h.controller.stats().starts).toBe(1);
+		h.controller.resume();
+		h.controller.read();
+		expect(h.controller.stats().starts).toBe(2);
+		await until(() => h.milestoneCalls.length === 2 && !h.controller.stats().running);
+		expect(h.controller.stats().lastStatus).toBe('published');
+		h.controller.dispose();
 	});
 
 	it('keeps one scene identity when milestones refine the first light cells', async () => {

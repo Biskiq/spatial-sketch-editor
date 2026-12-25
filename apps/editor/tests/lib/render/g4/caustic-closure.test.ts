@@ -50,7 +50,7 @@ const freeAxes = (normal: Vec3) => [0, 1, 2].filter((axis) => normal[axis] === 0
  * A cube with `SPLIT` x `SPLIT` patches a side, and a slab just above its floor, which hides part
  * of the floor from every path.
  */
-async function room() {
+async function room(surface: SurfaceShading = matte) {
 	const material = new MeshStandardMaterial();
 	const slab = { normal: [0, 1, 0] as Vec3, half: 0.6, at: [0.1, -0.99, 0.1] as Vec3 };
 	const { scene } = await world([
@@ -102,7 +102,7 @@ async function room() {
 	};
 	const shading = new Map(
 		[...scene.occurrences.values()].flatMap(({ materials }) =>
-			materials.flatMap((m) => (m?.drawableId ? [[m.drawableId, matte] as const] : [])),
+			materials.flatMap((m) => (m?.drawableId ? [[m.drawableId, surface] as const] : [])),
 		),
 	);
 	return { ctx: context(scene, [], shading), targets };
@@ -190,6 +190,53 @@ describe('the caustic light of every patch, solved once', () => {
 			targets,
 		);
 		for (const ratio of level(dark.exitance)) expect(Math.abs(ratio - 0.5)).toBeLessThan(0.015);
+	});
+
+	it('is read once where cloth also has a sheen', async () => {
+		const cloth: SurfaceShading = {
+			...matte,
+			rho: [0.5, 0.5, 0.5],
+			sheen: [0.6, 0.6, 0.6],
+			sheenRoughness: 0.4,
+		};
+		const { ctx } = await room(cloth);
+		let reads = 0;
+		const closure = { radiance: () => (reads++, [1, 1, 1] as [number, number, number]) };
+		for (let k = 0; k < 256; k++) {
+			reads = 0;
+			traceEyePathSample({
+				ctx,
+				qProvider: glow(0),
+				origin: [0, 0, 0],
+				direction: [0.6, 0.48, 0.64],
+				sampler: sampler(3, 0, k),
+				pixelOwner: 'eye',
+				stratum: k,
+				rotation: 0,
+				stack: [],
+				closure,
+			});
+			// What the cloth sends out holds the reflection by its sheen already.
+			expect(reads).toBeLessThanOrEqual(1);
+		}
+	});
+
+	it('does not count a surface that no receiver can hold as answered', async () => {
+		const unknown: SurfaceShading = { ...matte, metalness: 1 };
+		const { ctx } = await room(unknown);
+		const seen = traceEyePathSample({
+			ctx,
+			qProvider: glow(0),
+			origin: [0, 0, 0],
+			direction: [0.6, 0.48, 0.64],
+			sampler: sampler(3, 0, 1),
+			pixelOwner: 'eye',
+			stratum: 0,
+			rotation: 0,
+			stack: [],
+		});
+		expect(seen.labels).toContain('missing-response:unsupported-response-family');
+		expect(seen.qualified).toBe(false);
 	});
 
 	it('gives an eye path the light of the whole series', async () => {

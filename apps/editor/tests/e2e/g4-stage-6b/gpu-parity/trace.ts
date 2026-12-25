@@ -33,12 +33,32 @@ export const SAMPLING = {
 	/** Edge of the blocks the pictures are compared by, in pixels. */
 	block: 10,
 } as const;
+type Sampling = {
+	readonly views: Readonly<
+		Record<string, { readonly eye: readonly number[]; readonly target: readonly number[] }>
+	>;
+	readonly width: number;
+	readonly height: number;
+	readonly samples: number;
+	readonly block: number;
+};
+/**
+ * Two turned glass boxes on one floor, seen from above: lists of cells that share a surface. Small
+ * enough for the page's CPU.
+ */
+export const STILL_LIFE = {
+	views: { above: { eye: [0.2, 1.35, 1.1], target: [0, 0, 0] } },
+	width: 120,
+	height: 80,
+	samples: 8,
+	block: 10,
+} as const satisfies Sampling;
 export type ViewName = keyof typeof SAMPLING.views;
 export const VIEW_NAMES = Object.keys(SAMPLING.views) as ViewName[];
 export const CHANNELS = ['ordinary', 'retainedQ', 'explicitU', 'combined'] as const;
 
 export type Picture = {
-	readonly view: ViewName;
+	readonly view: string;
 	readonly picture: number;
 	/** Which pixels the tracer answers for, one digit each. */
 	readonly owned: string;
@@ -62,6 +82,7 @@ export async function openParity(
 	tracer: Pick<GpuView, 'begin' | 'status'>,
 	solver: (input: SolveInput) => ReturnType<GpuView['solve']>,
 	solution: Solution | null,
+	sampling: Sampling = SAMPLING,
 ) {
 	const scene = new OpticalScene();
 	const installed = scene.install(problem.update);
@@ -86,9 +107,9 @@ export async function openParity(
 		},
 	} as unknown as GpuView;
 	const host = createTraceHost(scene, () => ({ closure, reflectance }), { gpu });
-	const shoot = async (view: ViewName, picture: number, lit: typeof caustic | null) => {
-		const { eye, target } = SAMPLING.views[view];
-		const { width, height, samples } = SAMPLING;
+	const shoot = async (view: string, picture: number, lit: typeof caustic | null) => {
+		const { eye, target } = sampling.views[view]!;
+		const { width, height, samples } = sampling;
 		const camera = new PerspectiveCamera(58, width / height, 0.05, 100);
 		camera.position.fromArray(eye);
 		camera.lookAt(new Vector3().fromArray(target));
@@ -118,7 +139,7 @@ export async function openParity(
 	 * The ordinary light with and without caustic light, over the pixels that are drawn from both:
 	 * matte ones are left to the raster picture when there is no caustic light to add.
 	 */
-	const ordinaryChanged = async (view: ViewName) => {
+	const ordinaryChanged = async (view: string) => {
 		const alone = (await shoot(view, 0, null)).radiance.slice();
 		const ordinary = (await shoot(view, 0, caustic)).g4!.channels.ordinary;
 		let pixels = 0;
@@ -130,8 +151,8 @@ export async function openParity(
 		}
 		return { pixels, changed };
 	};
-	const trace = async (view: ViewName, picture: number): Promise<Picture> => {
-		const { width, height, block } = SAMPLING;
+	const trace = async (view: string, picture: number): Promise<Picture> => {
+		const { width, height, block } = sampling;
 		const pass = await shoot(view, picture, caustic);
 		const channels = pass.g4?.channels;
 		if (!channels) throw new Error(`No caustic light: ${pass.labels.join(' ')}`);
@@ -151,7 +172,7 @@ export async function openParity(
 		for (let i = 3; i < pass.radiance.length; i += 4) owned += pass.radiance[i]! > 0 ? '1' : '0';
 		return { view, picture, owned, blocks, labels: pass.labels };
 	};
-	await trace(VIEW_NAMES[0]!, 0);
+	await trace(Object.keys(sampling.views)[0]!, 0);
 	if (!input) throw new Error('Nothing asked for the light between the patches.');
 	const asked: SolveInput = input;
 	const solve = async (k: number): Promise<Solve> => {

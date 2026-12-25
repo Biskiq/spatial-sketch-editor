@@ -1157,9 +1157,10 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 						source,
 						{
 							normal: [...cell.normal],
-							corners: cell.corners.map((corner) => [...corner] as [number, number, number]),
+							corners: [0, 1, 2, 0, 2, 3].map(
+								(k) => [...cell.corners[k]!] as [number, number, number],
+							),
 							cumulativeArea: Float64Array.of(half, 2 * half),
-							areaRatio: 1,
 						},
 						2,
 						gatherStream(7, batch, 1, 0),
@@ -1357,7 +1358,6 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 								normal: [...normal],
 								positionError: 1e-7,
 							},
-							1,
 							random,
 							work,
 							(lanes) => {

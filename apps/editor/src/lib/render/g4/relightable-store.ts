@@ -51,7 +51,6 @@ export const RELIGHT_RETENTION_OWNER = 'g4-relightable-retention';
 
 /** Relative tolerance for accepting changed radiometry as proportional (same chromaticity). */
 const CHROMA_RELATIVE_TOLERANCE = 1e-6;
-const CHROMA_ABSOLUTE_TOLERANCE = 1e-12;
 
 export type RelightableSourceDescriptor = {
 	readonly sourceId: string;
@@ -605,12 +604,10 @@ export function classifyRetainedGains(
 			gain = nextRgb[axis]! / baseRgb[axis]!;
 			if (!(Number.isFinite(gain) && gain > 0))
 				return { ok: false, reason: 'chromaticity-changed' };
-			const magnitude = Math.max(1, nextPeak, Math.abs(gain) * basePeak);
+			// Of the light itself: moonlight is far below one unit.
+			const tolerance = CHROMA_RELATIVE_TOLERANCE * Math.max(nextPeak, gain * basePeak);
 			for (let c = 0; c < 3; c++) {
 				const expected = gain * baseRgb[c]!;
-				const tolerance =
-					CHROMA_ABSOLUTE_TOLERANCE +
-					CHROMA_RELATIVE_TOLERANCE * Math.max(magnitude, Math.abs(expected));
 				if (Math.abs(nextRgb[c]! - expected) > tolerance)
 					return { ok: false, reason: 'chromaticity-changed' };
 			}
@@ -629,10 +626,12 @@ export function classifyRetainedGains(
 				if (!baseValues || !nextValues) continue;
 				if (baseValues.length !== nextValues.length)
 					return { ok: false, reason: 'source-transport-changed' };
+				let peak = 0;
+				for (let i = 0; i < baseValues.length; i++)
+					peak = Math.max(peak, Math.abs(nextValues[i]!), Math.abs(gain * baseValues[i]!));
+				const tolerance = CHROMA_RELATIVE_TOLERANCE * peak;
 				for (let i = 0; i < baseValues.length; i++) {
 					const expected = gain * baseValues[i]!;
-					const magnitude = Math.max(1, Math.abs(nextValues[i]!), Math.abs(expected));
-					const tolerance = CHROMA_ABSOLUTE_TOLERANCE + CHROMA_RELATIVE_TOLERANCE * magnitude;
 					if (!Number.isFinite(nextValues[i]) || Math.abs(nextValues[i]! - expected) > tolerance)
 						return {
 							ok: false,

@@ -220,8 +220,6 @@ export function gatherReflected(
 	source: DistantSource,
 	lit: LitPoints,
 	point: GatherPoint,
-	/** Scale of every light, for the part of a cell that is covered. */
-	scale: number,
 	random: () => number,
 	work: GatherWork,
 	deposit: GatherDeposit,
@@ -274,7 +272,7 @@ export function gatherReflected(
 				Math.abs(seen.hit.distance - r) <= 1e-4 * (1 + r)
 			) {
 				const air = airTransmission(ctx, x, to, r);
-				const k = ((sum / (CANDIDATES * weight)) * lit.points.length * scale * air) / lit.traced;
+				const k = ((sum / (CANDIDATES * weight)) * lit.points.length * air) / lit.traced;
 				const light = p.light.clone();
 				light.scale([value[0] * k, value[1] * k, value[2] * k]);
 				if (light.mean > 0) deposit(light, to);
@@ -322,7 +320,7 @@ export function gatherReflected(
 			const density = dot(towardsSheet, facing) / (Math.abs(exit) * total);
 			const share = 1 - joinedShare(density, cosX, Math.abs(cosP), hit.distance ** 2);
 			if (share < RARE_SHARE && random() * RARE_SHARE >= share) return null;
-			const k = (Math.max(share, RARE_SHARE) * Math.PI * air * scale) / Math.abs(cosP);
+			const k = (Math.max(share, RARE_SHARE) * Math.PI * air) / Math.abs(cosP);
 			return [f[0] * k, f[1] * k, f[2] * k];
 		},
 	);

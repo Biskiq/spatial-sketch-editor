@@ -943,6 +943,35 @@ describe('Stage 6b WS4b relightable retention store', () => {
 			ok: true,
 			gains: { sun: 2.5 },
 		});
+		// Moonlight is far below one unit, and its colour counts as much.
+		const faint = (rgb: readonly [number, number, number]) => ({
+			baseSources: {
+				moon: { ...contextOf(sourcesOf({ moon: [0.001, 0.002, 0.003] })).sources[0]! },
+			},
+			residualSources: [],
+			next: contextOf(sourcesOf({ moon: rgb })).sources,
+		});
+		const night = faint([0.0010005, 0.002, 0.003]);
+		expect(classifyRetainedGains(night, night.next)).toMatchObject({
+			reason: 'chromaticity-changed',
+		});
+		const nearly = faint([1e-7, 2e-7, 3.1e-7]);
+		expect(classifyRetainedGains(nearly, nearly.next)).toMatchObject({
+			reason: 'chromaticity-changed',
+		});
+		const sky = (rgb: readonly number[]) => ({
+			...contextOf(sourcesOf({ sky: [1, 1, 1] })).sources[0]!,
+			kind: 'sky' as const,
+			sky: { rgb, power: [1, 2] },
+		});
+		const bright = [2, 3, 4, 1e-3, 1e-3, 1e-3];
+		const table = { baseSources: { sky: sky(bright.map((v) => v * 1e-6)) }, residualSources: [] };
+		expect(classifyRetainedGains(table, [sky(bright.map((v) => v * 1e-6))])).toMatchObject({
+			ok: true,
+		});
+		expect(
+			classifyRetainedGains(table, [sky([2, 3, 5, 1e-3, 1e-3, 1e-3].map((v) => v * 1e-6))]),
+		).toMatchObject({ reason: 'chromaticity-changed' });
 		// A tiny non-proportional perturbation beyond tolerance forces replay.
 		const perturbed = contextOf(sourcesOf({ sun: [0.2501, 0.5, 0.75] })).sources;
 		expect(classifyRetainedGains(retained.entry, perturbed)).toEqual({

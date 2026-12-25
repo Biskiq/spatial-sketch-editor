@@ -574,6 +574,7 @@ export function createOpticalCapture() {
 			stableOccurrences,
 			resolved.values(),
 			update.apertures ?? [],
+			unqualified,
 		);
 		return {
 			update,

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { Vec3 } from '$lib/render/atmosphere/types';
+import { pointOn, prepareGatherCell } from '$lib/render/g4/receiver-gather';
 import {
 	clipPolygonToRect,
 	intersectPolygonWithRectArea,
@@ -191,6 +193,52 @@ describe('G4 Stage 2b B1/B3/B5: chart geometry, receiver coverage, seams and com
 			expect(deepLeaf.coverageErrorM2).toBeCloseTo(0.25, 12);
 			expect(deepLeaf.coveredAreaM2 - deepLeaf.coverageErrorM2).toBeLessThanOrEqual(0.5);
 			expect(deepLeaf.coveredAreaM2 + deepLeaf.coverageErrorM2).toBeGreaterThanOrEqual(0.5);
+		}
+	});
+
+	it('gathers light only at points of a cell that are surface', () => {
+		const classify = (rect: { uMin: number; uMax: number }) =>
+			rect.uMin >= 0.5 ? 'inside' : rect.uMax <= 0.5 ? 'outside' : 'mixed';
+		const built = createReceiverMesh({
+			partitionGeneration: 'part-gather',
+			coverageRevision: 'cov-gather',
+			contactRevision: 'contact-gather',
+			cells: [
+				{
+					leaf: makeReceiverLeaf({ leafId: 'hole', geometricAreaM2: 1, coveredAreaM2: 0.5 }),
+					boundedQuadrature: { classify, maxDepth: 3 },
+				},
+				{
+					leaf: makeReceiverLeaf({ leafId: 'edge', geometricAreaM2: 1, coveredAreaM2: 0.5 }),
+					coveragePolygons: [
+						[
+							[0, 0],
+							[1, 0],
+							[0, 1],
+						],
+					],
+				},
+				{ leaf: makeReceiverLeaf({ leafId: 'whole', geometricAreaM2: 1, coveredAreaM2: 1 }) },
+			],
+		});
+		if (!built.ok) throw new Error(built.message);
+		const frame = { origin: [0, 0, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1], normal: [0, 1, 0] };
+		const inside = {
+			hole: ([u]: Vec3) => u >= 0.5,
+			edge: ([u, , v]: Vec3) => u + v <= 1 + 1e-12,
+			whole: () => true,
+		};
+		for (const leaf of receiverMeshLeaves(built.mesh)) {
+			const cell = prepareGatherCell(built.mesh, leaf, { frame } as never);
+			expect(cell.cumulativeArea.at(-1)).toBeCloseTo(leaf.coveredAreaM2, 12);
+			let middle = 0;
+			for (let k = 0; k < 400; k++) {
+				const { position } = pointOn(cell, (k + 0.5) / 400, ((k * 7) % 400) / 400, (k % 20) / 20);
+				expect(inside[leaf.cellId as keyof typeof inside](position)).toBe(true);
+				middle += position[0] / 400;
+			}
+			const expected = { hole: 0.75, edge: 1 / 3, whole: 0.5 };
+			expect(middle).toBeCloseTo(expected[leaf.cellId as keyof typeof expected], 1);
 		}
 	});
 

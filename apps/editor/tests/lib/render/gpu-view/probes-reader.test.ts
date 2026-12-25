@@ -63,5 +63,8 @@ describe('probes of the GPU view', () => {
 		reader.add(0, 1, rowsOf(['ppp?p']));
 		expect(reader.uncertain()).toBe(true);
 		expect(PROBE_ROWS).toBe(5);
+		const blank = probesReader(entries, new Map(), false, true);
+		blank.add(0, 1, new Float32Array(PROBE_ROWS * 4));
+		expect(blank.uncertain()).toBe(true);
 	});
 });

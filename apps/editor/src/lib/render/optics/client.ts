@@ -661,6 +661,13 @@ export function createWorldOpticalQueries(
 	): Promise<T> {
 		const noopYield = async () => {};
 		if (!coordinator) return run(signal ?? new AbortController().signal, noopYield);
+		// What a stopped request depends on is of the past, and would end the current work.
+		if (signal?.aborted)
+			return {
+				status: 'cancelled',
+				epoch: options.fallbackEpoch ?? epoch,
+				reason: 'cancelled',
+			} as unknown as T;
 		coordinator.bindAccepted({
 			project: epoch.project,
 			epoch,

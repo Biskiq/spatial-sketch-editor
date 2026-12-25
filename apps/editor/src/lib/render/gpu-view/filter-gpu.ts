@@ -1,12 +1,13 @@
 /** WS8 · runs the average over neighbours (`transport/bounce-filter.ts`) on the GPU. */
 import type { OpticalCapacity } from '../optics/capacity';
 import { BOUNCE_KERNEL, type BounceFilter } from '../transport/bounce-filter';
-import { COMPUTE, MAP_READ, USAGE, type GpuDevice, type GpuPipeline } from './device';
+import { COMPUTE, hasRoom, MAP_READ, USAGE, type GpuDevice, type GpuPipeline } from './device';
 import { FILTER_WGSL } from './wgsl/filter';
 
 const PROGRAMS = ['place', 'spread', 'level', 'settle'] as const;
 type Program = (typeof PROGRAMS)[number];
 const OWNER = 'gpu-view-filter';
+const GROUP = 64;
 
 export type GpuFilter = {
 	/** What `correctionSteps` gives, or `null` when the CPU has to work it out. */
@@ -66,18 +67,26 @@ export async function createGpuFilter(
 				values,
 				result,
 			];
-			if (Math.max(...sizes) > device.limits.maxStorageBufferBindingSize) return null;
+			const { limits } = device;
+			if (Math.max(...sizes) > limits.maxStorageBufferBindingSize) return null;
+			if (Math.max(count, pixels) > GROUP * limits.maxComputeWorkgroupsPerDimension) return null;
 			const gpu = sizes.reduce((sum, size) => sum + size, 0);
 			const lease = capacity?.reserve(OWNER, { gpu, cpu: 0 }, 'job-scratch') ?? null;
 			if (capacity && !lease) return null;
 			const { storage, to, from, read, uniform } = USAGE;
-			const buffer = (size: number, usage: number) => device.createBuffer({ size, usage });
-			const [chainAt, firstAt, sumsAt, shapeAt, oneAt, twoAt] = sizes
-				.slice(0, 6)
-				.map((size) => buffer(size, storage | to | from));
-			const answer = buffer(result, read | to);
-			const uniforms: ReturnType<typeof buffer>[] = [];
+			const parts: ReturnType<typeof device.createBuffer>[] = [];
+			const buffer = (size: number, usage: number) => {
+				const part = device.createBuffer({ size, usage });
+				parts.push(part);
+				return part;
+			};
 			try {
+				const room = await hasRoom(device, () => {
+					for (const size of sizes.slice(0, 6)) buffer(size, storage | to | from);
+					buffer(result, read | to);
+				});
+				if (!room) return null;
+				const [chainAt, firstAt, sumsAt, shapeAt, oneAt, twoAt, answer] = parts;
 				const chain = new Int32Array(count * 4);
 				for (let pixel = 0; pixel < pixels; pixel++)
 					for (let layer = first[pixel]!; layer >= 0; layer = next[layer]!) {
@@ -96,7 +105,6 @@ export async function createGpuFilter(
 				device.queue.writeBuffer(oneAt!, 0, start);
 				const run = (name: Program, items: number, gap: number, flipped: boolean) => {
 					const size = buffer(32, uniform | to);
-					uniforms.push(size);
 					device.queue.writeBuffer(size, 0, Uint32Array.of(width, height, count, channels, gap));
 					const [before, after] = flipped ? [twoAt, oneAt] : [oneAt, twoAt];
 					const encoder = device.createCommandEncoder();
@@ -111,7 +119,7 @@ export async function createGpuFilter(
 							),
 						}),
 					);
-					pass.dispatchWorkgroups(Math.ceil(items / 64));
+					pass.dispatchWorkgroups(Math.ceil(items / GROUP));
 					pass.end();
 					return encoder;
 				};
@@ -126,15 +134,14 @@ export async function createGpuFilter(
 				}
 				const flipped = levels % 2 === 1;
 				const last = run('settle', pixels, 0, flipped);
-				last.copyBufferToBuffer(flipped ? oneAt! : twoAt!, 0, answer, 0, result);
+				last.copyBufferToBuffer(flipped ? oneAt! : twoAt!, 0, answer!, 0, result);
 				device.queue.submit([last.finish()]);
-				await answer.mapAsync(MAP_READ, 0, result);
-				return new Float32Array(answer.getMappedRange(0, result).slice(0));
+				await answer!.mapAsync(MAP_READ, 0, result);
+				return new Float32Array(answer!.getMappedRange(0, result).slice(0));
 			} catch {
 				return null;
 			} finally {
-				for (const part of [chainAt, firstAt, sumsAt, shapeAt, oneAt, twoAt, answer, ...uniforms])
-					part!.destroy();
+				for (const part of parts) part.destroy();
 				lease?.release();
 			}
 		},

@@ -427,6 +427,20 @@ export function createWs6DeliveryTransaction<TCandidate>(
 	async function start(): Promise<Ws6DeliveryResult> {
 		if (running) return finish({ status: 'protocol-violation', reason: 'already-started' });
 		running = true;
+		try {
+			return await deliver();
+		} catch (error) {
+			// A hook failed. The caller still has to hear that the delivery ended.
+			releaseContinuationOnce('delivery-error');
+			return finish({
+				status: 'failed',
+				reason: `delivery-error: ${error instanceof Error ? error.message : String(error)}`,
+				publications: stepDone,
+			});
+		}
+	}
+
+	async function deliver(): Promise<Ws6DeliveryResult> {
 		const startedAtMs = hooks.now();
 		const labels: Ws6ProgressState[] = [];
 		const milestones: Ws6MilestoneRecord[] = [];
