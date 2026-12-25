@@ -73,20 +73,12 @@ export type Ws6ReplicateLeafSums = {
 export type Ws6CasterScreen = {
 	readonly sourceId: string;
 	readonly casterId: string;
-	/** Light reaches it, but too few paths say how much. */
+	/** Too few paths say how much light it throws, if any: finding none does not prove it dark. */
 	readonly sparse: boolean;
 	readonly reasons: readonly string[];
-	/**
-	 * No path aimed at it brought any light, by itself or through another caster: with 95 % confidence
-	 * less than this share of them would. Such a caster is out of sight of the light, not missed.
-	 */
-	readonly darkBelow?: number;
+	/** Receivers gathered its light themselves, so photons have none of it to show. */
+	readonly gathered?: true;
 };
-
-/** One path in a hundred may decide a caster's light; so may that much of it stay unseen. */
-const DARK_SHARE = 0.01;
-/** With 95 % confidence, `n` tries without a hit mean a chance below `3 / n`. */
-const RULE_OF_THREE = 3;
 
 /**
  * Production evidence at plan radiometry. Per source it holds one variance of
@@ -95,6 +87,8 @@ const RULE_OF_THREE = 3;
  */
 export type Ws6TerminalEvidence = {
 	readonly varianceBySource: readonly (readonly number[])[];
+	/** Light that receivers gathered, per source and objective: pilots trace none of it. */
+	readonly gatheredBySource?: readonly (readonly number[])[];
 	readonly casters: readonly Ws6CasterScreen[];
 };
 
@@ -254,6 +248,19 @@ export function* ws6TerminalVarianceSteps(
 	targets: Ws6TerminalTargets,
 	source: Ws6ReplicateLeafSums,
 ): Generator<undefined, readonly number[] | null, undefined> {
+	const moments = yield* ws6TerminalMomentsSteps(targets, source);
+	return moments?.variance ?? null;
+}
+
+/** The variance of the mean on every slot, and the size of the mean on every objective. */
+export function* ws6TerminalMomentsSteps(
+	targets: Ws6TerminalTargets,
+	source: Ws6ReplicateLeafSums,
+): Generator<
+	undefined,
+	{ readonly variance: readonly number[]; readonly scale: readonly number[] } | null,
+	undefined
+> {
 	let reads = 0;
 	const replicates = source.roots.length;
 	const { sums, dimension } = source;
@@ -262,8 +269,10 @@ export function* ws6TerminalVarianceSteps(
 	const stride = targets.leafCount * dimension;
 	const means = new Float64Array(replicates);
 	const out: number[] = [];
+	const scale: number[] = [];
+	let mean = 0;
 	const spread = (): number => {
-		let mean = 0;
+		mean = 0;
 		for (const value of means) mean += value / replicates;
 		let squares = 0;
 		for (const value of means) squares += (value - mean) ** 2;
@@ -272,13 +281,14 @@ export function* ws6TerminalVarianceSteps(
 	for (const objective of targets.objectives) {
 		if (objective.channel >= dimension) return null;
 		const slots = slotCount(objective);
+		let size = 0;
 		for (let slot = 0; slot < slots; slot++) {
 			reads += replicates * (objective.kind === 'peak' ? 1 : objective.leaves.length);
 			if (reads >= TERMINAL_VARIANCE_STEP_READS) {
 				reads = 0;
 				yield undefined;
 			}
-			const scale = objective.areasM2 ? 1 / objective.areasM2[slot]! : 1;
+			const perArea = objective.areasM2 ? 1 / objective.areasM2[slot]! : 1;
 			for (let r = 0; r < replicates; r++) {
 				let sum = 0;
 				if (objective.kind === 'peak')
@@ -286,14 +296,16 @@ export function* ws6TerminalVarianceSteps(
 				else
 					for (const leaf of objective.leaves)
 						sum += sums[r * stride + leaf * dimension + objective.channel]!;
-				means[r] = (sum * scale) / source.roots[r]!;
+				means[r] = (sum * perArea) / source.roots[r]!;
 			}
 			const variance = spread();
 			if (!Number.isFinite(variance)) return null;
 			out.push(variance);
+			size = Math.max(size, Math.abs(mean));
 		}
+		scale.push(size);
 	}
-	return out;
+	return { variance: out, scale };
 }
 
 /**
@@ -311,8 +323,13 @@ export function evaluateWs6TerminalChecks(
 		string,
 		{ -readonly [K in keyof Ws6TerminalGroup]: Ws6TerminalGroup[K] } & { worstRatio: number }
 	>();
+	const gatheredLight = (objective: number) =>
+		(evidence.gatheredBySource ?? []).reduce(
+			(sum, scales, s) => sum + (gains[targets.sourceIds[s]!] ?? 1) * (scales[objective] ?? 0),
+			0,
+		);
 	let slotBase = 0;
-	for (const objective of targets.objectives) {
+	for (const [index, objective] of targets.objectives.entries()) {
 		const slots = slotCount(objective);
 		let variance = 0;
 		for (let slot = 0; slot < slots; slot++) {
@@ -324,7 +341,7 @@ export function evaluateWs6TerminalChecks(
 		slotBase += slots;
 		const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
 		const target = Math.max(
-			objective.fraction * total(objective.scaleBySource),
+			objective.fraction * (total(objective.scaleBySource) + gatheredLight(index)),
 			objective.floorFraction * total(objective.floorBySource),
 		);
 		const se = Math.sqrt(variance);
@@ -421,21 +438,34 @@ export class Ws6CasterScreenTally {
 		entry.maxAbsolute = Math.max(entry.maxAbsolute, rootSum);
 	}
 
-	/** `aimed` counts the paths aimed at each caster, where paths are budgeted. */
-	screen(
-		sourceId: string,
-		requiredCasters: readonly string[],
-		aimed: ReadonlyMap<string, number> = new Map(),
-	): Ws6CasterScreen[] {
-		return requiredCasters.map((casterId) => {
-			const entries = this.byCaster.get(casterId) ?? this.byAim.get(casterId);
-			const darkBelow = RULE_OF_THREE / (aimed.get(casterId) ?? 0);
-			if (!entries && darkBelow <= DARK_SHARE)
-				return { sourceId, casterId, sparse: false, reasons: [], darkBelow };
-			const reasons = entries
-				? entries.flatMap((entry, r) => ws6SparseReplicateVerdict(entry, r).reasons)
-				: ['unobserved-caster'];
-			return { sourceId, casterId, sparse: reasons.length > 0, reasons };
-		});
+	screen(sourceId: string, requiredCasters: readonly string[]): Ws6CasterScreen[] {
+		return requiredCasters.map((casterId) =>
+			screenOf(sourceId, casterId, this.byCaster.get(casterId) ?? this.byAim.get(casterId)),
+		);
 	}
 }
+
+function screenOf(
+	sourceId: string,
+	casterId: string,
+	entries: readonly Ws6SparseReplicateSums[] | undefined,
+): Ws6CasterScreen {
+	const reasons = entries
+		? entries.flatMap((entry, r) => ws6SparseReplicateVerdict(entry, r).reasons)
+		: ['unobserved-caster'];
+	return { sourceId, casterId, sparse: reasons.length > 0, reasons };
+}
+
+/**
+ * Sheets whose light the receivers gather. Every cell samples every sheet, so none can be missed the
+ * way that a rare path is, and all of them are judged by the samples of their source.
+ */
+export const screenGatheredSheets = (
+	sourceId: string,
+	sheets: readonly string[],
+	evidence: readonly Ws6SparseReplicateSums[] | undefined,
+): Ws6CasterScreen[] =>
+	sheets.map((casterId) => ({
+		...screenOf(sourceId, casterId, evidence),
+		gathered: true as const,
+	}));

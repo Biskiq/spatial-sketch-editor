@@ -48,7 +48,13 @@ import {
 } from './receiver-geometry-cache';
 import { coarsestCellM, type BaseCells } from './receiver-areas';
 import { buildBaseReceivers } from './receiver-base';
-import { causticDesignKey, fitTargetsSteps, keptDesignFor, type KeptDesign } from './kept-design';
+import {
+	causticDesignKey,
+	fitTargetsSteps,
+	keptDesignFor,
+	type AimsBySource,
+	type KeptDesign,
+} from './kept-design';
 import { receiverGeometryKey, type CausticRoute } from './lifecycle-dependencies';
 import {
 	DEFAULT_RELIGHT_TOP_K,
@@ -108,6 +114,8 @@ import {
 import { relocateWs6PilotStreamSteps, runWs6DesignPilot, ws6RootScore } from './ws6-pilots';
 import {
 	evaluateWs6TerminalChecks,
+	screenGatheredSheets,
+	ws6TerminalMomentsSteps,
 	ws6TerminalVarianceSteps,
 	openWs6TerminalTargetsSteps,
 	scaleWs6TerminalTargets,
@@ -224,7 +232,7 @@ import type { OrderedRootRange } from './measure-types';
 import type { PathRecorder, SolveHelp } from './solve-help';
 import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
 import { reflectedSourcesOf } from './reflected-gather';
-import { hashString128 } from './measure-stage';
+import { hashWords128 } from './measure-stage';
 import { relightUReceiverStore } from './u-receiver';
 
 /** Modeled heap bytes of one retained pilot observation with its root id and scores. */
@@ -428,12 +436,14 @@ export type CausticDesignSetup = {
 	readonly cpuBytes: number;
 	/** Memory on the GPU that it may use while it plans; none keeps it off the GPU. */
 	readonly gpuBytes?: number;
+	/** How the solve before aimed its paths. */
+	readonly aims?: AimsBySource | null;
 };
 
 /** Plan a solve; the same scene and job give the same plan wherever it is made. */
 export const designCausticProduction = (
 	scene: OpticalScene,
-	{ epoch, job, cpuBytes }: CausticDesignSetup,
+	{ epoch, job, cpuBytes, aims }: CausticDesignSetup,
 	stopped: () => boolean,
 	/** Traces the pilots, if it can. */
 	paths?: PathRecorder,
@@ -447,6 +457,7 @@ export const designCausticProduction = (
 		stopped,
 		observers: {
 			capacity: createOpticalCapacity({ cpu: cpuBytes, gpu: 0 }),
+			...(aims ? { aims } : {}),
 			...(paths ? { paths } : {}),
 		},
 	});
@@ -765,6 +776,7 @@ async function runProductionSession(
 				halted,
 			));
 		if (targets && !fitted) return null;
+		if (fitted && !fitted.value) return { ok: false as const };
 		const created = await runCooperativeSteps(
 			ws6ProductionPlanSteps({
 				sources: design.plan.sources,
@@ -772,7 +784,7 @@ async function runProductionSession(
 				oneLook: design.plan.milestones.length === 1,
 				unresolvedFlags: design.plan.unresolvedFlags,
 				planReasons: design.plan.planReasons,
-				...(fitted ? { terminalTargets: fitted.value } : {}),
+				...(fitted?.value ? { terminalTargets: fitted.value } : {}),
 				...(splitRounds.length > 0
 					? {
 							partitionRefinement: {
@@ -1184,6 +1196,7 @@ async function runProductionSession(
 			topK: relightTopK,
 			sources: job.sources,
 			admittedSources: admitted,
+			randomization: job.designEpochTag,
 		});
 		relightStore.invalidateStale(relightContext.transportKey);
 	}
@@ -2242,10 +2255,15 @@ async function runProductionSession(
 				const streams: Ws6PilotStream[] = [];
 				const allocationSources: Ws6ValidationAllocationSource[] = [];
 				let pilotPerReplicate = 0;
+				const previousAims = observers.aims ?? designs?.aims();
 				for (const source of admitted) {
 					const pilot = await runWs6DesignPilot({
 						sourceId: source.sourceId,
-						requiredCasters,
+						// Photons leave the light of these sheets to the receivers: more pilots find none of it.
+						requiredCasters:
+							gatherSheets && isGatheredSource(source)
+								? requiredCasters.filter((path) => !gatheredSheetPaths.includes(path))
+								: requiredCasters,
 						guideBoxes: productionGuide(source)?.boxes.length ?? 0,
 						recorder: observers.paths
 							? (transport, most) => {
@@ -2284,8 +2302,19 @@ async function runProductionSession(
 						if (chartKey !== undefined) litChartKeys.add(chartKey);
 					}
 					streams.push(pilot.stream);
+					const before = previousAims?.[source.sourceId];
 					const chosen =
-						pilot.aims && choosePathBudget({ stream: pathStream('production'), ...pilot.aims });
+						pilot.aims &&
+						choosePathBudget({
+							stream: pathStream('production'),
+							...pilot.aims,
+							before:
+								before &&
+								budgetOfAims(
+									before,
+									productionGuide(source)?.boxes.map((box) => box.occurrencePath) ?? [],
+								),
+						});
 					if (chosen) pathBudgets.set(source.sourceId, chosen.budget);
 					allocationSources.push({
 						...pilot.allocation,
@@ -2653,7 +2682,6 @@ async function runProductionSession(
 					labels.add('ws6-allocation-frozen');
 				}
 				if (trusted && designs) {
-					// The first design stays: an edit and its undo then leave no trace in it.
 					const designed = causticDesignKey(scene, job);
 					if (!designs.find(designed))
 						designs.keep({
@@ -2767,10 +2795,7 @@ async function runProductionSession(
 					leafPatchKeys: activeLeafPatchKeys,
 					sheets: gatherSheets,
 					sources: gatheredSources,
-					seed: Number.parseInt(
-						hashString128(`g4-gather/v2:${pathStream('gather')}`).slice(0, 8),
-						16,
-					),
+					seed: hashWords128(`g4-gather/v3:${pathStream('gather')}`)[0],
 					shadingByMaterialId,
 					reflected: { sourceIds: reflectedSources, shading },
 					...(collector ? { onSample: (deposit) => collector.collectGathered(deposit) } : {}),
@@ -2817,19 +2842,6 @@ async function runProductionSession(
 			]),
 		);
 		let terminalEvidence: Ws6TerminalEvidence | null = null;
-		/** Paths of all replicates that aimed at each caster, once the plan is done. */
-		const aimedAt = (sourceId: string): ReadonlyMap<string, number> => {
-			const { pathBudget, launchGuide } = forwardTracer!.transportOf(sourceId);
-			const planned = plan?.sources.find((source) => source.sourceId === sourceId);
-			const aimed = new Map<string, number>();
-			if (!pathBudget || !launchGuide || !planned) return aimed;
-			const cycles = (planned.targetPerReplicate / pathBudget.cycle) * plan!.replicateCount;
-			launchGuide.boxes.forEach(({ occurrencePath }, box) => {
-				const paths = pathBudget.aimed[box]! * cycles;
-				aimed.set(occurrencePath, (aimed.get(occurrencePath) ?? 0) + paths);
-			});
-			return aimed;
-		};
 		/** Project the sealed production replicates onto the frozen pilot objectives. */
 		const measureTerminalSteps = function* (
 			targets: Ws6TerminalTargets,
@@ -2841,23 +2853,43 @@ async function runProductionSession(
 				.sort();
 			if (leafIds.length !== targets.leafCount) return null;
 			const varianceBySource: (readonly number[])[] = [];
+			const gatheredBySource: (readonly number[])[] = [];
+			const sheets = targets.sourceIds.flatMap((sourceId) =>
+				gatheredLight?.sourceIds.includes(sourceId)
+					? screenGatheredSheets(
+							sourceId,
+							gatheredSheetPaths,
+							gatheredLight.read(sourceId)?.evidence,
+						)
+					: [],
+			);
 			for (const sourceId of targets.sourceIds) {
 				yield undefined;
 				const sums = store.readReplicateLeafSums(sourceId, leafIds);
 				yield undefined;
 				const variance = sums ? yield* ws6TerminalVarianceSteps(targets, sums) : null;
 				if (!variance) return null;
-				varianceBySource.push(variance);
+				yield undefined;
+				const light = gatheredLight?.read(sourceId);
+				const gathered = light && (yield* ws6TerminalMomentsSteps(targets, light.batches));
+				if (light && !gathered) return null;
+				// Photons and gathered samples are independent, so their variances add.
+				varianceBySource.push(
+					gathered ? variance.map((value, slot) => value + gathered.variance[slot]!) : variance,
+				);
+				gatheredBySource.push(gathered ? gathered.scale : []);
 			}
 			yield undefined;
 			return {
 				varianceBySource,
-				casters: targets.sourceIds.flatMap(
-					(sourceId, index) =>
-						casterScreens
-							.get(sourceId)
-							?.screen(sourceId, targets.requiredCasters[index]!, aimedAt(sourceId)) ?? [],
-				),
+				...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
+				casters: [
+					...targets.sourceIds.flatMap(
+						(sourceId, index) =>
+							casterScreens.get(sourceId)?.screen(sourceId, targets.requiredCasters[index]!) ?? [],
+					),
+					...sheets,
+				],
 			};
 		};
 

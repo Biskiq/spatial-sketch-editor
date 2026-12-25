@@ -7,6 +7,7 @@ import {
 } from '$lib/render/g4/ws6-allocation';
 import {
 	evaluateWs6TerminalChecks,
+	screenGatheredSheets,
 	measureWs6TerminalVariance,
 	openWs6TerminalTargetsSteps,
 	scaleWs6TerminalTargets,
@@ -135,20 +136,32 @@ describe('WS6 terminal checks', () => {
 		expect(tally.screen('a', ['lens'])[0]!.reasons).toEqual(['replicate-0:root-exceeds-1-percent']);
 	});
 
-	it('tells a caster out of sight from one that was missed', () => {
+	it('leaves a caster without evidence unresolved, however many paths aimed at it', () => {
 		const tally = new Ws6CasterScreenTally(1);
 		tally.add('seen', 0, 1);
-		const aimed = new Map([['hidden', 8192], ['untried', 299], ['seen', 8192]]);
-		const [hidden, untried, seen, unaimed] = tally.screen('a', ['hidden', 'untried', 'seen', 'unaimed'], aimed);
-		expect(hidden).toEqual({ sourceId: 'a', casterId: 'hidden', sparse: false, reasons: [], darkBelow: 3 / 8192 });
+		for (const { sparse } of tally.screen('a', ['hidden', 'seen'])) expect(sparse).toBe(true);
 		// Daylight reaches a glass only through a pane, which then comes first.
-		tally.add('pane', 0, 1, 'hidden');
-		expect(tally.screen('a', ['hidden'], aimed)[0]).toMatchObject({ sparse: true, reasons: ['replicate-0:fewer-than-32-positive-roots', 'replicate-0:root-exceeds-1-percent'] });
-		// Too few tries say nothing, and one path with light says that there is some.
-		for (const caster of [untried!, seen!, unaimed!]) {
-			expect(caster.sparse).toBe(true);
-			expect(caster.darkBelow).toBeUndefined();
-		}
+		for (let i = 0; i < 200; i++) tally.add('pane', 0, 1, 'hidden');
+		expect(tally.screen('a', ['hidden'])[0]).toMatchObject({ sparse: false });
+	});
+
+	it('judges gathered sheets by their samples, and says when these found too little', () => {
+		const lit = { positiveRoots: 64, absoluteTotal: 200, maxAbsolute: 1 };
+		const [pane] = screenGatheredSheets('sun', ['pane'], [lit, lit]);
+		expect(pane).toEqual({ sourceId: 'sun', casterId: 'pane', sparse: false, reasons: [], gathered: true });
+		expect(screenGatheredSheets('sun', ['pane'], [lit, { ...lit, maxAbsolute: 50 }])[0]!.sparse).toBe(true);
+		expect(screenGatheredSheets('sun', ['pane'], undefined)[0]!.reasons).toEqual(['unobserved-caster']);
+	});
+
+	it('counts gathered light in the goal and follows its strength', () => {
+		const evidence = { varianceBySource: [[4], [0]], casters: [] };
+		const one = { ...targets, objectives: [{ ...targets.objectives[0]!, scaleBySource: [0, 0], floorBySource: [0, 0] }] };
+		const at = (gathered: number, gains = {}) =>
+			evaluateWs6TerminalChecks(one, { ...evidence, gatheredBySource: [[gathered], []] }, gains).groups[0]!;
+		const { fraction } = one.objectives[0]!;
+		expect(at(10 / fraction)).toMatchObject({ missed: 0, unsupported: 0, worstSe: 2, worstTarget: expect.closeTo(10, 9) });
+		expect(at(1 / fraction)).toMatchObject({ missed: 1 });
+		expect(at(10 / fraction, { a: 3 })).toMatchObject({ worstSe: 6, worstTarget: expect.closeTo(30, 9) });
 	});
 
 	it('seals targets as text that reads back exactly and pauses with their size', () => {

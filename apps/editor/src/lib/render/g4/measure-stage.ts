@@ -687,6 +687,13 @@ export function hashString128(text: string): string {
 	return hasher.digest();
 }
 
+/** The four 32-bit words of `hashString128`. Seeds come from here: its text starts with a length. */
+export function hashWords128(text: string): readonly [number, number, number, number] {
+	const hasher = new String128Hasher();
+	hasher.update(text);
+	return hasher.words();
+}
+
 /** Incremental `hashString128`: any split of a text gives that text's hash. */
 export class String128Hasher {
 	private h1 = 0x811c9dc5 | 0;
@@ -715,7 +722,7 @@ export class String128Hasher {
 		this.length += text.length;
 	}
 
-	digest(): string {
+	words(): readonly [number, number, number, number] {
 		let { h1, h2, h3, h4 } = this;
 		const n = this.length | 0;
 		h1 ^= n;
@@ -734,14 +741,12 @@ export class String128Hasher {
 		h2 = (h2 + h1) | 0;
 		h3 = (h3 + h1) | 0;
 		h4 = (h4 + h1) | 0;
-		return (
-			this.length.toString(36) +
-			':' +
-			(h1 >>> 0).toString(16).padStart(8, '0') +
-			(h2 >>> 0).toString(16).padStart(8, '0') +
-			(h3 >>> 0).toString(16).padStart(8, '0') +
-			(h4 >>> 0).toString(16).padStart(8, '0')
-		);
+		return [h1 >>> 0, h2 >>> 0, h3 >>> 0, h4 >>> 0];
+	}
+
+	digest(): string {
+		const hex = this.words().map((word) => word.toString(16).padStart(8, '0'));
+		return `${this.length.toString(36)}:${hex.join('')}`;
 	}
 }
 

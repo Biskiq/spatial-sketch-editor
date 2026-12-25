@@ -33,6 +33,7 @@ import {
 	type ReceiverGatherContext,
 } from './receiver-gather';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
+import type { Ws6ReplicateLeafSums, Ws6SparseReplicateSums } from './ws6-terminal-checks';
 
 export { GATHER_BATCHES, isSampledWhereSeen };
 
@@ -62,6 +63,10 @@ export type GatheredField = {
 	/** Light on all receivers together, and the covariance of that estimate. */
 	readonly flux: readonly [number, number, number];
 	readonly covariance: number[][] | null;
+	/** Light on every cell in each batch: what the accuracy goals are checked with. */
+	readonly batches: Ws6ReplicateLeafSums;
+	/** Per batch, how many samples found light and how much the brightest brought. */
+	readonly evidence: readonly Ws6SparseReplicateSums[];
 };
 
 /** Someone else who computes blocks. */
@@ -94,7 +99,7 @@ export type GatheredLight = {
 
 /** Bytes held for `sources` gathered sources on `cells` cells. */
 export const gatheredLightBytes = (cells: number, sources: number): number =>
-	sources * (cells * 9 + GATHER_BATCHES * 3) * 8 +
+	sources * (cells * 3 * (GATHER_BATCHES + 2) + GATHER_BATCHES * 6) * 8 +
 	(sources > 0 ? cells * CELL_BYTES + 2 * LIT_PHOTONS * LIT_PHOTON_BYTES : 0);
 
 export function* createGatheredLightSteps(input: {
@@ -136,12 +141,14 @@ export function* createGatheredLightSteps(input: {
 			{
 				source,
 				index,
-				sums: new Float64Array(leaves.length * 3),
+				/** Of each batch, each cell. Light that reflected comes on top. */
+				sums: new Float64Array(GATHER_BATCHES * leaves.length * 3),
 				shown: isSampledWhereSeen(source) ? new Float64Array(leaves.length * 3) : null,
+				/** The part that came straight from a sheet, where eye paths sample it themselves. */
+				straight: isSampledWhereSeen(source) ? new Float64Array(leaves.length * 3) : null,
 				reflected:
-					isSampledWhereSeen(source) && input.reflected?.sourceIds.has(source.sourceId)
-						? new Float64Array(leaves.length * 3)
-						: null,
+					isSampledWhereSeen(source) && input.reflected?.sourceIds.has(source.sourceId) === true,
+				batchLit: new Float64Array(GATHER_BATCHES * 2),
 				/** Light on all cells, summed over the samples of each batch. */
 				batchFlux: new Float64Array(GATHER_BATCHES * 3),
 				batchSamples: new Uint32Array(GATHER_BATCHES),
@@ -164,13 +171,24 @@ export function* createGatheredLightSteps(input: {
 	let released = false;
 
 	function add(request: GatherRequest, block: GatherBlock): void {
-		const { source, sums, shown, reflected, batchFlux } = entries[request.source]!;
-		const into = request.batch === null ? sums : reflected!;
+		const { source, sums, shown, straight, batchFlux, batchLit } = entries[request.source]!;
 		const at = request.from * 3;
-		for (let i = 0; i < block.sums.length; i++) into[at + i]! += block.sums[i]!;
+		const first = request.batch ?? 0;
+		const values = (request.to - request.from) * 3;
+		for (let from = 0, b = first; from < block.sums.length; from += values, b++)
+			for (let i = 0; i < values; i++) {
+				const light = block.sums[from + i]!;
+				sums[b * leaves.length * 3 + at + i]! += light;
+				if (request.batch === null && straight) straight[at + i]! += light;
+			}
+		for (let b = 0; b < block.lit.length / 2; b++) {
+			const into = (first + b) * 2;
+			batchLit[into]! += block.lit[b * 2]!;
+			batchLit[into + 1] = Math.max(batchLit[into + 1]!, block.lit[b * 2 + 1]!);
+		}
 		if (block.shown)
 			for (let i = 0; i < block.shown.length; i++) shown![at + i]! += block.shown[i]!;
-		const batch = (request.batch ?? 0) * 3;
+		const batch = first * 3;
 		for (let i = 0; i < block.flux.length; i++) batchFlux[batch + i]! += block.flux[i]!;
 		work.queries += block.work.queries;
 		work.triangles += block.work.triangles;
@@ -277,7 +295,7 @@ export function* createGatheredLightSteps(input: {
 		read(sourceId) {
 			const entry = held.get(sourceId);
 			if (!entry || added < asked.length) return null;
-			const { sums, shown, reflected, batchFlux, batchSamples } = entry;
+			const { sums, shown, straight, batchFlux, batchLit, batchSamples } = entry;
 			const samplesPerCell = batchSamples.reduce((sum, n) => sum + n, 0);
 			if (samplesPerCell === 0) return null;
 			const batches = batchSamples.filter((n) => n > 0).length;
@@ -296,11 +314,27 @@ export function* createGatheredLightSteps(input: {
 								return sum / (batches * (batches - 1));
 							}),
 						);
+			const values = leaves.length * 3;
+			const density = new Float64Array(values);
+			for (let b = 0; b < batches; b++)
+				for (let i = 0; i < values; i++) density[i]! += sums[b * values + i]! / samplesPerCell;
 			return {
 				source: entry.source,
 				samplesPerCell,
-				density: sums.map((v, i) => (v + (reflected?.[i] ?? 0)) / samplesPerCell),
-				direct: shown && sums.map((v) => v / samplesPerCell),
+				density,
+				direct: straight?.map((v) => v / samplesPerCell) ?? null,
+				batches: {
+					roots: Array.from(batchSamples.subarray(0, batches)),
+					dimension: 3,
+					sums: sums
+						.subarray(0, batches * values)
+						.map((v, i) => v * leaves[Math.floor((i % values) / 3)]!.coveredAreaM2),
+				},
+				evidence: Array.from({ length: batches }, (_, b) => ({
+					positiveRoots: batchLit[b * 2]!,
+					absoluteTotal: [0, 1, 2].reduce((sum, c) => sum + Math.abs(batchFlux[b * 3 + c]!), 0),
+					maxAbsolute: batchLit[b * 2 + 1]!,
+				})),
 				shown: shown?.map((v) => v / samplesPerCell) ?? null,
 				flux,
 				covariance,

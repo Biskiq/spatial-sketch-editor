@@ -34,6 +34,15 @@ async function boxed() {
 const jobOf = (fixture: Fixture) =>
 	fixture.causticJob({ rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 4096, pathBudgets: true });
 
+type Plan = Awaited<ReturnType<typeof solve>>['plan'];
+const goalsOf = ({ terminalTargets }: Plan) =>
+	terminalTargets && drainSteps(openWs6TerminalTargetsSteps(terminalTargets));
+/** The same cells and the same goals, which nothing from before the edit has a say in. */
+function expectSameGoals(a: Plan, b: Plan) {
+	expect(a.partitionRefinement?.splitRounds).toEqual(b.partitionRefinement?.splitRounds);
+	expect(goalsOf(a)?.objectives).toEqual(goalsOf(b)?.objectives);
+}
+
 type Finished = ReturnType<typeof createCausticRelightableStore>;
 
 async function solve(fixture: Fixture, designs?: DesignStore, relightable?: Finished) {
@@ -66,6 +75,8 @@ async function solve(fixture: Fixture, designs?: DesignStore, relightable?: Fini
 	for (const [step, { ranges }] of plan.milestones.entries()) {
 		const finalSeal = step === plan.milestones.length - 1;
 		const outcome = await opened.continuation.runStep({ step, ranges, finalSeal });
+		// Nothing is lit: the plan is all there is.
+		if (outcome.status === 'absent') break;
 		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 		if (finalSeal)
 			return {
@@ -77,11 +88,12 @@ async function solve(fixture: Fixture, designs?: DesignStore, relightable?: Fini
 				flux: outcome.report.variability!.perSource,
 			};
 	}
-	throw new Error('no milestones');
+	const none: Record<string, { flux: number; standardError: number }> = {};
+	return { plan, reason: planned.allocation.reason, labels: [], kept: planned.labels.includes('ws6-design-kept'), flux: none, field: null };
 }
 
 describe('a kept design', () => {
-	it('serves an edit and its undo, and gives the light of a design of its own', async () => {
+	it('serves the same World again; an edit keeps only its aims', async () => {
 		const capacity = createOpticalCapacity();
 		const designs = createDesignStore(capacity);
 		const { fixture, box, accept } = await boxed();
@@ -93,8 +105,9 @@ describe('a kept design', () => {
 		await accept();
 		const moved = await solve(fixture, designs);
 		const fresh = await solve(fixture);
-		expect([moved.kept, fresh.kept]).toEqual([true, false]);
-		expect(moved.plan.sources).toEqual(first.plan.sources);
+		expect([moved.kept, fresh.kept]).toEqual([false, false]);
+		expect(moved.plan.sources.map(({ aims }) => aims)).toEqual(first.plan.sources.map(({ aims }) => aims));
+		expectSameGoals(moved.plan, fresh.plan);
 		// The moon stands behind the mirror.
 		expect(Object.values(fresh.flux).filter(({ flux }) => flux > 0)).toHaveLength(1);
 		for (const [id, { flux, standardError }] of Object.entries(fresh.flux)) {
@@ -117,9 +130,28 @@ describe('a kept design', () => {
 		expect(capacity.stats().used.cpu).toBe(0);
 	}, 120_000);
 
-	it('is not used once a light, what throws light or a limit differs', async () => {
+	it('finds the cells and goals of light that an edit uncovers', async () => {
 		const designs = createDesignStore(createOpticalCapacity());
-		const { fixture, accept } = await boxed();
+		const { fixture, box, accept } = await boxed();
+		box.scale.setScalar(4);
+		// The floor's own axes: its z points up.
+		box.position.set(-0.1, 0, 1.2);
+		await accept();
+		const covered = await solve(fixture, designs);
+		const goals = (plan: Plan) => goalsOf(plan)?.objectives.length ?? 0;
+		box.position.set(1.2, 1.2, 0.8);
+		await accept();
+		const uncovered = await solve(fixture, designs);
+		const fresh = await solve(fixture);
+		expect(uncovered.kept).toBe(false);
+		expect(goals(fresh.plan)).toBeGreaterThan(goals(covered.plan));
+		expect(fresh.plan.partitionRefinement!.splitRounds.length).toBeGreaterThan(0);
+		expectSameGoals(uncovered.plan, fresh.plan);
+	}, 120_000);
+
+	it('is not used once anything in the World, a light, a limit or the randomization differs', async () => {
+		const designs = createDesignStore(createOpticalCapacity());
+		const { fixture, box, accept } = await boxed();
 		await solve(fixture, designs);
 		const job = jobOf(fixture);
 		const { scene } = fixture.world;
@@ -127,6 +159,9 @@ describe('a kept design', () => {
 		expect(keptDesignFor(designs, scene, { ...job, sources: { ...job.sources, key: 'other' } })).toBeNull();
 		expect(keptDesignFor(designs, scene, { ...job, budget: { ...job.budget, cellSizeM: 0.4 } })).toBeNull();
 		expect(keptDesignFor(designs, scene, { ...job, budget: { ...job.budget, rootsPerReplicate: 1 } })).toBeNull();
+		// More paths would split further, too.
+		expect(keptDesignFor(designs, scene, { ...job, budget: { ...job.budget, rootsPerReplicate: 65_536 } })).toBeNull();
+		expect(keptDesignFor(designs, scene, { ...job, designEpochTag: 'run-1' })).toBeNull();
 		const duller = job.shading.map(([id, shading]) =>
 			[id, shading.metalness === 1 ? { ...shading, f0: [0.5, 0.5, 0.5] as const } : shading] as const);
 		expect(keptDesignFor(designs, scene, { ...job, shading: duller as typeof job.shading })).toBeNull();
@@ -134,6 +169,10 @@ describe('a kept design', () => {
 		await accept();
 		expect(keptDesignFor(designs, scene, jobOf(fixture))).toBeNull();
 		fixture.mirror.position.y -= 0.1;
+		box.position.x += 0.1;
+		await accept();
+		expect(keptDesignFor(designs, scene, jobOf(fixture))).toBeNull();
+		box.position.x = 1.2;
 		await accept();
 		expect(keptDesignFor(designs, scene, jobOf(fixture))).not.toBeNull();
 	}, 120_000);
@@ -173,19 +212,24 @@ describe('a kept design', () => {
 		box.position.x = 0.3;
 		await accept();
 		const moved = await solve(fixture, designs, finished);
-		expect(moved.kept).toBe(true);
-		expect(moved.labels).not.toContain('relight-reused');
-		// Paths and aims are those of the pilots.
-		expect(moved.plan.sources).toEqual(first.plan.sources);
-		const scales = (plan: typeof first.plan) => {
-			const targets = drainSteps(openWs6TerminalTargetsSteps(plan.terminalTargets!));
+		box.position.x = 1.2;
+		await accept();
+		// Without its finished light, the design still serves these lights, each goal by its strength.
+		const undone = await solve(fixture, designs);
+		expect(undone.kept).toBe(true);
+		const scales = (plan: Plan) => {
+			const targets = goalsOf(plan)!;
 			const at = targets.sourceIds.indexOf('sun');
 			return new Map(targets.objectives.map((o) => [`${o.objectiveId}:${o.kind}:${o.channel}`, o.scaleBySource[at]]));
 		};
-		const [before, after] = [scales(first.plan), scales(moved.plan)];
-		const shared = [...after].filter(([id, scale]) => (before.get(id) ?? 0) > 0 && scale !== undefined);
+		const [before, after] = [scales(first.plan), scales(undone.plan)];
+		const shared = [...after].filter(([id]) => (before.get(id) ?? 0) > 0);
 		expect(shared.length).toBeGreaterThan(0);
 		for (const [id, scale] of shared) expect(scale! / before.get(id)!).toBeCloseTo(2, 9);
+		box.position.x = 0.3;
+		await accept();
+		expect(moved.kept).toBe(false);
+		expect(moved.labels).not.toContain('relight-reused');
 		const fresh = await solve(fixture);
 		for (const [id, { flux, standardError }] of Object.entries(fresh.flux)) {
 			const now = moved.flux[id]!;

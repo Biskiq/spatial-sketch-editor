@@ -165,12 +165,14 @@ export type GatherRequest = {
 };
 
 export type GatherBlock = {
-	/** Basis irradiance of each cell, three values, summed over the samples. */
+	/** Basis irradiance summed over the samples: of each batch, each cell, three values. */
 	readonly sums: Float64Array;
 	/** Radiance shown along the normal. Only for a source that eye paths sample themselves. */
 	readonly shown: Float64Array | null;
 	/** Light on all cells of the block, three values for each batch it took. */
 	readonly flux: Float64Array;
+	/** Of each batch, its samples with light and the most that one of them brought. */
+	readonly lit: Float64Array;
 	/** Every sample of light that stays with the cells: `cells` names them, `light` holds them. */
 	readonly cells: Uint32Array;
 	readonly light: Float64Array;
@@ -305,15 +307,15 @@ export function openGatherBlocks(
 				for (let k = starts[item + b]!; k < starts[item + b + 1]!; k++)
 					deposit(b, payload(k), direction(k));
 		}
-		const { sums, shown, flux } = out;
-		return { sums, shown, flux, work, ...out.kept() };
+		const { sums, shown, flux, lit } = out;
+		return { sums, shown, flux, lit, work, ...out.kept() };
 	}
 
 	function* direct(request: GatherRequest): Generator<void, GatherBlock, void> {
 		const { from, to, samples, batches, visit } = request;
 		const source = sources[request.source]!;
 		const { out, of } = depositor(request);
-		const { work, sums, shown, flux } = out;
+		const { work, sums, shown, flux, lit } = out;
 		let sinceYield = SAMPLE_STEP;
 		for (let i = from; i < to; i++) {
 			if (cells.material[i]! < 0) continue;
@@ -338,7 +340,7 @@ export function openGatherBlocks(
 				sinceYield += Math.max(samples, (work.queries - queries) / 2);
 			}
 		}
-		return { sums, shown, flux, work, ...out.kept() };
+		return { sums, shown, flux, lit, work, ...out.kept() };
 	}
 
 	function* reflected(
@@ -369,7 +371,7 @@ export function openGatherBlocks(
 				gatherReflected(ctx, sheets, source, points, point, random, work, deposit);
 			}
 		}
-		return { sums, shown: null, flux, work, ...out.kept() };
+		return { sums, shown: null, flux, lit: out.lit, work, ...out.kept() };
 	}
 
 	return {
@@ -385,21 +387,28 @@ export function openGatherBlocks(
 }
 
 function collectBlock(count: number, batches: number, shown: boolean) {
-	const sums = new Float64Array(count * 3);
+	const sums = new Float64Array(batches * count * 3);
 	const flux = new Float64Array(batches * 3);
+	const lit = new Float64Array(batches * 2);
 	const cells: number[] = [];
 	let light = new Float64Array(LIGHT * 256);
 	return {
 		sums,
 		flux,
+		lit,
 		shown: shown ? new Float64Array(count * 3) : null,
 		work: newGatherWork(),
 		add(cell: number, batch: number, area: number, payload: SpectralBundlePayload) {
 			const basis = projectSpectralBundle(payload);
+			let size = 0;
 			for (let c = 0; c < 3; c++) {
-				sums[cell * 3 + c]! += basis[c]!;
+				sums[(batch * count + cell) * 3 + c]! += basis[c]!;
 				flux[batch * 3 + c]! += basis[c]! * area;
+				size += Math.abs(basis[c]!) * area;
 			}
+			if (!(size > 0)) return;
+			lit[batch * 2]! += 1;
+			lit[batch * 2 + 1] = Math.max(lit[batch * 2 + 1]!, size);
 		},
 		keep(cell: number, payload: SpectralBundlePayload, direction: Vec3) {
 			const at = cells.length * LIGHT;

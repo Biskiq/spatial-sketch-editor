@@ -180,8 +180,10 @@ const buffersOf = ({ sum, valid, invalid, guides, bounce, caustic }: TileBlock) 
 		...(caustic ? [caustic.sum, caustic.flags, caustic.unqualified, caustic.bounce.sums] : []),
 	].map((array) => array.buffer as ArrayBuffer);
 
-const gatheredBuffersOf = ({ sums, shown, flux, cells, light }: GatherBlock) =>
-	[sums, flux, cells, light, ...(shown ? [shown] : [])].map((array) => array.buffer as ArrayBuffer);
+const gatheredBuffersOf = ({ sums, shown, flux, lit, cells, light }: GatherBlock) =>
+	[sums, flux, lit, cells, light, ...(shown ? [shown] : [])].map(
+		(array) => array.buffer as ArrayBuffer,
+	);
 
 export function serveTiles(port: TilePort): void {
 	let scene: OpticalScene | null = null;

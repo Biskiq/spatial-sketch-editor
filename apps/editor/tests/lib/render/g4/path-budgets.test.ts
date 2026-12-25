@@ -221,3 +221,38 @@ describe.each(SOURCES.map((source) => [source.kind, source] as const))('light of
 		expect(met).toBeLessThan(kept / 20);
 	});
 });
+
+describe('path seeds', () => {
+	it('take both words from the digest, so that every source, replicate and aim has its own', () => {
+		const names = Array.from({ length: 2000 }, (_, i) => `lamp-${String(i * 43).padStart(6, '0')}`);
+		const seeds = [
+			...names.map((name) => pathSeed('run:production', name, 'r0', '')),
+			...Array.from({ length: 2000 }, (_, i) => pathSeed(`run-${i}:production`, 'sun', 'r0', '')),
+			...Array.from({ length: 8 }, (_, i) => pathSeed('run:production', 'sun', `r${i}`, 'orb')),
+		];
+		for (const word of [0, 1] as const) {
+			const words = seeds.map((seed) => seed[word]);
+			expect(words.every((w) => Number.isInteger(w) && w >= 0 && w < 2 ** 32)).toBe(true);
+			// Two of 4,008 random words meet about once in 500 such sets.
+			expect(new Set(words).size).toBeGreaterThan(words.length - 2);
+			for (let bit = 0; bit < 32; bit++) {
+				const share = words.filter((w) => (w >>> bit) & 1).length / words.length;
+				expect(Math.abs(share - 0.5)).toBeLessThan(0.05);
+			}
+		}
+	});
+});
+
+describe('the aims of the solve before', () => {
+	const pilot = evenPathBudget('pilot', PATH_CYCLE, 2)!;
+	const choose = (noise: readonly number[], before?: PathBudget) =>
+		choosePathBudget({ stream: 'production', pilot, evidence: noise.map((n) => ({ noise: n, work: 1 })), before })!;
+	it('stay while they fit, and go once light comes from elsewhere', () => {
+		const before = choose([1, 100, 1]).budget;
+		expect(choose([1, 90, 1.2], before).budget).toBe(before);
+		const elsewhere = choose([1, 1, 100], before);
+		expect(elsewhere.budget).toEqual(choose([1, 1, 100]).budget);
+		expect(elsewhere.budget).not.toEqual(before);
+		expect(choose([1, 90, 1.2], { ...before, stream: 'other' }).budget.stream).toBe('production');
+	});
+});

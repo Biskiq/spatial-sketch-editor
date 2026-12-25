@@ -1,22 +1,22 @@
 /**
- * WS10 · the design of a solve, kept for the next one. Pilots cost more than the paths they plan. What
- * they decide, how many paths each light gets, where these aim and which cells are split, follows
- * from the lights and the objects that throw light. An edit of anything else leaves it good: any
- * design gives the same light on average, and only its noise depends on how well it fits.
+ * WS10 · the design of a solve, kept for the same World: an undo finds it again. Pilots choose which cells
+ * are split and which goals are checked, and both follow from everything that light can meet. Only the
+ * aims of the paths outlive an edit: they change the noise and never the light, and the pilots of the
+ * new World say whether they still fit.
  */
 import type { OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import {
 	DEFAULT_CAUSTIC_BUDGET,
 	causticLanesFor,
-	producerCasterBoxes,
-	scanCausticCasters,
 	type CausticAllocationReport,
 	type CausticJob,
 } from './caustic-producer';
 import { encodeCanonicalTuple } from './contract';
 import type { ReceiverMesh } from './receiver-coverage';
+import type { PlannedAims } from './path-budgets';
 import { cellFinder } from './receiver-v1-geometry';
+import { worldObjects } from './world-objects';
 import type { Ws6ProductionPlan } from './ws6-allocation';
 import type { Ws6TerminalObjective, Ws6TerminalTargets } from './ws6-terminal-checks';
 
@@ -31,6 +31,9 @@ export type KeptDesign = {
 	readonly gains?: Gains;
 };
 
+/** How a plan aims the paths of each light. */
+export type AimsBySource = Readonly<Record<string, PlannedAims>>;
+
 type Gains = Readonly<Record<string, number>>;
 
 export type DesignStore = {
@@ -39,6 +42,8 @@ export type DesignStore = {
 	/** The design of `from` serves the lights of `key` too, which differ by these gains. */
 	scaled(from: string, key: string, gains: Gains): void;
 	find(key: string): KeptDesign | null;
+	/** How the last solve aimed the paths of each light. */
+	aims(): AimsBySource | null;
 	/** The receivers that a kept design was just fitted to. */
 	fitted(mesh: ReceiverMesh | null): void;
 	/** The receivers of a solve. They are found again while a picture or a solve holds them. */
@@ -120,6 +125,11 @@ export function createDesignStore(capacity: OpticalCapacity): DesignStore {
 			const gains = keys.get(key);
 			return gains ? { ...design, key, gains } : design;
 		},
+		aims() {
+			const last = held[0]?.design.plan.sources ?? [];
+			const aims = last.flatMap(({ sourceId, aims }) => (aims ? [[sourceId, aims] as const] : []));
+			return aims.length ? Object.fromEntries(aims) : null;
+		},
 		fitted(next) {
 			mesh = next;
 		},
@@ -138,67 +148,38 @@ export function createDesignStore(capacity: OpticalCapacity): DesignStore {
 	};
 }
 
-/** What a design is made for: the objects that throw light, the lights and the limits. */
+/**
+ * What a design is made for: everything that its pilots could see. They choose the cells and the accuracy
+ * goals too, so an object that uncovers light elsewhere asks for another design, even where it throws none.
+ */
 export function causticDesignKey(scene: OpticalScene, job: CausticJob): string {
-	const shading = new Map(job.shading);
-	const { admission } = scanCausticCasters(scene, shading);
-	const budget = { ...DEFAULT_CAUSTIC_BUDGET, ...job.budget };
-	// An object that is built anew has new material ids: a material is named by the place where it is used.
-	const places = new Map<string, string>();
-	for (const [path, { materials }] of scene.occurrences)
-		materials.forEach((material, i) => {
-			for (const id of material ? [material.id, material.drawableId] : [])
-				if (id && !places.has(id)) places.set(id, `${path}#${i}`);
-		});
-	const placed = (text: string) => {
-		for (const [id, place] of places) if (text.includes(id)) text = text.replaceAll(id, place);
-		return text;
-	};
 	return encodeCanonicalTuple([
-		'g4-kept-design/v1',
-		producerCasterBoxes(scene, admission).map(({ occurrencePath }) => {
-			const { mesh, world } = scene.occurrences.get(occurrencePath)!.record;
-			return [occurrencePath, mesh, ...world].join();
-		}),
-		admission
-			.map((entry) =>
-				placed(
-					JSON.stringify([entry, entry.kind === 'specular' ? shading.get(entry.caster) : null]),
-				),
-			)
-			.sort(),
+		'g4-kept-design/v2',
+		Array.from(worldObjects(scene, new Map(job.shading)), ([path, { is }]) => [path, is]),
 		job.sources.key,
+		// Another randomization asks for a design of its own: this one carries its random streams.
+		job.designEpochTag ?? '',
 		job.route ?? 'd1-coupled',
 		causticLanesFor(job.spectral).spectrumKey,
 		job.options.patch ?? 0.5,
-		budget.replicates,
-		budget.cellSizeM,
-		budget.maxLeaves,
-		budget.maxBounces,
-		budget.cellsByArea,
-		budget.pathBudgets,
+		{ ...DEFAULT_CAUSTIC_BUDGET, ...job.budget },
 	]);
 }
 
 /** The kept design that this job can use as it is. */
-export function keptDesignFor(
+export const keptDesignFor = (
 	designs: DesignStore,
 	scene: OpticalScene,
 	job: CausticJob,
-): KeptDesign | null {
-	const design = designs.find(causticDesignKey(scene, job));
-	const budget = { ...DEFAULT_CAUSTIC_BUDGET, ...job.budget };
-	const most = budget.replicates * budget.rootsPerReplicate;
-	return design?.plan.sources.every(({ targetRoots }) => targetRoots <= most) ? design : null;
-}
+): KeptDesign | null => designs.find(causticDesignKey(scene, job));
 
-/** The targets of a design on other receivers: what is gone is no longer asked for. */
+/** The targets of a design on the receivers of the same World, named anew; `null` if any is missing. */
 export function* fitTargetsSteps(
 	targets: Ws6TerminalTargets,
 	from: readonly string[],
 	to: readonly string[],
 	areaOf: (cellId: string) => number,
-): Generator<void, Ws6TerminalTargets, void> {
+): Generator<void, Ws6TerminalTargets | null, void> {
 	const find = cellFinder(to);
 	const place = new Map(to.map((id, i) => [id, i]));
 	const moved: (number | undefined)[] = [];
@@ -210,10 +191,8 @@ export function* fitTargetsSteps(
 	const objectives: Ws6TerminalObjective[] = [];
 	for (const [i, objective] of targets.objectives.entries()) {
 		if (i % 256 === 0) yield;
-		const leaves = [...new Set(objective.leaves.map((leaf) => moved[leaf]))].filter(
-			(leaf) => leaf !== undefined,
-		);
-		if (leaves.length === 0) continue;
+		const leaves = objective.leaves.map((leaf) => moved[leaf]).filter((leaf) => leaf !== undefined);
+		if (new Set(leaves).size !== objective.leaves.length) return null;
 		objectives.push({
 			...objective,
 			leaves,

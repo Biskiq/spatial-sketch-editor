@@ -6,26 +6,22 @@
  * the last bit. The others are traced again with the numbers they had, so a repaired solve
  * and a fresh one give the same light.
  */
-import type { Box3 } from 'three';
 import { blockBytes, repairable, type ForwardBlock } from '../g4/forward-blocks';
 import type { ForwardTransportContext } from '../g4/forward-transport';
-import { hashString128 } from '../g4/measure-stage';
 import type { OrderedRootRange } from '../g4/measure-types';
 import { ROOT, ROOT_WORDS } from '../g4/photon-records';
 import { ValueHasher } from '../g4/value-hasher';
+import { worldObjects, type WorldObjects } from '../g4/world-objects';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
-import type { SurfaceShading } from '../optics/types';
 import { packLaunch, type NoteGrid } from './photon-pack';
 
 type Vec3 = readonly [number, number, number];
 type Note = readonly [number, number];
-/** What a path can meet, object by object. */
-type Objects = ReadonlyMap<string, { readonly is: string; readonly min: Vec3; readonly max: Vec3 }>;
 type Kept = {
 	/** Everything but the objects that its paths depend on. */
 	readonly key: string;
-	readonly objects: Objects;
+	readonly objects: WorldObjects;
 	readonly block: ForwardBlock;
 	readonly bytes: number;
 };
@@ -59,34 +55,10 @@ export function noteOfBox({ from, scale, cells }: NoteGrid, min: Vec3, max: Vec3
 	return note;
 }
 
-function objectsOf(scene: OpticalScene, shading: ReadonlyMap<string, SurfaceShading>): Objects {
-	const looks = new Map<object, string>();
-	return new Map(
-		Array.from(scene.occurrences, ([path, { record, materials, bounds }]) => {
-			const surfaces = materials.map((material) => {
-				if (!material) return '';
-				const { id, drawableId, ...look } = material;
-				if (!looks.has(material))
-					looks.set(material, hashString128(JSON.stringify([look, shading.get(drawableId ?? id)])));
-				return looks.get(material)!;
-			});
-			const { min, max }: Box3 = bounds;
-			return [
-				path,
-				{
-					is: [record.mesh, ...record.world, ...surfaces].join(),
-					min: min.toArray(),
-					max: max.toArray(),
-				},
-			];
-		}),
-	);
-}
-
 /** The cells where two Worlds differ. */
-function changes(before: Objects, now: Objects, grid: NoteGrid): Note {
+function changes(before: WorldObjects, now: WorldObjects, grid: NoteGrid): Note {
 	let [low, high] = [0, 0];
-	const add = (objects: Objects, others: Objects) => {
+	const add = (objects: WorldObjects, others: WorldObjects) => {
 		for (const [path, { is, min, max }] of objects) {
 			if (others.get(path)?.is === is) continue;
 			const note = noteOfBox(grid, min, max);
@@ -180,12 +152,12 @@ export function createKeptPaths(capacity?: OpticalCapacity) {
 			readonly grid: NoteGrid;
 		}) {
 			const { scene, contexts, grid } = input;
-			const objects = objectsOf(scene, contexts[0]!.shading);
+			const objects = worldObjects(scene, contexts[0]!.shading);
 			const keys = new Map(contexts.map((ctx) => [ctx.source.sourceId, keyOf(ctx, grid)]));
 			const { domain } = contexts[0]!;
 			const isLeaf = nameKnower(domain.listLeafIds());
 			const domains = new Set(domain.listDomainKeys());
-			const notes = new Map<Objects, Note>();
+			const notes = new Map<WorldObjects, Note>();
 			let room = true;
 			return {
 				/** An earlier block of these roots, and which of them have to be traced again. */

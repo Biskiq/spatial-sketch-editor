@@ -30,7 +30,7 @@
  * The result is plain data for the main-thread publication binding. Nothing
  * here owns a second solver, scheduler or worker.
  */
-import type { DesignStore } from './kept-design';
+import type { AimsBySource, DesignStore } from './kept-design';
 import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { Ws6TerminalReport } from './ws6-terminal-checks';
 import { runDirectCausticProduction } from './ws6-caustic-continuation';
@@ -535,6 +535,8 @@ export type CausticProducerObservers = {
 	readonly relightable?: CausticRelightableStore;
 	/** The design of the last solve, for one that it still fits. */
 	readonly designs?: DesignStore;
+	/** The aims of the last solve, for a planner that keeps no designs itself. */
+	readonly aims?: AimsBySource | null;
 	/** Reconstructed light of the last solve, for surfaces that an edit leaves as they were. */
 	readonly lanes?: KeptLanes;
 	/** Which cells lie under which patches. */
