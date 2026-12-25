@@ -199,7 +199,12 @@ Live and cold on the 16 GB M2, budgets on, one run each, seconds until the finis
 | Gallery | 54.4 | 47.4 | 40.6 |
 | Hall, one cell size | 61.3 | 56.2 | 57.7 |
 
-The Hall gained nothing from its pilots in the one run made; it is not known yet whether that is scatter.
+Two more runs of the Hall took 54.9 and 55.1 s, so its pilots gain it about a second.
+
+**Openings scored once.** The Hall spent 12.5 s of its first light on exchange between surfaces, on one thread, 7.8 of them
+ranking the cells of its openings anew for every ray. What does not depend on the ray is now worked out once for each
+opening. 72,000 random proposals and densities equal the former ones exactly. The Hall takes 49.4 s, its first light 7 s
+less; the gallery is unchanged at 40.6 s.
 
 **What is left of the gallery's 41 s.** 12 s pass before the solve starts, of which installing the scene takes 3.7. Then
 coverage, reconstruction, smoothing and the records of paths on one or two threads, while the others mostly wait.

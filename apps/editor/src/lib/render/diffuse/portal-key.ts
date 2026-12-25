@@ -10,23 +10,39 @@ export const MIN_COSINE_SHARE = 0.25;
 export const PORTAL_BINS = 4;
 export const PORTAL_DIRECTIONS = PORTAL_BINS * PORTAL_BINS;
 
-/** Incoming-direction bin for the side's hemisphere, or −1 outside it. */
-export function portalDirectionBin(
-	entry: Pick<{ tangent: Vec3; normal: Vec3 }, 'tangent' | 'normal'>,
-	side: 0 | 1,
-	direction: Vec3,
-): number {
-	const h: Vec3 =
-		side === 0 ? entry.normal : [-entry.normal[0], -entry.normal[1], -entry.normal[2]];
-	const dn = direction[0] * h[0] + direction[1] * h[1] + direction[2] * h[2];
-	if (!(dn > 0)) return -1;
-	const t = entry.tangent;
-	const b: Vec3 = [h[1] * t[2] - h[2] * t[1], h[2] * t[0] - h[0] * t[2], h[0] * t[1] - h[1] * t[0]];
-	const u = direction[0] * t[0] + direction[1] * t[1] + direction[2] * t[2];
-	const v = direction[0] * b[0] + direction[1] * b[1] + direction[2] * b[2];
+/** The side's own outward normal. */
+export const portalSideNormal = ({ normal }: Pick<PortalEntry, 'normal'>, side: 0 | 1): Vec3 =>
+	side === 0 ? normal : [-normal[0], -normal[1], -normal[2]];
+
+/** The axis of the direction bins beside the tangent. */
+export const portalAcross = (t: Vec3, h: Vec3): Vec3 => [
+	h[1] * t[2] - h[2] * t[1],
+	h[2] * t[0] - h[0] * t[2],
+	h[0] * t[1] - h[1] * t[0],
+];
+
+/** Direction bin of the two components of a direction in the opening's plane. */
+export function portalBinOf(u: number, v: number): number {
 	const i = Math.min(PORTAL_BINS - 1, Math.max(0, Math.floor(((u + 1) / 2) * PORTAL_BINS)));
 	const j = Math.min(PORTAL_BINS - 1, Math.max(0, Math.floor(((v + 1) / 2) * PORTAL_BINS)));
 	return j * PORTAL_BINS + i;
+}
+
+/** Incoming-direction bin for the side's hemisphere, or −1 outside it. */
+export function portalDirectionBin(
+	entry: Pick<PortalEntry, 'tangent' | 'normal'>,
+	side: 0 | 1,
+	direction: Vec3,
+): number {
+	const h = portalSideNormal(entry, side);
+	const dn = direction[0] * h[0] + direction[1] * h[1] + direction[2] * h[2];
+	if (!(dn > 0)) return -1;
+	const t = entry.tangent;
+	const b = portalAcross(t, h);
+	return portalBinOf(
+		direction[0] * t[0] + direction[1] * t[1] + direction[2] * t[2],
+		direction[0] * b[0] + direction[1] * b[1] + direction[2] * b[2],
+	);
 }
 
 /**
