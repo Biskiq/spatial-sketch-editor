@@ -64,8 +64,31 @@ Reproduce: `sky-parity/parity.mjs` (30 gates) and `sky-parity/dial.mjs`, both un
 scene worker spends the time between on the ordinary bounce light (D1), on one thread: 3.5 s for patches, shadows and
 the operator, 5.5 s for what single points receive, 1 s for the solve. C2 has to move this too, or no cold start gets under 20 s.
 
+## B1 · Areas
+
+**Result.** A World above the cell limit can keep fine cells where glass and metal throw light. Built, and off until C3
+(`cellsByArea`). With it off, and in every World that fits, results are the same bits as before.
+
+- An area is a block of 4 m of a grid fixed in World space, so no edit moves a border.
+- Cells are counted exactly before the mesh is built. Beyond the limit they double first where w·s² is smallest: w is the
+  light that casters may throw there, s the size of the cells. A plan names its cells, so later steps build the same mesh.
+- First light stays coarse everywhere, because it has paths for no more cells.
+- Light across borders: smoothing loses less than 1e-8 between cells of two sizes, and a mirror's flux over a border
+  matches its formula within the noise.
+
+| Grand Hall | One size for the World | By area |
+| --- | ---: | ---: |
+| Cells | 24,603, all 0.5 m | 65,400, most 0.25 m |
+| Cold, seconds until finished light | 74.4 | 98.6 |
+
+**Why it is not on yet.** The number of paths does not grow with the cells, so the Hall gets finer and grainier. B2 gives
+paths to where light arrives, and C1 makes them cheap.
+
+Tried: blocks of 8 × 4 × 8 m. They hold too much beside an exhibit to tell near from far.
+
 ## Candidates for consolidation before WS7
 
 - `gpu-view/device.ts` serves the sky as well as the view and belongs in a shared place.
+- `buildV1ReceiverGeometry`, the build without pauses, serves only tests and repeats 250 lines of the other.
 - The preparation pool and the preview now serve only machines without a usable GPU.
 - The sky solver's 30–40 MB on the GPU, held for a second or less, are outside the I2 ledger.

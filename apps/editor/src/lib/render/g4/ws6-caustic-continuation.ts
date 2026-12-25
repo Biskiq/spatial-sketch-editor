@@ -36,12 +36,13 @@ import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
 import { buildStudioWorldReadback } from './studio-readback';
 import {
-	baseLeafLimit,
 	receiverGeometryCache,
 	setReceiverChargeParts,
 	receiverGeometrySceneDigest,
 	type ReceiverGeometryCacheStats,
 } from './receiver-geometry-cache';
+import { coarsestCellM, type BaseCells } from './receiver-areas';
+import { buildBaseReceivers } from './receiver-base';
 import { receiverGeometryKey, type CausticRoute } from './lifecycle-dependencies';
 import {
 	DEFAULT_RELIGHT_TOP_K,
@@ -88,12 +89,7 @@ import {
 	type ReceiverMesh,
 } from './receiver-coverage';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
-import {
-	buildV1ReceiverGeometryCooperative,
-	createV1GeometryPreparation,
-	type V1PatchChartBinding,
-	type V1ReceiverGeometryResult,
-} from './receiver-v1-geometry';
+import { type V1PatchChartBinding, type V1ReceiverGeometryResult } from './receiver-v1-geometry';
 import type { SamplingPlan } from './sampling-plan';
 import { relocateWs6PilotStreamSteps, runWs6DesignPilot, ws6RootScore } from './ws6-pilots';
 import {
@@ -151,6 +147,7 @@ import {
 	causticLanesFor,
 	CAUSTIC_PRODUCER_VERSION,
 	createProducerLaunchGuide,
+	producerCasterBoxes,
 	DEFAULT_CAUSTIC_BUDGET,
 	validReceiverSize,
 	hashKey,
@@ -740,7 +737,7 @@ async function runProductionSession(
 	let gatheredReport: readonly CausticGatheredReport[] = [];
 	let sourceIds: string[] = [];
 	let untransported: string[] = [];
-	let cellSizeM: number | null = null;
+	let baseCells: BaseCells | null = null;
 	let roots = 0;
 	let slices = 0;
 	let detail: string | null = null;
@@ -831,7 +828,8 @@ async function runProductionSession(
 			: null,
 		sources: sourceIds,
 		untransported,
-		cellSizeM,
+		cellSizeM: baseCells && coarsestCellM(baseCells),
+		coarserAreas: baseCells?.coarser ?? [],
 		roots,
 		rootRanges,
 		gathered: gatheredReport,
@@ -935,10 +933,12 @@ async function runProductionSession(
 	const patchSizeM = job.options.patch ?? 0.5;
 	const snapshot: AcceptedSnapshot = buildProducerSnapshot(scene, epoch, job.revision, lanes);
 	const snapshotKey = acceptedSnapshotKey(snapshot);
-	const sceneDigest = receiverGeometrySceneDigest(scene);
+	const scan = scanCausticCasters(scene, shading);
+	const casterBoxes = producerCasterBoxes(scene, scan.admission);
+	const castersKey = casterBoxes.map(({ targetId }) => targetId).join('\n');
 	const geometryDependencies = {
 		epoch: key,
-		sceneDigest,
+		sceneDigest: receiverGeometrySceneDigest(scene),
 		patchSizeM,
 		// The size asked for: a plan made on coarsened cells must find what its design built.
 		cellSizeM: budget.cellSizeM,
@@ -948,7 +948,6 @@ async function runProductionSession(
 	const requestedGeometryKey = baseGeometryKey;
 
 	// 1 · Admission.
-	const scan = scanCausticCasters(scene, shading);
 	casterAdmission = scan.admission;
 	for (const entry of casterAdmission) {
 		if (entry.admitted) continue;
@@ -1320,7 +1319,7 @@ async function runProductionSession(
 			labels.add('relight-replay');
 			labels.add('relight-replay-retained-entry-incompatible');
 		}
-		const cached = geometryCache.lookup(geometryDependencies);
+		const cached = geometryCache.lookup(geometryDependencies, castersKey);
 		if (sharedCapacity) {
 			const preflightLeaves = cached
 				? cached.built.mesh.leafCount
@@ -1443,49 +1442,53 @@ async function runProductionSession(
 			built = cached.built;
 			geometryKey = cached.key;
 			geometryReused = true;
-			cellSizeM = cached.resolvedCellSizeM;
+			baseCells = cached.cells;
 			if (cached.coarsened) labels.add('receiver-coarsened');
 		} else {
-			const startCellSize = plannedPartition?.baseCellSizeM ?? budget.cellSizeM;
-			const preparation = createV1GeometryPreparation(scene, patchSizeM);
-			const coarsest = patchSizeM * (1 + 1e-9);
-			for (let size = startCellSize; size <= coarsest; size *= 2) {
-				// Cells as large as the patches are the fewest there can be: only the full limit refuses them.
-				const most = 2 * size <= coarsest ? budget.coarsenAbove : undefined;
-				sliceClock.beginUnit('receiver-geometry');
-				const attempt = await buildV1ReceiverGeometryCooperative(
-					{
-						scene,
-						partitionGeneration: `g4-6a:${key}:${size}`,
-						coverageRevision: snapshot.coverage.revision,
-						contactRevision: snapshot.coverage.contactRevision,
-						patchSizeM,
-						cellSizeM: size,
-						maxLeaves: baseLeafLimit(Math.min(most ?? budget.maxLeaves, budget.maxLeaves)),
-						preparation,
-					},
-					sliceClock,
-					halted,
+			sliceClock.beginUnit('receiver-geometry');
+			const base = await buildBaseReceivers(
+				{
+					scene,
+					generation: `g4-6a:${key}`,
+					coverageRevision: snapshot.coverage.revision,
+					contactRevision: snapshot.coverage.contactRevision,
+					patchSizeM,
+					budget,
+					...(plannedPartition
+						? {
+								planned: {
+									sizeM: plannedPartition.baseCellSizeM,
+									coarser: plannedPartition.coarserAreas ?? [],
+								},
+							}
+						: {}),
+					casters: casterBoxes,
+					pause,
+					stopped: halted,
+				},
+				sliceClock,
+			);
+			sliceClock.beginUnit(SESSION_PHASE);
+			if (!base.ok)
+				return failOpen(
+					base.reason === 'cancelled'
+						? cancelled()
+						: refuse(
+								'withheld',
+								base.reason === 'receiver-leaf-budget-exceeded'
+									? base.reason
+									: `receiver-${base.reason}`,
+							),
 				);
-				sliceClock.beginUnit(SESSION_PHASE);
-				if (!attempt.ok && attempt.reason === 'cancelled') return failOpen(cancelled());
-				if (attempt.ok) {
-					const stored = geometryCache.store(geometryDependencies, attempt, size);
-					built = stored.built;
-					geometryKey = stored.key;
-					geometryReused = false;
-					cellSizeM = size;
-					if (stored.coarsened) labels.add('receiver-coarsened');
-					break;
-				}
-				if (attempt.reason !== 'receiver-leaf-budget-exceeded')
-					return failOpen(refuse('withheld', `receiver-${attempt.reason}`));
-				labels.add('receiver-coarsened');
-				await pause();
-				if (halted()) return failOpen(cancelled());
-			}
+			const stored = geometryCache.store(geometryDependencies, base.built, base.cells, {
+				castersKey,
+			});
+			built = stored.built;
+			geometryKey = stored.key;
+			geometryReused = false;
+			baseCells = base.cells;
+			if (stored.coarsened) labels.add('receiver-coarsened');
 		}
-		if (!built) return failOpen(refuse('withheld', 'receiver-leaf-budget-exceeded'));
 		await pause();
 		if (halted()) return failOpen(cancelled());
 		let activeMesh: ReceiverMesh = built.mesh;
@@ -2184,7 +2187,8 @@ async function runProductionSession(
 				for (const label of [...selection.labels, ...allocation.labels]) labels.add(label);
 				if (selection.refined) {
 					adaptiveRefinement = {
-						baseCellSizeM: cellSizeM ?? budget.cellSizeM,
+						baseCellSizeM: baseCells?.sizeM ?? budget.cellSizeM,
+						...(baseCells?.coarser.length ? { coarserAreas: baseCells.coarser } : {}),
 						splitRounds: selection.splitRounds,
 						partitionGeneration: activeMesh.partitionGeneration,
 					};

@@ -354,7 +354,10 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 			incidentLumaA += 0.2126 * incidentA[i]! + 0.7152 * incidentA[i + 1]! + 0.0722 * incidentA[i + 2]!;
 			incidentLumaB += 0.2126 * incidentB[i]! + 0.7152 * incidentB[i + 1]! + 0.0722 * incidentB[i + 2]!;
 		}
-		expect(Math.abs(incidentLumaA - incidentLumaB)).toBeLessThanOrEqual(4 * combinedSe + 1e-9);
+		// Irradiance of patches of 0.5 m by 0.5 m, against an error in watts.
+		expect(0.25 * Math.abs(incidentLumaA - incidentLumaB)).toBeLessThanOrEqual(
+			4 * combinedSe + 1e-9,
+		);
 
 		// Generation handoff: new generation attaches before old detaches; the
 		// entry stays pinned and shared, and releasing all generations + cache

@@ -146,6 +146,7 @@ try {
 					flags: source.unresolvedFlags?.length,
 				})),
 				labels: r.labels,
+				cells: { largestM: r.cellSizeM, count: r.memory?.receiverLeaves, coarserAreas: r.coarserAreas },
 			};
 		}, which);
 	const pose = (name) =>

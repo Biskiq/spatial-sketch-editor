@@ -39,6 +39,7 @@ import {
 } from './contract';
 import { createChartBoxIndex } from './chart-box-index';
 import { chartKeyOfLeaf } from './domain-validation';
+import { areaOf } from './receiver-areas';
 import {
 	clipPolygonByConvex,
 	clipPolygonToRect,
@@ -78,6 +79,8 @@ export type V1ReceiverGeometryOptions = {
 	 * keeps its one binding. Omitted: one leaf per patch (Stage 2c behaviour).
 	 */
 	readonly cellSizeM?: number;
+	/** WS9 · the edge for the patch at this point, where it is not `cellSizeM` (`receiver-areas.ts`). */
+	readonly cellSizeAt?: (centroid: Vec3) => number;
 	/** Stage 6a · refuse (`receiver-leaf-budget-exceeded`) above this many leaves. */
 	readonly maxLeaves?: number;
 	/** What an earlier attempt at another cell size worked out for the same scene and patches. */
@@ -91,6 +94,17 @@ export type V1GeometryPreparation = {
 	readonly patches: Map<string, ReturnType<typeof occurrencePatches>>;
 	readonly solids: Map<string, Solid>;
 	readonly pieces: Map<PatchGeometry, ReceiverPieces>;
+	readonly planes: Map<string, ChartPlaneGroup[]>;
+	readonly outlines: Map<PatchGeometry, PieceOutline | null>;
+};
+
+/** A piece on the plane of its chart. */
+type PieceOutline = {
+	readonly planeGroup: ChartPlaneGroup;
+	readonly projected: ReturnType<typeof projectedTriangles>;
+	readonly boundsArea: number;
+	/** It fills its bounds. */
+	readonly full: boolean;
 };
 
 type ReceiverPieces = {
@@ -123,7 +137,86 @@ export function createV1GeometryPreparation(
 	scene: OpticalScene,
 	patchSizeM: number,
 ): V1GeometryPreparation {
-	return { scene, patchSizeM, patches: new Map(), solids: new Map(), pieces: new Map() };
+	return {
+		scene,
+		patchSizeM,
+		patches: new Map(),
+		solids: new Map(),
+		pieces: new Map(),
+		planes: new Map(),
+		outlines: new Map(),
+	};
+}
+
+function piecesOf(prepared: V1GeometryPreparation, patch: PatchGeometry, solids: readonly Solid[]) {
+	let found = prepared.pieces.get(patch);
+	if (!found) prepared.pieces.set(patch, (found = receiverPieces(patch, solids, prepared.scene)));
+	return found;
+}
+
+/** Null for a piece without area. Pieces must come in the order of the build, which names the planes. */
+function outlineOf(
+	prepared: V1GeometryPreparation,
+	piece: PatchGeometry,
+	parity: 1 | -1,
+	path: string,
+): PieceOutline | null {
+	const known = prepared.outlines.get(piece);
+	if (known !== undefined) return known;
+	const sideName = piece.side === 0 ? 'front' : 'back';
+	const side = `${sideName}:${path}`;
+	let groups = prepared.planes.get(side);
+	if (!groups) prepared.planes.set(side, (groups = []));
+	const planeGroup = chartPlaneGroup(piece, parity, path, sideName, groups);
+	const projected = projectedTriangles(piece, planeGroup.frame);
+	const { bounds, polygons, area } = projected;
+	const boundsArea = (bounds.uMax - bounds.uMin) * (bounds.vMax - bounds.vMin);
+	const outline =
+		polygons.length === 0 || !(area > 1e-12) || !(boundsArea > 0)
+			? null
+			: { planeGroup, projected, boundsArea, full: coversFullRect(polygons, area, boundsArea) };
+	prepared.outlines.set(piece, outline);
+	return outline;
+}
+
+/**
+ * WS9 · the cells of each area at each of `sizes`, exactly as a build would cut them, or null when
+ * stopped. `prepared` comes from a build of the whole scene.
+ */
+export async function countReceiverCells(
+	prepared: V1GeometryPreparation,
+	sizes: readonly number[],
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<Map<string, number[]> | null> {
+	const { scene } = prepared;
+	const counts = new Map<string, number[]>();
+	const solids = [...prepared.patches.keys()].flatMap((path) => prepared.solids.get(path) ?? []);
+	for (const [path, { patches }] of prepared.patches) {
+		const occurrence = scene.occurrences.get(path)!;
+		for (const patch of patches) {
+			if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+			const materialIndex = occurrence.mesh.ranges[patch.range]?.range.materialIndex;
+			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
+			if (!material || material.surface.kind !== 'opaque') continue;
+			const area = areaOf(patch.centroid);
+			let count = counts.get(area);
+			if (!count) counts.set(area, (count = sizes.map(() => 0)));
+			for (const piece of piecesOf(prepared, patch, solids).pieces) {
+				const outline = outlineOf(prepared, piece, occurrence.parity, path);
+				if (!outline) continue;
+				const { projected, full } = outline;
+				for (const [i, size] of sizes.entries())
+					count[i]! +=
+						material.coverage !== null
+							? 1
+							: full
+								? subdivideRect(projected.bounds, size).length
+								: subdivideLeaf(projected.bounds, projected.polygons, size).length;
+			}
+		}
+	}
+	return shouldStop?.() ? null : counts;
 }
 
 export type V1OccurrenceGeometrySummary = {
@@ -772,8 +865,8 @@ export function buildV1ReceiverGeometry(
 			reason: 'invalid-patch-size',
 			message: 'Patch size must be positive and finite.',
 		};
-	const cellSize = options.cellSizeM;
-	if (cellSize !== undefined && (!(cellSize > 0) || !Number.isFinite(cellSize)))
+	const finest = options.cellSizeM;
+	if (finest !== undefined && (!(finest > 0) || !Number.isFinite(finest)))
 		return {
 			ok: false,
 			reason: 'invalid-cell-size',
@@ -831,6 +924,7 @@ export function buildV1ReceiverGeometry(
 			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
 			if (!material || material.surface.kind !== 'opaque') continue;
 			const { pieces, d1Count, cut } = receiverPieces(patch, solids, scene);
+			const cellSize = options.cellSizeAt?.(patch.centroid) ?? options.cellSizeM;
 			if (cut) contactCutCount += 1;
 			for (const [pi, piece] of pieces.entries()) {
 				patchCount += 1;
@@ -1119,7 +1213,6 @@ export async function buildV1ReceiverGeometryCooperative(
 	const { scene } = options;
 	const patchSize = options.patchSizeM ?? 0.5;
 	const maxDepth = options.maxQuadratureDepth ?? 6;
-	const cellSize = options.cellSizeM;
 	const maxLeaves = options.maxLeaves ?? Number.POSITIVE_INFINITY;
 	if (!(patchSize > 0) || !Number.isFinite(patchSize))
 		return {
@@ -1127,7 +1220,8 @@ export async function buildV1ReceiverGeometryCooperative(
 			reason: 'invalid-patch-size',
 			message: 'V1 receiver geometry patchSizeM must be positive and finite.',
 		};
-	if (cellSize !== undefined && (!(cellSize > 0) || !Number.isFinite(cellSize)))
+	const finest = options.cellSizeM;
+	if (finest !== undefined && (!(finest > 0) || !Number.isFinite(finest)))
 		return {
 			ok: false,
 			reason: 'invalid-cell-size',
@@ -1186,7 +1280,6 @@ export async function buildV1ReceiverGeometryCooperative(
 		const determinantSign: 1 | -1 = occurrence.world.determinant() < 0 ? -1 : 1;
 		const sides = new Set<'front' | 'back'>();
 		const barrierGroups = new Set<string>();
-		const chartPlaneGroups = new Map<'front' | 'back', ChartPlaneGroup[]>();
 		let patchCount = 0;
 		let contactCutCount = 0;
 		let alphaMaskedCellCount = 0;
@@ -1202,9 +1295,8 @@ export async function buildV1ReceiverGeometryCooperative(
 			const materialIndex = occurrence.mesh.ranges[patch.range]?.range.materialIndex;
 			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
 			if (!material || material.surface.kind !== 'opaque') continue;
-			let found = prepared.pieces.get(patch);
-			if (!found) prepared.pieces.set(patch, (found = receiverPieces(patch, solids, scene)));
-			const { pieces, d1Count, cut } = found;
+			const { pieces, d1Count, cut } = piecesOf(prepared, patch, solids);
+			const cellSize = options.cellSizeAt?.(patch.centroid) ?? options.cellSizeM;
 			if (cut) contactCutCount += 1;
 			for (let pi = 0; pi < pieces.length; pi++) {
 				if (pi > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
@@ -1213,18 +1305,11 @@ export async function buildV1ReceiverGeometryCooperative(
 				patchCount += 1;
 				const sideName = piece.side === 0 ? 'front' : 'back';
 				sides.add(sideName);
-				let planeGroups = chartPlaneGroups.get(sideName);
-				if (!planeGroups) {
-					planeGroups = [];
-					chartPlaneGroups.set(sideName, planeGroups);
-				}
-				const planeGroup = chartPlaneGroup(piece, parity, path, sideName, planeGroups);
-				const frame = planeGroup.frame;
-				const projected = projectedTriangles(piece, frame);
-				if (projected.polygons.length === 0 || !(projected.area > 1e-12)) continue;
-				const bounds = projected.bounds;
-				const boundsArea = (bounds.uMax - bounds.uMin) * (bounds.vMax - bounds.vMin);
-				if (!(boundsArea > 0)) continue;
+				const outline = outlineOf(prepared, piece, parity, path);
+				if (!outline) continue;
+				const { planeGroup, projected, boundsArea } = outline;
+				const { frame } = planeGroup;
+				const { bounds } = projected;
 				const areaScaleTolerance = Math.max(
 					1e-9,
 					1e-6 * Math.max(1, projected.surfaceArea, projected.area),
@@ -1269,8 +1354,7 @@ export async function buildV1ReceiverGeometryCooperative(
 				}
 				const leafId = `v1-cell-${leafSerial++}`;
 				const alphaMasked = material.coverage !== null;
-				const fullRectBounds =
-					!alphaMasked && coversFullRect(projected.polygons, projected.area, boundsArea);
+				const fullRectBounds = !alphaMasked && outline.full;
 				let coveredArea = projected.area;
 				let supportError = 0;
 				let spec: ReceiverLeafSpec;

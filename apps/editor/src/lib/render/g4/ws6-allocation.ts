@@ -10,6 +10,7 @@
  * ranges and the terminal `first` / `refining` / `settled` / `limited` state
  * machine. Withheld dispositions are never overwritten by a progress label.
  */
+import type { BaseCells } from './receiver-areas';
 import { drainSteps } from '../optics/cooperative';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 import {
@@ -740,11 +741,28 @@ export type Ws6MilestonePlan = {
 export type Ws6PartitionRefinement = {
 	/** Resolved base receiver cell edge before adaptive quad splits. */
 	readonly baseCellSizeM: number;
+	/** Areas whose base cells are larger. */
+	readonly coarserAreas?: BaseCells['coarser'];
 	/** Accepted quad split batches, replayable in order on the base mesh. */
 	readonly splitRounds: readonly (readonly string[])[];
 	/** Partition generation of the resulting adaptive receiver mesh. */
 	readonly partitionGeneration: string;
 };
+
+/** Each area once, in order, with cells larger than the base. */
+function validCoarserAreas({ baseCellSizeM, coarserAreas }: Ws6PartitionRefinement): boolean {
+	return (
+		coarserAreas === undefined ||
+		(Array.isArray(coarserAreas) &&
+			coarserAreas.every(
+				([area, size], i) =>
+					typeof area === 'string' &&
+					Number.isFinite(size) &&
+					size > baseCellSizeM &&
+					(i === 0 || coarserAreas[i - 1]![0] < area),
+			))
+	);
+}
 
 export type Ws6ProductionPlan = {
 	readonly contract: 'g4-ws6-production-plan/v1';
@@ -981,6 +999,7 @@ export function* ws6ProductionPlanSteps(
 		if (
 			!candidate ||
 			!(Number.isFinite(candidate.baseCellSizeM) && candidate.baseCellSizeM > 0) ||
+			!validCoarserAreas(candidate) ||
 			typeof candidate.partitionGeneration !== 'string' ||
 			candidate.partitionGeneration.length === 0 ||
 			!Array.isArray(candidate.splitRounds) ||
@@ -1011,6 +1030,13 @@ export function* ws6ProductionPlanSteps(
 			}
 		partitionRefinement = freezeContract({
 			baseCellSizeM: candidate.baseCellSizeM,
+			...(candidate.coarserAreas?.length
+				? {
+						coarserAreas: freezeContract(
+							candidate.coarserAreas.map(([area, size]) => freezeContract([area, size] as const)),
+						),
+					}
+				: {}),
 			splitRounds: freezeContract(candidate.splitRounds.map((round) => freezeContract([...round]))),
 			partitionGeneration: candidate.partitionGeneration,
 		});
@@ -1043,6 +1069,7 @@ export function* ws6ProductionPlanSteps(
 		planKeyParts.push([
 			'g4-ws6-partition/v1',
 			partitionRefinement.baseCellSizeM,
+			...(partitionRefinement.coarserAreas ? [partitionRefinement.coarserAreas] : []),
 			partitionRefinement.splitRounds,
 			partitionRefinement.partitionGeneration,
 		]);
@@ -1745,6 +1772,7 @@ export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
 		const refinement = plan.partitionRefinement;
 		if (!(Number.isFinite(refinement.baseCellSizeM) && refinement.baseCellSizeM > 0))
 			issues.push('invalid-partition-base-cell-size');
+		if (!validCoarserAreas(refinement)) issues.push('invalid-partition-coarser-areas');
 		if (!Array.isArray(refinement.splitRounds) || refinement.splitRounds.length === 0)
 			issues.push('invalid-partition-split-rounds');
 		else {
