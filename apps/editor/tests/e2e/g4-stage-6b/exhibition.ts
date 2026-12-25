@@ -62,6 +62,8 @@ import {
 	type Recipe,
 } from '@portfolio/project-model/materials';
 import { createUnitProject } from '../../../../../packages/project-model/tests/__fixtures__/unit-envelope';
+import { grandHallLayout } from '../i2-qualification/hall';
+import { HALL_EXHIBITION_POSES, hallExhibitionScene } from './hall-exhibition';
 import { captureFor } from '../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
 export const EXHIBITION = {
@@ -89,6 +91,7 @@ export const EXHIBITION_IDS = {
 		glassOrb: 'exhibit-glass-orb',
 		glassBlock: 'exhibit-glass-block',
 		benchWest: 'gallery-bench-west',
+		uFloorReceiver: 'exhibit-ws8-u-floor-receiver',
 		benchCentre: 'gallery-bench-centre',
 		plinthMirror: 'plinth-mirror',
 		plinthOrb: 'plinth-glass-orb',
@@ -110,6 +113,7 @@ export const EXHIBITION_IDS = {
 		mirror: 'finish-mirror-polished',
 		caster: 'finish-ws2-caster',
 		diffuse: 'finish-ws2-diffuse',
+		uReceiver: 'finish-ws8-u-receiver',
 		brass: 'finish-brass-polished',
 	},
 } as const;
@@ -161,8 +165,12 @@ export type ExhibitionWorldOptions = {
 	readonly preview?: boolean;
 	/** Linear gain on the disc-free sky (`artistic.skyTint`, channels in [0, 4]). */
 	readonly skyGain?: number;
+	/** Gain on the centre gallery fixture. */
+	readonly lampGain?: number;
 	readonly clouds?: CloudLayer;
 	readonly fog?: readonly FogVolume[];
+	/** WS8 dielectric medium-edit journey: changed amber transmittance and Cauchy coefficients. */
+	readonly mediumEdit?: boolean;
 };
 
 type Vec2 = [number, number];
@@ -341,6 +349,7 @@ export type ExhibitionMaterialHashes = {
 	readonly mirror: string;
 	readonly caster: string;
 	readonly diffuse: string;
+	readonly uReceiver: string;
 	readonly brass: string;
 };
 
@@ -351,6 +360,7 @@ export type ExhibitionRecipes = {
 	readonly mirror: Recipe;
 	readonly caster: Recipe;
 	readonly diffuse: Recipe;
+	readonly uReceiver: Recipe;
 	readonly brass: Recipe;
 };
 
@@ -362,7 +372,9 @@ async function readExhibitionRecipe(name: string, input: unknown): Promise<{ rec
 	return { recipe: result.recipe, hash: result.hash };
 }
 
-export async function exhibitionMaterials(): Promise<{
+export async function exhibitionMaterials(
+	options: Pick<ExhibitionWorldOptions, 'mediumEdit'> = {},
+): Promise<{
 	readonly recipes: ExhibitionRecipes;
 	readonly hashes: ExhibitionMaterialHashes;
 }> {
@@ -380,10 +392,12 @@ export async function exhibitionMaterials(): Promise<{
 	});
 	const opticalAmber = await readExhibitionRecipe('opticalAmber', {
 		profile: 'optical-solid/v1',
-		transmittance: [0.96, 0.72, 0.36],
-		distance: 0.8,
-		refraction: { kind: 'cauchy', a: 1.49, b: 0.008, unit: 'micrometre' },
-		roughness: 0.03,
+		transmittance: options.mediumEdit ? [0.91, 0.6, 0.25] : [0.96, 0.72, 0.36],
+		distance: options.mediumEdit ? 0.95 : 0.8,
+		refraction: options.mediumEdit
+			? { kind: 'cauchy', a: 1.56, b: 0.013, unit: 'micrometre' }
+			: { kind: 'cauchy', a: 1.49, b: 0.008, unit: 'micrometre' },
+		roughness: options.mediumEdit ? 0.05 : 0.03,
 	});
 	// Dark-metal F0 values: linear base colour stays low enough that the current
 	// opaque passivity guard (which accounts base colour plus specular) admits
@@ -412,6 +426,14 @@ export async function exhibitionMaterials(): Promise<{
 		roughness: 0.85,
 		metalness: 0,
 	});
+	// WS8 accepted U receiver: coated ceramic (coupled-dielectric-diffuse family).
+	const uReceiver = await readExhibitionRecipe('uReceiver', {
+		...DEFAULT_CRAFT_SURFACE_RECIPE,
+		substrate: { kind: 'ceramic', color: [0.46, 0.36, 0.27], ior: 1.5 },
+		roughness: 0.38,
+		anisotropy: 0,
+		coat: { weight: 0.6, roughness: 0.14 },
+	});
 	return {
 		recipes: {
 			glazing: glazing.recipe,
@@ -420,6 +442,7 @@ export async function exhibitionMaterials(): Promise<{
 			mirror: mirror.recipe,
 			caster: caster.recipe,
 			diffuse: diffuse.recipe,
+			uReceiver: uReceiver.recipe,
 			brass: brass.recipe,
 		},
 		hashes: {
@@ -429,6 +452,7 @@ export async function exhibitionMaterials(): Promise<{
 			mirror: mirror.hash,
 			caster: caster.hash,
 			diffuse: diffuse.hash,
+			uReceiver: uReceiver.hash,
 			brass: brass.hash,
 		},
 	};
@@ -507,7 +531,15 @@ function exhibitionFloorFinishes(layout: LayoutDocument) {
 	return surfaces;
 }
 
-export type ExhibitionVariant = 'full' | 'noDielectric' | 'ws2' | 'matteCourt';
+export type ExhibitionVariant =
+	| 'full'
+	| 'noDielectric'
+	| 'ws2'
+	| 'matteCourt'
+	| 'ws8U'
+	| 'ws8Dielectric'
+	/** The Grand Hall instead of the gallery. */
+	| 'hall';
 
 /** The exhibition Scene for the admitted materials and selected variant. */
 export function exhibitionScene(
@@ -711,7 +743,7 @@ export function exhibitionScene(
 			id: ids.lights[1],
 			name: 'Centre gallery fixture',
 			color: '#ffd9a8',
-			intensity: 160,
+			intensity: 160 * (options.lampGain ?? 1),
 			range: 10,
 			castShadow: false,
 			position: [7.0, 2.9, 6.8] as Vec3,
@@ -732,14 +764,17 @@ export function exhibitionScene(
 	];
 	const dielectricIds = new Set<string>([ids.glassOrb, ids.glassBlock]);
 	const ws2 = variant === 'ws2';
+	const ws8U = variant === 'ws8U';
+	const ws8Dielectric = variant === 'ws8Dielectric';
+	const compact = ws2 || ws8U || ws8Dielectric;
 	const hidden =
-		ws2
+		compact
 			? new Set<string>([...dielectricIds, ...ids.panes])
 			: variant === 'noDielectric'
 				? dielectricIds
 				: new Set<string>();
+	const visible = entities.filter((entity) => !hidden.has(entity.id) && !(compact && entity.kind === 'light'));
 	const court = variant === 'matteCourt';
-	const visible = entities.filter((entity) => !hidden.has(entity.id) && !(ws2 && entity.kind === 'light'));
 	const courtEntities = [
 		{
 			kind: 'artwork' as const,
@@ -792,31 +827,70 @@ export function exhibitionScene(
 			receiveShadow: true,
 		},
 	];
-	const ws2Entities = court ? courtEntities : ws2
+	const ws2Entities = court ? courtEntities : compact
 		? [
 				{
 					kind: 'primitive' as const,
 					primitive: 'plane' as const,
 					id: ids.mirrorSphere,
-					name: 'Exhibit · high-index caster plane',
+					name:
+						ws8U
+							? 'Exhibit · mirror caster plane'
+							: ws8Dielectric
+								? 'Exhibit · mirror caster plane'
+								: 'Exhibit · high-index caster plane',
 					dimensions: { width: 1.2, height: 1.2 },
 					position: [4.2, 1.2, 3.0] as Vec3,
 					rotation: rotate(Math.PI / 2),
 					materialId: 'tile-ceramic-white' as const,
-					materialInstanceId: EXHIBITION_IDS.materials.caster,
+					materialInstanceId: ws8U || ws8Dielectric ? EXHIBITION_IDS.materials.mirror : EXHIBITION_IDS.materials.caster,
 					castShadow: true,
 					receiveShadow: true,
 				},
+				...(ws8Dielectric
+					? [
+							{
+								kind: 'primitive' as const,
+								primitive: 'box' as const,
+								id: ids.glassBlock,
+								name: 'Exhibit · amber Cauchy glass block',
+								dimensions: { width: 0.5, height: 0.8, depth: 0.42 },
+								position: [3.2, 0.75, 2.6] as Vec3,
+								rotation: rotate(0.18),
+								materialId: 'marble-light' as const,
+								materialInstanceId: EXHIBITION_IDS.materials.opticalAmber,
+								castShadow: true,
+								receiveShadow: true,
+							},
+						]
+					: []),
+				...(ws8U
+					? [
+							{
+								kind: 'primitive' as const,
+								primitive: 'plane' as const,
+								id: ids.uFloorReceiver,
+								name: 'Accepted U receiver · floor',
+								dimensions: { width: 5.4, height: 5.4 },
+								position: [3, 0.06, 3.1] as Vec3,
+								rotation: [-Math.PI / 2, 0, 0] as Vec3,
+								materialId: 'plaster-warm' as const,
+								materialInstanceId: EXHIBITION_IDS.materials.uReceiver,
+								castShadow: false,
+								receiveShadow: true,
+							},
+						]
+					: []),
 				{
 					kind: 'primitive' as const,
 					primitive: 'plane' as const,
 					id: ids.mirrorPanel,
-					name: 'Diffuse north wall',
+					name: ws8U ? 'Accepted U receiver · north wall' : 'Diffuse north wall',
 					dimensions: { width: 6, height: 3 },
 					position: [3, 1.5, 0.3] as Vec3,
 					rotation: rotate(0),
 					materialId: 'plaster-warm' as const,
-					materialInstanceId: EXHIBITION_IDS.materials.diffuse,
+					materialInstanceId: ws8U ? EXHIBITION_IDS.materials.uReceiver : EXHIBITION_IDS.materials.diffuse,
 					castShadow: true,
 					receiveShadow: true,
 				},
@@ -824,12 +898,12 @@ export function exhibitionScene(
 					kind: 'primitive' as const,
 					primitive: 'plane' as const,
 					id: ids.benchWest,
-					name: 'Diffuse bench top',
+					name: ws8U ? 'Accepted U receiver · bench top' : 'Diffuse bench top',
 					dimensions: { width: 1.6, height: 0.7 },
 					position: [4.1, 0.54, 1.4] as Vec3,
 					rotation: [-Math.PI / 2, 0, 0] as Vec3,
 					materialId: 'plaster-warm' as const,
-					materialInstanceId: EXHIBITION_IDS.materials.diffuse,
+					materialInstanceId: ws8U ? EXHIBITION_IDS.materials.uReceiver : EXHIBITION_IDS.materials.diffuse,
 					castShadow: true,
 					receiveShadow: true,
 				},
@@ -845,7 +919,19 @@ export function exhibitionScene(
 		},
 		...(options.fog ? { fog: [...options.fog] } : {}),
 		surfaceFinishes: exhibitionFloorFinishes(layout) as CameraFreeSceneDocument['surfaceFinishes'],
-		materials: ws2
+		materials: ws8U
+			? [
+					{ id: EXHIBITION_IDS.materials.mirror, name: 'Polished mirror metal', base: { material: hashes.mirror } },
+					{ id: EXHIBITION_IDS.materials.uReceiver, name: 'WS8 accepted U receiver ceramic', base: { material: hashes.uReceiver } },
+					{ id: EXHIBITION_IDS.materials.diffuse, name: 'WS2 diffuse plaster', base: { material: hashes.diffuse } },
+				]
+			: ws8Dielectric
+				? [
+						{ id: EXHIBITION_IDS.materials.mirror, name: 'Polished mirror metal', base: { material: hashes.mirror } },
+						{ id: EXHIBITION_IDS.materials.opticalAmber, name: 'Optical amber glass', base: { material: hashes.opticalAmber } },
+						{ id: EXHIBITION_IDS.materials.diffuse, name: 'WS2 diffuse plaster', base: { material: hashes.diffuse } },
+					]
+				: ws2
 			? [
 					{ id: EXHIBITION_IDS.materials.mirror, name: 'Polished mirror metal', base: { material: hashes.mirror } },
 					{ id: EXHIBITION_IDS.materials.caster, name: 'WS2 caster ceramic', base: { material: hashes.caster } },
@@ -879,18 +965,34 @@ export function exhibitionScene(
 export async function exhibitionEnvelope(
 	options: ExhibitionWorldOptions = {},
 ): Promise<ProjectEnvelope> {
-	const layout = exhibitionLayout({ compact: options.compact });
-	const { recipes, hashes } = await exhibitionMaterials();
-	const scene = exhibitionScene(layout, hashes, options);
+	const hall = options.variant === 'hall';
+	const layout = hall ? grandHallLayout() : exhibitionLayout({ compact: options.compact });
+	const { recipes, hashes } = await exhibitionMaterials(options);
+	const { glazing, mirror, brass, opticalClear, opticalAmber } = hashes;
+	const scene = hall
+		? hallExhibitionScene({ glazing, mirror, brass, opticalClear, opticalAmber }, options)
+		: exhibitionScene(layout, hashes, options);
 	const resourceEntries =
-		options.variant === 'ws2'
+		options.variant === 'ws8U'
 			? [
 					{ recipe: recipes.mirror, hash: hashes.mirror },
-					{ recipe: recipes.caster, hash: hashes.caster },
+					{ recipe: recipes.uReceiver, hash: hashes.uReceiver },
 					{ recipe: recipes.diffuse, hash: hashes.diffuse },
-					{ recipe: recipes.brass, hash: hashes.brass },
 				]
-			: [
+			: options.variant === 'ws8Dielectric'
+				? [
+						{ recipe: recipes.mirror, hash: hashes.mirror },
+						{ recipe: recipes.opticalAmber, hash: hashes.opticalAmber },
+						{ recipe: recipes.diffuse, hash: hashes.diffuse },
+					]
+				: options.variant === 'ws2'
+					? [
+							{ recipe: recipes.mirror, hash: hashes.mirror },
+							{ recipe: recipes.caster, hash: hashes.caster },
+							{ recipe: recipes.diffuse, hash: hashes.diffuse },
+							{ recipe: recipes.brass, hash: hashes.brass },
+						]
+					: [
 					{ recipe: recipes.glazing, hash: hashes.glazing },
 					{ recipe: recipes.opticalClear, hash: hashes.opticalClear },
 					{ recipe: recipes.opticalAmber, hash: hashes.opticalAmber },
@@ -958,6 +1060,9 @@ export const EXHIBITION_POSES = {
 	matteCourt: { eye: [3.6, 2.6, 6.0] as Vec3, target: [2.8, 0.1, 3.1] as Vec3, fov: 40 },
 	/** Compact WS2 room: floor, diffuse walls, bench and polished mirror caster. */
 	ws2: { eye: [3.0, 1.6, 5.35] as Vec3, target: [2.6, 0.75, 2.6] as Vec3, fov: 58 },
+	ws8U: { eye: [3.0, 1.6, 5.35] as Vec3, target: [3.0, 0.85, 2.4] as Vec3, fov: 58 },
+	ws8Dielectric: { eye: [3.0, 1.5, 5.35] as Vec3, target: [3.2, 0.8, 2.5] as Vec3, fov: 58 },
+	...HALL_EXHIBITION_POSES,
 } as const;
 
 export const EXHIBITION_WS2_RECEIVERS = [

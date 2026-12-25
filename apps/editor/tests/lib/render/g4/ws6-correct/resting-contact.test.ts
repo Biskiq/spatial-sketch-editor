@@ -29,8 +29,11 @@ function fresnel(cosine: number): number {
 	return (rs * rs + rp * rp) / 2;
 }
 
-/** A glass block standing on a matte floor, footprint centred at (x, z). */
-async function restingBlockFlux(x: number, z: number, faceDown = false): Promise<number> {
+/**
+ * Light on the open floor and on the floor under a glass block that stands on it, in watts. The
+ * block's footprint is centred at (x, z).
+ */
+async function restingBlockFlux(x: number, z: number, faceDown = false) {
 	const floorMaterial = lambert(0.5, DoubleSide);
 	const floor = new Mesh(new PlaneGeometry(4, 4), floorMaterial);
 	floor.uuid = 'floor';
@@ -75,34 +78,45 @@ async function restingBlockFlux(x: number, z: number, faceDown = false): Promise
 	);
 	if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 	const { mesh, field: density } = outcome.candidate;
-	return mesh.cells
-		.filter((cell) => cell.isLeaf)
-		.reduce(
-			(sum, cell) =>
-				sum + (density.cells[cell.cellId]?.combinedValues[1] ?? 0) * cell.coveredAreaM2,
-			0,
-		);
+	const flux = { open: 0, under: 0, underArea: 0 };
+	for (const cell of mesh.cells) {
+		if (!cell.isLeaf) continue;
+		const watts = (density.cells[cell.cellId]?.combinedValues[1] ?? 0) * cell.coveredAreaM2;
+		if (cell.barrierGroup.includes('under-dielectric')) {
+			flux.under += watts;
+			flux.underArea += cell.coveredAreaM2;
+		} else flux.open += watts;
+	}
+	return flux;
 }
 
 describe('WS6 receivers under a resting solid', () => {
 	it('publishes, and keeps light that lands under the block off the exposed floor', async () => {
 		// The two lit side faces mirror this much onto the open floor.
-		const mirrored =
-			E * EDGE * EDGE * (sun[0] * fresnel(sun[0]) + sun[2] * fresnel(sun[2]));
+		const mirrored = E * EDGE * EDGE * (sun[0] * fresnel(sun[0]) + sun[2] * fresnel(sun[2]));
 		// Footprint edges on cell edges: no cell is partly covered.
 		const aligned = await restingBlockFlux(0.25, 0.25);
 		// Footprint edges inside cells: partly covered cells surround the block.
 		const offset = await restingBlockFlux(0.3, 0.2);
-		expect(aligned).toBeGreaterThan(0.9 * mirrored);
-		expect(offset).toBeGreaterThan(0.9 * mirrored);
+		expect(aligned.open).toBeGreaterThan(0.9 * mirrored);
+		expect(offset.open).toBeGreaterThan(0.9 * mirrored);
 		// The rectangle rule put 1.86 W here: the light under the block.
-		expect(Math.abs(offset - aligned)).toBeLessThan(PAIR_TOLERANCE * aligned);
+		expect(Math.abs(offset.open - aligned.open)).toBeLessThan(PAIR_TOLERANCE * aligned.open);
+		// The sun entering the top and the two lit sides is guided to the floor below.
+		const entering =
+			E * EDGE * EDGE * sun.reduce((sum, cosine) => sum + cosine * (1 - fresnel(cosine)), 0);
+		for (const { under, underArea } of [aligned, offset]) {
+			expect(underArea).toBeCloseTo(EDGE * EDGE, 5);
+			expect(under).toBeGreaterThan(0.9 * entering);
+			expect(under).toBeLessThan(1.05 * entering);
+		}
 	}, 60_000);
 
 	it('receives the same light on the back of a two-sided surface', async () => {
 		const front = await restingBlockFlux(0.25, 0.25);
 		const back = await restingBlockFlux(0.25, 0.25, true);
-		expect(Math.abs(back - front)).toBeLessThan(PAIR_TOLERANCE * front);
+		expect(Math.abs(back.open - front.open)).toBeLessThan(PAIR_TOLERANCE * front.open);
+		expect(Math.abs(back.under - front.under)).toBeLessThan(0.05 * front.under);
 	}, 60_000);
 
 	it('indexes every receiver chart of the exhibition, contact cuts included', async () => {

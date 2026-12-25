@@ -13,13 +13,18 @@
 	 * wrong-epoch journey) rather than remounting.
 	 */
 	import { physicalGroundDatum } from '@portfolio/layout-core/geometry';
-	import type { LayoutBounds3 } from '@portfolio/layout-core/geometry';
+	import {
+		createLayoutDocumentCompileSession,
+		type LayoutBounds3,
+	} from '@portfolio/layout-core/geometry';
 	import { admitSource } from '$lib/authoring/stage/source-admission';
 	import { createScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 	import StageCanvas from '$lib/authoring/stage/shell/StageCanvas.svelte';
 	import VisitorPreviewSurface from '$lib/visitor/VisitorPreviewSurface.svelte';
 	import {
 		prepareUnitRuntime,
+		prepareValidatedUnitRuntime,
+		validateProjectEnvelope,
 		type ProjectEnvelope,
 		type SceneSkySource,
 	} from '@portfolio/project-model/units';
@@ -37,7 +42,11 @@
 
 	const PANE = { width: 960, height: 600 } as const;
 
-	type LoadOptions = ExhibitionWorldOptions;
+	type LoadOptions = ExhibitionWorldOptions & {
+		/** An accepted edit of the source on screen, as the Stage's own host admits it. */
+		readonly edit?: boolean;
+	};
+	const compileSession = createLayoutDocumentCompileSession();
 	type PoseSpec = { readonly eye: readonly [number, number, number]; readonly target: readonly [number, number, number]; readonly fov: number };
 	type Source = {
 		readonly envelope: ProjectEnvelope;
@@ -57,6 +66,8 @@
 	let evaluationGeneration = 0;
 	let loadCount = 0;
 	let preview = $state(true);
+	/** One view at a time, as in the product: the Stage unmounts and the Preview pauses. */
+	let turn = $state<'both' | 'stage' | 'preview'>('both');
 	let lastError = $state<string | null>(null);
 	const scenePick = createScenePickSource();
 	const resolveTexture = () => null;
@@ -84,16 +95,27 @@
 			const envelope = await exhibitionEnvelope({
 				...options,
 				revisionId: options.revisionId ?? `g4-stage-6b-mount-${loadCount}`,
-				compact: options.compact ?? (options.variant === 'ws2' || options.variant === 'matteCourt'),
+				compact:
+					options.compact ??
+					(options.variant === 'ws2' ||
+						options.variant === 'matteCourt' ||
+						options.variant === 'ws8U' ||
+						options.variant === 'ws8Dielectric'),
 			});
-			const admitted = await admitSource(envelope, {
-				sessionEpoch: 'g4-stage-6b',
-				acceptedRevision: envelope.acceptedRevision,
-			});
+			const previous = options.edit && source !== null ? source.runtime : null;
+			const admitted = await admitSource(
+				envelope,
+				{ sessionEpoch: 'g4-stage-6b', acceptedRevision: envelope.acceptedRevision },
+				{ compileSession, ...(previous ? { previousRuntime: previous } : {}) },
+			);
 			if (admitted.kind !== 'admitted') {
 				throw new Error(`admission ${admitted.kind}: ${JSON.stringify(admitted).slice(0, 700)}`);
 			}
-			const runtime = prepareUnitRuntime(envelope);
+			const validated = validateProjectEnvelope(envelope);
+			if (!validated.success) throw new Error('runtime rejected: invalid-envelope');
+			const runtime = previous
+				? prepareValidatedUnitRuntime(validated, {}, compileSession, previous)
+				: prepareUnitRuntime(envelope);
 			if (runtime.kind !== 'ready') {
 				throw new Error(`runtime ${runtime.kind}: ${JSON.stringify(runtime).slice(0, 700)}`);
 			}
@@ -111,7 +133,9 @@
 				sky,
 			};
 			if (options.variant === 'ws2') pose = EXHIBITION_POSES.ws2;
-			if (options.variant === 'matteCourt') pose = EXHIBITION_POSES.matteCourt;
+			else if (options.variant === 'ws8U') pose = EXHIBITION_POSES.ws8U;
+			else if (options.variant === 'ws8Dielectric') pose = EXHIBITION_POSES.ws8Dielectric;
+			else if (options.variant === 'matteCourt') pose = EXHIBITION_POSES.matteCourt;
 			evaluationGeneration += 1;
 			evaluation = exhibitionEvaluation(pose, PANE, evaluationGeneration);
 			lastError = null;
@@ -120,6 +144,11 @@
 			lastError = error instanceof Error ? error.message : String(error);
 			throw error;
 		}
+	}
+
+	export function setTurn(next: typeof turn): void {
+		turn = next;
+		if (next === 'preview') preview = true;
 	}
 
 	export function setPose(next: PoseSpec): unknown {
@@ -164,7 +193,7 @@
 
 <div class="exhibition-harness">
 	<div class="pane pane-stage" data-pane="stage" data-ready={source !== null && evaluation !== null}>
-		{#if source !== null && evaluation !== null}
+		{#if source !== null && evaluation !== null && turn !== 'preview'}
 			<StageCanvas
 				geometry={source.geometry}
 				layoutRevision={source.generationId}
@@ -194,7 +223,7 @@
 				artworkScope={previewArtwork}
 				mode="preview"
 				startMode="free"
-				active={true}
+				active={turn !== 'stage'}
 				program={null}
 			/>
 		{:else}

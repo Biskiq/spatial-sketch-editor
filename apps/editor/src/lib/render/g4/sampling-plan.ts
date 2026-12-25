@@ -43,6 +43,7 @@ import {
 	validateSamplingPlanSpec,
 } from './sampling-plan-validation';
 import type { SourceUnits } from './units';
+import type { SpectralBundleSpec } from './wavelength-lanes';
 
 export {
 	BOUNCE_DIMENSION_SLOTS,
@@ -102,6 +103,7 @@ export type SpectralQuadratureNodeSpec = {
 };
 
 export type SpectralSamplingSpec =
+	| SpectralBundleSpec
 	| {
 			readonly kind: 'full-domain-sampling';
 			readonly minNm: number;

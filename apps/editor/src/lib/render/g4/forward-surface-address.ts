@@ -7,9 +7,8 @@ import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { intersectEmitter, type RectEmitter } from '../emitters/sampling';
 import type { OpticalScene } from '../optics/scene';
-import type { Interface, SurfaceShading } from '../optics/types';
+import type { Interface, OpticalHit, SurfaceShading } from '../optics/types';
 import { luminance, type From } from '../transport/context';
-import { LAMBDA_PDF } from '../transport/spectrum';
 import type { Weather } from '../weather/clouds';
 import { compareCodeUnits, encodeCanonicalTuple } from './contract';
 import type { AcceptedDomain } from './domain';
@@ -44,7 +43,6 @@ import type {
 	RootSinkEvent,
 } from './incident-history';
 import {
-	normalizeFullDomainSample,
 	type PowerChannelBasis,
 	type SinkPayload,
 	type SpectralMeasureTag,
@@ -52,6 +50,7 @@ import {
 import { EMPTY_PREFIX_FLAGS, advancePrefixFlags } from './path';
 import type { SamplingPlan } from './sampling-plan';
 import type { QualifiedUnitConversion } from './units';
+import { dispersive, SPECTRAL_BUNDLE_LANES, type SpectralLanes } from './wavelength-lanes';
 
 export type ForwardSpectralConfig =
 	| {
@@ -59,7 +58,9 @@ export type ForwardSpectralConfig =
 			readonly powerBasis?: PowerChannelBasis;
 	  }
 	| {
-			readonly mode: 'full-domain-sampling';
+			readonly mode: 'hero-wavelength-bundle';
+			/** Wavelengths carried by one path; one lane is plain single-wavelength sampling. */
+			readonly laneCount: number;
 			readonly spectralBasisId: string;
 			readonly measureTag: SpectralMeasureTag;
 	  };
@@ -71,6 +72,30 @@ export type ForwardTransportLimits = {
 	readonly allowBoundedTruncation: boolean;
 	readonly maxMediumProbeSteps: number;
 };
+
+/**
+ * Most history nodes one root may hold. A path has one node per bounce; where its wavelengths
+ * part, each goes on alone. There is room for two full paths and four nodes a wavelength: over
+ * 131,072 sun paths of the exhibition the largest root held 34. A root that would need more draws
+ * one of its waiting wavelengths to carry the rest (`wavelengthsShareRoom`), so none is cut off.
+ */
+export const rootNodeLimit = (maxBounces: number): number =>
+	2 * (maxBounces + 1) + 4 * SPECTRAL_BUNDLE_LANES;
+
+/** Whether a branch from `step` and another after it both fit whole into what is left of a root. */
+export const wavelengthsShareRoom = (nodes: number, step: number, maxBounces: number): boolean =>
+	nodes + 2 * (maxBounces - step + 1) <= rootNodeLimit(maxBounces);
+
+/** Whether paths carry several wavelengths and the scene holds a solid that sends them apart. */
+export function wavelengthsCanPart(run: {
+	readonly scene: Pick<OpticalScene, 'occurrences'>;
+	readonly spectral: ForwardSpectralConfig;
+}): boolean {
+	if (run.spectral.mode !== 'hero-wavelength-bundle' || run.spectral.laneCount < 2) return false;
+	for (const { solid } of run.scene.occurrences.values())
+		if (solid?.status === 'qualified' && dispersive(solid.medium)) return true;
+	return false;
+}
 
 export const DEFAULT_FORWARD_LIMITS: ForwardTransportLimits = Object.freeze({
 	maxBounces: 32,
@@ -96,6 +121,13 @@ export type ForwardTransportContext = {
 	readonly expectedPartitionGeneration?: string;
 	readonly resolveSurfaceAddress?: ForwardSurfaceResolver;
 	readonly spectral: ForwardSpectralConfig;
+	/**
+	 * Flat rough sheets whose single-scattered light the receivers gather (`receiver-gather.ts`).
+	 * This source's photons do not deposit on that path; they carry on past it.
+	 */
+	readonly gatheredSheets?: readonly string[];
+	/** Receivers also gather that light after one broad reflection (`reflected-gather.ts`). */
+	readonly gathersReflected?: boolean;
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly proposalId?: string;
 	/** Optional registered WS6 launch guide; its key enters the proposal identity. */
@@ -321,6 +353,8 @@ export function deriveForwardProducerRecipe(input: {
 	readonly resolveSurfaceAddress?: ForwardSurfaceResolver;
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly launchGuide?: LaunchGuide;
+	readonly gatheredSheets?: readonly string[];
+	readonly gathersReflected?: boolean;
 	readonly limits?: Partial<ForwardTransportLimits>;
 }): ForwardProducerRecipe {
 	if (input.launchGuide !== undefined) {
@@ -367,6 +401,15 @@ export function deriveForwardProducerRecipe(input: {
 		physicalSourceDescriptor(input.source),
 		transportInputsDescriptor(input),
 		resolverDescriptor,
+		...(input.gatheredSheets?.length
+			? [
+					[
+						'receiver-gathered/v2',
+						[...input.gatheredSheets].sort(compareCodeUnits),
+						input.gathersReflected === true,
+					],
+				]
+			: []),
 	]);
 	const proposalKey = encodeCanonicalTuple([
 		'g4-forward-proposal/v1',
@@ -387,7 +430,12 @@ export function deriveForwardProducerRecipe(input: {
 	const spectralTerm =
 		input.spectral.mode === 'rgb-control'
 			? ['rgb-control', input.spectral.powerBasis ?? null]
-			: ['full-domain-sampling', input.spectral.spectralBasisId, input.spectral.measureTag];
+			: [
+					'hero-wavelength-bundle',
+					input.spectral.laneCount,
+					input.spectral.spectralBasisId,
+					input.spectral.measureTag,
+				];
 	const skyGuideTerm = input.skyCasterGuide
 		? [input.skyCasterGuide.baseShare, input.skyCasterGuide.boxes.map((box) => [box.min, box.max])]
 		: null;
@@ -422,8 +470,7 @@ export function buildIncidentPayload(
 	spectral: ForwardSpectralConfig,
 	throughput: Rgb,
 	scalarPower: number | null,
-	lambdaNm: number | null,
-	splitAncestry: readonly number[],
+	lanes: SpectralLanes | null,
 ): SinkPayload {
 	if (spectral.mode === 'rgb-control') {
 		const linearRgb: Rgb = [
@@ -440,28 +487,7 @@ export function buildIncidentPayload(
 				}
 			: { kind: 'rgb-control', workingBasis: 'linear-rec709', linearRgb };
 	}
-	const norm = normalizeFullDomainSample(
-		{
-			kind: 'unweighted-conditional',
-			wavelengthNm: lambdaNm!,
-			lane: 0,
-			splitAncestry,
-			conditionalIntegrand: Math.max(0, scalarPower ?? throughput[0]),
-		},
-		LAMBDA_PDF,
-	);
-	if (!norm.ok) {
-		throw new Error(
-			`Failed to normalize spectral sample: ${norm.issues.map((i) => i.code).join(',')}`,
-		);
-	}
-	return {
-		kind: 'spectral-contribution',
-		spectralBasisId: spectral.spectralBasisId,
-		measureTag: spectral.measureTag,
-		normalizationLaw: norm.value.normalizationLaw,
-		lanes: norm.value.lanes,
-	};
+	return lanes!.payload(spectral.spectralBasisId, spectral.measureTag);
 }
 
 /** Return nearest rect-emitter distance strictly closer than `far`, or null. */
@@ -505,6 +531,8 @@ export const toLedgerStack = (stack: readonly ForwardMediumEntry[]): MediumStack
 
 export const fallbackRelativePower = (rgb: Rgb): number => Math.max(0, luminance(rgb));
 
+const ONLY_CHILD = { index: 0, count: 1 } as const;
+
 export function appendChildWalkNode(
 	mNodes: MutableWalkNode[],
 	currentNode: MutableWalkNode,
@@ -514,16 +542,17 @@ export function appendChildWalkNode(
 	event: HistoryNode['event'],
 	measure: 'mass' | 'density',
 	sheetBreaksExchange?: boolean,
+	branch: { readonly index: number; readonly count: number } = ONLY_CHILD,
 ): { readonly node: MutableWalkNode; readonly flags: typeof EMPTY_PREFIX_FLAGS } {
 	const nextFlags = advancePrefixFlags(flags, event, { sheetBreaksExchange });
 	currentNode.status = 'continuing';
 	currentNode.outcome = null;
-	currentNode.expectedChildCount = 1;
+	currentNode.expectedChildCount = branch.count;
 	const child: MutableWalkNode = {
 		historyId: `h${mNodes.length}`,
 		parentHistoryId: currentNode.historyId,
 		lane: 0,
-		splitAncestry: [...currentNode.splitAncestry, 0],
+		splitAncestry: [...currentNode.splitAncestry, branch.index],
 		expectedChildCount: 0,
 		bounce: currentNode.bounce + 1,
 		event,
@@ -562,6 +591,22 @@ export function appendNoDepositSink(
 	});
 }
 
+/** One wavelength of a path at the dispersive solid where the wavelengths part. */
+export type WaitingBranch = {
+	readonly lanes: SpectralLanes;
+	readonly index: number;
+	/** Branches the root has at this solid. */
+	readonly count: number;
+	readonly hit: OpticalHit;
+	readonly step: number;
+	readonly lane: number;
+	readonly physicalDepth: number;
+	readonly at: Pick<
+		ForwardWalkState,
+		'currentNode' | 'stack' | 'flags' | 'origin' | 'direction' | 'from' | 'lastPath' | 'branchShare'
+	>;
+};
+
 export type ForwardWalkState = {
 	readonly ctx: ForwardTransportContext;
 	readonly casterPathSet: ReadonlySet<string> | null;
@@ -569,7 +614,14 @@ export type ForwardWalkState = {
 	readonly limits: ForwardTransportLimits;
 	readonly rng: RootRandomStream;
 	readonly emission: ForwardEmissionSample;
-	readonly lambdaNm: number | null;
+	/** Wavelengths this path carries; absent in rgb-control. */
+	lanes: SpectralLanes | null;
+	/** Set while the next history node starts one of several branches. */
+	branch: { readonly index: number; readonly count: number } | null;
+	/** Share of the launch power this branch can carry. */
+	branchShare: number;
+	/** Branches still to be walked. */
+	readonly waiting: WaitingBranch[];
 	readonly spectralWeightScale: number;
 	readonly launchPower: number;
 	readonly labels: Set<string>;
@@ -578,8 +630,13 @@ export type ForwardWalkState = {
 	currentNode: MutableWalkNode;
 	stack: readonly ForwardMediumEntry[];
 	flags: typeof EMPTY_PREFIX_FLAGS;
+	/**
+	 * `clear` until the first scattering, `gathered` while a gathered sheet is the only one, and
+	 * `reflected` straight after one broad reflection that followed it.
+	 */
+	gathering: 'off' | 'clear' | 'gathered' | 'reflected';
 	throughput: Rgb;
-	/** Independent scalar power (unweighted conditional integrand in spectral mode, or explicit power in rgb-control). */
+	/** Independent scalar power (mean conditional integrand of the lanes in spectral mode, or explicit power in rgb-control). */
 	scalarPower: number | null;
 	origin: Vec3;
 	direction: Vec3;

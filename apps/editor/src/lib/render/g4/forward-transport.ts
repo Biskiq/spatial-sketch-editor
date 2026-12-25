@@ -7,7 +7,7 @@ import type { OpticalScene } from '../optics/scene';
 import { queryOpticalScene } from '../optics/query';
 import type { Epoch, OpticalHit } from '../optics/types';
 import { luminance, neg } from '../transport/context';
-import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_PDF, upsample } from '../transport/spectrum';
+import { LAMBDA_PDF } from '../transport/spectrum';
 import { fogDepth } from '../weather/bounds';
 import { shadow as cloudShadow } from '../weather/clouds';
 import {
@@ -29,7 +29,6 @@ import {
 import { isAdmittedForwardSurfaceResolver } from './forward-receiver-resolver';
 import { createRootRandomStream, primeRandomPrefixSteps } from './forward-rng';
 import { primeClosedRootDigestSteps } from './incident-history';
-import { primePlanKeyDigestSteps } from './measure-stage';
 import {
 	initForwardMediumStack,
 	isCoincidentDuplicateCrossing,
@@ -45,6 +44,7 @@ import {
 	deriveForwardProducerRecipe,
 	fallbackRelativePower,
 	nearestRectEmitterHit,
+	rootNodeLimit,
 	toLedgerStack,
 	type ForwardRootTraceResult,
 	type ForwardTransportContext,
@@ -59,10 +59,14 @@ import {
 	handleNonOpaqueWalkHit,
 	pushChildWalkNode,
 	scaleThroughputAndPower,
+	syncLanePower,
 	terminateNoDepositWalk,
+	nextForwardBranch,
+	resumeForwardBranch,
 } from './forward-walk-handlers';
 import type { RootHistoryInput } from './incident-history';
 import { EMPTY_PREFIX_FLAGS } from './path';
+import { SpectralLanes } from './wavelength-lanes';
 export {
 	DEFAULT_FORWARD_LIMITS,
 	FORWARD_PDF_FAMILY,
@@ -117,13 +121,14 @@ function captureSceneGeneration(scene: OpticalScene, epoch: Epoch): ForwardScene
 	});
 }
 
+const isSceneGenerationCurrent = (g: ForwardSceneGeneration): boolean =>
+	g.scene.current(g.epoch) &&
+	g.scene.occurrences === g.occurrences &&
+	g.scene.index === g.index &&
+	g.scene.unqualified === g.unqualified;
+
 function assertSceneGenerationCurrent(g: ForwardSceneGeneration): void {
-	if (
-		!g.scene.current(g.epoch) ||
-		g.scene.occurrences !== g.occurrences ||
-		g.scene.index !== g.index ||
-		g.scene.unqualified !== g.unqualified
-	)
+	if (!isSceneGenerationCurrent(g))
 		throw new Error('Producer binding refused (scene-generation-changed).');
 }
 
@@ -136,8 +141,28 @@ export function validatedForwardTransportContextFor(binding: ProducerBindingChec
 		plan: context.plan,
 		source: context.source,
 		domain: context.domain,
+		scene: context.scene,
+		spectral: context.spectral,
 		limits: context.limits,
 	});
+}
+
+/** Whether a binding made earlier still vouches for this range of the same transport. */
+export function bindingCovers(
+	binding: ProducerBindingCheck,
+	ctx: ForwardTransportContext,
+	replicateId: string,
+	firstOrdinal: number,
+	count: number,
+): boolean {
+	const known = VERIFIED_BINDINGS.get(binding);
+	if (!known || known.ctx !== ctx || known.replicateId !== replicateId) return false;
+	const { scene } = known.generation;
+	return (
+		firstOrdinal >= known.firstOrdinal &&
+		firstOrdinal + count <= known.firstOrdinal + known.count &&
+		isSceneGenerationCurrent(scene)
+	);
 }
 
 type ForwardHandles = Pick<ForwardTransportContext, 'scene' | 'domain' | 'plan' | 'source'>;
@@ -333,10 +358,16 @@ export function validateForwardProducerBinding(
 		if (spec.units.spectral.kind !== 'coupled-spectral')
 			return fail(
 				'spectral-mode-mismatch',
-				`full-domain-sampling requires coupled-spectral SamplingPlan units, got "${spec.units.spectral.kind}".`,
+				`hero-wavelength-bundle requires coupled-spectral SamplingPlan units, got "${spec.units.spectral.kind}".`,
 			);
-		if (spec.spectralSampling?.kind !== 'full-domain-sampling')
-			return fail('spectral-sampling-mismatch', 'Plan must declare full-domain-sampling.');
+		if (
+			spec.spectralSampling?.kind !== 'hero-wavelength-bundle' ||
+			spec.spectralSampling.laneCount !== owned.spectral.laneCount
+		)
+			return fail(
+				'spectral-sampling-mismatch',
+				'Plan must declare the same wavelength bundle as the producer.',
+			);
 	}
 	const context = owned.proposalId === proposalId ? owned : Object.freeze({ ...owned, proposalId });
 	const generation: ValidatedForwardGeneration = Object.freeze({
@@ -371,6 +402,13 @@ function stepForwardPhoton(
 		terminateNoDepositWalk(ws, 'truncated', 'max-bounces', p);
 		return false;
 	}
+	if (ws.mNodes.length >= rootNodeLimit(ws.limits.maxBounces)) {
+		const p = curWalkPower(ws);
+		ws.omittedMassBound += p;
+		ws.truncated = true;
+		terminateNoDepositWalk(ws, 'truncated', 'max-nodes', p);
+		return false;
+	}
 	if (ws.triangles >= ws.limits.maxTrianglesPerRoot) {
 		const p = curWalkPower(ws);
 		ws.omittedMassBound += p;
@@ -388,6 +426,9 @@ function stepForwardPhoton(
 			direction: ws.direction,
 			mip: 0,
 			maxTriangleTests: remainingTriangles,
+			// As D1, G3 and the emitters trace light: the back of a one-sided surface blocks it. A
+			// room's ceiling is such a surface, and sunlight must not enter through it.
+			blockBackfaces: true,
 			...(ws.from ? { from: ws.from } : {}),
 		},
 	});
@@ -440,14 +481,18 @@ function stepForwardPhoton(
 			return false;
 		}
 		const pBefore = curWalkPower(ws);
-		const sigma = mediumSigmaAt(topMedium.medium, ws.lambdaNm);
-		const tr: Rgb = [
-			beerTransmittance(sigma[0]!, far),
-			beerTransmittance(sigma[1]!, far),
-			beerTransmittance(sigma[2]!, far),
-		];
-		const tPower = ws.lambdaNm === null ? luminance(tr) : tr[0];
-		scaleThroughputAndPower(ws, tr, tPower);
+		if (ws.lanes) {
+			ws.lanes.absorb(topMedium.medium, far);
+			syncLanePower(ws, ws.lanes);
+		} else {
+			const sigma = mediumSigmaAt(topMedium.medium, null);
+			const tr: Rgb = [
+				beerTransmittance(sigma[0]!, far),
+				beerTransmittance(sigma[1]!, far),
+				beerTransmittance(sigma[2]!, far),
+			];
+			scaleThroughputAndPower(ws, tr, luminance(tr));
+		}
 		ws.absorbedPower += Math.max(0, pBefore - curWalkPower(ws));
 	} else if (ws.ctx.fog?.length) {
 		const pBefore = curWalkPower(ws);
@@ -507,7 +552,6 @@ export function* primeForwardPlanSteps(binding: ProducerBindingCheck): Generator
 	const { plan } = verified.generation.context;
 	yield* primeRandomPrefixSteps(plan);
 	yield* primeClosedRootDigestSteps(plan.planKey, verified.proposalId);
-	yield* primePlanKeyDigestSteps(plan.planKey);
 }
 
 export function traceForwardRoot(
@@ -555,11 +599,11 @@ export function traceForwardRoot(
 	const draw = drawRes.value;
 	const rng = createRootRandomStream(execCtx.plan, replicateId, ordinal);
 
-	const lambdaNm =
-		execCtx.spectral.mode === 'full-domain-sampling'
-			? LAMBDA_MIN_NM + rng.launch('wavelength') * (LAMBDA_MAX_NM - LAMBDA_MIN_NM)
+	const lanes =
+		execCtx.spectral.mode === 'hero-wavelength-bundle'
+			? new SpectralLanes(execCtx.spectral.laneCount, rng.launch('wavelength'))
 			: null;
-	const spectralWeightScale = lambdaNm !== null ? 1 / LAMBDA_PDF : 1;
+	const spectralWeightScale = lanes !== null ? 1 / LAMBDA_PDF : 1;
 	const unitScale =
 		planSpec.units.kind === 'relative'
 			? 1
@@ -594,8 +638,13 @@ export function traceForwardRoot(
 
 	let throughput: Rgb;
 	let scalarPower: number | null;
-	if (lambdaNm !== null) {
-		const s = upsample(emission.scoreRgb, lambdaNm) * unitScale;
+	if (lanes !== null) {
+		lanes.scale([
+			emission.scoreRgb[0] * unitScale,
+			emission.scoreRgb[1] * unitScale,
+			emission.scoreRgb[2] * unitScale,
+		]);
+		const s = lanes.mean;
 		throughput = [s, s, s];
 		scalarPower = s;
 	} else {
@@ -634,7 +683,10 @@ export function traceForwardRoot(
 		limits,
 		rng,
 		emission,
-		lambdaNm,
+		lanes,
+		branch: null,
+		branchShare: 1,
+		waiting: [],
 		spectralWeightScale,
 		launchPower,
 		labels: new Set<string>(execCtx.source.labels),
@@ -643,6 +695,7 @@ export function traceForwardRoot(
 		currentNode: rootNode,
 		stack: initialStack,
 		flags: EMPTY_PREFIX_FLAGS,
+		gathering: execCtx.gatheredSheets?.length ? 'clear' : 'off',
 		throughput,
 		scalarPower,
 		origin: emission.origin,
@@ -688,9 +741,17 @@ export function traceForwardRoot(
 		let step = 0;
 		let lane = 0;
 		let physicalDepth = 0;
+		let resumed: boolean | null = null;
 		for (;;) {
 			assertSceneGenerationCurrent(generation.scene);
-			if (!stepForwardPhoton(ws, step, lane, physicalDepth)) break;
+			if (!(resumed ?? stepForwardPhoton(ws, step, lane, physicalDepth))) {
+				const next = nextForwardBranch(ws);
+				if (!next) break;
+				({ step, lane, physicalDepth } = next);
+				resumed = resumeForwardBranch(ws, next);
+				continue;
+			}
+			resumed = null;
 			physicalDepth += 1;
 			if (ws.foldSameStep && lane < MAX_FOLDED_INTERNAL_LANES) lane += 1;
 			else {

@@ -41,8 +41,9 @@ import {
 	runtimeLocalSurface,
 	type LocalReflectionSurface,
 } from './reflection-material';
-import { applyExactSphere } from './exact-sphere-surface';
+import { applyExactSurface, type SurfaceProxy } from './exact-surface-material';
 import type { ReflectionBinding } from './reflection-store';
+import { drawableIdOf, nameDrawable } from '../optics/drawable-id';
 import { reference } from 'three/tsl';
 import { createThinPaneMaterial } from './thin-pane-material';
 import { createOpticalSolidMaterial } from './optical-solid-material';
@@ -129,8 +130,8 @@ export type MaterialStore = {
 		/** The GPU views a sampled descriptor's plan names, by view key. */
 		views?: FinishTextureViews,
 		reflection?: ReflectionBinding | null,
-		/** Draw V1's admitted exact sphere with this proxy scale (`exact-sphere-surface`). */
-		sphere?: number | null,
+		/** Draw V1's admitted exact surface (`exact-surface-material`). */
+		exact?: SurfaceProxy | null,
 	): MaterialLease;
 	/** The live instance for `descriptor`, or null. Takes no lease; for reads and tests. */
 	peek(descriptor: MaterialDescriptor): Material | null;
@@ -364,6 +365,8 @@ function clipsWithStore(descriptor: MaterialDescriptor): boolean {
 
 export function createMaterialStore(options: MaterialStoreOptions = {}): MaterialStore {
 	const entries = new Map<string, Entry>();
+	/** What is drawn of each look, whatever its reflections are bound to. */
+	const looksDrawn = new Map<string, Set<Material>>();
 	let created = 0;
 	let disposedCount = 0;
 	let acquired = 0;
@@ -373,7 +376,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 	let disposed = false;
 
 	return {
-		acquire(descriptor, maps, source, views, reflection, sphere = null) {
+		acquire(descriptor, maps, source, views, reflection, exact = null) {
 			if (disposed) throw new Error('the material store has been disposed');
 			const canonical = materialKey(descriptor);
 			// A sampled standard surface and an imported remap both sample the
@@ -404,7 +407,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 			const admission = reflectionAdmission(reflection?.kind, candidateSurface);
 			const binding = admission === null ? null : reflection;
 			const looks = usesViews ? `${canonical}|views=${viewSignature(views)}` : canonical;
-			const variant = sphere === null ? looks : `${looks}|sphere=${sphere}`;
+			const variant = exact === null ? looks : `${looks}|${exact.key}`;
 			const key = binding ? `${variant}|reflection=${binding.id}` : variant;
 			let entry = entries.get(key);
 			if (entry === undefined) {
@@ -434,9 +437,9 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 						}
 					}
 				}
-				if (sphere !== null) {
+				if (exact !== null) {
 					const nodeMaterial = prepareReflectionMaterial(material);
-					if (nodeMaterial === null) throw new Error('an exact sphere needs a node material');
+					if (nodeMaterial === null) throw new Error('an exact surface needs a node material');
 					if (nodeMaterial !== material) material.dispose();
 					material = nodeMaterial;
 				}
@@ -444,8 +447,8 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				if (options.bindSkylight && role !== null)
 					material = options.bindSkylight(material, variant, role);
 				// Last of the graph edits: it replaces only geometry nodes.
-				if (sphere !== null)
-					applyExactSphere(material as Parameters<typeof applyExactSphere>[0], sphere);
+				if (exact !== null)
+					applyExactSurface(material as Parameters<typeof applyExactSurface>[0], exact);
 				// **After** any `source.clone`: `Material.copy` clones each plane into a
 				// new array, so a material cloned by the imported path would otherwise
 				// keep a detached copy that never follows the cut.
@@ -464,6 +467,14 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 						target.maskShadowNode = masks.shadow;
 					}
 				}
+				// Light does not see what a look's reflections are bound to: for the solved
+				// world, another binding is the same surface.
+				const twins = looksDrawn.get(variant) ?? new Set();
+				for (const twin of twins) {
+					nameDrawable(material, drawableIdOf(twin));
+					break;
+				}
+				looksDrawn.set(variant, twins.add(material));
 				entry = { descriptor, material, unbind, refCount: 0 };
 				entries.set(key, entry);
 				created += 1;
@@ -488,6 +499,8 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 					held.refCount -= 1;
 					if (held.refCount > 0) return;
 					entries.delete(key);
+					const twins = looksDrawn.get(variant);
+					if (twins?.delete(held.material) && twins.size === 0) looksDrawn.delete(variant);
 					held.unbind?.();
 					held.material.dispose();
 					disposedCount += 1;
@@ -524,6 +537,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				disposedCount += 1;
 			}
 			entries.clear();
+			looksDrawn.clear();
 		},
 	};
 }

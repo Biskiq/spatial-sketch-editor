@@ -20,6 +20,8 @@ import {
 	createCausticRelightableStore,
 	type CausticRelightableStore,
 } from '$lib/render/g4/relightable-store';
+import { packedFieldOf } from '$lib/render/g4/packed-field';
+import type { ReconstructedReceiverField } from '$lib/render/g4/receiver-reconstruction';
 import type { DiffuseSources } from '$lib/render/diffuse/types';
 import { releaseReceiverGeometry } from '$lib/render/g4/receiver-geometry-cache';
 import { createCausticGenerationStore } from '$lib/render/g4/resident-generation';
@@ -164,6 +166,21 @@ function releaseFixtureGeometry(fixture: Fixture) {
 	releaseReceiverGeometry(fixture.world.scene);
 }
 
+/** Relighting keeps the captured per-source arrays; it copies none of them. */
+function expectSharedBase(
+	relit: ReconstructedReceiverField,
+	base: ReconstructedReceiverField,
+): void {
+	const [after, before] = [packedFieldOf(relit), packedFieldOf(base)];
+	if (!after.ok || !before.ok) throw new Error('field cannot be packed');
+	for (const source of after.packed.sources) {
+		const captured = before.packed.sources.find((s) => s.sourceId === source.sourceId)!;
+		expect(source.values).toBe(captured.values);
+		expect(source.densities).toBe(captured.densities);
+		expect(source.radii).toBe(captured.radii);
+	}
+}
+
 describe('Stage 6b WS4b direct producer retention and recombination (real V1)', () => {
 	it('reuses retained transport for a multi-source gain edit and agrees with independent arithmetic and cold full trace', async () => {
 		const fixture = await mirrorScene({ twoSources: true });
@@ -240,14 +257,14 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 			retainedEntryBytes: relightBase.retainedBytes,
 		});
 		expect(store.stats()).toMatchObject({ hits: 1, stores: 1, entries: 1 });
-		// No shared-field copies: per-source base arrays are the captured arrays,
-		// and the unmodified source reuses its original cell wrapper.
+		// No shared-field copies: per-source base arrays are the captured arrays.
+		expectSharedBase(relit.candidate.field, baseField);
 		for (const id of baseField.cellIds) {
 			const baseCell = baseField.cells[id]!;
 			const relitCell = relit.candidate.field.cells[id]!;
-			expect(relitCell.perSource.sun).toBe(baseCell.perSource.sun);
-			expect(relitCell.perSource.moon!.valuesBase).toBe(baseCell.perSource.moon!.valuesBase);
-			expect(relitCell.perSource.moon!.densityBase).toBe(baseCell.perSource.moon!.densityBase);
+			expect(relitCell.perSource.sun).toEqual(baseCell.perSource.sun);
+			expect(relitCell.perSource.moon!.valuesBase).toEqual(baseCell.perSource.moon!.valuesBase);
+			expect(relitCell.perSource.moon!.densityBase).toEqual(baseCell.perSource.moon!.densityBase);
 			expect(relitCell.perSource.moon!.gainFactor).toBe(gain);
 		}
 
@@ -419,11 +436,12 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 		expect(zero.report.lifecycle.relight.mode).toBe('recombined');
 		expect(zero.report.lifecycle.relight.gains).toEqual({ sun: 1, moon: 0 });
 		expect(zero.report.labels).toContain('relight-hidden-source');
+		expectSharedBase(zero.candidate.field, base.candidate.field);
 		expect(zero.report.roots).toBe(0);
 		for (const id of base.candidate.field.cellIds) {
 			const cell = zero.candidate.field.cells[id]!;
 			expect(cell.perSource.moon!.gainFactor).toBe(0);
-			expect(cell.perSource.moon!.valuesBase).toBe(base.candidate.field.cells[id]!.perSource.moon!.valuesBase);
+			expect(cell.perSource.moon!.valuesBase).toEqual(base.candidate.field.cells[id]!.perSource.moon!.valuesBase);
 			for (let c = 0; c < 3; c++) expect(cell.combinedValues[c]).toBeCloseTo(baseSun[id]![c]!, 10);
 		}
 		expect(zero.report.variability!.perSource.moon).toEqual({ flux: 0, standardError: 0 });
@@ -453,9 +471,10 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 		expect(reactivated.report.roots).toBe(0);
 		expect(store.stats()).toMatchObject({ stores: 1, entries: 1 });
 		expect(store.stats().hits).toBe(4);
+		expectSharedBase(reactivated.candidate.field, base.candidate.field);
 		for (const id of base.candidate.field.cellIds) {
 			const cell = reactivated.candidate.field.cells[id]!;
-			expect(cell.perSource.moon!.valuesBase).toBe(base.candidate.field.cells[id]!.perSource.moon!.valuesBase);
+			expect(cell.perSource.moon!.valuesBase).toEqual(base.candidate.field.cells[id]!.perSource.moon!.valuesBase);
 			for (let c = 0; c < 3; c++) {
 				expect(cell.combinedValues[c]).toBeCloseTo(baseSun[id]![c]! + 2.4 * baseMoon[id]![c]!, 10);
 			}
@@ -1383,10 +1402,11 @@ describe('Stage 6b WS4b production scene-host relighting', () => {
 			// Exact arithmetic reference and statistical scaling from base data.
 			const payload = payloadOf(state);
 			expect(payload.retentionId).toBe(baseEntryId);
+			expectSharedBase(payload.field, baseField);
 			for (const id of baseField.cellIds) {
 				const cell = payload.field.cells[id]!;
-				expect(cell.perSource.sun).toBe(baseField.cells[id]!.perSource.sun);
-				expect(cell.perSource.moon!.valuesBase).toBe(baseField.cells[id]!.perSource.moon!.valuesBase);
+				expect(cell.perSource.sun).toEqual(baseField.cells[id]!.perSource.sun);
+				expect(cell.perSource.moon!.valuesBase).toEqual(baseField.cells[id]!.perSource.moon!.valuesBase);
 				for (let c = 0; c < 3; c++) {
 					expect(cell.combinedValues[c]).toBeCloseTo(
 						baseSun[id]![c]! + 2 * baseMoon[id]![c]!,
@@ -1513,10 +1533,11 @@ describe('Stage 6b WS4b production scene-host relighting', () => {
 			expect(zeroMoonReport.lifecycle.relight.gains).toEqual({ sun: 1, moon: 0 });
 			expect(zeroMoonReport.labels).toContain('relight-hidden-source');
 			const zeroMoonPayload = payloadOf(state);
+			expectSharedBase(zeroMoonPayload.field, baseField);
 			for (const id of baseField.cellIds) {
 				const cell = zeroMoonPayload.field.cells[id]!;
 				expect(cell.perSource.moon!.gainFactor).toBe(0);
-				expect(cell.perSource.moon!.valuesBase).toBe(baseField.cells[id]!.perSource.moon!.valuesBase);
+				expect(cell.perSource.moon!.valuesBase).toEqual(baseField.cells[id]!.perSource.moon!.valuesBase);
 				for (let c = 0; c < 3; c++) expect(cell.combinedValues[c]).toBeCloseTo(baseSun[id]![c]!, 10);
 			}
 			expect(zeroMoonReport.variability!.perSource.moon).toEqual({ flux: 0, standardError: 0 });

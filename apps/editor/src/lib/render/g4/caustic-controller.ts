@@ -21,16 +21,21 @@
  * realm/snapshot residency change, invalidation and disposal release the token
  * and request the worker release explicitly.
  */
+import { momentEntryBytes, touchedMomentEntries } from './forward-executor';
+import { rootNodeLimit } from './forward-surface-address';
+import { fieldBoundBytes } from './packed-field';
 import type { Object3D } from 'three';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
 import { createTransportShadingMemo, type TransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
 import type { OpticalCapacity } from '../optics/capacity';
+import type { SolveTurn } from '../optics/site-locks';
 import type { DiffuseSources } from '../diffuse/types';
 import {
 	CAUSTIC_BASIS,
 	DEFAULT_CAUSTIC_BUDGET,
+	validReceiverSize,
 	progressiveRootStages,
 	type CausticAllocationReport,
 	type CausticBudget,
@@ -66,6 +71,7 @@ import {
 	type DegradationLevel,
 } from '../optics/resource-policy';
 import type { CausticStageRequest } from './publication-binding';
+import type { EyeDispersiveReplayInput } from './eye-transport';
 import {
 	bindCausticOutcomeDependencies,
 	bindCausticProductDependencies,
@@ -77,12 +83,31 @@ import {
 	type DependencyProof,
 } from './lifecycle-dependencies';
 
+/** Why an update gave no light; a fault in the worker says what it was. */
+function reasonOf(outcome: object): string | null {
+	const { reason, detail } = outcome as {
+		readonly reason?: string;
+		readonly detail?: string;
+	};
+	return reason && detail ? `${reason}: ${detail}` : (reason ?? null);
+}
+
+/**
+ * Cells of the first picture. A large scene gets a coarser one, so it appears in seconds and
+ * leaves room for the settled product that is built while it is on screen.
+ */
+const FIRST_LIGHT_LEAVES = 16_384;
+
 export type CausticControllerClient = {
 	caustic(
 		job: CausticJob,
 		dependency: string,
 		signal?: AbortSignal,
-		options?: { readonly purpose?: 'first-valid' | 'refinement' | 'settled' },
+		options?: {
+			readonly purpose?: 'first-valid' | 'refinement' | 'settled';
+			/** The update whose plan is asked for next. */
+			readonly next?: { readonly key: string; readonly job: CausticJob };
+		},
 	): Promise<CausticOutcome | CausticResidentOutcome>;
 	/** WS6 validation-pilot allocation preflight (absent in legacy mocks). */
 	causticAllocate?(
@@ -113,6 +138,12 @@ export type CausticControllerClient = {
 	): Promise<boolean | CausticReleaseAck> | boolean | CausticReleaseAck | void;
 	/** Worker realm/snapshot residency identity; null when residency is lost. */
 	residencyKey?(): string | null;
+	/** The materials that the accepted capture shows, by drawable. */
+	drawables?(): ReadonlySet<string> | null;
+	/** What goes along when another view takes the World over (`optics/world-shelf.ts`). */
+	onHandOver?(keep: () => void): () => void;
+	keep?(name: string, value: unknown): boolean;
+	takeKept?(name: string): unknown;
 };
 
 /** Explicit non-geographic lighting for the studio/no-D1 route. */
@@ -120,6 +151,14 @@ export type StudioCausticLighting = {
 	readonly sources: DiffuseSources;
 	readonly reflectance: D1Settled['reflectance'];
 	readonly labels?: readonly string[];
+};
+
+export type CausticGenerationSummary = {
+	readonly generationId: string | null;
+	readonly spectralFirst: boolean;
+	readonly uExpectedIdentity: CausticStageRequest['identity']['uExpectedIdentity'] | null;
+	readonly hasDispersiveReplay: boolean;
+	readonly replayDigest: string | null;
 };
 
 export type CausticControllerStats = {
@@ -144,6 +183,8 @@ export type CausticControllerStats = {
 	readonly lastStatus: string | null;
 	readonly lastReason: string | null;
 	readonly lastReport: CausticReport | null;
+	/** WS8 summary of the retained published generation and its admitted replay. */
+	readonly lastGeneration: CausticGenerationSummary | null;
 	/**
 	 * WS1c/A11 labelled raster-only transmission fallback: presentation only,
 	 * never a D1 input. Present while G4 has no current published result for a
@@ -209,6 +250,8 @@ type ResidentToken = {
 	readonly bytes: number;
 	live: boolean;
 	reason: string | null;
+	/** Residency as the view sees it that has the World now. */
+	residency: () => string | null | undefined;
 };
 
 type PendingRelease = {
@@ -220,6 +263,9 @@ type PendingRelease = {
 type RetainedProduct = {
 	readonly key: string;
 	readonly request: CausticStageRequest;
+	readonly generation: CausticGenerationSummary;
+	/** Digest of the explicit replay carried into this publication (empty when none). */
+	readonly replayDigest: string;
 	readonly token: ResidentToken | null;
 	/** Residency identity observed when this outcome published (optional in mocks). */
 	readonly residency: string | null | undefined;
@@ -231,8 +277,35 @@ type RetainedProduct = {
 	provisional: boolean;
 };
 
+/** A settled product on its way to another view. */
+type HandedProduct = {
+	readonly product: RetainedProduct;
+	readonly report: CausticReport | null;
+	readonly progress: Ws6Progress | null;
+};
+const HANDED_PRODUCT = 'caustic';
+
 const epochKey = (epoch: Epoch) =>
 	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+
+/** Stable digest for an explicit dispersive replay payload (controller scheduling only). */
+function replayDigestOf(replay: EyeDispersiveReplayInput | null | undefined): string {
+	if (!replay) return '';
+	let a = 0x811c9dc5;
+	let b = 0x9e3779b9;
+	let text: string;
+	try {
+		text = JSON.stringify(replay);
+	} catch {
+		text = String(replay);
+	}
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i);
+		a = Math.imul(a ^ code, 0x01000193);
+		b = Math.imul(b ^ code, 0x85ebca6b);
+	}
+	return `${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+}
 
 /** True when any root mesh carries a dielectric optical-solid material. */
 function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
@@ -256,6 +329,25 @@ function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
 const CAPACITY_REFUSAL =
 	/^(capacity-|budget-|receiver-leaf-budget-exceeded|forward-reservation-refused)/;
 
+const PICTURE_POLL_MS = 50;
+/** A view that has not come to rest by then gets its picture later. */
+const PICTURE_WAIT_MS = 1500;
+
+/** The worker does one thing at a time, so a solve lets the first picture of its light go ahead. */
+async function afterPicture(
+	picturing: () => 'waiting' | 'tracing' | null,
+	stopped: () => boolean,
+): Promise<void> {
+	let waited = 0;
+	let asked = performance.now();
+	do {
+		await new Promise((resolve) => setTimeout(resolve, PICTURE_POLL_MS));
+		const now = performance.now();
+		if (picturing() === 'waiting') waited += now - asked;
+		asked = now;
+	} while (!stopped() && picturing() !== null && waited < PICTURE_WAIT_MS);
+}
+
 export function createCausticController(options: {
 	readonly client: CausticControllerClient;
 	readonly settled: () => D1Settled | null;
@@ -271,8 +363,16 @@ export function createCausticController(options: {
 	readonly sustainedLatencyBreach?: () => boolean;
 	/** Observed renderer backend; G4 refuses to run unless this is `webgpu`. */
 	readonly backend?: () => string | null;
+	/** WS8 spectral policy; production default is spectral-first, RGB is the labelled control. */
+	readonly spectral?: CausticJob['spectral'];
+	/** WS8 explicit dispersive eye-suffix replay provider; omitted keeps the labelled required boundary. */
+	readonly dispersiveReplay?: () => EyeDispersiveReplayInput | null | undefined;
 	/** Optional shared optical capacity ledger for delivery admission accounting. */
 	readonly capacity?: OpticalCapacity;
+	/** Whether a view waits for a picture of the light there is, or is getting one. */
+	readonly picturing?: () => 'waiting' | 'tracing' | null;
+	/** Waits until no other world of the site is solved in full. */
+	readonly turn?: SolveTurn;
 }) {
 	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
@@ -281,7 +381,13 @@ export function createCausticController(options: {
 	let running: AbortController | null = null;
 	let current: RetainedProduct | null = null;
 	/** After a D1-superseded, failed, cancelled or rejected update, wait for D1 to settle anew (no hot retry). */
-	let retryAfter: { readonly serial: number; readonly key: string } | null = null;
+	let retryAfter: {
+		readonly serial: number;
+		readonly key: string;
+		readonly resumes: number;
+	} | null = null;
+	/** Times the view came back. An update that its absence ended may start again. */
+	let resumes = 0;
 	/** True after a transient loss of physical inputs while a product was retained. */
 	let sawUnsettled = false;
 	let starts = 0;
@@ -419,6 +525,45 @@ export function createCausticController(options: {
 		requestRelease(entry.token.id, entry.token.epoch);
 	}
 
+	/** A settled product goes to the next view with its World instead of being released. */
+	function handOver(): void {
+		if (!options.client.keep || running || !current?.token?.live || current.provisional) return;
+		const taken = options.client.keep(HANDED_PRODUCT, {
+			product: current,
+			report: lastReport,
+			progress: ws6Progress,
+		} satisfies HandedProduct);
+		if (!taken) return;
+		current = null;
+		key = null;
+	}
+	const stopHandingOver = options.client.onHandOver?.(handOver);
+
+	/** Take what came with the World. It is used only once its dependencies prove equal. */
+	function takeHanded(): void {
+		const handed = options.client.takeKept?.(HANDED_PRODUCT) as HandedProduct | undefined;
+		if (!handed?.product.token) return;
+		current = handed.product;
+		handed.product.token.residency = () => options.client.residencyKey?.();
+		lastReport = handed.report;
+		ws6Progress = handed.progress;
+		lastStatus = 'published';
+		lastReason = null;
+	}
+
+	type Shading = Pick<ReturnType<TransportShadingMemo>, 'table' | 'key'>;
+	let shown: { readonly of: Shading; readonly by: object; readonly shading: Shading } | null = null;
+	/** The surfaces that light can meet: a view may have materials that nothing shows. */
+	function shownShading(shading: Shading): Shading {
+		const by = options.client.drawables?.();
+		if (!by) return shading;
+		if (shown?.of !== shading || shown.by !== by) {
+			const table = shading.table.filter(([id]) => by.has(id));
+			shown = { of: shading, by, shading: { table, key: JSON.stringify(table) } };
+		}
+		return shown.shading;
+	}
+
 	function releaseProvisionalFor(targetKey: string, reason: string): void {
 		if (current?.key === targetKey && current.provisional) releaseCurrent(reason);
 	}
@@ -478,18 +623,37 @@ export function createCausticController(options: {
 		outcome: Published,
 		sceneRevision: string,
 		residency: string | null | undefined,
+		replay: EyeDispersiveReplayInput | null | undefined,
+		replayDigest: string,
 	): {
 		request: CausticStageRequest;
 		token: ResidentToken | null;
+		generation: CausticGenerationSummary;
 	} {
 		const reflectance =
 			'generation' in outcome ? outcome.generation.reflectance : outcome.reflectance;
+		const outcomeSpectralFirst =
+			outcome.spectralFirst === true ||
+			('generation' in outcome && outcome.generation.spectralFirst === true);
+		const expectedU =
+			'generation' in outcome
+				? (outcome.generation.uExpectedIdentity ?? null)
+				: (outcome.candidate.uExpectedIdentity ?? outcome.candidate.uStore?.identity ?? null);
+		// Only the replay payload the producer admitted enters the published trace;
+		// an omitted or withheld replay keeps the labelled replay-required boundary.
+		const admittedReplay =
+			replay && outcome.report.dispersiveReplay?.admitted === true ? replay : undefined;
+		const admittedDigest = admittedReplay ? replayDigest : '';
 		const identity: CausticStageRequest['identity'] = {
 			sceneRevision,
+			...(outcomeSpectralFirst ? { spectralFirst: true } : {}),
+			...(expectedU ? { uExpectedIdentity: expectedU } : {}),
 			dependencies: {
 				lensPresent: true,
 				roughness: outcome.maxCasterRoughness,
-				sizeM: outcome.report.cellSizeM ?? 0.5,
+				// The caster set and its geometry are in `casterKey` and the scene revision. The
+				// receiver cell size is not a scene dependency: milestones refine it on purpose.
+				sizeM: 1,
 				spectrumKey: outcome.sourcesKey,
 				casterKey: outcome.casterKey,
 			},
@@ -503,18 +667,17 @@ export function createCausticController(options: {
 				bytes: outcome.generation.residentBytes,
 				live: true,
 				reason: null,
+				residency: () => options.client.residencyKey?.(),
 			};
 			const expectedResidency = residency;
 			return {
 				request: {
 					candidate: {
 						generation: outcome.generation,
+						...(admittedReplay ? { dispersiveReplay: admittedReplay } : {}),
 						isLive: () => {
 							if (!token.live) return { live: false, reason: token.reason ?? 'resident-released' };
-							if (
-								expectedResidency !== undefined &&
-								options.client.residencyKey?.() !== expectedResidency
-							)
+							if (expectedResidency !== undefined && token.residency() !== expectedResidency)
 								return { live: false, reason: 'worker-realm-lost' };
 							return { live: true };
 						},
@@ -522,6 +685,13 @@ export function createCausticController(options: {
 					identity,
 				},
 				token,
+				generation: {
+					generationId: outcome.generation.generationId,
+					spectralFirst: outcomeSpectralFirst,
+					uExpectedIdentity: expectedU,
+					hasDispersiveReplay: Boolean(admittedReplay),
+					replayDigest: admittedDigest || null,
+				},
 			};
 		}
 		return {
@@ -531,10 +701,20 @@ export function createCausticController(options: {
 					field: outcome.candidate.field,
 					mesh: outcome.candidate.mesh,
 					bindings: outcome.candidate.bindings,
+					...(outcome.candidate.uStore ? { uStore: outcome.candidate.uStore } : {}),
+					...(outcomeSpectralFirst ? { spectralFirst: true } : {}),
+					...(admittedReplay ? { dispersiveReplay: admittedReplay } : {}),
 				},
 				identity,
 			},
 			token: null,
+			generation: {
+				generationId: null,
+				spectralFirst: outcomeSpectralFirst,
+				uExpectedIdentity: expectedU,
+				hasDispersiveReplay: Boolean(admittedReplay),
+				replayDigest: admittedDigest || null,
+			},
 		};
 	}
 
@@ -602,6 +782,7 @@ export function createCausticController(options: {
 			!Array.isArray(allocation.sources) ||
 			!Array.isArray(allocation.unresolvedFlags) ||
 			typeof allocation.budgetCapped !== 'boolean' ||
+			!validReceiverSize(allocation.receiver) ||
 			typeof allocation.status !== 'string'
 		)
 			return 'ws6-allocation-shape';
@@ -643,8 +824,16 @@ export function createCausticController(options: {
 		return null;
 	}
 
+	/** Ways to end the turn of an update that solves in full. */
+	const turns = new WeakMap<AbortController, () => void>();
+	function endTurn(controller: AbortController): void {
+		turns.get(controller)?.();
+		turns.delete(controller);
+	}
+
 	/** The stage traces its full budget only once no update runs, so it must see this. */
 	function finishRunning(controller: AbortController): void {
+		endTurn(controller);
 		if (running !== controller) return;
 		running = null;
 		options.invalidate();
@@ -658,9 +847,11 @@ export function createCausticController(options: {
 		dependencies: CausticTransportDependencies,
 		sceneRevision: string,
 		degradedBudget: Partial<CausticBudget>,
+		replayDigest: string,
 	): void {
 		const controller = new AbortController();
 		running = controller;
+		const since = resumes;
 		ws6Progress = null;
 		ws6FirstLightMs = null;
 		const requestedAtMs = performance.now();
@@ -668,7 +859,15 @@ export function createCausticController(options: {
 		const firstLightJob: CausticJob = {
 			...job,
 			designEpochTag: 'first-light',
-			budget: { ...degradedBudget, replicates: WS6_REPLICATE_COUNT, rootsPerReplicate: 512 },
+			budget: {
+				...degradedBudget,
+				replicates: WS6_REPLICATE_COUNT,
+				rootsPerReplicate: 512,
+				coarsenAbove: Math.min(
+					FIRST_LIGHT_LEAVES,
+					degradedBudget.maxLeaves ?? DEFAULT_CAUSTIC_BUDGET.maxLeaves,
+				),
+			},
 		};
 		const beginTransaction = (
 			plan: Ws6ProductionPlan,
@@ -676,29 +875,20 @@ export function createCausticController(options: {
 		): void => {
 			if (disposed || controller.signal.aborted || key !== nextKey) return;
 			const basisDimension = CAUSTIC_BASIS.dimension;
-			const maxLeaves = Math.max(
-				1,
-				Math.floor(degradedBudget.maxLeaves ?? DEFAULT_CAUSTIC_BUDGET.maxLeaves),
-			);
 			const maxBounces = Math.max(
 				0,
 				Math.floor(degradedBudget.maxBounces ?? DEFAULT_CAUSTIC_BUDGET.maxBounces),
 			);
-			const nodes = maxBounces + 1;
+			const nodes = rootNodeLimit(maxBounces);
 			const perRootBytes =
 				384 + nodes * 704 + 4 * maxBounces * nodes + 640 + nodes * 448 + 384 + 256;
-			// Real WS6 raw-store bound: 8(L + domains)(D + D(D+1)/2) per
-			// source/replicate, with domains bounded by leaves until the worker
-			// measures the exact count. Add receiver, field and slice staging.
+			// The design measured the receivers. Statistics grow with the cells that receive light,
+			// so this counts what one block can add to a replicate; the worker charges the rest.
+			const { leaves, bytes: receiverBytes } = allocation.receiver;
 			const storeBytes =
-				8 *
-				(maxLeaves + maxLeaves) *
-				(basisDimension + (basisDimension * (basisDimension + 1)) / 2) *
-				plan.sources.length *
-				plan.replicateCount;
-			const receiverBytes = maxLeaves * 768;
-			const fieldBytes =
-				8 * maxLeaves * basisDimension * (2 * (Math.min(4, plan.sources.length) + 1) + 1);
+				touchedMomentEntries({ count: 256, maxBounces, leafCount: leaves, domainCount: leaves }) *
+				momentEntryBytes(basisDimension);
+			const fieldBytes = fieldBoundBytes(leaves, basisDimension, plan.sources.length);
 			const sliceRoots = Math.min(256, Math.max(1, Math.floor(degradedBudget.sliceRoots ?? 256)));
 			const estimateMilestoneBytes = (ranges: readonly Ws6MilestoneRange[]): number =>
 				receiverBytes +
@@ -787,7 +977,13 @@ export function createCausticController(options: {
 							report: { ...candidate.report, labels },
 						};
 						const residency = options.client.residencyKey?.();
-						const built = requestOf(labeled, sceneRevision, residency);
+						const built = requestOf(
+							labeled,
+							sceneRevision,
+							residency,
+							job.dispersiveReplay,
+							replayDigest,
+						);
 						if (current?.token) {
 							current.token.live = false;
 							current.token.reason = 'superseded';
@@ -797,6 +993,8 @@ export function createCausticController(options: {
 							residency,
 							request: built.request,
 							token: built.token,
+							generation: built.generation,
+							replayDigest: built.generation.replayDigest ?? '',
 							dependencies,
 							route,
 							serial,
@@ -840,6 +1038,7 @@ export function createCausticController(options: {
 			);
 			activeTransaction = { tx, key: nextKey };
 			void tx.start().then((result) => {
+				endTurn(controller);
 				if (activeTransaction?.tx === tx) activeTransaction = null;
 				if (disposed || controller.signal.aborted || key !== nextKey) {
 					staleRejected++;
@@ -871,13 +1070,13 @@ export function createCausticController(options: {
 					markProvisionalFor(nextKey);
 					cancelled++;
 					emit('cancelled', nextKey, result.reason ?? 'cancelled');
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				} else if (result.status === 'stale-discarded') {
 					markProvisionalFor(nextKey);
 					staleRejected++;
 					emit('stale-rejected', nextKey, result.reason ?? 'stale');
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				} else {
 					markProvisionalFor(nextKey);
@@ -886,10 +1085,31 @@ export function createCausticController(options: {
 					lastStatus = 'failed';
 					lastReason = result.reason ?? result.status;
 					emit('failed', nextKey, lastReason);
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				}
 			});
+		};
+		/** Settle an update that was stopped or replaced; it must not do anything more. */
+		const stale = (): boolean => {
+			if (!disposed && !controller.signal.aborted && key === nextKey) return false;
+			finishRunning(controller);
+			staleRejected++;
+			emit('stale-rejected', nextKey, 'stale');
+			return true;
+		};
+		/** Wait until no other world of the site is solved in full, and keep the turn to the end. */
+		const takeTurn = async (): Promise<void> => {
+			const { signal } = controller;
+			if (!options.turn || turns.has(controller) || signal.aborted) return;
+			try {
+				const release = await options.turn(signal);
+				if (signal.aborted) return release();
+				turns.set(controller, release);
+				signal.addEventListener('abort', () => endTurn(controller), { once: true });
+			} catch {
+				// The wait was ended with the update.
+			}
 		};
 		const requestAllocation = (): void => {
 			const allocate = options.client.causticAllocate;
@@ -901,18 +1121,13 @@ export function createCausticController(options: {
 				lastStatus = 'failed';
 				lastReason = 'ws6-allocation-unavailable';
 				emit('failed', nextKey, lastReason);
-				retryAfter = { serial, key: nextKey };
+				retryAfter = { serial, key: nextKey, resumes: since };
 				key = null;
 				return;
 			}
 			void allocate({ ...job, budget: degradedBudget }, nextKey, controller.signal).then(
-				(reply) => {
-					if (disposed || controller.signal.aborted || key !== nextKey) {
-						finishRunning(controller);
-						staleRejected++;
-						emit('stale-rejected', nextKey, 'stale');
-						return;
-					}
+				async (reply) => {
+					if (stale()) return;
 					if (!reply) {
 						finishRunning(controller);
 						markProvisionalFor(nextKey);
@@ -920,14 +1135,14 @@ export function createCausticController(options: {
 						lastStatus = 'cancelled';
 						lastReason = 'allocation-cancelled';
 						emit('cancelled', nextKey, lastReason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 						return;
 					}
 					if (!reply.ok) {
 						finishRunning(controller);
 						const outcome = reply.outcome;
-						const reason = 'reason' in outcome ? outcome.reason : null;
+						const reason = reasonOf(outcome);
 						lastStatus = outcome.status;
 						lastReason = reason;
 						if (outcome.status === 'absent') {
@@ -955,20 +1170,20 @@ export function createCausticController(options: {
 							markProvisionalFor(nextKey);
 							cancelled++;
 							emit('cancelled', nextKey, reason ?? 'ws6-allocation-cancelled');
-							retryAfter = { serial, key: nextKey };
+							retryAfter = { serial, key: nextKey, resumes: since };
 							key = null;
 						} else if (outcome.status === 'superseded') {
 							markProvisionalFor(nextKey);
 							superseded++;
 							emit('superseded', nextKey, reason ?? 'ws6-allocation-superseded');
-							retryAfter = { serial, key: nextKey };
+							retryAfter = { serial, key: nextKey, resumes: since };
 							key = null;
 						} else {
 							markProvisionalFor(nextKey);
 							stepDownDegradationInternal();
 							failed++;
 							emit('failed', nextKey, reason ?? 'ws6-allocation-failed');
-							retryAfter = { serial, key: nextKey };
+							retryAfter = { serial, key: nextKey, resumes: since };
 							key = null;
 						}
 						return;
@@ -987,10 +1202,13 @@ export function createCausticController(options: {
 						lastStatus = 'failed';
 						lastReason = invalid;
 						emit('failed', nextKey, invalid);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 						return;
 					}
+					// Retained light was to answer, but what came is a plan that has to be traced.
+					if (reply.allocation.reason !== 'relight-reused') await takeTurn();
+					if (stale()) return;
 					try {
 						beginTransaction(reply.plan, reply.allocation);
 					} catch (error) {
@@ -1002,7 +1220,7 @@ export function createCausticController(options: {
 						lastStatus = 'failed';
 						lastReason = reason;
 						emit('failed', nextKey, reason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					}
 				},
@@ -1019,16 +1237,26 @@ export function createCausticController(options: {
 					lastStatus = 'cancelled';
 					lastReason = 'transport-rejected';
 					emit('cancelled', nextKey, lastReason);
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				},
 			);
+		};
+		/** First light is on the screen; the rest waits until no other world is solved in full. */
+		const allocateInTurn = async (): Promise<void> => {
+			await takeTurn();
+			// An update that ended meanwhile must not reach the worker: its request would take the
+			// place of the one that replaced it.
+			if (!stale()) requestAllocation();
 		};
 		// First-light publication is deliberately separate from the production
 		// estimator: an independent design epoch at 8 × 512 roots per source.
 		// The validation-pilot allocator then derives the canonical plan.
 		void options.client
-			.caustic(firstLightJob, nextKey, controller.signal, { purpose: 'first-valid' })
+			.caustic(firstLightJob, nextKey, controller.signal, {
+				purpose: 'first-valid',
+				next: { key: nextKey, job: { ...job, budget: degradedBudget } },
+			})
 			.then(
 				(outcome) => {
 					if (disposed || controller.signal.aborted || key !== nextKey) {
@@ -1038,8 +1266,12 @@ export function createCausticController(options: {
 						if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
 						return;
 					}
+					if (outcome.status === 'cancelled' && outcome.reason === 'relight-ready') {
+						requestAllocation();
+						return;
+					}
 					lastStatus = outcome.status;
-					lastReason = 'reason' in outcome ? outcome.reason : null;
+					lastReason = reasonOf(outcome);
 					// A refusal keeps its report, so diagnostics can say why light is withheld.
 					if ('report' in outcome) lastReport = outcome.report;
 					if (outcome.status === 'published') {
@@ -1055,7 +1287,13 @@ export function createCausticController(options: {
 						ws6FirstLightMs = performance.now() - requestedAtMs;
 						published++;
 						const residency = options.client.residencyKey?.();
-						const built = requestOf(labeledOutcome, sceneRevision, residency);
+						const built = requestOf(
+							labeledOutcome,
+							sceneRevision,
+							residency,
+							job.dispersiveReplay,
+							replayDigest,
+						);
 						if (current?.token) {
 							current.token.live = false;
 							current.token.reason = 'superseded';
@@ -1065,6 +1303,8 @@ export function createCausticController(options: {
 							residency,
 							request: built.request,
 							token: built.token,
+							generation: built.generation,
+							replayDigest: built.generation.replayDigest ?? '',
 							dependencies,
 							route,
 							serial,
@@ -1082,7 +1322,11 @@ export function createCausticController(options: {
 								: undefined,
 						);
 						options.invalidate();
-						requestAllocation();
+						if (!options.picturing) void allocateInTurn();
+						else
+							void afterPicture(options.picturing, () => controller.signal.aborted).then(
+								allocateInTurn,
+							);
 						return;
 					}
 					finishRunning(controller);
@@ -1103,18 +1347,18 @@ export function createCausticController(options: {
 					} else if (outcome.status === 'cancelled') {
 						cancelled++;
 						emit('cancelled', nextKey, lastReason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					} else if (outcome.status === 'failed') {
 						stepDownDegradationInternal();
 						failed++;
 						emit('failed', nextKey, lastReason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					} else {
 						superseded++;
 						emit('superseded', nextKey, lastReason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					}
 				},
@@ -1128,7 +1372,7 @@ export function createCausticController(options: {
 					stepDownDegradationInternal();
 					cancelled++;
 					emit('cancelled', nextKey, 'transport-rejected');
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				},
 			);
@@ -1140,11 +1384,13 @@ export function createCausticController(options: {
 		serial: number,
 		route: CausticRoute,
 		dependencies: CausticTransportDependencies,
+		replayDigest: string,
 	): void {
 		stop();
 		clearOutcome();
 		const controller = new AbortController();
 		running = controller;
+		const since = resumes;
 		starts++;
 		emit('start', nextKey);
 		// The update's whole key is its revision: a source, gain, albedo or route edit keeps or
@@ -1158,7 +1404,16 @@ export function createCausticController(options: {
 			isCanonicalWs6Budget(degradedBudget)
 		) {
 			running = null;
-			startWs6Transaction(nextKey, job, serial, route, dependencies, sceneRevision, degradedBudget);
+			startWs6Transaction(
+				nextKey,
+				job,
+				serial,
+				route,
+				dependencies,
+				sceneRevision,
+				degradedBudget,
+				replayDigest,
+			);
 			return;
 		}
 		const targetRoots =
@@ -1190,7 +1445,7 @@ export function createCausticController(options: {
 						return;
 					}
 					lastStatus = outcome.status;
-					lastReason = 'reason' in outcome ? outcome.reason : null;
+					lastReason = reasonOf(outcome);
 					if ('report' in outcome) {
 						const existingLabels = Array.isArray(outcome.report.labels)
 							? outcome.report.labels
@@ -1206,7 +1461,13 @@ export function createCausticController(options: {
 					if (outcome.status === 'published') {
 						if (stageIndex === 0) published++;
 						const residency = options.client.residencyKey?.();
-						const built = requestOf(outcome, sceneRevision, residency);
+						const built = requestOf(
+							outcome,
+							sceneRevision,
+							residency,
+							job.dispersiveReplay,
+							replayDigest,
+						);
 						// Same-epoch refinement swaps atomically: release prior main token
 						// without sending a duplicate worker release (worker already swapped via installAtomic).
 						if (current?.token) {
@@ -1217,6 +1478,8 @@ export function createCausticController(options: {
 							key: nextKey,
 							residency,
 							request: built.request,
+							generation: built.generation,
+							replayDigest: built.generation.replayDigest ?? '',
 							token: built.token,
 							dependencies,
 							route,
@@ -1264,19 +1527,19 @@ export function createCausticController(options: {
 					} else if (outcome.status === 'cancelled') {
 						cancelled++;
 						emit('cancelled', nextKey, reason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					} else if (outcome.status === 'failed') {
 						// WS5/C13: step down one degradation rung on worker execution failure.
 						stepDownDegradationInternal();
 						failed++;
 						emit('failed', nextKey, reason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					} else {
 						superseded++;
 						emit('superseded', nextKey, reason);
-						retryAfter = { serial, key: nextKey };
+						retryAfter = { serial, key: nextKey, resumes: since };
 						key = null;
 					}
 				},
@@ -1291,7 +1554,7 @@ export function createCausticController(options: {
 					stepDownDegradationInternal();
 					cancelled++;
 					emit('cancelled', nextKey, 'transport-rejected');
-					retryAfter = { serial, key: nextKey };
+					retryAfter = { serial, key: nextKey, resumes: since };
 					key = null;
 				},
 			);
@@ -1332,6 +1595,7 @@ export function createCausticController(options: {
 				lastReason = null;
 			}
 			retryPendingReleases();
+			if (!current && !running) takeHanded();
 			const residency = options.client.residencyKey?.();
 			if (residency !== undefined) {
 				const previous = lastResidency;
@@ -1440,7 +1704,9 @@ export function createCausticController(options: {
 			// passes the full settled D1 state (including serial). The returned
 			// `shading.key` remains the material/reflectance table key only, so the
 			// physical dependency stays invariant to D1 rescheduling.
-			const shading = shadingMemo(participants(options.roots()), d1 ?? { reflectance });
+			const shading = shownShading(
+				shadingMemo(participants(options.roots()), d1 ?? { reflectance }),
+			);
 			const dependencies: CausticTransportDependencies = {
 				epoch: epochKey(epoch),
 				capture: dependency,
@@ -1448,12 +1714,15 @@ export function createCausticController(options: {
 				sources: sources.key,
 				shading: shading.key,
 			};
-			const nextKey = causticTransportKey(dependencies);
+			const dependencyKey = causticTransportKey(dependencies);
+			const replay = options.dispersiveReplay?.() ?? null;
+			const replayDigest = replayDigestOf(replay);
+			const nextKey = replayDigest ? `${dependencyKey}|ws8-replay:${replayDigest}` : dependencyKey;
 			if (retryAfter !== null) {
 				const blocked =
-					route === 'd1-coupled'
-						? serial === retryAfter.serial && nextKey === retryAfter.key
-						: nextKey === retryAfter.key;
+					nextKey === retryAfter.key &&
+					resumes === retryAfter.resumes &&
+					(route !== 'd1-coupled' || serial === retryAfter.serial);
 				if (blocked) return current && current.key === nextKey ? current.request : null;
 				retryAfter = null;
 			}
@@ -1466,7 +1735,10 @@ export function createCausticController(options: {
 					lastDependencyProof = proveCausticProductReuse(null, dependencies).proof;
 				} else {
 					const proof = proveCausticProductReuse(
-						{ key: outcomeKey, dependencies: outcomeDependencies },
+						{
+							key: causticTransportKey(outcomeDependencies),
+							dependencies: outcomeDependencies,
+						},
 						dependencies,
 					);
 					lastDependencyProof = proof.proof;
@@ -1483,9 +1755,17 @@ export function createCausticController(options: {
 					key = null;
 				}
 			}
+			if (current && current.replayDigest !== replayDigest) {
+				// WS8 replay identity is part of the physical product: a different or
+				// removed replay invalidates the retained publication before proving reuse.
+				releaseCurrent('superseded');
+				current = null;
+				key = null;
+				sawUnsettled = false;
+			}
 			if (current) {
 				const proof = proveCausticProductReuse(
-					{ key: current.key, dependencies: current.dependencies },
+					{ key: causticTransportKey(current.dependencies), dependencies: current.dependencies },
 					dependencies,
 				);
 				lastDependencyProof = proof.proof;
@@ -1535,11 +1815,14 @@ export function createCausticController(options: {
 						reflectance: reflectance as CausticJob['reflectance'],
 						options: PRODUCTION_DIFFUSE_OPTIONS,
 						shading: shading.table,
+						...(options.spectral ? { spectral: options.spectral } : {}),
+						...(replay ? { dispersiveReplay: replay } : {}),
 						...(options.budget ? { budget: options.budget } : {}),
 					},
 					serial,
 					route,
 					dependencies,
+					replayDigest,
 				);
 			}
 			// A new update is in flight (or an earlier attempt is waiting on a key change):
@@ -1583,6 +1866,7 @@ export function createCausticController(options: {
 				lastStatus,
 				lastReason,
 				lastReport,
+				lastGeneration: current?.generation ?? null,
 				transmissionFallback: fallback,
 				lastDependencyProof,
 				generationId: current?.token?.id ?? null,
@@ -1609,12 +1893,19 @@ export function createCausticController(options: {
 			degradationLevel = 0;
 		},
 		/** Opt-in event observer for qualification event timelines. */
+		/** The view is shown again. What was cancelled while it was away is due. */
+		resume(): void {
+			resumes += 1;
+			options.invalidate();
+		},
 		observe(observer: (event: CausticControllerEvent) => void): () => void {
 			observers.add(observer);
 			return () => observers.delete(observer);
 		},
 		dispose(): void {
 			disposed = true;
+			handOver();
+			stopHandingOver?.();
 			stop();
 			releaseCurrent('disposed');
 			key = null;

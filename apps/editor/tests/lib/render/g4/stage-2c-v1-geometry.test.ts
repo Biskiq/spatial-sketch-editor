@@ -318,6 +318,45 @@ describe('Stage 2c B3 V1 geometry integration', () => {
 		expect(built).toMatchObject({ ok: false, reason: 'overlapping-coverage-polygons' });
 	});
 
+	it('keeps draw ranges that meet on a slant in charts of their own', async () => {
+		// One floor in two ranges, as two rooms with a slanted wall between them share it.
+		const floor = (cut: number) => {
+			const geometry = new BufferGeometry();
+			const corners = [0, 0, 0, 2 + cut, 0, 0, 2 - cut, 2, 0, 0, 2, 0, 4, 0, 0, 4, 2, 0];
+			geometry.setAttribute('position', new BufferAttribute(new Float32Array(corners), 3));
+			const up = Array.from({ length: 6 }, () => [0, 0, 1]).flat();
+			geometry.setAttribute('normal', new BufferAttribute(new Float32Array(up), 3));
+			geometry.setIndex([0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2]);
+			geometry.addGroup(0, 6, 0);
+			geometry.addGroup(6, 6, 1);
+			return new Mesh(geometry, [new MeshBasicMaterial(), new MeshBasicMaterial()]);
+		};
+		for (const [cut, charts] of [
+			[0, 1],
+			[0.3, 2],
+		] as const) {
+			const mesh = floor(cut);
+			mesh.uuid = `two-room-floor-${cut}`;
+			const built = buildV1ReceiverGeometry({
+				...geometryOptions(await captureScene([mesh]), 0.5),
+				cellSizeM: 0.25,
+			});
+			if (!built.ok) throw new Error(built.message);
+			const byChart = new Map<string, (typeof built.mesh.cells)[number][]>();
+			for (const cell of built.mesh.cells.filter(({ isLeaf }) => isLeaf))
+				byChart.set(cell.chartKey, [...(byChart.get(cell.chartKey) ?? []), cell]);
+			expect(byChart.size).toBe(charts);
+			expect(receiverMeshCoveredArea(built.mesh)).toBeCloseTo(8, 6);
+			for (const cells of byChart.values())
+				cells.forEach(({ bounds: a }, i) => {
+					for (const { bounds: b } of cells.slice(0, i))
+						expect(
+							a.uMin < b.uMax && b.uMin < a.uMax && a.vMin < b.vMax && b.vMin < a.vMax,
+						).toBe(false);
+				});
+		}
+	});
+
 	it('keeps chart seams identity-only and rejects non-identity transforms', () => {
 		const identity = validateV1SeamProofs([
 			{

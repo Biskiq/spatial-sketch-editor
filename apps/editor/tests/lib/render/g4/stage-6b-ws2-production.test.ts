@@ -35,6 +35,7 @@ import {
 	atlasDimensions,
 } from '$lib/render/skylight/sampling';
 import { CAUSTIC_GENERATION_CONTRACT } from '$lib/render/g4/publication';
+import { projectSpectralDisplay } from '$lib/render/g4/spectral-contract';
 import {
 	createCausticNavigationStage,
 	causticNavigationSource,
@@ -149,7 +150,11 @@ function g3Harness(
 
 describe('Stage 6b WS2 · production raster navigation illumination', () => {
 	it('publishes a navigation bank over the worker boundary with Q × response once parity and stays valid during camera motion', async () => {
-					const state = createWs2Harness();
+		// The accepted Q × response parity below is the RGB reference identity;
+		// pin the labelled RGB comparison control for it. The production-default
+		// spectral-first navigation path (signed field projection) runs in the
+		// invalidation test and asserts its spectral-first labels.
+		const state = createWs2Harness({ spectral: 'rgb-control' });
 		let stage: ReturnType<typeof g3Harness>['stage'] | null = null;
 		try {
 			expect(Array.isArray(state.charts.charts[0]!.cuts)).toBe(true);
@@ -197,6 +202,18 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			const causticPatches = readback.caustic.patches!;
 			const ordinaryPatches = readback.ordinary.patches;
 			expect(causticPatches.bounce.length).toBe(3 * ordinaryPatches.keys.length);
+			const spectralFirst = Array.isArray(field.channelSignedness) && field.channelSignedness.some(Boolean);
+			const displayLane = (values: ArrayLike<number>, offset: number, lane: number): number => {
+				if (!spectralFirst) return values[offset + lane]!;
+				const projected = projectSpectralDisplay([
+					values[offset]!,
+					values[offset + 1]!,
+					values[offset + 2]!,
+				]);
+				return projected.status === 'feasible' && projected.projectedRgb
+					? projected.projectedRgb[lane]!
+					: Number.NaN;
+			};
 
 			let mapped = 0;
 			let nonzeroSamples = 0;
@@ -228,8 +245,8 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 						];
 						const rawIndex = 4 * (SURFACE_NORMALS * sample + 4);
 						for (let c = 0; c < 3; c++) {
-							const rawExpected = fieldCell.combinedValues[c]!;
-							const returnExpected = causticPatches.bounce[patchIndex * 3 + c]! / Math.PI;
+							const rawExpected = displayLane(fieldCell.combinedValues, 0, c);
+							const returnExpected = displayLane(causticPatches.bounce, patchIndex * 3, c) / Math.PI;
 							if (rawExpected > 1e-9) nonzeroSamples++;
 							if (returnExpected > 1e-12) productionReturnPositive++;
 							expectedRawPeak = Math.max(expectedRawPeak, rawExpected);
@@ -256,13 +273,11 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 							const ret = decodeHalf(retSurface.values, rawIndex + c, retSurface.decode);
 							const raster = (raw * rho[c]!) / Math.PI + ret;
 							const qReceiver =
-								(rho[c]! * fieldCell.combinedValues[c]! +
-									causticPatches.bounce[patchIndex * 3 + c]!) /
-								Math.PI;
+								(rho[c]! * rawExpected + returnExpected * Math.PI) / Math.PI;
 							expect(Math.abs(raster - qReceiver)).toBeLessThanOrEqual(
 								Math.max(1e-8, Math.abs(qReceiver) * 5e-3),
 							);
-							if (causticPatches.bounce[patchIndex * 3 + c]! > 1e-6)
+							if (displayLane(causticPatches.bounce, patchIndex * 3, c) > 1e-6)
 								expect(
 									Math.abs(raster - (raw * rho[c]! + ret * rho[c]!) / Math.PI),
 								).toBeGreaterThan(0);
@@ -590,6 +605,9 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			const firstBank = state.installed();
 			expect(firstBank).not.toBeNull();
 			if (!firstBank) return;
+			expect(firstBank.labels).toEqual(
+				expect.arrayContaining(['linear-spectral-first', 'display-projection-e2']),
+			);
 			const firstGeneration = firstBank.generationId;
 			const clearsBefore = state.receiverClears();
 

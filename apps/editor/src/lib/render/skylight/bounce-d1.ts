@@ -46,6 +46,8 @@ export type D1DisplayLayout = {
 
 export type D1Stats = {
 	level: DisplayLevel;
+	/** Only the display is new: the solution is the one before. */
+	reused: boolean;
 	/** `qualified` only when converged with no label (diffuse/engine.ts). */
 	quality: string;
 	status: string;
@@ -197,6 +199,7 @@ export async function solveLevel(
 	const labels = [...new Set([...result.labels, ...inputs.punctual.labels, ...extraLabels])].sort();
 	const stats: D1Stats = {
 		level,
+		reused: result.reused === true,
 		quality:
 			inputs.punctual.labels.length && result.quality === 'qualified'
 				? 'provisional'
@@ -260,6 +263,26 @@ export type D1StageOptions = {
 };
 
 type Entries = ReturnType<typeof readParticipants>;
+
+/** Solve the light exchange before there is a place to show it, so that its rays are cast. */
+export async function solveAhead(
+	client: DiffuseClient,
+	inputs: ReturnType<typeof d1Inputs>,
+	signal: AbortSignal,
+	meter?: TransportMeter,
+): Promise<void> {
+	meter?.reserveBeforeDispatch({ level: 'coarse' });
+	await client.diffuse(
+		{
+			options: PRODUCTION_DIFFUSE_OPTIONS,
+			reflectance: inputs.reflectance,
+			sources: inputs.sources,
+			receivers: [],
+			gatherRays: 0,
+		},
+		signal,
+	);
+}
 
 /**
  * The inputs of the fine level on screen: G3 traces with exactly these sources
@@ -396,6 +419,8 @@ export function createD1Stage(options: D1StageOptions) {
 	let running = false;
 	let aborted = false;
 	let settled: D1Settled | null = null;
+	/** The light that `settled` belongs to; it outlives the display it was first shown in. */
+	let settledLight: string | null = null;
 	/** The read-only presentation illumination of the display on screen. */
 	let activeField: IlluminationField | null = null;
 	const stats = {
@@ -564,7 +589,11 @@ export function createD1Stage(options: D1StageOptions) {
 				}),
 				{ level, sites: inputs.sites, charts: inputs.charts },
 			);
-			settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
+			// Whoever traces with these sources goes on when only the display is another.
+			if (!settled || !solved.stats.reused || settled.epochKey !== epochKey) {
+				settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
+				settledLight = `${direct}#${radiance}`;
+			}
 			stats[level] += 1;
 			provisional = level === 'coarse';
 			if (level === 'coarse') coarseCertified = solved.certified;
@@ -585,7 +614,22 @@ export function createD1Stage(options: D1StageOptions) {
 		}
 	}
 
+	/** The solve that runs ahead of the display, until it ends. */
+	let ahead: Promise<void> | null = null;
+	const ends = new AbortController();
+
 	return {
+		/** The sites and charts are still captured: let D1 begin with the exchange. */
+		prepare(direct: string, product: GeographicOpticalProduct): void {
+			const world = scene();
+			if (world === null || ahead) return;
+			const inputs = d1Inputs(world, readParticipants(roots()), [], undefined, product, direct);
+			ahead = solveAhead(optical, inputs, ends.signal, options.meter)
+				.catch(() => {}) // `run` will find out, and say so.
+				.finally(() => {
+					ahead = null;
+				});
+		},
 		async run(
 			direct: string,
 			revision: number | string,
@@ -601,9 +645,11 @@ export function createD1Stage(options: D1StageOptions) {
 			if (installed === key) return;
 			running = true;
 			failed = null;
-			settled = null;
+			if (settledLight !== `${direct}#${radiance}`) settled = null;
 			lastRadiance = radiance;
 			try {
+				if (ahead) await ahead;
+				signal.throwIfAborted();
 				await levels(
 					world,
 					direct,
@@ -632,6 +678,7 @@ export function createD1Stage(options: D1StageOptions) {
 			const radiance = radianceKey(entries);
 			if (radiance === null || radiance === lastRadiance) return false;
 			lastRadiance = radiance;
+			settled = null;
 			if (installed !== null || provisional) {
 				installed = null;
 				provisional = false;
@@ -640,10 +687,11 @@ export function createD1Stage(options: D1StageOptions) {
 			}
 			return true;
 		},
-		forget() {
+		/** The display is gone; `light` too, unless only its layout is another. */
+		forget(light = true) {
 			installed = null;
 			provisional = false;
-			settled = null;
+			if (light) settled = null;
 			activeField = null;
 			shownLayout = null;
 		},
@@ -660,6 +708,9 @@ export function createD1Stage(options: D1StageOptions) {
 		},
 		pending: () => installed === null && failed === null && scene() !== null,
 		stats: () => ({ ...stats, installed: installed !== null, provisional, failed }),
-		dispose: () => options.meter?.release(),
+		dispose() {
+			ends.abort();
+			options.meter?.release();
+		},
 	};
 }

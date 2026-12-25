@@ -40,7 +40,7 @@ direct, allocation and continuation sessions. `produceCaustic` is a thin wrapper
   `limited`.
 - **Curved casters that stay triangles** still refuse pixels at their silhouettes (`shading-leak`,
   the accepted Stage 3c fail-closed rule). Spheres that meet the
-  [exact-sphere conditions](../../../plans/t2-light-and-form/transport.md#analytic-spheres) do not.
+  [exact-sphere conditions](../../../plans/t2-light-and-form/transport.md#analytic-surfaces) do not.
 - **Procedural wood, timber and cloth** withhold G4 light for the scene.
 - **Glossy receivers** need WS8's U store. Until then they fall back to ordinary light.
 - **The full-scene cell-size gate** cannot pass with a coarse adaptive base. It is unchanged.

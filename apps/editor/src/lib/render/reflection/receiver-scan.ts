@@ -10,6 +10,7 @@
 import { Box3, Mesh, type Material, type Object3D } from 'three';
 
 import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { physicalMaterial, type SourceMaterial } from '../skylight/participants';
 import {
 	admitsLocalReflection,
 	type LocalReflectionSurface,
@@ -111,7 +112,9 @@ export function scanReceivers(
 					? []
 					: [mesh.material];
 			for (const material of materials) {
-				const surface = runtimeSurfaceOf(material);
+				// A pane or solid may be shown by a stand-in just now. Were its area to come and
+				// go with that, the chosen Room would, and with it every material bound to it.
+				const surface = runtimeSurfaceOf(physicalMaterial(material as SourceMaterial));
 				if (surface === null || !admitsLocalReflection(surface)) continue;
 				// A receiver belongs to a Room only when its whole extent does. A
 				// spanning object (a stair through a floor, a counter across a

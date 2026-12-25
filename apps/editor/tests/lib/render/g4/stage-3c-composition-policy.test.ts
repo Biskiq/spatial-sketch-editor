@@ -41,6 +41,7 @@ function eyeSample(overrides: Partial<EyePathSample> = {}): EyePathSample {
 		mode: 'gated-hybrid',
 		radiance: total,
 		contributions: [],
+		bounce: null,
 		ownership: {
 			retainedQ,
 			explicitU,

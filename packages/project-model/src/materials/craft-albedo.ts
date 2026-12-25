@@ -179,11 +179,42 @@ function* ggxTableSteps(
 export const CRAFT_TABLE_LIMIT = 1024;
 const cache = new Map<string, AlbedoTable>();
 
+/** Tables between which one lobe is interpolated, by response, then roughness, then anisotropy. */
+type Blend = readonly { readonly table: AlbedoTable; readonly w: number }[];
+/** A scene has few lobes and asks for each again and again. Textured ones do not pile up here. */
+const BLEND_LIMIT = 256;
+const blends = new Map<LobeFresnel, Map<number, Map<number, Blend>>>();
+let blendCount = 0;
+
+function blendOf(roughness: number, anisotropy: number, eta: LobeFresnel): Blend {
+	const known = blends.get(eta)?.get(roughness)?.get(anisotropy);
+	if (known !== undefined) return known;
+	// Making the tables may drop others, and with them every blend: so they come first.
+	const blend = latticeNodes(roughness, anisotropy).map(({ ri, aj, w }) => ({
+		table: latticeTable(ri, aj, eta),
+		w,
+	}));
+	if (blendCount >= BLEND_LIMIT || blends.size === 0) {
+		blends.clear();
+		blendCount = 0;
+	}
+	let byRoughness = blends.get(eta);
+	if (!byRoughness) blends.set(eta, (byRoughness = new Map()));
+	let byAnisotropy = byRoughness.get(roughness);
+	if (!byAnisotropy) byRoughness.set(roughness, (byAnisotropy = new Map()));
+	byAnisotropy.set(anisotropy, blend);
+	blendCount += 1;
+	return blend;
+}
+
 function* cachedSteps(key: string, build: () => AlbedoSteps): AlbedoSteps {
 	const known = cache.get(key);
 	if (known !== undefined) return known;
 	const table = yield* build();
-	if (cache.size >= CRAFT_TABLE_LIMIT) cache.delete(cache.keys().next().value!);
+	if (cache.size >= CRAFT_TABLE_LIMIT) {
+		cache.delete(cache.keys().next().value!);
+		blends.clear();
+	}
 	cache.set(key, table);
 	return table;
 }
@@ -224,17 +255,29 @@ function anisotropyAt(alpha: number, t: number): number {
 	return Math.sqrt(Math.min(1, Math.expm1(t * Math.log1p(span)) / span));
 }
 
-/** `eta === null` integrates the Fresnel-free (white) lobe used by Kulla–Conty. */
-const latticeKey = (ri: number, aj: number, eta: number | null): string =>
+/**
+ * What each half-vector reflects: a dielectric interface of this index, everything (`null`, the
+ * white lobe used by Kulla–Conty), or the share `(1 − cosθ)⁵` by which Schlick's rule rises.
+ */
+export type LobeFresnel = number | 'schlick-rise' | null;
+
+const latticeKey = (ri: number, aj: number, eta: LobeFresnel): string =>
 	`ggx|${ri}|${aj}|${eta ?? 'white'}`;
 
-function latticeSteps(ri: number, aj: number, eta: number | null): AlbedoSteps {
+function latticeSteps(ri: number, aj: number, eta: LobeFresnel): AlbedoSteps {
 	const r = roughnessAt(ri);
 	const alpha = ggxAlpha(r, anisotropyAt(r * r, aj / A_STEPS));
-	return ggxTableSteps(alpha, eta === null ? () => 1 : (cosVH) => fresnelDielectric(cosVH, eta));
+	return ggxTableSteps(
+		alpha,
+		eta === null
+			? () => 1
+			: eta === 'schlick-rise'
+				? (cosVH) => (1 - Math.min(1, Math.max(0, cosVH))) ** 5
+				: (cosVH) => fresnelDielectric(cosVH, eta),
+	);
 }
 
-function latticeTable(ri: number, aj: number, eta: number | null): AlbedoTable {
+function latticeTable(ri: number, aj: number, eta: LobeFresnel): AlbedoTable {
 	return cached(latticeKey(ri, aj, eta), () => latticeSteps(ri, aj, eta));
 }
 
@@ -246,24 +289,36 @@ function latticeTable(ri: number, aj: number, eta: number | null): AlbedoTable {
 export function ggxLobeAlbedo(
 	roughness: number,
 	anisotropy: number,
-	eta: number | null,
+	eta: LobeFresnel,
 	wo: Dir,
 ): { readonly e: number; readonly average: number } {
 	let e = 0;
 	let average = 0;
-	for (const { ri, aj, w } of latticeNodes(roughness, anisotropy)) {
-		const table = latticeTable(ri, aj, eta);
+	for (const { table, w } of blendOf(roughness, anisotropy, eta)) {
 		e += w * albedoAt(table, wo);
 		average += w * table.average;
 	}
 	return { e, average };
 }
 
+/**
+ * The two numbers that give the albedo of a Schlick lobe for every colour at once. Schlick's
+ * `F0 + (1 − F0)(1 − cosθ)⁵` is linear in `F0`, so the integral is `F0·scale + bias`.
+ */
+export function ggxSchlickAlbedo(
+	roughness: number,
+	anisotropy: number,
+	wo: Dir,
+): { readonly scale: number; readonly bias: number } {
+	const bias = ggxLobeAlbedo(roughness, anisotropy, 'schlick-rise', wo).e;
+	return { scale: ggxLobeAlbedo(roughness, anisotropy, null, wo).e - bias, bias };
+}
+
 /** Build every table `ggxLobeAlbedo` reads for this lobe, in small steps. */
 export function* prepareGgxLobeAlbedoSteps(
 	roughness: number,
 	anisotropy: number,
-	eta: number | null,
+	eta: LobeFresnel,
 ): Generator<void, void, void> {
 	for (const { ri, aj } of latticeNodes(roughness, anisotropy))
 		yield* cachedSteps(latticeKey(ri, aj, eta), () => latticeSteps(ri, aj, eta));
@@ -348,6 +403,7 @@ export function* prepareSheenAlbedoSteps(sheenRoughness: number): Generator<void
 /** Drop every lazily built table (tests measure cold build cost with this). */
 export function clearCraftAlbedoTables(): void {
 	cache.clear();
+	blends.clear();
 }
 
 export function craftAlbedoTableCount(): number {

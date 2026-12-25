@@ -20,6 +20,7 @@ import {
 } from '../g4/navigation-display';
 import type { CausticOutcome } from '../g4/caustic-producer';
 import type { DisplayRequest } from './display';
+import type { PointHelp } from './point-blocks';
 
 /** A resolved resident caustic generation for the WS2 navigation term. */
 export type CausticNavigationGeneration = {
@@ -159,7 +160,11 @@ export function ordinaryBaselineResult(result: DiffusePublication): DiffuseResul
 	};
 }
 
-export function createDiffuseHost(scene: OpticalScene) {
+export function createDiffuseHost(
+	scene: OpticalScene,
+	/** Get helpers ready for the display rays of an update. */
+	help?: () => PointHelp,
+) {
 	let engine: DiffuseEngine | null = null;
 	let optionsKey = '';
 	let pending: OccurrenceBoundsChange[] = [];
@@ -173,7 +178,9 @@ export function createDiffuseHost(scene: OpticalScene) {
 	let solved: {
 		epoch: Epoch;
 		sources: string;
+		/** As the caller gave it; `surfaces` is the part that the scene reads. */
 		reflectance: string;
+		surfaces: string;
 		quality: DiffuseResult['quality'];
 		labels: readonly string[];
 	} | null = null;
@@ -296,6 +303,7 @@ export function createDiffuseHost(scene: OpticalScene) {
 				settled: new Promise<void>((resolve) => (settle = resolve)),
 			};
 			running = token;
+			let helping: PointHelp | null = null;
 			try {
 				if (previousRun) await previousRun.settled;
 				if (token.stopped || !scene.current(epoch))
@@ -307,20 +315,25 @@ export function createDiffuseHost(scene: OpticalScene) {
 				// Stage 6a · a coupled caustic solve on the very retained solve it reads
 				// leaves the engine's `#state` and `#ordinary` untouched until commit;
 				// keep `solved` intact so `closure()` continues returning `B_ordinary / π`
-				// without aborting in-flight G3 tiles.
+				// without aborting in-flight G3 tiles. The same holds for one more display of it.
 				const previous = solved;
-				const reflectanceKey = JSON.stringify(job.reflectance);
+				// A view may list materials that no surface of the accepted scene shows.
+				const shown = new Set<string | undefined>();
+				for (const occurrence of scene.occurrences.values())
+					for (const material of occurrence.materials) shown.add(material?.drawableId);
+				const surfaces = JSON.stringify(
+					job.reflectance.filter(([drawable]) => shown.has(drawable)),
+				);
 				const key = JSON.stringify(job.options);
-				const restorable =
-					job.caustic !== undefined &&
+				const same =
 					previous !== null &&
 					pending.length === 0 &&
 					sameEpoch(previous.epoch, epoch) &&
 					previous.sources === job.sources.key &&
-					previous.reflectance === reflectanceKey &&
+					previous.surfaces === surfaces &&
 					key === optionsKey;
-				token.restorable = restorable;
-				if (!restorable) solved = null;
+				token.restorable = same;
+				if (!same) solved = null;
 				if (!engine || key !== optionsKey) {
 					engine = new DiffuseEngine(job.options);
 					optionsKey = key;
@@ -337,7 +350,11 @@ export function createDiffuseHost(scene: OpticalScene) {
 						const entry = material?.drawableId ? byDrawable.get(material.drawableId) : undefined;
 						if (material && entry) reflectance.set(material.id, entry);
 					}
+				helping = job.display ? (help?.() ?? null) : null;
 				const result = await activeEngine.update(scene, {
+					...(helping ? { help: helping } : {}),
+					// Patch arrays are only at hand in a solve.
+					...(same && (job.caustic || !job.patches) ? { same } : {}),
 					reflectance,
 					sources: job.sources,
 					receivers: job.receivers,
@@ -351,7 +368,7 @@ export function createDiffuseHost(scene: OpticalScene) {
 				if (result === 'cancelled') {
 					if (
 						running === token &&
-						restorable &&
+						same &&
 						scene.current(epoch) &&
 						engine === activeEngine &&
 						activeEngine.closure()
@@ -389,7 +406,8 @@ export function createDiffuseHost(scene: OpticalScene) {
 				solved = {
 					epoch,
 					sources: job.sources.key,
-					reflectance: reflectanceKey,
+					reflectance: JSON.stringify(job.reflectance),
+					surfaces,
 					quality: result.quality,
 					labels: result.labels,
 				};
@@ -399,6 +417,7 @@ export function createDiffuseHost(scene: OpticalScene) {
 					result: { ...result, patches: job.patches ? result.patches : null },
 				};
 			} finally {
+				helping?.end();
 				if (running === token) running = null;
 				settle();
 			}

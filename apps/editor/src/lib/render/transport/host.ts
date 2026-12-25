@@ -1,51 +1,33 @@
-/**
- * G3 · the settled view tile, hosted in the World's optical worker beside V1
- * and D1 (one optical world, one install, one epoch).
- *
- * A job names one camera view of the accepted epoch. Each tile pixel's
- * centre primary ray decides **ownership**: G3 owns the pixel when that ray's
- * first V1 surface is an admitted dielectric solid, a thin pane, or an opaque
- * surface of the sharp specular class (`surface.ts`). Every sample of an owned
- * pixel computes the pixel's complete radiance (its edges included); every
- * other pixel stays with the raster plus D1's settled display, so each
- * contribution has exactly one producer. A centre ray V1 cannot resolve is
- * not owned (the raster keeps it) and is counted.
- *
- * Passes publish cumulatively (`passes`, samples per pixel) with fresh
- * buffers. A new install, a cancel, or a superseding job stops the run at the
- * next chunk; nothing published by a stopped run is ever reused.
- */
+import { yieldCooperative } from '../optics/yield';
+import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
+import { flatSheets } from '../optics/flat-sheet';
 import type { OpticalScene } from '../optics/scene';
-import { queryOpticalScene } from '../optics/query';
+import { shareBlocks } from '../optics/shared-blocks';
 import type { Epoch, SurfaceShading } from '../optics/types';
 import type { DiffuseSources, Rgb } from '../diffuse/types';
 import type { DiffuseClosure } from '../diffuse/engine';
-import type { Vec3 } from '../atmosphere/types';
-import { createLightSet } from './lights';
-import {
-	mediumStackAt,
-	newStats,
-	tracePathSample,
-	type TraceContext,
-	type TraceStats,
-} from './path';
-import { hashKey, sampler } from './random';
-import { specularOwned } from './surface';
-import { traceEyePathSample } from '../g4/eye-transport';
+import { joinOwnership, OWNERSHIP_ROWS, ownershipSteps, type OwnershipBlock } from './ownership';
+import { mediumStackAt, type TraceStats } from './path';
+import type { GpuTile, GpuView } from '../gpu-view/tile-gpu';
+import { createTileSums, createTileTracer, G4_FLAG } from './tile-block';
+import type { TileHelpers } from './tile-helpers';
+import { CHUNK_BUDGET_MS, tracePass } from './tile-schedule';
+import { traceContextOf } from './tile-context';
+import { unevenPixels } from './uneven-pixels';
+import { primaryRay, type TraceView } from './view-rays';
+import { hashKey } from './random';
+import { openCausticPatches, solveCaustic, type SolvedCaustic } from '../g4/caustic-closure';
 import {
 	ADDITIVE_TOLERANCE,
-	OWNERSHIP_PROBES,
-	composeCausticSample,
 	filterFractionalComposition,
-	resolvePixelOwnership,
 	tileReplacesRasterSuffix,
 	type CompositionFilterSample,
-	type OwnershipProbeResult,
 } from '../g4/composition-policy';
 import {
 	CAUSTIC_TRACE_CONTRACT,
 	CAUSTIC_TRACE_REFERENCE_CONTRACT,
 	buildCausticTraceRuntime,
+	eyeSourceOf,
 	type CausticTraceInput,
 	type CausticTraceReferenceResolver,
 	type CausticTraceServerInput,
@@ -54,26 +36,13 @@ import {
 /** The longest tile edge G3 traces; larger views are upsampled (labelled). */
 export const TILE_MAX_EDGE = 480;
 export const DEFAULT_PASSES = [1, 4, 16, 64] as const;
-/** Paths between cancellation checks. */
-const MIN_CHUNK_PATHS = 32;
-const MAX_CHUNK_PATHS = 256;
-const CHUNK_BUDGET_MS = 4;
-/** Pixels whose ownership is settled between two looks at the clock. */
-const OWNERSHIP_SLICE_PIXELS = 8;
-/** The sampler stream of a pixel's wavelength rotation (no sample index reaches it). */
-const WAVELENGTH_STREAM = 0x7fffffff;
-
-export type TraceView = {
-	/** Identity of the camera pose, projection and size this tile is for. */
-	key: string;
-	width: number;
-	height: number;
-	/** Column-major `camera.projectionMatrixInverse`. */
-	inverseProjection: readonly number[];
-	/** Column-major `camera.matrixWorld`. */
-	world: readonly number[];
-};
-
+/**
+ * Beyond `whole` samples a pixel, only this share of the pixels gets more. In the gallery that
+ * leaves 0.054 of relative error where 64 samples everywhere leave 0.050, for 26 a pixel.
+ */
+export const DEFAULT_REFINEMENT = { whole: 16, share: 0.2 } as const;
+/** A tile with fewer paths is done before a helper would be ready. */
+const HELPED_PATHS = 2 ** 16;
 export type TraceJob = {
 	view: TraceView;
 	sources: DiffuseSources;
@@ -81,12 +50,16 @@ export type TraceJob = {
 	shading: [string, SurfaceShading][];
 	/** Cumulative samples per pixel after each published pass. */
 	passes?: readonly number[];
+	/** Passes beyond `whole` go to this share of the pixels. By default only without `passes`. */
+	refinement?: { readonly whole: number; readonly share: number };
+	/** Another job for this view follows, so no pass of this one is the final picture. */
+	interim?: boolean;
 	/** Close diffuse continuations on D1's retained solve when it matches. */
 	closure?: boolean;
-	/** Scene radius for source selection (metres). */
-	radius?: number;
 	/** Opt-in Stage 3c/6b caustic publication: inline payload or resident generation reference. */
 	caustic?: CausticTraceServerInput;
+	/** Leaves the GPU out, to compare the two. */
+	tracer?: 'cpu';
 };
 
 export type TraceStatsOut = Omit<TraceStats, 'labels'> & { labels: string[] };
@@ -138,9 +111,14 @@ export type TracePass = {
 	view: string;
 	width: number;
 	height: number;
+	/** Samples of the pixels with the most. */
 	spp: number;
+	/** Samples taken so far, over all pixels. */
+	samples: number;
 	/** Linear RGB radiance and ownership (alpha 1 owned, 0 raster) per pixel. */
 	radiance: Float32Array;
+	/** Colour and normal of what each pixel sees (`guide-images.ts`), for display only. */
+	guides: Float32Array;
 	/** Owned pixel count. */
 	owned: number;
 	/** Centre rays V1 could not resolve (left to the raster). */
@@ -159,29 +137,7 @@ export type TraceOutcome =
 	| { status: 'pass'; epoch: Epoch; pass: TracePass }
 	| { status: 'cancelled' | 'superseded' | 'refused'; epoch: Epoch; reason: string };
 
-import { yieldCooperative } from '../optics/yield';
-
 const yieldTask = yieldCooperative;
-
-function transformPoint(m: readonly number[], x: number, y: number, z: number): Vec3 {
-	const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
-	return [
-		(m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / w,
-		(m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w,
-		(m[2]! * x + m[6]! * y + m[10]! * z + m[14]!) / w,
-	];
-}
-
-/** The primary ray through normalized device coordinates (perspective views). */
-export function primaryRay(view: TraceView, ndcX: number, ndcY: number) {
-	// Two depths inside both [0, 1] and [−1, 1] clip conventions.
-	const a = transformPoint(view.world, ...transformPoint(view.inverseProjection, ndcX, ndcY, 0.25));
-	const b = transformPoint(view.world, ...transformPoint(view.inverseProjection, ndcX, ndcY, 0.75));
-	const origin: Vec3 = [view.world[12]!, view.world[13]!, view.world[14]!];
-	const d: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-	const l = Math.hypot(d[0], d[1], d[2]);
-	return { origin, direction: [d[0] / l, d[1] / l, d[2] / l] as Vec3 };
-}
 
 /** Whether the view is a perspective projection (the only one G3 traces). */
 export function perspective(view: TraceView): boolean {
@@ -194,142 +150,42 @@ export type TraceClosureSource = (
 	sources: string,
 ) => { closure: DiffuseClosure; reflectance: string } | null;
 
-type PixelProbeHit = {
-	readonly result: OwnershipProbeResult;
-	readonly surfaceId: string | null;
-	readonly distance: number;
-	readonly opaqueNonG4: boolean;
-};
-
-type BoundaryPixelMeta = {
-	readonly centerSurfaceId: string | undefined;
-	readonly probes: readonly PixelProbeHit[];
-	readonly minOwnedDistance: number;
-};
-
-async function findOwnedPixels(
-	scene: OpticalScene,
-	view: TraceView,
-	width: number,
-	height: number,
-	capped: boolean,
-	shading: ReadonlyMap<string, SurfaceShading>,
-	g4Runtime: ReturnType<typeof buildCausticTraceRuntime> | null,
-	labels: Set<string>,
-	stopped: () => boolean,
-): Promise<{
-	owned: number[];
-	unresolved: number;
-	boundaries: Map<number, BoundaryPixelMeta>;
-} | null> {
-	const owned: number[] = [];
-	const boundaries = new Map<number, BoundaryPixelMeta>();
-	let unresolved = 0;
-	let deferredPartial = 0;
-	let sliceStarted = performance.now();
-	const mode = capped ? ('capped-5x5' as const) : ('native-2x2' as const);
-	const probes = OWNERSHIP_PROBES[mode];
-	for (let y = 0; y < height; y++) {
-		for (let x = 0; x < width; x++) {
-			// One row of a scene with caustic light can cost several slices.
-			if (x % OWNERSHIP_SLICE_PIXELS === 0 && performance.now() - sliceStarted >= 4) {
-				await yieldTask();
-				if (stopped()) return null;
-				sliceStarted = performance.now();
-			}
-			const results: OwnershipProbeResult[] = [];
-			const hits: PixelProbeHit[] = [];
-			let ownedHits = 0;
-			let minOwnedDistance = Number.POSITIVE_INFINITY;
-			for (const [ox, oy] of probes) {
-				const { origin, direction } = primaryRay(
-					view,
-					((x + ox) / width) * 2 - 1,
-					1 - ((y + oy) / height) * 2,
-				);
-				const r = queryOpticalScene(scene, {
-					kind: 'nearest',
-					ray: { origin, direction, mip: 0 },
-				});
-				if (r.status === 'uncertain') {
-					if (r.reason.startsWith('solid-')) labels.add(r.reason);
-					results.push('unresolved');
-					hits.push({
-						result: 'unresolved',
-						surfaceId: null,
-						distance: Number.POSITIVE_INFINITY,
-						opaqueNonG4: false,
-					});
-					break;
-				}
-				if (r.status !== 'hit') {
-					results.push('raster');
-					hits.push({
-						result: 'raster',
-						surfaceId: null,
-						distance: Number.POSITIVE_INFINITY,
-						opaqueNonG4: false,
-					});
-					continue;
-				}
-				const face = r.hit.mediumInterface;
-				const sh = shading.get(r.hit.materialId);
-				const g4Receiver =
-					g4Runtime !== null &&
-					(g4Runtime.provider.query(r.hit).ok || g4Runtime.uPointResolver?.resolve(r.hit) != null);
-				const isOwned = face.kind !== 'opaque' || (sh && specularOwned(sh)) || g4Receiver;
-				const surfaceId = `${r.hit.instancePath}|${r.hit.materialId}`;
-				results.push(isOwned ? 'owned' : 'raster');
-				if (isOwned) {
-					ownedHits++;
-					minOwnedDistance = Math.min(minOwnedDistance, r.hit.distance);
-				}
-				hits.push({
-					result: isOwned ? 'owned' : 'raster',
-					surfaceId,
-					distance: r.hit.distance,
-					opaqueNonG4: !isOwned && face.kind === 'opaque',
-				});
-			}
-			const decision = resolvePixelOwnership(mode, results);
-			for (const label of decision.labels) labels.add(label);
-			if (decision.unresolved) unresolved++;
-			else if (decision.owned) {
-				const pixel = y * width + x;
-				owned.push(pixel);
-				if (g4Runtime !== null && ownedHits > 0 && ownedHits < hits.length) {
-					let centerSurfaceId: string | undefined;
-					if (capped) {
-						centerSurfaceId = hits[0]?.surfaceId ?? undefined;
-					} else {
-						const centerRay = primaryRay(
-							view,
-							((x + 0.5) / width) * 2 - 1,
-							1 - ((y + 0.5) / height) * 2,
-						);
-						const centerHit = queryOpticalScene(scene, {
-							kind: 'nearest',
-							ray: { origin: centerRay.origin, direction: centerRay.direction, mip: 0 },
-						});
-						if (centerHit.status === 'hit') {
-							centerSurfaceId = `${centerHit.hit.instancePath}|${centerHit.hit.materialId}`;
-						}
-					}
-					boundaries.set(pixel, { centerSurfaceId, probes: hits, minOwnedDistance });
-				}
-			} else if (decision.deferredPartial) deferredPartial++;
-		}
-	}
-	if (deferredPartial > 0) labels.add('mixed-resolution-conservative-ownership');
-	return { owned, unresolved, boundaries };
-}
-
 export function createTraceHost(
 	scene: OpticalScene,
 	closureSource: TraceClosureSource,
-	options: { readonly resolveCausticReference?: CausticTraceReferenceResolver } = {},
+	options: {
+		readonly resolveCausticReference?: CausticTraceReferenceResolver;
+		/** Workers that share the tracing. */
+		readonly helpers?: TileHelpers;
+		/** Traces the tile instead, where it can. */
+		readonly gpu?: GpuView;
+	} = {},
 ) {
 	let running: { id: number; stopped: boolean } | null = null;
+	/** Where bounces aim, kept for as long as D1 holds the solution it was made from. */
+	let aims: {
+		readonly solution: object;
+		readonly key: string;
+		readonly targets: GuideTargets;
+		readonly ordinary: BroadGuide;
+		caustic: { readonly of: object; readonly solved: SolvedCaustic } | null;
+	} | null = null;
+	const aimsFor = (closure: DiffuseClosure | null, epoch: Epoch, sources: string) => {
+		const { solution, targets } = closure ?? {};
+		const key = JSON.stringify([epoch, sources]);
+		if (!solution || !targets) aims = null;
+		else if (aims?.solution !== solution || aims.key !== key) {
+			const places = targets();
+			aims = {
+				solution,
+				key,
+				targets: places,
+				ordinary: createBroadGuide(places, scene, [...flatSheets(scene)]),
+				caustic: null,
+			};
+		}
+		return aims;
+	};
 	return {
 		interrupt() {
 			if (running) running.stopped = true;
@@ -360,6 +216,8 @@ export function createTraceHost(
 				g4ReferenceReleased() ||
 				(closureHeld && closureSource(epoch, job.sources.key) === null);
 			const started = performance.now();
+			let helping = null as ReturnType<TileHelpers['beginView']> | null;
+			let gpuTile: GpuTile | null = null;
 			try {
 				const { view } = job;
 				if (!perspective(view))
@@ -382,31 +240,11 @@ export function createTraceHost(
 						closureHeld = true;
 					} else labels.add(held ? 'closure-reflectance-mismatch' : 'closure-unavailable');
 				}
+				const aim = aimsFor(closure, epoch, job.sources.key);
 				if (!closure) labels.add('traced-indirect');
 				else labels.add('closure-diffuse-only');
 
-				const stats = newStats();
-				const radius = job.radius ?? sceneRadius(scene);
-				const lights = createLightSet(job.sources, radius);
-				const ctx: TraceContext = {
-					scene,
-					lights,
-					shading,
-					closure,
-					fog: job.sources.fog ?? [],
-					weather: job.sources.sky?.field.weather,
-					medium: job.sources.fog?.length
-						? {
-								scene,
-								volumes: job.sources.fog,
-								lights: job.sources.lights,
-								weather: job.sources.sky?.field.weather,
-								diffuse: (job.sources.skyIrradiance ?? [0, 0, 0]).map((e) => e / Math.PI) as Rgb,
-								work: { uncertain: 0 },
-							}
-						: null,
-					stats,
-				};
+				const ctx = traceContextOf(scene, job.sources, shading, closure, aim?.ordinary ?? null);
 				if (ctx.medium) labels.add('fog-isotropic-sky-inscatter');
 				const stack = mediumStackAt(ctx, primaryRay(view, 0, 0).origin);
 				if (stack === 'uncertain')
@@ -445,158 +283,214 @@ export function createTraceHost(
 						labels.add('g4-provider-unavailable');
 					}
 				}
-				const eyeSeed = g4Enabled ? hashKey(`${view.key}#g4-eye`) : 0;
-
 				// Ownership: 2×2 at native resolution; conservative 5/5 interior-only
 				// when capped below viewport resolution so thin foreground occluders and
 				// partial silhouettes stay crisp in the native raster.
-				const probe = await findOwnedPixels(
-					scene,
-					view,
-					width,
-					height,
-					scale < 1,
-					shading,
-					g4Runtime,
-					labels,
-					stopped,
-				);
-				if (!probe) return stop(epoch, scene);
-				const { owned, unresolved, boundaries } = probe;
-
 				const passes = (job.passes ?? DEFAULT_PASSES).filter((n) => n > 0);
 				const final = passes[passes.length - 1] ?? 0;
-				const sum = new Float64Array(width * height * 3);
-				const validCount = new Uint32Array(width * height);
-				const invalidCount = new Uint32Array(width * height);
-				const g4Sum = g4Enabled ? new Float64Array(width * height * 9) : null;
-				const g4Flags = g4Enabled ? new Uint8Array(width * height) : null;
-				const g4Unqualified = g4Enabled ? new Uint8Array(width * height) : null;
-				const g4Labels = new Set<string>();
-				let g4MaxSampleAdditiveError = 0;
-				const G4_PROVISIONAL = 1;
-				const G4_REFUSED = 2;
-				const G4_DISPERSIVE = 4;
-				const G4_G3_ONLY = 8;
-				const G4_NO_G4 = 16;
-				const G4_NO_D1 = 32;
-				const G4_CLOSURE_MISS = 64;
-				const seed = hashKey(view.key);
+				const eyeSource =
+					g4Runtime && eyeSourceOf(g4Runtime, scene, job.caustic?.uExpectedIdentity ?? null);
+				const place = { view, width, height, capped: scale < 1 };
+				const openHelping = () => {
+					if (options.helpers && width * height * final >= HELPED_PATHS)
+						helping ??= options.helpers.beginView(
+							{ scene, closure, caustic: g4Runtime, solved: null },
+							{
+								...place,
+								sources: job.sources,
+								shading: job.shading,
+								closed: closure !== null,
+								caustic: {
+									read: eyeSource !== null,
+									uExpectedIdentity: job.caustic?.uExpectedIdentity ?? null,
+								},
+							},
+						);
+					return helping;
+				};
+				const viewers = () => openHelping()?.viewers() ?? [];
+				const gpu = job.tracer === 'cpu' ? undefined : options.gpu;
+				// They take a while to get ready, and without a GPU they are needed from the start.
+				if (!gpu) openHelping();
+				let sliceStarted = performance.now();
+				const due = () => performance.now() - sliceStarted >= CHUNK_BUDGET_MS;
+				const pause = async () => {
+					await yieldTask();
+					sliceStarted = performance.now();
+					return !stopped();
+				};
+				if (aim && g4Runtime && eyeSource && aim.caustic?.of !== g4Runtime.provider) {
+					const { targets } = aim;
+					const patches = openCausticPatches(ctx, eyeSource, targets, g4Runtime.daylight?.means);
+					const identity = job.caustic?.uExpectedIdentity ?? null;
+					const caustic = { runtime: g4Runtime, identity, solved: null };
+					const byGpu = gpu
+						? await gpu.solve(
+								{ ctx, sources: job.sources, caustic, targets, patches },
+								{ due, pause },
+								stopped,
+							)
+						: null;
+					if (stopped()) return stop(epoch, scene);
+					const solved =
+						byGpu ??
+						(await solveCaustic({ patches, targets, scene, helpers: viewers, due, pause }));
+					if (!solved) return stop(epoch, scene);
+					aim.caustic = { of: g4Runtime.provider, solved };
+				}
+				const solvedCaustic = g4Runtime ? (aim?.caustic?.solved ?? null) : null;
+
+				const refinement = job.refinement ?? (job.passes ? null : DEFAULT_REFINEMENT);
+				let samples = 0;
+				const sums = createTileSums(width, height, g4Enabled, shading);
+				const {
+					sum,
+					valid: validCount,
+					invalid: invalidCount,
+					stats,
+					bounce,
+					guides,
+					caustic: g4,
+				} = sums;
+				const tile = { view, width, height, samples: final, seed: hashKey(view.key) };
+				const g4Tile = job.caustic && {
+					seed: hashKey(`${view.key}#g4-eye`),
+					refused: g4Refused,
+					allowProvisional: job.caustic.allowProvisional === true,
+					spectralFirst: job.caustic.spectralFirst === true,
+				};
+				const whole = !g4Tile || (g4Runtime && eyeSource && solvedCaustic && !g4Refused);
+				if (gpu && whole)
+					gpuTile = await gpu.begin(
+						{
+							ctx,
+							sources: job.sources,
+							caustic:
+								g4Runtime && solvedCaustic
+									? {
+											runtime: g4Runtime,
+											identity: job.caustic?.uExpectedIdentity ?? null,
+											solved: solvedCaustic,
+										}
+									: null,
+						},
+						{ ...tile, eyeSeed: g4Tile?.seed ?? 0, stack },
+						{ due, pause },
+					);
+				if (stopped()) return stop(epoch, scene);
+				if (gpu && !gpuTile)
+					labels.add(`gpu-view-refused:${whole ? gpu.status().refused : 'no-caustic-light'}`);
+				const rowBlocks: OwnershipBlock[] = [];
+				const rows = (k: number) =>
+					[k * OWNERSHIP_ROWS, Math.min(height, (k + 1) * OWNERSHIP_ROWS)] as const;
+				const probed = await gpuTile?.own({ shading, capped: place.capped, stopped });
+				if (stopped()) return stop(epoch, scene);
+				if (probed) rowBlocks.push(probed);
+				const settled = probed
+					? true
+					: await shareBlocks<OwnershipBlock>({
+							count: Math.ceil(height / OWNERSHIP_ROWS),
+							steps: (k) => ownershipSteps(scene, place, shading, g4Runtime, ...rows(k)),
+							helpers: () =>
+								viewers().map((helper) => ({
+									get room() {
+										return helper.room;
+									},
+									ask: (k) => helper.own(...rows(k)),
+								})),
+							due,
+							pause,
+							finish(k, block) {
+								rowBlocks[k] = block;
+							},
+						});
+				if (!settled) return stop(epoch, scene);
+				const { owned, unresolved, boundaries, g4Only, ...others } = joinOwnership(rowBlocks);
+				for (const label of others.labels) labels.add(label);
+				let sampled = owned;
+				const tracer = createTileTracer({
+					ctx,
+					...tile,
+					stack,
+					caustic: g4Tile
+						? { ...g4Tile, only: g4Only, source: eyeSource, solved: solvedCaustic }
+						: null,
+				});
+				const openHelpers = () =>
+					openHelping()?.open(solvedCaustic, {
+						...tile,
+						sources: job.sources,
+						shading: job.shading,
+						closed: closure !== null,
+						caustic: g4Tile
+							? {
+									...g4Tile,
+									only: g4Only,
+									read: eyeSource !== null,
+									solved: solvedCaustic !== null,
+									uExpectedIdentity: job.caustic?.uExpectedIdentity ?? null,
+								}
+							: null,
+					});
+				if (!gpuTile) openHelpers();
 				let done = 0;
-				let chunkPaths = 0;
-				let chunkStarted = performance.now();
-				let last: TraceOutcome | null = null;
+				let last: Extract<TraceOutcome, { status: 'pass' }> | null = null;
 				for (const target of passes) {
 					if (g4ReferenceReleased()) return stop(epoch, scene);
-					for (let s = done; s < target; s++)
-						for (const pixel of owned) {
-							if (
-								chunkPaths >= MIN_CHUNK_PATHS &&
-								(chunkPaths >= MAX_CHUNK_PATHS ||
-									performance.now() - chunkStarted >= CHUNK_BUDGET_MS)
-							) {
-								await yieldTask();
-								if (stopped()) return stop(epoch, scene);
-								chunkPaths = 0;
-								chunkStarted = performance.now();
-							}
-							chunkPaths += 1;
-							const rng = sampler(seed, pixel, s);
-							const px = pixel % width;
-							const py = Math.floor(pixel / width);
-							const { origin, direction } = primaryRay(
-								view,
-								((px + rng.next()) / width) * 2 - 1,
-								1 - ((py + rng.next()) / height) * 2,
-							);
-							// The pixel's own rotation of its wavelength sequence.
-							const rotation = sampler(seed, pixel, WAVELENGTH_STREAM).next();
-							const sample = tracePathSample(
-								ctx,
-								{ origin, direction, stack, stratum: s, rotation },
-								rng,
-							);
-							if (!sample.qualified) {
-								invalidCount[pixel]! += 1;
-								continue;
-							}
-							if (g4Enabled && g4Sum && g4Flags && g4Unqualified && job.caustic) {
-								let eyeSample = null;
-								if (g4Runtime) {
-									const eyeRng = sampler(eyeSeed, pixel, s);
-									const eyeRotation = sampler(eyeSeed, pixel, WAVELENGTH_STREAM).next();
-									eyeSample = traceEyePathSample({
-										ctx,
-										origin,
-										direction,
-										sampler: eyeRng,
-										pixelOwner: `${view.key}:${pixel}`,
-										pathTag: `g4:${pixel}`,
-										stratum: s,
-										rotation: eyeRotation,
-										stack,
-										qProvider: g4Runtime.provider,
-										...(g4Runtime.uStore ? { uStore: g4Runtime.uStore } : {}),
-										...(g4Runtime.uPointResolver
-											? { uPointResolver: g4Runtime.uPointResolver.resolve }
-											: {}),
-										...(job.caustic.uExpectedIdentity
-											? { uExpectedIdentity: job.caustic.uExpectedIdentity }
-											: {}),
-									});
-								}
-								const composed = composeCausticSample({
-									ordinary: sample.radiance,
-									ordinaryQualified: sample.qualified,
-									eye: eyeSample,
-									d1: closure ? 'available' : 'missing',
-									closureMiss: closure === null,
-									refusedPath: g4Refused,
-									diagnosticOptIn: job.caustic.allowProvisional === true,
-									spectralFirst: job.caustic.spectralFirst === true,
-								});
-								g4MaxSampleAdditiveError = Math.max(
-									g4MaxSampleAdditiveError,
-									composed.additive.maxError,
-								);
-								const base = pixel * 9;
-								const o = composed.channels.ordinary;
-								const rq = composed.channels.retainedQ;
-								const eu = composed.channels.explicitU;
-								g4Sum[base] += o[0];
-								g4Sum[base + 1] += o[1];
-								g4Sum[base + 2] += o[2];
-								g4Sum[base + 3] += rq[0];
-								g4Sum[base + 4] += rq[1];
-								g4Sum[base + 5] += rq[2];
-								g4Sum[base + 6] += eu[0];
-								g4Sum[base + 7] += eu[1];
-								g4Sum[base + 8] += eu[2];
-								let flags = 0;
-								if (composed.coverage.provisionalQDiagnostic) flags |= G4_PROVISIONAL;
-								if (composed.coverage.refusedPath) flags |= G4_REFUSED;
-								if (composed.coverage.dispersiveRgbBoundary) flags |= G4_DISPERSIVE;
-								if (composed.coverage.g3OnlyFallback) flags |= G4_G3_ONLY;
-								if (composed.coverage.noG4) flags |= G4_NO_G4;
-								if (composed.coverage.noD1) flags |= G4_NO_D1;
-								if (composed.coverage.closureMiss) flags |= G4_CLOSURE_MISS;
-								g4Flags[pixel] |= flags;
-								if (!composed.qualified) g4Unqualified[pixel] = 1;
-								for (const label of composed.coverage.labels) g4Labels.add(label);
-							}
-							const v = sample.radiance;
-							sum[pixel * 3] += v[0];
-							sum[pixel * 3 + 1] += v[1];
-							sum[pixel * 3 + 2] += v[2];
-							validCount[pixel]! += 1;
+					if (refinement && last && done >= refinement.whole && sampled === owned) {
+						await yieldTask();
+						if (stopped()) return stop(epoch, scene);
+						sampled = unevenPixels(last.pass.radiance, width, height, owned, refinement.share);
+						await yieldTask();
+					}
+					samples += sampled.length * (target - done);
+					for (let from = done, run = 0; from < target; from += run) {
+						run = gpuTile ? gpu!.run : target - from;
+						const range = { from, to: Math.min(target, from + run), stopped, add: sums.add };
+						const pixels = gpuTile
+							? await gpuTile.trace({ ...range, only: g4Only, pixels: sampled })
+							: sampled;
+						if (!pixels) return stop(epoch, scene);
+						if (gpuTile && !gpuTile.live()) {
+							// It lost its world or its device: the rest is for the CPU and its helpers.
+							gpuTile.end();
+							gpuTile = null;
+							labels.add('gpu-view-lost');
+							openHelpers();
 						}
+						const helpers = () => (gpuTile ? [] : (helping?.tracers() ?? []));
+						if (pixels.length && !(await tracePass({ ...range, pixels, tracer, helpers })))
+							return stop(epoch, scene);
+					}
+					let chunkStarted = performance.now();
 					done = target;
+					const corrections: (Float64Array | Float32Array)[] = [];
+					for (const filter of g4 ? [bounce, g4.bounce] : [bounce]) {
+						const averaged = await gpuTile?.average(filter);
+						if (stopped()) return stop(epoch, scene);
+						if (averaged) {
+							corrections.push(averaged);
+							continue;
+						}
+						const steps = filter.correctionSteps();
+						for (let step = steps.next(); ; step = steps.next()) {
+							if (step.done) {
+								corrections.push(step.value);
+								break;
+							}
+							if (performance.now() - chunkStarted < CHUNK_BUDGET_MS) continue;
+							await yieldTask();
+							if (stopped()) return stop(epoch, scene);
+							chunkStarted = performance.now();
+						}
+					}
+					const [ordinaryCorrection, bounceCorrection] = corrections;
 					const radiance = new Float32Array(width * height * 4);
 					let validOwned = 0;
 					let withheldPixels = 0;
 					let g4Pass: TracePassG4 | undefined;
 					let g4Channels: TracePassG4['channels'] | null = null;
-					if (g4Enabled && g4Sum && g4Flags && g4Unqualified && job.caustic) {
+					if (g4) {
 						g4Channels = {
 							ordinary: new Float64Array(width * height * 3),
 							retainedQ: new Float64Array(width * height * 3),
@@ -604,8 +498,8 @@ export function createTraceHost(
 							combined: new Float64Array(width * height * 3),
 						};
 					}
-					let maxAdditiveError = g4MaxSampleAdditiveError;
-					let additiveOk = g4MaxSampleAdditiveError <= ADDITIVE_TOLERANCE;
+					let maxAdditiveError = g4?.maxAdditiveError ?? 0;
+					let additiveOk = maxAdditiveError <= ADDITIVE_TOLERANCE;
 					let g4Owned = 0;
 					let g4QualifiedPixels = 0;
 					let g4ProvisionalPixels = 0;
@@ -636,36 +530,31 @@ export function createTraceHost(
 						dispersiveRgbBoundary: false,
 						qualified: false,
 					};
-					for (const pixel of owned) {
+					for (const [i, pixel] of owned.entries()) {
+						if (i % 4096 === 0 && performance.now() - chunkStarted >= CHUNK_BUDGET_MS) {
+							await yieldTask();
+							if (stopped()) return stop(epoch, scene);
+							chunkStarted = performance.now();
+						}
 						const count = validCount[pixel]!;
 						if (count === 0 || invalidCount[pixel]! > 0) {
 							withheldPixels++;
 							continue;
 						}
 						const ordinaryAvg = [
-							sum[pixel * 3]! / count,
-							sum[pixel * 3 + 1]! / count,
-							sum[pixel * 3 + 2]! / count,
+							(sum[pixel * 3]! + ordinaryCorrection![pixel * 3]!) / count,
+							(sum[pixel * 3 + 1]! + ordinaryCorrection![pixel * 3 + 1]!) / count,
+							(sum[pixel * 3 + 2]! + ordinaryCorrection![pixel * 3 + 2]!) / count,
 						] as const;
 						let combinedAvg: readonly [number, number, number] = ordinaryAvg;
 						let pixelAlpha = 1;
-						if (g4Channels && g4Sum && g4Flags && g4Unqualified && job.caustic) {
+						if (g4Channels && g4) {
 							const base = pixel * 9;
-							let o: Rgb = [
-								g4Sum[base]! / count,
-								g4Sum[base + 1]! / count,
-								g4Sum[base + 2]! / count,
-							];
-							let rq: Rgb = [
-								g4Sum[base + 3]! / count,
-								g4Sum[base + 4]! / count,
-								g4Sum[base + 5]! / count,
-							];
-							let eu: Rgb = [
-								g4Sum[base + 6]! / count,
-								g4Sum[base + 7]! / count,
-								g4Sum[base + 8]! / count,
-							];
+							let o: Rgb = [ordinaryAvg[0], ordinaryAvg[1], ordinaryAvg[2]];
+							const averaged = (c: number) =>
+								(g4.sum[base + 3 + c]! + (bounceCorrection?.[pixel * 6 + c] ?? 0)) / count;
+							let rq: Rgb = [averaged(0), averaged(1), averaged(2)];
+							let eu: Rgb = [averaged(3), averaged(4), averaged(5)];
 							// Each sample proved its own sum; averaging the total separately would only
 							// add rounding, which a mirrored sun lifts above the additive tolerance.
 							let cb: Rgb = [o[0] + rq[0] + eu[0], o[1] + rq[1] + eu[1], o[2] + rq[2] + eu[2]];
@@ -729,7 +618,7 @@ export function createTraceHost(
 								g4ZeroCoverageExcluded += filtered.excluded.zeroCoverage;
 								for (const label of filtered.labels) {
 									g4FractionalLabels.add(label);
-									g4Labels.add(label);
+									g4.labels.add(label);
 								}
 								o = filtered.channels.ordinary;
 								rq = filtered.channels.retainedQ;
@@ -764,24 +653,24 @@ export function createTraceHost(
 								if (error > ADDITIVE_TOLERANCE) additiveOk = false;
 							}
 							g4Owned++;
-							const flags = g4Flags[pixel]!;
-							if (flags & G4_PROVISIONAL) {
+							const flags = g4.flags[pixel]!;
+							if (flags & G4_FLAG.provisional) {
 								coverage.provisionalQDiagnostic = true;
 								g4ProvisionalPixels++;
 							}
-							if (flags & G4_REFUSED) {
+							if (flags & G4_FLAG.refused) {
 								coverage.refusedPath = true;
 								g4RefusedPixels++;
 							}
-							if (flags & G4_DISPERSIVE) {
+							if (flags & G4_FLAG.dispersive) {
 								coverage.dispersiveRgbBoundary = true;
 								g4DispersivePixels++;
 							}
-							if (flags & G4_G3_ONLY) coverage.g3OnlyFallback = true;
-							if (flags & G4_NO_G4) coverage.noG4 = true;
-							if (flags & G4_NO_D1) coverage.noD1 = true;
-							if (flags & G4_CLOSURE_MISS) coverage.closureMiss = true;
-							if (g4Unqualified[pixel] === 0) g4QualifiedPixels++;
+							if (flags & G4_FLAG.g3Only) coverage.g3OnlyFallback = true;
+							if (flags & G4_FLAG.noG4) coverage.noG4 = true;
+							if (flags & G4_FLAG.noD1) coverage.noD1 = true;
+							if (flags & G4_FLAG.closureMiss) coverage.closureMiss = true;
+							if (g4.unqualified[pixel] === 0) g4QualifiedPixels++;
 						}
 						radiance[pixel * 4] = combinedAvg[0];
 						radiance[pixel * 4 + 1] = combinedAvg[1];
@@ -789,7 +678,7 @@ export function createTraceHost(
 						radiance[pixel * 4 + 3] = pixelAlpha;
 						validOwned++;
 					}
-					if (g4Enabled && g4Channels && g4Sum && g4Flags && g4Unqualified && job.caustic) {
+					if (g4Channels && g4 && job.caustic) {
 						const qualified =
 							g4Owned > 0 &&
 							g4QualifiedPixels === g4Owned &&
@@ -803,7 +692,7 @@ export function createTraceHost(
 							publicationVersion: job.caustic.publicationVersion,
 							qualified,
 							diagnostic: job.caustic.diagnostic,
-							labels: [...g4Labels].sort(),
+							labels: [...g4.labels].sort(),
 							additiveTolerance: ADDITIVE_TOLERANCE,
 							maxAdditiveError,
 							additiveOk,
@@ -841,9 +730,10 @@ export function createTraceHost(
 							g4Channels.retainedQ.byteLength +
 							g4Channels.explicitU.byteLength +
 							g4Channels.combined.byteLength +
-							(g4Sum?.byteLength ?? 0) +
-							(g4Flags?.byteLength ?? 0) +
-							(g4Unqualified?.byteLength ?? 0)
+							g4!.sum.byteLength +
+							g4!.flags.byteLength +
+							g4!.unqualified.byteLength +
+							g4!.bounce.bytes
 						: 0;
 					last = {
 						status: 'pass',
@@ -853,10 +743,12 @@ export function createTraceHost(
 							width,
 							height,
 							spp: done,
+							samples,
 							radiance,
+							guides: guides.read(validCount),
 							owned: validOwned,
 							unresolved: unresolved + withheldPixels,
-							final: target === final,
+							final: target === final && !job.interim,
 							labels: [...labels].sort(),
 							closure: closure ? 'd1' : 'traced',
 							stats: { ...stats, uncertain: { ...stats.uncertain }, labels: [...stats.labels] },
@@ -866,7 +758,11 @@ export function createTraceHost(
 								validCount.byteLength +
 								invalidCount.byteLength +
 								radiance.byteLength +
-								lights.bytes +
+								ctx.lights.bytes +
+								bounce.bytes +
+								guides.bytes +
+								(aim?.ordinary.bytes ?? 0) +
+								(solvedCaustic?.bytes ?? 0) +
 								g4Bytes,
 							...(g4Pass ? { g4: g4Pass } : {}),
 						},
@@ -878,6 +774,8 @@ export function createTraceHost(
 				}
 				return last ?? { status: 'refused', epoch, reason: 'no-passes' };
 			} finally {
+				gpuTile?.end();
+				helping?.end();
 				if (running === token) running = null;
 			}
 		},
@@ -888,16 +786,6 @@ function stop(epoch: Epoch, scene: OpticalScene): TraceOutcome {
 	return scene.current(epoch)
 		? { status: 'cancelled', epoch, reason: 'cancelled' }
 		: { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
-}
-
-function sceneRadius(scene: OpticalScene): number {
-	let r = 1;
-	for (const o of scene.occurrences.values()) {
-		const b = o.bounds;
-		if (b.isEmpty()) continue;
-		r = Math.max(r, ...b.min.toArray().map(Math.abs), ...b.max.toArray().map(Math.abs));
-	}
-	return r;
 }
 
 /** D1's published reflectance (JSON of its job table) equals G3's Lambert share. */

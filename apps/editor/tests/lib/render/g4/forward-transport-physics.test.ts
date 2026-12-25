@@ -5,7 +5,9 @@
 import { describe, expect, it } from 'vitest';
 import {
 	BoxGeometry,
+	CylinderGeometry,
 	DoubleSide,
+	FrontSide,
 	Mesh,
 	MeshStandardMaterial,
 	PlaneGeometry,
@@ -47,6 +49,8 @@ import {
 	type ForwardTransportContext,
 	type ForwardTransportLimits,
 } from '$lib/render/g4/forward-transport';
+import { rootNodeLimit, wavelengthsShareRoom } from '$lib/render/g4/forward-surface-address';
+import { nextForwardBranch } from '$lib/render/g4/forward-walk-handlers';
 import { createRawMeasureStore } from '$lib/render/g4/measure-store';
 import { createOwnershipLedger } from '$lib/render/g4/ownership';
 import { createSamplingPlan, type SamplingPlanSpec } from '$lib/render/g4/sampling-plan';
@@ -54,6 +58,20 @@ import { createAcceptedSnapshot, acceptedSnapshotKey } from '$lib/render/g4/snap
 import { createBasisLayout } from '$lib/render/g4/units';
 import { fieldUnits, radiometricCoupledUnits, radiometricRgbUnits, rgbPlusPowerBasis } from './g4-fixtures';
 import { projection } from '$lib/render/transport/spectrum';
+import {
+	gatherAtPoint,
+	gatherCell,
+	gatherSheetsSteps,
+	gatherStream,
+	isGatheredSource,
+	newGatherWork,
+} from '$lib/render/g4/receiver-gather';
+import {
+	gatherReflected,
+	litPointsSteps,
+	reflectedSourcesOf,
+} from '$lib/render/g4/reflected-gather';
+import { SpectralLanes, projectSpectralBundle } from '$lib/render/g4/wavelength-lanes';
 
 const CEILINGS = { cpu: 512 * 1024 * 1024, gpu: 64 * 1024 * 1024 } as const;
 const budgetFor = (
@@ -156,6 +174,7 @@ async function buildV1Scene(parts: readonly Part[]) {
 function buildDomainForSensors(
 	scene: OpticalScene,
 	sensors: readonly { readonly occurrencePath: string; readonly leafId: string; readonly areaM2: number }[],
+	sourceUnits = radiometricRgbUnits(),
 ) {
 	const participants = [...scene.occurrences.entries()].map(([path, occ]) => ({
 		path,
@@ -177,7 +196,7 @@ function buildDomainForSensors(
 		session: { id: 'sess-1', epoch: 1 },
 		pins: [{ key: 'scene-pin', expectedDigest: 'sha256:aaa', actualDigest: 'sha256:aaa' }],
 		contentDigests: [{ key: 'world', digest: 'sha256:bbb' }],
-		units: fieldUnits(radiometricRgbUnits()),
+		units: fieldUnits(sourceUnits),
 		participants,
 		coverage: {
 			revision: 'cov-1',
@@ -247,6 +266,8 @@ function buildPlan(
 		readonly limits?: Partial<ForwardTransportLimits>;
 		readonly fog?: readonly FogVolume[];
 		readonly resolveSurfaceAddress?: ForwardSurfaceResolver;
+		readonly gatheredSheets?: readonly string[];
+		readonly gathersReflected?: boolean;
 	} = {},
 ) {
 	const recipe: ForwardProducerRecipe = deriveForwardProducerRecipe({
@@ -259,6 +280,8 @@ function buildPlan(
 		spectral: options.spectral ?? { mode: 'rgb-control', powerBasis: 'calibrated-W' },
 		opaqueProposalMode: options.opaqueProposalMode,
 		limits: options.limits,
+		...(options.gatheredSheets ? { gatheredSheets: options.gatheredSheets } : {}),
+		...(options.gathersReflected ? { gathersReflected: true } : {}),
 	});
 	const spec: SamplingPlanSpec = {
 		identityVersion: 1,
@@ -268,7 +291,20 @@ function buildPlan(
 		snapshotKey,
 		measurementEpoch: 'meas-1',
 		sourceId: source.sourceId,
-		units: radiometricRgbUnits(),
+		units:
+			options.spectral?.mode === 'hero-wavelength-bundle'
+				? radiometricCoupledUnits()
+				: radiometricRgbUnits(),
+		...(options.spectral?.mode === 'hero-wavelength-bundle'
+			? {
+					spectralSampling: {
+						kind: 'hero-wavelength-bundle' as const,
+						minNm: 380,
+						maxNm: 780,
+						laneCount: options.spectral.laneCount,
+					},
+				}
+			: {}),
 		baseGain: options.baseGain ?? source.storedGain,
 		shapeKey: 'shape-1',
 		spectrumKey: 'flat-white',
@@ -298,6 +334,9 @@ function buildPlan(
 }
 
 const POWER_LAYOUT = rgbPlusPowerBasis();
+
+/** Vitest gives up on a worker that does not answer for a minute, so a long test pauses. */
+const answerRunner = () => new Promise((resolve) => setTimeout(resolve));
 
 describe('G4 Stage 2a · Physical forward transport on V1', () => {
 	it('A10 & A4: smooth glass slab entry+exit matches 12/13 in importance mode', async () => {
@@ -721,6 +760,624 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		// A smooth sheet stays T on both settings: D1 owns it.
 		expect((await throughPane(0, true)).deposits).toBe(0);
 	}, 30_000);
+
+	it('WS8: wavelengths go on apart from dispersive glass, with the energy of one-wavelength paths', async () => {
+		const floorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'floor-prism');
+		const glassMat = stableMaterial(
+			createOpticalSolidMaterial(
+				glassRecipe({
+					transmittance: [0.9, 0.7, 0.5],
+					refraction: { kind: 'cauchy', a: 1.49, b: 0.008, unit: 'micrometre' },
+				}),
+			),
+			'glass-prism',
+		);
+		// Flat faces: a normal smoothed around the corner would bend light the wrong way.
+		const prism = new CylinderGeometry(0.5, 0.5, 1, 3).toNonIndexed();
+		prism.computeVertexNormals();
+		const { scene } = await buildV1Scene([
+			{ geometry: prism, material: glassMat, at: [0, 0, 0], uuid: 'prism' },
+			{
+				geometry: new PlaneGeometry(4, 4),
+				material: floorMat,
+				at: [0, -1, 0],
+				uuid: 'floor-prism',
+				rotation: [-Math.PI / 2, 0, 0],
+			},
+		]);
+		const dom = buildDomainForSensors(
+			scene,
+			[{ occurrencePath: 'floor-prism', leafId: 'leaf-prism', areaM2: 16 }],
+			radiometricCoupledUnits(),
+		);
+		const shading = new Map([[floorMat.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5] })]]);
+		const source = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0.1, 0.6, Math.sqrt(0.63)], angularRadius: 0 },
+				irradiance: [100, 100, 100],
+				calibration: 'exact-normal-irradiance',
+			},
+		]).admitted[0]!;
+		const aperture = computeOpticalSceneAperture(scene);
+		const count = 12_000;
+		const run = (laneCount: number, maxBounces = 16) => {
+			const spectral: ForwardSpectralConfig = {
+				mode: 'hero-wavelength-bundle',
+				laneCount,
+				spectralBasisId: 'basis',
+				measureTag: 'radiometric-extensive',
+			};
+			const recipe = {
+				resolveSurfaceAddress: dom.resolveSurfaceAddress,
+				spectral,
+				limits: { maxBounces, rouletteStartBounce: 4 },
+			};
+			const context: ForwardTransportContext = {
+				scene,
+				domain: dom.domain,
+				plan: buildPlan(
+					dom.snapshotKey,
+					source,
+					scene,
+					shading,
+					aperture,
+					[{ replicateId: 'r0', randomizationId: `rand-prism-${laneCount}`, count }],
+					recipe,
+				),
+				source,
+				aperture,
+				shading,
+				coverageRevision: 'cov-1',
+				...recipe,
+			};
+			return Array.from({ length: count }, (_, ordinal) => traceForwardRoot(context, 'r0', ordinal));
+		};
+		const one = run(1);
+		const eight = run(8);
+		let ordered = 0;
+		for (const root of eight) {
+			expect(root.admissionIssues).toEqual([]);
+			const e = root.exclusiveBreakdown;
+			const booked =
+				e.diffuseTerminatedPower +
+				e.absorbedPower +
+				e.escapedPower +
+				e.interceptedPower +
+				e.omittedMassBound +
+				e.rouletteResidual;
+			expect(booked / e.launchPower).toBeCloseTo(1, 12);
+			const landed = root.rawHistory.sink.filter((event) => event.payload?.kind === 'spectral-bundle');
+			if (landed.length < 8) continue;
+			const across = landed.map((event) => ({
+				node: (event.payload as { firstNode: number }).firstNode,
+				across: event.incomingDirection![0],
+			}));
+			across.sort((a, b) => a.node - b.node);
+			// Same prism face in and out: shorter waves turn further, so the order never breaks.
+			const steps = across.slice(1).map((entry, i) => entry.across - across[i]!.across);
+			if (steps.every((step) => step > 0) || steps.every((step) => step < 0)) ordered += 1;
+		}
+		expect(ordered).toBeGreaterThan(50);
+		const moments = (roots: typeof one) => {
+			const rgb = roots.map((root) => {
+				const sum = [0, 0, 0];
+				for (const { payload } of root.rawHistory.sink)
+					if (payload?.kind === 'spectral-bundle')
+						projectSpectralBundle(payload).forEach((value, c) => (sum[c]! += value));
+				return sum;
+			});
+			return [0, 1, 2].map((c) => {
+				const mean = rgb.reduce((sum, v) => sum + v[c]!, 0) / count;
+				const spread = rgb.reduce((sum, v) => sum + (v[c]! - mean) ** 2, 0) / (count - 1);
+				return { mean, error2: spread / count };
+			});
+		};
+		const [single, split] = [moments(one), moments(eight)];
+		for (let c = 0; c < 3; c++) {
+			const [a, b] = [single[c]!, split[c]!];
+			expect(b.mean).toBeGreaterThan(0);
+			expect(Math.abs(a.mean - b.mean)).toBeLessThan(4 * Math.sqrt(a.error2 + b.error2));
+			// The colour noise of one wavelength a path is gone.
+			expect(b.error2).toBeLessThan(a.error2 / 2);
+		}
+		// A root holds what the memory bound was charged for, however short its bounce limit.
+		for (const root of run(8, 2))
+			expect(root.rawHistory.descendants.length).toBeLessThanOrEqual(rootNodeLimit(2));
+	}, 60_000);
+
+	it('WS8: a root short of room draws one waiting wavelength to carry the rest, on average exactly', () => {
+		const maxBounces = 16;
+		// Whichever bounce parts the wavelengths, the first and the next each fit whole.
+		for (let step = 0; step <= maxBounces; step++)
+			expect(wavelengthsShareRoom(step, step, maxBounces)).toBe(true);
+		const pick = (u: number, nodes: number) => {
+			const lanes = new SpectralLanes(8, 0.03);
+			lanes.scale([0.9, 0.4, 0.05]);
+			const waiting = lanes.part().map((part, index) => ({
+				lanes: part,
+				index,
+				count: 8,
+				step: 1,
+				lane: 0,
+				at: { branchShare: 1 / 8 },
+			}));
+			waiting.splice(0, 2);
+			waiting.reverse();
+			const before = waiting.map((branch) => ({ index: branch.lanes.heroNm, mean: branch.lanes.mean }));
+			const ws = {
+				waiting,
+				mNodes: { length: nodes },
+				limits: { maxBounces },
+				rng: { bounce: () => u },
+			} as unknown as Parameters<typeof nextForwardBranch>[0];
+			return { next: nextForwardBranch(ws)!, left: ws.waiting.length, before };
+		};
+		const roomy = pick(0.5, 10);
+		expect([roomy.next.index, roomy.next.count, roomy.left]).toEqual([2, 8, 5]);
+
+		const full = rootNodeLimit(maxBounces) - (maxBounces + 1);
+		const draws = 20_000;
+		const carried = new Map<number, number>();
+		let total = 0;
+		for (let i = 0; i < draws; i++) {
+			const { next, left, before } = pick((i + 0.5) / draws, full);
+			total = before.reduce((sum, branch) => sum + branch.mean, 0);
+			expect([next.index, next.count, left]).toEqual([2, 3, 0]);
+			expect(next.lanes.mean).toBeCloseTo(total, 12);
+			expect(next.at.branchShare).toBeCloseTo(6 / 8, 12);
+			carried.set(next.lanes.heroNm, (carried.get(next.lanes.heroNm) ?? 0) + next.lanes.mean / draws);
+		}
+		for (const { index, mean } of pick(0, full).before)
+			expect(Math.abs((carried.get(index) ?? 0) - mean)).toBeLessThan((2 * total) / draws);
+	});
+
+	it('A1: the unlit back of a one-sided ceiling stops light, as D1 and G3 require', async () => {
+		const count = 500;
+		async function underCeiling(ceilingSide: typeof FrontSide | null) {
+			const paneMat = stableMaterial(
+				createThinPaneMaterial({ colour: '#ffffff', roughness: 0.2 }).material,
+				'pane-lid',
+			);
+			const sensorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'sensor-lid');
+			const lidMat = stableMaterial(new MeshStandardMaterial({ side: FrontSide }), 'ceiling-lid');
+			const { scene } = await buildV1Scene([
+				{ geometry: new PlaneGeometry(4, 4), material: paneMat, at: [0, 0, 0], uuid: 'pane-lid' },
+				{ geometry: new PlaneGeometry(40, 40), material: sensorMat, at: [0, 0, -1], uuid: 'floor-lid' },
+				...(ceilingSide === null
+					? []
+					: [
+							{
+								geometry: new PlaneGeometry(40, 40),
+								material: lidMat,
+								at: [0, 0, 0.5] as const,
+								uuid: 'ceiling-lid',
+								// Faces the room below, so the lamp above meets its back.
+								rotation: [Math.PI, 0, 0] as const,
+							},
+						]),
+			]);
+			const dom = buildDomainForSensors(scene, [
+				{ occurrencePath: 'floor-lid', leafId: 'leaf-lid', areaM2: 1600 },
+			]);
+			const shading = new Map([
+				[sensorMat.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5] })],
+				[lidMat.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5], f0: [0.04, 0.04, 0.04] })],
+			]);
+			const source = admitForwardSources([
+				{
+					kind: 'rect',
+					sourceId: 'lamp',
+					emitter: { kind: 'rect', center: [0, 0, 1], u: [0.05, 0, 0], v: [0, -0.05, 0] },
+					radiance: [100, 100, 100],
+					radiancePower: 100,
+					shadow: true,
+				},
+			]).admitted[0]!;
+			const aperture = computeOpticalSceneAperture(scene);
+			const plan = buildPlan(
+				dom.snapshotKey,
+				source,
+				scene,
+				shading,
+				aperture,
+				[{ replicateId: 'r0', randomizationId: 'rand-lid', count }],
+				{ resolveSurfaceAddress: dom.resolveSurfaceAddress },
+			);
+			const totals = { launched: 0, sensed: 0, absorbed: 0, deposits: 0, unresolved: 0 };
+			for (let ordinal = 0; ordinal < count; ordinal++) {
+				const root = traceForwardRoot(
+					{
+						scene,
+						domain: dom.domain,
+						plan,
+						source,
+						aperture,
+						shading,
+						coverageRevision: 'cov-1',
+						resolveSurfaceAddress: dom.resolveSurfaceAddress,
+						spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+					},
+					'r0',
+					ordinal,
+				);
+				totals.launched += root.exclusiveBreakdown.launchPower;
+				totals.sensed += root.sensorPower;
+				totals.absorbed += root.exclusiveBreakdown.absorbedPower;
+				totals.deposits += root.stats.deposits;
+				totals.unresolved += root.exclusiveBreakdown.omittedMassBound;
+			}
+			return totals;
+		}
+		const open = await underCeiling(null);
+		expect(open.sensed / open.launched).toBeGreaterThan(0.6);
+
+		const covered = await underCeiling(FrontSide);
+		expect(covered.deposits).toBe(0);
+		expect(covered.sensed).toBe(0);
+		expect(covered.unresolved).toBe(0);
+		// Every watt is accounted for: blocked light is absorbed, not lost from the ledger.
+		expect(covered.absorbed / covered.launched).toBeCloseTo(1, 10);
+	}, 30_000);
+
+	it('WS8: receivers gather exactly the light that photons leave to them', async () => {
+		const pane = (id: string, roughness: number) =>
+			stableMaterial(createThinPaneMaterial({ colour: '#e8f0e0', roughness }).material, id);
+		const [rough, clear] = [pane('rough-pane', 0.3), pane('clear-pane', 0)];
+		const matte = (id: string) => stableMaterial(new MeshStandardMaterial({ side: FrontSide }), id);
+		const [floor, wall, mirror] = [matte('floor-mat'), matte('wall-mat'), matte('mirror-mat')];
+		const flat = [-Math.PI / 2, 0, 0] as const;
+		const part = (
+			uuid: string,
+			material: Material,
+			size: readonly [number, number],
+			at: readonly [number, number, number],
+			rotation: readonly [number, number, number],
+		): Part => ({ geometry: new PlaneGeometry(...size), material, at, uuid, rotation });
+		// A rough skylight, half of it under clear glass, over a floor, a wall and a mirror.
+		const { scene } = await buildV1Scene([
+			part('rough', rough, [1, 1], [0, 1.5, 0], flat),
+			part('clear', clear, [1.5, 3], [-0.75, 1.8, 0], flat),
+			part('floor', floor, [2, 2], [0, 0, 0], flat),
+			part('wall', wall, [2, 1], [0, 0.5, -1], [0, 0, 0]),
+			part('mirror', mirror, [0.4, 0.4], [0.3, 0.6, 0.2], [-Math.PI / 3, 0, 0]),
+		]);
+		const areas = { floor: 4, wall: 2 };
+		const dom = buildDomainForSensors(
+			scene,
+			Object.entries(areas).map(([id, areaM2]) => ({ occurrencePath: id, leafId: id, areaM2 })),
+			radiometricCoupledUnits(),
+		);
+		const white = opaqueShading({ rho: [0.5, 0.5, 0.5] });
+		const shading = new Map([
+			[floor.uuid, white],
+			[wall.uuid, white],
+			[mirror.uuid, opaqueShading({ f0: [0.9, 0.9, 0.9], roughness: 0.2, metalness: 1 })],
+		]);
+		const [columns, rows] = [16, 8];
+		// A sky with a bright spot, so both the even part and the halo are sampled.
+		const rgb = Array.from({ length: columns * rows * 3 }, (_, i) =>
+			Math.floor(i / 3) === columns + 4 ? 40 : 1 + (i % 3) * 0.2,
+		);
+		const admitted = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0.36, 0.8, 0.48], angularRadius: 0.01 },
+				irradiance: [90, 80, 60],
+				calibration: 'exact-normal-irradiance',
+			},
+			{ kind: 'sky', sourceId: 'sky', field: { kind: 'lat-long-grid', columns, rows, rgb } },
+		]).admitted;
+		expect(admitted).toHaveLength(2);
+		const scan = gatherSheetsSteps(scene);
+		let found = scan.next();
+		while (!found.done) found = scan.next();
+		const sheets = found.value;
+		// Clear glass is crossed, never gathered from.
+		expect([...sheets.byPath.keys()]).toHaveLength(1);
+		const spectral: ForwardSpectralConfig = {
+			mode: 'hero-wavelength-bundle',
+			laneCount: 8,
+			spectralBasisId: 'basis',
+			measureTag: 'radiometric-extensive',
+		};
+		const aperture = computeOpticalSceneAperture(scene);
+		const green = (light: { payload: Parameters<typeof projectSpectralBundle>[0] }) =>
+			projectSpectralBundle(light.payload)[1];
+		for (const source of admitted) {
+			if (!isGatheredSource(source)) throw new Error('unexpected source');
+			// Few photons of a whole sky find the pane.
+			const count = source.kind === 'sky' ? 120_000 : 40_000;
+			const run = (gatheredSheets?: readonly string[]) => {
+				const recipe = { resolveSurfaceAddress: dom.resolveSurfaceAddress, spectral };
+				const plan = buildPlan(
+					dom.snapshotKey,
+					source,
+					scene,
+					shading,
+					aperture,
+					[{ replicateId: 'r0', randomizationId: 'rand-gather', count }],
+					{ ...recipe, ...(gatheredSheets ? { gatheredSheets } : {}) },
+				);
+				const context: ForwardTransportContext = {
+					scene,
+					domain: dom.domain,
+					plan,
+					source,
+					aperture,
+					shading,
+					coverageRevision: 'cov-1',
+					...recipe,
+					...(gatheredSheets ? { gatheredSheets } : {}),
+				};
+				let refused = 0;
+				const lights = Array.from({ length: count }, (_, ordinal) => {
+					const root = traceForwardRoot(context, 'r0', ordinal);
+					refused += root.admissionIssues.length;
+					const light = { floor: 0, wall: 0 };
+					for (const { address, payload } of root.rawHistory.sink) {
+						if (!address || payload?.kind !== 'spectral-bundle') continue;
+						light[address.occurrencePath.includes('floor') ? 'floor' : 'wall'] += green({ payload });
+					}
+					return light;
+				});
+				expect(refused).toBe(0);
+				return lights;
+			};
+			const all = run();
+			await answerRunner();
+			const kept = run([...sheets.byPath.keys()]);
+			for (const id of ['floor', 'wall'] as const) {
+				await answerRunner();
+				// The same roots: what the option removes is what the receivers must supply.
+				const left = all.map((root, i) => root[id] - kept[i]![id]);
+				expect(all.filter((root) => root[id] !== 0).length).toBeGreaterThan(
+					kept.filter((root) => root[id] !== 0).length,
+				);
+				// The mirror and the clear glass still send light by photon.
+				if (id === 'floor') expect(kept.some((root) => root[id] !== 0)).toBe(true);
+				const stats = (values: readonly number[]) => {
+					const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+					const spread = values.reduce((sum, v) => sum + (v - mean) ** 2, 0);
+					return { mean, variance: spread / (values.length * (values.length - 1)) };
+				};
+				const cell =
+					id === 'floor'
+						? {
+								normal: [0, 1, 0] as const,
+								corners: [[-1, 0, 1], [1, 0, 1], [1, 0, -1], [-1, 0, -1]] as const,
+							}
+						: {
+								normal: [0, 0, 1] as const,
+								corners: [[-1, 0, -1], [1, 0, -1], [1, 1, -1], [-1, 1, -1]] as const,
+							};
+				const half = areas[id] / 2;
+				const batches = Array.from({ length: source.kind === 'sky' ? 2000 : 16_000 }, (_, batch) => {
+					let light = 0;
+					gatherCell(
+						{ scene },
+						sheets,
+						source,
+						{
+							normal: [...cell.normal],
+							corners: [0, 1, 2, 0, 2, 3].map(
+								(k) => [...cell.corners[k]!] as [number, number, number],
+							),
+							cumulativeArea: Float64Array.of(half, 2 * half),
+						},
+						2,
+						gatherStream(7, batch, 1, 0),
+						newGatherWork(),
+						(lanes) => {
+							light += green({ payload: lanes.payload('basis', 'radiometric-extensive') }) / 2;
+						},
+					);
+					return light * areas[id];
+				});
+				// Eye paths sample the sun at single points.
+				const points = Array.from({ length: source.kind === 'sky' ? 0 : 40_000 }, (_, i) => {
+					if (source.kind === 'sky') return 0;
+					const random = gatherStream(11, i, 1, 0);
+					const [u, v] = [random(), random()];
+					const [from, right, , up] = cell.corners;
+					const position = from.map(
+						(x, c) => x + u * (right[c]! - x) + v * (up[c]! - x),
+					) as [number, number, number];
+					let light = 0;
+					gatherAtPoint(
+						{ scene },
+						sheets,
+						source,
+						{ position, normal: [...cell.normal], positionError: 1e-7 },
+						() => new SpectralLanes(8, random()),
+						random,
+						newGatherWork(),
+						(lanes) => {
+							light += green({ payload: lanes.payload('basis', 'radiometric-extensive') });
+						},
+					);
+					return light * areas[id];
+				});
+				const photons = stats(left);
+				expect(photons.mean).toBeGreaterThan(0);
+				for (const gathered of points.length ? [stats(batches), stats(points)] : [stats(batches)]) {
+					const error = Math.sqrt(photons.variance + gathered.variance);
+					expect(error / photons.mean).toBeLessThan(0.05);
+					expect(Math.abs(gathered.mean - photons.mean) / error).toBeLessThan(4);
+				}
+			}
+		}
+	}, 180_000);
+
+	it('WS8: receivers gather exactly the light that photons leave to them after one reflection', async () => {
+		const pane = stableMaterial(
+			createThinPaneMaterial({ colour: '#e8f0e0', roughness: 0.3 }).material,
+			'rough-pane',
+		);
+		const matte = (id: string) => stableMaterial(new MeshStandardMaterial({ side: FrontSide }), id);
+		const [floor, wall] = [matte('floor-mat'), matte('wall-mat')];
+		const [block, mirror] = [matte('block-mat'), matte('mirror-mat')];
+		const flat = [-Math.PI / 2, 0, 0] as const;
+		const part = (
+			uuid: string,
+			material: Material,
+			size: readonly [number, number],
+			at: readonly [number, number, number],
+			rotation: readonly [number, number, number],
+		): Part => ({ geometry: new PlaneGeometry(...size), material, at, uuid, rotation });
+		// The floor and the wall meet, so both estimators matter; the block shades part of the wall.
+		const { scene } = await buildV1Scene([
+			part('rough', pane, [1, 1], [0, 1.5, 0], flat),
+			part('rough-2', pane, [0.3, 0.6], [0.8, 1.5, 0], flat),
+			part('floor', floor, [2, 2], [0, 0, 0], flat),
+			part('wall', wall, [2, 1], [0, 0.5, -1], [0, 0, 0]),
+			part('block', block, [0.4, 0.4], [-0.3, 0.3, -0.6], [0, 0, 0]),
+			part('mirror', mirror, [0.4, 0.4], [0.3, 0.6, 0.2], [-Math.PI / 3, 0, 0]),
+		]);
+		const areas = { floor: 4, wall: 2 };
+		const dom = buildDomainForSensors(
+			scene,
+			Object.entries(areas).map(([id, areaM2]) => ({ occurrencePath: id, leafId: id, areaM2 })),
+			radiometricCoupledUnits(),
+		);
+		const gloss = opaqueShading({ rho: [0.4, 0.3, 0.2], f0: [0.5, 0.4, 0.3], roughness: 0.45, metalness: 1 });
+		const shading = new Map([
+			[floor.uuid, gloss],
+			[wall.uuid, gloss],
+			[block.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5] })],
+			// Too smooth to gather from: photons keep what it reflects.
+			[mirror.uuid, opaqueShading({ f0: [0.9, 0.9, 0.9], roughness: 0.2, metalness: 1 })],
+		]);
+		const admitted = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0.2, 0.9, Math.sqrt(0.15)], angularRadius: 0.01 },
+				irradiance: [90, 80, 60],
+				calibration: 'exact-normal-irradiance',
+			},
+			{
+				kind: 'distant',
+				sourceId: 'faint',
+				cone: { kind: 'cone', direction: [0.2, 0.9, Math.sqrt(0.15)], angularRadius: 0.01 },
+				irradiance: [1e-4, 1e-4, 1e-4],
+				calibration: 'exact-normal-irradiance',
+			},
+		]).admitted.filter(isGatheredSource);
+		expect([...reflectedSourcesOf(admitted, shading.values())]).toEqual(['sun']);
+		const source = admitted.find((entry) => entry.sourceId === 'sun')!;
+		if (source.kind !== 'distant') throw new Error('unexpected source');
+		const scan = gatherSheetsSteps(scene);
+		let found = scan.next();
+		while (!found.done) found = scan.next();
+		const sheets = found.value;
+		const spectral: ForwardSpectralConfig = {
+			mode: 'hero-wavelength-bundle',
+			laneCount: 8,
+			spectralBasisId: 'basis',
+			measureTag: 'radiometric-extensive',
+		};
+		const aperture = computeOpticalSceneAperture(scene);
+		const green = (light: { payload: Parameters<typeof projectSpectralBundle>[0] }) =>
+			projectSpectralBundle(light.payload)[1];
+		// 1.5 million roots and 4,000 batches agree to 1.2 % on the wall and 3 % on the floor.
+		const count = 60_000;
+		const run = (gathersReflected: boolean) => {
+			const recipe = {
+				resolveSurfaceAddress: dom.resolveSurfaceAddress,
+				spectral,
+				gatheredSheets: [...sheets.byPath.keys()],
+				gathersReflected,
+			};
+			const context: ForwardTransportContext = {
+				scene,
+				domain: dom.domain,
+				plan: buildPlan(
+					dom.snapshotKey,
+					source,
+					scene,
+					shading,
+					aperture,
+					[{ replicateId: 'r0', randomizationId: 'rand-reflected', count }],
+					recipe,
+				),
+				source,
+				aperture,
+				shading,
+				coverageRevision: 'cov-1',
+				...recipe,
+			};
+			return Array.from({ length: count }, (_, ordinal) => {
+				const root = traceForwardRoot(context, 'r0', ordinal);
+				expect(root.admissionIssues).toHaveLength(0);
+				const light = { floor: 0, wall: 0 };
+				for (const { address, payload } of root.rawHistory.sink) {
+					if (!address || payload?.kind !== 'spectral-bundle') continue;
+					light[address.occurrencePath.includes('floor') ? 'floor' : 'wall'] += green({ payload });
+				}
+				return light;
+			});
+		};
+		const [before, after] = [run(false), run(true)];
+		const stats = (values: readonly number[]) => {
+			const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+			const spread = values.reduce((sum, v) => sum + (v - mean) ** 2, 0);
+			return { mean, variance: spread / (values.length * (values.length - 1)) };
+		};
+		const surfaces = {
+			floor: { normal: [0, 1, 0], from: [-1, 0, 1], u: [2, 0, 0], v: [0, 0, -2] },
+			wall: { normal: [0, 0, 1], from: [-1, 0, -1], u: [2, 0, 0], v: [0, 1, 0] },
+		} as const;
+		for (const id of ['floor', 'wall'] as const) {
+			const photons = stats(before.map((root, i) => root[id] - after[i]![id]));
+			expect(photons.mean).toBeGreaterThan(0);
+			// The mirror still sends its light by photon.
+			if (id === 'floor') expect(after.some((root) => root[id] !== 0)).toBe(true);
+			const { normal, from, u, v } = surfaces[id];
+			// Each batch has its own lit points, so batches are independent.
+			const gathered = stats(
+				Array.from({ length: 300 }, (_, batch) => {
+					const work = newGatherWork();
+					const ctx = { scene, shading };
+					const random = gatherStream(5, batch, 2, 0);
+					const tracing = litPointsSteps(ctx, sheets, source, 64, random, work);
+					let lit = tracing.next();
+					while (!lit.done) lit = tracing.next();
+					let light = 0;
+					const draws = 64;
+					for (let i = 0; i < draws; i++) {
+						const [a, b] = [random(), random()];
+						gatherReflected(
+							ctx,
+							sheets,
+							source,
+							lit.value,
+							{
+								position: from.map((x, c) => x + a * u[c]! + b * v[c]!) as unknown as [
+									number,
+									number,
+									number,
+								],
+								normal: [...normal],
+								positionError: 1e-7,
+							},
+							random,
+							work,
+							(lanes) => {
+								light += green({ payload: lanes.payload('basis', 'radiometric-extensive') });
+							},
+						);
+					}
+					return (light / draws) * areas[id];
+				}),
+			);
+			const error = Math.sqrt(photons.variance + gathered.variance);
+			expect(error / photons.mean).toBeLessThan(0.2);
+			expect(Math.abs(gathered.mean - photons.mean) / error).toBeLessThan(4);
+		}
+	}, 180_000);
 
 	it('A10: shading-normal adjoint satisfies exact Veach reciprocity and rejects grazing leaks', () => {
 		const ng: readonly [number, number, number] = [0, 0, 1];
@@ -1313,7 +1970,8 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		]).admitted[0]!;
 		const specAperture = computeOpticalSceneAperture(scene);
 		const spectralCfg: ForwardSpectralConfig = {
-			mode: 'full-domain-sampling',
+			mode: 'hero-wavelength-bundle',
+			laneCount: 1,
 			spectralBasisId: 'cie-1931-2deg-smooth-v1',
 			measureTag: 'radiometric-extensive',
 		};
@@ -1346,10 +2004,10 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			sourceId: 'sun-spec',
 			units: spectralUnits,
 			spectralSampling: {
-				kind: 'full-domain-sampling',
+				kind: 'hero-wavelength-bundle',
 				minNm: 380,
 				maxNm: 780,
-				expectedLane: 0,
+				laneCount: 1
 			},
 			baseGain: 1,
 			shapeKey: 'shape-1',
@@ -1404,7 +2062,8 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				coverageRevision: 'cov-1',
 				resolveSurfaceAddress: resolveAddr,
 				spectral: {
-					mode: 'full-domain-sampling',
+					mode: 'hero-wavelength-bundle',
+					laneCount: 1,
 					spectralBasisId: 'cie-1931-2deg-smooth-v1',
 					measureTag: 'radiometric-extensive',
 				},

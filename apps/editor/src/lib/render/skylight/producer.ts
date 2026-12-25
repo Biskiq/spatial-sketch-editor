@@ -253,19 +253,26 @@ async function integrateTier(
 		kind: 'gpu' | 'worker',
 		run: (combined: AbortSignal) => T | Promise<T>,
 	) => Promise<T>,
+	token: OpticalWorkToken | null,
 ) {
 	const { scratch, visibility, surfaces } = scene;
+	const stopped = token ? AbortSignal.any([signal, token.signal]) : signal;
+	// Workers that end with their task leave the lane to the scene's own worker.
+	const beside = <T>(work: Promise<T>) =>
+		work.catch((error) => {
+			throw stopped.aborted ? abortError() : error;
+		});
 	const settled = level === 'settled';
 	const replan = settled && surfaces.wantsPlan() && surfaces.visibility() !== undefined;
 	const work = await Promise.allSettled([
 		captureTier(tier, level, scratch, visibility, owner, signal, stats, runUnit),
-		settled ? runUnit('worker', (combined) => surfaces.prepare(scene.roots, combined)) : undefined,
+		settled ? beside(surfaces.prepare(scene.roots, stopped)) : undefined,
 	]);
 	for (const result of work) if (result.status === 'rejected') throw result.reason;
 	if (replan && work[1]?.status === 'fulfilled' && work[1].value === false) return null;
 	const start = performance.now();
-	const atlas = await runUnit('worker', (combined) =>
-		pack(tier, product, settled ? surfaces.visibility() : undefined, combined),
+	const atlas = await beside(
+		pack(tier, product, settled ? surfaces.visibility() : undefined, stopped),
 	);
 	stats.integrationMs += performance.now() - start;
 	signal.throwIfAborted();
@@ -468,6 +475,7 @@ export function createSpatialSkylight(
 		if (installed?.key === key && installed.level === 'settled' && !replan)
 			return bounce.run(key, bounceRevision(), tiers.settled, product, signal);
 		failed = null;
+		if ('prepare' in bounce) bounce.prepare(key, product);
 		scratch ??= createVisibilityCapture(renderer);
 		const levels = tierLevels(tiers);
 		let replanQueued = false;
@@ -485,7 +493,17 @@ export function createSpatialSkylight(
 			const runUnit = unitRunner(unit, signal);
 			let atlas: (AtlasResult & { surface?: SurfaceLight }) | null;
 			try {
-				atlas = await integrateTier(tier, level, scene, owner, product, signal, stats, runUnit);
+				atlas = await integrateTier(
+					tier,
+					level,
+					scene,
+					owner,
+					product,
+					signal,
+					stats,
+					runUnit,
+					unit?.token ?? null,
+				);
 			} finally {
 				if (unit !== null) coordinator?.close(unit.token);
 			}
@@ -495,7 +513,7 @@ export function createSpatialSkylight(
 				replanQueued = surfaces.installed(atlas.surface);
 				surfaceSerial += 1;
 			}
-			bounce.forget();
+			bounce.forget(installed?.key !== key);
 			installed = { level, key };
 			recordPublication(stats, tier, atlas, {
 				level,

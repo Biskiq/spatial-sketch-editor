@@ -495,6 +495,34 @@ describe('WS6-correct Slice 4 · ws6-neumann-1 operator', () => {
 		expect(missingRoots.reason).toBe('missing-required-stratum-roots');
 	});
 
+	it('spreads broad light further with a wider radius and keeps its energy, sign and constants', () => {
+		const mesh = makeGridMesh({ nx: 9, ny: 9 });
+		const build = (radiusScale?: number) => {
+			const built = createWs6NeumannOperatorFromMesh({
+				mesh,
+				minimumCumulativeRoots: 131_072,
+				...(radiusScale === undefined ? {} : { radiusScale }),
+			});
+			if (!built.ok) throw new Error(built.reason);
+			return built.operator;
+		};
+		const [plain, one, wide] = [build(), build(1), build(4)];
+		const impulse = plain.cellIds.map((_, i) => (i === 40 ? 1 : 0));
+		const [a, b, c] = [plain, one, wide].map((operator) => operator.apply(impulse));
+		expect(b!.values).toEqual(a!.values);
+		expect(one.operatorKey).toBe(plain.operatorKey);
+		expect(wide.operatorKey).not.toBe(plain.operatorKey);
+		expect(wide.bandwidthKey).not.toBe(plain.bandwidthKey);
+		wide.radiiM.forEach((radius, i) => expect(radius).toBeCloseTo(4 * plain.radiiM[i]!, 12));
+		expect(c!.ok).toBe(true);
+		expect(c!.values[40]!).toBeLessThan(a!.values[40]!);
+		expect(Math.min(...c!.values)).toBeGreaterThanOrEqual(0);
+		const mass = (values: readonly number[]) =>
+			values.reduce((sum, value, i) => sum + value * wide.areasM2[i]!, 0);
+		expect(mass(c!.values) / mass(impulse)).toBeCloseTo(1, 8);
+		for (const value of wide.apply(impulse.map(() => 1)).values) expect(value).toBeCloseTo(1, 10);
+	});
+
 	it('reconstructs lanes from extensive sums and reuses the pooled operator across scopes', () => {
 		const { cells, subfaces } = gridInputs(2, 1);
 		const created = createWs6NeumannOperator({
@@ -909,21 +937,21 @@ describe('WS6-correct Slice 4 · allocation objectives and targets', () => {
 		if (!planRes.ok) return;
 		const plan = planRes.plan;
 		expect(plan.sources.map((s) => s.sourceId)).toEqual(['A', 'B']);
-		expect(plan.milestones).toHaveLength(3);
+		expect(plan.milestones).toHaveLength(2);
 		expect(plan.milestones[0]!.sources.map((s) => s.cumulativePerReplicate)).toEqual([
 			4096, 4096,
 		]);
-		expect(plan.milestones[2]!.sources.map((s) => s.cumulativePerReplicate)).toEqual([
+		expect(plan.milestones[1]!.sources.map((s) => s.cumulativePerReplicate)).toEqual([
 			16384, 4096,
 		]);
-		expect(plan.milestones[2]!.sources[1]!.appendPerReplicate).toBe(0);
+		expect(plan.milestones[1]!.sources[1]!.appendPerReplicate).toBe(0);
 		// Ranges only for sources with a new milestone; canonical source/replicate order.
-		expect(plan.milestones[2]!.ranges).toHaveLength(8);
-		expect(plan.milestones[2]!.ranges[0]).toEqual({
+		expect(plan.milestones[1]!.ranges).toHaveLength(8);
+		expect(plan.milestones[1]!.ranges[0]).toEqual({
 			sourceId: 'A',
 			replicateIndex: 0,
-			firstOrdinal: 8192,
-			count: 8192,
+			firstOrdinal: 4096,
+			count: 12288,
 		});
 		for (const milestone of plan.milestones)
 			for (const range of milestone.ranges)
@@ -1015,10 +1043,10 @@ describe('WS6-correct Slice 4 · terminal stopping and progress', () => {
 	});
 
 	it('counts completed milestones without stopping early for small SE or observed peaks', () => {
-		const plan = singleSourcePlan(131072, 2);
+		const plan = singleSourcePlan(262144, 3);
 		const partial = evaluateWs6Progress({
 			plan,
-			committedBySource: { A: [8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192] },
+			committedBySource: { A: [16384, 16384, 16384, 16384, 16384, 16384, 16384, 16384] },
 			realizationKey: 'real-2',
 			terminalLinearSeChecks: [
 				{ objectiveId: 'flux', sourceId: 'A', se: 100, target: 0.1 },
@@ -1032,7 +1060,7 @@ describe('WS6-correct Slice 4 · terminal stopping and progress', () => {
 		expect(partial.progress.reason).toEqual([]);
 		const full = evaluateWs6Progress({
 			plan,
-			committedBySource: { A: [16384, 16384, 16384, 16384, 16384, 16384, 16384, 16384] },
+			committedBySource: { A: [32768, 32768, 32768, 32768, 32768, 32768, 32768, 32768] },
 			realizationKey: 'real-2',
 			terminalLinearSeChecks: [
 				{ objectiveId: 'flux', sourceId: 'A', se: 100, target: 0.1 },

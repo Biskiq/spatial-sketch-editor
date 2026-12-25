@@ -111,6 +111,356 @@ test('with nothing observed every mounted gate stays visible and no witness pass
 	}
 });
 
+test('the full-scene publication gates read what was done, not what it is called', () => {
+	const w = mounted.WITNESSES.find((item) => item.id === 'ws1.full-scene-g4-publication');
+	const sources = ['west', 'centre', 'east', 'sun', 'moon', 'sky'];
+	const replicates = Array.from({ length: 8 }, (_, i) => i);
+	const good = () => ({
+		labels: ['ws6-allocation', 'ws6-allocation-capped', 'ws6-launch-guide', 'limited'],
+		guideKey: 'guide',
+		detail: null,
+		sources: [...sources],
+		untransported: [],
+		roots: 786_432,
+		// Two milestones, as a real update commits them.
+		rootRanges: [0, 4096].flatMap((firstOrdinal) =>
+			sources.flatMap((sourceId) =>
+				replicates.map((replicateIndex) => ({
+					sourceId,
+					replicateIndex,
+					firstOrdinal,
+					count: firstOrdinal ? 12_288 : 4096,
+				})),
+			),
+		),
+		gathered: [{ sourceId: 'sky', samplesPerCell: 32, flux: [0.5, 0.5, 0.5] }],
+		receiverFamilies: [
+			{ qualified: true, transport: 'lambert-q-rho' },
+			{ qualified: false, transport: 'no-diffuse', metalness: 1 },
+			{ qualified: false, transport: 'no-diffuse', metalness: 0, materialId: 'glass' },
+		],
+		casterAdmission: [
+			{ kind: 'dielectric', admitted: true, materials: ['["glass",2,false]:[[1,1,1],0.6]'] },
+		],
+		memory: {
+			uStoreWithheldReason: null,
+			uStoreWithheldLeaves: 0,
+			ledgerPeakLiveCpuBytes: 17 * 2 ** 20,
+			ledgerCeilingCpuBytes: 320 * 2 ** 20,
+			capacityPeakCpuBytes: 780 * 2 ** 20,
+			capacityCeilingCpuBytes: 1024 * 2 ** 20,
+		},
+		variability: {
+			replicates: 8,
+			rootsPerReplicate: 16_384,
+			perSource: Object.fromEntries(sources.map((id) => [id, { flux: 1 }])),
+		},
+		allocation: {
+			status: 'allocated',
+			planKey: 'plan',
+			pilotReplicates: 8,
+			unresolvedFlags: ['sparse-caster-support'],
+			sources: sources.map((sourceId) => ({ sourceId, actualRootsPerReplicate: 16_384 })),
+		},
+		terminal: { casters: sources.map((sourceId) => ({ sourceId, casterId: 'orb' })), groups: [] },
+	});
+	const view = () => ({
+		capacity: {
+			limits: { cpu: 1024, gpu: 256, unified: 1024, peak: 1280 },
+			peak: { cpu: 600, gpu: 116 },
+			unified: { peak: 620 },
+			overruns: 1,
+			lastRefusal: { requiredBytes: 1100 },
+		},
+	});
+	const failed = (change) => {
+		const lastReport = good();
+		const [stage, preview] = [view(), view()];
+		change(lastReport, stage.capacity, preview.capacity);
+		const { gates } = evaluateWitness(w, {
+			row: { full: { snapshots: { stage: { ...stage, caustic: { lastReport } }, preview } } },
+		});
+		return [
+			'labels.sky-caster-guided',
+			'labels.no-refusal',
+			'variability.roots-per-replicate',
+			'roots.complete',
+			'memory.ledger-within-ceiling',
+			'memory.capacity-within-ceiling',
+			'memory.views-within-budget',
+		].filter((id) => gates.find((g) => g.id === `stage.${id}`).disposition !== 'pass');
+	};
+	const [sky, refusal, count, complete, memory, ledger, views] = [
+		['labels.sky-caster-guided'],
+		['labels.no-refusal'],
+		['variability.roots-per-replicate'],
+		['roots.complete'],
+		['memory.capacity-within-ceiling'],
+		['memory.ledger-within-ceiling'],
+		['memory.views-within-budget'],
+	];
+	assert.deepEqual(
+		failed(() => {}),
+		[],
+	);
+
+	// The labels stay; the work behind them does not.
+	assert.deepEqual(
+		failed((r) => (r.gathered = [])),
+		sky,
+	);
+	assert.deepEqual(
+		failed((r) => (r.gathered[0].samplesPerCell = 0)),
+		sky,
+	);
+	assert.deepEqual(
+		failed((r) => (r.variability.perSource.sky.flux = 0)),
+		sky,
+	);
+	assert.deepEqual(
+		failed((r) => (r.guideKey = null)),
+		sky,
+	);
+	// Only what receivers sample of the sky is left; nothing was traced from it.
+	assert.deepEqual(
+		failed((r) => (r.gathered[0].flux = [1, 1, 1])),
+		sky,
+	);
+	// The sky has no guide, though other sources have one.
+	assert.deepEqual(
+		failed((r) => r.labels.push('ws6-launch-guide-unavailable')),
+		['labels.sky-caster-guided', 'labels.no-refusal'],
+	);
+
+	for (const change of [
+		(r) => (r.allocation.status = 'refused'),
+		(r) => r.labels.push('ws6-allocation-untrusted'),
+		(r) => r.labels.push('forward-refused'),
+		(r) => r.labels.push('non-passive-transport'),
+		(r) => r.untransported.push('sun'),
+		(r) => (r.receiverFamilies[0].qualified = false),
+		(r) => (r.memory.uStoreWithheldLeaves = 1),
+		(r) => r.terminal.casters.pop(),
+		(r) => (r.allocation.pilotReplicates = 0),
+		(r) => r.labels.push('ws6-allocation-frozen'),
+		(r) => r.labels.push('receiver-coarsened'),
+		(r) => r.labels.push('capacity-limited'),
+		(r) => (r.receiverFamilies = []),
+		(r) => (r.receiverFamilies = [r.receiverFamilies[1]]),
+		// Black cloth and a surface whose colour was lost are no pure metals.
+		(r) => (r.receiverFamilies[1].metalness = 0),
+		(r) => delete r.receiverFamilies[1].metalness,
+		// Nor is a surface glass that no light was sent through, or a sheet, which has a matte share.
+		(r) => (r.receiverFamilies[2].materialId = 'cloth'),
+		(r) => (r.receiverFamilies[2].transport = 'not-wired'),
+		(r) => (r.casterAdmission[0].materials = ['["glass",2,false]:rough-sheet:0.04']),
+	])
+		assert.deepEqual(failed(change), refusal, String(change));
+
+	assert.deepEqual(
+		failed((r) => (r.allocation.sources[2].actualRootsPerReplicate = 4096)),
+		count,
+	);
+	assert.deepEqual(
+		failed((r) => (r.variability.rootsPerReplicate = 4096)),
+		count,
+	);
+
+	// One range left out and another counted twice: the total still agrees.
+	assert.deepEqual(
+		failed((r) => (r.rootRanges[0] = { ...r.rootRanges[1] })),
+		complete,
+	);
+	assert.deepEqual(
+		failed((r) => (r.rootRanges[0].firstOrdinal = 1)),
+		complete,
+	);
+	assert.deepEqual(
+		failed((r) => (r.roots -= 256)),
+		complete,
+	);
+
+	assert.deepEqual(
+		failed((r) => (r.memory.capacityPeakCpuBytes = 1025 * 2 ** 20)),
+		memory,
+	);
+	assert.deepEqual(
+		failed((r) => (r.memory.capacityPeakCpuBytes = 0)),
+		memory,
+	);
+	assert.deepEqual(
+		failed((r) => (r.memory.capacityPeakCpuBytes = Number.NaN)),
+		memory,
+	);
+	assert.deepEqual(
+		failed((r) => (r.memory.ledgerPeakLiveCpuBytes = 900 * 2 ** 20)),
+		ledger,
+	);
+	for (const change of [
+		(_, stage) => (stage.peak.gpu = 257),
+		(_, stage) => (stage.peak.gpu = 0),
+		(_, _stage, preview) => (preview.peak.cpu = 1025),
+		(_, _stage, preview) => (preview.unified.peak = 1281),
+		(_, _stage, preview) => (preview.lastRefusal.requiredBytes = 1281),
+	])
+		assert.deepEqual(failed(change), views, String(change));
+	// A machine that was given more may use more.
+	assert.deepEqual(
+		failed((r) => {
+			r.memory.capacityPeakCpuBytes = 1536 * 2 ** 20;
+			r.memory.capacityCeilingCpuBytes = 2048 * 2 ** 20;
+		}),
+		[],
+	);
+});
+
+test('the matched picture is fitted as traced and judged again as denoised', () => {
+	const w = mounted.WITNESSES.find((item) => item.id === 'ws6.matched-g4-on-qualification');
+	const failed = (change) => {
+		const fit = () => ({
+			weights: { ordinary: 1, retainedQ: 1, explicitU: 1 },
+			relativeL1: 0.001,
+			meanOrdinary: 100,
+			meanAttributable: 50,
+			meanDisplayed: 150,
+		});
+		const composition = {
+			ordinary: { pixels: 9, offMean: 1, onMean: 1, relativeL1: 0 },
+			composition: fit(),
+			asTraced: 'weights refused',
+			denoised: fit(),
+			cleaned: true,
+			samePass: { relativeL1: 0 },
+			reason: null,
+		};
+		change(composition);
+		const { gates } = evaluateWitness(w, { row: { g4Matched: { composition } } });
+		return ['linear-adds-radiance', 'denoised-keeps-light'].filter(
+			(id) => gates.find((g) => g.id === `matched-on.${id}`).disposition !== 'pass',
+		);
+	};
+	assert.deepEqual(
+		failed(() => {}),
+		[],
+	);
+	for (const change of [
+		(c) => (c.asTraced = null),
+		(c) => (c.samePass = null),
+		(c) => (c.samePass.relativeL1 = 0.02),
+		(c) => (c.composition.weights.retainedQ = 1.011),
+		(c) => (c.composition.relativeL1 = 0.011),
+	])
+		assert.deepEqual(failed(change), ['linear-adds-radiance'], String(change));
+	for (const change of [
+		(c) => (c.cleaned = false),
+		(c) => (c.denoised = null),
+		(c) => (c.denoised.meanDisplayed = 152),
+		// Retained light is under 1% of the picture: neither the total nor L1 shows its loss.
+		(c) => (c.denoised.weights.retainedQ = 0),
+		(c) => (c.denoised.weights.explicitU = 0.9),
+		(c) => (c.denoised.weights = null),
+		(c) => (c.denoised.relativeL1 = 0.011),
+	])
+		assert.deepEqual(failed(change), ['denoised-keeps-light'], String(change));
+});
+
+test('a Preview without its own light fails WS8 publication', () => {
+	const w = mounted.WITNESSES.find((item) => item.id === 'ws8.spectral-first-publication');
+	const disposition = (caustic = {}, g3 = {}, shown = {}) => {
+		const { gates } = evaluateWitness(w, {
+			row: {
+				full: {
+					snapshots: {
+						preview: {
+							caustic: {
+								lastStatus: 'published',
+								running: false,
+								transmissionFallback: null,
+								...caustic,
+							},
+							g3: {
+								caustic: { version: 'v1' },
+								denoiser: { cleaned: 5, skipped: null },
+								...shown,
+							},
+						},
+					},
+					g3: {
+						preview: {
+							final: true,
+							epochCurrent: true,
+							g4: {
+								qualified: true,
+								ownedPixels: 9,
+								qualifiedPixels: 9,
+								publicationVersion: 'v1',
+							},
+							...g3,
+						},
+					},
+				},
+			},
+		});
+		return gates.find((g) => g.id === 'ws8.spectral.preview.published').disposition;
+	};
+	assert.equal(disposition(), 'pass');
+	assert.equal(
+		disposition({ lastStatus: 'withheld', lastReason: 'forward-commit-refused' }),
+		'fail',
+	);
+	assert.equal(disposition({ transmissionFallback: 'preview-approx-transmission' }), 'fail');
+	assert.equal(disposition({}, { g4: null }), 'fail');
+	assert.equal(disposition({}, { epochCurrent: false }), 'fail');
+	assert.equal(disposition({}, {}, { caustic: { version: 'v2' } }), 'fail');
+	assert.equal(disposition({}, {}, { denoiser: { cleaned: 0, skipped: null } }), 'fail');
+	assert.equal(disposition({}, {}, { denoiser: { cleaned: 5, skipped: 'lost' } }), 'fail');
+});
+
+test('re-enabled caustics keep their guides and leave nothing out', () => {
+	const w = mounted.WITNESSES.find((item) => item.id === 'ws0.full-g4-toggle');
+	const disposition = (labels) =>
+		evaluateWitness(w, {
+			row: { fullCausticToggle: { onOutcome: { settled: true, state: { labels } } } },
+		}).gates.find((g) => g.id === 'toggle.reenabled-labels').disposition;
+	const labels = ['dielectric-caster-active', 'ws6-launch-guide'];
+	assert.equal(disposition(labels), 'pass');
+	for (const label of labels) assert.equal(disposition(labels.filter((l) => l !== label)), 'fail');
+	assert.equal(disposition([...labels, 'ws6-launch-guide-unavailable']), 'fail');
+	assert.equal(disposition([...labels, 'ws6-allocation-untrusted']), 'fail');
+});
+
+test('a brighter sky brings its own light times its gain and leaves the others alone', () => {
+	const w = mounted.WITNESSES.find((item) => item.phases?.includes('journey-ws8-u-gain'));
+	const disposition = (sky, sun) => {
+		const view = (flux, u) => ({
+			caustic: {
+				stage: {
+					lastReport: {
+						variability: {
+							perSource: {
+								sky: { flux: flux[0], standardError: 2 },
+								sun: { flux: flux[1], standardError: 2 },
+							},
+						},
+					},
+				},
+			},
+			g3: {
+				stage: {
+					g4: { channels: { explicitU: { sum: u, nonzero: 9 }, combined: { sum: 9 + u } } },
+				},
+			},
+		});
+		const { gates } = evaluateWitness(w, {
+			row: { ws8U: view([100, 100], 1), ws8UGain: view([sky, sun], 1.2) },
+		});
+		return gates.find((g) => g.id === 'ws8.gain.explicit-u-scales').disposition;
+	};
+	assert.equal(disposition(151, 99), 'pass');
+	assert.equal(disposition(120, 100), 'fail');
+	assert.equal(disposition(150, 150), 'fail');
+});
+
 test('an unfinished or early-withheld Preview job does not pass the refusal gates', () => {
 	const w = mounted.WITNESSES.find((item) => item.id === 'ws1.preview-initial-publication');
 	const ids = ['root-history-valid', 'forward-commit-accepted', 'no-transmission-fallback'].map(
@@ -186,6 +536,14 @@ test('the Preview witness runs without Stage convergence or journeys', () => {
 		.map((p) => p.id);
 	const lifecycle = planPhases(mounted.PHASES, [pick('ws4.lifecycle')]);
 	for (const id of actions) assert.ok(lifecycle.includes(id), id);
+	for (const id of [
+		'journey-ws8-u',
+		'journey-ws8-u-gain',
+		'journey-ws8-dielectric',
+		'journey-ws8-medium-edit',
+	]) {
+		assert.ok(!lifecycle.includes(id), `${id} is appended after the canonical lifecycle history`);
+	}
 });
 
 test('the WS1 lane has no witness waiting on WS6 or WS8', () => {

@@ -24,7 +24,8 @@ import {
 import { createBoundedWorkerClient, type BoundedWorkerLike } from './bounded-worker';
 import { MAX_BOUNDED_PAGE_BYTES, type BoundedHandle, type ProductToken } from './bounded-protocol';
 import { decodePayload, encodePackedPayload, encodeReferencePayload } from './payload';
-import type { CapacityLease, OpticalCapacity } from './capacity';
+import type { CapacityBytes, CapacityLease, OpticalCapacity } from './capacity';
+import type { ShelvedWorld, WorldShelf } from './world-shelf';
 import {
 	SCENE_MANIFEST_VERSION,
 	SCENE_PAGE_RANGE,
@@ -33,12 +34,14 @@ import {
 	type CausticCapacitySync,
 	type CausticGenerationInput,
 	type CausticGenerationOutput,
+	type CausticInput,
 	type CausticMilestoneOutput,
 	type CausticStatusInput,
 	type CausticStatusOutput,
 	type CausticWorkerStatus,
 	type QueryOutput,
 	type SolidTableOutput,
+	type WorkerHeld,
 } from './scene-recipes';
 import { planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
 import {
@@ -64,6 +67,17 @@ let nextWorldScope = 0;
 const optionsSignalAborted = (signal?: AbortSignal) => signal?.aborted === true;
 /** The scene dependency every product token of an installed snapshot carries. */
 const SCENE_DEPENDENCY = 'v1-scene';
+
+const drawableSets = new WeakMap<CaptureLease, ReadonlySet<string>>();
+function drawablesOf(lease: CaptureLease | null): ReadonlySet<string> | null {
+	if (!lease) return null;
+	let names = drawableSets.get(lease);
+	if (!names) {
+		names = new Set([...lease.drawables.values()].flat().filter((name) => name !== null));
+		drawableSets.set(lease, names);
+	}
+	return names;
+}
 
 /** Mesh arrays are fresh capture scratch: only they transfer, everything else is copied. */
 function meshBuffers(meshes: readonly MeshBytes[]): Set<ArrayBufferLike> {
@@ -93,10 +107,22 @@ export function createWorldOpticalQueries(
 	spawnWorker: () => Worker = () =>
 		new Worker(new URL('./scene.worker.ts', import.meta.url), { type: 'module' }),
 	capacity?: OpticalCapacity,
+	/** Where the solved world goes when this view stops, and comes from when it starts. */
+	shelf?: WorldShelf,
 ) {
 	const capture = createOpticalCapture();
-	const project = 'world:' + ++nextWorldScope;
-	let epoch: Epoch = { project, source: 0, assets: 0, acceptance: 0 };
+	const newEpoch = (): Epoch => ({
+		project: 'world:' + ++nextWorldScope,
+		source: 0,
+		assets: 0,
+		acceptance: 0,
+	});
+	let epoch: Epoch = newEpoch();
+	/** Finished products that go along with the world, by name. */
+	const kept = new Map<string, unknown>();
+	const leaving = new Set<() => void>();
+	let worldsTaken = 0;
+	let worldsLeft = 0;
 	let lease: CaptureLease | null = null;
 	/** The accepted snapshot `lease` describes; any other means a full capture. */
 	let leased: { readonly snapshotId: string; readonly generation: number } | null = null;
@@ -134,22 +160,30 @@ export function createWorldOpticalQueries(
 		} else {
 			causticCommittedLease.commit({ gpu: 0, cpu: safeBytes });
 		}
+		chargeWorker();
+	};
+	/** The rest of what the worker says it holds: only the page can add everything up. */
+	let workerHeld: CapacityBytes = { gpu: 0, cpu: 0 };
+	let workerLease: CapacityLease | null = null;
+	const chargeWorker = () => {
+		if (!capacity || disposed) return;
+		workerLease ??= capacity.require('scene-worker', { gpu: 0, cpu: 0 }, 'committed-optical');
+		workerLease.commit({
+			gpu: workerHeld.gpu,
+			cpu: Math.max(0, workerHeld.cpu - (causticCommittedLease?.bytes().cpu ?? 0)),
+		});
 	};
 	const buildCausticCapacitySync = (): CausticCapacitySync | undefined => {
 		if (!capacity) return undefined;
 		const stats = capacity.stats();
-		const ownCommitted = causticCommittedLease?.released()
-			? 0
-			: (causticCommittedLease?.bytes().cpu ?? 0);
+		const worker = workerLease?.bytes() ?? { gpu: 0, cpu: 0 };
+		const ownCommitted = worker.cpu + (causticCommittedLease?.bytes().cpu ?? 0);
+		const others = capacity.others();
 		return {
-			limits: {
-				gpu: stats.limits.gpu,
-				cpu: stats.limits.cpu,
-				...(stats.limits.unified === undefined ? {} : { unified: stats.limits.unified }),
-			},
+			limits: stats.limits,
 			externalUsed: {
-				gpu: stats.used.gpu,
-				cpu: Math.max(0, stats.used.cpu - ownCommitted),
+				gpu: Math.max(0, stats.used.gpu - worker.gpu) + others.gpu,
+				cpu: Math.max(0, stats.used.cpu - ownCommitted) + others.cpu,
 			},
 		};
 	};
@@ -189,13 +223,17 @@ export function createWorldOpticalQueries(
 			return 0;
 		}
 	};
-	const generation = () => coordinator?.stats().deviceGeneration ?? 0;
-	const worker = createBoundedWorkerClient({
-		createWorker: () => spawnWorker() as unknown as BoundedWorkerLike,
-		// The next accepted request recaptures the whole World on the new realm.
-		restoreManifest: () => 'on-demand',
-		deviceGeneration: generation,
-	});
+	/** A world taken over counts device generations from where its first view was. */
+	let generationShift = 0;
+	const generation = () => (coordinator?.stats().deviceGeneration ?? 0) + generationShift;
+	const newWorker = () =>
+		createBoundedWorkerClient({
+			createWorker: () => spawnWorker() as unknown as BoundedWorkerLike,
+			// The next accepted request recaptures the whole World on the new realm.
+			restoreManifest: () => 'on-demand',
+			deviceGeneration: generation,
+		});
+	let worker = newWorker();
 	const stale = (expected: Epoch, signal: AbortSignal) =>
 		signal.aborted || suspended() || !sameEpoch(epoch, expected);
 	const revisionOf = (at: Epoch) => `${at.source}:${at.assets}:${at.acceptance}`;
@@ -241,6 +279,7 @@ export function createWorldOpticalQueries(
 		progress?: (value: T) => void,
 	): Promise<T> {
 		const snapshotId = worker.snapshotId();
+		const asked = worker;
 		if (snapshotId === null || !resident())
 			return Promise.reject(new Error('snapshot-not-acknowledged'));
 		if (signal.aborted) return Promise.reject(signal.reason ?? new Error('cancelled'));
@@ -289,6 +328,11 @@ export function createWorldOpticalQueries(
 					leases.push(page.lease);
 					if (page.payload === undefined) return;
 					const decoded = decodePayload<T>(page.payload, pages);
+					const { held } = decoded as WorkerHeld;
+					if (held && asked === worker) {
+						workerHeld = held;
+						chargeWorker();
+					}
 					pages.length = 0;
 					if (page.final) result = { value: decoded };
 					else progress?.(decoded);
@@ -300,7 +344,7 @@ export function createWorldOpticalQueries(
 		return request.promise.then(
 			() => {
 				signal.removeEventListener('abort', abort);
-				worker.release(leases, token.id);
+				asked.release(leases, token.id);
 				if (result === null) throw new Error('product-without-payload');
 				return result.value;
 			},
@@ -391,6 +435,62 @@ export function createWorldOpticalQueries(
 		epoch = { ...epoch, [kind]: epoch[kind] + 1, acceptance: epoch.acceptance + 1 };
 		settled = null;
 		building = null;
+		kept.clear();
+		syncCoordinator();
+	}
+
+	/** Leave the solved world for the next view and start over; false when there is none to leave. */
+	function handOver(): boolean {
+		if (disposed || !shelf) return false;
+		for (const keep of leaving) keep();
+		const install = currentInstall();
+		if (kept.size === 0 || install?.status !== 'installed' || !lease || !leased) return false;
+		controller.abort('superseded');
+		controller = new AbortController();
+		shelf.put({
+			worker,
+			epoch,
+			lease,
+			leased,
+			settled: install,
+			tokenSerial,
+			held: workerHeld,
+			causticBytes: causticCommittedLease?.bytes().cpu ?? 0,
+			products: new Map(kept),
+		});
+		worldsLeft += 1;
+		kept.clear();
+		releaseCausticCommittedLease();
+		workerHeld = { gpu: 0, cpu: 0 };
+		workerLease?.release();
+		workerLease = null;
+		generationShift = 0;
+		worker = newWorker();
+		lease = null;
+		leased = null;
+		settled = null;
+		building = null;
+		epoch = newEpoch();
+		syncCoordinator();
+		return true;
+	}
+
+	/** Go on with a world that another view solved: its epoch replaces this view's. */
+	function takeOver(world: ShelvedWorld): void {
+		controller.abort('superseded');
+		controller = new AbortController();
+		worker.dispose();
+		worker = world.worker;
+		generationShift = 0;
+		generationShift = worker.stats().deviceGeneration - generation();
+		({ epoch, lease, leased, settled, tokenSerial } = world);
+		building = null;
+		kept.clear();
+		for (const [name, value] of world.products) kept.set(name, value);
+		workerHeld = world.held;
+		commitCausticCommittedBytes(world.causticBytes);
+		chargeWorker();
+		worldsTaken += 1;
 		syncCoordinator();
 	}
 
@@ -418,6 +518,11 @@ export function createWorldOpticalQueries(
 				const base = resident() ? lease : null;
 				const captured = await capture(roots(), expected, base, signal);
 				if (!current()) return refused('superseded', 'obsolete-acceptance');
+				const solved = resident() ? null : (shelf?.take(captured.lease, captured.drawn) ?? null);
+				if (solved) {
+					takeOver(solved);
+					return refused('superseded', 'obsolete-acceptance');
+				}
 				const { update } = captured;
 				const plan = planMeshUploads(update.meshes, POLICY_OPTICAL_UPLOAD_BYTES);
 				uploadBatches += plan.batches.length;
@@ -556,6 +661,13 @@ export function createWorldOpticalQueries(
 	): Promise<T> {
 		const noopYield = async () => {};
 		if (!coordinator) return run(signal ?? new AbortController().signal, noopYield);
+		// What a stopped request depends on is of the past, and would end the current work.
+		if (signal?.aborted)
+			return {
+				status: 'cancelled',
+				epoch: options.fallbackEpoch ?? epoch,
+				reason: 'cancelled',
+			} as unknown as T;
 		coordinator.bindAccepted({
 			project: epoch.project,
 			epoch,
@@ -657,7 +769,10 @@ export function createWorldOpticalQueries(
 		job: CausticJob,
 		dependency: string,
 		signal?: AbortSignal,
-		options?: { readonly purpose?: 'first-valid' | 'refinement' | 'settled' },
+		options?: {
+			readonly purpose?: 'first-valid' | 'refinement' | 'settled';
+			readonly next?: CausticInput['next'];
+		},
 	): Promise<CausticResidentOutcome> => {
 		const purpose = options?.purpose ?? 'settled';
 		return coordinated(
@@ -679,7 +794,10 @@ export function createWorldOpticalQueries(
 					purpose,
 					combined,
 					undefined,
-					capacitySync ? { capacitySync } : undefined,
+					{
+						...(capacitySync ? { capacitySync } : {}),
+						...(options?.next ? { next: options.next } : {}),
+					},
 				);
 				if (outcome.status === 'published') {
 					commitCausticCommittedBytes(outcome.generation.residentBytes);
@@ -725,6 +843,7 @@ export function createWorldOpticalQueries(
 						{
 							epoch: expected,
 							job,
+							key: dependency,
 							...(capacitySync ? { capacitySync } : {}),
 						},
 						combined,
@@ -1112,6 +1231,8 @@ export function createWorldOpticalQueries(
 						.sort(([a], [b]) => a.localeCompare(b))
 						.map(([producer, entry]) => [producer, { ...entry }]),
 				),
+				worldsTaken,
+				worldsLeft,
 				/** The bounded boundary itself: realm, snapshot, leases, cancellations. */
 				bounded,
 			};
@@ -1126,7 +1247,8 @@ export function createWorldOpticalQueries(
 			if (disposed) return;
 			coordinator?.setDeviceGeneration(next);
 			// Keep immutable CPU data only: the next accept reinstalls the whole manifest.
-			worker.setDeviceGeneration(next);
+			worker.setDeviceGeneration(next + generationShift);
+			kept.clear();
 			lease = null;
 			leased = null;
 			settled = null;
@@ -1134,9 +1256,32 @@ export function createWorldOpticalQueries(
 			syncCoordinator();
 		},
 		coordinatorStats: () => coordinator?.stats() ?? null,
+		handOver,
+		/** Called before the world is left, to `keep` what is finished. */
+		onHandOver(keep: () => void): () => void {
+			leaving.add(keep);
+			return () => leaving.delete(keep);
+		},
+		/** A finished product of the accepted World that goes along with it. */
+		/** False when no other view can take it: the caller still owns what it offered. */
+		keep(name: string, value: unknown): boolean {
+			if (disposed || !shelf || currentInstall()?.status !== 'installed') return false;
+			kept.set(name, value);
+			return true;
+		},
+		takeKept(name: string): unknown {
+			const value = kept.get(name);
+			kept.delete(name);
+			return value;
+		},
+		/** The materials of the accepted World, by `drawableId`. */
+		drawables: () => drawablesOf(lease),
 		dispose() {
+			if (disposed) return;
+			handOver();
 			disposed = true;
 			releaseCausticCommittedLease();
+			workerLease?.release();
 			controller.abort('disposed');
 			worker.dispose();
 		},

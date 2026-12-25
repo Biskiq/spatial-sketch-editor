@@ -315,16 +315,18 @@ export function* acceptedDomainSteps(
 		leaves.push(freezeContract(leaf));
 		if (leaves.length % DOMAIN_STEP_LEAVES === 0) yield;
 	}
-	const partition = freezeContract({ ...validated, leaves });
+	// The leaves are frozen above. Freezing the list again would copy all of them in one step.
+	const partition = Object.freeze({ ...validated, leaves: Object.freeze(leaves) });
 	yield;
 	const snapshotKey = acceptedSnapshotKey(snapshot);
 	const participantsByPath = new Map(snapshot.participants.map((p) => [p.path, p]));
-	const leavesById = new Map(partition.leaves.map((leaf) => [leaf.leafId, leaf]));
+	const leavesById = new Map<string, DomainLeaf>();
 	const leavesByChart = new Map<string, DomainLeaf[]>();
 	const domainKeySet = new Set<string>();
 	let charted = 0;
 	for (const leaf of partition.leaves) {
 		if (++charted % DOMAIN_STEP_LEAVES === 0) yield;
+		leavesById.set(leaf.leafId, leaf);
 		domainKeySet.add(leaf.domainKey);
 		const key = chartKeyOfLeaf(leaf);
 		const list = leavesByChart.get(key) ?? [];
@@ -341,8 +343,9 @@ export function* acceptedDomainSteps(
 		domainKeys,
 		resultsByLeaf: new Map(),
 	};
-	const frozenLeaves = freezeContract([...partition.leaves]);
-	const frozenLeafIds = freezeContract(partition.leaves.map((leaf) => leaf.leafId));
+	yield;
+	const frozenLeaves = partition.leaves;
+	const frozenLeafIds = Object.freeze(partition.leaves.map((leaf) => leaf.leafId));
 	const frozenDomainKeys = freezeContract([...domainKeys]);
 	// The walk, its admission and the store each resolve the same deposit. A frozen
 	// address resolves to the same leaf until another support index is attached.
@@ -607,25 +610,20 @@ function* domainSupportSteps(
 		if (!attached.includes(index)) attached.push(index);
 	}
 	const indexByContext = new Map<string, SupportIndex[]>();
-	let keyed = 0;
 	for (const index of attached) {
-		for (const leaf of index.listLeaves()) {
-			if (++keyed % DOMAIN_STEP_LEAVES === 0) yield;
-			const key = supportContextKey(
-				leaf.domainKey,
-				leaf.occurrencePath,
-				leaf.meshRevision,
-				leaf.side,
-				leaf.component,
-				leaf.chartId,
-			);
-			let list = indexByContext.get(key);
-			if (!list) {
-				list = [];
-				indexByContext.set(key, list);
-			}
-			if (!list.includes(index)) list.push(index);
-		}
+		yield;
+		const at = index.context;
+		const key = supportContextKey(
+			at.domainKey,
+			at.occurrencePath,
+			at.meshRevision,
+			at.side,
+			at.component,
+			at.chartId,
+		);
+		const list = indexByContext.get(key);
+		if (!list) indexByContext.set(key, [index]);
+		else if (!list.includes(index)) list.push(index);
 	}
 	const frozenIndexByContext = new Map<string, readonly SupportIndex[]>();
 	for (const [key, list] of indexByContext) frozenIndexByContext.set(key, Object.freeze(list));
@@ -680,9 +678,7 @@ export function resolveDomainSupportPoint(
 			message: `Expected partition generation ${query.expectedPartitionGeneration}, got ${domain.partitionGeneration}.`,
 		});
 	const matching = indexes.filter((index) => {
-		const leaves = index.listLeaves();
-		const leaf = leaves[0];
-		if (!leaf) return false;
+		const leaf = index.context;
 		if (query.domainKey !== undefined && leaf.domainKey !== query.domainKey) return false;
 		if (query.occurrencePath !== undefined && leaf.occurrencePath !== query.occurrencePath)
 			return false;

@@ -12,13 +12,14 @@
 import type { OpticalScene } from '../optics/scene';
 import {
 	castRay,
-	chordChannelWeight,
-	chordWeight,
+	chordModeScalar,
+	chordModeWeight,
 	classify,
 	hasChromaticChords,
 	countHit,
 	emptyRow,
 	grow,
+	type ChordMode,
 	type CastWork,
 	type PatchSet,
 	type RayRow,
@@ -87,6 +88,7 @@ export function castReceiverRay(
 	row.direction.set(d, k * 3);
 	row.transmission.set(hit.transmission, k * 3);
 	row.chord[k] = hit.chord ? 1 : 0;
+	row.spectralChord[k] = 0;
 	row.weight[k] = proposal?.weight ?? 1;
 }
 
@@ -102,8 +104,12 @@ export type GatherRows = {
 };
 
 import { rayBeer, type Fog } from '../weather/bounds';
-export function compressGather(rows: readonly RayRow[], fog?: Fog): GatherRows {
-	if (hasChromaticChords(rows)) {
+export function compressGather(
+	rows: readonly RayRow[],
+	fog?: Fog,
+	chordMode: ChordMode = 'rgb',
+): GatherRows {
+	if (hasChromaticChords(rows, chordMode)) {
 		const rgb = rows.map((row) => {
 			const counts = new Map<number, [number, number, number]>();
 			for (let k = 0; k < row.cast; k++) {
@@ -111,7 +117,8 @@ export function compressGather(rows: readonly RayRow[], fog?: Fog): GatherRows {
 				if (t < 0) continue;
 				const base = row.weight[k]! * rayBeer(fog, row, k);
 				const entry = counts.get(t) ?? [0, 0, 0];
-				for (let c = 0; c < 3; c++) entry[c]! += base * chordChannelWeight(row, k, c as 0 | 1 | 2);
+				for (let c = 0; c < 3; c++)
+					entry[c]! += base * chordModeWeight(row, k, c as 0 | 1 | 2, chordMode);
 				counts.set(t, entry);
 			}
 			return counts;
@@ -161,7 +168,8 @@ export function compressGather(rows: readonly RayRow[], fog?: Fog): GatherRows {
 			if (t >= 0)
 				counts.set(
 					t,
-					(counts.get(t) ?? 0) + row.weight[k]! * chordWeight(row, k) * rayBeer(fog, row, k),
+					(counts.get(t) ?? 0) +
+						row.weight[k]! * chordModeScalar(row, k, chordMode) * rayBeer(fog, row, k),
 				);
 		}
 		return counts;

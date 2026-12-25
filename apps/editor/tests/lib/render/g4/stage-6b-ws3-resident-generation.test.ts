@@ -97,7 +97,9 @@ describe('Stage 6b WS3 · resident generation store and reference publication', 
 		const publication = resident.publication as CausticResidentPublication;
 		expect(publication.trace.contract).toBe(CAUSTIC_TRACE_REFERENCE_CONTRACT);
 		expect(publication.trace.generationId).toBe(descriptor.generationId);
-		expect(publication.estimatedBytes).toBe(descriptor.residentBytes);
+		// Main holds a reference; the buffers are the worker's and are charged once, there.
+		expect(publication.estimatedBytes).toBe(estimateCausticPublicationBytes(publication.trace));
+		expect(publication.estimatedBytes).toBeLessThan(descriptor.residentBytes / 10);
 		expect(publication.qualified).toBe(inline.qualified);
 
 		// The per-tile reference is plain, cloneable and carries no field or mesh bytes.
@@ -329,7 +331,7 @@ describe('Stage 6b WS3 · resident generation store and reference publication', 
 		expect(installs).toBe(1);
 		expect(binding.status().publicationBuilds).toBe(1);
 		expect(binding.status().publicationReuses).toBe(3);
-		expect(binding.status().residencyBytes.cpu).toBe(descriptor.residentBytes);
+		expect(binding.status().residencyBytes.cpu).toBeLessThan(descriptor.residentBytes / 5);
 		expect(capacity.stats().leases).toBe(1);
 
 		// A dead resident generation cannot reuse the memoized valid publication,

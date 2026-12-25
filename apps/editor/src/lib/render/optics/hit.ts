@@ -1,7 +1,8 @@
 import { Matrix3, Triangle, Vector3, type Ray } from 'three';
 import type { Vec3 } from '../atmosphere/types';
 import { readCoverage } from '../skylight/surface-coverage';
-import { normalized } from './bounds';
+import { normalized, tuple } from './bounds';
+import { surfacePoint, type SurfaceRoot } from './exact-surface';
 import type { BuiltOccurrence } from './scene';
 import type { OpticalHit, OpticalMaterial } from './types';
 
@@ -16,9 +17,26 @@ function interpolated(
 ): number[] | null {
 	const attr = attributes[name];
 	if (!attr) return null;
-	return Array.from({ length: attr.size }, (_, component) =>
-		ids.reduce((sum, id, i) => sum + attr.values[id * attr.size + component]! * weights[i]!, 0),
-	);
+	const { size, values } = attr;
+	const out: number[] = [];
+	for (let component = 0; component < size; component++)
+		out.push(
+			0 +
+				values[ids[0] * size + component]! * weights[0] +
+				values[ids[1] * size + component]! * weights[1] +
+				values[ids[2] * size + component]! * weights[2],
+		);
+	return out;
+}
+
+const UV_NAMES = new WeakMap<Attributes, readonly string[]>();
+function uvNames(attributes: Attributes): readonly string[] {
+	let names = UV_NAMES.get(attributes);
+	if (!names) {
+		names = Object.keys(attributes).filter((name) => /^uv[0-3]?$/.test(name));
+		UV_NAMES.set(attributes, names);
+	}
+	return names;
 }
 
 export function opacityAt(
@@ -56,7 +74,7 @@ function shadingBasis(
 		if (normalized(tangent))
 			return {
 				kind: 'mesh-tangent',
-				tangent: tangent.toArray(),
+				tangent: tuple(tangent),
 				parity: handedness < 0 ? (occurrence.parity === 1 ? -1 : 1) : occurrence.parity,
 			};
 	}
@@ -66,7 +84,7 @@ function shadingBasis(
 		const seed = Math.abs(normal.x) < 0.8 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
 		axis.crossVectors(seed, normal).normalize();
 	}
-	return { kind: 'sampling', axis: axis.toArray() };
+	return { kind: 'sampling', axis: tuple(axis) };
 }
 
 export function evaluateHit(
@@ -86,7 +104,8 @@ export function evaluateHit(
 	if (material.surface.kind === 'dielectric' && occurrence.solid?.status !== 'qualified')
 		return occurrence.solid?.status === 'refused' ? occurrence.solid.reason : 'solid-unadmitted';
 	const { attributes } = occurrence.mesh.data;
-	const weights = triangle.getBarycoord(localPosition, new Vector3())?.toArray();
+	const barycentric = triangle.getBarycoord(localPosition, new Vector3());
+	const weights = barycentric && tuple(barycentric);
 	if (
 		!weights ||
 		!weights.every((weight) => Number.isFinite(weight) && weight >= -1e-7 && weight <= 1 + 1e-7)
@@ -116,21 +135,19 @@ export function evaluateHit(
 		interpolated(attributes, 'tangent', ids, weights),
 	);
 	const sourceTriangle = range.primitive.sourceTriangle[face]!;
-	const position = localPosition.clone().applyMatrix4(occurrence.world).toArray();
+	const position = tuple(localPosition.clone().applyMatrix4(occurrence.world));
 	const m = occurrence.world.elements;
-	const error = Math.max(
-		1,
-		...[0, 1, 2].map(
-			(axis) =>
-				Math.abs(m[axis]! * localPosition.x) +
+	let error = 1;
+	for (let axis = 0; axis < 3; axis++)
+		error = Math.max(
+			error,
+			Math.abs(m[axis]! * localPosition.x) +
 				Math.abs(m[axis + 4]! * localPosition.y) +
 				Math.abs(m[axis + 8]! * localPosition.z) +
 				Math.abs(m[axis + 12]!),
-		),
-	);
+		);
 	const uv: Record<string, [number, number]> = {};
-	for (const name of Object.keys(attributes)) {
-		if (!/^uv[0-3]?$/.test(name)) continue;
+	for (const name of uvNames(attributes)) {
 		const coords = interpolated(attributes, name, ids, weights);
 		if (coords?.length === 2) uv[name] = [coords[0]!, coords[1]!];
 	}
@@ -151,9 +168,9 @@ export function evaluateHit(
 		barycentric: weights,
 		side: front ? 'front' : 'back',
 		receives,
-		normal: normal.toArray(),
+		normal: tuple(normal),
 		windingParity: occurrence.parity,
-		shading: { normal: shading.toArray(), basis },
+		shading: { normal: tuple(shading), basis },
 		uv,
 		coverage: { opacity, mip: 0 },
 		mediumInterface: material.surface,
@@ -161,26 +178,28 @@ export function evaluateHit(
 }
 
 /**
- * A hit on an occurrence's exact sphere. The position is re-projected onto the sphere,
- * so its error does not grow with the ray's length or grazing angle. The surface has one
- * face and no vertices: the triangle address is the constant 0.
+ * A hit on an occurrence's exact surface. The position is re-projected onto the part it
+ * lies on, so its error does not grow with the ray's length or grazing angle. The surface
+ * has no vertices; its smooth part is the triangle address.
  */
-export function evaluateSphereHit(
+export function evaluateExactHit(
 	occurrence: BuiltOccurrence,
 	material: OpticalMaterial,
 	ray: Ray,
-	distance: number,
+	{ distance, part }: SurfaceRoot,
 	front: boolean,
 	receives: boolean,
 ): OpticalHit | string {
 	if (material.surface.kind === 'unsupported') return material.surface.reason;
 	if (material.surface.kind === 'dielectric' && occurrence.solid?.status !== 'qualified')
 		return occurrence.solid?.status === 'refused' ? occurrence.solid.reason : 'solid-unadmitted';
-	const { centre, radius } = occurrence.sphere!;
-	const middle = new Vector3().fromArray(centre);
-	const normal = ray.at(distance, new Vector3()).sub(middle);
-	if (!normalized(normal)) return 'unqualified-normal';
-	const position = middle.addScaledVector(normal, radius).toArray();
+	const surface = occurrence.exact!;
+	const at = surfacePoint(surface, part, tuple(ray.at(distance, new Vector3())));
+	if (!at) return 'unqualified-normal';
+	const { centre, radius } = surface;
+	const extent = surface.kind === 'sphere' ? radius : radius + surface.half;
+	const normal = new Vector3().fromArray(at.normal);
+	const position: [number, number, number] = [...at.position];
 	const shading = front ? normal.clone() : normal.clone().negate();
 	const seed = Math.abs(normal.x) < 0.8 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
 	const axis = seed.addScaledVector(normal, -seed.dot(normal)).normalize();
@@ -190,11 +209,11 @@ export function evaluateSphereHit(
 		distance,
 		position,
 		positionError:
-			16 * Number.EPSILON * Math.max(1, ...centre.map((c) => Math.abs(c) + 2 * radius)),
+			16 * Number.EPSILON * Math.max(1, ...centre.map((c) => Math.abs(c) + 2 * extent)),
 		instancePath: record.path,
 		identity: record.identity,
 		meshRevision: record.mesh,
-		sourceTriangle: 0,
+		sourceTriangle: part,
 		groupIndex,
 		materialIndex,
 		materialId: material.drawableId ?? material.id,
@@ -203,9 +222,9 @@ export function evaluateSphereHit(
 		barycentric: [1, 0, 0],
 		side: front ? 'front' : 'back',
 		receives,
-		normal: normal.toArray(),
+		normal: tuple(normal),
 		windingParity: occurrence.parity,
-		shading: { normal: shading.toArray(), basis: { kind: 'sampling', axis: axis.toArray() } },
+		shading: { normal: tuple(shading), basis: { kind: 'sampling', axis: tuple(axis) } },
 		uv: {},
 		coverage: { opacity: 1, mip: 0 },
 		mediumInterface: material.surface,

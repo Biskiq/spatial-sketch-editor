@@ -33,7 +33,7 @@ import {
 	createPresentationEpochProbe,
 	type PresentationEpochWrongRecord,
 } from '../qualification/presentation-epoch';
-import { exactSphereScale } from '../resources/exact-sphere-surface';
+import { exactSurfaceOf } from '../resources/exact-surface-material';
 import { createRefusedSolidFallback } from '../resources/optical-solid-material';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
@@ -46,7 +46,8 @@ import {
 } from '../g4/publication-binding';
 import type { CausticAnyPublication, CausticSurface } from '../g4/publication';
 import type { TraceJob, TraceOutcome, TracePass } from './host';
-import { createTileOverlay, type TileOverlayDraw } from './overlay';
+import type { DisplayDenoiser, DisplayDenoiserStatus } from './display-denoiser';
+import { createTileOverlay, overlayBytes, type TileOverlayDraw } from './overlay';
 import {
 	createTransportShadingMemo,
 	type TransportShading,
@@ -106,6 +107,8 @@ export type G3StageOptions = {
 	};
 	/** Shared with the caustic controller so one shading table serves both. */
 	readonly shadingMemo?: TransportShadingMemo;
+	/** Cleans each pass for the screen; the stage owns it from here on. */
+	readonly denoiser?: DisplayDenoiser;
 	/** WS2 · caustic request observed for this frame (once per frame, before draw). */
 	readonly onCaustic?: (request: CausticStageRequest | null) => void;
 };
@@ -121,7 +124,7 @@ export type G3StageStats = {
 	lastReason: string | null;
 	withheldReason: string | null;
 	refusedSolids: readonly string[];
-	last: Omit<TracePass, 'radiance'> | null;
+	last: Omit<TracePass, 'radiance' | 'guides'> | null;
 	textureBytes: number;
 	/** Epoch of the overlay currently shown, or null. */
 	shownEpoch: string | null;
@@ -134,6 +137,8 @@ export type G3StageStats = {
 	lastWrongCurrentEpoch: string | null;
 	/** Present only when the stage was created with an opt-in caustic binding. */
 	caustic?: CausticBindingStatus;
+	/** Present only when the stage was given a display denoiser. */
+	denoiser?: DisplayDenoiserStatus;
 	/** Shared transport shading memo accounting (WS3 evidence). */
 	shadingMemo?: TransportShadingMemoStats;
 };
@@ -183,7 +188,7 @@ function createRefusedSolidTracker() {
 					if (existing) {
 						if (m.material === existing.fallback) continue;
 						existing.original = m.material as Material;
-						if (exactSphereScale(existing.original) === exactSphereScale(existing.fallback)) {
+						if (exactSurfaceOf(existing.original) === exactSurfaceOf(existing.fallback)) {
 							m.material = existing.fallback;
 							continue;
 						}
@@ -192,7 +197,7 @@ function createRefusedSolidTracker() {
 						bindings.delete(m);
 					}
 					const original = m.material as Material;
-					const fallback = createRefusedSolidFallback(medium, exactSphereScale(original));
+					const fallback = createRefusedSolidFallback(medium, exactSurfaceOf(original));
 					m.material = fallback;
 					bindings.set(m, { original, fallback });
 				}
@@ -235,6 +240,7 @@ function buildTraceJob(
 	camera: Camera,
 	size: readonly [number, number],
 	shading: TransportShading,
+	interim: boolean,
 	caustic?: CausticAnyPublication['trace'],
 ): TraceJob {
 	// DEV-only mounted qualification override: tests may cap the cumulative G3
@@ -249,6 +255,10 @@ function buildTraceJob(
 		qualificationPasses.every((value) => Number.isInteger(value) && Number(value) > 0)
 			? (qualificationPasses as number[])
 			: null;
+	// The same for the tracer: the CPU's picture of a world that the GPU has shown.
+	const byCpu =
+		import.meta.env.DEV &&
+		(globalThis as { __biskiqG3Tracer?: unknown }).__biskiqG3Tracer === 'cpu';
 	return {
 		view: {
 			key,
@@ -260,8 +270,9 @@ function buildTraceJob(
 		sources: settled.sources,
 		shading: shading.table,
 		closure: settled.closure !== false,
-		...(passes ? { passes } : {}),
+		...(interim ? { passes: [1], interim } : passes ? { passes } : {}),
 		...(caustic ? { caustic } : {}),
+		...(byCpu ? { tracer: 'cpu' as const } : {}),
 	};
 }
 
@@ -274,6 +285,8 @@ export function createG3Stage(options: G3StageOptions) {
 		shading: string;
 		sourcesKey: string;
 		caustic: string;
+		causticScene: string;
+		interim: boolean;
 	} | null = null;
 	const tile = createTileOverlay(
 		(camera) => shown !== null && camera === options.camera(),
@@ -289,11 +302,18 @@ export function createG3Stage(options: G3StageOptions) {
 		shading: string;
 		sourcesKey: string;
 		caustic: string;
+		causticScene: string;
 		controller: AbortController;
+		/** One quick pass with light that an update is about to refine. */
+		interim: boolean;
 		/** False once aborted or superseded: nothing it delivers is shown. */
 		live: boolean;
 	} | null = null;
 	let activeCaustic: CausticAnyPublication | null = null;
+	/** Whether the view is to get a quick picture as soon as it has come to rest. */
+	let awaitsPicture = false;
+	/** The scene that the caustic light was solved for. */
+	let causticScene = '';
 	let lastKey = '';
 	/** A job that ended with a final pass or refusal is not retried for the same inputs. */
 	let endedFor = '';
@@ -408,11 +428,16 @@ export function createG3Stage(options: G3StageOptions) {
 
 	const causticConsumer: CausticPresentationConsumer = {
 		install(publication) {
+			// Finer light for the same scene: the picture of the light before it stays until the next
+			// one. Any change of view, scene or light still hides it before the draw.
+			const refines = activeCaustic !== null && shown !== null;
 			activeCaustic = publication;
-			hide();
 			abort();
-			tile.clear();
-			stats.textureBytes = 0;
+			if (!refines) {
+				hide();
+				tile.clear();
+				stats.textureBytes = 0;
+			}
 			endedFor = '';
 			options.invalidate();
 		},
@@ -443,6 +468,7 @@ export function createG3Stage(options: G3StageOptions) {
 		job.live = false;
 		job.controller.abort('superseded');
 		job = null;
+		options.denoiser?.rest();
 	}
 
 	function attach(scene: Scene) {
@@ -459,6 +485,7 @@ export function createG3Stage(options: G3StageOptions) {
 		size: readonly [number, number],
 		inputs: string,
 		shading: TransportShading,
+		interim: boolean,
 		causticTrace?: CausticAnyPublication['trace'],
 	) {
 		const controller = new AbortController();
@@ -468,13 +495,15 @@ export function createG3Stage(options: G3StageOptions) {
 			shading: shading.key,
 			sourcesKey: settled.sources.key,
 			caustic: activeCaustic?.version ?? '',
+			causticScene,
 			controller,
+			interim,
 			live: true,
 		};
 		const current = job;
 		stats.requested++;
-		const traceJob = buildTraceJob(key, settled, camera, size, shading, causticTrace);
-		const accept = (outcome: TraceOutcome) => {
+		const traceJob = buildTraceJob(key, settled, camera, size, shading, interim, causticTrace);
+		const accept = (outcome: TraceOutcome, clean: object | null) => {
 			if (disposed || !current.live || !options.scene() || outcome.status !== 'pass') return;
 			if (!sameEpoch(outcome.epoch, options.client.epoch())) return;
 			const expectedCaustic = activeCaustic?.version ?? '';
@@ -483,7 +512,7 @@ export function createG3Stage(options: G3StageOptions) {
 			// overlay bytes; an ordinary fallback tile after invalid/withheld publishes
 			// without a caustic lease.
 			if (caustic && activeCaustic) {
-				const expectedGpuBytes = outcome.pass.width * outcome.pass.height * 8;
+				const expectedGpuBytes = overlayBytes(outcome.pass, clean !== null);
 				if (!caustic.admitOverlayBytes(expectedGpuBytes)) {
 					tile.clear();
 					overlay.visible = false;
@@ -493,7 +522,7 @@ export function createG3Stage(options: G3StageOptions) {
 					return;
 				}
 			}
-			tile.install(outcome.pass, epochKey(outcome.epoch));
+			tile.install(outcome.pass, epochKey(outcome.epoch), clean);
 			stats.textureBytes = tile.bytes();
 			if (caustic && activeCaustic && !caustic.reportOverlayBytes(tile.bytes())) {
 				tile.clear();
@@ -510,23 +539,36 @@ export function createG3Stage(options: G3StageOptions) {
 				shading: current.shading,
 				sourcesKey: current.sourcesKey,
 				caustic: current.caustic,
+				causticScene: current.causticScene,
+				interim: current.interim,
 			};
 			overlay.visible = true;
 			stats.shown = true;
 			stats.shownEpoch = epochKey(outcome.epoch);
 			stats.published++;
-			const { radiance: _r, ...rest } = outcome.pass;
+			const { radiance: _r, guides: _g, ...rest } = outcome.pass;
 			stats.last = rest;
 			options.onPass?.(outcome.pass, outcome.epoch);
 			options.invalidate();
 		};
-		void options.client.trace(traceJob, accept, controller.signal).then((outcome) => {
+		const { denoiser } = options;
+		const onPass = (outcome: TraceOutcome) => {
+			if (!denoiser || outcome.status !== 'pass') accept(outcome, null);
+			else void denoiser.clean(outcome.pass).then((clean) => accept(outcome, clean));
+		};
+		void options.client.trace(traceJob, onPass, controller.signal).then(async (outcome) => {
+			// The job stays the running one until its last pass is clean: a new view stops both.
+			const clean =
+				denoiser && current.live && outcome.status === 'pass'
+					? await denoiser.clean(outcome.pass)
+					: null;
 			if (job === current) job = null;
 			if (outcome.status === 'pass') {
 				if (!current.live) return;
 				endedFor = inputs;
-				accept(outcome);
+				accept(outcome, clean);
 				if (stats.last?.final) stats.finals++;
+				denoiser?.rest();
 				return;
 			}
 			stats.lastReason = outcome.reason;
@@ -538,6 +580,9 @@ export function createG3Stage(options: G3StageOptions) {
 
 	return {
 		overlay,
+		/** Whether the view waits for its quick picture during an update, or is getting it. */
+		picturing: (): 'waiting' | 'tracing' | null =>
+			job?.interim ? 'tracing' : awaitsPicture ? 'waiting' : null,
 		/**
 		 * Called once per World frame before the draw. Hides a stale tile, aborts
 		 * a stale or paused job, enforces refused-solid fallbacks, and schedules a
@@ -593,7 +638,9 @@ export function createG3Stage(options: G3StageOptions) {
 					// Let the controller observe a D1 transition (it stops obsolete in-flight
 					// work and retains a verified product) while presentation fails closed.
 					const observed = stats.withheldReason ? null : (options.caustic?.read() ?? null);
-					caustic.publish(settled ? observed : null);
+					const requested = settled ? observed : null;
+					causticScene = requested?.identity.sceneRevision ?? '';
+					caustic.publish(requested);
 					caustic.observeFrame();
 					navigation = settled ? observed : null;
 				}
@@ -601,33 +648,41 @@ export function createG3Stage(options: G3StageOptions) {
 				const shading = settled ? shadingMemo(entries, settled) : null;
 				const shadingKey = shading?.key ?? '';
 				const sourcesKey = settled?.sources.key ?? '';
-				const valid = (k: {
+				/** The same view of the same scene in the same light, solved more or less finely. */
+				const matches = (k: {
 					key: string;
 					serial: number;
 					shading: string;
 					sourcesKey: string;
-					caustic: string;
+					causticScene: string;
 				}) =>
 					settled !== null &&
 					k.key === key &&
 					k.serial === settled.serial &&
 					k.shading === shadingKey &&
 					k.sourcesKey === sourcesKey &&
-					k.caustic === causticVersion;
-				if (shown && !(valid(shown) && sameEpoch(shown.epoch, epoch))) {
+					k.causticScene === causticScene;
+				const valid = (k: Parameters<typeof matches>[0] & { caustic: string }) =>
+					matches(k) && k.caustic === causticVersion;
+				if (shown && !(matches(shown) && sameEpoch(shown.epoch, epoch))) {
 					hide();
 					endedFor = '';
 				}
-				// Both producers share one worker, and a trace holds it for whole passes. During a
-				// caustic update a tile would delay every later milestone and then be replaced by it.
+				// Both producers share one worker, and a trace holds it for whole passes. So during a
+				// caustic update a view gets one quick picture, which stays until the update ends.
 				const updating = options.caustic?.updating?.() ?? false;
-				if (job && (updating || !valid(job))) abort();
-				if (!settled || !shading || job || updating || (shown && valid(shown))) return;
+				if (job && (job.interim !== updating || !valid(job))) abort();
+				awaitsPicture = false;
+				if (!settled || !shading || job) return;
+				if (updating && (!activeCaustic || shown)) return;
+				if (shown && !shown.interim && valid(shown)) return;
 				const inputs =
 					`${key}#${settled.serial}#${sourcesKey}#${shadingKey}#${JSON.stringify(epoch)}` +
-					(causticVersion ? `#caustic=${causticVersion}` : '');
+					(causticVersion ? `#caustic=${causticVersion}` : '') +
+					(updating ? '#interim' : '');
 				if (inputs === endedFor) return;
 				const wait = REST_MS - (performance.now() - lastChange);
+				awaitsPicture = updating;
 				if (wait > 0) {
 					if (restTimer === null)
 						restTimer = setTimeout(() => {
@@ -636,7 +691,7 @@ export function createG3Stage(options: G3StageOptions) {
 						}, wait);
 					return;
 				}
-				start(key, settled, camera, size, inputs, shading, activeCaustic?.trace);
+				start(key, settled, camera, size, inputs, shading, updating, activeCaustic?.trace);
 			} finally {
 				options.onCaustic?.(navigation);
 			}
@@ -646,6 +701,7 @@ export function createG3Stage(options: G3StageOptions) {
 				...stats,
 				refusedSolids: [...stats.refusedSolids],
 				shadingMemo: shadingMemo.stats(),
+				...(options.denoiser ? { denoiser: options.denoiser.status() } : {}),
 			};
 			return caustic ? { ...base, caustic: caustic.status() } : base;
 		},
@@ -666,6 +722,7 @@ export function createG3Stage(options: G3StageOptions) {
 			attachedTo = null;
 			caustic?.release();
 			tile.dispose();
+			options.denoiser?.dispose();
 			stats.textureBytes = 0;
 		},
 	};

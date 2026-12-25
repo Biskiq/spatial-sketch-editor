@@ -16,6 +16,7 @@
 import type { Vec3 } from '../atmosphere/types';
 import {
 	contactSplit,
+	contactUnderDielectric,
 	solidOf,
 	solidOfCooperative,
 	touchingSolids,
@@ -36,6 +37,7 @@ import {
 	issue,
 	type ValidationIssue,
 } from './contract';
+import { createChartBoxIndex } from './chart-box-index';
 import { chartKeyOfLeaf } from './domain-validation';
 import {
 	clipPolygonByConvex,
@@ -78,7 +80,51 @@ export type V1ReceiverGeometryOptions = {
 	readonly cellSizeM?: number;
 	/** Stage 6a · refuse (`receiver-leaf-budget-exceeded`) above this many leaves. */
 	readonly maxLeaves?: number;
+	/** What an earlier attempt at another cell size worked out for the same scene and patches. */
+	readonly preparation?: V1GeometryPreparation;
 };
+
+/** Patches, solids and contact cuts, none of which depend on the cell size. */
+export type V1GeometryPreparation = {
+	readonly scene: OpticalScene;
+	readonly patchSizeM: number;
+	readonly patches: Map<string, ReturnType<typeof occurrencePatches>>;
+	readonly solids: Map<string, Solid>;
+	readonly pieces: Map<PatchGeometry, ReceiverPieces>;
+};
+
+type ReceiverPieces = {
+	readonly pieces: readonly PatchGeometry[];
+	/** Pieces from here on lie under a transparent solid and have no D1 patch. */
+	readonly d1Count: number;
+	readonly cut: boolean;
+};
+
+/** Receiver pieces of a patch: D1's exposed parts, then the parts only glass covers. */
+function receiverPieces(
+	patch: PatchGeometry,
+	solids: readonly Solid[],
+	scene: OpticalScene,
+): ReceiverPieces {
+	const touching = touchingSolids(patch, solids);
+	const split = touching.length > 0 ? contactSplit(patch, touching) : null;
+	if (!split) return { pieces: [patch], d1Count: 1, cut: false };
+	const isDielectric = (solid: Solid) =>
+		scene.occurrences.get(solid.path)!.materials.some((m) => m?.surface.kind === 'dielectric');
+	const under = contactUnderDielectric(
+		patch,
+		touching.filter((solid) => !isDielectric(solid)),
+		touching.filter(isDielectric),
+	);
+	return { pieces: [...split.patches, ...under], d1Count: split.patches.length, cut: true };
+}
+
+export function createV1GeometryPreparation(
+	scene: OpticalScene,
+	patchSizeM: number,
+): V1GeometryPreparation {
+	return { scene, patchSizeM, patches: new Map(), solids: new Map(), pieces: new Map() };
+}
 
 export type V1OccurrenceGeometrySummary = {
 	readonly path: string;
@@ -105,6 +151,8 @@ export type V1PatchChartBinding = {
 	readonly barrierGroup: string;
 	readonly chartAreaScaleM2: number;
 	readonly area: number;
+	/** Covered by a transparent solid only: a G4 receiver that D1 has no patch for. */
+	readonly underDielectric?: true;
 	readonly triangles: readonly number[];
 	readonly frame: {
 		readonly origin: Vec3;
@@ -186,10 +234,21 @@ type ChartPlaneGroup = {
 	readonly normal: Vec3;
 	readonly planeOffset: number;
 	readonly chartId: string;
+	/** Of each draw range on this plane, its chart; and the boxes that lie in each chart. */
+	readonly chartOfRange: Map<number, number>;
+	readonly charts: ReceiverBounds[][];
 };
 
 const V1_PLANAR_COS = Math.cos((0.5 * Math.PI) / 180);
 const V1_PLANE_TOLERANCE = 1e-5;
+
+function onPlane(group: ChartPlaneGroup, piece: PatchGeometry): boolean {
+	return (
+		dot(group.normal, normalize(piece.normal)) >= V1_PLANAR_COS &&
+		Math.abs(dot(group.normal, piece.centroid) - group.planeOffset) <=
+			V1_PLANE_TOLERANCE * Math.max(1, Math.sqrt(piece.area))
+	);
+}
 
 /**
  * Build a deterministic plane frame shared by every coplanar patch on one
@@ -206,13 +265,7 @@ function chartPlaneGroup(
 ): ChartPlaneGroup {
 	const normal = normalize(piece.normal);
 	const planeOffset = dot(normal, piece.centroid);
-	const planeScale = Math.max(1, Math.sqrt(piece.area));
-	const match = groups.find(
-		(group) =>
-			dot(group.normal, normal) >= V1_PLANAR_COS &&
-			Math.abs(dot(group.normal, piece.centroid) - group.planeOffset) <=
-				V1_PLANE_TOLERANCE * planeScale,
-	);
+	const match = groups.find((group) => onPlane(group, piece));
 	if (match) return match;
 	const reference: Vec3 = Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
 	let uAxis = normalize(cross(normal, reference));
@@ -224,9 +277,69 @@ function chartPlaneGroup(
 		normal,
 		planeOffset,
 		chartId: `v1-chart:${path}:${sideName}:p${parity}:g${groups.length}`,
+		chartOfRange: new Map(),
+		charts: [],
 	};
 	groups.push(group);
 	return group;
+}
+
+/**
+ * The chart of a patch on its plane. Cells are found by their boxes, so no two may overlap in a
+ * chart. Patches of one draw range share a grid and never do. Two ranges that meet on a slant, such
+ * as the floors of two rooms, can: the later one then gets a chart of its own.
+ */
+function chartOfPatch(
+	group: ChartPlaneGroup,
+	patch: PatchGeometry,
+	patches: readonly PatchGeometry[],
+	ranges: number,
+): string {
+	if (ranges === 1) return group.chartId;
+	let at = group.chartOfRange.get(patch.range);
+	if (at === undefined) {
+		const boxes: ReceiverBounds[] = [];
+		for (const other of patches)
+			if (other.range === patch.range && other.side === patch.side && onPlane(group, other))
+				boxes.push(projectedBounds(other, group.frame));
+		at = group.charts.findIndex((held) => !anyOverlap(held, boxes));
+		if (at < 0) at = group.charts.push([]) - 1;
+		for (const box of boxes) group.charts[at]!.push(box);
+		group.chartOfRange.set(patch.range, at);
+	}
+	return at === 0 ? group.chartId : `${group.chartId}:r${at}`;
+}
+
+function projectedBounds({ triangles }: PatchGeometry, frame: ChartFrame): ReceiverBounds {
+	let [uMin, uMax, vMin, vMax] = [Infinity, -Infinity, Infinity, -Infinity];
+	for (let i = 0; i + 2 < triangles.length; i += 3) {
+		const [u, v] = projectPoint(frame, [triangles[i]!, triangles[i + 1]!, triangles[i + 2]!]);
+		uMin = Math.min(uMin, u);
+		uMax = Math.max(uMax, u);
+		vMin = Math.min(vMin, v);
+		vMax = Math.max(vMax, v);
+	}
+	return { uMin, uMax, vMin, vMax };
+}
+
+/** Whether a box of `a` and one of `b` share area. Boxes that only touch do not. */
+function anyOverlap(a: readonly ReceiverBounds[], b: readonly ReceiverBounds[]): boolean {
+	if (a.length === 0 || b.length === 0) return false;
+	const boxOf = ({ uMin, uMax, vMin, vMax }: ReceiverBounds) => ({
+		minU: uMin,
+		maxU: uMax,
+		minV: vMin,
+		maxV: vMax,
+	});
+	const index = createChartBoxIndex(a.map(boxOf));
+	return b.some((box) =>
+		index.query(boxOf(box)).some((i) => {
+			const held = a[i]!;
+			return (
+				held.uMin < box.uMax && box.uMin < held.uMax && held.vMin < box.vMax && box.vMin < held.vMax
+			);
+		}),
+	);
 }
 
 function projectPoint(frame: ChartFrame, world: Vec3): Point2 {
@@ -699,7 +812,7 @@ export function buildV1ReceiverGeometry(
 		string,
 		{ readonly kind: 's1-chart'; readonly chartId: string }
 	>();
-	const chartKeyByChartId = new Map<string, string>();
+	const chartKeyByOwner = new Map<string, string>();
 	let leafSerial = 0;
 	for (const [path, occurrence] of entries) {
 		const patches = patchesByPath.get(path)!;
@@ -717,11 +830,9 @@ export function buildV1ReceiverGeometry(
 			const materialIndex = occurrence.mesh.ranges[patch.range]?.range.materialIndex;
 			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
 			if (!material || material.surface.kind !== 'opaque') continue;
-			const touching = touchingSolids(patch, solids);
-			const split = touching.length > 0 ? contactSplit(patch, touching) : null;
-			const pieces = split ? split.patches : [patch];
-			if (split) contactCutCount += 1;
-			for (const piece of pieces) {
+			const { pieces, d1Count, cut } = receiverPieces(patch, solids, scene);
+			if (cut) contactCutCount += 1;
+			for (const [pi, piece] of pieces.entries()) {
 				patchCount += 1;
 				const sideName = piece.side === 0 ? 'front' : 'back';
 				sides.add(sideName);
@@ -745,8 +856,15 @@ export function buildV1ReceiverGeometry(
 					Math.abs(projected.surfaceArea - projected.area) > areaScaleTolerance
 						? projected.surfaceArea / projected.area
 						: 1;
-				const chartId = planeGroup.chartId;
-				const component = `v1-comp:${path}:${sideName}:p${parity}`;
+				const chartId = chartOfPatch(
+					planeGroup,
+					patch,
+					patches.patches,
+					occurrence.mesh.ranges.length,
+				);
+				// Its own component keeps the light under glass from being smoothed into the area beside it.
+				const component = `v1-comp:${path}:${sideName}:p${parity}${pi >= d1Count ? ':under-dielectric' : ''}`;
+				const chartOwner = `${component}\0${chartId}`;
 				const barrierGroup = encodeCanonicalTuple([
 					'g4-v1-barrier/v1',
 					path,
@@ -760,7 +878,7 @@ export function buildV1ReceiverGeometry(
 					chart = { kind: 's1-chart' as const, chartId };
 					chartObjectByChartId.set(chartId, chart);
 				}
-				let chartKey = chartKeyByChartId.get(chartId);
+				let chartKey = chartKeyByOwner.get(chartOwner);
 				if (!chartKey) {
 					chartKey = encodeCanonicalTuple([
 						domainKey,
@@ -770,7 +888,7 @@ export function buildV1ReceiverGeometry(
 						's1-chart',
 						chartId,
 					]);
-					chartKeyByChartId.set(chartId, chartKey);
+					chartKeyByOwner.set(chartOwner, chartKey);
 				}
 				const leafId = `v1-cell-${leafSerial++}`;
 				const alphaMasked = material.coverage !== null;
@@ -912,6 +1030,7 @@ export function buildV1ReceiverGeometry(
 					barrierGroup,
 					chartAreaScaleM2,
 					area: projected.area,
+					...(pi >= d1Count ? { underDielectric: true as const } : {}),
 					triangles: Array.from(piece.triangles),
 					frame: {
 						origin: [frame.origin[0], frame.origin[1], frame.origin[2]],
@@ -1025,15 +1144,25 @@ export async function buildV1ReceiverGeometryCooperative(
 			message: 'No selected V1 occurrences are available for receiver geometry.',
 		};
 	// Stage 1: cooperative occurrence patch & solid extraction.
-	const patchesByPath = new Map<string, ReturnType<typeof occurrencePatches>>();
+	const given = options.preparation;
+	const prepared =
+		given?.scene === scene && given.patchSizeM === patchSize
+			? given
+			: createV1GeometryPreparation(scene, patchSize);
+	const patchesByPath = prepared.patches;
 	const solids: Solid[] = [];
 	for (const [path, occurrence] of entries) {
-		const patches = await occurrencePatchesCooperative(occurrence, patchSize, clock, shouldStop);
+		const patches =
+			patchesByPath.get(path) ??
+			(await occurrencePatchesCooperative(occurrence, patchSize, clock, shouldStop));
 		if (patches === null) return cancelledV1Geometry();
 		patchesByPath.set(path, patches);
 		if (patches.solid) {
-			const solid = await solidOfCooperative(path, patches.solid, clock, shouldStop);
+			const solid =
+				prepared.solids.get(path) ??
+				(await solidOfCooperative(path, patches.solid, clock, shouldStop));
 			if (solid === null) return cancelledV1Geometry();
+			prepared.solids.set(path, solid);
 			solids.push(solid);
 		}
 		if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledV1Geometry();
@@ -1047,7 +1176,7 @@ export async function buildV1ReceiverGeometryCooperative(
 		string,
 		{ readonly kind: 's1-chart'; readonly chartId: string }
 	>();
-	const chartKeyByChartId = new Map<string, string>();
+	const chartKeyByOwner = new Map<string, string>();
 	let leafSerial = 0;
 	let patchesProcessed = 0;
 	for (const [path, occurrence] of entries) {
@@ -1073,10 +1202,10 @@ export async function buildV1ReceiverGeometryCooperative(
 			const materialIndex = occurrence.mesh.ranges[patch.range]?.range.materialIndex;
 			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
 			if (!material || material.surface.kind !== 'opaque') continue;
-			const touching = touchingSolids(patch, solids);
-			const split = touching.length > 0 ? contactSplit(patch, touching) : null;
-			const pieces = split ? split.patches : [patch];
-			if (split) contactCutCount += 1;
+			let found = prepared.pieces.get(patch);
+			if (!found) prepared.pieces.set(patch, (found = receiverPieces(patch, solids, scene)));
+			const { pieces, d1Count, cut } = found;
+			if (cut) contactCutCount += 1;
 			for (let pi = 0; pi < pieces.length; pi++) {
 				if (pi > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
 					return cancelledV1Geometry();
@@ -1104,8 +1233,15 @@ export async function buildV1ReceiverGeometryCooperative(
 					Math.abs(projected.surfaceArea - projected.area) > areaScaleTolerance
 						? projected.surfaceArea / projected.area
 						: 1;
-				const chartId = planeGroup.chartId;
-				const component = `v1-comp:${path}:${sideName}:p${parity}`;
+				const chartId = chartOfPatch(
+					planeGroup,
+					patch,
+					patches.patches,
+					occurrence.mesh.ranges.length,
+				);
+				// Its own component keeps the light under glass from being smoothed into the area beside it.
+				const component = `v1-comp:${path}:${sideName}:p${parity}${pi >= d1Count ? ':under-dielectric' : ''}`;
+				const chartOwner = `${component}\0${chartId}`;
 				const barrierGroup = encodeCanonicalTuple([
 					'g4-v1-barrier/v1',
 					path,
@@ -1119,7 +1255,7 @@ export async function buildV1ReceiverGeometryCooperative(
 					chart = { kind: 's1-chart' as const, chartId };
 					chartObjectByChartId.set(chartId, chart);
 				}
-				let chartKey = chartKeyByChartId.get(chartId);
+				let chartKey = chartKeyByOwner.get(chartOwner);
 				if (!chartKey) {
 					chartKey = encodeCanonicalTuple([
 						domainKey,
@@ -1129,7 +1265,7 @@ export async function buildV1ReceiverGeometryCooperative(
 						's1-chart',
 						chartId,
 					]);
-					chartKeyByChartId.set(chartId, chartKey);
+					chartKeyByOwner.set(chartOwner, chartKey);
 				}
 				const leafId = `v1-cell-${leafSerial++}`;
 				const alphaMasked = material.coverage !== null;
@@ -1274,6 +1410,7 @@ export async function buildV1ReceiverGeometryCooperative(
 					barrierGroup,
 					chartAreaScaleM2,
 					area: projected.area,
+					...(pi >= d1Count ? { underDielectric: true as const } : {}),
 					triangles: Array.from(piece.triangles),
 					frame: {
 						origin: [frame.origin[0], frame.origin[1], frame.origin[2]],

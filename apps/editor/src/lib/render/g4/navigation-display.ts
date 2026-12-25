@@ -30,6 +30,7 @@ import type { Epoch } from '../optics/types';
 import type { CausticCandidatePayload } from './caustic-producer';
 import { createCausticBindingPointLookup, createCausticReceiverCellLookup } from './q-receiver';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
+import { projectDisplayNonNegative } from './spectral-projection';
 
 const PI = Math.PI;
 /** Soft cooperative slice budget before yielding to the worker event loop.
@@ -142,6 +143,35 @@ const finiteNonNegativeScaled = (
  * genuinely negative radiance term. */
 const READBACK_ROUNDOFF = 1e-9;
 
+/** Spectral-first generations carry signed dual lanes; navigation projects them once for display. */
+const isSpectralNavigationField = (field: {
+	readonly channelSignedness?: readonly boolean[];
+}): boolean => Array.isArray(field.channelSignedness) && field.channelSignedness.some(Boolean);
+
+const finiteSignedScaled = (values: ArrayLike<number>, length: number): boolean => {
+	if (values.length !== length) return false;
+	for (let i = 0; i < values.length; i++) if (!Number.isFinite(values[i]!)) return false;
+	return true;
+};
+
+/** Project one signed or nonnegative triple to nonnegative display RGB (E2 once). */
+function projectNavigationTriple(
+	values: ArrayLike<number>,
+	offset: number,
+	spectralFirst: boolean,
+): [number, number, number] | null {
+	const lane = [values[offset] ?? 0, values[offset + 1] ?? 0, values[offset + 2] ?? 0] as const;
+	if (!lane.every(Number.isFinite)) return null;
+	if (!spectralFirst) return [Math.max(0, lane[0]), Math.max(0, lane[1]), Math.max(0, lane[2])];
+	const projection = projectDisplayNonNegative({ dual: lane }, 'rec709-display');
+	if (projection.status !== 'feasible' || !projection.projectedRgb) return null;
+	return [
+		Math.max(0, projection.projectedRgb[0]),
+		Math.max(0, projection.projectedRgb[1]),
+		Math.max(0, projection.projectedRgb[2]),
+	];
+}
+
 const withheld = (epoch: Epoch, reason: string, extra: readonly string[] = []) => ({
 	status: 'withheld' as const,
 	epoch,
@@ -205,6 +235,7 @@ export function validateCausticNavigationPayload(
 	if (!field || field.status !== 'measured') return 'provisional-field-not-permitted';
 	if (field.basisKey !== readback.provenance?.basisKey) return 'basis-key-mismatch';
 	if (field.dimension !== 3) return 'invalid-caustic-navigation-dimension';
+	const spectralFirst = isSpectralNavigationField(field);
 	if (!mesh || !Array.isArray(mesh.cells)) return 'invalid-caustic-navigation-field';
 	if (!Array.isArray(bindings) || bindings.length === 0)
 		return 'invalid-caustic-navigation-bindings';
@@ -237,10 +268,21 @@ export function validateCausticNavigationPayload(
 		certificate.bound > 0
 			? certificate.bound
 			: 0;
-	if (!finiteNonNegativeScaled(total, exitanceScale, channels, solverBound))
-		return 'invalid-caustic-navigation-total';
-	if (!finiteNonNegativeScaled(bounce, bounceScale, channels, solverBound))
-		return 'invalid-caustic-navigation-bounce';
+	if (spectralFirst) {
+		if (!finiteSignedScaled(total, channels)) return 'invalid-caustic-navigation-total';
+		if (!finiteSignedScaled(bounce, channels)) return 'invalid-caustic-navigation-bounce';
+		for (let i = 0; i < count; i++) {
+			if (projectNavigationTriple(total, i * 3, true) === null)
+				return 'invalid-caustic-navigation-total';
+			if (projectNavigationTriple(bounce, i * 3, true) === null)
+				return 'invalid-caustic-navigation-bounce';
+		}
+	} else {
+		if (!finiteNonNegativeScaled(total, exitanceScale, channels, solverBound))
+			return 'invalid-caustic-navigation-total';
+		if (!finiteNonNegativeScaled(bounce, bounceScale, channels, solverBound))
+			return 'invalid-caustic-navigation-bounce';
+	}
 	if (!nonEmpty(request.layoutKey)) return 'stale-layout';
 	if (!(request.level === 'coarse' || request.level === 'fine')) return 'invalid-display-level';
 	if (!Array.isArray(request.sites)) return 'invalid-navigation-sites';
@@ -327,6 +369,7 @@ export async function evaluateCausticNavigation(
 	if (layoutCheck.status === 'stopped') return layoutCheck.outcome;
 
 	const { readback, field, mesh, bindings } = payload;
+	const spectralFirst = isSpectralNavigationField(field);
 	const set = display!.set!;
 	const state = display!.state;
 	const patchKeys = readback.ordinary.patches.keys;
@@ -385,8 +428,12 @@ export async function evaluateCausticNavigation(
 							-fogDepth(fog, rays.origin, ds.direction[rays.indices[k]!]!, rays.distance[k]!),
 						)
 					: 1;
+			const returned = spectralFirst ? projectNavigationTriple(patchTotal, pi * 3, true) : null;
+			if (spectralFirst && returned === null)
+				return withheld(epoch, 'invalid-caustic-navigation-total');
 			for (let c = 0; c < 3; c++) {
-				const value = (patchTotal[pi * 3 + c]! * beer) / PI;
+				const rawTotal = returned ? returned[c]! : patchTotal[pi * 3 + c]!;
+				const value = (rawTotal * beer) / PI;
 				radiance[k * 3 + c] = value;
 			}
 		}
@@ -450,15 +497,26 @@ export async function evaluateCausticNavigation(
 							if (
 								!Array.isArray(combined) ||
 								combined.length !== 3 ||
-								combined.some((v) => !Number.isFinite(v) || v < -READBACK_ROUNDOFF)
+								combined.some(
+									(v) => !Number.isFinite(v) || (!spectralFirst && v < -READBACK_ROUNDOFF),
+								)
 							)
 								return withheld(epoch, 'invalid-caustic-navigation-field');
+							const combinedDisplay = projectNavigationTriple(combined, 0, spectralFirst);
+							if (combinedDisplay === null)
+								return withheld(epoch, 'invalid-caustic-navigation-field');
+							const returnDisplay = projectNavigationTriple(
+								patchReturn,
+								patchIndex * 3,
+								spectralFirst,
+							);
+							if (returnDisplay === null)
+								return withheld(epoch, 'invalid-caustic-navigation-bounce');
 							mappedChartSamples++;
-							raw[0] = Math.max(0, combined[0]!);
-							raw[1] = Math.max(0, combined[1]!);
-							raw[2] = Math.max(0, combined[2]!);
-							for (let c = 0; c < 3; c++)
-								ret[c] = Math.max(0, patchReturn[patchIndex * 3 + c]!) / PI;
+							raw[0] = combinedDisplay[0];
+							raw[1] = combinedDisplay[1];
+							raw[2] = combinedDisplay[2];
+							for (let c = 0; c < 3; c++) ret[c] = returnDisplay[c]! / PI;
 							for (let c = 0; c < 3; c++) {
 								rawPeak = Math.max(rawPeak, raw[c]!);
 								returnPeak = Math.max(returnPeak, ret[c]!);
@@ -549,6 +607,10 @@ export async function evaluateCausticNavigation(
 	]);
 	if (stats.unmappedChartSamples > 0) labels.add('navigation-partial-receiver-coverage');
 	if (zero) labels.add('navigation-zero');
+	if (spectralFirst) {
+		labels.add('linear-spectral-first');
+		labels.add('display-projection-e2');
+	}
 	const bank: CausticNavigationBank = {
 		level: request.level,
 		layoutKey: request.layoutKey,

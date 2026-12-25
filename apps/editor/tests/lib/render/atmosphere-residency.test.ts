@@ -1,6 +1,6 @@
 /**
- * E1 bounded residency: GPU aerial tables (at most the current and one
- * retired), the per-realm optical product cache (count and bytes) and the
+ * E1 bounded residency: GPU aerial tables (rewritten in place; at most
+ * the current and one retired across a change of shape), the per-realm optical product cache (count and bytes) and the
  * directional table cache.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -16,7 +16,7 @@ import {
 	worldRecipeTables,
 } from '$lib/render/atmosphere/spectral/world';
 import type { MsTable } from '$lib/render/atmosphere/spectral/ms-field';
-import { createAerialPerspective } from '$lib/render/aerial-perspective';
+import { aerialTexture, createAerialPerspective } from '$lib/render/aerial-perspective';
 import {
 	geographicProductResidency,
 	installGeographicOpticalProduct,
@@ -44,15 +44,38 @@ function aerialAt(altitude: number) {
 }
 
 describe('E1 bounded atmospheric residency', { timeout: 30_000 }, () => {
-	it('keeps at most the current and one retired aerial texture', () => {
+	it('rewrites one aerial texture in place, so an object Three does not refresh keeps a live table', () => {
 		const dispose = vi.spyOn(Data3DTexture.prototype, 'dispose');
+		const uploads = vi.spyOn(Data3DTexture.prototype, 'needsUpdate', 'set');
 		const states = [10, 20, 30, 40, 50].map(aerialAt);
 		const aerial = createAerialPerspective(states[0]!);
-		for (const state of states.slice(1)) aerial.update(state);
-		// Five tables created, three released; current and one retired remain.
-		expect(dispose).toHaveBeenCalledTimes(3);
+		const fog = aerial.fogNode;
+		for (const state of states.slice(1))
+			expect(aerial.update(state)).toEqual({ rebuilt: false, uploaded: true });
+		expect(aerial.fogNode).toBe(fog);
+		expect(dispose).not.toHaveBeenCalled();
+		expect(new Set(uploads.mock.contexts).size).toBe(1);
+		const texture = uploads.mock.contexts[0] as unknown as Data3DTexture;
+		expect(texture.image.data).toEqual(aerialTexture(states[4]!.table, 0).image.data);
 		aerial.dispose();
-		expect(dispose).toHaveBeenCalledTimes(5);
+		expect(dispose).toHaveBeenCalledTimes(1);
+		uploads.mockRestore();
+		dispose.mockRestore();
+	});
+
+	it('keeps at most the current and one retired texture when the table changes shape', () => {
+		const dispose = vi.spyOn(Data3DTexture.prototype, 'dispose');
+		const state = aerialAt(30);
+		const reshaped = (key: string, maxDistanceMeters: number) => ({
+			...state,
+			table: { ...state.table, key, maxDistanceMeters },
+		});
+		const aerial = createAerialPerspective(state);
+		for (const next of [reshaped('a', 1e5), reshaped('b', 2e5 + 1), reshaped('c', 3e5)])
+			expect(aerial.update(next)).toEqual({ rebuilt: true, uploaded: true });
+		expect(dispose).toHaveBeenCalledTimes(2);
+		aerial.dispose();
+		expect(dispose).toHaveBeenCalledTimes(4);
 		dispose.mockRestore();
 	});
 

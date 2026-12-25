@@ -87,7 +87,7 @@ function invert3(m: number[][]): number[][] {
 }
 
 /** G⁻¹ of the basis against the target weights, integrated at 0.5 nm. */
-const DUAL = (() => {
+export const SPECTRUM_DUAL = (() => {
 	const g = [
 		[0, 0, 0],
 		[0, 0, 0],
@@ -106,7 +106,8 @@ const DUAL = (() => {
 export function projection(lambda: number): Rgb {
 	const t = targetWeights(lambda);
 	return [0, 1, 2].map(
-		(c) => t[0] * DUAL[0]![c]! + t[1] * DUAL[1]![c]! + t[2] * DUAL[2]![c]!,
+		(c) =>
+			t[0] * SPECTRUM_DUAL[0]![c]! + t[1] * SPECTRUM_DUAL[1]![c]! + t[2] * SPECTRUM_DUAL[2]![c]!,
 	) as Rgb;
 }
 

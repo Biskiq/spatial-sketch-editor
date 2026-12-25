@@ -11,6 +11,7 @@
  */
 import {
 	beerTransmittance,
+	ggxAlpha,
 	isDispersive,
 	sampleDielectric,
 } from '@portfolio/project-model/materials';
@@ -19,12 +20,28 @@ import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { tangentFrame } from '../emitters/sampling';
 import { queryOpticalScene } from '../optics/query';
-import type { OpticalHit, SurfaceShading } from '../optics/types';
+import type { OpticalHit, QueryResult, SurfaceShading } from '../optics/types';
 import type { OpticalScene } from '../optics/scene';
 import { sampler as createSampler } from '../transport/random';
 import type { Sampler } from '../transport/random';
-import { projection, sampleWavelength, upsample } from '../transport/spectrum';
-import { lobes, sampleSurface } from '../transport/surface';
+import { BOUNCE_MIN_BREADTH, type EyeBounce } from '../transport/bounce-filter';
+import {
+	AIMED_SHARE,
+	aimBounce,
+	behindSheet,
+	resolveAim,
+	type Aim,
+	type BroadGuide,
+} from '../transport/broad-guide';
+import { LAMBDA_PDF, projection, sampleWavelength, upsample } from '../transport/spectrum';
+import {
+	broadShare,
+	diffuseClosureScale,
+	hasSpecularLobe,
+	lobes,
+	sampleSurface,
+	scatterSurface,
+} from '../transport/surface';
 import { MAX_STACK } from '../transport/vertex';
 import { Band, dot, neg, toLocal, toWorld, type From, type StackEntry } from '../transport/context';
 import { fogDepth } from '../weather/bounds';
@@ -43,6 +60,13 @@ import { initForwardMediumStack } from './forward-scattering';
 import type { CausticQProvider, CausticQResult } from './q-receiver';
 import { listUReceiverSources, queryUReceiver, uReceiverEntryForLeaf } from './u-receiver';
 import { supportMatchesPoint } from './u-receiver-geometry';
+import { queryTableLeaf } from './u-receiver-eval';
+import {
+	evaluateUReceiverTableAt,
+	findUReceiverTableLeaf,
+	type UReceiverTableLeaf,
+} from './u-receiver-table';
+import { diffuseResponseFamily } from './response-eval';
 import { validateUReceiverIdentityMatch } from './u-receiver-validation';
 import type {
 	UReceiverPoint,
@@ -53,6 +77,7 @@ import type {
 	UReceiverStoreIdentity,
 } from './u-receiver-types';
 import { scatterForwardSheet } from './forward-scattering';
+import type { DaylightReader } from './received-daylight';
 import {
 	replayDispersiveEyeSuffix,
 	type CommonNodeSpectralField,
@@ -74,10 +99,22 @@ export type EyeTransportContext = {
 };
 
 /**
+ * The caustic light every patch sends out by matte reflection, all further bounces included. A path
+ * that has bounced off a broad lobe reads it and stops there, as ordinary paths stop at D1.
+ */
+export type CausticClosure = {
+	/** Mean radiance over the patch and over all directions, or `null` where none is known. */
+	radiance(hit: OpticalHit): Rgb | null;
+};
+export const CAUSTIC_CLOSURE_EMITTER = 'caustic-closure';
+
+/**
  * Opt-in Stage 4c physical dispersive eye-suffix replay data. When supplied at
  * a dispersive interface the stage-4b common-node quadrature replay selects
  * the wavelength and estimator weight, and the contribution is qualified with
- * `dispersive-eye-suffix-replayed` and `single-dual-projection`.
+ * `dispersive-eye-suffix-replayed` and `single-dual-projection`. Each receiver that
+ * kept its spectrum supplies its own light at that wavelength; the payload's field
+ * stands in, once per path, only for a receiver that kept none.
  */
 export type EyeDispersiveReplayInput = {
 	readonly quadrature: DispersiveEyeQuadrature;
@@ -95,6 +132,10 @@ export type EyeTransportInput = {
 	readonly stratum?: number;
 	readonly rotation?: number;
 	readonly dispersiveReplay?: EyeDispersiveReplayInput;
+	/** The caller reads the result at once and drops it, so it need not be frozen. */
+	readonly transient?: boolean;
+	/** What the first ray meets, when the ordinary path already asked. */
+	readonly first?: QueryResult;
 	readonly stack?: readonly StackEntry[];
 	readonly qProvider?: CausticQProvider;
 	readonly uStore?: UReceiverStore;
@@ -104,9 +145,24 @@ export type EyeTransportInput = {
 	readonly maxDepth?: number;
 	readonly maxTriangleBudget?: number;
 	readonly rouletteDepth?: number;
+	/** Where broad bounces find caustic light. Without it the lobe alone draws them. */
+	readonly guide?: BroadGuide | null;
+	/**
+	 * Daylight that receivers gathered, sampled where a path sees it. The cell means of the same
+	 * light are then left out. A field that holds such light must be read with this.
+	 */
+	readonly daylight?: DaylightReader | null;
+	/** Without it paths go on until roulette ends them. */
+	readonly closure?: CausticClosure | null;
 };
 
 export type EyeContributionOwner = 'retained-Q' | 'explicit-U';
+
+export type EyeContributionAuthority =
+	| 'stage-3a-local-q'
+	| 'g4-explicit-u'
+	| 'g4-gathered-daylight'
+	| 'g4-caustic-closure';
 
 export type EyeContributionTag = {
 	readonly kind: 'eye-path-contribution';
@@ -118,7 +174,7 @@ export type EyeContributionTag = {
 	readonly owner: EyeContributionOwner;
 	readonly term: 'Q' | 'U';
 	readonly responseClass: 'Q' | 'U';
-	readonly authority: 'stage-3a-local-q' | 'g4-explicit-u';
+	readonly authority: EyeContributionAuthority;
 	readonly emitter: string;
 	readonly sourceId: string | null;
 	readonly eventIds: readonly string[];
@@ -194,6 +250,8 @@ export type EyePathSample = {
 			readonly rgb: Rgb;
 		}[];
 	};
+	/** The first matte bounce, when the path has one and carries no single wavelength there. */
+	readonly bounce: EyeBounce | null;
 	readonly omissions: readonly EyeOmission[];
 	readonly termination: EyeTermination;
 	readonly labels: readonly string[];
@@ -204,11 +262,24 @@ export type EyePathSample = {
 	readonly stats: EyeTraceStats;
 };
 
+/** The light of a path that reaches the eye through its first broad bounce: Q, then U. */
+export function bouncedLight({
+	bounce,
+	contributions,
+}: Pick<EyePathSample, 'bounce' | 'contributions'>): number[] {
+	const [retainedQ, explicitU] = [zeroRgb(), zeroRgb()];
+	if (bounce)
+		for (const { tag } of contributions)
+			if (tag.eyeOrder > bounce.eyeOrder)
+				addRgb(tag.owner === 'retained-Q' ? retainedQ : explicitU, tag.rgb);
+	return [...retainedQ, ...explicitU];
+}
+
 type PendingContribution = {
 	readonly eyeOrder: number;
 	readonly owner: EyeContributionOwner;
 	readonly term: 'Q' | 'U';
-	readonly authority: 'stage-3a-local-q' | 'g4-explicit-u';
+	readonly authority: EyeContributionAuthority;
 	readonly emitter: string;
 	readonly sourceId: string | null;
 	readonly eventIds: readonly string[];
@@ -234,6 +305,8 @@ type UHitInfo =
 			readonly family: string;
 			readonly sourceIds: readonly string[];
 			readonly expectedIdentity: UReceiverStoreIdentity;
+			/** Set when exact statistics answer for this leaf. */
+			readonly tableLeaf: UReceiverTableLeaf | null;
 	  }
 	| { readonly available: false; readonly reason: string };
 
@@ -254,6 +327,9 @@ const EYE_REPLAY_LABELS = [
 	'single-dual-projection',
 	'wavelength-continuous-suffix',
 ] as const;
+
+/** One wavelength reads the light its receiver kept for that part of the spectrum. */
+const EYE_BAND_LABELS = ['dispersive-eye-suffix-banded', 'single-dual-projection'] as const;
 
 const EYE_REPLAY_REUSE_LABEL = 'dispersive-eye-suffix-replay-reuse' as const;
 
@@ -315,10 +391,22 @@ function replayBandContribution(
 	replay: DispersiveEyeSuffixReplay,
 ): { readonly throughput: Rgb; readonly rgb: Rgb } {
 	const w = projection(band.lambda!);
-	const scalar = beta[0] * replay.incoming * replay.suffix * replay.estimatorWeight;
+	// `beta` already carries the quadrature's weight relative to a uniform wavelength.
+	const scalar = (beta[0] * replay.incoming * replay.suffix) / LAMBDA_PDF;
 	return {
 		throughput: [beta[0], beta[1], beta[2]],
 		rgb: [scalar * w[0], scalar * w[1], scalar * w[2]],
+	};
+}
+
+/** Throughput times light that is already projected. */
+function bandedContribution(
+	beta: Rgb,
+	light: Rgb,
+): { readonly throughput: Rgb; readonly rgb: Rgb } {
+	return {
+		throughput: [beta[0], beta[1], beta[2]],
+		rgb: [beta[0] * light[0], beta[1] * light[1], beta[2] * light[2]],
 	};
 }
 
@@ -347,7 +435,25 @@ function resolveUHitInfo(input: EyeTransportInput, hit: OpticalHit): UHitInfo {
 	if (!point) return { available: false, reason: 'u-support-unavailable' };
 	if (point.side !== hit.side) return { available: false, reason: 'support-mismatch' };
 	const entry = uReceiverEntryForLeaf(store, point.leafId);
-	if (!entry) return { available: false, reason: 'leaf-missing' };
+	if (!entry) {
+		const leaf = store.table ? findUReceiverTableLeaf(store.table, point.leafId) : null;
+		if (!leaf) return { available: false, reason: 'leaf-missing' };
+		if (leaf.side !== point.side) return { available: false, reason: 'support-mismatch' };
+		const stale = validateUReceiverIdentityMatch(
+			store.identity,
+			{ ...input.uExpectedIdentity, leafId: point.leafId },
+			point.leafId,
+		);
+		if (stale) return { available: false, reason: stale };
+		return {
+			available: true,
+			point,
+			family: leaf.family,
+			sourceIds: store.table!.sourceIds,
+			expectedIdentity: input.uExpectedIdentity,
+			tableLeaf: leaf,
+		};
+	}
 	if (entry.coverage === 'unavailable') return { available: false, reason: 'coverage-unavailable' };
 	if (!supportMatchesPoint(entry.support, point) || entry.side !== point.side)
 		return { available: false, reason: 'support-mismatch' };
@@ -368,8 +474,18 @@ function resolveUHitInfo(input: EyeTransportInput, hit: OpticalHit): UHitInfo {
 		family: entry.response.family,
 		sourceIds,
 		expectedIdentity,
+		tableLeaf: null,
 	};
 }
+
+/** The path was aimed at light that it does not reach; other paths count that in. */
+const aimedAway = (order: number): EyeTermination => ({
+	reason: 'aim-missed',
+	order,
+	label: 'aim-missed',
+	terminalApproximation: false,
+	omittedMassBound: 0,
+});
 
 export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 	const modeInfo = resolveEyeEstimatorAvailability({
@@ -408,6 +524,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					mode: modeInfo.mode,
 					radiance: zeroRgb(),
 					contributions: [] as readonly EyeContribution[],
+					bounce: null,
 					ownership: {
 						retainedQ: zeroRgb(),
 						explicitU: zeroRgb(),
@@ -481,6 +598,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				mode: modeInfo.mode,
 				radiance: zeroRgb(),
 				contributions: [],
+				bounce: null,
 				ownership: {
 					retainedQ: zeroRgb(),
 					explicitU: zeroRgb(),
@@ -514,6 +632,9 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 	const rouletteDepth = input.rouletteDepth ?? EYE_TRANSPORT_DEFAULT_ROULETTE_DEPTH;
 	const exchangePolicy: ExchangeSheetPolicy = input.exchangePolicy ?? 'stage3a-d1-reject-all';
 	const pathLettersEyeToLight: string[] = [];
+	let bounced = false;
+	let bounce: EyeBounce | null = null;
+	let aim: Aim | null = null;
 	let termination: EyeTermination | null = null;
 	let activeReplay: DispersiveEyeSuffixReplay | null = null;
 	let replayConsumed = false;
@@ -527,9 +648,11 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		eyeOrder: number,
 		hit: OpticalHit,
 		qResult: Extract<CausticQResult, { ok: true }>,
+		/** Direct light at the path's wavelength, when it has one and the receiver kept it. */
+		banded: Rgb | null,
 	): void => {
 		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
-		const replayReady = band.lambda !== null && activeReplay !== null;
+		const replayReady = band.lambda !== null && activeReplay !== null && !banded;
 		const zeroRadiance = isZeroRgb(qResult.radiance);
 		let projectionResult: { readonly throughput: Rgb; readonly rgb: Rgb };
 		let boundaryLabels: readonly string[];
@@ -555,6 +678,16 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				projectionResult = replayBandContribution(band, state.beta, activeReplay);
 				boundaryLabels = EYE_REPLAY_LABELS;
 			}
+		} else if (banded) {
+			// D1 holds its bounce in RGB; a spectral path reads that as it reads ordinary bounce.
+			projectionResult = bandedContribution(state.beta, banded);
+			const { rgb } = projectBandContribution(band, state.beta, [
+				qResult.bounceExitance[0] / Math.PI,
+				qResult.bounceExitance[1] / Math.PI,
+				qResult.bounceExitance[2] / Math.PI,
+			]);
+			addRgb(projectionResult.rgb, rgb);
+			boundaryLabels = activeReplay ? EYE_REPLAY_LABELS : EYE_BAND_LABELS;
 		} else {
 			projectionResult = projectBandContribution(band, state.beta, qResult.radiance);
 			boundaryLabels = eyeSpectralBoundaryLabels(band.lambda, false);
@@ -568,7 +701,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		}
 		if (!qResult.qualified) qualified = false;
 		if (band.lambda !== null && !replayReady) {
-			qualified = false;
+			if (!banded) qualified = false;
 			for (const label of boundaryLabels) labels.add(label);
 		}
 		pendingContributions.push({
@@ -595,10 +728,13 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		hit: OpticalHit,
 		result: UReceiverQuerySuccess,
 		routeExplicitFallback: boolean,
+		/** Light of each contribution at the path's wavelength, when it has one. */
+		banded: readonly Rgb[] | null,
 	): void => {
 		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
-		const replayReady = band.lambda !== null && activeReplay !== null;
-		for (const contribution of result.contributions) {
+		for (const [index, contribution] of result.contributions.entries()) {
+			const light = banded?.[index];
+			const replayReady = band.lambda !== null && activeReplay !== null && !light;
 			const zeroRadiance = isZeroRgb(contribution.rgb);
 			let projectionResult: { readonly throughput: Rgb; readonly rgb: Rgb };
 			let boundaryLabels: readonly string[];
@@ -624,6 +760,9 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					projectionResult = replayBandContribution(band, state.beta, activeReplay);
 					boundaryLabels = EYE_REPLAY_LABELS;
 				}
+			} else if (light) {
+				projectionResult = bandedContribution(state.beta, light);
+				boundaryLabels = activeReplay ? EYE_REPLAY_LABELS : EYE_BAND_LABELS;
 			} else {
 				projectionResult = projectBandContribution(band, state.beta, contribution.rgb);
 				boundaryLabels = eyeSpectralBoundaryLabels(band.lambda, false);
@@ -636,7 +775,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				labels.add(EYE_REPLAY_REUSE_LABEL);
 			}
 			if (band.lambda !== null && !replayReady) {
-				qualified = false;
+				if (!light) qualified = false;
 				for (const label of boundaryLabels) labels.add(label);
 			}
 			const fallbackLabel = routeExplicitFallback ? 'explicit-u-fallback' : null;
@@ -693,16 +832,19 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			};
 			break;
 		}
-		const result = queryOpticalScene(ctx.scene, {
-			kind: 'nearest',
-			ray: {
-				origin: state.origin,
-				direction: state.direction,
-				mip: 0,
-				...(state.from ? { from: state.from } : {}),
-			},
-		});
-		stats.queries += 1;
+		const known = step === 0 ? input.first : undefined;
+		const result =
+			known ??
+			queryOpticalScene(ctx.scene, {
+				kind: 'nearest',
+				ray: {
+					origin: state.origin,
+					direction: state.direction,
+					mip: 0,
+					...(state.from ? { from: state.from } : {}),
+				},
+			});
+		if (!known) stats.queries += 1;
 		stats.triangles += result.work.triangles;
 		if (stats.triangles > maxTriangles) {
 			stats.workCaps += 1;
@@ -754,6 +896,25 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			break;
 		}
 		const hit = result.hit;
+		if (bounce && pathLettersEyeToLight.length === bounce.eyeOrder + 1)
+			bounce.inverseReach ||= 1 / Math.max(1e-6, bounce.breadth * hit.distance);
+		if (aim) {
+			let met: OpticalHit | null = hit;
+			if (hit.mediumInterface.kind === 'thin-sheet') {
+				const behind = behindSheet(ctx.scene, hit, state.direction);
+				aim.travelled = hit.distance;
+				met = behind && { ...behind.hit, distance: behind.distance };
+			}
+			const factor = resolveAim(input.guide!, aim, state.direction, met);
+			aim = null;
+			if (!(factor > 0)) {
+				termination = aimedAway(step);
+				break;
+			}
+			for (let c = 0; c < 3; c++) state.beta[c] = state.beta[c]! * factor;
+			// Aiming must not decide how long a path lives (see `settleAim`).
+			state.etaScale /= factor;
+		}
 		applySegmentTransmittance(hit.distance);
 		if (!(state.beta[0] > 0 || state.beta[1] > 0 || state.beta[2] > 0)) {
 			termination = {
@@ -887,7 +1048,11 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					band.lambda =
 						drivenWavelength ?? sampleWavelength(input.rotation ?? 0, input.stratum ?? 0);
 					const spectralBeta = upsample(state.beta, band.lambda);
-					state.beta = [spectralBeta, spectralBeta, spectralBeta];
+					// Every contribution projects as if the wavelength were uniform; the
+					// quadrature's own density is corrected here once, for all of them.
+					const density = activeReplay ? activeReplay.estimatorWeight * LAMBDA_PDF : 1;
+					const weighted = spectralBeta * density;
+					state.beta = [weighted, weighted, weighted];
 					stats.spectral += 1;
 					labels.add('spectral-wavelength-sampled');
 				}
@@ -1043,23 +1208,50 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			const side = dot(wo, ng) > 0 ? ng : neg(ng);
 			const [tx, bx] = tangentFrame(ns);
 			const woL = toLocal(wo, tx, bx, ns);
-			const eyeOrder = pathLettersEyeToLight.length;
-			const hasDiffuse = shading.rho.some((value) => value > 0);
+			const eyeOrder: number = pathLettersEyeToLight.length;
+			const familyName = diffuseResponseFamily(shading);
+			const solved = bounced && familyName !== null ? input.closure?.radiance(hit) : null;
+			if (solved) {
+				const { scale } = diffuseClosureScale(shading, woL);
+				const response = rgbTuple([solved[0] * scale, solved[1] * scale, solved[2] * scale]);
+				const matte = familyName === 'lambert-uncoupled' ? 'Q' : 'U';
+				labels.add(CAUSTIC_CLOSURE_EMITTER);
+				pendingContributions.push({
+					eyeOrder,
+					owner: matte === 'Q' ? 'retained-Q' : 'explicit-U',
+					term: matte,
+					authority: 'g4-caustic-closure',
+					emitter: CAUSTIC_CLOSURE_EMITTER,
+					sourceId: null,
+					eventIds: [],
+					side: hit.side,
+					medium: state.stack[state.stack.length - 1]?.path ?? 'air',
+					response,
+					...projectBandContribution(band, state.beta, response),
+					labels: [CAUSTIC_CLOSURE_EMITTER],
+					fallbackLabel: null,
+				});
+				if (!hasSpecularLobe(shading)) {
+					pathLettersEyeToLight.push(matte);
+					termination = {
+						reason: CAUSTIC_CLOSURE_EMITTER,
+						order: step,
+						label: CAUSTIC_CLOSURE_EMITTER,
+						terminalApproximation: false,
+						omittedMassBound: 0,
+					};
+					break;
+				}
+			}
+			/** Its matte light is still to be found. */
+			const hasDiffuse = !solved && (familyName !== null || shading.rho.some((v) => v > 0));
 			const uInfo = hasDiffuse
 				? resolveUHitInfo(input, hit)
 				: { available: false as const, reason: 'no-diffuse-lobe' };
 			let qResult: CausticQResult | null = null;
 			const qProvider = input.qProvider;
-			const family = hasDiffuse
-				? resolveEyeDiffuseRoute({
-						policy: modeInfo.mode,
-						shading,
-						qAvailable: false,
-						uAvailable: () => false,
-					})
-				: ({ kind: 'no-diffuse' } as const);
-			const familyName = family.kind === 'no-diffuse' ? null : family.family;
-			const prefixEligible = state.allowQ || state.gap;
+			// The closure holds D1's bounce of this light too, so each matte surface shows its own alone.
+			const prefixEligible = state.allowQ || state.gap || Boolean(input.closure);
 			const qEligible =
 				prefixEligible &&
 				modeInfo.mode === 'gated-hybrid' &&
@@ -1069,11 +1261,26 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				stats.qQueries += 1;
 				qResult = qProvider.query(hit);
 				if (!qResult.ok) labels.add(`q-unavailable:${qResult.reason}`);
+				else if (input.closure || input.daylight) {
+					const { localExitance, daylightExitance, bounceExitance } = qResult;
+					const local = rgbTuple(localExitance);
+					if (input.daylight) for (let c = 0; c < 3; c++) local[c]! -= daylightExitance[c]!;
+					const bounce = input.closure ? zeroRgb() : rgbTuple(bounceExitance);
+					const total: Rgb = [local[0] + bounce[0], local[1] + bounce[1], local[2] + bounce[2]];
+					qResult = {
+						...qResult,
+						radiance: [total[0] / Math.PI, total[1] / Math.PI, total[2] / Math.PI],
+						localExitance: local,
+						bounceExitance: bounce,
+						totalExitance: total,
+					};
+				}
 			}
 			const route = hasDiffuse
 				? resolveEyeDiffuseRoute({
 						policy: modeInfo.mode,
 						shading,
+						family: familyName,
 						qAvailable: qResult?.ok === true,
 						...(qResult && !qResult.ok ? { qFailureReason: qResult.reason } : {}),
 						qStateEligible: prefixEligible,
@@ -1092,21 +1299,58 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				explicitUUsed = true;
 				labels.add('explicit-u-fallback');
 			}
-			const lobe = lobes(shading, woL, false);
-			const sample = sampleSurface(
-				lobe,
-				woL,
-				sampler.next(),
-				sampler.next(),
-				sampler.next(),
-				sampler.next(),
-			);
+			if (input.daylight && hasDiffuse && familyName && route.kind !== 'gated-out') {
+				const seen = input.daylight.at(
+					{ hit, side, frame: [tx, bx, ns], wo: woL, shading, lambda: band.lambda },
+					() => sampler.next(),
+				);
+				const matte = familyName === 'lambert-uncoupled' ? 'Q' : 'U';
+				for (const { sourceId, radiance } of seen)
+					pendingContributions.push({
+						eyeOrder,
+						owner: matte === 'Q' ? 'retained-Q' : 'explicit-U',
+						term: matte,
+						authority: 'g4-gathered-daylight',
+						emitter: sourceId,
+						sourceId,
+						eventIds: [],
+						side: hit.side,
+						medium: state.stack[state.stack.length - 1]?.path ?? 'air',
+						response: radiance,
+						// The sampler has already projected a single wavelength.
+						...bandedContribution(state.beta, radiance),
+						labels: ['gathered-daylight'],
+						fallbackLabel: null,
+					});
+				if (seen.length > 0) labels.add('gathered-daylight');
+			}
+			const lobe = lobes(shading, woL, Boolean(solved));
+			const share = input.guide ? AIMED_SHARE * broadShare(lobe) : 0;
+			const place = share > 0 ? input.guide!.at(hit.position as Vec3, side) : null;
+			const aimed = place
+				? aimBounce(input.guide!, place, hit.position as Vec3, share, sampler)
+				: null;
+			const sample = aimed?.direction
+				? scatterSurface(lobe, woL, toLocal(aimed.direction, tx, bx, ns), sampler.next())
+				: sampleSurface(lobe, woL, sampler.next(), sampler.next(), sampler.next(), sampler.next());
+			// The solved light includes what sheen reflects, which closing the matte base leaves open.
+			if (solved && sample?.lobe === 'diffuse') {
+				pathLettersEyeToLight.push('U');
+				termination = {
+					reason: CAUSTIC_CLOSURE_EMITTER,
+					order: step,
+					label: CAUSTIC_CLOSURE_EMITTER,
+					terminalApproximation: false,
+					omittedMassBound: 0,
+				};
+				break;
+			}
 			let chosenTerm: EyeContinuationTerm;
 			if (!sample) chosenTerm = 'end';
 			else if (sample.lobe === 'specular') chosenTerm = 'S';
 			else chosenTerm = route.kind === 'Q' || route.kind === 'gated-out' ? 'Q' : 'U';
 			const walkStep = stepEyeWalk(
-				{ allowQ: state.allowQ, gap: state.gap },
+				{ allowQ: prefixEligible, gap: state.gap },
 				{
 					kind: 'surface',
 					hasQ: route.kind === 'Q',
@@ -1114,8 +1358,28 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					continuation: chosenTerm,
 				},
 			);
+			const spectralLight = (sourceIds: readonly string[]): Rgb[] | null => {
+				const table = input.uStore?.table;
+				if (band.lambda === null || !uInfo.available || !uInfo.tableLeaf || !table) return null;
+				const lights: Rgb[] = [];
+				for (const id of sourceIds) {
+					const light = evaluateUReceiverTableAt(
+						table,
+						uInfo.tableLeaf.index,
+						table.sourceIds.indexOf(id),
+						woL,
+						band.lambda,
+					);
+					if (!light) return null;
+					lights.push(light);
+				}
+				return lights;
+			};
 			if (walkStep.scoreQ && qResult && qResult.ok) {
-				recordQ(eyeOrder, hit, qResult);
+				const lights = uInfo.available ? spectralLight(uInfo.sourceIds) : null;
+				const direct = lights ? zeroRgb() : null;
+				if (direct) for (const light of lights!) addRgb(direct, light);
+				recordQ(eyeOrder, hit, qResult, direct);
 			}
 			if (walkStep.scoreU && route.kind === 'U') {
 				if (!uInfo.available) {
@@ -1135,9 +1399,17 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 						outgoingDirection: woL,
 					};
 					stats.uQueries += 1;
-					const uResult = queryUReceiver(input.uStore, query);
+					const uResult = uInfo.tableLeaf
+						? queryTableLeaf(input.uStore!.identity, input.uStore!.table!, uInfo.tableLeaf, query)
+						: queryUReceiver(input.uStore, query);
 					if (uResult.ok) {
-						recordU(eyeOrder, hit, uResult, route.explicitFallback);
+						recordU(
+							eyeOrder,
+							hit,
+							uResult,
+							route.explicitFallback,
+							spectralLight(uResult.contributions.map((entry) => entry.sourceId)),
+						);
 					} else {
 						qualified = false;
 						const failure = uResult as UReceiverQueryFailure;
@@ -1154,6 +1426,10 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			};
 			if (!sample) {
 				pushScoredLetter();
+				if (aimed?.direction) {
+					termination = aimedAway(step);
+					break;
+				}
 				labels.add('no-scattering-lobe');
 				termination = {
 					reason: 'no-scattering-lobe',
@@ -1167,6 +1443,10 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			const wi = toWorld(sample.wi, tx, bx, ns);
 			if (dot(wi, side) <= 0) {
 				pushScoredLetter();
+				if (aimed?.direction) {
+					termination = aimedAway(step);
+					break;
+				}
 				stats.shadingLeak += 1;
 				qualified = false;
 				labels.add('shading-leak');
@@ -1179,6 +1459,16 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				};
 				break;
 			}
+			if (aimed && place)
+				aim = {
+					place,
+					route: aimed.route,
+					share,
+					lobePdf: sample.proposal,
+					travelled: 0,
+					mirror: -1,
+					odds: 1,
+				};
 			const weightRgb = band.tint(sample.f);
 			const weightScale = sample.wi[2] / sample.pdf;
 			scaleBeta(state.beta, weightRgb, weightScale);
@@ -1197,6 +1487,21 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			}
 			state.allowQ = walkStep.stateAfter.allowQ;
 			state.gap = walkStep.stateAfter.gap;
+			// How wide the directions fan out: a dull reflection is as smooth as its lobe is wide.
+			const breadth = chosenTerm === 'S' ? ggxAlpha(shading.roughness, 0).y : 1;
+			if (!bounced && breadth >= BOUNCE_MIN_BREADTH) {
+				if (band.lambda === null)
+					bounce = {
+						surface: `${hit.instancePath}|${hit.materialId}|${chosenTerm === 'S' ? 'S' : 'D'}`,
+						position: hit.position as Vec3,
+						normal: ns,
+						weight: rgbTuple(state.beta),
+						eyeOrder,
+						breadth,
+						inverseReach: 0,
+					};
+				bounced = true;
+			}
 			if (chosenTerm === 'S') {
 				pathLettersEyeToLight.push('S');
 				labels.add('specular-continuation');
@@ -1330,11 +1635,12 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			label.startsWith('terminal-') ||
 			label.startsWith('missing-response:'),
 	);
-	return freezeTrustedResult({
+	const sample: EyePathSample = {
 		ok: true as const,
 		mode: modeInfo.mode,
 		radiance,
 		contributions,
+		bounce,
 		ownership: {
 			retainedQ,
 			explicitU,
@@ -1355,5 +1661,6 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		pathWordEyeToLight,
 		qualified: qualified && radiance.every(Number.isFinite),
 		stats,
-	});
+	};
+	return input.transient ? sample : freezeTrustedResult(sample);
 }

@@ -13,15 +13,9 @@ import {
 	primeRandomPrefixSteps,
 	referenceDraw,
 } from '$lib/render/g4/forward-rng';
-import {
-	createPlanKeyDigestContext,
-	hashString128,
-	primePlanKeyDigestSteps,
-} from '$lib/render/g4/measure-stage';
-import { encodeCanonicalStringElement } from '$lib/render/g4/contract';
 import { makeSamplingPlan, makeSnapshot } from './g4-fixtures';
 
-const stepsOf = (steps: Generator<void, void, void>): number => {
+const stepsOf = (steps: Generator<void, unknown, void>): number => {
 	let count = 0;
 	while (!steps.next().done) count += 1;
 	return count;
@@ -47,18 +41,6 @@ describe('plan priming', () => {
 					eventDimension: launchDimension(slot),
 				}),
 			);
-	});
-
-	it('fingerprints the plan key identically', () => {
-		const key = longEpoch('context');
-		expect(stepsOf(primePlanKeyDigestSteps(key))).toBeGreaterThan(2);
-		expect(stepsOf(primePlanKeyDigestSteps(key))).toBe(0);
-		const encoded = encodeCanonicalStringElement(key);
-		expect(createPlanKeyDigestContext(key)).toEqual({
-			planKey: key,
-			encoded,
-			hash: hashString128(encoded),
-		});
 	});
 
 	it('gives a root the same digest with and without priming', async () => {

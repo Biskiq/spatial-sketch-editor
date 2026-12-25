@@ -31,6 +31,7 @@ import {
 	UNIT_SOURCE_KIND,
 	UNIT_SOURCE_VERSION,
 	prepareUnitRuntime,
+	skyFromPreset,
 	type ExperienceUnitPayload,
 	type ProjectEnvelope,
 	type RetainedUnitRuntime
@@ -41,6 +42,7 @@ import { DEFAULT_STARTER_TEMPLATE } from '$lib/authoring/stage/starter-gallery';
 import { admitSource, type StageReadSnapshot } from '$lib/authoring/stage/source-admission';
 import { createStageFacade, type StageFacade } from '$lib/authoring/stage/stage-facade';
 import { createStageSession } from '$lib/authoring/stage/stage-session';
+import { samePhysicalScene } from '$lib/visitor/physical-scene';
 import { stageEnvelope } from '$lib/authoring/stage/unit-stage-source';
 
 import { startStageCounting } from '../../../helpers/stage-counts';
@@ -252,6 +254,37 @@ describe('per-unit retention by unit content identity', () => {
 		expect(countOf(next.counts, 'navigation:resolve')).toBe(0);
 		expect(next.snapshot.domain.scene).not.toBe(baselineAdmission.snapshot.domain.scene);
 		expect(next.snapshot.domain.graph).toBe(baselineAdmission.snapshot.domain.graph);
+	});
+
+	it('a Scene resolved again keeps every member whose content the edit left alone', async () => {
+		const before = baselineAdmission.snapshot.domain.scene;
+		const data = baseline.units.scene.data;
+		const lit = await withUnit(baseline, 'scene', {
+			...data,
+			environment: { ...data.environment, sky: skyFromPreset('studio', 1) }
+		} as typeof data);
+		const sky = (await admit(lit, 'revision-sky', retained(baselineAdmission.snapshot))).snapshot.domain.scene;
+		expect(sky.environment).not.toEqual(before.environment);
+		for (const key of Object.keys(before) as (keyof typeof before)[])
+			if (key !== 'environment') expect(sky[key], key).toBe(before[key]);
+
+		const renamed = await withUnit(baseline, 'scene', {
+			...data,
+			entities: data.entities.map((entity, index) =>
+				index === 0 ? { ...entity, name: 'Renamed again' } : entity
+			)
+		});
+		const moved = (await admit(renamed, 'revision-name', retained(baselineAdmission.snapshot))).snapshot.domain.scene;
+		expect(moved.entities).not.toBe(before.entities);
+		expect(moved.entities[0]!.name).toBe('Renamed again');
+		expect(moved.entities.slice(1).every((entity, i) => entity === before.entities[i + 1])).toBe(true);
+		expect(samePhysicalScene(before, sky)).toBe(true);
+		expect(samePhysicalScene(before, moved)).toBe(false);
+		const lamp = { ...before.entities[0]!, id: 'lamp', kind: 'light' } as (typeof before.entities)[number];
+		const lamps = { ...before, entities: [...before.entities, lamp] };
+		expect(samePhysicalScene(before, lamps)).toBe(true);
+		expect(samePhysicalScene(lamps, { ...lamps, entities: lamps.entities.slice(1) })).toBe(false);
+		expect(moved).toEqual((await admit(renamed, 'revision-name-cold')).snapshot.domain.scene);
 	});
 
 	it('a resources-only edit re-resolves the Scene the resource feeds', async () => {

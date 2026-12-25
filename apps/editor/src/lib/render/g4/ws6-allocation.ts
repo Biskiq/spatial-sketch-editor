@@ -787,8 +787,9 @@ function allocationFailure(reason: string, message: string): Ws6AllocationResult
 
 /**
  * Create an immutable production plan with canonical source order and
- * milestones `k = 0..e`, each appending through
- * `min(target, 32768 * 2^k) / R` roots per replicate.
+ * milestones k = 0, 1, ..., each appending through
+ * `min(target, 32768 * 4^k) / R` roots per replicate. A milestone reconstructs the whole
+ * light and ends nothing early, so between the first and the last there are few.
  */
 type Ws6ProductionPlanInput = {
 	readonly sources: readonly {
@@ -837,7 +838,7 @@ export function* ws6ProductionPlanSteps(
 		});
 	const sorted = [...input.sources].sort((a, b) => compareCodeUnits(a.sourceId, b.sourceId));
 	const seen = new Set<string>();
-	let maxExponent = 0;
+	let steps = 0;
 	const planSources: Ws6ProductionPlanSource[] = [];
 	for (const source of sorted) {
 		if (typeof source.sourceId !== 'string' || source.sourceId.length === 0)
@@ -881,8 +882,8 @@ export function* ws6ProductionPlanSteps(
 			});
 		const milestones: Ws6MilestoneSourceEntry[] = [];
 		let previousTotal = 0;
-		for (let step = 0; step <= source.exponent; step++) {
-			const cumulativeRootsTotal = Math.min(source.targetRoots, WS6_BASE_ROOTS * 2 ** step);
+		for (let step = 0; previousTotal < source.targetRoots; step++) {
+			const cumulativeRootsTotal = Math.min(source.targetRoots, WS6_BASE_ROOTS * 4 ** step);
 			const cumulativePerReplicate = cumulativeRootsTotal / replicateCount;
 			if (
 				!Number.isSafeInteger(cumulativePerReplicate) ||
@@ -919,14 +920,14 @@ export function* ws6ProductionPlanSteps(
 				milestones: freezeContract(milestones),
 			}),
 		);
-		if (source.exponent > maxExponent) maxExponent = source.exponent;
+		steps = Math.max(steps, milestones.length);
 	}
 	const milestones: Ws6MilestonePlan[] = [];
-	for (let step = 0; step <= maxExponent; step++) {
+	for (let step = 0; step < steps; step++) {
 		const entries: Ws6MilestoneSourceEntry[] = [];
 		const ranges: Ws6MilestoneRange[] = [];
 		for (const source of planSources) {
-			if (step <= source.exponent) {
+			if (step < source.milestones.length) {
 				const entry = source.milestones[step]!;
 				entries.push(entry);
 				if (entry.appendPerReplicate > 0) {

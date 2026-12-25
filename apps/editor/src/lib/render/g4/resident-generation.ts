@@ -9,11 +9,14 @@
  * controller release or worker disposal; released generations fail every
  * later resolve closed.
  */
+import { holdAllShared } from '../optics/shared-charge';
+import { receiverChargeParts } from './receiver-geometry-cache';
 import type { Epoch } from '../optics/types';
-import type { CapacityLease, CapacityRefusal, OpticalCapacity } from '../optics/capacity';
+import type { CapacityRefusal, OpticalCapacity } from '../optics/capacity';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
 import type { CausticOutcome } from './caustic-producer';
+import { productionUStoreAccountedBytes } from './production-u-store';
 import { plainDataAccountedBytes } from './receiver-coverage';
 import {
 	CAUSTIC_GENERATION_CONTRACT,
@@ -100,7 +103,7 @@ type Entry = {
 	payload: PublishedInline['candidate'] | null;
 	descriptor: CausticGenerationDescriptor;
 	readonly runtimes: Map<string, CausticTraceRuntime>;
-	lease: CapacityLease | null;
+	lease: { release(): void } | null;
 };
 
 const epochKeyOf = (epoch: Epoch) =>
@@ -128,18 +131,22 @@ function sameIdentity(a: DiffuseCausticIdentity, b: DiffuseCausticIdentity): boo
 }
 
 /** Stable across structured clones: key by store content, not object identity. */
-function uStoreDigest(value: unknown): string {
-	if (value === null || value === undefined) return '';
-	try {
-		return hashString(JSON.stringify(value));
-	} catch {
-		return '';
-	}
+function uStoreDigest(store: CausticTraceReference['uStore']): string {
+	if (!store) return '';
+	const { table, ...plain } = store;
+	// The field generation names the traced roots, so size and gains settle which table this is.
+	return hashString(
+		JSON.stringify([
+			plain,
+			table ? [table.gains, table.leafIds.length, table.momentKeys.length, table.events] : null,
+		]),
+	);
 }
 
 type RuntimeOptions = {
 	readonly allowProvisional: boolean;
 	readonly spectralFirst: boolean;
+	readonly dispersiveReplay?: import('./eye-transport').EyeDispersiveReplayInput;
 	readonly responseByCell: Readonly<Record<string, readonly number[]>> | null;
 	readonly uStore: CausticTraceReference['uStore'];
 	readonly uExpectedIdentity: CausticTraceReference['uExpectedIdentity'];
@@ -149,6 +156,7 @@ function runtimeOptionsKey(options: RuntimeOptions): string {
 	return [
 		options.allowProvisional ? 1 : 0,
 		options.spectralFirst ? 1 : 0,
+		options.dispersiveReplay ? hashString(JSON.stringify(options.dispersiveReplay)) : '',
 		uStoreDigest(options.uStore),
 		options.responseByCell ? hashString(JSON.stringify(options.responseByCell)) : '',
 		options.uExpectedIdentity ? hashString(JSON.stringify(options.uExpectedIdentity)) : '',
@@ -243,6 +251,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			uStore: options.uStore,
 			uExpectedIdentity: options.uExpectedIdentity,
 			...(options.spectralFirst ? { spectralFirst: true } : {}),
+			...(options.dispersiveReplay ? { dispersiveReplay: options.dispersiveReplay } : {}),
 		} as Parameters<typeof buildCausticTraceRuntime>[0];
 		try {
 			return buildCausticTraceRuntime(trace, {
@@ -272,6 +281,8 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 
 	function computeOutcomeBytes(outcome: PublishedInline): {
 		readonly bytes: number;
+		/** The receiver part of `bytes`, which the session's shared charge covers when there is one. */
+		readonly receiverBytes: number;
 		readonly reflectance: readonly (readonly [
 			string,
 			{ readonly rho: Rgb; readonly labels?: readonly string[] },
@@ -298,13 +309,20 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		const reflectanceBytes = plainDataAccountedBytes(reflectance);
 		const receiverBytes = payload.mesh.estimatedBytes;
 		const wrapperBytes = plainDataAccountedBytes(payload.bindings);
+		const uStoreBytes = Math.max(
+			0,
+			productionUStoreAccountedBytes(payload.uStore ?? null) -
+				(payload.retentionId ? (payload.retainedUStoreBytes ?? 0) : 0),
+		);
 		return {
 			bytes:
 				receiverBytes +
 				wrapperBytes +
 				Math.max(0, fieldBytes - sharedRetainedBytes) +
 				readbackBytes +
-				reflectanceBytes,
+				reflectanceBytes +
+				uStoreBytes,
+			receiverBytes: receiverBytes + wrapperBytes,
 			reflectance,
 		};
 	}
@@ -317,7 +335,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			string,
 			{ readonly rho: Rgb; readonly labels?: readonly string[] },
 		])[],
-		lease: CapacityLease | null,
+		lease: { release(): void } | null,
 	): { readonly entry: Entry; readonly descriptor: CausticGenerationDescriptor } {
 		const payload = outcome.candidate;
 		const identity: DiffuseCausticIdentity = { ...outcome.identity };
@@ -339,6 +357,8 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		const epochKey = epochKeyOf(epoch);
 		const provisional =
 			readback.causticStatus === 'provisional' || readback.fieldStatus === 'provisional';
+		const spectralFirst = outcome.spectralFirst === true;
+		const uExpectedIdentity = payload.uExpectedIdentity ?? payload.uStore?.identity ?? null;
 		const descriptorBase: CausticGenerationDescriptor = {
 			contract: CAUSTIC_GENERATION_CONTRACT,
 			generationId,
@@ -348,6 +368,8 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			readback,
 			reflectance,
 			providerAvailable: false,
+			...(spectralFirst ? { spectralFirst: true } : {}),
+			...(uExpectedIdentity ? { uExpectedIdentity } : {}),
 		};
 		const entry: Entry = {
 			generationId,
@@ -366,10 +388,10 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		entries.set(generationId, entry);
 		const initialOptions: RuntimeOptions = {
 			allowProvisional: provisional,
-			spectralFirst: false,
+			spectralFirst,
 			responseByCell: null,
-			uStore: null,
-			uExpectedIdentity: null,
+			uStore: payload.uStore ?? null,
+			uExpectedIdentity,
 		};
 		const initial = buildRuntime(entry, initialOptions);
 		if (initial) runtimeBuilds++;
@@ -419,18 +441,27 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 				detachedOldBeforeSwap = true;
 			}
 		}
-		const { bytes, reflectance } = computeOutcomeBytes(outcome);
+		const { bytes, receiverBytes, reflectance } = computeOutcomeBytes(outcome);
 		const sameEpochExisting = [...entries.values()];
 		const oldBytes = sameEpochExisting.reduce((sum, e) => sum + e.descriptor.residentBytes, 0);
 		const swapPeakBytes = oldBytes + bytes;
-		let lease: CapacityLease | null = null;
+		let lease: { release(): void } | null = null;
 		if (options?.capacity) {
-			const reserved = options.capacity.reserve(
-				'caustic-generation',
-				{ gpu: 0, cpu: bytes },
-				'committed-optical',
-			);
-			if (!reserved) {
+			const { capacity } = options;
+			// The mesh is the session's and the replaced picture's too: one charge for all.
+			const parts = receiverChargeParts(outcome.candidate.mesh);
+			const holds = parts
+				? holdAllShared(capacity, parts, 'g4-receiver-geometry', 'committed-optical')
+				: [];
+			const own =
+				holds &&
+				capacity.reserve(
+					'caustic-generation',
+					{ gpu: 0, cpu: parts ? bytes - receiverBytes : bytes },
+					'committed-optical',
+				);
+			if (!holds || !own) {
+				for (const hold of holds ?? []) hold.release();
 				const stats = options.capacity.stats();
 				return {
 					ok: false,
@@ -446,7 +477,12 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 					},
 				};
 			}
-			lease = reserved;
+			lease = {
+				release() {
+					own.release();
+					for (const hold of holds) hold.release();
+				},
+			};
 		}
 		const { descriptor } = buildEntry(outcome, epoch, bytes, reflectance, lease);
 		for (const old of sameEpochExisting) {
@@ -498,14 +534,23 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			)
 				return reject('generation-reflectance-mismatch');
 		}
+		const residentUStore = entry.payload?.uStore ?? null;
+		const residentExpectedU = entry.payload?.uExpectedIdentity ?? residentUStore?.identity ?? null;
 		const options: RuntimeOptions = {
 			allowProvisional: reference.allowProvisional === true,
 			spectralFirst: reference.spectralFirst === true,
+			...(reference.dispersiveReplay ? { dispersiveReplay: reference.dispersiveReplay } : {}),
 			responseByCell: reference.responseByCell,
+			uStore: reference.uStore ?? residentUStore,
+			uExpectedIdentity: reference.uExpectedIdentity ?? residentExpectedU,
+		};
+		// Resident store payloads are keyed by the reference payload only: a null
+		// reference store resolves the worker-held store without hashing it per tile.
+		const key = runtimeOptionsKey({
+			...options,
 			uStore: reference.uStore,
 			uExpectedIdentity: reference.uExpectedIdentity,
-		};
-		const key = runtimeOptionsKey(options);
+		});
 		const isLive = () => entry.live && entries.get(entry.generationId) === entry;
 		const cached = entry.runtimes.get(key);
 		if (cached) {

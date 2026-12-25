@@ -2,8 +2,9 @@
 
 WS6 landed on 2026-12-22 ([PR #637](https://github.com/Biskiq/spatial-sketch-editor/pull/637)).
 WS8 ([PR #638](https://github.com/Biskiq/spatial-sketch-editor/pull/638)) now ports the spectral and
-directional work onto that kernel and runs three transferred witnesses. WS7 then qualifies the merged
-tree. This page owns the assignments. Thresholds stay in the
+directional work onto that kernel, runs three transferred witnesses and moves the view to the GPU. WS9 and
+WS10 [carry the rest of the compute architecture](./g4-stage-6b.md#63-ws9-and-ws10-before-ws7). WS7 then
+qualifies the merged tree. This page owns the assignments. Thresholds stay in the
 [Stage 6b brief](./g4-stage-6b.md#5-qualification-methodology).
 
 | Need | Read |
@@ -17,7 +18,7 @@ tree. This page owns the assignments. Thresholds stay in the
 
 | Advisory recommendation | Disposition | Next owner |
 | --- | --- | --- |
-| Exact authored spheres | **Adopted**, owner approved. Glass and pure-metal spheres clear of other geometry, WebGPU only ([rule](./transport.md#analytic-spheres)) | Closed |
+| Exact authored spheres | **Adopted**, owner approved. Glass and pure-metal spheres clear of other geometry, WebGPU only ([rule](./transport.md#analytic-surfaces)) | Closed |
 | Lookup, copying, hashing and overlap costs | **Completed**, bit-identical | Closed |
 | Pausable bounce-light assembly and solve | **Completed**, bit-identical | Closed |
 | Bounce-light operator reuse | **Already present** when geometry, coverage and media are unchanged | Closed |
@@ -31,7 +32,8 @@ tree. This page owns the assignments. Thresholds stay in the
 | Exact response moments for U | **Deferred** | [WS8](#2-compact-numerical-storage) |
 | Receiver classification, reciprocity, directional tables, procedural materials | **Deferred** | [WS8](#4-material-response-comparisons) |
 | Scrambled Sobol sampling | **Deferred**, a measured gain | [Later work](#later-transport-work) |
-| Incremental edits, footprints, SIMD, GPU transport, learned guiding | **Deferred** | [Later work](#later-transport-work) |
+| GPU transport; incremental edits | **Scheduled** | [WS9; WS10](./g4-stage-6b.md#63-ws9-and-ws10-before-ws7) |
+| Footprints, SIMD, learned guiding | **Deferred** | [Later work](#later-transport-work) |
 
 Closed items reopen only on new evidence that contradicts the recorded result.
 
@@ -48,7 +50,7 @@ predate it, so check each claim against `main`. The seams:
 - `primeForwardPlanSteps` after binding in any new driver, and `openWs6TerminalTargetsSteps` for the
   sealed targets.
 
-An exact sphere is one V1 occurrence with `sourceTriangle` 0. Read `isExactSphere`; never decide
+An exact surface is one V1 occurrence whose `sourceTriangle` is its part. Read `exactKindOf`; never decide
 eligibility again. Drop stored U events with the geometry generation. Add a dispersive exact-sphere
 test. New per-source or per-cell setup must pause, because the 32 ms worker limit has no exemption.
 
@@ -126,10 +128,8 @@ Ids, gates and thresholds are unchanged ([decision](./g4-stage-6b.md#62-ws6-befo
 All three run at acceptance tier on the WS8 head, on the 16 GB M2 with verified WebGPU, and must pass
 before WS8 is merge-ready. The matte court cannot stand in for them.
 
-**Flags.** `ws6-correct` is still `landed: false` in
-[`capabilities.json`](../../../apps/editor/tests/e2e/g4-stage-6b/capabilities.json), although #637 has
-merged. WS8 sets it together with `ws8-explicit-u`; until both are true the witnesses report
-`outstanding`. Link the spectral witnesses separately from these three.
+**Flags.** WS8 set `ws6-correct`, `ws8-spectral` and `ws8-explicit-u` to `landed: true` in
+[`capabilities.json`](../../../apps/editor/tests/e2e/g4-stage-6b/capabilities.json).
 
 ## WS6 baseline for WS8
 
@@ -201,13 +201,11 @@ seeds, budget and evidence digests. Apply [QEI validity rules](../../qa/qei/READ
 
 | Limitation | Owner |
 | --- | --- |
-| Glossy receivers get no focused light; exhibition pixels are refused | WS8 |
-| 0.125 m base over the exhibition | WS8 |
 | Procedural wood, timber and cloth withhold focused light for the scene | WS8 comparison, then craft and receiver owners |
-| Partly metallic receivers have no accepted family | WS8 |
 | Formal exhibition worker-step result | WS7 |
 | Full 200-update calibration and WS6 acceptance matrix rows | WS7 |
-| Sources that need more than 131,072 roots end `limited` | G4 sampling |
+| Sources that need more than 131,072 roots end `limited`; peaks fall short most | [WS10, D5](./g4-compute-architecture.md#ws10--repair-retention-and-elastic-use-of-hardware) |
+| Cold, sky and hour updates still take about a minute | [WS9](./g4-compute-architecture.md#ws9--atmosphere-and-world-illumination-on-the-gpu) |
 | Eight replicates give a noisy standard error, leaning to `limited` | G4 sampling |
 | Gain-only relight keeps the old peak cells | G4 receiver |
 | Pilot overhead on evenly lit areas aligned with the grid | G4 receiver |
@@ -216,7 +214,8 @@ seeds, budget and evidence digests. Apply [QEI validity rules](../../qa/qei/READ
 
 ## Later transport work
 
-Candidates outside the Stage 6b commitments. They add no gates.
+Candidates outside the Stage 6b commitments. They add no gates. WS9 now owns the GPU part of row 5 and
+WS10 the incremental part of row 3.
 
 | Order · area | Start from | Next step and what would justify adoption |
 | --- | --- | --- |

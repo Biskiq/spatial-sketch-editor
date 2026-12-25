@@ -632,7 +632,7 @@ export async function runStage3bQualification() {
 	} as DiffuseSources;
 	const g3Ctx: TraceContext = {
 		scene: world.scene,
-		lights: createLightSet(g3Sources, 1),
+		lights: createLightSet(g3Sources),
 		shading: new Map([[hit.materialId, FLOOR_LAMBERT]]),
 		closure: null,
 		fog: [],

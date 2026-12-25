@@ -453,3 +453,33 @@ export function runDivergentPaths<T>(
 	}
 	return { strategy, results, dispatches, completed, abandoned, bytes, order };
 }
+
+const SORT_RUN = 2048;
+
+/** `[...items].sort(compare)`, stable, pausing between short runs and merges. */
+export function* sortedSteps<T>(
+	items: readonly T[],
+	compare: (a: T, b: T) => number,
+): Generator<void, T[], void> {
+	let from: T[] = [];
+	for (let start = 0; start < items.length; start += SORT_RUN) {
+		for (const item of items.slice(start, start + SORT_RUN).sort(compare)) from.push(item);
+		yield;
+	}
+	for (let width = SORT_RUN; width < items.length; width *= 2) {
+		const to: T[] = [];
+		for (let start = 0; start < from.length; start += 2 * width) {
+			const middle = Math.min(start + width, from.length);
+			const end = Math.min(start + 2 * width, from.length);
+			let left = start;
+			let right = middle;
+			while (left < middle || right < end) {
+				const takeLeft = right >= end || (left < middle && compare(from[left]!, from[right]!) <= 0);
+				to.push(from[takeLeft ? left++ : right++]!);
+				if (to.length % SORT_RUN === 0) yield;
+			}
+		}
+		from = to;
+	}
+	return from;
+}

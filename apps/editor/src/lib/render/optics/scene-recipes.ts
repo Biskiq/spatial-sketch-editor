@@ -14,6 +14,7 @@ import type {
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
+import type { CapacityBytes, CapacityLimits } from './capacity';
 import type { SolidExitTable } from './solid-exit-table';
 import type { Epoch, Install, MeshBytes, Query, QueryResult, SolidMedium, Update } from './types';
 
@@ -52,17 +53,15 @@ export type SolidTableInput = {
 export type SolidTableOutput = { readonly table: SolidExitTable | null; readonly reason?: string };
 
 export type DiffuseInput = { readonly epoch: Epoch; readonly job: DiffuseJob };
-export type DiffuseOutput = { readonly outcome: DiffuseOutcome };
+/** What the worker's own ledger holds, helpers included, so the page can count it. */
+export type WorkerHeld = { readonly held?: CapacityBytes };
+export type DiffuseOutput = WorkerHeld & { readonly outcome: DiffuseOutcome };
 
 export type TraceInput = { readonly epoch: Epoch; readonly job: TraceJob };
-export type TraceOutput = { readonly outcome: TraceOutcome };
+export type TraceOutput = WorkerHeld & { readonly outcome: TraceOutcome };
 
 export type CausticCapacitySync = {
-	readonly limits: {
-		readonly gpu: number;
-		readonly cpu: number;
-		readonly unified?: number;
-	};
+	readonly limits: CapacityLimits;
 	readonly externalUsed: {
 		readonly gpu: number;
 		readonly cpu: number;
@@ -72,19 +71,23 @@ export type CausticCapacitySync = {
 export type CausticInput = {
 	readonly epoch: Epoch;
 	readonly job: CausticJob;
+	/** The update whose plan is asked for next, so that a helper can start on it. */
+	readonly next?: { readonly key: string; readonly job: CausticJob };
 	/** Synchronized per-Canvas limits and non-caustic usage so worker enforces one joint UMA cap. */
 	readonly capacitySync?: CausticCapacitySync;
 };
-export type CausticOutput = { readonly outcome: CausticResidentOutcome };
+export type CausticOutput = WorkerHeld & { readonly outcome: CausticResidentOutcome };
 
 /** WS6 validation-pilot allocation preflight on the accepted World. */
 export type CausticAllocateInput = {
 	readonly epoch: Epoch;
 	readonly job: CausticJob;
+	/** Names the update, as `CausticInput.next` does. */
+	readonly key: string;
 	/** Synchronized per-Canvas capacity, as for `CausticInput`. */
 	readonly capacitySync?: CausticCapacitySync;
 };
-export type CausticAllocateOutput = {
+export type CausticAllocateOutput = WorkerHeld & {
 	readonly reply: Ws6AllocationReply | null;
 };
 
@@ -98,7 +101,7 @@ export type CausticMilestoneInput = {
 	readonly capacitySync?: CausticCapacitySync;
 };
 export type CausticMilestoneCandidate = CausticResidentPublished;
-export type CausticMilestoneOutput = {
+export type CausticMilestoneOutput = WorkerHeld & {
 	readonly reply: Ws6MilestoneReply<CausticMilestoneCandidate> | null;
 };
 

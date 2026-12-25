@@ -10,7 +10,12 @@
  * product's signal and is answered only after its work settled.
  */
 import { createDiffuseHost } from '../diffuse/host';
-import { produceCaustic, type CausticOutcome } from '../g4/caustic-producer';
+import {
+	causticSourceCandidates,
+	produceCaustic,
+	type CausticOutcome,
+} from '../g4/caustic-producer';
+import { admitForwardSources } from '../g4/forward-source-admission';
 import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
@@ -28,14 +33,23 @@ import {
 } from '../g4/ws6-delivery';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
 import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
-import { createCausticRelightableStore } from '../g4/relightable-store';
+import {
+	createCausticRelightableStore,
+	relightSourceDescriptorsFromAdmitted,
+} from '../g4/relightable-store';
 import {
 	createCausticGenerationStore,
 	type CausticGenerationEvent,
 	type CausticResidentOutcome,
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
+import { createGpuView } from '../gpu-view/tile-gpu';
 import { createTraceHost } from '../transport/host';
+import {
+	createTileHelpers,
+	type TileHelpers,
+	type TileWorkerLike,
+} from '../transport/tile-helpers';
 import {
 	createBoundedWorkerHost,
 	serveBoundedWorkerHost,
@@ -53,9 +67,9 @@ import {
 	type OpticalCapacity,
 } from './capacity';
 import {
-	detectOpticalTier,
-	limitsForTier,
+	appLimits,
 	OPTICAL_FLOOR_POLICY,
+	OPTICAL_WORKING_TARGET_BYTES,
 	readHostDeviceMemory,
 } from './resource-policy';
 import { decodePayload } from './payload';
@@ -80,6 +94,7 @@ import {
 	type SceneContent,
 	type SolidTableInput,
 	type TraceInput,
+	type WorkerHeld,
 } from './scene-recipes';
 import { sameEpoch, uncertainty, type Epoch } from './types';
 import { meshUploadBytes, planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
@@ -124,6 +139,8 @@ function input<T>(context: BoundedProductContext): T {
 export type SceneHostOptions = {
 	/** Optional initial capacity limits (defaults to tier-detected floor/sub-floor limits). */
 	readonly capacityLimits?: CapacityLimits;
+	/** Starts a worker that helps trace view tiles. */
+	readonly spawnTileWorker?: () => TileWorkerLike;
 };
 
 export function createSceneHost(
@@ -131,11 +148,9 @@ export function createSceneHost(
 	hostOptions: SceneHostOptions = {},
 ) {
 	const scene = new OpticalScene();
-	const detectedTier = detectOpticalTier({ deviceMemory: readHostDeviceMemory() });
 	const initialLimits =
-		hostOptions.capacityLimits ?? limitsForTier(OPTICAL_FLOOR_POLICY, detectedTier.tier);
+		hostOptions.capacityLimits ?? appLimits({ deviceMemory: readHostDeviceMemory() });
 	const capacity: OpticalCapacity = createOpticalCapacity(initialLimits, {
-		ceiling: OPTICAL_FLOOR_POLICY.limits,
 		evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
 	});
 	/** Synchronized lease representing main-thread GPU + non-caustic CPU bytes (D1, display). */
@@ -153,7 +168,15 @@ export function createSceneHost(
 			externalCanvasLease.commit(used);
 		}
 	};
-	const diffuse = createDiffuseHost(scene);
+	/** A reply with what this worker holds itself, for the page's count. */
+	const counted = <T extends object>(value: T): T & WorkerHeld => {
+		const { gpu, cpu } = capacity.held();
+		const external = externalCanvasLease?.bytes() ?? { gpu: 0, cpu: 0 };
+		return {
+			...value,
+			held: { gpu: Math.max(0, gpu - external.gpu), cpu: Math.max(0, cpu - external.cpu) },
+		};
+	};
 	/** WS4b: worker-owned relightable retention integrated with `capacity`. */
 	const relightStore = createCausticRelightableStore(capacity);
 	/** Last caustic generation delivered by token id, for cancelled-delivery cleanup. */
@@ -168,9 +191,33 @@ export function createSceneHost(
 		}
 		observers.onCausticGeneration?.(event);
 	});
+	const tileHelpers = hostOptions.spawnTileWorker
+		? createTileHelpers({ spawn: hostOptions.spawnTileWorker, capacity })
+		: null;
+	const diffuse = createDiffuseHost(
+		scene,
+		tileHelpers ? () => tileHelpers.beginPoints(scene) : undefined,
+	);
+	const producing = {
+		capacity,
+		relightable: relightStore,
+		...(tileHelpers ? { helpers: tileHelpers } : {}),
+	};
+	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity }) : null;
+	void gpuView?.warm();
 	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources), {
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
+		...(tileHelpers ? { helpers: tileHelpers } : {}),
+		...(gpuView ? { gpu: gpuView } : {}),
 	});
+	/** The plan that a helper makes of the solve that is to follow first light. */
+	let designing:
+		| ({ readonly key: string; readonly epoch: Epoch } & ReturnType<TileHelpers['beginDesign']>)
+		| null = null;
+	const dropDesign = () => {
+		designing?.end();
+		designing = null;
+	};
 	/** The running G4 caustic update (one at a time; a newer one stops it). */
 	type CausticToken = {
 		id: number;
@@ -283,6 +330,8 @@ export function createSceneHost(
 		// Commit: nothing below observes the abandonment signal.
 		diffuse.interrupt();
 		trace.interrupt();
+		tileHelpers?.release();
+		gpuView?.release();
 		if (causticRunning) stopCausticToken(causticRunning);
 		releaseAllContinuations('snapshot-installed');
 		const result = scene.install(
@@ -361,7 +410,7 @@ export function createSceneHost(
 				epoch,
 				reason: 'worker-diffuse-error',
 			}));
-			if (!context.signal.aborted) emit(context, { outcome }, true);
+			if (!context.signal.aborted) emit(context, counted({ outcome }), true);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
 		}
@@ -369,20 +418,24 @@ export function createSceneHost(
 
 	async function traceProduct(context: BoundedProductContext): Promise<void> {
 		const { epoch, job } = input<TraceInput>(context);
+		// Only an update is followed by a solve, so nobody will ask for its plan any more.
+		if (!job.interim) dropDesign();
 		const id = context.token.id;
 		const stop = () => trace.cancel(id);
 		context.signal.addEventListener('abort', stop, { once: true });
 		try {
 			const outcome = await trace
 				.run(id, epoch, job, (pass) => {
-					emit(context, { outcome: pass }, false);
+					emit(context, counted({ outcome: pass }), false);
 				})
 				.catch(() => ({
 					status: 'cancelled' as const,
 					epoch,
 					reason: 'worker-trace-error',
 				}));
-			if (!context.signal.aborted) emit(context, { outcome }, true);
+			// The picture is settled: what is kept only to make the next one sooner may go.
+			if (!job.interim) capacity.trim(OPTICAL_WORKING_TARGET_BYTES);
+			if (!context.signal.aborted) emit(context, counted({ outcome }), true);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
 		}
@@ -494,8 +547,42 @@ export function createSceneHost(
 	 * cancels it between bounded units, and it holds nothing once settled.
 	 */
 	async function causticProduct(context: BoundedProductContext): Promise<void> {
-		const { epoch, job, capacitySync } = input<CausticInput>(context);
+		const { epoch, job, next, capacitySync } = input<CausticInput>(context);
 		syncExternalCapacity(capacitySync);
+		dropDesign();
+		if (
+			next &&
+			scene.current(epoch) &&
+			relightStore.stats().entries > 0 &&
+			relightStore.answers(
+				milestoneEpochKey(epoch),
+				relightSourceDescriptorsFromAdmitted(
+					admitForwardSources(causticSourceCandidates(next.job.sources).candidates).admitted.filter(
+						(source) => source.storedGain > 0,
+					),
+				),
+			)
+		) {
+			// Finished light for this world is at hand: a first look at it would only take time.
+			const outcome: CausticResidentOutcome = {
+				status: 'cancelled',
+				epoch,
+				reason: 'relight-ready',
+			};
+			emit(context, { outcome }, true);
+			return;
+		}
+		// A design that is still retained may be used again, and only this worker knows it.
+		if (next && tileHelpers && scene.current(epoch) && relightStore.stats().entries === 0)
+			designing = {
+				key: next.key,
+				epoch,
+				...tileHelpers.beginDesign(scene, {
+					epoch,
+					job: next.job,
+					cpuBytes: capacity.limits().cpu,
+				}),
+			};
 		releaseAllContinuations('superseded');
 		const previous = causticRunning;
 		if (previous) {
@@ -537,7 +624,7 @@ export function createSceneHost(
 					epoch,
 					job,
 					() => token.stopped || context.signal.aborted,
-					{ capacity, relightable: relightStore },
+					producing,
 				);
 			} catch (error) {
 				// A producer fault is reported as failed, never light: the controller
@@ -608,7 +695,7 @@ export function createSceneHost(
 				outcome = published;
 				let delivered = false;
 				try {
-					delivered = emit(context, { outcome: published }, true);
+					delivered = emit(context, counted({ outcome: published }), true);
 				} finally {
 					if (delivered) deliveredGenerations.set(token.id, descriptor.generationId);
 					else generations.release(descriptor.generationId, 'delivery-failed');
@@ -686,7 +773,7 @@ export function createSceneHost(
 	 * generation is installed and no continuation is opened.
 	 */
 	async function causticAllocateProduct(context: BoundedProductContext): Promise<void> {
-		const { epoch, job, capacitySync } = input<CausticAllocateInput>(context);
+		const { epoch, job, key, capacitySync } = input<CausticAllocateInput>(context);
 		syncExternalCapacity(capacitySync);
 		releaseAllContinuations('superseded');
 		const id = context.token.id;
@@ -718,15 +805,27 @@ export function createSceneHost(
 				observers.onCausticResidency?.(causticResident);
 				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
 				try {
-					const result = await allocateCausticProductionPlan({
-						scene,
-						d1: diffuse,
-						id,
-						epoch,
-						job,
-						stopped: () => token.stopped || context.signal.aborted,
-						observers: { capacity, relightable: relightStore },
-					});
+					const planned =
+						designing && designing.key === key && sameEpoch(designing.epoch, epoch)
+							? await Promise.race([
+									designing.result,
+									new Promise<null>((resolve) =>
+										context.signal.addEventListener('abort', () => resolve(null), { once: true }),
+									),
+								])
+							: null;
+					dropDesign();
+					const result =
+						planned ??
+						(await allocateCausticProductionPlan({
+							scene,
+							d1: diffuse,
+							id,
+							epoch,
+							job,
+							stopped: () => token.stopped || context.signal.aborted,
+							observers: producing,
+						}));
 					if (
 						!token.stopped &&
 						!context.signal.aborted &&
@@ -775,7 +874,8 @@ export function createSceneHost(
 			context.signal.removeEventListener('abort', stop);
 			settle();
 		}
-		if (!context.signal.aborted) emit(context, { reply } satisfies CausticAllocateOutput, true);
+		if (!context.signal.aborted)
+			emit(context, counted({ reply }) satisfies CausticAllocateOutput, true);
 	}
 
 	/**
@@ -916,7 +1016,7 @@ export function createSceneHost(
 						epoch,
 						job,
 						stopped: () => token.stopped || context.signal.aborted || entryRef?.stopped === true,
-						observers: { capacity, relightable: relightStore },
+						observers: producing,
 						continuationId: request.continuationId,
 						plan,
 						physicalKey: request.physicalKey,
@@ -1061,7 +1161,7 @@ export function createSceneHost(
 					deliveredGenerationId = null;
 					reply = null;
 				}
-				const delivered = emit(context, { reply } satisfies CausticMilestoneOutput, true);
+				const delivered = emit(context, counted({ reply }) satisfies CausticMilestoneOutput, true);
 				if (deliveredGenerationId) {
 					if (delivered) deliveredGenerations.set(id, deliveredGenerationId);
 					else generations.release(deliveredGenerationId, 'delivery-failed');
@@ -1261,6 +1361,8 @@ export function createSceneHost(
 		generations,
 		capacity,
 		relightStore,
+		tileHelpers,
+		gpuView,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
 		causticStatus,
 		causticContinuationCount: () => activeContinuations.size,
@@ -1269,13 +1371,19 @@ export function createSceneHost(
 }
 
 /** Attach the production scene host to a worker global. */
-export function serveSceneHost(port: BoundedWorkerHostPort, observers: SceneHostObservers = {}) {
-	const sceneHost = createSceneHost(observers);
+export function serveSceneHost(
+	port: BoundedWorkerHostPort,
+	observers: SceneHostObservers = {},
+	hostOptions: SceneHostOptions = {},
+) {
+	const sceneHost = createSceneHost(observers, hostOptions);
 	const served = serveBoundedWorkerHost(port, sceneHost.options);
 	return {
 		...served,
 		dispose() {
 			sceneHost.releaseCausticContinuations('worker-disposed');
+			sceneHost.tileHelpers?.release();
+			sceneHost.gpuView?.release();
 			releaseReceiverGeometry(sceneHost.scene);
 			sceneHost.generations.dispose();
 			sceneHost.relightStore.releaseAll();

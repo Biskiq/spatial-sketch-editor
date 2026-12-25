@@ -19,7 +19,9 @@ import type { DiffuseSources } from '$lib/render/diffuse/types';
 import type { Epoch } from '$lib/render/optics/types';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
-import { createTraceHost, primaryRay, type TraceJob, type TraceOutcome } from '$lib/render/transport/host';
+import { createTraceHost, type TraceJob, type TraceOutcome } from '$lib/render/transport/host';
+import { GUIDE_CHANNELS } from '$lib/render/transport/guide-images';
+import { primaryRay } from '$lib/render/transport/view-rays';
 import { queryOpticalScene } from '$lib/render/optics/query';
 import { buildCausticTraceRuntime } from '$lib/render/g4/publication';
 import { createG3Stage, REST_MS, type TraceClient } from '$lib/render/transport/stage';
@@ -524,7 +526,9 @@ function stageTransitionControl(witness: Awaited<ReturnType<typeof loadStage3cWi
 					width: size[0],
 					height: size[1],
 					spp: 1,
+					samples: size[0] * size[1],
 					radiance,
+					guides: new Float32Array(size[0] * size[1] * GUIDE_CHANNELS),
 					owned: size[0] * size[1],
 					unresolved: 0,
 					final: true,
@@ -988,6 +992,7 @@ export async function runStage3cQualification() {
 			mode: 'gated-hybrid',
 			radiance: total,
 			contributions: [],
+			bounce: null,
 			ownership: { retainedQ, explicitU, total, bySource: {}, byOrder: [] },
 			omissions: [],
 			termination: {

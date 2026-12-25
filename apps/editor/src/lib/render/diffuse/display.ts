@@ -56,8 +56,15 @@ import {
 	type SettledRectSource,
 } from './direct';
 import { directionSet } from './directions';
-import { chartSamples } from './display-pages';
+import { chartSamples, recordedSamples } from './display-pages';
 import { castPoint, type PointRays, refresh } from './display-rays';
+import {
+	type CastRays,
+	castPointsTogether,
+	hemisphereOf,
+	type DisplayPoint,
+	type PointHelp,
+} from './point-blocks';
 import { packBank, packDirectBank } from './display-pack';
 import { directTotalAt } from './direct-total';
 import { stream } from './random';
@@ -148,9 +155,25 @@ function nonFiniteHalves(values: Uint16Array | undefined): number {
 	return count;
 }
 
+/** What one display point gathered: per normal, and what it adds to the counts. */
+type Recorded = {
+	readonly values: Float64Array;
+	readonly direct: Float64Array;
+	readonly parts: Float64Array | null;
+	readonly peak: number;
+	readonly uncertain: number;
+	readonly lost: number;
+};
+
 export type DisplayState = {
 	points: Map<string, PointRays>;
 	set: PatchSet | null;
+	/** What the points gathered, and the solution they read. */
+	recorded?: {
+		readonly solution: Float64Array;
+		readonly components: boolean;
+		readonly points: Map<string, Recorded>;
+	};
 	/** Fog volumes of the solve that produced these rays (site integration attenuation). */
 	fog?: import('../weather/bounds').Fog;
 };
@@ -158,6 +181,14 @@ export type DisplayState = {
 export const displayPointKey = (level: DisplayLevel, origin: Vec3, hemisphere: Vec3 | null) =>
 	`${level}|${origin.map((v) => v.toFixed(6)).join(',')}|${hemisphere?.map((v) => v.toFixed(6)).join(',') ?? 'sphere'}`;
 const pointKey = displayPointKey;
+
+/** Bytes of what the points of a level gathered. */
+export function recordedBytes(state: DisplayState): number {
+	let bytes = 0;
+	for (const { values, direct, parts } of state.recorded?.points.values() ?? [])
+		bytes += values.byteLength + direct.byteLength + (parts?.byteLength ?? 0);
+	return bytes;
+}
 
 /** Samples whose segment meets a changed box, or whose answer V1 could not certify. */
 function staleDirect(row: DirectRow, start: Vec3, boxes: readonly Box[]): number[] {
@@ -191,6 +222,10 @@ export async function gatherDisplay(
 		previous: PatchSet | null;
 		reused: ReadonlySet<string>;
 		boxes: readonly Box[];
+		/** The scene, its materials and its lights are those the state was gathered for. */
+		same?: boolean;
+		/** Takes a way to what was gathered so far, for when the update is stopped. */
+		onStart?: (soFar: () => DisplayState) => void;
 	},
 	checkpoint: () => Promise<void>,
 	/** Every physical source: the eligible raster previews are found here (`direct.ts`). */
@@ -201,6 +236,8 @@ export async function gatherDisplay(
 	directSamples: number,
 	/** Sample seed (the engine's `options.seed`). */
 	seed: number,
+	/** Who may cast some of the rays. */
+	help: PointHelp | null = null,
 ): Promise<{ product: DisplayProduct; state: DisplayState }> {
 	const stride = request.level === 'coarse' ? 2 : 1;
 	const ds = directionSet(stride);
@@ -250,9 +287,66 @@ export async function gatherDisplay(
 		points: new Map(),
 		set,
 		fog: solved.fog && solved.fog.length > 0 ? solved.fog : undefined,
+		recorded: {
+			solution: solved.x,
+			components: request.components === true,
+			points: new Map(),
+		},
 	};
-	const hemispheres = new Map<string, Uint16Array>();
+	const before = retained.state.recorded;
+	const known =
+		retained.same &&
+		before?.solution === solved.x &&
+		before.components === (request.components === true)
+			? before.points
+			: null;
+	const above = hemisphereOf(ds);
 	const { previous, reused, boxes } = retained;
+	const wide = set.patches.length > 0x7fff;
+
+	/** Rays of new points that were cast together, by point. */
+	const together = new Map<string, CastRays>();
+	const asked = new Map<string, DisplayPoint>();
+	retained.onStart?.(() => {
+		// Rays that were cast already, of points that came no further. Rays know no light.
+		for (const [key, rays] of together) {
+			if (next.points.has(key)) continue;
+			const { origin, hemisphere } = asked.get(key)!;
+			next.points.set(key, { origin, indices: above(hemisphere), ...rays, direct: new Map() });
+		}
+		return next;
+	});
+	if (help) {
+		const points: DisplayPoint[] = [];
+		const keys: string[] = [];
+		const want = (origin: Vec3, hemisphere: Vec3 | null) => {
+			const key = pointKey(request.level, origin, hemisphere);
+			if (previous && retained.state.points.has(key)) return;
+			points.push({ origin, hemisphere });
+			keys.push(key);
+			asked.set(key, points.at(-1)!);
+		};
+		for (const origin of request.sites) if (origin) want(origin, null);
+		let seen = 0;
+		if (request.charts)
+			for (const [chart, x, y] of recordedSamples(request.charts)) {
+				if (++seen % 256 === 0) await checkpoint();
+				want(chartPosition(chart, x, y), chart.normal);
+			}
+		await castPointsTogether({
+			scene,
+			occurrences: set.occurrences,
+			points,
+			stride,
+			wide,
+			help,
+			checkpoint,
+			work,
+			onCast: (i, rays) => {
+				together.set(keys[i]!, rays);
+			},
+		});
+	}
 
 	const acquire = async (origin: Vec3, hemisphere: Vec3 | null) => {
 		await checkpoint();
@@ -331,29 +425,19 @@ export async function gatherDisplay(
 			next.points.set(key, rays);
 			return rays;
 		}
-		const side = hemisphere?.join(',') ?? 'sphere';
-		let indices = hemispheres.get(side);
-		if (!indices) {
-			const own: number[] = [];
-			ds.direction.forEach((d, j) => {
-				if (!hemisphere || d[0] * hemisphere[0] + d[1] * hemisphere[1] + d[2] * hemisphere[2] > 0)
-					own.push(j);
-			});
-			indices = Uint16Array.from(own);
-			hemispheres.set(side, indices);
-		}
+		const indices = above(hemisphere);
+		const ahead = together.get(key);
 		const rays: PointRays = {
 			origin,
 			indices,
-			target:
-				set.patches.length > 0x7fff
-					? new Int32Array(indices.length)
-					: new Int16Array(indices.length),
-			distance: new Float32Array(indices.length),
-			transmission: new Map(),
+			...(ahead ?? {
+				target: wide ? new Int32Array(indices.length) : new Int16Array(indices.length),
+				distance: new Float32Array(indices.length),
+				transmission: new Map(),
+			}),
 			direct: new Map(),
 		};
-		for (let k = 0; k < indices.length; k++) castPoint(scene, set, ds, rays, k, work);
+		if (!ahead) for (let k = 0; k < indices.length; k++) castPoint(scene, set, ds, rays, k, work);
 		for (const source of settled.sources) {
 			if (source.kind !== 'rect') continue;
 			rays.direct.set(source.key, rebuild(source, false));
@@ -416,16 +500,43 @@ export async function gatherDisplay(
 		return { total, parts };
 	};
 
-	const integrate = (rays: PointRays, values: Float64Array, normal: Vec3) => {
-		const out = [0, 0, 0];
-		for (let k = 0; k < rays.target.length; k++) {
-			const j = rays.indices[k]!;
-			const d = ds.direction[j]!;
-			const w = Math.max(0, normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) * ds.omega[j]!;
+	/** Cosine and solid angle of every direction, once per set of normals and hemisphere. */
+	const weightsOf = new WeakMap<
+		readonly Vec3[],
+		{ indices: Uint16Array; weights: Float64Array[] }
+	>();
+	const weigh = (normals: readonly Vec3[], indices: Uint16Array): Float64Array[] => {
+		const before = weightsOf.get(normals);
+		if (before?.indices === indices) return before.weights;
+		const weights = normals.map((normal) =>
+			Float64Array.from(indices, (j) => {
+				const d = ds.direction[j]!;
+				return Math.max(0, normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) * ds.omega[j]!;
+			}),
+		);
+		weightsOf.set(normals, { indices, weights });
+		return weights;
+	};
+	/** Irradiance of `values` for one normal, into `out`. */
+	const integrate = (
+		weights: Float64Array,
+		values: Float64Array,
+		out: Float64Array,
+		at: number,
+	) => {
+		let r = 0;
+		let g = 0;
+		let b = 0;
+		for (let k = 0, v = 0; k < weights.length; k++, v += 3) {
+			const w = weights[k]!;
 			if (w === 0) continue;
-			for (let c = 0; c < 3; c++) out[c] += w * values[k * 3 + c]!;
+			r += w * values[v]!;
+			g += w * values[v + 1]!;
+			b += w * values[v + 2]!;
 		}
-		return out;
+		out[at] = r;
+		out[at + 1] = g;
+		out[at + 2] = b;
 	};
 
 	// Gather everything in linear float first; the exponent depends on the peak.
@@ -441,6 +552,7 @@ export async function gatherDisplay(
 	const componentDirectTotal: number[] = [];
 	let peak = 0;
 	const record = (rays: PointRays, normals: readonly Vec3[]) => {
+		const doubts = { uncertain: stats.uncertain, lost: stats.lost };
 		const { total, parts } = radiance(rays);
 		const corrections = normals.map((normal) => {
 			const correction: Rgb = [0, 0, 0];
@@ -463,25 +575,54 @@ export async function gatherDisplay(
 			work.triangles += totalWork.triangles;
 			stats.uncertain += totalWork.uncertain;
 		}
-		for (const v of total) peak = Math.max(peak, v);
+		let brightest = 0;
+		for (const v of total) brightest = Math.max(brightest, v);
 		const out = new Float64Array(3 * normals.length);
 		const direct = new Float64Array(3 * normals.length);
-		normals.forEach((n, i) => {
-			out.set(integrate(rays, total, n), i * 3);
+		const weights = weigh(normals, rays.indices);
+		normals.forEach((_, i) => {
+			integrate(weights[i]!, total, out, i * 3);
 			direct.set(corrections[i]!, i * 3);
 		});
 		// Per normal: sky, one reflection, further reflections, direct, direct total.
 		const split = parts ? new Float64Array(15 * normals.length) : null;
 		if (split && parts)
-			normals.forEach((n, i) => {
-				split.set(integrate(rays, parts.sky, n), i * 15);
-				split.set(integrate(rays, parts.first, n), i * 15 + 3);
-				split.set(integrate(rays, parts.rest, n), i * 15 + 6);
+			normals.forEach((_, i) => {
+				integrate(weights[i]!, parts.sky, split, i * 15);
+				integrate(weights[i]!, parts.first, split, i * 15 + 3);
+				integrate(weights[i]!, parts.rest, split, i * 15 + 6);
 				split.set(corrections[i]!, i * 15 + 9);
 				if (fullDirect) split.set(fullDirect.subarray(i * 3, i * 3 + 3), i * 15 + 12);
 			});
+		return {
+			values: out,
+			direct,
+			parts: split,
+			peak: brightest,
+			uncertain: stats.uncertain - doubts.uncertain,
+			lost: stats.lost - doubts.lost,
+		};
+	};
+	/** A point's light: what it gathered before when nothing it reads has changed. */
+	const sample = async (
+		origin: Vec3,
+		hemisphere: Vec3 | null,
+		normals: readonly Vec3[],
+	): Promise<Recorded> => {
+		const key = pointKey(request.level, origin, hemisphere);
+		let recorded = known?.get(key);
+		if (recorded) {
+			const rays = retained.state.points.get(key)!;
+			next.points.set(key, rays);
+			stats.retained += rays.target.length;
+			for (const row of rays.direct.values()) stats.direct.retained += row.count;
+			stats.uncertain += recorded.uncertain;
+			stats.lost += recorded.lost;
+		} else recorded = record(await acquire(origin, hemisphere), normals);
+		next.recorded!.points.set(key, recorded);
+		peak = Math.max(peak, recorded.peak);
 		stats.points++;
-		return { values: out, direct, parts: split };
+		return recorded;
 	};
 	// Components follow pack order, so a page's are its parent's, resampled like its values.
 	const keep = (split: Float64Array | null) => {
@@ -494,7 +635,7 @@ export async function gatherDisplay(
 		}
 	};
 	for (const origin of request.sites) {
-		const recorded = origin ? record(await acquire(origin, null), tileNormals) : null;
+		const recorded = origin ? await sample(origin, null, tileNormals) : null;
 		siteValues.push(recorded?.values ?? null);
 		siteDirect.push(recorded?.direct ?? null);
 		keep(recorded?.parts ?? null);
@@ -505,8 +646,7 @@ export async function gatherDisplay(
 	if (request.charts)
 		for (const recorded of await chartSamples(
 			request.charts,
-			async (chart, x, y) =>
-				record(await acquire(chartPosition(chart, x, y), chart.normal), normalsOf(chart)),
+			(chart, x, y) => sample(chartPosition(chart, x, y), chart.normal, normalsOf(chart)),
 			checkpoint,
 		)) {
 			if (recorded.parts) await checkpoint();
@@ -544,6 +684,7 @@ export async function gatherDisplay(
 			for (const uncertain of row.uncertain) stats.direct.uncertain += uncertain;
 		}
 	}
+	stats.bytes += recordedBytes(next);
 	work.rays += directWork.rays;
 	work.triangles += directWork.triangles;
 	stats.direct.rays = directWork.rays;

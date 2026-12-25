@@ -5,7 +5,14 @@
  * copies, so a cancelled update commits nothing.
  */
 import type { OpticalScene } from '../optics/scene';
-import { type CastWork, coveredAt, type PatchSet, type RayRow, samplePatch } from './exchange';
+import {
+	type CastWork,
+	type ChordMode,
+	coveredAt,
+	type PatchSet,
+	type RayRow,
+	samplePatch,
+} from './exchange';
 import { castReceiverRay, gatherRays, receiverKey } from './gather';
 import type { Operator } from './operator';
 import type { Hierarchy } from './hierarchy';
@@ -37,6 +44,7 @@ import {
 	type DisplayState,
 	gatherDisplay,
 } from './display';
+import type { PointHelp } from './point-blocks';
 import type { MemoryLedger } from './memory';
 import type { PortalGuide, PortalStats } from './portal';
 import { newPairedWork, type PairedWork } from './paired';
@@ -125,6 +133,8 @@ export type State = {
 	shadows: Map<string, ShadowRow[]>;
 	receivers: Map<string, ReceiverState>;
 	operator: Operator;
+	/** WS8 chord weights the operator was built with; absent when no chord meets a patch. */
+	operatorChordMode?: ChordMode;
 	mediumKey?: string;
 	/** WS1b dielectric medium/caster revision key this state was built for. */
 	dielectricKey?: string;
@@ -404,6 +414,11 @@ export async function displayPhase(
 	request: DisplayRequest | undefined,
 	x: { x: Float64Array; first: Float64Array; fog?: import('../weather/bounds').Fog },
 	lights: readonly DiffuseLight[],
+	help: PointHelp | null = null,
+	/** Nothing but the request differs from the update that left this state. */
+	same = false,
+	/** For when it is stopped: the display with what was gathered so far. */
+	onStart?: (soFar: () => Map<DisplayLevel, DisplayRetained>) => void,
 ) {
 	const { scene, set, previous, boxes, checkpoint, options } = pass;
 	const display = new Map<DisplayLevel, DisplayRetained>();
@@ -426,12 +441,38 @@ export async function displayPhase(
 				previous: kept?.set ?? null,
 				reused: keptReused,
 				boxes: kept?.boxes ?? [],
+				same,
+				onStart: (soFar) =>
+					onStart?.(() => {
+						// What an older scene left is not mixed with rays of this one.
+						const before = kept?.set === set && kept.boxes.length === 0 ? kept.state : null;
+						const { points, recorded, ...state } = soFar();
+						const known =
+							before?.recorded?.solution === recorded?.solution ? before?.recorded : null;
+						return new Map(display).set(request.level, {
+							state: {
+								...state,
+								points: new Map([...(before?.points ?? []), ...points]),
+								...(recorded
+									? {
+											recorded: {
+												...recorded,
+												points: new Map([...(known?.points ?? []), ...recorded.points]),
+											},
+										}
+									: {}),
+							},
+							set,
+							boxes: [],
+						});
+					}),
 			},
 			checkpoint,
 			lights,
 			options.offset,
 			options.shadowRays,
 			options.seed,
+			help,
 		);
 		product = gathered.product;
 		display.set(request.level, {

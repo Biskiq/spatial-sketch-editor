@@ -23,6 +23,14 @@
  * non-proportional chromaticity → replay; any residual-source gain edit →
  * replay.
  */
+import {
+	packedCells,
+	packedFieldOf,
+	packedRadii,
+	type PackedField,
+	type PackedSource,
+} from './packed-field';
+import type { ProductionUStoreOutcome } from './production-u-store';
 import type { DiffuseSources } from '../diffuse/types';
 import type { SurfaceShading } from '../optics/types';
 import type { CapacityTimelineLease, OpticalCapacity } from '../optics/capacity';
@@ -34,20 +42,15 @@ import {
 	plainDataAccountedSteps,
 	type AccountedSeen,
 } from './receiver-coverage';
-import type {
-	ReconstructedCellSource,
-	ReconstructedReceiverCell,
-	ReconstructedReceiverField,
-} from './receiver-reconstruction';
+import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import type { CausticReconstructionReport, CausticVariabilityReport } from './caustic-producer';
 import type { CausticRoute } from './lifecycle-dependencies';
 
-export const DEFAULT_RELIGHT_TOP_K = 4;
+export const DEFAULT_RELIGHT_TOP_K = 16;
 export const RELIGHT_RETENTION_OWNER = 'g4-relightable-retention';
 
 /** Relative tolerance for accepting changed radiometry as proportional (same chromaticity). */
 const CHROMA_RELATIVE_TOLERANCE = 1e-6;
-const CHROMA_ABSOLUTE_TOLERANCE = 1e-12;
 
 export type RelightableSourceDescriptor = {
 	readonly sourceId: string;
@@ -78,9 +81,16 @@ export type RelightTransportContext = {
 	/** Adaptive partition bound to the retained field topology, if any. */
 	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
 	readonly route: CausticRoute;
+	readonly spectralKey: string;
 	readonly shadingDigest: string;
 	readonly fogDigest: string;
 	readonly skyWeatherDigest: string;
+	/** WS8: digest of the scene dielectric signature (medium/IOR/absorption/roughness/admission). */
+	readonly dielectricDigest: string;
+	/** WS8: digest of per-caster admission records (caster revision, materials, admission). */
+	readonly casterDigest: string;
+	/** WS8: digest of the spectral replay identity, when an explicit replay payload is admitted. */
+	readonly replayDigest: string;
 	readonly replicates: number;
 	readonly rootsPerReplicate: number;
 	readonly maxBounces: number;
@@ -141,11 +151,10 @@ export type RetainedRelightEntry = {
 	readonly rootsPerReplicate: number;
 	readonly dimension: number;
 	readonly cellIds: readonly string[];
-	readonly cellEntriesBySource: Readonly<
-		Record<string, Readonly<Record<string, ReconstructedCellSource>>>
-	>;
-	readonly residualValuesByCell: Readonly<Record<string, readonly number[]>> | null;
-	readonly coveredAreaByCell: Readonly<Record<string, number>>;
+	/** Solved values of the retained sources, shared with the captured field. */
+	readonly retained: Pick<PackedField, 'areas' | 'sources'>;
+	/** Summed values of the sources beyond top-K; null when they carry no light. */
+	readonly residualValues: Float64Array | null;
 	readonly fieldTemplate: {
 		readonly status: ReconstructedReceiverField['status'];
 		readonly method: ReconstructedReceiverField['method'];
@@ -156,6 +165,7 @@ export type RetainedRelightEntry = {
 		readonly collapsedHistoryFraction: number;
 		readonly omittedMassBound: number;
 		readonly diagnostics: ReconstructedReceiverField['diagnostics'];
+		readonly daylight?: ReconstructedReceiverField['daylight'];
 	};
 	readonly baseSourceSummaries: Readonly<
 		Record<
@@ -171,6 +181,8 @@ export type RetainedRelightEntry = {
 	>;
 	readonly statistics: readonly RetainedSourceMoment[];
 	readonly reconstruction: CausticReconstructionReport;
+	/** Incident U light of the same roots, or why it was withheld. */
+	readonly uStoreOutcome: ProductionUStoreOutcome | null;
 	/** Pilot design and terminal evidence of the retained production, when planned. */
 	readonly ws6Design?: Ws6RetainedDesign;
 };
@@ -403,6 +415,12 @@ export function buildRelightTransportContext(input: {
 	readonly geometryKey: string;
 	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
 	readonly route: CausticRoute;
+	readonly spectralKey?: string;
+	/** WS8 dielectric and caster invalidation keys from the admitted scene. */
+	readonly dielectricKey?: string;
+	readonly casterKey?: string;
+	/** WS8 spectral replay identity key, when an explicit replay payload is admitted. */
+	readonly replayKey?: string;
 	readonly shading: ReadonlyMap<string, SurfaceShading>;
 	readonly fog?: unknown;
 	readonly sky?: DiffuseSources['sky'];
@@ -436,14 +454,25 @@ export function buildRelightTransportContext(input: {
 	// in `acquire` (`entry.rootsPerReplicate >= request`), so progressive stages
 	// reuse a settled retained entry instead of retracing. A request above the
 	// retained roots misses with `insufficient-retained-roots` and replays.
+	const spectralKey = input.spectralKey ?? 'rgb-linear-rec709';
+	const dielectricDigest = digestString(input.dielectricKey ?? '');
+	const casterDigest = digestString(input.casterKey ?? '');
+	const replayDigest = digestString(input.replayKey ?? '');
+	// v4 adds WS8 medium/caster/replay identity: a dielectric medium edit or a
+	// caster revision/material change invalidates retained forward fields and
+	// forces a traced replay instead of recombining stale moments.
 	const transportKey = JSON.stringify([
-		'g4-relightable-transport/v2',
+		'g4-relightable-transport/v4',
 		input.epochKey,
 		input.geometryKey,
 		input.route,
+		spectralKey,
 		shadingDigest,
 		fogDigest,
 		skyWeatherDigest,
+		dielectricDigest,
+		casterDigest,
+		replayDigest,
 		input.replicates,
 		input.maxBounces,
 		input.topK,
@@ -456,9 +485,13 @@ export function buildRelightTransportContext(input: {
 		geometryKey: input.geometryKey,
 		...(input.partitionRefinement ? { partitionRefinement: input.partitionRefinement } : {}),
 		route: input.route,
+		spectralKey,
 		shadingDigest,
 		fogDigest,
 		skyWeatherDigest,
+		dielectricDigest,
+		casterDigest,
+		replayDigest,
 		replicates: input.replicates,
 		rootsPerReplicate: input.rootsPerReplicate,
 		maxBounces: input.maxBounces,
@@ -571,12 +604,10 @@ export function classifyRetainedGains(
 			gain = nextRgb[axis]! / baseRgb[axis]!;
 			if (!(Number.isFinite(gain) && gain > 0))
 				return { ok: false, reason: 'chromaticity-changed' };
-			const magnitude = Math.max(1, nextPeak, Math.abs(gain) * basePeak);
+			// Of the light itself: moonlight is far below one unit.
+			const tolerance = CHROMA_RELATIVE_TOLERANCE * Math.max(nextPeak, gain * basePeak);
 			for (let c = 0; c < 3; c++) {
 				const expected = gain * baseRgb[c]!;
-				const tolerance =
-					CHROMA_ABSOLUTE_TOLERANCE +
-					CHROMA_RELATIVE_TOLERANCE * Math.max(magnitude, Math.abs(expected));
 				if (Math.abs(nextRgb[c]! - expected) > tolerance)
 					return { ok: false, reason: 'chromaticity-changed' };
 			}
@@ -595,10 +626,12 @@ export function classifyRetainedGains(
 				if (!baseValues || !nextValues) continue;
 				if (baseValues.length !== nextValues.length)
 					return { ok: false, reason: 'source-transport-changed' };
+				let peak = 0;
+				for (let i = 0; i < baseValues.length; i++)
+					peak = Math.max(peak, Math.abs(nextValues[i]!), Math.abs(gain * baseValues[i]!));
+				const tolerance = CHROMA_RELATIVE_TOLERANCE * peak;
 				for (let i = 0; i < baseValues.length; i++) {
 					const expected = gain * baseValues[i]!;
-					const magnitude = Math.max(1, Math.abs(nextValues[i]!), Math.abs(expected));
-					const tolerance = CHROMA_ABSOLUTE_TOLERANCE + CHROMA_RELATIVE_TOLERANCE * magnitude;
 					if (!Number.isFinite(nextValues[i]) || Math.abs(nextValues[i]! - expected) > tolerance)
 						return {
 							ok: false,
@@ -673,6 +706,7 @@ type RetainInput = {
 	readonly context: RelightTransportContext;
 	readonly field: ReconstructedReceiverField;
 	readonly sourcesInOrder: readonly string[];
+	readonly uStoreOutcome?: ProductionUStoreOutcome | null;
 	readonly statistics: readonly RetainedSourceMoment[];
 	readonly reconstruction: CausticReconstructionReport;
 	readonly recomputeCostMs: number;
@@ -786,6 +820,17 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			state.lastGainClassification = null;
 			return { hit: false, reason: lastReason };
 		},
+		/**
+		 * Whether these sources look like brighter or dimmer versions of the retained ones in the
+		 * same world. Pins and drops nothing; `acquire` decides with the whole context.
+		 */
+		answers(epochKey: string, current: readonly RelightableSourceDescriptor[]): boolean {
+			for (const entry of state.entries.values()) {
+				if (!entry.live || entry.epochKey !== epochKey) continue;
+				if (classifyRetainedGains(entry, current).ok) return true;
+			}
+			return false;
+		},
 		releaseHandle(entryId: string): void {
 			const entry = state.entries.get(entryId);
 			if (!entry) return;
@@ -847,7 +892,11 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			const retainedChannels = ranked.slice(0, Math.max(1, context.topK));
 			const residualSources = ranked.slice(retainedChannels.length);
 
-			const cellEntriesBySource: Record<string, Record<string, ReconstructedCellSource>> = {};
+			const stored = packedFieldOf(field);
+			if (!stored.ok) return stored;
+			const { packed } = stored;
+			const packedSource = new Map(packed.sources.map((source) => [source.sourceId, source]));
+			const retainedSources: PackedSource[] = [];
 			const baseSourceSummaries: Record<
 				string,
 				{
@@ -861,16 +910,9 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			for (const id of retainedChannels) {
 				const summary = field.sources[id];
 				if (!summary) return { ok: false, reason: 'missing-source-summary' };
-				const entries: Record<string, ReconstructedCellSource> = {};
-				for (const cellId of field.cellIds) {
-					const cell = field.cells[cellId];
-					const cellSource = cell?.perSource[id];
-					if (!cellSource) return { ok: false, reason: 'missing-per-source-channel' };
-					if (cellSource.valuesBase.length !== density)
-						return { ok: false, reason: 'channel-dimension-mismatch' };
-					entries[cellId] = cellSource;
-				}
-				cellEntriesBySource[id] = entries;
+				const source = packedSource.get(id);
+				if (!source) return { ok: false, reason: 'missing-per-source-channel' };
+				retainedSources.push(source);
 				baseSourceSummaries[id] = {
 					baseGain: summary.baseGain,
 					gainFactor: summary.gainFactor,
@@ -881,30 +923,15 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			}
 
 			// One folded residual bucket for sources beyond top-K.
-			const coveredAreaByCell: Record<string, number> = {};
-			let residualValuesByCell: Record<string, readonly number[]> | null = null;
-			if (residualSources.length > 0) {
-				const residual: Record<string, readonly number[]> = {};
-				let anyNonZero = false;
-				for (const cellId of field.cellIds) {
-					const cell = field.cells[cellId];
-					if (!cell) return { ok: false, reason: 'missing-field-cell' };
-					const sum = new Array<number>(density).fill(0);
-					for (const id of residualSources) {
-						const cellSource = cell.perSource[id];
-						if (!cellSource) return { ok: false, reason: 'missing-residual-channel' };
-						for (let c = 0; c < density; c++) sum[c] = sum[c]! + cellSource.valuesBase[c]!;
-					}
-					if (sum.some((value) => value !== 0)) anyNonZero = true;
-					residual[cellId] = Object.freeze(sum);
-				}
-				if (anyNonZero) residualValuesByCell = residual;
+			let residualValues: Float64Array | null = null;
+			for (const id of residualSources) {
+				const source = packedSource.get(id);
+				if (!source) return { ok: false, reason: 'missing-residual-channel' };
+				if (source.values.every((value) => value === 0)) continue;
+				residualValues ??= new Float64Array(source.values.length);
+				for (let k = 0; k < residualValues.length; k++) residualValues[k]! += source.values[k]!;
 			}
-			for (const cellId of field.cellIds) {
-				const cell = field.cells[cellId];
-				if (!cell) return { ok: false, reason: 'missing-field-cell' };
-				coveredAreaByCell[cellId] = cell.coveredAreaM2;
-			}
+			const retained = { areas: packed.areas, sources: retainedSources };
 
 			const effectiveBase: Record<string, string> = {};
 			for (const id of retainedChannels) {
@@ -929,13 +956,14 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 					hasNegativePublishedTotal: diagnostics.hasNegativePublishedTotal,
 					maxInheritedCountFraction: diagnostics.maxInheritedCountFraction,
 				}),
+				...(field.daylight ? { daylight: field.daylight } : {}),
 			} as const;
 
 			const retainedGraph = {
-				cellEntriesBySource,
+				cellIds: field.cellIds,
+				retained,
 				baseSourceSummaries,
-				residualValuesByCell,
-				coveredAreaByCell,
+				residualValues,
 				fieldTemplate,
 				statistics: statsNow,
 				reconstruction,
@@ -944,7 +972,8 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			};
 			const seen = nothingSeen();
 			const retainedGraphBytes = yield* plainDataAccountedSteps(retainedGraph, seen);
-			const chargedBytes = retainedGraphBytes + 256;
+			const uStoreOutcome = input.uStoreOutcome ?? null;
+			const chargedBytes = retainedGraphBytes + (uStoreOutcome?.bytes ?? 0) + 256;
 			// Exact shared bytes between the captured `field` and `retainedGraph`.
 			const retainedFieldBytes = yield* sharedFieldBytesSteps(field, seen);
 
@@ -986,13 +1015,13 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				rootsPerReplicate: context.rootsPerReplicate,
 				dimension: density,
 				cellIds: field.cellIds,
-				cellEntriesBySource,
-				residualValuesByCell,
-				coveredAreaByCell,
+				retained,
+				residualValues,
 				fieldTemplate,
 				baseSourceSummaries,
 				statistics: statsNow,
 				reconstruction,
+				uStoreOutcome,
 				...(input.ws6Design ? { ws6Design: input.ws6Design } : {}),
 				live: true,
 				pinCount: 0,
@@ -1135,8 +1164,7 @@ export type RecombineRetainedResult =
 /**
  * Recombine a retained field for the classified gains. Transport is not
  * re-run and no per-source base arrays are copied; only the new combined
- * values, per-source wrappers (reused at gain 1), and summary records are
- * allocated. Signed linear values are preserved; material response stays in
+ * values and summary records are allocated. Signed linear values are preserved; material response stays in
  * the RHS/readback stage and is applied once.
  */
 export async function recombineRetainedField(
@@ -1164,61 +1192,30 @@ export async function recombineRetainedField(
 	}
 	const density = entry.dimension;
 	const yieldEvery = Math.max(1, options.yieldEvery ?? 512);
-	const cells: Record<string, ReconstructedReceiverCell> = {};
-	let minCombinedValue = Number.POSITIVE_INFINITY;
-	let index = 0;
-	for (const cellId of entry.cellIds) {
-		if (options.shouldStop?.()) return { ok: false, reason: 'cancelled' };
-		if (index > 0 && index % yieldEvery === 0 && options.yieldQuantum) {
-			await options.yieldQuantum();
-			if (options.shouldStop?.()) return { ok: false, reason: 'cancelled' };
-		}
-		index += 1;
-		const residual = entry.residualValuesByCell?.[cellId];
-		if (residual && residual.length !== density)
-			return { ok: false, reason: 'residual-dimension-mismatch' };
-		const combined = new Array<number>(density);
-		for (let c = 0; c < density; c++) combined[c] = residual ? residual[c]! : 0;
-		const perSource: Record<string, ReconstructedCellSource> = {};
-		for (const sourceId of entry.retainedChannels) {
-			const cellSource = entry.cellEntriesBySource[sourceId]?.[cellId];
-			if (!cellSource) return { ok: false, reason: 'missing-per-source-channel' };
-			const factor = factors.get(sourceId)!;
-			if (cellSource.valuesBase.length !== density)
-				return { ok: false, reason: 'channel-dimension-mismatch' };
-			const nextGainFactor = cellSource.gainFactor * factor;
-			if (factor === 0) {
-				perSource[sourceId] =
-					cellSource.gainFactor === 0
-						? cellSource
-						: Object.freeze({ ...cellSource, gainFactor: 0 });
-				continue;
+	const { areas } = entry.retained;
+	const combined = entry.residualValues
+		? entry.residualValues.slice()
+		: new Float64Array(entry.cellIds.length * density);
+	const packedSources: PackedSource[] = [];
+	for (const source of entry.retained.sources) {
+		const factor = factors.get(source.sourceId)!;
+		packedSources.push({ ...source, gainFactor: source.gainFactor * factor });
+		if (factor === 0) continue;
+		for (let k = 0; k < combined.length; k++) {
+			if (k > 0 && k % (yieldEvery * density) === 0) {
+				if (options.shouldStop?.()) return { ok: false, reason: 'cancelled' };
+				await options.yieldQuantum?.();
 			}
-			for (let c = 0; c < density; c++)
-				combined[c] = combined[c]! + cellSource.valuesBase[c]! * factor;
-			perSource[sourceId] =
-				cellSource.gainFactor === nextGainFactor
-					? cellSource
-					: Object.freeze({ ...cellSource, gainFactor: nextGainFactor });
+			combined[k]! += source.values[k]! * factor;
 		}
-		for (let c = 0; c < density; c++)
-			if (combined[c]! < minCombinedValue) minCombinedValue = combined[c]!;
-		cells[cellId] = Object.freeze({
-			cellId,
-			coveredAreaM2: entry.coveredAreaByCell[cellId] ?? 0,
-			combinedValues: Object.freeze(combined),
-			perSource: Object.freeze(perSource),
-		});
+		if (options.shouldStop?.()) return { ok: false, reason: 'cancelled' };
 	}
-	if (!Number.isFinite(minCombinedValue)) minCombinedValue = 0;
+	const minimum = combined.reduce((min, value) => Math.min(min, value), Number.POSITIVE_INFINITY);
+	const minCombinedValue = Number.isFinite(minimum) ? minimum : 0;
 	const sources: Record<string, ReconstructedReceiverField['sources'][string]> = {};
 	for (const sourceId of entry.retainedChannels) {
 		const stored = entry.baseSourceSummaries[sourceId]!;
 		const factor = factors.get(sourceId)!;
-		const bandwidthRadiusMByCell: Record<string, number> = {};
-		const cellEntries = entry.cellEntriesBySource[sourceId]!;
-		for (const cellId of entry.cellIds)
-			bandwidthRadiusMByCell[cellId] = cellEntries[cellId]!.bandwidthRadiusM;
 		sources[sourceId] = Object.freeze({
 			baseGain: stored.baseGain,
 			roots: stored.roots,
@@ -1228,7 +1225,10 @@ export async function recombineRetainedField(
 				stored.totalFluxBase.map((value) => value * stored.gainFactor * factor),
 			),
 			conservationRelativeError: stored.conservationRelativeError,
-			bandwidthRadiusMByCell: Object.freeze(bandwidthRadiusMByCell),
+			bandwidthRadiusMByCell: packedRadii(
+				entry.cellIds,
+				packedSources.find((source) => source.sourceId === sourceId)!.radii,
+			),
 		});
 	}
 	const template = entry.fieldTemplate;
@@ -1242,7 +1242,13 @@ export async function recombineRetainedField(
 		channelSignedness: template.channelSignedness,
 		channelUnits: template.channelUnits,
 		cellIds: entry.cellIds,
-		cells: Object.freeze(cells),
+		cells: packedCells({
+			cellIds: entry.cellIds,
+			dimension: density,
+			areas,
+			combined,
+			sources: packedSources,
+		}),
 		sources: Object.freeze(sources),
 		collapsedHistoryFraction: template.collapsedHistoryFraction,
 		omittedMassBound: template.omittedMassBound,
@@ -1255,6 +1261,7 @@ export async function recombineRetainedField(
 				template.diagnostics.hasNegativePublishedTotal || minCombinedValue < 0,
 			maxInheritedCountFraction: template.diagnostics.maxInheritedCountFraction,
 		}),
+		...(template.daylight ? { daylight: template.daylight } : {}),
 	}) as ReconstructedReceiverField;
 	return { ok: true, field, minCombinedValue };
 }

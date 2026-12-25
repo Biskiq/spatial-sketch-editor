@@ -1355,6 +1355,8 @@ exchange wiring and Stage 6a full mode matrix are not pulled in. Base is current
   even with dispersive terms; provisional samples require `diagnosticOptIn` and are refused
   when fatal errors coexist. Non-refused diagnostic composition is allowed only when the
   sole unqualified reason is dispersive and/or opted-in provisional.
+  Since WS8 an eye path behind an admitted dispersive caster reads retained U light in twelve
+  wavelength bands (`dispersive-eye-suffix-banded`, `single-dual-projection`) and qualifies.
 - **Physical publication and binding (I2/I3).** `buildCausticPublication` produces one
   immutable versioned publication with a plain cloneable trace payload, retained terms and
   grading-independent attribution (`gradingIndependent: true`). `createCausticPublicationBinding`
@@ -2528,7 +2530,8 @@ unchanged ([Stage 6b §6.2](./g4-stage-6b.md)).
   `ws6-neumann-1`, R = 8 and frozen milestones up to 131,072 roots per source.
 - **Surface contract:** authored glass and pure-metal spheres clear of other geometry are exact
   spheres in every WebGPU consumer ([rule](./rendering.md#what-a-capture-sees),
-  [V1](./transport.md#analytic-spheres)). Everything else keeps its triangles.
+  [V1](./transport.md#analytic-surfaces)). WS8 adds finite cylinders. Everything else keeps its
+  triangles.
 - **Responsiveness:** the whole session is timed. World light waits for the caustic update.
 - **Evidence:** [production comparison, browser qualification, limits](../../qa/g4-stage-6b/ws6-correct/README.md)
   and the [transport review](../../qa/g4-stage-6b/ws6-correct/transport-review.md).

@@ -15,10 +15,18 @@
  * when this is the only lease. There is no second solver, operator, worker,
  * scheduler or capacity allowance.
  */
+import { portableField, restoreField, type PortableField } from './packed-field';
+import {
+	createDaylightMeans,
+	createDaylightSampler,
+	type DaylightReader,
+} from './received-daylight';
+import type { OpticalScene } from '../optics/scene';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
 import type { OpticalCapacity } from '../optics/capacity';
 import type { Epoch } from '../optics/types';
+import type { EyeDispersiveReplayInput } from './eye-transport';
 import type { CausticWorldLabReadback, CausticReadbackProvenance } from './caustic-readback';
 import {
 	projectDisplayNonNegative,
@@ -93,10 +101,13 @@ export type CausticPublicationCandidate = {
 	readonly mesh: ReceiverMesh;
 	readonly bindings: readonly V1PatchChartBinding[];
 	readonly uStore?: UReceiverStore | null;
+	readonly uExpectedIdentity?: UReceiverStoreIdentity | null;
 	/** Required resident liveness; absent means no resident lease to check. */
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 	/** Stage 4c: keep signed linear spectral-projected channels and label them. */
 	readonly spectralFirst?: boolean;
+	/** WS8/WS1 hook: accepted dispersive suffix replay data when admitted transport provides it. */
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 };
 
 /** Small summary kept on the main side; the full payload stays in the worker. */
@@ -124,6 +135,10 @@ export type CausticGenerationDescriptor = {
 		{ readonly rho: Rgb; readonly labels?: readonly string[] },
 	])[];
 	readonly providerAvailable: boolean;
+	/** WS8: generation carries signed linear spectral-first lanes. */
+	readonly spectralFirst?: boolean;
+	/** WS8: resident explicit-U store identity (store payload stays worker-resident). */
+	readonly uExpectedIdentity?: UReceiverStoreIdentity | null;
 };
 
 /** Per-tile trace input by reference: no field, mesh or binding bytes cross. */
@@ -145,6 +160,8 @@ export type CausticTraceReference = {
 	readonly uStore: UReceiverStore | null;
 	readonly uExpectedIdentity: UReceiverStoreIdentity | null;
 	readonly spectralFirst?: boolean;
+	/** WS8/WS1 hook: optional dispersive replay payload for eye suffix execution. */
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 };
 
 export type CausticTraceServerInput = CausticTraceInput | CausticTraceReference;
@@ -154,6 +171,7 @@ export type CausticResidentPublicationCandidate = {
 	readonly uStore?: UReceiverStore | null;
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 	readonly spectralFirst?: boolean;
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 };
 
 export type CausticPublicationCandidateInput =
@@ -180,7 +198,7 @@ export type CausticTraceInput = {
 	readonly diagnostic: boolean;
 	readonly labels: readonly string[];
 	readonly readback: CausticWorldLabReadback;
-	readonly field: ReconstructedReceiverField;
+	readonly field: PortableField;
 	readonly mesh: ReceiverMesh;
 	readonly bindings: readonly V1PatchChartBinding[];
 	readonly reflectance: readonly (readonly [
@@ -193,6 +211,7 @@ export type CausticTraceInput = {
 	readonly uStore: UReceiverStore | null;
 	readonly uExpectedIdentity: UReceiverStoreIdentity | null;
 	readonly spectralFirst?: boolean;
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 };
 
 type CausticPublicationBase = {
@@ -376,6 +395,116 @@ export function estimateCausticPublicationBytes(value: unknown): number {
 	return bytes;
 }
 
+const U_STORE_IDENTITY_FIELDS = [
+	'snapshotKey',
+	'partitionGeneration',
+	'fieldGeneration',
+	'responseGeneration',
+	'materialGeneration',
+	'frameGeneration',
+] as const;
+
+function sameUStoreIdentity(
+	a: UReceiverStoreIdentity | null,
+	b: UReceiverStoreIdentity | null,
+): boolean {
+	if (a === null || b === null) return a === b;
+	return U_STORE_IDENTITY_FIELDS.every((field) => a[field] === b[field]);
+}
+
+type PublicationUStoreBinding =
+	| {
+			readonly ok: true;
+			readonly uStore: UReceiverStore | null;
+			readonly expectedU: UReceiverStoreIdentity | null;
+	  }
+	| {
+			readonly ok: false;
+			readonly status: CausticPublicationFailureStatus;
+			readonly reason: string;
+			readonly labels: readonly string[];
+	  };
+
+/**
+ * One publication U-store rule for inline and resident paths: resolve the
+ * authoritative expected identity, reject conflicting declarations, validate
+ * the optional store payload, and require the identity/store pairing.
+ */
+function resolvePublicationUStore(input: {
+	readonly store: unknown;
+	readonly authoritative: UReceiverStoreIdentity | null;
+	readonly declared?: UReceiverStoreIdentity | null;
+	readonly requireStore: boolean;
+	readonly readbackQualified: boolean;
+}): PublicationUStoreBinding {
+	if (input.declared !== undefined && !sameUStoreIdentity(input.declared, input.authoritative))
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'u-store-identity-mismatch',
+			labels: ['stale-u-identity'],
+		};
+	let uStore: UReceiverStore | null = null;
+	if (input.store) {
+		const issues = isRegisteredUReceiverStore(input.store)
+			? []
+			: validateUReceiverStore(input.store);
+		if (issues.length > 0)
+			return {
+				ok: false,
+				status: 'invalid',
+				reason: 'invalid-u-store',
+				labels: ['u-store-invalid'],
+			};
+		uStore = input.store as UReceiverStore;
+		if (!isRegisteredUReceiverStore(uStore)) {
+			try {
+				uStore = createUReceiverStore(uStore);
+			} catch {
+				return {
+					ok: false,
+					status: 'invalid',
+					reason: 'invalid-u-store',
+					labels: ['u-store-invalid'],
+				};
+			}
+		}
+	}
+	if (uStore) {
+		if (!input.authoritative)
+			return {
+				ok: false,
+				status: 'withheld',
+				reason: 'u-store-identity-absent',
+				labels: ['u-identity-absent'],
+			};
+		if (!sameUStoreIdentity(uStore.identity, input.authoritative))
+			return {
+				ok: false,
+				status: 'withheld',
+				reason: 'u-store-identity-mismatch',
+				labels: ['stale-u-identity'],
+			};
+	}
+	if (input.authoritative && !uStore) {
+		if (input.requireStore)
+			return {
+				ok: false,
+				status: 'withheld',
+				reason: 'u-store-missing',
+				labels: ['u-store-required'],
+			};
+		if (!input.readbackQualified)
+			return {
+				ok: false,
+				status: 'withheld',
+				reason: 'u-store-released',
+				labels: ['resident-released'],
+			};
+	}
+	return { ok: true, uStore, expectedU: input.authoritative };
+}
+
 function buildResidentPublication(
 	candidate: CausticResidentPublicationCandidate,
 	identity: CausticPresentationIdentity,
@@ -449,36 +578,15 @@ function buildResidentPublication(
 		)
 			return fail('withheld', 'reflectance-mismatch', ['stale-identity']);
 	}
-	let uStore: UReceiverStore | null = null;
-	if (candidate.uStore) {
-		const issues = validateUReceiverStore(candidate.uStore);
-		if (issues.length > 0) return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
-		uStore = candidate.uStore;
-		if (!isRegisteredUReceiverStore(uStore)) {
-			try {
-				uStore = createUReceiverStore(uStore);
-			} catch {
-				return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
-			}
-		}
-	}
-	const expectedU = identity.uExpectedIdentity ?? null;
-	if (expectedU && uStore) {
-		const fields = [
-			'snapshotKey',
-			'partitionGeneration',
-			'fieldGeneration',
-			'responseGeneration',
-			'materialGeneration',
-			'frameGeneration',
-		] as const;
-		for (const key of fields) {
-			if (uStore.identity[key] !== expectedU[key])
-				return fail('withheld', 'u-store-identity-mismatch', ['stale-u-identity']);
-		}
-	}
-	if (expectedU && !uStore && readback.causticStatus !== 'qualified')
-		return fail('withheld', 'u-store-released', ['resident-released']);
+	const uBinding = resolvePublicationUStore({
+		store: candidate.uStore,
+		authoritative: generation.uExpectedIdentity ?? null,
+		declared: identity.uExpectedIdentity,
+		requireStore: false,
+		readbackQualified: readback.causticStatus === 'qualified',
+	});
+	if (!uBinding.ok) return fail(uBinding.status, uBinding.reason, uBinding.labels);
+	const { uStore, expectedU } = uBinding;
 
 	const spectralFirst = candidate.spectralFirst === true || identity.spectralFirst === true;
 	if (
@@ -497,7 +605,7 @@ function buildResidentPublication(
 	}
 	if (readback.causticStatus === 'qualified') labels.add('qualified');
 	else if (readback.causticStatus === 'provisional') labels.add('qualified-false');
-	if (uStore) labels.add('u-store-bound');
+	if (uStore || expectedU) labels.add('u-store-bound');
 	if (spectralFirst) {
 		labels.add('linear-spectral-first');
 		const signedResponse = identity.responseByCell
@@ -577,6 +685,7 @@ function buildResidentPublication(
 		responseByCell,
 		diagnosticOptIn: allowProvisional,
 		...(spectralFirst ? { spectralFirst: true } : {}),
+		...(candidate.dispersiveReplay ? { dispersiveReplay: candidate.dispersiveReplay } : {}),
 	});
 	const version = hashString(keyInput);
 	const trace: CausticTraceReference = {
@@ -594,8 +703,11 @@ function buildResidentPublication(
 		uStore,
 		uExpectedIdentity: expectedU,
 		...(spectralFirst ? { spectralFirst: true } : {}),
+		...(candidate.dispersiveReplay ? { dispersiveReplay: candidate.dispersiveReplay } : {}),
 	};
-	const estimatedBytes = Math.max(0, Math.floor(generation.residentBytes));
+	// The generation stays in the worker, and its commit is already mirrored in this ledger
+	// (`g4-caustic-committed`). Charging `residentBytes` here would hold the same buffers twice.
+	const estimatedBytes = estimateCausticPublicationBytes(trace);
 	const publication: CausticResidentPublication = {
 		contract: CAUSTIC_PUBLICATION_CONTRACT,
 		version,
@@ -704,36 +816,17 @@ export function buildCausticPublication(
 		if (!nonEmpty(id) || !isFiniteRgb(entry.rho))
 			return fail('invalid', 'invalid-reflectance-table', [`invalid-reflectance:${id}`]);
 	}
-	let uStore: UReceiverStore | null = null;
-	if (candidate.uStore) {
-		const issues = validateUReceiverStore(candidate.uStore);
-		if (issues.length > 0) return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
-		uStore = candidate.uStore;
-		if (!isRegisteredUReceiverStore(uStore)) {
-			try {
-				uStore = createUReceiverStore(uStore);
-			} catch {
-				return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
-			}
-		}
-	}
-	const expectedU = identity.uExpectedIdentity ?? null;
-	if (expectedU && uStore) {
-		const fields = [
-			'snapshotKey',
-			'partitionGeneration',
-			'fieldGeneration',
-			'responseGeneration',
-			'materialGeneration',
-			'frameGeneration',
-		] as const;
-		for (const key of fields) {
-			if (uStore.identity[key] !== expectedU[key])
-				return fail('withheld', 'u-store-identity-mismatch', ['stale-u-identity']);
-		}
-	}
-	if (expectedU && !uStore && readback.causticStatus !== 'qualified')
-		return fail('withheld', 'u-store-released', ['resident-released']);
+	const uBinding = resolvePublicationUStore({
+		store: candidate.uStore,
+		authoritative: identity.uExpectedIdentity ?? candidate.uExpectedIdentity ?? null,
+		...(identity.uExpectedIdentity && candidate.uExpectedIdentity
+			? { declared: candidate.uExpectedIdentity }
+			: {}),
+		requireStore: true,
+		readbackQualified: readback.causticStatus === 'qualified',
+	});
+	if (!uBinding.ok) return fail(uBinding.status, uBinding.reason, uBinding.labels);
+	const { uStore, expectedU } = uBinding;
 
 	const spectralFirst = candidate.spectralFirst === true || identity.spectralFirst === true;
 	if (
@@ -763,7 +856,7 @@ export function buildCausticPublication(
 	}
 	if (readback.causticStatus === 'qualified') labels.add('qualified');
 	else if (readback.causticStatus === 'provisional') labels.add('qualified-false');
-	if (uStore) labels.add('u-store-bound');
+	if (uStore || expectedU) labels.add('u-store-bound');
 	if (spectralFirst) {
 		labels.add('linear-spectral-first');
 		const signedResponse = identity.responseByCell
@@ -838,8 +931,10 @@ export function buildCausticPublication(
 		responseByCell,
 		diagnosticOptIn: allowProvisional,
 		...(spectralFirst ? { spectralFirst: true } : {}),
+		...(candidate.dispersiveReplay ? { dispersiveReplay: candidate.dispersiveReplay } : {}),
 	});
 	const version = hashString(keyInput);
+	const traceField = portableField(field);
 	const trace: CausticTraceInput = {
 		contract: CAUSTIC_TRACE_CONTRACT,
 		publicationVersion: version,
@@ -847,7 +942,7 @@ export function buildCausticPublication(
 		diagnostic,
 		labels: sortedLabels,
 		readback,
-		field,
+		field: traceField,
 		mesh,
 		bindings,
 		reflectance: reflectanceEntries,
@@ -857,14 +952,16 @@ export function buildCausticPublication(
 		uStore,
 		uExpectedIdentity: expectedU,
 		...(spectralFirst ? { spectralFirst: true } : {}),
+		...(candidate.dispersiveReplay ? { dispersiveReplay: candidate.dispersiveReplay } : {}),
 	};
 	const estimatedBytes = estimateCausticPublicationBytes({
 		readback,
-		field,
+		field: traceField,
 		mesh,
 		bindings,
 		reflectance: reflectanceEntries,
 		responseByCell,
+		uStore,
 	});
 	const publication: CausticPublication = {
 		contract: CAUSTIC_PUBLICATION_CONTRACT,
@@ -921,6 +1018,13 @@ export function projectPublicationDisplayLinear(
 	};
 }
 
+export type CausticTraceDaylight = {
+	/** Gathered daylight at any point of the scene. */
+	readonly sampler: (scene: OpticalScene) => DaylightReader;
+	/** Its mean over the cell of a point. */
+	readonly means: DaylightReader;
+};
+
 /**
  * Rebuild the Stage 3b provider and U resolver from a plain trace payload
  * inside the optical worker. No second solver or operator is constructed.
@@ -930,8 +1034,14 @@ export function buildCausticTraceRuntime(
 	options?: { readonly isLive?: () => { readonly live: boolean; readonly reason?: string } },
 ): {
 	readonly provider: CausticQProvider;
+	readonly field: ReconstructedReceiverField;
 	readonly uStore: UReceiverStore | null;
 	readonly uPointResolver: UReceiverHitResolver | null;
+	/** Present when receivers gathered daylight; eye paths then need it to see all light. */
+	readonly daylight?: CausticTraceDaylight;
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
+	/** What it was built from, for workers that need one of their own. */
+	readonly trace: CausticTraceInput;
 } {
 	const reflectance = new Map<string, { rho: Rgb; labels?: readonly string[] }>();
 	for (const [id, entry] of trace.reflectance) {
@@ -940,9 +1050,10 @@ export function buildCausticTraceRuntime(
 			...(entry.labels ? { labels: [...entry.labels] } : {}),
 		});
 	}
+	const field = restoreField(trace.field);
 	const provider = createCausticQProvider({
 		readback: trace.readback,
-		field: trace.field,
+		field,
 		mesh: trace.mesh,
 		bindings: trace.bindings,
 		reflectance,
@@ -953,16 +1064,45 @@ export function buildCausticTraceRuntime(
 		...(options?.isLive ? { isLive: options.isLive } : {}),
 	});
 	const uStore = trace.uStore ? createUReceiverStore(trace.uStore) : null;
+	const resolver =
+		uStore || field.daylight
+			? createV1UReceiverHitResolver({ mesh: trace.mesh, bindings: trace.bindings })
+			: null;
 	return {
 		provider,
+		field,
 		uStore,
-		uPointResolver: uStore
-			? createV1UReceiverHitResolver({ mesh: trace.mesh, bindings: trace.bindings })
-			: null,
+		uPointResolver: uStore ? resolver : null,
+		...(field.daylight && resolver
+			? {
+					daylight: {
+						sampler: (scene: OpticalScene) => createDaylightSampler(field, scene)!,
+						means: createDaylightMeans(field, (hit) => resolver.resolve(hit)?.leafId ?? null)!,
+					},
+				}
+			: {}),
+		...(trace.dispersiveReplay ? { dispersiveReplay: trace.dispersiveReplay } : {}),
+		trace,
 	};
 }
 
 export type CausticTraceRuntime = ReturnType<typeof buildCausticTraceRuntime>;
+
+/** What eye paths over a scene read of it. */
+export function eyeSourceOf(
+	runtime: CausticTraceRuntime,
+	scene: OpticalScene,
+	uExpectedIdentity: UReceiverStoreIdentity | null = runtime.trace.uExpectedIdentity,
+) {
+	return {
+		qProvider: runtime.provider,
+		...(runtime.uStore ? { uStore: runtime.uStore } : {}),
+		...(runtime.uPointResolver ? { uPointResolver: runtime.uPointResolver.resolve } : {}),
+		...(uExpectedIdentity ? { uExpectedIdentity } : {}),
+		...(runtime.daylight ? { daylight: runtime.daylight.sampler(scene) } : {}),
+		...(runtime.dispersiveReplay ? { dispersiveReplay: runtime.dispersiveReplay } : {}),
+	};
+}
 
 export type CausticTraceResolution =
 	| {

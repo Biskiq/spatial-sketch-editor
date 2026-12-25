@@ -165,6 +165,7 @@ export {
 } from './craft-bsdf';
 export {
 	ggxLobeAlbedo,
+	ggxSchlickAlbedo,
 	prepareGgxLobeAlbedoSteps,
 	prepareSheenAlbedoSteps,
 	sheenAlbedo,

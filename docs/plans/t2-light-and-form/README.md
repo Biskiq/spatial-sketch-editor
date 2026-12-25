@@ -23,6 +23,7 @@ existing renderer fallback as separate retirement work.
 | Trace as-built geometry, solve multibounce diffuse, accelerate accepted edits | [Query interfaces, residual solver, portal guidance and repeated transfer](./transport.md) |
 | Deliver shaped light, reflections, glass and caustics | [Directional optics](./directional-optics.md) |
 | Resume WS8 after WS6, qualify the integrated tree in WS7 and assign later transport work | [G4 transport handoff](./g4-transport-handoff.md) |
+| Continue G4's compute work after WS8 (WS9 and WS10) | [G4 compute architecture](./g4-compute-architecture.md) · [Delivery](./g4-stage-6b.md#63-ws9-and-ws10-before-ws7) |
 | Review G4 at the planning gate | [Decision record](./g4-architecture.md) · [Sequence, register and handoff](./g4-programme.md) · [Stage 1a foundations](./g4-foundations.md) · [Evidence](./g4-adjudications.md) · [Reproduction](./fixtures/g4-contract-fixtures.mjs) · [Brief history](./g4-caustics.md) · [Stage 6b plan](./g4-stage-6b.md), [advisor packets](./g4-stage-6b-advisor-packets.md) and [adjudication](./g4-stage-6b-adjudication.md) |
 | Implement Stage 6b adaptive optical transport after design review | [WS6-correct](./ws6-correct.md) · [Evidence and qualification](../../qa/g4-stage-6b/ws6-correct/README.md) |
 | Deliver the Observatory and inverse sunlight authoring | [Atmosphere, weather and inverse specification](./observatory.md) |

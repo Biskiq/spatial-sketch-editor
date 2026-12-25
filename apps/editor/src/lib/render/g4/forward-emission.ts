@@ -874,7 +874,8 @@ export function evaluateForwardDirectionPdf(
 
 type SkyGrid = Extract<ForwardSkyField, { kind: 'lat-long-grid' }>;
 type SkySample = { readonly radiance: Rgb; readonly radiancePower: number | null };
-function skyFieldCellOf(field: SkyGrid, d: Vec3): number {
+/** The grid cell a direction falls in. */
+export function skyFieldCellOf(field: SkyGrid, d: Vec3): number {
 	const theta = Math.acos(Math.min(1, Math.max(-1, d[1])));
 	let phi = Math.atan2(d[2], d[0]);
 	if (phi < 0) phi += 2 * Math.PI;

@@ -93,11 +93,61 @@ export type OrderedRangeAppendResult =
 			readonly issues?: readonly ValidationIssue[];
 	  };
 
+/** Light that roots brought, one entry for each root and place it reached, in root order. */
+export type PreparedLight = {
+	/** Leaf ids or domain keys, each once. */
+	readonly names: readonly string[];
+	/** Index into `names`, one per entry. */
+	readonly place: Uint32Array;
+	/** One vector per entry. */
+	readonly sums: Float64Array;
+};
+
+/** Consecutive planned roots of one source and replicate. */
+export type OrderedRootRange = {
+	readonly sourceId: string;
+	readonly replicateId: string;
+	readonly firstOrdinal: number;
+	readonly count: number;
+};
+
+/**
+ * What an ordered store takes from one block of admitted roots. Plain data, so another worker may
+ * prepare it; the digest chain names every root in it, also those that lit nothing.
+ */
+export type PreparedOrderedBlock = OrderedRootRange & {
+	readonly sequenceId: string;
+	readonly digestChain: string;
+	readonly missCount: number;
+	/** Omitted mass bound of each provisional root, in order. */
+	readonly provisional: readonly number[];
+	readonly leaves: PreparedLight;
+	readonly domains: PreparedLight;
+};
+
+export type OrderedBlockPreparation = {
+	/** Admit the next roots of the block, in order. */
+	add(rawRoots: readonly unknown[]): PrepareOrderedResult<null>;
+	/** The block once every root is in. */
+	finish(): PrepareOrderedResult<PreparedOrderedBlock>;
+};
+
+export type PrepareOrderedResult<T> =
+	| { readonly ok: true; readonly value: T }
+	| {
+			readonly ok: false;
+			readonly reason: string;
+			readonly message: string;
+			readonly issues?: readonly ValidationIssue[];
+	  };
+
 export type OrderedRangeWriter = {
 	readonly reservation: RangeReservationHandle;
 	readonly count: number;
 	readonly receivedCount: number;
 	append(rawRoots: readonly unknown[]): OrderedRangeAppendResult;
+	/** Append the whole range as one block that `prepareOrderedBlock` made, here or in a helper. */
+	appendBlock(block: PreparedOrderedBlock): OrderedRangeAppendResult;
 	commit(options?: { readonly shouldCancel?: () => boolean }): RangeCommitResult;
 	cancel(): ReleaseResult;
 };
@@ -340,6 +390,11 @@ export type RawMeasureReader = {
 	deriveReplayMetadata(sourceId: string): ValidationResult<SerializedReplayMetadata>;
 	readRawMeasure(request: RawReadRequest): ScopedRawReadResult;
 	readDomainIntegral(request: DomainIntegralRequest): ScopedDomainIntegralResult;
+	/** The covered area of a leaf on which no root landed; null for a lit or unknown leaf. */
+	readUnlitSupport?(
+		leafId: string,
+		expectedPartitionGeneration?: string,
+	): { readonly coveredAreaM2: number } | null;
 	/** Ordered-prefix summaries are additive; arbitrary-order readers omit them. */
 	getOrderedPrefixSummary?(sourceId: string, replicateId: string): OrderedPrefixSummary | null;
 	iterateOrderedBlocks?(sourceId: string, replicateId: string): Iterable<OrderedBlockSummary>;
@@ -362,6 +417,7 @@ export type RawMeasureStore = {
 	getCommittedCounts(): CommittedCountsSnapshot;
 	deriveReplayMetadata(sourceId: string): ValidationResult<SerializedReplayMetadata>;
 	readRawMeasure(request: RawReadRequest): ScopedRawReadResult;
+	readUnlitSupport?: RawMeasureReader['readUnlitSupport'];
 	readDomainIntegral(request: DomainIntegralRequest): ScopedDomainIntegralResult;
 	/** Raw replicate sums on the named leaves; null for a retired store or unknown source. */
 	readReplicateLeafSums(sourceId: string, leafIds: readonly string[]): ReplicateLeafSums | null;
@@ -370,6 +426,8 @@ export type RawMeasureStore = {
 	/** WS6-correct Slice 1 ordered-prefix extensions (additive). */
 	isOrderedPrefix?(): boolean;
 	beginOrderedRange?(reservation: RangeReservationHandle): OrderedRangeBeginResult;
+	/** Admit traced roots and reduce them to what this store takes. The store does not change. */
+	prepareOrderedBlock?(range: OrderedRootRange): PrepareOrderedResult<OrderedBlockPreparation>;
 	getOrderedPrefixSummary?(sourceId: string, replicateId: string): OrderedPrefixSummary | null;
 	iterateOrderedBlocks?(sourceId: string, replicateId: string): Iterable<OrderedBlockSummary>;
 };

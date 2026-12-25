@@ -79,7 +79,7 @@ import {
 } from 'three/tsl';
 import type { SolidExitTable } from '../optics/solid-exit-table';
 import { mediumIndex, type SolidMedium } from '../optical/solid-medium';
-import { applyExactSphere, exactSphereScale } from './exact-sphere-surface';
+import { applyExactSurface, exactSurfaceOf } from './exact-surface-material';
 import type { ReflectionBinding, ReflectionPlacement } from './reflection-store';
 
 type TslNode = any;
@@ -720,11 +720,11 @@ export function createSolidNavigationMaterial(
 	target.maskNode = source.maskNode;
 	target.maskShadowNode = source.maskShadowNode;
 	material.colorNode = color;
-	const sphere = exactSphereScale(original);
-	if (sphere !== null) {
-		// The exact sphere draws one layer with its own facing; two passes would repeat it.
+	const exact = exactSurfaceOf(original);
+	if (exact !== null) {
+		// The exact surface draws one layer with its own facing; two passes would repeat it.
 		material.forceSinglePass = true;
-		applyExactSphere(material, sphere);
+		applyExactSurface(material, exact);
 	}
 	material.userData.biskiqOpticalSolid = medium;
 	material.userData.biskiqCaptureQuiet = { kind: 'hide' };

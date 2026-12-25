@@ -15,6 +15,8 @@ import {
 } from 'three';
 import { createOpticalCoordinator } from '$lib/render/optics/coordinator';
 import { createWorldOpticalQueries } from '$lib/render/optics/client';
+import { drawableIdOf } from '$lib/render/optics/drawable-id';
+import type { WorldShelf } from '$lib/render/optics/world-shelf';
 import type { BoundedWorkerRequest, BoundedWorkerResponse } from '$lib/render/optics/bounded-protocol';
 import type { BoundedWorkerHost } from '$lib/render/optics/bounded-worker-host';
 import { createSceneHost } from '$lib/render/optics/scene-host';
@@ -158,8 +160,12 @@ export type WorkerHarnessOptions = {
 	readonly glossyFloor?: boolean;
 	/** Optional optical capacity shared with the publication binding. */
 	readonly capacity?: OpticalCapacity;
+	/** Explicit spectral policy override; production default is spectral-first. */
+	readonly spectral?: 'spectral-first' | 'rgb-control';
 	/** Test-only canonical production-plan exponent override after real allocation. */
 	readonly allocationPlanExponent?: number;
+	/** Where views leave a solved world for each other. */
+	readonly shelf?: WorldShelf;
 };
 
 export function setup(
@@ -180,7 +186,22 @@ export function setup(
 	SceneWorker.generationEvents = [];
 	const coordinator = createOpticalCoordinator({ interactionTargetMs: 24, idleResumeMs: 80 });
 	coordinator.setDeviceGeneration(1);
-	const queries = createWorldOpticalQueries(() => [scene.root], () => false, () => null, coordinator);
+	const queries = createWorldOpticalQueries(
+		() => [scene.root],
+		() => false,
+		() => null,
+		coordinator,
+		() => new StubWorker() as unknown as Worker,
+		undefined,
+		options.shelf,
+	);
+	/** The table under the names that the capture has, as `participantReflectance` makes it. */
+	const materials = [scene.floorMaterial, scene.mirrorMaterial, scene.wallMaterial];
+	const reflectanceNow = (): D1Settled['reflectance'] =>
+		scene.reflectance.map(([id, entry]) => {
+			const material = materials.find((candidate) => candidate?.uuid === id);
+			return [material ? drawableIdOf(material) : id, entry];
+		});
 	let settled: D1Settled | null = null;
 	let serial = 0;
 	let invalidations = 0;
@@ -188,7 +209,7 @@ export function setup(
 	const settle = async (overrides: { readonly display?: DiffuseJob['display'] } = {}) => {
 		const job: DiffuseJob = {
 			options: PRODUCTION_DIFFUSE_OPTIONS,
-			reflectance: scene.reflectance as DiffuseJob['reflectance'],
+			reflectance: reflectanceNow() as DiffuseJob['reflectance'],
 			sources: scene.sources,
 			receivers: [],
 			gatherRays: 0,
@@ -196,7 +217,7 @@ export function setup(
 		};
 		const outcome = await queries.diffuse(job);
 		if (outcome.status !== 'published') throw new Error(`D1 did not settle: ${outcome.status}`);
-		settled = { serial: ++serial, sources: scene.sources, reflectance: scene.reflectance, labels: [] };
+		settled = { serial: ++serial, sources: scene.sources, reflectance: reflectanceNow(), labels: [] };
 		return outcome;
 	};
 	const unsettle = () => {
@@ -263,6 +284,7 @@ export function setup(
 		client: controllerClient,
 		settled: () => settled,
 		...(options.studio ? { studio: options.studio } : {}),
+		...(options.spectral ? { spectral: options.spectral } : {}),
 		roots: () => [scene.root],
 		invalidate: () => invalidations++,
 		budget,

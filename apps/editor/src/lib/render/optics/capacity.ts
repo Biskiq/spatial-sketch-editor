@@ -30,6 +30,8 @@ export type CapacityBytes = { readonly gpu: number; readonly cpu: number };
 export type CapacityLimits = CapacityBytes & {
 	/** Optional joint unified-memory cap on UMA devices (`used.gpu + used.cpu <= unified`). */
 	readonly unified?: number;
+	/** The joint cap while a job's scratch is part of the sum; `unified` when absent. */
+	readonly peak?: number;
 };
 
 export type CapacityResidencyClass =
@@ -65,6 +67,8 @@ export type ReproducibleCacheRegistration = {
 	readonly lastUsedAt?: number;
 	/** Pinned entries cannot be evicted by GreedyDual-Size. */
 	readonly isPinned?: () => boolean;
+	/** Goes before anything but another cache is refused, however it was asked for. */
+	readonly yields?: boolean;
 	/** Synchronous eviction callback that releases the entry's backing memory. */
 	readonly evict: () => void;
 };
@@ -79,6 +83,8 @@ export type CapacityTimelinePhase = {
 export type CapacityTrueUpOptions = {
 	/** Exact post-measurement bytes per declared phase, replacing the preflight estimate. */
 	readonly phaseTable?: readonly { readonly name: string; readonly bytes: CapacityBytes }[];
+	/** The bytes do not exist yet: a refusal leaves the charge and the phases as they were. */
+	readonly bid?: boolean;
 };
 
 export type CapacityTimelineAdmission =
@@ -168,7 +174,21 @@ const valid = (bytes: CapacityBytes) =>
 
 const validLimits = (limits: CapacityLimits) =>
 	valid(limits) &&
-	(limits.unified === undefined || (Number.isFinite(limits.unified) && limits.unified >= 0));
+	(limits.unified === undefined || (Number.isFinite(limits.unified) && limits.unified >= 0)) &&
+	(limits.peak === undefined || (Number.isFinite(limits.peak) && limits.peak >= 0));
+
+/** The smaller of each limit. */
+function within(limits: CapacityLimits, ceiling: CapacityLimits): CapacityLimits {
+	const least = (a = Number.POSITIVE_INFINITY, b = Number.POSITIVE_INFINITY) => Math.min(a, b);
+	const unified = least(limits.unified, ceiling.unified);
+	const peak = least(limits.peak, ceiling.peak);
+	return {
+		gpu: least(limits.gpu, ceiling.gpu),
+		cpu: least(limits.cpu, ceiling.cpu),
+		...(Number.isFinite(unified) ? { unified } : {}),
+		...(Number.isFinite(peak) ? { peak } : {}),
+	};
+}
 
 /** One ledger action, recorded only while an opt-in observer is attached. */
 export type OpticalCapacityEvent = {
@@ -200,6 +220,8 @@ export type OpticalCapacityOptions = {
 	readonly ceiling?: CapacityLimits;
 	/** GreedyDual-Size decay half-life (ms, C17). Default 30 s. */
 	readonly evictionHalfLifeMs?: number;
+	/** What other ledgers under the same limits hold now. */
+	readonly others?: () => CapacityBytes;
 	readonly now?: () => number;
 };
 
@@ -217,10 +239,12 @@ type CacheEntry = {
 	recomputeCostMs: number;
 	lastUsedAt: number;
 	readonly isPinned?: () => boolean;
+	readonly yields?: boolean;
 	readonly evict: () => void;
 };
 
 const DEFAULT_EVICTION_HALF_LIFE_MS = 30_000;
+const NOTHING: CapacityBytes = Object.freeze({ gpu: 0, cpu: 0 });
 
 export function createOpticalCapacity(
 	limits: CapacityLimits = { gpu: OPTICAL_GPU_TRIAL_BYTES, cpu: OPTICAL_CPU_TRIAL_BYTES },
@@ -235,6 +259,7 @@ export function createOpticalCapacity(
 				gpu: limits.gpu,
 				cpu: limits.cpu,
 				...(limits.unified === undefined ? {} : { unified: limits.unified }),
+				...(limits.peak === undefined ? {} : { peak: limits.peak }),
 			};
 	if (!validLimits(ceiling)) {
 		throw new RangeError('capacity ceiling must be finite and non-negative');
@@ -246,18 +271,9 @@ export function createOpticalCapacity(
 		options.evictionHalfLifeMs ?? DEFAULT_EVICTION_HALF_LIFE_MS,
 	);
 
-	let current: CapacityLimits = {
-		gpu: Math.min(limits.gpu, ceiling.gpu),
-		cpu: Math.min(limits.cpu, ceiling.cpu),
-		...(limits.unified === undefined && ceiling.unified === undefined
-			? {}
-			: {
-					unified: Math.min(
-						limits.unified ?? Number.POSITIVE_INFINITY,
-						ceiling.unified ?? Number.POSITIVE_INFINITY,
-					),
-				}),
-	};
+	let current: CapacityLimits = within(limits, ceiling);
+	/** What other ledgers under the same budget hold: this one has only the rest. */
+	const others = options.others ?? (() => NOTHING);
 
 	const used = { gpu: 0, cpu: 0 };
 	const peak = { gpu: 0, cpu: 0 };
@@ -290,19 +306,27 @@ export function createOpticalCapacity(
 		for (const observer of observers) observer(full);
 	}
 
-	function overflowDomain(deltaGpu: number, deltaCpu: number): CapacityDomain | null {
-		if (used.gpu + deltaGpu > current.gpu) return 'gpu';
-		if (used.cpu + deltaCpu > current.cpu) return 'cpu';
-		if (
-			current.unified !== undefined &&
-			used.gpu + deltaGpu + used.cpu + deltaCpu > current.unified
-		) {
-			return 'unified';
-		}
-		return null;
+	/** The joint cap for bytes of a class. */
+	const joint = (residencyClass?: CapacityResidencyClass): number =>
+		residencyClass === 'job-scratch'
+			? Math.max(current.unified ?? Number.POSITIVE_INFINITY, current.peak ?? 0)
+			: (current.unified ?? Number.POSITIVE_INFINITY);
+
+	function overflowDomain(
+		deltaGpu: number,
+		deltaCpu: number,
+		residencyClass?: CapacityResidencyClass,
+	): CapacityDomain | null {
+		const other = others();
+		const gpu = used.gpu + other.gpu + deltaGpu;
+		const cpu = used.cpu + other.cpu + deltaCpu;
+		if (gpu > current.gpu) return 'gpu';
+		if (cpu > current.cpu) return 'cpu';
+		return gpu + cpu > joint(residencyClass) ? 'unified' : null;
 	}
 
-	const fits = (gpu: number, cpu: number) => overflowDomain(gpu, cpu) === null;
+	const fits = (gpu: number, cpu: number, residencyClass?: CapacityResidencyClass) =>
+		overflowDomain(gpu, cpu, residencyClass) === null;
 
 	function charge(
 		entry: LiveEntry,
@@ -332,43 +356,47 @@ export function createOpticalCapacity(
 		deltaCpu: number,
 		evictableGpu: number,
 		evictableCpu: number,
+		residencyClass?: CapacityResidencyClass,
 	): CapacityRefusal {
-		const domain = overflowDomain(deltaGpu, deltaCpu) ?? 'cpu';
+		const domain = overflowDomain(deltaGpu, deltaCpu, residencyClass) ?? 'cpu';
+		const other = others();
+		const held = { gpu: used.gpu + other.gpu, cpu: used.cpu + other.cpu };
 		if (domain === 'gpu') {
-			const requiredBytes = used.gpu + deltaGpu;
+			const requiredBytes = held.gpu + deltaGpu;
 			return {
 				phase,
 				domain,
 				entry,
 				requiredBytes,
 				limitBytes: current.gpu,
-				usedBytes: used.gpu,
+				usedBytes: held.gpu,
 				evictableBytes: evictableGpu,
 				deficitBytes: Math.max(0, requiredBytes - evictableGpu - current.gpu),
 			};
 		}
-		if (domain === 'unified' && current.unified !== undefined) {
-			const requiredBytes = used.gpu + used.cpu + deltaGpu + deltaCpu;
+		if (domain === 'unified') {
+			const limitBytes = joint(residencyClass);
+			const requiredBytes = held.gpu + held.cpu + deltaGpu + deltaCpu;
 			const evictableBytes = evictableGpu + evictableCpu;
 			return {
 				phase,
 				domain,
 				entry,
 				requiredBytes,
-				limitBytes: current.unified,
-				usedBytes: used.gpu + used.cpu,
+				limitBytes,
+				usedBytes: held.gpu + held.cpu,
 				evictableBytes,
-				deficitBytes: Math.max(0, requiredBytes - evictableBytes - current.unified),
+				deficitBytes: Math.max(0, requiredBytes - evictableBytes - limitBytes),
 			};
 		}
-		const requiredBytes = used.cpu + deltaCpu;
+		const requiredBytes = held.cpu + deltaCpu;
 		return {
 			phase,
 			domain: 'cpu',
 			entry,
 			requiredBytes,
 			limitBytes: current.cpu,
-			usedBytes: used.cpu,
+			usedBytes: held.cpu,
 			evictableBytes: evictableCpu,
 			deficitBytes: Math.max(0, requiredBytes - evictableCpu - current.cpu),
 		};
@@ -407,12 +435,13 @@ export function createOpticalCapacity(
 			freedGpu: number,
 			freedCpu: number,
 		): CapacityTimelinePhase | null => {
+			const other = others();
 			for (const phase of timeline) {
-				const nextGpu = Math.max(0, used.gpu - freedGpu) + phase.bytes.gpu;
-				const nextCpu = Math.max(0, used.cpu - freedCpu) + phase.bytes.cpu;
+				const nextGpu = other.gpu + Math.max(0, used.gpu - freedGpu) + phase.bytes.gpu;
+				const nextCpu = other.cpu + Math.max(0, used.cpu - freedCpu) + phase.bytes.cpu;
 				if (nextGpu > current.gpu) return phase;
 				if (nextCpu > current.cpu) return phase;
-				if (current.unified !== undefined && nextGpu + nextCpu > current.unified) return phase;
+				if (nextGpu + nextCpu > joint(phase.residencyClass ?? 'job-scratch')) return phase;
 			}
 			return null;
 		};
@@ -508,6 +537,15 @@ export function createOpticalCapacity(
 		return ids;
 	}
 
+	/** Whether it fits, once those that yield have made way. */
+	function roomFor(gpu: number, cpu: number, residencyClass?: CapacityResidencyClass): boolean {
+		for (const entry of [...caches.values()]) {
+			if (fits(gpu, cpu, residencyClass)) return true;
+			if (entry.yields) executeEviction([entry]);
+		}
+		return fits(gpu, cpu, residencyClass);
+	}
+
 	function open(
 		owner: string,
 		request: CapacityBytes,
@@ -528,10 +566,18 @@ export function createOpticalCapacity(
 				const deltaGpu = measured.gpu - entry.gpu;
 				const deltaCpu = measured.cpu - entry.cpu;
 				const grows = deltaGpu > 0 || deltaCpu > 0;
-				const ok = !grows || fits(deltaGpu, deltaCpu);
+				const ok = !grows || roomFor(deltaGpu, deltaCpu, entry.residencyClass);
 				if (!ok) {
 					overruns += 1;
-					lastRefusal = makeRefusal('commit', owner, deltaGpu, deltaCpu, 0, 0);
+					lastRefusal = makeRefusal(
+						'commit',
+						owner,
+						deltaGpu,
+						deltaCpu,
+						0,
+						0,
+						entry.residencyClass,
+					);
 				}
 				charge(entry, measured);
 				emit({ kind: 'commit', owner, ok, residencyClass: entry.residencyClass, measured });
@@ -542,9 +588,17 @@ export function createOpticalCapacity(
 				if (next.gpu === entry.gpu && next.cpu === entry.cpu) return true;
 				const deltaGpu = next.gpu - entry.gpu;
 				const deltaCpu = next.cpu - entry.cpu;
-				if (!fits(deltaGpu, deltaCpu)) {
+				if (!roomFor(deltaGpu, deltaCpu, entry.residencyClass)) {
 					refusals += 1;
-					const refusal = makeRefusal('resize', owner, deltaGpu, deltaCpu, 0, 0);
+					const refusal = makeRefusal(
+						'resize',
+						owner,
+						deltaGpu,
+						deltaCpu,
+						0,
+						0,
+						entry.residencyClass,
+					);
 					lastRefusal = refusal;
 					emit({
 						kind: 'resize',
@@ -610,7 +664,7 @@ export function createOpticalCapacity(
 		} else {
 			let failing: CapacityTimelinePhase | null = null;
 			for (const phase of timeline) {
-				if (!fits(phase.bytes.gpu, phase.bytes.cpu)) {
+				if (!fits(phase.bytes.gpu, phase.bytes.cpu, phase.residencyClass ?? 'job-scratch')) {
 					failing = phase;
 					break;
 				}
@@ -636,6 +690,7 @@ export function createOpticalCapacity(
 				offendingPhase.bytes.cpu,
 				evictionPlan.evictableGpu,
 				evictionPlan.evictableCpu,
+				offendingPhase.residencyClass ?? 'job-scratch',
 			);
 			lastRefusal = refusal;
 			emit({
@@ -685,12 +740,13 @@ export function createOpticalCapacity(
 				currentPhaseName = next.name;
 				const deltaGpu = next.bytes.gpu - entry.gpu;
 				const deltaCpu = next.bytes.cpu - entry.cpu;
-				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu);
+				const nextClass = next.residencyClass ?? entry.residencyClass;
+				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu, nextClass);
 				if (!ok) {
 					overruns += 1;
-					lastRefusal = makeRefusal(next.name, owner, deltaGpu, deltaCpu, 0, 0);
+					lastRefusal = makeRefusal(next.name, owner, deltaGpu, deltaCpu, 0, 0, nextClass);
 				}
-				charge(entry, next.bytes, next.residencyClass ?? entry.residencyClass);
+				charge(entry, next.bytes, nextClass);
 				emit({
 					kind: 'timeline-phase',
 					owner,
@@ -716,10 +772,15 @@ export function createOpticalCapacity(
 				}
 				const deltaGpu = measured.gpu - entry.gpu;
 				const deltaCpu = measured.cpu - entry.cpu;
-				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu);
+				const held = entry.residencyClass;
+				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu, held);
 				if (!ok) {
+					lastRefusal = makeRefusal(currentPhaseName, owner, deltaGpu, deltaCpu, 0, 0, held);
+					if (options?.bid) {
+						refusals += 1;
+						return false;
+					}
 					overruns += 1;
-					lastRefusal = makeRefusal(currentPhaseName, owner, deltaGpu, deltaCpu, 0, 0);
 				}
 				charge(entry, measured);
 				if (table) {
@@ -755,10 +816,10 @@ export function createOpticalCapacity(
 				if (released || !valid(finalBytes)) return false;
 				const deltaGpu = finalBytes.gpu - entry.gpu;
 				const deltaCpu = finalBytes.cpu - entry.cpu;
-				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu);
+				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu, residencyClass);
 				if (!ok) {
 					overruns += 1;
-					lastRefusal = makeRefusal('commit', owner, deltaGpu, deltaCpu, 0, 0);
+					lastRefusal = makeRefusal('commit', owner, deltaGpu, deltaCpu, 0, 0, residencyClass);
 				}
 				charge(entry, finalBytes, residencyClass);
 				emit({
@@ -803,9 +864,18 @@ export function createOpticalCapacity(
 			residencyClass: CapacityResidencyClass = 'committed-optical',
 		): CapacityLease | null {
 			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
-			if (!fits(request.gpu, request.cpu)) {
+			const room = residencyClass === 'reproducible-cache' ? fits : roomFor;
+			if (!room(request.gpu, request.cpu, residencyClass)) {
 				refusals += 1;
-				const refusal = makeRefusal('reserve', owner, request.gpu, request.cpu, 0, 0);
+				const refusal = makeRefusal(
+					'reserve',
+					owner,
+					request.gpu,
+					request.cpu,
+					0,
+					0,
+					residencyClass,
+				);
 				lastRefusal = refusal;
 				emit({ kind: 'reserve', owner, ok: false, residencyClass, request, refusal });
 				return null;
@@ -825,7 +895,7 @@ export function createOpticalCapacity(
 			residencyClass: CapacityResidencyClass = 'pinned-structural',
 		): CapacityLease {
 			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
-			const ok = fits(request.gpu, request.cpu);
+			const ok = roomFor(request.gpu, request.cpu, residencyClass);
 			if (!ok) {
 				overruns += 1;
 				lastRefusal = makeRefusal('require', owner, request.gpu, request.cpu, 0, 0);
@@ -854,6 +924,7 @@ export function createOpticalCapacity(
 				recomputeCostMs: Math.max(0, registration.recomputeCostMs),
 				lastUsedAt: registration.lastUsedAt ?? now(),
 				...(registration.isPinned ? { isPinned: registration.isPinned } : {}),
+				...(registration.yields ? { yields: true } : {}),
 				evict: registration.evict,
 			});
 		},
@@ -872,18 +943,7 @@ export function createOpticalCapacity(
 		setLimits(next: CapacityLimits) {
 			if (!validLimits(next))
 				throw new RangeError('capacity limits must be finite and non-negative');
-			current = {
-				gpu: Math.min(next.gpu, ceiling.gpu),
-				cpu: Math.min(next.cpu, ceiling.cpu),
-				...(next.unified === undefined && ceiling.unified === undefined
-					? {}
-					: {
-							unified: Math.min(
-								next.unified ?? Number.POSITIVE_INFINITY,
-								ceiling.unified ?? Number.POSITIVE_INFINITY,
-							),
-						}),
-			};
+			current = within(next, ceiling);
 			emit({
 				kind: 'limits',
 				owner: 'limits',
@@ -891,12 +951,30 @@ export function createOpticalCapacity(
 				measured: { gpu: current.gpu, cpu: current.cpu },
 			});
 		},
+		/** Let unpinned caches go, cheapest to rebuild first, until no more than `target` is held. */
+		trim(target: number): readonly string[] {
+			const at = now();
+			const victims: CacheEntry[] = [];
+			const other = others();
+			let held = used.gpu + used.cpu + other.gpu + other.cpu;
+			const order = [...caches.values()]
+				.filter((entry) => entry.isPinned?.() !== true)
+				.sort((a, b) => gdSizePriority(a, at) - gdSizePriority(b, at));
+			for (const entry of order) {
+				if (held <= target) break;
+				victims.push(entry);
+				held -= entry.bytes.gpu + entry.bytes.cpu;
+			}
+			return executeEviction(victims);
+		},
 		/** Opt-in event observer: no allocation or callback when unused. */
 		observe(observer: (event: OpticalCapacityEvent) => void): () => void {
 			observers.add(observer);
 			return () => observers.delete(observer);
 		},
 		limits: () => ({ ...current }),
+		held: (): CapacityBytes => ({ gpu: used.gpu, cpu: used.cpu }),
+		others: (): CapacityBytes => others(),
 		stats(): OpticalCapacityStats {
 			const owners: Record<string, { gpu: number; cpu: number }> = {};
 			for (const { owner, gpu, cpu } of live) {

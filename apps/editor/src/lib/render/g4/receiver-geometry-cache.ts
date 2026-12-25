@@ -8,8 +8,10 @@
  * optical scene and is replaced (released) when the geometry key changes; the
  * entry is never a second solver, scheduler or capacity authority.
  */
+import { holdShared, type SharedCharge } from '../optics/shared-charge';
+import type { ReceiverMesh } from './receiver-coverage';
 import type { OpticalScene } from '../optics/scene';
-import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
+import type { OpticalCapacity } from '../optics/capacity';
 import type { DependencyProof, ReceiverGeometryDependencies } from './lifecycle-dependencies';
 import {
 	bindReceiverGeometryDependencies,
@@ -34,6 +36,31 @@ export type ReceiverGeometryCacheStats = {
 	readonly lastProof: DependencyProof | null;
 };
 
+/** Most of the cell limit the uniform base may take; the rest is for refinement. */
+const BASE_LEAF_SHARE = 0.5;
+
+/** Cells a uniform base may use under a job's cell limit. */
+export function baseLeafLimit(maxLeaves: number): number {
+	return Math.floor(maxLeaves * BASE_LEAF_SHARE);
+}
+
+/** What a receiver mesh keeps in memory, as parts that several owners can share. */
+export type ReceiverChargePart = { readonly object: object; readonly bytes: number };
+
+const CHARGE_PARTS = new WeakMap<ReceiverMesh, readonly ReceiverChargePart[]>();
+
+export function setReceiverChargeParts(
+	mesh: ReceiverMesh,
+	parts: readonly ReceiverChargePart[],
+): void {
+	CHARGE_PARTS.set(mesh, parts);
+}
+
+/** The parts of a mesh its session charged, or null for a mesh built without a ledger. */
+export function receiverChargeParts(mesh: ReceiverMesh): readonly ReceiverChargePart[] | null {
+	return CHARGE_PARTS.get(mesh) ?? null;
+}
+
 export type ReceiverGeometryAcquireResult = {
 	readonly key: string;
 	readonly dependencies: ReceiverGeometryDependencies;
@@ -45,14 +72,14 @@ export type ReceiverGeometryAcquireResult = {
 };
 
 type CacheEntry = {
-	readonly key: string;
-	readonly dependencies: ReceiverGeometryDependencies;
+	key: string;
+	dependencies: ReceiverGeometryDependencies;
 	readonly built: BuiltReceiverGeometry;
 	readonly resolvedCellSizeM: number;
 	readonly coarsened: boolean;
 	readonly modeledBytes: number;
 	readonly capacity?: OpticalCapacity;
-	lease: CapacityLease | null;
+	lease: SharedCharge | null;
 	readonly cacheId: string;
 	pinned: boolean;
 };
@@ -147,6 +174,16 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			const key = receiverGeometryKey(dependencies);
 			const entry = state.entry;
 			if (!entry) return null;
+			// The cell limit only decides whether a build coarsens. A full-resolution entry that
+			// fits another limit is the mesh that limit would build, so it takes its key.
+			if (
+				!entry.coarsened &&
+				entry.dependencies.maxLeaves !== dependencies.maxLeaves &&
+				entry.built.mesh.leafCount <= baseLeafLimit(dependencies.maxLeaves) &&
+				entry.key ===
+					receiverGeometryKey({ ...dependencies, maxLeaves: entry.dependencies.maxLeaves })
+			)
+				Object.assign(entry, { key, dependencies });
 			const proof = proveReceiverGeometryReuse(entry, dependencies);
 			if (entry.key !== key || proof.outcome !== 'reusable') {
 				unregisterEntry(entry);
@@ -193,11 +230,14 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			const modeledBytes = estimateReceiverGeometryBytes(built);
 			const proof = bindReceiverGeometryDependencies(dependencies);
 			state.lastProof = proof;
-			let lease: CapacityLease | null = null;
+			let lease: SharedCharge | null = null;
 			if (capacity) {
-				lease = capacity.reserve(
+				// A session or a published picture may already hold, and have charged, this build.
+				lease = holdShared(
+					capacity,
+					built,
 					'g4-receiver-geometry-cache',
-					{ gpu: 0, cpu: modeledBytes },
+					modeledBytes,
 					'reproducible-cache',
 				);
 				// Never retain an uncharged cache entry when the shared pool is full.
@@ -226,7 +266,8 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 					owner: 'g4-receiver-geometry-cache',
 					bytes: { gpu: 0, cpu: modeledBytes },
 					recomputeCostMs: options.buildCostMs ?? 100,
-					isPinned: () => entry.pinned,
+					// Dropping an entry that somebody else still reads would free nothing.
+					isPinned: () => entry.pinned || (entry.lease?.shared() ?? false),
 					evict: () => {
 						if (entry.lease && !entry.lease.released()) {
 							entry.lease.release();
@@ -244,7 +285,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 		/** Bytes currently charged to the shared ledger by this cached entry (0 if uncached/evicted). */
 		chargedBytes(): number {
 			const lease = state.entry?.lease;
-			return lease && !lease.released() ? lease.bytes().cpu : 0;
+			return lease?.bytes() ?? 0;
 		},
 		/** Pin the currently retained entry while a producer holds a reference. */
 		pin(pinned: boolean): void {

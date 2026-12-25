@@ -10,6 +10,7 @@ import type { DiffuseLight, DiffuseSources } from '$lib/render/diffuse/types';
 import type { SurfaceShading } from '$lib/render/optics/types';
 import type { Epoch } from '$lib/render/optics/types';
 import type { CausticJob } from '$lib/render/g4/caustic-producer';
+import type { OpticalSolidDescriptor } from '$lib/render/resources/material-descriptor';
 import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import { lambert } from '../diffuse/fixtures';
 import { opticalWorld } from '../diffuse/world';
@@ -38,6 +39,8 @@ export const opaqueShading = (over: Partial<SurfaceShading> = {}): SurfaceShadin
 export type MirrorSceneOptions = {
 	/** Replace the mirror by a refractive glass block (dielectric caster). */
 	readonly dielectric?: boolean;
+	/** Optional dielectric medium recipe; defaults to constant IOR 1.5 glass. */
+	readonly dielectricRecipe?: OpticalSolidDescriptor;
 	/** Make the mirror rough (no longer a caster). */
 	readonly rough?: boolean;
 	/** Remove the mirror altogether. */
@@ -69,18 +72,22 @@ export async function mirrorScene(options: MirrorSceneOptions = {}) {
 	const roots: Mesh[] = [floor];
 	if (!options.noMirror) roots.push(mirror);
 	let glassMaterialUuid: string | null = null;
+	let glassBlock: Mesh | null = null;
 	if (options.dielectric) {
-		const glass = createOpticalSolidMaterial({
-			transmittance: [1, 1, 1],
-			distance: 1,
-			refraction: { kind: 'constant', ior: 1.5 },
-			roughness: 0,
-		});
+		const glass = createOpticalSolidMaterial(
+			options.dielectricRecipe ?? {
+				transmittance: [1, 1, 1],
+				distance: 1,
+				refraction: { kind: 'constant', ior: 1.5 },
+				roughness: 0,
+			},
+		);
 		setUuid(glass, 'glass-material');
 		glassMaterialUuid = glass.uuid;
 		const block = new Mesh(new BoxGeometry(0.5, 0.5, 0.5), glass);
 		block.uuid = 'glass';
 		block.position.set(1, 0.75, 0);
+		glassBlock = block;
 		roots.push(block);
 	}
 	const world = opticalWorld(roots);
@@ -138,5 +145,17 @@ export async function mirrorScene(options: MirrorSceneOptions = {}) {
 		shading,
 		budget: { replicates: 8, rootsPerReplicate: 512, ...budget },
 	});
-	return { world, host, sources, shading, reflectance, epoch, d1Job, causticJob, floor, mirror };
+	return {
+		world,
+		host,
+		sources,
+		shading,
+		reflectance,
+		epoch,
+		d1Job,
+		causticJob,
+		floor,
+		mirror,
+		glassBlock,
+	};
 }

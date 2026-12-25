@@ -441,7 +441,12 @@ describe('WS6 producer single continuation', () => {
 	}, 60_000);
 
 	it('reuses a retained design whose targets still hold and redesigns one without evidence', async () => {
-		for (const withTargets of [true, false]) {
+		for (const [withTargets, budget] of [
+			[true, COARSE],
+			// A World too large for the cells asked for, so its mesh is a coarser one.
+			[true, { ...COARSE, cellSizeM: 0.25, coarsenAbove: 2 }],
+			[false, COARSE],
+		] as const) {
 			const fixture = await settled();
 			const store = createCausticRelightableStore(
 				createOpticalCapacity({ gpu: 64 * 1024 * 1024, cpu: 256 * 1024 * 1024 }),
@@ -453,7 +458,7 @@ describe('WS6 producer single continuation', () => {
 					d1: fixture.host,
 					id,
 					epoch: fixture.epoch(),
-					job: fixture.causticJob(COARSE),
+					job: fixture.causticJob(budget),
 					stopped: () => false,
 					observers,
 				});
@@ -468,7 +473,7 @@ describe('WS6 producer single continuation', () => {
 					id,
 					epoch,
 					job: {
-						...fixture.causticJob(COARSE),
+						...fixture.causticJob(budget),
 						...(allocation ? { ws6Allocation: allocation } : {}),
 					},
 					stopped: () => false,
@@ -493,7 +498,8 @@ describe('WS6 producer single continuation', () => {
 				const first = withTargets ? await allocate(20) : null;
 				const plan = first?.plan ?? planFor(8, 0);
 				expect(plan.milestones).toHaveLength(1);
-				await trace(21, plan, first?.allocation);
+				const traced = await trace(21, plan, first?.allocation);
+				expect(traced.report.labels.includes('receiver-coarsened')).toBe(budget !== COARSE);
 				const sun = fixture.sources.lights.find(
 					(light) => light.kind === 'distant' && light.key === 'sun',
 				) as unknown as { irradiance: [number, number, number] };

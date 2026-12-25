@@ -90,22 +90,28 @@ function shapeKey(shape: Shape): string {
 /** Texture axis floor shared by WebGPU and WebGL2 3D textures. */
 export const AERIAL_TEXTURE_AXIS_LIMIT = 256;
 
-/** Realize the table's tiles as the node's 3D texture. */
-export function aerialTexture(table: AerialTable, storageExponent: number): Data3DTexture {
+function aerialExtent(table: AerialTable) {
 	const L = table.levels.length;
-	const E = table.elevationCount;
 	const N = table.azimuthCount;
-	const D = table.distanceCount;
-	const width = AERIAL_TILES * D;
-	const height = E;
+	const width = AERIAL_TILES * table.distanceCount;
+	const height = table.elevationCount;
 	const depth = L * (N + 2);
 	if (Math.max(width, height, depth) > AERIAL_TEXTURE_AXIS_LIMIT) {
 		throw new Error(
 			`aerial texture ${width}×${height}×${depth} exceeds ${AERIAL_TEXTURE_AXIS_LIMIT}`,
 		);
 	}
+	return { width, height, depth };
+}
+
+/** Write the table's tiles as half-float texels. */
+function writeAerialTexels(table: AerialTable, storageExponent: number, out: Uint16Array): void {
+	const L = table.levels.length;
+	const E = table.elevationCount;
+	const N = table.azimuthCount;
+	const D = table.distanceCount;
+	const { width, height } = aerialExtent(table);
 	const scale = 2 ** storageExponent;
-	const out = new Uint16Array(width * height * depth * 4);
 	const cell = AERIAL_TILES * 3;
 	for (let level = 0; level < L; level += 1) {
 		for (let column = 0; column < N + 2; column += 1) {
@@ -127,6 +133,13 @@ export function aerialTexture(table: AerialTable, storageExponent: number): Data
 			}
 		}
 	}
+}
+
+/** Realize the table's tiles as the node's 3D texture. */
+export function aerialTexture(table: AerialTable, storageExponent: number): Data3DTexture {
+	const { width, height, depth } = aerialExtent(table);
+	const out = new Uint16Array(width * height * depth * 4);
+	writeAerialTexels(table, storageExponent, out);
 	const result = new Data3DTexture(out, width, height, depth);
 	result.format = RGBAFormat;
 	result.type = HalfFloatType;
@@ -218,8 +231,9 @@ export type AerialPerspectiveState = {
 };
 
 /**
- * The World's aerial-perspective nodes. `update` swaps tables and uniforms in
- * place; a table of another shape (coarse ↔ full) rebuilds the node graph, so
+ * The World's aerial-perspective nodes. `update` rewrites the table and uniforms in
+ * place, because Three refreshes no static object for a changed fog texture: a
+ * swapped texture would leave those objects bound to the old one. A table of another shape (coarse ↔ full) rebuilds the node graph, so
  * the caller reinstalls `fogNode` and `backgroundNode` when `rebuilt` is true.
  */
 export function createAerialPerspective(initial: AerialPerspectiveState) {
@@ -233,9 +247,9 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 	const groundRadiance = uniform(vec3(0, 0, 0));
 	const fieldDecode = uniform(1);
 	let current: Data3DTexture = aerialTexture(initial.table, initial.storageExponent);
-	// The table replaced by the last update. A node graph or bind group recorded
-	// before the swap (an uninstalled rebuilt graph, a capture in flight) may still
-	// reference it until its next frame, so it is released one update later.
+	// The table a rebuilt graph replaced. A node graph or bind group recorded before
+	// the rebuild (a capture in flight) may still reference it until its next frame,
+	// so it is released one rebuild later.
 	let retired: Data3DTexture | null = null;
 	let shape = shapeKey(initial.table);
 	/** The uploaded table's identity: an unchanged table (an exposure edit) reuses its texture. */
@@ -360,7 +374,7 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 			);
 		})();
 
-		return { fogNode, backgroundNode, tableNode, fieldNode };
+		return { fogNode, backgroundNode, fieldNode };
 	}
 
 	return {
@@ -393,20 +407,19 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 				return { rebuilt: changed, uploaded: false };
 			}
 			uploaded = identity;
-			const next = aerialTexture(state.table, state.storageExponent);
-			const previous = current;
-			current = next;
 			const nextShape = shapeKey(state.table);
-			let rebuilt = false;
-			if (changed || nextShape !== shape) {
+			const reshaped = nextShape !== shape;
+			if (reshaped) {
 				shape = nextShape;
-				nodes = build(state.table);
-				rebuilt = true;
+				retired?.dispose();
+				retired = current;
+				current = aerialTexture(state.table, state.storageExponent);
 			} else {
-				nodes.tableNode.value = next;
+				writeAerialTexels(state.table, state.storageExponent, current.image.data as Uint16Array);
+				current.needsUpdate = true;
 			}
-			retired?.dispose();
-			retired = previous;
+			const rebuilt = changed || reshaped;
+			if (rebuilt) nodes = build(state.table);
 			apply(state);
 			return { rebuilt, uploaded: true };
 		},

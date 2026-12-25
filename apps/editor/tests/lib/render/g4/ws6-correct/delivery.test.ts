@@ -196,6 +196,23 @@ describe('WS6-correct unified milestone delivery', () => {
 		expect(hooks.releasedContinuations[0]?.reason).toBe('capacity-denied');
 	});
 
+	it('ends as failed, and lets the continuation go, when a hook throws', async () => {
+		const config = configFor(1);
+		const hooks = baseHooks(config.plan, (request) => replyFor(request, config.plan), {
+			admit: ({ step }) => {
+				if (step === 1) throw new Error('no ledger');
+				return { ok: true };
+			},
+		});
+		const result = await createWs6DeliveryTransaction(config, hooks).start();
+		expect(result).toMatchObject({
+			status: 'failed',
+			reason: 'delivery-error: no ledger',
+			publications: 1,
+		});
+		expect(hooks.releasedContinuations.map(({ reason }) => reason)).toEqual(['delivery-error']);
+	});
+
 	it('an install rejection releases the candidate and never destroys the incumbent', async () => {
 		const config = configFor(1);
 		const hooks = baseHooks(

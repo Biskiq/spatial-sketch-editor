@@ -9,7 +9,9 @@
  * deterministic log-space projection on connected cells. Achieved second
  * moment is calibrated as h²/4 for a uniform 2D interior disk.
  */
-import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { receiverNeighbors } from './receiver-links';
+import { compareCodeUnits, freezeContract } from './contract';
+import { digestCanonicalTablesSteps } from './measure-stage';
 
 import { drainSteps, type SliceClock } from '../optics/cooperative';
 import type { ReceiverMesh } from './receiver-coverage';
@@ -249,6 +251,7 @@ export function createDefaultBandwidthPlan(
 		readonly featureScaleByCell?: Readonly<Record<string, number>>;
 	} = {},
 ): BandwidthPlan {
+	const neighborsOf = receiverNeighbors(mesh);
 	const seeds: BandwidthSeedCell[] = mesh.cells
 		.filter((cell) => cell.isLeaf)
 		.map((cell) => ({
@@ -258,7 +261,7 @@ export function createDefaultBandwidthPlan(
 			curvature: options.curvatureByCell?.[cell.cellId] ?? 0,
 			noiseVariance: options.noiseVarianceByCell?.[cell.cellId] ?? 0,
 			featureScaleM: options.featureScaleByCell?.[cell.cellId] ?? 2 * Math.sqrt(cell.coveredAreaM2),
-			neighborIds: mesh.neighbors[cell.cellId] ?? [],
+			neighborIds: neighborsOf(cell.cellId),
 		}));
 	return selectAdaptiveBandwidths(seeds, {
 		mode: options.mode ?? 'feature-half',
@@ -479,6 +482,7 @@ export async function createDefaultBandwidthPlanCooperative(
 	clock: SliceClock,
 	shouldStop?: () => boolean,
 ): Promise<BandwidthPlan | null> {
+	const neighborsOf = receiverNeighbors(mesh);
 	const seeds: BandwidthSeedCell[] = [];
 	for (let i = 0; i < mesh.cells.length; i++) {
 		if (i > 0 && i % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
@@ -492,7 +496,7 @@ export async function createDefaultBandwidthPlanCooperative(
 			curvature: options.curvatureByCell?.[cell.cellId] ?? 0,
 			noiseVariance: options.noiseVarianceByCell?.[cell.cellId] ?? 0,
 			featureScaleM: options.featureScaleByCell?.[cell.cellId] ?? 2 * Math.sqrt(cell.coveredAreaM2),
-			neighborIds: mesh.neighbors[cell.cellId] ?? [],
+			neighborIds: neighborsOf(cell.cellId),
 		});
 	}
 	return selectAdaptiveBandwidthsCooperative(
@@ -654,6 +658,15 @@ export function projectWs6TwoOneRadii(
 	sByIndex: Float64Array,
 	adjacency: readonly (readonly number[])[],
 ): Float64Array {
+	return drainSteps(projectWs6TwoOneRadiiSteps(cellIds, sByIndex, adjacency));
+}
+
+/** Neighbour order and repeats do not matter: the minorant is unique. */
+function* projectWs6TwoOneRadiiSteps(
+	cellIds: readonly string[],
+	sByIndex: Float64Array,
+	adjacency: readonly (readonly number[])[],
+): Generator<void, Float64Array, void> {
 	const n = cellIds.length;
 	const b = Float64Array.from(sByIndex);
 	// 1-based heap of cell indices; pos[i] is the heap position, or -1 finalized.
@@ -697,9 +710,13 @@ export function projectWs6TwoOneRadii(
 		heap[i + 1] = i;
 		pos[i] = i + 1;
 	}
-	for (let i = n >> 1; i >= 1; i--) siftDown(i, n);
+	for (let i = n >> 1; i >= 1; i--) {
+		if (i % 4096 === 0) yield;
+		siftDown(i, n);
+	}
 	let size = n;
 	while (size > 0) {
+		if (size % 2048 === 0) yield;
 		const i = heap[1]!;
 		const last = heap[size]!;
 		heap[1] = last;
@@ -729,6 +746,26 @@ export function ws6BandwidthDecayFactor(minimumCumulativeRoots: number): number 
 	return Math.pow(1 + minimumCumulativeRoots / 1000, -1 / 6);
 }
 
+/**
+ * The sky fills a hemisphere, so what it lights has no edge as sharp as a lamp's or the sun's.
+ * It is reconstructed over a radius this many times wider. Measured on the exhibition against
+ * independent samples: 2 leaves more noise, 8 blurs the light beside a window.
+ */
+export const WS6_BROAD_RADIUS_SCALE = 4;
+
+/**
+ * Share of the squared noise of raw cell densities that `ws6-neumann-1` leaves, for equal cells
+ * away from edges. Its four steps damp a wave of the grid by (1 + r²/(32 h²) · λ)^-4 each way,
+ * and r/h depends on the root count alone.
+ */
+export function ws6RetainedNoise(minimumCumulativeRoots: number, radiusScale = 1): number {
+	const c = (radiusScale * ws6BandwidthDecayFactor(minimumCumulativeRoots)) ** 2 / 32;
+	const waves = Array.from({ length: 32 }, (_, i) => 4 * Math.sin((Math.PI * (i + 0.5)) / 64) ** 2);
+	let sum = 0;
+	for (const x of waves) for (const y of waves) sum += (1 + c * (x + y)) ** -8;
+	return sum / waves.length ** 2;
+}
+
 export function computeWs6BandwidthRadii(input: Ws6BandwidthInput): Ws6BandwidthResult {
 	return drainSteps(ws6BandwidthRadiiSteps(input));
 }
@@ -749,9 +786,11 @@ export function* ws6BandwidthRadiiSteps(
 			'WS6 bandwidth requires a positive safe integer minimum cumulative root count.',
 		);
 	const sorted = [...input.cells].sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	yield;
 	const indexById = new Map<string, number>();
 	const sByIndex = new Float64Array(sorted.length);
 	for (let i = 0; i < sorted.length; i++) {
+		if (i % 8192 === 8191) yield;
 		const cell = sorted[i]!;
 		if (typeof cell.cellId !== 'string' || cell.cellId.length === 0)
 			return ws6BandwidthFailure('invalid-cell', 'WS6 bandwidth cellId must be nonempty.');
@@ -771,8 +810,10 @@ export function* ws6BandwidthRadiiSteps(
 		sByIndex[i] = Math.min(cell.nominalSideM, Math.sqrt(cell.areaM2));
 	}
 	yield;
-	const adjacencySets = sorted.map(() => new Set<number>());
+	const adjacency: number[][] = sorted.map(() => []);
+	let linked = 0;
 	for (const face of input.faces) {
+		if (++linked % 1024 === 0) yield;
 		const ia = indexById.get(face.cellA);
 		const ib = indexById.get(face.cellB);
 		if (ia === undefined || ib === undefined)
@@ -781,12 +822,11 @@ export function* ws6BandwidthRadiiSteps(
 				`WS6 bandwidth face references unknown cell ${face.cellA}/${face.cellB}.`,
 			);
 		if (ia === ib) continue;
-		adjacencySets[ia]!.add(ib);
-		adjacencySets[ib]!.add(ia);
+		adjacency[ia]!.push(ib);
+		adjacency[ib]!.push(ia);
 	}
-	const adjacency = adjacencySets.map((set) => [...set].sort((a, b) => a - b));
 	yield;
-	const b = projectWs6TwoOneRadii(
+	const b = yield* projectWs6TwoOneRadiiSteps(
 		sorted.map((cell) => cell.cellId),
 		sByIndex,
 		adjacency,
@@ -812,7 +852,7 @@ export function* ws6BandwidthRadiiSteps(
 			);
 		const supportAreaM2 = Math.PI * radiusM * radiusM;
 		const secondMomentM2 = (radiusM * radiusM) / 4;
-		const entry: Ws6BandwidthCell = freezeContract({
+		const entry: Ws6BandwidthCell = Object.freeze({
 			cellId: cell.cellId,
 			areaM2: cell.areaM2,
 			nominalSideM: cell.nominalSideM,
@@ -829,24 +869,35 @@ export function* ws6BandwidthRadiiSteps(
 	const metricRevision = input.metricRevision ?? 'ws6-metric/default';
 	const barrierRevision = input.barrierRevision ?? 'ws6-barrier/default';
 	yield;
-	const bandwidthKey = encodeCanonicalTuple([
-		'g4-ws6-bandwidth/v1',
-		WS6_NEUMANN_RECIPE,
-		N,
-		topologyRevision,
-		metricRevision,
-		barrierRevision,
-		cells.map((cell) => [cell.cellId, cell.areaM2, cell.nominalSideM, cell.radiusM]),
-	]);
+	const contentDigest = yield* digestCanonicalTablesSteps(
+		[
+			'g4-ws6-bandwidth/v1',
+			WS6_NEUMANN_RECIPE,
+			N,
+			topologyRevision,
+			metricRevision,
+			barrierRevision,
+		],
+		[
+			{
+				count: cells.length,
+				row: (i) => {
+					const cell = cells[i]!;
+					return [cell.cellId, cell.areaM2, cell.nominalSideM, cell.radiusM];
+				},
+			},
+		],
+	);
+	const bandwidthKey = `g4-ws6-bandwidth/v1:${WS6_NEUMANN_RECIPE}:${contentDigest}`;
 	yield;
-	return freezeContract({
+	return Object.freeze({
 		ok: true as const,
 		contract: 'g4-ws6-bandwidth/v1' as const,
 		recipe: WS6_NEUMANN_RECIPE,
 		minimumCumulativeRoots: N,
 		decayFactor,
-		cells: freezeContract(cells),
-		radiiByCell: freezeContract(radiiByCell),
+		cells: Object.freeze(cells),
+		radiiByCell: Object.freeze(radiiByCell),
 		topologyRevision,
 		metricRevision,
 		barrierRevision,

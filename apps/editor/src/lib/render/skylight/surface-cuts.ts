@@ -1,12 +1,14 @@
 import type { Vec3 } from '../atmosphere/types';
 import { dot } from './sampling';
 import { MAX_CHART_CUTS, SURFACE_ORIGIN_OFFSET, type SurfaceChart } from './surface-layout';
-import type { SurfaceTriangle } from './surface-meshes';
+import { cylinderPrism } from '../optics/exact-surface';
 import type { TriangleVisit } from './surface-rays';
 
 type Point = readonly [number, number];
 export type ChartCut = readonly [number, number, number, number];
 const TOLERANCE = 1e-7;
+/** Sides of the outline a cylinder cuts from a chart it stands on; a chart holds 16 cuts. */
+const CYLINDER_CUTS = 12;
 
 function difference(a: Vec3, b: Vec3): Vec3 {
 	return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -16,7 +18,7 @@ function interpolate(a: Vec3, b: Vec3, t: number): Vec3 {
 	return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
-function slice(chart: SurfaceChart, { a, b, c }: SurfaceTriangle): Point[] {
+function slice(chart: SurfaceChart, a: Vec3, b: Vec3, c: Vec3): Point[] {
 	const points: Point[] = [];
 	const plane = (p: Vec3) => dot(difference(p, chart.anchor), chart.normal) - SURFACE_ORIGIN_OFFSET;
 	for (const [from, to] of [
@@ -106,13 +108,23 @@ export function chartCuts(
 	const min = [0, 1, 2].map((i) => limit(Math.min, i) - TOLERANCE) as unknown as Vec3;
 	const max = [0, 1, 2].map((i) => limit(Math.max, i) + TOLERANCE) as unknown as Vec3;
 	const cuts: ChartCut[] = [];
-	visit(min, max, (triangle) => {
-		// An exact sphere is admitted only clear of the tap plane (`SPHERE_CLEARANCE`).
-		if (triangle.coverage || triangle.sphere) return true;
-		const points = slice(chart, triangle);
-		if (points.length !== 2) return true;
+	const cutBy = (a: Vec3, b: Vec3, c: Vec3) => {
+		const points = slice(chart, a, b, c);
+		if (points.length !== 2) return;
 		const cut = clip([points[0]!, points[1]!], chart.rectangle);
 		if (cut) append(cuts, cut);
+	};
+	visit(min, max, (triangle) => {
+		// A curved face is admitted only clear of the tap plane (`SURFACE_CLEARANCE`), but a
+		// cylinder may stand on this very surface: its outline there is cut by a prism.
+		if (triangle.coverage || triangle.exact?.kind === 'sphere') return true;
+		if (triangle.exact) {
+			const faces = cylinderPrism(triangle.exact, CYLINDER_CUTS);
+			const corner = (at: number): Vec3 => [faces[at]!, faces[at + 1]!, faces[at + 2]!];
+			for (let f = 0; f < faces.length; f += 12) cutBy(corner(f), corner(f + 3), corner(f + 6));
+			return cuts.length <= 4 * MAX_CHART_CUTS;
+		}
+		cutBy(triangle.a, triangle.b, triangle.c);
 		// Bound the visit; the longest cuts found so far are kept.
 		return cuts.length <= 4 * MAX_CHART_CUTS;
 	});

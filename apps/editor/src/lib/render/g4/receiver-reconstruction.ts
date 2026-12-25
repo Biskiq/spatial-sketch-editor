@@ -11,6 +11,7 @@
  * positivity, residual and mass checks. Controls and fallback labels stay
  * explicit; unsupported/inexact results are never published as physical fields.
  */
+import { receiverFaces } from './receiver-links';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 import type { Point2 } from './chart-geometry';
 import type { SliceClock } from '../optics/cooperative';
@@ -23,6 +24,7 @@ import {
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
 import type { RawMeasureReader, ScopedFunctional, ScopedRawReadResult } from './measure-types';
 import { resolveGain } from './units';
+import type { FieldDaylight } from './received-daylight';
 
 export type FiniteVolumeCellInput = {
 	readonly cellId: string;
@@ -327,22 +329,26 @@ export function finiteVolumeGraphFromReceiverMesh(
 		centroidChart: cell.centroidChart,
 		chartAreaScaleM2: cell.chartAreaScaleM2,
 	}));
-	const faceInputs: FiniteVolumeFaceInput[] = mesh.faceLinks.map((link) => ({
-		cellA: link.cellA,
-		cellB: link.cellB,
-		sharedEdgeLengthM: link.sharedEdgeLengthM,
-		centerToFaceA: link.centerToFaceA,
-		centerToFaceB: link.centerToFaceB,
-		diffusivityA: options.diffusivityByCell?.[link.cellA] ?? 1,
-		diffusivityB: options.diffusivityByCell?.[link.cellB] ?? 1,
-		bandwidthRadiusA:
-			options.bandwidthRadiusByCell?.[link.cellA] ??
-			Math.sqrt(leafById.get(link.cellA)?.coveredAreaM2 ?? 1),
-		bandwidthRadiusB:
-			options.bandwidthRadiusByCell?.[link.cellB] ??
-			Math.sqrt(leafById.get(link.cellB)?.coveredAreaM2 ?? 1),
-		centroidDistanceM: link.centroidDistanceM,
-	}));
+	const faces = receiverFaces(mesh);
+	const faceInputs = Array.from({ length: faces.count }, (_, k): FiniteVolumeFaceInput => {
+		const link = faces.at(k);
+		return {
+			cellA: link.cellA,
+			cellB: link.cellB,
+			sharedEdgeLengthM: link.sharedEdgeLengthM,
+			centerToFaceA: link.centerToFaceA,
+			centerToFaceB: link.centerToFaceB,
+			diffusivityA: options.diffusivityByCell?.[link.cellA] ?? 1,
+			diffusivityB: options.diffusivityByCell?.[link.cellB] ?? 1,
+			bandwidthRadiusA:
+				options.bandwidthRadiusByCell?.[link.cellA] ??
+				Math.sqrt(leafById.get(link.cellA)?.coveredAreaM2 ?? 1),
+			bandwidthRadiusB:
+				options.bandwidthRadiusByCell?.[link.cellB] ??
+				Math.sqrt(leafById.get(link.cellB)?.coveredAreaM2 ?? 1),
+			centroidDistanceM: link.centroidDistanceM,
+		};
+	});
 	return createFiniteVolumeGraph(cellInputs, faceInputs);
 }
 
@@ -376,10 +382,11 @@ export async function finiteVolumeGraphFromReceiverMeshCooperative(
 			chartAreaScaleM2: cell.chartAreaScaleM2,
 		};
 	}
-	const faceInputs: FiniteVolumeFaceInput[] = new Array(mesh.faceLinks.length);
-	for (let i = 0; i < mesh.faceLinks.length; i++) {
+	const faces = receiverFaces(mesh);
+	const faceInputs: FiniteVolumeFaceInput[] = new Array(faces.count);
+	for (let i = 0; i < faces.count; i++) {
 		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
-		const link = mesh.faceLinks[i]!;
+		const link = faces.at(i);
 		faceInputs[i] = {
 			cellA: link.cellA,
 			cellB: link.cellB,
@@ -2002,15 +2009,26 @@ export async function readRawReceiverFieldCooperative(
 			readonly message: string;
 	  }
 > {
-	if (shouldStop?.() || (clock.shouldYield() && !(await clock.checkpoint(shouldStop))))
-		return {
-			ok: false,
-			status: 'cancelled',
-			reason: 'cancelled',
-			message: 'Cooperative raw receiver field read cancelled.',
-		};
+	const cancelled = {
+		ok: false,
+		status: 'cancelled',
+		reason: 'cancelled',
+		message: 'Cooperative raw receiver field read cancelled.',
+	} as const;
+	const stop = async () => clock.shouldYield() && !(await clock.checkpoint(shouldStop));
+	if (shouldStop?.() || (await stop())) return cancelled;
 	const { reader, mesh } = input;
-	const leafCells = mesh.cells.filter((cell) => cell.isLeaf);
+	const leafCells: ReceiverCell[] = [];
+	const baseCellsById = new Map<string, ReceiverCell>();
+	const measureLeafIds = new Set<string>();
+	for (let index = 0; index < mesh.cells.length; index++) {
+		if (index % 512 === 0 && (await stop())) return cancelled;
+		const cell = mesh.cells[index]!;
+		if (cell.cellId === cell.baseCellId) baseCellsById.set(cell.cellId, cell);
+		if (!cell.isLeaf) continue;
+		leafCells.push(cell);
+		measureLeafIds.add(cell.measureLeafId);
+	}
 	if (leafCells.length === 0)
 		return {
 			ok: false,
@@ -2018,10 +2036,9 @@ export async function readRawReceiverFieldCooperative(
 			reason: 'empty-mesh',
 			message: 'Cannot read a raw receiver field for an empty mesh.',
 		};
-	const baseCellsById = new Map<string, ReceiverCell>();
-	for (const cell of mesh.cells)
-		if (cell.cellId === cell.baseCellId) baseCellsById.set(cell.cellId, cell);
-	const uniqueMeasureLeafIds = [...new Set(leafCells.map((cell) => cell.measureLeafId))].sort();
+	if (await stop()) return cancelled;
+	// In mesh order: nothing below depends on it, and sorting them takes one long step.
+	const uniqueMeasureLeafIds = [...measureLeafIds];
 	let dimension = 0;
 	let channelUnits: readonly string[] = [];
 	let basisKey = '';
@@ -2029,19 +2046,20 @@ export async function readRawReceiverFieldCooperative(
 	let status: 'measured' | 'provisional' = 'measured';
 	let omittedMassBound = 0;
 	const sourceSummaries = new Map<string, RawReceiverFieldSource>();
-	const leafReads = new Map<
-		string,
-		ScopedRawReadResult & { readonly status: 'measured' | 'provisional' }
-	>();
+	type MeasuredRead = ScopedRawReadResult & { readonly status: 'measured' | 'provisional' };
+	const leafReads = new Map<string, MeasuredRead>();
+	// Light lands on few cells. One full read of an unlit leaf checks the request and
+	// gives the zero record of every source; the other unlit leaves share it.
+	let unlitRead: MeasuredRead | null = null;
+	const unlitAreas = new Map<string, number>();
 	for (let li = 0; li < uniqueMeasureLeafIds.length; li++) {
-		if (li > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
-			return {
-				ok: false,
-				status: 'cancelled',
-				reason: 'cancelled',
-				message: 'Cooperative raw receiver field read cancelled.',
-			};
+		if (clock.shouldYield() && (await stop())) return cancelled;
 		const leafId = uniqueMeasureLeafIds[li]!;
+		const unlit = reader.readUnlitSupport?.(leafId, input.expectedPartitionGeneration) ?? null;
+		if (unlit && unlitRead) {
+			unlitAreas.set(leafId, unlit.coveredAreaM2);
+			continue;
+		}
 		const read = reader.readRawMeasure({
 			support: {
 				kind: 'leaf',
@@ -2090,6 +2108,7 @@ export async function readRawReceiverFieldCooperative(
 		if (read.status === 'provisional') status = 'provisional';
 		omittedMassBound = Math.max(omittedMassBound, read.omittedMassBound);
 		leafReads.set(leafId, read);
+		if (unlit) unlitRead = read;
 		for (const contribution of read.sourceContributions) {
 			const existing = sourceSummaries.get(contribution.sourceId);
 			if (existing) {
@@ -2126,6 +2145,7 @@ export async function readRawReceiverFieldCooperative(
 			message: 'channelSignedness must match the raw field dimension.',
 		};
 	const cells: Record<string, RawReceiverFieldCell> = {};
+	let unlitSources: RawReceiverFieldCell['perSource'] | null = null;
 	for (let ci = 0; ci < leafCells.length; ci++) {
 		if (ci > 0 && ci % 32 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
 			return {
@@ -2135,7 +2155,9 @@ export async function readRawReceiverFieldCooperative(
 				message: 'Cooperative raw receiver field read cancelled.',
 			};
 		const cell = leafCells[ci]!;
-		const read = leafReads.get(cell.measureLeafId)!;
+		const unlitArea = unlitAreas.get(cell.measureLeafId);
+		const read = unlitArea === undefined ? leafReads.get(cell.measureLeafId)! : unlitRead!;
+		const supportAreaM2 = unlitArea ?? read.support.coveredAreaM2;
 		const baseCell = baseCellsById.get(cell.baseCellId);
 		if (!baseCell)
 			return {
@@ -2144,8 +2166,8 @@ export async function readRawReceiverFieldCooperative(
 				reason: 'missing-base-cell',
 				message: `Mesh cell ${cell.cellId} has no base measurement cell ${cell.baseCellId}.`,
 			};
-		const areaTolerance = Math.max(1e-9, 1e-8 * Math.max(1, read.support.coveredAreaM2));
-		if (Math.abs(baseCell.coveredAreaM2 - read.support.coveredAreaM2) > areaTolerance)
+		const areaTolerance = Math.max(1e-9, 1e-8 * Math.max(1, supportAreaM2));
+		if (Math.abs(baseCell.coveredAreaM2 - supportAreaM2) > areaTolerance)
 			return {
 				ok: false,
 				status: 'unsupported',
@@ -2156,8 +2178,9 @@ export async function readRawReceiverFieldCooperative(
 			cell.cellId === baseCell.cellId
 				? 1
 				: cell.coveredAreaM2 / Math.max(baseCell.coveredAreaM2, 1e-30);
+		const shares = read === unlitRead && ratio === 1;
 		const perSource: Record<string, RawReceiverCellSource> = {};
-		for (const contribution of read.sourceContributions) {
+		for (const contribution of shares && unlitSources ? [] : read.sourceContributions) {
 			const roots = contribution.roots;
 			const fluxBase = Object.freeze(
 				contribution.integratedFluxBase.map((value) => value * roots * ratio),
@@ -2174,11 +2197,12 @@ export async function readRawReceiverFieldCooperative(
 				collapsedFraction: ratio < 1 ? 1 : 0,
 			});
 		}
+		if (shares) unlitSources ??= Object.freeze(perSource);
 		cells[cell.cellId] = Object.freeze({
 			cellId: cell.cellId,
 			supportLeafId: cell.measureLeafId,
 			coveredAreaM2: cell.coveredAreaM2,
-			perSource: Object.freeze(perSource),
+			perSource: shares ? unlitSources! : Object.freeze(perSource),
 		});
 	}
 	const sources: Record<string, RawReceiverFieldSource> = {};
@@ -2260,6 +2284,8 @@ export type ReconstructedReceiverField = {
 		readonly hasNegativePublishedTotal: boolean;
 		readonly maxInheritedCountFraction: number;
 	};
+	/** The part of the values that receivers gathered, when any did. */
+	readonly daylight?: FieldDaylight;
 };
 
 export type DeferredReconstructionResult =

@@ -7,10 +7,13 @@
  * descriptor: a continuation rebuilds the same base mesh and applies the same
  * rounds to obtain the identical partition.
  */
+import { createChartBoxIndex, type ChartBoxIndex } from './chart-box-index';
+import type { ChartBox } from './chart-geometry';
 import { encodeCanonicalTuple } from './contract';
 import type { Point2 } from './chart-geometry';
 import type { SliceClock } from '../optics/cooperative';
 import {
+	leafPatchKeyOf,
 	refineReceiverMesh,
 	refineReceiverMeshCooperative,
 	type ReceiverCell,
@@ -318,6 +321,7 @@ export function* ws6AdaptivePartitionSteps(
 		maxBytes: input.maxBytes ?? null,
 		maxDepth: mesh.maxDepth + MAX_ADAPTIVE_DEPTH,
 	});
+	yield;
 	const layouts = new Map(chartLayouts(mesh).map((layout) => [layout.chartKey, layout] as const));
 	const refined = applied.rounds.length > 0;
 	const labels = [refined ? 'ws6-adaptive-refined' : 'ws6-adaptive-base'];
@@ -517,6 +521,20 @@ export type Ws6ValidationRegionVarianceInput = {
 };
 
 /** The same summary as pausable steps. */
+type ChartBounds = {
+	readonly uMin: number;
+	readonly uMax: number;
+	readonly vMin: number;
+	readonly vMax: number;
+};
+
+const boxOf = ({ uMin, uMax, vMin, vMax }: ChartBounds): ChartBox => ({
+	minU: uMin,
+	maxU: uMax,
+	minV: vMin,
+	maxV: vMax,
+});
+
 export function* ws6ValidationRegionVarianceSteps(
 	input: Ws6ValidationRegionVarianceInput,
 ): Ws6MeshSteps<Ws6ValidationRegionVarianceResult> {
@@ -551,6 +569,7 @@ export function* ws6ValidationRegionVarianceSteps(
 				channelCount = Math.max(channelCount, observation?.channelWeights?.length ?? 1);
 	const leaves = input.mesh.cells.filter((cell) => cell.isLeaf);
 	const leafById = new Map(leaves.map((cell) => [cell.cellId, cell] as const));
+	yield;
 	const chartLayoutsMap = new Map<
 		string,
 		{
@@ -569,6 +588,7 @@ export function* ws6ValidationRegionVarianceSteps(
 		leavesByChart.set(leaf.chartKey, list);
 	}
 	for (const [chartKey, chartLeaves] of leavesByChart) {
+		yield;
 		let minU = Number.POSITIVE_INFINITY;
 		let minV = Number.POSITIVE_INFINITY;
 		let maxU = Number.NEGATIVE_INFINITY;
@@ -601,6 +621,7 @@ export function* ws6ValidationRegionVarianceSteps(
 	};
 	const componentIdsByLeaf = new Map<string, string>();
 	for (const component of input.mesh.components) {
+		yield;
 		const leafIds = component.cellIds
 			.filter((cellId) => leafById.has(cellId))
 			.sort(compareCodeUnits);
@@ -634,6 +655,7 @@ export function* ws6ValidationRegionVarianceSteps(
 			leafIds,
 		});
 	}
+	yield;
 	const byBaseTile = new Map<string, string[]>();
 	for (const leaf of leaves) {
 		const list = byBaseTile.get(leaf.baseCellId) ?? [];
@@ -654,10 +676,11 @@ export function* ws6ValidationRegionVarianceSteps(
 	const patchByLeaf = new Map<string, string>();
 	if (input.leafPatchKeys) {
 		for (const leaf of leaves) {
-			const patchKey = input.leafPatchKeys[leaf.cellId] ?? input.leafPatchKeys[leaf.baseCellId];
+			const patchKey = leafPatchKeyOf(input.leafPatchKeys, leaf);
 			if (typeof patchKey === 'string' && patchKey.length > 0)
 				patchByLeaf.set(leaf.cellId, patchKey);
 		}
+		yield;
 		const byPatch = new Map<string, string[]>();
 		for (const [leafId, patchKey] of patchByLeaf) {
 			const list = byPatch.get(patchKey) ?? [];
@@ -665,6 +688,7 @@ export function* ws6ValidationRegionVarianceSteps(
 			byPatch.set(patchKey, list);
 		}
 		for (const patchKey of [...byPatch.keys()].sort(compareCodeUnits)) {
+			yield;
 			const leafIds = byPatch.get(patchKey)!.sort(compareCodeUnits);
 			addRegion({
 				regionId: `d1-patch:${patchKey}`,
@@ -677,19 +701,27 @@ export function* ws6ValidationRegionVarianceSteps(
 	}
 	const spatialRegionsByChart = new Map<string, RegionDef[]>();
 	const spatialRegionsAllCharts: RegionDef[] = [];
-	const inside = (
-		bounds: {
-			readonly uMin: number;
-			readonly uMax: number;
-			readonly vMin: number;
-			readonly vMax: number;
-		},
-		point: Point2,
-	): boolean =>
+	const inside = (bounds: ChartBounds, point: Point2): boolean =>
 		point[0] >= bounds.uMin &&
 		point[0] <= bounds.uMax &&
 		point[1] >= bounds.vMin &&
 		point[1] <= bounds.vMax;
+	// A regular base has a footprint for every few cells, too many to test against every cell.
+	const leafGrid = new Map<string, ChartBoxIndex>();
+	for (const [chartKey, chartLeaves] of leavesByChart) {
+		yield;
+		leafGrid.set(chartKey, createChartBoxIndex(chartLeaves.map((leaf) => boxOf(leaf.bounds))));
+	}
+	/** Leaves whose centroid lies in `bounds`, on one chart or on all of them. */
+	const leavesInside = (bounds: ChartBounds, chartKey?: string): string[] => {
+		const found: string[] = [];
+		for (const key of chartKey ? [chartKey] : leavesByChart.keys())
+			for (const at of leafGrid.get(key)?.query(boxOf(bounds)) ?? []) {
+				const leaf = leavesByChart.get(key)![at]!;
+				if (inside(bounds, leaf.centroidChart)) found.push(leaf.cellId);
+			}
+		return found.sort(compareCodeUnits);
+	};
 	const addSpatialRegion = (def: RegionDef): void => {
 		if (def.leafIds.length === 0 || regionMap.has(def.regionId) || !def.bounds) return;
 		regionMap.set(def.regionId, def);
@@ -715,10 +747,7 @@ export function* ws6ValidationRegionVarianceSteps(
 			vMin: layout.minV + vote.j * pitch,
 			vMax: layout.minV + (vote.j + 1) * pitch,
 		};
-		const leafIds = leaves
-			.filter((leaf) => leaf.chartKey === vote.chartKey && inside(bounds, leaf.centroidChart))
-			.map((leaf) => leaf.cellId)
-			.sort(compareCodeUnits);
+		const leafIds = leavesInside(bounds, vote.chartKey);
 		addSpatialRegion({
 			regionId: `voted-interior:${vote.chartKey}:${vote.level}:${vote.i}:${vote.j}`,
 			regionKind: 'voted-interior',
@@ -745,14 +774,7 @@ export function* ws6ValidationRegionVarianceSteps(
 			vMin: footprint.minV,
 			vMax: footprint.maxV,
 		};
-		const leafIds = leaves
-			.filter(
-				(leaf) =>
-					(!footprint.chartKey || leaf.chartKey === footprint.chartKey) &&
-					inside(bounds, leaf.centroidChart),
-			)
-			.map((leaf) => leaf.cellId)
-			.sort(compareCodeUnits);
+		const leafIds = leavesInside(bounds, footprint.chartKey);
 		addSpatialRegion({
 			regionId: `display-footprint:${footprint.footprintId}`,
 			regionKind: 'display-footprint',
@@ -761,11 +783,20 @@ export function* ws6ValidationRegionVarianceSteps(
 			leafIds,
 		});
 	}
+	yield;
+	const regionGrid = new Map<string, ChartBoxIndex>();
+	for (const [chartKey, list] of spatialRegionsByChart) {
+		yield;
+		regionGrid.set(chartKey, createChartBoxIndex(list.map((region) => boxOf(region.bounds!))));
+	}
 	const regions = [...regionMap.values()].sort((a, b) => compareCodeUnits(a.regionId, b.regionId));
+	yield;
 	const componentRegionByLeaf = new Map<string, string>();
 	const baseRegionByBaseId = new Map<string, string>();
 	const patchRegionByPatchKey = new Map<string, string>();
+	let sorted = 0;
 	for (const region of regions) {
+		if (++sorted % 1024 === 0) yield;
 		if (region.regionKind === 'chart-component') {
 			for (const leafId of region.leafIds) componentRegionByLeaf.set(leafId, region.regionId);
 		} else if (region.regionKind === 'base-tile') {
@@ -816,8 +847,11 @@ export function* ws6ValidationRegionVarianceSteps(
 			if (patchId) ids.add(patchId);
 		}
 		if (point) {
-			for (const region of spatialRegionsByChart.get(leaf.chartKey) ?? [])
-				if (region.bounds && inside(region.bounds, point)) ids.add(region.regionId);
+			const at = { minU: point[0], maxU: point[0], minV: point[1], maxV: point[1] };
+			for (const index of regionGrid.get(leaf.chartKey)?.query(at) ?? []) {
+				const region = spatialRegionsByChart.get(leaf.chartKey)![index]!;
+				if (inside(region.bounds!, point)) ids.add(region.regionId);
+			}
 			for (const region of spatialRegionsAllCharts)
 				if (region.bounds && inside(region.bounds, point)) ids.add(region.regionId);
 		}

@@ -29,7 +29,8 @@ describe('WS6 matte receivers', () => {
 		});
 		expect(routeOf(new MeshStandardMaterial({ color: '#cccccc', metalness: 0.5 }))).toMatchObject({
 			kind: 'withheld',
-			reason: 'unsupported-response-family',
+			family: 'coupled-dielectric-diffuse',
+			reason: 'u-response-unavailable',
 		});
 		expect(routeOf(new MeshStandardMaterial({ color: '#cccccc', metalness: 1 }))).toEqual({
 			kind: 'no-diffuse',

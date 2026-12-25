@@ -20,10 +20,7 @@ import {
 	buildDeferredReconstructionFieldCooperative,
 	type RawReceiverField,
 } from '$lib/render/g4/receiver-reconstruction';
-import {
-	buildCausticQOnlyRhs,
-	buildCausticQOnlyRhsCooperative,
-} from '$lib/render/g4/caustic-rhs';
+import { buildCausticQOnlyRhs, buildCausticQOnlyRhsCooperative } from '$lib/render/g4/caustic-rhs';
 import { solve as solveDiffuse, solveCooperative } from '$lib/render/diffuse/solve';
 import { buildOperator, operatorSteps } from '$lib/render/diffuse/operator';
 import { emptyRow } from '$lib/render/diffuse/exchange';
@@ -175,7 +172,8 @@ describe('WS5 cooperative slicing & parity', () => {
 		const options = { tolerance: 1e-8, maxSweeps: 20, solver: 'sweep' as const };
 		const sync = solveDiffuse(op, rho, h0, null, options);
 		let yields = 0;
-		const coop = await solveCooperative(op, rho, h0, null, options, async () => {
+		// A solve keeps its weight with the operator, so each cooperative run gets an unsolved copy.
+		const coop = await solveCooperative({ ...op }, rho, h0, null, options, async () => {
 			yields += 1;
 			await yieldCooperative();
 		});
@@ -188,13 +186,22 @@ describe('WS5 cooperative slicing & parity', () => {
 		const cg = { ...options, maxSweeps: 60, solver: 'cg' as const };
 		const syncCg = solveDiffuse(op, rho, h0, null, cg);
 		const beforeCg = yields;
-		const coopCg = await solveCooperative(op, rho, h0, null, cg, async () => {
+		const coopCg = await solveCooperative({ ...op }, rho, h0, null, cg, async () => {
 			yields += 1;
 		});
 		expect(Array.from(coopCg.x)).toEqual(Array.from(syncCg.x));
 		expect(coopCg.sweeps).toBe(syncCg.sweeps);
 		// Every conjugate-gradient iteration offers a pause of its own.
 		expect(yields - beforeCg).toBeGreaterThanOrEqual(32 + syncCg.sweeps);
+
+		// Solving the same operator again reuses the weight: fewer pauses, the same answer.
+		const beforeReuse = yields;
+		const reused = await solveCooperative(op, rho, h0, null, cg, async () => {
+			yields += 1;
+		});
+		expect(Array.from(reused.x)).toEqual(Array.from(syncCg.x));
+		expect(reused.bound).toBe(syncCg.bound);
+		expect(yields - beforeReuse).toBeLessThan(32);
 	});
 
 	it.each([
@@ -353,7 +360,8 @@ describe('WS5 cooperative slicing & parity', () => {
 		for (const occurrence of fixture.world.scene.occurrences.values())
 			for (const material of occurrence.materials) {
 				const entry = material?.drawableId ? reflectanceByDrawable.get(material.drawableId) : null;
-				if (material && entry) reflectance.set(material.id, { rho: [...entry.rho] as [number, number, number] });
+				if (material && entry)
+					reflectance.set(material.id, { rho: [...entry.rho] as [number, number, number] });
 			}
 		const rhsInput = {
 			mesh: geom.mesh,

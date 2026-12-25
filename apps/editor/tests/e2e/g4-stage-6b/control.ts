@@ -8,6 +8,13 @@
  * control) and `__biskiqCanvasHosts` (host lifecycle). Nothing here changes a
  * production code path.
  */
+import {
+	matchComposition,
+	type DisplayedPlane,
+	type MatchedComposition,
+	type MatchedSide,
+	type PassPlanes,
+} from './matched-composition';
 
 type Vec3 = [number, number, number];
 
@@ -21,7 +28,7 @@ type WorldQualification = {
 	startTelemetry(limit?: number): unknown;
 	stopTelemetry(): void;
 	telemetry(): unknown;
-	g3Readback(samples?: readonly { name: string; position: Vec3 }[], pixels?: readonly (readonly [number, number])[]): Record<string, unknown> | null;
+	g3Readback(samples?: readonly { name: string; position: Vec3 }[], pixels?: readonly (readonly [number, number])[], withPlanes?: boolean): Record<string, unknown> | null;
 };
 
 type CanvasQualification = {
@@ -79,12 +86,13 @@ type SlimState = {
 };
 
 type QualWindow = Window & {
+	__biskiqCausticDispersiveReplay?: Record<string, unknown> | null;
 	__biskiqWorldQualification?: Record<string, WorldQualification>;
 	__biskiqCanvasQualification?: Record<string, CanvasQualification>;
 	__biskiqCanvasView?: (surface: string, next?: { position: Vec3; target: Vec3; fov?: number; projection?: readonly number[] }) => unknown;
 	__biskiqCanvasCapture?: (
 		surface: string,
-		options?: { mode?: 'graded' | 'linear'; points?: readonly Vec3[] },
+		options?: { mode?: 'graded' | 'linear'; points?: readonly Vec3[]; rgba?: boolean },
 	) => Promise<Record<string, unknown> | null>;
 	g4Exhibition?: {
 		load(options?: Record<string, unknown>): Promise<unknown>;
@@ -466,7 +474,6 @@ export type PostG4SettleResult = {
  */
 export async function waitPostG4Settled(options: {
 	timeoutMs: number;
-	stageMinPassAt: number;
 }): Promise<PostG4SettleResult> {
 	const started = performance.now();
 	// Let any G4 publication reach the mounted consumers before sampling.
@@ -477,7 +484,14 @@ export async function waitPostG4Settled(options: {
 	let lastLabel = '';
 	while (performance.now() - started < options.timeoutMs) {
 		const state = readState();
-		const stageNow = settledOf(state.stage, { minPassAt: options.stageMinPassAt });
+		// The views may be solved in turn, so the Stage's last pass can be older than this wait. A
+		// final pass is only traced once the update has ended, and has to carry its light.
+		const stage = state.stage?.caustic;
+		const finished =
+			stage?.running === false &&
+			(stage.lastStatus !== 'published' ||
+				(state.stage?.lastPass as { hasG4?: boolean } | null)?.hasG4 === true);
+		const stageNow = finished && settledOf(state.stage);
 		const previewNow = settledOf(state.preview);
 		if (stageNow && stageAt === null) stageAt = performance.now() - started;
 		if (previewNow && previewAt === null) previewAt = performance.now() - started;
@@ -873,4 +887,124 @@ export async function toggleCausticAndObserve(
 		settled,
 		snapshot: slimSnapshot(snapshot),
 	};
+}
+
+
+/**
+ * Deterministic 32-node uniform dispersive eye-suffix replay for mounted WS8
+ * qualification (380–780 nm, common-node incident measure and linear suffix
+ * response). Passed through the DEV-only `__biskiqCausticDispersiveReplay`
+ * provider; production never sets it, so production scenes keep the labelled
+ * replay-required boundary.
+ */
+export function buildWs8DispersiveReplay(
+	quadratureId = 'ws8-mounted-quadrature',
+	nodeCount = 32,
+): Record<string, unknown> {
+	const minNm = 380;
+	const maxNm = 780;
+	const width = (maxNm - minNm) / nodeCount;
+	const nodes = Array.from({ length: nodeCount }, (_, index) => {
+		const wavelengthNm = minNm + (index + 0.5) * width;
+		const u = (wavelengthNm - minNm) / (maxNm - minNm);
+		return {
+			nodeKey: `eye-node-${String(index).padStart(4, '0')}`,
+			wavelengthNm,
+			integrationWeightNm: width,
+			selectionProbability: 1 / nodeCount,
+			measure: 1,
+			response: 0.8 + 0.1 * u,
+		};
+	});
+	const quadrature = {
+		kind: 'dispersive-eye-suffix-quadrature',
+		quadratureId,
+		replayManifestKey: `replay-${quadratureId}`,
+		domain: { minNm, maxNm },
+		nodes: nodes.map(({ nodeKey, wavelengthNm, integrationWeightNm, selectionProbability }) => ({
+			nodeKey,
+			wavelengthNm,
+			integrationWeightNm,
+			selectionProbability,
+		})),
+	};
+	const domain = { minNm, maxNm };
+	return {
+		quadrature,
+		incoming: {
+			kind: 'common-node-spectral-field',
+			domain,
+			nodes: nodes.map(({ nodeKey, wavelengthNm, measure }) => ({
+				nodeKey,
+				wavelengthNm,
+				measure,
+			})),
+		},
+		suffix: {
+			kind: 'common-node-suffix-response',
+			domain,
+			nodes: nodes.map(({ nodeKey, wavelengthNm, response }) => ({
+				nodeKey,
+				wavelengthNm,
+				response,
+			})),
+		},
+	};
+}
+
+/** DEV qualification control: install or clear the explicit dispersive replay payload. */
+export function setDispersiveReplay(replay: Record<string, unknown> | null): Record<string, unknown> {
+	if (replay === null) delete w().__biskiqCausticDispersiveReplay;
+	else w().__biskiqCausticDispersiveReplay = replay;
+	return {
+		armed: replay !== null,
+		quadratureId: (replay?.quadrature as { quadratureId?: string } | undefined)?.quadratureId ?? null,
+		replayManifestKey:
+			(replay?.quadrature as { replayManifestKey?: string } | undefined)?.replayManifestKey ?? null,
+		nodeCount: Array.isArray((replay?.quadrature as { nodes?: unknown[] } | undefined)?.nodes)
+			? ((replay?.quadrature as { nodes?: unknown[] }).nodes ?? []).length
+			: null,
+	};
+}
+
+/** DEV qualification control: arm the deterministic WS8 explicit replay payload. */
+export function armWs8DispersiveReplay(): Record<string, unknown> {
+	return setDispersiveReplay(buildWs8DispersiveReplay());
+}
+
+/** DEV qualification control: clear the explicit replay payload. */
+export function clearWs8DispersiveReplay(): Record<string, unknown> {
+	return setDispersiveReplay(null);
+}
+
+const matchedStage: Record<'off' | 'on' | 'traced', MatchedSide | null> = {
+	off: null,
+	on: null,
+	traced: null,
+};
+
+/** Keep the Stage's settled pass, and with caustics on also its displayed linear picture. */
+export async function keepMatchedStage(side: 'off' | 'on' | 'traced'): Promise<boolean> {
+	const read = world('stage')?.g3Readback([], [], true) as { planes?: PassPlanes } | null | undefined;
+	const pass = read?.planes ?? null;
+	const g3 = readState().stage?.g3 as { denoiser?: { skipped: string | null } } | null | undefined;
+	const skipped = g3?.denoiser ? g3.denoiser.skipped : 'no-denoiser';
+	matchedStage[side] = { pass, displayed: null, skipped };
+	if (side === 'off') return pass !== null;
+	const picture = (await w().__biskiqCanvasCapture?.('stage', { mode: 'linear', rgba: true })) as
+		| { ok?: boolean; width: number; height: number; rgba?: Float32Array }
+		| null
+		| undefined;
+	const displayed = picture?.ok && picture.rgba
+		? { width: picture.width, height: picture.height, rgba: picture.rgba }
+		: null;
+	matchedStage[side] = { pass, displayed, skipped };
+	return pass !== null && displayed !== null;
+}
+
+/** Compare the kept passes and let them go. */
+export function compareMatchedStage(): MatchedComposition {
+	const kept = { ...matchedStage };
+	Object.assign(matchedStage, { off: null, on: null, traced: null });
+	return matchComposition(kept);
 }

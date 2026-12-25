@@ -20,7 +20,7 @@ import {
 } from '@portfolio/project-model/materials';
 import type { SurfaceShading } from '../optics/types';
 import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, basis, projection, upsample } from '../transport/spectrum';
-import { evaluateSurfaceSplit, lobes } from '../transport/surface';
+import { coupledDiffuseAlbedo, evaluateSurfaceSplit, lobes } from '../transport/surface';
 import {
 	G4ContractError,
 	encodeCanonicalTuple,
@@ -81,6 +81,8 @@ export type ResolvedDiffuseMaterial = {
 	readonly anisotropy: number;
 	readonly denom: number;
 	readonly cappedRgb: Rgb;
+	/** Diffuse share left after the accepted energy cap, for one reflectance value. */
+	readonly cappedRho: (rho: number) => number;
 	readonly coatWeight: number;
 	readonly coatRoughness: number;
 	readonly coatEta: number;
@@ -134,12 +136,15 @@ export function responseFamilyCompatibilityIssues(
 	const craft = hasCoat(shading) || hasSheen(shading) || hasAnisotropy(shading);
 	const eta = effectiveEta(shading);
 	const f0Max = Math.max(shading.f0[0], shading.f0[1], shading.f0[2]);
-	if (shading.metalness !== 0) {
+	if (
+		!(shading.metalness >= 0 && shading.metalness <= 1) ||
+		(shading.metalness === 1 && shading.rho.some((value) => value > 0))
+	) {
 		issues.push(
 			issue(
 				`${path}.metalness`,
 				'unsupported-metalness',
-				'Stage 4a diffuse response families require metalness 0.',
+				'Metalness must lie in [0, 1], and a pure metal has no diffuse response.',
 			),
 		);
 	}
@@ -213,6 +218,15 @@ export function responseFamilyCompatibilityIssues(
 				),
 			);
 		}
+		if (shading.metalness !== 0) {
+			issues.push(
+				issue(
+					`${path}.metalness`,
+					'wet-film-metalness-unsupported',
+					'Stage 4c wet descriptors have no metallic share.',
+				),
+			);
+		}
 		if (!Number.isFinite(wet.coverage) || wet.coverage <= 0 || wet.coverage > 1) {
 			issues.push(
 				issue(
@@ -255,6 +269,22 @@ export function responseFamilyCompatibilityIssues(
 		}
 	}
 	return issues;
+}
+
+/**
+ * The diffuse family a surface answers with, or null when it has no diffuse share or no accepted
+ * family. Sheen is such a share too, even over a base that is taken as black. Transport, storage, publication and the eye all ask this one function, so a receiver is
+ * never collected under one family and read under another.
+ */
+export function diffuseResponseFamily(shading: SurfaceShading): DiffuseResponseFamily | null {
+	if (!hasSheen(shading) && !shading.rho.some((value) => value > 0)) return null;
+	for (const family of [
+		'lambert-uncoupled',
+		'coupled-dielectric-diffuse',
+		'charlie-sheen-layered',
+	] as const)
+		if (responseFamilyCompatibilityIssues(family, shading).length === 0) return family;
+	return null;
 }
 
 /** True when a descriptor carries a valid C2 wet-film state (dry never qualifies). */
@@ -340,6 +370,13 @@ function makeResolvedMaterial(descriptor: ResponseDescriptor): ResolvedDiffuseMa
 		baseKind === 'dielectric' ? ggxLobeAlbedo(roughness, anisotropy, eta, [0, 0, 1]).average : 0;
 	const denom = baseKind === 'dielectric' ? Math.max(1e-6, 1 - avg) : 1;
 	const capLambert = family === 'charlie-sheen-layered';
+	// `rho` already holds the dielectric share `1 − metalness`. A layered surface weights its
+	// dielectric component by that share, so it divides out before the cap and returns after it.
+	const share = craft && wet === undefined ? 1 - shading.metalness : 1;
+	const capped = (rho: number): number =>
+		craft
+			? share * Math.min(1, rho / Math.max(1e-6, share * denom))
+			: coupledDiffuseAlbedo(rho, shading.metalness, denom);
 	const cappedRgb: Rgb =
 		wet !== undefined && porous
 			? ([
@@ -362,17 +399,9 @@ function makeResolvedMaterial(descriptor: ResponseDescriptor): ResolvedDiffuseMa
 			: wet !== undefined
 				? ([shading.rho[0], shading.rho[1], shading.rho[2]] as const)
 				: baseKind === 'dielectric'
-					? ([
-							Math.min(1, shading.rho[0] / denom),
-							Math.min(1, shading.rho[1] / denom),
-							Math.min(1, shading.rho[2] / denom),
-						] as const)
+					? ([capped(shading.rho[0]), capped(shading.rho[1]), capped(shading.rho[2])] as const)
 					: capLambert
-						? ([
-								Math.min(1, shading.rho[0]),
-								Math.min(1, shading.rho[1]),
-								Math.min(1, shading.rho[2]),
-							] as const)
+						? ([capped(shading.rho[0]), capped(shading.rho[1]), capped(shading.rho[2])] as const)
 						: ([shading.rho[0], shading.rho[1], shading.rho[2]] as const);
 	const coatWeight =
 		wet === undefined ? (hasCoat(shading) ? shading.clearcoat! : 0) : porous ? 0 : 1;
@@ -395,7 +424,7 @@ function makeResolvedMaterial(descriptor: ResponseDescriptor): ResolvedDiffuseMa
 		const c = coatWeight * ggxLobeAlbedo(coatRoughness, 0, coatEta, w).e;
 		return 1 - c;
 	};
-	const incidentFactor = (w: Dir): number => {
+	const exitFactor = (w: Dir): number => {
 		if (family === 'lambert-uncoupled') return 1;
 		if (baseKind === 'lambert') return through(w);
 		const e = ggxLobeAlbedo(roughness, anisotropy, eta, w).e;
@@ -416,8 +445,9 @@ function makeResolvedMaterial(descriptor: ResponseDescriptor): ResolvedDiffuseMa
 		sheenColor,
 		sheenRoughness,
 		sheenScale,
-		incidentFactor,
-		exitFactor: incidentFactor,
+		cappedRho: capped,
+		incidentFactor: exitFactor,
+		exitFactor,
 	};
 }
 
@@ -437,11 +467,6 @@ function keepAttenuation(wi: Dir, wo: Dir, sheenRoughness: number, sheenScale: n
 		0,
 		1 - sheenScale * Math.max(sheenAlbedo(sheenRoughness, wi), sheenAlbedo(sheenRoughness, wo)),
 	);
-}
-
-function spectralCappedFactor(shading: SurfaceShading, denom: number, lambdaNm: number): number {
-	const rho = upsample(shading.rho, lambdaNm);
-	return Math.min(1, rho / denom) / denom;
 }
 
 /** Resolve the material decomposition and exact spectral scalar evaluator. */
@@ -484,7 +509,7 @@ export function resolveDiffuseKernel(descriptor: ResponseDescriptor): DiffuseKer
 				if (material.wetState === 'nonporous') {
 					return upsample(shading.rho, lambdaNm) / baseDenom;
 				}
-				return spectralCappedFactor(shading, material.denom, lambdaNm);
+				return material.cappedRho(upsample(shading.rho, lambdaNm)) / material.denom;
 			},
 		});
 	} else {
@@ -512,9 +537,7 @@ export function resolveDiffuseKernel(descriptor: ResponseDescriptor): DiffuseKer
 			},
 			rgbFactor: baseRgbFactor,
 			spectralFactor: (lambdaNm) =>
-				material.baseKind === 'dielectric'
-					? spectralCappedFactor(shading, material.denom, lambdaNm)
-					: Math.min(1, upsample(shading.rho, lambdaNm)),
+				material.cappedRho(upsample(shading.rho, lambdaNm)) / material.denom,
 		});
 	}
 	const exactSpectralScalar = (wi: Dir, wo: Dir, lambdaNm: number): number => {

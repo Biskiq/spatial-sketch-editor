@@ -6,6 +6,8 @@
  * production chord helper. These are CPU contract and production-pipeline
  * witnesses; they do not replace the mounted WS0 qualification evidence.
  */
+import { rehydrateSkyRadianceMap } from '$lib/render/atmosphere/spectral/field';
+import { evaluateForwardSkyField } from '$lib/render/g4/forward-emission';
 import { describe, expect, it } from 'vitest';
 import {
 	BackSide,
@@ -1272,6 +1274,40 @@ describe('Stage 6b WS1d · sky source and per-caster admission', () => {
 		expect(candidate).toMatchObject({ kind: 'sky', sourceId: 'sky' });
 		if (!candidate || candidate.kind !== 'sky') throw new Error('missing sky candidate');
 		expect(candidate.field?.kind).toBe('lat-long-grid');
+	});
+
+	it('keeps the light and the colour of a sky that changes fast at the horizon', () => {
+		const uniform = uniformSky(1);
+		const data = new Float32Array(uniform.field.data as ArrayLike<number>);
+		const { width, height } = uniform.field;
+		for (let y = 0; y < height; y++) {
+			const glow = Math.exp(-(((y + 0.5) / height - 0.5) ** 2) / 0.002);
+			for (let x = 0; x < width; x++) data[(y * width + x) * 3] = 1 + 5 * glow;
+		}
+		const sky = { ...uniform, field: { ...uniform.field, data } } as typeof uniform;
+		const field = forwardSkyFieldFromInput(sky)!;
+		const map = rehydrateSkyRadianceMap(sky.field);
+		for (const normal of [[0, 1, 0], [1, 0, 0], [0, 0, -1]] as const) {
+			const sums = { cells: [0, 0, 0], sky: [0, 0, 0] };
+			const [rows, columns] = [240, 240];
+			for (let j = 0; j < rows; j++)
+				for (let i = 0; i < columns; i++) {
+					const y = 1 - (j + 0.5) / rows;
+					const phi = ((i + 0.5) / columns) * 2 * Math.PI;
+					const r = Math.sqrt(1 - y * y);
+					const d: [number, number, number] = [r * Math.cos(phi), y, r * Math.sin(phi)];
+					const cos = d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2];
+					if (!(cos > 0)) continue;
+					const cell = evaluateForwardSkyField(field, d).radiance;
+					const exact = map.sample(d);
+					for (let c = 0; c < 3; c++) {
+						sums.cells[c]! += cos * cell[c]!;
+						sums.sky[c]! += cos * exact[c]!;
+					}
+				}
+			for (let c = 0; c < 3; c++)
+				expect(Math.abs(sums.cells[c]! / sums.sky[c]! - 1)).toBeLessThan(0.02);
+		}
 	});
 
 	it('admits specular and dielectric casters independently and refuses only an unqualified dielectric caster', async () => {

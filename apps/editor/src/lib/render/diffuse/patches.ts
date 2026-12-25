@@ -321,8 +321,8 @@ export function occurrencePatches(
 	}));
 	occurrence.mesh.ranges.forEach(({ range }, rangeIndex) => {
 		const material = occurrence.materials[range.materialIndex];
-		// An exact sphere is admitted only with no diffuse share: it blocks, never receives.
-		if (!material || material.surface.kind !== 'opaque' || occurrence.sphere) return;
+		// An exact surface is admitted only with no diffuse share: it blocks, never receives.
+		if (!material || material.surface.kind !== 'opaque' || occurrence.exact) return;
 		const sides = ([0, 1] as const).filter((side) =>
 			side === 0 ? material.side !== 1 : material.side !== 0,
 		);
@@ -432,7 +432,7 @@ export async function occurrencePatchesCooperative(
 		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
 		const { range } = occurrence.mesh.ranges[rangeIndex]!;
 		const material = occurrence.materials[range.materialIndex];
-		if (!material || material.surface.kind !== 'opaque' || occurrence.sphere) continue;
+		if (!material || material.surface.kind !== 'opaque' || occurrence.exact) continue;
 		const sides = ([0, 1] as const).filter((side) =>
 			side === 0 ? material.side !== 1 : material.side !== 0,
 		);
@@ -753,13 +753,24 @@ function patchGeometry(
 	};
 }
 
+/** What a face of an occurrence holds on one side: a patch, or cells of its chart. */
+export function facePatches(
+	occurrence: OccurrencePatches,
+	groupIndex: number,
+	sourceTriangle: number,
+	side: 0 | 1,
+): number | FaceCells | undefined {
+	const range = occurrence.ranges.findIndex((r) => r.groupIndex === groupIndex);
+	if (range < 0) return undefined;
+	const face = sourceTriangle - occurrence.ranges[range]!.start / 3;
+	return occurrence.lookup.get(faceKey(face, range, side));
+}
+
 /** The patch a V1 hit landed on, by owned face and chart cell; `OCCLUDED` when it has none. */
 export function patchOfHit(occurrence: OccurrencePatches | undefined, hit: OpticalHit): number {
 	if (!occurrence || !hit.receives) return OCCLUDED;
-	const range = occurrence.ranges.findIndex((r) => r.groupIndex === hit.groupIndex);
-	if (range < 0) return OCCLUDED;
-	const face = hit.sourceTriangle - occurrence.ranges[range]!.start / 3;
-	const entry = occurrence.lookup.get(faceKey(face, range, hit.side === 'front' ? 0 : 1));
+	const side = hit.side === 'front' ? 0 : 1;
+	const entry = facePatches(occurrence, hit.groupIndex, hit.sourceTriangle, side);
 	if (entry === undefined) return OCCLUDED;
 	if (typeof entry === 'number') return entry;
 	const { frame, cells } = entry;

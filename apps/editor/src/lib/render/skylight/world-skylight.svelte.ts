@@ -18,6 +18,7 @@ import type { TraceClient } from '../transport/stage';
 import type { TracePass } from '../transport/host';
 import { createTransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
+import { solveTurn } from '../optics/site-locks';
 import type { CausticStageSource } from '../g4/publication-binding';
 import { createCausticController, type CausticControllerClient } from '../g4/caustic-controller';
 import {
@@ -108,7 +109,21 @@ export function provideSpatialSkylight(
 	const qualificationProgressive = import.meta.env.DEV
 		? (globalThis as { __biskiqCausticProgressive?: boolean }).__biskiqCausticProgressive
 		: undefined;
+	// DEV-only mounted qualification override: explicit WS8 dispersive eye-suffix
+	// replay payload. Read per controller read so setting or clearing it starts a
+	// new dependency-keyed update; production leaves it absent (replay-required).
+	const qualificationDispersiveReplay = import.meta.env.DEV
+		? () =>
+				(
+					globalThis as {
+						__biskiqCausticDispersiveReplay?:
+							| import('../g4/eye-transport').EyeDispersiveReplayInput
+							| null;
+					}
+				).__biskiqCausticDispersiveReplay ?? null
+		: undefined;
 	const settledDiffuse = producer.settledDiffuse;
+	let g3: ReturnType<typeof provideG3Stage> | null = null;
 	const shadingMemo = createTransportShadingMemo();
 	const causticController =
 		optical && !caustic && optical.caustic && optical.dependencyKey
@@ -125,7 +140,12 @@ export function provideSpatialSkylight(
 					progressive: qualificationProgressive ?? true,
 					sustainedLatencyBreach: () => owner.opticalCoordinator?.sustainedLatencyBreach() ?? false,
 					backend: () => owner.backend,
+					picturing: () => g3?.picturing() ?? null,
+					turn: solveTurn(globalThis.navigator?.locks),
 					...(qualificationBudget ? { budget: qualificationBudget } : {}),
+					...(qualificationDispersiveReplay
+						? { dispersiveReplay: qualificationDispersiveReplay }
+						: {}),
 				})
 			: null;
 	// WS2 · the raster navigation term reads the verified generation over the
@@ -152,7 +172,7 @@ export function provideSpatialSkylight(
 					updating: () => (telemetry?.causticGate?.() ?? true) && causticController.updating(),
 				}
 			: undefined);
-	const g3 = optical
+	g3 = optical
 		? provideG3Stage(
 				optical,
 				() => {
@@ -181,9 +201,12 @@ export function provideSpatialSkylight(
 		producer.geometryChanged();
 		bump();
 	});
+	let wasPaused = false;
 	$effect(() => {
 		const sky = readSky();
 		const paused = readPaused();
+		if (wasPaused && !paused) causticController?.resume();
+		wasPaused = paused;
 		const geographic = sky !== null && isGeographicSky(sky);
 		producer.source(
 			geographic,
@@ -241,5 +264,12 @@ export function provideSpatialSkylight(
 		void publications;
 		return producer.presents(local(product)!);
 	});
-	return producer;
+	return {
+		...producer,
+		/** The tab is shown again. */
+		resume() {
+			producer.resume();
+			causticController?.resume();
+		},
+	};
 }

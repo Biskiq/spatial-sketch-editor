@@ -28,7 +28,7 @@ export type PointRays = {
 
 export function castPoint(
 	scene: OpticalScene,
-	set: PatchSet,
+	set: Pick<PatchSet, 'occurrences'>,
 	ds: DirectionSet,
 	rays: PointRays,
 	k: number,

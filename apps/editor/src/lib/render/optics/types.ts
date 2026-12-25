@@ -1,6 +1,6 @@
 import type { Vec3 } from '../atmosphere/types';
 import type { ActiveTraceRange } from '../correspondence/trace-primitive';
-import type { AnalyticSurface } from './exact-sphere';
+import type { AnalyticSurface } from './exact-surface';
 import type { OpticalIdentity } from './identity';
 import type { Coverage } from '../skylight/surface-coverage';
 import type { SolidMedium } from '../optical/solid-medium';
@@ -212,7 +212,7 @@ export type OpticalHit = {
 	instancePath: string;
 	identity: OpticalIdentity | null;
 	meshRevision: string;
-	/** Always 0 on an analytic surface, which has one face. */
+	/** On an analytic surface, its smooth part (`SurfacePart`); 0 on a sphere. */
 	sourceTriangle: number;
 	groupIndex: number;
 	materialIndex: number;
@@ -250,6 +250,36 @@ export type OpticalHit = {
  */
 export type DielectricPolicy = 'refuse' | 'g4-owned-zero' | 'chord';
 
+/**
+ * WS8 wavelength query for a straight dielectric chord. `monochromatic`
+ * evaluates one wavelength and returns its scalar transmission; `dual-lane`
+ * evaluates the composite Gauss–Legendre nodes over the canonical spectral
+ * domain and reports the lane weights used by the signed spectral D1 solve.
+ */
+export type SpectralChordQuery =
+	| { readonly kind: 'monochromatic'; readonly wavelengthNm: number }
+	| { readonly kind: 'dual-lane' };
+
+export type DielectricSpectralInfo =
+	| {
+			readonly kind: 'monochromatic';
+			readonly wavelengthNm: number;
+			/** Scalar transmittance through the chord at this wavelength. */
+			readonly transmission: number;
+	  }
+	| {
+			readonly kind: 'dual-lane';
+			readonly quadrature: 'composite-gauss-legendre-8x5';
+			readonly nodeCount: number;
+			readonly nodeWavelengthsNm: readonly number[];
+			/** Scalar chord transmittance at each node. */
+			readonly nodeTransmissions: readonly number[];
+			/** Diagonal dual-lane weights b_k(λ) w_k(λ), normalized per lane. */
+			readonly laneWeights: Vec3;
+			/** Uniform mean transmittance over the pinned spectral domain. */
+			readonly scalarTransmission: number;
+	  };
+
 /** Metadata carried by a qualified incident/segment result that crossed a solid. */
 export type DielectricQueryInfo = {
 	readonly policy: Exclude<DielectricPolicy, 'refuse'>;
@@ -262,6 +292,8 @@ export type DielectricQueryInfo = {
 	readonly caster: string | null;
 	/** Exit-face total internal reflection occurred somewhere along the chord. */
 	readonly tir: boolean;
+	/** WS8 wavelength-dependent chord result; present when the query requested `spectral`. */
+	readonly spectral?: DielectricSpectralInfo;
 };
 
 export type Query =
@@ -271,7 +303,14 @@ export type Query =
 			/** WS1c: G4 forward transport skips occurrences whose dielectric solid V1 refused. */
 			ignoreRefusedDielectrics?: boolean;
 	  }
-	| { kind: 'incident'; ray: RayInput; extinction?: Vec3; dielectrics?: DielectricPolicy }
+	| {
+			kind: 'incident';
+			ray: RayInput;
+			extinction?: Vec3;
+			dielectrics?: DielectricPolicy;
+			/** WS8: evaluate the chord at one wavelength or over the dual-lane nodes. */
+			spectral?: SpectralChordQuery;
+	  }
 	| {
 			kind: 'segment';
 			start: Vec3;
@@ -283,6 +322,8 @@ export type Query =
 			/** LF shadow recipes include the back of a one-sided drawable as a blocker. */
 			blockBackfaces?: boolean;
 			dielectrics?: DielectricPolicy;
+			/** WS8: evaluate the chord at one wavelength or over the dual-lane nodes. */
+			spectral?: SpectralChordQuery;
 	  };
 
 export type QueryWork = {

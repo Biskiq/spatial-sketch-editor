@@ -16,6 +16,8 @@ import type {
 	ResponseSpanQuery,
 } from './response-types';
 
+import type { UReceiverTable } from './u-receiver-table';
+
 export const U_RECEIVER_STORE_CONTRACT = 'g4-u-receiver-store/v1' as const;
 export const U_RECEIVER_QUERY_CONTRACT = 'g4-u-receiver-query/v1' as const;
 
@@ -107,7 +109,10 @@ export type UReceiverStoreEntry = {
 export type UReceiverStore = {
 	readonly contract: typeof U_RECEIVER_STORE_CONTRACT;
 	readonly identity: UReceiverStoreIdentity;
+	/** Leaves held as explicit events. */
 	readonly entries: readonly UReceiverStoreEntry[];
+	/** Leaves held as exact sufficient statistics. */
+	readonly table?: UReceiverTable;
 };
 
 export type UReceiverQuery = {

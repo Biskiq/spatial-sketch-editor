@@ -1,0 +1,326 @@
+// The live editor, clock by clock: mounts the exhibition as the qualification harness does and times
+//   first      the first caustic light on the screen with the ordinary light it belongs to
+//   traced     the first traced picture, of whatever light there is
+//   lit        the first traced picture of the finished light
+//   settled    the last pass of that picture
+// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), replace (another source).
+//
+//   ED=<checkout>/apps/editor OUT=<folder> STEPS=cold,preview,stage node live-timeline.mjs <tag>
+//
+// PROFILE=1 samples every worker's stack, so `timeline-blocks.py` can say what each stretch was spent on.
+// REFERENCE=1 traces every pixel 256 times from a pose 10 µm away: the same picture from other random numbers.
+// FRAMES=1 draws something every frame and says how far apart the frames of each step were.
+// LOAD='{"variant":"hall"}' POSE=hall CAMERA=hallLower shows the Grand Hall instead of the gallery.
+// TRACER=cpu has the CPU trace every view.
+// TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json.
+// HEAP=1 reads the JavaScript memory of the page and every worker each second. They share one space of 4 GB.
+// ALLOC=1 samples what each worker keeps past young collections, also when it is dropped later: <worker>-<n>.heapprofile.
+// SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
+import { createRequire } from 'node:module';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { cpus, loadavg } from 'node:os';
+
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC } = process.env;
+const [tag] = process.argv.slice(2);
+if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
+const dir = `${OUT}/${tag}`;
+mkdirSync(dir, { recursive: true });
+const req = createRequire(ed + '/package.json');
+const { createServer } = await import(req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
+const { chromium } = req('playwright');
+const PORT = 9300 + (process.pid % 600);
+const server = await createServer({
+	root: ed,
+	configFile: ed + '/tests/e2e/g4-stage-6b/vite.config.ts',
+	server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+	logLevel: 'error',
+});
+await server.listen();
+const browser = await chromium.launch({
+	args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal', `--remote-debugging-port=${PORT}`],
+});
+const record = { tag, ed, steps: [], events: [], pictures: [], memory: [], log: [], load: [loadavg()], cpu: cpus()[0].model };
+const t0 = performance.now();
+const at = () => +((performance.now() - t0) / 1000).toFixed(2);
+try {
+	const page = await browser.newPage({ viewport: { width: 1920, height: 600 } });
+	page.on('console', (m) => m.type() === 'error' && record.log.push([at(), m.text().slice(0, 1800)]));
+	page.on('crash', () => record.log.push([at(), 'page crashed']));
+	page.on('pageerror', (e) => record.log.push([at(), String(e).slice(0, 500)]));
+
+	const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json();
+	const ws = new WebSocket(webSocketDebuggerUrl);
+	await new Promise((r) => (ws.onopen = r));
+	let serial = 0;
+	const waiting = new Map();
+	const workers = new Map();
+	const send = (method, params = {}, sessionId) =>
+		new Promise((r) => {
+			const id = ++serial;
+			waiting.set(id, r);
+			ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+		});
+	const threads = new Map();
+	const tasks = [];
+	let traced;
+	const AUTO = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true };
+	ws.onmessage = ({ data }) => {
+		const m = JSON.parse(data);
+		if (m.id) {
+			waiting.get(m.id)?.(m.result ?? {});
+			waiting.delete(m.id);
+		} else if (m.method === 'Target.attachedToTarget') {
+			const { sessionId, targetInfo } = m.params;
+			void send('Target.setAutoAttach', AUTO, sessionId);
+			workers.set(sessionId, { name: targetInfo.url.split('/').pop().split('?')[0], from: at() });
+			if (ALLOC && /scene\.worker|tile\.worker/.test(targetInfo.url))
+				void send('HeapProfiler.startSampling', { samplingInterval: 2 ** 18, includeObjectsCollectedByMajorGC: true }, sessionId);
+			if (PROFILE && /scene\.worker|tile\.worker/.test(targetInfo.url)) {
+				void send('Profiler.enable', {}, sessionId);
+				void send('Profiler.setSamplingInterval', { interval: 4000 }, sessionId);
+				void send('Profiler.start', {}, sessionId);
+			}
+		} else if (m.method === 'Tracing.dataCollected') {
+			for (const e of m.params.value)
+				if (e.name === 'thread_name') threads.set(`${e.pid}:${e.tid}`, e.args.name);
+				else if (e.dur >= 1000 && /^(RunTask|MajorGC|MinorGC)$/.test(e.name))
+					tasks.push({ name: e.name, thread: `${e.pid}:${e.tid}`, ts: e.ts, ms: e.dur / 1000 });
+		} else if (m.method === 'Tracing.tracingComplete') traced();
+		else if (m.method === 'Target.detachedFromTarget') workers.delete(m.params.sessionId);
+	};
+
+	await page.goto(server.resolvedUrls.local[0] + 'tests/e2e/g4-stage-6b/mounted.html?backend=webgpu');
+	await page.waitForFunction(() => window.g4Exhibition?.load, null, { timeout: 60000 });
+	const { targetInfos } = await send('Target.getTargets');
+	const target = targetInfos.find((t) => t.type === 'page' && /mounted/.test(t.url));
+	const { sessionId: root } = await send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+	await send('Target.setAutoAttach', AUTO, root);
+	if (TASKS) {
+		const includedCategories = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8', '__metadata'];
+		await send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', excludedCategories: ['*'], includedCategories } });
+	}
+	if (PROFILE) {
+		await send('Profiler.enable', {}, root);
+		await send('Profiler.setSamplingInterval', { interval: 4000 }, root);
+		await send('Profiler.start', {}, root);
+		record.pageFrom = at();
+	}
+
+	const read = (which) =>
+		page.evaluate((k) => {
+			const v = window.__biskiqWorldQualification?.[k]?.snapshot();
+			if (!v) return null;
+			const g = v.g3 ?? {};
+			return {
+				epoch: v.epochKey,
+				d1: v.skylight?.bounce?.fine ?? 0,
+				gen: v.caustic?.generationId?.split('/').pop() ?? null,
+				status: v.caustic?.lastStatus ?? null,
+				reason: v.caustic?.lastReason ?? null,
+				starts: v.caustic?.starts ?? 0,
+				/** How the last update used the light it had kept, and why not when it did not. */
+				kept: [v.caustic?.lastReport?.lifecycle?.relight?.outcome, v.caustic?.lastReport?.lifecycle?.relight?.missReason, ...(v.caustic?.lastReport?.labels ?? []).filter((label) => label.startsWith('relight'))].filter(Boolean).join(' '),
+				running: v.caustic?.running ?? false,
+				shown: g.shown ?? false,
+				spp: g.last?.spp ?? 0,
+				published: g.published ?? 0,
+				finals: g.finals ?? 0,
+				taken: v.optical?.worldsTaken ?? 0,
+				tracer: (g.last?.labels ?? []).filter((label) => label.startsWith('gpu-view')).join(),
+			};
+		}, which);
+	/** What the settled light says of its own accuracy: aims met and missed, and thinly sampled objects. */
+	const accuracy = (which) =>
+		page.evaluate((k) => {
+			const r = window.__biskiqWorldQualification?.[k]?.snapshot()?.caustic?.lastReport;
+			if (!r) return null;
+			return {
+				groups: r.terminal?.groups,
+				casters: r.terminal?.casters?.filter((caster) => caster.sparse),
+				casterCount: r.terminal?.casters?.length,
+				sources: r.allocation?.sources?.map((source) => ({
+					...source,
+					perObjective: undefined,
+					unresolvedFlags: source.unresolvedFlags?.slice(0, 12),
+					planReasons: source.planReasons?.slice(0, 12),
+					flags: source.unresolvedFlags?.length,
+				})),
+				labels: r.labels,
+			};
+		}, which);
+	const pose = (name) =>
+		page.evaluate(
+			([name, shift]) => {
+				const { pose } = (window.g4Exhibition.setNamedPose(name), window.g4Exhibition.info());
+				const [x, y, z] = pose.eye;
+				if (shift) window.g4Exhibition.setPose({ ...pose, eye: [x + shift, y, z] });
+			},
+			[name, REFERENCE ? 1e-5 : 0],
+		);
+	if (TRACER) await page.evaluate((tracer) => (window.__biskiqG3Tracer = tracer), TRACER);
+	if (REFERENCE) await page.evaluate(() => (window.__biskiqG3Passes = [16, 64, 256]));
+	const heap = async (label) => {
+		const mb = (v) => Math.round((v ?? 0) / 2 ** 20);
+		const rows = [];
+		for (const [id, w] of workers) {
+			const h = await Promise.race([send('Runtime.getHeapUsage', {}, id), new Promise((r) => setTimeout(() => r(null), 3000))]);
+			rows.push({ name: w.name, ...(h ? { used: mb(h.usedSize), total: mb(h.totalSize), buffers: mb(h.backingStorageSize) } : { late: true }) });
+		}
+		record.memory.push({ at: at(), label, rows });
+	};
+	if (HEAP) {
+		record.heap = [];
+		const one = async (name, id) => {
+			const h = await Promise.race([send('Runtime.getHeapUsage', {}, id), new Promise((r) => setTimeout(() => r(null), 900))]);
+			return [name, ...(h ? [h.usedSize, h.totalSize, h.backingStorageSize].map((v) => Math.round((v ?? 0) / 2 ** 20)) : [null, null, null])];
+		};
+		setInterval(async () => {
+			const time = at();
+			const rows = await Promise.all([one('page', root), ...[...workers].map(([id, w]) => one(w.name, id))]);
+			record.heap.push([time, ...rows]);
+		}, 1000).unref();
+	}
+	if (FRAMES)
+		await page.evaluate(() => {
+			const canvas = document.body.appendChild(document.createElement('canvas'));
+			canvas.width = canvas.height = 256;
+			canvas.style.cssText = 'position:fixed;right:0;bottom:0;z-index:99';
+			const gl = canvas.getContext('webgl2');
+			const gaps = (window.frameGaps = []);
+			let last = performance.now();
+			const tick = (now) => {
+				gaps.push(now - last);
+				last = now;
+				gl.clearColor((now / 1000) % 1, 0, 0, 1);
+				gl.clear(gl.COLOR_BUFFER_BIT);
+				requestAnimationFrame(tick);
+			};
+			requestAnimationFrame(tick);
+		});
+	const start = { gallery: null };
+	async function step(name) {
+		const which = name.startsWith('preview') ? 'preview' : 'stage';
+		const before = await read(which);
+		const from = at();
+		start.t = from;
+		if (name === 'cold') {
+			await page.evaluate((options) => {
+				window.g4Exhibition.setTurn('stage');
+				window.world = options;
+				return window.g4Exhibition.load({ revisionId: 'g4-stage-6b-1', preview: false, ...options });
+			}, JSON.parse(process.env.LOAD ?? '{}'));
+			await pose(POSE);
+		} else if (name === 'preview' || name === 'stage') await page.evaluate((t) => window.g4Exhibition.setTurn(t), which);
+		else if (name === 'camera') await pose(CAMERA);
+		else if (name === 'cpu' || name === 'gpu')
+			// The same world and view (10 µm away) from the other tracer.
+			await page.evaluate((tracer) => {
+				window.__biskiqG3Tracer = tracer;
+				const { pose } = window.g4Exhibition.info();
+				const [x, y, z] = pose.eye;
+				window.g4Exhibition.setPose({ ...pose, eye: [x + 1e-5, y, z] });
+			}, name);
+		else if (name === 'relight')
+			await page.evaluate((lampGain) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-4', lampGain, preview: false, edit: true }), Number(process.env.LAMP ?? 0.5));
+		else if (name === 'sky')
+			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-7', skyGain: 1.5, preview: false, edit: true }));
+		else if (name === 'hour')
+			await page.evaluate((hour) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-5', localHour: hour, preview: false, edit: true }), Number(process.env.HOUR ?? 11));
+		else if (name === 'replace')
+			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-6', skyGain: 1.5, preview: false }));
+		else throw new Error(`Unknown step ${name}.`);
+		const clocks = { name, from };
+		// A picture of earlier light stays on the screen when an update ends, so a new one must come.
+		let early = before?.published ?? 0;
+		if (name === 'cold' || name === 'preview' || name === 'stage') early = 0;
+		let seen = '';
+		/** When it last had something to wait for. */
+		let idle = at();
+		// A view that was not unmounted still shows its old picture: wait until that has gone.
+		let fresh = name === 'cold' || name === 'preview' || name === 'stage';
+		for (;;) {
+			const s = await read(which);
+			const key = JSON.stringify(s);
+			if (s && key !== seen) {
+				seen = key;
+				record.events.push({ at: at(), step: name, ...s });
+				if (!fresh && (!s.shown || s.epoch !== before?.epoch || s.published !== before?.published)) fresh = true;
+				if (fresh) {
+					const file = `${String(record.pictures.length).padStart(3, '0')}-${name}.png`;
+					const time = at();
+					await page.screenshot({ path: `${dir}/${file}`, clip: { x: which === 'stage' ? 0 : 960, y: 0, width: 960, height: 600 } });
+					record.pictures.push({ file, at: time, step: name, gen: s.gen, shown: s.shown, spp: s.shown ? s.spp : 0 });
+					if (clocks.first === undefined && s.status === 'published' && s.gen) clocks.first = +(time - from).toFixed(2);
+					if (clocks.traced === undefined && s.shown) clocks.traced = +(time - from).toFixed(2);
+					if (s.running) early = s.published;
+					const done = s.status === 'published' && !s.running && s.shown && s.published > early;
+					if (clocks.lit === undefined && done) {
+						clocks.lit = +(time - from).toFixed(2);
+						await heap(`${name}:lit`);
+					}
+					if (done && s.finals > (clocks.finals ??= ['camera', 'cpu', 'gpu', 'relight', 'sky', 'hour', 'replace'].includes(name) ? (before?.finals ?? 0) : 0)) {
+						clocks.settled = +(at() - from).toFixed(2);
+						break;
+					}
+					if (SETTLE === '0' && clocks.lit !== undefined) break;
+				}
+			}
+			const refused = seen && /withheld|failed/.test(seen) && !JSON.parse(seen).running;
+			if (!refused) idle = at();
+			if (at() - from > +LIMIT || at() - idle > 8) {
+				if (refused) clocks.refused = JSON.parse(seen).reason;
+				clocks.limit = true;
+				break;
+			}
+			await page.waitForTimeout(150);
+		}
+		delete clocks.finals;
+		if (FRAMES) {
+			const gaps = (await page.evaluate(() => window.frameGaps.splice(0))).sort((a, b) => a - b);
+			const at = (share) => +gaps[Math.min(gaps.length - 1, Math.floor(share * gaps.length))].toFixed(1);
+			clocks.frames = { count: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), most: at(1) };
+		}
+		clocks.accuracy = await accuracy(which);
+		record.steps.push(clocks);
+		console.log(JSON.stringify({ ...clocks, accuracy: undefined }));
+	}
+	for (const name of STEPS.split(',')) await step(name);
+	await heap('end');
+	if (TASKS) {
+		const done = new Promise((resolve) => (traced = resolve));
+		await send('Tracing.end');
+		await done;
+		const long = tasks
+			.filter((t) => t.name === 'RunTask' && t.ms >= 16)
+			.map((t) => {
+				const inside = tasks.filter((g) => g.name !== 'RunTask' && g.thread === t.thread && g.ts >= t.ts && g.ts < t.ts + 1000 * t.ms);
+				return { ...t, thread: threads.get(t.thread) ?? t.thread, id: t.thread, gc: inside.reduce((sum, g) => sum + g.ms, 0) };
+			});
+		writeFileSync(`${dir}/tasks.json`, JSON.stringify(long));
+		console.log('tasks over 32 ms', JSON.stringify(Object.entries(Object.groupBy(long.filter((t) => t.ms > 32), (t) => t.thread)).map(([k, v]) => [k, v.length, Math.round(Math.max(...v.map((t) => t.ms)))])));
+	}
+	if (ALLOC) {
+		let n = 0;
+		for (const [id, w] of workers) {
+			if (!/scene\.worker|tile\.worker/.test(w.name)) continue;
+			const { profile } = await send('HeapProfiler.stopSampling', {}, id);
+			if (profile) writeFileSync(`${dir}/${w.name.split('.')[0]}-${n++}.heapprofile`, JSON.stringify(profile));
+		}
+	}
+	if (PROFILE) {
+		let n = 0;
+		const { profile } = await send('Profiler.stop', {}, root);
+		if (profile) writeFileSync(`${dir}/page.cpuprofile`, JSON.stringify({ ...profile, attached: record.pageFrom }));
+		for (const [id, w] of workers) {
+			if (!/scene\.worker|tile\.worker/.test(w.name)) continue;
+			const { profile } = await send('Profiler.stop', {}, id);
+			if (profile) writeFileSync(`${dir}/${w.name.split('.')[0]}-${n++}.cpuprofile`, JSON.stringify({ ...profile, attached: w.from }));
+		}
+	}
+} finally {
+	record.load.push(loadavg());
+	writeFileSync(`${dir}/timeline.json`, JSON.stringify(record, null, 1));
+	if (record.log.length) console.log('errors', JSON.stringify(record.log.slice(0, 5)));
+	await browser.close();
+	await server.close();
+}

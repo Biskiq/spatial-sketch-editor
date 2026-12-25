@@ -9,6 +9,7 @@
  * integrated flux (`Σ area · density`). Every boundary is checked so a field is
  * never double-divided by `roots`.
  */
+import { sourceValueReader } from './packed-field';
 import { basisLayoutKey, type BasisLayout } from './basis-layout';
 import { polygonContainsPointHalfOpen, type Point2 } from './chart-geometry';
 import { compareCodeUnits, freezeContract, type ValidationIssue } from './contract';
@@ -170,7 +171,10 @@ export function* verifyRawReceiverFieldScalingSteps(
 	const dimension = field.dimension;
 	if (!Number.isInteger(dimension) || dimension <= 0)
 		issues.push(`invalid-dimension:${String(dimension)}`);
-	for (const [cellId, cell] of Object.entries(field.cells)) {
+	const cellIds = Object.keys(field.cells);
+	yield;
+	for (const cellId of cellIds) {
+		const cell = field.cells[cellId]!;
 		checkedCells += 1;
 		if (checkedCells % SCALING_STEP_CELLS === 0) yield;
 		if (!(cell.coveredAreaM2 > 0) || !Number.isFinite(cell.coveredAreaM2))
@@ -228,6 +232,13 @@ export function* verifyRawReceiverFieldScalingSteps(
 	});
 }
 
+export type ScalingCheckOptions = {
+	readonly relativeTolerance?: number;
+	readonly absoluteTolerance?: number;
+	/** Light the receivers gathered on a cell of `field`; the raw field holds only photons. */
+	readonly gatheredDensity?: (sourceId: string, row: number, channel: number) => number;
+};
+
 /**
  * Verify the reconstructed-field scaling invariant:
  * `totalFluxBase = Σ area · raw densityBase` (per-root mean, not scaled by N),
@@ -237,7 +248,7 @@ export function* verifyRawReceiverFieldScalingSteps(
 export function verifyReconstructedFieldScaling(
 	rawField: RawReceiverField,
 	field: ReconstructedReceiverField,
-	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
+	options: ScalingCheckOptions = {},
 ): ScalingCheck {
 	return drainSteps(verifyReconstructedFieldScalingSteps(rawField, field, options));
 }
@@ -246,7 +257,7 @@ export function verifyReconstructedFieldScaling(
 export function* verifyReconstructedFieldScalingSteps(
 	rawField: RawReceiverField,
 	field: ReconstructedReceiverField,
-	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
+	options: ScalingCheckOptions = {},
 ): Generator<void, ScalingCheck, void> {
 	const relTol = options.relativeTolerance ?? 1e-8;
 	const absTol = options.absoluteTolerance ?? 1e-10;
@@ -268,28 +279,31 @@ export function* verifyReconstructedFieldScalingSteps(
 		const rawMean = zeroVector(dimension);
 		const rawCumulative = zeroVector(dimension);
 		const reconstructedMean = zeroVector(dimension);
-		for (const cellId of field.cellIds) {
-			const cell = field.cells[cellId];
+		const valueAt = sourceValueReader(field, sourceId);
+		for (let row = 0; row < field.cellIds.length; row++) {
+			const cellId = field.cellIds[row]!;
 			const rawCell = rawField.cells[cellId];
-			if (!cell || !rawCell) {
+			if (!rawCell) {
 				issues.push(`missing-cell:${cellId}`);
 				continue;
 			}
 			checkedCells += 1;
 			if (checkedCells % SCALING_STEP_CELLS === 0) yield;
 			const rawEntry = rawCell.perSource[sourceId];
-			const reconstructedEntry = cell.perSource[sourceId];
-			if (!rawEntry || !reconstructedEntry) {
+			if (!rawEntry || valueAt(row, 0) === undefined) {
 				issues.push(`missing-cell-source:${cellId}:${sourceId}`);
 				continue;
 			}
 			for (let channel = 0; channel < dimension; channel++) {
 				checkedChannels += 1;
-				rawMean[channel] = rawMean[channel]! + cell.coveredAreaM2 * rawEntry.densityBase[channel]!;
-				rawCumulative[channel] = rawCumulative[channel]! + rawEntry.fluxBase[channel]!;
+				const gathered =
+					rawCell.coveredAreaM2 * (options.gatheredDensity?.(sourceId, row, channel) ?? 0);
+				rawMean[channel] =
+					rawMean[channel]! + rawCell.coveredAreaM2 * rawEntry.densityBase[channel]! + gathered;
+				rawCumulative[channel] =
+					rawCumulative[channel]! + rawEntry.fluxBase[channel]! + rawSource.roots * gathered;
 				reconstructedMean[channel] =
-					reconstructedMean[channel]! +
-					cell.coveredAreaM2 * reconstructedEntry.valuesBase[channel]!;
+					reconstructedMean[channel]! + rawCell.coveredAreaM2 * valueAt(row, channel)!;
 			}
 		}
 		for (let channel = 0; channel < dimension; channel++) {

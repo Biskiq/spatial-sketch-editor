@@ -13,10 +13,14 @@
  * refusal results, and never create global mutable state.
  */
 import { drainSteps } from '../optics/cooperative';
+import { createChartBoxIndex } from './chart-box-index';
 import {
+	polygonBox,
+	intersectPolygonsArea,
 	clipPolygonToRect,
 	polygonArea,
 	triangulatePolygon,
+	type ChartBox,
 	type ChartRect2,
 	type Point2,
 	type Polygon2,
@@ -2171,16 +2175,15 @@ export type RestrictionOverlapResult =
 	  };
 
 function intersectConvexPolygons(
-	a: readonly Triangle2[],
+	a: readonly Polygon2[],
 	clipTriangles: readonly Triangle2[],
 ): Polygon2[] {
 	const out: Polygon2[] = [];
 	for (const ta of a) {
-		const polyA: Polygon2 = [ta[0], ta[1], ta[2]];
 		for (const tb of clipTriangles) {
 			const polyB: Polygon2 = [tb[0], tb[1], tb[2]];
-			// Both are convex ccw triangles; clip via chart-geometry convex clip.
-			const clipped = clipConvex(polyA, polyB);
+			// Both are convex; clip via chart-geometry convex clip.
+			const clipped = clipConvex(ta, polyB);
 			if (clipped.length >= 3 && polygonArea(clipped) > 1e-16) out.push(clipped);
 		}
 	}
@@ -2244,41 +2247,49 @@ function clipPolygonByRectLike(subject: Polygon2, clip: Polygon2): Point2[] {
 	return output.length >= 3 ? output : [];
 }
 
-type ChartBox = {
-	readonly uMin: number;
-	readonly uMax: number;
-	readonly vMin: number;
-	readonly vMax: number;
-};
-
 /** Clearance beyond the clipper's edge tolerance at which a pair cannot overlap. */
 const OVERLAP_BOX_SLACK = 1e-9;
 
-function chartBox(points: Iterable<Point2>): ChartBox {
-	let uMin = Number.POSITIVE_INFINITY;
-	let uMax = Number.NEGATIVE_INFINITY;
-	let vMin = Number.POSITIVE_INFINITY;
-	let vMax = Number.NEGATIVE_INFINITY;
-	for (const [u, v] of points) {
-		uMin = Math.min(uMin, u);
-		uMax = Math.max(uMax, u);
-		vMin = Math.min(vMin, v);
-		vMax = Math.max(vMax, v);
-	}
-	return { uMin, uMax, vMin, vMax };
+function trianglesBox(triangles: readonly Polygon2[]): ChartBox {
+	let minU = Number.POSITIVE_INFINITY;
+	let maxU = Number.NEGATIVE_INFINITY;
+	let minV = Number.POSITIVE_INFINITY;
+	let maxV = Number.NEGATIVE_INFINITY;
+	for (const triangle of triangles)
+		for (const [u, v] of triangle) {
+			minU = Math.min(minU, u);
+			maxU = Math.max(maxU, u);
+			minV = Math.min(minV, v);
+			maxV = Math.max(maxV, v);
+		}
+	return { minU, maxU, minV, maxV };
 }
 
 /**
  * Build sparse CSR overlaps using the same clipped intersection stream as the
  * tree, and verify both area margins before any RHS is formed.
  */
+export type RestrictionFragment = {
+	readonly fragmentId: string;
+	readonly isLeaf: boolean;
+	/** Disjoint convex pieces. */
+	readonly triangles: readonly Polygon2[];
+	readonly areaM2: number;
+	readonly uncertainAreaM2: number;
+};
+
 export type RestrictionOverlapInput = {
-	readonly forest: SupportForest;
+	readonly forest: {
+		readonly context: Pick<SupportForestContext, 'frame'>;
+		readonly fragments: readonly RestrictionFragment[];
+	};
 	readonly patches: readonly SupportPatchInput[];
 	readonly excludedFragmentIds?: readonly string[];
 	readonly excludedPatchIds?: readonly string[];
 	readonly areaTolerance?: number;
 	readonly allowUncoveredPatches?: boolean;
+	/** Leave `entries` empty: the sparse areas answer everything about a per-cell response. */
+	readonly areasOnly?: boolean;
 };
 
 export function buildRestrictionOverlap(input: RestrictionOverlapInput): RestrictionOverlapResult {
@@ -2342,66 +2353,61 @@ export function* restrictionOverlapSteps(
 			issues: Object.freeze(issues),
 		};
 	}
-	const entries: RestrictionOverlapEntry[] = [];
-	const columnAreaByFragment = new Map<string, number>();
-	const rowAreaByPatch = new Map<string, number>();
-	const patchUncertaintyM2 = new Map<string, number>();
-	for (const patch of includedPatches) {
-		rowAreaByPatch.set(patch.patchId, 0);
-		patchUncertaintyM2.set(patch.patchId, 0);
-	}
-	for (const fragment of includedFragments) {
-		columnAreaByFragment.set(fragment.fragmentId, 0);
-	}
+	yield;
 	const clips = includedPatches.map((patch) => ({
 		patch,
-		box: chartBox(patch.polygon),
 		triangles: triangulateSupportPolygon(patch.polygon),
 	}));
 	yield;
-	for (const fragment of includedFragments) {
+	const clipIndex = createChartBoxIndex(includedPatches.map((patch) => polygonBox(patch.polygon)));
+	yield;
+	const columnAreas = new Float64Array(includedFragments.length);
+	const rowAreas = new Float64Array(includedPatches.length);
+	const rowUncertainty = new Float64Array(includedPatches.length);
+	// One row per patch. Fragments arrive in id order, so every row stays sorted.
+	const rows = includedPatches.map(() => ({
+		fragments: [] as number[],
+		areasM2: [] as number[],
+		polygons: [] as Polygon2[][],
+	}));
+	for (let f = 0; f < includedFragments.length; f++) {
 		yield;
-		const box = chartBox(fragment.triangles.flat());
-		for (const { patch, box: patchBox, triangles } of clips) {
-			if (
-				patchBox.uMin > box.uMax + OVERLAP_BOX_SLACK ||
-				patchBox.uMax < box.uMin - OVERLAP_BOX_SLACK ||
-				patchBox.vMin > box.vMax + OVERLAP_BOX_SLACK ||
-				patchBox.vMax < box.vMin - OVERLAP_BOX_SLACK
-			)
-				continue;
-			const polygons = intersectConvexPolygons(fragment.triangles, triangles);
-			if (polygons.length === 0) continue;
-			const areaChart = polygons.reduce((sum, polygon) => sum + polygonArea(polygon), 0);
+		const fragment = includedFragments[f]!;
+		for (const p of clipIndex.query(trianglesBox(fragment.triangles), OVERLAP_BOX_SLACK)) {
+			const { triangles } = clips[p]!;
+			let areaChart = 0;
+			let polygons: Polygon2[] = [];
+			if (input.areasOnly) {
+				for (const own of fragment.triangles)
+					for (const other of triangles) {
+						const area = intersectPolygonsArea(own, other);
+						if (area > 1e-16) areaChart += area;
+					}
+			} else {
+				polygons = intersectConvexPolygons(fragment.triangles, triangles);
+				areaChart = polygons.reduce((sum, polygon) => sum + polygonArea(polygon), 0);
+			}
 			const areaM2 = areaChart * frame.worldAreaJacobian;
 			if (!(areaM2 > 0)) continue;
-			entries.push(
-				freezeContract({
-					fragmentId: fragment.fragmentId,
-					patchId: patch.patchId,
-					areaM2,
-					polygons,
-				}),
-			);
-			columnAreaByFragment.set(
-				fragment.fragmentId,
-				(columnAreaByFragment.get(fragment.fragmentId) ?? 0) + areaM2,
-			);
-			rowAreaByPatch.set(patch.patchId, (rowAreaByPatch.get(patch.patchId) ?? 0) + areaM2);
+			const row = rows[p]!;
+			row.fragments.push(f);
+			row.areasM2.push(areaM2);
+			if (!input.areasOnly) row.polygons.push(polygons);
+			columnAreas[f]! += areaM2;
+			rowAreas[p]! += areaM2;
 			if (fragment.uncertainAreaM2 > 0 && fragment.areaM2 > 0)
-				patchUncertaintyM2.set(
-					patch.patchId,
-					(patchUncertaintyM2.get(patch.patchId) ?? 0) +
-						0.5 * fragment.uncertainAreaM2 * Math.min(1, areaM2 / fragment.areaM2),
-				);
+				rowUncertainty[p]! +=
+					0.5 * fragment.uncertainAreaM2 * Math.min(1, areaM2 / fragment.areaM2);
 		}
 	}
+	yield;
 	const tolerance = input.areaTolerance ?? 1e-9;
 	const patchErrors: Record<string, number> = {};
 	const fragmentErrors: Record<string, number> = {};
 	let marginsOk = true;
-	for (const fragment of includedFragments) {
-		const total = columnAreaByFragment.get(fragment.fragmentId) ?? 0;
+	for (let f = 0; f < includedFragments.length; f++) {
+		const fragment = includedFragments[f]!;
+		const total = columnAreas[f]!;
 		const expected = fragment.areaM2;
 		const tol = tolerance * Math.max(1, expected) + 0.5 * fragment.uncertainAreaM2 + 1e-15;
 		const error = Math.abs(total - expected);
@@ -2415,11 +2421,11 @@ export function* restrictionOverlapSteps(
 			});
 		}
 	}
-	for (const patch of includedPatches) {
-		const total = rowAreaByPatch.get(patch.patchId) ?? 0;
+	for (let p = 0; p < includedPatches.length; p++) {
+		const patch = includedPatches[p]!;
+		const total = rowAreas[p]!;
 		const expected = patchAreas.get(patch.patchId)!;
-		const tol =
-			tolerance * Math.max(1, expected) + (patchUncertaintyM2.get(patch.patchId) ?? 0) + 1e-15;
+		const tol = tolerance * Math.max(1, expected) + rowUncertainty[p]! + 1e-15;
 		const error = Math.abs(total - expected);
 		patchErrors[patch.patchId] = error;
 		const uncoveredAllowed = input.allowUncoveredPatches === true && total <= expected;
@@ -2441,44 +2447,42 @@ export function* restrictionOverlapSteps(
 		};
 	}
 	yield;
-	entries.sort(
-		(a, b) =>
-			compareCodeUnits(a.patchId, b.patchId) || compareCodeUnits(a.fragmentId, b.fragmentId),
-	);
-	yield;
+	const entries: RestrictionOverlapEntry[] = [];
 	const rowOffsets: number[] = [0];
 	const columnIndices: number[] = [];
 	const areasM2: number[] = [];
-	const fragmentIndex = new Map(
-		includedFragments.map((fragment, index) => [fragment.fragmentId, index]),
-	);
-	const grouped = new Map<string, RestrictionOverlapEntry[]>();
-	for (const entry of entries) {
-		const list = grouped.get(entry.patchId) ?? [];
-		list.push(entry);
-		grouped.set(entry.patchId, list);
-	}
-	for (const patch of includedPatches) {
-		const list = grouped.get(patch.patchId) ?? [];
-		const sorted = [...list].sort((a, b) => compareCodeUnits(a.fragmentId, b.fragmentId));
-		for (const entry of sorted) {
-			columnIndices.push(fragmentIndex.get(entry.fragmentId)!);
-			areasM2.push(entry.areaM2);
+	for (let p = 0; p < rows.length; p++) {
+		const row = rows[p]!;
+		for (let k = 0; k < row.fragments.length; k++) {
+			columnIndices.push(row.fragments[k]!);
+			areasM2.push(row.areasM2[k]!);
+			if (!input.areasOnly)
+				entries.push(
+					freezeContract({
+						fragmentId: includedFragments[row.fragments[k]!]!.fragmentId,
+						patchId: includedPatches[p]!.patchId,
+						areaM2: row.areasM2[k]!,
+						polygons: row.polygons[k]!,
+					}),
+				);
 		}
 		rowOffsets.push(columnIndices.length);
 		yield;
 	}
-	return freezeContract({
-		ok: true,
-		entries,
-		csr: {
-			patchIds: includedPatches.map((patch) => patch.patchId),
-			fragmentIds: includedFragments.map((fragment) => fragment.fragmentId),
-			rowOffsets,
-			columnIndices,
-			areasM2,
-		},
-		margins: { patchErrors, fragmentErrors },
+	return Object.freeze({
+		ok: true as const,
+		entries: Object.freeze(entries),
+		csr: Object.freeze({
+			patchIds: Object.freeze(includedPatches.map((patch) => patch.patchId)),
+			fragmentIds: Object.freeze(includedFragments.map((fragment) => fragment.fragmentId)),
+			rowOffsets: Object.freeze(rowOffsets),
+			columnIndices: Object.freeze(columnIndices),
+			areasM2: Object.freeze(areasM2),
+		}),
+		margins: Object.freeze({
+			patchErrors: Object.freeze(patchErrors),
+			fragmentErrors: Object.freeze(fragmentErrors),
+		}),
 	});
 }
 
@@ -2531,6 +2535,8 @@ export type RestrictionRhsInput = {
 	readonly patches: readonly SupportPatchInput[];
 	readonly overlap: Extract<RestrictionOverlapResult, { ok: true }>;
 	readonly sourceIncident: Readonly<Record<string, number>>;
+	/** The channel is a signed spectral lane, so negative incident light is valid. */
+	readonly signedIncident?: boolean;
 	readonly response: (patchId: string, pointChart: Point2, fragmentId?: string) => number;
 };
 
@@ -2614,7 +2620,7 @@ export function* restrictionRhsSteps(
 		if (
 			!Number.isFinite(incidentChannel) ||
 			!Number.isFinite(exitanceChannel) ||
-			exitanceChannel < 0 ||
+			(!input.signedIncident && exitanceChannel < 0) ||
 			(incidentChannel < 0 && input.sourceIncident[entries[0]?.fragmentId ?? ''] === undefined)
 		) {
 			return {

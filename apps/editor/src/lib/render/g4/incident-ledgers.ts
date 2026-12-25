@@ -9,6 +9,7 @@ import {
 } from './contract';
 import { isRegisteredClosedRoot, type ClosedRootRecord } from './incident-history';
 import { payloadPowerUnit } from './incident-quantity';
+import { spectralBundlePower } from './wavelength-lanes';
 
 /** Sensor ledger: sum of all incident arrival powers (consecutive sensors may exceed launch). */
 export function computeSensorLedgerPower(root: ClosedRootRecord): ValidationResult<number> {
@@ -48,6 +49,8 @@ export function computeSensorLedgerPower(root: ClosedRootRecord): ValidationResu
 					],
 				};
 			total += deposit.payload.power.value;
+		} else if (deposit.payload.kind === 'spectral-bundle') {
+			total += spectralBundlePower(deposit.payload);
 		} else {
 			for (const lane of deposit.payload.lanes) total += lane.extensiveWeight;
 		}

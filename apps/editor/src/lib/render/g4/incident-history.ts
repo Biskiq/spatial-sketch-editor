@@ -10,19 +10,18 @@
 import type { Vec3 } from '../atmosphere/types';
 import {
 	G4_IDENTITY_VERSION,
-	encodeCanonicalElement,
-	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
 	freezeContract,
-	joinCanonicalTuple,
 	sealContract,
 	isFrozenContract,
 	issue,
 	isNonEmptyString,
 	isNonNegativeInteger,
+	isOwnedPlainObject,
 	isPlainObject,
 	isUnitVec3,
 	type G4IdentityVersion,
+	type PlainObjectTest,
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
@@ -42,7 +41,7 @@ import {
 import {
 	validatePayloadAgainstPlan,
 	validateSinkPayload,
-	type RgbControlPayload,
+	type IncidentPayload,
 	type SinkPayload,
 	type SpectralContributionPayload,
 } from './incident-quantity';
@@ -57,6 +56,7 @@ import {
 } from './sampling-plan';
 import { createRecentWeakMap } from './recent-weak-map';
 import type { QualifiedUnitConversion } from './units';
+import { ValueHasher } from './value-hasher';
 
 export type { DescendantOutcome, DescendantStatus, HistoryNode, MediumStackEntry };
 
@@ -99,7 +99,7 @@ export type BoundIncidentDeposit = {
 	readonly support: ResolvedSupport;
 	readonly address: SurfaceAddress;
 	readonly incomingDirection: Vec3;
-	readonly payload: RgbControlPayload | SpectralContributionPayload;
+	readonly payload: IncidentPayload;
 };
 
 export type ClosedRootRecord = {
@@ -118,79 +118,73 @@ export type ClosedRootRecord = {
 	readonly canonicalDigest: string;
 };
 
-type DigestState = readonly [number, number, number, number];
-const DIGEST_SEED: DigestState = [0x811c9dc5, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
+const ROOT_DIGEST_VERSION = 'g4-closed-root-digest/v3';
 
-function feedDigest(state: DigestState, canonical: string): DigestState {
-	let [a, b, c, d] = state;
-	for (let i = 0; i < canonical.length; i++) {
-		const code = canonical.charCodeAt(i);
-		a = Math.imul(a ^ code, 0x01000193);
-		b = Math.imul(b ^ code, 0x85ebca6b);
-		c = Math.imul(c ^ code, 0xc2b2ae35) ^ (a >>> 13);
-		d = Math.imul(d ^ code, 0x27d4eb2f) ^ (b >>> 15);
-	}
-	return [a, b, c, d];
-}
-
-/** Digest states after the plan-constant prefix; one or two proposals per live plan. */
-const DIGEST_PREFIX_STATES: {
+/** Fingerprint states after the plan-constant head; one or two proposals per live plan. */
+const DIGEST_HEADS: {
 	readonly planKey: string;
 	readonly proposalId: string;
-	readonly state: DigestState;
+	readonly state: ValueHasher;
 }[] = [];
-const DIGEST_PREFIX_LIMIT = 16;
+const DIGEST_HEAD_LIMIT = 16;
 
-const digestPrefixText = (planKey: string, proposalId: string): string =>
-	`["arr",[${encodeCanonicalStringElement('g4-closed-root-digest/v2')},${encodeCanonicalStringElement(planKey)},${encodeCanonicalStringElement(proposalId)}`;
+const knownDigestHead = (planKey: string, proposalId: string): ValueHasher | undefined =>
+	DIGEST_HEADS.find((known) => known.planKey === planKey && known.proposalId === proposalId)?.state;
 
-const digestPrefixState = (planKey: string, proposalId: string): DigestState | undefined =>
-	DIGEST_PREFIX_STATES.find((known) => known.planKey === planKey && known.proposalId === proposalId)
-		?.state;
-
-function keepDigestPrefix(planKey: string, proposalId: string, state: DigestState): DigestState {
-	if (DIGEST_PREFIX_STATES.length >= DIGEST_PREFIX_LIMIT) DIGEST_PREFIX_STATES.shift();
-	DIGEST_PREFIX_STATES.push({ planKey, proposalId, state });
-	return state;
-}
-
-/** Digest a plan's constant prefix in small steps, before its first root needs it. */
+/**
+ * Digest a plan's constant head in small steps, before its first root needs it. The plan key
+ * and proposal embed whole scene recipes (tens of KiB), so their state is computed once.
+ */
 export function* primeClosedRootDigestSteps(
 	planKey: string,
 	proposalId: string,
-): Generator<void, void, void> {
-	if (digestPrefixState(planKey, proposalId)) return;
-	const text = digestPrefixText(planKey, proposalId);
-	let state = DIGEST_SEED;
-	for (let at = 0; at < text.length; at += PLAN_KEY_STEP) {
-		yield;
-		state = feedDigest(state, text.slice(at, at + PLAN_KEY_STEP));
-	}
-	keepDigestPrefix(planKey, proposalId, state);
-}
-
-/**
- * Compact 128-bit digest of the canonical root tuple; retained per committed
- * root. The plan key and proposal embed whole scene recipes (tens of KiB), so
- * they lead the tuple and their digest state is computed once per plan.
- */
-function compactRootTupleDigest(
-	planKey: string,
-	proposalId: string,
-	rootElements: readonly string[],
-): string {
+): Generator<void, ValueHasher, void> {
 	// Compared by value, not joined into a lookup key: every root of a plan passes
 	// the same strings, so the comparison is one pointer check.
-	const state =
-		digestPrefixState(planKey, proposalId) ??
-		keepDigestPrefix(
-			planKey,
-			proposalId,
-			feedDigest(DIGEST_SEED, digestPrefixText(planKey, proposalId)),
-		);
-	return `g4-closed-root-digest/v2:${feedDigest(state, `,${rootElements.join(',')}]]`)
-		.map((value) => (value >>> 0).toString(16).padStart(8, '0'))
-		.join('')}`;
+	const known = knownDigestHead(planKey, proposalId);
+	if (known) return known;
+	const state = new ValueHasher();
+	state.text(ROOT_DIGEST_VERSION);
+	for (const text of [planKey, proposalId]) {
+		state.beginText(text.length);
+		for (let at = 0; at < text.length; at += PLAN_KEY_STEP) {
+			yield;
+			state.textPart(text.slice(at, at + PLAN_KEY_STEP));
+		}
+	}
+	if (DIGEST_HEADS.length >= DIGEST_HEAD_LIMIT) DIGEST_HEADS.shift();
+	DIGEST_HEADS.push({ planKey, proposalId, state });
+	return state;
+}
+
+/** 128-bit digest of everything a closed root delivers; the only per-root replay identity. */
+function closedRootDigest(
+	planKey: string,
+	proposalId: string,
+	launchKey: string,
+	deposits: readonly BoundIncidentDeposit[],
+	sinks: readonly RootSinkEvent[],
+): string {
+	const steps = primeClosedRootDigestSteps(planKey, proposalId);
+	let head = steps.next();
+	while (!head.done) head = steps.next();
+	const state = head.value.fork();
+	state.text(launchKey);
+	state.beginList(sinks.length);
+	for (const sink of sinks) {
+		state.text(sink.eventId);
+		state.text(sink.historyId);
+		state.value(sink.payload);
+	}
+	// Each deposit names its sink event, whose payload is already in.
+	state.beginList(deposits.length);
+	for (const deposit of deposits) {
+		state.text(deposit.eventId);
+		state.text(deposit.leafId);
+		state.text(deposit.domainKey);
+		state.value(deposit.incomingDirection);
+	}
+	return `v3:${state.digest()}`;
 }
 
 /**
@@ -274,6 +268,7 @@ function bindSinkEvents(
 	allowBoundedTruncation: boolean,
 	unitConversion: QualifiedUnitConversion | undefined,
 	issues: ValidationIssue[],
+	isPlain: PlainObjectTest,
 ): {
 	readonly deposits: BoundIncidentDeposit[];
 	readonly sinksByHistory: Map<string, RootSinkEvent[]>;
@@ -292,7 +287,7 @@ function bindSinkEvents(
 	const seenRootLanes = new Set<string>();
 	rawSinks.forEach((rawSink, index) => {
 		const base = `$.sink[${index}]`;
-		if (!isPlainObject(rawSink)) {
+		if (!isPlain(rawSink)) {
 			issues.push(issue(base, 'invalid-sink-event', 'Sink event must be a plain object.'));
 			return;
 		}
@@ -316,7 +311,7 @@ function bindSinkEvents(
 					'Sink historyId must reference a descendant.',
 				),
 			);
-		validateSinkPayload(rawSink.payload, `${base}.payload`, issues);
+		validateSinkPayload(rawSink.payload, `${base}.payload`, issues, isPlain);
 		if (issues.length > start) return;
 		const sink = rawSink as unknown as RootSinkEvent;
 		const list = sinksByHistory.get(sink.historyId) ?? [];
@@ -544,6 +539,8 @@ function validateClosedRootHistory(
 	options: AdmissionOptions,
 ): ValidationResult<ClosedRootRecord> {
 	const issues: ValidationIssue[] = [];
+	const owned = isFrozenContract(raw);
+	const isPlain = owned ? isOwnedPlainObject : isPlainObject;
 	const spec = getRegisteredPlanSpec(plan);
 	if (!spec)
 		return {
@@ -555,7 +552,7 @@ function validateClosedRootHistory(
 			ok: false,
 			issues: [issue('$.domain', 'unregistered-domain', 'Accepted domain is not registered.')],
 		};
-	if (!isPlainObject(raw))
+	if (!isPlain(raw))
 		return {
 			ok: false,
 			issues: [issue('$', 'missing-root-history', 'A root history object is required.')],
@@ -645,6 +642,7 @@ function validateClosedRootHistory(
 		raw.descendants,
 		'$.descendants',
 		issues,
+		isPlain,
 	);
 	if (nodes.some((n) => n.status === 'cancelled'))
 		issues.push(
@@ -683,6 +681,7 @@ function validateClosedRootHistory(
 		Boolean(options.allowBoundedTruncation),
 		options.unitConversion,
 		issues,
+		isPlain,
 	);
 	reconcileNodeSinks(nodes, bound.sinksByHistory, issues);
 	if (issues.length || !resolvedDraw) return { ok: false, issues };
@@ -691,33 +690,15 @@ function validateClosedRootHistory(
 	const isAllMiss =
 		rawSinks.length > 0 &&
 		rawSinks.every((sink) => sink.payload.kind === 'no-deposit' && sink.payload.outcome === 'miss');
-	// Canonical tuple is hashed to a compact 128-bit digest: intervals retain one
-	// digest per committed root, so storing the full tuple would grow retained
-	// memory with every root's complete event payload (~16-100 KiB per root).
-	const element = encodeCanonicalElement;
-	const payloads = new Map(rawSinks.map((sink) => [sink.payload, element(sink.payload)]));
-	const canonicalDigest = compactRootTupleDigest(plan.planKey, raw.proposalId as string, [
-		element(resolvedDraw.launchKey),
-		joinCanonicalTuple(
-			bound.deposits.map((d) =>
-				joinCanonicalTuple([
-					element(d.eventId),
-					element(d.historyId),
-					element(d.leafId),
-					encodeCanonicalStringElement(d.domainKey),
-					element(d.incomingDirection),
-					payloads.get(d.payload)!,
-				]),
-			),
-		),
-		joinCanonicalTuple(
-			rawSinks.map((s) =>
-				joinCanonicalTuple([element(s.eventId), element(s.historyId), payloads.get(s.payload)!]),
-			),
-		),
-	]);
+	const canonicalDigest = closedRootDigest(
+		plan.planKey,
+		raw.proposalId as string,
+		resolvedDraw.launchKey,
+		bound.deposits,
+		rawSinks,
+	);
 	// A frozen history already owns every part of its record.
-	const own = isFrozenContract(raw) ? sealContract : freezeContract;
+	const own = owned ? sealContract : freezeContract;
 	const record = own<ClosedRootRecord>({
 		contract: 'g4-closed-root/v1',
 		launchKey: resolvedDraw.launchKey,

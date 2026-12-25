@@ -1,0 +1,503 @@
+/**
+ * G4 Stage 6b WS8 · the workers that help the optical scene worker: they gather light on receivers,
+ * trace photons ahead of it, and trace view tiles with it.
+ *
+ * Each needs its own copy of the world, since workers here share no memory. A copy is charged to
+ * the optical capacity before it is made and is the first thing to go when anything else needs the
+ * room; without room there are fewer helpers, or none, and the work only takes longer.
+ */
+import type { DiffuseClosure } from '../diffuse/engine-types';
+import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
+import type { PatchHelper, PatchPaths, PatchReadings, SolvedCaustic } from '../g4/caustic-closure';
+import type { ForwardBlock } from '../g4/forward-blocks';
+import type { GatherBlock } from '../g4/gather-block';
+import type { CausticTraceRuntime } from '../g4/publication';
+import { KEPT_OPERATORS } from '../g4/shared-lanes';
+import type { SolveHelp } from '../g4/solve-help';
+import { traceShareParts } from '../g4/trace-share';
+import type {
+	AllocateCausticProductionPlanResult,
+	CausticDesignSetup,
+} from '../g4/ws6-caustic-continuation';
+import type { Ws6LaneReconstructionResult, Ws6LaneShape } from '../g4/ws6-reconstruction';
+import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
+import type { OpticalScene } from '../optics/scene';
+import { yieldCooperative } from '../optics/yield';
+import type { OwnershipBlock } from './ownership';
+import type { TileBlock } from './tile-block';
+import type { TileHelper } from './tile-schedule';
+import type { SharedTile, SharedView, TileMessage, TileReply, TileSkill } from './tile-worker';
+
+export type TileWorkerLike = {
+	postMessage(message: TileMessage): void;
+	terminate(): void;
+	onmessage: ((event: { data: TileReply }) => void) | null;
+	onerror: ((event: unknown) => void) | null;
+};
+
+/** The other fast cores of the floor machine, less one for the page and one for this worker. */
+const HELPERS = 2;
+/** Blocks sent ahead to each, so that it never waits for the next. */
+const AHEAD = 2;
+const SOLVE_AHEAD = 4;
+/** Helpers with nothing to do go away after this long. */
+const IDLE_MS = 15_000;
+/** What a copy grows by in use: guide places of both lights, and the tables of the shading. */
+const WORKING_BYTES = 24 * 2 ** 20;
+const OWNER = 'tile-helper';
+
+/** What a tile's paths read. Two tiles with the same objects read the same world. */
+export type TileWorld = {
+	readonly scene: OpticalScene;
+	readonly closure: DiffuseClosure | null;
+	readonly caustic: CausticTraceRuntime | null;
+	readonly solved: SolvedCaustic | null;
+	/** D1's patches while it still solves their light. */
+	readonly patches?: PointOccurrences;
+};
+
+/** About the bytes of a message once it is copied. */
+function plainBytes(value: unknown): number {
+	if (typeof value === 'string') return 24 + value.length;
+	if (typeof value !== 'object' || value === null) return 8;
+	if (ArrayBuffer.isView(value)) return 64 + value.byteLength;
+	let bytes = 32;
+	if (value instanceof Map) for (const [k, v] of value) bytes += 16 + plainBytes(k) + plainBytes(v);
+	else if (Array.isArray(value)) for (const v of value) bytes += plainBytes(v);
+	else for (const v of Object.values(value)) bytes += plainBytes(v);
+	return bytes;
+}
+
+type Helper = {
+	readonly worker: TileWorkerLike;
+	readonly leases: CapacityLease[];
+	readonly cacheId: string;
+	/** Most bytes sent of each kind of message, and all of them with what it needs to work. */
+	readonly sizes: Map<string, number>;
+	bytes: number;
+	/** What it was sent. */
+	epoch: object | null;
+	closure: object | null;
+	caustic: object | null;
+	solved: object | null;
+	/** The task it is set up for, and what it can do for it. */
+	task: number;
+	readonly skills: Set<TileSkill>;
+	/** Operators it still has, the newest last. */
+	operators: readonly Ws6LaneShape[];
+	/** The solve that has it, or 0. */
+	held: number;
+	/** Whether a world is on its way to it. */
+	sending: boolean;
+	readonly waiting: Map<number, (block: never) => void>;
+	gone: boolean;
+};
+
+/** Settles rows of a view and traces from patches. */
+export type ViewHelper = PatchHelper & {
+	own(from: number, to: number): Promise<OwnershipBlock | null>;
+};
+
+export type TileHelpers = ReturnType<typeof createTileHelpers>;
+
+export function createTileHelpers(options: {
+	readonly spawn: () => TileWorkerLike;
+	readonly capacity?: OpticalCapacity;
+	readonly count?: number;
+}) {
+	const { spawn, capacity } = options;
+	const count = options.count ?? HELPERS;
+	let helpers: Helper[] = [];
+	let serial = 0;
+	/** Every task that has not ended, and whom to tell when a helper can take more for it. */
+	const running = new Map<number, (() => void) | undefined>();
+	const runs = (id: number) => running.has(id);
+	let idle: ReturnType<typeof setTimeout> | null = null;
+	/** A worker that could not start will not start later either. */
+	let broken = false;
+
+	function drop(helper: Helper): void {
+		if (helper.gone) return;
+		helper.gone = true;
+		helpers = helpers.filter((other) => other !== helper);
+		helper.worker.terminate();
+		capacity?.unregisterCache(helper.cacheId);
+		for (const lease of helper.leases) if (!lease.released()) lease.release();
+		for (const give of helper.waiting.values()) give(null as never);
+		helper.waiting.clear();
+	}
+
+	function open(bytes: number): Helper | null {
+		const cost = { gpu: 0, cpu: bytes };
+		const lease = capacity?.reserve(OWNER, cost, 'reproducible-cache') ?? null;
+		if (capacity && !lease) return null;
+		let worker: TileWorkerLike;
+		try {
+			worker = spawn();
+		} catch {
+			broken = true;
+			lease?.release();
+			return null;
+		}
+		const helper: Helper = {
+			worker,
+			leases: lease ? [lease] : [],
+			cacheId: `${OWNER}:${++serial}`,
+			sizes: new Map(),
+			bytes,
+			epoch: null,
+			closure: null,
+			caustic: null,
+			solved: null,
+			task: 0,
+			skills: new Set(),
+			operators: [],
+			held: 0,
+			sending: false,
+			waiting: new Map(),
+			gone: false,
+		};
+		worker.onerror = () => {
+			broken = true;
+			drop(helper);
+		};
+		worker.onmessage = ({ data }) => {
+			if (data.kind === 'failed') drop(helper);
+			else if (data.kind === 'ready') {
+				if (helper.task !== data.id) helper.skills.clear();
+				helper.task = data.id;
+				helper.skills.add(data.skill);
+				running.get(data.id)?.();
+			} else {
+				const give = helper.waiting.get(data.id);
+				helper.waiting.delete(data.id);
+				give?.(data.block as never);
+				running.get(helper.task)?.();
+			}
+		};
+		register(helper);
+		helpers.push(helper);
+		return helper;
+	}
+
+	function register(helper: Helper): void {
+		capacity?.registerCache({
+			id: helper.cacheId,
+			owner: OWNER,
+			bytes: { gpu: 0, cpu: helper.bytes },
+			recomputeCostMs: 0,
+			yields: true,
+			evict: () => drop(helper),
+		});
+	}
+
+	/** Charge a message before it is sent; without room the helper goes. */
+	function charge(helper: Helper, kind: string, bytes: number): void {
+		const known = helper.sizes.get(kind) ?? 0;
+		if (bytes <= known) return;
+		helper.sizes.set(kind, bytes);
+		const need = [...helper.sizes.values()].reduce((sum, n) => sum + n, WORKING_BYTES);
+		const more = need - helper.bytes;
+		if (more <= 0) return;
+		const lease = capacity?.reserve(OWNER, { gpu: 0, cpu: more }, 'reproducible-cache') ?? null;
+		if (helper.gone) lease?.release();
+		else if (capacity && !lease) drop(helper);
+		else {
+			if (lease) helper.leases.push(lease);
+			helper.bytes = need;
+			register(helper);
+		}
+	}
+
+	function* messages(world: TileWorld, has: Helper | null): Generator<TileMessage, void, void> {
+		const { scene, closure, caustic, solved } = world;
+		const epoch = scene.epoch();
+		const fresh = has?.epoch !== epoch;
+		if (fresh) yield { kind: 'scene', update: scene.whole()! };
+		if (world.patches)
+			for (const [path, entry] of world.patches)
+				yield {
+					kind: 'patches',
+					path,
+					entry: { ...entry, local: { ...entry.local, solid: null } },
+				};
+		const newClosure = closure !== null && (fresh || has?.closure !== closure.solution);
+		if (newClosure) for (const part of closure.parts!()) yield { kind: 'closure', part };
+		const newCaustic = caustic !== null && (fresh || has?.caustic !== caustic);
+		if (newCaustic)
+			for (const part of traceShareParts(caustic.trace)) yield { kind: 'caustic', part };
+		if (solved && (newClosure || newCaustic || has?.solved !== solved))
+			yield { kind: 'solved', exitance: solved.exitance, powers: solved.powers };
+	}
+
+	async function prepare(
+		kind: 'tile' | 'solve',
+		id: number,
+		most: number,
+		world: TileWorld,
+		last: TileMessage | null,
+	): Promise<void> {
+		if (broken || (world.closure && !world.closure.parts)) return;
+		const mine = () => helpers.filter((helper) => helper.held === (kind === 'solve' ? id : 0));
+		const wanted = () => mine().length < most && helpers.length < count;
+		if (wanted()) {
+			let bytes = WORKING_BYTES;
+			for (const message of [...messages(world, null), ...(last ? [last] : [])]) {
+				bytes += plainBytes(message);
+				await yieldCooperative();
+				if (!runs(id)) return;
+			}
+			while (wanted()) {
+				const helper = open(bytes);
+				if (!helper) break;
+				if (kind === 'solve') helper.held = id;
+			}
+		}
+		for (const helper of mine()) {
+			// A solve may have taken it meanwhile.
+			if (helper.gone || helper.held !== (kind === 'solve' ? id : 0)) continue;
+			helper.sending = true;
+			const sent = new Map<string, number>();
+			for (const message of messages(world, helper)) {
+				const bytes = (sent.get(message.kind) ?? 0) + plainBytes(message);
+				sent.set(message.kind, bytes);
+				charge(helper, message.kind, bytes);
+				if (helper.gone) break;
+				helper.worker.postMessage(message);
+				await yieldCooperative();
+				// A helper that got only some of the parts is of no use to anyone.
+				if (!runs(id)) return drop(helper);
+				if (helper.gone) break;
+			}
+			helper.sending = false;
+			if (helper.gone) continue;
+			helper.epoch = world.scene.epoch();
+			helper.closure = world.closure?.solution ?? null;
+			helper.caustic = world.caustic;
+			helper.solved = world.solved;
+			if (!last) continue;
+			charge(helper, last.kind, plainBytes(last));
+			if (!helper.gone) helper.worker.postMessage(last);
+		}
+	}
+
+	/**
+	 * Get helpers ready for a task, in the background. They join in as they become ready. A solve
+	 * holds its helpers until it ends, so other tasks make do with the rest.
+	 */
+	function start(
+		kind: 'tile' | 'solve',
+		most: number,
+		world: TileWorld,
+		last: ((id: number) => TileMessage) | null,
+		room?: () => void,
+	) {
+		const id = ++serial;
+		running.set(id, room);
+		if (idle !== null) clearTimeout(idle);
+		idle = null;
+		if (kind === 'solve')
+			for (const helper of helpers.filter(({ held }) => held === 0).slice(0, most)) {
+				// What a tile was sending it is not whole, so it is of no use to anyone.
+				if (helper.sending) drop(helper);
+				else helper.held = id;
+			}
+		const prepared = prepare(kind, id, most, world, last && last(id)).catch(() => {
+			broken = true;
+			for (const helper of [...helpers]) drop(helper);
+		});
+		return {
+			id,
+			ready: (skill: TileSkill) =>
+				helpers.filter((helper) => helper.task === id && helper.skills.has(skill)),
+			held: () => helpers.filter((helper) => helper.held === id),
+			/** Settles once every helper there is has been sent the world. */
+			prepared,
+			end() {
+				for (const helper of helpers) if (helper.held === id) helper.held = 0;
+				if (!runs(id)) return;
+				running.delete(id);
+				if (running.size === 0) idle = setTimeout(release, IDLE_MS);
+			},
+		};
+	}
+
+	const keys = new WeakMap<Ws6LaneShape, number>();
+	function keyOf(shape: Ws6LaneShape): number {
+		const key = keys.get(shape) ?? ++serial;
+		keys.set(shape, key);
+		return key;
+	}
+
+	/** Post one block of work; `null` when the helper goes before it is done. */
+	const ask = <T>(helper: Helper, message: (id: number) => TileMessage): Promise<T | null> =>
+		new Promise((resolve) => {
+			if (helper.gone) return resolve(null);
+			const id = ++serial;
+			helper.waiting.set(id, resolve);
+			helper.worker.postMessage(message(id));
+		});
+
+	return {
+		/** Trace a view: first what its tile needs to know, then the tile. */
+		beginView(world: TileWorld, view: SharedView) {
+			let task = start('tile', count, world, (id) => ({ kind: 'view', id, view }));
+			let ended = false;
+			/** Helpers that know where the paths of the patches aim. */
+			const aimed = new Set<Helper>();
+			return {
+				viewers: (): readonly ViewHelper[] =>
+					task.ready('view').map((helper) => ({
+						get room() {
+							return helper.gone ? 0 : AHEAD - helper.waiting.size;
+						},
+						own: (...rows) =>
+							ask<OwnershipBlock>(helper, (id) => ({ kind: 'ownership-block', id, rows })),
+						read: (...patches) =>
+							ask<PatchReadings>(helper, (id) => ({ kind: 'patch-block', id, patches })),
+						paths(from, to, aim) {
+							if (!aimed.has(helper) && !helper.gone) {
+								aimed.add(helper);
+								helper.worker.postMessage({ kind: 'patch-aim', aim });
+							}
+							return ask<PatchPaths>(helper, (id) => ({
+								kind: 'path-block',
+								id,
+								patches: [from, to],
+							}));
+						},
+					})),
+				/** All is known, and the tile may start. */
+				open(solved: SolvedCaustic | null, tile: SharedTile) {
+					const before = task;
+					void before.prepared.then(() => {
+						if (ended) return;
+						task = start('tile', count, { ...world, solved }, (id) => ({ kind: 'tile', id, tile }));
+						before.end();
+					});
+				},
+				tracers: (): readonly TileHelper[] =>
+					task.ready('tile').map((helper) => ({
+						get room() {
+							return helper.gone ? 0 : AHEAD - helper.waiting.size;
+						},
+						trace: (pixels, from, to) =>
+							ask<TileBlock>(helper, (id) => ({ kind: 'block', id, pixels, from, to })),
+					})),
+				end() {
+					ended = true;
+					task.end();
+				},
+			};
+		},
+		beginSolve(scene, trace, onRoom) {
+			const world = { scene, closure: null, caustic: null, solved: null };
+			const task = start('solve', count, world, (id) => ({ kind: 'solve', id, trace }), onRoom);
+			for (const helper of task.held()) helper.operators = [];
+			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
+			return {
+				gather(setup) {
+					void task.prepared.then(() => {
+						for (const helper of task.held()) {
+							const message: TileMessage = { kind: 'gather-setup', id: task.id, setup };
+							charge(helper, message.kind, plainBytes(message));
+							if (!helper.gone) helper.worker.postMessage(message);
+						}
+					});
+				},
+				gatherers: () =>
+					task.ready('gather').map((helper) => ({
+						get room() {
+							return room(helper);
+						},
+						gather: (request) =>
+							ask<GatherBlock>(helper, (id) => ({ kind: 'gather-block', id, request })),
+					})),
+				tracers: () =>
+					task.ready('trace').map((helper) => ({
+						get room() {
+							return room(helper);
+						},
+						trace: (range) =>
+							ask<ForwardBlock>(helper, (id) => ({ kind: 'photon-block', id, range })),
+					})),
+				smoothers: () =>
+					task.ready('lanes').map((helper) => ({
+						get room() {
+							return helper.gone ? 0 : AHEAD - helper.waiting.size;
+						},
+						solve(shape, lane) {
+							if (!helper.operators.includes(shape)) {
+								helper.operators = [...helper.operators, shape].slice(-KEPT_OPERATORS);
+								charge(helper, 'operator', KEPT_OPERATORS * plainBytes(shape));
+								if (!helper.gone)
+									helper.worker.postMessage({ kind: 'operator', key: keyOf(shape), shape });
+							}
+							return ask<Ws6LaneReconstructionResult>(helper, (id) => ({
+								kind: 'lane-block',
+								id,
+								key: keyOf(shape),
+								lane,
+							}));
+						},
+					})),
+				end: task.end,
+			};
+		},
+		/** Cast the display rays of an update of D1. */
+		beginPoints(scene: OpticalScene): PointHelp {
+			const world = { scene, closure: null, caustic: null, solved: null };
+			let task = start('tile', count, world, null);
+			let ended = false;
+			return {
+				open(patches) {
+					const holding = task;
+					void holding.prepared.then(() => {
+						if (ended) return;
+						task = start('tile', count, { ...world, patches }, (id) => ({ kind: 'points', id }));
+						holding.end();
+					});
+				},
+				helpers: () =>
+					task.ready('points').map((helper) => ({
+						get room() {
+							return helper.gone ? 0 : AHEAD - helper.waiting.size;
+						},
+						cast: (request) =>
+							ask<PointBlock>(helper, (id) => ({ kind: 'point-block', id, request })),
+					})),
+				end() {
+					ended = true;
+					task.end();
+				},
+			};
+		},
+		/** Have one helper plan a solve; `null` when it cannot. */
+		beginDesign(scene: OpticalScene, design: CausticDesignSetup) {
+			const world = { scene, closure: null, caustic: null, solved: null };
+			const task = start('solve', 1, world, null);
+			const result = task.prepared.then(() => {
+				const [helper] = task.held();
+				if (!helper) return null;
+				return ask<AllocateCausticProductionPlanResult>(helper, (id) => ({
+					kind: 'design',
+					id,
+					design,
+				}));
+			});
+			// The solve it plans may have to wait for its turn; the helper need not wait with it.
+			void result.then(task.end, task.end);
+			return { result, end: task.end };
+		},
+		release,
+		count: () => helpers.length,
+	} satisfies SolveHelp & Record<string, unknown>;
+
+	/** Let go of all helpers and what they hold. */
+	function release(): void {
+		running.clear();
+		if (idle !== null) clearTimeout(idle);
+		idle = null;
+		for (const helper of [...helpers]) drop(helper);
+	}
+}

@@ -2,7 +2,7 @@ import type { InstancedMesh, Mesh, Object3D, Texture } from 'three';
 import type { MeshStandardNodeMaterial } from 'three/webgpu';
 import { opticalVisibility } from '../render-layers';
 import { captureQuietOf } from '../resources/capture-fallback';
-import { exactSphereScale } from '../resources/exact-sphere-surface';
+import { exactSurfaceOf } from '../resources/exact-surface-material';
 
 export type SourceMaterial = MeshStandardNodeMaterial & {
 	readonly isShadowMaterial?: boolean;
@@ -17,7 +17,7 @@ export type SourceMaterial = MeshStandardNodeMaterial & {
  * not a binding is currently shown, so camera-driven admission changes never
  * restart physical work.
  */
-function physicalMaterial(material: SourceMaterial): SourceMaterial {
+export function physicalMaterial(material: SourceMaterial): SourceMaterial {
 	const quiet = captureQuietOf(material);
 	if (quiet === null) return material;
 	const authored = quiet.kind === 'hide' ? quiet.authored : quiet.material;
@@ -107,7 +107,7 @@ export function coverageKey(entries: ReturnType<typeof participants>): string {
 					if (!material.visible || material.isShadowMaterial) return 'hidden';
 					if (uncertainCoverage(material)) return 'uncertain';
 					if (!(material.alphaTest > 0) && !material.alphaTestNode)
-						return `opaque:${material.side}:${exactSphereScale(material) ?? 'mesh'}`;
+						return `opaque:${material.side}:${exactSurfaceOf(material)?.key ?? 'mesh'}`;
 					return [
 						material.alphaTest,
 						material.side,

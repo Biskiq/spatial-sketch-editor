@@ -15,6 +15,7 @@ import type { BufferGeometry, Light, Material, Mesh, Object3D, Scene } from 'thr
 import { Vector3 } from 'three';
 import type { PhotometricTable } from '@portfolio/project-model/photometry';
 import { duplicatedProxies } from '../emitters/energy';
+import { drawableIdOf } from '../optics/drawable-id';
 import { rectFromFrame, type Vec3 as EmitterVec3 } from '../emitters/sampling';
 import { punctualLights } from '../skylight/bounce-key';
 import { diffuseQualified, proceduralReflectance } from '../skylight/bounce-material';
@@ -101,7 +102,7 @@ export function admittedReflectance(
 	return { rho: [0, 0, 0], labels: [...new Set([...entry.labels, label])].sort() };
 }
 
-/** Reflectance by drawable (material uuid) and a key of the values themselves. */
+/** Reflectance by drawable (`drawableIdOf`) and a key of the values themselves. */
 export function participantReflectance(entries: Entries): {
 	table: [string, Reflectance][];
 	key: string;
@@ -126,7 +127,7 @@ export function participantReflectance(entries: Entries): {
 			const entry = uncertain
 				? { rho: [0, 0, 0] as Rgb, labels: ['uncertain-participant'] }
 				: admittedReflectance(material, vertexMean(material.uuid));
-			table.set(material.uuid, entry);
+			table.set(drawableIdOf(material), entry);
 			return `${JSON.stringify('wet' in entry ? [entry.wet, entry.wetRho?.map(round)] : null)}:${entry.rho.map(round).join(',')}:${entry.labels.join('+')}`;
 		});
 		// Reflectance identity is the ordered slot values, not a runtime mesh UUID:
@@ -260,17 +261,26 @@ export function punctualSources(scene: Scene): {
 		}
 		lights.push(point);
 	}
+	// A view that is built again adds its lights to the scene in another order, and
+	// solved light is kept by its sources: their order must not depend on that.
+	const rank = new Map(
+		lights.map((light) => [
+			light,
+			`${light.kind === 'distant' ? 0 : 1}${JSON.stringify([light.key, roundedKeyValue(light)])}`,
+		]),
+	);
+	lights.sort((a, b) => (rank.get(a)! < rank.get(b)! ? -1 : rank.get(a)! > rank.get(b)! ? 1 : 0));
 	const rects = lights.filter((light) => light.kind === 'rect');
 	const points = lights.filter((light) => light.kind === 'point');
 	if (duplicatedProxies(rects, points).length > 0) labels.add('duplicate-proxy-energy');
 	return {
 		lights,
-		labels: [...labels],
+		labels: [...labels].sort(),
 		// A shared World must key identically on the Stage, in Preview and after
 		// reopen. World matrices can differ in the last bits between renderers
 		// (for example a sun direction of 0.4694715627858908 vs ...86), so the
 		// optical identity carries quantized inputs while the solver keeps the
 		// full-precision values above.
-		key: JSON.stringify([roundedKeyValue(lights), [...labels]]),
+		key: JSON.stringify([roundedKeyValue(lights), [...labels].sort()]),
 	};
 }

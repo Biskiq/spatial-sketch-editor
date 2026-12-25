@@ -30,7 +30,7 @@ import {
 	type LocalReflectionTransfer,
 } from './resources/local-reflection-transfer';
 import type { LocalBounds3 } from './reflection-bindings';
-import { tryUseCanvasRendererState } from './renderer-context';
+import { pageWorldShelf, tryUseCanvasRendererState } from './renderer-context';
 import { tryUseRenderResources } from './resources/render-resources';
 import { createWorldOpticalQueries } from './optics/client';
 import { createOpticalCoordinator, type OpticalCoordinatorEvent } from './optics/coordinator';
@@ -42,7 +42,7 @@ import type { provideG3Stage } from './transport/world-g3.svelte';
 import type { createCausticController } from './g4/caustic-controller';
 import type { createCausticNavigationStage } from './g4/navigation-controller';
 import { waitForGpuSubmission } from './optics/gpu-completion';
-import { createExactSphereAdmission } from './optics/exact-sphere-admission';
+import { createExactSurfaceAdmission } from './optics/exact-surface-admission';
 import {
 	createSolidNavigationStage,
 	type SolidReflectionScope,
@@ -226,6 +226,7 @@ export function provideWorldReflections(
 		opticalCoordinator,
 		undefined,
 		rendererState?.opticalCapacity,
+		pageWorldShelf(),
 	);
 	opticalQueriesRef = opticalQueries;
 	let skylightIllumination = $state.raw<IlluminationField | null>(null);
@@ -260,13 +261,13 @@ export function provideWorldReflections(
 		layout: () => geometry,
 		invalidate,
 	});
-	// V1's admission of exact spheres runs before anything reads a surface this frame. A
+	// V1's admission of exact surfaces runs before anything reads a surface this frame. A
 	// change rebinds the material and reports an edit, which supersedes every product and
 	// capture of the prior representation. G4's WebGPU path is the only one qualified.
-	const exactSpheres = createExactSphereAdmission(() => rendererState?.backend === 'webgpu');
+	const exactSurfaces = createExactSurfaceAdmission(() => rendererState?.backend === 'webgpu');
 	useTask(
 		() => {
-			exactSpheres.sync(roots());
+			exactSurfaces.sync(roots());
 			solidNavigation.frame();
 		},
 		{ autoInvalidate: false },
@@ -748,7 +749,7 @@ export function provideWorldReflections(
 		const suspended = captureSuspended;
 		if (suspended === wasSuspended) return;
 		wasSuspended = suspended;
-		opticalQueries.invalidate();
+		if (!suspended || !opticalQueries.handOver()) opticalQueries.invalidate();
 		if (suspended) {
 			cancelProbe();
 			clearFallbackTimer();
@@ -784,7 +785,8 @@ export function provideWorldReflections(
 		const identity = skyContentIdentity(next);
 		if (skyIdentity === identity) return;
 		skyIdentity = identity;
-		opticalQueries.invalidate();
+		// The captured world holds surfaces only. What was solved in it for the old sky is
+		// told apart by its sources, and a rescaled sky may answer from there.
 		markOpticalDependencyChanged();
 		epoch += 1;
 		scheduleRefresh();
@@ -854,17 +856,24 @@ export function provideWorldReflections(
 			return () => {
 				const index = registrations.indexOf(registration);
 				if (index >= 0) registrations.splice(index, 1);
-				opticalQueries.invalidate();
+				// A view that closes takes its roots away first: the world is still whole here.
+				if (!opticalQueries.handOver()) opticalQueries.invalidate();
 				skylight?.geometryChanged();
 				markOpticalDependencyChanged();
 				scheduleRefresh();
 			};
 		},
-		markWorldChanged(kind: 'source' | 'assets' = 'source') {
+		/**
+		 * The captured world holds surfaces, not `lights`: those are solved again in the same
+		 * world. `reflections` is only what surfaces mirror, which no solved light depends on.
+		 */
+		markWorldChanged(kind: 'source' | 'assets' | 'lights' | 'reflections' = 'source') {
 			if (kind === 'source') receiversMoved();
-			opticalQueries.invalidate(kind);
-			skylight?.geometryChanged();
-			markOpticalDependencyChanged();
+			if (kind === 'source' || kind === 'assets') opticalQueries.invalidate(kind);
+			if (kind !== 'reflections') {
+				skylight?.geometryChanged();
+				markOpticalDependencyChanged();
+			}
 			epoch += 1;
 			scheduleRefresh();
 		},
@@ -938,7 +947,7 @@ export function provideWorldReflections(
 	if (import.meta.env.DEV) {
 		Object.assign(window, {
 			__biskiqSolidNavigation: solidNavigation.stats,
-			__biskiqExactSpheres: exactSpheres.stats,
+			__biskiqExactSurfaces: exactSurfaces.stats,
 			__biskiqLocalReflectionControl: {
 				setEnabled(enabled: boolean) {
 					localEnabled = enabled;
@@ -1227,6 +1236,8 @@ export function provideWorldReflections(
 		function g3Readback(
 			samples: readonly G3ReadbackSample[] = [],
 			pixels: readonly (readonly [number, number])[] = [],
+			/** Also hand over the pass's own arrays, for a comparison inside the page. */
+			withPlanes = false,
 		): unknown {
 			if (lastG3Pass === null)
 				return {
@@ -1435,6 +1446,9 @@ export function provideWorldReflections(
 				samples: projectedSamples,
 				pixels: rawPixels,
 				images,
+				...(withPlanes
+					? { planes: { width, height, radiance, channels: pass.g4?.channels ?? null } }
+					: {}),
 			};
 		}
 

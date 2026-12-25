@@ -8,7 +8,7 @@ import { BoxGeometry, MeshStandardMaterial, PerspectiveCamera, Scene } from 'thr
 import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import type { DiffuseSources } from '$lib/render/diffuse/types';
 import type { Epoch } from '$lib/render/optics/types';
-import { createTraceHost, type TraceJob, type TraceOutcome } from '$lib/render/transport/host';
+import { createTraceHost, type TraceJob, type TraceOutcome, type TracePass } from '$lib/render/transport/host';
 import { createG3Stage, REST_MS, type TraceClient } from '$lib/render/transport/stage';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 import { uniformSky } from '../diffuse/fixtures';
@@ -53,6 +53,28 @@ async function scene() {
 }
 
 describe('G3 trace host', () => {
+	it('gives samples beyond the whole passes to a share of the pixels, and does not touch the passes before', async () => {
+		const { scene: s, shading } = await scene();
+		const run = async (refinement?: TraceJob['refinement']) => {
+			const passes: TracePass[] = [];
+			const out = await createTraceHost(s, () => null).run(
+				1,
+				EPOCH,
+				{ view: view(48, 32), sources, shading, passes: [1, 4, 16], ...(refinement ? { refinement } : {}) },
+				(p) => p.status === 'pass' && passes.push(p.pass),
+			);
+			if (out.status === 'pass') passes.push(out.pass);
+			return passes;
+		};
+		const whole = await run();
+		const part = await run({ whole: 4, share: 0.25 });
+		expect(part[1]!.radiance).toEqual(whole[1]!.radiance);
+		expect(whole[2]!.samples).toBe(whole[2]!.owned * 16);
+		const [, before, after] = part as [TracePass, TracePass, TracePass];
+		expect(after.samples).toBe(after.owned * 4 + Math.ceil(after.owned * 0.25) * 12);
+		expect([after.spp, after.final, after.owned]).toEqual([16, true, before.owned]);
+	});
+
 	it('owns exactly the pixels whose centre ray meets the solid and publishes cumulative passes', async () => {
 		const { scene: s, shading } = await scene();
 		const host = createTraceHost(s, () => null);
@@ -157,7 +179,9 @@ describe('G3 stage lifetime', () => {
 				width: 48,
 				height: 32,
 				spp: 1,
+				samples: 1,
 				radiance: new Float32Array(48 * 32 * 4).fill(1),
+				guides: new Float32Array(0),
 				owned: 48 * 32,
 				unresolved: 0,
 				final: true,

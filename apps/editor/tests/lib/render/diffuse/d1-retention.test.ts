@@ -9,6 +9,7 @@ import type { Vec3 } from '$lib/render/atmosphere/types';
 import type { DisplayLevel, DisplayRequest } from '$lib/render/diffuse/display';
 import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
 import { createDiffuseHost, resultTransfers, type DiffuseJob, type DiffuseOutcome } from '$lib/render/diffuse/host';
+import { POINT_OVERHEAD } from '$lib/render/diffuse/memory';
 import { RETENTION_EXTENT, retentionDomain, segmentHits } from '$lib/render/diffuse/retention';
 import {
 	emptyShadow,
@@ -17,6 +18,11 @@ import {
 	shadowValue,
 } from '$lib/render/diffuse/sources';
 import type { DiffuseLight, DiffuseSources, Receiver } from '$lib/render/diffuse/types';
+import type { PointHelp } from '$lib/render/diffuse/point-blocks';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
+import { createTileHelpers } from '$lib/render/transport/tile-helpers';
+import { lateWorker } from '../g4/late-worker';
 import { registerOpticalStandIn } from '$lib/render/optics/identity';
 import { tileOffset } from '$lib/render/skylight/atlas';
 import { directions, IRRADIANCE_SIZE, paddedOctTile } from '$lib/render/skylight/sampling';
@@ -149,6 +155,86 @@ describe('D1 display bank', () => {
 		expect(worst.sky).toBeGreaterThan(0);
 	});
 
+	it('is the same whoever casts its rays', async () => {
+		const { root } = scene();
+		const pane = new Mesh(
+			new BoxGeometry(1.4, 1.4, 0.05),
+			createOpticalSolidMaterial({ transmittance: [0.3, 0.6, 0.9], distance: 0.05, refraction: { kind: 'constant', ior: 1.5 }, roughness: 0 }),
+		);
+		pane.position.set(-0.6, 1, 0.7);
+		root.add(pane);
+		root.updateMatrixWorld(true);
+		const world = opticalWorld([root]);
+		await world.install();
+		const changes = world.take();
+		const sites: Vec3[] = Array.from({ length: 150 }, (_, i) => [
+			0.013 + (i % 10) * 0.17 - 0.8, 0.313 + ((i / 10) | 0) * 0.09, 1.021 - (i % 7) * 0.13,
+		]);
+		const gather = async (help?: PointHelp) => {
+			const engine = new DiffuseEngine({ rays: 64, maxRays: 64 });
+			const result = await engine.update(world.scene, {
+				reflectance: world.reflectance(), sources: SOURCES, receivers: [], changes,
+				display: { level: 'fine', sites, charts: null, sky: SOURCES.sky },
+				pause: () => new Promise((resolve) => setTimeout(resolve)),
+				...(help ? { help } : {}),
+			});
+			help?.end();
+			if (result === 'cancelled') throw new Error('cancelled');
+			return { display: result.display, points: engine.displayRetained('fine')!.state.points };
+		};
+		const alone = await gather();
+		let asked = 0;
+		const capacity = createOpticalCapacity();
+		const pool = createTileHelpers({
+			capacity,
+			spawn: () => lateWorker((message) => (asked += message.kind === 'point-block' ? 1 : 0), () => asked % 3),
+		});
+		const together = await gather(pool.beginPoints(world.scene));
+		expect(asked).toBeGreaterThan(5);
+		expect([...alone.points.values()].some((rays) => rays.transmission.size > 0)).toBe(true);
+		expect(together).toEqual(alone);
+		pool.release();
+		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('keeps the rays of a display that was stopped, and ends with the same light', async () => {
+		const { root } = scene();
+		const world = opticalWorld([root]);
+		await world.install();
+		const changes = world.take();
+		const sites: Vec3[] = Array.from({ length: 300 }, (_, i) => [
+			0.013 + (i % 10) * 0.17 - 0.8, 0.313 + ((i / 10) | 0) * 0.05, 1.021 - (i % 7) * 0.13,
+		]);
+		const capacity = createOpticalCapacity();
+		const open = async () => {
+			const engine = new DiffuseEngine({ rays: 64, maxRays: 64 });
+			const request = {
+				reflectance: world.reflectance(), sources: SOURCES, receivers: [], slice: 0,
+				pause: () => new Promise<void>((resolve) => setTimeout(resolve)),
+			};
+			await engine.update(world.scene, { ...request, changes });
+			return (more: { shouldStop?: () => boolean; help?: PointHelp } = {}) => engine.update(world.scene, {
+				...request, changes: [], same: true, ...more,
+				display: { level: 'fine', sites, charts: null, sky: SOURCES.sky, components: true },
+			});
+		};
+		const whole = await (await open())() as DiffuseResult;
+		for (const shared of [false, true]) {
+			const show = await open();
+			const pool = createTileHelpers({ capacity, spawn: () => lateWorker(() => {}, () => 1) });
+			const help = () => (shared ? { help: pool.beginPoints(world.scene) } : {});
+			let looks = 0;
+			// Shared work looks up less often, but its last looks come when all rays are cast.
+			expect(await show({ ...help(), shouldStop: () => ++looks > (shared ? 40 : 150) })).toBe('cancelled');
+			const rest = await show(help()) as DiffuseResult;
+			expect(rest.display!.stats.rays).toBeGreaterThan(0);
+			expect(rest.display!.stats.rays).toBeLessThan(whole.display!.stats.rays);
+			expect(rest.display!.irradiance).toEqual(whole.display!.irradiance);
+			expect(rest.display!.components).toEqual(whole.display!.components);
+			pool.release();
+		}
+	});
+
 	it('retains display rays exactly: repaint recasts nothing, an edit recasts only crossing rays, both equal a cold rebuild', async () => {
 		const { root, wall, blocker } = scene();
 		const world = opticalWorld([root]);
@@ -244,6 +330,86 @@ describe('D1 worker host', () => {
 		const cancelled = host.run(5, third.epoch, job());
 		host.cancel(5);
 		expect((await cancelled).status).toBe('cancelled');
+	});
+
+	it('gathers another display of an unchanged world from new points alone, with the same light', async () => {
+		const { root, wall } = scene();
+		const world = opticalWorld([root]);
+		const { epoch } = await world.install();
+		const changes = world.take();
+		const open = () => {
+			const host = createDiffuseHost(world.scene);
+			host.installed(changes);
+			return host;
+		};
+		const reflectance: DiffuseJob['reflectance'] = [];
+		root.traverse((object) => {
+			const material = (object as Mesh).material as unknown as { uuid: string; color: { r: number; g: number; b: number } } | undefined;
+			if (material) reflectance.push([material.uuid, { rho: [material.color.r, material.color.g, material.color.b] }]);
+		});
+		const job = (sites: Vec3[], change: Partial<DiffuseJob> = {}): DiffuseJob => ({
+			options: { rays: 128, maxRays: 128 }, reflectance, sources: SOURCES, receivers: [], gatherRays: 0,
+			display: { level: 'fine', sites, charts: null, sky: SOURCES.sky, components: true },
+			...change,
+		});
+		let id = 0;
+		const run = async (host: ReturnType<typeof open>, next: DiffuseJob) => {
+			const outcome = await host.run(++id, epoch, next);
+			if (outcome.status !== 'published') throw new Error(outcome.status);
+			return outcome.result;
+		};
+		const bank = ({ display }: Awaited<ReturnType<typeof run>>) => ({
+			irradiance: [...display!.irradiance], exponent: display!.exponent, components: display!.components,
+		});
+		const host = open();
+		const first = await run(host, job(SITES));
+		const { solution } = host.closure(epoch, SOURCES.key)!.closure;
+
+		const again = await run(host, job(SITES));
+		expect(host.closure(epoch, SOURCES.key)!.closure.solution).toBe(solution);
+		expect(bank(again)).toEqual(bank(first));
+		expect(again.display!.stats).toMatchObject({ rays: 0, recast: 0, uncertain: first.display!.stats.uncertain });
+		expect({ quality: again.quality, labels: again.labels, solve: again.solve }).toEqual({
+			quality: first.quality, labels: first.labels, solve: first.solve,
+		});
+
+		// So does a table that names a surface nobody sees, and the closure knows that name.
+		const named: DiffuseJob['reflectance'] = [...reflectance, ['unseen', { rho: [0.5, 0.5, 0.5] }]];
+		expect(bank(await run(host, job(SITES, { reflectance: named })))).toEqual(bank(first));
+		expect(host.closure(epoch, SOURCES.key)!.closure.solution).toBe(solution);
+		expect(JSON.parse(host.closure(epoch, SOURCES.key)!.reflectance)).toEqual(named);
+
+		// Caustic light joins on a solve of its own; the ordinary one still stands.
+		const ready = await run(host, job(SITES, { patches: true }));
+		const identity = { snapshotKey: 's', partitionGeneration: 'p', coverageRevision: 'c', contactRevision: 'k', basisKey: 'b' };
+		const before = await run(host, job(SITES));
+		expect(ready.patches!.keys.length).toBeGreaterThan(0);
+		const coupled = await run(host, job(SITES, {
+			display: undefined,
+			caustic: {
+				status: 'qualified', identity, expected: identity, patchKeys: ready.patches!.keys,
+				rhs: new Float64Array(3 * ready.patches!.keys.length).fill(5),
+			},
+		}));
+		expect(coupled.caustic!.status).toBe('qualified');
+		expect(bank(await run(host, job(SITES)))).toEqual(bank(before));
+
+		// One more point: it alone is traced, and the bank is that of a host that saw it at once.
+		const more = [...SITES, [0.217, 1.113, 0.519] as Vec3];
+		const wider = await run(host, job(more));
+		const once = await run(open(), job(more));
+		expect(wider.display!.stats.rays).toBe(once.display!.stats.rays / more.length);
+		expect(close(wider.display!.irradiance, once.display!.irradiance)).toBeLessThan(1e-3);
+
+		// New light or paint takes a solve.
+		const lit = await run(host, job(more, { sources: { ...SOURCES, lights: [], key: 'sky' } }));
+		expect(bank(lit)).not.toEqual(bank(wider));
+		const paint = (wall.material as unknown as { uuid: string }).uuid;
+		const painted = await run(host, job(more, {
+			reflectance: reflectance.map(([name, entry]) => [name, name === paint ? { rho: [0.1, 0.1, 0.1] } : entry]),
+		}));
+		expect(painted.display!.stats.retained).toBeGreaterThan(0);
+		expect(bank(painted)).not.toEqual(bank(wider));
 	});
 
 	it('keeps retained state intact across transferred publications (cold → warm, repaint, source, geometry, refused install)', async () => {
@@ -601,8 +767,10 @@ describe('D1 retained transport compaction', () => {
 		expect(Array.from(idle.display!.irradiance)).toEqual(Array.from(first.display!.irradiance));
 		expect(b.shadows).toBe(a.shadows);
 		expect(b.exchange).toBe(a.exchange);
-		// Records, geometry, operator and display rays are shared: only the
-		// replaced solution and the unwalked gather bytes are alive twice.
-		expect(b.previous).toBe(a.solution + a.receivers);
+		// Records, geometry, operator and display rays are shared: only the replaced
+		// solution, what the site gathered from it and the unwalked gather bytes are
+		// alive twice.
+		const gathered = 2 * 3 * 8 * NORMALS.length + POINT_OVERHEAD;
+		expect(b.previous).toBe(a.solution + a.receivers + gathered);
 	});
 });

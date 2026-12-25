@@ -8,6 +8,7 @@
  * canonical-aligned plan so no-retrace stepping, resident generation install,
  * protocol refusal and continuation release are exercised end to end.
  */
+import { solveTurn, type LockManagerLike, type SolveTurn } from '$lib/render/optics/site-locks';
 import { describe, expect, it } from 'vitest';
 import { Group, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { createOpticalCapture } from '$lib/render/optics/capture';
@@ -165,6 +166,7 @@ function allocationFor(plan: Ws6ProductionPlan): CausticAllocationReport {
 		})),
 		unresolvedFlags: [],
 		budgetCapped: false,
+		receiver: { leaves: 256, bytes: 256 * 1440 },
 	};
 }
 
@@ -172,6 +174,9 @@ function fakeReport(labels: string[]): CausticReport {
 	return {
 		version: 'g4-caustic-producer/1',
 		route: 'd1-coupled',
+		spectral: {} as never,
+		dispersiveReplay: {} as never,
+		receiverFamilies: [],
 		lifecycle: {} as never,
 		modes: {} as never,
 		casters: ['mirror-material'],
@@ -181,6 +186,8 @@ function fakeReport(labels: string[]): CausticReport {
 		untransported: [],
 		cellSizeM: 0.5,
 		roots: 512,
+		rootRanges: [],
+		gathered: [],
 		slices: 1,
 		timingsMs: {},
 		memory: null,
@@ -197,6 +204,7 @@ let generationSerial = 0;
 function residentPublished(
 	epoch: Epoch,
 	labels: string[] = [],
+	cellSizeM = 0.5,
 ): CausticResidentPublished {
 	generationSerial += 1;
 	return {
@@ -222,7 +230,7 @@ function residentPublished(
 		},
 		casterKey: 'mirror-material',
 		maxCasterRoughness: 0,
-		report: fakeReport(labels),
+		report: { ...fakeReport(labels), cellSizeM },
 	};
 }
 
@@ -231,6 +239,9 @@ function controllerHarness(options: {
 	readonly withAllocate?: boolean;
 	readonly allocationReply?: () => Ws6AllocationReply | null;
 	readonly sustainedLatencyBreach?: () => boolean;
+	readonly picturing?: () => 'waiting' | 'tracing' | null;
+	readonly turn?: SolveTurn;
+	readonly firstLight?: () => CausticResidentPublished | CausticOutcome;
 	readonly onMilestone?: (
 		request: Ws6MilestoneRequest,
 		plan: Ws6ProductionPlan,
@@ -257,7 +268,11 @@ function controllerHarness(options: {
 		reflectance: [[mirrorMat.uuid, { rho: [0, 0, 0], labels: [] }]],
 		labels: [],
 	};
-	const causticCalls: { readonly job: CausticJob; readonly purpose?: string }[] = [];
+	const causticCalls: {
+		readonly job: CausticJob;
+		readonly purpose?: string;
+		readonly next?: { readonly key: string; readonly job: CausticJob };
+	}[] = [];
 	const allocateCalls: { readonly job: CausticJob }[] = [];
 	const milestoneCalls: {
 		readonly job: CausticJob;
@@ -272,7 +287,8 @@ function controllerHarness(options: {
 		dependencyKey: () => 'dep-1',
 		residencyKey: () => 'realm:1:snap:1',
 		caustic: async (job, _dependency, _signal, callOptions) => {
-			causticCalls.push({ job, purpose: callOptions?.purpose });
+			causticCalls.push({ job, purpose: callOptions?.purpose, next: callOptions?.next });
+			if (options.firstLight) return options.firstLight() as CausticResidentPublished;
 			return residentPublished(EPOCH, ['ws6-launch-guide']);
 		},
 		...(options.withAllocate === false
@@ -317,7 +333,7 @@ function controllerHarness(options: {
 				sealedRanges: cumulativeRanges(plan, request.step),
 				sealedBySource,
 				outcome: 'publication',
-				candidate: residentPublished(EPOCH),
+				candidate: residentPublished(EPOCH, [], 0.125),
 			};
 		},
 		releaseCausticContinuation: async (continuationId) => {
@@ -341,6 +357,8 @@ function controllerHarness(options: {
 		...(options.sustainedLatencyBreach
 			? { sustainedLatencyBreach: options.sustainedLatencyBreach }
 			: {}),
+		...(options.picturing ? { picturing: options.picturing } : {}),
+		...(options.turn ? { turn: options.turn } : {}),
 	});
 	controller.observe((event) => events.push(event));
 	return {
@@ -376,6 +394,8 @@ describe('WS6 controller single-continuation protocol', () => {
 			expect(firstLight.purpose).toBe('first-valid');
 			expect(firstLight.job.designEpochTag).toBe('first-light');
 			expect(firstLight.job.budget).toMatchObject({ replicates: 8, rootsPerReplicate: 512 });
+			// A large scene gets a coarser first picture; a small one keeps its full resolution.
+			expect(firstLight.job.budget?.coarsenAbove).toBeLessThanOrEqual(16_384);
 			expect(harness.allocateCalls).toHaveLength(1);
 			expect(harness.allocateCalls[0]!.job.budget).toMatchObject({
 				replicates: 8,
@@ -418,6 +438,187 @@ describe('WS6 controller single-continuation protocol', () => {
 			expect(stats.generationId).toBe(`gen-${generationSerial}`);
 			expect(harness.releasedContinuations).toHaveLength(1);
 			expect(harness.controller.read()).not.toBeNull();
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('plans the solve once the view has its first picture, and does not wait for one that never rests', async () => {
+		let picturing: 'waiting' | 'tracing' | null = 'waiting';
+		const h = controllerHarness({ picturing: () => picturing });
+		h.controller.read();
+		await until(() => h.causticCalls.length === 1);
+		const [first] = h.causticCalls;
+		expect(first!.next?.job.designEpochTag).toBeUndefined();
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		picturing = 'tracing';
+		await new Promise((resolve) => setTimeout(resolve, 1800));
+		expect(h.allocateCalls).toHaveLength(0);
+		picturing = null;
+		await until(() => h.allocateCalls.length === 1, 500);
+		expect(first!.next?.job).toEqual(h.allocateCalls[0]!.job);
+		h.controller.dispose();
+
+		const restless = controllerHarness({ picturing: () => 'waiting' });
+		restless.controller.read();
+		await until(() => restless.allocateCalls.length === 1, 3000);
+		restless.controller.dispose();
+	});
+
+	it('solves one world of the site in full at a time, and passes the turn on however it ends', async () => {
+		/** Locks as a browser keeps them for all tabs and workers of a site. */
+		let last: Promise<unknown> = Promise.resolve();
+		const locks: LockManagerLike = {
+			request: (_name, { signal }, run) => {
+				const before = last;
+				const mine = new Promise((resolve, reject) => {
+					signal.addEventListener('abort', () => reject(signal.reason));
+					void before.catch(() => {}).then(() => resolve(signal.aborted ? null : run()));
+				});
+				last = Promise.allSettled([before, mine]);
+				return mine;
+			},
+		};
+		const turn = solveTurn(locks);
+		let finish: () => void = () => {};
+		const held = new Promise<null>((resolve) => (finish = () => resolve(null)));
+		const first = controllerHarness({ turn, onMilestone: () => held });
+		first.controller.read();
+		await until(() => first.milestoneCalls.length === 1);
+		// The second has its first light at once, and only then waits.
+		const second = controllerHarness({ turn });
+		second.controller.read();
+		await until(() => second.events.some((event) => event.event === 'published'));
+		// A third gives up while it waits, and holds nobody up.
+		const third = controllerHarness({ turn });
+		third.controller.read();
+		await until(() => third.events.some((event) => event.event === 'published'));
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(second.allocateCalls).toHaveLength(0);
+		expect(second.controller.stats().running).toBe(true);
+		third.controller.dispose();
+		// The first is stopped in the middle of its solve.
+		first.controller.dispose();
+		await until(() => second.milestoneCalls.length === 2 && !second.controller.stats().running);
+		expect(third.milestoneCalls).toHaveLength(0);
+		// The second has ended by itself, so the turn is free again.
+		const fourth = controllerHarness({ turn });
+		fourth.controller.read();
+		await until(() => fourth.milestoneCalls.length === 2 && !fourth.controller.stats().running);
+		finish();
+		second.controller.dispose();
+		fourth.controller.dispose();
+	});
+
+	it('asks the worker for nothing more once it was stopped while it waited for its turn', async () => {
+		const turn: SolveTurn = (signal) =>
+			new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+		const h = controllerHarness({ turn });
+		h.controller.read();
+		await until(() => h.events.some((event) => event.event === 'published'));
+		(h.settled as { serial: number }).serial = 2;
+		(h.settled.sources as { key: string }).key = 'sun-edited';
+		h.controller.read();
+		await until(() => h.causticCalls.length === 2);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		// Such a request would take the place of the one the new update makes.
+		expect(h.allocateCalls).toHaveLength(0);
+		expect(h.events.filter((event) => event.event === 'stale-rejected')).toHaveLength(1);
+		h.controller.dispose();
+	});
+
+	it('takes a turn when retained light was to answer but a fresh plan came', async () => {
+		const answered = () => {
+			const plan = canonicalPlan(1, ['sun']);
+			return { plan, allocation: allocationFor(plan) };
+		};
+		const run = async (retained: boolean) => {
+			let give: () => void = () => {};
+			let asked = 0;
+			const h = controllerHarness({
+				turn: () => {
+					asked++;
+					return new Promise((resolve) => (give = () => resolve(() => {})));
+				},
+				firstLight: () =>
+					({ status: 'cancelled', reason: 'relight-ready', epoch: EPOCH }) as CausticOutcome,
+				allocationReply: () => {
+					const { plan, allocation } = answered();
+					return {
+						contract: WS6_ALLOCATION_REPLY_CONTRACT,
+						ok: true,
+						plan,
+						allocation: retained
+							? {
+									...allocation,
+									reason: 'relight-reused',
+									pilotReplicates: 0,
+									pilotRootsPerReplicate: 0,
+								}
+							: allocation,
+						guideKey: null,
+						labels: [],
+					};
+				},
+			});
+			h.controller.read();
+			await until(() => (retained ? h.milestoneCalls.length === 2 : asked === 1));
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			const before = { asked, milestones: h.milestoneCalls.length };
+			give();
+			await until(() => h.milestoneCalls.length === 2 && !h.controller.stats().running);
+			h.controller.dispose();
+			return before;
+		};
+		expect(await run(false)).toEqual({ asked: 1, milestones: 0 });
+		expect(await run(true)).toEqual({ asked: 0, milestones: 2 });
+	});
+
+	it('starts again what the absence of the view cancelled, but only once it is back', async () => {
+		let away = true;
+		const h = controllerHarness({ allocationReply: () => (away ? null : allocated()) });
+		const allocated = (): Ws6AllocationReply => {
+			const plan = canonicalPlan(1, ['sun']);
+			return {
+				contract: WS6_ALLOCATION_REPLY_CONTRACT,
+				ok: true,
+				plan,
+				allocation: allocationFor(plan),
+				guideKey: null,
+				labels: [],
+			};
+		};
+		h.controller.read();
+		await until(() => h.controller.stats().cancelled === 1);
+		away = false;
+		h.controller.read();
+		expect(h.controller.stats().starts).toBe(1);
+		h.controller.resume();
+		h.controller.read();
+		expect(h.controller.stats().starts).toBe(2);
+		await until(() => h.milestoneCalls.length === 2 && !h.controller.stats().running);
+		expect(h.controller.stats().lastStatus).toBe('published');
+		h.controller.dispose();
+	});
+
+	it('keeps one scene identity when milestones refine the first light cells', async () => {
+		const harness = controllerHarness({ canonical: true });
+		const seen: unknown[] = [];
+		try {
+			harness.controller.observe((event) => {
+				if (event.event === 'published')
+					queueMicrotask(() => seen.push(harness.controller.read()?.identity.dependencies));
+			});
+			harness.controller.read();
+			await until(
+				() => harness.milestoneCalls.length === 2 && !harness.controller.stats().running,
+			);
+			await until(() => seen.length === 3);
+			// A changed dependency within one scene revision reads as an edit and hides the light.
+			expect(seen[0]).toBeTruthy();
+			expect(seen[1]).toEqual(seen[0]);
+			expect(seen[2]).toEqual(seen[0]);
+			expect(harness.controller.stats().lastReport?.cellSizeM).toBe(0.125);
 		} finally {
 			harness.controller.dispose();
 		}
@@ -961,6 +1162,43 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 			// resident scene host with one producer resident at a time.
 			expect(state.worker().causticRequests).toBeGreaterThanOrEqual(1);
 			expect(state.frame().state).toBe('valid');
+			expect(stats.ws6FirstLightMs).not.toBeNull();
+			// Every root of the plan is reported, once.
+			const ranges = stats.lastReport!.rootRanges;
+			for (let replicate = 0; replicate < 8; replicate++)
+				expect(ranges.filter((range) => range.replicateIndex === replicate)).toEqual(
+					[0, 4096].map((firstOrdinal) => ({
+						sourceId: 'sun',
+						replicateIndex: replicate,
+						firstOrdinal,
+						count: 4096,
+					})),
+				);
+
+			// The same sun, twice as bright: its finished light answers, so there is no first look.
+			const { sources } = state as unknown as {
+				sources: { key: string; lights: { irradiance: number[] }[] };
+			};
+			sources.lights[0]!.irradiance = [20, 20, 20];
+			sources.key = 'sun-2';
+			await state.settle();
+			state.frame();
+			await untilHarness(
+				() => state.controller.stats().starts === 2 && !state.controller.stats().running,
+				'the brighter sun',
+				60_000,
+			);
+			const brighter = state.controller.stats();
+			expect(brighter.lastStatus).toBe('published');
+			expect(brighter.ws6FirstLightMs).toBeNull();
+			expect(brighter.lastReport?.roots).toBe(0);
+			expect(brighter.lastReport?.rootRanges).toEqual([]);
+			expect(brighter.lastReport?.lifecycle.relight).toMatchObject({
+				mode: 'recombined',
+				gains: { sun: 2 },
+			});
+			const flux = (report: typeof stats.lastReport) => report!.variability!.perSource.sun!.flux;
+			expect(flux(brighter.lastReport) / flux(stats.lastReport)).toBeCloseTo(2, 9);
 		} finally {
 			state.dispose();
 		}
@@ -1090,6 +1328,7 @@ describe('WS6 scene-host continuation recipe (real producer)', () => {
 					],
 					unresolvedFlags: [],
 					budgetCapped: false,
+					receiver: { leaves: 256, bytes: 256 * 1440 },
 				},
 			};
 			const baseRequest = {

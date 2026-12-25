@@ -7,8 +7,19 @@
  * multi-source aggregate. Missing evidence, empty event lists and unsampled
  * sources fail closed as `evidence-unavailable`.
  */
-import { freezeContract } from './contract';
-import { evaluateExactResponse, responseDescriptorKey } from './response-eval';
+import { freezeContract, sealContract } from './contract';
+import {
+	evaluateExactResponse,
+	responseDescriptorKey,
+	supportsSeparableMoments,
+} from './response-eval';
+import {
+	evaluateUReceiverTable,
+	findUReceiverTableLeaf,
+	uReceiverTableResponseKey,
+	type UReceiverTable,
+	type UReceiverTableLeaf,
+} from './u-receiver-table';
 import {
 	findUReceiverStoreEntry,
 	isRegisteredUReceiverStore,
@@ -23,6 +34,7 @@ import type {
 	UReceiverQueryContribution,
 	UReceiverQueryFailure,
 	UReceiverQueryResult,
+	UReceiverStoreIdentity,
 } from './u-receiver-types';
 
 function fail(
@@ -48,6 +60,89 @@ function exactEventsFor(
 	);
 }
 
+/**
+ * Answer from exact statistics. The point was located in the same partition the leaf ids name.
+ * `queryUReceiver` checks its input first; the eye walk calls this with a query it just built.
+ */
+export function queryTableLeaf(
+	identity: UReceiverStoreIdentity,
+	table: UReceiverTable,
+	leaf: UReceiverTableLeaf,
+	query: UReceiverQuery,
+): UReceiverQueryResult {
+	const identityMismatch = validateUReceiverIdentityMatch(identity, query.expected, leaf.leafId);
+	if (identityMismatch)
+		return fail(
+			'withheld',
+			identityMismatch,
+			`U receiver identity does not match (${identityMismatch}).`,
+		);
+	if (query.point.side !== leaf.side)
+		return fail('withheld', 'support-mismatch', 'Query point lies on the other side of the leaf.');
+	if (query.family !== leaf.family)
+		return fail(
+			'unavailable',
+			'evidence-unavailable',
+			'No exact incident evidence exists for the declared response family.',
+		);
+	const separable = supportsSeparableMoments(leaf.response);
+	const coverage = leaf.lit ? ('supported' as const) : ('sampled-zero' as const);
+	const descriptorKey = uReceiverTableResponseKey(table, leaf.index);
+	const contributions: UReceiverQueryContribution[] = [];
+	const total: [number, number, number] = [0, 0, 0];
+	let incidentPower = 0;
+	for (const sourceId of query.sourceIds) {
+		const source = table.sourceIds.indexOf(sourceId);
+		if (source < 0)
+			return fail(
+				'unavailable',
+				'evidence-unavailable',
+				`No incident evidence exists for requested source ${sourceId}.`,
+			);
+		const answer = evaluateUReceiverTable(table, leaf.index, source, query.outgoingDirection);
+		for (let c = 0; c < 3; c++) total[c]! += answer.rgb[c]!;
+		incidentPower += answer.incidentPower;
+		contributions.push({
+			sourceId,
+			rgb: answer.rgb,
+			incidentPower: answer.incidentPower,
+			tag: {
+				kind: 'u-receiver-contribution',
+				leafId: leaf.leafId,
+				sourceId,
+				family: leaf.family,
+				responseClass: 'U',
+				query: leaf.response.query,
+				descriptorKey,
+				side: leaf.side,
+				coverage,
+				eventIds: [`u:${leaf.leafId}:${sourceId}`],
+				sampledZero: answer.incidentPower === 0,
+			},
+		});
+	}
+	if (!total.every(Number.isFinite) || !Number.isFinite(incidentPower))
+		return fail('withheld', 'non-finite-u-response', 'Summed U response is non-finite.');
+	const sampledZero = incidentPower === 0;
+	const labels = [separable ? 'exact-u-moments' : 'exact-u-events'];
+	if (sampledZero) labels.unshift('sampled-zero');
+	if (contributions.some((entry) => entry.rgb.some((value) => value < 0)))
+		labels.push('signed-negative-lobe-preserved');
+	return {
+		ok: true as const,
+		status: sampledZero ? ('sampled-zero' as const) : ('measured' as const),
+		sampledZero,
+		rgb: total,
+		incidentPower,
+		contributions,
+		leafId: leaf.leafId,
+		point: query.point,
+		family: leaf.family,
+		coverage,
+		labels,
+	};
+}
+
 export function queryUReceiver(store: unknown, queryInput: unknown): UReceiverQueryResult {
 	if (!isRegisteredUReceiverStore(store))
 		return fail(
@@ -59,6 +154,10 @@ export function queryUReceiver(store: unknown, queryInput: unknown): UReceiverQu
 	if (!checkedQuery.ok) return fail('invalid', 'invalid-u-query', messageOf(checkedQuery.issues));
 	const query = checkedQuery.value as UReceiverQuery;
 	const entry = findUReceiverStoreEntry(store, query.expected.leafId);
+	if (!entry && store.table) {
+		const leaf = findUReceiverTableLeaf(store.table, query.expected.leafId);
+		if (leaf) return sealContract(queryTableLeaf(store.identity, store.table, leaf, query));
+	}
 	if (!entry)
 		return fail(
 			'unavailable',

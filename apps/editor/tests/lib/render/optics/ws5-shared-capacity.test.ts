@@ -1,3 +1,5 @@
+import { createAppCapacity } from '$lib/render/optics/app-capacity';
+import { receiverGeometryKey } from '$lib/render/g4/lifecycle-dependencies';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	OPTICAL_CPU_TRIAL_BYTES,
@@ -7,6 +9,8 @@ import {
 import {
 	DEGRADATION_LADDER,
 	OPTICAL_FLOOR_POLICY,
+	OPTICAL_WORKING_TARGET_BYTES,
+	appLimits,
 	detectOpticalTier,
 	evaluateWithholdingTrigger,
 	limitsForTier,
@@ -307,6 +311,28 @@ describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
 		expect(capacity.stats().used.cpu).toBe(0);
 		expect(capacity.stats().cacheCount).toBe(0);
 	});
+
+	it('shares one full-resolution receiver mesh between cell limits it fits', () => {
+		const cache = receiverGeometryCache(new OpticalScene());
+		const deps = {
+			epoch: 'e:1:0:1',
+			sceneDigest: 'digest-1',
+			patchSizeM: 0.5,
+			cellSizeM: 0.125,
+			maxLeaves: 16_384,
+		};
+		const built = { accountedBytes: 1, mesh: { leafCount: 5_000 } } as unknown as BuiltReceiverGeometry;
+		cache.store(deps, built, 0.125);
+		const wider = cache.lookup({ ...deps, maxLeaves: 131_072 });
+		expect(wider?.built).toBe(built);
+		expect(wider?.key).toBe(receiverGeometryKey({ ...deps, maxLeaves: 131_072 }));
+		// 5,000 cells do not fit half of 8,192, so that limit builds its own coarser mesh.
+		expect(cache.lookup({ ...deps, maxLeaves: 8_192 })).toBeNull();
+
+		// A coarsened mesh belongs to the limit that forced it.
+		cache.store(deps, built, 0.25);
+		expect(cache.lookup({ ...deps, maxLeaves: 131_072 })).toBeNull();
+	});
 });
 
 describe('WS5 · tier detection, degradation ladder & withholding triggers', () => {
@@ -324,6 +350,81 @@ describe('WS5 · tier detection, degradation ladder & withholding triggers', () 
 		expect(limitsForTier(OPTICAL_FLOOR_POLICY, 'tier-0-subfloor').cpu).toBeLessThan(
 			limitsForTier(OPTICAL_FLOOR_POLICY, 'tier-1-floor-m2-16gb').cpu,
 		);
+	});
+
+	it('gives the experimental app budget only to machines that report the floor tier\'s memory', () => {
+		const app = appLimits({ deviceMemory: 8 });
+		expect(app).toEqual({
+			cpu: 1024 * 2 ** 20,
+			gpu: 256 * 2 ** 20,
+			unified: 1024 * 2 ** 20,
+			peak: 1280 * 2 ** 20,
+		});
+		expect(OPTICAL_WORKING_TARGET_BYTES).toBe(750 * 2 ** 20);
+		expect(appLimits({})).toEqual(OPTICAL_FLOOR_POLICY.limits);
+		expect(appLimits({ deviceMemory: 4 })).toEqual(OPTICAL_FLOOR_POLICY.subfloorLimits);
+		expect(appLimits({ deviceMemory: 8, sessionDemoted: true })).toEqual(
+			OPTICAL_FLOOR_POLICY.subfloorLimits,
+		);
+	});
+
+	it('lets only job scratch use the temporary peak', () => {
+		const capacity = createOpticalCapacity({ gpu: 100, cpu: 200, unified: 200, peak: 250 });
+		expect(capacity.reserve('kept', { gpu: 0, cpu: 150 }, 'committed-optical')).not.toBeNull();
+		expect(capacity.reserve('more', { gpu: 60, cpu: 0 }, 'committed-optical')).toBeNull();
+		const scratch = capacity.reserve('job', { gpu: 60, cpu: 40 }, 'job-scratch');
+		expect(scratch).not.toBeNull();
+		expect(capacity.reserve('job', { gpu: 1, cpu: 0 }, 'job-scratch')).toBeNull();
+		scratch!.release();
+		const admitted = capacity.admitTimeline('update', [
+			{ name: 'solve', bytes: { gpu: 60, cpu: 40 }, residencyClass: 'job-scratch' },
+			{ name: 'swap', bytes: { gpu: 0, cpu: 50 }, residencyClass: 'committed-optical' },
+		]);
+		expect(admitted.ok).toBe(true);
+		const refused = capacity.admitTimeline('update', [
+			{ name: 'swap', bytes: { gpu: 60, cpu: 0 }, residencyClass: 'committed-optical' },
+		]);
+		expect(refused.ok).toBe(false);
+	});
+
+	it('makes all canvases of a page share one budget, and gives back what a canvas held', () => {
+		const app = createAppCapacity({ gpu: 100, cpu: 100, unified: 150 });
+		const stage = app.join();
+		const preview = app.join();
+		const held = stage.capacity.reserve('stage', { gpu: 40, cpu: 70 })!;
+		expect(preview.capacity.reserve('preview', { gpu: 0, cpu: 31 })).toBeNull();
+		expect(preview.capacity.stats().lastRefusal).toMatchObject({ domain: 'cpu', usedBytes: 70 });
+		expect(preview.capacity.reserve('preview', { gpu: 20, cpu: 21 })).toBeNull();
+		expect(preview.capacity.reserve('preview', { gpu: 20, cpu: 20 })).not.toBeNull();
+		held.release();
+		expect(preview.capacity.reserve('preview', { gpu: 0, cpu: 80 })).not.toBeNull();
+		preview.leave();
+		expect(stage.capacity.reserve('stage', { gpu: 50, cpu: 100 })).not.toBeNull();
+	});
+
+	it('lets caches go down to a target, the cheapest to rebuild first and none in use', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 1000 }, { now: () => 0 });
+		const gone: string[] = [];
+		for (const [id, recomputeCostMs, pinned] of [
+			['dear', 900, false],
+			['cheap', 10, false],
+			['used', 0, true],
+		] as const) {
+			const lease = capacity.reserve(id, { gpu: 0, cpu: 100 }, 'reproducible-cache')!;
+			capacity.registerCache({
+				id,
+				owner: id,
+				bytes: { gpu: 0, cpu: 100 },
+				recomputeCostMs,
+				isPinned: () => pinned,
+				evict: () => (gone.push(id), lease.release()),
+			});
+		}
+		expect(capacity.trim(300)).toEqual([]);
+		expect(capacity.trim(250)).toEqual(['cheap']);
+		expect(capacity.trim(0)).toEqual(['dear']);
+		expect(gone).toEqual(['cheap', 'dear']);
+		expect(capacity.held()).toEqual({ gpu: 0, cpu: 100 });
 	});
 
 	it('implements L0–L6 degradation ladder and observable runtime withholding triggers', () => {

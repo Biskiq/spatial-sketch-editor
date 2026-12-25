@@ -14,18 +14,23 @@ import type { Vec3 } from '../atmosphere/types';
 import type { ReflectanceTable } from '../diffuse/types';
 import {
 	compareCodeUnits,
-	freezeContract,
 	issue,
 	isNonEmptyString,
 	isPlainObject,
 	type ValidationIssue,
 } from './contract';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
-import { polygonContainsPointHalfOpen, type Point2, type Polygon2 } from './chart-geometry';
+import {
+	polygonContainsPointHalfOpen,
+	type Point2,
+	type Polygon2,
+	trianglesSide,
+} from './chart-geometry';
 import type { CausticWorldLabReadback } from './caustic-readback';
 import type { OpticalHit } from '../optics/types';
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
+import { daylightIrradiance } from './received-daylight';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 
 export const CAUSTIC_Q_PROVIDER_CONTRACT = 'g4-caustic-q-provider/v1' as const;
@@ -52,6 +57,8 @@ export type CausticQResult =
 			readonly ok: true;
 			readonly radiance: readonly [number, number, number];
 			readonly localExitance: readonly [number, number, number];
+			/** The part of `localExitance` that receivers gathered. */
+			readonly daylightExitance: readonly [number, number, number];
 			readonly bounceExitance: readonly [number, number, number];
 			readonly totalExitance: readonly [number, number, number];
 			readonly patchKey: string;
@@ -217,7 +224,6 @@ export type CausticQBindingMatch = {
 	readonly point: Point2;
 };
 
-/** Find the unique V1 patch binding that covers an optical hit. */
 /**
  * A V1 patch binding stores the optical material identity (a JSON tuple whose
  * first element is the drawable UUID); an OpticalHit carries the drawable UUID.
@@ -235,6 +241,7 @@ function bindingMaterialMatches(binding: V1PatchChartBinding, materialId: string
 	}
 }
 
+/** Find the unique V1 patch binding that covers an optical hit. */
 export function findCausticQBindingForHit(
 	bindings: readonly V1PatchChartBinding[],
 	hit: OpticalHit,
@@ -263,9 +270,75 @@ export function findCausticQBindingForHit(
 			candidates.push({ binding, point: projected.point });
 		}
 	}
-	if (candidates.length === 0) return null;
-	candidates.sort((a, b) => compareCodeUnits(a.binding.patchKey, b.binding.patchKey));
-	return candidates[0]!;
+	let best: CausticQBindingMatch | null = null;
+	for (const candidate of candidates)
+		if (best === null || isBetterBinding(candidate.binding, best.binding, hit.normal))
+			best = candidate;
+	return best ?? findSeamBinding(bindings, hit, side);
+}
+
+/**
+ * D1 cuts a receiver a coordinate tolerance (1e-6 of the scene's reach) outside a solid that rests
+ * on it, so a visible strip some micrometres wide beside every contact belongs to no patch. A hit
+ * there is on the same flat surface as the patch it borders and reads that patch at its edge.
+ */
+const CONTACT_SEAM = DEFAULT_PLANE_TOLERANCE;
+/** How far inside the edge the point is put, beyond the 1 nm grid that cells snap to. */
+const SEAM_INSET = 1e-7;
+
+function findSeamBinding(
+	bindings: Iterable<V1PatchChartBinding>,
+	hit: OpticalHit,
+	side: 0 | 1,
+): CausticQBindingMatch | null {
+	let best: CausticQBindingMatch | null = null;
+	let nearest = CONTACT_SEAM;
+	for (const binding of bindings) {
+		if (binding.path !== hit.instancePath || binding.side !== side) continue;
+		if (facing(binding.frame, hit.normal) < 1023) continue;
+		if (!bindingMaterialMatches(binding, hit.materialId)) continue;
+		const { point, planeDistance } = projectPointToChart(binding, hit.position);
+		if (planeDistance > CONTACT_SEAM) continue;
+		const chart = chartTriangles(binding);
+		for (let t = 0; t < chart.length; t += 6)
+			for (let i = 0; i < 6; i += 2) {
+				const [au, av] = [chart[t + i]!, chart[t + i + 1]!];
+				const [eu, ev] = [chart[t + ((i + 2) % 6)]! - au, chart[t + ((i + 3) % 6)]! - av];
+				const along = ((point[0] - au) * eu + (point[1] - av) * ev) / (eu * eu + ev * ev);
+				const at = Math.min(1, Math.max(0, along));
+				const [u, v] = [au + at * eu, av + at * ev];
+				const distance = Math.hypot(point[0] - u, point[1] - v);
+				if (!(distance < nearest)) continue;
+				nearest = distance;
+				const du = (chart[t]! + chart[t + 2]! + chart[t + 4]!) / 3 - u;
+				const dv = (chart[t + 1]! + chart[t + 3]! + chart[t + 5]!) / 3 - v;
+				const inset = Math.min(1, SEAM_INSET / Math.hypot(du, dv));
+				best = { binding, point: [u + du * inset, v + dv * inset] };
+			}
+	}
+	return best;
+}
+
+/** How squarely a chart faces along a hit normal, coarse enough to ignore rounding. */
+const facing = (frame: V1PatchChartBinding['frame'], normal: Vec3): number =>
+	Math.round(
+		1024 *
+			Math.abs(
+				frame.normal[0] * normal[0] + frame.normal[1] * normal[1] + frame.normal[2] * normal[2],
+			),
+	);
+
+/**
+ * A hit within the plane tolerance of an edge lies on both faces that meet there, so the face it
+ * struck decides. Patches that face the same way fall back to the lowest key.
+ */
+function isBetterBinding(
+	candidate: V1PatchChartBinding,
+	best: V1PatchChartBinding,
+	normal: Vec3,
+): boolean {
+	const lead = facing(candidate.frame, normal) - facing(best.frame, normal);
+	return lead === 0 ? compareCodeUnits(candidate.patchKey, best.patchKey) < 0 : lead > 0;
 }
 
 /** Find the V1 patch binding that covers a world-space point on any receiver chart. */
@@ -652,7 +725,8 @@ function indexPatchKeys(config: unknown): Map<string, number> {
 	return index;
 }
 
-function bindingDrawableId(binding: V1PatchChartBinding): string | null {
+/** The drawable whose material a binding carries, as an optical hit names it. */
+export function bindingDrawableId(binding: V1PatchChartBinding): string | null {
 	if (!binding.material.startsWith('[')) return binding.material;
 	try {
 		const parsed = JSON.parse(binding.material) as unknown;
@@ -673,10 +747,22 @@ type CellGroupIndex = {
 	readonly maxV: number;
 };
 
+type IndexedBinding = {
+	readonly binding: V1PatchChartBinding;
+	readonly drawableId: string | null;
+	readonly planeTolerance: number;
+	/** Chart bounds, when the binding has triangles. */
+	bounds: ReturnType<typeof bindingChartBounds>;
+	/** Chart coordinates of the triangles, six per triangle; made at the first hit nearby. */
+	chart: Float64Array | null;
+};
+
 type BindingGroupIndex = {
-	readonly bindings: readonly V1PatchChartBinding[];
+	readonly bindings: readonly IndexedBinding[];
 	readonly frame: V1PatchChartBinding['frame'];
-	readonly bins: readonly (readonly V1PatchChartBinding[])[] | null;
+	/** The largest plane tolerance of the group. */
+	readonly planeTolerance: number;
+	readonly bins: readonly (readonly IndexedBinding[])[] | null;
 	readonly binCountU: number;
 	readonly binCountV: number;
 	readonly minU: number;
@@ -686,10 +772,11 @@ type BindingGroupIndex = {
 };
 
 type QProviderIndex = {
+	/** Gathered irradiance of a cell, when the field has any. */
+	readonly daylight?: ((cellId: string) => readonly [number, number, number] | null) | null;
 	readonly patchIndexByKey: ReadonlyMap<string, number>;
-	readonly bindingGroupsByPathSide: ReadonlyMap<string, readonly BindingGroupIndex[]>;
-	readonly drawableIdByBinding: ReadonlyMap<V1PatchChartBinding, string | null>;
-	readonly cellsByKey: ReadonlyMap<string, CellGroupIndex>;
+	readonly bindings: BindingLookup;
+	readonly cells: CellLookup;
 };
 
 const CELL_BOUND_TOLERANCE = 1e-9;
@@ -822,9 +909,10 @@ function bindingChartBounds(binding: V1PatchChartBinding): {
 }
 
 function buildBindingGroupIndex(
-	bindings: readonly V1PatchChartBinding[],
+	bindings: readonly IndexedBinding[],
 	frame: V1PatchChartBinding['frame'],
 ): BindingGroupIndex {
+	let planeTolerance = 0;
 	let minU = Number.POSITIVE_INFINITY;
 	let maxU = Number.NEGATIVE_INFINITY;
 	let minV = Number.POSITIVE_INFINITY;
@@ -835,8 +923,9 @@ function buildBindingGroupIndex(
 		readonly minV: number;
 		readonly maxV: number;
 	} | null)[] = [];
-	for (const binding of bindings) {
-		const b = bindingChartBounds(binding);
+	for (const entry of bindings) {
+		planeTolerance = Math.max(planeTolerance, entry.planeTolerance);
+		const b = (entry.bounds = bindingChartBounds(entry.binding));
 		bounds.push(b);
 		if (!b) continue;
 		minU = Math.min(minU, b.minU);
@@ -848,6 +937,7 @@ function buildBindingGroupIndex(
 		return {
 			bindings,
 			frame,
+			planeTolerance,
 			bins: null,
 			binCountU: 1,
 			binCountV: 1,
@@ -861,7 +951,7 @@ function buildBindingGroupIndex(
 	const target = Math.min(64, Math.max(1, Math.ceil(Math.sqrt(bindings.length))));
 	const binCountU = width > 0 ? target : 1;
 	const binCountV = height > 0 ? target : 1;
-	const bins: V1PatchChartBinding[][] = Array.from({ length: binCountU * binCountV }, () => []);
+	const bins: IndexedBinding[][] = Array.from({ length: binCountU * binCountV }, () => []);
 	for (let i = 0; i < bindings.length; i++) {
 		const b = bounds[i]!;
 		if (!b) continue;
@@ -912,6 +1002,7 @@ function buildBindingGroupIndex(
 	return {
 		bindings,
 		frame,
+		planeTolerance,
 		bins,
 		binCountU,
 		binCountV,
@@ -923,13 +1014,22 @@ function buildBindingGroupIndex(
 }
 
 type BindingLookup = {
-	readonly bindingGroupsByPathSide: ReadonlyMap<string, readonly BindingGroupIndex[]>;
-	readonly drawableIdByBinding: ReadonlyMap<V1PatchChartBinding, string | null>;
+	/** Front and back groups of each occurrence path. */
+	readonly groups: ReadonlyMap<string, readonly [BindingGroupIndex[], BindingGroupIndex[]]>;
+	/** The last answer: one hit is asked for its Q, its U point and its patch in turn. */
+	last: { readonly hit: OpticalHit; readonly match: CausticQBindingMatch | null } | null;
+};
+
+type CellLookup = {
+	readonly byKey: ReadonlyMap<string, CellGroupIndex>;
+	/** The same groups by binding, filled as bindings are hit. */
+	readonly byBinding: Map<V1PatchChartBinding, CellGroupIndex | null>;
+	last: { readonly match: CausticQBindingMatch; readonly cell: ReceiverCell | null } | null;
 };
 
 /** Lookups of finished geometry built ahead of the synchronous install that needs them. */
 const PREPARED_BINDINGS = new WeakMap<object, BindingLookup>();
-const PREPARED_CELLS = new WeakMap<object, Map<string, CellGroupIndex>>();
+const PREPARED_CELLS = new WeakMap<object, CellLookup>();
 /** Bindings or cells indexed between two pauses. */
 const LOOKUP_STEP_ITEMS = 64;
 
@@ -953,42 +1053,43 @@ function buildBindingLookup(bindings: readonly V1PatchChartBinding[]): BindingLo
 function* bindingLookupSteps(
 	bindings: readonly V1PatchChartBinding[],
 ): Generator<void, BindingLookup, void> {
-	const grouped = new Map<string, Map<string, V1PatchChartBinding[]>>();
-	const drawableIdByBinding = new Map<V1PatchChartBinding, string | null>();
+	const grouped = new Map<string, [Map<string, IndexedBinding[]>, Map<string, IndexedBinding[]>]>();
 	let indexed = 0;
 	for (const binding of bindings) {
 		if (++indexed % LOOKUP_STEP_ITEMS === 0) yield;
-		const key = `${binding.path}\0${binding.side}`;
+		let sides = grouped.get(binding.path);
+		if (!sides) grouped.set(binding.path, (sides = [new Map(), new Map()]));
+		const byFrame = sides[binding.side];
 		const sig = frameSignature(binding.frame);
-		let byFrame = grouped.get(key);
-		if (!byFrame) {
-			byFrame = new Map();
-			grouped.set(key, byFrame);
-		}
+		const entry: IndexedBinding = {
+			binding,
+			drawableId: bindingDrawableId(binding),
+			planeTolerance: DEFAULT_PLANE_TOLERANCE * Math.max(1, Math.sqrt(binding.area)),
+			bounds: null,
+			chart: null,
+		};
 		const list = byFrame.get(sig);
-		if (list) list.push(binding);
-		else byFrame.set(sig, [binding]);
-		drawableIdByBinding.set(binding, bindingDrawableId(binding));
+		if (list) list.push(entry);
+		else byFrame.set(sig, [entry]);
 	}
-	const bindingGroupsByPathSide = new Map<string, BindingGroupIndex[]>();
-	for (const [key, byFrame] of grouped) {
-		const groups: BindingGroupIndex[] = [];
-		for (const list of byFrame.values()) {
-			groups.push(buildBindingGroupIndex(list, list[0]!.frame));
-			yield;
-		}
-		bindingGroupsByPathSide.set(key, groups);
+	const groups = new Map<string, [BindingGroupIndex[], BindingGroupIndex[]]>();
+	for (const [path, sides] of grouped) {
+		const built: [BindingGroupIndex[], BindingGroupIndex[]] = [[], []];
+		for (const side of [0, 1] as const)
+			for (const list of sides[side].values()) {
+				built[side].push(buildBindingGroupIndex(list, list[0]!.binding.frame));
+				yield;
+			}
+		groups.set(path, built);
 	}
-	return { bindingGroupsByPathSide, drawableIdByBinding };
+	return { groups, last: null };
 }
 
-function buildCellLookup(mesh: ReceiverMesh | undefined): Map<string, CellGroupIndex> {
+function buildCellLookup(mesh: ReceiverMesh | undefined): CellLookup {
 	return (mesh && PREPARED_CELLS.get(mesh)) ?? drainSteps(cellLookupSteps(mesh));
 }
 
-function* cellLookupSteps(
-	mesh: ReceiverMesh | undefined,
-): Generator<void, Map<string, CellGroupIndex>, void> {
+function* cellLookupSteps(mesh: ReceiverMesh | undefined): Generator<void, CellLookup, void> {
 	const grouped = new Map<string, ReceiverCell[]>();
 	if (Array.isArray(mesh?.cells)) {
 		let indexed = 0;
@@ -1012,78 +1113,179 @@ function* cellLookupSteps(
 		cellsByKey.set(key, buildCellGroupIndex(cells));
 		yield;
 	}
-	return cellsByKey;
+	return { byKey: cellsByKey, byBinding: new Map(), last: null };
 }
 
 function buildQProviderIndex(config: CausticQProviderConfig): QProviderIndex {
 	const patchIndexByKey = indexPatchKeys(config);
-	const { bindingGroupsByPathSide, drawableIdByBinding } = buildBindingLookup(
-		Array.isArray(config.bindings) ? config.bindings : [],
-	);
-	const cellsByKey = buildCellLookup(config.mesh);
-	return { patchIndexByKey, bindingGroupsByPathSide, drawableIdByBinding, cellsByKey };
+	return {
+		patchIndexByKey,
+		bindings: buildBindingLookup(Array.isArray(config.bindings) ? config.bindings : []),
+		cells: buildCellLookup(config.mesh),
+		daylight: daylightIrradiance(config.field),
+	};
+}
+
+/** Chart coordinates of a binding's triangles, six per triangle. */
+export function chartTriangles(binding: V1PatchChartBinding): Float64Array {
+	const count = Math.floor(binding.triangles.length / 9) * 3;
+	const { origin, uAxis, vAxis } = binding.frame;
+	const out = new Float64Array(count * 2);
+	for (let corner = 0; corner < count; corner++) {
+		const x = binding.triangles[corner * 3]! - origin[0];
+		const y = binding.triangles[corner * 3 + 1]! - origin[1];
+		const z = binding.triangles[corner * 3 + 2]! - origin[2];
+		out[corner * 2] = x * uAxis[0] + y * uAxis[1] + z * uAxis[2];
+		out[corner * 2 + 1] = x * vAxis[0] + y * vAxis[1] + z * vAxis[2];
+	}
+	return out;
 }
 
 function findIndexedBindingForHit(
 	index: QProviderIndex,
 	hit: OpticalHit,
 ): CausticQBindingMatch | null {
-	const side = hit.side === 'front' ? 0 : 1;
-	const groups = index.bindingGroupsByPathSide.get(`${hit.instancePath}\0${side}`);
-	if (!groups || groups.length === 0) return null;
-	const scan = (strictHalfOpen: boolean): CausticQBindingMatch | null => {
-		let best: CausticQBindingMatch | null = null;
-		for (const group of groups) {
-			const projected = projectFrameToChart(group.frame, hit.position);
-			const [px, py] = projected.point;
-			let candidates: readonly V1PatchChartBinding[];
-			if (group.bins === null) {
-				candidates = group.bindings;
-			} else {
-				if (
-					px < group.minU - BINDING_BOUND_TOLERANCE ||
-					px > group.maxU + BINDING_BOUND_TOLERANCE ||
-					py < group.minV - BINDING_BOUND_TOLERANCE ||
-					py > group.maxV + BINDING_BOUND_TOLERANCE
-				)
-					continue;
-				const width = group.maxU - group.minU;
-				const height = group.maxV - group.minV;
-				const iu =
-					width > 0
-						? Math.min(
-								group.binCountU - 1,
-								Math.max(0, Math.floor((px - group.minU) / (width / group.binCountU))),
-							)
-						: 0;
-				const iv =
-					height > 0
-						? Math.min(
-								group.binCountV - 1,
-								Math.max(0, Math.floor((py - group.minV) / (height / group.binCountV))),
-							)
-						: 0;
-				candidates = group.bins[iv * group.binCountU + iu]!;
-			}
-			for (const binding of candidates) {
-				if (
-					binding.material !== hit.materialId &&
-					index.drawableIdByBinding.get(binding) !== hit.materialId
-				)
-					continue;
-				const scale = Math.max(1, Math.sqrt(binding.area));
-				if (projected.planeDistance > DEFAULT_PLANE_TOLERANCE * scale) continue;
-				if (!bindingContainsPoint(binding, projected.point, strictHalfOpen)) continue;
-				if (best === null || compareCodeUnits(binding.patchKey, best.binding.patchKey) < 0)
-					best = {
-						binding,
-						point: [projected.point[0], projected.point[1]],
-					};
-			}
+	const lookup = index.bindings;
+	if (lookup.last?.hit === hit) return lookup.last.match;
+	const groups = lookup.groups.get(hit.instancePath)?.[hit.side === 'front' ? 0 : 1];
+	const match = groups
+		? (scanBindings(groups, hit, true) ??
+			scanBindings(groups, hit, false) ??
+			findSeamBinding(seamCandidates(groups, hit), hit, hit.side === 'front' ? 0 : 1))
+		: null;
+	lookup.last = { hit, match };
+	return match;
+}
+
+/** Patches whose chart bounds come within a contact seam of the hit. */
+function* seamCandidates(
+	groups: readonly BindingGroupIndex[],
+	hit: OpticalHit,
+): Generator<V1PatchChartBinding, void, void> {
+	for (const group of groups) {
+		const { point, planeDistance } = projectFrameToChart(group.frame, hit.position);
+		if (planeDistance > CONTACT_SEAM) continue;
+		const [u, v] = point;
+		for (const { binding, bounds } of group.bindings)
+			if (
+				bounds &&
+				u >= bounds.minU - CONTACT_SEAM &&
+				u <= bounds.maxU + CONTACT_SEAM &&
+				v >= bounds.minV - CONTACT_SEAM &&
+				v <= bounds.maxV + CONTACT_SEAM
+			)
+				yield binding;
+	}
+}
+
+function scanBindings(
+	groups: readonly BindingGroupIndex[],
+	hit: OpticalHit,
+	strictHalfOpen: boolean,
+): CausticQBindingMatch | null {
+	let best: CausticQBindingMatch | null = null;
+	const [x, y, z] = hit.position;
+	for (const group of groups) {
+		const { origin, uAxis, vAxis, normal } = group.frame;
+		const dx = x - origin[0];
+		const dy = y - origin[1];
+		const dz = z - origin[2];
+		const plane = Math.abs(dx * normal[0] + dy * normal[1] + dz * normal[2]);
+		if (plane > group.planeTolerance) continue;
+		const px = dx * uAxis[0] + dy * uAxis[1] + dz * uAxis[2];
+		const py = dx * vAxis[0] + dy * vAxis[1] + dz * vAxis[2];
+		let candidates = group.bindings;
+		if (group.bins !== null) {
+			if (
+				px < group.minU - BINDING_BOUND_TOLERANCE ||
+				px > group.maxU + BINDING_BOUND_TOLERANCE ||
+				py < group.minV - BINDING_BOUND_TOLERANCE ||
+				py > group.maxV + BINDING_BOUND_TOLERANCE
+			)
+				continue;
+			const width = group.maxU - group.minU;
+			const height = group.maxV - group.minV;
+			const iu =
+				width > 0
+					? Math.min(
+							group.binCountU - 1,
+							Math.max(0, Math.floor((px - group.minU) / (width / group.binCountU))),
+						)
+					: 0;
+			const iv =
+				height > 0
+					? Math.min(
+							group.binCountV - 1,
+							Math.max(0, Math.floor((py - group.minV) / (height / group.binCountV))),
+						)
+					: 0;
+			candidates = group.bins[iv * group.binCountU + iu]!;
 		}
-		return best;
-	};
-	return scan(true) ?? scan(false);
+		for (const entry of candidates) {
+			const { binding } = entry;
+			if (binding.material !== hit.materialId && entry.drawableId !== hit.materialId) continue;
+			if (plane > entry.planeTolerance) continue;
+			const { bounds } = entry;
+			if (
+				!bounds ||
+				px < bounds.minU - BINDING_BOUND_TOLERANCE ||
+				px > bounds.maxU + BINDING_BOUND_TOLERANCE ||
+				py < bounds.minV - BINDING_BOUND_TOLERANCE ||
+				py > bounds.maxV + BINDING_BOUND_TOLERANCE
+			)
+				continue;
+			// Only a point near an edge needs the exact ownership test.
+			entry.chart ??= chartTriangles(binding);
+			const side = trianglesSide(entry.chart, px, py);
+			if (side < 0 || (side === 0 && !bindingContainsPoint(binding, [px, py], strictHalfOpen)))
+				continue;
+			if (best === null || isBetterBinding(binding, best.binding, hit.normal))
+				best = { binding, point: [px, py] };
+		}
+	}
+	return best;
+}
+
+function cellGroupOf(lookup: CellLookup, binding: V1PatchChartBinding): CellGroupIndex | null {
+	let group = lookup.byBinding.get(binding);
+	if (group === undefined) {
+		const side = binding.side === 0 ? 'front' : 'back';
+		group =
+			lookup.byKey.get(
+				cellGroupKey(binding.chartKey, binding.path, side, binding.component, binding.barrierGroup),
+			) ?? null;
+		lookup.byBinding.set(binding, group);
+	}
+	return group;
+}
+
+/** Whether a point lies clear of the edges of a cell that fills its whole bounds. */
+function insideFullCell(cell: ReceiverCell, px: number, py: number): boolean {
+	const { bounds: b, polygon } = cell;
+	if (
+		polygon.length !== 4 ||
+		px < b.uMin + CELL_BOUND_TOLERANCE ||
+		px > b.uMax - CELL_BOUND_TOLERANCE ||
+		py < b.vMin + CELL_BOUND_TOLERANCE ||
+		py > b.vMax - CELL_BOUND_TOLERANCE
+	)
+		return false;
+	for (let i = 0; i < 4; i++) {
+		const [u, v] = polygon[i]!;
+		if ((u !== b.uMin && u !== b.uMax) || (v !== b.vMin && v !== b.vMax)) return false;
+		const [nextU, nextV] = polygon[(i + 1) & 3]!;
+		if ((u === nextU) === (v === nextV)) return false;
+	}
+	return true;
+}
+
+/** The leaf at a matched point. */
+function findIndexedCell(index: QProviderIndex, match: CausticQBindingMatch): ReceiverCell | null {
+	const lookup = index.cells;
+	if (lookup.last?.match === match) return lookup.last.cell;
+	const cell = findIndexedCellForPoint(index, match.binding, match.point);
+	lookup.last = { match, cell };
+	return cell;
 }
 
 function findIndexedCellForPoint(
@@ -1091,10 +1293,7 @@ function findIndexedCellForPoint(
 	binding: V1PatchChartBinding,
 	point: Point2,
 ): ReceiverCell | null {
-	const side = binding.side === 0 ? 'front' : 'back';
-	const group = index.cellsByKey.get(
-		cellGroupKey(binding.chartKey, binding.path, side, binding.component, binding.barrierGroup),
-	);
+	const group = cellGroupOf(index.cells, binding);
 	if (!group || group.cells.length === 0) return null;
 	const [px, py] = point;
 	let candidates: ReceiverCell[] = [];
@@ -1107,7 +1306,8 @@ function findIndexedCellForPoint(
 			py > b.vMax + CELL_BOUND_TOLERANCE
 		)
 			return;
-		if (polygonContainsPointHalfOpen(cell.polygon, point)) candidates.push(cell);
+		if (insideFullCell(cell, px, py) || polygonContainsPointHalfOpen(cell.polygon, point))
+			candidates.push(cell);
 	};
 	const considerInclusive = (cell: ReceiverCell): void => {
 		const b = cell.bounds;
@@ -1165,7 +1365,10 @@ function findIndexedCellForPoint(
 					)
 				: 0;
 		if (iu0 === iu1 && iv0 === iv1) {
-			for (const cell of group.bins[iv0 * group.binCountU + iu0]!) visit(cell);
+			for (const cell of group.bins[iv0 * group.binCountU + iu0]!) {
+				visit(cell);
+				if (candidates.length === 1 && insideFullCell(cell, px, py)) return;
+			}
 			return;
 		}
 		const seen = new Set<ReceiverCell>();
@@ -1211,7 +1414,7 @@ function queryCausticQAtHitWithIndex(
 			'Hit point does not lie inside any V1 patch chart binding.',
 		);
 	const cell = index
-		? findIndexedCellForPoint(index, match.binding, match.point)
+		? findIndexedCell(index, match)
 		: findReceiverCellForPoint(config.mesh, match.binding, match.point);
 	if (!cell)
 		return fail(
@@ -1228,7 +1431,9 @@ function queryCausticQAtHitWithIndex(
 		);
 	const patchKeys = readback.ordinary.patches.keys;
 	const patchIndex = patchIndexByKey.get(match.binding.patchKey) ?? -1;
-	if (patchIndex < 0 || causticPatches.bounce.length !== 3 * patchKeys.length)
+	// D1 has no patch under glass, so nothing returns there; only the light through the glass does.
+	const underGlass = match.binding.underDielectric === true;
+	if ((patchIndex < 0 && !underGlass) || causticPatches.bounce.length !== 3 * patchKeys.length)
 		return fail(
 			'unavailable',
 			'q-patch-missing',
@@ -1249,7 +1454,7 @@ function queryCausticQAtHitWithIndex(
 			? certificate.bound
 			: 0;
 	const bounceExitance: [number, number, number] = [0, 0, 0];
-	for (let offset = 0; offset < 3; offset++) {
+	for (let offset = 0; offset < 3 && !underGlass; offset++) {
 		const channel = patchIndex * 3 + offset;
 		const value = causticPatches.bounce[channel]!;
 		const exitanceScale = hasExitanceScale
@@ -1261,16 +1466,30 @@ function queryCausticQAtHitWithIndex(
 			hasFirstResponse ? Math.abs(firstResponse[channel]!) : 0,
 		);
 		const tolerance = READBACK_ROUNDOFF * Math.max(1, bounceScale) + 2 * solverBound;
-		if (!Number.isFinite(value) || value < -tolerance)
-			return fail(
-				'withheld',
-				'invalid-caustic-bounce',
-				'Caustic patch bounce readback is negative or non-finite.',
-			);
-		bounceExitance[offset] = Math.max(0, value);
+		if (config.allowSignedResponse === true) {
+			if (!Number.isFinite(value))
+				return fail(
+					'withheld',
+					'invalid-caustic-bounce',
+					'Caustic patch bounce readback is non-finite.',
+				);
+			bounceExitance[offset] = value;
+		} else {
+			if (!Number.isFinite(value) || value < -tolerance)
+				return fail(
+					'withheld',
+					'invalid-caustic-bounce',
+					'Caustic patch bounce readback is negative or non-finite.',
+				);
+			bounceExitance[offset] = Math.max(0, value);
+		}
 	}
 	const fieldCell = field.cells[cell.cellId];
-	if (!fieldCell || !hasValidRgb(fieldCell.combinedValues))
+	const validFieldValues =
+		config.allowSignedResponse === true
+			? fieldCell && hasValidSignedRgb(fieldCell.combinedValues)
+			: fieldCell && hasValidRgb(fieldCell.combinedValues);
+	if (!validFieldValues)
 		return fail(
 			'unavailable',
 			'q-field-cell-missing',
@@ -1317,6 +1536,10 @@ function queryCausticQAtHitWithIndex(
 		rho[1] * fieldCell.combinedValues[1],
 		rho[2] * fieldCell.combinedValues[2],
 	];
+	const held = (index ? index.daylight : daylightIrradiance(field))?.(cell.cellId);
+	const daylightExitance: [number, number, number] = held
+		? [rho[0] * held[0], rho[1] * held[1], rho[2] * held[2]]
+		: [0, 0, 0];
 	const totalExitance: [number, number, number] = [
 		localExitance[0] + bounceExitance[0],
 		localExitance[1] + bounceExitance[1],
@@ -1341,6 +1564,15 @@ function queryCausticQAtHitWithIndex(
 	];
 	const diagnostic = field.status === 'provisional' || readback.causticStatus === 'provisional';
 	const labels: string[] = ['local-q-exact'];
+	if (config.allowSignedResponse === true) {
+		labels.push('linear-spectral-first');
+		if (
+			bounceExitance.some((value) => value < 0) ||
+			localExitance.some((value) => value < 0) ||
+			fieldCell.combinedValues.some((value) => value < 0)
+		)
+			labels.push('signed-negative-lobe-preserved');
+	}
 	if (readback.provenance.route === 'studio-no-d1')
 		labels.push('studio-no-d1', 'explicit-diffuse-route');
 	if (bounceExitance.some((value) => value !== 0)) labels.push('patch-constant-bounce');
@@ -1353,6 +1585,7 @@ function queryCausticQAtHitWithIndex(
 		ok: true as const,
 		radiance: Object.freeze(radiance),
 		localExitance: Object.freeze(localExitance),
+		daylightExitance: Object.freeze(daylightExitance),
 		bounceExitance: Object.freeze(bounceExitance),
 		totalExitance: Object.freeze(totalExitance),
 		patchKey: match.binding.patchKey,
@@ -1422,13 +1655,10 @@ export function createV1UReceiverHitResolver(input: {
 }): UReceiverHitResolver {
 	// Build the same path/side binding lookup and cell grid the Q provider
 	// uses once, instead of scanning every binding and mesh cell per eye hit.
-	const { bindingGroupsByPathSide, drawableIdByBinding } = buildBindingLookup(input.bindings);
-	const cellsByKey = buildCellLookup(input.mesh);
 	const index: QProviderIndex = {
 		patchIndexByKey: new Map(),
-		bindingGroupsByPathSide,
-		drawableIdByBinding,
-		cellsByKey,
+		bindings: buildBindingLookup(input.bindings),
+		cells: buildCellLookup(input.mesh),
 	};
 	const indexedBinding = (hit: OpticalHit): CausticQBindingMatch | null =>
 		findIndexedBindingForHit(index, hit);
@@ -1437,7 +1667,7 @@ export function createV1UReceiverHitResolver(input: {
 		resolve(hit) {
 			const match = indexedBinding(hit);
 			if (!match) return null;
-			const cell = findIndexedCellForPoint(index, match.binding, match.point);
+			const cell = findIndexedCell(index, match);
 			if (!cell || cell.chart.kind !== 's1-chart') return null;
 			const side = hit.side;
 			return {

@@ -236,6 +236,13 @@ export type RayRow = {
 	 */
 	chord: Uint8Array;
 	/**
+	 * WS8 dual-lane chord weights (r, g, b), read only where `spectralChord[k]` is 1.
+	 * Empty until `completeSpectralChords` finds a chord that ends on a patch.
+	 */
+	chordSpectral: Float32Array;
+	/** 1 where `chordSpectral` carries a valid dual-lane chord evaluation. */
+	spectralChord: Uint8Array;
+	/**
 	 * cosθ/(π·pdf): 1 for an unmixed cosine sample. The proposal's density and
 	 * opening index are not retained: nothing reads them once the weight is formed.
 	 */
@@ -258,6 +265,8 @@ export function emptyRow(key: string): RayRow {
 		direction: new Float32Array(0),
 		transmission: new Float32Array(0),
 		chord: new Uint8Array(0),
+		chordSpectral: new Float32Array(0),
+		spectralChord: new Uint8Array(0),
 		weight: new Float32Array(0),
 		proposal: '',
 		streamDomain: '',
@@ -286,11 +295,85 @@ export const chordWeight = (row: RayRow, k: number) =>
 export const chordChannelWeight = (row: RayRow, k: number, channel: 0 | 1 | 2) =>
 	row.chord[k] ? row.transmission[k * 3 + channel]! : 1;
 
+/** WS8 spectral lane chord weight; falls back to the RGB chord transmission. */
+export const chordSpectralWeight = (row: RayRow, k: number, channel: 0 | 1 | 2) =>
+	row.spectralChord[k] ? row.chordSpectral[k * 3 + channel]! : chordChannelWeight(row, k, channel);
+
+/** Chord weight for the active operator/gather mode. */
+export type ChordMode = 'rgb' | 'spectral';
+export const chordModeWeight = (row: RayRow, k: number, channel: 0 | 1 | 2, mode: ChordMode) =>
+	mode === 'spectral' ? chordSpectralWeight(row, k, channel) : chordChannelWeight(row, k, channel);
+export const chordModeScalar = (row: RayRow, k: number, mode: ChordMode) => {
+	if (mode === 'spectral' && row.spectralChord[k])
+		return (
+			(row.chordSpectral[k * 3]! + row.chordSpectral[k * 3 + 1]! + row.chordSpectral[k * 3 + 2]!) /
+			3
+		);
+	return chordWeight(row, k);
+};
+
+/** A chord that ends on a patch: the only ray whose weight depends on the chord mode. */
+const weighsChord = (row: RayRow, k: number) => row.chord[k] === 1 && row.target[k]! >= 0;
+
+/** Whether the two chord modes can give these rows different weights. */
+export const hasWeighedChords = (rows: readonly RayRow[]): boolean =>
+	rows.some((row) => {
+		for (let k = 0; k < row.cast; k++) if (weighsChord(row, k)) return true;
+		return false;
+	});
+
+/**
+ * Give every active chord that ends on a patch its spectral weights. The rays are already cast,
+ * so a change of mode costs one query per such chord, and rows keep the result until their
+ * record is recast. Pauses after each row that needed work.
+ */
+export function* completeSpectralChords(
+	scene: OpticalScene,
+	rows: readonly RayRow[],
+	work: CastWork,
+): Generator<void, void, void> {
+	for (const row of rows) {
+		let queried = 0;
+		for (let k = 0; k < row.cast; k++) {
+			if (!weighsChord(row, k) || row.spectralChord[k]) continue;
+			row.chordSpectral = grow(row.chordSpectral, row.stored * 3);
+			row.spectralChord = grow(row.spectralChord, row.stored);
+			const at = (from: Float32Array) => vec3((j) => from[k * 3 + j]!);
+			const result = queryOpticalScene(scene, {
+				kind: 'incident',
+				ray: { origin: at(row.origin), direction: at(row.direction), mip: 0, blockBackfaces: true },
+				dielectrics: 'chord',
+				spectral: { kind: 'dual-lane' },
+			});
+			work.triangles += result.work.triangles;
+			work.spectralChords = (work.spectralChords ?? 0) + 1;
+			const spectral = result.status === 'incident' ? result.dielectric?.spectral : undefined;
+			// Stored rays are FP32: one that now grazes another edge keeps its RGB weight.
+			row.chordSpectral.set(
+				spectral?.kind === 'dual-lane'
+					? spectral.laneWeights
+					: row.transmission.subarray(k * 3, k * 3 + 3),
+				k * 3,
+			);
+			row.spectralChord[k] = 1;
+			if (++queried % 32 === 0) yield;
+		}
+		if (queried) yield;
+	}
+}
+
 /** True when any retained chord in `rows` has channel-dependent transmission. */
-export function hasChromaticChords(rows: readonly RayRow[]): boolean {
+export function hasChromaticChords(rows: readonly RayRow[], mode: ChordMode = 'rgb'): boolean {
 	for (const row of rows)
 		for (let k = 0; k < row.cast; k++) {
 			if (!row.chord[k]) continue;
+			if (mode === 'spectral' && row.spectralChord[k]) {
+				const r = row.chordSpectral[k * 3]!;
+				const g = row.chordSpectral[k * 3 + 1]!;
+				const b = row.chordSpectral[k * 3 + 2]!;
+				if (r !== g || g !== b) return true;
+				continue;
+			}
 			const r = row.transmission[k * 3]!;
 			const g = row.transmission[k * 3 + 1]!;
 			const b = row.transmission[k * 3 + 2]!;
@@ -307,6 +390,8 @@ export type CastWork = {
 	removed?: number;
 	/** Chord surface hits declined by the scalar chromatic gate (also counted uncertain). */
 	chromaticChordGated?: number;
+	/** Chords given spectral weights after the cast. */
+	spectralChords?: number;
 };
 
 export function countHit(work: CastWork, target: number) {
@@ -331,7 +416,7 @@ export type Classification = {
 
 /** Classify one V1 incident result for exchange or gather. */
 export function classify(
-	set: PatchSet,
+	set: Pick<PatchSet, 'occurrences'>,
 	result: QueryResult,
 	_mode: 'scalar' | 'rgb' = 'scalar',
 ): Classification {
@@ -344,7 +429,12 @@ export function classify(
 		// A ray that escapes through a solid scores zero in D1: G4 owns sky through
 		// a dielectric (`L_sky S⁺ Q`). It remains counted in the denominator.
 		if (result.termination !== 'surface' || !result.hit)
-			return { target: G4_OWNED_SKY, distance: Infinity, transmission: [0, 0, 0], chord: true };
+			return {
+				target: G4_OWNED_SKY,
+				distance: Infinity,
+				transmission: [0, 0, 0],
+				chord: true,
+			};
 		const { hit } = result;
 		if (result.dielectric?.g4Owned && hit.mediumInterface.kind === 'thin-sheet')
 			return { target: OCCLUDED, distance: hit.distance, transmission: [0, 0, 0], chord: false };
@@ -368,7 +458,12 @@ export function classify(
 		// A chord ending on area clipped under a dielectric contact has no D1 patch:
 		// the dielectric contact owns that domain, so D1 scores zero (not lost).
 		if (target === REMOVED)
-			return { target: OCCLUDED, distance: hit.distance, transmission: [0, 0, 0], chord: true };
+			return {
+				target: OCCLUDED,
+				distance: hit.distance,
+				transmission: [0, 0, 0],
+				chord: true,
+			};
 		return { target, distance: hit.distance, transmission: result.transmission, chord: true };
 	}
 	if (result.termination !== 'surface' || !result.hit)
@@ -491,6 +586,7 @@ export function castInto(
 		row.target[k] = REJECTED;
 		row.distance[k] = 0;
 		row.weight[k] = 0;
+		row.spectralChord[k] = 0;
 		return;
 	}
 	const origin = vec3((j) => point.position[j]! + point.normal[j]! * offset);
@@ -507,5 +603,6 @@ export function castInto(
 	row.direction.set(d, k * 3);
 	row.transmission.set(hit.transmission, k * 3);
 	row.chord[k] = hit.chord ? 1 : 0;
+	row.spectralChord[k] = 0;
 	row.weight[k] = proposal?.weight ?? 1;
 }

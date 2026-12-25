@@ -7,6 +7,7 @@
  * unsupported versions.
  */
 import type { Rgb } from '../atmosphere/types';
+import { packedStorage } from './packed-views';
 import { createRecentWeakMap } from './recent-weak-map';
 
 export const G4_CONTRACT_VERSION = 1 as const;
@@ -160,11 +161,26 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 	return !hasAccessorProperty(value);
 }
 
+/**
+ * How a validator recognises plain data. `isPlainObject` also looks for accessors, which could
+ * answer differently on a second read. Data already owned by `freezeContract` or `sealContract`
+ * has none, so for it the prototype alone decides.
+ */
+export type PlainObjectTest = (value: unknown) => value is Record<string, unknown>;
+
+export const isOwnedPlainObject: PlainObjectTest = (value): value is Record<string, unknown> => {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+	const proto = Object.getPrototypeOf(value);
+	return proto === Object.prototype || proto === null;
+};
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return isPlainObject(value);
 }
 
 export function hasAccessorProperty(value: object): boolean {
+	// A packed view has none, and asking for its descriptors would build every record.
+	if (packedStorage(value)) return false;
 	for (const key of Object.getOwnPropertyNames(value)) {
 		const descriptor = Object.getOwnPropertyDescriptor(value, key);
 		if (descriptor && (descriptor.get || descriptor.set)) return true;
