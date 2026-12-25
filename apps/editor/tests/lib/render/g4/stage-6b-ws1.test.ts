@@ -48,6 +48,12 @@ import {
 	scanCausticCasters,
 	forwardSkyFieldFromInput,
 } from '$lib/render/g4/caustic-producer';
+import { skySplit } from '$lib/render/g4/receiver-gather';
+import { admitForwardSources } from '$lib/render/g4/forward-source-admission';
+import {
+	classifyRetainedGains,
+	relightSourceDescriptorsFromAdmitted,
+} from '$lib/render/g4/relightable-store';
 import type { Epoch } from '$lib/render/optics/types';
 import { mirrorScene, opaqueShading, SUN_E } from './stage-6a-fixtures';
 import { produceCaustic, type CausticJob } from '$lib/render/g4/caustic-producer';
@@ -1274,6 +1280,40 @@ describe('Stage 6b WS1d · sky source and per-caster admission', () => {
 		expect(candidate).toMatchObject({ kind: 'sky', sourceId: 'sky' });
 		if (!candidate || candidate.kind !== 'sky') throw new Error('missing sky candidate');
 		expect(candidate.field?.kind).toBe('lat-long-grid');
+	});
+
+	it('splits the sky at the horizon so that a brighter sky needs no new light', () => {
+		const uniform = uniformSky(3);
+		const { width, height } = uniform.field;
+		const above = (gain: number) => {
+			const data = new Float32Array(uniform.field.data as ArrayLike<number>);
+			// Its rows begin at the ground.
+			for (let i = data.length / 2; i < data.length; i++) data[i]! *= gain;
+			const sky = { ...uniform, field: { ...uniform.field, data } } as typeof uniform;
+			return { sky, lights: [], key: 'sky' };
+		};
+		const admittedOf = (gain: number) =>
+			admitForwardSources(causticSourceCandidates(above(gain)).candidates).admitted;
+		const halves = admittedOf(1);
+		expect(halves.map(({ sourceId }) => sourceId)).toEqual(['sky', 'sky-ground']);
+		const whole = forwardSkyFieldFromInput(above(1).sky)!.rgb;
+		const [upper, lower] = halves.map((half) =>
+			half.kind === 'sky' && half.field.kind === 'lat-long-grid' ? half.field.rgb : [],
+		);
+		expect(whole.map((_, i) => upper![i]! + lower![i]!)).toEqual([...whole]);
+		expect(whole.every((_, i) => upper![i] === 0 || lower![i] === 0)).toBe(true);
+
+		// Neither half of an even sky has a halo, whose light would be drawn a few rays at a time.
+		for (const half of halves)
+			expect(half.kind === 'sky' && skySplit(half)?.total).toBeCloseTo(0, 9);
+
+		const kept = relightSourceDescriptorsFromAdmitted(halves);
+		const said = classifyRetainedGains(
+			{ baseSources: Object.fromEntries(kept.map((k) => [k.sourceId, k])), residualSources: [] },
+			relightSourceDescriptorsFromAdmitted(admittedOf(1.5)),
+		);
+		expect(said).toMatchObject({ ok: true, gains: { 'sky-ground': 1 } });
+		expect(said.ok && said.gains.sky).toBeCloseTo(1.5, 6);
 	});
 
 	it('keeps the light and the colour of a sky that changes fast at the horizon', () => {

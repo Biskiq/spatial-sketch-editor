@@ -156,9 +156,11 @@ export function skySplit(source: SkySource): SkySplit | null {
 			(Math.cos((j * Math.PI) / rows) - Math.cos(((j + 1) * Math.PI) / rows));
 		for (let i = 0; i < lum.length; i++)
 			lum[i] = 0.2126 * rgb[3 * i]! + 0.7152 * rgb[3 * i + 1]! + 0.0722 * rgb[3 * i + 2]!;
-		// The level half of the upper sky lies under.
+		// The level half of the sky lies under, or of the ground where that is the source.
+		const horizon = Math.ceil(rows / 2) * columns;
+		const ground = lum.subarray(0, horizon).every((l) => l === 0);
 		const order = Array.from(lum.keys())
-			.filter((i) => Math.floor(i / columns) < rows / 2)
+			.filter((i) => i >= horizon === ground)
 			.sort((a, b) => lum[a]! - lum[b]!);
 		let half = 0;
 		let level = 0;

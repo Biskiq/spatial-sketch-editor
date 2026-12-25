@@ -34,7 +34,9 @@ function fresnel(cosine: number): number {
  * block's footprint is centred at (x, z).
  */
 async function restingBlockFlux(x: number, z: number, faceDown = false) {
+	// The names seed the paths: with new ones each run, a pair would miss its limit once in 200.
 	const floorMaterial = lambert(0.5, DoubleSide);
+	floorMaterial.uuid = 'floor-material';
 	const floor = new Mesh(new PlaneGeometry(4, 4), floorMaterial);
 	floor.uuid = 'floor';
 	floor.rotation.x = faceDown ? Math.PI / 2 : -Math.PI / 2;
@@ -44,6 +46,7 @@ async function restingBlockFlux(x: number, z: number, faceDown = false) {
 		refraction: { kind: 'constant', ior: 1.5 },
 		roughness: 0,
 	});
+	glass.uuid = 'glass';
 	const block = new Mesh(new BoxGeometry(EDGE, EDGE, EDGE), glass);
 	block.uuid = 'block';
 	block.position.set(x, EDGE / 2, z);

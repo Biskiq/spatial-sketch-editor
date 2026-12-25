@@ -112,9 +112,9 @@ export type CausticBudget = {
 	readonly maxLeaves: number;
 	/** Cells the mesh is coarsened to keep under while there are larger ones; `maxLeaves` when absent. */
 	readonly coarsenAbove?: number;
-	/** WS9 · coarsen area by area above `maxLeaves` instead of the whole World. Off until C3. */
+	/** WS9 · coarsen area by area above `maxLeaves` instead of the whole World. */
 	readonly cellsByArea?: boolean;
-	/** WS9 · fixed numbers of paths for each source and glass object. Off until C3. */
+	/** WS9 · fixed numbers of paths for each source and glass object. */
 	readonly pathBudgets?: boolean;
 	/** G4's worker CPU residency ceiling (ADR §7: 128 MiB). */
 	readonly cpuBytes: number;
@@ -124,6 +124,8 @@ export type CausticBudget = {
 };
 
 export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
+	cellsByArea: true,
+	pathBudgets: true,
 	replicates: 8,
 	rootsPerReplicate: 16_384,
 	sliceRoots: 256,
@@ -768,6 +770,7 @@ export function scanCausticCasters(
  */
 export const SKY_FIELD_COLUMNS = 96;
 export const SKY_FIELD_ROWS = 48;
+type SkyGrid = Extract<ForwardSkyField, { kind: 'lat-long-grid' }>;
 /** Samples a cell's mean takes along each axis: most across elevation, where the sky changes fast. */
 const SKY_CELL_COLUMNS = 2;
 const SKY_CELL_ROWS = 8;
@@ -778,7 +781,7 @@ const SKY_CELL_ROWS = 8;
  * acos(d.y) from +Y, phi = atan2(d.z, d.x). Returns null if any sample is non-finite or negative,
  * so an unencodable sky is never fabricated.
  */
-export function forwardSkyFieldFromInput(sky: SkyInput): ForwardSkyField | null {
+export function forwardSkyFieldFromInput(sky: SkyInput): SkyGrid | null {
 	const field = rehydrateSkyRadianceMap(sky.field);
 	const rgb = new Array<number>(SKY_FIELD_COLUMNS * SKY_FIELD_ROWS * 3);
 	const dPhi = (2 * Math.PI) / (SKY_FIELD_COLUMNS * SKY_CELL_COLUMNS);
@@ -808,6 +811,24 @@ export function forwardSkyFieldFromInput(sky: SkyInput): ForwardSkyField | null 
 		}
 	}
 	return { kind: 'lat-long-grid', columns: SKY_FIELD_COLUMNS, rows: SKY_FIELD_ROWS, rgb };
+}
+
+/**
+ * The sky and the ground it lights, as two sources. An edit of the sky's brightness leaves the ground
+ * as it is, so each keeps light that one factor can change. The horizon is a line between two rows.
+ */
+function skyHalves(field: SkyGrid): ForwardSourceCandidate[] {
+	const horizon = (field.rows / 2) * field.columns * 3;
+	if (field.rgb.slice(horizon).every((value) => value === 0))
+		return [{ kind: 'sky', sourceId: 'sky', field }];
+	const half = (lower: boolean) => ({
+		...field,
+		rgb: field.rgb.map((value, i) => (i >= horizon === lower ? value : 0)),
+	});
+	return [
+		{ kind: 'sky', sourceId: 'sky', field: half(false) },
+		{ kind: 'sky', sourceId: 'sky-ground', field: half(true) },
+	];
 }
 
 /** Forward candidates for every D1 source family, now including the sky field. */
@@ -846,7 +867,7 @@ export function causticSourceCandidates(sources: DiffuseSources): {
 	}
 	if (sources.sky) {
 		const field = forwardSkyFieldFromInput(sources.sky);
-		if (field) candidates.push({ kind: 'sky', sourceId: 'sky', field });
+		if (field) candidates.push(...skyHalves(field));
 		else untransported.push('sky');
 	}
 	return { candidates, untransported };
