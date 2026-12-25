@@ -648,6 +648,17 @@ export function polygonContainsPointHalfOpen(
 	return inside;
 }
 
+/** The most that rounding can make of the shoelace sum of a polygon without area. */
+export function roundingArea(polygon: Polygon2): number {
+	let magnitude = 0;
+	for (let i = 0; i < polygon.length; i++) {
+		const a = polygon[i]!;
+		const b = polygon[(i + 1) % polygon.length]!;
+		magnitude += Math.abs(a[0] * b[1]) + Math.abs(b[0] * a[1]);
+	}
+	return 64 * Number.EPSILON * Math.max(1, magnitude);
+}
+
 export function freezePolygon(polygon: Polygon2): Polygon2 {
 	const clean = cleanPolygon(polygon);
 	return freezeContract(clean.map((point) => [point[0], point[1]] as const));

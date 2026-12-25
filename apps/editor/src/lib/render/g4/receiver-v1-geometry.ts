@@ -44,6 +44,7 @@ import {
 	clipPolygonByConvex,
 	clipPolygonToRect,
 	polygonArea,
+	roundingArea,
 	type Point2,
 	type Polygon2,
 } from './chart-geometry';
@@ -1592,6 +1593,9 @@ type SubdividedLeaf = {
 	readonly polygons?: Polygon2[];
 };
 
+/** Pieces that support may cut one piece of a cell into: some of them must be more than rounding. */
+const SUPPORT_SPLITS = 16;
+
 function subdivideLeaf(
 	bounds: ReceiverBounds,
 	polygons: readonly Polygon2[],
@@ -1619,7 +1623,7 @@ function subdivideLeaf(
 				const clipped = clipPolygonToRect(polygon, rect);
 				if (clipped.length < 3) continue;
 				const pieceArea = polygonArea(clipped);
-				if (!(pieceArea > 1e-12)) continue;
+				if (!(pieceArea > Math.max(1e-12, SUPPORT_SPLITS * roundingArea(clipped)))) continue;
 				pieces.push(clipped);
 				area += pieceArea;
 			}

@@ -17,9 +17,13 @@ import {
 	buildV1ReceiverGeometryCooperative,
 	countReceiverCells,
 	createV1GeometryPreparation,
+	getV1ReceiverGeometrySupport,
 	receiverMeshCoveredArea,
 } from '$lib/render/g4/receiver-v1-geometry';
 import { createSliceClock } from '$lib/render/optics/cooperative';
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh } from 'three';
+import { lambert } from '../diffuse/fixtures';
+import { opticalWorld } from '../diffuse/world';
 import { ANALYTIC_CAUSTIC_FLUX, mirrorScene } from './stage-6a-fixtures';
 
 const box = (x: number, y = 1, z = 1) => ({
@@ -143,6 +147,37 @@ describe('the mesh of areas', () => {
 			const total = [...counts!.values()].reduce((sum, count) => sum + count[i]!, 0);
 			expect(built.ok && built.mesh.leafCount).toBe(total);
 		}
+	});
+
+	it('has no cell with no more area than rounding makes, which would cost its floor the index', async () => {
+		// Its slanted edge passes the corners of cells by 3 µm, far from the origin.
+		const past = 3e-6;
+		const floor = new BufferGeometry();
+		floor.setAttribute(
+			'position',
+			new BufferAttribute(
+				Float32Array.from([0, 0, 0, 0, 0, 0.5, past, 0, 0.5, 0.5, 0, 0, 0.5, 0, past]),
+				3,
+			),
+		);
+		floor.setIndex([0, 1, 2, 0, 2, 4, 0, 4, 3]);
+		floor.computeVertexNormals();
+		const mesh = new Mesh(floor, lambert(0.5, DoubleSide));
+		mesh.position.set(40, 0, 40);
+		const world = opticalWorld([mesh]);
+		await world.install();
+		const built = buildV1ReceiverGeometry({
+			scene: world.scene,
+			partitionGeneration: 'p',
+			coverageRevision: 'c',
+			contactRevision: 'c',
+			patchSizeM: 0.5,
+			cellSizeM: 0.0625,
+		});
+		if (!built.ok) throw new Error(built.message);
+		expect(built.mesh.leafCount).toBeGreaterThan(60);
+		expect(Math.min(...built.mesh.cells.map((cell) => cell.coveredAreaM2))).toBeGreaterThan(1e-10);
+		expect(getV1ReceiverGeometrySupport(built.mesh)!.diagnostics).toEqual([]);
 	});
 
 	it('coarsens first light everywhere alike', async () => {
