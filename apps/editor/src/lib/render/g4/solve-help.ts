@@ -62,4 +62,6 @@ export type PhotonHelp = {
 	}): { helpers(): readonly GatherHelper[]; end(): void };
 	/** Why it left its last task to the workers. */
 	refused?(): string | null;
+	/** Forget the paths kept for later solves. */
+	release?(): void;
 };

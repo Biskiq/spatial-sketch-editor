@@ -18,6 +18,7 @@ import { directGround } from '../spectral/ms-orders';
 import { createOrderSum } from '../spectral/ms-order-sum';
 import { DIRECTIONAL_GRID } from '../spectral/ms-recipe';
 import { LANES, packBands, packGeometry } from './pack';
+import { DIRECTIONAL_GPU_BYTES } from './memory';
 import { solverProgram } from './wgsl';
 
 const KERNELS = [
@@ -119,7 +120,10 @@ export async function openDirectionalGpu(
 			...Array.from({ length: o.radiusCount }, (_, i) => [i, up, grid.viewCount - up, 0]),
 		];
 		const buffers: GpuBuffer[] = [];
+		let bytes = 0;
 		const make = (size: number, usage: number) => {
+			bytes += size;
+			if (bytes > DIRECTIONAL_GPU_BYTES) throw new RangeError('directional-gpu-bytes');
 			const buffer = device!.createBuffer({ size, usage });
 			buffers.push(buffer);
 			return buffer;

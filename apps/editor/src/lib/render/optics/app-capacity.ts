@@ -14,6 +14,7 @@ import {
 	type CapacityLimits,
 	type OpticalCapacity,
 } from './capacity';
+import { appLimits, OPTICAL_FLOOR_POLICY, readHostDeviceMemory } from './resource-policy';
 
 /** Room at the start and for each byte that was asked for. */
 const ROOM = 2;
@@ -93,3 +94,11 @@ export function createAppCapacity(
 		ledgers: () => ledgers.size,
 	};
 }
+
+let page: ReturnType<typeof createAppCapacity> | null = null;
+/** The page's one optical budget, made when the first part of the page asks for it. */
+export const pageCapacity = (): ReturnType<typeof createAppCapacity> =>
+	(page ??= createAppCapacity(appLimits({ deviceMemory: readHostDeviceMemory() }), {
+		evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
+		elastic: (readHostDeviceMemory() ?? 0) >= 8,
+	}));

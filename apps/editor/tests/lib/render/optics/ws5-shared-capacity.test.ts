@@ -144,6 +144,32 @@ describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
 		expect(capacity.stats().cacheCount).toBe(0);
 	});
 
+	it('admits nothing against memory that a cache said it would give back and did not', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 100 });
+		const stuck = (id: string, evict: () => void) => {
+			const lease = capacity.reserve(id, { gpu: 0, cpu: 40 }, 'reproducible-cache')!;
+			capacity.registerCache({ id, owner: id, bytes: { gpu: 0, cpu: 40 }, recomputeCostMs: 1, evict });
+			return lease;
+		};
+		// One fails while it leaves, one leaves without letting go.
+		const leases = [
+			stuck('throws', () => {
+				throw new Error('evict');
+			}),
+			stuck('keeps', () => {}),
+		];
+		const wanted = { gpu: 0, cpu: 60 };
+		expect(capacity.reserve('cache', wanted, 'reproducible-cache', 1e6)).toBeNull();
+		expect(capacity.reserve('job', wanted, 'job-scratch')).toBeNull();
+		expect(capacity.admitTimeline('phases', [{ name: 'only', bytes: wanted }])).toMatchObject({
+			ok: false,
+			refusal: { deficitBytes: 40 },
+		});
+		expect(capacity.stats().used.cpu).toBe(80);
+		for (const lease of leases) lease.release();
+		expect(capacity.reserve('job', wanted, 'job-scratch')).not.toBeNull();
+	});
+
 	it('respects pinned cache entries during GreedyDual-Size eviction', () => {
 		const capacity = createOpticalCapacity({ gpu: 0, cpu: 100 });
 		const held = capacity.reserve('pinned-cache', { gpu: 0, cpu: 80 }, 'reproducible-cache')!;

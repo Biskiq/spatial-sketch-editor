@@ -167,6 +167,7 @@ export function createGpuPhotonTracer(options: {
 	return {
 		/** Compiles the kernels ahead of the first solve. */
 		warm: runner.warm,
+		release: kept.release,
 		status: (): GpuPhotonStatus => ({
 			...runner.status(),
 			returned,

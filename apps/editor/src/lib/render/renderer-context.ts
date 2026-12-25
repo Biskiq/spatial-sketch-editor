@@ -13,10 +13,9 @@ import type { RendererBackend, RendererSurface } from './renderer-backend';
 import type { FramePresenter } from './presentation/frame-presenter';
 import type { FinishViewGeneration } from './resources/finish-views';
 import type { OpticalCoordinator } from './optics/coordinator';
-import { createAppCapacity } from './optics/app-capacity';
+import { pageCapacity } from './optics/app-capacity';
 import { createWorldShelf, type WorldShelf } from './optics/world-shelf';
 import type { OpticalCapacity } from './optics/capacity';
-import { appLimits, OPTICAL_FLOOR_POLICY, readHostDeviceMemory } from './optics/resource-policy';
 
 export type CanvasRendererState = {
 	/** The surface this host serves (`stage`, `preview`, ...), set once by CanvasHost. */
@@ -66,14 +65,6 @@ export type CanvasRendererState = {
 };
 
 const KEY = Symbol('biskiq.canvas-renderer-state');
-
-/** The page's one optical budget, made when the first canvas asks for it. */
-let appCapacity: ReturnType<typeof createAppCapacity> | null = null;
-const pageCapacity = () =>
-	(appCapacity ??= createAppCapacity(appLimits({ deviceMemory: readHostDeviceMemory() }), {
-		evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
-		elastic: (readHostDeviceMemory() ?? 0) >= 8,
-	}));
 
 let worldShelf: WorldShelf | null = null;
 /** Where the views of this page leave a solved world for each other. */

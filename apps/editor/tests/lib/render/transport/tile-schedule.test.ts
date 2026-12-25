@@ -91,7 +91,7 @@ describe('helper workers', () => {
 	const world = () => {
 		const epoch = {};
 		return {
-			scene: { epoch: () => epoch, whole: () => ({ epoch }) },
+			scene: { epoch: () => epoch, whole: () => ({ epoch }), occurrences: new Map() },
 			closure: null,
 			caustic: null,
 			solved: null,
@@ -159,8 +159,10 @@ describe('helper workers', () => {
 			['solve'],
 		]);
 		light.end();
-		// The solve itself takes both, and gives them back when it ends.
+		// Called off in the middle of its plan, the one that planned goes, and another comes for it.
 		design.end();
+		expect(made[0]!.terminate).toHaveBeenCalledTimes(1);
+		// The solve itself takes two, and gives them back when it ends.
 		const solve = helpers.beginSolve(scene, null, () => {});
 		expect(helpers.beginView(world(), view).viewers()).toHaveLength(0);
 		await new Promise((resolve) => setTimeout(resolve, 30));
@@ -168,7 +170,7 @@ describe('helper workers', () => {
 		solve.end();
 		const next = helpers.beginView(world(), view);
 		await vi.waitFor(() => expect(next.viewers()).toHaveLength(2));
-		expect(made).toHaveLength(2);
+		expect(made).toHaveLength(3);
 		helpers.release();
 		expect(await design.result).toBeNull();
 	});
@@ -187,6 +189,52 @@ describe('helper workers', () => {
 		const picture = helpers.beginView(world(), view);
 		await vi.waitFor(() => expect(picture.viewers()).toHaveLength(1));
 		helpers.release();
+	});
+
+	it('that still plan for a solve called off are never given to the next one', async () => {
+		const capacity = createOpticalCapacity({ cpu: 2 ** 30, gpu: 2 ** 28 });
+		const { made, spawn } = workers();
+		const photons = {} as NonNullable<Parameters<typeof createTileHelpers>[0]['photons']>;
+		const helpers = createTileHelpers({ spawn, capacity, count: 1, photons });
+		const { scene } = world();
+		const input = {} as Parameters<typeof helpers.beginDesign>[1];
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+		const first = helpers.beginDesign(scene, input);
+		await settle();
+		expect(made).toHaveLength(1);
+		const held = capacity.stats().used;
+		expect(held.gpu).toBeGreaterThan(0);
+		// Called off while its worker is deep in the plan: that worker stops before its memory is free.
+		made[0]!.terminate.mockImplementation(() => expect(capacity.stats().used.gpu).toBe(held.gpu));
+		first.end();
+		expect(made[0]!.terminate).toHaveBeenCalledTimes(1);
+		expect(capacity.stats().used).toEqual({ gpu: 0, cpu: 0 });
+		const second = helpers.beginDesign(scene, input);
+		await settle();
+		expect(made).toHaveLength(2);
+		// The late answer of the first, and its second end, reach nobody.
+		made[0]!.onmessage?.({ data: { kind: 'block', id: made[0]!.ids.at(-1)!, block: { ok: false } } as never });
+		first.end();
+		expect(await first.result).toBeNull();
+		expect(made[1]!.terminate).not.toHaveBeenCalled();
+		expect(capacity.stats().used).toEqual(held);
+		const plan = { ok: true };
+		made[1]!.onmessage?.({ data: { kind: 'block', id: made[1]!.ids.at(-1)!, block: plan } as never });
+		expect(await second.result).toBe(plan);
+		await settle();
+		expect(capacity.stats().used).toEqual({ gpu: 0, cpu: 0 });
+		helpers.release();
+	});
+
+	it('plan only within memory that was set aside for them', async () => {
+		const { made, spawn } = workers();
+		const mib = 2 ** 20;
+		const capacity = createOpticalCapacity({ cpu: 100 * mib, gpu: 100 * mib });
+		const helpers = createTileHelpers({ spawn, capacity, count: 1 });
+		const design = helpers.beginDesign(world().scene, {} as Parameters<typeof helpers.beginDesign>[1]);
+		expect(await design.result).toBeNull();
+		expect(made).toHaveLength(0);
+		expect(capacity.stats().used.cpu).toBe(0);
 	});
 
 	it('are not started without room, nor again after one failed to start', async () => {

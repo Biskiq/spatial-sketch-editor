@@ -17,6 +17,8 @@
  * is evaluated again, so the World moves from preview to the qualified
  * transport without ever waiting on preparation.
  */
+import { DIRECTIONAL_GPU_BYTES } from './atmosphere/gpu/memory';
+import { pageCapacity } from './optics/app-capacity';
 import type { SceneGeographicSky } from '@portfolio/project-model/units';
 import { rehydrateSkyRadianceMap } from './atmosphere';
 import type { EarthRecipe } from './atmosphere/spectral/medium';
@@ -192,6 +194,7 @@ function createWorkerEvaluator(
 		const installs = new Map<number, PendingInstall>();
 		let workerBroken = false;
 		let disposed = false;
+		let ledger: ReturnType<ReturnType<typeof pageCapacity>['join']> | null = null;
 		const settleAll = (reason: string) => {
 			for (const entry of inflight.values()) {
 				clearTimeout(entry.timer);
@@ -275,7 +278,20 @@ function createWorkerEvaluator(
 				if (workerBroken || disposed) return defaultAsyncEvaluate(plainSky, quality);
 				nextId += 1;
 				const id = nextId;
-				const request: GeographicSkyWorkerRequest = { id, sky: plainSky, quality };
+				// The worker may have to solve the sky's table on the GPU. The page has the ledger, so room for
+				// that is set aside here until the answer is back; without it the table comes from the CPU.
+				ledger ??= pageCapacity().join();
+				const room = ledger.capacity.reserve(
+					'geographic-sky',
+					{ gpu: DIRECTIONAL_GPU_BYTES, cpu: 0 },
+					'job-scratch',
+				);
+				const request: GeographicSkyWorkerRequest = {
+					id,
+					sky: plainSky,
+					quality,
+					gpu: room !== null,
+				};
 				return new Promise<GeographicOpticalProduct>((resolve, reject) => {
 					const timer = setTimeout(
 						() => abandonRealm('geographic sky worker did not reply'),
@@ -289,16 +305,19 @@ function createWorkerEvaluator(
 						inflight.delete(id);
 						reject(error);
 					}
-				}).catch(() => {
-					if (disposed) throw new Error('geographic sky worker disposed');
-					abandonRealm('geographic sky worker evaluation failed');
-					return defaultAsyncEvaluate(plainSky, quality);
-				});
+				})
+					.finally(() => room?.release())
+					.catch(() => {
+						if (disposed) throw new Error('geographic sky worker disposed');
+						abandonRealm('geographic sky worker evaluation failed');
+						return defaultAsyncEvaluate(plainSky, quality);
+					});
 			},
 			dispose() {
 				disposed = true;
-				settleAll('geographic sky worker disposed');
 				worker.terminate();
+				settleAll('geographic sky worker disposed');
+				ledger?.leave();
 			},
 		};
 	} catch {

@@ -533,15 +533,17 @@ export function createOpticalCapacity(
 			const priority = gdSizePriority(victim, at);
 			if (Number.isFinite(priority)) inflationL = Math.max(inflationL, priority);
 			caches.delete(victim.id);
+			try {
+				victim.evict();
+			} catch {
+				// Whatever it still holds stays charged. It is no candidate again: it would fail again.
+				emit({ kind: 'evict', owner: victim.owner, ok: false, measured: victim.bytes });
+				continue;
+			}
 			evictions += 1;
 			evictedBytes.gpu += victim.bytes.gpu;
 			evictedBytes.cpu += victim.bytes.cpu;
 			ids.push(victim.id);
-			try {
-				victim.evict();
-			} catch {
-				// Eviction errors must not corrupt ledger accounting.
-			}
 			emit({
 				kind: 'evict',
 				owner: victim.owner,
@@ -570,7 +572,8 @@ export function createOpticalCapacity(
 		const worth = inflationL + savesMs / Math.max(1, bytes.gpu + bytes.cpu);
 		const plan = planEviction([{ name: 'cache', bytes, residencyClass }], worth);
 		if (plan.ok) executeEviction(plan.victims);
-		return plan.ok;
+		// What a cache said that it holds is not what it gave back.
+		return fits(bytes.gpu, bytes.cpu, residencyClass);
 	}
 
 	function open(
@@ -658,6 +661,27 @@ export function createOpticalCapacity(
 		};
 	}
 
+	function refuseTimeline(
+		owner: string,
+		{ name, bytes, residencyClass = 'job-scratch' }: CapacityTimelinePhase,
+		evictableGpu: number,
+		evictableCpu: number,
+	): CapacityTimelineAdmission {
+		refusals += 1;
+		const refusal = makeRefusal(
+			name,
+			owner,
+			bytes.gpu,
+			bytes.cpu,
+			evictableGpu,
+			evictableCpu,
+			residencyClass,
+		);
+		lastRefusal = refusal;
+		emit({ kind: 'timeline-admit', owner, ok: false, phase: name, request: bytes, refusal });
+		return { ok: false, refusal };
+	}
+
 	function admitTimeline(
 		owner: string,
 		timeline: readonly CapacityTimelinePhase[],
@@ -708,31 +732,24 @@ export function createOpticalCapacity(
 		}
 
 		if (!evictionPlan.ok) {
-			const offendingPhase = evictionPlan.offendingPhase ?? timeline[0]!;
-			refusals += 1;
-			const refusal = makeRefusal(
-				offendingPhase.name,
+			return refuseTimeline(
 				owner,
-				offendingPhase.bytes.gpu,
-				offendingPhase.bytes.cpu,
+				evictionPlan.offendingPhase ?? timeline[0]!,
 				evictionPlan.evictableGpu,
 				evictionPlan.evictableCpu,
-				offendingPhase.residencyClass ?? 'job-scratch',
 			);
-			lastRefusal = refusal;
-			emit({
-				kind: 'timeline-admit',
-				owner,
-				ok: false,
-				phase: offendingPhase.name,
-				request: offendingPhase.bytes,
-				refusal,
-			});
-			return { ok: false, refusal };
 		}
 
 		// Execute eviction only after the full timeline is confirmed to fit.
 		const evicted = executeEviction(evictionPlan.victims);
+		const short =
+			evictionPlan.victims.length > 0
+				? timeline.find(
+						({ bytes, residencyClass }) =>
+							!fits(bytes.gpu, bytes.cpu, residencyClass ?? 'job-scratch'),
+					)
+				: undefined;
+		if (short) return refuseTimeline(owner, short, 0, 0);
 		const first = timeline[0]!;
 		const initialClass = first.residencyClass ?? 'job-scratch';
 		const entry: LiveEntry = { owner, residencyClass: initialClass, gpu: 0, cpu: 0 };

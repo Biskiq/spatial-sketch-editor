@@ -8,12 +8,13 @@ import { createGpuPhotonTracer } from './photon-tracer';
 export function createGpuTransport(options: {
 	readonly capacity?: OpticalCapacity;
 	readonly device?: () => Promise<GpuDevice | null>;
-}): PhotonHelp & { warm(): void } {
+}): PhotonHelp & { warm(): void; release(): void } {
 	const photons = createGpuPhotonTracer(options);
 	const gathering = createGpuGatherTracer(options);
 	return {
 		begin: photons.begin,
 		gather: gathering.gather,
+		release: photons.release,
 		refused: () => photons.status().refused ?? gathering.status().refused,
 		/** Compiles the kernels ahead of the first solve. */
 		warm() {

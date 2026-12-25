@@ -50,6 +50,11 @@ const WORKING_BYTES = 24 * 2 ** 20;
 const OWNER = 'tile-helper';
 /** What a helper may hold on the GPU while it plans: the World and the paths under way. */
 const PLANNING_GPU_BYTES = 32 * 2 ** 20;
+/**
+ * Its receivers and the light of its pilots, about twice what one to four galleries took. It follows from
+ * the World alone: a plan must not depend on what else happened to hold memory.
+ */
+const planningBytes = (scene: OpticalScene) => (128 + 1.5 * scene.occurrences.size) * 2 ** 20;
 
 /** What a tile's paths read. Two tiles with the same objects read the same world. */
 export type TileWorld = {
@@ -530,27 +535,44 @@ export function createTileHelpers(options: {
 			};
 		},
 		/** Have one helper plan a solve; `null` when it cannot. */
-		beginDesign(scene: OpticalScene, design: CausticDesignSetup) {
+		beginDesign(scene: OpticalScene, design: Omit<CausticDesignSetup, 'cpuBytes' | 'gpuBytes'>) {
 			const world = { scene, closure: null, caustic: null, solved: null };
+			// Its memory is set aside before it is asked for anything. Without the GPU's part it plans alone.
+			const cpu = planningBytes(scene);
+			const room = [options.photons ? PLANNING_GPU_BYTES : 0, 0];
+			let lease: CapacityLease | null = null;
+			let gpuBytes = room[0]!;
+			if (capacity) {
+				for (gpuBytes of room)
+					if ((lease = capacity.reserve(OWNER, { gpu: gpuBytes, cpu }, 'job-scratch'))) break;
+				if (!lease) return { result: Promise.resolve(null), end() {} };
+			}
 			const task = start('solve', 1, world, null);
-			const wanted = { gpu: options.photons ? PLANNING_GPU_BYTES : 0, cpu: 0 };
-			const lease = wanted.gpu ? capacity?.reserve(OWNER, wanted, 'job-scratch') : null;
+			/** The helper that plans now, and nobody else's while it does. */
+			let planner: Helper | null = null;
+			let ended = false;
 			const end = () => {
+				if (ended) return;
+				ended = true;
+				// A plan cannot be called back, so its worker goes. Only then is the memory free, and no
+				// later task can be given a helper that is still at this one.
+				if (planner) drop(planner);
 				lease?.release();
 				task.end();
 			};
-			const result = task.prepared.then(() => {
+			const result = task.prepared.then(async () => {
 				const [helper] = task.held();
-				if (!helper) return null;
-				return ask<AllocateCausticProductionPlanResult>(helper, (id) => ({
+				if (!helper || ended) return null;
+				planner = helper;
+				const plan = await ask<AllocateCausticProductionPlanResult>(helper, (id) => ({
 					kind: 'design',
 					id,
-					design: { ...design, gpuBytes: lease || !capacity ? wanted.gpu : 0 },
-				})).finally(() => {
-					// Planning fills its memory, which it gives back only by leaving. Its receivers are of use to
-					// it only where the workers trace the paths.
-					if (options.photons) drop(helper);
-				});
+					design: { ...design, cpuBytes: cpu, gpuBytes },
+				}));
+				// Planning fills its memory, which it gives back only by leaving. Its receivers are of use to
+				// it only where the workers trace the paths.
+				if (!options.photons) planner = null;
+				return ended ? null : plan;
 			});
 			// The solve it plans may have to wait for its turn; the helper need not wait with it.
 			void result.then(end, end);

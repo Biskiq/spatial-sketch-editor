@@ -35,6 +35,8 @@ export type GeographicSkyWorkerRequest =
 			readonly id: number;
 			readonly sky: SceneGeographicSky;
 			readonly quality: GeographicSkyQuality;
+			/** The page has set memory aside for a solve on the GPU. */
+			readonly gpu?: boolean;
 	  }
 	| {
 			/**
@@ -90,11 +92,11 @@ let unkept: { readonly medium: SpectralMedium; readonly blocks: MsBandSolution[]
  * Has the recipe's table ready before its picture: one at hand, or one the GPU solves in less time
  * than a preview takes. Without either, the recipe is shown as the labelled preview.
  */
-async function readyDirectional(recipe: EarthRecipe): Promise<void> {
+async function readyDirectional(recipe: EarthRecipe, gpu: boolean): Promise<void> {
 	if (worldDirectional(recipe) !== null) return;
 	const { medium, columns } = worldColumnOptics(recipe);
 	const found = await tables.find(medium);
-	const blocks = found ? [found] : await solveOnGpu(medium, columns);
+	const blocks = found ? [found] : gpu ? await solveOnGpu(medium, columns) : null;
 	if (blocks === null) return;
 	installWorldDirectional(assembleDirectionalTable(medium, blocks));
 	if (!found) unkept = { medium, blocks };
@@ -132,10 +134,10 @@ async function answer(message: GeographicSkyWorkerRequest): Promise<void> {
 		}
 		return;
 	}
-	const { id, sky, quality } = message;
+	const { id, sky, quality, gpu = false } = message;
 	try {
 		const recipe = earthRecipeOf(sky);
-		await readyDirectional(recipe);
+		await readyDirectional(recipe, gpu);
 		if (quality === 'full') keepAccepted(recipe);
 		const product = resolveGeographicOpticalProduct(sky, quality);
 		// Clone the Float32Arrays so the worker's own cache retains its buffers

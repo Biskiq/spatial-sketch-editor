@@ -36,9 +36,9 @@ it('solves the table of a new recipe before its first picture', { timeout: 60_00
 	try {
 		await import('$lib/render/geographic-sky.worker');
 		let id = 0;
-		const transport = async (sky: SceneGeographicSky, quality: 'coarse' | 'full') => {
+		const transport = async (sky: SceneGeographicSky, quality: 'coarse' | 'full', gpu = true) => {
 			id += 1;
-			scope.onmessage!({ data: { id, sky, quality } });
+			scope.onmessage!({ data: { id, sky, quality, gpu } });
 			await vi.waitFor(() => expect(replies.some((r) => 'id' in r && r.id === id)).toBe(true), {
 				timeout: 30_000,
 			});
@@ -63,9 +63,13 @@ it('solves the table of a new recipe before its first picture', { timeout: 60_00
 		expect(keep).toHaveBeenCalledTimes(1);
 		expect(worldRecipeBuilds()).toBe(0);
 
+		// Without room for it on the GPU, the solver is not even asked.
+		expect(await transport(haze(0.45), 'coarse', false)).toBe('preview');
+		expect(solve).toHaveBeenCalledTimes(3);
+
 		solve.mockImplementation(async () => null);
 		expect(await transport(haze(0.5), 'coarse')).toBe('preview');
-		expect(worldRecipeBuilds()).toBe(1);
+		expect(worldRecipeBuilds()).toBe(2);
 	} finally {
 		scope.postMessage = before;
 		scope.onmessage = null;

@@ -149,6 +149,21 @@ export type SceneHostOptions = {
 	readonly spawnTileWorker?: () => TileWorkerLike;
 };
 
+const CAPACITY_REFUSED = 'capacity-admission-refused';
+
+/** What `work` gives, or `null` as soon as the signal says stop, even if it said so before. */
+async function untilAborted<T>(work: Promise<T | null>, signal: AbortSignal): Promise<T | null> {
+	if (signal.aborted) return null;
+	let stop!: () => void;
+	const stopped = new Promise<null>((resolve) => (stop = () => resolve(null)));
+	signal.addEventListener('abort', stop, { once: true });
+	try {
+		return await Promise.race([work, stopped]);
+	} finally {
+		signal.removeEventListener('abort', stop);
+	}
+}
+
 export function createSceneHost(
 	observers: SceneHostObservers = {},
 	hostOptions: SceneHostOptions = {},
@@ -623,7 +638,7 @@ export function createSceneHost(
 				...tileHelpers.beginDesign(scene, {
 					epoch,
 					job: next.job,
-					cpuBytes: capacity.limits().cpu,
+					aims: designs.aims(),
 				}),
 			};
 		releaseAllContinuations('superseded');
@@ -859,21 +874,22 @@ export function createSceneHost(
 					};
 					const design =
 						designing && designing.key === key && sameEpoch(designing.epoch, epoch)
-							? designing.result
+							? designing
 							: null;
 					// The solve needs its receivers whatever the plan says of its paths.
 					if (design) await prepareCausticReceivers(planning);
-					const planned = design
-						? await Promise.race([
-								design,
-								new Promise<null>((resolve) =>
-									context.signal.addEventListener('abort', () => resolve(null), { once: true }),
-								),
-							])
-						: null;
-					dropDesign();
-					const result = planned ?? (await allocateCausticProductionPlan(planning));
+					const planned = design && (await untilAborted(design.result, context.signal));
+					// A newer solve may have one of its own by now.
+					if (design && designing === design) dropDesign();
+					// Without room for a helper's plan, this worker makes one within what is left.
+					const refused = planned && !planned.ok && planned.outcome.reason === CAPACITY_REFUSED;
+					const result = planning.stopped()
+						? null
+						: planned && !refused
+							? planned
+							: await allocateCausticProductionPlan(planning);
 					if (
+						result &&
 						!token.stopped &&
 						!context.signal.aborted &&
 						scene.current(epoch) &&
@@ -1387,6 +1403,22 @@ export function createSceneHost(
 		if (generationId !== undefined) generations.release(generationId, 'delivery-cancelled');
 	};
 	const options = { integrateSnapshot, requestProduct, onCompletedTokenCancelled } as const;
+	/** Let go of everything that this host holds. */
+	const release = (): void => {
+		releaseAllContinuations('worker-disposed');
+		dropDesign();
+		tileHelpers?.release();
+		gpuView?.release();
+		gpuPhotons?.release();
+		releaseReceiverGeometry(scene);
+		generations.dispose();
+		relightStore.releaseAll();
+		designs.release();
+		lanes.release();
+		overlaps.release();
+		externalCanvasLease?.release();
+		externalCanvasLease = null;
+	};
 	return {
 		options,
 		host: () => {
@@ -1394,15 +1426,7 @@ export function createSceneHost(
 			return {
 				...host,
 				dispose() {
-					releaseAllContinuations('worker-disposed');
-					releaseReceiverGeometry(scene);
-					generations.dispose();
-					relightStore.releaseAll();
-					designs.release();
-					lanes.release();
-					overlaps.release();
-					externalCanvasLease?.release();
-					externalCanvasLease = null;
+					release();
 					host.dispose();
 				},
 			};
@@ -1418,6 +1442,7 @@ export function createSceneHost(
 		gpuView,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
 		causticStatus,
+		release,
 		causticContinuationCount: () => activeContinuations.size,
 		releaseCausticContinuations: (reason: string) => releaseAllContinuations(reason),
 	} as const;
@@ -1434,15 +1459,7 @@ export function serveSceneHost(
 	return {
 		...served,
 		dispose() {
-			sceneHost.releaseCausticContinuations('worker-disposed');
-			sceneHost.tileHelpers?.release();
-			sceneHost.gpuView?.release();
-			releaseReceiverGeometry(sceneHost.scene);
-			sceneHost.generations.dispose();
-			sceneHost.relightStore.releaseAll();
-			sceneHost.designs.release();
-			sceneHost.lanes.release();
-			sceneHost.overlaps.release();
+			sceneHost.release();
 			served.dispose();
 		},
 	};
