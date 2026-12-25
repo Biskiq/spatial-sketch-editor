@@ -68,14 +68,14 @@ function contextOf(
 		readonly topK?: number;
 		readonly shadingMap?: ReadonlyMap<string, SurfaceShading>;
 		readonly geometryKey?: string;
-		readonly epochKey?: string;
+		readonly worldKey?: string;
 		readonly route?: 'd1-coupled' | 'studio-no-d1';
 		readonly fog?: unknown;
 		readonly rootsPerReplicate?: number;
 	} = {},
 ): RelightTransportContext {
 	return buildRelightTransportContext({
-		epochKey: options.epochKey ?? `${EPOCH.project}:${EPOCH.source}:${EPOCH.assets}:${EPOCH.acceptance}`,
+		worldKey: options.worldKey ?? `${EPOCH.project}:${EPOCH.source}:${EPOCH.assets}:${EPOCH.acceptance}`,
 		geometryKey: options.geometryKey ?? 'geom-1',
 		route: options.route ?? 'd1-coupled',
 		shading: options.shadingMap ?? new Map([['mirror', shading(0)]]),
@@ -227,7 +227,7 @@ describe('Stage 6b WS4b relightable retention store', () => {
 			contextOf(sourcesOf({ sun: [10, 10, 10], moon: [2, 2, 2] }), { geometryKey: 'geom-2' }).transportKey,
 		).not.toBe(base.transportKey);
 		expect(
-			contextOf(sourcesOf({ sun: [10, 10, 10], moon: [2, 2, 2] }), { epochKey: 'epoch-2' }).transportKey,
+			contextOf(sourcesOf({ sun: [10, 10, 10], moon: [2, 2, 2] }), { worldKey: 'epoch-2' }).transportKey,
 		).not.toBe(base.transportKey);
 		expect(
 			contextOf(sourcesOf({ sun: [10, 10, 10], moon: [2, 2, 2] }), { route: 'studio-no-d1' }).transportKey,
@@ -513,10 +513,10 @@ describe('Stage 6b WS4b relightable retention store', () => {
 			classifyRetainedGains(retained.entry, contextOf(sourcesOf({ sun: [Number.NaN, 10, 10], moon: [2, 2, 2] })).sources),
 		).toEqual({ ok: false, reason: 'invalid-radiometry' });
 		// Whether to skip the first look at a world is asked before the job is known, and holds nothing.
-		const answers = (epochKey: string, rads: Parameters<typeof sourcesOf>[0]) =>
-			store.answers(epochKey, contextOf(sourcesOf(rads)).sources);
+		const answers = (worldKey: string, rads: Parameters<typeof sourcesOf>[0]) =>
+			store.answers(worldKey, contextOf(sourcesOf(rads)).sources);
 		const { hits, misses } = store.stats();
-		const world = context.epochKey;
+		const world = context.worldKey;
 		expect(answers(world, { sun: [25, 25, 25], moon: [2, 2, 2] })).toBe(true);
 		expect(answers('another world', { sun: [25, 25, 25], moon: [2, 2, 2] })).toBe(false);
 		expect(answers(world, { sun: [10, 12, 10], moon: [2, 2, 2] })).toBe(false);
@@ -746,9 +746,9 @@ describe('Stage 6b WS4b relightable retention store', () => {
 				c2: { sun: [2, 2, 2], moon: [1, 0.5, 0.25] },
 			},
 		);
-		const retain = () =>
+		const retain = (of = context) =>
 			store.retain({
-				context,
+				context: of,
 				field: built.field,
 				sourcesInOrder: ['sun', 'moon'],
 				statistics: built.statistics,
@@ -793,25 +793,31 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		// Active cached entry stays after the last generation releases.
 		expect(store.stats().entries).toBe(1);
 
-		// Transport invalidation releases an unpinned active entry and its lease.
-		store.invalidateStale(contextOf(sourcesOf({ sun: [4, 4, 4], moon: [2, 2, 4] }), { topK: 2 }).transportKey);
-		expect(store.stats()).toMatchObject({ entries: 0, retainedBytes: 0, invalidations: 1 });
-		expect(capacity.stats().leases).toBe(0);
-		expect(capacity.stats().cacheCount).toBe(0);
+		// Light of another transport answers nothing, and is there again when its own comes back.
+		const other = (i: number) => contextOf(sources, { topK: 4, worldKey: `world-${i}` });
+		store.observe(other(0).transportKey);
+		expect(store.stats()).toMatchObject({ entries: 1, activeEntryId: null });
+		expect(store.acquire(other(0))).toEqual({ hit: false, reason: 'transport-key-miss' });
+		const back = store.acquire(context);
+		if (!back.hit) throw new Error(back.reason);
+		expect(back.entry.id).toBe(entry.id);
+		store.releaseHandle(entry.id);
 
-		// Pinned stale entry survives invalidation until its last generation detaches.
-		const pinned = retain();
-		if (!pinned.ok) throw new Error(pinned.reason);
-		store.attachGeneration(pinned.entry.id, 'gen-stale');
-		const staleKey = contextOf(sources, { topK: 2 }).transportKey;
-		store.invalidateStale(staleKey);
+		// Better light of the same transport takes its place; of others only the last few stay.
+		const again = retain();
+		if (!again.ok) throw new Error(again.reason);
 		expect(store.stats().entries).toBe(1);
-		expect(store.acquire(contextOf(sources, { topK: 2 }))).toEqual({
-			hit: false,
-			reason: 'transport-key-miss',
-		});
+		store.attachGeneration(again.entry.id, 'gen-stale');
+		for (let i = 0; i < 5; i++) expect(retain(other(i)).ok).toBe(true);
+		// The oldest still belongs to a live picture.
+		expect(store.stats().entries).toBe(4);
 		store.detachGeneration('gen-stale');
-		expect(store.stats().entries).toBe(0);
+		expect(store.stats().entries).toBe(3);
+		expect(capacity.stats().cacheCount).toBe(3);
+		expect(store.acquire(context)).toEqual({ hit: false, reason: 'transport-key-miss' });
+		expect([1, 2, 3, 4].map((i) => store.answers(`world-${i}`, context.sources))).toEqual([false, true, true, true]);
+		store.releaseAll();
+		expect(store.stats()).toMatchObject({ entries: 0, retainedBytes: 0 });
 		expect(capacity.stats().leases).toBe(0);
 
 		// Eviction under unpinned pressure drops the cache and releases its lease.

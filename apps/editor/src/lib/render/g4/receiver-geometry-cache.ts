@@ -315,6 +315,15 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			state.releases += 1;
 			state.lastProof = proof.proof;
 		},
+		/**
+		 * Lets go of these receivers when called, for whoever else keeps them and has to free their
+		 * memory. It is made here so that it keeps nothing of the solve that asks for it.
+		 */
+		dropper(built: BuiltReceiverGeometry): () => void {
+			return () => {
+				if (state.entry?.built === built) this.release();
+			};
+		},
 		release(): void {
 			if (!state.entry) return;
 			unregisterEntry(state.entry);

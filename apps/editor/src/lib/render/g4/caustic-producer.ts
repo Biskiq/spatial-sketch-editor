@@ -101,6 +101,7 @@ import {
 import type { KeptLanes } from './kept-lanes';
 import type { KeptOverlaps } from './kept-overlaps';
 import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
+import { worldKeyOf } from './world-objects';
 
 export const CAUSTIC_PRODUCER_VERSION = 'g4-caustic-producer/1' as const;
 
@@ -591,10 +592,6 @@ export type CausticReleaseState = {
 export const CASTER_MAX_ROUGHNESS = 0.2;
 export const CASTER_MIN_F0 = 0.5;
 
-function epochKey(epoch: Epoch): string {
-	return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
-}
-
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
 
 function luminance(rgb: readonly number[]): number {
@@ -947,7 +944,8 @@ export function buildProducerSnapshot(
 	revision: string,
 	lanes: CausticLanes,
 ): AcceptedSnapshot {
-	const key = epochKey(epoch);
+	// What is there keeps its name in a World that comes back; the epoch and the session do not.
+	const key = worldKeyOf(scene);
 	const participants = [...scene.occurrences.entries()]
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 		.map(([path, occurrence]) => ({

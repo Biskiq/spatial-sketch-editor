@@ -380,7 +380,7 @@ describe('WS6 producer single continuation', () => {
 						'v1-cell-46c47f1dhzm4i000751e5b:q0', 'v1-cell-46c47f1dhzm4i000751e5b:q1', 'v1-cell-46c47f1dhzm4i0dw751e5b:q0',
 					],
 				],
-				partitionGeneration: 'g4-receiver-partition/v1:135ea0077c91541b',
+				partitionGeneration: 'g4-receiver-partition/v1:0160fe19e4599875',
 			},
 		} as Ws6ProductionPlan;
 		const capacity = createOpticalCapacity({ gpu: 16 * 1024 * 1024, cpu: 16 * 1024 * 1024 });

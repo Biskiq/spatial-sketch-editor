@@ -15,6 +15,34 @@ export type WorldObjects = ReadonlyMap<
 	}
 >;
 
+const worldKeys = new WeakMap<OpticalScene, { readonly epoch: object; readonly key: string }>();
+
+/**
+ * Names the accepted World by what is in it, so that one that comes back, as after an undo, has its
+ * old name. Whether a product still belongs to the accepted World is for its epoch to say.
+ */
+export function worldKeyOf(scene: OpticalScene): string {
+	const epoch = scene.epoch();
+	const known = worldKeys.get(scene);
+	if (epoch && known?.epoch === epoch) return known.key;
+	const objects = Array.from(
+		scene.occurrences,
+		([path, { record, parity, materials }]) =>
+			[
+				path,
+				record.mesh,
+				[...record.world],
+				parity,
+				materials.map((m) => m && [m.id, m.drawableId]),
+			] as const,
+	).sort(([a], [b]) => (a < b ? -1 : 1));
+	const key = `world:${objects.length}:${hashString128(
+		JSON.stringify([epoch?.project, objects, scene.unqualified, scene.apertures]),
+	)}`;
+	if (epoch) worldKeys.set(scene, { epoch, key });
+	return key;
+}
+
 export function worldObjects(
 	scene: OpticalScene,
 	shading: ReadonlyMap<string, SurfaceShading>,

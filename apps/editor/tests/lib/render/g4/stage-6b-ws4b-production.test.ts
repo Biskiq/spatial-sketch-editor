@@ -637,7 +637,8 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 		expect(shaded.report.lifecycle.relight.missReason).toBe('transport-key-miss');
 		expect(shaded.report.lifecycle.relight.retainedEntryId).not.toBe(shadingEntry);
 		expect(shaded.report.labels).toContain('relight-replay');
-		expect(store.stats()).toMatchObject({ stores: 3, entries: 1 });
+		// The light from before stays for when its look comes back.
+		expect(store.stats()).toMatchObject({ stores: 3, entries: 2 });
 		expect(shaded.report.roots).toBeGreaterThan(0);
 		// A gain edit after shading invalidation uses the new retained entry.
 		setDistantRadiometry(fixture.sources, 'moon', [8, 10, 12], 'sun+moon@shade-gain');
@@ -669,7 +670,7 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 		expect(setOutcome.report.lifecycle.relight.missReason).toBe('transport-key-miss');
 		expect(setOutcome.report.lifecycle.relight.retainedEntryId).not.toBe(beforeSet);
 		expect(setOutcome.report.lifecycle.relight.retainedChannels).toEqual(['sun']);
-		expect(store.stats()).toMatchObject({ stores: 4, entries: 1 });
+		expect(store.stats()).toMatchObject({ stores: 4, entries: 3 });
 		// Source addition also invalidates.
 		setDistantRadiometry(fixture.sources, 'sun', [10, 10, 10], 'sun-only');
 		(fixture.sources.lights as unknown[]).push({
@@ -685,7 +686,7 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 		expect(addRun.outcome.report.lifecycle.relight.mode).toBe('traced');
 		expect(addRun.outcome.report.lifecycle.relight.missReason).toBe('transport-key-miss');
 		expect(addRun.outcome.report.sources).toEqual(expect.arrayContaining(['sun', 'newcomer']));
-		expect(store.stats()).toMatchObject({ stores: 5, entries: 1 });
+		expect(store.stats()).toMatchObject({ stores: 5, entries: 3 });
 		// Unused reference to prove base fields remain independent data.
 		expect(baseSun).not.toBe(baseMoon);
 		expect(chromaBase).not.toBeNull();
@@ -980,7 +981,7 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 			expect(eligibleNow.outcome.report.lifecycle.relight.missReason).toBe('transport-key-miss');
 			expect(eligibleNow.outcome.report.sources).toEqual(['sun', 'moon', 'panel']);
 
-			// Removing the rect back to [sun, moon] replays, then reordering [moon, sun] reuses.
+			// Removing the rect brings back the light of [sun, moon], whatever their order.
 			(fixture.sources.lights as unknown[]).pop();
 			(fixture.sources as { key: string }).key = 'sun+moon-ordered';
 			const orderedRun = await runProducer({
@@ -993,6 +994,7 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 			});
 			if (orderedRun.outcome.status !== 'published')
 				throw new Error(JSON.stringify(orderedRun.outcome));
+			expect(orderedRun.outcome.report.lifecycle.relight.mode).toBe('recombined');
 			const orderedEntryId = orderedRun.outcome.report.lifecycle.relight.retainedEntryId!;
 
 			(fixture.sources.lights as unknown[]).reverse();
@@ -1009,7 +1011,7 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 				throw new Error(JSON.stringify(reorderedRun.outcome));
 			expect(reorderedRun.outcome.report.lifecycle.relight.mode).toBe('recombined');
 			expect(reorderedRun.outcome.report.lifecycle.relight.retainedEntryId).toBe(orderedEntryId);
-			expect(reorderedRun.outcome.report.lifecycle.relight.gains).toEqual({ sun: 1, moon: 1 });
+			expect(reorderedRun.outcome.report.lifecycle.relight.gains).toEqual(orderedRun.outcome.report.lifecycle.relight.gains);
 			expect(
 				maxAbsFieldDiff(orderedRun.outcome.candidate.field, reorderedRun.outcome.candidate.field)
 					.max,
@@ -1661,7 +1663,7 @@ describe('Stage 6b WS4b production scene-host relighting', () => {
 			expect(state.frame().state).toBe('valid');
 			expect(state.binding.status().state).toBe('valid');
 			expect(state.binding.status().ghostFrames).toBe(0);
-			expect(state.worker().relightStats()).toMatchObject({ entries: 1, stores: 3 });
+			expect(state.worker().relightStats()).toMatchObject({ entries: 2, stores: 3 });
 
 			// Shading edit (roughness still a caster): dependency proof changes
 			// shading, transport key invalidates, receiver geometry reuses.
@@ -1703,6 +1705,7 @@ describe('Stage 6b WS4b production scene-host relighting', () => {
 			// Snapshot/epoch change: move the mirror and accept a fresh capture.
 			const beforeEpochGeneration = installedGenerationId(state);
 			const beforeEpochEntry = gainReport.lifecycle.relight.retainedEntryId!;
+			const beforeEpochX = state.mirror.position.x;
 			state.mirror.position.x = -1.2;
 			state.mirror.updateMatrixWorld();
 			state.queries.invalidate('source');
@@ -1719,7 +1722,25 @@ describe('Stage 6b WS4b production scene-host relighting', () => {
 			expect(state.frame().state).toBe('valid');
 			expect(state.binding.status().state).toBe('valid');
 			expect(state.binding.status().ghostFrames).toBe(0);
-			expect(state.worker().relightStats()).toMatchObject({ entries: 1 });
+			expect(state.worker().relightStats()).toMatchObject({ entries: 3 });
+			expect(state.worker().capacityStats().byClass['job-scratch'].cpu).toBe(0);
+
+			// Undo: a new capture of the World from before finds its light and its receivers again.
+			state.mirror.position.x = beforeEpochX;
+			state.mirror.updateMatrixWorld();
+			state.queries.invalidate('source');
+			await state.accept();
+			expect(state.frame().state).not.toBe('valid');
+			await startStudio(state, 7, 'undo publication');
+			const undoReport = lastReport(state);
+			expect(undoReport.lifecycle.relight.mode).toBe('recombined');
+			expect(undoReport.lifecycle.relight.retainedEntryId).toBe(beforeEpochEntry);
+			expect(undoReport.lifecycle.receiverGeometryReused).toBe(true);
+			expect(state.frame().state).toBe('valid');
+			const undone = payloadOf(state).field;
+			expect(undone.cellIds).toEqual(gainPayload.field.cellIds);
+			for (const id of undone.cellIds)
+				expect(undone.cells[id]!.combinedValues).toEqual(gainPayload.field.cells[id]!.combinedValues);
 			expect(state.worker().capacityStats().byClass['job-scratch'].cpu).toBe(0);
 			expect(baseField.cellIds.length).toBeGreaterThan(0);
 		} finally {

@@ -41,6 +41,7 @@ import {
 	createCausticRelightableStore,
 	relightSourceDescriptorsFromAdmitted,
 } from '../g4/relightable-store';
+import { worldKeyOf } from '../g4/world-objects';
 import {
 	createCausticGenerationStore,
 	type CausticGenerationEvent,
@@ -400,8 +401,6 @@ export function createSceneHost(
 		// every earlier resident generation is invalidated immediately.
 		releaseReceiverGeometry(scene);
 		generations.releaseAll('snapshot-installed');
-		// Every retained relight entry belongs to the previous snapshot epoch.
-		relightStore.releaseAll();
 		diffuse.installed(result.bounds);
 		return { detail: result };
 	}
@@ -607,7 +606,7 @@ export function createSceneHost(
 			scene.current(epoch) &&
 			relightStore.stats().entries > 0 &&
 			relightStore.answers(
-				milestoneEpochKey(epoch),
+				worldKeyOf(scene),
 				relightSourceDescriptorsFromAdmitted(
 					admitForwardSources(causticSourceCandidates(next.job.sources).candidates).admitted.filter(
 						(source) => source.storedGain > 0,

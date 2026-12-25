@@ -66,6 +66,7 @@ import {
 	type RetainedRelightEntry,
 	type RetainedSourceMoment,
 } from './relightable-store';
+import { worldKeyOf } from './world-objects';
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
 import { prepareSurfaceAlbedoSteps } from '../transport/surface';
 import { acceptedDomainSteps, type AcceptedDomain } from './domain';
@@ -828,6 +829,7 @@ async function runProductionSession(
 			: DEFAULT_RELIGHT_TOP_K;
 	const geometryCache = receiverGeometryCache(scene, sharedCapacity ?? undefined);
 	const key = epochKeyOf(epoch);
+	const worldKey = worldKeyOf(scene);
 	const sourcesKey = job.sources.key;
 	let geometryKey: string | null = null;
 	let relightContext: RelightTransportContext | null = null;
@@ -1154,7 +1156,7 @@ async function runProductionSession(
 		};
 	}
 	if (scan.kind === 'none') {
-		relightStore?.invalidateStale(`no-caster:${key}:${requestedGeometryKey}:none`);
+		relightStore?.observe(`no-caster:${worldKey}:${requestedGeometryKey}:none`);
 		return {
 			ok: false,
 			outcome:
@@ -1178,8 +1180,8 @@ async function runProductionSession(
 	sourceIds = admitted.map((s) => s.sourceId);
 	if (relightStore) {
 		relightContext = buildRelightTransportContext({
-			epochKey: key,
-			geometryKey: requestedGeometryKey,
+			worldKey,
+			geometryKey: receiverGeometryKey({ ...geometryDependencies, epoch: worldKey }),
 			...(plannedPartition ? { partitionRefinement: plannedPartition } : {}),
 			route,
 			spectralKey: lanes.spectrumKey,
@@ -1199,7 +1201,7 @@ async function runProductionSession(
 			admittedSources: admitted,
 			randomization: job.designEpochTag,
 		});
-		relightStore.invalidateStale(relightContext.transportKey);
+		relightStore.observe(relightContext.transportKey);
 	}
 	if (admitted.length === 0) {
 		return { ok: false, outcome: refuse('absent', 'no-transported-source') };
@@ -1455,14 +1457,19 @@ async function runProductionSession(
 			labels.add('relight-replay');
 			labels.add('relight-replay-retained-entry-incompatible');
 		}
-		const cached = geometryCache.lookup(geometryDependencies, castersKey);
+		// Kept light has kept its receivers.
+		const keptReceivers = relightEntry?.receivers;
+		const cached = keptReceivers ? null : geometryCache.lookup(geometryDependencies, castersKey);
 		if (sharedCapacity) {
-			const preflightLeaves = cached
-				? cached.built.mesh.leafCount
-				: Math.min(budget.maxLeaves, Math.max(64, scene.occurrences.size * 128));
-			const preflightReceiverBytes = cached
-				? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
-				: preflightLeaves * RECEIVER_LEAF_BYTES;
+			const preflightLeaves =
+				(keptReceivers ?? cached)
+					? (keptReceivers ?? cached)!.built.mesh.leafCount
+					: Math.min(budget.maxLeaves, Math.max(64, scene.occurrences.size * 128));
+			const preflightReceiverBytes = keptReceivers
+				? 0
+				: cached
+					? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
+					: preflightLeaves * RECEIVER_LEAF_BYTES;
 			// Statistics grow with the cells that receive light, so only the first step is known.
 			// Allocation keeps no measure store; its first step is a pilot chunk.
 			const preflightStoreBytes = relightMode
@@ -1574,7 +1581,13 @@ async function runProductionSession(
 			forwardBlocks = openBlocks(plan!.milestones.flatMap((milestone) => milestone.ranges));
 			help = beginHelp(tracerSetupOf(input));
 		}
-		if (cached) {
+		if (keptReceivers) {
+			built = keptReceivers.built;
+			geometryKey = requestedGeometryKey;
+			geometryReused = true;
+			baseCells = keptReceivers.cells;
+			if (keptReceivers.coarsened) labels.add('receiver-coarsened');
+		} else if (cached) {
 			built = cached.built;
 			geometryKey = cached.key;
 			geometryReused = true;
@@ -1586,7 +1599,7 @@ async function runProductionSession(
 			const base = await buildBaseReceivers(
 				{
 					scene,
-					generation: `g4-6a:${key}`,
+					generation: `g4-6a:${worldKey}`,
 					coverageRevision: snapshot.coverage.revision,
 					contactRevision: snapshot.coverage.contactRevision,
 					patchSizeM,
@@ -1634,6 +1647,7 @@ async function runProductionSession(
 		let adaptiveRefinement: Ws6PartitionRefinement | undefined;
 		const known =
 			('plannedMesh' in input ? input.plannedMesh : null) ??
+			keptReceivers?.mesh ??
 			(plannedPartition && designs?.receivers(plannedPartition.partitionGeneration));
 		if (plannedPartition && known?.partitionGeneration === plannedPartition.partitionGeneration)
 			activeMesh = known;
@@ -3601,6 +3615,17 @@ async function runProductionSession(
 								}
 							: {}),
 						preserveHigherRetained: job.designEpochTag === 'first-light',
+						...(built && baseCells
+							? {
+									receivers: {
+										built,
+										cells: baseCells,
+										coarsened: labels.has('receiver-coarsened'),
+										mesh: activeMesh,
+										drop: geometryCache.dropper(built),
+									},
+								}
+							: {}),
 					});
 					const retained = await runCooperativeSteps(retaining, sliceClock, halted);
 					if (!retained) return cancelled();
