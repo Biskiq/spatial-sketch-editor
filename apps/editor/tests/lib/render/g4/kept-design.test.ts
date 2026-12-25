@@ -45,7 +45,7 @@ function expectSameGoals(a: Plan, b: Plan) {
 
 type Finished = ReturnType<typeof createCausticRelightableStore>;
 
-async function solve(fixture: Fixture, designs?: DesignStore, relightable?: Finished) {
+async function solve(fixture: Fixture, designs?: DesignStore, relightable?: Finished, whenPlanned = () => {}) {
 	const epoch = fixture.epoch();
 	expect((await fixture.host.run(++serial, epoch, fixture.d1Job())).status).toBe('published');
 	const common = {
@@ -60,6 +60,7 @@ async function solve(fixture: Fixture, designs?: DesignStore, relightable?: Fini
 	if (!planned.ok) throw new Error(JSON.stringify(planned));
 	const { plan } = planned;
 	expect(verifyWs6ProductionPlan(plan).ok).toBe(true);
+	whenPlanned();
 	const opened = await openCausticContinuation({
 		...common,
 		job: { ...common.job, ws6Allocation: planned.allocation },
@@ -237,6 +238,26 @@ describe('a kept design', () => {
 		}
 		finished.releaseAll();
 		designs.release();
+	}, 120_000);
+
+	it('has its paths traced again when its light is evicted after the plan', async () => {
+		const capacity = createOpticalCapacity();
+		const finished = createCausticRelightableStore(capacity);
+		const { fixture } = await boxed();
+		const first = await solve(fixture, undefined, finished);
+		expect(first.plan.sources.every(({ aims }) => aims)).toBe(true);
+		for (const light of fixture.sources.lights as unknown as { irradiance: number[] }[]) light.irradiance = light.irradiance.map((value) => value * 2);
+		(fixture.sources as { key: string }).key = 'brighter';
+		const again = await solve(fixture, undefined, finished, () => finished.releaseAll());
+		expect(again.reason).toBe('relight-reused');
+		expect(again.labels).not.toContain('relight-reused');
+		expect(again.plan.sources.map(({ aims }) => aims)).toEqual(first.plan.sources.map(({ aims }) => aims));
+		// The same paths, so twice the light to the last digits, not another estimate of it.
+		for (const [id, { flux, standardError }] of Object.entries(first.flux)) {
+			expect(Math.abs(again.flux[id]!.flux - 2 * flux)).toBeLessThanOrEqual(1e-9 * flux);
+			expect(Math.abs(again.flux[id]!.standardError - 2 * standardError)).toBeLessThanOrEqual(1e-9 * standardError + 1e-15);
+		}
+		finished.releaseAll();
 	}, 120_000);
 
 	it('stays beside the one before it, and forgets strengths before designs', () => {

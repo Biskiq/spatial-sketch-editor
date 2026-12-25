@@ -1381,8 +1381,12 @@ async function runProductionSession(
 			if (reusable) {
 				// Gains rescale transport but never add evidence: the retained
 				// design's limitations and frozen targets carry over.
+				// Its paths too: the light may be evicted before the solve, which then traces the same ones.
 				const sealing = ws6ProductionPlanSteps({
 					sources: admittedIds.map((sourceId, index) => ({
+						...(designBySource.get(sourceId)?.aims
+							? { aims: designBySource.get(sourceId)!.aims }
+							: {}),
 						sourceId,
 						targetRoots: retainedRoots[index]!,
 						exponent: Math.log2(retainedRoots[index]! / WS6_BASE_ROOTS),
@@ -3582,6 +3586,7 @@ async function runProductionSession(
 											rootsPerReplicate: source.targetPerReplicate,
 											sparse: source.sparse,
 											unresolvedFlags: source.unresolvedFlags,
+											...(source.aims ? { aims: source.aims } : {}),
 										})),
 										terminalTargets: plan.terminalTargets ?? null,
 										terminalEvidence,

@@ -126,6 +126,8 @@ export type Ws6RetainedDesign = {
 		readonly rootsPerReplicate: number;
 		readonly sparse: boolean;
 		readonly unresolvedFlags: readonly string[];
+		/** Where its paths went, for when the light itself is gone and has to be traced again. */
+		readonly aims?: import('./path-budgets').PlannedAims;
 	}[];
 	readonly terminalTargets: import('./ws6-terminal-checks').Ws6SealedTerminalTargets | null;
 	readonly terminalEvidence: import('./ws6-terminal-checks').Ws6TerminalEvidence | null;
