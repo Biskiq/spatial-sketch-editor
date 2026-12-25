@@ -9,6 +9,7 @@ import {
 	DEFAULT_SKY_SITE,
 	geographicOpticalSteps,
 	resolveGeographicOpticalProduct,
+	type GeographicOpticalProduct,
 } from '$lib/render/geographic-environment';
 
 const skyAt = (utcSeconds: number) =>
@@ -74,9 +75,12 @@ describe('the aerial table of a sky', () => {
 		vi.resetModules();
 		const fresh = await import('$lib/render/geographic-environment');
 		expect(value).not.toBe(resolveGeographicOpticalProduct(skyAt(NOON), 'full'));
-		const untabled = ({ field: { sample: _, ...field }, ...rest }: typeof value & object) => ({ ...rest, field });
-		expect(untabled(value as never)).toEqual(
-			untabled(fresh.resolveGeographicOpticalProduct(skyAt(NOON), 'coarse') as never),
+		const untabled = ({ field: { sample: _, ...field }, ...rest }: GeographicOpticalProduct) => ({
+			...rest,
+			field,
+		});
+		expect(untabled(value as GeographicOpticalProduct)).toEqual(
+			untabled(fresh.resolveGeographicOpticalProduct(skyAt(NOON), 'coarse')),
 		);
 		// The tables of a recipe are sent once.
 		const later = nextWork();

@@ -116,7 +116,8 @@ describe('a helper that takes every block', () => {
 		const tracers: readonly ForwardHelper[] = solve.tracers();
 		expect(tracers.map(({ alone, room }) => [alone, room])).toEqual([[true, 0]]);
 		solve.trace({} as ForwardBlockTracer, []);
-		expect(solve.tracers().map(({ alone, room }) => [alone, room])).toEqual([[true, 5]]);
+		const ready: readonly ForwardHelper[] = solve.tracers();
+		expect(ready.map(({ alone, room }) => [alone, room])).toEqual([[true, 5]]);
 		there = [];
 		expect(solve.tracers()).toEqual([]);
 		// Nobody waits for a GPU that is not there, or that will never be asked.
