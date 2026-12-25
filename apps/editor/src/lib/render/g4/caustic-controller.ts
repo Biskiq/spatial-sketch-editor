@@ -35,6 +35,7 @@ import type { DiffuseSources } from '../diffuse/types';
 import {
 	CAUSTIC_BASIS,
 	DEFAULT_CAUSTIC_BUDGET,
+	firstLightLeaves,
 	validReceiverSize,
 	progressiveRootStages,
 	type CausticAllocationReport,
@@ -91,12 +92,6 @@ function reasonOf(outcome: object): string | null {
 	};
 	return reason && detail ? `${reason}: ${detail}` : (reason ?? null);
 }
-
-/**
- * Cells of the first picture. A large scene gets a coarser one, so it appears in seconds and
- * leaves room for the settled product that is built while it is on screen.
- */
-const FIRST_LIGHT_LEAVES = 16_384;
 
 export type CausticControllerClient = {
 	caustic(
@@ -863,10 +858,7 @@ export function createCausticController(options: {
 				...degradedBudget,
 				replicates: WS6_REPLICATE_COUNT,
 				rootsPerReplicate: 512,
-				coarsenAbove: Math.min(
-					FIRST_LIGHT_LEAVES,
-					degradedBudget.maxLeaves ?? DEFAULT_CAUSTIC_BUDGET.maxLeaves,
-				),
+				coarsenAbove: firstLightLeaves(degradedBudget.maxLeaves),
 			},
 		};
 		const beginTransaction = (

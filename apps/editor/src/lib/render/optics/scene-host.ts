@@ -12,6 +12,8 @@
 import { createDiffuseHost } from '../diffuse/host';
 import {
 	causticSourceCandidates,
+	DEFAULT_CAUSTIC_BUDGET,
+	firstLightLeaves,
 	produceCaustic,
 	type CausticOutcome,
 } from '../g4/caustic-producer';
@@ -37,6 +39,7 @@ import {
 } from '../g4/ws6-delivery';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
 import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
+import { hasGlass, prepareReceivers } from '../g4/receiver-preparation';
 import {
 	createCausticRelightableStore,
 	relightSourceDescriptorsFromAdmitted,
@@ -66,7 +69,7 @@ import {
 	type BoundedWorkerHostPort,
 	type PayloadPageMeta,
 } from './bounded-worker-host';
-import { runCooperativeBatches } from './cooperative';
+import { createSliceClock, runCooperativeBatches } from './cooperative';
 import { yieldCooperative } from './yield';
 import {
 	createOpticalCapacity,
@@ -138,6 +141,16 @@ const yieldTask = yieldCooperative;
 /** Cross-thread comparable instant (`timeOrigin + now`), in epoch milliseconds. */
 const workerEpochMs = (): number => performance.timeOrigin + performance.now();
 const CAUSTIC_RECENT_EXITS = 16;
+/** A page that knows the light of its World asks for it within this time. */
+const QUIET_MS = 100;
+/** What a page asks for once it knows the light. */
+const LIGHT_RECIPES: ReadonlySet<string> = new Set([
+	SCENE_RECIPES.diffuse.name,
+	SCENE_RECIPES.trace.name,
+	SCENE_RECIPES.caustic.name,
+	SCENE_RECIPES.causticAllocate.name,
+	SCENE_RECIPES.causticMilestone.name,
+]);
 
 function input<T>(context: BoundedProductContext): T {
 	if (context.input === undefined) throw new Error('missing-product-input');
@@ -271,6 +284,41 @@ export function createSceneHost(
 		designing?.end();
 		designing = null;
 	};
+	let quiet: ReturnType<typeof setTimeout> | null = null;
+	/** Times that light was asked for, or the World changed. */
+	let lightAsked = 0;
+	const endQuiet = () => {
+		lightAsked += 1;
+		if (quiet !== null) clearTimeout(quiet);
+		quiet = null;
+	};
+	/**
+	 * A World that is opened comes before its light. While nobody asks for anything, the receivers of
+	 * both solves that light starts are built, here and with the planner. After an edit the light is
+	 * known, and asked for at once.
+	 */
+	const awaitLight = () => {
+		endQuiet();
+		if (!tileHelpers || !hasGlass(scene)) return;
+		quiet = setTimeout(() => {
+			quiet = null;
+			const { maxLeaves } = DEFAULT_CAUSTIC_BUDGET;
+			tileHelpers.expectDesign(scene, DEFAULT_CAUSTIC_BUDGET);
+			const work = { scene, capacity, clock: createSliceClock(), pause: yieldTask };
+			const first = { ...DEFAULT_CAUSTIC_BUDGET, coarsenAbove: firstLightLeaves(maxLeaves) };
+			const asked = lightAsked;
+			void prepareReceivers({ ...work, budget: first, looksUp: true }).then(() => {
+				const stopped = () => lightAsked !== asked;
+				if (stopped()) return;
+				return prepareReceivers({
+					...work,
+					budget: DEFAULT_CAUSTIC_BUDGET,
+					looksUp: false,
+					stopped,
+				});
+			});
+		}, QUIET_MS);
+	};
 	/** The running G4 caustic update (one at a time; a newer one stops it). */
 	type CausticToken = {
 		id: number;
@@ -402,6 +450,7 @@ export function createSceneHost(
 		releaseReceiverGeometry(scene);
 		generations.releaseAll('snapshot-installed');
 		diffuse.installed(result.bounds);
+		awaitLight();
 		return { detail: result };
 	}
 
@@ -1394,6 +1443,7 @@ export function createSceneHost(
 		const run = recipes[context.recipe.name];
 		if (run === undefined) throw new Error('unknown-recipe');
 		const id = context.token.id;
+		if (LIGHT_RECIPES.has(context.recipe.name)) endQuiet();
 		observers.onJobStart?.(id, context.recipe.name);
 		try {
 			await run(context);
@@ -1410,6 +1460,7 @@ export function createSceneHost(
 	/** Let go of everything that this host holds. */
 	const release = (): void => {
 		releaseAllContinuations('worker-disposed');
+		endQuiet();
 		dropDesign();
 		tileHelpers?.release();
 		gpuView?.release();

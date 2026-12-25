@@ -43,9 +43,10 @@ import { buildStudioWorldReadback } from './studio-readback';
 import {
 	receiverGeometryCache,
 	setReceiverChargeParts,
-	receiverGeometrySceneDigest,
+	RECEIVER_LEAF_BYTES,
 	type ReceiverGeometryCacheStats,
 } from './receiver-geometry-cache';
+import { receiverDependenciesOf } from './receiver-preparation';
 import { coarsestCellM, type BaseCells } from './receiver-areas';
 import { buildBaseReceivers } from './receiver-base';
 import {
@@ -554,9 +555,6 @@ const DESIGN_DEFICITS = [
 	['ws6-adaptive-limited', 'partition-cell-limit'],
 ] as const;
 
-/** Typical bytes of one receiver cell with its links and support, before the mesh exists. */
-const RECEIVER_LEAF_BYTES = 1440;
-
 function trustedWs6AllocationReport(
 	supplied: CausticAllocationReport | undefined,
 	plan: Ws6ProductionPlan,
@@ -1062,14 +1060,7 @@ async function runProductionSession(
 	const castersKey = casterBoxes
 		.map(({ occurrencePath, min, max }) => [occurrencePath, min, max].join())
 		.join('\n');
-	const geometryDependencies = {
-		epoch: key,
-		sceneDigest: receiverGeometrySceneDigest(scene),
-		patchSizeM,
-		// The size asked for: a plan made on coarsened cells must find what its design built.
-		cellSizeM: budget.cellSizeM,
-		maxLeaves: budget.coarsenAbove ?? budget.maxLeaves,
-	};
+	const geometryDependencies = receiverDependenciesOf(scene, key, patchSizeM, budget);
 	const baseGeometryKey = receiverGeometryKey(geometryDependencies);
 	const requestedGeometryKey = baseGeometryKey;
 
@@ -1459,6 +1450,10 @@ async function runProductionSession(
 		}
 		// Kept light has kept its receivers.
 		const keptReceivers = relightEntry?.receivers;
+		if (!keptReceivers) {
+			await geometryCache.awaited(geometryDependencies);
+			if (halted()) return failOpen(cancelled());
+		}
 		const cached = keptReceivers ? null : geometryCache.lookup(geometryDependencies, castersKey);
 		if (sharedCapacity) {
 			const preflightLeaves =

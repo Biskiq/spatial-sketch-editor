@@ -11,6 +11,7 @@ import type { ShadowBlock } from '../diffuse/shadow-blocks';
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
 import type { PatchHelper, PatchPaths, PatchReadings, SolvedCaustic } from '../g4/caustic-closure';
+import type { CausticBudget } from '../g4/caustic-producer';
 import type { ForwardBlock, ForwardHelper } from '../g4/forward-blocks';
 import type { GatherBlock, GatherRequest } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
@@ -384,7 +385,65 @@ export function createTileHelpers(options: {
 			helper.worker.postMessage(message(id));
 		});
 
+	/** Sets memory aside for a plan and gets a helper ready for it; `null` without room. */
+	function openPlanner(scene: OpticalScene) {
+		// Without the GPU's part it plans alone.
+		const cpu = planningBytes(scene);
+		const room = [options.photons ? PLANNING_GPU_BYTES : 0, 0];
+		let lease: CapacityLease | null = null;
+		let gpuBytes = room[0]!;
+		if (capacity) {
+			for (gpuBytes of room)
+				if ((lease = capacity.reserve(OWNER, { gpu: gpuBytes, cpu }, 'job-scratch'))) break;
+			if (!lease) return null;
+		}
+		const world = { scene, closure: null, caustic: null, solved: null };
+		return { task: start('solve', 1, world, null), lease, cpu, gpuBytes };
+	}
+
+	/** A planner that builds its receivers while the light it is to plan for is on the way. */
+	let waiting: {
+		/** The planner, for a design of this scene; it is given up when that is another one. */
+		take(scene: OpticalScene): ReturnType<typeof openPlanner>;
+		end(): void;
+	} | null = null;
+
 	return {
+		/** Expect a design of this scene under this budget. */
+		expectDesign(scene: OpticalScene, budget: CausticBudget): void {
+			waiting?.end();
+			const opened = openPlanner(scene);
+			if (!opened) return;
+			const { task, lease } = opened;
+			const epoch = scene.epoch();
+			let sent = false;
+			const leave = () => {
+				clearTimeout(limit);
+				waiting = null;
+			};
+			const mine = {
+				take(wanted: OpticalScene) {
+					const gone = sent && task.held().length === 0;
+					if (gone || wanted !== scene || scene.epoch() !== epoch) mine.end();
+					else leave();
+					return waiting === null && runs(task.id) ? opened : null;
+				},
+				end() {
+					leave();
+					// What it builds is for this World only, and only a stop gives its memory back.
+					for (const helper of task.held()) drop(helper);
+					lease?.release();
+					task.end();
+				},
+			};
+			waiting = mine;
+			const limit = setTimeout(mine.end, IDLE_MS);
+			void task.prepared.then(() => {
+				sent = true;
+				for (const helper of task.held())
+					if (runs(task.id)) helper.worker.postMessage({ kind: 'receivers', budget });
+			});
+		},
 		/** Trace a view: first what its tile needs to know, then the tile. */
 		beginView(world: TileWorld, view: SharedView) {
 			let task = start('tile', count, world, (id) => ({ kind: 'view', id, view }));
@@ -583,18 +642,9 @@ export function createTileHelpers(options: {
 		},
 		/** Have one helper plan a solve; `null` when it cannot. */
 		beginDesign(scene: OpticalScene, design: Omit<CausticDesignSetup, 'cpuBytes' | 'gpuBytes'>) {
-			const world = { scene, closure: null, caustic: null, solved: null };
-			// Its memory is set aside before it is asked for anything. Without the GPU's part it plans alone.
-			const cpu = planningBytes(scene);
-			const room = [options.photons ? PLANNING_GPU_BYTES : 0, 0];
-			let lease: CapacityLease | null = null;
-			let gpuBytes = room[0]!;
-			if (capacity) {
-				for (gpuBytes of room)
-					if ((lease = capacity.reserve(OWNER, { gpu: gpuBytes, cpu }, 'job-scratch'))) break;
-				if (!lease) return { result: Promise.resolve(null), end() {} };
-			}
-			const task = start('solve', 1, world, null);
+			const opened = waiting?.take(scene) ?? openPlanner(scene);
+			if (!opened) return { result: Promise.resolve(null), end() {} };
+			const { task, lease, cpu, gpuBytes } = opened;
 			/** The helper that plans now, and nobody else's while it does. */
 			let planner: Helper | null = null;
 			let ended = false;
@@ -631,6 +681,7 @@ export function createTileHelpers(options: {
 
 	/** Let go of all helpers and what they hold. */
 	function release(): void {
+		waiting?.end();
 		running.clear();
 		if (idle !== null) clearTimeout(idle);
 		idle = null;

@@ -141,6 +141,15 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	relightTopK: DEFAULT_RELIGHT_TOP_K,
 });
 
+/**
+ * Cells of the first picture. A large scene gets a coarser one, so it appears in seconds and
+ * leaves room for the settled product that is built while it is on screen.
+ */
+const FIRST_LIGHT_LEAVES = 16_384;
+
+export const firstLightLeaves = (maxLeaves = DEFAULT_CAUSTIC_BUDGET.maxLeaves) =>
+	Math.min(FIRST_LIGHT_LEAVES, maxLeaves);
+
 export type CausticSpectralMode = 'spectral-first' | 'rgb-control';
 
 export type CausticJob = {

@@ -37,6 +37,8 @@ export type ReceiverGeometryCacheStats = {
 	readonly lastProof: DependencyProof | null;
 };
 
+/** Typical bytes of one receiver cell with its links and support, before the mesh exists. */
+export const RECEIVER_LEAF_BYTES = 1440;
 /** Most of the cell limit the base may take; the rest is for refinement. */
 const BASE_LEAF_SHARE = 0.5;
 
@@ -92,6 +94,10 @@ type CacheEntry = {
 
 type CacheState = {
 	entry: CacheEntry | null;
+	/** Receivers that were built ahead of the solves that will ask for them, until they do. */
+	ahead: CacheEntry[];
+	/** Those that are being built now. */
+	arriving: { readonly key: string; unwanted: boolean; readonly settled: Promise<void> } | null;
 	builds: number;
 	reuses: number;
 	invalidations: number;
@@ -148,6 +154,8 @@ function stateOf(scene: OpticalScene): CacheState {
 	if (!state) {
 		state = {
 			entry: null,
+			ahead: [],
+			arriving: null,
 			builds: 0,
 			reuses: 0,
 			invalidations: 0,
@@ -168,9 +176,66 @@ function unregisterEntry(entry: CacheEntry | null): void {
 	entry.lease = null;
 }
 
+/** Drops what was built ahead for another World, or all of it. */
+function dropAhead(state: CacheState, epoch: string | null): void {
+	const stale = state.ahead.filter((entry) => entry.dependencies.epoch !== epoch);
+	state.ahead = state.ahead.filter((entry) => entry.dependencies.epoch === epoch);
+	for (const entry of stale) unregisterEntry(entry);
+	state.releases += stale.length;
+}
+
+/**
+ * The cell limit only decides whether a build coarsens. A full-resolution entry that fits another
+ * limit is the mesh that limit would build.
+ */
+const fitsLimit = (entry: CacheEntry, dependencies: ReceiverGeometryDependencies): boolean =>
+	!entry.coarsened &&
+	entry.dependencies.maxLeaves !== dependencies.maxLeaves &&
+	entry.built.mesh.leafCount <= baseLeafLimit(dependencies.maxLeaves) &&
+	entry.key === receiverGeometryKey({ ...dependencies, maxLeaves: entry.dependencies.maxLeaves });
+
 export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCapacity) {
 	const state = stateOf(scene);
+	/** Lets go of the current entry before another takes its place. */
+	const unregisterCurrent = (key?: string): void => {
+		if (!state.entry) return;
+		unregisterEntry(state.entry);
+		if (state.entry.key === key) return;
+		state.invalidations += 1;
+		state.releases += 1;
+	};
 	return {
+		/** Runs a build ahead of its solve, one at a time; `build` stores what it made. */
+		arrives(
+			dependencies: ReceiverGeometryDependencies,
+			build: (unwanted: () => boolean) => Promise<void>,
+		): Promise<void> {
+			const key = receiverGeometryKey(dependencies);
+			const there = [...state.ahead, ...(state.entry ? [state.entry] : [])];
+			if (there.some((entry) => entry.key === key || fitsLimit(entry, dependencies)))
+				return Promise.resolve();
+			if (state.arriving) state.arriving.unwanted = true;
+			let settle!: () => void;
+			const mine = {
+				key,
+				unwanted: false,
+				settled: new Promise<void>((resolve) => (settle = resolve)),
+			};
+			state.arriving = mine;
+			return build(() => mine.unwanted)
+				.catch(() => {})
+				.finally(() => {
+					if (state.arriving === mine) state.arriving = null;
+					settle();
+				});
+		},
+		/** Waits for these receivers when they are being built, and stops the build of any others. */
+		async awaited(dependencies: ReceiverGeometryDependencies): Promise<void> {
+			const { arriving } = state;
+			if (!arriving) return;
+			if (arriving.key !== receiverGeometryKey(dependencies)) arriving.unwanted = true;
+			await arriving.settled;
+		},
 		/**
 		 * Reuse only when a verified proof matches the retained geometry key. A
 		 * different geometry epoch releases the old entry before the rebuild is
@@ -181,18 +246,17 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			castersKey = '',
 		): ReceiverGeometryAcquireResult | null {
 			const key = receiverGeometryKey(dependencies);
+			const ahead = state.ahead.find(
+				(entry) => entry.key === key || fitsLimit(entry, dependencies),
+			);
+			if (ahead) {
+				unregisterCurrent();
+				state.ahead = state.ahead.filter((entry) => entry !== ahead);
+				state.entry = ahead;
+			}
 			const entry = state.entry;
 			if (!entry) return null;
-			// The cell limit only decides whether a build coarsens. A full-resolution entry that
-			// fits another limit is the mesh that limit would build, so it takes its key.
-			if (
-				!entry.coarsened &&
-				entry.dependencies.maxLeaves !== dependencies.maxLeaves &&
-				entry.built.mesh.leafCount <= baseLeafLimit(dependencies.maxLeaves) &&
-				entry.key ===
-					receiverGeometryKey({ ...dependencies, maxLeaves: entry.dependencies.maxLeaves })
-			)
-				Object.assign(entry, { key, dependencies });
+			if (fitsLimit(entry, dependencies)) Object.assign(entry, { key, dependencies });
 			const proof = proveReceiverGeometryReuse(entry, dependencies);
 			// What casts, a matter of shading too, decides where a coarsened mesh keeps its fine cells.
 			const elsewhere = entry.cells.coarser.length > 0 && entry.castersKey !== castersKey;
@@ -226,16 +290,15 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			dependencies: ReceiverGeometryDependencies,
 			built: BuiltReceiverGeometry,
 			cells: BaseCells = { sizeM: dependencies.cellSizeM, coarser: [] },
-			options: { readonly buildCostMs?: number; readonly castersKey?: string } = {},
+			options: {
+				readonly buildCostMs?: number;
+				readonly castersKey?: string;
+				/** Built before its solve asked, and to be kept beside the current ones until it does. */
+				readonly ahead?: boolean;
+			} = {},
 		): ReceiverGeometryAcquireResult {
 			const key = receiverGeometryKey(dependencies);
-			if (state.entry && state.entry.key !== key) {
-				unregisterEntry(state.entry);
-				state.invalidations += 1;
-				state.releases += 1;
-			} else if (state.entry) {
-				unregisterEntry(state.entry);
-			}
+			if (!options.ahead) unregisterCurrent(key);
 			const coarsened = coarsestCellM(cells) > dependencies.cellSizeM * (1 + 1e-9);
 			state.builds += 1;
 			const modeledBytes = estimateReceiverGeometryBytes(built);
@@ -254,7 +317,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				);
 				// Never retain an uncharged cache entry when the shared pool is full.
 				if (!lease) {
-					state.entry = null;
+					if (!options.ahead) state.entry = null;
 					return { key, dependencies, built, cells, coarsened, reused: false, proof };
 				}
 			}
@@ -272,7 +335,8 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				cacheId,
 				pinned: false,
 			};
-			state.entry = entry;
+			if (options.ahead) state.ahead.push(entry);
+			else state.entry = entry;
 			if (capacity) {
 				capacity.registerCache({
 					id: cacheId,
@@ -286,6 +350,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 							entry.lease.release();
 						}
 						entry.lease = null;
+						state.ahead = state.ahead.filter((other) => other !== entry);
 						if (state.entry === entry) {
 							state.entry = null;
 							state.releases += 1;
@@ -306,6 +371,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 		},
 		/** Release a stale-epoch entry before early admission exits. */
 		invalidateStaleEpoch(epoch: string): void {
+			dropAhead(state, epoch);
 			const entry = state.entry;
 			if (!entry || entry.dependencies.epoch === epoch) return;
 			const proof = proveReceiverGeometryReuse(entry, { ...entry.dependencies, epoch });
@@ -325,6 +391,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			};
 		},
 		release(): void {
+			dropAhead(state, null);
 			if (!state.entry) return;
 			unregisterEntry(state.entry);
 			state.entry = null;
@@ -353,7 +420,10 @@ export type ReceiverGeometryCache = ReturnType<typeof receiverGeometryCache>;
  */
 export function releaseReceiverGeometry(scene: OpticalScene): void {
 	const state = caches.get(scene);
-	if (!state?.entry) return;
+	if (!state) return;
+	if (state.arriving) state.arriving.unwanted = true;
+	dropAhead(state, null);
+	if (!state.entry) return;
 	unregisterEntry(state.entry);
 	state.entry = null;
 	state.invalidations += 1;

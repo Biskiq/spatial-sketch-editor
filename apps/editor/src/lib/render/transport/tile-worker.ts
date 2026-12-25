@@ -55,10 +55,13 @@ import {
 	type CausticDesignSetup,
 	type ForwardTracerSetup,
 } from '../g4/ws6-caustic-continuation';
-import { drainSteps } from '../optics/cooperative';
+import type { CausticBudget } from '../g4/caustic-producer';
+import { prepareReceivers } from '../g4/receiver-preparation';
+import { createSliceClock, drainSteps } from '../optics/cooperative';
 import { flatSheets } from '../optics/flat-sheet';
 import { OpticalScene } from '../optics/scene';
 import type { SurfaceShading, Update } from '../optics/types';
+import { yieldCooperative } from '../optics/yield';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
 import { ownershipSteps, type OwnershipBlock, type OwnershipView } from './ownership';
 import { KEPT_OPERATORS } from '../g4/shared-lanes';
@@ -131,6 +134,8 @@ export type TileMessage =
 	  }
 	/** The solve also has light for the receivers to gather. */
 	| { readonly kind: 'gather-setup'; readonly id: number; readonly setup: GatherSetup }
+	/** A design under this budget will follow, so its receivers may be built already. */
+	| { readonly kind: 'receivers'; readonly budget: CausticBudget }
 	| { readonly kind: 'design'; readonly id: number; readonly design: CausticDesignSetup }
 	/** The scene and its patches are here, so display rays may be asked for, also `beside` a solve. */
 	| { readonly kind: 'points'; readonly id: number; readonly beside: boolean }
@@ -354,6 +359,14 @@ export function serveTiles(port: TilePort): void {
 			gathering = photons = null;
 			tracer = setUp(message.tile);
 			port.postMessage({ kind: 'ready', id: message.id, skill: 'tile' }, []);
+		} else if (message.kind === 'receivers') {
+			void prepareReceivers({
+				scene: scene!,
+				budget: message.budget,
+				looksUp: true,
+				clock: createSliceClock(),
+				pause: yieldCooperative,
+			});
 		} else if (message.kind === 'design') {
 			const { id } = message;
 			task = id;
