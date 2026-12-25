@@ -149,19 +149,20 @@ Derivations, the second World (the Grand Hall) and what went wrong are in the
 
 ## Acceptance
 
-Floor M2, mains power, quiet host, WebGPU, clean sources at `fc9b077ee`.
+Floor M2, mains power, quiet host, WebGPU, clean sources at `b01499ee0`.
 
 | Run | Witness | Gates |
 | --- | --- | ---: |
-| `20261224T233508Z-ad5751`, 10 min | `ws6.full-scene-g4-qualification` | 14 / 14 |
-| | `ws1.full-scene-g4-publication` | 24 / 24 |
+| `20261225T024221Z-f0f898`, 10 min | `ws6.full-scene-g4-qualification` | 14 / 14 |
+| | `ws1.full-scene-g4-publication` | 25 / 25 |
 | | `ws8.spectral-first-publication` | 24 / 24 |
 | | `ws8.explicit-u-publication` | 9 / 9 |
 | | `ws8.u-gain-replay` | 7 / 7 |
 | | `ws8.dispersive-admission-replay` | 8 / 8 |
 | | `ws6.exhibition-artwork-qualification` | 17 / 17 |
 | | `run.health` | 4 / 4 |
-| `20261224T233142Z-2b4c61`, 2 min | `ws6.matched-g4-on-qualification` | 18 / 18 |
+| `20261225T023910Z-557cd2`, 3 min | `ws6.matched-g4-on-qualification` | 18 / 18 |
+| | `ws0.full-g4-toggle` | 14 / 14 |
 | | `run.health` | 4 / 4 |
 
 All updates end as `limited`: 786,432 paths leave many accuracy goals of small peaks unmet. This is reported and is not a
@@ -211,6 +212,18 @@ The gates now ask for more:
 **What they still do not show.** Without caustics matte pixels stay with the raster, so the matched witness has no traced ordinary light to
 hold them against; the GPU comparison judges those against the CPU. Pixels that mix with the raster, and tone mapping over the overlay, are not
 compared. The memory of the page process as a whole is recorded and not judged. The light between patches is `d1-provisional` in the exhibition, which the gate now says.
+
+**The first repair lost light.** Run `20261225T021313Z-6b224f` on `969c656cb` passed 106 of 108 gates, and the glossy caustic light of the
+exhibition was 32 % below the last accepted run, which no gate noticed. The repair had changed cells from five values to four, and one
+reader still counted in fives: light got the direction of another cell, and about half of its samples were dropped as coming from behind. The GPU
+comparison could not see it, since both sides read the same light. The light is back within 0.2 % on the reference pictures. A test now holds the
+direction, and the store withholds itself, with a reason, when light arrives from behind the cell it was gathered on. The two failed
+gates were a receiver gate that did not know clear glass, and labels of one-wavelength light that only the CPU had given.
+
+**Matte caustic light is 27 % lower than before the review, and that is right.** It is 1 % of the caustic light of the exhibition and sits on
+the flat Artwork. Its frame and mat are narrower than a cell, and the old code spread light over whole cells and then onto the narrow part.
+Measured on that shape, old against new: 5.46 times on the cut cells of the frame, where their areas predict 5.48; 1.97 against 1.73 on the mat; 1.000 on the
+picture and on every whole cell. Together the Artwork loses 25 % of its light.
 
 ### Runs that failed on 2026-12-24
 

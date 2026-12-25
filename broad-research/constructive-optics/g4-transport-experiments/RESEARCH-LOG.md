@@ -861,6 +861,10 @@ The review of `b6ba08ce1` named 31 merge-blocking defects in five areas; 29 held
   of separate solves found that one: the spread between patches was 2.56 where 1.25 is allowed. With outline and height it is 0.82.
 - **The reference can be wrong too.** Another repair let the bounce filter keep light in a colour that a surface barely returns. A weight at the
   smallest 32-bit numbers averaged to zero, and the *CPU* picture had three values that were no numbers. Shares below 1e-30 now stay unshared.
+- **A shared input hides its own faults.** A literal 5 left behind by a change of layout took 32 % of the glossy light of the exhibition. Tests, the comparison
+  of GPU and CPU (53 of 53) and the gates passed: every one of them read the same wrong light. It showed only when the totals of two runs were put side by
+  side. The table halved from 49,977 samples to 28,025 while the light gathered on the cells stayed the same. Compare totals across
+  versions, and refuse light that is impossible where it arrives.
 - **Rejected.** A second meeting of one thin sheet: capture admits only sheets that are flat within 1 mm. Straight light behind a solid that stops or bends
   it: zero whatever stands in front.
 
