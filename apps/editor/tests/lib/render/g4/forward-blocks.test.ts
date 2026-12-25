@@ -88,7 +88,7 @@ describe('the plan of a solve', () => {
 			job,
 			stopped: () => false,
 		});
-		const capacity = createOpticalCapacity();
+		const capacity = createOpticalCapacity({ cpu: 2 ** 30, gpu: 2 ** 28 });
 		let traced = 0;
 		const pool = createTileHelpers({
 			capacity,
@@ -101,7 +101,6 @@ describe('the plan of a solve', () => {
 		const task = pool.beginDesign(fixture.world.scene, {
 			epoch,
 			job,
-			cpuBytes: capacity.limits().cpu,
 		});
 		const there = await task.result;
 		expect(pool.count()).toBe(1);

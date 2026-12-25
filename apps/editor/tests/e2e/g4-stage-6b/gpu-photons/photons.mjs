@@ -26,6 +26,8 @@ const req = createRequire(join(editor, 'package.json'));
 
 /** Roots that take another path: in a World without surfaces in one plane, and in one with them. */
 const APART = { samples: 0.001, gallery: 0.03 };
+/** Blocks of 256 roots that are compared of each light: enough that no single path weighs much in a gallery. */
+const BLOCKS = { samples: 64, gallery: 256 };
 const LIMITS = {
 	/** Roots the GPU gives back. */
 	returned: 0.01,
@@ -128,7 +130,7 @@ try {
 		for (const name of process.env.ONLY ? [] : names.filter((name) => name !== 'far')) {
 			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [
 				name,
-				Number(process.env.BLOCKS ?? 64),
+				Number(process.env.BLOCKS ?? BLOCKS[name]),
 			]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			if (!result.bySource) {
