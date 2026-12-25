@@ -27,6 +27,7 @@ import type { KeptDeposit } from './production-u-store';
 import { recordedRootsSteps, type TakenRoot } from './photon-block';
 import type { PhotonRecords } from './photon-records';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
+import { chooseHelpers, createWaker } from '../optics/shared-blocks';
 import { SPECTRAL_BUNDLE_LANES } from './wavelength-lanes';
 import { ws6RootScore } from './ws6-pilots';
 
@@ -286,6 +287,8 @@ export type ForwardBlockTracer = ReturnType<typeof createForwardBlockTracer>;
 export type ForwardHelper = {
 	/** How many more blocks it can take now. */
 	readonly room: number;
+	/** Takes every block while it is here, also when it has no room yet. */
+	readonly alone?: boolean;
 	/** `null` when it cannot do it after all. */
 	trace(range: OrderedRootRange): Promise<ForwardBlock | null>;
 };
@@ -304,6 +307,9 @@ export function createForwardBlocks(input: {
 	const { ranges } = input;
 	/** Blocks traced but not yet given out, by their place in `ranges`. */
 	const waiting = new Map<number, { readonly block: ForwardBlock; readonly bytes: number }>();
+	/** Blocks that the helper which is alone gave back: any other may trace them. */
+	const handedOn: number[] = [];
+	/** Blocks that another helper gave back: they are traced here. */
 	const returned: number[] = [];
 	let next = 0;
 	let given = 0;
@@ -318,7 +324,10 @@ export function createForwardBlocks(input: {
 		(room ??= room === null ? null : input.reserve ? input.reserve(AHEAD_BYTES) : NO_CHARGE) !==
 			null;
 
+	const waker = createWaker();
+
 	function keep(k: number, block: ForwardBlock): void {
+		waker.wake();
 		if (k < given || waiting.has(k)) return;
 		const bytes = blockBytes(block);
 		waiting.set(k, { block, bytes });
@@ -328,22 +337,24 @@ export function createForwardBlocks(input: {
 
 	function share(): void {
 		if (released) return;
-		for (const helper of input.helpers?.() ?? [])
-			while (helper.room > 0 && roomAhead()) {
-				const k = next++;
-				void helper.trace(ranges[k]!).then((block) => {
-					if (released) return;
-					if (block) keep(k, block);
-					else returned.push(k);
-					share();
-				});
-			}
+		waker.wake();
+		const { first, rest } = chooseHelpers(input.helpers?.() ?? []);
+		const give = (helper: ForwardHelper, k: number) =>
+			void helper.trace(ranges[k]!).then((block) => {
+				if (released) return;
+				if (block) keep(k, block);
+				else (helper.alone ? handedOn : returned).push(k);
+				share();
+			});
+		for (const helper of rest)
+			while (helper.room > 0 && handedOn.length > 0) give(helper, handedOn.pop()!);
+		for (const helper of first) while (helper.room > 0 && roomAhead()) give(helper, next++);
 	}
 
 	return {
 		share,
 		/** The next block; traced here when no helper has it. */
-		*nextSteps(): Generator<void, ForwardBlock, void> {
+		*nextSteps(): Generator<void | Promise<unknown>, ForwardBlock, void> {
 			const tracer = input.tracer()!;
 			for (;;) {
 				share();
@@ -357,9 +368,16 @@ export function createForwardBlocks(input: {
 					}
 					returned.push(given);
 				}
+				const { alone } = chooseHelpers(input.helpers?.() ?? []);
+				if (alone && !returned.length && !handedOn.length && (given < next || alone.room === 0)) {
+					yield waker.wait();
+					continue;
+				}
 				// When none is left to take, trace one that is still out: whichever copy is first counts.
 				const k =
-					returned.pop() ?? (next < ranges.length && next < given + OWN_AHEAD ? next++ : given);
+					returned.pop() ??
+					handedOn.pop() ??
+					(next < ranges.length && next < given + OWN_AHEAD ? next++ : given);
 				const steps = tracer.steps(ranges[k]!);
 				while (k >= given && !waiting.has(k)) {
 					const step = steps.next();

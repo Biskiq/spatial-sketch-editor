@@ -159,6 +159,8 @@ export function createGpuPhotonTracer(options: {
 					return helper
 						? [
 								{
+									// It rounds to 32 bits: light must not depend on what it had time for.
+									alone: true,
 									get room() {
 										return helper.room;
 									},

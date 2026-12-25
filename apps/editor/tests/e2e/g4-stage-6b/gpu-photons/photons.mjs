@@ -85,7 +85,7 @@ try {
 		);
 		await page.goto(`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`);
 		await page.waitForFunction(() => window.compare, null, { timeout: 120_000 });
-		for (const name of names.filter((name) => name === 'gallery')) {
+		for (const name of process.env.ONLY === 'replay' ? [] : names.filter((name) => name === 'gallery')) {
 			const result = await page.evaluate(([world, cells]) => window.gathered(world, cells), [name, Number(process.env.CELLS ?? 3000)]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			for (const [id, { cells, apart, returned, samples, cpu, gpu, squares, moved, shown }] of Object.entries(result.kinds ?? {})) {
@@ -96,7 +96,17 @@ try {
 			failed ||= !result.kinds;
 			console.log(JSON.stringify({ name, gpuMs: Math.round(result.gpuMs), cpuMs: Math.round(result.cpuMs), cells: result.cells, ...result.status }));
 		}
-		for (const name of process.env.ONLY === 'gather' ? [] : names) {
+		for (const name of process.env.ONLY && process.env.ONLY !== 'replay' ? [] : names) {
+			// Repair takes away single paths: these have no limit but nothing.
+			const result = await page.evaluate(([world, blocks]) => window.replayed(world, blocks), [name, Number(process.env.BLOCKS ?? 64)]);
+			for (const [how, { roots, differ, named, changed, missed, examples }] of Object.entries(result)) {
+				const wrong = differ ? Object.values(differ).reduce((a, b) => a + b, 0) : missed;
+				failed ||= !(roots > 0) || wrong > 0;
+				console.log(`${wrong ? 'FAIL' : 'pass'}  ${name} again, ${how}  roots ${roots}  ${differ ? `differ ${wrong} ${JSON.stringify(differ)}` : `named ${named}  changed ${changed}  changed without a name ${missed}`}`);
+				if (wrong) console.log(JSON.stringify(examples).slice(0, Number(process.env.SHOW ?? 1500)));
+			}
+		}
+		for (const name of process.env.ONLY ? [] : names) {
 			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [
 				name,
 				Number(process.env.BLOCKS ?? 64),

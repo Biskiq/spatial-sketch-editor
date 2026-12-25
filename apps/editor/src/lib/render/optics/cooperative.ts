@@ -186,13 +186,21 @@ export function drainSteps<T>(steps: Generator<void, T, void>): T {
  * spent. Returns `null` when cancelled.
  */
 export async function runCooperativeSteps<T>(
-	steps: Generator<void, T, void>,
+	/** A promise that it yields is waited for: nothing can be done here until then. */
+	steps: Generator<void | Promise<unknown>, T, void>,
 	clock: SliceClock,
 	shouldStop?: () => boolean,
 ): Promise<{ readonly value: T } | null> {
 	for (;;) {
 		const step = steps.next();
 		if (step.done) return { value: step.value };
+		if (step.value) {
+			clock.endUnit();
+			await step.value;
+			if (shouldStop?.()) return null;
+			clock.beginUnit();
+			continue;
+		}
 		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
 	}
 }

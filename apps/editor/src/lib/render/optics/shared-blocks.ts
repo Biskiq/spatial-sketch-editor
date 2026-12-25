@@ -12,6 +12,38 @@ export type BlockHelper<B> = {
 	ask(block: number): Promise<B | null>;
 };
 
+/** Longest wait for others before looking again whether the work is stopped. */
+const WAIT_MS = 16;
+
+/** Lets work sleep until something happens, or for a moment. */
+export function createWaker() {
+	let wake: (() => void) | null = null;
+	return {
+		wake() {
+			wake?.();
+			wake = null;
+		},
+		wait: () =>
+			new Promise<void>((resolve) => {
+				wake = resolve;
+				setTimeout(resolve, WAIT_MS);
+			}),
+	};
+}
+
+/**
+ * Who takes the blocks, and who those that come back. A helper that is alone rounds in a way of its
+ * own: it gets every block, so that a result does not depend on who had time for it.
+ */
+export function chooseHelpers<H extends { readonly alone?: boolean }>(
+	helpers: readonly H[],
+): { readonly alone: H | null; readonly first: readonly H[]; readonly rest: readonly H[] } {
+	const alone = helpers.find((helper) => helper.alone) ?? null;
+	return alone
+		? { alone, first: [alone], rest: helpers.filter((helper) => helper !== alone) }
+		: { alone, first: helpers, rest: helpers };
+}
+
 type SharedBlocks<B> = {
 	readonly count: number;
 	/** One block computed here, paused where it can be. */

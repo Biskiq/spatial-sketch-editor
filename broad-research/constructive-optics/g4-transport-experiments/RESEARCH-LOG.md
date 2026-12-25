@@ -956,6 +956,57 @@ solved from nothing:
 - **An invalid first count, kept on record.** The first runs also showed no refusals, but the tool does not record warnings, so it
   could not have shown any. The counts above come from a repeat with a marker that had to appear.
 
+## 41. One look, and one tracer · 25 December
+
+**Shared shadows, receivers during planning, one look.** Each row adds to the one above; single runs, budgets on, seconds from nothing to finished:
+
+| | Gallery | Hall |
+|---|---|---|
+| Rays between surfaces shared (section 39) | 39.5–41.1 | 44.7–45.5 |
+| Helpers also cast the shadows of lamps | 39.7 | 44.4 |
+| The solve builds its receivers while a helper plans it | 38.4 | 45.1 |
+| All paths are traced before the light is reconstructed, once | 34.0 | 41.6 |
+
+- The first two are within the spread between runs. Only the last clearly shows.
+- **Why one look.** A solve used to show its light at a quarter of the paths, then at all of them. On the GPU the paths take less time than
+  that first reconstruction, so it cost more than it showed. Where no GPU traced the pilots, both looks stay. A test finds the same field
+  and flux, to the last bit, with one look and with two.
+
+**The same solve did not give the same light twice.** Unchanged code gave a worst error of 26.560302 in one run and 26.560301 in the next.
+Blocks of paths went to whoever was free, and the GPU rounds to 32 bits where the CPU has 64. For a picture that is nothing. Repair takes
+away the light of single old paths, and what it takes away must be what was put in.
+
+- **Now the GPU gets every block while it is there**, also while its kernels still compile. The CPU traces only what the GPU gives back,
+  and that depends on the path alone. It costs no time that shows: 33.9 s for the gallery, 41.9 s for the Hall.
+- **Equal reports were not equal light.** Two runs then reported the same accuracy, digit for digit, and we nearly stopped there. The
+  Hall's pictures still differed, in 13 % of their pixels. So we compared the light itself: a checksum of the solved field in two runs of
+  each World.
+- **A hole in the rule.** Workers know the plan before the solve can hand the GPU its tracer, and could start before the GPU was
+  announced. Its place is now held from the first moment.
+- **What two runs give now.** The finished light has the same checksums in both Worlds, and the settled pictures are identical to the byte.
+  Unsettled pictures of the Hall differ, because the view is still refining when they are taken.
+- **First light still differs between runs, and may.** Its random numbers come from a key of the session. Repair never touches it.
+- **What went wrong on the way.** A block that a leaving worker gave back was offered to that worker again, for ever; an existing test hung
+  for nine minutes. What the GPU gives back and what a worker gives back are now two lists.
+- **What can still mix them.** If the GPU is lost midway, or there is no memory for blocks ahead, the CPU traces some of the rest. Such a
+  solve must be recognised by repair, and refused.
+
+**Does a path come out the same when traced alone?** The parity check now also traces every root again and compares all its words, with no
+tolerance: 65,536 roots in the small World and 98,304 in the gallery.
+
+| Traced again | Small World | Gallery |
+|---|---|---|
+| In another order, three blocks at a time: differ | 0 | 0 |
+| With one more object of 0.05 m: changed / named by their notes | 26 / 16,929 | 0 / 1,017 |
+| With one more object of 0.4 m | 910 / 50,359 | 3 / 23,285 |
+| With one more object of 1.5 m | 6,254 / 13,298 | 22 / 6,498 |
+| Changed without being named, in any of them | 0 | 0 |
+
+- The new object comes first in the packed World, so every number after it shifts. Paths that it does not touch keep every bit.
+- A path is named only when its note before **and** after the change names it, since taking the object away again has to find it too.
+- **Not tested yet:** objects that move or change their material, glass, and lamps. The gallery's few changed paths are weak evidence;
+  the small World's thousands carry the result.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

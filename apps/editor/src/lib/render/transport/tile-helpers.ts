@@ -11,7 +11,7 @@ import type { ShadowBlock } from '../diffuse/shadow-blocks';
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
 import type { PatchHelper, PatchPaths, PatchReadings, SolvedCaustic } from '../g4/caustic-closure';
-import type { ForwardBlock } from '../g4/forward-blocks';
+import type { ForwardBlock, ForwardHelper } from '../g4/forward-blocks';
 import type { GatherBlock, GatherRequest } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
 import { KEPT_OPERATORS } from '../g4/shared-lanes';
@@ -104,6 +104,9 @@ export type ViewHelper = PatchHelper & {
 };
 
 export type TileHelpers = ReturnType<typeof createTileHelpers>;
+
+/** Whoever will trace every block, but does not stand yet. */
+const EXPECTED: ForwardHelper = { alone: true, room: 0, trace: () => Promise.resolve(null) };
 
 export function createTileHelpers(options: {
 	readonly spawn: () => TileWorkerLike;
@@ -429,7 +432,8 @@ export function createTileHelpers(options: {
 					photons ??= options.photons?.begin({ scene, tracer, contexts, onRoom }) ?? null;
 				},
 				tracers: () => [
-					...(photons?.helpers() ?? []),
+					// Its place is held until the session says what it traces with: helpers know it sooner.
+					...(photons?.helpers() ?? (options.photons && trace ? [EXPECTED] : [])),
 					...task.ready('trace').map((helper) => ({
 						get room() {
 							return room(helper);

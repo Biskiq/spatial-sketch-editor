@@ -115,8 +115,9 @@ type Order<Request, Block> = {
 export type RecordSession<Request, Block> = {
 	/** Whether the kernels came to stand. */
 	readonly ready: Promise<boolean>;
-	/** `null` until the kernels stand, and when there are none. */
+	/** `null` when there are no kernels, or no longer. */
 	readonly helper: () => {
+		/** None until the kernels stand. */
 		readonly room: number;
 		take(request: Request): Promise<Block | null>;
 	} | null;
@@ -525,7 +526,7 @@ export function createRecordRunner(
 					});
 				},
 			};
-			return { ready, helper: () => (now ? helper : null), end };
+			return { ready, helper: () => (ended || failure ? null : helper), end };
 		},
 	};
 }

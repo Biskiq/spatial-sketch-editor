@@ -14,7 +14,8 @@ import { createGpuGatherTracer } from '$lib/render/gpu-photons/gather-tracer';
 import { drainSteps } from '$lib/render/optics/cooperative';
 import { OpticalScene } from '$lib/render/optics/scene';
 import { packScene } from '$lib/render/gpu-view/scene-pack';
-import { Vector3 } from 'three';
+import { type Box3, Matrix4, Vector3 } from 'three';
+import { noteGridOf } from '$lib/render/gpu-photons/photon-pack';
 import { decode } from '../gpu-parity/codec';
 import type { PhotonProblem } from './problem';
 
@@ -64,7 +65,7 @@ async function worldOf(name: string) {
 	const scene = new OpticalScene();
 	const installed = scene.install(update);
 	if (installed.status !== 'installed') throw new Error(installed.reason);
-	return { scene, setup, tracer: await openForwardTracer(scene, setup) };
+	return { scene, update, setup, tracer: await openForwardTracer(scene, setup) };
 }
 
 /** Cells on whatever the World shows: every triangle, cut until its pieces are small. */
@@ -184,8 +185,165 @@ async function gathered(name: string, most: number) {
 	return { kinds, gpuMs, cpuMs, cells: setup.cells.count, status: gpu.status() };
 }
 
+/** The records of these ranges by a tracer and a session of their own, `together` at a time. */
+async function recordsOf(world: Awaited<ReturnType<typeof worldOf>>, ranges: readonly OrderedRootRange[], together: number, scene = world.scene) {
+	const { tracer, setup } = world;
+	const kept = new Map<string, PhotonRecords>();
+	const watched: ForwardBlockTracer = {
+		...tracer,
+		recordedSteps(range, records) {
+			kept.set(JSON.stringify(range), records);
+			return tracer.recordedSteps(range, records);
+		},
+	};
+	const gpu = createGpuPhotonTracer({});
+	let tell = () => {};
+	const contexts = setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId));
+	const session = gpu.begin({ scene, tracer: watched, contexts, onRoom: () => tell() });
+	let next = 0;
+	await new Promise<void>((resolve, reject) => {
+		let out = 0;
+		tell = () => {
+			const [helper] = session.helpers();
+			if (!helper) return reject(new Error(gpu.status().refused ?? 'no-helper'));
+			while (next < ranges.length && out < together && helper.room > 0) {
+				out++;
+				void helper.trace(ranges[next++]!).then(() => {
+					out--;
+					if (kept.size === ranges.length) resolve();
+					else tell();
+				}, reject);
+			}
+		};
+		tell();
+	});
+	session.end();
+	return kept;
+}
+
+/** One root as text: every bit of it, with names in place of the numbers a pack gave. */
+function wordsOf({ roots, deposits, entries, paths, sourceTriangles }: PhotonRecords) {
+	const rows = new Map<number, string[]>();
+	for (let at = 0; at < deposits.length; at += DEPOSIT_WORDS) {
+		const words: (number | string)[] = [...deposits.subarray(at, at + DEPOSIT_WORDS)];
+		const root = deposits[at + DEPOSIT.root]! & ((1 << ROOT_BITS) - 1);
+		words[DEPOSIT.root] = deposits[at + DEPOSIT.root]! >>> ROOT_BITS;
+		const entry = deposits[at + DEPOSIT.entry]!;
+		words[DEPOSIT.entry] = `${entries[entry & 0x7fffffff]!.path}:${entry >>> 31}`;
+		words[DEPOSIT.slot] = sourceTriangles[deposits[at + DEPOSIT.slot]!]!;
+		rows.set(root, [...(rows.get(root) ?? []), words.join()]);
+	}
+	return Array.from({ length: roots.length / ROOT_WORDS }, (_, i) => {
+		const words: (number | string)[] = [...roots.subarray(i * ROOT_WORDS, (i + 1) * ROOT_WORDS)];
+		const caster = roots[i * ROOT_WORDS + ROOT.caster]!;
+		words[ROOT.caster] = caster === NO_CASTER ? '-' : paths[caster]!;
+		return { root: words, rows: rows.get(i) ?? [] };
+	});
+}
+
+/** Whether a path comes out the same, bit for bit, however it was asked for. */
+async function replayed(name: string, blocks: number) {
+	const world = await worldOf(name);
+	const ranges = world.setup.plan.sources.flatMap(({ sourceId }) =>
+		Array.from({ length: blocks }, (_, k) => ({ sourceId, replicateId: `r${k % 8}`, firstOrdinal: BLOCK * (k >> 3), count: BLOCK })),
+	);
+	const order = (step: number) => ranges.map((_, i) => ranges[(i * step + 5) % ranges.length]!);
+	/** Objects that were not there, small and large, some in the empty middle of the World. */
+	const added = [0.05, 0.4, 1.5].map((size, i) => withOneMore(world, size, 0.3 + 0.2 * i));
+	const first = await recordsOf(world, ranges, 128);
+	const again = {
+		'another order, few at a time': await recordsOf(world, order(ranges.length % 7 ? 7 : 11), 3),
+	};
+	const result: Record<string, { roots: number; differ: Record<string, number>; examples: unknown[] }> = {};
+	for (const [how, second] of Object.entries(again)) {
+		const sum = (result[how] = { roots: 0, differ: {} as Record<string, number>, examples: [] as unknown[] });
+		for (const range of ranges) {
+			const [a, b] = [first, second].map((kept) => wordsOf(kept.get(JSON.stringify(range))!));
+			for (const [i, mine] of a!.entries()) {
+				sum.roots++;
+				const theirs = b![i]!;
+				const words = mine.root.flatMap((word, k) => (word === theirs.root[k] ? [] : [k]));
+				if (!words.length && mine.rows.join() === theirs.rows.join()) continue;
+				sum.differ[range.sourceId] = (sum.differ[range.sourceId] ?? 0) + 1;
+				if (sum.examples.length < 6) sum.examples.push({ source: range.sourceId, ordinal: range.firstOrdinal + i, words, mine, theirs });
+			}
+		}
+	}
+	const aperture = world.tracer.transportOf(ranges[0]!.sourceId).aperture;
+	const grid = noteGridOf(aperture.bounds.min, aperture.bounds.max);
+	for (const { scene, path, box, size } of added) {
+		const second = await recordsOf(world, ranges, 128, scene);
+		const near = notesOf(grid, box);
+		const sum = { roots: 0, named: 0, changed: 0, missed: 0, examples: [] as unknown[] };
+		for (const range of ranges) {
+			const [a, b] = [first, second].map((kept) => wordsOf(kept.get(JSON.stringify(range))!));
+			for (const [i, mine] of a!.entries()) {
+				sum.roots++;
+				const theirs = b![i]!;
+				// Taking the object away again has to find the path by the other note.
+				const isNamed = ({ root }: typeof mine) => [0, 1].some((half) => (Number(root[ROOT.note + half]) & near[half]!) !== 0);
+				const named = isNamed(mine) && isNamed(theirs);
+				if (named) sum.named++;
+				if (mine.root.join() === theirs.root.join() && mine.rows.join() === theirs.rows.join()) continue;
+				sum.changed++;
+				if (named) continue;
+				sum.missed++;
+				if (sum.examples.length < 6) sum.examples.push({ source: range.sourceId, ordinal: range.firstOrdinal + i, mine, theirs });
+			}
+		}
+		result[`one more object of ${size} m`] = { ...sum, path } as never;
+	}
+	return result;
+}
+
+/** The World with a box that was not there, `at` this share of the way through it. */
+function withOneMore({ update }: Awaited<ReturnType<typeof worldOf>>, size: number, at: number) {
+	const before = new OpticalScene();
+	before.install(update);
+	const lo = [Infinity, Infinity, Infinity];
+	const hi = [-Infinity, -Infinity, -Infinity];
+	for (const { bounds } of before.occurrences.values())
+		for (const c of [0, 1, 2]) {
+			lo[c] = Math.min(lo[c]!, bounds.min.getComponent(c));
+			hi[c] = Math.max(hi[c]!, bounds.max.getComponent(c));
+		}
+	// A mesh that the World has, scaled into the box: it sorts before all others and shifts every number.
+	const donor = update.changed.find(({ path }) => {
+		const { solid, materials } = before.occurrences.get(path)!;
+		return !solid && materials.every((material) => material?.surface.kind === 'opaque');
+	})!;
+	const { min, max } = before.occurrences.get(donor.path)!.bounds;
+	const matrix = new Matrix4().fromArray(donor.world);
+	const middle = lo.map((v, c) => v + (hi[c]! - v) * at);
+	const scale = size / Math.max(max.x - min.x, max.y - min.y, max.z - min.z);
+	matrix.premultiply(new Matrix4().makeTranslation(-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2));
+	matrix.premultiply(new Matrix4().makeScale(scale, scale, scale));
+	matrix.premultiply(new Matrix4().makeTranslation(middle[0]!, middle[1]!, middle[2]!));
+	const path = '!one-more';
+	const scene = new OpticalScene();
+	const installed = scene.install({ ...update, changed: [...update.changed, { ...donor, path, identity: null, world: matrix.toArray() }] });
+	if (installed.status !== 'installed') throw new Error(installed.reason);
+	return { scene, path, size, box: scene.occurrences.get(path)!.bounds };
+}
+
+/** The cells of the note's grid that a box reaches, a little beyond its faces too. */
+function notesOf({ from, scale, cells }: ReturnType<typeof noteGridOf>, { min, max }: Box3): [number, number] {
+	const words: [number, number] = [0, 0];
+	const range = ([0, 1, 2] as const).map((c) =>
+		[min.getComponent(c) - 1e-4, max.getComponent(c) + 1e-4].map((v) => Math.min(cells[c]! - 1, Math.max(0, Math.floor((v - from[c]!) * scale[c]!)))),
+	);
+	for (let z = range[2]![0]!; z <= range[2]![1]!; z++)
+		for (let y = range[1]![0]!; y <= range[1]![1]!; y++)
+			for (let x = range[0]![0]!; x <= range[0]![1]!; x++) {
+				const bit = x + cells[0]! * (y + cells[1]! * z);
+				words[bit >> 5]! |= 1 << (bit & 31);
+			}
+	return words;
+}
+
 Object.assign(window, {
 	gathered,
+	replayed,
 	compare: async (name: string, blocks: number) => {
 		const { scene, tracer, setup } = await worldOf(name);
 		const sourceIds = setup.plan.sources.map(({ sourceId }) => sourceId);

@@ -9,6 +9,7 @@
  * whatever is left the session computes itself. Blocks are added up in one fixed order, so the
  * sums do not depend on who computed what.
  */
+import { chooseHelpers, createWaker } from '../optics/shared-blocks';
 import {
 	eachGathered,
 	gatherCellNormal,
@@ -67,6 +68,8 @@ export type GatheredField = {
 export type GatherHelper = {
 	/** How many more blocks it can take now. */
 	readonly room: number;
+	/** Takes every block while it is here, also when it has no room yet. */
+	readonly alone?: boolean;
 	/** `null` when it cannot do it after all. */
 	gather(request: GatherRequest): Promise<GatherBlock | null>;
 };
@@ -83,7 +86,7 @@ export type GatheredLight = {
 	/** Give blocks to helpers. Call it again when another helper is ready. */
 	share(): void;
 	/** Finish everything that was asked for. */
-	finishSteps(): Generator<void, void, void>;
+	finishSteps(): Generator<void | Promise<unknown>, void, void>;
 	read(sourceId: string): GatheredField | null;
 	/** Take nothing more from helpers. */
 	release(): void;
@@ -152,6 +155,9 @@ export function* createGatheredLightSteps(input: {
 	let asked: GatherRequest[] = [];
 	/** Blocks computed but not yet added, by their place in `asked`. */
 	const waiting = new Map<number, GatherBlock>();
+	/** Blocks that the helper which is alone gave back: any other may compute them. */
+	const handedOn: number[] = [];
+	/** Blocks that another helper gave back: they are computed here. */
 	const returned: number[] = [];
 	let next = 0;
 	let added = 0;
@@ -181,8 +187,11 @@ export function* createGatheredLightSteps(input: {
 		);
 	}
 
+	const waker = createWaker();
+
 	/** Keep block `k` until its turn. */
 	function finish(k: number, block: GatherBlock): void {
+		waker.wake();
 		if (released || k < added || waiting.has(k)) return;
 		waiting.set(k, block);
 		for (let ready = waiting.get(added); ready; ready = waiting.get(added)) {
@@ -194,17 +203,19 @@ export function* createGatheredLightSteps(input: {
 
 	function share(): void {
 		if (released) return;
-		for (const helper of input.helpers?.() ?? [])
-			while (helper.room > 0 && next < asked.length) {
-				const k = next++;
-				const round = asked;
-				void helper.gather(asked[k]!).then((block) => {
-					if (asked !== round) return;
-					if (block) finish(k, block);
-					else if (k >= added && !waiting.has(k)) returned.push(k);
-					share();
-				});
-			}
+		waker.wake();
+		const { first, rest } = chooseHelpers(input.helpers?.() ?? []);
+		const round = asked;
+		const give = (helper: GatherHelper, k: number) =>
+			void helper.gather(asked[k]!).then((block) => {
+				if (asked !== round) return;
+				if (block) finish(k, block);
+				else if (k >= added && !waiting.has(k)) (helper.alone ? handedOn : returned).push(k);
+				share();
+			});
+		for (const helper of rest)
+			while (helper.room > 0 && handedOn.length > 0) give(helper, handedOn.pop()!);
+		for (const helper of first) while (helper.room > 0 && next < asked.length) give(helper, next++);
 	}
 
 	return {
@@ -217,7 +228,7 @@ export function* createGatheredLightSteps(input: {
 			if (added === asked.length) {
 				asked = [];
 				next = added = 0;
-				returned.length = 0;
+				returned.length = handedOn.length = 0;
 			}
 			const cut = (size: number, request: Omit<GatherRequest, 'from' | 'to'>) => {
 				for (let from = 0; from < leaves.length; from += size)
@@ -236,8 +247,13 @@ export function* createGatheredLightSteps(input: {
 		*finishSteps() {
 			while (added < asked.length) {
 				share();
+				const { alone } = chooseHelpers(input.helpers?.() ?? []);
+				if (alone && !returned.length && !handedOn.length && (added < next || alone.room === 0)) {
+					yield waker.wait();
+					continue;
+				}
 				// When none is left to take, compute one that is still out: whichever copy is first counts.
-				let k = returned.pop() ?? (next < asked.length ? next++ : added);
+				let k = returned.pop() ?? handedOn.pop() ?? (next < asked.length ? next++ : added);
 				while (waiting.has(k)) k++;
 				if (k < added || k >= asked.length) {
 					yield;

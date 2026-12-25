@@ -215,6 +215,20 @@ gallery and 665 MiB in the Hall and refuses nothing.
 **What is left of the gallery's 41 s.** 12 s pass before the solve starts, of which installing the scene takes 3.7. Then
 coverage, reconstruction, smoothing and the records of paths on one or two threads, while the others mostly wait.
 
+**One look.** Where the GPU traced the pilots, all paths are traced before the light is reconstructed, once. Gallery 38.4 → 34.0 s,
+Hall 45.1 → 41.6 s, single runs. `path-budgets-solve.test.ts`: field and flux are equal to the last bit with one look and with two.
+
+**One tracer.** The GPU gets every block of paths and of gathering while it is there; the CPU takes only what it gives back. Before, who was
+free decided, and results differed in their last digits. Its place is held from the moment a solve opens, since workers know the plan before the
+GPU does. In two runs of each World the finished light now has equal checksums, and the settled pictures are byte-identical (33.9 s and
+41.9 s). Equal accuracy reports alone had hidden a difference. First light is a new sample in every session and is never repaired. A GPU lost midway, or no memory for blocks ahead, still mixes the two; repair has to refuse such a solve.
+`alone-helper.test.ts` covers a GPU that opens late, gives blocks back or leaves, and the place that is held for it.
+
+**Paths replay bit for bit.** `ONLY=replay node apps/editor/tests/e2e/g4-stage-6b/gpu-photons/photons.mjs` traces 65,536 roots of the small
+World and 98,304 of the gallery again, in another order and three blocks at a time: no word differs. With an object added, of 0.05, 0.4 and
+1.5 m, every path that changed is named by its note, before and after (7,190 changed in the small World, 25 in the gallery). Moved objects,
+materials, glass and lamps are still to be tested, with repair.
+
 **Still to do in C2.** Reconstruction and the hand-off to D1; the memory peak.
 
 ## Candidates for consolidation before WS7
