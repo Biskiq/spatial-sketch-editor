@@ -8,7 +8,6 @@ import type { OpticalScene } from '../optics/scene';
 import {
 	type CastWork,
 	type ChordMode,
-	coveredAt,
 	type PatchSet,
 	type RayRow,
 	samplePatch,
@@ -33,7 +32,6 @@ import {
 	shadowValue,
 	castShadow,
 	emptyShadow,
-	rejectShadow,
 	type ShadowRow,
 	shadowKey,
 } from './sources';

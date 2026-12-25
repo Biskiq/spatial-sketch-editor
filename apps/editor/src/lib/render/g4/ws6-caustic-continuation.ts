@@ -313,7 +313,10 @@ export type ForwardTracerSetup = Pick<
 
 type ProductionSessionInput =
 	| (DirectCausticProductionInput & { readonly kind: 'direct' })
-	| (AllocateCausticProductionPlanInput & { readonly kind: 'allocate' })
+	| (AllocateCausticProductionPlanInput & {
+			readonly kind: 'allocate';
+			readonly receiversOnly?: true;
+	  })
 	| (OpenCausticContinuationInput & {
 			readonly kind: 'continuation';
 			readonly tracesOnly?: true;
@@ -323,6 +326,7 @@ type ProductionSessionInput =
 type ProductionSessionResult =
 	| { readonly ok: true; readonly continuation: CausticContinuation }
 	| { readonly ok: true; readonly tracer: ForwardBlockTracer }
+	| { readonly ok: true; readonly receivers: true }
 	| {
 			readonly ok: true;
 			readonly plan: Ws6ProductionPlan;
@@ -488,6 +492,13 @@ export async function allocateCausticProductionPlan(
 	input: AllocateCausticProductionPlanInput,
 ): Promise<AllocateCausticProductionPlanResult> {
 	return (await planProduction(input)).result;
+}
+
+/** Build the receivers of a solve ahead of its plan. The solve finds them in the scene's cache. */
+export async function prepareCausticReceivers(
+	input: AllocateCausticProductionPlanInput,
+): Promise<void> {
+	await runProductionSession({ ...input, kind: 'allocate', receiversOnly: true });
 }
 
 /** A plan and, for whoever goes on to trace it, the receivers it is made for. */
@@ -1566,6 +1577,10 @@ async function runProductionSession(
 		/** Receiver geometry with the support index kept beside its mesh. */
 		const supportBytes = (mesh: ReceiverMesh) => getRegisteredReceiverMeshSupport(mesh)?.bytes ?? 0;
 		if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
+		if (input.kind === 'allocate' && input.receiversOnly) {
+			release();
+			return { ok: true, receivers: true };
+		}
 		const receiverMeshBytes = activeMesh.estimatedBytes;
 		const receiverWrapperBytes = built.wrapperAccountedBytes;
 		let receiverAccountedBytes = built.accountedBytes;

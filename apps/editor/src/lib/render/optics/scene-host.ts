@@ -18,6 +18,7 @@ import {
 import { admitForwardSources } from '../g4/forward-source-admission';
 import {
 	allocateCausticProductionPlan,
+	prepareCausticReceivers,
 	openCausticContinuation,
 	type CausticContinuation,
 } from '../g4/ws6-caustic-continuation';
@@ -824,27 +825,31 @@ export function createSceneHost(
 				observers.onCausticResidency?.(causticResident);
 				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
 				try {
-					const planned =
+					const planning = {
+						scene,
+						d1: diffuse,
+						id,
+						epoch,
+						job,
+						stopped: () => token.stopped || context.signal.aborted,
+						observers: producing,
+					};
+					const design =
 						designing && designing.key === key && sameEpoch(designing.epoch, epoch)
-							? await Promise.race([
-									designing.result,
-									new Promise<null>((resolve) =>
-										context.signal.addEventListener('abort', () => resolve(null), { once: true }),
-									),
-								])
+							? designing.result
 							: null;
+					// The solve needs its receivers whatever the plan says of its paths.
+					if (design) await prepareCausticReceivers(planning);
+					const planned = design
+						? await Promise.race([
+								design,
+								new Promise<null>((resolve) =>
+									context.signal.addEventListener('abort', () => resolve(null), { once: true }),
+								),
+							])
+						: null;
 					dropDesign();
-					const result =
-						planned ??
-						(await allocateCausticProductionPlan({
-							scene,
-							d1: diffuse,
-							id,
-							epoch,
-							job,
-							stopped: () => token.stopped || context.signal.aborted,
-							observers: producing,
-						}));
+					const result = planned ?? (await allocateCausticProductionPlan(planning));
 					if (
 						!token.stopped &&
 						!context.signal.aborted &&

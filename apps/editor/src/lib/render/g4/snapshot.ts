@@ -352,8 +352,13 @@ export function readAcceptedSnapshot(
 	return resultOf<AcceptedSnapshot>(validateAcceptedSnapshot(value, path), value);
 }
 
+/** Keys of snapshots made here. These are frozen all through, so a key never goes stale. */
+const KEYS = new WeakMap<AcceptedSnapshot, string | null>();
+
 export function createAcceptedSnapshot(value: AcceptedSnapshot): AcceptedSnapshot {
-	return freezeContract(assertValid('AcceptedSnapshot', readAcceptedSnapshot(value)));
+	const snapshot = freezeContract(assertValid('AcceptedSnapshot', readAcceptedSnapshot(value)));
+	KEYS.set(snapshot, null);
+	return snapshot;
 }
 
 /** Exact install currency identity; content digests alone never establish currency. */
@@ -374,7 +379,9 @@ export function snapshotCurrencyKey(snapshot: AcceptedSnapshot): string {
 
 /** Full canonical snapshot identity (currency + content + participants + coverage). */
 export function acceptedSnapshotKey(snapshot: AcceptedSnapshot): string {
-	return encodeCanonicalTuple([
+	const known = KEYS.get(snapshot);
+	if (known) return known;
+	const key = encodeCanonicalTuple([
 		'g4-accepted-snapshot/v1',
 		snapshot.identityVersion,
 		snapshot.epoch,
@@ -386,6 +393,8 @@ export function acceptedSnapshotKey(snapshot: AcceptedSnapshot): string {
 		snapshot.participants,
 		snapshot.coverage,
 	]);
+	if (KEYS.has(snapshot)) KEYS.set(snapshot, key);
+	return key;
 }
 
 export function sameSnapshotCurrency(a: AcceptedSnapshot, b: AcceptedSnapshot): boolean {
