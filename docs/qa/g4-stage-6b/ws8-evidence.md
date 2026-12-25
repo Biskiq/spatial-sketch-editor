@@ -131,51 +131,70 @@ Light under a glass block at rest: 2.946 W and 2.817 W measured, 2.955 W analyti
 - **Light hidden after refinement.** The receiver cell size was sent as a scene dependency, so the
   first 0.125 m milestone read as an edit and hid the light already on screen.
 
+## The view on the GPU
+
+Tracing, pixel ownership, the bounce filter and the caustic light between surfaces run on the GPU, with the same
+random numbers as the CPU. The CPU is the reference and takes over what the GPU does not support: coverage,
+fog, weather, profiled lights and layered materials.
+
+`tests/e2e/g4-stage-6b/gpu-parity/parity.mjs` compares both on one frozen World, over two views and 16 separate solves
+each: total light within 0.1 %, U light within 0.2 %, light between surfaces within 0.1 ± 0.5 %. Ordinary light has the same bits
+with and without caustic light. A deliberate 2 % fault in the GPU's share fails eleven of its gates.
+
+Derivations, the second World (the Grand Hall) and what went wrong are in the
+[research log](../../../broad-research/constructive-optics/g4-transport-experiments/RESEARCH-LOG.md), sections 30 to 32.
+
 ## Acceptance
 
-Floor M2, mains power, quiet host, WebGPU, on `0c0361dec`. Run `20261223T134550Z-25ffe9`, 44 min.
+Floor M2, mains power, quiet host, WebGPU, clean sources at `fc9b077ee`.
 
-| Witness | Gates |
-| --- | ---: |
-| `ws6.full-scene-g4-qualification` | 14 / 14 |
-| `ws6.exhibition-artwork-qualification` | 17 / 17 |
-| `ws8.spectral-first-publication` | 23 / 23 |
-| `ws8.explicit-u-publication` | 9 / 9 |
-| `ws8.u-gain-replay` | 7 / 7 |
-| `ws8.dispersive-admission-replay` | 8 / 8 |
-| `run.health` | 4 / 4 |
+| Run | Witness | Gates |
+| --- | --- | ---: |
+| `20261224T233508Z-ad5751`, 10 min | `ws6.full-scene-g4-qualification` | 14 / 14 |
+| | `ws1.full-scene-g4-publication` | 24 / 24 |
+| | `ws8.spectral-first-publication` | 24 / 24 |
+| | `ws8.explicit-u-publication` | 9 / 9 |
+| | `ws8.u-gain-replay` | 7 / 7 |
+| | `ws8.dispersive-admission-replay` | 8 / 8 |
+| | `ws6.exhibition-artwork-qualification` | 17 / 17 |
+| | `run.health` | 4 / 4 |
+| `20261224T233142Z-2b4c61`, 2 min | `ws6.matched-g4-on-qualification` | 18 / 18 |
+| | `run.health` | 4 / 4 |
 
-`ws6.matched-g4-on-qualification`, run `20261223T143232Z-9d32c6`: 14 / 15. **Open:**
-`matched-on.linear-adds-radiance` compares mean picture luminance, 4,427 off against 274 on.
+All updates end as `limited`: 786,432 paths leave many accuracy goals of small peaks unmet. This is reported and is not a
+gate. The 200-update calibration belongs to WS7.
 
-- Ray tracing from the west partition toward the real sun finds the ceiling or a wall in the way almost
-  everywhere; only a narrow strip near the north wall is lit, through a pane.
-- The off picture shows that wall in full sun because the raster lets it through: Room ceilings
-  receive shadows but do not cast them, a landed rule in `layout-room-representation.ts`.
-- With G4 on, the traced picture owns all 144,000 pixels and replaces the leak. Inside it caustic light
-  does add: the channel sum rises from 64.8 M ordinary to 116.3 M combined.
+### Checks that changed on the way
 
-The gate is unchanged. Changing it, or the ceiling rule, is an owner decision.
+No tolerance on light was raised.
 
-The settled picture is still visibly blocky and speckled at 0.125 m: 786,432 roots leave the update
-`limited`, with 109 of 150 peak objectives short of their error target.
+- **Matched pictures.** The mean of the picture with G4 off is no baseline, because the raster lets light through that the traced
+  pass blocks. The witness now compares ordinary light with ordinary light, then fits the displayed picture by
+  channel (owner approval, 2026-12-23). Channels are fitted without the display denoiser, which moves light between
+  pixels; a new gate holds the denoised picture to the same 1 % in total and by pixel.
+- **WS1 publication.** Four gates looked for a label and a root budget that no longer exist; they now read the work done.
+  Pure metals, which have no diffuse light to keep, no longer count as refused. The memory ceiling reported is the one the app
+  enforces for the machine.
+- **WS8** gained a gate that Preview shows its own qualified light.
 
-The artwork and dispersive witnesses are independent, so the consolidated report also asks for them
-without earlier journeys; those runs are listed with the pull request.
+Each has cases that must fail, in `tools/qualification/qei.test.mjs`.
 
-| Exhibition at 0.125 m, 786,432 roots | Stage | Preview | Artwork view |
-| --- | ---: | ---: | ---: |
-| Qualified pixels of 144,000 | 144,000 | 144,000 | 144,000 |
-| First light | 4.58 s | 4.59 s | 3.49 s |
-| Settled update | 61.1 s | 61.1 s | 62.0 s |
-| CPU peak of 320 MiB | 263.8 MiB | 263.0 MiB | 270.1 MiB |
-| Longest worker step | 27.4 ms | 25.7 ms | 27.4 ms |
-| Steps over 16 ms | 12 | 14 | 10 |
+### Runs that failed on 2026-12-24
 
-The WS6 artwork baseline (`20261222T235413Z-414b09`) drew first light in 7.89 s, had a longest step
-of 35.3 ms and qualified none of the 144,000 pixels, on 0.5 m cells.
+| Run | What happened | Cause |
+| --- | --- | --- |
+| `222158Z-39b9e9`, `223243Z-e3e3e2` | 105 / 107 and 20 / 21 | The three gates above, not the light |
+| `224129Z-ffd091`, `224449Z-bc1183` | The page crashed after 74 s | **Product.** Two full solves in one process filled the 4 GB that JavaScript shares there |
+| `231237Z-296b00` | Stopped by hand | Runner. It waited for a Stage picture newer than one that was already final |
 
-### The failed run before it
+One solve now runs at a time for the whole site, by the browser's locks (`optics/site-locks.ts`). JavaScript memory reserved in
+the crashing setup went from 4.07 to 3.1 GB. The editor itself mounts one view at a time, so a single tab was not exposed; two tabs in one
+process were. The page process as a whole still reached 5.3 GB resident in the qualification run, which holds two solved views. The
+optical ledger counts neither.
+
+## The first campaign
+
+The first acceptance, run `20261223T134550Z-25ffe9` on `0c0361dec`, passed 82 of 82 gates in 44 minutes, with the view on the CPU.
 
 `20261223T071345Z-76de78` on `58f065cde` passed 71 of 82 gates. The causes:
 

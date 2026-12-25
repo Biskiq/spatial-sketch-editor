@@ -824,6 +824,29 @@ closure, caustic light by source, glossy moments, gathered daylight.
   beside the authored project. Smaller numbers and coarser cells for weak machines need evidence of their own.
 - **Not done:** a file format, versions, or anything in the publishing system. Pictures with 32-bit values were not compared.
 
+## 33. The page that ran out of memory
+
+The final qualification passed twice and then crashed twice, 74 s into a cold solve: `V8 javascript OOM`. Chrome's
+workers share one space of about 4 GB with their page for JavaScript objects. The optical ledger counts payloads and
+does not see it.
+
+| Two views open | Reserved at most | Second solve after the first |
+| --- | ---: | ---: |
+| Both solve at once, two helpers each | 4.07 GB, crash | – |
+| Both at once, two helpers in all | 3.85 GB | – |
+| In turn, two helpers in all | 2.56 GB | 95 s, without helpers |
+| **In turn, two helpers each** | 3.1 GB | 42 s |
+
+- **Most of it is garbage.** After full collections about 1.3 GB were live when 3.9 GB were reserved. A heap grows until its own
+  limit and cannot see the others, so fewer workers only made the rest larger. Turns were what helped.
+- **One solve alone** reserves 2.2 to 2.6 GB, in the gallery and in the Grand Hall.
+- **No single culprit.** Of 6.3 GB that outlived young collections, tracing photons made 37 %; the rest is spread thinly.
+- **Pauses for collection** took 2 to 4 % of a busy worker's time, so this is a matter of memory and not of speed.
+- `HEAP=1` and `ALLOC=1` of the live timeline measure both.
+
+Live times afterwards, two runs on a quiet machine: cold 70.6 and 68.4 s, camera 0.83 and 0.67, to Preview 4.9 and 4.7, to Stage 5.0 and 4.5,
+lamp 8.1 and 8.1. A run straight after the test suites took 87 s cold.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
