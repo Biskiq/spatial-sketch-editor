@@ -107,6 +107,7 @@ import {
 	budgetOfAims,
 	choosePathBudget,
 	evenPathBudget,
+	validPathBudget,
 	pathAim,
 	plannedAims,
 	type PathBudget,
@@ -1708,11 +1709,12 @@ async function runProductionSession(
 		};
 		/** Receiver geometry with the support index kept beside its mesh. */
 		const supportBytes = (mesh: ReceiverMesh) => getRegisteredReceiverMeshSupport(mesh)?.bytes ?? 0;
-		if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
 		if (input.kind === 'allocate' && input.receiversOnly) {
+			// A plan that refines them needs the support of the finer ones only.
 			release();
 			return { ok: true, receivers: true };
 		}
+		if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
 		const receiverMeshBytes = activeMesh.estimatedBytes;
 		const receiverWrapperBytes = built.wrapperAccountedBytes;
 		let receiverAccountedBytes = built.accountedBytes;
@@ -2441,6 +2443,11 @@ async function runProductionSession(
 			for (const source of admitted) {
 				if (!(await sliceClock.checkpoint(halted))) return failOpen(cancelled());
 				const launchGuide = productionGuide(source);
+				if (kind === 'direct' && budget.pathBudgets && launchGuide) {
+					const cycle = budget.rootsPerReplicate;
+					const even = evenPathBudget(pathStream('direct'), cycle, launchGuide.boxes.length);
+					if (even && validPathBudget(even)) pathBudgets.set(source.sourceId, even);
+				}
 				const aims = plan?.sources.find((entry) => entry.sourceId === source.sourceId)?.aims;
 				if (aims) {
 					const planned = budgetOfAims(
@@ -2760,6 +2767,7 @@ async function runProductionSession(
 				}));
 			forwardBlocks ??= openBlocks(contexts.flatMap((context) => whole(context.source.sourceId)));
 			forwardTracer = tracer;
+			if (pathBudgets.size > 0) help ??= beginHelp(null);
 			help?.trace(tracer, [...transports.values()]);
 			const shadingByMaterialId = new Map<string, SurfaceShading>();
 			for (const occurrence of scene.occurrences.values())
@@ -2812,7 +2820,6 @@ async function runProductionSession(
 				if (kind === 'direct') gatheredLight.ask(GATHER_FIRST_LIGHT_BATCHES, 1);
 				else gatheredLight.ask(GATHER_BATCHES, GATHER_SAMPLES_PER_BATCH);
 				labels.add('receiver-gathered-daylight');
-				// First light has too few photons to be worth setting up a helper for them.
 				help ??= beginHelp(null);
 				help?.gather(gatheredLight.setup);
 			}

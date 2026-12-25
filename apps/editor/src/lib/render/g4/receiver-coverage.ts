@@ -12,7 +12,7 @@
 import {
 	encodeCanonicalTuple,
 	freezeContract,
-	freezeOwned,
+	sealContract,
 	issue,
 	isFiniteNumber,
 	type ValidationIssue,
@@ -1055,7 +1055,7 @@ function* meshFromCellsSteps(
 	// Freeze in small steps so that large meshes never hold up a frame.
 	for (let i = 0; i < cells.length; i++) {
 		if (i % 64 === 63) yield;
-		if (!Object.isFrozen(cells[i])) freezeOwned(cells[i]);
+		if (!Object.isFrozen(cells[i])) sealContract(cells[i]);
 	}
 	Object.freeze(draft.cells);
 	Object.freeze(draft.leafIds);

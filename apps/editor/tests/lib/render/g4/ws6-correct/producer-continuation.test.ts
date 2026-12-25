@@ -171,7 +171,8 @@ describe('WS6 producer single continuation', () => {
 			fixture.host,
 			3,
 			fixture.epoch(),
-			fixture.causticJob(COARSE),
+			// The plan says nothing of how to aim, so its paths are not budgeted.
+			fixture.causticJob({ ...COARSE, pathBudgets: false }),
 			() => false,
 		);
 		if (direct.status !== 'published') throw new Error(JSON.stringify(direct));

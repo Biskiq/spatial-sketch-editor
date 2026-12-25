@@ -151,6 +151,7 @@ try {
 					flags: source.unresolvedFlags?.length,
 				})),
 				labels: r.labels,
+				flux: r.variability?.perSource,
 				cells: { largestM: r.cellSizeM, count: r.memory?.receiverLeaves, coarserAreas: r.coarserAreas },
 			};
 		}, which);

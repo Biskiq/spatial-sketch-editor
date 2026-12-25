@@ -243,13 +243,16 @@ export function serveTiles(port: TilePort): void {
 		});
 	}
 
+	/** Comes once for a solve, and once more if this worker is to trace after all. */
 	function solveSetUp(id: number, trace: ForwardTracerSetup | null) {
-		task = id;
-		tracer = gathering = photons = null;
 		const mesh = planned;
 		planned = null;
-		solvers.clear();
-		port.postMessage({ kind: 'ready', id, skill: 'lanes' }, []);
+		if (task !== id) {
+			task = id;
+			tracer = gathering = photons = null;
+			solvers.clear();
+			port.postMessage({ kind: 'ready', id, skill: 'lanes' }, []);
+		}
 		if (!trace) return;
 		// Takes seconds and pauses often, so blocks of gathered light go on meanwhile.
 		openForwardTracer(scene!, trace, () => task !== id, mesh).then(

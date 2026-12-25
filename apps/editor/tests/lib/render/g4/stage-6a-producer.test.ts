@@ -272,7 +272,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expect(outcome.report.lifecycle.receiverGeometryKey).not.toBeNull();
 	});
 
-	it('replays an unchanged scene bit-identically and reseeds on a new epoch', async () => {
+	it('replays an unchanged scene bit-identically, on a new epoch too when its paths are budgeted', async () => {
 		const fixture = await settled();
 		const a = await run(fixture);
 		const b = await run(fixture);
@@ -284,8 +284,12 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		fixture.host.installed(fixture.world.take());
 		expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 		const c = await run(fixture);
-		if (c.outcome.status !== 'published') throw new Error('reseeded update did not publish');
-		expect(c.outcome.report.variability!.meanFlux).not.toBe(a.outcome.report.variability!.meanFlux);
+		if (c.outcome.status !== 'published') throw new Error('later update did not publish');
+		expect(c.outcome.report.variability!.meanFlux).toBe(a.outcome.report.variability!.meanFlux);
+		// Without a budget the numbers drawn are named by the scene, and so by its epoch.
+		const d = await run(fixture, { ...SMALL, pathBudgets: false });
+		if (d.outcome.status !== 'published') throw new Error('reseeded update did not publish');
+		expect(d.outcome.report.variability!.meanFlux).not.toBe(a.outcome.report.variability!.meanFlux);
 	}, 60_000);
 
 	it('is superseded on an obsolete acceptance before reserving anything', async () => {

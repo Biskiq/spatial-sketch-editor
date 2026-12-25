@@ -438,8 +438,45 @@ export function createTileHelpers(options: {
 		},
 		beginSolve(scene, trace, onRoom) {
 			const world = { scene, closure: null, caustic: null, solved: null };
-			const task = start('solve', count, world, (id) => ({ kind: 'solve', id, trace }), onRoom);
+			// To trace, a worker needs receivers of its own, which take it seconds and much memory. It makes
+			// them only when the GPU leaves it paths, as it did in the last solve or does in this one.
+			let called = !options.photons || !!options.photons.refused?.();
+			const task = start(
+				'solve',
+				count,
+				world,
+				(id) => ({ kind: 'solve', id, trace: called ? trace : null }),
+				onRoom,
+			);
+			const callTracers = () => {
+				if (called || !trace) return;
+				called = true;
+				void task.prepared.then(() => {
+					for (const helper of task.held()) {
+						const message: TileMessage = { kind: 'solve', id: task.id, trace };
+						charge(helper, message.kind, plainBytes(message));
+						if (!helper.gone) helper.worker.postMessage(message);
+					}
+				});
+			};
 			let photons: ReturnType<PhotonHelp['begin']> | null = null;
+			const gpuTracers = (): readonly ForwardHelper[] => {
+				// Its place is held until the session says what it traces with.
+				if (!photons) return options.photons && trace ? [EXPECTED] : [];
+				const tracers = photons.helpers();
+				if (!tracers.length) callTracers();
+				return tracers.map((tracer) => ({
+					alone: tracer.alone === true,
+					get room() {
+						return tracer.room;
+					},
+					async trace(range) {
+						const block = await tracer.trace(range);
+						if (!block) callTracers();
+						return block;
+					},
+				}));
+			};
 			let gathering: ReturnType<PhotonHelp['gather']> | null = null;
 			for (const helper of task.held()) helper.operators = [];
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
@@ -469,8 +506,7 @@ export function createTileHelpers(options: {
 					photons ??= options.photons?.begin({ scene, tracer, contexts, onRoom }) ?? null;
 				},
 				tracers: () => [
-					// Its place is held until the session says what it traces with: helpers know it sooner.
-					...(photons?.helpers() ?? (options.photons && trace ? [EXPECTED] : [])),
+					...gpuTracers(),
 					...task.ready('trace').map((helper) => ({
 						get room() {
 							return room(helper);
