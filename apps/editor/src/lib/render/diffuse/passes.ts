@@ -5,13 +5,7 @@
  * copies, so a cancelled update commits nothing.
  */
 import type { OpticalScene } from '../optics/scene';
-import {
-	type CastWork,
-	type ChordMode,
-	type PatchSet,
-	type RayRow,
-	samplePatch,
-} from './exchange';
+import { type CastWork, type ChordMode, type PatchSet, type RayRow, samplePatch } from './exchange';
 import { castReceiverRay, gatherRays, receiverKey } from './gather';
 import type { Operator } from './operator';
 import type { Hierarchy } from './hierarchy';

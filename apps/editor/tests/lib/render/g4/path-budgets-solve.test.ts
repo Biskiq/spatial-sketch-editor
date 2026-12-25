@@ -5,12 +5,15 @@ import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
 } from '$lib/render/g4/ws6-caustic-continuation';
+import { createWs6ProductionPlan, verifyWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import { openWs6TerminalTargetsSteps } from '$lib/render/g4/ws6-terminal-checks';
+import { drainSteps } from '$lib/render/optics/cooperative';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createTileHelpers } from '$lib/render/transport/tile-helpers';
 import { lateWorker } from './late-worker';
 import { mirrorScene } from './stage-6a-fixtures';
 
-async function solve(pathBudgets: boolean, helpers?: SolveHelp) {
+async function solve(pathBudgets: boolean, helpers?: SolveHelp, oneLook = false) {
 	const fixture = await mirrorScene({ twoSources: true, dielectric: true });
 	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 	const epoch = fixture.epoch();
@@ -23,7 +26,23 @@ async function solve(pathBudgets: boolean, helpers?: SolveHelp) {
 	};
 	const planned = await allocateCausticProductionPlan({ ...common, id: 2 });
 	if (!planned.ok) throw new Error(JSON.stringify(planned));
-	const { plan } = planned;
+	let { plan } = planned;
+	if (oneLook) {
+		const { sources, replicateCount, partitionRefinement, terminalTargets } = plan;
+		const again = createWs6ProductionPlan({
+			sources,
+			replicateCount,
+			oneLook,
+			...(partitionRefinement ? { partitionRefinement } : {}),
+			...(terminalTargets
+				? { terminalTargets: drainSteps(openWs6TerminalTargetsSteps(terminalTargets))! }
+				: {}),
+		});
+		if (!again.ok) throw new Error(again.message);
+		expect(verifyWs6ProductionPlan(again.plan).ok).toBe(true);
+		expect(again.plan.planKey).not.toBe(plan.planKey);
+		plan = again.plan;
+	}
 	const opened = await openCausticContinuation({
 		...common,
 		id: 3,
@@ -43,6 +62,7 @@ async function solve(pathBudgets: boolean, helpers?: SolveHelp) {
 		if (last)
 			return {
 				plan,
+				looks: step + 1,
 				field: outcome.candidate.field,
 				flux: outcome.report.variability!.perSource,
 				labels: outcome.report.labels,
@@ -72,5 +92,10 @@ describe('a solve with budgeted paths', () => {
 		pool.release();
 		expect(traced).toBeGreaterThan(0);
 		expect(helped).toEqual(budgeted);
+		// Fewer looks on the way change nothing about the light at the end.
+		const atOnce = await solve(true, undefined, true);
+		expect([budgeted.looks, atOnce.looks]).toEqual([2, 1]);
+		expect(atOnce.field).toEqual(budgeted.field);
+		expect(atOnce.flux).toEqual(budgeted.flux);
 	}, 120_000);
 });

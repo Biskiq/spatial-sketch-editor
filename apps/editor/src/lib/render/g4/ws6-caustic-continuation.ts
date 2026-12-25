@@ -2062,6 +2062,8 @@ async function runProductionSession(
 				readonly pilotPerReplicate: number;
 			} | null = null;
 			const pathBudgets = new Map<string, PathBudget>();
+			/** Pilots were traced by whoever traces paths in seconds. */
+			let recorded = false;
 			if (kind === 'allocate') {
 				const baseSupport = activeSupport();
 				const baseReceiverAccountedBytes = built.accountedBytes;
@@ -2126,7 +2128,17 @@ async function runProductionSession(
 						requiredCasters,
 						guideBoxes: productionGuide(source)?.boxes.length ?? 0,
 						recorder: observers.paths
-							? (transport, most) => observers.paths!.record({ scene, transport, most })
+							? (transport, most) => {
+									const tracing = observers.paths!.record({ scene, transport, most });
+									return {
+										...tracing,
+										async records(range) {
+											const records = await tracing.records(range);
+											if (records) recorded = true;
+											return records;
+										},
+									};
+								}
 							: null,
 						openWave: (wave, rootsPerReplicate) =>
 							openPilot({
@@ -2420,6 +2432,8 @@ async function runProductionSession(
 						],
 					})),
 					replicateCount: WS6_REPLICATE_COUNT,
+					// Its paths then take less time than the light they would show on the way.
+					oneLook: recorded,
 					unresolvedFlags,
 					// The continuation runs in its own session, so design deficits travel
 					// with the plan rather than with this session's labels.

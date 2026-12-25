@@ -828,6 +828,8 @@ type Ws6ProductionPlanInput = {
 	readonly deterministicZeroSources?: readonly string[];
 	readonly partitionRefinement?: Ws6PartitionRefinement;
 	readonly terminalTargets?: Ws6TerminalTargets;
+	/** Trace all paths before the light is reconstructed: for whoever traces them in seconds. */
+	readonly oneLook?: boolean;
 };
 
 type Ws6ProductionPlanResult =
@@ -911,7 +913,9 @@ export function* ws6ProductionPlanSteps(
 		const milestones: Ws6MilestoneSourceEntry[] = [];
 		let previousTotal = 0;
 		for (let step = 0; previousTotal < source.targetRoots; step++) {
-			const cumulativeRootsTotal = Math.min(source.targetRoots, WS6_BASE_ROOTS * 4 ** step);
+			const cumulativeRootsTotal = input.oneLook
+				? source.targetRoots
+				: Math.min(source.targetRoots, WS6_BASE_ROOTS * 4 ** step);
 			const cumulativePerReplicate = cumulativeRootsTotal / replicateCount;
 			if (
 				!Number.isSafeInteger(cumulativePerReplicate) ||
@@ -1086,6 +1090,7 @@ export function* ws6ProductionPlanSteps(
 			partitionRefinement.partitionGeneration,
 		]);
 	if (terminalTargets) planKeyParts.push(['g4-ws6-terminal-targets/v1', terminalTargets.digest]);
+	if (input.oneLook) planKeyParts.push(['g4-ws6-one-look/v1']);
 	if (input.planReasons?.length) planKeyParts.push(['g4-ws6-plan-reasons/v1', planReasons]);
 	yield;
 	const planKey = encodeCanonicalTuple(planKeyParts);
