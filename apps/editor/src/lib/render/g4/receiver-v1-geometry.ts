@@ -82,6 +82,8 @@ export type V1ReceiverGeometryOptions = {
 	readonly cellSizeM?: number;
 	/** WS9 · the edge for the patch at this point, where it is not `cellSizeM` (`receiver-areas.ts`). */
 	readonly cellSizeAt?: (centroid: Vec3) => number;
+	/** One cell for a patch that no traced light can reach (`outwardPatches`), whatever `cellSizeM`. */
+	readonly wholeOutward?: boolean;
 	/** Stage 6a · refuse (`receiver-leaf-budget-exceeded`) above this many leaves. */
 	readonly maxLeaves?: number;
 	/** What an earlier attempt at another cell size worked out for the same scene and patches. */
@@ -97,6 +99,8 @@ export type V1GeometryPreparation = {
 	readonly pieces: Map<PatchGeometry, ReceiverPieces>;
 	readonly planes: Map<string, ChartPlaneGroup[]>;
 	readonly outlines: Map<PatchGeometry, PieceOutline | null>;
+	/** May no path of light end on this patch, because the whole World lies behind it. */
+	readonly outward: (patch: PatchGeometry) => boolean;
 };
 
 /** A piece on the plane of its chart. */
@@ -146,8 +150,45 @@ export function createV1GeometryPreparation(
 		pieces: new Map(),
 		planes: new Map(),
 		outlines: new Map(),
+		outward: outwardPatches(scene),
 	};
 }
+
+/** How far geometry may stand out before a patch and still count as behind it, metres. */
+const BEHIND_M = 1e-6;
+
+/**
+ * Light that G4 traces reaches a receiver from glass, metal or a coat, so from geometry in front of
+ * it. The underside of the lowest floor and the outer faces of a building have none: their cells all
+ * stay dark, and need be no finer than their patches. This holds for the box around the World, so a
+ * wall that stands askew in it may be missed. A light that did come would still be counted.
+ */
+function outwardPatches(scene: OpticalScene): (patch: PatchGeometry) => boolean {
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (const { bounds } of scene.occurrences.values())
+		for (let axis = 0; axis < 3; axis += 1) {
+			min[axis] = Math.min(min[axis]!, bounds.min.getComponent(axis));
+			max[axis] = Math.max(max[axis]!, bounds.max.getComponent(axis));
+		}
+	return ({ triangles, normals }) => {
+		for (let at = 0; at < normals.length; at += 3) {
+			let reach = 0;
+			for (let axis = 0; axis < 3; axis += 1) {
+				const n = normals[at + axis]!;
+				if (n !== 0) reach += n * ((n > 0 ? max : min)[axis]! - triangles[at * 3 + axis]!);
+			}
+			if (!(reach <= BEHIND_M)) return false;
+		}
+		return true;
+	};
+}
+
+const cellSizeOf = (
+	{ cellSizeAt, cellSizeM }: V1ReceiverGeometryOptions,
+	least: number,
+	{ centroid }: PatchGeometry,
+) => cellSizeM && Math.max(least, cellSizeAt?.(centroid) ?? cellSizeM);
 
 function piecesOf(prepared: V1GeometryPreparation, patch: PatchGeometry, solids: readonly Solid[]) {
 	let found = prepared.pieces.get(patch);
@@ -181,7 +222,7 @@ function outlineOf(
 }
 
 /**
- * WS9 · the cells of each area at each of `sizes`, exactly as a build would cut them, or null when
+ * WS9 · the cells of each area at each of `sizes`, as a build with `wholeOutward` cuts them, or null when
  * stopped. `prepared` comes from a build of the whole scene.
  */
 export async function countReceiverCells(
@@ -203,17 +244,20 @@ export async function countReceiverCells(
 			const area = areaOf(patch.centroid);
 			let count = counts.get(area);
 			if (!count) counts.set(area, (count = sizes.map(() => 0)));
+			const least = prepared.outward(patch) ? prepared.patchSizeM : 0;
 			for (const piece of piecesOf(prepared, patch, solids).pieces) {
 				const outline = outlineOf(prepared, piece, occurrence.parity, path);
 				if (!outline) continue;
 				const { projected, full } = outline;
-				for (const [i, size] of sizes.entries())
+				for (const [i, finest] of sizes.entries()) {
+					const size = Math.max(least, finest);
 					count[i]! +=
 						material.coverage !== null
 							? 1
 							: full
 								? subdivideRect(projected.bounds, size).length
 								: subdivideLeaf(projected.bounds, projected.polygons, size).length;
+				}
 			}
 		}
 	}
@@ -943,6 +987,7 @@ export function buildV1ReceiverGeometry(
 		patchesByPath.set(path, patches);
 		if (patches.solid) solids.push(solidOf(path, patches.solid));
 	}
+	const outward = options.wholeOutward ? outwardPatches(scene) : null;
 	const cells: ReceiverLeafSpec[] = [];
 	const summaries: V1OccurrenceGeometrySummary[] = [];
 	const patchBindings: V1PatchChartBinding[] = [];
@@ -970,7 +1015,7 @@ export function buildV1ReceiverGeometry(
 			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
 			if (!material || material.surface.kind !== 'opaque') continue;
 			const { pieces, d1Count, cut } = receiverPieces(patch, solids, scene);
-			const cellSize = options.cellSizeAt?.(patch.centroid) ?? options.cellSizeM;
+			const cellSize = cellSizeOf(options, outward?.(patch) ? patchSize : 0, patch);
 			if (cut) contactCutCount += 1;
 			for (const [pi, piece] of pieces.entries()) {
 				patchCount += 1;
@@ -1340,7 +1385,11 @@ export async function buildV1ReceiverGeometryCooperative(
 			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
 			if (!material || material.surface.kind !== 'opaque') continue;
 			const { pieces, d1Count, cut } = piecesOf(prepared, patch, solids);
-			const cellSize = options.cellSizeAt?.(patch.centroid) ?? options.cellSizeM;
+			const cellSize = cellSizeOf(
+				options,
+				options.wholeOutward && prepared.outward(patch) ? patchSize : 0,
+				patch,
+			);
 			if (cut) contactCutCount += 1;
 			for (let pi = 0; pi < pieces.length; pi++) {
 				if (pi > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))

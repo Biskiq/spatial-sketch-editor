@@ -1177,6 +1177,7 @@ async function prepareCabinetAtScale(
 		contactRevision: snapshot.coverage.contactRevision,
 		patchSizeM: 0.5,
 		cellSizeM,
+		wholeOutward: true,
 		maxLeaves,
 	});
 	if (!built.ok) throw new Error(`buildV1ReceiverGeometry failed at h=${cellSizeM}: ${built.reason}`);
