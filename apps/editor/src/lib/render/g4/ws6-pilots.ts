@@ -14,6 +14,7 @@ import {
 	traceForwardRoot,
 	validateForwardProducerBinding,
 } from './forward-transport';
+import { pathAim, pathShares, type AimEvidence, type PathBudget } from './path-budgets';
 import { projectSpectralBundle } from './wavelength-lanes';
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
 import type {
@@ -194,6 +195,8 @@ export type Ws6DesignPilot = {
 	readonly rootsPerReplicate: number;
 	/** Every required caster reached 64 scored roots and ESS 64. */
 	readonly evidenceSatisfied: boolean;
+	/** Of budgeted pilots: how much noise each aim left, and at what work. */
+	readonly aims?: { readonly pilot: PathBudget; readonly evidence: readonly AimEvidence[] };
 };
 
 /**
@@ -206,6 +209,8 @@ export async function runWs6DesignPilot(input: {
 	readonly requiredCasters: readonly string[];
 	readonly guideBoxes: number;
 	readonly openWave: (wave: number, rootsPerReplicate: number) => ForwardTransportContext;
+	/** Area of a receiver cell, which turns its light into field noise. */
+	readonly cellAreaM2: (cellId: string) => number;
 	readonly onObservations: (added: number) => void;
 	readonly clock: SliceClock;
 	readonly shouldStop: () => boolean;
@@ -215,10 +220,15 @@ export async function runWs6DesignPilot(input: {
 	const tally = new Ws6CasterTally();
 	const work = new Ws6PilotWork(input.guideBoxes);
 	const casterRootSums = new Map<string, number[][]>();
+	let budget: PathBudget | undefined;
+	let aims: { noise: number; roots: number; work: number }[] = [];
 	let waves = 0;
 	let satisfied = false;
 	while (waves < PILOT_WAVES && !satisfied) {
 		const transport = input.openWave(waves, perWave);
+		budget = transport.pathBudget;
+		if (budget && !aims.length)
+			aims = [budget.general, ...budget.aimed].map(() => ({ noise: 0, roots: 0, work: 0 }));
 		for (let replicate = 0; replicate < WS6_REPLICATE_COUNT; replicate++) {
 			const target = halves[replicate % 2]!;
 			const completed = await traceWs6PilotRange({
@@ -229,6 +239,9 @@ export async function runWs6DesignPilot(input: {
 				phase: 'ws6-design-pilot',
 				shouldStop: input.shouldStop,
 				onRoot(trace, ordinal) {
+					const aim = budget ? pathAim(budget, ordinal) : null;
+					// An idle root costs nothing and leaves nothing.
+					if (budget && !aim) return;
 					work.add(trace);
 					const before = target.length;
 					const score = collectWs6PilotObservations(
@@ -238,6 +251,16 @@ export async function runWs6DesignPilot(input: {
 						{ channels: true },
 					);
 					input.onObservations(target.length - before);
+					if (aim) {
+						const tally = aims[aim.box + 1]!;
+						tally.roots += 1;
+						tally.work += 1 + trace.stats.queries + trace.stats.triangles;
+						for (let i = before; i < target.length; i++) {
+							const { cellId, channelWeights = [] } = target[i]!;
+							const squares = channelWeights.reduce((sum, value) => sum + value * value, 0);
+							tally.noise += squares / input.cellAreaM2(cellId);
+						}
+					}
 					const caster = trace.firstCasterOccurrencePath;
 					if (caster === undefined || !(score > 0)) return;
 					tally.add(caster, score);
@@ -263,13 +286,26 @@ export async function runWs6DesignPilot(input: {
 		},
 		allocation: {
 			sourceId: input.sourceId,
-			meanWork: work.mean,
+			// A slot of the plan is a root or idle.
+			meanWork:
+				work.mean * (budget ? pathShares(budget).reduce((sum, share) => sum + share, 0) : 1),
 			requiredCasters: input.requiredCasters,
 			casterRootSums,
 			observedCasters: tally.casters(),
 		},
 		rootsPerReplicate: waves * perWave,
 		evidenceSatisfied: satisfied,
+		...(budget
+			? {
+					aims: {
+						pilot: budget,
+						evidence: aims.map(({ noise, roots, work }) => ({
+							noise,
+							work: work / Math.max(1, roots),
+						})),
+					},
+				}
+			: {}),
 	};
 }
 

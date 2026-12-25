@@ -233,6 +233,15 @@ export type GuidedLaunchRequest = {
 	readonly guide: LaunchGuide;
 	readonly uniforms: GuidedLaunchUniforms;
 	readonly base: GuidedLaunchBase;
+	readonly aim?: GuidedLaunchAim;
+};
+
+/** Where a budgeted root aims (`path-budgets.ts`); without it a root draws its box. */
+export type GuidedLaunchAim = {
+	/** Box in the guide, or -1 for the base proposal. */
+	readonly box: number;
+	/** Share of the roots with each aim: the base first, then every box. */
+	readonly shares: readonly number[];
 };
 
 export type GuidedLaunchResult =
@@ -2029,6 +2038,7 @@ function candidateOriginAndBasePdf(candidate: MixtureCandidate): {
 export function createMixtureEvaluationCursor(
 	guide: LaunchGuide,
 	candidate: MixtureCandidate,
+	shares?: readonly number[],
 ): MixtureCursorInitResult {
 	if (!isRegisteredLaunchGuide(guide))
 		return {
@@ -2073,7 +2083,7 @@ export function createMixtureEvaluationCursor(
 	const boxDensities = new Array<number>(targets).fill(0);
 	let nextBox = 0;
 	let boxSum = 0;
-	let partialSum = basePdf * LAUNCH_GUIDE_BASE_SHARE;
+	let partialSum = basePdf * (shares ? shares[0]! : LAUNCH_GUIDE_BASE_SHARE);
 	let finalResult: MixtureEvaluationResult | null = null;
 	return {
 		ok: true,
@@ -2107,8 +2117,10 @@ export function createMixtureEvaluationCursor(
 					}
 					boxDensities[nextBox] = densityResult.value;
 					boxSum += densityResult.value;
-					partialSum =
-						basePdf * LAUNCH_GUIDE_BASE_SHARE + (LAUNCH_GUIDE_TARGET_SHARE / targets) * boxSum;
+					if (shares) partialSum += shares[nextBox + 1]! * densityResult.value;
+					else
+						partialSum =
+							basePdf * LAUNCH_GUIDE_BASE_SHARE + (LAUNCH_GUIDE_TARGET_SHARE / targets) * boxSum;
 					if (!Number.isFinite(partialSum)) {
 						finalResult = {
 							ok: false,
@@ -2472,7 +2484,14 @@ export function createGuidedLaunchCursor(input: GuidedLaunchRequest): GuidedLaun
 	let selectedFace = -1;
 	let selectedBin = -1;
 	let basePdfAtCandidate = basePdfBase;
-	if (targets === 0 || uniforms.fallback < LAUNCH_GUIDE_BASE_SHARE) {
+	const { aim } = input;
+	if (aim && (aim.shares.length !== targets + 1 || !(aim.box >= -1 && aim.box < targets)))
+		return {
+			ok: false,
+			reason: 'aim-outside-guide',
+			message: 'A budgeted root needs a share for every box and aims at one of them.',
+		};
+	if (aim ? aim.box < 0 : targets === 0 || uniforms.fallback < LAUNCH_GUIDE_BASE_SHARE) {
 		if (!(basePdfBase > 0))
 			return {
 				ok: false,
@@ -2480,8 +2499,9 @@ export function createGuidedLaunchCursor(input: GuidedLaunchRequest): GuidedLaun
 				message: 'Sampled base branch density must be positive.',
 			};
 	} else {
-		const scaled =
-			(targets * (uniforms.fallback - LAUNCH_GUIDE_BASE_SHARE)) / LAUNCH_GUIDE_TARGET_SHARE;
+		const scaled = aim
+			? aim.box + uniforms.fallback
+			: (targets * (uniforms.fallback - LAUNCH_GUIDE_BASE_SHARE)) / LAUNCH_GUIDE_TARGET_SHARE;
 		let boxIndex = Math.floor(scaled);
 		if (!Number.isFinite(scaled) || boxIndex < 0) boxIndex = 0;
 		if (boxIndex >= targets) boxIndex = targets - 1;
@@ -2693,7 +2713,7 @@ export function createGuidedLaunchCursor(input: GuidedLaunchRequest): GuidedLaun
 			}
 		}
 	}
-	const mixtureInit = createMixtureEvaluationCursor(guide, candidate);
+	const mixtureInit = createMixtureEvaluationCursor(guide, candidate, aim?.shares);
 	if (!mixtureInit.ok) return mixtureInit;
 	const mixtureCursor = mixtureInit.cursor;
 	let finalResult: GuidedLaunchResult | null = null;

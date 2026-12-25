@@ -28,6 +28,7 @@ import {
 	type LaunchGuide,
 	type LaunchTrace,
 } from './launch-guide';
+import type { PathBudget } from './path-budgets';
 import type { RootRandomStream } from './forward-rng';
 import type { ForwardMediumEntry, OpaqueProposalMode } from './forward-scattering';
 import {
@@ -132,6 +133,8 @@ export type ForwardTransportContext = {
 	readonly proposalId?: string;
 	/** Optional registered WS6 launch guide; its key enters the proposal identity. */
 	readonly launchGuide?: LaunchGuide;
+	/** Which roots aim at which box of the guide; they then draw numbers of their own. */
+	readonly pathBudget?: PathBudget;
 	/** Optional caster occurrence paths for first-caster attribution (pilots/audits). */
 	readonly casterOccurrencePaths?: readonly string[];
 	readonly limits?: Partial<ForwardTransportLimits>;
@@ -353,6 +356,7 @@ export function deriveForwardProducerRecipe(input: {
 	readonly resolveSurfaceAddress?: ForwardSurfaceResolver;
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly launchGuide?: LaunchGuide;
+	readonly pathBudget?: PathBudget;
 	readonly gatheredSheets?: readonly string[];
 	readonly gathersReflected?: boolean;
 	readonly limits?: Partial<ForwardTransportLimits>;
@@ -417,6 +421,7 @@ export function deriveForwardProducerRecipe(input: {
 		opaqueMode,
 		input.spectral.mode,
 		launchGuideTerm,
+		...(input.pathBudget ? [['g4-path-budget/v1', input.pathBudget]] : []),
 	]);
 	const apertureTerm =
 		input.source.kind === 'distant' || input.source.kind === 'sky'

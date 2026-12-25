@@ -67,6 +67,7 @@ import { isSampledWhereSeen, type GatheredField } from './gathered-light';
 import type { DaylightAir, FieldDaylight } from './received-daylight';
 import { createSamplingPlan, type SamplingPlan, type SpectralSamplingSpec } from './sampling-plan';
 import { createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
+import type { PathBudget } from './path-budgets';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
 import { SPECTRAL_BUNDLE_LANES, spectralBundleSpec } from './wavelength-lanes';
 import { projection } from '../transport/spectrum';
@@ -113,6 +114,8 @@ export type CausticBudget = {
 	readonly coarsenAbove?: number;
 	/** WS9 · coarsen area by area above `maxLeaves` instead of the whole World. Off until C3. */
 	readonly cellsByArea?: boolean;
+	/** WS9 · fixed numbers of paths for each source and glass object. Off until C3. */
+	readonly pathBudgets?: boolean;
 	/** G4's worker CPU residency ceiling (ADR §7: 128 MiB). */
 	readonly cpuBytes: number;
 	readonly maxBounces: number;
@@ -1087,6 +1090,7 @@ export type ProducerGuideRecipe = {
 	readonly source: ForwardTransportContext['source'];
 	readonly recipe: ReturnType<typeof deriveForwardProducerRecipe>;
 	readonly launchGuide: LaunchGuide | undefined;
+	readonly pathBudget: PathBudget | undefined;
 };
 
 /**
