@@ -132,8 +132,8 @@ export type TileMessage =
 	/** The solve also has light for the receivers to gather. */
 	| { readonly kind: 'gather-setup'; readonly id: number; readonly setup: GatherSetup }
 	| { readonly kind: 'design'; readonly id: number; readonly design: CausticDesignSetup }
-	/** The scene and its patches are here, so display rays may be asked for. */
-	| { readonly kind: 'points'; readonly id: number }
+	/** The scene and its patches are here, so display rays may be asked for, also `beside` a solve. */
+	| { readonly kind: 'points'; readonly id: number; readonly beside: boolean }
 	| { readonly kind: 'point-block'; readonly id: number; readonly request: PointRequest }
 	| { readonly kind: 'row-block'; readonly id: number; readonly request: RowRequest }
 	| { readonly kind: 'shadow-block'; readonly id: number; readonly request: ShadowRequest }
@@ -274,8 +274,10 @@ export function serveTiles(port: TilePort): void {
 		} else if (message.kind === 'patches') {
 			occurrences.set(message.path, message.entry);
 		} else if (message.kind === 'points') {
-			task = message.id;
-			tracer = gathering = photons = null;
+			if (!message.beside) {
+				task = message.id;
+				tracer = gathering = photons = null;
+			}
 			port.postMessage({ kind: 'ready', id: message.id, skill: 'points' }, []);
 		} else if (message.kind === 'point-block') {
 			const block = drainSteps(pointBlockSteps(scene!, occurrences, message.request));

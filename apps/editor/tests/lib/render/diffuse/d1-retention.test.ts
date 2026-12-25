@@ -374,12 +374,21 @@ describe('D1 worker host', () => {
 		if (recovered.status !== 'published') return;
 		expect(recovered.result.work.exchange.recast).toBeGreaterThan(0);
 
+		// Another solve of the same world takes the place of a plain one, and waits for a coupled one.
+		const caustic = { isLive: () => ({ live: false, reason: 'none' }) } as unknown as DiffuseJob['caustic'];
+		for (const [coupled, ends] of [[false, 'cancelled'], [true, 'published']] as const) {
+			const before = host.run(5, second.epoch, { ...job(), ...(coupled ? { caustic } : {}) });
+			const after = host.run(6, second.epoch, job());
+			expect((await before).status).toBe(ends);
+			expect((await after).status).toBe('published');
+		}
+
 		// Cancel by id.
 		wall.position.z = -1.0;
 		const third = await world.install();
 		host.installed(world.take());
-		const cancelled = host.run(5, third.epoch, job());
-		host.cancel(5);
+		const cancelled = host.run(7, third.epoch, job());
+		host.cancel(7);
 		expect((await cancelled).status).toBe('cancelled');
 	});
 

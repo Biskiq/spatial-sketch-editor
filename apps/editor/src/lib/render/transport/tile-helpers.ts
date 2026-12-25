@@ -88,6 +88,9 @@ type Helper = {
 	/** The task it is set up for, and what it can do for it. */
 	task: number;
 	readonly skills: Set<TileSkill>;
+	/** The task it was last sent the patches for, and the one it casts display rays for besides. */
+	pointsAsked: number;
+	points: number;
 	/** Operators it still has, the newest last. */
 	operators: readonly Ws6LaneShape[];
 	/** The solve that has it, or 0. */
@@ -161,6 +164,8 @@ export function createTileHelpers(options: {
 			solved: null,
 			task: 0,
 			skills: new Set(),
+			pointsAsked: 0,
+			points: 0,
 			operators: [],
 			held: 0,
 			sending: false,
@@ -173,7 +178,9 @@ export function createTileHelpers(options: {
 		};
 		worker.onmessage = ({ data }) => {
 			if (data.kind === 'failed') drop(helper);
-			else if (data.kind === 'ready') {
+			else if (data.kind === 'ready' && data.skill === 'points') {
+				if (helper.pointsAsked === data.id) helper.points = data.id;
+			} else if (data.kind === 'ready') {
 				if (helper.task !== data.id) helper.skills.clear();
 				helper.task = data.id;
 				helper.skills.add(data.skill);
@@ -241,14 +248,18 @@ export function createTileHelpers(options: {
 	}
 
 	async function prepare(
-		kind: 'tile' | 'solve',
+		kind: 'tile' | 'solve' | 'points',
 		id: number,
 		most: number,
 		world: TileWorld,
 		last: TileMessage | null,
 	): Promise<void> {
 		if (broken || (world.closure && !world.closure.parts)) return;
-		const mine = () => helpers.filter((helper) => helper.held === (kind === 'solve' ? id : 0));
+		// Display rays need no more than the scene, so who works on a solve of it can cast them too.
+		const usable = (helper: Helper) =>
+			helper.held === (kind === 'solve' ? id : 0) ||
+			(kind === 'points' && helper.epoch === world.scene.epoch());
+		const mine = () => helpers.filter(usable);
 		const wanted = () => mine().length < most && helpers.length < count;
 		if (wanted()) {
 			let bytes = WORKING_BYTES;
@@ -265,7 +276,7 @@ export function createTileHelpers(options: {
 		}
 		for (const helper of mine()) {
 			// A solve may have taken it meanwhile.
-			if (helper.gone || helper.held !== (kind === 'solve' ? id : 0)) continue;
+			if (helper.gone || !usable(helper)) continue;
 			helper.sending = true;
 			const sent = new Map<string, number>();
 			for (const message of messages(world, helper)) {
@@ -273,10 +284,13 @@ export function createTileHelpers(options: {
 				sent.set(message.kind, bytes);
 				charge(helper, message.kind, bytes);
 				if (helper.gone) break;
+				// Rays of an earlier task would now meet another scene.
+				if (message.kind === 'scene' || message.kind === 'patches')
+					helper.points = helper.pointsAsked = 0;
 				helper.worker.postMessage(message);
 				await yieldCooperative();
 				// A helper that got only some of the parts is of no use to anyone.
-				if (!runs(id)) return drop(helper);
+				if (!runs(id) && (kind !== 'points' || helper.held === 0)) return drop(helper);
 				if (helper.gone) break;
 			}
 			helper.sending = false;
@@ -287,7 +301,11 @@ export function createTileHelpers(options: {
 			helper.solved = world.solved;
 			if (!last) continue;
 			charge(helper, last.kind, plainBytes(last));
-			if (!helper.gone) helper.worker.postMessage(last);
+			if (helper.gone) continue;
+			if (last.kind === 'points') helper.pointsAsked = id;
+			helper.worker.postMessage(
+				last.kind === 'points' ? { ...last, beside: helper.held !== 0 } : last,
+			);
 		}
 	}
 
@@ -296,7 +314,7 @@ export function createTileHelpers(options: {
 	 * holds its helpers until it ends, so other tasks make do with the rest.
 	 */
 	function start(
-		kind: 'tile' | 'solve',
+		kind: 'tile' | 'solve' | 'points',
 		most: number,
 		world: TileWorld,
 		last: ((id: number) => TileMessage) | null,
@@ -321,6 +339,8 @@ export function createTileHelpers(options: {
 			ready: (skill: TileSkill) =>
 				helpers.filter((helper) => helper.task === id && helper.skills.has(skill)),
 			held: () => helpers.filter((helper) => helper.held === id),
+			/** Those that can cast display rays for it. */
+			casting: () => helpers.filter((helper) => helper.points === id),
 			/** Settles once every helper there is has been sent the world. */
 			prepared,
 			end() {
@@ -472,7 +492,7 @@ export function createTileHelpers(options: {
 		/** Cast the display rays of an update of D1. */
 		beginPoints(scene: OpticalScene): PointHelp {
 			const world = { scene, closure: null, caustic: null, solved: null };
-			let task = start('tile', count, world, null);
+			let task = start('points', count, world, null);
 			let opened: PointOccurrences | null = null;
 			let ended = false;
 			return {
@@ -482,12 +502,16 @@ export function createTileHelpers(options: {
 					const holding = task;
 					void holding.prepared.then(() => {
 						if (ended) return;
-						task = start('tile', count, { ...world, patches }, (id) => ({ kind: 'points', id }));
+						task = start('points', count, { ...world, patches }, (id) => ({
+							kind: 'points',
+							id,
+							beside: false,
+						}));
 						holding.end();
 					});
 				},
 				helpers: () =>
-					task.ready('points').map((helper) => ({
+					task.casting().map((helper) => ({
 						get room() {
 							return helper.gone ? 0 : AHEAD - helper.waiting.size;
 						},

@@ -117,6 +117,12 @@ export type OpticalSubmitOptions<T> = {
 	readonly current?: () => boolean;
 	/** Optional per-producer GPU limit (default: one per Canvas and producer). */
 	readonly producer?: string;
+	/**
+	 * The one thread that a worker unit runs on, where all units pause for each other. A unit that is
+	 * `beside` takes no slot of its own while a unit that is no more urgent has that thread: it needs no other.
+	 */
+	readonly thread?: string;
+	readonly beside?: boolean;
 	readonly run: (context: {
 		signal: AbortSignal;
 		assertCurrent: () => void;
@@ -1048,6 +1054,29 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		return false;
 	}
 
+	/** Slots in use: units on one thread take turns there and need one between them. */
+	function countWorkers(): void {
+		const threads = new Set<unknown>();
+		for (const entry of activeWorkerEntries) threads.add(entry.options.thread ?? entry);
+		activeWorkers = threads.size;
+	}
+
+	/** A queued unit that may join the thread of an active one that is no more urgent. */
+	function nextBeside(at: number): Queued<unknown> | null {
+		for (const { options, rank } of activeWorkerEntries) {
+			if (options.beside || options.thread === undefined) continue;
+			const joining = workerQueue.find(
+				(entry) =>
+					entry.options.beside === true &&
+					entry.options.thread === options.thread &&
+					entry.rank <= rank &&
+					isEligibleWorkerEntry(entry, at),
+			);
+			if (joining) return joining;
+		}
+		return null;
+	}
+
 	function runEntry(entry: Queued<unknown>): void {
 		const state = entry.token;
 		entry.started = true;
@@ -1072,7 +1101,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 				suspendedHeavy = { entry, resume: resolve };
 				counts.suspendedHeavyCount = 1;
 				activeWorkerEntries.delete(entry);
-				activeWorkers = Math.max(0, activeWorkers - 1);
+				countWorkers();
 				drain();
 			});
 			// Slot re-acquired by drain() when resuming.
@@ -1112,9 +1141,18 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 				drain();
 				return;
 			}
-			activeWorkers = activeWorkerEntries.size;
+			countWorkers();
 		}
 		drain();
+	}
+
+	function startWorker(entry: Queued<unknown>): void {
+		workerQueue.splice(workerQueue.indexOf(entry), 1);
+		activeWorkerEntries.add(entry);
+		countWorkers();
+		counts.peakActiveWorkers = Math.max(counts.peakActiveWorkers, activeWorkers);
+		active.set(entry.token.id, entry.token);
+		runEntry(entry);
 	}
 
 	function drain(): void {
@@ -1156,7 +1194,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 					suspendedHeavy = null;
 					counts.suspendedHeavyCount = 0;
 					activeWorkerEntries.add(resumeTarget.entry);
-					activeWorkers = activeWorkerEntries.size;
+					countWorkers();
 					counts.peakActiveWorkers = Math.max(counts.peakActiveWorkers, activeWorkers);
 					resumeTarget.resume();
 					continue;
@@ -1183,13 +1221,10 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 			}
 			const cls = wrrClassOf(entry);
 			if (cls !== null) advanceWrr(cls);
-			workerQueue.splice(workerQueue.indexOf(entry), 1);
-			activeWorkers += 1;
-			activeWorkerEntries.add(entry);
-			counts.peakActiveWorkers = Math.max(counts.peakActiveWorkers, activeWorkers);
-			active.set(entry.token.id, entry.token);
-			runEntry(entry);
+			startWorker(entry);
 		}
+		for (let joining = nextBeside(at); !hidden && joining; joining = nextBeside(at))
+			startWorker(joining);
 	}
 
 	function clearIdleTimer(): void {

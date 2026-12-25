@@ -755,4 +755,41 @@ describe('I1 per-Canvas optical coordinator', () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it('lets a unit join the thread of one that is no more urgent, and nothing else', async () => {
+		const coordinator = createOpticalCoordinator();
+		const started: string[] = [];
+		const unit = (name: string, purpose: OpticalRequestDescriptor['purpose'], options: { thread?: string; beside?: boolean }) => {
+			const gate = deferred<void>();
+			void coordinator.submit(coordinator.open(request({ purpose })), {
+				kind: 'worker',
+				...options,
+				run: async () => {
+					started.push(name);
+					await gate.promise;
+				},
+			});
+			return gate;
+		};
+		const solve = unit('solve', 'first-valid', { thread: 'scene' });
+		const elsewhere = unit('elsewhere', 'refined', { thread: 'other', beside: true });
+		const next = unit('next', 'refined', { thread: 'scene' });
+		const later = unit('later', 'refinement', { thread: 'scene', beside: true });
+		expect(started).toEqual(['solve']);
+		const display = unit('display', 'refined', { thread: 'scene', beside: true });
+		expect(started).toEqual(['solve', 'display']);
+		expect(coordinator.stats()).toMatchObject({ activeWorkers: 1, peakActiveWorkers: 1 });
+		// The thread is taken until both have ended.
+		solve.resolve();
+		await flush();
+		expect(started).toEqual(['solve', 'display']);
+		display.resolve();
+		await flush();
+		expect(started).toEqual(['solve', 'display', 'elsewhere']);
+		for (const gate of [elsewhere, next, later]) gate.resolve();
+		await flush();
+		await flush();
+		expect(started).toHaveLength(5);
+		coordinator.dispose();
+	});
 });

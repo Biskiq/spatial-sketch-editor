@@ -513,7 +513,7 @@ export function createSpatialSkylight(
 				replanQueued = surfaces.installed(atlas.surface);
 				surfaceSerial += 1;
 			}
-			bounce.forget(installed?.key !== key);
+			bounce.forget(key);
 			installed = { level, key };
 			recordPublication(stats, tier, atlas, {
 				level,
@@ -579,12 +579,12 @@ export function createSpatialSkylight(
 			if (replan && (settledFor(illuminationKey(input)) || jobs.busy())) request();
 		},
 		settledDiffuse: () => {
-			// G3's D1 inputs: only the fine solve for the current source product
-			// under the current accepted epoch. A stale solve cannot start G3/G4.
+			// G3's D1 inputs: only the solve for the current source product under the
+			// current accepted epoch, shown or not. A stale solve cannot start G3/G4.
 			if (!active || animating) return null;
 			const key = illuminationKey(input);
-			if (!settledFor(key)) return null;
-			const settled = bounce.settled();
+			if (key === undefined) return null;
+			const settled = bounce.settled(key);
 			if (settled === null) return null;
 			if (settled.epochKey !== undefined) {
 				const current = optical?.epoch ? JSON.stringify(optical.epoch()) : null;

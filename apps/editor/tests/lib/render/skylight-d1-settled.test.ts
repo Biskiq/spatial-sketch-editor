@@ -53,7 +53,7 @@ describe('the settled light of a D1 stage', () => {
 		const settled = stage.settled();
 		expect(settled).not.toBeNull();
 		set({ reused: true });
-		stage.forget(false);
+		stage.forget('sky');
 		await run('sky', 2);
 		expect(seen.slice(-2)).toEqual([settled, settled]);
 		expect(stage.settled()).toBe(settled);
@@ -84,5 +84,33 @@ describe('the settled light of a D1 stage', () => {
 		stage.prepare('sky', sky);
 		await run('sky', 1);
 		expect(jobs).toEqual([null, 'coarse', 'fine']);
+	});
+
+	it('is there as soon as it is solved, and the same once it is shown', async () => {
+		const { stage, sky, set, run } = open();
+		stage.prepare('sky', sky);
+		expect(stage.settled('sky')).toBeNull();
+		await new Promise((resolve) => setTimeout(resolve));
+		const ahead = stage.settled('sky');
+		expect(ahead).not.toBeNull();
+		expect(stage.settled('dusk')).toBeNull();
+		// The place it is shown in arrives, and then its display.
+		set({ reused: true });
+		stage.forget('sky');
+		await run('sky', 1);
+		expect(stage.settled('sky')).toBe(ahead);
+		stage.forget('dusk');
+		expect(stage.settled()).toBeNull();
+	});
+
+	it('is not taken from a solve that something overtook', async () => {
+		for (const overtake of ['surface', 'world'] as const) {
+			const { stage, sky, set } = open();
+			stage.prepare('sky', sky);
+			if (overtake === 'surface') stage.forget();
+			else set({ epoch: { ...EPOCH, acceptance: 2 } });
+			await new Promise((resolve) => setTimeout(resolve));
+			expect(stage.settled()).toBeNull();
+		}
 	});
 });

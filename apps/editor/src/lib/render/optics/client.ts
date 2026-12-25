@@ -657,7 +657,12 @@ export function createWorldOpticalQueries(
 		descriptor: OpticalRequestDescriptor,
 		signal: AbortSignal | undefined,
 		run: (combinedSignal: AbortSignal, yieldQuantum: () => Promise<void>) => Promise<T>,
-		options: { readonly fallbackEpoch?: Epoch; readonly coalesceKey?: string } = {},
+		options: {
+			readonly fallbackEpoch?: Epoch;
+			readonly coalesceKey?: string;
+			/** It may run while a solve does. */
+			readonly beside?: boolean;
+		} = {},
 	): Promise<T> {
 		const noopYield = async () => {};
 		if (!coordinator) return run(signal ?? new AbortController().signal, noopYield);
@@ -681,6 +686,8 @@ export function createWorldOpticalQueries(
 		const outcome = await coordinator.submit(token, {
 			kind: 'worker',
 			producer: descriptor.producer,
+			thread: 'optical-scene',
+			...(options.beside ? { beside: true } : {}),
 			...(options.coalesceKey === undefined ? {} : { coalesceKey: options.coalesceKey }),
 			current: () => !signal?.aborted,
 			run: ({ yieldQuantum }) => run(combined, yieldQuantum ?? noopYield),
@@ -721,6 +728,8 @@ export function createWorldOpticalQueries(
 				),
 			{
 				coalesceKey: `diffuse-d1|${job.display?.level ?? 'none'}|${job.sources.key}|${job.receivers.length}|${job.gatherRays}`,
+				// Display rays read the light that a solve starts from, and change nothing of it.
+				beside: job.display !== undefined,
 			},
 		);
 

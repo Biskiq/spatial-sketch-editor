@@ -172,6 +172,8 @@ export function createDiffuseHost(
 		id: number;
 		stopped: boolean;
 		restorable: boolean;
+		/** The accepted world whose caustic light it adds, if any. */
+		coupled: Epoch | null;
 		settled: Promise<void>;
 	} | null = null;
 	/** What the engine's retained solution was published for. */
@@ -294,12 +296,15 @@ export function createDiffuseHost(
 			if (!scene.current(epoch))
 				return { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
 			const previousRun = running;
-			if (previousRun) previousRun.stopped = true;
+			// A display can wait for the end of a caustic solve, which would be lost if it were stopped.
+			const waits = !job.caustic && previousRun?.coupled && sameEpoch(previousRun.coupled, epoch);
+			if (previousRun && !waits) previousRun.stopped = true;
 			let settle!: () => void;
 			const token = {
 				id,
 				stopped: false,
 				restorable: false,
+				coupled: job.caustic ? epoch : null,
 				settled: new Promise<void>((resolve) => (settle = resolve)),
 			};
 			running = token;
