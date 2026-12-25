@@ -364,9 +364,29 @@ sky differ in 5 % of pixels by at most 2 of 255, with a mean shift under 1e-5.
 - `forward-blocks.test.ts`: without a GPU the light is the same, and the report says why it was not used.
 - **Not done:** the number of helpers does not follow the machine, for want of a stronger one to measure. There is no signal of CPU or heap pressure.
 
+## E3 · Quality levels
+
+Live gallery, 16 GB M2, one run each, with 8,192 / 16,384 (used) / 32,768 / 65,536 paths for each light and replicate: cold 32.1 / 33.8 / 39.5 / 43.6 s, move 17.3 / 18.1 / 20.5 / 22.7 s, worst standard error of a peak
+1,241 / 620 / 310 / 155. The finished picture at the used count is 0.66 of 255 rms from that at four times the count.
+
+**Not reached:** no stronger machine has run a higher level, and there is no setting to choose one. Finer cells need the cell limit lifted first.
+
+## Closing checks
+
+- **Paths on the GPU** (`gpu-photons/photons.mjs`, new plans): all 32 checks pass. Replays differ in no root, repaired blocks in none, gathered light in no cell.
+- **View** (`gpu-parity/parity.mjs`): all pass.
+- **Journeys**, 16 GB M2: camera 0.7 s, glass moved 30.4 s, its undo 23.8 s, hour 24.3 s, another source 26.7 s. The Hall: cold 50.8 s, move 26.4 s, undo 25.4 s.
+- **Frames** during all journeys of the gallery: p95 16.8 ms, p99 16.8 ms, longest 667 ms (cold) and 133–250 ms (edits).
+- **Units of work: the hard limit of 32 ms is broken.** In one cold solve and a move the scene worker had 13 tasks above it, the longest 69 ms, and 237 above the soft 16 ms. Helpers had more, up to 54 ms apart from their start.
+  Cancellation was not timed. From the lengths of these tasks a random stop would wait over 50 ms in about 0.1 % of cases.
+- **Suites:** fast lane 9,360, heavy lane 125, architecture 298, stage 5c 8 and slicing 12 alone, `npm run check`, docs and the production build. Mounted witnesses and the 200-update calibration are left to WS7.
+- `kept-design.test.ts`: an object whose materials were built anew finds its design again.
+
 ## Candidates for consolidation before WS7
 
 - `gpu-view/device.ts` serves the sky as well as the view and belongs in a shared place.
+- Cells, objectives and identity keys are JavaScript objects. In typed arrays they would lie outside the 4 GB that stops Worlds past eight galleries.
+- Receiver mesh, support and reconstruction are rebuilt whole after every edit; they are most of what a move costs in a larger World.
 - `buildV1ReceiverGeometry`, the build without pauses, serves only tests and repeats 250 lines of the other.
 - The preparation pool and the preview now serve only machines without a usable GPU.
 - The sky solver's 30–40 MB on the GPU, held for a second or less, are outside the I2 ledger.

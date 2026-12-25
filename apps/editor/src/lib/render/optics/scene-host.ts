@@ -605,7 +605,8 @@ export function createSceneHost(
 			return;
 		}
 		if (next && scene.current(epoch) && keptDesignFor(designs, scene, next.job)) {
-			// No pilots to wait for: the light itself comes about as soon as a first look would.
+			// A first look would come 11 s sooner than the light and make that 8 to 10 s later. Without one,
+			// only caustics are missing until then: indirect light is shown as soon as it is known.
 			const outcome: CausticResidentOutcome = {
 				status: 'cancelled',
 				epoch,

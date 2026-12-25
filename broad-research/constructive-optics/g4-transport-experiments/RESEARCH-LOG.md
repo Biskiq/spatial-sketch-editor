@@ -1222,6 +1222,31 @@ refused, however little the others were worth. (2) When the GPU leaves paths to 
 - **Helpers stay at two on every machine.** More of them are no faster on the M2 (section 47). A machine with more cores might gain, but has the same 4 GB for JavaScript, which eight galleries already
   fill. It has to be measured there first.
 
+## 50. What more paths buy · 25 December
+
+**Question.** Which quality levels are worth having? Cells stay at 12.5 cm, since finer ones do not fit the cell limit. One gallery, 16 GB M2, one run each.
+
+| Paths for each light and replicate | Cold | Move | Peak JavaScript | Worst error of a peak | Peaks missing their goal | Picture against four times the paths |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 32.1 s | 17.3 s | 1.4 GB | 1,241 | 48 of 63 | 0.86 of 255 |
+| 16,384 (used) | 33.8 s | 18.1 s | 1.5 GB | 620 | 42 | 0.66 |
+| 32,768 | 39.5 s | 20.5 s | 1.5 GB | 310 | 43 | 0.55 |
+| 65,536 | 43.6 s | 22.7 s | 1.6 GB | 155 | 37 | – |
+
+- **Paths are no longer what a solve waits for.** Four times as many take 29 % longer. Half as many save 5 %, so there is no point in a lower level for speed.
+- **The usual count is enough for this picture:** root mean square 0.66 of 255 from the best one. That flatters it a little, because the best one contains the same paths. The largest differences, up to 35 of 255, are at few pixels.
+- **More paths alone do not reach the goals of the peaks.** The worst error halves with each doubling, and still 37 of 63 miss.
+- **No levels were added.** Nobody can choose one yet, and no stronger machine has run any of this. `rootsPerReplicate` is the one number that a level would set.
+
+## 51. Moving a glass, and undoing it · 25 December
+
+**Found.** A moved glass orb took 29.6 s, and undoing that 33.5 s, although the design from before was still kept. Its key named the material of the glass by an id that is
+new each time the object is built. **Changed:** a material is named by the place where it is used. The undo now takes 23.8 s and ends in the same light as the undo of a bench.
+
+- Moving a glass still needs new pilots (30 s): the light it throws lands elsewhere, and cells split around the old place would fit badly.
+- **No first look where a design is kept.** A new look at caustics after 6 s instead of 17 s would delay the finished light from 17.8 s to 26–28 s, because its display takes the scene thread. The comment in the code said that
+  both come at about the same time. That was wrong. It is a choice between early and finished, and is left as it was for the owner to judge.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

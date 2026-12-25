@@ -16,6 +16,7 @@
 // HEAP=1 reads the JavaScript memory of the page and every worker each second. They share one space of 4 GB.
 // ALLOC=1 samples what each worker keeps past young collections, also when it is dropped later: <worker>-<n>.heapprofile.
 // LIVE=<megabytes> samples what each worker still holds, and writes it each time that its memory grows by so much: <worker>-<seconds>.live.json.
+// BUDGET='{"rootsPerReplicate":32768}' gives the solve other limits than the usual.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -162,6 +163,7 @@ try {
 			},
 			[name, REFERENCE ? 1e-5 : 0],
 		);
+	if (process.env.BUDGET) await page.evaluate((budget) => (window.__biskiqCausticBudget = budget), JSON.parse(process.env.BUDGET));
 	if (TRACER) await page.evaluate((tracer) => (window.__biskiqG3Tracer = tracer), TRACER);
 	if (REFERENCE) await page.evaluate(() => (window.__biskiqG3Passes = [16, 64, 256]));
 	const heap = async (label) => {

@@ -143,6 +143,17 @@ export function causticDesignKey(scene: OpticalScene, job: CausticJob): string {
 	const shading = new Map(job.shading);
 	const { admission } = scanCausticCasters(scene, shading);
 	const budget = { ...DEFAULT_CAUSTIC_BUDGET, ...job.budget };
+	// An object that is built anew has new material ids: a material is named by the place where it is used.
+	const places = new Map<string, string>();
+	for (const [path, { materials }] of scene.occurrences)
+		materials.forEach((material, i) => {
+			for (const id of material ? [material.id, material.drawableId] : [])
+				if (id && !places.has(id)) places.set(id, `${path}#${i}`);
+		});
+	const placed = (text: string) => {
+		for (const [id, place] of places) if (text.includes(id)) text = text.replaceAll(id, place);
+		return text;
+	};
 	return encodeCanonicalTuple([
 		'g4-kept-design/v1',
 		producerCasterBoxes(scene, admission).map(({ occurrencePath }) => {
@@ -151,7 +162,9 @@ export function causticDesignKey(scene: OpticalScene, job: CausticJob): string {
 		}),
 		admission
 			.map((entry) =>
-				JSON.stringify([entry, entry.kind === 'specular' ? shading.get(entry.caster) : null]),
+				placed(
+					JSON.stringify([entry, entry.kind === 'specular' ? shading.get(entry.caster) : null]),
+				),
 			)
 			.sort(),
 		job.sources.key,

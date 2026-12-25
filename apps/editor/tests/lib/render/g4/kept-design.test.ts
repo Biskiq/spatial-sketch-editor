@@ -1,7 +1,7 @@
 /** G4 WS10 · an edit that leaves the lights and what throws light alone keeps the design. */
 import { BoxGeometry, Mesh } from 'three';
 import { describe, expect, it } from 'vitest';
-import { createDesignStore, keptDesignFor, type DesignStore, type KeptDesign } from '$lib/render/g4/kept-design';
+import { causticDesignKey, createDesignStore, keptDesignFor, type DesignStore, type KeptDesign } from '$lib/render/g4/kept-design';
 import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
 import { openWs6TerminalTargetsSteps } from '$lib/render/g4/ws6-terminal-checks';
 import {
@@ -137,6 +137,23 @@ describe('a kept design', () => {
 		await accept();
 		expect(keptDesignFor(designs, scene, jobOf(fixture))).not.toBeNull();
 	}, 120_000);
+
+	it('knows an object again whose materials were built anew', async () => {
+		const { fixture } = await boxed();
+		const key = causticDesignKey(fixture.world.scene, jobOf(fixture));
+		const { scene } = fixture.world;
+		const renamed = {
+			occurrences: new Map([...scene.occurrences].map(([path, occurrence]) => [path, {
+				...occurrence,
+				materials: occurrence.materials.map((m) => m && { ...m, id: `new-${m.id}`, ...(m.drawableId ? { drawableId: `new-${m.drawableId}` } : {}) }),
+			}])),
+		} as unknown as typeof scene;
+		const job = jobOf(fixture);
+		const shading = job.shading.map(([id, surface]) => [`new-${id}`, surface] as const);
+		expect(causticDesignKey(renamed, { ...job, shading } as typeof job)).toBe(key);
+		// The mirror is found by its shading, so a duller one has another key.
+		expect(causticDesignKey(renamed, job)).not.toBe(key);
+	}, 60_000);
 
 	it('serves other strengths of its lights, asking for as much of each as they give', async () => {
 		const capacity = createOpticalCapacity();
