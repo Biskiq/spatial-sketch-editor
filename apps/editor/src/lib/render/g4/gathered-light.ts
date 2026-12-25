@@ -11,6 +11,7 @@
  */
 import {
 	eachGathered,
+	gatherCellNormal,
 	GATHER_BATCHES,
 	isSampledWhereSeen,
 	LIT_PHOTONS,
@@ -169,14 +170,13 @@ export function* createGatheredLightSteps(input: {
 		work.triangles += block.work.triangles;
 		work.unresolved += block.work.unresolved;
 		if (!input.onSample) return;
-		const { frames } = setup.cells;
 		eachGathered(block, (cell, payload, incomingDirection) =>
 			input.onSample!({
 				leafId: cellIds[cell]!,
 				sourceId: source.sourceId,
 				payload,
 				incomingDirection,
-				shadingNormal: [frames[cell * 5]!, frames[cell * 5 + 1]!, frames[cell * 5 + 2]!],
+				shadingNormal: gatherCellNormal(setup.cells, cell),
 			}),
 		);
 	}

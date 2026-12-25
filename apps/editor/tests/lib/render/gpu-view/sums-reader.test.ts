@@ -21,6 +21,22 @@ function sumsOf(n: number, samples: number) {
 }
 
 describe('sums of the GPU view', () => {
+	it('says when caustic light came as one wavelength', () => {
+		const labels = (banded: number, undecided: number) => {
+			const { sums, row } = sumsOf(2, 2);
+			row(1, 1, [0, 0, 0, undecided]);
+			row(1, 4, [0, 1, 0, banded]);
+			return sumsReader(entries, true)(Uint32Array.of(7, 8), sums, 2, new Set()).block.caustic!
+				.labels;
+		};
+		expect(labels(1, 0)).toEqual(
+			expect.arrayContaining(['dispersive-eye-suffix-banded', 'single-dual-projection']),
+		);
+		expect(labels(0, 0)).not.toContain('dispersive-eye-suffix-banded');
+		// The CPU answers for this pixel, and says so itself.
+		expect(labels(1, 1)).not.toContain('dispersive-eye-suffix-banded');
+	});
+
 	it('gives light, guides and bounces of a pixel as the CPU would', () => {
 		const { sums, row } = sumsOf(1, 2);
 		row(0, 0, [1, 2, 3, 2]);

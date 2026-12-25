@@ -6,7 +6,10 @@
  * sees more surfaces than there is room for keeps the light and only forgets how it bounced.
  */
 export const SUMS = {
-	/** Rows of four: light + samples; two kinds of caustic light + undecided, + forgotten; guides. */
+	/**
+	 * Rows of four: light + samples; two kinds of caustic light + undecided, + forgotten; guides, the
+	 * second one + samples whose caustic light came as one wavelength.
+	 */
 	head: 5,
 	/** Surfaces of one pixel. */
 	surfaces: 4,
@@ -89,6 +92,7 @@ fn addGuide(at: u32) {
 				sums[rows + 4u] += vec4f(e.c - e.cBefore, 0.);
 			}
 		}
+		if (p.band != 0. && any(e.q + e.c != vec3f(0.))) { sums[at + 4u].w += 1.; }
 		sums[at + 1u] += vec4f(e.q, 0.);
 		sums[at + 2u] += vec4f(e.c, 0.);
 	}

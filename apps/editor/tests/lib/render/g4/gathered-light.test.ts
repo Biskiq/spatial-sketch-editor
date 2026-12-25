@@ -116,6 +116,8 @@ describe('gathered light', () => {
 		expect(alone.fields.map((field) => field?.samplesPerCell)).toEqual([16, 16]);
 		for (const field of alone.fields) expect(Math.max(...field!.density)).toBeGreaterThan(0);
 		expect(new Set(alone.samples.map((s) => s.sourceId))).toEqual(new Set(['sun', 'sky']));
+		// Every cell lies on the floor and looks up.
+		expect(alone.samples.every((s) => String(s.shadingNormal) === '0,1,0')).toBe(true);
 
 		// Real workers' code, answering late and out of order; the second one leaves half-way.
 		let asked = 0;

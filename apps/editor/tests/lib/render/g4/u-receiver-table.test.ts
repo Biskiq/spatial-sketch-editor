@@ -226,6 +226,37 @@ describe('WS8 compact U table', () => {
 					}
 			});
 
+	it('withholds everything when gathered light comes from behind its cell', () => {
+		const { input, normal, roots } = scene(PLAIN, 'front');
+		const { payload, leafId } = roots.flatMap((root) => root.deposits)[0]!;
+		const gather = (away: number) => {
+			const collector = createProductionUCollector(input);
+			const incomingDirection: [number, number, number] = [0, 0, 0];
+			for (let c = 0; c < 3; c++) incomingDirection[c] = away * normal[c]!;
+			collector.collectGathered({
+				sourceId: 'key',
+				leafId,
+				payload,
+				incomingDirection,
+				shadingNormal: [normal[0]!, normal[1]!, normal[2]!],
+			});
+			const steps = collector.buildSteps({
+				totalRootsBySource: ROOTS,
+				gatheredSamples: { key: 8 },
+				last: true,
+				charge: () => true,
+			});
+			let step = steps.next();
+			while (!step.done) step = steps.next();
+			return step.value;
+		};
+		expect(gather(1)).toMatchObject({ withheldReason: null });
+		expect(gather(-1)).toMatchObject({
+			store: null,
+			withheldReason: 'u-store-gathered-from-behind',
+		});
+	});
+
 	it('gives a metal without diffuse light no leaf at all', () => {
 		const { input } = scene(metal(PLAIN, 1), 'front');
 		expect(createProductionUCollector(input).active).toBe(false);

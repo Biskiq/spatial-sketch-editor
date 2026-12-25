@@ -9,6 +9,12 @@ import { SUM_ROWS, SUMS } from './wgsl/sums';
 export const GPU_VIEW_LABEL = 'gpu-view';
 /** What the CPU says of every sample it composes this way. */
 const CAUSTIC_LABELS = ['linear-spectral-first', 'display-projection-e2', GPU_VIEW_LABEL];
+/** And of light that reached the eye as one wavelength, read from the bands its receiver kept. */
+const BANDED_LABELS = [
+	'spectral-wavelength-sampled',
+	'dispersive-eye-suffix-banded',
+	'single-dual-projection',
+];
 
 export function sumsReader(entries: readonly PackedEntry[], caustic: boolean) {
 	/** Surface names as `transport/vertex.ts` and `g4/eye-transport.ts` give them. */
@@ -42,6 +48,7 @@ export function sumsReader(entries: readonly PackedEntry[], caustic: boolean) {
 		const sum = new Float64Array(count * 3);
 		const guides = new Float32Array(count * 6);
 		const causticSum = new Float64Array(caustic ? count * 9 : 0);
+		const banded = settled.some((i) => sums[i * SUM_ROWS * 4 + 19]! > 0);
 		settled.forEach((i, to) => {
 			const at = i * SUM_ROWS * 4;
 			for (let c = 0; c < 3; c++) {
@@ -116,7 +123,7 @@ export function sumsReader(entries: readonly PackedEntry[], caustic: boolean) {
 							causticNames,
 							() => 0,
 						),
-						labels: CAUSTIC_LABELS,
+						labels: banded ? [...CAUSTIC_LABELS, ...BANDED_LABELS] : CAUSTIC_LABELS,
 						maxAdditiveError: 0,
 					}
 				: null,

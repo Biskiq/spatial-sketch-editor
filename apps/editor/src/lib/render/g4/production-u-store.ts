@@ -447,7 +447,10 @@ export function* createProductionUCollectorSteps(
 	const collectGathered = (deposit: GatheredDeposit): void => {
 		if (closed) throw new Error('The U collector is closed after its last build.');
 		if (!active || withheld) return;
-		add(gathered, deposit, deposit.shadingNormal);
+		// It was gathered over the front of this very cell, so from behind it cannot be this cell's.
+		const [d, n] = [deposit.incomingDirection, deposit.shadingNormal];
+		if (d[0] * n[0] + d[1] * n[1] + d[2] * n[2] < -1e-6) withheld = 'u-store-gathered-from-behind';
+		else add(gathered, deposit, deposit.shadingNormal);
 		if (withheld) dropRows();
 	};
 

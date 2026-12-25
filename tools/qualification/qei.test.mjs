@@ -137,8 +137,11 @@ test('the full-scene publication gates read what was done, not what it is called
 		receiverFamilies: [
 			{ qualified: true, transport: 'lambert-q-rho' },
 			{ qualified: false, transport: 'no-diffuse', metalness: 1 },
+			{ qualified: false, transport: 'no-diffuse', metalness: 0, materialId: 'glass' },
 		],
-		casterAdmission: [{ kind: 'dielectric', admitted: true }],
+		casterAdmission: [
+			{ kind: 'dielectric', admitted: true, materials: ['["glass",2,false]:[[1,1,1],0.6]'] },
+		],
 		memory: {
 			uStoreWithheldReason: null,
 			uStoreWithheldLeaves: 0,
@@ -247,6 +250,10 @@ test('the full-scene publication gates read what was done, not what it is called
 		// Black cloth and a surface whose colour was lost are no pure metals.
 		(r) => (r.receiverFamilies[1].metalness = 0),
 		(r) => delete r.receiverFamilies[1].metalness,
+		// Nor is a surface glass that no light was sent through, or a sheet, which has a matte share.
+		(r) => (r.receiverFamilies[2].materialId = 'cloth'),
+		(r) => (r.receiverFamilies[2].transport = 'not-wired'),
+		(r) => (r.casterAdmission[0].materials = ['["glass",2,false]:rough-sheet:0.04']),
 	])
 		assert.deepEqual(failed(change), refusal, String(change));
 

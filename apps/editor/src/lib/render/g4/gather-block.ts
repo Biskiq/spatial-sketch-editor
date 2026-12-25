@@ -112,14 +112,20 @@ function createFloats() {
 	};
 }
 
-function cellAt({ starts, corners, areas, frames }: GatherCells, i: number): GatherCell {
+/** The normal of cell `i`. */
+export function gatherCellNormal({ frames }: GatherCells, i: number): Vec3 {
+	const at = i * FRAME;
+	return [frames[at]!, frames[at + 1]!, frames[at + 2]!];
+}
+
+function cellAt(cells: GatherCells, i: number): GatherCell {
+	const { starts, corners, areas } = cells;
 	const [from, to] = [starts[i]!, starts[i + 1]!];
 	const points: Vec3[] = [];
 	for (let k = 3 * from; k < 3 * to; k++)
 		points.push([corners[k * 3]!, corners[k * 3 + 1]!, corners[k * 3 + 2]!]);
-	const at = i * FRAME;
 	return {
-		normal: [frames[at]!, frames[at + 1]!, frames[at + 2]!],
+		normal: gatherCellNormal(cells, i),
 		corners: points,
 		cumulativeArea: areas.subarray(from, to),
 	};

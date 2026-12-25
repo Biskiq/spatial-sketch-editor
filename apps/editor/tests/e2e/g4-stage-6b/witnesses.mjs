@@ -361,8 +361,21 @@ function brokenRootRanges(ranges, sources) {
 /** The luminance of a flux, as the variability report of a source gives it. */
 const lumaOf = ([r = 0, g = 0, b = 0] = []) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-/** Only a pure metal has no diffuse light to keep; every other surface has to be qualified. */
+/** A pure metal has no diffuse light to keep. */
 const isPureMetal = ({ transport, metalness }) => transport === 'no-diffuse' && metalness === 1;
+
+/** Nor has a body of glass, when the same report admits it as one that light passes through. */
+const isGlassBody = ({ transport, materialId }, casters) =>
+	transport === 'no-diffuse' &&
+	typeof materialId === 'string' &&
+	casters.some(
+		({ kind, admitted, materials }) =>
+			kind === 'dielectric' &&
+			admitted === true &&
+			(materials ?? []).some(
+				(name) => name.startsWith(`["${materialId}",`) && !name.includes(']:rough-sheet:'),
+			),
+	);
 
 const isAmount = (value) => Number.isFinite(value) && value > 0;
 
@@ -476,7 +489,12 @@ const fullSceneG4Publication = {
 				transported: Array.isArray(report().untransported) && report().untransported.length === 0,
 				receivers:
 					families.some((family) => family.qualified === true) &&
-					families.every((family) => family.qualified === true || isPureMetal(family)),
+					families.every(
+						(family) =>
+							family.qualified === true ||
+							isPureMetal(family) ||
+							isGlassBody(family, admission()),
+					),
 				explicitU: memory()?.uStoreWithheldReason === null && memory().uStoreWithheldLeaves === 0,
 				// Sparse support is allowed, but every source has to be judged on every caster.
 				casters: judged.size > 0 && judged.size === sources().length * admission().length,
