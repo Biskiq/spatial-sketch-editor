@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { FrontSide, Mesh, MeshStandardMaterial, PlaneGeometry, type Material } from 'three';
 import { admitForwardSources } from '$lib/render/g4/forward-source-admission';
 import { createGatheredLightSteps, type GatherHelper } from '$lib/render/g4/gathered-light';
-import type { GatherBlock, GatherRequest } from '$lib/render/g4/gather-block';
+import {
+	eachGathered,
+	openGatherBlocks,
+	type GatherBlock,
+	type GatherRequest,
+	type GatherSamples,
+} from '$lib/render/g4/gather-block';
 import type { GatheredDeposit } from '$lib/render/g4/production-u-store';
 import type { ReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
@@ -154,5 +160,28 @@ describe('gathered light', () => {
 		task.end();
 		pool.release();
 		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('is the same from samples that were taken elsewhere', async () => {
+		const input = await room();
+		const setup = drainSteps(createGatheredLightSteps(input)).setup;
+		const blocks = openGatherBlocks(input.ctx.scene, input.sheets, setup);
+		const source = setup.sources.findIndex(({ kind }) => kind === 'sky');
+		const [from, to] = [100, 300];
+		const request = { source, from, to, samples: 4, batches: 1, batch: null, visit: 0 };
+		const own = drainSteps(blocks.steps(request));
+		const taken: { cell: number; sample: Parameters<Parameters<typeof eachGathered>[1]> }[] = [];
+		eachGathered(own, (...sample) => taken.push({ cell: sample[0], sample }));
+		expect(taken.length).toBeGreaterThan(50);
+		const starts = Uint32Array.from({ length: to - from + 1 }, (_, i) =>
+			taken.filter(({ cell }) => cell < from + i).length,
+		);
+		const samples: GatherSamples = {
+			work: own.work,
+			starts,
+			payload: (k) => taken[k]!.sample[1],
+			direction: (k) => taken[k]!.sample[2],
+		};
+		expect(drainSteps(blocks.fromSamples(request, samples))).toEqual(own);
 	});
 });

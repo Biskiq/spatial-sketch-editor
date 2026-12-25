@@ -318,18 +318,25 @@ function createMaterialResolver(
 			const procedural = material.maskNode != null && !isSliceClipMask(material.maskNode);
 			const unsupportedMaterial =
 				pane === null && solid === null && (procedural || uncertainCoverage(material));
+			// Only a cut-out asks its images what a ray meets.
+			const cutout = material.alphaTest > 0 || Boolean(material.alphaTestNode);
 			const key = JSON.stringify([
-				material.uuid,
+				// Another reflection of the room draws the same surface with another material.
+				drawableIdOf(material),
 				material.side,
 				unsupportedMaterial,
-				material.alphaTest,
-				material.opacity,
-				material.vertexColors,
-				material.colorNode?.uuid,
-				material.opacityNode?.uuid,
-				material.alphaTestNode?.uuid,
-				textureIdentity(material.map),
-				textureIdentity(material.alphaMap),
+				...(cutout
+					? [
+							material.alphaTest,
+							material.opacity,
+							material.vertexColors,
+							material.colorNode?.uuid,
+							material.opacityNode?.uuid,
+							material.alphaTestNode?.uuid,
+							textureIdentity(material.map),
+							textureIdentity(material.alphaMap),
+						]
+					: []),
 				pane,
 				solid?.key ?? null,
 				// The shared admission decision is part of the material identity: a

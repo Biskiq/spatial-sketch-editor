@@ -755,4 +755,52 @@ describe('I1 per-Canvas optical coordinator', () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it('lets a unit join the thread of one that is no more urgent, and nothing else', async () => {
+		const coordinator = createOpticalCoordinator();
+		const started: string[] = [];
+		const unit = (name: string, purpose: OpticalRequestDescriptor['purpose'], options: { thread?: string; beside?: boolean; coalesceKey?: string }) => {
+			const gate = deferred<void>();
+			void coordinator.submit(coordinator.open(request({ purpose })), {
+				kind: 'worker',
+				...options,
+				run: async () => {
+					started.push(name);
+					await gate.promise;
+				},
+			});
+			return gate;
+		};
+		const solve = unit('solve', 'first-valid', { thread: 'scene' });
+		const elsewhere = unit('elsewhere', 'refined', { thread: 'other', beside: true });
+		const next = unit('next', 'refined', { thread: 'scene' });
+		const later = unit('later', 'refinement', { thread: 'scene', beside: true });
+		expect(started).toEqual(['solve']);
+		const display = unit('display', 'refined', { thread: 'scene', beside: true });
+		expect(started).toEqual(['solve', 'display']);
+		expect(coordinator.stats()).toMatchObject({ activeWorkers: 1, peakActiveWorkers: 1 });
+		// The thread is taken until both have ended.
+		solve.resolve();
+		await flush();
+		expect(started).toEqual(['solve', 'display']);
+		display.resolve();
+		await flush();
+		expect(started).toEqual(['solve', 'display', 'elsewhere']);
+		for (const gate of [elsewhere, next, later]) gate.resolve();
+		await flush();
+		await flush();
+		expect(started).toHaveLength(5);
+
+		// A display that has the thread to itself may be joined too, by one unit at a time.
+		started.length = 0;
+		const alone = unit('alone', 'refined', { thread: 'scene', beside: true, coalesceKey: 'one' });
+		const newer = unit('newer', 'refined', { thread: 'scene', beside: true, coalesceKey: 'one' });
+		const picture = unit('picture', 'first-valid', { thread: 'scene', beside: true });
+		const third = unit('third', 'first-valid', { thread: 'scene', beside: true });
+		expect(started).toEqual(['alone', 'picture']);
+		for (const gate of [alone, picture, third, newer]) gate.resolve();
+		for (let n = 0; n < 4; n++) await flush();
+		expect([...started].sort()).toEqual(['alone', 'newer', 'picture', 'third']);
+		coordinator.dispose();
+	});
 });

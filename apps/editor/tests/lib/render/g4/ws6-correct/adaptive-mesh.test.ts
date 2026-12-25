@@ -471,6 +471,21 @@ describe('WS6 adaptive transport mesh selection', () => {
 			},
 		]);
 		expect(progressFlags?.unsupportedUncertainty).toBeUndefined();
+		// Production casters outrank what a pilot could not see.
+		const seen = (sparse: boolean) =>
+			ws6PublishedReplyFlags({
+				labels: ['ws6-sparse-pilot-view'],
+				terminal: {
+					contract: 'g4-ws6-terminal-report/v1',
+					groups: [],
+					casters: [{ sourceId: 'sun', casterId: 'pane', sparse, reasons: [] }],
+				},
+				allocation: {
+					sources: [{ sourceId: 'sun', sparse: true, unresolvedFlags: ['sparse-caster-support'] }],
+				} as never,
+			})?.missingSampledStrata;
+		expect(seen(false)).toBeUndefined();
+		expect(seen(true)).toBe(true);
 		// A sealed report without frozen targets cannot claim settled accuracy.
 		expect(ws6PublishedReplyFlags({ labels: [], allocation: null })).toEqual({
 			unsupportedUncertainty: true,

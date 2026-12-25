@@ -30,6 +30,7 @@
  * The result is plain data for the main-thread publication binding. Nothing
  * here owns a second solver, scheduler or worker.
  */
+import type { AimsBySource, DesignStore } from './kept-design';
 import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { Ws6TerminalReport } from './ws6-terminal-checks';
 import { runDirectCausticProduction } from './ws6-caustic-continuation';
@@ -47,7 +48,7 @@ import type { CausticWorldLabReadback } from './caustic-readback';
 import type { ReceiverGeometryCacheStats } from './receiver-geometry-cache';
 
 import type { CausticRoute } from './lifecycle-dependencies';
-import type { SolveHelp } from './solve-help';
+import type { PathRecorder, SolveHelp } from './solve-help';
 import { DEFAULT_RELIGHT_TOP_K, type CausticRelightableStore } from './relightable-store';
 import type { CausticModeSelection } from './caustic-modes';
 import type { ForwardSkyField, ForwardSourceCandidate } from './forward-source-admission';
@@ -91,11 +92,14 @@ import {
 	type LaunchGuide,
 } from './launch-guide';
 import {
+	widerWs6OperatorSteps,
 	ws6NeumannOperatorFromMeshSteps,
 	resolveWs6MinimumCumulativeRoots,
 	type Ws6LaneReconstructionResult,
 	type Ws6NeumannOperator,
 } from './ws6-reconstruction';
+import type { KeptLanes } from './kept-lanes';
+import type { KeptOverlaps } from './kept-overlaps';
 import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
 
 export const CAUSTIC_PRODUCER_VERSION = 'g4-caustic-producer/1' as const;
@@ -112,9 +116,9 @@ export type CausticBudget = {
 	readonly maxLeaves: number;
 	/** Cells the mesh is coarsened to keep under while there are larger ones; `maxLeaves` when absent. */
 	readonly coarsenAbove?: number;
-	/** WS9 · coarsen area by area above `maxLeaves` instead of the whole World. Off until C3. */
+	/** WS9 · coarsen area by area above `maxLeaves` instead of the whole World. */
 	readonly cellsByArea?: boolean;
-	/** WS9 · fixed numbers of paths for each source and glass object. Off until C3. */
+	/** WS9 · fixed numbers of paths for each source and glass object. */
 	readonly pathBudgets?: boolean;
 	/** G4's worker CPU residency ceiling (ADR §7: 128 MiB). */
 	readonly cpuBytes: number;
@@ -124,6 +128,8 @@ export type CausticBudget = {
 };
 
 export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
+	cellsByArea: true,
+	pathBudgets: true,
 	replicates: 8,
 	rootsPerReplicate: 16_384,
 	sliceRoots: 256,
@@ -527,8 +533,18 @@ export type CausticProducerObservers = {
 	readonly capacity?: OpticalCapacity;
 	/** WS4b worker-owned relightable retention store integrated with `capacity`. */
 	readonly relightable?: CausticRelightableStore;
+	/** The design of the last solve, for one that it still fits. */
+	readonly designs?: DesignStore;
+	/** The aims of the last solve, for a planner that keeps no designs itself. */
+	readonly aims?: AimsBySource | null;
+	/** Reconstructed light of the last solve, for surfaces that an edit leaves as they were. */
+	readonly lanes?: KeptLanes;
+	/** Which cells lie under which patches. */
+	readonly overlaps?: KeptOverlaps;
 	/** Workers that gather light on receivers and trace photons beside this one. */
 	readonly helpers?: SolveHelp;
+	/** Traces the pilots of a plan with budgeted paths, where it can. */
+	readonly paths?: PathRecorder;
 };
 
 /**
@@ -766,6 +782,7 @@ export function scanCausticCasters(
  */
 export const SKY_FIELD_COLUMNS = 96;
 export const SKY_FIELD_ROWS = 48;
+type SkyGrid = Extract<ForwardSkyField, { kind: 'lat-long-grid' }>;
 /** Samples a cell's mean takes along each axis: most across elevation, where the sky changes fast. */
 const SKY_CELL_COLUMNS = 2;
 const SKY_CELL_ROWS = 8;
@@ -776,7 +793,7 @@ const SKY_CELL_ROWS = 8;
  * acos(d.y) from +Y, phi = atan2(d.z, d.x). Returns null if any sample is non-finite or negative,
  * so an unencodable sky is never fabricated.
  */
-export function forwardSkyFieldFromInput(sky: SkyInput): ForwardSkyField | null {
+export function forwardSkyFieldFromInput(sky: SkyInput): SkyGrid | null {
 	const field = rehydrateSkyRadianceMap(sky.field);
 	const rgb = new Array<number>(SKY_FIELD_COLUMNS * SKY_FIELD_ROWS * 3);
 	const dPhi = (2 * Math.PI) / (SKY_FIELD_COLUMNS * SKY_CELL_COLUMNS);
@@ -806,6 +823,24 @@ export function forwardSkyFieldFromInput(sky: SkyInput): ForwardSkyField | null 
 		}
 	}
 	return { kind: 'lat-long-grid', columns: SKY_FIELD_COLUMNS, rows: SKY_FIELD_ROWS, rgb };
+}
+
+/**
+ * The sky and the ground it lights, as two sources. An edit of the sky's brightness leaves the ground
+ * as it is, so each keeps light that one factor can change. The horizon is a line between two rows.
+ */
+function skyHalves(field: SkyGrid): ForwardSourceCandidate[] {
+	const horizon = (field.rows / 2) * field.columns * 3;
+	if (field.rgb.slice(horizon).every((value) => value === 0))
+		return [{ kind: 'sky', sourceId: 'sky', field }];
+	const half = (lower: boolean) => ({
+		...field,
+		rgb: field.rgb.map((value, i) => (i >= horizon === lower ? value : 0)),
+	});
+	return [
+		{ kind: 'sky', sourceId: 'sky', field: half(false) },
+		{ kind: 'sky', sourceId: 'sky-ground', field: half(true) },
+	];
 }
 
 /** Forward candidates for every D1 source family, now including the sky field. */
@@ -844,7 +879,7 @@ export function causticSourceCandidates(sources: DiffuseSources): {
 	}
 	if (sources.sky) {
 		const field = forwardSkyFieldFromInput(sources.sky);
-		if (field) candidates.push({ kind: 'sky', sourceId: 'sky', field });
+		if (field) candidates.push(...skyHalves(field));
 		else untransported.push('sky');
 	}
 	return { candidates, untransported };
@@ -1093,6 +1128,9 @@ export type ProducerGuideRecipe = {
 	readonly pathBudget: PathBudget | undefined;
 };
 
+/** Metres, per metre from the origin, below which a caster has no thickness. */
+const FLAT_M = 1e-9;
+
 /**
  * One box per admitted caster occurrence (dielectric by path, specular by drawable), in the order
  * of the paths. Refused casters have none. Flat casters keep one positive-area face pair.
@@ -1124,7 +1162,12 @@ export function producerCasterBoxes(
 		const max: [number, number, number] = [bounds.max.x, bounds.max.y, bounds.max.z];
 		if (![...min, ...max].every(Number.isFinite)) continue;
 		let positiveAxes = 0;
-		for (let axis = 0; axis < 3; axis++) if (max[axis]! - min[axis]! > 0) positiveAxes += 1;
+		for (let axis = 0; axis < 3; axis++) {
+			// Turning a flat mirror leaves it a thickness of rounding. No path can aim at such an edge.
+			const rounding = FLAT_M * Math.max(1, Math.abs(min[axis]!), Math.abs(max[axis]!));
+			if (max[axis]! - min[axis]! <= rounding) max[axis] = min[axis]!;
+			else positiveAxes += 1;
+		}
 		if (positiveAxes < 2) continue;
 		boxes.push({ targetId: `${caster}:${path}`, occurrencePath: path, min, max });
 	}
@@ -1176,6 +1219,8 @@ export type Ws6FieldInput = {
 	/** What that light crossed on its way. */
 	readonly gatheredAir?: DaylightAir;
 	readonly helpers?: () => readonly LaneHelper[];
+	/** Light of surfaces that an edit left as they were. */
+	readonly kept?: KeptLanes | undefined;
 };
 
 export type Ws6FieldResult =
@@ -1233,12 +1278,7 @@ export function* ws6FieldOperatorSteps(
 	if (!base.ok) return base;
 	let broad: Ws6NeumannOperator | null = null;
 	if (sourceIds.some((sourceId) => input.broadSources?.has(sourceId))) {
-		const created = yield* ws6NeumannOperatorFromMeshSteps({
-			...shared,
-			radiusScale: WS6_BROAD_RADIUS_SCALE,
-		});
-		if (!created.ok) return created;
-		broad = created.operator;
+		broad = yield* widerWs6OperatorSteps(base.operator, WS6_BROAD_RADIUS_SCALE);
 	}
 	return { ok: true, operators: { base: base.operator, broad, minimumCumulativeRoots } };
 }
@@ -1369,6 +1409,11 @@ export function* ws6ReconstructedFieldSteps(
 			};
 		},
 		helpers: input.helpers,
+		keep: input.kept && {
+			kept: input.kept,
+			group: 'field',
+			slotOf: (k) => `field:${lanes[k]!.sourceId}:${lanes[k]!.shown}:${lanes[k]!.channel}`,
+		},
 		finish(k, lane) {
 			const { into, channel } = lanes[k]!;
 			solved[k] = lane;

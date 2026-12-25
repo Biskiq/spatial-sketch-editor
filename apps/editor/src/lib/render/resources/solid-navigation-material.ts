@@ -727,7 +727,7 @@ export function createSolidNavigationMaterial(
 		applyExactSurface(material, exact);
 	}
 	material.userData.biskiqOpticalSolid = medium;
-	material.userData.biskiqCaptureQuiet = { kind: 'hide' };
+	material.userData.biskiqCaptureQuiet = { kind: 'hide', authored: original };
 	const labels = [...table.labels, 'solid-navigation-raster', 'solid-navigation-transparent-pass'];
 	if (table.stats.refusedNodes > 0 || table.stats.refusedIntervals > 0)
 		labels.push('solid-navigation-cell-fallback');

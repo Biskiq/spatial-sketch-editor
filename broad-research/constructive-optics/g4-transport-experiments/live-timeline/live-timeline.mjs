@@ -3,7 +3,7 @@
 //   traced     the first traced picture, of whatever light there is
 //   lit        the first traced picture of the finished light
 //   settled    the last pass of that picture
-// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), replace (another source).
+// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench or a column, half a metre), moveglass (the glass orb), movedim (as move, beside a lamp at half), undo (as it was), replace (another source).
 //
 //   ED=<checkout>/apps/editor OUT=<folder> STEPS=cold,preview,stage node live-timeline.mjs <tag>
 //
@@ -15,12 +15,14 @@
 // TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json.
 // HEAP=1 reads the JavaScript memory of the page and every worker each second. They share one space of 4 GB.
 // ALLOC=1 samples what each worker keeps past young collections, also when it is dropped later: <worker>-<n>.heapprofile.
+// LIVE=<megabytes> samples what each worker still holds, and writes it each time that its memory grows by so much: <worker>-<seconds>.live.json.
+// BUDGET='{"rootsPerReplicate":32768}' gives the solve other limits than the usual.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE } = process.env;
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
 const dir = `${OUT}/${tag}`;
@@ -75,6 +77,8 @@ try {
 			workers.set(sessionId, { name: targetInfo.url.split('/').pop().split('?')[0], from: at() });
 			if (ALLOC && /scene\.worker|tile\.worker/.test(targetInfo.url))
 				void send('HeapProfiler.startSampling', { samplingInterval: 2 ** 18, includeObjectsCollectedByMajorGC: true }, sessionId);
+			if (LIVE && /scene\.worker|tile\.worker/.test(targetInfo.url))
+				void send('HeapProfiler.startSampling', { samplingInterval: 2 ** 17 }, sessionId);
 			if (PROFILE && /scene\.worker|tile\.worker/.test(targetInfo.url)) {
 				void send('Profiler.enable', {}, sessionId);
 				void send('Profiler.setSamplingInterval', { interval: 4000 }, sessionId);
@@ -137,6 +141,7 @@ try {
 			return {
 				groups: r.terminal?.groups,
 				casters: r.terminal?.casters?.filter((caster) => caster.sparse),
+				dark: r.terminal?.casters?.filter((caster) => caster.darkBelow),
 				casterCount: r.terminal?.casters?.length,
 				sources: r.allocation?.sources?.map((source) => ({
 					...source,
@@ -158,6 +163,7 @@ try {
 			},
 			[name, REFERENCE ? 1e-5 : 0],
 		);
+	if (process.env.BUDGET) await page.evaluate((budget) => (window.__biskiqCausticBudget = budget), JSON.parse(process.env.BUDGET));
 	if (TRACER) await page.evaluate((tracer) => (window.__biskiqG3Tracer = tracer), TRACER);
 	if (REFERENCE) await page.evaluate(() => (window.__biskiqG3Passes = [16, 64, 256]));
 	const heap = async (label) => {
@@ -179,6 +185,14 @@ try {
 			const time = at();
 			const rows = await Promise.all([one('page', root), ...[...workers].map(([id, w]) => one(w.name, id))]);
 			record.heap.push([time, ...rows]);
+			for (const [i, [id, w]] of [...workers].entries()) {
+				const used = rows[i + 1]?.[1] ?? 0;
+				if (!LIVE || used < (w.written ?? 0) + +LIVE) continue;
+				w.written = used;
+				void send('HeapProfiler.getSamplingProfile', {}, id).then((held) => {
+					if (held?.profile) writeFileSync(`${dir}/${w.name.split('.')[0]}-${id.slice(0, 4)}-${Math.round(time)}s-${used}MB.live.json`, JSON.stringify(held.profile));
+				});
+			}
 		}, 1000).unref();
 	}
 	if (FRAMES)
@@ -199,6 +213,12 @@ try {
 			requestAnimationFrame(tick);
 		});
 	const start = { gallery: null };
+	const inHall = JSON.parse(process.env.LOAD ?? '{}').variant === 'hall';
+	const moves = {
+		move: { id: inHall ? 'hall-column-0' : 'gallery-bench-centre', by: [0.5, 0, 0] },
+		moveglass: { id: inHall ? 'hall-orb' : 'exhibit-glass-orb', by: [0.1, 0, 0] },
+	};
+	moves.movedim = moves.move;
 	async function step(name) {
 		const which = name.startsWith('preview') ? 'preview' : 'stage';
 		const before = await read(which);
@@ -227,6 +247,11 @@ try {
 			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-7', skyGain: 1.5, preview: false, edit: true }));
 		else if (name === 'hour')
 			await page.evaluate((hour) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-5', localHour: hour, preview: false, edit: true }), Number(process.env.HOUR ?? 11));
+		else if (['move', 'moveglass', 'movedim', 'undo'].includes(name))
+			await page.evaluate(
+				([name, moved]) => window.g4Exhibition.load({ ...window.world, revisionId: `g4-stage-6b-${name}`, preview: false, edit: true, ...(moved ? { moved } : {}), ...(name === 'movedim' ? { lampGain: 0.5 } : {}) }),
+				[name, moves[name]],
+			);
 		else if (name === 'replace')
 			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-6', skyGain: 1.5, preview: false }));
 		else throw new Error(`Unknown step ${name}.`);
@@ -234,6 +259,8 @@ try {
 		// A picture of earlier light stays on the screen when an update ends, so a new one must come.
 		let early = before?.published ?? 0;
 		if (name === 'cold' || name === 'preview' || name === 'stage') early = 0;
+		// After an edit, neither a new picture nor a status counts until there is new light.
+		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'movedim', 'undo', 'replace'].includes(name);
 		let seen = '';
 		/** When it last had something to wait for. */
 		let idle = at();
@@ -251,10 +278,11 @@ try {
 					const time = at();
 					await page.screenshot({ path: `${dir}/${file}`, clip: { x: which === 'stage' ? 0 : 960, y: 0, width: 960, height: 600 } });
 					record.pictures.push({ file, at: time, step: name, gen: s.gen, shown: s.shown, spp: s.shown ? s.spp : 0 });
-					if (clocks.first === undefined && s.status === 'published' && s.gen) clocks.first = +(time - from).toFixed(2);
+					const newLight = !edit || s.gen !== before?.gen;
+					if (clocks.first === undefined && newLight && s.status === 'published' && s.gen) clocks.first = +(time - from).toFixed(2);
 					if (clocks.traced === undefined && s.shown) clocks.traced = +(time - from).toFixed(2);
 					if (s.running) early = s.published;
-					const done = s.status === 'published' && !s.running && s.shown && s.published > early;
+					const done = newLight && s.status === 'published' && !s.running && s.shown && s.published > early;
 					if (clocks.lit === undefined && done) {
 						clocks.lit = +(time - from).toFixed(2);
 						await heap(`${name}:lit`);

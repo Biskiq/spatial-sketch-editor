@@ -20,12 +20,14 @@ import {
 	type ForwardTransportContext,
 	type ProducerBindingCheck,
 } from './forward-transport';
-import type { BoundIncidentDeposit } from './incident-history';
 import type { RawMeasureStore } from './measure-store';
 import type { OrderedRootRange, PreparedOrderedBlock, PrepareOrderedResult } from './measure-types';
 import { hashString128 } from './measure-stage';
 import type { KeptDeposit } from './production-u-store';
+import { recordedRootsSteps, type RecordedRoots, type TakenRoot } from './photon-block';
+import type { PhotonRecords } from './photon-records';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
+import { chooseHelpers, createWaker } from '../optics/shared-blocks';
 import { SPECTRAL_BUNDLE_LANES } from './wavelength-lanes';
 import { ws6RootScore } from './ws6-pilots';
 
@@ -60,15 +62,56 @@ export type ForwardBlock = {
 	/** Names the first root that ended unresolved. */
 	readonly note: string;
 	readonly deposits: KeptDeposits;
+	/** What it can be repaired by; absent when the roots were not written down. */
+	readonly roots?: RecordedRoots;
 	/** Of each root that met a caster: which one first, and how much light it brought. */
 	readonly casters: {
 		readonly paths: readonly string[];
 		readonly path: Uint16Array;
+		/** Its place in the block. */
+		readonly root: Uint16Array;
 		readonly score: Float64Array;
 	};
 };
 
-function packDeposits(deposits: readonly BoundIncidentDeposit[]): KeptDeposits {
+type PackedDeposits = Exclude<KeptDeposits, readonly KeptDeposit[]>;
+
+/** The deposits of `roots`, with those of an earlier block where a root only counts them. */
+function repairedDeposits(
+	roots: readonly TakenRoot[],
+	earlier: PackedDeposits,
+	{ depositEnds }: RecordedRoots,
+): KeptDeposits {
+	const fresh = packDeposits(
+		roots.flatMap(({ deposits }) => (typeof deposits === 'number' ? [] : deposits)),
+	);
+	if (!('place' in fresh)) throw new Error('repair-needs-packed-deposits');
+	const names = new Map<string, number>();
+	const count = roots.reduce(
+		(sum, { deposits }) => sum + (typeof deposits === 'number' ? deposits : deposits.length),
+		0,
+	);
+	const place = new Uint32Array(count);
+	const light = new Float64Array(count * LIGHT);
+	let to = 0;
+	let next = 0;
+	for (const [i, { deposits }] of roots.entries()) {
+		const again = typeof deposits === 'number';
+		const from = again ? earlier : fresh;
+		const length = again ? deposits : deposits.length;
+		const first = again ? depositEnds[i]! - length : next;
+		if (!again) next += length;
+		light.set(from.light.subarray(first * LIGHT, (first + length) * LIGHT), to * LIGHT);
+		for (let k = first; k < first + length; k++) {
+			const name = from.names[from.place[k]!]!;
+			if (!names.has(name)) names.set(name, names.size);
+			place[to++] = names.get(name)!;
+		}
+	}
+	return { names: [...names.keys()], place, light };
+}
+
+function packDeposits(deposits: readonly KeptDeposit[]): KeptDeposits {
 	const names = new Map<string, number>();
 	const place = new Uint32Array(deposits.length);
 	const light = new Float64Array(deposits.length * LIGHT);
@@ -127,16 +170,17 @@ export function depositsOf({ deposits, range }: ForwardBlock): readonly KeptDepo
 }
 
 /** The arrays of a block, to move rather than copy. */
-export function blockBuffers({ prepared, deposits, casters }: ForwardBlock): ArrayBuffer[] {
-	const arrays: ArrayBufferView[] = [casters.path, casters.score];
+export function blockBuffers({ prepared, deposits, casters, roots }: ForwardBlock): ArrayBuffer[] {
+	const arrays: ArrayBufferView[] = [casters.path, casters.root, casters.score];
 	if (prepared.ok)
-		for (const { place, sums } of [prepared.value.leaves, prepared.value.domains])
-			arrays.push(place, sums);
+		for (const { place, sums, ends } of [prepared.value.leaves, prepared.value.domains])
+			arrays.push(place, sums, ends);
 	if ('place' in deposits) arrays.push(deposits.place, deposits.light);
+	if (roots) arrays.push(roots.words, roots.depositEnds, roots.sensorPower, roots.score);
 	return arrays.map((array) => array.buffer as ArrayBuffer);
 }
 
-function blockBytes(block: ForwardBlock): number {
+export function blockBytes(block: ForwardBlock): number {
 	const { prepared, deposits } = block;
 	const text = (names: readonly string[]) => names.reduce((sum, name) => sum + 32 + name.length, 0);
 	let bytes = 2048;
@@ -144,6 +188,19 @@ function blockBytes(block: ForwardBlock): number {
 	if (prepared.ok) bytes += text(prepared.value.leaves.names) + text(prepared.value.domains.names);
 	return bytes + ('place' in deposits ? text(deposits.names) : deposits.length * 600);
 }
+
+/** The parts of a block by which it can be repaired, if it has them. */
+export function repairable({ prepared, deposits, roots }: ForwardBlock) {
+	return prepared.ok && roots && 'place' in deposits
+		? { prepared: prepared.value, deposits, roots }
+		: null;
+}
+
+const takenRoot = (root: ForwardRootTraceResult): TakenRoot => ({
+	tally: root,
+	deposits: root.closedRoot?.deposits ?? [],
+	score: ws6RootScore(root),
+});
 
 /** Traces blocks of the plans that `transportOf` knows, for one store. */
 export function createForwardBlockTracer(input: {
@@ -179,6 +236,39 @@ export function createForwardBlockTracer(input: {
 		return id;
 	};
 
+	const blockOf = (
+		range: OrderedRootRange,
+		prepared: ForwardBlock['prepared'],
+		roots: readonly TakenRoot[],
+		note: string,
+		deposits: KeptDeposits = packDeposits(
+			roots.flatMap((root) => (typeof root.deposits === 'number' ? [] : root.deposits)),
+		),
+	): ForwardBlock => {
+		const paths: string[] = [];
+		const met = roots.flatMap(({ tally, score }, root) => {
+			const path = tally.firstCasterOccurrencePath;
+			if (path === undefined) return [];
+			let index = paths.indexOf(path);
+			if (index < 0) index = paths.push(path) - 1;
+			return [[index, root, score] as const];
+		});
+		return {
+			planId: planIdOf(range.sourceId),
+			range,
+			prepared,
+			...aggregateRoots(roots.map(({ tally }) => tally)),
+			note,
+			deposits,
+			casters: {
+				paths,
+				path: Uint16Array.from(met, ([index]) => index),
+				root: Uint16Array.from(met, ([, root]) => root),
+				score: Float64Array.from(met, ([, , score]) => score),
+			},
+		};
+	};
+
 	return {
 		transportOf: input.transportOf,
 		bindingOf,
@@ -207,25 +297,65 @@ export function createForwardBlockTracer(input: {
 				if (i < count)
 					roots.push(traceForwardRoot(transport, replicateId, firstOrdinal + i, binding));
 			}
-			const paths: string[] = [];
-			const met = roots.flatMap((root) => {
-				const path = root.firstCasterOccurrencePath;
-				if (path === undefined) return [];
-				let index = paths.indexOf(path);
-				if (index < 0) index = paths.push(path) - 1;
-				return [[index, ws6RootScore(root)] as const];
-			});
-			return {
-				planId: planIdOf(sourceId),
+			return blockOf(
 				range,
-				prepared: refusal ?? (opened as Extract<typeof opened, { ok: true }>).value.finish(),
-				...aggregateRoots(roots),
-				note: unresolvedNote(roots),
-				deposits: packDeposits(roots.flatMap((root) => root.closedRoot?.deposits ?? [])),
-				casters: {
-					paths,
-					path: Uint16Array.from(met, ([index]) => index),
-					score: Float64Array.from(met, ([, score]) => score),
+				refusal ?? (opened as Extract<typeof opened, { ok: true }>).value.finish(),
+				roots.map(takenRoot),
+				unresolvedNote(roots),
+			);
+		},
+		/**
+		 * The same block from what another tracer wrote down of its roots; of an earlier block, where
+		 * there is one, only what is stale has to be written down again.
+		 */
+		*recordedSteps(
+			range: OrderedRootRange,
+			records: PhotonRecords,
+			earlier?: { readonly block: ForwardBlock; readonly stale: Uint8Array },
+		): Generator<void, ForwardBlock, void> {
+			// Every root left what it left before, so all that is said of them is said already.
+			if (earlier && !earlier.stale.includes(1))
+				return { ...earlier.block, planId: planIdOf(range.sourceId) };
+			const ctx = input.transportOf(range.sourceId);
+			const binding = bindingOf(range);
+			if (!binding.ok) throw new Error(`Producer binding refused: ${binding.reason}`);
+			yield* primeForwardPlanSteps(binding);
+			const opened = input.store.prepareOrderedBlock?.(range);
+			if (!opened) throw new Error('ordered-prefix-required');
+			if (!opened.ok) return blockOf(range, opened, [], '');
+			const preparation = opened.value;
+			const known = earlier && repairable(earlier.block);
+			if (earlier && !known) throw new Error('block-not-repairable');
+			const { words, roots, refusal } = yield* recordedRootsSteps({
+				ctx,
+				binding,
+				preparation,
+				range,
+				records,
+				...(known ? { earlier: { ...known, stale: earlier!.stale } } : {}),
+			});
+			const retraced = roots.filter((root): root is ForwardRootTraceResult => 'rawHistory' in root);
+			const taken = roots.map((root) => ('rawHistory' in root ? takenRoot(root) : root));
+			const block = blockOf(
+				range,
+				refusal ?? preparation.finish(),
+				taken,
+				unresolvedNote(retraced),
+				known ? repairedDeposits(taken, known.deposits, known.roots) : undefined,
+			);
+			let landed = 0;
+			return {
+				...block,
+				roots: {
+					words,
+					paths: records.paths,
+					labels: records.labels,
+					depositEnds: Uint32Array.from(
+						taken,
+						({ deposits }) => (landed += typeof deposits === 'number' ? deposits : deposits.length),
+					),
+					sensorPower: Float64Array.from(taken, ({ tally }) => tally.sensorPower),
+					score: Float64Array.from(taken, ({ score }) => score),
 				},
 			};
 		},
@@ -237,6 +367,8 @@ export type ForwardBlockTracer = ReturnType<typeof createForwardBlockTracer>;
 export type ForwardHelper = {
 	/** How many more blocks it can take now. */
 	readonly room: number;
+	/** Takes every block while it is here, also when it has no room yet. */
+	readonly alone?: boolean;
 	/** `null` when it cannot do it after all. */
 	trace(range: OrderedRootRange): Promise<ForwardBlock | null>;
 };
@@ -255,6 +387,9 @@ export function createForwardBlocks(input: {
 	const { ranges } = input;
 	/** Blocks traced but not yet given out, by their place in `ranges`. */
 	const waiting = new Map<number, { readonly block: ForwardBlock; readonly bytes: number }>();
+	/** Blocks that the helper which is alone gave back: any other may trace them. */
+	const handedOn: number[] = [];
+	/** Blocks that another helper gave back: they are traced here. */
 	const returned: number[] = [];
 	let next = 0;
 	let given = 0;
@@ -269,7 +404,10 @@ export function createForwardBlocks(input: {
 		(room ??= room === null ? null : input.reserve ? input.reserve(AHEAD_BYTES) : NO_CHARGE) !==
 			null;
 
+	const waker = createWaker();
+
 	function keep(k: number, block: ForwardBlock): void {
+		waker.wake();
 		if (k < given || waiting.has(k)) return;
 		const bytes = blockBytes(block);
 		waiting.set(k, { block, bytes });
@@ -279,22 +417,24 @@ export function createForwardBlocks(input: {
 
 	function share(): void {
 		if (released) return;
-		for (const helper of input.helpers?.() ?? [])
-			while (helper.room > 0 && roomAhead()) {
-				const k = next++;
-				void helper.trace(ranges[k]!).then((block) => {
-					if (released) return;
-					if (block) keep(k, block);
-					else returned.push(k);
-					share();
-				});
-			}
+		waker.wake();
+		const { first, rest } = chooseHelpers(input.helpers?.() ?? []);
+		const give = (helper: ForwardHelper, k: number) =>
+			void helper.trace(ranges[k]!).then((block) => {
+				if (released) return;
+				if (block) keep(k, block);
+				else (helper.alone ? handedOn : returned).push(k);
+				share();
+			});
+		for (const helper of rest)
+			while (helper.room > 0 && handedOn.length > 0) give(helper, handedOn.pop()!);
+		for (const helper of first) while (helper.room > 0 && roomAhead()) give(helper, next++);
 	}
 
 	return {
 		share,
 		/** The next block; traced here when no helper has it. */
-		*nextSteps(): Generator<void, ForwardBlock, void> {
+		*nextSteps(): Generator<void | Promise<unknown>, ForwardBlock, void> {
 			const tracer = input.tracer()!;
 			for (;;) {
 				share();
@@ -308,9 +448,16 @@ export function createForwardBlocks(input: {
 					}
 					returned.push(given);
 				}
+				const { alone } = chooseHelpers(input.helpers?.() ?? []);
+				if (alone && !returned.length && !handedOn.length && (given < next || alone.room === 0)) {
+					yield waker.wait();
+					continue;
+				}
 				// When none is left to take, trace one that is still out: whichever copy is first counts.
 				const k =
-					returned.pop() ?? (next < ranges.length && next < given + OWN_AHEAD ? next++ : given);
+					returned.pop() ??
+					handedOn.pop() ??
+					(next < ranges.length && next < given + OWN_AHEAD ? next++ : given);
 				const steps = tracer.steps(ranges[k]!);
 				while (k >= given && !waiting.has(k)) {
 					const step = steps.next();

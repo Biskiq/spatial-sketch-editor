@@ -24,7 +24,7 @@ import {
 import { createBoundedWorkerClient, type BoundedWorkerLike } from './bounded-worker';
 import { MAX_BOUNDED_PAGE_BYTES, type BoundedHandle, type ProductToken } from './bounded-protocol';
 import { decodePayload, encodePackedPayload, encodeReferencePayload } from './payload';
-import type { CapacityBytes, CapacityLease, OpticalCapacity } from './capacity';
+import type { CapacityBytes, CapacityDemand, CapacityLease, OpticalCapacity } from './capacity';
 import type { ShelvedWorld, WorldShelf } from './world-shelf';
 import {
 	SCENE_MANIFEST_VERSION,
@@ -172,6 +172,12 @@ export function createWorldOpticalQueries(
 			gpu: workerHeld.gpu,
 			cpu: Math.max(0, workerHeld.cpu - (causticCommittedLease?.bytes().cpu ?? 0)),
 		});
+	};
+	let shortages = 0;
+	const learn = (demand: CapacityDemand) => {
+		const strained = demand.shortages > shortages || coordinator?.sustainedLatencyBreach() === true;
+		shortages = demand.shortages;
+		capacity?.learn(demand, strained);
 	};
 	const buildCausticCapacitySync = (): CausticCapacitySync | undefined => {
 		if (!capacity) return undefined;
@@ -328,10 +334,11 @@ export function createWorldOpticalQueries(
 					leases.push(page.lease);
 					if (page.payload === undefined) return;
 					const decoded = decodePayload<T>(page.payload, pages);
-					const { held } = decoded as WorkerHeld;
+					const { held, demand } = decoded as WorkerHeld;
 					if (held && asked === worker) {
 						workerHeld = held;
 						chargeWorker();
+						if (demand) learn(demand);
 					}
 					pages.length = 0;
 					if (page.final) result = { value: decoded };
@@ -657,7 +664,12 @@ export function createWorldOpticalQueries(
 		descriptor: OpticalRequestDescriptor,
 		signal: AbortSignal | undefined,
 		run: (combinedSignal: AbortSignal, yieldQuantum: () => Promise<void>) => Promise<T>,
-		options: { readonly fallbackEpoch?: Epoch; readonly coalesceKey?: string } = {},
+		options: {
+			readonly fallbackEpoch?: Epoch;
+			readonly coalesceKey?: string;
+			/** It may run while a solve or a display does. */
+			readonly beside?: boolean;
+		} = {},
 	): Promise<T> {
 		const noopYield = async () => {};
 		if (!coordinator) return run(signal ?? new AbortController().signal, noopYield);
@@ -681,6 +693,8 @@ export function createWorldOpticalQueries(
 		const outcome = await coordinator.submit(token, {
 			kind: 'worker',
 			producer: descriptor.producer,
+			thread: 'optical-scene',
+			...(options.beside ? { beside: true } : {}),
 			...(options.coalesceKey === undefined ? {} : { coalesceKey: options.coalesceKey }),
 			current: () => !signal?.aborted,
 			run: ({ yieldQuantum }) => run(combined, yieldQuantum ?? noopYield),
@@ -721,6 +735,8 @@ export function createWorldOpticalQueries(
 				),
 			{
 				coalesceKey: `diffuse-d1|${job.display?.level ?? 'none'}|${job.sources.key}|${job.receivers.length}|${job.gatherRays}`,
+				// Display rays read the light that a solve starts from, and change nothing of it.
+				beside: job.display !== undefined,
 			},
 		);
 
@@ -731,16 +747,23 @@ export function createWorldOpticalQueries(
 		signal?: AbortSignal,
 	): Promise<TraceOutcome> =>
 		coordinated(
-			descriptorOf('trace-g3', 'g3/1', 'settled', `${job.sources.key}|${job.view.key}`, {
-				coverage: `view:${job.view.key}`,
-				resolution: `${job.view.width}x${job.view.height}`,
-				view: {
-					cameraKey: job.view.key,
-					projection: `${job.view.width}x${job.view.height}:${job.view.inverseProjection.join(',')}`,
-					viewport: [job.view.width, job.view.height],
-					displayPurpose: 'stage',
+			// The quick picture of first light is awaited as much as that light is.
+			descriptorOf(
+				'trace-g3',
+				'g3/1',
+				job.interim ? 'first-valid' : 'settled',
+				`${job.sources.key}|${job.view.key}`,
+				{
+					coverage: `view:${job.view.key}`,
+					resolution: `${job.view.width}x${job.view.height}`,
+					view: {
+						cameraKey: job.view.key,
+						projection: `${job.view.width}x${job.view.height}:${job.view.inverseProjection.join(',')}`,
+						viewport: [job.view.width, job.view.height],
+						displayPurpose: 'stage',
+					},
 				},
-			}),
+			),
 			signal,
 			async (combined) => {
 				const result = await work<TraceOutcome>(
@@ -756,6 +779,7 @@ export function createWorldOpticalQueries(
 			},
 			{
 				coalesceKey: `trace-g3|${job.view.key}|${job.sources.key}|${job.view.width}x${job.view.height}`,
+				beside: job.interim === true,
 			},
 		);
 

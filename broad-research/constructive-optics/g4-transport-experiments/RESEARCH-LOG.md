@@ -878,8 +878,429 @@ The directional table takes 15 s on one CPU thread and 0.15 s on the GPU, to 2e-
   on their way at a time, with the stopping rule applied to what arrives, stop at the same order as the CPU in every band.
 - **Two halves of one rule drift.** The rule that stops the orders and adds the tail is now one module that both solvers feed.
 
+## 36. Areas and path budgets: built for stability, not for less noise · PR 644
+
+A World above the cell limit can keep fine cells where glass and metal throw light, and paths can be given out in fixed
+numbers for each source and glass object. Both are off until the GPU makes their paths cheap.
+
+- **Finer is grainier.** By area the Hall gets 65,400 cells instead of 24,603, with the same number of paths. It took 98.6 s
+  instead of 74.4 and looked noisier.
+- **Budgets do not lower the noise by themselves.** Taking paths from objects that look dark in a pilot lowered the Hall's
+  median error from 0.032 to 0.023 and raised its total from 400 to 488: rare bright paths got worse. **Rejected** for an even
+  share for each object (median 0.032, total 414).
+- **What they do give:** a new distant pane leaves every path that misses it the same to the bit. Repair needs that.
+- **Rejected:** areas of 8 × 4 × 8 m. They hold too much beside an exhibit to tell near from far. 4 m it is.
+
+## 37. Whole light paths on the GPU · `70739025b`
+
+The kernels take the CPU's own random numbers, so each path can be compared with its twin. A path costs about 5 µs instead
+of 40. Cold, budgets on, one run each: gallery 64.7 → 54.4 s, Hall 74.4 → 61.3 s.
+
+What a kernel cannot settle it gives back, and the CPU traces that path again whole. In these runs that was none.
+
+## 38. Light in the wrong place, and a check that only printed it · `749c3440e`
+
+The comparison of section 37 printed "moved 28 %" for one lamp of the gallery and passed.
+
+- **The first explanation was wrong.** We blamed surfaces that share a plane, which is true for the sun, moon and sky, and wrote it down for
+  the lamp as well.
+- **The cause.** To scatter light, a surface needs a frame around its normal, and the frame turns over where the normal's z
+  passes zero. An upright wall had z = −2e-16 from rounding. The CPU turned at 0, the GPU at −1e-6, so the same draws went
+  different ways. Neither was biased.
+- **After the repair,** 0.000 % of that lamp's light moved, and no path differs.
+- **What it teaches.** A total that agrees does not show that the light is in the right place. A check that prints a
+  difference must be able to fail on it: more than 0.2 % moved now fails. Repair subtracts single paths, so for it agreement
+  in the mean is not enough.
+
+## 39. Gathering, pilots and the openings · `63eae67b3`, `361568d62`, `4c3bb3ed9`
+
+Cold, budgets on, 16 GB M2, seconds until the finished light:
+
+| Change | Gallery | Hall |
+|---|---|---|
+| Light paths on the GPU | 54.4 | 61.3 |
+| Rough surfaces gather on the GPU | 47.4 | 56.2 |
+| A plan's pilots on the GPU | 40.6 | 54.9 to 57.7 |
+| Openings scored once instead of for every ray | 40.6 | 49.4 |
+| Helpers cast the rays between surfaces | 39.5 to 41.1 | 44.7 to 45.5 |
+
+The last row is from three runs for each World, counted from the start of the load like the others. The other rows are single runs, except the
+Hall's pilots with three.
+
+- **A larger World showed the next bottleneck again.** 7.8 s of the Hall's first light went into ranking the cells of its openings anew for
+  every ray. The gallery has too few openings to show it.
+- **Same bits.** The scored openings equal the former ones on 72,000 random draws. Rows cast by helpers, some of which hand
+  work back, equal those of one thread byte for byte, also when they go on from rays they already hold.
+- **What is left** is many short stretches on one thread while the others wait: shadows, the operator, coverage, smoothing.
+
+## 40. Would more memory make it faster? Not yet
+
+The direction is to be as efficient as possible, about 1 GB for a gallery, and to let stronger hardware use more. The app gives every
+machine that reports 8 GB or more the same 1 GiB for the CPU and 256 MiB for the GPU. So we raised all limits fourfold and
+solved from nothing:
+
+| | Gallery | Hall |
+|---|---|---|
+| Today's limits, two runs, s | 39.6, 39.9 | 45.5, 45.5 |
+| Fourfold, two runs, s | 39.5, 39.9 | 48.7, 46.1 |
+| Most in use by the ledger, CPU + GPU, either limit | 540 + 63 MiB | 575 + 90 MiB |
+| Requests refused, results evicted | 0, 0 | 0, 0 |
+
+- **Permission alone gains nothing.** Batches, the number of helpers and what is kept have fixed sizes, so nothing asks for more.
+  Room has to come together with something that uses it: kept results, larger batches, more helpers, finer cells.
+- **Three kinds of memory, and only two grow with the machine.** GPU buffers and typed arrays do. JavaScript objects do not: a page and its
+  workers share about 4 GB on every machine (section 33). Work that should scale must leave that space.
+- **A browser does not say how strong a machine is.** The limits a GPU advertises are no evidence of headroom. Budgets have to grow by
+  trying, and shrink when frames, cancellation or an allocation suffer.
+- **Not tested:** two views at once, larger Worlds, edits, or any machine but the M2. There the limits may bind.
+- **An invalid first count, kept on record.** The first runs also showed no refusals, but the tool does not record warnings, so it
+  could not have shown any. The counts above come from a repeat with a marker that had to appear.
+
+## 41. One look, and one tracer · 25 December
+
+**Shared shadows, receivers during planning, one look.** Each row adds to the one above; single runs, budgets on, seconds from nothing to finished:
+
+| | Gallery | Hall |
+|---|---|---|
+| Rays between surfaces shared (section 39) | 39.5–41.1 | 44.7–45.5 |
+| Helpers also cast the shadows of lamps | 39.7 | 44.4 |
+| The solve builds its receivers while a helper plans it | 38.4 | 45.1 |
+| All paths are traced before the light is reconstructed, once | 34.0 | 41.6 |
+
+- The first two are within the spread between runs. Only the last clearly shows.
+- **Why one look.** A solve used to show its light at a quarter of the paths, then at all of them. On the GPU the paths take less time than
+  that first reconstruction, so it cost more than it showed. Where no GPU traced the pilots, both looks stay. A test finds the same field
+  and flux, to the last bit, with one look and with two.
+
+**The same solve did not give the same light twice.** Unchanged code gave a worst error of 26.560302 in one run and 26.560301 in the next.
+Blocks of paths went to whoever was free, and the GPU rounds to 32 bits where the CPU has 64. For a picture that is nothing. Repair takes
+away the light of single old paths, and what it takes away must be what was put in.
+
+- **Now the GPU gets every block while it is there**, also while its kernels still compile. The CPU traces only what the GPU gives back,
+  and that depends on the path alone. It costs no time that shows: 33.9 s for the gallery, 41.9 s for the Hall.
+- **Equal reports were not equal light.** Two runs then reported the same accuracy, digit for digit, and we nearly stopped there. The
+  Hall's pictures still differed, in 13 % of their pixels. So we compared the light itself: a checksum of the solved field in two runs of
+  each World.
+- **A hole in the rule.** Workers know the plan before the solve can hand the GPU its tracer, and could start before the GPU was
+  announced. Its place is now held from the first moment.
+- **What two runs give now.** The finished light has the same checksums in both Worlds, and the settled pictures are identical to the byte.
+  Unsettled pictures of the Hall differ, because the view is still refining when they are taken.
+- **First light still differs between runs, and may.** Its random numbers come from a key of the session. Repair never touches it.
+- **What went wrong on the way.** A block that a leaving worker gave back was offered to that worker again, for ever; an existing test hung
+  for nine minutes. What the GPU gives back and what a worker gives back are now two lists.
+- **What can still mix them.** If the GPU is lost midway, or there is no memory for blocks ahead, the CPU traces some of the rest. Such a
+  solve must be recognised by repair, and refused.
+
+**Does a path come out the same when traced alone?** The parity check now also traces every root again and compares all its words, with no
+tolerance: 65,536 roots in the small World and 98,304 in the gallery.
+
+| Traced again | Small World | Gallery |
+|---|---|---|
+| In another order, three blocks at a time: differ | 0 | 0 |
+| With one more object of 0.05 m: changed / named by their notes | 26 / 16,929 | 0 / 1,017 |
+| With one more object of 0.4 m | 910 / 50,359 | 3 / 23,285 |
+| With one more object of 1.5 m | 6,254 / 13,298 | 22 / 6,498 |
+| Changed without being named, in any of them | 0 | 0 |
+
+- The new object comes first in the packed World, so every number after it shifts. Paths that it does not touch keep every bit.
+- A path is named only when its note before **and** after the change names it, since taking the object away again has to find it too.
+- **Not tested yet:** objects that move or change their material, glass, and lamps. The gallery's few changed paths are weak evidence;
+  the small World's thousands carry the result.
+
+## 42. A crumb of a cell, a sky in two halves, and a report that looks away · 25 December
+
+**Changed.** Cells and paths are now budgeted by area in every World. Two things had to be right first.
+
+**A crumb of a cell cost the Hall 8 s.** With cells by area, dividing its floor left one piece of a few millionths of a square millimetre, no
+more than rounding makes. That one piece failed the check that lets D1 read the floor quickly, so all of it took the slow route. A
+piece now has to be larger than 16 times what rounding can make of it. Hall 57.0 → 49.8 s, with 65,400 cells where it had 24,644, most
+of them half as wide. Goals missed: 1,326 of 18,432 → 886 of 27,678. The gallery is as before.
+
+**Why a brighter sky took 41 s.** The light kept from the last solve can be scaled by one factor for each source. An edit of the sky
+brightens the upper half by 1.5 and leaves the ground as it was, so no single factor fits, and everything was traced again. Sky and ground are
+now two sources. The horizon falls between two rows of both tables, so nothing is lost: the halves add up to the whole exactly.
+
+| Gallery, seconds | One sky | Two halves |
+| --- | ---: | ---: |
+| Cold | 33.9 | 35.9 |
+| Sky 1.5 times brighter | 40.9–43.3 | 9.8 |
+
+**What it broke, and what noticed.** Total light agreed to 0.15 % and fewer goals were missed, but the walls had turned blotchy. Only the
+picture showed it. Gathering draws the bright halo of a sky separately, and what counts as halo was measured on the upper half. For the
+ground that half is black, so all of its light was halo, drawn a few rays at a time. The threshold now comes from the half
+that has light, and the walls are smoother than before the split. The accuracy report gave the same figures, to the
+last digit, for the blotchy walls and the clean ones: **it does not see the noise of gathering**. That belongs to D5.
+
+**A test that failed by chance.** Two materials got new random names each run, and names seed the paths. Over 60 seeds a pair of results
+differs by 1.8 %, so its limit of 5 % fails about once in 200 runs. The names are now fixed and the limit is unchanged.
+
+## 43. An edit that leaves most of the light alone · `7bece0662` and the commit after it, 25 December
+
+> **Corrected in section 52:** a design no longer serves another World. It changed the finished light, not only its noise.
+
+**Changed.** An edit used to rename every cell, plan everything anew and draw new random numbers. Now cells keep their names, and an edit that
+touches neither a light nor anything that throws light keeps the design: how many paths each light gets, where they aim, which cells are split.
+
+| Seconds until the finished light | Gallery, object moved | Undone | Hall, column moved | Undone |
+| --- | ---: | ---: | ---: | ---: |
+| Names kept | 31.4 | 31.1 | 43.3 | 41.6 |
+| Design kept too | 25.6 | 25.2 | – | – |
+| And commits, reads and display points | 23.6–23.8 | 23.4–23.6 | 29.5 | 29.3 |
+
+- **An undo gives the light back.** All numbers of the accuracy report are the same as before the edit, also those of gathered light. A test compares
+  the light of each source bit for bit. Gathering had drawn from the number of the revision and the place of a cell in the list; it now draws from
+  the cell's name. The pictures still differ a little (rms 0.38 of 255), since the view draws new noise for every revision.
+- **Is the kept design as good?** Any design gives the same light on average. After the move the gallery misses 891 of 38,994 goals for cells,
+  before it 982 of 39,342. **A known weakness:** when an object that shaded a glass or a mirror goes away, the design does not know the light that
+  now gets there. That costs noise and no bias. D5 has to notice it.
+- **What it costs.** With no pilots to wait for, there is no first look either: light comes after 23 s, where the first look came after 9 s. Fine if
+  the whole edit gets fast, and not before. This is still open.
+- **Memory that nobody counted.** The design was listed as a cache but never charged. Listing says only that something may be evicted. A test that asked
+  for the bytes found it.
+
+**Rounding refused whole solves.** A flat mirror had an edge of 1e-17 m where the arithmetic did not cancel. For some seeds an aim at it could not be
+turned back, and the solve ended without light: 6 of 60 before, 0 of 60 after. Thickness below a nanometre is now zero.
+
+**The bench measured nothing, twice.** After an edit it took the old light for the new, so the Hall seemed to need 0.3 s. And the Hall ignored
+two options, moved objects and a brighter sky, without a word. Its "sky, 15.8 s" was a lamp being switched back. Unknown objects are now an error.
+
+**Where the time went that is gone now.** Every commit wrote out the whole scene again to compare it with itself (0.8 s). Every read of a cell was copied
+twice (0.7 s). Display points that an edit had made stale were cast by one thread while the others stood idle (2 s).
+
+## 44. Trace only what an edit touches, and wait for nothing · `b002bdc30`, `b099d286e` and the commit after them, 25 December
+
+**Changed.** (1) Every path keeps a note of where it went, 8 bytes, and what it left behind. After an edit, only the paths whose note meets a changed box
+are traced again. (2) A solve starts once light is exchanged, before it is shown. (3) Work after tracing overlaps, and the thread goes to whoever
+is awaited most: first light, then the display of indirect light, then the full solve.
+
+| Gallery, 16 GB M2, seconds after the edit | Before | Paths kept | And this commit |
+| --- | ---: | ---: | ---: |
+| Cold, first picture | 17.6 | 13.2 | 11.9–12.3 |
+| Cold, finished | 35–36 | 35.7 | 34.1–35.4 |
+| Moved, indirect light shown | – | about 5 | 5.5 |
+| Moved, finished | 23.5 | 22.4 | 20.4–20.6 |
+| Undone, finished | 23.5 | 22.3 | 20.1–20.5 |
+
+- **Repair is exact, not merely as good.** On the GPU bench every repaired block is bit for bit that of a fresh trace, for seven edits: 27,295 of 32,768
+  paths stay when a box is set in empty air, none when a glass moves. With the notes deliberately ignored four of the seven fail, so the check can fail.
+  A moved object in the gallery keeps 96 % of its 917,504 paths. They take 146 MB, which the ledger may take back.
+- **And yet it saved one second.** Tracing was no longer the cost; placing the light on cells was. Repairing the sums themselves is the next step there.
+- **The app threw away good light after each edit, for 1.5 s.** Until new light comes, a solid glass is drawn with a stand-in material. A thin pane's
+  stand-in names the real material, a solid's did not. So the World seemed to be repainted, the exchange that was just solved did not
+  count, and it was solved again. All threads were idle meanwhile, which is how it was found.
+- **One smoothing operator, not two.** The wide one for skies is the narrow one with conductances times 16. That is exact in binary, so it is derived.
+
+**Four faults of ours, found on the way.**
+
+- **Two solves in one scratch buffer.** Overlapping the reconstruction of cells with that of glossy receivers made two lanes of one operator take turns
+  in one buffer. The residual check caught it and refused the light in two runs of five. It would have been easy to call the test flaky and rerun it. Every
+  lane now has its own buffer, and a test solves two in turns.
+- **A display that never came.** A caustic solve could stop the display of the same light in the moment between asking whether it was idle and
+  starting. Nobody asked for the display again; one live run had none for 35 s. It now starts again after the solve.
+- **The ledger believed an order that was gone.** It charged the table of glossy light as if the field were not there yet. Once both were made at the same
+  time, memory went over the limit unasked. A test of a tight budget found it. The table now asks for room beside the field.
+- **Fair sharing was slow for everyone who was looking.** With equal turns the display of an edit came after 11 s instead of 5, though the solve
+  ended no sooner for it.
+
+**The profile lied about idling.** It gave 35–80 % idle time during tracing. The samples were counted for the time before them instead of after, and a pause
+of microseconds lasts until the next sample, 4 ms later. A counter in the code itself found 5–10 %.
+
+## 45. Room that grows, and surfaces that need no second solve · 25 December
+
+**Changed.** (1) The memory budget is no longer fixed. It grows to twice the most that was ever asked for, and halves, never below the 1.25 GiB start,
+when the GPU runs out of memory or frames stay late. (2) A solve keeps the finished light of every surface. After an edit only surfaces whose cells or incoming
+light changed are smoothed again. (3) The bench can build a World of several galleries in a row.
+
+| Four galleries, 16 GB M2, seconds | 1 GiB, fixed | Elastic | Elastic, surfaces kept |
+| --- | ---: | ---: | ---: |
+| Cold, finished | 77–83, one run never | 75.8 | 76.3 |
+| Moved, finished | 71.3, glossy light withheld | 42.8 | 40.9 |
+| Undone, finished | not finished in 200 | 42.8 | 39.8 |
+
+- **Section 40 was right about one gallery only.** There more memory gains nothing, still. With four, 1 GiB refused the design that an edit wants to
+  keep, and withheld glossy light. The limit cost a correct picture, not just time.
+- **A fallback nobody hears of.** In one run at 1 GiB the GPU was given up without a word, and one CPU thread traced for over 100 s. A refused reservation is
+  the likely cause, but four later runs did not repeat it. The reason for giving up the GPU should be reported.
+- **Smoothing is independent for each surface, but the solver did not know.** It ran four steps over all surfaces, one after another. Now each surface takes its
+  four steps alone. The numbers are the same, and a digest of a surface's cells and light tells whether it must be solved at all. After a move 9,000 of 94,000 cells
+  are; after an undo none, because two solves are kept.
+- **Most of the cost was not the solving.** The first version saved 1 s: hashing 645 lanes and putting them together cost as much as it saved. Reading each lane
+  once and leaving out an unused field gave another 1–3 s.
+- **An edit still costs twice as much in four galleries as in one** (40.9 s against 20.7). The rest is spread over ten stages of 1–5 s, each of which does the whole World again.
+
+## 46. What an edit of light does not change · `3be8c5e4d` and the commit after it, 25 December
+
+> **Corrected in section 52:** times of moves are those of designs kept too freely.
+
+**Changed.** (1) A block of paths that no edit touched is taken whole, and reading light skips the covariance that nobody reads. (2) Light that is only rescaled is
+shown once, not at every milestone. (3) The cells, and the areas that cells share with patches, are kept while neither changes. (4) A design serves other strengths of
+its lights, and two designs are kept. (5) A GPU helper plans the design after any edit that needs a new one, not only in a fresh World.
+
+| One gallery, 16 GB M2, seconds until finished | Before | After |
+| --- | ---: | ---: |
+| Lamp at half | 8.7–9.0 | 4.7–4.9 |
+| Sky half as bright again | 10.1 | 6.0 |
+| Another hour | 36.7 | 22.4 |
+| Bench moved | 20.5 | 17.9 |
+| Bench moved beside a lamp at half | about 28, not measured | 18.4 |
+| Hour, move and lamp undone | about 28, not measured | 16.0 |
+
+Four galleries: a move takes 36.2 s, before 40.9.
+
+- **The lamp was finished twice.** The light of a dimmed lamp is the old light rescaled. It was still delivered in two milestones, both the same, and each time with cells
+  and shared areas built anew.
+- **One helper stood idle for want of a condition.** After a change of hour the old light was still kept, so the host assumed that its design might serve, and planned on one
+  CPU thread. It now asks whether that light answers.
+- **The design forgot by strength.** Its key holds the lights whole, so an object moved after a lamp was dimmed paid for pilots again. The paths and aims do not
+  depend on strength; only the accuracy targets do, and these are scaled. Keeping the plan of the rescaled light instead would have lost the aims.
+- **A journey that undoes more than it says.** Each step of the timeline starts from the first World, so "move after hour" also turned the clock back. That looked like
+  a slower move (27.9 s) and was the missing second design.
+- **History leaves no trace.** After six edits, undo and move have the same accuracy reports as right after the first solve; lamp and sky pictures are identical to the pixel.
+- The targets are 2–3 s for a lamp and 5 s for the sky. Of the lamp's 4.7 s, light exchanged between surfaces takes 0.8, its display 1.6 and the last picture 0.8.
+
+## 47. Large Worlds and the 4 GB of JavaScript · 25 December
+
+> **Corrected in section 52:** times and memory at eight galleries have changed.
+
+**Question.** What happens past four galleries, now that budgets grow? The page and its workers share about 4 GB of JavaScript objects on any machine, however
+much memory it has, and the memory ledger does not see them.
+
+**Found.** Eight galleries crashed the page, with the cell limit as it always was. The planner alone held 2.5 GB.
+
+**Changed.** (1) The planner keeps one shared object for "no light here" instead of one for every light, region and channel, and no longer keeps a record per accuracy
+target that only a test read. (2) A recipe is named by a 128-bit digest instead of a text of up to a megabyte that every plan repeated. (3) A helper leaves after planning
+and is replaced, because a worker gives its memory back only so. (4) The controller no longer refuses a solve by a fixed 1 GiB that nobody had stated.
+
+| Galleries, 16 GB M2 | Cold | Move | Peak JavaScript, used / reserved |
+| ---: | ---: | ---: | ---: |
+| 1 | 33.8 s | 18.1 s | 1.5 / 1.8 GB |
+| 8, before | crashed | – | – |
+| 8, after | 140–143 s | 77–78 s | 3.3 / 3.8 GB |
+| 12 and 16 | refused | – | 2.8 / 3.0 GB |
+
+- **Eight galleries is the edge.** 0.2 GB of 4 is left. Next come the scene worker's messages from helpers (280 MB) and accuracy targets (170 MB).
+- **A limit that must stay.** Twelve and sixteen galleries need more cells than the limit of 131,072 allows. Letting that limit grow with the World, as the budgets do, turned
+  a clean refusal into a crash at 105 and 139 s, so it was taken back. Refused Worlds keep their ordinary light and say `receiver-leaf-budget-exceeded`. To go
+  further, cells must move from objects into typed arrays, which are not part of the 4 GB.
+- **An unchanged checksum that looked wrong.** The digest changes the names that seed random numbers, yet the gallery's accuracy report stayed the same to the last digit. The
+  page did run the digest: its budgeted paths are seeded by light, replicate and target only, so that repair can replay them.
+- **Two tests that one draw could fail.** The CPU reference paths do take their seeds from those names, and two tests of a single draw then missed their bounds (5.05 % against 5 %; 4 standard errors
+  estimated from two replicates). Over 240 other seeds the mean flux is 0.12 % from the analytic value, 1.1 standard errors. Both tests now draw four times as many paths; their bounds are unchanged.
+- **More helpers do not help this machine.** Three, four and five helpers gave 33.1, 34.7 and 35.6 s cold and 18.5, 20.0 and 20.9 s for a move, against 33.5 and 17.9 with two.
+- **Left as it is.** The first display holds the scene thread for 13–18 s of a cold solve. Letting the solve in would save at most 3 s and show indirect light about 3 s later.
+
+## 48. A caster out of sight, or missed? · 25 December
+
+> **Corrected in section 52:** no caster is called dark any more.
+
+**Question.** `missing-sampled-strata` was raised for every light and glass, mirror or metal object of which too little was seen. A lamp and a pane in another room raised it for ever.
+
+**Changed.** Production knows how many paths it aimed at each object. If at least 300 did and none carried any light, then with 95 % confidence less than 3 in that number would:
+the object is dark for that light, and the report says below which share. All other cases are judged as before, now by production's paths rather than the pilot's.
+
+| World | Pairs of light and caster | Dark | Seen by too few paths | Enough |
+| --- | ---: | ---: | ---: | ---: |
+| Gallery | 70 | 12 | 57 | 1 |
+| Hall | 96 | 30 | 66 | 0 |
+
+- **The first version claimed too much.** It asked which caster a path met *first*, and called 33 pairs dark, among them the sky and every glass exhibit. Daylight reaches those through a pane, and
+  the pane came first. A path is now also counted for what it aimed at.
+- The status is still `missing-sampled-strata` in both Worlds, and now for true: in most pairs a single path brings over 1 % of the light in some replicate.
+- **Peaks do not meet their goals.** 42 of 63 peaks in the gallery miss them. This changes no path and no light; it only names what is missing.
+
+## 49. What to keep when there is no room, and what losing it costs · 25 December
+
+> **Corrected in section 52:** with correct designs an edit without caches takes 30–34 s.
+
+**Changed.** (1) A cache that finds no room may now take the place of caches that save less time for their bytes. If those are not enough it is refused, and nothing goes. Before, it was always
+refused, however little the others were worth. (2) When the GPU leaves paths to the workers, the report says why (`gpu-paths-refused:…`). Before, it was only slower.
+
+**Tested live.** Every cache was thrown away before each edit, one gallery, 16 GB M2.
+
+| Edit | With caches | Without | Finished picture |
+| --- | ---: | ---: | --- |
+| Bench moved | 17.8 s | 28.4 s | the same to the byte |
+| Undo | 16.7 s | 28.2 s | the same to the byte |
+| Lamp at half | 4.8 s | 23.9 s | 5 % of pixels differ, by at most 2 of 255 |
+| Sky half as bright again | 6.0 s | 24.1 s | 5 % of pixels differ, by at most 2 of 255 |
+
+- **Losing a cache costs time and not light.** For the lamp, 15,159 values are brighter and 15,084 darker, and the mean moves by 2 millionths. The accuracy targets are the same. Why single
+  pixels differ was not looked into; light rescaled and light summed anew need not round alike.
+- **Why a new design gives the same picture.** After a move without caches the pilots run again and judge other targets (985 missed instead of 891), but the counts of paths are powers of two and came out the
+  same. That is likely, not certain: another design may aim otherwise, and then the noise differs while the expected light does not.
+- **A first attempt tested nothing for lamps.** Edits of light do not install the scene, where the caches were thrown away. The log of what went showed it.
+- **Helpers stay at two on every machine.** More of them are no faster on the M2 (section 47). A machine with more cores might gain, but has the same 4 GB for JavaScript, which eight galleries already
+  fill. It has to be measured there first.
+
+## 50. What more paths buy · 25 December
+
+> **Corrected in section 52:** seeds were shared, so the errors in the table and "halves with each doubling" do not hold.
+
+**Question.** Which quality levels are worth having? Cells stay at 12.5 cm, since finer ones do not fit the cell limit. One gallery, 16 GB M2, one run each.
+
+| Paths for each light and replicate | Cold | Move | Peak JavaScript | Worst error of a peak | Peaks missing their goal | Picture against four times the paths |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 32.1 s | 17.3 s | 1.4 GB | 1,241 | 48 of 63 | 0.86 of 255 |
+| 16,384 (used) | 33.8 s | 18.1 s | 1.5 GB | 620 | 42 | 0.66 |
+| 32,768 | 39.5 s | 20.5 s | 1.5 GB | 310 | 43 | 0.55 |
+| 65,536 | 43.6 s | 22.7 s | 1.6 GB | 155 | 37 | – |
+
+- **Paths are no longer what a solve waits for.** Four times as many take 29 % longer. Half as many save 5 %, so there is no point in a lower level for speed.
+- **The usual count is enough for this picture:** root mean square 0.66 of 255 from the best one. That flatters it a little, because the best one contains the same paths. The largest differences, up to 35 of 255, are at few pixels.
+- **More paths alone do not reach the goals of the peaks.** The worst error halves with each doubling, and still 37 of 63 miss.
+- **No levels were added.** Nobody can choose one yet, and no stronger machine has run any of this. `rootsPerReplicate` is the one number that a level would set.
+
+## 51. Moving a glass, and undoing it · 25 December
+
+> **Corrected in section 52:** a design now belongs to one World, and an edit has a first look again.
+
+**Found.** A moved glass orb took 29.6 s, and undoing that 33.5 s, although the design from before was still kept. Its key named the material of the glass by an id that is
+new each time the object is built. **Changed:** a material is named by the place where it is used. The undo now takes 23.8 s and ends in the same light as the undo of a bench.
+
+- Moving a glass still needs new pilots (30 s): the light it throws lands elsewhere, and cells split around the old place would fit badly.
+- **No first look where a design is kept.** A new look at caustics after 6 s instead of 17 s would delay the finished light from 17.8 s to 26–28 s, because its display takes the scene thread. The comment in the code said that
+  both come at about the same time. That was wrong. It is a choice between early and finished, and is left as it was for the owner to judge.
+
+## 52. What an independent review found · `ba45c3fef`, `43a83c321`, `1e6d051cd` and the commits after them, 25 December
+
+**Question.** Someone else read all of it. Six findings blocked the merge, and all six were right.
+
+**Light that was wrong.**
+
+- **A kept design changed the light.** Section 43 said that any design gives the same light on average, so a bad fit costs noise only. That holds for paths, not for cells and accuracy goals.
+  Take away an object that shaded a glass, and the old cells flatten the new caustic. A design now belongs to one World exactly. What carries over is where paths aim, which pilots check.
+- **Random streams were not independent.** The seed of a path was read from the text of a digest, which starts with the length of the name. So the first of its two words said only how long the name was.
+  Reported errors assume independent draws, so the accuracy numbers since path budgets (section 36) rested on it. Both words now come from the digest. Over 36 seeds the scatter is 1.07 ± 0.12 of
+  the reported error, for traced and for gathered light.
+- **A lit glass was called dark.** The rule of section 48 counted traced paths and forgot that much light is gathered instead. It is withdrawn.
+- **The GPU aimed at one box and weighed another.** A tolerance let a launch count as inside a pane it had missed. Invisible in the gallery: totals agreed, and so did CPU and GPU within noise. With panes
+  0.5 mm apart at 1 km from the origin the sun came out 8 % low (13.6 standard errors) and a lamp 17 %. Only the share *entering the panes* shows it.
+
+**Work and memory without an owner.** A cancelled plan freed its memory while its worker went on, and its late end could stop the next plan. Plans, sky tables and failed evictions were not in the ledger, or wrongly.
+A plan now owns its worker, and cancelling ends both. 30 edits at random moments: a solve stops after 4.3 ms, 12.8 ms at p95.
+
+**What correctness costs.** An edit plans again.
+
+| Seconds until finished, 16 GB M2 | Kept too freely | Correct |
+| --- | ---: | ---: |
+| Gallery, move | 18 | 25–31, first look at 7 |
+| Hall, move | 26.4 | 45.8 |
+| 4 galleries, move | 36–41 | 57–60 |
+| 8 galleries, move | 77–78 | 114 |
+
+**And it brought the crash back.** At eight galleries a move ended the page in most runs.
+
+- **Most of the memory was garbage.** The scene worker used 2.4 GB and held 0.7–0.9. Each worker clears up by its own measure and does not know that all share 4 GB.
+- **Accuracy goals were 98 MB of text** at four galleries, copied at each step between threads. As bytes they are not part of the 4 GB. Reserved: 3.9 GB, still too close.
+- **Small arrays cost more than their contents.** Each row of shadow samples was four of them. One buffer now holds a block of rows: 3.8 GB.
+- **One helper instead of two** in a World this large: 2.9 GB, and no slower (142 s cold and 114 s for a move, against 144 and 118).
+
+**Lessons.** An average over all light hides an error at one pane. An error bar is worth what its random numbers are worth. And a cache that is "only a hint" must be shown to be one.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
 - Resampling sky directions (RIS): no gain.
 - One radius three times wider for all light: keeps only 57–72 % of caustic peaks.
+- Keeping a design across edits that throw no light: fast, and wrong once something is uncovered.
+- Calling a caster dark after 300 paths without light: blind to gathered light.

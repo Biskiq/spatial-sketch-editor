@@ -73,8 +73,11 @@ export type Ws6ReplicateLeafSums = {
 export type Ws6CasterScreen = {
 	readonly sourceId: string;
 	readonly casterId: string;
+	/** Too few paths say how much light it throws, if any: finding none does not prove it dark. */
 	readonly sparse: boolean;
 	readonly reasons: readonly string[];
+	/** Receivers gathered its light themselves, so photons have none of it to show. */
+	readonly gathered?: true;
 };
 
 /**
@@ -84,6 +87,8 @@ export type Ws6CasterScreen = {
  */
 export type Ws6TerminalEvidence = {
 	readonly varianceBySource: readonly (readonly number[])[];
+	/** Light that receivers gathered, per source and objective: pilots trace none of it. */
+	readonly gatheredBySource?: readonly (readonly number[])[];
 	readonly casters: readonly Ws6CasterScreen[];
 };
 
@@ -113,14 +118,18 @@ function slotCount(objective: Ws6TerminalObjective): number {
 /**
  * Terminal targets as they travel in a plan. A demanding scene freezes thousands of objectives
  * with a leaf list each, and the plan crosses the worker boundary at every milestone: nested
- * arrays cost tens of milliseconds to copy each time, a few strings cost almost nothing.
+ * arrays cost tens of milliseconds to copy each time, bytes cost almost nothing. They are also no
+ * part of the 4 GB that all JavaScript objects of a page and its workers share: as text, the copies
+ * on the way would take a quarter of that in the largest World.
  */
 export type Ws6SealedTerminalTargets = {
-	readonly contract: 'g4-ws6-sealed-terminal-targets/v1';
+	readonly contract: 'g4-ws6-sealed-terminal-targets/v2';
 	/** Digest of every chunk in order; binds the targets to the plan key. */
 	readonly digest: string;
 	/** JSON of the shared header, then of each group of objectives. Numbers round-trip exactly. */
-	readonly chunks: readonly string[];
+	readonly bytes: Uint8Array;
+	/** Where each of them ends. */
+	readonly ends: Uint32Array;
 };
 
 /** Objectives in one chunk, sealed or opened between two pauses. */
@@ -163,19 +172,30 @@ export function* sealWs6TerminalTargetsSteps(
 ): Generator<void, Ws6SealedTerminalTargets | null, void> {
 	const { objectives, ...header } = targets;
 	if (!validHeader(header)) return null;
-	const chunks = [JSON.stringify(header)];
+	const parts: Uint8Array[] = [];
+	const digests: string[] = [];
+	const text = new TextEncoder();
+	function* add(value: unknown): Generator<void, void, void> {
+		const chunk = JSON.stringify(value);
+		parts.push(text.encode(chunk));
+		digests.push(yield* digest128Steps(chunk));
+	}
+	yield* add(header);
 	for (let at = 0; at < objectives.length; at += SEAL_STEP_OBJECTIVES) {
 		yield;
 		const group = objectives.slice(at, at + SEAL_STEP_OBJECTIVES);
 		if (!group.every((objective) => validObjective(objective, header))) return null;
-		chunks.push(JSON.stringify(group));
+		yield* add(group);
 	}
-	const digests: string[] = [];
-	for (const chunk of chunks) digests.push(yield* digest128Steps(chunk));
+	let size = 0;
+	const ends = Uint32Array.from(parts, (part) => (size += part.length));
+	const bytes = new Uint8Array(size);
+	for (const [i, part] of parts.entries()) bytes.set(part, ends[i]! - part.length);
 	return Object.freeze({
-		contract: 'g4-ws6-sealed-terminal-targets/v1' as const,
+		contract: 'g4-ws6-sealed-terminal-targets/v2' as const,
 		digest: yield* digest128Steps(digests.join()),
-		chunks: Object.freeze(chunks),
+		bytes,
+		ends,
 	});
 }
 
@@ -183,12 +203,15 @@ export function* sealWs6TerminalTargetsSteps(
 export function* openWs6TerminalTargetsSteps(
 	sealed: Ws6SealedTerminalTargets,
 ): Generator<void, Ws6TerminalTargets, void> {
-	const [head, ...groups] = sealed.chunks;
-	const header = JSON.parse(head!) as TargetsHeader;
+	const { bytes, ends } = sealed;
+	const text = new TextDecoder();
+	const read = (i: number) =>
+		JSON.parse(text.decode(bytes.subarray(i === 0 ? 0 : ends[i - 1]!, ends[i]!)));
+	const header = read(0) as TargetsHeader;
 	const objectives: Ws6TerminalObjective[] = [];
-	for (const group of groups) {
+	for (let i = 1; i < ends.length; i++) {
 		yield;
-		objectives.push(...(JSON.parse(group) as Ws6TerminalObjective[]));
+		objectives.push(...(read(i) as Ws6TerminalObjective[]));
 	}
 	return { ...header, objectives };
 }
@@ -196,12 +219,14 @@ export function* openWs6TerminalTargetsSteps(
 /** Whether a value received with a plan is a sealed target set. */
 export function validWs6SealedTerminalTargets(sealed: Ws6SealedTerminalTargets): boolean {
 	return (
-		sealed?.contract === 'g4-ws6-sealed-terminal-targets/v1' &&
+		sealed?.contract === 'g4-ws6-sealed-terminal-targets/v2' &&
 		typeof sealed.digest === 'string' &&
 		sealed.digest.length > 0 &&
-		Array.isArray(sealed.chunks) &&
-		sealed.chunks.length > 0 &&
-		sealed.chunks.every((chunk) => typeof chunk === 'string')
+		sealed.bytes instanceof Uint8Array &&
+		sealed.ends instanceof Uint32Array &&
+		sealed.ends.length > 0 &&
+		sealed.ends.every((end, i) => end > (sealed.ends[i - 1] ?? 0)) &&
+		sealed.ends.at(-1) === sealed.bytes.length
 	);
 }
 
@@ -243,6 +268,19 @@ export function* ws6TerminalVarianceSteps(
 	targets: Ws6TerminalTargets,
 	source: Ws6ReplicateLeafSums,
 ): Generator<undefined, readonly number[] | null, undefined> {
+	const moments = yield* ws6TerminalMomentsSteps(targets, source);
+	return moments?.variance ?? null;
+}
+
+/** The variance of the mean on every slot, and the size of the mean on every objective. */
+export function* ws6TerminalMomentsSteps(
+	targets: Ws6TerminalTargets,
+	source: Ws6ReplicateLeafSums,
+): Generator<
+	undefined,
+	{ readonly variance: readonly number[]; readonly scale: readonly number[] } | null,
+	undefined
+> {
 	let reads = 0;
 	const replicates = source.roots.length;
 	const { sums, dimension } = source;
@@ -251,8 +289,10 @@ export function* ws6TerminalVarianceSteps(
 	const stride = targets.leafCount * dimension;
 	const means = new Float64Array(replicates);
 	const out: number[] = [];
+	const scale: number[] = [];
+	let mean = 0;
 	const spread = (): number => {
-		let mean = 0;
+		mean = 0;
 		for (const value of means) mean += value / replicates;
 		let squares = 0;
 		for (const value of means) squares += (value - mean) ** 2;
@@ -261,13 +301,14 @@ export function* ws6TerminalVarianceSteps(
 	for (const objective of targets.objectives) {
 		if (objective.channel >= dimension) return null;
 		const slots = slotCount(objective);
+		let size = 0;
 		for (let slot = 0; slot < slots; slot++) {
 			reads += replicates * (objective.kind === 'peak' ? 1 : objective.leaves.length);
 			if (reads >= TERMINAL_VARIANCE_STEP_READS) {
 				reads = 0;
 				yield undefined;
 			}
-			const scale = objective.areasM2 ? 1 / objective.areasM2[slot]! : 1;
+			const perArea = objective.areasM2 ? 1 / objective.areasM2[slot]! : 1;
 			for (let r = 0; r < replicates; r++) {
 				let sum = 0;
 				if (objective.kind === 'peak')
@@ -275,14 +316,16 @@ export function* ws6TerminalVarianceSteps(
 				else
 					for (const leaf of objective.leaves)
 						sum += sums[r * stride + leaf * dimension + objective.channel]!;
-				means[r] = (sum * scale) / source.roots[r]!;
+				means[r] = (sum * perArea) / source.roots[r]!;
 			}
 			const variance = spread();
 			if (!Number.isFinite(variance)) return null;
 			out.push(variance);
+			size = Math.max(size, Math.abs(mean));
 		}
+		scale.push(size);
 	}
-	return out;
+	return { variance: out, scale };
 }
 
 /**
@@ -300,8 +343,13 @@ export function evaluateWs6TerminalChecks(
 		string,
 		{ -readonly [K in keyof Ws6TerminalGroup]: Ws6TerminalGroup[K] } & { worstRatio: number }
 	>();
+	const gatheredLight = (objective: number) =>
+		(evidence.gatheredBySource ?? []).reduce(
+			(sum, scales, s) => sum + (gains[targets.sourceIds[s]!] ?? 1) * (scales[objective] ?? 0),
+			0,
+		);
 	let slotBase = 0;
-	for (const objective of targets.objectives) {
+	for (const [index, objective] of targets.objectives.entries()) {
 		const slots = slotCount(objective);
 		let variance = 0;
 		for (let slot = 0; slot < slots; slot++) {
@@ -313,7 +361,7 @@ export function evaluateWs6TerminalChecks(
 		slotBase += slots;
 		const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
 		const target = Math.max(
-			objective.fraction * total(objective.scaleBySource),
+			objective.fraction * (total(objective.scaleBySource) + gatheredLight(index)),
 			objective.floorFraction * total(objective.floorBySource),
 		);
 		const se = Math.sqrt(variance);
@@ -378,19 +426,31 @@ export function ws6GainsBreakTargets(
 /** Streaming sparse-screen tallies of one source's casters over production roots. */
 export class Ws6CasterScreenTally {
 	private readonly byCaster = new Map<string, Ws6SparseReplicateSums[]>();
+	/** The same by what a path aimed at: a glass behind a pane never comes first. */
+	private readonly byAim = new Map<string, Ws6SparseReplicateSums[]>();
 
 	constructor(private readonly replicates: number) {}
 
-	add(casterId: string, replicate: number, rootSum: number): void {
+	add(casterId: string, replicate: number, rootSum: number, aimedAt?: string): void {
 		if (!(rootSum > 0)) return;
-		let entries = this.byCaster.get(casterId);
+		this.count(this.byCaster, casterId, replicate, rootSum);
+		if (aimedAt !== undefined) this.count(this.byAim, aimedAt, replicate, rootSum);
+	}
+
+	private count(
+		tallies: Map<string, Ws6SparseReplicateSums[]>,
+		id: string,
+		replicate: number,
+		rootSum: number,
+	): void {
+		let entries = tallies.get(id);
 		if (!entries) {
 			entries = Array.from({ length: this.replicates }, () => ({
 				positiveRoots: 0,
 				absoluteTotal: 0,
 				maxAbsolute: 0,
 			}));
-			this.byCaster.set(casterId, entries);
+			tallies.set(id, entries);
 		}
 		const entry = entries[replicate]!;
 		entry.positiveRoots += 1;
@@ -399,12 +459,33 @@ export class Ws6CasterScreenTally {
 	}
 
 	screen(sourceId: string, requiredCasters: readonly string[]): Ws6CasterScreen[] {
-		return requiredCasters.map((casterId) => {
-			const entries = this.byCaster.get(casterId);
-			const reasons = entries
-				? entries.flatMap((entry, r) => ws6SparseReplicateVerdict(entry, r).reasons)
-				: ['unobserved-caster'];
-			return { sourceId, casterId, sparse: reasons.length > 0, reasons };
-		});
+		return requiredCasters.map((casterId) =>
+			screenOf(sourceId, casterId, this.byCaster.get(casterId) ?? this.byAim.get(casterId)),
+		);
 	}
 }
+
+function screenOf(
+	sourceId: string,
+	casterId: string,
+	entries: readonly Ws6SparseReplicateSums[] | undefined,
+): Ws6CasterScreen {
+	const reasons = entries
+		? entries.flatMap((entry, r) => ws6SparseReplicateVerdict(entry, r).reasons)
+		: ['unobserved-caster'];
+	return { sourceId, casterId, sparse: reasons.length > 0, reasons };
+}
+
+/**
+ * Sheets whose light the receivers gather. Every cell samples every sheet, so none can be missed the
+ * way that a rare path is, and all of them are judged by the samples of their source.
+ */
+export const screenGatheredSheets = (
+	sourceId: string,
+	sheets: readonly string[],
+	evidence: readonly Ws6SparseReplicateSums[] | undefined,
+): Ws6CasterScreen[] =>
+	sheets.map((casterId) => ({
+		...screenOf(sourceId, casterId, evidence),
+		gathered: true as const,
+	}));

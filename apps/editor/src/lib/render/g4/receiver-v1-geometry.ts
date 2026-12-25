@@ -38,12 +38,13 @@ import {
 	type ValidationIssue,
 } from './contract';
 import { createChartBoxIndex } from './chart-box-index';
-import { chartKeyOfLeaf } from './domain-validation';
+import { hashString128 } from './measure-stage';
 import { areaOf } from './receiver-areas';
 import {
 	clipPolygonByConvex,
 	clipPolygonToRect,
 	polygonArea,
+	roundingArea,
 	type Point2,
 	type Polygon2,
 } from './chart-geometry';
@@ -375,6 +376,51 @@ function chartPlaneGroup(
 	};
 	groups.push(group);
 	return group;
+}
+
+/** Whole millimetres as text that sorts like the number, from -839 m to 839 m. */
+const sortable = (metres: number) =>
+	Math.min(36 ** 4 - 1, Math.max(0, Math.round(metres * 1000) + 36 ** 4 / 2))
+		.toString(36)
+		.padStart(4, '0');
+
+/**
+ * Names cells by where they lie, chart, row and column, and then by their size and covered area. An
+ * edit elsewhere leaves a cell its name, so what was learned or stored about it still applies; one
+ * that is cut anew gets another. Sorted names keep neighbours close.
+ */
+function createCellNames() {
+	const charts = new Map<string, string>();
+	const taken = new Map<string, number>();
+	return (
+		chartOwner: string,
+		{ uMin, uMax, vMin, vMax }: ReceiverBounds,
+		coveredArea: number,
+	): string => {
+		let chart = charts.get(chartOwner);
+		if (chart === undefined) {
+			chart = hashString128(chartOwner).slice(-8);
+			charts.set(chartOwner, chart);
+		}
+		// A whole cell and one put together from pieces differ in the last digits only.
+		const sizes = [uMax - uMin, vMax - vMin, coveredArea].map((size) => size.toPrecision(9));
+		const shape = hashString128(sizes.join()).slice(-6);
+		const name = `v1-cell-${chart}${sortable(vMin)}${sortable(uMin)}${shape}`;
+		const before = taken.get(name) ?? 0;
+		taken.set(name, before + 1);
+		return before === 0 ? name : `${name}.${before}`;
+	};
+}
+
+/** A cell's name without its shape: what lies there after an edit has the same one. */
+const cellPlace = (cellId: string) =>
+	cellId.replace(/^(v1-cell-[0-9a-z]{16})[0-9a-z]{6}(\.\d+)?/, '$1');
+
+/** Finds the cell that an earlier scene knew as `id`: itself, or what lies there now. */
+export function cellFinder(cellIds: readonly string[]): (id: string) => string | undefined {
+	const same = new Set(cellIds);
+	const there = new Map(cellIds.map((id) => [cellPlace(id), id]));
+	return (id) => (same.has(id) ? id : there.get(cellPlace(id)));
 }
 
 /**
@@ -906,7 +952,7 @@ export function buildV1ReceiverGeometry(
 		{ readonly kind: 's1-chart'; readonly chartId: string }
 	>();
 	const chartKeyByOwner = new Map<string, string>();
-	let leafSerial = 0;
+	const nameCell = createCellNames();
 	for (const [path, occurrence] of entries) {
 		const patches = patchesByPath.get(path)!;
 		const domainKey = `v1-domain:${path}`;
@@ -984,7 +1030,6 @@ export function buildV1ReceiverGeometry(
 					]);
 					chartKeyByOwner.set(chartOwner, chartKey);
 				}
-				const leafId = `v1-cell-${leafSerial++}`;
 				const alphaMasked = material.coverage !== null;
 				const fullRectBounds =
 					!alphaMasked && coversFullRect(projected.polygons, projected.area, boundsArea);
@@ -1008,7 +1053,7 @@ export function buildV1ReceiverGeometry(
 					alphaMaskedCellCount += 1;
 					spec = {
 						leaf: {
-							leafId,
+							leafId: nameCell(chartOwner, bounds, coveredArea),
 							domainKey,
 							occurrencePath: path,
 							meshRevision: occurrence.record.mesh,
@@ -1027,7 +1072,6 @@ export function buildV1ReceiverGeometry(
 						barrierGroup,
 					};
 				} else if (cellSize !== undefined) {
-					leafSerial -= 1;
 					const children = fullRectBounds
 						? subdivideRect(bounds, cellSize)
 						: subdivideLeaf(bounds, projected.polygons, cellSize);
@@ -1048,7 +1092,7 @@ export function buildV1ReceiverGeometry(
 							coversFullRect(child.polygons, child.area, child.boundsArea);
 						childSpecs.push({
 							leaf: {
-								leafId: `v1-cell-${leafSerial++}`,
+								leafId: nameCell(chartOwner, child.bounds, child.area),
 								domainKey,
 								occurrencePath: path,
 								meshRevision: occurrence.record.mesh,
@@ -1081,7 +1125,7 @@ export function buildV1ReceiverGeometry(
 				} else {
 					spec = {
 						leaf: {
-							leafId,
+							leafId: nameCell(chartOwner, bounds, coveredArea),
 							domainKey,
 							occurrencePath: path,
 							meshRevision: occurrence.record.mesh,
@@ -1271,7 +1315,7 @@ export async function buildV1ReceiverGeometryCooperative(
 		{ readonly kind: 's1-chart'; readonly chartId: string }
 	>();
 	const chartKeyByOwner = new Map<string, string>();
-	let leafSerial = 0;
+	const nameCell = createCellNames();
 	let patchesProcessed = 0;
 	for (const [path, occurrence] of entries) {
 		const patches = patchesByPath.get(path)!;
@@ -1352,7 +1396,6 @@ export async function buildV1ReceiverGeometryCooperative(
 					]);
 					chartKeyByOwner.set(chartOwner, chartKey);
 				}
-				const leafId = `v1-cell-${leafSerial++}`;
 				const alphaMasked = material.coverage !== null;
 				const fullRectBounds = !alphaMasked && outline.full;
 				let coveredArea = projected.area;
@@ -1375,7 +1418,7 @@ export async function buildV1ReceiverGeometryCooperative(
 					alphaMaskedCellCount += 1;
 					spec = {
 						leaf: {
-							leafId,
+							leafId: nameCell(chartOwner, bounds, coveredArea),
 							domainKey,
 							occurrencePath: path,
 							meshRevision: occurrence.record.mesh,
@@ -1394,7 +1437,6 @@ export async function buildV1ReceiverGeometryCooperative(
 						barrierGroup,
 					};
 				} else if (cellSize !== undefined) {
-					leafSerial -= 1;
 					const children = fullRectBounds
 						? subdivideRect(bounds, cellSize)
 						: subdivideLeaf(bounds, projected.polygons, cellSize);
@@ -1419,7 +1461,7 @@ export async function buildV1ReceiverGeometryCooperative(
 							coversFullRect(child.polygons, child.area, child.boundsArea);
 						childSpecs.push({
 							leaf: {
-								leafId: `v1-cell-${leafSerial++}`,
+								leafId: nameCell(chartOwner, child.bounds, child.area),
 								domainKey,
 								occurrencePath: path,
 								meshRevision: occurrence.record.mesh,
@@ -1452,7 +1494,7 @@ export async function buildV1ReceiverGeometryCooperative(
 				} else {
 					spec = {
 						leaf: {
-							leafId,
+							leafId: nameCell(chartOwner, bounds, coveredArea),
 							domainKey,
 							occurrencePath: path,
 							meshRevision: occurrence.record.mesh,
@@ -1592,6 +1634,9 @@ type SubdividedLeaf = {
 	readonly polygons?: Polygon2[];
 };
 
+/** Pieces that support may cut one piece of a cell into: some of them must be more than rounding. */
+const SUPPORT_SPLITS = 16;
+
 function subdivideLeaf(
 	bounds: ReceiverBounds,
 	polygons: readonly Polygon2[],
@@ -1619,7 +1664,7 @@ function subdivideLeaf(
 				const clipped = clipPolygonToRect(polygon, rect);
 				if (clipped.length < 3) continue;
 				const pieceArea = polygonArea(clipped);
-				if (!(pieceArea > 1e-12)) continue;
+				if (!(pieceArea > Math.max(1e-12, SUPPORT_SPLITS * roundingArea(clipped)))) continue;
 				pieces.push(clipped);
 				area += pieceArea;
 			}

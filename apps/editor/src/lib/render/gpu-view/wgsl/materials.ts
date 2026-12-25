@@ -1,5 +1,6 @@
 /** WS8 · reading a material record on the GPU (\`material-pack.ts\` writes it). */
 export const MATERIALS_WGSL = /* wgsl */ `
+fn worldFloat(row: u32, i: u32) -> f32 { return world[row + (i >> 2u)][i & 3u]; }
 const M_FILTERED = 1u; const M_DISPERSIVE = 2u;
 fn materialRow(m: u32, row: u32) -> vec4f { return world[8u * m + row]; }
 fn materialFlags(m: u32) -> u32 { return u32(world[8u * m + 2u].w); }

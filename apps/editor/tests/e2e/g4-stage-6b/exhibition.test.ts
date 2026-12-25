@@ -31,6 +31,16 @@ describe('G4 Stage 6b WS0 exhibition World (ordinary F2 source)', () => {
 		expect(first.acceptedRevision).toEqual(second.acceptedRevision);
 	});
 
+	it.each([undefined, 'hall'] as const)('edits the World it was asked for (%s)', async (variant) => {
+		const scene = async (options = {}) =>
+			JSON.stringify((await exhibitionEnvelope({ ...(variant ? { variant } : {}), ...options })).units.scene.data);
+		const id = variant ? 'hall-column-0' : EXHIBITION_IDS.entities.benchCentre;
+		const edits = [{ localHour: 11 }, { skyGain: 1.5 }, { lampGain: 0.5 }, { moved: { id, by: [0.5, 0, 0] } }];
+		const scenes = await Promise.all([{}, ...edits].map(scene));
+		expect(new Set(scenes).size).toBe(edits.length + 1);
+		await expect(scene({ moved: { id: 'nothing', by: [1, 0, 0] } })).rejects.toThrow('nothing');
+	});
+
 	it('admits the Grand Hall as a second World', async () => {
 		const envelope = await exhibitionEnvelope({ variant: 'hall' });
 		const revision = { sessionEpoch: 'g4-stage-6b', acceptedRevision: envelope.acceptedRevision };
@@ -39,6 +49,15 @@ describe('G4 Stage 6b WS0 exhibition World (ordinary F2 source)', () => {
 		expect(runtime.kind).toBe('ready');
 		if (runtime.kind === 'ready') expect(runtime.geometry.rooms.length).toBe(5);
 	});
+
+	it('admits several galleries that stand apart', async () => {
+		const envelope = await exhibitionEnvelope({ galleries: 5 });
+		const revision = { sessionEpoch: 'g4-stage-6b', acceptedRevision: envelope.acceptedRevision };
+		expect((await admitSource(envelope, revision)).kind).toBe('admitted');
+		const runtime = prepareUnitRuntime(envelope);
+		expect(runtime.kind).toBe('ready');
+		if (runtime.kind === 'ready') expect(runtime.geometry.rooms.length).toBe(15);
+	}, 30_000);
 
 	it('admits resources and locks, prepares the runtime, and carries a low-sun geographic sky', async () => {
 		const envelope = await exhibitionEnvelope();

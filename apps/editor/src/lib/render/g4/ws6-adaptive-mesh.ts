@@ -7,6 +7,7 @@
  * descriptor: a continuation rebuilds the same base mesh and applies the same
  * rounds to obtain the identical partition.
  */
+import { cellFinder } from './receiver-v1-geometry';
 import { createChartBoxIndex, type ChartBoxIndex } from './chart-box-index';
 import type { ChartBox } from './chart-geometry';
 import { encodeCanonicalTuple } from './contract';
@@ -358,6 +359,17 @@ export type Ws6ValidationVarianceSummary = {
 	readonly allZero: boolean;
 };
 
+/** What most lights leave in most regions: nothing. One object says so for all of them. */
+const darkSummaries = new Map<number, Ws6ValidationVarianceSummary>();
+function darkSummary(roots: number): Ws6ValidationVarianceSummary {
+	let dark = darkSummaries.get(roots);
+	if (!dark) {
+		dark = Object.freeze({ roots, observedRoots: 0, mean: 0, variance: 0, allZero: true });
+		darkSummaries.set(roots, dark);
+	}
+	return dark;
+}
+
 /** Per-root mean and unbiased variance over all launched roots, zeros included. */
 function summarizeRootTotals(
 	totals: ReadonlyMap<string, Float64Array> | undefined,
@@ -373,6 +385,7 @@ function summarizeRootTotals(
 			observedRoots += 1;
 		}
 	}
+	if (observedRoots === 0) return darkSummary(totalRoots);
 	const mean = sum / totalRoots;
 	let squares = (totalRoots - observedRoots) * mean * mean;
 	for (const values of totals?.values() ?? []) {
@@ -384,7 +397,7 @@ function summarizeRootTotals(
 		observedRoots,
 		mean,
 		variance: totalRoots > 1 ? squares / (totalRoots - 1) : 0,
-		allZero: observedRoots === 0,
+		allZero: false,
 	});
 }
 
@@ -886,12 +899,17 @@ export function* ws6ValidationRegionVarianceSteps(
 		regionTotalsBySource.set(stream.sourceId, regionTotals);
 		leafTotalsBySource.set(stream.sourceId, leafTotals);
 	}
-	const channelSummaries = (totals: RootTotals | undefined, totalRoots: number) =>
+	const summarize = (totals: RootTotals | undefined, totalRoots: number) =>
 		Object.freeze(
 			Array.from({ length: channelCount }, (_, c) =>
 				summarizeRootTotals(totals, c + 1, totalRoots),
 			),
 		);
+	const dark = new Map(
+		input.streams.map(({ roots }) => [2 * roots, summarize(undefined, 2 * roots)]),
+	);
+	const channelSummaries = (totals: RootTotals | undefined, totalRoots: number) =>
+		totals ? summarize(totals, totalRoots) : dark.get(totalRoots)!;
 	const summaries: Ws6ValidationRegionSummary[] = [];
 	for (const region of regions) {
 		yield;
@@ -947,16 +965,31 @@ export function replayWs6PartitionRefinement(
 	return drainMeshSteps(ws6PartitionReplaySteps(baseMesh, splitRounds, options));
 }
 
-/** The same replay as pausable steps. */
+/**
+ * The same replay as pausable steps. With `carry` the rounds come from the receivers of an earlier
+ * scene: each cell is found by its place, and a split that no longer applies is left out.
+ */
 export function* ws6PartitionReplaySteps(
 	baseMesh: ReceiverMesh,
 	splitRounds: readonly (readonly string[])[],
-	options: { readonly maxLiveCells?: number; readonly maxWork?: number } = {},
+	options: {
+		readonly maxLiveCells?: number;
+		readonly maxWork?: number;
+		readonly carry?: boolean;
+	} = {},
 ): Ws6MeshSteps<Ws6AdaptivePartitionResult> {
 	let currentMesh = baseMesh;
 	const rounds: (readonly string[])[] = [];
 	let remainingWork = options.maxWork ?? Number.MAX_SAFE_INTEGER;
-	for (const round of splitRounds) {
+	for (const planned of splitRounds) {
+		let round = planned;
+		if (options.carry) {
+			const find = cellFinder(
+				currentMesh.cells.filter((cell) => cell.isLeaf).map((cell) => cell.cellId),
+			);
+			round = [...new Set(planned.map(find))].filter((id) => id !== undefined);
+			if (round.length === 0) continue;
+		}
 		if (round.length === 0)
 			return {
 				ok: false,
@@ -984,7 +1017,8 @@ export function* ws6PartitionReplaySteps(
 			},
 		);
 		if (!refined.ok) return { ok: false, reason: refined.reason, message: refined.message };
-		if (refined.rejected.length > 0 || refined.splitCellIds.length === 0)
+		if (options.carry && refined.splitCellIds.length === 0) continue;
+		if ((refined.rejected.length > 0 && !options.carry) || refined.splitCellIds.length === 0)
 			return {
 				ok: false,
 				reason: 'split-round-rejected',

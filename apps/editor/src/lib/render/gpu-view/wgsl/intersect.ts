@@ -124,6 +124,8 @@ fn meetSolid(e: u32, flags: u32, o: vec3f, d: vec3f) -> Span {
 	return s;
 }
 
+/** Face of the source mesh in a triangle slot; the tree has slots in an order of its own. */
+fn sourceFace(slot: u32) -> u32 { return geometry[u.triangles + 3u * slot].w; }
 /** V1's order among surfaces in one place: opaque first, then by occurrence, group and face. */
 fn goesFirst(e: u32, slot: u32, than: Hit) -> bool {
 	let a = entryInfo(e);
@@ -133,7 +135,8 @@ fn goesFirst(e: u32, slot: u32, than: Hit) -> bool {
 	if (solidA != solidB) { return solidA; }
 	if (a.z != b.z) { return a.z < b.z; }
 	if (e != than.entry) { return e < than.entry; }
-	return slot < than.slot;
+	if ((a.w & (F_SPHERE | F_CYLINDER)) != 0u) { return slot < than.slot; }
+	return sourceFace(slot) < sourceFace(than.slot);
 }
 fn receivesOn(flags: u32, front: bool) -> bool {
 	let side = flags & 3u;

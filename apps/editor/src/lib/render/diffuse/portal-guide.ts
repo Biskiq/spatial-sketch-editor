@@ -8,7 +8,9 @@ import {
 	PORTAL_DIRECTIONS,
 	PORTAL_FLOOR,
 	guideKey,
-	portalDirectionBin,
+	portalAcross,
+	portalBinOf,
+	portalSideNormal,
 } from './portal-key';
 import type { PortalEntry, PortalProposal, PortalStats, PortalTable } from './portal-types';
 
@@ -35,11 +37,73 @@ function facingSide(entry: PortalEntry, origin: Vec3): 0 | 1 {
 }
 
 type ScoredEntry = {
-	side: 0 | 1;
 	weights: Float64Array;
-	cdf: Float64Array;
+	/** Sums of the weights up to each cell; made when a cell is first drawn. */
+	cdf: Float64Array | null;
 	total: number;
 };
+
+/** What scoring an opening from one of its sides reads, whatever the origin. */
+type ScoreTable = {
+	/** World positions inside the cells, three values each. */
+	readonly points: Float64Array;
+	readonly areas: Float64Array;
+	/** Share of the opening's area. */
+	readonly shares: Float64Array;
+	/** Measured light times area, by cell and direction bin; `null` where nothing was measured. */
+	readonly light: Float64Array | null;
+	/** Normal of the side, and the second axis of its direction bins. */
+	readonly normal: Vec3;
+	readonly across: Vec3;
+	readonly weights: Float64Array;
+};
+
+function scoreTable(entry: PortalEntry, side: 0 | 1, measuredMode: boolean): ScoreTable {
+	const n = entry.cells.length;
+	const points = new Float64Array(n * 3);
+	const areas = Float64Array.from(entry.cells, (cell) => cell.area);
+	for (const [i, cell] of entry.cells.entries()) {
+		// Use a point inside the clipped region, not the rectangle centre:
+		// an arch cell's centre can lie outside its own support.
+		const inside = sampleCell(cell, 0.5, 0.5, 0.5);
+		points[i * 3] = entry.center[0] + entry.tangent[0] * inside.x;
+		points[i * 3 + 1] = entry.center[1] + inside.y;
+		points[i * 3 + 2] = entry.center[2] + entry.tangent[2] * inside.x;
+	}
+	const measured = entry.measured[side];
+	const samples = entry.samples[side];
+	let totalMeasured = 0;
+	let totalSamples = 0;
+	for (let i = 0; i < measured.length; i++) {
+		totalMeasured += measured[i]!;
+		totalSamples += samples[i]!;
+	}
+	let light: Float64Array | null = null;
+	if (measuredMode && totalSamples >= 1) {
+		const mean = totalMeasured / totalSamples;
+		light = new Float64Array(n * PORTAL_DIRECTIONS);
+		for (let at = 0; at < light.length; at++) {
+			const lum = samples[at]! > 0 ? measured[at]! / samples[at]! : mean;
+			light[at] = Math.max(0, lum) * areas[Math.floor(at / PORTAL_DIRECTIONS)]!;
+		}
+	}
+	const normal = portalSideNormal(entry, side);
+	return {
+		points,
+		areas,
+		shares: areas.map((area) => area / entry.area),
+		light,
+		normal,
+		across: portalAcross(entry.tangent, normal),
+		weights: new Float64Array(n),
+	};
+}
+
+function sumsOf(weights: Float64Array): Float64Array {
+	const cdf = new Float64Array(weights.length + 1);
+	for (let i = 0; i < weights.length; i++) cdf[i + 1] = cdf[i]! + weights[i]!;
+	return cdf;
+}
 
 type ScoreCache = {
 	origin: Vec3;
@@ -65,6 +129,8 @@ export class PortalGuide {
 	readonly #cosine: number;
 	readonly #sampler: SkySampler | null;
 	#cache: ScoreCache | null = null;
+	/** By opening and side. Their weights are written anew for each origin. */
+	readonly #tables: (ScoreTable | undefined)[] = [];
 
 	constructor(
 		table: PortalTable,
@@ -111,78 +177,63 @@ export class PortalGuide {
 		stats.canonicalCharacters = table.canonicalCharacters;
 	}
 
+	/** What another worker needs to make this guide; `null` when it also samples the sky. */
+	plain() {
+		if (this.#sampler) return null;
+		return { table: this.table, shares: { portal: this.#portal, sky: 0 } };
+	}
+
 	#same(a: Vec3, b: Vec3) {
 		return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 	}
 
-	#score(entry: PortalEntry, origin: Vec3, normal: Vec3): ScoredEntry {
-		const side = facingSide(entry, origin);
-		const n = entry.cells.length;
-		const weights = new Float64Array(n);
-		const cdf = new Float64Array(n + 1);
-		if (this.table.mode === 'area') {
-			for (let i = 0; i < n; i++) weights[i] = entry.cells[i]!.area;
-		} else {
-			const measured = entry.measured[side];
-			const samples = entry.samples[side];
-			let totalMeasured = 0;
-			let totalSamples = 0;
-			for (let i = 0; i < measured.length; i++) {
-				totalMeasured += measured[i]!;
-				totalSamples += samples[i]!;
+	#tableOf(index: number, side: 0 | 1): ScoreTable {
+		const at = index * 2 + side;
+		return (this.#tables[at] ??= scoreTable(
+			this.table.portals[index]!,
+			side,
+			this.table.mode !== 'area',
+		));
+	}
+
+	/** Runs for nearly every ray, so it makes nothing but the entry. */
+	#score(index: number, origin: Vec3, normal: Vec3): ScoredEntry {
+		const entry = this.table.portals[index]!;
+		const table = this.#tableOf(index, facingSide(entry, origin));
+		const { points, areas, shares, light, normal: h, across: b, weights } = table;
+		const t = entry.tangent;
+		const n = areas.length;
+		let rawTotal = 0;
+		if (light)
+			for (let i = 0; i < n; i++) {
+				weights[i] = 0;
+				const dx = origin[0] - points[i * 3]!;
+				const dy = origin[1] - points[i * 3 + 1]!;
+				const dz = origin[2] - points[i * 3 + 2]!;
+				const distance2 = dx * dx + dy * dy + dz * dz;
+				if (!(distance2 > 1e-12)) continue;
+				const inv = 1 / Math.sqrt(distance2);
+				const x = dx * inv;
+				const y = dy * inv;
+				const z = dz * inv;
+				const cosA = x * h[0] + y * h[1] + z * h[2];
+				// The way points from the aperture cell to the receiver, so the receiver
+				// cosine is along its negative (the direction it actually sees).
+				const cosR = -(x * normal[0] + y * normal[1] + z * normal[2]);
+				if (!(cosA > 1e-9) || !(cosR > 0)) continue;
+				const bin = portalBinOf(x * t[0] + y * t[1] + z * t[2], x * b[0] + y * b[1] + z * b[2]);
+				const raw = light[i * PORTAL_DIRECTIONS + bin]! * (cosA / distance2) * cosR;
+				weights[i] = raw;
+				rawTotal += raw;
 			}
-			if (totalSamples < 1) {
-				for (let i = 0; i < n; i++) weights[i] = entry.cells[i]!.area;
-			} else {
-				const mean = totalMeasured / totalSamples;
-				const raw = new Float64Array(n);
-				let rawTotal = 0;
-				for (let i = 0; i < n; i++) {
-					const cell = entry.cells[i]!;
-					// Use a point inside the clipped region, not the rectangle centre:
-					// an arch cell's centre can lie outside its own support.
-					const inside = sampleCell(cell, 0.5, 0.5, 0.5);
-					const point: Vec3 = [
-						entry.center[0] + entry.tangent[0] * inside.x,
-						entry.center[1] + inside.y,
-						entry.center[2] + entry.tangent[2] * inside.x,
-					];
-					const dx = origin[0] - point[0];
-					const dy = origin[1] - point[1];
-					const dz = origin[2] - point[2];
-					const distance2 = dx * dx + dy * dy + dz * dz;
-					if (!(distance2 > 1e-12)) continue;
-					const inv = 1 / Math.sqrt(distance2);
-					const d: Vec3 = [dx * inv, dy * inv, dz * inv];
-					const h: Vec3 =
-						side === 0 ? entry.normal : [-entry.normal[0], -entry.normal[1], -entry.normal[2]];
-					const cosA = Math.abs(d[0] * h[0] + d[1] * h[1] + d[2] * h[2]);
-					// d points from the aperture cell to the receiver, so the receiver
-					// cosine is along −d (the direction it actually sees).
-					const cosR = -(d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2]);
-					if (!(cosA > 1e-9) || !(cosR > 0)) continue;
-					const bin = portalDirectionBin(entry, side, d);
-					if (bin < 0) continue;
-					const at = i * PORTAL_DIRECTIONS + bin;
-					const count = samples[at]!;
-					const lum = count > 0 ? measured[at]! / count : mean;
-					raw[i] = Math.max(0, lum) * cell.area * (cosA / distance2) * cosR;
-					rawTotal += raw[i]!;
-				}
-				if (!(rawTotal > 0)) {
-					for (let i = 0; i < n; i++) weights[i] = entry.cells[i]!.area;
-				} else {
-					for (let i = 0; i < n; i++) {
-						const uniform = (entry.cells[i]!.area / entry.area) * rawTotal;
-						weights[i] = (1 - PORTAL_FLOOR) * raw[i]! + PORTAL_FLOOR * uniform;
-					}
-				}
-			}
-		}
 		let total = 0;
-		for (let i = 0; i < n; i++) total += weights[i]!;
-		for (let i = 0; i < n; i++) cdf[i + 1] = cdf[i]! + weights[i]!;
-		return { side, weights, cdf, total };
+		for (let i = 0; i < n; i++) {
+			if (rawTotal > 0)
+				weights[i] = (1 - PORTAL_FLOOR) * weights[i]! + PORTAL_FLOOR * (shares[i]! * rawTotal);
+			else weights[i] = areas[i]!;
+			total += weights[i]!;
+		}
+		return { weights, cdf: null, total };
 	}
 
 	#prepare(origin: Vec3, normal: Vec3): ScoreCache {
@@ -192,7 +243,7 @@ export class PortalGuide {
 			this.#same(this.#cache.normal, normal)
 		)
 			return this.#cache;
-		const entries = this.table.portals.map((entry) => this.#score(entry, origin, normal));
+		const entries = this.table.portals.map((_, index) => this.#score(index, origin, normal));
 		let total = 0;
 		for (const entry of entries) total += entry.total;
 		this.#cache = { origin, normal, entries, total };
@@ -257,7 +308,7 @@ export class PortalGuide {
 				const entry = this.table.portals[a];
 				const score = scored.entries[a];
 				if (entry && score && score.total > 0) {
-					const cell = choose(score.cdf, sample(k, 7));
+					const cell = choose((score.cdf ??= sumsOf(score.weights)), sample(k, 7));
 					const bounds = entry.cells[cell]!;
 					const point = sampleCell(bounds, sample(k, 8), sample(k, 9), sample(k, 10));
 					const target: Vec3 = [

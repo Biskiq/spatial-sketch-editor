@@ -350,7 +350,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 
 	it('transports each distant source under its own plan and reports per-source variability', async () => {
 		const fixture = await settled({ twoSources: true });
-		const { outcome, released } = await run(fixture, { ...SMALL, rootsPerReplicate: 256 });
+		const { outcome, released } = await run(fixture, { ...SMALL, replicates: 8, rootsPerReplicate: 256 });
 		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 		expect([...outcome.report.sources].sort()).toEqual(['moon', 'sun']);
 		const perSource = outcome.report.variability!.perSource;
@@ -359,6 +359,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 			expect(entry.flux).toBeGreaterThanOrEqual(0);
 			expect(entry.standardError).toBeGreaterThanOrEqual(0);
 		}
+		// Two replicates would know their own error too badly for this.
 		expect(Math.abs(perSource.sun!.flux - ANALYTIC_CAUSTIC_FLUX)).toBeLessThan(
 			4 * perSource.sun!.standardError,
 		);

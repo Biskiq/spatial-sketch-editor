@@ -25,6 +25,7 @@ import {
 	type GatherWork,
 	type ReceiverGatherContext,
 } from './receiver-gather';
+import { hashString128 } from './measure-stage';
 import { gatherReflected, litPointsSteps, type LitPoints } from './reflected-gather';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
@@ -32,6 +33,7 @@ import {
 	projectSpectralBundle,
 	SPECTRAL_BUNDLE_LANES,
 	type SpectralBundlePayload,
+	type SpectralLanes,
 } from './wavelength-lanes';
 
 /** Independent batches a variance can be measured from. */
@@ -44,6 +46,8 @@ export const LIT_PHOTONS = 4096;
 /** The cells that gather, as flat arrays: they are sent to other workers. */
 export type GatherCells = {
 	readonly count: number;
+	/** A number of each cell that it keeps whatever else changes; its random numbers follow from it. */
+	readonly names: Uint32Array;
 	/** First triangle of each cell, and one more entry for the end. */
 	readonly starts: Uint32Array;
 	/** World-space corners of the triangles, and the area of the cell up to and with each. */
@@ -66,6 +70,7 @@ export function* packGatherCellsSteps(
 	const bindingByPatch = new Map(bindings.map((binding) => [binding.patchKey, binding]));
 	const materials = [...new Set(bindings.map((binding) => binding.material))];
 	const indexOf = new Map(materials.map((id, index) => [id, index]));
+	const names = new Uint32Array(leaves.length);
 	const starts = new Uint32Array(leaves.length + 1);
 	const corners = createFloats();
 	const areas = createFloats();
@@ -76,6 +81,7 @@ export function* packGatherCellsSteps(
 		starts[i + 1] = starts[i]!;
 		const binding = bindingByPatch.get(leafPatchKeyOf(leafPatchKeys, leaf) ?? '');
 		if (!binding) continue;
+		names[i] = Number.parseInt(hashString128(leaf.cellId).slice(-8), 16);
 		const cell = prepareGatherCell(mesh, leaf, binding);
 		for (const corner of cell.corners) corners.add(corner);
 		areas.add(cell.cumulativeArea);
@@ -85,6 +91,7 @@ export function* packGatherCellsSteps(
 	}
 	return {
 		count: leaves.length,
+		names,
 		starts,
 		corners: corners.all(),
 		areas: areas.all(),
@@ -158,17 +165,22 @@ export type GatherRequest = {
 };
 
 export type GatherBlock = {
-	/** Basis irradiance of each cell, three values, summed over the samples. */
+	/** Basis irradiance summed over the samples: of each batch, each cell, three values. */
 	readonly sums: Float64Array;
 	/** Radiance shown along the normal. Only for a source that eye paths sample themselves. */
 	readonly shown: Float64Array | null;
 	/** Light on all cells of the block, three values for each batch it took. */
 	readonly flux: Float64Array;
+	/** Of each batch, its samples with light and the most that one of them brought. */
+	readonly lit: Float64Array;
 	/** Every sample of light that stays with the cells: `cells` names them, `light` holds them. */
 	readonly cells: Uint32Array;
 	readonly light: Float64Array;
 	readonly work: GatherWork;
 };
+
+const payloadOf = (light: SpectralLanes) =>
+	light.payload(DEFAULT_SPECTRAL_BASIS.basisId, SPECTRAL_MEASURE_TAG);
 
 /** Direction, first node, lanes, weights in use, weights. */
 const LIGHT = 6 + SPECTRAL_BUNDLE_LANES;
@@ -202,8 +214,21 @@ export function eachGathered(
 export const isSampledWhereSeen = (source: GatheredSource): source is DistantSource =>
 	source.kind === 'distant';
 
+/** Samples that someone else took: what one item, a cell in one batch, was given. */
+export type GatherSamples = {
+	readonly work: GatherWork;
+	/** First sample of each item, cells first and then their batches, and one more for the end. */
+	readonly starts: Uint32Array;
+	readonly payload: (sample: number) => SpectralBundlePayload;
+	readonly direction: (sample: number) => Vec3;
+};
+
 export type GatherBlocks = {
 	steps(request: GatherRequest): Generator<void, GatherBlock, void>;
+	/** The block of samples that were taken elsewhere with the draws of `steps`. */
+	fromSamples(request: GatherRequest, samples: GatherSamples): Generator<void, GatherBlock, void>;
+	/** The photons that light a block of light that reflected once, the same for the whole batch. */
+	litSteps(request: GatherRequest, work: GatherWork): Generator<void, LitPoints, void>;
 };
 
 export function openGatherBlocks(
@@ -220,41 +245,102 @@ export function openGatherBlocks(
 	/** Photons of the last few batches asked for: every block of a batch reads the same ones. */
 	const lit = new Map<string, LitPoints>();
 
+	function* litSteps(
+		{ source: index, batch, visit }: GatherRequest,
+		work: GatherWork,
+	): Generator<void, LitPoints, void> {
+		const source = sources[index]!;
+		if (batch === null || !isSampledWhereSeen(source)) throw new Error('gather-block-source');
+		const stream = index * GATHER_BATCHES + batch;
+		const key = `${stream}|${visit}`;
+		const known = lit.get(key);
+		if (known) return known;
+		const random = gatherStream(seed, -1, stream, visit);
+		const points = yield* litPointsSteps(ctx, sheets, source, LIT_PHOTONS, random, work);
+		if (lit.size >= 2) lit.delete(lit.keys().next().value!);
+		lit.set(key, points);
+		return points;
+	}
+
+	/** Adds samples to a block, and what they show where eye paths see that for themselves. */
+	function depositor(request: GatherRequest) {
+		const { from, to, batch } = request;
+		const batches = batch === null ? request.batches : 1;
+		const out = collectBlock(
+			to - from,
+			batches,
+			batch === null && isSampledWhereSeen(sources[request.source]!),
+		);
+		const { shown } = out;
+		return {
+			out,
+			/** For the samples of cell `i`. */
+			of(i: number) {
+				const area = cells.frames[i * FRAME + 3]!;
+				const response = shown ? responses[cells.material[i]!]! : null;
+				const normal = gatherCellNormal(cells, i);
+				const [t, u] = tangentFrame(normal);
+				return (b: number, payload: SpectralBundlePayload, incomingDirection: Vec3) => {
+					out.add(i - from, b, area, payload);
+					if (!shown) out.keep(i, payload, incomingDirection);
+					if (!shown || !response) return;
+					const wi = toLocal(incomingDirection, t, u, normal);
+					const radiance = matteRadiance(response, payload, wi, [0, 0, 1]);
+					for (let c = 0; c < 3; c++) shown[(i - from) * 3 + c]! += radiance[c]!;
+				};
+			},
+		};
+	}
+
+	function* fromSamples(
+		request: GatherRequest,
+		{ work, starts, payload, direction }: GatherSamples,
+	): Generator<void, GatherBlock, void> {
+		const { from, to, batch } = request;
+		const { out, of } = depositor(request);
+		const batches = batch === null ? request.batches : 1;
+		for (let i = from, item = 0; i < to; i++, item += batches) {
+			if (starts[item] === starts[item + batches]) continue;
+			if (item % 64 === 0) yield;
+			const deposit = of(i);
+			for (let b = 0; b < batches; b++)
+				for (let k = starts[item + b]!; k < starts[item + b + 1]!; k++)
+					deposit(b, payload(k), direction(k));
+		}
+		const { sums, shown, flux, lit } = out;
+		return { sums, shown, flux, lit, work, ...out.kept() };
+	}
+
 	function* direct(request: GatherRequest): Generator<void, GatherBlock, void> {
 		const { from, to, samples, batches, visit } = request;
 		const source = sources[request.source]!;
-		const out = collectBlock(to - from, batches, isSampledWhereSeen(source));
-		const { work, sums, shown, flux } = out;
+		const { out, of } = depositor(request);
+		const { work, sums, shown, flux, lit } = out;
 		let sinceYield = SAMPLE_STEP;
 		for (let i = from; i < to; i++) {
-			const material = cells.material[i]!;
-			if (material < 0) continue;
+			if (cells.material[i]! < 0) continue;
 			const cell = cellAt(cells, i);
-			const area = cells.frames[i * FRAME + 3]!;
-			const response = shown ? responses[material]! : null;
-			const [t, u] = tangentFrame(cell.normal);
+			const add = of(i);
 			for (let b = 0; b < batches; b++) {
 				if (sinceYield >= SAMPLE_STEP) {
 					sinceYield = 0;
 					yield;
 				}
 				const queries = work.queries;
-				const deposit: GatherDeposit = (light, incomingDirection) => {
-					const payload = light.payload(DEFAULT_SPECTRAL_BASIS.basisId, SPECTRAL_MEASURE_TAG);
-					out.add(i - from, b, area, payload);
-					if (!shown) out.keep(i, payload, incomingDirection);
-					if (!shown || !response) return;
-					const wi = toLocal(incomingDirection, t, u, cell.normal);
-					const radiance = matteRadiance(response, payload, wi, [0, 0, 1]);
-					for (let c = 0; c < 3; c++) shown[(i - from) * 3 + c]! += radiance[c]!;
-				};
-				const random = gatherStream(seed, i, request.source * GATHER_BATCHES + b, visit);
+				const deposit: GatherDeposit = (light, incomingDirection) =>
+					add(b, payloadOf(light), incomingDirection);
+				const random = gatherStream(
+					seed,
+					cells.names[i]!,
+					request.source * GATHER_BATCHES + b,
+					visit,
+				);
 				gatherCell(ctx, sheets, source, cell, samples, random, work, deposit);
 				// A sample takes two ray queries at most, but a point behind a sheet draws the sun many times.
 				sinceYield += Math.max(samples, (work.queries - queries) / 2);
 			}
 		}
-		return { sums, shown, flux, work, ...out.kept() };
+		return { sums, shown, flux, lit, work, ...out.kept() };
 	}
 
 	function* reflected(
@@ -263,16 +349,9 @@ export function openGatherBlocks(
 	): Generator<void, GatherBlock, void> {
 		const { from, to, samples, batch, visit } = request;
 		const stream = request.source * GATHER_BATCHES + batch;
-		const out = collectBlock(to - from, 1, false);
+		const { out, of } = depositor(request);
 		const { work, sums, flux } = out;
-		const key = `${stream}|${visit}`;
-		let points = lit.get(key);
-		if (!points) {
-			const random = gatherStream(seed, -1, stream, visit);
-			points = yield* litPointsSteps(ctx, sheets, source, LIT_PHOTONS, random, work);
-			if (lit.size >= 2) lit.delete(lit.keys().next().value!);
-			lit.set(key, points);
-		}
+		const points = yield* litSteps(request, work);
 		let since = work.queries;
 		for (let i = from; i < to; i++) {
 			// A cell takes four ray queries, or a few dozen when it looks into the sun patch.
@@ -283,22 +362,21 @@ export function openGatherBlocks(
 			if (cells.material[i]! < 0) continue;
 			const cell = cellAt(cells, i);
 			if (cell.cumulativeArea.length === 0) continue;
-			const area = cells.frames[i * FRAME + 3]!;
-			const random = gatherStream(seed, i, stream, -1 - visit);
-			const deposit: GatherDeposit = (light, incomingDirection) => {
-				const payload = light.payload(DEFAULT_SPECTRAL_BASIS.basisId, SPECTRAL_MEASURE_TAG);
-				out.add(i - from, 0, area, payload);
-				out.keep(i, payload, incomingDirection);
-			};
+			const random = gatherStream(seed, cells.names[i]!, stream, -1 - visit);
+			const add = of(i);
+			const deposit: GatherDeposit = (light, incomingDirection) =>
+				add(0, payloadOf(light), incomingDirection);
 			for (let k = 0; k < samples; k++) {
 				const point = pointOn(cell, random(), random(), random());
 				gatherReflected(ctx, sheets, source, points, point, random, work, deposit);
 			}
 		}
-		return { sums, shown: null, flux, work, ...out.kept() };
+		return { sums, shown: null, flux, lit: out.lit, work, ...out.kept() };
 	}
 
 	return {
+		fromSamples,
+		litSteps,
 		steps(request) {
 			if (request.batch === null) return direct(request);
 			const source = sources[request.source]!;
@@ -309,21 +387,28 @@ export function openGatherBlocks(
 }
 
 function collectBlock(count: number, batches: number, shown: boolean) {
-	const sums = new Float64Array(count * 3);
+	const sums = new Float64Array(batches * count * 3);
 	const flux = new Float64Array(batches * 3);
+	const lit = new Float64Array(batches * 2);
 	const cells: number[] = [];
 	let light = new Float64Array(LIGHT * 256);
 	return {
 		sums,
 		flux,
+		lit,
 		shown: shown ? new Float64Array(count * 3) : null,
 		work: newGatherWork(),
 		add(cell: number, batch: number, area: number, payload: SpectralBundlePayload) {
 			const basis = projectSpectralBundle(payload);
+			let size = 0;
 			for (let c = 0; c < 3; c++) {
-				sums[cell * 3 + c]! += basis[c]!;
+				sums[(batch * count + cell) * 3 + c]! += basis[c]!;
 				flux[batch * 3 + c]! += basis[c]! * area;
+				size += Math.abs(basis[c]!) * area;
 			}
+			if (!(size > 0)) return;
+			lit[batch * 2]! += 1;
+			lit[batch * 2 + 1] = Math.max(lit[batch * 2 + 1]!, size);
 		},
 		keep(cell: number, payload: SpectralBundlePayload, direction: Vec3) {
 			const at = cells.length * LIGHT;

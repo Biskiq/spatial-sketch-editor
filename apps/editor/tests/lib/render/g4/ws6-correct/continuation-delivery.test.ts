@@ -1155,9 +1155,8 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 				(group) => group.group === 'flux:chart-component',
 			);
 			expect(charts!.worstSe).toBeGreaterThan(charts!.worstTarget);
-			expect(stats.lastReport?.allocation?.sources[0]?.unresolvedFlags).toContain(
-				'sparse-caster-support',
-			);
+			// Whether a pilot met such a root is chance; production did.
+			expect(stats.lastReport?.terminal?.casters.some(({ sparse }) => sparse)).toBe(true);
 			expect(stats.lastReport?.roots).toBe(65_536);
 			// Real first light, allocation preflight and both milestones ran on the
 			// resident scene host with one producer resident at a time.

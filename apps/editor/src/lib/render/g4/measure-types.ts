@@ -13,6 +13,7 @@ import {
 	type ValidationResult,
 } from './contract';
 import type { AcceptedDomain, ResolvedSupport, SurfaceAddress } from './domain';
+import type { BoundIncidentDeposit } from './incident-history';
 import { upperTriangleLength, type MeanCovarianceResult } from './moments';
 import type {
 	OwnershipLedger,
@@ -101,6 +102,8 @@ export type PreparedLight = {
 	readonly place: Uint32Array;
 	/** One vector per entry. */
 	readonly sums: Float64Array;
+	/** Entries up to the end of each root. */
+	readonly ends: Uint32Array;
 };
 
 /** Consecutive planned roots of one source and replicate. */
@@ -125,9 +128,27 @@ export type PreparedOrderedBlock = OrderedRootRange & {
 	readonly domains: PreparedLight;
 };
 
+/** A root that was traced without a history; whoever traced it vouches for it. */
+export type RecordedRoot = {
+	/** What names its result: the same words mean the same root. */
+	readonly words: Uint32Array;
+	readonly miss: boolean;
+	/** The light it may lack, or `null` when it is whole. */
+	readonly omittedMassBound: number | null;
+	/** Where it left light, or the root of another block that left the same. */
+	readonly deposits: readonly MeasuredDeposit[] | PreparedRootOf;
+};
+export type PreparedRootOf = { readonly block: PreparedOrderedBlock; readonly index: number };
+export type MeasuredDeposit = Pick<
+	BoundIncidentDeposit,
+	'eventId' | 'leafId' | 'domainKey' | 'payload'
+>;
+
 export type OrderedBlockPreparation = {
 	/** Admit the next roots of the block, in order. */
 	add(rawRoots: readonly unknown[]): PrepareOrderedResult<null>;
+	/** Take the next root of the block as it was recorded. */
+	record(root: RecordedRoot): PrepareOrderedResult<null>;
 	/** The block once every root is in. */
 	finish(): PrepareOrderedResult<PreparedOrderedBlock>;
 };
@@ -269,6 +290,8 @@ export type RawReadRequest = {
 	readonly sourceFilter: readonly string[] | null;
 	readonly gains: Readonly<Record<string, number>>;
 	readonly allowProvisional?: boolean;
+	/** `false` for a caller that only wants the light: its covariance is most of a read. */
+	readonly covariance?: false;
 };
 
 export type DomainIntegralRequest = {

@@ -13,6 +13,14 @@ fn frameOf(n: vec3f) -> Frame {
 fn toLocal(f: Frame, v: vec3f) -> vec3f { return vec3f(dot(v, f.t), dot(v, f.b), dot(v, f.n)); }
 fn toWorld(f: Frame, v: vec3f) -> vec3f { return v.x * f.t + v.y * f.b + v.z * f.n; }
 
+/** A direction in a cone about \`axis\`, even over its solid angle. */
+fn coneOf(axis: vec3f, solidAngle: f32, u1: f32, u2: f32) -> vec3f {
+	let k = u1 * solidAngle / (2. * PI);
+	let s = sqrt(max(0., k * (2. - k)));
+	let f = frameOf(axis);
+	return normalize(s * cos(2. * PI * u2) * f.t + s * sin(2. * PI * u2) * f.b + (1. - k) * axis);
+}
+
 fn alphaOf(roughness: f32) -> f32 { let r = clamp(roughness, 0.045, 1.); return r * r; }
 fn ggxD(h: vec3f, a: f32) -> f32 {
 	if (h.z <= 0.) { return 0.; }

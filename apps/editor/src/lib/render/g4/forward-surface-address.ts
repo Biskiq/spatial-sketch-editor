@@ -6,6 +6,7 @@ import type { FogVolume } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { intersectEmitter, type RectEmitter } from '../emitters/sampling';
+import { drainSteps } from '../optics/cooperative';
 import type { OpticalScene } from '../optics/scene';
 import type { Interface, OpticalHit, SurfaceShading } from '../optics/types';
 import { luminance, type From } from '../transport/context';
@@ -48,6 +49,7 @@ import {
 	type SinkPayload,
 	type SpectralMeasureTag,
 } from './incident-quantity';
+import { digest128Steps } from './measure-stage';
 import { EMPTY_PREFIX_FLAGS, advancePrefixFlags } from './path';
 import type { SamplingPlan } from './sampling-plan';
 import type { QualifiedUnitConversion } from './units';
@@ -270,6 +272,42 @@ function physicalSourceDescriptor(source: AdmittedForwardSource): unknown {
 	];
 }
 
+/** These describe the whole scene, over a megabyte for a large one, and every plan and wave holds them. */
+const recipeKey = (contract: string, parts: readonly unknown[]) =>
+	`${contract}:${drainSteps(digest128Steps(encodeCanonicalTuple(parts)))}`;
+
+/** What a scene holds changes only with its epoch, and every block of paths asks for it. */
+const sceneKeys = new WeakMap<OpticalScene, { readonly epoch: unknown; readonly key: string }>();
+function sceneKey(scene: OpticalScene): string {
+	const epoch = scene.epoch();
+	const known = sceneKeys.get(scene);
+	if (epoch && known?.epoch === epoch) return known.key;
+	const key = recipeKey(
+		'g4-forward-scene/v1',
+		[...scene.occurrences.entries()]
+			.sort(([a], [b]) => compareCodeUnits(a, b))
+			.map(([path, occ]) => [
+				path,
+				occ.mesh.data.key,
+				occ.parity,
+				[...occ.record.world],
+				occ.materials.map((m) =>
+					m
+						? [
+								m.id,
+								m.drawableId ?? null,
+								m.side,
+								m.blockBothSides ?? false,
+								describeInterface(m.surface),
+							]
+						: null,
+				),
+			]),
+	);
+	sceneKeys.set(scene, { epoch, key });
+	return key;
+}
+
 function transportInputsDescriptor(input: {
 	readonly scene: OpticalScene;
 	readonly shading: ReadonlyMap<string, SurfaceShading>;
@@ -277,25 +315,6 @@ function transportInputsDescriptor(input: {
 	readonly weather?: Weather;
 	readonly rectEmitters?: readonly RectEmitter[];
 }): unknown {
-	const sceneEntries = [...input.scene.occurrences.entries()]
-		.sort(([a], [b]) => compareCodeUnits(a, b))
-		.map(([path, occ]) => [
-			path,
-			occ.mesh.data.key,
-			occ.parity,
-			[...occ.record.world],
-			occ.materials.map((m) =>
-				m
-					? [
-							m.id,
-							m.drawableId ?? null,
-							m.side,
-							m.blockBothSides ?? false,
-							describeInterface(m.surface),
-						]
-					: null,
-			),
-		]);
 	const shadingEntries = [...input.shading.entries()]
 		.sort(([a], [b]) => compareCodeUnits(a, b))
 		.map(([id, s]) => [
@@ -326,7 +345,7 @@ function transportInputsDescriptor(input: {
 		? [input.weather.layer, input.weather.bodies, input.weather.sky, input.weather.ground]
 		: null;
 	const rectEntries = (input.rectEmitters ?? []).map((r) => [r.center, r.u, r.v]);
-	return [sceneEntries, shadingEntries, fogEntries, weatherEntry, rectEntries];
+	return [sceneKey(input.scene), shadingEntries, fogEntries, weatherEntry, rectEntries];
 }
 
 function sourceProposalFamily(source: AdmittedForwardSource): string {
@@ -398,8 +417,7 @@ export function deriveForwardProducerRecipe(input: {
 	}
 	const limits: ForwardTransportLimits = { ...DEFAULT_FORWARD_LIMITS, ...input.limits };
 	const opaqueMode: OpaqueProposalMode = input.opaqueProposalMode ?? 'label-after-direction';
-	const physicalRecipeKey = encodeCanonicalTuple([
-		'g4-forward-physical/v1',
+	const physicalRecipeKey = recipeKey('g4-forward-physical/v2', [
 		input.source.sourceId,
 		input.source.storedGain,
 		physicalSourceDescriptor(input.source),
@@ -415,8 +433,7 @@ export function deriveForwardProducerRecipe(input: {
 				]
 			: []),
 	]);
-	const proposalKey = encodeCanonicalTuple([
-		'g4-forward-proposal/v1',
+	const proposalKey = recipeKey('g4-forward-proposal/v2', [
 		sourceProposalFamily(input.source),
 		opaqueMode,
 		input.spectral.mode,
@@ -444,8 +461,7 @@ export function deriveForwardProducerRecipe(input: {
 	const skyGuideTerm = input.skyCasterGuide
 		? [input.skyCasterGuide.baseShare, input.skyCasterGuide.boxes.map((box) => [box.min, box.max])]
 		: null;
-	const samplingRecipeKey = encodeCanonicalTuple([
-		'g4-forward-sampling/v1',
+	const samplingRecipeKey = recipeKey('g4-forward-sampling/v2', [
 		FORWARD_PDF_FAMILY,
 		proposalKey,
 		launchGuideTerm === null ? null : [LAUNCH_GUIDE_PDF_FAMILY, launchGuideTerm],

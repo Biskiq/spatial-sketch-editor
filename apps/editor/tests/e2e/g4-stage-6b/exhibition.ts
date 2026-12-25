@@ -29,6 +29,7 @@
  * exhibition light also reaches the Artwork by way of glossy walls and floors.
  */
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
+import { surfaceKey, type LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import {
 	createEmptyWallFirstLayoutDocument,
 	planCreateWallFirstOpening,
@@ -162,6 +163,8 @@ export type ExhibitionWorldOptions = {
 	readonly localHour?: number;
 	readonly revisionId?: string;
 	readonly compact?: boolean;
+	/** How many galleries stand apart from each other, four in a row. All but the first have `-gn` after each id. */
+	readonly galleries?: number;
 	readonly preview?: boolean;
 	/** Linear gain on the disc-free sky (`artistic.skyTint`, channels in [0, 4]). */
 	readonly skyGain?: number;
@@ -171,10 +174,15 @@ export type ExhibitionWorldOptions = {
 	readonly fog?: readonly FogVolume[];
 	/** WS8 dielectric medium-edit journey: changed amber transmittance and Cauchy coefficients. */
 	readonly mediumEdit?: boolean;
+	/** Metres by which one object stands somewhere else. */
+	readonly moved?: { readonly id: string; readonly by: readonly [number, number, number] };
 };
 
 type Vec2 = [number, number];
 type Vec3 = [number, number, number];
+const GALLERY_STEP = { x: EXHIBITION.width + 6, z: EXHIBITION.depth + 6 } as const;
+const galleryAt = (n: number): Vec2 => [(n % 4) * GALLERY_STEP.x, Math.floor(n / 4) * GALLERY_STEP.z];
+const inGallery = (id: string, n: number) => (n ? `${id}-g${n}` : id);
 const box = (x0: number, z0: number, x1: number, z1: number): Vec2[] => [
 	[x0, z0],
 	[x1, z0],
@@ -295,7 +303,7 @@ export const EXHIBITION_OPENINGS = {
 export const EXHIBITION_WS2 = { width: 6, depth: 6, height: 3 } as const;
 
 /** The accepted exhibition Layout document: three ground-level rooms in a row. */
-export function exhibitionLayout(options: { compact?: boolean } = {}): LayoutDocument {
+export function exhibitionLayout(options: { compact?: boolean; galleries?: number } = {}): LayoutDocument {
 	if (options.compact) {
 		const { width: W, depth: D } = EXHIBITION_WS2;
 		const doc: LayoutDocument = {
@@ -314,27 +322,32 @@ export function exhibitionLayout(options: { compact?: boolean } = {}): LayoutDoc
 		...createEmptyWallFirstLayoutDocument(),
 		levels: [{ id: EXHIBITION_IDS.level, name: 'Ground', elevation: 0 }],
 	};
-	doc = chain(doc, EXHIBITION_IDS.level, EXHIBITION_IDS.shell, box(0, 0, W, D), H, true);
-	doc = chain(doc, EXHIBITION_IDS.level, EXHIBITION_IDS.partitionWest, [[PW, 0], [PW, D]], H, false, [
-		{ pointIndex: 0, wallId: wallOn(doc, EXHIBITION_IDS.level, 1, 0, PW) },
-		{ pointIndex: 1, wallId: wallOn(doc, EXHIBITION_IDS.level, 1, D, PW) },
-	]);
-	doc = chain(doc, EXHIBITION_IDS.level, EXHIBITION_IDS.partitionEast, [[PE, 0], [PE, D]], H, false, [
-		{ pointIndex: 0, wallId: wallOn(doc, EXHIBITION_IDS.level, 1, 0, PE) },
-		{ pointIndex: 1, wallId: wallOn(doc, EXHIBITION_IDS.level, 1, D, PE) },
-	]);
-	for (const [id, spec] of Object.entries(EXHIBITION_OPENINGS)) {
-		doc = opening(doc, EXHIBITION_IDS.level, `gallery-${id}`, spec.axis, spec.at, spec.along, {
-			kind: spec.kind,
-			width: spec.width,
-			height: spec.height,
-			sillHeight: spec.sillHeight,
-		});
+	const regions: LayoutRegion[] = [];
+	for (let n = 0; n < (options.galleries ?? 1); n++) {
+		const [x, z] = galleryAt(n);
+		const id = (name: string) => inGallery(name, n);
+		const { level } = EXHIBITION_IDS;
+		doc = chain(doc, level, id(EXHIBITION_IDS.shell), box(x, z, x + W, z + D), H, true);
+		for (const [name, at] of [
+			[EXHIBITION_IDS.partitionWest, x + PW],
+			[EXHIBITION_IDS.partitionEast, x + PE],
+		] as const)
+			doc = chain(doc, level, id(name), [[at, z], [at, z + D]], H, false, [
+				{ pointIndex: 0, wallId: wallOn(doc, level, 1, z, at) },
+				{ pointIndex: 1, wallId: wallOn(doc, level, 1, z + D, at) },
+			]);
+		for (const [name, spec] of Object.entries(EXHIBITION_OPENINGS)) {
+			const [at, along] = spec.axis === 0 ? [x + spec.at, z + spec.along] : [z + spec.at, x + spec.along];
+			doc = opening(doc, level, id(`gallery-${name}`), spec.axis, at, along, {
+				kind: spec.kind,
+				width: spec.width,
+				height: spec.height,
+				sillHeight: spec.sillHeight,
+			});
+		}
+		regions.push(region(id(EXHIBITION_IDS.floorRegion), level, 'floor', 0, 0.3, box(x, z, x + W, z + D)));
 	}
-	doc = {
-		...doc,
-		regions: [region(EXHIBITION_IDS.floorRegion, EXHIBITION_IDS.level, 'floor', 0, 0.3, box(0, 0, W, D))],
-	};
+	doc = { ...doc, regions };
 	const compiled = compileWallFirstLayoutGeometry(doc);
 	if ((compiled.issues ?? []).length > 0) {
 		throw new Error(`Exhibition: compile issues ${JSON.stringify(compiled.issues).slice(0, 800)}`);
@@ -519,16 +532,20 @@ function exhibitionFloorFinishes(layout: LayoutDocument) {
 			finish: { materialId: 'stone-travertine' },
 		},
 	];
+	for (const { id } of layout.regions ?? [])
+		if (id !== EXHIBITION_IDS.floorRegion)
+			surfaces.push({ surface: { kind: 'region-face', regionId: id, face: 'top' }, finish: { materialId: 'stone-travertine' } });
 	if (compiled) {
 		for (const room of compiled.rooms) {
-			const centerX = (room.bounds2.min[0] + room.bounds2.max[0]) / 2;
+			const centerX = ((room.bounds2.min[0] + room.bounds2.max[0]) / 2) % GALLERY_STEP.x;
 			surfaces.push({
 				surface: { kind: 'room-floor', roomId: room.roomId },
 				finish: { materialId: roomFinish(centerX) },
 			});
 		}
 	}
-	return surfaces;
+	const key = ({ surface }: { surface: LayoutSurfaceRef }) => surfaceKey(surface);
+	return surfaces.sort((a, b) => (key(a) < key(b) ? -1 : 1));
 }
 
 export type ExhibitionVariant =
@@ -961,17 +978,49 @@ export function exhibitionScene(
 	};
 }
 
+function withGalleries(scene: CameraFreeSceneDocument, count: number): CameraFreeSceneDocument {
+	if (count === 1) return scene;
+	return {
+		...scene,
+		entities: Array.from({ length: count }, (_, n) =>
+			scene.entities.map((entity) => {
+				if (!('position' in entity)) throw new Error('An object stands nowhere.');
+				const [x, z] = galleryAt(n);
+				const [px, py, pz] = entity.position;
+				return { ...entity, id: inGallery(entity.id, n), position: [px + x, py, pz + z] };
+			}),
+		).flat() as CameraFreeSceneDocument['entities'],
+	};
+}
+
+function withMoved(
+	scene: CameraFreeSceneDocument,
+	{ id, by }: NonNullable<ExhibitionWorldOptions['moved']>,
+): CameraFreeSceneDocument {
+	if (!scene.entities.some((entity) => entity.id === id)) throw new Error(`No object ${id} to move.`);
+	return {
+		...scene,
+		entities: scene.entities.map((entity) =>
+			entity.id === id && 'position' in entity
+				? { ...entity, position: entity.position.map((v, i) => v + by[i]!) as Vec3 }
+				: entity,
+		) as CameraFreeSceneDocument['entities'],
+	};
+}
+
 /** The admitted exhibition envelope with material resources and dependency locks. */
 export async function exhibitionEnvelope(
 	options: ExhibitionWorldOptions = {},
 ): Promise<ProjectEnvelope> {
 	const hall = options.variant === 'hall';
-	const layout = hall ? grandHallLayout() : exhibitionLayout({ compact: options.compact });
+	const layout = hall ? grandHallLayout() : exhibitionLayout(options);
 	const { recipes, hashes } = await exhibitionMaterials(options);
 	const { glazing, mirror, brass, opticalClear, opticalAmber } = hashes;
-	const scene = hall
+	const built = hall
 		? hallExhibitionScene({ glazing, mirror, brass, opticalClear, opticalAmber }, options)
 		: exhibitionScene(layout, hashes, options);
+	const many = withGalleries(built, options.galleries ?? 1);
+	const scene = options.moved ? withMoved(many, options.moved) : many;
 	const resourceEntries =
 		options.variant === 'ws8U'
 			? [

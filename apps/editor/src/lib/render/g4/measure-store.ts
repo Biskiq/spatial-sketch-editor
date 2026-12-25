@@ -24,6 +24,7 @@ import {
 	checkIntervalConflict,
 	createOrderedDigestChain,
 	prepareAndValidateBatch,
+	momentsOfDeposits,
 	projectRootToPreparedItem,
 	stageReplicateTransition,
 	summarizeOrderedPreparedBlock,
@@ -59,6 +60,7 @@ import {
 	type OrderedRangeWriter,
 	type OrderedRootRange,
 	type PreparedLight,
+	type PreparedRootOf,
 	type PreparedOrderedBlock,
 	type PrepareOrderedResult,
 	type RangeCommitResult,
@@ -418,19 +420,31 @@ function lightPacker() {
 	const names = new Map<string, number>();
 	const place: number[] = [];
 	const sums: number[] = [];
-	return {
-		add(name: string, sum: readonly number[]): void {
+	const ends: number[] = [];
+	const packer = {
+		add(name: string, sum: Iterable<number>): void {
 			let index = names.get(name);
 			if (index === undefined) names.set(name, (index = names.size));
 			place.push(index);
 			sums.push(...sum);
 		},
+		/** The light of one root of another block. */
+		copy(from: PreparedLight, index: number, dimension: number): void {
+			for (let i = index === 0 ? 0 : from.ends[index - 1]!; i < from.ends[index]!; i++)
+				packer.add(
+					from.names[from.place[i]!]!,
+					from.sums.subarray(i * dimension, (i + 1) * dimension),
+				);
+		},
+		endRoot: () => void ends.push(place.length),
 		pack: (): PreparedLight => ({
 			names: [...names.keys()],
 			place: Uint32Array.from(place),
 			sums: Float64Array.from(sums),
+			ends: Uint32Array.from(ends),
 		}),
 	};
+	return packer;
 }
 
 function prepareOrderedBlockOnRuntime(
@@ -454,6 +468,24 @@ function prepareOrderedBlockOnRuntime(
 	const omitted: number[] = [];
 	let missCount = 0;
 	let next = 0;
+	const take = (
+		miss: boolean,
+		omittedMassBound: number | null,
+		from: PreparedOrderedRoot['moments'] | PreparedRootOf,
+	) => {
+		next += 1;
+		if (miss) missCount += 1;
+		if (omittedMassBound !== null) omitted.push(omittedMassBound);
+		if ('block' in from) {
+			leaves.copy(from.block.leaves, from.index, rt.layout.dimension);
+			domains.copy(from.block.domains, from.index, rt.layout.dimension);
+		} else {
+			for (const [leafId, sum] of from.leafSums) leaves.add(leafId, sum);
+			for (const [key, sum] of from.domainSums) domains.add(key, sum);
+		}
+		leaves.endRoot();
+		domains.endRoot();
+	};
 	return {
 		ok: true,
 		value: {
@@ -475,13 +507,28 @@ function prepareOrderedBlockOnRuntime(
 							reason: 'block-out-of-order',
 							message: `Expected ordinal ${firstOrdinal + next}, got ${root.ordinal}.`,
 						};
-					next += 1;
 					chain.text(root.digest);
-					if (root.miss) missCount += 1;
-					if (root.provisional) omitted.push(root.omittedMassBound);
-					for (const [leafId, sum] of root.moments.leafSums) leaves.add(leafId, sum);
-					for (const [key, sum] of root.moments.domainSums) domains.add(key, sum);
+					take(root.miss, root.provisional ? root.omittedMassBound : null, root.moments);
 				}
+				return { ok: true, value: null };
+			},
+			record({ words, miss, omittedMassBound, deposits }) {
+				let from: Parameters<typeof take>[2];
+				if ('block' in deposits) from = deposits;
+				else {
+					const moments = momentsOfDeposits(
+						{ deposits, ordinal: firstOrdinal + next },
+						planSpec,
+						rt.layout,
+						rt.domainSnapshot.units.source,
+						rt.config,
+					);
+					if (!moments.ok)
+						return moments.failure as Extract<RangeCommitResult, { readonly ok: false }>;
+					from = moments.value;
+				}
+				chain.uints(words);
+				take(miss, omittedMassBound, from);
 				return { ok: true, value: null };
 			},
 			finish: () =>

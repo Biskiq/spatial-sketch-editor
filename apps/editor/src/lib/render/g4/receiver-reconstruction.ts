@@ -1852,6 +1852,7 @@ export function readRawReceiverField(input: {
 					? { expectedPartitionGeneration: input.expectedPartitionGeneration }
 					: {}),
 			},
+			covariance: false,
 			functional: input.functional,
 			sourceFilter: input.sourceFilter,
 			gains: input.gains,
@@ -2068,6 +2069,7 @@ export async function readRawReceiverFieldCooperative(
 					? { expectedPartitionGeneration: input.expectedPartitionGeneration }
 					: {}),
 			},
+			covariance: false,
 			functional: input.functional,
 			sourceFilter: input.sourceFilter,
 			gains: input.gains,

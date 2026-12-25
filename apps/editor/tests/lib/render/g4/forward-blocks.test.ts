@@ -7,6 +7,7 @@ import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
 } from '$lib/render/g4/ws6-caustic-continuation';
+import { createGpuTransport } from '$lib/render/gpu-photons/transport-help';
 import { createOpticalCapacity, type OpticalCapacity } from '$lib/render/optics/capacity';
 import { createTileHelpers } from '$lib/render/transport/tile-helpers';
 import { lateWorker } from './late-worker';
@@ -87,7 +88,7 @@ describe('the plan of a solve', () => {
 			job,
 			stopped: () => false,
 		});
-		const capacity = createOpticalCapacity();
+		const capacity = createOpticalCapacity({ cpu: 2 ** 30, gpu: 2 ** 28 });
 		let traced = 0;
 		const pool = createTileHelpers({
 			capacity,
@@ -100,7 +101,6 @@ describe('the plan of a solve', () => {
 		const task = pool.beginDesign(fixture.world.scene, {
 			epoch,
 			job,
-			cpuBytes: capacity.limits().cpu,
 		});
 		const there = await task.result;
 		expect(pool.count()).toBe(1);
@@ -158,5 +158,18 @@ describe('photon blocks', () => {
 		pool.release();
 		// Both keep the receiver geometry of their scene, and nothing else.
 		expect(capacity.stats().used).toEqual(quiet.stats().used);
+	}, 120_000);
+
+	it('say why the GPU left them to the workers, and give the same light', async () => {
+		const alone = await solve(await scene(), evenPlan(), 8192);
+		const pool = createTileHelpers({
+			photons: createGpuTransport({ device: async () => null }),
+			spawn: () => lateWorker(() => undefined, () => 0),
+		});
+		const helped = await solve(await scene(), evenPlan(), 8192, { helpers: pool });
+		pool.release();
+		const told = 'gpu-paths-refused:no-gpu';
+		expect(helped.at(-1)!.labels).toContain(told);
+		expect(helped.map((round) => ({ ...round, labels: round.labels.filter((label) => label !== told) }))).toEqual(alone);
 	}, 120_000);
 });

@@ -8,6 +8,8 @@ import type { OpticalScene } from '../optics/scene';
 import { directionSet, type DirectionSet } from './directions';
 import { castPoint, type PointRays } from './display-rays';
 import type { CastWork, PatchSet } from './exchange';
+import type { RowBlock, RowRequest } from './row-blocks';
+import type { ShadowBlock, ShadowRequest } from './shadow-blocks';
 
 /** Rays of a block, about 20 ms of work, and between two looks at the clock. */
 const BLOCK_RAYS = 4096;
@@ -15,7 +17,12 @@ const STEP_RAYS = 64;
 /** Fewer rays than this are cast before a helper could start. */
 const WORTH_SHARING = 200_000;
 
-export type DisplayPoint = { readonly origin: Vec3; readonly hemisphere: Vec3 | null };
+export type DisplayPoint = {
+	readonly origin: Vec3;
+	readonly hemisphere: Vec3 | null;
+	/** Which of its rays to cast, by their place among the directions above it; all if left out. */
+	readonly only?: Uint16Array;
+};
 export type PointOccurrences = PatchSet['occurrences'];
 
 export type PointRequest = {
@@ -39,9 +46,11 @@ export type PointBlock = {
 export type PointHelper = {
 	readonly room: number;
 	cast(request: PointRequest): Promise<PointBlock | null>;
+	exchange(request: RowRequest): Promise<RowBlock | null>;
+	shadows(request: ShadowRequest): Promise<ShadowBlock | null>;
 };
 
-/** Helpers for the display rays of one update. */
+/** Helpers for the rays of one update, between patches and for its display. */
 export type PointHelp = {
 	/** Send them the patches too; until then they only hold the scene. */
 	open(occurrences: PointOccurrences): void;
@@ -67,6 +76,14 @@ export function hemisphereOf(ds: DirectionSet): (hemisphere: Vec3 | null) => Uin
 	};
 }
 
+type Above = ReturnType<typeof hemisphereOf>;
+
+/** The directions that are asked of a point. */
+const askedOf = (above: Above, { hemisphere, only }: DisplayPoint): Uint16Array => {
+	const all = above(hemisphere);
+	return only ? only.map((k) => all[k]!) : all;
+};
+
 export function* pointBlockSteps(
 	scene: OpticalScene,
 	occurrences: PointOccurrences,
@@ -75,17 +92,18 @@ export function* pointBlockSteps(
 ): Generator<void, PointBlock, void> {
 	const ds = directionSet(stride);
 	const work: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
-	const sizes = points.map(({ hemisphere }) => above(hemisphere).length);
+	const directions = points.map((point) => askedOf(above, point));
+	const sizes = directions.map(({ length }) => length);
 	const count = sizes.reduce((sum, n) => sum + n, 0);
 	const target = wide ? new Int32Array(count) : new Int16Array(count);
 	const distance = new Float32Array(count);
 	const tinted: number[] = [];
 	const transmission: number[] = [];
 	let at = 0;
-	for (const [i, { origin, hemisphere }] of points.entries()) {
+	for (const [i, { origin }] of points.entries()) {
 		const rays: PointRays = {
 			origin,
-			indices: above(hemisphere),
+			indices: directions[i]!,
 			target: target.subarray(at, at + sizes[i]!),
 			distance: distance.subarray(at, at + sizes[i]!),
 			transmission: new Map(),
@@ -130,9 +148,10 @@ export async function castPointsTogether(input: {
 	const starts: number[] = [];
 	let rays = 0;
 	let total = 0;
-	for (const [i, { hemisphere }] of points.entries()) {
+	const sizeOf = ({ hemisphere, only }: DisplayPoint) => (only ?? above(hemisphere)).length;
+	for (const [i, point] of points.entries()) {
 		if (rays === 0) starts.push(i);
-		const n = above(hemisphere).length;
+		const n = sizeOf(point);
 		total += n;
 		rays = rays + n >= BLOCK_RAYS ? 0 : rays + n;
 	}
@@ -161,8 +180,8 @@ export async function castPointsTogether(input: {
 		finish(k, block) {
 			let at = 0;
 			let tint = 0;
-			for (const [i, { hemisphere }] of requests[k]!.points.entries()) {
-				const end = at + above(hemisphere).length;
+			for (const [i, point] of requests[k]!.points.entries()) {
+				const end = at + sizeOf(point);
 				const transmission = new Map<number, Vec3>();
 				for (; tint < block.tinted.length && block.tinted[tint]! < end; tint++)
 					transmission.set(block.tinted[tint]! - at, [

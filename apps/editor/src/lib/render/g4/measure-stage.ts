@@ -21,6 +21,7 @@ import { projectSpectralBundle, spectralBundleLanes } from './wavelength-lanes';
 import {
 	addLaunchToAccumChecked,
 	makeAccum,
+	type MeasuredDeposit,
 	type MomentAccum,
 	type RangeCommitResult,
 	type RawMeasureStoreConfig,
@@ -53,7 +54,7 @@ export type PreparedBatch = {
 };
 
 export function projectDepositToBasis(
-	deposit: BoundIncidentDeposit,
+	deposit: Pick<BoundIncidentDeposit, 'eventId' | 'payload'>,
 	layout: BasisLayout,
 	targetSourceUnits: SourceUnits,
 	options: {
@@ -393,7 +394,28 @@ export function projectRootToPreparedItem(
 ):
 	| { readonly ok: true; readonly item: PreparedRootItem }
 	| { readonly ok: false; readonly failure: RangeCommitResult } {
-	if (root.deposits.length === 0) return { ok: true, item: { root, ...NO_DEPOSITS } };
+	const { deposits, draw } = root;
+	const moments = momentsOfDeposits(
+		{ deposits, ordinal: draw.ordinal },
+		planSpec,
+		layout,
+		targetSourceUnits,
+		config,
+	);
+	return moments.ok ? { ok: true, item: { root, ...moments.value } } : moments;
+}
+
+/** The sums of one root over leaves and domains. */
+export function momentsOfDeposits(
+	root: { readonly deposits: readonly MeasuredDeposit[]; readonly ordinal: number },
+	planSpec: SamplingPlanSpec,
+	layout: BasisLayout,
+	targetSourceUnits: SourceUnits,
+	config: RawMeasureStoreConfig,
+):
+	| { readonly ok: true; readonly value: Omit<PreparedRootItem, 'root'> }
+	| { readonly ok: false; readonly failure: RangeCommitResult } {
+	if (root.deposits.length === 0) return { ok: true, value: NO_DEPOSITS };
 	const d = layout.dimension;
 	const leafSums = new Map<string, number[]>();
 	const domainSums = new Map<string, number[]>();
@@ -424,7 +446,7 @@ export function projectRootToPreparedItem(
 					failure: freezeContract({
 						ok: false,
 						reason: 'numerical-overflow',
-						message: `Deposit accumulation overflowed finite range on root ordinal ${root.draw.ordinal}.`,
+						message: `Deposit accumulation overflowed finite range on root ordinal ${root.ordinal}.`,
 					}),
 				};
 			vec[c] = nextLeaf;
@@ -463,7 +485,7 @@ export function projectRootToPreparedItem(
 			};
 		domainOuters.set(domKey, outer.value);
 	}
-	return { ok: true, item: { root, leafSums, leafOuters, domainSums, domainOuters } };
+	return { ok: true, value: { leafSums, leafOuters, domainSums, domainOuters } };
 }
 
 export function prepareAndValidateBatch(
@@ -665,6 +687,13 @@ export function hashString128(text: string): string {
 	return hasher.digest();
 }
 
+/** The four 32-bit words of `hashString128`. Seeds come from here: its text starts with a length. */
+export function hashWords128(text: string): readonly [number, number, number, number] {
+	const hasher = new String128Hasher();
+	hasher.update(text);
+	return hasher.words();
+}
+
 /** Incremental `hashString128`: any split of a text gives that text's hash. */
 export class String128Hasher {
 	private h1 = 0x811c9dc5 | 0;
@@ -693,7 +722,7 @@ export class String128Hasher {
 		this.length += text.length;
 	}
 
-	digest(): string {
+	words(): readonly [number, number, number, number] {
 		let { h1, h2, h3, h4 } = this;
 		const n = this.length | 0;
 		h1 ^= n;
@@ -712,14 +741,12 @@ export class String128Hasher {
 		h2 = (h2 + h1) | 0;
 		h3 = (h3 + h1) | 0;
 		h4 = (h4 + h1) | 0;
-		return (
-			this.length.toString(36) +
-			':' +
-			(h1 >>> 0).toString(16).padStart(8, '0') +
-			(h2 >>> 0).toString(16).padStart(8, '0') +
-			(h3 >>> 0).toString(16).padStart(8, '0') +
-			(h4 >>> 0).toString(16).padStart(8, '0')
-		);
+		return [h1 >>> 0, h2 >>> 0, h3 >>> 0, h4 >>> 0];
+	}
+
+	digest(): string {
+		const hex = this.words().map((word) => word.toString(16).padStart(8, '0'));
+		return `${this.length.toString(36)}:${hex.join('')}`;
 	}
 }
 

@@ -6,14 +6,17 @@
  * the optical capacity before it is made and is the first thing to go when anything else needs the
  * room; without room there are fewer helpers, or none, and the work only takes longer.
  */
+import type { RowBlock } from '../diffuse/row-blocks';
+import type { ShadowBlock } from '../diffuse/shadow-blocks';
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
 import type { PatchHelper, PatchPaths, PatchReadings, SolvedCaustic } from '../g4/caustic-closure';
-import type { ForwardBlock } from '../g4/forward-blocks';
-import type { GatherBlock } from '../g4/gather-block';
+import type { ForwardBlock, ForwardHelper } from '../g4/forward-blocks';
+import type { GatherBlock, GatherRequest } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
 import { KEPT_OPERATORS } from '../g4/shared-lanes';
-import type { SolveHelp } from '../g4/solve-help';
+import type { OrderedRootRange } from '../g4/measure-types';
+import type { PhotonHelp, SolveHelp } from '../g4/solve-help';
 import { traceShareParts } from '../g4/trace-share';
 import type {
 	AllocateCausticProductionPlanResult,
@@ -45,6 +48,18 @@ const IDLE_MS = 15_000;
 /** What a copy grows by in use: guide places of both lights, and the tables of the shading. */
 const WORKING_BYTES = 24 * 2 ** 20;
 const OWNER = 'tile-helper';
+/** What a helper may hold on the GPU while it plans: the World and the paths under way. */
+const PLANNING_GPU_BYTES = 32 * 2 ** 20;
+/**
+ * Its receivers and the light of its pilots, about twice what one to four galleries took. It follows from
+ * the World alone: a plan must not depend on what else happened to hold memory.
+ */
+const planningBytes = (scene: OpticalScene) => (128 + 1.5 * scene.occurrences.size) * 2 ** 20;
+/**
+ * What helpers may hold together of the 4 GB of JavaScript objects that a page shares with its workers,
+ * on any machine. At work each comes to about as much as a plan, so a very large World has only one.
+ */
+const HELPER_OBJECT_BYTES = 800 * 2 ** 20;
 
 /** What a tile's paths read. Two tiles with the same objects read the same world. */
 export type TileWorld = {
@@ -83,6 +98,9 @@ type Helper = {
 	/** The task it is set up for, and what it can do for it. */
 	task: number;
 	readonly skills: Set<TileSkill>;
+	/** The task it was last sent the patches for, and the one it casts display rays for besides. */
+	pointsAsked: number;
+	points: number;
 	/** Operators it still has, the newest last. */
 	operators: readonly Ws6LaneShape[];
 	/** The solve that has it, or 0. */
@@ -100,13 +118,21 @@ export type ViewHelper = PatchHelper & {
 
 export type TileHelpers = ReturnType<typeof createTileHelpers>;
 
+/** Whoever will trace every block, but does not stand yet. */
+const EXPECTED: ForwardHelper = { alone: true, room: 0, trace: () => Promise.resolve(null) };
+
 export function createTileHelpers(options: {
 	readonly spawn: () => TileWorkerLike;
 	readonly capacity?: OpticalCapacity;
+	/** Traces paths as well, ahead of the workers. */
+	readonly photons?: PhotonHelp;
 	readonly count?: number;
 }) {
 	const { spawn, capacity } = options;
 	const count = options.count ?? HELPERS;
+	/** Helpers that a World has room for, at least one. */
+	const crewOf = (scene: OpticalScene) =>
+		Math.max(1, Math.min(count, Math.floor(HELPER_OBJECT_BYTES / planningBytes(scene))));
 	let helpers: Helper[] = [];
 	let serial = 0;
 	/** Every task that has not ended, and whom to tell when a helper can take more for it. */
@@ -151,6 +177,8 @@ export function createTileHelpers(options: {
 			solved: null,
 			task: 0,
 			skills: new Set(),
+			pointsAsked: 0,
+			points: 0,
 			operators: [],
 			held: 0,
 			sending: false,
@@ -163,7 +191,9 @@ export function createTileHelpers(options: {
 		};
 		worker.onmessage = ({ data }) => {
 			if (data.kind === 'failed') drop(helper);
-			else if (data.kind === 'ready') {
+			else if (data.kind === 'ready' && data.skill === 'points') {
+				if (helper.pointsAsked === data.id) helper.points = data.id;
+			} else if (data.kind === 'ready') {
 				if (helper.task !== data.id) helper.skills.clear();
 				helper.task = data.id;
 				helper.skills.add(data.skill);
@@ -231,15 +261,19 @@ export function createTileHelpers(options: {
 	}
 
 	async function prepare(
-		kind: 'tile' | 'solve',
+		kind: 'tile' | 'solve' | 'points',
 		id: number,
 		most: number,
 		world: TileWorld,
 		last: TileMessage | null,
 	): Promise<void> {
 		if (broken || (world.closure && !world.closure.parts)) return;
-		const mine = () => helpers.filter((helper) => helper.held === (kind === 'solve' ? id : 0));
-		const wanted = () => mine().length < most && helpers.length < count;
+		// Display rays need no more than the scene, so who works on a solve of it can cast them too.
+		const usable = (helper: Helper) =>
+			helper.held === (kind === 'solve' ? id : 0) ||
+			(kind === 'points' && helper.epoch === world.scene.epoch());
+		const mine = () => helpers.filter(usable);
+		const wanted = () => mine().length < most && helpers.length < crewOf(world.scene);
 		if (wanted()) {
 			let bytes = WORKING_BYTES;
 			for (const message of [...messages(world, null), ...(last ? [last] : [])]) {
@@ -255,7 +289,7 @@ export function createTileHelpers(options: {
 		}
 		for (const helper of mine()) {
 			// A solve may have taken it meanwhile.
-			if (helper.gone || helper.held !== (kind === 'solve' ? id : 0)) continue;
+			if (helper.gone || !usable(helper)) continue;
 			helper.sending = true;
 			const sent = new Map<string, number>();
 			for (const message of messages(world, helper)) {
@@ -263,10 +297,13 @@ export function createTileHelpers(options: {
 				sent.set(message.kind, bytes);
 				charge(helper, message.kind, bytes);
 				if (helper.gone) break;
+				// Rays of an earlier task would now meet another scene.
+				if (message.kind === 'scene' || message.kind === 'patches')
+					helper.points = helper.pointsAsked = 0;
 				helper.worker.postMessage(message);
 				await yieldCooperative();
 				// A helper that got only some of the parts is of no use to anyone.
-				if (!runs(id)) return drop(helper);
+				if (!runs(id) && (kind !== 'points' || helper.held === 0)) return drop(helper);
 				if (helper.gone) break;
 			}
 			helper.sending = false;
@@ -277,7 +314,11 @@ export function createTileHelpers(options: {
 			helper.solved = world.solved;
 			if (!last) continue;
 			charge(helper, last.kind, plainBytes(last));
-			if (!helper.gone) helper.worker.postMessage(last);
+			if (helper.gone) continue;
+			if (last.kind === 'points') helper.pointsAsked = id;
+			helper.worker.postMessage(
+				last.kind === 'points' ? { ...last, beside: helper.held !== 0 } : last,
+			);
 		}
 	}
 
@@ -286,7 +327,7 @@ export function createTileHelpers(options: {
 	 * holds its helpers until it ends, so other tasks make do with the rest.
 	 */
 	function start(
-		kind: 'tile' | 'solve',
+		kind: 'tile' | 'solve' | 'points',
 		most: number,
 		world: TileWorld,
 		last: ((id: number) => TileMessage) | null,
@@ -296,6 +337,9 @@ export function createTileHelpers(options: {
 		running.set(id, room);
 		if (idle !== null) clearTimeout(idle);
 		idle = null;
+		// The World may have grown.
+		for (const helper of helpers.filter(({ held }) => held === 0).reverse())
+			if (helpers.length > crewOf(world.scene)) drop(helper);
 		if (kind === 'solve')
 			for (const helper of helpers.filter(({ held }) => held === 0).slice(0, most)) {
 				// What a tile was sending it is not whole, so it is of no use to anyone.
@@ -311,6 +355,8 @@ export function createTileHelpers(options: {
 			ready: (skill: TileSkill) =>
 				helpers.filter((helper) => helper.task === id && helper.skills.has(skill)),
 			held: () => helpers.filter((helper) => helper.held === id),
+			/** Those that can cast display rays for it. */
+			casting: () => helpers.filter((helper) => helper.points === id),
 			/** Settles once every helper there is has been sent the world. */
 			prepared,
 			end() {
@@ -393,10 +439,14 @@ export function createTileHelpers(options: {
 		beginSolve(scene, trace, onRoom) {
 			const world = { scene, closure: null, caustic: null, solved: null };
 			const task = start('solve', count, world, (id) => ({ kind: 'solve', id, trace }), onRoom);
+			let photons: ReturnType<PhotonHelp['begin']> | null = null;
+			let gathering: ReturnType<PhotonHelp['gather']> | null = null;
 			for (const helper of task.held()) helper.operators = [];
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
+				refused: () => options.photons?.refused?.() ?? null,
 				gather(setup) {
+					gathering ??= options.photons?.gather({ scene, setup, onRoom }) ?? null;
 					void task.prepared.then(() => {
 						for (const helper of task.held()) {
 							const message: TileMessage = { kind: 'gather-setup', id: task.id, setup };
@@ -405,22 +455,30 @@ export function createTileHelpers(options: {
 						}
 					});
 				},
-				gatherers: () =>
-					task.ready('gather').map((helper) => ({
+				gatherers: () => [
+					...(gathering?.helpers() ?? []),
+					...task.ready('gather').map((helper) => ({
 						get room() {
 							return room(helper);
 						},
-						gather: (request) =>
+						gather: (request: GatherRequest) =>
 							ask<GatherBlock>(helper, (id) => ({ kind: 'gather-block', id, request })),
 					})),
-				tracers: () =>
-					task.ready('trace').map((helper) => ({
+				],
+				trace(tracer, contexts) {
+					photons ??= options.photons?.begin({ scene, tracer, contexts, onRoom }) ?? null;
+				},
+				tracers: () => [
+					// Its place is held until the session says what it traces with: helpers know it sooner.
+					...(photons?.helpers() ?? (options.photons && trace ? [EXPECTED] : [])),
+					...task.ready('trace').map((helper) => ({
 						get room() {
 							return room(helper);
 						},
-						trace: (range) =>
+						trace: (range: OrderedRootRange) =>
 							ask<ForwardBlock>(helper, (id) => ({ kind: 'photon-block', id, range })),
 					})),
+				],
 				smoothers: () =>
 					task.ready('lanes').map((helper) => ({
 						get room() {
@@ -441,30 +499,45 @@ export function createTileHelpers(options: {
 							}));
 						},
 					})),
-				end: task.end,
+				end() {
+					photons?.end();
+					gathering?.end();
+					task.end();
+				},
 			};
 		},
 		/** Cast the display rays of an update of D1. */
 		beginPoints(scene: OpticalScene): PointHelp {
 			const world = { scene, closure: null, caustic: null, solved: null };
-			let task = start('tile', count, world, null);
+			let task = start('points', count, world, null);
+			let opened: PointOccurrences | null = null;
 			let ended = false;
 			return {
 				open(patches) {
+					if (patches === opened) return;
+					opened = patches;
 					const holding = task;
 					void holding.prepared.then(() => {
 						if (ended) return;
-						task = start('tile', count, { ...world, patches }, (id) => ({ kind: 'points', id }));
+						task = start('points', count, { ...world, patches }, (id) => ({
+							kind: 'points',
+							id,
+							beside: false,
+						}));
 						holding.end();
 					});
 				},
 				helpers: () =>
-					task.ready('points').map((helper) => ({
+					task.casting().map((helper) => ({
 						get room() {
 							return helper.gone ? 0 : AHEAD - helper.waiting.size;
 						},
 						cast: (request) =>
 							ask<PointBlock>(helper, (id) => ({ kind: 'point-block', id, request })),
+						exchange: (request) =>
+							ask<RowBlock>(helper, (id) => ({ kind: 'row-block', id, request })),
+						shadows: (request) =>
+							ask<ShadowBlock>(helper, (id) => ({ kind: 'shadow-block', id, request })),
 					})),
 				end() {
 					ended = true;
@@ -473,21 +546,48 @@ export function createTileHelpers(options: {
 			};
 		},
 		/** Have one helper plan a solve; `null` when it cannot. */
-		beginDesign(scene: OpticalScene, design: CausticDesignSetup) {
+		beginDesign(scene: OpticalScene, design: Omit<CausticDesignSetup, 'cpuBytes' | 'gpuBytes'>) {
 			const world = { scene, closure: null, caustic: null, solved: null };
+			// Its memory is set aside before it is asked for anything. Without the GPU's part it plans alone.
+			const cpu = planningBytes(scene);
+			const room = [options.photons ? PLANNING_GPU_BYTES : 0, 0];
+			let lease: CapacityLease | null = null;
+			let gpuBytes = room[0]!;
+			if (capacity) {
+				for (gpuBytes of room)
+					if ((lease = capacity.reserve(OWNER, { gpu: gpuBytes, cpu }, 'job-scratch'))) break;
+				if (!lease) return { result: Promise.resolve(null), end() {} };
+			}
 			const task = start('solve', 1, world, null);
-			const result = task.prepared.then(() => {
+			/** The helper that plans now, and nobody else's while it does. */
+			let planner: Helper | null = null;
+			let ended = false;
+			const end = () => {
+				if (ended) return;
+				ended = true;
+				// A plan cannot be called back, so its worker goes. Only then is the memory free, and no
+				// later task can be given a helper that is still at this one.
+				if (planner) drop(planner);
+				lease?.release();
+				task.end();
+			};
+			const result = task.prepared.then(async () => {
 				const [helper] = task.held();
-				if (!helper) return null;
-				return ask<AllocateCausticProductionPlanResult>(helper, (id) => ({
+				if (!helper || ended) return null;
+				planner = helper;
+				const plan = await ask<AllocateCausticProductionPlanResult>(helper, (id) => ({
 					kind: 'design',
 					id,
-					design,
+					design: { ...design, cpuBytes: cpu, gpuBytes },
 				}));
+				// Planning fills its memory, which it gives back only by leaving. Its receivers are of use to
+				// it only where the workers trace the paths.
+				if (!options.photons) planner = null;
+				return ended ? null : plan;
 			});
 			// The solve it plans may have to wait for its turn; the helper need not wait with it.
-			void result.then(task.end, task.end);
-			return { result, end: task.end };
+			void result.then(end, end);
+			return { result, end };
 		},
 		release,
 		count: () => helpers.length,

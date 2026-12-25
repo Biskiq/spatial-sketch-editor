@@ -7,7 +7,6 @@ const L_SKY = 0u; const L_DISTANT = 1u; const L_POINT = 2u; const L_RECT = 3u;
 /** Solid angle of the sun's disc. */
 const DISC = ${coneSolidAngle(DISTANT_ANGULAR_RADIUS).toExponential(9)};
 
-fn worldFloat(row: u32, i: u32) -> f32 { return world[row + (i >> 2u)][i & 3u]; }
 fn lightRow(l: u32, row: u32) -> vec4f { return world[u.lights + 5u * l + row]; }
 fn lightKind(l: u32) -> u32 { return u32(lightRow(l, 0u).x); }
 
@@ -90,12 +89,6 @@ fn nearChance(l: u32, x: vec3f) -> f32 {
 	return select(1. / f32(u.near), nearWeight(l, x) / total, total > 0.);
 }
 fn noLight() -> LightSample { return LightSample(vec3f(0.), 0., vec3f(0.), 0., 0., false, false, false, false); }
-fn coneOf(axis: vec3f, solidAngle: f32, u1: f32, u2: f32) -> vec3f {
-	let k = u1 * solidAngle / (2. * PI);
-	let s = sqrt(max(0., k * (2. - k)));
-	let f = frameOf(axis);
-	return normalize(s * cos(2. * PI * u2) * f.t + s * sin(2. * PI * u2) * f.b + (1. - k) * axis);
-}
 fn sampleFar(x: vec3f, u0: f32, u1: f32, u2: f32) -> LightSample {
 	var before = 0.;
 	var l = 0u;

@@ -40,7 +40,11 @@ export type ReceiverGeometryCacheStats = {
 /** Most of the cell limit the base may take; the rest is for refinement. */
 const BASE_LEAF_SHARE = 0.5;
 
-/** Cells a base mesh may use under a job's cell limit. */
+/**
+ * Cells a base mesh may use under a job's cell limit. This one limit does not grow with memory: cells
+ * are JavaScript objects, and those of a page and its workers share 4 GB on any machine. Past it the
+ * page is lost, so a World whose coarsest cells are more is refused.
+ */
 export function baseLeafLimit(maxLeaves: number): number {
 	return Math.floor(maxLeaves * BASE_LEAF_SHARE);
 }
@@ -246,6 +250,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 					'g4-receiver-geometry-cache',
 					modeledBytes,
 					'reproducible-cache',
+					options.buildCostMs ?? 100,
 				);
 				// Never retain an uncharged cache entry when the shared pool is full.
 				if (!lease) {

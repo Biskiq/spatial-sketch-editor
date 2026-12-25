@@ -317,7 +317,13 @@ export function unresolvedNote(roots: readonly ForwardRootTraceResult[]): string
 	return root ? ` First unresolved root: ${root.stats.unresolvedReason}.` : '';
 }
 
-export function aggregateRoots(roots: readonly ForwardRootTraceResult[]): {
+/** What a block adds up of a root. */
+export type RootTally = Pick<
+	ForwardRootTraceResult,
+	'sensorPower' | 'exclusiveBreakdown' | 'stats' | 'labels' | 'firstCasterOccurrencePath'
+> & { readonly closedRoot: unknown };
+
+export function aggregateRoots(roots: readonly RootTally[]): {
 	readonly stats: ForwardRangeAggregateStats;
 	readonly labels: readonly string[];
 } {

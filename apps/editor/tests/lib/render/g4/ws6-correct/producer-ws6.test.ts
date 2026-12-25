@@ -88,7 +88,7 @@ describe('WS6-correct production producer wiring', () => {
 			precipitation: 0,
 		};
 		const { direction } = fixture.sources.lights[0] as unknown as { direction: [number, number, number] };
-		const flux = async (weather?: Weather) => {
+		const flux = async (seed: number, weather?: Weather) => {
 			const job = fixture.causticJob(SMALL);
 			const field = {
 				layout: 'e1-horizon/1',
@@ -107,24 +107,29 @@ describe('WS6-correct production producer wiring', () => {
 				fixture.host,
 				2,
 				fixture.epoch(),
-				{ ...job, sources: { ...job.sources, sky } as unknown as typeof job.sources },
+				{ ...job, designEpochTag: `seed-${seed}`, sources: { ...job.sources, sky } as unknown as typeof job.sources },
 				() => false,
 			);
 			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 			return outcome.report.variability!.perSource.sun!.flux as unknown as number;
 		};
-		const clear = await flux();
-		const overcast = await flux({
+		const covered = {
 			layer,
 			bodies: [{ direction, directNormalIlluminance: [0, 0, 0] }],
 			sky: [0, 0, 0],
 			ground: [0, 0, 0],
 			clear: new Float32Array(12),
-		} as unknown as Weather);
-		expect(clear).toBeGreaterThan(0);
+		} as unknown as Weather;
 		// A complete cover is even, so all of the light is dimmed by one factor. The two runs aim
-		// their paths differently, which leaves some noise.
-		expect(Math.abs(overcast / clear / shadow(layer, [0, 0, 0], direction) - 1)).toBeLessThan(0.05);
+		// their paths differently: one pair scatters by 5% (54 seeds), the mean of eight by 1.8%.
+		const ratios: number[] = [];
+		for (let seed = 0; seed < 8; seed++) {
+			const clear = await flux(seed);
+			expect(clear).toBeGreaterThan(0);
+			ratios.push((await flux(seed, covered)) / clear);
+		}
+		const dimmed = ratios.reduce((sum, ratio) => sum + ratio, 0) / ratios.length;
+		expect(Math.abs(dimmed / shadow(layer, [0, 0, 0], direction) - 1)).toBeLessThan(0.05);
 	}, 60_000);
 
 	it('charges statistics as cells light up and stops when they no longer fit', async () => {

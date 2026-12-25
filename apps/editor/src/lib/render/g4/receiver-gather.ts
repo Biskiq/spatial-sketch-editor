@@ -35,7 +35,7 @@ import {
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { SPECTRAL_BUNDLE_LANES, SpectralLanes } from './wavelength-lanes';
 
-const MAX_SHEETS = 32;
+export const MAX_SHEETS = 32;
 const FAR = 1e4;
 
 export type DistantSource = Extract<AdmittedForwardSource, { kind: 'distant' }>;
@@ -143,7 +143,7 @@ type SkySplit = {
 const HALO_CONTRAST = 2;
 const SKY_SPLITS = new WeakMap<object, SkySplit | null>();
 
-function skySplit(source: SkySource): SkySplit | null {
+export function skySplit(source: SkySource): SkySplit | null {
 	const known = SKY_SPLITS.get(source);
 	if (known !== undefined) return known;
 	const { field } = source;
@@ -156,9 +156,11 @@ function skySplit(source: SkySource): SkySplit | null {
 			(Math.cos((j * Math.PI) / rows) - Math.cos(((j + 1) * Math.PI) / rows));
 		for (let i = 0; i < lum.length; i++)
 			lum[i] = 0.2126 * rgb[3 * i]! + 0.7152 * rgb[3 * i + 1]! + 0.0722 * rgb[3 * i + 2]!;
-		// The level half of the upper sky lies under.
+		// The level half of the sky lies under, or of the ground where that is the source.
+		const horizon = Math.ceil(rows / 2) * columns;
+		const ground = lum.subarray(0, horizon).every((l) => l === 0);
 		const order = Array.from(lum.keys())
-			.filter((i) => Math.floor(i / columns) < rows / 2)
+			.filter((i) => i >= horizon === ground)
 			.sort((a, b) => lum[a]! - lum[b]!);
 		let half = 0;
 		let level = 0;
@@ -343,7 +345,7 @@ function gatherFromSource(
 }
 
 /** Below this solid angle the rectangle is flat to rounding, and an even draw over it will do. */
-const FLAT_SOLID_ANGLE = 1e-4;
+export const FLAT_SOLID_ANGLE = 1e-4;
 
 /**
  * A direction drawn evenly over the solid angle of a sheet (Ureña, Fajardo and King 2013), and
@@ -443,9 +445,9 @@ function gatherEvenSky(
  * Draws at a point that a sheet stands between it and the source. A pane passes a ray or turns it
  * back, and that choice is most of the noise.
  */
-const AIMED_DRAWS = 8;
+export const AIMED_DRAWS = 8;
 /** Points this share beyond the edge of a sheet's light still count as behind it. */
-const AIMED_MARGIN = 1.2;
+export const AIMED_MARGIN = 1.2;
 
 /** The light of a distant source at one point. How often it draws depends on the point alone. */
 export function gatherAtPoint(
@@ -576,7 +578,9 @@ export function pointOn(cell: GatherCell, u0: number, u1: number, u2: number): G
 }
 
 /** Steps of Roberts' additive lattice in four dimensions. */
-const LATTICE = [0.8566748838545029, 0.733891856627126, 0.6287067210378087, 0.5385972572236101];
+export const LATTICE = [
+	0.8566748838545029, 0.733891856627126, 0.6287067210378087, 0.5385972572236101,
+];
 
 /**
  * `count` samples of one source on one cell. They are spread over the cell and over each sheet

@@ -942,7 +942,8 @@ export function createCausticController(options: {
 							}
 							admission.lease.release();
 						}
-						const ceiling = degradedBudget.cpuBytes ?? DEFAULT_CAUSTIC_BUDGET.cpuBytes;
+						// Unless the job states a limit, only the ledger of the worker knows what there is room for.
+						const ceiling = degradedBudget.cpuBytes ?? Number.POSITIVE_INFINITY;
 						const residentBytes = current?.token?.bytes ?? 0;
 						const required = estimateMilestoneBytes(ranges);
 						if (!options.capacity && residentBytes + required > ceiling)
@@ -1266,7 +1267,10 @@ export function createCausticController(options: {
 						if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
 						return;
 					}
-					if (outcome.status === 'cancelled' && outcome.reason === 'relight-ready') {
+					if (
+						outcome.status === 'cancelled' &&
+						(outcome.reason === 'relight-ready' || outcome.reason === 'design-ready')
+					) {
 						requestAllocation();
 						return;
 					}

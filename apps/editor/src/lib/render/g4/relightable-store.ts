@@ -96,6 +96,8 @@ export type RelightTransportContext = {
 	readonly maxBounces: number;
 	readonly topK: number;
 	readonly sources: readonly RelightableSourceDescriptor[];
+	/** Names the random streams asked for. Light of other streams is no answer to a request for these. */
+	readonly randomization?: string;
 	/** Source ids in job order (admitted source order before gain edits). */
 	readonly sourceIdsInOrder: readonly string[];
 };
@@ -115,6 +117,8 @@ export type RetainedSourceMoment = {
 
 /** What a gain-only relight needs to keep a planned production's limitations. */
 export type Ws6RetainedDesign = {
+	/** The kept design that planned it. */
+	readonly key?: string;
 	readonly planReasons: readonly string[];
 	readonly sources: readonly {
 		readonly sourceId: string;
@@ -122,6 +126,8 @@ export type Ws6RetainedDesign = {
 		readonly rootsPerReplicate: number;
 		readonly sparse: boolean;
 		readonly unresolvedFlags: readonly string[];
+		/** Where its paths went, for when the light itself is gone and has to be traced again. */
+		readonly aims?: import('./path-budgets').PlannedAims;
 	}[];
 	readonly terminalTargets: import('./ws6-terminal-checks').Ws6SealedTerminalTargets | null;
 	readonly terminalEvidence: import('./ws6-terminal-checks').Ws6TerminalEvidence | null;
@@ -143,6 +149,8 @@ export type RetainedRelightEntry = {
 	readonly retainedChannels: readonly string[];
 	readonly residualSources: readonly string[];
 	readonly orderedSourceIds: readonly string[];
+	/** Names the random streams that it was traced with. */
+	readonly randomization?: string;
 	readonly baseSources: Readonly<Record<string, RelightableSourceDescriptor>>;
 	readonly retainedBytes: number;
 	readonly retainedFieldBytes: number;
@@ -430,6 +438,7 @@ export function buildRelightTransportContext(input: {
 	readonly topK: number;
 	readonly sources: DiffuseSources;
 	readonly admittedSources?: readonly AdmittedForwardSource[];
+	readonly randomization?: string | undefined;
 }): RelightTransportContext {
 	const sources = input.admittedSources
 		? relightSourceDescriptorsFromAdmitted(input.admittedSources)
@@ -484,6 +493,7 @@ export function buildRelightTransportContext(input: {
 		epochKey: input.epochKey,
 		geometryKey: input.geometryKey,
 		...(input.partitionRefinement ? { partitionRefinement: input.partitionRefinement } : {}),
+		...(input.randomization ? { randomization: input.randomization } : {}),
 		route: input.route,
 		spectralKey,
 		shadingDigest,
@@ -799,6 +809,10 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				);
 			let lastReason = 'transport-key-miss';
 			for (const entry of candidates) {
+				if (entry.randomization !== context.randomization) {
+					lastReason = 'other-randomization';
+					continue;
+				}
 				if (entry.rootsPerReplicate < context.rootsPerReplicate) {
 					if (lastReason === 'transport-key-miss') lastReason = 'insufficient-retained-roots';
 					continue;
@@ -1007,6 +1021,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				retainedChannels,
 				residualSources,
 				orderedSourceIds: sourceIds,
+				...(context.randomization ? { randomization: context.randomization } : {}),
 				baseSources,
 				retainedBytes: chargedBytes,
 				retainedFieldBytes,

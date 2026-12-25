@@ -248,6 +248,7 @@ export function validateSecondMomentWitness(
 export type UncertaintyEstimatorKind = 'within-replicate-iid' | 'independent-replicates';
 
 export type UncertaintyWithholdReason =
+	| 'not-requested'
 	| 'insufficient-samples'
 	| 'invalid-inputs'
 	| 'non-iid-sampling-law'

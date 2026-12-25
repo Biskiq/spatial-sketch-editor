@@ -27,12 +27,13 @@ export function holdShared(
 	owner: string,
 	cpu: number,
 	residencyClass: CapacityResidencyClass,
+	savesMs = 0,
 ): SharedCharge | null {
 	let ledger = LEDGERS.get(capacity);
 	if (!ledger) LEDGERS.set(capacity, (ledger = new WeakMap()));
 	let charged = ledger.get(object);
 	if (!charged) {
-		const lease = capacity.reserve(owner, { gpu: 0, cpu }, residencyClass);
+		const lease = capacity.reserve(owner, { gpu: 0, cpu }, residencyClass, savesMs);
 		if (!lease) return null;
 		charged = { holders: 0, bytes: cpu, free: () => lease.release() };
 		ledger.set(object, charged);

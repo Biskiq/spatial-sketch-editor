@@ -10,6 +10,18 @@ import { joinClosure, type ClosurePart } from '../diffuse/closure';
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { OccurrenceEntry } from '../diffuse/exchange';
 import { pointBlockSteps, type PointBlock, type PointRequest } from '../diffuse/point-blocks';
+import {
+	rowBlockBuffers,
+	rowBlockSteps,
+	type RowBlock,
+	type RowRequest,
+} from '../diffuse/row-blocks';
+import {
+	shadowBlockBuffers,
+	shadowBlockSteps,
+	type ShadowBlock,
+	type ShadowRequest,
+} from '../diffuse/shadow-blocks';
 import type { DiffuseSources } from '../diffuse/types';
 import {
 	openCausticPatches,
@@ -20,6 +32,8 @@ import {
 	type PatchReadings,
 	type SolvedCaustic,
 } from '../g4/caustic-closure';
+import { createGpuPhotonTracer, type GpuPhotonTracer } from '../gpu-photons/photon-tracer';
+import { createOpticalCapacity } from '../optics/capacity';
 import { blockBuffers, type ForwardBlock, type ForwardBlockTracer } from '../g4/forward-blocks';
 import {
 	openGatherBlocks,
@@ -118,9 +132,11 @@ export type TileMessage =
 	/** The solve also has light for the receivers to gather. */
 	| { readonly kind: 'gather-setup'; readonly id: number; readonly setup: GatherSetup }
 	| { readonly kind: 'design'; readonly id: number; readonly design: CausticDesignSetup }
-	/** The scene and its patches are here, so display rays may be asked for. */
-	| { readonly kind: 'points'; readonly id: number }
+	/** The scene and its patches are here, so display rays may be asked for, also `beside` a solve. */
+	| { readonly kind: 'points'; readonly id: number; readonly beside: boolean }
 	| { readonly kind: 'point-block'; readonly id: number; readonly request: PointRequest }
+	| { readonly kind: 'row-block'; readonly id: number; readonly request: RowRequest }
+	| { readonly kind: 'shadow-block'; readonly id: number; readonly request: ShadowRequest }
 	| { readonly kind: 'gather-block'; readonly id: number; readonly request: GatherRequest }
 	| { readonly kind: 'photon-block'; readonly id: number; readonly range: OrderedRootRange };
 
@@ -133,6 +149,8 @@ type Block =
 	| GatherBlock
 	| ForwardBlock
 	| PointBlock
+	| RowBlock
+	| ShadowBlock
 	| Ws6LaneReconstructionResult
 	| OwnershipBlock
 	| PatchReadings
@@ -162,8 +180,10 @@ const buffersOf = ({ sum, valid, invalid, guides, bounce, caustic }: TileBlock) 
 		...(caustic ? [caustic.sum, caustic.flags, caustic.unqualified, caustic.bounce.sums] : []),
 	].map((array) => array.buffer as ArrayBuffer);
 
-const gatheredBuffersOf = ({ sums, shown, flux, cells, light }: GatherBlock) =>
-	[sums, flux, cells, light, ...(shown ? [shown] : [])].map((array) => array.buffer as ArrayBuffer);
+const gatheredBuffersOf = ({ sums, shown, flux, lit, cells, light }: GatherBlock) =>
+	[sums, flux, lit, cells, light, ...(shown ? [shown] : [])].map(
+		(array) => array.buffer as ArrayBuffer,
+	);
 
 export function serveTiles(port: TilePort): void {
 	let scene: OpticalScene | null = null;
@@ -181,6 +201,8 @@ export function serveTiles(port: TilePort): void {
 	const solvers = new Map<number, ReturnType<typeof createWs6LaneSolver>>();
 	/** The receivers of the solve it planned last, until that solve starts. */
 	let planned: ReceiverMesh | null = null;
+	/** Traces the pilots of plans on a device of its own. */
+	let recorder: GpuPhotonTracer | null = null;
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
 	let photons: ForwardBlockTracer | null = null;
@@ -254,8 +276,10 @@ export function serveTiles(port: TilePort): void {
 		} else if (message.kind === 'patches') {
 			occurrences.set(message.path, message.entry);
 		} else if (message.kind === 'points') {
-			task = message.id;
-			tracer = gathering = photons = null;
+			if (!message.beside) {
+				task = message.id;
+				tracer = gathering = photons = null;
+			}
 			port.postMessage({ kind: 'ready', id: message.id, skill: 'points' }, []);
 		} else if (message.kind === 'point-block') {
 			const block = drainSteps(pointBlockSteps(scene!, occurrences, message.request));
@@ -265,6 +289,12 @@ export function serveTiles(port: TilePort): void {
 					(array) => array.buffer as ArrayBuffer,
 				),
 			);
+		} else if (message.kind === 'row-block') {
+			const block = drainSteps(rowBlockSteps(scene!, occurrences, message.request));
+			port.postMessage({ kind: 'block', id: message.id, block }, rowBlockBuffers(block));
+		} else if (message.kind === 'shadow-block') {
+			const block = drainSteps(shadowBlockSteps(scene!, message.request));
+			port.postMessage({ kind: 'block', id: message.id, block }, shadowBlockBuffers(block));
 		} else if (message.kind === 'closure') {
 			closureParts.push(message.part);
 			const joined = joinClosure(closureParts);
@@ -325,7 +355,14 @@ export function serveTiles(port: TilePort): void {
 			const { id } = message;
 			task = id;
 			tracer = gathering = photons = planned = null;
-			designCausticProduction(scene!, message.design, () => task !== id).then(
+			const { gpuBytes = 0 } = message.design;
+			if (gpuBytes)
+				recorder ??= createGpuPhotonTracer({
+					capacity: createOpticalCapacity({ gpu: gpuBytes, cpu: 0 }),
+				});
+			recorder?.warm();
+			const paths = gpuBytes && recorder ? recorder : undefined;
+			designCausticProduction(scene!, message.design, () => task !== id, paths).then(
 				({ result, mesh }) => {
 					if (task === id) planned = mesh;
 					port.postMessage({ kind: 'block', id, block: task === id ? result : null }, []);

@@ -39,9 +39,12 @@ D1 keeps the ordinary diffuse solve with its stored rays. It is not replaced.
 7. **I1 schedules and I2 governs memory.** No second scheduler, cache or evidence mechanism.
 8. **Sums that must not depend on order are whole numbers.** Range and the rounding of each deposit need
    bounds before they are used.
-9. **The M2 with 16 GB is the floor, not the ceiling.** It keeps 1 GiB CPU, 256 MiB GPU and 1.25 GiB together.
-   A machine with measured headroom may exceed them. Advertised buffer limits are no evidence of headroom.
-   Until E2 the app gives every machine at most these numbers (`optics/resource-policy.ts`).
+9. **The M2 with 16 GB is the floor, not the ceiling.** It starts from 1 GiB CPU, 256 MiB GPU and 1.25 GiB
+   together. These are where budgets begin, not hard limits (owner, 2026-12-25): with measured headroom any machine,
+   the M2 included, may use more where that buys speed, and gives it back under pressure. No fixed ceiling follows from
+   the 1 GB aim. Advertised buffer limits are no evidence of headroom.
+   Machines that report 8 GB or more grow from there to twice the most that was ever asked for, and halve when memory or
+   frames suffer (`optics/app-capacity.ts`). Other machines keep these numbers.
 10. **The CPU path is the reference and the fallback** until WS7 has passed.
 
 ## Evidence behind them
@@ -102,8 +105,8 @@ events, dispersive replay or provisional light. Those views run on the CPU.
 | A2 · New recipes solved on the GPU ([built](../../qa/g4-stage-6b/ws9-evidence.md#a--sky-tables)) | Within 1e-6 of the CPU solver, or within a bound derived for its use |
 | B1 · Areas and cell size for each area, still on the CPU ([built, off](../../qa/g4-stage-6b/ws9-evidence.md#b1--areas)) | One area gives the present result; flux and light across area borders are conserved; no World is coarsened as a whole |
 | B2 · Path budgets for each source and glass object ([built, off](../../qa/g4-stage-6b/ws9-evidence.md#b2--path-budgets)) | Unbiased against the present estimator; adding a distant pane changes no path that misses it |
-| C1 · First arrivals on the GPU | Same draws, same paths but for a stated share; conservation within 1e-5; what is unsupported goes to the CPU |
-| C2 · Gathering, reconstruction and the hand-off to D1 | Same field as the CPU within the accepted peak, width and flux limits |
+| C1 · First arrivals on the GPU ([built, off](../../qa/g4-stage-6b/ws9-evidence.md#c1--light-paths-on-the-gpu)) | Same draws, same paths but for a stated share; conservation within 1e-5; what is unsupported goes to the CPU |
+| C2 · Gathering ([on](../../qa/g4-stage-6b/ws9-evidence.md#c2--gathering-and-pilots-on-the-gpu)), reconstruction and the hand-off to D1 | Same field as the CPU within the accepted peak, width and flux limits |
 | **C3 · Switched on** | Affected witnesses pass; cold, lamp, sky and hour in open, connected and multilevel Worlds; worker steps and frames within §5.3; memory within the floor |
 
 **JavaScript memory is a target of WS9, not a limit.** The pages and workers that a browser puts in one process
@@ -129,14 +132,14 @@ C1 already writes the path note that WS10 needs. Defining it later would open th
 
 | Checkpoint | Done when |
 | --- | --- |
-| D1 · Path notes, 8 bytes for each path: where it went | Conservative. A path may be named without need, but never missed: also through formerly empty space, on changed trajectories and under changed sampling |
-| D2 · Repair: subtract the old light of named paths, add the new | Bit-identical to a fresh solve of the edited World with the same aims. Any change of aims is itself a dependency |
-| D3 · Sky light split at the horizon | A gain edit of the sky scales its half and equals a fresh solve |
-| **D4 · Repair switched on** | Object, lamp, sky, material and undo journeys; cost of an object edit about the same at 1, 4 and 16 areas |
-| D5 · Aim and status by contribution | `missing-sampled-strata` tells a caster that is out of sight from one that was missed; peaks that matter on screen meet their goals |
-| E1 · Retention by the time a result saves for its bytes | Evicting anything changes time and never light |
-| E2 · Budgets from measured headroom | Frames and cancellation hold while budgets grow; a busy or hot machine gives them back |
-| **E3 · Quality levels** | Evidence for each level; one stronger machine has run the higher ones |
+| D1 · Path notes, 8 bytes for each path: where it went ([on](../../qa/g4-stage-6b/ws9-evidence.md#d1-and-d2--path-notes-and-exact-repair)) | Conservative. A path may be named without need, but never missed: also through formerly empty space, on changed trajectories and under changed sampling |
+| D2 · Repair: trace named paths anew and keep the blocks of the rest ([on](../../qa/g4-stage-6b/ws9-evidence.md#d1-and-d2--path-notes-and-exact-repair)) | Bit-identical to a fresh solve of the edited World with the same aims. Any change of aims is itself a dependency |
+| D3 · Sky light split at the horizon ([on](../../qa/g4-stage-6b/ws9-evidence.md#d3--sky-split-at-the-horizon)) | A gain edit of the sky scales its half and equals a fresh solve |
+| D4 · Repair switched on ([on; the cost still grows with the World](../../qa/g4-stage-6b/ws9-evidence.md#large-worlds)) | Object, lamp, sky, material and undo journeys; cost of an object edit about the same at 1, 4 and 16 areas |
+| D5 · Aim and status by contribution ([gathered light counts; peaks miss](../../qa/g4-stage-6b/ws9-evidence.md#d5--what-a-light-misses)) | `missing-sampled-strata` tells a caster that is out of sight from one that was missed; peaks that matter on screen meet their goals |
+| E1 · Retention by the time a result saves for its bytes ([on](../../qa/g4-stage-6b/ws9-evidence.md#e1-and-e2--retention-and-budgets)) | Evicting anything changes time and never light |
+| E2 · Budgets from measured headroom ([memory grows; helpers and cells do not](../../qa/g4-stage-6b/ws9-evidence.md#e1-and-e2--retention-and-budgets)) | Frames and cancellation hold while budgets grow; a busy or hot machine gives them back. Batches, helpers, retention and cells grow with them: room that nothing uses gains nothing ([log, section 40](../../../broad-research/constructive-optics/g4-transport-experiments/RESEARCH-LOG.md)) |
+| **E3 · Quality levels** ([measured on the M2 only](../../qa/g4-stage-6b/ws9-evidence.md#e3--quality-levels)) | Evidence for each level; one stronger machine has run the higher ones |
 
 **Exact sums do not prove the invalidation right.** D1 and D2 need adversarial cases: an object moved into empty
 space where paths passed, a pane that starts to shadow another, an index of refraction that turns paths, a lamp

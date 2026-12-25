@@ -12,12 +12,15 @@
  */
 import { hashed } from '../transport/random';
 import type { RootRandomStream } from './forward-rng';
-import { hashString128 } from './measure-stage';
+import { hashWords128 } from './measure-stage';
 import { bounceDimension, launchDimension } from './random-coordinates';
 
 /** Slots of one cycle in production; the roots of a replicate are always whole cycles. */
 export const PATH_CYCLE = 4096;
 const GENERAL_SHARE = 1 / 4;
+
+/** The aims of the solve before stay while they leave at most this much more noise than the best. */
+const KEPT_AIMS_NOISE = 1.25;
 
 export type PathBudget = {
 	/** Names the numbers drawn, so that pilots and production never share any. */
@@ -133,6 +136,8 @@ export function choosePathBudget(input: {
 	readonly pilot: PathBudget;
 	/** General first, then every box. */
 	readonly evidence: readonly AimEvidence[];
+	/** The budget of the solve before. Its paths need no tracing where nothing changed. */
+	readonly before?: PathBudget | null;
 }): { readonly budget: PathBudget; readonly noiseRatio: number } | null {
 	const { stream, pilot, evidence } = input;
 	const boxes = pilot.aimed.length;
@@ -146,23 +151,31 @@ export function choosePathBudget(input: {
 	const slots = evidence.map((_, i) => (i ? even.aimed[i - 1]! : even.general));
 	let free = PATH_CYCLE - slots.reduce((sum, count) => sum + count, 0);
 	for (;;) {
-		let best = -1;
+		let next = -1;
 		let bestRate = 0;
 		for (let i = 0; i < slots.length; i++) {
 			if (slots[i]! > free) continue;
 			const rate = load[i]! / (slots[i]! ** 2 * Math.max(1, evidence[i]!.work));
-			if (rate > bestRate) [best, bestRate] = [i, rate];
+			if (rate > bestRate) [next, bestRate] = [i, rate];
 		}
-		if (best < 0) break;
-		free -= slots[best]!;
-		slots[best]! *= 2;
+		if (next < 0) break;
+		free -= slots[next]!;
+		slots[next]! *= 2;
 	}
-	const before = evidence.reduce((sum, { noise }) => sum + noise, 0);
-	const after = load.reduce((sum, value, i) => sum + value / slots[i]!, 0);
-	return {
-		budget: { stream, cycle: PATH_CYCLE, general: slots[0]!, aimed: slots.slice(1) },
-		noiseRatio: before > 0 ? after / before : 1,
-	};
+	const piloted = evidence.reduce((sum, { noise }) => sum + noise, 0);
+	const noiseOf = ({ general, aimed }: PathBudget) =>
+		load.reduce((sum, value, i) => sum + value / (i ? aimed[i - 1]! : general), 0);
+	const best = { stream, cycle: PATH_CYCLE, general: slots[0]!, aimed: slots.slice(1) };
+	const { before } = input;
+	const keep =
+		before?.stream === stream &&
+		before.cycle === PATH_CYCLE &&
+		before.aimed.length === boxes &&
+		before.general > 0 &&
+		before.aimed.every((count) => count > 0) &&
+		noiseOf(before) <= KEPT_AIMS_NOISE * noiseOf(best);
+	const budget = keep ? before : best;
+	return { budget, noiseRatio: piloted > 0 ? noiseOf(budget) / piloted : 1 };
 }
 
 /** First two words of every number drawn by the roots of one aim. */
@@ -173,10 +186,10 @@ export function pathSeed(
 	/** `''` for roots that start anywhere. */
 	occurrence: string,
 ): readonly [number, number] {
-	const digest = hashString128(
-		JSON.stringify(['g4-path/v1', stream, sourceId, replicateId, occurrence]),
+	const [first, second] = hashWords128(
+		JSON.stringify(['g4-path/v2', stream, sourceId, replicateId, occurrence]),
 	);
-	return [Number.parseInt(digest.slice(0, 8), 16), Number.parseInt(digest.slice(8, 16), 16)];
+	return [first, second];
 }
 
 /** The numbers of path `index` of an aim. */

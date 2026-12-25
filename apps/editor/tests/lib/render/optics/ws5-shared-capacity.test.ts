@@ -144,6 +144,32 @@ describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
 		expect(capacity.stats().cacheCount).toBe(0);
 	});
 
+	it('admits nothing against memory that a cache said it would give back and did not', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 100 });
+		const stuck = (id: string, evict: () => void) => {
+			const lease = capacity.reserve(id, { gpu: 0, cpu: 40 }, 'reproducible-cache')!;
+			capacity.registerCache({ id, owner: id, bytes: { gpu: 0, cpu: 40 }, recomputeCostMs: 1, evict });
+			return lease;
+		};
+		// One fails while it leaves, one leaves without letting go.
+		const leases = [
+			stuck('throws', () => {
+				throw new Error('evict');
+			}),
+			stuck('keeps', () => {}),
+		];
+		const wanted = { gpu: 0, cpu: 60 };
+		expect(capacity.reserve('cache', wanted, 'reproducible-cache', 1e6)).toBeNull();
+		expect(capacity.reserve('job', wanted, 'job-scratch')).toBeNull();
+		expect(capacity.admitTimeline('phases', [{ name: 'only', bytes: wanted }])).toMatchObject({
+			ok: false,
+			refusal: { deficitBytes: 40 },
+		});
+		expect(capacity.stats().used.cpu).toBe(80);
+		for (const lease of leases) lease.release();
+		expect(capacity.reserve('job', wanted, 'job-scratch')).not.toBeNull();
+	});
+
 	it('respects pinned cache entries during GreedyDual-Size eviction', () => {
 		const capacity = createOpticalCapacity({ gpu: 0, cpu: 100 });
 		const held = capacity.reserve('pinned-cache', { gpu: 0, cpu: 80 }, 'reproducible-cache')!;
@@ -405,6 +431,85 @@ describe('WS5 · tier detection, degradation ladder & withholding triggers', () 
 		expect(preview.capacity.reserve('preview', { gpu: 0, cpu: 80 })).not.toBeNull();
 		preview.leave();
 		expect(stage.capacity.reserve('stage', { gpu: 50, cpu: 100 })).not.toBeNull();
+	});
+
+	it('grows an elastic budget with what is asked for, and gives room back under strain', () => {
+		let at = 0;
+		const app = createAppCapacity({ gpu: 100, cpu: 100, unified: 150 }, { elastic: true, now: () => at });
+		const { capacity } = app.join();
+		const other = app.join().capacity;
+		const room = () => capacity.limits().cpu;
+		expect(room()).toBe(200);
+		expect(capacity.reserve('large', { gpu: 0, cpu: 260 })).toBeNull();
+		capacity.learn(capacity.demand(), false);
+		expect(capacity.limits()).toEqual({ gpu: 520, cpu: 520, unified: 780 });
+		expect(other.limits()).toEqual(capacity.limits());
+		expect(capacity.reserve('large', { gpu: 0, cpu: 260 })).not.toBeNull();
+		expect(app.join().capacity.limits()).toEqual(capacity.limits());
+		// The same need asks for no more room.
+		capacity.learn(capacity.demand(), false);
+		expect(room()).toBe(520);
+
+		capacity.learn(capacity.demand(), true);
+		expect(room()).toBe(260);
+		at = 59_000;
+		capacity.learn(capacity.demand(), false);
+		expect(room()).toBe(260);
+		at = 61_000;
+		capacity.learn(capacity.demand(), false);
+		expect(room()).toBe(520);
+		// A second strain is remembered for longer, and room never falls below the base.
+		capacity.learn(capacity.demand(), true);
+		at = 122_000;
+		capacity.learn(capacity.demand(), false);
+		expect(room()).toBe(260);
+		for (let n = 0; n < 9; n++) {
+			at += 3_600_000;
+			capacity.learn(capacity.demand(), true);
+			expect(room()).toBeGreaterThanOrEqual(100);
+		}
+	});
+
+	it('leaves a budget alone that is not elastic', () => {
+		const { capacity } = createAppCapacity({ gpu: 100, cpu: 100, unified: 150 }).join();
+		expect(capacity.reserve('large', { gpu: 0, cpu: 260 })).toBeNull();
+		capacity.learn(capacity.demand(), false);
+		expect(capacity.limits()).toEqual({ gpu: 100, cpu: 100, unified: 150 });
+	});
+
+	it('lets a cache take the place of those that save less time for their bytes, or of none', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 100 });
+		const gone: string[] = [];
+		const keep = (id: string, cpu: number, savesMs: number, pinned = false) => {
+			const lease = capacity.reserve(id, { gpu: 0, cpu }, 'reproducible-cache', savesMs);
+			if (lease)
+				capacity.registerCache({
+					id,
+					owner: id,
+					bytes: { gpu: 0, cpu },
+					recomputeCostMs: savesMs,
+					isPinned: () => pinned,
+					evict: () => {
+						gone.push(id);
+						lease.release();
+					},
+				});
+			return lease !== null;
+		};
+		expect(keep('cheap', 40, 40)).toBe(true);
+		expect(keep('dear', 40, 4000)).toBe(true);
+		// Worth more than one of them, but its place alone is not enough: nothing goes for nothing.
+		expect(keep('large', 80, 800)).toBe(false);
+		expect(gone).toEqual([]);
+		expect(keep('worthless', 40, 20)).toBe(false);
+		expect(keep('better', 40, 400, true)).toBe(true);
+		expect(gone).toEqual(['cheap']);
+		// One in use stays, whatever it saves.
+		expect(keep('best', 60, 60_000)).toBe(true);
+		expect(gone).toEqual(['cheap', 'dear']);
+		expect(keep('most', 60, 6_000_000)).toBe(true);
+		expect(gone).toEqual(['cheap', 'dear', 'best']);
+		expect(capacity.stats().used.cpu).toBe(100);
 	});
 
 	it('lets caches go down to a target, the cheapest to rebuild first and none in use', () => {

@@ -14,7 +14,7 @@ import type {
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
-import type { CapacityBytes, CapacityLimits } from './capacity';
+import type { CapacityBytes, CapacityDemand, CapacityLimits } from './capacity';
 import type { SolidExitTable } from './solid-exit-table';
 import type { Epoch, Install, MeshBytes, Query, QueryResult, SolidMedium, Update } from './types';
 
@@ -54,7 +54,7 @@ export type SolidTableOutput = { readonly table: SolidExitTable | null; readonly
 
 export type DiffuseInput = { readonly epoch: Epoch; readonly job: DiffuseJob };
 /** What the worker's own ledger holds, helpers included, so the page can count it. */
-export type WorkerHeld = { readonly held?: CapacityBytes };
+export type WorkerHeld = { readonly held?: CapacityBytes; readonly demand?: CapacityDemand };
 export type DiffuseOutput = WorkerHeld & { readonly outcome: DiffuseOutcome };
 
 export type TraceInput = { readonly epoch: Epoch; readonly job: TraceJob };

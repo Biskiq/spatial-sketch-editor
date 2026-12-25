@@ -341,6 +341,7 @@ export function createGpuView(options: {
 		});
 		if (held.gone) return null;
 		if (!room) {
+			capacity?.noteShortage();
 			drop();
 			return 'out-of-memory';
 		}

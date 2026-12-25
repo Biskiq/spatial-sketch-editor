@@ -264,15 +264,18 @@ export type D1StageOptions = {
 
 type Entries = ReturnType<typeof readParticipants>;
 
-/** Solve the light exchange before there is a place to show it, so that its rays are cast. */
+/**
+ * Solve the light exchange before there is a place to show it, so that its rays are cast. Gives
+ * what whoever traces with this light has to know of it, or null when it is not good enough.
+ */
 export async function solveAhead(
 	client: DiffuseClient,
 	inputs: ReturnType<typeof d1Inputs>,
 	signal: AbortSignal,
 	meter?: TransportMeter,
-): Promise<void> {
+): Promise<Pick<D1Stats, 'labels'> | null> {
 	meter?.reserveBeforeDispatch({ level: 'coarse' });
-	await client.diffuse(
+	const outcome = await client.diffuse(
 		{
 			options: PRODUCTION_DIFFUSE_OPTIONS,
 			reflectance: inputs.reflectance,
@@ -282,10 +285,13 @@ export async function solveAhead(
 		},
 		signal,
 	);
+	if (outcome.status !== 'published' || outcome.result.status !== 'converged') return null;
+	const { labels } = outcome.result;
+	return { labels: [...new Set([...labels, ...inputs.punctual.labels])].sort() };
 }
 
 /**
- * The inputs of the fine level on screen: G3 traces with exactly these sources
+ * The inputs of the light that is solved, on screen or about to be: G3 traces with exactly these sources
  * and closes diffuse continuations on the solve they produced.
  */
 export type D1Settled = {
@@ -300,7 +306,7 @@ export type D1Settled = {
 let settledSerial = 0;
 const settledOf = (
 	inputs: ReturnType<typeof d1Inputs>,
-	stats: D1Stats,
+	stats: Pick<D1Stats, 'labels'>,
 	epochKey?: string | null,
 ): D1Settled => ({
 	serial: ++settledSerial,
@@ -421,6 +427,10 @@ export function createD1Stage(options: D1StageOptions) {
 	let settled: D1Settled | null = null;
 	/** The light that `settled` belongs to; it outlives the display it was first shown in. */
 	let settledLight: string | null = null;
+	/** Its part that names sky and lamps. */
+	let settledFor: string | null = null;
+	/** Rises whenever light that is being solved ahead would come too late. */
+	let lightSerial = 0;
 	/** The read-only presentation illumination of the display on screen. */
 	let activeField: IlluminationField | null = null;
 	const stats = {
@@ -593,6 +603,7 @@ export function createD1Stage(options: D1StageOptions) {
 			if (!settled || !solved.stats.reused || settled.epochKey !== epochKey) {
 				settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
 				settledLight = `${direct}#${radiance}`;
+				settledFor = direct;
 			}
 			stats[level] += 1;
 			provisional = level === 'coarse';
@@ -623,8 +634,24 @@ export function createD1Stage(options: D1StageOptions) {
 		prepare(direct: string, product: GeographicOpticalProduct): void {
 			const world = scene();
 			if (world === null || ahead) return;
-			const inputs = d1Inputs(world, readParticipants(roots()), [], undefined, product, direct);
+			const entries = readParticipants(roots());
+			const inputs = d1Inputs(world, entries, [], undefined, product, direct);
+			const radiance = radianceKey(entries);
+			const epochOf = () => (optical.epoch ? JSON.stringify(optical.epoch()) : null);
+			// Only the place to show it is another.
+			const known = settled?.epochKey === epochOf() && settledLight === `${direct}#${radiance}`;
+			if (known) return;
+			const [serial, epochKey] = [lightSerial, epochOf()];
 			ahead = solveAhead(optical, inputs, ends.signal, options.meter)
+				.then((solved) => {
+					// G3 and G4 need this light and not its display, which takes seconds more.
+					if (!solved || serial !== lightSerial || epochKey !== epochOf()) return;
+					if (settled || radianceKey() !== radiance) return;
+					settled = settledOf(inputs, solved, epochKey);
+					settledLight = `${direct}#${radiance}`;
+					settledFor = direct;
+					options.publish();
+				})
 				.catch(() => {}) // `run` will find out, and say so.
 				.finally(() => {
 					ahead = null;
@@ -679,6 +706,7 @@ export function createD1Stage(options: D1StageOptions) {
 			if (radiance === null || radiance === lastRadiance) return false;
 			lastRadiance = radiance;
 			settled = null;
+			lightSerial++;
 			if (installed !== null || provisional) {
 				installed = null;
 				provisional = false;
@@ -687,19 +715,20 @@ export function createD1Stage(options: D1StageOptions) {
 			}
 			return true;
 		},
-		/** The display is gone; `light` too, unless only its layout is another. */
-		forget(light = true) {
+		/** The display is gone; the light too, unless it is that of `direct`. */
+		forget(direct?: string) {
 			installed = null;
 			provisional = false;
-			if (light) settled = null;
+			if (direct === undefined || settledFor !== direct) settled = null;
+			if (direct === undefined) lightSerial++;
 			activeField = null;
 			shownLayout = null;
 		},
 		/** WS2 · the display layout on screen, or null when no D1 display is installed. */
 		displayLayout: () => shownLayout,
 		illumination: () => activeField,
-		/** The fine D1 level on screen, or null (G3 then waits). */
-		settled: () => settled,
+		/** The light that is solved for `direct`, or null (G3 then waits). */
+		settled: (direct?: string) => (direct === undefined || settledFor === direct ? settled : null),
 		running: () => running,
 		takeAborted() {
 			const value = aborted;

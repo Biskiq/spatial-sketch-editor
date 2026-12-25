@@ -23,7 +23,23 @@ export type ResolvedReceiverAddress =
 	| { readonly kind: 'excluded'; readonly reason?: string }
 	| { readonly kind: 'unresolved'; readonly reason: string };
 
-export type ForwardSurfaceResolver = (hit: OpticalHit) => ResolvedReceiverAddress | null;
+/** What a receiver is found by. */
+export type SurfaceHit = Pick<
+	OpticalHit,
+	| 'instancePath'
+	| 'materialId'
+	| 'materialIndex'
+	| 'groupIndex'
+	| 'sourceTriangle'
+	| 'meshRevision'
+	| 'windingParity'
+	| 'side'
+	| 'position'
+	| 'normal'
+	| 'barycentric'
+> & { readonly shading: Pick<OpticalHit['shading'], 'normal'> };
+
+export type ForwardSurfaceResolver = (hit: SurfaceHit) => ResolvedReceiverAddress | null;
 
 export type ForwardSurfaceResolverMapping =
 	| {
@@ -167,7 +183,7 @@ function validPlanarCharts(m: Record<string, unknown>): boolean {
 
 function resolvePlanarCharts(
 	mapping: ForwardPlanarChartsMapping,
-	hit: OpticalHit,
+	hit: SurfaceHit,
 	coverageRevision: string,
 ): ResolvedReceiverAddress {
 	let best: { chart: ForwardPlanarChart; u: number; v: number; distance: number } | null = null;
@@ -222,7 +238,7 @@ function validMatch(value: unknown): boolean {
 	);
 }
 
-function matches(match: ForwardSurfaceResolverMatch, hit: OpticalHit): boolean {
+function matches(match: ForwardSurfaceResolverMatch, hit: SurfaceHit): boolean {
 	return (
 		(match.occurrencePath === undefined || match.occurrencePath === hit.instancePath) &&
 		(match.materialId === undefined || match.materialId === hit.materialId) &&
@@ -237,7 +253,7 @@ function matches(match: ForwardSurfaceResolverMatch, hit: OpticalHit): boolean {
  * using triangle-barycentric coordinates and parity-matched orthonormal frame.
  */
 export function surfaceAddressFromOpticalHit(
-	hit: OpticalHit,
+	hit: SurfaceHit,
 	coverageRevision: string,
 	options: {
 		readonly component?: string;

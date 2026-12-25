@@ -18,9 +18,13 @@ import {
 import { admitForwardSources } from '../g4/forward-source-admission';
 import {
 	allocateCausticProductionPlan,
+	prepareCausticReceivers,
 	openCausticContinuation,
 	type CausticContinuation,
 } from '../g4/ws6-caustic-continuation';
+import { createKeptLanes } from '../g4/kept-lanes';
+import { createKeptOverlaps } from '../g4/kept-overlaps';
+import { createDesignStore, keptDesignFor } from '../g4/kept-design';
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import {
 	WS6_ALLOCATION_REPLY_CONTRACT,
@@ -43,6 +47,8 @@ import {
 	type CausticResidentOutcome,
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
+import { createGpuTransport } from '../gpu-photons/transport-help';
+import { openDevice } from '../gpu-view/device';
 import { createGpuView } from '../gpu-view/tile-gpu';
 import { createTraceHost } from '../transport/host';
 import {
@@ -69,7 +75,7 @@ import {
 import {
 	appLimits,
 	OPTICAL_FLOOR_POLICY,
-	OPTICAL_WORKING_TARGET_BYTES,
+	workingTarget,
 	readHostDeviceMemory,
 } from './resource-policy';
 import { decodePayload } from './payload';
@@ -143,6 +149,21 @@ export type SceneHostOptions = {
 	readonly spawnTileWorker?: () => TileWorkerLike;
 };
 
+const CAPACITY_REFUSED = 'capacity-admission-refused';
+
+/** What `work` gives, or `null` as soon as the signal says stop, even if it said so before. */
+async function untilAborted<T>(work: Promise<T | null>, signal: AbortSignal): Promise<T | null> {
+	if (signal.aborted) return null;
+	let stop!: () => void;
+	const stopped = new Promise<null>((resolve) => (stop = () => resolve(null)));
+	signal.addEventListener('abort', stop, { once: true });
+	try {
+		return await Promise.race([work, stopped]);
+	} finally {
+		signal.removeEventListener('abort', stop);
+	}
+}
+
 export function createSceneHost(
 	observers: SceneHostObservers = {},
 	hostOptions: SceneHostOptions = {},
@@ -151,6 +172,8 @@ export function createSceneHost(
 	const initialLimits =
 		hostOptions.capacityLimits ?? appLimits({ deviceMemory: readHostDeviceMemory() });
 	const capacity: OpticalCapacity = createOpticalCapacity(initialLimits, {
+		// The page decides, and sends its limits along with the jobs.
+		ceiling: null,
 		evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
 	});
 	/** Synchronized lease representing main-thread GPU + non-caustic CPU bytes (D1, display). */
@@ -175,6 +198,7 @@ export function createSceneHost(
 		return {
 			...value,
 			held: { gpu: Math.max(0, gpu - external.gpu), cpu: Math.max(0, cpu - external.cpu) },
+			demand: capacity.demand(),
 		};
 	};
 	/** WS4b: worker-owned relightable retention integrated with `capacity`. */
@@ -191,20 +215,43 @@ export function createSceneHost(
 		}
 		observers.onCausticGeneration?.(event);
 	});
+	/** One device for all that runs on the GPU here; opened anew after it was lost. */
+	let opened: ReturnType<typeof openDevice> | null = null;
+	const device = () => {
+		opened ??= openDevice().then((made) => {
+			void made?.lost.then(() => {
+				opened = null;
+			});
+			return made;
+		});
+		return opened;
+	};
+	const gpuPhotons = hostOptions.spawnTileWorker ? createGpuTransport({ capacity, device }) : null;
 	const tileHelpers = hostOptions.spawnTileWorker
-		? createTileHelpers({ spawn: hostOptions.spawnTileWorker, capacity })
+		? createTileHelpers({
+				spawn: hostOptions.spawnTileWorker,
+				capacity,
+				...(gpuPhotons ? { photons: gpuPhotons } : {}),
+			})
 		: null;
 	const diffuse = createDiffuseHost(
 		scene,
 		tileHelpers ? () => tileHelpers.beginPoints(scene) : undefined,
 	);
+	const designs = createDesignStore(capacity);
+	const lanes = createKeptLanes(capacity);
+	const overlaps = createKeptOverlaps(capacity);
 	const producing = {
 		capacity,
 		relightable: relightStore,
+		designs,
+		lanes,
+		overlaps,
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
 	};
-	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity }) : null;
+	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity, device }) : null;
 	void gpuView?.warm();
+	gpuPhotons?.warm();
 	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources), {
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
@@ -434,7 +481,7 @@ export function createSceneHost(
 					reason: 'worker-trace-error',
 				}));
 			// The picture is settled: what is kept only to make the next one sooner may go.
-			if (!job.interim) capacity.trim(OPTICAL_WORKING_TARGET_BYTES);
+			if (!job.interim) capacity.trim(workingTarget(capacity.limits()));
 			if (!context.signal.aborted) emit(context, counted({ outcome }), true);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
@@ -572,15 +619,26 @@ export function createSceneHost(
 			emit(context, { outcome }, true);
 			return;
 		}
-		// A design that is still retained may be used again, and only this worker knows it.
-		if (next && tileHelpers && scene.current(epoch) && relightStore.stats().entries === 0)
+		if (next && scene.current(epoch) && keptDesignFor(designs, scene, next.job)) {
+			// A first look would come 11 s sooner than the light and make that 8 to 10 s later. Without one,
+			// only caustics are missing until then: indirect light is shown as soon as it is known.
+			const outcome: CausticResidentOutcome = {
+				status: 'cancelled',
+				epoch,
+				reason: 'design-ready',
+			};
+			emit(context, { outcome }, true);
+			return;
+		}
+		// Neither finished light nor a design is at hand: a helper plans while this worker shows a first look.
+		if (next && tileHelpers && scene.current(epoch))
 			designing = {
 				key: next.key,
 				epoch,
 				...tileHelpers.beginDesign(scene, {
 					epoch,
 					job: next.job,
-					cpuBytes: capacity.limits().cpu,
+					aims: designs.aims(),
 				}),
 			};
 		releaseAllContinuations('superseded');
@@ -805,28 +863,33 @@ export function createSceneHost(
 				observers.onCausticResidency?.(causticResident);
 				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
 				try {
-					const planned =
+					const planning = {
+						scene,
+						d1: diffuse,
+						id,
+						epoch,
+						job,
+						stopped: () => token.stopped || context.signal.aborted,
+						observers: producing,
+					};
+					const design =
 						designing && designing.key === key && sameEpoch(designing.epoch, epoch)
-							? await Promise.race([
-									designing.result,
-									new Promise<null>((resolve) =>
-										context.signal.addEventListener('abort', () => resolve(null), { once: true }),
-									),
-								])
+							? designing
 							: null;
-					dropDesign();
-					const result =
-						planned ??
-						(await allocateCausticProductionPlan({
-							scene,
-							d1: diffuse,
-							id,
-							epoch,
-							job,
-							stopped: () => token.stopped || context.signal.aborted,
-							observers: producing,
-						}));
+					// The solve needs its receivers whatever the plan says of its paths.
+					if (design) await prepareCausticReceivers(planning);
+					const planned = design && (await untilAborted(design.result, context.signal));
+					// A newer solve may have one of its own by now.
+					if (design && designing === design) dropDesign();
+					// Without room for a helper's plan, this worker makes one within what is left.
+					const refused = planned && !planned.ok && planned.outcome.reason === CAPACITY_REFUSED;
+					const result = planning.stopped()
+						? null
+						: planned && !refused
+							? planned
+							: await allocateCausticProductionPlan(planning);
 					if (
+						result &&
 						!token.stopped &&
 						!context.signal.aborted &&
 						scene.current(epoch) &&
@@ -1340,6 +1403,22 @@ export function createSceneHost(
 		if (generationId !== undefined) generations.release(generationId, 'delivery-cancelled');
 	};
 	const options = { integrateSnapshot, requestProduct, onCompletedTokenCancelled } as const;
+	/** Let go of everything that this host holds. */
+	const release = (): void => {
+		releaseAllContinuations('worker-disposed');
+		dropDesign();
+		tileHelpers?.release();
+		gpuView?.release();
+		gpuPhotons?.release();
+		releaseReceiverGeometry(scene);
+		generations.dispose();
+		relightStore.releaseAll();
+		designs.release();
+		lanes.release();
+		overlaps.release();
+		externalCanvasLease?.release();
+		externalCanvasLease = null;
+	};
 	return {
 		options,
 		host: () => {
@@ -1347,12 +1426,7 @@ export function createSceneHost(
 			return {
 				...host,
 				dispose() {
-					releaseAllContinuations('worker-disposed');
-					releaseReceiverGeometry(scene);
-					generations.dispose();
-					relightStore.releaseAll();
-					externalCanvasLease?.release();
-					externalCanvasLease = null;
+					release();
 					host.dispose();
 				},
 			};
@@ -1361,10 +1435,14 @@ export function createSceneHost(
 		generations,
 		capacity,
 		relightStore,
+		designs,
+		lanes,
+		overlaps,
 		tileHelpers,
 		gpuView,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
 		causticStatus,
+		release,
 		causticContinuationCount: () => activeContinuations.size,
 		releaseCausticContinuations: (reason: string) => releaseAllContinuations(reason),
 	} as const;
@@ -1381,12 +1459,7 @@ export function serveSceneHost(
 	return {
 		...served,
 		dispose() {
-			sceneHost.releaseCausticContinuations('worker-disposed');
-			sceneHost.tileHelpers?.release();
-			sceneHost.gpuView?.release();
-			releaseReceiverGeometry(sceneHost.scene);
-			sceneHost.generations.dispose();
-			sceneHost.relightStore.releaseAll();
+			sceneHost.release();
 			served.dispose();
 		},
 	};

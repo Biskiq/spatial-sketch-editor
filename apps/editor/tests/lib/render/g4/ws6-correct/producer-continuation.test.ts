@@ -363,18 +363,23 @@ describe('WS6 producer single continuation', () => {
 				baseCellSizeM: 0.5,
 				splitRounds: [
 					[
-						'v1-cell-26', 'v1-cell-27', 'v1-cell-30', 'v1-cell-44', 'v1-cell-45', 'v1-cell-48',
-						'v1-cell-49', 'v1-cell-50', 'v1-cell-53', 'v1-cell-54', 'v1-cell-55', 'v1-cell-56',
+						'v1-cell-46c47f1dhyuchz88751e5b', 'v1-cell-46c47f1dhyuchzm4751e5b', 'v1-cell-46c47f1dhyuci000751e5b',
+						'v1-cell-46c47f1dhyuci0dw751e5b', 'v1-cell-46c47f1dhz88hz88751e5b', 'v1-cell-46c47f1dhz88hzm4751e5b',
+						'v1-cell-46c47f1dhz88i000751e5b', 'v1-cell-46c47f1dhz88i0dw751e5b', 'v1-cell-46c47f1dhzm4hz88751e5b',
+						'v1-cell-46c47f1dhzm4hzm4751e5b', 'v1-cell-46c47f1dhzm4i000751e5b', 'v1-cell-46c47f1dhzm4i0dw751e5b',
 					],
 					[
-						'v1-cell-26:q0', 'v1-cell-26:q1', 'v1-cell-27:q0', 'v1-cell-30:q0', 'v1-cell-30:q2',
-						'v1-cell-44:q1', 'v1-cell-45:q0', 'v1-cell-45:q1', 'v1-cell-48:q1', 'v1-cell-48:q3',
-						'v1-cell-49:q0', 'v1-cell-49:q1', 'v1-cell-49:q2', 'v1-cell-49:q3', 'v1-cell-50:q0',
-						'v1-cell-50:q1', 'v1-cell-50:q2', 'v1-cell-50:q3', 'v1-cell-53:q3', 'v1-cell-54:q2',
-						'v1-cell-54:q3', 'v1-cell-55:q2', 'v1-cell-55:q3', 'v1-cell-56:q2',
+						'v1-cell-46c47f1dhyuchz88751e5b:q3', 'v1-cell-46c47f1dhyuchzm4751e5b:q2', 'v1-cell-46c47f1dhyuchzm4751e5b:q3',
+						'v1-cell-46c47f1dhyuci000751e5b:q2', 'v1-cell-46c47f1dhyuci000751e5b:q3', 'v1-cell-46c47f1dhyuci0dw751e5b:q2',
+						'v1-cell-46c47f1dhz88hz88751e5b:q1', 'v1-cell-46c47f1dhz88hz88751e5b:q3', 'v1-cell-46c47f1dhz88hzm4751e5b:q0',
+						'v1-cell-46c47f1dhz88hzm4751e5b:q1', 'v1-cell-46c47f1dhz88hzm4751e5b:q2', 'v1-cell-46c47f1dhz88hzm4751e5b:q3',
+						'v1-cell-46c47f1dhz88i000751e5b:q0', 'v1-cell-46c47f1dhz88i000751e5b:q1', 'v1-cell-46c47f1dhz88i000751e5b:q2',
+						'v1-cell-46c47f1dhz88i000751e5b:q3', 'v1-cell-46c47f1dhz88i0dw751e5b:q0', 'v1-cell-46c47f1dhz88i0dw751e5b:q2',
+						'v1-cell-46c47f1dhzm4hz88751e5b:q1', 'v1-cell-46c47f1dhzm4hzm4751e5b:q0', 'v1-cell-46c47f1dhzm4hzm4751e5b:q1',
+						'v1-cell-46c47f1dhzm4i000751e5b:q0', 'v1-cell-46c47f1dhzm4i000751e5b:q1', 'v1-cell-46c47f1dhzm4i0dw751e5b:q0',
 					],
 				],
-				partitionGeneration: 'g4-receiver-partition/v1:36878e2410341738',
+				partitionGeneration: 'g4-receiver-partition/v1:135ea0077c91541b',
 			},
 		} as Ws6ProductionPlan;
 		const capacity = createOpticalCapacity({ gpu: 16 * 1024 * 1024, cpu: 16 * 1024 * 1024 });
