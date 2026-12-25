@@ -139,6 +139,17 @@ describe('blocks of recorded paths', () => {
 		expect(again.prepared).toEqual(made.prepared);
 	});
 
+	it('are an earlier block as it was where no root is stale, and add up to it where one is', () => {
+		const { tracer, records } = opened;
+		const block = drainSteps(tracer.recordedSteps(range(), records()));
+		const nothing = { ...records(), roots: new Uint32Array(0), deposits: new Uint32Array(0) };
+		const stale = new Uint8Array(256);
+		const whole = drainSteps(tracer.recordedSteps(range(), nothing, { block, stale }));
+		expect(whole).toEqual(block);
+		stale[7] = 1;
+		expect(drainSteps(tracer.recordedSteps(range(), records(), { block, stale }))).toEqual(whole);
+	});
+
 	it('are the CPU’s own where nothing was settled', () => {
 		const { tracer, records } = opened;
 		const lost = { ...records(), roots: new Uint32Array(256 * ROOT_WORDS) };

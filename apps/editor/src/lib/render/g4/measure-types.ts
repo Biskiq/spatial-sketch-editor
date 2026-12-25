@@ -290,6 +290,8 @@ export type RawReadRequest = {
 	readonly sourceFilter: readonly string[] | null;
 	readonly gains: Readonly<Record<string, number>>;
 	readonly allowProvisional?: boolean;
+	/** `false` for a caller that only wants the light: its covariance is most of a read. */
+	readonly covariance?: false;
 };
 
 export type DomainIntegralRequest = {

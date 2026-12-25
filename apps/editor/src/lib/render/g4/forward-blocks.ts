@@ -310,6 +310,9 @@ export function createForwardBlockTracer(input: {
 			records: PhotonRecords,
 			earlier?: { readonly block: ForwardBlock; readonly stale: Uint8Array },
 		): Generator<void, ForwardBlock, void> {
+			// Every root left what it left before, so all that is said of them is said already.
+			if (earlier && !earlier.stale.includes(1))
+				return { ...earlier.block, planId: planIdOf(range.sourceId) };
 			const ctx = input.transportOf(range.sourceId);
 			const binding = bindingOf(range);
 			if (!binding.ok) throw new Error(`Producer binding refused: ${binding.reason}`);

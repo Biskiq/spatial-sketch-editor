@@ -270,6 +270,12 @@ function validateReadPreflight(
 	};
 }
 
+const COVARIANCE_NOT_REQUESTED: MeanCovarianceResult = freezeContract({
+	ok: false,
+	reason: 'not-requested',
+	message: 'The caller asked for no covariance.',
+});
+
 function readRawMeasureFromContext(
 	ctx: ReaderContext,
 	request: RawReadRequest,
@@ -387,11 +393,12 @@ function readRawMeasureFromContext(
 				allowedFallback: 'withhold-overflowed-read',
 				message: 'Gain-recombined read overflowed finite range.',
 			});
-		const integratedFluxCovarianceBase = evaluateDesignCovariance(
-			reps,
-			ctx.layout.dimension,
-			(rep) => rep.byLeaf.get(support.leafId),
-		);
+		const integratedFluxCovarianceBase =
+			request.covariance === false
+				? COVARIANCE_NOT_REQUESTED
+				: evaluateDesignCovariance(reps, ctx.layout.dimension, (rep) =>
+						rep.byLeaf.get(support.leafId),
+					);
 		sourceContributions.push({
 			sourceId,
 			roots: totalRoots,
