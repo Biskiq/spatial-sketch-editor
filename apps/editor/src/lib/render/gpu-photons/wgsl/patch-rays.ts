@@ -20,8 +20,10 @@ export const MET = {
 	dimmed: 0xfffffffd,
 	/** A rough sheet. */
 	rough: 0xfffffffc,
-	/** A surface with no patch there, such as the back of one. */
+	/** A surface with no patch there, such as one of metal. */
 	surface: 0xfffffffb,
+	/** The back of a surface that receives light on its front only; the number of its entry follows. */
+	back: 0xfffffffa,
 } as const;
 /** Sheets that one ray may cross here. */
 const SHEETS_MOST = 16;
@@ -44,6 +46,9 @@ struct Uniforms {
 	MATERIALS_WGSL,
 	PATCH_AT_WGSL,
 	/* wgsl */ `
+/** Along none of the ways in which edges tend to run, metres. */
+const SHAKE = vec3f(2.3e-5, -1.7e-5, 3.1e-5);
+
 fn answer(start: vec3f, most: f32, d: vec3f) -> vec4u {
 	const UNKNOWN = vec4u(${MET.unknown}u, 0u, 0u, 0u);
 	var from_ = Start(start, vec3f(0.), NONE, 0u);
@@ -67,6 +72,13 @@ fn answer(start: vec3f, most: f32, d: vec3f) -> vec4u {
 			continue;
 		}
 		if (any(through != vec3f(1.))) { return vec4u(${MET.dimmed}u, bitcast<u32>(distance), 0u, 0u); }
+		if (!h.receives) {
+			// A ray may have slipped through where two triangles meet. Right beside it, it would not.
+			from_.position += SHAKE;
+			let beside = nearestHit(from_, d);
+			let same = !overflowed && beside.t < FAR && !beside.receives && beside.entry == h.entry;
+			return vec4u(select(${MET.surface}u, ${MET.back}u, same), bitcast<u32>(distance), h.entry, 0u);
+		}
 		let patch_ = patchAt(h, s.position);
 		return vec4u(select(patch_, ${MET.surface}u, patch_ == NONE), bitcast<u32>(distance), 0u, 0u);
 	}

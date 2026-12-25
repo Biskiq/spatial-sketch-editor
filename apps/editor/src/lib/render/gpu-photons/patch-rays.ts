@@ -33,7 +33,7 @@ import {
 	rejectShadow,
 	setShadowValue,
 } from '../diffuse/sources';
-import { ESCAPE, OCCLUDED } from '../diffuse/types';
+import { BURIED, ESCAPE, NON_RECEIVING, OCCLUDED } from '../diffuse/types';
 import { packPatchReferences } from '../gpu-view/closure-pack';
 import type { GpuDevice } from '../gpu-view/device';
 import { MATERIAL_ROWS, packSheet } from '../gpu-view/material-pack';
@@ -263,6 +263,9 @@ export function createGpuPatchRays(options: {
 		const packed = packScene(scene);
 		yield;
 		const references = packPatchReferences(packed, occurrences);
+		const backs = packed.entries.map(({ path }) =>
+			occurrences.get(path)?.local.closed ? BURIED : NON_RECEIVING,
+		);
 		const uniforms = new Uint32Array(RAY_UNIFORM_WORDS);
 		uniforms.set([packed.at.entries, packed.at.triangles, packed.at.normals]);
 		return {
@@ -290,7 +293,7 @@ export function createGpuPatchRays(options: {
 				const floats = new Float32Array(records.buffer, records.byteOffset, records.length);
 				let at = 0;
 				return yield* rays.take(() => {
-					const answer = named(records, floats, at);
+					const answer = named(records, floats, at, backs);
 					at += RAY_RECORD;
 					return answer;
 				});
@@ -374,7 +377,12 @@ function sheetsOf({ materials }: PackedScene): Float32Array {
 }
 
 /** Reads an answer of the kernel as D1 names what its rays meet (`classify`). */
-function named(words: Uint32Array, floats: Float32Array, at: number): Met {
+function named(
+	words: Uint32Array,
+	floats: Float32Array,
+	at: number,
+	backs: readonly number[],
+): Met {
 	const met = words[at]!;
 	if (met === MET.nothing) {
 		const through: Vec3 = [floats[at + 1]!, floats[at + 2]!, floats[at + 3]!];
@@ -388,6 +396,7 @@ function named(words: Uint32Array, floats: Float32Array, at: number): Met {
 	});
 	if (met === MET.unknown) return answer(null, false);
 	if (met === MET.surface) return answer(null);
+	if (met === MET.back) return answer(backs[words[at + 2]!]!);
 	// A rough sheet leaves the name of its light, which only the CPU knows.
 	if (met === MET.dimmed || met === MET.rough) return answer(OCCLUDED, met === MET.dimmed);
 	return answer(met);
