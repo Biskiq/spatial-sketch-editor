@@ -60,6 +60,14 @@ import { topocentricEphemeris } from '$lib/render/environment/ephemeris';
 
 export type GeographicSkyQuality = WorldAtmosphereQuality;
 
+/** The site a World gets when its Sky first becomes geographic (Toronto). */
+export const DEFAULT_SKY_SITE = {
+	latitude: 43.6532,
+	longitude: -79.3832,
+	elevation: 76,
+	northBearing: 0,
+} as const;
+
 /** Half-float maximum finite value (IEEE 754 binary16). */
 const HALF_FLOAT_SAFE_MAX = 60_000;
 

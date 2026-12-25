@@ -130,6 +130,11 @@ export function worldDirectional(recipe: EarthRecipe): MsTable | null {
 	return directionalCache.get(createSpectralMedium(recipe, worldBasis()).recipeKey) ?? null;
 }
 
+/** The recipes whose directional table this realm holds, the next to be evicted first. */
+export function heldDirectionalKeys(): string[] {
+	return [...directionalCache.keys()];
+}
+
 /** Resident directional tables and their bytes (residency diagnostics). */
 export function worldDirectionalResidency(): { readonly tables: number; readonly bytes: number } {
 	let bytes = 0;

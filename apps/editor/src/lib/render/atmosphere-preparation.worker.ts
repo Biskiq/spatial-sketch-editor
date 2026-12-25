@@ -51,8 +51,7 @@ scope.onmessage = (event) => {
 			observeRadiance: (order) => scope.postMessage({ id, progress: order }),
 		});
 		scope.postMessage({ id, ok: true, solution, ms: performance.now() - t0 }, [
-			solution.rayleigh.buffer,
-			solution.aerosol.buffer,
+			solution.moments.buffer,
 			solution.groundIrradiance.buffer,
 		]);
 	} catch (error) {

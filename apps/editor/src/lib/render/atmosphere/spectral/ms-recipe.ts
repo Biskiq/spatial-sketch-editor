@@ -18,7 +18,7 @@ import { buildMsGrid, MS_GRID_DEFAULTS, type MsGridOptions } from './ms-grid';
 import { solveMsBands } from './ms-orders';
 
 /** Data version of the directional table; part of every key. */
-export const DIRECTIONAL_TABLE_VERSION = 'e1-ms/2';
+export const DIRECTIONAL_TABLE_VERSION = 'e1-ms/3';
 
 /**
  * The qualified solver configuration (QA record: staged and full reference

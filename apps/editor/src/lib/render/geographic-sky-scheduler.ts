@@ -8,7 +8,9 @@
  * - monotonic token cancellation so a late or cancelled result never installs
  *   over a newer accepted instant or rollback.
  *
- * E1 directional upgrade: a product evaluated with the labelled isotropic
+ * E1 directional upgrade: a table that is shipped or was solved before is read by
+ * the evaluation worker itself, so its recipe never passes through a preview.
+ * Without one, a product evaluated with the labelled isotropic
  * preview transport starts (once per recipe) the asynchronous preparation of
  * the recipe's directional table (`atmosphere-preparation.ts`). When it is
  * ready the table is installed in the evaluation worker and the latest request
@@ -149,6 +151,8 @@ type PendingInstall = {
 function readableReply(data: unknown): GeographicSkyWorkerResponse | null {
 	if (typeof data !== 'object' || data === null) return null;
 	const message = data as Record<string, unknown>;
+	if (message.kind === 'held')
+		return Array.isArray(message.recipeKeys) ? (data as GeographicSkyWorkerResponse) : null;
 	if (typeof message.id !== 'number' || typeof message.ok !== 'boolean') return null;
 	if (message.kind === 'installed') return data as GeographicSkyWorkerResponse;
 	if (message.kind !== undefined && message.kind !== 'evaluated') return null;
@@ -163,9 +167,13 @@ function readableReply(data: unknown): GeographicSkyWorkerResponse | null {
  * terminates the worker, rejects every evaluation in flight (each then runs on
  * this thread, as a labelled preview: this realm holds no directional table)
  * and settles every installation as `unreachable`; `onBroken` tells the
- * scheduler so it stops preparing tables nobody can hold.
+ * scheduler so it stops preparing tables nobody can hold. `onHeld` reports the
+ * tables the realm holds after it found one by itself (`directional-tables.ts`).
  */
-function createWorkerEvaluator(onBroken: () => void): OwnedEvaluator {
+function createWorkerEvaluator(
+	onBroken: () => void,
+	onHeld: (recipeKeys: readonly string[]) => void,
+): OwnedEvaluator {
 	if (typeof Worker === 'undefined') {
 		return {
 			workerBacked: false,
@@ -209,6 +217,10 @@ function createWorkerEvaluator(onBroken: () => void): OwnedEvaluator {
 				abandonRealm('unreadable geographic sky worker reply');
 				return;
 			}
+			if (message.kind === 'held') {
+				onHeld(message.recipeKeys);
+				return;
+			}
 			if (message.kind === 'installed') {
 				const install = installs.get(message.id);
 				if (install === undefined) return;
@@ -241,11 +253,7 @@ function createWorkerEvaluator(onBroken: () => void): OwnedEvaluator {
 				nextId += 1;
 				const id = nextId;
 				const request: GeographicSkyWorkerRequest = { kind: 'directional', id, recipe, blocks };
-				const transfer = blocks.flatMap((b) => [
-					b.rayleigh.buffer,
-					b.aerosol.buffer,
-					b.groundIrradiance.buffer,
-				]);
+				const transfer = blocks.flatMap((b) => [b.moments.buffer, b.groundIrradiance.buffer]);
 				return new Promise<DirectionalInstallOutcome>((settle) => {
 					const timer = setTimeout(
 						() => abandonRealm('geographic sky worker did not acknowledge an installation'),
@@ -317,7 +325,7 @@ export function createGeographicSkyScheduler(options?: {
 		readonly install: DirectionalInstall;
 	};
 }): GeographicSkyScheduler {
-	const owned = options?.evaluate ? null : createWorkerEvaluator(onRealmLost);
+	const owned = options?.evaluate ? null : createWorkerEvaluator(onRealmLost, onRealmHolds);
 	const evaluate = options?.evaluate ?? owned!.evaluate;
 	const workerBacked = owned?.workerBacked ?? false;
 	const install = options?.directional?.install ?? owned?.installDirectional ?? null;
@@ -353,6 +361,12 @@ export function createGeographicSkyScheduler(options?: {
 		directionalKeys.clear();
 		installing.clear();
 		preparation?.abandon();
+	}
+
+	/** The realm's own list replaces the mirror; both name its tables in eviction order. */
+	function onRealmHolds(recipeKeys: readonly string[]): void {
+		directionalKeys.clear();
+		for (const key of recipeKeys) directionalKeys.add(key);
 	}
 
 	function onDirectionalReady(recipe: EarthRecipe, blocks: MsBandSolution[]): void {

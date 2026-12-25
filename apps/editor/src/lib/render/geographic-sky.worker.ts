@@ -6,7 +6,9 @@
  * (`quality: 'full'`: 128 × 64 field and the full aerial table) never block UI frames.
  */
 import type { SceneGeographicSky } from '@portfolio/project-model/units';
+import { createDirectionalTables } from './directional-tables';
 import {
+	earthRecipeOf,
 	resolveGeographicOpticalProduct,
 	type GeographicOpticalProduct,
 	type GeographicSkyQuality,
@@ -15,7 +17,7 @@ import { installWorldDirectional, type SkyRadianceMapData } from './atmosphere';
 import { createSpectralMedium, type EarthRecipe } from './atmosphere/spectral/medium';
 import type { MsBandSolution } from './atmosphere/spectral/ms-chords';
 import { assembleDirectionalTable } from './atmosphere/spectral/ms-recipe';
-import { worldBasis } from './atmosphere/spectral/world';
+import { heldDirectionalKeys, worldBasis, worldDirectional } from './atmosphere/spectral/world';
 
 export type GeographicSkyWorkerRequest =
 	| {
@@ -37,6 +39,11 @@ export type GeographicSkyWorkerRequest =
 	  };
 
 export type GeographicSkyWorkerResponse =
+	| {
+			/** This realm found a table by itself; these are the recipes it holds now, oldest first. */
+			readonly kind: 'held';
+			readonly recipeKeys: readonly string[];
+	  }
 	| {
 			readonly kind: 'installed';
 			readonly id: number;
@@ -64,13 +71,32 @@ const workerScope = globalThis as unknown as {
 	postMessage: (message: GeographicSkyWorkerResponse, transfer?: Transferable[]) => void;
 };
 
+const tables = createDirectionalTables();
+
+/** A table that is at hand is used at once, so its recipe is never shown as a preview first. */
+async function findDirectional(sky: SceneGeographicSky): Promise<void> {
+	const recipe = earthRecipeOf(sky);
+	if (worldDirectional(recipe) !== null) return;
+	const medium = createSpectralMedium(recipe, worldBasis());
+	const found = await tables.find(medium);
+	if (found === null) return;
+	installWorldDirectional(assembleDirectionalTable(medium, [found]));
+	workerScope.postMessage({ kind: 'held', recipeKeys: heldDirectionalKeys() });
+}
+
+/** Messages are answered one after the other, in the order they came. */
+let turn: Promise<void> = Promise.resolve();
 workerScope.onmessage = (event) => {
-	const message = event.data;
+	turn = turn.then(() => answer(event.data));
+};
+
+async function answer(message: GeographicSkyWorkerRequest): Promise<void> {
 	if (message.kind === 'directional') {
 		try {
 			const medium = createSpectralMedium(message.recipe, worldBasis());
 			installWorldDirectional(assembleDirectionalTable(medium, message.blocks));
 			workerScope.postMessage({ kind: 'installed', id: message.id, ok: true });
+			void tables.keep(medium, message.blocks);
 		} catch (error) {
 			// An unusable table leaves the recipe on its labelled preview transport.
 			workerScope.postMessage({
@@ -84,6 +110,7 @@ workerScope.onmessage = (event) => {
 	}
 	const { id, sky, quality } = message;
 	try {
+		await findDirectional(sky);
 		const product = resolveGeographicOpticalProduct(sky, quality);
 		// Clone the Float32Arrays so the worker's own cache retains its buffers
 		// while the transferred buffers cross to the main thread zero-copy.
@@ -107,4 +134,4 @@ workerScope.onmessage = (event) => {
 			error: error instanceof Error ? error.message : String(error),
 		});
 	}
-};
+}
