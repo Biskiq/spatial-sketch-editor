@@ -15,6 +15,7 @@ import {
 	DEFAULT_CAUSTIC_BUDGET,
 	firstLightLeaves,
 	produceCaustic,
+	type CausticBudget,
 	type CausticOutcome,
 } from '../g4/caustic-producer';
 import { admitForwardSources } from '../g4/forward-source-admission';
@@ -70,7 +71,7 @@ import {
 	type PayloadPageMeta,
 } from './bounded-worker-host';
 import { createSliceClock, runCooperativeBatches } from './cooperative';
-import { yieldCooperative } from './yield';
+import { yieldCooperative, yieldToAll } from './yield';
 import {
 	createOpticalCapacity,
 	type CapacityLease,
@@ -285,17 +286,14 @@ export function createSceneHost(
 		designing = null;
 	};
 	let quiet: ReturnType<typeof setTimeout> | null = null;
-	/** Times that light was asked for, or the World changed. */
-	let lightAsked = 0;
 	const endQuiet = () => {
-		lightAsked += 1;
 		if (quiet !== null) clearTimeout(quiet);
 		quiet = null;
 	};
 	/**
 	 * A World that is opened comes before its light. While nobody asks for anything, the receivers of
-	 * both solves that light starts are built, here and with the planner. After an edit the light is
-	 * known, and asked for at once.
+	 * both solves that light starts are built, here and with the planner. The later ones make way for
+	 * whatever is asked meanwhile. After an edit the light is known, and asked for at once.
 	 */
 	const awaitLight = () => {
 		endQuiet();
@@ -304,18 +302,19 @@ export function createSceneHost(
 			quiet = null;
 			const { maxLeaves } = DEFAULT_CAUSTIC_BUDGET;
 			tileHelpers.expectDesign(scene, DEFAULT_CAUSTIC_BUDGET);
-			const work = { scene, capacity, clock: createSliceClock(), pause: yieldTask };
-			const first = { ...DEFAULT_CAUSTIC_BUDGET, coarsenAbove: firstLightLeaves(maxLeaves) };
-			const asked = lightAsked;
-			void prepareReceivers({ ...work, budget: first, looksUp: true }).then(() => {
-				const stopped = () => lightAsked !== asked;
-				if (stopped()) return;
-				return prepareReceivers({
-					...work,
-					budget: DEFAULT_CAUSTIC_BUDGET,
-					looksUp: false,
-					stopped,
+			const epoch = scene.epoch();
+			const prepare = (budget: CausticBudget, looksUp: boolean, pause: () => Promise<void>) =>
+				prepareReceivers({
+					scene,
+					budget,
+					capacity,
+					clock: createSliceClock({ yieldTask: pause }),
+					pause,
+					looksUp,
 				});
+			const first = { ...DEFAULT_CAUSTIC_BUDGET, coarsenAbove: firstLightLeaves(maxLeaves) };
+			void prepare(first, true, yieldTask).then(() => {
+				if (epoch && scene.current(epoch)) void prepare(DEFAULT_CAUSTIC_BUDGET, false, yieldToAll);
 			});
 		}, QUIET_MS);
 	};

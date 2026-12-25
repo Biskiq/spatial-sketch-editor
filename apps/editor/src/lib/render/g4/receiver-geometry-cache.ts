@@ -196,6 +196,11 @@ const fitsLimit = (entry: CacheEntry, dependencies: ReceiverGeometryDependencies
 
 export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCapacity) {
 	const state = stateOf(scene);
+	const isThere = (dependencies: ReceiverGeometryDependencies): boolean => {
+		const key = receiverGeometryKey(dependencies);
+		const there = [...state.ahead, ...(state.entry ? [state.entry] : [])];
+		return there.some((entry) => entry.key === key || fitsLimit(entry, dependencies));
+	};
 	/** Lets go of the current entry before another takes its place. */
 	const unregisterCurrent = (key?: string): void => {
 		if (!state.entry) return;
@@ -211,9 +216,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			build: (unwanted: () => boolean) => Promise<void>,
 		): Promise<void> {
 			const key = receiverGeometryKey(dependencies);
-			const there = [...state.ahead, ...(state.entry ? [state.entry] : [])];
-			if (there.some((entry) => entry.key === key || fitsLimit(entry, dependencies)))
-				return Promise.resolve();
+			if (isThere(dependencies)) return Promise.resolve();
 			if (state.arriving) state.arriving.unwanted = true;
 			let settle!: () => void;
 			const mine = {
@@ -229,10 +232,10 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 					settle();
 				});
 		},
-		/** Waits for these receivers when they are being built, and stops the build of any others. */
+		/** Waits for these receivers when they are being built. Others are given up if these have to be. */
 		async awaited(dependencies: ReceiverGeometryDependencies): Promise<void> {
 			const { arriving } = state;
-			if (!arriving) return;
+			if (!arriving || isThere(dependencies)) return;
 			if (arriving.key !== receiverGeometryKey(dependencies)) arriving.unwanted = true;
 			await arriving.settled;
 		},

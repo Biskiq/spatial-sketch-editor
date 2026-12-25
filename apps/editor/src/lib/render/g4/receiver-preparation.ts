@@ -59,7 +59,6 @@ export function prepareReceivers(input: {
 	readonly pause: () => Promise<unknown>;
 	/** The solve looks paths up on this very mesh, and not only on a finer one made of it. */
 	readonly looksUp: boolean;
-	readonly stopped?: () => boolean;
 }): Promise<void> {
 	const { scene, budget, capacity, clock, pause, looksUp } = input;
 	const epoch = scene.epoch();
@@ -68,7 +67,7 @@ export function prepareReceivers(input: {
 	const world = worldKeyOf(scene);
 	const dependencies = receiverDependenciesOf(scene, epochKey(epoch), DEFAULT_PATCH_M, budget);
 	return cache.arrives(dependencies, async (unwanted) => {
-		const stopped = () => unwanted() || !scene.current(epoch) || (input.stopped?.() ?? false);
+		const stopped = () => unwanted() || !scene.current(epoch);
 		const most = Math.min(budget.maxLeaves, Math.max(64, scene.occurrences.size * 128));
 		const cost = { gpu: 0, cpu: most * RECEIVER_LEAF_BYTES };
 		const room = capacity?.reserve(OWNER, cost, 'job-scratch') ?? null;

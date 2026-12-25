@@ -21,7 +21,7 @@ const COARSE = { ...BUDGET, coarsenAbove: 200 };
 const prepare = (
 	{ world: { scene } }: Fixture,
 	budget: CausticBudget = BUDGET,
-	more: { capacity?: OpticalCapacity; stopped?: () => boolean } = {},
+	more: { capacity?: OpticalCapacity } = {},
 ) =>
 	prepareReceivers({
 		scene,
@@ -82,7 +82,7 @@ describe('receivers built ahead of their solve', () => {
 		expect(found(fixture, COARSE)).toBeNull();
 	});
 
-	it('are given up for others, for light and for a new World', async () => {
+	it('are given up for others that are not there, and for a new World', async () => {
 		const fixture = await mirrorScene();
 		const { scene } = fixture.world;
 		const other = prepare(fixture, COARSE);
@@ -90,7 +90,6 @@ describe('receivers built ahead of their solve', () => {
 			receiverDependenciesOf(scene, epochKey(fixture.epoch()), 0.5, BUDGET),
 		);
 		await other;
-		await prepare(fixture, BUDGET, { stopped: () => true });
 		expect(cacheOf(fixture).stats().builds).toBe(0);
 		const building = prepare(fixture);
 		releaseReceiverGeometry(scene);
@@ -98,8 +97,15 @@ describe('receivers built ahead of their solve', () => {
 		expect(cacheOf(fixture).stats().builds).toBe(0);
 		await prepare(fixture);
 		expect(cacheOf(fixture).stats().builds).toBe(1);
+		// These are there, so the build of others goes on.
+		const beside = prepare(fixture, COARSE);
+		await cacheOf(fixture).awaited(
+			receiverDependenciesOf(scene, epochKey(fixture.epoch()), 0.5, BUDGET),
+		);
+		await beside;
+		expect(cacheOf(fixture).stats().builds).toBe(2);
 		cacheOf(fixture).invalidateStaleEpoch('another');
-		expect(cacheOf(fixture).stats().releases).toBe(1);
+		expect(cacheOf(fixture).stats().releases).toBe(2);
 		expect(found(fixture, BUDGET)).toBeNull();
 	});
 
