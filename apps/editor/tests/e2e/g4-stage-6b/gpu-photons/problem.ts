@@ -6,8 +6,12 @@ import type { DiffuseSources } from '$lib/render/diffuse/types';
 import type { CausticJob } from '$lib/render/g4/caustic-producer';
 import {
 	allocateCausticProductionPlan,
+	openForwardTracer,
 	type ForwardTracerSetup,
 } from '$lib/render/g4/ws6-caustic-continuation';
+import { compareCodeUnits } from '$lib/render/g4/contract';
+import { causticDesignKey, createDesignStore } from '$lib/render/g4/kept-design';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createOpticalCapture } from '$lib/render/optics/capture';
 import { registerOpticalEntity } from '$lib/render/optics/identity';
 import { OpticalScene } from '$lib/render/optics/scene';
@@ -18,7 +22,11 @@ import { buildExhibitionFull } from '../../../lib/render/g4/ws5-inventory/fixtur
 import { encode } from '../gpu-parity/codec';
 import { gallerySources, matteRows } from '../gpu-parity/gallery-sources';
 
-export type PhotonProblem = { readonly update: Update; readonly setup: ForwardTracerSetup };
+type Planned = { readonly update: Update; readonly setup: ForwardTracerSetup };
+export type PhotonProblem = Planned & {
+	/** The same World after one edit after another, each planned as the app would. */
+	readonly edits: readonly (Planned & { readonly name: string })[];
+};
 
 const [folder, name] = process.argv.slice(2);
 if (!folder || !name) throw new Error('A folder and a name are needed.');
@@ -45,7 +53,7 @@ async function gallery(): Promise<World> {
 }
 
 /** Every kind of light and of surface that the kernels trace, in one small World. */
-async function samples(): Promise<World> {
+async function* samples(): AsyncGenerator<World & { readonly name: string }> {
 	const surface = (over: Partial<SurfaceShading> = {}): SurfaceShading => ({
 		rho: [0, 0, 0],
 		f0: [0, 0, 0],
@@ -73,17 +81,10 @@ async function samples(): Promise<World> {
 	flint.rotation.set(0.4, 0.6, 0);
 	const frosted = new Mesh(new BoxGeometry(0.3, 0.3, 0.3), solid({ kind: 'constant', ior: 1.5 }, 0.3));
 	frosted.position.set(0.8, 0.4, 0.9);
+	const box = new Mesh(new BoxGeometry(0.3, 0.3, 0.3), lambert(0.7));
+	box.position.set(0.5, 1.2, 0.3);
 	const roots = [floor, wall, mirror, brushed, clear, flint, frosted];
-	roots.forEach((root, i) => {
-		registerOpticalEntity(root, `sample:${i}`);
-		root.updateMatrixWorld(true);
-	});
-	const { update } = await createOpticalCapture()(roots, { project: 'samples', source: 1, assets: 0, acceptance: 1 }, null);
-	const scene = new OpticalScene();
-	const installed = scene.install(update);
-	if (installed.status !== 'installed') throw new Error(installed.reason);
-	const host = createDiffuseHost(scene);
-	host.installed([...installed.bounds]);
+	for (const [i, root] of [...roots, box].entries()) registerOpticalEntity(root, `sample:${i}`);
 	const down = [0.3, 0.9, 0.2].map((v) => v / Math.hypot(0.3, 0.9, 0.2)) as [number, number, number];
 	const sources: DiffuseSources = {
 		sky: null,
@@ -113,31 +114,55 @@ async function samples(): Promise<World> {
 		[idOf(wall), surface({ rho: [0.6, 0.6, 0.6] })],
 		[idOf(mirror), surface({ f0: [0.9, 0.9, 0.9], metalness: 1, roughness: 0 })],
 		[idOf(brushed), surface({ f0: [0.9, 0.7, 0.3], metalness: 1, roughness: 0.2 })],
+		[idOf(box), surface({ rho: [0.7, 0.7, 0.7] })],
 		...[clear, flint, frosted].map((mesh): [string, SurfaceShading] => [idOf(mesh), surface()]),
 	];
-	const reflectance: DiffuseJob['reflectance'] = shading.map(([id, { rho }]) => [id, { rho: [...rho] }]);
 	const options = { portals: 'auto', portalShare: 0.5, skyShare: 0 } as const;
-	const epoch = () => scene.epoch()!;
-	const solved = await host.run(1, epoch(), { options, reflectance, sources, receivers: [], gatherRays: 0 });
-	if (solved.status !== 'published') throw new Error(`${solved.status}: ${solved.reason}`);
 	const budget = { replicates: 8, rootsPerReplicate: 4096, cellSizeM: 0.25, pathBudgets: true };
-	return { scene, host, epoch, update, job: { revision: 'r', sources, reflectance, options, shading, budget } };
+	let source = 0;
+	const now = async (name: string) => {
+		for (const root of roots) root.updateMatrixWorld(true);
+		const at = { project: 'samples', source: ++source, assets: 0, acceptance: 1 };
+		const { update } = await createOpticalCapture()(roots, at, null);
+		const scene = new OpticalScene();
+		const installed = scene.install(update);
+		if (installed.status !== 'installed') throw new Error(installed.reason);
+		const host = createDiffuseHost(scene);
+		host.installed([...installed.bounds]);
+		const looks = shading.filter(([id]) => roots.some((root) => idOf(root) === id));
+		const reflectance: DiffuseJob['reflectance'] = looks.map(([id, { rho }]) => [id, { rho: [...rho] }]);
+		const epoch = () => scene.epoch()!;
+		const solved = await host.run(1, epoch(), { options, reflectance, sources, receivers: [], gatherRays: 0 });
+		if (solved.status !== 'published') throw new Error(`${solved.status}: ${solved.reason}`);
+		const job = { revision: 'r', sources, reflectance, options, shading: looks, budget };
+		return { name, scene, host, epoch, update, job };
+	};
+	yield now('before');
+	roots.push(box);
+	yield now('a box where only air was');
+	box.position.set(0.9, 0.95, 0.1);
+	yield now('the box in front of a glass');
+	box.position.set(0.9, 0.15, 0.9);
+	yield now('the box within a glass');
+	roots.pop();
+	yield now('the box gone');
+	frosted.position.z += 0.2;
+	yield now('a glass moved');
+	flint.material = solid({ kind: 'cauchy', a: 1.7, b: 0.012 } as never, 0);
+	shading.push([idOf(flint), surface()]);
+	yield now('a glass that bends more');
+	const paint = shading.find(([id]) => id === idOf(wall))![1];
+	shading[1] = [idOf(wall), { ...paint, rho: [0.2, 0.3, 0.6] }];
+	yield now('a wall painted');
 }
 
-const { scene, host, epoch, update, job } = await (name === 'gallery' ? gallery() : samples());
-const planned = await allocateCausticProductionPlan({
-	scene,
-	d1: host,
-	epoch: epoch(),
-	job,
-	stopped: () => false,
-	id: 2,
-});
-if (!planned.ok) throw new Error(JSON.stringify(planned).slice(0, 2000));
-const at = epoch();
-const problem: PhotonProblem = {
-	update: update!,
-	setup: {
+const designs = createDesignStore(createOpticalCapacity());
+async function plan({ scene, host, epoch, update, job }: World): Promise<Planned> {
+	const input = { scene, d1: host, epoch: epoch(), job, stopped: () => false, observers: { designs } };
+	const planned = await allocateCausticProductionPlan({ ...input, id: 2 });
+	if (!planned.ok) throw new Error(JSON.stringify(planned).slice(0, 2000));
+	const at = epoch();
+	const setup = {
 		epoch: at,
 		job,
 		plan: planned.plan,
@@ -146,8 +171,23 @@ const problem: PhotonProblem = {
 		realizationKey: 'realization',
 		epochKey: `${at.project}:${at.source}:${at.assets}:${at.acceptance}`,
 		captureKey: 'capture',
-	},
-};
+	};
+	const key = causticDesignKey(scene, job);
+	// A solve keeps the design that it used.
+	if (!designs.find(key)) {
+		const { domain } = (await openForwardTracer(scene, setup)).transportOf(planned.plan.sources[0]!.sourceId);
+		const cellIds = [...domain.listLeafIds()].sort(compareCodeUnits);
+		designs.keep({ key, plan: planned.plan, allocation: planned.allocation, cellIds });
+	}
+	return { update: update!, setup };
+}
+const [first, ...edits] = await (async () => {
+	const states: (Planned & { name: string })[] = [];
+	if (name === 'gallery') return [{ name, ...(await plan(await gallery())) }];
+	for await (const world of samples()) states.push({ name: world.name, ...(await plan(world)) });
+	return states;
+})();
+const problem: PhotonProblem = { ...first!, edits };
 const { text, bytes } = encode(problem);
 writeFileSync(`${folder}/${name}.json`, text);
 writeFileSync(`${folder}/${name}.bin`, bytes);

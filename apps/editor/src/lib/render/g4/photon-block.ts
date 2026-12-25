@@ -13,7 +13,12 @@ import {
 	type ProducerBindingCheck,
 } from './forward-transport';
 import type { RootTally } from './forward-executor';
-import type { MeasuredDeposit, OrderedBlockPreparation, OrderedRootRange } from './measure-types';
+import type {
+	MeasuredDeposit,
+	OrderedBlockPreparation,
+	OrderedRootRange,
+	PreparedOrderedBlock,
+} from './measure-types';
 import {
 	DEPOSIT,
 	DEPOSIT_WORDS,
@@ -36,15 +41,75 @@ import { ws6PilotDepositScores, type PilotRoot } from './ws6-pilots';
 
 type Vec3 = [number, number, number];
 
+/** Half a note that names every cell. */
+const ALWAYS = 0xffffffff;
 /** Roots taken in between two pauses. */
 const ROOTS_A_STEP = 32;
 
 export type TakenRoot = {
 	readonly tally: RootTally;
-	readonly deposits: readonly KeptDeposit[];
+	/** What it left on receivers, or how many of its deposits the kept block holds at this root. */
+	readonly deposits: readonly KeptDeposit[] | number;
 	/** How much light it brought. */
 	readonly score: number;
 };
+
+/** What was written down of the roots of a block, by which it can be repaired. */
+export type RecordedRoots = {
+	readonly words: Uint32Array;
+	readonly paths: readonly string[];
+	readonly labels: readonly string[];
+	/** Deposits up to the end of each root. */
+	readonly depositEnds: Uint32Array;
+	readonly sensorPower: Float64Array;
+	readonly score: Float64Array;
+};
+/** An earlier block of the same roots. Those that are not stale left the same light there. */
+export type EarlierBlock = {
+	readonly prepared: PreparedOrderedBlock;
+	readonly roots: RecordedRoots;
+	readonly stale: Uint8Array;
+};
+
+/** The words that say what a root did, whatever numbers the scene gave its objects and labels. */
+const SAID = Array.from({ length: ROOT_WORDS }, (_, word) => word).filter(
+	(word) => word !== ROOT.caster && word !== ROOT.labels,
+);
+
+/** Copies an earlier root, with the numbers of this scene. */
+function renumbering(
+	{ words, paths, labels }: RecordedRoots,
+	now: PhotonRecords,
+	into: Uint32Array,
+) {
+	const find = (names: readonly string[], name: string) => {
+		const index = names.indexOf(name);
+		if (index < 0) throw new Error(`photon-block: ${name} is gone`);
+		return index;
+	};
+	const remembered = (of: (value: number) => number) => {
+		const known = new Map<number, number>();
+		return (value: number) => {
+			let result = known.get(value);
+			if (result === undefined) known.set(value, (result = of(value)));
+			return result;
+		};
+	};
+	const casterOf = remembered((caster) =>
+		caster === NO_CASTER ? NO_CASTER : find(now.paths, paths[caster]!),
+	);
+	const labelsOf = remembered((bits) =>
+		labels.reduce(
+			(all, label, bit) => ((bits >>> bit) & 1 ? all | (1 << find(now.labels, label)) : all),
+			0,
+		),
+	);
+	return (at: number) => {
+		for (let word = at; word < at + ROOT_WORDS; word++) into[word] = words[word]!;
+		into[at + ROOT.caster] = casterOf(words[at + ROOT.caster]!);
+		into[at + ROOT.labels] = labelsOf(words[at + ROOT.labels]!);
+	};
+}
 
 /** The place of a deposit; `undefined` where no receiver keeps it, `null` when that is unclear. */
 function placeOf(
@@ -185,26 +250,105 @@ export function* recordedRootsSteps(input: {
 	readonly preparation: OrderedBlockPreparation;
 	readonly range: OrderedRootRange;
 	readonly records: PhotonRecords;
+	readonly earlier?: EarlierBlock;
 }): Generator<
 	void,
 	{
+		/** The words of each root. One that was not settled carries a note that names it always. */
+		readonly words: Uint32Array;
 		readonly roots: readonly (TakenRoot | ForwardRootTraceResult)[];
 		readonly refusal: null | Extract<ReturnType<OrderedBlockPreparation['add']>, { ok: false }>;
 	},
 	void
 > {
-	const { ctx, binding, preparation, range, records } = input;
+	const { ctx, binding, preparation, range, records, earlier } = input;
 	const { paths, labels } = records;
-	const words = records.roots;
-	const sums = new Float32Array(words.buffer, words.byteOffset, words.length);
+	const words = records.roots.slice();
+	const sums = new Float32Array(words.buffer);
 	const deposit = depositReader(ctx, records);
 	const starts = depositStarts(records, range.count);
 	const roots: (TakenRoot | ForwardRootTraceResult)[] = [];
 
-	const read = (index: number): TakenRoot | null => {
+	const said = new Uint32Array(SAID.length);
+	const known = new Map<number, readonly string[]>();
+	const labelled = (bits: number) => {
+		const names = known.get(bits) ?? labels.filter((_, bit) => (bits >>> bit) & 1);
+		known.set(bits, names);
+		return names;
+	};
+	const renumber = earlier && renumbering(earlier.roots, records, words);
+	/** Adds a settled root; `null` when its light has no place. */
+	const add = (
+		index: number,
+		{ deposits, sensorPower, score }: Omit<TakenRoot, 'tally'> & { readonly sensorPower: number },
+		measured: Parameters<OrderedBlockPreparation['record']>[0]['deposits'],
+	): TakenRoot | null => {
 		const at = index * ROOT_WORDS;
 		const state = words[at + ROOT.state]!;
-		if (!(state & ROOT_STATE.settled)) return null;
+		const truncated = (state & ROOT_STATE.truncated) !== 0;
+		const omittedMassBound = sums[at + ROOT.omitted]!;
+		for (const [i, word] of SAID.entries()) said[i] = words[at + word]!;
+		const taken = preparation.record({
+			words: said,
+			miss: (state & ROOT_STATE.missed) !== 0,
+			omittedMassBound: truncated ? omittedMassBound : null,
+			deposits: measured,
+		});
+		if (!taken.ok) return null;
+		const counts = words[at + ROOT.counts]!;
+		const caster = words[at + ROOT.caster]!;
+		const bits = words[at + ROOT.labels]!;
+		return {
+			deposits,
+			score,
+			tally: {
+				closedRoot: true,
+				...(caster === NO_CASTER ? {} : { firstCasterOccurrencePath: paths[caster]! }),
+				sensorPower,
+				exclusiveBreakdown: {
+					launchPower: sums[at + ROOT.launch]!,
+					diffuseTerminatedPower: sums[at + ROOT.diffuse]!,
+					absorbedPower: sums[at + ROOT.absorbed]!,
+					escapedPower: sums[at + ROOT.escaped]!,
+					interceptedPower: sums[at + ROOT.intercepted]!,
+					omittedMassBound,
+					rouletteResidual: sums[at + ROOT.residual]!,
+					passivityExcess: 0,
+					nonPassiveEvents: 0,
+				},
+				stats: {
+					queries: words[at + ROOT.queries]!,
+					triangles: 0,
+					bounces: 0,
+					deposits: typeof deposits === 'number' ? deposits : deposits.length,
+					coincident: counts & 0xff,
+					rouletteKills: (counts >>> 8) & 0xff,
+					truncated,
+					unresolved: false,
+					unresolvedReason: null,
+					nonPassiveEvents: 0,
+				},
+				labels: labelled(bits),
+			},
+		};
+	};
+
+	const again = ({ roots, prepared }: EarlierBlock, index: number): TakenRoot | null => {
+		renumber!(index * ROOT_WORDS);
+		const { depositEnds, sensorPower, score } = roots;
+		return add(
+			index,
+			{
+				deposits: depositEnds[index]! - (depositEnds[index - 1] ?? 0),
+				sensorPower: sensorPower[index]!,
+				score: score[index]!,
+			},
+			{ block: prepared, index },
+		);
+	};
+
+	const read = (index: number): TakenRoot | null => {
+		if (!(words[index * ROOT_WORDS + ROOT.state]! & ROOT_STATE.settled)) return null;
 		const measured: MeasuredDeposit[] = [];
 		const kept: KeptDeposit[] = [];
 		let sensorPower = 0;
@@ -228,65 +372,22 @@ export function* recordedRootsSteps(input: {
 			const { ranking } = charted ? ws6PilotDepositScores(payload) : { ranking: 0 };
 			if (Number.isFinite(ranking) && ranking > 0) score += ranking;
 		}
-		const truncated = (state & ROOT_STATE.truncated) !== 0;
-		const omittedMassBound = sums[at + ROOT.omitted]!;
-		const taken = preparation.record({
-			words: words.subarray(at, at + ROOT_WORDS),
-			miss: (state & ROOT_STATE.missed) !== 0,
-			omittedMassBound: truncated ? omittedMassBound : null,
-			deposits: measured,
-		});
-		if (!taken.ok) return null;
-		const counts = words[at + ROOT.counts]!;
-		const caster = words[at + ROOT.caster]!;
-		const bits = words[at + ROOT.labels]!;
-		return {
-			deposits: kept,
-			score,
-			tally: {
-				closedRoot: true,
-				...(caster === NO_CASTER ? {} : { firstCasterOccurrencePath: paths[caster]! }),
-				sensorPower,
-				exclusiveBreakdown: {
-					launchPower: sums[at + ROOT.launch]!,
-					diffuseTerminatedPower: sums[at + ROOT.diffuse]!,
-					absorbedPower: sums[at + ROOT.absorbed]!,
-					escapedPower: sums[at + ROOT.escaped]!,
-					interceptedPower: sums[at + ROOT.intercepted]!,
-					omittedMassBound,
-					rouletteResidual: sums[at + ROOT.residual]!,
-					passivityExcess: 0,
-					nonPassiveEvents: 0,
-				},
-				stats: {
-					queries: words[at + ROOT.queries]!,
-					triangles: 0,
-					bounces: 0,
-					deposits: kept.length,
-					coincident: counts & 0xff,
-					rouletteKills: (counts >>> 8) & 0xff,
-					truncated,
-					unresolved: false,
-					unresolvedReason: null,
-					nonPassiveEvents: 0,
-				},
-				labels: labels.filter((_, bit) => (bits >>> bit) & 1),
-			},
-		};
+		return add(index, { deposits: kept, sensorPower, score }, measured);
 	};
 
 	for (let index = 0; index < range.count; index++) {
 		if (index % ROOTS_A_STEP === 0) yield;
-		const settled = read(index);
+		const settled = earlier && !earlier.stale[index] ? again(earlier, index) : read(index);
 		if (settled) {
 			roots.push(settled);
 			continue;
 		}
 		yield;
+		words.fill(ALWAYS, index * ROOT_WORDS + ROOT.note, index * ROOT_WORDS + ROOT.note + 2);
 		const traced = traceForwardRoot(ctx, range.replicateId, range.firstOrdinal + index, binding);
 		roots.push(traced);
 		const added = preparation.add([traced.rawHistory]);
-		if (!added.ok) return { roots, refusal: added };
+		if (!added.ok) return { words, roots, refusal: added };
 	}
-	return { roots, refusal: null };
+	return { words, roots, refusal: null };
 }

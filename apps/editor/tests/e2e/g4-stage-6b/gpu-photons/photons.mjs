@@ -85,7 +85,7 @@ try {
 		);
 		await page.goto(`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`);
 		await page.waitForFunction(() => window.compare, null, { timeout: 120_000 });
-		for (const name of process.env.ONLY === 'replay' ? [] : names.filter((name) => name === 'gallery')) {
+		for (const name of process.env.ONLY && process.env.ONLY !== 'gather' ? [] : names.filter((name) => name === 'gallery')) {
 			const result = await page.evaluate(([world, cells]) => window.gathered(world, cells), [name, Number(process.env.CELLS ?? 3000)]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			for (const [id, { cells, apart, returned, samples, cpu, gpu, squares, moved, shown }] of Object.entries(result.kinds ?? {})) {
@@ -105,6 +105,17 @@ try {
 				console.log(`${wrong ? 'FAIL' : 'pass'}  ${name} again, ${how}  roots ${roots}  ${differ ? `differ ${wrong} ${JSON.stringify(differ)}` : `named ${named}  changed ${changed}  changed without a name ${missed}`}`);
 				if (wrong) console.log(JSON.stringify(examples).slice(0, Number(process.env.SHOW ?? 1500)));
 			}
+		}
+		for (const name of !process.env.ONLY || process.env.ONLY === 'repair' ? names.filter((name) => name === 'samples') : []) {
+			let kept = 0;
+			for (const { edit, example, ...sum } of await page.evaluate((world) => window.repaired(world), name)) {
+				const pass = sum.blocks > 0 && sum.apart === 0;
+				failed ||= !pass;
+				kept += sum.kept;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} repaired, ${edit}  ${JSON.stringify(sum)}${example ? ` in ${example}` : ''}`);
+			}
+			// A repair that repairs nothing would be exact too.
+			failed ||= !kept;
 		}
 		for (const name of process.env.ONLY ? [] : names) {
 			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [

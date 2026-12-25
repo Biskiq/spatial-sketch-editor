@@ -317,6 +317,8 @@ export function askPaths(
 	ctx: ForwardTransportContext,
 	range: OrderedRootRange,
 	sourceRow: number,
+	/** Only these roots, when some of them are known. */
+	wanted?: Uint8Array,
 ): { readonly asked: Uint32Array; readonly places: Uint32Array } {
 	const budget = ctx.pathBudget!;
 	const asked = new Uint32Array(range.count * 4);
@@ -325,6 +327,7 @@ export function askPaths(
 	let seed: readonly [number, number] = [0, 0];
 	let seeded = NONE;
 	for (let i = 0; i < range.count; i++) {
+		if (wanted && !wanted[i]) continue;
 		const aim = pathAim(budget, range.firstOrdinal + i);
 		if (!aim) continue;
 		if (aim.box !== seeded) {

@@ -22,6 +22,7 @@ const TAG_NUMBER = 5;
 const TAG_STRING = 6;
 const TAG_ARRAY = 7;
 const TAG_OBJECT = 8;
+const TAG_UINTS = 9;
 
 const FLOAT = new Float64Array(1);
 const WORDS = new Uint32Array(FLOAT.buffer);
@@ -107,6 +108,13 @@ export class ValueHasher {
 	beginList(length: number): void {
 		this.word(TAG_ARRAY);
 		this.word(length);
+	}
+
+	/** A list of 32-bit words. */
+	uints(values: Uint32Array): void {
+		this.word(TAG_UINTS);
+		this.word(values.length);
+		for (let i = 0; i < values.length; i++) this.word(values[i]!);
 	}
 
 	value(value: unknown): void {

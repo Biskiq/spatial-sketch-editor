@@ -24,7 +24,7 @@ import type { RawMeasureStore } from './measure-store';
 import type { OrderedRootRange, PreparedOrderedBlock, PrepareOrderedResult } from './measure-types';
 import { hashString128 } from './measure-stage';
 import type { KeptDeposit } from './production-u-store';
-import { recordedRootsSteps, type TakenRoot } from './photon-block';
+import { recordedRootsSteps, type RecordedRoots, type TakenRoot } from './photon-block';
 import type { PhotonRecords } from './photon-records';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
 import { chooseHelpers, createWaker } from '../optics/shared-blocks';
@@ -62,6 +62,8 @@ export type ForwardBlock = {
 	/** Names the first root that ended unresolved. */
 	readonly note: string;
 	readonly deposits: KeptDeposits;
+	/** What it can be repaired by; absent when the roots were not written down. */
+	readonly roots?: RecordedRoots;
 	/** Of each root that met a caster: which one first, and how much light it brought. */
 	readonly casters: {
 		readonly paths: readonly string[];
@@ -69,6 +71,43 @@ export type ForwardBlock = {
 		readonly score: Float64Array;
 	};
 };
+
+type PackedDeposits = Exclude<KeptDeposits, readonly KeptDeposit[]>;
+
+/** The deposits of `roots`, with those of an earlier block where a root only counts them. */
+function repairedDeposits(
+	roots: readonly TakenRoot[],
+	earlier: PackedDeposits,
+	{ depositEnds }: RecordedRoots,
+): KeptDeposits {
+	const fresh = packDeposits(
+		roots.flatMap(({ deposits }) => (typeof deposits === 'number' ? [] : deposits)),
+	);
+	if (!('place' in fresh)) throw new Error('repair-needs-packed-deposits');
+	const names = new Map<string, number>();
+	const count = roots.reduce(
+		(sum, { deposits }) => sum + (typeof deposits === 'number' ? deposits : deposits.length),
+		0,
+	);
+	const place = new Uint32Array(count);
+	const light = new Float64Array(count * LIGHT);
+	let to = 0;
+	let next = 0;
+	for (const [i, { deposits }] of roots.entries()) {
+		const again = typeof deposits === 'number';
+		const from = again ? earlier : fresh;
+		const length = again ? deposits : deposits.length;
+		const first = again ? depositEnds[i]! - length : next;
+		if (!again) next += length;
+		light.set(from.light.subarray(first * LIGHT, (first + length) * LIGHT), to * LIGHT);
+		for (let k = first; k < first + length; k++) {
+			const name = from.names[from.place[k]!]!;
+			if (!names.has(name)) names.set(name, names.size);
+			place[to++] = names.get(name)!;
+		}
+	}
+	return { names: [...names.keys()], place, light };
+}
 
 function packDeposits(deposits: readonly KeptDeposit[]): KeptDeposits {
 	const names = new Map<string, number>();
@@ -129,22 +168,30 @@ export function depositsOf({ deposits, range }: ForwardBlock): readonly KeptDepo
 }
 
 /** The arrays of a block, to move rather than copy. */
-export function blockBuffers({ prepared, deposits, casters }: ForwardBlock): ArrayBuffer[] {
+export function blockBuffers({ prepared, deposits, casters, roots }: ForwardBlock): ArrayBuffer[] {
 	const arrays: ArrayBufferView[] = [casters.path, casters.score];
 	if (prepared.ok)
-		for (const { place, sums } of [prepared.value.leaves, prepared.value.domains])
-			arrays.push(place, sums);
+		for (const { place, sums, ends } of [prepared.value.leaves, prepared.value.domains])
+			arrays.push(place, sums, ends);
 	if ('place' in deposits) arrays.push(deposits.place, deposits.light);
+	if (roots) arrays.push(roots.words, roots.depositEnds, roots.sensorPower, roots.score);
 	return arrays.map((array) => array.buffer as ArrayBuffer);
 }
 
-function blockBytes(block: ForwardBlock): number {
+export function blockBytes(block: ForwardBlock): number {
 	const { prepared, deposits } = block;
 	const text = (names: readonly string[]) => names.reduce((sum, name) => sum + 32 + name.length, 0);
 	let bytes = 2048;
 	for (const buffer of blockBuffers(block)) bytes += 96 + buffer.byteLength;
 	if (prepared.ok) bytes += text(prepared.value.leaves.names) + text(prepared.value.domains.names);
 	return bytes + ('place' in deposits ? text(deposits.names) : deposits.length * 600);
+}
+
+/** The parts of a block by which it can be repaired, if it has them. */
+export function repairable({ prepared, deposits, roots }: ForwardBlock) {
+	return prepared.ok && roots && 'place' in deposits
+		? { prepared: prepared.value, deposits, roots }
+		: null;
 }
 
 const takenRoot = (root: ForwardRootTraceResult): TakenRoot => ({
@@ -192,6 +239,9 @@ export function createForwardBlockTracer(input: {
 		prepared: ForwardBlock['prepared'],
 		roots: readonly TakenRoot[],
 		note: string,
+		deposits: KeptDeposits = packDeposits(
+			roots.flatMap((root) => (typeof root.deposits === 'number' ? [] : root.deposits)),
+		),
 	): ForwardBlock => {
 		const paths: string[] = [];
 		const met = roots.flatMap(({ tally, score }) => {
@@ -207,7 +257,7 @@ export function createForwardBlockTracer(input: {
 			prepared,
 			...aggregateRoots(roots.map(({ tally }) => tally)),
 			note,
-			deposits: packDeposits(roots.flatMap(({ deposits }) => deposits)),
+			deposits,
 			casters: {
 				paths,
 				path: Uint16Array.from(met, ([index]) => index),
@@ -251,10 +301,14 @@ export function createForwardBlockTracer(input: {
 				unresolvedNote(roots),
 			);
 		},
-		/** The same block from what another tracer wrote down of its roots. */
+		/**
+		 * The same block from what another tracer wrote down of its roots; of an earlier block, where
+		 * there is one, only what is stale has to be written down again.
+		 */
 		*recordedSteps(
 			range: OrderedRootRange,
 			records: PhotonRecords,
+			earlier?: { readonly block: ForwardBlock; readonly stale: Uint8Array },
 		): Generator<void, ForwardBlock, void> {
 			const ctx = input.transportOf(range.sourceId);
 			const binding = bindingOf(range);
@@ -264,20 +318,40 @@ export function createForwardBlockTracer(input: {
 			if (!opened) throw new Error('ordered-prefix-required');
 			if (!opened.ok) return blockOf(range, opened, [], '');
 			const preparation = opened.value;
-			const { roots, refusal } = yield* recordedRootsSteps({
+			const known = earlier && repairable(earlier.block);
+			if (earlier && !known) throw new Error('block-not-repairable');
+			const { words, roots, refusal } = yield* recordedRootsSteps({
 				ctx,
 				binding,
 				preparation,
 				range,
 				records,
+				...(known ? { earlier: { ...known, stale: earlier!.stale } } : {}),
 			});
 			const retraced = roots.filter((root): root is ForwardRootTraceResult => 'rawHistory' in root);
-			return blockOf(
+			const taken = roots.map((root) => ('rawHistory' in root ? takenRoot(root) : root));
+			const block = blockOf(
 				range,
 				refusal ?? preparation.finish(),
-				roots.map((root) => ('rawHistory' in root ? takenRoot(root) : root)),
+				taken,
 				unresolvedNote(retraced),
+				known ? repairedDeposits(taken, known.deposits, known.roots) : undefined,
 			);
+			let landed = 0;
+			return {
+				...block,
+				roots: {
+					words,
+					paths: records.paths,
+					labels: records.labels,
+					depositEnds: Uint32Array.from(
+						taken,
+						({ deposits }) => (landed += typeof deposits === 'number' ? deposits : deposits.length),
+					),
+					sensorPower: Float64Array.from(taken, ({ tally }) => tally.sensorPower),
+					score: Float64Array.from(taken, ({ score }) => score),
+				},
+			};
 		},
 	};
 }

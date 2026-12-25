@@ -61,7 +61,11 @@ async function worldOf(name: string) {
 		fetch(`/photons/${name}.json`).then((r) => r.text()),
 		fetch(`/photons/${name}.bin`).then((r) => r.arrayBuffer()),
 	]);
-	const { update, setup } = decode(text, bytes) as PhotonProblem;
+	const { update, setup, edits } = decode(text, bytes) as PhotonProblem;
+	return { ...(await openWorld(update, setup)), edits };
+}
+
+async function openWorld(update: PhotonProblem['update'], setup: PhotonProblem['setup']) {
 	const scene = new OpticalScene();
 	const installed = scene.install(update);
 	if (installed.status !== 'installed') throw new Error(installed.reason);
@@ -342,7 +346,65 @@ function notesOf({ from, scale, cells }: ReturnType<typeof noteGridOf>, { min, m
 	return words;
 }
 
+/** Blocks of these ranges, by whatever this tracer kept and what it traces again. */
+async function blocksOf(gpu: ReturnType<typeof createGpuPhotonTracer>, { scene, tracer, setup }: Awaited<ReturnType<typeof openWorld>>, ranges: readonly OrderedRootRange[]) {
+	const contexts = setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId));
+	let tell = () => {};
+	const session = gpu.begin({ scene, tracer, contexts, onRoom: () => tell() });
+	const blocks: (ForwardBlock | null)[] = [];
+	const waiting: Promise<void>[] = [];
+	for (const [i, range] of ranges.entries()) {
+		for (;;) {
+			const [helper] = session.helpers();
+			if (!helper) throw new Error(gpu.status().refused ?? 'no-helper');
+			if (helper.room > 0) {
+				waiting.push(helper.trace(range).then((block) => void (blocks[i] = block)));
+				break;
+			}
+			await new Promise<void>((resolve) => (tell = resolve));
+		}
+	}
+	await Promise.all(waiting);
+	session.end();
+	return blocks;
+}
+
+/** One edit after another: blocks repaired by a tracer that saw them all, and by one that saw none. */
+async function repaired(name: string) {
+	const world = await worldOf(name);
+	const gpu = createGpuPhotonTracer({});
+	const result = [];
+	for (const { name: edit, update, setup } of [{ name: 'before', ...world }, ...world.edits]) {
+		const state = await openWorld(update, setup);
+		const ranges = setup.plan.sources.flatMap(({ sourceId, targetPerReplicate }) =>
+			Array.from({ length: Math.min(4, Math.floor(targetPerReplicate / BLOCK)) * 8 }, (_, k) => ({ sourceId, replicateId: `r${k % 8}`, firstOrdinal: BLOCK * (k >> 3), count: BLOCK })),
+		);
+		const { asked, repaired: before } = gpu.status();
+		const mine = await blocksOf(gpu, state, ranges);
+		const after = gpu.status();
+		const fresh = createGpuPhotonTracer({});
+		const theirs = await blocksOf(fresh, state, ranges);
+		const text = (block: ForwardBlock | null) => JSON.stringify(block, (_, value) => (ArrayBuffer.isView(value) ? Array.from(value as Uint32Array, String) : value));
+		const apart = ranges.filter((_, i) => !mine[i]?.prepared.ok || text(mine[i]!) !== text(theirs[i]!));
+		result.push({
+			edit,
+			roots: after.asked - asked,
+			kept: after.repaired - before,
+			returned: fresh.status().returned,
+			blocks: ranges.length,
+			apart: apart.length,
+			example: apart[0] && Object.keys(mine[ranges.indexOf(apart[0])] ?? {}).filter((part) => {
+				const i = ranges.indexOf(apart[0]!);
+				const [a, b] = [mine[i], theirs[i]].map((block) => text({ part: (block as never)?.[part] } as never));
+				return a !== b;
+			}),
+		});
+	}
+	return result;
+}
+
 Object.assign(window, {
+	repaired,
 	gathered,
 	replayed,
 	compare: async (name: string, blocks: number) => {

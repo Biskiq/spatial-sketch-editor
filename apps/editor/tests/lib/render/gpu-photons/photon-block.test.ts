@@ -142,9 +142,11 @@ describe('blocks of recorded paths', () => {
 	it('are the CPU’s own where nothing was settled', () => {
 		const { tracer, records } = opened;
 		const lost = { ...records(), roots: new Uint32Array(256 * ROOT_WORDS) };
-		expect(drainSteps(tracer.recordedSteps(range(), lost))).toEqual(
-			drainSteps(tracer.steps(range())),
-		);
+		const { roots, ...made } = drainSteps(tracer.recordedSteps(range(), lost));
+		expect(made).toEqual(drainSteps(tracer.steps(range())));
+		// The CPU leaves no notes, so whatever changes, these are traced again.
+		for (let i = 0; i < 256; i++)
+			expect([...roots!.words.subarray(i * ROOT_WORDS + ROOT.note, i * ROOT_WORDS + ROOT.note + 2)]).toEqual([2 ** 32 - 1, 2 ** 32 - 1]);
 	});
 });
 

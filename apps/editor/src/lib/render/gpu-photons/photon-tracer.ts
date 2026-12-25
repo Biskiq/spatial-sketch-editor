@@ -25,11 +25,13 @@ import type { OpticalCapacity } from '../optics/capacity';
 import {
 	askPaths,
 	noteGridOf,
+	type NoteGrid,
 	packLaunch,
 	packPhotonMaterialsSteps,
 	photonRefusal,
 	sourceRefusal,
 } from './photon-pack';
+import { createKeptPaths } from './kept-paths';
 import {
 	createRecordRunner,
 	type Records,
@@ -41,10 +43,16 @@ import { PHOTON_PROGRAM, SURFACE_LABELS, WALK_LABELS } from './wgsl/photons';
 /** Roots that a block has at most. */
 const BLOCK_ROOTS = 256;
 const UNIFORM_WORDS = 24;
+/** An earlier block of the same roots, and which of them are stale. */
+type EarlierRoots = { readonly block: ForwardBlock; readonly stale: Uint8Array };
 
 export type GpuPhotonStatus = RecordStatus & {
 	/** Roots that the CPU had to trace again. */
 	readonly returned: number;
+	/** Roots that sessions asked for, and those of them that an earlier solve had traced. */
+	readonly asked: number;
+	readonly repaired: number;
+	readonly keptBytes: number;
 	readonly sourceRefusals: readonly string[];
 };
 
@@ -54,6 +62,7 @@ export function createGpuPhotonTracer(options: {
 	readonly capacity?: OpticalCapacity;
 	readonly device?: () => Promise<GpuDevice | null>;
 }) {
+	const kept = createKeptPaths(options.capacity);
 	const runner = createRecordRunner(
 		{
 			owner: 'gpu-photons',
@@ -68,6 +77,8 @@ export function createGpuPhotonTracer(options: {
 		options,
 	);
 	let returned = 0;
+	let asked = 0;
+	let repaired = 0;
 	let sourceRefusals: readonly string[] = [];
 
 	/** The World and its sources for the GPU, or why the CPU has to trace them. */
@@ -75,7 +86,13 @@ export function createGpuPhotonTracer(options: {
 		scene: OpticalScene,
 		contexts: readonly ForwardTransportContext[],
 		most: number,
-		assemble: (range: OrderedRootRange, records: PhotonRecords) => Generator<void, Block, void>,
+		assemble: (
+			range: OrderedRootRange,
+			records: PhotonRecords,
+			earlier?: EarlierRoots,
+		) => Generator<void, Block, void>,
+		/** What is known of a range from an earlier solve. */
+		earlierOf?: (grid: NoteGrid) => (range: OrderedRootRange) => EarlierRoots | null,
 	): Generator<void, RecordTask<OrderedRootRange, Block> | string, undefined> {
 		const refusals = contexts.map(sourceRefusal);
 		sourceRefusals = refusals.filter((why) => why !== null);
@@ -110,6 +127,9 @@ export function createGpuPhotonTracer(options: {
 		const labels = labelsByBit(materials.labels);
 		/** Places of the roots asked of a range, by the range, until its block is made. */
 		const placesOf = new WeakMap<OrderedRootRange, Uint32Array>();
+		yield;
+		const find = earlierOf?.(grid);
+		const earlier = new WeakMap<OrderedRootRange, EarlierRoots>();
 		return {
 			parts: [packed.geometry, materials.rows, launch.rows],
 			uniforms,
@@ -117,27 +137,29 @@ export function createGpuPhotonTracer(options: {
 			// biome-ignore lint/correctness/useYield: there is nothing to wait for.
 			*ask(range) {
 				const { sourceId } = range;
-				const { asked, places } = askPaths(
+				const known = find?.(range);
+				if (known) earlier.set(range, known);
+				const paths = askPaths(
 					byId.get(sourceId)!,
 					range,
 					launch.sources.get(sourceId)!,
+					known?.stale,
 				);
-				placesOf.set(range, places);
-				return asked;
+				placesOf.set(range, paths.places);
+				asked += range.count;
+				if (known) repaired += range.count - known.stale.reduce((sum, stale) => sum + stale, 0);
+				return paths.asked;
 			},
 			*assemble(range, left) {
 				const { entries, paths, sourceTriangles } = packed;
 				const { roots, deposits } = inRange(range.count, placesOf.get(range)!, left);
 				for (let at = ROOT.state; at < roots.length; at += ROOT_WORDS)
 					if (!(roots[at]! & ROOT_STATE.settled)) returned++;
-				return yield* assemble(range, {
-					roots,
-					deposits,
-					entries,
-					paths,
-					sourceTriangles,
-					labels,
-				} satisfies PhotonRecords);
+				return yield* assemble(
+					range,
+					{ roots, deposits, entries, paths, sourceTriangles, labels },
+					earlier.get(range),
+				);
 			},
 		};
 	}
@@ -145,12 +167,39 @@ export function createGpuPhotonTracer(options: {
 	return {
 		/** Compiles the kernels ahead of the first solve. */
 		warm: runner.warm,
-		status: (): GpuPhotonStatus => ({ ...runner.status(), returned, sourceRefusals }),
+		status: (): GpuPhotonStatus => ({
+			...runner.status(),
+			returned,
+			asked,
+			repaired,
+			keptBytes: kept.bytes(),
+			sourceRefusals,
+		}),
 		/** Traces for one session until `end`. */
 		begin(input) {
+			const { scene, contexts, tracer } = input;
+			let paths: ReturnType<typeof kept.open> | null = null;
 			const session = runner.begin({
 				most: BLOCK_ROOTS,
-				pack: () => pack(input.scene, input.contexts, BLOCK_ROOTS, input.tracer.recordedSteps),
+				pack: () =>
+					pack(
+						scene,
+						contexts,
+						BLOCK_ROOTS,
+						function* (range, records, earlier) {
+							const block = yield* tracer.recordedSteps(range, records, earlier);
+							paths?.keep(range, block);
+							return block;
+						},
+						(grid) => {
+							paths = kept.open({
+								scene,
+								contexts: contexts.filter((ctx) => !sourceRefusal(ctx)),
+								grid,
+							});
+							return paths.find;
+						},
+					),
 				onRoom: input.onRoom,
 			});
 			return {

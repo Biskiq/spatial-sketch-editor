@@ -102,6 +102,8 @@ export type PreparedLight = {
 	readonly place: Uint32Array;
 	/** One vector per entry. */
 	readonly sums: Float64Array;
+	/** Entries up to the end of each root. */
+	readonly ends: Uint32Array;
 };
 
 /** Consecutive planned roots of one source and replicate. */
@@ -129,12 +131,14 @@ export type PreparedOrderedBlock = OrderedRootRange & {
 /** A root that was traced without a history; whoever traced it vouches for it. */
 export type RecordedRoot = {
 	/** What names its result: the same words mean the same root. */
-	readonly words: ArrayLike<number>;
+	readonly words: Uint32Array;
 	readonly miss: boolean;
 	/** The light it may lack, or `null` when it is whole. */
 	readonly omittedMassBound: number | null;
-	readonly deposits: readonly MeasuredDeposit[];
+	/** Where it left light, or the root of another block that left the same. */
+	readonly deposits: readonly MeasuredDeposit[] | PreparedRootOf;
 };
+export type PreparedRootOf = { readonly block: PreparedOrderedBlock; readonly index: number };
 export type MeasuredDeposit = Pick<
 	BoundIncidentDeposit,
 	'eventId' | 'leafId' | 'domainKey' | 'payload'

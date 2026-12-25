@@ -376,8 +376,8 @@ describe('D1 worker host', () => {
 
 		// Another solve of the same world takes the place of a plain one, and waits for a coupled one.
 		const caustic = { isLive: () => ({ live: false, reason: 'none' }) } as unknown as DiffuseJob['caustic'];
-		for (const [coupled, ends] of [[false, 'cancelled'], [true, 'published']] as const) {
-			const before = host.run(5, second.epoch, { ...job(), ...(coupled ? { caustic } : {}) });
+		for (const [coupled, lights, ends] of [[false, 'p', 'cancelled'], [true, 'p', 'published'], [true, 'q', 'cancelled']] as const) {
+			const before = host.run(5, second.epoch, { ...job(), sources: { ...job().sources, key: lights }, ...(coupled ? { caustic } : {}) });
 			const after = host.run(6, second.epoch, job());
 			expect((await before).status).toBe(ends);
 			expect((await after).status).toBe('published');
