@@ -373,7 +373,7 @@ Live gallery, 16 GB M2, one run each, with 8,192 / 16,384 (used) / 32,768 / 65,5
 
 ## Closing checks
 
-- **Paths on the GPU** (`gpu-photons/photons.mjs`, new plans): all 32 checks pass. Replays differ in no root, repaired blocks in none, gathered light in no cell.
+- **Paths on the GPU** (`gpu-photons/photons.mjs`, new plans): all 33 checks pass. Replays differ in no root, repaired blocks in none, gathered light in no cell.
 - **View** (`gpu-parity/parity.mjs`): all pass.
 - **Journeys**, 16 GB M2: camera 0.7 s, glass moved 30.4 s, its undo 23.8 s, hour 24.3 s, another source 26.7 s. The Hall: cold 50.8 s, move 26.4 s, undo 25.4 s.
 - **Frames** during all journeys of the gallery: p95 16.8 ms, p99 16.8 ms, longest 667 ms (cold) and 133–250 ms (edits).
