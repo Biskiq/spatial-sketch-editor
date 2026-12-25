@@ -868,6 +868,16 @@ The review of `b6ba08ce1` named 31 merge-blocking defects in five areas; 29 held
 - **Rejected.** A second meeting of one thin sheet: capture admits only sheets that are flat within 1 mm. Straight light behind a solid that stops or bends
   it: zero whatever stands in front.
 
+## 35. A sky table costs less than its preview
+
+The directional table takes 15 s on one CPU thread and 0.15 s on the GPU, to 2e-7 ([evidence](../../../docs/qa/g4-stage-6b/ws9-evidence.md)).
+
+- **Measure the stand-in too.** The plan was to keep the preview and swap in the GPU's table when it came. The preview's own tables cost
+  0.8–3.5 s, so the real table is there first, and nothing is evaluated twice.
+- **Waiting costs more than solving.** Reading each scattering order back before sending the next one took longer than the order. Three
+  on their way at a time, with the stopping rule applied to what arrives, stop at the same order as the CPU in every band.
+- **Two halves of one rule drift.** The rule that stops the orders and adds the tail is now one module that both solvers feed.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

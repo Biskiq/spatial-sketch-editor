@@ -98,8 +98,8 @@ events, dispersive replay or provisional light. Those views run on the CPU.
 
 | Checkpoint | Done when |
 | --- | --- |
-| A1 · Tables by recipe: ship the default, cache others by content | An hour or gain edit solves no table; a changed recipe never reads an old one |
-| A2 · New recipes solved on the GPU | Within 1e-6 of the CPU solver, or within a bound derived for its use |
+| A1 · Tables by recipe: ship the default, cache others by content ([built](../../qa/g4-stage-6b/ws9-evidence.md#a--sky-tables)) | An hour or gain edit solves no table; a changed recipe never reads an old one |
+| A2 · New recipes solved on the GPU ([built](../../qa/g4-stage-6b/ws9-evidence.md#a--sky-tables)) | Within 1e-6 of the CPU solver, or within a bound derived for its use |
 | B1 · Areas and cell size for each area, still on the CPU | One area gives the present result; flux and light across area borders are conserved; no World is coarsened as a whole |
 | B2 · Path budgets for each source and glass object | Unbiased against the present estimator; adding a distant pane changes no path that misses it |
 | C1 · First arrivals on the GPU | Same draws, same paths but for a stated share; conservation within 1e-5; what is unsupported goes to the CPU |
