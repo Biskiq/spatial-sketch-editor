@@ -3,7 +3,7 @@
  * patches and its request, so whoever casts it gets the same.
  */
 import type { Vec3 } from '../atmosphere/types';
-import { shareBlocks } from '../optics/shared-blocks';
+import { shareBlocks, type BlockHelper } from '../optics/shared-blocks';
 import type { OpticalScene } from '../optics/scene';
 import { directionSet, type DirectionSet } from './directions';
 import { castPoint, type PointRays } from './display-rays';
@@ -44,6 +44,7 @@ export type PointBlock = {
 };
 
 export type PointHelper = {
+	readonly alone?: boolean;
 	readonly room: number;
 	cast(request: PointRequest): Promise<PointBlock | null>;
 	exchange(request: RowRequest): Promise<RowBlock | null>;
@@ -52,11 +53,27 @@ export type PointHelper = {
 
 /** Helpers for the rays of one update, between patches and for its display. */
 export type PointHelp = {
+	/** Fewer rays than this are not worth asking for, if it is not as slow to start as a worker. */
+	readonly fewest?: number;
 	/** Send them the patches too; until then they only hold the scene. */
 	open(occurrences: PointOccurrences): void;
 	helpers(): readonly PointHelper[];
 	end(): void;
 };
+
+/** A helper as whoever shares blocks sees it. */
+export function shared<B>(
+	helper: PointHelper,
+	ask: (block: number) => Promise<B | null>,
+): BlockHelper<B> {
+	return {
+		alone: helper.alone ?? false,
+		get room() {
+			return helper.room;
+		},
+		ask,
+	};
+}
 
 /** The directions above a surface, or all of them, once per orientation. */
 export function hemisphereOf(ds: DirectionSet): (hemisphere: Vec3 | null) => Uint16Array {
@@ -76,10 +93,10 @@ export function hemisphereOf(ds: DirectionSet): (hemisphere: Vec3 | null) => Uin
 	};
 }
 
-type Above = ReturnType<typeof hemisphereOf>;
+export type Above = ReturnType<typeof hemisphereOf>;
 
 /** The directions that are asked of a point. */
-const askedOf = (above: Above, { hemisphere, only }: DisplayPoint): Uint16Array => {
+export const askedOf = (above: Above, { hemisphere, only }: DisplayPoint): Uint16Array => {
 	const all = above(hemisphere);
 	return only ? only.map((k) => all[k]!) : all;
 };
@@ -155,7 +172,7 @@ export async function castPointsTogether(input: {
 		total += n;
 		rays = rays + n >= BLOCK_RAYS ? 0 : rays + n;
 	}
-	if (total < WORTH_SHARING) return;
+	if (total < (help.fewest ?? WORTH_SHARING)) return;
 	help.open(occurrences);
 	const requests = starts.map(
 		(from, k): PointRequest => ({ points: points.slice(from, starts[k + 1]), stride, wide }),
@@ -164,13 +181,7 @@ export async function castPointsTogether(input: {
 	await shareBlocks<PointBlock>({
 		count: requests.length,
 		steps: (k) => pointBlockSteps(scene, occurrences, requests[k]!, above),
-		helpers: () =>
-			help.helpers().map((helper) => ({
-				get room() {
-					return helper.room;
-				},
-				ask: (k) => helper.cast(requests[k]!),
-			})),
+		helpers: () => help.helpers().map((helper) => shared(helper, (k) => helper.cast(requests[k]!))),
 		due: () => performance.now() - checked >= 2,
 		async pause() {
 			await checkpoint();

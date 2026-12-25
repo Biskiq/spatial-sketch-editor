@@ -20,14 +20,12 @@ import { ROOT_BITS } from '../g4/photon-records';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { yieldBehind } from '../optics/yield';
 
-/** Items of one batch, and the rows it has room for: twice what most Worlds leave. */
+/** Items of one batch, unless a kernel says otherwise. */
 const BATCH_ITEMS = 16_384;
-const BATCH_ROWS = 2 * BATCH_ITEMS;
 /** Batches under way: one is read while the next is traced. */
 const BATCHES = 2;
 /** Fewest items of one submission, which bounds how many a batch may need. */
 const FEWEST = 256;
-const PIECES = BATCH_ITEMS / FEWEST;
 /** Uniform words that hold the first item of a submission, their number and the room for rows. */
 const PIECE_WORD = 8;
 /** Longest stretch of its own on the thread that it shares, in milliseconds. */
@@ -47,6 +45,9 @@ export type RecordKernel = {
 	readonly row: number;
 	/** Word of a row that says whose it is: the item, and above `ROOT_BITS` its place there. */
 	readonly key: number;
+	/** Items of one batch, and rows for each: twice what most Worlds leave. */
+	readonly items?: number;
+	readonly rowsPerItem?: number;
 };
 
 export type RecordStatus = {
@@ -133,11 +134,14 @@ export function createRecordRunner(
 ) {
 	const { capacity } = options;
 	const pace: Pace = { units: 1024 };
+	const { items: batchItems = BATCH_ITEMS, rowsPerItem = 2 } = kernel;
+	const batchRows = batchItems * rowsPerItem;
 	const sizes = {
-		asked: BATCH_ITEMS * kernel.asked * 4,
-		uniform: PIECES * UNIFORM_STRIDE,
-		records: BATCH_ITEMS * kernel.record * 4,
-		rows: BATCH_ROWS * kernel.row * 4,
+		asked: batchItems * kernel.asked * 4,
+		uniform: (batchItems / FEWEST) * UNIFORM_STRIDE,
+		records: batchItems * kernel.record * 4,
+		// A binding cannot be empty.
+		rows: Math.max(16, batchRows * kernel.row * 4),
 	};
 	const resultBytes = LANDED_BYTES + sizes.records + sizes.rows;
 	const slotBytes =
@@ -315,7 +319,7 @@ export function createRecordRunner(
 			const fits = FEWEST * Math.max(1, Math.round(pace.units / FEWEST));
 			const count = Math.min(fits, total - first);
 			const words = uniforms.slice();
-			words.set([first, count, BATCH_ROWS], PIECE_WORD);
+			words.set([first, count, batchRows], PIECE_WORD);
 			device.queue.writeBuffer(slot.uniform, piece * UNIFORM_STRIDE, words);
 			const encoder = device.createCommandEncoder();
 			if (first === 0) {
@@ -340,7 +344,7 @@ export function createRecordRunner(
 		await slot.result.mapAsync(MAP_READ, 0, resultBytes);
 		const mapped = slot.result.getMappedRange(0, resultBytes);
 		const landed = new Uint32Array(mapped, 0, 1)[0]!;
-		const full = landed > BATCH_ROWS;
+		const full = landed > batchRows;
 		const read = full
 			? null
 			: {
@@ -394,7 +398,7 @@ export function createRecordRunner(
 			readonly onRoom?: () => void;
 		}): RecordSession<Request, Block> {
 			const { most, pack, onRoom } = input;
-			const together = Math.floor(BATCH_ITEMS / most);
+			const together = Math.floor(batchItems / most);
 			let ended = false;
 			let busy = 0;
 			let now: Open<Request, Block> | null = null;

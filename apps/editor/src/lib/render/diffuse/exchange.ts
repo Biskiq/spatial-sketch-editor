@@ -568,6 +568,38 @@ export function recount(row: RayRow) {
 	row.accepted = accepted;
 }
 
+export type PatchRay = {
+	readonly origin: Vec3;
+	readonly direction: Vec3;
+	readonly weight: number;
+};
+
+/** Ray `k` of a patch, or `null` where covered material lies on it. */
+export function rayOf(
+	patch: PatchGeometry,
+	occurrence: BuiltOccurrence,
+	sample: (index: number, dimension: number) => number,
+	k: number,
+	offset: number,
+	guide: PortalGuide | null,
+): PatchRay | null {
+	const point = samplePatch(patch, sample(k, 0), sample(k, 1), sample(k, 2));
+	if (patch.covered && !coveredAt(occurrence, patch, point.face, point.position)) return null;
+	const origin = vec3((j) => point.position[j]! + point.normal[j]! * offset);
+	const proposal = guide ? guide.propose(origin, point.normal, sample, k) : null;
+	const direction =
+		proposal?.direction ??
+		cosineDirection(point.normal, basis(point.normal), sample(k, 3), sample(k, 4));
+	return { origin, direction, weight: proposal?.weight ?? 1 };
+}
+
+export function rejectRay(row: RayRow, k: number) {
+	row.target[k] = REJECTED;
+	row.distance[k] = 0;
+	row.weight[k] = 0;
+	row.spectralChord[k] = 0;
+}
+
 /** Cast ray `k` of a row in the current scene (identical parameters on every recast). */
 export function castInto(
 	scene: OpticalScene,
@@ -581,28 +613,28 @@ export function castInto(
 	work: CastWork,
 	guide: PortalGuide | null = null,
 ) {
-	const point = samplePatch(patch, sample(k, 0), sample(k, 1), sample(k, 2));
-	if (patch.covered && !coveredAt(occurrence, patch, point.face, point.position)) {
-		row.target[k] = REJECTED;
-		row.distance[k] = 0;
-		row.weight[k] = 0;
-		row.spectralChord[k] = 0;
-		return;
-	}
-	const origin = vec3((j) => point.position[j]! + point.normal[j]! * offset);
-	const proposal = guide ? guide.propose(origin, point.normal, sample, k) : null;
-	const d =
-		proposal?.direction ??
-		cosineDirection(point.normal, basis(point.normal), sample(k, 3), sample(k, 4));
-	const hit = classify(set, castRay(scene, origin, d, work));
+	const ray = rayOf(patch, occurrence, sample, k, offset, guide);
+	if (ray) castPatchRay(scene, set, row, k, ray, work);
+	else rejectRay(row, k);
+}
+
+export function castPatchRay(
+	scene: OpticalScene,
+	set: Pick<PatchSet, 'occurrences'>,
+	row: RayRow,
+	k: number,
+	{ origin, direction, weight }: PatchRay,
+	work: CastWork,
+) {
+	const hit = classify(set, castRay(scene, origin, direction, work));
 	countHit(work, hit.target);
 	if (hit.chromaticChordGated) work.chromaticChordGated = (work.chromaticChordGated ?? 0) + 1;
 	row.target[k] = hit.target;
 	row.distance[k] = hit.distance;
 	row.origin.set(origin, k * 3);
-	row.direction.set(d, k * 3);
+	row.direction.set(direction, k * 3);
 	row.transmission.set(hit.transmission, k * 3);
 	row.chord[k] = hit.chord ? 1 : 0;
 	row.spectralChord[k] = 0;
-	row.weight[k] = proposal?.weight ?? 1;
+	row.weight[k] = weight;
 }

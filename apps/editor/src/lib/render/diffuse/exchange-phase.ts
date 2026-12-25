@@ -44,18 +44,22 @@ export async function exchangePhase(args: {
 	help?: PointHelp | null;
 }): Promise<ExchangePhaseResult> {
 	const { scene, set, previous, reused, boxes, options: o, work, guide, checkpoint, shared } = args;
-	/** Has the rays that these rows lack cast by whoever helps; `extendRow` casts what is left. */
-	const store = async (counts: ReadonlyMap<number, number>) => {
-		if (!args.help) return;
-		const wanted = [...counts]
-			.filter(([index]) => !casterFor(index))
-			.map(([index, count]) => ({ index, row: rows[index]!, count }));
+	const together = async (wanted: Parameters<typeof castRowsTogether>[0]['wanted']) => {
+		if (!args.help) return false;
 		const { seed, offset } = o;
 		const cast = { scene, set, wanted, seed, offset, guide, checkpoint, help: args.help };
-		await castRowsTogether({ ...cast, work: work.exchange });
+		return castRowsTogether({ ...cast, work: work.exchange });
 	};
+	/** Has the rays that these rows lack cast by whoever helps; `extendRow` casts what is left. */
+	const store = (counts: ReadonlyMap<number, number>) =>
+		together(
+			[...counts]
+				.filter(([index]) => !casterFor(index))
+				.map(([index, count]) => ({ index, row: rows[index]!, count })),
+		);
 	let exchangeChanged = !previous || previous.set.patches.length !== set.patches.length;
 	const rows: RayRow[] = [];
+	const recast: { index: number; row: RayRow; count: number; stale: readonly number[] }[] = [];
 	const casterFor = (index: number): RowCast | null => shared?.castFor(index) ?? null;
 	for (const [i, patch] of set.patches.entries()) {
 		await checkpoint();
@@ -86,10 +90,10 @@ export async function exchangePhase(args: {
 		}
 		if (stale.length) {
 			exchangeChanged = true;
-			const sample = streamForKey(o.seed, patch.samplingKey ?? patch.key, row.streamDomain);
-			const occurrence = scene.occurrences.get(patch.path)!;
 			const cast = casterFor(i);
 			if (cast) {
+				const sample = streamForKey(o.seed, patch.samplingKey ?? patch.key, row.streamDomain);
+				const occurrence = scene.occurrences.get(patch.path)!;
 				for (const k of stale)
 					cast({
 						scene,
@@ -103,15 +107,25 @@ export async function exchangePhase(args: {
 						work: work.exchange,
 						guide,
 					});
-			} else {
-				for (const k of stale)
-					castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange, guide);
-			}
+				recount(row);
+			} else recast.push({ index: i, row, count: row.stored, stale });
 			work.exchange.recast += stale.length;
-			recount(row);
 		}
 		work.exchange.retained += row.stored - stale.length;
 		rows.push(row);
+	}
+
+	const recastTogether = recast.length > 0 && (await together(recast));
+	for (const { index, row, stale } of recast) {
+		if (!recastTogether) {
+			await checkpoint();
+			const patch = set.patches[index]!;
+			const sample = streamForKey(o.seed, patch.samplingKey ?? patch.key, row.streamDomain);
+			const occurrence = scene.occurrences.get(patch.path)!;
+			for (const k of stale)
+				castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange, guide);
+		}
+		recount(row);
 	}
 
 	// Deterministic refinement replayed on retained prefixes.

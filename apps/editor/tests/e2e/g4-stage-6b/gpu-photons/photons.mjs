@@ -42,6 +42,16 @@ const LIMITS = {
 /** The same for cells that gather. */
 const GATHER = { apart: 0.02, shown: 1e-4 };
 
+/**
+ * Ordinary rays, as shares of those cast. `sure`: another surface is met far from any edge, which
+ * rounding does not explain. A shadow sample is open or not, so none may differ surely.
+ */
+const RAYS = {
+	rows: { apart: 1e-3, sure: 0 },
+	points: { apart: 0.02, sure: 2e-5 },
+	shadows: { apart: 1e-3, sure: 0 },
+};
+
 const keep = process.env.KEEP;
 const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
 mkdirSync(folder, { recursive: true });
@@ -87,6 +97,20 @@ try {
 		);
 		await page.goto(`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`);
 		await page.waitForFunction(() => window.compare, null, { timeout: 120_000 });
+		for (const name of process.env.ONLY && process.env.ONLY !== 'rays' ? [] : names.filter((name) => name !== 'far')) {
+			const result = await page.evaluate(([world, rays]) => window.patchRays(world, rays), [name, Number(process.env.RAYS ?? (name === 'gallery' ? 32 : 256))]);
+			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
+			for (const [kind, limit] of Object.entries(RAYS)) {
+				const { rays, apart, sure, kinds, gpuMs, cpuMs } = result[kind];
+				const pass = rays > 0 && apart <= limit.apart * rays && sure <= limit.sure * rays;
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} ${kind}  rays ${rays}  apart ${apart}  sure ${sure}  ${JSON.stringify(kinds)}  GPU ${Math.round(gpuMs)} ms, CPU ${Math.round(cpuMs)} ms`);
+			}
+			if (result.refused.length) {
+				failed = true;
+				console.log(`FAIL  ${name} rays refused ${JSON.stringify(result.refused)}`);
+			}
+		}
 		for (const name of process.env.ONLY && process.env.ONLY !== 'gather' ? [] : names.filter((name) => name === 'gallery')) {
 			const result = await page.evaluate(([world, cells]) => window.gathered(world, cells), [name, Number(process.env.CELLS ?? 3000)]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));

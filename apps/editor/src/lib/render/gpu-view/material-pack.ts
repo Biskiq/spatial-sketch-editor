@@ -49,6 +49,13 @@ export function* bakeAlbedo(
 	return out;
 }
 
+/** Writes what a record says of a sheet, and gives its flags. */
+export function packSheet({ surface }: OpticalMaterial, out: Float32Array, at: number): number {
+	if (surface.kind !== 'thin-sheet') return 0;
+	out.set([...(surface.sheetColour ?? surface.transmission), surface.roughness], at + 12);
+	return surface.sheetColour ? MATERIAL_FLAG.filtered : 0;
+}
+
 /**
  * Rows: matte colour + roughness, mirror colour + metalness, emission + flags, a sheet's filter, a
  * solid's medium (two), a surface's albedo table. The tables follow the records.
@@ -81,10 +88,7 @@ export function* packMaterialsSteps(
 				out.set([tableAt.get(key)!, average, eta, 0], at + 24);
 			}
 		}
-		if (surface.kind === 'thin-sheet') {
-			if (surface.sheetColour) flags |= MATERIAL_FLAG.filtered;
-			out.set([...(surface.sheetColour ?? surface.transmission), surface.roughness], at + 12);
-		}
+		flags |= packSheet(material, out, at);
 		if (surface.kind === 'dielectric') {
 			const { medium } = surface;
 			const { refraction } = medium;

@@ -47,6 +47,7 @@ import {
 	type CausticResidentOutcome,
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
+import { createGpuPatchRays } from '../gpu-photons/patch-rays';
 import { createGpuTransport } from '../gpu-photons/transport-help';
 import { openDevice } from '../gpu-view/device';
 import { createGpuView } from '../gpu-view/tile-gpu';
@@ -234,9 +235,12 @@ export function createSceneHost(
 				...(gpuPhotons ? { photons: gpuPhotons } : {}),
 			})
 		: null;
+	const gpuRays = hostOptions.spawnTileWorker ? createGpuPatchRays({ capacity, device }) : null;
 	const diffuse = createDiffuseHost(
 		scene,
-		tileHelpers ? () => tileHelpers.beginPoints(scene) : undefined,
+		tileHelpers && gpuRays
+			? () => gpuRays.begin(scene, () => tileHelpers.beginPoints(scene))
+			: undefined,
 	);
 	const designs = createDesignStore(capacity);
 	const lanes = createKeptLanes(capacity);
@@ -252,6 +256,7 @@ export function createSceneHost(
 	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity, device }) : null;
 	void gpuView?.warm();
 	gpuPhotons?.warm();
+	gpuRays?.warm();
 	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources), {
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
