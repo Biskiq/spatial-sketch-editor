@@ -115,6 +115,8 @@ export type RetainedSourceMoment = {
 
 /** What a gain-only relight needs to keep a planned production's limitations. */
 export type Ws6RetainedDesign = {
+	/** The kept design that planned it. */
+	readonly key?: string;
 	readonly planReasons: readonly string[];
 	readonly sources: readonly {
 		readonly sourceId: string;

@@ -3,7 +3,7 @@
 //   traced     the first traced picture, of whatever light there is
 //   lit        the first traced picture of the finished light
 //   settled    the last pass of that picture
-// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench or a column, half a metre), moveglass (the glass orb), undo (as it was), replace (another source).
+// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench or a column, half a metre), moveglass (the glass orb), movedim (as move, beside a lamp at half), undo (as it was), replace (another source).
 //
 //   ED=<checkout>/apps/editor OUT=<folder> STEPS=cold,preview,stage node live-timeline.mjs <tag>
 //
@@ -204,6 +204,7 @@ try {
 		move: { id: inHall ? 'hall-column-0' : 'gallery-bench-centre', by: [0.5, 0, 0] },
 		moveglass: { id: inHall ? 'hall-orb' : 'exhibit-glass-orb', by: [0.1, 0, 0] },
 	};
+	moves.movedim = moves.move;
 	async function step(name) {
 		const which = name.startsWith('preview') ? 'preview' : 'stage';
 		const before = await read(which);
@@ -232,9 +233,9 @@ try {
 			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-7', skyGain: 1.5, preview: false, edit: true }));
 		else if (name === 'hour')
 			await page.evaluate((hour) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-5', localHour: hour, preview: false, edit: true }), Number(process.env.HOUR ?? 11));
-		else if (name === 'move' || name === 'moveglass' || name === 'undo')
+		else if (['move', 'moveglass', 'movedim', 'undo'].includes(name))
 			await page.evaluate(
-				([name, moved]) => window.g4Exhibition.load({ ...window.world, revisionId: `g4-stage-6b-${name}`, preview: false, edit: true, ...(moved ? { moved } : {}) }),
+				([name, moved]) => window.g4Exhibition.load({ ...window.world, revisionId: `g4-stage-6b-${name}`, preview: false, edit: true, ...(moved ? { moved } : {}), ...(name === 'movedim' ? { lampGain: 0.5 } : {}) }),
 				[name, moves[name]],
 			);
 		else if (name === 'replace')
@@ -245,7 +246,7 @@ try {
 		let early = before?.published ?? 0;
 		if (name === 'cold' || name === 'preview' || name === 'stage') early = 0;
 		// After an edit, neither a new picture nor a status counts until there is new light.
-		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'undo', 'replace'].includes(name);
+		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'movedim', 'undo', 'replace'].includes(name);
 		let seen = '';
 		/** When it last had something to wait for. */
 		let idle = at();

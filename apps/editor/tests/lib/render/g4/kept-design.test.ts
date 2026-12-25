@@ -1,13 +1,16 @@
 /** G4 WS10 · an edit that leaves the lights and what throws light alone keeps the design. */
 import { BoxGeometry, Mesh } from 'three';
 import { describe, expect, it } from 'vitest';
-import { createDesignStore, keptDesignFor, type DesignStore } from '$lib/render/g4/kept-design';
+import { createDesignStore, keptDesignFor, type DesignStore, type KeptDesign } from '$lib/render/g4/kept-design';
+import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
+import { openWs6TerminalTargetsSteps } from '$lib/render/g4/ws6-terminal-checks';
 import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
 } from '$lib/render/g4/ws6-caustic-continuation';
 import { verifyWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { drainSteps } from '$lib/render/optics/cooperative';
 import { mirrorScene } from './stage-6a-fixtures';
 
 type Fixture = Awaited<ReturnType<typeof mirrorScene>>;
@@ -31,7 +34,9 @@ async function boxed() {
 const jobOf = (fixture: Fixture) =>
 	fixture.causticJob({ rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 4096, pathBudgets: true });
 
-async function solve(fixture: Fixture, designs?: DesignStore) {
+type Finished = ReturnType<typeof createCausticRelightableStore>;
+
+async function solve(fixture: Fixture, designs?: DesignStore, relightable?: Finished) {
 	const epoch = fixture.epoch();
 	expect((await fixture.host.run(++serial, epoch, fixture.d1Job())).status).toBe('published');
 	const common = {
@@ -40,7 +45,7 @@ async function solve(fixture: Fixture, designs?: DesignStore) {
 		epoch,
 		job: jobOf(fixture),
 		stopped: () => false,
-		observers: designs ? { designs } : {},
+		observers: { ...(designs ? { designs } : {}), ...(relightable ? { relightable } : {}) },
 	};
 	const planned = await allocateCausticProductionPlan({ ...common, id: ++serial });
 	if (!planned.ok) throw new Error(JSON.stringify(planned));
@@ -65,6 +70,8 @@ async function solve(fixture: Fixture, designs?: DesignStore) {
 		if (finalSeal)
 			return {
 				plan,
+				reason: planned.allocation.reason,
+				labels: outcome.report.labels,
 				kept: planned.labels.includes('ws6-design-kept'),
 				field: outcome.candidate.field,
 				flux: outcome.report.variability!.perSource,
@@ -130,4 +137,70 @@ describe('a kept design', () => {
 		await accept();
 		expect(keptDesignFor(designs, scene, jobOf(fixture))).not.toBeNull();
 	}, 120_000);
+
+	it('serves other strengths of its lights, asking for as much of each as they give', async () => {
+		const capacity = createOpticalCapacity();
+		const designs = createDesignStore(capacity);
+		const finished = createCausticRelightableStore(capacity);
+		const { fixture, box, accept } = await boxed();
+		const first = await solve(fixture, designs, finished);
+		const held = capacity.stats().used.cpu;
+		const sun = fixture.sources.lights.find((light) => light.key === 'sun') as unknown as { irradiance: number[] };
+		sun.irradiance = sun.irradiance.map((value) => value * 2);
+		(fixture.sources as { key: string }).key = 'brighter';
+		const brighter = await solve(fixture, designs, finished);
+		expect(brighter.reason).toBe('relight-reused');
+		expect(brighter.plan.milestones).toHaveLength(1);
+		expect(capacity.stats().used.cpu).toBeLessThan(held * 1.5);
+
+		box.position.x = 0.3;
+		await accept();
+		const moved = await solve(fixture, designs, finished);
+		expect(moved.kept).toBe(true);
+		expect(moved.labels).not.toContain('relight-reused');
+		// Paths and aims are those of the pilots.
+		expect(moved.plan.sources).toEqual(first.plan.sources);
+		const scales = (plan: typeof first.plan) => {
+			const targets = drainSteps(openWs6TerminalTargetsSteps(plan.terminalTargets!));
+			const at = targets.sourceIds.indexOf('sun');
+			return new Map(targets.objectives.map((o) => [`${o.objectiveId}:${o.kind}:${o.channel}`, o.scaleBySource[at]]));
+		};
+		const [before, after] = [scales(first.plan), scales(moved.plan)];
+		const shared = [...after].filter(([id, scale]) => (before.get(id) ?? 0) > 0 && scale !== undefined);
+		expect(shared.length).toBeGreaterThan(0);
+		for (const [id, scale] of shared) expect(scale! / before.get(id)!).toBeCloseTo(2, 9);
+		const fresh = await solve(fixture);
+		for (const [id, { flux, standardError }] of Object.entries(fresh.flux)) {
+			const now = moved.flux[id]!;
+			expect(Math.abs(now.flux - flux)).toBeLessThanOrEqual(4 * Math.hypot(standardError, now.standardError));
+		}
+		finished.releaseAll();
+		designs.release();
+	}, 120_000);
+
+	it('stays beside the one before it, and forgets strengths before designs', () => {
+		const capacity = createOpticalCapacity();
+		const designs = createDesignStore(capacity);
+		const design = (key: string) => ({ key, plan: { planKey: key, sources: [] }, allocation: {}, cellIds: ['a'] }) as unknown as KeptDesign;
+		designs.keep(design('morning'));
+		designs.keep(design('noon'));
+		expect(designs.find('morning')?.key).toBe('morning');
+		// Noon was used longest ago.
+		designs.keep(design('evening'));
+		expect(designs.find('noon')).toBeNull();
+		expect(designs.find('morning')?.gains).toBeUndefined();
+
+		designs.scaled('morning', 'half', { lamp: 0.5 });
+		designs.scaled('half', 'quarter', { lamp: 0.5, sun: 2 });
+		designs.scaled('unknown', 'lost', { lamp: 0.5 });
+		expect(designs.find('quarter')).toMatchObject({ key: 'quarter', gains: { lamp: 0.25, sun: 2 }, cellIds: ['a'] });
+		expect(designs.find('lost')).toBeNull();
+		for (let i = 0; i < 20; i++) designs.scaled('morning', `drag-${i}`, { lamp: i });
+		expect(designs.find('half')).toBeNull();
+		expect([designs.find('drag-19')?.gains, designs.find('morning')?.gains]).toEqual([{ lamp: 19 }, undefined]);
+
+		designs.release();
+		expect(capacity.stats().used.cpu).toBe(0);
+		expect(designs.find('morning')).toBeNull();
+	});
 });

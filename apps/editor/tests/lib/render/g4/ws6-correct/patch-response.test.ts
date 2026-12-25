@@ -2,7 +2,9 @@
 import { BufferAttribute, BufferGeometry, Mesh, MeshLambertMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildCausticQOnlyRhs, buildCausticQOnlyRhsCooperative } from '$lib/render/g4/caustic-rhs';
+import { createKeptOverlaps } from '$lib/render/g4/kept-overlaps';
 import { buildV1ReceiverGeometry } from '$lib/render/g4/receiver-v1-geometry';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createSliceClock } from '$lib/render/optics/cooperative';
 import { opticalWorld } from '../../diffuse/world';
 import { IDENTITY, makeRgbField } from '../stage-3a-fixtures';
@@ -94,6 +96,57 @@ describe('WS6 restriction response', () => {
 			])
 				expect(error).toBeLessThan(1e-9);
 		}
+	});
+
+	it('hands on other light over the areas that it found before, to the last bit', async () => {
+		const built = await splitFloor();
+		const bindings = built.patchBindings;
+		const reflectance = new Map(bindings.map(({ material }) => [material, { rho: [0.8, 0.3, 0.1] as const }]));
+		const leaves = built.mesh.cells.filter((cell) => cell.isLeaf);
+		const fieldOf = (gain: number) =>
+			makeRgbField(built.mesh, Object.fromEntries(leaves.map((leaf, i) => [leaf.cellId, [gain / (1 + i), gain * i, 3]])));
+		const patchesOf = () => bindings.map((binding) => ({
+			key: binding.patchKey,
+			path: binding.path,
+			range: binding.range,
+			side: binding.side,
+			area: binding.area * binding.chartAreaScaleM2,
+		}));
+		const capacity = createOpticalCapacity();
+		const kept = createKeptOverlaps(capacity);
+		const solve = async (gain: number, withKept: boolean, patches = patchesOf()) => {
+			const result = await buildCausticQOnlyRhsCooperative(
+				{
+					mesh: built.mesh,
+					field: fieldOf(gain),
+					set: { patches } as never,
+					bindings,
+					reflectance: reflectance as never,
+					identity: IDENTITY,
+					expected: IDENTITY,
+					...(withKept ? { kept } : {}),
+				},
+				createSliceClock({ yieldTask: async () => {} } as never),
+			);
+			return result.ok ? { ...result } : result;
+		};
+		const opened = () => kept.open(built.mesh, { patches: patchesOf() } as never, bindings);
+		expect(await solve(1, true)).toEqual(await solve(1, false));
+		const found = opened();
+		expect(found.entries.size).toBeGreaterThan(0);
+		expect(found.materials).toHaveLength(leaves.length);
+		expect(capacity.stats().used.cpu).toBeGreaterThan(0);
+
+		// Every solve has a patch set of its own. The light and the colour differ, the areas do not.
+		for (const entry of reflectance.values()) (entry as { rho: readonly number[] }).rho = [0.2, 0.5, 0.7];
+		expect(await solve(7, true)).toEqual(await solve(7, false));
+		expect(opened()).toBe(found);
+
+		// Other patches, or the same in another order, share other areas.
+		expect(await solve(7, true, patchesOf().reverse())).toEqual(await solve(7, false, patchesOf().reverse()));
+		expect(opened()).not.toBe(found);
+		kept.release();
+		expect(capacity.stats().used.cpu).toBe(0);
 	});
 
 	it('binds clipped corner cells smaller than a square millimetre', async () => {

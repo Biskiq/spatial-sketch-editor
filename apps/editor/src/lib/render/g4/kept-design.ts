@@ -27,14 +27,22 @@ export type KeptDesign = {
 	readonly allocation: CausticAllocationReport;
 	/** The cells of its receivers in order, as its accuracy targets count them. */
 	readonly cellIds: readonly string[];
+	/** Strength of each light now by its strength when this was designed. */
+	readonly gains?: Gains;
 };
 
+type Gains = Readonly<Record<string, number>>;
+
 export type DesignStore = {
-	/** Keep this design in place of any other, if there is room for it. */
+	/** Keep this design in place of the one used longest ago, if there is room for it. */
 	keep(design: KeptDesign): void;
+	/** The design of `from` serves the lights of `key` too, which differ by these gains. */
+	scaled(from: string, key: string, gains: Gains): void;
 	find(key: string): KeptDesign | null;
 	/** The receivers that a kept design was just fitted to. */
 	fitted(mesh: ReceiverMesh | null): void;
+	/** The receivers of a solve. They are found again while a picture or a solve holds them. */
+	used(mesh: ReceiverMesh): void;
 	/** Hands them over: the solve that takes them accounts for them. */
 	receivers(partitionGeneration: string): ReceiverMesh | null;
 	release(): void;
@@ -43,6 +51,10 @@ export type DesignStore = {
 /** The time that a kept design saves: the pilots of a gallery on the floor tier. */
 const DESIGN_COST_MS = 7000;
 const CELL_ID_BYTES = 72;
+/** Undoing a change of the lights finds the design from before it. */
+const DESIGNS = 2;
+/** Strengths of the lights that one design is remembered for. */
+const STRENGTHS = 8;
 const OWNER = 'g4-kept-design';
 
 const designBytes = ({ plan, cellIds }: KeptDesign) =>
@@ -50,46 +62,77 @@ const designBytes = ({ plan, cellIds }: KeptDesign) =>
 	2 * (plan.terminalTargets?.chunks.reduce((sum, chunk) => sum + chunk.length, 0) ?? 0);
 
 export function createDesignStore(capacity: OpticalCapacity): DesignStore {
-	let held: { readonly design: KeptDesign; readonly forget: () => void } | null = null;
+	/** The one used last comes first. */
+	let held: {
+		readonly design: KeptDesign;
+		/** Every key that it serves, with the gains that it takes. */
+		readonly keys: Map<string, Gains | undefined>;
+		readonly forget: () => void;
+	}[] = [];
 	let mesh: ReceiverMesh | null = null;
-	const release = () => {
-		held?.forget();
-		held = null;
+	let last: WeakRef<ReceiverMesh> | null = null;
+	const forget = (gone: (design: KeptDesign, place: number) => boolean) => {
+		const before = held;
+		held = before.filter(({ design }, i) => !gone(design, i));
+		for (const entry of before) if (!held.includes(entry)) entry.forget();
 	};
 	return {
 		keep(design) {
-			release();
+			forget(({ key }, place) => key === design.key || place >= DESIGNS - 1);
 			const bytes = { gpu: 0, cpu: designBytes(design) };
 			const lease = capacity.reserve(OWNER, bytes, 'reproducible-cache');
 			if (!lease) return;
-			const id = `design:${design.plan.planKey}`;
+			const id = `design:${design.key}`;
 			capacity.registerCache({
 				id,
 				owner: OWNER,
 				bytes,
 				recomputeCostMs: DESIGN_COST_MS,
-				evict: release,
+				evict: () => forget((kept) => kept === design),
 			});
-			held = {
+			held.unshift({
 				design,
+				keys: new Map([[design.key, design.gains]]),
 				forget() {
 					capacity.unregisterCache(id);
 					lease.release();
 				},
-			};
+			});
 		},
-		find: (key) => (held?.design.key === key ? held.design : null),
+		scaled(from, key, gains) {
+			const entry = held.find(({ keys }) => keys.has(from));
+			if (!entry || held.some(({ keys }) => keys.has(key))) return;
+			const before = entry.keys.get(from);
+			entry.keys.set(
+				key,
+				Object.fromEntries(
+					Object.entries(gains).map(([id, gain]) => [id, gain * (before?.[id] ?? 1)]),
+				),
+			);
+			if (entry.keys.size > STRENGTHS)
+				entry.keys.delete([...entry.keys.keys()].find((old) => old !== entry.design.key)!);
+		},
+		find(key) {
+			const at = held.findIndex(({ keys }) => keys.has(key));
+			if (at < 0) return null;
+			if (at > 0) held.unshift(...held.splice(at, 1));
+			const { design, keys } = held[0]!;
+			const gains = keys.get(key);
+			return gains ? { ...design, key, gains } : design;
+		},
 		fitted(next) {
 			mesh = next;
 		},
+		used(next) {
+			last = new WeakRef(next);
+		},
 		receivers(generation) {
-			if (mesh?.partitionGeneration !== generation) return null;
-			const taken = mesh;
-			mesh = null;
-			return taken;
+			const found = [mesh, last?.deref()].find((held) => held?.partitionGeneration === generation);
+			if (found === mesh) mesh = null;
+			return found ?? null;
 		},
 		release() {
-			release();
+			forget(() => true);
 			mesh = null;
 		},
 	};

@@ -13,6 +13,7 @@
  */
 import type { DiffuseCausticIdentity, DiffuseCausticRequest } from '../diffuse/engine-types';
 import type { PatchSet } from '../diffuse/exchange';
+import type { KeptOverlaps, Overlaps } from './kept-overlaps';
 import type { ReflectanceTable } from '../diffuse/types';
 import { compareCodeUnits, freezeContract } from './contract';
 import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
@@ -145,6 +146,8 @@ export type CausticRhsInput = {
 	 * cells (narrowband RHS) remain fail-closed.
 	 */
 	readonly spectralFirst?: boolean;
+	/** What cells and patches shared the last time. */
+	readonly kept?: KeptOverlaps | undefined;
 };
 
 export type CausticPatchTargets = {
@@ -494,6 +497,7 @@ type RestrictionCsrInput = {
 	readonly targets: CausticPatchTargets;
 	readonly responseByCell: Readonly<Record<string, readonly number[]>>;
 	readonly allowUncoveredPatches: boolean;
+	readonly overlaps?: Overlaps | undefined;
 };
 
 function* restrictionCsrSteps(
@@ -560,30 +564,39 @@ function* restrictionCsrSteps(
 			}
 		}
 		if (supportPatches.length === 0) continue;
-		const overlap = yield* restrictionOverlapSteps({
-			forest: { context: ctx, fragments },
-			patches: supportPatches,
-			areasOnly: true,
-			...(input.allowUncoveredPatches ? { allowUncoveredPatches: true } : {}),
-		});
-		if (!overlap.ok)
-			return {
-				kind: 'failure',
-				reason: `rhs-integration-restriction-${overlap.reason}`,
-				message: `${overlap.message} ${overlap.issues[0]?.message ?? ''}`.trim(),
+		let overlap = input.overlaps?.entries.get(entry);
+		if (!overlap) {
+			const found = yield* restrictionOverlapSteps({
+				forest: { context: ctx, fragments },
+				patches: supportPatches,
+				areasOnly: true,
+				...(input.allowUncoveredPatches ? { allowUncoveredPatches: true } : {}),
+			});
+			if (!found.ok)
+				return {
+					kind: 'failure',
+					reason: `rhs-integration-restriction-${found.reason}`,
+					message: `${found.message} ${found.issues[0]?.message ?? ''}`.trim(),
+				};
+			yield;
+			const most = (errors: Readonly<Record<string, number>>) =>
+				Object.values(errors).reduce((max, error) => Math.max(max, error), 0);
+			overlap = {
+				...found.csr,
+				rowError: most(found.margins.patchErrors),
+				columnError: most(found.margins.fragmentErrors),
 			};
-		yield;
-		for (const error of Object.values(overlap.margins.patchErrors))
-			maxRowAreaMarginErrorM2 = Math.max(maxRowAreaMarginErrorM2, error);
-		for (const error of Object.values(overlap.margins.fragmentErrors))
-			maxColumnError = Math.max(maxColumnError, error);
+			input.overlaps?.entries.set(entry, overlap);
+		}
+		maxRowAreaMarginErrorM2 = Math.max(maxRowAreaMarginErrorM2, overlap.rowError);
+		maxColumnError = Math.max(maxColumnError, overlap.columnError);
 		// The response is constant over a cell, so each product integral is an overlap-area sum.
-		const cellCount = overlap.csr.fragmentIds.length;
+		const cellCount = overlap.fragmentIds.length;
 		const incidentOf = new Float64Array(3 * cellCount);
 		const responseOf = new Float64Array(3 * cellCount);
 		for (let f = 0; f < cellCount; f++) {
 			if (f % 256 === 255) yield;
-			const cellId = fragmentCell.get(overlap.csr.fragmentIds[f]!);
+			const cellId = fragmentCell.get(overlap.fragmentIds[f]!);
 			const values = cellId === undefined ? undefined : input.field.cells[cellId]?.combinedValues;
 			if (cellId === undefined || !values) return { kind: 'unavailable' };
 			for (let channel = 0; channel < 3; channel++) {
@@ -595,7 +608,7 @@ function* restrictionCsrSteps(
 		const coveredAreaBySubpatch = new Map(
 			supportPatches.map((patch) => [patch.patchId, patch.coveredAreaM2!]),
 		);
-		const { patchIds, rowOffsets, columnIndices, areasM2 } = overlap.csr;
+		const { patchIds, rowOffsets, columnIndices, areasM2 } = overlap;
 		for (let row = 0; row < patchIds.length; row++) {
 			const parent = parentBySubpatch.get(patchIds[row]!);
 			if (!parent) return { kind: 'unavailable' };
@@ -1537,6 +1550,7 @@ async function resolveCellResponseCooperative(
 		readonly reflectance: ReflectanceTable;
 		readonly targets: CausticPatchTargets;
 		readonly responseByCell?: Readonly<Record<string, readonly number[]>>;
+		readonly overlaps?: Overlaps | undefined;
 	},
 	clock: SliceClock,
 	shouldStop?: () => boolean,
@@ -1553,6 +1567,8 @@ async function resolveCellResponseCooperative(
 		.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
 	const responseByCell: Record<string, readonly number[]> = {};
 	const locate = bindingLocator(input.targets);
+	const known = input.overlaps?.materials;
+	const materials: string[] = [];
 	for (let li = 0; li < leaves.length; li++) {
 		if (li > 0 && (li % 128 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
 			return { ok: false, reason: 'cancelled', message: 'Cooperative RHS build cancelled.' };
@@ -1572,19 +1588,20 @@ async function resolveCellResponseCooperative(
 			responseByCell[cell.cellId] = [direct[0]!, direct[1]!, direct[2]!];
 			continue;
 		}
-		const best = locate(cell);
-		if (!best)
+		const material = known ? known[li] : locate(cell)?.material;
+		if (material === undefined)
 			return {
 				ok: false,
 				reason: 'cell-patch-binding-missing',
 				message: `Receiver cell ${cell.cellId} has no matching D1 patch footprint.`,
 			};
-		const entry = input.reflectance.get(best.material);
+		materials.push(material);
+		const entry = input.reflectance.get(material);
 		if (!entry)
 			return {
 				ok: false,
 				reason: 'missing-cell-reflectance',
-				message: `Receiver cell ${cell.cellId} material ${best.material} has no diffuse reflectance.`,
+				message: `Receiver cell ${cell.cellId} material ${material} has no diffuse reflectance.`,
 			};
 		const rho = entry.rho;
 		if (
@@ -1599,6 +1616,7 @@ async function resolveCellResponseCooperative(
 			};
 		responseByCell[cell.cellId] = [rho[0], rho[1], rho[2]];
 	}
+	if (input.overlaps && !input.responseByCell) input.overlaps.materials = materials;
 	return { ok: true, leaves, responseByCell };
 }
 
@@ -1754,8 +1772,10 @@ export async function buildCausticQOnlyRhsCooperative(
 		shouldStop,
 	);
 	if (!targets.ok) return failure(input, targets.reason, targets.message);
+	const overlaps = input.kept?.open(input.mesh, input.set, input.bindings);
 	const response = await resolveCellResponseCooperative(
 		{
+			overlaps,
 			mesh: input.mesh,
 			reflectance: input.reflectance,
 			targets,
@@ -1776,6 +1796,7 @@ export async function buildCausticQOnlyRhsCooperative(
 			targets,
 			responseByCell: response.responseByCell,
 			allowUncoveredPatches: hasBoundedQuadrature,
+			overlaps,
 		}),
 		clock,
 		shouldStop,
@@ -1783,6 +1804,7 @@ export async function buildCausticQOnlyRhsCooperative(
 	if (!integration) return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
 	const csr = integration.value;
 	if (csr.kind === 'failure') return failure(input, csr.reason, csr.message);
+	if (overlaps) input.kept!.keep(overlaps);
 	if (shouldStop?.() || !(await clock.checkpoint(shouldStop)))
 		return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
 	const n = input.set.patches.length;

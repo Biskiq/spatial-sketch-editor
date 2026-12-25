@@ -323,6 +323,18 @@ Live, 16 GB M2. One gallery: cold 34.7 s, move 20.7 s, undo 20.7 s, with the sam
   changes no light. Reported residuals of kept light are bounds.
 - **Open:** giving up the GPU is silent.
 
+## Edits of light
+
+Live gallery, 16 GB M2: lamp 4.7–4.9 s (before 8.7–9.0), sky 6.0 s (10.1), hour 22.4 s once and 28.0 s once (36.7), move 17.9 s, move beside a dimmed lamp 18.4 s, undo of
+hour, move and lamp together 16.0 s. **All but cold miss their targets.** Settled lamp and sky pictures are pixel-identical to those before; after six edits, undo and
+move have the accuracy reports of a first undo and move.
+
+- `kept-design.test.ts`: a design serves twice the sun with the paths and aims of its pilots, targets twice as large, and light within 4 σ of a fresh design; two
+  designs are kept and the older goes first.
+- `patch-response.test.ts`: other light and other colours over kept areas give bit for bit the fresh result; other patches, or another order of them, do not find these areas.
+- `photon-block.test.ts`: a block without a stale path is the earlier block itself.
+- **Only seen live:** a helper plans the design after a change of hour. No test starts a scene host with helpers.
+
 ## Candidates for consolidation before WS7
 
 - `gpu-view/device.ts` serves the sky as well as the view and belongs in a shared place.

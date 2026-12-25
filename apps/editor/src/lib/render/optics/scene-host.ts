@@ -23,6 +23,7 @@ import {
 	type CausticContinuation,
 } from '../g4/ws6-caustic-continuation';
 import { createKeptLanes } from '../g4/kept-lanes';
+import { createKeptOverlaps } from '../g4/kept-overlaps';
 import { createDesignStore, keptDesignFor } from '../g4/kept-design';
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import {
@@ -224,11 +225,13 @@ export function createSceneHost(
 	);
 	const designs = createDesignStore(capacity);
 	const lanes = createKeptLanes(capacity);
+	const overlaps = createKeptOverlaps(capacity);
 	const producing = {
 		capacity,
 		relightable: relightStore,
 		designs,
 		lanes,
+		overlaps,
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
 	};
 	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity, device }) : null;
@@ -611,8 +614,8 @@ export function createSceneHost(
 			emit(context, { outcome }, true);
 			return;
 		}
-		// A design that is still retained may be used again, and only this worker knows it.
-		if (next && tileHelpers && scene.current(epoch) && relightStore.stats().entries === 0)
+		// Neither finished light nor a design is at hand: a helper plans while this worker shows a first look.
+		if (next && tileHelpers && scene.current(epoch))
 			designing = {
 				key: next.key,
 				epoch,
@@ -1396,6 +1399,7 @@ export function createSceneHost(
 					relightStore.releaseAll();
 					designs.release();
 					lanes.release();
+					overlaps.release();
 					externalCanvasLease?.release();
 					externalCanvasLease = null;
 					host.dispose();
@@ -1408,6 +1412,7 @@ export function createSceneHost(
 		relightStore,
 		designs,
 		lanes,
+		overlaps,
 		tileHelpers,
 		gpuView,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
@@ -1436,6 +1441,7 @@ export function serveSceneHost(
 			sceneHost.relightStore.releaseAll();
 			sceneHost.designs.release();
 			sceneHost.lanes.release();
+			sceneHost.overlaps.release();
 			served.dispose();
 		},
 	};

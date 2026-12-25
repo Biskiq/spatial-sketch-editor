@@ -99,6 +99,7 @@ import {
 	type Ws6NeumannOperator,
 } from './ws6-reconstruction';
 import type { KeptLanes } from './kept-lanes';
+import type { KeptOverlaps } from './kept-overlaps';
 import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
 
 export const CAUSTIC_PRODUCER_VERSION = 'g4-caustic-producer/1' as const;
@@ -536,6 +537,8 @@ export type CausticProducerObservers = {
 	readonly designs?: DesignStore;
 	/** Reconstructed light of the last solve, for surfaces that an edit leaves as they were. */
 	readonly lanes?: KeptLanes;
+	/** Which cells lie under which patches. */
+	readonly overlaps?: KeptOverlaps;
 	/** Workers that gather light on receivers and trace photons beside this one. */
 	readonly helpers?: SolveHelp;
 	/** Traces the pilots of a plan with budgeted paths, where it can. */

@@ -1126,6 +1126,34 @@ light changed are smoothed again. (3) The bench can build a World of several gal
   once and leaving out an unused field gave another 1–3 s.
 - **An edit still costs twice as much in four galleries as in one** (40.9 s against 20.7). The rest is spread over ten stages of 1–5 s, each of which does the whole World again.
 
+## 46. What an edit of light does not change · `3be8c5e4d` and the commit after it, 25 December
+
+**Changed.** (1) A block of paths that no edit touched is taken whole, and reading light skips the covariance that nobody reads. (2) Light that is only rescaled is
+shown once, not at every milestone. (3) The cells, and the areas that cells share with patches, are kept while neither changes. (4) A design serves other strengths of
+its lights, and two designs are kept. (5) A GPU helper plans the design after any edit that needs a new one, not only in a fresh World.
+
+| One gallery, 16 GB M2, seconds until finished | Before | After |
+| --- | ---: | ---: |
+| Lamp at half | 8.7–9.0 | 4.7–4.9 |
+| Sky half as bright again | 10.1 | 6.0 |
+| Another hour | 36.7 | 22.4 |
+| Bench moved | 20.5 | 17.9 |
+| Bench moved beside a lamp at half | about 28, not measured | 18.4 |
+| Hour, move and lamp undone | about 28, not measured | 16.0 |
+
+Four galleries: a move takes 36.2 s, before 40.9.
+
+- **The lamp was finished twice.** The light of a dimmed lamp is the old light rescaled. It was still delivered in two milestones, both the same, and each time with cells
+  and shared areas built anew.
+- **One helper stood idle for want of a condition.** After a change of hour the old light was still kept, so the host assumed that its design might serve, and planned on one
+  CPU thread. It now asks whether that light answers.
+- **The design forgot by strength.** Its key holds the lights whole, so an object moved after a lamp was dimmed paid for pilots again. The paths and aims do not
+  depend on strength; only the accuracy targets do, and these are scaled. Keeping the plan of the rescaled light instead would have lost the aims.
+- **A journey that undoes more than it says.** Each step of the timeline starts from the first World, so "move after hour" also turned the clock back. That looked like
+  a slower move (27.9 s) and was the missing second design.
+- **History leaves no trace.** After six edits, undo and move have the same accuracy reports as right after the first solve; lamp and sky pictures are identical to the pixel.
+- The targets are 2–3 s for a lamp and 5 s for the sky. Of the lamp's 4.7 s, light exchanged between surfaces takes 0.8, its display 1.6 and the last picture 0.8.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

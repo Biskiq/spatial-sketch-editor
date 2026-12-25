@@ -748,8 +748,9 @@ async function runProductionSession(
 			sliceClock,
 			halted,
 		);
-		const targets = sealed && (await openTargets(sealed));
-		if (!cellIds || (sealed && !targets)) return null;
+		const opened = sealed && (await openTargets(sealed));
+		if (!cellIds || (sealed && !opened)) return null;
+		const targets = opened && design.gains ? scaleWs6TerminalTargets(opened, design.gains) : opened;
 		const fitted =
 			targets &&
 			(await runCooperativeSteps(
@@ -1375,6 +1376,8 @@ async function runProductionSession(
 						unresolvedFlags: designBySource.get(sourceId)?.unresolvedFlags ?? [],
 					})),
 					replicateCount: WS6_REPLICATE_COUNT,
+					// The light is finished already: an earlier milestone would show the same.
+					oneLook: true,
 					planReasons: design?.planReasons ?? [],
 					...(retainedTargets
 						? { terminalTargets: scaleWs6TerminalTargets(retainedTargets, relightGains!) }
@@ -1408,6 +1411,7 @@ async function runProductionSession(
 					};
 					allocationReport = allocation;
 					labels.add('ws6-allocation');
+					if (design.key) designs?.scaled(design.key, causticDesignKey(scene, job), relightGains!);
 					release();
 					return {
 						ok: true,
@@ -1673,6 +1677,7 @@ async function runProductionSession(
 				};
 			}
 		}
+		if (kind === 'continuation') designs?.used(activeMesh);
 		geometryCache.pin(true);
 		const prepareSupport = async (
 			targetMesh: ReceiverMesh,
@@ -3361,6 +3366,7 @@ async function runProductionSession(
 						expected: identity,
 						expectedChannelUnits: lanes.basis.channels.map((channel) => channel.unit),
 						...(spectralFirst ? { spectralFirst: true } : {}),
+						kept: observers.overlaps,
 						sourceUnits: snapshot.units.source,
 						expectedSourceUnits: snapshot.units.source,
 						isLive: () => ({ live: !halted(), reason: 'superseded' }),
@@ -3514,6 +3520,7 @@ async function runProductionSession(
 						...(plan
 							? {
 									ws6Design: {
+										...(observers.designs ? { key: causticDesignKey(scene, job) } : {}),
 										planReasons: plan.planReasons,
 										sources: plan.sources.map((source) => ({
 											sourceId: source.sourceId,
