@@ -272,6 +272,42 @@ function physicalSourceDescriptor(source: AdmittedForwardSource): unknown {
 	];
 }
 
+/** These describe the whole scene, over a megabyte for a large one, and every plan and wave holds them. */
+const recipeKey = (contract: string, parts: readonly unknown[]) =>
+	`${contract}:${drainSteps(digest128Steps(encodeCanonicalTuple(parts)))}`;
+
+/** What a scene holds changes only with its epoch, and every block of paths asks for it. */
+const sceneKeys = new WeakMap<OpticalScene, { readonly epoch: unknown; readonly key: string }>();
+function sceneKey(scene: OpticalScene): string {
+	const epoch = scene.epoch();
+	const known = sceneKeys.get(scene);
+	if (epoch && known?.epoch === epoch) return known.key;
+	const key = recipeKey(
+		'g4-forward-scene/v1',
+		[...scene.occurrences.entries()]
+			.sort(([a], [b]) => compareCodeUnits(a, b))
+			.map(([path, occ]) => [
+				path,
+				occ.mesh.data.key,
+				occ.parity,
+				[...occ.record.world],
+				occ.materials.map((m) =>
+					m
+						? [
+								m.id,
+								m.drawableId ?? null,
+								m.side,
+								m.blockBothSides ?? false,
+								describeInterface(m.surface),
+							]
+						: null,
+				),
+			]),
+	);
+	sceneKeys.set(scene, { epoch, key });
+	return key;
+}
+
 function transportInputsDescriptor(input: {
 	readonly scene: OpticalScene;
 	readonly shading: ReadonlyMap<string, SurfaceShading>;
@@ -279,25 +315,6 @@ function transportInputsDescriptor(input: {
 	readonly weather?: Weather;
 	readonly rectEmitters?: readonly RectEmitter[];
 }): unknown {
-	const sceneEntries = [...input.scene.occurrences.entries()]
-		.sort(([a], [b]) => compareCodeUnits(a, b))
-		.map(([path, occ]) => [
-			path,
-			occ.mesh.data.key,
-			occ.parity,
-			[...occ.record.world],
-			occ.materials.map((m) =>
-				m
-					? [
-							m.id,
-							m.drawableId ?? null,
-							m.side,
-							m.blockBothSides ?? false,
-							describeInterface(m.surface),
-						]
-					: null,
-			),
-		]);
 	const shadingEntries = [...input.shading.entries()]
 		.sort(([a], [b]) => compareCodeUnits(a, b))
 		.map(([id, s]) => [
@@ -328,7 +345,7 @@ function transportInputsDescriptor(input: {
 		? [input.weather.layer, input.weather.bodies, input.weather.sky, input.weather.ground]
 		: null;
 	const rectEntries = (input.rectEmitters ?? []).map((r) => [r.center, r.u, r.v]);
-	return [sceneEntries, shadingEntries, fogEntries, weatherEntry, rectEntries];
+	return [sceneKey(input.scene), shadingEntries, fogEntries, weatherEntry, rectEntries];
 }
 
 function sourceProposalFamily(source: AdmittedForwardSource): string {
@@ -343,10 +360,6 @@ function sourceProposalFamily(source: AdmittedForwardSource): string {
 	if (source.kind === 'sky') return 'sky-tabulated-aperture';
 	return 'emissive-mesh-power-area-cdf';
 }
-
-/** These describe the whole scene, over a megabyte for a large one, and every plan and wave holds them. */
-const recipeKey = (contract: string, parts: readonly unknown[]) =>
-	`${contract}:${drainSteps(digest128Steps(encodeCanonicalTuple(parts)))}`;
 
 /** Derive canonical physical, sampling and proposal keys from actual producer & transport inputs. */
 export function deriveForwardProducerRecipe(input: {

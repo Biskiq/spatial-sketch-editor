@@ -1159,7 +1159,7 @@ Four galleries: a move takes 36.2 s, before 40.9.
 **Question.** What happens past four galleries, now that budgets grow? The page and its workers share about 4 GB of JavaScript objects on any machine, however
 much memory it has, and the memory ledger does not see them.
 
-**Found.** Eight galleries crashed the page, and had done so before budgets grew. The planner alone held 2.5 GB.
+**Found.** Eight galleries crashed the page, with the cell limit as it always was. The planner alone held 2.5 GB.
 
 **Changed.** (1) The planner keeps one shared object for "no light here" instead of one for every light, region and channel, and no longer keeps a record per accuracy
 target that only a test read. (2) A recipe is named by a 128-bit digest instead of a text of up to a megabyte that every plan repeated. (3) A helper leaves after planning

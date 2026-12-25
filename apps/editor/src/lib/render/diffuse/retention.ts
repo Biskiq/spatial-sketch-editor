@@ -208,16 +208,34 @@ export function retainRow(row: RayRow, write: boolean, target: Int32Array | null
 	return next;
 }
 
+/** Whether the box around all shadow rays of a row meets a changed one. Most rows end here. */
+function shadowsNear(row: ShadowRow, light: DiffuseLight, boxes: readonly Box[]): boolean {
+	if (!boxes.length) return false;
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (let k = 0; k < row.count; k++) {
+		if (Number.isNaN(row.start[k * 3]!)) continue;
+		for (let j = 0; j < 3; j++) {
+			const from = row.start[k * 3 + j]!;
+			const to = shadowEnd(row, light, k, j);
+			min[j] = Math.min(min[j]!, from, to);
+			max[j] = Math.max(max[j]!, from, to);
+		}
+	}
+	return boxes.some((box) => min.every((low, j) => low <= box.max[j]! && max[j]! >= box.min[j]!));
+}
+
 /** Shadow samples whose segment meets a changed box. */
 export function staleShadows(row: ShadowRow, light: DiffuseLight, boxes: readonly Box[]): number[] {
 	const stale: number[] = [];
 	const d = new Float64Array(3);
+	const near = shadowsNear(row, light, boxes);
 	for (let k = 0; k < row.count; k++) {
 		if (row.uncertain[k]) {
 			stale.push(k);
 			continue;
 		}
-		if (!boxes.length || Number.isNaN(row.start[k * 3]!)) continue;
+		if (!near || Number.isNaN(row.start[k * 3]!)) continue;
 		for (let j = 0; j < 3; j++) d[j] = shadowEnd(row, light, k, j) - row.start[k * 3 + j]!;
 		const length = Math.hypot(d[0]!, d[1]!, d[2]!);
 		if (!(length > 0)) continue;
