@@ -290,7 +290,7 @@ describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
 		};
 		const fakeBuilt = { accountedBytes: 400 } as unknown as BuiltReceiverGeometry;
 
-		cache.store(deps, fakeBuilt, 0.125);
+		cache.store(deps, fakeBuilt);
 		expect(cache.chargedBytes()).toBe(400);
 		expect(capacity.stats().byClass['reproducible-cache'].cpu).toBe(400);
 		expect(capacity.stats().used.cpu).toBe(400);
@@ -305,7 +305,7 @@ describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
 		if (admitted.ok) admitted.lease.release();
 
 		// Store again and release on snapshot invalidation.
-		cache.store(deps, fakeBuilt, 0.125);
+		cache.store(deps, fakeBuilt);
 		expect(capacity.stats().used.cpu).toBe(400);
 		releaseReceiverGeometry(scene);
 		expect(capacity.stats().used.cpu).toBe(0);
@@ -322,7 +322,7 @@ describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
 			maxLeaves: 16_384,
 		};
 		const built = { accountedBytes: 1, mesh: { leafCount: 5_000 } } as unknown as BuiltReceiverGeometry;
-		cache.store(deps, built, 0.125);
+		cache.store(deps, built);
 		const wider = cache.lookup({ ...deps, maxLeaves: 131_072 });
 		expect(wider?.built).toBe(built);
 		expect(wider?.key).toBe(receiverGeometryKey({ ...deps, maxLeaves: 131_072 }));
@@ -330,8 +330,13 @@ describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
 		expect(cache.lookup({ ...deps, maxLeaves: 8_192 })).toBeNull();
 
 		// A coarsened mesh belongs to the limit that forced it.
-		cache.store(deps, built, 0.25);
+		cache.store(deps, built, { sizeM: 0.125, coarser: [['0,0,0', 0.25]] });
 		expect(cache.lookup({ ...deps, maxLeaves: 131_072 })).toBeNull();
+
+		// It also belongs to the casters it stays fine around.
+		cache.store(deps, built, { sizeM: 0.125, coarser: [['0,0,0', 0.25]] }, { castersKey: 'orb' });
+		expect(cache.lookup(deps, 'orb')?.built).toBe(built);
+		expect(cache.lookup(deps, 'orb\nmirror')).toBeNull();
 	});
 });
 

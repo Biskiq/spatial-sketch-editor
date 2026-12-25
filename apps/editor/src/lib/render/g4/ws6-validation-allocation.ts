@@ -30,6 +30,8 @@ export type Ws6ValidationAllocationSource = {
 	readonly meanWork: number;
 	/** Reconstructed over the wider radius of `WS6_BROAD_RADIUS_SCALE`. */
 	readonly broad?: boolean;
+	/** Field noise of a production root against one of the pilot, when paths aim differently. */
+	readonly noiseRatio?: number;
 	/** Admitted casters without an analytic exclusion for this source. */
 	readonly requiredCasters: readonly string[];
 	/** Downstream root sums per caster per validation replicate (positive roots only). */
@@ -381,7 +383,7 @@ export function* ws6ValidationAllocationSteps(
 			sources: input.sources.map((source) => ({
 				sourceId: source.sourceId,
 				meanWork: source.meanWork,
-				rootNoise: rootNoise.get(source.sourceId)!,
+				rootNoise: rootNoise.get(source.sourceId)! * (source.noiseRatio ?? 1),
 				broad: source.broad === true,
 			})),
 			signal,

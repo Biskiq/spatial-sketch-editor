@@ -9,6 +9,7 @@
  * entry is never a second solver, scheduler or capacity authority.
  */
 import { holdShared, type SharedCharge } from '../optics/shared-charge';
+import { coarsestCellM, type BaseCells } from './receiver-areas';
 import type { ReceiverMesh } from './receiver-coverage';
 import type { OpticalScene } from '../optics/scene';
 import type { OpticalCapacity } from '../optics/capacity';
@@ -36,10 +37,10 @@ export type ReceiverGeometryCacheStats = {
 	readonly lastProof: DependencyProof | null;
 };
 
-/** Most of the cell limit the uniform base may take; the rest is for refinement. */
+/** Most of the cell limit the base may take; the rest is for refinement. */
 const BASE_LEAF_SHARE = 0.5;
 
-/** Cells a uniform base may use under a job's cell limit. */
+/** Cells a base mesh may use under a job's cell limit. */
 export function baseLeafLimit(maxLeaves: number): number {
 	return Math.floor(maxLeaves * BASE_LEAF_SHARE);
 }
@@ -65,7 +66,7 @@ export type ReceiverGeometryAcquireResult = {
 	readonly key: string;
 	readonly dependencies: ReceiverGeometryDependencies;
 	readonly built: BuiltReceiverGeometry;
-	readonly resolvedCellSizeM: number;
+	readonly cells: BaseCells;
 	readonly coarsened: boolean;
 	readonly reused: boolean;
 	readonly proof: DependencyProof;
@@ -75,7 +76,8 @@ type CacheEntry = {
 	key: string;
 	dependencies: ReceiverGeometryDependencies;
 	readonly built: BuiltReceiverGeometry;
-	readonly resolvedCellSizeM: number;
+	readonly cells: BaseCells;
+	readonly castersKey: string;
 	readonly coarsened: boolean;
 	readonly modeledBytes: number;
 	readonly capacity?: OpticalCapacity;
@@ -170,7 +172,10 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 		 * different geometry epoch releases the old entry before the rebuild is
 		 * attempted, so a refused build cannot leave stale geometry resident.
 		 */
-		lookup(dependencies: ReceiverGeometryDependencies): ReceiverGeometryAcquireResult | null {
+		lookup(
+			dependencies: ReceiverGeometryDependencies,
+			castersKey = '',
+		): ReceiverGeometryAcquireResult | null {
 			const key = receiverGeometryKey(dependencies);
 			const entry = state.entry;
 			if (!entry) return null;
@@ -185,7 +190,9 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			)
 				Object.assign(entry, { key, dependencies });
 			const proof = proveReceiverGeometryReuse(entry, dependencies);
-			if (entry.key !== key || proof.outcome !== 'reusable') {
+			// What casts, a matter of shading too, decides where a coarsened mesh keeps its fine cells.
+			const elsewhere = entry.cells.coarser.length > 0 && entry.castersKey !== castersKey;
+			if (entry.key !== key || proof.outcome !== 'reusable' || elsewhere) {
 				unregisterEntry(entry);
 				state.entry = null;
 				state.invalidations += 1;
@@ -200,7 +207,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				key,
 				dependencies,
 				built: entry.built,
-				resolvedCellSizeM: entry.resolvedCellSizeM,
+				cells: entry.cells,
 				coarsened: entry.coarsened,
 				reused: true,
 				proof: proof.proof,
@@ -208,14 +215,14 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 		},
 		/**
 		 * Bind a fresh build to its requested-budget dependency proof and retain
-		 * the resolved cell size (coarsening under `maxLeaves` is part of the
+		 * the resolved cells (coarsening under `maxLeaves` is part of the
 		 * cached result, not part of the requested key).
 		 */
 		store(
 			dependencies: ReceiverGeometryDependencies,
 			built: BuiltReceiverGeometry,
-			resolvedCellSizeM = dependencies.cellSizeM,
-			options: { readonly buildCostMs?: number } = {},
+			cells: BaseCells = { sizeM: dependencies.cellSizeM, coarser: [] },
+			options: { readonly buildCostMs?: number; readonly castersKey?: string } = {},
 		): ReceiverGeometryAcquireResult {
 			const key = receiverGeometryKey(dependencies);
 			if (state.entry && state.entry.key !== key) {
@@ -225,7 +232,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			} else if (state.entry) {
 				unregisterEntry(state.entry);
 			}
-			const coarsened = resolvedCellSizeM > dependencies.cellSizeM * (1 + 1e-9);
+			const coarsened = coarsestCellM(cells) > dependencies.cellSizeM * (1 + 1e-9);
 			state.builds += 1;
 			const modeledBytes = estimateReceiverGeometryBytes(built);
 			const proof = bindReceiverGeometryDependencies(dependencies);
@@ -243,7 +250,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				// Never retain an uncharged cache entry when the shared pool is full.
 				if (!lease) {
 					state.entry = null;
-					return { key, dependencies, built, resolvedCellSizeM, coarsened, reused: false, proof };
+					return { key, dependencies, built, cells, coarsened, reused: false, proof };
 				}
 			}
 			const cacheId = `receiver-geometry:${++cacheSerial}`;
@@ -251,7 +258,8 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				key,
 				dependencies,
 				built,
-				resolvedCellSizeM,
+				cells,
+				castersKey: options.castersKey ?? '',
 				coarsened,
 				modeledBytes,
 				...(capacity ? { capacity } : {}),
@@ -280,7 +288,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 					},
 				});
 			}
-			return { key, dependencies, built, resolvedCellSizeM, coarsened, reused: false, proof };
+			return { key, dependencies, built, cells, coarsened, reused: false, proof };
 		},
 		/** Bytes currently charged to the shared ledger by this cached entry (0 if uncached/evicted). */
 		chargedBytes(): number {

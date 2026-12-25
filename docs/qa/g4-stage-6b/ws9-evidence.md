@@ -64,8 +64,68 @@ Reproduce: `sky-parity/parity.mjs` (30 gates) and `sky-parity/dial.mjs`, both un
 scene worker spends the time between on the ordinary bounce light (D1), on one thread: 3.5 s for patches, shadows and
 the operator, 5.5 s for what single points receive, 1 s for the solve. C2 has to move this too, or no cold start gets under 20 s.
 
+## B1 · Areas
+
+**Result.** A World above the cell limit can keep fine cells where glass and metal throw light. Built, and off until C3
+(`cellsByArea`). With it off, and in every World that fits, results are the same bits as before.
+
+- An area is a block of 4 m of a grid fixed in World space, so no edit moves a border.
+- Cells are counted exactly before the mesh is built. Beyond the limit they double first where w·s² is smallest: w is the
+  light that casters may throw there, s the size of the cells. A plan names its cells, so later steps build the same mesh.
+- First light stays coarse everywhere, because it has paths for no more cells.
+- Light across borders: smoothing loses less than 1e-8 between cells of two sizes, and a mirror's flux over a border
+  matches its formula within the noise.
+
+| Grand Hall | One size for the World | By area |
+| --- | ---: | ---: |
+| Cells | 24,603, all 0.5 m | 65,400, most 0.25 m |
+| Cold, seconds until finished light | 74.4 | 98.6 |
+
+**Why it is not on yet.** The number of paths does not grow with the cells, so the Hall gets finer and grainier. B2 gives
+paths to where light arrives, and C1 makes them cheap.
+
+Tried: blocks of 8 × 4 × 8 m. They hold too much beside an exhibit to tell near from far.
+
+## B2 · Path budgets
+
+**Result.** Paths can be given out in fixed numbers for each source and glass object. A new pane leaves every path
+that misses it as it was, to the bit. Built, and off until C3 (`pathBudgets`).
+
+- Roots repeat in cycles of 4,096: at least a quarter start anywhere, every object has an even power of two, and what is
+  left goes where a pilot finds the most noise for the work. Slots nobody has are idle and cost nothing.
+- A path's random numbers are named by its source, replicate, object and place there, not by the scene or its position
+  in the plan. They are 32-bit integers, so a shader can repeat them.
+- Roots aimed at one object lie together, which is the grouping by place that repair needs.
+- First light keeps the present mixture.
+
+| Check | Result |
+| --- | --- |
+| Power against unguided launches, in all and through each of three boxes; sun, sky, point, rectangle | Within 4 standard errors |
+| A solve of a mirror and a glass block against the present one | Same flux within 4 standard errors; helpers give the same bits |
+| New distant pane, four kinds of source | Origin, direction and weight of every path that misses it are the same bits |
+
+Standard error of the receivers' flux, live and cold, one run each. The rarest 0.1 % of tiles are left out of the total,
+because single bright paths decide them:
+
+| World | Rule | Median | Total |
+| --- | --- | ---: | ---: |
+| Gallery | Present | 0.0018 | 269 |
+| Gallery | Objects may fall to half an even share | 0.0016 | 233 |
+| Hall | Present | 0.032 | 400 |
+| Hall | Objects may fall to half an even share | 0.023 | 488 |
+| Hall | **Even share kept (built)** | 0.032 | 414 |
+
+**What this says.** Taking paths from objects that look dark in a pilot made rare bright paths worse in the Hall, also with
+a measure that ignores outliers. So the budget is about stability, not quality: it does not reduce the noise by itself. The
+rule that was built has not been measured in the gallery. Cold times stayed within the spread of single runs.
+
+**Limits.** A new object changes counts when it takes spare slots or pushes the even share to the next power of two.
+Repair must treat that as a change of aims (WS10 D2). An object outside the World's bounds moves the launch disc of sun
+and sky, and with it their general paths.
+
 ## Candidates for consolidation before WS7
 
 - `gpu-view/device.ts` serves the sky as well as the view and belongs in a shared place.
+- `buildV1ReceiverGeometry`, the build without pauses, serves only tests and repeats 250 lines of the other.
 - The preparation pool and the preview now serve only machines without a usable GPU.
 - The sky solver's 30–40 MB on the GPU, held for a second or less, are outside the I2 ledger.

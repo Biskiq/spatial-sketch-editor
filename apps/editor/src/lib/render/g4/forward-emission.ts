@@ -22,6 +22,7 @@ import {
 	guidedScoreScale,
 	isRegisteredLaunchGuide,
 	sampleGuidedLaunch,
+	type GuidedLaunchAim,
 	type LaunchGuide,
 	type LaunchTrace,
 } from './launch-guide';
@@ -713,6 +714,7 @@ export function sampleForwardEmissionWithGuide(
 	aperture: SceneAperture,
 	uniforms: GuidedForwardEmissionUniforms,
 	guide: LaunchGuide,
+	aim?: GuidedLaunchAim,
 ): ForwardEmissionSample {
 	if (!isRegisteredLaunchGuide(guide))
 		throw new Error('unregistered-launch-guide: Guided emission requires a registered guide.');
@@ -784,6 +786,7 @@ export function sampleForwardEmissionWithGuide(
 			fallback: uniforms.fallback,
 		},
 		base: guidedBase,
+		...(aim ? { aim } : {}),
 	});
 	if (!guided.ok) throw new Error(`guided-launch-refused (${guided.reason}): ${guided.message}`);
 	const guidedDirection: Vec3 = [guided.direction[0], guided.direction[1], guided.direction[2]];

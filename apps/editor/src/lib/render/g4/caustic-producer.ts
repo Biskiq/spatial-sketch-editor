@@ -67,6 +67,7 @@ import { isSampledWhereSeen, type GatheredField } from './gathered-light';
 import type { DaylightAir, FieldDaylight } from './received-daylight';
 import { createSamplingPlan, type SamplingPlan, type SpectralSamplingSpec } from './sampling-plan';
 import { createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
+import type { PathBudget } from './path-budgets';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
 import { SPECTRAL_BUNDLE_LANES, spectralBundleSpec } from './wavelength-lanes';
 import { projection } from '../transport/spectrum';
@@ -82,6 +83,7 @@ import {
 	type FieldUnits,
 	type SourceUnits,
 } from './units';
+import type { BaseCells } from './receiver-areas';
 import {
 	createGeometryLaunchGuide,
 	proposalOriginFromLaunchGuide,
@@ -110,6 +112,10 @@ export type CausticBudget = {
 	readonly maxLeaves: number;
 	/** Cells the mesh is coarsened to keep under while there are larger ones; `maxLeaves` when absent. */
 	readonly coarsenAbove?: number;
+	/** WS9 · coarsen area by area above `maxLeaves` instead of the whole World. Off until C3. */
+	readonly cellsByArea?: boolean;
+	/** WS9 · fixed numbers of paths for each source and glass object. Off until C3. */
+	readonly pathBudgets?: boolean;
 	/** G4's worker CPU residency ceiling (ADR §7: 128 MiB). */
 	readonly cpuBytes: number;
 	readonly maxBounces: number;
@@ -419,7 +425,10 @@ export type CausticReport = {
 	readonly transmissionFallback: 'preview-approx-transmission' | null;
 	readonly sources: readonly string[];
 	readonly untransported: readonly string[];
+	/** The largest receiver cells, before refinement. */
 	readonly cellSizeM: number | null;
+	/** Areas whose cells are larger than asked for, with their size (`receiver-areas.ts`). */
+	readonly coarserAreas: BaseCells['coarser'];
 	readonly roots: number;
 	/** The roots of a planned update as they were committed; empty where none were traced. */
 	readonly rootRanges: readonly CausticRootRange[];
@@ -1081,29 +1090,26 @@ export type ProducerGuideRecipe = {
 	readonly source: ForwardTransportContext['source'];
 	readonly recipe: ReturnType<typeof deriveForwardProducerRecipe>;
 	readonly launchGuide: LaunchGuide | undefined;
+	readonly pathBudget: PathBudget | undefined;
 };
 
 /**
- * Analytic geometry launch guide over the WS1-admitted casters: one box per
- * eligible occurrence path (dielectric by path, specular by drawable). Refused
- * casters are never proposal targets. Flat casters keep one positive-area face pair.
+ * One box per admitted caster occurrence (dielectric by path, specular by drawable), in the order
+ * of the paths. Refused casters have none. Flat casters keep one positive-area face pair.
  */
-export function createProducerLaunchGuide(input: {
-	readonly scene: OpticalScene;
-	readonly admission: readonly CausticCasterAdmission[];
-	readonly supportKey: string;
-}): LaunchGuide | null {
+export function producerCasterBoxes(
+	scene: OpticalScene,
+	admission: readonly CausticCasterAdmission[],
+): LaunchBoxGeometry[] {
 	const dielectricByPath = new Map<string, string>();
 	const specular = new Set<string>();
-	for (const entry of input.admission) {
+	for (const entry of admission) {
 		if (!entry.admitted) continue;
 		if (entry.kind === 'specular') specular.add(entry.caster);
 		else if (entry.occurrencePath) dielectricByPath.set(entry.occurrencePath, entry.caster);
 	}
 	const boxes: LaunchBoxGeometry[] = [];
-	const entries = [...input.scene.occurrences.entries()].sort(([a], [b]) =>
-		a < b ? -1 : a > b ? 1 : 0,
-	);
+	const entries = [...scene.occurrences.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 	for (const [path, occurrence] of entries) {
 		const drawable = occurrence.materials.find(
 			(material) =>
@@ -1122,6 +1128,16 @@ export function createProducerLaunchGuide(input: {
 		if (positiveAxes < 2) continue;
 		boxes.push({ targetId: `${caster}:${path}`, occurrencePath: path, min, max });
 	}
+	return boxes;
+}
+
+/** Analytic geometry launch guide over the WS1-admitted casters. */
+export function createProducerLaunchGuide(input: {
+	readonly scene: OpticalScene;
+	readonly admission: readonly CausticCasterAdmission[];
+	readonly supportKey: string;
+}): LaunchGuide | null {
+	const boxes = producerCasterBoxes(input.scene, input.admission);
 	if (boxes.length === 0) return null;
 	const guide = createGeometryLaunchGuide({ supportKey: input.supportKey, boxes });
 	return guide.ok ? guide.value : null;

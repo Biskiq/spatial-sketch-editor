@@ -36,12 +36,13 @@ import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
 import { buildStudioWorldReadback } from './studio-readback';
 import {
-	baseLeafLimit,
 	receiverGeometryCache,
 	setReceiverChargeParts,
 	receiverGeometrySceneDigest,
 	type ReceiverGeometryCacheStats,
 } from './receiver-geometry-cache';
+import { coarsestCellM, type BaseCells } from './receiver-areas';
+import { buildBaseReceivers } from './receiver-base';
 import { receiverGeometryKey, type CausticRoute } from './lifecycle-dependencies';
 import {
 	DEFAULT_RELIGHT_TOP_K,
@@ -88,13 +89,15 @@ import {
 	type ReceiverMesh,
 } from './receiver-coverage';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
-import {
-	buildV1ReceiverGeometryCooperative,
-	createV1GeometryPreparation,
-	type V1PatchChartBinding,
-	type V1ReceiverGeometryResult,
-} from './receiver-v1-geometry';
+import { type V1PatchChartBinding, type V1ReceiverGeometryResult } from './receiver-v1-geometry';
 import type { SamplingPlan } from './sampling-plan';
+import {
+	budgetOfAims,
+	choosePathBudget,
+	evenPathBudget,
+	plannedAims,
+	type PathBudget,
+} from './path-budgets';
 import { relocateWs6PilotStreamSteps, runWs6DesignPilot, ws6RootScore } from './ws6-pilots';
 import {
 	evaluateWs6TerminalChecks,
@@ -151,6 +154,7 @@ import {
 	causticLanesFor,
 	CAUSTIC_PRODUCER_VERSION,
 	createProducerLaunchGuide,
+	producerCasterBoxes,
 	DEFAULT_CAUSTIC_BUDGET,
 	validReceiverSize,
 	hashKey,
@@ -740,7 +744,7 @@ async function runProductionSession(
 	let gatheredReport: readonly CausticGatheredReport[] = [];
 	let sourceIds: string[] = [];
 	let untransported: string[] = [];
-	let cellSizeM: number | null = null;
+	let baseCells: BaseCells | null = null;
 	let roots = 0;
 	let slices = 0;
 	let detail: string | null = null;
@@ -831,7 +835,8 @@ async function runProductionSession(
 			: null,
 		sources: sourceIds,
 		untransported,
-		cellSizeM,
+		cellSizeM: baseCells && coarsestCellM(baseCells),
+		coarserAreas: baseCells?.coarser ?? [],
 		roots,
 		rootRanges,
 		gathered: gatheredReport,
@@ -935,10 +940,14 @@ async function runProductionSession(
 	const patchSizeM = job.options.patch ?? 0.5;
 	const snapshot: AcceptedSnapshot = buildProducerSnapshot(scene, epoch, job.revision, lanes);
 	const snapshotKey = acceptedSnapshotKey(snapshot);
-	const sceneDigest = receiverGeometrySceneDigest(scene);
+	const scan = scanCausticCasters(scene, shading);
+	const casterBoxes = producerCasterBoxes(scene, scan.admission);
+	const castersKey = casterBoxes
+		.map(({ occurrencePath, min, max }) => [occurrencePath, min, max].join())
+		.join('\n');
 	const geometryDependencies = {
 		epoch: key,
-		sceneDigest,
+		sceneDigest: receiverGeometrySceneDigest(scene),
 		patchSizeM,
 		// The size asked for: a plan made on coarsened cells must find what its design built.
 		cellSizeM: budget.cellSizeM,
@@ -948,7 +957,6 @@ async function runProductionSession(
 	const requestedGeometryKey = baseGeometryKey;
 
 	// 1 · Admission.
-	const scan = scanCausticCasters(scene, shading);
 	casterAdmission = scan.admission;
 	for (const entry of casterAdmission) {
 		if (entry.admitted) continue;
@@ -1320,7 +1328,7 @@ async function runProductionSession(
 			labels.add('relight-replay');
 			labels.add('relight-replay-retained-entry-incompatible');
 		}
-		const cached = geometryCache.lookup(geometryDependencies);
+		const cached = geometryCache.lookup(geometryDependencies, castersKey);
 		if (sharedCapacity) {
 			const preflightLeaves = cached
 				? cached.built.mesh.leafCount
@@ -1443,49 +1451,53 @@ async function runProductionSession(
 			built = cached.built;
 			geometryKey = cached.key;
 			geometryReused = true;
-			cellSizeM = cached.resolvedCellSizeM;
+			baseCells = cached.cells;
 			if (cached.coarsened) labels.add('receiver-coarsened');
 		} else {
-			const startCellSize = plannedPartition?.baseCellSizeM ?? budget.cellSizeM;
-			const preparation = createV1GeometryPreparation(scene, patchSizeM);
-			const coarsest = patchSizeM * (1 + 1e-9);
-			for (let size = startCellSize; size <= coarsest; size *= 2) {
-				// Cells as large as the patches are the fewest there can be: only the full limit refuses them.
-				const most = 2 * size <= coarsest ? budget.coarsenAbove : undefined;
-				sliceClock.beginUnit('receiver-geometry');
-				const attempt = await buildV1ReceiverGeometryCooperative(
-					{
-						scene,
-						partitionGeneration: `g4-6a:${key}:${size}`,
-						coverageRevision: snapshot.coverage.revision,
-						contactRevision: snapshot.coverage.contactRevision,
-						patchSizeM,
-						cellSizeM: size,
-						maxLeaves: baseLeafLimit(Math.min(most ?? budget.maxLeaves, budget.maxLeaves)),
-						preparation,
-					},
-					sliceClock,
-					halted,
+			sliceClock.beginUnit('receiver-geometry');
+			const base = await buildBaseReceivers(
+				{
+					scene,
+					generation: `g4-6a:${key}`,
+					coverageRevision: snapshot.coverage.revision,
+					contactRevision: snapshot.coverage.contactRevision,
+					patchSizeM,
+					budget,
+					...(plannedPartition
+						? {
+								planned: {
+									sizeM: plannedPartition.baseCellSizeM,
+									coarser: plannedPartition.coarserAreas ?? [],
+								},
+							}
+						: {}),
+					casters: casterBoxes,
+					pause,
+					stopped: halted,
+				},
+				sliceClock,
+			);
+			sliceClock.beginUnit(SESSION_PHASE);
+			if (!base.ok)
+				return failOpen(
+					base.reason === 'cancelled'
+						? cancelled()
+						: refuse(
+								'withheld',
+								base.reason === 'receiver-leaf-budget-exceeded'
+									? base.reason
+									: `receiver-${base.reason}`,
+							),
 				);
-				sliceClock.beginUnit(SESSION_PHASE);
-				if (!attempt.ok && attempt.reason === 'cancelled') return failOpen(cancelled());
-				if (attempt.ok) {
-					const stored = geometryCache.store(geometryDependencies, attempt, size);
-					built = stored.built;
-					geometryKey = stored.key;
-					geometryReused = false;
-					cellSizeM = size;
-					if (stored.coarsened) labels.add('receiver-coarsened');
-					break;
-				}
-				if (attempt.reason !== 'receiver-leaf-budget-exceeded')
-					return failOpen(refuse('withheld', `receiver-${attempt.reason}`));
-				labels.add('receiver-coarsened');
-				await pause();
-				if (halted()) return failOpen(cancelled());
-			}
+			const stored = geometryCache.store(geometryDependencies, base.built, base.cells, {
+				castersKey,
+			});
+			built = stored.built;
+			geometryKey = stored.key;
+			geometryReused = false;
+			baseCells = base.cells;
+			if (stored.coarsened) labels.add('receiver-coarsened');
 		}
-		if (!built) return failOpen(refuse('withheld', 'receiver-leaf-budget-exceeded'));
 		await pause();
 		if (halted()) return failOpen(cancelled());
 		let activeMesh: ReceiverMesh = built.mesh;
@@ -1792,12 +1804,14 @@ async function runProductionSession(
 			readonly source: ForwardTransportContext['source'];
 			readonly plan: SamplingPlan;
 			readonly launchGuide: LaunchGuide | undefined;
+			readonly pathBudget: PathBudget | undefined;
 		}[] = [];
 		let makeTransport:
 			| ((
 					source: ForwardTransportContext['source'],
 					planInput: SamplingPlan,
 					launchGuide: LaunchGuide | undefined,
+					pathBudget?: PathBudget,
 					support?: {
 						readonly mesh: ReceiverMesh;
 						readonly domain: AcceptedDomain;
@@ -1922,6 +1936,7 @@ async function runProductionSession(
 				source: ForwardTransportContext['source'],
 				planInput: SamplingPlan,
 				launchGuide: LaunchGuide | undefined,
+				pathBudget?: PathBudget,
 				support: Support = activeSupport(),
 			): ForwardTransportContext => ({
 				scene,
@@ -1932,6 +1947,7 @@ async function runProductionSession(
 				shading,
 				...(requiredCasters.length > 0 ? { casterOccurrencePaths: requiredCasters } : {}),
 				...(launchGuide ? { launchGuide } : {}),
+				...(pathBudget ? { pathBudget } : {}),
 				...air,
 				...gatheredSheetsOf(source),
 				coverageRevision: snapshot.coverage.revision,
@@ -1943,6 +1959,7 @@ async function runProductionSession(
 			const recipeFor = (
 				source: ForwardTransportContext['source'],
 				launchGuide: LaunchGuide | undefined,
+				pathBudget?: PathBudget,
 				support: Support = activeSupport(),
 			) =>
 				deriveForwardProducerRecipe({
@@ -1952,11 +1969,14 @@ async function runProductionSession(
 					shading,
 					resolveSurfaceAddress: support.resolveSurfaceAddress,
 					...(launchGuide ? { launchGuide } : {}),
+					...(pathBudget ? { pathBudget } : {}),
 					...air,
 					...gatheredSheetsOf(source),
 					spectral: lanes.forward,
 					limits,
 				});
+			/** Names the numbers of budgeted paths; an edit of the scene leaves it as it is. */
+			const pathStream = (stage: string) => `${job.designEpochTag ?? ''}:${stage}`;
 			const openPilot = (pilot: {
 				readonly source: ForwardTransportContext['source'];
 				readonly launchGuide: LaunchGuide | undefined;
@@ -1969,7 +1989,15 @@ async function runProductionSession(
 				readonly support?: Support;
 			}): { readonly transport: ForwardTransportContext; readonly plan: SamplingPlan } => {
 				const support = pilot.support ?? activeSupport();
-				const recipe = recipeFor(pilot.source, pilot.launchGuide, support);
+				const pathBudget =
+					budget.pathBudgets && pilot.launchGuide
+						? (evenPathBudget(
+								pathStream(`pilot-${pilot.wave}`),
+								pilot.rootsPerReplicate,
+								pilot.launchGuide.boxes.length,
+							) ?? undefined)
+						: undefined;
+				const recipe = recipeFor(pilot.source, pilot.launchGuide, pathBudget, support);
 				const pilotPlan = planPilotForSource(
 					lanes,
 					snapshotKey,
@@ -1991,7 +2019,13 @@ async function runProductionSession(
 				);
 				recordPilotPlan(pilotPlan, pilot.role);
 				return {
-					transport: makeTransport!(pilot.source, pilotPlan, pilot.launchGuide, support),
+					transport: makeTransport!(
+						pilot.source,
+						pilotPlan,
+						pilot.launchGuide,
+						pathBudget,
+						support,
+					),
 					plan: pilotPlan,
 				};
 			};
@@ -2005,6 +2039,7 @@ async function runProductionSession(
 				readonly allocation: Ws6ValidationAllocation;
 				readonly pilotPerReplicate: number;
 			} | null = null;
+			const pathBudgets = new Map<string, PathBudget>();
 			if (kind === 'allocate') {
 				const baseSupport = activeSupport();
 				const baseReceiverAccountedBytes = built.accountedBytes;
@@ -2055,6 +2090,11 @@ async function runProductionSession(
 				const chartByLeaf = new Map(
 					activeMesh.cells.map((cell) => [cell.cellId, cell.chartKey] as const),
 				);
+				const areaByLeaf = new Map(
+					activeMesh.cells.map(
+						(cell) => [cell.cellId, Math.max(1e-12, cell.coveredAreaM2)] as const,
+					),
+				);
 				const streams: Ws6PilotStream[] = [];
 				const allocationSources: Ws6ValidationAllocationSource[] = [];
 				let pilotPerReplicate = 0;
@@ -2075,6 +2115,7 @@ async function runProductionSession(
 								phase: `design-${wave}`,
 							}).transport,
 						onObservations: observe,
+						cellAreaM2: (cellId) => areaByLeaf.get(cellId)!,
 						clock: sliceClock,
 						shouldStop: designStopped,
 					});
@@ -2086,7 +2127,14 @@ async function runProductionSession(
 						if (chartKey !== undefined) litChartKeys.add(chartKey);
 					}
 					streams.push(pilot.stream);
-					allocationSources.push({ ...pilot.allocation, broad: source.kind === 'sky' });
+					const chosen =
+						pilot.aims && choosePathBudget({ stream: pathStream('production'), ...pilot.aims });
+					if (chosen) pathBudgets.set(source.sourceId, chosen.budget);
+					allocationSources.push({
+						...pilot.allocation,
+						broad: source.kind === 'sky',
+						...(chosen ? { noiseRatio: chosen.noiseRatio } : {}),
+					});
 				}
 				sliceClock.beginUnit('ws6-partition-select');
 				const selectionRun = await runWs6MeshSteps(
@@ -2184,7 +2232,8 @@ async function runProductionSession(
 				for (const label of [...selection.labels, ...allocation.labels]) labels.add(label);
 				if (selection.refined) {
 					adaptiveRefinement = {
-						baseCellSizeM: cellSizeM ?? budget.cellSizeM,
+						baseCellSizeM: baseCells?.sizeM ?? budget.cellSizeM,
+						...(baseCells?.coarser.length ? { coarserAreas: baseCells.coarser } : {}),
 						splitRounds: selection.splitRounds,
 						partitionGeneration: activeMesh.partitionGeneration,
 					};
@@ -2202,7 +2251,22 @@ async function runProductionSession(
 			for (const source of admitted) {
 				if (!(await sliceClock.checkpoint(halted))) return failOpen(cancelled());
 				const launchGuide = productionGuide(source);
-				recipes.push({ source, recipe: recipeFor(source, launchGuide), launchGuide });
+				const aims = plan?.sources.find((entry) => entry.sourceId === source.sourceId)?.aims;
+				if (aims) {
+					const planned = budgetOfAims(
+						aims,
+						launchGuide?.boxes.map((box) => box.occurrencePath) ?? [],
+					);
+					if (!planned) return failOpen(refuse('withheld', 'ws6-plan-aims-elsewhere'));
+					pathBudgets.set(source.sourceId, planned);
+				}
+				const pathBudget = pathBudgets.get(source.sourceId);
+				recipes.push({
+					source,
+					recipe: recipeFor(source, launchGuide, pathBudget),
+					launchGuide,
+					pathBudget,
+				});
 			}
 			if (!(await sliceClock.checkpoint(halted))) return failOpen(cancelled());
 			const appliedGuides = recipes.flatMap(({ source, launchGuide }) =>
@@ -2221,7 +2285,12 @@ async function runProductionSession(
 				const context = contexts.find((c) => c.source.sourceId === replayInput.sourceId);
 				if (!context || context.plan.planKey !== replayInput.planKey)
 					throw new Error('ws6-ordered-replay-plan-mismatch');
-				const transport = makeTransport!(context.source, replayInput.plan, context.launchGuide);
+				const transport = makeTransport!(
+					context.source,
+					replayInput.plan,
+					context.launchGuide,
+					context.pathBudget,
+				);
 				const replayBinding = validateForwardProducerBinding(
 					transport,
 					replayInput.replicateId,
@@ -2292,6 +2361,19 @@ async function runProductionSession(
 							source.unresolvedFlags.includes('sparse-caster-support'),
 					};
 				});
+				const aimsOf = (sourceId: string) => {
+					const chosen = pathBudgets.get(sourceId);
+					const boxes = recipes.find((entry) => entry.source.sourceId === sourceId)?.launchGuide
+						?.boxes;
+					return chosen && boxes
+						? {
+								aims: plannedAims(
+									chosen,
+									boxes.map((box) => box.occurrencePath),
+								),
+							}
+						: {};
+				};
 				const unresolvedFlags = [
 					...new Set(allocated.sources.flatMap((source) => source.unresolvedFlags)),
 				].sort();
@@ -2299,6 +2381,7 @@ async function runProductionSession(
 				if (halted()) return failOpen(cancelled());
 				const sealing = ws6ProductionPlanSteps({
 					sources: planned.map((entry) => ({
+						...aimsOf(entry.source.sourceId),
 						sourceId: entry.source.sourceId,
 						targetRoots: entry.targetRoots,
 						exponent: entry.exponent,
@@ -2416,7 +2499,7 @@ async function runProductionSession(
 			}
 			const replicateCount = kind === 'continuation' ? plan!.replicateCount : budget.replicates;
 			contexts = [];
-			for (const { source, recipe, launchGuide } of recipes) {
+			for (const { source, recipe, launchGuide, pathBudget } of recipes) {
 				if (!(await sliceClock.checkpoint(halted))) return failOpen(cancelled());
 				const samplingPlan = planForSource(
 					lanes,
@@ -2427,7 +2510,7 @@ async function runProductionSession(
 					designEpoch,
 					launchGuide,
 				);
-				contexts.push({ source, plan: samplingPlan, launchGuide });
+				contexts.push({ source, plan: samplingPlan, launchGuide, pathBudget });
 			}
 			const estimationBySource = new Map(
 				contexts.map((context) => {
@@ -2457,7 +2540,7 @@ async function runProductionSession(
 			const transports = new Map(
 				contexts.map((context) => [
 					context.source.sourceId,
-					makeTransport!(context.source, context.plan, context.launchGuide),
+					makeTransport!(context.source, context.plan, context.launchGuide, context.pathBudget),
 				]),
 			);
 			const tracer = createForwardBlockTracer({

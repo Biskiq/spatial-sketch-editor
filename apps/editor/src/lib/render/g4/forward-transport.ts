@@ -20,6 +20,7 @@ import {
 	pointDistanceFalloffResidual,
 	sampleForwardEmission,
 	sampleForwardEmissionWithGuide,
+	type ForwardEmissionSample,
 } from './forward-emission';
 import {
 	isRegisteredLaunchGuide,
@@ -28,6 +29,7 @@ import {
 } from './launch-guide';
 import { isAdmittedForwardSurfaceResolver } from './forward-receiver-resolver';
 import { createRootRandomStream, primeRandomPrefixSteps } from './forward-rng';
+import { pathAim, pathDraws, pathSeed, pathShares, validPathBudget } from './path-budgets';
 import { primeClosedRootDigestSteps } from './incident-history';
 import {
 	initForwardMediumStack,
@@ -282,6 +284,13 @@ export function validateForwardProducerBinding(
 				);
 		}
 	}
+	if (
+		ctx.pathBudget !== undefined &&
+		(!ctx.launchGuide ||
+			!validPathBudget(ctx.pathBudget) ||
+			ctx.pathBudget.aimed.length !== ctx.launchGuide.boxes.length)
+	)
+		return fail('invalid-path-budget', 'A path budget needs slots for every box of its guide.');
 	if (source.sourceId !== spec.sourceId)
 		return fail('source-id-mismatch', `Source "${source.sourceId}" != "${spec.sourceId}".`);
 	if (Math.abs(source.storedGain - spec.baseGain) > 1e-12 * Math.max(1, spec.baseGain))
@@ -554,6 +563,21 @@ export function* primeForwardPlanSteps(binding: ProducerBindingCheck): Generator
 	yield* primeClosedRootDigestSteps(plan.planKey, verified.proposalId);
 }
 
+/** Seeds of the aims of one transport, by replicate and box. */
+const SEEDS = new WeakMap<object, Map<string, readonly [number, number]>>();
+function seedOf(ctx: OwnedForwardTransportContext, replicateId: string, box: number) {
+	let seeds = SEEDS.get(ctx);
+	if (!seeds) SEEDS.set(ctx, (seeds = new Map()));
+	const key = `${box}:${replicateId}`;
+	let seed = seeds.get(key);
+	if (!seed) {
+		const target = box < 0 ? '' : ctx.launchGuide!.boxes[box]!.occurrencePath;
+		seed = pathSeed(ctx.pathBudget!.stream, ctx.source.sourceId, replicateId, target);
+		seeds.set(key, seed);
+	}
+	return seed;
+}
+
 export function traceForwardRoot(
 	ctx: ForwardTransportContext,
 	replicateId: string,
@@ -597,7 +621,12 @@ export function traceForwardRoot(
 		throw new Error(`Unplanned root (${replicateId}, ${ordinal}): ${drawRes.issues[0]?.code}`);
 	}
 	const draw = drawRes.value;
-	const rng = createRootRandomStream(execCtx.plan, replicateId, ordinal);
+	const budget = execCtx.pathBudget;
+	const aim = budget ? pathAim(budget, ordinal) : null;
+	const idle = budget !== undefined && aim === null;
+	const rng = aim
+		? pathDraws(seedOf(execCtx, replicateId, aim.box), aim.index, { replicateId, ordinal })
+		: createRootRandomStream(execCtx.plan, replicateId, ordinal);
 
 	const lanes =
 		execCtx.spectral.mode === 'hero-wavelength-bundle'
@@ -617,24 +646,29 @@ export function traceForwardRoot(
 		choice: rng.launch('proposal-choice'),
 		fallback: rng.launch('launch-fallback'),
 	};
-	const emission = execCtx.launchGuide
-		? sampleForwardEmissionWithGuide(
-				execCtx.source,
-				execCtx.aperture,
-				launchUniforms,
-				execCtx.launchGuide,
-			)
-		: sampleForwardEmission(
-				execCtx.source,
-				execCtx.aperture,
-				launchUniforms.pos1,
-				launchUniforms.pos2,
-				launchUniforms.dir1,
-				launchUniforms.dir2,
-				launchUniforms.choice,
-				execCtx.skyCasterGuide ?? null,
-				launchUniforms.fallback,
-			);
+	const launched =
+		execCtx.launchGuide && !idle
+			? sampleForwardEmissionWithGuide(
+					execCtx.source,
+					execCtx.aperture,
+					launchUniforms,
+					execCtx.launchGuide,
+					budget && aim ? { box: aim.box, shares: pathShares(budget) } : undefined,
+				)
+			: sampleForwardEmission(
+					execCtx.source,
+					execCtx.aperture,
+					launchUniforms.pos1,
+					launchUniforms.pos2,
+					launchUniforms.dir1,
+					launchUniforms.dir2,
+					launchUniforms.choice,
+					execCtx.skyCasterGuide ?? null,
+					launchUniforms.fallback,
+				);
+	const emission: ForwardEmissionSample = idle
+		? { ...launched, scoreRgb: [0, 0, 0], scorePower: 0 }
+		: launched;
 
 	let throughput: Rgb;
 	let scalarPower: number | null;
@@ -655,10 +689,12 @@ export function traceForwardRoot(
 	const launchPower =
 		Math.max(0, scalarPower !== null ? scalarPower : fallbackRelativePower(throughput)) *
 		spectralWeightScale;
-	const initMed = initForwardMediumStack(execCtx.scene, emission.origin, {
-		maxProbeSteps: limits.maxMediumProbeSteps,
-		maxTriangleTests: limits.maxTrianglesPerRoot,
-	});
+	const initMed: ReturnType<typeof initForwardMediumStack> = idle
+		? { ok: true, stack: [], queries: 0, triangles: 0 }
+		: initForwardMediumStack(execCtx.scene, emission.origin, {
+				maxProbeSteps: limits.maxMediumProbeSteps,
+				maxTriangleTests: limits.maxTrianglesPerRoot,
+			});
 	const initialStack = initMed.ok ? initMed.stack : [];
 	const rootNode: MutableWalkNode = {
 		historyId: 'h0',
