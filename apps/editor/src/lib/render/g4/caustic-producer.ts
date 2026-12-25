@@ -1116,6 +1116,9 @@ export type ProducerGuideRecipe = {
 	readonly pathBudget: PathBudget | undefined;
 };
 
+/** Metres, per metre from the origin, below which a caster has no thickness. */
+const FLAT_M = 1e-9;
+
 /**
  * One box per admitted caster occurrence (dielectric by path, specular by drawable), in the order
  * of the paths. Refused casters have none. Flat casters keep one positive-area face pair.
@@ -1147,7 +1150,12 @@ export function producerCasterBoxes(
 		const max: [number, number, number] = [bounds.max.x, bounds.max.y, bounds.max.z];
 		if (![...min, ...max].every(Number.isFinite)) continue;
 		let positiveAxes = 0;
-		for (let axis = 0; axis < 3; axis++) if (max[axis]! - min[axis]! > 0) positiveAxes += 1;
+		for (let axis = 0; axis < 3; axis++) {
+			// Turning a flat mirror leaves it a thickness of rounding. No path can aim at such an edge.
+			const rounding = FLAT_M * Math.max(1, Math.abs(min[axis]!), Math.abs(max[axis]!));
+			if (max[axis]! - min[axis]! <= rounding) max[axis] = min[axis]!;
+			else positiveAxes += 1;
+		}
 		if (positiveAxes < 2) continue;
 		boxes.push({ targetId: `${caster}:${path}`, occurrencePath: path, min, max });
 	}

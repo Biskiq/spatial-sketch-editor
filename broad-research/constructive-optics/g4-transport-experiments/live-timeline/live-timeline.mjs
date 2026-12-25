@@ -3,7 +3,7 @@
 //   traced     the first traced picture, of whatever light there is
 //   lit        the first traced picture of the finished light
 //   settled    the last pass of that picture
-// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), replace (another source).
+// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench, half a metre), moveglass (the glass orb), undo (as it was), replace (another source).
 //
 //   ED=<checkout>/apps/editor OUT=<folder> STEPS=cold,preview,stage node live-timeline.mjs <tag>
 //
@@ -227,6 +227,11 @@ try {
 			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-7', skyGain: 1.5, preview: false, edit: true }));
 		else if (name === 'hour')
 			await page.evaluate((hour) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-5', localHour: hour, preview: false, edit: true }), Number(process.env.HOUR ?? 11));
+		else if (name === 'move' || name === 'moveglass' || name === 'undo')
+			await page.evaluate(
+				([name, moved]) => window.g4Exhibition.load({ ...window.world, revisionId: `g4-stage-6b-${name}`, preview: false, edit: true, ...(moved ? { moved } : {}) }),
+				[name, { move: { id: 'gallery-bench-centre', by: [0.5, 0, 0] }, moveglass: { id: 'exhibit-glass-orb', by: [0.1, 0, 0] } }[name]],
+			);
 		else if (name === 'replace')
 			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-6', skyGain: 1.5, preview: false }));
 		else throw new Error(`Unknown step ${name}.`);

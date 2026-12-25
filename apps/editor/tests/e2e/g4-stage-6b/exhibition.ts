@@ -171,6 +171,8 @@ export type ExhibitionWorldOptions = {
 	readonly fog?: readonly FogVolume[];
 	/** WS8 dielectric medium-edit journey: changed amber transmittance and Cauchy coefficients. */
 	readonly mediumEdit?: boolean;
+	/** Metres by which one object stands somewhere else. */
+	readonly moved?: { readonly id: string; readonly by: readonly [number, number, number] };
 };
 
 type Vec2 = [number, number];
@@ -909,6 +911,8 @@ export function exhibitionScene(
 				},
 			]
 		: visible;
+	if (options.moved && !ws2Entities.some(({ id }) => id === options.moved!.id))
+		throw new Error(`No object ${options.moved.id} to move.`);
 	return {
 		...createEmptyUnitSceneDocument(),
 		environment: {
@@ -957,7 +961,11 @@ export function exhibitionScene(
 						},
 					],
 				}),
-		entities: ws2Entities as CameraFreeSceneDocument['entities'],
+		entities: ws2Entities.map((entity) =>
+			options.moved?.id === entity.id && 'position' in entity
+				? { ...entity, position: entity.position.map((v, i) => v + options.moved!.by[i]!) as Vec3 }
+				: entity,
+		) as CameraFreeSceneDocument['entities'],
 	};
 }
 
