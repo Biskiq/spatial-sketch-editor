@@ -118,14 +118,18 @@ function slotCount(objective: Ws6TerminalObjective): number {
 /**
  * Terminal targets as they travel in a plan. A demanding scene freezes thousands of objectives
  * with a leaf list each, and the plan crosses the worker boundary at every milestone: nested
- * arrays cost tens of milliseconds to copy each time, a few strings cost almost nothing.
+ * arrays cost tens of milliseconds to copy each time, bytes cost almost nothing. They are also no
+ * part of the 4 GB that all JavaScript objects of a page and its workers share: as text, the copies
+ * on the way would take a quarter of that in the largest World.
  */
 export type Ws6SealedTerminalTargets = {
-	readonly contract: 'g4-ws6-sealed-terminal-targets/v1';
+	readonly contract: 'g4-ws6-sealed-terminal-targets/v2';
 	/** Digest of every chunk in order; binds the targets to the plan key. */
 	readonly digest: string;
 	/** JSON of the shared header, then of each group of objectives. Numbers round-trip exactly. */
-	readonly chunks: readonly string[];
+	readonly bytes: Uint8Array;
+	/** Where each of them ends. */
+	readonly ends: Uint32Array;
 };
 
 /** Objectives in one chunk, sealed or opened between two pauses. */
@@ -168,19 +172,30 @@ export function* sealWs6TerminalTargetsSteps(
 ): Generator<void, Ws6SealedTerminalTargets | null, void> {
 	const { objectives, ...header } = targets;
 	if (!validHeader(header)) return null;
-	const chunks = [JSON.stringify(header)];
+	const parts: Uint8Array[] = [];
+	const digests: string[] = [];
+	const text = new TextEncoder();
+	function* add(value: unknown): Generator<void, void, void> {
+		const chunk = JSON.stringify(value);
+		parts.push(text.encode(chunk));
+		digests.push(yield* digest128Steps(chunk));
+	}
+	yield* add(header);
 	for (let at = 0; at < objectives.length; at += SEAL_STEP_OBJECTIVES) {
 		yield;
 		const group = objectives.slice(at, at + SEAL_STEP_OBJECTIVES);
 		if (!group.every((objective) => validObjective(objective, header))) return null;
-		chunks.push(JSON.stringify(group));
+		yield* add(group);
 	}
-	const digests: string[] = [];
-	for (const chunk of chunks) digests.push(yield* digest128Steps(chunk));
+	let size = 0;
+	const ends = Uint32Array.from(parts, (part) => (size += part.length));
+	const bytes = new Uint8Array(size);
+	for (const [i, part] of parts.entries()) bytes.set(part, ends[i]! - part.length);
 	return Object.freeze({
-		contract: 'g4-ws6-sealed-terminal-targets/v1' as const,
+		contract: 'g4-ws6-sealed-terminal-targets/v2' as const,
 		digest: yield* digest128Steps(digests.join()),
-		chunks: Object.freeze(chunks),
+		bytes,
+		ends,
 	});
 }
 
@@ -188,12 +203,15 @@ export function* sealWs6TerminalTargetsSteps(
 export function* openWs6TerminalTargetsSteps(
 	sealed: Ws6SealedTerminalTargets,
 ): Generator<void, Ws6TerminalTargets, void> {
-	const [head, ...groups] = sealed.chunks;
-	const header = JSON.parse(head!) as TargetsHeader;
+	const { bytes, ends } = sealed;
+	const text = new TextDecoder();
+	const read = (i: number) =>
+		JSON.parse(text.decode(bytes.subarray(i === 0 ? 0 : ends[i - 1]!, ends[i]!)));
+	const header = read(0) as TargetsHeader;
 	const objectives: Ws6TerminalObjective[] = [];
-	for (const group of groups) {
+	for (let i = 1; i < ends.length; i++) {
 		yield;
-		objectives.push(...(JSON.parse(group) as Ws6TerminalObjective[]));
+		objectives.push(...(read(i) as Ws6TerminalObjective[]));
 	}
 	return { ...header, objectives };
 }
@@ -201,12 +219,14 @@ export function* openWs6TerminalTargetsSteps(
 /** Whether a value received with a plan is a sealed target set. */
 export function validWs6SealedTerminalTargets(sealed: Ws6SealedTerminalTargets): boolean {
 	return (
-		sealed?.contract === 'g4-ws6-sealed-terminal-targets/v1' &&
+		sealed?.contract === 'g4-ws6-sealed-terminal-targets/v2' &&
 		typeof sealed.digest === 'string' &&
 		sealed.digest.length > 0 &&
-		Array.isArray(sealed.chunks) &&
-		sealed.chunks.length > 0 &&
-		sealed.chunks.every((chunk) => typeof chunk === 'string')
+		sealed.bytes instanceof Uint8Array &&
+		sealed.ends instanceof Uint32Array &&
+		sealed.ends.length > 0 &&
+		sealed.ends.every((end, i) => end > (sealed.ends[i - 1] ?? 0)) &&
+		sealed.ends.at(-1) === sealed.bytes.length
 	);
 }
 

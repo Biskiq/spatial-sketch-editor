@@ -63,8 +63,7 @@ const STRENGTHS = 8;
 const OWNER = 'g4-kept-design';
 
 const designBytes = ({ plan, cellIds }: KeptDesign) =>
-	cellIds.length * CELL_ID_BYTES +
-	2 * (plan.terminalTargets?.chunks.reduce((sum, chunk) => sum + chunk.length, 0) ?? 0);
+	cellIds.length * CELL_ID_BYTES + (plan.terminalTargets?.bytes.byteLength ?? 0);
 
 export function createDesignStore(capacity: OpticalCapacity): DesignStore {
 	/** The one used last comes first. */

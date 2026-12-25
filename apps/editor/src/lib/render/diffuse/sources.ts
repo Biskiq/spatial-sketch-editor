@@ -169,15 +169,31 @@ export type ShadowRow = {
 	caster?: string[];
 };
 
-export function emptyShadow(count: number, light: DiffuseLight): ShadowRow {
-	return {
-		count,
-		start: new Float32Array(count * 3),
-		end: light.kind === 'rect' ? new Float32Array(count * 3) : null,
-		value: new Float32Array(count),
-		rgb: false,
-		uncertain: new Uint8Array(count),
+export const emptyShadow = (count: number, light: DiffuseLight): ShadowRow =>
+	emptyShadows(1, count, light)[0]!;
+
+/**
+ * Rows that share their storage. A World has hundreds of thousands of them, and a small array costs
+ * more than what is in it. The starts have a buffer of their own: rows of other lights let go of theirs.
+ */
+export function emptyShadows(rows: number, count: number, light: DiffuseLight): ShadowRow[] {
+	const samples = rows * count;
+	const column = (length: number) => {
+		const all = new Float32Array(samples * length);
+		return (row: number) => all.subarray(row * count * length, (row + 1) * count * length);
 	};
+	const start = column(3);
+	const end = light.kind === 'rect' ? column(3) : null;
+	const value = column(1);
+	const uncertain = new Uint8Array(samples);
+	return Array.from({ length: rows }, (_, row) => ({
+		count,
+		start: start(row),
+		end: end && end(row),
+		value: value(row),
+		rgb: false,
+		uncertain: uncertain.subarray(row * count, (row + 1) * count),
+	}));
 }
 
 /**

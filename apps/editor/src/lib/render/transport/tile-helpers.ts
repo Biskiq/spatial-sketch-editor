@@ -55,6 +55,11 @@ const PLANNING_GPU_BYTES = 32 * 2 ** 20;
  * the World alone: a plan must not depend on what else happened to hold memory.
  */
 const planningBytes = (scene: OpticalScene) => (128 + 1.5 * scene.occurrences.size) * 2 ** 20;
+/**
+ * What helpers may hold together of the 4 GB of JavaScript objects that a page shares with its workers,
+ * on any machine. At work each comes to about as much as a plan, so a very large World has only one.
+ */
+const HELPER_OBJECT_BYTES = 800 * 2 ** 20;
 
 /** What a tile's paths read. Two tiles with the same objects read the same world. */
 export type TileWorld = {
@@ -125,6 +130,9 @@ export function createTileHelpers(options: {
 }) {
 	const { spawn, capacity } = options;
 	const count = options.count ?? HELPERS;
+	/** Helpers that a World has room for, at least one. */
+	const crewOf = (scene: OpticalScene) =>
+		Math.max(1, Math.min(count, Math.floor(HELPER_OBJECT_BYTES / planningBytes(scene))));
 	let helpers: Helper[] = [];
 	let serial = 0;
 	/** Every task that has not ended, and whom to tell when a helper can take more for it. */
@@ -265,7 +273,7 @@ export function createTileHelpers(options: {
 			helper.held === (kind === 'solve' ? id : 0) ||
 			(kind === 'points' && helper.epoch === world.scene.epoch());
 		const mine = () => helpers.filter(usable);
-		const wanted = () => mine().length < most && helpers.length < count;
+		const wanted = () => mine().length < most && helpers.length < crewOf(world.scene);
 		if (wanted()) {
 			let bytes = WORKING_BYTES;
 			for (const message of [...messages(world, null), ...(last ? [last] : [])]) {
@@ -329,6 +337,9 @@ export function createTileHelpers(options: {
 		running.set(id, room);
 		if (idle !== null) clearTimeout(idle);
 		idle = null;
+		// The World may have grown.
+		for (const helper of helpers.filter(({ held }) => held === 0).reverse())
+			if (helpers.length > crewOf(world.scene)) drop(helper);
 		if (kind === 'solve')
 			for (const helper of helpers.filter(({ held }) => held === 0).slice(0, most)) {
 				// What a tile was sending it is not whole, so it is of no use to anyone.

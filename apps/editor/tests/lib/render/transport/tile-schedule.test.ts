@@ -226,6 +226,21 @@ describe('helper workers', () => {
 		helpers.release();
 	});
 
+	it('are fewer in a World so large that two would not fit beside it', async () => {
+		const { made, spawn } = workers();
+		const helpers = createTileHelpers({ spawn, count: 2 });
+		const small = helpers.beginView(world() as never, view);
+		await vi.waitFor(() => expect(small.viewers()).toHaveLength(2));
+		small.end();
+		const occurrences = new Map(Array.from({ length: 272 }, (_, i) => [`${i}`, {}]));
+		const large = { ...world(), scene: { ...world().scene, occurrences } };
+		const grown = helpers.beginView(large as never, view);
+		await vi.waitFor(() => expect(grown.viewers()).toHaveLength(1));
+		expect(made.map(({ terminate }) => terminate.mock.calls.length)).toEqual([0, 1]);
+		grown.end();
+		helpers.release();
+	});
+
 	it('plan only within memory that was set aside for them', async () => {
 		const { made, spawn } = workers();
 		const mib = 2 ** 20;

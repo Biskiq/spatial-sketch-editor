@@ -10,7 +10,7 @@ import { samplePatch } from './exchange';
 import type { PatchGeometry } from './patches';
 import type { PointHelp } from './point-blocks';
 import { stream, vec3 } from './random';
-import { castShadow, emptyShadow, rejectShadow, type ShadowRow } from './sources';
+import { castShadow, emptyShadows, rejectShadow, type ShadowRow } from './sources';
 import type { DiffuseLight } from './types';
 
 /** Samples of a block, about 20 ms of work. */
@@ -58,22 +58,21 @@ export function* shadowBlockSteps(
 	request: ShadowRequest,
 ): Generator<void, ShadowBlock, void> {
 	const work: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
-	const rows: ShadowRow[] = [];
-	const { light, count } = request;
+	const { light, count, patches } = request;
+	const rows = emptyShadows(patches.length, count, light);
 	const all = Array.from({ length: count }, (_, k) => k);
-	for (const patch of request.patches) {
-		const row = emptyShadow(count, light);
-		castPatchShadows(scene, patch, light, row, all, request, work);
-		rows.push(row);
+	for (const [i, patch] of patches.entries()) {
+		castPatchShadows(scene, patch, light, rows[i]!, all, request, work);
 		yield;
 	}
 	return { rows, work };
 }
 
 export function shadowBlockBuffers({ rows }: ShadowBlock): ArrayBuffer[] {
-	return rows.flatMap(({ start, end, value, uncertain, g4Owned }) =>
+	const buffers = rows.flatMap(({ start, end, value, uncertain, g4Owned }) =>
 		[start, end, value, uncertain, g4Owned].flatMap((a) => (a ? [a.buffer as ArrayBuffer] : [])),
 	);
+	return [...new Set(buffers)];
 }
 
 /** New rows for these patches under each light, with whoever helps; `null` when too few to share. */

@@ -1084,22 +1084,23 @@ export function* ws6ProductionPlanSteps(
 	yield;
 	const planKey = encodeCanonicalTuple(planKeyParts);
 	yield;
-	return freezeContract({
+	const plan = freezeContract({
+		contract: 'g4-ws6-production-plan/v1' as const,
+		planKey,
+		replicateCount,
+		sources: freezeContract(planSources),
+		milestones: freezeContract(milestones),
+		unresolvedFlags: freezeContract(unresolvedFlags),
+		planReasons: freezeContract(planReasons),
+		deterministicZeroSources: freezeContract(
+			[...(input.deterministicZeroSources ?? [])].sort(compareCodeUnits),
+		),
+		...(partitionRefinement ? { partitionRefinement } : {}),
+	});
+	// Sealed targets are bytes, which the digest in the plan key vouches for instead.
+	return Object.freeze({
 		ok: true as const,
-		plan: freezeContract({
-			contract: 'g4-ws6-production-plan/v1' as const,
-			planKey,
-			replicateCount,
-			sources: freezeContract(planSources),
-			milestones: freezeContract(milestones),
-			unresolvedFlags: freezeContract(unresolvedFlags),
-			planReasons: freezeContract(planReasons),
-			deterministicZeroSources: freezeContract(
-				[...(input.deterministicZeroSources ?? [])].sort(compareCodeUnits),
-			),
-			...(partitionRefinement ? { partitionRefinement } : {}),
-			...(terminalTargets ? { terminalTargets } : {}),
-		}),
+		plan: terminalTargets ? Object.freeze({ ...plan, terminalTargets }) : plan,
 	});
 }
 

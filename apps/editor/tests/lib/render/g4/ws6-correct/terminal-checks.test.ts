@@ -164,7 +164,7 @@ describe('WS6 terminal checks', () => {
 		expect(at(10 / fraction, { a: 3 })).toMatchObject({ worstSe: 6, worstTarget: expect.closeTo(30, 9) });
 	});
 
-	it('seals targets as text that reads back exactly and pauses with their size', () => {
+	it('seals targets as bytes that read back exactly and pauses with their size', () => {
 		const irrational = (i: number) => Math.sqrt(i + 2) * 1e-7;
 		const many: Ws6TerminalTargets = {
 			...targets,
@@ -180,7 +180,7 @@ describe('WS6 terminal checks', () => {
 		for (; !step.done; step = steps.next()) pauses += 1;
 		const sealed = step.value!;
 		expect(pauses).toBeGreaterThan(200 / 32);
-		expect(sealed.chunks.every((chunk) => typeof chunk === 'string')).toBe(true);
+		expect(sealed.bytes.buffer.byteLength).toBe(sealed.ends.at(-1));
 		expect(drainSteps(openWs6TerminalTargetsSteps(sealed))).toEqual(many);
 		expect(drainSteps(sealWs6TerminalTargetsSteps(many))!.digest).toBe(sealed.digest);
 		const moved = { ...many, objectives: [...many.objectives].reverse() };
