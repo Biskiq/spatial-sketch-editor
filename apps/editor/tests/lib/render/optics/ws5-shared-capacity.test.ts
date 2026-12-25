@@ -407,6 +407,50 @@ describe('WS5 · tier detection, degradation ladder & withholding triggers', () 
 		expect(stage.capacity.reserve('stage', { gpu: 50, cpu: 100 })).not.toBeNull();
 	});
 
+	it('grows an elastic budget with what is asked for, and gives room back under strain', () => {
+		let at = 0;
+		const app = createAppCapacity({ gpu: 100, cpu: 100, unified: 150 }, { elastic: true, now: () => at });
+		const { capacity } = app.join();
+		const other = app.join().capacity;
+		const room = () => capacity.limits().cpu;
+		expect(room()).toBe(200);
+		expect(capacity.reserve('large', { gpu: 0, cpu: 260 })).toBeNull();
+		capacity.learn(capacity.demand(), false);
+		expect(capacity.limits()).toEqual({ gpu: 520, cpu: 520, unified: 780 });
+		expect(other.limits()).toEqual(capacity.limits());
+		expect(capacity.reserve('large', { gpu: 0, cpu: 260 })).not.toBeNull();
+		expect(app.join().capacity.limits()).toEqual(capacity.limits());
+		// The same need asks for no more room.
+		capacity.learn(capacity.demand(), false);
+		expect(room()).toBe(520);
+
+		capacity.learn(capacity.demand(), true);
+		expect(room()).toBe(260);
+		at = 59_000;
+		capacity.learn(capacity.demand(), false);
+		expect(room()).toBe(260);
+		at = 61_000;
+		capacity.learn(capacity.demand(), false);
+		expect(room()).toBe(520);
+		// A second strain is remembered for longer, and room never falls below the base.
+		capacity.learn(capacity.demand(), true);
+		at = 122_000;
+		capacity.learn(capacity.demand(), false);
+		expect(room()).toBe(260);
+		for (let n = 0; n < 9; n++) {
+			at += 3_600_000;
+			capacity.learn(capacity.demand(), true);
+			expect(room()).toBeGreaterThanOrEqual(100);
+		}
+	});
+
+	it('leaves a budget alone that is not elastic', () => {
+		const { capacity } = createAppCapacity({ gpu: 100, cpu: 100, unified: 150 }).join();
+		expect(capacity.reserve('large', { gpu: 0, cpu: 260 })).toBeNull();
+		capacity.learn(capacity.demand(), false);
+		expect(capacity.limits()).toEqual({ gpu: 100, cpu: 100, unified: 150 });
+	});
+
 	it('lets caches go down to a target, the cheapest to rebuild first and none in use', () => {
 		const capacity = createOpticalCapacity({ gpu: 0, cpu: 1000 }, { now: () => 0 });
 		const gone: string[] = [];

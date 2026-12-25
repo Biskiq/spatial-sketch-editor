@@ -279,7 +279,10 @@ export function createRecordRunner(
 			}
 		}).catch(() => false);
 		if (ended()) return null;
-		if (!room) return refuse('out-of-memory');
+		if (!room) {
+			capacity?.noteShortage();
+			return refuse('out-of-memory');
+		}
 		status = { ...status, refused: null, packMs: performance.now() - started, bytes: gpu };
 		return { held, task, tables, slots };
 	}

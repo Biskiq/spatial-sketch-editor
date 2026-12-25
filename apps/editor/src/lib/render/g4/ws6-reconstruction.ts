@@ -769,8 +769,7 @@ export type Ws6LaneReconstructionResult = {
 	readonly laneId: string;
 	readonly reason?: string;
 	readonly committedRoots: number;
-	readonly initialDensity: readonly number[];
-	readonly values: readonly number[];
+	readonly values: ArrayLike<number>;
 	readonly iterations: number;
 	readonly maxRelativeResidualInf: number;
 	readonly massBefore: number;
@@ -827,301 +826,193 @@ export function ws6LaneShapeOf(operator: Ws6NeumannOperator): Ws6LaneShape {
 	return { areas, components, maxComponentSize };
 }
 
+type ComponentSolve = {
+	values: Float64Array;
+	iterations: number;
+	maxRelativeResidualInf: number;
+	/** Of its flux, relative to all light on it. */
+	drift: number;
+	minValue: number;
+	infinityNorm: number;
+	readonly tightened: boolean;
+	/** Why there is no light. */
+	readonly reason?: string;
+};
+
 export function createWs6LaneSolver({ areas, components, maxComponentSize }: Ws6LaneShape) {
 	/** Lanes that are solved in turns each need one; a lane that is given up drops its own. */
 	const spare: PcgWorkspace[] = [];
+	/**
+	 * The four steps on one component, and its checks. Nothing here depends on another component, so
+	 * a component with the same cells and light gives the same numbers in any lane.
+	 */
+	const solveComponent = function* (
+		{ globalIndices, pcg }: OperatorComponent,
+		vector: ArrayLike<number>,
+		nonnegative: boolean,
+		workspace: PcgWorkspace,
+		tighten = false,
+	): Generator<void, ComponentSolve, void> {
+		const n = pcg.n;
+		const area = pcg.area;
+		let values: Float64Array = new Float64Array(n);
+		const mass = new Float64Array(n);
+		const absMass = new Float64Array(n);
+		let rhsMax = 0;
+		for (let i = 0; i < n; i++) {
+			const value = vector[globalIndices[i]!]!;
+			values[i] = value;
+			mass[i] = area[i]! * value;
+			absMass[i] = area[i]! * Math.abs(value);
+			rhsMax = Math.max(rhsMax, absMass[i]!);
+		}
+		const out: ComponentSolve = {
+			values,
+			iterations: 0,
+			maxRelativeResidualInf: 0,
+			drift: 0,
+			minValue: 0,
+			infinityNorm: 0,
+			tightened: tighten,
+		};
+		if (rhsMax === 0)
+			return values.some((value) => value !== 0)
+				? { ...out, reason: 'inconsistent-zero-rhs' }
+				: out;
+		const before = compensatedSumWs6(mass);
+		for (let step = 0; step < WS6_NEUMANN_STEPS; step++) {
+			const rhs = new Float64Array(n);
+			for (let i = 0; i < n; i++) rhs[i] = area[i]! * values[i]!;
+			const solved = yield* solveComponentPcgSteps(
+				pcg,
+				rhs,
+				values,
+				tighten ? { relativeTolerance: 1e-14, absoluteTolerance: 1e-16 } : {},
+				workspace,
+			);
+			out.iterations += solved.iterations;
+			if (!solved.ok) return { ...out, reason: solved.reason ?? 'solver-failed' };
+			out.maxRelativeResidualInf = Math.max(out.maxRelativeResidualInf, solved.relativeResidualInf);
+			values = solved.values;
+			if (!values.every(Number.isFinite)) return { ...out, reason: 'nonfinite-iterate' };
+		}
+		out.values = values;
+		out.minValue = Number.POSITIVE_INFINITY;
+		for (let i = 0; i < n; i++) {
+			out.minValue = Math.min(out.minValue, values[i]!);
+			out.infinityNorm = Math.max(out.infinityNorm, Math.abs(values[i]!));
+			mass[i] = area[i]! * values[i]!;
+		}
+		const drift = Math.abs(compensatedSumWs6(mass) - before);
+		const scale = Math.max(1e-30, compensatedSumWs6(absMass));
+		out.drift = drift / scale;
+		if (drift > WS6_MASS_RELATIVE_TOLERANCE * scale)
+			return { ...out, reason: 'mass-conservation-violation' };
+		if (!nonnegative || out.minValue >= 0) return out;
+		if (out.minValue < -WS6_NEGATIVE_ROUNDOFF_TOLERANCE * Math.max(1, out.infinityNorm))
+			return { ...out, reason: 'positivity-violation' };
+		// A negative physical total inside the diagnostic band is solved again to nonnegative
+		// precision or withheld; never clamped.
+		if (tighten) return { ...out, reason: 'negative-physical-total' };
+		const again = yield* solveComponent({ globalIndices, pcg }, vector, true, workspace, true);
+		again.iterations += out.iterations;
+		return again;
+	};
 	// Results hold one number per cell, so they are plain arrays: deep-freezing 63,000 numbers
 	// for every lane took longer than solving it.
 	const applySteps = function* (
 		vector: ArrayLike<number>,
 		nonnegativeOption: boolean | undefined,
-		tighten = false,
 	): Generator<void, Ws6ApplyResult, void> {
 		const n = areas.length;
-		const zeroValues = () => new Array<number>(n).fill(0);
-		const fail = (reason: string): Ws6ApplyResult =>
+		const none = () => new Array<number>(components.length).fill(0);
+		const result = {
+			ok: true,
+			values: [] as number[],
+			iterations: 0,
+			maxRelativeResidualInf: 0,
+			massBefore: 0,
+			massAfter: 0,
+			massDrift: 0,
+			maxComponentMassDrift: 0,
+			minValue: 0,
+			infinityNorm: 0,
+			nonnegativeInput: nonnegativeOption ?? true,
+			nonnegativeReSolved: false,
+			componentCount: components.length,
+		};
+		const fail = (reason: string, more: Partial<Ws6ApplyResult> = {}): Ws6ApplyResult =>
 			Object.freeze({
-				ok: false as const,
-				values: zeroValues(),
-				reason,
-				iterations: 0,
+				...result,
 				maxRelativeResidualInf: Number.POSITIVE_INFINITY,
-				massBefore: 0,
-				massAfter: 0,
-				massDrift: 0,
-				maxComponentMassDrift: 0,
-				minValue: 0,
-				infinityNorm: 0,
-				nonnegativeInput: nonnegativeOption ?? true,
-				nonnegativeReSolved: false,
-				componentCount: components.length,
-				componentMinValues: freezeContract(new Array<number>(components.length).fill(0)),
-				componentMassDrifts: freezeContract(new Array<number>(components.length).fill(0)),
+				componentMinValues: freezeContract(none()),
+				componentMassDrifts: freezeContract(none()),
+				...more,
+				ok: false as const,
+				values: new Array<number>(n).fill(0),
+				reason,
 			});
 		if (!Array.isArray(vector) && !ArrayBuffer.isView(vector)) return fail('invalid-input');
 		if (vector.length !== n) return fail('dimension-mismatch');
+		let inferredNonnegative = true;
+		let anyNonzero = false;
 		for (let i = 0; i < n; i++) {
 			if (!Number.isFinite(vector[i]!)) return fail('nonfinite-input');
+			if (!(vector[i]! >= 0)) inferredNonnegative = false;
+			if (vector[i]! !== 0) anyNonzero = true;
 		}
-		let inferredNonnegative = true;
-		for (let i = 0; i < n; i++) if (!(vector[i]! >= 0)) inferredNonnegative = false;
 		const nonnegativeInput = nonnegativeOption ?? inferredNonnegative;
+		result.nonnegativeInput = nonnegativeInput;
 		if (nonnegativeInput && !inferredNonnegative) return fail('negative-physical-sum');
-		const inputMassValues = new Float64Array(n);
-		for (let i = 0; i < n; i++) inputMassValues[i] = areas[i]! * vector[i]!;
-		const massBefore = compensatedSumWs6(inputMassValues);
-		const absMassValues = new Float64Array(n);
-		for (let i = 0; i < n; i++) absMassValues[i] = areas[i]! * Math.abs(vector[i]!);
-		const absMassScale = compensatedSumWs6(absMassValues);
-		yield;
 		const current = new Float64Array(n);
 		current.set(vector);
-		// Single-cell components have identity operator; still verify mass/positivity.
-		let anyNonzero = false;
-		for (let i = 0; i < n; i++) if (vector[i]! !== 0) anyNonzero = true;
-		if (!anyNonzero) {
-			const compMin = components.map(() => 0);
-			const compDrift = components.map(() => 0);
-			return Object.freeze({
-				ok: true as const,
-				values: Array.from(current),
-				iterations: 0,
-				maxRelativeResidualInf: 0,
-				massBefore: 0,
-				massAfter: 0,
-				massDrift: 0,
-				maxComponentMassDrift: 0,
-				minValue: 0,
-				infinityNorm: 0,
-				nonnegativeInput,
-				nonnegativeReSolved: false,
-				componentCount: components.length,
-				componentMinValues: freezeContract(compMin),
-				componentMassDrifts: freezeContract(compDrift),
-			});
-		}
-		let iterations = 0;
-		let maxRelativeResidualInf = 0;
-		let failureReason: string | undefined;
-		const maxIterations = Math.max(100, Math.min(2000, 4 * Math.max(1, n)));
-		const workspace = spare.pop() ?? createPcgWorkspace(Math.max(1, maxComponentSize));
-		for (let step = 0; step < WS6_NEUMANN_STEPS && !failureReason; step++) {
-			for (let ci = 0; ci < components.length && !failureReason; ci++) {
-				const component = components[ci]!;
-				const localN = component.pcg.n;
-				const rhs = new Float64Array(localN);
-				const guess = new Float64Array(localN);
-				for (let li = 0; li < localN; li++) {
-					const gi = component.globalIndices[li]!;
-					const value = current[gi]!;
-					guess[li] = value;
-					rhs[li] = component.pcg.area[li]! * value;
-				}
-				let rhsMax = 0;
-				for (let li = 0; li < localN; li++) {
-					const abs = Math.abs(rhs[li]!);
-					if (abs > rhsMax) rhsMax = abs;
-				}
-				if (rhsMax === 0) {
-					for (let li = 0; li < localN; li++) {
-						if (guess[li]! !== 0) {
-							failureReason = 'inconsistent-zero-rhs';
-							break;
-						}
-					}
-					continue;
-				}
-				const solved = yield* solveComponentPcgSteps(
-					component.pcg,
-					rhs,
-					guess,
-					{
-						maxIterations,
-						...(tighten ? { relativeTolerance: 1e-14, absoluteTolerance: 1e-16 } : {}),
-					},
-					workspace,
+		const componentMinValues = none();
+		const componentMassDrifts = none();
+		if (anyNonzero) {
+			const massValues = new Float64Array(n);
+			for (let i = 0; i < n; i++) massValues[i] = areas[i]! * vector[i]!;
+			result.massBefore = compensatedSumWs6(massValues);
+			for (let i = 0; i < n; i++) massValues[i] = Math.abs(massValues[i]!);
+			const absMassScale = Math.max(1e-30, compensatedSumWs6(massValues));
+			yield;
+			result.minValue = Number.POSITIVE_INFINITY;
+			const workspace = spare.pop() ?? createPcgWorkspace(Math.max(1, maxComponentSize));
+			for (const [c, component] of components.entries()) {
+				const solved = yield* solveComponent(component, vector, nonnegativeInput, workspace);
+				result.iterations += solved.iterations;
+				result.maxRelativeResidualInf = Math.max(
+					result.maxRelativeResidualInf,
+					solved.maxRelativeResidualInf,
 				);
-				iterations += solved.iterations;
-				if (!solved.ok) {
-					failureReason = solved.reason ?? 'solver-failed';
-					break;
+				result.maxComponentMassDrift = Math.max(result.maxComponentMassDrift, solved.drift);
+				result.minValue = Math.min(result.minValue, solved.minValue);
+				result.infinityNorm = Math.max(result.infinityNorm, solved.infinityNorm);
+				result.nonnegativeReSolved ||= solved.tightened;
+				componentMinValues[c] = solved.minValue;
+				componentMassDrifts[c] = solved.drift;
+				if (solved.reason) {
+					spare.push(workspace);
+					return fail(solved.reason, { ...result, massAfter: result.massBefore });
 				}
-				maxRelativeResidualInf = Math.max(maxRelativeResidualInf, solved.relativeResidualInf);
-				for (let li = 0; li < localN; li++) {
-					const gi = component.globalIndices[li]!;
-					const next = solved.values[li]!;
-					if (!Number.isFinite(next)) {
-						failureReason = 'nonfinite-iterate';
-						break;
-					}
-					current[gi] = next;
-				}
+				for (let i = 0; i < solved.values.length; i++)
+					current[component.globalIndices[i]!] = solved.values[i]!;
 			}
-		}
-		spare.push(workspace);
-		if (failureReason)
-			return Object.freeze({
-				ok: false as const,
-				values: zeroValues(),
-				reason: failureReason,
-				iterations,
-				maxRelativeResidualInf,
-				massBefore,
-				massAfter: massBefore,
-				massDrift: 0,
-				maxComponentMassDrift: 0,
-				minValue: 0,
-				infinityNorm: 0,
-				nonnegativeInput,
-				nonnegativeReSolved: false,
-				componentCount: components.length,
-				componentMinValues: freezeContract(new Array<number>(components.length).fill(0)),
-				componentMassDrifts: freezeContract(new Array<number>(components.length).fill(0)),
-			});
-		yield;
-		// Verify component mass drift against initial operator input.
-		const absDenominator = Math.max(1e-30, absMassScale);
-		const componentMassDrifts: number[] = [];
-		const componentMinValues: number[] = [];
-		let maxComponentMassDrift = 0;
-		let minValue = Number.POSITIVE_INFINITY;
-		let infinityNorm = 0;
-		for (let ci = 0; ci < components.length; ci++) {
-			const component = components[ci]!;
-			const finalMassTerms = new Float64Array(component.pcg.n);
-			const initialMassTerms = new Float64Array(component.pcg.n);
-			const absMassTerms = new Float64Array(component.pcg.n);
-			let compMin = Number.POSITIVE_INFINITY;
-			for (let li = 0; li < component.pcg.n; li++) {
-				const gi = component.globalIndices[li]!;
-				const value = current[gi]!;
-				const abs = Math.abs(value);
-				if (abs > infinityNorm) infinityNorm = abs;
-				if (value < compMin) compMin = value;
-				if (value < minValue) minValue = value;
-				const area = areas[gi]!;
-				finalMassTerms[li] = area * value;
-				initialMassTerms[li] = area * vector[gi]!;
-				absMassTerms[li] = area * Math.abs(vector[gi]!);
-			}
-			const finalComponentMass = compensatedSumWs6(finalMassTerms);
-			const initialComponentMass = compensatedSumWs6(initialMassTerms);
-			const absComponentScale = compensatedSumWs6(absMassTerms);
-			const drift = Math.abs(finalComponentMass - initialComponentMass);
-			const relative = drift / Math.max(1e-30, absComponentScale);
-			componentMassDrifts.push(relative);
-			componentMinValues.push(Number.isFinite(compMin) ? compMin : 0);
-			if (drift > WS6_MASS_RELATIVE_TOLERANCE * Math.max(1e-30, absComponentScale))
-				failureReason = 'mass-conservation-violation';
-			if (relative > maxComponentMassDrift) maxComponentMassDrift = relative;
-		}
-		const finalMassValues = new Float64Array(n);
-		for (let i = 0; i < n; i++) finalMassValues[i] = areas[i]! * current[i]!;
-		const massAfter = compensatedSumWs6(finalMassValues);
-		const massDrift = Math.abs(massAfter - massBefore);
-		if (massDrift > WS6_MASS_RELATIVE_TOLERANCE * absDenominator)
-			failureReason = failureReason ?? 'mass-conservation-violation';
-		if (!Number.isFinite(minValue)) minValue = 0;
-		if (!Number.isFinite(infinityNorm)) infinityNorm = 0;
-		if (failureReason)
-			return Object.freeze({
-				ok: false as const,
-				values: zeroValues(),
-				reason: failureReason,
-				iterations,
-				maxRelativeResidualInf,
-				massBefore,
-				massAfter,
-				massDrift,
-				maxComponentMassDrift,
-				minValue,
-				infinityNorm,
-				nonnegativeInput,
-				nonnegativeReSolved: false,
-				componentCount: components.length,
-				componentMinValues: freezeContract(componentMinValues),
-				componentMassDrifts: freezeContract(componentMassDrifts),
-			});
-		if (nonnegativeInput) {
-			const roundoffBound = WS6_NEGATIVE_ROUNDOFF_TOLERANCE * Math.max(1, infinityNorm);
-			if (minValue < -roundoffBound)
-				return Object.freeze({
-					ok: false as const,
-					values: zeroValues(),
-					reason: 'positivity-violation',
-					iterations,
-					maxRelativeResidualInf,
-					massBefore,
-					massAfter,
-					massDrift,
-					maxComponentMassDrift,
-					minValue,
-					infinityNorm,
-					nonnegativeInput,
-					nonnegativeReSolved: false,
-					componentCount: components.length,
-					componentMinValues: freezeContract(componentMinValues),
-					componentMassDrifts: freezeContract(componentMassDrifts),
-				});
-			if (minValue < 0 && !tighten) {
-				// Negative physical total inside the diagnostic band must be re-solved
-				// to nonnegative precision or withheld; never clamp.
-				const retry = yield* applySteps(vector, true, true);
-				if (!retry.ok || retry.minValue < 0)
-					return Object.freeze({
-						ok: false as const,
-						values: zeroValues(),
-						reason: 'negative-physical-total',
-						iterations: iterations + retry.iterations,
-						maxRelativeResidualInf: Math.max(maxRelativeResidualInf, retry.maxRelativeResidualInf),
-						massBefore,
-						massAfter,
-						massDrift,
-						maxComponentMassDrift,
-						minValue,
-						infinityNorm,
-						nonnegativeInput,
-						nonnegativeReSolved: false,
-						componentCount: components.length,
-						componentMinValues: freezeContract(componentMinValues),
-						componentMassDrifts: freezeContract(componentMassDrifts),
-					});
-				return Object.freeze({ ...retry, nonnegativeReSolved: true });
-			}
-			if (minValue < 0 && tighten)
-				return Object.freeze({
-					ok: false as const,
-					values: zeroValues(),
-					reason: 'negative-physical-total',
-					iterations,
-					maxRelativeResidualInf,
-					massBefore,
-					massAfter,
-					massDrift,
-					maxComponentMassDrift,
-					minValue,
-					infinityNorm,
-					nonnegativeInput,
-					nonnegativeReSolved: false,
-					componentCount: components.length,
+			spare.push(workspace);
+			yield;
+			for (let i = 0; i < n; i++) massValues[i] = areas[i]! * current[i]!;
+			result.massAfter = compensatedSumWs6(massValues);
+			result.massDrift = Math.abs(result.massAfter - result.massBefore);
+			if (result.massDrift > WS6_MASS_RELATIVE_TOLERANCE * absMassScale)
+				return fail('mass-conservation-violation', {
+					...result,
 					componentMinValues: freezeContract(componentMinValues),
 					componentMassDrifts: freezeContract(componentMassDrifts),
 				});
 		}
 		return Object.freeze({
+			...result,
 			ok: true as const,
 			values: Array.from(current),
-			iterations,
-			maxRelativeResidualInf,
-			massBefore,
-			massAfter,
-			massDrift,
-			maxComponentMassDrift,
-			minValue,
-			infinityNorm,
-			nonnegativeInput,
-			nonnegativeReSolved: false,
-			componentCount: components.length,
 			componentMinValues: freezeContract(componentMinValues),
 			componentMassDrifts: freezeContract(componentMassDrifts),
 		});
@@ -1131,15 +1022,13 @@ export function createWs6LaneSolver({ areas, components, maxComponentSize }: Ws6
 		options?: Ws6ApplyOptions,
 	): Generator<void, Ws6LaneReconstructionResult, void> {
 		const n = areas.length;
-		const zeroInitial = () => new Array<number>(n).fill(0);
 		const fail = (reason: string): Ws6LaneReconstructionResult =>
 			Object.freeze({
 				ok: false as const,
 				laneId: lane.laneId,
 				reason,
 				committedRoots: lane.committedRoots,
-				initialDensity: zeroInitial(),
-				values: zeroInitial(),
+				values: new Array<number>(n).fill(0),
 				iterations: 0,
 				maxRelativeResidualInf: Number.POSITIVE_INFINITY,
 				massBefore: 0,
@@ -1180,7 +1069,6 @@ export function createWs6LaneSolver({ areas, components, maxComponentSize }: Ws6
 			laneId: lane.laneId,
 			...(applied.reason ? { reason: applied.reason } : {}),
 			committedRoots: lane.committedRoots,
-			initialDensity: Array.from(initialDensity),
 			values: applied.values,
 			iterations: applied.iterations,
 			maxRelativeResidualInf: applied.maxRelativeResidualInf,

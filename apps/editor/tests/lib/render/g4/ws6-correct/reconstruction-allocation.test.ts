@@ -553,7 +553,7 @@ describe('WS6-correct Slice 4 · ws6-neumann-1 operator', () => {
 		});
 		expect(lane.ok).toBe(true);
 		// density = 10 / (1 * 100) = 0.1; constant is reproduced.
-		for (const value of lane.values) expect(value).toBeCloseTo(0.1, 12);
+		for (const value of Array.from(lane.values)) expect(value).toBeCloseTo(0.1, 12);
 		expect(lane.massDrift).toBeLessThanOrEqual(1e-8);
 		const scopes = created.operator.solveScopes({
 			scopes: [

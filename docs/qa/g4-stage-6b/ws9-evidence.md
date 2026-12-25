@@ -310,6 +310,19 @@ screen at 5.5 s. All accuracy reports are the same as before these changes.
 - A solid glass that waits for its light now names its real material (`authored`), as thin panes do. **Side effect:** a Stage snapshot draws
   such a glass with its real material; before, it was left out.
 
+## Elastic budgets, and light kept for each surface
+
+Live, 16 GB M2. One gallery: cold 34.7 s, move 20.7 s, undo 20.7 s, with the same accuracy reports and pixel-identical settled pictures as before. Four galleries
+(65,093 cells): cold 76.3 s, move 40.9 s, undo 39.8 s; with fixed 1 GiB limits the move took 71.3 s without its glossy light, and the undo did not finish in 200 s.
+
+- `ws5-shared-capacity.test.ts`: budgets grow with demand, halve under strain, hold, and never fall below the start; machines that report less than
+  8 GB keep fixed limits. The strain signals are a GPU out of memory and sustained late frames. **There is no signal of CPU memory pressure.**
+- JavaScript heaps of all threads reached 3.06 GB in use and 3.9 GB reserved with four galleries. They share about 4 GB on any machine, and the ledger does not
+  see them. **Larger Worlds are untested.**
+- `kept-lanes.test.ts`: nine edits give bit for bit the light of a fresh solve, and solve only the surfaces that changed; an undo solves none; eviction
+  changes no light. Reported residuals of kept light are bounds.
+- **Open:** giving up the GPU is silent.
+
 ## Candidates for consolidation before WS7
 
 - `gpu-view/device.ts` serves the sky as well as the view and belongs in a shared place.

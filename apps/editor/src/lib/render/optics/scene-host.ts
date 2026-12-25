@@ -22,6 +22,7 @@ import {
 	openCausticContinuation,
 	type CausticContinuation,
 } from '../g4/ws6-caustic-continuation';
+import { createKeptLanes } from '../g4/kept-lanes';
 import { createDesignStore, keptDesignFor } from '../g4/kept-design';
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import {
@@ -73,7 +74,7 @@ import {
 import {
 	appLimits,
 	OPTICAL_FLOOR_POLICY,
-	OPTICAL_WORKING_TARGET_BYTES,
+	workingTarget,
 	readHostDeviceMemory,
 } from './resource-policy';
 import { decodePayload } from './payload';
@@ -155,6 +156,8 @@ export function createSceneHost(
 	const initialLimits =
 		hostOptions.capacityLimits ?? appLimits({ deviceMemory: readHostDeviceMemory() });
 	const capacity: OpticalCapacity = createOpticalCapacity(initialLimits, {
+		// The page decides, and sends its limits along with the jobs.
+		ceiling: null,
 		evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
 	});
 	/** Synchronized lease representing main-thread GPU + non-caustic CPU bytes (D1, display). */
@@ -179,6 +182,7 @@ export function createSceneHost(
 		return {
 			...value,
 			held: { gpu: Math.max(0, gpu - external.gpu), cpu: Math.max(0, cpu - external.cpu) },
+			demand: capacity.demand(),
 		};
 	};
 	/** WS4b: worker-owned relightable retention integrated with `capacity`. */
@@ -219,10 +223,12 @@ export function createSceneHost(
 		tileHelpers ? () => tileHelpers.beginPoints(scene) : undefined,
 	);
 	const designs = createDesignStore(capacity);
+	const lanes = createKeptLanes(capacity);
 	const producing = {
 		capacity,
 		relightable: relightStore,
 		designs,
+		lanes,
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
 	};
 	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity, device }) : null;
@@ -457,7 +463,7 @@ export function createSceneHost(
 					reason: 'worker-trace-error',
 				}));
 			// The picture is settled: what is kept only to make the next one sooner may go.
-			if (!job.interim) capacity.trim(OPTICAL_WORKING_TARGET_BYTES);
+			if (!job.interim) capacity.trim(workingTarget(capacity.limits()));
 			if (!context.signal.aborted) emit(context, counted({ outcome }), true);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
@@ -1389,6 +1395,7 @@ export function createSceneHost(
 					generations.dispose();
 					relightStore.releaseAll();
 					designs.release();
+					lanes.release();
 					externalCanvasLease?.release();
 					externalCanvasLease = null;
 					host.dispose();
@@ -1400,6 +1407,7 @@ export function createSceneHost(
 		capacity,
 		relightStore,
 		designs,
+		lanes,
 		tileHelpers,
 		gpuView,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
@@ -1427,6 +1435,7 @@ export function serveSceneHost(
 			sceneHost.generations.dispose();
 			sceneHost.relightStore.releaseAll();
 			sceneHost.designs.release();
+			sceneHost.lanes.release();
 			served.dispose();
 		},
 	};

@@ -1103,6 +1103,29 @@ is awaited most: first light, then the display of indirect light, then the full 
 **The profile lied about idling.** It gave 35–80 % idle time during tracing. The samples were counted for the time before them instead of after, and a pause
 of microseconds lasts until the next sample, 4 ms later. A counter in the code itself found 5–10 %.
 
+## 45. Room that grows, and surfaces that need no second solve · 25 December
+
+**Changed.** (1) The memory budget is no longer fixed. It grows to twice the most that was ever asked for, and halves, never below the 1.25 GiB start,
+when the GPU runs out of memory or frames stay late. (2) A solve keeps the finished light of every surface. After an edit only surfaces whose cells or incoming
+light changed are smoothed again. (3) The bench can build a World of several galleries in a row.
+
+| Four galleries, 16 GB M2, seconds | 1 GiB, fixed | Elastic | Elastic, surfaces kept |
+| --- | ---: | ---: | ---: |
+| Cold, finished | 77–83, one run never | 75.8 | 76.3 |
+| Moved, finished | 71.3, glossy light withheld | 42.8 | 40.9 |
+| Undone, finished | not finished in 200 | 42.8 | 39.8 |
+
+- **Section 40 was right about one gallery only.** There more memory gains nothing, still. With four, 1 GiB refused the design that an edit wants to
+  keep, and withheld glossy light. The limit cost a correct picture, not just time.
+- **A fallback nobody hears of.** In one run at 1 GiB the GPU was given up without a word, and one CPU thread traced for over 100 s. A refused reservation is
+  the likely cause, but four later runs did not repeat it. The reason for giving up the GPU should be reported.
+- **Smoothing is independent for each surface, but the solver did not know.** It ran four steps over all surfaces, one after another. Now each surface takes its
+  four steps alone. The numbers are the same, and a digest of a surface's cells and light tells whether it must be solved at all. After a move 9,000 of 94,000 cells
+  are; after an undo none, because two solves are kept.
+- **Most of the cost was not the solving.** The first version saved 1 s: hashing 645 lanes and putting them together cost as much as it saved. Reading each lane
+  once and leaving out an unused field gave another 1–3 s.
+- **An edit still costs twice as much in four galleries as in one** (40.9 s against 20.7). The rest is spread over ten stages of 1–5 s, each of which does the whole World again.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

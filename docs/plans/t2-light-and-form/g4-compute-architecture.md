@@ -43,7 +43,8 @@ D1 keeps the ordinary diffuse solve with its stored rays. It is not replaced.
    together. These are where budgets begin, not hard limits (owner, 2026-12-25): with measured headroom any machine,
    the M2 included, may use more where that buys speed, and gives it back under pressure. No fixed ceiling follows from
    the 1 GB aim. Advertised buffer limits are no evidence of headroom.
-   Until E2 the app gives every machine at most these numbers (`optics/resource-policy.ts`).
+   Machines that report 8 GB or more grow from there to twice the most that was ever asked for, and halve when memory or
+   frames suffer (`optics/app-capacity.ts`). Other machines keep these numbers.
 10. **The CPU path is the reference and the fallback** until WS7 has passed.
 
 ## Evidence behind them

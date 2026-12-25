@@ -24,7 +24,7 @@ import {
 import { createBoundedWorkerClient, type BoundedWorkerLike } from './bounded-worker';
 import { MAX_BOUNDED_PAGE_BYTES, type BoundedHandle, type ProductToken } from './bounded-protocol';
 import { decodePayload, encodePackedPayload, encodeReferencePayload } from './payload';
-import type { CapacityBytes, CapacityLease, OpticalCapacity } from './capacity';
+import type { CapacityBytes, CapacityDemand, CapacityLease, OpticalCapacity } from './capacity';
 import type { ShelvedWorld, WorldShelf } from './world-shelf';
 import {
 	SCENE_MANIFEST_VERSION,
@@ -172,6 +172,12 @@ export function createWorldOpticalQueries(
 			gpu: workerHeld.gpu,
 			cpu: Math.max(0, workerHeld.cpu - (causticCommittedLease?.bytes().cpu ?? 0)),
 		});
+	};
+	let shortages = 0;
+	const learn = (demand: CapacityDemand) => {
+		const strained = demand.shortages > shortages || coordinator?.sustainedLatencyBreach() === true;
+		shortages = demand.shortages;
+		capacity?.learn(demand, strained);
 	};
 	const buildCausticCapacitySync = (): CausticCapacitySync | undefined => {
 		if (!capacity) return undefined;
@@ -328,10 +334,11 @@ export function createWorldOpticalQueries(
 					leases.push(page.lease);
 					if (page.payload === undefined) return;
 					const decoded = decodePayload<T>(page.payload, pages);
-					const { held } = decoded as WorkerHeld;
+					const { held, demand } = decoded as WorkerHeld;
 					if (held && asked === worker) {
 						workerHeld = held;
 						chargeWorker();
+						if (demand) learn(demand);
 					}
 					pages.length = 0;
 					if (page.final) result = { value: decoded };

@@ -181,8 +181,12 @@ export const OPTICAL_APP_LIMITS = Object.freeze({
 	peak: 1280 * 2 ** 20,
 }) satisfies CapacityLimits;
 
-/** What the app aims to hold once it has settled: caches above it are let go. */
+/** What the app aims to hold at its first limits once it has settled. */
 export const OPTICAL_WORKING_TARGET_BYTES = 750 * 2 ** 20;
+
+/** Caches above this are let go when a picture has settled; it grows with the room there is. */
+export const workingTarget = (limits: CapacityLimits): number =>
+	OPTICAL_WORKING_TARGET_BYTES * Math.max(1, (limits.unified ?? 0) / OPTICAL_APP_LIMITS.unified);
 
 /** @deprecated Alias kept for transitional callers; use `OPTICAL_FLOOR_POLICY`. */
 export const PROVISIONAL_FLOOR_POLICY: OpticalResourcePolicy = OPTICAL_FLOOR_POLICY;

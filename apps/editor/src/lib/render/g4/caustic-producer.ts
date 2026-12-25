@@ -98,6 +98,7 @@ import {
 	type Ws6LaneReconstructionResult,
 	type Ws6NeumannOperator,
 } from './ws6-reconstruction';
+import type { KeptLanes } from './kept-lanes';
 import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
 
 export const CAUSTIC_PRODUCER_VERSION = 'g4-caustic-producer/1' as const;
@@ -533,6 +534,8 @@ export type CausticProducerObservers = {
 	readonly relightable?: CausticRelightableStore;
 	/** The design of the last solve, for one that it still fits. */
 	readonly designs?: DesignStore;
+	/** Reconstructed light of the last solve, for surfaces that an edit leaves as they were. */
+	readonly lanes?: KeptLanes;
 	/** Workers that gather light on receivers and trace photons beside this one. */
 	readonly helpers?: SolveHelp;
 	/** Traces the pilots of a plan with budgeted paths, where it can. */
@@ -1211,6 +1214,8 @@ export type Ws6FieldInput = {
 	/** What that light crossed on its way. */
 	readonly gatheredAir?: DaylightAir;
 	readonly helpers?: () => readonly LaneHelper[];
+	/** Light of surfaces that an edit left as they were. */
+	readonly kept?: KeptLanes | undefined;
 };
 
 export type Ws6FieldResult =
@@ -1399,6 +1404,11 @@ export function* ws6ReconstructedFieldSteps(
 			};
 		},
 		helpers: input.helpers,
+		keep: input.kept && {
+			kept: input.kept,
+			group: 'field',
+			slotOf: (k) => `field:${lanes[k]!.sourceId}:${lanes[k]!.shown}:${lanes[k]!.channel}`,
+		},
 		finish(k, lane) {
 			const { into, channel } = lanes[k]!;
 			solved[k] = lane;

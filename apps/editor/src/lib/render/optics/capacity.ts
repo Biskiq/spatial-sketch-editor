@@ -215,9 +215,19 @@ export type OpticalCapacityEvent = {
 	readonly leases: number;
 };
 
+/** The most that was ever asked for at once, whether it was there or not, and failed allocations. */
+export type CapacityDemand = {
+	readonly gpu: number;
+	readonly cpu: number;
+	readonly unified: number;
+	readonly shortages: number;
+};
+
 export type OpticalCapacityOptions = {
-	/** Hard upper ceiling `setLimits` cannot exceed (defaults to initial `limits`). */
-	readonly ceiling?: CapacityLimits;
+	/** What `setLimits` cannot exceed: the initial `limits` unless told, nothing when `null`. */
+	readonly ceiling?: CapacityLimits | null;
+	/** Told what the work of this ledger asked for, so that an elastic budget can follow. */
+	readonly learn?: (demand: CapacityDemand, strained: boolean) => void;
 	/** GreedyDual-Size decay half-life (ms, C17). Default 30 s. */
 	readonly evictionHalfLifeMs?: number;
 	/** What other ledgers under the same limits hold now. */
@@ -253,15 +263,8 @@ export function createOpticalCapacity(
 	if (!validLimits(limits)) {
 		throw new RangeError('capacity limits must be finite and non-negative');
 	}
-	const ceiling: CapacityLimits = options.ceiling
-		? { ...options.ceiling }
-		: {
-				gpu: limits.gpu,
-				cpu: limits.cpu,
-				...(limits.unified === undefined ? {} : { unified: limits.unified }),
-				...(limits.peak === undefined ? {} : { peak: limits.peak }),
-			};
-	if (!validLimits(ceiling)) {
+	const ceiling = options.ceiling === null ? null : { ...(options.ceiling ?? limits) };
+	if (ceiling && !validLimits(ceiling)) {
 		throw new RangeError('capacity ceiling must be finite and non-negative');
 	}
 	const now =
@@ -271,7 +274,7 @@ export function createOpticalCapacity(
 		options.evictionHalfLifeMs ?? DEFAULT_EVICTION_HALF_LIFE_MS,
 	);
 
-	let current: CapacityLimits = within(limits, ceiling);
+	let current: CapacityLimits = ceiling ? within(limits, ceiling) : { ...limits };
 	/** What other ledgers under the same budget hold: this one has only the rest. */
 	const others = options.others ?? (() => NOTHING);
 
@@ -293,6 +296,8 @@ export function createOpticalCapacity(
 	let evictions = 0;
 	const evictedBytes = { gpu: 0, cpu: 0 };
 	let lastRefusal: CapacityRefusal | null = null;
+	const demanded = { gpu: 0, cpu: 0, unified: 0 };
+	let shortages = 0;
 	const observers = new Set<(event: OpticalCapacityEvent) => void>();
 
 	function emit(event: Omit<OpticalCapacityEvent, 'at' | 'used' | 'leases'>): void {
@@ -347,6 +352,13 @@ export function createOpticalCapacity(
 		peak.gpu = Math.max(peak.gpu, used.gpu);
 		peak.cpu = Math.max(peak.cpu, used.cpu);
 		unifiedPeak = Math.max(unifiedPeak, used.gpu + used.cpu);
+		demand(used.gpu, used.cpu);
+	}
+
+	function demand(gpu: number, cpu: number): void {
+		demanded.gpu = Math.max(demanded.gpu, gpu);
+		demanded.cpu = Math.max(demanded.cpu, cpu);
+		demanded.unified = Math.max(demanded.unified, gpu + cpu);
 	}
 
 	function makeRefusal(
@@ -361,6 +373,7 @@ export function createOpticalCapacity(
 		const domain = overflowDomain(deltaGpu, deltaCpu, residencyClass) ?? 'cpu';
 		const other = others();
 		const held = { gpu: used.gpu + other.gpu, cpu: used.cpu + other.cpu };
+		demand(held.gpu + deltaGpu, held.cpu + deltaCpu);
 		if (domain === 'gpu') {
 			const requiredBytes = held.gpu + deltaGpu;
 			return {
@@ -943,7 +956,7 @@ export function createOpticalCapacity(
 		setLimits(next: CapacityLimits) {
 			if (!validLimits(next))
 				throw new RangeError('capacity limits must be finite and non-negative');
-			current = within(next, ceiling);
+			current = ceiling ? within(next, ceiling) : { ...next };
 			emit({
 				kind: 'limits',
 				owner: 'limits',
@@ -973,6 +986,15 @@ export function createOpticalCapacity(
 			return () => observers.delete(observer);
 		},
 		limits: () => ({ ...current }),
+		demand: (): CapacityDemand => ({ ...demanded, shortages }),
+		/** An allocation that the ledger had room for failed. */
+		noteShortage(): void {
+			shortages += 1;
+		},
+		/** Hands on what the work asked for, here or in the worker whose bytes this ledger counts. */
+		learn(demand: CapacityDemand, strained: boolean): void {
+			options.learn?.(demand, strained);
+		},
 		held: (): CapacityBytes => ({ gpu: used.gpu, cpu: used.cpu }),
 		others: (): CapacityBytes => others(),
 		stats(): OpticalCapacityStats {

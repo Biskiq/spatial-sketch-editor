@@ -1189,6 +1189,8 @@ async function runProductionSession(
 		return { ok: false, outcome: refuse('absent', 'no-transported-source') };
 	}
 	const designs = kind === 'direct' ? null : (observers.designs ?? null);
+	/** Only finished light is worth keeping. */
+	const keptLanes = kind === 'continuation' ? observers.lanes : undefined;
 	const keptDesign = kind === 'allocate' && designs ? keptDesignFor(designs, scene, job) : null;
 	if (kind === 'continuation') {
 		const frozenPlan = plan!;
@@ -3058,6 +3060,7 @@ async function runProductionSession(
 							broadSources,
 							responseOf: uCollector.responseOf,
 							helpers: () => help?.smoothers() ?? [],
+							kept: holdScratch ? undefined : keptLanes,
 						}),
 						sliceClock,
 						stopped,
@@ -3156,6 +3159,7 @@ async function runProductionSession(
 							gathered,
 							gatheredAir: air,
 							helpers: () => help?.smoothers() ?? [],
+							kept: holdScratch ? undefined : keptLanes,
 						}),
 						sliceClock,
 						stopped,

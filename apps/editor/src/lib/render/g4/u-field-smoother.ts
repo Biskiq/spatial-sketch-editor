@@ -9,6 +9,7 @@ import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { UFieldSmoother } from './production-u-store';
 import type { ReceiverMesh } from './receiver-coverage';
 import { receiverFaces } from './receiver-links';
+import type { KeptLanes } from './kept-lanes';
 import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
 import { ws6OperatorOf, type Ws6FieldOperators } from './caustic-producer';
 import {
@@ -25,6 +26,8 @@ export function* createUFieldSmootherSteps(input: {
 	/** Which response a cell has; cells without moments share one group. */
 	readonly responseOf: (cellId: string) => number;
 	readonly helpers?: (() => readonly LaneHelper[]) | undefined;
+	/** Light of surfaces that an edit left as they were. */
+	readonly kept?: KeptLanes | undefined;
 }): Generator<
 	void,
 	| { readonly ok: true; readonly smoother: UFieldSmoother }
@@ -69,6 +72,12 @@ export function* createUFieldSmootherSteps(input: {
 						nonnegative: !lanes[k]!.signed,
 					}),
 					helpers: input.helpers,
+					keep: input.kept && {
+						kept: input.kept,
+						group: `u-${lanes[0]?.name}`,
+						slotOf: (k) => `u:${lanes[k]!.sourceId}:${lanes[k]!.name}`,
+						single: (k) => lanes[k]!.single,
+					},
 					finish(k, lane) {
 						ok &&= lane.ok;
 						if (lane.ok) take(k, lane.values);

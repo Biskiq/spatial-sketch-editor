@@ -70,10 +70,10 @@ const KEY = Symbol('biskiq.canvas-renderer-state');
 /** The page's one optical budget, made when the first canvas asks for it. */
 let appCapacity: ReturnType<typeof createAppCapacity> | null = null;
 const pageCapacity = () =>
-	(appCapacity ??= createAppCapacity(
-		appLimits({ deviceMemory: readHostDeviceMemory() }),
-		OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
-	));
+	(appCapacity ??= createAppCapacity(appLimits({ deviceMemory: readHostDeviceMemory() }), {
+		evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
+		elastic: (readHostDeviceMemory() ?? 0) >= 8,
+	}));
 
 let worldShelf: WorldShelf | null = null;
 /** Where the views of this page leave a solved world for each other. */

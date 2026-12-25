@@ -85,6 +85,10 @@ export type UFieldLane = {
 	readonly signed: boolean;
 	/** The raw density of every cell. */
 	density(): Float64Array;
+	/** Which value of the source it is. */
+	readonly name: string;
+	/** It ends in single precision. */
+	readonly single: boolean;
 };
 
 type CollectedRoot = {
@@ -603,6 +607,8 @@ export function* createProductionUCollectorSteps(
 			readonly pages: (set: RowSet) => RowPages<Float64Array> | RowPages<Float32Array>;
 			readonly component: number;
 			readonly signed: boolean;
+			readonly name: string;
+			readonly single: boolean;
 		};
 		/** Reconstruct lanes and hand each over once, in any order. */
 		function* solve(
@@ -624,6 +630,8 @@ export function* createProductionUCollectorSteps(
 						sourceId: input.sourceIds[lane.source]!,
 						signed: lane.signed,
 						density: () => densityOf(lane),
+						name: lane.name,
+						single: lane.single,
 					})),
 					(k, values) => take(lanes[k]!, values),
 				);
@@ -642,6 +650,8 @@ export function* createProductionUCollectorSteps(
 			pages: (set: RowSet) => set.moments,
 			component: 3,
 			signed: false,
+			name: 'power',
+			single: false,
 		}));
 		const solvedPowers = yield* solve(powers, ({ source }, density) => {
 			let peak = 0;
@@ -696,7 +706,7 @@ export function* createProductionUCollectorSteps(
 			return withheldOutcome('u-store-capacity', leaves.length, events);
 
 		/** The lanes of `count` values a row, of every source that lights something. */
-		const lanesOf = (pages: Lane['pages'], count: number): Lane[] =>
+		const lanesOf = (pages: Lane['pages'], count: number, single: boolean): Lane[] =>
 			lit.flatMap(({ cells }, source) =>
 				cells.length === 0
 					? []
@@ -705,6 +715,8 @@ export function* createProductionUCollectorSteps(
 							pages,
 							component,
 							signed: true,
+							name: `${single ? 'band' : 'moment'}${component}`,
+							single,
 						})),
 			);
 		const keep =
@@ -720,11 +732,11 @@ export function* createProductionUCollectorSteps(
 			const rows = targets[source]!;
 			for (let i = 0; i < rows.length; i++) values[rows[i]! * U_MOMENT_STRIDE + 3] = power[i]!;
 		}
-		const moments = lanesOf((set) => set.moments, 3);
+		const moments = lanesOf((set) => set.moments, 3, false);
 		if (!(yield* solve(moments, keep(values, U_MOMENT_STRIDE)))) return failed();
 		if (last) for (const set of sets) free(set.moments);
 		const split = new Float32Array(keepSpectrum ? momentKeys.length * U_BAND_STRIDE : 0);
-		const bands = keepSpectrum ? lanesOf((set) => set.bands, U_BAND_STRIDE) : [];
+		const bands = keepSpectrum ? lanesOf((set) => set.bands, U_BAND_STRIDE, true) : [];
 		if (!(yield* solve(bands, keep(split, U_BAND_STRIDE), smoothBands))) return failed();
 		if (last)
 			for (const { bands, rowOf } of sets) {
