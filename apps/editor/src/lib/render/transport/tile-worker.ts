@@ -16,6 +16,12 @@ import {
 	type RowBlock,
 	type RowRequest,
 } from '../diffuse/row-blocks';
+import {
+	shadowBlockBuffers,
+	shadowBlockSteps,
+	type ShadowBlock,
+	type ShadowRequest,
+} from '../diffuse/shadow-blocks';
 import type { DiffuseSources } from '../diffuse/types';
 import {
 	openCausticPatches,
@@ -130,6 +136,7 @@ export type TileMessage =
 	| { readonly kind: 'points'; readonly id: number }
 	| { readonly kind: 'point-block'; readonly id: number; readonly request: PointRequest }
 	| { readonly kind: 'row-block'; readonly id: number; readonly request: RowRequest }
+	| { readonly kind: 'shadow-block'; readonly id: number; readonly request: ShadowRequest }
 	| { readonly kind: 'gather-block'; readonly id: number; readonly request: GatherRequest }
 	| { readonly kind: 'photon-block'; readonly id: number; readonly range: OrderedRootRange };
 
@@ -143,6 +150,7 @@ type Block =
 	| ForwardBlock
 	| PointBlock
 	| RowBlock
+	| ShadowBlock
 	| Ws6LaneReconstructionResult
 	| OwnershipBlock
 	| PatchReadings
@@ -280,6 +288,9 @@ export function serveTiles(port: TilePort): void {
 		} else if (message.kind === 'row-block') {
 			const block = drainSteps(rowBlockSteps(scene!, occurrences, message.request));
 			port.postMessage({ kind: 'block', id: message.id, block }, rowBlockBuffers(block));
+		} else if (message.kind === 'shadow-block') {
+			const block = drainSteps(shadowBlockSteps(scene!, message.request));
+			port.postMessage({ kind: 'block', id: message.id, block }, shadowBlockBuffers(block));
 		} else if (message.kind === 'closure') {
 			closureParts.push(message.part);
 			const joined = joinClosure(closureParts);

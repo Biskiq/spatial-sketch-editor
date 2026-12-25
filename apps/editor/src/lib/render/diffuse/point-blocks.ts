@@ -9,6 +9,7 @@ import { directionSet, type DirectionSet } from './directions';
 import { castPoint, type PointRays } from './display-rays';
 import type { CastWork, PatchSet } from './exchange';
 import type { RowBlock, RowRequest } from './row-blocks';
+import type { ShadowBlock, ShadowRequest } from './shadow-blocks';
 
 /** Rays of a block, about 20 ms of work, and between two looks at the clock. */
 const BLOCK_RAYS = 4096;
@@ -41,6 +42,7 @@ export type PointHelper = {
 	readonly room: number;
 	cast(request: PointRequest): Promise<PointBlock | null>;
 	exchange(request: RowRequest): Promise<RowBlock | null>;
+	shadows(request: ShadowRequest): Promise<ShadowBlock | null>;
 };
 
 /** Helpers for the rays of one update, between patches and for its display. */

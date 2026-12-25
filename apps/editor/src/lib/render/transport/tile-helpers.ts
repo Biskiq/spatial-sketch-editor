@@ -7,6 +7,7 @@
  * room; without room there are fewer helpers, or none, and the work only takes longer.
  */
 import type { RowBlock } from '../diffuse/row-blocks';
+import type { ShadowBlock } from '../diffuse/shadow-blocks';
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
 import type { PatchHelper, PatchPaths, PatchReadings, SolvedCaustic } from '../g4/caustic-closure';
@@ -490,6 +491,8 @@ export function createTileHelpers(options: {
 							ask<PointBlock>(helper, (id) => ({ kind: 'point-block', id, request })),
 						exchange: (request) =>
 							ask<RowBlock>(helper, (id) => ({ kind: 'row-block', id, request })),
+						shadows: (request) =>
+							ask<ShadowBlock>(helper, (id) => ({ kind: 'shadow-block', id, request })),
 					})),
 				end() {
 					ended = true;

@@ -794,7 +794,13 @@ export class DiffuseEngine {
 		rows.forEach((row, i) => {
 			skyIrradiance(row, radiance, h0, i * 3);
 		});
-		const shadows = await shadowPhase(pass, request.sources.lights, h0, request.sources);
+		const shadows = await shadowPhase(
+			pass,
+			request.sources.lights,
+			h0,
+			request.sources,
+			request.help,
+		);
 		await lap('shadows');
 
 		// Reflectance and warm start.

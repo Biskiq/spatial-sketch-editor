@@ -199,6 +199,11 @@ function room() {
 	]);
 }
 
+const LAMPS: DiffuseSources['lights'] = [
+	{ kind: 'point', key: 'lamp', position: [2.4, 2, 1], intensity: [300, 260, 220] },
+	{ kind: 'distant', key: 'sun', direction: [0, 0.6, 0.8], irradiance: [900, 850, 800] },
+];
+
 function sphereIntegral(
 	guide: PortalGuide,
 	origin: Vec3,
@@ -470,7 +475,7 @@ describe('D3 portal-guided sampling', () => {
 			});
 			const result = await engine.update(world.scene, {
 				reflectance: world.reflectance(),
-				sources: SOURCES,
+				sources: { ...SOURCES, lights: LAMPS, key: 'lamps' },
 				receivers: [],
 				changes,
 				pause: () => new Promise((resolve) => setTimeout(resolve)),
@@ -488,11 +493,15 @@ describe('D3 portal-guided sampling', () => {
 		};
 		const alone = await solve();
 		let asked = 0;
+		let shaded = 0;
 		let left = 40;
 		const capacity = createOpticalCapacity();
 		const pool = createTileHelpers({
 			capacity,
-			spawn: () => lateWorker(({ kind }) => kind === 'row-block' && asked++, () => asked % 3),
+			spawn: () => lateWorker(({ kind }) => {
+				if (kind === 'row-block') asked++;
+				if (kind === 'shadow-block') shaded++;
+			}, () => asked % 3),
 		});
 		const help = pool.beginPoints(world.scene);
 		// One that gives some of its blocks back.
@@ -509,6 +518,7 @@ describe('D3 portal-guided sampling', () => {
 				})),
 		});
 		expect(asked).toBeGreaterThan(10);
+		expect(shaded).toBeGreaterThan(4);
 		expect(together.patches).toEqual(alone.patches);
 		expect(together.work).toEqual(alone.work);
 		expect(together.kept.length).toBe(alone.kept.length);

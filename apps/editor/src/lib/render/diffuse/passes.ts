@@ -45,6 +45,7 @@ import {
 	gatherDisplay,
 } from './display';
 import type { PointHelp } from './point-blocks';
+import { castPatchShadows, castShadowsTogether } from './shadow-blocks';
 import type { MemoryLedger } from './memory';
 import type { PortalGuide, PortalStats } from './portal';
 import { newPairedWork, type PairedWork } from './paired';
@@ -242,14 +243,35 @@ export async function shadowPhase(
 	lights: readonly DiffuseLight[],
 	h0: Float64Array,
 	sources?: import('./types').DiffuseSources,
+	help: PointHelp | null = null,
 ) {
-	const { set, previous, reused, boxes, options: o, work, checkpoint } = pass;
+	const { scene, set, previous, reused, boxes, options: o, work, checkpoint } = pass;
 	const shadows = new Map<string, ShadowRow[]>();
+	const all = Array.from({ length: o.shadowRays }, (_, k) => k);
+	const wanted = () =>
+		lights.map((light) => ({
+			light,
+			patches: previous?.shadows.has(shadowKey(light))
+				? set.patches.filter((patch) => samePatch(previous.set, patch, reused) === undefined)
+				: set.patches,
+		}));
+	const shared = help
+		? await castShadowsTogether({
+				scene,
+				wanted: wanted(),
+				count: o.shadowRays,
+				seed: o.seed,
+				offset: o.offset,
+				help,
+				checkpoint,
+				work: work.shadow,
+			})
+		: null;
 	for (const light of lights) {
 		const key = shadowKey(light);
 		const retained = previous?.shadows.get(key);
 		const list: ShadowRow[] = [];
-		for (const [i, patch] of set.patches.entries()) {
+		for (const patch of set.patches) {
 			await checkpoint();
 			const old = retained ? samePatch(previous!.set, patch, reused) : undefined;
 			if (old !== undefined) {
@@ -257,19 +279,16 @@ export async function shadowPhase(
 				const kept = retained![old]!;
 				const stale = staleShadows(kept, light, boxes);
 				const row = stale.length ? cloneShadow(kept) : kept;
-				if (stale.length) castPatchShadows(pass, i, light, row, stale);
+				if (stale.length) castPatchShadows(scene, patch, light, row, stale, o, work.shadow);
 				work.shadow.recast += stale.length;
 				list.push(row);
 				continue;
 			}
-			const row = emptyShadow(o.shadowRays, light);
-			castPatchShadows(
-				pass,
-				i,
-				light,
-				row,
-				Array.from({ length: o.shadowRays }, (_, k) => k),
-			);
+			let row = shared?.get(light)?.get(patch);
+			if (!row) {
+				row = emptyShadow(o.shadowRays, light);
+				castPatchShadows(scene, patch, light, row, all, o, work.shadow);
+			}
 			list.push(row);
 		}
 		list.forEach((row, i) => {
@@ -298,31 +317,6 @@ function shareStarts(lists: ShadowRow[][]) {
 			for (let j = 0; j < a.length; j++) if (a[j] !== b[j]) return;
 			list[i] = { ...row, start };
 		});
-}
-
-function castPatchShadows(
-	pass: Pass,
-	i: number,
-	light: DiffuseLight,
-	row: ShadowRow,
-	samples: readonly number[],
-) {
-	const { scene, set, options } = pass;
-	const patch = set.patches[i]!;
-	const occurrence = scene.occurrences.get(patch.path)!;
-	const sample = stream(options.seed, `${patch.key}#shadow`);
-	for (const k of samples) {
-		const point = samplePatch(patch, sample(k, 0), sample(k, 1), sample(k, 2));
-		if (patch.covered && !coveredAt(occurrence, patch, point.face, point.position)) {
-			rejectShadow(row, k);
-			continue;
-		}
-		const origin = vec3((j) => point.position[j]! + point.normal[j]! * options.offset);
-		castShadow(scene, light, origin, point.normal, row, k, pass.work.shadow, undefined, [
-			sample(k, 3),
-			sample(k, 4),
-		]);
-	}
 }
 
 /** Receiver gather rows and their per-light shadow rows. */
