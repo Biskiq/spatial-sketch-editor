@@ -31,8 +31,11 @@ export function materialRefusal(
 	return null;
 }
 
-/** The share a plain dielectric lobe reflects, over the grid its own tables use. */
-function* bakeAlbedo(roughness: number, eta: number): Generator<undefined, number[], undefined> {
+/** The share a lobe reflects under this Fresnel term, over the grid its own tables use. */
+export function* bakeAlbedo(
+	roughness: number,
+	eta: Parameters<typeof ggxLobeAlbedo>[2],
+): Generator<undefined, number[], undefined> {
 	const out: number[] = [];
 	for (let i = 0; i < ALBEDO.heights; i++) {
 		yield;

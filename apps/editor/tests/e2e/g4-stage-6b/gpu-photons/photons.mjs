@@ -1,0 +1,118 @@
+/**
+ * G4 Stage 6b WS9 · light paths traced on the GPU against the CPU that defines them.
+ *
+ *   node apps/editor/tests/e2e/g4-stage-6b/gpu-photons/photons.mjs
+ *
+ * Both trace the same planned roots with the same random numbers, so what is left between them is
+ * single precision: a path that passes an edge on its other side, or a draw that falls the other
+ * way. Where two surfaces lie in one plane, as a wall's top and the lid on it, rounding decides on
+ * the CPU too which of them is met, so a World that has such places may differ in more paths; their
+ * light must still agree within what the differences themselves scatter. Needs WebGPU. `KEEP=<folder>` keeps the planned solves and reuses them.
+ */
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const editor = resolve(here, '../../../..');
+const repo = resolve(editor, '../..');
+const run = promisify(execFile);
+const req = createRequire(join(editor, 'package.json'));
+
+/** Roots that take another path: in a World without surfaces in one plane, and in one with them. */
+const APART = { samples: 0.001, gallery: 0.03 };
+const LIMITS = {
+	/** Roots the GPU gives back. */
+	returned: 0.01,
+	/** Light that is neither landed, lost nor accounted for. */
+	balance: 1e-5,
+	/** Light on the receivers, beyond three standard errors of the paired difference. */
+	light: 0.001,
+};
+
+const keep = process.env.KEEP;
+const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
+mkdirSync(folder, { recursive: true });
+const names = (process.env.WORLDS ?? 'samples,gallery').split(',');
+let failed = false;
+try {
+	const started = performance.now();
+	await Promise.all(
+		names
+			.filter((name) => !existsSync(join(folder, `${name}.bin`)))
+			.map((name) =>
+				run(
+					process.execPath,
+					[join(repo, 'node_modules/vite-node/vite-node.mjs'), '--config', 'vitest.config.ts', join(here, 'problem.ts'), folder, name],
+					{ cwd: editor, maxBuffer: 2 ** 26 },
+				).catch(({ stderr }) => {
+					const at = Math.max(0, stderr.search(/^\w*Error/m));
+					throw new Error(`${name}: ${stderr.slice(at, at + 2500)}`);
+				}),
+			),
+	);
+	const problemMs = Math.round(performance.now() - started);
+	const { createServer } = await import(req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
+	const { chromium } = req('playwright');
+	const server = await createServer({
+		root: editor,
+		configFile: join(here, '../vite.config.ts'),
+		server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+		logLevel: 'error',
+	});
+	await server.listen();
+	const browser = await chromium.launch({
+		args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
+	});
+	try {
+		const page = await browser.newPage();
+		page.on('pageerror', (error) => console.error(String(error).slice(0, 1500)));
+		page.on('console', (message) => {
+			if (message.type() !== 'debug') console.error(message.text().slice(0, 3000));
+		});
+		await page.route('**/photons/*.{json,bin}', (route) =>
+			route.fulfill({ path: join(folder, route.request().url().split('/').pop()) }),
+		);
+		await page.goto(`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`);
+		await page.waitForFunction(() => window.compare, null, { timeout: 120_000 });
+		for (const name of names) {
+			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [
+				name,
+				Number(process.env.BLOCKS ?? 16),
+			]);
+			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
+			if (!result.bySource) {
+				failed = true;
+				console.log(`FAIL  ${name}: ${result.refused}`);
+				continue;
+			}
+			for (const [id, { kind, roots, returned, reasons, balance, light }] of Object.entries(result.bySource)) {
+				const apart = Object.values(reasons).reduce((a, b) => a + b, 0) / roots;
+				const shift = light.cpu ? light.apart / light.cpu : light.gpu ? 1 : 0;
+				const pass =
+					roots > 0 &&
+					apart <= APART[name] &&
+					returned / roots <= LIMITS.returned &&
+					Math.abs(balance) <= LIMITS.balance &&
+					Math.abs(light.gpu - light.cpu) <= LIMITS.light * light.cpu + 3 * Math.sqrt(light.squares);
+				failed ||= !pass;
+				console.log(
+					`${pass ? 'pass' : 'FAIL'}  ${name} ${kind} ${id.slice(-24)}  roots ${roots}  apart ${(100 * apart).toFixed(3)} % ${JSON.stringify(reasons)}  returned ${returned}  balance ${balance.toExponential(1)}  light ${light.cpu.toPrecision(4)} → ${light.gpu.toPrecision(4)}, moved ${(100 * shift).toFixed(3)} %`,
+				);
+			}
+			const { gpuMs, cpuMs, status } = result;
+			console.log(JSON.stringify({ name, gpuMs: Math.round(gpuMs), cpuMs: Math.round(cpuMs), ...status }));
+		}
+	} finally {
+		await browser.close();
+		await server.close();
+	}
+	console.log(JSON.stringify({ problemMs, all: Math.round(performance.now() - started) }));
+} finally {
+	if (!keep) rmSync(folder, { recursive: true, force: true });
+}
+process.exitCode = failed ? 1 : 0;

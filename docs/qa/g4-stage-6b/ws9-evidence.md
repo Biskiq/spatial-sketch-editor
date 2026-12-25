@@ -123,9 +123,52 @@ rule that was built has not been measured in the gallery. Cold times stayed with
 Repair must treat that as a change of aims (WS10 D2). An object outside the World's bounds moves the launch disc of sun
 and sky, and with it their general paths.
 
+## C1 · Light paths on the GPU
+
+**Result.** The GPU traces whole budgeted paths, from the lamp to where they end, with the CPU's own random numbers. A path
+costs about 5 µs instead of 40, most of it for placing its light on the receivers, which the CPU still does. Built, and off
+until C3, since only budgeted paths can be traced this way.
+
+- `gpu-photons/` holds the launch, the walk and the batches. It joins a solve as one more helper, so blocks are committed in
+  the same order whoever traced them.
+- A path the kernels cannot settle, or whose light has no clear place, is traced again whole by the CPU. In the runs below
+  that was none.
+- Left to the CPU: fog, clouds, layered or wet surfaces, lamps with a measured profile, glowing meshes, a lamp inside glass.
+- Each path also writes down which of 64 cells of the World it passed, in 8 bytes, for repair (WS10 D1).
+- Every root is checked as one record: energy that is neither landed, lost nor accounted for is at most 7e-8 of the launch.
+
+`tests/e2e/g4-stage-6b/gpu-photons/photons.mjs`, 16,384 roots of each source, one by one against the CPU:
+
+| World | Source | Roots that differ | Light on the receivers |
+| --- | --- | ---: | --- |
+| Samples: mirror, brushed metal, clear, dispersive and frosted glass | Sun, bulb, spot, panel | 0–0.006 % | Within 0.02 % |
+| Gallery | Three lamps | 0.006–0.41 % | Two within 0.02 %; one 2.4 %, within its scatter |
+| Gallery | Sun, moon, sky | 0.8–1.8 % | Within 0.03 % |
+
+**Why the gallery differs more.** Every differing first hit that was looked at lies where two surfaces share one plane: a
+wall's top under a lid, or two finishes of one wall. Rounding decides on the CPU too which of them is met, so neither answer
+is the right one.
+
+Fixed on the way, also for the view: of two faces of one object in one place, the GPU took the first in its own order and not
+in the mesh's.
+
+Live and cold on the 16 GB M2, budgets on, one run each, seconds until the finished light:
+
+| World | Before | C1 |
+| --- | ---: | ---: |
+| Gallery | 64.7 | 54.4 |
+| Hall, one cell size | 74.4 | 61.3 |
+
+JavaScript memory at the end of the solve, all threads: gallery 1.9 GB used, Hall 1.0 GB. The longest submission took 30 ms.
+
+**What is left of the gallery's 54 s.** The light that rough surfaces gather takes 29 s of work on three threads, planning
+traces its pilots on one thread for 9 s, and smoothing takes about 9 s. C2 takes these.
+
 ## Candidates for consolidation before WS7
 
 - `gpu-view/device.ts` serves the sky as well as the view and belongs in a shared place.
 - `buildV1ReceiverGeometry`, the build without pauses, serves only tests and repeats 250 lines of the other.
 - The preparation pool and the preview now serve only machines without a usable GPU.
 - The sky solver's 30–40 MB on the GPU, held for a second or less, are outside the I2 ledger.
+- The view and the photons each keep the World's geometry on the GPU, 0.3 MB for the gallery.
+- `ws6-caustic-continuation.ts` (3,700 lines) and `launch-guide.ts` (2,800) each hold several responsibilities.

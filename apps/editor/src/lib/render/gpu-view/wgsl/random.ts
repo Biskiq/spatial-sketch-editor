@@ -1,12 +1,17 @@
-/** WS8 · the even random numbers of \`transport/pixel-sampler.ts\`, bit for bit. */
-export const RANDOM_WGSL = /* wgsl */ `
-struct Draws { seed: u32, index: u32, dimension: u32, shuffled: u32 }
-
+/** WS8 · the mixing step of `transport/random.ts`, and a word as a number below one. */
+export const HASH_WGSL = /* wgsl */ `
 fn hashed(v: u32) -> u32 {
 	var x = (v ^ (v >> 16u)) * 0x7feb352du;
 	x = (x ^ (x >> 15u)) * 0x846ca68bu;
 	return x ^ (x >> 16u);
 }
+fn unit(v: u32) -> f32 { return min(f32(v) * 2.3283064365386963e-10, 0.99999994); }
+`;
+
+/** WS8 · the even random numbers of \`transport/pixel-sampler.ts\`, bit for bit. */
+export const RANDOM_WGSL = /* wgsl */ `${HASH_WGSL}
+struct Draws { seed: u32, index: u32, dimension: u32, shuffled: u32 }
+
 fn scrambled(v: u32, seed: u32) -> u32 {
 	var x = reverseBits(v) + seed;
 	x ^= x * 0x6c50b47cu;
@@ -21,7 +26,6 @@ fn sobol(index: u32, dimension: u32) -> u32 {
 	return sobolWord(at + (index & 255u)) ^ sobolWord(at + 256u + ((index >> 8u) & 255u))
 		^ sobolWord(at + 512u + ((index >> 16u) & 255u)) ^ sobolWord(at + 768u + (index >> 24u));
 }
-fn unit(v: u32) -> f32 { return min(f32(v) * 2.3283064365386963e-10, 0.99999994); }
 fn draw(r: ptr<function, Draws>) -> f32 {
 	let within = (*r).dimension & 3u;
 	if (within == 0u) {

@@ -2558,6 +2558,7 @@ async function runProductionSession(
 				}));
 			forwardBlocks ??= openBlocks(contexts.flatMap((context) => whole(context.source.sourceId)));
 			forwardTracer = tracer;
+			help?.trace(tracer, [...transports.values()]);
 			const shadingByMaterialId = new Map<string, SurfaceShading>();
 			for (const occurrence of scene.occurrences.values())
 				for (const material of occurrence.materials) {

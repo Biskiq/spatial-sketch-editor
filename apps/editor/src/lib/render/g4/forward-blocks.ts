@@ -20,11 +20,12 @@ import {
 	type ForwardTransportContext,
 	type ProducerBindingCheck,
 } from './forward-transport';
-import type { BoundIncidentDeposit } from './incident-history';
 import type { RawMeasureStore } from './measure-store';
 import type { OrderedRootRange, PreparedOrderedBlock, PrepareOrderedResult } from './measure-types';
 import { hashString128 } from './measure-stage';
 import type { KeptDeposit } from './production-u-store';
+import { recordedRootsSteps, type TakenRoot } from './photon-block';
+import type { PhotonRecords } from './photon-records';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
 import { SPECTRAL_BUNDLE_LANES } from './wavelength-lanes';
 import { ws6RootScore } from './ws6-pilots';
@@ -68,7 +69,7 @@ export type ForwardBlock = {
 	};
 };
 
-function packDeposits(deposits: readonly BoundIncidentDeposit[]): KeptDeposits {
+function packDeposits(deposits: readonly KeptDeposit[]): KeptDeposits {
 	const names = new Map<string, number>();
 	const place = new Uint32Array(deposits.length);
 	const light = new Float64Array(deposits.length * LIGHT);
@@ -145,6 +146,12 @@ function blockBytes(block: ForwardBlock): number {
 	return bytes + ('place' in deposits ? text(deposits.names) : deposits.length * 600);
 }
 
+const takenRoot = (root: ForwardRootTraceResult): TakenRoot => ({
+	tally: root,
+	deposits: root.closedRoot?.deposits ?? [],
+	score: ws6RootScore(root),
+});
+
 /** Traces blocks of the plans that `transportOf` knows, for one store. */
 export function createForwardBlockTracer(input: {
 	readonly store: RawMeasureStore;
@@ -179,6 +186,35 @@ export function createForwardBlockTracer(input: {
 		return id;
 	};
 
+	const blockOf = (
+		range: OrderedRootRange,
+		prepared: ForwardBlock['prepared'],
+		roots: readonly TakenRoot[],
+		note: string,
+	): ForwardBlock => {
+		const paths: string[] = [];
+		const met = roots.flatMap(({ tally, score }) => {
+			const path = tally.firstCasterOccurrencePath;
+			if (path === undefined) return [];
+			let index = paths.indexOf(path);
+			if (index < 0) index = paths.push(path) - 1;
+			return [[index, score] as const];
+		});
+		return {
+			planId: planIdOf(range.sourceId),
+			range,
+			prepared,
+			...aggregateRoots(roots.map(({ tally }) => tally)),
+			note,
+			deposits: packDeposits(roots.flatMap(({ deposits }) => deposits)),
+			casters: {
+				paths,
+				path: Uint16Array.from(met, ([index]) => index),
+				score: Float64Array.from(met, ([, score]) => score),
+			},
+		};
+	};
+
 	return {
 		transportOf: input.transportOf,
 		bindingOf,
@@ -207,27 +243,40 @@ export function createForwardBlockTracer(input: {
 				if (i < count)
 					roots.push(traceForwardRoot(transport, replicateId, firstOrdinal + i, binding));
 			}
-			const paths: string[] = [];
-			const met = roots.flatMap((root) => {
-				const path = root.firstCasterOccurrencePath;
-				if (path === undefined) return [];
-				let index = paths.indexOf(path);
-				if (index < 0) index = paths.push(path) - 1;
-				return [[index, ws6RootScore(root)] as const];
-			});
-			return {
-				planId: planIdOf(sourceId),
+			return blockOf(
 				range,
-				prepared: refusal ?? (opened as Extract<typeof opened, { ok: true }>).value.finish(),
-				...aggregateRoots(roots),
-				note: unresolvedNote(roots),
-				deposits: packDeposits(roots.flatMap((root) => root.closedRoot?.deposits ?? [])),
-				casters: {
-					paths,
-					path: Uint16Array.from(met, ([index]) => index),
-					score: Float64Array.from(met, ([, score]) => score),
-				},
-			};
+				refusal ?? (opened as Extract<typeof opened, { ok: true }>).value.finish(),
+				roots.map(takenRoot),
+				unresolvedNote(roots),
+			);
+		},
+		/** The same block from what another tracer wrote down of its roots. */
+		*recordedSteps(
+			range: OrderedRootRange,
+			records: PhotonRecords,
+		): Generator<void, ForwardBlock, void> {
+			const ctx = input.transportOf(range.sourceId);
+			const binding = bindingOf(range);
+			if (!binding.ok) throw new Error(`Producer binding refused: ${binding.reason}`);
+			yield* primeForwardPlanSteps(binding);
+			const opened = input.store.prepareOrderedBlock?.(range);
+			if (!opened) throw new Error('ordered-prefix-required');
+			if (!opened.ok) return blockOf(range, opened, [], '');
+			const preparation = opened.value;
+			const { roots, refusal } = yield* recordedRootsSteps({
+				ctx,
+				binding,
+				preparation,
+				range,
+				records,
+			});
+			const retraced = roots.filter((root): root is ForwardRootTraceResult => 'rawHistory' in root);
+			return blockOf(
+				range,
+				refusal ?? preparation.finish(),
+				roots.map((root) => ('rawHistory' in root ? takenRoot(root) : root)),
+				unresolvedNote(retraced),
+			);
 		},
 	};
 }

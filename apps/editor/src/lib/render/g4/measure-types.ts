@@ -13,6 +13,7 @@ import {
 	type ValidationResult,
 } from './contract';
 import type { AcceptedDomain, ResolvedSupport, SurfaceAddress } from './domain';
+import type { BoundIncidentDeposit } from './incident-history';
 import { upperTriangleLength, type MeanCovarianceResult } from './moments';
 import type {
 	OwnershipLedger,
@@ -125,9 +126,25 @@ export type PreparedOrderedBlock = OrderedRootRange & {
 	readonly domains: PreparedLight;
 };
 
+/** A root that was traced without a history; whoever traced it vouches for it. */
+export type RecordedRoot = {
+	/** What names its result: the same words mean the same root. */
+	readonly words: ArrayLike<number>;
+	readonly miss: boolean;
+	/** The light it may lack, or `null` when it is whole. */
+	readonly omittedMassBound: number | null;
+	readonly deposits: readonly MeasuredDeposit[];
+};
+export type MeasuredDeposit = Pick<
+	BoundIncidentDeposit,
+	'eventId' | 'leafId' | 'domainKey' | 'payload'
+>;
+
 export type OrderedBlockPreparation = {
 	/** Admit the next roots of the block, in order. */
 	add(rawRoots: readonly unknown[]): PrepareOrderedResult<null>;
+	/** Take the next root of the block as it was recorded. */
+	record(root: RecordedRoot): PrepareOrderedResult<null>;
 	/** The block once every root is in. */
 	finish(): PrepareOrderedResult<PreparedOrderedBlock>;
 };

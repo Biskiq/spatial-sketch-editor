@@ -43,6 +43,8 @@ import {
 	type CausticResidentOutcome,
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
+import { createGpuPhotonTracer } from '../gpu-photons/photon-tracer';
+import { openDevice } from '../gpu-view/device';
 import { createGpuView } from '../gpu-view/tile-gpu';
 import { createTraceHost } from '../transport/host';
 import {
@@ -191,8 +193,26 @@ export function createSceneHost(
 		}
 		observers.onCausticGeneration?.(event);
 	});
+	/** One device for all that runs on the GPU here; opened anew after it was lost. */
+	let opened: ReturnType<typeof openDevice> | null = null;
+	const device = () => {
+		opened ??= openDevice().then((made) => {
+			void made?.lost.then(() => {
+				opened = null;
+			});
+			return made;
+		});
+		return opened;
+	};
+	const gpuPhotons = hostOptions.spawnTileWorker
+		? createGpuPhotonTracer({ capacity, device })
+		: null;
 	const tileHelpers = hostOptions.spawnTileWorker
-		? createTileHelpers({ spawn: hostOptions.spawnTileWorker, capacity })
+		? createTileHelpers({
+				spawn: hostOptions.spawnTileWorker,
+				capacity,
+				...(gpuPhotons ? { photons: gpuPhotons } : {}),
+			})
 		: null;
 	const diffuse = createDiffuseHost(
 		scene,
@@ -203,8 +223,9 @@ export function createSceneHost(
 		relightable: relightStore,
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
 	};
-	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity }) : null;
+	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity, device }) : null;
 	void gpuView?.warm();
+	gpuPhotons?.warm();
 	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources), {
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
 		...(tileHelpers ? { helpers: tileHelpers } : {}),

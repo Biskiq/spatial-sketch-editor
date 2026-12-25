@@ -24,6 +24,7 @@ import {
 	checkIntervalConflict,
 	createOrderedDigestChain,
 	prepareAndValidateBatch,
+	momentsOfDeposits,
 	projectRootToPreparedItem,
 	stageReplicateTransition,
 	summarizeOrderedPreparedBlock,
@@ -454,6 +455,13 @@ function prepareOrderedBlockOnRuntime(
 	const omitted: number[] = [];
 	let missCount = 0;
 	let next = 0;
+	const take = (root: Omit<PreparedOrderedRoot, 'ordinal' | 'digest'>) => {
+		next += 1;
+		if (root.miss) missCount += 1;
+		if (root.provisional) omitted.push(root.omittedMassBound);
+		for (const [leafId, sum] of root.moments.leafSums) leaves.add(leafId, sum);
+		for (const [key, sum] of root.moments.domainSums) domains.add(key, sum);
+	};
 	return {
 		ok: true,
 		value: {
@@ -475,13 +483,29 @@ function prepareOrderedBlockOnRuntime(
 							reason: 'block-out-of-order',
 							message: `Expected ordinal ${firstOrdinal + next}, got ${root.ordinal}.`,
 						};
-					next += 1;
 					chain.text(root.digest);
-					if (root.miss) missCount += 1;
-					if (root.provisional) omitted.push(root.omittedMassBound);
-					for (const [leafId, sum] of root.moments.leafSums) leaves.add(leafId, sum);
-					for (const [key, sum] of root.moments.domainSums) domains.add(key, sum);
+					take(root);
 				}
+				return { ok: true, value: null };
+			},
+			record({ words, miss, omittedMassBound, deposits }) {
+				const moments = momentsOfDeposits(
+					{ deposits, ordinal: firstOrdinal + next },
+					planSpec,
+					rt.layout,
+					rt.domainSnapshot.units.source,
+					rt.config,
+				);
+				if (!moments.ok)
+					return moments.failure as Extract<RangeCommitResult, { readonly ok: false }>;
+				chain.beginList(words.length);
+				for (let i = 0; i < words.length; i++) chain.number(words[i]!);
+				take({
+					miss,
+					provisional: omittedMassBound !== null,
+					omittedMassBound: omittedMassBound ?? 0,
+					moments: moments.value,
+				});
 				return { ok: true, value: null };
 			},
 			finish: () =>

@@ -13,7 +13,8 @@ import type { ForwardBlock } from '../g4/forward-blocks';
 import type { GatherBlock } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
 import { KEPT_OPERATORS } from '../g4/shared-lanes';
-import type { SolveHelp } from '../g4/solve-help';
+import type { OrderedRootRange } from '../g4/measure-types';
+import type { PhotonHelp, SolveHelp } from '../g4/solve-help';
 import { traceShareParts } from '../g4/trace-share';
 import type {
 	AllocateCausticProductionPlanResult,
@@ -103,6 +104,8 @@ export type TileHelpers = ReturnType<typeof createTileHelpers>;
 export function createTileHelpers(options: {
 	readonly spawn: () => TileWorkerLike;
 	readonly capacity?: OpticalCapacity;
+	/** Traces paths as well, ahead of the workers. */
+	readonly photons?: PhotonHelp;
 	readonly count?: number;
 }) {
 	const { spawn, capacity } = options;
@@ -393,6 +396,7 @@ export function createTileHelpers(options: {
 		beginSolve(scene, trace, onRoom) {
 			const world = { scene, closure: null, caustic: null, solved: null };
 			const task = start('solve', count, world, (id) => ({ kind: 'solve', id, trace }), onRoom);
+			let photons: ReturnType<PhotonHelp['begin']> | null = null;
 			for (const helper of task.held()) helper.operators = [];
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
@@ -413,14 +417,19 @@ export function createTileHelpers(options: {
 						gather: (request) =>
 							ask<GatherBlock>(helper, (id) => ({ kind: 'gather-block', id, request })),
 					})),
-				tracers: () =>
-					task.ready('trace').map((helper) => ({
+				trace(tracer, contexts) {
+					photons ??= options.photons?.begin({ scene, tracer, contexts, onRoom }) ?? null;
+				},
+				tracers: () => [
+					...(photons?.helpers() ?? []),
+					...task.ready('trace').map((helper) => ({
 						get room() {
 							return room(helper);
 						},
-						trace: (range) =>
+						trace: (range: OrderedRootRange) =>
 							ask<ForwardBlock>(helper, (id) => ({ kind: 'photon-block', id, range })),
 					})),
+				],
 				smoothers: () =>
 					task.ready('lanes').map((helper) => ({
 						get room() {
@@ -441,7 +450,10 @@ export function createTileHelpers(options: {
 							}));
 						},
 					})),
-				end: task.end,
+				end() {
+					photons?.end();
+					task.end();
+				},
 			};
 		},
 		/** Cast the display rays of an update of D1. */
