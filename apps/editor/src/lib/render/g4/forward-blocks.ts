@@ -68,6 +68,8 @@ export type ForwardBlock = {
 	readonly casters: {
 		readonly paths: readonly string[];
 		readonly path: Uint16Array;
+		/** Its place in the block. */
+		readonly root: Uint16Array;
 		readonly score: Float64Array;
 	};
 };
@@ -169,7 +171,7 @@ export function depositsOf({ deposits, range }: ForwardBlock): readonly KeptDepo
 
 /** The arrays of a block, to move rather than copy. */
 export function blockBuffers({ prepared, deposits, casters, roots }: ForwardBlock): ArrayBuffer[] {
-	const arrays: ArrayBufferView[] = [casters.path, casters.score];
+	const arrays: ArrayBufferView[] = [casters.path, casters.root, casters.score];
 	if (prepared.ok)
 		for (const { place, sums, ends } of [prepared.value.leaves, prepared.value.domains])
 			arrays.push(place, sums, ends);
@@ -244,12 +246,12 @@ export function createForwardBlockTracer(input: {
 		),
 	): ForwardBlock => {
 		const paths: string[] = [];
-		const met = roots.flatMap(({ tally, score }) => {
+		const met = roots.flatMap(({ tally, score }, root) => {
 			const path = tally.firstCasterOccurrencePath;
 			if (path === undefined) return [];
 			let index = paths.indexOf(path);
 			if (index < 0) index = paths.push(path) - 1;
-			return [[index, score] as const];
+			return [[index, root, score] as const];
 		});
 		return {
 			planId: planIdOf(range.sourceId),
@@ -261,7 +263,8 @@ export function createForwardBlockTracer(input: {
 			casters: {
 				paths,
 				path: Uint16Array.from(met, ([index]) => index),
-				score: Float64Array.from(met, ([, score]) => score),
+				root: Uint16Array.from(met, ([, root]) => root),
+				score: Float64Array.from(met, ([, , score]) => score),
 			},
 		};
 	};

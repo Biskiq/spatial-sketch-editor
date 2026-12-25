@@ -250,6 +250,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 					'g4-receiver-geometry-cache',
 					modeledBytes,
 					'reproducible-cache',
+					options.buildCostMs ?? 100,
 				);
 				// Never retain an uncharged cache entry when the shared pool is full.
 				if (!lease) {

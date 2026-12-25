@@ -428,6 +428,7 @@ export function createTileHelpers(options: {
 			for (const helper of task.held()) helper.operators = [];
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
+				refused: () => options.photons?.refused?.() ?? null,
 				gather(setup) {
 					gathering ??= options.photons?.gather({ scene, setup, onRoom }) ?? null;
 					void task.prepared.then(() => {

@@ -346,6 +346,24 @@ same accuracy report in two runs. Twelve and sixteen galleries are refused with 
   from the analytic value. Two tests of one draw now use more paths under the same bounds.
 - A cost of an edit that does not depend on the size of the World is **not reached**: a move takes 18 s at one gallery, 36 s at four and 78 s at eight.
 
+## D5 · What a light misses
+
+A caster is dark for a light when at least 300 production paths aimed at it and none carried light (`darkBelow`: 3 over their number). Gallery: 12 of 70 pairs dark, 57 seen by too few
+paths. Hall: 30 dark and 66 of 96. The accuracy groups of the gallery are the same as before. **Not reached:** 42 of 63 peaks miss their goals, and both Worlds end as `missing-sampled-strata`.
+
+- `terminal-checks.test.ts`: a caster that light reaches only through a pane is not dark, nor is one at which too few paths aimed.
+- `adaptive-mesh.test.ts`: production's casters outrank the pilot's.
+- `stale-shadows.test.ts`: skipping whole rows of shadow rays gives the answer of testing each ray.
+
+## E1 and E2 · Retention and budgets
+
+Live gallery, all caches evicted before each edit: move 28.4 s instead of 17.8, undo 28.2 (16.7), lamp 23.9 (4.8), sky 24.1 (6.0). Finished pictures of move and undo are byte-identical; those of lamp and
+sky differ in 5 % of pixels by at most 2 of 255, with a mean shift under 1e-5.
+
+- `ws5-shared-capacity.test.ts`: a cache displaces those that save less for their bytes, none in use, and none at all when that would not be enough.
+- `forward-blocks.test.ts`: without a GPU the light is the same, and the report says why it was not used.
+- **Not done:** the number of helpers does not follow the machine, for want of a stronger one to measure. There is no signal of CPU or heap pressure.
+
 ## Candidates for consolidation before WS7
 
 - `gpu-view/device.ts` serves the sky as well as the view and belongs in a shared place.

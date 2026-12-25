@@ -80,7 +80,7 @@ export function createDesignStore(capacity: OpticalCapacity): DesignStore {
 		keep(design) {
 			forget(({ key }, place) => key === design.key || place >= DESIGNS - 1);
 			const bytes = { gpu: 0, cpu: designBytes(design) };
-			const lease = capacity.reserve(OWNER, bytes, 'reproducible-cache');
+			const lease = capacity.reserve(OWNER, bytes, 'reproducible-cache', DESIGN_COST_MS);
 			if (!lease) return;
 			const id = `design:${design.key}`;
 			capacity.registerCache({

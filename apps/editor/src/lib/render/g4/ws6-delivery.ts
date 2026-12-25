@@ -285,19 +285,25 @@ export function ws6PublishedReplyFlags(
 			label.includes('restriction'),
 	);
 	const allocationSources = report.allocation?.sources ?? [];
+	// Production answers the same question about casters as the pilots, with far more paths.
+	const casters = report.terminal?.casters ?? [];
+	const missingCasters = casters.length
+		? casters.some((caster) => caster.sparse)
+		: labels.has('ws6-sparse-pilot-view') ||
+			allocationSources.some(
+				(source) =>
+					source.sparse ||
+					source.unresolvedFlags.some(
+						(flag) =>
+							flag === 'sparse-caster-support' || flag === 'wholly-unobserved-active-support',
+					),
+			);
 	const missingSampledStrata =
-		labels.has('ws6-sparse-pilot-view') ||
-		(report.terminal?.casters ?? []).some((caster) => caster.sparse) ||
-		allocationSources.some(
-			(source) =>
-				source.sparse ||
-				source.unresolvedFlags.some(
-					(flag) =>
-						flag === 'sparse-caster-support' ||
-						flag === 'wholly-unobserved-active-support' ||
-						flag.startsWith('sparse-objective:') ||
-						flag.startsWith('zero-denominator:'),
-				),
+		missingCasters ||
+		allocationSources.some((source) =>
+			source.unresolvedFlags.some(
+				(flag) => flag.startsWith('sparse-objective:') || flag.startsWith('zero-denominator:'),
+			),
 		);
 	const terminal = report.terminal;
 	const terminalLinearSeChecks: Ws6TerminalLinearSeCheck[] = [];

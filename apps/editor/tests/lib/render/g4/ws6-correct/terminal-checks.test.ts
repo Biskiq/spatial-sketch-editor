@@ -135,6 +135,22 @@ describe('WS6 terminal checks', () => {
 		expect(tally.screen('a', ['lens'])[0]!.reasons).toEqual(['replicate-0:root-exceeds-1-percent']);
 	});
 
+	it('tells a caster out of sight from one that was missed', () => {
+		const tally = new Ws6CasterScreenTally(1);
+		tally.add('seen', 0, 1);
+		const aimed = new Map([['hidden', 8192], ['untried', 299], ['seen', 8192]]);
+		const [hidden, untried, seen, unaimed] = tally.screen('a', ['hidden', 'untried', 'seen', 'unaimed'], aimed);
+		expect(hidden).toEqual({ sourceId: 'a', casterId: 'hidden', sparse: false, reasons: [], darkBelow: 3 / 8192 });
+		// Daylight reaches a glass only through a pane, which then comes first.
+		tally.add('pane', 0, 1, 'hidden');
+		expect(tally.screen('a', ['hidden'], aimed)[0]).toMatchObject({ sparse: true, reasons: ['replicate-0:fewer-than-32-positive-roots', 'replicate-0:root-exceeds-1-percent'] });
+		// Too few tries say nothing, and one path with light says that there is some.
+		for (const caster of [untried!, seen!, unaimed!]) {
+			expect(caster.sparse).toBe(true);
+			expect(caster.darkBelow).toBeUndefined();
+		}
+	});
+
 	it('seals targets as text that reads back exactly and pauses with their size', () => {
 		const irrational = (i: number) => Math.sqrt(i + 2) * 1e-7;
 		const many: Ws6TerminalTargets = {

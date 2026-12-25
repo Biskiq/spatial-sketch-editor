@@ -131,6 +131,7 @@ describe('blocks of recorded paths', () => {
 			expect(Math.abs(b.sums[i]! - sum)).toBeLessThanOrEqual(1e-6 * Math.max(1, Math.abs(sum)));
 		expect(made.casters.paths).toEqual(own.casters.paths);
 		expect([...made.casters.path]).toEqual([...own.casters.path]);
+		expect([...made.casters.root]).toEqual([...own.casters.root]);
 		expect(made.stats.deposits).toBe(own.stats.deposits);
 		const launched = own.stats.exclusiveBreakdown.launchPower;
 		expect(made.stats.exclusiveBreakdown.launchPower / launched).toBeCloseTo(1, 6);

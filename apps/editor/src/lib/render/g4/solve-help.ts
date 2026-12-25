@@ -20,6 +20,8 @@ export type SolveHelp = {
 		trace: ForwardTracerSetup | null,
 		onRoom: () => void,
 	): {
+		/** Why the GPU left its last task to the workers. */
+		refused(): string | null;
 		gather(setup: GatherSetup): void;
 		/** What the session traces with, once it stands: helpers may trace from it. */
 		trace(tracer: ForwardBlockTracer, contexts: readonly ForwardTransportContext[]): void;
@@ -58,4 +60,6 @@ export type PhotonHelp = {
 		readonly setup: GatherSetup;
 		readonly onRoom: () => void;
 	}): { helpers(): readonly GatherHelper[]; end(): void };
+	/** Why it left its last task to the workers. */
+	refused?(): string | null;
 };

@@ -26,7 +26,7 @@ const blockOf = (range: (typeof ranges)[number], by: string) =>
 		range,
 		by,
 		deposits: [],
-		casters: { paths: [], path: new Uint16Array(), score: new Float64Array() },
+		casters: { paths: [], path: new Uint16Array(), root: new Uint16Array(), score: new Float64Array() },
 		prepared: { ok: false },
 	}) as unknown as Tagged;
 const later = <T>(value: T, ms: number) => new Promise<T>((done) => setTimeout(() => done(value), ms));

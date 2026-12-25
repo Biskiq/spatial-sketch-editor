@@ -14,6 +14,7 @@ export function createGpuTransport(options: {
 	return {
 		begin: photons.begin,
 		gather: gathering.gather,
+		refused: () => photons.status().refused ?? gathering.status().refused,
 		/** Compiles the kernels ahead of the first solve. */
 		warm() {
 			photons.warm();

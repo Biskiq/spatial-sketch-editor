@@ -61,7 +61,7 @@ export function createKeptLanes(capacity?: OpticalCapacity): KeptLanes {
 			for (const { digests, starts, values } of lanes.values())
 				cpu += digests.byteLength + starts.byteLength + values.byteLength;
 			const bytes = { gpu: 0, cpu };
-			const lease = capacity?.reserve(OWNER, bytes, 'reproducible-cache') ?? null;
+			const lease = capacity?.reserve(OWNER, bytes, 'reproducible-cache', costMs) ?? null;
 			if (capacity && !lease) return;
 			const solve = { id: `${OWNER}:${++serial}`, group, lanes, lease };
 			solves = [solve, ...solves];

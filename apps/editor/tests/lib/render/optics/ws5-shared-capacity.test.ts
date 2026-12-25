@@ -451,6 +451,41 @@ describe('WS5 · tier detection, degradation ladder & withholding triggers', () 
 		expect(capacity.limits()).toEqual({ gpu: 100, cpu: 100, unified: 150 });
 	});
 
+	it('lets a cache take the place of those that save less time for their bytes, or of none', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 100 });
+		const gone: string[] = [];
+		const keep = (id: string, cpu: number, savesMs: number, pinned = false) => {
+			const lease = capacity.reserve(id, { gpu: 0, cpu }, 'reproducible-cache', savesMs);
+			if (lease)
+				capacity.registerCache({
+					id,
+					owner: id,
+					bytes: { gpu: 0, cpu },
+					recomputeCostMs: savesMs,
+					isPinned: () => pinned,
+					evict: () => {
+						gone.push(id);
+						lease.release();
+					},
+				});
+			return lease !== null;
+		};
+		expect(keep('cheap', 40, 40)).toBe(true);
+		expect(keep('dear', 40, 4000)).toBe(true);
+		// Worth more than one of them, but its place alone is not enough: nothing goes for nothing.
+		expect(keep('large', 80, 800)).toBe(false);
+		expect(gone).toEqual([]);
+		expect(keep('worthless', 40, 20)).toBe(false);
+		expect(keep('better', 40, 400, true)).toBe(true);
+		expect(gone).toEqual(['cheap']);
+		// One in use stays, whatever it saves.
+		expect(keep('best', 60, 60_000)).toBe(true);
+		expect(gone).toEqual(['cheap', 'dear']);
+		expect(keep('most', 60, 6_000_000)).toBe(true);
+		expect(gone).toEqual(['cheap', 'dear', 'best']);
+		expect(capacity.stats().used.cpu).toBe(100);
+	});
+
 	it('lets caches go down to a target, the cheapest to rebuild first and none in use', () => {
 		const capacity = createOpticalCapacity({ gpu: 0, cpu: 1000 }, { now: () => 0 });
 		const gone: string[] = [];

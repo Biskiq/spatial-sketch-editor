@@ -87,7 +87,7 @@ export function createKeptOverlaps(capacity: OpticalCapacity): KeptOverlaps {
 		keep(overlaps) {
 			if (lease || held?.overlaps !== overlaps) return;
 			const bytes = { gpu: 0, cpu: bytesOf(overlaps) };
-			lease = capacity.reserve(OWNER, bytes, 'reproducible-cache');
+			lease = capacity.reserve(OWNER, bytes, 'reproducible-cache', COST_MS);
 			if (!lease) return release();
 			capacity.registerCache({
 				id: OWNER,

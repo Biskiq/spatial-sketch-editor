@@ -140,6 +140,7 @@ try {
 			return {
 				groups: r.terminal?.groups,
 				casters: r.terminal?.casters?.filter((caster) => caster.sparse),
+				dark: r.terminal?.casters?.filter((caster) => caster.darkBelow),
 				casterCount: r.terminal?.casters?.length,
 				sources: r.allocation?.sources?.map((source) => ({
 					...source,

@@ -318,7 +318,7 @@ describe('WS6-correct guided forward emission integration', () => {
 			cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0.02 },
 			irradiance: [10, 10, 10],
 		});
-		const scene = { occurrences: new Map() } as unknown as OpticalScene;
+		const scene = { occurrences: new Map(), epoch: () => null } as unknown as OpticalScene;
 		const baseInput = {
 			source,
 			aperture: APERTURE,

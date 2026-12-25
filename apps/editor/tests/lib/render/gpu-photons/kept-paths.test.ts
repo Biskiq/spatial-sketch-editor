@@ -62,7 +62,7 @@ function blockOf(near: readonly Box[], cells: readonly string[] = LEAVES): Forwa
 		range,
 		prepared: { ok: true, value: { leaves: light(cells, [0, 1, 2, 3]), domains: light(['all'], [0, 0, 0, 0]) } },
 		deposits: { names: [], place: new Uint32Array(0), light: new Float64Array(0) },
-		casters: { paths: [], path: new Uint16Array(0), score: new Float64Array(0) },
+		casters: { paths: [], path: new Uint16Array(0), root: new Uint16Array(0), score: new Float64Array(0) },
 		roots: { words, paths: [], labels: [], depositEnds: new Uint32Array(COUNT), sensorPower: one(), score: one() },
 	} as unknown as ForwardBlock;
 }

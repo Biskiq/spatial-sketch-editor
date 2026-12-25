@@ -433,9 +433,12 @@ export function createOpticalCapacity(
 	 * Checks every phase of `timeline` simultaneously against `gpu`, `cpu`, and
 	 * `unified` caps so disjoint GPU-heavy and CPU-heavy phases never trigger a
 	 * false unified refusal. Does NOT mutate state or call `evict()` until the
-	 * caller confirms the complete timeline fits.
+	 * caller confirms the complete timeline fits. Only caches of a priority under `below` count.
 	 */
-	function planEviction(timeline: readonly CapacityTimelinePhase[]): {
+	function planEviction(
+		timeline: readonly CapacityTimelinePhase[],
+		below = Number.POSITIVE_INFINITY,
+	): {
 		readonly ok: boolean;
 		readonly victims: readonly CacheEntry[];
 		readonly offendingPhase: CapacityTimelinePhase | null;
@@ -476,6 +479,7 @@ export function createOpticalCapacity(
 		const candidates = [...caches.values()]
 			.filter((entry) => entry.isPinned?.() !== true)
 			.map((entry) => ({ entry, priority: gdSizePriority(entry, at) }))
+			.filter(({ priority }) => priority < below)
 			.sort(
 				(a, b) =>
 					a.priority - b.priority ||
@@ -557,6 +561,16 @@ export function createOpticalCapacity(
 			if (entry.yields) executeEviction([entry]);
 		}
 		return fits(gpu, cpu, residencyClass);
+	}
+
+	/** Whether a cache fits, once those that save less time for their bytes than it does have gone. */
+	function roomForCache(bytes: CapacityBytes, savesMs: number): boolean {
+		const residencyClass = 'reproducible-cache';
+		if (fits(bytes.gpu, bytes.cpu, residencyClass)) return true;
+		const worth = inflationL + savesMs / Math.max(1, bytes.gpu + bytes.cpu);
+		const plan = planEviction([{ name: 'cache', bytes, residencyClass }], worth);
+		if (plan.ok) executeEviction(plan.victims);
+		return plan.ok;
 	}
 
 	function open(
@@ -870,15 +884,22 @@ export function createOpticalCapacity(
 	}
 
 	return {
-		/** Reserve before dispatch; `null` is pressure (nothing is charged). */
+		/**
+		 * Reserve before dispatch; `null` is pressure (nothing is charged). A cache that says how much
+		 * time it saves may take the place of caches that save less for their bytes.
+		 */
 		reserve(
 			owner: string,
 			request: CapacityBytes,
 			residencyClass: CapacityResidencyClass = 'committed-optical',
+			savesMs = 0,
 		): CapacityLease | null {
 			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
-			const room = residencyClass === 'reproducible-cache' ? fits : roomFor;
-			if (!room(request.gpu, request.cpu, residencyClass)) {
+			const room =
+				residencyClass === 'reproducible-cache'
+					? roomForCache(request, savesMs)
+					: roomFor(request.gpu, request.cpu, residencyClass);
+			if (!room) {
 				refusals += 1;
 				const refusal = makeRefusal(
 					'reserve',

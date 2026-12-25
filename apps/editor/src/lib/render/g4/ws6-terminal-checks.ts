@@ -73,9 +73,20 @@ export type Ws6ReplicateLeafSums = {
 export type Ws6CasterScreen = {
 	readonly sourceId: string;
 	readonly casterId: string;
+	/** Light reaches it, but too few paths say how much. */
 	readonly sparse: boolean;
 	readonly reasons: readonly string[];
+	/**
+	 * No path aimed at it brought any light, by itself or through another caster: with 95 % confidence
+	 * less than this share of them would. Such a caster is out of sight of the light, not missed.
+	 */
+	readonly darkBelow?: number;
 };
+
+/** One path in a hundred may decide a caster's light; so may that much of it stay unseen. */
+const DARK_SHARE = 0.01;
+/** With 95 % confidence, `n` tries without a hit mean a chance below `3 / n`. */
+const RULE_OF_THREE = 3;
 
 /**
  * Production evidence at plan radiometry. Per source it holds one variance of
@@ -378,19 +389,31 @@ export function ws6GainsBreakTargets(
 /** Streaming sparse-screen tallies of one source's casters over production roots. */
 export class Ws6CasterScreenTally {
 	private readonly byCaster = new Map<string, Ws6SparseReplicateSums[]>();
+	/** The same by what a path aimed at: a glass behind a pane never comes first. */
+	private readonly byAim = new Map<string, Ws6SparseReplicateSums[]>();
 
 	constructor(private readonly replicates: number) {}
 
-	add(casterId: string, replicate: number, rootSum: number): void {
+	add(casterId: string, replicate: number, rootSum: number, aimedAt?: string): void {
 		if (!(rootSum > 0)) return;
-		let entries = this.byCaster.get(casterId);
+		this.count(this.byCaster, casterId, replicate, rootSum);
+		if (aimedAt !== undefined) this.count(this.byAim, aimedAt, replicate, rootSum);
+	}
+
+	private count(
+		tallies: Map<string, Ws6SparseReplicateSums[]>,
+		id: string,
+		replicate: number,
+		rootSum: number,
+	): void {
+		let entries = tallies.get(id);
 		if (!entries) {
 			entries = Array.from({ length: this.replicates }, () => ({
 				positiveRoots: 0,
 				absoluteTotal: 0,
 				maxAbsolute: 0,
 			}));
-			this.byCaster.set(casterId, entries);
+			tallies.set(id, entries);
 		}
 		const entry = entries[replicate]!;
 		entry.positiveRoots += 1;
@@ -398,9 +421,17 @@ export class Ws6CasterScreenTally {
 		entry.maxAbsolute = Math.max(entry.maxAbsolute, rootSum);
 	}
 
-	screen(sourceId: string, requiredCasters: readonly string[]): Ws6CasterScreen[] {
+	/** `aimed` counts the paths aimed at each caster, where paths are budgeted. */
+	screen(
+		sourceId: string,
+		requiredCasters: readonly string[],
+		aimed: ReadonlyMap<string, number> = new Map(),
+	): Ws6CasterScreen[] {
 		return requiredCasters.map((casterId) => {
-			const entries = this.byCaster.get(casterId);
+			const entries = this.byCaster.get(casterId) ?? this.byAim.get(casterId);
+			const darkBelow = RULE_OF_THREE / (aimed.get(casterId) ?? 0);
+			if (!entries && darkBelow <= DARK_SHARE)
+				return { sourceId, casterId, sparse: false, reasons: [], darkBelow };
 			const reasons = entries
 				? entries.flatMap((entry, r) => ws6SparseReplicateVerdict(entry, r).reasons)
 				: ['unobserved-caster'];

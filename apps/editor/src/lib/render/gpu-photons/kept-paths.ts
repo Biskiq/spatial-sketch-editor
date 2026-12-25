@@ -150,7 +150,7 @@ export function createKeptPaths(capacity?: OpticalCapacity) {
 		charging = true;
 		const fits = lease
 			? lease.resize(wanted)
-			: (lease = capacity.reserve(OWNER, wanted, 'reproducible-cache')) !== null;
+			: (lease = capacity.reserve(OWNER, wanted, 'reproducible-cache', PATHS_COST_MS)) !== null;
 		charging = false;
 		if (!fits) return false;
 		capacity.unregisterCache(CACHE);

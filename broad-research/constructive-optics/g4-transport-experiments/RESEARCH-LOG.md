@@ -1183,6 +1183,45 @@ and is replaced, because a worker gives its memory back only so. (4) The control
 - **More helpers do not help this machine.** Three, four and five helpers gave 33.1, 34.7 and 35.6 s cold and 18.5, 20.0 and 20.9 s for a move, against 33.5 and 17.9 with two.
 - **Left as it is.** The first display holds the scene thread for 13–18 s of a cold solve. Letting the solve in would save at most 3 s and show indirect light about 3 s later.
 
+## 48. A caster out of sight, or missed? · 25 December
+
+**Question.** `missing-sampled-strata` was raised for every light and glass, mirror or metal object of which too little was seen. A lamp and a pane in another room raised it for ever.
+
+**Changed.** Production knows how many paths it aimed at each object. If at least 300 did and none carried any light, then with 95 % confidence less than 3 in that number would:
+the object is dark for that light, and the report says below which share. All other cases are judged as before, now by production's paths rather than the pilot's.
+
+| World | Pairs of light and caster | Dark | Seen by too few paths | Enough |
+| --- | ---: | ---: | ---: | ---: |
+| Gallery | 70 | 12 | 57 | 1 |
+| Hall | 96 | 30 | 66 | 0 |
+
+- **The first version claimed too much.** It asked which caster a path met *first*, and called 33 pairs dark, among them the sky and every glass exhibit. Daylight reaches those through a pane, and
+  the pane came first. A path is now also counted for what it aimed at.
+- The status is still `missing-sampled-strata` in both Worlds, and now for true: in most pairs a single path brings over 1 % of the light in some replicate.
+- **Peaks do not meet their goals.** 42 of 63 peaks in the gallery miss them. This changes no path and no light; it only names what is missing.
+
+## 49. What to keep when there is no room, and what losing it costs · 25 December
+
+**Changed.** (1) A cache that finds no room may now take the place of caches that save less time for their bytes. If those are not enough it is refused, and nothing goes. Before, it was always
+refused, however little the others were worth. (2) When the GPU leaves paths to the workers, the report says why (`gpu-paths-refused:…`). Before, it was only slower.
+
+**Tested live.** Every cache was thrown away before each edit, one gallery, 16 GB M2.
+
+| Edit | With caches | Without | Finished picture |
+| --- | ---: | ---: | --- |
+| Bench moved | 17.8 s | 28.4 s | the same to the byte |
+| Undo | 16.7 s | 28.2 s | the same to the byte |
+| Lamp at half | 4.8 s | 23.9 s | 5 % of pixels differ, by at most 2 of 255 |
+| Sky half as bright again | 6.0 s | 24.1 s | 5 % of pixels differ, by at most 2 of 255 |
+
+- **Losing a cache costs time and not light.** For the lamp, 15,159 values are brighter and 15,084 darker, and the mean moves by 2 millionths. The accuracy targets are the same. Why single
+  pixels differ was not looked into; light rescaled and light summed anew need not round alike.
+- **Why a new design gives the same picture.** After a move without caches the pilots run again and judge other targets (985 missed instead of 891), but the counts of paths are powers of two and came out the
+  same. That is likely, not certain: another design may aim otherwise, and then the noise differs while the expected light does not.
+- **A first attempt tested nothing for lamps.** Edits of light do not install the scene, where the caches were thrown away. The log of what went showed it.
+- **Helpers stay at two on every machine.** More of them are no faster on the M2 (section 47). A machine with more cores might gain, but has the same 4 GB for JavaScript, which eight galleries already
+  fill. It has to be measured there first.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

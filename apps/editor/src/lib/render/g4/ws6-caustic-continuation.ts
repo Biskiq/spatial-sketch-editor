@@ -101,6 +101,7 @@ import {
 	budgetOfAims,
 	choosePathBudget,
 	evenPathBudget,
+	pathAim,
 	plannedAims,
 	type PathBudget,
 } from './path-budgets';
@@ -2816,6 +2817,19 @@ async function runProductionSession(
 			]),
 		);
 		let terminalEvidence: Ws6TerminalEvidence | null = null;
+		/** Paths of all replicates that aimed at each caster, once the plan is done. */
+		const aimedAt = (sourceId: string): ReadonlyMap<string, number> => {
+			const { pathBudget, launchGuide } = forwardTracer!.transportOf(sourceId);
+			const planned = plan?.sources.find((source) => source.sourceId === sourceId);
+			const aimed = new Map<string, number>();
+			if (!pathBudget || !launchGuide || !planned) return aimed;
+			const cycles = (planned.targetPerReplicate / pathBudget.cycle) * plan!.replicateCount;
+			launchGuide.boxes.forEach(({ occurrencePath }, box) => {
+				const paths = pathBudget.aimed[box]! * cycles;
+				aimed.set(occurrencePath, (aimed.get(occurrencePath) ?? 0) + paths);
+			});
+			return aimed;
+		};
 		/** Project the sealed production replicates onto the frozen pilot objectives. */
 		const measureTerminalSteps = function* (
 			targets: Ws6TerminalTargets,
@@ -2840,7 +2854,9 @@ async function runProductionSession(
 				varianceBySource,
 				casters: targets.sourceIds.flatMap(
 					(sourceId, index) =>
-						casterScreens.get(sourceId)?.screen(sourceId, targets.requiredCasters[index]!) ?? [],
+						casterScreens
+							.get(sourceId)
+							?.screen(sourceId, targets.requiredCasters[index]!, aimedAt(sourceId)) ?? [],
 				),
 			};
 		};
@@ -2919,8 +2935,13 @@ async function runProductionSession(
 				if (kind === 'continuation') {
 					const tally = casterScreens.get(context.source.sourceId)!;
 					const replicate = Number(replicateId.slice(1));
-					const { paths, path, score } = block.casters;
-					for (let i = 0; i < path.length; i++) tally.add(paths[path[i]!]!, replicate, score[i]!);
+					const { paths, path, root, score } = block.casters;
+					const { pathBudget, launchGuide } = transport;
+					for (let i = 0; i < path.length; i++) {
+						const aim = pathBudget && pathAim(pathBudget, first + root[i]!);
+						const aimedAt = aim && launchGuide?.boxes[aim.box]?.occurrencePath;
+						tally.add(paths[path[i]!]!, replicate, score[i]!, aimedAt || undefined);
+					}
 				}
 				for (const label of exec.labels) labels.add(label);
 				offset += sliceCount;
@@ -2929,6 +2950,8 @@ async function runProductionSession(
 				observers.onSlice?.(context.source.sourceId, Number(replicateId.slice(1)), sliceCount);
 				await pause();
 			}
+			const refused = help?.refused();
+			if (refused) labels.add(`gpu-paths-refused:${refused}`);
 			return { status: 'ok' };
 		};
 
