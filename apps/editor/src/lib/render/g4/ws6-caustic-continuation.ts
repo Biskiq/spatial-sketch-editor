@@ -35,7 +35,7 @@ import {
 	sortedSteps,
 	type SliceClockStats,
 } from '../optics/cooperative';
-import { yieldCooperative } from '../optics/yield';
+import { hurry, URGENCY, yieldBehind, yieldCooperative } from '../optics/yield';
 import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
@@ -345,7 +345,6 @@ type ProductionSessionResult =
 	| { readonly ok: true; readonly outcome: CausticOutcome }
 	| { readonly ok: false; readonly outcome: CausticContinuationRefusal };
 
-const yieldTask = yieldCooperative;
 /** Samples each of the eight gather batches has taken on every cell when a run settles. */
 const GATHER_SAMPLES_PER_BATCH = 2;
 /** First light gathers one sample in each of these batches. */
@@ -487,7 +486,8 @@ export async function openForwardTracer(
 export async function runDirectCausticProduction(
 	input: DirectCausticProductionInput,
 ): Promise<CausticOutcome> {
-	const result = await runProductionSession({ ...input, kind: 'direct' });
+	const unhurry = hurry(URGENCY.firstLight);
+	const result = await runProductionSession({ ...input, kind: 'direct' }).finally(unhurry);
 	if (!result.ok) return result.outcome;
 	if ('outcome' in result) return result.outcome;
 	throw new Error('unexpected-direct-result');
@@ -705,6 +705,8 @@ async function runProductionSession(
 		labels.add('studio-no-d1');
 		labels.add('explicit-diffuse-route');
 	}
+	// First light is on its way to the screen itself.
+	const yieldTask = kind === 'direct' ? yieldCooperative : yieldBehind;
 	const sliceClock = createSliceClock({
 		softBudgetMs: Math.min(3, OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs),
 		watchdogMs: OPTICAL_FLOOR_POLICY.sliceWatchdogMs,
@@ -865,6 +867,7 @@ async function runProductionSession(
 	/** Charge the store for this many lit entries; false when they do not fit. */
 	let reserveStatistics: ((entries: number) => boolean) | null = null;
 	/** Charge the U table while it is built, then what is left of it: collected rows and table. */
+	let chargeURows: (() => boolean) | null = null;
 	let chargeUBuild: ((peak: number) => boolean) | null = null;
 	let chargeUTable: ((rows: number, table: number, storeHeld: boolean) => boolean) | null = null;
 	let dispersiveReplayReport: CausticDispersiveReplayReport = {
@@ -1818,20 +1821,25 @@ async function runProductionSession(
 				chargeForward(0, grownStatistics);
 				return false;
 			};
-			// The table is finished before the field and its solver scratch exist.
+			// The rows stay while the field is solved, and the table is made beside it.
+			chargeURows = () =>
+				!timelineLease ||
+				timelineLease.trueUp(
+					{ gpu: 0, cpu: exactPeak + grownStatistics + chargedU },
+					{ phaseTable: phaseTable(chargedU, grownStatistics, chargedU), bid: true },
+				);
 			chargeUBuild = (peak) =>
 				!timelineLease ||
 				timelineLease.trueUp(
-					{ gpu: 0, cpu: exactForward + exactCgScratch + grownStatistics + peak },
+					{ gpu: 0, cpu: exactPeak + grownStatistics + peak },
 					{ phaseTable: phaseTable(chargedU, grownStatistics, peak), bid: true },
 				);
-			// The field is solved beside the table, so ask for that room before keeping it.
 			chargeUTable = (rows, table, storeHeld) => {
 				const beside = { gpu: 0, cpu: exactPeak + grownStatistics + rows + table };
 				const fits = !timelineLease || timelineLease.trueUp(beside, { bid: true });
 				const kept = fits ? rows + table : 0;
 				timelineLease?.trueUp(
-					{ gpu: 0, cpu: exactForward + grownStatistics + kept },
+					{ gpu: 0, cpu: exactPeak + grownStatistics + kept },
 					{
 						phaseTable: phaseTable(
 							fits ? rows : 0,
@@ -2928,8 +2936,8 @@ async function runProductionSession(
 		};
 
 		const executeStep = async (holdScratch: boolean): Promise<CausticOutcome> => {
-			let field: ReconstructedReceiverField;
-			let reconstruction: CausticReconstructionReport;
+			let field!: ReconstructedReceiverField;
+			let reconstruction!: CausticReconstructionReport;
 			let variability: CausticVariabilityReport;
 			let ledger: ReturnType<ReturnType<typeof createOwnershipLedger>['getStatus']>;
 			let storeMomentBytes = 0;
@@ -3009,7 +3017,6 @@ async function runProductionSession(
 					sliceClock,
 					halted,
 				);
-				sliceClock.beginUnit(SESSION_PHASE);
 				if (!operatorRun) return cancelled();
 				const pooled = operatorRun.value;
 				if (!pooled.ok) {
@@ -3017,7 +3024,26 @@ async function runProductionSession(
 					labels.add('ws6-reconstruction-failed');
 					return refuse('withheld', `ws6-reconstruction-${pooled.reason}`, pooled.message);
 				}
-				if (uCollector?.active) {
+				/** How the session ends when one of the two below cannot finish; the other then stops. */
+				let ended: (() => CausticOutcome) | null = null;
+				const end = (how: () => CausticOutcome) => {
+					ended ??= how;
+				};
+				const stopped = () => halted() || ended !== null;
+				const refusedU = (): ProductionUStoreOutcome => ({
+					store: null,
+					withheldReason: 'u-store-capacity',
+					entries: uCollector!.entryCount,
+					events: 0,
+					bytes: 0,
+				});
+				const withheldU = (reason: string) => {
+					labels.add('u-store-withheld');
+					labels.add(`u-store-withheld:${reason}`);
+				};
+				/** Tables of the light that glossy receivers got. */
+				const buildMoments = async (): Promise<void> => {
+					if (!uCollector?.active) return;
 					const last = !holdScratch;
 					const totalRootsBySource = Object.fromEntries(
 						Object.entries(committedBySource).map(([id, counts]) => [
@@ -3025,14 +3051,6 @@ async function runProductionSession(
 							counts.reduce((sum, count) => sum + count, 0),
 						]),
 					);
-					sliceClock.beginUnit('u-receiver-table');
-					const refusedU = (): ProductionUStoreOutcome => ({
-						store: null,
-						withheldReason: 'u-store-capacity',
-						entries: uCollector!.entryCount,
-						events: 0,
-						bytes: 0,
-					});
 					const smoothing = await runCooperativeSteps(
 						createUFieldSmootherSteps({
 							mesh: activeMesh,
@@ -3042,11 +3060,13 @@ async function runProductionSession(
 							helpers: () => help?.smoothers() ?? [],
 						}),
 						sliceClock,
-						halted,
+						stopped,
 					);
-					if (!smoothing) return cancelled();
-					if (!smoothing.value.ok)
-						return refuse('withheld', `u-reconstruction-${smoothing.value.reason}`);
+					if (!smoothing) return end(cancelled);
+					if (!smoothing.value.ok) {
+						const { reason } = smoothing.value;
+						return end(() => refuse('withheld', `u-reconstruction-${reason}`));
+					}
 					const builtU = await runCooperativeSteps(
 						uCollector.buildSteps({
 							totalRootsBySource,
@@ -3059,12 +3079,11 @@ async function runProductionSession(
 							...(chargeUBuild ? { charge: chargeUBuild } : {}),
 						}),
 						sliceClock,
-						halted,
+						stopped,
 					);
-					if (!builtU) return cancelled();
+					if (!builtU) return end(cancelled);
 					uStoreOutcome = builtU.value;
 					if (last && !uStoreOutcome.store) uCollector.abandon();
-					sliceClock.beginUnit(SESSION_PHASE);
 					const keepU = () =>
 						chargeUTable?.(uCollector!.bytes, uStoreOutcome!.bytes, holdScratch) !== false;
 					if (!keepU()) {
@@ -3074,10 +3093,13 @@ async function runProductionSession(
 						keepU();
 					}
 					if (uStoreOutcome.store) labels.add('u-store-built');
-					else if (uStoreOutcome.withheldReason) {
-						labels.add('u-store-withheld');
-						labels.add(`u-store-withheld:${uStoreOutcome.withheldReason}`);
-					}
+					else if (uStoreOutcome.withheldReason) withheldU(uStoreOutcome.withheldReason);
+				};
+				if (uCollector?.active && chargeURows?.() === false) {
+					uStoreOutcome = refusedU();
+					uCollector.abandon();
+					chargeUTable?.(0, 0, holdScratch);
+					withheldU('u-store-capacity');
 				}
 				timelineLease?.advancePhase('reconstruction');
 				const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
@@ -3094,67 +3116,79 @@ async function runProductionSession(
 						live.readUnlitSupport?.(leafId, generation) ?? null,
 					readDomainIntegral: (request) => live.readDomainIntegral(request),
 				};
-				if (!(await sliceClock.checkpoint(halted))) return cancelled();
-				sliceClock.beginUnit('raw-field');
-				const rawReadMesh = adaptiveRefinement
-					? ({
-							...activeMesh,
-							cells: activeMesh.cells.map((cell) =>
-								cell.isLeaf &&
-								(cell.measureLeafId !== cell.cellId || cell.baseCellId !== cell.cellId)
-									? { ...cell, measureLeafId: cell.cellId, baseCellId: cell.cellId }
-									: cell,
-							),
-						} as ReceiverMesh)
-					: activeMesh;
-				const raw = await resolveRawReceiverFieldFromReaderCooperative(
-					{
-						reader,
-						mesh: rawReadMesh,
-						functional: { kind: 'basis-channels' },
-						channelSignedness: lanes.basis.channels.map((channel) => channel.signed),
-						...(lanes.spectralDualMap ? { spectralDualMap: lanes.spectralDualMap } : {}),
-						sourceFilter: null,
-						gains,
-						expectedPartitionGeneration: activeMesh.partitionGeneration,
-					},
-					sliceClock,
-					halted,
-				);
-				sliceClock.beginUnit(SESSION_PHASE);
-				if (!raw.ok && raw.reason === 'cancelled') return cancelled();
-				if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
-				sliceClock.beginUnit('ws6-reconstruction');
-				const solved = await runCooperativeSteps(
-					ws6ReconstructedFieldSteps({
-						mesh: activeMesh,
-						raw: raw.field,
-						committedBySource,
-						sourceIds,
-						operators: pooled.operators,
-						broadSources,
-						gathered,
-						gatheredAir: air,
-						helpers: () => help?.smoothers() ?? [],
-					}),
-					sliceClock,
-					halted,
-				);
-				sliceClock.beginUnit(SESSION_PHASE);
-				if (!solved) return cancelled();
-				const reconstructed = solved.value;
-				if (!reconstructed.ok) {
-					labels.add(reconstructed.label);
-					labels.add('ws6-reconstruction-failed');
-					return refuse(
-						'withheld',
-						`ws6-reconstruction-${reconstructed.reason}`,
-						reconstructed.message,
+				/** The light that the photons and the gathering left on every cell. */
+				const buildField = async (): Promise<void> => {
+					const rawReadMesh = adaptiveRefinement
+						? ({
+								...activeMesh,
+								cells: activeMesh.cells.map((cell) =>
+									cell.isLeaf &&
+									(cell.measureLeafId !== cell.cellId || cell.baseCellId !== cell.cellId)
+										? { ...cell, measureLeafId: cell.cellId, baseCellId: cell.cellId }
+										: cell,
+								),
+							} as ReceiverMesh)
+						: activeMesh;
+					const raw = await resolveRawReceiverFieldFromReaderCooperative(
+						{
+							reader,
+							mesh: rawReadMesh,
+							functional: { kind: 'basis-channels' },
+							channelSignedness: lanes.basis.channels.map((channel) => channel.signed),
+							...(lanes.spectralDualMap ? { spectralDualMap: lanes.spectralDualMap } : {}),
+							sourceFilter: null,
+							gains,
+							expectedPartitionGeneration: activeMesh.partitionGeneration,
+						},
+						sliceClock,
+						stopped,
 					);
-				}
-				field = reconstructed.field;
-				reconstruction = reconstructed.report;
-				stagedReconstruction = reconstruction;
+					if (!raw.ok && raw.reason === 'cancelled') return end(cancelled);
+					if (!raw.ok) return end(() => refuse('withheld', `raw-${raw.reason}`));
+					const solved = await runCooperativeSteps(
+						ws6ReconstructedFieldSteps({
+							mesh: activeMesh,
+							raw: raw.field,
+							committedBySource,
+							sourceIds,
+							operators: pooled.operators,
+							broadSources,
+							gathered,
+							gatheredAir: air,
+							helpers: () => help?.smoothers() ?? [],
+						}),
+						sliceClock,
+						stopped,
+					);
+					if (!solved) return end(cancelled);
+					const reconstructed = solved.value;
+					if (!reconstructed.ok) {
+						return end(() => {
+							labels.add(reconstructed.label);
+							labels.add('ws6-reconstruction-failed');
+							return refuse(
+								'withheld',
+								`ws6-reconstruction-${reconstructed.reason}`,
+								reconstructed.message,
+							);
+						});
+					}
+					field = reconstructed.field;
+					reconstruction = reconstructed.report;
+					stagedReconstruction = reconstruction;
+				};
+				// Helpers solve the lanes of the moments while the light of the cells is read here.
+				await Promise.all(
+					[buildMoments, buildField].map((build) =>
+						build().catch((error) =>
+							end(() => {
+								throw error;
+							}),
+						),
+					),
+				);
+				sliceClock.beginUnit(SESSION_PHASE);
+				if (ended) return (ended as () => CausticOutcome)();
 				await pause();
 				if (halted()) return cancelled();
 				const retainedMoments: RetainedSourceMoment[] = [];

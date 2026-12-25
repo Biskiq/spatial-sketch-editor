@@ -12,7 +12,7 @@
  *     checks, refusing instead of clamping or hiding failures
  *
  * The operator is immutable. Replicate and multi-lane solves share one pooled
- * operator and one PCG workspace, streamed one scope at a time.
+ * operator, streamed one scope at a time.
  */
 import { receiverFaces } from './receiver-links';
 import { compareCodeUnits, freezeContract } from './contract';
@@ -828,7 +828,8 @@ export function ws6LaneShapeOf(operator: Ws6NeumannOperator): Ws6LaneShape {
 }
 
 export function createWs6LaneSolver({ areas, components, maxComponentSize }: Ws6LaneShape) {
-	const workspace = createPcgWorkspace(Math.max(1, maxComponentSize));
+	/** Lanes that are solved in turns each need one; a lane that is given up drops its own. */
+	const spare: PcgWorkspace[] = [];
 	// Results hold one number per cell, so they are plain arrays: deep-freezing 63,000 numbers
 	// for every lane took longer than solving it.
 	const applySteps = function* (
@@ -903,6 +904,7 @@ export function createWs6LaneSolver({ areas, components, maxComponentSize }: Ws6
 		let maxRelativeResidualInf = 0;
 		let failureReason: string | undefined;
 		const maxIterations = Math.max(100, Math.min(2000, 4 * Math.max(1, n)));
+		const workspace = spare.pop() ?? createPcgWorkspace(Math.max(1, maxComponentSize));
 		for (let step = 0; step < WS6_NEUMANN_STEPS && !failureReason; step++) {
 			for (let ci = 0; ci < components.length && !failureReason; ci++) {
 				const component = components[ci]!;
@@ -956,6 +958,7 @@ export function createWs6LaneSolver({ areas, components, maxComponentSize }: Ws6
 				}
 			}
 		}
+		spare.push(workspace);
 		if (failureReason)
 			return Object.freeze({
 				ok: false as const,
@@ -1533,7 +1536,6 @@ export function* ws6NeumannOperatorSteps(
 	yield;
 	const cellIds = Object.freeze(sorted.map((cell) => cell.cellId));
 	const areasPublic = Object.freeze(sorted.map((cell) => cell.areaM2));
-	const radiiPublic = Object.freeze(sorted.map((cell, i) => radii[i]!));
 	const runtime: OperatorRuntime = {
 		cells: sortedCells,
 		sortedCells,
@@ -1544,6 +1546,22 @@ export function* ws6NeumannOperatorSteps(
 		componentByIndex,
 		maxComponentSize,
 	};
+	return Object.freeze({
+		ok: true as const,
+		operator: operatorOf(runtime, {
+			faces: Object.freeze(faces),
+			metadata,
+			cellIds,
+			areasM2: areasPublic,
+		}),
+	});
+}
+
+/** What an operator offers, over what its lanes are solved with. */
+function operatorOf(
+	runtime: OperatorRuntime,
+	named: Pick<Ws6NeumannOperator, 'faces' | 'metadata' | 'cellIds' | 'areasM2'>,
+): Ws6NeumannOperator {
 	const { applySteps, reconstructLaneSteps, reconstructLane } = createWs6LaneSolver(runtime);
 	const solveScopes = (
 		input: Ws6ScopeSolveInput,
@@ -1601,14 +1619,11 @@ export function* ws6NeumannOperatorSteps(
 	const handle: Ws6NeumannOperator = Object.freeze({
 		contract: WS6_OPERATOR_CONTRACT,
 		recipe: WS6_NEUMANN_RECIPE,
-		operatorKey,
-		bandwidthKey: bandwidth.bandwidthKey,
-		cellIds,
-		areasM2: areasPublic,
-		radiiM: radiiPublic,
-		minimumCumulativeRoots: bandwidth.minimumCumulativeRoots,
-		faces: Object.freeze(faces),
-		metadata,
+		...named,
+		operatorKey: named.metadata.operatorKey,
+		bandwidthKey: named.metadata.bandwidthKey,
+		radiiM: Object.freeze(Array.from(runtime.radii)),
+		minimumCumulativeRoots: named.metadata.minimumCumulativeRoots,
 		apply: (vector: readonly number[], options?: Ws6ApplyOptions) =>
 			drainSteps(applySteps(vector, options?.nonnegative)),
 		applyCooperative: (
@@ -1627,7 +1642,7 @@ export function* ws6NeumannOperatorSteps(
 		solveScopes,
 	});
 	WS6_OPERATORS.set(handle, runtime);
-	return Object.freeze({ ok: true as const, operator: handle });
+	return handle;
 }
 
 export function isRegisteredWs6NeumannOperator(value: unknown): value is Ws6NeumannOperator {
@@ -1671,8 +1686,6 @@ export type Ws6MeshOperatorInput = {
 	readonly barrierRevision?: string;
 	/** Further groups that light must not be spread across. */
 	readonly barrierOf?: (cellId: string) => string | number;
-	/** Multiplies every smoothing radius that the root count gives. */
-	readonly radiusScale?: number;
 	readonly laneOrdering?: readonly string[];
 	readonly arithmeticVersion?: string;
 };
@@ -1713,7 +1726,6 @@ export function* ws6NeumannOperatorFromMeshSteps(
 	yield;
 	const subfaces: Ws6NeumannSubface[] = [];
 	let skewFaceCount = 0;
-	const { radiusScale = 1 } = input;
 	const faces = receiverFaces(input.mesh);
 	for (let k = 0; k < faces.count; k++) {
 		if (k % 256 === 255) yield;
@@ -1750,8 +1762,7 @@ export function* ws6NeumannOperatorFromMeshSteps(
 			subfaces.push({
 				cellA: cellA.cellId,
 				cellB: cellB.cellId,
-				// A radius enters only through the conductance r²·L/d, so r scales with √L.
-				sharedEdgeLengthM: lengthM * radiusScale ** 2,
+				sharedEdgeLengthM: lengthM,
 				centerToFaceA: distA.distanceM,
 				centerToFaceB: distB.distanceM,
 			});
@@ -1771,19 +1782,55 @@ export function* ws6NeumannOperatorFromMeshSteps(
 			: {}),
 	});
 	if (!result.ok) return result;
-	if (skewFaceCount === 0 && radiusScale === 1) return result;
-	// Bind the skew count and the radii in effect into a handle; the frozen base stays as it is.
+	if (skewFaceCount === 0) return result;
+	// Bind the skew count into a handle; the frozen base stays as it is.
 	const derived: Ws6NeumannOperator = Object.freeze({
 		...result.operator,
-		radiiM: Object.freeze(result.operator.radiiM.map((radius) => radius * radiusScale)),
-		bandwidthKey:
-			radiusScale === 1
-				? result.operator.bandwidthKey
-				: `${result.operator.bandwidthKey}*${radiusScale}`,
 		metadata: freezeContract({ ...result.operator.metadata, skewFaceCount }),
 	});
 	WS6_OPERATORS.set(derived, WS6_OPERATORS.get(result.operator)!);
 	return Object.freeze({ ok: true as const, operator: derived });
+}
+
+/**
+ * The same operator with every radius multiplied. A radius enters only through the conductance
+ * r²·L/d, so everything but the conductances stays, and with a power of two they stay exact.
+ */
+export function* widerWs6OperatorSteps(
+	operator: Ws6NeumannOperator,
+	radiusScale: number,
+): Generator<void, Ws6NeumannOperator, void> {
+	const runtime = WS6_OPERATORS.get(operator)!;
+	const factor = radiusScale ** 2;
+	const components: OperatorComponent[] = [];
+	for (const { globalIndices, pcg } of runtime.components) {
+		yield;
+		const quarter = pcg.quarter.map((value) => value * factor);
+		const diagonal = Float64Array.from(pcg.area);
+		for (let e = 0; e < quarter.length; e++) {
+			const [i, j] = [pcg.a[e]!, pcg.b[e]!];
+			diagonal[i] = diagonal[i]! + quarter[e]!;
+			diagonal[j] = diagonal[j]! + quarter[e]!;
+		}
+		components.push({ globalIndices, pcg: { ...pcg, quarter, diagonal } });
+	}
+	yield;
+	const faces: Ws6OperatorFace[] = [];
+	for (const face of operator.faces) {
+		if (faces.length % 8192 === 8191) yield;
+		faces.push(Object.freeze({ ...face, conductanceM2: face.conductanceM2 * factor }));
+	}
+	yield;
+	const radii = runtime.radii.map((radius) => radius * radiusScale);
+	const wider = { ...runtime, components, radii };
+	const operatorKey = `${operator.operatorKey}*${radiusScale}`;
+	const bandwidthKey = `${operator.bandwidthKey}*${radiusScale}`;
+	return operatorOf(wider, {
+		faces,
+		metadata: freezeContract({ ...operator.metadata, operatorKey, bandwidthKey }),
+		cellIds: operator.cellIds,
+		areasM2: operator.areasM2,
+	});
 }
 
 export function buildWs6FiniteVolumeTopologyGraph(

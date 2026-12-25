@@ -18,7 +18,7 @@ import {
 } from '../gpu-view/device';
 import { ROOT_BITS } from '../g4/photon-records';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
-import { yieldCooperative } from '../optics/yield';
+import { yieldBehind } from '../optics/yield';
 
 /** Items of one batch, and the rows it has room for: twice what most Worlds leave. */
 const BATCH_ITEMS = 16_384;
@@ -215,7 +215,7 @@ export function createRecordRunner(
 		for (let step = steps.next(); ; step = steps.next()) {
 			if (step.done) return step.value;
 			if (performance.now() - since < SLICE_MS) continue;
-			await yieldCooperative();
+			await yieldBehind();
 			if (ended()) return null;
 			since = performance.now();
 		}
@@ -468,7 +468,7 @@ export function createRecordRunner(
 					for (; !step.done && !ended; step = steps.next())
 						if (performance.now() - since > SLICE_MS) {
 							lap();
-							await yieldCooperative();
+							await yieldBehind();
 							since = performance.now();
 						}
 					answer(step.done ? step.value : null);

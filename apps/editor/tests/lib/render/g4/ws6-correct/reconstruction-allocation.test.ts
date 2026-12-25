@@ -14,6 +14,8 @@ import {
 	resolveWs6MinimumCumulativeRoots,
 	solveWs6ComponentPcg,
 	summarizeWs6ReplicateFunctionals,
+	widerWs6OperatorSteps,
+	ws6LaneShapeOf,
 	type Ws6NeumannCell,
 	type Ws6NeumannSubface,
 	type Ws6PcgComponent,
@@ -32,6 +34,7 @@ import {
 	type Ws6AllocationObjective,
 	type Ws6ProductionPlan,
 } from '$lib/render/g4/ws6-allocation';
+import { drainSteps } from '$lib/render/optics/cooperative';
 import { makeGridMesh } from '../receiver-test-helpers';
 
 function gridInputs(n: number, h = 1): {
@@ -497,20 +500,29 @@ describe('WS6-correct Slice 4 · ws6-neumann-1 operator', () => {
 
 	it('spreads broad light further with a wider radius and keeps its energy, sign and constants', () => {
 		const mesh = makeGridMesh({ nx: 9, ny: 9 });
-		const build = (radiusScale?: number) => {
-			const built = createWs6NeumannOperatorFromMesh({
-				mesh,
-				minimumCumulativeRoots: 131_072,
-				...(radiusScale === undefined ? {} : { radiusScale }),
-			});
-			if (!built.ok) throw new Error(built.reason);
-			return built.operator;
-		};
-		const [plain, one, wide] = [build(), build(1), build(4)];
+		const built = createWs6NeumannOperatorFromMesh({ mesh, minimumCumulativeRoots: 131_072 });
+		if (!built.ok) throw new Error(built.reason);
+		const plain = built.operator;
+		const wide = drainSteps(widerWs6OperatorSteps(plain, 4));
 		const impulse = plain.cellIds.map((_, i) => (i === 40 ? 1 : 0));
-		const [a, b, c] = [plain, one, wide].map((operator) => operator.apply(impulse));
-		expect(b!.values).toEqual(a!.values);
-		expect(one.operatorKey).toBe(plain.operatorKey);
+		const [a, c] = [plain, wide].map((operator) => operator.apply(impulse));
+		// Conductances grow with the square of the radius, and nothing is rounded on the way.
+		const { cells, subfaces } = gridInputs(9, 0.37);
+		const direct = (scale: number) => {
+			const made = createWs6NeumannOperator({
+				cells,
+				subfaces: subfaces.map((face) => ({
+					...face,
+					sharedEdgeLengthM: scale ** 2 * face.sharedEdgeLengthM,
+				})),
+				minimumCumulativeRoots: 131_072,
+			});
+			if (!made.ok) throw new Error(made.reason);
+			return made.operator;
+		};
+		const derived = drainSteps(widerWs6OperatorSteps(direct(1), 4));
+		expect(derived.faces).toEqual(direct(4).faces);
+		expect(ws6LaneShapeOf(derived)).toEqual(ws6LaneShapeOf(direct(4)));
 		expect(wide.operatorKey).not.toBe(plain.operatorKey);
 		expect(wide.bandwidthKey).not.toBe(plain.bandwidthKey);
 		wide.radiiM.forEach((radius, i) => expect(radius).toBeCloseTo(4 * plain.radiiM[i]!, 12));

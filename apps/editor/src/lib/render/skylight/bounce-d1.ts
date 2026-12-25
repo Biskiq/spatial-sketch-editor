@@ -638,6 +638,9 @@ export function createD1Stage(options: D1StageOptions) {
 			const inputs = d1Inputs(world, entries, [], undefined, product, direct);
 			const radiance = radianceKey(entries);
 			const epochOf = () => (optical.epoch ? JSON.stringify(optical.epoch()) : null);
+			// Only the place to show it is another.
+			const known = settled?.epochKey === epochOf() && settledLight === `${direct}#${radiance}`;
+			if (known) return;
 			const [serial, epochKey] = [lightSerial, epochOf()];
 			ahead = solveAhead(optical, inputs, ends.signal, options.meter)
 				.then((solved) => {

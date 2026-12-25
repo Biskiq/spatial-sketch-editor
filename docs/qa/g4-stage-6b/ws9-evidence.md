@@ -277,6 +277,39 @@ An edit that changes no light and nothing that throws light keeps cell names, th
 - **Open:** no first look when a design is kept, so light first appears after 23 s (it was 9 s). A design may fit badly once something that
   shaded a caster is gone.
 
+## D1 and D2 · Path notes and exact repair
+
+`gpu-photons/kept-paths.ts` keeps the blocks of the last solve with a note for each path. A path is traced again if its note meets a changed
+box, if it left the World, or if a cell it lit has another name or none. What the key of a source holds (its launch rows, aims, budget, limits, casters
+and spectral mode) must be the same, otherwise all its paths are new.
+
+GPU bench (`ONLY=repair WORLDS=samples node …/photons.mjs`), 32,768 paths for each state, kept of them; 0 of 128 blocks differ from a fresh trace:
+
+| Edit | Kept |
+| --- | ---: |
+| Box into empty air | 27,295 |
+| Box in front of a glass | 22,801 |
+| Box inside a glass, box taken away, glass moved | 0 |
+| Glass bends more | 18,937 |
+| Wall painted | 26,956 |
+
+- With notes ignored, four of these fail. Vanished cells are covered only by `kept-paths.test.ts`.
+- Live, a moved object keeps 884,461 of 917,504 paths and has the same accuracy report as without repair. 145.6 MB, evictable.
+- Gathered light is not repaired: each edit gathers anew.
+
+## The solve overlaps with what is shown
+
+Live gallery, 16 GB M2, two runs: first picture 11.9–12.3 s, cold 34.1–35.4 s, move 20.4–20.6 s, undo 20.1–20.5 s; indirect light after an edit is on
+screen at 5.5 s. All accuracy reports are the same as before these changes.
+
+- `i1-coordinator.test.ts`: one unit may join the only one on its thread if that is no more urgent. `yield-urgency.test.ts`: the more urgent work gets
+  four turns in five, and the rest never stops.
+- `d1-retention.test.ts`: a display that made way for a caustic solve of the same light starts again, unless it was cancelled or a newer one came.
+- `shared-lanes.test.ts`: lanes of one operator solved in turns are the same as one after the other. It fails with a shared buffer.
+- `reconstruction-allocation.test.ts`: the operator of wide radii is bit for bit the one built directly.
+- A solid glass that waits for its light now names its real material (`authored`), as thin panes do. **Side effect:** a Stage snapshot draws
+  such a glass with its real material; before, it was left out.
+
 ## Candidates for consolidation before WS7
 
 - `gpu-view/device.ts` serves the sky as well as the view and belongs in a shared place.

@@ -26,6 +26,23 @@ function floor(roots: number) {
 	return made.operator;
 }
 
+it('lanes of one operator are the same when they are solved in turns', () => {
+	const operator = floor(4096);
+	const lanes = [3, 5].map((every) => ({
+		laneId: `lane-${every}`,
+		extensiveSums: Float64Array.from({ length: N * N }, (_, i) => (i % every === 0 ? 1 : 0)),
+		committedRoots: 8,
+	}));
+	const running = lanes.map((lane) => operator.reconstructLaneSteps(lane));
+	const results: Ws6LaneReconstructionResult[] = [];
+	while (results.filter(Boolean).length < lanes.length)
+		running.forEach((steps, k) => {
+			const step = steps.next();
+			if (step.done && step.value) results[k] = step.value;
+		});
+	expect(results).toEqual(lanes.map((lane) => floor(4096).reconstructLane(lane)));
+});
+
 it('lanes are the same whoever reconstructs them', async () => {
 	const operators = [floor(4096), floor(262144)];
 	const lanes = Array.from({ length: 24 }, (_, k) => ({

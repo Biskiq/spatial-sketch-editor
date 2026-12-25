@@ -1065,6 +1065,44 @@ two options, moved objects and a brighter sky, without a word. Its "sky, 15.8 s"
 **Where the time went that is gone now.** Every commit wrote out the whole scene again to compare it with itself (0.8 s). Every read of a cell was copied
 twice (0.7 s). Display points that an edit had made stale were cast by one thread while the others stood idle (2 s).
 
+## 44. Trace only what an edit touches, and wait for nothing · `b002bdc30`, `b099d286e` and the commit after them, 25 December
+
+**Changed.** (1) Every path keeps a note of where it went, 8 bytes, and what it left behind. After an edit, only the paths whose note meets a changed box
+are traced again. (2) A solve starts once light is exchanged, before it is shown. (3) Work after tracing overlaps, and the thread goes to whoever
+is awaited most: first light, then the display of indirect light, then the full solve.
+
+| Gallery, 16 GB M2, seconds after the edit | Before | Paths kept | And this commit |
+| --- | ---: | ---: | ---: |
+| Cold, first picture | 17.6 | 13.2 | 11.9–12.3 |
+| Cold, finished | 35–36 | 35.7 | 34.1–35.4 |
+| Moved, indirect light shown | – | about 5 | 5.5 |
+| Moved, finished | 23.5 | 22.4 | 20.4–20.6 |
+| Undone, finished | 23.5 | 22.3 | 20.1–20.5 |
+
+- **Repair is exact, not merely as good.** On the GPU bench every repaired block is bit for bit that of a fresh trace, for seven edits: 27,295 of 32,768
+  paths stay when a box is set in empty air, none when a glass moves. With the notes deliberately ignored four of the seven fail, so the check can fail.
+  A moved object in the gallery keeps 96 % of its 917,504 paths. They take 146 MB, which the ledger may take back.
+- **And yet it saved one second.** Tracing was no longer the cost; placing the light on cells was. Repairing the sums themselves is the next step there.
+- **The app threw away good light after each edit, for 1.5 s.** Until new light comes, a solid glass is drawn with a stand-in material. A thin pane's
+  stand-in names the real material, a solid's did not. So the World seemed to be repainted, the exchange that was just solved did not
+  count, and it was solved again. All threads were idle meanwhile, which is how it was found.
+- **One smoothing operator, not two.** The wide one for skies is the narrow one with conductances times 16. That is exact in binary, so it is derived.
+
+**Four faults of ours, found on the way.**
+
+- **Two solves in one scratch buffer.** Overlapping the reconstruction of cells with that of glossy receivers made two lanes of one operator take turns
+  in one buffer. The residual check caught it and refused the light in two runs of five. It would have been easy to call the test flaky and rerun it. Every
+  lane now has its own buffer, and a test solves two in turns.
+- **A display that never came.** A caustic solve could stop the display of the same light in the moment between asking whether it was idle and
+  starting. Nobody asked for the display again; one live run had none for 35 s. It now starts again after the solve.
+- **The ledger believed an order that was gone.** It charged the table of glossy light as if the field were not there yet. Once both were made at the same
+  time, memory went over the limit unasked. A test of a tight budget found it. The table now asks for room beside the field.
+- **Fair sharing was slow for everyone who was looking.** With equal turns the display of an edit came after 11 s instead of 5, though the solve
+  ended no sooner for it.
+
+**The profile lied about idling.** It gave 35–80 % idle time during tracing. The samples were counted for the time before them instead of after, and a pause
+of microseconds lasts until the next sample, 4 ms later. A counter in the code itself found 5–10 %.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.

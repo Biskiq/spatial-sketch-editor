@@ -92,6 +92,7 @@ import {
 	type LaunchGuide,
 } from './launch-guide';
 import {
+	widerWs6OperatorSteps,
 	ws6NeumannOperatorFromMeshSteps,
 	resolveWs6MinimumCumulativeRoots,
 	type Ws6LaneReconstructionResult,
@@ -1267,12 +1268,7 @@ export function* ws6FieldOperatorSteps(
 	if (!base.ok) return base;
 	let broad: Ws6NeumannOperator | null = null;
 	if (sourceIds.some((sourceId) => input.broadSources?.has(sourceId))) {
-		const created = yield* ws6NeumannOperatorFromMeshSteps({
-			...shared,
-			radiusScale: WS6_BROAD_RADIUS_SCALE,
-		});
-		if (!created.ok) return created;
-		broad = created.operator;
+		broad = yield* widerWs6OperatorSteps(base.operator, WS6_BROAD_RADIUS_SCALE);
 	}
 	return { ok: true, operators: { base: base.operator, broad, minimumCumulativeRoots } };
 }

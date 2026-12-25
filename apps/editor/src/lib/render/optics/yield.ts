@@ -63,3 +63,28 @@ export function yieldCooperative(): Promise<void> {
 		}
 	});
 }
+
+/** Who goes first on a thread that several works share: the first light of a world, then its display. */
+export const URGENCY = { solve: 0, display: 1, firstLight: 2 } as const;
+type Urgency = (typeof URGENCY)[keyof typeof URGENCY];
+
+/** Turns that more urgent work gets for each turn of the rest. */
+const URGENT_TURNS = 4;
+const urgent = [0, 0, 0];
+
+/** Work of this urgency runs until the returned function is called. */
+export function hurry(urgency: Urgency): () => void {
+	urgent[urgency]!++;
+	let over = false;
+	return () => {
+		if (!over) urgent[urgency]!--;
+		over = true;
+	};
+}
+
+/** `yieldCooperative` that lets more urgent work go ahead. */
+export async function yieldBehind(urgency: Urgency = URGENCY.solve): Promise<void> {
+	await yieldCooperative();
+	const waits = () => urgent.some((count, other) => other > urgency && count > 0);
+	for (let turn = 1; turn < URGENT_TURNS && waits(); turn++) await yieldCooperative();
+}

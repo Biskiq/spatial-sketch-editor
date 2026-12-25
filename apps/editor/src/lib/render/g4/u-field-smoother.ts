@@ -12,6 +12,7 @@ import { receiverFaces } from './receiver-links';
 import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
 import { ws6OperatorOf, type Ws6FieldOperators } from './caustic-producer';
 import {
+	widerWs6OperatorSteps,
 	ws6NeumannOperatorFromMeshSteps,
 	type Ws6NeumannOperatorResult,
 } from './ws6-reconstruction';
@@ -40,23 +41,16 @@ export function* createUFieldSmootherSteps(input: {
 		mixed = responseOf(cellA) !== responseOf(cellB);
 	}
 	if (mixed) {
-		const split = (radiusScale: number) =>
-			ws6NeumannOperatorFromMeshSteps({
-				mesh,
-				minimumCumulativeRoots: input.operators.minimumCumulativeRoots,
-				topologyRevision: mesh.partitionGeneration,
-				barrierRevision: 'u-response',
-				barrierOf: responseOf,
-				radiusScale,
-			});
-		const narrow = yield* split(1);
-		if (!narrow.ok) return narrow;
-		base = narrow.operator;
-		if (broad) {
-			const wide = yield* split(WS6_BROAD_RADIUS_SCALE);
-			if (!wide.ok) return wide;
-			broad = wide.operator;
-		}
+		const split = yield* ws6NeumannOperatorFromMeshSteps({
+			mesh,
+			minimumCumulativeRoots: input.operators.minimumCumulativeRoots,
+			topologyRevision: mesh.partitionGeneration,
+			barrierRevision: 'u-response',
+			barrierOf: responseOf,
+		});
+		if (!split.ok) return split;
+		base = split.operator;
+		if (broad) broad = yield* widerWs6OperatorSteps(base, WS6_BROAD_RADIUS_SCALE);
 	}
 	const { cellIds, areasM2 } = base;
 	return {

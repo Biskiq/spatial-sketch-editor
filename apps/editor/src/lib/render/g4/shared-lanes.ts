@@ -13,8 +13,11 @@ import {
 	type Ws6NeumannOperator,
 } from './ws6-reconstruction';
 
-/** Operators a helper keeps: those of the photons' and of the sky's light. */
-export const KEPT_OPERATORS = 2;
+/**
+ * Operators a helper keeps: those of the photons' and of the sky's light, for all cells and for
+ * the glossy ones, whose lanes are solved at the same time.
+ */
+export const KEPT_OPERATORS = 4;
 
 export type LaneHelper = {
 	/** How many more lanes it can take now. */

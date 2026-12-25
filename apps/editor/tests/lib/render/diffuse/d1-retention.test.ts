@@ -383,6 +383,20 @@ describe('D1 worker host', () => {
 			expect((await after).status).toBe('published');
 		}
 
+		// A display makes way for the caustic light of the same lamps and starts again after it.
+		for (const dropped of [false, true]) {
+			const shown = host.run(8, second.epoch, { ...job(), display: { level: 'fine', sites: [[0, 1, 0]], charts: null, sky: null, components: true } });
+			const coupled = host.run(9, second.epoch, { ...job(), caustic });
+			if (dropped) host.cancel(8);
+			expect((await coupled).status).toBe('published');
+			expect((await shown).status).toBe(dropped ? 'cancelled' : 'published');
+		}
+		const display = { level: 'fine', sites: [[0, 1, 0]], charts: null, sky: null, components: true } as const;
+		const older = host.run(10, second.epoch, { ...job(), display: { ...display, sites: [[0, 1, 0]] } });
+		const between = host.run(11, second.epoch, { ...job(), caustic });
+		const newer = host.run(12, second.epoch, { ...job(), display: { ...display, sites: [[0, 1.5, 0]] } });
+		expect((await Promise.all([older, between, newer])).map(({ status }) => status)).toEqual(['cancelled', 'published', 'published']);
+
 		// Cancel by id.
 		wall.position.z = -1.0;
 		const third = await world.install();

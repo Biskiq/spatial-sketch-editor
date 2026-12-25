@@ -1,4 +1,4 @@
-import { yieldCooperative } from '../optics/yield';
+import { hurry, URGENCY, yieldCooperative } from '../optics/yield';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
 import { flatSheets } from '../optics/flat-sheet';
 import type { OpticalScene } from '../optics/scene';
@@ -218,6 +218,7 @@ export function createTraceHost(
 			const started = performance.now();
 			let helping = null as ReturnType<TileHelpers['beginView']> | null;
 			let gpuTile: GpuTile | null = null;
+			const unhurry = job.interim ? hurry(URGENCY.firstLight) : null;
 			try {
 				const { view } = job;
 				if (!perspective(view))
@@ -774,6 +775,7 @@ export function createTraceHost(
 				}
 				return last ?? { status: 'refused', epoch, reason: 'no-passes' };
 			} finally {
+				unhurry?.();
 				gpuTile?.end();
 				helping?.end();
 				if (running === token) running = null;

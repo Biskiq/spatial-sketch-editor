@@ -131,9 +131,9 @@ C1 already writes the path note that WS10 needs. Defining it later would open th
 
 | Checkpoint | Done when |
 | --- | --- |
-| D1 · Path notes, 8 bytes for each path: where it went | Conservative. A path may be named without need, but never missed: also through formerly empty space, on changed trajectories and under changed sampling |
-| D2 · Repair: subtract the old light of named paths, add the new | Bit-identical to a fresh solve of the edited World with the same aims. Any change of aims is itself a dependency |
-| D3 · Sky light split at the horizon | A gain edit of the sky scales its half and equals a fresh solve |
+| D1 · Path notes, 8 bytes for each path: where it went ([on](../../qa/g4-stage-6b/ws9-evidence.md#d1-and-d2--path-notes-and-exact-repair)) | Conservative. A path may be named without need, but never missed: also through formerly empty space, on changed trajectories and under changed sampling |
+| D2 · Repair: trace named paths anew and keep the blocks of the rest ([on](../../qa/g4-stage-6b/ws9-evidence.md#d1-and-d2--path-notes-and-exact-repair)) | Bit-identical to a fresh solve of the edited World with the same aims. Any change of aims is itself a dependency |
+| D3 · Sky light split at the horizon ([on](../../qa/g4-stage-6b/ws9-evidence.md#d3--sky-split-at-the-horizon)) | A gain edit of the sky scales its half and equals a fresh solve |
 | **D4 · Repair switched on** | Object, lamp, sky, material and undo journeys; cost of an object edit about the same at 1, 4 and 16 areas |
 | D5 · Aim and status by contribution | `missing-sampled-strata` tells a caster that is out of sight from one that was missed; peaks that matter on screen meet their goals |
 | E1 · Retention by the time a result saves for its bytes | Evicting anything changes time and never light |

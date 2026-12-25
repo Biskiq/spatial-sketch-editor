@@ -660,7 +660,7 @@ export function createWorldOpticalQueries(
 		options: {
 			readonly fallbackEpoch?: Epoch;
 			readonly coalesceKey?: string;
-			/** It may run while a solve does. */
+			/** It may run while a solve or a display does. */
 			readonly beside?: boolean;
 		} = {},
 	): Promise<T> {
@@ -740,16 +740,23 @@ export function createWorldOpticalQueries(
 		signal?: AbortSignal,
 	): Promise<TraceOutcome> =>
 		coordinated(
-			descriptorOf('trace-g3', 'g3/1', 'settled', `${job.sources.key}|${job.view.key}`, {
-				coverage: `view:${job.view.key}`,
-				resolution: `${job.view.width}x${job.view.height}`,
-				view: {
-					cameraKey: job.view.key,
-					projection: `${job.view.width}x${job.view.height}:${job.view.inverseProjection.join(',')}`,
-					viewport: [job.view.width, job.view.height],
-					displayPurpose: 'stage',
+			// The quick picture of first light is awaited as much as that light is.
+			descriptorOf(
+				'trace-g3',
+				'g3/1',
+				job.interim ? 'first-valid' : 'settled',
+				`${job.sources.key}|${job.view.key}`,
+				{
+					coverage: `view:${job.view.key}`,
+					resolution: `${job.view.width}x${job.view.height}`,
+					view: {
+						cameraKey: job.view.key,
+						projection: `${job.view.width}x${job.view.height}:${job.view.inverseProjection.join(',')}`,
+						viewport: [job.view.width, job.view.height],
+						displayPurpose: 'stage',
+					},
 				},
-			}),
+			),
 			signal,
 			async (combined) => {
 				const result = await work<TraceOutcome>(
@@ -765,6 +772,7 @@ export function createWorldOpticalQueries(
 			},
 			{
 				coalesceKey: `trace-g3|${job.view.key}|${job.sources.key}|${job.view.width}x${job.view.height}`,
+				beside: job.interim === true,
 			},
 		);
 

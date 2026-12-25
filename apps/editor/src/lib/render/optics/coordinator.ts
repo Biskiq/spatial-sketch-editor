@@ -1061,14 +1061,19 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		activeWorkers = threads.size;
 	}
 
-	/** A queued unit that may join the thread of an active one that is no more urgent. */
+	/** A queued unit that may join the thread of the only active one there, if that is no more urgent. */
 	function nextBeside(at: number): Queued<unknown> | null {
 		for (const { options, rank } of activeWorkerEntries) {
-			if (options.beside || options.thread === undefined) continue;
+			if (options.thread === undefined) continue;
+			const there = [...activeWorkerEntries].filter((o) => o.options.thread === options.thread);
+			if (there.length > 1) continue;
 			const joining = workerQueue.find(
 				(entry) =>
 					entry.options.beside === true &&
 					entry.options.thread === options.thread &&
+					// Newer work of the same kind waits, so that the newest can still replace it.
+					(entry.options.coalesceKey === undefined ||
+						entry.options.coalesceKey !== options.coalesceKey) &&
 					entry.rank <= rank &&
 					isEligibleWorkerEntry(entry, at),
 			);
