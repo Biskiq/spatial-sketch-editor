@@ -153,9 +153,9 @@ export function createWs6Objective(input: {
 			);
 		deterministicZeroSources.push(sourceId);
 	}
-	const sparseSources = [...new Set(input.sparseSources ?? Object.keys(vBySource))].sort(
-		compareCodeUnits,
-	);
+	const sparseSources = [
+		...new Set(input.sparseSources ?? (sparseRequired ? Object.keys(vBySource) : [])),
+	].sort(compareCodeUnits);
 	for (const sourceId of sparseSources) {
 		if (!(sourceId in vBySource))
 			return objectiveFailure(
@@ -673,16 +673,6 @@ export type Ws6AllocationInput = {
 	readonly replicateCount?: number;
 };
 
-export type Ws6ObjectiveAllocationDetail = {
-	readonly objectiveId: string;
-	readonly target: number;
-	readonly work: number;
-	readonly variance: number;
-	readonly desiredRoots: number;
-	readonly zeroContribution: boolean;
-	readonly zeroDenominator: boolean;
-};
-
 export type Ws6SourceAllocation = {
 	readonly sourceId: string;
 	readonly targetRoots: number;
@@ -696,7 +686,6 @@ export type Ws6SourceAllocation = {
 	readonly unresolvedFlags: readonly string[];
 	readonly planReasons: readonly string[];
 	readonly deterministicZeroOnly: boolean;
-	readonly perObjective: readonly Ws6ObjectiveAllocationDetail[];
 	readonly predictedShortfall: {
 		readonly desiredRoots: number;
 		readonly cappedRoots: number;
@@ -1157,7 +1146,6 @@ export function* allocateWs6TargetsSteps(
 	if (!Array.isArray(input.objectives) || input.objectives.length === 0)
 		return allocationFailure('empty-objectives', 'WS6 allocation requires at least one objective.');
 	const seenObjective = new Set<string>();
-	const objectiveIds = new Set<string>();
 	for (const objective of input.objectives) {
 		if (seenObjective.size % ALLOCATION_STEP === ALLOCATION_STEP - 1) yield;
 		if (seenObjective.has(objective.objectiveId))
@@ -1166,7 +1154,6 @@ export function* allocateWs6TargetsSteps(
 				`Duplicate WS6 allocation objective ${objective.objectiveId}.`,
 			);
 		seenObjective.add(objective.objectiveId);
-		objectiveIds.add(objective.objectiveId);
 		if (!Number.isFinite(objective.target) || objective.target < 0)
 			return allocationFailure(
 				'invalid-target',
@@ -1187,14 +1174,12 @@ export function* allocateWs6TargetsSteps(
 		}
 	}
 	const perSourceDesired = new Map<string, number>();
-	const perSourceDetails = new Map<string, Ws6ObjectiveAllocationDetail[]>();
 	const perSourceUnresolved = new Map<string, Set<string>>();
 	const perSourceReasons = new Map<string, Set<string>>();
 	const perSourceSparse = new Map<string, boolean>();
 	const perSourceZeroOnly = new Map<string, boolean>();
 	for (const source of sortedSources) {
 		perSourceDesired.set(source.sourceId, WS6_BASE_ROOTS);
-		perSourceDetails.set(source.sourceId, []);
 		const flags = new Set<string>(source.unresolvedFlags ?? []);
 		if (source.sparseCasterSupport === true) {
 			flags.add('sparse-caster-support');
@@ -1237,17 +1222,6 @@ export function* allocateWs6TargetsSteps(
 						.add(`zero-denominator:${objective.objectiveId}`);
 					perSourceReasons.get(source.sourceId)!.add(`zero-denominator:${objective.objectiveId}`);
 				}
-				perSourceDetails.get(source.sourceId)!.push(
-					Object.freeze({
-						objectiveId: objective.objectiveId,
-						target: 0,
-						work: source.validationWork,
-						variance: v,
-						desiredRoots: 0,
-						zeroContribution: v === 0,
-						zeroDenominator: true,
-					}),
-				);
 				if (v > 0) perSourceZeroOnly.set(source.sourceId, false);
 			}
 			continue;
@@ -1281,17 +1255,6 @@ export function* allocateWs6TargetsSteps(
 				else if (!Number.isFinite(n)) perSourceDesired.set(source.sourceId, n);
 				perSourceZeroOnly.set(source.sourceId, false);
 			}
-			perSourceDetails.get(source.sourceId)!.push(
-				Object.freeze({
-					objectiveId: objective.objectiveId,
-					target: T,
-					work: c,
-					variance: v,
-					desiredRoots: n,
-					zeroContribution,
-					zeroDenominator: false,
-				}),
-			);
 		}
 	}
 	const sourceAllocations: Ws6SourceAllocation[] = [];
@@ -1345,7 +1308,6 @@ export function* allocateWs6TargetsSteps(
 		}
 		const exponentFromTarget = Math.max(0, Math.round(Math.log2(targetRoots / WS6_BASE_ROOTS)));
 		const targetPerReplicate = targetRoots / replicateCount;
-		// Thousands of details, owned and frozen above: `freezeContract` would copy them all again.
 		sourceAllocations.push(
 			Object.freeze({
 				sourceId: source.sourceId,
@@ -1364,7 +1326,6 @@ export function* allocateWs6TargetsSteps(
 					[...perSourceReasons.get(source.sourceId)!].sort(compareCodeUnits),
 				),
 				deterministicZeroOnly: perSourceZeroOnly.get(source.sourceId) === true,
-				perObjective: Object.freeze(perSourceDetails.get(source.sourceId)!),
 				predictedShortfall,
 			}),
 		);
@@ -1389,14 +1350,6 @@ export function* allocateWs6TargetsSteps(
 			.map((allocation) => allocation.sourceId),
 	});
 	if (!planRes.ok) return allocationFailure(planRes.reason, planRes.message);
-	// Verify every source has an explicit objective accounting entry.
-	for (const source of sortedSources) {
-		if ((perSourceDetails.get(source.sourceId)?.length ?? 0) !== objectiveIds.size)
-			return allocationFailure(
-				'objective-accounting-mismatch',
-				'WS6 allocation objective accounting is incomplete.',
-			);
-	}
 	const unresolvedFlags = [
 		...new Set(sourceAllocations.flatMap((a) => [...a.unresolvedFlags])),
 	].sort(compareCodeUnits);

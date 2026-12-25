@@ -920,8 +920,6 @@ describe('WS6-correct Slice 4 · allocation objectives and targets', () => {
 		expect(zeroDen.ok).toBe(true);
 		if (!zeroDen.ok) return;
 		const a = zeroDen.sources[0]!;
-		expect(a.perObjective[0]!.zeroDenominator).toBe(true);
-		expect(a.perObjective[0]!.zeroContribution).toBe(false);
 		expect(a.targetRoots).toBe(2 ** 21);
 		expect(a.unresolvedFlags).toContain('zero-denominator:o-zero');
 		expect(a.planReasons).toContain('zero-denominator:o-zero');
@@ -932,7 +930,6 @@ describe('WS6-correct Slice 4 · allocation objectives and targets', () => {
 		expect(deterministic.ok).toBe(true);
 		if (!deterministic.ok) return;
 		const da = deterministic.sources[0]!;
-		expect(da.perObjective[0]!.zeroContribution).toBe(true);
 		expect(da.deterministicZeroOnly).toBe(true);
 		expect(da.targetRoots).toBe(32768);
 		expect(deterministic.productionPlan.deterministicZeroSources).toContain('A');

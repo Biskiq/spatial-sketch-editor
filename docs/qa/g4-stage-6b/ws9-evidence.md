@@ -326,7 +326,7 @@ Live, 16 GB M2. One gallery: cold 34.7 s, move 20.7 s, undo 20.7 s, with the sam
 ## Edits of light
 
 Live gallery, 16 GB M2: lamp 4.7–4.9 s (before 8.7–9.0), sky 6.0 s (10.1), hour 22.4 s once and 28.0 s once (36.7), move 17.9 s, move beside a dimmed lamp 18.4 s, undo of
-hour, move and lamp together 16.0 s. **All but cold miss their targets.** Settled lamp and sky pictures are pixel-identical to those before; after six edits, undo and
+hour, move and lamp together 16.0 s. **All miss their targets, and so does cold (33.5 s against 12–25).** Settled lamp and sky pictures are pixel-identical to those before; after six edits, undo and
 move have the accuracy reports of a first undo and move.
 
 - `kept-design.test.ts`: a design serves twice the sun with the paths and aims of its pilots, targets twice as large, and light within 4 σ of a fresh design; two
@@ -334,6 +334,17 @@ move have the accuracy reports of a first undo and move.
 - `patch-response.test.ts`: other light and other colours over kept areas give bit for bit the fresh result; other patches, or another order of them, do not find these areas.
 - `photon-block.test.ts`: a block without a stale path is the earlier block itself.
 - **Only seen live:** a helper plans the design after a change of hour. No test starts a scene host with helpers.
+
+## Large Worlds
+
+Live, 16 GB M2, peak JavaScript of all threads. Eight galleries: cold 140–143 s, move 77–78 s, 3.3 GB used and 3.8 GB reserved of about 4; before, the page crashed. The
+same accuracy report in two runs. Twelve and sixteen galleries are refused with `receiver-leaf-budget-exceeded` and keep their ordinary light. One gallery is unchanged.
+
+- **Eight galleries is the edge, and one crash away.** Nothing measures JavaScript memory while the engine runs; the cell limit is what stands in for it.
+- The limit of 131,072 cells does not grow with memory. Letting it grow crashed the page at twelve and sixteen galleries.
+- Recipe keys are digests (`g4-forward-*/v2`). Budgeted paths do not change; CPU reference paths take other random numbers. Mean flux over 240 seeds: 1.1 standard errors
+  from the analytic value. Two tests of one draw now use more paths under the same bounds.
+- A cost of an edit that does not depend on the size of the World is **not reached**: a move takes 18 s at one gallery, 36 s at four and 78 s at eight.
 
 ## Candidates for consolidation before WS7
 

@@ -545,7 +545,11 @@ export function createTileHelpers(options: {
 					kind: 'design',
 					id,
 					design: { ...design, gpuBytes: lease || !capacity ? wanted.gpu : 0 },
-				}));
+				})).finally(() => {
+					// Planning fills its memory, which it gives back only by leaving. Its receivers are of use to
+					// it only where the workers trace the paths.
+					if (options.photons) drop(helper);
+				});
 			});
 			// The solve it plans may have to wait for its turn; the helper need not wait with it.
 			void result.then(end, end);

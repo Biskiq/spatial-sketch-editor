@@ -742,6 +742,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		const rgbRig = buildRig(scene, rgbUnits, [{ uuid: 's-unit', leafId: 'leaf-u', areaM2: 16 }], {
 			source: srcColouredRgb,
 			shading: unitShading,
+			count: 4000,
 		});
 		const ownRgb = createOwnershipLedger(rgbRig.snapshot, CEILINGS);
 		const storeRgb = createRawMeasureStore({
@@ -767,9 +768,9 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			snapshot: rgbRig.snapshot,
 			replicateId: 'r0',
 			firstOrdinal: 0,
-			count: 1000,
+			count: 4000,
 			attemptId: 'coloured-rgb',
-			memory: budgetFor(1000),
+			memory: budgetFor(4000),
 		});
 		expect(execRgb.status).toBe('committed');
 		const readRgb = storeRgb.readRawMeasure({

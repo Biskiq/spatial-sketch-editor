@@ -6,6 +6,7 @@ import type { FogVolume } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { intersectEmitter, type RectEmitter } from '../emitters/sampling';
+import { drainSteps } from '../optics/cooperative';
 import type { OpticalScene } from '../optics/scene';
 import type { Interface, OpticalHit, SurfaceShading } from '../optics/types';
 import { luminance, type From } from '../transport/context';
@@ -48,6 +49,7 @@ import {
 	type SinkPayload,
 	type SpectralMeasureTag,
 } from './incident-quantity';
+import { digest128Steps } from './measure-stage';
 import { EMPTY_PREFIX_FLAGS, advancePrefixFlags } from './path';
 import type { SamplingPlan } from './sampling-plan';
 import type { QualifiedUnitConversion } from './units';
@@ -342,6 +344,10 @@ function sourceProposalFamily(source: AdmittedForwardSource): string {
 	return 'emissive-mesh-power-area-cdf';
 }
 
+/** These describe the whole scene, over a megabyte for a large one, and every plan and wave holds them. */
+const recipeKey = (contract: string, parts: readonly unknown[]) =>
+	`${contract}:${drainSteps(digest128Steps(encodeCanonicalTuple(parts)))}`;
+
 /** Derive canonical physical, sampling and proposal keys from actual producer & transport inputs. */
 export function deriveForwardProducerRecipe(input: {
 	readonly source: AdmittedForwardSource;
@@ -398,8 +404,7 @@ export function deriveForwardProducerRecipe(input: {
 	}
 	const limits: ForwardTransportLimits = { ...DEFAULT_FORWARD_LIMITS, ...input.limits };
 	const opaqueMode: OpaqueProposalMode = input.opaqueProposalMode ?? 'label-after-direction';
-	const physicalRecipeKey = encodeCanonicalTuple([
-		'g4-forward-physical/v1',
+	const physicalRecipeKey = recipeKey('g4-forward-physical/v2', [
 		input.source.sourceId,
 		input.source.storedGain,
 		physicalSourceDescriptor(input.source),
@@ -415,8 +420,7 @@ export function deriveForwardProducerRecipe(input: {
 				]
 			: []),
 	]);
-	const proposalKey = encodeCanonicalTuple([
-		'g4-forward-proposal/v1',
+	const proposalKey = recipeKey('g4-forward-proposal/v2', [
 		sourceProposalFamily(input.source),
 		opaqueMode,
 		input.spectral.mode,
@@ -444,8 +448,7 @@ export function deriveForwardProducerRecipe(input: {
 	const skyGuideTerm = input.skyCasterGuide
 		? [input.skyCasterGuide.baseShare, input.skyCasterGuide.boxes.map((box) => [box.min, box.max])]
 		: null;
-	const samplingRecipeKey = encodeCanonicalTuple([
-		'g4-forward-sampling/v1',
+	const samplingRecipeKey = recipeKey('g4-forward-sampling/v2', [
 		FORWARD_PDF_FAMILY,
 		proposalKey,
 		launchGuideTerm === null ? null : [LAUNCH_GUIDE_PDF_FAMILY, launchGuideTerm],

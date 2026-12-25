@@ -15,12 +15,13 @@
 // TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json.
 // HEAP=1 reads the JavaScript memory of the page and every worker each second. They share one space of 4 GB.
 // ALLOC=1 samples what each worker keeps past young collections, also when it is dropped later: <worker>-<n>.heapprofile.
+// LIVE=<megabytes> samples what each worker still holds, and writes it each time that its memory grows by so much: <worker>-<seconds>.live.json.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE } = process.env;
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
 const dir = `${OUT}/${tag}`;
@@ -75,6 +76,8 @@ try {
 			workers.set(sessionId, { name: targetInfo.url.split('/').pop().split('?')[0], from: at() });
 			if (ALLOC && /scene\.worker|tile\.worker/.test(targetInfo.url))
 				void send('HeapProfiler.startSampling', { samplingInterval: 2 ** 18, includeObjectsCollectedByMajorGC: true }, sessionId);
+			if (LIVE && /scene\.worker|tile\.worker/.test(targetInfo.url))
+				void send('HeapProfiler.startSampling', { samplingInterval: 2 ** 17 }, sessionId);
 			if (PROFILE && /scene\.worker|tile\.worker/.test(targetInfo.url)) {
 				void send('Profiler.enable', {}, sessionId);
 				void send('Profiler.setSamplingInterval', { interval: 4000 }, sessionId);
@@ -179,6 +182,14 @@ try {
 			const time = at();
 			const rows = await Promise.all([one('page', root), ...[...workers].map(([id, w]) => one(w.name, id))]);
 			record.heap.push([time, ...rows]);
+			for (const [i, [id, w]] of [...workers].entries()) {
+				const used = rows[i + 1]?.[1] ?? 0;
+				if (!LIVE || used < (w.written ?? 0) + +LIVE) continue;
+				w.written = used;
+				void send('HeapProfiler.getSamplingProfile', {}, id).then((held) => {
+					if (held?.profile) writeFileSync(`${dir}/${w.name.split('.')[0]}-${id.slice(0, 4)}-${Math.round(time)}s-${used}MB.live.json`, JSON.stringify(held.profile));
+				});
+			}
 		}, 1000).unref();
 	}
 	if (FRAMES)

@@ -359,6 +359,17 @@ export type Ws6ValidationVarianceSummary = {
 	readonly allZero: boolean;
 };
 
+/** What most lights leave in most regions: nothing. One object says so for all of them. */
+const darkSummaries = new Map<number, Ws6ValidationVarianceSummary>();
+function darkSummary(roots: number): Ws6ValidationVarianceSummary {
+	let dark = darkSummaries.get(roots);
+	if (!dark) {
+		dark = Object.freeze({ roots, observedRoots: 0, mean: 0, variance: 0, allZero: true });
+		darkSummaries.set(roots, dark);
+	}
+	return dark;
+}
+
 /** Per-root mean and unbiased variance over all launched roots, zeros included. */
 function summarizeRootTotals(
 	totals: ReadonlyMap<string, Float64Array> | undefined,
@@ -374,6 +385,7 @@ function summarizeRootTotals(
 			observedRoots += 1;
 		}
 	}
+	if (observedRoots === 0) return darkSummary(totalRoots);
 	const mean = sum / totalRoots;
 	let squares = (totalRoots - observedRoots) * mean * mean;
 	for (const values of totals?.values() ?? []) {
@@ -385,7 +397,7 @@ function summarizeRootTotals(
 		observedRoots,
 		mean,
 		variance: totalRoots > 1 ? squares / (totalRoots - 1) : 0,
-		allZero: observedRoots === 0,
+		allZero: false,
 	});
 }
 
@@ -887,12 +899,17 @@ export function* ws6ValidationRegionVarianceSteps(
 		regionTotalsBySource.set(stream.sourceId, regionTotals);
 		leafTotalsBySource.set(stream.sourceId, leafTotals);
 	}
-	const channelSummaries = (totals: RootTotals | undefined, totalRoots: number) =>
+	const summarize = (totals: RootTotals | undefined, totalRoots: number) =>
 		Object.freeze(
 			Array.from({ length: channelCount }, (_, c) =>
 				summarizeRootTotals(totals, c + 1, totalRoots),
 			),
 		);
+	const dark = new Map(
+		input.streams.map(({ roots }) => [2 * roots, summarize(undefined, 2 * roots)]),
+	);
+	const channelSummaries = (totals: RootTotals | undefined, totalRoots: number) =>
+		totals ? summarize(totals, totalRoots) : dark.get(totalRoots)!;
 	const summaries: Ws6ValidationRegionSummary[] = [];
 	for (const region of regions) {
 		yield;

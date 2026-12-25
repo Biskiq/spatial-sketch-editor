@@ -1154,6 +1154,35 @@ Four galleries: a move takes 36.2 s, before 40.9.
 - **History leaves no trace.** After six edits, undo and move have the same accuracy reports as right after the first solve; lamp and sky pictures are identical to the pixel.
 - The targets are 2–3 s for a lamp and 5 s for the sky. Of the lamp's 4.7 s, light exchanged between surfaces takes 0.8, its display 1.6 and the last picture 0.8.
 
+## 47. Large Worlds and the 4 GB of JavaScript · 25 December
+
+**Question.** What happens past four galleries, now that budgets grow? The page and its workers share about 4 GB of JavaScript objects on any machine, however
+much memory it has, and the memory ledger does not see them.
+
+**Found.** Eight galleries crashed the page, and had done so before budgets grew. The planner alone held 2.5 GB.
+
+**Changed.** (1) The planner keeps one shared object for "no light here" instead of one for every light, region and channel, and no longer keeps a record per accuracy
+target that only a test read. (2) A recipe is named by a 128-bit digest instead of a text of up to a megabyte that every plan repeated. (3) A helper leaves after planning
+and is replaced, because a worker gives its memory back only so. (4) The controller no longer refuses a solve by a fixed 1 GiB that nobody had stated.
+
+| Galleries, 16 GB M2 | Cold | Move | Peak JavaScript, used / reserved |
+| ---: | ---: | ---: | ---: |
+| 1 | 33.8 s | 18.1 s | 1.5 / 1.8 GB |
+| 8, before | crashed | – | – |
+| 8, after | 140–143 s | 77–78 s | 3.3 / 3.8 GB |
+| 12 and 16 | refused | – | 2.8 / 3.0 GB |
+
+- **Eight galleries is the edge.** 0.2 GB of 4 is left. Next come the scene worker's messages from helpers (280 MB) and accuracy targets (170 MB).
+- **A limit that must stay.** Twelve and sixteen galleries need more cells than the limit of 131,072 allows. Letting that limit grow with the World, as the budgets do, turned
+  a clean refusal into a crash at 105 and 139 s, so it was taken back. Refused Worlds keep their ordinary light and say `receiver-leaf-budget-exceeded`. To go
+  further, cells must move from objects into typed arrays, which are not part of the 4 GB.
+- **An unchanged checksum that looked wrong.** The digest changes the names that seed random numbers, yet the gallery's accuracy report stayed the same to the last digit. The
+  page did run the digest: its budgeted paths are seeded by light, replicate and target only, so that repair can replay them.
+- **Two tests that one draw could fail.** The CPU reference paths do take their seeds from those names, and two tests of a single draw then missed their bounds (5.05 % against 5 %; 4 standard errors
+  estimated from two replicates). Over 240 other seeds the mean flux is 0.12 % from the analytic value, 1.1 standard errors. Both tests now draw four times as many paths; their bounds are unchanged.
+- **More helpers do not help this machine.** Three, four and five helpers gave 33.1, 34.7 and 35.6 s cold and 18.5, 20.0 and 20.9 s for a move, against 33.5 and 17.9 with two.
+- **Left as it is.** The first display holds the scene thread for 13–18 s of a cold solve. Letting the solve in would save at most 3 s and show indirect light about 3 s later.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
