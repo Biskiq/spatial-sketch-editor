@@ -90,7 +90,9 @@ const scale = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
 
 /** An orthonormal tangent pair (t, b) with t × b = n, for a unit n. */
 export function tangentFrame(n: Vec3): readonly [Vec3, Vec3] {
-	const sign = n[2] >= 0 ? 1 : -1;
+	// Not at zero, where the rounding of an upright wall's normal would turn the frame. The GPU's
+	// `frameOf` turns at the same place, so that the same draws give the same directions.
+	const sign = n[2] >= -1e-6 ? 1 : -1;
 	const a = -1 / (sign + n[2]);
 	const b = n[0] * n[1] * a;
 	return [

@@ -17,6 +17,7 @@ import {
 	sampleEmitter,
 	selectEmitter,
 	selectionProbability,
+	tangentFrame,
 	type ConeEmitter,
 	type DiscEmitter,
 	type RectEmitter,
@@ -207,5 +208,30 @@ describe('source selection and MIS', () => {
 		expect(powerHeuristic(a, b) + powerHeuristic(b, a)).toBeCloseTo(1, 15);
 		expect(powerHeuristic(Infinity, 3)).toBe(1);
 		expect(powerHeuristic(0, 3)).toBe(0);
+	});
+});
+
+describe('tangentFrame', () => {
+	it('does not turn with the rounding of an upright normal', () => {
+		// Both ways of rounding a wall's normal must scatter the same draws the same way.
+		const [t, b] = tangentFrame([1, 0, 0]);
+		for (const z of [2e-16, -2e-16, 3e-8, -3e-8]) {
+			const turned = tangentFrame([1, 0, z]);
+			for (let c = 0; c < 3; c++) {
+				expect(turned[0][c]).toBeCloseTo(t[c]!, 6);
+				expect(turned[1][c]).toBeCloseTo(b[c]!, 6);
+			}
+		}
+	});
+
+	it('is orthonormal and right-handed on either side of where it turns', () => {
+		for (const z of [-1, -0.7, -1e-5, -1e-6, 0, 1e-5, 0.7, 1]) {
+			const n: Vec3 = [0.6 * Math.sqrt(1 - z * z), 0.8 * Math.sqrt(1 - z * z), z];
+			const [t, b] = tangentFrame(n);
+			const cross = [t[1] * b[2] - t[2] * b[1], t[2] * b[0] - t[0] * b[2], t[0] * b[1] - t[1] * b[0]];
+			for (let c = 0; c < 3; c++) expect(cross[c]).toBeCloseTo(n[c]!, 12);
+			expect(Math.hypot(...t)).toBeCloseTo(1, 12);
+			expect(t[0] * b[0] + t[1] * b[1] + t[2] * b[2]).toBeCloseTo(0, 12);
+		}
 	});
 });
