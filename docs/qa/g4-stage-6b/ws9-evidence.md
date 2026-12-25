@@ -142,12 +142,18 @@ until C3, since only budgeted paths can be traced this way.
 | World | Source | Roots that differ | Light on the receivers |
 | --- | --- | ---: | --- |
 | Samples: mirror, brushed metal, clear, dispersive and frosted glass | Sun, bulb, spot, panel | 0–0.006 % | Within 0.02 % |
-| Gallery | Three lamps | 0.006–0.41 % | Two within 0.02 %; one 2.4 %, within its scatter |
+| Gallery | Three lamps | 0–0.006 % | Within 0.001 % |
 | Gallery | Sun, moon, sky | 0.8–1.8 % | Within 0.03 % |
 
-**Why the gallery differs more.** Every differing first hit that was looked at lies where two surfaces share one plane: a
-wall's top under a lid, or two finishes of one wall. Rounding decides on the CPU too which of them is met, so neither answer
-is the right one.
+**Why the gallery differs more.** For the sun, the moon and the sky, every differing first hit that was looked at lies where
+two surfaces share one plane: a wall's top under a lid, or two finishes of one wall. Rounding decides on the CPU too which of
+them is met. None of that light goes on to a receiver.
+
+**Corrected in C2.** The table first gave 0.41 % for one lamp, with its light 2.4 % apart, and the same explanation. That was
+wrong. 28 % of that lamp's light landed in other cells, which the check printed and did not judge. The CPU turned the frame
+of a surface where its normal's z passes zero, the GPU at −1e-6; an upright wall's normal has a z of −2e-16 from rounding, so
+the same draws went another way. Neither was biased. Both now turn at −1e-6 (`tangentFrame`), and the check fails when more
+than 0.2 % of the light lands elsewhere. Paths of the CPU that meet such walls are thereby drawn anew.
 
 Fixed on the way, also for the view: of two faces of one object in one place, the GPU took the first in its own order and not
 in the mesh's.
@@ -163,6 +169,42 @@ JavaScript memory at the end of the solve, all threads: gallery 1.9 GB used, Hal
 
 **What is left of the gallery's 54 s.** The light that rough surfaces gather takes 29 s of work on three threads, planning
 traces its pilots on one thread for 9 s, and smoothing takes about 9 s. C2 takes these.
+
+## C2 · Gathering and pilots on the GPU
+
+**Result.** The light that rough surfaces gather, and the pilot paths of a plan, are traced on the GPU too. A cold gallery
+takes 41 s instead of 54, the Hall 58 instead of 61.
+
+- **Gathering** uses the CPU's draws, so it needs no budgets and is on. The photons that light a mirrored view are still
+  traced by the CPU, once for each batch. Workers go on gathering beside the GPU, and do so alone without one.
+- **Pilots** belong to budgeted plans, so they are off until C3 like the paths of C1. The worker that plans has a device of
+  its own; 32 MB for it are reserved in the I2 ledger first, and without them the CPU traces the pilots.
+- What pilots measure is folded by one routine, whoever traced them. Work is now counted in rays, which every tracer knows.
+- `record-runner.ts` holds what both kernels share: batches, pacing, overflow, the lease.
+
+`photons.mjs`, gallery, 3,000 cells, each against the CPU's own:
+
+| Source | Cells that differ | Light |
+| --- | ---: | ---: |
+| Sun, moon | 0 | Same |
+| Sun, moon, by reflection | 0–0.008 % | Same |
+| Sky | 0.033 % | Within 0.06 % |
+
+The GPU took 0.26 s for them, the CPU 1.2 s. It gave none back. Longest submission 20 ms.
+
+Live and cold on the 16 GB M2, budgets on, one run each, seconds until the finished light:
+
+| World | C1 | Gathering | Gathering and pilots |
+| --- | ---: | ---: | ---: |
+| Gallery | 54.4 | 47.4 | 40.6 |
+| Hall, one cell size | 61.3 | 56.2 | 57.7 |
+
+The Hall gained nothing from its pilots in the one run made; it is not known yet whether that is scatter.
+
+**What is left of the gallery's 41 s.** 12 s pass before the solve starts, of which installing the scene takes 3.7. Then
+coverage, reconstruction, smoothing and the records of paths on one or two threads, while the others mostly wait.
+
+**Still to do in C2.** Reconstruction and the hand-off to D1; the memory peak.
 
 ## Candidates for consolidation before WS7
 

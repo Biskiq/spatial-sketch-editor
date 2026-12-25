@@ -103,7 +103,7 @@ events, dispersive replay or provisional light. Those views run on the CPU.
 | B1 · Areas and cell size for each area, still on the CPU ([built, off](../../qa/g4-stage-6b/ws9-evidence.md#b1--areas)) | One area gives the present result; flux and light across area borders are conserved; no World is coarsened as a whole |
 | B2 · Path budgets for each source and glass object ([built, off](../../qa/g4-stage-6b/ws9-evidence.md#b2--path-budgets)) | Unbiased against the present estimator; adding a distant pane changes no path that misses it |
 | C1 · First arrivals on the GPU ([built, off](../../qa/g4-stage-6b/ws9-evidence.md#c1--light-paths-on-the-gpu)) | Same draws, same paths but for a stated share; conservation within 1e-5; what is unsupported goes to the CPU |
-| C2 · Gathering, reconstruction and the hand-off to D1 | Same field as the CPU within the accepted peak, width and flux limits |
+| C2 · Gathering ([on](../../qa/g4-stage-6b/ws9-evidence.md#c2--gathering-and-pilots-on-the-gpu)), reconstruction and the hand-off to D1 | Same field as the CPU within the accepted peak, width and flux limits |
 | **C3 · Switched on** | Affected witnesses pass; cold, lamp, sky and hour in open, connected and multilevel Worlds; worker steps and frames within §5.3; memory within the floor |
 
 **JavaScript memory is a target of WS9, not a limit.** The pages and workers that a browser puts in one process

@@ -214,7 +214,7 @@ import {
 	type ForwardBlockTracer,
 } from './forward-blocks';
 import type { OrderedRootRange } from './measure-types';
-import type { SolveHelp } from './solve-help';
+import type { PathRecorder, SolveHelp } from './solve-help';
 import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
 import { reflectedSourcesOf } from './reflected-gather';
 import { hashString128 } from './measure-stage';
@@ -416,6 +416,8 @@ export type CausticDesignSetup = {
 	readonly job: CausticJob;
 	/** Memory that the plan may count on. */
 	readonly cpuBytes: number;
+	/** Memory on the GPU that it may use while it plans; none keeps it off the GPU. */
+	readonly gpuBytes?: number;
 };
 
 /** Plan a solve; the same scene and job give the same plan wherever it is made. */
@@ -423,6 +425,8 @@ export const designCausticProduction = (
 	scene: OpticalScene,
 	{ epoch, job, cpuBytes }: CausticDesignSetup,
 	stopped: () => boolean,
+	/** Traces the pilots, if it can. */
+	paths?: PathRecorder,
 ): Promise<PlannedProduction> =>
 	planProduction({
 		scene,
@@ -431,7 +435,10 @@ export const designCausticProduction = (
 		epoch,
 		job,
 		stopped,
-		observers: { capacity: createOpticalCapacity({ cpu: cpuBytes, gpu: 0 }) },
+		observers: {
+			capacity: createOpticalCapacity({ cpu: cpuBytes, gpu: 0 }),
+			...(paths ? { paths } : {}),
+		},
 	});
 
 const NO_D1: CausticD1Host = {
@@ -2103,6 +2110,9 @@ async function runProductionSession(
 						sourceId: source.sourceId,
 						requiredCasters,
 						guideBoxes: productionGuide(source)?.boxes.length ?? 0,
+						recorder: observers.paths
+							? (transport, most) => observers.paths!.record({ scene, transport, most })
+							: null,
 						openWave: (wave, rootsPerReplicate) =>
 							openPilot({
 								source,

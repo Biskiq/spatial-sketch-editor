@@ -16,8 +16,9 @@ import {
 	ROOT_STATE,
 	ROOT_WORDS,
 } from '../../g4/photon-records';
-import { WAVELENGTH_NODES } from '../../g4/wavelength-lanes';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
+import { LANES_WGSL, STRIDE, TABLES_WGSL } from './lanes';
+import { SHEET_WGSL } from './sheet';
 
 /** Labels that a path may earn besides those of the surfaces it meets, from the highest bit down. */
 export const WALK_LABELS = [
@@ -34,8 +35,6 @@ export const SOURCE_FLAG = { shadow: 1, gathers: 2, reflects: 4 } as const;
 /** Bounces from which a path may be ended early, as `makeTransport` has it. */
 export const ROULETTE_START = 4;
 
-const STRIDE = WAVELENGTH_NODES / 8;
-
 export const BINDINGS_WGSL = /* wgsl */ `
 struct Uniforms {
 	entries: u32, triangles: u32, normals: u32, basis: u32,
@@ -44,16 +43,8 @@ struct Uniforms {
 	/** The grid that path notes speak of: its lowest corner, cells in a metre, cells. */
 	noteFrom: vec4f, noteScale: vec4f, noteCells: vec4u,
 }
-@group(0) @binding(0) var<uniform> u: Uniforms;
-@group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
-@group(0) @binding(2) var<storage, read> world: array<vec4f>;
-@group(0) @binding(3) var<storage, read> launch: array<vec4f>;
-/** Of each root: the two halves of its random numbers, its aim and its source. */
-@group(0) @binding(4) var<storage, read> asked: array<vec4u>;
-@group(0) @binding(5) var<storage, read_write> roots: array<vec4u>;
-@group(0) @binding(6) var<storage, read_write> deposits: array<vec4u>;
-@group(0) @binding(7) var<storage, read_write> landed: atomic<u32>;
-`;
+/** Of each root 'asked' holds the two halves of its random numbers, its aim and its source. */
+${TABLES_WGSL}`;
 
 const WALK_WGSL = /* wgsl */ `
 const G_OFF = 0u; const G_CLEAR = 1u; const G_GATHERED = 2u; const G_REFLECTED = 3u;
@@ -70,11 +61,6 @@ var<private> partedPoint: SurfacePoint;
 /** Weights of the wavelengths where they parted, and which of them are still to come. */
 var<private> partedWeights: array<f32, 8>;
 var<private> waiting: u32;
-
-var<private> weights: array<f32, 8>;
-var<private> lanes: u32;
-var<private> node: u32;
-var<private> hero: u32;
 
 /** Solids the path is inside of: occurrence and material. */
 var<private> inside: array<vec2u, 8>;
@@ -105,28 +91,14 @@ var<private> depositCount: u32;
 var<private> labels: u32;
 var<private> note: vec2u;
 
-fn basisOf(i: u32) -> vec3f { return launch[u.basis + i].xyz; }
-fn shareAt(c: vec3f, j: u32) -> f32 { return dot(c, basisOf(node + ${STRIDE}u * j)); }
-/** Expected power of the path as it is now. */
-fn power() -> f32 {
-	var sum = 0.;
-	for (var j = 0u; j < lanes; j++) { sum += weights[j]; }
-	return 400. * sum / f32(lanes);
-}
-fn scaleBy(c: vec3f) {
-	let grey = c.x == c.y && c.y == c.z;
-	for (var j = 0u; j < lanes; j++) { weights[j] *= max(0., select(shareAt(c, j), c.x, grey)); }
-}
-fn spreadOf() -> vec3f {
-	var sum = vec3f(0.);
-	var total = 0.;
-	for (var j = 0u; j < lanes; j++) {
-		total += weights[j];
-		sum += weights[j] * basisOf(node + ${STRIDE}u * j);
-	}
-	return select(vec3f(0.), sum / total, total > 0.);
-}
 fn drawAt(slot: u32) -> f32 { return unit(wordOf(8u + 8u * at.step + slot, at.lane)); }
+/** Draws of a rough sheet, however many it needs. */
+var<private> spares: u32;
+fn spareDraw() -> f32 {
+	let k = spares;
+	spares++;
+	return unit(wordOf(8u + 8u * at.step + 7u, select(1000000u + at.lane * 1024u + k, k, at.lane == 0u)));
+}
 
 fn occurrenceOf(entry: u32) -> u32 { return entryInfo(entry).z; }
 fn occurrenceFlags(o: u32) -> u32 { return bitcast<vec4u>(launch[occurrences + (o >> 2u)])[o & 3u]; }
@@ -209,15 +181,6 @@ fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> bool {
 		if (abs(dot(p, a)) <= dot(a, a) && abs(dot(p, b)) <= dot(b, b)) { return true; }
 	}
 	return false;
-}
-
-/** The way light turns at a shading normal, as light travels (Veach 1997); zero leaks. */
-fn turning(wo: vec3f, wi: vec3f, ns: vec3f, ng: vec3f) -> f32 {
-	let a = abs(dot(ns, wo));
-	let b = abs(dot(ng, wo));
-	let c = abs(dot(ng, wi));
-	if (!(a > 1e-12) || !(b > 1e-12) || !(c > 1e-12)) { return 0.; }
-	return a / b * c;
 }
 
 /** Ends few of the paths that still carry much, and most that carry little. */
@@ -325,77 +288,20 @@ fn meetOpaque(h: Hit, s: SurfacePoint) -> bool {
 	return finish();
 }
 
-struct SheetWay { direction: vec3f, weight: vec3f, kind: u32 }
-const S_LOST = 0u; const S_BACK = 1u; const S_THROUGH = 2u;
-fn spareDraw(count: ptr<function, u32>) -> f32 {
-	let k = *count;
-	*count += 1u;
-	return unit(wordOf(8u + 8u * at.step + 7u, select(1000000u + at.lane * 1024u + k, k, at.lane == 0u)));
-}
-/** A rough sheet is two rough interfaces with light going to and fro between them. */
-fn crossRough(m: u32, ng: vec3f, d: vec3f, choice: f32, filter_: vec3f) -> SheetWay {
-	let lost = SheetWay(d, vec3f(0.), S_LOST);
-	let entry = dot(d, ng) >= 0.;
-	var n = select(ng, -ng, entry);
-	var f = frameOf(n);
-	var wo = toLocal(f, -d);
-	if (!(wo.z > 0.)) { return lost; }
-	var g = Glass(1.5, sheetRoughness(m));
-	var within = false;
-	var weight = 1.;
-	var uc = choice;
-	var count = 0u;
-	for (var i = 0u; i < 128u; i++) {
-		let u1 = spareDraw(&count);
-		let u2 = spareDraw(&count);
-		let sample = sampleGlass(g, wo, uc, u1, u2);
-		if (!sample.valid || !(sample.pdf > 0.)) { return lost; }
-		weight *= sample.weight * sample.etap * sample.etap;
-		if (!(weight > 0.)) { return lost; }
-		let out = normalize(toWorld(f, sample.wi));
-		if (!sample.transmitted) {
-			if (!within) { return SheetWay(out, vec3f(weight), S_BACK); }
-			n = -n;
-			f = frameOf(n);
-		} else if (!within) {
-			within = true;
-			g.eta = 1. / 1.5;
-		} else if ((dot(out, ng) >= 0.) != entry) {
-			return SheetWay(out, vec3f(weight), S_BACK);
-		} else { return SheetWay(out, weight * filter_, S_THROUGH); }
-		wo = toLocal(f, -out);
-		if (!(wo.z > 0.)) { return lost; }
-		uc = spareDraw(&count);
-	}
-	return lost;
-}
 fn meetSheet(h: Hit, s: SurfacePoint) -> bool {
 	let m = entryInfo(h.entry).y;
 	let d = at.direction;
 	let before = power();
-	let along = dot(d, s.normal);
-	let cosine = min(1., abs(along));
+	let cosine = min(1., abs(dot(d, s.normal)));
 	let filtered = (materialFlags(m) & M_FILTERED) != 0u;
-	var back = 0.;
-	if (filtered) {
-		let F = fresnelInterface(cosine, 1., 1.5);
-		back = 2. * F / (1. + F);
-	}
+	let back = sheetReturn(m, cosine);
 	let through = sheetTransmission(m, cosine);
 	let passed = max(0., dot(through, spreadOf()));
 	if (!(back + passed <= 1. + 1e-5)) { return giveUp(); }
 	let kept = max(0., 1. - back - passed);
-	let choice = drawAt(4u);
 	let rough = sheetRoughness(m) > 0.;
-	var way = SheetWay(d, vec3f(0.), S_LOST);
-	if (rough) {
-		way = crossRough(m, s.normal, d, choice, select(vec3f(1.), materialRow(m, 3u).xyz, filtered));
-	} else {
-		let total = back + luminance(through);
-		let chance = back / total;
-		if (total > 0. && choice < chance) { way = SheetWay(normalize(d - 2. * along * s.normal), vec3f(total), S_BACK); }
-		else if (total > 0. && chance < 1.) { way = SheetWay(d, through / (1. - chance), S_THROUGH); }
-	}
+	spares = 0u;
+	let way = crossSheet(m, s.normal, d, drawAt(4u), back, through);
 	if (way.kind == S_LOST) {
 		absorbed += before * kept;
 		residual += before * (back + passed);
@@ -602,12 +508,7 @@ fn step() -> bool {
 	caster = ${NO_CASTER}u;
 	at = Place(Start(vec3f(0.), vec3f(0.), NONE, 0u), vec3f(0.), 0u, NONE, true, false, 0u, 0u, 0u, 1.);
 	pathNodes = 1u;
-	// In whole numbers: a rounded one could land beside its wavelength.
-	let word = wordOf(4u, 0u);
-	hero = (((word >> 16u) * ${WAVELENGTH_NODES}u) + (((word & 0xffffu) * ${WAVELENGTH_NODES}u) >> 16u)) >> 16u;
-	node = hero % ${STRIDE}u;
-	lanes = 8u;
-	for (var j = 0u; j < 8u; j++) { weights[j] = 1.; }
+	setOut(wordOf(4u, 0u));
 	gathering = select(G_OFF, G_CLEAR, (sourceFlags & ${SOURCE_FLAG.gathers}u) != 0u);
 	let start = launchPath(ask.w, ask.z);
 	at.from_.position = start.origin;
@@ -645,6 +546,8 @@ export const PHOTON_PROGRAM = [
 	HASH_WGSL,
 	SPECTRUM_WGSL,
 	SCATTER_WGSL,
+	LANES_WGSL,
+	SHEET_WGSL,
 	LAUNCH_WGSL,
 	WALK_WGSL,
 ].join('\n');

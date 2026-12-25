@@ -16,6 +16,9 @@ import {
 } from './forward-transport';
 import { pathAim, pathShares, type AimEvidence, type PathBudget } from './path-budgets';
 import { projectSpectralBundle } from './wavelength-lanes';
+import { recordedPilotSteps } from './photon-block';
+import type { PhotonRecords } from './photon-records';
+import type { PathRecorder } from './solve-help';
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
 import type {
 	Ws6CasterEvidence,
@@ -34,6 +37,20 @@ export const WS6_CASTER_EVIDENCE_MINIMUM = 64;
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
 
 type PilotDeposit = NonNullable<ForwardRootTraceResult['closedRoot']>['deposits'][number];
+
+/** What a pilot asks of a root, whoever traced it. */
+export type PilotRoot = {
+	readonly firstCasterOccurrencePath?: string | undefined;
+	readonly closedRoot?: {
+		readonly deposits: readonly (Pick<PilotDeposit, 'leafId' | 'payload'> & {
+			readonly address: Pick<PilotDeposit['address'], 'chart'>;
+		})[];
+	} | null;
+	readonly stats: Pick<ForwardRootTraceResult['stats'], 'queries'> & {
+		/** Absent where nobody counted them. */
+		readonly triangles?: number;
+	};
+};
 
 /**
  * Absolute physical scores of one deposit: `ranking` sums the linear channels
@@ -67,20 +84,45 @@ export async function traceWs6PilotRange(input: {
 	readonly clock: SliceClock;
 	readonly phase: string;
 	readonly shouldStop: () => boolean;
-	readonly onRoot: (trace: ForwardRootTraceResult, ordinal: number) => void;
+	/** What another tracer wrote down of these roots, if one did. */
+	readonly records?: Promise<PhotonRecords | null> | null;
+	readonly onRoot: (trace: PilotRoot, ordinal: number) => void;
 }): Promise<boolean> {
-	const { transport, replicateId, count, clock, shouldStop } = input;
+	const { transport, replicateId, count, clock, shouldStop, onRoot } = input;
 	const binding = validateForwardProducerBinding(transport, replicateId, 0, count);
 	if (!binding.ok)
 		throw new Error(`Producer binding refused (${binding.reason}): ${binding.message}`);
 	clock.beginUnit(input.phase);
 	for (const _ of primeForwardPlanSteps(binding))
 		if (!(await clock.checkpoint(shouldStop))) return false;
+	if (input.records) {
+		clock.endUnit();
+		const records = await input.records;
+		if (shouldStop()) return false;
+		clock.beginUnit(input.phase);
+		if (records) {
+			const range = {
+				sourceId: transport.source.sourceId,
+				replicateId,
+				firstOrdinal: 0,
+				count,
+			};
+			for (const _ of recordedPilotSteps({
+				ctx: transport,
+				binding,
+				range,
+				records,
+				onRoot,
+			}))
+				if (!(await clock.checkpoint(shouldStop))) return false;
+			return true;
+		}
+	}
 	for (let ordinal = 0; ordinal < count; ordinal++) {
 		// The first root of a session runs cold and can cost most of a slice alone.
 		const paused = ordinal <= 1 || ordinal % WS6_PILOT_MICRO_BATCH_ROOTS === 0;
 		if (paused && !(await clock.checkpoint(shouldStop))) return false;
-		input.onRoot(traceForwardRoot(transport, replicateId, ordinal, binding), ordinal);
+		onRoot(traceForwardRoot(transport, replicateId, ordinal, binding), ordinal);
 	}
 	return !shouldStop();
 }
@@ -95,9 +137,9 @@ export class Ws6PilotWork {
 		this.#guideBoxes = guideBoxes;
 	}
 
-	add(trace: ForwardRootTraceResult): void {
+	add(interactions: number): void {
 		this.#roots += 1;
-		this.#interactions += trace.stats.queries + trace.stats.triangles;
+		this.#interactions += interactions;
 	}
 
 	get mean(): number {
@@ -149,7 +191,7 @@ export class Ws6CasterTally {
 }
 
 /** Total chart-resident ranking score of one root. */
-export function ws6RootScore(trace: ForwardRootTraceResult): number {
+export function ws6RootScore(trace: PilotRoot): number {
 	let total = 0;
 	for (const deposit of trace.closedRoot?.deposits ?? []) {
 		if (deposit.address.chart.kind !== 's1-chart') continue;
@@ -161,7 +203,7 @@ export function ws6RootScore(trace: ForwardRootTraceResult): number {
 
 /** Fold one root into receiver observations; returns its total ranking score. */
 export function collectWs6PilotObservations(
-	trace: ForwardRootTraceResult,
+	trace: PilotRoot,
 	rootId: string,
 	target: Ws6ReceiverObservation[],
 	options: { readonly channels: boolean },
@@ -184,6 +226,9 @@ export function collectWs6PilotObservations(
 	}
 	return total;
 }
+
+/** Work of a ray in units of a triangle test. A tracer without a count of them goes by its rays. */
+const RAY_WORK = 24;
 
 /** Pilot roots per source before and after the one extension for weak casters. */
 export const WS6_PILOT_WAVE_ROOTS = WS6_BASE_ROOTS / 2;
@@ -208,6 +253,10 @@ export async function runWs6DesignPilot(input: {
 	readonly sourceId: string;
 	readonly requiredCasters: readonly string[];
 	readonly guideBoxes: number;
+	/** Someone who traces budgeted roots of the scene, and faster. */
+	readonly recorder?:
+		| ((transport: ForwardTransportContext, most: number) => ReturnType<PathRecorder['record']>)
+		| null;
 	readonly openWave: (wave: number, rootsPerReplicate: number) => ForwardTransportContext;
 	/** Area of a receiver cell, which turns its light into field noise. */
 	readonly cellAreaM2: (cellId: string) => number;
@@ -229,12 +278,22 @@ export async function runWs6DesignPilot(input: {
 		budget = transport.pathBudget;
 		if (budget && !aims.length)
 			aims = [budget.general, ...budget.aimed].map(() => ({ noise: 0, roots: 0, work: 0 }));
+		const recording = budget ? input.recorder?.(transport, perWave) : null;
+		const records = Array.from({ length: recording ? WS6_REPLICATE_COUNT : 0 }, (_, replicate) =>
+			recording!.records({
+				sourceId: input.sourceId,
+				replicateId: `r${replicate}`,
+				firstOrdinal: 0,
+				count: perWave,
+			}),
+		);
 		for (let replicate = 0; replicate < WS6_REPLICATE_COUNT; replicate++) {
 			const target = halves[replicate % 2]!;
 			const completed = await traceWs6PilotRange({
 				transport,
 				replicateId: `r${replicate}`,
 				count: perWave,
+				records: records[replicate] ?? null,
 				clock: input.clock,
 				phase: 'ws6-design-pilot',
 				shouldStop: input.shouldStop,
@@ -242,7 +301,11 @@ export async function runWs6DesignPilot(input: {
 					const aim = budget ? pathAim(budget, ordinal) : null;
 					// An idle root costs nothing and leaves nothing.
 					if (budget && !aim) return;
-					work.add(trace);
+					// Rays are all that every tracer counts, though the CPU's count has those that find the
+					// solids around the light too. That moves a budget a little and no light.
+					const { queries, triangles } = trace.stats;
+					const interactions = budget ? RAY_WORK * queries : queries + (triangles ?? 0);
+					work.add(interactions);
 					const before = target.length;
 					const score = collectWs6PilotObservations(
 						trace,
@@ -254,7 +317,7 @@ export async function runWs6DesignPilot(input: {
 					if (aim) {
 						const tally = aims[aim.box + 1]!;
 						tally.roots += 1;
-						tally.work += 1 + trace.stats.queries + trace.stats.triangles;
+						tally.work += 1 + interactions;
 						for (let i = before; i < target.length; i++) {
 							const { cellId, channelWeights = [] } = target[i]!;
 							const squares = channelWeights.reduce((sum, value) => sum + value * value, 0);
@@ -272,8 +335,12 @@ export async function runWs6DesignPilot(input: {
 					sums[replicate]!.push(score);
 				},
 			});
-			if (!completed) return null;
+			if (!completed) {
+				recording?.end();
+				return null;
+			}
 		}
+		recording?.end();
 		waves += 1;
 		satisfied = tally.proves(input.requiredCasters);
 	}

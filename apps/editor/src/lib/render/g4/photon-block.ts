@@ -26,8 +26,15 @@ import {
 } from './photon-records';
 import type { KeptDeposit } from './production-u-store';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
-import { spectralBundlePower } from './wavelength-lanes';
-import { ws6PilotDepositScores } from './ws6-pilots';
+import type { SurfaceChart } from './surface-address';
+import {
+	SPECTRAL_BUNDLE_LANES,
+	spectralBundlePower,
+	type SpectralBundlePayload,
+} from './wavelength-lanes';
+import { ws6PilotDepositScores, type PilotRoot } from './ws6-pilots';
+
+type Vec3 = [number, number, number];
 
 /** Roots taken in between two pauses. */
 const ROOTS_A_STEP = 32;
@@ -43,7 +50,7 @@ export type TakenRoot = {
 function placeOf(
 	ctx: ForwardTransportContext,
 	hit: SurfaceHit,
-): { leafId: string; domainKey: string; charted: boolean } | null | undefined {
+): { leafId: string; domainKey: string; chart: SurfaceChart } | null | undefined {
 	const found = ctx.resolveSurfaceAddress?.(hit);
 	if (!found || found.kind === 'unresolved') return null;
 	if (found.kind === 'excluded') return undefined;
@@ -57,8 +64,118 @@ function placeOf(
 	return {
 		leafId,
 		domainKey: support.support.domainKey,
-		charted: address.chart.kind === 's1-chart',
+		chart: address.chart,
 	};
+}
+
+/** What was written down of one deposit that a receiver keeps. */
+type ReadDeposit = {
+	readonly leafId: string;
+	readonly domainKey: string;
+	readonly chart: SurfaceChart;
+	readonly payload: SpectralBundlePayload;
+	readonly incoming: Vec3;
+	readonly normal: Vec3;
+};
+/** Reads deposits; `undefined` where no receiver keeps one, `null` when that is unclear. */
+function depositReader(ctx: ForwardTransportContext, records: PhotonRecords) {
+	const { deposits: landed, entries, sourceTriangles } = records;
+	const floats = new Float32Array(landed.buffer, landed.byteOffset, landed.length);
+	return (i: number): ReadDeposit | null | undefined => {
+		const row = i * DEPOSIT_WORDS;
+		const three = (part: number): Vec3 => [
+			floats[row + part]!,
+			floats[row + part + 1]!,
+			floats[row + part + 2]!,
+		];
+		const place = landed[row + DEPOSIT.entry]!;
+		const { path, occurrence, range: part, material } = entries[place & 0x7fffffff]!;
+		const { groupIndex, materialIndex } = occurrence.mesh.ranges[part]!.range;
+		const slot = landed[row + DEPOSIT.slot]!;
+		const [u, v] = [floats[row + DEPOSIT.slot + 1]!, floats[row + DEPOSIT.slot + 2]!];
+		const normal = three(DEPOSIT.normal);
+		const found = placeOf(ctx, {
+			instancePath: path,
+			materialId: material.drawableId ?? material.id,
+			materialIndex,
+			groupIndex,
+			sourceTriangle: occurrence.exact ? slot : sourceTriangles[slot]!,
+			meshRevision: occurrence.record.mesh,
+			windingParity: occurrence.parity,
+			side: place >>> 31 ? 'front' : 'back',
+			position: three(DEPOSIT.position),
+			// Which side the light fell on is settled; the place does not depend on the normal.
+			normal,
+			shading: { normal },
+			barycentric: [1 - u - v, u, v],
+		});
+		if (!found) return found;
+		const node = landed[row + DEPOSIT.node]!;
+		const from = row + DEPOSIT.weights;
+		return {
+			...found,
+			normal,
+			incoming: three(DEPOSIT.incoming),
+			payload: {
+				kind: 'spectral-bundle',
+				spectralBasisId: DEFAULT_SPECTRAL_BASIS.basisId,
+				measureTag: SPECTRAL_MEASURE_TAG,
+				firstNode: node & 0xffff,
+				laneCount: SPECTRAL_BUNDLE_LANES,
+				weights: Array.from(floats.subarray(from, from + (node >>> 16))),
+			},
+		};
+	};
+}
+
+/** First deposit of each root, and one more entry for the end. */
+function depositStarts({ deposits }: PhotonRecords, count: number): Uint32Array {
+	const starts = new Uint32Array(count + 1);
+	for (let at = DEPOSIT.root; at < deposits.length; at += DEPOSIT_WORDS)
+		starts[(deposits[at]! & ((1 << ROOT_BITS) - 1)) + 1]!++;
+	for (let i = 1; i <= count; i++) starts[i]! += starts[i - 1]!;
+	return starts;
+}
+
+/** What a pilot asks of the roots of `range`, in order; the CPU traces what was not settled. */
+export function* recordedPilotSteps(input: {
+	readonly ctx: ForwardTransportContext;
+	readonly binding: ProducerBindingCheck;
+	readonly range: OrderedRootRange;
+	readonly records: PhotonRecords;
+	readonly onRoot: (root: PilotRoot, index: number) => void;
+}): Generator<void, void, void> {
+	const { ctx, binding, range, records, onRoot } = input;
+	const read = depositReader(ctx, records);
+	const starts = depositStarts(records, range.count);
+	const rootOf = (index: number): PilotRoot | null => {
+		const at = index * ROOT_WORDS;
+		if (!(records.roots[at + ROOT.state]! & ROOT_STATE.settled)) return null;
+		const deposits: {
+			leafId: string;
+			address: { chart: SurfaceChart };
+			payload: SpectralBundlePayload;
+		}[] = [];
+		for (let i = starts[index]!; i < starts[index + 1]!; i++) {
+			const found = read(i);
+			if (found === null) return null;
+			if (found) deposits.push({ ...found, address: found });
+		}
+		const caster = records.roots[at + ROOT.caster]!;
+		return {
+			...(caster === NO_CASTER ? {} : { firstCasterOccurrencePath: records.paths[caster]! }),
+			closedRoot: { deposits },
+			stats: { queries: records.roots[at + ROOT.queries]! },
+		};
+	};
+	for (let index = 0; index < range.count; index++) {
+		if (index % ROOTS_A_STEP === 0) yield;
+		onRoot(
+			rootOf(index) ??
+				traceForwardRoot(ctx, range.replicateId, range.firstOrdinal + index, binding),
+			index,
+		);
+	}
 }
 
 /** Takes the roots of `range` into `preparation`, in order. */
@@ -77,15 +194,14 @@ export function* recordedRootsSteps(input: {
 	void
 > {
 	const { ctx, binding, preparation, range, records } = input;
-	const { entries, paths, sourceTriangles, labels } = records;
+	const { paths, labels } = records;
 	const words = records.roots;
 	const sums = new Float32Array(words.buffer, words.byteOffset, words.length);
-	const landed = records.deposits;
-	const floats = new Float32Array(landed.buffer, landed.byteOffset, landed.length);
+	const deposit = depositReader(ctx, records);
+	const starts = depositStarts(records, range.count);
 	const roots: (TakenRoot | ForwardRootTraceResult)[] = [];
-	let next = 0;
 
-	const read = (index: number, first: number, end: number): TakenRoot | null => {
+	const read = (index: number): TakenRoot | null => {
 		const at = index * ROOT_WORDS;
 		const state = words[at + ROOT.state]!;
 		if (!(state & ROOT_STATE.settled)) return null;
@@ -93,55 +209,23 @@ export function* recordedRootsSteps(input: {
 		const kept: KeptDeposit[] = [];
 		let sensorPower = 0;
 		let score = 0;
-		for (let i = first; i < end; i++) {
-			const row = i * DEPOSIT_WORDS;
-			const three = (part: number) =>
-				[floats[row + part]!, floats[row + part + 1]!, floats[row + part + 2]!] as const;
-			const place = landed[row + DEPOSIT.entry]!;
-			const { path, occurrence, range: part, material } = entries[place & 0x7fffffff]!;
-			const { groupIndex, materialIndex } = occurrence.mesh.ranges[part]!.range;
-			const slot = landed[row + DEPOSIT.slot]!;
-			const [u, v] = [floats[row + DEPOSIT.slot + 1]!, floats[row + DEPOSIT.slot + 2]!];
-			const normal = [...three(DEPOSIT.normal)] as [number, number, number];
-			const found = placeOf(ctx, {
-				instancePath: path,
-				materialId: material.drawableId ?? material.id,
-				materialIndex,
-				groupIndex,
-				sourceTriangle: occurrence.exact ? slot : sourceTriangles[slot]!,
-				meshRevision: occurrence.record.mesh,
-				windingParity: occurrence.parity,
-				side: place >>> 31 ? 'front' : 'back',
-				position: [...three(DEPOSIT.position)],
-				// Which side the light fell on is settled; the place does not depend on the normal.
-				normal,
-				shading: { normal },
-				barycentric: [1 - u - v, u, v],
-			});
+		const first = starts[index]!;
+		for (let i = first; i < starts[index + 1]!; i++) {
+			const found = deposit(i);
 			if (found === undefined) continue;
 			if (found === null) return null;
-			const node = landed[row + DEPOSIT.node]!;
-			const laneCount = node >>> 16;
-			const payload = {
-				kind: 'spectral-bundle',
-				spectralBasisId: DEFAULT_SPECTRAL_BASIS.basisId,
-				measureTag: SPECTRAL_MEASURE_TAG,
-				firstNode: node & 0xffff,
-				laneCount: 8,
-				weights: Array.from(
-					floats.subarray(row + DEPOSIT.weights, row + DEPOSIT.weights + laneCount),
-				),
-			} as const;
-			measured.push({ eventId: `e${i - first}`, ...found, payload });
+			const { leafId, domainKey, chart, payload, incoming, normal } = found;
+			const charted = chart.kind === 's1-chart';
+			measured.push({ eventId: `e${i - first}`, leafId, domainKey, payload });
 			kept.push({
-				leafId: found.leafId,
+				leafId,
 				sourceId: range.sourceId,
 				payload,
-				incomingDirection: three(DEPOSIT.incoming),
+				incomingDirection: incoming,
 				address: { shadingNormal: normal },
 			});
 			sensorPower += spectralBundlePower(payload);
-			const { ranking } = found.charted ? ws6PilotDepositScores(payload) : { ranking: 0 };
+			const { ranking } = charted ? ws6PilotDepositScores(payload) : { ranking: 0 };
 			if (Number.isFinite(ranking) && ranking > 0) score += ranking;
 		}
 		const truncated = (state & ROOT_STATE.truncated) !== 0;
@@ -193,14 +277,7 @@ export function* recordedRootsSteps(input: {
 
 	for (let index = 0; index < range.count; index++) {
 		if (index % ROOTS_A_STEP === 0) yield;
-		const first = next;
-		const total = landed.length / DEPOSIT_WORDS;
-		while (
-			next < total &&
-			(landed[next * DEPOSIT_WORDS + DEPOSIT.root]! & ((1 << ROOT_BITS) - 1)) === index
-		)
-			next++;
-		const settled = read(index, first, next);
+		const settled = read(index);
 		if (settled) {
 			roots.push(settled);
 			continue;

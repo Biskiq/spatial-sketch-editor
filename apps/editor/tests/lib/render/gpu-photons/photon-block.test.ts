@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ForwardBlock, ForwardBlockTracer } from '$lib/render/g4/forward-blocks';
 import { traceForwardRoot } from '$lib/render/g4/forward-transport';
+import { recordedPilotSteps } from '$lib/render/g4/photon-block';
 import {
 	DEPOSIT,
 	DEPOSIT_WORDS,
@@ -16,6 +17,7 @@ import {
 	allocateCausticProductionPlan,
 	openForwardTracer,
 } from '$lib/render/g4/ws6-caustic-continuation';
+import { ws6RootScore, type PilotRoot } from '$lib/render/g4/ws6-pilots';
 import { askPaths, noteGridOf, sourceRefusal } from '$lib/render/gpu-photons/photon-pack';
 import { packScene } from '$lib/render/gpu-view/scene-pack';
 import { drainSteps } from '$lib/render/optics/cooperative';
@@ -143,6 +145,55 @@ describe('blocks of recorded paths', () => {
 		expect(drainSteps(tracer.recordedSteps(range(), lost))).toEqual(
 			drainSteps(tracer.steps(range())),
 		);
+	});
+});
+
+describe('pilots of recorded paths', () => {
+	const pilots = (records: PhotonRecords) => {
+		const { tracer, sourceId } = opened;
+		const roots: PilotRoot[] = [];
+		const input = { ctx: tracer.transportOf(sourceId), binding: tracer.bindingOf(range()) };
+		drainSteps(
+			recordedPilotSteps({
+				...input,
+				range: range(),
+				records,
+				onRoot: (root, index) => {
+					expect(index).toBe(roots.length);
+					roots.push(root);
+				},
+			}),
+		);
+		return roots;
+	};
+	const own = () => {
+		const { tracer, sourceId } = opened;
+		const binding = tracer.bindingOf(range());
+		return Array.from({ length: 256 }, (_, i) =>
+			traceForwardRoot(tracer.transportOf(sourceId), 'r0', i, binding),
+		);
+	};
+
+	it('see the casters, the cells and the light of the paths themselves', () => {
+		const made = pilots(opened.records());
+		const paths = own();
+		expect(made.length).toBe(paths.length);
+		expect(made.filter((root) => ws6RootScore(root) > 0).length).toBeGreaterThan(5);
+		for (const [i, path] of paths.entries()) {
+			const root = made[i]!;
+			expect(root.firstCasterOccurrencePath).toBe(path.firstCasterOccurrencePath);
+			expect(root.closedRoot!.deposits.map((d) => d.leafId)).toEqual(
+				path.closedRoot!.deposits.map((d) => d.leafId),
+			);
+			expect(root.stats.queries).toBe(path.stats.queries);
+			const score = ws6RootScore(path);
+			expect(Math.abs(ws6RootScore(root) - score)).toBeLessThanOrEqual(1e-6 * Math.max(1, score));
+		}
+	});
+
+	it('are the CPU’s own where nothing was settled', () => {
+		const lost = { ...opened.records(), roots: new Uint32Array(256 * ROOT_WORDS) };
+		expect(pilots(lost)).toEqual(own());
 	});
 });
 

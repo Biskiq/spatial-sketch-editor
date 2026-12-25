@@ -6,8 +6,9 @@
  * Both trace the same planned roots with the same random numbers, so what is left between them is
  * single precision: a path that passes an edge on its other side, or a draw that falls the other
  * way. Where two surfaces lie in one plane, as a wall's top and the lid on it, rounding decides on
- * the CPU too which of them is met, so a World that has such places may differ in more paths; their
- * light must still agree within what the differences themselves scatter. Needs WebGPU. `KEEP=<folder>` keeps the planned solves and reuses them.
+ * the CPU too which of them is met, so a World that has such places may differ in more paths. That
+ * only excuses paths whose light stays where it was: light that lands in other cells is limited by
+ * itself, whatever the total. Needs WebGPU. `KEEP=<folder>` keeps the planned solves and reuses them.
  */
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -32,7 +33,12 @@ const LIMITS = {
 	balance: 1e-5,
 	/** Light on the receivers, beyond three standard errors of the paired difference. */
 	light: 0.001,
+	/** Light that lands in another cell, which a total does not show. */
+	moved: 0.002,
 };
+
+/** The same for cells that gather. */
+const GATHER = { apart: 0.02, shown: 1e-4 };
 
 const keep = process.env.KEEP;
 const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
@@ -79,10 +85,21 @@ try {
 		);
 		await page.goto(`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`);
 		await page.waitForFunction(() => window.compare, null, { timeout: 120_000 });
-		for (const name of names) {
+		for (const name of names.filter((name) => name === 'gallery')) {
+			const result = await page.evaluate(([world, cells]) => window.gathered(world, cells), [name, Number(process.env.CELLS ?? 3000)]);
+			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
+			for (const [id, { cells, apart, returned, samples, cpu, gpu, squares, moved, shown }] of Object.entries(result.kinds ?? {})) {
+				const pass = apart / cells <= GATHER.apart && returned === 0 && shown <= GATHER.shown * cpu && Math.abs(gpu - cpu) <= LIMITS.light * cpu + 3 * Math.sqrt(squares);
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gathered ${id.slice(-24)}  cells ${cells}  apart ${((100 * apart) / cells).toFixed(3)} %  returned ${returned}  samples ${samples}  light ${cpu.toPrecision(5)} → ${gpu.toPrecision(5)}, moved ${((100 * moved) / cpu).toFixed(3)} %  shown ${shown.toExponential(1)}`);
+			}
+			failed ||= !result.kinds;
+			console.log(JSON.stringify({ name, gpuMs: Math.round(result.gpuMs), cpuMs: Math.round(result.cpuMs), cells: result.cells, ...result.status }));
+		}
+		for (const name of process.env.ONLY === 'gather' ? [] : names) {
 			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [
 				name,
-				Number(process.env.BLOCKS ?? 16),
+				Number(process.env.BLOCKS ?? 64),
 			]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			if (!result.bySource) {
@@ -98,6 +115,7 @@ try {
 					apart <= APART[name] &&
 					returned / roots <= LIMITS.returned &&
 					Math.abs(balance) <= LIMITS.balance &&
+					shift <= LIMITS.moved &&
 					Math.abs(light.gpu - light.cpu) <= LIMITS.light * light.cpu + 3 * Math.sqrt(light.squares);
 				failed ||= !pass;
 				console.log(

@@ -20,6 +20,8 @@ import {
 	type PatchReadings,
 	type SolvedCaustic,
 } from '../g4/caustic-closure';
+import { createGpuPhotonTracer, type GpuPhotonTracer } from '../gpu-photons/photon-tracer';
+import { createOpticalCapacity } from '../optics/capacity';
 import { blockBuffers, type ForwardBlock, type ForwardBlockTracer } from '../g4/forward-blocks';
 import {
 	openGatherBlocks,
@@ -181,6 +183,8 @@ export function serveTiles(port: TilePort): void {
 	const solvers = new Map<number, ReturnType<typeof createWs6LaneSolver>>();
 	/** The receivers of the solve it planned last, until that solve starts. */
 	let planned: ReceiverMesh | null = null;
+	/** Traces the pilots of plans on a device of its own. */
+	let recorder: GpuPhotonTracer | null = null;
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
 	let photons: ForwardBlockTracer | null = null;
@@ -325,7 +329,14 @@ export function serveTiles(port: TilePort): void {
 			const { id } = message;
 			task = id;
 			tracer = gathering = photons = planned = null;
-			designCausticProduction(scene!, message.design, () => task !== id).then(
+			const { gpuBytes = 0 } = message.design;
+			if (gpuBytes)
+				recorder ??= createGpuPhotonTracer({
+					capacity: createOpticalCapacity({ gpu: gpuBytes, cpu: 0 }),
+				});
+			recorder?.warm();
+			const paths = gpuBytes && recorder ? recorder : undefined;
+			designCausticProduction(scene!, message.design, () => task !== id, paths).then(
 				({ result, mesh }) => {
 					if (task === id) planned = mesh;
 					port.postMessage({ kind: 'block', id, block: task === id ? result : null }, []);

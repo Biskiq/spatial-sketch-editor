@@ -75,7 +75,7 @@ export type ReflectedGatherContext = ReceiverGatherContext & {
 	readonly shading: ReadonlyMap<string, SurfaceShading>;
 };
 
-type LitSurface = Pick<OpticalHit, 'position' | 'normal' | 'instancePath'> & {
+type LitSurface = Pick<OpticalHit, 'position' | 'normal' | 'instancePath' | 'materialId'> & {
 	readonly shading: Pick<OpticalHit['shading'], 'normal'>;
 };
 
@@ -194,6 +194,7 @@ export function* litPointsSteps(
 				position: hit.position,
 				normal: hit.normal,
 				instancePath: hit.instancePath,
+				materialId: hit.materialId,
 				shading: { normal: hit.shading.normal },
 			},
 			shading,
@@ -207,11 +208,11 @@ export function* litPointsSteps(
 }
 
 /** Photons weighed for each one that is joined to the cell. */
-const CANDIDATES = 8;
+export const CANDIDATES = 8;
 /** How many ordinary draws one such join counts for in the balance. Any value is unbiased. */
-const JOIN_DRAWS = 4;
+export const JOIN_DRAWS = 4;
 /** Paths a direction draw is this unlikely to own are kept at random, not traced every time. */
-const RARE_SHARE = 0.25;
+export const RARE_SHARE = 0.25;
 
 /** One sample of the light that `source` sends to `point` by way of one sheet and one surface. */
 export function gatherReflected(

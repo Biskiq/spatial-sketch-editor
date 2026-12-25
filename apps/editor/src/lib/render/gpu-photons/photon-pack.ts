@@ -94,7 +94,7 @@ export type PackedPhotonMaterials = {
 export function* packPhotonMaterialsSteps(
 	materials: PackedScene['materials'],
 	shading: ReadonlyMap<string, SurfaceShading>,
-): Generator<undefined, PackedPhotonMaterials | null, undefined> {
+): Generator<void, PackedPhotonMaterials | null, undefined> {
 	const packed = yield* packMaterialsSteps(materials, shading);
 	const labels: string[] = [];
 	const more: number[] = [];
@@ -135,7 +135,7 @@ export function* packPhotonMaterialsSteps(
 }
 
 /** Grows by whole rows of four words. */
-class Rows {
+export class Rows {
 	#floats = new Float32Array(4096);
 	#words = new Uint32Array(this.#floats.buffer);
 	#rows = 0;

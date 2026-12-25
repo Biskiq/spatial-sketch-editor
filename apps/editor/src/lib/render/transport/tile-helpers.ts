@@ -10,7 +10,7 @@ import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
 import type { PatchHelper, PatchPaths, PatchReadings, SolvedCaustic } from '../g4/caustic-closure';
 import type { ForwardBlock } from '../g4/forward-blocks';
-import type { GatherBlock } from '../g4/gather-block';
+import type { GatherBlock, GatherRequest } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
 import { KEPT_OPERATORS } from '../g4/shared-lanes';
 import type { OrderedRootRange } from '../g4/measure-types';
@@ -46,6 +46,8 @@ const IDLE_MS = 15_000;
 /** What a copy grows by in use: guide places of both lights, and the tables of the shading. */
 const WORKING_BYTES = 24 * 2 ** 20;
 const OWNER = 'tile-helper';
+/** What a helper may hold on the GPU while it plans: the World and the paths under way. */
+const PLANNING_GPU_BYTES = 32 * 2 ** 20;
 
 /** What a tile's paths read. Two tiles with the same objects read the same world. */
 export type TileWorld = {
@@ -397,10 +399,12 @@ export function createTileHelpers(options: {
 			const world = { scene, closure: null, caustic: null, solved: null };
 			const task = start('solve', count, world, (id) => ({ kind: 'solve', id, trace }), onRoom);
 			let photons: ReturnType<PhotonHelp['begin']> | null = null;
+			let gathering: ReturnType<PhotonHelp['gather']> | null = null;
 			for (const helper of task.held()) helper.operators = [];
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
 				gather(setup) {
+					gathering ??= options.photons?.gather({ scene, setup, onRoom }) ?? null;
 					void task.prepared.then(() => {
 						for (const helper of task.held()) {
 							const message: TileMessage = { kind: 'gather-setup', id: task.id, setup };
@@ -409,14 +413,16 @@ export function createTileHelpers(options: {
 						}
 					});
 				},
-				gatherers: () =>
-					task.ready('gather').map((helper) => ({
+				gatherers: () => [
+					...(gathering?.helpers() ?? []),
+					...task.ready('gather').map((helper) => ({
 						get room() {
 							return room(helper);
 						},
-						gather: (request) =>
+						gather: (request: GatherRequest) =>
 							ask<GatherBlock>(helper, (id) => ({ kind: 'gather-block', id, request })),
 					})),
+				],
 				trace(tracer, contexts) {
 					photons ??= options.photons?.begin({ scene, tracer, contexts, onRoom }) ?? null;
 				},
@@ -452,6 +458,7 @@ export function createTileHelpers(options: {
 					})),
 				end() {
 					photons?.end();
+					gathering?.end();
 					task.end();
 				},
 			};
@@ -488,18 +495,24 @@ export function createTileHelpers(options: {
 		beginDesign(scene: OpticalScene, design: CausticDesignSetup) {
 			const world = { scene, closure: null, caustic: null, solved: null };
 			const task = start('solve', 1, world, null);
+			const wanted = { gpu: options.photons ? PLANNING_GPU_BYTES : 0, cpu: 0 };
+			const lease = wanted.gpu ? capacity?.reserve(OWNER, wanted, 'job-scratch') : null;
+			const end = () => {
+				lease?.release();
+				task.end();
+			};
 			const result = task.prepared.then(() => {
 				const [helper] = task.held();
 				if (!helper) return null;
 				return ask<AllocateCausticProductionPlanResult>(helper, (id) => ({
 					kind: 'design',
 					id,
-					design,
+					design: { ...design, gpuBytes: lease || !capacity ? wanted.gpu : 0 },
 				}));
 			});
 			// The solve it plans may have to wait for its turn; the helper need not wait with it.
-			void result.then(task.end, task.end);
-			return { result, end: task.end };
+			void result.then(end, end);
+			return { result, end };
 		},
 		release,
 		count: () => helpers.length,

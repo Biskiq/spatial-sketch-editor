@@ -10,9 +10,6 @@ export const BOX_ROWS = 2;
 export const FACE_TABLE_WORDS = 68;
 
 export const LAUNCH_WGSL = /* wgsl */ `
-fn numbers(row: u32) -> vec4u { return bitcast<vec4u>(launch[row]); }
-fn launchFloat(row: u32, i: u32) -> f32 { return launch[row + (i >> 2u)][i & 3u]; }
-
 var<private> drawA: u32;
 var<private> drawB: u32;
 fn wordOf(dimension: u32, lane: u32) -> u32 {
@@ -171,17 +168,6 @@ fn onDisc(u1: f32, u2: f32) -> vec2f {
 	}
 	let phi = PI / 2. - PI / 4. * (a / b);
 	return b * vec2f(cos(phi), sin(phi));
-}
-fn alongSphere(z: f32, phi: f32) -> vec3f {
-	let s = sqrt(max(0., 1. - z * z));
-	return vec3f(s * cos(phi), z, s * sin(phi));
-}
-fn cellOfSky(d: vec3f, columns: u32, rows: u32) -> u32 {
-	let theta = atan2(length(d.xz), d.y);
-	var phi = atan2(d.z, d.x);
-	if (phi < 0.) { phi += 2. * PI; }
-	let j = min(rows - 1u, u32(theta / PI * f32(rows)));
-	return j * columns + min(columns - 1u, u32(phi / (2. * PI) * f32(columns)));
 }
 fn skyPair(table: u32, i: u32) -> vec2f {
 	let r = launch[table + (i >> 1u)];

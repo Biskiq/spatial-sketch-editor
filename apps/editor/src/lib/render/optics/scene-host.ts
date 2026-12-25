@@ -43,7 +43,7 @@ import {
 	type CausticResidentOutcome,
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
-import { createGpuPhotonTracer } from '../gpu-photons/photon-tracer';
+import { createGpuTransport } from '../gpu-photons/transport-help';
 import { openDevice } from '../gpu-view/device';
 import { createGpuView } from '../gpu-view/tile-gpu';
 import { createTraceHost } from '../transport/host';
@@ -204,9 +204,7 @@ export function createSceneHost(
 		});
 		return opened;
 	};
-	const gpuPhotons = hostOptions.spawnTileWorker
-		? createGpuPhotonTracer({ capacity, device })
-		: null;
+	const gpuPhotons = hostOptions.spawnTileWorker ? createGpuTransport({ capacity, device }) : null;
 	const tileHelpers = hostOptions.spawnTileWorker
 		? createTileHelpers({
 				spawn: hostOptions.spawnTileWorker,

@@ -47,7 +47,7 @@ import type { CausticWorldLabReadback } from './caustic-readback';
 import type { ReceiverGeometryCacheStats } from './receiver-geometry-cache';
 
 import type { CausticRoute } from './lifecycle-dependencies';
-import type { SolveHelp } from './solve-help';
+import type { PathRecorder, SolveHelp } from './solve-help';
 import { DEFAULT_RELIGHT_TOP_K, type CausticRelightableStore } from './relightable-store';
 import type { CausticModeSelection } from './caustic-modes';
 import type { ForwardSkyField, ForwardSourceCandidate } from './forward-source-admission';
@@ -529,6 +529,8 @@ export type CausticProducerObservers = {
 	readonly relightable?: CausticRelightableStore;
 	/** Workers that gather light on receivers and trace photons beside this one. */
 	readonly helpers?: SolveHelp;
+	/** Traces the pilots of a plan with budgeted paths, where it can. */
+	readonly paths?: PathRecorder;
 };
 
 /**

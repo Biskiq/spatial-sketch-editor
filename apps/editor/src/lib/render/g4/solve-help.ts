@@ -4,6 +4,8 @@ import type { ForwardBlockTracer, ForwardHelper } from './forward-blocks';
 import type { ForwardTransportContext } from './forward-transport';
 import type { GatherSetup } from './gather-block';
 import type { GatherHelper } from './gathered-light';
+import type { OrderedRootRange } from './measure-types';
+import type { PhotonRecords } from './photon-records';
 import type { LaneHelper } from './shared-lanes';
 import type { ForwardTracerSetup } from './ws6-caustic-continuation';
 
@@ -28,6 +30,20 @@ export type SolveHelp = {
 	};
 };
 
+/** Whoever traces roots of one source without making blocks of them. */
+export type PathRecorder = {
+	record(input: {
+		readonly scene: OpticalScene;
+		readonly transport: ForwardTransportContext;
+		/** Roots of the longest range. */
+		readonly most: number;
+	}): {
+		/** `null` when it cannot trace them. */
+		records(range: OrderedRootRange): Promise<PhotonRecords | null>;
+		end(): void;
+	};
+};
+
 /** Whoever traces the paths of a session from what the session itself traces with. */
 export type PhotonHelp = {
 	begin(input: {
@@ -36,4 +52,10 @@ export type PhotonHelp = {
 		readonly contexts: readonly ForwardTransportContext[];
 		readonly onRoom: () => void;
 	}): { helpers(): readonly ForwardHelper[]; end(): void };
+	/** Gathers the light of the receivers' cells. */
+	gather(input: {
+		readonly scene: OpticalScene;
+		readonly setup: GatherSetup;
+		readonly onRoom: () => void;
+	}): { helpers(): readonly GatherHelper[]; end(): void };
 };
