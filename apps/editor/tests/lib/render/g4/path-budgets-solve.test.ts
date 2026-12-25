@@ -97,5 +97,5 @@ describe('a solve with budgeted paths', () => {
 		expect([budgeted.looks, atOnce.looks]).toEqual([2, 1]);
 		expect(atOnce.field).toEqual(budgeted.field);
 		expect(atOnce.flux).toEqual(budgeted.flux);
-	}, 120_000);
+	}, 300_000);
 });

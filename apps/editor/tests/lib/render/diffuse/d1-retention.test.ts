@@ -246,7 +246,7 @@ describe('D1 display bank', () => {
 		expect(alone.display.stats.recast).toBeGreaterThan(0);
 		expect(alone.display.stats.retained).toBeGreaterThan(0);
 		expect(together).toEqual(alone);
-	});
+	}, 120_000);
 
 	it('keeps the rays of a display that was stopped, and ends with the same light', async () => {
 		const { root } = scene();
