@@ -206,6 +206,12 @@ ranking the cells of its openings anew for every ray. What does not depend on th
 opening. 72,000 random proposals and densities equal the former ones exactly. The Hall takes 49.4 s, its first light 7 s
 less; the gallery is unchanged at 40.6 s.
 
+**Rays between surfaces shared.** Helpers cast the rows of the exchange, and every row is the same byte for byte. The Hall takes
+44.7–45.5 s in three runs; the gallery is within the spread at 39.5–41.1 s.
+
+**Memory limits do not bind here.** With all optical limits raised fourfold, neither World got faster. The ledger peaks at 603 MiB in the
+gallery and 665 MiB in the Hall and refuses nothing.
+
 **What is left of the gallery's 41 s.** 12 s pass before the solve starts, of which installing the scene takes 3.7. Then
 coverage, reconstruction, smoothing and the records of paths on one or two threads, while the others mostly wait.
 

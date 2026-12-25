@@ -41,7 +41,8 @@ D1 keeps the ordinary diffuse solve with its stored rays. It is not replaced.
    bounds before they are used.
 9. **The M2 with 16 GB is the floor, not the ceiling.** It starts from 1 GiB CPU, 256 MiB GPU and 1.25 GiB
    together. These are where budgets begin, not hard limits (owner, 2026-12-25): with measured headroom any machine,
-   the M2 included, may use more where that buys speed, and gives it back under pressure. Advertised buffer limits are no evidence of headroom.
+   the M2 included, may use more where that buys speed, and gives it back under pressure. No fixed ceiling follows from
+   the 1 GB aim. Advertised buffer limits are no evidence of headroom.
    Until E2 the app gives every machine at most these numbers (`optics/resource-policy.ts`).
 10. **The CPU path is the reference and the fallback** until WS7 has passed.
 
@@ -136,7 +137,7 @@ C1 already writes the path note that WS10 needs. Defining it later would open th
 | **D4 · Repair switched on** | Object, lamp, sky, material and undo journeys; cost of an object edit about the same at 1, 4 and 16 areas |
 | D5 · Aim and status by contribution | `missing-sampled-strata` tells a caster that is out of sight from one that was missed; peaks that matter on screen meet their goals |
 | E1 · Retention by the time a result saves for its bytes | Evicting anything changes time and never light |
-| E2 · Budgets from measured headroom | Frames and cancellation hold while budgets grow; a busy or hot machine gives them back |
+| E2 · Budgets from measured headroom | Frames and cancellation hold while budgets grow; a busy or hot machine gives them back. Batches, helpers, retention and cells grow with them: room that nothing uses gains nothing ([log, section 40](../../../broad-research/constructive-optics/g4-transport-experiments/RESEARCH-LOG.md)) |
 | **E3 · Quality levels** | Evidence for each level; one stronger machine has run the higher ones |
 
 **Exact sums do not prove the invalidation right.** D1 and D2 need adversarial cases: an object moved into empty

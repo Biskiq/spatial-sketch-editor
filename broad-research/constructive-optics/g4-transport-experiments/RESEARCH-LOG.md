@@ -878,6 +878,84 @@ The directional table takes 15 s on one CPU thread and 0.15 s on the GPU, to 2e-
   on their way at a time, with the stopping rule applied to what arrives, stop at the same order as the CPU in every band.
 - **Two halves of one rule drift.** The rule that stops the orders and adds the tail is now one module that both solvers feed.
 
+## 36. Areas and path budgets: built for stability, not for less noise · PR 644
+
+A World above the cell limit can keep fine cells where glass and metal throw light, and paths can be given out in fixed
+numbers for each source and glass object. Both are off until the GPU makes their paths cheap.
+
+- **Finer is grainier.** By area the Hall gets 65,400 cells instead of 24,603, with the same number of paths. It took 98.6 s
+  instead of 74.4 and looked noisier.
+- **Budgets do not lower the noise by themselves.** Taking paths from objects that look dark in a pilot lowered the Hall's
+  median error from 0.032 to 0.023 and raised its total from 400 to 488: rare bright paths got worse. **Rejected** for an even
+  share for each object (median 0.032, total 414).
+- **What they do give:** a new distant pane leaves every path that misses it the same to the bit. Repair needs that.
+- **Rejected:** areas of 8 × 4 × 8 m. They hold too much beside an exhibit to tell near from far. 4 m it is.
+
+## 37. Whole light paths on the GPU · `70739025b`
+
+The kernels take the CPU's own random numbers, so each path can be compared with its twin. A path costs about 5 µs instead
+of 40. Cold, budgets on, one run each: gallery 64.7 → 54.4 s, Hall 74.4 → 61.3 s.
+
+What a kernel cannot settle it gives back, and the CPU traces that path again whole. In these runs that was none.
+
+## 38. Light in the wrong place, and a check that only printed it · `749c3440e`
+
+The comparison of section 37 printed "moved 28 %" for one lamp of the gallery and passed.
+
+- **The first explanation was wrong.** We blamed surfaces that share a plane, which is true for the sun, moon and sky, and wrote it down for
+  the lamp as well.
+- **The cause.** To scatter light, a surface needs a frame around its normal, and the frame turns over where the normal's z
+  passes zero. An upright wall had z = −2e-16 from rounding. The CPU turned at 0, the GPU at −1e-6, so the same draws went
+  different ways. Neither was biased.
+- **After the repair,** 0.000 % of that lamp's light moved, and no path differs.
+- **What it teaches.** A total that agrees does not show that the light is in the right place. A check that prints a
+  difference must be able to fail on it: more than 0.2 % moved now fails. Repair subtracts single paths, so for it agreement
+  in the mean is not enough.
+
+## 39. Gathering, pilots and the openings · `63eae67b3`, `361568d62`, `4c3bb3ed9`
+
+Cold, budgets on, 16 GB M2, seconds until the finished light:
+
+| Change | Gallery | Hall |
+|---|---|---|
+| Light paths on the GPU | 54.4 | 61.3 |
+| Rough surfaces gather on the GPU | 47.4 | 56.2 |
+| A plan's pilots on the GPU | 40.6 | 54.9 to 57.7 |
+| Openings scored once instead of for every ray | 40.6 | 49.4 |
+| Helpers cast the rays between surfaces | 39.5 to 41.1 | 44.7 to 45.5 |
+
+The last row is from three runs for each World, counted from the start of the load like the others. The other rows are single runs, except the
+Hall's pilots with three.
+
+- **A larger World showed the next bottleneck again.** 7.8 s of the Hall's first light went into ranking the cells of its openings anew for
+  every ray. The gallery has too few openings to show it.
+- **Same bits.** The scored openings equal the former ones on 72,000 random draws. Rows cast by helpers, some of which hand
+  work back, equal those of one thread byte for byte, also when they go on from rays they already hold.
+- **What is left** is many short stretches on one thread while the others wait: shadows, the operator, coverage, smoothing.
+
+## 40. Would more memory make it faster? Not yet
+
+The direction is to be as efficient as possible, about 1 GB for a gallery, and to let stronger hardware use more. The app gives every
+machine that reports 8 GB or more the same 1 GiB for the CPU and 256 MiB for the GPU. So we raised all limits fourfold and
+solved from nothing:
+
+| | Gallery | Hall |
+|---|---|---|
+| Today's limits, two runs, s | 39.6, 39.9 | 45.5, 45.5 |
+| Fourfold, two runs, s | 39.5, 39.9 | 48.7, 46.1 |
+| Most in use by the ledger, CPU + GPU, either limit | 540 + 63 MiB | 575 + 90 MiB |
+| Requests refused, results evicted | 0, 0 | 0, 0 |
+
+- **Permission alone gains nothing.** Batches, the number of helpers and what is kept have fixed sizes, so nothing asks for more.
+  Room has to come together with something that uses it: kept results, larger batches, more helpers, finer cells.
+- **Three kinds of memory, and only two grow with the machine.** GPU buffers and typed arrays do. JavaScript objects do not: a page and its
+  workers share about 4 GB on every machine (section 33). Work that should scale must leave that space.
+- **A browser does not say how strong a machine is.** The limits a GPU advertises are no evidence of headroom. Budgets have to grow by
+  trying, and shrink when frames, cancellation or an allocation suffer.
+- **Not tested:** two views at once, larger Worlds, edits, or any machine but the M2. There the limits may bind.
+- **An invalid first count, kept on record.** The first runs also showed no refusals, but the tool does not record warnings, so it
+  could not have shown any. The counts above come from a repeat with a marker that had to appear.
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
