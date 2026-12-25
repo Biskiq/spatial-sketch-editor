@@ -335,6 +335,9 @@ function buildPlan(
 
 const POWER_LAYOUT = rgbPlusPowerBasis();
 
+/** Vitest gives up on a worker that does not answer for a minute, so a long test pauses. */
+const answerRunner = () => new Promise((resolve) => setTimeout(resolve));
+
 describe('G4 Stage 2a · Physical forward transport on V1', () => {
 	it('A10 & A4: smooth glass slab entry+exit matches 12/13 in importance mode', async () => {
 		const sensorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'sensor-slab');
@@ -1124,8 +1127,10 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				return lights;
 			};
 			const all = run();
+			await answerRunner();
 			const kept = run([...sheets.byPath.keys()]);
 			for (const id of ['floor', 'wall'] as const) {
+				await answerRunner();
 				// The same roots: what the option removes is what the receivers must supply.
 				const left = all.map((root, i) => root[id] - kept[i]![id]);
 				expect(all.filter((root) => root[id] !== 0).length).toBeGreaterThan(
