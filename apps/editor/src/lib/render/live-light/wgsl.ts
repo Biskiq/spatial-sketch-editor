@@ -1,14 +1,14 @@
 /**
- * The light of moving lamps, frame by frame. `kit.ts` packs what is read here.
+ * The light of a World while it is edited, frame by frame. `kit.ts` packs what is read here.
  *
- * `look` asks which points of each patch see a lamp, `tally` averages them and `drive` turns them
- * into light that patches send out at once. `join` and `exchange` pass it on along the links of the
- * solve, `gather` adds up what every display ray meets and `show` writes the textures that surfaces
- * already read. All of it is the difference to the light that is solved, so without an edit it is
- * nothing.
+ * `look` asks which points of each patch see a lamp and `tally` averages them; `heaven` and `open_`
+ * do the same for the sky. `drive` turns both into light that patches send out at once. `exchange`
+ * and `join` pass it on along the links of the solve, `gather` adds up what every display ray meets
+ * and `show` writes the textures that surfaces already read.
  */
 import { INTERSECT_WGSL } from '../gpu-view/wgsl/intersect';
 import { MATERIALS_WGSL } from '../gpu-view/wgsl/materials';
+import { SKY_RADIANCE_WGSL } from '../gpu-view/wgsl/world';
 import { NO_ROW, PROBE_NORMALS, RAY_NOTHING, RAY_SKY } from './kit';
 
 export const LOOK_UNIFORM_WORDS = 24;
@@ -113,7 +113,7 @@ fn drive(@builtin(global_invocation_id) id: vec3u) {
 	if (id.x >= u.patches) { return; }
 	to[id.x] += vec4f(reflect_[id.x].xyz * u.strength.xyz * from_[id.x].xyz, 0.);
 }
-/** All light of a patch: what it sends out at once and what is passed on to it. */
+/** All light of a patch: what it sends out at once and what it passes on. */
 @compute @workgroup_size(64)
 fn join(@builtin(global_invocation_id) id: vec3u) {
 	if (id.x >= u.patches) { return; }
@@ -130,6 +130,37 @@ fn exchange(@builtin(global_invocation_id) id: vec3u) {
 	to[id.x] = vec4f(reflect_[id.x].xyz * sum, 0.);
 }
 `;
+
+export const SKY_UNIFORM_WORDS = 8;
+export const SKY_PROGRAM = [
+	/* wgsl */ `
+const PI = 3.141592653589793;
+struct Uniforms { skyImage: u32, skyWidth: u32, skyHeight: u32, count: u32, spare: vec4u }
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var<storage, read> world: array<vec4f>;
+@group(0) @binding(2) var<storage, read> from_: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> to: array<vec4f>;
+@group(0) @binding(4) var<storage, read> offsets: array<u32>;
+`,
+	SKY_RADIANCE_WGSL,
+	/* wgsl */ `
+/** The sky along every direction that display rays take. */
+@compute @workgroup_size(64)
+fn heaven(@builtin(global_invocation_id) id: vec3u) {
+	if (id.x < u.count) { to[id.x] = vec4f(skyRadiance(from_[id.x].xyz), 0.); }
+}
+/** The light of the sky on each patch, by its rays that meet nothing. */
+@compute @workgroup_size(16)
+fn open_(@builtin(global_invocation_id) id: vec3u) {
+	if (id.x >= u.count) { return; }
+	var sum = vec3f(0.);
+	for (var k = offsets[id.x]; k < offsets[id.x + 1u]; k++) {
+		sum += from_[2u * k + 1u].xyz * skyRadiance(from_[2u * k].xyz);
+	}
+	to[id.x] = vec4f(sum, 0.);
+}
+`,
+].join('\n');
 
 export const GATHER_PROGRAM = /* wgsl */ `
 struct Uniforms { probes: u32, spare0: u32, spare1: u32, spare2: u32 }
@@ -183,7 +214,8 @@ struct Uniforms {
 	texels: u32, normals: u32,
 	/** Texels of a row of tiles, or 0 for values that simply follow each other. */
 	columns: u32, tile: u32,
-	settled: f32, shown: f32, spare0: f32, spare1: f32,
+	/** What turns values of the solve into the values that are written, and light into them. */
+	kept: f32, encode: f32, spare0: f32, spare1: f32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> texels: array<vec4u>;
@@ -204,11 +236,16 @@ fn show(@builtin(global_invocation_id) id: vec3u) {
 		}
 		let was = settled[at];
 		let last = unpack2x16float(was.y);
-		var light = vec3f(unpack2x16float(was.x), last.x) * u.settled;
-		for (var k = 0u; k < 4u; k++) {
-			if (from_[k] != ${NO_ROW}u) { light += share[k] * rows[from_[k] + n].xyz; }
+		var light = vec3f(0.);
+		if (from_.x == ${NO_ROW}u) {
+			light = vec3f(unpack2x16float(was.x), last.x) * u.kept;
+		} else {
+			for (var k = 0u; k < 4u; k++) {
+				if (from_[k] != ${NO_ROW}u) { light += share[k] * rows[from_[k] + n].xyz; }
+			}
+			light *= u.encode;
 		}
-		light = clamp(light * u.shown, vec3f(0.), vec3f(65504.));
+		light = clamp(light, vec3f(0.), vec3f(65504.));
 		shown[at] = vec2u(pack2x16float(light.xy), pack2x16float(vec2f(light.z, last.y)));
 	}
 }

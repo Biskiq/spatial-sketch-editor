@@ -2,14 +2,8 @@
 import { coneSolidAngle } from '../../emitters/sampling';
 import { DISTANT_ANGULAR_RADIUS } from '../../transport/lights';
 
-export const WORLD_WGSL = /* wgsl */ `
-const L_SKY = 0u; const L_DISTANT = 1u; const L_POINT = 2u; const L_RECT = 3u;
-/** Solid angle of the sun's disc. */
-const DISC = ${coneSolidAngle(DISTANT_ANGULAR_RADIUS).toExponential(9)};
-
-fn lightRow(l: u32, row: u32) -> vec4f { return world[u.lights + 5u * l + row]; }
-fn lightKind(l: u32) -> u32 { return u32(lightRow(l, 0u).x); }
-
+/** The sky in one direction, as `sampleSkyField` reads it: three rows of its frame, then its texels. */
+export const SKY_RADIANCE_WGSL = /* wgsl */ `
 fn skyTexel(x: u32, y: u32) -> vec3f { return world[u.skyImage + 3u + y * u.skyWidth + x].xyz; }
 fn skyRadiance(d: vec3f) -> vec3f {
 	let e = vec3f(dot(d, world[u.skyImage].xyz), dot(d, world[u.skyImage + 1u].xyz), dot(d, world[u.skyImage + 2u].xyz));
@@ -32,7 +26,17 @@ fn skyRadiance(d: vec3f) -> vec3f {
 		mix(skyTexel(xa, ya), skyTexel(xb, ya), s - x0),
 		mix(skyTexel(xa, yb), skyTexel(xb, yb), s - x0), v - y0);
 }
-fn skyCell(i: u32) -> vec2f { let r = world[u.skyTable + (i >> 1u)]; return select(r.xy, r.zw, (i & 1u) == 1u); }
+`;
+
+export const WORLD_WGSL = /* wgsl */ `
+const L_SKY = 0u; const L_DISTANT = 1u; const L_POINT = 2u; const L_RECT = 3u;
+/** Solid angle of the sun's disc. */
+const DISC = ${coneSolidAngle(DISTANT_ANGULAR_RADIUS).toExponential(9)};
+
+fn lightRow(l: u32, row: u32) -> vec4f { return world[u.lights + 5u * l + row]; }
+fn lightKind(l: u32) -> u32 { return u32(lightRow(l, 0u).x); }
+
+${SKY_RADIANCE_WGSL}fn skyCell(i: u32) -> vec2f { let r = world[u.skyTable + (i >> 1u)]; return select(r.xy, r.zw, (i & 1u) == 1u); }
 fn skyPdf(share: f32, density: f32) -> f32 { return share * density + (1. - share) / (4. * PI); }
 fn skyPdfOf(l: u32, d: vec3f) -> f32 {
 	let theta = atan2(length(d.xz), d.y);

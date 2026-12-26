@@ -1,10 +1,10 @@
 /**
- * The light on screen while lamps change.
+ * The light on screen while a World is edited.
  *
- * Once a solve is shown, its kit is brought to the device that draws the World. From then on a lamp
- * that moves, dims or changes colour is answered in the next frame, over the settled light and in its
- * own textures. The solve goes on as before and takes over when it is done. Anything else that
- * changes, such as a surface or the sky, ends it: then only a solve knows the light.
+ * Once a solve is shown, its kit is brought to the device that draws the World. From then on lamps
+ * that move, dim or change colour and another hour or sky are answered in the next
+ * frame, in the textures of the settled light. The solve goes on as before and takes over when it is
+ * done. Surfaces that move end it: then only a solve knows the light.
  */
 import type { WebGPURenderer } from 'three/webgpu';
 import type { Texture } from 'three';
@@ -19,11 +19,12 @@ import {
 	createLiveEngine,
 	liveBytes,
 	type LiveEngine,
+	type LiveWorld,
 	type LiveKernels,
 	type ShownBank,
 } from './engine';
 import { kitBytes } from './kit';
-import { liveLamps, type LiveLamp } from './lamps';
+import { liveLamps } from './lamps';
 
 const OWNER = 'live-light';
 
@@ -32,9 +33,16 @@ export type LiveReceiver = {
 	displayTargets(): { readonly sites: Target; readonly charts: Target | null } | null;
 	decodeDisplay(sites: number | undefined, charts: number | undefined): void;
 };
-/** The solve on screen. `world` names all of it but its lamps. */
+/** All that light comes from; `surfaces` names where they are and what lies between them. */
+export type LiveScene = {
+	readonly surfaces: string;
+	readonly lights: DiffuseSources['lights'];
+	readonly sky: DiffuseSources['sky'];
+	readonly reflectance: LiveWorld['reflectance'];
+};
+/** The solve on screen. */
 export type LiveBasis = {
-	readonly world: string;
+	readonly scene: LiveScene;
 	/** Names the places that the display has light for. */
 	readonly layout: string;
 	readonly sources: DiffuseSources;
@@ -80,7 +88,7 @@ export function createLiveLight(options: {
 	/** Where the solve on screen was put. Another place has another display. */
 	let home: Targets | null = null;
 	let live: {
-		readonly world: string;
+		readonly surfaces: string;
 		readonly layout: string;
 		readonly engine: LiveEngine;
 		readonly lease: CapacityLease | null;
@@ -104,7 +112,14 @@ export function createLiveLight(options: {
 		charts: display.surface,
 	});
 
-	async function open(basis: LiveBasis, lamps: readonly LiveLamp[], signal: AbortSignal) {
+	/** The World as the engine reads it, or why its light cannot be followed. */
+	function worldOf({ lights, sky, reflectance }: LiveScene): LiveWorld | string {
+		if (sky?.field.weather) return 'weather';
+		const lamps = liveLamps(lights);
+		return typeof lamps === 'string' ? lamps : { lamps, sky, reflectance };
+	}
+
+	async function open(basis: LiveBasis, world: LiveWorld, signal: AbortSignal) {
 		const started = performance.now();
 		const { sources, display } = basis;
 		const [made, outcome] = await Promise.all([
@@ -133,7 +148,7 @@ export function createLiveLight(options: {
 		}
 		let engine: LiveEngine | null = null;
 		const room = await hasRoom(device!, () => {
-			engine = createLiveEngine(device!, made, kit, banks, lamps);
+			engine = createLiveEngine(device!, made, kit, banks, world);
 		});
 		if (signal.aborted || !room) {
 			(engine as LiveEngine | null)?.end();
@@ -143,7 +158,7 @@ export function createLiveLight(options: {
 		}
 		// The device has its own copy of the kit now.
 		lease.resize({ gpu, cpu: 0 });
-		live = { world: basis.world, layout: basis.layout, engine: engine!, lease };
+		live = { surfaces: basis.scene.surfaces, layout: basis.layout, engine: engine!, lease };
 		stats = { ...stats, ready: true, readyMs: performance.now() - started, bytes: gpu };
 	}
 
@@ -169,14 +184,14 @@ export function createLiveLight(options: {
 	return {
 		/** A solve is on screen: get ready to follow its lamps. */
 		settled(basis: LiveBasis): void {
-			const lamps = liveLamps(basis.sources.lights);
+			const world = worldOf(basis.scene);
 			home = receiver.displayTargets();
 			// Moving a lamp leaves everything as it was that its light is worked out with.
 			if (
-				live?.world === basis.world &&
+				live?.surfaces === basis.scene.surfaces &&
 				live.layout === basis.layout &&
-				typeof lamps !== 'string' &&
-				live.engine.rebase(banksOf(basis.display), lamps)
+				typeof world !== 'string' &&
+				live.engine.rebase(banksOf(basis.display), world)
 			) {
 				written.clear();
 				return;
@@ -184,20 +199,25 @@ export function createLiveLight(options: {
 			drop();
 			stats = { ...stats, refused: null };
 			if (!device) return;
-			if (typeof lamps === 'string') {
-				stats = { ...stats, refused: lamps };
+			if (typeof world === 'string') {
+				stats = { ...stats, refused: world };
 				return;
 			}
 			const own = (work = new AbortController());
-			open(basis, lamps, own.signal).catch((error: unknown) => {
+			open(basis, world, own.signal).catch((error: unknown) => {
 				if (own.signal.aborted) return;
 				stats = { ...stats, refused: error instanceof Error ? error.message : String(error) };
 			});
 		},
-		/** The lamps are now these, and nothing else is another; false when only a solve can tell. */
-		follow(world: string, lights: DiffuseSources['lights']): boolean {
-			const lamps = live?.world === world ? liveLamps(lights) : 'another-world';
-			if (typeof lamps === 'string' || !live!.engine.follow(lamps)) return false;
+		/** The World is now this one; false when only a solve can tell its light. */
+		follow(scene: LiveScene): boolean {
+			const world = live?.surfaces === scene.surfaces ? worldOf(scene) : 'other-surfaces';
+			const refused =
+				typeof world === 'string' ? world : live!.engine.follow(world) ? null : 'other-area-lamps';
+			if (refused !== null) {
+				stats = { ...stats, refused };
+				return false;
+			}
 			invalidate();
 			return true;
 		},
@@ -212,6 +232,7 @@ export function createLiveLight(options: {
 				!sameTarget(targets.charts, home.charts)
 			) {
 				drop();
+				stats = { ...stats, refused: 'other-textures' };
 				return;
 			}
 			const { engine } = live;
@@ -232,7 +253,7 @@ export function createLiveLight(options: {
 			stats = { ...stats, frames: stats.frames + 1 };
 			if (engine.pending()) invalidate();
 		},
-		/** Whether what is on screen follows lamps away from the solve. */
+		/** Whether what is on screen follows an edit away from the solve. */
 		following: () => live !== null && (live.engine.apart() || live.engine.pending()),
 		drop,
 		stats: () => stats,

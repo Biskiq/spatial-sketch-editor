@@ -139,8 +139,7 @@ type Published = {
 	readonly labels: readonly string[];
 	readonly uncertain: number;
 	readonly lost: number;
-	/** What each patch reflects. The result has its own copy, which it may give away. */
-	readonly rho: Float64Array;
+	readonly lights: DiffuseRequest['sources']['lights'];
 };
 
 type CausticResolution =
@@ -430,10 +429,18 @@ export class DiffuseEngine {
 		const [state, published] = [this.#state, this.#published];
 		const display = state?.display.get(level);
 		if (!state || !published || !display) return null;
+		const lamps = new Map(
+			published.lights.map((light) => {
+				const key = shadowKey(light);
+				return [key, { light, rows: state.shadows.get(key)! }];
+			}),
+		);
 		return {
 			set: state.set,
 			operator: state.operator,
-			rho: published.rho,
+			rows: state.rows,
+			lamps,
+			light: state.x,
 			withheld: this.#withheld,
 			passes: published.result.operator.q,
 			options: this.options,
@@ -1184,7 +1191,7 @@ export class DiffuseEngine {
 				labels: solveLabels,
 				uncertain: retained.uncertain,
 				lost: retained.lost,
-				rho: Float64Array.from(rho),
+				lights: request.sources.lights,
 			};
 		return {
 			...result,

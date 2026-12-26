@@ -124,8 +124,8 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		let can = true;
 		const live = {
 			settled: () => void calls.push('settled'),
-			follow: (_: string, lights: readonly { position: readonly number[] }[]) => {
-				calls.push(`follow ${lights[0]!.position[0]}`);
+			follow: ({ lights, sky }: { lights: readonly { position: readonly number[] }[]; sky: { field: { data: string } } }) => {
+				calls.push(`follow ${lights[0]!.position[0]} ${sky.field.data}`);
 				return can;
 			},
 			following: () => calls.at(-1)?.startsWith('follow') ?? false,
@@ -141,6 +141,7 @@ describe('the display of a D1 stage while a lamp moves', () => {
 			roots: () => [], scene: () => scene, surface: () => undefined, current: () => true,
 			acceptedAt: () => 0, publish: () => undefined, request: () => undefined,
 			live: live as never,
+			land: () => void calls.push('land'),
 			optical: {
 				epoch: () => EPOCH,
 				async diffuse(job: { display?: { level: 'coarse' | 'fine' } }) {
@@ -157,7 +158,7 @@ describe('the display of a D1 stage while a lamp moves', () => {
 				},
 			} as never,
 		});
-		const sky = { field: { sample: () => null }, skyIrradiance: [0, 0, 0], opticalKey: 'k' } as never;
+		const skyOf = (data: string) => ({ field: { sample: () => null, data }, skyIrradiance: [0, 0, 0], opticalKey: 'k' }) as never;
 		return {
 			stage, calls, jobs,
 			refuse: () => (can = false),
@@ -166,7 +167,13 @@ describe('the display of a D1 stage while a lamp moves', () => {
 				scene.updateMatrixWorld(true);
 				return stage.radianceChanged([]);
 			},
-			run: () => stage.run('sky', 1, { sites: [] }, sky, new AbortController().signal),
+			/** The lamp is elsewhere, and nobody is told. */
+			moveUnseen(x: number) {
+				lamp.position.x = x;
+				scene.updateMatrixWorld(true);
+			},
+			light: (data: string) => stage.sourceChanged([], skyOf(data)),
+			run: (data = 'noon') => stage.run(data, 1, { sites: [] }, skyOf(data), new AbortController().signal),
 		};
 	}
 
@@ -176,13 +183,13 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		expect(stage.illumination()).not.toBeNull();
 		calls.length = jobs.length = 0;
 		for (const x of [1, 2, 3]) expect(move(x)).toBe(true);
-		expect(calls).toEqual(['follow 1', 'follow 2', 'follow 3']);
+		expect(calls).toEqual(['follow 1 noon', 'follow 2 noon', 'follow 3 noon']);
 		// Whoever reads the light itself is not given that of the old lamps.
 		expect(stage.illumination()).toBeNull();
 		expect(stage.settled()).toBeNull();
 		await run();
 		expect(jobs).toEqual(['fine']);
-		expect(calls.slice(3)).toEqual(['install', 'settled']);
+		expect(calls.slice(3)).toEqual(['land', 'install', 'settled']);
 	});
 
 	it('goes when the lamp cannot be followed, and is not asked for again', async () => {
@@ -192,8 +199,34 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		refuse();
 		move(1);
 		move(2);
-		expect(calls).toEqual(['follow 1', 'drop', 'withdraw']);
+		expect(calls).toEqual(['follow 1 noon', 'drop', 'withdraw']);
 		await run();
 		expect(jobs).toEqual(['coarse', 'fine']);
+	});
+
+	it('follows a sun that the World shows only after its sky', async () => {
+		const { stage, calls, moveUnseen, light, run } = open();
+		await run();
+		calls.length = 0;
+		stage.refresh(); // Nothing is followed, so there is nothing to look after.
+		light('dusk');
+		stage.refresh();
+		moveUnseen(1);
+		stage.refresh();
+		stage.refresh();
+		expect(calls).toEqual(['follow 0 dusk', 'follow 1 dusk']);
+	});
+
+	it('follows another sky, and the lamps under it, until that sky is solved', async () => {
+		const { stage, calls, move, light, run } = open();
+		expect(light('dusk')).toBe(false); // Nothing is on screen yet.
+		await run();
+		calls.length = 0;
+		expect(light('dusk')).toBe(true);
+		move(1);
+		expect(calls).toEqual(['follow 0 dusk', 'follow 1 dusk']);
+		expect(stage.following()).toBe(true);
+		await run('dusk');
+		expect(calls.slice(2)).toEqual(['land', 'install', 'settled']);
 	});
 });

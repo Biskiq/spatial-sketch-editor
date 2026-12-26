@@ -47,44 +47,30 @@ export function packLamp({ light }: LiveLamp, words: Uint32Array): void {
 	}
 }
 
-/** A change of light: what a lamp of some aim adds to the light that is solved, or takes away. */
-export type LampShare = { readonly lamp: LiveLamp; readonly strength: Rgb };
+/** Lamps that see the same points, and how strong they are together. */
+export type LampGroup = { readonly lamp: LiveLamp; readonly strength: Rgb };
 
-/**
- * What sets the lamps of now apart from those that were solved. A lamp that only grows brighter is
- * one share of its own light; one that moves takes the old light away and brings new.
- */
-export function lampShares(
-	then: readonly LiveLamp[],
-	now: readonly LiveLamp[],
-): { readonly before: LampShare[]; readonly after: LampShare[] } {
-	const sum = new Map<string, { lamp: LiveLamp; strength: Rgb; solved: boolean }>();
-	const add = (lamps: readonly LiveLamp[], sign: number) => {
-		for (const lamp of lamps) {
-			const own = sum.get(lamp.aim) ?? {
-				lamp,
-				strength: [0, 0, 0],
-				solved: false,
-			};
-			sum.set(lamp.aim, own);
-			own.solved ||= sign < 0;
-			for (let c = 0; c < 3; c++) own.strength[c]! += sign * lamp.strength[c]!;
-		}
-	};
-	add(then, -1);
-	add(now, 1);
-	const before: LampShare[] = [];
-	const after: LampShare[] = [];
-	for (const { lamp, strength, solved } of sum.values())
-		if (strength.some((v) => v !== 0)) (solved ? before : after).push({ lamp, strength });
-	return { before, after };
+export function lampGroups(lamps: readonly LiveLamp[]): Map<string, LampGroup> {
+	const groups = new Map<string, { lamp: LiveLamp; strength: [number, number, number] }>();
+	for (const lamp of lamps) {
+		const own = groups.get(lamp.aim) ?? { lamp, strength: [0, 0, 0] };
+		groups.set(lamp.aim, own);
+		for (let c = 0; c < 3; c++) own.strength[c]! += lamp.strength[c]!;
+	}
+	return groups;
 }
 
 /**
- * Whether these changes are ones that the display bank alone can show. The raster picture of an area
- * lamp has no shadows; the solve gives them in a bank of their own, which only it can write.
+ * Whether the display bank alone can show these lamps instead of those that were solved. The raster
+ * picture of an area lamp has no shadows; the solve gives them in a bank of their own, which only it
+ * can write.
  */
 export function followable(then: readonly LiveLamp[], now: readonly LiveLamp[]): boolean {
-	const { before, after } = lampShares(then, now);
-	return ![...before, ...after].some(({ lamp }) => lamp.light.kind === 'rect');
+	const areas = (lamps: readonly LiveLamp[]) =>
+		JSON.stringify(
+			[...lampGroups(lamps)].flatMap(([aim, { lamp, strength }]) =>
+				lamp.light.kind === 'rect' ? [[aim, strength]] : [],
+			),
+		);
+	return areas(then) === areas(now);
 }

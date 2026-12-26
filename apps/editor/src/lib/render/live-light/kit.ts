@@ -1,11 +1,11 @@
 /**
- * What the page needs to carry a solved World through an edit of its lights.
+ * What the page needs to carry a solved World through an edit of its lamps, its sky or its colours.
  *
- * The solver's own samples, links and display rays, packed for the GPU. With them the light of a
- * lamp can be worked out again in one frame, by the very sum that the next solve will do: the same
- * points look at the lamp, the same links pass its light on and the same rays gather it. So what is
- * shown while a lamp moves is what the solve will show, up to rounding, and the solve that follows
- * changes nothing that can be seen.
+ * The solver's own samples, links and display rays, packed for the GPU. With them all light can be
+ * worked out again in one frame, by the very sum that the next solve will do: the same points look
+ * at each lamp, the same rays escape to the sky, the same links pass light on and the same rays
+ * gather it. So what is shown during an edit is what the solve will show, up to rounding, and the
+ * solve that follows changes nothing that can be seen.
  *
  * Nothing here is authored or saved; it is made again from the solve whenever that changes.
  */
@@ -14,10 +14,11 @@ import { pageCorners, pageParents } from '../diffuse/display-pages';
 import { type DisplayLevel, type DisplayState, displayPointKey } from '../diffuse/display';
 import type { PointRays } from '../diffuse/display-rays';
 import { directionSet } from '../diffuse/directions';
-import type { PatchSet } from '../diffuse/exchange';
+import type { PatchSet, RayRow } from '../diffuse/exchange';
 import { type Operator, operatorValue } from '../diffuse/operator';
 import { shadowPoints } from '../diffuse/shadow-blocks';
-import { ESCAPE, type DiffuseOptions } from '../diffuse/types';
+import { addDirect, type ShadowRow } from '../diffuse/sources';
+import { type DiffuseLight, type DiffuseOptions, ESCAPE } from '../diffuse/types';
 import { MATERIAL_ROWS, packSheet } from '../gpu-view/material-pack';
 import { packScene, sceneRefusal } from '../gpu-view/scene-pack';
 import type { OpticalScene } from '../optics/scene';
@@ -38,6 +39,7 @@ export const NO_ROW = 0xffffffff;
 export const PROBE_NORMALS = 16;
 export const PROBE_WORDS = 8;
 export const TEXEL_WORDS = 8;
+export const ESCAPE_WORDS = 8;
 export const SITE_NORMALS = (IRRADIANCE_SIZE + 2) ** 2;
 /** Points of a patch, or probes, between two pauses. */
 const STEP = 64;
@@ -56,8 +58,16 @@ export type LiveKit = {
 	readonly samples: number;
 	/** Of each point: position and first emitter number, normal and second. A first below zero: none. */
 	readonly points: Float32Array;
-	/** Of each patch: what share of each colour it sends on. */
-	readonly reflect: Float32Array;
+	/** Of each patch: the light it sends out, to begin with. */
+	readonly light: Float32Array;
+	/** Drawables of the World, and which of them each patch is; `NO_ROW` for one that sends nothing. */
+	readonly drawables: readonly string[];
+	readonly drawn: Uint32Array;
+	/** Of each lamp that was solved, by where it is: its light on each patch at unit strength. */
+	readonly lit: readonly (readonly [aim: string, seen: Float32Array])[];
+	/** Rays of patches that reach the sky, in rows: direction and three shares. */
+	readonly skyOffsets: Uint32Array;
+	readonly escapes: Uint32Array;
 	/** Links in rows: three shares and the patch they come from. */
 	readonly offsets: Uint32Array;
 	readonly links: Uint32Array;
@@ -83,7 +93,12 @@ export type LiveSolve = {
 	readonly scene: OpticalScene;
 	readonly set: PatchSet;
 	readonly operator: Operator;
-	readonly rho: Float64Array;
+	readonly rows: readonly RayRow[];
+	readonly lamps: ReadonlyMap<
+		string,
+		{ readonly light: DiffuseLight; readonly rows: readonly ShadowRow[] }
+	>;
+	readonly light: Float64Array;
 	readonly withheld: Uint8Array | null;
 	readonly passes: number;
 	readonly options: DiffuseOptions;
@@ -95,7 +110,7 @@ export type LiveSolve = {
 
 /** The kit of a solved World, or why it can have none. */
 export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | string, void> {
-	const { scene, set, operator, rho, withheld, options, display } = solve;
+	const { scene, set, operator, rows, light, withheld, options, display } = solve;
 	const refusal = sceneRefusal(scene);
 	if (refusal) return refusal;
 	const n = set.patches.length;
@@ -116,9 +131,39 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 		}
 		if (i % STEP === STEP - 1) yield;
 	}
-	const reflect = new Float32Array(4 * n);
-	for (let i = 0; i < n; i++)
-		if (!withheld?.[i]) for (let c = 0; c < 3; c++) reflect[4 * i + c] = rho[3 * i + c]!;
+	const drawableOf = new Map<string, string>();
+	for (const { materials } of scene.occurrences.values())
+		for (const material of materials)
+			if (material?.drawableId) drawableOf.set(material.id, material.drawableId);
+	const drawables: string[] = [];
+	const indexOf = new Map<string, number>();
+	const drawn = new Uint32Array(n).fill(NO_ROW);
+	const sent = new Float32Array(4 * n);
+	for (const [i, patch] of set.patches.entries()) {
+		sent.set(light.subarray(3 * i, 3 * i + 3), 4 * i);
+		if (withheld?.[i]) continue;
+		let index = indexOf.get(patch.material);
+		if (index === undefined) {
+			indexOf.set(patch.material, (index = drawables.length));
+			drawables.push(drawableOf.get(patch.material) ?? '');
+		}
+		drawn[i] = index;
+	}
+	const lit: [string, Float32Array][] = [];
+	for (const [aim, lamp] of solve.lamps) {
+		const seen = new Float32Array(4 * n);
+		const unit = atUnitStrength(lamp.light);
+		const sum = new Float64Array(3);
+		for (let i = 0; i < n; i++) {
+			sum.fill(0);
+			addDirect(lamp.rows[i]!, unit, sum, 0);
+			seen.set(sum, 4 * i);
+		}
+		lit.push([aim, seen]);
+		yield;
+	}
+	const sky = skyRays(rows);
+	yield;
 	const links = new Uint32Array(4 * operator.col.length);
 	const shares = new Float32Array(links.buffer);
 	for (let e = 0; e < operator.col.length; e++) {
@@ -141,12 +186,51 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 		patches: n,
 		samples,
 		points,
-		reflect,
+		light: sent,
+		drawables,
+		drawn,
+		lit,
+		...sky,
 		offsets: Uint32Array.from(operator.rowPtr),
 		links,
 		passes: solve.passes,
 		...gather,
 	};
+}
+
+/** The same lamp, sending out one of each colour. */
+function atUnitStrength(light: DiffuseLight): DiffuseLight {
+	const one = [1, 1, 1] as const;
+	return light.kind === 'distant'
+		? { ...light, irradiance: [...one] }
+		: light.kind === 'rect'
+			? { ...light, radiance: [...one] }
+			: { ...light, intensity: [...one] };
+}
+
+/** What each patch sees of the sky, weighed as `skyIrradiance` does. */
+function skyRays(rows: readonly RayRow[]) {
+	const skyOffsets = new Uint32Array(rows.length + 1);
+	for (const [i, row] of rows.entries()) {
+		let count = 0;
+		for (let k = 0; k < row.cast; k++) if (row.target[k] === ESCAPE) count++;
+		skyOffsets[i + 1] = skyOffsets[i]! + count;
+	}
+	const escapes = new Uint32Array(ESCAPE_WORDS * Math.max(1, skyOffsets[rows.length]!));
+	const values = new Float32Array(escapes.buffer);
+	let at = 0;
+	for (const row of rows) {
+		const scale = row.accepted ? Math.PI / row.accepted : 0;
+		for (let k = 0; k < row.cast; k++) {
+			if (row.target[k] !== ESCAPE) continue;
+			for (let c = 0; c < 3; c++) {
+				values[at + c] = row.direction[3 * k + c]!;
+				values[at + 4 + c] = row.weight[k]! * row.transmission[3 * k + c]! * scale;
+			}
+			at += ESCAPE_WORDS;
+		}
+	}
+	return { skyOffsets, escapes };
 }
 
 function* probesOf({ level, sites, charts }: LiveSolve, display: DisplayState) {
@@ -285,7 +369,7 @@ function* samplesOf({ width, height }: SurfaceChart): Generator<readonly [number
 
 export { SURFACE_NORMALS };
 export const kitBytes = (kit: LiveKit): number =>
-	Object.values(kit).reduce<number>(
+	[...Object.values(kit), ...kit.lit.map(([, seen]) => seen)].reduce<number>(
 		(sum, part) => sum + (ArrayBuffer.isView(part) ? part.byteLength : 0),
 		0,
 	);

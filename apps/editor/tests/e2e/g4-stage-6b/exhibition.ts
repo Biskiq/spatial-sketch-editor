@@ -176,6 +176,8 @@ export type ExhibitionWorldOptions = {
 	readonly fog?: readonly FogVolume[];
 	/** WS8 dielectric medium-edit journey: changed amber transmittance and Cauchy coefficients. */
 	readonly mediumEdit?: boolean;
+	/** The plinth under the glass orb is of dark wood instead of plaster. */
+	readonly paint?: boolean;
 	/** Metres by which one object stands somewhere else. */
 	readonly moved?: { readonly id: string; readonly by: readonly [number, number, number] };
 };
@@ -591,7 +593,7 @@ export function exhibitionScene(
 			dimensions: { width: 0.95, height: 0.84, depth: 0.95 },
 			position: [6.2, 0.42, 4.7] as Vec3,
 			rotation: rotate(0),
-			materialId: 'plaster-warm' as const,
+			materialId: options.paint ? ('wood-walnut-veneer' as const) : ('plaster-warm' as const),
 			castShadow: true,
 			receiveShadow: true,
 		},

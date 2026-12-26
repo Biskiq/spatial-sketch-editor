@@ -16,16 +16,19 @@ import {
 	RAY_SKY,
 	SITE_NORMALS,
 	TEXEL_WORDS,
+	ESCAPE_WORDS,
 } from '$lib/render/live-light/kit';
-import { followable, lampShares, liveLamps, packLamp } from '$lib/render/live-light/lamps';
+import { followable, lampGroups, liveLamps, packLamp } from '$lib/render/live-light/lamps';
 import type { Vec3 } from '$lib/render/atmosphere/types';
+import { rehydrateSkyRadianceMap } from '$lib/render/atmosphere/spectral/field';
+import type { SkyInput } from '$lib/render/skylight/atlas';
 import type { OpticalScene } from '$lib/render/optics/scene';
 import {
 	layoutFromDirectory,
 	makeSurfaceDirectory,
 	SURFACE_NORMALS,
 } from '$lib/render/skylight/surface-layout';
-import { card, group, lambert, sealedRoom, uniformSky } from '../diffuse/fixtures';
+import { card, group, lambert, uniformSky } from '../diffuse/fixtures';
 import { opticalWorld } from '../diffuse/world';
 
 const lamp = (position: Vec3, intensity: Rgb, key = 'a'): DiffuseLight => ({
@@ -41,37 +44,59 @@ const lampsOf = (...lights: DiffuseLight[]) => {
 	return lamps;
 };
 
-/** The light that every kernel together would write, in rows, for a change of lamps. */
-function follow(kit: LiveKit, scene: OpticalScene, then: DiffuseLight[], now: DiffuseLight[]) {
+type Look = {
+	readonly lights: DiffuseLight[];
+	readonly sky: SkyInput;
+	readonly reflectance: ReadonlyMap<string, { rho: Rgb }>;
+};
+
+/** All light that the kernels together would write, in rows, for a World. */
+function follow(kit: LiveKit, scene: OpticalScene, { lights, sky, reflectance }: Look) {
 	const { patches, samples } = kit;
-	const { before, after } = lampShares(lampsOf(...then), lampsOf(...now));
-	const sent = new Float64Array(3 * patches);
-	for (const { lamp, strength } of [...before, ...after])
+	const incident = new Float64Array(3 * patches);
+	for (const [aim, { lamp, strength }] of lampGroups(lampsOf(...lights))) {
+		const known = kit.lit.find(([of]) => of === aim)?.[1];
 		for (let i = 0; i < patches; i++) {
-			const [row] = emptyShadows(1, samples, lamp.light);
-			for (let k = 0; k < samples; k++) {
-				const p = kit.points.subarray(8 * (i * samples + k));
-				if (p[3]! < 0) row!.start[3 * k] = Number.NaN;
-				else
-					castShadow(scene, lamp.light, [p[0]!, p[1]!, p[2]!], [p[4]!, p[5]!, p[6]!], row!, k, {
-						rays: 0,
-						triangles: 0,
-						uncertain: 0,
-					});
-			}
 			const unit = new Float64Array(3);
-			addDirect(row!, { ...lamp.light, intensity: [1, 1, 1] } as DiffuseLight, unit, 0);
-			for (let c = 0; c < 3; c++) sent[3 * i + c]! += kit.reflect[4 * i + c]! * strength[c]! * unit[c]!;
+			if (known) unit.set(known.subarray(4 * i, 4 * i + 3));
+			else {
+				const [row] = emptyShadows(1, samples, lamp.light);
+				for (let k = 0; k < samples; k++) {
+					const p = kit.points.subarray(8 * (i * samples + k));
+					if (p[3]! < 0) row!.start[3 * k] = Number.NaN;
+					else
+						castShadow(scene, lamp.light, [p[0]!, p[1]!, p[2]!], [p[4]!, p[5]!, p[6]!], row!, k, {
+							rays: 0,
+							triangles: 0,
+							uncertain: 0,
+						});
+				}
+				addDirect(row!, { ...lamp.light, intensity: [1, 1, 1] } as DiffuseLight, unit, 0);
+			}
+			for (let c = 0; c < 3; c++) incident[3 * i + c]! += strength[c]! * unit[c]!;
 		}
+	}
+	const field = rehydrateSkyRadianceMap(sky.field);
+	const escapes = new Float32Array(kit.escapes.buffer);
+	for (let i = 0; i < patches; i++)
+		for (let k = kit.skyOffsets[i]!; k < kit.skyOffsets[i + 1]!; k++) {
+			const [x, y, z, , ...share] = escapes.subarray(ESCAPE_WORDS * k, ESCAPE_WORDS * k + 7);
+			const L = field.sample([x!, y!, z!]);
+			for (let c = 0; c < 3; c++) incident[3 * i + c]! += share[c]! * L[c]!;
+		}
+	const reflect = new Float64Array(3 * patches);
+	for (let i = 0; i < patches; i++)
+		if (kit.drawn[i] !== NO_ROW) reflect.set(reflectance.get(kit.drawables[kit.drawn[i]!]!)!.rho, 3 * i);
+	const sent = incident.map((v, k) => v * reflect[k]!);
 	const shares = new Float32Array(kit.links.buffer);
-	let light = sent.slice();
+	let light = Float64Array.from({ length: 3 * patches }, (_, k) => kit.light[4 * Math.floor(k / 3) + (k % 3)]!);
 	for (let pass = 0; pass < 60; pass++) {
 		const next = sent.slice();
 		for (let i = 0; i < patches; i++)
 			for (let e = kit.offsets[i]!; e < kit.offsets[i + 1]!; e++)
 				for (let c = 0; c < 3; c++)
 					next[3 * i + c]! +=
-						kit.reflect[4 * i + c]! * shares[4 * e + c]! * light[3 * kit.links[4 * e + 3]! + c]!;
+						reflect[3 * i + c]! * shares[4 * e + c]! * light[3 * kit.links[4 * e + 3]! + c]!;
 		light = next;
 	}
 	const met = new Uint16Array(kit.rays.buffer);
@@ -83,13 +108,17 @@ function follow(kit: LiveKit, scene: OpticalScene, then: DiffuseLight[], now: Di
 			glass.set(kit.tints[4 * t + 3]!, kit.tints.subarray(4 * t, 4 * t + 3));
 		for (let k = 0; k < count!; k++) {
 			const target = met[ray! + k]!;
-			if (target === RAY_NOTHING || target === RAY_SKY) continue;
+			if (target === RAY_NOTHING) continue;
 			const d = kit.directions.subarray(4 * (direction! + k), 4 * (direction! + k) + 4);
+			const L =
+				target === RAY_SKY
+					? field.sample([d[0]!, d[1]!, d[2]!])
+					: [0, 1, 2].map((c) => light[3 * target + c]! / Math.PI);
 			for (let i = 0; i < normals!; i++) {
 				const n = kit.normals.subarray(4 * (normal! + i));
-				const share = (d[3]! * Math.max(0, n[0]! * d[0]! + n[1]! * d[1]! + n[2]! * d[2]!)) / Math.PI;
+				const share = (d[3]! * Math.max(0, n[0]! * d[0]! + n[1]! * d[1]! + n[2]! * d[2]!));
 				for (let c = 0; c < 3; c++)
-					rows[3 * (row! + i) + c]! += share * light[3 * target + c]! * (1 + (glass.get(k)?.[c] ?? 0));
+					rows[3 * (row! + i) + c]! += share * L[c]! * (1 + (glass.get(k)?.[c] ?? 0));
 			}
 		}
 	}
@@ -108,10 +137,13 @@ const texel = (kit: LiveKit, of: 'sites' | 'charts', at: number, normal: number,
 };
 
 describe('the kit of a solved World', () => {
-	it('carries its lamps to where the next solve finds them', { timeout: 60_000 }, async () => {
-		const room = sealedRoom([4, 3, 4], lambert([0.7, 0.4, 0.3]));
+	it('gives all light of an edited World as the next solve finds it', { timeout: 60_000 }, async () => {
+		// Two walls and a floor under the open sky.
+		const paint = lambert([0.7, 0.4, 0.3]);
+		const room = card([2, 0, 2], [0, 1, 0], 4, paint);
+		const walls = [card([2, 2, 0], [0, 0, 1], 4, paint), card([0, 2, 2], [1, 0, 0], 4, paint)];
 		const screen = card([2, 1, 2], [0, 0, 1], 1.5, lambert([0.2, 0.6, 0.6], 2));
-		const world = opticalWorld([group(room, screen)]);
+		const world = opticalWorld([group(room, ...walls, screen)]);
 		const { epoch } = await world.install();
 		const host = createDiffuseHost(world.scene);
 		host.installed(world.take());
@@ -133,31 +165,40 @@ describe('the kit of a solved World', () => {
 		const charts = layoutFromDirectory(directory, new Map([[directory.tiles[0]!.key, 0]]), 1);
 		expect(charts.pages).toHaveLength(1);
 		const sites: (Vec3 | null)[] = [[1, 1.2, 1], null, [3, 1.2, 3.2]];
-		const reflectance = [room, screen].map((mesh) => {
+		const reflectanceOf = (own: Rgb) => [room, screen].map((mesh) => {
 			const { color, uuid } = mesh.material as MeshLambertMaterial;
-			return [uuid, { rho: [color.r, color.g, color.b] }];
+			return [uuid, { rho: mesh === screen ? own : ([color.r, color.g, color.b] as Rgb) }] as const;
 		});
-		const solve = async (id: number, key: string, lights: DiffuseLight[]) => {
+		const solve = async (id: number, key: string, { lights, sky, reflectance }: Look) => {
 			const outcome = await host.run(id, epoch, {
 				options: { rays: 64, maxRays: 64, tolerance: 1e-9 },
-				reflectance,
-				sources: { sky: uniformSky(2), lights, key },
+				reflectance: [...reflectance],
+				sources: { sky, lights, key },
 				receivers: [],
 				gatherRays: 256,
-				display: { level: 'coarse', sites, charts, sky: uniformSky(2), components: false },
+				display: { level: 'coarse', sites, charts, sky, components: false },
 			} as unknown as DiffuseJob);
 			if (outcome.status !== 'published') throw new Error(outcome.reason);
 			return outcome.result.display!;
 		};
-		const then = [lamp([1, 2.2, 1], [30, 30, 20]), lamp([3, 2, 3], [5, 9, 9], 'b')];
-		// One lamp moves behind the screen, the other only changes its colour.
-		const now = [lamp([2.4, 0.9, 3], [30, 30, 20]), lamp([3, 2, 3], [9, 2, 1], 'b')];
+		const then: Look = {
+			lights: [lamp([1, 2.2, 1], [30, 30, 20]), lamp([3, 2, 3], [5, 9, 9], 'b')],
+			sky: uniformSky(2),
+			reflectance: new Map(reflectanceOf([0.2, 0.6, 0.6])),
+		};
+		// One lamp moves behind the screen, the other only changes its colour. All else changes too.
+		const now: Look = {
+			lights: [lamp([2.4, 0.9, 3], [30, 30, 20]), lamp([3, 2, 3], [9, 2, 1], 'b')],
+			sky: uniformSky(5),
+			reflectance: new Map(reflectanceOf([0.7, 0.1, 0.2])),
+		};
 		const before = await solve(1, 'then', then);
 		const request = { sources: 'then', level: 'coarse', sites, charts, fog: false } as const;
 		const outcome = await host.live(epoch, request, () => false);
 		if (outcome.status !== 'published') throw new Error(outcome.reason);
 		const { kit } = outcome;
-		const rows = follow(kit, world.scene, then, now);
+		expect(kit.skyOffsets.at(-1)).toBeGreaterThan(1000);
+		const [rowsThen, rows] = [follow(kit, world.scene, then), follow(kit, world.scene, now)];
 
 		expect((await host.live(epoch, { ...request, fog: true }, () => false)).status).toBe('refused');
 		const after = await solve(2, 'now', now);
@@ -167,11 +208,12 @@ describe('the kit of a solved World', () => {
 		const half = DataUtils.fromHalfFloat;
 		let [moved, checked] = [0, 0];
 		/** Both banks are half floats, each within a 2048th of its own light. */
-		const check = (was: number[], next: number[], change: number[]) => {
+		const check = (was: number[], next: number[], own: number[], ownThen: number[]) => {
 			const most = Math.max(...was, ...next);
 			if (most === 0) return; // Cut away: no light then or now.
 			for (let c = 0; c < 3; c++) {
-				expect(Math.abs(was[c]! + change[c]! - next[c]!)).toBeLessThan(1.1e-3 * most);
+				expect(Math.abs(own[c]! - next[c]!)).toBeLessThan(1.1e-3 * most);
+				expect(Math.abs(ownThen[c]! - was[c]!)).toBeLessThan(1.1e-3 * most);
 				moved = Math.max(moved, Math.abs(next[c]! - was[c]!) / most);
 			}
 			checked++;
@@ -192,6 +234,7 @@ describe('the kit of a solved World', () => {
 					rgb(before.irradiance, at, wasDecode),
 					rgb(after.irradiance, at, decode),
 					texel(kit, 'sites', i, n, rows),
+					texel(kit, 'sites', i, n, rowsThen),
 				);
 			}
 		}
@@ -203,6 +246,7 @@ describe('the kit of a solved World', () => {
 					rgb(was.values, at, was.decode),
 					rgb(next.values, at, next.decode),
 					texel(kit, 'charts', s, n, rows),
+					texel(kit, 'charts', s, n, rowsThen),
 				);
 			}
 		expect(moved).toBeGreaterThan(0.1);
@@ -210,27 +254,20 @@ describe('the kit of a solved World', () => {
 	});
 });
 
-describe('shares of lamps', () => {
+describe('lamps that are followed', () => {
 	const [here, there]: Vec3[] = [
 		[1, 2, 1],
 		[2, 2, 1],
 	] as Vec3[];
-	const strengths = (list: { strength: Rgb }[]) => list.map(({ strength }) => strength);
 
-	it('asks for nothing when no lamp changed', () => {
-		const lamps = lampsOf(lamp(here!, [3, 3, 3]));
-		expect(lampShares(lamps, lampsOf(lamp(here!, [3, 3, 3], 'renamed')))).toEqual({
-			before: [],
-			after: [],
-		});
-	});
-
-	it('looks once for a lamp that only dims, and twice for one that moves', () => {
-		const lamps = lampsOf(lamp(here!, [3, 3, 3]));
-		const dimmed = lampShares(lamps, lampsOf(lamp(here!, [1, 1, 1])));
-		expect([strengths(dimmed.before), strengths(dimmed.after)]).toEqual([[[-2, -2, -2]], []]);
-		const moved = lampShares(lamps, lampsOf(lamp(there!, [3, 3, 3])));
-		expect([strengths(moved.before), strengths(moved.after)]).toEqual([[[-3, -3, -3]], [[3, 3, 3]]]);
+	it('look once from each place, however many lamps are there', () => {
+		const groups = lampGroups(
+			lampsOf(lamp(here!, [3, 3, 3]), lamp(there!, [1, 0, 0], 'b'), lamp(here!, [1, 2, 3], 'c')),
+		);
+		expect([...groups.values()].map(({ strength }) => strength)).toEqual([
+			[4, 5, 6],
+			[1, 0, 0],
+		]);
 	});
 
 	it('leaves area lamps to the solve once they change, and no sooner', () => {

@@ -29,6 +29,20 @@ const EDITS = {
 	nudge: { moved: { id: lamp, by: [0.1, 0, 0] } },
 	jump: { moved: { id: lamp, by: [2, -0.8, -2] } },
 	undo: {},
+	repaint: { paint: true },
+	hour: { localHour: 11 },
+	dusk: { localHour: 19.5 },
+	sky: { skyGain: 1.5 },
+};
+/** Edits of other things than lamps. */
+const PHASES = {
+	'p-dim': { lampGain: 0.5 },
+	bench: { moved: { id: 'gallery-bench-centre', by: [0.5, 0, 0] } },
+	orb: { moved: { id: 'exhibit-glass-orb', by: [0.1, 0, 0] } },
+	back: {},
+	'p-paint': { paint: true },
+	'p-hour': { localHour: 11 },
+	'p-sky': { skyGain: 1.5 },
 };
 /** Frames after an edit whose light is kept. */
 const KEEP = [1, 2, 4, 8, 16];
@@ -38,7 +52,7 @@ try {
 	page.on('console', (m) => ['error', 'warning'].includes(m.type()) && out.errors.push(m.text().slice(0, 900)));
 	page.on('pageerror', (e) => out.errors.push(String(e).slice(0, 900)));
 	await page.addInitScript((KEEP) => {
-		const seen = (window.liveSeen = { settled: [], frames: [], kept: [], edit: 0, frame: 0, shown: new Map() });
+		const seen = (window.liveSeen = { settled: [], frames: [], kept: [], edit: 0, frame: 0, shown: new Map(), decode: {} });
 		const { writeBuffer, submit } = GPUQueue.prototype;
 		const { copyBufferToTexture } = GPUCommandEncoder.prototype;
 		const { createBuffer } = GPUDevice.prototype;
@@ -72,7 +86,7 @@ try {
 			};
 		}
 		/** What the live buffers hold now, read when the GPU gets there. */
-		const keep = (queue, label) => {
+		const keep = (queue, label, before = seen.decode) => {
 			const device = devices.get(queue);
 			if (!device || seen.shown.size === 0) return;
 			const encoder = device.createCommandEncoder();
@@ -82,7 +96,7 @@ try {
 				return [part, staging];
 			});
 			submit.call(queue, [encoder.finish()]);
-			const entry = { edit: seen.edit, label, at: performance.now(), parts: {} };
+			const entry = { edit: seen.edit, label, at: performance.now(), parts: {}, decode: { ...before } };
 			seen.kept.push(entry);
 			entry.ready = Promise.all(parts.map(async ([part, staging]) => {
 				await staging.mapAsync(GPUMapMode.READ);
@@ -90,14 +104,28 @@ try {
 				staging.destroy();
 			}));
 		};
+		// An engine that ends takes its banks with it: what they showed last is kept before that.
+		const { destroy } = GPUBuffer.prototype;
+		GPUBuffer.prototype.destroy = function () {
+			if ([...seen.shown.values()].includes(this)) {
+				keep(seen.queue, 'last');
+				seen.shown = new Map();
+			}
+			return destroy.call(this);
+		};
 		let part = null;
 		GPUQueue.prototype.writeBuffer = function (buffer, offset, data, ...rest) {
 			if (part && data instanceof Uint16Array) {
-				if (part.name === 'sites') keep(this, 'last');
+				if (part.name === 'sites') keep(this, 'last', seen.last);
 				seen.settled.push({ edit: seen.edit, at: performance.now(), part: part.name, decode: part.decode, values: data.slice() });
 				part = null;
 			} else if (data instanceof Uint32Array && data.length === 8 && ((data[1] === 64 && data[2] === 128) || (data[1] === 9 && data[2] === 0 && data[3] === 0))) {
-				part = { name: data[1] === 64 ? 'sites' : 'charts', decode: new Float32Array(data.buffer, data.byteOffset, 8)[4] };
+				part = { name: data[1] === 64 ? 'sites' : 'charts', decode: 1 };
+				const [kept, encode] = new Float32Array(data.buffer, data.byteOffset, 8).subarray(4);
+				part.decode = kept / encode;
+				// A new solve brings its own, and the frame before it had another.
+				if (part.name === 'sites') seen.last = { ...seen.decode };
+				seen.decode[part.name] = 1 / encode;
 				if (part.name === 'sites') seen.fresh = true;
 			}
 			return writeBuffer.call(this, buffer, offset, data, ...rest);
@@ -121,6 +149,7 @@ try {
 		GPUQueue.prototype.submit = function (buffers) {
 			const result = submit.call(this, buffers);
 			if (live) {
+				seen.queue = this;
 				live = false;
 				seen.frame += 1;
 				const row = { edit: seen.edit, frame: seen.frame, at: performance.now() };
@@ -166,6 +195,32 @@ try {
 	if (!first.live.ready) throw new Error(first.live.refused);
 	let n = 0;
 	for (const name of STEPS.split(',')) {
+		if (PHASES[name]) {
+			// When light goes and comes, for edits that only a solve answers.
+			const phases = await page.evaluate(async ([options, limit]) => {
+				const read = () => {
+					const v = window.__biskiqWorldQualification.stage.snapshot();
+					const s = v.skylight;
+					return { sky: s.installed?.level ?? 'none', hour: s.installed?.key?.length ? s.installed.key.split('|').slice(-1)[0].slice(0, 12) : null, d1: s.bounce.installed ? 'fine' : s.bounce.provisional ? 'coarse' : 'none', live: s.live?.ready ?? false, refused: s.live?.refused, frames: s.live?.frames, epoch: v.epochKey?.slice(-60), running: v.caustic?.running ?? null, caustic: v.caustic?.lastStatus ?? null };
+				};
+				const from = performance.now();
+				const seen = [[0, read()]];
+				await window.g4Exhibition.load(options);
+				let last = JSON.stringify(seen[0][1]);
+				let done = null;
+				while (performance.now() - from < limit * 1000) {
+					const now = read();
+					if (JSON.stringify(now) !== last) { seen.push([Math.round(performance.now() - from), now]); last = JSON.stringify(now); done = null; }
+					if (seen.length > 1 && now.d1 === 'fine' && now.live && !now.running) { done ??= performance.now(); if (performance.now() - done > 1500) break; }
+					await new Promise((r) => setTimeout(r, 10));
+				}
+				return seen;
+			}, [{ ...base, revisionId: `phase-${++n}`, edit: true, ...PHASES[name] }, Number(LIMIT)]);
+			console.log(name);
+			for (const [ms, state] of phases) console.log('  ', ms, JSON.stringify(state));
+			out.steps.push({ name, phases });
+			continue;
+		}
 		if (name === 'drag') {
 			// A lamp that is moved for three seconds, as often as pictures come.
 			const drag = await page.evaluate(async ([base, id, n]) => {
@@ -242,7 +297,7 @@ try {
 			for (const part of ['sites', 'charts']) {
 				if (!now[part]) continue;
 				if (was[part]?.values.length === now[part].values.length) rows.push({ part, label: 'solve before', ...against(was[part].values, was[part].decode, part) });
-				for (const k of seen.kept) if (k.edit === n && k.parts[part]) rows.push({ part, label: k.label, ...against(k.parts[part], was[part].decode * 32, part) });
+				for (const k of seen.kept) if (k.edit === n && k.parts[part]) rows.push({ part, label: k.label, ...against(k.parts[part], k.decode[part], part) });
 			}
 			/** Every solve that came, with a sum that tells one from another. */
 			const solves = seen.settled.filter((s) => s.edit === n && s.part === 'charts').map((s) => ({ ms: Math.round(s.at - at.loaded), sum: s.values.reduce((sum, h, i) => sum + (i % 4 < 3 ? half(h) * s.decode : 0), 0) }));
