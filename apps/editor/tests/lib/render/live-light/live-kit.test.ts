@@ -105,13 +105,19 @@ function follow(kit: LiveKit, scene: OpticalScene, { lights, sky, reflectance }:
 					const p = kit.points.subarray(8 * (i * samples + k));
 					if (p[3]! < 0) row!.start[3 * k] = Number.NaN;
 					else
-						castShadow(scene, lamp.light, [p[0]!, p[1]!, p[2]!], [p[4]!, p[5]!, p[6]!], row!, k, {
-							rays: 0,
-							triangles: 0,
-							uncertain: 0,
-						});
+						castShadow(
+							scene,
+							lamp.light,
+							[p[0]!, p[1]!, p[2]!],
+							[p[4]!, p[5]!, p[6]!],
+							row!,
+							k,
+							{ rays: 0, triangles: 0, uncertain: 0 },
+							undefined,
+							[p[3]!, p[7]!],
+						);
 				}
-				addDirect(row!, { ...lamp.light, intensity: [1, 1, 1] } as DiffuseLight, unit, 0);
+				addDirect(row!, { ...lamp.light, intensity: [1, 1, 1], radiance: [1, 1, 1] } as unknown as DiffuseLight, unit, 0);
 			}
 			for (let c = 0; c < 3; c++) incident[3 * i + c]! += strength[c]! * unit[c]!;
 		}
