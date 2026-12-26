@@ -220,6 +220,7 @@ export function provideSpatialSkylight(
 	// World matrix, projection and viewport height, compared without allocation.
 	const pose = new Float64Array(33).fill(Number.NaN);
 	let settle: ReturnType<typeof setTimeout> | null = null;
+	useTask(() => producer.frame(), { autoInvalidate: false });
 	useTask(
 		() => {
 			const current = camera.current;

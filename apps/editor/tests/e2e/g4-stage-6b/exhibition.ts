@@ -170,6 +170,8 @@ export type ExhibitionWorldOptions = {
 	readonly skyGain?: number;
 	/** Gain on the centre gallery fixture. */
 	readonly lampGain?: number;
+	/** The fixtures cast shadows. */
+	readonly lampShadows?: boolean;
 	readonly clouds?: CloudLayer;
 	readonly fog?: readonly FogVolume[];
 	/** WS8 dielectric medium-edit journey: changed amber transmittance and Cauchy coefficients. */
@@ -750,7 +752,7 @@ export function exhibitionScene(
 			color: '#ffd9a8',
 			intensity: 160,
 			range: 10,
-			castShadow: false,
+			castShadow: options.lampShadows ?? false,
 			position: [2.3, 2.9, 7.2] as Vec3,
 			rotation: rotate(0),
 		},
@@ -762,7 +764,7 @@ export function exhibitionScene(
 			color: '#ffd9a8',
 			intensity: 160 * (options.lampGain ?? 1),
 			range: 10,
-			castShadow: false,
+			castShadow: options.lampShadows ?? false,
 			position: [7.0, 2.9, 6.8] as Vec3,
 			rotation: rotate(0),
 		},
@@ -774,7 +776,7 @@ export function exhibitionScene(
 			color: '#ffd9a8',
 			intensity: 160,
 			range: 10,
-			castShadow: false,
+			castShadow: options.lampShadows ?? false,
 			position: [11.6, 2.9, 2.4] as Vec3,
 			rotation: rotate(0),
 		},

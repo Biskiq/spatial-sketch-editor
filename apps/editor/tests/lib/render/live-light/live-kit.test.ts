@@ -1,0 +1,266 @@
+/**
+ * What the page is given to follow a lamp is enough to reach the next solve. Here the kernels'
+ * sums are written out on the CPU over a real kit; `tests/e2e/g4-stage-6b/live-light` compares the
+ * kernels themselves, on a GPU, with the solves of the mounted editor.
+ */
+import { DataUtils, type MeshLambertMaterial } from 'three';
+import { describe, expect, it } from 'vitest';
+import { createDiffuseHost, type DiffuseJob } from '$lib/render/diffuse/host';
+import { castShadow, emptyShadows, addDirect } from '$lib/render/diffuse/sources';
+import type { DiffuseLight, Rgb } from '$lib/render/diffuse/types';
+import {
+	type LiveKit,
+	NO_ROW,
+	PROBE_WORDS,
+	RAY_NOTHING,
+	RAY_SKY,
+	SITE_NORMALS,
+	TEXEL_WORDS,
+} from '$lib/render/live-light/kit';
+import { followable, lampShares, liveLamps, packLamp } from '$lib/render/live-light/lamps';
+import type { Vec3 } from '$lib/render/atmosphere/types';
+import type { OpticalScene } from '$lib/render/optics/scene';
+import {
+	layoutFromDirectory,
+	makeSurfaceDirectory,
+	SURFACE_NORMALS,
+} from '$lib/render/skylight/surface-layout';
+import { card, group, lambert, sealedRoom, uniformSky } from '../diffuse/fixtures';
+import { opticalWorld } from '../diffuse/world';
+
+const lamp = (position: Vec3, intensity: Rgb, key = 'a'): DiffuseLight => ({
+	kind: 'point',
+	key,
+	position,
+	intensity,
+	range: 6,
+});
+const lampsOf = (...lights: DiffuseLight[]) => {
+	const lamps = liveLamps(lights);
+	if (typeof lamps === 'string') throw new Error(lamps);
+	return lamps;
+};
+
+/** The light that every kernel together would write, in rows, for a change of lamps. */
+function follow(kit: LiveKit, scene: OpticalScene, then: DiffuseLight[], now: DiffuseLight[]) {
+	const { patches, samples } = kit;
+	const { before, after } = lampShares(lampsOf(...then), lampsOf(...now));
+	const sent = new Float64Array(3 * patches);
+	for (const { lamp, strength } of [...before, ...after])
+		for (let i = 0; i < patches; i++) {
+			const [row] = emptyShadows(1, samples, lamp.light);
+			for (let k = 0; k < samples; k++) {
+				const p = kit.points.subarray(8 * (i * samples + k));
+				if (p[3]! < 0) row!.start[3 * k] = Number.NaN;
+				else
+					castShadow(scene, lamp.light, [p[0]!, p[1]!, p[2]!], [p[4]!, p[5]!, p[6]!], row!, k, {
+						rays: 0,
+						triangles: 0,
+						uncertain: 0,
+					});
+			}
+			const unit = new Float64Array(3);
+			addDirect(row!, { ...lamp.light, intensity: [1, 1, 1] } as DiffuseLight, unit, 0);
+			for (let c = 0; c < 3; c++) sent[3 * i + c]! += kit.reflect[4 * i + c]! * strength[c]! * unit[c]!;
+		}
+	const shares = new Float32Array(kit.links.buffer);
+	let light = sent.slice();
+	for (let pass = 0; pass < 60; pass++) {
+		const next = sent.slice();
+		for (let i = 0; i < patches; i++)
+			for (let e = kit.offsets[i]!; e < kit.offsets[i + 1]!; e++)
+				for (let c = 0; c < 3; c++)
+					next[3 * i + c]! +=
+						kit.reflect[4 * i + c]! * shares[4 * e + c]! * light[3 * kit.links[4 * e + 3]! + c]!;
+		light = next;
+	}
+	const met = new Uint16Array(kit.rays.buffer);
+	const rows = new Float64Array(3 * kit.rows);
+	for (let p = 0; p < kit.probes.length; p += PROBE_WORDS) {
+		const [ray, count, direction, normal, normals, row, tint, tints] = kit.probes.subarray(p, p + 8);
+		const glass = new Map<number, Float32Array>();
+		for (let t = tint!; t < tint! + tints!; t++)
+			glass.set(kit.tints[4 * t + 3]!, kit.tints.subarray(4 * t, 4 * t + 3));
+		for (let k = 0; k < count!; k++) {
+			const target = met[ray! + k]!;
+			if (target === RAY_NOTHING || target === RAY_SKY) continue;
+			const d = kit.directions.subarray(4 * (direction! + k), 4 * (direction! + k) + 4);
+			for (let i = 0; i < normals!; i++) {
+				const n = kit.normals.subarray(4 * (normal! + i));
+				const share = (d[3]! * Math.max(0, n[0]! * d[0]! + n[1]! * d[1]! + n[2]! * d[2]!)) / Math.PI;
+				for (let c = 0; c < 3; c++)
+					rows[3 * (row! + i) + c]! += share * light[3 * target + c]! * (1 + (glass.get(k)?.[c] ?? 0));
+			}
+		}
+	}
+	return rows;
+}
+const texel = (kit: LiveKit, of: 'sites' | 'charts', at: number, normal: number, rows: Float64Array) => {
+	const shares = new Float32Array(kit[of].buffer);
+	return [0, 1, 2].map((c) => {
+		let sum = 0;
+		for (let k = 0; k < 4; k++) {
+			const row = kit[of][TEXEL_WORDS * at + k]!;
+			if (row !== NO_ROW) sum += shares[TEXEL_WORDS * at + 4 + k]! * rows[3 * (row + normal) + c]!;
+		}
+		return sum;
+	});
+};
+
+describe('the kit of a solved World', () => {
+	it('carries its lamps to where the next solve finds them', { timeout: 60_000 }, async () => {
+		const room = sealedRoom([4, 3, 4], lambert([0.7, 0.4, 0.3]));
+		const screen = card([2, 1, 2], [0, 0, 1], 1.5, lambert([0.2, 0.6, 0.6], 2));
+		const world = opticalWorld([group(room, screen)]);
+		const { epoch } = await world.install();
+		const host = createDiffuseHost(world.scene);
+		host.installed(world.take());
+		// A wall of the room, with a fine page beside its coarse charts.
+		const [a, b, c, d]: Vec3[] = [[0, 0, 0.001], [4, 0, 0.001], [0, 3, 0.001], [4, 3, 0.001]] as Vec3[];
+		const directory = makeSurfaceDirectory(
+			{
+				triangles: [
+					{ a: a!, b: b!, c: c!, coverage: null },
+					{ a: c!, b: b!, c: d!, coverage: null },
+				],
+				meshes: [
+					{ index: 0, key: 'wall', charts: [{ triangle: 0, side: 1 }, { triangle: 1, side: 1 }] },
+				],
+				provisional: 0,
+			},
+			2,
+		);
+		const charts = layoutFromDirectory(directory, new Map([[directory.tiles[0]!.key, 0]]), 1);
+		expect(charts.pages).toHaveLength(1);
+		const sites: (Vec3 | null)[] = [[1, 1.2, 1], null, [3, 1.2, 3.2]];
+		const reflectance = [room, screen].map((mesh) => {
+			const { color, uuid } = mesh.material as MeshLambertMaterial;
+			return [uuid, { rho: [color.r, color.g, color.b] }];
+		});
+		const solve = async (id: number, key: string, lights: DiffuseLight[]) => {
+			const outcome = await host.run(id, epoch, {
+				options: { rays: 64, maxRays: 64, tolerance: 1e-9 },
+				reflectance,
+				sources: { sky: uniformSky(2), lights, key },
+				receivers: [],
+				gatherRays: 256,
+				display: { level: 'coarse', sites, charts, sky: uniformSky(2), components: false },
+			} as unknown as DiffuseJob);
+			if (outcome.status !== 'published') throw new Error(outcome.reason);
+			return outcome.result.display!;
+		};
+		const then = [lamp([1, 2.2, 1], [30, 30, 20]), lamp([3, 2, 3], [5, 9, 9], 'b')];
+		// One lamp moves behind the screen, the other only changes its colour.
+		const now = [lamp([2.4, 0.9, 3], [30, 30, 20]), lamp([3, 2, 3], [9, 2, 1], 'b')];
+		const before = await solve(1, 'then', then);
+		const request = { sources: 'then', level: 'coarse', sites, charts, fog: false } as const;
+		const outcome = await host.live(epoch, request, () => false);
+		if (outcome.status !== 'published') throw new Error(outcome.reason);
+		const { kit } = outcome;
+		const rows = follow(kit, world.scene, then, now);
+
+		expect((await host.live(epoch, { ...request, fog: true }, () => false)).status).toBe('refused');
+		const after = await solve(2, 'now', now);
+		// The solve of other lamps is on screen now.
+		expect((await host.live(epoch, request, () => false)).status).toBe('refused');
+
+		const half = DataUtils.fromHalfFloat;
+		let [moved, checked] = [0, 0];
+		/** Both banks are half floats, each within a 2048th of its own light. */
+		const check = (was: number[], next: number[], change: number[]) => {
+			const most = Math.max(...was, ...next);
+			if (most === 0) return; // Cut away: no light then or now.
+			for (let c = 0; c < 3; c++) {
+				expect(Math.abs(was[c]! + change[c]! - next[c]!)).toBeLessThan(1.1e-3 * most);
+				moved = Math.max(moved, Math.abs(next[c]! - was[c]!) / most);
+			}
+			checked++;
+		};
+		const rgb = (values: Uint16Array, at: number, decode: number) =>
+			[0, 1, 2].map((c) => half(values[at + c]!) * decode);
+		const decode = 2 ** -after.exponent;
+		const wasDecode = 2 ** -before.exponent;
+		const tile = Math.sqrt(SITE_NORMALS);
+		const across = 128 / tile;
+		for (const [i, site] of sites.entries()) {
+			if (!site) continue;
+			for (let n = 0; n < SITE_NORMALS; n++) {
+				const at =
+					4 *
+					((Math.floor(i / across) * tile + Math.floor(n / tile)) * 128 + (i % across) * tile + (n % tile));
+				check(
+					rgb(before.irradiance, at, wasDecode),
+					rgb(after.irradiance, at, decode),
+					texel(kit, 'sites', i, n, rows),
+				);
+			}
+		}
+		const [was, next] = [before.surface!, after.surface!];
+		for (let s = 0; s < charts.samples; s++)
+			for (let n = 0; n < SURFACE_NORMALS; n++) {
+				const at = 4 * (s * SURFACE_NORMALS + n);
+				check(
+					rgb(was.values, at, was.decode),
+					rgb(next.values, at, next.decode),
+					texel(kit, 'charts', s, n, rows),
+				);
+			}
+		expect(moved).toBeGreaterThan(0.1);
+		expect(checked).toBeGreaterThan(250);
+	});
+});
+
+describe('shares of lamps', () => {
+	const [here, there]: Vec3[] = [
+		[1, 2, 1],
+		[2, 2, 1],
+	] as Vec3[];
+	const strengths = (list: { strength: Rgb }[]) => list.map(({ strength }) => strength);
+
+	it('asks for nothing when no lamp changed', () => {
+		const lamps = lampsOf(lamp(here!, [3, 3, 3]));
+		expect(lampShares(lamps, lampsOf(lamp(here!, [3, 3, 3], 'renamed')))).toEqual({
+			before: [],
+			after: [],
+		});
+	});
+
+	it('looks once for a lamp that only dims, and twice for one that moves', () => {
+		const lamps = lampsOf(lamp(here!, [3, 3, 3]));
+		const dimmed = lampShares(lamps, lampsOf(lamp(here!, [1, 1, 1])));
+		expect([strengths(dimmed.before), strengths(dimmed.after)]).toEqual([[[-2, -2, -2]], []]);
+		const moved = lampShares(lamps, lampsOf(lamp(there!, [3, 3, 3])));
+		expect([strengths(moved.before), strengths(moved.after)]).toEqual([[[-3, -3, -3]], [[3, 3, 3]]]);
+	});
+
+	it('leaves area lamps to the solve once they change, and no sooner', () => {
+		const area = (intensity: number): DiffuseLight => ({
+			kind: 'rect',
+			key: 'area',
+			emitter: { center: here!, u: [0.5, 0, 0], v: [0, 0, 0.5], normal: [0, -1, 0] } as never,
+			radiance: [intensity, intensity, intensity],
+			shadow: true,
+		});
+		const point = lamp(there!, [1, 1, 1]);
+		const then = lampsOf(area(1), point);
+		expect(followable(then, lampsOf(area(1), { ...point, position: here! } as DiffuseLight))).toBe(true);
+		expect(followable(then, lampsOf(area(2), point))).toBe(false);
+	});
+
+	it('writes a cone as the falloff reads it', () => {
+		const words = new Uint32Array(24);
+		const floats = new Float32Array(words.buffer);
+		packLamp(
+			lampsOf({
+				...lamp([1, 2, 3], [1, 1, 1]),
+				shadow: false,
+				decay: 1,
+				cone: { axis: [0, -1, 0], cosOuter: 0.5, cosInner: 0.75 },
+			} as DiffuseLight)[0]!,
+			words,
+		);
+		expect([...words.slice(4, 6)]).toEqual([1, 0]);
+		expect([...floats.slice(6, 11)]).toEqual([1, 6, 1, 2, 3]);
+		expect([...floats.slice(12, 18)]).toEqual([0, -1, 0, 0.5, 1, 0.75]);
+	});
+});

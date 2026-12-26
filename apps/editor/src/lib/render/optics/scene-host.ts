@@ -102,6 +102,8 @@ import {
 	type CausticWorkerExit,
 	type CausticWorkerStatus,
 	type DiffuseInput,
+	type LiveKitInput,
+	type LiveKitOutput,
 	type QueryInput,
 	type SceneContent,
 	type SolidTableInput,
@@ -513,6 +515,14 @@ export function createSceneHost(
 		} finally {
 			context.signal.removeEventListener('abort', stop);
 		}
+	}
+
+	/** The solve on screen, for a page that carries it through an edit. */
+	async function liveKitProduct(context: BoundedProductContext): Promise<void> {
+		const { epoch, job } = input<LiveKitInput>(context);
+		await yieldTask();
+		const outcome = await diffuse.live(epoch, job, () => context.signal.aborted);
+		if (!context.signal.aborted) emit(context, { outcome } satisfies LiveKitOutput, true);
 	}
 
 	async function traceProduct(context: BoundedProductContext): Promise<void> {
@@ -1442,6 +1452,7 @@ export function createSceneHost(
 		[SCENE_RECIPES.query.name]: query,
 		[SCENE_RECIPES.solidTable.name]: solidTable,
 		[SCENE_RECIPES.diffuse.name]: diffuseProduct,
+		[SCENE_RECIPES.liveKit.name]: liveKitProduct,
 		[SCENE_RECIPES.trace.name]: traceProduct,
 		[SCENE_RECIPES.caustic.name]: causticProduct,
 		[SCENE_RECIPES.causticAllocate.name]: causticAllocateProduct,

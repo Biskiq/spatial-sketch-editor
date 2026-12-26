@@ -1,6 +1,6 @@
 import type { Object3D } from 'three';
 import { createOpticalCapture, type CaptureLease } from './capture';
-import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
+import type { DiffuseJob, DiffuseOutcome, LiveKitOutcome, LiveKitRequest } from '../diffuse/host';
 import type { CausticJob } from '../g4/caustic-producer';
 import type {
 	CausticReleaseAck,
@@ -740,6 +740,10 @@ export function createWorldOpticalQueries(
 			},
 		);
 
+	/** The solve on screen, so that the page can carry it through an edit of its lights. */
+	const liveKit = (job: LiveKitRequest, signal?: AbortSignal): Promise<LiveKitOutcome> =>
+		work<LiveKitOutcome>(SCENE_RECIPES.liveKit, job, 'presentation', signal);
+
 	/** One G3 view tile: `onPass` receives each non-final pass of this epoch. */
 	const trace = (
 		job: TraceJob,
@@ -1208,6 +1212,7 @@ export function createWorldOpticalQueries(
 		accept,
 		query,
 		diffuse,
+		liveKit,
 		trace,
 		caustic,
 		causticAllocate,

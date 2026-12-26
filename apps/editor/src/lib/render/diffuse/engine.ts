@@ -55,6 +55,7 @@ import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import { bindAssemblyPlan, planAssemblies } from './assemblies';
 import { hasInternalSource } from './assembly-cage';
 import { AssemblyRowCache, prepareSharedExchange, type SharedExchange } from './assembly-shared';
+import type { LiveSolve } from '../live-light/kit';
 import { type Components, DEFAULT_OPTIONS, type DiffuseOptions } from './types';
 import {
 	type DiffuseCausticIdentity,
@@ -138,6 +139,8 @@ type Published = {
 	readonly labels: readonly string[];
 	readonly uncertain: number;
 	readonly lost: number;
+	/** What each patch reflects. The result has its own copy, which it may give away. */
+	readonly rho: Float64Array;
 };
 
 type CausticResolution =
@@ -420,6 +423,23 @@ export class DiffuseEngine {
 	 */
 	displayRetained(level: 'coarse' | 'fine'): DisplayRetained | null {
 		return this.#state?.display.get(level) ?? null;
+	}
+
+	/** The solve on screen with the display of one level, for whoever carries it through an edit. */
+	live(level: 'coarse' | 'fine'): Omit<LiveSolve, 'scene' | 'sites' | 'charts'> | null {
+		const [state, published] = [this.#state, this.#published];
+		const display = state?.display.get(level);
+		if (!state || !published || !display) return null;
+		return {
+			set: state.set,
+			operator: state.operator,
+			rho: published.rho,
+			withheld: this.#withheld,
+			passes: published.result.operator.q,
+			options: this.options,
+			display: display.state,
+			level,
+		};
 	}
 
 	closure(): DiffuseClosure | null {
@@ -1164,6 +1184,7 @@ export class DiffuseEngine {
 				labels: solveLabels,
 				uncertain: retained.uncertain,
 				lost: retained.lost,
+				rho: Float64Array.from(rho),
 			};
 		return {
 			...result,

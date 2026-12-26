@@ -26,6 +26,7 @@ import { createVisibilityCapture, VISIBILITY_TARGET_BYTES } from './visibility-c
 import { createVisibilityScene } from './visibility-scene';
 import { coverageKey, participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
+import { createLiveLight } from '../live-light/stage';
 import { createD1Stage, type DiffuseClient, transportMeter } from './bounce-d1';
 import { createBounceStage } from './bounce-stage';
 import type { OpticalPurpose, OpticalWorkToken } from '../optics/coordinator';
@@ -344,6 +345,9 @@ function unitRunner(unit: ProducerUnit | null, baseSignal: AbortSignal) {
 	};
 }
 
+/** How long a lamp has to rest before its World is solved again. */
+const LAMP_REST_MS = 250;
+
 /** I2's surface field under this Canvas's optical ledger and device texture limit. */
 const surfaceEpoch = (owner: CanvasRendererState, renderer: WebGPURenderer, paging: boolean) =>
 	createSurfaceEpoch({
@@ -404,10 +408,23 @@ export function createSpatialSkylight(
 		publish,
 		request: () => request(),
 	};
+	const live =
+		optical?.liveKit && owner.backend === 'webgpu'
+			? createLiveLight({
+					renderer,
+					receiver,
+					kit: (request, signal) => optical.liveKit!(request, signal),
+					capacity: () => owner.opticalCapacity,
+					invalidate,
+				})
+			: null;
+	/** Set while a lamp moves; the solve waits for it to rest. */
+	let resting: ReturnType<typeof setTimeout> | null = null;
 	const bounce = optical
 		? createD1Stage({
 				...stage,
 				optical,
+				live,
 				meter: transportMeter({
 					capacity: () => owner.opticalCapacity,
 					// A measured worker overrun halves optional fine pages, never transport.
@@ -540,7 +557,14 @@ export function createSpatialSkylight(
 				if (!bounce.radianceChanged(entries)) return;
 				acceptedAt = performance.now();
 				if (bounce.running()) jobs.abort();
-				return request();
+				if (resting !== null) clearTimeout(resting);
+				resting = null;
+				if (!('following' in bounce && bounce.following())) return request();
+				resting = setTimeout(() => {
+					resting = null;
+					request();
+				}, LAMP_REST_MS);
+				return;
 			}
 			lastCoverage = key;
 			revision += 1;
@@ -573,6 +597,8 @@ export function createSpatialSkylight(
 			request(); // A no-op once disposed.
 		},
 		geometryChanged: checkGeometry,
+		/** Before each picture: the light of lamps that moved since the last solve. */
+		frame: () => live?.frame(),
 		/** The camera settled (I2): replan fine pages, after any build in flight; never changes participation. */
 		viewChanged(view: ResidencyView | null) {
 			const replan = !disposed && surfaces.setView(view) && building();
@@ -610,14 +636,17 @@ export function createSpatialSkylight(
 			(!settledFor(illuminationKey(input)) || bounce.pending()),
 		/** The read-only illumination of the display on screen (D1 only). */
 		illumination: () => ('illumination' in bounce ? bounce.illumination() : null),
-		stats: () =>
-			producerStats(
+		stats: () => ({
+			...producerStats(
 				stats,
 				{ installed, failed, suspended, animating, visibility, tiers },
 				{ surfaces, retire, jobs, bounce: { stats: () => bounce.stats() } },
 			),
+			live: live?.stats() ?? null,
+		}),
 		async dispose() {
 			disposed = true;
+			if (resting !== null) clearTimeout(resting);
 			jobs.abort();
 			detach();
 			await jobs.settled();
