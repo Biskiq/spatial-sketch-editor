@@ -178,6 +178,8 @@ export type ExhibitionWorldOptions = {
 	readonly mediumEdit?: boolean;
 	/** A tall white screen stands free in the centre gallery. */
 	readonly screen?: boolean;
+	/** A glowing panel hangs in the centre gallery, and lights it that many times as strongly. */
+	readonly panel?: number;
 	/** The floor of the centre gallery is of light marble, and the plinth under the glass orb of dark wood. */
 	readonly paint?: boolean;
 	/** One object that stands somewhere else, by so many metres, is turned, or has other sides. */
@@ -808,6 +810,23 @@ export function exhibitionScene(
 			position: [11.6, 2.9, 2.4] as Vec3,
 			rotation: rotate(0),
 		},
+		...(options.panel
+			? [
+					{
+						kind: 'light' as const,
+						light: 'area' as const,
+						id: 'gallery-panel',
+						name: 'Panel · centre gallery',
+						color: '#fff4e0',
+						width: 1.6,
+						height: 0.5,
+						flux: { unit: 'lm' as const, value: 6000 * options.panel },
+						castShadow: true,
+						position: [7, 2.6, 5.6] as Vec3,
+						rotation: [-Math.PI / 2, 0, 0] as Vec3,
+					},
+				]
+			: []),
 	];
 	const dielectricIds = new Set<string>([ids.glassOrb, ids.glassBlock]);
 	const ws2 = variant === 'ws2';

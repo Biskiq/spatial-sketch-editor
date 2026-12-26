@@ -373,10 +373,10 @@ export function createSurfaceReceiver() {
 			banks.display.decode.value = light?.decode ?? banks.direct.decode.value;
 		},
 		/** The texture and first row of the display bank, for a frame that is worked out on the GPU. */
-		displayTarget: () =>
-			storage && { texture: storage.values, row: banks.display.row.value as number },
-		decodeDisplay(decode: number) {
-			banks.display.decode.value = decode;
+		displayTarget: (bank: 'display' | 'correction') =>
+			storage && { texture: storage.values, row: banks[bank].row.value as number },
+		decodeDisplay(bank: 'display' | 'correction', decode: number) {
+			banks[bank].decode.value = decode;
 		},
 		/** The signed settled direct correction; `null` clears it. */
 		installDisplayCorrection(light: SurfaceLight | null) {

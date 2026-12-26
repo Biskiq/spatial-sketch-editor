@@ -6,6 +6,9 @@
  * and `join` pass it on along the links of the solve, `gather` adds up what every display ray meets
  * and `show` writes the textures that surfaces already read.
  *
+ * `veil` finds what of an area lamp's light surfaces hide from what is seen: the World draws such a
+ * lamp without shadows, and this goes with it in a bank of its own.
+ *
  * When objects moved, `turnView` and `turnCasts` ask again what those rays meet that pass where one
  * stood or stands now, or start on it. `shift` and `shiftOpen` add what this changes to the links.
  */
@@ -96,6 +99,112 @@ fn look(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lo
 
 /** Objects that may have moved at the same time. */
 export const MOST_MOVES = 8;
+/** Samples of an area lamp that one point takes, at most. */
+export const VEIL_SAMPLES = 64;
+/** Letters of a lamp's name that its samples are named by, at most. */
+export const VEIL_LETTERS = 128;
+export const VEIL_UNIFORM_WORDS = 24 + VEIL_LETTERS;
+/** Of each object that moved: its number, then three rows of its way and of how it was turned. */
+const VEIL_MOVE_ROWS = 7;
+export const VEIL_MOVE_WORDS = 4 + 4 * VEIL_MOVE_ROWS * MOST_MOVES;
+export const VEIL_PROGRAM = [
+	/* wgsl */ `
+struct Uniforms {
+	entries: u32, triangles: u32, normals: u32, count: u32,
+	groups: u32, samples: u32, seed: u32, letters: u32,
+	/** The middle of the lamp, its half axes, and the light it sends out. */
+	at: vec4f, a: vec4f, b: vec4f, light: vec4f,
+	name: array<vec4u, ${VEIL_LETTERS / 4}>,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
+@group(0) @binding(2) var<storage, read> world: array<vec4f>;
+@group(0) @binding(3) var<storage, read> spots: array<vec4u>;
+@group(0) @binding(4) var<storage, read> facing: array<vec4f>;
+@group(0) @binding(5) var<storage, read_write> rows: array<vec4f>;
+struct Moves { count: vec4u, by: array<vec4f, ${VEIL_MOVE_ROWS * MOST_MOVES}> }
+@group(0) @binding(6) var<uniform> moves: Moves;
+`,
+	INTERSECT_WGSL,
+	MATERIALS_WGSL,
+	/* wgsl */ `
+/** Which way a sample lies, and how much of the lamp's light it stands for; what of it is hidden. */
+var<workgroup> ways: array<vec4f, ${VEIL_SAMPLES}>;
+var<workgroup> hidden: array<vec4f, ${VEIL_SAMPLES}>;
+
+/** The very numbers of \`diffuse/random.ts\`. */
+fn mix_(a: u32, b: u32) -> u32 {
+	var h = a ^ (b * 0x9e3779b1u);
+	h = (h ^ (h >> 16u)) * 0x85ebca6bu;
+	h = (h ^ (h >> 13u)) * 0xc2b2ae35u;
+	return h ^ (h >> 16u);
+}
+fn streamOf(point: u32) -> u32 {
+	var h = point;
+	for (var i = 0u; i < u.letters; i++) { h = (h ^ u.name[i >> 2u][i & 3u]) * 0x01000193u; }
+	return mix_(h, u.seed);
+}
+fn sampleOf(base: u32, index: u32) -> vec2f {
+	var third = 0.;
+	var f = 1. / 3.;
+	for (var i = index + 1u; i > 0u; i /= 3u) { third += f * f32(i % 3u); f /= 3.; }
+	let half_ = f32(reverseBits(index + 1u)) / 4294967296.;
+	return fract(vec2f(half_ + f32(mix_(base, 1u)) / 4294967296., third + f32(mix_(base, 2u)) / 4294967296.));
+}
+/** The move of an occurrence, or how many there are. */
+fn moveOf(owner: u32) -> u32 {
+	for (var m = 0u; m < moves.count.x; m++) { if (bitcast<u32>(moves.by[${VEIL_MOVE_ROWS}u * m].x) == owner) { return m; } }
+	return moves.count.x;
+}
+
+@compute @workgroup_size(${VEIL_SAMPLES})
+fn veil(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) k: u32) {
+	let i = group.y * u.groups + group.x;
+	if (i >= u.count) { return; }
+	let p = spots[2u * i];
+	let q = spots[2u * i + 1u];
+	let m = moveOf(p.w);
+	let moved = m < moves.count.x;
+	var at = bitcast<vec3f>(p.xyz);
+	if (moved) {
+		let v = vec4f(at, 1.);
+		at = vec3f(dot(moves.by[${VEIL_MOVE_ROWS}u * m + 1u], v), dot(moves.by[${VEIL_MOVE_ROWS}u * m + 2u], v), dot(moves.by[${VEIL_MOVE_ROWS}u * m + 3u], v));
+	}
+	ways[k] = vec4f(0.);
+	hidden[k] = vec4f(0.);
+	if (k < u.samples) {
+		let r = sampleOf(streamOf(q.x), k);
+		let v = u.at.xyz + (2. * r.x - 1.) * u.a.xyz + (2. * r.y - 1.) * u.b.xyz - at;
+		let far = length(v);
+		let d = v / far;
+		// The cross product of the half axes is a quarter of the area.
+		let share = 4. * -dot(cross(u.a.xyz, u.b.xyz), d) / (far * far);
+		if (far > 0. && share > 0.) {
+			let way = passage(Start(at, vec3f(0.), NONE, 0u), d, max(0., far - 1e-5));
+			var left = vec3f(0.);
+			// What cannot be told is shown as it is drawn.
+			if (way.uncertain || overflowed) { left = vec3f(1.); }
+			else if (way.open && !way.dielectric && !way.roughSheet) { left = way.transmission; }
+			ways[k] = vec4f(d, share);
+			hidden[k] = vec4f(left - 1., 1.);
+		}
+	}
+	workgroupBarrier();
+	for (var n = k; n < q.z; n += ${VEIL_SAMPLES}u) {
+		var normal = facing[q.y + n].xyz;
+		if (moved) {
+			normal = vec3f(dot(moves.by[${VEIL_MOVE_ROWS}u * m + 4u].xyz, normal), dot(moves.by[${VEIL_MOVE_ROWS}u * m + 5u].xyz, normal), dot(moves.by[${VEIL_MOVE_ROWS}u * m + 6u].xyz, normal));
+		}
+		var sum = vec4f(0.);
+		for (var s = 0u; s < u.samples; s++) {
+			sum += vec4f(hidden[s].xyz * (ways[s].w * max(0., dot(normal, ways[s].xyz))), hidden[s].w);
+		}
+		rows[q.w + n] += vec4f(u.light.xyz * sum.xyz / max(1., sum.w), 0.);
+	}
+}
+`,
+].join('\n');
+
 /**
  * Four words each: a box where it stood and one where it stands, with its number; then three rows
  * each of its way, of the way back, and of how it was turned.
@@ -464,7 +573,9 @@ struct Uniforms {
 	/** Texels of a row of tiles, or 0 for values that simply follow each other. */
 	columns: u32, tile: u32,
 	/** What turns values of the solve into the values that are written, and light into them. */
-	kept: f32, encode: f32, spare0: f32, spare1: f32,
+	kept: f32, encode: f32,
+	/** The least value that may be written. */
+	least: f32, spare: f32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> texels: array<vec4u>;
@@ -494,7 +605,7 @@ fn show(@builtin(global_invocation_id) id: vec3u) {
 			}
 			light *= u.encode;
 		}
-		light = clamp(light, vec3f(0.), vec3f(65504.));
+		light = clamp(light, vec3f(u.least), vec3f(65504.));
 		shown[at] = vec2u(pack2x16float(light.xy), pack2x16float(vec2f(light.z, last.y)));
 	}
 }

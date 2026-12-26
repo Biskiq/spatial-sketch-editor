@@ -14,10 +14,11 @@ import {
 	type LiveKit,
 	NO_ROW,
 	PROBE_WORDS,
+	SPOT_WORDS,
 	SITE_NORMALS,
 	TEXEL_WORDS,
 } from './kit';
-import { followable, type LampGroup, lampGroups, type LiveLamp, packLamp } from './lamps';
+import { type LampGroup, lampGroups, type LiveLamp, packLamp, veiled } from './lamps';
 import {
 	GATHER_PROGRAM,
 	LOOK_GROUP,
@@ -27,6 +28,11 @@ import {
 	MOST_MOVES,
 	MOVE_WORDS,
 	SHOW_UNIFORM_WORDS,
+	VEIL_LETTERS,
+	VEIL_MOVE_WORDS,
+	VEIL_PROGRAM,
+	VEIL_SAMPLES,
+	VEIL_UNIFORM_WORDS,
 	SKY_PROGRAM,
 	SKY_UNIFORM_WORDS,
 	TURN_ROWS,
@@ -53,6 +59,7 @@ const KERNELS = {
 	look: LOOK_PROGRAM,
 	heaven: SKY_PROGRAM,
 	open_: SKY_PROGRAM,
+	veil: VEIL_PROGRAM,
 	shiftOpen: SKY_PROGRAM,
 	turnView: TURN_VIEW_PROGRAM,
 	turnCasts: TURN_CASTS_PROGRAM,
@@ -128,11 +135,12 @@ export type LiveEngine = ReturnType<typeof createLiveEngine>;
 export const liveBytes = (kit: LiveKit, banks: LiveBanks): number =>
 	kitBytes(kit) +
 	kit.patches * (kit.samples + KEPT_LAMPS + 4) * 16 +
-	kit.rows * 16 +
+	// Light that is seen, and what is hidden of the light of area lamps.
+	2 * kit.rows * 16 +
 	// A word for each ray that may turn.
 	2 * kit.rays.byteLength +
 	kit.casts.byteLength / CAST_WORDS +
-	2 * (banks.sites.values.byteLength + (banks.charts?.values.byteLength ?? 0)) +
+	3 * (banks.sites.values.byteLength + (banks.charts?.values.byteLength ?? 0)) +
 	(1 + MOST_MOVES) * kit.directions.byteLength;
 
 export function createLiveEngine(
@@ -171,6 +179,7 @@ export function createLiveEngine(
 	const geometry = filled(kit.geometry);
 	const sheets = filled(kit.sheets);
 	const points = filled(kit.points);
+	const normals = filled(kit.normals);
 	const reflect = room(patches * 16);
 	const offsets = filled(kit.offsets);
 	const links = filled(kit.links);
@@ -186,6 +195,7 @@ export function createLiveEngine(
 	const rows = room(kit.rows * 16);
 	const directions = filled(kit.directions);
 	const blocks = filled(kit.blocks);
+	const spots = filled(kit.spots);
 	const sky = room((1 + MOST_MOVES) * kit.directions.byteLength);
 
 	const plain = uniform(new Uint32Array([patches, samples, 0, 0, 0, 0, 0, 0]));
@@ -215,7 +225,7 @@ export function createLiveEngine(
 	const casts = filled(kit.casts);
 	const castOffsets = filled(kit.castOffsets);
 	const places = filled(kit.places);
-	const shared = [filled(kit.probes), filled(kit.normals), filled(kit.tints)] as const;
+	const shared = [filled(kit.probes), normals, filled(kit.tints)] as const;
 	const directionCount = kit.directions.length / 4;
 	const gatherWords = [0, 1].map((turned) => {
 		const words = new Uint32Array(4 + MOST_MOVES);
@@ -252,13 +262,13 @@ export function createLiveEngine(
 		}),
 		x: Math.ceil(patches / 16),
 	};
-	const most = device.limits.maxComputeWorkgroupsPerDimension;
+	const most_ = device.limits.maxComputeWorkgroupsPerDimension;
 	const turns = (['turnView', 'turnCasts'] as const).map((kernel) => {
 		const words = room(TURN_UNIFORM_WORDS * 4, USAGE.uniform | USAGE.to);
 		const view = kernel === 'turnView';
 		const count = view ? kit.blocks.length / BLOCK_WORDS : kit.castOffsets[patches]!;
 		const groups = view ? count : Math.ceil(count / 64);
-		const width = Math.min(most, groups);
+		const width = Math.min(most_, groups);
 		const step = (): Step => ({
 			kernel,
 			group: bind(kernel, {
@@ -277,6 +287,13 @@ export function createLiveEngine(
 	});
 	const shown: Partial<Record<Part, ShownBank>> = {};
 	const showing: Step[] = [];
+	/** What surfaces hide of the light of area lamps, which the World draws without shadows. */
+	const veil: Partial<Record<Part, ShownBank>> = {};
+	const veilRows = room(kit.rows * 16);
+	const veilMoves = room(VEIL_MOVE_WORDS * 4, USAGE.uniform | USAGE.to);
+	const veilWords = new Map<Part, { readonly words: GpuBuffer; readonly uniforms: Uint32Array }>();
+	const veilShowing: Step[] = [];
+	const veilLamps: { readonly words: GpuBuffer; readonly group: unknown }[] = [];
 	const bases = new Map<
 		Part,
 		{
@@ -297,16 +314,20 @@ export function createLiveEngine(
 		values.set(bank.values);
 		device.queue.writeBuffer(settled, 0, values);
 	}
-	/** Makes room for light that is so many times as bright as what was solved. */
-	function scale(part: Part, times: number): void {
-		const { words, texels, decode: solved } = bases.get(part)!;
+	function showUniforms(part: Part, texels: number): Uint32Array {
 		const uniforms = new Uint32Array(SHOW_UNIFORM_WORDS);
-		const decode = solved * 2 ** (HEADROOM + Math.ceil(Math.log2(Math.max(1, times))));
 		uniforms.set(
 			part === 'sites'
 				? [texels, SITE_NORMALS, SURFACE_COLUMNS, IRRADIANCE_SIZE + 2]
 				: [texels, SURFACE_NORMALS, 0, 0],
 		);
+		return uniforms;
+	}
+	/** Makes room for light that is so many times as bright as what was solved. */
+	function scale(part: Part, times: number): void {
+		const { words, texels, decode: solved } = bases.get(part)!;
+		const uniforms = showUniforms(part, texels);
+		const decode = solved * 2 ** (HEADROOM + Math.ceil(Math.log2(Math.max(1, times))));
 		new Float32Array(uniforms.buffer).set([solved / decode, 1 / decode], 4);
 		device.queue.writeBuffer(words, 0, uniforms);
 		shown[part] = { ...shown[part]!, decode };
@@ -322,11 +343,68 @@ export function createLiveEngine(
 		bases.set(part, { words, settled, texels, decode: 1 });
 		shown[part] = { buffer, rows: count, decode: 1 };
 		settle(part, bank);
+		const places = filled(kit[part]);
 		showing.push({
 			kernel: 'show',
-			group: bind('show', { 0: words, 1: filled(kit[part]), 2: rows, 3: settled, 4: buffer }),
+			group: bind('show', { 0: words, 1: places, 2: rows, 3: settled, 4: buffer }),
 			x: Math.ceil(texels / 64),
 		});
+		const hides = {
+			words: room(SHOW_UNIFORM_WORDS * 4, USAGE.uniform | USAGE.to),
+			uniforms: showUniforms(part, texels),
+		};
+		veilWords.set(part, hides);
+		const veilBuffer = room(size);
+		veil[part] = { buffer: veilBuffer, rows: count, decode: 1 };
+		veilShowing.push({
+			kernel: 'show',
+			group: bind('show', { 0: hides.words, 1: places, 2: veilRows, 3: settled, 4: veilBuffer }),
+			x: Math.ceil(texels / 64),
+		});
+	}
+	/** Works out what is hidden of area lamps, and says what has to run for that. */
+	function veilSteps(lamps: ReturnType<typeof veiled>): Step[] {
+		// Never more is hidden than arrives, which is no more than this.
+		const most = lamps.reduce((sum, { strength }) => sum + Math.PI * Math.max(...strength), 0);
+		const decode = 2 ** Math.ceil(Math.log2(Math.max(1e-6, most) / 60000));
+		for (const [part, { words, uniforms }] of veilWords) {
+			new Float32Array(uniforms.buffer).set([0, 1 / decode, -65504], 4);
+			device.queue.writeBuffer(words, 0, uniforms);
+			veil[part] = { ...veil[part]!, decode };
+		}
+		const moves = new Uint32Array(VEIL_MOVE_WORDS);
+		const moveFloats = new Float32Array(moves.buffer);
+		moves[0] = placed.size;
+		[...placed].forEach(([occurrence, { to, turn }], m) => {
+			const at = 4 + 28 * m;
+			moves[at] = occurrence;
+			moveFloats.set(to, at + 4);
+			for (let r = 0; r < 3; r++) moveFloats.set(turn.slice(3 * r, 3 * r + 3), at + 16 + 4 * r);
+		});
+		device.queue.writeBuffer(veilMoves, 0, moves);
+		const count = kit.spots.length / SPOT_WORDS;
+		const across = Math.max(1, Math.min(most_, count));
+		const steps = lamps.map(({ key, strength, emitter }, n): Step => {
+			if (!veilLamps[n]) {
+				const words = room(VEIL_UNIFORM_WORDS * 4, USAGE.uniform | USAGE.to);
+				const map = { 0: words, 1: geometry, 2: sheets, 3: spots, 4: normals, 5: veilRows };
+				veilLamps[n] = { words, group: bind('veil', { ...map, 6: veilMoves }) };
+			}
+			const { words, group } = veilLamps[n]!;
+			const uniforms = new Uint32Array(VEIL_UNIFORM_WORDS);
+			const floats = new Float32Array(uniforms.buffer);
+			const letters = Array.from(key.slice(0, VEIL_LETTERS), (_, i) => key.charCodeAt(i));
+			uniforms.set([kit.at.entries, kit.at.triangles, kit.at.normals, count]);
+			uniforms.set([across, Math.min(VEIL_SAMPLES, samples), kit.seed, letters.length], 4);
+			floats.set(emitter.center, 8);
+			floats.set(emitter.u, 12);
+			floats.set(emitter.v, 16);
+			floats.set(strength, 20);
+			uniforms.set(letters, 24);
+			device.queue.writeBuffer(words, 0, uniforms);
+			return { kernel: 'veil', group, x: across, y: Math.ceil(count / across) };
+		});
+		return [...steps, ...veilShowing];
 	}
 
 	type View = {
@@ -462,6 +540,13 @@ export function createLiveEngine(
 	/** Objects that do not stand where they were solved: by number, and as part of a view's name. */
 	let placed: ReadonlyMap<number, Way> = new Map();
 	let standing = '';
+	/** What the hidden light on screen was worked out for. The settled one is there to begin with. */
+	const veilKey = ({ lamps }: LiveWorld, stands: string) => {
+		const own = veiled(lamps);
+		return own.length ? JSON.stringify(own) + stands : '';
+	};
+	let hides = veilKey(then, '');
+	let hidesOwn = false;
 	let changed = false;
 	let left = 0;
 	let clean = true;
@@ -601,6 +686,8 @@ export function createLiveEngine(
 
 	return {
 		shown,
+		/** What is hidden of area lamps, when that is no longer what was settled. */
+		veil: () => (hidesOwn ? veil : null),
 		/** The surfaces as they stand, for whoever else sends rays, and which patch lies where. */
 		geometry,
 		places,
@@ -619,7 +706,7 @@ export function createLiveEngine(
 		},
 		/** The World from now on; false when its light cannot be worked out here. */
 		follow(world: LiveWorld): boolean {
-			if (!followable(then.lamps, world.lamps) || !world.sky !== !then.sky) return false;
+			if (!world.sky !== !then.sky) return false;
 			if (world.moves.length > MOST_MOVES) return false;
 			if (!world.moves.every(carries)) return false;
 			now = world;
@@ -634,6 +721,8 @@ export function createLiveEngine(
 				if ((next[part] ? rowsOf(next[part]) : undefined) !== shown[part]?.rows) return false;
 			for (const part of PARTS) if (next[part] && bases.has(part)) settle(part, next[part]);
 			then = now = world;
+			hides = veilKey(world, '');
+			hidesOwn = false;
 			peak = null;
 			changed = sends;
 			clean = true;
@@ -663,6 +752,13 @@ export function createLiveEngine(
 					if (moves.length) steps.push(shiftingOpen!);
 					shownSky = input;
 					if (again) passes = PASSES_AT_ONCE;
+				}
+				const key = veilKey(now, standing);
+				if (key !== hides) {
+					encoder.clearBuffer(veilRows, 0, kit.rows * 16);
+					steps.push(...veilSteps(veiled(lamps)));
+					hides = key;
+					hidesOwn = true;
 				}
 				const groups = lampGroups(lamps);
 				const inUse = new Set([...groups.keys()].map((aim) => aim + standing));

@@ -16,6 +16,7 @@ import { type DisplayLevel, type DisplayState, displayPointKey } from '../diffus
 import type { PointRays } from '../diffuse/display-rays';
 import { directionSet } from '../diffuse/directions';
 import type { PatchSet, RayRow } from '../diffuse/exchange';
+import { hashString } from '../diffuse/random';
 import { type Operator, operatorValue } from '../diffuse/operator';
 import { shadowPoints } from '../diffuse/shadow-blocks';
 import { addDirect, type ShadowRow } from '../diffuse/sources';
@@ -44,6 +45,7 @@ export const TEXEL_WORDS = 8;
 export const ESCAPE_WORDS = 8;
 export const CAST_WORDS = 8;
 export const BLOCK_WORDS = 8;
+export const SPOT_WORDS = 8;
 /** Display rays that one block holds. */
 export const BLOCK_RAYS = 64;
 /** Names an owner that is no occurrence: a point of the lattice belongs to nothing. */
@@ -109,6 +111,12 @@ export type LiveKit = {
 	readonly probes: Uint32Array;
 	/** What glass changes of a ray: three shares less one, and its place in its probe. */
 	readonly tints: Float32Array;
+	/**
+	 * Points of the display that look at area lamps: start, owner; what names their samples up to
+	 * the name of a lamp (`hashString`), first normal, normals and first row.
+	 */
+	readonly spots: Uint32Array;
+	readonly seed: number;
 	/** Rows that all probes write. */
 	readonly rows: number;
 	/** For each site and each chart sample, up to four rows and their shares. */
@@ -236,6 +244,7 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 		offsets: Uint32Array.from(operator.rowPtr),
 		links,
 		passes: solve.passes,
+		seed: options.seed >>> 0,
 		...gather,
 	};
 }
@@ -312,7 +321,7 @@ const metBy = (target: number) =>
 	target >= 0 ? target : target === ESCAPE ? RAY_SKY : RAY_NOTHING;
 
 function* probesOf(
-	{ level, sites, charts, chartOwners }: LiveSolve,
+	{ level, sites, charts, chartOwners, options }: LiveSolve,
 	display: DisplayState,
 	pathAt: ReadonlyMap<string, number>,
 ) {
@@ -324,6 +333,7 @@ function* probesOf(
 	const probes: number[] = [];
 	const blocks: number[] = [];
 	const tints: number[] = [];
+	const spots: number[] = [];
 	const targets: Uint16Array[] = [];
 	let rays = 0;
 	let rows = 0;
@@ -346,7 +356,16 @@ function* probesOf(
 		return at;
 	};
 	/** The row that a point's first normal is written to. */
-	const probe = (point: PointRays, own: readonly Vec3[], owner: number): number => {
+	const probe = (
+		point: PointRays,
+		own: readonly Vec3[],
+		owner: number,
+		side: Vec3 | null,
+	): number => {
+		for (const [k, v] of point.origin.entries())
+			spots.push(bitsOf(v + (side?.[k] ?? 0) * options.offset));
+		const name = hashString(`${displayPointKey(level, point.origin, side)}#direct:`);
+		spots.push(owner, name, normalsOf(own), own.length, rows);
 		const { target, transmission, indices } = point;
 		// Two to a word, so that each point begins with a word.
 		const met = new Uint16Array(target.length + (target.length & 1)).fill(RAY_NOTHING);
@@ -404,7 +423,7 @@ function* probesOf(
 		if (!origin) continue;
 		const point = display.points.get(displayPointKey(level, origin, null));
 		if (!point) return 'display-rays';
-		texel(siteTexels, i, [[probe(point, tile, NOBODY), 1]]);
+		texel(siteTexels, i, [[probe(point, tile, NOBODY, null), 1]]);
 	}
 	yield;
 	const chartTexels = new Uint32Array(TEXEL_WORDS * (charts?.samples ?? 0)).fill(NO_ROW);
@@ -422,7 +441,7 @@ function* probesOf(
 				const at = chartPosition(chart, x, y);
 				const point = display.points.get(displayPointKey(level, at, chart.normal));
 				if (!point) return 'display-rays';
-				first.push(probe(point, own, owner));
+				first.push(probe(point, own, owner, chart.normal));
 				texel(chartTexels, chart.offset + first.length - 1, [[first.at(-1)!, 1]]);
 				if (++seen % STEP === 0) yield;
 			}
@@ -455,6 +474,7 @@ function* probesOf(
 		normals: Float32Array.from(normals),
 		blocks: Uint32Array.from(blocks),
 		probes: Uint32Array.from(probes),
+		spots: Uint32Array.from(spots),
 		tints: Float32Array.from(tints.length ? tints : [0, 0, 0, 0]),
 		rows,
 		sites: siteTexels,

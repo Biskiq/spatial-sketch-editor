@@ -41,8 +41,14 @@ const OWNER = 'live-light';
 
 type Target = { readonly texture: Texture; readonly row: number };
 export type LiveReceiver = {
-	displayTargets(): { readonly sites: Target; readonly charts: Target | null } | null;
+	displayTargets(): {
+		readonly sites: Target;
+		readonly charts: Target | null;
+		/** Where that is which is hidden of area lamps. */
+		readonly veil: { readonly sites: Target; readonly charts: Target | null };
+	} | null;
 	decodeDisplay(sites: number | undefined, charts: number | undefined): void;
+	decodeVeil(sites: number, charts: number | undefined): void;
 	carrySurfaces(carried: readonly CarriedSurface[]): void;
 	/** Whether the settled caustic light is on screen, so that none has to be found here. */
 	hasCaustics(): boolean;
@@ -312,6 +318,12 @@ export function createLiveLight(options: {
 			sites && put(encoder, sites, targets.sites),
 			charts && targets.charts && put(encoder, charts, targets.charts),
 		];
+		const veil = engine.veil();
+		if (veil?.sites && put(encoder, veil.sites, targets.veil.sites)) {
+			const { charts } = targets.veil;
+			const done = veil.charts && charts && put(encoder, veil.charts, charts);
+			receiver.decodeVeil(veil.sites.decode, done ? veil.charts!.decode : undefined);
+		}
 		device!.queue.submit([encoder.finish()]);
 		receiver.decodeDisplay(
 			siteDone ? sites!.decode : undefined,
@@ -402,7 +414,7 @@ export function createLiveLight(options: {
 		follow(scene: LiveScene): boolean {
 			const world = live ? worldOf(scene, live.scene) : 'not-ready';
 			const refused =
-				typeof world === 'string' ? world : live!.engine.follow(world) ? null : 'other-area-lamps';
+				typeof world === 'string' ? world : live!.engine.follow(world) ? null : 'other-surfaces';
 			if (refused !== null) {
 				stats = { ...stats, refused };
 				return false;

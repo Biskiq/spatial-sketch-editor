@@ -7,6 +7,8 @@ import { DataUtils, type MeshLambertMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createDiffuseHost, type DiffuseJob } from '$lib/render/diffuse/host';
 import { castShadow, emptyShadows, addDirect } from '$lib/render/diffuse/sources';
+import { castDirectSample, directCorrection, emptyDirectRow, settledDirect } from '$lib/render/diffuse/direct';
+import { hashString, streamOf } from '$lib/render/diffuse/random';
 import type { DiffuseLight, Rgb } from '$lib/render/diffuse/types';
 import {
 	type LiveKit,
@@ -19,8 +21,9 @@ import {
 	ESCAPE_WORDS,
 	BLOCK_WORDS,
 	CAST_WORDS,
+	SPOT_WORDS,
 } from '$lib/render/live-light/kit';
-import { followable, lampGroups, liveLamps, packLamp } from '$lib/render/live-light/lamps';
+import { lampGroups, liveLamps, packLamp, veiled } from '$lib/render/live-light/lamps';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 import { rehydrateSkyRadianceMap } from '$lib/render/atmosphere/spectral/field';
 import type { SkyInput } from '$lib/render/skylight/atlas';
@@ -51,6 +54,41 @@ type Look = {
 	readonly sky: SkyInput;
 	readonly reflectance: ReadonlyMap<string, { rho: Rgb }>;
 };
+
+const panel = (center: Vec3, radiance: Rgb, shadow = true): DiffuseLight => ({
+	kind: 'rect',
+	key: 'panel',
+	emitter: { kind: 'rect', center, u: [0.5, 0, 0], v: [0, 0, 0.3] },
+	radiance,
+	shadow,
+});
+
+/** What surfaces hide of area lamps, in rows, as the kernel `veil` finds it for the points of a kit. */
+function hide(kit: LiveKit, scene: OpticalScene, { lights }: Look) {
+	const rows = new Float64Array(3 * kit.rows);
+	const settled = settledDirect(lights);
+	const starts = new Float32Array(kit.spots.buffer);
+	for (let s = 0; s < kit.spots.length; s += SPOT_WORDS) {
+		const start = [...starts.subarray(s, s + 3)] as unknown as Vec3;
+		const [name, normal, normals, row] = kit.spots.subarray(s + 4, s + 8);
+		const found = new Map(
+			settled.sources.map((source) => {
+				const own = emptyDirectRow('', kit.samples);
+				const uv = streamOf(kit.seed, hashString(source.key, name));
+				const work = { rays: 0, triangles: 0, uncertain: 0 };
+				for (let k = 0; k < kit.samples; k++) castDirectSample(scene, source, start, own, k, uv, work);
+				return [source.key, own];
+			}),
+		);
+		for (let i = 0; i < normals!; i++) {
+			const own: [number, number, number] = [0, 0, 0];
+			const n = [...kit.normals.subarray(4 * (normal! + i), 4 * (normal! + i) + 3)] as unknown as Vec3;
+			directCorrection(settled, found, start, n, own);
+			rows.set(own, 3 * (row! + i));
+		}
+	}
+	return rows;
+}
 
 /** All light that the kernels together would write, in rows, for a World. */
 function follow(kit: LiveKit, scene: OpticalScene, { lights, sky, reflectance }: Look) {
@@ -185,13 +223,13 @@ describe('the kit of a solved World', () => {
 			return outcome.result.display!;
 		};
 		const then: Look = {
-			lights: [lamp([1, 2.2, 1], [30, 30, 20]), lamp([3, 2, 3], [5, 9, 9], 'b')],
+			lights: [lamp([1, 2.2, 1], [30, 30, 20]), lamp([3, 2, 3], [5, 9, 9], 'b'), panel([1, 2.4, 3], [6, 6, 4])],
 			sky: uniformSky(2),
 			reflectance: new Map(reflectanceOf([0.2, 0.6, 0.6])),
 		};
 		// One lamp moves behind the screen, the other only changes its colour. All else changes too.
 		const now: Look = {
-			lights: [lamp([2.4, 0.9, 3], [30, 30, 20]), lamp([3, 2, 3], [9, 2, 1], 'b')],
+			lights: [lamp([2.4, 0.9, 3], [30, 30, 20]), lamp([3, 2, 3], [9, 2, 1], 'b'), panel([2.2, 2.4, 2.8], [4, 9, 4])],
 			sky: uniformSky(5),
 			reflectance: new Map(reflectanceOf([0.7, 0.1, 0.2])),
 		};
@@ -219,6 +257,27 @@ describe('the kit of a solved World', () => {
 		expect((await host.live(epoch, request, () => false)).status).toBe('refused');
 
 		const half = DataUtils.fromHalfFloat;
+		// What is hidden of the area lamp has banks of its own, and is less than nothing.
+		const [hiddenThen, hiddenNow] = [hide(kit, world.scene, then), hide(kit, world.scene, now)];
+		for (const [product, rows, other] of [
+			[before, hiddenThen, hiddenNow],
+			[after, hiddenNow, hiddenThen],
+		] as const) {
+			const { values, decode } = product.direct!.surface!;
+			let [least, apart] = [0, 0];
+			for (let s = 0; s < charts.samples; s++)
+				for (let n = 0; n < SURFACE_NORMALS; n++) {
+					const [own, others] = [texel(kit, 'charts', s, n, rows), texel(kit, 'charts', s, n, other)];
+					for (let c = 0; c < 3; c++) {
+						const solved = half(values[4 * (s * SURFACE_NORMALS + n) + c]!) * decode;
+						expect(Math.abs(own[c]! - solved)).toBeLessThan(1e-3 * Math.max(0.01, Math.abs(solved)));
+						least = Math.min(least, solved);
+						apart = Math.max(apart, Math.abs(others[c]! - solved));
+					}
+				}
+			expect(least).toBeLessThan(-0.05);
+			expect(apart).toBeGreaterThan(0.05);
+		}
 		let [moved, checked] = [0, 0];
 		/** Both banks are half floats, each within a 2048th of its own light. */
 		const check = (was: number[], next: number[], own: number[], ownThen: number[]) => {
@@ -283,18 +342,9 @@ describe('lamps that are followed', () => {
 		]);
 	});
 
-	it('leaves area lamps to the solve once they change, and no sooner', () => {
-		const area = (intensity: number): DiffuseLight => ({
-			kind: 'rect',
-			key: 'area',
-			emitter: { center: here!, u: [0.5, 0, 0], v: [0, 0, 0.5], normal: [0, -1, 0] } as never,
-			radiance: [intensity, intensity, intensity],
-			shadow: true,
-		});
-		const point = lamp(there!, [1, 1, 1]);
-		const then = lampsOf(area(1), point);
-		expect(followable(then, lampsOf(area(1), { ...point, position: here! } as DiffuseLight))).toBe(true);
-		expect(followable(then, lampsOf(area(2), point))).toBe(false);
+	it('are drawn without shadows when they are areas that cast some', () => {
+		const lamps = lampsOf(panel(here!, [1, 2, 3]), panel(there!, [1, 1, 1], false), lamp(there!, [1, 1, 1]));
+		expect(veiled(lamps)).toMatchObject([{ key: 'panel', strength: [1, 2, 3], emitter: { center: here } }]);
 	});
 
 	it('writes a cone as the falloff reads it', () => {

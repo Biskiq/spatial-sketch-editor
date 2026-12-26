@@ -34,6 +34,8 @@ const EDITS = {
 	turn: { moved: { id: 'gallery-screen', turn: [0, 0.5, 0] } },
 	tip: { moved: { id: 'gallery-bench-centre', by: [0, 0.6, 0], turn: [0.3, 0.8, 0] } },
 	stretch: { moved: { id: 'gallery-screen', by: [0, 0.2, 0], size: { width: 1.4, height: 1.18, depth: 2 } } },
+	panel: { moved: { id: 'gallery-panel', by: [0.8, -0.4, 0.6], turn: [0.3, 0, 0] } },
+	'panel-dim': { panel: 0.4 },
 	repaint: { paint: true },
 	hour: { localHour: 11 },
 	dusk: { localHour: 19.5 },
@@ -132,8 +134,14 @@ try {
 				seen.settled.push({ edit: seen.edit, at: performance.now(), part: part.name, decode: part.decode, values: data.slice() });
 				part = null;
 			} else if (data instanceof Uint32Array && data.length === 8 && ((data[1] === 64 && data[2] === 128) || (data[1] === 9 && data[2] === 0 && data[3] === 0))) {
-				part = { name: data[1] === 64 ? 'sites' : 'charts', decode: 1 };
-				const [kept, encode] = new Float32Array(data.buffer, data.byteOffset, 8).subarray(4);
+				const [kept, encode, least] = new Float32Array(data.buffer, data.byteOffset, 8).subarray(4);
+				const name = data[1] === 64 ? 'sites' : 'charts';
+				if (least < 0) {
+					// What is hidden of area lamps.
+					seen.decode[`veil-${name}`] = 1 / encode;
+					return writeBuffer.call(this, buffer, offset, data, ...rest);
+				}
+				part = { name, decode: 1 };
 				part.decode = kept / encode;
 				// A new solve brings its own, and the frame before it had another.
 				if (part.name === 'sites') seen.last = { ...seen.decode };
@@ -141,6 +149,14 @@ try {
 				if (part.name === 'sites') seen.fresh = true;
 			}
 			return writeBuffer.call(this, buffer, offset, data, ...rest);
+		};
+		// The settled bank of what is hidden of area lamps, out of the texture that holds all banks.
+		const { writeTexture } = GPUQueue.prototype;
+		GPUQueue.prototype.writeTexture = function (to, data, layout, size) {
+			const height = size.height ?? size[1];
+			if (data instanceof Uint16Array && (size.width ?? size[0]) === 128 && height % 5 === 0 && height > 200)
+				seen.banks = { data, height };
+			return writeTexture.call(this, to, data, layout, size);
 		};
 		let live = false;
 		GPUCommandEncoder.prototype.copyBufferToTexture = function (from, to, size) {
@@ -154,7 +170,7 @@ try {
 					this.copyBufferToBuffer(clock.resolved, 0, read, 0, 16);
 					seen.read = read;
 				}
-				seen.shown.set(to.origin?.[1] || seen.shown.size ? 'charts' : 'sites', from.buffer);
+				seen.shown.set(['sites', 'charts', 'veil-sites', 'veil-charts'][seen.shown.size], from.buffer);
 			}
 			return copyBufferToTexture.call(this, from, to, size);
 		};
@@ -313,21 +329,34 @@ try {
 				const old = new Map(seen.layouts[n - 1].map((c) => [c.id, c]));
 				for (const c of seen.layouts[n]) for (let k = 0, from = old.get(c.id); from && k < 9 * c.size; k++) texels.push([4 * (9 * c.offset + k), 4 * (9 * from.offset + k)]);
 			}
-			const placesOf = (part) => (part === 'charts' && texels.length ? texels : Array.from({ length: now[part].values.length / 4 }, (_, i) => [4 * i, 4 * i]));
+			const placesOf = (part) => (part.endsWith('charts') && texels.length ? texels : Array.from({ length: now[part].values.length / 4 }, (_, i) => [4 * i, 4 * i]));
 			const banks = (edit) => Object.fromEntries(['sites', 'charts'].map((part) => [part, seen.settled.findLast((s) => s.edit <= edit && s.part === part)]));
 			const [was, now] = [banks(n - 1), banks(n)];
+			const veils = seen.kept.filter((k) => k.edit === n && k.parts['veil-charts']);
+			if (seen.banks && now.charts) {
+				const { data, height } = seen.banks;
+				const bank = data.length / 5;
+				const values = data.slice(2 * bank, 2 * bank + now.charts.values.length);
+				// Its scale is a power of two, which the light itself tells.
+				const sum = (list) => list.reduce((s, h, i) => s + (i % 4 < 3 ? Math.abs(half(h)) : 0), 0);
+				const last = veils.at(-1);
+				if (last) {
+					const ratio = (sum(last.parts['veil-charts'].subarray(0, values.length)) * last.decode['veil-charts']) / sum(values);
+					now['veil-charts'] = { values, decode: 2 ** Math.round(Math.log2(ratio)), height };
+				}
+			}
 			/** \`a\` against the solve: overall light, and texels that are bright and dark apart. */
 			const against = (a, scale, part) => {
 				const { values, decode } = now[part];
 				let [sumA, sumB] = [0, 0];
 				const places = placesOf(part);
 				for (const [i, j] of places) for (let c = 0; c < 3; c++) { sumA += half(a[j + c]) * scale; sumB += half(values[i + c]) * decode; }
-				const mean = sumB / (3 * places.length);
+				const mean = Math.abs(sumB) / (3 * places.length);
 				const [bright, dark, changed] = [[], [], []];
 				const before = was[part] ?? null;
 				for (const [i, j] of places) {
 					let [d, s] = [0, 0];
-					for (let c = 0; c < 3; c++) { const v = half(values[i + c]) * decode; d = Math.max(d, Math.abs(half(a[j + c]) * scale - v)); s = Math.max(s, v); }
+					for (let c = 0; c < 3; c++) { const v = half(values[i + c]) * decode; d = Math.max(d, Math.abs(half(a[j + c]) * scale - v)); s = Math.max(s, Math.abs(v)); }
 					if (s > 0.05 * mean) bright.push(d / s);
 					// Texels that the edit made differ by more than one part in a hundred: what following is for.
 					if (before && s > 0.05 * mean && [0, 1, 2].some((c) => Math.abs(half(before.values[j + c]) * before.decode - half(values[i + c]) * decode) > 0.01 * s)) changed.push(d / s);
@@ -338,7 +367,7 @@ try {
 				return { light: +(sumA / sumB).toFixed(5), bright: say(bright), changed: say(changed), dark: say(dark) };
 			};
 			const rows = [];
-			for (const part of ['sites', 'charts']) {
+			for (const part of ['sites', 'charts', 'veil-charts']) {
 				if (!now[part]) continue;
 				if (was[part]) rows.push({ part, label: 'solve before', ...against(was[part].values, was[part].decode, part) });
 				for (const k of seen.kept) if (k.edit === n && k.parts[part]) rows.push({ part, label: k.label, ...against(k.parts[part], k.decode[part], part) });

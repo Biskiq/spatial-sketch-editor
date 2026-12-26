@@ -60,17 +60,10 @@ export function lampGroups(lamps: readonly LiveLamp[]): Map<string, LampGroup> {
 	return groups;
 }
 
-/**
- * Whether the display bank alone can show these lamps instead of those that were solved. The raster
- * picture of an area lamp has no shadows; the solve gives them in a bank of their own, which only it
- * can write.
- */
-export function followable(then: readonly LiveLamp[], now: readonly LiveLamp[]): boolean {
-	const areas = (lamps: readonly LiveLamp[]) =>
-		JSON.stringify(
-			[...lampGroups(lamps)].flatMap(([aim, { lamp, strength }]) =>
-				lamp.light.kind === 'rect' ? [[aim, strength]] : [],
-			),
-		);
-	return areas(then) === areas(now);
-}
+/** The lamps that the World draws without the shadows they cast. */
+export const veiled = (lamps: readonly LiveLamp[]) =>
+	lamps.flatMap((lamp) =>
+		lamp.light.kind === 'rect' && lamp.light.shadow !== false
+			? [{ key: lamp.key, strength: lamp.strength, emitter: lamp.light.emitter }]
+			: [],
+	);

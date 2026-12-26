@@ -646,11 +646,24 @@ export function createSkylightReceiver() {
 		 * each frame; the settled bank stays as it was installed and returns with its next upload.
 		 */
 		displayTargets: () =>
-			storage && { sites: { texture: storage.display, row: 0 }, charts: surfaces.displayTarget() },
+			storage && {
+				sites: { texture: storage.display, row: 0 },
+				charts: surfaces.displayTarget('display'),
+				veil: {
+					sites: { texture: storage.correction, row: 0 },
+					charts: surfaces.displayTarget('correction'),
+				},
+			},
 		/** What turns the values of a frame that was written there into light. */
 		decodeDisplay(sites: number | undefined, charts: number | undefined) {
 			if (sites !== undefined) displayDecode.value = sites;
-			if (charts !== undefined) surfaces.decodeDisplay(charts);
+			if (charts !== undefined) surfaces.decodeDisplay('display', charts);
+		},
+		/** The same for what is hidden of area lamps, which then takes effect. */
+		decodeVeil(sites: number, charts: number | undefined) {
+			correctionDecode.value = sites;
+			if (charts !== undefined) surfaces.decodeDisplay('correction', charts);
+			correctionEnabled.value = 1;
 		},
 		/**
 		 * G4 Stage 6b WS2 · publish the raster navigation bank for the current
