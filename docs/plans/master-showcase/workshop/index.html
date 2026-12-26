@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The fitting room · A House of Impressions</title>
+<style>
+*{box-sizing:border-box}body{background:#143d35;color:#f3e8cf;font:16px/1.5 system-ui,sans-serif;margin:0}
+main{max-width:1380px;padding:3vw;margin:auto}header,nav,footer,.buttons,.pair{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h1{font:normal clamp(36px,5vw,68px)/1.15 Georgia;margin:8px 0 25px;letter-spacing:-.03em}
+small{font:600 12px/1.6 system-ui;letter-spacing:.13em;text-transform:uppercase;color:#f2d19f}
+nav{justify-content:start;margin:0 0 18px}button{font:inherit;border:1px solid #ffffff55;padding:8px 16px;color:inherit;cursor:pointer;border-radius:22px;background:none}
+button:hover{border-color:#f2dcae}button[aria-pressed=true],#apply{background:#f2dcae;color:#183e33}button:disabled{opacity:.42;cursor:default}
+section{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,27%);background:#fbf7ee;color:#203b33;align-items:center}
+svg{display:block;width:100%;height:auto}aside{padding:24px;color:#fbf7ee;background:#235146;align-self:stretch}
+p{margin:6px 0 18px}label{display:block;font-size:14px;margin-bottom:10px}input{width:100%;accent-color:#f2dcae}
+output{font-variant-numeric:tabular-nums;color:#ffdfad}#feedback{font-size:14px;min-height:48px;padding-top:10px;margin-bottom:14px}
+footer{font-size:13px;color:#d7d8c7;margin-top:20px}a{color:inherit}button:focus-visible,input:focus-visible{outline:3px solid white}
+@media(min-width:901px) and (max-height:800px){main{padding:16px 3vw}h1{font-size:38px;margin:4px 0 12px}nav{margin-bottom:10px}aside{padding:14px;font-size:14px}footer{margin-top:8px}#feedback{padding-top:0;min-height:40px;margin-bottom:6px}button{font-size:14px;padding:6px 12px}}@media(max-width:900px){section{display:block}aside{padding:18px}button{padding:6px 11px}}
+</style>
+<main>
+<header><small>BISKIQ &nbsp; / &nbsp; HOUSE OF IMPRESSIONS</small><small>01—07 &nbsp; · &nbsp; Interaction studies</small></header>
+<h1>The fitting room</h1>
+<nav aria-label="Trials"></nav>
+<section>
+<div id="sheet"></div>
+<aside><small>Preview the change</small><p id="hint"></p>
+<div id="controls"></div>
+<div id="feedback" role="status"></div>
+<div class="buttons"><button id="apply">Apply</button><button id="reset">Cancel</button><button id="undo">Undo</button></div>
+</aside>
+</section>
+<footer><span>Local studies only &nbsp; / &nbsp; Reload to reset all seven. No World edits.</span><a href="README.md">Evidence and limits ↗</a></footer>
+</main>
+<script src="trials.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const state=trials.scenes.map((_,i)=>[trials.defaults(i)]);
+let current=0;
+function show(i){
+ current=i;
+ document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+ const scene=trials.scenes[i], latest=state[i].at(-1);
+ $('#hint').textContent=scene[4];
+ $('#controls').innerHTML=scene[3].map(([name,min,max,step],j)=>`<label><span class="pair">${name}<output></output></span><input aria-label="${name}" type="range" min="${min}" max="${max}" step="${step}" value="${latest[j]}"></label>`).join('');
+ preview();
+}
+function values(){return Array.from(document.querySelectorAll('input'),el=>+el.value)}
+function preview(){
+ const v=values(),r=trials.draw(current,v),pending=v.some((n,j)=>n!==state[current].at(-1)[j]);
+ $('#sheet').innerHTML=r.svg;
+ document.querySelectorAll('output').forEach((el,j)=>el.textContent=v[j]);
+ $('#feedback').textContent=!r.ok?trials.scenes[current][5]:pending?'Preview only. Apply to keep this trial.':'Current sample · change a value to compare.';
+ $('#feedback').style.color=r.ok?'#f2dcae':'#ffd2c2';
+ $('#apply').disabled=!pending||!r.ok;
+ $('#reset').disabled=!pending;
+ $('#undo').disabled=pending||state[current].length===1;
+}
+trials.scenes.forEach(([name],i)=>{
+ const button=document.createElement('button');
+ button.textContent='0'+(i+1)+'   '+name;
+ button.onclick=()=>show(i);
+ $('nav').appendChild(button);
+});
+$('#controls').oninput=preview;
+$('#apply').onclick=()=>{state[current].push(values());preview()};
+$('#reset').onclick=()=>show(current);
+$('#undo').onclick=()=>{state[current].pop();show(current)};
+show(0);
+</script>
+</html>

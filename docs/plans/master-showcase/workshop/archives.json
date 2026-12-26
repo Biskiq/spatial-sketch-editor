@@ -1,0 +1,583 @@
+{
+  "Bark015_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=Bark015_1K-JPG.zip",
+    "sha256": "234724bfe0d842daf53bf0a480d14a2e76c1c107f3369ab6d956b32bb4f87e87",
+    "bytes": 9728825,
+    "maps": {
+      "Bark015_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "f1f76bec73110050d943f42f4f51b636590239fce90aba0d3d81526c16672e78"
+      },
+      "Bark015_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "53017d41e31312612a0f21e5573995a501ac151464b50725a499b947c4b28f94"
+      },
+      "Bark015_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "d23c3178caae573e56c3d409c7571ee0865ed03e2d3372ea1861a21bd24447ae"
+      },
+      "Bark015_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "c43be48cadd4f5e10275165190785183b5cc283e9bdc28f1404fb9bb333c1e02"
+      },
+      "Bark015_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "0e31a6df287933022ec6e0ee83d19acf9a8de0192a7531d258a9853f1db05db3"
+      },
+      "Bark015_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "6b88ce1481f3d2c509de938cddb5626930a6b16f2ee82de788c0eae1a2d5ab34"
+      }
+    }
+  },
+  "Fabric084_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=Fabric084_1K-JPG.zip",
+    "sha256": "63ab4cd2731ebe2797d3f2ab3a1ab1158668564fdfb1b4f1bd0a9c6f3ae382d9",
+    "bytes": 9333044,
+    "maps": {
+      "Fabric084_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "e3a521f502a48e303189a95a8b13e9c95234d5197e41c8f048afbe737f1d07e2"
+      },
+      "Fabric084_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "100668a6ef1ef1e1c5a55dd82b82edc725fa6b2aa0d9a5581fe05a842ea9e99c"
+      },
+      "Fabric084_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "92f454451da91050bb50fd168952d91952482fcc0babc876b7d55315cd6b6077"
+      },
+      "Fabric084_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "b98d6a8c65f8023144635f7283b79c79c234c58b077baddc673e6fa4a6018a67"
+      },
+      "Fabric084_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "75782b2f9f5599b8188df018aa7dcf5e431e886a79631765d41e7e03aecff7d5"
+      },
+      "Fabric084_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "3b1d1f5862c78c771a2db39c1460c5ba84fb034a139d899bf4956a5c640793d9"
+      }
+    }
+  },
+  "Gravel043_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=Gravel043_1K-JPG.zip",
+    "sha256": "bca54835c7c71bea4b4b9f27fbef127d666fa1cf7de16f2b04f0ceb4294e784c",
+    "bytes": 10405844,
+    "maps": {
+      "Gravel043_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "8aa684aae767f648eaa096071f0c58850bfa529ac660dd0f827a3f60b10d371b"
+      },
+      "Gravel043_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "8213c9929bcaa64cc1953c85bc2c87bc6e62a7f23c4b0109db52b07fb22a9203"
+      },
+      "Gravel043_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "36c6facd71e46821d17329f6a0b03c2a91bb9b9721e762042acf4a45a52c8e9f"
+      },
+      "Gravel043_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "91e923a0f051c61ab06d1f492bb68327e8ec902a42612b030e8f0b1654247690"
+      },
+      "Gravel043_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "927f44914118aad71b05ae1d8631ce197c2049f4e67b12e470400e016453ba95"
+      },
+      "Gravel043_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "1fbcb7cd7e8cefd634c4d9d345f5354d356ac79ce0a18657e4e7a5ba10b1452a"
+      }
+    }
+  },
+  "Ground072_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=Ground072_1K-JPG.zip",
+    "sha256": "fadb9a7c9709bdf17694f73fc48c70987316761caf9d2abcf416cfcb25cd02a3",
+    "bytes": 10350997,
+    "maps": {
+      "Ground072_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "0ee91ff433190ef210aee11c194b0184a398ae8b499257da7454af2f860a2237"
+      },
+      "Ground072_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "95ce6004caabb2777271e0b0b36cc81705fdec1edde4352151aaae836b192f43"
+      },
+      "Ground072_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "d3a8f06978f18aad7b8460340506b5a2fbd31572ebd1f788d1a09758f024cbea"
+      },
+      "Ground072_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "ca264e1c0e0d22852dea77c64157fc85efb4c3380ff6ec2b6981cab12661d8ca"
+      },
+      "Ground072_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "b75893725342ad713fedfa81a8ef863c8c8d749896c676c65248d61c52a3b371"
+      },
+      "Ground072_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "49b159b2159524a64996f075631b2088dc8b8b8515721f84ae5d7cfd38100545"
+      }
+    }
+  },
+  "Ground078_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=Ground078_1K-JPG.zip",
+    "sha256": "ab21b8c558be116bfc462124bc0e93919901882dae48ea57e5bffac0aedd8e4f",
+    "bytes": 5482645,
+    "maps": {
+      "Ground078_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "18b2f1fd7397705cf212348562489aa6cf3da1390f287ef101e833d5f51668d7"
+      },
+      "Ground078_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "0d466e866faf54bd6d81736646f13fe35de2b466f4adcfbd587a7dddeab4bc37"
+      },
+      "Ground078_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "24ab3717627697b6ba178e73e8cade9132e031e8d80d911d9f010a92599a4cac"
+      },
+      "Ground078_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "7b571d48c7cf309ec75b7ceb5ba642176b2e4553a571bd1eed53fe82fc594ae7"
+      },
+      "Ground078_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "58dacf5296d2e441bde1b9df2439dbcdf19e1e1b10c080bf9b62aa77178f001b"
+      },
+      "Ground078_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "178dc5d2093689695212ffa79f4042c2ae42d85df4320facb092cf3b7194c2a3"
+      }
+    }
+  },
+  "Ground106_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=Ground106_1K-JPG.zip",
+    "sha256": "0402076d64f7e8802ef9a84b88aa87a8cdc0633adcaa0911f6c9568e4bfeff12",
+    "bytes": 9709840,
+    "maps": {
+      "Ground106_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "361d41a1325120c0ce5a2e987816439dddc2df4ea4666ab92b4d4cad0a683ebb"
+      },
+      "Ground106_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "2d72b660e7dd604f2df359b33e3a2778c5398bf593df606e1c3a8031b4650d26"
+      },
+      "Ground106_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "620bdb0b951a1b70c59062268e18b48de0c6f032151ab48fa9303d427918bc9b"
+      },
+      "Ground106_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "6132ef15db4b2de8402f17b763fc26ca932292dd2d057510bb00de9033a1ac4c"
+      },
+      "Ground106_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "2264c99faa3bd56e7cedfb7fae89e6236c75db192ff69a4aace41d582c251891"
+      },
+      "Ground106_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "3ae78c365d99cc08805712212f07790b8c564b041a17b552cd5a0fc2c7459eb6"
+      }
+    }
+  },
+  "PavingStones122_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=PavingStones122_1K-JPG.zip",
+    "sha256": "9111c71ff270b335f4bce27fd87011abb4fe5bafa1ae2178d13e957f9347cb92",
+    "bytes": 5116364,
+    "maps": {
+      "PavingStones122_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "baa2666e800c079852b0ac6d25ac14f6858184c0334ea545301e1de672110c47"
+      },
+      "PavingStones122_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "8bf8f34381d42af020b45853960441e0e90030b74fc044e3074dd9f8933b1a52"
+      },
+      "PavingStones122_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "4e4e48b1917eec49d59b052947da365a00c43a3887139ed08a935033df8684d4"
+      },
+      "PavingStones122_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "dce355405a1cdd8125b9195c784a6c9f10b4fb100126de7d38dbf36e7931a7a4"
+      },
+      "PavingStones122_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "41ac9b926470419339068c749b8d63cf7d0c3f965b00826fdce37b9d1c12a5a3"
+      },
+      "PavingStones122_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          512
+        ],
+        "sha256": "b04921baa1c465ca96df64947e90fa4b60187cf239bb86f65f8a2eb9c460c06a"
+      }
+    }
+  },
+  "Plaster007_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=Plaster007_1K-JPG.zip",
+    "sha256": "75c7d96a8e60c4c5073767508e34e88c73677a3641e40bb8aaa0f1d6674391c0",
+    "bytes": 8071422,
+    "maps": {
+      "Plaster007_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "25e7a8f1bf929fd356a38bc5c8540b5bde17c4dd9db4c9b0d2d66e98d60ca55c"
+      },
+      "Plaster007_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "bef928e219791fc7b5df99b9896b526375f999bb6358b9a008f1e4b2abce844f"
+      },
+      "Plaster007_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "5403919f1d08aa512ef56779f7800ab51b5375c6c51ed5f43646ae1a9525b39c"
+      },
+      "Plaster007_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "5deed421b83cd5d2aeb5f5998fcf77ab22aad390bd5d48010ccc8348fe4a085c"
+      },
+      "Plaster007_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "dad06a54a13b75de7876cc24dd48eb85d34b98565f2819feb8be4cc9438ecf78"
+      },
+      "Plaster007_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "7bc92fc916b9b0876595acf5f7db582f50508b62a70cac3d659d1833178be218"
+      }
+    }
+  },
+  "Rock024_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=Rock024_1K-JPG.zip",
+    "sha256": "faaddd5b71d37ebc30b0a9c9923363acd9708530d9fd002fca7704283bd5b539",
+    "bytes": 8332391,
+    "maps": {
+      "Rock024_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "abd40e016ea272b6a40dc4397b4a01547e33527aa13692d23d22a19b02bd5289"
+      },
+      "Rock024_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "e07e1d804c6851cc84d5e74e0ad3f46bd68f087e1676a2b1cbdaf7882f8148b1"
+      },
+      "Rock024_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "7bde291d0821dbff0f6d602cb8d39e28d2e7995befddc8b9dd990f9906aa3860"
+      },
+      "Rock024_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "fdd091861f84f428596d97713b1d3273e394ddc807b3bc25c535257ca234c88e"
+      },
+      "Rock024_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "b6d664ca3c1ca9dee103659d7410f9483d2db90414c28e66029945cddb3a5e92"
+      },
+      "Rock024_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "2d1294af9e95608d285c35ff2fbd05d9e114532fc2bc05e98443d579aebcb169"
+      }
+    }
+  },
+  "RoofingTiles001_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=RoofingTiles001_1K-JPG.zip",
+    "sha256": "3cb47ff88757c6106438df47582c09cdbb04e7c1778c5d6e37801d16d53a3d6b",
+    "bytes": 7593462,
+    "maps": {
+      "RoofingTiles001_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "e4cd7ab4c26444c5108bb7161b1085ca703c2a122cf83649409cd756fbe905b0"
+      },
+      "RoofingTiles001_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "b89113d6658710dcb4befb4708be08c59a376935f5ca4b52075584d5a3282b03"
+      },
+      "RoofingTiles001_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "672472d88f34d37b3d442bb51a84b2be9b4f4ff9a492731054f64dcc92b16701"
+      },
+      "RoofingTiles001_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "6aeb3936d1e3d6cba0387f47f5b8a324870157314318341acc460f8a9b77692d"
+      },
+      "RoofingTiles001_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "a49985868ce4fe241cea0fda59ce7db0a5fd9d7df75bc9f99a67c106a67b4607"
+      }
+    }
+  },
+  "Tiles026_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=Tiles026_1K-JPG.zip",
+    "sha256": "7a634cbf80ce7ca0da2778a2f5730c9ee9f58f66d50ed03e2bfac68f878bc34e",
+    "bytes": 8421962,
+    "maps": {
+      "Tiles026_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "8d5e087033c8153d167e5293d9131ad958e083434bca291be2cdad541a19a88b"
+      },
+      "Tiles026_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "7fbd29c5b75432a8c81fce8cf6ae32a845f8d2a2975e559dc24e6a17636b7a33"
+      },
+      "Tiles026_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "9a5b115ce37dad17ec0d35a8f33ec94d4b918f971e9387fd63d8e2795f90ee1d"
+      },
+      "Tiles026_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "6b8617c7e35f3dddcb0638d7f072f8bdec9a2839852edc52a4122509f2865356"
+      },
+      "Tiles026_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "af62387ec8f28f40a525f34fcd6100528a080f4dc94e71a6ebb08c99724dab47"
+      },
+      "Tiles026_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "a72b2b332615a083c369aecee928af06ee255e5d4565559b3014a6a7c022cd84"
+      }
+    }
+  },
+  "Tiles027_1K-JPG.zip": {
+    "url": "https://ambientcg.com/get?file=Tiles027_1K-JPG.zip",
+    "sha256": "66241fadea940824f6ee8e20b70b372f4da6ec9a8d0c1e5c42b9620b2f255113",
+    "bytes": 7445532,
+    "maps": {
+      "Tiles027_1K-JPG_AmbientOcclusion.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "bb867b91c63b21b7dd7039c7964988b2e96a7e51168d5902be3d6c2d5462880a"
+      },
+      "Tiles027_1K-JPG_Color.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "d71116e65704b4706da55e26833cc8e36bc99f43725b128e389c5056e391e65e"
+      },
+      "Tiles027_1K-JPG_Displacement.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "7ca90597c1531f7e96d5a096a4897d806a4f9f6ed65fd9925df54655d2bc5b44"
+      },
+      "Tiles027_1K-JPG_NormalDX.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "29bbe3d87fecdd3abf9b462ce14806e47a1880d9b71ea67d0edbd1776b1a5969"
+      },
+      "Tiles027_1K-JPG_NormalGL.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "129f6e8f1d6a3cca3f63d1306559276b872f18ef43767aad280ab422701fd2ac"
+      },
+      "Tiles027_1K-JPG_Roughness.jpg": {
+        "px": [
+          1024,
+          1024
+        ],
+        "sha256": "983845e39ecb922339c5f50dc8ad58ef9d44c1173e49db3d61fcc339eacfdd4c"
+      }
+    }
+  }
+}

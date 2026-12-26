@@ -20,9 +20,10 @@ Chopin lends the house its changes of pace, its intimacy and the pause before a 
 |---|---|
 | See the estate | [Photographs and Camera book](plates/README.md) · [Aerial](plates/flight.jpg) · [Cutaway](plates/cut.svg) · [Same view across the year](plates/year.jpg) |
 | Direct the work | [A private colour and artistic acceptance](art-direction.md) · [Rooms and furniture](rooms.md) · [Colour board](plates/pigments.svg) |
-| Build accurately | [Setting out and sections](construction.md) · [Wall and aperture register](plates/openings.md) · [18 native details](native.md) |
-| Source or make | [Finish book and texture files](materials.md) · [Acquisition and use rights](assets.md) · [48 household candidates](sources-objects.md) |
+| Build accurately | [Setting out and sections](construction.md) · [Wall and aperture register](plates/openings.md) · [24 native details](native.md) |
+| Source or make | [Source drawer](samples.md) · [Finish book and texture files](materials.md) · [Acquisition and use rights](assets.md) · [48 household candidates](sources-objects.md) |
 | Light and inhabit | [A year of sittings](environment.md) · [Rendering priorities](rendering.md) · [Visit and sound](experience.md) |
+| Test a difficult edit | [Interactive fitting room and evidence](workshop/README.md) · [Creator workflow](creation.md) · [Landscape](site.md) · [Construction register](adoption.md#construction-register) |
 | Lead production | [Nine cumulative returns](roadmap.md) · [Capability matrix](adoption.md) · [Engineering handoff and research](execution.md) |
 | Verify and retain | [Qualification](qualification.md) · [The private master](custody.md) · [Independent edition](delivery.md) |
 

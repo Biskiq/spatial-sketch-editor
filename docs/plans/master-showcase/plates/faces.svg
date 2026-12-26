@@ -27,10 +27,11 @@
 <rect x="699.20" y="494.50" width="57.60" height="83.25" rx="0.00" stroke="#90a095" stroke-width="1" fill="none"/>
 <rect x="764.00" y="485.50" width="72.00" height="112.50" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#234848"/>
 <rect x="771.20" y="494.50" width="57.60" height="83.25" rx="0.00" stroke="#90a095" stroke-width="1" fill="none"/>
-<rect x="116.00" y="179.50" width="139.50" height="10.35" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#ebe2cf"/>
-<rect x="660.50" y="179.50" width="175.50" height="10.35" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#ebe2cf"/>
+<rect x="116.00" y="179.50" width="131.85" height="10.35" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#ebe2cf"/>
+<rect x="668.15" y="179.50" width="167.85" height="10.35" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#ebe2cf"/>
 <rect x="116.00" y="582.70" width="720.00" height="15.30" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#213b3c"/>
 <rect x="687.50" y="380.20" width="99.00" height="217.80" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#c8ae8b"/>
+<path d="M252.35,553.00 v-166.5 a205.65 205.65 0 0 1 411.3 0 v166.5 Z" fill="#805035" stroke="#243d3c" stroke-width="1.6" />
 <path d="M260.00,553.00 v-166.5 a198.0 198.0 0 0 1 396.0 0 v166.5 Z" fill="#dce4db" stroke="#243d3c" stroke-width="1.6" />
 <path d="M326.00,553.00 L326.00,238.92" fill="none" stroke="#243d3c" stroke-width="2" />
 <path d="M392.00,553.00 L392.00,199.82" fill="none" stroke="#243d3c" stroke-width="2" />
@@ -59,7 +60,7 @@
 <text x="930.00" y="493.00" font-size="15" text-anchor="start" fill="#b36637" font-weight="600">06</text>
 <text x="985.00" y="493.00" font-size="16" text-anchor="start" fill="#243d3c" font-weight="400">Service leaf to covered walk</text>
 <text x="930.00" y="539.00" font-size="15" text-anchor="start" fill="#b36637" font-weight="600">07</text>
-<text x="985.00" y="539.00" font-size="16" text-anchor="start" fill="#243d3c" font-weight="400">Cornice stops at arch trim</text>
+<text x="985.00" y="539.00" font-size="16" text-anchor="start" fill="#243d3c" font-weight="400">N19 lining 85  ·  50 to cornice</text>
 <rect x="116.00" y="673.00" width="720.00" height="288.00" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#e6dfce"/>
 <rect x="224.00" y="743.20" width="90.00" height="217.80" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#b2ab96"/>
 <rect x="534.50" y="743.20" width="90.00" height="217.80" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#b2ab96"/>

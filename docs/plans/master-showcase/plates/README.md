@@ -1,6 +1,6 @@
 # The photographic register
 
-[Whole estate](../README.md) · [Drawings](../construction.md) · [11 colour keys](pigments.svg) · [Weather](../environment.md) · [Generation prompts](prompts.md)
+[Whole estate](../README.md) · [Drawings](../construction.md) · [Colour keys](pigments.svg) · [Weather](../environment.md) · [Generation prompts](prompts.md)
 
 ![From the orchard](flight.jpg)
 
@@ -8,7 +8,7 @@
 
 ## Drawing rack
 
-[01 Site and movement](site.svg) · [02 Ground](ground.svg) · [03 Upper](upper.svg) · [04 Wings](wings.svg) · [05 Sections and elevation](sections.svg) · [06 Cutaway](cut.svg) · [07 Interior faces](faces.svg) · [08 Fabric](edges.svg) · [09 Runs](runs.svg) · [10 Making](making.svg) · [11 Colour](pigments.svg)
+[01 Site and movement](site.svg) · [02 Ground](ground.svg) · [03 Upper](upper.svg) · [04 Wings](wings.svg) · [05 Sections and elevation](sections.svg) · [06 Cutaway](cut.svg) · [07 Interior faces](faces.svg) · [08 Fabric](edges.svg) · [09 Runs](runs.svg) · [10 Making](making.svg) · [11 Colour](pigments.svg) · [12 Additional details](craft.svg) · [13 Source drawer](drawer.svg)
 
 ## Camera book
 

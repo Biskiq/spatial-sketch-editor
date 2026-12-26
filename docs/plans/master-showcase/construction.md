@@ -6,7 +6,7 @@
 
 ## Survey
 
-Build one clearing, 50 × 50 m, in an orchard on a shallow valley floor. X east, Z south, Y up. Origin at the intersection of north and west house wall axes on the entrance floor. North bearing zero. Extents X −13…37, Z −8…42. All plans use metres. Dimensions in the component book use millimetres. **The register fixes wall axes, thicknesses, cuts and local heights.** The following boxes fix levels and uses. The plan symbols fix furniture position and orientation to the precision in [atlas.py](atlas.py). Renderings guide light and character. Rebuild drawings with `python3 atlas.py`.
+Use [the landscape and planting sequence](site.md#the-working-garden) and [details N19–24](plates/craft.svg) at the relevant stations. Build one clearing, 50 × 50 m, in an orchard on a shallow valley floor. X east, Z south, Y up. Origin at the intersection of north and west house wall axes on the entrance floor. North bearing zero. Extents X −13…37, Z −8…42. All plans use metres. Dimensions in the component book use millimetres. **The register fixes wall axes, thicknesses, cuts and local heights.** The following boxes fix levels and uses. The plan symbols fix furniture position and orientation to the precision in [atlas.py](atlas.py). Renderings guide light and character. Rebuild drawings with `python3 atlas.py`.
 
 House 24 × 10 on axes, 24.4 × 10.4 outside. Separate wings each 6 × 9 on axes, overall outside width from studio to greenhouse 28.24. The sheltered links leave a 16 m garden between wing axes. Outside wing faces at Z 23.16 and 23.08 stop short of the pool. No terrace over the studio. Two full floors above grade in the house only.
 

@@ -1,6 +1,6 @@
 # The household inventory
 
-[48 sources with previews, sizes, authors and preparation](sources-objects.md) · [Fitted and reusable](native.md) · [Placement](rooms.md) · [Intake and restore](custody.md) · [Sound sources](sound.md)
+[Material acquisitions](samples.md) · [48 sources with previews, sizes, authors and preparation](sources-objects.md) · [Fitted and reusable](native.md) · [Placement](rooms.md) · [Intake and restore](custody.md) · [Sound sources](sound.md)
 
 Choose a piece because someone could use it here. Try existing granted stock first, then the linked download. Adapt a sound silhouette or material slot before ordering new work. Use native families where a maker wants to refit a run or change a profile. A generated plate can reserve any slot during planning. For a finished room, accept any cleared three-dimensional equivalent that passes contact, reverse view, lighting, motion and rights checks. The estate can finish with zero Factory objects and no Factory approval. Keep [the independent Study](../t5-expressive-geometry/study-evidence.md) outside this inventory.
 

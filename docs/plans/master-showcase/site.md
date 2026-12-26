@@ -1,6 +1,40 @@
 # Ground, growth and motion trials
 
-**Technical reference** · [Index and current status](execution.md). Preserve applicable owner gates and physical tests. Methods, proposed contracts and sequencing below are engineering inputs only. Lettered views and preflight numbers identify test cases at the research cut. They set no estate dimensions, delivery order or asset dependencies.
+## The working garden
+
+[Survey](construction.md#the-ground-underfoot) · [Trial bed and light section](workshop/README.md#cut-back-a-bed) · [Plant stock](sources-objects.md) · [Calendar](environment.md) · [Acceptance](adoption.md#construction-register)
+
+![Spacing trial](workshop/bed.svg)
+
+Build from wet feet upward. Walk on the bare ground and inspect the reverse bank before spending time on leaves. In Plan hold both door aprons, the toe of each link, both bridge bearings and the four bed corners. Grade from the paving edge to the cross path, down to the pond, then drop the inner edge into the basin. Section should reveal true ground, bank, support and independent water level. Keep the central path open. At eye level hide the far end of the studio bench with flowering stems only.
+
+**A path is more than its centreline.** Pick an edge, set width, side, grade, crossfall and the fade into soil. Compare [landscape splines](https://dev.epicgames.com/documentation/unreal-engine/landscape-splines-in-unreal-engine) for width and falloff with the [explicit patch trial](#draw-the-level-changes) for a sharp coping. Prefer exact folds at thresholds, narrow drains and retaining faces. Use a wider soft edit near roots where millimetre control would be spurious. Show affected hard points and plants before applying. Preserve the captured baseline for a local reversal.
+
+- On the centre section hold Y 0 at Z 10.20, −.06 at 18 and −.12 at 25. [Trial](workshop/section.cjs) gives 0.769% then 0.857% fall. Introduce −.045 at 22 and the previous segment reverses to −.375%. Mark the trap, inspect a cross section, then drain sideways to an explicit low point. A centreline alone cannot certify drainage. Recheck the pot's entire foot and the door swing.
+- At the south shelf ease the floor from −1.40 to −.65 **below** the water. Pull back a corner of bank. Show the new wetted outline, dry cap, depth and reed exposure. Earth, gravel and silt blend near the edge. Keep the vertical 330 freeboard on the north coping and avoid painting submerged stone permanently dark. Provide a depth ruler and a still-water reset independent of weather. N22 breaks at the spillway. Preserve the waterline at the east notch.
+- Use real terrain support for each planter, soil top for the stem, a separate keep-out for the watering route. A lifted container carries its soil and held plant. A transplanted root loses its old pot relation. Check isolated selection behind transparent glass.
+
+### Farm the gaps
+
+| Place | First arrangement | Refine, transfer and refuse |
+|---|---|---|
+| NW bed | Shade near the print path. Three fern clumps and dark low periwinkle around pale hydrangea heads. Reserve 600 inside the turn by the workshop. | Confirm imported spread. Fern 02 is nearly two metres across in source bounds. Keep large plants out of the 330 trial. Use stems around a held clump as an exclusion test. |
+| NE | Pear at 13.95,16. Trunk Ø460 at base, first fork 1.65 above grade. Sweep the west limb upward to clear the walk by 2.35 even in wind. Crown radii 3.2 and 3.35, high tip 5.7. | Drag a branch in elevation, set depth in Plan. Show its worst swept envelope. Hold the fork and scar when trying another crown. Cut a dead tip, then recover its identity and seasonal buds. |
+| SW | The spacing trial is for small plugs. Move the western edge in 530. Protect a cluster at the bend. Separate the late-flowering heads from leaf mats. | Compare regular rows, bounded spacing and hand-held exceptions. Replace a plug with a broad stock clump. Expose occupied distance, suppress neighbours only with approval. |
+| SE | Keep morning herbs near the glasshouse door, soft thyme at the edge, tall flowers toward the pear. | Hold a clear line through J. Make a temporary exclusion in plan from two measured limits. Turning Camera cannot garden the scene. |
+| Orchard and N20 | Alternate full, spare and recently pruned crowns on the surveyed outer rows. Train the young tree on two selected wires. Allow a climber to follow one pier clear of the vent and shutter. | Use an imported dormant trunk with separate canopy if available. On a merged summer mesh, record unavailable pruning or wind roles. Replace the witness, keep the distant asset where its season agrees. Transfer training to a vine on a pergola. |
+| N13 under glass | Start with 266 clay pots on the 1000 top. Set centres 340 apart and 250 back, stop 200 before ends. Keep one slot empty and a dry label beside it. | Change spacing, preserve the empty slot and graft. Inspect the open sash. Carry one pot to a different bench and reverse. |
+| Wet margin | Thin iris at the notch, rushes at the shallow ends, floating leaves away from I. | Lower water 120 in a scratch sitting. Reveal silt, keep roots fixed and pad contact at the new surface. Reject stems above grade or pads on dry ground. |
+
+### What is worth growing
+
+Compare [space colonization](https://www.algorithmicbotany.org/papers/colonization.egwnp2007.html), useful for filling an asymmetric volume, with explicit parented strokes for trained leaders and economical replacement crowns in the distance. Let the artist specify a trunk, radii along length, fork, tissue to retain, exclusions and desired canopy envelope. Offer a sparse alternative and a fuller one before committing. Preserve hand-placed junctions and intentional voids. Branch angle, taper, terminal grouping and leaf distribution should be separable from seasonal state. A procedural tree is justified where a creator actually needs those edits.
+
+In the greenhouse, compare one imported plant, one authored specimen and a hybrid scaffold with imported sprays. Move a wire and bend only the tied lateral. Put blossoms and later fruit on retained buds, suppress fruit on the cut branch, keep scars in winter. In a gust, hold roots and wire contacts, permit progressively wider movement toward the tips. Compare still, maximum swing, return and the same phase after a seek. Require plausible moving light and wet contact, with no independent motion baked into the colour map. No botanical simulator is required.
+
+## Earlier terrain and movement evidence
+
+**Earlier technical reference** · [Index and current status](execution.md). Preserve applicable owner gates and physical tests. Methods, proposed contracts and sequencing below are engineering inputs only. Lettered views and preflight numbers identify test cases at the research cut. They set no estate dimensions, delivery order or asset dependencies.
 
 ## Draw the level changes
 

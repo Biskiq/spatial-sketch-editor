@@ -332,9 +332,10 @@ def elevations():
  for j in range(10):
   box(j*800,-1250,800,1250,'#234848')
   box(j*800+80,-1150,640,925,'none','#90a095')
- box(0,-4650,1550,115,'#ebe2cf')
- box(6050,-4650,1950,115,'#ebe2cf');box(0,-170,8000,170,'#213b3c')
+ box(0,-4650,1465,115,'#ebe2cf')
+ box(6135,-4650,1865,115,'#ebe2cf');box(0,-170,8000,170,'#213b3c')
  box(6350,-2420,1100,2420,'#c8ae8b')
+ arch(1515,-500,2285,1850,'#805035')
  arch(1600,-500,2200,1850,'#dce4db')
  for j in range(1,6):
   x=j*4400/6
@@ -342,7 +343,7 @@ def elevations():
  for y in [1425,2350]:line((1600,-y),(6000,-y),w=3)
  dim(1600,6000,530,'4400    /    Six lights')
  label(6900,380,'1100')
- frame();key(930,217,[('A','02   /   X 8 → 0'),('01','Crown 4550  ·  spring 2350'),('02','Sill 500  ·  return 210'),('03','Glazing bar 24  ·  centre 48'),('04','Outer frame 70 × 95'),('05','Panel module 800  ·  cap 1250'),('06','Service leaf to covered walk'),('07','Cornice stops at arch trim')])
+ frame();key(930,217,[('A','02   /   X 8 → 0'),('01','Crown 4550  ·  spring 2350'),('02','Sill 500  ·  return 210'),('03','Glazing bar 24  ·  centre 48'),('04','Outer frame 70 × 95'),('05','Panel module 800  ·  cap 1250'),('06','Service leaf to covered walk'),('07','N19 lining 85  ·  50 to cornice')])
  frame(116,961,.09)
  box(0,-3200,8000,3200,'#e6dfce');box(1200,-2420,1000,2420,'#b2ab96');box(4650,-2420,1000,2420,'#b2ab96')
  for x,n in [(3020,2),(5910,3)]:
@@ -494,3 +495,53 @@ def colours():
    x+=w+4
  end('pigments')
 colours()
+
+def craft():
+ start('12','From the table to the bank','N19–24   /   Profiles, plans and elevations in millimetres',972)
+ frame()
+ for i,(title,note) in enumerate([
+  ('19    /    Ring section','85 face   ·   max 32 relief   ·   R2200 inside'),
+  ('20    /    Fruit frame','1800 × 2100   ·   400 wire pitch'),
+  ('21    /    Breakfast tray','420 × 280   ·   12 lip   ·   R22 outside'),
+  ('22    /    Coping return','500 × 90   ·   18 bevel   ·   10 drip'),
+  ('23    /    Paper rack','2100 × 1840   ·   12 trays at 135'),
+  ('24    /    Heel grate','100 × 60   ·   8 slots at 20')]):
+  x=58+477*(i%3);y=176+386*(i//3)
+  label(x,y,title,22,ink,'start');label(x,y+306,note,17,teal,'start')
+ frame(92,405,4)
+ line(*[(x,-y) for x,y in [(0,0),(0,20),(9,20),(9,26),(18,26),(22,32),(36,32),(42,23),(73,23),(73,16),(85,16),(85,0),(0,0)]],f='#d29d68')
+ frame(638,442,.114)
+ for x in [0,870,1740]:box(x,-2100,60,2100,'#855638')
+ for j in range(5):line((0,-350-400*j),(1800,-350-400*j),w=1.6)
+ frame(1068,225,.79)
+ box(0,0,420,280,'#855638',r=22);box(12,12,396,256,'#dfbc86',r=10)
+ for x,z,r in [(-103,-49,48),(20,65,45),(102,-48,55)]:oval(x+210,z+140,r,r,paper)
+ frame(78,681,.77)
+ line((0,0),(482,0),(500,18),(500,90),(475,90),(475,80),(465,80),(465,90),(0,90),(0,0),f='#cdbba4')
+ box(0,90,440,102,'#b67853');box(440,90,1,100,ink)
+ frame(607,820,.124)
+ for x in [0,1030,2060]:box(x,-1840,40,1840,'#835139')
+ for j in range(12):box(40,-175-135*j,2020,15,'#ca9968')
+ frame(1144,624,2)
+ box(0,0,100,60,'#977954');box(6,6,88,48,'#dae6de')
+ for j in range(5):box(6+20*j,0,8,6,ink)
+ label(50,94,'Section across channel',15)
+ end('craft')
+craft()
+
+def sources():
+ import re
+ rows=re.findall(r'alt="([^"]+)"> .*? · `(#[0-9a-fA-F]{6})`', (OUT.parent/'samples.md').read_text())
+ assert len(rows)==28
+ start('13','From the source drawer','Encoded colour means or recipe tints   /   Before room colour',1050)
+ frame()
+ for i,(name,c) in enumerate(rows):
+  x=60+(i%4)*350
+  y=196+(i//4)*115+(35 if i>=16 else 0)
+  if i in (0,16):
+   label(60,y-22,'BISKIQ    /    QUALIFIED MAP SETS' if not i else 'AMBIENTCG    /    RECEIVED FOR COMPARISON',15,gold,'start',True)
+  box(x,y,321,55,c,'#907859')
+  label(x,y+81,name,16,ink,'start')
+  label(x+320,y+81,c.upper(),15,teal,'end')
+ end('drawer')
+sources()

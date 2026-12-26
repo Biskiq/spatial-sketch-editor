@@ -1,6 +1,53 @@
 # Make the second room easier
 
-**Technical reference** · [Index and current status](execution.md). Preserve applicable owner gates and physical tests. Methods, proposed contracts and sequencing below are engineering inputs only. Lettered views and preflight numbers identify test cases at the research cut. They set no estate dimensions, delivery order or asset dependencies.
+## From a room to a working set
+
+[Milestones](roadmap.md) · [Construction register](adoption.md#construction-register) · [Run the studies](workshop/README.md)
+
+![A pending change with an occupied shelf](workshop/hold.png)
+
+**Product direction.** Keep the same sequence for one cupboard, a whole fruit bed and the edge of a pond. Select the subject, pick the reference, say what stays, preview the affected work, resolve exceptions, apply or put back. Show the measure at the work, with the same value editable in a card. Let pointer, keyboard and a future authorized caller request the same preview. These are proposed behaviours. The studies simulate part of the interaction. Current limits are in the [matrix](adoption.md).
+
+### Work with the hands full
+
+1. In World trace the east wall on Plan. Use Face to take the finished return, mark 910 top, lock the cooker and fit N10. Show **1800 available / 3 fronts / 600 each**. Distinguish a picked front from the whole run by a breadcrumb. Tab through eligible targets. A 40 wall change offers a filler, resizing free fronts or cancel. Compare the appliance on the developed wall and in section before committing. Return to exactly the same eye.
+2. Take one approved cabinet into Studio. Extend only the rails. Keep stile sections, 3 reveals, hinge side and grain. Select all equivalent handles **in this run**. Offer this member, eligible selection or shared definition with an affected count. Reveal offscreen users before a shared change. Save an independent linen variant. Opening it from the shelf cannot change the kitchen.
+3. Pick N17's actual top, set the tray long side parallel and align by centre or nearest edge. Show plane, rim, overhang and a section through the lowest contact. A hidden wall, a glass pane and an intervening pot must not silently redirect the pick. Swap the tray while it holds a mug, glass and small bowl. Compare footprint and local axes before replacing. Never nonuniformly shrink the mug to fit. Display an upright and a normal-aligned choice for any sloping surface.
+4. **Move with contents** should preview the nested working set down to each vessel. Distinguish loose, move once together and deliberately follow. Begin with a resolved one-operation move. Persistent following needs explicit ownership, parent removal, cycle, stale-target and history semantics. A child cannot silently disappear with a parent. Offer lift off, another supported face, keep world pose with stated contact loss where admissible, or cancel. Existing [flat groups](../../reference/scene.md) and support picks remain useful for ordinary work.
+5. From the library isolate west run → case 3 → row 3 → folio. Show other work faintly without removing physical light or rain blockers. Save a named selection by room, kind and explicit exclusions. Report moved, missing, hidden or locked subjects when it is recalled. Keep a temporary isolation local to the editor. Replace one spine, then an eligible edition, including an incompatible depth. Preview original and replacement side by side with changed rights, pivot, extents, contact, Finish roles and references. Commit the eligible subset only after deliberately narrowing the request.
+6. Retire a full case. Keep one identified folio aside, preview remaining ordinary volumes in boxes or new positions, then decide. If a new host is needed, jump to its shelf and return to the pending selection. Keep the refusal actionable even with no pointer. Cancel once to exit the subpick, again to drop the draft, with no history entry. After application undo the whole accepted change and redo once. Reopen to the same physical result.
+
+### Count work before optimizing it
+
+| Trial | Deliberately laborious reference | Proposed unit of work and failure trial |
+|---|---|---|
+| Breakfast | Choose a destination for each of four objects twice | Pick the loaded tray, preview one transfer and reverse it. Narrow a replacement by 150. Record unsupported footprints and accidental reselections. |
+| Supper | Transform six chairs one by one | Select the table sides, set two per long side and one per end, pull the east end out 180 and mark it held. Shorten the top by 300. Demand reseating of five, retention of one, no intrusion into the breakfast path. |
+| Library | Place 288 books per run individually | Fit three cases and six shelves, arrange a row from a measured range, preserve the marked exception. First proof can use plain blocks. Replace two with scanned volumes. Reject a disappearing contact. |
+| Bench | Rebuild a tidy array after every move | Place tool heads by sockets, rotate one, suppress a position, copy to the potting bench. Remove one socket under load and keep the tool available for repair. |
+| Border | Translate each stem when widening a path | Edit the setback, inspect held and changed stems, roll back. Compare independent placements against a retained distribution after changing species. |
+
+Count **accepted intentions and corrections**, pointer travel, unplanned retries, interrupted contexts, elapsed author time and frame stalls independently. Rehearse an unfamiliar room with and without fitting. Include discovery, adverse changes and restoration. Count effort to prepare the recipe. A projected reduction in edits is a hypothesis until tested with actual creators. Success means fewer corrections on the second site, unchanged contact quality and no extra repair after reopening. A faster macro which destroys editability fails.
+
+### The early whole-house load
+
+Run at H1 after measuring the shell, before decorating more rooms. Keep both floors, real well, split wings, pond and all important occluders in place. Place low-detail representatives at their actual intended sites. Carry accepted objects forward, replace named stand-ins in place and remove unneeded stress copies on undo. Take a checkpoint before this trial. Do not fork the master or confuse this load with final capacity.
+
+| Load increment | Reproducible arrangement | Test immediately |
+|---|---|---|
+| Household | 2 runs × 3 cases × 6 rows × 16 simple spines, 6 chairs × 4 table items, 12 drying shelves × 2 sheets | Select one of 576 spines in context, edit a run across floors, swap the 24-place settings as a set. Check selected count, pick delay, focus, single undo and saved size. |
+| Grounds | 4 bed trials using the same 700 input sequence, transformed to each bed. First use identical 330 spacing, then vary by area. 10 portal stations, 2 glazed roof slopes and a held-out dense fern | Measure changed versus untouched positions, resources reused, both sides of glazing, alpha cost and incoming shadow after switching one plant. Avoid physically overlapping imported clumps. |
+| Joined | Add one area light per wing, four household practicals, 5 real stock map sets, glass weight, pond proxy, one gross imported instrument and a second placement of its pin | Compare loaded hidden rooms, all visible from O, B to wet E, sharp turn D and return K. Measure decoded resources, peak history, command latency, presented frames, light repair, cancellation and cold restore. |
+
+If a required material or support cannot yet participate, use a labelled load equivalent and record the missing consumer. Replace one dimension of the proxy load with actual imports at H2, connected structure at H3 and living load by H6. At H7 and H8 use the integrated estate and [qualification controls](qualification.md#in-use). The numeric sample is an adverse input, not a product limit or a quota of possessions.
+
+### Shared operation rehearsal
+
+A maker or agent asks for a read at a specific revision. For the west run identify the actual two end references and the protected folio, in the host frame. Request a 2550 span. Return the preview showing two retained cases, one retirement, 96 displaced volumes, required choices and eligible destinations. Apply only accepted choices against that same revision. If the shelf, permissions or source changed, reject the stale preview and offer a fresh diff. A replay after success must not double the run. Compare the accepted revision with an ordinary editor edit and inverse. Use the same validated commands and history. No secondary writer, script-only project or stored generated mesh.
+
+## Earlier construction evidence
+
+**Earlier technical reference** · [Index and current status](execution.md). Preserve applicable owner gates and physical tests. Methods, proposed contracts and sequencing below are engineering inputs only. Lettered views and preflight numbers identify test cases at the research cut. They set no estate dimensions, delivery order or asset dependencies.
 
 [Operation and read boundary](foundations.md#authoring-without-a-second-toolchain) · [Definition rules](fit-studies.md#bay-pattern-and-finish) · [Adoption](adoption.md)
 
