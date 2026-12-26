@@ -1561,7 +1561,8 @@ async function runProductionSession(
 				: kind === 'allocate'
 					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
 					: STATISTICS_CHUNK * momentEntryBytes(laneCount);
-			const preflightCgScratch = relightMode || kind === 'allocate' ? 0 : WS6_SOLVE_CELL_BYTES * preflightLeaves;
+			const preflightCgScratch =
+				relightMode || kind === 'allocate' ? 0 : WS6_SOLVE_CELL_BYTES * preflightLeaves;
 			const preflightFieldBytes =
 				relightMode || kind === 'allocate'
 					? 0
@@ -1854,7 +1855,8 @@ async function runProductionSession(
 					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
 					: STATISTICS_CHUNK * momentEntryBytes(laneCount) +
 						gatheredLightBytes(leaves.length, gatheredSources.length);
-			const exactCgScratch = relightMode || kind === 'allocate' ? 0 : WS6_SOLVE_CELL_BYTES * leaves.length;
+			const exactCgScratch =
+				relightMode || kind === 'allocate' ? 0 : WS6_SOLVE_CELL_BYTES * leaves.length;
 			const exactFieldBytes =
 				relightMode || kind === 'allocate'
 					? 0
