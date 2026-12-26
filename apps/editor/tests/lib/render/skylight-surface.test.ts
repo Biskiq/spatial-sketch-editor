@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DataUtils } from 'three';
 import { DIRECTION_COUNT } from '$lib/render/skylight/sampling';
-import { acquireSurfaceVisibility, integrateSurfaceField } from '$lib/render/skylight/surface-field';
+import { acquireSurfaceVisibility, integrateSurfaceField, joinSurfaceVisibility } from '$lib/render/skylight/surface-field';
 import { makeSurfaceLayout } from '$lib/render/skylight/surface-layout';
 import type { SurfaceSnapshot, SurfaceTriangle } from '$lib/render/skylight/surface-meshes';
 import { createSurfaceOcclusion } from '$lib/render/skylight/surface-rays';
@@ -102,6 +102,30 @@ describe('receiver-local sky charts', () => {
 		const longest = lengths.slice(-16);
 		expect(kept).toHaveLength(16);
 		kept.forEach((length, i) => expect(length).toBeCloseTo(longest[i]!, 6));
+	});
+
+	it('is the same field when several workers share it', () => {
+		const card = (y: number, z: number, size: number): SurfaceTriangle[] => {
+			const [a, b, c, d] = [[0, y, z], [size, y, z], [size, y + size, z], [0, y + size, z]] as [number, number, number][];
+			return [{ a: a!, b: b!, c: c!, coverage: null }, { a: a!, b: c!, c: d!, coverage: null }];
+		};
+		const world = snapshot([...card(0, 0, 4), ...card(0.6, 1, 1.4), ...card(1.2, -0.7, 2), ...([-1, 1] as const).map((x): SurfaceTriangle => ({ a: [2 + x, 0, -1], b: [2 + x, 3, -1], c: [2 + x, 0, 1.5], coverage: null }))]);
+		const alone = acquireSurfaceVisibility(world, { layout: makeSurfaceLayout(world), hits: false });
+		const skip = new Uint8Array(alone.charts.length);
+		skip[1] = 1;
+		for (const request of [{}, { skip }]) {
+			const one = acquireSurfaceVisibility(world, { ...request, layout: makeSurfaceLayout(world), hits: false });
+			for (const of of [2, 3, 5]) {
+				const parts = Array.from({ length: of }, (_, index) =>
+					structuredClone(acquireSurfaceVisibility(world, {
+						...request, layout: makeSurfaceLayout(world), hits: false, part: { index, of },
+					})),
+				);
+				expect(joinSurfaceVisibility(parts)).toEqual(one);
+			}
+		}
+		expect(alone.escaped.some((word) => word !== 0)).toBe(true);
+		expect(alone.charts.some((chart) => (chart.cuts?.length ?? 0) > 0)).toBe(true);
 	});
 
 	it('checks the actual alpha cutoff on both sides of a triangle', () => {

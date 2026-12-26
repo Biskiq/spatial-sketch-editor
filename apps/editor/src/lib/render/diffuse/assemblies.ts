@@ -221,6 +221,8 @@ function foreignIntersectsCage(
 			)
 		)
 			continue;
+		// Its triangles lie inside an exact surface; its bounds are the safe answer.
+		if (other.exact) return path;
 		local.fromArray(multiplyFrame(inverse, frameOf(other)));
 		const position = positionCache.get(other.record.mesh) ?? other.mesh.data.position;
 		positionCache.set(other.record.mesh, position);

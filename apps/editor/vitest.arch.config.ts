@@ -4,6 +4,7 @@
 // changes. See tests/README.md for the local change-impact contract.
 import { defineConfig } from 'vitest/config';
 
+import { LANE_TEST_TIMEOUT_MS } from '../../tools/ci/test-budgets.mjs';
 import { svelteTestSetup } from './vitest.shared';
 
 export default defineConfig({
@@ -15,6 +16,6 @@ export default defineConfig({
 		environment: 'node',
 		// Each boundary test walks and parses the whole source tree. That costs about five
 		// seconds on a loaded runner, so the 5s default fails on timing, not on a boundary.
-		testTimeout: 30_000
+		testTimeout: LANE_TEST_TIMEOUT_MS
 	}
 });

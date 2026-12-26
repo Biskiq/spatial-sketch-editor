@@ -4,8 +4,17 @@
  * the recipe name and version identify both sides of one contract.
  */
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
-import type { CausticJob, CausticOutcome } from '../g4/caustic-producer';
+import type { CausticJob } from '../g4/caustic-producer';
+import type { CausticResidentOutcome, CausticResidentPublished } from '../g4/resident-generation';
+import type {
+	Ws6AllocationReply,
+	Ws6MilestoneReply,
+	Ws6MilestoneRequest,
+} from '../g4/ws6-delivery';
+import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
+import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
+import type { CapacityBytes, CapacityDemand, CapacityLimits } from './capacity';
 import type { SolidExitTable } from './solid-exit-table';
 import type { Epoch, Install, MeshBytes, Query, QueryResult, SolidMedium, Update } from './types';
 
@@ -18,6 +27,11 @@ export const SCENE_RECIPES = {
 	diffuse: { name: 'd1-diffuse', version: '1' },
 	trace: { name: 'g3-trace', version: '1' },
 	caustic: { name: 'g4-caustic', version: '1' },
+	causticAllocate: { name: 'g4-caustic-allocate', version: '1' },
+	causticMilestone: { name: 'g4-caustic-milestone', version: '1' },
+	causticGeneration: { name: 'g4-caustic-generation', version: '1' },
+	causticNavigation: { name: 'g4-caustic-navigation', version: '1' },
+	causticStatus: { name: 'g4-caustic-status', version: '1' },
 } as const;
 
 /** Page numbers available to a streamed recipe (G3 passes publish one payload each). */
@@ -39,10 +53,121 @@ export type SolidTableInput = {
 export type SolidTableOutput = { readonly table: SolidExitTable | null; readonly reason?: string };
 
 export type DiffuseInput = { readonly epoch: Epoch; readonly job: DiffuseJob };
-export type DiffuseOutput = { readonly outcome: DiffuseOutcome };
+/** What the worker's own ledger holds, helpers included, so the page can count it. */
+export type WorkerHeld = { readonly held?: CapacityBytes; readonly demand?: CapacityDemand };
+export type DiffuseOutput = WorkerHeld & { readonly outcome: DiffuseOutcome };
 
 export type TraceInput = { readonly epoch: Epoch; readonly job: TraceJob };
-export type TraceOutput = { readonly outcome: TraceOutcome };
+export type TraceOutput = WorkerHeld & { readonly outcome: TraceOutcome };
 
-export type CausticInput = { readonly epoch: Epoch; readonly job: CausticJob };
-export type CausticOutput = { readonly outcome: CausticOutcome };
+export type CausticCapacitySync = {
+	readonly limits: CapacityLimits;
+	readonly externalUsed: {
+		readonly gpu: number;
+		readonly cpu: number;
+	};
+};
+
+export type CausticInput = {
+	readonly epoch: Epoch;
+	readonly job: CausticJob;
+	/** The update whose plan is asked for next, so that a helper can start on it. */
+	readonly next?: { readonly key: string; readonly job: CausticJob };
+	/** Synchronized per-Canvas limits and non-caustic usage so worker enforces one joint UMA cap. */
+	readonly capacitySync?: CausticCapacitySync;
+};
+export type CausticOutput = WorkerHeld & { readonly outcome: CausticResidentOutcome };
+
+/** WS6 validation-pilot allocation preflight on the accepted World. */
+export type CausticAllocateInput = {
+	readonly epoch: Epoch;
+	readonly job: CausticJob;
+	/** Names the update, as `CausticInput.next` does. */
+	readonly key: string;
+	/** Synchronized per-Canvas capacity, as for `CausticInput`. */
+	readonly capacitySync?: CausticCapacitySync;
+};
+export type CausticAllocateOutput = WorkerHeld & {
+	readonly reply: Ws6AllocationReply | null;
+};
+
+/** One WS6 single-continuation milestone request on the accepted World. */
+export type CausticMilestoneInput = {
+	readonly epoch: Epoch;
+	readonly job: CausticJob;
+	readonly request: Ws6MilestoneRequest;
+	readonly plan: Ws6ProductionPlan;
+	/** Synchronized per-Canvas capacity, as for `CausticInput`. */
+	readonly capacitySync?: CausticCapacitySync;
+};
+export type CausticMilestoneCandidate = CausticResidentPublished;
+export type CausticMilestoneOutput = WorkerHeld & {
+	readonly reply: Ws6MilestoneReply<CausticMilestoneCandidate> | null;
+};
+
+export type CausticGenerationInput =
+	| {
+			readonly epoch: Epoch;
+			readonly operation: 'release';
+			readonly generationId: string;
+	  }
+	| {
+			readonly epoch: Epoch;
+			readonly operation: 'release-continuation';
+			readonly continuationId: string;
+	  };
+export type CausticGenerationOutput = {
+	readonly released: boolean;
+	readonly generationId?: string;
+	readonly continuationId?: string;
+};
+
+export type CausticNavigationInput = {
+	readonly epoch: Epoch;
+	readonly job: CausticNavigationRequest;
+};
+export type CausticNavigationOutput = { readonly outcome: CausticNavigationOutcome };
+
+/** Worker-clock instant as epoch milliseconds (`timeOrigin + now`), comparable across threads. */
+export type WorkerEpochMs = number;
+
+/**
+ * Worker-side `produceCaustic` lifecycle telemetry (WS5 cancellation
+ * qualification). `jobScratch` is the worker's own `OpticalCapacity`
+ * `job-scratch` class: the main-thread ledger never holds it.
+ */
+export type CausticWorkerExit = {
+	/** Monotonic per-worker exit serial (1-based). */
+	readonly serial: number;
+	readonly tokenId: number;
+	readonly epoch: Epoch;
+	/** The job stopped because of an abort, supersession or snapshot install. */
+	readonly aborted: boolean;
+	/** When the worker first observed the stop request; null if it ran to completion. */
+	readonly stopObservedAtMs: WorkerEpochMs | null;
+	/** When `produceCaustic` returned or threw (its `finally` already released its lease). */
+	readonly producerExitedAtMs: WorkerEpochMs;
+	/** Worker `job-scratch` bytes sampled at that instant, before any replacement job starts. */
+	readonly jobScratchAtExit: { readonly gpu: number; readonly cpu: number };
+};
+
+export type CausticWorkerStatus = {
+	/** The `produceCaustic` call executing right now, or null. */
+	readonly active: {
+		readonly tokenId: number;
+		readonly epoch: Epoch;
+		readonly startedAtMs: WorkerEpochMs;
+		/** Set once a stop was requested for this job and it has not yet exited. */
+		readonly stopObservedAtMs: WorkerEpochMs | null;
+	} | null;
+	/** Live worker `job-scratch` residency at `sampledAtMs`. */
+	readonly jobScratch: { readonly gpu: number; readonly cpu: number };
+	readonly lastExit: CausticWorkerExit | null;
+	/** The most recent exits, oldest first (bounded; includes `lastExit`). */
+	readonly recentExits: readonly CausticWorkerExit[];
+	readonly exits: number;
+	readonly sampledAtMs: WorkerEpochMs;
+};
+
+export type CausticStatusInput = { readonly epoch: Epoch };
+export type CausticStatusOutput = { readonly status: CausticWorkerStatus };

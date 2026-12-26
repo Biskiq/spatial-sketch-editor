@@ -1,0 +1,37 @@
+# Copy the digests pinned in tools/ci/image-mirrors.json into this repository's
+# GHCR namespace. Runs on the branch that changes a pin, so the image exists
+# before that pull request needs it. See docs/ci-infrastructure.md.
+name: Mirror CI images
+on:
+  push:
+    branches-ignore: ['gh-readonly-queue/**']
+    paths:
+      - .github/workflows/mirror-ci-images.yml
+      - tools/ci/image-mirrors.json
+      - tools/ci/mirror-images.mjs
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mirror-ci-images
+  cancel-in-progress: false
+jobs:
+  mirror:
+    name: mirror
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: 'infra: check out'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+      - name: Mirror and verify the pinned digests
+        run: node tools/ci/mirror-images.mjs

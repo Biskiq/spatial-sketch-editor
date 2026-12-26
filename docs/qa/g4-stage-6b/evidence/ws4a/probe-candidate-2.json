@@ -1,0 +1,188 @@
+{
+  "label": "candidate-2",
+  "initial": {
+    "starts": 1,
+    "published": 1,
+    "workerRequests": 1
+  },
+  "orbit": {
+    "startsDelta": 0,
+    "publishedDelta": 0,
+    "workerRequestsDelta": 0
+  },
+  "d1Transition": {
+    "hiddenFailClosed": true,
+    "validAfterResettle": true,
+    "frameWasValidImmediately": true,
+    "startsDelta": 0,
+    "publishedDelta": 0,
+    "workerRequestsDelta": 0,
+    "reusedDelta": 1,
+    "d1SettleMs": 3.145,
+    "timeToValidAfterResettleMs": 0.3086,
+    "totalAfterD1Ms": 3.453
+  },
+  "shading": [
+    {
+      "roughness": 0.02,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 249.1,
+      "receiverTimingsMs": 8.105,
+      "totalTimingsMs": 243.4,
+      "geometryReused": true,
+      "geometryCache": {
+        "builds": 1,
+        "reuses": 1,
+        "invalidations": 0,
+        "releases": 0
+      },
+      "starts": 2,
+      "published": 2,
+      "workerRequests": 2
+    },
+    {
+      "roughness": 0.04,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 230.2,
+      "receiverTimingsMs": 6.797,
+      "totalTimingsMs": 224.6,
+      "geometryReused": true,
+      "geometryCache": {
+        "builds": 1,
+        "reuses": 2,
+        "invalidations": 0,
+        "releases": 0
+      },
+      "starts": 3,
+      "published": 3,
+      "workerRequests": 3
+    },
+    {
+      "roughness": 0.06,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 228.9,
+      "receiverTimingsMs": 6.292,
+      "totalTimingsMs": 224.2,
+      "geometryReused": true,
+      "geometryCache": {
+        "builds": 1,
+        "reuses": 3,
+        "invalidations": 0,
+        "releases": 0
+      },
+      "starts": 4,
+      "published": 4,
+      "workerRequests": 4
+    },
+    {
+      "roughness": 0.08,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 230.1,
+      "receiverTimingsMs": 6.323,
+      "totalTimingsMs": 226.2,
+      "geometryReused": true,
+      "geometryCache": {
+        "builds": 1,
+        "reuses": 4,
+        "invalidations": 0,
+        "releases": 0
+      },
+      "starts": 5,
+      "published": 5,
+      "workerRequests": 5
+    },
+    {
+      "roughness": 0.1,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 223.2,
+      "receiverTimingsMs": 6.378,
+      "totalTimingsMs": 219,
+      "geometryReused": true,
+      "geometryCache": {
+        "builds": 1,
+        "reuses": 5,
+        "invalidations": 0,
+        "releases": 0
+      },
+      "starts": 6,
+      "published": 6,
+      "workerRequests": 6
+    },
+    {
+      "roughness": 0.12,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 225.9,
+      "receiverTimingsMs": 6.136,
+      "totalTimingsMs": 222.4,
+      "geometryReused": true,
+      "geometryCache": {
+        "builds": 1,
+        "reuses": 6,
+        "invalidations": 0,
+        "releases": 0
+      },
+      "starts": 7,
+      "published": 7,
+      "workerRequests": 7
+    },
+    {
+      "roughness": 0.14,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 226.1,
+      "receiverTimingsMs": 6.798,
+      "totalTimingsMs": 222.2,
+      "geometryReused": true,
+      "geometryCache": {
+        "builds": 1,
+        "reuses": 7,
+        "invalidations": 0,
+        "releases": 0
+      },
+      "starts": 8,
+      "published": 8,
+      "workerRequests": 8
+    },
+    {
+      "roughness": 0.16,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 255.6,
+      "receiverTimingsMs": 6.067,
+      "totalTimingsMs": 251.8,
+      "geometryReused": true,
+      "geometryCache": {
+        "builds": 1,
+        "reuses": 8,
+        "invalidations": 0,
+        "releases": 0
+      },
+      "starts": 9,
+      "published": 9,
+      "workerRequests": 9
+    }
+  ],
+  "shadingSummary": {
+    "edits": 8,
+    "receiverTimingsTotalMs": 52.9,
+    "receiverTimingsMedianMs": 6.378,
+    "latencyTotalMs": 1869,
+    "latencyMedianMs": 230.1,
+    "totalTimingsTotalMs": 1834,
+    "geometryCacheAvailable": true,
+    "geometryBuilds": 1,
+    "geometryReuses": 8
+  },
+  "final": {
+    "starts": 9,
+    "published": 9,
+    "workerRequests": 9,
+    "valid": true
+  }
+}

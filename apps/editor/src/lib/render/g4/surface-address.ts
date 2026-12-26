@@ -62,6 +62,19 @@ export type SurfaceAddress = {
 	readonly coverageRevision: string;
 };
 
+/**
+ * Cosine between a direction and the outward normal of the struck face.
+ * `geometricNormal` follows the winding, so it points away from a `back` hit.
+ */
+export function sideCosine(
+	address: Pick<SurfaceAddress, 'side' | 'geometricNormal'>,
+	direction: Vec3,
+): number {
+	const n = address.geometricNormal;
+	const cosine = n[0] * direction[0] + n[1] * direction[1] + n[2] * direction[2];
+	return address.side === 'back' ? -cosine : cosine;
+}
+
 export type ScoreTieInterval = {
 	readonly leafId: string;
 	readonly domainKey: string;

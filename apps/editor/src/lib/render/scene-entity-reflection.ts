@@ -26,7 +26,7 @@ export function refreshEntityReflections(args: {
 		const reflection = args.reflectionFor(entry.item, args.options.reflectionAt, layout);
 		if (entry.reflection === reflection) continue;
 		args.apply(entry, reflection);
-		args.options.onItemDrawn?.(entry.item.id);
+		args.options.onReflectionBound?.(entry.item.id);
 		changed += 1;
 	}
 	changed += args.models.refreshReflection({

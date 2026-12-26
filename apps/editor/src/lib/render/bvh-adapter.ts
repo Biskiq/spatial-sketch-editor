@@ -7,7 +7,16 @@
 // of WebGL2 and ordinary startup.
 
 import { estimateMemoryInBytes, MeshBVH, ObjectBVH, REVISION, SAH } from 'biskiq-optics-bvh';
-import { Box3, BufferGeometry, Mesh, Sphere, type Matrix4, type Triangle } from 'three';
+import {
+	Box3,
+	BufferAttribute,
+	BufferGeometry,
+	Mesh,
+	Sphere,
+	type Matrix4,
+	type Triangle,
+} from 'three';
+import { slabReach } from './optics/bounds';
 
 /** The revision reported by the installed optics package, not a copied literal. */
 export const OPTICS_BVH_REVISION: string = REVISION;
@@ -60,6 +69,62 @@ export function opticalTriangleCast(
 		intersectsBounds: intersects,
 		intersectsTriangle: triangle,
 	});
+}
+
+export type OpticalTree = MeshBVH;
+
+/**
+ * Where the parts of one node are in `opticalTreeArrays`, counted from the node: its box in
+ * `box`, the first slot of a leaf or the way to the second child in `words`, the rest in `halves`
+ * from twice the node. The first child is the next node.
+ */
+export const OPTICAL_TREE_NODE = {
+	stride: 8,
+	second: 6,
+	count: 14,
+	leaf: 15,
+	isLeaf: 0xffff,
+} as const;
+
+export type OpticalTreeArrays = {
+	readonly roots: readonly {
+		readonly box: Float32Array;
+		readonly words: Uint32Array;
+		readonly halves: Uint16Array;
+	}[];
+	/** Triangle in each slot of the leaves. */
+	readonly order: ArrayLike<number>;
+	readonly index: ArrayLike<number>;
+	readonly position: ArrayLike<number>;
+	/** Largest distance from zero of any coordinate of a box. */
+	readonly reach: number;
+};
+
+const treeArrays = new WeakMap<MeshBVH, OpticalTreeArrays>();
+
+/** The memory of an indexed, indirect tree over plain positions, for a walk without callbacks. */
+export function opticalTreeArrays(tree: MeshBVH): OpticalTreeArrays {
+	let arrays = treeArrays.get(tree);
+	if (arrays) return arrays;
+	const { roots, index, indirectBuffer } = MeshBVH.serialize(tree, { cloneBuffers: false });
+	const position = tree.geometry.getAttribute('position');
+	if (!index || !indirectBuffer || !(position instanceof BufferAttribute))
+		throw new Error('optical-tree-layout');
+	arrays = {
+		roots: roots.map((root) => ({
+			box: new Float32Array(root),
+			words: new Uint32Array(root),
+			halves: new Uint16Array(root),
+		})),
+		order: indirectBuffer,
+		index,
+		position: position.array,
+		reach: Math.max(
+			...roots.map((root) => slabReach(new Float32Array(root), OPTICAL_TREE_NODE.stride)),
+		),
+	};
+	treeArrays.set(tree, arrays);
+	return arrays;
 }
 
 /**

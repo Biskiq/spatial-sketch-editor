@@ -10,18 +10,18 @@
 import type { Vec3 } from '../atmosphere/types';
 import {
 	G4_IDENTITY_VERSION,
-	dot3,
-	encodeCanonicalElement,
-	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
-	joinCanonicalTuple,
 	freezeContract,
+	sealContract,
+	isFrozenContract,
 	issue,
 	isNonEmptyString,
 	isNonNegativeInteger,
+	isOwnedPlainObject,
 	isPlainObject,
 	isUnitVec3,
 	type G4IdentityVersion,
+	type PlainObjectTest,
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
@@ -41,18 +41,22 @@ import {
 import {
 	validatePayloadAgainstPlan,
 	validateSinkPayload,
-	type RgbControlPayload,
+	type IncidentPayload,
 	type SinkPayload,
 	type SpectralContributionPayload,
 } from './incident-quantity';
+import { sideCosine } from './surface-address';
 import { prefixAllowsIncidentDeposit, type PrefixFlags } from './path';
 import {
+	PLAN_KEY_STEP,
 	getRegisteredPlanSpec,
 	type ResolvedDraw,
 	type SamplingPlan,
 	type SamplingPlanSpec,
 } from './sampling-plan';
+import { createRecentWeakMap } from './recent-weak-map';
 import type { QualifiedUnitConversion } from './units';
+import { ValueHasher } from './value-hasher';
 
 export type { DescendantOutcome, DescendantStatus, HistoryNode, MediumStackEntry };
 
@@ -95,7 +99,7 @@ export type BoundIncidentDeposit = {
 	readonly support: ResolvedSupport;
 	readonly address: SurfaceAddress;
 	readonly incomingDirection: Vec3;
-	readonly payload: RgbControlPayload | SpectralContributionPayload;
+	readonly payload: IncidentPayload;
 };
 
 export type ClosedRootRecord = {
@@ -114,13 +118,93 @@ export type ClosedRootRecord = {
 	readonly canonicalDigest: string;
 };
 
-const REGISTERED_CLOSED_ROOTS = new WeakMap<ClosedRootRecord, ClosedRootRecord>();
+const ROOT_DIGEST_VERSION = 'g4-closed-root-digest/v3';
+
+/** Fingerprint states after the plan-constant head; one or two proposals per live plan. */
+const DIGEST_HEADS: {
+	readonly planKey: string;
+	readonly proposalId: string;
+	readonly state: ValueHasher;
+}[] = [];
+const DIGEST_HEAD_LIMIT = 16;
+
+const knownDigestHead = (planKey: string, proposalId: string): ValueHasher | undefined =>
+	DIGEST_HEADS.find((known) => known.planKey === planKey && known.proposalId === proposalId)?.state;
+
+/**
+ * Digest a plan's constant head in small steps, before its first root needs it. The plan key
+ * and proposal embed whole scene recipes (tens of KiB), so their state is computed once.
+ */
+export function* primeClosedRootDigestSteps(
+	planKey: string,
+	proposalId: string,
+): Generator<void, ValueHasher, void> {
+	// Compared by value, not joined into a lookup key: every root of a plan passes
+	// the same strings, so the comparison is one pointer check.
+	const known = knownDigestHead(planKey, proposalId);
+	if (known) return known;
+	const state = new ValueHasher();
+	state.text(ROOT_DIGEST_VERSION);
+	for (const text of [planKey, proposalId]) {
+		state.beginText(text.length);
+		for (let at = 0; at < text.length; at += PLAN_KEY_STEP) {
+			yield;
+			state.textPart(text.slice(at, at + PLAN_KEY_STEP));
+		}
+	}
+	if (DIGEST_HEADS.length >= DIGEST_HEAD_LIMIT) DIGEST_HEADS.shift();
+	DIGEST_HEADS.push({ planKey, proposalId, state });
+	return state;
+}
+
+/** 128-bit digest of everything a closed root delivers; the only per-root replay identity. */
+function closedRootDigest(
+	planKey: string,
+	proposalId: string,
+	launchKey: string,
+	deposits: readonly BoundIncidentDeposit[],
+	sinks: readonly RootSinkEvent[],
+): string {
+	const steps = primeClosedRootDigestSteps(planKey, proposalId);
+	let head = steps.next();
+	while (!head.done) head = steps.next();
+	const state = head.value.fork();
+	state.text(launchKey);
+	state.beginList(sinks.length);
+	for (const sink of sinks) {
+		state.text(sink.eventId);
+		state.text(sink.historyId);
+		state.value(sink.payload);
+	}
+	// Each deposit names its sink event, whose payload is already in.
+	state.beginList(deposits.length);
+	for (const deposit of deposits) {
+		state.text(deposit.eventId);
+		state.text(deposit.leafId);
+		state.text(deposit.domainKey);
+		state.value(deposit.incomingDirection);
+	}
+	return `v3:${state.digest()}`;
+}
+
+/**
+ * Every admitted root, split by its digest: one table for all of them would regrow in a
+ * single step long enough to stall the worker.
+ */
+const REGISTERED_CLOSED_ROOTS = Array.from({ length: 256 }, () => new WeakSet<ClosedRootRecord>());
+
+function closedRootTable(record: ClosedRootRecord): WeakSet<ClosedRootRecord> | undefined {
+	const digest: unknown = record.canonicalDigest;
+	return typeof digest === 'string'
+		? REGISTERED_CLOSED_ROOTS[Number.parseInt(digest.slice(-2), 16)]
+		: undefined;
+}
 
 export function isRegisteredClosedRoot(value: unknown): value is ClosedRootRecord {
 	return (
 		typeof value === 'object' &&
 		value !== null &&
-		REGISTERED_CLOSED_ROOTS.has(value as ClosedRootRecord)
+		closedRootTable(value as ClosedRootRecord)?.has(value as ClosedRootRecord) === true
 	);
 }
 
@@ -184,6 +268,7 @@ function bindSinkEvents(
 	allowBoundedTruncation: boolean,
 	unitConversion: QualifiedUnitConversion | undefined,
 	issues: ValidationIssue[],
+	isPlain: PlainObjectTest,
 ): {
 	readonly deposits: BoundIncidentDeposit[];
 	readonly sinksByHistory: Map<string, RootSinkEvent[]>;
@@ -202,7 +287,7 @@ function bindSinkEvents(
 	const seenRootLanes = new Set<string>();
 	rawSinks.forEach((rawSink, index) => {
 		const base = `$.sink[${index}]`;
-		if (!isPlainObject(rawSink)) {
+		if (!isPlain(rawSink)) {
 			issues.push(issue(base, 'invalid-sink-event', 'Sink event must be a plain object.'));
 			return;
 		}
@@ -226,7 +311,7 @@ function bindSinkEvents(
 					'Sink historyId must reference a descendant.',
 				),
 			);
-		validateSinkPayload(rawSink.payload, `${base}.payload`, issues);
+		validateSinkPayload(rawSink.payload, `${base}.payload`, issues, isPlain);
 		if (issues.length > start) return;
 		const sink = rawSink as unknown as RootSinkEvent;
 		const list = sinksByHistory.get(sink.historyId) ?? [];
@@ -316,12 +401,12 @@ function bindSinkEvents(
 			return;
 		}
 		const address = sink.address as SurfaceAddress;
-		if (!(dot3(sink.incomingDirection, address.geometricNormal) > 0)) {
+		if (!(sideCosine(address, sink.incomingDirection) > 0)) {
 			issues.push(
 				issue(
 					`${base}.incomingDirection`,
 					'wrong-hemisphere-side',
-					'Incoming direction must lie in the geometric normal hemisphere.',
+					'Incoming direction must lie on the struck side of the surface.',
 				),
 			);
 			return;
@@ -397,16 +482,65 @@ function reconcileNodeSinks(
 	});
 }
 
+type AdmissionOptions = {
+	readonly allowBoundedTruncation?: boolean;
+	readonly unitConversion?: QualifiedUnitConversion;
+};
+
+/**
+ * Admissions of frozen histories. The walk admits a root to read its sensor power
+ * and the store admits the same object again; the history, plan and domain are
+ * immutable, so the first record stands. Refusals are never remembered.
+ */
+const ADMITTED_HISTORIES = createRecentWeakMap<
+	object,
+	{
+		readonly plan: SamplingPlan;
+		readonly domain: AcceptedDomain;
+		readonly allowBoundedTruncation: boolean;
+		readonly unitConversion: QualifiedUnitConversion | undefined;
+		readonly record: ClosedRootRecord;
+	}
+>();
+
 export function admitClosedRootHistory(
 	raw: unknown,
 	plan: SamplingPlan,
 	domain: AcceptedDomain,
-	options: {
-		readonly allowBoundedTruncation?: boolean;
-		readonly unitConversion?: QualifiedUnitConversion;
-	} = {},
+	options: AdmissionOptions = {},
+): ValidationResult<ClosedRootRecord> {
+	if (!isFrozenContract(raw)) return validateClosedRootHistory(raw, plan, domain, options);
+	const allowBoundedTruncation = Boolean(options.allowBoundedTruncation);
+	const known = ADMITTED_HISTORIES.get(raw);
+	if (
+		known &&
+		known.plan === plan &&
+		known.domain === domain &&
+		known.allowBoundedTruncation === allowBoundedTruncation &&
+		known.unitConversion === options.unitConversion
+	)
+		return { ok: true, value: known.record };
+	const admitted = validateClosedRootHistory(raw, plan, domain, options);
+	if (admitted.ok)
+		ADMITTED_HISTORIES.set(raw, {
+			plan,
+			domain,
+			allowBoundedTruncation,
+			unitConversion: options.unitConversion,
+			record: admitted.value,
+		});
+	return admitted;
+}
+
+function validateClosedRootHistory(
+	raw: unknown,
+	plan: SamplingPlan,
+	domain: AcceptedDomain,
+	options: AdmissionOptions,
 ): ValidationResult<ClosedRootRecord> {
 	const issues: ValidationIssue[] = [];
+	const owned = isFrozenContract(raw);
+	const isPlain = owned ? isOwnedPlainObject : isPlainObject;
 	const spec = getRegisteredPlanSpec(plan);
 	if (!spec)
 		return {
@@ -418,7 +552,7 @@ export function admitClosedRootHistory(
 			ok: false,
 			issues: [issue('$.domain', 'unregistered-domain', 'Accepted domain is not registered.')],
 		};
-	if (!isPlainObject(raw))
+	if (!isPlain(raw))
 		return {
 			ok: false,
 			issues: [issue('$', 'missing-root-history', 'A root history object is required.')],
@@ -508,6 +642,7 @@ export function admitClosedRootHistory(
 		raw.descendants,
 		'$.descendants',
 		issues,
+		isPlain,
 	);
 	if (nodes.some((n) => n.status === 'cancelled'))
 		issues.push(
@@ -546,6 +681,7 @@ export function admitClosedRootHistory(
 		Boolean(options.allowBoundedTruncation),
 		options.unitConversion,
 		issues,
+		isPlain,
 	);
 	reconcileNodeSinks(nodes, bound.sinksByHistory, issues);
 	if (issues.length || !resolvedDraw) return { ok: false, issues };
@@ -554,26 +690,16 @@ export function admitClosedRootHistory(
 	const isAllMiss =
 		rawSinks.length > 0 &&
 		rawSinks.every((sink) => sink.payload.kind === 'no-deposit' && sink.payload.outcome === 'miss');
-	// Byte-identical to encodeCanonicalTuple over the same elements; the plan key
-	// (which embeds the scene recipe) is the same for every root and encoded once.
-	const canonicalDigest = joinCanonicalTuple([
-		encodeCanonicalElement('g4-closed-root-digest/v1'),
-		encodeCanonicalElement(resolvedDraw.launchKey),
-		encodeCanonicalStringElement(plan.planKey),
-		encodeCanonicalElement(raw.proposalId),
-		encodeCanonicalElement(
-			bound.deposits.map((d) => [
-				d.eventId,
-				d.historyId,
-				d.leafId,
-				d.domainKey,
-				d.incomingDirection,
-				d.payload,
-			]),
-		),
-		encodeCanonicalElement(rawSinks.map((s) => [s.eventId, s.historyId, s.payload])),
-	]);
-	const record = freezeContract<ClosedRootRecord>({
+	const canonicalDigest = closedRootDigest(
+		plan.planKey,
+		raw.proposalId as string,
+		resolvedDraw.launchKey,
+		bound.deposits,
+		rawSinks,
+	);
+	// A frozen history already owns every part of its record.
+	const own = owned ? sealContract : freezeContract;
+	const record = own<ClosedRootRecord>({
 		contract: 'g4-closed-root/v1',
 		launchKey: resolvedDraw.launchKey,
 		planKey: plan.planKey,
@@ -588,7 +714,7 @@ export function admitClosedRootHistory(
 		descendantCount: nodes.length,
 		canonicalDigest,
 	});
-	REGISTERED_CLOSED_ROOTS.set(record, record);
+	closedRootTable(record)!.add(record);
 	return { ok: true, value: record };
 }
 

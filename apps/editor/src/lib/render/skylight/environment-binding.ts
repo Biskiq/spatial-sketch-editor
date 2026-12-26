@@ -50,6 +50,10 @@ class SpatialEnvironmentNode extends LightingNode {
 		private readonly correction: Node | null,
 		private readonly geographic: ScalarUniform,
 		private readonly capture = false,
+		/** WS2 navigation term: raw local incident Q irradiance (direct response once). */
+		private readonly caustic: Node | null = null,
+		/** WS2 navigation term: already-reflected patch return radiance. */
+		private readonly causticReturn: Node | null = null,
 	) {
 		super();
 	}
@@ -58,7 +62,7 @@ class SpatialEnvironmentNode extends LightingNode {
 		const context = builder.context as {
 			iblIrradiance: Node;
 			irradiance: Node;
-			reflectedLight: { directDiffuse: Node };
+			reflectedLight: { directDiffuse: Node; indirectDiffuse: Node };
 		};
 		if (this.capture) {
 			// The capture lighting model reads only `irradiance`: LF5 direct sky, with
@@ -75,14 +79,22 @@ class SpatialEnvironmentNode extends LightingNode {
 		} else {
 			context.irradiance.addAssign(this.irradiance);
 		}
-		if (this.correction !== null) {
+		if (this.correction !== null || this.caustic !== null) {
 			// Direct-response channel: `ρ_d/π`, the same Lambert diffuse response as
 			// the raster Area's LTC open term (`directRectArea` applies no Fresnel to
 			// its diffuse). The environment bank would instead apply three's indirect
 			// `(1 − ss − ms)` and add the correction to specular multiscattering, so
-			// preview + correction would not be one direct term.
+			// preview + correction would not be one direct term. The WS2 raw local
+			// caustic irradiance takes the same direct response exactly once.
 			const brdf = (this.physical ? diffuseContribution : diffuseColor.rgb).mul(1 / Math.PI);
-			context.reflectedLight.directDiffuse.addAssign(this.correction.mul(brdf));
+			if (this.correction !== null)
+				context.reflectedLight.directDiffuse.addAssign(this.correction.mul(brdf));
+			if (this.caustic !== null)
+				context.reflectedLight.directDiffuse.addAssign(this.caustic.mul(brdf));
+		}
+		if (this.causticReturn !== null) {
+			// Already-reflected return radiance: no second material multiply.
+			context.reflectedLight.indirectDiffuse.addAssign(this.causticReturn);
 		}
 		return null;
 	}
@@ -105,6 +117,8 @@ export function createMaterialBinding(input: {
 	readonly display: () => Node;
 	readonly direct: () => Node;
 	readonly correction: () => Node;
+	readonly caustic?: () => Node;
+	readonly causticReturn?: () => Node;
 	readonly ground: () => Node;
 }) {
 	const contentKeys = new WeakMap<Material, string>();
@@ -122,6 +136,9 @@ export function createMaterialBinding(input: {
 				input.display(),
 				input.correction(),
 				input.geographic,
+				false,
+				input.caustic?.() ?? null,
+				input.causticReturn?.() ?? null,
 			) as never;
 		material.addEventListener('dispose', () => {
 			variants.get(material)?.dispose();

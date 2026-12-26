@@ -25,6 +25,7 @@
 
 import { bodyAt, cloudyWorld } from './weather/field';
 import {
+	geographicSkyFrom,
 	isGeographicSky,
 	type SceneArtisticSky,
 	type SceneExposureHold,
@@ -59,6 +60,14 @@ import { SPECTRAL_DATA_VERSION } from '$lib/render/atmosphere/spectral/data';
 import { topocentricEphemeris } from '$lib/render/environment/ephemeris';
 
 export type GeographicSkyQuality = WorldAtmosphereQuality;
+
+/** The site a World gets when its Sky first becomes geographic (Toronto). */
+export const DEFAULT_SKY_SITE = {
+	latitude: 43.6532,
+	longitude: -79.3832,
+	elevation: 76,
+	northBearing: 0,
+} as const;
 
 /** Half-float maximum finite value (IEEE 754 binary16). */
 const HALF_FLOAT_SAFE_MAX = 60_000;
@@ -99,6 +108,13 @@ export function earthRecipeOf(sky: SceneGeographicSky): EarthRecipe {
 		scatteringScale: sky.artistic?.scatteringScale ?? 1,
 		absorptionScale: sky.artistic?.absorptionScale ?? 1,
 	};
+}
+
+/** The recipe of a Sky that nobody has edited yet; the app ships the table for this one. */
+export function defaultSkyRecipe(): EarthRecipe {
+	return earthRecipeOf(
+		geographicSkyFrom({ site: DEFAULT_SKY_SITE, instant: { utcSeconds: 0, offsetMinutes: 0 } }),
+	);
 }
 
 export type GeographicBodyReading = {

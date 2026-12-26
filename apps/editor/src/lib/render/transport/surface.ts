@@ -23,6 +23,8 @@ import {
 	ggxD,
 	ggxG2,
 	ggxLobeAlbedo,
+	prepareGgxLobeAlbedoSteps,
+	prepareSheenAlbedoSteps,
 	ggxVndfReflectionPdf,
 	sampleCosine,
 	sampleCraftBsdf,
@@ -41,6 +43,16 @@ const luminance = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.
 /** Metals at or below this roughness are G3's sharp-view class (the raster keeps the rest). */
 export const SPECULAR_OWNED_METALNESS = 0.5;
 export const SPECULAR_OWNED_ROUGHNESS = 0.5;
+
+export type SurfaceSample = {
+	readonly wi: Dir;
+	readonly f: Rgb;
+	/** Density of this direction and this lobe together. */
+	readonly pdf: number;
+	/** Density of the direction alone. */
+	readonly proposal: number;
+	readonly lobe: 'diffuse' | 'specular';
+};
 
 export type SurfaceLobes = {
 	shading: SurfaceShading;
@@ -103,13 +115,50 @@ export function diffuseClosureScale(
 	return { scale: Math.max(0, factor), approximate };
 }
 
-function effectiveEta(shading: SurfaceShading): number | null {
+/**
+ * Build, in small steps, every directional-albedo table this surface's lobes read. They are
+ * otherwise built on the first hit, which holds one traced path for tens of milliseconds.
+ */
+export function* prepareSurfaceAlbedoSteps(shading: SurfaceShading): Generator<void, void, void> {
+	const { roughness, metalness } = shading;
+	const anisotropy = shading.anisotropy ?? 0;
+	const eta = metalness < 1 ? effectiveEta(shading) : null;
+	if (eta !== null) {
+		yield* prepareGgxLobeAlbedoSteps(roughness, 0, eta);
+		yield* prepareGgxLobeAlbedoSteps(roughness, anisotropy, eta);
+	}
+	const layered = buildCraftBsdf(shading, true) !== null;
+	if (metalness > 0) {
+		yield* prepareGgxLobeAlbedoSteps(roughness, layered ? anisotropy : 0, null);
+		if (!layered) yield* prepareGgxLobeAlbedoSteps(roughness, 0, 'schlick-rise');
+	}
+	if (!layered) return;
+	if ((shading.clearcoat ?? 0) > 0)
+		yield* prepareGgxLobeAlbedoSteps(shading.clearcoatRoughness ?? 0, 0, CRAFT_COAT_IOR);
+	if (shading.sheen?.some((v) => v > 0))
+		yield* prepareSheenAlbedoSteps(shading.sheenRoughness ?? 1);
+}
+
+/**
+ * The diffuse albedo under a plain coupled interface whose mean transmission is `denom`. A
+ * dielectric's is capped at white. A partial metal's is not: `rho` and `f0` beyond unit albedo
+ * there are an impossible material, which the passivity guard must still see and refuse.
+ */
+export function coupledDiffuseAlbedo(rho: number, metalness: number, denom: number): number {
+	return metalness > 0 ? rho / denom : Math.min(1, rho / denom);
+}
+
+export function effectiveEta(shading: SurfaceShading): number | null {
 	if (shading.ior !== undefined && shading.ior > 1) return shading.ior;
 	const f0 = Math.max(shading.f0[0], shading.f0[1], shading.f0[2]);
 	if (!(f0 > 0)) return null;
 	const s = Math.sqrt(Math.min(0.999, f0));
 	return (1 + s) / (1 - s);
 }
+
+/** Whether a surface has layers beyond a plain matte and mirror lobe. */
+export const isLayered = (shading: SurfaceShading): boolean =>
+	buildCraftBsdf(shading, true) !== null;
 
 function buildCraftBsdf(shading: SurfaceShading, diffuseClosed: boolean): CraftBsdf | null {
 	const hasCoat = (shading.clearcoat ?? 0) > 0;
@@ -158,7 +207,11 @@ export function lobes(shading: SurfaceShading, wo: Dir, diffuseClosed = false): 
 	const total = spec + diff;
 	// A lobe with no albedo gets no samples; two live lobes keep a 5 % floor each.
 	const specular = diff <= 0 ? 1 : spec <= 0 ? 0 : Math.min(0.95, Math.max(0.05, spec / total));
-	const couplingEta = shading.metalness === 0 && spec > 0 ? effectiveEta(shading) : null;
+	// Couple the diffuse lobe to the interface Fresnel for every partially
+	// dielectric surface (metalness < 1), not only exactly zero metalness.
+	// Otherwise a small metallic tint plus Schlick grazing reflection can make
+	// diffuse + specular exceed unit albedo and trip the passivity guard.
+	const couplingEta = shading.metalness < 1 && spec > 0 ? effectiveEta(shading) : null;
 	return { shading, specular, diffuseClosed, couplingEta, craft: null };
 }
 
@@ -191,10 +244,8 @@ export function evaluateSurfaceSplit(
 			const eo = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, wo);
 			const denom = Math.max(1e-6, 1 - eo.average);
 			const coupling = ((1 - ei.e) * (1 - eo.e)) / (Math.PI * denom);
-			for (let c = 0; c < 3; c++) {
-				const albedo = Math.min(1, shading.rho[c]! / denom);
-				diffuse[c] = albedo * coupling;
-			}
+			for (let c = 0; c < 3; c++)
+				diffuse[c] = coupledDiffuseAlbedo(shading.rho[c]!, shading.metalness, denom) * coupling;
 		} else {
 			diffuse[0] = shading.rho[0] / Math.PI;
 			diffuse[1] = shading.rho[1] / Math.PI;
@@ -242,7 +293,7 @@ export function sampleSurface(
 	u1: number,
 	u2: number,
 	u3 = 0.5,
-): { wi: Dir; f: Rgb; pdf: number; lobe: 'diffuse' | 'specular' } | null {
+): SurfaceSample | null {
 	if (wo[2] <= 0) return null;
 	let wi: Dir;
 	if (lobe.craft) {
@@ -258,6 +309,26 @@ export function sampleSurface(
 		} else wi = sampleCosine(u1, u2);
 		if (wi[2] <= 0) return null;
 	}
+	return scatterSurface(lobe, wo, wi, u3);
+}
+
+/** A reflection at least this dull takes light from everywhere, as a matte surface does. */
+const DULL_ROUGHNESS = 0.5;
+
+/** The part of the bounces that go in all directions, or a guess where the layers do not tell. */
+export function broadShare(lobe: SurfaceLobes): number {
+	if (lobe.shading.roughness >= DULL_ROUGHNESS) return 1;
+	if (lobe.diffuseClosed || !lobe.shading.rho.some((v) => v > 0)) return 0;
+	return lobe.craft ? 0.5 : 1 - lobe.specular;
+}
+
+/** The lobe that scatters toward a direction which is already chosen; `pdf` is that of the lobes. */
+export function scatterSurface(
+	lobe: SurfaceLobes,
+	wo: Dir,
+	wi: Dir,
+	u3: number,
+): SurfaceSample | null {
 	const { diffuse, specular, pdf } = evaluateSurfaceSplit(lobe, wo, wi);
 	if (!(pdf > 0)) return null;
 	const lumD = luminance(diffuse);
@@ -267,9 +338,9 @@ export function sampleSurface(
 	const pS = lumS / lumTot;
 	const pD = 1 - pS;
 	if (pD <= 0 || (pS > 0 && u3 < pS)) {
-		return { wi, f: specular, pdf: pS * pdf, lobe: 'specular' };
+		return { wi, f: specular, pdf: pS * pdf, proposal: pdf, lobe: 'specular' };
 	}
-	return { wi, f: diffuse, pdf: pD * pdf, lobe: 'diffuse' };
+	return { wi, f: diffuse, pdf: pD * pdf, proposal: pdf, lobe: 'diffuse' };
 }
 
 /** G3's sharp-view class: owned at rest, and never a diffuse closure point. */

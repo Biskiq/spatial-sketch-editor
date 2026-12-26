@@ -13,7 +13,20 @@ import {
 	type DiffuseResult,
 } from './engine';
 import { sameEpoch } from '../optics/types';
+import {
+	evaluateCausticNavigation,
+	type CausticNavigationOutcome,
+	type CausticNavigationRequest,
+} from '../g4/navigation-display';
+import type { CausticOutcome } from '../g4/caustic-producer';
 import type { DisplayRequest } from './display';
+import type { PointHelp } from './point-blocks';
+
+/** A resolved resident caustic generation for the WS2 navigation term. */
+export type CausticNavigationGeneration = {
+	readonly payload: Extract<CausticOutcome, { status: 'published' }>['candidate'];
+	readonly isLive: () => boolean;
+};
 import type { DiffuseOptions, DiffuseSources, Receiver, ReflectanceTable } from './types';
 
 export type DiffuseJob = {
@@ -47,7 +60,9 @@ export type DiffuseOutcome =
 	| { status: 'published'; epoch: Epoch; result: DiffusePublication }
 	| { status: 'cancelled' | 'superseded'; epoch: Epoch; reason: string };
 
-const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+import { hurry, URGENCY, yieldBehind, yieldCooperative } from '../optics/yield';
+
+const yieldTask = yieldCooperative;
 
 /**
  * Buffers of a publication, for zero-copy posting. The engine returns fresh arrays
@@ -145,24 +160,209 @@ export function ordinaryBaselineResult(result: DiffusePublication): DiffuseResul
 	};
 }
 
-export function createDiffuseHost(scene: OpticalScene) {
+export function createDiffuseHost(
+	scene: OpticalScene,
+	/** Get helpers ready for the rays of an update. */
+	help?: () => PointHelp,
+) {
 	let engine: DiffuseEngine | null = null;
 	let optionsKey = '';
 	let pending: OccurrenceBoundsChange[] = [];
-	let running: {
+	type Run = {
 		id: number;
 		stopped: boolean;
 		restorable: boolean;
+		/** The accepted world and its lights. */
+		of: { readonly epoch: Epoch; readonly sources: string };
+		/** Whether it adds caustic light, or only shows the light there is. */
+		kind: 'coupled' | 'display' | 'other';
+		/** A caustic solve of the same light went ahead of this display, which starts again after it. */
+		aside: boolean;
 		settled: Promise<void>;
-	} | null = null;
+	};
+	let running: Run | null = null;
+	/** Whoever is not wanted any more, also while it makes way for another. */
+	const cancelled = new Set<number>();
+	const open = new Set<number>();
 	/** What the engine's retained solution was published for. */
 	let solved: {
 		epoch: Epoch;
 		sources: string;
+		/** As the caller gave it; `surfaces` is the part that the scene reads. */
 		reflectance: string;
+		surfaces: string;
 		quality: DiffuseResult['quality'];
 		labels: readonly string[];
 	} | null = null;
+
+	const yieldDisplay = () => yieldBehind(URGENCY.display);
+
+	/** One try at a job, and whether it only made way. */
+	async function attempt(
+		id: number,
+		epoch: Epoch,
+		job: DiffuseJob,
+	): Promise<{ outcome: DiffuseOutcome; aside: boolean }> {
+		if (!scene.current(epoch))
+			return {
+				outcome: { status: 'superseded', epoch, reason: 'obsolete-acceptance' },
+				aside: false,
+			};
+		const previousRun = running;
+		// A display can wait for the end of a caustic solve, which would be lost if it were stopped.
+		const kind = job.caustic ? 'coupled' : job.display ? 'display' : 'other';
+		const sameLight =
+			previousRun !== null &&
+			sameEpoch(previousRun.of.epoch, epoch) &&
+			previousRun.of.sources === job.sources.key;
+		const waits = sameLight && kind !== 'coupled' && previousRun.kind === 'coupled';
+		if (previousRun && !waits) {
+			previousRun.stopped = true;
+			previousRun.aside = sameLight && kind === 'coupled' && previousRun.kind === 'display';
+		}
+		let settle!: () => void;
+		const token: Run = {
+			id,
+			stopped: false,
+			restorable: false,
+			of: { epoch, sources: job.sources.key },
+			kind,
+			aside: false,
+			settled: new Promise<void>((resolve) => (settle = resolve)),
+		};
+		running = token;
+		const outcome = await solve(token, previousRun, epoch, job).finally(() => {
+			if (running === token) running = null;
+			settle();
+		});
+		return { outcome, aside: token.aside };
+	}
+
+	async function solve(
+		token: Run,
+		previousRun: Run | null,
+		epoch: Epoch,
+		job: DiffuseJob,
+	): Promise<DiffuseOutcome> {
+		let helping: PointHelp | null = null;
+		let unhurry: (() => void) | null = null;
+		try {
+			if (previousRun) await previousRun.settled;
+			if (token.stopped || !scene.current(epoch))
+				return {
+					status: scene.current(epoch) ? 'cancelled' : 'superseded',
+					epoch,
+					reason: scene.current(epoch) ? 'cancelled' : 'obsolete-acceptance',
+				};
+			// Stage 6a · a coupled caustic solve on the very retained solve it reads
+			// leaves the engine's `#state` and `#ordinary` untouched until commit;
+			// keep `solved` intact so `closure()` continues returning `B_ordinary / π`
+			// without aborting in-flight G3 tiles. The same holds for one more display of it.
+			const previous = solved;
+			// A view may list materials that no surface of the accepted scene shows.
+			const shown = new Set<string | undefined>();
+			for (const occurrence of scene.occurrences.values())
+				for (const material of occurrence.materials) shown.add(material?.drawableId);
+			const surfaces = JSON.stringify(job.reflectance.filter(([drawable]) => shown.has(drawable)));
+			const key = JSON.stringify(job.options);
+			const same =
+				previous !== null &&
+				pending.length === 0 &&
+				sameEpoch(previous.epoch, epoch) &&
+				previous.sources === job.sources.key &&
+				previous.surfaces === surfaces &&
+				key === optionsKey;
+			token.restorable = same;
+			if (!same) solved = null;
+			if (!engine || key !== optionsKey) {
+				engine = new DiffuseEngine(job.options);
+				optionsKey = key;
+			}
+			const activeEngine = engine;
+			const consumed = pending.length;
+			const byDrawable = new Map(job.reflectance);
+			const reflectance = new Map<
+				string,
+				ReflectanceTable extends ReadonlyMap<string, infer E> ? E : never
+			>();
+			for (const occurrence of scene.occurrences.values())
+				for (const material of occurrence.materials) {
+					const entry = material?.drawableId ? byDrawable.get(material.drawableId) : undefined;
+					if (material && entry) reflectance.set(material.id, entry);
+				}
+			// A solve with caustic light has its helpers already.
+			helping = job.display || !(same || job.caustic) ? (help?.() ?? null) : null;
+			if (job.display) unhurry = hurry(URGENCY.display);
+			const result = await activeEngine.update(scene, {
+				...(helping ? { help: helping } : {}),
+				// Patch arrays are only at hand in a solve.
+				...(same && (job.caustic || !job.patches) ? { same } : {}),
+				reflectance,
+				sources: job.sources,
+				receivers: job.receivers,
+				changes: pending.slice(0, consumed),
+				gatherRays: job.gatherRays,
+				display: job.display,
+				...(job.caustic ? { caustic: job.caustic, retainOrdinaryClosure: true } : {}),
+				shouldStop: () => token.stopped || !scene.current(epoch),
+				pause: job.display ? yieldDisplay : yieldTask,
+			});
+			if (result === 'cancelled') {
+				if (
+					running === token &&
+					same &&
+					scene.current(epoch) &&
+					engine === activeEngine &&
+					activeEngine.closure()
+				)
+					solved = previous;
+				return {
+					status: scene.current(epoch) ? 'cancelled' : 'superseded',
+					epoch,
+					reason: 'cancelled',
+				};
+			}
+			if (result.display) {
+				const wet = new Set([...reflectance].filter(([, entry]) => entry.wet).map(([id]) => id));
+				if (wet.size || job.sources.fog?.length) {
+					const bank = await bakeWeather(
+						scene,
+						job.sources,
+						wet,
+						job.display?.level === 'fine',
+						async () => {
+							await yieldTask();
+							return token.stopped || !scene.current(epoch);
+						},
+					);
+					if (!bank) return { status: 'superseded', epoch, reason: 'obsolete-weather' };
+					result.display.weather = bank;
+					// As the engine's own uncertain rays: counted as occluded, never qualified.
+					if (bank.uncertain) {
+						result.labels = [...new Set([...result.labels, 'uncertain-rays'])].sort();
+						if (result.quality === 'qualified') result.quality = 'provisional';
+					}
+				}
+			}
+			pending = pending.slice(consumed);
+			solved = {
+				epoch,
+				sources: job.sources.key,
+				reflectance: JSON.stringify(job.reflectance),
+				surfaces,
+				quality: result.quality,
+				labels: result.labels,
+			};
+			return {
+				status: 'published',
+				epoch,
+				result: { ...result, patches: job.patches ? result.patches : null },
+			};
+		} finally {
+			unhurry?.();
+			helping?.end();
+		}
+	}
 
 	return {
 		/**
@@ -203,8 +403,53 @@ export function createDiffuseHost(scene: OpticalScene) {
 			if (!sameEpoch(solved.epoch, epoch) || solved.sources !== sources) return null;
 			return engine.patchSet();
 		},
-		/** Whether a D1 job is running (the caustic producer waits for it). */
+		/**
+		 * WS2 · evaluate the raster navigation term for one installed display
+		 * layout from the retained display state and one resident generation. It
+		 * never traces or solves; a released generation fails closed.
+		 */
+		async causticNavigation(
+			epoch: Epoch,
+			request: CausticNavigationRequest,
+			generation: CausticNavigationGeneration,
+			shouldStop: () => boolean,
+		): Promise<CausticNavigationOutcome> {
+			if (!scene.current(epoch))
+				return { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
+			if (!engine || !solved || !sameEpoch(solved.epoch, epoch) || (running && !running.restorable))
+				return {
+					status: 'superseded',
+					epoch,
+					reason: 'caustic-navigation-display-pending',
+				};
+			const kept = engine.displayRetained(request.level);
+			return evaluateCausticNavigation({
+				request,
+				payload: generation.payload,
+				display: kept ? { state: kept.state, set: kept.set } : null,
+				epoch,
+				isLive: () =>
+					generation.isLive() ? { live: true } : { live: false, reason: 'generation-released' },
+				shouldStop,
+				pause: yieldTask,
+			});
+		},
+		/** Whether a D1 job is running (the caustic producer awaits `waitUntilIdle`). */
 		busy: () => running !== null,
+		/**
+		 * Await completion of the currently running D1 job without polling (WS5/C4).
+		 * Resolves early as `false` if `shouldStop()` becomes true before settle.
+		 */
+		async waitUntilIdle(shouldStop?: () => boolean): Promise<boolean> {
+			while (running !== null) {
+				if (shouldStop?.()) return false;
+				const current = running;
+				if (!current) break;
+				await current.settled;
+				if (shouldStop?.()) return false;
+			}
+			return true;
+		},
 		/** Called before an install touches the scene. */
 		interrupt() {
 			if (running) running.stopped = true;
@@ -222,126 +467,21 @@ export function createDiffuseHost(scene: OpticalScene) {
 		/** Buffers the engine keeps for the next warm update (never transferred). */
 		retained: (): ReadonlySet<ArrayBufferLike> => engine?.retainedBuffers() ?? new Set(),
 		cancel(id: number) {
+			if (open.has(id)) cancelled.add(id);
 			if (running?.id === id) running.stopped = true;
 		},
 		async run(id: number, epoch: Epoch, job: DiffuseJob): Promise<DiffuseOutcome> {
-			if (!scene.current(epoch))
-				return { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
-			const previousRun = running;
-			if (previousRun) previousRun.stopped = true;
-			let settle!: () => void;
-			const token = {
-				id,
-				stopped: false,
-				restorable: false,
-				settled: new Promise<void>((resolve) => (settle = resolve)),
-			};
-			running = token;
+			// A newer display is wanted instead of one that has made way.
+			if (!job.caustic) for (const older of open) cancelled.add(older);
+			open.add(id);
 			try {
-				if (previousRun) await previousRun.settled;
-				if (token.stopped || !scene.current(epoch))
-					return {
-						status: scene.current(epoch) ? 'cancelled' : 'superseded',
-						epoch,
-						reason: scene.current(epoch) ? 'cancelled' : 'obsolete-acceptance',
-					};
-				// Stage 6a · a coupled caustic solve on the very retained solve it reads
-				// leaves the engine's `#state` and `#ordinary` untouched until commit;
-				// keep `solved` intact so `closure()` continues returning `B_ordinary / π`
-				// without aborting in-flight G3 tiles.
-				const previous = solved;
-				const reflectanceKey = JSON.stringify(job.reflectance);
-				const key = JSON.stringify(job.options);
-				const restorable =
-					job.caustic !== undefined &&
-					previous !== null &&
-					pending.length === 0 &&
-					sameEpoch(previous.epoch, epoch) &&
-					previous.sources === job.sources.key &&
-					previous.reflectance === reflectanceKey &&
-					key === optionsKey;
-				token.restorable = restorable;
-				if (!restorable) solved = null;
-				if (!engine || key !== optionsKey) {
-					engine = new DiffuseEngine(job.options);
-					optionsKey = key;
+				for (;;) {
+					const { outcome, aside } = await attempt(id, epoch, job);
+					if (outcome.status !== 'cancelled' || !aside || cancelled.has(id)) return outcome;
 				}
-				const activeEngine = engine;
-				const consumed = pending.length;
-				const byDrawable = new Map(job.reflectance);
-				const reflectance = new Map<
-					string,
-					ReflectanceTable extends ReadonlyMap<string, infer E> ? E : never
-				>();
-				for (const occurrence of scene.occurrences.values())
-					for (const material of occurrence.materials) {
-						const entry = material?.drawableId ? byDrawable.get(material.drawableId) : undefined;
-						if (material && entry) reflectance.set(material.id, entry);
-					}
-				const result = await activeEngine.update(scene, {
-					reflectance,
-					sources: job.sources,
-					receivers: job.receivers,
-					changes: pending.slice(0, consumed),
-					gatherRays: job.gatherRays,
-					display: job.display,
-					...(job.caustic ? { caustic: job.caustic, retainOrdinaryClosure: true } : {}),
-					shouldStop: () => token.stopped || !scene.current(epoch),
-					pause: yieldTask,
-				});
-				if (result === 'cancelled') {
-					if (
-						running === token &&
-						restorable &&
-						scene.current(epoch) &&
-						engine === activeEngine &&
-						activeEngine.closure()
-					)
-						solved = previous;
-					return {
-						status: scene.current(epoch) ? 'cancelled' : 'superseded',
-						epoch,
-						reason: 'cancelled',
-					};
-				}
-				if (result.display) {
-					const wet = new Set([...reflectance].filter(([, entry]) => entry.wet).map(([id]) => id));
-					if (wet.size || job.sources.fog?.length) {
-						const bank = await bakeWeather(
-							scene,
-							job.sources,
-							wet,
-							job.display?.level === 'fine',
-							async () => {
-								await yieldTask();
-								return token.stopped || !scene.current(epoch);
-							},
-						);
-						if (!bank) return { status: 'superseded', epoch, reason: 'obsolete-weather' };
-						result.display.weather = bank;
-						// As the engine's own uncertain rays: counted as occluded, never qualified.
-						if (bank.uncertain) {
-							result.labels = [...new Set([...result.labels, 'uncertain-rays'])].sort();
-							if (result.quality === 'qualified') result.quality = 'provisional';
-						}
-					}
-				}
-				pending = pending.slice(consumed);
-				solved = {
-					epoch,
-					sources: job.sources.key,
-					reflectance: reflectanceKey,
-					quality: result.quality,
-					labels: result.labels,
-				};
-				return {
-					status: 'published',
-					epoch,
-					result: { ...result, patches: job.patches ? result.patches : null },
-				};
 			} finally {
-				if (running === token) running = null;
-				settle();
+				open.delete(id);
+				cancelled.delete(id);
 			}
 		},
 	};

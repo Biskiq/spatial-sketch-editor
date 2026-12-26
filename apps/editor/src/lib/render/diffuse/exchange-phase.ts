@@ -10,8 +10,10 @@ import {
 	type RowCast,
 } from './exchange';
 import { disagreement } from './operator';
+import type { PointHelp } from './point-blocks';
 import type { PortalGuide } from './portal';
 import { streamForKey } from './random';
+import { castRowsTogether } from './row-blocks';
 import { retainRow, samePatch, staleRecords, type Box } from './retention';
 import type { DiffuseOptions } from './types';
 import type { DiffuseWork } from './passes';
@@ -39,8 +41,19 @@ export async function exchangePhase(args: {
 	guide: PortalGuide | null;
 	checkpoint: () => Promise<void>;
 	shared?: SharedExchange | null;
+	help?: PointHelp | null;
 }): Promise<ExchangePhaseResult> {
 	const { scene, set, previous, reused, boxes, options: o, work, guide, checkpoint, shared } = args;
+	/** Has the rays that these rows lack cast by whoever helps; `extendRow` casts what is left. */
+	const store = async (counts: ReadonlyMap<number, number>) => {
+		if (!args.help) return;
+		const wanted = [...counts]
+			.filter(([index]) => !casterFor(index))
+			.map(([index, count]) => ({ index, row: rows[index]!, count }));
+		const { seed, offset } = o;
+		const cast = { scene, set, wanted, seed, offset, guide, checkpoint, help: args.help };
+		await castRowsTogether({ ...cast, work: work.exchange });
+	};
 	let exchangeChanged = !previous || previous.set.patches.length !== set.patches.length;
 	const rows: RayRow[] = [];
 	const casterFor = (index: number): RowCast | null => shared?.castFor(index) ?? null;
@@ -53,7 +66,6 @@ export async function exchangePhase(args: {
 			const row = emptyRow(patch.key);
 			row.proposal = proposal;
 			row.streamDomain = guide?.streamDomain ?? '';
-			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide, casterFor(i));
 			rows.push(row);
 			continue;
 		}
@@ -104,6 +116,7 @@ export async function exchangePhase(args: {
 
 	// Deterministic refinement replayed on retained prefixes.
 	const before = rows.map((row) => row.cast);
+	await store(new Map(rows.map((_, i) => [i, o.rays])));
 	for (const [i, row] of rows.entries()) {
 		await checkpoint();
 		extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide, casterFor(i));
@@ -111,15 +124,19 @@ export async function exchangePhase(args: {
 	for (let pass = 0; o.rays * 2 ** pass < o.maxRays; pass++) {
 		const z = disagreement(set, rows);
 		let refined = 0;
+		const finer = new Map<number, number>();
 		for (const [i, row] of rows.entries())
-			if (z[i]! > 2 && row.cast < o.maxRays) {
+			if (z[i]! > 2 && row.cast < o.maxRays) finer.set(i, Math.min(o.maxRays, row.cast * 2));
+		await store(finer);
+		for (const [i, row] of rows.entries())
+			if (finer.has(i)) {
 				await checkpoint();
 				extendRow(
 					scene,
 					set,
 					i,
 					row,
-					Math.min(o.maxRays, row.cast * 2),
+					finer.get(i)!,
 					o.seed,
 					o.offset,
 					work.exchange,

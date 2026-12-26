@@ -9,6 +9,7 @@
  * integrated flux (`Σ area · density`). Every boundary is checked so a field is
  * never double-divided by `roots`.
  */
+import { sourceValueReader } from './packed-field';
 import { basisLayoutKey, type BasisLayout } from './basis-layout';
 import { polygonContainsPointHalfOpen, type Point2 } from './chart-geometry';
 import { compareCodeUnits, freezeContract, type ValidationIssue } from './contract';
@@ -21,7 +22,9 @@ import {
 import { projectDepositToBasis } from './measure-stage';
 import {
 	buildDeferredReconstructionField,
+	buildDeferredReconstructionFieldCooperative,
 	readRawReceiverField,
+	readRawReceiverFieldCooperative,
 	type DeferredReconstructionResult,
 	type NeumannOptions,
 	type RawReceiverCellSource,
@@ -32,6 +35,7 @@ import {
 	type ReconstructionMethod,
 	type SinkhornOptions,
 } from './receiver-reconstruction';
+import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import {
 	isRegisteredReceiverMesh,
 	type ReceiverCell,
@@ -139,6 +143,9 @@ function zeroVector(dimension: number): number[] {
 	return new Array<number>(dimension).fill(0);
 }
 
+/** Cells checked between two pauses. */
+const SCALING_STEP_CELLS = 256;
+
 /**
  * Verify the factor-of-N raw-field invariant at every cell/source/channel:
  * `fluxBase = roots · coveredArea · densityBase`, and `absFluxBase ≥ |fluxBase|`.
@@ -147,6 +154,14 @@ export function verifyRawReceiverFieldScaling(
 	field: RawReceiverField,
 	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
 ): ScalingCheck {
+	return drainSteps(verifyRawReceiverFieldScalingSteps(field, options));
+}
+
+/** The same check, paused between groups of cells. */
+export function* verifyRawReceiverFieldScalingSteps(
+	field: RawReceiverField,
+	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
+): Generator<void, ScalingCheck, void> {
 	const relTol = options.relativeTolerance ?? 1e-9;
 	const absTol = options.absoluteTolerance ?? 1e-12;
 	const issues: string[] = [];
@@ -156,8 +171,12 @@ export function verifyRawReceiverFieldScaling(
 	const dimension = field.dimension;
 	if (!Number.isInteger(dimension) || dimension <= 0)
 		issues.push(`invalid-dimension:${String(dimension)}`);
-	for (const [cellId, cell] of Object.entries(field.cells)) {
+	const cellIds = Object.keys(field.cells);
+	yield;
+	for (const cellId of cellIds) {
+		const cell = field.cells[cellId]!;
 		checkedCells += 1;
+		if (checkedCells % SCALING_STEP_CELLS === 0) yield;
 		if (!(cell.coveredAreaM2 > 0) || !Number.isFinite(cell.coveredAreaM2))
 			issues.push(`invalid-covered-area:${cellId}`);
 		for (const [sourceId, entry] of Object.entries(cell.perSource)) {
@@ -213,6 +232,13 @@ export function verifyRawReceiverFieldScaling(
 	});
 }
 
+export type ScalingCheckOptions = {
+	readonly relativeTolerance?: number;
+	readonly absoluteTolerance?: number;
+	/** Light the receivers gathered on a cell of `field`; the raw field holds only photons. */
+	readonly gatheredDensity?: (sourceId: string, row: number, channel: number) => number;
+};
+
 /**
  * Verify the reconstructed-field scaling invariant:
  * `totalFluxBase = Σ area · raw densityBase` (per-root mean, not scaled by N),
@@ -222,8 +248,17 @@ export function verifyRawReceiverFieldScaling(
 export function verifyReconstructedFieldScaling(
 	rawField: RawReceiverField,
 	field: ReconstructedReceiverField,
-	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
+	options: ScalingCheckOptions = {},
 ): ScalingCheck {
+	return drainSteps(verifyReconstructedFieldScalingSteps(rawField, field, options));
+}
+
+/** The same check, paused between groups of cells. */
+export function* verifyReconstructedFieldScalingSteps(
+	rawField: RawReceiverField,
+	field: ReconstructedReceiverField,
+	options: ScalingCheckOptions = {},
+): Generator<void, ScalingCheck, void> {
 	const relTol = options.relativeTolerance ?? 1e-8;
 	const absTol = options.absoluteTolerance ?? 1e-10;
 	const issues: string[] = [];
@@ -244,27 +279,31 @@ export function verifyReconstructedFieldScaling(
 		const rawMean = zeroVector(dimension);
 		const rawCumulative = zeroVector(dimension);
 		const reconstructedMean = zeroVector(dimension);
-		for (const cellId of field.cellIds) {
-			const cell = field.cells[cellId];
+		const valueAt = sourceValueReader(field, sourceId);
+		for (let row = 0; row < field.cellIds.length; row++) {
+			const cellId = field.cellIds[row]!;
 			const rawCell = rawField.cells[cellId];
-			if (!cell || !rawCell) {
+			if (!rawCell) {
 				issues.push(`missing-cell:${cellId}`);
 				continue;
 			}
 			checkedCells += 1;
+			if (checkedCells % SCALING_STEP_CELLS === 0) yield;
 			const rawEntry = rawCell.perSource[sourceId];
-			const reconstructedEntry = cell.perSource[sourceId];
-			if (!rawEntry || !reconstructedEntry) {
+			if (!rawEntry || valueAt(row, 0) === undefined) {
 				issues.push(`missing-cell-source:${cellId}:${sourceId}`);
 				continue;
 			}
 			for (let channel = 0; channel < dimension; channel++) {
 				checkedChannels += 1;
-				rawMean[channel] = rawMean[channel]! + cell.coveredAreaM2 * rawEntry.densityBase[channel]!;
-				rawCumulative[channel] = rawCumulative[channel]! + rawEntry.fluxBase[channel]!;
+				const gathered =
+					rawCell.coveredAreaM2 * (options.gatheredDensity?.(sourceId, row, channel) ?? 0);
+				rawMean[channel] =
+					rawMean[channel]! + rawCell.coveredAreaM2 * rawEntry.densityBase[channel]! + gathered;
+				rawCumulative[channel] =
+					rawCumulative[channel]! + rawEntry.fluxBase[channel]! + rawSource.roots * gathered;
 				reconstructedMean[channel] =
-					reconstructedMean[channel]! +
-					cell.coveredAreaM2 * reconstructedEntry.valuesBase[channel]!;
+					reconstructedMean[channel]! + rawCell.coveredAreaM2 * valueAt(row, channel)!;
 			}
 		}
 		for (let channel = 0; channel < dimension; channel++) {
@@ -813,6 +852,45 @@ export function resolveRawReceiverFieldFromReader(input: {
 	return { ok: true, field: read.field, scaling };
 }
 
+/** WS5/C20 cooperative version of `resolveRawReceiverFieldFromReader`. */
+export async function resolveRawReceiverFieldFromReaderCooperative(
+	input: Parameters<typeof resolveRawReceiverFieldFromReader>[0],
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<
+	| { readonly ok: true; readonly field: RawReceiverField; readonly scaling: ScalingCheck }
+	| {
+			readonly ok: false;
+			readonly status: 'pending' | 'unavailable' | 'unsupported' | 'withheld' | 'cancelled';
+			readonly reason: string;
+			readonly message: string;
+	  }
+> {
+	const read = await readRawReceiverFieldCooperative(input, clock, shouldStop);
+	if (!read.ok) return read;
+	const checked = await runCooperativeSteps(
+		verifyRawReceiverFieldScalingSteps(read.field),
+		clock,
+		shouldStop,
+	);
+	if (!checked)
+		return {
+			ok: false,
+			status: 'cancelled',
+			reason: 'cancelled',
+			message: 'Cooperative raw receiver field read cancelled.',
+		};
+	const scaling = checked.value;
+	if (!scaling.ok)
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'raw-field-scaling-mismatch',
+			message: `Raw receiver field violates the factor-of-N invariant: ${scaling.issues[0] ?? 'unknown'}.`,
+		};
+	return { ok: true, field: read.field, scaling };
+}
+
 /** Build a deferred reconstructed field and verify both scaling invariants. */
 export function reconstructReceiverFieldFromRaw(input: {
 	readonly mesh: ReceiverMesh;
@@ -838,6 +916,49 @@ export function reconstructReceiverFieldFromRaw(input: {
 		};
 	const result = buildDeferredReconstructionField(input);
 	if (!result.ok) return result;
+	const scaling = verifyReconstructedFieldScaling(input.rawField, result.field);
+	if (!scaling.ok)
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'reconstructed-field-scaling-mismatch',
+			message: `Reconstructed field violates the per-root mean invariant: ${scaling.issues[0] ?? 'unknown'}.`,
+		};
+	return { ok: true, field: result.field, scaling };
+}
+
+/**
+ * WS5/C20 cooperative deferred reconstruction with both scaling invariants verified.
+ */
+export async function reconstructReceiverFieldFromRawCooperative(
+	input: Parameters<typeof reconstructReceiverFieldFromRaw>[0],
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<DeferredReconstructionResult & { readonly scaling?: ScalingCheck }> {
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'cancelled',
+			message: 'Cooperative reconstruction cancelled.',
+		};
+	const rawScaling = verifyRawReceiverFieldScaling(input.rawField);
+	if (!rawScaling.ok)
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'raw-field-scaling-mismatch',
+			message: `Raw receiver field violates the factor-of-N invariant: ${rawScaling.issues[0] ?? 'unknown'}.`,
+		};
+	const result = await buildDeferredReconstructionFieldCooperative(input, clock, shouldStop);
+	if (!result.ok) return result;
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'cancelled',
+			message: 'Cooperative reconstruction cancelled.',
+		};
 	const scaling = verifyReconstructedFieldScaling(input.rawField, result.field);
 	if (!scaling.ok)
 		return {

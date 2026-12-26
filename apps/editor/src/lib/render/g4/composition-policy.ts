@@ -231,6 +231,19 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 	if (d1Missing) labels.add('no-d1');
 	if (closureMiss) labels.add('closure-miss');
 	if (input.refusedPath) labels.add('refused-path');
+	// WS4a explicit studio/no-D1 route: the Q first-response field is composed
+	// under the no-d1/closure-miss labels while G3's explicit integrator owns
+	// subsequent diffuse bounces. Generic missing D1 without this proof still
+	// falls back to ordinary radiance.
+	const explicitStudioRoute =
+		d1Missing &&
+		input.eye !== null &&
+		input.eye.labels.includes('studio-no-d1') &&
+		input.eye.labels.includes('explicit-diffuse-route');
+	if (explicitStudioRoute) {
+		labels.add('studio-no-d1');
+		labels.add('explicit-diffuse-route');
+	}
 
 	const baseCoverage = {
 		noD1: d1Missing,
@@ -288,10 +301,18 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 	}
 	if (provisional) labels.add('provisional-q-diagnostic');
 
+	const terminalFallback = eye.fallback.terminal || eye.termination.terminalApproximation;
+	// WS8: spectral-first production keeps the accepted Stage 4c terminal
+	// approximation as an explicitly labelled, unqualified contribution instead
+	// of discarding it. The legacy Stage 3c path remains fail-closed.
+	const terminalAccepted = input.spectralFirst === true && terminalFallback;
+	if (terminalAccepted) {
+		labels.add('terminal-fallback');
+		labels.add('terminal-approximation-composed');
+	}
 	const fatalEyeFailure =
 		eye.omissions.length > 0 ||
-		eye.fallback.terminal ||
-		eye.termination.terminalApproximation ||
+		(terminalFallback && !terminalAccepted) ||
 		eye.stats.shadingLeak > 0 ||
 		eye.stats.stackMismatch > 0 ||
 		eye.stats.stackOverflow > 0 ||
@@ -305,7 +326,9 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 	const diagnosticOnly =
 		(dispersive || (provisional && input.diagnosticOptIn === true)) && !fatalEyeFailure;
 	const refused =
-		input.refusedPath === true || fatalEyeFailure || (!eye.qualified && !diagnosticOnly);
+		input.refusedPath === true ||
+		fatalEyeFailure ||
+		(!eye.qualified && !diagnosticOnly && !terminalAccepted);
 	if (refused) labels.add('refused-path');
 
 	if (refused) {
@@ -317,7 +340,7 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 		};
 		return ordinaryOnly(input.ordinary, labels, coverage, 'ordinary-only', false);
 	}
-	if (d1Missing || closureMiss) {
+	if ((d1Missing || closureMiss) && !explicitStudioRoute) {
 		const coverage = {
 			...baseCoverage,
 			provisionalQDiagnostic: provisional,
@@ -337,8 +360,15 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 	};
 	const additive = checkAdditiveChannels(channels);
 	if (!additive.ok) labels.add('composition-additive-mismatch');
-	const causticQualified = eye.qualified && additive.ok;
-	const qualified = ordinaryQualified && causticQualified && !provisional && !dispersive;
+	const causticQualified = eye.qualified && additive.ok && !terminalAccepted;
+	const explicitRouteWithoutClosure = explicitStudioRoute && (d1Missing || closureMiss);
+	const qualified =
+		ordinaryQualified &&
+		causticQualified &&
+		!provisional &&
+		!dispersive &&
+		!terminalAccepted &&
+		!explicitRouteWithoutClosure;
 	if (!qualified) labels.add('qualified-false');
 	if (dispersive) addOnce(labels, 'dispersive-rgb-boundary-unqualified');
 	const coverage: CausticCoverage = {
@@ -472,6 +502,7 @@ export function filterFractionalComposition(
 		combined: zero(),
 	};
 	let alpha = 0;
+	let sampleError = 0;
 	for (const sample of samples) {
 		const weight = sample.weight;
 		if (!Number.isFinite(weight) || weight < 0 || !Number.isFinite(sample.alpha)) {
@@ -504,6 +535,7 @@ export function filterFractionalComposition(
 		const k = weight * coverage;
 		if (k === 0) continue;
 		alpha += k;
+		sampleError = Math.max(sampleError, checkAdditiveChannels(sample.channels).maxError);
 		for (const term of ['ordinary', 'retainedQ', 'explicitU', 'combined'] as const) {
 			const source = sample.channels[term];
 			acc[term][0] += k * source[0];
@@ -516,7 +548,11 @@ export function filterFractionalComposition(
 		ordinary: acc.ordinary,
 		retainedQ: acc.retainedQ,
 		explicitU: acc.explicitU,
-		combined: acc.combined,
+		// Additive inputs filter to an exact sum; a mismatched input keeps its own total and fails.
+		combined:
+			sampleError <= ADDITIVE_TOLERANCE
+				? sum3(acc.ordinary, acc.retainedQ, acc.explicitU)
+				: acc.combined,
 	};
 	const additive = checkAdditiveChannels(channels);
 	if (!additive.ok) labels.add('composition-additive-mismatch');

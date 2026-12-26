@@ -56,10 +56,8 @@ export const MS_SOLVER_DEFAULTS: {
 /** Solver output for a set of bands; arrays are band-major ([band][…]). */
 export type MsBandSolution = {
 	readonly bands: readonly number[];
-	/** Rayleigh-scattered field: [band][radius][cosine][4] coefficients of Y00, Y20, Y21, Y22. */
-	readonly rayleigh: Float32Array;
-	/** Aerosol-scattered field sampled on the nodes: [band][node]. */
-	readonly aerosol: Float32Array;
+	/** Harmonic moments of the radiance of all orders: [band][radius][cosine][term]. */
+	readonly moments: Float32Array;
 	/** Diffuse ground irradiance per unit TOA irradiance: [band][cosine]. */
 	readonly groundIrradiance: Float64Array;
 	readonly diagnostics: readonly MsBandDiagnostics[];
@@ -79,8 +77,6 @@ export type MsBandDiagnostics = {
 	readonly tail: number;
 	/** Estimated remaining fraction after stopping. */
 	readonly remainder: number;
-	/** Most negative aerosol-field sample relative to the field's largest sample. */
-	readonly negativity: number;
 };
 
 /** Chord geometry of one (radius row, view node), shared by all cosines and azimuths. */

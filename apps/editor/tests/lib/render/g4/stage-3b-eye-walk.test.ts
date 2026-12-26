@@ -1,7 +1,7 @@
 /** G4 Stage 3b · state-gated eye walk, W3 word sweep and explicit route selection. */
+import { diffuseResponseFamily } from '$lib/render/g4/response-eval';
 import { describe, expect, it } from 'vitest';
 import {
-	classifyEyeDiffuseFamily,
 	evaluateEyeWalkWord,
 	resolveEyeDiffuseRoute,
 	resolveEyeEstimatorAvailability,
@@ -193,10 +193,14 @@ describe('G4 Stage 3b state-gated eye walk', () => {
 			...(qFailureReason ? { qFailureReason } : {}),
 			uAvailable: () => uAvailable,
 		});
-		expect(classifyEyeDiffuseFamily(LAMBERT_SHADING)).toBe('lambert-uncoupled');
-		expect(classifyEyeDiffuseFamily(COUPLED_SHADING)).toBe('coupled-dielectric-diffuse');
-		expect(classifyEyeDiffuseFamily(CHARLIE_SHADING)).toBe('charlie-sheen-layered');
-		expect(classifyEyeDiffuseFamily(BLACK_SHADING)).toBeNull();
+		expect(diffuseResponseFamily(LAMBERT_SHADING)).toBe('lambert-uncoupled');
+		expect(diffuseResponseFamily(COUPLED_SHADING)).toBe('coupled-dielectric-diffuse');
+		expect(diffuseResponseFamily(CHARLIE_SHADING)).toBe('charlie-sheen-layered');
+		expect(diffuseResponseFamily(BLACK_SHADING)).toBeNull();
+		// Production cloth: D1 takes its base as black, but its sheen still answers to light.
+		expect(diffuseResponseFamily({ ...CHARLIE_SHADING, rho: [0, 0, 0] })).toBe(
+			'charlie-sheen-layered',
+		);
 
 		expect(resolveEyeDiffuseRoute(routeInput('gated-hybrid', LAMBERT_SHADING, true, true))).toEqual({
 			kind: 'Q',
@@ -277,8 +281,13 @@ describe('G4 Stage 3b state-gated eye walk', () => {
 		expect(resolveEyeDiffuseRoute(routeInput('gated-hybrid', BLACK_SHADING, true, true))).toEqual({
 			kind: 'no-diffuse',
 		});
-		const metal = { ...LAMBERT_SHADING, metalness: 0.6 };
-		expect(resolveEyeDiffuseRoute(routeInput('gated-hybrid', metal, true, true))).toEqual({
+		const partialMetal = { ...LAMBERT_SHADING, metalness: 0.6 };
+		expect(resolveEyeDiffuseRoute(routeInput('gated-hybrid', partialMetal, true, true))).toEqual({
+			kind: 'Q',
+			family: 'lambert-uncoupled',
+		});
+		const invalid = { ...LAMBERT_SHADING, metalness: 1.6 };
+		expect(resolveEyeDiffuseRoute(routeInput('gated-hybrid', invalid, true, true))).toEqual({
 			kind: 'withheld',
 			family: null,
 			reason: 'unsupported-response-family',

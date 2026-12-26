@@ -16,6 +16,18 @@ import {
 } from './moments';
 import type { SamplingLaw, SamplingPlanSpec } from './sampling-plan';
 
+/** Every cell that is read asks for the same replicates. */
+const REPLICATE_KEYS = new WeakMap<SamplingPlanSpec, readonly string[]>();
+
+function replicateKeys(spec: SamplingPlanSpec): readonly string[] {
+	let keys = REPLICATE_KEYS.get(spec);
+	if (!keys) {
+		keys = spec.replicates.map((rep) => encodeCanonicalTuple([spec.sourceId, rep.replicateId]));
+		REPLICATE_KEYS.set(spec, keys);
+	}
+	return keys;
+}
+
 /**
  * Evaluate sampling-design completeness for positive-gain selected sources.
  * Every replicate declared in each source's SamplingPlanSpec must have at
@@ -37,9 +49,9 @@ export function findMissingDesignReplicates(
 		if (gains[sourceId]! === 0) continue;
 		const spec = planSpecsBySource.get(sourceId)!;
 		let sourceMissing = false;
-		for (const repSpec of spec.replicates) {
-			const key = encodeCanonicalTuple([sourceId, repSpec.replicateId]);
-			const committed = data.replicates.get(key);
+		const keys = replicateKeys(spec);
+		for (const [i, repSpec] of spec.replicates.entries()) {
+			const committed = data.replicates.get(keys[i]!);
 			if (!committed || committed.roots === 0) {
 				sourceMissing = true;
 				missingReplicates.push({ sourceId, replicateId: repSpec.replicateId });
@@ -50,26 +62,84 @@ export function findMissingDesignReplicates(
 	return { pendingSourceIds, missingReplicates };
 }
 
-function classifyReplicateLaw(
-	rep: ReplicateState,
-):
+type ReplicateLawClass =
 	| { readonly homogeneous: true; readonly law: SamplingLaw; readonly sig: string }
-	| { readonly homogeneous: false } {
-	if (rep.intervals.length === 0) return { homogeneous: false };
-	const firstLaw = rep.intervals[0]!.samplingLaw;
-	const firstSig = encodeCanonicalTuple([firstLaw]);
-	for (let i = 1; i < rep.intervals.length; i++) {
-		if (encodeCanonicalTuple([rep.intervals[i]!.samplingLaw]) !== firstSig)
-			return { homogeneous: false };
+	| { readonly homogeneous: false };
+
+type ReplicateCacheEntry<T> = {
+	readonly length: number;
+	readonly roots: number;
+	readonly last: unknown;
+	readonly value: T;
+};
+
+// WS5's small cooperative slices append many committed intervals to each
+// replicate. Law classification and RQMC prefix geometry depend only on the
+// committed interval list, not on the queried leaf, so cache them per
+// replicate state and refresh when the interval list or root count changes.
+// Without this, raw-field reconstruction re-encodes every interval per leaf
+// per source and turns the 4-root slice schedule into seconds of repeated work.
+const REPLICATE_LAW_CACHE = new WeakMap<ReplicateState, ReplicateCacheEntry<ReplicateLawClass>>();
+const REPLICATE_RQMC_CACHE = new WeakMap<ReplicateState, ReplicateCacheEntry<string>>();
+
+function replicateCacheHit<T>(
+	cache: WeakMap<ReplicateState, ReplicateCacheEntry<T>>,
+	rep: ReplicateState,
+): T | null {
+	const cached = cache.get(rep);
+	if (
+		cached !== undefined &&
+		cached.length === rep.intervals.length &&
+		cached.roots === rep.roots &&
+		cached.last === rep.intervals[rep.intervals.length - 1]
+	)
+		return cached.value;
+	return null;
+}
+
+function classifyReplicateLaw(rep: ReplicateState): ReplicateLawClass {
+	const cached = replicateCacheHit(REPLICATE_LAW_CACHE, rep);
+	if (cached !== null) return cached;
+	let result: ReplicateLawClass;
+	if (rep.intervals.length === 0) {
+		result = { homogeneous: false };
+	} else {
+		const firstLaw = rep.intervals[0]!.samplingLaw;
+		const firstSig = encodeCanonicalTuple([firstLaw]);
+		let homogeneous = true;
+		for (let i = 1; i < rep.intervals.length; i++) {
+			if (encodeCanonicalTuple([rep.intervals[i]!.samplingLaw]) !== firstSig) {
+				homogeneous = false;
+				break;
+			}
+		}
+		result = homogeneous
+			? { homogeneous: true, law: firstLaw, sig: firstSig }
+			: { homogeneous: false };
 	}
-	return { homogeneous: true, law: firstLaw, sig: firstSig };
+	REPLICATE_LAW_CACHE.set(rep, {
+		length: rep.intervals.length,
+		roots: rep.roots,
+		last: rep.intervals[rep.intervals.length - 1],
+		value: result,
+	});
+	return result;
 }
 
 function rqmcPrefixGeometrySig(rep: ReplicateState): string {
+	const cached = replicateCacheHit(REPLICATE_RQMC_CACHE, rep);
+	if (cached !== null) return cached;
 	const sorted = [...rep.intervals]
 		.map((iv) => [iv.firstOrdinal, iv.count])
 		.sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!);
-	return encodeCanonicalTuple(sorted);
+	const value = encodeCanonicalTuple(sorted);
+	REPLICATE_RQMC_CACHE.set(rep, {
+		length: rep.intervals.length,
+		roots: rep.roots,
+		last: rep.intervals[rep.intervals.length - 1],
+		value,
+	});
+	return value;
 }
 
 /**

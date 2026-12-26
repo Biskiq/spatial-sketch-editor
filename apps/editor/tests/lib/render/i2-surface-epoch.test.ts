@@ -76,8 +76,9 @@ describe('I2 surface epoch: residency in production', () => {
 		const pageSamples = second.pages.reduce((sum, { chart }) => sum + second.charts[chart]!.width * second.charts[chart]!.height, 0);
 		expect(pageSamples).toBeLessThanOrEqual(second.pages.length * TILE_SAMPLES);
 		expect(epoch.stats()).toMatchObject({ reused: first.samples, traced: pageSamples });
-		const fresh = acquireSurfaceVisibility(TraceWorker.requests[1]!.snapshot, {
-			layout: structuredClone(TraceWorker.requests[1]!.layout),
+		const last = TraceWorker.requests.at(-1)!;
+		const fresh = acquireSurfaceVisibility(last.snapshot, {
+			layout: structuredClone(last.layout),
 			hits: false,
 		});
 		expect(Array.from(second.escaped)).toEqual(Array.from(fresh.escaped));
@@ -93,7 +94,7 @@ describe('I2 surface epoch: residency in production', () => {
 		epoch.installed();
 		epoch.setView(viewOf([0, 3, -4], [0, 3, 6]));
 		await epoch.prepare(roots, signal());
-		const [none, north, south] = TraceWorker.requests;
+		const [none, north, south] = TraceWorker.requests.filter(({ part }) => part!.index === 0);
 		// Every trace sees the same triangles: the view never removes a blocker.
 		expect(north!.snapshot).toEqual(none!.snapshot);
 		expect(south!.snapshot).toEqual(none!.snapshot);
@@ -205,7 +206,7 @@ describe('I2 surface epoch: residency in production', () => {
 		const replacement = epoch.prepare(roots, controller.signal);
 		await Promise.resolve();
 		await Promise.resolve();
-		expect(TraceWorker.held).toHaveLength(1);
+		expect(TraceWorker.held.length).toBeGreaterThan(0);
 		expect(capacity.stats().used.cpu).toBeGreaterThan(before.cpu);
 		// Mid-trace, every read shows the installed field (the staged one has none yet).
 		expect(epoch.visibility()!.pages).toHaveLength(0);
@@ -213,7 +214,7 @@ describe('I2 surface epoch: residency in production', () => {
 		expect(epoch.stats().charts).toBeGreaterThan(0);
 		controller.abort();
 		await expect(replacement).rejects.toBeDefined();
-		expect(TraceWorker.held[0]!.terminated).toBe(true);
+		expect(TraceWorker.held.every((worker) => worker.terminated)).toBe(true);
 		expect(capacity.stats().used).toEqual(before);
 		expect(epoch.stats().residency.resident).toBe(0);
 		expect(epoch.visibility()!.pages).toHaveLength(0);

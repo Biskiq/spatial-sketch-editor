@@ -14,6 +14,7 @@ import {
 	CustomBlending,
 	DataTexture,
 	DataUtils,
+	ExternalTexture,
 	HalfFloatType,
 	LinearFilter,
 	Mesh,
@@ -22,17 +23,37 @@ import {
 	PlaneGeometry,
 	RGBAFormat,
 	type Camera,
+	type Texture,
 } from 'three';
-import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { MeshBasicNodeMaterial, type TextureNode } from 'three/webgpu';
 import { positionGeometry, texture as textureNode, uniform, uv, vec2, vec4 } from 'three/tsl';
 import { tagCaptureQuiet } from '../resources/capture-fallback';
 import type { TracePass } from './host';
 
 export const G3_RENDER_ORDER = 1_000_000;
 
-export function createTileOverlay(visibleTo: (camera: Camera) => boolean) {
+export type TileOverlayDraw = {
+	/** The overlay mesh's real visibility at the renderer draw call. */
+	readonly visible: boolean;
+	/** Epoch of the pass texture currently bound to the overlay material, or null. */
+	readonly boundEpoch: string | null;
+	readonly camera: Camera;
+};
+
+/** Bytes of one shown tile; the denoiser makes the next one beside it. */
+export function overlayBytes(size: { width: number; height: number }, clean: boolean): number {
+	return size.width * size.height * 8 * (clean ? 2 : 1);
+}
+
+export function createTileOverlay(
+	visibleTo: (camera: Camera) => boolean,
+	onBeforeDraw?: (draw: TileOverlayDraw) => boolean,
+) {
 	const gate = uniform(0);
 	let tex: DataTexture | null = null;
+	/** A cleaned tile that already lies on the GPU; its maker owns the memory. */
+	let external: ExternalTexture | null = null;
+	let boundEpoch: string | null = null;
 	let bytes = 0;
 	const material = new MeshBasicNodeMaterial({
 		transparent: true,
@@ -61,14 +82,63 @@ export function createTileOverlay(visibleTo: (camera: Camera) => boolean) {
 	mesh.userData.g3Overlay = true;
 	mesh.visible = false;
 	mesh.onBeforeRender = (_renderer, _scene, camera) => {
-		gate.value = mesh.visible && visibleTo(camera) ? 1 : 0;
+		const allowed = onBeforeDraw
+			? onBeforeDraw({ visible: mesh.visible, boundEpoch, camera })
+			: true;
+		gate.value = mesh.visible && allowed && visibleTo(camera) ? 1 : 0;
 	};
+
+	/** Bound once: later tiles only change the texture, which needs no new pipeline. */
+	let bound: TextureNode<'vec4'> | null = null;
+	function sample(source: Texture) {
+		if (bound) {
+			bound.value = source;
+			return;
+		}
+		// The tile's row 0 is the view's top. Flip in the lookup: `flipY` on a
+		// half-float data upload is honoured by one backend and not the other.
+		bound = textureNode(source, vec2(uv().x, uv().y.oneMinus()));
+		material.colorNode = bound.rgb.mul(gate);
+		material.opacityNode = bound.a.mul(gate);
+		material.needsUpdate = true;
+	}
+
+	function drop() {
+		tex?.dispose();
+		external?.dispose();
+		tex = null;
+		external = null;
+		boundEpoch = null;
+		bytes = 0;
+	}
 
 	return {
 		mesh,
 		bytes: () => bytes,
-		/** Upload one pass (premultiplied half float; alpha is the ownership mask). */
-		install(pass: TracePass) {
+		/**
+		 * Show one pass: upload it (premultiplied half float; alpha is the ownership mask), or bind
+		 * `clean`, the same tile as the display denoiser left it on the GPU.
+		 */
+		install(pass: TracePass, epoch: string | null = null, clean: object | null = null) {
+			if (clean) {
+				if (external?.sourceTexture !== clean) {
+					drop();
+					external = new ExternalTexture(clean as never);
+					external.format = RGBAFormat;
+					external.type = HalfFloatType;
+					external.magFilter = LinearFilter;
+					external.minFilter = LinearFilter;
+					external.generateMipmaps = false;
+					external.flipY = false;
+					external.needsUpdate = true;
+					sample(external);
+				}
+				boundEpoch = epoch;
+				bytes = overlayBytes(pass, true);
+				return;
+			}
+			if (external) drop();
+			boundEpoch = epoch;
 			const n = pass.width * pass.height * 4;
 			const half = new Uint16Array(n);
 			for (let i = 0; i < n; i += 4) {
@@ -83,36 +153,23 @@ export function createTileOverlay(visibleTo: (camera: Camera) => boolean) {
 				tex = new DataTexture(half, pass.width, pass.height, RGBAFormat, HalfFloatType);
 				tex.magFilter = LinearFilter;
 				tex.minFilter = LinearFilter;
-				// The tile's row 0 is the view's top. Flip in the lookup: `flipY` on a
-				// half-float data upload is honoured by one backend and not the other.
 				tex.flipY = false;
-				const s = textureNode(tex, vec2(uv().x, uv().y.oneMinus()));
-				material.colorNode = s.rgb.mul(gate);
-				material.opacityNode = s.a.mul(gate);
-				material.needsUpdate = true;
+				sample(tex);
 			} else tex.image.data = half;
 			tex.needsUpdate = true;
 			bytes = half.byteLength;
 		},
 		/** Drop the GPU texture on a renderer-generation change (rebuilt on next install). */
-		resetTexture() {
-			tex?.dispose();
-			tex = null;
-			bytes = 0;
-		},
+		resetTexture: drop,
 		/** Hide and drop uploaded texels: invalid/release leaves zero ghost and zero bytes. */
 		clear() {
 			mesh.visible = false;
-			tex?.dispose();
-			tex = null;
-			bytes = 0;
+			drop();
 		},
 		dispose() {
 			untagCapture();
 			mesh.visible = false;
-			tex?.dispose();
-			tex = null;
-			bytes = 0;
+			drop();
 			material.dispose();
 			geometry.dispose();
 		},

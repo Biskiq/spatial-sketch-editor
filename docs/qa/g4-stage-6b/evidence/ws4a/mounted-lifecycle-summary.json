@@ -1,0 +1,1558 @@
+{
+  "schema": "g4-ws4a-mounted-lifecycle-summary/v1",
+  "source": "mounted.json",
+  "git": {
+    "start": {
+      "capturedAt": "2026-12-19T21:31:43.597Z",
+      "gitCommit": "0bd11bca6b8d879630abf3031591a03da1f56fdc",
+      "gitBranch": "feat/g4-stage-6b-ws4a-lifecycle-reuse",
+      "worktreeDirty": true,
+      "trackedDirtyPaths": [
+        " M docs/qa/g4-stage-6b/evidence/ws4a/run-environment.txt",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/ws4a-qualification.json"
+      ],
+      "untrackedPaths": [],
+      "trackedSourceDirty": false,
+      "trackedSourceDirtyPaths": [],
+      "evidenceOutputsDirty": true
+    },
+    "end": {
+      "capturedAt": "2026-12-19T21:40:59.063Z",
+      "gitCommit": "0bd11bca6b8d879630abf3031591a03da1f56fdc",
+      "gitBranch": "feat/g4-stage-6b-ws4a-lifecycle-reuse",
+      "worktreeDirty": true,
+      "trackedDirtyPaths": [
+        " M docs/qa/g4-stage-6b/evidence/ws4a/run-environment.txt",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgl2-telemetry-baseline-preview.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgl2-telemetry-baseline-stage.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgl2-telemetry-preview.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgl2-telemetry-stage.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgpu-telemetry-baseline-preview.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgpu-telemetry-baseline-stage.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgpu-telemetry-preview.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgpu-telemetry-stage.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/ws4a-qualification.json"
+      ],
+      "untrackedPaths": [],
+      "trackedSourceDirty": false,
+      "trackedSourceDirtyPaths": [],
+      "evidenceOutputsDirty": true
+    }
+  },
+  "gates": {
+    "total": 340,
+    "passed": 340,
+    "failed": 0
+  },
+  "failures": [],
+  "backends": {
+    "webgpu": {
+      "initialSettle": {
+        "settled": true,
+        "elapsedMs": 112372,
+        "hideSeen": false,
+        "stageSettledAtMs": 112372,
+        "previewSettledAtMs": 111363
+      },
+      "noDielectricJourney": {
+        "settled": true,
+        "elapsedMs": 57868,
+        "hideSeen": {
+          "stage": true,
+          "preview": true
+        },
+        "epochChanged": {
+          "stage": true,
+          "preview": true
+        },
+        "stageSettledAtMs": 56957,
+        "previewSettledAtMs": 57868,
+        "wrongEpochDelta": 0
+      },
+      "skyEditJourney": {
+        "settled": true,
+        "elapsedMs": 57589,
+        "hideSeen": {
+          "stage": true,
+          "preview": true
+        },
+        "epochChanged": {
+          "stage": true,
+          "preview": true
+        },
+        "stageSettledAtMs": 56832,
+        "previewSettledAtMs": 57589,
+        "wrongEpochDelta": 0
+      },
+      "interaction": {
+        "hiddenAtBurstEnd": {
+          "shown": false,
+          "shownEpoch": null,
+          "epochKey": "world:1:22:19:41",
+          "lastPassAt": 250670.70000004768,
+          "g3Requested": 3,
+          "g3Published": 12,
+          "g3Cancelled": 0,
+          "g3Superseded": 0
+        },
+        "causticLifecycle": {
+          "startsBefore": 3,
+          "startsAfter": 3,
+          "startsDelta": 0,
+          "reusedDelta": 0,
+          "outcomeReusedDelta": 0,
+          "publishedDelta": 0,
+          "withheldDelta": 0,
+          "retainedOutcome": "withheld",
+          "retainedProduct": false,
+          "lastStatus": "withheld",
+          "lastReason": "ordinary-partition-unqualified",
+          "route": "d1-coupled",
+          "receiverGeometryCache": {
+            "builds": 1,
+            "reuses": 0,
+            "invalidations": 1,
+            "releases": 1,
+            "residentBytesModeled": 0,
+            "residentKey": null,
+            "lastProof": null
+          }
+        },
+        "interactionToValid": {
+          "stageFinalPassAfterBurstEndMs": 24919,
+          "stageOverlayPresentedAfterBurstEndMs": 24920,
+          "previewFinalPassAfterBurstEndMs": 25004,
+          "previewOverlayPresentedAfterBurstEndMs": 25006,
+          "stagePresentationFramesDelta": 4,
+          "stageFinalPassesDelta": 1,
+          "stageRequestedDelta": 1,
+          "stageCancelledDelta": 0,
+          "stageSupersededDelta": 0
+        },
+        "settle": {
+          "settled": true,
+          "elapsedMs": 25171,
+          "stageSettledAtMs": 24919,
+          "previewSettledAtMs": 25171
+        },
+        "telemetryOff": {
+          "frames": 90,
+          "presented": {
+            "stage": 91,
+            "preview": 91
+          },
+          "endedAt": 255176.20000004768
+        },
+        "telemetryOn": {
+          "frames": 90,
+          "presented": {
+            "stage": 91,
+            "preview": 91
+          },
+          "endedAt": 256725.20000004768
+        }
+      },
+      "lifecycleObservations": {
+        "initial": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1213,
+              "unresolved": 7325,
+              "withheldRatio": 0.8579292574373389,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:11:11:22",
+              "currentEpoch": "world:1:11:11:22"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1189,
+              "unresolved": 7349,
+              "withheldRatio": 0.8607402201920824,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:11:11:22",
+              "currentEpoch": "world:2:11:11:22"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 1,
+              "published": 0,
+              "withheld": 1,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 0,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            },
+            "preview": {
+              "starts": 1,
+              "published": 0,
+              "withheld": 1,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 0,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            }
+          }
+        },
+        "noDielectric": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 289,
+              "unresolved": 6181,
+              "withheldRatio": 0.9553323029366306,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:16:11:27",
+              "currentEpoch": "world:1:16:11:27"
+            },
+            "preview": {
+              "available": true,
+              "owned": 288,
+              "unresolved": 6182,
+              "withheldRatio": 0.9554868624420402,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:16:11:27",
+              "currentEpoch": "world:2:16:11:27"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 2,
+              "published": 0,
+              "withheld": 2,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "forward-commit-refused",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 4629616,
+                "residentKey": "[\"world:1:16:11:27\",\"v1-geom:28:55642dace181a96a\",0.5,0.125,8192]",
+                "lastProof": {
+                  "contract": "g4-lifecycle-dependencies/v1",
+                  "artifact": "receiver-geometry",
+                  "key": "[\"world:1:16:11:27\",\"v1-geom:28:55642dace181a96a\",0.5,0.125,8192]",
+                  "priorKey": "[\"world:1:16:11:27\",\"v1-geom:28:55642dace181a96a\",0.5,0.125,8192]",
+                  "currentKey": "[\"world:1:16:11:27\",\"v1-geom:28:55642dace181a96a\",0.5,0.125,8192]",
+                  "verified": true,
+                  "matched": [
+                    "epoch",
+                    "sceneDigest",
+                    "patchSizeM",
+                    "cellSizeM",
+                    "maxLeaves"
+                  ],
+                  "changed": [],
+                  "outcome": "reusable",
+                  "reason": "built-bound-to-dependencies"
+                }
+              }
+            },
+            "preview": {
+              "starts": 2,
+              "published": 0,
+              "withheld": 2,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "forward-commit-refused",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 4629616,
+                "residentKey": "[\"world:2:16:11:27\",\"v1-geom:28:b3e4e2d7f8f09819\",0.5,0.125,8192]",
+                "lastProof": {
+                  "contract": "g4-lifecycle-dependencies/v1",
+                  "artifact": "receiver-geometry",
+                  "key": "[\"world:2:16:11:27\",\"v1-geom:28:b3e4e2d7f8f09819\",0.5,0.125,8192]",
+                  "priorKey": "[\"world:2:16:11:27\",\"v1-geom:28:b3e4e2d7f8f09819\",0.5,0.125,8192]",
+                  "currentKey": "[\"world:2:16:11:27\",\"v1-geom:28:b3e4e2d7f8f09819\",0.5,0.125,8192]",
+                  "verified": true,
+                  "matched": [
+                    "epoch",
+                    "sceneDigest",
+                    "patchSizeM",
+                    "cellSizeM",
+                    "maxLeaves"
+                  ],
+                  "changed": [],
+                  "outcome": "reusable",
+                  "reason": "built-bound-to-dependencies"
+                }
+              }
+            }
+          }
+        },
+        "skyEdit": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            }
+          }
+        },
+        "interactionHidden": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": false,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": false,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            }
+          }
+        },
+        "interactionSettled": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            }
+          }
+        }
+      },
+      "baselineCaustic": {
+        "fullStatus": "withheld",
+        "fullReason": "ordinary-partition-unqualified",
+        "fullLabels": [
+          "dielectric-caster-conditional",
+          "ordinary-partition-unqualified"
+        ],
+        "fullG4Present": false,
+        "noDielectricStatus": "withheld",
+        "noDielectricReason": "forward-commit-refused",
+        "noDielectricLabels": [
+          "forward-commit-refused",
+          "reach-cutoff",
+          "receiver-coarsened",
+          "relative-rgb-ledger",
+          "shadow-disabled",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ],
+        "noDielectricCasters": [
+          "3556f6ff-a277-43c6-855d-411ffe9ea24a",
+          "def62ecb-f1e2-4419-a7d4-a4ddf41d3c4f"
+        ],
+        "noDielectricSources": [
+          "gallery-light-west",
+          "gallery-light-centre",
+          "gallery-light-east",
+          "DirectionalLight"
+        ],
+        "noDielectricRoots": 0,
+        "noDielectricG4Present": false
+      },
+      "wrongEpochPresentations": {
+        "stage": 0,
+        "preview": 0
+      },
+      "mountedEpochFault": {
+        "stage": {
+          "presentedFramesDelta": 1,
+          "wrongEpochDelta": 1,
+          "cleared": true,
+          "shownAfter": false
+        },
+        "preview": {
+          "wrongEpochDelta": 1,
+          "cleared": true,
+          "shownAfter": false
+        }
+      }
+    },
+    "webgl2": {
+      "initialSettle": {
+        "settled": true,
+        "elapsedMs": 107314,
+        "hideSeen": false,
+        "stageSettledAtMs": 106054,
+        "previewSettledAtMs": 107314
+      },
+      "noDielectricJourney": {
+        "settled": true,
+        "elapsedMs": 55580,
+        "hideSeen": {
+          "stage": true,
+          "preview": true
+        },
+        "epochChanged": {
+          "stage": true,
+          "preview": true
+        },
+        "stageSettledAtMs": 55429,
+        "previewSettledAtMs": 55580,
+        "wrongEpochDelta": 0
+      },
+      "skyEditJourney": {
+        "settled": true,
+        "elapsedMs": 56569,
+        "hideSeen": {
+          "stage": true,
+          "preview": true
+        },
+        "epochChanged": {
+          "stage": true,
+          "preview": true
+        },
+        "stageSettledAtMs": 56569,
+        "previewSettledAtMs": 55201,
+        "wrongEpochDelta": 0
+      },
+      "interaction": {
+        "hiddenAtBurstEnd": {
+          "shown": false,
+          "shownEpoch": null,
+          "epochKey": "world:1:22:19:41",
+          "lastPassAt": 241084.69999980927,
+          "g3Requested": 3,
+          "g3Published": 12,
+          "g3Cancelled": 0,
+          "g3Superseded": 0
+        },
+        "causticLifecycle": {
+          "startsBefore": 3,
+          "startsAfter": 3,
+          "startsDelta": 0,
+          "reusedDelta": 0,
+          "outcomeReusedDelta": 0,
+          "publishedDelta": 0,
+          "withheldDelta": 0,
+          "retainedOutcome": "withheld",
+          "retainedProduct": false,
+          "lastStatus": "withheld",
+          "lastReason": "ordinary-partition-unqualified",
+          "route": "d1-coupled",
+          "receiverGeometryCache": {
+            "builds": 1,
+            "reuses": 0,
+            "invalidations": 1,
+            "releases": 1,
+            "residentBytesModeled": 0,
+            "residentKey": null,
+            "lastProof": null
+          }
+        },
+        "interactionToValid": {
+          "stageFinalPassAfterBurstEndMs": 24884,
+          "stageOverlayPresentedAfterBurstEndMs": 24886,
+          "previewFinalPassAfterBurstEndMs": 25057,
+          "previewOverlayPresentedAfterBurstEndMs": 25060,
+          "stagePresentationFramesDelta": 4,
+          "stageFinalPassesDelta": 1,
+          "stageRequestedDelta": 1,
+          "stageCancelledDelta": 0,
+          "stageSupersededDelta": 0
+        },
+        "settle": {
+          "settled": true,
+          "elapsedMs": 25168,
+          "stageSettledAtMs": 24917,
+          "previewSettledAtMs": 25168
+        },
+        "telemetryOff": {
+          "frames": 90,
+          "presented": {
+            "stage": 91,
+            "preview": 91
+          },
+          "endedAt": 244737.69999980927
+        },
+        "telemetryOn": {
+          "frames": 90,
+          "presented": {
+            "stage": 91,
+            "preview": 92
+          },
+          "endedAt": 246334.09999990463
+        }
+      },
+      "lifecycleObservations": {
+        "initial": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1193,
+              "unresolved": 7345,
+              "withheldRatio": 0.8602717263996252,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "path-truncated",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:11:11:22",
+              "currentEpoch": "world:1:11:11:22"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1201,
+              "unresolved": 7337,
+              "withheldRatio": 0.8593347388147107,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:11:11:22",
+              "currentEpoch": "world:2:11:11:22"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 1,
+              "published": 0,
+              "withheld": 1,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 0,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            },
+            "preview": {
+              "starts": 1,
+              "published": 0,
+              "withheld": 1,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 0,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            }
+          }
+        },
+        "noDielectric": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 305,
+              "unresolved": 6165,
+              "withheldRatio": 0.9528593508500772,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:16:11:27",
+              "currentEpoch": "world:1:16:11:27"
+            },
+            "preview": {
+              "available": true,
+              "owned": 298,
+              "unresolved": 6172,
+              "withheldRatio": 0.9539412673879444,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:16:11:27",
+              "currentEpoch": "world:2:16:11:27"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 2,
+              "published": 0,
+              "withheld": 2,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "forward-commit-refused",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 4629616,
+                "residentKey": "[\"world:1:16:11:27\",\"v1-geom:28:9796fb91bc12f9bb\",0.5,0.125,8192]",
+                "lastProof": {
+                  "contract": "g4-lifecycle-dependencies/v1",
+                  "artifact": "receiver-geometry",
+                  "key": "[\"world:1:16:11:27\",\"v1-geom:28:9796fb91bc12f9bb\",0.5,0.125,8192]",
+                  "priorKey": "[\"world:1:16:11:27\",\"v1-geom:28:9796fb91bc12f9bb\",0.5,0.125,8192]",
+                  "currentKey": "[\"world:1:16:11:27\",\"v1-geom:28:9796fb91bc12f9bb\",0.5,0.125,8192]",
+                  "verified": true,
+                  "matched": [
+                    "epoch",
+                    "sceneDigest",
+                    "patchSizeM",
+                    "cellSizeM",
+                    "maxLeaves"
+                  ],
+                  "changed": [],
+                  "outcome": "reusable",
+                  "reason": "built-bound-to-dependencies"
+                }
+              }
+            },
+            "preview": {
+              "starts": 2,
+              "published": 0,
+              "withheld": 2,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "forward-commit-refused",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 4629616,
+                "residentKey": "[\"world:2:16:11:27\",\"v1-geom:28:d44c083de8d63307\",0.5,0.125,8192]",
+                "lastProof": {
+                  "contract": "g4-lifecycle-dependencies/v1",
+                  "artifact": "receiver-geometry",
+                  "key": "[\"world:2:16:11:27\",\"v1-geom:28:d44c083de8d63307\",0.5,0.125,8192]",
+                  "priorKey": "[\"world:2:16:11:27\",\"v1-geom:28:d44c083de8d63307\",0.5,0.125,8192]",
+                  "currentKey": "[\"world:2:16:11:27\",\"v1-geom:28:d44c083de8d63307\",0.5,0.125,8192]",
+                  "verified": true,
+                  "matched": [
+                    "epoch",
+                    "sceneDigest",
+                    "patchSizeM",
+                    "cellSizeM",
+                    "maxLeaves"
+                  ],
+                  "changed": [],
+                  "outcome": "reusable",
+                  "reason": "built-bound-to-dependencies"
+                }
+              }
+            }
+          }
+        },
+        "skyEdit": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1307,
+              "unresolved": 7231,
+              "withheldRatio": 0.8469196533145936,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "path-truncated",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1323,
+              "unresolved": 7215,
+              "withheldRatio": 0.8450456781447646,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            }
+          }
+        },
+        "interactionHidden": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1307,
+              "unresolved": 7231,
+              "withheldRatio": 0.8469196533145936,
+              "epochCurrent": true,
+              "final": true,
+              "shown": false,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "path-truncated",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1323,
+              "unresolved": 7215,
+              "withheldRatio": 0.8450456781447646,
+              "epochCurrent": true,
+              "final": true,
+              "shown": false,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            }
+          }
+        },
+        "interactionSettled": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1307,
+              "unresolved": 7231,
+              "withheldRatio": 0.8469196533145936,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "path-truncated",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1323,
+              "unresolved": 7215,
+              "withheldRatio": 0.8450456781447646,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
+              }
+            }
+          }
+        }
+      },
+      "baselineCaustic": {
+        "fullStatus": "withheld",
+        "fullReason": "ordinary-partition-unqualified",
+        "fullLabels": [
+          "dielectric-caster-conditional",
+          "ordinary-partition-unqualified"
+        ],
+        "fullG4Present": false,
+        "noDielectricStatus": "withheld",
+        "noDielectricReason": "forward-commit-refused",
+        "noDielectricLabels": [
+          "forward-commit-refused",
+          "reach-cutoff",
+          "receiver-coarsened",
+          "relative-rgb-ledger",
+          "shadow-disabled",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ],
+        "noDielectricCasters": [
+          "7235ec2d-5e31-419a-ada4-d836b6456e6c",
+          "fbc85936-e2a7-4df2-8ba2-b53df9dd2c4d"
+        ],
+        "noDielectricSources": [
+          "gallery-light-west",
+          "gallery-light-centre",
+          "gallery-light-east",
+          "DirectionalLight"
+        ],
+        "noDielectricRoots": 0,
+        "noDielectricG4Present": false
+      },
+      "wrongEpochPresentations": {
+        "stage": 0,
+        "preview": 0
+      },
+      "mountedEpochFault": {
+        "stage": {
+          "presentedFramesDelta": 1,
+          "wrongEpochDelta": 1,
+          "cleared": true,
+          "shownAfter": false
+        },
+        "preview": {
+          "wrongEpochDelta": 1,
+          "cleared": true,
+          "shownAfter": false
+        }
+      }
+    }
+  }
+}

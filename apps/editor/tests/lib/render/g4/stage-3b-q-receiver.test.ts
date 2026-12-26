@@ -245,6 +245,53 @@ describe('G4 Stage 3b local Q provider', () => {
 			status: 'withheld',
 			reason: 'invalid-caustic-bounce',
 		});
+		const nearZeroBounce = (bounce: readonly [number, number, number], extent = 1, bound = 0.01) => {
+			const fixture = makeQProviderFixture({ bounce });
+			const readback = {
+				...fixture.readback,
+				provenance: {
+					...fixture.readback.provenance,
+					d1Certificate: {
+						kind: 'd1-physical' as const,
+						residual: 0,
+						bound,
+						contraction: 0.5,
+						status: 'converged',
+						quality: 'qualified',
+					},
+				},
+				ordinary: {
+					...fixture.readback.ordinary,
+					patches: {
+						...fixture.readback.ordinary.patches,
+						exitance: Float64Array.from([extent, extent, extent]),
+					},
+				},
+				combined: {
+					...fixture.readback.combined,
+					patches: {
+						...fixture.readback.combined.patches,
+						exitance: Float64Array.from([extent, extent, extent]),
+					},
+				},
+			};
+			return providerFor(fixture, { readback }).query(makeFabricatedHit([0.5, 0, 0.5], '/floor'));
+		};
+		// A small negative readback cancellation within the certified bound is
+		// admitted and clamped to zero; a larger physical negative is still refused.
+		const bounded = nearZeroBounce([-0.015, 0, 0]);
+		expect(bounded.ok).toBe(true);
+		if (bounded.ok) expect(bounded.bounceExitance).toEqual([0, 0, 0]);
+		expect(nearZeroBounce([-0.025, 0, 0])).toMatchObject({
+			ok: false,
+			reason: 'invalid-caustic-bounce',
+		});
+		// Scaling follows the cancelling exitance magnitude, not a fixed floor.
+		expect(nearZeroBounce([-500, 0, 0], 1e12, 0)).toMatchObject({ ok: true });
+		expect(nearZeroBounce([-2000, 0, 0], 1e12, 0)).toMatchObject({
+			ok: false,
+			reason: 'invalid-caustic-bounce',
+		});
 	});
 
 	it('maps V1 hits to the shared receiver leaf chart and patch key without a second solver', () => {

@@ -11,13 +11,16 @@ import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/u
 import { useTask, useThrelte } from '@threlte/core';
 import { onDestroy } from 'svelte';
 import { Vector2, type Object3D } from 'three';
-import { participantReflectance, punctualSources } from '../diffuse/binding';
+import { webgpuDevice } from '../renderer-backend';
 import { tryUseCanvasRendererState } from '../renderer-context';
 import type { D1Settled } from '../skylight/bounce-d1';
-import type { CausticStageSource } from '../g4/publication-binding';
-import { participants } from '../skylight/participants';
-import { weatherScenes } from '../weather/playback';
+import type { Epoch } from '../optics/types';
+import type { TracePass } from './host';
+import type { CausticStageRequest, CausticStageSource } from '../g4/publication-binding';
+import { createDisplayDenoiser } from './display-denoiser';
 import { createG3Stage, type G3LightInputs, type TraceClient } from './stage';
+import { nonGeoRouteAvailable, resolveNonGeoLighting } from './non-geo-lighting';
+import type { TransportShadingMemo } from './shading';
 
 export function provideG3Stage(
 	client: TraceClient,
@@ -27,6 +30,9 @@ export function provideG3Stage(
 	invalidate: () => void,
 	readSky?: () => SceneSkySource | null,
 	caustic?: CausticStageSource,
+	onPassObserved?: (pass: TracePass, epoch: Epoch) => void,
+	shadingMemo?: TransportShadingMemo,
+	onCaustic?: (request: CausticStageRequest | null) => void,
 ) {
 	const { scene, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
@@ -46,27 +52,16 @@ export function provideG3Stage(
 		const d1 = settled();
 		if (d1) return d1;
 		if (!readSky) return null;
-		const sky = readSky();
-		if (sky !== null && isGeographicSky(sky)) return null;
-		if (sky !== null && sky.preset !== 'studio') return null;
-		const punctual = punctualSources(scene);
-		if (punctual.lights.length === 0) return null;
-		const fog = weatherScenes.get(scene)?.volumes;
-		const entries = participants(roots());
-		const refl = participantReflectance(entries);
-		const key = `non-geo#${punctual.key}#${JSON.stringify(fog ?? [])}#${refl.key}`;
-		if (key !== lastNonGeoKey || !cachedNonGeo) {
-			lastNonGeoKey = key;
+		if (!nonGeoRouteAvailable(readSky())) return null;
+		const lighting = resolveNonGeoLighting(scene, roots());
+		if (!lighting) return null;
+		if (lighting.key !== lastNonGeoKey || !cachedNonGeo) {
+			lastNonGeoKey = lighting.key;
 			cachedNonGeo = {
 				serial: --nonGeoSerial,
-				sources: {
-					sky: null,
-					fog,
-					lights: punctual.lights,
-					key: `non-geo#${punctual.key}`,
-				},
-				reflectance: refl.table,
-				labels: ['non-geographic-sources', ...punctual.labels],
+				sources: lighting.sources,
+				reflectance: lighting.reflectance,
+				labels: [...lighting.labels],
 				closure: false,
 			};
 		}
@@ -80,14 +75,21 @@ export function provideG3Stage(
 		roots,
 		settled: resolveInputs,
 		withheld,
+		...(shadingMemo ? { shadingMemo } : {}),
 		renderer: () => rendererState?.renderer ?? null,
+		denoiser: createDisplayDenoiser({
+			device: () => (rendererState?.renderer ? webgpuDevice(rendererState.renderer) : null),
+			capacity: () => rendererState?.opticalCapacity ?? null,
+			owner: `display-denoiser:${caustic?.surface ?? 'stage'}`,
+		}),
 		size: () => {
 			const renderer = rendererState?.renderer;
 			if (!renderer) return null;
 			renderer.getDrawingBufferSize(drawingBuffer);
 			return drawingBuffer.x > 0 && drawingBuffer.y > 0 ? [drawingBuffer.x, drawingBuffer.y] : null;
 		},
-		onPass: (pass) => {
+		onPass: (pass, epoch) => {
+			onPassObserved?.(pass, epoch);
 			if (!perfMarksEnabled()) return;
 			perfResult('g3:pass', {
 				backend: rendererState?.backend ?? 'unknown',
@@ -109,10 +111,12 @@ export function provideG3Stage(
 						surface: caustic.surface ?? 'stage',
 						...(rendererState?.opticalCapacity ? { capacity: rendererState.opticalCapacity } : {}),
 						read: caustic.read,
+						...(caustic.updating ? { updating: caustic.updating } : {}),
 					},
 				}
 			: {}),
 		invalidate,
+		...(onCaustic ? { onCaustic } : {}),
 	});
 	useTask(() => stage.frame(), { autoInvalidate: false });
 	onDestroy(() => stage.dispose());

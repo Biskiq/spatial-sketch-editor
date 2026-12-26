@@ -1,5 +1,5 @@
 import { Box3, type Ray } from 'three';
-import { boxArea, boxEntry } from './bounds';
+import { boxArea, slabInverse, slabMargin, slabReach } from './bounds';
 
 type Entry = { path: string; bounds: Box3 };
 type Node = {
@@ -102,13 +102,29 @@ export function buildOccurrenceTree(entries: readonly Entry[]) {
 		return node;
 	}
 	const root = entries.length ? build([...entries], null, 0) : null;
+	/** The nodes for a walk: every first child is the next one. */
+	const boxes = new Float64Array(nodes * 6);
+	const second = new Int32Array(nodes);
+	const paths: (string | undefined)[] = [];
+	function lay(node: Node): number {
+		const at = paths.push(node.path) - 1;
+		node.box.min.toArray(boxes, at * 6);
+		node.box.max.toArray(boxes, at * 6 + 3);
+		if (node.children) {
+			lay(node.children[0]);
+			second[at] = lay(node.children[1]);
+		}
+		return at;
+	}
+	if (root) lay(root);
+	let reach = slabReach(boxes, 6);
 	function cost() {
 		return root ? root.cost / Math.max(Number.MIN_VALUE, boxArea(root.box)) : 0;
 	}
 	return {
 		nodes,
 		// Six numeric box components and cached cost per node, excluding JS object overhead.
-		numericBytes: nodes * 7 * 8,
+		numericBytes: nodes * 7 * 8 + boxes.byteLength + second.byteLength,
 		cost,
 		baseline: cost(),
 		refit(changed: readonly Entry[]) {
@@ -124,24 +140,52 @@ export function buildOccurrenceTree(entries: readonly Entry[]) {
 				node.children?.forEach(update);
 				refresh(node);
 			}
-			if (root) update(root);
+			if (root) {
+				update(root);
+				paths.length = 0;
+				lay(root);
+				reach = slabReach(boxes, 6);
+			}
 			return dirty.size;
 		},
 		cast(ray: Ray, near: number, far: () => number, visit: (path: string) => boolean) {
+			if (!root) return 0;
 			let tests = 0;
-			const entry = (node: Node) => {
+			let bound = far();
+			const { x: ox, y: oy, z: oz } = ray.origin;
+			const { x: dx, y: dy, z: dz } = ray.direction;
+			const [mx, my, mz] = [slabMargin(reach, ox), slabMargin(reach, oy), slabMargin(reach, oz)];
+			const [ix, iy, iz] = [slabInverse(dx), slabInverse(dy), slabInverse(dz)];
+			const [gx, gy, gz] = [ox + mx, oy + my, oz + mz];
+			const [hx, hy, hz] = [mx - ox, my - oy, mz - oz];
+			const entry = (node: number): number => {
 				tests++;
-				return boxEntry(node.box, ray, near, far());
+				const at = node * 6;
+				const x0 = (boxes[at]! - gx) * ix;
+				const x1 = (boxes[at + 3]! + hx) * ix;
+				const y0 = (boxes[at + 1]! - gy) * iy;
+				const y1 = (boxes[at + 4]! + hy) * iy;
+				const z0 = (boxes[at + 2]! - gz) * iz;
+				const z1 = (boxes[at + 5]! + hz) * iz;
+				const begin = Math.max(near, Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1));
+				const end = Math.min(bound, Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1));
+				return begin <= end ? begin : Infinity;
 			};
-			function walk(node: Node, distance: number): boolean {
-				if (distance === Infinity || distance > far()) return false;
-				if (node.path !== undefined) return visit(node.path);
-				const [a, b] = node.children!;
+			function walk(node: number, distance: number): boolean {
+				if (distance === Infinity || distance > bound) return false;
+				const path = paths[node];
+				if (path !== undefined) {
+					const stop = visit(path);
+					bound = far();
+					return stop;
+				}
+				const a = node + 1;
+				const b = second[node]!;
 				const aa = entry(a);
 				const bb = entry(b);
 				return aa <= bb ? walk(a, aa) || walk(b, bb) : walk(b, bb) || walk(a, aa);
 			}
-			if (root) walk(root, entry(root));
+			walk(0, entry(0));
 			return tests;
 		},
 	};

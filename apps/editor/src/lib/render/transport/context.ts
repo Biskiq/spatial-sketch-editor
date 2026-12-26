@@ -2,6 +2,7 @@
  * G3 · the integrator's shared state: context, statistics, the spectral band
  * of one path, and the V1 segment helpers every vertex uses.
  */
+import type { BroadGuide } from './broad-guide';
 import { REFERENCE_WAVELENGTH_UM, refractiveIndex } from '@portfolio/project-model/materials';
 import type { FogVolume } from '@portfolio/project-model/units';
 import { fogDepth } from '../weather/bounds';
@@ -24,6 +25,8 @@ export type TraceContext = {
 	/** Surface response by drawable (Three material uuid, V1 `drawableId`). */
 	shading: ReadonlyMap<string, SurfaceShading>;
 	closure: DiffuseClosure | null;
+	/** Aims broad bounces at the light the closure holds. */
+	guide?: BroadGuide | null;
 	fog: readonly FogVolume[];
 	weather?: Weather;
 	/** E2's medium world for in-scatter on air segments (null without fog). */
@@ -147,7 +150,10 @@ export function uncertain(ctx: TraceContext, reason: string) {
 	ctx.stats.uncertain[reason] = (ctx.stats.uncertain[reason] ?? 0) + 1;
 }
 
-/** Transmittance of a next-event segment in air: V1 visibility (sheets included), fog, cloud. */
+/**
+ * Transmittance of a next-event segment in air: V1 visibility (sheets included), fog, cloud.
+ * With `afterDiffuse`, light through a rough sheet is G4's: `'caustic'` says it was stopped there.
+ */
 export function visibility(
 	ctx: TraceContext,
 	origin: Vec3,
@@ -156,7 +162,9 @@ export function visibility(
 	end: Vec3 | null,
 	cloud: boolean,
 	onUncertain?: () => void,
-): Rgb | null {
+	afterDiffuse = false,
+): Rgb | 'caustic' | null {
+	const policy = afterDiffuse ? ({ dielectrics: 'g4-owned-zero' } as const) : {};
 	const result: QueryResult = end
 		? queryOpticalScene(ctx.scene, {
 				kind: 'segment',
@@ -165,10 +173,12 @@ export function visibility(
 				mip: 0,
 				from,
 				blockBackfaces: true,
+				...policy,
 			})
 		: queryOpticalScene(ctx.scene, {
 				kind: 'incident',
 				ray: { origin, direction, mip: 0, from, blockBackfaces: true },
+				...policy,
 			});
 	ctx.stats.queries++;
 	ctx.stats.triangles += result.work.triangles;
@@ -179,6 +189,10 @@ export function visibility(
 			onUncertain?.();
 		}
 		return null;
+	}
+	if ((result.status === 'incident' || result.status === 'segment') && result.dielectric?.g4Owned) {
+		ctx.stats.causticOmitted++;
+		return 'caustic';
 	}
 	const open =
 		(result.status === 'incident' && result.termination === 'environment') ||

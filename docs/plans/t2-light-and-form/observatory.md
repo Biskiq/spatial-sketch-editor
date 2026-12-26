@@ -51,7 +51,7 @@ Transport uses 12 stratified bands over 400–700 nm, with the 360–830 nm tail
 **Transport.**
 - Bruneton-style horizon-aware column tables, with quadratic μ rows and log-domain interpolation.
 - Optical-depth-adaptive single scattering, with planetary shadow and the lit Lambertian ground at the ray end.
-- Multiple scattering by a nonlocal directional solver (`e1-ms/2`): a (r, n·s, μ, φ) grid with Rayleigh and aerosol fields to spherical-harmonic degree 12, a long-characteristic first order, short-characteristic higher orders, the Lambertian ground iterated with every order, and a geometric tail once successive order ratios agree within 0.2 %.
+- Multiple scattering by a nonlocal directional solver (`e1-ms/3`): a (r, n·s, μ, φ) grid with Rayleigh and aerosol fields to spherical-harmonic degree 12, a long-characteristic first order, short-characteristic higher orders, the Lambertian ground iterated with every order, and a geometric tail once successive order ratios agree within 0.2 %.
 - Hillaire's isotropic Ψ remains only as the labelled preview delivered while a recipe's directional table is prepared.
 - The Moon goes through the same response.
 

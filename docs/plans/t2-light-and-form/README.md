@@ -2,14 +2,7 @@
 
 **Planning blueprint on PR #541; accepted in substance.** Keep Biskiq's shared raster renderer as the interactive instrument. Make the accepted, as-built world available to optical queries, retain illumination on the receivers where people create and revise things, and spend directional path computation where glass, gloss, weather or a settled view needs it. Give materials and artistic marks access to construction coordinates while keeping each consumer responsible for validity after an edit.
 
-**Current reading.** LF through I2 and X2 have evidence. G4 has landed through 6a on the
-[planning base](../master-showcase/baseline.md). Reconcile [6b](./g4-stage-6b.md) and L1
-against actual landings. Earlier dispatch and measurement records retain their original scope.
-
-**WebGPU only** under the [owner decision](../../reference/rendering.md#one-renderer-one-generation).
-Apply this across all briefs, including historical qualification documents, advisor inputs and
-replays. Retain previously measured WebGL2 results without repeating them. The
-[transfer comparisons](./transfer-evidence.md) and independent physical controls still apply.
+**Current reading.** Follow [Stage 6b](./g4-stage-6b.md) through the compute work and integrated qualification. Preserve the [transfer comparisons](./transfer-evidence.md) and independent physical controls. The [WebGPU decision](../../reference/rendering.md#one-renderer-one-generation) applies across active briefs and replays. G4 withholds on other observed backends with `webgpu-required`. Historical measurements stand. The generic host still has separate retirement work.
 
 ## Implementation reader
 
@@ -21,7 +14,10 @@ replays. Retain previously measured WebGL2 results without repeating them. The
 | Bind source geometry, materials and marks through revisions | [Surface domains, construction frames and craft materials](./surfaces-and-craft.md) |
 | Trace as-built geometry, solve multibounce diffuse, accelerate accepted edits | [Query interfaces, residual solver, portal guidance and repeated transfer](./transport.md) |
 | Deliver shaped light, reflections, glass and caustics | [Directional optics](./directional-optics.md) |
+| Resume WS8 after WS6, qualify the integrated tree in WS7 and assign later transport work | [G4 transport handoff](./g4-transport-handoff.md) |
+| Continue G4's compute work after WS8 (WS9 and WS10) | [G4 compute architecture](./g4-compute-architecture.md) · [Delivery](./g4-stage-6b.md#63-ws9-and-ws10-before-ws7) |
 | Review G4 at the planning gate | [Decision record](./g4-architecture.md) · [Sequence, register and handoff](./g4-programme.md) · [Stage 1a foundations](./g4-foundations.md) · [Evidence](./g4-adjudications.md) · [Reproduction](./fixtures/g4-contract-fixtures.mjs) · [Brief history](./g4-caustics.md) · [Stage 6b plan](./g4-stage-6b.md), [advisor packets](./g4-stage-6b-advisor-packets.md) and [adjudication](./g4-stage-6b-adjudication.md) |
+| Implement Stage 6b adaptive optical transport after design review | [WS6-correct](./ws6-correct.md) · [Evidence and qualification](../../qa/g4-stage-6b/ws6-correct/README.md) |
 | Deliver the Observatory and inverse sunlight authoring | [Atmosphere, weather and inverse specification](./observatory.md) |
 | Schedule work, deliver the Hall, author the Maquette, brief UX | [Computation, residency, style and operation semantics](./instrument.md) |
 | Deliver bounded computation and hand off residency | [I1 qualification and I2 handoff](./i1-qualification.md) |

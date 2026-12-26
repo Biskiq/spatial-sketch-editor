@@ -7,6 +7,203 @@
  * sample ids survive compaction. Both units stop issuing work on cancellation
  * and check the request token when an already-submitted batch completes.
  */
+import { yieldCooperative } from './yield';
+
+/**
+ * One wall-clock slice that exceeded the watchdog, with enough context to
+ * attribute it (WS5 qualification): the work phase it ran in, absolute worker
+ * time (`timeOrigin + now`, comparable to Chrome trace GC events), and the JS
+ * heap delta across the slice (`null` where `performance.memory` is absent). A
+ * negative delta means a collection ran inside the slice.
+ */
+export type SliceBreach = {
+	/** 1-based breach serial within this clock. */
+	readonly serial: number;
+	readonly phase: string | null;
+	readonly elapsedMs: number;
+	readonly startedAtMs: number;
+	readonly endedAtMs: number;
+	readonly heapUsedBeforeBytes: number | null;
+	readonly heapUsedAfterBytes: number | null;
+};
+
+/** Cap on retained breach records (the count itself is never capped). */
+export const SLICE_BREACH_RECORD_LIMIT = 64;
+
+export type SliceClockStats = {
+	readonly longestUnitMs: number;
+	readonly sliceCount: number;
+	readonly yieldCount: number;
+	readonly watchdogBreaches: number;
+	readonly totalWorkMs: number;
+	/** First `SLICE_BREACH_RECORD_LIMIT` watchdog breaches, in order. */
+	readonly breaches: readonly SliceBreach[];
+};
+
+export type SliceClock = {
+	/**
+	 * Start a slice, or relabel the one already running: work continues in the same task until
+	 * something yields, so consecutive phases count as one slice. `phase` labels this and
+	 * following slices until the next labelled call.
+	 */
+	beginUnit(phase?: string): void;
+	/** Close and record the current slice. Call it only where the task really ends or yields. */
+	endUnit(): void;
+	/** True when elapsed work since `beginUnit()` reached `softBudgetMs`. */
+	shouldYield(): boolean;
+	/**
+	 * Check cancellation and, when `shouldYield()` holds, record the completed
+	 * unit duration, yield cooperatively, restart the slice clock, and re-check
+	 * cancellation. Returns `false` if cancelled before or after yielding.
+	 */
+	checkpoint(shouldStop?: () => boolean): Promise<boolean>;
+	/** Finalize the current slice duration and return accumulated telemetry. */
+	finish(): SliceClockStats;
+	stats(): SliceClockStats;
+};
+
+/**
+ * Cooperative slice clock enforcing 8 ms soft / 16 ms watchdog budgets (WS5/C18).
+ */
+export function createSliceClock(
+	options: {
+		readonly softBudgetMs?: number;
+		readonly watchdogMs?: number;
+		readonly now?: () => number;
+		readonly yieldTask?: () => Promise<void>;
+		/** Totals of an earlier clock on the same job, continued by this one. */
+		readonly resume?: SliceClockStats;
+	} = {},
+): SliceClock {
+	const softBudgetMs = Math.max(0.5, options.softBudgetMs ?? 8);
+	const watchdogMs = Math.max(softBudgetMs, options.watchdogMs ?? 16);
+	const now =
+		options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+	const yieldTask = options.yieldTask ?? yieldCooperative;
+
+	let unitStart = now();
+	let active = true;
+	let longestUnitMs = options.resume?.longestUnitMs ?? 0;
+	let sliceCount = options.resume?.sliceCount ?? 0;
+	let yieldCount = options.resume?.yieldCount ?? 0;
+	let watchdogBreaches = options.resume?.watchdogBreaches ?? 0;
+	let totalWorkMs = options.resume?.totalWorkMs ?? 0;
+	let phase: string | null = null;
+	let unitStartHeap: number | null = null;
+	let unitStartEpochMs = 0;
+	const breaches: SliceBreach[] = [...(options.resume?.breaches ?? [])];
+	const heapUsed = (): number | null => {
+		const memory = (globalThis as { performance?: { memory?: { usedJSHeapSize?: number } } })
+			.performance?.memory;
+		return typeof memory?.usedJSHeapSize === 'number' ? memory.usedJSHeapSize : null;
+	};
+	const epochMs = (): number =>
+		typeof performance !== 'undefined' ? performance.timeOrigin + performance.now() : Date.now();
+	const openUnit = () => {
+		unitStart = now();
+		active = true;
+		unitStartHeap = heapUsed();
+		unitStartEpochMs = epochMs();
+	};
+
+	const closeUnit = () => {
+		if (!active) return;
+		const elapsed = Math.max(0, now() - unitStart);
+		active = false;
+		totalWorkMs += elapsed;
+		sliceCount += 1;
+		if (elapsed > longestUnitMs) longestUnitMs = elapsed;
+		if (elapsed > watchdogMs) {
+			watchdogBreaches += 1;
+			if (breaches.length < SLICE_BREACH_RECORD_LIMIT) {
+				breaches.push({
+					serial: watchdogBreaches,
+					phase,
+					elapsedMs: elapsed,
+					startedAtMs: unitStartEpochMs,
+					endedAtMs: epochMs(),
+					heapUsedBeforeBytes: unitStartHeap,
+					heapUsedAfterBytes: heapUsed(),
+				});
+			}
+		}
+	};
+
+	const snapshot = (): SliceClockStats => ({
+		longestUnitMs,
+		sliceCount,
+		yieldCount,
+		watchdogBreaches,
+		totalWorkMs,
+		breaches: breaches.slice(),
+	});
+
+	return {
+		beginUnit(label) {
+			if (label !== undefined) phase = label;
+			if (!active) openUnit();
+		},
+		endUnit() {
+			closeUnit();
+		},
+		shouldYield() {
+			return now() - unitStart >= softBudgetMs;
+		},
+		async checkpoint(shouldStop) {
+			if (shouldStop?.()) {
+				closeUnit();
+				return false;
+			}
+			if (now() - unitStart >= softBudgetMs) {
+				closeUnit();
+				yieldCount += 1;
+				await yieldTask();
+				openUnit();
+				if (shouldStop?.()) {
+					closeUnit();
+					return false;
+				}
+			}
+			return true;
+		},
+		finish() {
+			closeUnit();
+			return snapshot();
+		},
+		stats: snapshot,
+	};
+}
+
+/** Run a paused build to completion without pausing. */
+export function drainSteps<T>(steps: Generator<void, T, void>): T {
+	let step = steps.next();
+	while (!step.done) step = steps.next();
+	return step.value;
+}
+
+/**
+ * Drive a paused build to completion, yielding whenever the slice budget is
+ * spent. Returns `null` when cancelled.
+ */
+export async function runCooperativeSteps<T>(
+	/** A promise that it yields is waited for: nothing can be done here until then. */
+	steps: Generator<void | Promise<unknown>, T, void>,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<{ readonly value: T } | null> {
+	for (;;) {
+		const step = steps.next();
+		if (step.done) return { value: step.value };
+		if (step.value) {
+			clock.endUnit();
+			await step.value;
+			if (shouldStop?.()) return null;
+			clock.beginUnit();
+			continue;
+		}
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	}
+}
 
 /** Adaptive batch size: 32–256 operations or one elapsed-time ceiling. */
 export type CooperativeBatchOptions = {
@@ -263,4 +460,34 @@ export function runDivergentPaths<T>(
 		results.sort((a, b) => a.receiver - b.receiver || a.sample - b.sample);
 	}
 	return { strategy, results, dispatches, completed, abandoned, bytes, order };
+}
+
+const SORT_RUN = 2048;
+
+/** `[...items].sort(compare)`, stable, pausing between short runs and merges. */
+export function* sortedSteps<T>(
+	items: readonly T[],
+	compare: (a: T, b: T) => number,
+): Generator<void, T[], void> {
+	let from: T[] = [];
+	for (let start = 0; start < items.length; start += SORT_RUN) {
+		for (const item of items.slice(start, start + SORT_RUN).sort(compare)) from.push(item);
+		yield;
+	}
+	for (let width = SORT_RUN; width < items.length; width *= 2) {
+		const to: T[] = [];
+		for (let start = 0; start < from.length; start += 2 * width) {
+			const middle = Math.min(start + width, from.length);
+			const end = Math.min(start + 2 * width, from.length);
+			let left = start;
+			let right = middle;
+			while (left < middle || right < end) {
+				const takeLeft = right >= end || (left < middle && compare(from[left]!, from[right]!) <= 0);
+				to.push(from[takeLeft ? left++ : right++]!);
+				if (to.length % SORT_RUN === 0) yield;
+			}
+		}
+		from = to;
+	}
+	return from;
 }

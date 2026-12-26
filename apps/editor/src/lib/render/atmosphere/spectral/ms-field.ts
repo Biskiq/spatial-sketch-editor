@@ -11,6 +11,7 @@
 
 import type { SpectralMedium } from './medium';
 import type { MsBandSolution } from './ms-chords';
+import { synthesizeAerosol } from './ms-harmonics';
 import {
 	azimuthIndex,
 	cosineIndex,
@@ -36,6 +37,8 @@ export type MsTable = {
 	readonly aerosol: Float32Array;
 	readonly groundDiffuse: RadialTable;
 	readonly diagnostics: MsBandSolution['diagnostics'];
+	/** Per band, the most negative aerosol sample before clamping, relative to the largest. */
+	readonly negativity: Float64Array;
 };
 
 /** Interleave band-block solutions into one band-inner table. */
@@ -53,14 +56,27 @@ export function assembleMsTable(
 	const aerosol = new Float32Array(N * n);
 	const ground = new Float64Array(2 * o.cosineCount * n);
 	const diagnostics: MsBandSolution['diagnostics'][number][] = [];
+	const negativity = new Float64Array(n);
+	const T = grid.termCount;
+	const Y00 = 1 / Math.sqrt(4 * Math.PI);
 	for (const block of blocks)
 		block.bands.forEach((band, b) => {
-			for (let cell = 0; cell < cells; cell += 1)
-				for (let t = 0; t < 4; t += 1)
-					rayleigh[(cell * 4 + t) * n + band] = block.rayleigh[(b * cells + cell) * 4 + t]!;
+			for (let cell = 0; cell < cells; cell += 1) {
+				// Terms 0 (l0m0) and 3, 4, 5 (l2m0, l2m1, l2m2) in l-major order.
+				const at = (b * cells + cell) * T;
+				const out = cell * 4 * n + band;
+				rayleigh[out] = block.moments[at]! * Y00;
+				for (let t = 1; t < 4; t += 1) rayleigh[out + t * n] = 0.1 * block.moments[at + 2 + t]!;
+			}
 			// Truncated-harmonic ringing (recorded as `negativity`) is clamped here only.
-			for (let node = 0; node < N; node += 1)
-				aerosol[node * n + band] = Math.max(0, block.aerosol[b * N + node]!);
+			let least = 0;
+			let most = 0;
+			synthesizeAerosol(grid, block.moments, b, medium.aerosolAsymmetry, (node, value) => {
+				if (value < least) least = value;
+				if (value > most) most = value;
+				aerosol[node * n + band] = Math.max(0, value);
+			});
+			negativity[band] = most > 0 ? least / most : 0;
 			for (let j = 0; j < o.cosineCount; j += 1) {
 				const d = Math.max(0, block.groundIrradiance[b * o.cosineCount + j]!);
 				ground[j * n + band] = d;
@@ -88,6 +104,7 @@ export function assembleMsTable(
 			data: ground,
 		},
 		diagnostics,
+		negativity,
 	};
 }
 

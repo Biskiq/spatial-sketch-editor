@@ -1,4 +1,4 @@
-import { G4_IDENTITY_VERSION } from '$lib/render/g4/contract';
+import { freezeContract, G4_IDENTITY_VERSION } from '$lib/render/g4/contract';
 import {
 	admitClosedRootHistory,
 	computeSensorLedgerPower,
@@ -457,6 +457,33 @@ describe('G4 Authority 3: Incident quantity, normalization edge, prefix gate and
 		expect(childRes.ok).toBe(false);
 		if (!childRes.ok)
 			expect(childRes.issues.map((i) => i.code)).toContain('expected-child-count-mismatch');
+	});
+
+	it('reuses the admission and lookup of a frozen object only for the same plan and domain', () => {
+		const snapshot = makeSnapshot();
+		const domain = makeWorkedExampleDomain(snapshot);
+		const plan = makeSamplingPlan(snapshot);
+		const root = freezeContract(
+			makeClosedRoot({ plan, ordinal: 0, events: [{ eventId: 'ev-a', u: 0.25, v: 0.25, power: 100 }] }),
+		);
+		const first = admitClosedRootHistory(root, plan, domain);
+		if (!first.ok) throw new Error(JSON.stringify(first.issues));
+		const again = admitClosedRootHistory(root, plan, domain);
+		expect(again.ok && again.value).toBe(first.value);
+		const fresh = admitClosedRootHistory(structuredClone(root), plan, domain);
+		expect(fresh.ok && fresh.value).toEqual(first.value);
+		const otherPlan = makeSamplingPlan(snapshot, { proposalEpoch: 'another-proposal' });
+		expect(admitClosedRootHistory(root, otherPlan, domain).ok).toBe(false);
+
+		// A caller-owned address can change between lookups, so only frozen ones are kept.
+		const open = makeSurfaceAddress({ chart: { kind: 's1-chart', chartId: 'chart-0', u: 0.25, v: 0.25 } });
+		const before = domain.resolvePoint(open);
+		const chart = open.chart as unknown as { u: number; v: number };
+		chart.u = 99;
+		expect(before.ok).toBe(true);
+		expect(domain.resolvePoint(open).ok).toBe(false);
+		const frozen = freezeContract(root.sink[0]!.address);
+		expect(domain.resolvePoint(frozen)).toBe(domain.resolvePoint(frozen));
 	});
 
 	it('separates sensor ledger (100 + 50 = 150 W) from exclusive ledger (40+10 diffuse + 10+40 absorbed = 100 W)', () => {

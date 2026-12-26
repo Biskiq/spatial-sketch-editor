@@ -1,7 +1,7 @@
 /**
  * G4 · light-side prefix flags and path letter masks.
  */
-import { issue, isPlainObject, type ValidationIssue } from './contract';
+import { issue, isPlainObject, type PlainObjectTest, type ValidationIssue } from './contract';
 
 export const G4_PATH_LETTERS = ['S', 'Q', 'U'] as const;
 export type PathLetter = (typeof G4_PATH_LETTERS)[number];
@@ -97,8 +97,9 @@ export function validatePrefixFlags(
 	value: unknown,
 	path: string,
 	issues: ValidationIssue[],
+	isPlain: PlainObjectTest = isPlainObject,
 ): value is PrefixFlags {
-	if (!isPlainObject(value)) {
+	if (!isPlain(value)) {
 		issues.push(issue(path, 'missing-prefix-flags', 'Prefix flags are required.'));
 		return false;
 	}

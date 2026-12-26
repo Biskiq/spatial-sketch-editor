@@ -1,0 +1,102 @@
+# Spread between eight seeds. (Nx) is the control's variance over this arm's. Times: shared machine, up to three jobs at once.
+lens m0
+    iid    n=8 noise6cm 1.10e-02 (1.00x) noise25cm 1.92e-03 (1.00x) flux 2.8462 sd 0.973% (1.0x) reported 0.728% 6.4s roots 32768 leaves 2142 cell 0.125
+    owen   n=8 noise6cm 8.02e-03 (1.37x) noise25cm 1.21e-03 (1.58x) flux 2.8450 sd 0.443% (4.8x) reported 0.319% 8.3s roots 32768 leaves 2142 cell 0.125
+    burley n=8 noise6cm 7.84e-03 (1.41x) noise25cm 1.17e-03 (1.63x) flux 2.8445 sd 0.474% (4.2x) reported 0.353% 9.8s roots 32768 leaves 2142 cell 0.125
+lens m1
+    iid    n=8 noise6cm 8.83e-03 (1.00x) noise25cm 1.67e-03 (1.00x) flux 2.8494 sd 0.661% (1.0x) reported 0.538% 9.4s roots 65536 leaves 2142 cell 0.125
+    owen   n=8 noise6cm 6.75e-03 (1.31x) noise25cm 9.52e-04 (1.75x) flux 2.8415 sd 0.390% (2.9x) reported 0.281% 11.8s roots 65536 leaves 2142 cell 0.125
+    burley n=8 noise6cm 6.78e-03 (1.30x) noise25cm 9.66e-04 (1.73x) flux 2.8450 sd 0.373% (3.1x) reported 0.306% 13.8s roots 65536 leaves 2142 cell 0.125
+lens m2
+    iid    n=8 noise6cm 7.35e-03 (1.00x) noise25cm 1.25e-03 (1.00x) flux 2.8498 sd 0.443% (1.0x) reported 0.356% 15.0s roots 131072 leaves 2142 cell 0.125
+    owen   n=8 noise6cm 6.11e-03 (1.20x) noise25cm 8.17e-04 (1.52x) flux 2.8435 sd 0.182% (6.0x) reported 0.167% 18.4s roots 131072 leaves 2142 cell 0.125
+    burley n=8 noise6cm 6.20e-03 (1.19x) noise25cm 8.77e-04 (1.42x) flux 2.8485 sd 0.387% (1.3x) reported 0.297% 22.0s roots 131072 leaves 2142 cell 0.125
+rough m0
+    iid    n=8 noise6cm 9.96e-03 (1.00x) noise25cm 1.79e-03 (1.00x) flux 2.7952 sd 0.843% (1.0x) reported 0.845% 11.0s roots 32768 leaves 2144 cell 0.125
+    owen   n=8 noise6cm 8.78e-03 (1.13x) noise25cm 1.20e-03 (1.49x) flux 2.7904 sd 0.518% (2.6x) reported 0.428% 10.1s roots 32768 leaves 2144 cell 0.125
+    burley n=8 noise6cm 8.56e-03 (1.16x) noise25cm 1.25e-03 (1.44x) flux 2.7947 sd 0.533% (2.5x) reported 0.436% 9.5s roots 32768 leaves 2144 cell 0.125
+rough m1
+    iid    n=8 noise6cm 7.98e-03 (1.00x) noise25cm 1.42e-03 (1.00x) flux 2.8023 sd 0.716% (1.0x) reported 0.561% 15.5s roots 65536 leaves 2144 cell 0.125
+    owen   n=8 noise6cm 6.82e-03 (1.17x) noise25cm 8.38e-04 (1.69x) flux 2.7901 sd 0.281% (6.5x) reported 0.298% 14.5s roots 65536 leaves 2144 cell 0.125
+    burley n=8 noise6cm 6.42e-03 (1.24x) noise25cm 8.16e-04 (1.74x) flux 2.7952 sd 0.474% (2.3x) reported 0.324% 13.9s roots 65536 leaves 2144 cell 0.125
+rough m2
+    iid    n=8 noise6cm 6.49e-03 (1.00x) noise25cm 9.58e-04 (1.00x) flux 2.7969 sd 0.432% (1.0x) reported 0.359% 24.0s roots 131072 leaves 2144 cell 0.125
+    owen   n=8 noise6cm 5.93e-03 (1.09x) noise25cm 6.70e-04 (1.43x) flux 2.7912 sd 0.160% (7.3x) reported 0.176% 22.4s roots 131072 leaves 2144 cell 0.125
+    burley n=8 noise6cm 5.66e-03 (1.15x) noise25cm 6.30e-04 (1.52x) flux 2.7952 sd 0.378% (1.3x) reported 0.277% 21.6s roots 131072 leaves 2144 cell 0.125
+mixed m0
+    iid    n=8 noise6cm 7.27e-03 (1.00x) noise25cm 1.65e-03 (1.00x) flux 9.8328 sd 0.702% (1.0x) reported 0.495% 23.3s roots 65536 leaves 2289 cell 0.125
+    owen   n=8 noise6cm 5.20e-03 (1.40x) noise25cm 7.63e-04 (2.17x) flux 9.8384 sd 0.093% (56.8x) reported 0.174% 25.1s roots 65536 leaves 2289 cell 0.125
+    burley n=8 noise6cm 5.24e-03 (1.39x) noise25cm 8.33e-04 (1.98x) flux 9.8544 sd 0.174% (16.3x) reported 0.163% 27.0s roots 65536 leaves 2289 cell 0.125
+mixed m1
+    iid    n=8 noise6cm 5.69e-03 (1.00x) noise25cm 1.09e-03 (1.00x) flux 9.8358 sd 0.526% (1.0x) reported 0.354% 35.6s roots 131072 leaves 2289 cell 0.125
+    owen   n=8 noise6cm 4.62e-03 (1.23x) noise25cm 6.98e-04 (1.57x) flux 9.8426 sd 0.097% (29.4x) reported 0.118% 37.7s roots 131072 leaves 2289 cell 0.125
+    burley n=8 noise6cm 4.53e-03 (1.26x) noise25cm 7.12e-04 (1.54x) flux 9.8509 sd 0.148% (12.5x) reported 0.142% 40.6s roots 131072 leaves 2289 cell 0.125
+mixed m2
+    iid    n=8 noise6cm 4.85e-03 (1.00x) noise25cm 7.96e-04 (1.00x) flux 9.8516 sd 0.442% (1.0x) reported 0.216% 62.4s roots 262144 leaves 2289 cell 0.125
+    owen   n=8 noise6cm 4.35e-03 (1.11x) noise25cm 6.59e-04 (1.21x) flux 9.8392 sd 0.065% (46.2x) reported 0.070% 63.6s roots 262144 leaves 2289 cell 0.125
+    burley n=8 noise6cm 4.35e-03 (1.11x) noise25cm 6.49e-04 (1.23x) flux 9.8543 sd 0.097% (20.8x) reported 0.108% 66.7s roots 262144 leaves 2289 cell 0.125
+mirror m0
+    iid    n=8 noise6cm 6.80e-03 (1.00x) noise25cm 1.25e-03 (1.00x) flux 6.3591 sd 0.229% (1.0x) reported 0.244% 17.2s roots 32768 leaves 2302 cell 0.125
+    owen   n=8 noise6cm 5.03e-03 (1.35x) noise25cm 5.95e-04 (2.10x) flux 6.3651 sd 0.033% (47.6x) reported 0.053% 15.4s roots 32768 leaves 2302 cell 0.125
+    burley n=8 noise6cm 4.94e-03 (1.38x) noise25cm 5.64e-04 (2.21x) flux 6.3643 sd 0.082% (7.8x) reported 0.053% 13.2s roots 32768 leaves 2302 cell 0.125
+mirror m1
+    iid    n=8 noise6cm 5.76e-03 (1.00x) noise25cm 9.41e-04 (1.00x) flux 6.3620 sd 0.171% (1.0x) reported 0.178% 26.6s roots 65536 leaves 2302 cell 0.125
+    owen   n=8 noise6cm 4.79e-03 (1.20x) noise25cm 5.48e-04 (1.72x) flux 6.3662 sd 0.016% (121.7x) reported 0.034% 23.1s roots 65536 leaves 2302 cell 0.125
+    burley n=8 noise6cm 4.73e-03 (1.22x) noise25cm 5.64e-04 (1.67x) flux 6.3646 sd 0.030% (33.2x) reported 0.030% 19.8s roots 65536 leaves 2302 cell 0.125
+mirror m2
+    iid    n=8 noise6cm 5.22e-03 (1.00x) noise25cm 7.22e-04 (1.00x) flux 6.3657 sd 0.273% (1.0x) reported 0.121% 44.0s roots 131072 leaves 2302 cell 0.125
+    owen   n=8 noise6cm 4.65e-03 (1.12x) noise25cm 5.44e-04 (1.33x) flux 6.3653 sd 0.010% (680.0x) reported 0.012% 37.1s roots 131072 leaves 2302 cell 0.125
+    burley n=8 noise6cm 4.62e-03 (1.13x) noise25cm 5.53e-04 (1.31x) flux 6.3652 sd 0.016% (290.6x) reported 0.012% 30.9s roots 131072 leaves 2302 cell 0.125
+obstructed m0
+    iid    n=8 noise6cm 6.92e-03 (1.00x) noise25cm 1.13e-03 (1.00x) flux 3.1866 sd 0.548% (1.0x) reported 0.770% 8.3s roots 32768 leaves 2512 cell 0.125
+    owen   n=8 noise6cm 5.07e-03 (1.37x) noise25cm 6.34e-04 (1.78x) flux 3.1827 sd 0.070% (60.5x) reported 0.071% 7.6s roots 32768 leaves 2512 cell 0.125
+    burley n=8 noise6cm 5.13e-03 (1.35x) noise25cm 6.16e-04 (1.83x) flux 3.1826 sd 0.090% (37.4x) reported 0.072% 7.2s roots 32768 leaves 2512 cell 0.125
+obstructed m1
+    iid    n=8 noise6cm 5.45e-03 (1.00x) noise25cm 6.84e-04 (1.00x) flux 3.1809 sd 0.289% (1.0x) reported 0.571% 12.3s roots 65536 leaves 2512 cell 0.125
+    owen   n=8 noise6cm 4.81e-03 (1.13x) noise25cm 6.11e-04 (1.12x) flux 3.1825 sd 0.070% (17.2x) reported 0.047% 11.1s roots 65536 leaves 2512 cell 0.125
+    burley n=8 noise6cm 4.72e-03 (1.16x) noise25cm 6.12e-04 (1.12x) flux 3.1831 sd 0.040% (52.5x) reported 0.048% 10.3s roots 65536 leaves 2512 cell 0.125
+obstructed m2
+    iid    n=8 noise6cm 5.19e-03 (1.00x) noise25cm 7.68e-04 (1.00x) flux 3.1818 sd 0.228% (1.0x) reported 0.342% 19.6s roots 131072 leaves 2512 cell 0.125
+    owen   n=8 noise6cm 4.64e-03 (1.12x) noise25cm 6.25e-04 (1.23x) flux 3.1823 sd 0.018% (166.1x) reported 0.021% 17.6s roots 131072 leaves 2512 cell 0.125
+    burley n=8 noise6cm 4.52e-03 (1.15x) noise25cm 6.02e-04 (1.28x) flux 3.1829 sd 0.021% (116.4x) reported 0.019% 16.2s roots 131072 leaves 2512 cell 0.125
+hall m0
+    iid    n=8 noise6cm 5.00e-03 (1.00x) noise25cm 1.52e-03 (1.00x) flux 19.0621 sd 0.337% (1.0x) reported 0.550% 12.7s roots 32768 leaves 4408 cell 0.25
+    owen   n=8 noise6cm 2.49e-03 (2.01x) noise25cm 5.31e-04 (2.87x) flux 19.0966 sd 0.020% (292.2x) reported 0.035% 14.0s roots 32768 leaves 4408 cell 0.25
+    burley n=8 noise6cm 2.46e-03 (2.03x) noise25cm 4.82e-04 (3.16x) flux 19.0951 sd 0.038% (77.0x) reported 0.035% 15.8s roots 32768 leaves 4408 cell 0.25
+hall m1
+    iid    n=8 noise6cm 3.42e-03 (1.00x) noise25cm 9.24e-04 (1.00x) flux 19.0824 sd 0.240% (1.0x) reported 0.375% 18.5s roots 65536 leaves 4408 cell 0.25
+    owen   n=8 noise6cm 2.17e-03 (1.58x) noise25cm 4.43e-04 (2.09x) flux 19.0973 sd 0.017% (193.3x) reported 0.021% 20.1s roots 65536 leaves 4408 cell 0.25
+    burley n=8 noise6cm 2.20e-03 (1.56x) noise25cm 4.43e-04 (2.08x) flux 19.0974 sd 0.019% (157.1x) reported 0.020% 22.7s roots 65536 leaves 4408 cell 0.25
+hall m2
+    iid    n=8 noise6cm 2.63e-03 (1.00x) noise25cm 6.40e-04 (1.00x) flux 19.0846 sd 0.148% (1.0x) reported 0.251% 28.8s roots 131072 leaves 4408 cell 0.25
+    owen   n=8 noise6cm 1.97e-03 (1.34x) noise25cm 3.88e-04 (1.65x) flux 19.0967 sd 0.011% (188.8x) reported 0.013% 31.1s roots 131072 leaves 4408 cell 0.25
+    burley n=8 noise6cm 1.99e-03 (1.33x) noise25cm 3.91e-04 (1.64x) flux 19.0974 sd 0.013% (123.1x) reported 0.012% 34.5s roots 131072 leaves 4408 cell 0.25
+
+# Total squared error against the analytic field
+## iid
+mirror analytic flux 6.365
+  adaptive-m0            n=8 point L1  9.83% relMSE 0.00970 | 6cm L1  9.83% relMSE 0.00970 | 25cm L1  3.57% relMSE 0.00137 | 17.2s leaves 2379
+  adaptive-m1            n=8 point L1  8.90% relMSE 0.00827 | 6cm L1  8.90% relMSE 0.00827 | 25cm L1  3.05% relMSE 0.00105 | 26.6s leaves 2379
+  adaptive-m2            n=8 point L1  8.19% relMSE 0.00736 | 6cm L1  8.19% relMSE 0.00736 | 25cm L1  2.76% relMSE 0.00082 | 44.0s leaves 2379
+hall analytic flux 19.096
+  adaptive-m0            n=8 point L1 11.88% relMSE 0.01065 | 6cm L1 11.88% relMSE 0.01065 | 25cm L1  6.15% relMSE 0.00275 | 12.7s leaves 4464
+  adaptive-m1            n=8 point L1 10.44% relMSE 0.00838 | 6cm L1 10.44% relMSE 0.00838 | 25cm L1  5.18% relMSE 0.00191 | 18.5s leaves 4464
+  adaptive-m2            n=8 point L1  9.36% relMSE 0.00699 | 6cm L1  9.36% relMSE 0.00699 | 25cm L1  4.48% relMSE 0.00141 | 28.8s leaves 4464
+## owen
+mirror analytic flux 6.365
+  adaptive-m0            n=8 point L1  8.69% relMSE 0.00790 | 6cm L1  8.69% relMSE 0.00790 | 25cm L1  2.62% relMSE 0.00066 | 15.4s leaves 2379
+  adaptive-m1            n=8 point L1  8.09% relMSE 0.00731 | 6cm L1  8.09% relMSE 0.00731 | 25cm L1  2.54% relMSE 0.00063 | 23.1s leaves 2379
+  adaptive-m2            n=8 point L1  7.64% relMSE 0.00687 | 6cm L1  7.64% relMSE 0.00687 | 25cm L1  2.51% relMSE 0.00064 | 37.1s leaves 2379
+hall analytic flux 19.096
+  adaptive-m0            n=8 point L1 10.75% relMSE 0.00840 | 6cm L1 10.75% relMSE 0.00840 | 25cm L1  5.00% relMSE 0.00165 | 14.0s leaves 4464
+  adaptive-m1            n=8 point L1  9.70% relMSE 0.00721 | 6cm L1  9.70% relMSE 0.00721 | 25cm L1  4.53% relMSE 0.00135 | 20.1s leaves 4464
+  adaptive-m2            n=8 point L1  8.81% relMSE 0.00635 | 6cm L1  8.81% relMSE 0.00635 | 25cm L1  4.20% relMSE 0.00115 | 31.1s leaves 4464
+## burley
+mirror analytic flux 6.365
+  adaptive-m0            n=8 point L1  8.67% relMSE 0.00787 | 6cm L1  8.67% relMSE 0.00787 | 25cm L1  2.59% relMSE 0.00065 | 13.2s leaves 2379
+  adaptive-m1            n=8 point L1  8.08% relMSE 0.00723 | 6cm L1  8.08% relMSE 0.00723 | 25cm L1  2.56% relMSE 0.00065 | 19.8s leaves 2379
+  adaptive-m2            n=8 point L1  7.66% relMSE 0.00685 | 6cm L1  7.66% relMSE 0.00685 | 25cm L1  2.52% relMSE 0.00065 | 30.9s leaves 2379
+hall analytic flux 19.096
+  adaptive-m0            n=8 point L1 10.73% relMSE 0.00831 | 6cm L1 10.73% relMSE 0.00831 | 25cm L1  4.95% relMSE 0.00162 | 15.8s leaves 4464
+  adaptive-m1            n=8 point L1  9.70% relMSE 0.00716 | 6cm L1  9.70% relMSE 0.00716 | 25cm L1  4.53% relMSE 0.00135 | 22.7s leaves 4464
+  adaptive-m2            n=8 point L1  8.81% relMSE 0.00634 | 6cm L1  8.81% relMSE 0.00634 | 25cm L1  4.21% relMSE 0.00115 | 34.5s leaves 4464

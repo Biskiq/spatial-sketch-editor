@@ -24,27 +24,27 @@ import {
 	MAX_CHART_CUTS,
 	MAX_SURFACE_CHARTS,
 	packSurfaceCharts,
+	SURFACE_BANKS,
 	SURFACE_COLUMNS,
 	SURFACE_NORMALS,
 	surfaceTextureRows,
 } from './surface-layout';
 import { CHART_CUT_COLUMN, chartTapWeights } from './surface-taps';
 
-export type SurfaceBank = 'direct' | 'display' | 'correction';
-const BANKS = ['direct', 'display', 'correction'] as const;
+export type SurfaceBank = 'direct' | 'display' | 'correction' | 'causticRaw' | 'causticReturn';
+const BANKS = ['direct', 'display', 'correction', 'causticRaw', 'causticReturn'] as const;
 /** Texels per chart row: five of frame, then every cut. */
 const CHART_ROW = CHART_CUT_COLUMN + MAX_CHART_CUTS;
 
 /** Rows of one bank addressing `capacity` samples (the coarse field plus every fine slot). */
-const bankRows = (capacity: number) => Math.max(1, surfaceTextureRows(capacity) / 3);
+const bankRows = (capacity: number) => Math.max(1, surfaceTextureRows(capacity) / SURFACE_BANKS);
 
 /**
- * The three banks stacked in one texture, so a receiver binds one sampler for
- * every bank it reads (WebGL2 admits 16 per fragment stage). A bank starts at
- * row `BANKS.indexOf(bank) * bankRows(capacity)`.
+ * The banks stacked in one texture, so a receiver binds one sampler for every
+ * bank it reads. A bank starts at row `BANKS.indexOf(bank) * bankRows(capacity)`.
  */
 function makeValues(capacity: number) {
-	const rows = 3 * bankRows(capacity);
+	const rows = BANKS.length * bankRows(capacity);
 	return new DataTexture(
 		new Uint16Array(4 * SURFACE_COLUMNS * rows),
 		SURFACE_COLUMNS,
@@ -59,6 +59,19 @@ export type SurfacePublication = {
 	visibility: SurfaceVisibility;
 	objects: ReadonlyMap<Object3D, number>;
 };
+
+export type CausticNavigationLight = {
+	readonly raw?: SurfaceLight | null;
+	readonly ret?: SurfaceLight | null;
+};
+
+/** Validate one caustic chart bank before any receiver state is mutated. */
+function validSurfaceLight(light: SurfaceLight | null | undefined, capacity: number): boolean {
+	if (light === null || light === undefined) return true;
+	if (!light || !(light.values instanceof Uint16Array)) return false;
+	if (!Number.isFinite(light.decode) || light.decode <= 0) return false;
+	return light.values.length <= capacity;
+}
 
 type ChartTextures = {
 	readonly range: Node<'vec3'>;
@@ -181,11 +194,15 @@ export function createSurfaceReceiver() {
 	const meta = uniformTexture(empty);
 	const values = uniformTexture(empty);
 	// LF6 captures read only the direct-sky bank, so a bounce can never sample itself.
-	// The correction bank serves the direct-response channel alone.
+	// The correction bank serves the direct-response channel alone; the two
+	// caustic banks are the WS2 navigation term (raw local irradiance and
+	// already-reflected return radiance).
 	const banks = {
 		direct: { row: uniform(0, 'int'), decode: uniform(1) },
 		display: { row: uniform(0, 'int'), decode: uniform(1) },
 		correction: { row: uniform(0, 'int'), decode: uniform(1) },
+		causticRaw: { row: uniform(0, 'int'), decode: uniform(1) },
+		causticReturn: { row: uniform(0, 'int'), decode: uniform(1) },
 	};
 	let candidates = new WeakSet<Object3D>();
 	const objectRanges = new Map<Object3D, Vector3>();
@@ -204,6 +221,8 @@ export function createSurfaceReceiver() {
 		direct: Uint16Array;
 		display: Uint16Array;
 		correction: Uint16Array;
+		causticRaw: Uint16Array;
+		causticReturn: Uint16Array;
 	} | null = null;
 	const allocate = (capacity: number) => {
 		const texture = makeValues(capacity);
@@ -217,6 +236,8 @@ export function createSurfaceReceiver() {
 			direct: data.subarray(0, size),
 			display: data.subarray(size, 2 * size),
 			correction: data.subarray(2 * size, 3 * size),
+			causticRaw: data.subarray(3 * size, 4 * size),
+			causticReturn: data.subarray(4 * size, 5 * size),
 		};
 	};
 
@@ -227,6 +248,8 @@ export function createSurfaceReceiver() {
 			direct: chartRead(textures, banks.direct.row, banks.direct.decode),
 			display: chartRead(textures, banks.display.row, banks.display.decode),
 			correction: chartRead(textures, banks.correction.row, banks.correction.decode),
+			causticRaw: chartRead(textures, banks.causticRaw.row, banks.causticRaw.decode),
+			causticReturn: chartRead(textures, banks.causticReturn.row, banks.causticReturn.decode),
 		},
 		/** Sides wait for their chart; horizontal receivers keep the sparse
 		 * field until their chart installs, so coarse recovery is unchanged. */
@@ -289,10 +312,13 @@ export function createSurfaceReceiver() {
 				storage[bank].set(light.values);
 				banks[bank].decode.value = light.decode;
 			}
-			// A new LF5 publication retires any correction built against the old one.
-			storage.correction.fill(0);
+			// A new LF5 publication retires any correction or caustic bank built
+			// against the old layout.
+			for (const bank of ['correction', 'causticRaw', 'causticReturn'] as const) {
+				storage[bank].fill(0);
+				banks[bank].decode.value = 1;
+			}
 			storage.values.needsUpdate = true;
-			banks.correction.decode.value = 1;
 		},
 		/** Publish sky plus one diffuse bounce for display; `null` restores direct sky. */
 		installDisplay(light: SurfaceLight | null) {
@@ -314,8 +340,73 @@ export function createSurfaceReceiver() {
 			}
 			storage.values.needsUpdate = true;
 		},
-		/** Bytes of one allocated bank (direct, display or correction). */
+		/**
+		 * Validate both chart navigation banks without mutating receiver state.
+		 * The owner calls this before changing its own site bank so installation is
+		 * all-or-nothing.
+		 */
+		validateCausticNavigation(light: CausticNavigationLight | null): boolean {
+			if (storage === null) return false;
+			return (
+				validSurfaceLight(light?.raw ?? null, storage.causticRaw.length) &&
+				validSurfaceLight(light?.ret ?? null, storage.causticReturn.length)
+			);
+		},
+		/**
+		 * G4 Stage 6b WS2 · chart navigation banks. `raw` is local incident Q
+		 * irradiance (shaded once by the material's direct response); `ret` is the
+		 * already-reflected return radiance (added directly). `null` withdraws both
+		 * without uploading texture bytes. Returns false when the bank is invalid
+		 * and leaves both channels unchanged for the owner to fail closed.
+		 */
+		installCausticNavigation(light: CausticNavigationLight | null): boolean {
+			if (storage === null) return false;
+			const raw = light?.raw ?? null;
+			const ret = light?.ret ?? null;
+			if (
+				!validSurfaceLight(raw, storage.causticRaw.length) ||
+				!validSurfaceLight(ret, storage.causticReturn.length)
+			) {
+				return false;
+			}
+			const set = (bank: 'causticRaw' | 'causticReturn', value: SurfaceLight | null) => {
+				if (value) {
+					const target = storage![bank];
+					target.fill(0);
+					target.set(value.values);
+					banks[bank].decode.value = value.decode;
+				} else {
+					banks[bank].decode.value = 1;
+				}
+			};
+			set('causticRaw', raw);
+			set('causticReturn', ret);
+			// Only upload when new chart values were written; a withdraw or decode
+			// reset changes uniforms alone.
+			if (raw !== null || ret !== null) storage.values.needsUpdate = true;
+			return true;
+		},
+		/** Read-only inspection snapshot for tests and qualification evidence. */
+		inspectCausticNavigation() {
+			if (storage === null) return null;
+			return {
+				raw: {
+					row: banks.causticRaw.row.value,
+					decode: banks.causticRaw.decode.value,
+					values: storage.causticRaw.slice(),
+				},
+				ret: {
+					row: banks.causticReturn.row.value,
+					decode: banks.causticReturn.decode.value,
+					values: storage.causticReturn.slice(),
+				},
+				version: storage.values.version,
+			};
+		},
+		/** Bytes of one allocated bank (one of the five stacked chart banks). */
 		bankBytes: () => (storage === null ? 0 : storage.direct.byteLength),
+		/** Bytes of the whole five-bank chart values stack. */
+		banksBytes: () => (storage === null ? 0 : BANKS.length * storage.direct.byteLength),
 		dispose() {
 			objectRanges.clear();
 			storage?.meta.dispose();

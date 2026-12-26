@@ -13,6 +13,7 @@ import {
 	type ValidationResult,
 } from './contract';
 import type { AcceptedDomain, ResolvedSupport, SurfaceAddress } from './domain';
+import type { BoundIncidentDeposit } from './incident-history';
 import { upperTriangleLength, type MeanCovarianceResult } from './moments';
 import type {
 	OwnershipLedger,
@@ -24,11 +25,162 @@ import type {
 	CommittedIntervalSummary,
 	SamplingLaw,
 	SamplingPlan,
+	SamplingPlanSpec,
 	SerializedReplayMetadata,
 } from './sampling-plan';
 import type { BasisLayout, QualifiedUnitConversion } from './units';
 
 export type SpectralDualMapper = (wavelengthNm: number) => readonly number[];
+
+export type OrderedBlockSummary = {
+	readonly sequenceId: string;
+	readonly firstOrdinal: number;
+	readonly count: number;
+	readonly digestChain: string;
+	readonly missCount: number;
+	readonly provisionalCount: number;
+	readonly omittedMassBound: number;
+};
+
+export type OrderedBlockRecordSummary = {
+	readonly digestChain: string;
+	readonly missCount: number;
+	readonly provisionalCount: number;
+	readonly omittedMassBound: number;
+};
+
+export type OrderedPrefixSummary = {
+	readonly sourceId: string;
+	readonly replicateId: string;
+	readonly measurementEpoch: string;
+	readonly sequenceId: string;
+	readonly terminalCount: number;
+	readonly committedRoots: number;
+	readonly committedMisses: number;
+	readonly committedBlocks: number;
+	readonly nextOrdinal: number;
+	readonly complete: boolean;
+	readonly isProvisional: boolean;
+};
+
+export type OrderedReplayBlockInput = {
+	readonly sourceId: string;
+	readonly replicateId: string;
+	readonly sequenceId: string;
+	readonly measurementEpoch: string;
+	readonly planKey: string;
+	readonly firstOrdinal: number;
+	readonly count: number;
+	readonly plan: SamplingPlan;
+	readonly planSpec: SamplingPlanSpec;
+};
+
+export type OrderedRangeDisposition =
+	| { readonly kind: 'new' }
+	| { readonly kind: 'duplicate'; readonly interval: CommittedIntervalRecord }
+	| { readonly kind: 'reject'; readonly reason: string; readonly message: string };
+
+export type OrderedRangeAppendResult =
+	| {
+			readonly ok: true;
+			readonly appended: number;
+			readonly received: number;
+			readonly count: number;
+	  }
+	| {
+			readonly ok: false;
+			readonly reason: string;
+			readonly message: string;
+			readonly issues?: readonly ValidationIssue[];
+	  };
+
+/** Light that roots brought, one entry for each root and place it reached, in root order. */
+export type PreparedLight = {
+	/** Leaf ids or domain keys, each once. */
+	readonly names: readonly string[];
+	/** Index into `names`, one per entry. */
+	readonly place: Uint32Array;
+	/** One vector per entry. */
+	readonly sums: Float64Array;
+	/** Entries up to the end of each root. */
+	readonly ends: Uint32Array;
+};
+
+/** Consecutive planned roots of one source and replicate. */
+export type OrderedRootRange = {
+	readonly sourceId: string;
+	readonly replicateId: string;
+	readonly firstOrdinal: number;
+	readonly count: number;
+};
+
+/**
+ * What an ordered store takes from one block of admitted roots. Plain data, so another worker may
+ * prepare it; the digest chain names every root in it, also those that lit nothing.
+ */
+export type PreparedOrderedBlock = OrderedRootRange & {
+	readonly sequenceId: string;
+	readonly digestChain: string;
+	readonly missCount: number;
+	/** Omitted mass bound of each provisional root, in order. */
+	readonly provisional: readonly number[];
+	readonly leaves: PreparedLight;
+	readonly domains: PreparedLight;
+};
+
+/** A root that was traced without a history; whoever traced it vouches for it. */
+export type RecordedRoot = {
+	/** What names its result: the same words mean the same root. */
+	readonly words: Uint32Array;
+	readonly miss: boolean;
+	/** The light it may lack, or `null` when it is whole. */
+	readonly omittedMassBound: number | null;
+	/** Where it left light, or the root of another block that left the same. */
+	readonly deposits: readonly MeasuredDeposit[] | PreparedRootOf;
+};
+export type PreparedRootOf = { readonly block: PreparedOrderedBlock; readonly index: number };
+export type MeasuredDeposit = Pick<
+	BoundIncidentDeposit,
+	'eventId' | 'leafId' | 'domainKey' | 'payload'
+>;
+
+export type OrderedBlockPreparation = {
+	/** Admit the next roots of the block, in order. */
+	add(rawRoots: readonly unknown[]): PrepareOrderedResult<null>;
+	/** Take the next root of the block as it was recorded. */
+	record(root: RecordedRoot): PrepareOrderedResult<null>;
+	/** The block once every root is in. */
+	finish(): PrepareOrderedResult<PreparedOrderedBlock>;
+};
+
+export type PrepareOrderedResult<T> =
+	| { readonly ok: true; readonly value: T }
+	| {
+			readonly ok: false;
+			readonly reason: string;
+			readonly message: string;
+			readonly issues?: readonly ValidationIssue[];
+	  };
+
+export type OrderedRangeWriter = {
+	readonly reservation: RangeReservationHandle;
+	readonly count: number;
+	readonly receivedCount: number;
+	append(rawRoots: readonly unknown[]): OrderedRangeAppendResult;
+	/** Append the whole range as one block that `prepareOrderedBlock` made, here or in a helper. */
+	appendBlock(block: PreparedOrderedBlock): OrderedRangeAppendResult;
+	commit(options?: { readonly shouldCancel?: () => boolean }): RangeCommitResult;
+	cancel(): ReleaseResult;
+};
+
+export type OrderedRangeBeginResult =
+	| { readonly ok: true; readonly writer: OrderedRangeWriter }
+	| {
+			readonly ok: false;
+			readonly reason: string;
+			readonly message: string;
+			readonly issues?: readonly ValidationIssue[];
+	  };
 
 export type RawMeasureStoreConfig = {
 	readonly domain: AcceptedDomain;
@@ -38,6 +190,14 @@ export type RawMeasureStoreConfig = {
 	readonly allowBoundedTruncation?: boolean;
 	readonly spectralDualMap?: SpectralDualMapper;
 	readonly unitConversion?: QualifiedUnitConversion;
+	/** WS6-correct Slice 1: compact ordered-prefix accumulation mode. */
+	readonly orderedPrefix?: boolean;
+	/**
+	 * Deterministic replay of one already-committed ordered block from the
+	 * frozen, live plan. Required to accept a duplicate ordered block delivery;
+	 * returns the <= reservation.count closed roots in ordinal order.
+	 */
+	readonly replayOrderedBlock?: (input: OrderedReplayBlockInput) => readonly unknown[];
 };
 
 export type RangeCommitResult =
@@ -130,6 +290,8 @@ export type RawReadRequest = {
 	readonly sourceFilter: readonly string[] | null;
 	readonly gains: Readonly<Record<string, number>>;
 	readonly allowProvisional?: boolean;
+	/** `false` for a caller that only wants the light: its covariance is most of a read. */
+	readonly covariance?: false;
 };
 
 export type DomainIntegralRequest = {
@@ -251,6 +413,21 @@ export type RawMeasureReader = {
 	deriveReplayMetadata(sourceId: string): ValidationResult<SerializedReplayMetadata>;
 	readRawMeasure(request: RawReadRequest): ScopedRawReadResult;
 	readDomainIntegral(request: DomainIntegralRequest): ScopedDomainIntegralResult;
+	/** The covered area of a leaf on which no root landed; null for a lit or unknown leaf. */
+	readUnlitSupport?(
+		leafId: string,
+		expectedPartitionGeneration?: string,
+	): { readonly coveredAreaM2: number } | null;
+	/** Ordered-prefix summaries are additive; arbitrary-order readers omit them. */
+	getOrderedPrefixSummary?(sourceId: string, replicateId: string): OrderedPrefixSummary | null;
+	iterateOrderedBlocks?(sourceId: string, replicateId: string): Iterable<OrderedBlockSummary>;
+};
+
+/** Base-gain sums over all launched roots, laid out `[replicate][leaf][channel]`. */
+export type ReplicateLeafSums = {
+	readonly roots: readonly number[];
+	readonly dimension: number;
+	readonly sums: Float64Array;
 };
 
 export type RawMeasureStore = {
@@ -263,9 +440,19 @@ export type RawMeasureStore = {
 	getCommittedCounts(): CommittedCountsSnapshot;
 	deriveReplayMetadata(sourceId: string): ValidationResult<SerializedReplayMetadata>;
 	readRawMeasure(request: RawReadRequest): ScopedRawReadResult;
+	readUnlitSupport?: RawMeasureReader['readUnlitSupport'];
 	readDomainIntegral(request: DomainIntegralRequest): ScopedDomainIntegralResult;
+	/** Raw replicate sums on the named leaves; null for a retired store or unknown source. */
+	readReplicateLeafSums(sourceId: string, leafIds: readonly string[]): ReplicateLeafSums | null;
 	tryCreateReadSnapshot(allocationPlan?: AllocationPlan): ReadSnapshotResult;
 	createReadSnapshot(allocationPlan?: AllocationPlan): RawMeasureReader;
+	/** WS6-correct Slice 1 ordered-prefix extensions (additive). */
+	isOrderedPrefix?(): boolean;
+	beginOrderedRange?(reservation: RangeReservationHandle): OrderedRangeBeginResult;
+	/** Admit traced roots and reduce them to what this store takes. The store does not change. */
+	prepareOrderedBlock?(range: OrderedRootRange): PrepareOrderedResult<OrderedBlockPreparation>;
+	getOrderedPrefixSummary?(sourceId: string, replicateId: string): OrderedPrefixSummary | null;
+	iterateOrderedBlocks?(sourceId: string, replicateId: string): Iterable<OrderedBlockSummary>;
 };
 
 export type MomentAccum = {
@@ -279,6 +466,8 @@ export type CommittedIntervalRecord = {
 	readonly count: number;
 	readonly samplingLaw: SamplingLaw;
 	readonly rootDigests: readonly string[];
+	/** O(1) per-block ordered summary; absent in arbitrary-order mode. */
+	readonly orderedSummary?: OrderedBlockRecordSummary;
 };
 
 export type ReplicateState = {
@@ -290,6 +479,14 @@ export type ReplicateState = {
 	readonly byLeaf: Map<string, MomentAccum>;
 	readonly bySequence: Map<string, { roots: number; misses: number }>;
 	readonly intervals: CommittedIntervalRecord[];
+	/** Ordered-prefix frontier metadata; absent in arbitrary-order mode. */
+	ordered?: {
+		readonly measurementEpoch: string;
+		readonly sequenceId: string;
+		readonly terminalCount: number;
+		nextOrdinal: number;
+		blockCount: number;
+	};
 };
 
 export type StoreSnapshotData = {
@@ -344,6 +541,7 @@ export function cloneReplicateState(rep: ReplicateState): ReplicateState {
 		byLeaf,
 		bySequence,
 		intervals: rep.intervals.map((iv) => ({ ...iv, rootDigests: [...iv.rootDigests] })),
+		...(rep.ordered ? { ordered: { ...rep.ordered } } : {}),
 	};
 }
 

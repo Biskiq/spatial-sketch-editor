@@ -137,6 +137,8 @@ export type SolidExitTableInput = {
 	readonly bounds: { readonly min: Vec3; readonly max: Vec3 };
 	readonly triangles: readonly SolidExitTriangle[];
 	readonly cast: SolidExitCast;
+	/** V1's accepted exact surface; nothing is fitted to the triangles when present. */
+	readonly analytic?: SolidAnalyticSphere;
 };
 
 export type SolidExitTableStats = {
@@ -1913,7 +1915,9 @@ function* buildGenerator(
 	const eps = Math.max(1e-6, size * 1e-5);
 	const maxDistance = size * 4;
 	const ior = mediumIndex(input.medium);
-	const analyticSphere = detectAnalyticSphere(input, center, size, eps, ior);
+	const analyticSphere = input.analytic
+		? { sphere: input.analytic, casts: 0 }
+		: detectAnalyticSphere(input, center, size, eps, ior);
 	if (analyticSphere !== null) {
 		yield analyticSphere.casts;
 		return buildAnalyticSphereTable(input, center, half, ior, analyticSphere, started);

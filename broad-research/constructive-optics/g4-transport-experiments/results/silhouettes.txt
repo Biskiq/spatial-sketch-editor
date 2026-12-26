@@ -1,0 +1,35 @@
+{"arm":"mesh","seg":[32,24],"samples":1152000,"leakSamples":536,"leakPixels":454,"byObj":{"metal":212,"glass":242},"lostOverScored":0.0004380014317171936,"mean":0.9078760871402813,"angP50P95":[4.075743857938665,5.773114664237169],"other":{},"ms":18423}
+    metal o-out  front primary 104 loss share 0.227
+    glass d-out reflection front later 103 loss share 0.168
+    glass d-out reflection front primary 98 loss share 0.214
+    metal o-out  front later 76 loss share 0.115
+    metal o-in  front later 39 loss share 0.061
+    glass d-in  front later 39 loss share 0.064
+    glass d-in  front primary 32 loss share 0.070
+    metal o-in  front primary 31 loss share 0.068
+    glass d-out transmission back later 14 loss share 0.014
+{"arm":"facet","seg":[32,24],"samples":1152000,"leakSamples":0,"leakPixels":0,"byObj":{},"lostOverScored":0,"mean":0.9087691242082709,"angP50P95":[null,null],"other":{},"ms":18745}
+{"arm":"mesh","seg":[64,48],"samples":1152000,"leakSamples":139,"leakPixels":134,"byObj":{"metal":66,"glass":68},"lostOverScored":0.00011447191616353521,"mean":0.9079131199988303,"angP50P95":[2.0821053799623708,2.8774645828893948],"other":{},"ms":19048}
+    metal o-out  front primary 27 loss share 0.226
+    glass d-out reflection front later 27 loss share 0.164
+    metal o-out  front later 24 loss share 0.135
+    glass d-out reflection front primary 21 loss share 0.175
+    glass d-in  front primary 13 loss share 0.109
+    metal o-in  front primary 10 loss share 0.084
+    glass d-in  front later 9 loss share 0.059
+    metal o-in  front later 8 loss share 0.048
+{"arm":"exact1","seg":[32,24],"samples":1152000,"leakSamples":255,"leakPixels":217,"byObj":{"metal":217},"lostOverScored":0.0002105761934949176,"mean":0.9079445858092751,"angP50P95":[4.0245540612128305,5.907991185151566],"other":{},"ms":16694}
+    metal o-out  front primary 104 loss share 0.472
+    metal o-out  front later 83 loss share 0.269
+    metal o-in  front later 37 loss share 0.118
+    metal o-in  front primary 31 loss share 0.141
+{"arm":"mesh","seg":[128,96],"samples":1152000,"leakSamples":25,"leakPixels":25,"byObj":{"metal":11,"glass":14},"lostOverScored":0.000021440530884758315,"mean":0.9079318929320493,"angP50P95":[0.9488035196574445,1.415288566520181],"other":{},"ms":19498}
+    glass d-out reflection front primary 6 loss share 0.268
+    metal o-in  front primary 4 loss share 0.178
+    metal o-out  front primary 4 loss share 0.178
+    glass d-out reflection front later 4 loss share 0.141
+    glass d-in  front later 3 loss share 0.094
+    metal o-out  front later 2 loss share 0.064
+    metal o-in  front later 1 loss share 0.032
+    glass d-in  front primary 1 loss share 0.045
+{"arm":"exact2","seg":[32,24],"samples":1152000,"leakSamples":0,"leakPixels":0,"byObj":{},"lostOverScored":0,"mean":0.9079217575852181,"angP50P95":[null,null],"other":{},"ms":15924}

@@ -1,0 +1,342 @@
+{
+  "contract": "g4-stage-6b-ws5-heap-attribution/v1",
+  "generatedAt": "2026-12-20T01:39:38.458Z",
+  "provenance": {
+    "commit": "518a1b3a5abcf87ce38a58eeaf7923c6fd0846ad",
+    "branch": "feat/g4-stage-6b-ws5-inventory",
+    "trackedSourceDirty": false,
+    "command": "NODE_OPTIONS=--expose-gc --max-old-space-size=6144 vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/heap-attribution.ts"
+  },
+  "fixture": "Cabinet (Stage 6a mirror fixture), receiver mesh only (wrapper dropped), patched 0.5 m, cell 0.03125 m",
+  "cellSizeM": 0.03125,
+  "totals": {
+    "beforeMiB": 95.711,
+    "afterMiB": 150.667,
+    "deltaMiB": 54.956,
+    "deltaNodes": 1443422
+  },
+  "typeDeltas": {
+    "hidden": {
+      "count": 256,
+      "KiB": 91
+    },
+    "string": {
+      "count": 101166,
+      "KiB": 7858.9
+    },
+    "object shape": {
+      "count": 291,
+      "KiB": 26.3
+    },
+    "code": {
+      "count": 3162,
+      "KiB": 640.3
+    },
+    "array": {
+      "count": 217608,
+      "KiB": 10176.2
+    },
+    "number": {
+      "count": 701678,
+      "KiB": 10963.7
+    },
+    "object": {
+      "count": 419251,
+      "KiB": 26517.5
+    },
+    "closure": {
+      "count": 8,
+      "KiB": 0.4
+    },
+    "concatenated string": {
+      "count": 5,
+      "KiB": 0.2
+    },
+    "sliced string": {
+      "count": -3,
+      "KiB": -0.1
+    }
+  },
+  "topNameDeltas": [
+    [
+      "object:Object",
+      {
+        "count": 201640,
+        "KiB": 19717.1
+      }
+    ],
+    [
+      "number:heap number",
+      {
+        "count": 701678,
+        "KiB": 10963.7
+      }
+    ],
+    [
+      "array:(object elements)",
+      {
+        "count": 217604,
+        "KiB": 8639.4
+      }
+    ],
+    [
+      "object:Array",
+      {
+        "count": 217608,
+        "KiB": 6800.3
+      }
+    ],
+    [
+      "string:<long-string:[\"arr\",[[\"str\",\">",
+      {
+        "count": 67017,
+        "KiB": 6791.5
+      }
+    ],
+    [
+      "array:(object properties)",
+      {
+        "count": 2,
+        "KiB": 1536.5
+      }
+    ],
+    [
+      "code:system / TrustedByteArray",
+      {
+        "count": 670,
+        "KiB": 90.6
+      }
+    ],
+    [
+      "code:",
+      {
+        "count": 53,
+        "KiB": 69.4
+      }
+    ],
+    [
+      "hidden:system / DoubleStringCache",
+      {
+        "count": 0,
+        "KiB": 62
+      }
+    ],
+    [
+      "code:system / BytecodeArray",
+      {
+        "count": 177,
+        "KiB": 57.4
+      }
+    ],
+    [
+      "code:system / FeedbackVector",
+      {
+        "count": 134,
+        "KiB": 51.8
+      }
+    ],
+    [
+      "code:(instruction stream for buildMeshFromCells)",
+      {
+        "count": 1,
+        "KiB": 42.3
+      }
+    ],
+    [
+      "code:(instruction stream for buildV1ReceiverGeometry)",
+      {
+        "count": 1,
+        "KiB": 31.8
+      }
+    ],
+    [
+      "hidden:system / WeakArrayList",
+      {
+        "count": 147,
+        "KiB": 26.6
+      }
+    ],
+    [
+      "code:system / ProtectedFixedArray",
+      {
+        "count": 52,
+        "KiB": 23.9
+      }
+    ],
+    [
+      "code:(BASELINE instruction stream)",
+      {
+        "count": 38,
+        "KiB": 18.7
+      }
+    ],
+    [
+      "code:system / ScopeInfo",
+      {
+        "count": 199,
+        "KiB": 18.1
+      }
+    ],
+    [
+      "code:(constant pool)",
+      {
+        "count": 146,
+        "KiB": 16.3
+      }
+    ],
+    [
+      "object shape:system / Map",
+      {
+        "count": 183,
+        "KiB": 12.9
+      }
+    ],
+    [
+      "code:(instruction stream for chartPatches)",
+      {
+        "count": 1,
+        "KiB": 11.8
+      }
+    ],
+    [
+      "code:(instruction stream for patchGeometry)",
+      {
+        "count": 1,
+        "KiB": 9
+      }
+    ],
+    [
+      "code:(instruction stream for prepareCoverageSource)",
+      {
+        "count": 1,
+        "KiB": 8.8
+      }
+    ],
+    [
+      "code:system / ObjectBoilerplateDescription",
+      {
+        "count": 87,
+        "KiB": 8.7
+      }
+    ],
+    [
+      "code:(instruction stream for worldFaces)",
+      {
+        "count": 1,
+        "KiB": 8.3
+      }
+    ],
+    [
+      "code:system / FeedbackMetadata",
+      {
+        "count": 150,
+        "KiB": 7.8
+      }
+    ],
+    [
+      "code:system / LoadHandler",
+      {
+        "count": 249,
+        "KiB": 7.8
+      }
+    ],
+    [
+      "object shape:system / DescriptorArray",
+      {
+        "count": 37,
+        "KiB": 7
+      }
+    ],
+    [
+      "code:(instruction stream for cloneAndFreeze)",
+      {
+        "count": 1,
+        "KiB": 6.8
+      }
+    ],
+    [
+      "code:(instruction stream for sharedBoundaryFragments)",
+      {
+        "count": 1,
+        "KiB": 6.7
+      }
+    ],
+    [
+      "code:(instruction stream for createReceiverMesh)",
+      {
+        "count": 1,
+        "KiB": 6.5
+      }
+    ],
+    [
+      "code:system / AllocationSite",
+      {
+        "count": 112,
+        "KiB": 5.2
+      }
+    ],
+    [
+      "code:(code)",
+      {
+        "count": 53,
+        "KiB": 5
+      }
+    ],
+    [
+      "code:(shared function info)",
+      {
+        "count": 69,
+        "KiB": 4.9
+      }
+    ],
+    [
+      "code:(instruction stream for mergeSlivers)",
+      {
+        "count": 1,
+        "KiB": 4.7
+      }
+    ],
+    [
+      "code:(instruction stream for visit)",
+      {
+        "count": 1,
+        "KiB": 4.6
+      }
+    ],
+    [
+      "code:system / WeakArrayList",
+      {
+        "count": 62,
+        "KiB": 4.5
+      }
+    ],
+    [
+      "code:(instruction stream for tagCanonicalValue)",
+      {
+        "count": 1,
+        "KiB": 4.4
+      }
+    ],
+    [
+      "code:(instruction stream for planarCharts)",
+      {
+        "count": 1,
+        "KiB": 4.3
+      }
+    ],
+    [
+      "code:(instruction stream for validateAndFreeze)",
+      {
+        "count": 1,
+        "KiB": 4.2
+      }
+    ],
+    [
+      "code:(instruction stream for clip)",
+      {
+        "count": 1,
+        "KiB": 4.2
+      }
+    ]
+  ]
+}

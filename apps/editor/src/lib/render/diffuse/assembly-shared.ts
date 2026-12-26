@@ -290,6 +290,7 @@ type CastWorkLike = {
 	uncertain: number;
 	recast?: number;
 	retained?: number;
+	chromaticChordGated?: number;
 };
 
 function castShared(
@@ -313,6 +314,7 @@ function castShared(
 		row.target[k] = REJECTED;
 		row.distance[k] = 0;
 		row.weight[k] = 0;
+		row.chord[k] = 0;
 		return;
 	}
 	const frameWorld = frameOf(scene.occurrences.get(framePath)!);
@@ -333,11 +335,13 @@ function castShared(
 		stats.externalQueries++;
 		const hit = classify(set, result);
 		countHit(work, hit.target);
+		if (hit.chromaticChordGated) work.chromaticChordGated = (work.chromaticChordGated ?? 0) + 1;
 		row.target[k] = hit.target;
 		row.distance[k] = hit.distance;
 		row.origin.set(origin, base);
 		row.direction.set(direction, base);
 		row.transmission.set(hit.transmission, base);
+		row.chord[k] = hit.chord ? 1 : 0;
 		row.weight[k] = 1;
 		return;
 	}
@@ -348,6 +352,7 @@ function castShared(
 	row.transmission[base] = 0;
 	row.transmission[base + 1] = 0;
 	row.transmission[base + 2] = 0;
+	row.chord[k] = 0;
 	row.weight[k] = 1;
 	countHit(work, targetLocal);
 	stats.skippedInternal++;

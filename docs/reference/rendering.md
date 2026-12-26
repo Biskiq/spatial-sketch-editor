@@ -43,6 +43,8 @@ specific regression qualification, fallback work and parity requirements now. Pr
 evidence as measured. Retain physical, CPU-reference, lifecycle, accessibility, live WebGPU and
 Stage/visitor agreement requirements. A lower quality profile still requires usable WebGPU.
 
+G4 already withholds on other observed backends with `webgpu-required`. Preserve every numerical, architectural and performance gate.
+
 **Implementation gap.** `renderer-backend.ts` is the sole construction site. On the planning base
 Three r187 can still fall back internally and `canvas-lifecycle.ts` can explicitly retry WebGL2.
 These are retirement work. A successful initialization on the wrong backend cannot qualify.

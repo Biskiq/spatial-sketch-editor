@@ -15,6 +15,8 @@ import { refreshEntityReflections } from './scene-entity-reflection';
 import { createAssemblyDrawRoots } from './scene-assembly-draw-roots';
 import { itemBounds } from './scene-item-bounds';
 import { registerOpticalEntity } from './optics/identity';
+import type { SurfaceProxy } from './resources/exact-surface-material';
+import { registerExactCandidate } from './optics/exact-surface-admission';
 import { Group, Mesh, type Object3D } from 'three';
 import type { EntityReflection } from './reflection-bindings';
 import { countWork } from '@portfolio/layout-core/kernel';
@@ -93,6 +95,8 @@ export type SceneEntityRepresentationOptions = {
 	readonly onModelDrawn?: (id: string) => void;
 	/** A primitive/Form item drew its arrived texture look. */
 	readonly onItemDrawn?: (id: string) => void;
+	/** A primitive/Form item reflects another capture; its surface is what it was. */
+	readonly onReflectionBound?: (id: string) => void;
 	/** A model's load status changed. */
 	readonly onModelState?: (id: string, state: SceneModelState) => void;
 	/** Optional Stage-only sink for sampled Finish view outcomes. */
@@ -132,6 +136,10 @@ type VariantLease = {
 };
 
 export type RetainedItem = {
+	/** V1's admitted exact surface, or null for triangles. */
+	exact: SurfaceProxy | null;
+	/** Withdraws an authored solid from exact admission. */
+	withdraw: (() => void) | null;
 	reflection?: ReflectionBinding | null;
 	materialInputs: Parameters<MaterialStore['acquire']>;
 	readonly key: string;
@@ -181,8 +189,9 @@ function texturedDescriptor(
 function withReflection(
 	[descriptor, maps, source, views]: RetainedItem['materialInputs'],
 	reflection?: ReflectionBinding | null,
+	exact: SurfaceProxy | null = null,
 ): RetainedItem['materialInputs'] {
-	return [descriptor, maps, source, views, reflection];
+	return [descriptor, maps, source, views, reflection, exact];
 }
 
 /** The descriptor a retained item acquires, with a sampled plan kept beside it. */
@@ -219,7 +228,7 @@ function setMaterial(
 	inputs = entry.materialInputs,
 	reflection = entry.reflection,
 ) {
-	const next = store.acquire(...withReflection(inputs, reflection));
+	const next = store.acquire(...withReflection(inputs, reflection, entry.exact));
 	entry.mesh.material = next.material;
 	entry.material.release();
 	entry.material = next;
@@ -421,6 +430,8 @@ export function createSceneEntityRepresentation(
 				? (object3d.add(group), onRoot(item.id, group) ?? null)
 				: assemblyRoots.attach(item.component, group, mesh);
 		const entry: RetainedItem = {
+			exact: null,
+			withdraw: null,
 			materialInputs,
 			reflection,
 			key: item.key,
@@ -437,6 +448,21 @@ export function createSceneEntityRepresentation(
 			generation: 0,
 			unregister,
 		};
+		if (
+			item.geometry.kind === 'unit' &&
+			(item.geometry.shape === 'sphere' || item.geometry.shape === 'cylinder')
+		)
+			entry.withdraw = registerExactCandidate(mesh, {
+				kind: item.geometry.shape,
+				material: () => entry.material.material,
+				bind(exact) {
+					entry.exact = exact;
+					setMaterial(options.store, entry);
+					// The silhouette changed: shadow maps and every World product re-read it.
+					options.casters?.publish({ kind: 'changed', entity: item.id });
+					options.onItemDrawn?.(item.id);
+				},
+			});
 		loadTextures(entry, item);
 		return entry;
 	}
@@ -483,8 +509,12 @@ export function createSceneEntityRepresentation(
 						);
 					}
 					existing.item = item;
+					// With the same key only the glow can differ: arrived textures stay.
 					existing.materialInputs = [
-						nextBase,
+						{
+							...existing.materialInputs[0],
+							emissiveLinear: nextBase.emissiveLinear,
+						} as StandardMaterialDescriptor,
 						existing.materialInputs[1],
 						existing.materialInputs[2],
 						existing.materialInputs[3],
@@ -492,7 +522,7 @@ export function createSceneEntityRepresentation(
 					];
 					if (existing.reflection !== reflection) {
 						setMaterial(options.store, existing, existing.materialInputs, reflection);
-						options.onItemDrawn?.(item.id);
+						options.onReflectionBound?.(item.id);
 					} else if (emissionChangedNow) {
 						options.onItemDrawn?.(item.id);
 					}

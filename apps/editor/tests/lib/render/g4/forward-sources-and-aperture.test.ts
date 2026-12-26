@@ -15,6 +15,7 @@ import { coneSolidAngle } from '$lib/render/emitters/sampling';
 import {
 	computeOpticalSceneAperture,
 	createSceneApertureFromBounds,
+	createSkyCasterGuide,
 	verifyApertureEnclosesBounds,
 } from '$lib/render/g4/forward-aperture';
 import {
@@ -289,6 +290,75 @@ describe('G4 Stage 2a · A1 source emission measures, A2 enclosing aperture & A7
 		const reachLight = (reachPt as Extract<typeof reachPt, { kind: 'point' }>).light;
 		expect(pointDistanceFalloffResidual(reachLight, 5.0)).toBe(0); // beyond range=4
 		expect(coneSolidAngle(alpha)).toBeGreaterThan(0);
+	});
+
+	it('A7: caster-guided sky mixture is unbiased for smooth and frosted caster bounds', () => {
+		const aperture = createSceneApertureFromBounds({ min: [-3, -3, -3], max: [3, 3, 3] });
+		const report = admitForwardSources([
+			{ kind: 'sky', sourceId: 'sky', field: { kind: 'uniform', radiance: [2, 3, 4] } },
+		]);
+		const sky = report.admitted[0]!;
+		const configs: {
+			name: string;
+			bounds: import('$lib/render/g4/forward-aperture').SceneBox[];
+		}[] = [
+			{
+				name: 'smooth',
+				bounds: [{ min: [-0.7, -0.9, 0.4], max: [0.6, -0.1, 1.4] }],
+			},
+			{
+				name: 'frosted layered bounds',
+				bounds: [
+					{ min: [-1.1, -1.2, 0.2], max: [0.8, -0.2, 1.2] },
+					{ min: [-0.3, -0.8, -0.6], max: [1.0, 0.7, 0.5] },
+				],
+			},
+			{
+				name: 'flat pane beside a solid',
+				bounds: [
+					{ min: [-1.2, -1.0, 0.3], max: [1.1, 0.9, 0.3] },
+					{ min: [-0.7, -0.9, -1.2], max: [0.6, -0.1, -0.4] },
+				],
+			},
+		];
+		for (const config of configs) {
+			const guide = createSkyCasterGuide(config.bounds);
+			expect(guide, config.name).not.toBeNull();
+			expect(guide!.boxes, config.name).toHaveLength(config.bounds.length);
+			// Fixed direction draws; average the guided mixture over independent
+			// guide-choice and position grids. Baseline score is exact for each
+			// fixed direction, so any density-normalization error shows directly.
+			for (const [uDir1, uDir2, uChoice] of [
+				[0.17, 0.31, 0.42],
+				[0.73, 0.19, 0.88],
+			] as const) {
+				const baseline = sampleForwardEmission(sky, aperture, 0.5, 0.5, uDir1, uDir2, uChoice);
+				let sum = 0;
+				let samples = 0;
+				for (let g = 0; g < 24; g++) {
+					const guideChoice = (g + 0.5) / 24;
+					for (let i = 0; i < 40; i++) {
+						for (let j = 0; j < 40; j++) {
+							const sample = sampleForwardEmission(
+								sky,
+								aperture,
+								(i + 0.5) / 40,
+								(j + 0.5) / 40,
+								uDir1,
+								uDir2,
+								uChoice,
+								guide,
+								guideChoice,
+							);
+							sum += sample.scoreRgb[0];
+							samples += 1;
+						}
+					}
+				}
+				const guided = sum / samples;
+				expect(Math.abs(guided - baseline.scoreRgb[0]) / baseline.scoreRgb[0], config.name).toBeLessThan(0.02);
+			}
+		}
 	});
 
 	it('A2: half-diagonal enclosing sphere covers all 8 corners across directions while max-coordinate radius fails', async () => {

@@ -24,6 +24,9 @@ import {
 import { worldTriangles } from '../optical/pane-geometry';
 import { transformAperture } from '../layout-apertures';
 import { captureDependency, digest } from './capture-dependency';
+import { ANALYTIC_SURFACES, analyticSurfaceKey } from './exact-surface';
+import { exactKindOf } from './exact-surface-admission';
+import { drawableIdOf } from './drawable-id';
 import type { OpticalAperture } from './types';
 
 const ATTRIBUTES = ['normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3', 'color'];
@@ -216,6 +219,8 @@ export type CaptureLease = {
 	meshes: ReadonlySet<string>;
 	materials: ReadonlySet<string>;
 	coveragePlanes: CoveragePlanes;
+	/** What each occurrence is drawn with, slot by slot (`OpticalMaterial.drawableId`). */
+	drawables: ReadonlyMap<string, readonly (string | null)[]>;
 	/**
 	 * Stable SHA-256 of the accepted optical structure: occurrence identities,
 	 * mesh content keys, resolved optical material content (side, interface and
@@ -313,18 +318,25 @@ function createMaterialResolver(
 			const procedural = material.maskNode != null && !isSliceClipMask(material.maskNode);
 			const unsupportedMaterial =
 				pane === null && solid === null && (procedural || uncertainCoverage(material));
+			// Only a cut-out asks its images what a ray meets.
+			const cutout = material.alphaTest > 0 || Boolean(material.alphaTestNode);
 			const key = JSON.stringify([
-				material.uuid,
+				// Another reflection of the room draws the same surface with another material.
+				drawableIdOf(material),
 				material.side,
 				unsupportedMaterial,
-				material.alphaTest,
-				material.opacity,
-				material.vertexColors,
-				material.colorNode?.uuid,
-				material.opacityNode?.uuid,
-				material.alphaTestNode?.uuid,
-				textureIdentity(material.map),
-				textureIdentity(material.alphaMap),
+				...(cutout
+					? [
+							material.alphaTest,
+							material.opacity,
+							material.vertexColors,
+							material.colorNode?.uuid,
+							material.opacityNode?.uuid,
+							material.alphaTestNode?.uuid,
+							textureIdentity(material.map),
+							textureIdentity(material.alphaMap),
+						]
+					: []),
 				pane,
 				solid?.key ?? null,
 				// The shared admission decision is part of the material identity: a
@@ -347,7 +359,7 @@ function createMaterialResolver(
 			const id = key + (unsupported ?? '');
 			const result: OpticalMaterial = {
 				id,
-				drawableId: material.uuid,
+				drawableId: drawableIdOf(material),
 				side: material.side,
 				surface:
 					pane !== null
@@ -359,6 +371,7 @@ function createMaterialResolver(
 									// the actual incidence through the same sheet model.
 									transmission: sheetTransmission(1, pane.colour),
 									sheetColour: srgbToLinear(pane.colour),
+									roughness: pane.roughness,
 								}
 						: solid !== null
 							? { kind: 'dielectric', medium: solid }
@@ -378,7 +391,7 @@ function createMaterialResolver(
 export function createOpticalCapture() {
 	const meshCache = new WeakMap<
 		BufferGeometry,
-		Map<boolean, { stamp: unknown[]; key: string; bytes: number }>
+		Map<string, { stamp: unknown[]; key: string; bytes: number }>
 	>();
 	return async function capture(
 		roots: readonly Object3D[],
@@ -387,6 +400,8 @@ export function createOpticalCapture() {
 		signal?: AbortSignal,
 	) {
 		const occurrences = new Map<string, { structure: string; transform: string }>();
+		const drawables = new Map<string, readonly (string | null)[]>();
+		const drawn = new Map<string, readonly SourceMaterial[]>();
 		const meshes = new Set<string>();
 		const materials = new Set<string>();
 		const changed: Occurrence[] = [];
@@ -435,20 +450,27 @@ export function createOpticalCapture() {
 			];
 			const entries = meshCache.get(geometry) ?? new Map();
 			meshCache.set(geometry, entries);
-			let entry = entries.get(drawMaterials);
+			// The representation is part of the content key: see `exact-surface.ts`.
+			const kind = exactKindOf(source);
+			const analytic = kind && ANALYTIC_SURFACES[kind];
+			const variant = `${drawMaterials}|${kind}`;
+			let entry = entries.get(variant);
 			if (
 				!entry ||
 				!sameValues(stamp, entry.stamp) ||
 				(!payload.has(entry.key) && !previous?.meshes.has(entry.key))
 			) {
 				try {
-					const data = await copyMesh(geometry, ranges);
+					const copy = await copyMesh(geometry, ranges);
+					const data: MeshBytes = analytic
+						? { ...copy, key: copy.key + analyticSurfaceKey(analytic), analytic }
+						: copy;
 					const dataBytes =
 						data.position.byteLength +
 						(data.index?.byteLength ?? 0) +
 						Object.values(data.attributes).reduce((sum, { values }) => sum + values.byteLength, 0);
 					entry = { stamp, key: data.key, bytes: dataBytes };
-					entries.set(drawMaterials, entry);
+					entries.set(variant, entry);
 					if (!previous?.meshes.has(data.key)) payload.set(data.key, data);
 				} catch {
 					unqualified.push(path);
@@ -523,6 +545,11 @@ export function createOpticalCapture() {
 					...(repeat === undefined ? {} : { repeat }),
 				};
 				stableOccurrences.push(record);
+				drawables.set(
+					id,
+					materialIds.map((name, slot) => (name === null ? null : drawableIdOf(source[slot]!))),
+				);
+				drawn.set(id, source);
 				const structure = JSON.stringify([
 					record.identity,
 					record.mesh,
@@ -554,14 +581,18 @@ export function createOpticalCapture() {
 			stableOccurrences,
 			resolved.values(),
 			update.apertures ?? [],
+			unqualified,
 		);
 		return {
 			update,
+			/** The materials behind `lease.drawables`; not kept, for they hold on to their scene. */
+			drawn,
 			lease: {
 				occurrences,
 				meshes,
 				materials,
 				coveragePlanes: coverage.retained,
+				drawables,
 				dependency,
 			} satisfies CaptureLease,
 		};

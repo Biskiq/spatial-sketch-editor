@@ -182,6 +182,7 @@ function makeWorkerHarness(
 	options: {
 		readonly yieldBetweenRoots?: boolean;
 		readonly onProgress?: (event: G4WorkerProgressEvent) => void;
+		readonly wrapperBytes?: number;
 	} = {},
 ) {
 	const hosts: ReturnType<typeof createG4ReceiverWorkerHost>[] = [];
@@ -213,7 +214,11 @@ function makeWorkerHarness(
 				],
 				maxPageBytes: 4096,
 				yieldBetweenRoots: options.yieldBetweenRoots ?? false,
-				sessionOptions: { maxEventCount: 16, maxRootScoreEntries: 64 },
+				sessionOptions: {
+					maxEventCount: 16,
+					maxRootScoreEntries: 64,
+					...(options.wrapperBytes !== undefined ? { wrapperBytes: options.wrapperBytes } : {}),
+				},
 				...(options.onProgress ? { onProgress: options.onProgress } : {}),
 			});
 			hosts.push(created);
@@ -500,7 +505,7 @@ describe('Stage 2c packed page codecs', () => {
 describe('Stage 2c bounded worker delivery, cancellation and crash recovery', () => {
 	it('publishes packed milestones through the four-family host, enforces identity, and releases leases', async () => {
 		const fixture = makeWorkerFixture();
-		const { client, hosts } = makeWorkerHarness(fixture);
+		const { client, hosts } = makeWorkerHarness(fixture, { wrapperBytes: 4096 });
 		const ack = await client.installSnapshot(installInput(fixture));
 		expect(ack).toMatchObject({
 			ok: true,
@@ -529,6 +534,8 @@ describe('Stage 2c bounded worker delivery, cancellation and crash recovery', ()
 		expect(fixture.ownership.getStatus().residentHoldingCount).toBeLessThan(heldResidents);
 		const host = hosts[0]!;
 		const session = host.getSession()!;
+		// Wrapper bytes supplied through worker-host sessionOptions are charged by the session.
+		expect(session.estimate.breakdown.wrapper).toBe(4096);
 		const current = session.readCurrent();
 		expect(current.ok).toBe(true);
 		if (current.ok) {

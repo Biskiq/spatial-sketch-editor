@@ -6,7 +6,9 @@
  */
 import {
 	G4_DIMENSION_MAP_VERSION,
+	encodeCanonicalElement,
 	encodeCanonicalTuple,
+	joinCanonicalTuple,
 	issue,
 	isNonEmptyString,
 	isNonNegativeInteger,
@@ -20,12 +22,13 @@ export const SAMPLING_PURPOSES = [
 	'split-a',
 	'split-b',
 	'training',
+	'validation',
 	'estimation',
 	'external-audit',
 ] as const;
 
 export type SamplingPurpose = (typeof SAMPLING_PURPOSES)[number];
-export type PilotSamplingPurpose = 'discovery' | 'split-a' | 'split-b' | 'training';
+export type PilotSamplingPurpose = 'discovery' | 'split-a' | 'split-b' | 'training' | 'validation';
 
 export type ProposalOrigin =
 	| { readonly kind: 'analytic-fixed' }
@@ -100,13 +103,19 @@ export function validateProposalOrigin(
 		return;
 	}
 	if (origin.kind === 'frozen-pilot') {
-		const validPilots: readonly string[] = ['discovery', 'split-a', 'split-b', 'training'];
+		const validPilots: readonly string[] = [
+			'discovery',
+			'split-a',
+			'split-b',
+			'training',
+			'validation',
+		];
 		if (!isNonEmptyString(origin.pilotPurpose) || !validPilots.includes(origin.pilotPurpose))
 			issues.push(
 				issue(
 					`${path}.pilotPurpose`,
 					'invalid-pilot-purpose',
-					'pilotPurpose must be discovery, split-a, split-b or training.',
+					'pilotPurpose must be discovery, split-a, split-b, training or validation.',
 				),
 			);
 		if (!isNonEmptyString(origin.pilotMeasurementEpoch))
@@ -261,15 +270,27 @@ export function bounceDimension(bounce: number, slot: BounceDimensionSlot): numb
 	return dimension;
 }
 
+/** Encoded once for a run of ordinals in one replicate; the key is unchanged. */
+let launchPrefix: (Omit<LaunchIdentity, 'ordinal'> & { readonly elements: string }) | null = null;
+
 /** Canonical launch identity: `(measurementEpoch, sourceId, replicateId, ordinal)` only. */
 export function launchIdentityKey(identity: LaunchIdentity): string {
-	return encodeCanonicalTuple([
-		'g4-launch/v1',
-		identity.measurementEpoch,
-		identity.sourceId,
-		identity.replicateId,
-		identity.ordinal,
-	]);
+	const { measurementEpoch, sourceId, replicateId } = identity;
+	if (
+		!launchPrefix ||
+		launchPrefix.measurementEpoch !== measurementEpoch ||
+		launchPrefix.sourceId !== sourceId ||
+		launchPrefix.replicateId !== replicateId
+	)
+		launchPrefix = {
+			measurementEpoch,
+			sourceId,
+			replicateId,
+			elements: ['g4-launch/v1', measurementEpoch, sourceId, replicateId]
+				.map(encodeCanonicalElement)
+				.join(','),
+		};
+	return joinCanonicalTuple([launchPrefix.elements, encodeCanonicalElement(identity.ordinal)]);
 }
 
 /** Canonical collision-free key for one typed random coordinate. */

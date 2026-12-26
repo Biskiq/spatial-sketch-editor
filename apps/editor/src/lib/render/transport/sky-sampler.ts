@@ -27,6 +27,8 @@ export type SkySampler = {
 	readonly power: number;
 	readonly cells: number;
 	readonly bytes: number;
+	/** Row by row from the zenith: the chance to pick a cell up to this one, and its density. */
+	table(): { cumulative: Float64Array; density: Float64Array; readonly share: number };
 };
 
 function direction(cosTheta: number, phi: number): Vec3 {
@@ -77,6 +79,11 @@ export function createSkySampler(radiance: (d: Vec3) => Rgb): SkySampler {
 		cells: n,
 		bytes: mass.byteLength + omega.byteLength + cdf.byteLength,
 		pdf,
+		table: () => ({
+			cumulative: cdf,
+			density: mass.map((m, k) => (total > 0 ? m / (total * omega[k]!) : 0)),
+			share: table,
+		}),
 		sample(u0, u1, u2) {
 			if (u0 >= table) {
 				const z = 1 - 2 * u1;

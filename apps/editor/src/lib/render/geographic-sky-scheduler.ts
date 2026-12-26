@@ -8,13 +8,17 @@
  * - monotonic token cancellation so a late or cancelled result never installs
  *   over a newer accepted instant or rollback.
  *
- * E1 directional upgrade: a product evaluated with the labelled isotropic
+ * E1 directional upgrade: a table that is shipped or was solved before is read by
+ * the evaluation worker itself, so its recipe never passes through a preview.
+ * Without one, a product evaluated with the labelled isotropic
  * preview transport starts (once per recipe) the asynchronous preparation of
  * the recipe's directional table (`atmosphere-preparation.ts`). When it is
  * ready the table is installed in the evaluation worker and the latest request
  * is evaluated again, so the World moves from preview to the qualified
  * transport without ever waiting on preparation.
  */
+import { DIRECTIONAL_GPU_BYTES } from './atmosphere/gpu/memory';
+import { pageCapacity } from './optics/app-capacity';
 import type { SceneGeographicSky } from '@portfolio/project-model/units';
 import { rehydrateSkyRadianceMap } from './atmosphere';
 import type { EarthRecipe } from './atmosphere/spectral/medium';
@@ -149,6 +153,8 @@ type PendingInstall = {
 function readableReply(data: unknown): GeographicSkyWorkerResponse | null {
 	if (typeof data !== 'object' || data === null) return null;
 	const message = data as Record<string, unknown>;
+	if (message.kind === 'held')
+		return Array.isArray(message.recipeKeys) ? (data as GeographicSkyWorkerResponse) : null;
 	if (typeof message.id !== 'number' || typeof message.ok !== 'boolean') return null;
 	if (message.kind === 'installed') return data as GeographicSkyWorkerResponse;
 	if (message.kind !== undefined && message.kind !== 'evaluated') return null;
@@ -163,9 +169,13 @@ function readableReply(data: unknown): GeographicSkyWorkerResponse | null {
  * terminates the worker, rejects every evaluation in flight (each then runs on
  * this thread, as a labelled preview: this realm holds no directional table)
  * and settles every installation as `unreachable`; `onBroken` tells the
- * scheduler so it stops preparing tables nobody can hold.
+ * scheduler so it stops preparing tables nobody can hold. `onHeld` reports the
+ * tables the realm holds after it found one by itself (`directional-tables.ts`).
  */
-function createWorkerEvaluator(onBroken: () => void): OwnedEvaluator {
+function createWorkerEvaluator(
+	onBroken: () => void,
+	onHeld: (recipeKeys: readonly string[]) => void,
+): OwnedEvaluator {
 	if (typeof Worker === 'undefined') {
 		return {
 			workerBacked: false,
@@ -184,6 +194,7 @@ function createWorkerEvaluator(onBroken: () => void): OwnedEvaluator {
 		const installs = new Map<number, PendingInstall>();
 		let workerBroken = false;
 		let disposed = false;
+		let ledger: ReturnType<ReturnType<typeof pageCapacity>['join']> | null = null;
 		const settleAll = (reason: string) => {
 			for (const entry of inflight.values()) {
 				clearTimeout(entry.timer);
@@ -207,6 +218,10 @@ function createWorkerEvaluator(onBroken: () => void): OwnedEvaluator {
 			const message = readableReply(event.data);
 			if (message === null) {
 				abandonRealm('unreadable geographic sky worker reply');
+				return;
+			}
+			if (message.kind === 'held') {
+				onHeld(message.recipeKeys);
 				return;
 			}
 			if (message.kind === 'installed') {
@@ -241,11 +256,7 @@ function createWorkerEvaluator(onBroken: () => void): OwnedEvaluator {
 				nextId += 1;
 				const id = nextId;
 				const request: GeographicSkyWorkerRequest = { kind: 'directional', id, recipe, blocks };
-				const transfer = blocks.flatMap((b) => [
-					b.rayleigh.buffer,
-					b.aerosol.buffer,
-					b.groundIrradiance.buffer,
-				]);
+				const transfer = blocks.flatMap((b) => [b.moments.buffer, b.groundIrradiance.buffer]);
 				return new Promise<DirectionalInstallOutcome>((settle) => {
 					const timer = setTimeout(
 						() => abandonRealm('geographic sky worker did not acknowledge an installation'),
@@ -267,7 +278,20 @@ function createWorkerEvaluator(onBroken: () => void): OwnedEvaluator {
 				if (workerBroken || disposed) return defaultAsyncEvaluate(plainSky, quality);
 				nextId += 1;
 				const id = nextId;
-				const request: GeographicSkyWorkerRequest = { id, sky: plainSky, quality };
+				// The worker may have to solve the sky's table on the GPU. The page has the ledger, so room for
+				// that is set aside here until the answer is back; without it the table comes from the CPU.
+				ledger ??= pageCapacity().join();
+				const room = ledger.capacity.reserve(
+					'geographic-sky',
+					{ gpu: DIRECTIONAL_GPU_BYTES, cpu: 0 },
+					'job-scratch',
+				);
+				const request: GeographicSkyWorkerRequest = {
+					id,
+					sky: plainSky,
+					quality,
+					gpu: room !== null,
+				};
 				return new Promise<GeographicOpticalProduct>((resolve, reject) => {
 					const timer = setTimeout(
 						() => abandonRealm('geographic sky worker did not reply'),
@@ -281,16 +305,19 @@ function createWorkerEvaluator(onBroken: () => void): OwnedEvaluator {
 						inflight.delete(id);
 						reject(error);
 					}
-				}).catch(() => {
-					if (disposed) throw new Error('geographic sky worker disposed');
-					abandonRealm('geographic sky worker evaluation failed');
-					return defaultAsyncEvaluate(plainSky, quality);
-				});
+				})
+					.finally(() => room?.release())
+					.catch(() => {
+						if (disposed) throw new Error('geographic sky worker disposed');
+						abandonRealm('geographic sky worker evaluation failed');
+						return defaultAsyncEvaluate(plainSky, quality);
+					});
 			},
 			dispose() {
 				disposed = true;
-				settleAll('geographic sky worker disposed');
 				worker.terminate();
+				settleAll('geographic sky worker disposed');
+				ledger?.leave();
 			},
 		};
 	} catch {
@@ -317,7 +344,7 @@ export function createGeographicSkyScheduler(options?: {
 		readonly install: DirectionalInstall;
 	};
 }): GeographicSkyScheduler {
-	const owned = options?.evaluate ? null : createWorkerEvaluator(onRealmLost);
+	const owned = options?.evaluate ? null : createWorkerEvaluator(onRealmLost, onRealmHolds);
 	const evaluate = options?.evaluate ?? owned!.evaluate;
 	const workerBacked = owned?.workerBacked ?? false;
 	const install = options?.directional?.install ?? owned?.installDirectional ?? null;
@@ -353,6 +380,12 @@ export function createGeographicSkyScheduler(options?: {
 		directionalKeys.clear();
 		installing.clear();
 		preparation?.abandon();
+	}
+
+	/** The realm's own list replaces the mirror; both name its tables in eviction order. */
+	function onRealmHolds(recipeKeys: readonly string[]): void {
+		directionalKeys.clear();
+		for (const key of recipeKeys) directionalKeys.add(key);
 	}
 
 	function onDirectionalReady(recipe: EarthRecipe, blocks: MsBandSolution[]): void {

@@ -253,19 +253,26 @@ async function integrateTier(
 		kind: 'gpu' | 'worker',
 		run: (combined: AbortSignal) => T | Promise<T>,
 	) => Promise<T>,
+	token: OpticalWorkToken | null,
 ) {
 	const { scratch, visibility, surfaces } = scene;
+	const stopped = token ? AbortSignal.any([signal, token.signal]) : signal;
+	// Workers that end with their task leave the lane to the scene's own worker.
+	const beside = <T>(work: Promise<T>) =>
+		work.catch((error) => {
+			throw stopped.aborted ? abortError() : error;
+		});
 	const settled = level === 'settled';
 	const replan = settled && surfaces.wantsPlan() && surfaces.visibility() !== undefined;
 	const work = await Promise.allSettled([
 		captureTier(tier, level, scratch, visibility, owner, signal, stats, runUnit),
-		settled ? runUnit('worker', (combined) => surfaces.prepare(scene.roots, combined)) : undefined,
+		settled ? beside(surfaces.prepare(scene.roots, stopped)) : undefined,
 	]);
 	for (const result of work) if (result.status === 'rejected') throw result.reason;
 	if (replan && work[1]?.status === 'fulfilled' && work[1].value === false) return null;
 	const start = performance.now();
-	const atlas = await runUnit('worker', (combined) =>
-		pack(tier, product, settled ? surfaces.visibility() : undefined, combined),
+	const atlas = await beside(
+		pack(tier, product, settled ? surfaces.visibility() : undefined, stopped),
 	);
 	stats.integrationMs += performance.now() - start;
 	signal.throwIfAborted();
@@ -427,7 +434,12 @@ export function createSpatialSkylight(
 			// A cancelled or failed build returns its surface reservation and slots.
 			surfaces.abandon();
 			if (stopped && !bounce.takeAborted()) stats.cancellations += 1;
-			if (stopped) return;
+			if (stopped) {
+				// Coordinator cancellation is not an explicit abort: rebuild the
+				// current accepted identity rather than staying unset.
+				if (!aborted && !disposed && building() && input !== null) request();
+				return;
+			}
 			failed = failure(error, illuminationKey(input));
 			if (installed !== null && installed.key !== failed.key) detach();
 			notifyOpticalChange();
@@ -463,6 +475,7 @@ export function createSpatialSkylight(
 		if (installed?.key === key && installed.level === 'settled' && !replan)
 			return bounce.run(key, bounceRevision(), tiers.settled, product, signal);
 		failed = null;
+		if ('prepare' in bounce) bounce.prepare(key, product);
 		scratch ??= createVisibilityCapture(renderer);
 		const levels = tierLevels(tiers);
 		let replanQueued = false;
@@ -480,7 +493,17 @@ export function createSpatialSkylight(
 			const runUnit = unitRunner(unit, signal);
 			let atlas: (AtlasResult & { surface?: SurfaceLight }) | null;
 			try {
-				atlas = await integrateTier(tier, level, scene, owner, product, signal, stats, runUnit);
+				atlas = await integrateTier(
+					tier,
+					level,
+					scene,
+					owner,
+					product,
+					signal,
+					stats,
+					runUnit,
+					unit?.token ?? null,
+				);
 			} finally {
 				if (unit !== null) coordinator?.close(unit.token);
 			}
@@ -490,7 +513,7 @@ export function createSpatialSkylight(
 				replanQueued = surfaces.installed(atlas.surface);
 				surfaceSerial += 1;
 			}
-			bounce.forget();
+			bounce.forget(key);
 			installed = { level, key };
 			recordPublication(stats, tier, atlas, {
 				level,
@@ -555,7 +578,22 @@ export function createSpatialSkylight(
 			const replan = !disposed && surfaces.setView(view) && building();
 			if (replan && (settledFor(illuminationKey(input)) || jobs.busy())) request();
 		},
-		settledDiffuse: () => (active && !animating ? bounce.settled() : null), // G3's D1 inputs
+		settledDiffuse: () => {
+			// G3's D1 inputs: only the solve for the current source product under the
+			// current accepted epoch, shown or not. A stale solve cannot start G3/G4.
+			if (!active || animating) return null;
+			const key = illuminationKey(input);
+			if (key === undefined) return null;
+			const settled = bounce.settled(key);
+			if (settled === null) return null;
+			if (settled.epochKey !== undefined) {
+				const current = optical?.epoch ? JSON.stringify(optical.epoch()) : null;
+				if (settled.epochKey !== current) return null;
+			}
+			return settled;
+		},
+		/** WS2 · the display layout currently in the D1 raster bank, or null. */
+		displayLayout: () => ('displayLayout' in bounce ? bounce.displayLayout() : null),
 		setAnimating(playing: boolean) {
 			if (playing === animating) return;
 			animating = playing;

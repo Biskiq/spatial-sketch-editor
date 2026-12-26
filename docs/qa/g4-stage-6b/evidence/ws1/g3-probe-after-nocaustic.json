@@ -1,0 +1,169 @@
+{
+ "owned": 8400,
+ "unresolved": 0,
+ "labels": [
+  "caustic-omitted",
+  "closure-diffuse-only",
+  "closure-directional-coupling",
+  "mixed-resolution-conservative-ownership",
+  "pane-delta-roughness",
+  "path-truncated",
+  "shading-normal-leak",
+  "tile-resolution-capped"
+ ],
+ "stats": {
+  "paths": 537600,
+  "vertices": 1057635,
+  "queries": 1605000,
+  "triangles": 13934322,
+  "truncatedDepth": 1,
+  "truncatedWork": 0,
+  "roulette": 148072,
+  "spectral": 79,
+  "closures": 353840,
+  "closureMisses": 0,
+  "tracedIndirect": 0,
+  "causticOmitted": 3520,
+  "stackOverflow": 0,
+  "stackMismatch": 0,
+  "coincident": 0,
+  "shadingLeak": 237,
+  "uncertain": {},
+  "labels": [
+   "closure-directional-coupling",
+   "pane-delta-roughness"
+  ]
+ },
+ "refusedSolids": [],
+ "shadingMemo": {
+  "builds": 1,
+  "reuses": 1926,
+  "key": "24a43e325f466e56"
+ },
+ "caustic": null,
+ "causticLast": null,
+ "readMeta": {
+  "available": true,
+  "epoch": "world:1:11:13:24",
+  "currentEpoch": "world:1:11:13:24",
+  "epochCurrent": true,
+  "at": 120555.29999995232,
+  "ageMs": 666.7000000476837,
+  "shown": true,
+  "width": 480,
+  "height": 300,
+  "spp": 64,
+  "owned": 8400,
+  "ownedByAlpha": 8400,
+  "unresolved": 0,
+  "final": true,
+  "closure": "d1",
+  "labels": [
+   "caustic-omitted",
+   "closure-diffuse-only",
+   "closure-directional-coupling",
+   "mixed-resolution-conservative-ownership",
+   "pane-delta-roughness",
+   "path-truncated",
+   "shading-normal-leak",
+   "tile-resolution-capped"
+  ],
+  "milliseconds": 33166.299999952316,
+  "bytes": 6961152,
+  "stats": {
+   "paths": 537600,
+   "vertices": 1057635,
+   "queries": 1605000,
+   "triangles": 13934322,
+   "truncatedDepth": 1,
+   "truncatedWork": 0,
+   "roulette": 148072,
+   "spectral": 79,
+   "closures": 353840,
+   "closureMisses": 0,
+   "tracedIndirect": 0,
+   "causticOmitted": 3520,
+   "stackOverflow": 0,
+   "stackMismatch": 0,
+   "coincident": 0,
+   "shadingLeak": 237,
+   "uncertain": {},
+   "labels": [
+    "closure-directional-coupling",
+    "pane-delta-roughness"
+   ]
+  },
+  "finite": true,
+  "radianceStats": {
+   "minLuminance": 0,
+   "maxLuminance": 13767.2384875,
+   "meanLuminance": 103.76972871906989,
+   "p95Luminance": 4591.6526328125,
+   "previewGain": 0.00021778650955733893
+  },
+  "g4": null
+ },
+ "gradedStageMeta": {
+  "width": 960,
+  "height": 600,
+  "backend": "webgl2",
+  "style": null,
+  "illumination": {
+   "revision": 3,
+   "wanted": 0,
+   "demand": 0,
+   "demandRevision": 0,
+   "dependencyRevision": 22,
+   "productions": 2,
+   "probes": 0,
+   "reuses": 0,
+   "attempts": 0,
+   "failures": 0,
+   "cancellations": 0,
+   "phase": "idle",
+   "failure": null,
+   "invalidations": 0,
+   "skylight": {
+    "key": "lf6-d1|lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.892025699,0.428279515,-0.144453483,123463.287,1.00000000,0.312599721,0.856239053,0.411261593,0.00562170423,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.892025699,0.428279515,-0.144453483|0.312599721,0.856239053,0.411261593|137083.062,120505.291,112640.423|0.00624185900,0.00548701656,0.00512890232|1,1,1|152023800739|359540834.941|125.674620783|exp:-1|3246.3544727571734|2771.910807865808|2443.5555803356456#[[{\"kind\":\"point\",\"key\":\"gallery-light-west\",\"position\":[2.3,2.9,7.2],\"intensity\":[160,111.019482,62.651596],\"decay\":2,\"range\":10,\"shadow\":false},{\"kind\":\"point\",\"key\":\"gallery-light-centre\",\"position\":[7,2.9,6.8],\"intensity\":[160,111.019482,62.651596],\"decay\":2,\"range\":10,\"shadow\":false},{\"kind\":\"point\",\"key\":\"gallery-light-east\",\"position\":[11.6,2.9,2.4],\"intensity\":[160,111.019482,62.651596],\"decay\":2,\"range\":10,\"shadow\":false},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[0.892026,0.42828,-0.144453],\"irradiance\":[108880.026953,86156.541071,60792.116671]},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[0.3126,0.856239,0.411262],\"irradiance\":[0.005558,0.004617,0.003777]}],[]]|null:0.190438747,0.152578211,0.122092557:;null:0.00536370846,0.00495813148,0.00873990896:metallic;null:0.978526721,0.978526721,0.978526721:;null:0.00536370846,0.00495813148,0.00873990896:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.00536370846,0.00495813148,0.00873990896:metallic;null:0.978526721,0.978526721,0.978526721:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.190438747,0.152578211,0.122092557:|null:0.648551096,0.625204032,0.579727676:metallic|null:0.978526721,0.978526721,0.978526721:;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.978526721,0.978526721,0.978526721:;null:0.52516335,0.434655507,0.335149701:metallic;null:0.978526721,0.978526721,0.978526721:;null:0.52516335,0.434655507,0.335149701:metallic;null:0.190438747,0.152578211,0.122092557:;null:0.190438747,0.152578211,0.122092557:;null:0,0,0:metallic;null:0,0,0:metallic;null:0,0,0:metallic;null:0,0,0:;null:0,0,0:;null:0,0,0:unlit;null:0,0,0:unlit;null:0.362570557,0.614505043,0.75189403:;null:0.362570557,0.614505043,0.75189403:;null:0.362570557,0.614505043,0.75189403:|105|-1,-1,-1|7,3,5|3",
+    "generation": 2,
+    "source": "lf6-d1-display",
+    "qualified": false
+   },
+   "probe": null
+  },
+  "camera": {
+   "position": [
+    7.900000000000001,
+    1.65,
+    7.800000000000001
+   ],
+   "direction": [
+    -0.4358258070355773,
+    -0.1666392791606619,
+    -0.8844700201604364
+   ]
+  },
+  "presenter": {
+   "path": "calibrated",
+   "snapshotDraws": 0,
+   "lensResolution": {
+    "status": "identity",
+    "reason": "physical",
+    "lookScale": null,
+    "aperture": 0,
+    "previewBlurRadiusPx": 12
+   },
+   "lensFrames": 0,
+   "dofFrames": 0,
+   "mixedFrames": 0,
+   "lastFrameDraws": 0,
+   "attachmentBytes": 0,
+   "attachmentSize": null
+  }
+ },
+ "images": {
+  "gradedStage": "after-nocaustic-stage-graded.png",
+  "gradedPreview": "after-nocaustic-preview-graded.png",
+  "read-radiance": "after-nocaustic-g3-radiance.png"
+ }
+}

@@ -9,6 +9,7 @@ import {
 import { boxEntry, finiteBounds } from './bounds';
 import {
 	buildSolidExitTable,
+	type SolidAnalyticSphere,
 	buildSolidExitTableCooperative,
 	type SolidExitBuildOptions,
 	type SolidExitCastHit,
@@ -38,6 +39,19 @@ import {
 	type SolidMedium,
 	type Update,
 } from './types';
+import {
+	ANALYTIC_RADIUS,
+	ANALYTIC_SURFACES,
+	SURFACE_BOTTOM,
+	SURFACE_SIDE,
+	SURFACE_TOP,
+	intersectSurface,
+	surfacePoint,
+	surfaceReach,
+	surfaceVolume,
+	worldSurface,
+	type WorldSurface,
+} from './exact-surface';
 /** Distinct solids V1 pairs for the crossing test in one install. */
 const MAX_SOLIDS = 256;
 const localSolids = new WeakMap<object, Map<string, LocalSolid>>();
@@ -94,7 +108,9 @@ function admitSolids(occurrences: Map<string, BuiltOccurrence>): [string, SolidA
 			}
 			occurrence.solid = {
 				status: 'qualified',
-				volume: local.volume * Math.abs(occurrence.world.determinant()),
+				volume: occurrence.exact
+					? surfaceVolume(occurrence.exact)
+					: local.volume * Math.abs(occurrence.world.determinant()),
 				components: local.components,
 				min: occurrence.bounds.min.toArray(),
 				max: occurrence.bounds.max.toArray(),
@@ -194,6 +210,13 @@ function buildMesh(data: MeshBytes) {
 			throw new Error('invalid-attribute');
 		bytes += values.byteLength;
 	}
+	if (data.analytic) {
+		if (ANALYTIC_SURFACES[data.analytic.kind]?.version !== data.analytic.version)
+			throw new Error('unsupported-analytic-surface');
+		if (data.ranges.length !== 1) throw new Error('invalid-analytic-ranges');
+		bounds.min.setScalar(-ANALYTIC_RADIUS);
+		bounds.max.setScalar(ANALYTIC_RADIUS);
+	}
 	if (!finiteBounds(bounds)) throw new Error('invalid-local-bounds');
 	return { data, bounds, ranges, bytes, accelerationBytes };
 }
@@ -217,6 +240,52 @@ function validMedium(
 	);
 }
 
+/** The solid's own world box, widened past the rounding of its extremes. */
+function exactBounds(surface: WorldSurface): Box3 {
+	const reach = new Vector3(...surfaceReach(surface));
+	const { centre } = surface;
+	const size = surface.kind === 'sphere' ? surface.radius : reach.length();
+	reach.addScalar(8 * Number.EPSILON * (size + Math.hypot(...centre)));
+	const c = new Vector3(...centre);
+	return new Box3(c.clone().sub(reach), c.add(reach));
+}
+
+/**
+ * The exit cast of an exact cylinder in its mesh's own space. The triangles still name
+ * the smooth branches: a hit on a cap or the side reports one triangle of that part.
+ */
+function cylinderCast(triangles: readonly SolidExitTriangle[]) {
+	const unit = worldSurface('cylinder', new Matrix4().elements)!;
+	const parts = triangles.map(({ a, b, c }) =>
+		a[1] === b[1] && b[1] === c[1] ? (a[1] > 0 ? SURFACE_TOP : SURFACE_BOTTOM) : SURFACE_SIDE,
+	);
+	return (
+		origin: readonly [number, number, number],
+		direction: readonly [number, number, number],
+		maxDistance: number,
+	): SolidExitCastHit | null => {
+		const ray = new Ray(new Vector3(...origin), new Vector3(...direction).normalize());
+		for (const { distance, part } of intersectSurface(
+			ray.origin.toArray(),
+			ray.direction.toArray(),
+			unit,
+		) ?? []) {
+			if (!(distance > 1e-9) || distance >= maxDistance) continue;
+			const at = surfacePoint(unit, part, ray.at(distance, new Vector3()).toArray());
+			if (!at) return null;
+			const { position, normal } = at;
+			return {
+				distance,
+				point: position,
+				geometricNormal: normal,
+				shadingNormal: normal,
+				triangle: parts.indexOf(part),
+			};
+		}
+		return null;
+	};
+}
+
 function buildOccurrence(
 	record: Occurrence,
 	mesh: Mesh,
@@ -225,7 +294,10 @@ function buildOccurrence(
 ) {
 	if (!validTransform(record.world)) throw new Error('invalid-transform');
 	const world = new Matrix4().fromArray(record.world);
-	const bounds = mesh.bounds.clone().applyMatrix4(world);
+	const { analytic } = mesh.data;
+	const exact = analytic ? worldSurface(analytic.kind, record.world) : null;
+	if (analytic && !exact) throw new Error('invalid-analytic-transform');
+	const bounds = exact ? exactBounds(exact) : mesh.bounds.clone().applyMatrix4(world);
 	if (!finiteBounds(bounds)) throw new Error('invalid-world-bounds');
 	const inverse = world.clone().invert();
 	if (!inverse.elements.every(Number.isFinite)) throw new Error('invalid-inverse');
@@ -235,6 +307,8 @@ function buildOccurrence(
 		world,
 		inverse,
 		bounds,
+		/** The accepted exact surface, or null where the triangles are the surface. */
+		exact,
 		previousBounds: previous ?? null,
 		normal: new Matrix3().getNormalMatrix(world),
 		parity: world.determinant() < 0 ? (-1 as const) : (1 as const),
@@ -317,6 +391,7 @@ export class OpticalScene {
 			maxDistance: number,
 		) => SolidExitCastHit | null;
 		bounds: { min: [number, number, number]; max: [number, number, number] };
+		analytic?: SolidAnalyticSphere;
 	} | null {
 		const mesh = this.#meshes.get(meshKey);
 		if (!mesh) return null;
@@ -368,7 +443,8 @@ export class OpticalScene {
 			}
 		}
 		if (triangles.length === 0) return null;
-		const cast = (
+		const exactCast = mesh.data.analytic?.kind === 'cylinder' ? cylinderCast(triangles) : null;
+		const meshCast = (
 			origin: readonly [number, number, number],
 			direction: readonly [number, number, number],
 			maxDistance: number,
@@ -432,8 +508,17 @@ export class OpticalScene {
 			return best;
 		};
 		return {
+			...(mesh.data.analytic?.kind === 'sphere'
+				? {
+						analytic: {
+							kind: 'sphere',
+							center: [0, 0, 0],
+							radius: ANALYTIC_RADIUS,
+						} as const,
+					}
+				: {}),
 			triangles,
-			cast,
+			cast: exactCast ?? meshCast,
 			bounds: {
 				min: mesh.bounds.min.toArray() as [number, number, number],
 				max: mesh.bounds.max.toArray() as [number, number, number],
@@ -470,6 +555,21 @@ export class OpticalScene {
 
 	current(epoch: Epoch) {
 		return sameEpoch(this.#epoch, epoch);
+	}
+
+	/** An update that installs this scene afresh, over the same arrays; `null` before an install. */
+	whole(): Update | null {
+		if (!this.#epoch) return null;
+		return {
+			epoch: this.#epoch,
+			meshes: [...this.#meshes.values()].map(({ data }) => data),
+			materials: [...this.#materials.values()],
+			changed: [...this.#occurrences.values()].map(({ record }) => record),
+			moved: [],
+			removed: [],
+			unqualified: this.#unqualified,
+			apertures: this.#apertures,
+		};
 	}
 
 	/** The accepted source/asset generation this resident scene was installed from. */

@@ -1,0 +1,1987 @@
+{
+  "seed": 400384,
+  "N": 32768,
+  "cap": 8192,
+  "trials": [
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 0,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 1,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 2,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 3,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 4,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 5,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 6,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 7,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 8,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 9,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 10,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "flat",
+      "controls": {},
+      "sigma": 0,
+      "p": 1,
+      "phase": 11,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 472,
+          "l1": 0.04400528942816922,
+          "peakLoss": 0.012581741965552506,
+          "massError": 7.823986873933819e-7
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 1.0979180862387938,
+            "peakLoss": 0.839720958357818,
+            "massError": 2.220446049250313e-16
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.059455419350329435,
+            "peakLoss": 0.012581741965552506,
+            "massError": 3.552713678800501e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.029733121832853787,
+            "peakLoss": 0.003166368896953653,
+            "massError": -2.298161660974074e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 816,
+          "constant": 0,
+          "mass": 5.551115123125783e-16,
+          "gainErr": 7.352115886919684e-16,
+          "transferError": 3.637978807091713e-12,
+          "coupledError": 0,
+          "restrictedMassError": 1.1025663141105003e-15,
+          "packedGraphBytes": 267392,
+          "solveWorkBytes": 132576,
+          "l1": 0.043659697788363504,
+          "peakLoss": 0.005129172334871757,
+          "massError": -2.7755575615628914e-15
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 0,
+      "boxes": 47,
+      "leaves": 5524,
+      "edges": 11188,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.036396896841454196,
+      "peakLoss": 0.012581741965552506,
+      "massError": 0.0000036601631796528977
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 470,
+          "l1": 0.042897467745278174,
+          "peakLoss": 0.010108563473085974,
+          "massError": 0.0000012308731305310516
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 0.7551569011232054,
+            "peakLoss": 0.5660070002546485,
+            "massError": -3.3306690738754696e-16
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.05945518766334464,
+            "peakLoss": 0.010108563473085974,
+            "massError": -7.771561172376096e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.02973308411895024,
+            "peakLoss": 0.002133122486209449,
+            "massError": -2.55351295663786e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 848,
+          "constant": 0,
+          "mass": 2.220446049250313e-16,
+          "gainErr": 5.553372625218208e-16,
+          "transferError": 3.637978807091713e-12,
+          "coupledError": 0,
+          "restrictedMassError": 1.2250736823450004e-15,
+          "packedGraphBytes": 278032,
+          "solveWorkBytes": 137832,
+          "l1": 0.04472492413450052,
+          "peakLoss": 0.012167272755416403,
+          "massError": 3.1086244689504383e-15
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 1,
+      "boxes": 47,
+      "leaves": 5743,
+      "edges": 11634,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.037600603060436825,
+      "peakLoss": 0.010108563473085974,
+      "massError": 0.000004117570612027777
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 502,
+          "l1": 0.042078264869270146,
+          "peakLoss": 0.00855403610449279,
+          "massError": 1.2599935250712235e-7
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 0.6756372246265681,
+            "peakLoss": 0.5330943171251812,
+            "massError": 2.220446049250313e-16
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.05945501364643813,
+            "peakLoss": 0.00855403610449279,
+            "massError": -8.43769498715119e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.029733129577788737,
+            "peakLoss": 0.0014615393632415596,
+            "massError": -9.103828801926284e-15
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 848,
+          "constant": 0,
+          "mass": 1.5543122344752192e-15,
+          "gainErr": 7.419137764648829e-16,
+          "transferError": 3.637978807091713e-12,
+          "coupledError": 4.440892098500626e-16,
+          "restrictedMassError": 3.3076989423315008e-15,
+          "packedGraphBytes": 283648,
+          "solveWorkBytes": 140640,
+          "l1": 0.04359927705182512,
+          "peakLoss": 0.014116712063448889,
+          "massError": 4.440892098500626e-16
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 2,
+      "boxes": 50,
+      "leaves": 5860,
+      "edges": 11868,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03629318656101192,
+      "peakLoss": 0.00855403610449279,
+      "massError": 0.000003614182117361864
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 426,
+          "l1": 0.04433657578871916,
+          "peakLoss": 0.010581012764882214,
+          "massError": 0.0000015206943579926246
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 0.6942886148296614,
+            "peakLoss": 0.5395474246226696,
+            "massError": -2.220446049250313e-16
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.05945536205965505,
+            "peakLoss": 0.010581012764882214,
+            "massError": -4.6629367034256575e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.02973311057987303,
+            "peakLoss": 0.002215475767040176,
+            "massError": -2.0872192862952943e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 864,
+          "constant": 0,
+          "mass": 5.551115123125783e-16,
+          "gainErr": 6.449858090330761e-16,
+          "transferError": 3.637978807091713e-12,
+          "coupledError": 4.440892098500626e-16,
+          "restrictedMassError": 1.3475810505795003e-15,
+          "packedGraphBytes": 273488,
+          "solveWorkBytes": 135528,
+          "l1": 0.045769964995373696,
+          "peakLoss": 0.007713905554894596,
+          "massError": -2.886579864025407e-15
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 3,
+      "boxes": 46,
+      "leaves": 5647,
+      "edges": 11446,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03893551892929556,
+      "peakLoss": 0.010581012764882214,
+      "massError": 0.000004470290360991669
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 498,
+          "l1": 0.03973623746138674,
+          "peakLoss": 0.007117880764913598,
+          "massError": 0.0000010549875391063779
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 1.014533623194242,
+            "peakLoss": 0.7052638296815166,
+            "massError": 0
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.05945468320336442,
+            "peakLoss": 0.007117880764913598,
+            "massError": -2.7755575615628914e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.02973308887663917,
+            "peakLoss": 0.001208359730138553,
+            "massError": -2.5202062658991053e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 848,
+          "constant": 0,
+          "mass": 1.9984014443252818e-15,
+          "gainErr": 7.358969371195325e-16,
+          "transferError": 3.637978807091713e-12,
+          "coupledError": 8.881784197001252e-16,
+          "restrictedMassError": 9.800589458760002e-16,
+          "packedGraphBytes": 284944,
+          "solveWorkBytes": 141288,
+          "l1": 0.04365053565279952,
+          "peakLoss": 0.0060557292311710365,
+          "massError": -9.992007221626409e-16
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 4,
+      "boxes": 50,
+      "leaves": 5887,
+      "edges": 11922,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03593772666884367,
+      "peakLoss": 0.007117880764913598,
+      "massError": 0.000003921828736430655
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 478,
+          "l1": 0.043599473790681145,
+          "peakLoss": 0.008711873152188465,
+          "massError": 0.0000013054964935754754
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 0.8660892350663258,
+            "peakLoss": 0.6625004493872317,
+            "massError": 0
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.059454536388193514,
+            "peakLoss": 0.008711873152188465,
+            "massError": -1.0658141036401503e-14
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.029733197565290095,
+            "peakLoss": 0.0018292514645312785,
+            "massError": -2.0761170560490427e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 820,
+          "constant": 0,
+          "mass": 1.3322676295501878e-15,
+          "gainErr": 5.473280196903427e-16,
+          "transferError": 0,
+          "coupledError": 0,
+          "restrictedMassError": 1.3475810505795003e-15,
+          "packedGraphBytes": 268848,
+          "solveWorkBytes": 133296,
+          "l1": 0.0445650563426757,
+          "peakLoss": -0.002288397699911293,
+          "massError": -4.731770530952417e-13
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 5,
+      "boxes": 48,
+      "leaves": 5554,
+      "edges": 11249,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.037426834563800075,
+      "peakLoss": 0.008711873152188465,
+      "massError": 0.000004185831029124287
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 381,
+          "l1": 0.039130092075785515,
+          "peakLoss": 0.00652286879954822,
+          "massError": 0.0000013718036484533513
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 0.9944244582433042,
+            "peakLoss": 0.7339471854535047,
+            "massError": -5.551115123125783e-16
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.05945573686555518,
+            "peakLoss": 0.00652286879954822,
+            "massError": -6.217248937900877e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.02973314222934929,
+            "peakLoss": 0.0018812433403644357,
+            "massError": -2.0872192862952943e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 820,
+          "constant": 0,
+          "mass": 2.6645352591003757e-15,
+          "gainErr": 7.334782740287404e-16,
+          "transferError": 1.8189894035458565e-12,
+          "coupledError": 0,
+          "restrictedMassError": 4.900294729380001e-16,
+          "packedGraphBytes": 268848,
+          "solveWorkBytes": 133296,
+          "l1": 0.04377101632835586,
+          "peakLoss": 0.0027780900770599803,
+          "massError": -7.438494264988549e-15
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 6,
+      "boxes": 47,
+      "leaves": 5554,
+      "edges": 11249,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03632444061393442,
+      "peakLoss": 0.00652286879954822,
+      "massError": 0.0000037193339961216765
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 454,
+          "l1": 0.041685912138817956,
+          "peakLoss": 0.006742940202050018,
+          "massError": 0.0000013020021292220463
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 0.9372075402480169,
+            "peakLoss": 0.6785791091504565,
+            "massError": 0
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.05945573337644891,
+            "peakLoss": 0.006742940202050018,
+            "massError": -2.55351295663786e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.029733120192023732,
+            "peakLoss": 0.001963849117419869,
+            "massError": -1.965094753586527e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 804,
+          "constant": 0,
+          "mass": 1.887379141862766e-15,
+          "gainErr": 7.172874526780622e-16,
+          "transferError": 3.637978807091713e-12,
+          "coupledError": 0,
+          "restrictedMassError": 4.900294729380001e-16,
+          "packedGraphBytes": 273392,
+          "solveWorkBytes": 135600,
+          "l1": 0.04485465937840698,
+          "peakLoss": -0.01973206069998734,
+          "massError": -9.969802761133906e-13
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 7,
+      "boxes": 47,
+      "leaves": 5650,
+      "edges": 11437,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03729104635751004,
+      "peakLoss": 0.006742940202050018,
+      "massError": 0.0000042681964729229804
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 430,
+          "l1": 0.04145497126110944,
+          "peakLoss": 0.007426675829995233,
+          "massError": 0.0000013513592092007087
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 1.0770817919726345,
+            "peakLoss": 0.775763553704226,
+            "massError": 2.220446049250313e-16
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.059454903281683485,
+            "peakLoss": 0.007426675829995233,
+            "massError": -7.549516567451064e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.029733121664832073,
+            "peakLoss": 0.0016980920513751663,
+            "massError": -2.1871393585115584e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 772,
+          "constant": 0,
+          "mass": 2.220446049250313e-15,
+          "gainErr": 7.36578814286855e-16,
+          "transferError": 9.094947017729282e-13,
+          "coupledError": 4.440892098500626e-16,
+          "restrictedMassError": 7.350442094070002e-16,
+          "packedGraphBytes": 261744,
+          "solveWorkBytes": 129840,
+          "l1": 0.043607802528763416,
+          "peakLoss": 0.006975882007933865,
+          "massError": -1.554312234475219e-14
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 8,
+      "boxes": 45,
+      "leaves": 5410,
+      "edges": 10949,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03607656634293655,
+      "peakLoss": 0.007426675829995233,
+      "massError": 0.0000037622226316536
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 486,
+          "l1": 0.04444486070903123,
+          "peakLoss": 0.0039159844397514965,
+          "massError": 6.694084093705754e-7
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 0.777100313246537,
+            "peakLoss": 0.5816827789613392,
+            "massError": 2.220446049250313e-16
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.05945557019304992,
+            "peakLoss": 0.0039159844397514965,
+            "massError": -7.771561172376096e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.029733138822936257,
+            "peakLoss": 0.0012389736766051929,
+            "massError": -2.0317081350640365e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 848,
+          "constant": 0,
+          "mass": 3.4416913763379853e-15,
+          "gainErr": 5.516516336839609e-16,
+          "transferError": 3.637978807091713e-12,
+          "coupledError": 4.440892098500626e-16,
+          "restrictedMassError": 2.4501473646900006e-16,
+          "packedGraphBytes": 274432,
+          "solveWorkBytes": 136032,
+          "l1": 0.04504961413171938,
+          "peakLoss": 0.005567315111575044,
+          "massError": 4.440892098500626e-16
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 9,
+      "boxes": 47,
+      "leaves": 5668,
+      "edges": 11484,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.037784293031554055,
+      "peakLoss": 0.0039159844397514965,
+      "massError": 0.000003929510338007702
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 524,
+          "l1": 0.039430639369845276,
+          "peakLoss": 0.009110572475435674,
+          "massError": -5.068208377423389e-7
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 1.0018725077511716,
+            "peakLoss": 0.6950704674146834,
+            "massError": 2.220446049250313e-16
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.059454785961685436,
+            "peakLoss": 0.009110572475435674,
+            "massError": -5.218048215738236e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.029733194687415976,
+            "peakLoss": 0.001833763900974561,
+            "massError": -1.865174681370263e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 832,
+          "constant": 0,
+          "mass": 8.881784197001252e-16,
+          "gainErr": 7.35156589163329e-16,
+          "transferError": 1.8189894035458565e-12,
+          "coupledError": 8.881784197001252e-16,
+          "restrictedMassError": 1.1025663141105003e-15,
+          "packedGraphBytes": 285888,
+          "solveWorkBytes": 141792,
+          "l1": 0.0425619933105427,
+          "peakLoss": 0.005054740833236315,
+          "massError": -2.55351295663786e-15
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 10,
+      "boxes": 50,
+      "leaves": 5908,
+      "edges": 11960,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03471319504541001,
+      "peakLoss": 0.009110572475435674,
+      "massError": 0.000003416977008896538
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "capped": {
+          "leaves": 4096,
+          "rejected": 540,
+          "l1": 0.04132551938589062,
+          "peakLoss": 0.005931484759757799,
+          "massError": 5.721126918878383e-7
+        },
+        "uniform": [
+          {
+            "leaves": 4096,
+            "l1": 0.809247159642655,
+            "peakLoss": 0.5890706694889047,
+            "massError": -6.661338147750939e-16
+          },
+          {
+            "leaves": 1048576,
+            "l1": 0.05945606596942036,
+            "peakLoss": 0.005931484759757799,
+            "massError": -7.438494264988549e-15
+          },
+          {
+            "leaves": 4194304,
+            "l1": 0.029733087545064325,
+            "peakLoss": 0.002235158436421525,
+            "massError": -2.5868196473766147e-14
+          }
+        ],
+        "field": {
+          "roots": 2097152,
+          "hanging": 864,
+          "constant": 0,
+          "mass": 2.220446049250313e-16,
+          "gainErr": 7.374510137774293e-16,
+          "transferError": 9.094947017729282e-13,
+          "coupledError": 0,
+          "restrictedMassError": 4.900294729380001e-16,
+          "packedGraphBytes": 290624,
+          "solveWorkBytes": 144096,
+          "l1": 0.04370672225833903,
+          "peakLoss": 0.00815038314010852,
+          "massError": -6.8833827526759706e-15
+        }
+      },
+      "sigma": 0.02,
+      "p": 1,
+      "phase": 11,
+      "boxes": 52,
+      "leaves": 6004,
+      "edges": 12160,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.036114922862462866,
+      "peakLoss": 0.005931484759757799,
+      "massError": 0.0000037940065433783587
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 0,
+      "boxes": 47,
+      "leaves": 5332,
+      "edges": 10780,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.03614895585277857,
+      "peakLoss": 0.012581741965552506,
+      "massError": 0.000003437784068305305
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 1,
+      "boxes": 45,
+      "leaves": 5140,
+      "edges": 10388,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.03513470997671845,
+      "peakLoss": 0.00860625421829353,
+      "massError": 0.0000029070706848433048
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 2,
+      "boxes": 46,
+      "leaves": 5542,
+      "edges": 11215,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.03618196095555416,
+      "peakLoss": 0.006404064452150693,
+      "massError": 0.0000038494496590324445
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 3,
+      "boxes": 44,
+      "leaves": 5302,
+      "edges": 10727,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.03757731279847635,
+      "peakLoss": 0.006351870734525367,
+      "massError": 0.000004181726344532066
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 4,
+      "boxes": 50,
+      "leaves": 5725,
+      "edges": 11576,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.03343728185479677,
+      "peakLoss": 0.0037669169481685527,
+      "massError": 0.0000025597321280379504
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 5,
+      "boxes": 50,
+      "leaves": 5773,
+      "edges": 11684,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.0372042011666642,
+      "peakLoss": 0.006834110305746766,
+      "massError": 0.000004284177622215779
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 6,
+      "boxes": 46,
+      "leaves": 5446,
+      "edges": 11011,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.03606755668674639,
+      "peakLoss": 0.003891913826403637,
+      "massError": 0.0000036777290584044664
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 7,
+      "boxes": 50,
+      "leaves": 5821,
+      "edges": 11776,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.03717489153072246,
+      "peakLoss": 0.006819963660038564,
+      "massError": 0.000004552061574347732
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 8,
+      "boxes": 44,
+      "leaves": 5092,
+      "edges": 10296,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.037459042943326186,
+      "peakLoss": 0.005136109473243611,
+      "massError": 0.0000042703969984625445
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 9,
+      "boxes": 48,
+      "leaves": 5629,
+      "edges": 11388,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.036218095660355776,
+      "peakLoss": 0.006254079027845361,
+      "massError": 0.0000036906849820717014
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 10,
+      "boxes": 44,
+      "leaves": 5437,
+      "edges": 11000,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.037418551155485535,
+      "peakLoss": 0.004381927008894726,
+      "massError": 0.000004282373430974928
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.04,
+      "p": 1,
+      "phase": 11,
+      "boxes": 48,
+      "leaves": 5590,
+      "edges": 11303,
+      "rejected": 0,
+      "h": 0.0078125,
+      "l1": 0.03603780789723836,
+      "peakLoss": 0.008032099015360727,
+      "massError": 0.0000038230035523945105
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 0,
+      "boxes": 44,
+      "leaves": 5332,
+      "edges": 10804,
+      "rejected": 0,
+      "h": 0.001953125,
+      "l1": 0.045079330670001354,
+      "peakLoss": 0.02544280946716093,
+      "massError": 0.000005207691770925393
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 1,
+      "boxes": 43,
+      "leaves": 5314,
+      "edges": 10761,
+      "rejected": 0,
+      "h": 0.0009765625,
+      "l1": 0.042618302144709734,
+      "peakLoss": 0.0034608232838123643,
+      "massError": -2.401783146810388e-7
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 2,
+      "boxes": 39,
+      "leaves": 4834,
+      "edges": 9781,
+      "rejected": 0,
+      "h": 0.0009765625,
+      "l1": 0.04266347485294663,
+      "peakLoss": 0.005073788551949288,
+      "massError": -3.468653232419072e-7
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 3,
+      "boxes": 37,
+      "leaves": 4738,
+      "edges": 9585,
+      "rejected": 0,
+      "h": 0.0009765625,
+      "l1": 0.04267651752467311,
+      "peakLoss": 0.003702674661491212,
+      "massError": -3.6271863057546483e-7
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 4,
+      "boxes": 43,
+      "leaves": 5215,
+      "edges": 10562,
+      "rejected": 0,
+      "h": 0.0009765625,
+      "l1": 0.042668529617945074,
+      "peakLoss": 0.0020107804614559743,
+      "massError": -3.5801459252748913e-7
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 5,
+      "boxes": 42,
+      "leaves": 5122,
+      "edges": 10369,
+      "rejected": 0,
+      "h": 0.0009765625,
+      "l1": 0.0425860876341388,
+      "peakLoss": 0.0037300790927010663,
+      "massError": -2.1352596601964535e-7
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 6,
+      "boxes": 42,
+      "leaves": 4975,
+      "edges": 10064,
+      "rejected": 0,
+      "h": 0.0009765625,
+      "l1": 0.04264987806757561,
+      "peakLoss": 0.0027998074939029616,
+      "massError": -2.93915499605113e-7
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 7,
+      "boxes": 38,
+      "leaves": 4735,
+      "edges": 9580,
+      "rejected": 0,
+      "h": 0.0009765625,
+      "l1": 0.042669315840677964,
+      "peakLoss": 0.003815024426228164,
+      "massError": -3.485949380266362e-7
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 8,
+      "boxes": 39,
+      "leaves": 4882,
+      "edges": 9881,
+      "rejected": 0,
+      "h": 0.0009765625,
+      "l1": 0.04276212812677363,
+      "peakLoss": 0.0022381366266535085,
+      "massError": -4.6183320900894387e-7
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 9,
+      "boxes": 37,
+      "leaves": 4687,
+      "edges": 9488,
+      "rejected": 0,
+      "h": 0.001953125,
+      "l1": 0.04533294423276299,
+      "peakLoss": 0.013110246088622546,
+      "massError": 0.000004727246005087338
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 10,
+      "boxes": 40,
+      "leaves": 4978,
+      "edges": 10077,
+      "rejected": 0,
+      "h": 0.0009765625,
+      "l1": 0.04263561775442021,
+      "peakLoss": 0.003095101283200785,
+      "massError": -2.8283297193176793e-7
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.007,
+      "p": 1,
+      "phase": 11,
+      "boxes": 37,
+      "leaves": 4642,
+      "edges": 9389,
+      "rejected": 0,
+      "h": 0.0009765625,
+      "l1": 0.0427376550520819,
+      "peakLoss": 0.003949080754767631,
+      "massError": -4.7651879431231947e-7
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 0,
+      "boxes": 55,
+      "leaves": 6388,
+      "edges": 12956,
+      "rejected": 0,
+      "h": 0.001953125
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 1,
+      "boxes": 51,
+      "leaves": 6094,
+      "edges": 12353,
+      "rejected": 0,
+      "h": 0.0009765625
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 2,
+      "boxes": 52,
+      "leaves": 6190,
+      "edges": 12549,
+      "rejected": 0,
+      "h": 0.0009765625
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 3,
+      "boxes": 50,
+      "leaves": 5950,
+      "edges": 12057,
+      "rejected": 0,
+      "h": 0.0009765625
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 4,
+      "boxes": 50,
+      "leaves": 6121,
+      "edges": 12399,
+      "rejected": 0,
+      "h": 0.0009765625
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 5,
+      "boxes": 52,
+      "leaves": 5998,
+      "edges": 12153,
+      "rejected": 0,
+      "h": 0.0009765625
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 6,
+      "boxes": 48,
+      "leaves": 5767,
+      "edges": 11684,
+      "rejected": 0,
+      "h": 0.0009765625
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 7,
+      "boxes": 52,
+      "leaves": 6121,
+      "edges": 12399,
+      "rejected": 0,
+      "h": 0.0009765625
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 8,
+      "boxes": 47,
+      "leaves": 5842,
+      "edges": 11838,
+      "rejected": 0,
+      "h": 0.0009765625
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 9,
+      "boxes": 48,
+      "leaves": 5719,
+      "edges": 11588,
+      "rejected": 0,
+      "h": 0.0009765625
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 10,
+      "boxes": 51,
+      "leaves": 6190,
+      "edges": 12557,
+      "rejected": 0,
+      "h": 0.001953125
+    },
+    {
+      "kind": "lens",
+      "controls": {},
+      "sigma": 0,
+      "p": 0.55,
+      "phase": 11,
+      "boxes": 47,
+      "leaves": 5566,
+      "edges": 11277,
+      "rejected": 0,
+      "h": 0.001953125
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 0,
+      "boxes": 36,
+      "leaves": 4852,
+      "edges": 9836,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03953592559612164,
+      "peakLoss": 0.012581741965552506,
+      "massError": 0.000003088997689415507
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 1,
+      "boxes": 39,
+      "leaves": 5215,
+      "edges": 10566,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.038248820289313076,
+      "peakLoss": 0.007113092456219494,
+      "massError": 0.0000033870129436675
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 2,
+      "boxes": 38,
+      "leaves": 5074,
+      "edges": 10281,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03926827282796473,
+      "peakLoss": 0.004469363429837836,
+      "massError": 0.000004163265032497421
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 3,
+      "boxes": 40,
+      "leaves": 5188,
+      "edges": 10504,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.0358477208253103,
+      "peakLoss": 0.0038132876933723026,
+      "massError": 0.0000023496303975800714
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 4,
+      "boxes": 38,
+      "leaves": 5074,
+      "edges": 10277,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03685979294891113,
+      "peakLoss": 0.00706011979636556,
+      "massError": 0.0000032064723336500123
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 5,
+      "boxes": 36,
+      "leaves": 4834,
+      "edges": 9793,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.038334399927071154,
+      "peakLoss": 0.006689542334708198,
+      "massError": 0.0000035683262240571167
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 6,
+      "boxes": 33,
+      "leaves": 4783,
+      "edges": 9698,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03989750788598554,
+      "peakLoss": 0.0054452681014842685,
+      "massError": 0.000002347011052394876
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 7,
+      "boxes": 39,
+      "leaves": 5236,
+      "edges": 10608,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03722473514814865,
+      "peakLoss": 0.008860307320482708,
+      "massError": 0.0000027702889908720607
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 8,
+      "boxes": 33,
+      "leaves": 4879,
+      "edges": 9898,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03949639138092254,
+      "peakLoss": 0.006481854021437972,
+      "massError": 0.0000027814819667515422
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 9,
+      "boxes": 39,
+      "leaves": 5236,
+      "edges": 10608,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.035937142532545235,
+      "peakLoss": 0.003717514537044053,
+      "massError": 0.0000021947781392306354
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 10,
+      "boxes": 31,
+      "leaves": 4735,
+      "edges": 9606,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.04160377166286342,
+      "peakLoss": 0.004785944718188606,
+      "massError": 0.000002588899610245221
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.55,
+      "phase": 11,
+      "boxes": 41,
+      "leaves": 5122,
+      "edges": 10369,
+      "rejected": 0,
+      "h": 0.00390625,
+      "l1": 0.03554167385173027,
+      "peakLoss": 0.007606548897422072,
+      "massError": 0.00000284255591531668
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 0,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.6611102152326465,
+      "peakLoss": 0.9597876140668471,
+      "massError": 2.220446049250313e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 1,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.3654451298536958,
+      "peakLoss": 0.8726264030934519,
+      "massError": -2.220446049250313e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 2,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.6214298816636599,
+      "peakLoss": 0.9299966398261568,
+      "massError": -5.551115123125783e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 3,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.2788368852526353,
+      "peakLoss": 0.8567971471991418,
+      "massError": 4.440892098500626e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 4,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.3556792903877979,
+      "peakLoss": 0.86754105712619,
+      "massError": -6.661338147750939e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 5,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.4396318766361849,
+      "peakLoss": 0.8922953385445759,
+      "massError": 4.440892098500626e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 6,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.3218159807970673,
+      "peakLoss": 0.8593345817312684,
+      "massError": -2.220446049250313e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 7,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.4692946847854533,
+      "peakLoss": 0.8869172397198829,
+      "massError": 0
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 8,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.4905483257584313,
+      "peakLoss": 0.9060252813739083,
+      "massError": -3.3306690738754696e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 9,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.460382669669919,
+      "peakLoss": 0.9031436563457652,
+      "massError": 0
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 10,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.491622651121999,
+      "peakLoss": 0.8852272586536875,
+      "massError": -2.220446049250313e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {},
+      "sigma": 0.02,
+      "p": 0.00111,
+      "phase": 11,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.6411583816530504,
+      "peakLoss": 0.9373277707866202,
+      "massError": 2.220446049250313e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5044,
+          "h": 0.00390625,
+          "l1": 0.03928458774018722,
+          "peakLoss": 0.012581741965552506,
+          "massError": 0.000004015281346081423
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 0,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.6611102152326465,
+      "peakLoss": 0.9597876140668471,
+      "massError": 2.220446049250313e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5215,
+          "h": 0.00390625,
+          "l1": 0.03776943174215595,
+          "peakLoss": 0.007288665531830607,
+          "massError": 0.000002224800202954569
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 1,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.1741749672367203,
+      "peakLoss": 0.8451181329971954,
+      "massError": -3.3306690738754696e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5620,
+          "h": 0.00390625,
+          "l1": 0.035129857174775465,
+          "peakLoss": 0.005673735015097936,
+          "massError": 0.0000030157456736290555
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 2,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.4135750994670124,
+      "peakLoss": 0.8683144864642305,
+      "massError": -8.881784197001252e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5263,
+          "h": 0.00390625,
+          "l1": 0.038165748395666235,
+          "peakLoss": 0.007600336384147033,
+          "massError": 0.000003656733670753809
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 3,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.3801068071691505,
+      "peakLoss": 0.8765598866094857,
+      "massError": 2.220446049250313e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5119,
+          "h": 0.00390625,
+          "l1": 0.03858245737860134,
+          "peakLoss": 0.0032789315840560107,
+          "massError": 0.0000034376536615088327
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 4,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.2665690195127226,
+      "peakLoss": 0.8520566422830658,
+      "massError": -1.5543122344752192e-15
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5263,
+          "h": 0.00390625,
+          "l1": 0.03694211593132409,
+          "peakLoss": 0.005450418476931063,
+          "massError": 0.000003164216503259709
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 5,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.3721197254565565,
+      "peakLoss": 0.8733607556231783,
+      "massError": 4.440892098500626e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5311,
+          "h": 0.00390625,
+          "l1": 0.03809650705261218,
+          "peakLoss": 0.0051067523583350205,
+          "massError": 0.0000035479353361900223
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 6,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.1460509945957884,
+      "peakLoss": 0.8431127793223705,
+      "massError": -6.661338147750939e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5026,
+          "h": 0.00390625,
+          "l1": 0.03690733309133552,
+          "peakLoss": 0.006125562649049954,
+          "massError": 0.0000031359003678232966
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 7,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.1760391943612738,
+      "peakLoss": 0.8453915551830136,
+      "massError": -8.881784197001252e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5188,
+          "h": 0.00390625,
+          "l1": 0.039558115267318165,
+          "peakLoss": 0.00904594832126171,
+          "massError": 0.000003908580798572814
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 8,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.3889899650069704,
+      "peakLoss": 0.8645693539402843,
+      "massError": -2.220446049250313e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 4930,
+          "h": 0.00390625,
+          "l1": 0.037326204824368533,
+          "peakLoss": 0.0037921428160232473,
+          "massError": 0.0000028847310447055463
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 9,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.1367206583666283,
+      "peakLoss": 0.842461058987574,
+      "massError": -3.3306690738754696e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5311,
+          "h": 0.00390625,
+          "l1": 0.03698566310683794,
+          "peakLoss": 0.004667765588676209,
+          "massError": 0.0000028027656417961566
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 10,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.3185431391712465,
+      "peakLoss": 0.8618159029613703,
+      "massError": -5.551115123125783e-16
+    },
+    {
+      "kind": "gaussian",
+      "controls": {
+        "retry": {
+          "leaves": 5332,
+          "h": 0.00390625,
+          "l1": 0.0366961213913914,
+          "peakLoss": 0.007630624974784506,
+          "massError": 0.0000032845674344805786
+        }
+      },
+      "sigma": 0.02,
+      "p": 0,
+      "phase": 11,
+      "boxes": 0,
+      "leaves": 1024,
+      "edges": 1984,
+      "rejected": 0,
+      "h": 0.125,
+      "l1": 1.5128246896472073,
+      "peakLoss": 0.9118331379786271,
+      "massError": -6.661338147750939e-16
+    }
+  ]
+}

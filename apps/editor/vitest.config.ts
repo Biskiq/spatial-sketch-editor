@@ -13,6 +13,7 @@
 // uses the same module graph.
 import { defineConfig } from 'vitest/config';
 
+import { LANE_TEST_TIMEOUT_MS } from '../../tools/ci/test-budgets.mjs';
 import { ALL_TESTS_INCLUDE, svelteTestSetup } from './vitest.shared';
 
 export default defineConfig({
@@ -23,6 +24,7 @@ export default defineConfig({
 		environment: 'node',
 		// The suite resolves fixtures from `apps/editor`; forks let the shared
 		// setup file set that directory when the root projects aggregate runs it.
-		pool: 'forks'
+		pool: 'forks',
+		testTimeout: LANE_TEST_TIMEOUT_MS
 	}
 });

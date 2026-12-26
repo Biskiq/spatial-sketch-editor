@@ -79,6 +79,7 @@ import {
 } from 'three/tsl';
 import type { SolidExitTable } from '../optics/solid-exit-table';
 import { mediumIndex, type SolidMedium } from '../optical/solid-medium';
+import { applyExactSurface, exactSurfaceOf } from './exact-surface-material';
 import type { ReflectionBinding, ReflectionPlacement } from './reflection-store';
 
 type TslNode = any;
@@ -719,8 +720,14 @@ export function createSolidNavigationMaterial(
 	target.maskNode = source.maskNode;
 	target.maskShadowNode = source.maskShadowNode;
 	material.colorNode = color;
+	const exact = exactSurfaceOf(original);
+	if (exact !== null) {
+		// The exact surface draws one layer with its own facing; two passes would repeat it.
+		material.forceSinglePass = true;
+		applyExactSurface(material, exact);
+	}
 	material.userData.biskiqOpticalSolid = medium;
-	material.userData.biskiqCaptureQuiet = { kind: 'hide' };
+	material.userData.biskiqCaptureQuiet = { kind: 'hide', authored: original };
 	const labels = [...table.labels, 'solid-navigation-raster', 'solid-navigation-transparent-pass'];
 	if (table.stats.refusedNodes > 0 || table.stats.refusedIntervals > 0)
 		labels.push('solid-navigation-cell-fallback');

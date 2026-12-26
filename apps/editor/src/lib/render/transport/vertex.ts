@@ -23,6 +23,7 @@
 import {
 	dielectricPdf,
 	evaluateDielectric,
+	ggxAlpha,
 	isDispersive,
 	isMatchedIndex,
 	isSmoothDielectric,
@@ -46,14 +47,19 @@ import {
 	type StackEntry,
 	type TraceContext,
 } from './context';
+import { BOUNCE_MIN_BREADTH, type EyeBounce } from './bounce-filter';
+import { AIMED_SHARE, aimBounce, resolveAim, turnAim, type Aim } from './broad-guide';
+import type { LightSample } from './lights';
 import type { Sampler } from './random';
 import { sampleWavelength, upsample } from './spectrum';
 import {
+	broadShare,
 	diffuseClosureScale,
 	evaluateSurfaceSplit,
 	hasSpecularLobe,
 	lobes,
 	sampleSurface,
+	scatterSurface,
 } from './surface';
 
 export const MAX_STACK = 8;
@@ -62,7 +68,7 @@ export type PathState = {
 	out: Rgb;
 	band: Band;
 	beta: Rgb;
-	/** Accumulated η² of transmissions (radiance mode), for roulette. */
+	/** What roulette leaves out of the throughput: η² of transmissions and the aims' weights. */
 	etaScale: number;
 	origin: Vec3;
 	direction: Vec3;
@@ -92,7 +98,28 @@ export type PathState = {
 	lastPath: string | null;
 	stratum: number;
 	rotation: number;
+	/** Whether the path has left a surface in a broad lobe. */
+	bounced: boolean;
+	/** The first time it did, unless it carries one wavelength there. */
+	bounce: EyeBounce | null;
+	/** Set while the density of the last bounce still waits for what the ray meets. */
+	aim: Aim | null;
+	/** What the path had gathered by then, without the sky that vertex saw. */
+	outBeforeBounce: Rgb;
 };
+
+type LightResponse = (
+	wi: Vec3,
+	deltaLight: boolean,
+	lightPdf: number,
+) => {
+	f: readonly number[];
+	/** The part of `f` that a matte lobe scatters. */
+	diffuse?: Rgb;
+	pdf: number;
+	cos: number;
+	weighted?: boolean;
+} | null;
 
 type NextRay = {
 	delta: boolean;
@@ -140,7 +167,7 @@ function duplicateCrossing(p: PathState, hit: OpticalHit): boolean {
 }
 
 /**
- * Next-event estimation at a non-delta vertex: one selected source, its
+ * Next-event estimation at a non-delta vertex: one far and one near source, each
  * segment through V1 (sheets attenuate; a dielectric refuses, counted as G4's
  * caustic class), MIS by the power heuristic against the vertex's BSDF.
  */
@@ -149,39 +176,87 @@ function nextEvent(
 	p: PathState,
 	hit: OpticalHit,
 	side: Vec3,
-	bsdf: (
-		wi: Vec3,
-		deltaLight: boolean,
-		lightPdf: number,
-	) => { f: readonly number[]; pdf: number; cos: number; weighted?: boolean } | null,
+	bsdf: LightResponse,
 	rng: Sampler,
-) {
+): Rgb {
 	const { lights } = ctx;
-	if (!lights.lights.length) return;
-	const ls = lights.sample(hit.position, rng.next(), rng.next(), rng.next());
-	if (!ls || dot(ls.direction, side) <= 0) return;
+	const draw = (): [number, number, number] => [rng.next(), rng.next(), rng.next()];
+	let sky: Rgb = [0, 0, 0];
+	if (lights.hasFar) {
+		const far = lights.sampleFar(hit.position, ...draw());
+		const added = addLight(ctx, p, hit, side, bsdf, far);
+		if (far && added && lights.lights[far.light]!.kind === 'sky') sky = added;
+	}
+	if (lights.hasNear) addLight(ctx, p, hit, side, bsdf, lights.sampleNear(hit.position, ...draw()));
+	return sky;
+}
+
+/** Adds one source's light to the path, and returns it. */
+function addLight(
+	ctx: TraceContext,
+	p: PathState,
+	hit: OpticalHit,
+	side: Vec3,
+	bsdf: LightResponse,
+	ls: LightSample | null,
+): Rgb | null {
+	if (!ls || dot(ls.direction, side) <= 0) return null;
 	const response = bsdf(ls.direction, ls.delta, ls.pdf);
-	if (!response || !response.f.some((v) => v > 0)) return;
+	if (!response || !response.f.some((v) => v > 0)) return null;
 	const from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
-	const vis = ls.shadow
-		? visibility(ctx, hit.position, from, ls.direction, ls.end, ls.cloud, () => {
+	const seen = (afterDiffuse: boolean) =>
+		visibility(
+			ctx,
+			hit.position,
+			from,
+			ls.direction,
+			ls.end,
+			ls.cloud,
+			() => {
 				p.qualified = false;
-			})
-		: ([1, 1, 1] as Rgb);
-	if (!vis) return;
+			},
+			afterDiffuse,
+		);
+	let f = response.f;
+	let vis: Rgb | 'caustic' | null = [1, 1, 1];
+	if (ls.shadow) {
+		const { diffuse } = response;
+		vis = seen(diffuse !== undefined && diffuse.some((v) => v > 0));
+		if (vis === 'caustic') {
+			// G4 brings this light to the matte lobe; the mirror lobe still sees it here.
+			f = response.f.map((v, c) => Math.max(0, v - diffuse![c]!));
+			vis = f.some((v) => v > 0) ? seen(false) : null;
+		}
+	}
+	if (!vis || vis === 'caustic') return null;
 	const w = response.weighted ? 1 : ls.delta ? 1 : powerHeuristic(ls.pdf, response.pdf);
-	const k = (response.cos * w) / (ls.delta ? lights.probability[ls.light]! : ls.pdf);
+	const k = (response.cos * w) / (ls.delta ? ls.selection : ls.pdf);
 	const { band, beta } = p;
 	const l = band.tint(ls.value);
 	const v = band.tint(vis);
-	band.add(p.out, [0, 1, 2].map((c) => beta[c]! * response.f[c]! * l[c]! * v[c]! * k) as Rgb);
+	const added = [0, 1, 2].map((c) => beta[c]! * f[c]! * l[c]! * v[c]! * k) as Rgb;
+	band.add(p.out, added);
+	return added;
+}
+
+/** Divide by the full density of the last bounce, now that it is known what the ray meets. */
+export function settleAim(ctx: TraceContext, p: PathState, hit: OpticalHit | null): boolean {
+	const factor = resolveAim(ctx.guide!, p.aim!, p.direction, hit);
+	p.aim = null;
+	if (!(factor > 0)) return false;
+	for (let c = 0; c < 3; c++) p.beta[c] = p.beta[c]! * factor;
+	// Roulette goes by what the surfaces reflect. A well aimed ray carries little, and one that
+	// survived on that little would come back at full weight and light a single pixel.
+	p.etaScale /= factor;
+	return true;
 }
 
 /**
  * A G2 pane: an incoherent R_sheet/T_sheet interface at the actual incidence.
  * Straight-through transmission preserves the preceding vertex's MIS provenance
  * (`neeEligible`, `neeOrigin`, `bsdfPdf`, `continuation`), because NEE's
- * shadow segment crosses the same sheet with `T_sheet`.
+ * shadow segment crosses the same sheet with `T_sheet`. Light a matte vertex would
+ * receive through a rough sheet belongs to G4, as in D1 (`g4-owned-zero`).
  */
 export function sheetVertex(
 	ctx: TraceContext,
@@ -203,13 +278,23 @@ export function sheetVertex(
 	const total = r + luminance(t);
 	const pr = total > 0 ? r / total : 1;
 	ctx.stats.labels.add('pane-delta-roughness');
-	if (rng.next() < pr) {
+	const turned = p.aim
+		? turnAim(ctx.guide!, p.aim, hit.instancePath, hit.distance, pr, rng)
+		: rng.next() < pr;
+	if (turned) {
+		if (!(pr > 0)) return false;
 		const k = 2 * dot(p.direction, ng);
 		const direction: Vec3 = [
 			p.direction[0] - k * ng[0],
 			p.direction[1] - k * ng[1],
 			p.direction[2] - k * ng[2],
 		];
+		if (p.aim) {
+			// Only the first pane that turns a ray, and only a flat one, shows images to aim at.
+			const mirror = ctx.guide!.mirrorOf(hit.instancePath);
+			if (p.aim.mirror < 0 && mirror >= 0) p.aim.mirror = mirror;
+			else if (!settleAim(ctx, p, null)) return false;
+		}
 		scale(p.beta, [r, r, r], 1 / pr);
 		p.causticPrefix = p.seenDiffuse;
 		continueFrom(p, hit, direction, {
@@ -222,6 +307,8 @@ export function sheetVertex(
 	}
 	if (!(1 - pr > 0)) return false;
 	scale(p.beta, t, 1 / (1 - pr));
+	// A rough sheet scatters, so what a matte surface receives through it is G4's.
+	if ((face.roughness ?? 0) > 0 && p.seenDiffuse) p.causticPrefix = true;
 	// Straight-through transmission: keep direction, delta, neeEligible, neeOrigin, bsdfPdf, continuation.
 	p.origin = hit.position;
 	p.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
@@ -397,8 +484,13 @@ export function opaqueVertex(
 		} else stats.tracedIndirect++;
 	}
 	const lobe = lobes(shading, woL, diffuseClosed);
+	const broad = ctx.guide ? AIMED_SHARE * broadShare(lobe) : 0;
+	const place = broad > 0 ? ctx.guide!.at(hit.position as Vec3, side) : null;
+	const share = place ? broad : 0;
+	// Only the lobe's own rays find lamps and sky, so next-event competes with that many.
+	const own = 1 - share;
 	const inAir = p.stack.length === 0;
-	nextEvent(
+	const sky = nextEvent(
 		ctx,
 		p,
 		hit,
@@ -415,26 +507,56 @@ export function opaqueVertex(
 			const pD = lumD / lumTot;
 			const pS = lumS / lumTot;
 			if (p.seenDiffuse && lumS > 0) stats.causticOmitted++;
-			const wD = lumD > 0 ? (deltaLight ? 1 : powerHeuristic(lightPdf, pD * pdf)) : 0;
+			const wD = lumD > 0 ? (deltaLight ? 1 : powerHeuristic(lightPdf, own * pD * pdf)) : 0;
 			const wS =
-				!p.seenDiffuse && lumS > 0 ? (deltaLight ? 1 : powerHeuristic(lightPdf, pS * pdf)) : 0;
+				!p.seenDiffuse && lumS > 0
+					? deltaLight
+						? 1
+						: powerHeuristic(lightPdf, own * pS * pdf)
+					: 0;
 			const fWeighted: Rgb = [
 				diffuse[0] * wD + specular[0] * wS,
 				diffuse[1] * wD + specular[1] * wS,
 				diffuse[2] * wD + specular[2] * wS,
 			];
-			return { f: band.tint(fWeighted), pdf: 0, cos: l[2], weighted: true };
+			const matte = band.tint([diffuse[0] * wD, diffuse[1] * wD, diffuse[2] * wD]);
+			return { f: band.tint(fWeighted), diffuse: matte, pdf: 0, cos: l[2], weighted: true };
 		},
 		rng,
 	);
-	const sample = sampleSurface(lobe, woL, rng.next(), rng.next(), rng.next(), rng.next());
+	const aimed = place ? aimBounce(ctx.guide!, place, hit.position as Vec3, share, rng) : null;
+	const sample = aimed?.direction
+		? scatterSurface(lobe, woL, toLocal(aimed.direction, tx, bx, n), rng.next())
+		: sampleSurface(lobe, woL, rng.next(), rng.next(), rng.next(), rng.next());
 	if (!sample) return false;
 	const wi = toWorld(sample.wi, tx, bx, n);
 	if (dot(wi, side) <= 0) {
-		stats.shadingLeak++;
+		if (!aimed?.direction) stats.shadingLeak++;
 		return false;
 	}
 	scale(p.beta, band.tint(sample.f), sample.wi[2] / sample.pdf);
+	if (aimed && place) {
+		const { route } = aimed;
+		const { proposal: lobePdf } = sample;
+		p.aim = { place, route, share, lobePdf, travelled: 0, mirror: -1, odds: 1 };
+	}
+	const breadth = sample.lobe === 'diffuse' ? 1 : ggxAlpha(shading.roughness, 0).y;
+	if (!p.bounced && breadth >= BOUNCE_MIN_BREADTH) {
+		p.bounced = true;
+		if (band.lambda === null) {
+			p.bounce = {
+				surface: `${hit.instancePath}|${hit.materialId}|${sample.lobe}`,
+				position: hit.position as Vec3,
+				normal: n,
+				weight: [...p.beta],
+				eyeOrder: 0,
+				breadth,
+				inverseReach: 0,
+			};
+			// The sky is as broad as a bounce, and rays through the bounce bring the rest of it.
+			p.outBeforeBounce = p.out.map((v, c) => v - sky[c]!) as Rgb;
+		}
+	}
 	const specularCaustic = sample.lobe === 'specular' && p.seenDiffuse;
 	if (sample.lobe === 'diffuse') {
 		p.seenDiffuse = true;
@@ -445,7 +567,7 @@ export function opaqueVertex(
 	continueFrom(p, hit, wi, {
 		delta: false,
 		neeEligible: inAir && !specularCaustic,
-		bsdfPdf: sample.pdf,
+		bsdfPdf: own * sample.pdf,
 		continuation: true,
 	});
 	return true;

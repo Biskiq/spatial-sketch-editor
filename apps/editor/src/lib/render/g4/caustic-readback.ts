@@ -19,6 +19,35 @@ const MATCH_ABS_TOL = 1e-12;
 const WITHHELD_REL_TOL = 1e-9;
 const WITHHELD_ABS_TOL = 1e-12;
 
+/**
+ * Material labels that do not fail the G4 diffuse readback. All stay in D1
+ * quality and the readback provenance.
+ *
+ * Exact: `metallic` is a partially metallic diffuse reflectance that
+ * reflectance.ts derives exactly; `emissive` is emission, which belongs to G1
+ * and is not a D1 source.
+ *
+ * Declared approximation: `mean-reflectance` reflects with the surface's
+ * measured area-mean albedo, so its total flux is right under even light and its
+ * pattern is averaged.
+ *
+ * A surface D1 has no reflectance for (`textured-reflectance`,
+ * `procedural-reflectance`, `unqualified-lobe`, `unlit`) still withholds: its
+ * bounce is missing, not averaged.
+ */
+const DIFFUSE_TRANSPORT_NEUTRAL_LABELS = new Set(['metallic', 'emissive', 'mean-reflectance']);
+
+/**
+ * True when the combined D1 field is qualified/valid for diffuse transport:
+ * converged, with no D1 transport or material label other than the
+ * admitted ones above.
+ */
+export function readbackQualified(result: DiffuseResult): boolean {
+	if (result.quality === 'qualified') return true;
+	if (result.quality !== 'provisional' || result.status !== 'converged') return false;
+	return result.labels.every((label) => DIFFUSE_TRANSPORT_NEUTRAL_LABELS.has(label));
+}
+
 export type CausticReadbackDomain = 'world' | 'lab';
 
 export type D1PhysicalCertificateReadback = {
@@ -28,6 +57,14 @@ export type D1PhysicalCertificateReadback = {
 	readonly contraction: number;
 	readonly status: string;
 	readonly quality: string;
+};
+
+/** WS4a explicit studio/no-D1 route: no D1 solve exists to certify. */
+export type ExplicitNoD1CertificateReadback = {
+	readonly kind: 'explicit-no-d1';
+	readonly route: 'studio-no-d1';
+	readonly fieldStatus: string;
+	readonly reason: 'no-d1-route';
 };
 
 export type CausticPatchTerms = {
@@ -75,20 +112,22 @@ export type CausticReadbackProvenance = {
 	readonly coverageRevision: string;
 	readonly contactRevision: string;
 	readonly basisKey: string;
+	/** Physical execution route; absent means the D1-coupled route. */
+	readonly route?: 'd1-coupled' | 'studio-no-d1';
 	readonly causticStatus: DiffuseCausticStatus;
 	readonly withholdReason: string | null;
 	readonly areaUncertaintyM2: number;
 	readonly fieldStatus: unknown;
 	readonly labels: readonly string[];
 	readonly diagnosticOptIn: boolean;
-	readonly d1Certificate: D1PhysicalCertificateReadback;
+	readonly d1Certificate: D1PhysicalCertificateReadback | ExplicitNoD1CertificateReadback;
 	readonly domain: CausticReadbackDomain;
 	readonly units?: Readonly<Record<string, unknown>>;
 };
 
 export type CausticWorldLabReadback = {
 	readonly domain: CausticReadbackDomain;
-	/** True only when the combined D1 field itself is qualified/valid. */
+	/** True when the combined D1 field is qualified/valid for diffuse transport. */
 	readonly qualified: boolean;
 	readonly causticStatus: DiffuseCausticStatus;
 	readonly withholdReason: string | null;
@@ -261,6 +300,7 @@ function emptyCausticReadback(
 		coverageRevision: identity.coverageRevision,
 		contactRevision: identity.contactRevision,
 		basisKey: identity.basisKey,
+		route: 'd1-coupled',
 		causticStatus,
 		withholdReason,
 		areaUncertaintyM2: 0,
@@ -275,7 +315,7 @@ function emptyCausticReadback(
 		ok: true,
 		readback: {
 			domain,
-			qualified: combined.quality === 'qualified',
+			qualified: readbackQualified(combined),
 			causticStatus,
 			withholdReason,
 			provenance,
@@ -411,6 +451,7 @@ export function buildCausticReadback(options: {
 		coverageRevision: identity.coverageRevision,
 		contactRevision: identity.contactRevision,
 		basisKey: identity.basisKey,
+		route: 'd1-coupled',
 		causticStatus: status,
 		withholdReason: null,
 		areaUncertaintyM2:
@@ -428,7 +469,7 @@ export function buildCausticReadback(options: {
 		ok: true,
 		readback: {
 			domain: options.domain,
-			qualified: combined.quality === 'qualified',
+			qualified: readbackQualified(combined),
 			causticStatus: status,
 			withholdReason: null,
 			provenance,

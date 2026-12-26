@@ -59,6 +59,13 @@ const THIN_PANE = `${LIB}/render/resources/thin-pane-material.ts`;
 const SHEET = `${LIB}/render/optical/sheet-optics.ts`;
 /** G3: the store-delegated optical-solid recipe and its plain medium record. */
 const OPTICAL_SOLID = `${LIB}/render/resources/optical-solid-material.ts`;
+/** The admitted exact sphere's raster graph (V1 analytic surface): Three and TSL only. */
+const EXACT_SURFACE = `${LIB}/render/resources/exact-surface-material.ts`;
+// Pure shape mathematics, shared with the ray consumers; its only import is a vector type.
+const SURFACE_SHAPES = 'apps/editor/src/lib/render/optics/exact-surface.ts';
+const VECTOR_TYPES = 'apps/editor/src/lib/render/atmosphere/types.ts';
+/** Names only: what a surface is called in the captured world. */
+const DRAWABLE_ID = 'apps/editor/src/lib/render/optics/drawable-id.ts';
 const SOLID_MEDIUM = `${LIB}/render/optical/solid-medium.ts`;
 const TEXTURE_STORE = `${LIB}/render/resources/texture-store.ts`;
 const DESCRIPTION = `${LIB}/render/scene-render-description.ts`;
@@ -158,7 +165,9 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 					specifier !== './material-treatment' &&
 					specifier !== './thin-pane-material' &&
 					specifier !== './optical-solid-material' &&
+					specifier !== './exact-surface-material' &&
 					specifier !== './reflection-store' &&
+					specifier !== '../optics/drawable-id' &&
 					specifier !== '$lib/render/clip/slice-clip-mask'
 			)
 		).toEqual([]);
@@ -181,7 +190,11 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 				THIN_PANE,
 				SHEET,
 				OPTICAL_SOLID,
-				SOLID_MEDIUM
+				EXACT_SURFACE,
+				SURFACE_SHAPES,
+				VECTOR_TYPES,
+				SOLID_MEDIUM,
+				DRAWABLE_ID
 			].sort()
 		);
 	});

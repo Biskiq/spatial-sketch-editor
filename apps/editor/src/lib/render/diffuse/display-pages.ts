@@ -79,6 +79,16 @@ function bilinear(chart: SurfaceChart, own: readonly Recorded[], p: Vec3): Recor
 	};
 }
 
+/** The chart samples that `chartSamples` records, in its order. */
+export function* recordedSamples(layout: SurfaceLayout): Generator<[SurfaceChart, number, number]> {
+	const parents = pageParents(layout);
+	for (const [index, chart] of layout.charts.entries()) {
+		if (chart.cuts === null || parents.has(index)) continue;
+		for (let y = 0; y < chart.height; y++)
+			for (let x = 0; x < chart.width; x++) yield [chart, x, y];
+	}
+}
+
 /**
  * Every traced chart sample's display values in pack order: coarse charts (and
  * pages without a parent) recorded, pages resampled from their parent.
@@ -86,6 +96,7 @@ function bilinear(chart: SurfaceChart, own: readonly Recorded[], p: Vec3): Recor
 export async function chartSamples(
 	layout: SurfaceLayout,
 	record: (chart: SurfaceChart, x: number, y: number) => Promise<Recorded>,
+	checkpoint: () => Promise<void> = async () => {},
 ): Promise<Recorded[]> {
 	const parents = pageParents(layout);
 	const recorded = new Map<number, Recorded[]>();
@@ -106,11 +117,13 @@ export async function chartSamples(
 		}
 		const of = layout.charts[parent]!;
 		const own = recorded.get(parent)!;
-		for (let y = 0; y < chart.height; y++)
+		for (let y = 0; y < chart.height; y++) {
+			await checkpoint();
 			for (let x = 0; x < chart.width; x++)
 				out.push(
 					of.width > 1 && of.height > 1 ? bilinear(of, own, chartPosition(chart, x, y)) : own[0]!,
 				);
+		}
 	}
 	return out;
 }

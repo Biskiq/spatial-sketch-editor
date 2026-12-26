@@ -1,9 +1,12 @@
 /** Public request/result contracts of the retained D1 diffuse engine. */
+import type { ClosurePart, ClosureState } from './closure';
+import type { GuideTargets } from '../transport/broad-guide';
 import type { Vec3 } from '../atmosphere/types';
 import type { OccurrenceBoundsChange, OpticalHit } from '../optics/types';
 import type { Components, DiffuseSources, Receiver, ReflectanceTable } from './types';
 import type { DisplayProduct, DisplayRequest } from './display';
 import type { DiffuseWork } from './passes';
+import type { PointHelp } from './point-blocks';
 import type { Solution } from './solve';
 
 export type DiffuseCausticStatus = 'qualified' | 'withheld' | 'off' | 'provisional';
@@ -32,6 +35,8 @@ export type DiffuseCausticRequest = {
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 	/** Caller-owned resident bytes already charged to OpticalCapacity (not a D1 ledger charge). */
 	readonly bytes?: number;
+	/** WS8: signed linear spectral lanes; D1 transport is linear in signed RHS/incident. */
+	readonly signedSpectral?: boolean;
 };
 
 export type DiffuseCausticReadback = {
@@ -70,6 +75,13 @@ export type DiffuseRequest = {
 	gatherRays?: number;
 	/** LF display receivers to fill with this solution (coarse, then fine in a later update). */
 	display?: DisplayRequest;
+	/**
+	 * The caller knows that scene, reflectance, sources and options are those of the last
+	 * update, so only what is asked for can differ.
+	 */
+	same?: boolean;
+	/** Who may cast some of the display rays. */
+	help?: PointHelp;
 	/** Polled at every checkpoint; true abandons the update without committing. */
 	shouldStop?: () => boolean;
 	/** Awaited at checkpoints once a time slice has elapsed (a worker yields its task here). */
@@ -105,6 +117,8 @@ export const quality = (status: Solution['status'], labels: ReadonlySet<string>)
 				: 'provisional';
 
 export type DiffuseResult = {
+	/** No solve was needed: the solution is that of the update before. */
+	reused?: true;
 	status: Solution['status'];
 	quality: DiffuseQuality;
 	generation: number;
@@ -147,6 +161,14 @@ export type DiffuseResult = {
 export type DiffuseClosure = {
 	radiance(hit: OpticalHit): Vec3 | null;
 	readonly patches: number;
+	/** Its patches as places a bounce can aim at. */
+	targets?(): GuideTargets;
+	/** The same object for as long as the same solution is held. */
+	solution?: object;
+	/** What another worker needs to read it as well (`joinClosure`). */
+	parts?(): Iterable<ClosurePart>;
+	/** What it reads, for a copy in another form. */
+	state?(): ClosureState;
 };
 
 export type SharedCertificate = {

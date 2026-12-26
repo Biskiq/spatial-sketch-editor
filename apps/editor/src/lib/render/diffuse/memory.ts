@@ -13,7 +13,7 @@
  * overhead (keys, maps, small vectors) is the stated per-entry estimate.
  */
 import { type DirectRow, directBytes } from './direct';
-import type { DisplayLevel, DisplayProduct } from './display';
+import type { DisplayLevel, DisplayProduct, DisplayState } from './display';
 import type { PatchGeometry } from './patches';
 import type { PatchSet } from './exchange';
 import type { RayRow } from './exchange';
@@ -25,6 +25,14 @@ export const PATCH_OVERHEAD = 256;
 export const POINT_OVERHEAD = 96;
 /** Scratch Float64 words per patch (solve, balance, source and gather vectors). */
 const SCRATCH_PER_PATCH = 34;
+
+/**
+ * Calibrated physical/modeled ratio from WS5-inventory (docs/qa/g4-stage-6b/ws5-inventory):
+ * Cabinet 3.31×, Hall 1.79×, Grand Hall 1.67×, Exhibition 1.71–1.73×.
+ * Used for preflight envelopes and calibrated ledger charging while keeping
+ * `retained` and `peak` unchanged for existing I2 comparisons.
+ */
+export const D1_PHYSICAL_AMPLIFICATION_DEFAULT = 2.0;
 
 export type MemoryLedger = {
 	operator: number;
@@ -48,7 +56,42 @@ export type MemoryLedger = {
 	previous: number;
 	peak: number;
 	transfer: number;
+	/** Optional WS5 calibrated physical estimates (retained × amplification). */
+	calibratedRetained?: number;
+	calibratedPeak?: number;
 };
+
+/**
+ * Reserve-before-dispatch preflight envelope for one D1 update (C10, R9).
+ * Uses the previous known retained/peak when available, or a conservative
+ * patch/point-based estimate scaled by `amplification`.
+ */
+export function preflightDiffuseEnvelope(input: {
+	readonly previousRetainedBytes?: number;
+	readonly previousPeakBytes?: number;
+	readonly estimatedPatches?: number;
+	readonly displayPoints?: number;
+	readonly level?: DisplayLevel;
+	readonly amplification?: number;
+}): { readonly retainedBytes: number; readonly peakBytes: number } {
+	const amp = Math.max(1, input.amplification ?? D1_PHYSICAL_AMPLIFICATION_DEFAULT);
+	if (input.previousPeakBytes !== undefined && input.previousPeakBytes > 0) {
+		const retained = Math.max(0, input.previousRetainedBytes ?? input.previousPeakBytes);
+		const growth = input.level === 'fine' ? 1.25 : 1.0;
+		return {
+			retainedBytes: Math.ceil(retained * growth * amp),
+			peakBytes: Math.ceil(Math.max(input.previousPeakBytes, retained) * growth * amp),
+		};
+	}
+	const patches = Math.max(1, input.estimatedPatches ?? 256);
+	const points = Math.max(0, input.displayPoints ?? 0);
+	const levelBytes = input.level === 'fine' ? points * 256 : points * 96;
+	const base = patches * (PATCH_OVERHEAD + 8 * SCRATCH_PER_PATCH + 512) + levelBytes;
+	return {
+		retainedBytes: Math.ceil(base * amp),
+		peakBytes: Math.ceil(base * 1.5 * amp),
+	};
+}
 
 type Retained = {
 	set: PatchSet;
@@ -72,6 +115,7 @@ type Retained = {
 					}
 				>;
 				set: PatchSet | null;
+				recorded?: DisplayState['recorded'];
 			};
 			set: PatchSet;
 		}
@@ -97,13 +141,29 @@ function visitHeld(
 	visit: (key: object, bytes: number, category: Category | DisplayLevel) => void,
 ) {
 	const ray = (row: RayRow, category: Category) => {
-		for (const a of [row.target, row.distance, row.origin, row.direction, row.transmission])
+		for (const a of [
+			row.target,
+			row.distance,
+			row.origin,
+			row.direction,
+			row.transmission,
+			row.chord,
+			row.chordSpectral,
+			row.spectralChord,
+			row.weight,
+		])
 			visit(a, a.byteLength, category);
-		visit(row.weight, row.weight.byteLength, category);
 	};
 	const shadow = (row: ShadowRow, category: Category) => {
 		for (const a of [row.start, row.end, row.value, row.uncertain])
 			if (a) visit(a, a.byteLength, category);
+		if (row.g4Owned) visit(row.g4Owned, row.g4Owned.byteLength, category);
+		if (row.caster)
+			visit(
+				row.caster,
+				row.caster.reduce((n, tag) => n + 2 * tag.length + 2, 0),
+				category,
+			);
 	};
 	for (const row of state.rows) ray(row, 'exchange');
 	for (const list of state.shadows.values()) for (const row of list) shadow(row, 'shadows');
@@ -129,20 +189,32 @@ function visitHeld(
 			// the targets copy-on-write while old and new direct rows coexist.
 			for (const row of rays.direct.values()) visit(row, directBytes(row), level);
 		}
+		for (const recorded of kept.state.recorded?.points.values() ?? [])
+			visit(
+				recorded,
+				recorded.values.byteLength +
+					recorded.direct.byteLength +
+					(recorded.parts?.byteLength ?? 0) +
+					POINT_OVERHEAD,
+				level,
+			);
 		for (const set of [kept.set, kept.state.set]) if (set) for (const p of set.patches) patch(p);
 	}
 	visit(state.operator, state.operator.bytes, 'operator');
 	visit(state.x, state.x.byteLength, 'solution');
 }
 
-/** Retained bytes of one engine state (gather compression passed separately). */
-export function retainedBytes(
+/**
+ * Retained bytes of one engine state (gather compression passed separately). `seen` receives
+ * every allocation the state holds.
+ */
+function retainedBytes(
 	state: Retained,
-	gatherBytes = 0,
-	multigridBytes = 0,
-	causticBytes = 0,
+	seen: Set<object>,
+	gatherBytes: number,
+	multigridBytes: number,
+	causticBytes: number,
 ): Omit<MemoryLedger, 'scratch' | 'previous' | 'peak' | 'transfer'> {
-	const seen = new Set<object>();
 	const held: Held = {
 		exchange: 0,
 		shadows: 0,
@@ -185,10 +257,8 @@ export function retainedBytes(
 	};
 }
 
-/** Bytes `prior` still holds that `next` does not (shared allocations are alive once). */
-function unsharedBytes(prior: Retained, next: Retained): number {
-	const kept = new Set<object>();
-	visitHeld(next, (key) => kept.add(key));
+/** Bytes `prior` still holds outside `kept` (shared allocations are alive once). */
+function unsharedBytes(prior: Retained, kept: Set<object>): number {
 	let unshared = 0;
 	visitHeld(prior, (key, bytes) => {
 		if (kept.has(key)) return;
@@ -206,19 +276,23 @@ export function memoryLedger(
 	multigridBytes = 0,
 	causticBytes = 0,
 ): MemoryLedger {
-	const held = retainedBytes(next, gatherBytes, multigridBytes, causticBytes);
-	const previous = prior ? prior.extras + unsharedBytes(prior.state, next) : 0;
+	const kept = new Set<object>();
+	const held = retainedBytes(next, kept, gatherBytes, multigridBytes, causticBytes);
+	const previous = prior ? prior.extras + unsharedBytes(prior.state, kept) : 0;
 	const n = next.set.patches.length;
 	const points = product?.stats.points ?? 0;
 	const scratch = 8 * (SCRATCH_PER_PATCH * n + (product?.components ? 15 : 3) * points);
 	const transfer = product
 		? product.irradiance.byteLength + (product.surface?.values.byteLength ?? 0)
 		: 0;
+	const peak = previous + held.retained + held.caustic + scratch + transfer;
 	return {
 		...held,
 		scratch,
 		previous,
-		peak: previous + held.retained + held.caustic + scratch + transfer,
+		peak,
 		transfer,
+		calibratedRetained: Math.ceil(held.retained * D1_PHYSICAL_AMPLIFICATION_DEFAULT),
+		calibratedPeak: Math.ceil(peak * D1_PHYSICAL_AMPLIFICATION_DEFAULT),
 	};
 }

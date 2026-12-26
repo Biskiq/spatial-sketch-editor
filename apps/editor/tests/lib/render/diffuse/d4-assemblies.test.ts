@@ -17,6 +17,7 @@ import { DiffuseEngine, type DiffuseRequest, type DiffuseResult } from '$lib/ren
 import { buildPatchSet } from '$lib/render/diffuse/exchange';
 import { DEFAULT_OPTIONS, type DiffuseOptions, type DiffuseSources, type Receiver, type Rgb } from '$lib/render/diffuse/types';
 import { occurrencePath } from '$lib/render/optics/capture';
+import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import { PRODUCTION_DIFFUSE_OPTIONS } from '$lib/render/skylight/bounce-d1';
 import { lambert, sealedRoom } from './fixtures';
 import { opticalWorld } from './world';
@@ -368,6 +369,34 @@ describe('D4 shared prototype-row engine', () => {
 		expect(relativePatchDifference(shared, off)).toBeLessThan(0.18);
 		expect(relativeReceiverDifference(shared, off, receiptReceivers.length)).toBeLessThan(0.15);
 		for (let i = 0; i < receiptReceivers.length * 3; i++) expect(shared.receivers.direct[i]!).toBeCloseTo(off.receivers.direct[i]!, 9);
+	});
+
+	it('keeps chord attenuation on rays a shared assembly casts through a dielectric', async () => {
+		// The lamp lights the floor; the bays above see it only through dark glass.
+		const world = async () => {
+			const bays = positions4.map((position, index) => {
+				const mesh = new Mesh(new BoxGeometry(0.6, 0.4, 0.3), colorMaterial(0.72, FrontSide));
+				mesh.position.set(...position);
+				mesh.userData.sceneRepeatIdentity = { definitionKey: 'd4-definition-bay', memberId: 'bay-body', repeatId: 'd4-repeat-bay', ordinal: index };
+				mesh.userData.sceneComponentId = 'bay-body';
+				return mesh;
+			});
+			const slab = new Mesh(new BoxGeometry(3.9, 0.1, 3.9), createOpticalSolidMaterial({ transmittance: [0.2, 0.2, 0.2], distance: 0.1, refraction: { kind: 'constant', ior: 1.5 }, roughness: 0 }));
+			slab.position.set(2, 0.8, 2);
+			const made = opticalWorld([sealedRoom([4, 3, 4], lambert(0.48, BackSide)), slab, ...bays]);
+			await made.install();
+			const sources: DiffuseSources = { sky: null, lights: [{ kind: 'point', key: 'd4-low-point', position: [2, 0.4, 2], intensity: [90, 84, 78] }], key: 'd4-low-point' };
+			return { ...made, bays, sources };
+		};
+		const sharedWorld = await world();
+		const offWorld = await world();
+		const shared = await runInstalled(sharedWorld, baseOptions({ assemblies: 'shared', rays: 64, maxRays: 64 }));
+		const off = await runInstalled(offWorld, baseOptions({ assemblies: 'off', rays: 64, maxRays: 64 }));
+		expect(assemblyOf(shared)).toMatchObject({ accepted: true, fallbackReason: null, promoted: 4 });
+		const mean = (result: DiffuseResult, bays: Mesh[]) => bays.reduce((sum, mesh) => sum + occurrenceMean(result, occurrencePath(mesh).path)[0], 0) / bays.length;
+		const reference = mean(off, offWorld.bays);
+		expect(reference).toBeGreaterThan(0);
+		expect(Math.abs(mean(shared, sharedWorld.bays) / reference - 1)).toBeLessThan(0.2);
 	});
 
 	it('groups native S2 definition placements into one assembly group', async () => {

@@ -1,0 +1,344 @@
+/**
+ * G4 Stage 6b WS8 · the light that receivers gather, held for one production session.
+ *
+ * Every cell takes the same number of samples of each source, in batches that are independent
+ * of one another. More batches or longer ones refine the same mean. The sample count is fixed
+ * before any light is seen, so nothing here can stop on a lucky value.
+ *
+ * The work is cut into blocks. Helpers compute them while the session does something else, and
+ * whatever is left the session computes itself. Blocks are added up in one fixed order, so the
+ * sums do not depend on who computed what.
+ */
+import { chooseHelpers, createWaker } from '../optics/shared-blocks';
+import {
+	eachGathered,
+	gatherCellNormal,
+	GATHER_BATCHES,
+	isSampledWhereSeen,
+	LIT_PHOTONS,
+	openGatherBlocks,
+	packGatherCellsSteps,
+	type GatherBlock,
+	type GatherRequest,
+	type GatherSetup,
+} from './gather-block';
+import type { GatheredDeposit } from './production-u-store';
+import type { SurfaceShading } from '../optics/types';
+import type { ReceiverMesh } from './receiver-coverage';
+import {
+	newGatherWork,
+	type GatheredSource,
+	type GatherSheets,
+	type GatherWork,
+	type ReceiverGatherContext,
+} from './receiver-gather';
+import type { V1PatchChartBinding } from './receiver-v1-geometry';
+import type { Ws6ReplicateLeafSums, Ws6SparseReplicateSums } from './ws6-terminal-checks';
+
+export { GATHER_BATCHES, isSampledWhereSeen };
+
+/** Cells of one block: 10 to 20 ms of work. */
+const DIRECT_CELLS = 48;
+const REFLECTED_CELLS = 512;
+const LIT_PHOTON_BYTES = 640;
+/** Bytes of one cell as blocks read it. */
+const CELL_BYTES = 200;
+
+export type GatheredField = {
+	readonly source: GatheredSource;
+	/** Samples every cell has taken. */
+	readonly samplesPerCell: number;
+	/** Mean basis irradiance, three values per cell. */
+	readonly density: Float64Array;
+	/**
+	 * The part of `density` that came straight from a sheet, where eye paths sample it for
+	 * themselves. Null where the cells keep it all.
+	 */
+	readonly direct: Float64Array | null;
+	/**
+	 * Mean radiance that light has cells show along their normal, three values per cell. Only for
+	 * a source that eye paths sample themselves.
+	 */
+	readonly shown: Float64Array | null;
+	/** Light on all receivers together, and the covariance of that estimate. */
+	readonly flux: readonly [number, number, number];
+	readonly covariance: number[][] | null;
+	/** Light on every cell in each batch: what the accuracy goals are checked with. */
+	readonly batches: Ws6ReplicateLeafSums;
+	/** Per batch, how many samples found light and how much the brightest brought. */
+	readonly evidence: readonly Ws6SparseReplicateSums[];
+};
+
+/** Someone else who computes blocks. */
+export type GatherHelper = {
+	/** How many more blocks it can take now. */
+	readonly room: number;
+	/** Takes every block while it is here, also when it has no room yet. */
+	readonly alone?: boolean;
+	/** `null` when it cannot do it after all. */
+	gather(request: GatherRequest): Promise<GatherBlock | null>;
+};
+
+export type GatheredLight = {
+	readonly cellIds: readonly string[];
+	readonly sourceIds: readonly string[];
+	readonly bytes: number;
+	readonly work: GatherWork;
+	/** What a helper needs to compute blocks of this light. */
+	readonly setup: GatherSetup;
+	/** Ask for `samples` more on every cell, in each of the first `batches` batches. */
+	ask(batches: number, samples: number): void;
+	/** Give blocks to helpers. Call it again when another helper is ready. */
+	share(): void;
+	/** Finish everything that was asked for. */
+	finishSteps(): Generator<void | Promise<unknown>, void, void>;
+	read(sourceId: string): GatheredField | null;
+	/** Take nothing more from helpers. */
+	release(): void;
+};
+
+/** Bytes held for `sources` gathered sources on `cells` cells. */
+export const gatheredLightBytes = (cells: number, sources: number): number =>
+	sources * (cells * 3 * (GATHER_BATCHES + 2) + GATHER_BATCHES * 6) * 8 +
+	(sources > 0 ? cells * CELL_BYTES + 2 * LIT_PHOTONS * LIT_PHOTON_BYTES : 0);
+
+export function* createGatheredLightSteps(input: {
+	readonly ctx: ReceiverGatherContext;
+	readonly mesh: ReceiverMesh;
+	readonly bindings: readonly V1PatchChartBinding[];
+	readonly leafPatchKeys: Readonly<Record<string, string>>;
+	readonly sheets: GatherSheets;
+	readonly sources: readonly GatheredSource[];
+	/** Names the random streams of this run; runs with different seeds are independent. */
+	readonly seed: number;
+	readonly shadingByMaterialId: ReadonlyMap<string, SurfaceShading>;
+	/** Sources whose light is also gathered after one broad reflection, and what reflects it. */
+	readonly reflected?: {
+		readonly sourceIds: ReadonlySet<string>;
+		readonly shading: ReadonlyMap<string, SurfaceShading>;
+	};
+	/** Told every sample of light that stays with the cells. */
+	readonly onSample?: (deposit: GatheredDeposit) => void;
+	readonly helpers?: () => readonly GatherHelper[];
+}): Generator<void, GatheredLight, void> {
+	const { scene, ...air } = input.ctx;
+	const leaves = input.mesh.cells
+		.filter((cell) => cell.isLeaf)
+		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
+	const cellIds = Object.freeze(leaves.map((leaf) => leaf.cellId));
+	const setup: GatherSetup = {
+		cells: yield* packGatherCellsSteps(input.mesh, leaves, input.bindings, input.leafPatchKeys),
+		sources: input.sources,
+		air,
+		seed: input.seed,
+		receivers: input.shadingByMaterialId,
+		surfaces: input.reflected?.shading ?? new Map(),
+	};
+	const blocks = openGatherBlocks(scene, input.sheets, setup);
+	const held = new Map(
+		input.sources.map((source, index) => [
+			source.sourceId,
+			{
+				source,
+				index,
+				/** Of each batch, each cell. Light that reflected comes on top. */
+				sums: new Float64Array(GATHER_BATCHES * leaves.length * 3),
+				shown: isSampledWhereSeen(source) ? new Float64Array(leaves.length * 3) : null,
+				/** The part that came straight from a sheet, where eye paths sample it themselves. */
+				straight: isSampledWhereSeen(source) ? new Float64Array(leaves.length * 3) : null,
+				reflected:
+					isSampledWhereSeen(source) && input.reflected?.sourceIds.has(source.sourceId) === true,
+				batchLit: new Float64Array(GATHER_BATCHES * 2),
+				/** Light on all cells, summed over the samples of each batch. */
+				batchFlux: new Float64Array(GATHER_BATCHES * 3),
+				batchSamples: new Uint32Array(GATHER_BATCHES),
+				visits: 0,
+			},
+		]),
+	);
+	const entries = [...held.values()];
+	const work = newGatherWork();
+
+	let asked: GatherRequest[] = [];
+	/** Blocks computed but not yet added, by their place in `asked`. */
+	const waiting = new Map<number, GatherBlock>();
+	/** Blocks that the helper which is alone gave back: any other may compute them. */
+	const handedOn: number[] = [];
+	/** Blocks that another helper gave back: they are computed here. */
+	const returned: number[] = [];
+	let next = 0;
+	let added = 0;
+	let released = false;
+
+	function add(request: GatherRequest, block: GatherBlock): void {
+		const { source, sums, shown, straight, batchFlux, batchLit } = entries[request.source]!;
+		const at = request.from * 3;
+		const first = request.batch ?? 0;
+		const values = (request.to - request.from) * 3;
+		for (let from = 0, b = first; from < block.sums.length; from += values, b++)
+			for (let i = 0; i < values; i++) {
+				const light = block.sums[from + i]!;
+				sums[b * leaves.length * 3 + at + i]! += light;
+				if (request.batch === null && straight) straight[at + i]! += light;
+			}
+		for (let b = 0; b < block.lit.length / 2; b++) {
+			const into = (first + b) * 2;
+			batchLit[into]! += block.lit[b * 2]!;
+			batchLit[into + 1] = Math.max(batchLit[into + 1]!, block.lit[b * 2 + 1]!);
+		}
+		if (block.shown)
+			for (let i = 0; i < block.shown.length; i++) shown![at + i]! += block.shown[i]!;
+		const batch = first * 3;
+		for (let i = 0; i < block.flux.length; i++) batchFlux[batch + i]! += block.flux[i]!;
+		work.queries += block.work.queries;
+		work.triangles += block.work.triangles;
+		work.unresolved += block.work.unresolved;
+		if (!input.onSample) return;
+		eachGathered(block, (cell, payload, incomingDirection) =>
+			input.onSample!({
+				leafId: cellIds[cell]!,
+				sourceId: source.sourceId,
+				payload,
+				incomingDirection,
+				shadingNormal: gatherCellNormal(setup.cells, cell),
+			}),
+		);
+	}
+
+	const waker = createWaker();
+
+	/** Keep block `k` until its turn. */
+	function finish(k: number, block: GatherBlock): void {
+		waker.wake();
+		if (released || k < added || waiting.has(k)) return;
+		waiting.set(k, block);
+		for (let ready = waiting.get(added); ready; ready = waiting.get(added)) {
+			waiting.delete(added);
+			add(asked[added]!, ready);
+			added++;
+		}
+	}
+
+	function share(): void {
+		if (released) return;
+		waker.wake();
+		const { first, rest } = chooseHelpers(input.helpers?.() ?? []);
+		const round = asked;
+		const give = (helper: GatherHelper, k: number) =>
+			void helper.gather(asked[k]!).then((block) => {
+				if (asked !== round) return;
+				if (block) finish(k, block);
+				else if (k >= added && !waiting.has(k)) (helper.alone ? handedOn : returned).push(k);
+				share();
+			});
+		for (const helper of rest)
+			while (helper.room > 0 && handedOn.length > 0) give(helper, handedOn.pop()!);
+		for (const helper of first) while (helper.room > 0 && next < asked.length) give(helper, next++);
+	}
+
+	return {
+		cellIds,
+		sourceIds: Object.freeze([...held.keys()]),
+		bytes: gatheredLightBytes(leaves.length, held.size),
+		work,
+		setup,
+		ask(batches, samples) {
+			if (added === asked.length) {
+				asked = [];
+				next = added = 0;
+				returned.length = handedOn.length = 0;
+			}
+			const cut = (size: number, request: Omit<GatherRequest, 'from' | 'to'>) => {
+				for (let from = 0; from < leaves.length; from += size)
+					asked.push({ ...request, from, to: Math.min(leaves.length, from + size) });
+			};
+			for (const entry of entries) {
+				const request = { source: entry.index, samples, batches, visit: entry.visits++ };
+				cut(DIRECT_CELLS, { ...request, batch: null });
+				if (entry.reflected)
+					for (let batch = 0; batch < batches; batch++) cut(REFLECTED_CELLS, { ...request, batch });
+				for (let b = 0; b < batches; b++) entry.batchSamples[b]! += samples;
+			}
+			share();
+		},
+		share,
+		*finishSteps() {
+			while (added < asked.length) {
+				share();
+				const { alone } = chooseHelpers(input.helpers?.() ?? []);
+				if (alone && !returned.length && !handedOn.length && (added < next || alone.room === 0)) {
+					yield waker.wait();
+					continue;
+				}
+				// When none is left to take, compute one that is still out: whichever copy is first counts.
+				let k = returned.pop() ?? handedOn.pop() ?? (next < asked.length ? next++ : added);
+				while (waiting.has(k)) k++;
+				if (k < added || k >= asked.length) {
+					yield;
+					continue;
+				}
+				const steps = blocks.steps(asked[k]!);
+				for (let step = steps.next(); ; step = steps.next()) {
+					if (step.done) {
+						finish(k, step.value);
+						break;
+					}
+					yield;
+					if (k < added || waiting.has(k)) break;
+				}
+			}
+		},
+		release() {
+			released = true;
+			waiting.clear();
+		},
+		read(sourceId) {
+			const entry = held.get(sourceId);
+			if (!entry || added < asked.length) return null;
+			const { sums, shown, straight, batchFlux, batchLit, batchSamples } = entry;
+			const samplesPerCell = batchSamples.reduce((sum, n) => sum + n, 0);
+			if (samplesPerCell === 0) return null;
+			const batches = batchSamples.filter((n) => n > 0).length;
+			const mean = (b: number, c: number) => batchFlux[b * 3 + c]! / batchSamples[b]!;
+			const flux: [number, number, number] = [0, 0, 0];
+			for (let c = 0; c < 3; c++)
+				for (let b = 0; b < batches; b++) flux[c]! += mean(b, c) / batches;
+			const covariance =
+				batches < 2
+					? null
+					: [0, 1, 2].map((c) =>
+							[0, 1, 2].map((d) => {
+								let sum = 0;
+								for (let b = 0; b < batches; b++)
+									sum += (mean(b, c) - flux[c]!) * (mean(b, d) - flux[d]!);
+								return sum / (batches * (batches - 1));
+							}),
+						);
+			const values = leaves.length * 3;
+			const density = new Float64Array(values);
+			for (let b = 0; b < batches; b++)
+				for (let i = 0; i < values; i++) density[i]! += sums[b * values + i]! / samplesPerCell;
+			return {
+				source: entry.source,
+				samplesPerCell,
+				density,
+				direct: straight?.map((v) => v / samplesPerCell) ?? null,
+				batches: {
+					roots: Array.from(batchSamples.subarray(0, batches)),
+					dimension: 3,
+					sums: sums
+						.subarray(0, batches * values)
+						.map((v, i) => v * leaves[Math.floor((i % values) / 3)]!.coveredAreaM2),
+				},
+				evidence: Array.from({ length: batches }, (_, b) => ({
+					positiveRoots: batchLit[b * 2]!,
+					absoluteTotal: [0, 1, 2].reduce((sum, c) => sum + Math.abs(batchFlux[b * 3 + c]!), 0),
+					maxAbsolute: batchLit[b * 2 + 1]!,
+				})),
+				shown: shown?.map((v) => v / samplesPerCell) ?? null,
+				flux,
+				covariance,
+			};
+		},
+	};
+}

@@ -35,6 +35,8 @@ async function run(
 		stopped?: () => boolean;
 		onPhase?: (phase: string) => void;
 		epoch?: ReturnType<Fixture['epoch']>;
+		/** Explicit labelled RGB comparison control; production default is spectral-first. */
+		spectral?: 'spectral-first' | 'rgb-control';
 	} = {},
 ) {
 	const released: CausticReleaseState[] = [];
@@ -44,7 +46,10 @@ async function run(
 		fixture.host,
 		2,
 		extra.epoch ?? fixture.epoch(),
-		fixture.causticJob(budget),
+		{
+			...fixture.causticJob(budget),
+			...(extra.spectral ? { spectral: extra.spectral } : {}),
+		},
 		extra.stopped ?? (() => false),
 		{
 			onPhase: (phase) => {
@@ -81,7 +86,14 @@ function floorFlux(outcome: Published) {
 	for (const id of field.cellIds) {
 		if (pathOf.get(id) !== floorPath) continue;
 		const cell = field.cells[id]!;
-		flux += cell.coveredAreaM2 * cell.combinedValues[1]!;
+		// Variance report flux is display-luminance weighted; in linear RGB the
+		// three lanes are equal, in spectral-first the signed dual lanes project
+		// to display luminance with the same rec709 row.
+		flux +=
+			cell.coveredAreaM2 *
+			(0.2126 * cell.combinedValues[0]! +
+				0.7152 * cell.combinedValues[1]! +
+				0.0722 * cell.combinedValues[2]!);
 	}
 	return flux;
 }
@@ -96,7 +108,7 @@ describe('Stage 6a caustic mode registry', () => {
 			splittingFactor: 1,
 			adaptiveExchange: false,
 			guides: false,
-			dielectricCasters: false,
+			dielectricCasters: true,
 		});
 		for (const [name, mode] of Object.entries(CAUSTIC_MODES)) {
 			expect(['active', 'conditional', 'experimental', 'rejected']).toContain(mode.disposition);
@@ -109,11 +121,18 @@ describe('Stage 6a caustic mode registry', () => {
 describe('Stage 6a production caustic producer (real V1)', () => {
 	it('publishes the analytic mirror flux at fine cells with Neumann selected and accounted memory', async () => {
 		const fixture = await settled();
-		const { outcome, released } = await run(fixture, {
-			replicates: 8,
-			rootsPerReplicate: 512,
-			cellSizeM: 0.125,
-		});
+		// The Stage 6a analytic flux oracle is retained on the labelled RGB
+		// comparison control; the spectral-first estimator is verified separately
+		// with its signed-dual sampling variance.
+		const { outcome, released } = await run(
+			fixture,
+			{
+				replicates: 8,
+				rootsPerReplicate: 512,
+				cellSizeM: 0.125,
+			},
+			{ spectral: 'rgb-control' },
+		);
 		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 		const variability = outcome.report.variability!;
 		const se = variability.meanFlux * variability.meanFluxRelativeSe;
@@ -128,35 +147,60 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		// The selected reconstruction conserves the measured flux.
 		expect(floorFlux(outcome)).toBeCloseTo(variability.meanFlux, 6);
 		expect(outcome.report.reconstruction).toMatchObject({
-			selected: 'neumann-diffusion',
-			reason: 'neumann-identity-disagreement-within-bound',
-			bound: 0.08,
+			selected: 'ws6-neumann-1',
+			recipe: 'ws6-neumann-1',
+			steps: 4,
 		});
-		expect(outcome.report.reconstruction!.patchRelativeL1).toBeLessThanOrEqual(0.08);
+		const reconstruction = outcome.report.reconstruction!;
+		expect(reconstruction.operatorKey.length).toBeGreaterThan(0);
+		expect(reconstruction.bandwidthKey.length).toBeGreaterThan(0);
+		expect(reconstruction.minimumCumulativeRoots).toBe(8 * 512);
+		expect(reconstruction.laneCount).toBe(3);
+		expect(reconstruction.massDrift).toBeLessThanOrEqual(1e-8);
+		expect(reconstruction.maxRelativeResidualInf).toBeLessThanOrEqual(1e-8);
+		expect(reconstruction.patchRelativeL1).toBeUndefined();
+		// 8 × 512 is first light: published before any pilot or allocation.
+		expect(outcome.report.allocation).toBeNull();
+		expect(outcome.report.labels).toContain('ws6-first-light');
+		expect(outcome.report.labels).toContain('ws6-launch-guide');
+		expect(outcome.report.guideKey).toBeTruthy();
 		const memory = outcome.report.memory!;
 		expect(memory.denseQualificationMatrixBytes).toBe(0);
 		expect(memory.ledgerPeakLiveCpuBytes).toBeGreaterThan(0);
-		expect(memory.ledgerPeakLiveCpuBytes).toBeLessThanOrEqual(memory.capacityCeilingCpuBytes);
+		expect(memory.ledgerPeakLiveCpuBytes).toBeLessThanOrEqual(memory.ledgerCeilingCpuBytes);
 		expect(memory.capacityPeakCpuBytes).toBe(memory.rhsResidentBytes);
 		expect(memory.graphAdjacencyBytes).toBe(48 * memory.receiverFaceLinks);
 		expect(memory.cgTemporaryBytes).toBe(11 * memory.receiverLeaves * 8);
+		expect(memory.receiverMeshBytes).toBe(outcome.candidate.mesh.estimatedBytes);
+		expect(memory.receiverMeshBytes).toBeGreaterThan(0);
+		expect(memory.receiverWrapperBytes).toBeGreaterThan(0);
+		expect(memory.receiverSupportBytes).toBeGreaterThan(0);
+		expect(memory.receiverAccountedBytes).toBe(
+			memory.receiverMeshBytes + memory.receiverWrapperBytes + memory.receiverSupportBytes,
+		);
 		expect(memory.transferBytesModeled).toBeGreaterThan(0);
 		expect(outcome.casterKey).toBe('mirror-material');
 		expect(outcome.report.untransported).toEqual([]);
 		expectReleased(released);
 	}, 120_000);
 
-	it('falls back to identity where Neumann-vs-identity patch disagreement exceeds bound, conserving flux', async () => {
+	it('reconstructs with ws6-neumann-1 at low root budgets, conserving flux with bounded mass drift', async () => {
 		const fixture = await settled();
 		const { outcome, released } = await run(fixture, { ...SMALL, rootsPerReplicate: 512 });
 		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 		const reconstruction = outcome.report.reconstruction!;
-		expect(reconstruction.patchRelativeL1).toBeGreaterThan(0.08);
 		expect(reconstruction).toMatchObject({
-			selected: 'identity',
-			reason: 'neumann-identity-disagreement-exceeds-bound',
+			selected: 'ws6-neumann-1',
+			recipe: 'ws6-neumann-1',
+			reason: 'ws6-neumann-1',
+			steps: 4,
+			laneCount: 3,
+			minimumCumulativeRoots: 2 * 512,
 		});
-		expect(outcome.report.labels).toContain('reconstruction-identity-fallback');
+		expect(reconstruction.massDrift).toBeLessThanOrEqual(1e-8);
+		expect(reconstruction.maxRelativeResidualInf).toBeLessThanOrEqual(1e-8);
+		expect(outcome.report.labels).not.toContain('reconstruction-identity-fallback');
+		expect(outcome.candidate.field.effectiveMethodBySource.sun).toBe('ws6-neumann-1');
 		expect(floorFlux(outcome)).toBeCloseTo(outcome.report.variability!.meanFlux, 6);
 		expectReleased(released);
 	}, 60_000);
@@ -172,13 +216,18 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		}
 	});
 
-	it('withholds a refractive caster: the D1 ordinary/specular partition is unqualified', async () => {
+	it('admits a refractive caster per caster and transports it under the WS1 partition', async () => {
 		const fixture = await settled({ dielectric: true });
 		const { outcome } = await run(fixture);
-		expect(outcome).toMatchObject({
-			status: 'withheld',
-			reason: 'ordinary-partition-unqualified',
-		});
+		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+		expect(outcome.report.labels).toContain('dielectric-caster-active');
+		const dielectric = outcome.report.casterAdmission.find((c) => c.kind === 'dielectric');
+		expect(dielectric?.admitted).toBe(true);
+		expect(dielectric?.occurrencePath).not.toBeNull();
+		expect(outcome.casterKey).toContain(dielectric!.caster);
+		expect(outcome.report.transmissionFallback).toBeNull();
+		// Mixing dielectric and specular casters admits both in one scene.
+		expect(outcome.report.casters).toContain('mirror-material');
 	});
 
 	it('withholds with a reason under a constrained memory budget and releases everything', async () => {
@@ -186,6 +235,41 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		const { outcome, released } = await run(fixture, { ...SMALL, cpuBytes: 256 * 1024 });
 		expect(outcome).toMatchObject({ status: 'withheld', reason: 'forward-reservation-refused' });
 		expectReleased(released);
+	});
+
+	it('classifies deterministic D1 withheld non-injection as withheld instead of superseded', async () => {
+		const fixture = await settled();
+		const host: CausticD1Host = {
+			busy: () => fixture.host.busy(),
+			closure: (epoch, sources) => fixture.host.closure(epoch, sources),
+			patches: (epoch, sources) => fixture.host.patches(epoch, sources),
+			run: async (id, epoch, job) => {
+				const outcome = await fixture.host.run(id, epoch, job);
+				if (outcome.status !== 'published') return outcome;
+				const caustic = outcome.result.caustic;
+				if (!caustic) throw new Error('expected caustic readback on the coupled D1 request');
+				return {
+					...outcome,
+					result: {
+						...outcome.result,
+						ordinary: undefined,
+						caustic: { ...caustic, status: 'withheld', reason: 'caustic-live-failure' },
+					},
+				};
+			},
+		};
+		const outcome = await produceCaustic(
+			fixture.world.scene,
+			host,
+			2,
+			fixture.epoch(),
+			fixture.causticJob(SMALL),
+			() => false,
+		);
+		expect(outcome).toMatchObject({ status: 'withheld', reason: 'caustic-live-failure' });
+		if (outcome.status !== 'withheld') throw new Error('expected withheld outcome');
+		expect(outcome.report.labels).toContain('caustic-live-failure');
+		expect(outcome.report.lifecycle.receiverGeometryKey).not.toBeNull();
 	});
 
 	it('replays an unchanged scene bit-identically and reseeds on a new epoch', async () => {
@@ -266,7 +350,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 
 	it('transports each distant source under its own plan and reports per-source variability', async () => {
 		const fixture = await settled({ twoSources: true });
-		const { outcome, released } = await run(fixture, { ...SMALL, rootsPerReplicate: 256 });
+		const { outcome, released } = await run(fixture, { ...SMALL, replicates: 8, rootsPerReplicate: 256 });
 		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 		expect([...outcome.report.sources].sort()).toEqual(['moon', 'sun']);
 		const perSource = outcome.report.variability!.perSource;
@@ -275,6 +359,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 			expect(entry.flux).toBeGreaterThanOrEqual(0);
 			expect(entry.standardError).toBeGreaterThanOrEqual(0);
 		}
+		// Two replicates would know their own error too badly for this.
 		expect(Math.abs(perSource.sun!.flux - ANALYTIC_CAUSTIC_FLUX)).toBeLessThan(
 			4 * perSource.sun!.standardError,
 		);

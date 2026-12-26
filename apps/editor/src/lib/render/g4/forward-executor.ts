@@ -5,22 +5,34 @@
  */
 import type { AllocationCeilings, AllocationPlan } from './allocation';
 import { freezeContract } from './contract';
+import { spectralBundlePower } from './wavelength-lanes';
 import {
 	DEFAULT_FORWARD_LIMITS,
+	primeForwardPlanSteps,
 	traceForwardRoot,
 	validateForwardProducerBinding,
+	bindingCovers,
 	validatedForwardTransportContextFor,
 	type ExclusiveEnergyBreakdown,
 	type ForwardRootTraceResult,
 	type ForwardTransportContext,
 	type ProducerBindingCheck,
 } from './forward-transport';
+import { rootNodeLimit, wavelengthsCanPart } from './forward-surface-address';
 import { evaluateExclusiveLedger, type ExclusiveLedgerReport } from './incident-ledgers';
 import {
 	getRegisteredStoreBasisLayout,
+	getRegisteredStoreMemoryCounts,
+	isRegisteredOrderedPrefixStore,
 	type RangeCommitResult,
 	type RawMeasureStore,
 } from './measure-store';
+import {
+	ORDERED_PREFIX_BLOCK_METADATA_BYTES,
+	ORDERED_PREFIX_BLOCK_SIZE,
+	ORDERED_PREFIX_REPLICATE_METADATA_BYTES,
+} from './ordered-prefix';
+import type { ForwardBlock } from './forward-blocks';
 import type { OwnershipLedger, OwnershipLedgerStatus } from './ownership';
 import type { AcceptedSnapshot } from './snapshot';
 
@@ -40,6 +52,8 @@ export type ConservativeRangeMemoryBounds = {
 export type ForwardRangeMemoryEstimateInput = {
 	readonly count: number;
 	readonly maxBounces: number;
+	/** See `wavelengthsCanPart`. */
+	readonly wavelengthsPart?: boolean;
 	readonly basisDimension: number;
 	readonly leafCount: number;
 	readonly domainCount?: number;
@@ -49,6 +63,22 @@ export type ForwardRangeMemoryEstimateInput = {
 	readonly priorReplicateCount?: number;
 	readonly isNewReplicate?: boolean;
 };
+
+/** One leaf's or domain's moments: sums and packed covariance, with its two arrays and map slot. */
+export function momentEntryBytes(dimension: number): number {
+	return (dimension + (dimension * (dimension + 1)) / 2) * 8 + 160;
+}
+
+/** Most moment entries `count` roots can touch: each path node lands on one leaf and one domain. */
+export function touchedMomentEntries(input: {
+	readonly count: number;
+	readonly maxBounces: number;
+	readonly leafCount: number;
+	readonly domainCount: number;
+}): number {
+	const landings = input.count * (input.maxBounces + 1);
+	return Math.min(landings, input.leafCount) + Math.min(landings, input.domainCount);
+}
 
 /**
  * Conservative worst-case CPU bounds from the actual `RawMeasureStore` layout
@@ -70,9 +100,10 @@ export function computeConservativeForwardRangeBytes(
 	const priorRepCount = Math.max(0, Math.floor(input.priorReplicateCount ?? 0));
 	const isNewRep = input.isNewReplicate ?? priorRepRoots === 0;
 
-	const momentAccumBytes = (d + (d * (d + 1)) / 2) * 8 + 160;
-	const perRootHistoryBytes = 384 + nodes * 704 + 4 * maxBounces * nodes;
-	const perRootClosedBytes = 640 + nodes * 448;
+	const momentAccumBytes = momentEntryBytes(d);
+	const historyNodes = input.wavelengthsPart ? rootNodeLimit(maxBounces) : nodes;
+	const perRootHistoryBytes = 384 + historyNodes * 704 + 4 * maxBounces * historyNodes;
+	const perRootClosedBytes = 640 + historyNodes * 448;
 	const perRootPreparedBytes =
 		perRootClosedBytes +
 		(Math.min(nodes, leaves) + Math.min(nodes, domains)) * momentAccumBytes +
@@ -86,8 +117,69 @@ export function computeConservativeForwardRangeBytes(
 	const totalIntervals = Math.max(totalReplicates, priorRepIntervals + 1);
 	const retainedReplicatesBytes = totalReplicates * ((leaves + domains) * momentAccumBytes + 512);
 	const retainedRootsBytes =
-		priorStoreRoots * 544 + count * (416 + nodes * 192) + totalIntervals * 160;
+		priorStoreRoots * 544 + count * (416 + historyNodes * 192) + totalIntervals * 160;
 	const minRetainedCpuBytes = retainedReplicatesBytes + retainedRootsBytes + 1024;
+	return freezeContract({ minStagingCpuBytes, minRetainedCpuBytes });
+}
+
+/**
+ * Compact bound for the registered ordered-prefix store path. Both the
+ * per-prior-root 544-byte retained term and the per-prior-root 384-byte
+ * staging term are removed because the ordered store keeps only accumulated
+ * moments and O(1) per-block metadata, with no retained launch-key set or
+ * per-root history. Moments exist only where light landed, so they are bounded by
+ * the entries held now plus those one range can touch, not by the leaf count. Staging still includes the bounded prepared roots and
+ * touched-accumulator delta clone. Never use this unless
+ * `isRegisteredOrderedPrefixStore(store)` is true.
+ */
+export function computeConservativeOrderedPrefixRangeBytes(
+	input: ForwardRangeMemoryEstimateInput & {
+		readonly priorOrderedBlocks?: number;
+		/** Entries the store holds now; without it every leaf of every replicate is assumed lit. */
+		readonly momentEntries?: number;
+	},
+): ConservativeRangeMemoryBounds {
+	const count = Math.max(0, Math.floor(input.count));
+	const maxBounces = Math.max(0, Math.floor(input.maxBounces));
+	const nodes = maxBounces + 1;
+	const d = Math.max(1, Math.floor(input.basisDimension));
+	const leaves = Math.max(1, Math.floor(input.leafCount));
+	const domains = Math.max(1, Math.floor(input.domainCount ?? 1));
+	const priorRepRoots = Math.max(0, Math.floor(input.priorReplicateRoots ?? 0));
+	const priorRepIntervals = Math.max(0, Math.floor(input.priorReplicateIntervals ?? 0));
+	const priorRepCount = Math.max(0, Math.floor(input.priorReplicateCount ?? 0));
+	const isNewRep = input.isNewReplicate ?? priorRepRoots === 0;
+
+	// Same prepared-root/history terms; the touched-accumulator delta clone omits
+	// the non-retained per-prior-root launch-key/digest term.
+	const momentAccumBytes = momentEntryBytes(d);
+	const historyNodes = input.wavelengthsPart ? rootNodeLimit(maxBounces) : nodes;
+	const perRootHistoryBytes = 384 + historyNodes * 704 + 4 * maxBounces * historyNodes;
+	const perRootClosedBytes = 640 + historyNodes * 448;
+	const perRootPreparedBytes =
+		perRootClosedBytes +
+		(Math.min(nodes, leaves) + Math.min(nodes, domains)) * momentAccumBytes +
+		256;
+	const touched = touchedMomentEntries({
+		count,
+		maxBounces,
+		leafCount: leaves,
+		domainCount: domains,
+	});
+	const stagedRepCloneBytes = touched * momentAccumBytes + priorRepIntervals * 160 + 512;
+	const minStagingCpuBytes =
+		count * (perRootHistoryBytes + perRootClosedBytes + perRootPreparedBytes) + stagedRepCloneBytes;
+
+	const totalReplicates = Math.max(1, priorRepCount + (isNewRep ? 1 : 0));
+	const everyEntry = totalReplicates * (leaves + domains);
+	const retainedEntries = Math.min(everyEntry, (input.momentEntries ?? everyEntry) + touched);
+	const retainedReplicatesBytes = retainedEntries * momentAccumBytes + totalReplicates * 512;
+	const priorBlocks = Math.max(0, Math.floor(input.priorOrderedBlocks ?? 0));
+	const newBlocks = Math.ceil(count / ORDERED_PREFIX_BLOCK_SIZE);
+	const retainedOrderedMetadataBytes =
+		(priorBlocks + newBlocks) * ORDERED_PREFIX_BLOCK_METADATA_BYTES +
+		totalReplicates * ORDERED_PREFIX_REPLICATE_METADATA_BYTES;
+	const minRetainedCpuBytes = retainedReplicatesBytes + retainedOrderedMetadataBytes + 1024;
 	return freezeContract({ minStagingCpuBytes, minRetainedCpuBytes });
 }
 
@@ -98,38 +190,43 @@ export function computeConservativeForwardRangeBytes(
  */
 export function computeForwardRangeMemoryBoundsForStore(input: {
 	readonly store: RawMeasureStore;
-	readonly transport: Pick<ForwardTransportContext, 'source' | 'domain'> & {
+	readonly transport: Pick<ForwardTransportContext, 'source' | 'domain' | 'scene' | 'spectral'> & {
 		readonly limits?: Partial<ForwardTransportContext['limits']>;
 	};
 	readonly replicateId: string;
 	readonly count: number;
 }): ConservativeRangeMemoryBounds {
 	const layout = getRegisteredStoreBasisLayout(input.store);
-	if (!layout) {
+	const memCounts = getRegisteredStoreMemoryCounts(
+		input.store,
+		input.transport.source.sourceId,
+		input.replicateId,
+	);
+	if (!layout || !memCounts) {
 		throw new Error(
 			'unregistered-measure-store: Cannot derive authoritative basis layout from an unregistered RawMeasureStore.',
 		);
 	}
-	const counts = input.store.getCommittedCounts();
-	const sourceId = input.transport.source.sourceId;
-	const existingRep = counts.bySourceReplicate.find(
-		(r) => r.sourceId === sourceId && r.replicateId === input.replicateId,
-	);
-	const priorReplicateIntervals = counts.committedIntervals.filter(
-		(iv) => iv.sourceId === sourceId && iv.replicateId === input.replicateId,
-	).length;
-	return computeConservativeForwardRangeBytes({
+	const common = {
 		count: input.count,
 		maxBounces: input.transport.limits?.maxBounces ?? DEFAULT_FORWARD_LIMITS.maxBounces,
+		wavelengthsPart: wavelengthsCanPart(input.transport),
 		basisDimension: layout.dimension,
 		leafCount: input.transport.domain.listLeafIds().length,
 		domainCount: input.transport.domain.listDomainKeys().length,
-		priorReplicateRoots: existingRep?.roots ?? 0,
-		priorReplicateIntervals,
-		priorTotalStoreRoots: counts.bySource.reduce((s, r) => s + r.roots, 0),
-		priorReplicateCount: counts.bySourceReplicate.length,
-		isNewReplicate: existingRep === undefined,
-	});
+		priorReplicateRoots: memCounts.priorReplicateRoots,
+		priorReplicateIntervals: memCounts.priorReplicateIntervals,
+		priorTotalStoreRoots: memCounts.priorTotalStoreRoots,
+		priorReplicateCount: memCounts.priorReplicateCount,
+		isNewReplicate: memCounts.isNewReplicate,
+	};
+	if (isRegisteredOrderedPrefixStore(input.store))
+		return computeConservativeOrderedPrefixRangeBytes({
+			...common,
+			priorOrderedBlocks: memCounts.priorOrderedBlocks,
+			momentEntries: memCounts.momentEntries,
+		});
+	return computeConservativeForwardRangeBytes(common);
 }
 
 export type ExecuteForwardRangeRequest = {
@@ -144,6 +241,10 @@ export type ExecuteForwardRangeRequest = {
 	readonly memory: ForwardRangeMemoryBudget;
 	/** Optional cancellation probe checked before each root; returns true to abort cleanly. */
 	readonly shouldCancel?: (completedInBatch: number) => boolean;
+	/** The roots of this range, already traced and admitted. An ordered store only commits them. */
+	readonly block?: ForwardBlock;
+	/** A binding of `transport` that covers this range, so that it is not made again. */
+	readonly binding?: ProducerBindingCheck;
 };
 
 export type ForwardRangeAggregateStats = {
@@ -210,7 +311,19 @@ function buildRangeAllocationPlan(
 	};
 }
 
-function aggregateRoots(roots: readonly ForwardRootTraceResult[]): {
+/** Names the first root that ended unresolved, which is what a refused commit rejects. */
+export function unresolvedNote(roots: readonly ForwardRootTraceResult[]): string {
+	const root = roots.find((entry) => entry.stats.unresolvedReason !== null);
+	return root ? ` First unresolved root: ${root.stats.unresolvedReason}.` : '';
+}
+
+/** What a block adds up of a root. */
+export type RootTally = Pick<
+	ForwardRootTraceResult,
+	'sensorPower' | 'exclusiveBreakdown' | 'stats' | 'labels' | 'firstCasterOccurrencePath'
+> & { readonly closedRoot: unknown };
+
+export function aggregateRoots(roots: readonly RootTally[]): {
 	readonly stats: ForwardRangeAggregateStats;
 	readonly labels: readonly string[];
 } {
@@ -315,6 +428,44 @@ function aggregateRoots(roots: readonly ForwardRootTraceResult[]): {
 export function executeForwardRange(
 	request: ExecuteForwardRangeRequest,
 ): ExecuteForwardRangeResult {
+	const steps = forwardRangeSteps(request);
+	for (;;) {
+		const step = steps.next(true);
+		if (step.done) return step.value;
+	}
+}
+
+/** Roots traced between two cooperative checkpoints. */
+export const FORWARD_RANGE_MICRO_BATCH_ROOTS = 8;
+
+/**
+ * `executeForwardRange` with a pause point before and after the first root,
+ * every `FORWARD_RANGE_MICRO_BATCH_ROOTS` roots and before the commit. A checkpoint
+ * resolving false cancels the range; nothing is committed and the reservation
+ * is retired.
+ */
+export async function executeForwardRangeCooperative(
+	request: ExecuteForwardRangeRequest,
+	checkpoint: () => Promise<boolean>,
+): Promise<ExecuteForwardRangeResult> {
+	const steps = forwardRangeSteps(request);
+	let proceed = true;
+	try {
+		for (;;) {
+			const step = steps.next(proceed);
+			if (step.done) return step.value;
+			proceed = await checkpoint();
+		}
+	} finally {
+		// A throwing checkpoint still retires the open reservation.
+		steps.return(undefined as never);
+	}
+}
+
+/** One implementation for both drivers; each yield receives whether to proceed. */
+function* forwardRangeSteps(
+	request: ExecuteForwardRangeRequest,
+): Generator<void, ExecuteForwardRangeResult, boolean> {
 	const {
 		transport,
 		ownership,
@@ -341,7 +492,11 @@ export function executeForwardRange(
 		});
 	};
 
-	const binding = validateForwardProducerBinding(transport, replicateId, firstOrdinal, count);
+	const { block } = request;
+	const binding =
+		request.binding && bindingCovers(request.binding, transport, replicateId, firstOrdinal, count)
+			? request.binding
+			: validateForwardProducerBinding(transport, replicateId, firstOrdinal, count);
 	if (!binding.ok) return refuse('producer-refused', `${binding.reason}: ${binding.message}`);
 	const validatedTransport = validatedForwardTransportContextFor(binding);
 	if (!validatedTransport)
@@ -349,6 +504,7 @@ export function executeForwardRange(
 			'producer-refused',
 			'unvalidated-forward-binding: Missing immutable validated producer generation for execution.',
 		);
+	for (const _ of primeForwardPlanSteps(binding)) if (!(yield)) break;
 	if (!getRegisteredStoreBasisLayout(store)) {
 		return refuse(
 			'producer-refused',
@@ -419,11 +575,38 @@ export function executeForwardRange(
 	let settled = false;
 	try {
 		const traced: ForwardRootTraceResult[] = [];
-		for (let i = 0; i < count; i += 1) {
-			if (request.shouldCancel?.(i)) {
+		// Ordered stores admit roots as they are traced, so the final commit only
+		// publishes prepared moments. A replayed range has no writer and is
+		// verified whole by `commitRange`.
+		const begun = isRegisteredOrderedPrefixStore(store)
+			? store.beginOrderedRange?.(reservation.handle)
+			: undefined;
+		const writer = begun?.ok ? begun.writer : null;
+		let appended = 0;
+		let appendFailure: Extract<RangeCommitResult, { ok: false }> | null = null;
+		if (block) {
+			const append = !block.prepared.ok
+				? block.prepared
+				: (writer?.appendBlock(block.prepared.value) ?? {
+						ok: false as const,
+						reason: 'ordered-prefix-required',
+						message: 'Only an ordered store takes traced blocks.',
+					});
+			if (!append.ok) appendFailure = append;
+		}
+		for (let i = block ? count : 0; i <= count; i += 1) {
+			// The first root of a session runs cold and can cost most of a slice alone.
+			const paused = i <= 1 || i === count || i % FORWARD_RANGE_MICRO_BATCH_ROOTS === 0;
+			if (paused && !block && writer && !appendFailure && traced.length > appended) {
+				const append = writer.append(traced.slice(appended).map((r) => r.rawHistory));
+				if (append.ok) appended = traced.length;
+				else appendFailure = append;
+			}
+			const proceed = paused ? yield : true;
+			if (!proceed || (i < count && request.shouldCancel?.(i))) {
 				ownership.cancelReservation(reservation.handle);
 				settled = true;
-				const agg = aggregateRoots(traced);
+				const agg = block ?? aggregateRoots(traced);
 				return freezeContract({
 					status: 'cancelled',
 					reason: 'cancelled-by-caller',
@@ -432,10 +615,11 @@ export function executeForwardRange(
 					labels: agg.labels,
 				});
 			}
-			traced.push(traceForwardRoot(transport, replicateId, firstOrdinal + i, binding));
+			if (i < count)
+				traced.push(traceForwardRoot(transport, replicateId, firstOrdinal + i, binding));
 		}
 
-		const agg = aggregateRoots(traced);
+		const agg = block ?? aggregateRoots(traced);
 		if (agg.stats.nonPassiveEvents > 0) {
 			ownership.releaseReservation(reservation.handle);
 			settled = true;
@@ -448,14 +632,20 @@ export function executeForwardRange(
 				labels: agg.labels,
 			});
 		}
-		const rawHistories = traced.map((r) => r.rawHistory);
-		const commit = store.commitRange(reservation.handle, rawHistories);
+		const commit: RangeCommitResult =
+			appendFailure ??
+			(writer
+				? writer.commit()
+				: store.commitRange(
+						reservation.handle,
+						traced.map((r) => r.rawHistory),
+					));
 		if (!commit.ok) {
 			ownership.releaseReservation(reservation.handle);
 			settled = true;
 			return freezeContract({
 				status: 'commit-refused',
-				reason: `${commit.reason}: ${commit.message}`,
+				reason: `${commit.reason}: ${commit.message}${block?.note ?? unresolvedNote(traced)}`,
 				stats: agg.stats,
 				ownershipStatus: ownership.getStatus(),
 				labels: agg.labels,
@@ -586,7 +776,9 @@ export function runGlobalMixtureControl(
 			const p =
 				dep.payload.kind === 'rgb-control'
 					? dep.payload.power!.value
-					: dep.payload.lanes.reduce((s, l) => s + l.extensiveWeight, 0);
+					: dep.payload.kind === 'spectral-bundle'
+						? spectralBundlePower(dep.payload)
+						: dep.payload.lanes.reduce((s, l) => s + l.extensiveWeight, 0);
 			const weighted = p * invP;
 			sumPowerByLeaf.set(dep.leafId, (sumPowerByLeaf.get(dep.leafId) ?? 0) + weighted);
 			totalPowerSum += weighted;

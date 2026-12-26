@@ -29,6 +29,7 @@ import {
 	validateSourceUnits,
 	type SpectralModel,
 } from './units';
+import { validateSpectralBundleSpec } from './wavelength-lanes';
 
 const add = (issues: ValidationIssue[], path: string, code: string, message: string): void => {
 	issues.push(issue(path, code, message));
@@ -351,6 +352,10 @@ function validateSpectralSamplingSpec(
 				'monochromatic-range-mismatch',
 				'Monochromatic range must equal spectral.wavelengthNm.',
 			);
+		return;
+	}
+	if (value.kind === 'hero-wavelength-bundle') {
+		validateSpectralBundleSpec(value, path, issues);
 		return;
 	}
 	if (value.kind === 'selected-stratum') {

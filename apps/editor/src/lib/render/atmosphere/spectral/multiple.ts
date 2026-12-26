@@ -281,9 +281,9 @@ export function buildGroundIrradianceTable(
 export type RecipeTables = {
 	readonly medium: SpectralMedium;
 	readonly columns: ColumnTable;
-	/** Hillaire's isotropic Ψ: the labelled preview transport until `directional` is ready. */
-	readonly multiple: RadialTable;
-	/** Ground diffuse of the preview transport. */
+	/** Hillaire's isotropic Ψ, the labelled preview transport; null with `directional`, which replaces it. */
+	readonly multiple: RadialTable | null;
+	/** Ground diffuse of the transport these tables evaluate. */
 	readonly groundDiffuse: RadialTable;
 	/**
 	 * The qualified directional multiple scattering (`ms-recipe.ts`), prepared
@@ -299,18 +299,28 @@ export function recipeTransport(tables: RecipeTables): RecipeTransport {
 	return tables.directional === null ? 'preview' : 'directional';
 }
 
-/** The same recipe with its directional table installed. */
-export function withDirectional(tables: RecipeTables, directional: MsTable): RecipeTables {
-	if (directional.recipeKey !== tables.medium.recipeKey)
+/** The tables of a recipe whose directional table is there: nothing of the preview is built. */
+export function directionalRecipeTables(
+	medium: SpectralMedium,
+	columns: ColumnTable,
+	directional: MsTable,
+): RecipeTables {
+	if (directional.recipeKey !== medium.recipeKey)
 		throw new Error('directional table belongs to another recipe');
-	return { ...tables, directional };
+	return {
+		medium,
+		columns,
+		multiple: null,
+		groundDiffuse: directional.groundDiffuse,
+		directional,
+	};
 }
 
 /** Identity of the multiple-scattering transport, for derived product keys. */
 export function recipeTransportKey(tables: RecipeTables): string {
 	return tables.directional !== null
 		? `${TRANSPORT_VERSION}|${tables.directional.key}`
-		: `${TRANSPORT_VERSION}|${tables.multiple.key}|${tables.groundDiffuse.key}`;
+		: `${TRANSPORT_VERSION}|${tables.multiple?.key}|${tables.groundDiffuse.key}`;
 }
 
 export type RecipeTableOptions = {
@@ -335,12 +345,5 @@ export function buildRecipeTables(
 }
 
 export function transportContext(tables: RecipeTables): TransportContext {
-	const directional = tables.directional;
-	return {
-		medium: tables.medium,
-		columns: tables.columns,
-		multiple: tables.multiple,
-		groundDiffuse: directional !== null ? directional.groundDiffuse : tables.groundDiffuse,
-		directional,
-	};
+	return tables;
 }

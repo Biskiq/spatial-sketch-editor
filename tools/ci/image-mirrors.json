@@ -1,0 +1,11 @@
+{
+	"images": [
+		{
+			"name": "postgres",
+			"version": "16.16",
+			"digest": "sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea",
+			"mirror": "ghcr.io/biskiq/spatial-sketch-editor/postgres",
+			"upstreams": ["public.ecr.aws/docker/library/postgres", "docker.io/library/postgres"]
+		}
+	]
+}

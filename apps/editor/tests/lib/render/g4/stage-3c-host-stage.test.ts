@@ -367,6 +367,8 @@ describe('Stage 3c stage binding lifecycle', () => {
 			labels: [],
 		};
 		let request: ReturnType<typeof witnessStageRequest> | null = null;
+		let causticReads = 0;
+		let updating = false;
 		const stage = createG3Stage({
 			client,
 			scene: () => world3,
@@ -377,7 +379,11 @@ describe('Stage 3c stage binding lifecycle', () => {
 			caustic: {
 				surface: 'stage',
 				capacity,
-				read: () => request,
+				read: () => {
+					causticReads += 1;
+					return request;
+				},
+				updating: () => updating,
 			},
 			invalidate: () => {},
 		});
@@ -389,7 +395,9 @@ describe('Stage 3c stage binding lifecycle', () => {
 				width: 32,
 				height: 24,
 				spp: 1,
+				samples: 1,
 				radiance: new Float32Array(32 * 24 * 4).fill(0.5),
+				guides: new Float32Array(0),
 				owned: 32 * 24,
 				unresolved: 0,
 				final: true,
@@ -447,14 +455,93 @@ describe('Stage 3c stage binding lifecycle', () => {
 			settle,
 			capacity,
 			world3,
+			camera,
+			causticReads: () => causticReads,
 			setRequest(next: typeof request) {
 				request = next;
 			},
 			setSettled(next: D1Settled | null) {
 				settled = next;
 			},
+			setUpdating(next: boolean) {
+				updating = next;
+			},
+			async deliver() {
+				const { job, resolve } = jobs.at(-1)!;
+				resolve(pass(job));
+				await Promise.resolve();
+				await Promise.resolve();
+			},
 		};
 	}
+
+	it('gives a view one quick picture during an update, which stays until finished light is traced', async () => {
+		const witness = await loadStage3cWitness();
+		const h = harness();
+		const finer = { identity: { diagnosticOptIn: true } };
+		const visible = () => h.stage.overlay.visible && h.stage.stats().shown;
+		h.setUpdating(true);
+		await h.settle();
+		// Without any caustic light the picture would lack what the update is about to bring.
+		expect(h.jobs).toHaveLength(0);
+		expect(h.stage.picturing()).toBeNull();
+
+		h.setRequest(witnessStageRequest(witness));
+		await h.settle();
+		expect(h.jobs).toHaveLength(1);
+		expect(h.jobs[0]!.job).toMatchObject({ passes: [1], interim: true });
+		expect(h.stage.picturing()).toBe('tracing');
+		await h.deliver();
+		expect(visible()).toBe(true);
+		h.stage.frame();
+		expect(h.stage.picturing()).toBeNull();
+
+		// Finer light replaces the light, not the picture, and asks for no other one yet.
+		h.setRequest(witnessStageRequest(witness, finer));
+		await h.settle();
+		expect(h.stage.stats().caustic?.installs).toBe(2);
+		expect(visible()).toBe(true);
+		expect(h.capacity.stats().used.gpu).toBe(32 * 24 * 8);
+		expect(h.jobs).toHaveLength(1);
+
+		h.setUpdating(false);
+		await h.settle();
+		expect(h.jobs).toHaveLength(2);
+		expect(h.jobs[1]!.job.interim).toBeUndefined();
+		expect(h.jobs[1]!.job.passes).toBeUndefined();
+		expect(visible()).toBe(true);
+		await h.deliver();
+		expect(visible()).toBe(true);
+		await h.settle();
+		expect(h.jobs).toHaveLength(2);
+
+		// Light of another scene never keeps the picture, even within one epoch.
+		h.setUpdating(true);
+		h.setRequest(witnessStageRequest(witness, { identity: { sceneRevision: 'cabinet-v2' } }));
+		h.stage.frame();
+		expect(visible()).toBe(false);
+		expect(h.stage.stats().caustic?.ghostFrames).toBe(0);
+		h.stage.dispose();
+		expect(h.capacity.stats().leases).toBe(0);
+	});
+
+	it('gives a view that moves during an update its own quick picture', async () => {
+		const witness = await loadStage3cWitness();
+		const h = harness();
+		h.setUpdating(true);
+		h.setRequest(witnessStageRequest(witness));
+		await h.settle();
+		await h.deliver();
+		h.camera.position.x += 0.1;
+		h.stage.frame();
+		expect(h.stage.overlay.visible).toBe(false);
+		await h.settle();
+		expect(h.jobs).toHaveLength(2);
+		expect(h.jobs[1]!.job.interim).toBe(true);
+		h.setUpdating(false);
+		h.stage.frame();
+		expect(h.jobs[1]!.signal?.aborted).toBe(true);
+	});
 
 	it('installs, clears synchronously on valid→invalid, falls back ordinary and releases capacity', async () => {
 		const witness = await loadStage3cWitness();
@@ -519,6 +606,86 @@ describe('Stage 3c stage binding lifecycle', () => {
 		expect(stage.stats().caustic?.overlayBytes).toBe(0);
 		expect(h.capacity.stats().used).toEqual({ cpu: 0, gpu: 0 });
 		expect(h.capacity.stats().leases).toBe(0);
+	});
+
+	it('schedules a new final pass after a view-interaction burst and after a D1 transition hides the tile', async () => {
+		const witness = await loadStage3cWitness();
+		const h = harness();
+		h.setRequest(witnessStageRequest(witness));
+		await h.settle();
+		expect(h.jobs).toHaveLength(1);
+		h.jobs[0]!.resolve(h.pass(h.jobs[0]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(h.stage.stats().shown).toBe(true);
+
+		// Interaction burst: leave the base view (the tile hides), settle a pass there,
+		// then return to the base pose. The base inputs must schedule a new final pass.
+		const basePosition = h.camera.position.clone();
+		const baseQuaternion = h.camera.quaternion.clone();
+		h.camera.position.set(1.2, 2.1, 3.8);
+		h.camera.lookAt(0, 0.65, 0);
+		h.stage.frame();
+		expect(h.stage.stats().shown).toBe(false);
+		vi.advanceTimersByTime(REST_MS + 1);
+		h.stage.frame();
+		expect(h.jobs).toHaveLength(2);
+		h.jobs[1]!.resolve(h.pass(h.jobs[1]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(h.stage.stats().shown).toBe(true);
+		h.camera.position.copy(basePosition);
+		h.camera.quaternion.copy(baseQuaternion);
+		h.stage.frame();
+		expect(h.stage.stats().shown).toBe(false);
+		vi.advanceTimersByTime(REST_MS + 1);
+		h.stage.frame();
+		expect(h.jobs).toHaveLength(3);
+		h.jobs[2]!.resolve(h.pass(h.jobs[2]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(h.stage.stats().shown).toBe(true);
+
+		// D1 transition: hiding the tile must clear the scheduling record so the same
+		// serial/inputs returning can settle a new final pass.
+		h.setSettled(null);
+		h.stage.frame();
+		expect(h.stage.stats().shown).toBe(false);
+		h.setSettled({ serial: 1, sources, reflectance: [], labels: [] });
+		h.stage.frame();
+		vi.advanceTimersByTime(REST_MS + 1);
+		h.stage.frame();
+		expect(h.jobs).toHaveLength(4);
+		h.jobs[3]!.resolve(h.pass(h.jobs[3]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(h.stage.stats().shown).toBe(true);
+	});
+
+	it('lets the caustic controller observe a D1 transition while presentation fails closed', async () => {
+		const witness = await loadStage3cWitness();
+		const h = harness();
+		h.setRequest(witnessStageRequest(witness));
+		h.stage.frame();
+		expect(h.stage.stats().caustic?.state).toBe('valid');
+		expect(h.stage.stats().shown).toBe(false);
+		const before = h.causticReads();
+
+		// A D1 transition calls read so the controller stops obsolete work and keeps
+		// its proof, but the binding never publishes a caustic layer while unsettled.
+		h.setSettled(null);
+		h.stage.frame();
+		expect(h.causticReads()).toBe(before + 1);
+		expect(h.stage.stats().shown).toBe(false);
+		expect(h.stage.stats().caustic?.state).not.toBe('valid');
+
+		// Settling again calls read and republishes the verified request.
+		h.setSettled({ serial: 2, sources, reflectance: [], labels: [] });
+		const afterHidden = h.causticReads();
+		h.stage.frame();
+		expect(h.causticReads()).toBe(afterHidden + 1);
+		expect(h.stage.stats().caustic?.state).toBe('valid');
+		h.stage.dispose();
 	});
 
 	it('withholds the tile fail-closed when GPU overlay capacity refuses pre-admission', async () => {

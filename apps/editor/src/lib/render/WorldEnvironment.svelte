@@ -35,6 +35,7 @@
 	import StoreMaterial from './resources/StoreMaterial.svelte';
 	import type { BasicMaterialDescriptor, LambertMaterialDescriptor } from './resources/material-descriptor';
 	import { receiverCell } from './weather/receivers';
+	import { createGpuRetirement } from './resources/reflection-retirement';
 
 	/**
 	 * The ground's two looks, from the Canvas store. The colours are the
@@ -178,7 +179,20 @@
 	// camera-height background. Typed loosely: Scene's fog/background node slots
 	// are WebGPU-renderer extensions.
 	// Children mount after the Canvas observed its backend; a new generation remounts.
-	const bank = fogView({ refine: FOG_REFINE[rendererState?.backend ?? 'webgpu'] });
+	let retirement: ReturnType<typeof createGpuRetirement> | null = null;
+	const bank = fogView({
+		refine: FOG_REFINE[rendererState?.backend ?? 'webgpu'],
+		// A replaced fog grid is released after the renderer confirms that submitted
+		// work which could still sample it has finished, not on a frame count.
+		retire: (release) => {
+			const renderer = rendererState?.renderer ?? null;
+			if (renderer === null) {
+				release();
+				return;
+			}
+			(retirement ??= createGpuRetirement(renderer)).retire(release);
+		}
+	});
 	$effect(() => {
 		const volumes = $state.snapshot(localFog);
 		bank.set(undefined);

@@ -7,8 +7,8 @@
  * - Detached Preview G4-enabled (`g4PreviewCaustic`, mounted on demand):
  *   `<CanvasHost surface="preview">` + `<WorldReflectionScope caustic={previewScope}>`
  *
- * Backend selection follows I2: `webgl2` disables `navigator.gpu` so
- * `WebGPURenderer` executes on its WebGL2 backend and compiles GLSL.
+ * G4 qualification requires WebGPU; a non-webgpu `backend` parameter refuses
+ * with `webgpu-required` and records the refusal instead of mounting a WebGL2 run.
  */
 import { mount, unmount } from 'svelte';
 import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
@@ -17,8 +17,14 @@ import type { CausticStageRequest, CausticStageSource } from '$lib/render/g4/pub
 import MountedCabinet from './MountedCabinet.svelte';
 
 const backend = new URLSearchParams(location.search).get('backend') ?? 'webgpu';
-if (backend === 'webgl2') {
-	Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true });
+if (backend !== 'webgpu') {
+	const refusal = {
+		requestedBackend: backend,
+		reason: 'webgpu-required',
+		message: `G4 qualification requires WebGPU; '${backend}' is unsupported (webgpu-required).`,
+	};
+	Object.assign(window, { g4Backend: backend, g4UnsupportedBackend: refusal });
+	throw new Error(refusal.message);
 }
 
 const compiled = compileWallFirstLayoutGeometry(createEmptyWallFirstLayoutDocument());
@@ -77,6 +83,7 @@ let previewCausticScope: ReturnType<typeof createScopeCausticController> | null 
 
 Object.assign(window, {
 	g4Backend: backend,
+	g4UnsupportedBackend: null,
 	g4Expose(ev: number | null) {
 		stageApp.expose?.(ev);
 		previewApp.expose?.(ev);

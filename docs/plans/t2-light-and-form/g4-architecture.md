@@ -29,6 +29,13 @@ and the Canvas presenter output. Keep one optical scene and worker per World, ru
 Stage and detached Live Preview. No new authored controls, exposure input, Scene cache, worker
 renderer, independent solver authority, mandatory GPU compute or delivery format.
 
+**Backend scope (owner decision, effective immediately).** G4 is WebGPU-exclusive for development,
+optimization, capacity calibration, mounted testing and acceptance. All active G4 dual-backend
+obligations are superseded; historical WebGL2 evidence stays measured. On any observed backend
+other than WebGPU, G4 withholds with reason `webgpu-required` and advertises no qualified result.
+Non-G4 compatibility keeps the existing renderer fallback as separate retirement work. See the
+[rendering policy](../../reference/rendering.md#one-renderer-one-generation).
+
 ## 1. Interfaces frozen before producer work
 
 Predeclare the full mathematical obligations. Before producer work bind the **accepted domain**,
@@ -53,7 +60,7 @@ process-local immutable results.
 | Physical page codecs, packed triangle storage, progressive worker delivery and attempt/retry protocol | Stage 2b/2c (requires tested encoder/decoder round-trip against dense reference and existing optics worker) |
 | Clipped overlap restriction, conservative reconstruction and fine D1 operator/RHS lease | Stage 2b (reconstruction/restriction) and Stage 3a (fine D1 solve and certificate) |
 | Standalone directional U receiver evaluation, support polygons and explicit eye suffixes | Stage 3b (exact first-arrival U) and Stage 4a–4c (proven response spans, joint sheen, compression) |
-| Physical publication binding, composition policy and pixel ownership | Stage 3c (Stage and detached Preview on WebGPU) |
+| Physical publication binding, composition policy and pixel ownership | Stage 3c (Stage and detached Preview on verified WebGPU) |
 | Bounded 2c/3c interactive feasibility experiments | Stage 2c and 3c execution (hypotheses and bounds live in programme/foundations docs, not production source) |
 
 Data flows from immutable accepted domain and frozen sampling plan → reserved range and commit
@@ -686,6 +693,48 @@ non-null replacement closure alone protects a mid-tile update.
    retry. No idle polling. Bind Stage and detached Preview independently on verified WebGPU.
    Report capable, provisional, withheld, capped and unsupported coverage per term.
 
+### Resident generation and publication (WS3)
+
+The scene host owns the caustic generation store; main owns only descriptors and references.
+
+- Installing a published caustic outcome creates one worker-resident generation under the
+  accepted epoch and returns a structured-cloneable descriptor (generation ID, epoch key, patch
+  digest, resident byte estimate, readback summary, reflectance, provider availability). The
+  field, receiver mesh and bindings stay in the worker.
+- A publication's `trace` is a plain generation-ID reference (`g4-caustic-trace-reference/v1`).
+  Each tile trace job carries that reference; the trace host resolves it in the worker before
+  composition. No field or mesh bytes cross main per tile. Inline trace input remains supported
+  for witnesses and comparison.
+- Generation lifetime is explicit: release on the next caustic job start, on a committed worker
+  snapshot, on controller supersession/cancellation/disposal, on a refused/cancelled completed
+  delivery, and on worker disposal. Generation IDs include a per-store attempt token so a stale
+  reference cannot match a restarted worker's fresh generation on the same epoch (ABA). Release
+  drops the entry, invalidates cached providers and runtimes, and the client/binding releases the
+  shared capacity charge. Epoch and identity are checked at install and resolve; an obsolete
+  reference fails closed to the no-G4 baseline with explicit labels and cannot publish light.
+  Resolved resident liveness is re-checked across cooperative yields and pass boundaries: a
+  release mid-tile aborts the trace instead of mixing post-release fallback samples into a later
+  pass. Worker realm/snapshot loss invalidates the controller's current generation on the next
+  read, releases the binding capacity lease and starts on-demand regeneration; repeated reads
+  while a bounded worker stays passive/unavailable do not start a job per frame. `binding.current()`
+  re-checks installed liveness before the next reconciliation. Controller telemetry separates
+  logical invalidation from worker acknowledgement and retries unacknowledged release IDs on
+  controller reads once the transport is ready.
+- Publication builds are memoized by request, generation, view and presentation identity
+  (including `identity.spectralFirst`), and memo reuse re-checks generation liveness first. The
+  memo key is a non-stringifying digest over the presentation identity and resident
+  descriptor/readback/reflectance fields read by the builder (inline witness candidates are keyed
+  by object identity plus summary fields), so in-place mutations invalidate exactly without
+  per-frame `JSON.stringify` allocations; `publish(null)` clears the memo. The resident publication
+  is charged to the shared capacity ledger at the descriptor residency size. Transport shading is
+  memoized by roots revision, all shading-input material revisions, D1 serial and reflectance,
+  shared by the controller and G3 stage; material and D1 edits invalidate by key change, with
+  reusable lookup maps and a per-material digest on hits.
+- Transfer telemetry records per-producer binary page bytes in production and additionally
+  DEV-only JSON-schema byte counts so descriptor/reference transfers are visible. The transfer
+  rule remains: renderers receive fresh transfer buffers, never live engine arrays; resident
+  generations are referenced, not copied per tile.
+
 Each change class yields one explicit decision per artifact: **reuse-unconditional**,
 **reuse-conditional** (only with a verified `DependencyProof` matching change, artifact,
 dependency, edit identity and the current artifact key), **invalidate**, or **delegate** to the
@@ -705,6 +754,43 @@ stale, unverified or unknown dependency proofs default to withholding, never reu
 | Geometry, roughness, IOR, Beer, coverage, pins, material lobe, weather, fog | Broad invalidation including earlier misses and hidden channels unless complete dependency proofs permit selective reuse. Retest remote effects, basis, V1 install and ordinary operator. Unknown dependencies rebuild. |
 | Refinement or storage pressure | Refine only with §4 history rules. A different exchange partition invalidates the corresponding operator, factors, gather and solution. Conditional preservation needs a verified edit-scoped proof; pending publications whose inputs are invalidated are invalidated, not promoted. Eviction only removes unleased reproducible detail. Lost channels lose exact gain reuse and trigger replay. |
 | Gesture, Escape, Save, Undo/Redo, asset arrival, new project | Keep preview tokens separate. Restore compatible accepted leases on cancel. Revalidate dependencies with fresh acceptance and operation tokens even when bytes recur. No persisted derived data. A Save with unchanged inputs needs no physical rebuild. |
+
+### Lifecycle dependency proofs and reuse (WS4a)
+
+A retained optical product is reusable only with a verified proof bound to its dependency key.
+The proof contract is `g4-lifecycle-dependencies/v1` (`lifecycle-dependencies.ts`): each
+`DependencyProof` carries the artifact, prior key, current key, matched/changed fields, outcome
+and reason. Missing, malformed, unverified or mismatched proofs invalidate; presentation-only
+changes never invalidate a physical product.
+
+- **Physical caustic product:** accepted epoch, optical capture dependency, explicit execution
+  route (`d1-coupled` or `studio-no-d1`), settled source key (sky/time, fog/weather, punctual
+  lights and gains) and shading table key. Camera, view, surface, grading, D1 scheduling serial
+  and D1 settle state are presentation/scheduling only. A D1 transition withholds presentation
+  and stops obsolete in-flight work but retains the verified product; the same key returns by
+  proof with no worker request, while a changed physical key invalidates before recomputation.
+    Capture loss clears the retained product (no ABA resurrection). Settled refusals
+  (`absent`/`withheld`/`failed`) store their physical dependency snapshot and bound proof; a
+  verified reuse rewrites the proof as reusable with no changes, and a failed check clears the
+  refusal. The stage calls the controller on a D1 transition while publishing `null`, so the
+  controller cancels obsolete work and observes the transition while presentation stays
+  fail-closed.
+- **Receiver geometry:** accepted epoch, deterministic 64-bit occurrence digest (paths, mesh
+  revisions, world matrices, parity, material IDs, unqualified markers; not cryptographic) and
+  receiver build budget. One bounded entry per optical scene is replaced and released when the
+  geometry key changes; a mismatched entry is released at lookup before a rebuild is attempted,
+  including on refusal. It is not a solver, scheduler or capacity authority.
+- **Explicit studio/no-D1 route:** `sky === null` or the `studio` preset with punctual lights
+  uses shared non-geographic sources in G3 and G4 whose key includes `fog=...`; a fog-only edit
+  therefore invalidates the retained caustic product. The readback carries an `explicit-no-d1`
+  certificate, `studio-no-d1`/`explicit-diffuse-route` labels, zero ordinary terms, first-response
+  caustic Q only and zero bounce. Composition keeps `no-d1`, `closure-miss` and
+  `qualified: false`; generic missing D1 falls back to ordinary radiance. A studio-route
+  supersession, rejection or worker crash waits for a key change or capture re-acceptance
+  (no hot retry); scheduling policy remains WS5.
+- **Presentation and scheduling:** camera rest, view changes and the G3 `endedFor` scheduling
+  record never create a physical dependency. `endedFor` clears on view change and invalid-shown
+  hide so a returned pose schedules and settles a new final pass.
 
 ### Capacity admission
 
@@ -770,3 +856,55 @@ Keep at most one prior snapshot. A prepared-reader experiment passes only immuta
 pages with source, model, unit/exponent, build, basis, coverage, count, error, bounds, byte
 order and integrity checks before allocation. Refuse stale or oversized derivatives. Exercise
 I2 eviction, reload and identical pinned live/prepared readings without adding a release reader.
+
+### Shared capacity, cooperative scheduling and floor policy (Stage 6b WS5)
+
+The single per-Canvas `OpticalCapacity` pool enforces four residency classes (`pinned-structural`,
+`committed-optical`, `reproducible-cache`, `job-scratch`) under CPU, GPU and unified UMA caps
+(`used.gpu + used.cpu <= unified`), synchronized into the scene worker via `CausticCapacitySync`
+and mirrored on main. Phase-timeline admission (`admitTimeline`) reserves before dispatch, dry-runs
+cost-aware GreedyDual-Size cache eviction before mutating state and emits structured
+`CapacityRefusal` records on shortfall. `OPTICAL_FLOOR_POLICY` (`status: 'provisional-pre-measurement'`,
+Path B) is verified on the base Apple M2 MacBook (`Mac14,2`, 16 GiB, WebGPU-exclusive per owner
+directive; full §5.4 64 MiB knee sweep awaits WS1 dielectric qualification closeout and
+WS6-correct adaptive focus leaves — see [`docs/qa/g4-stage-6b/ws5/README.md`](../../qa/g4-stage-6b/ws5/README.md)):
+
+- Verified provisional floor operating point: **320 MiB CPU / 96 MiB GPU / 384 MiB unified**
+  (`B_min = 306.8 MiB`, `B_max = 1,200 MiB` at whole-tree `α = 7.04`, `m = 0.25`; historical
+  128/64 MiB falls below `B_min`).
+- Sub-floor downward-only guard (`navigator.deviceMemory < 8`): 128 MiB CPU / 64 MiB GPU / 160 MiB
+  unified. Higher tiers remain `unqualified`.
+- Cooperative slicing: reusable unref'd `MessageChannel` yield (`yieldCooperative`, in-worker
+  p50 = `0.0 ms` vs `setTimeout(0)` `5.0 ms`) with `SliceClock` (`8 ms` default / `3 ms` producer
+  preferred slice, `16 ms` soft watchdog) across receiver geometry, mesh construction, finite-volume graph
+  construction, adaptive bandwidth planning, raw receiver reads, preallocated `Float64Array`
+  Neumann PCG, RHS product integration, O(touched) delta staging with cached `compactRootDigest`,
+  and D1 sweeps.
+- Cancellation mechanism: `message-channel-abort` (worker-reported WebGPU request-to-exit cancel
+  p95 = `15.4 ms ≤ 50 ms` over 30 trials, main-thread poll upper bound `72.5 ms`; the earlier
+  `5.4 ms` main-thread figure is withdrawn; no `SharedArrayBuffer` or COOP/COEP headers required).
+- Worker slice policy ([Stage 6b §5.3](./g4-stage-6b.md#53-responsiveness-and-continuity-targets)):
+  8 ms preferred, 16 ms soft watchdog (diagnostic only), 32 ms hard watchdog (zero breaches in
+  qualification). It covers dedicated workers and does not permit equivalent main-thread blocking.
+  The M2 floor accepts 30 FPS and aims for 60 FPS.
+- Watchdog status: **met by WS6-correct on the acceptance scene (2026-12-22)**, pending WS7 on the
+  integrated tree ([record](../../qa/g4-stage-6b/ws6-correct/README.md#browser-qualification-2026-12-22)).
+  Before that, WS5 did not meet its original 16 ms gate on settled 32,768-root
+  refinement, mostly from coarse `raw-field` units, and its longest units (33.5–101.6 ms) also
+  exceed 32 ms. WS5 is accepted under a scoped exception; WS6-correct owns the correction and WS7
+  the integrated verification.
+- World light during a caustic update (WS6-correct, 2026-12-22): ordinary G3 does
+  not trace. The full `[1, 4, 16, 64]` schedule runs once when the update ends. A trace job does
+  not yield the worker inside a pass, so any trace delayed the next milestone and was then
+  replaced by it. Navigation light shows first light and every milestone meanwhile.
+- Coordinator scheduling: rank 5 split into 5a (`refined`, `first-valid`) and 5b (`settled`,
+  `refinement`); same-epoch `trace-g3` `settled` deferral behind `caustic-g4` `first-valid`; 2:1
+  weighted round-robin (`G3 : G4`) including equal-rank resume fairness; resumable rank-5 quanta
+  (max 1 `suspendedHeavy`, O(1) cancel with slot-count underflow guard and wakeup timers);
+  floored ageing (`4.5` / `5.75`); 150 ms single-shot navigation cooldown; sustained presentation
+  latency watchdog wired to controller withholding; worker-crash degradation step-down (L0–L6);
+  4 MiB upload batch pacing (`POLICY_OPTICAL_UPLOAD_BYTES`).
+- Progressive & atomic delivery: 2-stage progressive delivery (`12.5%` first-valid → `100%` settled
+  refinement, `refining` label) and dual-slot `installAtomic()` declaring old + new live on
+  same-epoch swaps while detaching the old generation immediately before install on optical-epoch
+  changes, keeping committed residency charged in `committed-optical` after scratch releases.

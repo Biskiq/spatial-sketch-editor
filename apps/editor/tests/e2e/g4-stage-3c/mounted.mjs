@@ -1,11 +1,14 @@
 /**
- * G4 Stage 3c mounted Cabinet qualification runner (WebGPU & forced WebGL2).
+ * G4 Stage 3c mounted Cabinet qualification runner (WebGPU only).
  *
  * Usage (from repo root):
- *   node apps/editor/tests/e2e/g4-stage-3c/mounted.mjs [outDir] [webgpu|webgl2...]
+ *   node apps/editor/tests/e2e/g4-stage-3c/mounted.mjs [outDir] [webgpu]
+ *
+ * WebGL2 is unsupported for G4: a non-webgpu argument exits with status 2 and
+ * reason `webgpu-required` rather than launching WebGL2 qualification.
  *
  * Exercises the real production `<CanvasHost>` + `<WorldReflectionScope>` paths
- * on BOTH Stage and detached Visitor Preview, verifies live D1 non-zero
+ * on both Stage and detached Visitor Preview, verifies live D1 non-zero
  * reflectance/closure/bounce, drives the real `<WorldReflectionScope {caustic}>`
  * seam, runs the 2×2 Primary Caustic convergence & independent CPU
  * Snell/Fresnel reference comparison, captures matched ON/OFF controls for every
@@ -22,7 +25,14 @@ const editorDir = resolve(import.meta.dirname, '../../..');
 const outArg = process.argv[2];
 const out = outArg ? resolve(outArg) : null;
 const requested = process.argv.slice(3);
-const backends = requested.length ? requested : ['webgpu', 'webgl2'];
+const unsupported = requested.filter((backend) => backend !== 'webgpu');
+if (unsupported.length > 0) {
+	console.error(
+		`G4 Stage 3c qualification requires WebGPU (webgpu-required); unsupported backend: ${unsupported.join(', ')}`,
+	);
+	process.exit(2);
+}
+const backends = ['webgpu'];
 
 if (out) await mkdir(out, { recursive: true });
 
@@ -234,10 +244,9 @@ try {
 			window.g4Stage.runShot({ pose: 'primary', causticEnabled: true, width: 64, height: 48, spp: 32 }),
 		);
 		const p64_32Png = await shot();
-		const isFull = backend === 'webgpu';
-		const hiW = isFull ? 256 : 128;
-		const hiH = isFull ? 192 : 96;
-		const hiSpp = isFull ? 32 : 16;
+		const hiW = 256;
+		const hiH = 192;
+		const hiSpp = 32;
 		const p256_32Off = await page.evaluate(
 			([w, h, s]) =>
 				window.g4Stage.runShot({

@@ -5,6 +5,7 @@ import {
 	assertValid,
 	encodeCanonicalTuple,
 	freezeContract,
+	isDeeplyFrozen,
 	issue,
 	isNonEmptyString,
 	isPlainObject,
@@ -226,8 +227,15 @@ export function createBasisLayout(value: BasisLayout): BasisLayout {
 	return freezeContract(assertValid('BasisLayout', readBasisLayout(value)));
 }
 
+const LAYOUT_KEYS = new WeakMap<BasisLayout, string>();
+
+/** A reader is opened for every pause of a trace, always on the store's one owned layout. */
 export function basisLayoutKey(layout: BasisLayout): string {
-	return encodeCanonicalTuple(['g4-basis-layout/v1', layout]);
+	const known = LAYOUT_KEYS.get(layout);
+	if (known !== undefined) return known;
+	const key = encodeCanonicalTuple(['g4-basis-layout/v1', layout]);
+	if (isDeeplyFrozen(layout)) LAYOUT_KEYS.set(layout, key);
+	return key;
 }
 
 export function basisHasPowerChannel(layout: BasisLayout): boolean {

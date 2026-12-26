@@ -563,7 +563,7 @@ describe('V1 optical capture reference', () => {
 			scene.install({
 				...initial.update,
 				epoch: epoch(1),
-				materials: [{ ...sheet, surface: { kind: 'thin-sheet', transmission: [12 / 13, 0.5, 1] } }],
+				materials: [{ ...sheet, surface: { kind: 'thin-sheet', transmission: [12 / 13, 0.5, 1], roughness: 0 } }],
 			}).status,
 		).toBe('installed');
 		const segment: Query = {

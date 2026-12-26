@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	BoxGeometry,
 	FrontSide,
 	Group,
 	Mesh,
@@ -12,6 +13,8 @@ import {
 import type { CompiledPhysicalWall } from '@portfolio/layout-core/geometry';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
+import { buildPatchSet, emptyRow, extendRow } from '$lib/render/diffuse/exchange';
+import { castRowsTogether } from '$lib/render/diffuse/row-blocks';
 import {
 	baselineBytes,
 	emptyPairedStore,
@@ -33,6 +36,11 @@ import type { DiffuseSources, Receiver } from '$lib/render/diffuse/types';
 import { transformAperture, wallApertures } from '$lib/render/layout-apertures';
 import { validAperture } from '$lib/render/optics/scene';
 import type { OpticalAperture } from '$lib/render/optics/types';
+import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import type { PointHelp } from '$lib/render/diffuse/point-blocks';
+import { createTileHelpers } from '$lib/render/transport/tile-helpers';
+import { lateWorker } from '../g4/late-worker';
 import { uniformSky } from './fixtures';
 import { opticalWorld } from './world';
 
@@ -190,6 +198,11 @@ function room() {
 		WINDOW,
 	]);
 }
+
+const LAMPS: DiffuseSources['lights'] = [
+	{ kind: 'point', key: 'lamp', position: [2.4, 2, 1], intensity: [300, 260, 220] },
+	{ kind: 'distant', key: 'sun', direction: [0, 0.6, 0.8], irradiance: [900, 850, 800] },
+];
 
 function sphereIntegral(
 	guide: PortalGuide,
@@ -432,6 +445,124 @@ describe('D3 portal-guided sampling', () => {
 		expect(reversed.work.portal.crossings).toBe(forward.work.portal.crossings);
 		expect(reversed.work.portal.portalShare).toBe(forward.work.portal.portalShare);
 	});
+
+	it('casts the rays between patches with helpers, and keeps the very same ones', async () => {
+		const root = room();
+		const pane = new Mesh(
+			new BoxGeometry(1, 1, 0.05),
+			createOpticalSolidMaterial({
+				transmittance: [0.3, 0.6, 0.9],
+				distance: 0.05,
+				refraction: { kind: 'constant', ior: 1.5 },
+				roughness: 0,
+			}),
+		);
+		pane.position.set(1.5, 1.2, 1.5);
+		root.add(pane);
+		root.updateMatrixWorld(true);
+		const world = opticalWorld([root]);
+		await world.install();
+		const changes = world.take();
+		const solve = async (help?: PointHelp) => {
+			const engine = new DiffuseEngine({
+				patch: 0.2,
+				rays: 64,
+				maxRays: 256,
+				seed: 3,
+				portals: 'area',
+				portalShare: 0.5,
+				skyShare: 0,
+			});
+			const result = await engine.update(world.scene, {
+				reflectance: world.reflectance(),
+				sources: { ...SOURCES, lights: LAMPS, key: 'lamps' },
+				receivers: [],
+				changes,
+				pause: () => new Promise((resolve) => setTimeout(resolve)),
+				...(help ? { help } : {}),
+			});
+			help?.end();
+			if (result === 'cancelled') throw new Error('cancelled');
+			const { milliseconds: _, ...work } = result.work;
+			const { guideMilliseconds: __, ...portal } = work.portal!;
+			return {
+				kept: [...engine.retainedBuffers()].map((buffer) => new Uint8Array(buffer)),
+				patches: result.patches,
+				work: { ...work, portal },
+			};
+		};
+		const alone = await solve();
+		let asked = 0;
+		let shaded = 0;
+		let left = 40;
+		const capacity = createOpticalCapacity();
+		const pool = createTileHelpers({
+			capacity,
+			spawn: () => lateWorker(({ kind }) => {
+				if (kind === 'row-block') asked++;
+				if (kind === 'shadow-block') shaded++;
+			}, () => asked % 3),
+		});
+		const help = pool.beginPoints(world.scene);
+		// One that gives some of its blocks back.
+		const together = await solve({
+			...help,
+			helpers: () =>
+				help.helpers().map((helper) => ({
+					...helper,
+					get room() {
+						return helper.room;
+					},
+					exchange: (request) =>
+						left-- % 5 ? helper.exchange(request) : Promise.resolve(null),
+				})),
+		});
+		expect(asked).toBeGreaterThan(10);
+		expect(shaded).toBeGreaterThan(4);
+		expect(together.patches).toEqual(alone.patches);
+		expect(together.work).toEqual(alone.work);
+		expect(together.kept.length).toBe(alone.kept.length);
+		for (const [i, bytes] of alone.kept.entries())
+			expect(Buffer.compare(bytes, together.kept[i]!)).toBe(0);
+
+		// Rows that hold rays already go on from there, as when they are refined.
+		const { set } = buildPatchSet(world.scene, 0.2, null);
+		const table = emptyTable(world.scene.apertures, 4);
+		const extended = async (shared: boolean) => {
+			const guide = new PortalGuide(table, { portal: 0.5, sky: 0 }, null, newPortalStats());
+			const work = { rays: 0, triangles: 0, uncertain: 0 };
+			const rows = set.patches.map((patch, i) => {
+				const row = emptyRow(patch.key);
+				extendRow(world.scene, set, i, row, 16 + (i % 9), 3, 1e-4, work, guide);
+				return row;
+			});
+			const count = 192;
+			const helping = pool.beginPoints(world.scene);
+			if (shared)
+				await castRowsTogether({
+					scene: world.scene,
+					set,
+					wanted: rows.map((row, index) => ({ index, row, count })),
+					seed: 3,
+					offset: 1e-4,
+					guide,
+					help: helping,
+					checkpoint: () => new Promise((resolve) => setTimeout(resolve)),
+					work,
+				});
+			const stored = rows.filter((row) => row.stored === count).length;
+			for (const [i, row] of rows.entries())
+				extendRow(world.scene, set, i, row, count, 3, 1e-4, work, guide);
+			helping.end();
+			return { stored, rows, work, counted: guide.stats };
+		};
+		const [own, helped] = [await extended(false), await extended(true)];
+		expect(own.stored).toBe(0);
+		expect(helped.stored).toBe(set.patches.length);
+		expect({ ...helped, stored: 0 }).toEqual(own);
+		pool.release();
+		expect(capacity.stats().used.cpu).toBe(0);
+	}, 60_000);
 
 	it('measures a histogram after the first batch and pins it for the next', async () => {
 		const world = opticalWorld([room()]);

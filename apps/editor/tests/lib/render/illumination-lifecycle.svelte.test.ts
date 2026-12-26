@@ -52,12 +52,16 @@ vi.mock('@threlte/core', async () => {
 	};
 });
 
-vi.mock('$lib/render/renderer-context', () => ({
-	tryUseCanvasRendererState: () => ({
-		renderer: { init: async () => undefined },
-		backend: 'webgpu',
-	}),
-}));
+vi.mock('$lib/render/renderer-context', async () => {
+	const { createWorldShelf } = await import('$lib/render/optics/world-shelf');
+	return {
+		tryUseCanvasRendererState: () => ({
+			renderer: { init: async () => undefined },
+			backend: 'webgpu',
+		}),
+		pageWorldShelf: () => createWorldShelf(),
+	};
+});
 
 vi.mock('$lib/render/resources/render-resources', () => ({
 	tryUseRenderResources: () => undefined,

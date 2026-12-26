@@ -208,13 +208,14 @@ export const HALL_SCENE_IDS = {
  * balcony, and a large imported screen on the east wall. Daylight from a
  * geographic Sky.
  */
-export function hallScene(localHour = 12): CameraFreeSceneDocument {
+export function hallScene(localHour = 12, skyGain = 1): CameraFreeSceneDocument {
 	return {
 		...createEmptyUnitSceneDocument(),
 		environment: {
 			sky: geographicSkyFrom({
 				site: { latitude: 43, longitude: -79, elevation: 70, northBearing: 0 },
 				instant: { utcSeconds: Date.UTC(2025, 5, 21, 4) / 1000 + localHour * 3600, offsetMinutes: -240 },
+				...(skyGain === 1 ? {} : { artistic: { skyTint: [skyGain, skyGain, skyGain] as const } }),
 			}),
 		},
 		surfaceFinishes: floorFinishes('marble-light'),

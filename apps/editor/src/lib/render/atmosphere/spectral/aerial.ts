@@ -271,7 +271,7 @@ export function buildAerialTable(
 									psi,
 								);
 							} else {
-								sampleRadialTable(tables.multiple, r, muB, 1, psi, false);
+								sampleRadialTable(tables.multiple!, r, muB, 1, psi, false);
 								for (let i = 0; i < n; i += 1)
 									psi[i] =
 										(medium.rayleigh[i]! * d.rayleigh + medium.aerosolScattering[i]! * d.aerosol) *

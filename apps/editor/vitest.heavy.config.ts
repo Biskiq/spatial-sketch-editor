@@ -5,6 +5,7 @@
 // file whose cheap half would make a focused run pay the expensive half's setup.
 import { defineConfig } from 'vitest/config';
 
+import { LANE_TEST_TIMEOUT_MS } from '../../tools/ci/test-budgets.mjs';
 import { svelteTestSetup } from './vitest.shared';
 
 export default defineConfig({
@@ -12,6 +13,7 @@ export default defineConfig({
 	test: {
 		include: ['tests/**/*.heavy.test.ts'],
 		setupFiles: ['./tests/helpers/editor-cwd.ts'],
-		environment: 'node'
+		environment: 'node',
+		testTimeout: LANE_TEST_TIMEOUT_MS
 	}
 });

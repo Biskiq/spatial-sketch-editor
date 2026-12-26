@@ -6,6 +6,8 @@ export function releaseEntityItem(entry: RetainedItem): void {
 	entry.generation += 1;
 	entry.controller?.abort();
 	entry.controller = null;
+	entry.withdraw?.();
+	entry.withdraw = null;
 	entry.unregister?.();
 	entry.unregister = null;
 	entry.group.removeFromParent();

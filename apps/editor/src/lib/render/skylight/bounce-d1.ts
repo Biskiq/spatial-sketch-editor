@@ -15,7 +15,7 @@ import { participants as readParticipants } from './participants';
 import type { createSkylightReceiver } from './receiver';
 import { participantReflectance, punctualSources } from '../diffuse/binding';
 import type { DisplayLevel, DisplayProduct } from '../diffuse/display';
-import type { MemoryLedger } from '../diffuse/memory';
+import { preflightDiffuseEnvelope, type MemoryLedger } from '../diffuse/memory';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { DiffuseOptions } from '../diffuse/types';
@@ -24,15 +24,30 @@ import type { Site } from './atlas';
 import type { SiteGrid } from './sampling';
 import type { SkyInput } from './atlas';
 import type { SurfaceVisibility } from './surface-field';
+import type { SurfaceLayout } from './surface-layout';
+import type { Vec3 } from '../atmosphere/types';
 import { fieldFromDisplay } from '../illumination/display-field';
 import type { IlluminationField } from '../illumination/field';
 
 export type DiffuseClient = {
 	diffuse(job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome>;
+	/** Accepted World epoch, when the client exposes one; D1 settles bind to it. */
+	epoch?(): unknown;
+};
+
+/** The display layout currently installed in the D1 raster bank (WS2 navigation key). */
+export type D1DisplayLayout = {
+	readonly level: DisplayLevel;
+	/** Unique per display publication; coarse and fine have different keys. */
+	readonly layoutKey: string;
+	readonly sites: readonly (Vec3 | null)[];
+	readonly charts: SurfaceLayout | null;
 };
 
 export type D1Stats = {
 	level: DisplayLevel;
+	/** Only the display is new: the solution is the one before. */
+	reused: boolean;
 	/** `qualified` only when converged with no label (diffuse/engine.ts). */
 	quality: string;
 	status: string;
@@ -152,6 +167,11 @@ export async function solveLevel(
 	signal: AbortSignal,
 	meter?: TransportMeter,
 ): Promise<D1Level> {
+	// C10/R9: reserve a preflight envelope before dispatching D1 work.
+	const preflight = meter?.reserveBeforeDispatch?.({
+		level,
+		displayPoints: inputs.sites.filter(Boolean).length + (inputs.grid?.count ?? 0),
+	});
 	const outcome = await client.diffuse(
 		{
 			// D3: aperture-guided exchange sampling is the qualified production
@@ -175,9 +195,11 @@ export async function solveLevel(
 	);
 	if (outcome.status !== 'published') return { status: 'refused', reason: outcome.reason };
 	const { result } = outcome;
-	const labels = [...new Set([...result.labels, ...inputs.punctual.labels])].sort();
+	const extraLabels = preflight?.clamped ? ['display-pages-capped'] : [];
+	const labels = [...new Set([...result.labels, ...inputs.punctual.labels, ...extraLabels])].sort();
 	const stats: D1Stats = {
 		level,
+		reused: result.reused === true,
 		quality:
 			inputs.punctual.labels.length && result.quality === 'qualified'
 				? 'provisional'
@@ -243,7 +265,33 @@ export type D1StageOptions = {
 type Entries = ReturnType<typeof readParticipants>;
 
 /**
- * The inputs of the fine level on screen: G3 traces with exactly these sources
+ * Solve the light exchange before there is a place to show it, so that its rays are cast. Gives
+ * what whoever traces with this light has to know of it, or null when it is not good enough.
+ */
+export async function solveAhead(
+	client: DiffuseClient,
+	inputs: ReturnType<typeof d1Inputs>,
+	signal: AbortSignal,
+	meter?: TransportMeter,
+): Promise<Pick<D1Stats, 'labels'> | null> {
+	meter?.reserveBeforeDispatch({ level: 'coarse' });
+	const outcome = await client.diffuse(
+		{
+			options: PRODUCTION_DIFFUSE_OPTIONS,
+			reflectance: inputs.reflectance,
+			sources: inputs.sources,
+			receivers: [],
+			gatherRays: 0,
+		},
+		signal,
+	);
+	if (outcome.status !== 'published' || outcome.result.status !== 'converged') return null;
+	const { labels } = outcome.result;
+	return { labels: [...new Set([...labels, ...inputs.punctual.labels])].sort() };
+}
+
+/**
+ * The inputs of the light that is solved, on screen or about to be: G3 traces with exactly these sources
  * and closes diffuse continuations on the solve they produced.
  */
 export type D1Settled = {
@@ -251,14 +299,21 @@ export type D1Settled = {
 	readonly sources: ReturnType<typeof d1Inputs>['sources'];
 	readonly reflectance: ReturnType<typeof d1Inputs>['reflectance'];
 	readonly labels: readonly string[];
+	/** Accepted World epoch this fine level solved under (absent in tests without a client epoch). */
+	readonly epochKey?: string | null;
 };
 
 let settledSerial = 0;
-const settledOf = (inputs: ReturnType<typeof d1Inputs>, stats: D1Stats): D1Settled => ({
+const settledOf = (
+	inputs: ReturnType<typeof d1Inputs>,
+	stats: Pick<D1Stats, 'labels'>,
+	epochKey?: string | null,
+): D1Settled => ({
 	serial: ++settledSerial,
 	sources: inputs.sources,
 	reflectance: inputs.reflectance,
 	labels: stats.labels,
+	...(epochKey !== undefined ? { epochKey } : {}),
 });
 
 /**
@@ -272,25 +327,88 @@ export function transportMeter(options: {
 	readonly capacity: () => OpticalCapacity;
 	/** A measured overrun: the owner sheds optional display detail (true when it did). */
 	readonly onPressure?: () => boolean;
+	/** Optional preflight amplification multiplier (C10/R9). */
+	readonly preflightMultiplier?: number;
 }) {
 	let lease: CapacityLease | null = null;
 	let shed = false;
+	let lastRetained = 0;
+	let lastPeak = 0;
 	return {
+		/**
+		 * Reserve a preflight envelope before dispatching D1 work (C10/R9).
+		 * If the envelope overflows, reports `clamped: true` so the caller can
+		 * label the output `display-pages-capped` and apply pressure.
+		 */
+		reserveBeforeDispatch(input: {
+			readonly level?: DisplayLevel;
+			readonly displayPoints?: number;
+			readonly estimatedPatches?: number;
+		}): { readonly reservedBytes: number; readonly clamped: boolean } {
+			const envelope = preflightDiffuseEnvelope({
+				...(lastPeak > 0
+					? { previousPeakBytes: lastPeak, previousRetainedBytes: lastRetained }
+					: {}),
+				...(input.estimatedPatches !== undefined
+					? { estimatedPatches: input.estimatedPatches }
+					: {}),
+				...(input.displayPoints !== undefined ? { displayPoints: input.displayPoints } : {}),
+				...(input.level !== undefined ? { level: input.level } : {}),
+				...(options.preflightMultiplier !== undefined
+					? { amplification: options.preflightMultiplier }
+					: {}),
+			});
+			const capacity = options.capacity();
+			let clamped = false;
+			if (!lease || lease.released()) {
+				const reserved = capacity.reserve(
+					'd1-transport',
+					{ gpu: 0, cpu: envelope.peakBytes },
+					'pinned-structural',
+				);
+				if (reserved) {
+					lease = reserved;
+				} else {
+					clamped = true;
+					lease = capacity.require(
+						'd1-transport',
+						{ gpu: 0, cpu: envelope.retainedBytes },
+						'pinned-structural',
+					);
+				}
+			} else if (!lease.resize({ gpu: 0, cpu: envelope.peakBytes })) {
+				clamped = true;
+			}
+			return { reservedBytes: lease.bytes().cpu, clamped };
+		},
 		record(memory: MemoryLedger | null) {
 			shed = false;
 			if (!memory) return;
+			lastRetained = memory.retained;
+			lastPeak = memory.peak;
+			// Apply the same calibrated multiplier as preflight (when configured) so
+			// retained D1 accounting stays consistent with preflight and α calibration.
+			const amp = Math.max(1, options.preflightMultiplier ?? 1);
+			const peakBytes = Math.round(memory.peak * amp);
+			const retainedBytes = Math.round(memory.retained * amp);
 			// The physical transport problem is required state, charged even over the limit.
-			lease ??= options.capacity().require('d1-transport', { gpu: 0, cpu: 0 });
-			lease.commit({ gpu: 0, cpu: memory.peak });
-			lease.commit({ gpu: 0, cpu: memory.retained });
+			if (!lease || lease.released()) {
+				lease = options.capacity().require('d1-transport', { gpu: 0, cpu: 0 }, 'pinned-structural');
+			}
+			lease.commit({ gpu: 0, cpu: peakBytes });
+			lease.commit({ gpu: 0, cpu: retainedBytes });
 			const { used, limits } = options.capacity().stats();
-			shed = used.cpu > limits.cpu && options.onPressure?.() === true;
+			const overCpu = used.cpu > limits.cpu;
+			const overUnified = limits.unified !== undefined && used.gpu + used.cpu > limits.unified;
+			shed = (overCpu || overUnified) && options.onPressure?.() === true;
 		},
 		/** The last solve shed detail: the layout it served is already replaced. */
 		shed: () => shed,
 		release() {
 			lease?.release();
 			lease = null;
+			lastRetained = 0;
+			lastPeak = 0;
 		},
 	};
 }
@@ -307,6 +425,12 @@ export function createD1Stage(options: D1StageOptions) {
 	let running = false;
 	let aborted = false;
 	let settled: D1Settled | null = null;
+	/** The light that `settled` belongs to; it outlives the display it was first shown in. */
+	let settledLight: string | null = null;
+	/** Its part that names sky and lamps. */
+	let settledFor: string | null = null;
+	/** Rises whenever light that is being solved ahead would come too late. */
+	let lightSerial = 0;
 	/** The read-only presentation illumination of the display on screen. */
 	let activeField: IlluminationField | null = null;
 	const stats = {
@@ -336,9 +460,32 @@ export function createD1Stage(options: D1StageOptions) {
 
 	/** Publication serial for the read-only illumination field of this stage. */
 	let fieldGeneration = 0;
+	/** WS2 · layout of the display bank on screen, or null when none is installed. */
+	let shownLayout: D1DisplayLayout | null = null;
+	let layoutSerial = 0;
 
-	function show(display: DisplayProduct | null, field: IlluminationField | null = null) {
-		if (display === null) settled = null;
+	function show(
+		display: DisplayProduct | null,
+		field: IlluminationField | null = null,
+		layout?: {
+			readonly level: DisplayLevel;
+			readonly sites: readonly (Vec3 | null)[];
+			readonly charts: SurfaceLayout | null;
+		},
+	) {
+		if (display === null) {
+			settled = null;
+			shownLayout = null;
+		} else {
+			shownLayout = layout
+				? {
+						level: layout.level,
+						layoutKey: `${layout.level}|${++layoutSerial}`,
+						sites: layout.sites,
+						charts: layout.charts,
+					}
+				: null;
+		}
 		activeField = display === null ? null : field;
 		const weather = display?.weather;
 		stats.weather = weather
@@ -378,6 +525,7 @@ export function createD1Stage(options: D1StageOptions) {
 		signal: AbortSignal,
 	) {
 		const inputs = d1Inputs(world, entries, sites, options.surface(), product, direct, grid);
+		const epochKey = options.optical.epoch ? JSON.stringify(options.optical.epoch()) : null;
 		let coarseCertified = false; // The coarse product on screen in this run converged.
 		for (const level of ['coarse', 'fine'] as const) {
 			if (level === 'fine' && options.meter?.shed()) return options.publish(); // Layout replaced.
@@ -389,7 +537,15 @@ export function createD1Stage(options: D1StageOptions) {
 				stats.superseded += 1;
 				failed = solved.reason;
 				if (!provisional) show(null);
-				return options.publish();
+				options.publish();
+				// A coordinator cancellation for an accepted epoch change is not a
+				// terminal refusal: resolve again against the latest accepted epoch.
+				if (
+					!signal.aborted &&
+					(solved.reason.includes('obsolete') || solved.reason === 'superseded')
+				)
+					options.request();
+				return;
 			}
 			if (radianceKey() !== radiance || !options.current(direct)) {
 				// An edit accepted during the work supersedes it; the next job recomputes.
@@ -441,8 +597,14 @@ export function createD1Stage(options: D1StageOptions) {
 						solved.stats.labels.length === 0,
 					source: 'lf6-d1-display',
 				}),
+				{ level, sites: inputs.sites, charts: inputs.charts },
 			);
-			settled = level === 'fine' ? settledOf(inputs, solved.stats) : null;
+			// Whoever traces with these sources goes on when only the display is another.
+			if (!settled || !solved.stats.reused || settled.epochKey !== epochKey) {
+				settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
+				settledLight = `${direct}#${radiance}`;
+				settledFor = direct;
+			}
 			stats[level] += 1;
 			provisional = level === 'coarse';
 			if (level === 'coarse') coarseCertified = solved.certified;
@@ -463,7 +625,38 @@ export function createD1Stage(options: D1StageOptions) {
 		}
 	}
 
+	/** The solve that runs ahead of the display, until it ends. */
+	let ahead: Promise<void> | null = null;
+	const ends = new AbortController();
+
 	return {
+		/** The sites and charts are still captured: let D1 begin with the exchange. */
+		prepare(direct: string, product: GeographicOpticalProduct): void {
+			const world = scene();
+			if (world === null || ahead) return;
+			const entries = readParticipants(roots());
+			const inputs = d1Inputs(world, entries, [], undefined, product, direct);
+			const radiance = radianceKey(entries);
+			const epochOf = () => (optical.epoch ? JSON.stringify(optical.epoch()) : null);
+			// Only the place to show it is another.
+			const known = settled?.epochKey === epochOf() && settledLight === `${direct}#${radiance}`;
+			if (known) return;
+			const [serial, epochKey] = [lightSerial, epochOf()];
+			ahead = solveAhead(optical, inputs, ends.signal, options.meter)
+				.then((solved) => {
+					// G3 and G4 need this light and not its display, which takes seconds more.
+					if (!solved || serial !== lightSerial || epochKey !== epochOf()) return;
+					if (settled || radianceKey() !== radiance) return;
+					settled = settledOf(inputs, solved, epochKey);
+					settledLight = `${direct}#${radiance}`;
+					settledFor = direct;
+					options.publish();
+				})
+				.catch(() => {}) // `run` will find out, and say so.
+				.finally(() => {
+					ahead = null;
+				});
+		},
 		async run(
 			direct: string,
 			revision: number | string,
@@ -479,9 +672,11 @@ export function createD1Stage(options: D1StageOptions) {
 			if (installed === key) return;
 			running = true;
 			failed = null;
-			settled = null;
+			if (settledLight !== `${direct}#${radiance}`) settled = null;
 			lastRadiance = radiance;
 			try {
+				if (ahead) await ahead;
+				signal.throwIfAborted();
 				await levels(
 					world,
 					direct,
@@ -510,6 +705,8 @@ export function createD1Stage(options: D1StageOptions) {
 			const radiance = radianceKey(entries);
 			if (radiance === null || radiance === lastRadiance) return false;
 			lastRadiance = radiance;
+			settled = null;
+			lightSerial++;
 			if (installed !== null || provisional) {
 				installed = null;
 				provisional = false;
@@ -518,15 +715,20 @@ export function createD1Stage(options: D1StageOptions) {
 			}
 			return true;
 		},
-		forget() {
+		/** The display is gone; the light too, unless it is that of `direct`. */
+		forget(direct?: string) {
 			installed = null;
 			provisional = false;
-			settled = null;
+			if (direct === undefined || settledFor !== direct) settled = null;
+			if (direct === undefined) lightSerial++;
 			activeField = null;
+			shownLayout = null;
 		},
+		/** WS2 · the display layout on screen, or null when no D1 display is installed. */
+		displayLayout: () => shownLayout,
 		illumination: () => activeField,
-		/** The fine D1 level on screen, or null (G3 then waits). */
-		settled: () => settled,
+		/** The light that is solved for `direct`, or null (G3 then waits). */
+		settled: (direct?: string) => (direct === undefined || settledFor === direct ? settled : null),
 		running: () => running,
 		takeAborted() {
 			const value = aborted;
@@ -535,6 +737,9 @@ export function createD1Stage(options: D1StageOptions) {
 		},
 		pending: () => installed === null && failed === null && scene() !== null,
 		stats: () => ({ ...stats, installed: installed !== null, provisional, failed }),
-		dispose: () => options.meter?.release(),
+		dispose() {
+			ends.abort();
+			options.meter?.release();
+		},
 	};
 }

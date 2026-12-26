@@ -1,5 +1,6 @@
 import type { Vec3 } from '../atmosphere/types';
 import { readCoverage } from './surface-coverage';
+import { intersectSurface, surfacePoint, type WorldSurface } from '../optics/exact-surface';
 import type { SurfaceTriangle } from './surface-meshes';
 
 type Triangle = SurfaceTriangle & { u: Vec3; v: Vec3; centre: Vec3; index: number };
@@ -137,6 +138,11 @@ function surfaceAreaSplit(triangles: Triangle[]): [Triangle[], Triangle[]] | nul
 /** Ray distance to a covered triangle point, or -1. Coverage is not read for
  * a point at or beyond `limit`. */
 function intersect(triangle: Triangle, origin: Vec3, ray: Vec3, limit = Infinity): number {
+	if (triangle.exact) {
+		for (const { distance } of intersectSurface(origin, ray, triangle.exact) ?? [])
+			if (distance > EPSILON) return distance < limit ? distance : -1;
+		return -1;
+	}
 	const { a, u, v } = triangle;
 	const px = ray[1] * v[2] - ray[2] * v[1];
 	const py = ray[2] * v[0] - ray[0] * v[2];
@@ -295,6 +301,18 @@ function visitBounds(
 	return visitBounds(node.low!, min, max, visitor) && visitBounds(node.high!, min, max, visitor);
 }
 
+/** The outward normal where a ray meets an exact surface at `distance`, one of its roots. */
+function exactNormal(surface: WorldSurface, origin: Vec3, ray: Vec3, distance: number): Vec3 {
+	const roots = intersectSurface(origin, ray, surface);
+	const root = roots?.find((candidate) => candidate.distance === distance);
+	const at: Vec3 = [
+		origin[0] + distance * ray[0],
+		origin[1] + distance * ray[1],
+		origin[2] + distance * ray[2],
+	];
+	return (root && surfacePoint(surface, root.part, at)?.normal) ?? [-ray[0], -ray[1], -ray[2]];
+}
+
 export function createSurfaceOcclusion(source: readonly SurfaceTriangle[]) {
 	if (source.length === 0)
 		return {
@@ -331,10 +349,11 @@ export function createSurfaceOcclusion(source: readonly SurfaceTriangle[]) {
 			const triangle = best.triangle;
 			if (triangle === null) return 0;
 			if (primitive) primitive.index = triangle.index;
-			const { u, v } = triangle;
-			const nx = u[1] * v[2] - u[2] * v[1];
-			const ny = u[2] * v[0] - u[0] * v[2];
-			const nz = u[0] * v[1] - u[1] * v[0];
+			const { u, v, exact } = triangle;
+			const outward = exact ? exactNormal(exact, origin, ray, best.t) : null;
+			const nx = outward ? outward[0] : u[1] * v[2] - u[2] * v[1];
+			const ny = outward ? outward[1] : u[2] * v[0] - u[0] * v[2];
+			const nz = outward ? outward[2] : u[0] * v[1] - u[1] * v[0];
 			const side = ray[0] * nx + ray[1] * ny + ray[2] * nz;
 			if (facing) {
 				const scale = (side < 0 ? 1 : -1) / Math.hypot(nx, ny, nz);

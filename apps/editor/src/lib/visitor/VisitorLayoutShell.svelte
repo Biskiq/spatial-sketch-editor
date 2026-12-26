@@ -22,6 +22,7 @@
 	import type { ProjectTextureScope } from '$lib/render/resources/project-texture-scope';
 	import { carrierChannelsForScene } from '$lib/render/materials/scene-finish';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
+	import { samePhysicalScene } from './physical-scene';
 	import type { SceneTreatment } from '@portfolio/project-model/units';
 	import RoomPortal from '$lib/render/layout/RoomPortal.svelte';
 	import GroundPlinth from '$lib/render/layout/GroundPlinth.svelte';
@@ -177,10 +178,20 @@
 			reflections?.markWorldChanged();
 		}
 	});
+	/**
+	 * A sky edit leaves every surface as it is. The Treatment, the one member of the
+	 * environment that surfaces read, arrives on its own above.
+	 */
+	let heldScene: RuntimeScene | null = null;
+	const surfaceScene = $derived.by(() => {
+		if (heldScene === null || scene === null || !samePhysicalScene(heldScene, scene))
+			heldScene = scene;
+		return heldScene;
+	});
 	$effect(() => {
 		// A verified carrier fact is a new resolve input, and a same-scope Scene
 		// edit re-resolves through retained looks.
-		if (walls.setScene(scene, textureScope, textureRevision)) {
+		if (walls.setScene(surfaceScene, textureScope, textureRevision)) {
 			invalidate();
 			reflections?.markWorldChanged();
 		}
@@ -192,13 +203,13 @@
 		}
 	});
 	$effect(() => {
-		if (rooms.setScene(scene, textureScope, textureRevision)) {
+		if (rooms.setScene(surfaceScene, textureScope, textureRevision)) {
 			invalidate();
 			reflections?.markWorldChanged();
 		}
 	});
 	$effect(() => {
-		if (regions.setScene(scene, textureScope, textureRevision)) {
+		if (regions.setScene(surfaceScene, textureScope, textureRevision)) {
 			invalidate();
 			reflections?.markWorldChanged();
 		}

@@ -17,6 +17,9 @@ import {
 	clearCraftAlbedoTables,
 	craftAlbedoTableCount,
 	ggxLobeAlbedo,
+	prepareGgxLobeAlbedoSteps,
+	prepareSheenAlbedoSteps,
+	sheenAlbedo,
 } from '../../src/materials/craft-albedo';
 import type { Vec3 } from '../../src/materials/solid-wood';
 
@@ -201,6 +204,21 @@ describe('C2 · bounded evaluation cost', () => {
 		const warm = (performance.now() - t1) / 10000;
 		metric('albedo.cost', { coldMs: cold, tables, warmMicroseconds: warm * 1000 });
 		expect(tables).toBeLessThanOrEqual(4);
+		expect(craftAlbedoTableCount()).toBe(tables);
+	});
+
+	it('prepares in small steps exactly the tables a lobe reads, with the same values', () => {
+		const wo = [0.3, 0.2, 0.93] as const;
+		clearCraftAlbedoTables();
+		const lazy = [ggxLobeAlbedo(0.32, 0.4, 1.5, wo), sheenAlbedo(0.6, wo)];
+		const tables = craftAlbedoTableCount();
+		clearCraftAlbedoTables();
+		let pauses = 0;
+		for (const _ of prepareGgxLobeAlbedoSteps(0.32, 0.4, 1.5)) pauses += 1;
+		for (const _ of prepareSheenAlbedoSteps(0.6)) pauses += 1;
+		expect(craftAlbedoTableCount()).toBe(tables);
+		expect(pauses).toBe(tables * 48);
+		expect([ggxLobeAlbedo(0.32, 0.4, 1.5, wo), sheenAlbedo(0.6, wo)]).toEqual(lazy);
 		expect(craftAlbedoTableCount()).toBe(tables);
 	});
 });

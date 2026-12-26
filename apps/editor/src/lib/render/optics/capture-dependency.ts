@@ -62,12 +62,15 @@ async function stableMaterialContent(material: OpticalMaterial): Promise<string>
 /**
  * Stable SHA-256 of the accepted optical structure. It binds complete material
  * content and apertures, so a same-geometry cutout or transmission edit cannot
- * reuse a stale probe, while equivalent rebuilds keep one identity.
+ * reuse a stale probe, while equivalent rebuilds keep one identity. Solved light
+ * refers to surfaces by path, so two objects that change names are another structure,
+ * and so is a drawable that could not be captured.
  */
 export async function captureDependency(
 	occurrences: readonly Occurrence[],
 	materials: Iterable<OpticalMaterial>,
 	apertures: readonly OpticalAperture[],
+	unqualified: readonly string[],
 ): Promise<string> {
 	const stableMaterial = new Map<string, string>();
 	await Promise.all(
@@ -77,13 +80,16 @@ export async function captureDependency(
 	);
 	const stable = occurrences.map((entry) =>
 		JSON.stringify([
+			entry.path,
 			entry.identity,
 			entry.mesh,
 			entry.materials.map((id) => (id === null ? null : (stableMaterial.get(id) ?? id))),
 			entry.localRoles,
+			entry.repeat ?? null,
 			entry.world.map((value) => Math.round(value * 1e6) / 1e6),
 		]),
 	);
 	stable.push(JSON.stringify(['apertures', apertures]));
+	stable.push(JSON.stringify(['unqualified', [...new Set(unqualified)].sort()]));
 	return digest(new TextEncoder().encode(stable.sort().join('\n')));
 }

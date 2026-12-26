@@ -15,6 +15,7 @@ import type { DiffuseOptions, DiffuseSources } from '$lib/render/diffuse/types';
 import {
 	buildCausticLabReadback,
 	buildCausticWorldReadback,
+	readbackQualified,
 } from '$lib/render/g4/caustic-readback';
 import { card, group, lambert, sealedRoom, uniformSky } from '../diffuse/fixtures';
 import { opticalWorld } from '../diffuse/world';
@@ -53,6 +54,20 @@ async function run(
 	if (result === 'cancelled') throw new Error('cancelled');
 	return result;
 }
+
+describe('G4 Stage 3a · D1 readback qualification labels', () => {
+	it('ignores only metallic, emissive and measured-mean material labels and keeps transport labels blocked', () => {
+		const provisional = (labels: string[], status: DiffuseResult['status'] = 'converged') =>
+			({ quality: 'provisional', status, labels }) as unknown as DiffuseResult;
+		expect(readbackQualified(provisional(['metallic']))).toBe(true);
+		expect(readbackQualified(provisional(['emissive', 'metallic']))).toBe(true);
+		expect(readbackQualified(provisional(['mean-reflectance', 'metallic']))).toBe(true);
+		for (const label of ['textured-reflectance', 'vertex-colour', 'procedural-reflectance', 'unlit'])
+			expect(readbackQualified(provisional(['mean-reflectance', label]))).toBe(false);
+		expect(readbackQualified(provisional(['metallic', 'unqualified-lobe']))).toBe(false);
+		expect(readbackQualified(provisional(['metallic'], 'unsupported-lossless'))).toBe(false);
+	});
+});
 
 function causticRequest(
 	ordinary: DiffuseResult,
@@ -510,7 +525,10 @@ describe('G4 Stage 3a single D1 solve coupling', () => {
 			expect(readback.readback.qualified).toBe(false);
 			expect(readback.readback.causticStatus).toBe('provisional');
 			expect(readback.readback.provenance.diagnosticOptIn).toBe(true);
-			expect(readback.readback.provenance.d1Certificate.quality).toBe('provisional');
+			const certificate = readback.readback.provenance.d1Certificate;
+			expect(certificate.kind).toBe('d1-physical');
+			if (certificate.kind === 'd1-physical')
+				expect(certificate.quality).toBe('provisional');
 		}
 	});
 

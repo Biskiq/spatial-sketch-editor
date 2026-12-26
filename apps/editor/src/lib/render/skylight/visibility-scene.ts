@@ -2,6 +2,7 @@ import { Box3, BoxGeometry, DoubleSide, InstancedMesh, Mesh, Scene, type Object3
 import { frontFacing, positionView, uniform, vec4 } from 'three/tsl';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import type { OccupiedBounds } from './sampling';
+import { applyExactSurface, exactSurfaceOf } from '../resources/exact-surface-material';
 import { participants, type SourceMaterial } from './participants';
 
 /** Only the registered LF3 as-built geometry enters this pass. This scene borrows
@@ -36,6 +37,8 @@ export function createVisibilityScene(roots: readonly Object3D[]) {
 		material.alphaTestNode = source.alphaTestNode ?? null;
 		material.outputNode = hit;
 		material.toneMapped = false;
+		const exact = exactSurfaceOf(source);
+		if (exact !== null) applyExactSurface(material, exact);
 		materials.set(source, material);
 		return material;
 	}

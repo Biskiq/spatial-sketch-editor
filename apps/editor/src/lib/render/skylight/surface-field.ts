@@ -36,12 +36,15 @@ export type SurfaceLight = { values: Uint16Array; decode: number };
  * `hits: false` keeps only the escape bits (D1 recasts its own display rays; only
  * LF6 reads hit records). `skip[chart]` leaves a chart's samples untraced: the
  * caller restores escape bits it retained for an identical chart (I2 reuse).
+ * `part` is the share of one of `of` workers (without hits); `joinSurfaceVisibility`
+ * puts the shares together.
  */
 export type SurfaceTraceRequest = {
 	readonly snapshot: SurfaceSnapshot;
 	readonly layout?: SurfaceLayout;
 	readonly hits?: boolean;
 	readonly skip?: Uint8Array;
+	readonly part?: { readonly index: number; readonly of: number };
 };
 
 export function acquireSurfaceVisibility(
@@ -50,6 +53,8 @@ export function acquireSurfaceVisibility(
 ): SurfaceVisibility {
 	const layout = request.layout ?? makeSurfaceLayout(snapshot);
 	const keepHits = request.hits ?? true;
+	const { index: part, of: parts } = request.part ?? { index: 0, of: 1 };
+	if (keepHits && parts > 1) throw new Error('Hit records are not shared between workers.');
 	const { closest, visit } = createSurfaceOcclusion(snapshot.triangles);
 	const escaped = new Uint32Array(WORDS * layout.samples);
 	const hitOffsets = new Uint32Array(layout.samples + 1);
@@ -59,10 +64,13 @@ export function acquireSurfaceVisibility(
 	const facing: [number, number, number] = [0, 0, 0];
 	const primitive = { index: 0 };
 	let count = 0;
+	let row = 0;
 	for (const [index, chart] of layout.charts.entries()) {
-		const { cuts, trimmed } = chartCuts(chart, visit);
-		chart.cuts = cuts;
-		if (trimmed) layout.trimmed++;
+		if (index % parts === part) {
+			const { cuts, trimmed } = chartCuts(chart, visit);
+			chart.cuts = cuts;
+			if (trimmed) layout.trimmed++;
+		}
 		if (request.skip?.[index]) {
 			for (let i = chart.offset; i < chart.offset + chart.width * chart.height; i++) {
 				hitOffsets[i] = count;
@@ -74,6 +82,7 @@ export function acquireSurfaceVisibility(
 			dot(chart.normal, direction) > 0 ? [index] : [],
 		);
 		for (let y = 0; y < chart.height; y++) {
+			if (row++ % parts !== part) continue;
 			for (let x = 0; x < chart.width; x++) {
 				const origin = chartPosition(chart, x, y);
 				const sample = chart.offset + y * chart.width + x;
@@ -119,6 +128,19 @@ export function acquireSurfaceVisibility(
 		hitOffsets,
 		provisional: snapshot.provisional,
 	};
+}
+
+/** The whole of what several workers traced, given in the order of their parts. */
+export function joinSurfaceVisibility(parts: readonly SurfaceVisibility[]): SurfaceVisibility {
+	const whole = parts[0]!;
+	for (const [index, part] of parts.entries()) {
+		if (index === 0) continue;
+		for (let i = 0; i < whole.escaped.length; i++) whole.escaped[i]! |= part.escaped[i]!;
+		for (let i = index; i < whole.charts.length; i += parts.length)
+			whole.charts[i]!.cuts = part.charts[i]!.cuts;
+		whole.trimmed += part.trimmed;
+	}
+	return whole;
 }
 
 export function integrateSurfaceField(

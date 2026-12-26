@@ -199,6 +199,11 @@ export const NON_RECEIVING = -2;
 export const OCCLUDED = -3;
 /** V1 returned uncertainty (unsupported surface, coverage, exhausted traversal). */
 export const UNCERTAIN = -4;
+/**
+ * A gather/exchange ray escaped through an admitted solid. G4 owns sky through a
+ * dielectric (`L_sky S⁺ Q`), so D1 scores zero; the ray stays in the denominator.
+ */
+export const G4_OWNED_SKY = -7;
 
 export type Receiver = { position: Vec3; normal: Vec3 };
 

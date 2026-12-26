@@ -2,6 +2,7 @@ import type { Vec3 } from '../atmosphere/types';
 import type { OpticalAperture } from '../optics/types';
 import type { RayRow } from './exchange';
 import { rayBeer } from '../weather/bounds';
+import { chordWeight } from './exchange';
 import { ESCAPE, type Rgb } from './types';
 import { cellIndex, cellsOf, finalizeEntry, portalCrossing } from './portal-geometry';
 import {
@@ -201,7 +202,7 @@ export function collectCrossings(
 			const found = firstCrossing(table, origin, direction, limit * (1 - 1e-6));
 			if (!found) continue;
 			if (cellIndex(found.entry, found.hit.u, found.hit.v) < 0) continue;
-			const weight = row.weight[k]! * rayBeer(sources.fog, row, k);
+			const weight = row.weight[k]! * chordWeight(row, k) * rayBeer(sources.fog, row, k);
 			const contribution =
 				target === ESCAPE
 					? Math.PI * luminance(sources.radiance(direction, origin))

@@ -13,6 +13,8 @@ import {
 	isPositiveFinite,
 	type ValidationIssue,
 } from './contract';
+import { createChartBoxIndex } from './chart-box-index';
+import { drainSteps } from '../optics/cooperative';
 import type { DomainLeaf, SupportCoverageStatus, SupportRectBounds } from './domain';
 import { acceptedSnapshotKey, type AcceptedSnapshot, type ParticipantTransform } from './snapshot';
 import { IMPLICIT_MATERIAL_GROUP } from './surface-address';
@@ -208,11 +210,23 @@ function validateDomainLeaf(
 	return issues.length === startIssues ? (raw as unknown as DomainLeaf) : null;
 }
 
+/** Leaves handled between two pauses of a paused partition walk. */
+export const DOMAIN_STEP_LEAVES = 64;
+
 export function validateDomainPartition(
 	partitionInput: unknown,
 	snapshot: AcceptedSnapshot,
 	path = '$',
 ): ValidationIssue[] {
+	return drainSteps(validateDomainPartitionSteps(partitionInput, snapshot, path));
+}
+
+/** The caller must not change the partition until the last step. */
+export function* validateDomainPartitionSteps(
+	partitionInput: unknown,
+	snapshot: AcceptedSnapshot,
+	path = '$',
+): Generator<void, ValidationIssue[], void> {
 	const issues: ValidationIssue[] = [];
 	if (!isPlainObject(partitionInput)) {
 		issues.push(issue(path, 'missing-domain-partition', 'A domain partition is required.'));
@@ -268,29 +282,47 @@ export function validateDomainPartition(
 	const participants = new Map(snapshot.participants.map((p) => [p.path, p]));
 	const seenLeafIds = new Set<string>();
 	const byChartDomain = new Map<string, { leaf: DomainLeaf; index: number }[]>();
-	partitionInput.leaves.forEach((raw, index) => {
+	const leaves: readonly unknown[] = partitionInput.leaves;
+	for (let index = 0; index < leaves.length; index++) {
+		if (index % DOMAIN_STEP_LEAVES === DOMAIN_STEP_LEAVES - 1) yield;
 		const leaf = validateDomainLeaf(
-			raw,
+			leaves[index],
 			`${path}.leaves[${index}]`,
 			participants,
 			seenLeafIds,
 			issues,
 		);
-		if (!leaf) return;
+		if (!leaf) continue;
 		const key = chartKeyOfLeaf(leaf);
-		const group = byChartDomain.get(key) ?? [];
-		for (const other of group) {
-			if (rectsOverlapHalfOpen(other.leaf.bounds, leaf.bounds))
-				issues.push(
-					issue(
-						`${path}.leaves[${index}]`,
-						'overlapping-domain-leaves',
-						`Leaf ${leaf.leafId} overlaps ${other.leaf.leafId} in half-open chart bounds.`,
-					),
-				);
+		const group = byChartDomain.get(key);
+		if (group) group.push({ leaf, index });
+		else byChartDomain.set(key, [{ leaf, index }]);
+	}
+	// A regular base puts thousands of leaves in one chart, too many to compare in pairs.
+	for (const group of byChartDomain.values()) {
+		yield;
+		const boxes = group.map(({ leaf: { bounds } }) => ({
+			minU: bounds.uMin,
+			maxU: bounds.uMax,
+			minV: bounds.vMin,
+			maxV: bounds.vMax,
+		}));
+		const boxIndex = createChartBoxIndex(boxes);
+		for (let k = 0; k < group.length; k++) {
+			if (k % DOMAIN_STEP_LEAVES === DOMAIN_STEP_LEAVES - 1) yield;
+			const { leaf, index } = group[k]!;
+			for (const j of boxIndex.query(boxes[k]!)) {
+				const other = group[j]!.leaf;
+				if (j < k && rectsOverlapHalfOpen(other.bounds, leaf.bounds))
+					issues.push(
+						issue(
+							`${path}.leaves[${index}]`,
+							'overlapping-domain-leaves',
+							`Leaf ${leaf.leafId} overlaps ${other.leafId} in half-open chart bounds.`,
+						),
+					);
+			}
 		}
-		group.push({ leaf, index });
-		byChartDomain.set(key, group);
-	});
+	}
 	return issues;
 }

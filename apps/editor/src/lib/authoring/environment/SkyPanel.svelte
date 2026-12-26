@@ -14,6 +14,7 @@
 	import { WORLD_ENVIRONMENT_CHOICES, WORLD_ENVIRONMENT_PRESENTATIONS } from '$lib/render/world-environment';
 	import { atmosphereValidityLabel } from '$lib/render/atmosphere';
 	import {
+		DEFAULT_SKY_SITE,
 		attachGeographicPresentation,
 		cachedGeographicOpticalProduct,
 		onGeographicProductInstalled,
@@ -79,7 +80,7 @@
 			Math.max(SCENE_GEOGRAPHIC_UTC_MIN, Math.floor(Date.now() / 1000)),
 		);
 		void look.setGeographic({
-			site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
+			site: { ...DEFAULT_SKY_SITE },
 			instant: { utcSeconds: now, offsetMinutes: 0 },
 		});
 	}

@@ -28,37 +28,44 @@ export type PointRays = {
 
 export function castPoint(
 	scene: OpticalScene,
-	set: PatchSet,
+	set: Pick<PatchSet, 'occurrences'>,
 	ds: DirectionSet,
 	rays: PointRays,
 	k: number,
 	work: CastWork,
 ) {
 	const d = ds.direction[rays.indices[k]!]!;
-	const hit = classify(set, castRay(scene, rays.origin, d, work));
+	// Display gather is RGB-exact (per-channel transmission scaling), so a
+	// chromatic chord stays valid here while scalar exchange declines it.
+	const hit = classify(set, castRay(scene, rays.origin, d, work), 'rgb');
 	countHit(work, hit.target);
+	if (hit.chromaticChordGated) work.chromaticChordGated = (work.chromaticChordGated ?? 0) + 1;
 	rays.target[k] = hit.target;
 	rays.distance[k] = hit.distance;
-	if (hit.target === ESCAPE && hit.transmission.some((t) => t !== 1))
-		rays.transmission.set(k, hit.transmission);
+	// Radiance scales a diffuse patch only for a straight chord (other opaque
+	// hits carry a dummy zero transmission that is not a weight), and an escape
+	// by its sky transmittance. A zero-scoring target (uncertain, occluded,
+	// G4-owned sky, buried, removed) never reads it, so storing those entries
+	// would retain millions of dead map records for window chords. Unchanged
+	// rays keep no entry (bit-identical glass-free display).
+	const scales = (hit.target >= 0 && hit.chord) || hit.target === ESCAPE;
+	if (scales && hit.transmission.some((t) => t !== 1)) rays.transmission.set(k, hit.transmission);
 	else rays.transmission.delete(k);
 }
 
 /**
- * Remap retained targets into `set`; recast records whose target patch was rebuilt or
- * whose segment meets a changed box.
+ * Remap retained targets into `set`, and tell which records have to be cast again: those whose
+ * target patch was rebuilt or whose segment meets a changed box. Their place in `rays` is its own.
  */
-export function refresh(
-	scene: OpticalScene,
+export function staleRays(
 	previous: PatchSet,
 	set: PatchSet,
 	reused: ReadonlySet<string>,
 	boxes: readonly Box[],
 	ds: DirectionSet,
 	rays: PointRays,
-	work: CastWork,
-) {
-	let recast = 0;
+): number[] {
+	const recast: number[] = [];
 	const d = new Float64Array(3);
 	const o = Float64Array.from(rays.origin);
 	// Copy-on-write: an unchanged point keeps sharing the previous epoch's arrays.
@@ -90,8 +97,7 @@ export function refresh(
 		}
 		if (stale) {
 			own();
-			castPoint(scene, set, ds, rays, k, work);
-			recast++;
+			recast.push(k);
 		}
 	}
 	return recast;

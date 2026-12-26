@@ -139,6 +139,9 @@ export function cloneRow(row: RayRow): RayRow {
 		origin: row.origin.slice(),
 		direction: row.direction.slice(),
 		transmission: row.transmission.slice(),
+		chord: row.chord.slice(),
+		chordSpectral: row.chordSpectral.slice(),
+		spectralChord: row.spectralChord.slice(),
 		weight: row.weight.slice(),
 	};
 }
@@ -151,6 +154,8 @@ export function cloneShadow(row: ShadowRow): ShadowRow {
 		value: row.value.slice(),
 		rgb: row.rgb,
 		uncertain: row.uncertain.slice(),
+		...(row.g4Owned ? { g4Owned: row.g4Owned.slice() } : {}),
+		...(row.caster ? { caster: row.caster.slice() } : {}),
 	};
 }
 
@@ -203,16 +208,34 @@ export function retainRow(row: RayRow, write: boolean, target: Int32Array | null
 	return next;
 }
 
+/** Whether the box around all shadow rays of a row meets a changed one. Most rows end here. */
+function shadowsNear(row: ShadowRow, light: DiffuseLight, boxes: readonly Box[]): boolean {
+	if (!boxes.length) return false;
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (let k = 0; k < row.count; k++) {
+		if (Number.isNaN(row.start[k * 3]!)) continue;
+		for (let j = 0; j < 3; j++) {
+			const from = row.start[k * 3 + j]!;
+			const to = shadowEnd(row, light, k, j);
+			min[j] = Math.min(min[j]!, from, to);
+			max[j] = Math.max(max[j]!, from, to);
+		}
+	}
+	return boxes.some((box) => min.every((low, j) => low <= box.max[j]! && max[j]! >= box.min[j]!));
+}
+
 /** Shadow samples whose segment meets a changed box. */
 export function staleShadows(row: ShadowRow, light: DiffuseLight, boxes: readonly Box[]): number[] {
 	const stale: number[] = [];
 	const d = new Float64Array(3);
+	const near = shadowsNear(row, light, boxes);
 	for (let k = 0; k < row.count; k++) {
 		if (row.uncertain[k]) {
 			stale.push(k);
 			continue;
 		}
-		if (!boxes.length || Number.isNaN(row.start[k * 3]!)) continue;
+		if (!near || Number.isNaN(row.start[k * 3]!)) continue;
 		for (let j = 0; j < 3; j++) d[j] = shadowEnd(row, light, k, j) - row.start[k * 3 + j]!;
 		const length = Math.hypot(d[0]!, d[1]!, d[2]!);
 		if (!(length > 0)) continue;
@@ -229,9 +252,14 @@ export const rowBytes = (row: RayRow) =>
 	row.origin.byteLength +
 	row.direction.byteLength +
 	row.transmission.byteLength +
+	row.chord.byteLength +
+	row.chordSpectral.byteLength +
+	row.spectralChord.byteLength +
 	row.weight.byteLength;
 export const shadowBytes = (row: ShadowRow) =>
 	row.start.byteLength +
 	(row.end?.byteLength ?? 0) +
 	row.value.byteLength +
-	row.uncertain.byteLength;
+	row.uncertain.byteLength +
+	(row.g4Owned?.byteLength ?? 0) +
+	(row.caster?.reduce((n, tag) => n + 2 * tag.length + 2, 0) ?? 0);

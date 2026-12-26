@@ -13,8 +13,11 @@
  */
 import type { DiffuseCausticIdentity, DiffuseCausticRequest } from '../diffuse/engine-types';
 import type { PatchSet } from '../diffuse/exchange';
+import type { KeptOverlaps, Overlaps } from './kept-overlaps';
 import type { ReflectanceTable } from '../diffuse/types';
 import { compareCodeUnits, freezeContract } from './contract';
+import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
+import { createChartBoxIndex, type ChartBoxIndex } from './chart-box-index';
 import {
 	intersectPolygonsArea,
 	polygonArea,
@@ -23,10 +26,16 @@ import {
 	type Point2,
 	type Polygon2,
 } from './chart-geometry';
-import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
+import {
+	getRegisteredReceiverMeshSupport,
+	type ReceiverCell,
+	type ReceiverMesh,
+} from './receiver-coverage';
+import { restrictionOverlapSteps, type SupportPatchInput } from './receiver-support-forest';
 import {
 	type FootprintPiece,
 	integrateReconstructedRhsProducts,
+	integrateReconstructedRhsProductsCooperative,
 	type ReceiverFootprint,
 } from './receiver-integration';
 import { decodeReceiverPageBuffers } from './receiver-page-codec';
@@ -45,6 +54,14 @@ const AREA_ABS_TOL = 1e-9;
 
 function areaTolerance(area: number): number {
 	return Math.max(AREA_ABS_TOL, AREA_REL_TOL * Math.max(1, area));
+}
+
+/**
+ * Overlap below which a patch is only a neighbour of the cell. Clipping can leave cells smaller
+ * than the area tolerance itself, and those still belong to the patch that covers most of them.
+ */
+function bindingTolerance(coveredAreaM2: number): number {
+	return Math.min(areaTolerance(coveredAreaM2), coveredAreaM2 / 2);
 }
 
 export type CausticRhsCertifiedBounds = {
@@ -123,6 +140,14 @@ export type CausticRhsInput = {
 	readonly maxAreaUncertaintyM2?: number;
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 	readonly fieldKey?: string;
+	/**
+	 * WS8: spectral-first signed linear lanes. Enables signed channel values when
+	 * the field declares signed channels; nonnegative RGB and signed response
+	 * cells (narrowband RHS) remain fail-closed.
+	 */
+	readonly spectralFirst?: boolean;
+	/** What cells and patches shared the last time. */
+	readonly kept?: KeptOverlaps | undefined;
 };
 
 export type CausticPatchTargets = {
@@ -136,6 +161,8 @@ export type CausticPatchTargets = {
 			readonly area: number;
 		}
 	>;
+	/** Receivers under glass: they answer with their own material and feed no D1 patch. */
+	readonly underDielectric: readonly ProjectedPatch[];
 };
 
 export type CausticPatchTargetsFailure = {
@@ -255,6 +282,19 @@ function projectTriangle(
 	return ensureCcw(points);
 }
 
+function underDielectricPatches(bindings: readonly V1PatchChartBinding[]): ProjectedPatch[] {
+	return bindings
+		.filter((binding) => binding.underDielectric)
+		.map((binding) => {
+			const polygons: Polygon2[] = [];
+			for (let t = 0; t < Math.floor(binding.triangles.length / 9); t++) {
+				const polygon = projectTriangle(binding, binding.triangles, t);
+				if (polygon) polygons.push(polygon);
+			}
+			return { binding, polygons, area: binding.area };
+		});
+}
+
 /**
  * Bind every D1 patch to the matching V1 chart frame and build clipped
  * footprints in chart coordinates. Missing/duplicated/stale bindings fail.
@@ -302,11 +342,15 @@ export function buildCausticD1PatchTargets(input: {
 				reason: 'patch-binding-mismatch',
 				message: `D1 patch ${patch.key} ownership disagrees with its V1 chart binding.`,
 			};
-		if (Math.abs(patch.area - binding.area) > areaTolerance(Math.max(patch.area, binding.area)))
+		const bindingPhysicalArea = binding.area * binding.chartAreaScaleM2;
+		if (
+			Math.abs(patch.area - bindingPhysicalArea) >
+			areaTolerance(Math.max(patch.area, bindingPhysicalArea))
+		)
 			return {
 				ok: false,
 				reason: 'patch-area-mismatch',
-				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding area ${binding.area}.`,
+				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding physical area ${bindingPhysicalArea}.`,
 			};
 		const pieces: FootprintPiece[] = [];
 		const polygons: Polygon2[] = [];
@@ -347,7 +391,12 @@ export function buildCausticD1PatchTargets(input: {
 		footprints.push({ footprintId: patch.key, pieces });
 		projectedByPatchKey.set(patch.key, { binding, polygons, area });
 	}
-	return { ok: true, footprints, projectedByPatchKey };
+	return {
+		ok: true,
+		footprints,
+		projectedByPatchKey,
+		underDielectric: underDielectricPatches(input.bindings),
+	};
 }
 
 function bindingOverlap(
@@ -362,6 +411,314 @@ function bindingOverlap(
 		overlap += intersectPolygonsArea(polygon, cell.polygon);
 	}
 	return overlap * cell.chartAreaScaleM2;
+}
+
+type ProjectedPatch = {
+	readonly binding: V1PatchChartBinding;
+	readonly polygons: readonly Polygon2[];
+	readonly area: number;
+};
+
+/** Finds the patch that covers most of a cell, looking only at patches near it. */
+function bindingLocator(
+	targets: CausticPatchTargets,
+): (cell: ReceiverCell) => V1PatchChartBinding | null {
+	const charts = new Map<string, { patches: ProjectedPatch[]; index: ChartBoxIndex | null }>();
+	for (const projected of [...targets.projectedByPatchKey.values(), ...targets.underDielectric]) {
+		const chart = charts.get(projected.binding.chartKey);
+		if (chart) chart.patches.push(projected);
+		else charts.set(projected.binding.chartKey, { patches: [projected], index: null });
+	}
+	return (cell) => {
+		const chart = charts.get(cell.chartKey);
+		if (!chart) return null;
+		chart.index ??= createChartBoxIndex(
+			chart.patches.map((patch) => polygonBox(patch.polygons.flat())),
+		);
+		const side = cell.side === 'front' ? 0 : 1;
+		const tolerance = bindingTolerance(cell.coveredAreaM2);
+		let best: V1PatchChartBinding | null = null;
+		let most = tolerance;
+		for (const at of chart.index.query(polygonBox(cell.polygon))) {
+			const patch = chart.patches[at]!;
+			const binding = patch.binding;
+			if (
+				binding.path !== cell.occurrencePath ||
+				binding.side !== side ||
+				binding.component !== cell.component ||
+				binding.barrierGroup !== cell.barrierGroup
+			)
+				continue;
+			const overlap = bindingOverlap(patch, cell);
+			if (overlap <= most) continue;
+			best = binding;
+			most = overlap;
+		}
+		return best;
+	};
+}
+
+type CsrRhsIntegrationResult =
+	| {
+			readonly kind: 'ok';
+			readonly rhs: Float64Array;
+			readonly incident: Float64Array;
+			readonly naiveProduct: Float64Array;
+			readonly restrictionDifference: Float64Array;
+			readonly areaUncertaintyM2: number;
+			readonly totalFluxRelativeError: readonly number[];
+			readonly productFluxRelativeError: readonly number[];
+			readonly maxRowAreaMarginErrorM2: number;
+			readonly maxColumnOverflowM2: number;
+			readonly maxColumnUndercoverageM2: number;
+			readonly provenance: {
+				readonly entries: number;
+				readonly patches: number;
+				readonly fragments: number;
+			};
+	  }
+	| { readonly kind: 'unavailable' }
+	| { readonly kind: 'failure'; readonly reason: string; readonly message: string };
+
+/**
+ * Product-integrate the Q-only RHS over the WS6 support forest using the sparse
+ * CSR restriction overlaps. Both area margins are checked before any RHS is
+ * formed; when registered support is unavailable the legacy uniform integration
+ * path remains in use (no adaptive label is emitted).
+ */
+function integrateViaRestrictionCsr(input: RestrictionCsrInput): CsrRhsIntegrationResult {
+	return drainSteps(restrictionCsrSteps(input));
+}
+
+type RestrictionCsrInput = {
+	readonly mesh: ReceiverMesh;
+	readonly field: ReconstructedReceiverField;
+	readonly set: PatchSet;
+	readonly targets: CausticPatchTargets;
+	readonly responseByCell: Readonly<Record<string, readonly number[]>>;
+	readonly allowUncoveredPatches: boolean;
+	readonly overlaps?: Overlaps | undefined;
+};
+
+function* restrictionCsrSteps(
+	input: RestrictionCsrInput,
+): Generator<void, CsrRhsIntegrationResult, void> {
+	const support = getRegisteredReceiverMeshSupport(input.mesh);
+	if (!support || support.entries.length === 0 || support.diagnostics.length > 0)
+		return { kind: 'unavailable' };
+	const meshLeaves = input.mesh.cells.filter((cell) => cell.isLeaf);
+	const responseCells = new Set<string>();
+	for (const cell of meshLeaves) {
+		if (!input.responseByCell[cell.cellId]) return { kind: 'unavailable' };
+		responseCells.add(cell.cellId);
+	}
+	yield;
+	const n = input.set.patches.length;
+	const patchIndexByKey = new Map(input.set.patches.map((patch, index) => [patch.key, index]));
+	const accumulators = new Map<
+		string,
+		{
+			areaM2: number;
+			incidentM2: [number, number, number];
+			exitanceM2: [number, number, number];
+			responseWeighted: [number, number, number];
+		}
+	>();
+	let maxRowAreaMarginErrorM2 = 0;
+	let maxColumnError = 0;
+	let totalFragments = 0;
+	let coveredCellPieces = new Set<string>();
+	for (const entry of support.entries) {
+		const ctx = entry.context;
+		const frameJac = ctx.frame.worldAreaJacobian;
+		const { fragments, cellIdOf: fragmentCell } = entry.restriction();
+		for (const cellId of fragmentCell.values()) {
+			if (!responseCells.has(cellId)) return { kind: 'unavailable' };
+			coveredCellPieces.add(cellId);
+		}
+		totalFragments += fragmentCell.size;
+		yield;
+		const supportPatches: SupportPatchInput[] = [];
+		const parentBySubpatch = new Map<string, string>();
+		for (const [patchKey, projected] of input.targets.projectedByPatchKey) {
+			const binding = projected.binding;
+			if (
+				binding.chartId !== ctx.chartId ||
+				binding.path !== ctx.occurrencePath ||
+				binding.component !== ctx.component ||
+				binding.barrierGroup !== ctx.barrierGroup ||
+				(binding.side === 0 ? 'front' : 'back') !== ctx.side
+			)
+				continue;
+			for (let pieceIndex = 0; pieceIndex < projected.polygons.length; pieceIndex++) {
+				const polygon = projected.polygons[pieceIndex]!;
+				const areaChart = polygonArea(polygon);
+				if (!(areaChart > 0)) continue;
+				const subpatchId = `${patchKey}#csr-piece-${pieceIndex}:${ctx.chartId}`;
+				supportPatches.push({
+					patchId: subpatchId,
+					polygon,
+					coveredAreaM2: areaChart * frameJac,
+				});
+				parentBySubpatch.set(subpatchId, patchKey);
+			}
+		}
+		if (supportPatches.length === 0) continue;
+		let overlap = input.overlaps?.entries.get(entry);
+		if (!overlap) {
+			const found = yield* restrictionOverlapSteps({
+				forest: { context: ctx, fragments },
+				patches: supportPatches,
+				areasOnly: true,
+				...(input.allowUncoveredPatches ? { allowUncoveredPatches: true } : {}),
+			});
+			if (!found.ok)
+				return {
+					kind: 'failure',
+					reason: `rhs-integration-restriction-${found.reason}`,
+					message: `${found.message} ${found.issues[0]?.message ?? ''}`.trim(),
+				};
+			yield;
+			const most = (errors: Readonly<Record<string, number>>) =>
+				Object.values(errors).reduce((max, error) => Math.max(max, error), 0);
+			overlap = {
+				...found.csr,
+				rowError: most(found.margins.patchErrors),
+				columnError: most(found.margins.fragmentErrors),
+			};
+			input.overlaps?.entries.set(entry, overlap);
+		}
+		maxRowAreaMarginErrorM2 = Math.max(maxRowAreaMarginErrorM2, overlap.rowError);
+		maxColumnError = Math.max(maxColumnError, overlap.columnError);
+		// The response is constant over a cell, so each product integral is an overlap-area sum.
+		const cellCount = overlap.fragmentIds.length;
+		const incidentOf = new Float64Array(3 * cellCount);
+		const responseOf = new Float64Array(3 * cellCount);
+		for (let f = 0; f < cellCount; f++) {
+			if (f % 256 === 255) yield;
+			const cellId = fragmentCell.get(overlap.fragmentIds[f]!);
+			const values = cellId === undefined ? undefined : input.field.cells[cellId]?.combinedValues;
+			if (cellId === undefined || !values) return { kind: 'unavailable' };
+			for (let channel = 0; channel < 3; channel++) {
+				incidentOf[3 * f + channel] = values[channel] ?? 0;
+				responseOf[3 * f + channel] = input.responseByCell[cellId]?.[channel] ?? 0;
+			}
+		}
+		yield;
+		const coveredAreaBySubpatch = new Map(
+			supportPatches.map((patch) => [patch.patchId, patch.coveredAreaM2!]),
+		);
+		const { patchIds, rowOffsets, columnIndices, areasM2 } = overlap;
+		for (let row = 0; row < patchIds.length; row++) {
+			const parent = parentBySubpatch.get(patchIds[row]!);
+			if (!parent) return { kind: 'unavailable' };
+			let acc = accumulators.get(parent);
+			if (!acc) {
+				acc = {
+					areaM2: 0,
+					incidentM2: [0, 0, 0],
+					exitanceM2: [0, 0, 0],
+					responseWeighted: [0, 0, 0],
+				};
+				accumulators.set(parent, acc);
+			}
+			acc.areaM2 += coveredAreaBySubpatch.get(patchIds[row]!)!;
+			for (let channel = 0; channel < 3; channel++) {
+				let incident = 0;
+				let exitance = 0;
+				let response = 0;
+				for (let k = rowOffsets[row]!; k < rowOffsets[row + 1]!; k++) {
+					const at = 3 * columnIndices[k]! + channel;
+					const lit = areasM2[k]! * incidentOf[at]!;
+					incident += lit;
+					exitance += lit * responseOf[at]!;
+					response += areasM2[k]! * responseOf[at]!;
+				}
+				if (
+					!Number.isFinite(incident) ||
+					!Number.isFinite(exitance) ||
+					(!input.field.channelSignedness[channel] && exitance < 0)
+				)
+					return {
+						kind: 'failure',
+						reason: 'rhs-integration-restriction-invalid-rhs-result',
+						message: `RHS channel for patch ${patchIds[row]!} is nonfinite or unphysically negative.`,
+					};
+				acc.incidentM2[channel]! += incident;
+				acc.exitanceM2[channel]! += exitance;
+				acc.responseWeighted[channel]! += response;
+			}
+			if (row % 256 === 255) yield;
+		}
+	}
+	yield;
+	for (const cellId of responseCells)
+		if (!coveredCellPieces.has(cellId)) return { kind: 'unavailable' };
+	for (const patch of input.set.patches)
+		if (!accumulators.has(patch.key)) return { kind: 'unavailable' };
+	const rhs = new Float64Array(3 * n);
+	const incident = new Float64Array(3 * n);
+	const naiveProduct = new Float64Array(3 * n);
+	const restrictionDifference = new Float64Array(3 * n);
+	const csrTotals = [0, 0, 0];
+	for (const patch of input.set.patches) {
+		const index = patchIndexByKey.get(patch.key)!;
+		const acc = accumulators.get(patch.key)!;
+		if (!(acc.areaM2 > 0))
+			return {
+				kind: 'failure',
+				reason: 'rhs-integration-empty-patch',
+				message: `Restriction CSR patch ${patch.key} has zero covered area.`,
+			};
+		for (let channel = 0; channel < 3; channel++) {
+			const exitance = acc.exitanceM2[channel] / acc.areaM2;
+			const meanIncident = acc.incidentM2[channel] / acc.areaM2;
+			const meanResponse = acc.responseWeighted[channel] / acc.areaM2;
+			const naive = meanIncident * meanResponse;
+			const offset = index * 3 + channel;
+			rhs[offset] = exitance;
+			incident[offset] = meanIncident;
+			naiveProduct[offset] = naive;
+			restrictionDifference[offset] = exitance - naive;
+			csrTotals[channel]! += patch.area * exitance;
+		}
+	}
+	yield;
+	const directTotals = [0, 0, 0];
+	let areaUncertaintyM2 = 0;
+	let summed = 0;
+	for (const cell of meshLeaves) {
+		if (++summed % 256 === 0) yield;
+		areaUncertaintyM2 += cell.coverageErrorM2 + cell.supportErrorM2;
+		const values = input.field.cells[cell.cellId]!.combinedValues;
+		const response = input.responseByCell[cell.cellId]!;
+		for (let channel = 0; channel < 3; channel++)
+			directTotals[channel]! +=
+				cell.coveredAreaM2 * (values[channel] ?? 0) * (response[channel] ?? 0);
+	}
+	const relative = [0, 0, 0];
+	for (let channel = 0; channel < 3; channel++) {
+		const scale = Math.max(1, Math.abs(directTotals[channel]!));
+		relative[channel] = Math.abs(csrTotals[channel]! - directTotals[channel]!) / scale;
+	}
+	return {
+		kind: 'ok',
+		rhs,
+		incident,
+		naiveProduct,
+		restrictionDifference,
+		areaUncertaintyM2,
+		totalFluxRelativeError: Object.freeze(relative),
+		productFluxRelativeError: Object.freeze(relative),
+		maxRowAreaMarginErrorM2,
+		maxColumnOverflowM2: maxColumnError,
+		maxColumnUndercoverageM2: maxColumnError,
+		provenance: {
+			entries: support.entries.length,
+			patches: n,
+			fragments: totalFragments,
+		},
+	};
 }
 
 function resolveCellResponse(input: {
@@ -380,6 +737,7 @@ function resolveCellResponse(input: {
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
 	const responseByCell: Record<string, readonly number[]> = {};
+	const locate = bindingLocator(input.targets);
 	for (const cell of leaves) {
 		if (input.responseByCell) {
 			const direct = input.responseByCell[cell.cellId];
@@ -396,30 +754,19 @@ function resolveCellResponse(input: {
 			responseByCell[cell.cellId] = [direct[0]!, direct[1]!, direct[2]!];
 			continue;
 		}
-		let best: { binding: V1PatchChartBinding; overlap: number } | null = null;
-		for (const projected of input.targets.projectedByPatchKey.values()) {
-			const binding = projected.binding;
-			if (binding.chartKey !== cell.chartKey) continue;
-			if (binding.path !== cell.occurrencePath) continue;
-			if (binding.side !== (cell.side === 'front' ? 0 : 1)) continue;
-			if (binding.component !== cell.component) continue;
-			if (binding.barrierGroup !== cell.barrierGroup) continue;
-			const overlap = bindingOverlap(projected, cell);
-			if (overlap <= areaTolerance(cell.coveredAreaM2)) continue;
-			if (!best || overlap > best.overlap) best = { binding, overlap };
-		}
+		const best = locate(cell);
 		if (!best)
 			return {
 				ok: false,
 				reason: 'cell-patch-binding-missing',
 				message: `Receiver cell ${cell.cellId} has no matching D1 patch footprint.`,
 			};
-		const entry = input.reflectance.get(best.binding.material);
+		const entry = input.reflectance.get(best.material);
 		if (!entry)
 			return {
 				ok: false,
 				reason: 'missing-cell-reflectance',
-				message: `Receiver cell ${cell.cellId} material ${best.binding.material} has no diffuse reflectance.`,
+				message: `Receiver cell ${cell.cellId} material ${best.material} has no diffuse reflectance.`,
 			};
 		const rho = entry.rho;
 		if (
@@ -547,14 +894,17 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 				'unsupported-field-dimension',
 				`Caustic cell ${cellId} does not have 3 channels.`,
 			);
-		for (const value of cell.combinedValues) {
+		for (let channel = 0; channel < cell.combinedValues.length; channel++) {
+			const value = cell.combinedValues[channel]!;
 			if (!Number.isFinite(value))
 				return failure(
 					input,
 					'non-finite-caustic-field',
 					`Caustic cell ${cellId} contains a non-finite value.`,
 				);
-			if (value < 0)
+			const signedLane =
+				input.spectralFirst === true && input.field.channelSignedness[channel] === true;
+			if (value < 0 && !signedLane)
 				return failure(
 					input,
 					'negative-caustic-irradiance',
@@ -586,43 +936,80 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 	const hasBoundedQuadrature = response.leaves.some(
 		(cell) => cell.coverageMethod === 'bounded-quadrature',
 	);
-	const integrated = integrateReconstructedRhsProducts({
+	const csr = integrateViaRestrictionCsr({
 		mesh: input.mesh,
 		field: input.field,
-		footprints: targets.footprints,
+		set: input.set,
+		targets,
 		responseByCell: response.responseByCell,
-		options: {
-			requireFullCellCoverage: true,
-			allowUncoveredArea: hasBoundedQuadrature,
-			allowProvisional: permitProvisional,
-			...(input.maxAreaUncertaintyM2 !== undefined
-				? { maxAreaUncertaintyM2: input.maxAreaUncertaintyM2 }
-				: {}),
-		},
+		allowUncoveredPatches: hasBoundedQuadrature,
 	});
-	if (!integrated.ok)
-		return failure(input, `rhs-integration-${integrated.reason}`, integrated.message);
+	if (csr.kind === 'failure') return failure(input, csr.reason, csr.message);
 	const n = input.set.patches.length;
-	const patchIndex = new Map(input.set.patches.map((patch, index) => [patch.key, index]));
 	const rhs = new Float64Array(3 * n);
 	const incident = new Float64Array(3 * n);
 	const naiveProduct = new Float64Array(3 * n);
 	const restrictionDifference = new Float64Array(3 * n);
-	for (const footprint of integrated.result.footprints) {
-		const index = patchIndex.get(footprint.footprintId);
-		if (index === undefined)
-			return failure(
-				input,
-				'unknown-footprint',
-				`Integrated footprint ${footprint.footprintId} does not name a D1 patch.`,
-			);
-		for (let channel = 0; channel < 3; channel++) {
-			const offset = index * 3 + channel;
-			rhs[offset] = footprint.meanProduct[channel]!;
-			incident[offset] = footprint.fieldMean[channel]!;
-			naiveProduct[offset] = footprint.productOfAverages[channel]!;
-			restrictionDifference[offset] = footprint.restrictionDifference[channel]!;
+	let areaUncertaintyM2: number;
+	let maxRowAreaMarginErrorM2: number;
+	let maxColumnOverflowM2: number;
+	let maxColumnUndercoverageM2: number;
+	let productFluxRelativeError: readonly number[] | null;
+	let totalFluxRelativeError: readonly number[] | null;
+	const labels: string[] = [];
+	if (csr.kind === 'ok') {
+		rhs.set(csr.rhs);
+		incident.set(csr.incident);
+		naiveProduct.set(csr.naiveProduct);
+		restrictionDifference.set(csr.restrictionDifference);
+		areaUncertaintyM2 = csr.areaUncertaintyM2;
+		maxRowAreaMarginErrorM2 = csr.maxRowAreaMarginErrorM2;
+		maxColumnOverflowM2 = csr.maxColumnOverflowM2;
+		maxColumnUndercoverageM2 = csr.maxColumnUndercoverageM2;
+		productFluxRelativeError = csr.productFluxRelativeError;
+		totalFluxRelativeError = csr.totalFluxRelativeError;
+		labels.push('d1-restriction-csr');
+	} else {
+		const integrated = integrateReconstructedRhsProducts({
+			mesh: input.mesh,
+			field: input.field,
+			footprints: targets.footprints,
+			responseByCell: response.responseByCell,
+			options: {
+				requireFullCellCoverage: true,
+				allowUncoveredArea: hasBoundedQuadrature,
+				allowProvisional: permitProvisional,
+				...(input.maxAreaUncertaintyM2 !== undefined
+					? { maxAreaUncertaintyM2: input.maxAreaUncertaintyM2 }
+					: {}),
+			},
+		});
+		if (!integrated.ok)
+			return failure(input, `rhs-integration-${integrated.reason}`, integrated.message);
+		const patchIndex = new Map(input.set.patches.map((patch, index) => [patch.key, index]));
+		for (const footprint of integrated.result.footprints) {
+			const index = patchIndex.get(footprint.footprintId);
+			if (index === undefined)
+				return failure(
+					input,
+					'unknown-footprint',
+					`Integrated footprint ${footprint.footprintId} does not name a D1 patch.`,
+				);
+			for (let channel = 0; channel < 3; channel++) {
+				const offset = index * 3 + channel;
+				rhs[offset] = footprint.meanProduct[channel]!;
+				incident[offset] = footprint.fieldMean[channel]!;
+				naiveProduct[offset] = footprint.productOfAverages[channel]!;
+				restrictionDifference[offset] = footprint.restrictionDifference[channel]!;
+			}
 		}
+		const diagnostics = integrated.result.diagnostics;
+		areaUncertaintyM2 = diagnostics.totalAreaUncertaintyM2;
+		maxRowAreaMarginErrorM2 = diagnostics.maxRowAreaMarginErrorM2;
+		maxColumnOverflowM2 = diagnostics.maxColumnOverflowM2;
+		maxColumnUndercoverageM2 = diagnostics.maxColumnUndercoverageM2;
+		productFluxRelativeError = diagnostics.productFluxRelativeError;
+		totalFluxRelativeError = diagnostics.totalFluxRelativeError;
 	}
 	for (let i = 0; i < rhs.length; i++) {
 		if (
@@ -636,31 +1023,36 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 				'non-finite-caustic-rhs',
 				'Integrated caustic RHS contains a non-finite value.',
 			);
-		if (rhs[i]! < 0 || incident[i]! < 0)
+		const signedLane =
+			input.spectralFirst === true && input.field.channelSignedness[i % 3] === true;
+		if ((rhs[i]! < 0 || incident[i]! < 0) && !signedLane)
 			return failure(
 				input,
 				'negative-caustic-rhs',
 				'Integrated caustic RHS contains negative irradiance.',
 			);
 	}
-	const labels: string[] = [];
 	if (hasBoundedQuadrature) labels.push('bounded-quadrature-area-uncertainty');
 	if (input.field.collapsedHistoryFraction > 0) labels.push('collapsed-history-bounded');
 	if (input.field.diagnostics.maxInheritedCountFraction > 0)
 		labels.push('inherited-history-bounded');
+	if (input.spectralFirst === true) {
+		labels.push('spectral-first-rhs');
+		if (input.field.channelSignedness.some(Boolean)) labels.push('signed-spectral-lanes-preserved');
+	}
 	const status: 'qualified' | 'provisional' =
 		input.field.status === 'provisional' ? 'provisional' : 'qualified';
 	if (status === 'provisional') labels.push('provisional-diagnostic');
-	const diagnostics = integrated.result.diagnostics;
 	const provenance = freezeContract<CausticRhsProvenance>({
 		...baseProvenance(input, null),
-		areaUncertaintyM2: diagnostics.totalAreaUncertaintyM2,
-		maxRowAreaMarginErrorM2: diagnostics.maxRowAreaMarginErrorM2,
-		maxColumnOverflowM2: diagnostics.maxColumnOverflowM2,
-		maxColumnUndercoverageM2: diagnostics.maxColumnUndercoverageM2,
-		productFluxRelativeError: diagnostics.productFluxRelativeError,
-		totalFluxRelativeError: diagnostics.totalFluxRelativeError,
+		areaUncertaintyM2,
+		maxRowAreaMarginErrorM2,
+		maxColumnOverflowM2,
+		maxColumnUndercoverageM2,
+		productFluxRelativeError,
+		totalFluxRelativeError,
 		labels: Object.freeze(labels),
+		...(csr.kind === 'ok' ? { restrictionCsr: Object.freeze(csr.provenance) } : {}),
 		...(input.fieldKey !== undefined ? { fieldKey: input.fieldKey } : {}),
 	});
 	return {
@@ -673,7 +1065,7 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 		incident,
 		naiveProduct,
 		restrictionDifference,
-		areaUncertaintyM2: diagnostics.totalAreaUncertaintyM2,
+		areaUncertaintyM2,
 		provenance,
 	};
 }
@@ -707,6 +1099,7 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 	readonly method?: ReconstructionMethod;
 	readonly basisKey?: string;
 	readonly channelUnits?: readonly string[];
+	readonly spectralFirst?: boolean;
 }): CausticQOnlyRhsResult {
 	const decoded = decodeReceiverPageBuffers(input.pages);
 	const fallbackField: ReconstructedReceiverField = {
@@ -811,7 +1204,9 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 					'non-finite-caustic-field',
 					`Decoded cell ${cellId} contains a non-finite value.`,
 				);
-			if (value < 0)
+			const signedLane =
+				input.spectralFirst === true && decoded.channelSignedness[channel] === true;
+			if (value < 0 && !signedLane)
 				return failure(
 					failureInput,
 					'negative-caustic-irradiance',
@@ -874,6 +1269,7 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 		...(input.allowProvisional !== undefined ? { allowProvisional: input.allowProvisional } : {}),
 		...(input.diagnosticOptIn !== undefined ? { diagnosticOptIn: input.diagnosticOptIn } : {}),
 		...(input.certifiedBounds ? { certifiedBounds: input.certifiedBounds } : {}),
+		...(input.spectralFirst !== undefined ? { spectralFirst: input.spectralFirst } : {}),
 		...(input.maxAreaUncertaintyM2 !== undefined
 			? { maxAreaUncertaintyM2: input.maxAreaUncertaintyM2 }
 			: {}),
@@ -1006,6 +1402,8 @@ export function causticRhsToDiffuseRequest(
 	options: {
 		readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 		readonly bytes?: number;
+		/** WS8: signed linear spectral lanes; lets signed RHS/incident reach D1. */
+		readonly signedSpectral?: boolean;
 	} = {},
 ): DiffuseCausticRequest {
 	if (!result.ok)
@@ -1032,5 +1430,514 @@ export function causticRhsToDiffuseRequest(
 		allowProvisional: result.status === 'provisional',
 		...(options.isLive ? { isLive: options.isLive } : {}),
 		...(options.bytes !== undefined ? { bytes: options.bytes } : {}),
+		...(options.signedSpectral === true ? { signedSpectral: true } : {}),
+	};
+}
+
+async function buildCausticD1PatchTargetsCooperative(
+	input: {
+		readonly set: PatchSet;
+		readonly bindings: readonly V1PatchChartBinding[];
+	},
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<CausticPatchTargets | CausticPatchTargetsFailure> {
+	const bindingByKey = new Map<string, V1PatchChartBinding>();
+	for (let i = 0; i < input.bindings.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop)))
+			return { ok: false, reason: 'cancelled', message: 'Cooperative RHS build cancelled.' };
+		const binding = input.bindings[i]!;
+		if (bindingByKey.has(binding.patchKey))
+			return {
+				ok: false,
+				reason: 'duplicate-patch-binding',
+				message: `Duplicate V1 chart binding for patch ${binding.patchKey}.`,
+			};
+		bindingByKey.set(binding.patchKey, binding);
+	}
+	const footprints: ReceiverFootprint[] = [];
+	const projectedByPatchKey = new Map<
+		string,
+		{
+			readonly binding: V1PatchChartBinding;
+			readonly polygons: readonly Polygon2[];
+			readonly area: number;
+		}
+	>();
+	for (let pi = 0; pi < input.set.patches.length; pi++) {
+		if (pi > 0 && (pi % 32 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
+			return { ok: false, reason: 'cancelled', message: 'Cooperative RHS build cancelled.' };
+		const patch = input.set.patches[pi]!;
+		const binding = bindingByKey.get(patch.key);
+		if (!binding)
+			return {
+				ok: false,
+				reason: 'patch-binding-missing',
+				message: `D1 patch ${patch.key} has no V1 chart binding.`,
+			};
+		if (patch.samplingKey !== undefined)
+			return {
+				ok: false,
+				reason: 'local-frame-patch-unsupported',
+				message: `D1 patch ${patch.key} is in a D4 local frame; Stage 3a requires world patches.`,
+			};
+		if (patch.path !== binding.path || patch.range !== binding.range || patch.side !== binding.side)
+			return {
+				ok: false,
+				reason: 'patch-binding-mismatch',
+				message: `D1 patch ${patch.key} ownership disagrees with its V1 chart binding.`,
+			};
+		const bindingPhysicalArea = binding.area * binding.chartAreaScaleM2;
+		if (
+			Math.abs(patch.area - bindingPhysicalArea) >
+			areaTolerance(Math.max(patch.area, bindingPhysicalArea))
+		)
+			return {
+				ok: false,
+				reason: 'patch-area-mismatch',
+				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding physical area ${bindingPhysicalArea}.`,
+			};
+		const pieces: FootprintPiece[] = [];
+		const polygons: Polygon2[] = [];
+		let area = 0;
+		const triangleCount = Math.floor(binding.triangles.length / 9);
+		for (let t = 0; t < triangleCount; t++) {
+			const polygon = projectTriangle(binding, binding.triangles, t);
+			if (!polygon) continue;
+			const pieceArea = polygonArea(polygon);
+			if (!(pieceArea > 0)) continue;
+			polygons.push(polygon);
+			area += pieceArea;
+			pieces.push({
+				chartKey: binding.chartKey,
+				chartAreaScaleM2: binding.chartAreaScaleM2,
+				polygon,
+				ownership: {
+					domainKey: `v1-domain:${binding.path}`,
+					occurrencePath: binding.path,
+					side: binding.side === 0 ? 'front' : 'back',
+					component: binding.component,
+					barrierGroup: binding.barrierGroup,
+				},
+			});
+		}
+		if (pieces.length === 0 || !(area > 0))
+			return {
+				ok: false,
+				reason: 'empty-patch-footprint',
+				message: `D1 patch ${patch.key} projects to an empty V1 chart footprint.`,
+			};
+		if (Math.abs(area - binding.area) > areaTolerance(Math.max(area, binding.area)))
+			return {
+				ok: false,
+				reason: 'projected-area-mismatch',
+				message: `D1 patch ${patch.key} projected area ${area} disagrees with binding area ${binding.area}.`,
+			};
+		footprints.push({ footprintId: patch.key, pieces });
+		projectedByPatchKey.set(patch.key, { binding, polygons, area });
+	}
+	return {
+		ok: true,
+		footprints,
+		projectedByPatchKey,
+		underDielectric: underDielectricPatches(input.bindings),
+	};
+}
+
+async function resolveCellResponseCooperative(
+	input: {
+		readonly mesh: ReceiverMesh;
+		readonly reflectance: ReflectanceTable;
+		readonly targets: CausticPatchTargets;
+		readonly responseByCell?: Readonly<Record<string, readonly number[]>>;
+		readonly overlaps?: Overlaps | undefined;
+	},
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<
+	| {
+			readonly ok: true;
+			readonly leaves: readonly ReceiverCell[];
+			readonly responseByCell: Readonly<Record<string, readonly number[]>>;
+	  }
+	| { readonly ok: false; readonly reason: string; readonly message: string }
+> {
+	const leaves = input.mesh.cells
+		.filter((cell) => cell.isLeaf)
+		.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	const responseByCell: Record<string, readonly number[]> = {};
+	const locate = bindingLocator(input.targets);
+	const known = input.overlaps?.materials;
+	const materials: string[] = [];
+	for (let li = 0; li < leaves.length; li++) {
+		if (li > 0 && (li % 128 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
+			return { ok: false, reason: 'cancelled', message: 'Cooperative RHS build cancelled.' };
+		const cell = leaves[li]!;
+		if (input.responseByCell) {
+			const direct = input.responseByCell[cell.cellId];
+			if (
+				!direct ||
+				direct.length !== 3 ||
+				!direct.every((value) => Number.isFinite(value) && value >= 0)
+			)
+				return {
+					ok: false,
+					reason: 'invalid-cell-response',
+					message: `Receiver cell ${cell.cellId} response must be a finite nonnegative RGB vector.`,
+				};
+			responseByCell[cell.cellId] = [direct[0]!, direct[1]!, direct[2]!];
+			continue;
+		}
+		const material = known ? known[li] : locate(cell)?.material;
+		if (material === undefined)
+			return {
+				ok: false,
+				reason: 'cell-patch-binding-missing',
+				message: `Receiver cell ${cell.cellId} has no matching D1 patch footprint.`,
+			};
+		materials.push(material);
+		const entry = input.reflectance.get(material);
+		if (!entry)
+			return {
+				ok: false,
+				reason: 'missing-cell-reflectance',
+				message: `Receiver cell ${cell.cellId} material ${material} has no diffuse reflectance.`,
+			};
+		const rho = entry.rho;
+		if (
+			!Array.isArray(rho) ||
+			rho.length !== 3 ||
+			!rho.every((value) => Number.isFinite(value) && value >= 0)
+		)
+			return {
+				ok: false,
+				reason: 'invalid-cell-reflectance',
+				message: `Receiver cell ${cell.cellId} diffuse reflectance must be a finite nonnegative RGB vector.`,
+			};
+		responseByCell[cell.cellId] = [rho[0], rho[1], rho[2]];
+	}
+	if (input.overlaps && !input.responseByCell) input.overlaps.materials = materials;
+	return { ok: true, leaves, responseByCell };
+}
+
+/**
+ * WS5/C20 cooperative Q-only caustic RHS builder. Cursor-slices field checks,
+ * patch target projection, per-cell response resolution, and footprint product
+ * integration while preserving identical math and fail-closed guards.
+ */
+export async function buildCausticQOnlyRhsCooperative(
+	input: CausticRhsInput,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<CausticQOnlyRhsResult> {
+	if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) {
+		return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
+	}
+	if (input.isLive) {
+		const live = input.isLive();
+		if (!live.live)
+			return failure(input, live.reason ?? 'store-released', 'Caustic RHS handle is not live.');
+	}
+	const mismatch = identityMismatch(input.identity, input.expected);
+	if (mismatch)
+		return failure(
+			input,
+			mismatch,
+			'Caustic RHS identity does not match the current accepted snapshot/partition.',
+		);
+	if (
+		input.expectedChannelUnits &&
+		(input.field.channelUnits.length !== input.expectedChannelUnits.length ||
+			input.field.channelUnits.some((unit, index) => unit !== input.expectedChannelUnits![index]))
+	)
+		return failure(
+			input,
+			'unit-mismatch',
+			'Caustic field channel units disagree with the expected D1 field units.',
+		);
+	if (
+		input.sourceUnits &&
+		input.expectedSourceUnits &&
+		!samePowerBasis(input.sourceUnits, input.expectedSourceUnits)
+	)
+		return failure(
+			input,
+			'unit-mismatch',
+			'Caustic source units are incompatible with the expected D1 source units.',
+		);
+	if (input.field.basisKey !== input.expected.basisKey)
+		return failure(
+			input,
+			'basis-key-mismatch',
+			'Caustic field basis key disagrees with the expected D1 basis.',
+		);
+	if (input.field.status !== 'measured' && input.field.status !== 'provisional')
+		return failure(
+			input,
+			'invalid-field-status',
+			'Caustic field status must be explicit measured or provisional provenance.',
+		);
+	if (
+		!Number.isFinite(input.field.collapsedHistoryFraction) ||
+		input.field.collapsedHistoryFraction < 0 ||
+		!Number.isFinite(input.field.diagnostics.maxInheritedCountFraction) ||
+		input.field.diagnostics.maxInheritedCountFraction < 0
+	)
+		return failure(
+			input,
+			'invalid-history-provenance',
+			'Caustic field collapsed/inherited history fractions must be finite and nonnegative.',
+		);
+	const permitProvisional = input.allowProvisional === true || input.diagnosticOptIn === true;
+	if (input.field.status === 'provisional' && !permitProvisional)
+		return failure(
+			input,
+			'provisional-field-not-permitted',
+			'Provisional caustic fields require explicit diagnostic opt-in.',
+		);
+	const certified = input.certifiedBounds ?? null;
+	if (
+		input.field.collapsedHistoryFraction > 0 &&
+		(certified?.maxCollapsedFraction === undefined ||
+			input.field.collapsedHistoryFraction > certified.maxCollapsedFraction)
+	)
+		return failure(
+			input,
+			'replay-required',
+			'Collapsed/inherited caustic history has no certified bound; replay is required.',
+		);
+	if (
+		input.field.diagnostics.maxInheritedCountFraction > 0 &&
+		(certified?.maxInheritedCountFraction === undefined ||
+			input.field.diagnostics.maxInheritedCountFraction > certified.maxInheritedCountFraction)
+	)
+		return failure(
+			input,
+			'replay-required',
+			'Inherited caustic history has no certified bound; replay is required.',
+		);
+	if (input.field.dimension !== 3 || input.field.channelSignedness.length !== 3)
+		return failure(
+			input,
+			'unsupported-field-dimension',
+			'Stage 3a Q-only caustic RHS requires a 3-channel RGB receiver field.',
+		);
+	for (let i = 0; i < input.field.cellIds.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop)))
+			return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
+		const cellId = input.field.cellIds[i]!;
+		const cell = input.field.cells[cellId];
+		if (!cell)
+			return failure(
+				input,
+				'missing-field-cell',
+				`Caustic field is missing receiver cell ${cellId}.`,
+			);
+		if (cell.combinedValues.length !== 3)
+			return failure(
+				input,
+				'unsupported-field-dimension',
+				`Caustic cell ${cellId} does not have 3 channels.`,
+			);
+		for (let channel = 0; channel < cell.combinedValues.length; channel++) {
+			const value = cell.combinedValues[channel]!;
+			if (!Number.isFinite(value))
+				return failure(
+					input,
+					'non-finite-caustic-field',
+					`Caustic cell ${cellId} contains a non-finite value.`,
+				);
+			const signedLane =
+				input.spectralFirst === true && input.field.channelSignedness[channel] === true;
+			if (value < 0 && !signedLane)
+				return failure(
+					input,
+					'negative-caustic-irradiance',
+					`Caustic cell ${cellId} contains negative irradiance.`,
+				);
+		}
+	}
+	if (input.rawField) {
+		const scaling = verifyReconstructedFieldScaling(input.rawField, input.field);
+		if (!scaling.ok)
+			return failure(
+				input,
+				'scaling-mismatch',
+				`Caustic field violates the factor-of-N scaling invariant: ${scaling.issues[0] ?? 'unknown'}.`,
+			);
+	}
+	const targets = await buildCausticD1PatchTargetsCooperative(
+		{ set: input.set, bindings: input.bindings },
+		clock,
+		shouldStop,
+	);
+	if (!targets.ok) return failure(input, targets.reason, targets.message);
+	const overlaps = input.kept?.open(input.mesh, input.set, input.bindings);
+	const response = await resolveCellResponseCooperative(
+		{
+			overlaps,
+			mesh: input.mesh,
+			reflectance: input.reflectance,
+			targets,
+			...(input.responseByCell ? { responseByCell: input.responseByCell } : {}),
+		},
+		clock,
+		shouldStop,
+	);
+	if (!response.ok) return failure(input, response.reason, response.message);
+	const hasBoundedQuadrature = response.leaves.some(
+		(cell) => cell.coverageMethod === 'bounded-quadrature',
+	);
+	const integration = await runCooperativeSteps(
+		restrictionCsrSteps({
+			mesh: input.mesh,
+			field: input.field,
+			set: input.set,
+			targets,
+			responseByCell: response.responseByCell,
+			allowUncoveredPatches: hasBoundedQuadrature,
+			overlaps,
+		}),
+		clock,
+		shouldStop,
+	);
+	if (!integration) return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
+	const csr = integration.value;
+	if (csr.kind === 'failure') return failure(input, csr.reason, csr.message);
+	if (overlaps) input.kept!.keep(overlaps);
+	if (shouldStop?.() || !(await clock.checkpoint(shouldStop)))
+		return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
+	const n = input.set.patches.length;
+	const rhs = new Float64Array(3 * n);
+	const incident = new Float64Array(3 * n);
+	const naiveProduct = new Float64Array(3 * n);
+	const restrictionDifference = new Float64Array(3 * n);
+	let areaUncertaintyM2: number;
+	let maxRowAreaMarginErrorM2: number;
+	let maxColumnOverflowM2: number;
+	let maxColumnUndercoverageM2: number;
+	let productFluxRelativeError: readonly number[] | null;
+	let totalFluxRelativeError: readonly number[] | null;
+	const labels: string[] = [];
+	if (csr.kind === 'ok') {
+		rhs.set(csr.rhs);
+		incident.set(csr.incident);
+		naiveProduct.set(csr.naiveProduct);
+		restrictionDifference.set(csr.restrictionDifference);
+		areaUncertaintyM2 = csr.areaUncertaintyM2;
+		maxRowAreaMarginErrorM2 = csr.maxRowAreaMarginErrorM2;
+		maxColumnOverflowM2 = csr.maxColumnOverflowM2;
+		maxColumnUndercoverageM2 = csr.maxColumnUndercoverageM2;
+		productFluxRelativeError = csr.productFluxRelativeError;
+		totalFluxRelativeError = csr.totalFluxRelativeError;
+		labels.push('d1-restriction-csr');
+	} else {
+		const integrated = await integrateReconstructedRhsProductsCooperative(
+			{
+				mesh: input.mesh,
+				field: input.field,
+				footprints: targets.footprints,
+				responseByCell: response.responseByCell,
+				options: {
+					requireFullCellCoverage: true,
+					allowUncoveredArea: hasBoundedQuadrature,
+					allowProvisional: permitProvisional,
+					...(input.maxAreaUncertaintyM2 !== undefined
+						? { maxAreaUncertaintyM2: input.maxAreaUncertaintyM2 }
+						: {}),
+				},
+			},
+			clock,
+			shouldStop,
+		);
+		if (!integrated.ok) {
+			if (integrated.reason === 'cancelled')
+				return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
+			return failure(input, `rhs-integration-${integrated.reason}`, integrated.message);
+		}
+		const patchIndex = new Map(input.set.patches.map((patch, index) => [patch.key, index]));
+		for (let fi = 0; fi < integrated.result.footprints.length; fi++) {
+			if (fi > 0 && fi % 256 === 0 && !(await clock.checkpoint(shouldStop)))
+				return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
+			const footprint = integrated.result.footprints[fi]!;
+			const index = patchIndex.get(footprint.footprintId);
+			if (index === undefined)
+				return failure(
+					input,
+					'unknown-footprint',
+					`Integrated footprint ${footprint.footprintId} does not name a D1 patch.`,
+				);
+			for (let channel = 0; channel < 3; channel++) {
+				const offset = index * 3 + channel;
+				rhs[offset] = footprint.meanProduct[channel]!;
+				incident[offset] = footprint.fieldMean[channel]!;
+				naiveProduct[offset] = footprint.productOfAverages[channel]!;
+				restrictionDifference[offset] = footprint.restrictionDifference[channel]!;
+			}
+		}
+		const diagnostics = integrated.result.diagnostics;
+		areaUncertaintyM2 = diagnostics.totalAreaUncertaintyM2;
+		maxRowAreaMarginErrorM2 = diagnostics.maxRowAreaMarginErrorM2;
+		maxColumnOverflowM2 = diagnostics.maxColumnOverflowM2;
+		maxColumnUndercoverageM2 = diagnostics.maxColumnUndercoverageM2;
+		productFluxRelativeError = diagnostics.productFluxRelativeError;
+		totalFluxRelativeError = diagnostics.totalFluxRelativeError;
+	}
+	for (let i = 0; i < rhs.length; i++) {
+		if (
+			!Number.isFinite(rhs[i]!) ||
+			!Number.isFinite(incident[i]!) ||
+			!Number.isFinite(naiveProduct[i]!) ||
+			!Number.isFinite(restrictionDifference[i]!)
+		)
+			return failure(
+				input,
+				'non-finite-caustic-rhs',
+				'Integrated caustic RHS contains a non-finite value.',
+			);
+		const signedLane =
+			input.spectralFirst === true && input.field.channelSignedness[i % 3] === true;
+		if ((rhs[i]! < 0 || incident[i]! < 0) && !signedLane)
+			return failure(
+				input,
+				'negative-caustic-rhs',
+				'Integrated caustic RHS contains negative irradiance.',
+			);
+	}
+	if (hasBoundedQuadrature) labels.push('bounded-quadrature-area-uncertainty');
+	if (input.field.collapsedHistoryFraction > 0) labels.push('collapsed-history-bounded');
+	if (input.field.diagnostics.maxInheritedCountFraction > 0)
+		labels.push('inherited-history-bounded');
+	if (input.spectralFirst === true) {
+		labels.push('spectral-first-rhs');
+		if (input.field.channelSignedness.some(Boolean)) labels.push('signed-spectral-lanes-preserved');
+	}
+	const status: 'qualified' | 'provisional' =
+		input.field.status === 'provisional' ? 'provisional' : 'qualified';
+	if (status === 'provisional') labels.push('provisional-diagnostic');
+	const provenance = freezeContract<CausticRhsProvenance>({
+		...baseProvenance(input, null),
+		areaUncertaintyM2,
+		maxRowAreaMarginErrorM2,
+		maxColumnOverflowM2,
+		maxColumnUndercoverageM2,
+		productFluxRelativeError,
+		totalFluxRelativeError,
+		labels: Object.freeze(labels),
+		...(csr.kind === 'ok' ? { restrictionCsr: Object.freeze(csr.provenance) } : {}),
+		...(input.fieldKey !== undefined ? { fieldKey: input.fieldKey } : {}),
+	});
+	return {
+		ok: true,
+		status,
+		identity: input.identity,
+		expected: input.expected,
+		patchKeys: Object.freeze(input.set.patches.map((patch) => patch.key)),
+		rhs,
+		incident,
+		naiveProduct,
+		restrictionDifference,
+		areaUncertaintyM2,
+		provenance,
 	};
 }

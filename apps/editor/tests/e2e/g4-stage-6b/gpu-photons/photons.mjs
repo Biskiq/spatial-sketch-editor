@@ -1,0 +1,167 @@
+/**
+ * G4 Stage 6b WS9 · light paths traced on the GPU against the CPU that defines them.
+ *
+ *   node apps/editor/tests/e2e/g4-stage-6b/gpu-photons/photons.mjs
+ *
+ * Both trace the same planned roots with the same random numbers, so what is left between them is
+ * single precision: a path that passes an edge on its other side, or a draw that falls the other
+ * way. Where two surfaces lie in one plane, as a wall's top and the lid on it, rounding decides on
+ * the CPU too which of them is met, so a World that has such places may differ in more paths. That
+ * only excuses paths whose light stays where it was: light that lands in other cells is limited by
+ * itself, whatever the total. Needs WebGPU. `KEEP=<folder>` keeps the planned solves and reuses them.
+ */
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const editor = resolve(here, '../../../..');
+const repo = resolve(editor, '../..');
+const run = promisify(execFile);
+const req = createRequire(join(editor, 'package.json'));
+
+/** Roots that take another path: in a World without surfaces in one plane, and in one with them. */
+const APART = { samples: 0.001, gallery: 0.03 };
+/** Blocks of 256 roots that are compared of each light: enough that no single path weighs much in a gallery. */
+const BLOCKS = { samples: 64, gallery: 256 };
+const LIMITS = {
+	/** Roots the GPU gives back. */
+	returned: 0.01,
+	/** Light that is neither landed, lost nor accounted for. */
+	balance: 1e-5,
+	/** Light on the receivers, beyond three standard errors of the paired difference. */
+	light: 0.001,
+	/** Light that lands in another cell, which a total does not show. */
+	moved: 0.002,
+};
+
+/** The same for cells that gather. */
+const GATHER = { apart: 0.02, shown: 1e-4 };
+
+const keep = process.env.KEEP;
+const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
+mkdirSync(folder, { recursive: true });
+const names = (process.env.WORLDS ?? 'samples,gallery,far').split(',');
+let failed = false;
+try {
+	const started = performance.now();
+	await Promise.all(
+		names
+			.filter((name) => !existsSync(join(folder, `${name}.bin`)))
+			.map((name) =>
+				run(
+					process.execPath,
+					[join(repo, 'node_modules/vite-node/vite-node.mjs'), '--config', 'vitest.config.ts', join(here, 'problem.ts'), folder, name],
+					{ cwd: editor, maxBuffer: 2 ** 26 },
+				).catch(({ stderr }) => {
+					const at = Math.max(0, stderr.search(/^\w*Error/m));
+					throw new Error(`${name}: ${stderr.slice(at, at + 2500)}`);
+				}),
+			),
+	);
+	const problemMs = Math.round(performance.now() - started);
+	const { createServer } = await import(req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
+	const { chromium } = req('playwright');
+	const server = await createServer({
+		root: editor,
+		configFile: join(here, '../vite.config.ts'),
+		server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+		logLevel: 'error',
+	});
+	await server.listen();
+	const browser = await chromium.launch({
+		args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
+	});
+	try {
+		const page = await browser.newPage();
+		page.on('pageerror', (error) => console.error(String(error).slice(0, 1500)));
+		page.on('console', (message) => {
+			if (message.type() !== 'debug') console.error(message.text().slice(0, 3000));
+		});
+		await page.route('**/photons/*.{json,bin}', (route) =>
+			route.fulfill({ path: join(folder, route.request().url().split('/').pop()) }),
+		);
+		await page.goto(`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`);
+		await page.waitForFunction(() => window.compare, null, { timeout: 120_000 });
+		for (const name of process.env.ONLY && process.env.ONLY !== 'gather' ? [] : names.filter((name) => name === 'gallery')) {
+			const result = await page.evaluate(([world, cells]) => window.gathered(world, cells), [name, Number(process.env.CELLS ?? 3000)]);
+			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
+			for (const [id, { cells, apart, returned, samples, cpu, gpu, squares, moved, shown }] of Object.entries(result.kinds ?? {})) {
+				const pass = apart / cells <= GATHER.apart && returned === 0 && shown <= GATHER.shown * cpu && Math.abs(gpu - cpu) <= LIMITS.light * cpu + 3 * Math.sqrt(squares);
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gathered ${id.slice(-24)}  cells ${cells}  apart ${((100 * apart) / cells).toFixed(3)} %  returned ${returned}  samples ${samples}  light ${cpu.toPrecision(5)} → ${gpu.toPrecision(5)}, moved ${((100 * moved) / cpu).toFixed(3)} %  shown ${shown.toExponential(1)}`);
+			}
+			failed ||= !result.kinds;
+			console.log(JSON.stringify({ name, gpuMs: Math.round(result.gpuMs), cpuMs: Math.round(result.cpuMs), cells: result.cells, ...result.status }));
+		}
+		for (const name of process.env.ONLY && process.env.ONLY !== 'launch' ? [] : names.filter((name) => name === 'far'))
+			for (const { sourceId, kind, exact, roots, gpu, cpu } of await page.evaluate((world) => window.launched(world), name)) {
+				const off = (a, share, error = 0) => (a.share - share) / Math.hypot(a.error, error);
+				const errors = [off(gpu, cpu.share, cpu.error), ...(exact === null ? [] : [off(gpu, exact), off(cpu, exact)])];
+				const pass = gpu.share > 0 && gpu.error < 0.03 * gpu.share && errors.every((error) => Math.abs(error) <= 4);
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} into the panes, ${kind} ${sourceId.slice(-24)}  roots ${roots}  share GPU ${gpu.share.toExponential(3)} ± ${gpu.error.toExponential(1)}, CPU ${cpu.share.toExponential(3)}, exact ${exact?.toExponential(3) ?? '-'}  off by ${errors.map((e) => e.toFixed(1)).join(', ')} s.e.`);
+			}
+		for (const name of process.env.ONLY && process.env.ONLY !== 'replay' ? [] : names.filter((name) => name !== 'far')) {
+			// Repair takes away single paths: these have no limit but nothing.
+			const result = await page.evaluate(([world, blocks]) => window.replayed(world, blocks), [name, Number(process.env.BLOCKS ?? 64)]);
+			for (const [how, { roots, differ, named, changed, missed, examples }] of Object.entries(result)) {
+				const wrong = differ ? Object.values(differ).reduce((a, b) => a + b, 0) : missed;
+				failed ||= !(roots > 0) || wrong > 0;
+				console.log(`${wrong ? 'FAIL' : 'pass'}  ${name} again, ${how}  roots ${roots}  ${differ ? `differ ${wrong} ${JSON.stringify(differ)}` : `named ${named}  changed ${changed}  changed without a name ${missed}`}`);
+				if (wrong) console.log(JSON.stringify(examples).slice(0, Number(process.env.SHOW ?? 1500)));
+			}
+		}
+		for (const name of !process.env.ONLY || process.env.ONLY === 'repair' ? names.filter((name) => name === 'samples') : []) {
+			let kept = 0;
+			for (const { edit, example, ...sum } of await page.evaluate((world) => window.repaired(world), name)) {
+				const pass = sum.blocks > 0 && sum.apart === 0;
+				failed ||= !pass;
+				kept += sum.kept;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} repaired, ${edit}  ${JSON.stringify(sum)}${example ? ` in ${example}` : ''}`);
+			}
+			// A repair that repairs nothing would be exact too.
+			failed ||= !kept;
+		}
+		for (const name of process.env.ONLY ? [] : names.filter((name) => name !== 'far')) {
+			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [
+				name,
+				Number(process.env.BLOCKS ?? BLOCKS[name]),
+			]);
+			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
+			if (!result.bySource) {
+				failed = true;
+				console.log(`FAIL  ${name}: ${result.refused}`);
+				continue;
+			}
+			for (const [id, { kind, roots, returned, reasons, balance, light }] of Object.entries(result.bySource)) {
+				const apart = Object.values(reasons).reduce((a, b) => a + b, 0) / roots;
+				const shift = light.cpu ? light.apart / light.cpu : light.gpu ? 1 : 0;
+				const pass =
+					roots > 0 &&
+					apart <= APART[name] &&
+					returned / roots <= LIMITS.returned &&
+					Math.abs(balance) <= LIMITS.balance &&
+					shift <= LIMITS.moved &&
+					Math.abs(light.gpu - light.cpu) <= LIMITS.light * light.cpu + 3 * Math.sqrt(light.squares);
+				failed ||= !pass;
+				console.log(
+					`${pass ? 'pass' : 'FAIL'}  ${name} ${kind} ${id.slice(-24)}  roots ${roots}  apart ${(100 * apart).toFixed(3)} % ${JSON.stringify(reasons)}  returned ${returned}  balance ${balance.toExponential(1)}  light ${light.cpu.toPrecision(4)} → ${light.gpu.toPrecision(4)}, moved ${(100 * shift).toFixed(3)} %`,
+				);
+			}
+			const { gpuMs, cpuMs, status } = result;
+			console.log(JSON.stringify({ name, gpuMs: Math.round(gpuMs), cpuMs: Math.round(cpuMs), ...status }));
+		}
+	} finally {
+		await browser.close();
+		await server.close();
+	}
+	console.log(JSON.stringify({ problemMs, all: Math.round(performance.now() - started) }));
+} finally {
+	if (!keep) rmSync(folder, { recursive: true, force: true });
+}
+process.exitCode = failed ? 1 : 0;

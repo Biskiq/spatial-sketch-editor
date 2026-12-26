@@ -12,10 +12,17 @@
  * followed by a whole-domain residual check.
  */
 import type { OpticalScene } from '../optics/scene';
-import { buildPatchSet, globalPatch, type PatchSet } from './exchange';
-import { patchOfHit } from './patches';
+import { dielectricSceneSignature } from '../optics/query';
+import {
+	completeSpectralChords,
+	hasWeighedChords,
+	patchSetSteps,
+	type ChordMode,
+	type PatchSet,
+} from './exchange';
+import { closureOf } from './closure';
 import { applyGather, compressGather } from './gather';
-import { buildOperator } from './operator';
+import { operatorSteps } from './operator';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
 import { buildFineGraph } from './graph';
 import { FactorCache } from './coarse';
@@ -25,6 +32,7 @@ import {
 	displayPhase,
 	gatherPhase,
 	newWork,
+	type DisplayRetained,
 	type Pass,
 	type Phase,
 	retainedDiagnostics,
@@ -34,7 +42,7 @@ import {
 } from './passes';
 import { vec3 } from './random';
 import { changedBoxes, retentionDomain } from './retention';
-import { allFinite, type Solution, solve } from './solve';
+import { allFinite, runWith, type Solution, solve, solveCooperative } from './solve';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import { memoryLedger } from './memory';
 import { newPortalStats } from './portal';
@@ -97,11 +105,40 @@ type OrdinaryCache = {
 	readonly bytes: number;
 };
 
+/** Let others run after each slice of work, and stop when asked. */
+function slicedCheckpoint(request: DiffuseRequest, paused: (milliseconds: number) => void) {
+	let resumed = now();
+	const slice = request.slice ?? 4;
+	// The scene may change while paused: stop is checked after every pause, before any read.
+	return async () => {
+		if (request.pause && now() - resumed > slice) {
+			const t = now();
+			await request.pause();
+			resumed = now();
+			paused(resumed - t);
+		}
+		if (request.shouldStop?.()) throw new Cancelled();
+	};
+}
+
 function sameFloat64(a: Float64Array, b: Float64Array): boolean {
 	if (a.length !== b.length) return false;
 	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
 	return true;
 }
+
+/** The last solve without caustic light, for another display of the same world. */
+type Published = {
+	readonly x: Float64Array;
+	readonly first: Float64Array;
+	readonly result: Omit<
+		DiffuseResult,
+		'work' | 'display' | 'patches' | 'receivers' | 'caustic' | 'ordinary'
+	>;
+	readonly labels: readonly string[];
+	readonly uncertain: number;
+	readonly lost: number;
+};
 
 type CausticResolution =
 	| { readonly inject: false; readonly readback: DiffuseCausticReadback }
@@ -192,12 +229,14 @@ function resolveCausticRequest(
 			return withheldCaustic(request, 'withheld', 'patch-key-mismatch');
 	if (!request.rhs || request.rhs.length !== 3 * n)
 		return withheldCaustic(request, 'withheld', 'caustic-rhs-dimension-mismatch');
+	const signedSpectral = request.signedSpectral === true;
 	let nonzero = false;
 	for (let i = 0; i < request.rhs.length; i++) {
 		const value = request.rhs[i]!;
 		if (!Number.isFinite(value))
 			return withheldCaustic(request, 'withheld', 'non-finite-caustic-rhs');
-		if (value < 0) return withheldCaustic(request, 'withheld', 'negative-caustic-rhs');
+		if (value < 0 && !signedSpectral)
+			return withheldCaustic(request, 'withheld', 'negative-caustic-rhs');
 		if (value !== 0) nonzero = true;
 	}
 	if (request.incident) {
@@ -205,7 +244,7 @@ function resolveCausticRequest(
 			return withheldCaustic(request, 'withheld', 'invalid-caustic-incident');
 		for (let i = 0; i < request.incident.length; i++) {
 			const value = request.incident[i]!;
-			if (!Number.isFinite(value) || value < 0)
+			if (!Number.isFinite(value) || (value < 0 && !signedSpectral))
 				return withheldCaustic(request, 'withheld', 'invalid-caustic-incident');
 		}
 	}
@@ -297,6 +336,7 @@ export class DiffuseEngine {
 	 * `closure()` returns `B_ordinary / π` (never `B_combined / π`).
 	 */
 	#ordinary: OrdinaryCache | null = null;
+	#published: Published | null = null;
 	/** Retained bytes of `#state` the ledger does not walk (gather, multigrid, D3, D4). */
 	#extras = 0;
 	#generation = 0;
@@ -327,6 +367,8 @@ export class DiffuseEngine {
 			s.operator.rowSum.buffer,
 			s.operator.observed.buffer,
 		]);
+		for (const a of [s.operator.valueRgb, s.operator.rowSumRgb, s.operator.observedRgb])
+			if (a) out.add(a.buffer);
 		for (const row of s.rows)
 			for (const a of [
 				row.target,
@@ -334,6 +376,9 @@ export class DiffuseEngine {
 				row.origin,
 				row.direction,
 				row.transmission,
+				row.chord,
+				row.chordSpectral,
+				row.spectralChord,
 				row.weight,
 			])
 				out.add(a.buffer);
@@ -369,6 +414,14 @@ export class DiffuseEngine {
 		return this.#state?.set ?? null;
 	}
 
+	/**
+	 * WS2 · the retained display rays of one level, read in place by the raster
+	 * navigation term. Never transferred; the caller owns epoch matching.
+	 */
+	displayRetained(level: 'coarse' | 'fine'): DisplayRetained | null {
+		return this.#state?.display.get(level) ?? null;
+	}
+
 	closure(): DiffuseClosure | null {
 		const state = this.#state;
 		if (!state) return null;
@@ -379,19 +432,12 @@ export class DiffuseEngine {
 			this.#ordinary !== null && this.#ordinary.operatorGeneration === state.operator.generation;
 		const x = useOrdinary ? this.#ordinary!.x : state.x;
 		const withheld = useOrdinary ? this.#ordinary!.withheld : this.#withheld;
-		return {
-			patches: set.patches.length,
-			radiance(hit) {
-				if (!hit.receives) return null;
-				const entry = set.occurrences.get(hit.instancePath);
-				if (!entry) return null;
-				const local = patchOfHit(entry.local, hit);
-				if (local < 0) return null;
-				const g = globalPatch(entry, local, hit.position);
-				if (g < 0 || withheld?.[g]) return null;
-				return [x[3 * g]! / Math.PI, x[3 * g + 1]! / Math.PI, x[3 * g + 2]! / Math.PI];
-			},
-		};
+		return closureOf({
+			patches: set.patches,
+			occurrences: set.occurrences,
+			exitance: x,
+			withheld,
+		});
 	}
 
 	/** The pinned D3 proposal this engine would sample next, or null. */
@@ -403,6 +449,7 @@ export class DiffuseEngine {
 	reset() {
 		this.#withheld = null;
 		this.#ordinary = null;
+		this.#published = null;
 		this.#state = null;
 		this.#sampler = null;
 		this.#samplerKey = '';
@@ -411,12 +458,97 @@ export class DiffuseEngine {
 
 	async update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | 'cancelled'> {
 		try {
-			return await this.#update(scene, request, false);
+			return (await this.#again(scene, request)) ?? (await this.#update(scene, request, false));
 		} catch (error) {
 			if (error instanceof Cancelled) return 'cancelled';
 			throw error;
 		}
 	}
+	/**
+	 * Another display, or none, of the world and lights that were solved last: only its new
+	 * points are gathered, and the solution stays the very same. When it is stopped, the rays it
+	 * cast are kept for the next. Null when it takes a solve.
+	 */
+	async #again(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | null> {
+		const state = this.#state;
+		const published = this.#published;
+		if (!request.same || !state || !published) return null;
+		if (request.caustic || request.receivers.length > 0) return null;
+		const work = newWork();
+		work.patches = state.set.patches.length;
+		let start = now();
+		const checkpoint = slicedCheckpoint(request, (paused) => {
+			start += paused;
+		});
+		let soFar: (() => State['display']) | null = null;
+		const { display, product } = await displayPhase(
+			{
+				scene,
+				set: state.set,
+				previous: state,
+				reused: new Set(state.set.occurrences.keys()),
+				boxes: [],
+				options: this.options,
+				work,
+				guide: null,
+				checkpoint,
+			},
+			request.display,
+			{ x: published.x, fog: request.sources.fog, first: published.first },
+			request.sources.lights,
+			request.help,
+			true,
+			(gathered) => {
+				soFar = gathered;
+			},
+		).catch((error) => {
+			if (error instanceof Cancelled && this.#state === state && soFar)
+				this.#state = { ...state, display: soFar() };
+			throw error;
+		});
+		work.milliseconds.display = now() - start;
+		work.retainedUncertain = published.uncertain + (product?.stats.uncertain ?? 0);
+		work.retainedLost = published.lost + (product?.stats.lost ?? 0);
+		await checkpoint();
+		const next: State = { ...state, display };
+		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
+		work.memory = memoryLedger(held(next), 0, { extras: 0, state: held(state) }, product);
+		work.memory.retained += this.#extras;
+		work.memory.peak += this.#extras;
+		work.retainedBytes = work.memory.retained;
+		await checkpoint();
+		const labels = new Set(published.labels);
+		if (work.retainedUncertain) labels.add('uncertain-rays');
+		if (work.retainedLost) labels.add('unresolved-contact');
+		const finite = (product?.stats.nonFinite ?? 0) === 0;
+		if (!finite) return null;
+		this.#state = next;
+		const { result } = published;
+		return {
+			...result,
+			reused: true,
+			quality: quality(result.status, labels),
+			labels: [...labels].sort(),
+			patches: {
+				keys: [],
+				area: new Float64Array(),
+				rho: new Float64Array(),
+				h0: new Float64Array(),
+				b: new Float64Array(),
+				withheld: new Uint8Array(),
+			},
+			receivers: {
+				direct: new Float64Array(),
+				sky: new Float64Array(),
+				bounceOne: new Float64Array(),
+				remaining: new Float64Array(),
+				uncertain: new Float32Array(),
+			},
+			work,
+			display: product,
+		};
+	}
+
 	async #update(
 		scene: OpticalScene,
 		request: DiffuseRequest,
@@ -426,18 +558,9 @@ export class DiffuseEngine {
 		const prior = this.#state;
 		const work = newWork();
 		let mark = now();
-		let resumed = mark;
-		const slice = request.slice ?? 4;
-		// The scene may change while paused: stop is checked after every pause, before any read.
-		const checkpoint = async () => {
-			if (request.pause && now() - resumed > slice) {
-				const t = now();
-				await request.pause();
-				resumed = now();
-				mark += resumed - t;
-			}
-			if (request.shouldStop?.()) throw new Cancelled();
-		};
+		const checkpoint = slicedCheckpoint(request, (paused) => {
+			mark += paused;
+		});
 		const lap = async (phase: Phase) => {
 			const t = now();
 			work.milliseconds[phase] += t - mark;
@@ -482,7 +605,13 @@ export class DiffuseEngine {
 			o.assemblyCageMargin,
 			o.assemblyMemoryBytes,
 		]);
+		// WS1b conservative dielectric invalidation: any solid medium, IOR,
+		// absorption, roughness or admission edit changes this key and drops all
+		// retained chord-weighted rows (and shadow/direct/display rows). A glass-free
+		// scene has the constant empty key, so glass-free retention is unchanged.
+		const dielectricKey = dielectricSceneSignature(scene);
 		let previous = prior && prior.optionsKey === optionsKey ? prior : null;
+		if (previous && previous.dielectricKey !== dielectricKey) previous = null;
 		const fog = request.sources.fog;
 		const radiance = skyRadiance(request.sources.sky, fog);
 		if (request.sources.sky && o.skyShare > 0 && this.#samplerKey !== request.sources.key) {
@@ -512,12 +641,15 @@ export class DiffuseEngine {
 			hasInternalSource: (box) => hasInternalSource(box, request.sources),
 		});
 		// Patches.
-		const { set, rebuilt, contact } = buildPatchSet(
-			scene,
-			o.patch,
-			previous?.set ?? null,
-			request.changes,
-			assemblyPlan.localFrames,
+		const { set, rebuilt, contact } = await runWith(
+			patchSetSteps(
+				scene,
+				o.patch,
+				previous?.set ?? null,
+				request.changes,
+				assemblyPlan.localFrames,
+			),
+			checkpoint,
 		);
 		const boundAssemblyPlan =
 			o.assemblies === 'off' ? assemblyPlan : bindAssemblyPlan(assemblyPlan, set, scene);
@@ -541,6 +673,9 @@ export class DiffuseEngine {
 		}));
 		await lap('patches');
 
+		// WS8 chord reduction: ordinary D1 stays RGB; only the signed spectral
+		// caustic-coupled D1 solve evaluates dual-lane spectral chord weights.
+		const chordMode: ChordMode = request.caustic?.signedSpectral === true ? 'spectral' : 'rgb';
 		// Exchange records: carry, invalidate, recast, birth, then deterministic
 		// refinement replayed on retained prefixes.
 		let sharedExchange: SharedExchange | null = null;
@@ -578,6 +713,7 @@ export class DiffuseEngine {
 				guide: exchangeGuide,
 				checkpoint,
 				shared: sharedExchange,
+				help: request.help ?? null,
 			});
 			rows = phase.rows;
 			exchangeChanged = phase.exchangeChanged;
@@ -587,18 +723,30 @@ export class DiffuseEngine {
 		await lap('exchange');
 		await lap('refine');
 
+		const chordsWeighed = hasWeighedChords(rows);
+		if (chordMode === 'spectral' && chordsWeighed)
+			await runWith(completeSpectralChords(scene, rows, work.exchange), checkpoint);
+
 		const mediumKey = JSON.stringify(fog ?? []);
 		const operator =
-			!exchangeChanged && previous && previous.mediumKey === mediumKey
+			!exchangeChanged &&
+			previous &&
+			previous.mediumKey === mediumKey &&
+			(previous.operatorChordMode === undefined
+				? !chordsWeighed
+				: previous.operatorChordMode === chordMode)
 				? previous.operator
-				: buildOperator(set, rows, ++this.#generation, o.projection, fog);
+				: await runWith(
+						operatorSteps(set, rows, ++this.#generation, o.projection, fog, chordMode),
+						checkpoint,
+					);
 		work.operatorRebuilt = operator !== previous?.operator;
 		// D2: the hierarchy is a function of the frozen operator's measured links.
 		// A new operator generation invalidates it; a repaint does not.
 		let accelerator: Accelerator | null = null;
 		let hierarchy: Hierarchy | null = null;
 		let hierarchyKey = '';
-		if (o.multigrid !== 'off' && set.patches.length > o.mgTarget) {
+		if (o.multigrid !== 'off' && set.patches.length > o.mgTarget && !operator.valueRgb) {
 			const graph = buildFineGraph(set, operator, scene);
 			hierarchyKey = `${o.multigrid}|${o.mgTarget}|${operator.generation}|${operator.n}`;
 			const retained = previous?.hierarchyKey === hierarchyKey ? previous.hierarchy : null;
@@ -622,7 +770,17 @@ export class DiffuseEngine {
 		await lap('hierarchy');
 		await lap('operator');
 
-		const pass: Pass = { scene, set, previous, reused, boxes, options: o, work, guide, checkpoint };
+		const pass: Pass = {
+			scene,
+			set,
+			previous,
+			reused,
+			boxes,
+			options: o,
+			work,
+			guide,
+			checkpoint,
+		};
 
 		// H0: sky from exchange escapes, direct from shadow rows.
 		const n = set.patches.length;
@@ -636,7 +794,13 @@ export class DiffuseEngine {
 		rows.forEach((row, i) => {
 			skyIrradiance(row, radiance, h0, i * 3);
 		});
-		const shadows = await shadowPhase(pass, request.sources.lights, h0, request.sources);
+		const shadows = await shadowPhase(
+			pass,
+			request.sources.lights,
+			h0,
+			request.sources,
+			request.help,
+		);
 		await lap('shadows');
 
 		// Reflectance and warm start.
@@ -665,15 +829,18 @@ export class DiffuseEngine {
 				ordinaryCacheNext = cached;
 				ordinaryReused = true;
 			} else {
-				const ordSolution: Solution = solve(
-					operator,
-					rho,
-					h0,
-					x0,
-					o,
-					accelerator ?? undefined,
-					null,
-				);
+				const ordSolution: Solution = request.pause
+					? await solveCooperative(
+							operator,
+							rho,
+							h0,
+							x0,
+							o,
+							checkpoint,
+							accelerator ?? undefined,
+							null,
+						)
+					: solve(operator, rho, h0, x0, o, accelerator ?? undefined, null);
 				const ordRho = Float64Array.from(rho);
 				const ordH0 = Float64Array.from(h0);
 				ordinaryCacheNext = {
@@ -697,15 +864,26 @@ export class DiffuseEngine {
 				};
 			}
 		}
-		const solution: Solution = solve(
-			operator,
-			rho,
-			h0,
-			ordinaryCacheNext ? ordinaryCacheNext.x : x0,
-			o,
-			accelerator ?? undefined,
-			causticResolution && causticResolution.inject ? causticResolution.rhs : null,
-		);
+		const solution: Solution = request.pause
+			? await solveCooperative(
+					operator,
+					rho,
+					h0,
+					ordinaryCacheNext ? ordinaryCacheNext.x : x0,
+					o,
+					checkpoint,
+					accelerator ?? undefined,
+					causticResolution && causticResolution.inject ? causticResolution.rhs : null,
+				)
+			: solve(
+					operator,
+					rho,
+					h0,
+					ordinaryCacheNext ? ordinaryCacheNext.x : x0,
+					o,
+					accelerator ?? undefined,
+					causticResolution && causticResolution.inject ? causticResolution.rhs : null,
+				);
 		if (sharedExchange && !sharedExchange.setCertificate(solution)) {
 			// Safe withholding: discard this attempt's shared rows/cache and deliver a
 			// conventional D1 update. The rejected attempt keeps its diagnostic stats
@@ -740,9 +918,19 @@ export class DiffuseEngine {
 		);
 		const gatherMilliseconds = now() - gatherStart;
 		const m = request.receivers.length;
+		if (chordMode === 'spectral')
+			await runWith(
+				completeSpectralChords(
+					scene,
+					gathered.map((g) => g.row),
+					work.gather,
+				),
+				checkpoint,
+			);
 		const W = compressGather(
 			gathered.map((g) => g.row),
 			fog,
+			chordMode,
 		);
 		const gatherLiveFailure = causticResolution?.inject
 			? causticLiveFailure(request.caustic)
@@ -835,6 +1023,7 @@ export class DiffuseEngine {
 			request.display,
 			{ x: solution.x, fog, first },
 			lights,
+			request.help,
 		);
 		await lap('display');
 
@@ -867,6 +1056,35 @@ export class DiffuseEngine {
 			work.paired.milliseconds = now() - baselineStart;
 		}
 		await checkpoint();
+		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
+		const retained = retainedDiagnostics(rows, shadows, gathered);
+		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
+		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
+		await checkpoint();
+		const next: State = {
+			mediumKey,
+			dielectricKey,
+			optionsKey,
+			set,
+			rows,
+			shadows,
+			receivers: receiverStates,
+			operator,
+			...(chordsWeighed ? { operatorChordMode: chordMode } : {}),
+			x: solution.x,
+			display,
+			hierarchy,
+			hierarchyKey,
+			portal,
+			portalEpoch: committedPortalEpoch(previous?.portal ?? null, portalEpoch, portal),
+			paired: stagedPaired,
+		};
+		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
+		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
+		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
+		const before = prior && { extras: this.#extras, state: held(prior) };
+		work.memory = memoryLedger(held(next), W.bytes, before, product, multigridBytes, causticBytes);
+		await checkpoint();
 		const publishLiveFailure = causticResolution?.inject
 			? causticLiveFailure(request.caustic)
 			: null;
@@ -874,13 +1092,9 @@ export class DiffuseEngine {
 		if (causticFinal?.injected && causticFinal.readback.status === 'provisional')
 			labels.add('caustic-provisional-diagnostic');
 
-		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
-		const retained = retainedDiagnostics(rows, shadows, gathered);
-		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
-		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
+		const solveLabels = [...labels];
 		if (work.retainedUncertain) labels.add('uncertain-rays');
 		if (work.retainedLost) labels.add('unresolved-contact');
-		if (work.contact.uncertainArea > 0) labels.add('approximate-contact');
 		// Publication safety: a non-finite value anywhere downstream of the solve
 		// invalidates the result (the solve itself checks its operator and solution).
 		let status = solution.status;
@@ -902,34 +1116,7 @@ export class DiffuseEngine {
 			labels.add('non-finite');
 		}
 
-		this.#state = {
-			mediumKey,
-			optionsKey,
-			set,
-			rows,
-			shadows,
-			receivers: receiverStates,
-			operator,
-			x: solution.x,
-			display,
-			hierarchy,
-			hierarchyKey,
-			portal,
-			portalEpoch: committedPortalEpoch(previous?.portal ?? null, portalEpoch, portal),
-			paired: stagedPaired,
-		};
-		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
-		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
-		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
-		const before = prior && { extras: this.#extras, state: held(prior) };
-		work.memory = memoryLedger(
-			held(this.#state),
-			W.bytes,
-			before,
-			product,
-			multigridBytes,
-			causticBytes,
-		);
+		this.#state = next;
 		const cacheStats = this.#assemblyCache.stats();
 		const assemblyBytes = cacheStats.retainedBytes;
 		const assemblyPeakExtra = Math.max(0, cacheStats.peakBytes - assemblyBytes);
@@ -944,6 +1131,7 @@ export class DiffuseEngine {
 		if (quality(status, labels) === 'invalid') {
 			this.#state = null;
 			this.#ordinary = null;
+			this.#published = null;
 			this.#extras = 0;
 			work.retention = 'discarded-invalid';
 		} else {
@@ -951,10 +1139,34 @@ export class DiffuseEngine {
 		}
 		const { x, withheld, ...stats } = solution;
 		this.#withheld = this.#state ? Uint8Array.from(withheld) : null;
-		return {
+		const result: Published['result'] = {
 			status,
 			quality: quality(status, labels),
 			generation: operator.generation,
+			solve: stats,
+			operator: {
+				nonzeros: operator.col.length,
+				projectionMass: operator.projectionMass,
+				rawMass: operator.rawMass,
+				bytes: operator.bytes,
+				q: solution.q,
+			},
+			labels: [...labels].sort(),
+		};
+		if (request.caustic) {
+			// Caustic light joins a solve of its own; the ordinary one it reads still stands.
+			if (!request.same) this.#published = null;
+		} else if (this.#state)
+			this.#published = {
+				x,
+				first,
+				result,
+				labels: solveLabels,
+				uncertain: retained.uncertain,
+				lost: retained.lost,
+			};
+		return {
+			...result,
 			// Never alias retained state (operator.area, state.x): a host may transfer
 			// every array of a result to another thread.
 			patches: {
@@ -966,15 +1178,6 @@ export class DiffuseEngine {
 				withheld,
 			},
 			receivers,
-			solve: stats,
-			operator: {
-				nonzeros: operator.col.length,
-				projectionMass: operator.projectionMass,
-				rawMass: operator.rawMass,
-				bytes: operator.bytes,
-				q: solution.q,
-			},
-			labels: [...labels].sort(),
 			work,
 			display: product,
 			...(causticFinal ? { caustic: causticFinal.readback } : {}),

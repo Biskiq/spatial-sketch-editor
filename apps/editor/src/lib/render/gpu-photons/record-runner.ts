@@ -1,0 +1,535 @@
+/**
+ * G4 WS9 · kernels that write down what became of each thing they were asked.
+ *
+ * A session asks for blocks, as it does of any helper. Many of them go to the GPU in one batch, cut
+ * into submissions that let the page draw in between. Every item leaves one record of fixed size
+ * and any number of rows; blocks are made from both on the thread that asked.
+ */
+import { createPacer, UNIFORM_STRIDE, type Pace } from '../gpu-view/batches';
+import {
+	COMPUTE,
+	hasRoom,
+	MAP_READ,
+	openDevice,
+	USAGE,
+	type GpuBuffer,
+	type GpuDevice,
+	type GpuPipeline,
+} from '../gpu-view/device';
+import { ROOT_BITS } from '../g4/photon-records';
+import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
+import { yieldBehind } from '../optics/yield';
+
+/** Items of one batch, and the rows it has room for: twice what most Worlds leave. */
+const BATCH_ITEMS = 16_384;
+const BATCH_ROWS = 2 * BATCH_ITEMS;
+/** Batches under way: one is read while the next is traced. */
+const BATCHES = 2;
+/** Fewest items of one submission, which bounds how many a batch may need. */
+const FEWEST = 256;
+const PIECES = BATCH_ITEMS / FEWEST;
+/** Uniform words that hold the first item of a submission, their number and the room for rows. */
+const PIECE_WORD = 8;
+/** Longest stretch of its own on the thread that it shares, in milliseconds. */
+const SLICE_MS = 6;
+const LANDED_BYTES = 16;
+/** Buffers that a task brings along. */
+const PARTS = 3;
+
+export type RecordKernel = {
+	readonly owner: string;
+	readonly code: string;
+	readonly entry: string;
+	readonly uniformWords: number;
+	/** Words of what is asked of an item, of its record, and of each row it leaves. */
+	readonly asked: number;
+	readonly record: number;
+	readonly row: number;
+	/** Word of a row that says whose it is: the item, and above `ROOT_BITS` its place there. */
+	readonly key: number;
+};
+
+export type RecordStatus = {
+	/** Why the last task was left to the CPU. */
+	readonly refused: string | null;
+	readonly packMs: number;
+	readonly bytes: number;
+	readonly submissions: number;
+	readonly longestSubmissionMs: number;
+	readonly items: number;
+	/** Time spent on turning records into blocks. */
+	readonly blockMs: number;
+};
+
+/** What a request left: the records of its items in order, and their rows in order. */
+export type Records = {
+	readonly records: Uint32Array;
+	readonly rows: Uint32Array;
+	/** First row of each item, and one more entry for the end. */
+	readonly starts: Uint32Array;
+};
+
+export type RecordTask<Request, Block> = {
+	/** Read-only tables of the kernel, in the order of its bindings. */
+	readonly parts: readonly (Uint32Array | Float32Array)[];
+	/** Bytes kept free at the end of the last table. */
+	readonly spare?: number;
+	readonly uniforms: Uint32Array;
+	readonly accepts: (request: Request) => boolean;
+	/** What each item is asked. `write` fills the spare bytes. */
+	readonly ask: (
+		request: Request,
+		write: (offset: number, data: Float32Array) => void,
+	) => Generator<void, Uint32Array, undefined>;
+	readonly assemble: (
+		request: Request,
+		records: Records,
+	) => Generator<void, Block | null, undefined>;
+};
+
+type Kernels = {
+	readonly device: GpuDevice;
+	readonly pipeline: GpuPipeline;
+	readonly layout: unknown;
+};
+type Slot = {
+	readonly asked: GpuBuffer;
+	readonly uniform: GpuBuffer;
+	readonly result: GpuBuffer;
+	readonly records: GpuBuffer;
+	readonly rows: GpuBuffer;
+	readonly landed: GpuBuffer;
+	readonly group: unknown;
+};
+type Open<Request, Block> = {
+	readonly held: Kernels;
+	readonly task: RecordTask<Request, Block>;
+	readonly tables: readonly GpuBuffer[];
+	readonly slots: readonly Slot[];
+};
+type Order<Request, Block> = {
+	readonly request: Request;
+	readonly answer: (block: Block | null) => void;
+};
+
+export type RecordSession<Request, Block> = {
+	/** Whether the kernels came to stand. */
+	readonly ready: Promise<boolean>;
+	/** `null` when there are no kernels, or no longer. */
+	readonly helper: () => {
+		/** None until the kernels stand. */
+		readonly room: number;
+		take(request: Request): Promise<Block | null>;
+	} | null;
+	end(): void;
+};
+
+export function createRecordRunner(
+	kernel: RecordKernel,
+	options: {
+		readonly capacity?: OpticalCapacity;
+		readonly device?: () => Promise<GpuDevice | null>;
+	},
+) {
+	const { capacity } = options;
+	const pace: Pace = { units: 1024 };
+	const sizes = {
+		asked: BATCH_ITEMS * kernel.asked * 4,
+		uniform: PIECES * UNIFORM_STRIDE,
+		records: BATCH_ITEMS * kernel.record * 4,
+		rows: BATCH_ROWS * kernel.row * 4,
+	};
+	const resultBytes = LANDED_BYTES + sizes.records + sizes.rows;
+	const slotBytes =
+		LANDED_BYTES + sizes.asked + sizes.uniform + sizes.records + sizes.rows + resultBytes;
+	let opening: Promise<Kernels | null> | null = null;
+	let failure: string | null = null;
+	let status: RecordStatus = {
+		refused: null,
+		packMs: 0,
+		bytes: 0,
+		submissions: 0,
+		longestSubmissionMs: 0,
+		items: 0,
+		blockMs: 0,
+	};
+
+	function kernels(): Promise<Kernels | null> {
+		opening ??= (options.device ?? openDevice)()
+			.then((device) => device && build(device))
+			.catch((error) => {
+				failure = `gpu-kernels: ${String(error).slice(0, 200)}`;
+				return null;
+			});
+		return opening.then((held) => (failure ? null : held));
+	}
+	async function build(device: GpuDevice): Promise<Kernels> {
+		const storage = (binding: number, type: string) => ({
+			binding,
+			visibility: COMPUTE,
+			buffer: { type },
+		});
+		const layout = device.createBindGroupLayout({
+			entries: [
+				{
+					binding: 0,
+					visibility: COMPUTE,
+					buffer: {
+						type: 'uniform',
+						hasDynamicOffset: true,
+						minBindingSize: 4 * kernel.uniformWords,
+					},
+				},
+				...[1, 2, 3, 4].map((binding) => storage(binding, 'read-only-storage')),
+				...[5, 6, 7].map((binding) => storage(binding, 'storage')),
+			],
+		});
+		void device.lost.then(() => {
+			// A device that was lost may come back once.
+			opening = null;
+		});
+		device.addEventListener('uncapturederror', ({ error }) => {
+			failure ??= `gpu-error: ${error.message.slice(0, 200)}`;
+		});
+		const pipeline = await device.createComputePipelineAsync({
+			layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+			compute: {
+				module: device.createShaderModule({ code: kernel.code }),
+				entryPoint: kernel.entry,
+			},
+		});
+		return { device, pipeline, layout };
+	}
+
+	const refuse = (refused: string) => {
+		status = { ...status, refused };
+		return null;
+	};
+
+	/** Runs steps in slices; `null` when it was stopped. */
+	async function run<T>(
+		steps: Generator<void, T, undefined>,
+		ended: () => boolean,
+	): Promise<T | null> {
+		let since = performance.now();
+		for (let step = steps.next(); ; step = steps.next()) {
+			if (step.done) return step.value;
+			if (performance.now() - since < SLICE_MS) continue;
+			await yieldBehind();
+			if (ended()) return null;
+			since = performance.now();
+		}
+	}
+
+	async function open<Request, Block>(
+		packing: () => Generator<void, RecordTask<Request, Block> | string, undefined>,
+		ended: () => boolean,
+		own: { buffers: GpuBuffer[]; lease: CapacityLease | null },
+	): Promise<Open<Request, Block> | null> {
+		const held = await kernels();
+		if (ended()) return null;
+		if (!held) return refuse(failure ?? 'no-gpu');
+		const started = performance.now();
+		const task = await run(packing(), ended);
+		if (task === null) return null;
+		if (typeof task === 'string') return refuse(task);
+		const { device, layout } = held;
+		const { parts, spare = 0 } = task;
+		if (parts.length !== PARTS) throw new Error('record-parts');
+		const bytes = parts.map((part, i) => part.byteLength + (i === PARTS - 1 ? spare : 0));
+		if (Math.max(...bytes) > device.limits.maxStorageBufferBindingSize)
+			return refuse('buffer-size');
+		const gpu = bytes.reduce((sum, size) => sum + size, 0) + BATCHES * slotBytes;
+		own.lease = capacity?.reserve(kernel.owner, { gpu, cpu: 0 }, 'job-scratch') ?? null;
+		if (capacity && !own.lease) return refuse('optical-budget');
+		const buffer = (size: number, usage: number) => {
+			const made = device.createBuffer({ size, usage });
+			own.buffers.push(made);
+			return made;
+		};
+		const slots: Slot[] = [];
+		let tables: GpuBuffer[] = [];
+		const room = await hasRoom(device, () => {
+			tables = bytes.map((size) => buffer(size, USAGE.storage | USAGE.to));
+			for (const [i, part] of parts.entries()) device.queue.writeBuffer(tables[i]!, 0, part);
+			for (let i = 0; i < BATCHES; i++) {
+				const asked = buffer(sizes.asked, USAGE.storage | USAGE.to);
+				const uniform = buffer(sizes.uniform, USAGE.uniform | USAGE.to);
+				const written = USAGE.storage | USAGE.from | USAGE.to;
+				const records = buffer(sizes.records, written);
+				const rows = buffer(sizes.rows, written);
+				const landed = buffer(LANDED_BYTES, written);
+				const bound = [uniform, ...tables, asked, records, rows, landed];
+				slots.push({
+					asked,
+					uniform,
+					records,
+					rows,
+					landed,
+					result: buffer(resultBytes, USAGE.read | USAGE.to),
+					group: device.createBindGroup({
+						layout,
+						entries: bound.map((part, binding) => ({
+							binding,
+							resource:
+								binding === 0 ? { buffer: part, size: 4 * kernel.uniformWords } : { buffer: part },
+						})),
+					}),
+				});
+			}
+		}).catch(() => false);
+		if (ended()) return null;
+		if (!room) {
+			capacity?.noteShortage();
+			return refuse('out-of-memory');
+		}
+		status = { ...status, refused: null, packMs: performance.now() - started, bytes: gpu };
+		return { held, task, tables, slots };
+	}
+
+	/** Runs the items on one slot; `null` when the GPU is gone, `'full'` when they left too much. */
+	async function trace(
+		{ held: { device, pipeline }, task: { uniforms } }: Open<never, never>,
+		slot: Slot,
+		asked: readonly Uint32Array[],
+	): Promise<{ records: Uint32Array; rows: Uint32Array } | 'full' | null> {
+		const total = asked.reduce((sum, { length }) => sum + length, 0) / kernel.asked;
+		const nothing = new Uint32Array(0);
+		if (total === 0) return failure ? null : { records: nothing, rows: nothing };
+		const all = new Uint32Array(total * kernel.asked);
+		let at = 0;
+		for (const part of asked) {
+			all.set(part, at);
+			at += part.length;
+		}
+		device.queue.writeBuffer(slot.asked, 0, all);
+		const recordBytes = total * kernel.record * 4;
+		const pacer = createPacer(device, pace, (ms) => {
+			status = {
+				...status,
+				submissions: status.submissions + 1,
+				longestSubmissionMs: Math.max(status.longestSubmissionMs, ms),
+			};
+		});
+		for (let first = 0, piece = 0; first < total; piece++) {
+			const fits = FEWEST * Math.max(1, Math.round(pace.units / FEWEST));
+			const count = Math.min(fits, total - first);
+			const words = uniforms.slice();
+			words.set([first, count, BATCH_ROWS], PIECE_WORD);
+			device.queue.writeBuffer(slot.uniform, piece * UNIFORM_STRIDE, words);
+			const encoder = device.createCommandEncoder();
+			if (first === 0) {
+				encoder.clearBuffer(slot.landed, 0, LANDED_BYTES);
+				encoder.clearBuffer(slot.records, 0, recordBytes);
+			}
+			const pass = encoder.beginComputePass();
+			pass.setPipeline(pipeline);
+			pass.setBindGroup(0, slot.group, [piece * UNIFORM_STRIDE]);
+			pass.dispatchWorkgroups(Math.ceil(count / 64));
+			pass.end();
+			first += count;
+			if (first === total) {
+				const into = slot.result;
+				encoder.copyBufferToBuffer(slot.landed, 0, into, 0, LANDED_BYTES);
+				encoder.copyBufferToBuffer(slot.records, 0, into, LANDED_BYTES, recordBytes);
+				encoder.copyBufferToBuffer(slot.rows, 0, into, LANDED_BYTES + sizes.records, sizes.rows);
+			}
+			await pacer.submit(encoder.finish(), count);
+		}
+		if (failure) return null;
+		await slot.result.mapAsync(MAP_READ, 0, resultBytes);
+		const mapped = slot.result.getMappedRange(0, resultBytes);
+		const landed = new Uint32Array(mapped, 0, 1)[0]!;
+		const full = landed > BATCH_ROWS;
+		const read = full
+			? null
+			: {
+					records: new Uint32Array(mapped, LANDED_BYTES, recordBytes / 4).slice(),
+					rows: new Uint32Array(mapped, LANDED_BYTES + sizes.records, landed * kernel.row).slice(),
+				};
+		slot.result.unmap();
+		if (!read) return 'full';
+		status = { ...status, items: status.items + total };
+		return read;
+	}
+
+	/** What each request left: its items in their places, and rows in the order they fell. */
+	function sorted(
+		asked: readonly Uint32Array[],
+		{ records, rows }: { readonly records: Uint32Array; readonly rows: Uint32Array },
+	): Records[] {
+		const { key, row, record } = kernel;
+		const starts = new Uint32Array(records.length / record + 1);
+		const mask = 2 ** ROOT_BITS - 1;
+		for (let at = 0; at < rows.length; at += row) starts[(rows[at + key]! & mask) + 1]!++;
+		for (let i = 1; i < starts.length; i++) starts[i]! += starts[i - 1]!;
+		const inOrder = new Uint32Array(rows.length);
+		for (let at = 0; at < rows.length; at += row) {
+			const word = rows[at + key]!;
+			const place = starts[word & mask]! + (word >>> ROOT_BITS);
+			inOrder.set(rows.subarray(at, at + row), place * row);
+		}
+		let first = 0;
+		return asked.map(({ length }) => {
+			const last = first + length / kernel.asked;
+			const from = starts[first]!;
+			const mine = {
+				records: records.subarray(first * record, last * record),
+				rows: inOrder.subarray(from * row, starts[last]! * row),
+				starts: starts.slice(first, last + 1).map((start) => start - from),
+			};
+			first = last;
+			return mine;
+		});
+	}
+
+	return {
+		/** Compiles the kernels ahead of the first task. */
+		warm: () => void kernels(),
+		status: (): RecordStatus => status,
+		/** Works for one session until `end`. A request has at most `most` items. */
+		begin<Request, Block>(input: {
+			readonly most: number;
+			readonly pack: () => Generator<void, RecordTask<Request, Block> | string, undefined>;
+			readonly onRoom?: () => void;
+		}): RecordSession<Request, Block> {
+			const { most, pack, onRoom } = input;
+			const together = Math.floor(BATCH_ITEMS / most);
+			let ended = false;
+			let busy = 0;
+			let now: Open<Request, Block> | null = null;
+			const idle: Slot[] = [];
+			const orders: Order<Request, Block>[] = [];
+			let out = 0;
+			let flushing = false;
+			const own: { buffers: GpuBuffer[]; lease: CapacityLease | null } = {
+				buffers: [],
+				lease: null,
+			};
+			const close = () => {
+				if (busy) return;
+				for (const buffer of own.buffers.splice(0)) buffer.destroy();
+				own.lease?.release();
+				own.lease = null;
+			};
+			const end = () => {
+				ended = true;
+				now = null;
+				for (const { answer } of orders.splice(0)) answer(null);
+				close();
+			};
+			busy++;
+			const ready = open(pack, () => ended, own)
+				.catch((error) => refuse(`gpu-pack: ${String(error).slice(0, 200)}`))
+				.then((opened) => {
+					busy--;
+					if (!opened || ended) {
+						end();
+						return false;
+					}
+					now = opened;
+					idle.push(...opened.slots);
+					onRoom?.();
+					return true;
+				});
+
+			/** Answers every order of the batch, in halves if together they leave too much. */
+			async function serve(
+				opened: Open<Request, Block>,
+				batch: readonly Order<Request, Block>[],
+				slot: Slot,
+				known?: readonly Uint32Array[],
+			): Promise<void> {
+				const { task, held, tables } = opened;
+				const asked = known ? [...known] : [];
+				const write = (offset: number, data: Float32Array) => {
+					const [table, start] = [PARTS - 1, task.parts[PARTS - 1]!.byteLength];
+					held.device.queue.writeBuffer(tables[table]!, start + offset, data);
+				};
+				if (!known)
+					for (const { request } of batch) {
+						const words = await run(task.ask(request, write), () => ended);
+						if (words) asked.push(words);
+						if (!words || ended) return refuseAll(batch);
+					}
+				const read = await trace(opened as unknown as Open<never, never>, slot, asked);
+				if (ended || !read) return refuseAll(batch);
+				if (read === 'full') {
+					if (batch.length === 1) return refuseAll(batch);
+					const half = batch.length >> 1;
+					await serve(opened, batch.slice(0, half), slot, asked.slice(0, half));
+					return serve(opened, batch.slice(half), slot, asked.slice(half));
+				}
+				const parts = sorted(asked, read);
+				let since = performance.now();
+				const lap = () => {
+					status = { ...status, blockMs: status.blockMs + performance.now() - since };
+				};
+				for (const [i, { request, answer }] of batch.entries()) {
+					const steps = task.assemble(request, parts[i]!);
+					let step = steps.next();
+					for (; !step.done && !ended; step = steps.next())
+						if (performance.now() - since > SLICE_MS) {
+							lap();
+							await yieldBehind();
+							since = performance.now();
+						}
+					answer(step.done ? step.value : null);
+				}
+				lap();
+			}
+			function refuseAll(batch: readonly Order<Request, Block>[]): void {
+				for (const { answer } of batch) answer(null);
+			}
+			function flush(): void {
+				flushing = false;
+				while (now && idle.length && orders.length) {
+					const slot = idle.pop()!;
+					const batch = orders.splice(0, together);
+					busy++;
+					void serve(now, batch, slot)
+						.catch(() => {
+							refuseAll(batch);
+							// The device is gone, or a block could not be made here: the session says why.
+							now = null;
+						})
+						.finally(() => {
+							busy--;
+							if (ended) return close();
+							if (!now) return end();
+							idle.push(slot);
+							flush();
+							onRoom?.();
+						});
+				}
+			}
+
+			const helper = {
+				get room() {
+					return now && !failure ? BATCHES * together - out : 0;
+				},
+				take(request: Request) {
+					if (!now?.task.accepts(request)) return Promise.resolve(null);
+					out++;
+					return new Promise<Block | null>((resolve) => {
+						let open_ = true;
+						orders.push({
+							request,
+							answer: (block) => {
+								if (open_) out--;
+								open_ = false;
+								resolve(block);
+							},
+						});
+						// Whoever hands out blocks hands out many: they go together.
+						if (!flushing) {
+							flushing = true;
+							queueMicrotask(flush);
+						}
+					});
+				},
+			};
+			return { ready, helper: () => (ended || failure ? null : helper), end };
+		},
+	};
+}

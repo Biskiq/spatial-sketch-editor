@@ -47,6 +47,13 @@ import {
 	type ReconstructionMethod,
 	type SinkhornOptions,
 } from './receiver-reconstruction';
+import {
+	evaluateWs6Progress,
+	WS6_CANONICAL_COMMIT_ROOTS,
+	type Ws6ProductionPlan,
+	type Ws6Progress,
+} from './ws6-allocation';
+import { ws6ProgressFlagFields, type Ws6MilestoneReplyFlags } from './ws6-delivery';
 
 export const PROGRESSIVE_EVENT_METADATA_BYTES = 128;
 export const PROGRESSIVE_ROOT_SCORE_METADATA_BYTES = 96;
@@ -62,6 +69,7 @@ export type ProgressiveByteEstimate = {
 		readonly eventStore: number;
 		readonly rootScoreTable: number;
 		readonly mesh: number;
+		readonly wrapper: number;
 	};
 };
 
@@ -70,6 +78,21 @@ export type ProgressiveSourceConfig = {
 	readonly baseGain: number;
 	/** Planned total roots N_i for this source (including misses). */
 	readonly roots: number;
+};
+
+/**
+ * Optional WS6-correct plan binding. When present, chunks must be canonical
+ * 256-root aligned continuations of the plan's per-replicate prefix, and every
+ * milestone carries an evaluated progress label (`first`/`refining`/`settled`/
+ * `limited`) or refuses as withheld without overwriting prior publication.
+ */
+export type ProgressiveWs6PlanBinding = {
+	readonly plan: Ws6ProductionPlan;
+	readonly realizationKey: string;
+	readonly continuationId?: string;
+	/** sourceId → replicateId → plan replicate index. Required when R > 1. */
+	readonly replicateIndexBySource?: Readonly<Record<string, Readonly<Record<string, number>>>>;
+	readonly flags?: Ws6MilestoneReplyFlags;
 };
 
 export type ProgressiveSessionOptions = {
@@ -90,10 +113,14 @@ export type ProgressiveSessionOptions = {
 	readonly capacityOwner?: string;
 	readonly maxEventCount?: number;
 	readonly maxRootScoreEntries?: number;
+	/** Accounted receiver wrapper bytes (bindings, leaf patch keys) when held with the mesh. */
+	readonly wrapperBytes?: number;
 	readonly neumann?: NeumannOptions;
 	readonly sinkhorn?: SinkhornOptions;
 	readonly certifiedMaxCollapsedFraction?: number;
 	readonly certifiedMaxInheritedCountFraction?: number;
+	/** WS6-correct production plan binding and progress labels. */
+	readonly ws6?: ProgressiveWs6PlanBinding;
 };
 
 export type ProgressiveSessionStatus = {
@@ -156,6 +183,8 @@ export type ProgressiveMilestoneResult =
 			readonly generationBytes: number;
 			readonly swapPeakBytes: number;
 			readonly coexistenceBytes: number;
+			/** Present when the session is bound to a WS6 production plan. */
+			readonly ws6Progress?: Ws6Progress;
 	  }
 	| {
 			readonly ok: false;
@@ -175,6 +204,7 @@ export type ProgressiveReadResult =
 			readonly field: ReconstructedReceiverField;
 			readonly rootsBySource: Readonly<Record<string, number>>;
 			readonly bytes: number;
+			readonly ws6Progress?: Ws6Progress;
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
@@ -216,6 +246,7 @@ export function estimateProgressiveSessionBytes(input: {
 	readonly plannedRootsTotal: number;
 	readonly maxEventCount?: number;
 	readonly maxRootScoreEntries?: number;
+	readonly wrapperBytes?: number;
 }): ProgressiveByteEstimate {
 	const leaves = input.mesh.cells.filter((cell) => cell.isLeaf).length;
 	const dimension = Math.max(1, input.dimension);
@@ -234,15 +265,16 @@ export function estimateProgressiveSessionBytes(input: {
 	const rootMetadataBytes = maxRootScores * PROGRESSIVE_ROOT_SCORE_METADATA_BYTES;
 	const rootScoreTable = rootArrayBytes + rootMetadataBytes;
 	const mesh = Math.max(0, Math.ceil(input.mesh.estimatedBytes));
+	const wrapper = Math.max(0, Math.ceil(input.wrapperBytes ?? 0));
 	const typedArrayBytes = fluxArrays + eventArrayBytes + rootArrayBytes;
-	const metadataBytes = eventMetadataBytes + rootMetadataBytes + mesh;
-	const cpu = fluxArrays + eventStore + rootScoreTable + mesh;
+	const metadataBytes = eventMetadataBytes + rootMetadataBytes + mesh + wrapper;
+	const cpu = fluxArrays + eventStore + rootScoreTable + mesh + wrapper;
 	return freezeContract({
 		cpu,
 		gpu: 0,
 		typedArrayBytes,
 		metadataBytes,
-		breakdown: { fluxArrays, eventStore, rootScoreTable, mesh },
+		breakdown: { fluxArrays, eventStore, rootScoreTable, mesh, wrapper },
 	});
 }
 
@@ -342,6 +374,7 @@ type PublishedGeneration = {
 	readonly lease: CapacityLease;
 	readonly bytes: number;
 	readonly rootsBySource: Readonly<Record<string, number>>;
+	readonly ws6Progress?: Ws6Progress;
 	released: boolean;
 };
 
@@ -398,6 +431,34 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				message: `Source ${String(source.sourceId)} needs positive integer roots and a finite nonnegative base gain.`,
 			};
 	}
+	const ws6 = options.ws6;
+	const ws6CommittedBySource: Record<string, number[]> | null = ws6 ? {} : null;
+	if (ws6) {
+		if (ws6.plan.contract !== 'g4-ws6-production-plan/v1')
+			return {
+				ok: false,
+				reason: 'ws6-invalid-plan',
+				message: 'Progressive session requires a WS6 production plan contract.',
+			};
+		const planIds = ws6.plan.sources.map((source) => source.sourceId).sort(compareCodeUnits);
+		const configIds = [...sourceIds].sort(compareCodeUnits);
+		if (planIds.length !== configIds.length || planIds.some((id, i) => id !== configIds[i]))
+			return {
+				ok: false,
+				reason: 'ws6-source-mismatch',
+				message: 'WS6 plan sources must match the configured progressive sources exactly.',
+			};
+		for (const source of ws6.plan.sources) {
+			const config = options.sources.find((c) => c.sourceId === source.sourceId)!;
+			if (config.roots !== source.targetRoots)
+				return {
+					ok: false,
+					reason: 'ws6-plan-mismatch',
+					message: `WS6 plan target ${source.targetRoots} differs from configured roots ${config.roots} for ${source.sourceId}.`,
+				};
+			ws6CommittedBySource![source.sourceId] = new Array<number>(ws6.plan.replicateCount).fill(0);
+		}
+	}
 	if (!ownership.isCurrentSnapshot(snapshot))
 		return {
 			ok: false,
@@ -441,6 +502,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 		...(options.maxRootScoreEntries !== undefined
 			? { maxRootScoreEntries: options.maxRootScoreEntries }
 			: {}),
+		...(options.wrapperBytes !== undefined ? { wrapperBytes: options.wrapperBytes } : {}),
 	});
 	const owner = options.capacityOwner ?? 'g4-receiver-progressive';
 	const ownerToken = { owner };
@@ -487,6 +549,18 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 			generationState: 'current',
 			provenance: 'g4-progressive-mesh',
 		}),
+		...(estimate.breakdown.wrapper > 0
+			? [
+					entry({
+						id: `${sessionId}-wrapper`,
+						category: 'domain-support',
+						bytes: estimate.breakdown.wrapper,
+						generationKey: sessionId,
+						generationState: 'current',
+						provenance: 'g4-progressive-wrapper',
+					}),
+				]
+			: []),
 	]);
 	let released = false;
 	let releaseReason: 'store-released' | 'snapshot-released' | null = null;
@@ -512,6 +586,60 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 		options.maxRootScoreEntries ?? plannedRootsTotal * Math.min(leaves.length, 4),
 	);
 	let rootScoreEntryCount = 0;
+	let ws6NextMilestone = 0;
+
+	const ws6ReplicateIndex = (sourceId: string, replicateId: string): number | null => {
+		if (!ws6 || !ws6CommittedBySource) return null;
+		if (ws6.plan.replicateCount === 1) return 0;
+		const mapped = ws6.replicateIndexBySource?.[sourceId]?.[replicateId];
+		return mapped !== undefined &&
+			Number.isInteger(mapped) &&
+			mapped >= 0 &&
+			mapped < ws6.plan.replicateCount
+			? mapped
+			: null;
+	};
+
+	const evaluateWs6AtMilestone = ():
+		| { readonly ok: true; readonly progress?: Ws6Progress }
+		| { readonly ok: false; readonly reason: string; readonly message: string } => {
+		if (!ws6 || !ws6CommittedBySource) return { ok: true };
+		const flags = ws6.flags ?? {};
+		const evaluated = evaluateWs6Progress({
+			plan: ws6.plan,
+			committedBySource: ws6CommittedBySource,
+			realizationKey: ws6.realizationKey,
+			...(ws6.continuationId !== undefined ? { continuationId: ws6.continuationId } : {}),
+			...ws6ProgressFlagFields(flags),
+		});
+		if (!evaluated.ok) return { ok: false, reason: evaluated.reason, message: evaluated.message };
+		if (evaluated.disposition === 'withheld')
+			return {
+				ok: false,
+				reason: evaluated.reasons[0] ?? 'ws6-withheld',
+				message: `WS6 progress withheld: ${evaluated.reasons.join(', ')}.`,
+			};
+		return { ok: true, progress: evaluated.progress };
+	};
+
+	const ws6MilestoneReady = (): number => {
+		if (!ws6 || !ws6CommittedBySource) return ws6NextMilestone;
+		for (let k = ws6NextMilestone; k < ws6.plan.milestones.length; k++) {
+			const milestone = ws6.plan.milestones[k]!;
+			let reached = true;
+			for (const source of ws6.plan.sources) {
+				const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
+				const required = entry?.cumulativePerReplicate ?? 0;
+				const committed = ws6CommittedBySource[source.sourceId]!;
+				if (committed.some((count) => count < required)) {
+					reached = false;
+					break;
+				}
+			}
+			if (reached) return k;
+		}
+		return -1;
+	};
 
 	const releaseChunkResources = (chunk: ActiveChunk) => {
 		if (activeChunk === chunk) activeChunk = null;
@@ -783,6 +911,35 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 					reason: 'root-budget-exceeded',
 					message: `Chunk would exceed planned roots ${source.roots} for source ${input.sourceId}.`,
 				};
+			if (ws6 && ws6CommittedBySource) {
+				if (input.count % WS6_CANONICAL_COMMIT_ROOTS !== 0)
+					return {
+						ok: false,
+						reason: 'ws6-block-unaligned',
+						message: `WS6 chunks must be multiples of ${WS6_CANONICAL_COMMIT_ROOTS} roots.`,
+					};
+				const replicateIndex = ws6ReplicateIndex(input.sourceId, input.replicateId);
+				if (replicateIndex === null)
+					return {
+						ok: false,
+						reason: 'ws6-unknown-replicate',
+						message: `WS6 plan has no replicate mapping for ${input.sourceId}/${input.replicateId}.`,
+					};
+				const planSource = ws6.plan.sources.find((s) => s.sourceId === input.sourceId)!;
+				const committed = ws6CommittedBySource[input.sourceId]![replicateIndex]!;
+				if (input.firstOrdinal !== committed)
+					return {
+						ok: false,
+						reason: 'ws6-prefix-gap',
+						message: `WS6 chunk must start at committed ordinal ${committed} for ${input.sourceId}/${input.replicateId}.`,
+					};
+				if (committed + input.count > planSource.targetPerReplicate)
+					return {
+						ok: false,
+						reason: 'ws6-target-exceeded',
+						message: `WS6 chunk would exceed the frozen per-replicate target ${planSource.targetPerReplicate}.`,
+					};
+			}
 			const stagingFluxBytes = leaves.length * dimension * 8 * 2;
 			const stagingRootBytes =
 				Math.min(maxRootScoreEntries, input.count * leaves.length) * dimension * 8;
@@ -1057,6 +1214,11 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 			}
 			rootsBySource[sourceId] = (rootsBySource[sourceId] ?? 0) + chunk.count;
 			missesBySource[sourceId] = (missesBySource[sourceId] ?? 0) + chunk.stagedMisses;
+			if (ws6 && ws6CommittedBySource) {
+				const replicateIndex = ws6ReplicateIndex(sourceId, chunk.replicateId)!;
+				ws6CommittedBySource[sourceId]![replicateIndex] =
+					ws6CommittedBySource[sourceId]![replicateIndex]! + chunk.count;
+			}
 			for (const rootId of chunk.stagedRootIds) committedRootIds.add(rootId);
 			omittedMassBound += chunk.stagedOmittedMassBound;
 			chunk.stagedRootScoreEntries = 0;
@@ -1095,6 +1257,28 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 					reason: 'no-roots',
 					message: 'Cannot publish a milestone before any roots are committed.',
 				};
+			let ws6Progress: Ws6Progress | undefined;
+			let ws6MilestonePublished = -1;
+			if (ws6) {
+				ws6MilestonePublished = ws6MilestoneReady();
+				if (ws6MilestonePublished < 0)
+					return {
+						ok: false,
+						status: 'unavailable',
+						reason: 'ws6-milestone-incomplete',
+						message:
+							'Committed roots do not yet reach the next declared WS6 production-plan milestone.',
+					};
+				const evaluated = evaluateWs6AtMilestone();
+				if (!evaluated.ok)
+					return {
+						ok: false,
+						status: 'withheld',
+						reason: evaluated.reason,
+						message: evaluated.message,
+					};
+				ws6Progress = evaluated.progress;
+			}
 			const generation = ++generationSequence;
 			const milestoneId = input?.milestoneId ?? `milestone-${milestoneSequence + 1}`;
 			const genEstimate = estimateGenerationBytes({
@@ -1257,11 +1441,13 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				lease: genLease,
 				bytes: genEstimate.cpu,
 				rootsBySource: freezeContract({ ...rootsBySource }),
+				...(ws6Progress ? { ws6Progress } : {}),
 				released: false,
 			};
 			genRecord = published;
 			currentGeneration = published;
 			milestoneSequence += 1;
+			if (ws6MilestonePublished >= 0) ws6NextMilestone = ws6MilestonePublished + 1;
 			if (oldGeneration) releaseGenerationResources(oldGeneration);
 			ownership.releaseResident(scratchAdmission.handle);
 			return {
@@ -1274,6 +1460,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				generationBytes: genEstimate.cpu,
 				swapPeakBytes,
 				coexistenceBytes,
+				...(ws6Progress ? { ws6Progress } : {}),
 			};
 		},
 		readCurrent() {
@@ -1294,6 +1481,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				field: generation.field,
 				rootsBySource: generation.rootsBySource,
 				bytes: generation.bytes,
+				...(generation.ws6Progress ? { ws6Progress: generation.ws6Progress } : {}),
 			};
 		},
 		readHistory() {

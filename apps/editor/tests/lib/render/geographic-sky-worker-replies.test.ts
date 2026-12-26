@@ -84,7 +84,7 @@ class StubWorker {
 						id: request.id,
 						ok: true,
 						ms: 1,
-						solution: { bands: request.bands, rayleigh: empty, aerosol: empty, groundIrradiance: empty },
+						solution: { bands: request.bands, moments: empty, groundIrradiance: empty },
 					},
 				}),
 			);

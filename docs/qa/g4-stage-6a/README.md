@@ -254,7 +254,7 @@ regression test fails on the old behavior.
 - **Deviation W8 coverage.** IOR, absorption and dielectric fog edits are not reachable while
   dielectric casters are withheld. Weather and remote blockers reach G4 only through D1's
   settled source key. Alpha asset arrival, Save, Escape and scrub are not separately exercised.
-  Stage and Preview on both backends (I2) are not booted here.
+  Stage and Preview (I2) are not booted here; Stage 6b now requires WebGPU only.
 - **Owner decision needed: dielectric casters.** Activating them needs a qualified D1
   ordinary/specular partition. Until then they stay withheld.
 - **Coverage gap: studio and non-geographic scenes.** With no settled D1 there is no caustic.
@@ -262,8 +262,8 @@ regression test fails on the old behavior.
 
 ## Stage 6b handoff
 
-1. Live Stage and Preview on WebGL2 and WebGPU with the production canvases booted (I2), and
-   visual acceptance against the owner's target.
+1. Live Stage and Preview on verified WebGPU with the production canvases booted (I2), and
+   visual acceptance against the owner's target. WebGL2 is superseded for G4.
 2. Measured device capacity (U9) and scheduling (U11) on live target devices, including the Hall's
    7.9 s update and shared worker-wide capacity plumbing.
 3. A8 retained-store rescale without re-trace, or an explicit residency decision against it.

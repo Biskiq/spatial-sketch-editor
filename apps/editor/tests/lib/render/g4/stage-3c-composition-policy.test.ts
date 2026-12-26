@@ -41,6 +41,7 @@ function eyeSample(overrides: Partial<EyePathSample> = {}): EyePathSample {
 		mode: 'gated-hybrid',
 		radiance: total,
 		contributions: [],
+		bounce: null,
 		ownership: {
 			retainedQ,
 			explicitU,
@@ -207,6 +208,34 @@ describe('Stage 3c F7 coverage and fallbacks', () => {
 		expect(result.channels.retainedQ).toEqual([0, 0, 0]);
 		expect(result.coverage.labels).toEqual(
 			expect.arrayContaining(['no-d1', 'closure-miss']),
+		);
+		expect(result.additive.ok).toBe(true);
+	});
+
+	it('composes the explicit studio/no-d1 Q field under no-d1 labels, unqualified', () => {
+		const result = composeCausticSample({
+			ordinary: [0.3, 0.2, 0.1],
+			eye: eyeSample({
+				labels: ['local-q-exact', 'studio-no-d1', 'explicit-diffuse-route'],
+			}),
+			d1: 'missing',
+			closureMiss: true,
+		});
+		expect(result.fallback).toBe('none');
+		expect(result.coverage.noD1).toBe(true);
+		expect(result.coverage.closureMiss).toBe(true);
+		expect(result.coverage.qualified).toBe(false);
+		expect(result.qualified).toBe(false);
+		expect(result.causticQualified).toBe(true);
+		expect(result.channels.retainedQ).toEqual([0.2, 0.4, 0.6]);
+		expect(result.coverage.labels).toEqual(
+			expect.arrayContaining([
+				'no-d1',
+				'closure-miss',
+				'qualified-false',
+				'studio-no-d1',
+				'explicit-diffuse-route',
+			]),
 		);
 		expect(result.additive.ok).toBe(true);
 	});
@@ -501,5 +530,30 @@ describe('Stage 3c ownership filters and fractional boundaries', () => {
 		expect(metalControl.channels.retainedQ).toEqual([0, 0, 0]);
 		expect(metalControl.channels.combined).toEqual([0.1, 0.1, 0.1]);
 		expect(metalControl.additive.ok).toBe(true);
+	});
+
+	it('keeps a mirrored sun additive through filtering, and still reports a mismatched sample', () => {
+		const ordinary = [25046923.624555707, 1.1e7, 3.3e6] as const;
+		const retainedQ = [0.1, 0.7, 0.3] as const;
+		const sun = channels({
+			ordinary: [...ordinary],
+			retainedQ: [...retainedQ],
+			explicitU: [0, 0, 0],
+			combined: [0, 1, 2].map((c) => ordinary[c]! + retainedQ[c]!) as [number, number, number],
+		});
+		const weighted = (value: CausticLinearChannels) =>
+			Array.from({ length: 5 }, () => ({
+				weight: 0.2,
+				alpha: 1,
+				foregroundOccluder: false,
+				channels: value,
+			}));
+		const exact = filterFractionalComposition(weighted(sun));
+		expect(exact.additive).toEqual({ ok: true, maxError: 0 });
+		const wrong = filterFractionalComposition(
+			weighted({ ...sun, combined: [sun.combined[0] + 1, sun.combined[1], sun.combined[2]] }),
+		);
+		expect(wrong.additive.ok).toBe(false);
+		expect(wrong.labels).toContain('composition-additive-mismatch');
 	});
 });

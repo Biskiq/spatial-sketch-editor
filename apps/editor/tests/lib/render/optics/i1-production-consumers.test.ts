@@ -337,6 +337,28 @@ describe('I1 production consumer integration', () => {
 		}
 	});
 
+	it('leaves the work of the present alone when an old request was already stopped', async () => {
+		const state = setup();
+		try {
+			expect((await state.queries.accept()).status).toBe('installed');
+			const worker = state.worker();
+			worker.holdNextJobs();
+			const running = state.queries.diffuse(diffuseJob());
+			await waitFor(() => worker.posted.some((entry) => isProduct(entry.message, 'd1-diffuse')));
+			const old = diffuseJob();
+			const stopped = await state.queries.diffuse(
+				{ ...old, sources: { ...old.sources, key: 'before' } },
+				AbortSignal.abort(),
+			);
+			expect(stopped.status).toBe('cancelled');
+			worker.releaseJobs();
+			await expect(running).resolves.not.toMatchObject({ status: 'superseded' });
+			await expect(running).resolves.not.toMatchObject({ status: 'cancelled' });
+		} finally {
+			state.dispose();
+		}
+	});
+
 	it('keeps the admitted worker slot until the cancelled product proves settlement', async () => {
 		const state = setup();
 		try {

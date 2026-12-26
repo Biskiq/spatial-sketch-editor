@@ -1,0 +1,353 @@
+/**
+ * G4 Stage 6b WS4a · receiver geometry reuse per geometry epoch.
+ *
+ * Receiver charts and patch bindings depend only on the accepted scene's
+ * geometry epoch, its occurrence/mesh/transform/material structure, and the
+ * receiver build budget. They do not depend on sources, shading, the caustic
+ * transport route or a display-page replan. One bounded entry is retained per
+ * optical scene and is replaced (released) when the geometry key changes; the
+ * entry is never a second solver, scheduler or capacity authority.
+ */
+import { holdShared, type SharedCharge } from '../optics/shared-charge';
+import { coarsestCellM, type BaseCells } from './receiver-areas';
+import type { ReceiverMesh } from './receiver-coverage';
+import type { OpticalScene } from '../optics/scene';
+import type { OpticalCapacity } from '../optics/capacity';
+import type { DependencyProof, ReceiverGeometryDependencies } from './lifecycle-dependencies';
+import {
+	bindReceiverGeometryDependencies,
+	proveReceiverGeometryReuse,
+	receiverGeometryKey,
+} from './lifecycle-dependencies';
+import type { buildV1ReceiverGeometry } from './receiver-v1-geometry';
+
+export type BuiltReceiverGeometry = Extract<
+	ReturnType<typeof buildV1ReceiverGeometry>,
+	{ ok: true }
+>;
+
+export type ReceiverGeometryCacheStats = {
+	readonly builds: number;
+	readonly reuses: number;
+	readonly invalidations: number;
+	readonly releases: number;
+	/** Modeled payload size of the single resident entry (not a ledger figure). */
+	readonly residentBytesModeled: number;
+	readonly residentKey: string | null;
+	readonly lastProof: DependencyProof | null;
+};
+
+/** Most of the cell limit the base may take; the rest is for refinement. */
+const BASE_LEAF_SHARE = 0.5;
+
+/**
+ * Cells a base mesh may use under a job's cell limit. This one limit does not grow with memory: cells
+ * are JavaScript objects, and those of a page and its workers share 4 GB on any machine. Past it the
+ * page is lost, so a World whose coarsest cells are more is refused.
+ */
+export function baseLeafLimit(maxLeaves: number): number {
+	return Math.floor(maxLeaves * BASE_LEAF_SHARE);
+}
+
+/** What a receiver mesh keeps in memory, as parts that several owners can share. */
+export type ReceiverChargePart = { readonly object: object; readonly bytes: number };
+
+const CHARGE_PARTS = new WeakMap<ReceiverMesh, readonly ReceiverChargePart[]>();
+
+export function setReceiverChargeParts(
+	mesh: ReceiverMesh,
+	parts: readonly ReceiverChargePart[],
+): void {
+	CHARGE_PARTS.set(mesh, parts);
+}
+
+/** The parts of a mesh its session charged, or null for a mesh built without a ledger. */
+export function receiverChargeParts(mesh: ReceiverMesh): readonly ReceiverChargePart[] | null {
+	return CHARGE_PARTS.get(mesh) ?? null;
+}
+
+export type ReceiverGeometryAcquireResult = {
+	readonly key: string;
+	readonly dependencies: ReceiverGeometryDependencies;
+	readonly built: BuiltReceiverGeometry;
+	readonly cells: BaseCells;
+	readonly coarsened: boolean;
+	readonly reused: boolean;
+	readonly proof: DependencyProof;
+};
+
+type CacheEntry = {
+	key: string;
+	dependencies: ReceiverGeometryDependencies;
+	readonly built: BuiltReceiverGeometry;
+	readonly cells: BaseCells;
+	readonly castersKey: string;
+	readonly coarsened: boolean;
+	readonly modeledBytes: number;
+	readonly capacity?: OpticalCapacity;
+	lease: SharedCharge | null;
+	readonly cacheId: string;
+	pinned: boolean;
+};
+
+type CacheState = {
+	entry: CacheEntry | null;
+	builds: number;
+	reuses: number;
+	invalidations: number;
+	releases: number;
+	lastProof: DependencyProof | null;
+};
+
+const caches = new WeakMap<OpticalScene, CacheState>();
+let cacheSerial = 0;
+
+function mix(hash: number, value: string): number {
+	let h = hash >>> 0;
+	for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 0x01000193) >>> 0;
+	return h;
+}
+
+/**
+ * Exact occurrence/material structure digest: paths, mesh revisions, world
+ * matrices, parity, material ids (which encode optical material content) and
+ * unqualified markers, in sorted path order. Deterministic across renders.
+ */
+export function receiverGeometrySceneDigest(scene: OpticalScene): string {
+	const paths = [...scene.occurrences.keys()].sort();
+	let a = 0x811c9dc5;
+	let b = 0x9e3779b9;
+	const add = (value: string): void => {
+		a = mix(a, value);
+		b = mix(b, value);
+		b = Math.imul(b ^ 0x85ebca6b, 0x01000193) >>> 0;
+	};
+	add(`occurrences:${paths.length}`);
+	for (const path of paths) {
+		const occurrence = scene.occurrences.get(path);
+		if (!occurrence) continue;
+		add(`path:${path}`);
+		add(`mesh:${occurrence.record.mesh}`);
+		add(`world:${occurrence.record.world.join(',')}`);
+		add(`parity:${occurrence.parity}`);
+		add(`materials:${occurrence.materials.map((material) => material?.id ?? '-').join('\u0001')}`);
+	}
+	add(`unqualified:${scene.unqualified.join('\u0001')}`);
+	return `v1-geom:${paths.length}:${a.toString(16).padStart(8, '0')}${b
+		.toString(16)
+		.padStart(8, '0')}`;
+}
+
+/** Accounted payload bytes of one cached receiver geometry (calibrated mesh + wrapper). */
+export function estimateReceiverGeometryBytes(built: BuiltReceiverGeometry): number {
+	return built.accountedBytes;
+}
+
+function stateOf(scene: OpticalScene): CacheState {
+	let state = caches.get(scene);
+	if (!state) {
+		state = {
+			entry: null,
+			builds: 0,
+			reuses: 0,
+			invalidations: 0,
+			releases: 0,
+			lastProof: null,
+		};
+		caches.set(scene, state);
+	}
+	return state;
+}
+
+function unregisterEntry(entry: CacheEntry | null): void {
+	if (!entry) return;
+	entry.capacity?.unregisterCache(entry.cacheId);
+	if (entry.lease && !entry.lease.released()) {
+		entry.lease.release();
+	}
+	entry.lease = null;
+}
+
+export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCapacity) {
+	const state = stateOf(scene);
+	return {
+		/**
+		 * Reuse only when a verified proof matches the retained geometry key. A
+		 * different geometry epoch releases the old entry before the rebuild is
+		 * attempted, so a refused build cannot leave stale geometry resident.
+		 */
+		lookup(
+			dependencies: ReceiverGeometryDependencies,
+			castersKey = '',
+		): ReceiverGeometryAcquireResult | null {
+			const key = receiverGeometryKey(dependencies);
+			const entry = state.entry;
+			if (!entry) return null;
+			// The cell limit only decides whether a build coarsens. A full-resolution entry that
+			// fits another limit is the mesh that limit would build, so it takes its key.
+			if (
+				!entry.coarsened &&
+				entry.dependencies.maxLeaves !== dependencies.maxLeaves &&
+				entry.built.mesh.leafCount <= baseLeafLimit(dependencies.maxLeaves) &&
+				entry.key ===
+					receiverGeometryKey({ ...dependencies, maxLeaves: entry.dependencies.maxLeaves })
+			)
+				Object.assign(entry, { key, dependencies });
+			const proof = proveReceiverGeometryReuse(entry, dependencies);
+			// What casts, a matter of shading too, decides where a coarsened mesh keeps its fine cells.
+			const elsewhere = entry.cells.coarser.length > 0 && entry.castersKey !== castersKey;
+			if (entry.key !== key || proof.outcome !== 'reusable' || elsewhere) {
+				unregisterEntry(entry);
+				state.entry = null;
+				state.invalidations += 1;
+				state.releases += 1;
+				state.lastProof = proof.proof;
+				return null;
+			}
+			state.reuses += 1;
+			state.lastProof = proof.proof;
+			(capacity ?? entry.capacity)?.touchCache(entry.cacheId);
+			return {
+				key,
+				dependencies,
+				built: entry.built,
+				cells: entry.cells,
+				coarsened: entry.coarsened,
+				reused: true,
+				proof: proof.proof,
+			};
+		},
+		/**
+		 * Bind a fresh build to its requested-budget dependency proof and retain
+		 * the resolved cells (coarsening under `maxLeaves` is part of the
+		 * cached result, not part of the requested key).
+		 */
+		store(
+			dependencies: ReceiverGeometryDependencies,
+			built: BuiltReceiverGeometry,
+			cells: BaseCells = { sizeM: dependencies.cellSizeM, coarser: [] },
+			options: { readonly buildCostMs?: number; readonly castersKey?: string } = {},
+		): ReceiverGeometryAcquireResult {
+			const key = receiverGeometryKey(dependencies);
+			if (state.entry && state.entry.key !== key) {
+				unregisterEntry(state.entry);
+				state.invalidations += 1;
+				state.releases += 1;
+			} else if (state.entry) {
+				unregisterEntry(state.entry);
+			}
+			const coarsened = coarsestCellM(cells) > dependencies.cellSizeM * (1 + 1e-9);
+			state.builds += 1;
+			const modeledBytes = estimateReceiverGeometryBytes(built);
+			const proof = bindReceiverGeometryDependencies(dependencies);
+			state.lastProof = proof;
+			let lease: SharedCharge | null = null;
+			if (capacity) {
+				// A session or a published picture may already hold, and have charged, this build.
+				lease = holdShared(
+					capacity,
+					built,
+					'g4-receiver-geometry-cache',
+					modeledBytes,
+					'reproducible-cache',
+					options.buildCostMs ?? 100,
+				);
+				// Never retain an uncharged cache entry when the shared pool is full.
+				if (!lease) {
+					state.entry = null;
+					return { key, dependencies, built, cells, coarsened, reused: false, proof };
+				}
+			}
+			const cacheId = `receiver-geometry:${++cacheSerial}`;
+			const entry: CacheEntry = {
+				key,
+				dependencies,
+				built,
+				cells,
+				castersKey: options.castersKey ?? '',
+				coarsened,
+				modeledBytes,
+				...(capacity ? { capacity } : {}),
+				lease,
+				cacheId,
+				pinned: false,
+			};
+			state.entry = entry;
+			if (capacity) {
+				capacity.registerCache({
+					id: cacheId,
+					owner: 'g4-receiver-geometry-cache',
+					bytes: { gpu: 0, cpu: modeledBytes },
+					recomputeCostMs: options.buildCostMs ?? 100,
+					// Dropping an entry that somebody else still reads would free nothing.
+					isPinned: () => entry.pinned || (entry.lease?.shared() ?? false),
+					evict: () => {
+						if (entry.lease && !entry.lease.released()) {
+							entry.lease.release();
+						}
+						entry.lease = null;
+						if (state.entry === entry) {
+							state.entry = null;
+							state.releases += 1;
+						}
+					},
+				});
+			}
+			return { key, dependencies, built, cells, coarsened, reused: false, proof };
+		},
+		/** Bytes currently charged to the shared ledger by this cached entry (0 if uncached/evicted). */
+		chargedBytes(): number {
+			const lease = state.entry?.lease;
+			return lease?.bytes() ?? 0;
+		},
+		/** Pin the currently retained entry while a producer holds a reference. */
+		pin(pinned: boolean): void {
+			if (state.entry) state.entry.pinned = pinned;
+		},
+		/** Release a stale-epoch entry before early admission exits. */
+		invalidateStaleEpoch(epoch: string): void {
+			const entry = state.entry;
+			if (!entry || entry.dependencies.epoch === epoch) return;
+			const proof = proveReceiverGeometryReuse(entry, { ...entry.dependencies, epoch });
+			unregisterEntry(entry);
+			state.entry = null;
+			state.invalidations += 1;
+			state.releases += 1;
+			state.lastProof = proof.proof;
+		},
+		release(): void {
+			if (!state.entry) return;
+			unregisterEntry(state.entry);
+			state.entry = null;
+			state.releases += 1;
+		},
+		stats(): ReceiverGeometryCacheStats {
+			return {
+				builds: state.builds,
+				reuses: state.reuses,
+				invalidations: state.invalidations,
+				releases: state.releases,
+				residentBytesModeled: state.entry?.modeledBytes ?? 0,
+				residentKey: state.entry?.key ?? null,
+				lastProof: state.lastProof,
+			};
+		},
+	};
+}
+
+export type ReceiverGeometryCache = ReturnType<typeof receiverGeometryCache>;
+
+/**
+ * Release the retained geometry entry for a scene. Called when a snapshot
+ * commits (the OpticalScene is mutated in place), on host disposal and by
+ * tests. Counters remain available for the next epoch's report.
+ */
+export function releaseReceiverGeometry(scene: OpticalScene): void {
+	const state = caches.get(scene);
+	if (!state?.entry) return;
+	unregisterEntry(state.entry);
+	state.entry = null;
+	state.invalidations += 1;
+	state.releases += 1;
+	state.lastProof = null;
+}

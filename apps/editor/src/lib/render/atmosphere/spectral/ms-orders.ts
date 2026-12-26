@@ -13,8 +13,8 @@
  * transmits a ground radiance, `H` is the cosine-weighted upward hemisphere at
  * the ground and `P ∗` the phase convolution, applied on real spherical
  * harmonics of the local meridian frame (`χ_l = 1, 0.1` for Rayleigh at
- * l = 0, 2; `g^l` for Henyey–Greenstein). The delivered products are the
- * density-free scattered fields `A_R = P_R ∗ Σ_{n≥1} I_n` and
+ * l = 0, 2; `g^l` for Henyey–Greenstein). The solver returns the moments of
+ * `Σ_{n≥1} I_n`; the table derives from them (`ms-field.ts`) the density-free scattered fields `A_R = P_R ∗ Σ_{n≥1} I_n` and
  * `A_A = P_HG ∗ Σ_{n≥1} I_n`, so the multiple-scattering source at any point
  * is `σ_R ρ_R A_R + σ_a ρ_a A_A` in the local look direction, and the ground
  * diffuse irradiance `D = Σ_{n≥1} H I_n`.
@@ -37,16 +37,17 @@ import {
 	MS_SOLVER_DEFAULTS,
 	type ChordWeights,
 	type Chords,
-	type MsBandDiagnostics,
 	type MsBandSolution,
 	type MsSolverOptions,
 } from './ms-chords';
 import { azimuthIndex, buildMsGrid, cosineIndex, meridianCosine, type MsGrid } from './ms-grid';
+import { createOrderSum } from './ms-order-sum';
+import { projectMoments, synthesizeFields } from './ms-harmonics';
 import { buildMsPaths, MS_PATH_DEFAULTS, firstOrderLong, msPathWeights } from './ms-first';
 import { henyeyGreensteinPhase, rayleighPhase } from './transport';
 
 /** Exit interpolation of every node: base corner, body-cosine and azimuth fractions. */
-type Corners = { base: Int32Array; tu: Float32Array; tq: Float32Array };
+export type Corners = { base: Int32Array; tu: Float32Array; tq: Float32Array };
 
 export function nodeIndex(grid: MsGrid, i: number, j: number, k: number, q: number): number {
 	return ((i * grid.options.cosineCount + j) * grid.viewCount + k) * grid.azimuthCount + q;
@@ -60,7 +61,7 @@ function lookDirection(grid: MsGrid, i: number, j: number, k: number, q: number)
 	);
 }
 
-function buildCorners(grid: MsGrid, chords: Chords): Corners {
+export function buildCorners(grid: MsGrid, chords: Chords): Corners {
 	const n = grid.nodeCount;
 	const base = new Int32Array(n).fill(-1);
 	const tu = new Float32Array(n);
@@ -207,104 +208,6 @@ function sweep(
 	for (let i = 0; i < o.radiusCount; i += 1) for (let k = g[1]; k < g[3]; k += 1) visit(i, k);
 }
 
-/** Harmonic moments of the current radiance per band and cell: [band][cell][term]. */
-function project(grid: MsGrid, block: Block, moments: Float64Array): void {
-	const o = grid.options;
-	const N = grid.nodeCount;
-	const T = grid.termCount;
-	const M = o.degree + 1;
-	const cells = o.radiusCount * o.cosineCount;
-	const fourier = new Float64Array(grid.viewCount * M);
-	for (let b = 0; b < block.bands.length; b += 1)
-		for (let cell = 0; cell < cells; cell += 1) {
-			const i = Math.floor(cell / o.cosineCount);
-			const nodeBase = b * N + cell * grid.viewCount * grid.azimuthCount;
-			fourier.fill(0);
-			for (let k = 0; k < grid.viewCount; k += 1)
-				for (let q = 0; q < grid.azimuthCount; q += 1) {
-					const v = block.radiance[nodeBase + k * grid.azimuthCount + q]! * grid.azimuthWeights[q]!;
-					if (v === 0) continue;
-					for (let m = 0; m < M; m += 1) fourier[k * M + m] += v * grid.fourier[q * M + m]!;
-				}
-			const out = (b * cells + cell) * T;
-			for (let t = 0; t < T; t += 1) moments[out + t] = 0;
-			for (let k = 0; k < grid.viewCount; k += 1) {
-				const wk = grid.viewWeights[i * grid.viewCount + k]!;
-				if (wk === 0) continue;
-				const leg = (i * grid.viewCount + k) * T;
-				for (let t = 0; t < T; t += 1)
-					moments[out + t] += wk * grid.legendre[leg + t]! * fourier[k * M + grid.termM[t]!]!;
-			}
-		}
-}
-
-/** Scattered fields on the nodes from moments: Rayleigh (l = 0, 2) and Henyey–Greenstein (`g^l`). */
-function synthesize(
-	grid: MsGrid,
-	bands: number,
-	moments: Float64Array,
-	g: number,
-	rayleighField: Float32Array,
-	aerosolField: Float32Array,
-): void {
-	const o = grid.options;
-	const N = grid.nodeCount;
-	const T = grid.termCount;
-	const M = o.degree + 1;
-	const cells = o.radiusCount * o.cosineCount;
-	const gl = Array.from({ length: o.degree + 1 }, (_, l) => g ** l);
-	const sumA = new Float64Array(M);
-	const sumR = new Float64Array(3);
-	for (let b = 0; b < bands; b += 1)
-		for (let cell = 0; cell < cells; cell += 1) {
-			const i = Math.floor(cell / o.cosineCount);
-			const mom = (b * cells + cell) * T;
-			const nodeBase = b * N + cell * grid.viewCount * grid.azimuthCount;
-			for (let k = 0; k < grid.viewCount; k += 1) {
-				const leg = (i * grid.viewCount + k) * T;
-				sumA.fill(0);
-				sumR.fill(0);
-				for (let t = 0; t < T; t += 1) {
-					const l = grid.termL[t]!;
-					const v = moments[mom + t]! * grid.legendre[leg + t]!;
-					sumA[grid.termM[t]!] += gl[l]! * v;
-					if (l === 0) sumR[0] += v;
-					else if (l === 2) sumR[grid.termM[t]!] += 0.1 * v;
-				}
-				for (let q = 0; q < grid.azimuthCount; q += 1) {
-					const f = q * M;
-					let a = 0;
-					for (let m = 0; m < M; m += 1) a += sumA[m]! * grid.fourier[f + m]!;
-					const node = nodeBase + k * grid.azimuthCount + q;
-					aerosolField[node] = a;
-					rayleighField[node] =
-						sumR[0]! + sumR[1]! * grid.fourier[f + 1]! + sumR[2]! * grid.fourier[f + 2]!;
-				}
-			}
-		}
-}
-
-/**
- * Relative tolerance on successive order ratios before the geometric tail is
- * added. In thick forward-scattering media the ratio overshoots and decays to
- * its asymptote; a looser test (1 %) fired at the transient peak and overstated
- * the tail (AOD 3, ω 1, g 0.95: 1.20 × the conservative energy bound).
- */
-export const MS_RATIO_STABILITY = 0.002;
-
-/** Three successive ratio differences all within `MS_RATIO_STABILITY`. */
-function ratioStable(history: readonly number[], ratio: number): boolean {
-	const n = history.length;
-	if (n < 6) return false;
-	let previous = ratio;
-	for (let k = 2; k <= 4; k += 1) {
-		const r = history[n - k]! / history[n - k - 1]!;
-		if (!(Math.abs(previous - r) < MS_RATIO_STABILITY * ratio)) return false;
-		previous = r;
-	}
-	return true;
-}
-
 /** Cosine-weighted upward hemisphere of the current radiance at the ground row: [band][cosine]. */
 function groundIrradiance(grid: MsGrid, block: Block, out: Float64Array): void {
 	const o = grid.options;
@@ -322,7 +225,7 @@ function groundIrradiance(grid: MsGrid, block: Block, out: Float64Array): void {
 		}
 }
 
-function directGround(
+export function directGround(
 	medium: SpectralMedium,
 	columns: ColumnTable,
 	grid: MsGrid,
@@ -372,22 +275,10 @@ export function solveMsBands(
 		ground: new Float64Array(nb * go.cosineCount),
 	};
 	const moments = new Float64Array(nb * cells * T);
-	const total = new Float64Array(nb * cells * T);
 	const irradiance = new Float64Array(nb * go.cosineCount);
-	const groundTotal = new Float64Array(nb * go.cosineCount);
-	const norms: number[][] = bands.map(() => []);
-	const done = new Array<boolean>(nb).fill(false);
-	const diagnostics: MsBandDiagnostics[] = bands.map((band) => ({
-		band,
-		orders: 0,
-		stop: 'limit',
-		ratio: 0,
-		tail: 0,
-		remainder: 0,
-		negativity: 0,
-	}));
+	const sum = createOrderSum(grid, bands, o);
 	directGround(medium, columns, grid, bands, block.ground);
-	for (let order = 1; order <= o.maxOrders && done.some((d) => !d); order += 1) {
+	for (let order = 1; order <= o.maxOrders && !sum.done(); order += 1) {
 		if (order === 1 && o.firstOrder === 'long') {
 			const paths = buildMsPaths(medium, grid, o);
 			const weights = bands.map((band) => msPathWeights(medium, paths, band));
@@ -410,93 +301,23 @@ export function solveMsBands(
 								block.ground[b * go.cosineCount + j]!;
 		} else sweep(medium, columns, grid, chords, corners, block, order === 1);
 		o.observeRadiance?.(order, block.radiance);
-		project(grid, block, moments);
+		projectMoments(grid, nb, block.radiance, moments);
 		groundIrradiance(grid, block, irradiance);
-		for (let b = 0; b < nb; b += 1) {
-			if (done[b]) continue;
-			let norm = 0;
-			let sum = 0;
-			for (let cell = 0; cell < cells; cell += 1) {
-				const at = (b * cells + cell) * T;
-				norm += moments[at]!;
-				for (let t = 0; t < T; t += 1) total[at + t] += moments[at + t]!;
-				sum += total[at]!;
-			}
-			for (let j = 0; j < go.cosineCount; j += 1)
-				groundTotal[b * go.cosineCount + j] += irradiance[b * go.cosineCount + j]!;
-			const history = norms[b]!;
-			history.push(norm);
-			o.observe?.(order, bands[b]!, norm);
-			const n = history.length;
-			const ratio = n >= 2 && history[n - 2]! > 0 ? Math.min(0.999, norm / history[n - 2]!) : 0;
-			const remainder = sum > 0 ? (norm * ratio) / (1 - ratio) / sum : 0;
-			const stable = ratioStable(history, ratio);
-			const converged = norm === 0 || (n >= 3 && remainder < o.tolerance);
-			const accelerated = o.accelerate && stable;
-			if (converged || accelerated || order === o.maxOrders) {
-				let tail = 0;
-				if ((accelerated || order === o.maxOrders) && o.accelerate && ratio > 0 && !converged) {
-					const factor = ratio / (1 - ratio);
-					for (let cell = 0; cell < cells; cell += 1) {
-						const at = (b * cells + cell) * T;
-						for (let t = 0; t < T; t += 1) total[at + t] += moments[at + t]! * factor;
-					}
-					for (let j = 0; j < go.cosineCount; j += 1)
-						groundTotal[b * go.cosineCount + j] += irradiance[b * go.cosineCount + j]! * factor;
-					tail = sum > 0 ? (norm * factor) / sum : 0;
-				}
-				done[b] = true;
-				diagnostics[b] = {
-					band: bands[b]!,
-					orders: order,
-					stop: converged ? 'converged' : accelerated ? 'accelerated' : 'limit',
-					ratio,
-					tail,
-					remainder,
-					negativity: 0,
-				};
-			}
-		}
+		sum.add(order, moments, irradiance);
 		// Next order's sources from this order's radiance (all bands; finished ones are unused).
-		synthesize(grid, nb, moments, medium.aerosolAsymmetry, block.rayleighField, block.aerosolField);
+		synthesizeFields(
+			grid,
+			nb,
+			moments,
+			medium.aerosolAsymmetry,
+			block.rayleighField,
+			block.aerosolField,
+		);
 		for (let b = 0; b < nb; b += 1) {
 			const albedo = medium.groundAlbedo[bands[b]!]! / Math.PI;
 			for (let j = 0; j < go.cosineCount; j += 1)
 				block.ground[b * go.cosineCount + j] = albedo * irradiance[b * go.cosineCount + j]!;
 		}
 	}
-	// Delivered fields from the accumulated moments.
-	synthesize(grid, nb, total, medium.aerosolAsymmetry, block.rayleighField, block.aerosolField);
-	const rayleigh = new Float32Array(nb * cells * 4);
-	const Y00 = 1 / Math.sqrt(4 * Math.PI);
-	for (let b = 0; b < nb; b += 1)
-		for (let cell = 0; cell < cells; cell += 1) {
-			const at = (b * cells + cell) * T;
-			// Terms 0 (l0m0) and 3, 4, 5 (l2m0, l2m1, l2m2) in l-major order.
-			const out = (b * cells + cell) * 4;
-			rayleigh[out] = total[at]! * Y00;
-			rayleigh[out + 1] = 0.1 * total[at + 3]!;
-			rayleigh[out + 2] = 0.1 * total[at + 4]!;
-			rayleigh[out + 3] = 0.1 * total[at + 5]!;
-		}
-	for (let b = 0; b < nb; b += 1) {
-		let max = 0;
-		let min = 0;
-		for (let node = 0; node < N; node += 1) {
-			const v = block.aerosolField[b * N + node]!;
-			if (v > max) max = v;
-			if (v < min) min = v;
-		}
-		diagnostics[b] = { ...diagnostics[b]!, negativity: max > 0 ? min / max : 0 };
-	}
-	return {
-		grid,
-		bands,
-		rayleigh,
-		aerosol: block.aerosolField,
-		groundIrradiance: groundTotal,
-		diagnostics,
-	};
+	return { grid, ...sum.solution() };
 }
-
-export type { Corners as MsCorners };

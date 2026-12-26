@@ -162,6 +162,32 @@ function validateDomain(domain: unknown, path: string, issues: ValidationIssue[]
 	}
 }
 
+/** Validate an EyeDispersiveReplayInput payload (quadrature plus common-node pair). */
+export function validateDispersiveEyeReplayInput(value: unknown): ValidationIssue[] {
+	if (!isPlainObject(value)) {
+		return [
+			issue(
+				'$',
+				'invalid-dispersive-replay-input',
+				'Dispersive replay input must contain quadrature, incoming and suffix.',
+			),
+		];
+	}
+	const quadratureIssues = validateDispersiveEyeQuadrature(value.quadrature);
+	if (quadratureIssues.length) return quadratureIssues;
+	try {
+		validateFieldAndSuffix(
+			value.quadrature as DispersiveEyeQuadrature,
+			value.incoming,
+			value.suffix,
+		);
+	} catch (error) {
+		if (error instanceof G4ContractError) return [...error.issues];
+		throw error;
+	}
+	return [];
+}
+
 export function validateDispersiveEyeQuadrature(value: unknown): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	if (!isPlainObject(value)) {

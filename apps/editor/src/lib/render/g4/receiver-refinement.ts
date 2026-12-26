@@ -7,6 +7,7 @@
  * an exploration quota, hysteresis and a global stop check and never mutates
  * the receiver mesh.
  */
+import { receiverNeighbors } from './receiver-links';
 import { compareCodeUnits, freezeContract } from './contract';
 import type { ReceiverMesh } from './receiver-coverage';
 
@@ -81,12 +82,13 @@ type LeafInfo = {
 
 function buildLeafInfo(mesh: ReceiverMesh): Map<string, LeafInfo> {
 	const map = new Map<string, LeafInfo>();
+	const neighborsOf = receiverNeighbors(mesh);
 	for (const cell of mesh.cells) {
 		if (!cell.isLeaf) continue;
 		map.set(cell.cellId, {
 			cellId: cell.cellId,
 			depth: cell.depth,
-			neighbors: mesh.neighbors[cell.cellId] ?? [],
+			neighbors: neighborsOf(cell.cellId),
 		});
 	}
 	return map;
