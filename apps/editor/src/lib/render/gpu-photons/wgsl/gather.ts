@@ -15,6 +15,7 @@ import { SHEET_WGSL } from './sheet';
 /** Words of what an item is asked, of its record and of one sample. */
 export const GATHER_ASKED = 8;
 export const GATHER_RECORD = 4;
+export const GATHER_REDUCED_RECORD = 52;
 export const GATHER_SAMPLE = 16;
 /** Words of a sample: direction, item and place there, first node, and from here its weights. */
 export const SAMPLE = { direction: 0, key: 3, node: 4, weights: 8 } as const;
@@ -69,6 +70,82 @@ var<private> samples: u32;
 var<private> queries: u32;
 var<private> lost: bool;
 
+/** Single-writer direct gather reduction state (gatherDirectReduced). */
+var<private> reduceMode: bool;
+var<private> reduceSky: bool;
+var<private> reduceArea: f32;
+var<private> reduceMatRow: u32;
+var<private> reduceNormal: vec3f;
+var<private> accSum: vec3f;
+var<private> accLitMax: f32;
+var<private> accLitCount: u32;
+var<private> accShown: vec3f;
+var<private> accUMom: vec4f;
+var<private> accUBands: array<f32, 36>;
+
+const GATHER_BANDS = array<f32, 11>(430., 480., 487.5, 495., 502.5, 510., 570., 577.5, 585., 592.5, 600.);
+fn bandOfNode(nodeIdx: u32) -> u32 {
+	let nm = 380.25 + 0.5 * f32(nodeIdx);
+	var b = 0u;
+	while (b < 11u && nm >= GATHER_BANDS[b]) { b++; }
+	return b;
+}
+fn sampleIncTable(tableRow: u32, cosTheta: f32) -> f32 {
+	let t = clamp(cosTheta, 0., 1.) * 63.;
+	let i0 = min(62u, u32(t));
+	let f = t - f32(i0);
+	let a = launch[tableRow + (i0 >> 2u)][i0 & 3u];
+	let i1 = i0 + 1u;
+	let b = launch[tableRow + (i1 >> 2u)][i1 & 3u];
+	return a + f * (b - a);
+}
+fn reduceSample(direction: vec3f) {
+	const NORM = ${400 / SPECTRAL_BUNDLE_LANES}.;
+	var power = 0.;
+	var rgb = vec3f(0.);
+	let dualRow = u.spare0;
+	for (var j = 0u; j < 8u; j++) {
+		let w = weights[j] * NORM;
+		power += w;
+		rgb += w * launch[dualRow + node + 100u * j].xyz;
+	}
+	if (!(power > 0.)) { return; }
+	accSum += rgb;
+	let size = (abs(rgb.x) + abs(rgb.y) + abs(rgb.z)) * reduceArea;
+	if (size > 0.) {
+		accLitCount += 1u;
+		accLitMax = max(accLitMax, size);
+	}
+	if (reduceMatRow == NONE) { return; }
+	let cosIn = dot(direction, reduceNormal);
+	if (!(cosIn > 1e-12)) { return; }
+	let matInfo = numbers(reduceMatRow);
+	let termRow = matInfo.x;
+	let incRow = matInfo.y;
+	let isLambert = matInfo.z != 0u;
+	let exit0 = bitcast<f32>(matInfo.w);
+	if (!reduceSky) {
+		let angular = select(exit0 * sampleIncTable(incRow, cosIn) / PI, 1. / PI, isLambert);
+		for (var j = 0u; j < 8u; j++) {
+			accShown += (weights[j] * NORM * angular) * launch[termRow + node + 100u * j].xyz;
+		}
+		return;
+	}
+	let into = select(sampleIncTable(incRow, cosIn) / PI, 1., isLambert);
+	accUMom.w += power;
+	for (var j = 0u; j < 8u; j++) {
+		let nj = node + 100u * j;
+		let term = (weights[j] * NORM * into) * launch[termRow + nj].xyz;
+		accUMom.x += term.x;
+		accUMom.y += term.y;
+		accUMom.z += term.z;
+		let b3 = 3u * bandOfNode(nj);
+		accUBands[b3] += term.x;
+		accUBands[b3 + 1u] += term.y;
+		accUBands[b3 + 2u] += term.z;
+	}
+}
+
 /** The light of the sample at hand, before its weight. */
 var<private> heroWord: u32;
 /** What the light is worth beyond the cell itself, where it reflected on its way. */
@@ -83,6 +160,10 @@ var<private> mirrorCos: f32;
 var<private> mirrorAir: f32;
 
 fn leave(direction: vec3f) {
+	if (reduceMode) {
+		reduceSample(direction);
+		return;
+	}
 	var sum = 0.;
 	for (var j = 0u; j < 8u; j++) { sum += weights[j]; }
 	if (!(sum > 0.)) { return; }
@@ -239,19 +320,33 @@ fn worthOf(d: vec3f, exit: f32) -> vec3f {
 	return f * (max(share, RARE) * PI * mirrorAir / abs(mirrorCos));
 }
 
-fn gatherFromSource(p: Start, row: u32, group: vec4u, portion: f32) {
-	let s = sampleSource(row);
-	if (!s.valid) { return; }
-	let first = sheetAt(group.x);
-	let n = first.normal;
-	let entry = abs(dot(s.toward, n));
-	if (!(entry > 1e-9)) { return; }
-	let photon = -s.toward;
-	let face = select(first.faces.y, first.faces.x, dot(photon, n) < 0.) * n;
-	let choice = next();
-	let way = crossSheet(first.material, face, photon, choice, 0., vec3f(1.));
-	if (way.kind == S_LOST) { return; }
-	let d = -way.direction;
+struct SmoothSheetWeights { ok: bool, tProb: f32, rProb: f32, tWeight: vec3f }
+/** Exact conditioned transfer for smooth-delta thin sheets (\`roughness <= 0.045\`), matching
+ * \`crossRough\` up to 128 bounces with zero Fresnel roulette noise. */
+fn smoothSheetWeights(m: u32, cosTheta: f32) -> SmoothSheetWeights {
+	let r = sheetRoughness(m);
+	if (!isSmooth(Glass(1.5, r)) || !(cosTheta > 1e-9)) {
+		return SmoothSheetWeights(false, 0., 0., vec3f(0.));
+	}
+	let f = fresnelSided(min(1., cosTheta), 1.5);
+	if (f >= 1.) { return SmoothSheetWeights(true, 0., 1., vec3f(0.)); }
+	let denom = 1. + f;
+	let f2 = f * f;
+	let f4 = f2 * f2;
+	let f8 = f4 * f4;
+	let f16 = f8 * f8;
+	let f32_ = f16 * f16;
+	let f64 = f32_ * f32_;
+	let f128 = f64 * f64;
+	let f126 = select(f128 / f2, 0., f < 1e-6);
+	let tProb = max(0., (1. - f) / denom * (1. - f128));
+	let rProb = max(0., f + (1. - f) * f / denom * (1. - f126));
+	let filtered = (materialFlags(m) & M_FILTERED) != 0u;
+	let filt = select(vec3f(1.), materialRow(m, 3u).xyz, filtered);
+	return SmoothSheetWeights(true, tProb, rProb, tProb * filt);
+}
+
+fn emitFromSourceBranch(p: Start, group: vec4u, s: Arrival, n: vec3f, entry: f32, portion: f32, d: vec3f, weight: vec3f) {
 	let cos_ = dot(d, p.normal);
 	let exit = dot(d, n);
 	if (!(cos_ > 0.) || abs(exit) < 1e-9) { return; }
@@ -266,7 +361,7 @@ fn gatherFromSource(p: Start, row: u32, group: vec4u, portion: f32) {
 	let open_ = toSource(seen.start, s.toward);
 	if (!open_.open) { return; }
 	setOut(heroWord);
-	scaleBy(way.weight);
+	scaleBy(weight);
 	scaleBy(open_.through);
 	scaleBy(s.value);
 	scaleBy(vec3f(portion * entry * cos_ / abs(exit)));
@@ -274,12 +369,38 @@ fn gatherFromSource(p: Start, row: u32, group: vec4u, portion: f32) {
 	leave(select(d, -mirrorOut, reflecting));
 }
 
+fn gatherFromSource(p: Start, row: u32, group: vec4u, portion: f32) {
+	let s = sampleSource(row);
+	if (!s.valid) { return; }
+	let first = sheetAt(group.x);
+	let n = first.normal;
+	let entry = abs(dot(s.toward, n));
+	if (!(entry > 1e-9)) { return; }
+	let sw = smoothSheetWeights(first.material, entry);
+	if (sw.ok) {
+		if (sw.tProb > 0.) { emitFromSourceBranch(p, group, s, n, entry, portion, s.toward, sw.tWeight); }
+		if (sw.rProb > 0.) {
+			let refl = s.toward - 2. * dot(s.toward, n) * n;
+			emitFromSourceBranch(p, group, s, n, entry, portion, refl, vec3f(sw.rProb));
+		}
+		return;
+	}
+	let photon = -s.toward;
+	let face = select(first.faces.y, first.faces.x, dot(photon, n) < 0.) * n;
+	let choice = next();
+	let way = crossSheet(first.material, face, photon, choice, 0., vec3f(1.));
+	if (way.kind == S_LOST) { return; }
+	emitFromSourceBranch(p, group, s, n, entry, portion, -way.direction, way.weight);
+}
+
 fn gatherAtPoint(p: Start, row: u32) {
 	let towards = launch[row].xyz;
 	for (var g = 0u; g < u.groupCount; g++) {
 		let group = numbers(u.groups + g);
-		let exit = dot(towards, sheetAt(group.x).normal);
-		let aimed = abs(exit) > 1e-9 && dot(towards, p.normal) > 0. && anyCrosses(group, p.position, towards, exit, ${laws.aimedMargin});
+		let first = sheetAt(group.x);
+		let exit = dot(towards, first.normal);
+		let isSmoothSheet = isSmooth(Glass(1.5, sheetRoughness(first.material)));
+		let aimed = !isSmoothSheet && abs(exit) > 1e-9 && dot(towards, p.normal) > 0. && anyCrosses(group, p.position, towards, exit, ${laws.aimedMargin});
 		let draws = select(1u, ${laws.aimedDraws}u, aimed);
 		for (var i = 0u; i < draws; i++) { gatherFromSource(p, row, group, 1. / f32(draws)); }
 	}
@@ -338,26 +459,43 @@ fn aimAtSheet(s: Sheet, at: vec3f, a: f32, b: f32) -> Aim {
 	return Aim(normalize(x / lu * s.u + y / lv * s.v + mid.z * s.normal), angle);
 }
 
+fn emitSkyBranch(row: u32, seen: Seen, aim: Aim, cos_: f32, outDir: vec3f, weight: vec3f) {
+	let radiance = evenSky(row, outDir);
+	if (!(radiance.x + radiance.y + radiance.z > 0.)) { return; }
+	let open_ = toSource(seen.start, outDir);
+	if (!open_.open) { return; }
+	setOut(heroWord);
+	scaleBy(weight);
+	scaleBy(open_.through);
+	scaleBy(radiance);
+	scaleBy(vec3f(cos_ * aim.solidAngle));
+	leave(aim.direction);
+}
+
 fn gatherEvenSky(p: Start, row: u32, sheet: u32, a: f32, b: f32) {
-	let aim = aimAtSheet(sheetAt(sheet), p.position, a, b);
+	let s = sheetAt(sheet);
+	let sc = s.centre - p.position;
+	// Exact back-plane cull: if all 4 sheet corners lie behind the cell plane, skip Newton-Raphson & raytrace!
+	if (dot(sc, p.normal) + abs(dot(s.u, p.normal)) + abs(dot(s.v, p.normal)) <= 0.) { return; }
+	let aim = aimAtSheet(s, p.position, a, b);
 	if (aim.solidAngle == 0.) { return; }
 	let cos_ = dot(aim.direction, p.normal);
 	if (!(cos_ > 0.)) { return; }
 	let seen = seenSheet(p, aim.direction, sheet, 1u);
 	if (!seen.met) { return; }
+	let sw = smoothSheetWeights(seen.material, abs(dot(aim.direction, seen.normal)));
+	if (sw.ok) {
+		if (sw.tProb > 0.) { emitSkyBranch(row, seen, aim, cos_, aim.direction, sw.tWeight); }
+		if (sw.rProb > 0.) {
+			let refl = aim.direction - 2. * dot(aim.direction, seen.normal) * seen.normal;
+			emitSkyBranch(row, seen, aim, cos_, refl, vec3f(sw.rProb));
+		}
+		return;
+	}
 	let choice = next();
 	let way = crossSheet(seen.material, seen.normal, aim.direction, choice, 0., vec3f(1.));
 	if (way.kind == S_LOST) { return; }
-	let radiance = evenSky(row, way.direction);
-	if (!(radiance.x + radiance.y + radiance.z > 0.)) { return; }
-	let open_ = toSource(seen.start, way.direction);
-	if (!open_.open) { return; }
-	setOut(heroWord);
-	scaleBy(way.weight);
-	scaleBy(open_.through);
-	scaleBy(radiance);
-	scaleBy(vec3f(cos_ * aim.solidAngle));
-	leave(aim.direction);
+	emitSkyBranch(row, seen, aim, cos_, way.direction, way.weight);
 }
 
 fn pointOn(header: vec4f, count: u32, u0: f32, u1: f32, u2: f32) -> Start {
@@ -438,6 +576,36 @@ fn gatherReflected(p: Start, row: u32, lit: u32, litCount: u32) {
 	reflecting = false;
 }
 
+/** Area-preserving 2D stratified point on a cell when samples >= 16 and triangles have equal area. */
+fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spreadXY: vec2f) -> Start {
+	if (samples_ >= 16u && triCount <= 4u) {
+		let perTri = samples_ / triCount;
+		let gx = max(2u, u32(sqrt(f32(perTri))));
+		let gy = perTri / gx;
+		if (gx * gy * triCount == samples_) {
+			let first = bitcast<u32>(header.w);
+			let totalA = launch[first + ${GATHER_ROWS.triangle}u * (triCount - 1u)].w;
+			let ti = k / perTri;
+			let prevA = select(0., launch[first + ${GATHER_ROWS.triangle}u * (ti - 1u)].w, ti > 0u);
+			let triA = launch[first + ${GATHER_ROWS.triangle}u * ti].w - prevA;
+			var u = (f32((k - ti * perTri) % gx) + next()) / f32(gx);
+			var v = (f32((k - ti * perTri) / gx) + next()) / f32(gy);
+			if (abs(triA * f32(triCount) - totalA) <= 1e-4 * totalA) {
+				if (u + v > 1.) {
+					u = 1. - u;
+					v = 1. - v;
+				}
+				let w = 1. - u - v;
+				let row = first + ${GATHER_ROWS.triangle}u * ti;
+				let at = w * launch[row].xyz + u * launch[row + 1u].xyz + v * launch[row + 2u].xyz;
+				return Start(at, header.xyz, ANON, 0u);
+			}
+			return pointOn(header, triCount, (f32(k) + next()) / f32(samples_), spreadXY.x, spreadXY.y);
+		}
+	}
+	return pointOn(header, triCount, (f32(k) + next()) / f32(samples_), spreadXY.x, spreadXY.y);
+}
+
 @compute @workgroup_size(64) fn gatherCells(@builtin(global_invocation_id) g: vec3u) {
 	if (g.x >= u.count) { return; }
 	item = u.first + g.x;
@@ -462,11 +630,21 @@ fn gatherReflected(p: Start, row: u32, lit: u32, litCount: u32) {
 			let sky = launch[of_.x + 1u].w != 0.;
 			for (var k = 0u; k < what.y && !lost; k++) {
 				let spread = fract(shift + f32(k) * LATTICE);
-				let p = pointOn(header, count, next(), spread.x, spread.y);
+				let p = pointOnStratified(header, count, k, what.y, spread.xy);
 				heroWord = word + k * (0xffffffffu / what.y + 1u);
 				if (!sky) { gatherAtPoint(p, of_.x); continue; }
 				for (var i = 0u; i < u.groupCount; i++) {
 					let group = numbers(u.groups + i);
+					var anyFront = false;
+					for (var j = 0u; j < group.y; j++) {
+						let s = sheetAt(group.x + ${GATHER_ROWS.sheet}u * j);
+						let sc = s.centre - p.position;
+						if (dot(sc, p.normal) + abs(dot(s.u, p.normal)) + abs(dot(s.v, p.normal)) > 0.) {
+							anyFront = true;
+							break;
+						}
+					}
+					if (!anyFront) { continue; }
 					gatherFromSource(p, of_.x, group, 1.);
 					for (var j = 0u; j < group.y; j++) {
 						gatherEvenSky(p, of_.x, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
@@ -476,6 +654,81 @@ fn gatherReflected(p: Start, row: u32, lit: u32, litCount: u32) {
 		}
 	}
 	roots[item] = vec4u(select(1u, 0u, lost), queries, samples, 0u);
+}
+
+/** Single-writer direct gather: one thread owns one (cell, batch) (8x GPU occupancy, zero raw sample rows). */
+@compute @workgroup_size(64) fn gatherDirectReduced(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= u.count) { return; }
+	item = u.first + g.x;
+	let what = asked[2u * item];
+	let of_ = asked[2u * item + 1u];
+	backsBlock = true;
+	reduceMode = true;
+	queries = 0u;
+	lost = false;
+	accSum = vec3f(0.);
+	accLitMax = 0.;
+	accLitCount = 0u;
+	accShown = vec3f(0.);
+	accUMom = vec4f(0.);
+	for (var k = 0u; k < 36u; k++) { accUBands[k] = 0.; }
+
+	let cell = what.x;
+	let header = launch[u.cells + cell];
+	let count = (bitcast<u32>(launch[u.cells + cell + 1u].w) - bitcast<u32>(header.w)) / ${GATHER_ROWS.triangle}u;
+	let cellMeta = numbers(u.spare1 + cell);
+	reduceArea = bitcast<f32>(cellMeta.x);
+	reduceMatRow = cellMeta.y;
+	reduceNormal = header.xyz;
+	let sky = launch[of_.x + 1u].w != 0.;
+	reduceSky = sky;
+
+	if (count > 0u) {
+		const LATTICE = vec4f(${laws.lattice.join(', ')});
+		streamState = vec4u(u.seed, of_.w, what.z, what.w);
+		for (var i = 0u; i < 12u; i++) { nextWord(); }
+		let s0 = next(); let s1 = next(); let s2 = next(); let s3 = next();
+		let shift = vec4f(s0, s1, s2, s3);
+		let word = nextWord();
+		for (var k = 0u; k < what.y && !lost; k++) {
+			let spread = fract(shift + f32(k) * LATTICE);
+			let p = pointOnStratified(header, count, k, what.y, spread.xy);
+			heroWord = word + k * (0xffffffffu / what.y + 1u);
+			if (!sky) { gatherAtPoint(p, of_.x); continue; }
+			for (var i = 0u; i < u.groupCount; i++) {
+				let group = numbers(u.groups + i);
+				var anyFront = false;
+				for (var j = 0u; j < group.y; j++) {
+					let s = sheetAt(group.x + ${GATHER_ROWS.sheet}u * j);
+					let sc = s.centre - p.position;
+					if (dot(sc, p.normal) + abs(dot(s.u, p.normal)) + abs(dot(s.v, p.normal)) > 0.) {
+						anyFront = true;
+						break;
+					}
+				}
+				if (!anyFront) { continue; }
+				gatherFromSource(p, of_.x, group, 1.);
+				for (var j = 0u; j < group.y; j++) {
+					gatherEvenSky(p, of_.x, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
+				}
+			}
+		}
+	}
+
+	let base = ${GATHER_REDUCED_RECORD / 4}u * item;
+	roots[base] = vec4u(select(1u, 0u, lost), queries, bitcast<u32>(accShown.x), bitcast<u32>(accShown.y));
+	roots[base + 1u] = bitcast<vec4u>(vec4f(accShown.z, accSum.x, accSum.y, accSum.z));
+	roots[base + 2u] = vec4u(bitcast<u32>(accLitMax), accLitCount, bitcast<u32>(accUMom.x), bitcast<u32>(accUMom.y));
+	roots[base + 3u] = vec4u(bitcast<u32>(accUMom.z), bitcast<u32>(accUMom.w), select(0u, 1u, accUMom.w > 0.), 0u);
+	for (var k = 0u; k < 9u; k++) {
+		let off = 4u * k;
+		roots[base + 4u + k] = bitcast<vec4u>(vec4f(
+			accUBands[off],
+			accUBands[off + 1u],
+			accUBands[off + 2u],
+			accUBands[off + 3u],
+		));
+	}
 }
 `;
 

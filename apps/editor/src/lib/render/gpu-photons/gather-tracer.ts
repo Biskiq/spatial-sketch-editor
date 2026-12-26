@@ -2,11 +2,14 @@
 import {
 	GATHER_BATCHES,
 	LIT_PHOTONS,
+	isSampledWhereSeen,
 	openGatherBlocks,
 	type GatherBlock,
 	type GatherRequest,
 	type GatherSamples,
 } from '../g4/gather-block';
+import { matteResponseOf } from '../g4/matte-response';
+import { U_BAND_STRIDE } from '../g4/u-receiver-table';
 import {
 	AIMED_DRAWS,
 	AIMED_MARGIN,
@@ -33,6 +36,7 @@ import { createRecordRunner, type RecordTask } from './record-runner';
 import {
 	GATHER_ASKED,
 	GATHER_RECORD,
+	GATHER_REDUCED_RECORD,
 	GATHER_ROWS,
 	GATHER_SAMPLE,
 	GATHER_UNIFORM_WORDS,
@@ -40,9 +44,16 @@ import {
 	SAMPLE,
 } from './wgsl/gather';
 
-/** Cells in all batches that one block may have. */
-const BLOCK_ITEMS = 512;
+/** Cells in all batches that one reflected block may have. */
+const BLOCK_ITEMS = 1024;
+/** Cells in one direct reduced block. */
+const DIRECT_BLOCK_CELLS = 256;
+/** `(cell, batch)` items in one direct reduced block (`256 * 8 = 2048`). */
+const DIRECT_BLOCK_ITEMS = DIRECT_BLOCK_CELLS * GATHER_BATCHES;
+/** `(cell, batch)` items in one direct reduced GPU batch (`16384 × 208 B = 3.4 MB`, 256 workgroups, 8 blocks/batch). */
+const DIRECT_BATCH_ITEMS = 16384;
 const LIT_FLOATS = LIT_PHOTONS * GATHER_ROWS.lit * 4;
+const NONE = 0xffffffff;
 
 type Gather = Parameters<PhotonHelp['gather']>[0];
 export type GpuGatherTracer = ReturnType<typeof createGpuGatherTracer>;
@@ -51,20 +62,21 @@ export function createGpuGatherTracer(options: {
 	readonly capacity?: OpticalCapacity;
 	readonly device?: () => Promise<GpuDevice | null>;
 }) {
+	const code = gatherProgram({
+		photons: LIT_PHOTONS,
+		candidates: CANDIDATES,
+		joinDraws: JOIN_DRAWS,
+		rareShare: RARE_SHARE,
+		aimedDraws: AIMED_DRAWS,
+		aimedMargin: AIMED_MARGIN,
+		flatSolidAngle: FLAT_SOLID_ANGLE,
+		maxSheets: MAX_SHEETS,
+		lattice: LATTICE,
+	});
 	const runner = createRecordRunner(
 		{
 			owner: 'gpu-gather',
-			code: gatherProgram({
-				photons: LIT_PHOTONS,
-				candidates: CANDIDATES,
-				joinDraws: JOIN_DRAWS,
-				rareShare: RARE_SHARE,
-				aimedDraws: AIMED_DRAWS,
-				aimedMargin: AIMED_MARGIN,
-				flatSolidAngle: FLAT_SOLID_ANGLE,
-				maxSheets: MAX_SHEETS,
-				lattice: LATTICE,
-			}),
+			code,
 			entry: 'gatherCells',
 			uniformWords: GATHER_UNIFORM_WORDS,
 			asked: GATHER_ASKED,
@@ -74,29 +86,44 @@ export function createGpuGatherTracer(options: {
 		},
 		options,
 	);
+	const directRunner = createRecordRunner(
+		{
+			owner: 'gpu-gather-direct',
+			code,
+			entry: 'gatherDirectReduced',
+			uniformWords: GATHER_UNIFORM_WORDS,
+			asked: GATHER_ASKED,
+			record: GATHER_REDUCED_RECORD,
+			row: GATHER_SAMPLE,
+			key: SAMPLE.key,
+			items: DIRECT_BATCH_ITEMS,
+			rowsPerItem: 0,
+		},
+		options,
+	);
 
-	function* pack({
-		scene,
-		setup,
-	}: Gather): Generator<void, RecordTask<GatherRequest, GatherBlock> | string, undefined> {
-		const { air, cells, seed, sources, surfaces } = setup;
-		if (air.fog?.length) return 'fog';
-		if (air.weather) return 'weather';
+	function* packBase({ scene, setup }: Gather) {
+		const { air, cells, seed, sources, surfaces, receivers } = setup;
+		if (air.fog?.length) return 'fog' as const;
+		if (air.weather) return 'weather' as const;
 		const packed = packScene(scene);
 		const refusal = photonRefusal(scene, packed.materials, surfaces);
 		if (refusal) return refusal;
 		yield;
 		const sheets = yield* gatherSheetsSteps(scene);
 		const materials = yield* packPhotonMaterialsSteps(packed.materials, surfaces);
-		if (!materials) return 'too-many-labels';
+		if (!materials) return 'too-many-labels' as const;
 		yield;
 		const blocks = openGatherBlocks(scene, sheets, setup);
 
 		const rows = new Rows();
-		const { basis: values } = wavelengthTables();
+		const { basis: values, dual: dualValues } = wavelengthTables();
 		const basis = rows.add(WAVELENGTH_NODES);
 		for (let node = 0; node < WAVELENGTH_NODES; node++)
 			rows.floats(basis + node, values.subarray(3 * node, 3 * node + 3));
+		const dualRow = rows.add(WAVELENGTH_NODES);
+		for (let node = 0; node < WAVELENGTH_NODES; node++)
+			rows.floats(dualRow + node, dualValues.subarray(3 * node, 3 * node + 3));
 		const emitters = air.rectEmitters ?? [];
 		const rects = rows.add(3 * emitters.length);
 		for (const [i, { center, u, v }] of emitters.entries())
@@ -120,6 +147,52 @@ export function createGpuGatherTracer(options: {
 			}
 			rows.floats(at, [cells.areas[k]!], 3);
 		}
+		// Pack isotropic separable receiver response tables for single-writer direct reduction.
+		const matMetaRowByMat = new Uint32Array(cells.materials.length).fill(NONE);
+		const matSeparable = new Uint8Array(cells.materials.length);
+		for (let mi = 0; mi < cells.materials.length; mi++) {
+			const shading = receivers.get(cells.materials[mi]!);
+			const response = shading ? matteResponseOf(shading) : null;
+			if (!response) {
+				matSeparable[mi] = 1;
+				continue;
+			}
+			if (!response.separable || response.kernel.material.anisotropy > 1e-4) {
+				matSeparable[mi] = 0;
+				continue;
+			}
+			matSeparable[mi] = 1;
+			const termTableRow = rows.add(WAVELENGTH_NODES);
+			const term0 = response.terms[0]!;
+			for (let node = 0; node < WAVELENGTH_NODES; node++) {
+				rows.floats(termTableRow + node, term0.subarray(3 * node, 3 * node + 3));
+			}
+			const incTableRow = rows.add(16);
+			const incTable = new Float32Array(64);
+			for (let k = 0; k < 64; k++) {
+				const c = k / 63;
+				const s = Math.sqrt(Math.max(0, 1 - c * c));
+				incTable[k] = response.kernel.material.incidentFactor([s, 0, c]);
+			}
+			for (let q = 0; q < 16; q++)
+				rows.floats(incTableRow + q, incTable.subarray(4 * q, 4 * q + 4));
+			const metaRow = rows.add(1);
+			const isLambert = response.descriptor.family === 'lambert-uncoupled' ? 1 : 0;
+			const exit0 = response.kernel.material.exitFactor([0, 0, 1]);
+			rows.words(metaRow, [termTableRow, incTableRow, isLambert, 0]);
+			rows.floats(metaRow, [exit0], 3);
+			matMetaRowByMat[mi] = metaRow;
+		}
+		const cellMetaRow = rows.add(Math.max(1, cells.count));
+		const cellCanReduce = new Uint8Array(cells.count);
+		for (let i = 0; i < cells.count; i++) {
+			if (i % 4096 === 4095) yield;
+			const mi = cells.material[i]!;
+			const metaRow = mi >= 0 ? matMetaRowByMat[mi]! : NONE;
+			cellCanReduce[i] = mi < 0 || matSeparable[mi] === 1 ? 1 : 0;
+			rows.floats(cellMetaRow + i, [cells.frames[4 * i + 3]!]);
+			rows.words(cellMetaRow + i, [metaRow, 0, 0], 1);
+		}
 		const table = rows.pack();
 		const litFrom = table.length / 4;
 		const uniforms = new Uint32Array(GATHER_UNIFORM_WORDS);
@@ -139,6 +212,169 @@ export function createGpuGatherTracer(options: {
 			0,
 		);
 		new Float32Array(uniforms.buffer).set([area], 13);
+		uniforms[14] = dualRow;
+		uniforms[15] = cellMetaRow;
+		return {
+			packed,
+			materials,
+			blocks,
+			table,
+			litFrom,
+			uniforms,
+			sourceRows,
+			cellCanReduce,
+		};
+	}
+
+	function* packDirect(
+		input: Gather,
+	): Generator<void, RecordTask<GatherRequest, GatherBlock> | string, undefined> {
+		const base = yield* packBase(input);
+		if (typeof base === 'string') return base;
+		const { cells, sources } = input.setup;
+		const { packed, materials, table, uniforms, sourceRows, cellCanReduce } = base;
+		const streamOf = ({ source }: GatherRequest) => source * GATHER_BATCHES;
+		return {
+			parts: [packed.geometry, materials.rows, table],
+			uniforms,
+			accepts: (request) => {
+				if (request.batch !== null) return false;
+				if (request.to - request.from > DIRECT_BLOCK_CELLS) return false;
+				if (request.batches > GATHER_BATCHES) return false;
+				for (let i = request.from; i < request.to; i++) if (!cellCanReduce[i]) return false;
+				return true;
+			},
+			// biome-ignore lint/correctness/useYield: direct reduced ask needs no async work.
+			*ask(request) {
+				const { from, to, samples, batches, visit } = request;
+				const stream = streamOf(request);
+				const asked = new Uint32Array((to - from) * batches * GATHER_ASKED);
+				let at = 0;
+				for (let i = from; i < to; i++) {
+					for (let b = 0; b < batches; b++, at += GATHER_ASKED) {
+						asked.set(
+							[i, samples, stream + b, visit, sourceRows[request.source]!, 0, 0, cells.names[i]!],
+							at,
+						);
+					}
+				}
+				return asked;
+			},
+			// biome-ignore lint/correctness/useYield: direct reduced assemble is a tight typed-array unpack.
+			*assemble(request, { records }) {
+				const { from, to, batches } = request;
+				const count = to - from;
+				const isShown = isSampledWhereSeen(sources[request.source]!);
+				const work = newGatherWork();
+				const sums = new Float64Array(batches * count * 3);
+				const shown = isShown ? new Float64Array(count * 3) : null;
+				const flux = new Float64Array(batches * 3);
+				const lit = new Float64Array(batches * 2);
+				const floats = new Float32Array(records.buffer, records.byteOffset, records.length);
+
+				let momCount = 0;
+				if (!isShown) {
+					for (let i = 0; i < count; i++) {
+						let anyLit = false;
+						for (let b = 0; b < batches; b++) {
+							if (records[(i * batches + b) * GATHER_REDUCED_RECORD + 14] !== 0) {
+								anyLit = true;
+								break;
+							}
+						}
+						if (anyLit) momCount++;
+					}
+				}
+				const momCells = !isShown && momCount > 0 ? new Uint32Array(momCount) : null;
+				const momValues = !isShown && momCount > 0 ? new Float64Array(momCount * 4) : null;
+				const momBands =
+					!isShown && momCount > 0 ? new Float32Array(momCount * U_BAND_STRIDE) : null;
+				let mIdx = 0;
+
+				for (let i = 0; i < count; i++) {
+					const area = cells.frames[4 * (from + i) + 3]!;
+					let cellLit = false;
+					let m0 = 0,
+						m1 = 0,
+						m2 = 0,
+						m3 = 0;
+					let sh0 = 0,
+						sh1 = 0,
+						sh2 = 0;
+					for (let b = 0; b < batches; b++) {
+						const baseAt = (i * batches + b) * GATHER_REDUCED_RECORD;
+						if (records[baseAt] !== 1) return null;
+						work.queries += records[baseAt + 1]!;
+						if (shown) {
+							sh0 += floats[baseAt + 2]!;
+							sh1 += floats[baseAt + 3]!;
+							sh2 += floats[baseAt + 4]!;
+						}
+						const sr = floats[baseAt + 5]!;
+						const sg = floats[baseAt + 6]!;
+						const sb = floats[baseAt + 7]!;
+						const lMax = floats[baseAt + 8]!;
+						const lCnt = records[baseAt + 9]!;
+						const dst = (b * count + i) * 3;
+						sums[dst] = sr;
+						sums[dst + 1] = sg;
+						sums[dst + 2] = sb;
+						flux[b * 3]! += sr * area;
+						flux[b * 3 + 1]! += sg * area;
+						flux[b * 3 + 2]! += sb * area;
+						lit[b * 2]! += lCnt;
+						if (lMax > lit[b * 2 + 1]!) lit[b * 2 + 1] = lMax;
+						if (momCells && records[baseAt + 14] !== 0) {
+							if (!cellLit) {
+								cellLit = true;
+								momCells[mIdx] = from + i;
+							}
+							m0 += floats[baseAt + 10]!;
+							m1 += floats[baseAt + 11]!;
+							m2 += floats[baseAt + 12]!;
+							m3 += floats[baseAt + 13]!;
+							const bOff = mIdx * U_BAND_STRIDE;
+							const recBands = baseAt + 16;
+							for (let k = 0; k < U_BAND_STRIDE; k++) momBands![bOff + k]! += floats[recBands + k]!;
+						}
+					}
+					if (shown) {
+						shown[3 * i] = sh0;
+						shown[3 * i + 1] = sh1;
+						shown[3 * i + 2] = sh2;
+					}
+					if (cellLit && momValues) {
+						const m4 = mIdx * 4;
+						momValues[m4] = m0;
+						momValues[m4 + 1] = m1;
+						momValues[m4 + 2] = m2;
+						momValues[m4 + 3] = m3;
+						mIdx++;
+					}
+				}
+				return {
+					sums,
+					shown,
+					flux,
+					lit,
+					cells: new Uint32Array(0),
+					light: new Float64Array(0),
+					...(momCells
+						? { moments: { cells: momCells, moments: momValues!, bands: momBands } }
+						: {}),
+					work,
+				};
+			},
+		};
+	}
+
+	function* pack(
+		input: Gather,
+	): Generator<void, RecordTask<GatherRequest, GatherBlock> | string, undefined> {
+		const base = yield* packBase(input);
+		if (typeof base === 'string') return base;
+		const { cells, sources } = input.setup;
+		const { packed, materials, blocks, table, litFrom, uniforms, sourceRows } = base;
 		/** Photons of each source and batch that are on the GPU. */
 		const lit = new Map<number, number>();
 		const streamOf = ({ source, batch }: GatherRequest) => source * GATHER_BATCHES + (batch ?? 0);
@@ -227,31 +463,67 @@ export function createGpuGatherTracer(options: {
 	}
 
 	return {
-		warm: runner.warm,
-		status: runner.status,
+		warm: () => {
+			directRunner.warm();
+			runner.warm();
+		},
+		status: () => {
+			const d = directRunner.status();
+			const r = runner.status();
+			return {
+				refused: d.refused ?? r.refused,
+				packMs: d.packMs + r.packMs,
+				bytes: d.bytes + r.bytes,
+				submissions: d.submissions + r.submissions,
+				longestSubmissionMs: Math.max(d.longestSubmissionMs, r.longestSubmissionMs),
+				items: d.items + r.items,
+				blockMs: d.blockMs + r.blockMs,
+				mapCount: d.mapCount + r.mapCount,
+				mappedBytes: d.mappedBytes + r.mappedBytes,
+			};
+		},
 		gather(input) {
-			const session = runner.begin({
-				most: BLOCK_ITEMS,
-				pack: () => pack(input),
+			const directSession = directRunner.begin({
+				most: DIRECT_BLOCK_ITEMS,
+				pack: () => packDirect(input),
 				onRoom: input.onRoom,
 			});
+			const mirrored = input.setup.sources.some(({ kind }) => kind === 'distant');
+			const reflectedSession = mirrored
+				? runner.begin({
+						most: BLOCK_ITEMS,
+						pack: () => pack(input),
+						onRoom: input.onRoom,
+					})
+				: null;
 			return {
 				helpers() {
-					const helper = session.helper();
-					return helper
-						? [
-								{
-									// It rounds to 32 bits: light must not depend on what it had time for.
-									alone: true,
-									get room() {
-										return helper.room;
-									},
-									gather: (request) => helper.take(request),
-								},
-							]
-						: [];
+					const dHelper = directSession.helper();
+					const rHelper = reflectedSession?.helper() ?? null;
+					if (!dHelper || (mirrored && !rHelper)) return [];
+					return [
+						{
+							// It rounds to 32 bits: light must not depend on what it had time for.
+							alone: true,
+							get room() {
+								return Math.min(dHelper.room, rHelper ? rHelper.room : dHelper.room);
+							},
+							gather(request) {
+								if (request.batch === null) {
+									return dHelper.take(request).then((block) => {
+										if (block !== null || !rHelper) return block;
+										return rHelper.take(request);
+									});
+								}
+								return rHelper ? rHelper.take(request) : Promise.resolve(null);
+							},
+						},
+					];
 				},
-				end: session.end,
+				end() {
+					directSession.end();
+					reflectedSession?.end();
+				},
 			};
 		},
 	} satisfies Pick<PhotonHelp, 'gather'> & Record<string, unknown>;

@@ -118,6 +118,12 @@ export type ProductionUCollector = {
 	collect(root: CollectedRoot): void;
 	/** One sample of light gathered at a receiver, as spectral irradiance on its cell. */
 	collectGathered(deposit: GatheredDeposit): void;
+	/** Pre-reduced separable gathered moments + bands for one lit cell (from single-writer GPU gather). */
+	collectGatheredMoments(deposit: GatheredMomentsDeposit): void;
+	/** Pre-reduced separable photon moments + bands for one lit cell (from GPU-resident photons). */
+	collectTracedMoments(deposit: GatheredMomentsDeposit): void;
+	/** One extensive deposit from the conditional planar integrator (`planar-integrator.ts`). */
+	collectPlanar(deposit: KeptDeposit): void;
 	/**
 	 * Build the store of everything collected so far; pauses between rows. The `last` build
 	 * frees the rows as it reads them, and nothing can be collected after it.
@@ -127,6 +133,8 @@ export type ProductionUCollector = {
 		readonly last?: boolean;
 		/** Samples gathered on every cell, for the sources that gather. */
 		readonly gatheredSamples?: Readonly<Record<string, number>>;
+		/** Total draws (replicates × drawsPerReplicate) per source for `collectPlanar`. */
+		readonly planarDraws?: Readonly<Record<string, number>>;
 		readonly smoother?: UFieldSmoother;
 		/**
 		 * Reconstruct the wavelength bands too. Only a view through dispersive glass reads them,
@@ -142,6 +150,15 @@ export type GatheredDeposit = Pick<
 	BoundIncidentDeposit,
 	'leafId' | 'sourceId' | 'payload' | 'incomingDirection'
 > & { readonly shadingNormal: Vec3 };
+
+export type GatheredMomentsDeposit = {
+	readonly leafId: string;
+	readonly sourceId: string;
+	/** `[momR, momG, momB, power]` summed over all gathered samples of this cell. */
+	readonly moments: readonly [number, number, number, number];
+	/** Optional 36-float (`U_BAND_STRIDE`) band projection summed over all gathered samples. */
+	readonly bands?: ArrayLike<number> | null;
+};
 
 const FRAME_GENERATION = 'production-frame-v1' as const;
 const ROWS_PER_PAGE = 1024;
@@ -368,7 +385,8 @@ export function* createProductionUCollectorSteps(
 	type RowSet = ReturnType<typeof rowSet>;
 	const traced = rowSet();
 	const gathered = rowSet();
-	const sets = [traced, gathered] as const;
+	const planar = rowSet();
+	const sets = [traced, gathered, planar] as const;
 	let closed = false;
 	let events = 0;
 
@@ -455,6 +473,58 @@ export function* createProductionUCollectorSteps(
 		const [d, n] = [deposit.incomingDirection, deposit.shadingNormal];
 		if (d[0] * n[0] + d[1] * n[1] + d[2] * n[2] < -1e-6) withheld = 'u-store-gathered-from-behind';
 		else add(gathered, deposit, deposit.shadingNormal);
+		if (withheld) dropRows();
+	};
+
+	const addMoments = (set: RowSet, deposit: GatheredMomentsDeposit): void => {
+		if (closed) throw new Error('The U collector is closed after its last build.');
+		if (!active || withheld) return;
+		const leaf = leafIndex.get(deposit.leafId);
+		if (leaf === undefined) return;
+		const source = sourceIndex.get(deposit.sourceId);
+		if (source === undefined) {
+			withheld = 'u-store-source-unknown';
+			dropRows();
+			return;
+		}
+		if (!(deposit.moments[3] > 0)) return;
+		const response = responses[leafResponse[leaf]!]!;
+		if (!response.separable) {
+			withheld = 'u-store-nonseparable-moments';
+			dropRows();
+			return;
+		}
+		const key = leaf * sourceCount + source;
+		const row = momentRow(set, key);
+		if (row < 0) {
+			withheld = 'u-store-capacity';
+			dropRows();
+			return;
+		}
+		events += 1;
+		const page = set.moments.page(row);
+		const at = set.moments.offset(row);
+		page[at]! += deposit.moments[0];
+		page[at + 1]! += deposit.moments[1];
+		page[at + 2]! += deposit.moments[2];
+		page[at + 3]! += deposit.moments[3];
+		if (keepSpectrum && deposit.bands) {
+			const bPage = set.bands.page(row);
+			const bAt = set.bands.offset(row);
+			for (let k = 0; k < U_BAND_STRIDE; k++) bPage[bAt + k]! += deposit.bands[k]!;
+		}
+	};
+
+	const collectGatheredMoments = (deposit: GatheredMomentsDeposit): void =>
+		addMoments(gathered, deposit);
+
+	const collectTracedMoments = (deposit: GatheredMomentsDeposit): void =>
+		addMoments(traced, deposit);
+
+	const collectPlanar = (deposit: KeptDeposit): void => {
+		if (closed) throw new Error('The U collector is closed after its last build.');
+		if (!active || withheld) return;
+		add(planar, deposit, deposit.address.shadingNormal);
 		if (withheld) dropRows();
 	};
 
@@ -547,6 +617,7 @@ export function* createProductionUCollectorSteps(
 		totalRootsBySource,
 		last = false,
 		gatheredSamples = {},
+		planarDraws = {},
 		smoother,
 		smoothBands = true,
 		charge,
@@ -569,13 +640,18 @@ export function* createProductionUCollectorSteps(
 		if (!roots.every((count) => Number.isInteger(count) && count > 1))
 			return withheldOutcome('u-store-source-roots-unavailable', leaves.length, events);
 		const samples = input.sourceIds.map((id) => gatheredSamples[id] ?? 0);
+		const pDraws = input.sourceIds.map((id) => planarDraws[id] ?? 0);
 		/** Turns the sum of a row into the mean light of its cell. */
 		const scaleOf = (set: RowSet, key: number): number =>
 			set === traced
 				? 1 / (areas[Math.floor(key / sourceCount)]! * roots[key % sourceCount]!)
-				: 1 / samples[key % sourceCount]!;
+				: set === planar
+					? 1 / (areas[Math.floor(key / sourceCount)]! * pDraws[key % sourceCount]!)
+					: 1 / samples[key % sourceCount]!;
 		if ([...gathered.rowOf.keys()].some((key) => !(samples[key % sourceCount]! > 0)))
 			return withheldOutcome('u-store-gathered-samples-unavailable', leaves.length, events);
+		if ([...planar.rowOf.keys()].some((key) => !(pDraws[key % sourceCount]! > 0)))
+			return withheldOutcome('u-store-planar-draws-unavailable', leaves.length, events);
 		yield;
 
 		// Raw rows by source, with the cell each belongs to in the reconstruction's order.
@@ -851,6 +927,9 @@ export function* createProductionUCollectorSteps(
 		},
 		collect,
 		collectGathered,
+		collectGatheredMoments,
+		collectTracedMoments,
+		collectPlanar,
 		buildSteps,
 	};
 }

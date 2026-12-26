@@ -1,13 +1,78 @@
 /** G4 Stage 6b WS8 · what a production session asks of the workers that help it. */
 import type { OpticalScene } from '../optics/scene';
+import type { SurfaceShading } from '../optics/types';
 import type { ForwardBlockTracer, ForwardHelper } from './forward-blocks';
 import type { ForwardTransportContext } from './forward-transport';
 import type { GatherSetup } from './gather-block';
 import type { GatherHelper } from './gathered-light';
 import type { OrderedRootRange } from './measure-types';
 import type { PhotonRecords } from './photon-records';
+import type { ReceiverMesh } from './receiver-coverage';
+import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import type { LaneHelper } from './shared-lanes';
 import type { ForwardTracerSetup } from './ws6-caustic-continuation';
+import type { Ws6ReplicateLeafSums } from './ws6-terminal-checks';
+
+export type ResidentPhotonLedger = {
+	readonly launchPower: number;
+	readonly diffuseTerminatedPower: number;
+	readonly absorbedPower: number;
+	readonly escapedPower: number;
+	readonly interceptedPower: number;
+	readonly omittedMassBound: number;
+	readonly rouletteResidual: number;
+	readonly sensorPower: number;
+	readonly queries: number;
+	readonly coincident: number;
+	readonly rouletteKills: number;
+	readonly deposits: number;
+	readonly truncated: number;
+	readonly missed: number;
+	readonly labels: readonly string[];
+};
+
+export type ResidentPhotonSourceResult = {
+	readonly sourceId: string;
+	readonly replicateSums: Ws6ReplicateLeafSums;
+	readonly meanExtensive: Float64Array;
+	readonly domainMoments: ReadonlyMap<
+		string,
+		{ readonly flux: readonly [number, number, number]; readonly covariance: number[][] | null }
+	>;
+	readonly uMoments: {
+		readonly cells: Uint32Array;
+		readonly moments: Float64Array;
+		readonly bands: Float32Array;
+	} | null;
+	readonly ledger: ResidentPhotonLedger;
+	readonly casterScores: ReadonlyMap<string, Float64Array>;
+	readonly undecidedCount: number;
+	readonly totalRoots: number;
+	readonly elapsedMs: number;
+};
+
+export type ResidentPhotonBeginInput = {
+	readonly scene: OpticalScene;
+	readonly contexts: readonly ForwardTransportContext[];
+	readonly mesh: ReceiverMesh;
+	readonly bindings: readonly V1PatchChartBinding[];
+	readonly leafPatchKeys: Readonly<Record<string, string>>;
+	readonly shadingByMaterialId: ReadonlyMap<string, SurfaceShading>;
+	readonly replicates: number;
+};
+
+export type ResidentPhotonSession = {
+	readonly ready: Promise<boolean>;
+	readonly accepts: (sourceId: string) => boolean;
+	traceSource(input: {
+		readonly sourceId: string;
+		readonly replicates: number;
+		readonly rootsPerReplicate: number;
+		readonly firstOrdinal?: number;
+		readonly stopped: () => boolean;
+	}): Promise<ResidentPhotonSourceResult | null>;
+	end(): void;
+};
 
 export type SolveHelp = {
 	/**
@@ -25,6 +90,8 @@ export type SolveHelp = {
 		gather(setup: GatherSetup): void;
 		/** What the session traces with, once it stands: helpers may trace from it. */
 		trace(tracer: ForwardBlockTracer, contexts: readonly ForwardTransportContext[]): void;
+		/** Optional GPU-resident 64-bit integer photon accumulator (zero per-batch deposit maps). */
+		residentPhotons?(input: Omit<ResidentPhotonBeginInput, 'scene'>): ResidentPhotonSession | null;
 		gatherers(): readonly GatherHelper[];
 		tracers(): readonly ForwardHelper[];
 		smoothers(): readonly LaneHelper[];
@@ -60,6 +127,8 @@ export type PhotonHelp = {
 		readonly setup: GatherSetup;
 		readonly onRoom: () => void;
 	}): { helpers(): readonly GatherHelper[]; end(): void };
+	/** Optional GPU-resident 64-bit integer photon accumulator. */
+	residentPhotons?(input: ResidentPhotonBeginInput): ResidentPhotonSession;
 	/** Why it left its last task to the workers. */
 	refused?(): string | null;
 	/** Forget the paths kept for later solves. */

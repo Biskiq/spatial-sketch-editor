@@ -131,6 +131,16 @@ export type ForwardTransportContext = {
 	readonly gatheredSheets?: readonly string[];
 	/** Receivers also gather that light after one broad reflection (`reflected-gather.ts`). */
 	readonly gathersReflected?: boolean;
+	/**
+	 * Frozen `(sheetPath, solidPath)` planar words owned by the conditional planar integrator
+	 * (`planar-integrator.ts`). The point tracer suppresses ONLY the exact
+	 * `L -> sheet(T) -> solid(front T) -> [solid(back T) ->] opaque` incident deposit while
+	 * retaining all reflections, internal bounces, and subsequent bounces in the point complement.
+	 */
+	readonly ownedPlanarWords?: readonly {
+		readonly sheetPath: string | null;
+		readonly solidPath: string;
+	}[];
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly proposalId?: string;
 	/** Optional registered WS6 launch guide; its key enters the proposal identity. */
@@ -378,6 +388,10 @@ export function deriveForwardProducerRecipe(input: {
 	readonly pathBudget?: PathBudget;
 	readonly gatheredSheets?: readonly string[];
 	readonly gathersReflected?: boolean;
+	readonly ownedPlanarWords?: readonly {
+		readonly sheetPath: string | null;
+		readonly solidPath: string;
+	}[];
 	readonly limits?: Partial<ForwardTransportLimits>;
 }): ForwardProducerRecipe {
 	if (input.launchGuide !== undefined) {
@@ -429,6 +443,16 @@ export function deriveForwardProducerRecipe(input: {
 						'receiver-gathered/v2',
 						[...input.gatheredSheets].sort(compareCodeUnits),
 						input.gathersReflected === true,
+					],
+				]
+			: []),
+		...(input.ownedPlanarWords?.length
+			? [
+					[
+						'planar-words-owned/v1',
+						[...input.ownedPlanarWords]
+							.map((w) => `${w.sheetPath ?? ''}\0${w.solidPath}`)
+							.sort(compareCodeUnits),
 					],
 				]
 			: []),
@@ -624,7 +648,17 @@ export type WaitingBranch = {
 	readonly physicalDepth: number;
 	readonly at: Pick<
 		ForwardWalkState,
-		'currentNode' | 'stack' | 'flags' | 'origin' | 'direction' | 'from' | 'lastPath' | 'branchShare'
+		| 'currentNode'
+		| 'stack'
+		| 'flags'
+		| 'origin'
+		| 'direction'
+		| 'from'
+		| 'lastPath'
+		| 'branchShare'
+		| 'planarWordStage'
+		| 'planarWordSheet'
+		| 'planarWordSolid'
 	>;
 };
 
@@ -656,6 +690,17 @@ export type ForwardWalkState = {
 	 * `reflected` straight after one broad reflection that followed it.
 	 */
 	gathering: 'off' | 'clear' | 'gathered' | 'reflected';
+	/**
+	 * Disjoint planar-word state machine for `ownedPlanarWords`:
+	 * `0` = launch (ready for owned sheet), `1` = crossed owned sheet(T),
+	 * `2` = entered matched solid(front T, 0 internal bounces),
+	 * `5` = inside matched solid after 1 internal reflection (smooth-delta solids only),
+	 * `3` = exited matched solid(back T, after 0 or 1 internal bounce),
+	 * `4` = off (point complement owns all subsequent deposits).
+	 */
+	planarWordStage: 0 | 1 | 2 | 3 | 4 | 5;
+	planarWordSheet: string | null;
+	planarWordSolid: string | null;
 	throughput: Rgb;
 	/** Independent scalar power (mean conditional integrand of the lanes in spectral mode, or explicit power in rgb-control). */
 	scalarPower: number | null;

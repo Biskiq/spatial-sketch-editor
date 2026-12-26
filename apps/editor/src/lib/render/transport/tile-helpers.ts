@@ -537,6 +537,7 @@ export function createTileHelpers(options: {
 				}));
 			};
 			let gathering: ReturnType<PhotonHelp['gather']> | null = null;
+			let resident: ReturnType<NonNullable<PhotonHelp['residentPhotons']>> | null = null;
 			for (const helper of task.held()) helper.operators = [];
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
@@ -563,6 +564,11 @@ export function createTileHelpers(options: {
 				],
 				trace(tracer, contexts) {
 					photons ??= options.photons?.begin({ scene, tracer, contexts, onRoom }) ?? null;
+				},
+				residentPhotons(input) {
+					if (!options.photons?.residentPhotons) return null;
+					resident ??= options.photons.residentPhotons({ scene, ...input });
+					return resident;
 				},
 				tracers: () => [
 					...gpuTracers(),
@@ -597,6 +603,7 @@ export function createTileHelpers(options: {
 				end() {
 					photons?.end();
 					gathering?.end();
+					resident?.end();
 					task.end();
 				},
 			};

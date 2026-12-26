@@ -235,7 +235,19 @@ function packSource(rows: Rows, ctx: ForwardTransportContext, paths: readonly st
 		aimed.length,
 		boxes,
 	]);
-	rows.words(at + 1, [occurrences]);
+	const pathIndex = new Map(paths.map((p, i) => [p, i]));
+	const ownedPairs: number[] = [];
+	if (ctx.ownedPlanarWords?.length) {
+		for (const w of ctx.ownedPlanarWords) {
+			const si = w.sheetPath === null ? NONE : pathIndex.get(w.sheetPath);
+			const gi = pathIndex.get(w.solidPath);
+			if (si !== undefined && gi !== undefined) ownedPairs.push(si, gi);
+		}
+	}
+	const ownedWordCount = ownedPairs.length / 2;
+	const ownedWordsRow = ownedWordCount > 0 ? rows.add(Math.ceil(ownedPairs.length / 4)) : 0;
+	if (ownedWordCount > 0) rows.words(ownedWordsRow, ownedPairs);
+	rows.words(at + 1, [occurrences, ownedWordCount, ownedWordsRow, 0]);
 	const light = (rgb: ArrayLike<number>, size: number) =>
 		rows.floats(at + 4, [rgb[0]! * scale, rgb[1]! * scale, rgb[2]! * scale, size]);
 	rows.floats(at + 5, [-10], 3);

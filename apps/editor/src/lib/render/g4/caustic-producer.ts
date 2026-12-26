@@ -422,6 +422,18 @@ export type CausticDispersiveReplayReport = {
 	readonly casterKey: string;
 };
 
+/** Planar cohort summary per source (evidence only). */
+export type CausticPlanarReport = {
+	readonly sourceId: string;
+	readonly words: number;
+	readonly drawsPerReplicate: number;
+	readonly beamsEvaluated: number;
+	readonly cellOverlaps: number;
+	readonly fallbackOverlaps: number;
+	readonly elapsedMs: number;
+	readonly flux: readonly [number, number, number];
+};
+
 export type CausticReport = {
 	readonly version: typeof CAUSTIC_PRODUCER_VERSION;
 	readonly route: CausticRoute;
@@ -450,6 +462,8 @@ export type CausticReport = {
 	readonly rootRanges: readonly CausticRootRange[];
 	/** Sources whose light the receivers gather, with the work that was done for each. */
 	readonly gathered: readonly CausticGatheredReport[];
+	/** Sources whose smooth-sheet -> planar-solid cohort was analytically integrated. */
+	readonly planar?: readonly CausticPlanarReport[];
 	readonly slices: number;
 	readonly timingsMs: Readonly<Record<string, number>>;
 	readonly memory: CausticMemoryReport | null;
@@ -555,6 +569,37 @@ export type CausticProducerObservers = {
 	readonly helpers?: SolveHelp;
 	/** Traces the pilots of a plan with budgeted paths, where it can. */
 	readonly paths?: PathRecorder;
+	/** Optional planar cohort telemetry summary (evidence only). */
+	readonly onPlanarSummary?: (summary: {
+		readonly words: number;
+		readonly sources: readonly {
+			readonly sourceId: string;
+			readonly drawsPerReplicate: number;
+			readonly beamsEvaluated: number;
+			readonly cellOverlaps: number;
+			readonly fallbackOverlaps: number;
+			readonly elapsedMs: number;
+			readonly flux: readonly [number, number, number];
+		}[];
+	}) => void;
+	/** Optional per-objective terminal SE breakdown (evidence only). */
+	readonly onTerminalBreakdown?: (
+		entries: readonly {
+			readonly objectiveId: string;
+			readonly group: string;
+			readonly se: number;
+			readonly target: number;
+			readonly bySource: readonly {
+				readonly sourceId: string;
+				readonly forwardSe: number;
+				readonly gatherSe: number;
+				readonly planarSe: number;
+				readonly pilotScale: number;
+				readonly gatherScale: number;
+				readonly planarScale: number;
+			}[];
+		}[],
+	) => void;
 };
 
 /**
@@ -1223,6 +1268,13 @@ export type Ws6FieldInput = {
 	readonly operators?: Ws6FieldOperators;
 	/** Light that receivers gathered, by source, with its cells in the operator's order. */
 	readonly gathered?: ReadonlyMap<string, GatheredField>;
+	/** Mean extensive flux per leaf `[cell * dim + ch]` from the conditional planar integrator. */
+	readonly planar?: ReadonlyMap<string, Float64Array>;
+	/** Mean extensive flux per leaf + total roots from GPU-resident 64-bit integer photon accumulation. */
+	readonly resident?: ReadonlyMap<
+		string,
+		{ readonly meanExtensive: Float64Array; readonly totalRoots: number }
+	>;
 	/** What that light crossed on its way. */
 	readonly gatheredAir?: DaylightAir;
 	readonly helpers?: () => readonly LaneHelper[];
@@ -1322,10 +1374,14 @@ export function* ws6ReconstructedFieldSteps(
 	yield;
 	const cellIds = operator.cellIds;
 	const cellCount = cellIds.length;
+	const allResident =
+		input.resident !== undefined &&
+		sourceIds.length > 0 &&
+		sourceIds.every((id) => input.resident!.has(id));
 	for (let i = 0; i < cellCount; i++) {
 		if (i % 8192 === 8191) yield;
 		const cellId = cellIds[i]!;
-		if (!leafById.has(cellId) || !raw.cells[cellId])
+		if (!leafById.has(cellId) || (!allResident && !raw.cells[cellId]))
 			return fail(
 				'raw-field-missing-cell',
 				`WS6 reconstruction is missing receiver cell ${cellId}.`,
@@ -1352,26 +1408,34 @@ export function* ws6ReconstructedFieldSteps(
 	const lanes: FieldLane[] = [];
 	const valuesBySource = new Map<string, Float64Array>();
 	for (const sourceId of sourceIds) {
+		const resEntry = input.resident?.get(sourceId);
 		const rawSource = raw.sources[sourceId];
-		if (!rawSource)
+		if (!resEntry && !rawSource)
 			return fail(
 				'raw-field-missing-source',
 				`WS6 reconstruction is missing source ${sourceId}.`,
 				'failed-physical-law',
 			);
-		const { roots } = rawSource;
+		const roots = resEntry ? resEntry.totalRoots : rawSource!.roots;
 		const received = input.gathered?.get(sourceId);
 		const gathered = received?.density;
 		if (gathered && gathered.length !== cellCount * dimension)
 			return fail('dimension-mismatch', `Gathered light of ${sourceId} is on another mesh.`);
-		for (let i = 0; i < cellCount; i++) {
-			if (i % 8192 === 8191) yield;
-			if (raw.cells[cellIds[i]!]?.perSource[sourceId]?.fluxBase.length !== dimension)
-				return fail(
-					'raw-field-missing-source-cell',
-					`WS6 reconstruction is missing ${sourceId} flux for cell ${cellIds[i]}.`,
-					'failed-physical-law',
-				);
+		const planarFlux = input.planar?.get(sourceId);
+		if (planarFlux && planarFlux.length !== cellCount * dimension)
+			return fail('dimension-mismatch', `Planar light of ${sourceId} is on another mesh.`);
+		if (resEntry && resEntry.meanExtensive.length !== cellCount * dimension)
+			return fail('dimension-mismatch', `Resident photon light of ${sourceId} is on another mesh.`);
+		if (!resEntry) {
+			for (let i = 0; i < cellCount; i++) {
+				if (i % 8192 === 8191) yield;
+				if (raw.cells[cellIds[i]!]?.perSource[sourceId]?.fluxBase.length !== dimension)
+					return fail(
+						'raw-field-missing-source-cell',
+						`WS6 reconstruction is missing ${sourceId} flux for cell ${cellIds[i]}.`,
+						'failed-physical-law',
+					);
+			}
 		}
 		const fluxOf = (light: Float64Array, cellId: string, k: number) =>
 			light[k]! * leafById.get(cellId)!.coveredAreaM2 * roots;
@@ -1386,8 +1450,11 @@ export function* ws6ReconstructedFieldSteps(
 			add(
 				false,
 				(channel) => (cellId, row) =>
-					raw.cells[cellId]!.perSource[sourceId]!.fluxBase[channel]! +
-					(gathered ? fluxOf(gathered, cellId, row * dimension + channel) : 0),
+					(resEntry
+						? resEntry.meanExtensive[row * dimension + channel]! * roots
+						: raw.cells[cellId]!.perSource[sourceId]!.fluxBase[channel]!) +
+					(gathered ? fluxOf(gathered, cellId, row * dimension + channel) : 0) +
+					(planarFlux ? planarFlux[row * dimension + channel]! * roots : 0),
 			),
 		);
 		if (received?.shown && received.direct && isSampledWhereSeen(received.source)) {
@@ -1411,7 +1478,7 @@ export function* ws6ReconstructedFieldSteps(
 			return {
 				laneId: `${sourceId}:${shown ? 'gathered:' : ''}c${channel}`,
 				extensiveSums,
-				committedRoots: raw.sources[sourceId]!.roots,
+				committedRoots: input.resident?.get(sourceId)?.totalRoots ?? raw.sources[sourceId]!.roots,
 				nonnegative: raw.channelSignedness[channel] !== true,
 			};
 		},
@@ -1446,12 +1513,15 @@ export function* ws6ReconstructedFieldSteps(
 		massDrift = Math.max(massDrift, relativeDrift);
 	}
 	for (const sourceId of sourceIds) {
-		const rawSource = raw.sources[sourceId]!;
+		const resEntry = input.resident?.get(sourceId);
+		const rawSource = raw.sources[sourceId];
+		const sourceBaseGain = resEntry ? 1 : rawSource!.baseGain;
+		const sourceRoots = resEntry ? resEntry.totalRoots : rawSource!.roots;
 		const values = valuesBySource.get(sourceId)!;
 		const own = ws6OperatorOf(operators, input.broadSources, sourceId);
 		const radii = Float64Array.from(own.radiiM);
 		const radiusByCell = packedRadii(cellIds, radii);
-		const gainRes = resolveGain(1, rawSource.baseGain);
+		const gainRes = resolveGain(1, sourceBaseGain);
 		if (!gainRes.ok)
 			return fail(
 				'invalid-gain',
@@ -1460,10 +1530,18 @@ export function* ws6ReconstructedFieldSteps(
 			);
 		const gainFactor = gainRes.value.factor;
 		const gathered = input.gathered?.get(sourceId)?.density;
-		/** Raw density of a cell: what photons brought and what the receivers gathered. */
-		const densityOf = (row: number, channel: number): number =>
-			raw.cells[cellIds[row]!]!.perSource[sourceId]!.densityBase[channel]! +
-			(gathered ? gathered[row * dimension + channel]! : 0);
+		const planarFlux = input.planar?.get(sourceId);
+		/** Raw density of a cell: what photons, planar cohorts, and receivers brought. */
+		const densityOf = (row: number, channel: number): number => {
+			const area = Math.max(1e-30, leafById.get(cellIds[row]!)!.coveredAreaM2);
+			return (
+				(resEntry
+					? resEntry.meanExtensive[row * dimension + channel]! / area
+					: raw.cells[cellIds[row]!]!.perSource[sourceId]!.densityBase[channel]!) +
+				(gathered ? gathered[row * dimension + channel]! : 0) +
+				(planarFlux ? planarFlux[row * dimension + channel]! / area : 0)
+			);
+		};
 		const totalFluxBase = new Array<number>(dimension).fill(0);
 		const totalFluxReconstructed = new Array<number>(dimension).fill(0);
 		const totalFluxAbsBase = new Array<number>(dimension).fill(0);
@@ -1471,7 +1549,7 @@ export function* ws6ReconstructedFieldSteps(
 			if (i % 256 === 0) yield;
 			const cellId = cellIds[i]!;
 			const leaf = leafById.get(cellId)!;
-			const rawEntry = raw.cells[cellId]!.perSource[sourceId]!;
+			const rawEntry = resEntry ? null : raw.cells[cellId]!.perSource[sourceId]!;
 			const light = values.subarray(i * dimension, (i + 1) * dimension);
 			if (!light.every(Number.isFinite))
 				return fail(
@@ -1479,9 +1557,9 @@ export function* ws6ReconstructedFieldSteps(
 					`WS6 reconstruction produced a non-finite value for ${cellId}.`,
 					'invalid-solver',
 				);
-			const collapsedFraction = rawEntry.collapsedFraction ?? 0;
+			const collapsedFraction = rawEntry?.collapsedFraction ?? 0;
 			const inheritedCountFraction =
-				rawEntry.roots > 0 ? (rawEntry.inheritedCount ?? 0) / rawEntry.roots : 0;
+				rawEntry && rawEntry.roots > 0 ? (rawEntry.inheritedCount ?? 0) / rawEntry.roots : 0;
 			maxCollapsedFraction = Math.max(maxCollapsedFraction, collapsedFraction);
 			maxInheritedCountFraction = Math.max(maxInheritedCountFraction, inheritedCountFraction);
 			for (let channel = 0; channel < dimension; channel++) {
@@ -1494,18 +1572,19 @@ export function* ws6ReconstructedFieldSteps(
 			}
 		}
 		yield;
-		const rawAt = (row: number) => raw.cells[cellIds[row]!]!.perSource[sourceId]!;
+		const rawAt = (row: number) =>
+			resEntry ? null : raw.cells[cellIds[row]!]!.perSource[sourceId]!;
 		packedSources.push({
 			sourceId,
-			roots: rawSource.roots,
+			roots: sourceRoots,
 			gainFactor,
 			values,
 			densities: sparseRows(cellCount, dimension, densityOf),
 			radii,
-			collapsed: sparseRows(cellCount, 1, (row) => rawAt(row).collapsedFraction ?? 0),
+			collapsed: sparseRows(cellCount, 1, (row) => rawAt(row)?.collapsedFraction ?? 0),
 			inherited: sparseRows(cellCount, 1, (row) => {
-				const { roots, inheritedCount } = rawAt(row);
-				return roots > 0 ? (inheritedCount ?? 0) / roots : 0;
+				const entry = rawAt(row);
+				return entry && entry.roots > 0 ? (entry.inheritedCount ?? 0) / entry.roots : 0;
 			}),
 		});
 		const conservationRelativeError = totalFluxBase.map((baseValue, channel) => {
@@ -1515,8 +1594,8 @@ export function* ws6ReconstructedFieldSteps(
 		if (!conservationRelativeError.every(Number.isFinite))
 			return fail('numerical-overflow', `WS6 conservation accounting overflowed for ${sourceId}.`);
 		sourceReports[sourceId] = {
-			baseGain: rawSource.baseGain,
-			roots: rawSource.roots,
+			baseGain: sourceBaseGain,
+			roots: sourceRoots,
 			gainFactor,
 			totalFluxBase: Object.freeze(totalFluxBase),
 			totalFluxReconstructed: Object.freeze(totalFluxReconstructed),
@@ -1583,16 +1662,23 @@ export function* ws6ReconstructedFieldSteps(
 		...(daylight.length > 0 ? { daylight: { sources: daylight, ...input.gatheredAir } } : {}),
 	});
 	yield;
-	const scaling = yield* verifyReconstructedFieldScalingSteps(raw, field, {
-		gatheredDensity: (sourceId, row, channel) =>
-			input.gathered?.get(sourceId)?.density[row * dimension + channel] ?? 0,
-	});
-	if (!scaling.ok)
-		return fail(
-			'raw-field-scaling-mismatch',
-			`WS6 reconstructed field violates scaling: ${scaling.issues[0] ?? 'unknown'}.`,
-			'failed-physical-law',
-		);
+	if (!allResident) {
+		const scaling = yield* verifyReconstructedFieldScalingSteps(raw, field, {
+			gatheredDensity: (sourceId, row, channel) => {
+				const area = Math.max(1e-30, leafById.get(cellIds[row]!)!.coveredAreaM2);
+				return (
+					(input.gathered?.get(sourceId)?.density[row * dimension + channel] ?? 0) +
+					(input.planar?.get(sourceId)?.[row * dimension + channel] ?? 0) / area
+				);
+			},
+		});
+		if (!scaling.ok)
+			return fail(
+				'raw-field-scaling-mismatch',
+				`WS6 reconstructed field violates scaling: ${scaling.issues[0] ?? 'unknown'}.`,
+				'failed-physical-law',
+			);
+	}
 	const bandwidthKey = `ws6-bandwidth:${yield* digest128Steps(
 		[operator, ...(operators.broad ? [operators.broad] : [])].map((o) => o.bandwidthKey).join('|'),
 	)}`;

@@ -60,6 +60,9 @@ export type RecordStatus = {
 	readonly items: number;
 	/** Time spent on turning records into blocks. */
 	readonly blockMs: number;
+	/** Readback maps completed and total bytes mapped across this runner. */
+	readonly mapCount: number;
+	readonly mappedBytes: number;
 };
 
 /** What a request left: the records of its items in order, and their rows in order. */
@@ -130,12 +133,20 @@ export function createRecordRunner(
 	options: {
 		readonly capacity?: OpticalCapacity;
 		readonly device?: () => Promise<GpuDevice | null>;
+		readonly onMap?: (event: {
+			readonly owner: string;
+			readonly entry: string;
+			readonly bytes: number;
+			readonly items: number;
+			readonly rows: number;
+		}) => void;
 	},
 ) {
 	const { capacity } = options;
 	const pace: Pace = { units: 1024 };
 	const { items: batchItems = BATCH_ITEMS, rowsPerItem = 2 } = kernel;
-	const batchRows = batchItems * rowsPerItem;
+	const hasRows = rowsPerItem > 0;
+	const batchRows = Math.floor(batchItems * rowsPerItem);
 	const sizes = {
 		asked: batchItems * kernel.asked * 4,
 		uniform: (batchItems / FEWEST) * UNIFORM_STRIDE,
@@ -143,7 +154,7 @@ export function createRecordRunner(
 		// A binding cannot be empty.
 		rows: Math.max(16, batchRows * kernel.row * 4),
 	};
-	const resultBytes = LANDED_BYTES + sizes.records + sizes.rows;
+	const resultBytes = LANDED_BYTES + sizes.records + (hasRows ? sizes.rows : 0);
 	const slotBytes =
 		LANDED_BYTES + sizes.asked + sizes.uniform + sizes.records + sizes.rows + resultBytes;
 	let opening: Promise<Kernels | null> | null = null;
@@ -156,6 +167,8 @@ export function createRecordRunner(
 		longestSubmissionMs: 0,
 		items: 0,
 		blockMs: 0,
+		mapCount: 0,
+		mappedBytes: 0,
 	};
 
 	function kernels(): Promise<Kernels | null> {
@@ -336,22 +349,40 @@ export function createRecordRunner(
 				const into = slot.result;
 				encoder.copyBufferToBuffer(slot.landed, 0, into, 0, LANDED_BYTES);
 				encoder.copyBufferToBuffer(slot.records, 0, into, LANDED_BYTES, recordBytes);
-				encoder.copyBufferToBuffer(slot.rows, 0, into, LANDED_BYTES + sizes.records, sizes.rows);
+				if (hasRows)
+					encoder.copyBufferToBuffer(slot.rows, 0, into, LANDED_BYTES + sizes.records, sizes.rows);
 			}
 			await pacer.submit(encoder.finish(), count);
 		}
 		if (failure) return null;
-		await slot.result.mapAsync(MAP_READ, 0, resultBytes);
-		const mapped = slot.result.getMappedRange(0, resultBytes);
-		const landed = new Uint32Array(mapped, 0, 1)[0]!;
-		const full = landed > batchRows;
+		const mapBytes = hasRows
+			? LANDED_BYTES + sizes.records + sizes.rows
+			: LANDED_BYTES + recordBytes;
+		await slot.result.mapAsync(MAP_READ, 0, mapBytes);
+		const mapped = slot.result.getMappedRange(0, mapBytes);
+		const landed = hasRows ? new Uint32Array(mapped, 0, 1)[0]! : 0;
+		const full = hasRows && landed > batchRows;
 		const read = full
 			? null
 			: {
 					records: new Uint32Array(mapped, LANDED_BYTES, recordBytes / 4).slice(),
-					rows: new Uint32Array(mapped, LANDED_BYTES + sizes.records, landed * kernel.row).slice(),
+					rows: hasRows
+						? new Uint32Array(mapped, LANDED_BYTES + sizes.records, landed * kernel.row).slice()
+						: nothing,
 				};
 		slot.result.unmap();
+		status = {
+			...status,
+			mapCount: status.mapCount + 1,
+			mappedBytes: status.mappedBytes + mapBytes,
+		};
+		options.onMap?.({
+			owner: kernel.owner,
+			entry: kernel.entry,
+			bytes: mapBytes,
+			items: total,
+			rows: landed,
+		});
 		if (!read) return 'full';
 		status = { ...status, items: status.items + total };
 		return read;

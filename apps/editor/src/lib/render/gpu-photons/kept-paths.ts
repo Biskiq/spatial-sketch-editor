@@ -83,6 +83,7 @@ function keyOf(ctx: ForwardTransportContext, grid: NoteGrid): string {
 			ctx.launchGuide!.boxes.map(({ occurrencePath }) => occurrencePath),
 			[...(ctx.casterOccurrencePaths ?? [])].sort(),
 			[...(ctx.gatheredSheets ?? [])].sort(),
+			[...(ctx.ownedPlanarWords ?? [])].map((w) => `${w.sheetPath ?? ''}\0${w.solidPath}`).sort(),
 			ctx.spectral,
 			grid,
 		]),

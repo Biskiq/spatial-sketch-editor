@@ -854,6 +854,24 @@ export function createWs6LaneSolver({ areas, components, maxComponentSize }: Ws6
 		tighten = false,
 	): Generator<void, ComponentSolve, void> {
 		const n = pcg.n;
+		let anyNonZero = false;
+		for (let i = 0; i < n; i++) {
+			if (vector[globalIndices[i]!]! !== 0) {
+				anyNonZero = true;
+				break;
+			}
+		}
+		if (!anyNonZero) {
+			return {
+				values: new Float64Array(0),
+				iterations: 0,
+				maxRelativeResidualInf: 0,
+				drift: 0,
+				minValue: 0,
+				infinityNorm: 0,
+				tightened: tighten,
+			};
+		}
 		const area = pcg.area;
 		let values: Float64Array = new Float64Array(n);
 		const mass = new Float64Array(n);
@@ -880,8 +898,8 @@ export function createWs6LaneSolver({ areas, components, maxComponentSize }: Ws6
 				? { ...out, reason: 'inconsistent-zero-rhs' }
 				: out;
 		const before = compensatedSumWs6(mass);
+		const rhs = new Float64Array(n);
 		for (let step = 0; step < WS6_NEUMANN_STEPS; step++) {
-			const rhs = new Float64Array(n);
 			for (let i = 0; i < n; i++) rhs[i] = area[i]! * values[i]!;
 			const solved = yield* solveComponentPcgSteps(
 				pcg,

@@ -165,8 +165,14 @@ export type GpuView = ReturnType<typeof createGpuView>;
 export function createGpuView(options: {
 	readonly capacity?: OpticalCapacity;
 	readonly device?: () => Promise<GpuDevice | null>;
+	readonly onMap?: (event: {
+		readonly bytes: number;
+		readonly pixels: number;
+		readonly samples: number;
+		readonly elapsedMs: number;
+	}) => void;
 }) {
-	const { capacity } = options;
+	const { capacity, onMap } = options;
 	let opening: Promise<Kernels | null> | null = null;
 	/** What went wrong on the device. It answers with zeros from then on, so it is not asked again. */
 	let failure: string | null = null;
@@ -510,9 +516,19 @@ export function createGpuView(options: {
 				const order = tiled(pixels, width);
 				/** Adds what the GPU has made of a batch; the rest of it, if any, is for the CPU. */
 				const settle = async ({ result }: Slot, batch: Uint32Array, size: number) => {
+					const tMap0 = onMap ? performance.now() : 0;
 					const sums = await result
 						.mapAsync(MAP_READ, 0, size)
-						.then(() => (ended ? null : new Float32Array(result.getMappedRange(0, size))))
+						.then(() => {
+							if (onMap)
+								onMap({
+									bytes: size,
+									pixels: batch.length,
+									samples: to - from,
+									elapsedMs: performance.now() - tMap0,
+								});
+							return ended ? null : new Float32Array(result.getMappedRange(0, size));
+						})
 						.catch(() => null);
 					let done = 0;
 					while (sums && done < batch.length) {
