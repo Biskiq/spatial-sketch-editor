@@ -7,6 +7,7 @@ import {
 	type GpuEncoder,
 	type GpuPipeline,
 } from '../gpu-view/device';
+import { halfBy, placeBy, sideBy } from '../gpu-view/way';
 import { ENTRY_WORDS } from '../gpu-view/scene-pack';
 import { coneSolidAngle } from '../emitters/sampling';
 import { DISTANT_ANGULAR_RADIUS } from '../transport/lights';
@@ -23,6 +24,7 @@ import {
 	POOL_PROGRAM,
 	SHOW_PROGRAM,
 	SKY_JOB,
+	MOVED_WORDS,
 	SKY_TABLES,
 	SPREAD_PROGRAM,
 	SPREADS,
@@ -272,16 +274,18 @@ export function createLiveCaustics(
 	let ended = false;
 
 	function jobsOf({ lamps, sky, casters, moves }: LiveWorld): Job[] {
-		const ways = new Map(moves.map(({ path, by }) => [path, by]));
+		const ways = new Map(moves.map(({ path, way }) => [path, way]));
 		const found: Job[] = [];
 		for (const path of casters) {
 			const own = balls.get(path);
 			if (!own) continue;
-			const by = ways.get(path) ?? [0, 0, 0];
-			const center = own.center.map((v, k) => v + by[k]!) as unknown as Vec3;
+			const way = ways.get(path);
+			const center = way ? placeBy(way.to, own.center) : own.center;
 			const wider = own.pane ? 0 : drift;
-			const half = own.half && (own.half.map((v) => v + wider) as unknown as Vec3);
-			const ball = { center, half, radius: own.radius + wider };
+			const box = own.half && way ? halfBy(way.to, own.half) : own.half;
+			const half = box && (box.map((v) => v + wider) as unknown as Vec3);
+			const radius = box ? Math.hypot(...box) : own.radius * (way?.size ?? 1);
+			const ball = { center, half, radius: radius + wider };
 			const disc = Math.PI * ball.radius ** 2;
 			const add = (key: string, words: Float32Array, power: number, table: Job['table'] = null) => {
 				if (power > 0)
@@ -336,6 +340,21 @@ export function createLiveCaustics(
 			}
 		}
 		return found.sort((a, b) => b.power - a.power).slice(0, MOST_JOBS);
+	}
+
+	const grows = ({ way }: LiveMove) => way.size !== 1;
+	/** Areas of the patches as large as their objects are now. */
+	function grownAreas(moves: readonly LiveMove[]): Float32Array {
+		const ways = new Map(
+			moves.filter(grows).map(({ path, way }) => [kit.paths.indexOf(path), way]),
+		);
+		return kit.areas.map((area, i) => {
+			const way = ways.get(kit.owners[i]!);
+			if (!way) return area;
+			if (way.size !== null) return area * way.size ** 2;
+			const at = 8 * i * kit.samples + 4;
+			return area * sideBy(way, kit.points.subarray(at, at + 3)).area;
+		});
 	}
 
 	/** Brings the materials and the sky to the device. */
@@ -453,6 +472,8 @@ export function createLiveCaustics(
 			const sky = skyData;
 			heaven(next);
 			jobs = jobsOf(next);
+			if (next.moves.some(grows) || moved.some(grows))
+				device.queue.writeBuffer(areas, 0, grownAreas(next.moves));
 			moved = next.moves;
 			for (const job of jobs) {
 				const was = before.get(job.key);
@@ -545,10 +566,10 @@ export function createLiveCaustics(
 				tablesSent = jobs;
 			}
 			if (moved.length) {
-				const ways = new Float32Array(4 * moved.length);
-				for (const [m, { path, by }] of moved.entries()) {
-					ways.set(by, 4 * m);
-					new Uint32Array(ways.buffer)[4 * m + 3] = kit.paths.indexOf(path);
+				const ways = new Float32Array(MOVED_WORDS * moved.length);
+				for (const [m, { path, way }] of moved.entries()) {
+					new Uint32Array(ways.buffer)[MOVED_WORDS * m] = kit.paths.indexOf(path);
+					ways.set(way.back, MOVED_WORDS * m + 4);
 				}
 				device.queue.writeBuffer(jobWords, MOST_JOBS * JOB_WORDS * 4, ways);
 			}

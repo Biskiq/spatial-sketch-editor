@@ -96,8 +96,12 @@ fn look(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lo
 
 /** Objects that may have moved at the same time. */
 export const MOST_MOVES = 8;
-/** Four words each: a box where it stood and one where it stands, with its number; then its way. */
-export const MOVE_WORDS = 20;
+/**
+ * Four words each: a box where it stood and one where it stands, with its number; then three rows
+ * each of its way, of the way back, and of how it was turned.
+ */
+export const MOVE_ROWS = 13;
+export const MOVE_WORDS = 4 * MOVE_ROWS;
 export const TURN_UNIFORM_WORDS = 8 + MOST_MOVES * MOVE_WORDS;
 /** A ray that no move concerns. */
 const SAME = '0xffffffffu';
@@ -133,16 +137,25 @@ ${bindings}`,
 		/* wgsl */ `
 /** The move of an occurrence, or \`NONE\`. */
 fn moveOf(owner: u32) -> u32 {
-	for (var m = 0u; m < u.moves; m++) { if (bitcast<u32>(u.moved[5u * m].w) == owner) { return m; } }
+	for (var m = 0u; m < u.moves; m++) { if (bitcast<u32>(u.moved[${MOVE_ROWS}u * m].w) == owner) { return m; } }
 	return NONE;
 }
-fn wayOf(m: u32) -> vec3f { return select(u.moved[5u * min(m, ${MOST_MOVES - 1}u) + 4u].xyz, vec3f(0.), m == NONE); }
+/** A place or a way by three rows of a move, from row \`at\` on; as it is without one. */
+fn by(m: u32, at: u32, v: vec4f) -> vec3f {
+	if (m == NONE) { return v.xyz; }
+	let k = ${MOVE_ROWS}u * m + at;
+	return vec3f(dot(u.moved[k], v), dot(u.moved[k + 1u], v), dot(u.moved[k + 2u], v));
+}
+fn placed(m: u32, p: vec3f) -> vec3f { return by(m, 4u, vec4f(p, 1.)); }
+fn solvedAt(m: u32, p: vec3f) -> vec3f { return by(m, 7u, vec4f(p, 1.)); }
+fn turnedWay(m: u32, d: vec3f) -> vec3f { return by(m, 10u, vec4f(d, 0.)); }
 /** Whether a ray passes where an object stood or stands. */
 fn concerns(o: vec3f, d: vec3f) -> bool {
 	let inv = safeInverse(d);
 	for (var m = 0u; m < u.moves; m++) {
-		if (boxEntry(u.moved[5u * m].xyz, u.moved[5u * m + 1u].xyz, o, inv, FAR) < FAR) { return true; }
-		if (boxEntry(u.moved[5u * m + 2u].xyz, u.moved[5u * m + 3u].xyz, o, inv, FAR) < FAR) { return true; }
+		let k = ${MOVE_ROWS}u * m;
+		if (boxEntry(u.moved[k].xyz, u.moved[k + 1u].xyz, o, inv, FAR) < FAR) { return true; }
+		if (boxEntry(u.moved[k + 2u].xyz, u.moved[k + 3u].xyz, o, inv, FAR) < FAR) { return true; }
 	}
 	return false;
 }
@@ -184,7 +197,7 @@ fn meets(start: vec3f, d: vec3f) -> u32 {
 		}
 		if (sheets || !h.receives) { return NOTHING; }
 		// Patches are named where they were solved.
-		let patch_ = patchAt(h, s.position - wayOf(moveOf(info.z)));
+		let patch_ = patchAt(h, solvedAt(moveOf(info.z), s.position));
 		return select(turned(patch_, left), NOTHING, patch_ == NONE);
 	}
 	return NOTHING;
@@ -210,9 +223,9 @@ fn turnView(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index
 	let q = blocks[2u * b + 1u];
 	if (k >= q.y) { return; }
 	let ray = q.x + k;
-	let d = directions[q.z + k].xyz;
 	let m = moveOf(p.w);
-	let o = bitcast<vec3f>(p.xyz) + wayOf(m);
+	let d = turnedWay(m, directions[q.z + k].xyz);
+	let o = placed(m, bitcast<vec3f>(p.xyz));
 	if (m == NONE && !concerns(o, d)) {
 		met[ray] = (rays[ray >> 1u] >> (16u * (ray & 1u))) & 0xffffu;
 		return;
@@ -237,9 +250,9 @@ fn turnCasts(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_inde
 	let way = bitcast<vec3f>(casts[2u * i + 1u].xyz);
 	met[i] = ${SAME};
 	if (all(way == vec3f(0.))) { return; }
-	let d = normalize(way);
 	let m = moveOf(a.w >> 16u);
-	let o = bitcast<vec3f>(a.xyz) + wayOf(m);
+	let d = turnedWay(m, normalize(way));
+	let o = placed(m, bitcast<vec3f>(a.xyz));
 	if (m == NONE && !concerns(o, d)) { return; }
 	met[i] = meets(o, d);
 }
@@ -305,11 +318,17 @@ fn shift(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-export const SKY_UNIFORM_WORDS = 8;
+/** Behind the first eight: the number of an object that moved, and three rows of how it was turned. */
+export const TURN_ROWS = 4;
+export const SKY_UNIFORM_WORDS = 8 + 4 * TURN_ROWS * MOST_MOVES;
 export const SKY_PROGRAM = [
 	/* wgsl */ `
 const PI = 3.141592653589793;
-struct Uniforms { skyImage: u32, skyWidth: u32, skyHeight: u32, count: u32, spare: vec4u }
+struct Uniforms {
+	skyImage: u32, skyWidth: u32, skyHeight: u32, count: u32,
+	moves: u32, spare0: u32, spare1: u32, spare2: u32,
+	turns: array<vec4f, ${TURN_ROWS * MOST_MOVES}>,
+}
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> world: array<vec4f>;
 @group(0) @binding(2) var<storage, read> from_: array<vec4f>;
@@ -320,10 +339,17 @@ struct Uniforms { skyImage: u32, skyWidth: u32, skyHeight: u32, count: u32, spar
 	LEFT_WGSL,
 	SKY_RADIANCE_WGSL,
 	/* wgsl */ `
-/** The sky along every direction that display rays take. */
+fn turnedBy(m: u32, d: vec3f) -> vec3f {
+	let k = ${TURN_ROWS}u * m;
+	return vec3f(dot(u.turns[k + 1u].xyz, d), dot(u.turns[k + 2u].xyz, d), dot(u.turns[k + 3u].xyz, d));
+}
+/** The sky along every direction that display rays take, and once more for each object that moved. */
 @compute @workgroup_size(64)
 fn heaven(@builtin(global_invocation_id) id: vec3u) {
-	if (id.x < u.count) { to[id.x] = vec4f(skyRadiance(from_[id.x].xyz), 0.); }
+	if (id.x >= u.count * (1u + u.moves)) { return; }
+	var d = from_[id.x % u.count].xyz;
+	if (id.x >= u.count) { d = turnedBy(id.x / u.count - 1u, d); }
+	to[id.x] = vec4f(skyRadiance(d), 0.);
 }
 /** The light of the sky on each patch, by its rays that meet nothing. */
 @compute @workgroup_size(16)
@@ -344,12 +370,21 @@ fn shiftOpen(@builtin(global_invocation_id) id: vec3u) {
 		let now = met[k];
 		if (now == ${SAME}) { continue; }
 		let was = bitcast<u32>(from_[2u * k].w) & 0xffffu;
-		var change = vec3f(0.);
-		if ((now & 0xffffu) == ${RAY_SKY}u) { change += turnedLeft(now); }
-		if (was == ${RAY_SKY}u) { change -= leftOf(bitcast<u32>(from_[2u * k + 1u].w)); }
-		if (all(change == vec3f(0.))) { continue; }
+		let opens = (now & 0xffffu) == ${RAY_SKY}u;
+		if (!opens && was != ${RAY_SKY}u) { continue; }
 		let way = from_[2u * k + 1u].xyz;
-		sum += PI * length(way) * change * skyRadiance(normalize(way));
+		let d = normalize(way);
+		var change = vec3f(0.);
+		if (was == ${RAY_SKY}u) { change -= leftOf(bitcast<u32>(from_[2u * k + 1u].w)) * skyRadiance(d); }
+		if (opens) {
+			var toward = d;
+			let owner = bitcast<u32>(from_[2u * k].w) >> 16u;
+			for (var m = 0u; m < u.moves; m++) {
+				if (bitcast<u32>(u.turns[${TURN_ROWS}u * m].x) == owner) { toward = turnedBy(m, d); }
+			}
+			change += turnedLeft(now) * skyRadiance(toward);
+		}
+		sum += PI * length(way) * change;
 	}
 	to[id.x] = vec4f(max(vec3f(0.), to[id.x].xyz + sum), 0.);
 }
@@ -361,7 +396,10 @@ ${LEFT_WGSL}
 struct Uniforms {
 	probes: u32,
 	/** Whether rays have a word each, as the turned ones do, or share one. */
-	turned: u32, spare1: u32, spare2: u32,
+	turned: u32,
+	/** Directions, of which the sky has one list more for each object that moved; and those objects. */
+	directions: u32, moves: u32,
+	owners: array<vec4u, ${MOST_MOVES / 4}>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> probes: array<vec4u>;
@@ -378,22 +416,27 @@ fn wordOf(ray: u32) -> u32 {
 	return (rays[ray >> 1u] >> (16u * (ray & 1u))) & 0xffffu;
 }
 /** Radiance along a ray. */
-fn seen(p: vec4u, k: u32, word: u32) -> vec3f {
+fn seen(p: vec4u, sky_: u32, k: u32, word: u32) -> vec3f {
 	let met = word & 0xffffu;
 	if (met == ${RAY_NOTHING}u) { return vec3f(0.); }
-	if (met == ${RAY_SKY}u) { return sky[p.z + k].xyz; }
+	if (met == ${RAY_SKY}u) { return sky[sky_ + p.z + k].xyz; }
 	return light[met].xyz * 0.3183098861837907;
 }
 @compute @workgroup_size(16)
 fn gather(@builtin(global_invocation_id) id: vec3u) {
 	if (id.x >= u.probes) { return; }
 	let p = probes[2u * id.x];
-	let q = probes[2u * id.x + 1u];
+	var q = probes[2u * id.x + 1u];
+	var sky_ = 0u;
+	for (var m = 0u; m < u.moves; m++) {
+		if (u.owners[m / 4u][m % 4u] == (q.x >> 16u)) { sky_ = u.directions * (m + 1u); }
+	}
+	q.x &= 0xffffu;
 	var sum: array<vec3f, ${PROBE_NORMALS}>;
 	for (var i = 0u; i < q.x; i++) { sum[i] = vec3f(0.); }
 	for (var k = 0u; k < p.y; k++) {
 		let word = wordOf(p.x + k);
-		var radiance = seen(p, k, word);
+		var radiance = seen(p, sky_, k, word);
 		if ((word >> 31u) != 0u) { radiance *= turnedLeft(word); }
 		if (all(radiance == vec3f(0.))) { continue; }
 		let d = directions[p.z + k];
@@ -406,7 +449,7 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
 		let word = wordOf(p.x + k);
 		if ((word >> 31u) != 0u) { continue; }
 		let d = directions[p.z + k];
-		let power = seen(p, k, word) * tint.xyz * d.w;
+		let power = seen(p, sky_, k, word) * tint.xyz * d.w;
 		for (var i = 0u; i < q.x; i++) { sum[i] += power * max(0., dot(normals[p.w + i].xyz, d.xyz)); }
 	}
 	for (var i = 0u; i < q.x; i++) { rows[q.y + i] = vec4f(sum[i], 0.); }

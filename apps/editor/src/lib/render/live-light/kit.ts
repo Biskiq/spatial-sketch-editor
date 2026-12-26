@@ -105,7 +105,7 @@ export type LiveKit = {
 	/** Directions and their solid angles, one list for each side that points look to. */
 	readonly directions: Float32Array;
 	readonly normals: Float32Array;
-	/** Of each probe: first ray, rays, first direction, first normal, normals, first row, tints. */
+	/** Of each probe: first ray, rays, first direction, first normal, normals and owner, first row, tints. */
 	readonly probes: Uint32Array;
 	/** What glass changes of a ray: three shares less one, and its place in its probe. */
 	readonly tints: Float32Array;
@@ -366,7 +366,7 @@ function* probesOf(
 				target.length,
 				listOf(indices),
 				normalsOf(own) + from,
-				count,
+				count | (owner << 16),
 				rows,
 				firstTint,
 				tints.length / 4 - firstTint,

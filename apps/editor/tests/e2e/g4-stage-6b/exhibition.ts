@@ -180,8 +180,14 @@ export type ExhibitionWorldOptions = {
 	readonly screen?: boolean;
 	/** The floor of the centre gallery is of light marble, and the plinth under the glass orb of dark wood. */
 	readonly paint?: boolean;
-	/** Metres by which one object stands somewhere else. */
-	readonly moved?: { readonly id: string; readonly by: readonly [number, number, number] };
+	/** One object that stands somewhere else, by so many metres, is turned, or has other sides. */
+	readonly moved?: {
+		readonly id: string;
+		readonly by?: readonly [number, number, number];
+		readonly turn?: readonly [number, number, number];
+		/** How many times as large each of its measures is. */
+		readonly size?: Readonly<Record<string, number>>;
+	};
 };
 
 type Vec2 = [number, number];
@@ -1019,14 +1025,27 @@ function withGalleries(scene: CameraFreeSceneDocument, count: number): CameraFre
 
 function withMoved(
 	scene: CameraFreeSceneDocument,
-	{ id, by }: NonNullable<ExhibitionWorldOptions['moved']>,
+	{ id, by = [0, 0, 0], turn = [0, 0, 0], size = {} }: NonNullable<ExhibitionWorldOptions['moved']>,
 ): CameraFreeSceneDocument {
 	if (!scene.entities.some((entity) => entity.id === id)) throw new Error(`No object ${id} to move.`);
 	return {
 		...scene,
 		entities: scene.entities.map((entity) =>
 			entity.id === id && 'position' in entity
-				? { ...entity, position: entity.position.map((v, i) => v + by[i]!) as Vec3 }
+				? {
+						...entity,
+						position: entity.position.map((v, i) => v + by[i]!) as Vec3,
+						...('rotation' in entity
+							? { rotation: entity.rotation.map((v, i) => v + turn[i]!) as Vec3 }
+							: {}),
+						...('dimensions' in entity
+							? {
+									dimensions: Object.fromEntries(
+										Object.entries(entity.dimensions).map(([side, v]) => [side, v * (size[side] ?? 1)]),
+									),
+								}
+							: {}),
+					}
 				: entity,
 		) as CameraFreeSceneDocument['entities'],
 	};

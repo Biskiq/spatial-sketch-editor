@@ -1,4 +1,5 @@
 /** How photons are shared out and what light is taken along, as the kernels are told it. The kernels run in `tests/e2e/g4-stage-6b/live-light`. */
+import { wayBy } from '$lib/render/gpu-view/way';
 import { describe, expect, it } from 'vitest';
 import type { GpuBuffer, GpuDevice, GpuEncoder } from '$lib/render/gpu-view/device';
 import { ENTRY_WORDS } from '$lib/render/gpu-view/scene-pack';
@@ -94,7 +95,7 @@ function world(at: number, strength = 1): LiveWorld {
 		lamps,
 		sky: null,
 		reflectance: new Map(),
-		moves: at === 0 ? [] : [{ path: 'orb', by: [at, 0, 0] }],
+		moves: at === 0 ? [] : [{ path: 'orb', way: wayBy([at, 0, 0]) }],
 		casters: ['window', 'orb'],
 	};
 }

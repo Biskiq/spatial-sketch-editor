@@ -20,13 +20,15 @@ import { LAMP, MOST_MOVES } from './wgsl';
 export const SKY_JOB = 3;
 /** One lamp or the sky at one body. */
 export const JOB_WORDS = 24;
-/** Jobs at most; what bodies were moved by follows them. */
+/** Of each body that was moved: its number, and three rows of the way back. */
+export const MOVED_WORDS = 16;
+/** Jobs at most; the bodies that were moved follow them. */
 export const MOST_JOBS = 96;
 /** Parts of the sky each way, alike in size: between heights, and around. */
 export const SKY_BANDS = 32;
 export const SKY_TURNS = 32;
-/** Where the first table of a sky starts among the jobs, in words: behind what bodies were moved by. */
-export const SKY_TABLES = MOST_JOBS * JOB_WORDS + MOST_MOVES * 4;
+/** Where the first table of a sky starts among the jobs, in words: behind the bodies that were moved. */
+export const SKY_TABLES = MOST_JOBS * JOB_WORDS + MOST_MOVES * MOVED_WORDS;
 /** Of each patch: light in three colours, from panes and from bodies. */
 export const FLUX_WORDS = 8;
 export const FRAME_WORDS = 80;
@@ -301,9 +303,12 @@ fn lie(s: SurfacePoint, h: Hit, light: vec3f, body: u32) {
 	var x = s.position;
 	let occurrence = entryInfo(h.entry).z;
 	for (var m = 0u; m < u32(u.flux.z); m++) {
-		let went = jobs[${(MOST_JOBS * JOB_WORDS) / 4}u + m];
+		let k = ${(MOST_JOBS * JOB_WORDS) / 4}u + ${MOVED_WORDS / 4}u * m;
+		if (bitcast<u32>(jobs[k].x) != occurrence) { continue; }
 		// Patches are known by where they were solved.
-		if (bitcast<u32>(went.w) == occurrence) { x -= went.xyz; break; }
+		let p = vec4f(x, 1.);
+		x = vec3f(dot(jobs[k + 1u], p), dot(jobs[k + 2u], p), dot(jobs[k + 3u], p));
+		break;
 	}
 	let patch_ = patchAt(h, x);
 	if (patch_ == NONE) { return; }

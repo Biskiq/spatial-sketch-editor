@@ -1,7 +1,7 @@
 /** Surfaces of a World as the live light tells them apart: which stand elsewhere, which are painted. */
 import type { Mesh } from 'three';
-import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
+import { wayBetween } from '../gpu-view/way';
 import { drawableIdOf } from '../optics/drawable-id';
 import { occurrencePath } from '../optics/capture';
 import {
@@ -111,13 +111,11 @@ export function changesOf(then: Surfaces, now: Surfaces, table: Reflectance): Ch
 		const throws = (v: string) =>
 			v.startsWith('solid') || (v.startsWith('pane') && !v.endsWith(' 0'));
 		if (is.through.some(throws) || (same && is.gloss.some((own) => own?.metal))) casters.push(path);
-		const way = (k: number) => is.matrix[k]! - was.matrix[k]!;
-		const by: Vec3 = [way(12), way(13), way(14)];
-		if (is.matrix.some((v, k) => (k < 12 || k === 15) && Math.abs(v - was.matrix[k]!) > NEAR))
-			return 'turned-or-scaled';
-		if (Math.hypot(...by) <= NEAR) continue;
+		const way = wayBetween(was.matrix, is.matrix);
+		if (way === null) continue;
+		if (typeof way === 'string') return way;
 		if (is.repeats) return 'moved-repeats';
-		moves.push({ path, by });
+		moves.push({ path, way });
 	}
 	return { moves, reflectance, casters };
 }

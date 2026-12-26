@@ -2,8 +2,8 @@
  * The light on screen while a World is edited.
  *
  * Once a solve is shown, its kit is brought to the device that draws the World. From then on lamps
- * that move, dim or change colour, another hour or sky, other paint and objects that are moved are
- * answered in the next frame, in the textures of the settled light. The solve goes on as before and
+ * that move, dim or change colour, another hour or sky, other paint and objects that are moved,
+ * turned or scaled are answered in the next frame, in the textures of the settled light. The solve goes on as before and
  * takes over when it is done. Surfaces of another shape end it: then only a solve knows the light.
  */
 import type { WebGPURenderer } from 'three/webgpu';
@@ -177,11 +177,11 @@ export function createLiveLight(options: {
 	}
 	/** Surfaces keep the charts that they were solved with, wherever they stand. */
 	function carry({ surfaces: now }: LiveScene, { moves }: LiveWorld): void {
-		const ways = new Map(moves.map(({ path, by }) => [path, by]));
+		const ways = new Map(moves.map(({ path, way }) => [path, way]));
 		const carried = [...live!.scene.surfaces!].flatMap(([path, { mesh: solved }]) => {
 			const { mesh } = now!.get(path)!;
-			const by = ways.get(path);
-			return by || mesh !== solved ? [{ mesh, solved, by: by ?? ([0, 0, 0] as const) }] : [];
+			const way = ways.get(path) ?? null;
+			return way || mesh !== solved ? [{ mesh, solved, way }] : [];
 		});
 		receiver.carrySurfaces(carried);
 	}

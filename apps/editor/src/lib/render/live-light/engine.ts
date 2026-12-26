@@ -5,8 +5,8 @@ import type { Rgb } from '../diffuse/types';
 import type { SkyInput } from '../skylight/atlas';
 import { IRRADIANCE_SIZE } from '../skylight/sampling';
 import { SURFACE_COLUMNS, SURFACE_NORMALS } from '../skylight/surface-layout';
-import { ENTRY_WORDS, movedEntries } from '../gpu-view/scene-pack';
-import type { Vec3 } from '../atmosphere/types';
+import { ENTRY_FLAG, ENTRY_WORDS, movedEntries } from '../gpu-view/scene-pack';
+import { boxBy, placeBy, sideBy, turnBy, type Way } from '../gpu-view/way';
 import {
 	BLOCK_WORDS,
 	CAST_WORDS,
@@ -29,6 +29,7 @@ import {
 	SHOW_UNIFORM_WORDS,
 	SKY_PROGRAM,
 	SKY_UNIFORM_WORDS,
+	TURN_ROWS,
 	SOLVE_PROGRAM,
 	SOLVE_UNIFORM_WORDS,
 	TURN_CASTS_PROGRAM,
@@ -100,8 +101,8 @@ export type ShownBank = {
 	readonly decode: number;
 };
 
-/** How far an occurrence stands from where it was solved. */
-export type LiveMove = { readonly path: string; readonly by: Vec3 };
+/** The way that an occurrence went since it was solved. */
+export type LiveMove = { readonly path: string; readonly way: Way };
 /** All that the light of a World comes from, but for the shapes of its surfaces. */
 export type LiveWorld = {
 	readonly lamps: readonly LiveLamp[];
@@ -132,7 +133,7 @@ export const liveBytes = (kit: LiveKit, banks: LiveBanks): number =>
 	2 * kit.rays.byteLength +
 	kit.casts.byteLength / CAST_WORDS +
 	2 * (banks.sites.values.byteLength + (banks.charts?.values.byteLength ?? 0)) +
-	kit.directions.byteLength;
+	(1 + MOST_MOVES) * kit.directions.byteLength;
 
 export function createLiveEngine(
 	device: GpuDevice,
@@ -185,7 +186,7 @@ export function createLiveEngine(
 	const rows = room(kit.rows * 16);
 	const directions = filled(kit.directions);
 	const blocks = filled(kit.blocks);
-	const sky = room(kit.directions.byteLength);
+	const sky = room((1 + MOST_MOVES) * kit.directions.byteLength);
 
 	const plain = uniform(new Uint32Array([patches, samples, 0, 0, 0, 0, 0, 0]));
 	const across = Math.ceil(patches / 64);
@@ -215,11 +216,17 @@ export function createLiveEngine(
 	const castOffsets = filled(kit.castOffsets);
 	const places = filled(kit.places);
 	const shared = [filled(kit.probes), filled(kit.normals), filled(kit.tints)] as const;
+	const directionCount = kit.directions.length / 4;
+	const gatherWords = [0, 1].map((turned) => {
+		const words = new Uint32Array(4 + MOST_MOVES);
+		words.set([probes, turned, directionCount]);
+		return uniform(words);
+	});
 	const [gathering, gatheringTurned] = ([rays, turnedRays] as const).map(
 		(own, turned): Step => ({
 			kernel: 'gather',
 			group: bind('gather', {
-				0: uniform(new Uint32Array([probes, turned, 0, 0])),
+				0: gatherWords[turned]!,
 				1: shared[0],
 				2: own,
 				3: directions,
@@ -367,7 +374,7 @@ export function createLiveEngine(
 
 	let field: GpuBuffer | null = null;
 	let fieldSize = 0;
-	const skyWords = [kit.directions.length / 4, patches].map((count) => {
+	const skyWords = [directionCount, patches].map((count) => {
 		const words = room(SKY_UNIFORM_WORDS * 4, USAGE.uniform | USAGE.to);
 		return { words, count };
 	});
@@ -377,8 +384,24 @@ export function createLiveEngine(
 	let shiftingOpen: Step | null = null;
 	/** Brings a sky to the device, and says what has to run before its light is there. */
 	function skyStepsOf(input: SkyInput, again: boolean): Step[] {
-		if (!again) return skySteps.slice(1);
 		const { data, width, height, frame } = input.field;
+		const turns = new Uint32Array(SKY_UNIFORM_WORDS);
+		turns[4] = placed.size;
+		[...placed].forEach(([occurrence, { turn }], m) => {
+			const at = 8 + 4 * TURN_ROWS * m;
+			turns[at] = occurrence;
+			const rows = new Float32Array(turns.buffer);
+			for (let r = 0; r < 3; r++) rows.set(turn.slice(3 * r, 3 * r + 3), at + 4 * (r + 1));
+		});
+		for (const { words, count } of skyWords) {
+			turns.set([0, width, height, count]);
+			device.queue.writeBuffer(words, 0, turns);
+		}
+		const stepsNow = () => [
+			{ ...skySteps[0]!, x: Math.ceil((directionCount * (1 + placed.size)) / 64) },
+			skySteps[1]!,
+		];
+		if (!again) return stepsNow();
 		const texels = new Float32Array(4 * (3 + width * height));
 		texels.set([...frame.east, 0, ...frame.up, 0, ...frame.north, 0]);
 		for (let i = 0; i < width * height; i++)
@@ -419,9 +442,7 @@ export function createLiveEngine(
 			};
 		}
 		device.queue.writeBuffer(field, 0, texels);
-		for (const { words, count } of skyWords)
-			device.queue.writeBuffer(words, 0, new Uint32Array([0, width, height, count, 0, 0, 0, 0]));
-		return skySteps;
+		return stepsNow();
 	}
 	/** The brightest that the lamps and the sky of a World are, whichever is brighter. */
 	const peakOf = ({ lamps, sky: input }: LiveWorld) => {
@@ -439,7 +460,7 @@ export function createLiveEngine(
 	let shownReflectance: LiveWorld['reflectance'] | null = null;
 	let peak: number | null = null;
 	/** Objects that do not stand where they were solved: by number, and as part of a view's name. */
-	let placed: ReadonlyMap<number, Vec3> = new Map();
+	let placed: ReadonlyMap<number, Way> = new Map();
 	let standing = '';
 	let changed = false;
 	let left = 0;
@@ -470,41 +491,43 @@ export function createLiveEngine(
 	}
 	/** Puts objects where they stand now, and says what has to run before rays know it. */
 	function place(moves: readonly LiveMove[]): Step[] {
-		const ways = new Map(moves.map(({ path, by }) => [kit.paths.indexOf(path), by] as const));
+		const ways = new Map(moves.map(({ path, way }) => [kit.paths.indexOf(path), way] as const));
 		const words = movedEntries(kit, (occurrence) => ways.get(occurrence));
 		device.queue.writeBuffer(geometry, 0, words);
 		// The points of a patch go with it.
 		const stride = samples * 8;
 		for (let i = 0; i < patches; i++) {
-			const by = ways.get(kit.owners[i]!);
-			if (!by && !placed.has(kit.owners[i]!)) continue;
+			const way = ways.get(kit.owners[i]!);
+			if (!way && !placed.has(kit.owners[i]!)) continue;
 			const own = kit.points.slice(i * stride, (i + 1) * stride);
-			if (by)
-				for (let at = 0; at < stride; at += 8) for (let k = 0; k < 3; k++) own[at + k]! += by[k]!;
+			if (way)
+				for (let at = 0; at < stride; at += 8) {
+					own.set(placeBy(way.to, own.subarray(at, at + 3)), at);
+					own.set(turnBy(way.turn, own.subarray(at + 4, at + 7)), at + 4);
+				}
 			device.queue.writeBuffer(points, i * stride * 4, own);
 		}
 		placed = ways;
 		if (!moves.length) return [];
+		const owners = new Uint32Array(1 + MOST_MOVES);
+		owners.set([moves.length, ...ways.keys()]);
+		device.queue.writeBuffer(gatherWords[1]!, 12, owners);
 		return turns.map(({ words: into, count, width, step }) => {
 			const uniforms = new Uint32Array(TURN_UNIFORM_WORDS);
 			const { entries, triangles, normals } = kit.at;
 			uniforms.set([entries, triangles, normals, count, width, moves.length]);
 			const floats = new Float32Array(uniforms.buffer);
-			[...ways].forEach(([occurrence, by], m) => {
+			[...ways].forEach(([occurrence, way], m) => {
 				const at = 8 + m * MOVE_WORDS;
 				const box = boxOf(occurrence);
 				floats.set(box.slice(0, 3), at);
 				uniforms[at + 3] = occurrence;
 				floats.set(box.slice(3), at + 4);
-				floats.set(
-					box.slice(0, 3).map((v, k) => v + by[k]!),
-					at + 8,
-				);
-				floats.set(
-					box.slice(3).map((v, k) => v + by[k]!),
-					at + 12,
-				);
-				floats.set(by, at + 16);
+				const stands = boxBy(way, box);
+				floats.set(stands.slice(0, 3), at + 8);
+				floats.set(stands.slice(3), at + 12);
+				floats.set([...way.to, ...way.back], at + 16);
+				for (let r = 0; r < 3; r++) floats.set(way.turn.slice(3 * r, 3 * r + 3), at + 40 + 4 * r);
 			});
 			device.queue.writeBuffer(into, 0, uniforms);
 			return step;
@@ -521,6 +544,33 @@ export function createLiveEngine(
 			}
 		}
 		return box;
+	}
+	/**
+	 * Whether the light of an object can be told from that of the one that was solved. One that was
+	 * stretched may only have sides that face where turning alone would have them face, since rays
+	 * leave them as they left the solved ones.
+	 */
+	function carries({ path, way }: LiveMove): boolean {
+		const occurrence = kit.paths.indexOf(path);
+		if (occurrence < 0) return false;
+		if (way.size !== null) return true;
+		for (let i = 0; i < kit.boxes.length / 6; i++) {
+			const at = 4 * kit.at.entries + i * ENTRY_WORDS;
+			if (kit.geometry[at + 26] !== occurrence) continue;
+			if (kit.geometry[at + 27]! & (ENTRY_FLAG.sphere | ENTRY_FLAG.cylinder)) return false;
+		}
+		for (let i = 0; i < patches; i++) {
+			if (kit.owners[i] !== occurrence) continue;
+			for (let k = 0; k < samples; k++) {
+				const at = 8 * (i * samples + k);
+				if (kit.points[at + 3]! < 0) continue;
+				const normal = kit.points.subarray(at + 4, at + 7);
+				const turned = turnBy(way.turn, normal);
+				const is = sideBy(way, normal).normal;
+				if (is[0] * turned[0] + is[1] * turned[1] + is[2] * turned[2] < 0.99999) return false;
+			}
+		}
+		return true;
 	}
 	/** Light on patches that they send out again. */
 	function driveOf(n: number, seen: GpuBuffer, strength: Rgb): Step {
@@ -571,7 +621,7 @@ export function createLiveEngine(
 		follow(world: LiveWorld): boolean {
 			if (!followable(then.lamps, world.lamps) || !world.sky !== !then.sky) return false;
 			if (world.moves.length > MOST_MOVES) return false;
-			if (world.moves.some(({ path }) => !kit.paths.includes(path))) return false;
+			if (!world.moves.every(carries)) return false;
 			now = world;
 			changed = true;
 			clean = false;
@@ -601,7 +651,7 @@ export function createLiveEngine(
 			if (changed) {
 				const { lamps, sky: input, reflectance, moves } = now;
 				if (reflectance !== shownReflectance) paint(reflectance);
-				const stands = moves.map(({ path, by }) => `@${path}:${by}`).join('');
+				const stands = moves.map(({ path, way }) => `@${path}:${way.to}`).join('');
 				const moved = stands !== standing;
 				if (moved) {
 					steps.push(...place(moves));

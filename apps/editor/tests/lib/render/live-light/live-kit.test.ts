@@ -104,7 +104,8 @@ function follow(kit: LiveKit, scene: OpticalScene, { lights, sky, reflectance }:
 	const met = new Uint16Array(kit.rays.buffer);
 	const rows = new Float64Array(3 * kit.rows);
 	for (let p = 0; p < kit.probes.length; p += PROBE_WORDS) {
-		const [ray, count, direction, normal, normals, row, tint, tints] = kit.probes.subarray(p, p + 8);
+		const [ray, count, direction, normal, both, row, tint, tints] = kit.probes.subarray(p, p + 8);
+		const normals = both! & 0xffff;
 		const glass = new Map<number, Float32Array>();
 		for (let t = tint!; t < tint! + tints!; t++)
 			glass.set(kit.tints[4 * t + 3]!, kit.tints.subarray(4 * t, 4 * t + 3));
@@ -116,7 +117,7 @@ function follow(kit: LiveKit, scene: OpticalScene, { lights, sky, reflectance }:
 				target === RAY_SKY
 					? field.sample([d[0]!, d[1]!, d[2]!])
 					: [0, 1, 2].map((c) => light[3 * target + c]! / Math.PI);
-			for (let i = 0; i < normals!; i++) {
+			for (let i = 0; i < normals; i++) {
 				const n = kit.normals.subarray(4 * (normal! + i));
 				const share = (d[3]! * Math.max(0, n[0]! * d[0]! + n[1]! * d[1]! + n[2]! * d[2]!));
 				for (let c = 0; c < 3; c++)
