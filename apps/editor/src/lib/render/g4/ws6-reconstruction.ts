@@ -8,8 +8,10 @@
  *   - symmetrical conductance `g = ((r_a² + r_b²)/16) length / (d_a + d_b)`
  *     summed per permeable face pair
  *   - four implicit Neumann steps `(M + Lg/4) x_next = M x`
- *   - component-wise Jacobi PCG with strict residual, mass and positivity
- *     checks, refusing instead of clamping or hiding failures
+ *   - all four at once as a series of nonnegative terms on each component, or
+ *     component-wise Jacobi PCG where that would take too many, with strict
+ *     residual, mass and positivity checks, refusing instead of clamping or
+ *     hiding failures
  *
  * The operator is immutable. Replicate and multi-lane solves share one pooled
  * operator, streamed one scope at a time.
@@ -242,6 +244,143 @@ function explicitResidualInf(
 		if (abs > max) max = abs;
 	}
 	return max;
+}
+
+/**
+ * The four steps on one component in a single sum. With `D = M⁻¹Lg/4` and `τ` its largest diagonal
+ * entry, `B = τI − D` has no negative entry, so
+ *
+ *   (I + D)⁻⁴ = Σ C(k+3, 3) Bᵏ / (1 + τ)^(k+4)
+ *
+ * has none either: light that is nowhere negative stays so whatever the rounding. The solver would
+ * take 24 to 52 iterations for the same.
+ */
+type SteppedComponent = {
+	readonly tau: number;
+	/** What a cell keeps in `B`. */
+	readonly own: Float64Array;
+	/** What it takes from its neighbours: those of cell `i` from `start[i]` to `start[i + 1]`. */
+	readonly start: Int32Array;
+	readonly from: Int32Array;
+	readonly weight: Float64Array;
+	readonly terms: Float64Array;
+};
+
+/** Of the light, in the residual of the four steps: little beside rounding, for a few terms more. */
+const SERIES_TOLERANCE = 1e-15;
+/** A longer series costs more than the solver. */
+const MOST_TERMS = 64;
+
+/** `null` where the solver does better. */
+function seriesOf(tau: number): Float64Array | null {
+	const ratio = tau / (1 + tau);
+	// What is left out passes the four steps on its way into the residual.
+	const enough = SERIES_TOLERANCE / (1 + 2 * tau) ** WS6_NEUMANN_STEPS;
+	const terms: number[] = [];
+	for (let k = 0, scale = (1 + tau) ** -WS6_NEUMANN_STEPS; k < MOST_TERMS; k++) {
+		const term = (scale * ((k + 1) * (k + 2) * (k + 3))) / 6;
+		terms.push(term);
+		scale /= 1 + tau;
+		// The terms after this one shrink at least this fast.
+		const next = (ratio * (k + 4)) / (k + 1);
+		if (next < 1 && (term * tau ** k * next) / (1 - next) < enough) return Float64Array.from(terms);
+	}
+	return null;
+}
+
+/** Per cell: what a solve works in, and the series of the two operators of a field. */
+export const WS6_SOLVE_CELL_BYTES = 8 * 11 + 2 * (8 + 4 + 4 * (4 + 8));
+
+const STEPPED = new WeakMap<PackedComponent, SteppedComponent | null>();
+
+function steppedOf(component: PackedComponent): SteppedComponent | null {
+	let stepped = STEPPED.get(component);
+	if (stepped === undefined) {
+		stepped = component.invalid ? null : stepComponent(component);
+		STEPPED.set(component, stepped);
+	}
+	return stepped;
+}
+
+function stepComponent({ n, area, a, b, quarter }: PackedComponent): SteppedComponent | null {
+	const own = new Float64Array(n);
+	const start = new Int32Array(n + 1);
+	for (let e = 0; e < quarter.length; e++)
+		for (const i of [a[e]!, b[e]!]) {
+			own[i] = own[i]! + quarter[e]!;
+			start[i + 1] = start[i + 1]! + 1;
+		}
+	let tau = 0;
+	for (let i = 0; i < n; i++) {
+		own[i] = own[i]! / area[i]!;
+		tau = Math.max(tau, own[i]!);
+		start[i + 1] = start[i + 1]! + start[i]!;
+	}
+	const terms = seriesOf(tau);
+	if (!terms) return null;
+	for (let i = 0; i < n; i++) own[i] = tau - own[i]!;
+	const from = new Int32Array(2 * quarter.length);
+	const weight = new Float64Array(2 * quarter.length);
+	const next = start.slice();
+	const link = (i: number, j: number, conductance: number) => {
+		const at = next[i]!;
+		next[i] = at + 1;
+		from[at] = j;
+		weight[at] = conductance / area[i]!;
+	};
+	for (let e = 0; e < quarter.length; e++) {
+		link(a[e]!, b[e]!, quarter[e]!);
+		link(b[e]!, a[e]!, quarter[e]!);
+	}
+	return { tau, own, start, from, weight, terms };
+}
+
+/** `out = B values + scale · light` */
+function addTerm(
+	{ own, start, from, weight }: SteppedComponent,
+	values: Float64Array,
+	light: Float64Array,
+	scale: number,
+	out: Float64Array,
+): void {
+	let e = 0;
+	for (let i = 0; i < light.length; i++) {
+		let sum = own[i]! * values[i]!;
+		for (const end = start[i + 1]!; e < end; e++) sum += weight[e]! * values[from[e]!]!;
+		out[i] = sum + scale * light[i]!;
+	}
+}
+
+/** Paused between terms so that a long sum stays interruptible. */
+function* takeStepsSteps(
+	stepped: SteppedComponent,
+	area: Float64Array,
+	light: Float64Array,
+	ws: PcgWorkspace,
+): Generator<void, { readonly values: Float64Array; readonly residualInf: number }, void> {
+	const n = light.length;
+	const { terms, tau } = stepped;
+	let [now, next] = [ws.x, ws.r];
+	for (let i = 0; i < n; i++) now[i] = 0;
+	for (let k = terms.length - 1; k >= 0; k--) {
+		addTerm(stepped, now, light, terms[k]!, next);
+		[now, next] = [next, now];
+		yield;
+	}
+	const values = now.slice(0, n);
+	// The way back, `x ← (I + D) x` four times, must lead to the light it came from.
+	for (let step = 0; step < WS6_NEUMANN_STEPS; step++) {
+		addTerm(stepped, now, light, 0, next);
+		for (let i = 0; i < n; i++) next[i] = (1 + tau) * now[i]! - next[i]!;
+		[now, next] = [next, now];
+	}
+	let residual = 0;
+	let most = 0;
+	for (let i = 0; i < n; i++) {
+		residual = Math.max(residual, area[i]! * Math.abs(now[i]! - light[i]!));
+		most = Math.max(most, area[i]! * Math.abs(light[i]!));
+	}
+	return { values, residualInf: residual / most };
 }
 
 /** Component PCG, paused between iterations so a long solve stays interruptible. */
@@ -899,7 +1038,16 @@ export function createWs6LaneSolver({ areas, components, maxComponentSize }: Ws6
 				: out;
 		const before = compensatedSumWs6(mass);
 		const rhs = new Float64Array(n);
-		for (let step = 0; step < WS6_NEUMANN_STEPS; step++) {
+		const stepped = tighten ? null : steppedOf(pcg);
+		const summed = stepped && (yield* takeStepsSteps(stepped, area, values, workspace));
+		// Written so that a residual that is no number is solved again too.
+		const accepted = summed && summed.residualInf <= WS6_PCG_RELATIVE_TOLERANCE ? summed : null;
+		if (accepted) {
+			out.iterations = stepped!.terms.length;
+			out.maxRelativeResidualInf = accepted.residualInf;
+			values = accepted.values;
+		}
+		for (let step = accepted ? WS6_NEUMANN_STEPS : 0; step < WS6_NEUMANN_STEPS; step++) {
 			for (let i = 0; i < n; i++) rhs[i] = area[i]! * values[i]!;
 			const solved = yield* solveComponentPcgSteps(
 				pcg,

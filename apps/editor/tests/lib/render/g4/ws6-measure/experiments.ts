@@ -1526,6 +1526,8 @@ async function prepareCabinetAtScale(
 			rawField: rawRes.field,
 			gains,
 			method: 'neumann-diffusion',
+			// More exact than the production that is compared with it.
+			neumann: { relativeTolerance: 1e-14 },
 		});
 		if (!idRes.ok || !neuRes.ok) throw new Error('reconstruction failed');
 		const pL1 = patchRelativeL1(neuRes.field, idRes.field, leafPatchKeys);

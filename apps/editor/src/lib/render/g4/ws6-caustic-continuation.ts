@@ -108,6 +108,7 @@ import {
 	plainDataAccountedBytes,
 	type ReceiverMesh,
 } from './receiver-coverage';
+import { WS6_SOLVE_CELL_BYTES } from './ws6-reconstruction';
 import type { RawReceiverField, ReconstructedReceiverField } from './receiver-reconstruction';
 import { type V1PatchChartBinding, type V1ReceiverGeometryResult } from './receiver-v1-geometry';
 import type { SamplingPlan } from './sampling-plan';
@@ -1560,7 +1561,7 @@ async function runProductionSession(
 				: kind === 'allocate'
 					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
 					: STATISTICS_CHUNK * momentEntryBytes(laneCount);
-			const preflightCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * preflightLeaves * 8;
+			const preflightCgScratch = relightMode || kind === 'allocate' ? 0 : WS6_SOLVE_CELL_BYTES * preflightLeaves;
 			const preflightFieldBytes =
 				relightMode || kind === 'allocate'
 					? 0
@@ -1853,7 +1854,7 @@ async function runProductionSession(
 					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
 					: STATISTICS_CHUNK * momentEntryBytes(laneCount) +
 						gatheredLightBytes(leaves.length, gatheredSources.length);
-			const exactCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * leaves.length * 8;
+			const exactCgScratch = relightMode || kind === 'allocate' ? 0 : WS6_SOLVE_CELL_BYTES * leaves.length;
 			const exactFieldBytes =
 				relightMode || kind === 'allocate'
 					? 0
@@ -4338,7 +4339,7 @@ async function runProductionSession(
 				receiverSupportBytes: supportBytes(activeMesh),
 				receiverAccountedBytes,
 				graphAdjacencyBytes: 48 * receiverFaces(activeMesh).count,
-				cgTemporaryBytes: 11 * leaves.length * 8,
+				cgTemporaryBytes: WS6_SOLVE_CELL_BYTES * leaves.length,
 				fieldBytes: fieldValueBytes(field) * 2,
 				rhsResidentBytes,
 				d1RetainedBytes: combined?.work.memory?.retained ?? 0,

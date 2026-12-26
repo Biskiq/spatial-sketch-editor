@@ -10,6 +10,7 @@ import {
 	type CausticOutcome,
 	type CausticReleaseState,
 } from '$lib/render/g4/caustic-producer';
+import { WS6_SOLVE_CELL_BYTES } from '$lib/render/g4/ws6-reconstruction';
 import type { DiffuseJob } from '$lib/render/diffuse/host';
 import { CAUSTIC_MODES, selectCausticModes } from '$lib/render/g4/caustic-modes';
 import { ANALYTIC_CAUSTIC_FLUX, mirrorScene, type MirrorSceneOptions } from './stage-6a-fixtures';
@@ -170,7 +171,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expect(memory.ledgerPeakLiveCpuBytes).toBeLessThanOrEqual(memory.ledgerCeilingCpuBytes);
 		expect(memory.capacityPeakCpuBytes).toBe(memory.rhsResidentBytes);
 		expect(memory.graphAdjacencyBytes).toBe(48 * memory.receiverFaceLinks);
-		expect(memory.cgTemporaryBytes).toBe(11 * memory.receiverLeaves * 8);
+		expect(memory.cgTemporaryBytes).toBe(WS6_SOLVE_CELL_BYTES * memory.receiverLeaves);
 		expect(memory.receiverMeshBytes).toBe(outcome.candidate.mesh.estimatedBytes);
 		expect(memory.receiverMeshBytes).toBeGreaterThan(0);
 		expect(memory.receiverWrapperBytes).toBeGreaterThan(0);
