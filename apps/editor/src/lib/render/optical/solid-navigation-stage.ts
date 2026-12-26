@@ -10,17 +10,21 @@
  *   motion, replacement and install epochs.
  * - **Current occurrence binding authority**: a mesh draws a navigation
  *   material only while the *current* accepted optical install still qualifies
- *   that occurrence. When the install is missing, superseded, refused or the
- *   occurrence becomes deforming, nested, multi-component, non-uniformly
- *   scaled or unqualified, its original material is restored immediately in
- *   the same frame. Tables stay cached separately for later reuse.
+ *   that occurrence. When the install is refused or the occurrence becomes
+ *   deforming, nested, multi-component, non-uniformly scaled or unqualified,
+ *   its original material is restored immediately in the same frame. Tables
+ *   stay cached separately for later reuse.
+ * - **Between two installs** (every edit supersedes one) a binding is held, but
+ *   none is made. What was admitted is local to the object, so it stays true
+ *   while the same mesh draws the same geometry and medium, moved, turned or
+ *   uniformly scaled, and no other solid is around or within it.
  *
  * The settled G3 tile remains the reference authority and replaces the raster
  * at rest; this stage keeps solid transmission meaningful while the camera
  * moves.
  */
 import { drawableIdOf, nameDrawable } from '../optics/drawable-id';
-import type { Camera, Material, Mesh, Object3D, Scene } from 'three';
+import { Box3, type Camera, type Material, type Mesh, type Object3D, type Scene } from 'three';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
 	sameEpoch,
@@ -134,6 +138,8 @@ type Binding = {
 	readonly tableKey: string;
 	readonly path: string;
 	readonly medium: SolidMedium;
+	/** What the geometry was when it was admitted. */
+	readonly shape: string;
 	reflectionId: number | null;
 };
 
@@ -142,23 +148,40 @@ const qualified = (
 ): admission is Extract<SolidAdmission, { status: 'qualified' }> =>
 	admission?.status === 'qualified' && typeof admission.mesh === 'string';
 
-const centre = (admission: Extract<SolidAdmission, { status: 'qualified' }>) =>
+type Bounds = Pick<Extract<SolidAdmission, { status: 'qualified' }>, 'min' | 'max'>;
+
+const centre = (admission: Bounds) =>
 	[
 		(admission.min[0] + admission.max[0]) / 2,
 		(admission.min[1] + admission.max[1]) / 2,
 		(admission.min[2] + admission.max[2]) / 2,
 	] as const;
 
-const contains = (
-	outer: Extract<SolidAdmission, { status: 'qualified' }>,
-	inner: Extract<SolidAdmission, { status: 'qualified' }>,
-) =>
+const contains = (outer: Bounds, inner: Bounds) =>
 	outer.min[0] <= inner.min[0] + 1e-6 &&
 	outer.min[1] <= inner.min[1] + 1e-6 &&
 	outer.min[2] <= inner.min[2] + 1e-6 &&
 	outer.max[0] >= inner.max[0] - 1e-6 &&
 	outer.max[1] >= inner.max[1] - 1e-6 &&
 	outer.max[2] >= inner.max[2] - 1e-6;
+
+const shapeOf = ({ geometry }: Mesh): string =>
+	[
+		geometry.uuid,
+		geometry.index?.version,
+		geometry.drawRange.start,
+		geometry.drawRange.count,
+		...Object.values(geometry.attributes).map((attribute) =>
+			'version' in attribute ? attribute.version : attribute.data.version,
+		),
+	].join();
+
+/** Where a mesh stands now, before an install says so. */
+function boundsNow(mesh: Mesh): Bounds {
+	if (mesh.geometry.boundingBox === null) mesh.geometry.computeBoundingBox();
+	const { min, max } = new Box3().copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
+	return { min: [min.x, min.y, min.z], max: [max.x, max.y, max.z] };
+}
 
 const epochKey = (epoch: Epoch) =>
 	`${epoch.project}|${epoch.source}|${epoch.assets}|${epoch.acceptance}`;
@@ -425,16 +448,14 @@ export function createSolidNavigationStage(options: SolidNavigationStageOptions)
 			tableKey: entry.table.key,
 			path: occurrencePath(mesh).path,
 			medium: admission.medium,
+			shape: shapeOf(mesh),
 			reflectionId: null,
 		};
 		bindings.set(mesh, binding);
 		updateReflection(binding, admission);
 	}
 
-	function updateReflection(
-		binding: Binding,
-		admission: Extract<SolidAdmission, { status: 'qualified' }>,
-	): void {
+	function updateReflection(binding: Binding, admission: Bounds): void {
 		const scope = options.reflections();
 		const next =
 			scope?.at(centre(admission), options.layout(), {
@@ -458,6 +479,30 @@ export function createSolidNavigationStage(options: SolidNavigationStageOptions)
 		);
 	}
 
+	/** Keeps the bindings that an edit leaves true until the next install tells anew. */
+	function hold(): void {
+		if (bindings.size === 0) return;
+		const solids = participants(options.roots()).filter(
+			({ source }) => source.length === 1 && source[0]!.userData?.biskiqOpticalSolid,
+		);
+		const bounds = new Map(solids.map(({ mesh }) => [mesh, boundsNow(mesh)]));
+		const certain = new Set(solids.flatMap(({ mesh, uncertain }) => (uncertain ? [] : [mesh])));
+		for (const [mesh, binding] of [...bindings]) {
+			const own = bounds.get(mesh);
+			const holds =
+				own !== undefined &&
+				certain.has(mesh) &&
+				mesh.material === binding.material.material &&
+				shapeOf(mesh) === binding.shape &&
+				uniformScale(mesh) &&
+				![...bounds].some(
+					([other, box]) => other !== mesh && (contains(own, box) || contains(box, own)),
+				);
+			if (holds) updateReflection(binding, own);
+			else restore(mesh);
+		}
+	}
+
 	return {
 		frame() {
 			if (disposed) return;
@@ -477,9 +522,10 @@ export function createSolidNavigationStage(options: SolidNavigationStageOptions)
 				sameEpoch(install.epoch, options.client.epoch());
 
 			if (!available) {
-				// Current binding authority is gone: withdraw every navigation
-				// material immediately. The immutable table cache stays for reuse.
-				withdrawAll();
+				// Without a World, or refused by it, nothing is admitted any more. The
+				// immutable table cache stays for reuse.
+				if (scene === null || camera === null || install?.status === 'refused') withdrawAll();
+				else hold();
 				abortPending('install-unavailable');
 				lastInstall = null;
 				ensureInstall();
