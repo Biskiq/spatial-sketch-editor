@@ -13,10 +13,8 @@
  *   the **viewing camera's** layers.
  *
  * A mesh shadows only when both hold. Lift changes the second fact for lid meshes
- * and never the first. Today no generated lid casts, so the contract holds
- * vacuously; the first PR that makes any overhead cast must enable
- * `LIFTED_RENDER_LAYER` on every light-store shadow camera, and Assertion B
- * refuses it until it does.
+ * and never the first. Lids cast under a physical Sky, so every light-store shadow
+ * camera enables `LIFTED_RENDER_LAYER`; Assertion B refuses one that does not.
  *
  * **V1 obligation — fixture work, not automatic coverage.** The *sources* below
  * are enumerated through `overheadSourcesOf`, so V1's authored overhead regions
@@ -245,12 +243,10 @@ describe('T1 X1 / T2 §10 — Lift changes no light and no shadow', () => {
 		}
 	});
 
-	it('leaves every casting lid eligible in every shadow pass (today: no lid casts)', () => {
+	it('leaves every casting lid eligible in every shadow pass (under a stylized Sky no lid casts)', () => {
 		const scene = fixture();
 		try {
-			// Today's generated lids cast nothing, so this is the contract's vacuous
-			// case — recorded rather than skipped: the assertion becomes load-bearing
-			// the moment a lid casts.
+			// These lids cast nothing, so this is the contract's vacuous case; the next one is not.
 			const lids = lidMeshes(scene);
 			expect(lids.every((lid) => lid.castShadow === false)).toBe(true);
 
@@ -266,6 +262,66 @@ describe('T1 X1 / T2 §10 — Lift changes no light and no shadow', () => {
 					).toEqual([]);
 				}
 			}
+		} finally {
+			scene.dispose();
+		}
+	});
+
+	it('keeps light out of every closed Room under a physical Sky, lifted or not', () => {
+		const scene = fixture();
+		try {
+			const lids = lidMeshes(scene);
+			expect(scene.rooms.setLidsBlockLight(true)).toBe(true);
+			expect(scene.rooms.setLidsBlockLight(true)).toBe(false);
+			expect(lids.length).toBeGreaterThan(0);
+			for (const lifted of [new Set<string>(), new Set(scene.geometry.rooms.map(({ roomId }) => roomId))]) {
+				scene.rooms.setLifted(lifted);
+				for (const light of scene.lights) {
+					expect(unshadowableCastingLids(light, scene.camera, lids)).toEqual([]);
+					for (const lid of lids) expect(shadowedSet(light, scene.camera, scene.root)).toContain(lid.name);
+				}
+			}
+			// A Room built later is born that way.
+			scene.rooms.update({ ...scene.geometry, rooms: [] });
+			scene.rooms.update(scene.geometry);
+			for (const { roomId } of scene.lids) {
+				const lid = scene.rooms.object3d.getObjectByName(`VisitorCeiling:${roomId}`) as Mesh;
+				expect(lid.castShadow).toBe(true);
+			}
+			expect(scene.rooms.setLidsBlockLight(false)).toBe(true);
+			for (const { mesh } of scene.lids) expect(scene.rooms.shades.visible, mesh.name).toBe(false);
+		} finally {
+			scene.dispose();
+		}
+	});
+
+	it('shades the top of a wall from the Sun alone, and no floor upstairs', () => {
+		const scene = fixture();
+		try {
+			const { rooms, geometry, camera } = scene;
+			rooms.setLidsBlockLight(true);
+			const [sun, spot] = scene.lights;
+			const shades = geometry.rooms.map(({ roomId }) => `VisitorShade:${roomId}`);
+			const top = Math.max(...geometry.rooms.map(({ floorElevation }) => floorElevation));
+			const open = geometry.rooms.filter(({ ceilingElevation }) => ceilingElevation > top);
+			expect(open.length).toBeGreaterThan(0);
+			expect(shadowedSet(sun!, camera, rooms.shades)).toEqual(open.map(({ roomId }) => `VisitorShade:${roomId}`).sort());
+			expect(shadowedSet(spot!, camera, rooms.shades)).toEqual([]);
+			// No camera draws one, and none is part of what the World's light is solved for.
+			for (const name of shades) {
+				const shade = rooms.shades.getObjectByName(name);
+				expect(shade?.layers.test(camera.layers) ?? false).toBe(false);
+				expect(scene.root.getObjectByName(name)).toBeUndefined();
+			}
+			const upstairs = geometry.rooms.map((room) => ({
+				...room,
+				roomId: `${room.roomId}-up`,
+				cacheKey: `${room.cacheKey}-up`,
+				floorElevation: room.ceilingElevation,
+				ceilingElevation: room.ceilingElevation + 3,
+			}));
+			rooms.update({ ...geometry, surfaces: undefined, rooms: [...geometry.rooms, ...upstairs] } as CompiledLayoutGeometry);
+			for (const name of shadowedSet(sun!, camera, rooms.shades)) expect(name).toMatch(/-up$/);
 		} finally {
 			scene.dispose();
 		}

@@ -23,7 +23,7 @@
 	import { carrierChannelsForScene } from '$lib/render/materials/scene-finish';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import { samePhysicalScene } from './physical-scene';
-	import type { SceneTreatment } from '@portfolio/project-model/units';
+	import { isGeographicSky, type SceneTreatment } from '@portfolio/project-model/units';
 	import RoomPortal from '$lib/render/layout/RoomPortal.svelte';
 	import GroundPlinth from '$lib/render/layout/GroundPlinth.svelte';
 
@@ -317,6 +317,11 @@
 	$effect(() => {
 		if (rooms.setLifted(new Set(liftedRoomIds))) invalidate();
 	});
+	// The solve of the World's light knows every lid. The Sun that is drawn must not pass through one.
+	const lidsBlockLight = $derived(isGeographicSky(scene?.environment?.sky));
+	$effect(() => {
+		if (rooms.setLidsBlockLight(lidsBlockLight)) invalidate();
+	});
 	$effect(() => {
 		if (regions.setLifted(new Set(liftedRegionIds))) invalidate();
 	});
@@ -366,6 +371,7 @@
 		rather than the shell re-creating a component per Room.
 	-->
 	<T is={rooms.object3d} />
+	<T is={rooms.shades} />
 	<T is={regions.object3d} />
 	<!--
 		The retained physical-Wall subtree. It is one object for the shell's whole
