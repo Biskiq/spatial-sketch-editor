@@ -456,8 +456,10 @@ function gatherEvenSky(
 			? smoothSheetTransfer(entryCos, face.roughness ?? 0, face.sheetColour ?? null, null)
 			: null;
 
-	const emitSkyBranch = (outDir: Vec3, weight: Rgb): void => {
-		const radiance = evenSky(source, outDir);
+	const emitSkyBranch = (outDir: Vec3, weight: Rgb, full: boolean): void => {
+		const radiance = full
+			? (evaluateForwardSkyField(source.field, outDir).radiance as Rgb)
+			: evenSky(source, outDir);
 		if (!(radiance[0] + radiance[1] + radiance[2] > 0)) return;
 		const through = sourceVisibility(ctx, seen.hit, outDir, random, work);
 		if (!through) return;
@@ -471,7 +473,7 @@ function gatherEvenSky(
 	};
 
 	if (smooth?.smooth) {
-		if (smooth.transmitProb > 0) emitSkyBranch(direction, smooth.transmitWeight);
+		if (smooth.transmitProb > 0) emitSkyBranch(direction, smooth.transmitWeight, true);
 		if (smooth.reflectProb > 0) {
 			const sn = seen.hit.normal as Vec3;
 			const dn = dot(direction, sn);
@@ -480,13 +482,13 @@ function gatherEvenSky(
 				direction[1] - 2 * dn * sn[1],
 				direction[2] - 2 * dn * sn[2],
 			];
-			emitSkyBranch(refl, [smooth.reflectProb, smooth.reflectProb, smooth.reflectProb]);
+			emitSkyBranch(refl, [smooth.reflectProb, smooth.reflectProb, smooth.reflectProb], true);
 		}
 		return;
 	}
 	const scattered = scatterForwardSheet(seen.hit, direction, null, random(), random);
 	if (scattered.outcome === 'absorbed') return;
-	emitSkyBranch(scattered.outgoingDirection, scattered.weight);
+	emitSkyBranch(scattered.outgoingDirection, scattered.weight, false);
 }
 
 /**
@@ -721,7 +723,11 @@ export function gatherCell(
 				}
 			}
 			if (!anyFront) continue;
-			gatherFromSource(ctx, source, point, group, lanes, random, work, deposit);
+			const firstFace = group[0]!.hits[0].mediumInterface;
+			const isSmoothGroup =
+				firstFace.kind === 'thin-sheet' &&
+				smoothSheetTransfer(1, firstFace.roughness ?? 0, null, null).smooth;
+			if (!isSmoothGroup) gatherFromSource(ctx, source, point, group, lanes, random, work, deposit);
 			const [a, b] = [spread(2, k), spread(3, k)];
 			for (const sheet of group)
 				gatherEvenSky(ctx, source, point, sheet, a, b, lanes, random, work, deposit);

@@ -292,6 +292,11 @@ fn evenSky(row: u32, d: vec3f) -> vec3f {
 	let r = launch[n.z + cellOfSky(d, n.x, n.y)];
 	return r.w * r.xyz;
 }
+/** Full sky radiance (even + halo) for exact smooth-sheet solid-angle sampling. */
+fn fullSky(row: u32, d: vec3f) -> vec3f {
+	let n = numbers(row);
+	return launch[n.z + cellOfSky(d, n.x, n.y)].xyz;
+}
 
 /** Light per solid angle that a broad mirror sends along \`out\`, over the light that lands. */
 fn reflection(m: u32, ns: vec3f, ng: vec3f, incoming: vec3f, out: vec3f) -> vec3f {
@@ -460,8 +465,8 @@ fn aimAtSheet(s: Sheet, at: vec3f, a: f32, b: f32) -> Aim {
 	return Aim(normalize(x / lu * s.u + y / lv * s.v + mid.z * s.normal), angle);
 }
 
-fn emitSkyBranch(row: u32, seen: Seen, aim: Aim, cos_: f32, outDir: vec3f, weight: vec3f) {
-	let radiance = evenSky(row, outDir);
+fn emitSkyBranch(row: u32, seen: Seen, aim: Aim, cos_: f32, outDir: vec3f, weight: vec3f, full: bool) {
+	let radiance = select(evenSky(row, outDir), fullSky(row, outDir), full);
 	if (!(radiance.x + radiance.y + radiance.z > 0.)) { return; }
 	let open_ = toSource(seen.start, outDir);
 	if (!open_.open) { return; }
@@ -473,11 +478,34 @@ fn emitSkyBranch(row: u32, seen: Seen, aim: Aim, cos_: f32, outDir: vec3f, weigh
 	leave(aim.direction);
 }
 
+/** Conservative hemisphere cull for smooth-delta sheets against upper-only (+1) or lower-only (-1) sky. */
+fn sheetInSkyHemisphere(s: Sheet, at: vec3f, hemi: f32) -> bool {
+	if (hemi == 0.) { return true; }
+	let sc = s.centre - at;
+	let uY = abs(s.u.y);
+	let vY = abs(s.v.y);
+	// Transmitted direction range in y: [sc.y - uY - vY, sc.y + uY + vY].
+	if (hemi > 0.) {
+		if (sc.y + uY + vY > 0.) { return true; }
+	} else {
+		if (sc.y - uY - vY < 0.) { return true; }
+	}
+	// Reflected direction: r = d - 2 * dot(d, n) * n => r.y = d.y - 2 * dot(d, n) * n.y.
+	if (abs(s.normal.y) <= 1e-6) { return false; }
+	let dn = dot(sc, s.normal);
+	let rCenterY = sc.y - 2. * dn * s.normal.y;
+	let rHalfY = abs(s.u.y - 2. * dot(s.u, s.normal) * s.normal.y) + abs(s.v.y - 2. * dot(s.v, s.normal) * s.normal.y);
+	if (hemi > 0.) { return rCenterY + rHalfY > 0.; }
+	return rCenterY - rHalfY < 0.;
+}
+
 fn gatherEvenSky(p: Start, row: u32, sheet: u32, a: f32, b: f32) {
 	let s = sheetAt(sheet);
 	let sc = s.centre - p.position;
 	// Exact back-plane cull: if all 4 sheet corners lie behind the cell plane, skip Newton-Raphson & raytrace!
 	if (dot(sc, p.normal) + abs(dot(s.u, p.normal)) + abs(dot(s.v, p.normal)) <= 0.) { return; }
+	let isSmoothSheet = isSmooth(Glass(1.5, sheetRoughness(s.material)));
+	if (isSmoothSheet && !sheetInSkyHemisphere(s, p.position, launch[row + 1u].y)) { return; }
 	let aim = aimAtSheet(s, p.position, a, b);
 	if (aim.solidAngle == 0.) { return; }
 	let cos_ = dot(aim.direction, p.normal);
@@ -486,17 +514,73 @@ fn gatherEvenSky(p: Start, row: u32, sheet: u32, a: f32, b: f32) {
 	if (!seen.met) { return; }
 	let sw = smoothSheetWeights(seen.material, abs(dot(aim.direction, seen.normal)));
 	if (sw.ok) {
-		if (sw.tProb > 0.) { emitSkyBranch(row, seen, aim, cos_, aim.direction, sw.tWeight); }
+		if (sw.tProb > 0.) { emitSkyBranch(row, seen, aim, cos_, aim.direction, sw.tWeight, true); }
 		if (sw.rProb > 0.) {
 			let refl = aim.direction - 2. * dot(aim.direction, seen.normal) * seen.normal;
-			emitSkyBranch(row, seen, aim, cos_, refl, vec3f(sw.rProb));
+			emitSkyBranch(row, seen, aim, cos_, refl, vec3f(sw.rProb), true);
 		}
 		return;
 	}
 	let choice = next();
 	let way = crossSheet(seen.material, seen.normal, aim.direction, choice, 0., vec3f(1.));
 	if (way.kind == S_LOST) { return; }
-	emitSkyBranch(row, seen, aim, cos_, way.direction, way.weight);
+	emitSkyBranch(row, seen, aim, cos_, way.direction, way.weight, false);
+}
+
+/** Exact conservative test: can any point in cell AABB [cMin, cMax] with normal nCell cross sheet s along cone (d, sinR)? */
+fn cellCanCrossSheetCone(cMin: vec3f, cMax: vec3f, nCell: vec3f, s: Sheet, d: vec3f, sinR: f32) -> bool {
+	if (dot(d, nCell) <= -sinR) { return false; }
+	let exit = dot(d, s.normal);
+	if (abs(exit) <= sinR + 1e-4) { return true; }
+	let c = 0.5 * (cMin + cMax);
+	let h = 0.5 * (cMax - cMin);
+	let way = s.centre - c;
+	let t0 = dot(way, s.normal) / exit;
+	let ht = dot(abs(s.normal), h) / abs(exit);
+	let tMax = t0 + ht;
+	if (!(tMax > 0.)) { return false; }
+	let q0 = t0 * d - way;
+	let conePad = max(0., tMax) * sinR;
+	let u2 = dot(s.u, s.u);
+	let boundU = dot(abs(s.u), h) + ht * abs(dot(d, s.u)) + conePad * sqrt(u2);
+	if (abs(dot(q0, s.u)) > u2 * 1.001 + boundU) { return false; }
+	let v2 = dot(s.v, s.v);
+	let boundV = dot(abs(s.v), h) + ht * abs(dot(d, s.v)) + conePad * sqrt(v2);
+	if (abs(dot(q0, s.v)) > v2 * 1.001 + boundV) { return false; }
+	return true;
+}
+
+/** Conservative cell-level cull for distant sources: returns false only if NO sample in the cell can ever hit any sheet. */
+fn cellCanReachDistant(header: vec4f, triCount: u32, sourceRow: u32) -> bool {
+	let first = bitcast<u32>(header.w);
+	var cMin = vec3f(1e30);
+	var cMax = vec3f(-1e30);
+	for (var t = 0u; t < triCount; t++) {
+		let row = first + ${GATHER_ROWS.triangle}u * t;
+		let a = launch[row].xyz;
+		let b = launch[row + 1u].xyz;
+		let c = launch[row + 2u].xyz;
+		cMin = min(cMin, min(a, min(b, c)));
+		cMax = max(cMax, max(a, max(b, c)));
+	}
+	let src = launch[sourceRow];
+	let towards = src.xyz;
+	let cosR = clamp(1. - src.w / (2. * PI), -1., 1.);
+	let sinR = sqrt(max(0., 1. - cosR * cosR)) + 1e-4;
+	let nCell = header.xyz;
+	for (var g = 0u; g < u.groupCount; g++) {
+		let group = numbers(u.groups + g);
+		let firstSheet = sheetAt(group.x);
+		if (!isSmooth(Glass(1.5, sheetRoughness(firstSheet.material)))) { return true; }
+		let dn = dot(towards, firstSheet.normal);
+		let refl = towards - 2. * dn * firstSheet.normal;
+		for (var j = 0u; j < group.y; j++) {
+			let s = sheetAt(group.x + ${GATHER_ROWS.sheet}u * j);
+			if (cellCanCrossSheetCone(cMin, cMax, nCell, s, towards, sinR)) { return true; }
+			if (cellCanCrossSheetCone(cMin, cMax, nCell, s, refl, sinR)) { return true; }
+		}
+	}
+	return false;
 }
 
 fn pointOn(header: vec4f, count: u32, u0: f32, u1: f32, u2: f32) -> Start {
@@ -634,7 +718,8 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 			let shift = vec4f(s0, s1, s2, s3);
 			let word = nextWord();
 			let sky = launch[of_.x + 1u].w != 0.;
-			for (var k = 0u; k < what.y && !lost; k++) {
+			let runCell = sky || cellCanReachDistant(header, count, of_.x);
+			for (var k = 0u; k < what.y && !lost && runCell; k++) {
 				let spread = fract(shift + f32(k) * LATTICE);
 				let p = pointOnStratified(header, count, k, what.y, spread.xy);
 				heroWord = word + k * (0xffffffffu / what.y + 1u);
@@ -651,7 +736,10 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 						}
 					}
 					if (!anyFront) { continue; }
-					gatherFromSource(p, of_.x, group, 1.);
+					let firstSheet = sheetAt(group.x);
+					if (!isSmooth(Glass(1.5, sheetRoughness(firstSheet.material)))) {
+						gatherFromSource(p, of_.x, group, 1.);
+					}
 					for (var j = 0u; j < group.y; j++) {
 						gatherEvenSky(p, of_.x, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
 					}
@@ -702,7 +790,8 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 			let s0 = next(); let s1 = next(); let s2 = next(); let s3 = next();
 			let shift = vec4f(s0, s1, s2, s3);
 			let word = nextWord();
-			for (var k = 0u; k < what.y && !lost; k++) {
+			let runCell = sky || cellCanReachDistant(header, count, of_.x);
+			for (var k = 0u; k < what.y && !lost && runCell; k++) {
 				let spread = fract(shift + f32(k) * LATTICE);
 				let p = pointOnStratified(header, count, k, what.y, spread.xy);
 				heroWord = word + k * (0xffffffffu / what.y + 1u);
@@ -719,7 +808,10 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 						}
 					}
 					if (!anyFront) { continue; }
-					gatherFromSource(p, of_.x, group, 1.);
+					let firstSheet = sheetAt(group.x);
+					if (!isSmooth(Glass(1.5, sheetRoughness(firstSheet.material)))) {
+						gatherFromSource(p, of_.x, group, 1.);
+					}
 					for (var j = 0u; j < group.y; j++) {
 						gatherEvenSky(p, of_.x, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
 					}

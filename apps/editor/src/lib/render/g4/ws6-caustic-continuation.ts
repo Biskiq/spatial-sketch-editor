@@ -245,6 +245,7 @@ import type { OrderedRootRange } from './measure-types';
 import type { PathRecorder, ResidentPhotonSession, SolveHelp } from './solve-help';
 import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
 import { reflectedSourcesOf } from './reflected-gather';
+import { buildOpaqueBlockerCache, certifiedExcludedCastersForSource } from './caster-visibility';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
 import { buildResidentPageDirectory, type ResidentPageDirectory } from './resident-pages';
 import {
@@ -2465,14 +2466,28 @@ async function runProductionSession(
 				const allocationSources: Ws6ValidationAllocationSource[] = [];
 				let pilotPerReplicate = 0;
 				const previousAims = observers.aims ?? designs?.aims();
+				const opaqueBlockerCache = admitted.some((s) => s.kind === 'distant')
+					? buildOpaqueBlockerCache(scene)
+					: undefined;
 				for (const source of admitted) {
+					const ungatheredCasters =
+						gatherSheets && isGatheredSource(source)
+							? requiredCasters.filter((path) => !gatheredSheetPaths.includes(path))
+							: requiredCasters;
+					const excludedCasters = certifiedExcludedCastersForSource(
+						scene,
+						source,
+						ungatheredCasters,
+						opaqueBlockerCache,
+					);
+					const sourceRequiredCasters =
+						excludedCasters.size > 0
+							? ungatheredCasters.filter((path) => !excludedCasters.has(path))
+							: ungatheredCasters;
 					const pilot = await runWs6DesignPilot({
 						sourceId: source.sourceId,
-						// Photons leave the light of these sheets to the receivers: more pilots find none of it.
-						requiredCasters:
-							gatherSheets && isGatheredSource(source)
-								? requiredCasters.filter((path) => !gatheredSheetPaths.includes(path))
-								: requiredCasters,
+						// Photons leave gathered sheets to the receivers and omit certified-occluded distant casters.
+						requiredCasters: sourceRequiredCasters,
 						guideBoxes: productionGuide(source)?.boxes.length ?? 0,
 						recorder: observers.paths
 							? (transport, most) => {
@@ -2512,17 +2527,17 @@ async function runProductionSession(
 					}
 					streams.push(pilot.stream);
 					const before = previousAims?.[source.sourceId];
+					const guidePaths =
+						productionGuide(source)?.boxes.map((box) => box.occurrencePath) ?? [];
 					const chosen =
 						pilot.aims &&
 						choosePathBudget({
 							stream: pathStream('production'),
 							...pilot.aims,
-							before:
-								before &&
-								budgetOfAims(
-									before,
-									productionGuide(source)?.boxes.map((box) => box.occurrencePath) ?? [],
-								),
+							...(excludedCasters.size > 0
+								? { deprioritized: guidePaths.map((path) => excludedCasters.has(path)) }
+								: {}),
+							before: before && budgetOfAims(before, guidePaths),
 						});
 					if (chosen) pathBudgets.set(source.sourceId, chosen.budget);
 					allocationSources.push({

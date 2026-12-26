@@ -612,8 +612,28 @@ function packGathered(rows: Rows, source: GatheredSource): number {
 		]);
 	const table = rows.add(Math.ceil(count / 4));
 	if (split) rows.floats(table, split.cdf);
+	// Hemisphere support flag for exact smooth-sheet culling: +1 = upper sky only (y >= 0),
+	// -1 = lower ground only (y <= 0), 0 = both hemispheres.
+	let hemi = 0;
+	if (field.kind === 'lat-long-grid' && lines % 2 === 0) {
+		const horizon = (lines / 2) * columns * 3;
+		let hasUpper = false;
+		let hasLower = false;
+		for (let i = 0; i < horizon; i++)
+			if (rgb[i]! > 0) {
+				hasUpper = true;
+				break;
+			}
+		for (let i = horizon; i < rgb.length; i++)
+			if (rgb[i]! > 0) {
+				hasLower = true;
+				break;
+			}
+		if (hasUpper && !hasLower) hemi = 1;
+		else if (hasLower && !hasUpper) hemi = -1;
+	}
 	rows.words(at, [columns, lines, image, table]);
-	rows.floats(at + 1, [split?.total ?? 0, 0, 0, 1]);
+	rows.floats(at + 1, [split?.total ?? 0, hemi, 0, 1]);
 	return at;
 }
 
