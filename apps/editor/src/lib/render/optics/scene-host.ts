@@ -24,6 +24,7 @@ import {
 	prepareCausticReceivers,
 	openCausticContinuation,
 	type CausticContinuation,
+	resolveG4ExecutionMode,
 } from '../g4/ws6-caustic-continuation';
 import { createKeptLanes } from '../g4/kept-lanes';
 import { createKeptOverlaps } from '../g4/kept-overlaps';
@@ -39,7 +40,7 @@ import {
 	ws6PublishedReplyFlags,
 } from '../g4/ws6-delivery';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
-import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
+import { leaveReceiverGeometry, releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
 import { hasGlass, prepareReceivers } from '../g4/receiver-preparation';
 import {
 	createCausticRelightableStore,
@@ -261,6 +262,7 @@ export function createSceneHost(
 		tileHelpers && gpuRays
 			? () => gpuRays.begin(scene, () => tileHelpers.beginPoints(scene))
 			: undefined,
+		capacity,
 	);
 	const designs = createDesignStore(capacity);
 	const lanes = createKeptLanes(capacity);
@@ -313,6 +315,11 @@ export function createSceneHost(
 			asked = false;
 			const prepare = (budget: CausticBudget, looksUp: boolean, behind: () => Promise<void>) =>
 				prepareReceivers({ scene, budget, capacity, behind, looksUp });
+			// Only the incumbent takes a first look, on receivers of its own.
+			if (resolveG4ExecutionMode() !== 'incumbent') {
+				void prepare(DEFAULT_CAUSTIC_BUDGET, false, yieldTask);
+				return;
+			}
 			const first = { ...DEFAULT_CAUSTIC_BUDGET, coarsenAbove: firstLightLeaves(maxLeaves) };
 			void prepare(first, true, yieldTask).then(() => {
 				// A solve that asked meanwhile builds its own.
@@ -446,10 +453,10 @@ export function createSceneHost(
 			diffuse.reset();
 			throw new Error(result.reason);
 		}
-		// The commit mutates the optical scene in place: any retained receiver
-		// geometry belongs to the previous snapshot and must be released, and
-		// every earlier resident generation is invalidated immediately.
-		releaseReceiverGeometry(scene);
+		// The commit mutates the optical scene in place: retained receiver geometry
+		// belongs to the previous snapshot and serves no other World than that one,
+		// and every earlier resident generation is invalidated immediately.
+		leaveReceiverGeometry(scene);
 		generations.releaseAll('snapshot-installed');
 		diffuse.installed(result.bounds);
 		awaitLight();
@@ -704,8 +711,7 @@ export function createSceneHost(
 					aims: designs.aims(),
 				}),
 			};
-			const g4Mode = (globalThis as { __biskiqG4Mode?: string }).__biskiqG4Mode;
-			if (g4Mode !== 'incumbent' && job.designEpochTag === 'first-light') {
+			if (resolveG4ExecutionMode() !== 'incumbent' && job.designEpochTag === 'first-light') {
 				// Replace disposable GEN 1 with the first balanced prefix of the final continuation,
 				// preserving overlapped GPU design/planning in `tileHelpers.beginDesign`.
 				const outcome: CausticResidentOutcome = {
@@ -1499,6 +1505,7 @@ export function createSceneHost(
 		generations.dispose();
 		relightStore.releaseAll();
 		designs.release();
+		diffuse.release();
 		lanes.release();
 		overlaps.release();
 		externalCanvasLease?.release();
@@ -1517,6 +1524,7 @@ export function createSceneHost(
 			};
 		},
 		scene,
+		diffuse,
 		generations,
 		capacity,
 		relightStore,

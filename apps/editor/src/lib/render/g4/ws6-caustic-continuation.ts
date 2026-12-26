@@ -135,6 +135,7 @@ import {
 	ws6GainsBreakTargets,
 	Ws6CasterScreenTally,
 	type Ws6SparseReplicateSums,
+	type Ws6CasterScreen,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalReport,
 } from './ws6-terminal-checks';
@@ -177,6 +178,7 @@ import {
 	buildProducerSnapshot,
 	ws6FieldOperatorSteps,
 	ws6ReconstructedFieldSteps,
+	type Ws6FieldOperators,
 	causticSourceCandidates,
 	causticLanesFor,
 	CAUSTIC_PRODUCER_VERSION,
@@ -225,6 +227,9 @@ import {
 	type ProductionUStoreOutcome,
 } from './production-u-store';
 import { createUFieldSmootherSteps } from './u-field-smoother';
+import { SPECTRAL_BUNDLE_LANES } from './wavelength-lanes';
+import { unseenCasterBound, unseenSheetBound } from './ws6-unseen-bounds';
+import { measureWs6FieldNoiseSteps, type Ws6FieldNoise } from './ws6-field-noise';
 import {
 	GATHER_BATCHES,
 	createGatheredLightSteps,
@@ -242,13 +247,15 @@ import {
 	type ForwardBlockTracer,
 } from './forward-blocks';
 import type { OrderedRootRange } from './measure-types';
-import type { PathRecorder, ResidentPhotonSession, SolveHelp } from './solve-help';
+import type {
+	PathRecorder,
+	ResidentPhotonSession,
+	ResidentPhotonSourceResult,
+	SolveHelp,
+} from './solve-help';
 import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
 import { reflectedSourcesOf } from './reflected-gather';
-import {
-	buildOpaqueBlockerCacheSteps,
-	certifiedDistantOcclusionSteps,
-} from './caster-visibility';
+import { buildOpaqueBlockerCacheSteps, certifiedDistantOcclusionSteps } from './caster-visibility';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
 import { buildResidentPageDirectory, type ResidentPageDirectory } from './resident-pages';
 import {
@@ -577,7 +584,10 @@ export async function runDirectCausticProduction(
 	input: DirectCausticProductionInput,
 ): Promise<CausticOutcome> {
 	const unhurry = hurry(URGENCY.firstLight);
-	const result = await runProductionSession({ ...input, kind: 'direct' }).finally(unhurry);
+	const result = await runProductionSession({
+		...input,
+		kind: 'direct',
+	}).finally(unhurry);
 	if (!result.ok) return result.outcome;
 	if ('outcome' in result) return result.outcome;
 	throw new Error('unexpected-direct-result');
@@ -620,7 +630,10 @@ async function planProduction(
 	}
 	if ('outcome' in planned)
 		return {
-			result: { ok: false, outcome: planned.outcome as CausticContinuationRefusal },
+			result: {
+				ok: false,
+				outcome: planned.outcome as CausticContinuationRefusal,
+			},
 			mesh: null,
 		};
 	throw new Error('unexpected-allocation-result');
@@ -684,7 +697,10 @@ function trustedWs6AllocationReport(
 		pilotReplicates: supplied.pilotReplicates,
 		pilotRootsPerReplicate: supplied.pilotRootsPerReplicate,
 		sources: [...supplied.sources]
-			.map((source) => ({ ...source, unresolvedFlags: [...source.unresolvedFlags] }))
+			.map((source) => ({
+				...source,
+				unresolvedFlags: [...source.unresolvedFlags],
+			}))
 			.sort((a, b) => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0)),
 		unresolvedFlags: [...supplied.unresolvedFlags],
 		budgetCapped: supplied.budgetCapped,
@@ -697,7 +713,10 @@ async function runProductionSession(
 ): Promise<ProductionSessionResult> {
 	const { scene, d1, epoch, job, observers = {} } = input;
 	const kind = input.kind;
-	const budget: CausticBudget = { ...DEFAULT_CAUSTIC_BUDGET, ...(job.budget ?? {}) };
+	const budget: CausticBudget = {
+		...DEFAULT_CAUSTIC_BUDGET,
+		...(job.budget ?? {}),
+	};
 	const route: CausticRoute = job.route ?? 'd1-coupled';
 	const modes: CausticModeSelection = selectCausticModes();
 	const timings: Record<string, number> = {};
@@ -863,7 +882,11 @@ async function runProductionSession(
 			ws6ProductionPlanSteps({
 				sources: design.plan.sources,
 				replicateCount: design.plan.replicateCount,
-				oneLook: design.plan.milestones.length === 1,
+				...(design.plan.milestones.length === 1
+					? { oneLook: true }
+					: design.plan.milestones.length === 2
+						? { twoLooks: true }
+						: {}),
 				unresolvedFlags: design.plan.unresolvedFlags,
 				planReasons: design.plan.planReasons,
 				...(fitted?.value ? { terminalTargets: fitted.value } : {}),
@@ -892,7 +915,10 @@ async function runProductionSession(
 			allocation: {
 				...design.allocation,
 				planKey: plan.planKey,
-				receiver: { leaves: mesh.leafCount, bytes: mesh.leafCount * RECEIVER_LEAF_BYTES },
+				receiver: {
+					leaves: mesh.leafCount,
+					bytes: mesh.leafCount * RECEIVER_LEAF_BYTES,
+				},
 			},
 		};
 	};
@@ -1085,7 +1111,9 @@ async function runProductionSession(
 
 	let plan: Ws6ProductionPlan | null = null;
 	if (kind === 'continuation') {
-		const cont = input as OpenCausticContinuationInput & { readonly kind: 'continuation' };
+		const cont = input as OpenCausticContinuationInput & {
+			readonly kind: 'continuation';
+		};
 		const planCheck = verifyWs6ProductionPlan(cont.plan);
 		if (!planCheck.ok)
 			return {
@@ -1100,9 +1128,15 @@ async function runProductionSession(
 			!cont.epochKey ||
 			!cont.captureKey
 		)
-			return { ok: false, outcome: refuse('withheld', 'ws6-continuation-invalid-identity') };
+			return {
+				ok: false,
+				outcome: refuse('withheld', 'ws6-continuation-invalid-identity'),
+			};
 		if (cont.epochKey !== epochKeyOf(epoch))
-			return { ok: false, outcome: refuse('withheld', 'ws6-continuation-epoch-mismatch') };
+			return {
+				ok: false,
+				outcome: refuse('withheld', 'ws6-continuation-epoch-mismatch'),
+			};
 		if (plan.replicateCount !== budget.replicates)
 			return {
 				ok: false,
@@ -1274,7 +1308,10 @@ async function runProductionSession(
 	if (relightStore) {
 		relightContext = buildRelightTransportContext({
 			worldKey,
-			geometryKey: receiverGeometryKey({ ...geometryDependencies, epoch: worldKey }),
+			geometryKey: receiverGeometryKey({
+				...geometryDependencies,
+				epoch: worldKey,
+			}),
 			...(plannedPartition ? { partitionRefinement: plannedPartition } : {}),
 			route,
 			spectralKey: lanes.spectrumKey,
@@ -1324,7 +1361,10 @@ async function runProductionSession(
 					!(frozenPlan.sources.find((s) => s.sourceId === source.sourceId)!.targetPerReplicate > 0),
 			)
 		)
-			return { ok: false, outcome: refuse('withheld', 'ws6-continuation-invalid-plan') };
+			return {
+				ok: false,
+				outcome: refuse('withheld', 'ws6-continuation-invalid-plan'),
+			};
 	}
 	phase('admission');
 	if (halted()) return { ok: false, outcome: cancelled() };
@@ -1357,7 +1397,10 @@ async function runProductionSession(
 	/** Live I1/I2 capacity + ownership holdings for resident photon & planar CPU buffers. */
 	const numericHoldings = new Map<
 		string,
-		{ readonly lease: CapacityLease | null; readonly handle: ResidentHoldingHandle | null }
+		{
+			readonly lease: CapacityLease | null;
+			readonly handle: ResidentHoldingHandle | null;
+		}
 	>();
 	let numericHoldingCount = 0;
 	const releaseNumericHolding = (key: string) => {
@@ -1538,7 +1581,9 @@ async function runProductionSession(
 					oneLook: true,
 					planReasons: design?.planReasons ?? [],
 					...(retainedTargets
-						? { terminalTargets: scaleWs6TerminalTargets(retainedTargets, relightGains!) }
+						? {
+								terminalTargets: scaleWs6TerminalTargets(retainedTargets, relightGains!),
+							}
 						: {}),
 					...(entry.partitionRefinement ? { partitionRefinement: entry.partitionRefinement } : {}),
 				});
@@ -1665,7 +1710,10 @@ async function runProductionSession(
 							},
 							{
 								name: 'forward',
-								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
+								bytes: {
+									gpu: 0,
+									cpu: preflightReceiverBytes + preflightStoreBytes,
+								},
 								residencyClass: 'job-scratch',
 							},
 						]
@@ -1677,7 +1725,10 @@ async function runProductionSession(
 							},
 							{
 								name: 'forward',
-								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
+								bytes: {
+									gpu: 0,
+									cpu: preflightReceiverBytes + preflightStoreBytes,
+								},
 								residencyClass: 'job-scratch',
 							},
 							{
@@ -1694,17 +1745,26 @@ async function runProductionSession(
 							},
 							{
 								name: 'rhs',
-								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+								bytes: {
+									gpu: 0,
+									cpu: preflightReceiverBytes + preflightFieldBytes,
+								},
 								residencyClass: 'job-scratch',
 							},
 							{
 								name: 'coupled-d1',
-								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+								bytes: {
+									gpu: 0,
+									cpu: preflightReceiverBytes + preflightFieldBytes,
+								},
 								residencyClass: 'job-scratch',
 							},
 							{
 								name: 'atomic-swap',
-								bytes: { gpu: 0, cpu: (preflightReceiverBytes + preflightFieldBytes) * 2 },
+								bytes: {
+									gpu: 0,
+									cpu: (preflightReceiverBytes + preflightFieldBytes) * 2,
+								},
 								residencyClass: 'committed-optical',
 							},
 						];
@@ -1950,15 +2010,30 @@ async function runProductionSession(
 							{ name: 'relight', bytes: { gpu: 0, cpu: exactAuxiliary } },
 							{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
 							{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
-							{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
+							{
+								name: 'atomic-swap',
+								bytes: { gpu: 0, cpu: exactAuxiliary * 2 },
+							},
 						]
 					: kind === 'allocate'
 						? [{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } }]
 						: [
-								{ name: 'forward', bytes: { gpu: 0, cpu: exactForward + grown + u } },
-								{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak + grown + built } },
-								{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary + built + held } },
-								{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary + built + held } },
+								{
+									name: 'forward',
+									bytes: { gpu: 0, cpu: exactForward + grown + u },
+								},
+								{
+									name: 'reconstruction',
+									bytes: { gpu: 0, cpu: exactPeak + grown + built },
+								},
+								{
+									name: 'rhs',
+									bytes: { gpu: 0, cpu: exactAuxiliary + built + held },
+								},
+								{
+									name: 'coupled-d1',
+									bytes: { gpu: 0, cpu: exactAuxiliary + built + held },
+								},
 								{
 									name: 'atomic-swap',
 									bytes: { gpu: 0, cpu: exactAuxiliary * 2 + built + held },
@@ -2021,16 +2096,25 @@ async function runProductionSession(
 				!timelineLease ||
 				timelineLease.trueUp(
 					{ gpu: 0, cpu: exactPeak + grownStatistics + chargedU },
-					{ phaseTable: phaseTable(chargedU, grownStatistics, chargedU), bid: true },
+					{
+						phaseTable: phaseTable(chargedU, grownStatistics, chargedU),
+						bid: true,
+					},
 				);
 			chargeUBuild = (peak) =>
 				!timelineLease ||
 				timelineLease.trueUp(
 					{ gpu: 0, cpu: exactPeak + grownStatistics + peak },
-					{ phaseTable: phaseTable(chargedU, grownStatistics, peak), bid: true },
+					{
+						phaseTable: phaseTable(chargedU, grownStatistics, peak),
+						bid: true,
+					},
 				);
 			chargeUTable = (rows, table, storeHeld) => {
-				const beside = { gpu: 0, cpu: exactPeak + grownStatistics + rows + table };
+				const beside = {
+					gpu: 0,
+					cpu: exactPeak + grownStatistics + rows + table,
+				};
 				const fits = !timelineLease || timelineLease.trueUp(beside, { bid: true });
 				const kept = fits ? rows + table : 0;
 				timelineLease?.trueUp(
@@ -2222,7 +2306,11 @@ async function runProductionSession(
 				readonly domain: typeof domain;
 				readonly resolveSurfaceAddress: typeof resolveSurfaceAddress;
 			};
-			const activeSupport = (): Support => ({ mesh: activeMesh, domain, resolveSurfaceAddress });
+			const activeSupport = (): Support => ({
+				mesh: activeMesh,
+				domain,
+				resolveSurfaceAddress,
+			});
 			// Launch proposals bind to the base partition: later splits move receiver
 			// leaves, never caster boxes, so one guide serves the whole design attempt.
 			const baseMesh = built.mesh;
@@ -2359,7 +2447,10 @@ async function runProductionSession(
 				readonly rootsPerReplicate: number;
 				readonly phase: string;
 				readonly support?: Support;
-			}): { readonly transport: ForwardTransportContext; readonly plan: SamplingPlan } => {
+			}): {
+				readonly transport: ForwardTransportContext;
+				readonly plan: SamplingPlan;
+			} => {
 				const support = pilot.support ?? activeSupport();
 				const pathBudget =
 					budget.pathBudgets && pilot.launchGuide
@@ -2375,7 +2466,10 @@ async function runProductionSession(
 					snapshotKey,
 					pilot.source,
 					recipe,
-					{ replicates: pilot.replicates, rootsPerReplicate: pilot.rootsPerReplicate },
+					{
+						replicates: pilot.replicates,
+						rootsPerReplicate: pilot.rootsPerReplicate,
+					},
 					`${designEpoch}:a${pilot.attempt}:${pilot.phase}`,
 					pilot.role,
 					pilot.launchGuide,
@@ -2443,7 +2537,9 @@ async function runProductionSession(
 							guideReservationBytes +
 							chargedObservations * PILOT_OBSERVATION_BYTES,
 					};
-					return timelineLease.trueUp(bytes, { phaseTable: [{ name: 'forward', bytes }] });
+					return timelineLease.trueUp(bytes, {
+						phaseTable: [{ name: 'forward', bytes }],
+					});
 				};
 				let designRefused = false;
 				const observe = (added: number): void => {
@@ -2476,7 +2572,9 @@ async function runProductionSession(
 				const allocationSources: Ws6ValidationAllocationSource[] = [];
 				let pilotPerReplicate = 0;
 				const previousAims = observers.aims ?? designs?.aims();
-				let opaqueBlockerCache: readonly import('./caster-visibility').OpaqueBlockerTri[] | undefined;
+				let opaqueBlockerCache:
+					| readonly import('./caster-visibility').OpaqueBlockerTri[]
+					| undefined;
 				if (admitted.some((s) => s.kind === 'distant')) {
 					const builtCache = await runCooperativeSteps(
 						buildOpaqueBlockerCacheSteps(scene),
@@ -2512,7 +2610,11 @@ async function runProductionSession(
 						guideBoxes: productionGuide(source)?.boxes.length ?? 0,
 						recorder: observers.paths
 							? (transport, most) => {
-									const tracing = observers.paths!.record({ scene, transport, most });
+									const tracing = observers.paths!.record({
+										scene,
+										transport,
+										most,
+									});
 									return {
 										...tracing,
 										async records(range) {
@@ -2548,8 +2650,7 @@ async function runProductionSession(
 					}
 					streams.push(pilot.stream);
 					const before = previousAims?.[source.sourceId];
-					const guidePaths =
-						productionGuide(source)?.boxes.map((box) => box.occurrencePath) ?? [];
+					const guidePaths = productionGuide(source)?.boxes.map((box) => box.occurrencePath) ?? [];
 					const sparseSet = new Set(pilot.sparseCasters);
 					const chosen =
 						pilot.aims &&
@@ -2557,7 +2658,9 @@ async function runProductionSession(
 							stream: pathStream('production'),
 							...pilot.aims,
 							...(directOccluded.size > 0
-								? { deprioritized: guidePaths.map((path) => directOccluded.has(path)) }
+								? {
+										deprioritized: guidePaths.map((path) => directOccluded.has(path)),
+									}
 								: {}),
 							...(sparseSet.size > 0
 								? { sparse: guidePaths.map((path) => sparseSet.has(path)) }
@@ -2843,8 +2946,13 @@ async function runProductionSession(
 						],
 					})),
 					replicateCount: WS6_REPLICATE_COUNT,
-					// Its paths then take less time than the light they would show on the way.
-					oneLook: recorded,
+					// Whoever traces paths in seconds shows the base roots, then all of them: the rest are
+					// traced while the first are reconstructed.
+					...(recorded
+						? resolveG4ExecutionMode() === 'incumbent'
+							? { oneLook: true }
+							: { twoLooks: true }
+						: {}),
 					unresolvedFlags,
 					// The continuation runs in its own session, so design deficits travel
 					// with the plan rather than with this session's labels.
@@ -2885,7 +2993,10 @@ async function runProductionSession(
 					sources: sourceReports,
 					unresolvedFlags,
 					budgetCapped: cappedAny,
-					receiver: { leaves: activeMesh.leafCount, bytes: receiverAccountedBytes },
+					receiver: {
+						leaves: activeMesh.leafCount,
+						bytes: receiverAccountedBytes,
+					},
 				};
 				const estimationBySource = new Map(
 					admitted.map((source) => [
@@ -2898,7 +3009,10 @@ async function runProductionSession(
 					return failOpen(refuse('withheld', 'ws6-pilot-independence', pilotBoundaryFailure));
 				labels.add('ws6-allocation');
 				if (cappedAny) labels.add('ws6-allocation-capped');
-				allocationReport = { ...allocationReport, sliceTelemetry: sliceTelemetry() };
+				allocationReport = {
+					...allocationReport,
+					sliceTelemetry: sliceTelemetry(),
+				};
 				release();
 				return {
 					ok: true,
@@ -2939,7 +3053,10 @@ async function runProductionSession(
 						),
 						unresolvedFlags: [...frozenPlan.unresolvedFlags],
 						budgetCapped: false,
-						receiver: { leaves: activeMesh.leafCount, bytes: receiverAccountedBytes },
+						receiver: {
+							leaves: activeMesh.leafCount,
+							bytes: receiverAccountedBytes,
+						},
 					};
 					labels.add('ws6-allocation-frozen');
 				}
@@ -2966,7 +3083,10 @@ async function runProductionSession(
 					snapshotKey,
 					source,
 					recipe,
-					{ replicates: replicateCount, rootsPerReplicate: plannedPerReplicate[source.sourceId]! },
+					{
+						replicates: replicateCount,
+						rootsPerReplicate: plannedPerReplicate[source.sourceId]!,
+					},
 					designEpoch,
 					launchGuide,
 				);
@@ -3258,6 +3378,7 @@ async function runProductionSession(
 							sourceId,
 							gatheredSheetPaths,
 							gatheredLight.read(sourceId)?.sheetEvidence,
+							gatheredLight.read(sourceId)?.unwatchedSheets,
 						)
 					: [],
 			);
@@ -3369,21 +3490,75 @@ async function runProductionSession(
 			return {
 				varianceBySource,
 				...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
-				casters: [
-					...targets.sourceIds.flatMap(
-						(sourceId, index) =>
-							casterScreens
-								.get(sourceId)
-								?.screen(
-									sourceId,
-									targets.requiredCasters[index]!,
-									planarFields?.get(sourceId)?.casters,
-									rootsBySource[index],
-								) ?? [],
-					),
-					...sheets,
-				],
+				casters: yield* boundUnseenSteps(
+					[
+						...targets.sourceIds.flatMap(
+							(sourceId, index) =>
+								casterScreens
+									.get(sourceId)
+									?.screen(
+										sourceId,
+										targets.requiredCasters[index]!,
+										planarFields?.get(sourceId)?.casters,
+										rootsBySource[index],
+									) ?? [],
+						),
+						...sheets,
+					],
+					new Map(targets.sourceIds.map((id, index) => [id, rootsBySource[index]!])),
+				),
 			};
+		};
+
+		/** Bounds what may be in the strata that no sample showed. The verdicts stay as they are. */
+		const boundUnseenSteps = function* (
+			screens: readonly Ws6CasterScreen[],
+			rootsBySource: ReadonlyMap<string, readonly number[]>,
+		): Generator<undefined, readonly Ws6CasterScreen[], undefined> {
+			const unseen = screens.filter(({ reasons }) => reasons.includes('unobserved-caster'));
+			if (!unseen.length) return screens;
+			const from = performance.now();
+			const blocked = new Map<string, ReadonlySet<string>>();
+			for (const source of admitted) {
+				if (source.kind !== 'distant') continue;
+				const sheets = unseen.flatMap(({ sourceId, casterId, gathered }) =>
+					gathered && sourceId === source.sourceId ? [casterId] : [],
+				);
+				if (!sheets.length) continue;
+				const proving = certifiedDistantOcclusionSteps(scene, source, sheets, { shading });
+				let proof = proving.next();
+				for (; !proof.done; proof = proving.next()) yield undefined;
+				blocked.set(source.sourceId, proof.value.directOccluded);
+			}
+			const bounded = screens.map((screen) => {
+				if (!unseen.includes(screen)) return screen;
+				const { sourceId, casterId } = screen;
+				const context = contexts.find((entry) => entry.source.sourceId === sourceId);
+				if (!context) return screen;
+				const sheet = screen.gathered && gatherSheets?.byPath.get(casterId);
+				// Conditional samples of the glass and mirrors may have found what photons did not.
+				if (
+					!sheet &&
+					planarFields
+						?.get(sourceId)
+						?.casters?.met.get(casterId)
+						?.some((v) => v > 0)
+				)
+					return screen;
+				const atMost = sheet
+					? unseenSheetBound(context.source, sheet, blocked.get(sourceId)!.has(casterId))
+					: unseenCasterBound({
+							source: context.source,
+							roots: rootsBySource.get(sourceId)!.reduce((sum, count) => sum + count, 0),
+							pathBudget: context.pathBudget,
+							lanes: SPECTRAL_BUNDLE_LANES,
+							maxBounces: budget.maxBounces,
+							rouletteStartBounce: 4,
+						});
+				return atMost ? { ...screen, atMost } : screen;
+			});
+			timings['unseen-bounds'] = performance.now() - from;
+			return bounded;
 		};
 
 		const sortedLeafIds = activeMesh.cells
@@ -3455,6 +3630,51 @@ async function runProductionSession(
 			numericHoldings.set(key, { lease, handle });
 			return true;
 		};
+		/** Roots of the next milestone, traced while this one is reconstructed. Nothing reads them before. */
+		const tracedAhead = new Map<string, Promise<ResidentPhotonSourceResult | null>>();
+		let aheadDone: Promise<unknown> = Promise.resolve();
+		const aheadKey = (sourceId: string, firstOrdinal: number, count: number) =>
+			`${sourceId}:${firstOrdinal}:${count}`;
+		const aheadHolding = (sourceId: string) => `resident-ahead:${sourceId}`;
+		const traceAhead = (ranges: readonly Ws6MilestoneRange[], replicates: number): void => {
+			const session = residentSession;
+			if (!session) return;
+			const over = () =>
+				released || continuationStopped || input.stopped() || !scene.current(epoch);
+			for (const [sourceId, own] of bySource(ranges)) {
+				if (!residentSources.has(sourceId) || !isUniformPrefix(own, replicates)) continue;
+				const { firstOrdinal, count } = own[0]!;
+				const traced = aheadDone.then(async () => {
+					if (over() || !residentSources.has(sourceId)) return null;
+					const clock = createSliceClock({ yieldTask: yieldBehind });
+					const from = performance.now();
+					const res = await session.traceSource({
+						sourceId,
+						replicates,
+						rootsPerReplicate: count,
+						firstOrdinal,
+						stopped: over,
+						clock,
+					});
+					if (over()) return null;
+					sliceClock.absorb(clock.finish());
+					timings['resident-ahead'] = (timings['resident-ahead'] ?? 0) + (performance.now() - from);
+					// Without room for them these are traced when their turn comes.
+					return res &&
+						admitNumericBuffer(
+							aheadHolding(sourceId),
+							residentFieldBytes(residentFieldOf(res)),
+							'g4-resident-ahead',
+						)
+						? res
+						: null;
+				});
+				// Whoever waits is told of a fault; a session that has ended is not.
+				aheadDone = traced.catch(() => {});
+				tracedAhead.set(aheadKey(sourceId, firstOrdinal, count), traced);
+				traced.catch(() => {});
+			}
+		};
 		const traceResidentSource = async (
 			sourceId: string,
 			replicates: number,
@@ -3464,25 +3684,38 @@ async function runProductionSession(
 			if (!residentSession || !residentSources.has(sourceId)) return false;
 			sliceClock.endUnit();
 			const tRes0 = performance.now();
-			const res = await residentSession.traceSource({
-				sourceId,
-				replicates,
-				rootsPerReplicate,
-				firstOrdinal,
-				stopped: halted,
-				clock: sliceClock,
-			});
+			const found = tracedAhead.get(aheadKey(sourceId, firstOrdinal, rootsPerReplicate));
+			let res = found ? ((await untilHalted(found))?.value ?? null) : null;
+			if (!res && !halted()) {
+				// The session has one set of buffers, so what is traced ahead ends first.
+				await untilHalted(aheadDone);
+				if (!halted())
+					res = await residentSession.traceSource({
+						sourceId,
+						replicates,
+						rootsPerReplicate,
+						firstOrdinal,
+						stopped: halted,
+						clock: sliceClock,
+					});
+			}
+			tracedAhead.delete(aheadKey(sourceId, firstOrdinal, rootsPerReplicate));
 			timings['resident-trace'] = (timings['resident-trace'] ?? 0) + (performance.now() - tRes0);
 			sliceClock.beginUnit(SESSION_PHASE);
-			if (!res) return false;
+			if (!res) {
+				releaseNumericHolding(aheadHolding(sourceId));
+				return false;
+			}
 			const prev = residentFields.get(sourceId);
 			const field = residentFieldOf(res);
 			if (
 				!admitNumericBuffer(`resident:${sourceId}`, residentFieldBytes(field), 'g4-resident-field')
 			) {
 				labels.add('resident-field-capacity-refused');
+				releaseNumericHolding(aheadHolding(sourceId));
 				return false;
 			}
+			releaseNumericHolding(aheadHolding(sourceId));
 			residentFields.set(
 				sourceId,
 				prev ? mergeResidentFields(prev, field, sortedLeafDomains) : field,
@@ -3698,6 +3931,48 @@ async function runProductionSession(
 			return null;
 		};
 
+		/** The noise of the whole field, from the replicates that made it; null when it cannot be told. */
+		const measureNoise = async (
+			operators: Ws6FieldOperators,
+			field: ReconstructedReceiverField,
+		): Promise<Ws6FieldNoise | 'cancelled' | null> => {
+			const from = performance.now();
+			const { cellIds } = operators.base;
+			const areas = new Map(activeMesh.cells.map((cell) => [cell.cellId, cell.coveredAreaM2]));
+			const replicates = plan?.replicateCount ?? budget.replicates;
+			const bytes = 2 * replicates * cellIds.length * 3 * 8;
+			if (!admitNumericBuffer('field-noise', bytes, 'g4-field-noise')) return null;
+			const sources = admitted.flatMap(({ sourceId }) => {
+				const photons =
+					residentFields.get(sourceId)?.replicateSums ??
+					store?.readReplicateLeafSums(sourceId, sortedLeafIds);
+				if (!photons) return [];
+				const gathered = gatheredLight?.read(sourceId)?.batches;
+				const planar = planarFields?.get(sourceId)?.replicateSums;
+				return [
+					{
+						sourceId,
+						parts: [photons, gathered, planar].filter((part) => !!part),
+					},
+				];
+			});
+			const measured = await runCooperativeSteps(
+				measureWs6FieldNoiseSteps({
+					operators,
+					broadSources,
+					areasM2: Float64Array.from(cellIds, (id) => areas.get(id)!),
+					sources,
+					combined: (cell, channel) => field.cells[cellIds[cell]!]!.combinedValues[channel]!,
+					helpers: () => help?.smoothers() ?? [],
+				}),
+				sliceClock,
+				halted,
+			);
+			releaseNumericHolding('field-noise');
+			timings['field-noise'] = performance.now() - from;
+			return measured ? measured.value : 'cancelled';
+		};
+
 		const executeStep = async (holdScratch: boolean): Promise<CausticOutcome> => {
 			let field!: ReconstructedReceiverField;
 			let reconstruction!: CausticReconstructionReport;
@@ -3721,7 +3996,10 @@ async function runProductionSession(
 				stagedReconstruction = reconstruction;
 				const recomputed = variabilityFromRetainedStatistics(
 					retained.statistics,
-					{ replicates: retained.replicates, rootsPerReplicate: retained.rootsPerReplicate },
+					{
+						replicates: retained.replicates,
+						rootsPerReplicate: retained.rootsPerReplicate,
+					},
 					gainsForRelight,
 				);
 				if (!recomputed) return refuse('withheld', 'relight-invalid-gains');
@@ -3778,7 +4056,12 @@ async function runProductionSession(
 				}));
 				sliceClock.beginUnit('ws6-reconstruction');
 				const operatorRun = await runCooperativeSteps(
-					ws6FieldOperatorSteps({ mesh: activeMesh, committedBySource, sourceIds, broadSources }),
+					ws6FieldOperatorSteps({
+						mesh: activeMesh,
+						committedBySource,
+						sourceIds,
+						broadSources,
+					}),
 					sliceClock,
 					halted,
 				);
@@ -3901,7 +4184,11 @@ async function runProductionSession(
 									cells: activeMesh.cells.map((cell) =>
 										cell.isLeaf &&
 										(cell.measureLeafId !== cell.cellId || cell.baseCellId !== cell.cellId)
-											? { ...cell, measureLeafId: cell.cellId, baseCellId: cell.cellId }
+											? {
+													...cell,
+													measureLeafId: cell.cellId,
+													baseCellId: cell.cellId,
+												}
 											: cell,
 									),
 								} as ReceiverMesh)
@@ -4098,6 +4385,10 @@ async function runProductionSession(
 					const measured = await runWs6MeshSteps(measureTerminalSteps(targets), sliceClock, halted);
 					if (!measured) return cancelled();
 					terminalEvidence = measured.value;
+					const noise = await measureNoise(pooled.operators, field);
+					if (noise === 'cancelled') return cancelled();
+					if (terminalEvidence && noise)
+						terminalEvidence = { ...terminalEvidence, fieldNoise: noise };
 					if (terminalEvidence)
 						terminalReport = evaluateWs6TerminalChecks(targets, terminalEvidence);
 					sliceClock.beginUnit(SESSION_PHASE);
@@ -4198,6 +4489,7 @@ async function runProductionSession(
 					snapshot,
 					result: rhs,
 					capacityOwner: 'g4-caustic-rhs',
+					ceilings,
 				});
 				if (!resident.ok) return refuse('withheld', `rhs-${resident.reason}`, resident.message);
 				rhsResidentBytes = resident.resident.reservedBytes;
@@ -4236,7 +4528,11 @@ async function runProductionSession(
 						return refuse('absent', combinedResult.caustic.reason ?? 'zero-caustic-rhs');
 					if (combinedResult.caustic?.status === 'withheld')
 						return refuse('withheld', combinedResult.caustic.reason ?? 'caustic-withheld');
-					return { status: 'superseded', epoch, reason: 'ordinary-baseline-unavailable' };
+					return {
+						status: 'superseded',
+						epoch,
+						reason: 'ordinary-baseline-unavailable',
+					};
 				}
 				const coupled = buildCausticWorldReadback({
 					ordinary,
@@ -4627,13 +4923,8 @@ async function runProductionSession(
 								let again: readonly Ws6MilestoneRange[] = [];
 								if (residentSources.has(sourceId)) {
 									const first = ranges[0]!;
-									const uniformPrefix =
-										ranges.length === plan.replicateCount &&
-										ranges.every(
-											(r) => r.firstOrdinal === first.firstOrdinal && r.count === first.count,
-										);
 									if (
-										uniformPrefix &&
+										isUniformPrefix(ranges, plan.replicateCount) &&
 										(await traceResidentSource(
 											sourceId,
 											plan.replicateCount,
@@ -4681,6 +4972,9 @@ async function runProductionSession(
 							release();
 							return ungathered;
 						}
+						// The GPU is free from here to the next milestone.
+						const next = plan.milestones[stepInput.step + 1];
+						if (next && !relightMode) traceAhead(next.ranges, plan.replicateCount);
 						phase('forward');
 						const outcome = await executeStep(!stepInput.finalSeal);
 						if (outcome.status !== 'published' || stepInput.finalSeal) {
@@ -4745,7 +5039,16 @@ async function runProductionSession(
 	}
 }
 
-type ChartRects = ForwardPlanarChart & { rects: [number, number, number, number][] };
+/** Whether the ranges give every replicate of a source the same roots. */
+const isUniformPrefix = (ranges: readonly Ws6MilestoneRange[], replicates: number): boolean =>
+	ranges.length === replicates &&
+	ranges.every(
+		(range) => range.firstOrdinal === ranges[0]!.firstOrdinal && range.count === ranges[0]!.count,
+	);
+
+type ChartRects = ForwardPlanarChart & {
+	rects: [number, number, number, number][];
+};
 
 /** Group leaves by chart and declare one planar-chart rule per occurrence. */
 function* planarResolverRulesSteps(
@@ -4757,7 +5060,10 @@ function* planarResolverRulesSteps(
 	const surfaces = new Map<string, { triangles: number[]; bulgeM: number }>();
 	for (const binding of bindings) {
 		if (!frameByChart.has(binding.chartKey)) frameByChart.set(binding.chartKey, binding);
-		const surface = surfaces.get(binding.chartKey) ?? { triangles: [], bulgeM: 0 };
+		const surface = surfaces.get(binding.chartKey) ?? {
+			triangles: [],
+			bulgeM: 0,
+		};
 		surfaces.set(binding.chartKey, surface);
 		for (const value of binding.triangles) surface.triangles.push(value);
 		surface.bulgeM = Math.max(surface.bulgeM, bulgeOf(binding.frame, binding.triangles));

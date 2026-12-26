@@ -1,0 +1,127 @@
+/** G4 CP2 · an undo takes up the ordinary light of the World that comes back, exactly as it was. */
+import { describe, expect, it } from 'vitest';
+import { createDiffuseHost, type DiffuseJob, type DiffuseOutcome } from '$lib/render/diffuse/host';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { card, group, lambert } from './fixtures';
+import { opticalWorld } from './world';
+
+async function room() {
+	const floor = card([0, 0, 0], [0, 1, 0], 4, lambert(0.5));
+	const wall = card([0, 1, -2], [0, 0, 1], 4, lambert(0.8));
+	const world = opticalWorld([group(floor, wall)]);
+	const capacity = createOpticalCapacity();
+	const host = createDiffuseHost(world.scene, undefined, capacity);
+	let id = 0;
+	const job = (light = 10): DiffuseJob => ({
+		options: { rays: 64, maxRays: 64 },
+		reflectance: [floor, wall].map((mesh) => {
+			const { color } = mesh.material as { color: { r: number; g: number; b: number } };
+			return [(mesh.material as { uuid: string }).uuid, { rho: [color.r, color.g, color.b] }];
+		}),
+		sources: {
+			sky: null,
+			lights: [{ kind: 'point', key: 'p', position: [0, 1, 0], intensity: [light, light, light] }],
+			key: `p${light}`,
+		},
+		receivers: [],
+		gatherRays: 0,
+		display: { level: 'fine', sites: [[0, 1, 0]], charts: null, sky: null, components: true },
+	});
+	return {
+		world,
+		capacity,
+		host,
+		job,
+		async to(z: number) {
+			wall.position.z = z;
+			host.interrupt();
+			const { epoch } = await world.install();
+			host.installed(world.take());
+			return epoch;
+		},
+		solve: (light?: number) => host.run(++id, world.scene.epoch()!, job(light)),
+	};
+}
+function published(outcome: DiffuseOutcome) {
+	if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+	return outcome.result;
+}
+const light = (result: ReturnType<typeof published>) => ({
+	bank: [...result.display!.irradiance],
+	components: result.display!.components,
+	solve: result.solve,
+	quality: result.quality,
+});
+
+describe('ordinary light of a World that comes back', () => {
+	it('is taken up exactly after an undo and a redo, under the new epoch and without a ray', async () => {
+		const { to, solve, host, capacity, job } = await room();
+		const firstEpoch = await to(-2);
+		const before = published(await solve());
+		const closure = JSON.stringify(host.closure(firstEpoch, 'p10')!.closure);
+		await to(-1.5);
+		// Another World has no light yet, whatever is kept.
+		expect(host.closure(firstEpoch, 'p10')).toBeNull();
+		const moved = published(await solve());
+		expect(light(moved).bank).not.toEqual(light(before).bank);
+		expect(host.kept().kept).toBe(1);
+		expect(capacity.stats().used.cpu).toBeGreaterThan(0);
+
+		const undone = await to(-2);
+		expect(host.closure(undone, 'p10')).toBeNull();
+		const back = published(await solve());
+		expect(back.reused).toBe(true);
+		expect(light(back)).toEqual(light(before));
+		expect(JSON.stringify(host.closure(undone, 'p10')!.closure)).toBe(closure);
+		expect([back.display!.stats.recast, back.work.exchange.recast]).toEqual([0, 0]);
+		expect((await host.run(90, firstEpoch, job())).status).toBe('superseded');
+		expect(host.closure(firstEpoch, 'p10')).toBeNull();
+
+		await to(-1.5);
+		const redone = published(await solve());
+		expect(redone.reused).toBe(true);
+		expect(light(redone)).toEqual(light(moved));
+		host.release();
+		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('is found though the edit was never solved, and not under other lamps', async () => {
+		const { to, solve, host } = await room();
+		await to(-2);
+		const before = published(await solve());
+		const epoch = await to(-1.5);
+		const dropped = solve();
+		host.interrupt();
+		expect((await dropped).status).not.toBe('published');
+		expect(host.closure(epoch, 'p10')).toBeNull();
+		await to(-2);
+		const other = published(await solve(20));
+		expect(other.reused).not.toBe(true);
+		const back = published(await solve());
+		expect(back.reused).toBe(true);
+		expect(light(back)).toEqual(light(before));
+	});
+
+	it('costs time and changes no light when it was forgotten', async () => {
+		const [kept, evicted] = [await room(), await room()];
+		for (const each of [kept, evicted]) {
+			await each.to(-2);
+			published(await each.solve());
+			await each.to(-1.5);
+			published(await each.solve());
+		}
+		evicted.capacity.trim(0);
+		expect(evicted.host.kept()).toMatchObject({ kept: 0, evicted: 1 });
+		expect(evicted.capacity.stats().used.cpu).toBe(0);
+		await kept.to(-2);
+		await evicted.to(-2);
+		const [a, b] = [published(await kept.solve()), published(await evicted.solve())];
+		expect(a.reused).toBe(true);
+		expect(b.reused).not.toBe(true);
+		const [x, y] = [a, b].map((result) => result.display!.components!.bounceOne);
+		const total = (values: ArrayLike<number>) => Array.from(values).reduce((sum, v) => sum + v, 0);
+		// Rows that were cast again are other samples of the same light.
+		expect(Math.abs(total(x!) / total(y!) - 1)).toBeLessThan(0.02);
+		expect(a.solve.status).toBe(b.solve.status);
+	});
+});

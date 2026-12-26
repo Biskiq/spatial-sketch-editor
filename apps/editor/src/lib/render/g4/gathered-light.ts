@@ -68,8 +68,10 @@ export type GatheredField = {
 	readonly batches: Ws6ReplicateLeafSums;
 	/** Per batch, how many samples found light and how much the brightest brought. */
 	readonly evidence: readonly Ws6SparseReplicateSums[];
-	/** Per-sheet physical evidence per batch; sheets without recorded evidence stay unresolved. */
+	/** Per-sheet physical evidence per batch, of sheets that every block with light watched. */
 	readonly sheetEvidence: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]>;
+	/** Sheets that some block with light did not watch: what others saw of them is only a part. */
+	readonly unwatchedSheets: ReadonlySet<string>;
 };
 
 /** Someone else who computes blocks. */
@@ -151,6 +153,7 @@ export function* createGatheredLightSteps(input: {
 	const setup: GatherSetup = {
 		cells: yield* packGatherCellsSteps(input.mesh, leaves, input.bindings, input.leafPatchKeys),
 		sources: input.sources,
+		sheetCount: input.sheets.byPath.size,
 		air,
 		seed: input.seed,
 		receivers: input.shadingByMaterialId,
@@ -173,6 +176,7 @@ export function* createGatheredLightSteps(input: {
 				batchLit: new Float64Array(GATHER_BATCHES * 2),
 				/** Per-sheet evidence accumulated across blocks: `sheetPath -> Float64Array(GATHER_BATCHES * 3)`. */
 				sheetLitByPath: new Map<string, Float64Array>(),
+				unwatched: new Set<string>(),
 				/** Light on all cells, summed over the samples of each batch. */
 				batchFlux: new Float64Array(GATHER_BATCHES * 3),
 				batchSamples: new Uint32Array(GATHER_BATCHES),
@@ -216,6 +220,13 @@ export function* createGatheredLightSteps(input: {
 			const into = (first + b) * 2;
 			batchLit[into]! += block.lit[b * 2]!;
 			batchLit[into + 1] = Math.max(batchLit[into + 1]!, block.lit[b * 2 + 1]! * scale);
+		}
+		// A block may keep evidence for some sheets only. Where it found light, the others lack a part.
+		if (block.lit.some((value) => value > 0)) {
+			const watched = new Set(block.sheetLit ? block.sheetPaths : []);
+			if (watched.size < input.sheets.byPath.size)
+				for (const path of input.sheets.byPath.keys())
+					if (!watched.has(path)) entry.unwatched.add(path);
 		}
 		if (block.sheetLit && block.sheetPaths) {
 			const sCount = block.sheetPaths.length;
@@ -468,15 +479,18 @@ export function* createGatheredLightSteps(input: {
 					maxAbsolute: batchLit[b * 2 + 1]!,
 				})),
 				sheetEvidence: new Map(
-					[...entry.sheetLitByPath.entries()].map(([path, arr]) => [
-						path,
-						Array.from({ length: batches }, (_, b) => ({
-							positiveRoots: arr[b * 3]!,
-							absoluteTotal: arr[b * 3 + 1]!,
-							maxAbsolute: arr[b * 3 + 2]!,
-						})),
-					]),
+					[...entry.sheetLitByPath]
+						.filter(([path]) => !entry.unwatched.has(path))
+						.map(([path, arr]) => [
+							path,
+							Array.from({ length: batches }, (_, b) => ({
+								positiveRoots: arr[b * 3]!,
+								absoluteTotal: arr[b * 3 + 1]!,
+								maxAbsolute: arr[b * 3 + 2]!,
+							})),
+						]),
 				),
+				unwatchedSheets: new Set(entry.unwatched),
 				shown: shown?.map((v) => v / samplesPerCell) ?? null,
 				flux,
 				covariance,

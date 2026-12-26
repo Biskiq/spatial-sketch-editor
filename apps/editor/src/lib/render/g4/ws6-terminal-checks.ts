@@ -7,6 +7,8 @@
  * compared with that frozen target; each required caster repeats the sparse
  * screen on its production root sums. Both change the published label only.
  */
+import type { Ws6FieldNoise } from './ws6-field-noise';
+import type { Ws6UnseenBound } from './ws6-unseen-bounds';
 import { freezeContract } from './contract';
 import { digest128Steps } from './measure-stage';
 import type { Ws6RegionKind } from './ws6-allocation';
@@ -93,6 +95,8 @@ export type Ws6CasterScreen = {
 	readonly reasons: readonly string[];
 	/** Receivers gathered its light themselves, so photons have none of it to show. */
 	readonly gathered?: true;
+	/** The most light it may hold though none was found, at the gains of the evidence. */
+	readonly atMost?: Ws6UnseenBound;
 };
 
 /**
@@ -105,6 +109,8 @@ export type Ws6TerminalEvidence = {
 	/** Light that receivers gathered, per source and objective: pilots trace none of it. */
 	readonly gatheredBySource?: readonly (readonly number[])[];
 	readonly casters: readonly Ws6CasterScreen[];
+	/** Of the whole field at the radiometry of this evidence. */
+	readonly fieldNoise?: Ws6FieldNoise;
 };
 
 export type Ws6TerminalGroup = {
@@ -123,6 +129,8 @@ export type Ws6TerminalReport = {
 	readonly contract: 'g4-ws6-terminal-report/v1';
 	readonly groups: readonly Ws6TerminalGroup[];
 	readonly casters: readonly Ws6CasterScreen[];
+	/** Noise of the whole field, an aim of its own. Absent where the light was not measured as it is. */
+	readonly fieldNoise?: Ws6FieldNoise;
 };
 
 /** Leaf slots of an objective: one region sum, or one density per peak leaf. */
@@ -293,7 +301,10 @@ export function* ws6TerminalMomentsSteps(
 	source: Ws6ReplicateLeafSums,
 ): Generator<
 	undefined,
-	{ readonly variance: readonly number[]; readonly scale: readonly number[] } | null,
+	{
+		readonly variance: readonly number[];
+		readonly scale: readonly number[];
+	} | null,
 	undefined
 > {
 	let reads = 0;
@@ -356,7 +367,9 @@ export function evaluateWs6TerminalChecks(
 	const squared = targets.sourceIds.map((id) => (gains[id] ?? 1) ** 2);
 	const groups = new Map<
 		string,
-		{ -readonly [K in keyof Ws6TerminalGroup]: Ws6TerminalGroup[K] } & { worstRatio: number }
+		{ -readonly [K in keyof Ws6TerminalGroup]: Ws6TerminalGroup[K] } & {
+			worstRatio: number;
+		}
 	>();
 	const gatheredLight = (objective: number) =>
 		(evidence.gatheredBySource ?? []).reduce(
@@ -414,6 +427,10 @@ export function evaluateWs6TerminalChecks(
 			.sort((a, b) => (a.group < b.group ? -1 : 1))
 			.map(({ worstRatio: _worstRatio, ...group }) => group),
 		casters: evidence.casters,
+		// Other gains weigh the sources anew, and their noise was measured together.
+		...(evidence.fieldNoise && squared.every((gain) => gain === 1)
+			? { fieldNoise: evidence.fieldNoise }
+			: {}),
 	});
 }
 
@@ -541,7 +558,11 @@ export type Ws6IntegratedCasters = {
 	readonly exact?: boolean;
 };
 
-const NO_ROOTS: Ws6SparseReplicateSums = { positiveRoots: 0, absoluteTotal: 0, maxAbsolute: 0 };
+const NO_ROOTS: Ws6SparseReplicateSums = {
+	positiveRoots: 0,
+	absoluteTotal: 0,
+	maxAbsolute: 0,
+};
 
 function screenOf(
 	sourceId: string,
@@ -569,8 +590,18 @@ export const screenGatheredSheets = (
 	sourceId: string,
 	sheets: readonly string[],
 	evidenceBySheet: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]> | undefined,
+	/** Sheets that part of the gather did not watch: what is known of them is not all there is. */
+	unwatched?: ReadonlySet<string>,
 ): Ws6CasterScreen[] =>
 	sheets.map((casterId) => {
+		if (unwatched?.has(casterId))
+			return {
+				sourceId,
+				casterId,
+				sparse: true,
+				reasons: ['incomplete-sheet-evidence'],
+				gathered: true as const,
+			};
 		const entries = evidenceBySheet?.get(casterId);
 		const anyObserved = entries?.some((e) => e.positiveRoots > 0 || e.absoluteTotal > 0) ?? false;
 		return {

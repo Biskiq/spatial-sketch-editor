@@ -15,10 +15,15 @@ import { SHEET_WGSL } from './sheet';
 /** Words of what an item is asked, of its record and of one sample. */
 export const GATHER_ASKED = 8;
 export const GATHER_RECORD = 4;
-/** Maximum number of distinct sheets tracked with per-sheet evidence in GPU reduced gather. */
-export const GATHER_TRACKED_SHEETS = 16;
-/** 52 base words (13 vec4u) + 16 * 3 = 48 per-sheet evidence words (12 vec4u) = 100 words (25 vec4u). */
-export const GATHER_REDUCED_RECORD = 52 + GATHER_TRACKED_SHEETS * 3;
+/**
+ * How many sheets a reduced gather keeps evidence for. A World takes the smallest that holds all of
+ * its sheets; one with more than the largest leaves the rest unresolved.
+ */
+export const GATHER_SHEET_TIERS = [16, 32, 64, 128] as const;
+/** Words of a record before its evidence by sheet: 13 vec4u. */
+export const GATHER_REDUCED_BASE = 52;
+/** Three words for each sheet; four sheets fill three vec4u. */
+export const gatherReducedRecord = (tracked: number): number => GATHER_REDUCED_BASE + tracked * 3;
 export const GATHER_SAMPLE = 16;
 /** Words of a sample: direction, item and place there, first node, sheet ordinal, draw index, and weights. */
 export const SAMPLE = { direction: 0, key: 3, node: 4, sheet: 5, draw: 6, weights: 8 } as const;
@@ -36,6 +41,8 @@ export type GatherLaws = {
 	readonly flatSolidAngle: number;
 	readonly maxSheets: number;
 	readonly lattice: readonly number[];
+	/** Sheets that `gatherDirectReduced` keeps evidence for, a multiple of four. */
+	readonly trackedSheets: number;
 };
 
 const UNIFORMS_WGSL = /* wgsl */ `
@@ -89,10 +96,10 @@ var<private> accUBands: array<f32, 36>;
 var<private> activeSheetIdx: u32;
 var<private> activeDrawIdx: u32;
 var<private> drawTotalSize: f32;
-var<private> drawSheetSize: array<f32, ${GATHER_TRACKED_SHEETS}>;
-var<private> sheetPos: array<u32, ${GATHER_TRACKED_SHEETS}>;
-var<private> sheetTot: array<f32, ${GATHER_TRACKED_SHEETS}>;
-var<private> sheetMax: array<f32, ${GATHER_TRACKED_SHEETS}>;
+var<private> drawSheetSize: array<f32, ${laws.trackedSheets}>;
+var<private> sheetPos: array<u32, ${laws.trackedSheets}>;
+var<private> sheetTot: array<f32, ${laws.trackedSheets}>;
+var<private> sheetMax: array<f32, ${laws.trackedSheets}>;
 
 fn flushDrawEvidence() {
 	if (drawTotalSize > 0.) {
@@ -100,7 +107,7 @@ fn flushDrawEvidence() {
 		accLitMax = max(accLitMax, drawTotalSize);
 		drawTotalSize = 0.;
 	}
-	for (var s = 0u; s < ${GATHER_TRACKED_SHEETS}u; s++) {
+	for (var s = 0u; s < ${laws.trackedSheets}u; s++) {
 		let v = drawSheetSize[s];
 		if (v > 0.) {
 			sheetPos[s] += 1u;
@@ -142,7 +149,7 @@ fn reduceSample(direction: vec3f) {
 	let size = (abs(rgb.x) + abs(rgb.y) + abs(rgb.z)) * reduceArea;
 	if (size > 0.) {
 		drawTotalSize += size;
-		if (activeSheetIdx < ${GATHER_TRACKED_SHEETS}u) {
+		if (activeSheetIdx < ${laws.trackedSheets}u) {
 			drawSheetSize[activeSheetIdx] += size;
 		}
 	}
@@ -819,7 +826,7 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 	for (var k = 0u; k < 36u; k++) { accUBands[k] = 0.; }
 	activeSheetIdx = NONE;
 	drawTotalSize = 0.;
-	for (var s = 0u; s < ${GATHER_TRACKED_SHEETS}u; s++) {
+	for (var s = 0u; s < ${laws.trackedSheets}u; s++) {
 		drawSheetSize[s] = 0.;
 		sheetPos[s] = 0u;
 		sheetTot[s] = 0.;
@@ -885,7 +892,7 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 		}
 	}
 
-	let base = ${GATHER_REDUCED_RECORD / 4}u * item;
+	let base = ${gatherReducedRecord(laws.trackedSheets) / 4}u * item;
 	roots[base] = vec4u(select(1u, 0u, lost), queries, bitcast<u32>(accShown.x), bitcast<u32>(accShown.y));
 	roots[base + 1u] = bitcast<vec4u>(vec4f(accShown.z, accSum.x, accSum.y, accSum.z));
 	roots[base + 2u] = vec4u(bitcast<u32>(accLitMax), accLitCount, bitcast<u32>(accUMom.x), bitcast<u32>(accUMom.y));
@@ -899,8 +906,8 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 			accUBands[off + 3u],
 		));
 	}
-	// Pack 16 * 3 = 48 per-sheet evidence words into 12 vec4u slots (4 groups of 3 vec4u, 4 sheets per group).
-	for (var g4 = 0u; g4 < 4u; g4++) {
+	// Three words for each sheet: four sheets fill three vec4u.
+	for (var g4 = 0u; g4 < ${laws.trackedSheets / 4}u; g4++) {
 		let s0 = 4u * g4;
 		let dst = base + 13u + 3u * g4;
 		roots[dst] = vec4u(sheetPos[s0], bitcast<u32>(sheetTot[s0]), bitcast<u32>(sheetMax[s0]), sheetPos[s0 + 1u]);

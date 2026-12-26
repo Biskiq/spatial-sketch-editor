@@ -1,6 +1,7 @@
 /** G4 · receivers built while the light of a World is on the way. */
 import { describe, expect, it } from 'vitest';
 import {
+	leaveReceiverGeometry,
 	receiverGeometryCache,
 	releaseReceiverGeometry,
 } from '$lib/render/g4/receiver-geometry-cache';
@@ -104,6 +105,39 @@ describe('receivers built ahead of their solve', () => {
 		cacheOf(fixture).invalidateStaleEpoch('another');
 		expect(cacheOf(fixture).stats().releases).toBe(2);
 		expect(found(fixture, BUDGET)).toBeNull();
+	});
+
+	it('are found again when an undo brings their World back, while there is room', async () => {
+		const fixture = await mirrorScene();
+		const { scene } = fixture.world;
+		const capacity = createOpticalCapacity();
+		await prepare(fixture, BUDGET, { capacity });
+		const before = found(fixture, BUDGET)!.built;
+		const of = (epoch: string, sceneDigest?: string) => {
+			const now = receiverDependenciesOf(scene, epoch, 0.5, BUDGET);
+			return sceneDigest ? { ...now, sceneDigest } : now;
+		};
+		const cache = receiverGeometryCache(scene, capacity);
+		// The edit finds nothing of the old World, though its receivers are still there.
+		leaveReceiverGeometry(scene);
+		const edited = of('edited', 'v1-geom:other');
+		expect(cache.lookup(edited)).toBeNull();
+		cache.store(edited, { ...before }, undefined, {});
+		// The undo leaves the edited World before it asks for the one it brings back.
+		leaveReceiverGeometry(scene);
+		const undone = cache.lookup(of('undone'))!;
+		expect(undone.built).toBe(before);
+		expect(undone.dependencies.epoch).toBe('undone');
+		expect(cache.stats().builds).toBe(2);
+		// So does a redo.
+		leaveReceiverGeometry(scene);
+		expect(cache.lookup(of('redone', 'v1-geom:other'))).not.toBeNull();
+		// Whoever needs the room gets it, and then they are built again.
+		leaveReceiverGeometry(scene);
+		const { cpu } = capacity.limits();
+		capacity.reserve('other', { cpu, gpu: 0 }, 'job-scratch')!.release();
+		expect(cache.lookup(of('later'))).toBeNull();
+		expect(capacity.stats().used.cpu).toBe(0);
 	});
 
 	it('are charged like any others, and not built without room', async () => {

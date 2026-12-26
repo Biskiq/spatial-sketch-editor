@@ -259,8 +259,8 @@ function retainedBytes(
 	};
 }
 
-/** Bytes `prior` still holds outside `kept` (shared allocations are alive once). */
-function unsharedBytes(prior: Retained, kept: Set<object>): number {
+/** Bytes `prior` still holds outside `kept`, which learns of them (shared allocations are alive once). */
+export function unsharedBytes(prior: Retained, kept: Set<object>): number {
 	let unshared = 0;
 	visitHeld(prior, (key, bytes) => {
 		if (kept.has(key)) return;

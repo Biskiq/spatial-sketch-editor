@@ -32,16 +32,16 @@ import type { GpuDevice } from '../gpu-view/device';
 import { packScene, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalCapacity } from '../optics/capacity';
 import { packPhotonMaterialsSteps, photonRefusal, Rows } from './photon-pack';
-import { createRecordRunner, type RecordTask } from './record-runner';
+import { createRecordRunner, type RecordStatus, type RecordTask } from './record-runner';
 import {
 	GATHER_ASKED,
 	GATHER_RECORD,
-	GATHER_REDUCED_RECORD,
 	GATHER_ROWS,
 	GATHER_SAMPLE,
-	GATHER_TRACKED_SHEETS,
+	GATHER_SHEET_TIERS,
 	GATHER_UNIFORM_WORDS,
 	gatherProgram,
+	gatherReducedRecord,
 	SAMPLE,
 } from './wgsl/gather';
 
@@ -51,7 +51,7 @@ const BLOCK_ITEMS = 1024;
 const DIRECT_BLOCK_CELLS = 256;
 /** `(cell, batch)` items in one direct reduced block (`256 * 8 = 2048`). */
 const DIRECT_BLOCK_ITEMS = DIRECT_BLOCK_CELLS * GATHER_BATCHES;
-/** `(cell, batch)` items in one direct reduced GPU batch (`16384 × 208 B = 3.4 MB`, 256 workgroups, 8 blocks/batch). */
+/** `(cell, batch)` items in one direct reduced GPU batch: 8 blocks, 6.6 MB of records for 16 sheets. */
 const DIRECT_BATCH_ITEMS = 16384;
 const LIT_FLOATS = LIT_PHOTONS * GATHER_ROWS.lit * 4;
 const NONE = 0xffffffff;
@@ -63,7 +63,7 @@ export function createGpuGatherTracer(options: {
 	readonly capacity?: OpticalCapacity;
 	readonly device?: () => Promise<GpuDevice | null>;
 }) {
-	const code = gatherProgram({
+	const laws = {
 		photons: LIT_PHOTONS,
 		candidates: CANDIDATES,
 		joinDraws: JOIN_DRAWS,
@@ -73,11 +73,11 @@ export function createGpuGatherTracer(options: {
 		flatSolidAngle: FLAT_SOLID_ANGLE,
 		maxSheets: MAX_SHEETS,
 		lattice: LATTICE,
-	});
+	};
 	const runner = createRecordRunner(
 		{
 			owner: 'gpu-gather',
-			code,
+			code: gatherProgram({ ...laws, trackedSheets: GATHER_SHEET_TIERS[0] }),
 			entry: 'gatherCells',
 			uniformWords: GATHER_UNIFORM_WORDS,
 			asked: GATHER_ASKED,
@@ -87,21 +87,32 @@ export function createGpuGatherTracer(options: {
 		},
 		options,
 	);
-	const directRunner = createRecordRunner(
-		{
-			owner: 'gpu-gather-direct',
-			code,
-			entry: 'gatherDirectReduced',
-			uniformWords: GATHER_UNIFORM_WORDS,
-			asked: GATHER_ASKED,
-			record: GATHER_REDUCED_RECORD,
-			row: GATHER_SAMPLE,
-			key: SAMPLE.key,
-			items: DIRECT_BATCH_ITEMS,
-			rowsPerItem: 0,
-		},
-		options,
-	);
+	const directRunners = new Map<number, ReturnType<typeof createRecordRunner>>();
+	/** The kernel that keeps evidence for `tracked` sheets; larger ones take fewer cells at a time. */
+	function directRunner(tracked: number) {
+		let made = directRunners.get(tracked);
+		if (!made) {
+			made = createRecordRunner(
+				{
+					owner: 'gpu-gather-direct',
+					code: gatherProgram({ ...laws, trackedSheets: tracked }),
+					entry: 'gatherDirectReduced',
+					uniformWords: GATHER_UNIFORM_WORDS,
+					asked: GATHER_ASKED,
+					record: gatherReducedRecord(tracked),
+					row: GATHER_SAMPLE,
+					key: SAMPLE.key,
+					items: DIRECT_BATCH_ITEMS / Math.max(1, tracked / 32),
+					rowsPerItem: 0,
+				},
+				options,
+			);
+			directRunners.set(tracked, made);
+		}
+		return made;
+	}
+	const trackedFor = (sheets: number): number =>
+		GATHER_SHEET_TIERS.find((tier) => tier >= sheets) ?? GATHER_SHEET_TIERS.at(-1)!;
 
 	function* packBase({ scene, setup }: Gather) {
 		const { air, cells, seed, sources, surfaces, receivers } = setup;
@@ -233,6 +244,7 @@ export function createGpuGatherTracer(options: {
 
 	function* packDirect(
 		input: Gather,
+		tracked: number,
 	): Generator<void, RecordTask<GatherRequest, GatherBlock> | string, undefined> {
 		const base = yield* packBase(input);
 		if (typeof base === 'string') return base;
@@ -249,7 +261,8 @@ export function createGpuGatherTracer(options: {
 			sheetPaths,
 			sheetIndexByPath,
 		} = base;
-		const trackedSheetCount = Math.min(sheetPaths.length, GATHER_TRACKED_SHEETS);
+		const record = gatherReducedRecord(tracked);
+		const trackedSheetCount = Math.min(sheetPaths.length, tracked);
 		const trackedSheetPaths = sheetPaths.slice(0, trackedSheetCount);
 		const litMap = new Map<number, number>();
 		const streamOf = ({ source, batch }: GatherRequest) => source * GATHER_BATCHES + (batch ?? 0);
@@ -331,7 +344,7 @@ export function createGpuGatherTracer(options: {
 					for (let i = 0; i < count; i++) {
 						let anyLit = false;
 						for (let b = 0; b < batches; b++) {
-							if (records[(i * batches + b) * GATHER_REDUCED_RECORD + 14] !== 0) {
+							if (records[(i * batches + b) * record + 14] !== 0) {
 								anyLit = true;
 								break;
 							}
@@ -356,7 +369,7 @@ export function createGpuGatherTracer(options: {
 						sh1 = 0,
 						sh2 = 0;
 					for (let b = 0; b < batches; b++) {
-						const baseAt = (i * batches + b) * GATHER_REDUCED_RECORD;
+						const baseAt = (i * batches + b) * record;
 						if (records[baseAt] !== 1) return null;
 						work.queries += records[baseAt + 1]!;
 						if (shown) {
@@ -548,28 +561,30 @@ export function createGpuGatherTracer(options: {
 
 	return {
 		warm: () => {
-			directRunner.warm();
+			directRunner(GATHER_SHEET_TIERS[0]).warm();
 			runner.warm();
 		},
 		status: () => {
-			const d = directRunner.status();
-			const r = runner.status();
+			const all = [runner, ...directRunners.values()].map((each) => each.status());
+			const total = (of: (status: RecordStatus) => number) =>
+				all.reduce((sum, status) => sum + of(status), 0);
 			return {
-				refused: d.refused ?? r.refused,
-				packMs: d.packMs + r.packMs,
-				bytes: d.bytes + r.bytes,
-				submissions: d.submissions + r.submissions,
-				longestSubmissionMs: Math.max(d.longestSubmissionMs, r.longestSubmissionMs),
-				items: d.items + r.items,
-				blockMs: d.blockMs + r.blockMs,
-				mapCount: d.mapCount + r.mapCount,
-				mappedBytes: d.mappedBytes + r.mappedBytes,
+				refused: all.find(({ refused }) => refused !== null)?.refused ?? null,
+				packMs: total(({ packMs }) => packMs),
+				bytes: total(({ bytes }) => bytes),
+				submissions: total(({ submissions }) => submissions),
+				longestSubmissionMs: Math.max(...all.map((status) => status.longestSubmissionMs)),
+				items: total(({ items }) => items),
+				blockMs: total(({ blockMs }) => blockMs),
+				mapCount: total(({ mapCount }) => mapCount),
+				mappedBytes: total(({ mappedBytes }) => mappedBytes),
 			};
 		},
 		gather(input) {
-			const directSession = directRunner.begin({
+			const tracked = trackedFor(input.setup.sheetCount);
+			const directSession = directRunner(tracked).begin({
 				most: DIRECT_BLOCK_ITEMS,
-				pack: () => packDirect(input),
+				pack: () => packDirect(input, tracked),
 				onRoom: input.onRoom,
 			});
 			const mirrored = input.setup.sources.some(({ kind }) => kind === 'distant');

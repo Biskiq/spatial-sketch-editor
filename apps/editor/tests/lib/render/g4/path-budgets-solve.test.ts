@@ -13,7 +13,7 @@ import { createTileHelpers } from '$lib/render/transport/tile-helpers';
 import { lateWorker } from './late-worker';
 import { mirrorScene } from './stage-6a-fixtures';
 
-async function solve(pathBudgets: boolean, helpers?: SolveHelp, oneLook = false) {
+async function solve(pathBudgets: boolean, helpers?: SolveHelp, looks?: 'oneLook' | 'twoLooks') {
 	const fixture = await mirrorScene({ twoSources: true, dielectric: true });
 	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 	const epoch = fixture.epoch();
@@ -27,12 +27,12 @@ async function solve(pathBudgets: boolean, helpers?: SolveHelp, oneLook = false)
 	const planned = await allocateCausticProductionPlan({ ...common, id: 2 });
 	if (!planned.ok) throw new Error(JSON.stringify(planned));
 	let { plan } = planned;
-	if (oneLook) {
+	if (looks) {
 		const { sources, replicateCount, partitionRefinement, terminalTargets } = plan;
 		const again = createWs6ProductionPlan({
 			sources,
 			replicateCount,
-			oneLook,
+			[looks]: true,
 			...(partitionRefinement ? { partitionRefinement } : {}),
 			...(terminalTargets
 				? { terminalTargets: drainSteps(openWs6TerminalTargetsSteps(terminalTargets))! }
@@ -93,9 +93,12 @@ describe('a solve with budgeted paths', () => {
 		expect(traced).toBeGreaterThan(0);
 		expect(helped).toEqual(budgeted);
 		// Fewer looks on the way change nothing about the light at the end.
-		const atOnce = await solve(true, undefined, true);
+		const atOnce = await solve(true, undefined, 'oneLook');
 		expect([budgeted.looks, atOnce.looks]).toEqual([2, 1]);
 		expect(atOnce.field).toEqual(budgeted.field);
 		expect(atOnce.flux).toEqual(budgeted.flux);
+		const twice = await solve(true, undefined, 'twoLooks');
+		expect(twice.looks).toBe(2);
+		expect(twice.field).toEqual(budgeted.field);
 	}, 300_000);
 });

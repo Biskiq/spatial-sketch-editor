@@ -92,6 +92,7 @@ type CacheEntry = {
 	readonly capacity?: OpticalCapacity;
 	lease: SharedCharge | null;
 	readonly cacheId: string;
+	readonly buildCostMs: number;
 	pinned: boolean;
 	/** What building it ahead cost this thread, until a solve counts it. */
 	slices?: SliceClockStats;
@@ -104,6 +105,8 @@ type CacheState = {
 	entry: CacheEntry | null;
 	/** Receivers that were built ahead of the solves that will ask for them, until they do. */
 	ahead: CacheEntry[];
+	/** Receivers of the Worlds that edits left, the last one at the end: an undo brings one back. */
+	left: CacheEntry[];
 	/** Those that are being built now. */
 	arriving: (Arrival & { readonly key: string; readonly settled: Promise<void> }) | null;
 	builds: number;
@@ -118,6 +121,9 @@ function takeSlices(entry: CacheEntry): { slices?: SliceClockStats } {
 	delete entry.slices;
 	return slices ? { slices } : {};
 }
+
+/** An undo leaves a World as well, before it finds the one that it brings back. */
+const LEFT_WORLDS = 2;
 
 const caches = new WeakMap<OpticalScene, CacheState>();
 let cacheSerial = 0;
@@ -169,6 +175,7 @@ function stateOf(scene: OpticalScene): CacheState {
 		state = {
 			entry: null,
 			ahead: [],
+			left: [],
 			arriving: null,
 			builds: 0,
 			reuses: 0,
@@ -190,6 +197,28 @@ function unregisterEntry(entry: CacheEntry | null): void {
 	entry.lease = null;
 }
 
+/** Those of a World that was left make way for any work. */
+function registerEntry(state: CacheState, entry: CacheEntry, yields: boolean): void {
+	entry.capacity?.registerCache({
+		id: entry.cacheId,
+		owner: 'g4-receiver-geometry-cache',
+		bytes: { gpu: 0, cpu: entry.modeledBytes },
+		recomputeCostMs: entry.buildCostMs,
+		yields,
+		// Dropping an entry that somebody else still reads would free nothing.
+		isPinned: () => entry.pinned || (entry.lease?.shared() ?? false),
+		evict: () => {
+			if (entry.lease && !entry.lease.released()) entry.lease.release();
+			entry.lease = null;
+			state.ahead = state.ahead.filter((other) => other !== entry);
+			state.left = state.left.filter((other) => other !== entry);
+			if (state.entry !== entry) return;
+			state.entry = null;
+			state.releases += 1;
+		},
+	});
+}
+
 /** Drops what was built ahead for another World, or all of it. */
 function dropAhead(state: CacheState, epoch: string | null): void {
 	const stale = state.ahead.filter((entry) => entry.dependencies.epoch !== epoch);
@@ -208,9 +237,26 @@ const fitsLimit = (entry: CacheEntry, dependencies: ReceiverGeometryDependencies
 	entry.built.mesh.leafCount <= baseLeafLimit(dependencies.maxLeaves) &&
 	entry.key === receiverGeometryKey({ ...dependencies, maxLeaves: entry.dependencies.maxLeaves });
 
+/**
+ * Receivers follow from the content of a World, which their digest names. An undo makes a World with the
+ * content of an earlier one under a new epoch: its receivers are those that would be built, bit for bit.
+ */
+function takeBack(state: CacheState, dependencies: ReceiverGeometryDependencies): void {
+	const found = state.left.find(
+		({ dependencies: { sceneDigest, patchSizeM } }) =>
+			sceneDigest === dependencies.sceneDigest && patchSizeM === dependencies.patchSizeM,
+	);
+	if (!found) return;
+	const now = { ...found.dependencies, epoch: dependencies.epoch };
+	state.left = state.left.filter((entry) => entry !== found);
+	state.ahead.push(Object.assign(found, { key: receiverGeometryKey(now), dependencies: now }));
+	registerEntry(state, found, false);
+}
+
 export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCapacity) {
 	const state = stateOf(scene);
 	const isThere = (dependencies: ReceiverGeometryDependencies): boolean => {
+		takeBack(state, dependencies);
 		const key = receiverGeometryKey(dependencies);
 		const there = [...state.ahead, ...(state.entry ? [state.entry] : [])];
 		return there.some((entry) => entry.key === key || fitsLimit(entry, dependencies));
@@ -266,6 +312,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			dependencies: ReceiverGeometryDependencies,
 			castersKey = '',
 		): ReceiverGeometryAcquireResult | null {
+			takeBack(state, dependencies);
 			const key = receiverGeometryKey(dependencies);
 			const ahead = state.ahead.find(
 				(entry) => entry.key === key || fitsLimit(entry, dependencies),
@@ -356,32 +403,13 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				...(capacity ? { capacity } : {}),
 				lease,
 				cacheId,
+				buildCostMs: options.buildCostMs ?? 100,
 				pinned: false,
 				...(options.slices ? { slices: options.slices } : {}),
 			};
 			if (options.ahead) state.ahead.push(entry);
 			else state.entry = entry;
-			if (capacity) {
-				capacity.registerCache({
-					id: cacheId,
-					owner: 'g4-receiver-geometry-cache',
-					bytes: { gpu: 0, cpu: modeledBytes },
-					recomputeCostMs: options.buildCostMs ?? 100,
-					// Dropping an entry that somebody else still reads would free nothing.
-					isPinned: () => entry.pinned || (entry.lease?.shared() ?? false),
-					evict: () => {
-						if (entry.lease && !entry.lease.released()) {
-							entry.lease.release();
-						}
-						entry.lease = null;
-						state.ahead = state.ahead.filter((other) => other !== entry);
-						if (state.entry === entry) {
-							state.entry = null;
-							state.releases += 1;
-						}
-					},
-				});
-			}
+			registerEntry(state, entry, false);
 			return { key, dependencies, built, cells, coarsened, reused: false, proof };
 		},
 		/** Bytes currently charged to the shared ledger by this cached entry (0 if uncached/evicted). */
@@ -412,6 +440,8 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 		dropper(built: BuiltReceiverGeometry): () => void {
 			return () => {
 				if (state.entry?.built === built) this.release();
+				for (const entry of state.left) if (entry.built === built) unregisterEntry(entry);
+				state.left = state.left.filter((entry) => entry.built !== built);
 			};
 		},
 		release(): void {
@@ -445,6 +475,8 @@ export type ReceiverGeometryCache = ReturnType<typeof receiverGeometryCache>;
 export function releaseReceiverGeometry(scene: OpticalScene): void {
 	const state = caches.get(scene);
 	if (!state) return;
+	for (const entry of state.left) unregisterEntry(entry);
+	state.left = [];
 	if (state.arriving) state.arriving.unwanted = true;
 	dropAhead(state, null);
 	if (!state.entry) return;
@@ -453,4 +485,34 @@ export function releaseReceiverGeometry(scene: OpticalScene): void {
 	state.invalidations += 1;
 	state.releases += 1;
 	state.lastProof = null;
+}
+
+/**
+ * The World was edited. Nothing of the old one is found any more, but its receivers are kept while there
+ * is room, in case an undo brings it back.
+ */
+export function leaveReceiverGeometry(scene: OpticalScene): void {
+	const state = caches.get(scene);
+	if (!state) return;
+	// Those that a solve used are worth more than those that were only built ahead.
+	const kept = state.entry ?? state.ahead.at(-1) ?? null;
+	const left = state.left;
+	state.left = [];
+	if (kept) {
+		if (state.entry === kept) {
+			state.entry = null;
+			state.invalidations += 1;
+			state.releases += 1;
+			state.lastProof = null;
+		} else state.ahead = state.ahead.filter((entry) => entry !== kept);
+		kept.pinned = false;
+		delete kept.slices;
+	}
+	releaseReceiverGeometry(scene);
+	if (kept) {
+		left.push(kept);
+		registerEntry(state, kept, true);
+	}
+	while (left.length > LEFT_WORLDS) unregisterEntry(left.shift()!);
+	state.left = left;
 }

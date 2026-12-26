@@ -31,6 +31,10 @@ export type CausticNavigationGeneration = {
 	readonly isLive: () => boolean;
 };
 import type { DiffuseOptions, DiffuseSources, Receiver, ReflectanceTable } from './types';
+import type { OpticalCapacity } from '../optics/capacity';
+import { dielectricSceneSignature } from '../optics/query';
+import { worldKeyOf } from '../g4/world-objects';
+import { createKeptSolves } from './kept-solves';
 
 /** The display on screen, for which a page wants the solve itself. */
 export type LiveKitRequest = {
@@ -193,6 +197,8 @@ export function createDiffuseHost(
 	scene: OpticalScene,
 	/** Get helpers ready for the rays of an update. */
 	help?: () => PointHelp,
+	/** Pays for solves that are kept for a World that comes back. */
+	capacity?: OpticalCapacity,
 ) {
 	let engine: DiffuseEngine | null = null;
 	let optionsKey = '';
@@ -213,8 +219,7 @@ export function createDiffuseHost(
 	/** Whoever is not wanted any more, also while it makes way for another. */
 	const cancelled = new Set<number>();
 	const open = new Set<number>();
-	/** What the engine's retained solution was published for. */
-	let solved: {
+	type Solved = {
 		epoch: Epoch;
 		sources: string;
 		/** As the caller gave it; `surfaces` is the part that the scene reads. */
@@ -222,7 +227,13 @@ export function createDiffuseHost(
 		surfaces: string;
 		quality: DiffuseResult['quality'];
 		labels: readonly string[];
-	} | null = null;
+	};
+	/** What the engine's retained solution was published for. */
+	let solved: Solved | null = null;
+	const kept = createKeptSolves<Solved>(capacity);
+
+	/** What the present solve took, which is what it costs to forget it. */
+	let costMs = 0;
 
 	const yieldDisplay = () => yieldBehind(URGENCY.display);
 
@@ -287,20 +298,42 @@ export function createDiffuseHost(
 			// leaves the engine's `#state` and `#ordinary` untouched until commit;
 			// keep `solved` intact so `closure()` continues returning `B_ordinary / π`
 			// without aborting in-flight G3 tiles. The same holds for one more display of it.
-			const previous = solved;
+			let previous = solved;
 			// A view may list materials that no surface of the accepted scene shows.
 			const shown = new Set<string | undefined>();
 			for (const occurrence of scene.occurrences.values())
 				for (const material of occurrence.materials) shown.add(material?.drawableId);
 			const surfaces = JSON.stringify(job.reflectance.filter(([drawable]) => shown.has(drawable)));
 			const key = JSON.stringify(job.options);
-			const same =
+			let same =
 				previous !== null &&
 				pending.length === 0 &&
 				sameEpoch(previous.epoch, epoch) &&
 				previous.sources === job.sources.key &&
 				previous.surfaces === surfaces &&
 				key === optionsKey;
+			const content = JSON.stringify([
+				worldKeyOf(scene),
+				dielectricSceneSignature(scene),
+				job.sources.key,
+				surfaces,
+				key,
+			]);
+			// An undo brings back a World that was solved: its light stands as it was, for this epoch.
+			const found = same ? null : kept.take(content);
+			if (found) {
+				if (!engine || key !== optionsKey) engine = new DiffuseEngine(job.options);
+				optionsKey = key;
+				engine.resume(found.solve);
+				pending = [];
+				costMs = found.costMs;
+				previous = solved = {
+					...found.told,
+					epoch,
+					reflectance: JSON.stringify(job.reflectance),
+				};
+				same = true;
+			}
 			token.restorable = same;
 			if (!same) solved = null;
 			if (!engine || key !== optionsKey) {
@@ -308,6 +341,7 @@ export function createDiffuseHost(
 				optionsKey = key;
 			}
 			const activeEngine = engine;
+			const started = performance.now();
 			const consumed = pending.length;
 			const byDrawable = new Map(job.reflectance);
 			const reflectance = new Map<
@@ -374,6 +408,7 @@ export function createDiffuseHost(
 				}
 			}
 			pending = pending.slice(consumed);
+			const milliseconds = performance.now() - started;
 			solved = {
 				epoch,
 				sources: job.sources.key,
@@ -382,6 +417,11 @@ export function createDiffuseHost(
 				quality: result.quality,
 				labels: result.labels,
 			};
+			const solve = activeEngine.solve();
+			if (solve) {
+				costMs = same ? costMs : milliseconds;
+				kept.published({ key: content, solve, told: solved, costMs });
+			}
 			return {
 				status: 'published',
 				epoch,
@@ -526,7 +566,12 @@ export function createDiffuseHost(
 			engine = null;
 			solved = null;
 			pending = [];
+			kept.release();
 		},
+		/** Solves kept for Worlds that may come back, and how often one did. */
+		kept: () => kept.stats(),
+		/** Forget them all: the next World is solved anew. */
+		release: () => kept.release(),
 		/** Buffers the engine keeps for the next warm update (never transferred). */
 		retained: (): ReadonlySet<ArrayBufferLike> => engine?.retainedBuffers() ?? new Set(),
 		cancel(id: number) {

@@ -142,6 +142,8 @@ function cellAt(cells: GatherCells, i: number): GatherCell {
 export type GatherSetup = {
 	readonly cells: GatherCells;
 	readonly sources: readonly GatheredSource[];
+	/** Sheets of the scene, each of which is judged by light of its own. */
+	readonly sheetCount: number;
 	readonly air: Pick<ReceiverGatherContext, 'fog' | 'weather' | 'rectEmitters'>;
 	/** Names the random streams of this run; runs with different seeds are independent. */
 	readonly seed: number;
@@ -182,7 +184,10 @@ export type GatherBlock = {
 	readonly flux: Float64Array;
 	/** Of each batch, its samples with light and the most that one of them brought. */
 	readonly lit: Float64Array;
-	/** Optional per-sheet evidence `[batch * sheetCount + sheet][posRoots, absTotal, maxAbs]`. */
+	/**
+	 * Evidence by sheet, `[batch * sheetPaths.length + sheet][posRoots, absTotal, maxAbs]`.
+	 * `sheetPaths` names every sheet that was watched: light of any other is not told apart.
+	 */
 	readonly sheetPaths?: readonly string[];
 	readonly sheetLit?: Float64Array;
 	/** Every sample of light that stays with the cells: `cells` names them, `light` holds them. */

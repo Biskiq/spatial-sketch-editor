@@ -140,6 +140,10 @@ try {
 			if (!r) return null;
 			return {
 				groups: r.terminal?.groups,
+				fieldNoise: r.terminal?.fieldNoise,
+				/** What each phase of the last solve took. */
+				timingsMs: r.timingsMs,
+				milestones: r.milestones,
 				casters: r.terminal?.casters?.filter((caster) => caster.sparse),
 				dark: r.terminal?.casters?.filter((caster) => caster.darkBelow),
 				casterCount: r.terminal?.casters?.length,
@@ -225,12 +229,13 @@ try {
 		const before = await read(which);
 		const from = at();
 		start.t = from;
-		if (name === 'cold') {
-			await page.evaluate((options) => {
-				window.g4Exhibition.setTurn('stage');
+		// `previewcold` starts in the detached Preview, before anything has been solved.
+		if (name === 'cold' || name === 'previewcold') {
+			await page.evaluate(([options, turn]) => {
+				window.g4Exhibition.setTurn(turn);
 				window.world = options;
 				return window.g4Exhibition.load({ revisionId: 'g4-stage-6b-1', preview: false, ...options });
-			}, JSON.parse(process.env.LOAD ?? '{}'));
+			}, [JSON.parse(process.env.LOAD ?? '{}'), which]);
 			await pose(POSE);
 		} else if (name === 'preview' || name === 'stage') await page.evaluate((t) => window.g4Exhibition.setTurn(t), which);
 		else if (name === 'camera') await pose(CAMERA);
@@ -253,20 +258,27 @@ try {
 				([name, moved]) => window.g4Exhibition.load({ ...window.world, revisionId: `g4-stage-6b-${name}`, preview: false, edit: true, ...(moved ? { moved } : {}), ...(name === 'movedim' ? { lampGain: 0.5 } : {}) }),
 				[name, moves[name]],
 			);
+		else if (name === 'supersede') {
+			// A second edit comes while the solve of the first is under way; only its light may be shown.
+			await page.evaluate((moved) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-superseded', preview: false, edit: true, moved }), moves.move);
+			await page.waitForTimeout(+(process.env.AFTER ?? 6) * 1000);
+			await page.evaluate((lampGain) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-superseding', lampGain, preview: false, edit: true }), 0.5);
+		}
 		else if (name === 'replace')
 			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-6', skyGain: 1.5, preview: false }));
 		else throw new Error(`Unknown step ${name}.`);
 		const clocks = { name, from };
 		// A picture of earlier light stays on the screen when an update ends, so a new one must come.
 		let early = before?.published ?? 0;
-		if (name === 'cold' || name === 'preview' || name === 'stage') early = 0;
+		const opens = ['cold', 'previewcold', 'preview', 'stage'].includes(name);
+		if (opens) early = 0;
 		// After an edit, neither a new picture nor a status counts until there is new light.
-		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'movedim', 'undo', 'replace'].includes(name);
+		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'movedim', 'undo', 'replace', 'supersede'].includes(name);
 		let seen = '';
 		/** When it last had something to wait for. */
 		let idle = at();
 		// A view that was not unmounted still shows its old picture: wait until that has gone.
-		let fresh = name === 'cold' || name === 'preview' || name === 'stage';
+		let fresh = opens;
 		for (;;) {
 			const s = await read(which);
 			const key = JSON.stringify(s);

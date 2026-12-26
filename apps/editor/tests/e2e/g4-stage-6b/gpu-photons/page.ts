@@ -21,6 +21,7 @@ import { decode } from '../gpu-parity/codec';
 import { PANES } from './panes';
 import { castBoth } from './patch-rays';
 import type { PhotonProblem } from './problem';
+import { manySheets } from './many-sheets';
 import { gatheredMoments, residentCompared } from './resident';
 
 const BLOCK = 256;
@@ -126,15 +127,17 @@ async function gathered(name: string, most: number) {
 	const contexts = plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId));
 	const { shading, fog, weather, rectEmitters } = contexts[0]!;
 	const sources = contexts.map(({ source }) => source).filter(isGatheredSource);
+	const sheets = drainSteps(gatherSheetsSteps(scene));
 	const setup: GatherSetup = {
 		cells: cellsOf(scene, most),
 		sources,
+		sheetCount: sheets.byPath.size,
 		air: { fog, weather, rectEmitters } as GatherSetup['air'],
 		seed: 12345,
 		receivers: shading,
 		surfaces: shading,
 	};
-	const blocks = openGatherBlocks(scene, drainSteps(gatherSheetsSteps(scene)), setup);
+	const blocks = openGatherBlocks(scene, sheets, setup);
 	const gpu = createGpuGatherTracer({});
 	let tell = () => {};
 	const session = gpu.gather({ scene, setup, onRoom: () => tell() });
@@ -482,6 +485,7 @@ Object.assign(window, {
 	launched,
 	repaired,
 	gathered,
+	manySheets,
 	resident: async (name: string, roots: number) => {
 		const { scene, setup } = await worldOf(name);
 		return residentCompared(scene, setup, roots);

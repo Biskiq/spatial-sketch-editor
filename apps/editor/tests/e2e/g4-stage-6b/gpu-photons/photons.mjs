@@ -42,6 +42,9 @@ const LIMITS = {
 /** The same for cells that gather. */
 const GATHER = { apart: 0.02, shown: 1e-4, glossy: 0.002 };
 
+/** Evidence by sheet, GPU against CPU, as a share of the sheet's own. */
+const SHEETS = 0.01;
+
 /** Light that the GPU adds up itself: in other cells than on the CPU, in all, and in the ledger. */
 const RESIDENT = { samples: { moved: 0.002, total: 0.001 }, gallery: { moved: 0.005, total: 0.001 } };
 
@@ -61,7 +64,7 @@ const UNDECIDED = 0.01;
 const keep = process.env.KEEP;
 const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
 mkdirSync(folder, { recursive: true });
-const names = (process.env.WORLDS ?? 'samples,gallery,far').split(',');
+const names = process.env.ONLY === 'sheets' ? [] : (process.env.WORLDS ?? 'samples,gallery,far').split(',');
 let failed = false;
 try {
 	const started = performance.now();
@@ -127,6 +130,14 @@ try {
 			}
 			failed ||= !result.kinds;
 			console.log(JSON.stringify({ name, gpuMs: Math.round(result.gpuMs), cpuMs: Math.round(result.cpuMs), cells: result.cells, ...result.status }));
+		}
+		// Seventeen sheets were one more than a record held; 130 are more than any holds.
+		for (const count of process.env.ONLY && !['gather', 'sheets'].includes(process.env.ONLY) ? [] : [16, 17, 40, 130]) {
+			const { watched, unwatched, incomplete, worst, fallback, refused } = await page.evaluate((n) => window.manySheets(n), count);
+			const most = Math.min(count, 128);
+			const pass = !refused && fallback > 0 && watched === most && unwatched === count - most && incomplete === count - most && worst <= SHEETS;
+			failed ||= !pass;
+			console.log(`${pass ? 'pass' : 'FAIL'}  ${count} sheets  evidence for ${watched}, unresolved ${unwatched}, reported ${incomplete}  worst off ${worst.toExponential(1)}  blocks on the CPU ${fallback}${refused ? `  refused ${refused}` : ''}`);
 		}
 		for (const name of process.env.ONLY && process.env.ONLY !== 'resident' ? [] : names.filter((name) => name !== 'far')) {
 			const result = await page.evaluate(([world, roots]) => window.resident(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);

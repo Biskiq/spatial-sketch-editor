@@ -494,9 +494,14 @@ describe('WS6 producer single continuation', () => {
 				finalSeal: true,
 			});
 			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
-			// The mirror, then the glass, which light finds in both Worlds.
-			expect(outcome.report.terminal!.casters.map(({ sparse }) => sparse)).toEqual([hidden, false]);
-			expect(ws6PublishedReplyFlags(outcome.report)?.missingSampledStrata).toBe(hidden || undefined);
+			const [mirror, glass] = outcome.report.terminal!.casters;
+			expect(mirror).toMatchObject({ sparse: hidden, reasons: hidden ? ['unobserved-caster'] : [] });
+			// Light finds the glass in both Worlds. Most of it is sampled apart from the photons, which does
+			// not stand in for them: the few that are left are too few to go by.
+			expect(glass!.sparse).toBe(true);
+			expect(glass!.reasons).not.toContain('unobserved-caster');
+			expect(glass!.reasons).toContain('replicate-1:fewer-than-32-positive-roots');
+			expect(ws6PublishedReplyFlags(outcome.report)?.missingSampledStrata).toBe(true);
 		}
 	}, 120_000);
 

@@ -799,7 +799,8 @@ function allocationFailure(reason: string, message: string): Ws6AllocationResult
  * Create an immutable production plan with canonical source order and
  * milestones k = 0, 1, ..., each appending through
  * `min(target, 32768 * 4^k) / R` roots per replicate. A milestone reconstructs the whole
- * light and ends nothing early, so between the first and the last there are few.
+ * light and ends nothing early, so between the first and the last there are few, or with
+ * `twoLooks` none.
  */
 type Ws6ProductionPlanInput = {
 	readonly sources: readonly {
@@ -819,6 +820,8 @@ type Ws6ProductionPlanInput = {
 	readonly terminalTargets?: Ws6TerminalTargets;
 	/** Trace all paths before the light is reconstructed: for whoever traces them in seconds. */
 	readonly oneLook?: boolean;
+	/** Show the base roots of every source, then the whole plan, which keeps them. */
+	readonly twoLooks?: boolean;
 };
 
 type Ws6ProductionPlanResult =
@@ -904,7 +907,9 @@ export function* ws6ProductionPlanSteps(
 		for (let step = 0; previousTotal < source.targetRoots; step++) {
 			const cumulativeRootsTotal = input.oneLook
 				? source.targetRoots
-				: Math.min(source.targetRoots, WS6_BASE_ROOTS * 4 ** step);
+				: input.twoLooks && step > 0
+					? source.targetRoots
+					: Math.min(source.targetRoots, WS6_BASE_ROOTS * 4 ** step);
 			const cumulativePerReplicate = cumulativeRootsTotal / replicateCount;
 			if (
 				!Number.isSafeInteger(cumulativePerReplicate) ||
@@ -1080,6 +1085,7 @@ export function* ws6ProductionPlanSteps(
 		]);
 	if (terminalTargets) planKeyParts.push(['g4-ws6-terminal-targets/v1', terminalTargets.digest]);
 	if (input.oneLook) planKeyParts.push(['g4-ws6-one-look/v1']);
+	else if (input.twoLooks) planKeyParts.push(['g4-ws6-two-looks/v1']);
 	if (input.planReasons?.length) planKeyParts.push(['g4-ws6-plan-reasons/v1', planReasons]);
 	yield;
 	const planKey = encodeCanonicalTuple(planKeyParts);

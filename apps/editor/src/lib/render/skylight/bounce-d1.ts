@@ -766,7 +766,8 @@ export function createD1Stage(options: D1StageOptions) {
 				.then((solved) => {
 					// G3 and G4 need this light and not its display, which takes seconds more.
 					if (!solved || serial !== lightSerial || epochKey !== epochOf()) return;
-					if (settled || radianceKey() !== radiance) return;
+					// After an edit the light from before it is still here, and is no light of this World.
+					if (settled?.epochKey === epochKey || radianceKey() !== radiance) return;
 					settled = settledOf(inputs, solved, epochKey);
 					settledLight = `${direct}#${radiance}`;
 					settledFor = direct;

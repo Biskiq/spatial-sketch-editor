@@ -14,7 +14,7 @@ import {
 	type CapacityLease,
 	type OpticalCapacity,
 } from '../optics/capacity';
-import type { AllocationPlan } from './allocation';
+import type { AllocationCeilings, AllocationPlan } from './allocation';
 import type { CausticQOnlyRhsSuccess, CausticRhsProvenance } from './caustic-rhs';
 import { freezeContract } from './contract';
 import {
@@ -43,6 +43,7 @@ function makeResidentPlan(
 	bytes: number,
 	generationKey: string,
 	provenance: string,
+	ceilings: AllocationCeilings = { cpu: OPTICAL_CPU_TRIAL_BYTES, gpu: OPTICAL_GPU_TRIAL_BYTES },
 ): AllocationPlan {
 	const entryId = `${planId}-entry`;
 	return freezeContract({
@@ -65,7 +66,7 @@ function makeResidentPlan(
 				live: true,
 			}),
 		],
-		ceilings: { cpu: OPTICAL_CPU_TRIAL_BYTES, gpu: OPTICAL_GPU_TRIAL_BYTES },
+		ceilings,
 		headroomBytes: 0,
 		sharedHeadroomOwner: 'g4-ledger',
 		streaming: true,
@@ -101,6 +102,8 @@ export type CausticRhsResidentOptions = {
 	readonly snapshot: AcceptedSnapshot;
 	readonly result: CausticQOnlyRhsSuccess;
 	readonly capacityOwner?: string;
+	/** What the session may hold at once; the accumulators of a kept prefix count too. */
+	readonly ceilings?: AllocationCeilings;
 	readonly planId?: string;
 	readonly overlapMapBytes?: number;
 	readonly decodedStagingBytes?: number;
@@ -198,6 +201,7 @@ export function createCausticRhsResident(
 		requiredBytes,
 		`${snapshotKey}:${result.identity.partitionGeneration}:${result.identity.basisKey}`,
 		'g4-stage3a-caustic-rhs',
+		options.ceilings,
 	);
 	const admitted = admitResidentHoldingInternal(
 		options.ownership,

@@ -52,11 +52,7 @@ function dot3(a: Vec3, b: Vec3): number {
 }
 
 function cross3(a: Vec3, b: Vec3): Vec3 {
-	return [
-		a[1] * b[2] - a[2] * b[1],
-		a[2] * b[0] - a[0] * b[2],
-		a[0] * b[1] - a[1] * b[0],
-	];
+	return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 function normalize3(v: Vec3): Vec3 {
@@ -289,12 +285,7 @@ function* coveredByTrianglesSteps(
 				budget.units = 0;
 				yield;
 			}
-			if (
-				item.maxU < t.minU ||
-				item.minU > t.maxU ||
-				item.maxV < t.minV ||
-				item.minV > t.maxV
-			) {
+			if (item.maxU < t.minU || item.minU > t.maxU || item.maxV < t.minV || item.minV > t.maxV) {
 				next.push(item);
 				continue;
 			}
@@ -335,7 +326,10 @@ type ExactPlaneGroup = {
 };
 
 function isCertifiedOpaqueMaterial(
-	m: { readonly surface: { readonly kind: string }; readonly coverage?: unknown } | null | undefined,
+	m:
+		| { readonly surface: { readonly kind: string }; readonly coverage?: unknown }
+		| null
+		| undefined,
 ): boolean {
 	return m !== null && m !== undefined && m.surface.kind === 'opaque' && !m.coverage;
 }
@@ -355,15 +349,29 @@ export function* buildOpaqueBlockerCacheSteps(
 		const positions = occ.mesh.data.position;
 		const indices = occ.mesh.data.index;
 		const m = occ.record.world;
-		const m0 = m[0]!, m1 = m[1]!, m2 = m[2]!;
-		const m4 = m[4]!, m5 = m[5]!, m6 = m[6]!;
-		const m8 = m[8]!, m9 = m[9]!, m10 = m[10]!;
-		const m12 = m[12]!, m13 = m[13]!, m14 = m[14]!;
+		const m0 = m[0]!,
+			m1 = m[1]!,
+			m2 = m[2]!;
+		const m4 = m[4]!,
+			m5 = m[5]!,
+			m6 = m[6]!;
+		const m8 = m[8]!,
+			m9 = m[9]!,
+			m10 = m[10]!;
+		const m12 = m[12]!,
+			m13 = m[13]!,
+			m14 = m[14]!;
 
 		const emitTri = (i0: number, i1: number, i2: number) => {
-			const x0 = positions[i0]!, y0 = positions[i0 + 1]!, z0 = positions[i0 + 2]!;
-			const x1 = positions[i1]!, y1 = positions[i1 + 1]!, z1 = positions[i1 + 2]!;
-			const x2 = positions[i2]!, y2 = positions[i2 + 1]!, z2 = positions[i2 + 2]!;
+			const x0 = positions[i0]!,
+				y0 = positions[i0 + 1]!,
+				z0 = positions[i0 + 2]!;
+			const x1 = positions[i1]!,
+				y1 = positions[i1 + 1]!,
+				z1 = positions[i1 + 2]!;
+			const x2 = positions[i2]!,
+				y2 = positions[i2 + 1]!,
+				z2 = positions[i2 + 2]!;
 			const p0: Vec3 = [
 				m0 * x0 + m4 * y0 + m8 * z0 + m12,
 				m1 * x0 + m5 * y0 + m9 * z0 + m13,
@@ -429,11 +437,11 @@ export function* buildOpaqueBlockerCacheSteps(
 
 /** Coarse hash bucket ONLY for O(1) lookup (never used for coplanarity acceptance!). */
 function planeBucketKey(normal: Vec3, localPlaneOffset: number): string {
-	let nx = normal[0], ny = normal[1], nz = normal[2], po = localPlaneOffset;
-	if (
-		nx < -1e-6 ||
-		(Math.abs(nx) <= 1e-6 && (ny < -1e-6 || (Math.abs(ny) <= 1e-6 && nz < 0)))
-	) {
+	let nx = normal[0],
+		ny = normal[1],
+		nz = normal[2],
+		po = localPlaneOffset;
+	if (nx < -1e-6 || (Math.abs(nx) <= 1e-6 && (ny < -1e-6 || (Math.abs(ny) <= 1e-6 && nz < 0)))) {
 		nx = -nx;
 		ny = -ny;
 		nz = -nz;
@@ -504,14 +512,11 @@ function* groupExactCoplanarSteps(
  */
 function occurrenceCanRedirectLight(
 	occ: {
-		readonly materials: readonly (
-			| {
-					readonly id?: string;
-					readonly drawableId?: string;
-					readonly surface: { readonly kind: string };
-			  }
-			| null
-		)[];
+		readonly materials: readonly ({
+			readonly id?: string;
+			readonly drawableId?: string;
+			readonly surface: { readonly kind: string };
+		} | null)[];
 	},
 	shading?: ReadonlyMap<string, SurfaceShading> | null,
 ): boolean {
@@ -568,16 +573,19 @@ export function* certifiedDistantOcclusionSteps(
 		return { directOccluded, unreachable };
 	}
 
-	const opaqueTris =
-		options?.cachedOpaqueTris ?? (yield* buildOpaqueBlockerCacheSteps(scene));
+	const opaqueTris = options?.cachedOpaqueTris ?? (yield* buildOpaqueBlockerCacheSteps(scene));
 	if (opaqueTris.length === 0) return { directOccluded, unreachable };
 
 	function* isDirectOccluded(targetPath: string): Generator<void, boolean, void> {
 		const occ = scene.occurrences.get(targetPath);
 		if (!occ) return false;
 		const { min, max } = occ.bounds;
-		const minX = min.x, minY = min.y, minZ = min.z;
-		const maxX = max.x, maxY = max.y, maxZ = max.z;
+		const minX = min.x,
+			minY = min.y,
+			minZ = min.z;
+		const maxX = max.x,
+			maxY = max.y,
+			maxZ = max.z;
 		// Recenter all geometry at the caster's AABB center for strict translation invariance!
 		const ox = 0.5 * (minX + maxX);
 		const oy = 0.5 * (minY + maxY);

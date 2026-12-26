@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DoubleSide, FrontSide, Mesh, MeshStandardMaterial, PlaneGeometry, type Material } from 'three';
 import { admitForwardSources } from '$lib/render/g4/forward-source-admission';
-import { createGatheredLightSteps } from '$lib/render/g4/gathered-light';
-import { openGatherBlocks } from '$lib/render/g4/gather-block';
+import { createGatheredLightSteps, type GatherHelper } from '$lib/render/g4/gathered-light';
+import { openGatherBlocks, type GatherRequest } from '$lib/render/g4/gather-block';
 import type { ReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
 import type { V1PatchChartBinding } from '$lib/render/g4/receiver-v1-geometry';
@@ -295,6 +295,50 @@ describe('Gathered-sheet per-sheet physical evidence and per-draw root aggregati
 		expect(byPath.get(paneA)!.sparse).toBe(false);
 		expect(byPath.get(paneB)!.sparse).toBe(true);
 		expect(byPath.get(paneB)!.reasons).toEqual(['unobserved-caster']);
+	});
+
+	it('leaves a sheet unresolved when some blocks did not watch it, whatever the others saw', async () => {
+		const { panePaths, sheets, scene, input } = await buildTwoPaneScene(0);
+		const [watched, omitted] = panePaths as [string, string];
+		const own = openGatherBlocks(scene, sheets, drainSteps(createGatheredLightSteps(input)).setup);
+		let asked = 0;
+		// Like a GPU block of a World with more sheets than its record holds; every other is refused.
+		const partial = {
+			room: 1,
+			gather: async (request: GatherRequest) => {
+				if (asked++ % 2) return null;
+				const block = drainSteps(own.steps(request));
+				const batches = block.lit.length / 2;
+				const kept = new Float64Array(batches * 3);
+				for (let b = 0; b < batches; b++)
+					kept.set(block.sheetLit!.subarray(b * 6, b * 6 + 3), b * 3);
+				return { ...block, sheetPaths: [watched], sheetLit: kept };
+			},
+		};
+		const run = async (helpers?: () => readonly GatherHelper[]) => {
+			const light = drainSteps(createGatheredLightSteps({ ...input, helpers }));
+			light.ask(8, 32);
+			light.ask(8, 32);
+			const steps = light.finishSteps();
+			for (let step = steps.next(); !step.done; step = steps.next())
+				await new Promise((resolve) => setTimeout(resolve));
+			return light.read('sun')!;
+		};
+		const whole = await run();
+		expect(whole.unwatchedSheets.size).toBe(0);
+		const mixed = await run(() => [partial]);
+		expect(asked).toBeGreaterThan(1);
+		expect(mixed.flux).toEqual(whole.flux);
+		expect(mixed.sheetEvidence.get(watched)).toEqual(whole.sheetEvidence.get(watched));
+		expect([...mixed.unwatchedSheets]).toEqual([omitted]);
+		const [a, b] = screenGatheredSheets(
+			'sun',
+			[watched, omitted],
+			mixed.sheetEvidence,
+			mixed.unwatchedSheets,
+		);
+		expect(a!.sparse).toBe(false);
+		expect(b).toMatchObject({ sparse: true, reasons: ['incomplete-sheet-evidence'] });
 	});
 
 	it('aggregates reflection and transmission from the same draw into one positive root', async () => {

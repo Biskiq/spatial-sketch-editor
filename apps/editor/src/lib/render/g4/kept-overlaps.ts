@@ -49,54 +49,79 @@ const bytesOf = ({ entries, materials }: Overlaps) => {
 	return bytes;
 };
 
+/** The present World and the one before the last edit, which an undo brings back. */
+const WORLDS = 2;
+
+type Held = {
+	readonly mesh: WeakRef<ReceiverMesh>;
+	/** The bindings say where they lie, so their names tell sets apart. */
+	readonly patches: readonly string[];
+	readonly bindings: WeakRef<readonly V1PatchChartBinding[]>;
+	readonly overlaps: Overlaps;
+	readonly id: string;
+	lease: CapacityLease | null;
+};
+
 export function createKeptOverlaps(capacity: OpticalCapacity): KeptOverlaps {
-	let held: {
-		readonly mesh: WeakRef<ReceiverMesh>;
-		/** The bindings say where they lie, so their names tell sets apart. */
-		readonly patches: readonly string[];
-		readonly bindings: WeakRef<readonly V1PatchChartBinding[]>;
-		readonly overlaps: Overlaps;
-	} | null = null;
-	let lease: CapacityLease | null = null;
-	const release = () => {
-		held = null;
-		if (!lease) return;
-		capacity.unregisterCache(OWNER);
-		lease.release();
-		lease = null;
+	/** The latest used comes last. */
+	let held: Held[] = [];
+	let serial = 0;
+	const drop = (one: Held) => {
+		held = held.filter((other) => other !== one);
+		if (!one.lease) return;
+		capacity.unregisterCache(one.id);
+		one.lease.release();
+		one.lease = null;
+	};
+	/** What the present World does not read makes way for any work. */
+	const charge = (one: Held, yields: boolean) => {
+		if (!one.lease) return;
+		capacity.registerCache({
+			id: one.id,
+			owner: OWNER,
+			bytes: one.lease.bytes(),
+			recomputeCostMs: COST_MS,
+			yields,
+			evict: () => drop(one),
+		});
 	};
 	return {
 		open(mesh, set, bindings) {
-			if (
-				held?.mesh.deref() === mesh &&
-				held.bindings.deref() === bindings &&
-				held.patches.length === set.patches.length &&
-				held.patches.every((key, i) => key === set.patches[i]!.key)
-			)
-				return held.overlaps;
-			release();
+			for (const one of held) if (!one.mesh.deref() || !one.bindings.deref()) drop(one);
+			const found = held.find(
+				(one) =>
+					one.mesh.deref() === mesh &&
+					one.bindings.deref() === bindings &&
+					one.patches.length === set.patches.length &&
+					one.patches.every((key, i) => key === set.patches[i]!.key),
+			);
+			for (const one of held) charge(one, one !== found);
+			if (found) {
+				held = [...held.filter((one) => one !== found), found];
+				return found.overlaps;
+			}
+			while (held.length >= WORLDS) drop(held[0]!);
 			const overlaps: Overlaps = { entries: new Map(), materials: null };
-			held = {
+			held.push({
 				mesh: new WeakRef(mesh),
 				patches: set.patches.map(({ key }) => key),
 				bindings: new WeakRef(bindings),
 				overlaps,
-			};
+				id: `${OWNER}:${serial++}`,
+				lease: null,
+			});
 			return overlaps;
 		},
 		keep(overlaps) {
-			if (lease || held?.overlaps !== overlaps) return;
+			const one = held.find((other) => other.overlaps === overlaps);
+			if (!one || one.lease) return;
 			const bytes = { gpu: 0, cpu: bytesOf(overlaps) };
-			lease = capacity.reserve(OWNER, bytes, 'reproducible-cache', COST_MS);
-			if (!lease) return release();
-			capacity.registerCache({
-				id: OWNER,
-				owner: OWNER,
-				bytes,
-				recomputeCostMs: COST_MS,
-				evict: release,
-			});
+			one.lease = capacity.reserve(OWNER, bytes, 'reproducible-cache', COST_MS);
+			if (!one.lease) return drop(one);
+			charge(one, false);
 		},
-		release,
+		release() {
+			for (const one of held) drop(one);
+		},
 	};
 }

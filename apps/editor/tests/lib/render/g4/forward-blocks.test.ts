@@ -249,7 +249,8 @@ describe('photon blocks', () => {
 			}),
 		};
 		const helped = await solve(await scene(), plan, 8192, { helpers, capacity });
-		expect(taken).toBe(2);
+		// Asked for the second prefix ahead of its turn, and once more when that came.
+		expect(taken).toBe(3);
 		expect(helped[0]!.field).not.toEqual(alone[0]!.field);
 		const told = ['gpu-resident-photons', 'resident-source-replayed'];
 		for (const [step, round] of helped.entries()) {

@@ -44,7 +44,7 @@ import { vec3 } from './random';
 import { changedBoxes, retentionDomain } from './retention';
 import { allFinite, runWith, type Solution, solve, solveCooperative } from './solve';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
-import { memoryLedger } from './memory';
+import { memoryLedger, unsharedBytes } from './memory';
 import { newPortalStats } from './portal';
 import { committedPortalEpoch, measurePortalTable, preparePortalGuides } from './portal-phase';
 import { exchangePhase } from './exchange-phase';
@@ -332,6 +332,27 @@ function finalizeCaustic(
 	};
 }
 
+/** A published solve and all that the next update reads of it. None of it is written to again. */
+export type DiffuseSolve = {
+	readonly state: State;
+	readonly withheld: Uint8Array | null;
+	readonly ordinary: OrdinaryCache | null;
+	readonly published: Published;
+	readonly extras: number;
+};
+
+/** What each of these solves holds that neither `present` nor one before it in the list does. */
+export function unsharedSolveBytes(
+	present: DiffuseSolve | null,
+	solves: readonly DiffuseSolve[],
+): number[] {
+	if (!solves.length) return [];
+	const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
+	const kept = new Set<object>();
+	if (present) unsharedBytes(held(present.state), kept);
+	return solves.map(({ state, extras }) => extras + unsharedBytes(held(state), kept));
+}
+
 export class DiffuseEngine {
 	#state: State | null = null;
 	/** Per patch: 1 where the last published solve withheld B. */
@@ -475,6 +496,29 @@ export class DiffuseEngine {
 	/** The pinned D3 proposal this engine would sample next, or null. */
 	portalTable(): PortalTable | null {
 		return this.#state?.portal ?? null;
+	}
+
+	/** The solve that was published last, or null when it cannot serve another update. */
+	solve(): DiffuseSolve | null {
+		const [state, published] = [this.#state, this.#published];
+		if (!state || !published) return null;
+		return {
+			state,
+			withheld: this.#withheld,
+			ordinary: this.#ordinary,
+			published,
+			extras: this.#extras,
+		};
+	}
+
+	/** Take up a solve that was published before, by an engine with these very options. */
+	resume({ state, withheld, ordinary, published, extras }: DiffuseSolve): void {
+		this.#state = state;
+		this.#withheld = withheld;
+		this.#ordinary = ordinary;
+		this.#published = published;
+		this.#extras = extras;
+		this.#generation = Math.max(this.#generation, state.operator.generation);
 	}
 
 	/** Drop every retained dependency (next update is cold). */

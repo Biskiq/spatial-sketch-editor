@@ -144,6 +144,10 @@ describe('WS6 restriction response', () => {
 
 		// Other patches, or the same in another order, share other areas.
 		expect(await solve(7, true, patchesOf().reverse())).toEqual(await solve(7, false, patchesOf().reverse()));
+		// Those from before are still there for an undo, until a third set needs the room.
+		expect(opened()).toBe(found);
+		await solve(7, true, patchesOf().reverse());
+		await solve(7, true, patchesOf().slice(1));
 		expect(opened()).not.toBe(found);
 		kept.release();
 		expect(capacity.stats().used.cpu).toBe(0);
