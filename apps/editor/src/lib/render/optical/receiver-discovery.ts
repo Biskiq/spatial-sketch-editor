@@ -41,7 +41,7 @@
  * backend carries the matching convention; a camera without one keeps the
  * renderer-neutral WebGL default.
  */
-import { Frustum, Mesh, Sphere, type Camera, type Material, type Object3D } from 'three';
+import { Frustum, Mesh, Sphere, Vector3, type Camera, type Material, type Object3D } from 'three';
 import {
 	evaluatePaneGeometry,
 	findPaneOverlaps,
@@ -297,7 +297,7 @@ export function discoverOpticalReceivers(root: Object3D, camera: Camera): Optica
 	const unsupported: string[] = [];
 	const offscreen: string[] = [];
 	camera.updateMatrixWorld();
-	const viewer = camera.position.toArray() as Vec3;
+	const viewer = new Vector3().setFromMatrixPosition(camera.matrixWorld).toArray() as Vec3;
 	const frustum = cameraFrustum(camera);
 	const { candidates, mirrors, rasterShadow } = collectCandidates(
 		root,

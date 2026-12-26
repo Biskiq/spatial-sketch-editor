@@ -2465,8 +2465,10 @@ WebGL2 obligations explicitly (not failed, deferred or passed).
   incident Q irradiance (`E_c⁺` on charts; site-lattice integrated irradiance) is packed to a
   site texture and chart bank and applied once through the material direct BRDF
   (`(physical ? diffuseContribution : diffuseColor.rgb) × 1/π`) into
-  `reflectedLight.directDiffuse`; already-reflected return radiance `(B_c − b_c)/π` on charts is
-  added directly to `reflectedLight.indirectDiffuse` without a second material multiply.
+  `reflectedLight.directDiffuse`. What comes back from the surfaces it lit was at first the
+  patch's own `(B_c − b_c)/π`, added as radiance; since WS7 it is `B_c/π` gathered at every chart
+  texel along the retained display rays, and shaded as ordinary bounced light is, because one
+  number for each patch drew that patch's own sampling noise on the walls.
 - **Controller and lifecycle:** `createCausticNavigationStage` mirrors the verified request
   observed by the G3 stage frame hook (`onCaustic`) and the installed display layout key, clears
   the receiver synchronously on generation, invalidation, withholding, release or layout change,

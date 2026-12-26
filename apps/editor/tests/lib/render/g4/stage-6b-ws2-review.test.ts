@@ -453,6 +453,7 @@ describe('Stage 6b WS2 · review regressions', () => {
 				target: Int32Array.from([0]),
 				indices: Int32Array.from([0]),
 				distance: Float32Array.from([1]),
+				transmission: new Map(),
 			});
 			const points = new Map<string, ReturnType<typeof raysFor>>();
 			for (const site of state.sites)

@@ -3,16 +3,19 @@
  *
  * The raster world surface carries the caustic term inside its own display
  * bank: local incident Q irradiance `E_c⁺` on the surface charts and the site
- * lattice (applied once by the material's direct diffuse response), plus the
- * already-reflected patch return `(B_c − b_c)/π` on the charts (added as
- * radiance with no second material multiply). Everything is evaluated from the
+ * lattice (applied once by the material's direct diffuse response), plus, on the
+ * charts, the light that comes back from the surfaces it lit: `B_c/π` of the
+ * patches, gathered at each texel along the display's own rays as ordinary bounced
+ * light is. A patch's own `(B_c − b_c)/π` is one number for half a metre of wall,
+ * with the noise of that patch's rays in it. Everything is evaluated from the
  * retained D1 display rays and the resident caustic generation; no solve, no
  * new V1 rays and no world sampling run here.
  */
 import type { Vec3 } from '../atmosphere/types';
 import { directionSet } from '../diffuse/directions';
 import { displayPointKey, type DisplayLevel, type DisplayState } from '../diffuse/display';
-import { pageParents } from '../diffuse/display-pages';
+import type { PointRays } from '../diffuse/display-rays';
+import { pageCorners, pageParents } from '../diffuse/display-pages';
 import { packBank, packChartBank, type PackCheckpoint } from '../diffuse/display-pack';
 import type { PatchSet } from '../diffuse/exchange';
 import { fogDepth } from '../weather/bounds';
@@ -73,7 +76,7 @@ export type CausticNavigationStats = {
 /**
  * The two-channel navigation bank. `irradiance`/`surface` are the raw local
  * incident Q irradiance (shaded by the material's direct response once);
- * `returnSurface` is the already-reflected patch return radiance (charts only).
+ * `returnSurface` is the irradiance that comes back from lit surfaces (charts only).
  */
 export type CausticNavigationBank = {
 	readonly level: DisplayLevel;
@@ -373,7 +376,6 @@ export async function evaluateCausticNavigation(
 	const set = display!.set!;
 	const state = display!.state;
 	const patchKeys = readback.ordinary.patches.keys;
-	const patchReturn = readback.caustic.patches!.bounce;
 	const patchTotal = readback.caustic.patches!.total;
 	const patchIndexByKey = new Map<string, number>();
 	for (let i = 0; i < patchKeys.length; i++) {
@@ -399,16 +401,11 @@ export async function evaluateCausticNavigation(
 	let chartSamples = 0;
 	let mappedChartSamples = 0;
 
-	// The site lattice: integrate already-reflected patch return radiance into
-	// incident caustic irradiance (applied once by the material response).
-	for (let index = 0; index < request.sites.length; index++) {
-		const origin = request.sites[index];
-		if (!origin) {
-			siteValues.push(null);
-			continue;
-		}
-		const rays = state.points.get(displayPointKey(request.level, origin, null));
-		if (!rays) return withheld(epoch, 'stale-layout');
+	/** Irradiance at a display point, for each normal, from what the lit patches send on. */
+	const gather = async (
+		rays: PointRays,
+		normals: readonly Vec3[],
+	): Promise<Float64Array | CausticNavigationOutcome> => {
 		const count = rays.target.length;
 		siteRays += count;
 		const radiance = new Float64Array(3 * count);
@@ -431,17 +428,17 @@ export async function evaluateCausticNavigation(
 			const returned = spectralFirst ? projectNavigationTriple(patchTotal, pi * 3, true) : null;
 			if (spectralFirst && returned === null)
 				return withheld(epoch, 'invalid-caustic-navigation-total');
+			const sheet = rays.transmission.get(k);
 			for (let c = 0; c < 3; c++) {
 				const rawTotal = returned ? returned[c]! : patchTotal[pi * 3 + c]!;
-				const value = (rawTotal * beer) / PI;
-				radiance[k * 3 + c] = value;
+				radiance[k * 3 + c] = (rawTotal * beer * (sheet?.[c] ?? 1)) / PI;
 			}
 		}
-		const values = new Float64Array(3 * tileNormals.length);
-		for (let n = 0; n < tileNormals.length; n++) {
+		const values = new Float64Array(3 * normals.length);
+		for (let n = 0; n < normals.length; n++) {
 			const stop = await stopNow();
 			if (stop) return stop;
-			const normal = tileNormals[n]!;
+			const normal = normals[n]!;
 			for (let k = 0; k < count; k++) {
 				if ((k & 31) === 0) {
 					const innerStop = await stopNow();
@@ -454,15 +451,58 @@ export async function evaluateCausticNavigation(
 				for (let c = 0; c < 3; c++) values[n * 3 + c] += w * radiance[k * 3 + c]!;
 			}
 		}
-		for (let i = 0; i < values.length; i++) rawPeak = Math.max(rawPeak, values[i]!);
+		return values;
+	};
+
+	// The site lattice: what comes back and what arrives are one incident irradiance there.
+	for (const origin of request.sites) {
+		if (!origin) {
+			siteValues.push(null);
+			continue;
+		}
+		const rays = state.points.get(displayPointKey(request.level, origin, null));
+		if (!rays) return withheld(epoch, 'stale-layout');
+		const values = await gather(rays, tileNormals);
+		if ('status' in values) return values;
+		for (const value of values) rawPeak = Math.max(rawPeak, value);
 		siteValues.push(values);
 	}
 
-	// The surface charts: raw local incident irradiance at the texel and the
-	// patch-constant already-reflected return radiance.
+	// The surface charts: raw local incident irradiance at the texel, and what comes back to it.
 	if (request.charts) {
 		const layout = request.charts;
-		for (const chart of layout.charts) {
+		// A page reads its parent's texels, as its ordinary light does.
+		const parents = pageParents(layout);
+		const traced = new Map<number, Float64Array[]>();
+		for (const [index, chart] of layout.charts.entries()) {
+			if (chart.cuts === null || parents.has(index)) continue;
+			const own: Float64Array[] = [];
+			const normals = chartNormals(chart);
+			for (let y = 0; y < chart.height; y++)
+				for (let x = 0; x < chart.width; x++) {
+					const at = chartPosition(chart, x, y);
+					const rays = state.points.get(displayPointKey(request.level, at, chart.normal));
+					if (!rays) return withheld(epoch, 'stale-layout');
+					const values = await gather(rays, normals);
+					if ('status' in values) return values;
+					own.push(values);
+				}
+			traced.set(index, own);
+		}
+		const cameBack = (index: number, x: number, y: number): Float64Array => {
+			const parent = parents.get(index);
+			const chart = layout.charts[index]!;
+			if (parent === undefined) return traced.get(index)![y * chart.width + x]!;
+			const of = layout.charts[parent]!;
+			const values = new Float64Array(3 * SURFACE_NORMALS);
+			for (const [k, share] of pageCorners(of, chartPosition(chart, x, y))) {
+				const from = traced.get(parent)![k]!;
+				for (let i = 0; i < values.length; i++) values[i]! += share * from[i]!;
+			}
+			// The rim of a page lies outside its parent's outermost samples.
+			return values.map((value) => Math.max(0, value));
+		};
+		for (const [index, chart] of layout.charts.entries()) {
 			if (chart.cuts === null) continue;
 			const candidates = chartCandidates(chart, bindings);
 			const pointLookup = createCausticBindingPointLookup(candidates);
@@ -484,7 +524,7 @@ export async function evaluateCausticNavigation(
 						sampled[2] - offset[2],
 					];
 					const raw = [0, 0, 0];
-					const ret = [0, 0, 0];
+					let returnTiled = cameBack(index, x, y);
 					const match = candidates.length > 0 ? pointLookup.find(point) : null;
 					if (match) {
 						const patchIndex = patchIndexByKey.get(match.binding.patchKey);
@@ -508,32 +548,20 @@ export async function evaluateCausticNavigation(
 							const combinedDisplay = projectNavigationTriple(combined, 0, spectralFirst);
 							if (combinedDisplay === null)
 								return withheld(epoch, 'invalid-caustic-navigation-field');
-							const returnDisplay =
-								patchIndex === undefined || underGlass
-									? ([0, 0, 0] as const)
-									: projectNavigationTriple(patchReturn, patchIndex * 3, spectralFirst);
-							if (returnDisplay === null)
-								return withheld(epoch, 'invalid-caustic-navigation-bounce');
 							mappedChartSamples++;
 							raw[0] = combinedDisplay[0];
 							raw[1] = combinedDisplay[1];
 							raw[2] = combinedDisplay[2];
-							for (let c = 0; c < 3; c++) ret[c] = returnDisplay[c]! / PI;
-							for (let c = 0; c < 3; c++) {
-								rawPeak = Math.max(rawPeak, raw[c]!);
-								returnPeak = Math.max(returnPeak, ret[c]!);
-							}
+							for (const value of raw) rawPeak = Math.max(rawPeak, value);
 						}
+						if (underGlass) returnTiled = new Float64Array(3 * SURFACE_NORMALS);
 					}
 					const rawTiled = new Float64Array(3 * SURFACE_NORMALS);
-					const returnTiled = new Float64Array(3 * SURFACE_NORMALS);
+					for (const value of returnTiled) returnPeak = Math.max(returnPeak, value);
 					for (let i = 0; i < normals.length; i++) {
 						rawTiled[i * 3] = raw[0]!;
 						rawTiled[i * 3 + 1] = raw[1]!;
 						rawTiled[i * 3 + 2] = raw[2]!;
-						returnTiled[i * 3] = ret[0]!;
-						returnTiled[i * 3 + 1] = ret[1]!;
-						returnTiled[i * 3 + 2] = ret[2]!;
 					}
 					chartRaw.push(rawTiled);
 					chartReturn.push(returnTiled);
@@ -546,8 +574,7 @@ export async function evaluateCausticNavigation(
 	const prePackStop = await stopNow();
 	if (prePackStop) return prePackStop;
 
-	// Sites integrate `patchTotal/π` (already reflected); charts carry local raw
-	// `E_c⁺` plus already-reflected `patchReturn/π`.
+	// Sites and charts integrate `patchTotal/π`; charts carry local raw `E_c⁺` apart from it.
 	const rawExponent = radianceExponent(rawPeak);
 	let halted: CausticNavigationOutcome | null = null;
 	const packCheckpoint: PackCheckpoint = () => {
@@ -605,7 +632,7 @@ export async function evaluateCausticNavigation(
 		'caustic-navigation-raster',
 		'qualified',
 		'raw-local-irradiance',
-		'already-reflected-return',
+		'gathered-return',
 	]);
 	if (stats.unmappedChartSamples > 0) labels.add('navigation-partial-receiver-coverage');
 	if (zero) labels.add('navigation-zero');

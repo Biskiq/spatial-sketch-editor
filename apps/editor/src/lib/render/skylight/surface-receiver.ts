@@ -221,7 +221,7 @@ export function createSurfaceReceiver() {
 	// LF6 captures read only the direct-sky bank, so a bounce can never sample itself.
 	// The correction bank serves the direct-response channel alone; the two
 	// caustic banks are the WS2 navigation term (raw local irradiance and
-	// already-reflected return radiance).
+	// irradiance that comes back from the surfaces it lit).
 	const banks = {
 		direct: { row: uniform(0, 'int'), decode: uniform(1) },
 		display: { row: uniform(0, 'int'), decode: uniform(1) },
@@ -406,7 +406,7 @@ export function createSurfaceReceiver() {
 		/**
 		 * G4 Stage 6b WS2 · chart navigation banks. `raw` is local incident Q
 		 * irradiance (shaded once by the material's direct response); `ret` is the
-		 * already-reflected return radiance (added directly). `null` withdraws both
+		 * irradiance that comes back from lit surfaces. `null` withdraws both
 		 * without uploading texture bytes. Returns false when the bank is invalid
 		 * and leaves both channels unchanged for the owner to fail closed.
 		 */

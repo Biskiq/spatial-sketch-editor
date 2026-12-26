@@ -346,6 +346,23 @@ export function projectedPaneOverlap(
 	return convexOverlap(left, screen) && convexOverlap(right, screen) && convexOverlap(left, right);
 }
 
+/**
+ * The part of the screen a qualified pane covers, in clip coordinates and with `margin` on every
+ * side: `[left, bottom, right, top]` within ±1, or `null` when none of it is on the screen.
+ */
+export function projectedPaneBounds(
+	viewProjection: ArrayLike<number>,
+	{ footprint }: PaneQualified,
+	margin: readonly [number, number],
+): readonly [number, number, number, number] | null {
+	const points = clipToScreen(viewProjection, footprint.corners);
+	const along = (axis: 0 | 1) => points.map((point) => point[axis]);
+	const [left, right] = [Math.min(...along(0)) - margin[0], Math.max(...along(0)) + margin[0]];
+	const [bottom, top] = [Math.min(...along(1)) - margin[1], Math.max(...along(1)) + margin[1]];
+	if (!(left < 1 && right > -1 && bottom < 1 && top > -1)) return null;
+	return [Math.max(-1, left), Math.max(-1, bottom), Math.min(1, right), Math.min(1, top)];
+}
+
 type ScreenPoint = readonly [number, number];
 /** Clip in homogeneous space so a pane that crosses the camera plane is safe. */
 const NEAR_W = 1e-6;

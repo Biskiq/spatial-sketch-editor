@@ -534,7 +534,7 @@ function exhibitionSky(
 	return geographicSkyFrom({
 		site: { latitude: 43, longitude: -79, elevation: 70, northBearing: 0 },
 		instant: {
-			utcSeconds: Date.UTC(2025, 5, 21, 4) / 1000 + localHour * 3600,
+			utcSeconds: Math.round(Date.UTC(2025, 5, 21, 4) / 1000 + localHour * 3600),
 			offsetMinutes: -240,
 		},
 		...(options.clouds ? { clouds: options.clouds } : {}),
