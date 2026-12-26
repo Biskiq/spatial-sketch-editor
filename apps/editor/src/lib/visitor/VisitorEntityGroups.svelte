@@ -213,13 +213,15 @@
 		if (art.rebodied + art.moved + art.released + art.detached > 0) invalidate();
 		if (art.rebodied + art.moved + art.released + art.detached + art.sourced > 0)
 			reflections?.markWorldChanged('assets');
+		// So did a moved primitive or Form.
+		if (stats.moved > 0) invalidate();
 		const models = stats.models;
 		// Built, moved, replaced or released models changed the frame imperatively.
 		if (models.built + models.moved + models.replaced + models.refallbacked + models.released > 0) invalidate();
 		// Accepted Scene content is part of the capture source identity. Appearance
 		// arrivals mark themselves; a structural change marks here, once per update.
 		if (
-			stats.built + stats.released + models.built + models.moved + models.replaced +
+			stats.built + stats.moved + stats.released + models.built + models.moved + models.replaced +
 			models.refallbacked + models.released > 0
 		)
 			reflections?.markWorldChanged();

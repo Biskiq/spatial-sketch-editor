@@ -997,6 +997,7 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 				{
 					id: 'box-1',
 					key: 'box-1',
+					placementKey: 'here',
 					geometry: { kind: 'unit', shape: 'box' },
 					geometryScale: [1, 1, 1],
 					material: {

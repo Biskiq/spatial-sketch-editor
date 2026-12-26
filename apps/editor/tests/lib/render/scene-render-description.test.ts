@@ -188,13 +188,15 @@ describe('E7/R4 — resolved Scene description', () => {
 		});
 	});
 
-	it('keys changes only when the drawn result changes', () => {
+	it('tells another body from the same one elsewhere', () => {
 		const base = [primitive('box-a', 'box', [0, 0, 0], LOOK_SHARED), primitive('box-b', 'box', [1, 0, 0], LOOK_SHARED)];
 		const before = describeSceneRender(scene(base)).items;
 		const moved = describeSceneRender(
 			scene([{ ...base[0]!, position: [0.5, 0, 0] } as SceneEntity, base[1]!])
 		).items;
-		expect(moved[0]!.key).not.toBe(before[0]!.key);
+		expect(moved[0]!.key).toBe(before[0]!.key);
+		expect(moved[0]!.placementKey).not.toBe(before[0]!.placementKey);
+		expect(moved[1]!.placementKey).toBe(before[1]!.placementKey);
 		// The untouched entity's key is the same string: a representation keeps it.
 		expect(moved[1]!.key).toBe(before[1]!.key);
 

@@ -51,6 +51,7 @@ function item(id: string, overrides: Partial<SceneRenderItem> = {}): SceneRender
 	return {
 		id,
 		key: id,
+		placementKey: JSON.stringify(overrides.transform ?? 'here'),
 		geometry: { kind: 'unit', shape: 'box' },
 		geometryScale: [1, 1, 1],
 		material: SURFACE,
@@ -197,6 +198,24 @@ describe('E7/R4 — retained Scene entities', () => {
 		expect(b.emissive.r).toBeCloseTo(0.1, 12);
 		const before = store.stats();
 		expect(before.created).toBe(2);
+		representation.dispose();
+	});
+
+	it('moves what it has when only the place is another', () => {
+		const { store, representation } = setup();
+		representation.update(description(item('box-a'), item('box-b')));
+		const [root, body] = [representation.objectOf('box-a')!, bodyOf(representation, 'box-a')];
+		const { material } = body;
+		const there = { position: [2, 0.5, 0], rotation: [0, 1, 0], scale: [1, 2, 1] } as const;
+		const stats = representation.update(description(item('box-a', { transform: there }), item('box-b')));
+		expect(stats).toMatchObject({ built: 0, moved: 1, retained: 2, released: 0 });
+		expect(representation.objectOf('box-a')).toBe(root);
+		expect(bodyOf(representation, 'box-a')).toBe(body);
+		expect(body.material).toBe(material);
+		expect(root.position.toArray()).toEqual(there.position);
+		expect(root.rotation.toArray().slice(0, 3)).toEqual(there.rotation);
+		expect(root.scale.toArray()).toEqual(there.scale);
+		expect(store.stats()).toMatchObject({ created: 1 });
 		representation.dispose();
 	});
 
