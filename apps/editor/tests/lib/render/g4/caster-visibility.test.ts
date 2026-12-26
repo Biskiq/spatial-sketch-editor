@@ -3,8 +3,12 @@ import type { OpticalScene } from '$lib/render/optics/scene';
 import type { AdmittedForwardSource } from '$lib/render/g4/forward-source-admission';
 import {
 	buildOpaqueBlockerCache,
+	buildOpaqueBlockerCacheSteps,
+	certifiedDistantOcclusion,
+	certifiedDistantOcclusionSteps,
 	certifiedExcludedCastersForSource,
 } from '$lib/render/g4/caster-visibility';
+import type { SurfaceShading } from '$lib/render/optics/types';
 import { buildExhibitionFull } from './ws5-inventory/fixtures';
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] as const;
@@ -204,12 +208,12 @@ describe('certifiedExcludedCastersForSource', () => {
 		expect(excluded.has('caster')).toBe(false);
 	});
 
-	it('never merges nearly coplanar panels with a small depth offset into one plane', () => {
-		// Two panels offset by 5 mm in z (z=2.000 vs z=2.005) meeting at x=0: must not merge into one plane.
+	it('never merges nearly coplanar panels with a small depth offset (z=1.999996 vs z=2.000004)', () => {
+		// Reviewer witness: adjacent panels 8e-6 m apart in z must never merge into one plane.
 		const scene = {
 			occurrences: new Map<string, unknown>([
-				['left', makeQuadOcc(-5, 0, -5, 5, 2.0, 'opaque')],
-				['right', makeQuadOcc(0, 5, -5, 5, 2.005, 'opaque')],
+				['left', makeQuadOcc(-5, 0, -5, 5, 1.999996, 'opaque')],
+				['right', makeQuadOcc(0, 5, -5, 5, 2.000004, 'opaque')],
 				['caster', makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0])],
 			]),
 		} as unknown as OpticalScene;
@@ -221,12 +225,11 @@ describe('certifiedExcludedCastersForSource', () => {
 		expect(excluded.has('caster')).toBe(false);
 	});
 
-	it('never excludes a caster behind a coplanar wall with a tiny uncovered sliver', () => {
-		// Two coplanar panels at z=2 leaving a 0.1 mm sliver at x ∈ [0, 0.0001]
+	it('never discards a positive-area microscopic uncovered sliver (1e-8 m gap)', () => {
 		const scene = {
 			occurrences: new Map<string, unknown>([
 				['left', makeQuadOcc(-5, 0, -5, 5, 2, 'opaque')],
-				['right', makeQuadOcc(0.0001, 5, -5, 5, 2, 'opaque')],
+				['right', makeQuadOcc(1e-8, 5, -5, 5, 2, 'opaque')],
 				['caster', makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0])],
 			]),
 		} as unknown as OpticalScene;
@@ -236,6 +239,121 @@ describe('certifiedExcludedCastersForSource', () => {
 			['caster'],
 		);
 		expect(excluded.has('caster')).toBe(false);
+	});
+
+	it('preserves required screening when direct occlusion exists alongside an unoccluded reflective pane', () => {
+		// Reviewer P0 witness: diffuse blocker blocks direct sun to mirror, while smooth pane reflects sun onto it.
+		const pureDiffuse: SurfaceShading = {
+			albedo: [0.5, 0.5, 0.5],
+			f0: [0, 0, 0],
+			roughness: 1,
+			metalness: 0,
+			labels: [],
+		} as unknown as SurfaceShading;
+		const shading = new Map<string, SurfaceShading>([['diffuse-mat', pureDiffuse]]);
+		const blocker = {
+			...makeQuadOcc(-5, 5, -5, 5, 2, 'opaque'),
+			materials: [{ id: 'diffuse-mat', surface: { kind: 'opaque' }, coverage: null, side: 2 }],
+		};
+		const pane = makeQuadOcc(6, 8, -2, 2, 0, 'thin-sheet');
+		const mirror = makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0]);
+		const scene = {
+			occurrences: new Map<string, unknown>([
+				['blocker', blocker],
+				['pane', pane],
+				['mirror', mirror],
+			]),
+		} as unknown as OpticalScene;
+		const cert = certifiedDistantOcclusion(scene, sunSource([0, 0, 1], 0.00465047), ['mirror'], {
+			shading,
+		});
+		expect(cert.directOccluded.has('mirror')).toBe(true);
+		// Because `pane` is an unoccluded redirector, `mirror` MUST remain in required strata (`unreachable` is false)!
+		expect(cert.unreachable.has('mirror')).toBe(false);
+
+		// Without the unoccluded pane (only pure-diffuse blocker), `mirror` is provably totally unreachable.
+		const darkScene = {
+			occurrences: new Map<string, unknown>([
+				['blocker', blocker],
+				['mirror', mirror],
+			]),
+		} as unknown as OpticalScene;
+		const darkCert = certifiedDistantOcclusion(
+			darkScene,
+			sunSource([0, 0, 1], 0.00465047),
+			['mirror'],
+			{ shading },
+		);
+		expect(darkCert.unreachable.has('mirror')).toBe(true);
+	});
+
+	it('bounds per-step cooperative work on a 16,128-triangle curved sphere (no quadratic stall)', () => {
+		// Reviewer P2 witness: 16,128 triangles with distinct normals (64 lat x 126 lon * 2 tris).
+		const lat = 64;
+		const lon = 126;
+		const verts: number[] = [];
+		const idx: number[] = [];
+		for (let i = 0; i <= lat; i++) {
+			const phi = (i * Math.PI) / lat;
+			for (let j = 0; j <= lon; j++) {
+				const theta = (j * 2 * Math.PI) / lon;
+				verts.push(
+					Math.sin(phi) * Math.cos(theta) * 2,
+					Math.cos(phi) * 2,
+					Math.sin(phi) * Math.sin(theta) * 2 + 5,
+				);
+			}
+		}
+		for (let i = 0; i < lat; i++) {
+			for (let j = 0; j < lon; j++) {
+				const a = i * (lon + 1) + j;
+				const b = a + lon + 1;
+				idx.push(a, b, a + 1, b, b + 1, a + 1);
+			}
+		}
+		const sphere = {
+			bounds: { min: { x: -2, y: -2, z: 3 }, max: { x: 2, y: 2, z: 7 } },
+			mesh: { data: { position: new Float32Array(verts), index: new Uint32Array(idx) } },
+			record: { world: IDENTITY },
+			materials: [{ surface: { kind: 'opaque' }, coverage: null, side: 2 }],
+		};
+		const scene = {
+			occurrences: new Map<string, unknown>([
+				['sphere', sphere],
+				['caster', makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0])],
+			]),
+		} as unknown as OpticalScene;
+
+		let maxStepMs = 0;
+		let steps = 0;
+		const cacheGen = buildOpaqueBlockerCacheSteps(scene);
+		let cacheRes: readonly import('$lib/render/g4/caster-visibility').OpaqueBlockerTri[] = [];
+		for (;;) {
+			const t0 = performance.now();
+			const n = cacheGen.next();
+			const dt = performance.now() - t0;
+			if (dt > maxStepMs) maxStepMs = dt;
+			steps++;
+			if (n.done) {
+				cacheRes = n.value;
+				break;
+			}
+		}
+		expect(cacheRes.length).toBeGreaterThan(15_000);
+
+		const certGen = certifiedDistantOcclusionSteps(scene, sunSource([0, 0, 1], 0.00465047), ['caster'], {
+			cachedOpaqueTris: cacheRes,
+		});
+		for (;;) {
+			const t0 = performance.now();
+			const n = certGen.next();
+			const dt = performance.now() - t0;
+			if (dt > maxStepMs) maxStepMs = dt;
+			steps++;
+			if (n.done) break;
+		}
+		expect(steps).toBeGreaterThan(20);
+		expect(maxStepMs).toBeLessThan(20);
 	});
 
 	it('excludes a caster beneath a one-sided opaque ceiling lid (matches forward-transport blockBackfaces: true)', () => {

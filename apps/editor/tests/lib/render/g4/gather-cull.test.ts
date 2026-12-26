@@ -138,4 +138,23 @@ describe('Ws6CasterScreenTally physical attribution (no byAim evidence manufactu
 		expect(screened[1]!.sparse).toBe(true);
 		expect(screened[1]!.reasons).toContain('unobserved-caster');
 	});
+
+	it('preserves mandatory tail treatment on stochastic residuals when conditional integration is sampled (exact !== true)', () => {
+		// Reviewer P1 witness: 1 positive residual root per replicate + dominant sampled planar integrated credit.
+		const tally = new Ws6CasterScreenTally(8);
+		for (let r = 0; r < 8; r++) {
+			tally.add('glass-block', r, 1.0);
+		}
+		const sampledIntegrated = {
+			met: new Map([['glass-block', Array(8).fill(1000)]]),
+			aimed: new Map(),
+			exact: false,
+		};
+		const [screened] = tally.screen('sun', ['glass-block'], sampledIntegrated, Array(8).fill(4096));
+		expect(screened!.sparse).toBe(true);
+		for (let r = 0; r < 8; r++) {
+			expect(screened!.reasons).toContain(`replicate-${r}:fewer-than-32-positive-roots`);
+			expect(screened!.reasons).toContain(`replicate-${r}:root-exceeds-1-percent`);
+		}
+	});
 });

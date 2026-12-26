@@ -246,8 +246,8 @@ import type { PathRecorder, ResidentPhotonSession, SolveHelp } from './solve-hel
 import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
 import { reflectedSourcesOf } from './reflected-gather';
 import {
-	buildOpaqueBlockerCache,
-	certifiedExcludedCastersForSourceSteps,
+	buildOpaqueBlockerCacheSteps,
+	certifiedDistantOcclusionSteps,
 } from './caster-visibility';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
 import { buildResidentPageDirectory, type ResidentPageDirectory } from './resident-pages';
@@ -2476,26 +2476,34 @@ async function runProductionSession(
 				const allocationSources: Ws6ValidationAllocationSource[] = [];
 				let pilotPerReplicate = 0;
 				const previousAims = observers.aims ?? designs?.aims();
-				const opaqueBlockerCache = admitted.some((s) => s.kind === 'distant')
-					? buildOpaqueBlockerCache(scene)
-					: undefined;
-				for (const source of admitted) {
-					const ungatheredCasters = trackedCastersOf(source);
-					const excludedStep = await runCooperativeSteps(
-						certifiedExcludedCastersForSourceSteps(
-							scene,
-							source,
-							ungatheredCasters,
-							opaqueBlockerCache,
-						),
+				let opaqueBlockerCache: readonly import('./caster-visibility').OpaqueBlockerTri[] | undefined;
+				if (admitted.some((s) => s.kind === 'distant')) {
+					const builtCache = await runCooperativeSteps(
+						buildOpaqueBlockerCacheSteps(scene),
 						sliceClock,
 						designStopped,
 					);
-					if (!excludedStep) return failOpen(stoppedOutcome());
-					const excludedCasters = excludedStep.value;
+					if (!builtCache) return failOpen(stoppedOutcome());
+					opaqueBlockerCache = builtCache.value;
+				}
+				for (const source of admitted) {
+					const ungatheredCasters = trackedCastersOf(source);
+					const occlusionStep = await runCooperativeSteps(
+						certifiedDistantOcclusionSteps(scene, source, ungatheredCasters, {
+							...(opaqueBlockerCache ? { cachedOpaqueTris: opaqueBlockerCache } : {}),
+							shading,
+						}),
+						sliceClock,
+						designStopped,
+					);
+					if (!occlusionStep) return failOpen(stoppedOutcome());
+					const { directOccluded, unreachable } = occlusionStep.value;
+					// Only exclude casters proven unreachable across ALL transport histories (no lit
+					// reflective/transmissive/specular redirectors); direct occlusion alone only
+					// deprioritizes direct-aimed proposals while preserving >0 MIS and full screening.
 					const sourceRequiredCasters =
-						excludedCasters.size > 0
-							? ungatheredCasters.filter((path) => !excludedCasters.has(path))
+						unreachable.size > 0
+							? ungatheredCasters.filter((path) => !unreachable.has(path))
 							: ungatheredCasters;
 					const pilot = await runWs6DesignPilot({
 						sourceId: source.sourceId,
@@ -2548,8 +2556,8 @@ async function runProductionSession(
 						choosePathBudget({
 							stream: pathStream('production'),
 							...pilot.aims,
-							...(excludedCasters.size > 0
-								? { deprioritized: guidePaths.map((path) => excludedCasters.has(path)) }
+							...(directOccluded.size > 0
+								? { deprioritized: guidePaths.map((path) => directOccluded.has(path)) }
 								: {}),
 							...(sparseSet.size > 0
 								? { sparse: guidePaths.map((path) => sparseSet.has(path)) }

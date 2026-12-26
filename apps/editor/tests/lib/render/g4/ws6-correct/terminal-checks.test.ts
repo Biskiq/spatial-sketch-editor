@@ -136,20 +136,28 @@ describe('WS6 terminal checks', () => {
 		expect(tally.screen('a', ['lens'])[0]!.reasons).toEqual(['replicate-0:root-exceeds-1-percent']);
 	});
 
-	it('leaves a caster without evidence unresolved, however many paths aimed at it', () => {
+	it('leaves a caster without physical evidence unresolved, however many paths aimed at it', () => {
 		const tally = new Ws6CasterScreenTally(1);
 		tally.add('seen', 0, 1);
 		for (const { sparse } of tally.screen('a', ['hidden', 'seen'])) expect(sparse).toBe(true);
-		// Daylight reaches a glass only through a pane, which then comes first.
+		// Proposals aimed at `hidden` that only physically hit `pane` never manufacture evidence for `hidden`.
 		for (let i = 0; i < 200; i++) tally.add('pane', 0, 1, 'hidden');
-		expect(tally.screen('a', ['hidden'])[0]).toMatchObject({ sparse: false });
+		expect(tally.screen('a', ['hidden'])[0]).toMatchObject({
+			sparse: true,
+			reasons: ['unobserved-caster'],
+		});
 	});
 
-	it('measures photons against all light of a caster, and never counts integrated light as photons', () => {
-		const screenOf = (photons: number[], flux: number, roots = 1000) => {
+	it('measures photons against exact deterministic integrals, and never lets sampled integration suppress tail checks', () => {
+		const screenOf = (photons: number[], flux: number, roots = 1000, exact = true) => {
 			const tally = new Ws6CasterScreenTally(1);
 			for (const light of photons) tally.add('lens', 0, light);
-			return tally.screen('a', ['lens'], { met: new Map([['lens', [flux]]]), aimed: new Map() }, [roots])[0]!;
+			return tally.screen(
+				'a',
+				['lens'],
+				{ met: new Map([['lens', [flux]]]), aimed: new Map(), exact },
+				[roots],
+			)[0]!;
 		};
 		// Few paths, and a tenth of its light is theirs: more of it may be missing.
 		expect(screenOf([5, 5], 0.09).reasons).toEqual([
@@ -159,20 +167,33 @@ describe('WS6 terminal checks', () => {
 		// Many small ones and one that is large, which a second unit would hide.
 		expect(screenOf([...Array(200).fill(1), 50], 1).reasons).toEqual(['replicate-0:root-exceeds-1-percent']);
 		expect(screenOf([...Array(200).fill(1), 50], 1, 1).sparse).toBe(true);
-		// All that they carry is less than one of them may.
-		expect(screenOf([1, 1], 1)).toMatchObject({ sparse: false, reasons: [] });
-		expect(screenOf([], 1).sparse).toBe(false);
-		expect(screenOf([], 0).sparse).toBe(true);
+		// Exact deterministic integral settles <= 1% complement; sampled conditional integral does NOT.
+		expect(screenOf([1, 1], 1, 1000, true)).toMatchObject({ sparse: false, reasons: [] });
+		expect(screenOf([1, 1], 1, 1000, false).reasons).toEqual([
+			'replicate-0:fewer-than-32-positive-roots',
+			'replicate-0:root-exceeds-1-percent',
+		]);
+		expect(screenOf([], 1, 1000, true).sparse).toBe(false);
+		expect(screenOf([], 1, 1000, false).sparse).toBe(true);
+		expect(screenOf([], 0, 1000, true).sparse).toBe(true);
 	});
 
-	it('credits integrated light to the pane in front, and to the solid only as what it aimed at', () => {
+	it('credits exact deterministic integrated light to met and aimed casters, while screening stochastic residuals', () => {
 		const tally = new Ws6CasterScreenTally(1);
-		const integrated = { met: new Map([['pane', [1]]]), aimed: new Map([['solid', [1]]]) };
+		const integrated = {
+			met: new Map([['pane', [1]]]),
+			aimed: new Map([['solid', [1]]]),
+			exact: true,
+		};
 		const screens = () => tally.screen('a', ['pane', 'solid'], integrated, [1000]).map(({ sparse }) => sparse);
 		expect(screens()).toEqual([false, false]);
-		// What reaches the solid past the pane is judged for itself, as photons are.
+		// Sampled (non-exact) conditional integration does not settle stochastic residuals.
 		tally.add('solid', 0, 1);
-		expect(screens()).toEqual([false, true]);
+		expect(
+			tally
+				.screen('a', ['pane', 'solid'], { ...integrated, exact: false }, [1000])
+				.map(({ sparse }) => sparse),
+		).toEqual([true, true]);
 	});
 
 	it('judges gathered sheets by their samples, and says when these found too little', () => {

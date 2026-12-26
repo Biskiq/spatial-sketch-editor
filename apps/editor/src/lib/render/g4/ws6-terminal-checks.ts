@@ -26,12 +26,21 @@ export function ws6SparseReplicateVerdict(
 	replicate: number,
 	/** Light of the same caster that was integrated, not traced, in the units of `absoluteTotal`. */
 	integrated = 0,
+	/**
+	 * True ONLY when `integrated` is an exact deterministic integral with an independently bounded
+	 * stochastic complement. Conditional integration with sampled variables (e.g. planar direction /
+	 * wavelength draws) MUST leave this `false` so sparse residual transport retains tail treatment.
+	 */
+	exactDeterministic = false,
 ): { readonly maxFraction: number; readonly reasons: readonly string[] } {
 	const { positiveRoots, maxAbsolute } = sums;
-	const absoluteTotal = sums.absoluteTotal + integrated;
-	// Too few paths leave nothing open once all that they carry is less than one path may.
+	const credit = exactDeterministic ? integrated : 0;
+	const absoluteTotal = sums.absoluteTotal + credit;
+	// Only an exact deterministic integral with <= 1% stochastic complement may settle sparse residuals.
 	const settled =
-		integrated > 0 && sums.absoluteTotal <= WS6_SPARSE_MAX_ROOT_FRACTION * absoluteTotal;
+		exactDeterministic &&
+		credit > 0 &&
+		sums.absoluteTotal <= WS6_SPARSE_MAX_ROOT_FRACTION * absoluteTotal;
 	const maxFraction = absoluteTotal > 0 ? maxAbsolute / absoluteTotal : 1;
 	const reasons: string[] = [];
 	if (absoluteTotal === 0) reasons.push(`replicate-${replicate}:zero-absolute-total`);
@@ -505,16 +514,20 @@ export class Ws6CasterScreenTally {
 		roots: readonly number[] = [],
 	): Ws6CasterScreen[] {
 		return requiredCasters.map((casterId) => {
-			// Require actual physical caster attribution (`byCaster`) or proven analytic
-			// integration (`integrated`); proposal aims (`byAim`) are diagnostic only and
-			// never clear a required stratum without demonstrated physical interaction.
+			// Require actual physical caster attribution (`byCaster`) or exact deterministic
+			// integration (`integrated.exact === true`); proposal aims (`byAim`) and sampled
+			// conditional integration never suppress sparse tail treatment on stochastic residuals.
 			const met = this.byCaster.get(casterId);
-			const exact = integrated?.met.get(casterId) ?? integrated?.aimed.get(casterId);
+			const exact = integrated?.exact === true;
+			const exactFlux = exact
+				? (integrated.met.get(casterId) ?? integrated.aimed.get(casterId))
+				: undefined;
 			return screenOf(
 				sourceId,
 				casterId,
 				met,
-				exact?.map((flux, r) => flux * (roots[r] ?? 0)),
+				exactFlux?.map((flux, r) => flux * (roots[r] ?? 0)),
+				exact,
 			);
 		});
 	}
@@ -524,6 +537,8 @@ export class Ws6CasterScreenTally {
 export type Ws6IntegratedCasters = {
 	readonly met: ReadonlyMap<string, readonly number[]>;
 	readonly aimed: ReadonlyMap<string, readonly number[]>;
+	/** True only for exact deterministic integrals with an independently bounded complement. */
+	readonly exact?: boolean;
 };
 
 const NO_ROOTS: Ws6SparseReplicateSums = { positiveRoots: 0, absoluteTotal: 0, maxAbsolute: 0 };
@@ -533,10 +548,14 @@ function screenOf(
 	casterId: string,
 	entries: readonly Ws6SparseReplicateSums[] | undefined,
 	integrated?: readonly number[],
+	exactDeterministic = false,
 ): Ws6CasterScreen {
-	const judged = entries ?? integrated?.map(() => NO_ROOTS);
+	const judged = entries ?? (exactDeterministic ? integrated?.map(() => NO_ROOTS) : undefined);
 	const reasons = judged
-		? judged.flatMap((entry, r) => ws6SparseReplicateVerdict(entry, r, integrated?.[r]).reasons)
+		? judged.flatMap(
+				(entry, r) =>
+					ws6SparseReplicateVerdict(entry, r, integrated?.[r], exactDeterministic).reasons,
+			)
 		: ['unobserved-caster'];
 	return { sourceId, casterId, sparse: reasons.length > 0, reasons };
 }

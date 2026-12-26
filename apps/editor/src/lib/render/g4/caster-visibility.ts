@@ -1,44 +1,47 @@
 /**
  * G4 · certified geometric opaque-occluder exclusion for distant sources.
  *
- * Proves conservatively (zero false exclusions) when every ray from a distant
- * source cone `(towards, angularRadius)` to a caster's world AABB `B_C` must
- * first intersect strictly-in-front solid opaque triangles (excluding `C`
- * itself, all transmissive `thin-sheet` / `dielectric` occurrences, and all
- * alpha-tested / coverage-masked opaque materials).
+ * Distinguishes two strictly different proofs:
+ * 1. `directOccluded`: proves conservatively that every straight ray in the
+ *    distant source cone `(towards, angularRadius)` to a caster's world AABB
+ *    `B_C` intersects strictly-in-front solid opaque triangles (excluding `C`
+ *    itself, all `thin-sheet`/`dielectric` occurrences, and all alpha-tested
+ *    `coverage !== null` materials). Safe ONLY for deprioritizing direct-aimed
+ *    proposals (while keeping a positive full-support MIS floor).
+ * 2. `unreachable`: proves that `C` is BOTH `directOccluded` AND no unoccluded
+ *    reflective/transmissive/specular redirector (`thin-sheet`, `dielectric`,
+ *    or opaque `hasSpecularLobe(shading)`) exists in the scene that can bounce
+ *    light from `source` to `C`. Only `unreachable` casters may be excluded
+ *    from required terminal strata; reachable reflected histories stay screened.
  *
- * Proof:
- * 1. Only triangles whose material is strictly `surface.kind === 'opaque'`,
- *    has `coverage === null` (zero alpha cutout), and blocks rays traveling in
- *    `-towards` (respecting `side` and `blockBothSides`) are admitted as
- *    blockers.
- * 2. Project the 8 corners of `B_C` orthogonally onto the plane perpendicular
- *    to `towards`, take their 2D convex hull, and expand every edge outward by
- *    `maxPlaneDist * tan(alpha) + EPS`.
- * 3. For finite cones (`alpha > 0`), ONLY exact single-plane coverage is
- *    certified (zero parallax jump!). Triangles are grouped only when their
- *    normals are parallel within `1e-10` and every vertex lies within `1e-5 m`
- *    of the exact group plane; multi-plane staggered occlusion is NEVER
- *    certified for finite cones. For zero-radius delta sources (`alpha === 0`),
- *    orthographic multi-plane union has zero parallax and is also exact.
- * 4. Subtract each projected blocker triangle from the remaining uncovered 2D
- *    convex polygon set using exact Sutherland-Hodgman half-plane splitting.
- *    Nonzero uncovered slivers are never discarded. Exclude `C` if and only if
- *    the uncovered polygon set becomes completely empty.
+ * Coverage & scheduling guarantees:
+ * - For finite cones (`alpha > 0`), ONLY exact single-plane coverage is
+ *   certified (zero parallax jump). Coplanarity requires `|dot(n, n0)| >= 1 - 1e-14`
+ *   and every vertex within `1e-12 m` of the exact plane (never merging
+ *   nearly-coplanar offset panels such as `z=1.999996` vs `z=2.000004`).
+ * - Exact Sutherland-Hodgman subtraction uses `eps = 0` for `outPiece` and
+ *   NEVER discards any positive-area uncovered polygon (`area > 0`).
+ * - Hash-bucketed O(N) coplanar grouping + cooperative yielding across cache
+ *   build, grouping, and polygon subtraction guarantees bounded per-step work
+ *   even on high-triangle curved meshes (e.g. 16,128-triangle spheres).
  */
 import type { Vec3 } from '../atmosphere/types';
 import type { OpticalScene } from '../optics/scene';
+import type { SurfaceShading } from '../optics/types';
+import { hasSpecularLobe } from '../transport/surface';
 import type { AdmittedForwardSource } from './forward-source-admission';
 import { clipPolyHalfPlane, ensureCcw, poly2SignedArea } from './planar-words';
 
 type Point2 = readonly [number, number];
 
-const EPS_DUST_AREA = 1e-15;
 const EPS_MARGIN_M = 1e-3;
-const EXACT_PLANE_NORMAL_DOT = 1 - 1e-10;
-const EXACT_PLANE_VERTEX_TOL_M = 1e-5;
-const MAX_UNCOVERED_POLYS = 512;
-const YIELD_TRIANGLES = 512;
+const EXACT_PLANE_NORMAL_DOT = 1 - 1e-14;
+const EXACT_PLANE_VERTEX_TOL_M = 1e-12;
+const MAX_UNCOVERED_POLYS = 256;
+const MAX_SUBTRACT_OPS = 4096;
+const MAX_BUCKET_GROUPS = 8;
+const YIELD_TRIANGLES = 256;
+const YIELD_SUBTRACT_OPS = 32;
 
 function dot3(a: Vec3, b: Vec3): number {
 	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -121,7 +124,7 @@ function expandConvexPoly(poly: readonly Point2[], margin: number): Point2[] {
 
 /**
  * Exact subtraction of a CCW convex triangle `tri` from a CCW convex polygon `poly`.
- * Never discards nonzero uncovered slivers (only IEEE-754 zero-area dust <= 1e-15).
+ * Uses `eps = 0` for `outPiece` and keeps EVERY positive-area uncovered polygon (`area > 0`).
  */
 function subtractTriangleFromConvex(
 	poly: readonly Point2[],
@@ -135,12 +138,13 @@ function subtractTriangleFromConvex(
 		const dx = b[0] - a[0];
 		const dy = b[1] - a[1];
 		const cOut = -(dy * a[0] - dx * a[1]);
-		const outPiece = clipPolyHalfPlane(inside, dy, -dx, cOut);
-		if (outPiece.length >= 3 && Math.abs(poly2SignedArea(outPiece)) > EPS_DUST_AREA) {
+		// Keep `outPiece` conservatively (`eps = 0`): never shrink away a real uncovered sliver.
+		const outPiece = clipPolyHalfPlane(inside, dy, -dx, cOut, 0);
+		if (outPiece.length >= 3 && Math.abs(poly2SignedArea(outPiece)) > 0) {
 			outside.push(ensureCcw(outPiece));
 		}
-		const inPiece = clipPolyHalfPlane(inside, -dy, dx, -cOut);
-		if (inPiece.length < 3 || Math.abs(poly2SignedArea(inPiece)) <= EPS_DUST_AREA) {
+		const inPiece = clipPolyHalfPlane(inside, -dy, dx, -cOut, 0);
+		if (inPiece.length < 3 || Math.abs(poly2SignedArea(inPiece)) <= 0) {
 			return [[...poly]];
 		}
 		inside = inPiece;
@@ -181,10 +185,14 @@ function polyBounds(poly: readonly Point2[]): {
 	return { minU, maxU, minV, maxV };
 }
 
-/** Whether the union of projected triangles completely covers `subject` (zero uncovered area). */
-function coveredByTriangles(subject: readonly Point2[], tris: readonly ProjectedTri[]): boolean {
+/** Cooperative, work-bounded coverage check. Conservatively returns `false` if work cap is reached. */
+function* coveredByTrianglesSteps(
+	subject: readonly Point2[],
+	tris: readonly ProjectedTri[],
+): Generator<void, boolean, void> {
 	if (tris.length === 0) return false;
 	let uncovered: Point2[][] = [ensureCcw(subject)];
+	let ops = 0;
 	for (const t of tris) {
 		const next: Point2[][] = [];
 		for (const poly of uncovered) {
@@ -193,6 +201,9 @@ function coveredByTriangles(subject: readonly Point2[], tris: readonly Projected
 				next.push(poly);
 				continue;
 			}
+			ops += 1;
+			if (ops > MAX_SUBTRACT_OPS) return false;
+			if ((ops & (YIELD_SUBTRACT_OPS - 1)) === 0) yield;
 			const rem = subtractTriangleFromConvex(poly, t.tri);
 			for (const piece of rem) {
 				next.push(piece);
@@ -212,9 +223,6 @@ export type OpaqueBlockerTri = {
 	readonly p2: Vec3;
 	readonly normal: Vec3;
 	readonly planeOffset: number;
-	/** Three's FrontSide (0), BackSide (1), DoubleSide (2). */
-	readonly side: number;
-	readonly blockBothSides: boolean;
 };
 
 type ExactPlaneGroup = {
@@ -235,8 +243,12 @@ function blocksRayFrom(tri: OpaqueBlockerTri, towards: Vec3): boolean {
 	return Math.abs(dot3(towards, tri.normal)) > 1e-6;
 }
 
-function collectOpaqueTriangles(scene: OpticalScene): OpaqueBlockerTri[] {
+/** Cooperative opaque blocker cache extraction (yields every `YIELD_TRIANGLES` triangles). */
+export function* buildOpaqueBlockerCacheSteps(
+	scene: OpticalScene,
+): Generator<void, readonly OpaqueBlockerTri[], void> {
 	const out: OpaqueBlockerTri[] = [];
+	let processed = 0;
 	for (const [occPath, occ] of scene.occurrences) {
 		const positions = occ.mesh.data.position;
 		const indices = occ.mesh.data.index;
@@ -246,9 +258,7 @@ function collectOpaqueTriangles(scene: OpticalScene): OpaqueBlockerTri[] {
 		const m8 = m[8]!, m9 = m[9]!, m10 = m[10]!;
 		const m12 = m[12]!, m13 = m[13]!, m14 = m[14]!;
 
-		// Respect per-range materials when present; fall back to occurrence-wide check on minimal fixtures.
-		const ranges = occ.mesh.ranges;
-		const emitTri = (i0: number, i1: number, i2: number, side: number, blockBothSides: boolean) => {
+		const emitTri = (i0: number, i1: number, i2: number) => {
 			const x0 = positions[i0]!, y0 = positions[i0 + 1]!, z0 = positions[i0 + 2]!;
 			const x1 = positions[i1]!, y1 = positions[i1 + 1]!, z1 = positions[i1 + 2]!;
 			const x2 = positions[i2]!, y2 = positions[i2 + 1]!, z2 = positions[i2 + 2]!;
@@ -280,54 +290,76 @@ function collectOpaqueTriangles(scene: OpticalScene): OpaqueBlockerTri[] {
 				p2,
 				normal,
 				planeOffset: dot3(normal, p0),
-				side,
-				blockBothSides,
 			});
 		};
 
+		const ranges = occ.mesh.ranges;
 		if (ranges && ranges.length > 0) {
 			for (const entry of ranges) {
 				const mat = occ.materials[entry.range.materialIndex];
 				if (!isCertifiedOpaqueMaterial(mat)) continue;
-				const side = mat!.side ?? 2;
-				const blockBothSides = mat!.blockBothSides === true;
 				const primIndices = entry.primitive.indices;
 				const triCount = primIndices.length / 3;
 				for (let t = 0; t < triCount; t++) {
+					if ((++processed & (YIELD_TRIANGLES - 1)) === 0) yield;
 					emitTri(
 						primIndices[3 * t]! * 3,
 						primIndices[3 * t + 1]! * 3,
 						primIndices[3 * t + 2]! * 3,
-						side,
-						blockBothSides,
 					);
 				}
 			}
 		} else {
 			const present = occ.materials.filter((mat) => mat !== null && mat !== undefined);
 			if (present.length === 0 || !present.every((mat) => isCertifiedOpaqueMaterial(mat))) continue;
-			const side = present.every((mat) => (mat!.side ?? 2) === present[0]!.side)
-				? (present[0]!.side ?? 2)
-				: 0;
-			const blockBothSides = present.every((mat) => mat!.blockBothSides === true);
 			const triCount = indices ? indices.length / 3 : positions.length / 9;
 			for (let t = 0; t < triCount; t++) {
+				if ((++processed & (YIELD_TRIANGLES - 1)) === 0) yield;
 				const i0 = (indices ? indices[3 * t]! : 3 * t) * 3;
 				const i1 = (indices ? indices[3 * t + 1]! : 3 * t + 1) * 3;
 				const i2 = (indices ? indices[3 * t + 2]! : 3 * t + 2) * 3;
-				emitTri(i0, i1, i2, side, blockBothSides);
+				emitTri(i0, i1, i2);
 			}
 		}
 	}
 	return out;
 }
 
-/** Group projected triangles strictly by verified exact coplanarity (never merging tilted/offset planes). */
-function groupExactCoplanar(tris: readonly ProjectedTri[]): ExactPlaneGroup[] {
-	const groups: ExactPlaneGroup[] = [];
-	for (const t of tris) {
+/** Coarse hash bucket ONLY for O(1) lookup (never used for coplanarity acceptance!). */
+function planeBucketKey(normal: Vec3, planeOffset: number): string {
+	let nx = normal[0], ny = normal[1], nz = normal[2], po = planeOffset;
+	if (
+		nx < -1e-6 ||
+		(Math.abs(nx) <= 1e-6 && (ny < -1e-6 || (Math.abs(ny) <= 1e-6 && nz < 0)))
+	) {
+		nx = -nx;
+		ny = -ny;
+		nz = -nz;
+		po = -po;
+	}
+	return `${Math.round(nx * 1e3)},${Math.round(ny * 1e3)},${Math.round(nz * 1e3)},${Math.round(po * 1e2)}`;
+}
+
+/**
+ * O(N) hash-bucketed, cooperative exact-coplanar grouping.
+ * Only merges triangles satisfying `|dot(n, n0)| >= 1 - 1e-14` and vertex deviation `<= 1e-12 m`.
+ */
+function* groupExactCoplanarSteps(
+	tris: readonly ProjectedTri[],
+): Generator<void, ExactPlaneGroup[], void> {
+	const buckets = new Map<string, ExactPlaneGroup[]>();
+	const allGroups: ExactPlaneGroup[] = [];
+	for (let i = 0; i < tris.length; i++) {
+		if ((i & (YIELD_TRIANGLES - 1)) === 0 && i > 0) yield;
+		const t = tris[i]!;
+		const key = planeBucketKey(t.normal, t.planeOffset);
+		let bucket = buckets.get(key);
+		if (!bucket) {
+			bucket = [];
+			buckets.set(key, bucket);
+		}
 		let placed = false;
-		for (const g of groups) {
+		for (const g of bucket) {
 			if (Math.abs(dot3(t.normal, g.normal)) < EXACT_PLANE_NORMAL_DOT) continue;
 			if (
 				Math.abs(dot3(t.p0, g.normal) - g.planeOffset) <= EXACT_PLANE_VERTEX_TOL_M &&
@@ -340,43 +372,83 @@ function groupExactCoplanar(tris: readonly ProjectedTri[]): ExactPlaneGroup[] {
 				break;
 			}
 		}
-		if (!placed) {
-			groups.push({
+		if (!placed && bucket.length < MAX_BUCKET_GROUPS) {
+			const group: ExactPlaneGroup = {
 				normal: t.normal,
 				planeOffset: t.planeOffset,
 				tris: [t],
 				maxDepth: t.maxDepth,
-			});
+			};
+			bucket.push(group);
+			allGroups.push(group);
 		}
 	}
-	return groups;
+	return allGroups;
 }
 
+/** Whether an occurrence can redirect light via reflection, refraction, or glossy specular bounce. */
+function occurrenceCanRedirectLight(
+	occ: { readonly materials: readonly ({ readonly id?: string; readonly surface: { readonly kind: string } } | null)[] },
+	shading?: ReadonlyMap<string, SurfaceShading> | null,
+): boolean {
+	for (const mat of occ.materials) {
+		if (!mat) continue;
+		if (mat.surface.kind === 'thin-sheet' || mat.surface.kind === 'dielectric') return true;
+		if (mat.surface.kind === 'opaque') {
+			// If shading is absent or has any specular/clearcoat/sheen lobe, conservatively assume it can redirect.
+			if (!shading || !mat.id) return true;
+			const s = shading.get(mat.id);
+			if (!s || hasSpecularLobe(s)) return true;
+		}
+	}
+	return false;
+}
+
+export type DistantOcclusionCertificate = {
+	/** Casters whose straight-line / straight-pane direct path from `source` is proven blocked. */
+	readonly directOccluded: ReadonlySet<string>;
+	/**
+	 * Casters proven unreachable across ALL transport histories (both direct-occluded AND no
+	 * unoccluded reflective/transmissive/specular redirector exists in the scene). Safe to omit
+	 * from required terminal strata.
+	 */
+	readonly unreachable: ReadonlySet<string>;
+};
+
 /**
- * Cooperative generator for certified opaque-occluder exclusion of one distant source.
- * Yields periodically so large scenes never block a worker slice.
+ * Cooperative generator for certified distant-source occlusion.
+ * Separates `directOccluded` (safe for proposal deprioritization with >0 MIS floor) from
+ * `unreachable` (safe for excluding from required terminal strata only when no lit redirector exists).
  */
-export function* certifiedExcludedCastersForSourceSteps(
+export function* certifiedDistantOcclusionSteps(
 	scene: OpticalScene,
 	source: AdmittedForwardSource,
 	candidateCasters: readonly string[],
-	cachedOpaqueTris?: readonly OpaqueBlockerTri[],
-): Generator<void, ReadonlySet<string>, void> {
-	const excluded = new Set<string>();
-	if (source.kind !== 'distant' || candidateCasters.length === 0) return excluded;
+	options?: {
+		readonly cachedOpaqueTris?: readonly OpaqueBlockerTri[];
+		readonly shading?: ReadonlyMap<string, SurfaceShading> | null;
+	},
+): Generator<void, DistantOcclusionCertificate, void> {
+	const directOccluded = new Set<string>();
+	const unreachable = new Set<string>();
+	if (source.kind !== 'distant' || candidateCasters.length === 0) {
+		return { directOccluded, unreachable };
+	}
 	const towards = normalize3(source.cone.direction);
 	const [uAxis, vAxis] = basisOf(towards);
 	const alpha = Math.max(0, source.cone.angularRadius);
 	const tanAlpha = alpha < Math.PI / 2 - 1e-4 ? Math.tan(alpha) : Infinity;
-	if (!Number.isFinite(tanAlpha) || tanAlpha > 0.25) return excluded;
+	if (!Number.isFinite(tanAlpha) || tanAlpha > 0.25) {
+		return { directOccluded, unreachable };
+	}
 
-	const opaqueTris = cachedOpaqueTris ?? collectOpaqueTriangles(scene);
-	if (opaqueTris.length === 0) return excluded;
+	const opaqueTris =
+		options?.cachedOpaqueTris ?? (yield* buildOpaqueBlockerCacheSteps(scene));
+	if (opaqueTris.length === 0) return { directOccluded, unreachable };
 
-	for (const casterPath of candidateCasters) {
-		yield;
-		const occ = scene.occurrences.get(casterPath);
-		if (!occ) continue;
+	function* isDirectOccluded(targetPath: string): Generator<void, boolean, void> {
+		const occ = scene.occurrences.get(targetPath);
+		if (!occ) return false;
 		const { min, max } = occ.bounds;
 		const minX = min.x, minY = min.y, minZ = min.z;
 		const maxX = max.x, maxY = max.y, maxZ = max.z;
@@ -398,17 +470,16 @@ export function* certifiedExcludedCastersForSourceSteps(
 			projCorners.push([dot3(c, uAxis), dot3(c, vAxis)]);
 		}
 		const baseHull = convexHull2(projCorners);
-		if (baseHull.length < 3) continue;
+		if (baseHull.length < 3) return false;
 		const baseB = polyBounds(baseHull);
 
-		// Quick upper bound on cone expansion using scene diameter (at most 100 m -> 0.5 m) for 2D AABB pre-culling.
 		const frontRaw: ProjectedTri[] = [];
 		let maxBlockerDepth = casterMinDepth;
 
 		for (let idx = 0; idx < opaqueTris.length; idx++) {
 			if ((idx & (YIELD_TRIANGLES - 1)) === 0 && idx > 0) yield;
 			const t = opaqueTris[idx]!;
-			if (t.occurrencePath === casterPath) continue;
+			if (t.occurrencePath === targetPath) continue;
 			if (!blocksRayFrom(t, towards)) continue;
 			const denom = dot3(towards, t.normal);
 			let minRayDist = Infinity;
@@ -423,7 +494,7 @@ export function* certifiedExcludedCastersForSourceSteps(
 			const q1: Point2 = [dot3(t.p1, uAxis), dot3(t.p1, vAxis)];
 			const q2: Point2 = [dot3(t.p2, uAxis), dot3(t.p2, vAxis)];
 			const area = poly2SignedArea([q0, q1, q2]);
-			if (Math.abs(area) <= EPS_DUST_AREA) continue;
+			if (Math.abs(area) <= 0) continue;
 			const tri: readonly [Point2, Point2, Point2] = area > 0 ? [q0, q1, q2] : [q0, q2, q1];
 			frontRaw.push({
 				tri,
@@ -439,7 +510,7 @@ export function* certifiedExcludedCastersForSourceSteps(
 				p2: t.p2,
 			});
 		}
-		if (frontRaw.length === 0) continue;
+		if (frontRaw.length === 0) return false;
 
 		const maxMargin = (maxBlockerDepth - casterMinDepth) * tanAlpha + EPS_MARGIN_M;
 		const overlapping = frontRaw.filter(
@@ -449,54 +520,91 @@ export function* certifiedExcludedCastersForSourceSteps(
 				t.maxV >= baseB.minV - maxMargin &&
 				t.minV <= baseB.maxV + maxMargin,
 		);
-		if (overlapping.length === 0) continue;
-
-		let certified = false;
+		if (overlapping.length === 0) return false;
 
 		// Test 1: Exact single-plane coverage (zero parallax jump!).
-		// Each plane group uses its own conservative cone margin `(g.maxDepth - casterMinDepth) * tanAlpha + EPS_MARGIN_M`.
-		const planeGroups = groupExactCoplanar(overlapping);
+		const planeGroups = yield* groupExactCoplanarSteps(overlapping);
 		for (const g of planeGroups) {
 			const planeMargin = Math.max(0, g.maxDepth - casterMinDepth) * tanAlpha + EPS_MARGIN_M;
 			const expanded = expandConvexPoly(baseHull, planeMargin);
-			if (coveredByTriangles(expanded, g.tris)) {
-				certified = true;
-				break;
-			}
+			if (yield* coveredByTrianglesSteps(expanded, g.tris)) return true;
 		}
 
-		// Test 2: For zero-radius delta sources (`tanAlpha === 0`), multi-plane orthographic union
-		// has zero parallax and is mathematically exact. Multi-plane staggered occlusion is NEVER
-		// certified for finite cones (`tanAlpha > 0`).
-		if (!certified && tanAlpha === 0) {
+		// Test 2: Zero-radius delta sources (`tanAlpha === 0`) have zero parallax across planes.
+		if (tanAlpha === 0) {
 			const expanded = expandConvexPoly(baseHull, EPS_MARGIN_M);
-			if (coveredByTriangles(expanded, overlapping)) certified = true;
+			if (yield* coveredByTrianglesSteps(expanded, overlapping)) return true;
 		}
-
-		if (certified) excluded.add(casterPath);
+		return false;
 	}
-	return excluded;
+
+	for (const casterPath of candidateCasters) {
+		yield;
+		if (yield* isDirectOccluded(casterPath)) directOccluded.add(casterPath);
+	}
+
+	if (directOccluded.size === 0) return { directOccluded, unreachable };
+
+	// Determine whether ANY occurrence in the scene capable of redirecting light (thin-sheet,
+	// dielectric, or specular/glossy opaque surface) is NOT itself direct-occluded from `source`.
+	// If any such redirector can be lit by `source`, complementary reflected histories remain
+	// reachable and MUST stay in required terminal strata!
+	let hasUnoccludedRedirector = false;
+	const redirectorCache = new Map<string, boolean>();
+	for (const [occPath, occ] of scene.occurrences) {
+		if (!occurrenceCanRedirectLight(occ, options?.shading)) continue;
+		if (directOccluded.has(occPath)) continue;
+		yield;
+		let occBlocked = redirectorCache.get(occPath);
+		if (occBlocked === undefined) {
+			occBlocked = yield* isDirectOccluded(occPath);
+			redirectorCache.set(occPath, occBlocked);
+		}
+		if (!occBlocked) {
+			hasUnoccludedRedirector = true;
+			break;
+		}
+	}
+
+	if (!hasUnoccludedRedirector) {
+		for (const path of directOccluded) unreachable.add(path);
+	}
+
+	return { directOccluded, unreachable };
 }
 
 /** Synchronous convenience wrapper (used by unit tests). */
+export function certifiedDistantOcclusion(
+	scene: OpticalScene,
+	source: AdmittedForwardSource,
+	candidateCasters: readonly string[],
+	options?: {
+		readonly cachedOpaqueTris?: readonly OpaqueBlockerTri[];
+		readonly shading?: ReadonlyMap<string, SurfaceShading> | null;
+	},
+): DistantOcclusionCertificate {
+	const gen = certifiedDistantOcclusionSteps(scene, source, candidateCasters, options);
+	let step = gen.next();
+	while (!step.done) step = gen.next();
+	return step.value;
+}
+
+/** Synchronous convenience wrapper returning `directOccluded` (used by unit tests). */
 export function certifiedExcludedCastersForSource(
 	scene: OpticalScene,
 	source: AdmittedForwardSource,
 	candidateCasters: readonly string[],
 	cachedOpaqueTris?: readonly OpaqueBlockerTri[],
 ): ReadonlySet<string> {
-	const gen = certifiedExcludedCastersForSourceSteps(
-		scene,
-		source,
-		candidateCasters,
-		cachedOpaqueTris,
-	);
+	return certifiedDistantOcclusion(scene, source, candidateCasters, {
+		...(cachedOpaqueTris ? { cachedOpaqueTris } : {}),
+	}).directOccluded;
+}
+
+/** Synchronous convenience wrapper for opaque blocker cache (used by unit tests). */
+export function buildOpaqueBlockerCache(scene: OpticalScene): readonly OpaqueBlockerTri[] {
+	const gen = buildOpaqueBlockerCacheSteps(scene);
 	let step = gen.next();
 	while (!step.done) step = gen.next();
 	return step.value;
-}
-
-/** Pre-extract solid opaque triangles once per scene to reuse across all distant sources. */
-export function buildOpaqueBlockerCache(scene: OpticalScene): readonly OpaqueBlockerTri[] {
-	return collectOpaqueTriangles(scene);
 }
