@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1500 1050" width="1500" height="1050">
+<title>Edges of a room</title><desc>Millimetres    /    Independent scales    /    Construction key in catalogue</desc>
+<rect width="1500" height="1050" fill="#fbf7ed"/>
+<g font-family="Helvetica,Arial,sans-serif" fill="#243d3c">
+<text x="58" y="49" font-size="16" letter-spacing="3.5" fill="#b36637">A HOUSE OF IMPRESSIONS   /   08</text>
+<text x="55" y="102" font-family="Georgia,serif" font-size="47">Edges of a room</text>
+<text x="1445" y="99" font-size="18" text-anchor="end">Millimetres    /    Independent scales    /    Construction key in catalogue</text>
+<path d="M55 127H1445" stroke="#81968c"/>
+<rect x="52.00" y="155.00" width="445.00" height="409.00" rx="0.00" stroke="none" stroke-width="1" fill="#f4edde"/>
+<text x="72.00" y="191.00" font-size="19" text-anchor="start" fill="#243d3c" font-weight="600">N01   /   Cornice</text>
+<text x="72.00" y="507.00" font-size="16" text-anchor="start" fill="#23796f" font-weight="400">115 drop  ·  125 throw</text>
+<text x="72.00" y="536.00" font-size="15" text-anchor="start" fill="#243d3c" font-weight="400">Lime over run moulding</text>
+<rect x="158.10" y="269.00" width="39.90" height="192.85" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#dac4a4"/>
+<path d="M198.00,269.00 L364.25,269.00 L364.25,292.94 L341.64,292.94 L341.64,312.89 L312.38,312.89 L296.42,342.15 L269.82,359.44 L240.56,372.74 L240.56,399.34 L221.94,399.34 L221.94,421.95 L198.00,421.95 L198.00,269.00" fill="#fffbec" stroke="#243d3c" stroke-width="1" />
+<path d="M198.00,246.39 L364.25,246.39" fill="none" stroke="#81968c" stroke-width="1" />
+<path d="M198.00,246.24 L198.00,246.54" fill="none" stroke="#81968c" stroke-width="1" />
+<path d="M364.25,246.24 L364.25,246.54" fill="none" stroke="#81968c" stroke-width="1" />
+<text x="281.12" y="246.19" font-size="15" text-anchor="middle" fill="#243d3c" font-weight="400">125</text>
+<rect x="528.00" y="155.00" width="445.00" height="409.00" rx="0.00" stroke="none" stroke-width="1" fill="#f4edde"/>
+<text x="548.00" y="191.00" font-size="19" text-anchor="start" fill="#243d3c" font-weight="600">N02   /   Panel foot</text>
+<text x="548.00" y="507.00" font-size="16" text-anchor="start" fill="#23796f" font-weight="400">16 field  ·  30 plinth  ·  34 shoe</text>
+<text x="548.00" y="536.00" font-size="15" text-anchor="start" fill="#243d3c" font-weight="400">18 parquet over bed</text>
+<rect x="655.00" y="234.00" width="26.00" height="210.00" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#c6b495"/>
+<rect x="681.00" y="234.00" width="16.00" height="210.00" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#67877c"/>
+<path d="M681.00,274.00 L705.00,274.00 L705.00,289.00 L711.00,294.00 L711.00,420.00 L715.00,420.00 L715.00,444.00 L681.00,444.00 L681.00,274.00" fill="#496c61" stroke="#243d3c" stroke-width="1" />
+<path d="M681.00,444.00 L841.00,444.00 L841.00,462.00 L681.00,462.00" fill="#c79c68" stroke="#243d3c" stroke-width="1" />
+<text x="769.00" y="354.00" font-size="15" text-anchor="middle" fill="#243d3c" font-weight="400">170</text>
+<rect x="1004.00" y="155.00" width="445.00" height="409.00" rx="0.00" stroke="none" stroke-width="1" fill="#f4edde"/>
+<text x="1024.00" y="191.00" font-size="19" text-anchor="start" fill="#243d3c" font-weight="600">N03   /   Sill section</text>
+<text x="1024.00" y="507.00" font-size="16" text-anchor="start" fill="#23796f" font-weight="400">400 wall  ·  8 glass  ·  95 frame depth</text>
+<text x="1024.00" y="536.00" font-size="15" text-anchor="start" fill="#243d3c" font-weight="400">Stone nose 45 beyond render</text>
+<rect x="1099.00" y="407.20" width="248.00" height="55.80" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#ccb898"/>
+<path d="M1071.10,379.30 L1384.20,366.90 L1384.20,407.20 L1071.10,407.20 L1071.10,379.30" fill="#bfb49d" stroke="#243d3c" stroke-width="1" />
+<rect x="1157.90" y="323.50" width="58.90" height="52.08" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#315e58"/>
+<rect x="1182.70" y="241.04" width="4.96" height="82.46" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#8abaaf"/>
+<path d="M1216.80,306.76 L1347.00,306.76" fill="none" stroke="#81968c" stroke-width="1" />
+<path d="M1216.80,306.69 L1216.80,306.83" fill="none" stroke="#81968c" stroke-width="1" />
+<path d="M1347.00,306.69 L1347.00,306.83" fill="none" stroke="#81968c" stroke-width="1" />
+<text x="1281.90" y="306.67" font-size="15" text-anchor="middle" fill="#243d3c" font-weight="400">210 inner</text>
+<text x="1130.00" y="293.12" font-size="15" text-anchor="middle" fill="#243d3c" font-weight="400">Out</text>
+<rect x="52.00" y="590.00" width="445.00" height="409.00" rx="0.00" stroke="none" stroke-width="1" fill="#f4edde"/>
+<text x="72.00" y="626.00" font-size="19" text-anchor="start" fill="#243d3c" font-weight="600">N04   /   Panel door</text>
+<text x="72.00" y="942.00" font-size="16" text-anchor="start" fill="#23796f" font-weight="400">1000 × 2280 upper opening</text>
+<text x="72.00" y="971.00" font-size="15" text-anchor="start" fill="#243d3c" font-weight="400">Head / jamb 55  ·  pull at 980</text>
+<rect x="226.00" y="662.40" width="95.00" height="216.60" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#adb39a"/>
+<rect x="235.03" y="672.85" width="76.95" height="82.65" rx="0.00" stroke="#243d3c" stroke-width="1" fill="none"/>
+<rect x="235.03" y="765.95" width="76.95" height="82.65" rx="0.00" stroke="#243d3c" stroke-width="1" fill="none"/>
+<ellipse cx="307.89" cy="785.90" rx="3.33" ry="3.33" fill="#b36637" stroke="#243d3c" stroke-width="1"/>
+<path d="M226.00,902.75 L321.00,902.75" fill="none" stroke="#81968c" stroke-width="1" />
+<path d="M226.00,902.74 L226.00,902.76" fill="none" stroke="#81968c" stroke-width="1" />
+<path d="M321.00,902.74 L321.00,902.76" fill="none" stroke="#81968c" stroke-width="1" />
+<text x="273.50" y="902.74" font-size="15" text-anchor="middle" fill="#243d3c" font-weight="400">1000</text>
+<rect x="528.00" y="590.00" width="445.00" height="409.00" rx="0.00" stroke="none" stroke-width="1" fill="#f4edde"/>
+<text x="548.00" y="626.00" font-size="19" text-anchor="start" fill="#243d3c" font-weight="600">N05   /   Upper casement</text>
+<text x="548.00" y="942.00" font-size="16" text-anchor="start" fill="#23796f" font-weight="400">1200 × 1650  ·  2 × 3</text>
+<text x="548.00" y="971.00" font-size="15" text-anchor="start" fill="#243d3c" font-weight="400">70 edge  ·  20 meeting bars</text>
+<rect x="676.00" y="663.20" width="158.40" height="217.80" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#fdf5da"/>
+<rect x="685.24" y="672.44" width="68.64" height="64.42" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#aac6bf"/>
+<rect x="685.24" y="739.50" width="68.64" height="64.42" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#aac6bf"/>
+<rect x="685.24" y="806.55" width="68.64" height="64.42" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#aac6bf"/>
+<rect x="756.52" y="672.44" width="68.64" height="64.42" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#aac6bf"/>
+<rect x="756.52" y="739.50" width="68.64" height="64.42" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#aac6bf"/>
+<rect x="756.52" y="806.55" width="68.64" height="64.42" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#aac6bf"/>
+<path d="M676.00,908.72 L834.40,908.72" fill="none" stroke="#81968c" stroke-width="1" />
+<path d="M676.00,908.71 L676.00,908.73" fill="none" stroke="#81968c" stroke-width="1" />
+<path d="M834.40,908.71 L834.40,908.73" fill="none" stroke="#81968c" stroke-width="1" />
+<text x="755.20" y="908.70" font-size="15" text-anchor="middle" fill="#243d3c" font-weight="400">1200</text>
+<rect x="1004.00" y="590.00" width="445.00" height="409.00" rx="0.00" stroke="none" stroke-width="1" fill="#f4edde"/>
+<text x="1024.00" y="626.00" font-size="19" text-anchor="start" fill="#243d3c" font-weight="600">N06   /   House eave</text>
+<text x="1024.00" y="942.00" font-size="16" text-anchor="start" fill="#23796f" font-weight="400">Rise 680 per 1000  ·  Ø150 gutter</text>
+<text x="1024.00" y="971.00" font-size="15" text-anchor="start" fill="#243d3c" font-weight="400">350 past face  ·  slate over timber</text>
+<rect x="1196.00" y="750.00" width="116.00" height="124.70" rx="0.00" stroke="#243d3c" stroke-width="1" fill="#d0bca1"/>
+<path d="M1094.50,858.46 L1375.80,667.06" fill="none" stroke="#475460" stroke-width="14" />
+<path d="M1094.50,851.50 L1375.80,660.10" fill="none" stroke="#243d3c" stroke-width="4" />
+<path d="M1057.38,856.72 a21.75 21.75 0 0 0 43.5 0" fill="none" stroke="#b36637" stroke-width="5" />
+<path d="M1094.50,897.90 L1196.00,897.90" fill="none" stroke="#81968c" stroke-width="1" />
+<path d="M1094.50,897.87 L1094.50,897.93" fill="none" stroke="#81968c" stroke-width="1" />
+<path d="M1196.00,897.87 L1196.00,897.93" fill="none" stroke="#81968c" stroke-width="1" />
+<text x="1145.25" y="897.86" font-size="15" text-anchor="middle" fill="#243d3c" font-weight="400">350</text>
+</g></svg>

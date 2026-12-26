@@ -1,15 +1,17 @@
 # One revision, several readings
 
-[Execution order](execution.md) · [Construction](construction.md) · [Dynamics](dynamics.md) · [Light](transport.md) · [Viewport](graphics.md) · [Review](review.md)
+**Technical reference** · [Index and current status](execution.md). Preserve applicable owner gates and physical tests. Methods, proposed contracts and sequencing below are engineering inputs only. Lettered views and preflight numbers identify test cases at the research cut. They set no estate dimensions, delivery order or asset dependencies.
 
-Proposed implementation decisions, subject to programme acceptance. Names for additions below describe typed contracts. Existing types, identity conventions and diagnostics take precedence where they already express the decision. Preserve [F1–F4 and the Stage seam](../../reference/architecture.md). Add no project unit, runtime service, executable modelling language, coordination layer or dependency for this design.
+[Consolidation](execution.md) · [Construction](construction.md) · [Dynamics](dynamics.md) · [Light](transport.md) · [Viewport](graphics.md) · [Review](execution.md)
+
+Historical implementation options for reassessment. Names for additions below describe typed contracts. Existing types, identity conventions and diagnostics take precedence where they already express the decision. Preserve [F1–F4 and the Stage seam](../../reference/architecture.md). Add no project unit, runtime service, executable modelling language, coordination layer or dependency for this design.
 
 ## The minimum shared work
 
 1. **An operation can explain itself.** Bind a read-only proposal and a small set of geometric questions to the current snapshot. Use the same command builders for a person trying three bays or a creator constructing forty. Do this before dressing the first room.
 2. **A surface can explain where it came from.** Extend the existing charts and occurrence correspondence where new generators need them. A physical hit, a material sample, a construction mark and a reusable light reading have different validity conditions. Prove the split with the jamb before multiplying ornament.
 3. **A consumer can name exactly what it is looking at.** Add evaluation inputs to existing descriptors and pass masks. Changing a reading cancels work without changing source. Establish this on the first shutter, then exercise gain-only changes, then phase. Keep one per-Canvas job owner.
-4. **A project can survive a new capability.** Prove private bytes and reader recovery in M1. Test build-side closure before multiplying dependencies. Prepare only supported public data. No reader replays an editor script.
+4. **A project can survive a new capability.** Prove private bytes and reader recovery in H1. Test build-side closure before multiplying dependencies. Prepare only supported public data. No reader replays an editor script.
 
 ## Authoring without a second toolchain
 
@@ -61,4 +63,4 @@ Use the [operation-to-work table](editing.md#operation-to-work) as the single di
 
 For each changed shape first identify the owning unit and exact affected references. Probe the riskiest refusal before fixing encoding. New Form generators may occur in both Scene and definition resources, so update every changed grammar, local library reader and lock requirement together. If there is no actual shape change, do not bump a version. For a new shape allocate the next admitted version on reconciled main, refresh examples, refusal tests, migration dispositions and exact closure together. Refuse every other version with `unsupported_format_version` except already sanctioned normalization. Do not infer a general backwards reader from the narrow Scene 26 exception.
 
-Before cutover, verify the outgoing [custody drill](custody.md#restore-drill) with the current and protected single-level snapshots, enumerate pending versions and exercise the proposed conversion on an isolated restore. Keep historical readers with their source. If no migration is sanctioned, use an explicitly approved re-authoring and storage disposition. After conversion compare semantic identities or explicit remaps, accepted pins, both sittings, references, effective defaults and creator actions, then restore again. A schema or rights block stops the dependent cut. It never authorizes adapting private bytes, rewriting accepted history or editing historical documents in place.
+Before cutover, verify the outgoing [custody drill](custody.md#restore-drill) with the current and previous estate snapshots, enumerate pending versions and exercise the proposed conversion on an isolated restore. Keep historical readers with their source. If no migration is sanctioned, use an explicitly approved re-authoring and storage disposition. After conversion compare semantic identities or explicit remaps, accepted pins, both sittings, references, effective defaults and creator actions, then restore again. A schema or rights block stops the dependent cut. It never authorizes adapting private bytes, rewriting accepted history or editing historical documents in place.

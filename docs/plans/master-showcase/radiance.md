@@ -1,6 +1,8 @@
 # What a reversible ray can buy the house
 
-[Sweeping and 3D cascades](#what-survives-a-sweep-in-three-dimensions) · [Comparison with G4](research.md#what-the-radiance-comparison-changes) · [Optical decisions](transport.md) · [Numerical witnesses](calculations.md#reciprocal-transport) · [Dispatch](execution.md#discriminators-that-can-change-the-route)
+**Technical reference** · [Index and current status](execution.md). Preserve applicable owner gates and physical tests. Methods, proposed contracts and sequencing below are engineering inputs only. Lettered views and preflight numbers identify test cases at the research cut. They set no estate dimensions, delivery order or asset dependencies.
+
+[Sweeping and 3D cascades](#what-survives-a-sweep-in-three-dimensions) · [Comparison with G4](research.md#what-the-radiance-comparison-changes) · [Optical decisions](transport.md) · [Numerical witnesses](calculations.md#reciprocal-transport) · [Dispatch](execution.md)
 
 **Decision.** Keep the real three-dimensional intersection and history owners. Carry the matched forward and transpose calculation into the lamp fit. Use the common support of successive openings as a conditional proposal when light is hard to find. Exploit a small *verified* change in exchange for repeated poses only if it beats the warm solve. Decline a dense radiance cascade, a general surface light field and a second bounce solver. The distinction that matters is between reversing a calculation and physically interchanging two ports.
 

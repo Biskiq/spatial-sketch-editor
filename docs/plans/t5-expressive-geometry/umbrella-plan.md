@@ -437,6 +437,8 @@ Dock the scheduled T1 single-level support, surface and working-horizon contract
 
 ### Single-level Chopin exit
 
+[Independent asset evidence and convergence record](study-evidence.md). This checkpoint may use a separate project. A House of Impressions has no dependency on it or on Factory delivery.
+
 Separate two outcomes so the visual reference raises production quality without expanding engineering scope:
 
 1. **Committed integration checkpoint (the exit below).** Complete the already-scheduled T1 single-level path (including landed arched Wall openings), T2 `P1`–`P10` (`#405`, including assignment-local Align `P4`, selective metal/pane reflection `P5`, local fixture shadows and painted-ceiling reception `P6`, optical/Glow profiles `P7`, fixture requalification `P8`, and Artwork picking/Trim/glazing `P9`), the four T5 slices above, and the corresponding Factory assignments (`WP-2`–`WP-7`), then build the live single-level Study inside Biskiq.

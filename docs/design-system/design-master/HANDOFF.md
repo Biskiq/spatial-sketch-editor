@@ -20,7 +20,7 @@
 
 **Kind** follows the first planning rule in the [documentation router](../../README.md#planning-non-trivial-work), and it stands in for a size. **Wire**: the capability exists and lacks its interface. **Extend**: an existing planner, evaluator or format has to grow. **New**: no semantics exist yet. No estimates are given, because nothing here was prototyped in the production code.
 
-IDs are this page's own and never mean a programme milestone (M1 to M11), stage or track. Tracks are the repository's own: **T1** World and shared Stage, **T2** surface and light, **T3** Experience, **T4** release, **T5** Studio geometry. Where no document names an owner, the row says so.
+IDs are this page's own and never mean a programme milestone, stage or track. Tracks are the repository's own: **T1** World and shared Stage, **T2** surface and light, **T3** Experience, **T4** release, **T5** Studio geometry. Where no document names an owner, the row says so.
 
 ## The rules everything inherits
 
@@ -119,7 +119,7 @@ Sheets: [brainstorm, parts 8a to 8d](./sheets/brainstorm/index.html). Atelier's 
 | ST4 | **How much a bevel curves** | **Locked** want ("how sharp, howw muchcurve"), **Later** design | None | Design first. See [GAP5](#gaps). | ST3 | n/a |
 | ST5 | **Two ways to make a hole:** draw and push every day, Boolean to combine two parts | **Proposed.** The owner asked whether both stay. | Holes in a drawn outline ship. No Boolean. | **New** | ST1, Q7 | Only the named part changes. |
 | ST6 | **Boolean shows four live results** and names its target | **Accepted** | None. T5 keeps general booleans out of the Study cut. | **New** | ST5 | Parts the tool doesn't touch never change. |
-| ST7 | **Finishes you can tune on a part** | **Locked** need ("no option to custmize or tweak"), **Accepted** answer | Parts take a catalogue Finish only, per the [Scene contract](../../reference/scene.md) | **Extend.** The programme's [assembly-root assignments](../../plans/master-showcase/construction.md#bay-pattern-and-finish) solve the same problem. | R9 | A tuned oak goes on one leg of a table. |
+| ST7 | **Finishes you can tune on a part** | **Locked** need ("no option to custmize or tweak"), **Accepted** answer | Parts take a catalogue Finish only, per the [Scene contract](../../reference/scene.md) | **Extend.** The programme's [assignment trials](../../plans/master-showcase/fit-studies.md#bay-pattern-and-finish) explore the same problem. | R9 | A tuned oak goes on one leg of a table. |
 | ST8 | **Its own Finish on one face** | **Accepted** for after the first version | None | **New** | ST7 | n/a |
 | ST9 | **One Repeat that fills four corners** | **Proposed** | Linear repeats: [object-definition-parametric.ts](../../../packages/project-model/src/object-definition-parametric.ts) | **Extend** | Q8 | n/a |
 | ST10 | **Technical names,** each icon with its word | **Locked.** "better to be more technical when it come to studio" | Mixed | **Wire** | ST2 | The rail uses the names in part 8d. |
@@ -142,13 +142,13 @@ Sheets: [Experience, Plan and sound](./sheets/experience/index.html) · [what pr
 
 | ID | Deliverable | Status | Today | Build | Needs | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
-| EX1 | **The structure stays:** several experiences, several tours each, stops in a line, optional views. A tour doesn't split. | **Locked.** "it cannot split. i would like to keep it this way first" | Ships: [linear Guides](../../reference/experience.md) | Nothing. It rules out [Gates](../../plans/master-showcase/experience.md#what-changes-in-experience) for now. | Q4 | n/a |
+| EX1 | **The structure stays:** several experiences, several tours each, stops in a line, optional views. A tour doesn't split. | **Locked.** "it cannot split. i would like to keep it this way first" | Ships: [linear Guides](../../reference/experience.md) | Nothing. The [estate visit](../../plans/master-showcase/experience.md) follows this rule. | Q4 | Resolved for the estate. All tours stay linear. | None |
 | EX2 | **An optional view joins a tour only by adding a stop** | **Locked.** "by explicitly adding a stop, or just in the list of the views" | Close: [ExperienceViewRail.svelte](../../../apps/editor/src/lib/authoring/experience/ExperienceViewRail.svelte) | **Wire** | None | Each view reads "Stop 2" or "Explore only". |
 | EX3 | **Calm by default:** opens on the whole scene, no camera window until asked, the strip folded | **Locked.** "default view should not have that window covering 3rd of the screen", "deliberate trigger", "tour strip should also be able to collapse" | The Guide starts closed. There is no slim bar. | **Extend** [ExperienceGuide.svelte](../../../apps/editor/src/lib/authoring/experience/ExperienceGuide.svelte) | SH1 | Opening Experience covers nothing. Picking a stop opens the strip, never the camera window. |
 | EX4 | **Keep production's camera behaviour** in the new shell | **Locked.** "don't have to re-design precise" camera interaction | Look through as a draft, lens, eye heights, shared-view warning | **Wire.** Don't drop what the comparison lists as missing from the sketch. | EX3 | Nothing in the comparison is lost. |
 | EX5 | **A new stop order never draws a path by itself.** A gap says "No way yet". | **Accepted.** The sheet calls it the owner's rule. The owner's own wording wasn't found: [Q11](#questions-for-the-owner). | A straight connection is added in the same change, per the [contract](../../reference/experience.md#authoring-invariants) | **Contract change** | Q11 | Play stops at the last good stop, and one press draws the path. |
 | EX6 | **One Play button** | **Accepted** | Tour playback only | **Extend** when a second clock exists | SU1 | Space never has to guess. |
-| EX7 | **Sound:** placed like a lamp, heard along the tour | **Later.** A silent sketch only. "detailed implementation should leave when we build the things" | No audio code anywhere | The programme's [sound design](../../plans/master-showcase/sound.md) owns the engine. The sketch gives it a place. | P6b | n/a |
+| EX7 | **Sound:** placed like a lamp, heard along the tour | **Later.** A silent sketch only. "detailed implementation should leave when we build the things" | No audio code anywhere | [Sound research](../../plans/master-showcase/sound.md) informs later consolidation. The sketch gives it a place. | P6b | n/a |
 
 ### Learning the tool · no owner named
 
@@ -164,17 +164,17 @@ Sheet: [guided lessons](./sheets/lessons/index.html)
 
 | ID | Gap | Why it matters |
 | --- | --- | --- |
-| GAP1 | **The strip above the Stage.** Atelier, the Observatory, Plan, the programme's working edge and its motion strip each put controls there, roughly 25 in all. | It is touched in M1, M3, M4 and M5. Without one owner each milestone adds a row. |
+| GAP1 | **The strip above the Stage.** Atelier, the Observatory, Plan, the programme's working edge and its motion strip each put controls there, roughly 25 in all. | It is touched in H1, M3, M4 and M5. Without one owner each milestone adds a row. |
 | GAP2 | **One rule for keeping a change.** Atelier says live with no Apply. Shipped Studio Cards use Apply and Discard. The programme wants Apply for fits. | M2's fitted run is the first case. |
 | GAP3 | **The first fifteen minutes.** The owner's promise is "15 minutes to make something beautiful". No document owns it. | Lessons cover tools, not the opening screen or the starter. |
 | GAP4 | **Stairs in the new shell.** The programme's stair is well specified, but only for a dogleg, and its refusals predate R3. | M5 |
 | GAP5 | **How much a bevel curves,** and bevels on any edge | Wanted by the owner. Atelier fixes the curve. |
 | GAP6 | **Several things picked at once:** shared fields and mixed values | [SceneSelectionSetFields.svelte](../../../apps/editor/src/lib/authoring/adapters/scene/SceneSelectionSetFields.svelte) lists names and reasons only. |
 | GAP7 | **Doors and glass in Plan,** Paint in Plan, a crowded tour of fifty stops | Not drawn or tried. |
-| GAP8 | **The visitor's page.** The sheets design the maker's side only. | M10 and M11 |
+| GAP8 | **The visitor's page.** The sheets design the maker's side only. | visitor & delivery |
 | GAP9 | **Doors that move, ground, water, plants, wind, lamp spread** | A place is kept in the shell for each. The programme designs their behaviour, not their place in this shell. |
 | GAP10 | **The reference system and themes** (CO1). Which values belong in it, what a theme may change, where someone edits one, and where it is saved. | Wanted by the owner, for later. Until then one named picked colour is enough. The hand-kept copy and the missing check are the first things it has to replace. |
-| GAP11 | **Champagne on pale surfaces.** In the pictures on the colour sheet it nearly disappears on cream walls and pale stone. By calculation it has about 1.1 to 1 contrast against cream. | Atelier's [identity page](../foundation.md) already asks for "contrast support" and doesn't say what that is. The gold in the app today relies on a dark edge. The owner set aside a second colour, so treat that as a constraint and test answers on real materials. It touches the first M1 screenshot with a cream wall. |
+| GAP11 | **Champagne on pale surfaces.** In the pictures on the colour sheet it nearly disappears on cream walls and pale stone. By calculation it has about 1.1 to 1 contrast against cream. | Atelier's [identity page](../foundation.md) already asks for "contrast support" and doesn't say what that is. The gold in the app today relies on a dark edge. The owner set aside a second colour, so treat that as a constraint and test answers on real materials. It touches the first H1 screenshot with a cream wall. |
 
 ### What production refuses or lacks
 
@@ -184,25 +184,9 @@ Sheet: [guided lessons](./sheets/lessons/index.html)
 - It draws glass, cloud and wet ground with no control to create them. The solver behind Find sunlight has no button (SU3).
 - The check that kept panel and 3D colours equal is gone, and comments still cite it (CO1).
 
-### Where the programme's text and the design disagree
+### House alignment
 
-Nothing here has been edited. Each line needs an owner decision or a planner's correction.
-
-| Where | It says | The design says | Reaches |
-| --- | --- | --- | --- |
-| [instruments.md, A place to work](../../plans/master-showcase/instruments.md#a-place-to-work) and [product.md](../../plans/master-showcase/product.md) | Keep two lenses. Don't promote Atelier's shell or the Studio proposal. | Three workspaces. The owner calls Studio approved (SH1). **No milestone delivers it, and no document permits building it.** | M1, M2 |
-| [Forest Atelier](../README.md) and [Studio](../studio/README.md) | Studio is a proposal | As above | Wording |
-| [instruments.md, The edge of the building](../../plans/master-showcase/instruments.md#the-edge-of-the-building) | A 1 m stub, paper caps, a 2 px ink edge, no hiding of single walls. Mounted work stays. | The whole wall goes, with its art, on purpose (LK1). | M1 |
-| Same section | Selection stays gold, distinct from proposal blue | One picked colour, champagne `#f2dcae` (CO2). The new Plan draws unplaced walls in dashed black, and nobody asked the owner (Q2). | M1 |
-| [experience.md](../../plans/master-showcase/experience.md#what-changes-in-experience) | Choices of two to four that rejoin | Tours don't split, for now (EX1). | **P6c, M6, M7, M8, M10** |
-| [experience contract](../../reference/experience.md#authoring-invariants) | A reorder adds a straight path | It never does (EX5). | M3 |
-| [product.md, Author the house](../../plans/master-showcase/product.md#author-the-house) | Qualify at six sizes down to 320 px | The editor targets one laptop (R11). | Every milestone's checks |
-| [instruments.md](../../plans/master-showcase/instruments.md#a-place-to-work) and [construction.md](../../plans/master-showcase/construction.md#stair-and-bridge) | Refuse failed headroom and clearance | Never block on taste (R3). Is headroom taste? | M5 |
-| [product.md](../../plans/master-showcase/product.md#author-the-house) | "No linked-copy fiction" | Atelier's Studio has an explicit Linked Copy. | M2 |
-| [materials.md](../../plans/master-showcase/materials.md) | No generalized graph editor | Optional nodes are part of the Paint exploration (SU5). | Only if Paint enters scope |
-| [T5 plan](../../plans/t5-expressive-geometry/umbrella-plan.md#single-level-chopin-exit) | No window kit. Bevel and direct edits come later. | Frames, bars, points, edges and faces in the first version (AR5, ST1). | M1 to M4 |
-| [Studio implementation](../studio/implementation.md#3-future-research-out-of-current-production-scope) | Sweep is future research | The programme needs it for M5's rail. | M5 |
-| Programme titles | The Absent Hand | The owner now says House of Impressions. | Wording |
+Use the [estate reconciliation](../../plans/master-showcase/execution.md) and [current coverage](../../plans/master-showcase/adoption.md). The estate consumes World, Studio and Experience, keeps Guides linear and treats accessibility and physical clearances as checks on the authored work. Product questions below describe the design audit. Outstanding choices of workspace delivery, controls and scope remain with the owning design.
 
 ## Questions for the owner
 
@@ -213,34 +197,15 @@ Ordered by what they hold up.
 | Q1 | **Answered on 22 December: champagne** (CO2). | Nothing now |
 | Q2 | Does the reference system hold colours only, or type, line weights, spacing and motion too? Does a wall that isn't placed yet stay dashed blue, as in the app and the November sheet, or go dashed black, as in the new Plan? Are X, Y and Z Atelier's muted colours, or the brighter ones the master draws? | CO1, CO4, LK5 |
 | Q3 | Which programme builds Studio as a workspace: T5, or House of Impressions? | SH1, ST1 to ST10 |
-| Q4 | Tours don't split "first". Does House of Impressions drop its rejoining choice, or does it wait for a later version? | P6c and the visits in M6 to M8 and M10 |
-| Q5 | Does hiding a whole wall replace the automatic near-wall cut, or join it? Does art really go with the wall, against today's ruling that it stays? | LK1, and M1's first adoption test |
+| Q4 | Resolved for the estate. All tours stay linear. | None |
+| Q5 | Does hiding a whole wall replace the automatic near-wall cut, or join it? Does art really go with the wall, against today's ruling that it stays? | LK1, and H1's first adoption test |
 | Q6 | What still counts as impossible? Stacking, crossing roofs, and stairs without headroom are the three cases. | MV4, AR2, AR9 |
 | Q7 | Keep both ways to make a hole? | ST5 |
-| Q8 | When one linked copy is reshaped, do all change, with "Only this one" as the way out? Does Repeat fill four corners by itself? | ST9, M2 |
+| Q8 | When one linked copy is reshaped, do all change, with "Only this one" as the way out? Does Repeat fill four corners by itself? | ST9, H2 |
 | Q9 | `H` hides everywhere and Shell moves to `W`. Atelier gave `H` to Shell, and World uses `W` today to hold walls whole. Agreed? | R10, LK1, ST2 |
 | Q10 | Does Paint join a milestone, or stay an exploration? If it joins, walls and floors first? | SU4 |
 | Q11 | After a reorder, should a missing path stay a gap until someone draws it? | EX5 |
-| Q12 | Is the visitor's page also laptop only, or must it work on phones? | GAP8, M10, M11 |
-
-## A possible fit with the milestones
-
-**A suggestion only.** It follows where each milestone already touches the same control, so that nothing is built twice.
-
-| When | What fits | Because |
-| --- | --- | --- |
-| Before M1 | CO2, GAP11, answers to Q2 to Q6 | Each accepted M1 screenshot fixes a colour and a way of looking inside. |
-| M1 | LK1, LK3, LK4, LK5, CO3, CO4, MV1 to MV3, AR3, SH4, SU3 | M1 already covers Plan and 3D, the arch, looking inside and the sunlight search. |
-| M2 | SH1 to SH3, ST1 to ST3, ST7, ST10, LE1 (table and chair) | M2 is the first real Studio work: a seat, a frieze and stock. |
-| M3 | EX1 to EX5, AR4, AR5 | M3 rehearses both Guides and glazes the opening. |
-| M4 | SU1, SU2, EX6, MV4 | M4 completes the Observatory and furnishes a pressure case. |
-| M5 | AR9 | The stair |
-| M6 | AR1, AR2, AR6, AR7, ST5, ST6 | Three roofs, a clerestory and pressed relief |
-| M6 to M8 | Rework the visits if Q4 confirms no splitting | The programme's return path depends on a choice. |
-| M10 | GAP3, GAP8, lessons tried on a stranger | An unfamiliar maker and a fresh visitor |
-| Outside | CO1, SU4, SU5, ST4, ST8, AR8 | No milestone consumes them yet. |
-
-M2 carries the most risk: ST1 needs an ordered step model in the Scene format, and T5 doesn't plan it yet.
+| Q12 | Is the visitor's page also laptop only, or must it work on phones? | GAP8, H8, H9 |
 
 ## What was checked, and what wasn't
 
