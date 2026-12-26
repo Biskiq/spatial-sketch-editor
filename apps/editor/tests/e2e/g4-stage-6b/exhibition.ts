@@ -98,6 +98,9 @@ export const EXHIBITION_IDS = {
 		plinthOrb: 'plinth-glass-orb',
 		plinthBrass: 'plinth-brass',
 		plinthBlock: 'plinth-glass-block',
+		colourWall: 'dynamic-colour-wall',
+		neutralPanel: 'dynamic-neutral-panel',
+		baffle: 'dynamic-baffle',
 		lights: ['gallery-light-west', 'gallery-light-centre', 'gallery-light-east'] as const,
 		panes: [
 			'pane-north-west',
@@ -116,6 +119,9 @@ export const EXHIBITION_IDS = {
 		diffuse: 'finish-ws2-diffuse',
 		uReceiver: 'finish-ws8-u-receiver',
 		brass: 'finish-brass-polished',
+		red: 'finish-dynamic-red',
+		black: 'finish-dynamic-black',
+		neutral: 'finish-dynamic-neutral',
 	},
 } as const;
 
@@ -134,6 +140,23 @@ export const EXHIBITION_ARTWORK = {
 export const EXHIBITION_SUN_HOUR = 8.2;
 export const EXHIBITION_EDIT_SUN_HOUR = 9.6;
 export const EXHIBITION_SKY_GAIN = 1.5;
+
+/**
+ * What every take of the `dynamic` variant is lit and shown with. A red wall stands in the light of the
+ * centre fixture. Beside it a neutral panel faces the room, and a baffle keeps the fixture off it, so
+ * what it shows has met another surface first. With `blackWall` the red is gone and all else is as it was.
+ *
+ * The exposure is held, so no edit of the light changes it. Nothing else is done to the picture: no
+ * white balance (the display's white is D65, as are the renderer's primaries), no look and no grade.
+ */
+export const DYNAMIC_TAKE = {
+	localHour: 8.2,
+	/** Candela of each fixture. */
+	fixture: 1600,
+	exposureEV: -8.5,
+	whiteBalance: 'none (D65)',
+	grade: 'none',
+} as const;
 export const EXHIBITION_CLOUDS: CloudLayer = {
 	base: 1200,
 	top: 2600,
@@ -176,6 +199,8 @@ export type ExhibitionWorldOptions = {
 	readonly fog?: readonly FogVolume[];
 	/** WS8 dielectric medium-edit journey: changed amber transmittance and Cauchy coefficients. */
 	readonly mediumEdit?: boolean;
+	/** The coloured wall of the `dynamic` variant is black: a control without its bounced colour. */
+	readonly blackWall?: boolean;
 	/** A tall white screen stands free in the centre gallery. */
 	readonly screen?: boolean;
 	/** A glowing panel hangs in the centre gallery, and lights it that many times as strongly. */
@@ -378,6 +403,9 @@ export type ExhibitionMaterialHashes = {
 	readonly diffuse: string;
 	readonly uReceiver: string;
 	readonly brass: string;
+	readonly red: string;
+	readonly black: string;
+	readonly neutral: string;
 };
 
 export type ExhibitionRecipes = {
@@ -389,6 +417,9 @@ export type ExhibitionRecipes = {
 	readonly diffuse: Recipe;
 	readonly uReceiver: Recipe;
 	readonly brass: Recipe;
+	readonly red: Recipe;
+	readonly black: Recipe;
+	readonly neutral: Recipe;
 };
 
 async function readExhibitionRecipe(name: string, input: unknown): Promise<{ recipe: Recipe; hash: string }> {
@@ -461,8 +492,16 @@ export async function exhibitionMaterials(
 		anisotropy: 0,
 		coat: { weight: 0.6, roughness: 0.14 },
 	});
+	const matte = (name: string, color: string) =>
+		readExhibitionRecipe(name, { ...NEUTRAL_RECIPE, color, roughness: 0.9, metalness: 0 });
+	const red = await matte('red', '#c2301f');
+	const black = await matte('black', '#0a0a0a');
+	const neutral = await matte('neutral', '#dcdcdc');
 	return {
 		recipes: {
+			red: red.recipe,
+			black: black.recipe,
+			neutral: neutral.recipe,
 			glazing: glazing.recipe,
 			opticalClear: opticalClear.recipe,
 			opticalAmber: opticalAmber.recipe,
@@ -473,6 +512,9 @@ export async function exhibitionMaterials(
 			brass: brass.recipe,
 		},
 		hashes: {
+			red: red.hash,
+			black: black.hash,
+			neutral: neutral.hash,
 			glazing: glazing.hash,
 			opticalClear: opticalClear.hash,
 			opticalAmber: opticalAmber.hash,
@@ -571,6 +613,8 @@ export type ExhibitionVariant =
 	| 'matteCourt'
 	| 'ws8U'
 	| 'ws8Dielectric'
+	/** The gallery in bright light, for things that move: see `DYNAMIC_TAKE`. */
+	| 'dynamic'
 	/** The Grand Hall instead of the gallery. */
 	| 'hall';
 
@@ -583,7 +627,30 @@ export function exhibitionScene(
 	const variant = options.variant ?? 'full';
 	const ids = EXHIBITION_IDS.entities;
 	const rotate = (y: number): Vec3 => [0, y, 0];
+	const dynamic = variant === 'dynamic';
+	const fixture = dynamic ? DYNAMIC_TAKE.fixture : 160;
+	const board = (id: string, name: string, position: Vec3, size: Vec3, finish: string) => ({
+		kind: 'primitive' as const,
+		primitive: 'box' as const,
+		id,
+		name,
+		dimensions: { width: size[0], height: size[1], depth: size[2] },
+		position,
+		rotation: rotate(0),
+		materialId: 'plaster-warm' as const,
+		materialInstanceId: finish,
+		castShadow: true,
+		receiveShadow: true,
+	});
+	const { red, black, neutral } = EXHIBITION_IDS.materials;
 	const entities = [
+		...(dynamic
+			? [
+					board(ids.colourWall, 'Coloured wall', [4.79, 1.15, 2.45], [0.08, 2.3, 2.5], options.blackWall ? black : red),
+					board(ids.neutralPanel, 'Neutral panel', [5.4, 0.85, 1.26], [1, 1.7, 0.08], neutral),
+					board(ids.baffle, 'Baffle', [5.8, 1, 2.2], [1.1, 2, 0.08], neutral),
+				]
+			: []),
 		// Plinths and benches.
 		{
 			kind: 'primitive' as const,
@@ -780,7 +847,7 @@ export function exhibitionScene(
 			id: ids.lights[0],
 			name: 'West gallery fixture',
 			color: '#ffd9a8',
-			intensity: 160,
+			intensity: fixture,
 			range: 10,
 			castShadow: options.lampShadows ?? false,
 			position: [2.3, 2.9, 7.2] as Vec3,
@@ -792,7 +859,7 @@ export function exhibitionScene(
 			id: ids.lights[1],
 			name: 'Centre gallery fixture',
 			color: '#ffd9a8',
-			intensity: 160 * (options.lampGain ?? 1),
+			intensity: fixture * (options.lampGain ?? 1),
 			range: 10,
 			castShadow: options.lampShadows ?? false,
 			position: [7.0, 2.9, 6.8] as Vec3,
@@ -804,7 +871,7 @@ export function exhibitionScene(
 			id: ids.lights[2],
 			name: 'East gallery fixture',
 			color: '#ffd9a8',
-			intensity: 160,
+			intensity: fixture,
 			range: 10,
 			castShadow: options.lampShadows ?? false,
 			position: [11.6, 2.9, 2.4] as Vec3,
@@ -978,10 +1045,13 @@ export function exhibitionScene(
 	return {
 		...createEmptyUnitSceneDocument(),
 		environment: {
-			sky: exhibitionSky(options.localHour ?? EXHIBITION_SUN_HOUR, {
+			sky: exhibitionSky(options.localHour ?? (dynamic ? DYNAMIC_TAKE.localHour : EXHIBITION_SUN_HOUR), {
 				...(options.skyGain === undefined ? {} : { skyGain: options.skyGain }),
 				...(options.clouds ? { clouds: options.clouds } : {}),
 			}),
+			...(dynamic
+				? { exposureHold: { mode: 'held' as const, baselineEV: DYNAMIC_TAKE.exposureEV } }
+				: {}),
 		},
 		...(options.fog ? { fog: [...options.fog] } : {}),
 		surfaceFinishes: exhibitionFloorFinishes(layout, options.paint) as CameraFreeSceneDocument['surfaceFinishes'],
@@ -1010,6 +1080,14 @@ export function exhibitionScene(
 					{ id: EXHIBITION_IDS.materials.opticalAmber, name: 'Optical amber glass', base: { material: hashes.opticalAmber } },
 					{ id: EXHIBITION_IDS.materials.mirror, name: 'Polished mirror metal', base: { material: hashes.mirror } },
 					{ id: EXHIBITION_IDS.materials.brass, name: 'Polished brass', base: { material: hashes.brass } },
+					...(dynamic
+						? [
+								{ id: neutral, name: 'Neutral matte', base: { material: hashes.neutral } },
+								options.blackWall
+									? { id: black, name: 'Black matte', base: { material: hashes.black } }
+									: { id: red, name: 'Red matte', base: { material: hashes.red } },
+							]
+						: []),
 				],
 		...(ws2
 			? {}
@@ -1109,6 +1187,14 @@ export async function exhibitionEnvelope(
 					{ recipe: recipes.opticalAmber, hash: hashes.opticalAmber },
 					{ recipe: recipes.mirror, hash: hashes.mirror },
 					{ recipe: recipes.brass, hash: hashes.brass },
+					...(options.variant === 'dynamic'
+						? [
+								{ recipe: recipes.neutral, hash: hashes.neutral },
+								options.blackWall
+									? { recipe: recipes.black, hash: hashes.black }
+									: { recipe: recipes.red, hash: hashes.red },
+							]
+						: []),
 				];
 	const resources: ProjectEnvelope['units']['resources']['data'] = {
 		formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
@@ -1161,6 +1247,8 @@ export type ExhibitionPose = {
 export const EXHIBITION_POSES = {
 	/** Primary witness: centre gallery looking across the glass orb, wall mirror and brass form. */
 	gallery: { eye: [7.9, 1.65, 7.8] as Vec3, target: [6.2, 1.0, 4.35] as Vec3, fov: 58 },
+	/** The dynamic take: the red wall, the neutral panel beside it, the baffle, the orb and the brass. */
+	dynamic: { eye: [9.0, 1.7, 3.7] as Vec3, target: [5.2, 0.95, 2.7] as Vec3, fov: 58 },
 	/** West doorway toward the centre gallery. */
 	enfilade: { eye: [3.55, 1.65, 6.5] as Vec3, target: [8.7, 1.05, 4.4] as Vec3, fov: 60 },
 	/** West gallery: mirror sphere and bench. */

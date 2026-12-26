@@ -135,6 +135,7 @@
 			if (options.variant === 'ws2') pose = EXHIBITION_POSES.ws2;
 			else if (options.variant === 'ws8U') pose = EXHIBITION_POSES.ws8U;
 			else if (options.variant === 'ws8Dielectric') pose = EXHIBITION_POSES.ws8Dielectric;
+			else if (options.variant === 'dynamic') { if (!options.edit) pose = EXHIBITION_POSES.dynamic; }
 			else if (options.variant === 'matteCourt') pose = EXHIBITION_POSES.matteCourt;
 			evaluationGeneration += 1;
 			evaluation = exhibitionEvaluation(pose, PANE, evaluationGeneration);
