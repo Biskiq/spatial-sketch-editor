@@ -192,7 +192,7 @@ describe('the display of a D1 stage while a lamp moves', () => {
 				scene.updateMatrixWorld(true);
 			},
 			light: (data: string) => stage.sourceChanged([], skyOf(data)),
-			run: (data = 'noon') => stage.run(data, 1, { sites: [] }, skyOf(data), new AbortController().signal),
+			run: (data = 'noon', layout = 1) => stage.run(data, layout, { sites: [] }, skyOf(data), new AbortController().signal),
 		};
 	}
 
@@ -209,6 +209,21 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		await run();
 		expect(jobs).toEqual(['fine']);
 		expect(calls.slice(3)).toEqual(['land', 'install', 'settled']);
+	});
+
+	it('stays when its places are laid out for another view, until the light there is solved', async () => {
+		const { stage, calls, jobs, during, run } = open();
+		await run();
+		calls.length = jobs.length = 0;
+		during(() => calls.push('ready'));
+		expect(stage.holds('noon')).toBe(true);
+		await run('noon', 2);
+		expect(jobs).toEqual(['fine']);
+		expect(calls).toEqual(['ready', 'land', 'install', 'settled']);
+		// It is of no use under another sky, or once it is gone.
+		expect(stage.holds('dusk')).toBe(false);
+		stage.forget();
+		expect(stage.holds('noon')).toBe(false);
 	});
 
 	it('goes when the lamp cannot be followed, and is not asked for again', async () => {

@@ -509,6 +509,12 @@ export function createD1Stage(options: D1StageOptions) {
 	let shownSky: GeographicOpticalProduct | null = null;
 	/** The lamps that it follows. */
 	let followedLamps = '';
+	/**
+	 * Whether the light on screen is right for the World as it stands, so that nothing but the solve
+	 * for `direct` takes its place: it follows an edit, or only its places are laid out for another view.
+	 */
+	const holds = (direct: string): boolean =>
+		shownSky !== null && (options.live?.following() === true || settledFor === direct);
 	/** Goes on with the display on screen under this sky; else takes it away, or `keep`s it as it is. */
 	function follow(
 		entries: Entries,
@@ -605,9 +611,8 @@ export function createD1Stage(options: D1StageOptions) {
 		const inputs = d1Inputs(world, entries, sites, options.surface(), product, direct, grid);
 		const epochKey = options.optical.epoch ? JSON.stringify(options.optical.epoch()) : null;
 		let coarseCertified = false; // The coarse product on screen in this run converged.
-		// What follows the edit already is closer to the solve than its first draft would be.
-		const following = options.live?.following() === true;
-		for (const level of following ? (['fine'] as const) : (['coarse', 'fine'] as const)) {
+		// What is on screen already is closer to the solve than its first draft would be.
+		for (const level of holds(direct) ? (['fine'] as const) : (['coarse', 'fine'] as const)) {
 			if (level === 'fine' && options.meter?.shed()) return options.publish(); // Layout replaced.
 			const solved = await solveLevel(optical, inputs, level, signal, options.meter);
 			signal.throwIfAborted();
@@ -682,8 +687,8 @@ export function createD1Stage(options: D1StageOptions) {
 				},
 				display: solved.display,
 			};
-			if (level === 'fine' && options.live?.following()) {
-				// The light on screen follows the edit; what follows this solve is made ready behind it.
+			if (level === 'fine' && options.live && holds(direct)) {
+				// The light on screen stays; what follows this solve is made ready behind it.
 				options.publish();
 				await options.live.prepare(basis, signal);
 				signal.throwIfAborted();
@@ -859,6 +864,7 @@ export function createD1Stage(options: D1StageOptions) {
 		},
 		/** Whether an edit is followed while the solve on screen is that before it. */
 		following: () => options.live?.following() === true,
+		holds,
 		/** WS2 · the display layout on screen, or null when no D1 display is installed. */
 		displayLayout: () => shownLayout,
 		illumination: () => activeField,

@@ -329,12 +329,17 @@ function localDirectionNode(
 
 /** Add exactly the local radiance term; no map-derived irradiance is introduced. */
 class LocalEnvironmentNode extends LightingNode {
-	constructor(private readonly radiance: TslNode) {
+	constructor(
+		private readonly radiance: TslNode,
+		private readonly share: TslNode,
+	) {
 		super();
 	}
 
 	setup(builder: any) {
 		builder.context.radiance.addAssign(this.radiance);
+		// Who lights the surface adds what this leaves out of its reflection.
+		builder.context.localReflectionShare = this.share;
 		return null;
 	}
 }
@@ -374,6 +379,7 @@ export function prepareLocalReflectionMaterial(
 	// local weight would let the fallback field brighten its own cube.
 	const environment = new LocalEnvironmentNode(
 		pmrem.mul(mix(fallbackWeight, weight, active)).mul(captureMute),
+		weight.mul(active).mul(captureMute),
 	);
 	const previousSetup = material.setupEnvironment;
 	const previousEnvNode = material.envNode;

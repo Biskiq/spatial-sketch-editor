@@ -32,6 +32,7 @@ import { coverageKey, participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
 import type { LiveView } from '../live-light/caustics';
 import { createLiveLight } from '../live-light/stage';
+import { createGlassShade } from './glass-shade';
 import { createD1Stage, type DiffuseClient, transportMeter } from './bounce-d1';
 import { createBounceStage } from './bounce-stage';
 import type { OpticalPurpose, OpticalWorkToken } from '../optics/coordinator';
@@ -395,6 +396,7 @@ export function createSpatialSkylight(
 	let scratch: ReturnType<typeof createVisibilityCapture> | null = null;
 	let visibility: ReturnType<typeof createVisibilityScene> | null = null;
 	let tiers: Record<Level, Tier> | null = null;
+	const glass = createGlassShade();
 	const surfaces = surfaceEpoch(owner, renderer, optical !== undefined);
 	let input: GeographicOpticalProduct | null = null;
 	let active = false;
@@ -406,7 +408,7 @@ export function createSpatialSkylight(
 	let pendingGeometryCheck = false;
 	let animating = false;
 	let installed: { level: Level | 'empty'; key: string } | null = null;
-	/** A lattice that is ready and waits for its own bounce while the one on screen follows an edit. */
+	/** A lattice that is ready and waits for its own bounce while the light on screen stays right. */
 	let held: { readonly key: string; put(): void } | null = null;
 	/** Whether the last source was a draft, which nobody solves. */
 	let dragged = false;
@@ -432,6 +434,8 @@ export function createSpatialSkylight(
 		waiting?.put();
 	}
 	const following = () => 'following' in bounce && bounce.following();
+	/** Whether the light on screen stays until that of this sky is solved. */
+	const holds = (key: string) => 'holds' in bounce && bounce.holds(key);
 	/** Set while an edit goes on; the solve waits for it to rest. */
 	let resting: ReturnType<typeof setTimeout> | null = null;
 	/** Solves once what is followed on screen rests, or at once when nothing is. */
@@ -589,7 +593,7 @@ export function createSpatialSkylight(
 			receiver.forget();
 			return publish();
 		}
-		if (held !== null && !following()) land();
+		if (held !== null && !holds(key)) land();
 		const laid = takeLaid(signal);
 		const replan = surfaces.wantsPlan();
 		const ready = () => (held ? { level: 'settled', key: held.key } : installed);
@@ -598,8 +602,8 @@ export function createSpatialSkylight(
 		failed = null;
 		if ('prepare' in bounce) bounce.prepare(key, product);
 		scratch ??= createVisibilityCapture(renderer);
-		// A display that follows the edit is better than a draft, and stays until the solve.
-		const levels = following() ? (['settled'] as const) : tierLevels(tiers);
+		// A display that is right already is better than a draft, and stays until the solve.
+		const levels = holds(key) ? (['settled'] as const) : tierLevels(tiers);
 		let replanQueued = false;
 		for (const level of levels) {
 			const tier = tiers[level];
@@ -645,7 +649,7 @@ export function createSpatialSkylight(
 				replanQueued = surfaces.installed(atlas.surface);
 				surfaceSerial += 1;
 			}
-			if (level === 'settled' && following()) {
+			if (level === 'settled' && holds(key)) {
 				held = { key, put };
 				continue;
 			}
@@ -740,6 +744,7 @@ export function createSpatialSkylight(
 		frame(view: LiveView | null = null) {
 			if ('refresh' in bounce) bounce.refresh();
 			live?.frame(view);
+			glass.update(scene(), receiver.showsThrown());
 		},
 		/** The camera settled (I2): replan fine pages, after any build in flight; never changes participation. */
 		viewChanged(view: ResidencyView | null) {
@@ -795,6 +800,7 @@ export function createSpatialSkylight(
 			if (resting !== null) clearTimeout(resting);
 			jobs.abort();
 			detach();
+			glass.update(scene(), false);
 			await jobs.settled();
 			laying?.ends.abort();
 			await laying?.done;

@@ -292,7 +292,7 @@
 			// output colour space to the offscreen target, exactly as to the canvas.
 			renderer.setRenderTarget(null);
 			renderer.setOutputRenderTarget(target);
-			const draw = () => renderer.render(scene as Scene, lens);
+			const draw = () => drawWhole(() => renderer.render(scene as Scene, lens));
 			if (rendererState.presenter !== null) {
 				if (rendererState.presenter.drawSnapshot(draw) === null) return null;
 			} else draw();
@@ -404,6 +404,17 @@
 		return null;
 	}
 
+	/** Draws a picture to keep: a traced tile that is still coming over the drawn view is all there. */
+	function drawWhole(draw: () => void) {
+		const traced = (scene as Scene).children.filter((o) => o.renderOrder === G3_RENDER_ORDER);
+		for (const overlay of traced) overlay.userData.whole = true;
+		try {
+			draw();
+		} finally {
+			for (const overlay of traced) overlay.userData.whole = false;
+		}
+	}
+
 	async function captureLinear(options?: CanvasCaptureOptions): Promise<LinearCaptureResult> {
 		const renderer = rendererState.renderer as WebGPURenderer | null;
 		const lens = camera.current as Camera | undefined;
@@ -441,7 +452,7 @@
 				: [];
 			const draw = () => {
 				for (const overlay of traced) overlay.visible = false;
-				renderer.render(scene as Scene, lens);
+				drawWhole(() => renderer.render(scene as Scene, lens));
 				for (const overlay of traced) overlay.visible = true;
 			};
 			if (rendererState.presenter !== null) {

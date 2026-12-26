@@ -579,6 +579,8 @@ describe('Stage 6b WS2 · review regressions', () => {
 			readonly firstResponse?: readonly number[];
 			readonly bound?: number;
 			readonly certificate?: unknown;
+			/** Three signed numbers that stand for a spectrum, not red, green and blue. */
+			readonly spectral?: boolean;
 		} = {}) => {
 			const channels = 3;
 			const ordinary = new Float64Array(channels).fill(options.exitance ?? 1);
@@ -611,7 +613,12 @@ describe('Stage 6b WS2 · review regressions', () => {
 					combined: { patches: { exitance: combined } },
 					caustic: { patches: { firstResponse, total, bounce } },
 				},
-				field: { status: 'measured', basisKey: 'basis', dimension: 3 },
+				field: {
+					status: 'measured',
+					basisKey: 'basis',
+					dimension: 3,
+					...(options.spectral ? { channelSignedness: [true, true, true] } : {}),
+				},
 				mesh: { cells: [] },
 				bindings: [{}],
 			};
@@ -639,6 +646,20 @@ describe('Stage 6b WS2 · review regressions', () => {
 			'invalid-caustic-navigation-bounce',
 		);
 		expect(fixture({ bound: 0.01, total: [-0.015, 0, 0] })).toBeNull();
+
+		// Spectral light has the same tolerance on its luminance: one patch that a rounding error made
+		// darker than black once took away all the light of a World.
+		const spectral = true;
+		expect(fixture({ spectral, bounce: [-2.7755575615628914e-17, 0, 0] })).toBeNull();
+		expect(fixture({ spectral, total: [0, -1e-10, 0] })).toBeNull();
+		expect(fixture({ spectral, exitance: 1e12, bounce: [0, -500, 0] })).toBeNull();
+		expect(fixture({ spectral, bound: 0.01, bounce: [0, -0.015, 0] })).toBeNull();
+		expect(fixture({ spectral, bound: 0.01, bounce: [0, -0.04, 0] })).toBe(
+			'invalid-caustic-navigation-bounce',
+		);
+		expect(fixture({ spectral, total: [0, -1e-6, 0] })).toBe('invalid-caustic-navigation-total');
+		// A colour outside the display's is no error, as long as it shines.
+		expect(fixture({ spectral, bounce: [-0.1, 1, 0] })).toBeNull();
 
 		// Missing, non-physical or non-finite certificates do not widen tolerance.
 		for (const bound of [-1, 0, Number.NaN, Number.POSITIVE_INFINITY]) {

@@ -544,7 +544,7 @@ export function createG3Stage(options: G3StageOptions) {
 				causticScene: current.causticScene,
 				interim: current.interim,
 			};
-			overlay.visible = true;
+			tile.show(true);
 			stats.shown = true;
 			stats.shownEpoch = epochKey(outcome.epoch);
 			stats.published++;
@@ -623,6 +623,7 @@ export function createG3Stage(options: G3StageOptions) {
 					return;
 				}
 				attach(scene);
+				if (tile.comes()) options.invalidate();
 				const entries = participants(options.roots());
 				stats.refusedSolids = refusedSolids.sync(options.client.stats?.().install, entries);
 				camera.updateMatrixWorld();

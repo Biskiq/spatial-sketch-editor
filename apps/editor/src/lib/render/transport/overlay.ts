@@ -31,6 +31,9 @@ import { tagCaptureQuiet } from '../resources/capture-fallback';
 import type { TracePass } from './host';
 
 export const G3_RENDER_ORDER = 1_000_000;
+/** How long the traced picture takes to come over the drawn one, and the most it gains in a draw. */
+const FADE_MS = 500;
+const MOST_A_DRAW = 1 / 30;
 
 export type TileOverlayDraw = {
 	/** The overlay mesh's real visibility at the renderer draw call. */
@@ -50,6 +53,17 @@ export function createTileOverlay(
 	onBeforeDraw?: (draw: TileOverlayDraw) => boolean,
 ) {
 	const gate = uniform(0);
+	/** How much of the tile is on screen, and when that was last drawn. */
+	let share = 0;
+	let drawnAt = 0;
+	/** The tile takes its place little by little: the drawn picture under it is of the same light. */
+	function comesOver(): number {
+		const now = performance.now();
+		if (share === 0) drawnAt = now - FADE_MS;
+		share = Math.min(1, share + Math.min(MOST_A_DRAW, (now - drawnAt) / FADE_MS));
+		drawnAt = now;
+		return share;
+	}
 	let tex: DataTexture | null = null;
 	/** A cleaned tile that already lies on the GPU; its maker owns the memory. */
 	let external: ExternalTexture | null = null;
@@ -85,7 +99,9 @@ export function createTileOverlay(
 		const allowed = onBeforeDraw
 			? onBeforeDraw({ visible: mesh.visible, boundEpoch, camera })
 			: true;
-		gate.value = mesh.visible && allowed && visibleTo(camera) ? 1 : 0;
+		const shows = mesh.visible && allowed && visibleTo(camera);
+		// A picture that someone keeps has all of the tile.
+		gate.value = !shows ? 0 : mesh.userData.whole ? 1 : comesOver();
 	};
 
 	/** Bound once: later tiles only change the texture, which needs no new pipeline. */
@@ -115,6 +131,13 @@ export function createTileOverlay(
 	return {
 		mesh,
 		bytes: () => bytes,
+		/** Shows the tile that was installed, or takes it off the screen at once. */
+		show(on: boolean) {
+			if (on && !mesh.visible) share = 0;
+			mesh.visible = on;
+		},
+		/** Whether more of the tile is to come with the next draw. */
+		comes: () => mesh.visible && share < 1,
 		/**
 		 * Show one pass: upload it (premultiplied half float; alpha is the ownership mask), or bind
 		 * `clean`, the same tile as the display denoiser left it on the GPU.

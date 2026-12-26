@@ -15,7 +15,7 @@
 import type { Node as Tsl } from 'three/webgpu';
 import type { SkylightRole } from '../resources/material-descriptor';
 import { MeshLambertMaterial, MeshStandardMaterial, type Material } from 'three';
-import { diffuseColor, diffuseContribution, uniform } from 'three/tsl';
+import { diffuseColor, diffuseContribution, float, metalness, step, uniform } from 'three/tsl';
 import {
 	LightingNode,
 	MeshLambertNodeMaterial,
@@ -54,6 +54,8 @@ class SpatialEnvironmentNode extends LightingNode {
 		private readonly caustic: Node | null = null,
 		/** WS2 navigation term: irradiance that comes back from surfaces caustics lit. */
 		private readonly causticReturn: Node | null = null,
+		/** Whether it is a surface of the World, and not the open ground around it. */
+		private readonly interior = false,
 	) {
 		super();
 	}
@@ -62,6 +64,9 @@ class SpatialEnvironmentNode extends LightingNode {
 		const context = builder.context as {
 			iblIrradiance: Node;
 			irradiance: Node;
+			radiance: Node;
+			/** How much of its reflection a surface has from a picture of its Room, if it reads one. */
+			localReflectionShare?: Tsl<'float'>;
 			reflectedLight: { directDiffuse: Node; indirectDiffuse: Node };
 		};
 		if (this.capture) {
@@ -79,6 +84,22 @@ class SpatialEnvironmentNode extends LightingNode {
 		if (this.physical) {
 			const target = context.iblIrradiance;
 			target.assign(target.mul(this.geographic.oneMinus()).add(irradiance));
+			if (this.interior) {
+				// Three takes from the diffuse light what the surface reflects, also where it is given
+				// nothing to reflect: rough paint, wood and plaster, which read no picture of the Room.
+				// Such a lobe is so wide that it reflects about the mean of all that arrives. Under any
+				// other sky than the geographic one the environment map is what they reflect.
+				const rest = float(1).sub(context.localReflectionShare ?? 0);
+				const dielectric = step(metalness, 0.5);
+				context.radiance.addAssign(
+					irradiance.mul(
+						rest
+							.mul(dielectric)
+							.mul(this.geographic)
+							.mul(1 / Math.PI),
+					),
+				);
+			}
 		} else {
 			context.irradiance.addAssign(irradiance);
 		}
@@ -138,6 +159,7 @@ export function createMaterialBinding(input: {
 				false,
 				input.caustic?.() ?? null,
 				input.causticReturn?.() ?? null,
+				true,
 			) as never;
 		material.addEventListener('dispose', () => {
 			variants.get(material)?.dispose();

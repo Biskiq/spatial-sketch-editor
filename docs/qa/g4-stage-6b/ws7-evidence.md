@@ -12,12 +12,14 @@ time, so the film, the frozen pictures and the repeat without a film show the sa
 
 | Take | What happens |
 | --- | --- |
-| `lamp` | The centre fixture sweeps, reverses twice as fast, jumps, rests, and goes back by undo |
+| `lamp` | The centre fixture sweeps, reverses twice as fast, jumps, rests, and goes back to where it was |
 | `opaque` | The baffle leaves the neutral panel uncovered, then covers it again |
 | `metal` | The brass cylinder moves across its plinth and back |
 | `glass` | The glass orb moves along its plinth and back |
-| `sun` | The hour runs from 8.2 to 9.6 and returns by undo |
+| `sun` | The hour runs from 8.2 to 9.6 and jumps back |
 | `camera` | The eye moves, the World rests |
+
+A state from before comes back as a new revision that holds the same. The editor's own undo is not driven here.
 
 Each runs on the Stage and on the detached Preview, one surface at a time, as in the product.
 
@@ -63,3 +65,8 @@ No limit changed. These changed how a picture is taken:
 - Each first picture is also set against a reference that is drawn, not traced (`firstToDrawn`). Pictures in motion are
   drawn, and the drawn and the traced view of one settled state differ by more than the limits. The limits still apply
   to the traced reference.
+- An independent review found ways in which the driver could have hidden a fault. Since then it reports light without the
+  cut at four times the median (`uncut`), pictures taken in the middle of a motion with all its history (`moving`),
+  blank canvases, the first picture of a film apart from the others, and whether each traced picture was refined to its
+  end. It also names every limit that is missed. The first picture of a new Sky must differ from the one before, not
+  only be lit by another Sky.

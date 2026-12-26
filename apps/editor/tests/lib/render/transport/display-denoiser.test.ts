@@ -113,6 +113,7 @@ describe('stage with a display denoiser', () => {
 		const camera = new PerspectiveCamera(40, 1.5, 0.1, 100);
 		const scene = new Scene();
 		const seen: TracePass[] = [];
+		const invalidate = vi.fn();
 		const stage = createG3Stage({
 			client: {
 				epoch: () => EPOCH,
@@ -125,7 +126,7 @@ describe('stage with a display denoiser', () => {
 			size: () => [48, 32],
 			denoiser,
 			onPass: (pass) => seen.push(pass),
-			invalidate: () => {},
+			invalidate,
 		});
 		const settle = async () => {
 			stage.frame();
@@ -141,7 +142,7 @@ describe('stage with a display denoiser', () => {
 			epoch: EPOCH,
 			pass: passOf(jobs.at(-1)!.job.view.key, spp, final),
 		});
-		return { stage, jobs, cleaning, denoiser, camera, seen, settle, flush, outcome };
+		return { stage, scene, invalidate, jobs, cleaning, denoiser, camera, seen, settle, flush, outcome };
 	}
 
 	it('shows the cleaned tile, reports the traced pass, and rests after the last one', async () => {
@@ -161,6 +162,55 @@ describe('stage with a display denoiser', () => {
 		expect(h.denoiser.rest).toHaveBeenCalledTimes(1);
 		await h.settle();
 		expect(h.jobs).toHaveLength(1);
+	});
+
+	it('comes over the drawn picture little by little, and goes at once', async () => {
+		const h = harness();
+		await h.settle();
+		h.jobs[0]!.resolve(h.outcome(4, true));
+		await h.flush();
+		h.cleaning[0]!.done({});
+		await h.flush();
+		const { overlay } = h.stage;
+		const { colorNode } = overlay.material as unknown as { colorNode: { bNode: { value: number } } };
+		const draw = () => {
+			overlay.onBeforeRender(
+				null as never,
+				h.scene,
+				h.camera,
+				null as never,
+				null as never,
+				null as never,
+			);
+			return colorNode.bNode.value;
+		};
+		const shares: number[] = [];
+		const asked = h.invalidate.mock.calls.length;
+		for (let i = 0; i < 40; i++) {
+			h.stage.frame();
+			shares.push(draw());
+			vi.advanceTimersByTime(20);
+		}
+		const steps = shares.map((share, i) => share - (shares[i - 1] ?? 0));
+		expect(Math.max(...steps)).toBeLessThanOrEqual(1 / 30 + 1e-9);
+		expect(steps[0]).toBeGreaterThan(0);
+		expect(shares.at(-1)).toBe(1);
+		// It asks for a frame before each draw until all of it is there, and then for no more.
+		const draws = shares.findIndex((share) => share === 1) + 1;
+		expect(h.invalidate.mock.calls.length - asked).toBe(draws);
+		// A picture to keep has all of it from the start.
+		h.camera.position.x += 1;
+		h.stage.frame();
+		expect(overlay.visible).toBe(false);
+		await h.settle();
+		h.jobs[1]!.resolve(h.outcome(4, true));
+		await h.flush();
+		h.cleaning.at(-1)!.done({});
+		await h.flush();
+		overlay.userData.whole = true;
+		expect(draw()).toBe(1);
+		overlay.userData.whole = false;
+		expect(draw()).toBeLessThan(0.1);
 	});
 
 	it('shows the pass as traced when it cannot be cleaned', async () => {

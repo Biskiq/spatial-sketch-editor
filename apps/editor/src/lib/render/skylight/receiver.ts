@@ -733,6 +733,10 @@ export function createSkylightReceiver() {
 		clearCausticNavigation,
 		/** Whether settled caustic light is on screen. */
 		hasCaustics: () => causticSiteInstalled || causticChartInstalled,
+		/** Whether light that went through glass is in the picture, for this view or for all. */
+		showsThrown: () =>
+			causticPresentationEnabled &&
+			(causticSiteInstalled || causticChartInstalled || thrownScale > 0),
 		/** Whether surfaces show what they send on of caustic light; only a comparison turns it off. */
 		showsReturn: () => causticReturnPresentationEnabled,
 		/** Shows caustic light that was found for one view; its picture is written by whoever asks. */

@@ -157,17 +157,24 @@ const finiteSignedScaled = (values: ArrayLike<number>, length: number): boolean 
 	return true;
 };
 
-/** Project one signed or nonnegative triple to nonnegative display RGB (E2 once). */
+/**
+ * Project one signed or nonnegative triple to nonnegative display RGB (E2 once). Light that is
+ * negative by less than `tolerance`, the error of the solves it is the difference of, is none.
+ */
 function projectNavigationTriple(
 	values: ArrayLike<number>,
 	offset: number,
 	spectralFirst: boolean,
+	tolerance?: number,
 ): [number, number, number] | null {
 	const lane = [values[offset] ?? 0, values[offset + 1] ?? 0, values[offset + 2] ?? 0] as const;
 	if (!lane.every(Number.isFinite)) return null;
 	if (!spectralFirst) return [Math.max(0, lane[0]), Math.max(0, lane[1]), Math.max(0, lane[2])];
 	const projection = projectDisplayNonNegative({ dual: lane }, 'rec709-display');
-	if (projection.status !== 'feasible' || !projection.projectedRgb) return null;
+	if (projection.status !== 'feasible' || !projection.projectedRgb) {
+		const size = Math.max(1, ...lane.map(Math.abs));
+		return projection.yPre >= -(tolerance ?? READBACK_ROUNDOFF * size) ? [0, 0, 0] : null;
+	}
 	return [
 		Math.max(0, projection.projectedRgb[0]),
 		Math.max(0, projection.projectedRgb[1]),
@@ -213,6 +220,33 @@ function chartCandidates(
 	return out.sort((a, b) => (a.patchKey < b.patchKey ? -1 : a.patchKey > b.patchKey ? 1 : 0));
 }
 
+/** How much light the two solves pass on whose difference is a readback, and their certified error. */
+function solveErrorOf(
+	{ ordinary, combined, provenance }: CausticCandidatePayload['readback'],
+	channels: number,
+) {
+	const own = ordinary?.patches?.exitance;
+	const both = combined?.patches?.exitance;
+	const exitanceScale =
+		own?.length === channels && both?.length === channels
+			? Float64Array.from(own, (value, i) => Math.max(Math.abs(value), Math.abs(both[i]!)))
+			: undefined;
+	const certificate = provenance?.d1Certificate;
+	const solverBound =
+		certificate?.kind === 'd1-physical' &&
+		Number.isFinite(certificate.bound) &&
+		certificate.bound > 0
+			? certificate.bound
+			: 0;
+	return { exitanceScale, solverBound };
+}
+
+/** What the luminance of patch `i` may fall below nothing by. */
+const toleranceOf = (scales: ArrayLike<number> | undefined, i: number, solverBound: number) =>
+	READBACK_ROUNDOFF *
+		Math.max(1, scales?.[3 * i] ?? 0, scales?.[3 * i + 1] ?? 0, scales?.[3 * i + 2] ?? 0) +
+	2 * solverBound;
+
 export function validateCausticNavigationPayload(
 	payload: CausticCandidatePayload,
 	request: CausticNavigationRequest,
@@ -249,14 +283,7 @@ export function validateCausticNavigationPayload(
 	const total = readback.caustic.patches.total;
 	const bounce = readback.caustic.patches.bounce;
 	const firstResponse = readback.caustic.patches.firstResponse;
-	const ordinaryExitance = readback.ordinary?.patches?.exitance;
-	const combinedExitance = readback.combined?.patches?.exitance;
-	let exitanceScale: Float64Array | undefined;
-	if (ordinaryExitance?.length === channels && combinedExitance?.length === channels) {
-		exitanceScale = new Float64Array(channels);
-		for (let i = 0; i < channels; i++)
-			exitanceScale[i] = Math.max(Math.abs(ordinaryExitance[i]!), Math.abs(combinedExitance[i]!));
-	}
+	const { exitanceScale, solverBound } = solveErrorOf(readback, channels);
 	const bounceScale = new Float64Array(channels);
 	for (let i = 0; i < channels; i++)
 		bounceScale[i] = Math.max(
@@ -264,20 +291,14 @@ export function validateCausticNavigationPayload(
 			Math.abs(total[i] ?? 0),
 			Math.abs(firstResponse?.[i] ?? 0),
 		);
-	const certificate = readback.provenance?.d1Certificate;
-	const solverBound =
-		certificate?.kind === 'd1-physical' &&
-		Number.isFinite(certificate.bound) &&
-		certificate.bound > 0
-			? certificate.bound
-			: 0;
 	if (spectralFirst) {
 		if (!finiteSignedScaled(total, channels)) return 'invalid-caustic-navigation-total';
 		if (!finiteSignedScaled(bounce, channels)) return 'invalid-caustic-navigation-bounce';
 		for (let i = 0; i < count; i++) {
-			if (projectNavigationTriple(total, i * 3, true) === null)
+			const of = (scale: ArrayLike<number> | undefined) => toleranceOf(scale, i, solverBound);
+			if (projectNavigationTriple(total, i * 3, true, of(exitanceScale)) === null)
 				return 'invalid-caustic-navigation-total';
-			if (projectNavigationTriple(bounce, i * 3, true) === null)
+			if (projectNavigationTriple(bounce, i * 3, true, of(bounceScale)) === null)
 				return 'invalid-caustic-navigation-bounce';
 		}
 	} else {
@@ -402,13 +423,19 @@ export async function evaluateCausticNavigation(
 
 	/** What each patch sends on, as radiance; patches without an entry in the solve are `NaN`. */
 	const sent = new Float64Array(3 * set.patches.length);
+	const { exitanceScale, solverBound } = solveErrorOf(readback, patchTotal.length);
 	for (const [target, patch] of set.patches.entries()) {
 		const pi = patchIndexByKey.get(patch.key);
 		const total =
 			pi === undefined
 				? null
 				: spectralFirst
-					? projectNavigationTriple(patchTotal, pi * 3, true)
+					? projectNavigationTriple(
+							patchTotal,
+							pi * 3,
+							true,
+							toleranceOf(exitanceScale, pi, solverBound),
+						)
 					: [patchTotal[pi * 3]!, patchTotal[pi * 3 + 1]!, patchTotal[pi * 3 + 2]!];
 		if (pi !== undefined && total === null)
 			return withheld(epoch, 'invalid-caustic-navigation-total');
