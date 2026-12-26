@@ -539,4 +539,77 @@ describe('certifiedExcludedCastersForSource', () => {
 		expect(diffuseCert.unreachable.has('mirror')).toBe(true);
 		expect(glossyCert.unreachable.has('mirror')).toBe(false);
 	});
+
+	it('bounds uninterrupted candidate-rejection work on 96 opaque slats plus an 8,192-triangle adjacent subdivided panel', () => {
+		// Reviewer P1 watchdog witness: 96 coplanar opaque slats fragmenting the uncovered region,
+		// followed by an adjacent 64x64 subdivided panel (8,192 triangles) on the same plane.
+		const occs = new Map<string, unknown>();
+		const slats = 96;
+		const pitch = 1.0 / slats;
+		const slatWidth = pitch * 0.5;
+		for (let i = 0; i < slats; i++) {
+			const x0 = -0.5 + i * pitch;
+			occs.set(`slat-${i}`, makeQuadOcc(x0, x0 + slatWidth, -1, 1, 2, 'opaque'));
+		}
+		// Adjacent subdivided panel on the exact same plane z = 2 (64 x 64 grid = 8,192 tris) covering x ∈ [0.49, 2.5].
+		const gx = 64;
+		const gy = 64;
+		const verts: number[] = [];
+		const idx: number[] = [];
+		for (let iy = 0; iy <= gy; iy++) {
+			const y = -1 + (2 * iy) / gy;
+			for (let ix = 0; ix <= gx; ix++) {
+				const x = 0.49 + (2.01 * ix) / gx;
+				verts.push(x, y, 2);
+			}
+		}
+		for (let iy = 0; iy < gy; iy++) {
+			for (let ix = 0; ix < gx; ix++) {
+				const a = iy * (gx + 1) + ix;
+				const b = a + gx + 1;
+				idx.push(a, a + 1, b, a + 1, b + 1, b);
+			}
+		}
+		occs.set('subdivided-panel', {
+			bounds: { min: { x: 0.49, y: -1, z: 1.99 }, max: { x: 2.5, y: 1, z: 2.01 } },
+			mesh: { data: { position: new Float32Array(verts), index: new Uint32Array(idx) } },
+			record: { world: IDENTITY },
+			materials: [{ surface: { kind: 'opaque' }, coverage: null, side: 2 }],
+		});
+		occs.set('caster', makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0]));
+		const scene = { occurrences: occs } as unknown as OpticalScene;
+
+		let maxStepMs = 0;
+		const cacheGen = buildOpaqueBlockerCacheSteps(scene);
+		let cacheRes: readonly import('$lib/render/g4/caster-visibility').OpaqueBlockerTri[] = [];
+		for (;;) {
+			const t0 = performance.now();
+			const n = cacheGen.next();
+			const dt = performance.now() - t0;
+			if (dt > maxStepMs) maxStepMs = dt;
+			if (n.done) {
+				cacheRes = n.value;
+				break;
+			}
+		}
+		expect(cacheRes.length).toBe(slats * 2 + gx * gy * 2);
+
+		const certGen = certifiedDistantOcclusionSteps(scene, sunSource([0, 0, 1], 0.00465047), ['caster'], {
+			cachedOpaqueTris: cacheRes,
+		});
+		let cert: import('$lib/render/g4/caster-visibility').DistantOcclusionCertificate | null = null;
+		for (;;) {
+			const t0 = performance.now();
+			const n = certGen.next();
+			const dt = performance.now() - t0;
+			if (dt > maxStepMs) maxStepMs = dt;
+			if (n.done) {
+				cert = n.value;
+				break;
+			}
+		}
+		// Must stay non-occluded (slats leave gaps!) AND every step well below 32 ms watchdog.
+		expect(cert!.directOccluded.has('caster')).toBe(false);
+		expect(maxStepMs).toBeLessThan(16);
+	});
 });

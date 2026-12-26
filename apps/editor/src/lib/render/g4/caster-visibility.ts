@@ -42,6 +42,7 @@ const EXACT_PLANE_NORMAL_DOT = 1 - 1e-14;
 const EXACT_PLANE_VERTEX_TOL_M = 1e-12;
 const MAX_UNCOVERED_POLYS = 256;
 const MAX_SUBTRACT_OPS = 4096;
+const MAX_PAIR_CHECKS = 32_768;
 const MAX_BUCKET_GROUPS = 8;
 const YIELD_TRIANGLES = 256;
 const YIELD_WORK_UNITS = 64;
@@ -254,33 +255,55 @@ function polyBounds(poly: readonly Point2[]): {
 /** Shared cooperative step budget across plane-group traversal and polygon subtraction. */
 type StepBudget = { units: number };
 
-/** Cooperative, work-bounded coverage check. Conservatively returns `false` if work cap is reached. */
+type BoundedPoly = {
+	readonly poly: Point2[];
+	readonly minU: number;
+	readonly maxU: number;
+	readonly minV: number;
+	readonly maxV: number;
+};
+
+function makeBoundedPoly(poly: readonly Point2[]): BoundedPoly {
+	const ccw = ensureLocalCcw(poly);
+	const b = polyBounds(ccw);
+	return { poly: ccw, ...b };
+}
+
+/** Cooperative, work-bounded coverage check. Charges BOTH candidate rejection and subtraction work. */
 function* coveredByTrianglesSteps(
 	subject: readonly Point2[],
 	tris: readonly ProjectedTri[],
 	budget: StepBudget,
 ): Generator<void, boolean, void> {
 	if (tris.length === 0) return false;
-	let uncovered: Point2[][] = [ensureLocalCcw(subject)];
+	let uncovered: BoundedPoly[] = [makeBoundedPoly(subject)];
 	let ops = 0;
+	let pairChecks = 0;
 	for (const t of tris) {
-		const next: Point2[][] = [];
-		for (const poly of uncovered) {
-			const b = polyBounds(poly);
-			if (b.maxU < t.minU || b.minU > t.maxU || b.maxV < t.minV || b.minV > t.maxV) {
-				next.push(poly);
-				continue;
-			}
-			ops += 1;
+		const next: BoundedPoly[] = [];
+		for (const item of uncovered) {
+			pairChecks += 1;
 			budget.units += 1;
-			if (ops > MAX_SUBTRACT_OPS) return false;
+			if (pairChecks > MAX_PAIR_CHECKS) return false;
 			if (budget.units >= YIELD_WORK_UNITS) {
 				budget.units = 0;
 				yield;
 			}
-			const rem = subtractTriangleFromConvex(poly, t.tri);
+			if (
+				item.maxU < t.minU ||
+				item.minU > t.maxU ||
+				item.maxV < t.minV ||
+				item.minV > t.maxV
+			) {
+				next.push(item);
+				continue;
+			}
+			ops += 1;
+			budget.units += 3;
+			if (ops > MAX_SUBTRACT_OPS) return false;
+			const rem = subtractTriangleFromConvex(item.poly, t.tri);
 			for (const piece of rem) {
-				next.push(piece);
+				next.push(makeBoundedPoly(piece));
 				if (next.length > MAX_UNCOVERED_POLYS) return false;
 			}
 		}
