@@ -62,6 +62,7 @@ export type DiffuseJob = {
 		string,
 		{
 			rho: [number, number, number];
+			gloss?: [number, number, number];
 			labels?: string[];
 			wet?: import('@portfolio/project-model/materials').Wettable;
 		},
@@ -109,6 +110,7 @@ export function resultTransfers(
 		receivers.uncertain,
 	];
 	if (patches) arrays.push(patches.area, patches.rho, patches.h0, patches.b, patches.withheld);
+	if (patches?.send) arrays.push(patches.send);
 	const caustic = outcome.result.caustic;
 	if (caustic) {
 		if (caustic.incident) arrays.push(caustic.incident);
@@ -175,6 +177,7 @@ export function ordinaryBaselineResult(result: DiffusePublication): DiffuseResul
 			keys: [...patches.keys],
 			area: Float64Array.from(patches.area),
 			rho: Float64Array.from(patches.rho),
+			...(patches.send ? { send: Float64Array.from(patches.send) } : {}),
 			h0: Float64Array.from(patches.h0),
 			b: Float64Array.from(ordinary.b),
 			withheld: Uint8Array.from(ordinary.withheld),

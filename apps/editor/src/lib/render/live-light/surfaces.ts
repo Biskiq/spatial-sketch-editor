@@ -14,7 +14,7 @@ import { drawableKey } from './kit';
 import type { LiveMove } from './engine';
 
 type Entries = ReturnType<typeof participants>;
-type Reflectance = ReadonlyMap<string, { readonly rho: Rgb }>;
+type Reflectance = ReadonlyMap<string, { readonly rho: Rgb; readonly gloss?: Rgb }>;
 
 /** How a surface mirrors: metal by its colour, anything else by the thin coat that it has. */
 export type Gloss = { readonly f0: Rgb; readonly roughness: number; readonly metal: boolean };
@@ -97,7 +97,7 @@ export type Changes = {
 export function changesOf(then: Surfaces, now: Surfaces, table: Reflectance): Changes | string {
 	if (then.size !== now.size) return 'other-surfaces';
 	const moves: LiveMove[] = [];
-	const reflectance = new Map<string, { readonly rho: Rgb }>();
+	const reflectance = new Map<string, { readonly rho: Rgb; readonly gloss?: Rgb }>();
 	const casters: string[] = [];
 	for (const [path, was] of then) {
 		const is = now.get(path);

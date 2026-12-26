@@ -134,6 +134,8 @@ export type State = {
 	/** WS1b dielectric medium/caster revision key this state was built for. */
 	dielectricKey?: string;
 	x: Float64Array;
+	/** What of `x` left by the matte part of each patch. */
+	matte: Float64Array;
 	display: Map<DisplayLevel, DisplayRetained>;
 	/** Retained D2 partition; the factorization cache lives on the engine. */
 	hierarchy: Hierarchy | null;

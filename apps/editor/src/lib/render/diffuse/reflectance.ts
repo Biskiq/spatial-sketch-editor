@@ -35,6 +35,8 @@ export type Reflectance = {
 	/** Fully wet ρ, integrated from the wet parameter set itself (never a scale of the dry ρ). */
 	wetRho?: [number, number, number];
 	rho: [number, number, number];
+	/** What a dull surface reflects besides ρ, off its interface: see `DULL_ROUGHNESS`. */
+	gloss?: [number, number, number];
 	labels: string[];
 };
 
@@ -125,6 +127,13 @@ type Readable = Material & {
 const pow2 = (v: number) => v * v;
 
 /**
+ * From here on a reflection is so broad (α ≥ 0.1, as `BOUNCE_MIN_BREADTH`) that light between
+ * surfaces may go on as if it had left a matte one. Four percent at each bounce seem little, but in
+ * a room of light walls they are a fifth of all bounced light.
+ */
+export const DULL_ROUGHNESS = Math.sqrt(0.1);
+
+/**
  * Effective diffuse reflectance of one display material (linear working colour
  * space). `vertexColor` is the drawing geometry's mean, when it carries one.
  */
@@ -178,6 +187,7 @@ export function reflectanceOf(
 	if (metalness > 0) labels.add('metallic');
 	// three.js PhysicalLightingModel: roughness floor 0.0525 (geometry roughness ≈ 0 on flat World faces).
 	const roughness = Math.min(1, Math.max(0.0525, (m.roughness ?? 1) * (appearance.roughness ?? 1)));
+	const gloss: [number, number, number] = [0, 0, 0];
 	const rho = base.map((albedo, c) => {
 		let f0: number;
 		let f90: number;
@@ -194,11 +204,13 @@ export function reflectanceOf(
 			f0 = 0.04 * (1 - metalness) + albedo * metalness;
 			f90 = 1;
 		}
-		let value = albedo * (1 - metalness) * interfaceTransmission(f0, f90, roughness);
+		const through = interfaceTransmission(f0, f90, roughness);
+		let value = albedo * (1 - metalness) * through;
+		if (roughness >= DULL_ROUGHNESS) gloss[c] = 1 - through;
 		if (physical && (m.clearcoat ?? 0) > 0) value *= 1 - m.clearcoat! * CLEARCOAT_FLUX_FRESNEL;
 		return value;
 	}) as [number, number, number];
-	return { rho, labels: [...labels] };
+	return { rho, ...(gloss.some((v) => v > 0) ? { gloss } : {}), labels: [...labels] };
 }
 
 /**
@@ -237,8 +249,10 @@ export function wettableReflectance(material: Material, wet: Wettable) {
 	);
 	// The film has its own roughness, and its colour above already holds the image mean.
 	const film: MeanAppearance = { ...appearance, color: [1, 1, 1], roughness: 1 };
+	const { rho, gloss } = reflectanceOf(dry, appearance);
 	return {
-		rho: reflectanceOf(dry, appearance).rho,
+		rho,
+		...(gloss ? { gloss } : {}),
 		wetRho: reflectanceOf(wetView, wet.porous ? film : appearance).rho,
 	};
 }

@@ -128,7 +128,7 @@ export function participantReflectance(entries: Entries): {
 				? { rho: [0, 0, 0] as Rgb, labels: ['uncertain-participant'] }
 				: admittedReflectance(material, vertexMean(material.uuid));
 			table.set(drawableIdOf(material), entry);
-			return `${JSON.stringify('wet' in entry ? [entry.wet, entry.wetRho?.map(round)] : null)}:${entry.rho.map(round).join(',')}:${entry.labels.join('+')}`;
+			return `${JSON.stringify('wet' in entry ? [entry.wet, entry.wetRho?.map(round)] : null)}:${[...entry.rho, ...(entry.gloss ?? [])].map(round).join(',')}:${entry.labels.join('+')}`;
 		});
 		// Reflectance identity is the ordered slot values, not a runtime mesh UUID:
 		// the same World must key identically on the Stage, in Preview and after reopen.

@@ -374,6 +374,7 @@ struct Uniforms { patches: u32, samples: u32, spare: vec2u, strength: vec4f }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> from_: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> to: array<vec4f>;
+/** Of each patch: what it reflects of a source, and what it passes on of all other light. */
 @group(0) @binding(3) var<storage, read> reflect_: array<vec4f>;
 @group(0) @binding(4) var<storage, read> sent: array<vec4f>;
 @group(0) @binding(5) var<storage, read> offsets: array<u32>;
@@ -390,7 +391,7 @@ fn tally(@builtin(global_invocation_id) id: vec3u) {
 @compute @workgroup_size(64)
 fn drive(@builtin(global_invocation_id) id: vec3u) {
 	if (id.x >= u.patches) { return; }
-	to[id.x] += vec4f(reflect_[id.x].xyz * u.strength.xyz * from_[id.x].xyz, 0.);
+	to[id.x] += vec4f(reflect_[2u * id.x].xyz * u.strength.xyz * from_[id.x].xyz, 0.);
 }
 /** All light of a patch: what it sends out at once and what it passes on. */
 @compute @workgroup_size(64)
@@ -406,7 +407,7 @@ fn exchange(@builtin(global_invocation_id) id: vec3u) {
 		let link = links[e];
 		sum += bitcast<vec3f>(link.xyz) * from_[link.w].xyz;
 	}
-	to[id.x] = vec4f(reflect_[id.x].xyz * sum, 0.);
+	to[id.x] = vec4f(reflect_[2u * id.x + 1u].xyz * sum, 0.);
 }
 /** What the links lack since objects moved: the rays that changed, as they are less as they were. */
 @compute @workgroup_size(16)
@@ -423,7 +424,7 @@ fn shift(@builtin(global_invocation_id) id: vec3u) {
 		if (was < ${RAY_SKY}u) { change -= leftOf(ray.w) * from_[was].xyz; }
 		sum += length(bitcast<vec3f>(ray.xyz)) * change;
 	}
-	to[id.x] = vec4f(max(vec3f(0.), to[id.x].xyz + reflect_[id.x].xyz * sum), 0.);
+	to[id.x] = vec4f(max(vec3f(0.), to[id.x].xyz + reflect_[2u * id.x + 1u].xyz * sum), 0.);
 }
 `;
 

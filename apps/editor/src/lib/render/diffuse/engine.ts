@@ -48,7 +48,7 @@ import { memoryLedger } from './memory';
 import { newPortalStats } from './portal';
 import { committedPortalEpoch, measurePortalTable, preparePortalGuides } from './portal-phase';
 import { exchangePhase } from './exchange-phase';
-import { prepareReflectance } from './reflectance-phase';
+import { matteOf, prepareReflectance } from './reflectance-phase';
 import type { PortalTable } from './portal';
 import { stageBaselines } from './paired';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
@@ -95,8 +95,11 @@ type OrdinaryCache = {
 	readonly optionsKey: string;
 	readonly mediumKey: string;
 	readonly rho: Float64Array;
+	readonly send: Float64Array;
 	readonly h0: Float64Array;
 	readonly x: Float64Array;
+	/** What of `x` left by the matte part of each patch. */
+	readonly matte: Float64Array;
 	readonly withheld: Uint8Array;
 	readonly status: Solution['status'];
 	readonly residual: number;
@@ -459,12 +462,12 @@ export class DiffuseEngine {
 		// G3 must read B_ordinary / π so caustic bounce is never double-counted.
 		const useOrdinary =
 			this.#ordinary !== null && this.#ordinary.operatorGeneration === state.operator.generation;
-		const x = useOrdinary ? this.#ordinary!.x : state.x;
+		const matte = useOrdinary ? this.#ordinary!.matte : state.matte;
 		const withheld = useOrdinary ? this.#ordinary!.withheld : this.#withheld;
 		return closureOf({
 			patches: set.patches,
 			occurrences: set.occurrences,
-			exitance: x,
+			exitance: matte,
 			withheld,
 		});
 	}
@@ -834,7 +837,7 @@ export class DiffuseEngine {
 
 		// Reflectance and warm start.
 		const labels = new Set<string>();
-		const { rho, x0 } = prepareReflectance(scene, set, request, previous, labels);
+		const { rho, send, x0 } = prepareReflectance(scene, set, request, previous, labels);
 		// The cycle appends the final refined basis and the albedo to this key, so a
 		// residual dipole split or a repaint can never reuse another system's factors.
 		if (accelerator) accelerator.cacheKey = hierarchyKey;
@@ -853,6 +856,7 @@ export class DiffuseEngine {
 				cached.rho.length === rho.length &&
 				cached.h0.length === h0.length &&
 				sameFloat64(cached.rho, rho) &&
+				sameFloat64(cached.send, send) &&
 				sameFloat64(cached.h0, h0);
 			if (canReuse && cached) {
 				ordinaryCacheNext = cached;
@@ -861,24 +865,34 @@ export class DiffuseEngine {
 				const ordSolution: Solution = request.pause
 					? await solveCooperative(
 							operator,
-							rho,
+							send,
 							h0,
 							x0,
 							o,
 							checkpoint,
 							accelerator ?? undefined,
 							null,
+							rho,
 						)
-					: solve(operator, rho, h0, x0, o, accelerator ?? undefined, null);
+					: solve(operator, send, h0, x0, o, accelerator ?? undefined, null, rho);
 				const ordRho = Float64Array.from(rho);
 				const ordH0 = Float64Array.from(h0);
+				const ordSend = Float64Array.from(send);
+				const matte = matteOf(
+					ordSolution.x,
+					h0.map((v, k) => rho[k]! * v),
+					rho,
+					send,
+				);
 				ordinaryCacheNext = {
 					operatorGeneration: operator.generation,
 					optionsKey,
 					mediumKey,
 					rho: ordRho,
+					send: ordSend,
 					h0: ordH0,
 					x: ordSolution.x,
+					matte,
 					withheld: ordSolution.withheld,
 					status: ordSolution.status,
 					residual: ordSolution.residual,
@@ -889,6 +903,8 @@ export class DiffuseEngine {
 						ordSolution.x.byteLength +
 						ordSolution.withheld.byteLength +
 						ordRho.byteLength +
+						ordSend.byteLength +
+						matte.byteLength +
 						ordH0.byteLength,
 				};
 			}
@@ -896,22 +912,24 @@ export class DiffuseEngine {
 		const solution: Solution = request.pause
 			? await solveCooperative(
 					operator,
-					rho,
+					send,
 					h0,
 					ordinaryCacheNext ? ordinaryCacheNext.x : x0,
 					o,
 					checkpoint,
 					accelerator ?? undefined,
 					causticResolution && causticResolution.inject ? causticResolution.rhs : null,
+					rho,
 				)
 			: solve(
 					operator,
-					rho,
+					send,
 					h0,
 					ordinaryCacheNext ? ordinaryCacheNext.x : x0,
 					o,
 					accelerator ?? undefined,
 					causticResolution && causticResolution.inject ? causticResolution.rhs : null,
+					rho,
 				);
 		if (sharedExchange && !sharedExchange.setCertificate(solution)) {
 			// Safe withholding: discard this attempt's shared rows/cache and deliver a
@@ -1101,6 +1119,7 @@ export class DiffuseEngine {
 			operator,
 			...(chordsWeighed ? { operatorChordMode: chordMode } : {}),
 			x: solution.x,
+			matte: matteOf(solution.x, first, rho, send),
 			display,
 			hierarchy,
 			hierarchyKey,
@@ -1203,6 +1222,7 @@ export class DiffuseEngine {
 				keys: set.patches.map((p) => p.key),
 				area: Float64Array.from(operator.area),
 				rho,
+				...(send.some((v, k) => v !== rho[k]) ? { send } : {}),
 				h0,
 				b: Float64Array.from(x),
 				withheld,

@@ -100,6 +100,7 @@ type Retained = {
 	receivers: Iterable<{ row: RayRow; shadows: Map<string, ShadowRow> }>;
 	operator: { bytes: number };
 	x: Float64Array;
+	matte: Float64Array;
 	display: Map<
 		DisplayLevel,
 		{
@@ -202,6 +203,7 @@ function visitHeld(
 	}
 	visit(state.operator, state.operator.bytes, 'operator');
 	visit(state.x, state.x.byteLength, 'solution');
+	visit(state.matte, state.matte.byteLength, 'solution');
 }
 
 /**

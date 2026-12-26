@@ -257,11 +257,13 @@ export function solve(
 	accelerator?: Accelerator,
 	/** Already-reflected Q-only caustic first response, added to the ordinary RHS. */
 	causticRhs?: Float64Array | null,
+	/** What patches reflect of `h0`, when they pass bounced light on by another share. */
+	of: Float64Array = rho,
 ): Solution {
 	const start = performance.now();
 	const n = op.n;
 	const b = new Float64Array(3 * n);
-	for (let k = 0; k < b.length; k++) b[k] = rho[k]! * h0[k]!;
+	for (let k = 0; k < b.length; k++) b[k] = of[k]! * h0[k]!;
 	if (causticRhs) for (let k = 0; k < b.length; k++) b[k] = b[k]! + causticRhs[k]!;
 	const withheld = losslessWithheld(op, rho, b);
 	for (let i = 0; i < n; i++) if (withheld[i]) b[i * 3] = b[i * 3 + 1] = b[i * 3 + 2] = 0;
@@ -376,11 +378,12 @@ export async function solveCooperative(
 	checkpoint: () => Promise<void>,
 	accelerator?: Accelerator,
 	causticRhs?: Float64Array | null,
+	of: Float64Array = rho,
 ): Promise<Solution> {
 	const start = performance.now();
 	const n = op.n;
 	const b = new Float64Array(3 * n);
-	for (let k = 0; k < b.length; k++) b[k] = rho[k]! * h0[k]!;
+	for (let k = 0; k < b.length; k++) b[k] = of[k]! * h0[k]!;
 	if (causticRhs) for (let k = 0; k < b.length; k++) b[k] = b[k]! + causticRhs[k]!;
 	const withheld = losslessWithheld(op, rho, b);
 	for (let i = 0; i < n; i++) if (withheld[i]) b[i * 3] = b[i * 3 + 1] = b[i * 3 + 2] = 0;

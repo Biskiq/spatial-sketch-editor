@@ -65,6 +65,26 @@ describe('D1 analytic transport and solve', () => {
 		expect(Math.abs(reflected / ((rho * injected) / (1 - rho)) - 1)).toBeLessThan(1e-4);
 	});
 
+	it('passes bounced light on by the sheen of dull surfaces too, and tells the matte part apart', async () => {
+		const [rho, gloss] = [0.7, 0.05];
+		const world = opticalWorld([group(sealedRoom([4, 3, 5], lambert(rho)))]);
+		await world.install();
+		const engine = new DiffuseEngine({ rays: 256, maxRays: 256, tolerance: 1e-6 });
+		const result = await engine.update(world.scene, {
+			reflectance: new Map([...world.reflectance()].map(([id, entry]) => [id, { ...entry, gloss: [gloss, gloss, gloss] }])),
+			sources: point([1.3, 1.7, 2.1], 40), receivers: [], changes: world.take(),
+		});
+		if (result === 'cancelled') throw new Error('cancelled');
+		const { area, h0, b } = result.patches;
+		const state = engine.closure()!.state!();
+		const sum = (of: ArrayLike<number>) => area.reduce((all, a, i) => all + a * of[i * 3]!, 0);
+		// Straight from the lamp only the matte part counts: G4 follows the rest.
+		const first = rho * sum(h0);
+		expect(sum(b) / (first / (1 - rho - gloss))).toBeCloseTo(1, 4);
+		const matte = first + (rho / (rho + gloss)) * (sum(b) - first);
+		expect(sum(state.exitance) / matte).toBeCloseTo(1, 6);
+	});
+
 	it('withholds a lossless sealed room with a source instead of altering albedo', async () => {
 		const world = opticalWorld([group(sealedRoom([3, 3, 3], lambert(1)))]);
 		await world.install();
@@ -175,6 +195,10 @@ describe('D1 production reflectance adapter', () => {
 		expect(plain.rho[0]).toBeGreaterThan(0.9);
 		expect(plain.rho[0]).toBeLessThan(0.98);
 		expect(dielectric.color.r).toBe(1);
+		// A dull surface reflects the rest off its interface. A smooth one sends it one way only.
+		expect(plain.rho[0] + plain.gloss![0]).toBeCloseTo(1, 12);
+		expect(reflectanceOf(new MeshStandardMaterial({ roughness: 0.2 })).gloss).toBeUndefined();
+		expect(reflectanceOf(new MeshStandardMaterial({ roughness: 0.6, metalness: 1 })).gloss![0]).toBeGreaterThan(0.8);
 
 		expect(reflectanceOf(new MeshStandardMaterial({ metalness: 1 })).rho).toEqual([0, 0, 0]);
 		expect(reflectanceOf(new MeshStandardMaterial({ metalness: 0.5 })).labels).toContain('metallic');

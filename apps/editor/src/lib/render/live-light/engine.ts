@@ -1,6 +1,7 @@
 /** Follows the light of a solved World on the device that draws it. See `wgsl.ts`. */
 import type { GpuBuffer, GpuDevice, GpuEncoder, GpuPipeline } from '../gpu-view/device';
 import { USAGE } from '../gpu-view/device';
+import { passedOn } from '../diffuse/passed-on';
 import type { Rgb } from '../diffuse/types';
 import type { SkyInput } from '../skylight/atlas';
 import { IRRADIANCE_SIZE } from '../skylight/sampling';
@@ -115,7 +116,7 @@ export type LiveWorld = {
 	readonly lamps: readonly LiveLamp[];
 	readonly sky: SkyInput | null;
 	/** What each surface reflects, by its `drawableKey` in the solve. */
-	readonly reflectance: ReadonlyMap<string, { readonly rho: Rgb }>;
+	readonly reflectance: ReadonlyMap<string, { readonly rho: Rgb; readonly gloss?: Rgb }>;
 	readonly moves: readonly LiveMove[];
 	/** Bodies that focus light, by path. */
 	readonly casters: readonly string[];
@@ -180,7 +181,7 @@ export function createLiveEngine(
 	const sheets = filled(kit.sheets);
 	const points = filled(kit.points);
 	const normals = filled(kit.normals);
-	const reflect = room(patches * 16);
+	const reflect = room(patches * 32);
 	const offsets = filled(kit.offsets);
 	const links = filled(kit.links);
 	const met = room(patches * samples * 16);
@@ -672,10 +673,13 @@ export function createLiveEngine(
 		return { kernel: 'drive', group: own.groups.get(seen)!, x: across };
 	}
 	function paint(reflectance: LiveWorld['reflectance']): void {
-		const of = kit.drawables.map((drawable) => reflectance.get(drawable)?.rho ?? [0, 0, 0]);
-		const values = new Float32Array(4 * patches);
+		const of = kit.drawables.map((drawable) => {
+			const { rho = [0, 0, 0], gloss = [0, 0, 0] } = reflectance.get(drawable) ?? {};
+			return [...rho, 0, ...rho.map((v, c) => passedOn(v, gloss[c]!))];
+		});
+		const values = new Float32Array(8 * patches);
 		for (let i = 0; i < patches; i++)
-			if (kit.drawn[i] !== NO_ROW) values.set(of[kit.drawn[i]!]!, 4 * i);
+			if (kit.drawn[i] !== NO_ROW) values.set(of[kit.drawn[i]!]!, 8 * i);
 		device.queue.writeBuffer(reflect, 0, values);
 		shownReflectance = reflectance;
 	}

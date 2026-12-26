@@ -126,6 +126,8 @@ export type DiffuseResult = {
 		keys: string[];
 		area: Float64Array;
 		rho: Float64Array;
+		/** What patches pass on of bounced light, where that is not `rho`. */
+		send?: Float64Array;
 		h0: Float64Array;
 		b: Float64Array;
 		withheld: Uint8Array;
