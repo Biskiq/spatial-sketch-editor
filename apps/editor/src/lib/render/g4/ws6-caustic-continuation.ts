@@ -1766,9 +1766,11 @@ async function runProductionSession(
 			('plannedMesh' in input ? input.plannedMesh : null) ??
 			keptReceivers?.mesh ??
 			(plannedPartition && designs?.receivers(plannedPartition.partitionGeneration));
-		if (plannedPartition && known?.partitionGeneration === plannedPartition.partitionGeneration)
+		if (plannedPartition && known?.partitionGeneration === plannedPartition.partitionGeneration) {
 			activeMesh = known;
-		else if (plannedPartition) {
+			// The same cells, split in the same rounds, whoever did it.
+			if (plannedPartition.splitRounds.length > 0) labels.add('ws6-adaptive-replayed');
+		} else if (plannedPartition) {
 			sliceClock.beginUnit('ws6-partition-replay');
 			const replay = await runWs6MeshSteps(
 				ws6PartitionReplaySteps(activeMesh, plannedPartition.splitRounds, {

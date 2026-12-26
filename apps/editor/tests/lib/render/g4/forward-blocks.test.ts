@@ -158,15 +158,7 @@ describe('the plan of a solve', () => {
 		taken.length = 0;
 		const light = await solve(fixture, planned.plan, 4096, observers);
 		expect(taken).toEqual([partition.partitionGeneration]);
-		// Only the solve that had to split the cells itself says that it did.
-		const alone = await solve(await scene(), planned.plan, 4096);
-		expect(alone[0]!.labels).toContain('ws6-adaptive-replayed');
-		expect(light).toEqual(
-			alone.map((round) => ({
-				...round,
-				labels: round.labels.filter((label) => label !== 'ws6-adaptive-replayed'),
-			})),
-		);
+		expect(light).toEqual(await solve(await scene(), planned.plan, 4096));
 	}, 120_000);
 
 	it('has no cells to name when it ends early', async () => {
