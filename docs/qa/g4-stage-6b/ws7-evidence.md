@@ -56,6 +56,8 @@ No limit changed. These changed how a picture is taken:
 - The camera is placed only when its pose changes. It was placed in every frame, so nothing ever came to rest.
 - The first picture after a Sky edit is the first one that shows the new Sky. It was the next picture, which still
   showed the Sky before.
+- Whether a picture is another one is judged on the drawn view. The traced one goes away at every edit, which is no
+  new light.
 - A canvas that has nothing new reads as blank. That no longer counts as another picture.
 - A settled picture and its reference are taken once the traced view is refined to its end, not in the middle of it.
 - Each first picture is also set against a reference that is drawn, not traced (`firstToDrawn`). Pictures in motion are

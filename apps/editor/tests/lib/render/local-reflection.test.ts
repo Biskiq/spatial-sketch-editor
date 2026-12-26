@@ -2,9 +2,13 @@ import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry'
 import {
 	BoxGeometry,
 	CubeCamera,
+	Group,
+	type Layers,
 	Mesh,
 	MeshBasicMaterial,
 	MeshStandardMaterial,
+	PointLight,
+	Scene,
 	Vector3,
 	WebGLCoordinateSystem,
 	WebGLCubeRenderTarget,
@@ -35,6 +39,7 @@ import {
 	localCaptureFar,
 } from '$lib/render/resources/local-reflection-capture';
 import { captureCamera } from '$lib/render/resources/local-reflection-capture-basis';
+import { beginCaptureScene } from '$lib/render/resources/local-reflection-capture-scene';
 import {
 	reflectionRoomAt,
 	reflectionRoomForSurface,
@@ -250,6 +255,31 @@ describe('LF3 qualified local reflection geometry', () => {
 		expect(scan.occupiedBounds).toEqual([]);
 		expect(localCaptureOrigin(room.box, scan.occupiedBounds, 0.02)?.choice).toBe('centre');
 		expect(localCaptureOrigin(room.box, scan.bounds, 0.02)?.choice).not.toBe('centre');
+	});
+
+	it('leaves glass out of what a capture draws, and in the shadow maps that stay on screen', () => {
+		const glass = new MeshBasicMaterial();
+		tagCaptureQuiet(glass, { kind: 'hide' });
+		const orb = new Mesh(new BoxGeometry(1, 1, 1), glass);
+		const wall = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial());
+		const lamp = new PointLight();
+		const root = new Group().add(orb, wall);
+		const scene = new Scene().add(root, lamp);
+		const camera = captureCamera(0.1, 10, 0, [0, 0, 0], WebGPUCoordinateSystem);
+		/** As the renderer chooses what it draws, on screen and in a shadow map. */
+		const draws = (mesh: Mesh, by: { layers: Layers }) => mesh.visible && mesh.layers.test(by.layers);
+
+		const restore = beginCaptureScene(scene, [root]);
+		expect([draws(orb, camera), draws(wall, camera)]).toEqual([false, true]);
+		expect([orb, wall].map((mesh) => draws(mesh, lamp.shadow.camera))).toEqual([true, true]);
+		restore();
+		expect([orb.visible, orb.layers.mask, wall.layers.mask]).toEqual([true, 1, 1]);
+
+		// Light that is worked out from what a capture sees passes through glass by itself.
+		const end = beginCaptureScene(scene, [root], { shadowless: true });
+		expect(draws(orb, lamp.shadow.camera)).toBe(false);
+		end();
+		expect([orb.visible, orb.layers.mask]).toEqual([true, 1]);
 	});
 
 	it('counts a surface that a stand-in shows for the moment as what it is', () => {

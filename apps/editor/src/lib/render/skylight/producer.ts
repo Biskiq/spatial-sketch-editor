@@ -767,6 +767,8 @@ export function createSpatialSkylight(
 				{ surfaces, retire, jobs, bounce: { stats: () => bounce.stats() } },
 			),
 			live: live?.stats() ?? null,
+			/** Names the Sky whose light is on screen or being solved. */
+			sky: illuminationKey(input),
 		}),
 		async dispose() {
 			disposed = true;

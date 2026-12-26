@@ -80,7 +80,7 @@ async function open(state, pose) {
 			window.look = (at) =>
 				surface === 'stage'
 					? window.g4Exhibition.setPose(at)
-					: window.__biskiqCanvasView('preview', { position: at.eye, target: at.target, fov: at.fov });
+					: window.__biskiqCanvasView?.('preview', { position: at.eye, target: at.target, fov: at.fov });
 			window.state = () => {
 				const s = window.__biskiqWorldQualification?.[surface]?.snapshot?.();
 				return {
@@ -88,6 +88,7 @@ async function open(state, pose) {
 					traced: s?.g3?.shown ?? false,
 					solves: s?.skylight?.jobQueue?.starts ?? 0,
 					live: s?.skylight?.live ?? null,
+					sky: s?.skylight?.sky ?? null,
 				};
 			};
 			window.passes = () => {
@@ -108,13 +109,13 @@ async function open(state, pose) {
 				return data[3] === 0 && window.seen ? window.seen : (window.seen = data);
 			};
 			window.apart = (a, b) => a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i])), 0);
+			window.trace = (shown) => window.__biskiqWorldQualification[surface].setTracedPresentation(shown);
 			/** The picture that is only drawn: without the traced one, which no picture in motion has. */
 			window.drawn = async () => {
-				const { setTracedPresentation } = window.__biskiqWorldQualification[surface];
-				setTracedPresentation(false);
+				window.trace(false);
 				for (let i = 0; i < 5; i++) await new Promise((done) => requestAnimationFrame(done));
 				const seen = await window.linear();
-				setTracedPresentation(true);
+				window.trace(true);
 				return seen;
 			};
 			/** The displayed picture before tone mapping, a value per channel of every second pixel. */
@@ -312,21 +313,24 @@ try {
 				const pose = poseAt(take, t);
 				const state = take.at(t);
 				const first = await page.evaluate(async ([state, pose, t]) => {
-					await new Promise((done) => requestAnimationFrame(done));
-					window.glance();
+					// From the drawn view at rest, so that the traced one that goes away is no other picture.
+					window.trace(false);
+					for (let i = 0; i < 10; i++) await new Promise((done) => requestAnimationFrame(done)), window.glance();
 					const rest = window.glance();
 					const from = performance.now();
 					if (Object.keys(state).length) await window.show(state, `frozen-${t}`);
 					window.look(pose);
-					// The first picture that has it. A new Sky is worked out first; its photons start anew once it shows.
-					const thrown = window.state().live?.thrown ?? 0;
+					// The first picture that is another one. A new Sky is worked out before its light shows.
+					const sky = window.state().sky;
+					const other = (now) => ('localHour' in state ? window.state().sky !== sky : window.apart(now, rest) > 8);
 					for (;;) {
 						await new Promise((done) => requestAnimationFrame(done));
-						const has = 'localHour' in state ? window.state().live?.thrown < thrown : window.apart(window.glance(), rest) > 8;
-						if (has || performance.now() - from > 20000) break;
+						if (other(window.glance()) || performance.now() - from > 20000) break;
 					}
 					const ms = performance.now() - from;
-					return { ms, picture: await window.linear() };
+					const picture = await window.linear();
+					window.trace(true);
+					return { ms, picture };
 				}, [state, pose, t]);
 				const settledMs = await settle(page);
 				await traced(page);
@@ -361,6 +365,7 @@ try {
 	}
 	if (PART.includes('gesture')) {
 		if (SURFACE !== 'stage') throw new Error('Only the Stage has gestures.');
+		await traced(page);
 		out.gesture = {};
 		const brass = move('exhibit-brass-form', [-0.2, 0, 0]);
 		for (const [name, seconds, solved] of [['press', 2.5], ['drop', 90, true], ['click', 1.5], ['hour', 6], ['accept', 90, true]]) {
