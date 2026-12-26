@@ -29,6 +29,7 @@ import type { Vec3 } from '../atmosphere/types';
 import { fieldFromDisplay } from '../illumination/display-field';
 import type { IlluminationField } from '../illumination/field';
 import type { LiveLight, LiveScene } from '../live-light/stage';
+import { surfacesOf } from '../live-light/surfaces';
 
 export type DiffuseClient = {
 	diffuse(job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome>;
@@ -281,6 +282,8 @@ export type D1StageOptions = {
 	readonly publish: () => void;
 	readonly request: () => void;
 	readonly optical: DiffuseClient;
+	/** Of each mesh that charts are laid out for: its occurrence, or `null` for one that repeats. */
+	readonly chartOwners?: () => readonly (string | null)[];
 	/** Called right before a new display is shown: surfaces that waited for it are put there now. */
 	readonly land?: () => void;
 	/** Follows edits from the solve on screen until the next one is there. */
@@ -495,7 +498,8 @@ export function createD1Stage(options: D1StageOptions) {
 		const { key, table } = participantReflectance(entries);
 		if (paints?.key !== key) paints = { key, table: new Map(table) };
 		return {
-			surfaces: JSON.stringify([weatherScenes.get(world)?.volumes, optical.epoch?.()]),
+			air: JSON.stringify(weatherScenes.get(world)?.volumes ?? null),
+			surfaces: surfacesOf(entries),
 			lights: punctualSources(world).lights,
 			sky: { field },
 			reflectance: paints.table,
@@ -696,7 +700,12 @@ export function createD1Stage(options: D1StageOptions) {
 					scene: liveScene(world, entries, product),
 					layout: layoutKey(inputs),
 					sources: inputs.sources,
-					request: { level, sites: inputs.sites, charts: inputs.charts },
+					request: {
+						level,
+						sites: inputs.sites,
+						charts: inputs.charts,
+						chartOwners: options.chartOwners?.() ?? [],
+					},
 					display: solved.display,
 				});
 			}
@@ -802,6 +811,10 @@ export function createD1Stage(options: D1StageOptions) {
 			// A display that follows its lamps is another's by now, and still on screen.
 			if (installed !== null || provisional || shownSky !== null) follow(entries, shownSky);
 			return true;
+		},
+		/** Surfaces were moved or made anew; true when the display on screen shows their light. */
+		surfacesChanged(entries: Entries): boolean {
+			return shownSky !== null && follow(entries, shownSky);
 		},
 		/** Another sky; true when the display on screen shows its light already. */
 		sourceChanged(entries: Entries, product: GeographicOpticalProduct): boolean {

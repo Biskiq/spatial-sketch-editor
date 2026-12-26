@@ -432,6 +432,7 @@ export function createSpatialSkylight(
 		primitives: () => surfaces.primitives(),
 		current: (k: string) => settledFor(k) || held?.key === k,
 		land,
+		chartOwners: () => surfaces.owners(),
 		acceptedAt: () => acceptedAt,
 		publish,
 		request: () => request(),
@@ -602,6 +603,14 @@ export function createSpatialSkylight(
 			lastCoverage = key;
 			revision += 1;
 			acceptedAt = performance.now();
+			if ('surfacesChanged' in bounce && bounce.surfacesChanged(entries)) {
+				// The lattice stays on screen under the light that follows, but it is that of the old surfaces.
+				followed = illuminationKey(input);
+				if (installed) installed = { ...installed, key: '' };
+				held = null;
+				jobs.abort();
+				return requestAtRest();
+			}
 			detach();
 			jobs.abort();
 			request();

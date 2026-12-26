@@ -425,7 +425,9 @@ export class DiffuseEngine {
 	}
 
 	/** The solve on screen with the display of one level, for whoever carries it through an edit. */
-	live(level: 'coarse' | 'fine'): Omit<LiveSolve, 'scene' | 'sites' | 'charts'> | null {
+	live(
+		level: 'coarse' | 'fine',
+	): Omit<LiveSolve, 'scene' | 'sites' | 'charts' | 'chartOwners'> | null {
 		const [state, published] = [this.#state, this.#published];
 		const display = state?.display.get(level);
 		if (!state || !published || !display) return null;

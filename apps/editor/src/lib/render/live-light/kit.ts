@@ -1,5 +1,6 @@
 /**
- * What the page needs to carry a solved World through an edit of its lamps, its sky or its colours.
+ * What the page needs to carry a solved World through an edit: of its lamps, its sky, its colours, or
+ * of where its objects stand.
  *
  * The solver's own samples, links and display rays, packed for the GPU. With them all light can be
  * worked out again in one frame, by the very sum that the next solve will do: the same points look
@@ -19,7 +20,8 @@ import { type Operator, operatorValue } from '../diffuse/operator';
 import { shadowPoints } from '../diffuse/shadow-blocks';
 import { addDirect, type ShadowRow } from '../diffuse/sources';
 import { type DiffuseLight, type DiffuseOptions, ESCAPE } from '../diffuse/types';
-import { MATERIAL_ROWS, packSheet } from '../gpu-view/material-pack';
+import { MATERIAL_ROWS, packMedium, packSheet } from '../gpu-view/material-pack';
+import { packPatchReferences } from '../gpu-view/closure-pack';
 import { packScene, sceneRefusal } from '../gpu-view/scene-pack';
 import type { OpticalScene } from '../optics/scene';
 import { IRRADIANCE_SIZE, paddedOctTile } from '../skylight/sampling';
@@ -40,6 +42,12 @@ export const PROBE_NORMALS = 16;
 export const PROBE_WORDS = 8;
 export const TEXEL_WORDS = 8;
 export const ESCAPE_WORDS = 8;
+export const CAST_WORDS = 8;
+export const BLOCK_WORDS = 8;
+/** Display rays that one block holds. */
+export const BLOCK_RAYS = 64;
+/** Names an owner that is no occurrence: a point of the lattice belongs to nothing. */
+export const NOBODY = 0xffff;
 export const SITE_NORMALS = (IRRADIANCE_SIZE + 2) ** 2;
 /** Points of a patch, or probes, between two pauses. */
 const STEP = 64;
@@ -53,6 +61,14 @@ export type LiveKit = {
 		readonly normals: number;
 	};
 	readonly sheets: Float32Array;
+	/** Least and greatest corner of each entry of the geometry. */
+	readonly boxes: Float64Array;
+	/** Occurrences, by the number that entries and owners give. */
+	readonly paths: readonly string[];
+	/** Which patch lies where (`packPatchReferences`). */
+	readonly places: Uint32Array;
+	/** Of each patch: the occurrence that it belongs to. */
+	readonly owners: Uint32Array;
 	readonly patches: number;
 	/** Points of each patch that look at a lamp. */
 	readonly samples: number;
@@ -60,7 +76,7 @@ export type LiveKit = {
 	readonly points: Float32Array;
 	/** Of each patch: the light it sends out, to begin with. */
 	readonly light: Float32Array;
-	/** Drawables of the World, and which of them each patch is; `NO_ROW` for one that sends nothing. */
+	/** Drawables of the World, by occurrence and material (`drawableKey`), and which of them each patch is; `NO_ROW` for one that sends nothing. */
 	readonly drawables: readonly string[];
 	readonly drawn: Uint32Array;
 	/** Of each lamp that was solved, by where it is: its light on each patch at unit strength. */
@@ -68,6 +84,12 @@ export type LiveKit = {
 	/** Rays of patches that reach the sky, in rows: direction and three shares. */
 	readonly skyOffsets: Uint32Array;
 	readonly escapes: Uint32Array;
+	/**
+	 * Rays that patches exchange light along, in rows: start, owner and what it met; direction by the
+	 * share of the ray, and what is left of light along it (`packLeft`).
+	 */
+	readonly castOffsets: Uint32Array;
+	readonly casts: Uint32Array;
 	/** Links in rows: three shares and the patch they come from. */
 	readonly offsets: Uint32Array;
 	readonly links: Uint32Array;
@@ -75,6 +97,8 @@ export type LiveKit = {
 	readonly passes: number;
 	/** What display rays meet, two to a word. */
 	readonly rays: Uint32Array;
+	/** Runs of display rays: start, owner; first ray, rays, first direction. */
+	readonly blocks: Uint32Array;
 	/** Directions and their solid angles, one list for each side that points look to. */
 	readonly directions: Float32Array;
 	readonly normals: Float32Array;
@@ -106,6 +130,8 @@ export type LiveSolve = {
 	readonly level: DisplayLevel;
 	readonly sites: readonly (Vec3 | null)[];
 	readonly charts: SurfaceLayout | null;
+	/** Of each mesh that charts are laid out for: its occurrence, or `null` for one that repeats. */
+	readonly chartOwners: readonly (string | null)[];
 };
 
 /** The kit of a solved World, or why it can have none. */
@@ -117,6 +143,7 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 	if (n === 0) return 'no-patches';
 	if (n >= RAY_SKY) return 'patch-count';
 	const packed = packScene(scene);
+	if (packed.paths.length >= NOBODY) return 'occurrence-count';
 	yield;
 	const samples = options.shadowRays;
 	const points = new Float32Array(n * samples * 8);
@@ -131,6 +158,8 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 		}
 		if (i % STEP === STEP - 1) yield;
 	}
+	const pathAt = new Map(packed.paths.map((path, i) => [path, i]));
+	const owners = Uint32Array.from(set.patches, ({ path }) => pathAt.get(path)!);
 	const drawableOf = new Map<string, string>();
 	for (const { materials } of scene.occurrences.values())
 		for (const material of materials)
@@ -142,10 +171,11 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 	for (const [i, patch] of set.patches.entries()) {
 		sent.set(light.subarray(3 * i, 3 * i + 3), 4 * i);
 		if (withheld?.[i]) continue;
-		let index = indexOf.get(patch.material);
+		const key = drawableKey(patch.path, drawableOf.get(patch.material) ?? '');
+		let index = indexOf.get(key);
 		if (index === undefined) {
-			indexOf.set(patch.material, (index = drawables.length));
-			drawables.push(drawableOf.get(patch.material) ?? '');
+			indexOf.set(key, (index = drawables.length));
+			drawables.push(key);
 		}
 		drawn[i] = index;
 	}
@@ -164,6 +194,8 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 	}
 	const sky = skyRays(rows);
 	yield;
+	const cast = castRays(rows, owners);
+	yield;
 	const links = new Uint32Array(4 * operator.col.length);
 	const shares = new Float32Array(links.buffer);
 	for (let e = 0; e < operator.col.length; e++) {
@@ -171,18 +203,22 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 		links[4 * e + 3] = operator.col[e]!;
 	}
 	yield;
-	const gather = yield* probesOf(solve, display);
+	const gather = yield* probesOf(solve, display, pathAt);
 	if (typeof gather === 'string') return gather;
 	const sheets = new Float32Array(Math.max(1, packed.materials.length) * MATERIAL_ROWS * 4);
 	for (const [i, material] of packed.materials.entries()) {
 		const at = i * MATERIAL_ROWS * 4;
-		sheets[at + 11] = packSheet(material, sheets, at);
+		sheets[at + 11] = packSheet(material, sheets, at) | packMedium(material, sheets, at);
 	}
 	const { entries, triangles, normals } = packed.at;
 	return {
 		geometry: packed.geometry,
 		at: { entries, triangles, normals },
 		sheets,
+		boxes: packed.boxes,
+		paths: packed.paths,
+		places: packPatchReferences(packed, set.occurrences),
+		owners,
 		patches: n,
 		samples,
 		points,
@@ -191,6 +227,7 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 		drawn,
 		lit,
 		...sky,
+		...cast,
 		offsets: Uint32Array.from(operator.rowPtr),
 		links,
 		passes: solve.passes,
@@ -233,13 +270,54 @@ function skyRays(rows: readonly RayRow[]) {
 	return { skyOffsets, escapes };
 }
 
-function* probesOf({ level, sites, charts }: LiveSolve, display: DisplayState) {
+/** Names what a patch sends its light with: an occurrence, however often it repeats, and a drawable. */
+export const drawableKey = (path: string, drawable: string): string =>
+	`${path.replace(/\/instance\/\d+$/, '')}\n${drawable}`;
+
+/** Three shares of one in 11, 11 and 10 bits. */
+export function packLeft(r: number, g: number, b: number): number {
+	const bits = (v: number, most: number) => Math.round(Math.min(1, Math.max(0, v)) * most);
+	return (bits(r, 2047) | (bits(g, 2047) << 11) | (bits(b, 1023) << 22)) >>> 0;
+}
+
+function castRays(rows: readonly RayRow[], owners: Uint32Array) {
+	const castOffsets = new Uint32Array(rows.length + 1);
+	for (const [i, row] of rows.entries()) castOffsets[i + 1] = castOffsets[i]! + row.cast;
+	const casts = new Uint32Array(CAST_WORDS * Math.max(1, castOffsets[rows.length]!));
+	const values = new Float32Array(casts.buffer);
+	let at = 0;
+	for (const [i, row] of rows.entries())
+		for (let k = 0; k < row.cast; k++, at += CAST_WORDS) {
+			const target = row.target[k]!;
+			const share = row.accepted ? row.weight[k]! / row.accepted : 0;
+			const left = [0, 1, 2].map((c) =>
+				target === ESCAPE || row.chord[k] ? row.transmission[3 * k + c]! : 1,
+			) as [number, number, number];
+			for (let c = 0; c < 3; c++) {
+				values[at + c] = row.origin[3 * k + c]!;
+				values[at + 4 + c] = row.direction[3 * k + c]! * share;
+			}
+			casts[at + 3] = ((owners[i]! << 16) | metBy(target)) >>> 0;
+			casts[at + 7] = packLeft(...left);
+		}
+	return { castOffsets, casts };
+}
+
+const metBy = (target: number) =>
+	target >= 0 ? target : target === ESCAPE ? RAY_SKY : RAY_NOTHING;
+
+function* probesOf(
+	{ level, sites, charts, chartOwners }: LiveSolve,
+	display: DisplayState,
+	pathAt: ReadonlyMap<string, number>,
+) {
 	const ds = directionSet(level === 'coarse' ? 2 : 1);
 	const directions: number[] = [];
 	const listAt = new Map<Uint16Array, number>();
 	const normals: number[] = [];
 	const normalsAt = new Map<string, number>();
 	const probes: number[] = [];
+	const blocks: number[] = [];
 	const tints: number[] = [];
 	const targets: Uint16Array[] = [];
 	let rays = 0;
@@ -263,14 +341,15 @@ function* probesOf({ level, sites, charts }: LiveSolve, display: DisplayState) {
 		return at;
 	};
 	/** The row that a point's first normal is written to. */
-	const probe = (point: PointRays, own: readonly Vec3[]): number => {
+	const probe = (point: PointRays, own: readonly Vec3[], owner: number): number => {
 		const { target, transmission, indices } = point;
 		// Two to a word, so that each point begins with a word.
 		const met = new Uint16Array(target.length + (target.length & 1)).fill(RAY_NOTHING);
-		for (let k = 0; k < target.length; k++) {
-			const t = target[k]!;
-			if (t >= 0) met[k] = t;
-			else if (t === ESCAPE) met[k] = RAY_SKY;
+		for (let k = 0; k < target.length; k++) met[k] = metBy(target[k]!);
+		for (let from = 0; from < target.length; from += BLOCK_RAYS) {
+			for (const v of point.origin) blocks.push(bitsOf(v));
+			const count = Math.min(BLOCK_RAYS, target.length - from);
+			blocks.push(owner, rays + from, count, listOf(indices) + from, 0);
 		}
 		const firstTint = tints.length / 4;
 		for (const [k, left] of transmission) tints.push(left[0] - 1, left[1] - 1, left[2] - 1, k);
@@ -294,6 +373,19 @@ function* probesOf({ level, sites, charts }: LiveSolve, display: DisplayState) {
 		return first;
 	};
 
+	const float = new Float32Array(1);
+	const word = new Uint32Array(float.buffer);
+	const bitsOf = (value: number) => {
+		float[0] = value;
+		return word[0]!;
+	};
+	const chartOwner = new Uint32Array(charts?.charts.length ?? 0).fill(NOBODY);
+	for (const [mesh, path] of chartOwners.entries()) {
+		const [first, count] = [charts?.ranges[2 * mesh] ?? 0, charts?.ranges[2 * mesh + 1] ?? 0];
+		chartOwner.fill(pathAt.get(path ?? '') ?? NOBODY, first, first + count);
+	}
+	const ownerOf = (chart: number) => chartOwner[chart]!;
+
 	const tile = paddedOctTile(IRRADIANCE_SIZE);
 	const siteTexels = new Uint32Array(TEXEL_WORDS * sites.length).fill(NO_ROW);
 	const texel = (into: Uint32Array, at: number, of: readonly (readonly [number, number])[]) => {
@@ -307,7 +399,7 @@ function* probesOf({ level, sites, charts }: LiveSolve, display: DisplayState) {
 		if (!origin) continue;
 		const point = display.points.get(displayPointKey(level, origin, null));
 		if (!point) return 'display-rays';
-		texel(siteTexels, i, [[probe(point, tile), 1]]);
+		texel(siteTexels, i, [[probe(point, tile, NOBODY), 1]]);
 	}
 	yield;
 	const chartTexels = new Uint32Array(TEXEL_WORDS * (charts?.samples ?? 0)).fill(NO_ROW);
@@ -319,12 +411,13 @@ function* probesOf({ level, sites, charts }: LiveSolve, display: DisplayState) {
 		for (const [index, chart] of charts.charts.entries()) {
 			if (chart.cuts === null || parents.has(index)) continue;
 			const own = chartNormals(chart);
+			const owner = ownerOf(index);
 			const first: number[] = [];
 			for (const [x, y] of samplesOf(chart)) {
 				const at = chartPosition(chart, x, y);
 				const point = display.points.get(displayPointKey(level, at, chart.normal));
 				if (!point) return 'display-rays';
-				first.push(probe(point, own));
+				first.push(probe(point, own, owner));
 				texel(chartTexels, chart.offset + first.length - 1, [[first.at(-1)!, 1]]);
 				if (++seen % STEP === 0) yield;
 			}
@@ -355,6 +448,7 @@ function* probesOf({ level, sites, charts }: LiveSolve, display: DisplayState) {
 		rays: new Uint32Array(met.buffer),
 		directions: Float32Array.from(directions),
 		normals: Float32Array.from(normals),
+		blocks: Uint32Array.from(blocks),
 		probes: Uint32Array.from(probes),
 		tints: Float32Array.from(tints.length ? tints : [0, 0, 0, 0]),
 		rows,

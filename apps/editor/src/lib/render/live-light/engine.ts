@@ -5,7 +5,18 @@ import type { Rgb } from '../diffuse/types';
 import type { SkyInput } from '../skylight/atlas';
 import { IRRADIANCE_SIZE } from '../skylight/sampling';
 import { SURFACE_COLUMNS, SURFACE_NORMALS } from '../skylight/surface-layout';
-import { kitBytes, type LiveKit, NO_ROW, PROBE_WORDS, SITE_NORMALS, TEXEL_WORDS } from './kit';
+import { ENTRY_WORDS, movedEntries } from '../gpu-view/scene-pack';
+import type { Vec3 } from '../atmosphere/types';
+import {
+	BLOCK_WORDS,
+	CAST_WORDS,
+	kitBytes,
+	type LiveKit,
+	NO_ROW,
+	PROBE_WORDS,
+	SITE_NORMALS,
+	TEXEL_WORDS,
+} from './kit';
 import { followable, type LampGroup, lampGroups, type LiveLamp, packLamp } from './lamps';
 import {
 	GATHER_PROGRAM,
@@ -13,11 +24,16 @@ import {
 	LOOK_PROGRAM,
 	LOOK_UNIFORM_WORDS,
 	SHOW_PROGRAM,
+	MOST_MOVES,
+	MOVE_WORDS,
 	SHOW_UNIFORM_WORDS,
 	SKY_PROGRAM,
 	SKY_UNIFORM_WORDS,
 	SOLVE_PROGRAM,
 	SOLVE_UNIFORM_WORDS,
+	TURN_CASTS_PROGRAM,
+	TURN_UNIFORM_WORDS,
+	TURN_VIEW_PROGRAM,
 } from './wgsl';
 
 /** How often light is passed on in one frame, also when all of it may have changed. */
@@ -36,6 +52,10 @@ const KERNELS = {
 	look: LOOK_PROGRAM,
 	heaven: SKY_PROGRAM,
 	open_: SKY_PROGRAM,
+	shiftOpen: SKY_PROGRAM,
+	turnView: TURN_VIEW_PROGRAM,
+	turnCasts: TURN_CASTS_PROGRAM,
+	shift: SOLVE_PROGRAM,
 	tally: SOLVE_PROGRAM,
 	drive: SOLVE_PROGRAM,
 	join: SOLVE_PROGRAM,
@@ -80,12 +100,15 @@ export type ShownBank = {
 	readonly decode: number;
 };
 
-/** All that the light of a World comes from while its surfaces stay where they are. */
+/** How far an occurrence stands from where it was solved. */
+export type LiveMove = { readonly path: string; readonly by: Vec3 };
+/** All that the light of a World comes from, but for the shapes of its surfaces. */
 export type LiveWorld = {
 	readonly lamps: readonly LiveLamp[];
 	readonly sky: SkyInput | null;
-	/** What each drawable reflects. */
+	/** What each surface reflects, by its `drawableKey` in the solve. */
 	readonly reflectance: ReadonlyMap<string, { readonly rho: Rgb }>;
+	readonly moves: readonly LiveMove[];
 };
 
 type Part = 'sites' | 'charts';
@@ -103,6 +126,9 @@ export const liveBytes = (kit: LiveKit, banks: LiveBanks): number =>
 	kitBytes(kit) +
 	kit.patches * (kit.samples + KEPT_LAMPS + 4) * 16 +
 	kit.rows * 16 +
+	// A word for each ray that may turn.
+	2 * kit.rays.byteLength +
+	kit.casts.byteLength / CAST_WORDS +
 	2 * (banks.sites.values.byteLength + (banks.charts?.values.byteLength ?? 0)) +
 	kit.directions.byteLength;
 
@@ -154,6 +180,7 @@ export function createLiveEngine(
 	const open = room(patches * 16);
 	const rows = room(kit.rows * 16);
 	const directions = filled(kit.directions);
+	const blocks = filled(kit.blocks);
 	const sky = room(kit.directions.byteLength);
 
 	const plain = uniform(new Uint32Array([patches, samples, 0, 0, 0, 0, 0, 0]));
@@ -176,21 +203,67 @@ export function createLiveEngine(
 		}),
 		x: across,
 	};
-	const gathering: Step = {
-		kernel: 'gather',
-		group: bind('gather', {
-			0: uniform(new Uint32Array([probes, 0, 0, 0])),
-			1: filled(kit.probes),
-			2: filled(kit.rays),
-			3: directions,
-			4: filled(kit.normals),
-			5: filled(kit.tints),
-			6: light,
-			7: sky,
-			8: rows,
+	const rays = filled(kit.rays);
+	/** What rays meet since objects moved: those of the display, and those between patches. */
+	const turnedRays = room(2 * kit.rays.byteLength);
+	const turnedCasts = room(kit.casts.byteLength / CAST_WORDS);
+	const casts = filled(kit.casts);
+	const castOffsets = filled(kit.castOffsets);
+	const places = filled(kit.places);
+	const shared = [filled(kit.probes), filled(kit.normals), filled(kit.tints)] as const;
+	const [gathering, gatheringTurned] = ([rays, turnedRays] as const).map(
+		(own, turned): Step => ({
+			kernel: 'gather',
+			group: bind('gather', {
+				0: uniform(new Uint32Array([probes, turned, 0, 0])),
+				1: shared[0],
+				2: own,
+				3: directions,
+				4: shared[1],
+				5: shared[2],
+				6: light,
+				7: sky,
+				8: rows,
+			}),
+			x: Math.ceil(probes / 16),
 		}),
-		x: Math.ceil(probes / 16),
+	) as [Step, Step];
+	const shifting: Step = {
+		kernel: 'shift',
+		group: bind('shift', {
+			0: plain,
+			1: light,
+			2: passed,
+			3: reflect,
+			5: castOffsets,
+			6: casts,
+			7: turnedCasts,
+		}),
+		x: Math.ceil(patches / 16),
 	};
+	const most = device.limits.maxComputeWorkgroupsPerDimension;
+	const turns = (['turnView', 'turnCasts'] as const).map((kernel) => {
+		const words = room(TURN_UNIFORM_WORDS * 4, USAGE.uniform | USAGE.to);
+		const view = kernel === 'turnView';
+		const count = view ? kit.blocks.length / BLOCK_WORDS : kit.castOffsets[patches]!;
+		const groups = view ? count : Math.ceil(count / 64);
+		const width = Math.min(most, groups);
+		const step = (): Step => ({
+			kernel,
+			group: bind(kernel, {
+				0: words,
+				1: geometry,
+				2: places,
+				3: sheets,
+				...(view
+					? { 4: blocks, 5: directions, 6: rays, 7: turnedRays }
+					: { 4: casts, 5: turnedCasts }),
+			}),
+			x: width,
+			y: Math.ceil(groups / width),
+		});
+		return { words, count, width, step: step() };
+	});
 	const shown: Partial<Record<Part, ShownBank>> = {};
 	const showing: Step[] = [];
 	const bases = new Map<
@@ -297,8 +370,10 @@ export function createLiveEngine(
 	const escapes = filled(kit.escapes);
 	const skyOffsets = filled(kit.skyOffsets);
 	let skySteps: Step[] = [];
+	let shiftingOpen: Step | null = null;
 	/** Brings a sky to the device, and says what has to run before its light is there. */
-	function skyStepsOf(input: SkyInput): Step[] {
+	function skyStepsOf(input: SkyInput, again: boolean): Step[] {
+		if (!again) return skySteps.slice(1);
 		const { data, width, height, frame } = input.field;
 		const texels = new Float32Array(4 * (3 + width * height));
 		texels.set([...frame.east, 0, ...frame.up, 0, ...frame.north, 0]);
@@ -326,6 +401,18 @@ export function createLiveEngine(
 					x: Math.ceil(patches / 16),
 				},
 			];
+			shiftingOpen = {
+				kernel: 'shiftOpen',
+				group: bind('shiftOpen', {
+					0: patchWords.words,
+					1: field,
+					2: casts,
+					3: open,
+					4: castOffsets,
+					5: turnedCasts,
+				}),
+				x: Math.ceil(patches / 16),
+			};
 		}
 		device.queue.writeBuffer(field, 0, texels);
 		for (const { words, count } of skyWords)
@@ -345,6 +432,9 @@ export function createLiveEngine(
 	let shownSky: SkyInput | null = null;
 	let shownReflectance: LiveWorld['reflectance'] | null = null;
 	let peak: number | null = null;
+	/** Objects that do not stand where they were solved: by number, and as part of a view's name. */
+	let placed: ReadonlyMap<number, Vec3> = new Map();
+	let standing = '';
 	let changed = false;
 	let left = 0;
 	let clean = true;
@@ -352,12 +442,13 @@ export function createLiveEngine(
 
 	/** The view of a lamp, and what has to run before it is there. */
 	function viewOf({ lamp }: LampGroup, inUse: ReadonlySet<string>, steps: Step[]): View {
-		let view = views.get(lamp.aim);
+		const aim = lamp.aim + standing;
+		let view = views.get(aim);
 		if (!view) {
 			const spare =
 				views.size < inUse.size + KEPT_LAMPS
 					? undefined
-					: [...views.keys()].find((aim) => !inUse.has(aim));
+					: [...views.keys()].find((other) => !inUse.has(other));
 			view = spare === undefined ? makeView() : views.get(spare)!;
 			if (spare !== undefined) views.delete(spare);
 			const words = new Uint32Array(LOOK_UNIFORM_WORDS);
@@ -367,9 +458,63 @@ export function createLiveEngine(
 			device.queue.writeBuffer(view.lamp, 0, words);
 			steps.push(...view.look);
 		}
-		views.delete(lamp.aim);
-		views.set(lamp.aim, view);
+		views.delete(aim);
+		views.set(aim, view);
 		return view;
+	}
+	/** Puts objects where they stand now, and says what has to run before rays know it. */
+	function place(moves: readonly LiveMove[]): Step[] {
+		const ways = new Map(moves.map(({ path, by }) => [kit.paths.indexOf(path), by] as const));
+		const words = movedEntries(kit, (occurrence) => ways.get(occurrence));
+		device.queue.writeBuffer(geometry, 0, words);
+		// The points of a patch go with it.
+		const stride = samples * 8;
+		for (let i = 0; i < patches; i++) {
+			const by = ways.get(kit.owners[i]!);
+			if (!by && !placed.has(kit.owners[i]!)) continue;
+			const own = kit.points.slice(i * stride, (i + 1) * stride);
+			if (by)
+				for (let at = 0; at < stride; at += 8) for (let k = 0; k < 3; k++) own[at + k]! += by[k]!;
+			device.queue.writeBuffer(points, i * stride * 4, own);
+		}
+		placed = ways;
+		if (!moves.length) return [];
+		return turns.map(({ words: into, count, width, step }) => {
+			const uniforms = new Uint32Array(TURN_UNIFORM_WORDS);
+			const { entries, triangles, normals } = kit.at;
+			uniforms.set([entries, triangles, normals, count, width, moves.length]);
+			const floats = new Float32Array(uniforms.buffer);
+			[...ways].forEach(([occurrence, by], m) => {
+				const at = 8 + m * MOVE_WORDS;
+				const box = boxOf(occurrence);
+				floats.set(box.slice(0, 3), at);
+				uniforms[at + 3] = occurrence;
+				floats.set(box.slice(3), at + 4);
+				floats.set(
+					box.slice(0, 3).map((v, k) => v + by[k]!),
+					at + 8,
+				);
+				floats.set(
+					box.slice(3).map((v, k) => v + by[k]!),
+					at + 12,
+				);
+				floats.set(by, at + 16);
+			});
+			device.queue.writeBuffer(into, 0, uniforms);
+			return step;
+		});
+	}
+	/** Where an occurrence was solved, with a little room for rounding. */
+	function boxOf(occurrence: number): number[] {
+		const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+		for (let i = 0; i < kit.boxes.length / 6; i++) {
+			if (kit.geometry[4 * kit.at.entries + i * ENTRY_WORDS + 26] !== occurrence) continue;
+			for (let k = 0; k < 3; k++) {
+				box[k] = Math.min(box[k]!, kit.boxes[6 * i + k]! - 1e-4);
+				box[k + 3] = Math.max(box[k + 3]!, kit.boxes[6 * i + 3 + k]! + 1e-4);
+			}
+		}
+		return box;
 	}
 	/** Light on patches that they send out again. */
 	function driveOf(n: number, seen: GpuBuffer, strength: Rgb): Step {
@@ -403,6 +548,8 @@ export function createLiveEngine(
 		/** The World from now on; false when its light cannot be worked out here. */
 		follow(world: LiveWorld): boolean {
 			if (!followable(then.lamps, world.lamps) || !world.sky !== !then.sky) return false;
+			if (world.moves.length > MOST_MOVES) return false;
+			if (world.moves.some(({ path }) => !kit.paths.includes(path))) return false;
 			now = world;
 			changed = true;
 			clean = false;
@@ -410,6 +557,7 @@ export function createLiveEngine(
 		},
 		/** Another solve of the same surfaces is on screen; false when it is laid out in another way. */
 		rebase(next: LiveBanks, world: LiveWorld): boolean {
+			if (placed.size || world.moves.length) return false;
 			for (const part of PARTS)
 				if ((next[part] ? rowsOf(next[part]) : undefined) !== shown[part]?.rows) return false;
 			for (const part of PARTS) if (next[part] && bases.has(part)) settle(part, next[part]);
@@ -429,15 +577,23 @@ export function createLiveEngine(
 			if (ended || (!changed && left <= 0)) return false;
 			const steps: Step[] = [];
 			if (changed) {
-				const { lamps, sky: input, reflectance } = now;
+				const { lamps, sky: input, reflectance, moves } = now;
 				if (reflectance !== shownReflectance) paint(reflectance);
-				if (input && input.field.data !== shownSky?.field.data) {
-					steps.push(...skyStepsOf(input));
+				const stands = moves.map(({ path, by }) => `@${path}:${by}`).join('');
+				const moved = stands !== standing;
+				if (moved) {
+					steps.push(...place(moves));
+					standing = stands;
+				}
+				if (input && (moved || input.field.data !== shownSky?.field.data)) {
+					const again = input.field.data !== shownSky?.field.data;
+					steps.push(...skyStepsOf(input, again));
+					if (moves.length) steps.push(shiftingOpen!);
 					shownSky = input;
-					passes = PASSES_AT_ONCE;
+					if (again) passes = PASSES_AT_ONCE;
 				}
 				const groups = lampGroups(lamps);
-				const inUse = new Set(groups.keys());
+				const inUse = new Set([...groups.keys()].map((aim) => aim + standing));
 				const own = [...groups.values()].map(
 					(group) => [viewOf(group, inUse, steps).seen, group.strength] as const,
 				);
@@ -449,9 +605,11 @@ export function createLiveEngine(
 				left = passesNeeded;
 				changed = false;
 			}
-			for (let k = 0; k < Math.min(passes, left); k++) steps.push(exchanging, joining);
+			const turned = placed.size > 0;
+			for (let k = 0; k < Math.min(passes, left); k++)
+				steps.push(exchanging, ...(turned ? [shifting] : []), joining);
 			left -= passes;
-			steps.push(gathering, ...showing);
+			steps.push(turned ? gatheringTurned : gathering, ...showing);
 			const pass = encoder.beginComputePass();
 			for (const { kernel, group, x, y } of steps) {
 				pass.setPipeline(kernels[kernel]);

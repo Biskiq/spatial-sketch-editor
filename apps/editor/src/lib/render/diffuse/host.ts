@@ -38,6 +38,8 @@ export type LiveKitRequest = {
 	readonly level: DisplayLevel;
 	readonly sites: readonly (Vec3 | null)[];
 	readonly charts: SurfaceLayout | null;
+	/** Of each mesh that charts are laid out for: its occurrence, or `null` for one that repeats. */
+	readonly chartOwners: readonly (string | null)[];
 	/** Whether the air between surfaces takes light away. */
 	readonly fog: boolean;
 };

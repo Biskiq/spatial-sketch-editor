@@ -56,6 +56,15 @@ export function packSheet({ surface }: OpticalMaterial, out: Float32Array, at: n
 	return surface.sheetColour ? MATERIAL_FLAG.filtered : 0;
 }
 
+/** Writes what a record says of a solid's medium, and gives its flags. */
+export function packMedium({ surface }: OpticalMaterial, out: Float32Array, at: number): number {
+	if (surface.kind !== 'dielectric') return 0;
+	const { transmittance, roughness, refraction, distance } = surface.medium;
+	const [a, b] = refraction.kind === 'cauchy' ? [refraction.a, refraction.b] : [refraction.ior, 0];
+	out.set([...transmittance, roughness, a, b, distance], at + 16);
+	return b > 0 ? MATERIAL_FLAG.dispersive : 0;
+}
+
 /**
  * Rows: matte colour + roughness, mirror colour + metalness, emission + flags, a sheet's filter, a
  * solid's medium (two), a surface's albedo table. The tables follow the records.
@@ -89,14 +98,7 @@ export function* packMaterialsSteps(
 			}
 		}
 		flags |= packSheet(material, out, at);
-		if (surface.kind === 'dielectric') {
-			const { medium } = surface;
-			const { refraction } = medium;
-			const [a, b] =
-				refraction.kind === 'cauchy' ? [refraction.a, refraction.b] : [refraction.ior, 0];
-			if (b > 0) flags |= MATERIAL_FLAG.dispersive;
-			out.set([...medium.transmittance, medium.roughness, a, b, medium.distance], at + 16);
-		}
+		flags |= packMedium(material, out, at);
 		out[at + 11] = flags;
 	}
 	const packed = new Float32Array(out.length + tables.length);

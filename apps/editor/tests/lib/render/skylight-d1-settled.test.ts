@@ -204,6 +204,18 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		expect(jobs).toEqual(['coarse', 'fine']);
 	});
 
+	it('keeps the display when its surfaces are moved and can be followed, and only then', async () => {
+		const { stage, calls, refuse, run } = open();
+		expect(stage.surfacesChanged([])).toBe(false); // Nothing is on screen yet.
+		await run();
+		calls.length = 0;
+		expect(stage.surfacesChanged([])).toBe(true);
+		expect(calls).toEqual(['follow 0 noon']);
+		refuse();
+		expect(stage.surfacesChanged([])).toBe(false);
+		expect(calls.slice(1)).toEqual(['follow 0 noon', 'drop', 'withdraw']);
+	});
+
 	it('follows a sun that the World shows only after its sky', async () => {
 		const { stage, calls, moveUnseen, light, run } = open();
 		await run();

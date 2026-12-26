@@ -2,9 +2,9 @@
  * The light on screen while a World is edited.
  *
  * Once a solve is shown, its kit is brought to the device that draws the World. From then on lamps
- * that move, dim or change colour and another hour or sky are answered in the next
- * frame, in the textures of the settled light. The solve goes on as before and takes over when it is
- * done. Surfaces that move end it: then only a solve knows the light.
+ * that move, dim or change colour, another hour or sky, other paint and objects that are moved are
+ * answered in the next frame, in the textures of the settled light. The solve goes on as before and
+ * takes over when it is done. Surfaces of another shape end it: then only a solve knows the light.
  */
 import type { WebGPURenderer } from 'three/webgpu';
 import type { Texture } from 'three';
@@ -14,6 +14,7 @@ import type { DiffuseSources } from '../diffuse/types';
 import { type GpuDevice, type GpuEncoder, hasRoom } from '../gpu-view/device';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { SURFACE_COLUMNS } from '../skylight/surface-layout';
+import type { CarriedSurface } from '../skylight/surface-receiver';
 import {
 	compileLiveKernels,
 	createLiveEngine,
@@ -25,6 +26,7 @@ import {
 } from './engine';
 import { kitBytes } from './kit';
 import { liveLamps } from './lamps';
+import { changesOf, sameSurfaces, type Surfaces } from './surfaces';
 
 const OWNER = 'live-light';
 
@@ -32,10 +34,12 @@ type Target = { readonly texture: Texture; readonly row: number };
 export type LiveReceiver = {
 	displayTargets(): { readonly sites: Target; readonly charts: Target | null } | null;
 	decodeDisplay(sites: number | undefined, charts: number | undefined): void;
+	carrySurfaces(carried: readonly CarriedSurface[]): void;
 };
-/** All that light comes from; `surfaces` names where they are and what lies between them. */
+/** All that light comes from, and `air`, which names what lies between the surfaces. */
 export type LiveScene = {
-	readonly surfaces: string;
+	readonly air: string;
+	readonly surfaces: Surfaces | null;
 	readonly lights: DiffuseSources['lights'];
 	readonly sky: DiffuseSources['sky'];
 	readonly reflectance: LiveWorld['reflectance'];
@@ -88,7 +92,7 @@ export function createLiveLight(options: {
 	/** Where the solve on screen was put. Another place has another display. */
 	let home: Targets | null = null;
 	let live: {
-		readonly surfaces: string;
+		readonly scene: LiveScene;
 		readonly layout: string;
 		readonly engine: LiveEngine;
 		readonly lease: CapacityLease | null;
@@ -112,11 +116,26 @@ export function createLiveLight(options: {
 		charts: display.surface,
 	});
 
-	/** The World as the engine reads it, or why its light cannot be followed. */
-	function worldOf({ lights, sky, reflectance }: LiveScene): LiveWorld | string {
+	/** The World as the engine reads it beside the solved one, or why its light cannot be followed. */
+	function worldOf(scene: LiveScene, solved: LiveScene): LiveWorld | string {
+		const { lights, sky, reflectance, surfaces } = scene;
 		if (sky?.field.weather) return 'weather';
+		if (scene.air !== solved.air) return 'other-air';
+		if (!surfaces || !solved.surfaces) return 'surface-names';
+		const changes = changesOf(solved.surfaces, surfaces, reflectance);
+		if (typeof changes === 'string') return changes;
 		const lamps = liveLamps(lights);
-		return typeof lamps === 'string' ? lamps : { lamps, sky, reflectance };
+		return typeof lamps === 'string' ? lamps : { lamps, sky, ...changes };
+	}
+	/** Surfaces keep the charts that they were solved with, wherever they stand. */
+	function carry({ surfaces: now }: LiveScene, { moves }: LiveWorld): void {
+		const ways = new Map(moves.map(({ path, by }) => [path, by]));
+		const carried = [...live!.scene.surfaces!].flatMap(([path, { mesh: solved }]) => {
+			const { mesh } = now!.get(path)!;
+			const by = ways.get(path);
+			return by || mesh !== solved ? [{ mesh, solved, by: by ?? ([0, 0, 0] as const) }] : [];
+		});
+		receiver.carrySurfaces(carried);
 	}
 
 	async function open(basis: LiveBasis, world: LiveWorld, signal: AbortSignal) {
@@ -158,7 +177,7 @@ export function createLiveLight(options: {
 		}
 		// The device has its own copy of the kit now.
 		lease.resize({ gpu, cpu: 0 });
-		live = { surfaces: basis.scene.surfaces, layout: basis.layout, engine: engine!, lease };
+		live = { scene: basis.scene, layout: basis.layout, engine: engine!, lease };
 		stats = { ...stats, ready: true, readyMs: performance.now() - started, bytes: gpu };
 	}
 
@@ -184,11 +203,14 @@ export function createLiveLight(options: {
 	return {
 		/** A solve is on screen: get ready to follow its lamps. */
 		settled(basis: LiveBasis): void {
-			const world = worldOf(basis.scene);
+			const world = worldOf(basis.scene, basis.scene);
 			home = receiver.displayTargets();
 			// Moving a lamp leaves everything as it was that its light is worked out with.
 			if (
-				live?.surfaces === basis.scene.surfaces &&
+				live?.scene.surfaces &&
+				basis.scene.surfaces &&
+				live.scene.air === basis.scene.air &&
+				sameSurfaces(live.scene.surfaces, basis.scene.surfaces) &&
 				live.layout === basis.layout &&
 				typeof world !== 'string' &&
 				live.engine.rebase(banksOf(basis.display), world)
@@ -211,13 +233,14 @@ export function createLiveLight(options: {
 		},
 		/** The World is now this one; false when only a solve can tell its light. */
 		follow(scene: LiveScene): boolean {
-			const world = live?.surfaces === scene.surfaces ? worldOf(scene) : 'other-surfaces';
+			const world = live ? worldOf(scene, live.scene) : 'not-ready';
 			const refused =
 				typeof world === 'string' ? world : live!.engine.follow(world) ? null : 'other-area-lamps';
 			if (refused !== null) {
 				stats = { ...stats, refused };
 				return false;
 			}
+			carry(scene, world as LiveWorld);
 			invalidate();
 			return true;
 		},

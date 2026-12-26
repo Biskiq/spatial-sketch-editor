@@ -5,11 +5,15 @@
  * do the same for the sky. `drive` turns both into light that patches send out at once. `exchange`
  * and `join` pass it on along the links of the solve, `gather` adds up what every display ray meets
  * and `show` writes the textures that surfaces already read.
+ *
+ * When objects moved, `turnView` and `turnCasts` ask again what those rays meet that pass where one
+ * stood or stands now, or start on it. `shift` and `shiftOpen` add what this changes to the links.
  */
 import { INTERSECT_WGSL } from '../gpu-view/wgsl/intersect';
 import { MATERIALS_WGSL } from '../gpu-view/wgsl/materials';
+import { PATCH_AT_WGSL } from '../gpu-view/wgsl/patch-at';
 import { SKY_RADIANCE_WGSL } from '../gpu-view/wgsl/world';
-import { NO_ROW, PROBE_NORMALS, RAY_NOTHING, RAY_SKY } from './kit';
+import { BLOCK_RAYS, NO_ROW, PROBE_NORMALS, RAY_NOTHING, RAY_SKY } from './kit';
 
 export const LOOK_UNIFORM_WORDS = 24;
 export const LAMP = { distant: 0, point: 1, rect: 2 } as const;
@@ -90,6 +94,158 @@ fn look(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lo
 `,
 ].join('\n');
 
+/** Objects that may have moved at the same time. */
+export const MOST_MOVES = 8;
+/** Four words each: a box where it stood and one where it stands, with its number; then its way. */
+export const MOVE_WORDS = 20;
+export const TURN_UNIFORM_WORDS = 8 + MOST_MOVES * MOVE_WORDS;
+/** A ray that no move concerns. */
+const SAME = '0xffffffffu';
+
+/** Light that is left along a ray, as \`packLeft\` packs it. */
+const LEFT_WGSL = /* wgsl */ `
+fn leftOf(bits: u32) -> vec3f {
+	return vec3f(f32(bits & 2047u) / 2047., f32((bits >> 11u) & 2047u) / 2047., f32(bits >> 22u) / 1023.);
+}
+/** What a turned ray lets through: five bits for the root of each share. */
+fn turnedLeft(bits: u32) -> vec3f {
+	let v = vec3f(f32((bits >> 16u) & 31u), f32((bits >> 21u) & 31u), f32((bits >> 26u) & 31u)) / 31.;
+	return v * v;
+}
+`;
+
+const turnProgram = (bindings: string, main: string) =>
+	[
+		/* wgsl */ `
+struct Uniforms {
+	entries: u32, triangles: u32, normals: u32, count: u32,
+	groups: u32, moves: u32, spare0: u32, spare1: u32,
+	moved: array<vec4f, ${(MOST_MOVES * MOVE_WORDS) / 4}>,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
+@group(0) @binding(2) var<storage, read> patches: array<vec4u>;
+@group(0) @binding(3) var<storage, read> world: array<vec4f>;
+${bindings}`,
+		INTERSECT_WGSL,
+		MATERIALS_WGSL,
+		PATCH_AT_WGSL,
+		/* wgsl */ `
+/** The move of an occurrence, or \`NONE\`. */
+fn moveOf(owner: u32) -> u32 {
+	for (var m = 0u; m < u.moves; m++) { if (bitcast<u32>(u.moved[5u * m].w) == owner) { return m; } }
+	return NONE;
+}
+fn wayOf(m: u32) -> vec3f { return select(u.moved[5u * min(m, ${MOST_MOVES - 1}u) + 4u].xyz, vec3f(0.), m == NONE); }
+/** Whether a ray passes where an object stood or stands. */
+fn concerns(o: vec3f, d: vec3f) -> bool {
+	let inv = safeInverse(d);
+	for (var m = 0u; m < u.moves; m++) {
+		if (boxEntry(u.moved[5u * m].xyz, u.moved[5u * m + 1u].xyz, o, inv, FAR) < FAR) { return true; }
+		if (boxEntry(u.moved[5u * m + 2u].xyz, u.moved[5u * m + 3u].xyz, o, inv, FAR) < FAR) { return true; }
+	}
+	return false;
+}
+fn turned(code: u32, left: vec3f) -> u32 {
+	let v = vec3u(round(sqrt(clamp(left, vec3f(0.), vec3f(1.))) * 31.));
+	return 0x80000000u | code | (v.x << 16u) | (v.y << 21u) | (v.z << 26u);
+}
+/** What a straight ray meets, by the rules of \`diffuse/exchange.ts\`. */
+fn meets(start: vec3f, d: vec3f) -> u32 {
+	const NOTHING = 0x80000000u | ${RAY_NOTHING}u;
+	backsBlock = true;
+	var from_ = Start(start, vec3f(0.), NONE, 0u);
+	var left = vec3f(1.);
+	var glass = false;
+	var sheets = false;
+	var inside = start;
+	for (var i = 0u; i < 24u; i++) {
+		let h = nearestHit(from_, d);
+		if (overflowed) { return NOTHING; }
+		// The sky through a solid is caustic light.
+		if (!(h.t < FAR)) { return select(turned(${RAY_SKY}u, left), NOTHING, glass); }
+		let s = surfacePoint(h, from_, d);
+		let info = entryInfo(h.entry);
+		if ((info.w & F_UNSUPPORTED) != 0u) { return NOTHING; }
+		if ((info.w & F_DIELECTRIC) != 0u) {
+			glass = true;
+			left *= 1. - fresnelInterface(dot(d, s.normal), 1., materialRow(info.y, 5u).x);
+			if (h.front) { inside = s.position; }
+			else { left *= pow(materialRow(info.y, 4u).xyz, vec3f(distance(inside, s.position) / materialRow(info.y, 5u).z)); }
+			from_ = Start(s.position, s.normal, h.entry, h.slot);
+			continue;
+		}
+		if ((info.w & F_SHEET) != 0u) {
+			if (sheetRoughness(info.y) > 0.) { return NOTHING; }
+			sheets = true;
+			left *= sheetTransmission(info.y, min(1., abs(dot(d, s.normal))));
+			from_ = Start(s.position, s.normal, h.entry, h.slot);
+			continue;
+		}
+		if (sheets || !h.receives) { return NOTHING; }
+		// Patches are named where they were solved.
+		let patch_ = patchAt(h, s.position - wayOf(moveOf(info.z)));
+		return select(turned(patch_, left), NOTHING, patch_ == NONE);
+	}
+	return NOTHING;
+}
+`,
+		main,
+	].join('\n');
+
+export const TURN_VIEW_PROGRAM = turnProgram(
+	/* wgsl */ `
+@group(0) @binding(4) var<storage, read> blocks: array<vec4u>;
+@group(0) @binding(5) var<storage, read> directions: array<vec4f>;
+@group(0) @binding(6) var<storage, read> rays: array<u32>;
+@group(0) @binding(7) var<storage, read_write> met: array<u32>;
+`,
+	/* wgsl */ `
+/** What display rays meet now, all of them: those that no move concerns keep what they met. */
+@compute @workgroup_size(${BLOCK_RAYS})
+fn turnView(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) k: u32) {
+	let b = group.y * u.groups + group.x;
+	if (b >= u.count) { return; }
+	let p = blocks[2u * b];
+	let q = blocks[2u * b + 1u];
+	if (k >= q.y) { return; }
+	let ray = q.x + k;
+	let d = directions[q.z + k].xyz;
+	let m = moveOf(p.w);
+	let o = bitcast<vec3f>(p.xyz) + wayOf(m);
+	if (m == NONE && !concerns(o, d)) {
+		met[ray] = (rays[ray >> 1u] >> (16u * (ray & 1u))) & 0xffffu;
+		return;
+	}
+	met[ray] = meets(o, d);
+}
+`,
+);
+
+export const TURN_CASTS_PROGRAM = turnProgram(
+	/* wgsl */ `
+@group(0) @binding(4) var<storage, read> casts: array<vec4u>;
+@group(0) @binding(5) var<storage, read_write> met: array<u32>;
+`,
+	/* wgsl */ `
+/** What the rays between patches meet now, or that no move concerns them. */
+@compute @workgroup_size(64)
+fn turnCasts(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) local: u32) {
+	let i = (group.y * u.groups + group.x) * 64u + local;
+	if (i >= u.count) { return; }
+	let a = casts[2u * i];
+	let way = bitcast<vec3f>(casts[2u * i + 1u].xyz);
+	met[i] = ${SAME};
+	if (all(way == vec3f(0.))) { return; }
+	let d = normalize(way);
+	let m = moveOf(a.w >> 16u);
+	let o = bitcast<vec3f>(a.xyz) + wayOf(m);
+	if (m == NONE && !concerns(o, d)) { return; }
+	met[i] = meets(o, d);
+}
+`,
+);
+
 export const SOLVE_UNIFORM_WORDS = 8;
 export const SOLVE_PROGRAM = /* wgsl */ `
 struct Uniforms { patches: u32, samples: u32, spare: vec2u, strength: vec4f }
@@ -100,7 +256,8 @@ struct Uniforms { patches: u32, samples: u32, spare: vec2u, strength: vec4f }
 @group(0) @binding(4) var<storage, read> sent: array<vec4f>;
 @group(0) @binding(5) var<storage, read> offsets: array<u32>;
 @group(0) @binding(6) var<storage, read> links: array<vec4u>;
-
+@group(0) @binding(7) var<storage, read> met: array<u32>;
+${LEFT_WGSL}
 @compute @workgroup_size(64)
 fn tally(@builtin(global_invocation_id) id: vec3u) {
 	if (id.x >= u.patches) { return; }
@@ -129,6 +286,23 @@ fn exchange(@builtin(global_invocation_id) id: vec3u) {
 	}
 	to[id.x] = vec4f(reflect_[id.x].xyz * sum, 0.);
 }
+/** What the links lack since objects moved: the rays that changed, as they are less as they were. */
+@compute @workgroup_size(16)
+fn shift(@builtin(global_invocation_id) id: vec3u) {
+	if (id.x >= u.patches) { return; }
+	var sum = vec3f(0.);
+	for (var k = offsets[id.x]; k < offsets[id.x + 1u]; k++) {
+		let now = met[k];
+		if (now == ${SAME}) { continue; }
+		let was = links[2u * k].w & 0xffffu;
+		let ray = links[2u * k + 1u];
+		var change = vec3f(0.);
+		if ((now & 0xffffu) < ${RAY_SKY}u) { change += turnedLeft(now) * from_[now & 0xffffu].xyz; }
+		if (was < ${RAY_SKY}u) { change -= leftOf(ray.w) * from_[was].xyz; }
+		sum += length(bitcast<vec3f>(ray.xyz)) * change;
+	}
+	to[id.x] = vec4f(max(vec3f(0.), to[id.x].xyz + reflect_[id.x].xyz * sum), 0.);
+}
 `;
 
 export const SKY_UNIFORM_WORDS = 8;
@@ -141,7 +315,9 @@ struct Uniforms { skyImage: u32, skyWidth: u32, skyHeight: u32, count: u32, spar
 @group(0) @binding(2) var<storage, read> from_: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> to: array<vec4f>;
 @group(0) @binding(4) var<storage, read> offsets: array<u32>;
+@group(0) @binding(5) var<storage, read> met: array<u32>;
 `,
+	LEFT_WGSL,
 	SKY_RADIANCE_WGSL,
 	/* wgsl */ `
 /** The sky along every direction that display rays take. */
@@ -159,11 +335,34 @@ fn open_(@builtin(global_invocation_id) id: vec3u) {
 	}
 	to[id.x] = vec4f(sum, 0.);
 }
+/** What of the sky objects that moved have opened or hidden. */
+@compute @workgroup_size(16)
+fn shiftOpen(@builtin(global_invocation_id) id: vec3u) {
+	if (id.x >= u.count) { return; }
+	var sum = vec3f(0.);
+	for (var k = offsets[id.x]; k < offsets[id.x + 1u]; k++) {
+		let now = met[k];
+		if (now == ${SAME}) { continue; }
+		let was = bitcast<u32>(from_[2u * k].w) & 0xffffu;
+		var change = vec3f(0.);
+		if ((now & 0xffffu) == ${RAY_SKY}u) { change += turnedLeft(now); }
+		if (was == ${RAY_SKY}u) { change -= leftOf(bitcast<u32>(from_[2u * k + 1u].w)); }
+		if (all(change == vec3f(0.))) { continue; }
+		let way = from_[2u * k + 1u].xyz;
+		sum += PI * length(way) * change * skyRadiance(normalize(way));
+	}
+	to[id.x] = vec4f(max(vec3f(0.), to[id.x].xyz + sum), 0.);
+}
 `,
 ].join('\n');
 
 export const GATHER_PROGRAM = /* wgsl */ `
-struct Uniforms { probes: u32, spare0: u32, spare1: u32, spare2: u32 }
+${LEFT_WGSL}
+struct Uniforms {
+	probes: u32,
+	/** Whether rays have a word each, as the turned ones do, or share one. */
+	turned: u32, spare1: u32, spare2: u32,
+}
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> probes: array<vec4u>;
 @group(0) @binding(2) var<storage, read> rays: array<u32>;
@@ -174,10 +373,13 @@ struct Uniforms { probes: u32, spare0: u32, spare1: u32, spare2: u32 }
 @group(0) @binding(7) var<storage, read> sky: array<vec4f>;
 @group(0) @binding(8) var<storage, read_write> rows: array<vec4f>;
 
-/** Radiance along a ray, and along the ray after a sheet has dimmed it. */
-fn seen(p: vec4u, k: u32) -> vec3f {
-	let ray = p.x + k;
-	let met = (rays[ray >> 1u] >> (16u * (ray & 1u))) & 0xffffu;
+fn wordOf(ray: u32) -> u32 {
+	if (u.turned != 0u) { return rays[ray]; }
+	return (rays[ray >> 1u] >> (16u * (ray & 1u))) & 0xffffu;
+}
+/** Radiance along a ray. */
+fn seen(p: vec4u, k: u32, word: u32) -> vec3f {
+	let met = word & 0xffffu;
 	if (met == ${RAY_NOTHING}u) { return vec3f(0.); }
 	if (met == ${RAY_SKY}u) { return sky[p.z + k].xyz; }
 	return light[met].xyz * 0.3183098861837907;
@@ -190,7 +392,9 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
 	var sum: array<vec3f, ${PROBE_NORMALS}>;
 	for (var i = 0u; i < q.x; i++) { sum[i] = vec3f(0.); }
 	for (var k = 0u; k < p.y; k++) {
-		let radiance = seen(p, k);
+		let word = wordOf(p.x + k);
+		var radiance = seen(p, k, word);
+		if ((word >> 31u) != 0u) { radiance *= turnedLeft(word); }
 		if (all(radiance == vec3f(0.))) { continue; }
 		let d = directions[p.z + k];
 		let power = radiance * d.w;
@@ -199,8 +403,10 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
 	for (var t = q.z; t < q.z + q.w; t++) {
 		let tint = tints[t];
 		let k = u32(tint.w);
+		let word = wordOf(p.x + k);
+		if ((word >> 31u) != 0u) { continue; }
 		let d = directions[p.z + k];
-		let power = seen(p, k) * tint.xyz * d.w;
+		let power = seen(p, k, word) * tint.xyz * d.w;
 		for (var i = 0u; i < q.x; i++) { sum[i] += power * max(0., dot(normals[p.w + i].xyz, d.xyz)); }
 	}
 	for (var i = 0u; i < q.x; i++) { rows[q.y + i] = vec4f(sum[i], 0.); }

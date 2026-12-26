@@ -58,6 +58,8 @@ export type PackedScene = {
 	readonly materials: readonly OpticalMaterial[];
 	/** Face of the source mesh in each triangle slot. */
 	readonly sourceTriangles: Uint32Array;
+	/** Least and greatest corner of each entry in the World. */
+	readonly boxes: Float64Array;
 };
 
 type PackedTree = { root: number; first: number; count: number; normals: number };
@@ -232,7 +234,41 @@ export function packScene(scene: OpticalScene): PackedScene {
 		paths,
 		materials,
 		sourceTriangles: Uint32Array.from(sources),
+		boxes,
 	};
+}
+
+/**
+ * The upper tree and the entries of a packed scene after some of its occurrences moved, each by a
+ * way of its own: the first words of the geometry, up to its triangles. All below stays as it is.
+ */
+export function movedEntries(
+	{
+		geometry,
+		at,
+		boxes,
+	}: Pick<PackedScene, 'geometry' | 'boxes'> & {
+		readonly at: Pick<PackedScene['at'], 'entries' | 'triangles'>;
+	},
+	/** How far the occurrence with this number moved, if it did. */
+	wayOf: (occurrence: number) => readonly [number, number, number] | undefined,
+): Uint32Array {
+	const words = geometry.slice(0, at.triangles * 4);
+	const floats = new Float32Array(words.buffer);
+	const moved = boxes.slice();
+	for (let i = 0; i < boxes.length / 6; i++) {
+		const o = 4 * at.entries + i * ENTRY_WORDS;
+		const by = wayOf(words[o + 26]!);
+		if (!by) continue;
+		for (let k = 0; k < 6; k++) moved[6 * i + k]! += by[k % 3]!;
+		// The way back into the object, then either the object's place or its exact centre.
+		for (let row = 0; row < 3; row++)
+			for (let k = 0; k < 3; k++) floats[o + 4 * row + 3]! -= floats[o + 4 * row + k]! * by[k]!;
+		const exact = words[o + 27]! & (ENTRY_FLAG.sphere | ENTRY_FLAG.cylinder);
+		for (let k = 0; k < 3; k++) floats[o + 12 + (exact ? k : 4 * k + 3)]! += by[k]!;
+	}
+	words.set(buildBoxTree(moved), 0);
+	return words;
 }
 
 function packEntry(

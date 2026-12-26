@@ -17,6 +17,8 @@ import {
 	SITE_NORMALS,
 	TEXEL_WORDS,
 	ESCAPE_WORDS,
+	BLOCK_WORDS,
+	CAST_WORDS,
 } from '$lib/render/live-light/kit';
 import { followable, lampGroups, liveLamps, packLamp } from '$lib/render/live-light/lamps';
 import type { Vec3 } from '$lib/render/atmosphere/types';
@@ -86,7 +88,7 @@ function follow(kit: LiveKit, scene: OpticalScene, { lights, sky, reflectance }:
 		}
 	const reflect = new Float64Array(3 * patches);
 	for (let i = 0; i < patches; i++)
-		if (kit.drawn[i] !== NO_ROW) reflect.set(reflectance.get(kit.drawables[kit.drawn[i]!]!)!.rho, 3 * i);
+		if (kit.drawn[i] !== NO_ROW) reflect.set(reflectance.get(kit.drawables[kit.drawn[i]!]!.split('\n')[1]!)!.rho, 3 * i);
 	const sent = incident.map((v, k) => v * reflect[k]!);
 	const shares = new Float32Array(kit.links.buffer);
 	let light = Float64Array.from({ length: 3 * patches }, (_, k) => kit.light[4 * Math.floor(k / 3) + (k % 3)]!);
@@ -193,11 +195,21 @@ describe('the kit of a solved World', () => {
 			reflectance: new Map(reflectanceOf([0.7, 0.1, 0.2])),
 		};
 		const before = await solve(1, 'then', then);
-		const request = { sources: 'then', level: 'coarse', sites, charts, fog: false } as const;
+		const request = { sources: 'then', level: 'coarse', sites, charts, chartOwners: [], fog: false } as const;
 		const outcome = await host.live(epoch, request, () => false);
 		if (outcome.status !== 'published') throw new Error(outcome.reason);
 		const { kit } = outcome;
 		expect(kit.skyOffsets.at(-1)).toBeGreaterThan(1000);
+		// Every display ray is in one block, and every ray between patches says what it met.
+		const asked = new Uint8Array(kit.rays.length * 2);
+		for (let b = 0; b < kit.blocks.length; b += BLOCK_WORDS)
+			for (let k = 0; k < kit.blocks[b + 5]!; k++) asked[kit.blocks[b + 4]! + k]!++;
+		let probed = 0;
+		for (let p = 0; p < kit.probes.length; p += PROBE_WORDS)
+			for (let k = 0; k < kit.probes[p + 1]!; k++, probed++) expect(asked[kit.probes[p]! + k]).toBe(1);
+		expect(probed).toBeGreaterThan(1000);
+		const skies = kit.casts.filter((word, i) => i % CAST_WORDS === 3 && (word & 0xffff) === RAY_SKY);
+		expect(skies).toHaveLength(kit.skyOffsets.at(-1)!);
 		const [rowsThen, rows] = [follow(kit, world.scene, then), follow(kit, world.scene, now)];
 
 		expect((await host.live(epoch, { ...request, fog: true }, () => false)).status).toBe('refused');

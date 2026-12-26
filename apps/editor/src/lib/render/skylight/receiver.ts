@@ -512,6 +512,7 @@ export function createSkylightReceiver() {
 		/** The surface-chart range a mesh's own draws read; LF6 hit points carry it. */
 		surfaceRange: surfaces.rangeOf,
 		setSurfaceCandidates: surfaces.setCandidates,
+		carrySurfaces: surfaces.carry,
 		setGeographic(active: boolean) {
 			geographic.value = active ? 1 : 0;
 		},

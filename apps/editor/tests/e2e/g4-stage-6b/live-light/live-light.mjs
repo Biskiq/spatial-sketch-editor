@@ -29,6 +29,8 @@ const EDITS = {
 	nudge: { moved: { id: lamp, by: [0.1, 0, 0] } },
 	jump: { moved: { id: lamp, by: [2, -0.8, -2] } },
 	undo: {},
+	wall: { moved: { id: 'gallery-screen', by: [0, 0, -1.4] } },
+	push: { moved: { id: 'gallery-bench-centre', by: [0.5, 0, 0] } },
 	repaint: { paint: true },
 	hour: { localHour: 11 },
 	dusk: { localHour: 19.5 },
@@ -171,12 +173,12 @@ try {
 	await page.goto(server.resolvedUrls.local[0] + 'tests/e2e/g4-stage-6b/mounted.html?backend=webgpu');
 	await page.waitForFunction(() => window.g4Exhibition?.load, null, { timeout: 60000 });
 	const live = () => page.evaluate(() => window.__biskiqWorldQualification?.stage?.snapshot()?.skylight ?? null);
-	const until = async (what, test) => {
+	const until = async (what, test, limit = Math.max(90, +LIMIT)) => {
 		const from = Date.now();
 		for (;;) {
 			const s = await live();
 			if (s && test(s)) return s;
-			if (Date.now() - from > +LIMIT * 1000) throw new Error(`${what}: ${JSON.stringify({ live: s?.live, bounce: s?.bounce })}`);
+			if (Date.now() - from > limit * 1000) throw new Error(`${what}: ${JSON.stringify({ live: s?.live, bounce: s?.bounce })}`);
 			await page.waitForTimeout(50);
 		}
 	};
@@ -192,6 +194,7 @@ try {
 	const first = await until('ready', (s) => s.live?.ready || s.live?.refused);
 	out.ready = { ms: Date.now() - started, live: first.live, settledMs: first.bounce.settledMs };
 	console.log(JSON.stringify(out.ready));
+	await page.evaluate(() => (window.liveSeen.layouts = [(window.__biskiqWorldQualification.stage.displayLayout()?.charts?.charts ?? []).map(({ anchor, edgeU, edgeV, normal, width, height, offset }) => ({ id: [anchor, edgeU, edgeV, normal].flat().map((v) => v.toFixed(5)).join() + `|${width}|${height}`, offset, size: width * height }))]));
 	if (!first.live.ready) throw new Error(first.live.refused);
 	let n = 0;
 	for (const name of STEPS.split(',')) {
@@ -274,29 +277,42 @@ try {
 				const f = h & 1023;
 				return (h & 0x8000 ? -1 : 1) * (e === 0 ? f * 2 ** -24 : (1 + f / 1024) * 2 ** (e - 15));
 			};
+			// A solve may lay its charts out anew: those that lie at one place are compared with each other.
+			seen.layouts ??= [];
+			seen.layouts[n] = (window.__biskiqWorldQualification.stage.displayLayout()?.charts?.charts ?? []).map(({ anchor, edgeU, edgeV, normal, width, height, offset }) => ({ id: [anchor, edgeU, edgeV, normal].flat().map((v) => v.toFixed(5)).join() + `|${width}|${height}`, offset, size: width * height }));
+			const texels = [];
+			if (seen.layouts[n - 1]) {
+				const old = new Map(seen.layouts[n - 1].map((c) => [c.id, c]));
+				for (const c of seen.layouts[n]) for (let k = 0, from = old.get(c.id); from && k < 9 * c.size; k++) texels.push([4 * (9 * c.offset + k), 4 * (9 * from.offset + k)]);
+			}
+			const placesOf = (part) => (part === 'charts' && texels.length ? texels : Array.from({ length: now[part].values.length / 4 }, (_, i) => [4 * i, 4 * i]));
 			const banks = (edit) => Object.fromEntries(['sites', 'charts'].map((part) => [part, seen.settled.findLast((s) => s.edit <= edit && s.part === part)]));
 			const [was, now] = [banks(n - 1), banks(n)];
 			/** \`a\` against the solve: overall light, and texels that are bright and dark apart. */
 			const against = (a, scale, part) => {
 				const { values, decode } = now[part];
 				let [sumA, sumB] = [0, 0];
-				for (let i = 0; i < values.length; i++) if (i % 4 < 3) { sumA += half(a[i]) * scale; sumB += half(values[i]) * decode; }
-				const mean = sumB / (0.75 * values.length);
-				const [bright, dark] = [[], []];
-				for (let i = 0; i < values.length; i += 4) {
+				const places = placesOf(part);
+				for (const [i, j] of places) for (let c = 0; c < 3; c++) { sumA += half(a[j + c]) * scale; sumB += half(values[i + c]) * decode; }
+				const mean = sumB / (3 * places.length);
+				const [bright, dark, changed] = [[], [], []];
+				const before = was[part] ?? null;
+				for (const [i, j] of places) {
 					let [d, s] = [0, 0];
-					for (let c = 0; c < 3; c++) { const v = half(values[i + c]) * decode; d = Math.max(d, Math.abs(half(a[i + c]) * scale - v)); s = Math.max(s, v); }
+					for (let c = 0; c < 3; c++) { const v = half(values[i + c]) * decode; d = Math.max(d, Math.abs(half(a[j + c]) * scale - v)); s = Math.max(s, v); }
 					if (s > 0.05 * mean) bright.push(d / s);
-					else dark.push(d / mean);
+					// Texels that the edit made differ by more than one part in a hundred: what following is for.
+					if (before && s > 0.05 * mean && [0, 1, 2].some((c) => Math.abs(half(before.values[j + c]) * before.decode - half(values[i + c]) * decode) > 0.01 * s)) changed.push(d / s);
+					if (s <= 0.05 * mean) dark.push(d / mean);
 				}
 				const at = (list, share) => (list.sort((x, y) => x - y), +(list[Math.min(list.length - 1, Math.floor(share * list.length))] ?? 0).toExponential(2));
 				const say = (list) => ({ n: list.length, p50: at(list, 0.5), p99: at(list, 0.99), most: at(list, 1) });
-				return { light: +(sumA / sumB).toFixed(5), bright: say(bright), dark: say(dark) };
+				return { light: +(sumA / sumB).toFixed(5), bright: say(bright), changed: say(changed), dark: say(dark) };
 			};
 			const rows = [];
 			for (const part of ['sites', 'charts']) {
 				if (!now[part]) continue;
-				if (was[part]?.values.length === now[part].values.length) rows.push({ part, label: 'solve before', ...against(was[part].values, was[part].decode, part) });
+				if (was[part]) rows.push({ part, label: 'solve before', ...against(was[part].values, was[part].decode, part) });
 				for (const k of seen.kept) if (k.edit === n && k.parts[part]) rows.push({ part, label: k.label, ...against(k.parts[part], k.decode[part], part) });
 			}
 			/** Every solve that came, with a sum that tells one from another. */

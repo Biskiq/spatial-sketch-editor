@@ -1502,6 +1502,8 @@ export function provideWorldReflections(
 				};
 			},
 			sampleIllumination,
+			/** Which places the display on screen has light for. */
+			displayLayout: () => skylight?.displayLayout() ?? null,
 			setPassCapture(enabled: boolean): unknown {
 				capturePasses = enabled;
 				if (!enabled) lastG3Pass = null;

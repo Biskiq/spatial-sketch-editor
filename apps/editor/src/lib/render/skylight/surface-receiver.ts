@@ -60,6 +60,14 @@ export type SurfacePublication = {
 	objects: ReadonlyMap<Object3D, number>;
 };
 
+/** A surface that is drawn away from where its charts were laid out, or by another mesh. */
+export type CarriedSurface = {
+	readonly mesh: Object3D;
+	/** The mesh that the charts were laid out for. */
+	readonly solved: Object3D;
+	readonly by: readonly [number, number, number];
+};
+
 export type CausticNavigationLight = {
 	readonly raw?: SurfaceLight | null;
 	readonly ret?: SurfaceLight | null;
@@ -75,6 +83,8 @@ function validSurfaceLight(light: SurfaceLight | null | undefined, capacity: num
 
 type ChartTextures = {
 	readonly range: Node<'vec3'>;
+	/** How far the object stands from where its charts are. */
+	readonly away: Node<'vec3'>;
 	/** One row per chart: its frame, then its cuts from `CHART_CUT_COLUMN`. */
 	readonly meta: ReturnType<typeof uniformTexture>;
 	readonly values: ReturnType<typeof uniformTexture>;
@@ -99,7 +109,7 @@ function chartRead(textures: ChartTextures, bank: Node<'int'>, decode: Node<'flo
 					const second = textureLoad(meta, ivec2(1, row)).toVar();
 					const third = textureLoad(meta, ivec2(2, row)).toVar();
 					const fourth = textureLoad(meta, ivec2(3, row)).toVar();
-					const delta = position!.sub(first.xyz);
+					const delta = position!.sub(textures.away).sub(first.xyz);
 					If(
 						dot(second.xyz, geometric!)
 							.greaterThan(0.9999)
@@ -241,7 +251,12 @@ export function createSurfaceReceiver() {
 		};
 	};
 
-	const textures = { range, meta, values };
+	const ways = new Map<Object3D, Vector3>();
+	const nowhere = new Vector3();
+	const away = uniform(new Vector3()).onObjectUpdate(({ object }) =>
+		object ? (ways.get(object) ?? nowhere) : nowhere,
+	);
+	const textures = { range, away, meta, values };
 
 	return {
 		read: {
@@ -263,7 +278,18 @@ export function createSurfaceReceiver() {
 		setCandidates(next: WeakSet<Object3D>) {
 			candidates = next;
 		},
+		/** Draws surfaces with their charts elsewhere, until the next publication lays out new ones. */
+		carry(carried: readonly CarriedSurface[]) {
+			ways.clear();
+			for (const { mesh, solved, by } of carried) {
+				const own = objectRanges.get(solved);
+				if (own) objectRanges.set(mesh, own);
+				if (candidates.has(solved)) candidates.add(mesh);
+				ways.set(mesh, new Vector3(...by));
+			}
+		},
 		install(publication?: SurfacePublication) {
+			ways.clear();
 			if (!publication) {
 				objectRanges.clear();
 				installedVisibility = undefined;

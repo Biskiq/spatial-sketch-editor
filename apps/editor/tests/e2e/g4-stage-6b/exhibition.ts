@@ -176,7 +176,9 @@ export type ExhibitionWorldOptions = {
 	readonly fog?: readonly FogVolume[];
 	/** WS8 dielectric medium-edit journey: changed amber transmittance and Cauchy coefficients. */
 	readonly mediumEdit?: boolean;
-	/** The plinth under the glass orb is of dark wood instead of plaster. */
+	/** A tall white screen stands free in the centre gallery. */
+	readonly screen?: boolean;
+	/** The floor of the centre gallery is of light marble, and the plinth under the glass orb of dark wood. */
 	readonly paint?: boolean;
 	/** Metres by which one object stands somewhere else. */
 	readonly moved?: { readonly id: string; readonly by: readonly [number, number, number] };
@@ -522,13 +524,15 @@ const paneEntity = (
 });
 
 /** Paint the visible floors; each room's floor gets its own finish. */
-function exhibitionFloorFinishes(layout: LayoutDocument) {
+function exhibitionFloorFinishes(layout: LayoutDocument, paint = false) {
 	const compiled = compileWallFirstLayoutGeometry(layout).geometry;
 	const roomFinish = (centerX: number) =>
 		centerX < EXHIBITION.partitionWestX
 			? 'marble-light'
 			: centerX < EXHIBITION.partitionEastX
-				? 'wood-walnut-veneer'
+				? paint
+					? 'marble-light'
+					: 'wood-walnut-veneer'
 				: 'stone-travertine';
 	const surfaces: { surface: { kind: 'region-face'; regionId: string; face: 'top' } | { kind: 'room-floor'; roomId: string }; finish: { materialId: 'marble-light' | 'wood-walnut-veneer' | 'stone-travertine' } }[] = [
 		{
@@ -633,6 +637,22 @@ export function exhibitionScene(
 			castShadow: true,
 			receiveShadow: true,
 		},
+		...(options.screen
+			? [
+					{
+						kind: 'primitive' as const,
+						primitive: 'box' as const,
+						id: 'gallery-screen',
+						name: 'Screen · centre gallery',
+						dimensions: { width: 2.2, height: 2.2, depth: 0.12 },
+						position: [7.3, 1.1, 6.1] as Vec3,
+						rotation: rotate(0),
+						materialId: 'plaster-warm' as const,
+						castShadow: true,
+						receiveShadow: true,
+					},
+				]
+			: []),
 		{
 			kind: 'primitive' as const,
 			primitive: 'box' as const,
@@ -939,7 +959,7 @@ export function exhibitionScene(
 			}),
 		},
 		...(options.fog ? { fog: [...options.fog] } : {}),
-		surfaceFinishes: exhibitionFloorFinishes(layout) as CameraFreeSceneDocument['surfaceFinishes'],
+		surfaceFinishes: exhibitionFloorFinishes(layout, options.paint) as CameraFreeSceneDocument['surfaceFinishes'],
 		materials: ws8U
 			? [
 					{ id: EXHIBITION_IDS.materials.mirror, name: 'Polished mirror metal', base: { material: hashes.mirror } },
