@@ -1,5 +1,5 @@
 /** Who traces with D1's light goes on when only the place it is shown in is another. */
-import { Scene } from 'three';
+import { PointLight, Scene } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createD1Stage } from '$lib/render/skylight/bounce-d1';
 
@@ -112,5 +112,88 @@ describe('the settled light of a D1 stage', () => {
 			await new Promise((resolve) => setTimeout(resolve));
 			expect(stage.settled()).toBeNull();
 		}
+	});
+});
+
+describe('the display of a D1 stage while a lamp moves', () => {
+	function open() {
+		const lamp = new PointLight(0xffffff, 10);
+		lamp.userData.sourceId = 'lamp';
+		const scene = new Scene().add(lamp);
+		const calls: string[] = [];
+		let can = true;
+		const live = {
+			settled: () => void calls.push('settled'),
+			follow: (_: string, lights: readonly { position: readonly number[] }[]) => {
+				calls.push(`follow ${lights[0]!.position[0]}`);
+				return can;
+			},
+			following: () => calls.at(-1)?.startsWith('follow') ?? false,
+			drop: () => void calls.push('drop'),
+		};
+		const jobs: string[] = [];
+		const stage = createD1Stage({
+			owner: { backend: 'webgpu' } as never,
+			receiver: {
+				installDisplay: (display: object | null) => void calls.push(display ? 'install' : 'withdraw'),
+				displayBytes: () => 0,
+			} as never,
+			roots: () => [], scene: () => scene, surface: () => undefined, current: () => true,
+			acceptedAt: () => 0, publish: () => undefined, request: () => undefined,
+			live: live as never,
+			optical: {
+				epoch: () => EPOCH,
+				async diffuse(job: { display?: { level: 'coarse' | 'fine' } }) {
+					jobs.push(job.display!.level);
+					return {
+						status: 'published' as const,
+						epoch: EPOCH,
+						result: {
+							display: { level: job.display!.level, irradiance: new Uint16Array(0), exponent: 1, surface: null, direct: null, components: null, stats: { rays: 0, recast: 0, retained: 0, direct: null } },
+							quality: 'qualified', status: 'converged', labels: [],
+							work: { exchange: { rays: 1 }, shadow: { rays: 0 }, milliseconds: { solve: 0, display: 0 }, retainedBytes: 0, memory: null },
+						},
+					};
+				},
+			} as never,
+		});
+		const sky = { field: { sample: () => null }, skyIrradiance: [0, 0, 0], opticalKey: 'k' } as never;
+		return {
+			stage, calls, jobs,
+			refuse: () => (can = false),
+			move(x: number) {
+				lamp.position.x = x;
+				scene.updateMatrixWorld(true);
+				return stage.radianceChanged([]);
+			},
+			run: () => stage.run('sky', 1, { sites: [] }, sky, new AbortController().signal),
+		};
+	}
+
+	it('stays and follows every edit, and is replaced by the finished solve alone', async () => {
+		const { stage, calls, jobs, move, run } = open();
+		await run();
+		expect(stage.illumination()).not.toBeNull();
+		calls.length = jobs.length = 0;
+		for (const x of [1, 2, 3]) expect(move(x)).toBe(true);
+		expect(calls).toEqual(['follow 1', 'follow 2', 'follow 3']);
+		// Whoever reads the light itself is not given that of the old lamps.
+		expect(stage.illumination()).toBeNull();
+		expect(stage.settled()).toBeNull();
+		await run();
+		expect(jobs).toEqual(['fine']);
+		expect(calls.slice(3)).toEqual(['install', 'settled']);
+	});
+
+	it('goes when the lamp cannot be followed, and is not asked for again', async () => {
+		const { calls, jobs, refuse, move, run } = open();
+		await run();
+		calls.length = jobs.length = 0;
+		refuse();
+		move(1);
+		move(2);
+		expect(calls).toEqual(['follow 1', 'drop', 'withdraw']);
+		await run();
+		expect(jobs).toEqual(['coarse', 'fine']);
 	});
 });

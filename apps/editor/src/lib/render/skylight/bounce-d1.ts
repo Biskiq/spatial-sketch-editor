@@ -630,7 +630,11 @@ export function createD1Stage(options: D1StageOptions) {
 			}
 			stats[level] += 1;
 			provisional = level === 'coarse';
-			if (level === 'coarse') coarseCertified = solved.certified;
+			if (level === 'coarse') {
+				coarseCertified = solved.certified;
+				shownFor = null;
+				options.live?.drop();
+			}
 			if (level === 'fine') {
 				installed = key;
 				shownFor = direct;
@@ -741,7 +745,8 @@ export function createD1Stage(options: D1StageOptions) {
 			lastRadiance = radiance;
 			settled = null;
 			lightSerial++;
-			if (installed !== null || provisional) {
+			// A display that follows its lamps is another's by now, and still on screen.
+			if (installed !== null || provisional || shownFor !== null) {
 				installed = null;
 				provisional = false;
 				const world = scene();
@@ -749,7 +754,9 @@ export function createD1Stage(options: D1StageOptions) {
 					world !== null &&
 					shownFor !== null &&
 					options.live?.follow(worldKey(shownFor, entries), punctualSources(world).lights);
-				if (!followed) show(null);
+				// What is on screen follows, but the light that others were given is the old lamps'.
+				if (followed) activeField = null;
+				else show(null);
 				options.publish();
 			}
 			return true;

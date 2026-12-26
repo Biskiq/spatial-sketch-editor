@@ -74,6 +74,11 @@ export function createLiveLight(options: {
 	const device = three.backend.device ?? null;
 	let kernels: Promise<LiveKernels> | null = null;
 	let work: AbortController | null = null;
+	type Targets = NonNullable<ReturnType<LiveReceiver['displayTargets']>>;
+	const sameTarget = (a: Target | null, b: Target | null) =>
+		a?.texture === b?.texture && a?.row === b?.row;
+	/** Where the solve on screen was put. Another place has another display. */
+	let home: Targets | null = null;
 	let live: {
 		readonly world: string;
 		readonly layout: string;
@@ -165,6 +170,7 @@ export function createLiveLight(options: {
 		/** A solve is on screen: get ready to follow its lamps. */
 		settled(basis: LiveBasis): void {
 			const lamps = liveLamps(basis.sources.lights);
+			home = receiver.displayTargets();
 			// Moving a lamp leaves everything as it was that its light is worked out with.
 			if (
 				live?.world === basis.world &&
@@ -197,8 +203,17 @@ export function createLiveLight(options: {
 		},
 		/** Before each picture: brings the light up to date. */
 		frame(): void {
-			const targets = live && receiver.displayTargets();
-			if (!live || !targets) return;
+			if (!live) return;
+			const targets = receiver.displayTargets();
+			if (
+				!targets ||
+				!home ||
+				!sameTarget(targets.sites, home.sites) ||
+				!sameTarget(targets.charts, home.charts)
+			) {
+				drop();
+				return;
+			}
 			const { engine } = live;
 			const lost = [...written].some(([texture, version]) => texture.version !== version);
 			if (!engine.pending() && !lost) return;

@@ -43,10 +43,30 @@ try {
 		const { copyBufferToTexture } = GPUCommandEncoder.prototype;
 		const { createBuffer } = GPUDevice.prototype;
 		const devices = new WeakMap();
+		const clocks = new WeakMap();
+		const timedEncoders = new WeakSet();
+		const { createCommandEncoder } = GPUDevice.prototype;
+		const { beginComputePass } = GPUCommandEncoder.prototype;
+		const deviceOf = new WeakMap();
+		GPUDevice.prototype.createCommandEncoder = function (...args) {
+			const encoder = createCommandEncoder.apply(this, args);
+			deviceOf.set(encoder, this);
+			return encoder;
+		};
+		GPUCommandEncoder.prototype.beginComputePass = function (descriptor) {
+			const clock = clocks.get(deviceOf.get(this));
+			if (!clock || descriptor?.timestampWrites || timedEncoders.has(this)) return beginComputePass.call(this, descriptor);
+			timedEncoders.add(this);
+			return beginComputePass.call(this, { ...descriptor, timestampWrites: { querySet: clock.set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } });
+		};
 		for (const name of ['requestDevice']) {
 			const before = GPUAdapter.prototype[name];
 			GPUAdapter.prototype[name] = async function (...args) {
+				// Clocks on the GPU, for what the frames themselves cost there.
+				const timed = this.features.has('timestamp-query');
+				if (timed) args[0] = { ...args[0], requiredFeatures: [...(args[0]?.requiredFeatures ?? []), 'timestamp-query'] };
 				const device = await before.apply(this, args);
+				if (timed) clocks.set(device, { set: device.createQuerySet({ type: 'timestamp', count: 2 }), resolved: createBuffer.call(device, { size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) });
 				devices.set(device.queue, device);
 				return device;
 			};
@@ -87,6 +107,13 @@ try {
 			if (from.bytesPerRow === 1024) {
 				if (!live) seen.shown = new Map();
 				live = true;
+				const clock = clocks.get(deviceOf.get(this));
+				if (clock && timedEncoders.has(this) && seen.shown.size === 0) {
+					const read = createBuffer.call(deviceOf.get(this), { size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+					this.resolveQuerySet(clock.set, 0, 2, clock.resolved, 0);
+					this.copyBufferToBuffer(clock.resolved, 0, read, 0, 16);
+					seen.read = read;
+				}
 				seen.shown.set(to.origin?.[1] || seen.shown.size ? 'charts' : 'sites', from.buffer);
 			}
 			return copyBufferToTexture.call(this, from, to, size);
@@ -98,6 +125,14 @@ try {
 				seen.frame += 1;
 				const row = { edit: seen.edit, frame: seen.frame, at: performance.now() };
 				seen.frames.push(row);
+				const { read } = seen;
+				seen.read = null;
+				if (read)
+					read.mapAsync(GPUMapMode.READ).then(() => {
+						const [a, b] = new BigUint64Array(read.getMappedRange());
+						row.gpu = Number(b - a) / 1e6;
+						read.destroy();
+					});
 				this.onSubmittedWorkDone().then(() => (row.done = performance.now()));
 				if (KEEP.includes(seen.frame)) keep(this, `frame ${seen.frame}`);
 			}
@@ -131,6 +166,36 @@ try {
 	if (!first.live.ready) throw new Error(first.live.refused);
 	let n = 0;
 	for (const name of STEPS.split(',')) {
+		if (name === 'drag') {
+			// A lamp that is moved for three seconds, as often as pictures come.
+			const drag = await page.evaluate(async ([base, id, n]) => {
+				const seen = window.liveSeen;
+				seen.edit = n;
+				seen.frame = 1000;
+				const gaps = [];
+				const edits = [];
+				const from = performance.now();
+				let last = from;
+				while (performance.now() - from < 3000) {
+					const t = (performance.now() - from) / 1000;
+					const edit = performance.now();
+					await window.g4Exhibition.load({ ...base, revisionId: `drag-${n}-${gaps.length}`, edit: true, moved: { id, by: [Math.sin(2 * t), 0, Math.cos(2 * t) - 1] } });
+					edits.push(performance.now() - edit);
+					await new Promise(requestAnimationFrame);
+					gaps.push(performance.now() - last);
+					last = performance.now();
+				}
+				await new Promise((r) => setTimeout(r, 1000));
+				const say = (list) => { const a = list.toSorted((x, y) => x - y); const at = (q) => +a[Math.min(a.length - 1, Math.floor(q * a.length))]?.toFixed(1); return { n: a.length, p50: at(0.5), p95: at(0.95), most: at(1) }; };
+				const frames = seen.frames.filter((f) => f.edit === n && f.at < last);
+				return { gap: say(gaps), edit: say(edits), live: say(frames.map((f) => f.done - f.at)), gpu: say(frames.flatMap((f) => (f.gpu === undefined ? [] : [f.gpu]))) };
+			}, [base, lamp, ++n]);
+			console.log('drag', JSON.stringify(drag));
+			out.steps.push({ name, ...drag });
+			const quiet = Date.now();
+			await until('ready after drag', (s) => s.bounce.installed && !s.bounce.provisional && Date.now() - quiet > 1500);
+			continue;
+		}
 		const at = await page.evaluate(async ([options, n]) => {
 			const seen = window.liveSeen;
 			seen.edit = n;
@@ -189,13 +254,14 @@ try {
 				loadMs: at.loaded - at.from,
 				firstMs: frames[0] ? frames[0].done - at.loaded : null,
 				frames: frames.length,
-				gpuMs: frames.map((f) => +(f.done - f.at).toFixed(1)),
+				doneMs: frames.map((f) => +(f.done - f.at).toFixed(1)),
+				gpuMs: frames.map((f) => +(f.gpu ?? 0).toFixed(1)),
 				settledMs: now.sites.at - at.loaded,
 			};
 		}, [n, at]);
 		const { rows, ...clocks } = row;
 		out.steps.push({ name, ...row, live: (await live()).live });
-		console.log(name, JSON.stringify({ ...clocks, gpuMs: clocks.gpuMs.slice(0, 12) }));
+		console.log(name, JSON.stringify(clocks));
 		for (const r of rows) console.log('  ', JSON.stringify(r));
 		await until('ready again', (s) => s.live?.ready || s.live?.refused);
 		await page.waitForTimeout(300);
