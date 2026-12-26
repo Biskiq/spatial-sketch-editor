@@ -12,6 +12,7 @@ import { holdShared, type SharedCharge } from '../optics/shared-charge';
 import { coarsestCellM, type BaseCells } from './receiver-areas';
 import type { ReceiverMesh } from './receiver-coverage';
 import type { OpticalScene } from '../optics/scene';
+import type { SliceClockStats } from '../optics/cooperative';
 import type { OpticalCapacity } from '../optics/capacity';
 import type { DependencyProof, ReceiverGeometryDependencies } from './lifecycle-dependencies';
 import {
@@ -76,6 +77,8 @@ export type ReceiverGeometryAcquireResult = {
 	readonly coarsened: boolean;
 	readonly reused: boolean;
 	readonly proof: DependencyProof;
+	/** What it cost to build these ahead, told to the first solve that uses them. */
+	readonly slices?: SliceClockStats;
 };
 
 type CacheEntry = {
@@ -90,20 +93,31 @@ type CacheEntry = {
 	lease: SharedCharge | null;
 	readonly cacheId: string;
 	pinned: boolean;
+	/** What building it ahead cost this thread, until a solve counts it. */
+	slices?: SliceClockStats;
 };
+
+/** A build ahead of its solve: whether nobody wants it any more, or a solve waits for it. */
+export type Arrival = { unwanted: boolean; awaited: boolean };
 
 type CacheState = {
 	entry: CacheEntry | null;
 	/** Receivers that were built ahead of the solves that will ask for them, until they do. */
 	ahead: CacheEntry[];
 	/** Those that are being built now. */
-	arriving: { readonly key: string; unwanted: boolean; readonly settled: Promise<void> } | null;
+	arriving: (Arrival & { readonly key: string; readonly settled: Promise<void> }) | null;
 	builds: number;
 	reuses: number;
 	invalidations: number;
 	releases: number;
 	lastProof: DependencyProof | null;
 };
+
+function takeSlices(entry: CacheEntry): { slices?: SliceClockStats } {
+	const { slices } = entry;
+	delete entry.slices;
+	return slices ? { slices } : {};
+}
 
 const caches = new WeakMap<OpticalScene, CacheState>();
 let cacheSerial = 0;
@@ -210,10 +224,12 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 		state.releases += 1;
 	};
 	return {
+		/** Whether these receivers are kept, for whoever asks. */
+		has: isThere,
 		/** Runs a build ahead of its solve, one at a time; `build` stores what it made. */
 		arrives(
 			dependencies: ReceiverGeometryDependencies,
-			build: (unwanted: () => boolean) => Promise<void>,
+			build: (arrival: Readonly<Arrival>) => Promise<void>,
 		): Promise<void> {
 			const key = receiverGeometryKey(dependencies);
 			if (isThere(dependencies)) return Promise.resolve();
@@ -222,10 +238,11 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			const mine = {
 				key,
 				unwanted: false,
+				awaited: false,
 				settled: new Promise<void>((resolve) => (settle = resolve)),
 			};
 			state.arriving = mine;
-			return build(() => mine.unwanted)
+			return build(mine)
 				.catch(() => {})
 				.finally(() => {
 					if (state.arriving === mine) state.arriving = null;
@@ -237,6 +254,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 			const { arriving } = state;
 			if (!arriving || isThere(dependencies)) return;
 			if (arriving.key !== receiverGeometryKey(dependencies)) arriving.unwanted = true;
+			else arriving.awaited = true;
 			await arriving.settled;
 		},
 		/**
@@ -282,6 +300,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				coarsened: entry.coarsened,
 				reused: true,
 				proof: proof.proof,
+				...takeSlices(entry),
 			};
 		},
 		/**
@@ -298,6 +317,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				readonly castersKey?: string;
 				/** Built before its solve asked, and to be kept beside the current ones until it does. */
 				readonly ahead?: boolean;
+				readonly slices?: SliceClockStats;
 			} = {},
 		): ReceiverGeometryAcquireResult {
 			const key = receiverGeometryKey(dependencies);
@@ -337,6 +357,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				lease,
 				cacheId,
 				pinned: false,
+				...(options.slices ? { slices: options.slices } : {}),
 			};
 			if (options.ahead) state.ahead.push(entry);
 			else state.entry = entry;

@@ -24,12 +24,18 @@ export type Ws6SparseReplicateSums = {
 export function ws6SparseReplicateVerdict(
 	sums: Readonly<Ws6SparseReplicateSums>,
 	replicate: number,
+	/** Light of the same caster that was integrated, not traced, in the units of `absoluteTotal`. */
+	integrated = 0,
 ): { readonly maxFraction: number; readonly reasons: readonly string[] } {
-	const { positiveRoots, absoluteTotal, maxAbsolute } = sums;
+	const { positiveRoots, maxAbsolute } = sums;
+	const absoluteTotal = sums.absoluteTotal + integrated;
+	// Too few paths leave nothing open once all that they carry is less than one path may.
+	const settled =
+		integrated > 0 && sums.absoluteTotal <= WS6_SPARSE_MAX_ROOT_FRACTION * absoluteTotal;
 	const maxFraction = absoluteTotal > 0 ? maxAbsolute / absoluteTotal : 1;
 	const reasons: string[] = [];
 	if (absoluteTotal === 0) reasons.push(`replicate-${replicate}:zero-absolute-total`);
-	if (positiveRoots < WS6_SPARSE_POSITIVE_ROOT_MINIMUM)
+	if (!settled && positiveRoots < WS6_SPARSE_POSITIVE_ROOT_MINIMUM)
 		reasons.push(`replicate-${replicate}:fewer-than-32-positive-roots`);
 	if (absoluteTotal > 0 && maxFraction > WS6_SPARSE_MAX_ROOT_FRACTION)
 		reasons.push(`replicate-${replicate}:root-exceeds-1-percent`);
@@ -491,20 +497,45 @@ export class Ws6CasterScreenTally {
 		entry.maxAbsolute = Math.max(entry.maxAbsolute, rootSum);
 	}
 
-	screen(sourceId: string, requiredCasters: readonly string[]): Ws6CasterScreen[] {
-		return requiredCasters.map((casterId) =>
-			screenOf(sourceId, casterId, this.byCaster.get(casterId) ?? this.byAim.get(casterId)),
-		);
+	/** `integrated` is light that no photon carries, and `roots` what turns it into sums of roots. */
+	screen(
+		sourceId: string,
+		requiredCasters: readonly string[],
+		integrated?: Ws6IntegratedCasters | null,
+		roots: readonly number[] = [],
+	): Ws6CasterScreen[] {
+		return requiredCasters.map((casterId) => {
+			const met = this.byCaster.get(casterId);
+			const metExact = integrated?.met.get(casterId);
+			const first = met !== undefined || metExact !== undefined;
+			const exact = first ? metExact : integrated?.aimed.get(casterId);
+			return screenOf(
+				sourceId,
+				casterId,
+				first ? met : this.byAim.get(casterId),
+				exact?.map((flux, r) => flux * (roots[r] ?? 0)),
+			);
+		});
 	}
 }
+
+/** Mean absolute light of each caster per replicate: of what was met first, and of what lay behind it. */
+export type Ws6IntegratedCasters = {
+	readonly met: ReadonlyMap<string, readonly number[]>;
+	readonly aimed: ReadonlyMap<string, readonly number[]>;
+};
+
+const NO_ROOTS: Ws6SparseReplicateSums = { positiveRoots: 0, absoluteTotal: 0, maxAbsolute: 0 };
 
 function screenOf(
 	sourceId: string,
 	casterId: string,
 	entries: readonly Ws6SparseReplicateSums[] | undefined,
+	integrated?: readonly number[],
 ): Ws6CasterScreen {
-	const reasons = entries
-		? entries.flatMap((entry, r) => ws6SparseReplicateVerdict(entry, r).reasons)
+	const judged = entries ?? integrated?.map(() => NO_ROOTS);
+	const reasons = judged
+		? judged.flatMap((entry, r) => ws6SparseReplicateVerdict(entry, r, integrated?.[r]).reasons)
 		: ['unobserved-caster'];
 	return { sourceId, casterId, sparse: reasons.length > 0, reasons };
 }

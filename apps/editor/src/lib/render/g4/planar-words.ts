@@ -34,7 +34,7 @@ import {
 } from '@portfolio/project-model/materials';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
-import { tangentFrame } from '../emitters/sampling';
+import { intersectEmitter, type RectEmitter, tangentFrame } from '../emitters/sampling';
 import { SHEET_IOR } from '../optical/sheet-optics';
 import { flatSheet, type FlatSheet } from '../optics/flat-sheet';
 import { queryOpticalScene } from '../optics/query';
@@ -595,6 +595,7 @@ export function discoverPlanarWords(
 						origin: [pt[0] + 1e-3 * toward[0], pt[1] + 1e-3 * toward[1], pt[2] + 1e-3 * toward[2]],
 						direction: toward,
 						mip: 0,
+						blockBackfaces: true,
 					},
 				});
 				if (up.status === 'clear') {
@@ -1214,12 +1215,49 @@ export type SceneBlockerOccurrence = {
 	readonly triangles: readonly SceneBlockerTri[];
 	/** Opaque convex faces (for exact O(1) full-beam occlusion skipping, e.g. plinths under solids). */
 	readonly opaqueFaces: readonly SceneBlockerFace[];
+	/** An area lamp: no surface of the World, but light ends at the face that shines. */
+	readonly emitter?: RectEmitter;
 };
+
+function emitterBlocker(emitter: RectEmitter, index: number): SceneBlockerOccurrence {
+	const { center, u, v } = emitter;
+	const occurrencePath = `\0emitter:${index}`;
+	const at = (s: number, t: number): Vec3 => [
+		center[0] + s * u[0] + t * v[0],
+		center[1] + s * u[1] + t * v[1],
+		center[2] + s * u[2] + t * v[2],
+	];
+	const triangles = [
+		[at(-1, -1), at(1, -1), at(1, 1)] as const,
+		[at(-1, -1), at(1, 1), at(-1, 1)] as const,
+	].map((verts) => ({ occurrencePath, ...boundsOf(verts), verts }));
+	return {
+		occurrencePath,
+		...boundsOf([at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)]),
+		triangles,
+		opaqueFaces: [],
+		emitter,
+	};
+}
+function boundsOf(points: readonly Vec3[]) {
+	const along = (k: 0 | 1 | 2) => points.map((p) => p[k]);
+	return {
+		minX: Math.min(...along(0)),
+		minY: Math.min(...along(1)),
+		minZ: Math.min(...along(2)),
+		maxX: Math.max(...along(0)),
+		maxY: Math.max(...along(1)),
+		maxZ: Math.max(...along(2)),
+	};
+}
 
 /** Pre-extract world-space per-triangle AABBs for exact conservative blocker frustum culling
  * (so a wall with a window cutout never triggers false-positive occlusion across its opening). */
-export function buildSceneBlockerIndex(scene: OpticalScene): readonly SceneBlockerOccurrence[] {
-	const out: SceneBlockerOccurrence[] = [];
+export function buildSceneBlockerIndex(
+	scene: OpticalScene,
+	emitters: readonly RectEmitter[] = [],
+): readonly SceneBlockerOccurrence[] {
+	const out: SceneBlockerOccurrence[] = emitters.map(emitterBlocker);
 	for (const [occPath, occ] of scene.occurrences) {
 		const { min, max } = occ.bounds;
 		const positions = occ.mesh.data.position;
@@ -1521,6 +1559,7 @@ export type PreCulledDrawBlockers = {
 	readonly seg1Tris: readonly SceneBlockerTri[];
 	readonly seg2Tris: readonly SceneBlockerTri[];
 	readonly allOccs: readonly SceneBlockerOccurrence[];
+	readonly emitters: readonly RectEmitter[];
 };
 
 export function preCullDrawBlockers(
@@ -1529,6 +1568,7 @@ export function preCullDrawBlockers(
 	d0: Vec3,
 ): PreCulledDrawBlockers {
 	const { sheet, solid } = word;
+	const emitters = blockers.flatMap(({ emitter }) => (emitter ? [emitter] : []));
 	let s1MinX = Infinity,
 		s1MinY = Infinity,
 		s1MinZ = Infinity;
@@ -1571,7 +1611,8 @@ export function preCullDrawBlockers(
 		// Project solid's 8 AABB corners back onto the sheet plane along `-d0` to get the tight
 		// sheet window actually used by this `(word, d0)` draw (never hitting the window jamb!).
 		const dnSheet = dot(d0, sheet.normal);
-		if (Math.abs(dnSheet) < 1e-6) return { seg1Tris: [], seg2Tris: [], allOccs: blockers };
+		if (Math.abs(dnSheet) < 1e-6)
+			return { seg1Tris: [], seg2Tris: [], allOccs: blockers, emitters };
 		const sheetD = dot(sheet.normal, sheet.centre);
 		for (let ix = 0; ix < 2; ix++)
 			for (let iy = 0; iy < 2; iy++)
@@ -1608,7 +1649,7 @@ export function preCullDrawBlockers(
 		s1MaxY = Math.min(s1MaxY, shMaxY);
 		s1MaxZ = Math.min(s1MaxZ, shMaxZ);
 		if (s1MinX > s1MaxX || s1MinY > s1MaxY || s1MinZ > s1MaxZ) {
-			return { seg1Tris: [], seg2Tris: [], allOccs: blockers };
+			return { seg1Tris: [], seg2Tris: [], allOccs: blockers, emitters };
 		}
 	}
 	const PAD = 1e-3;
@@ -1721,7 +1762,7 @@ export function preCullDrawBlockers(
 			if (aabb2) seg2Tris.push(tri);
 		}
 	}
-	return { seg1Tris, seg2Tris, allOccs: blockers };
+	return { seg1Tris, seg2Tris, allOccs: blockers, emitters };
 }
 
 /**
@@ -1733,15 +1774,37 @@ export type PreCulledBeamBlockers = {
 	readonly seg1Tris: readonly SceneBlockerTri[];
 	readonly seg2Tris: readonly SceneBlockerTri[];
 	readonly seg3Tris: readonly SceneBlockerTri[];
+	/** Area lamps, which the scene does not know. */
+	readonly emitters: readonly RectEmitter[];
 	/** True when an opaque convex face strictly between `exit` and `minT3` covers the ENTIRE beam. */
 	readonly fullyOccluded: boolean;
 };
+
+/** Where a receiver lies: its surface leaves the plane `normal · x = d` by no more than `bulge`. */
+export type PlanarReceiverPlane = {
+	readonly occurrencePath: string;
+	readonly normal: Vec3;
+	readonly d: number;
+	readonly bulge: number;
+};
+
+/** From how far upstream light is followed past area lamps. */
+const UPSTREAM_M = 1e3;
+
+/** Whether a triangle is part of the receiver's own surface, and not of what else its object has. */
+function isReceiverItself(tri: SceneBlockerTri, recv: PlanarReceiverPlane): boolean {
+	return (
+		tri.occurrencePath === recv.occurrencePath &&
+		tri.verts !== null &&
+		tri.verts.every((v) => Math.abs(dot(recv.normal, v) - recv.d) <= recv.bulge + 1e-3)
+	);
+}
 
 export function preCullGroupSeg3Blockers(
 	drawBlockers: PreCulledDrawBlockers,
 	word: PlanarWordEntry,
 	beam: RefractedPlanarBeam,
-	recvOccurrencePath: string,
+	recv: PlanarReceiverPlane,
 	minT3: number,
 	maxT3: number,
 	s3MinX: number,
@@ -1754,6 +1817,7 @@ export function preCullGroupSeg3Blockers(
 	if (beam.exitFaceId < 0 || !(maxT3 > 1e-3)) {
 		return {
 			seg1Tris: drawBlockers.seg1Tris,
+			emitters: drawBlockers.emitters,
 			seg2Tris: drawBlockers.seg2Tris,
 			seg3Tris: [],
 			fullyOccluded: false,
@@ -1778,13 +1842,8 @@ export function preCullGroupSeg3Blockers(
 	}
 	for (let oi = 0; oi < occs.length; oi++) {
 		const occ = occs[oi]!;
-		if (
-			occ.occurrencePath === word.sheet?.path ||
-			occ.occurrencePath === word.solid.occurrencePath ||
-			occ.occurrencePath === recvOccurrencePath
-		) {
-			continue;
-		}
+		// Light that comes back through its own pane is another path, which photons take.
+		if (occ.occurrencePath === word.solid.occurrencePath) continue;
 		if (
 			!rayBoxFrustumHitsBox(
 				s3MinX,
@@ -1838,6 +1897,7 @@ export function preCullGroupSeg3Blockers(
 				if (allCovered) {
 					return {
 						seg1Tris: drawBlockers.seg1Tris,
+						emitters: drawBlockers.emitters,
 						seg2Tris: drawBlockers.seg2Tris,
 						seg3Tris: [],
 						fullyOccluded: true,
@@ -1848,6 +1908,7 @@ export function preCullGroupSeg3Blockers(
 		const tris = occ.triangles;
 		for (let ti = 0; ti < tris.length; ti++) {
 			const tri = tris[ti]!;
+			if (isReceiverItself(tri, recv)) continue;
 			if (
 				rayBoxFrustumHitsBox(
 					s3MinX,
@@ -1875,6 +1936,7 @@ export function preCullGroupSeg3Blockers(
 	}
 	return {
 		seg1Tris: drawBlockers.seg1Tris,
+		emitters: drawBlockers.emitters,
 		seg2Tris: drawBlockers.seg2Tris,
 		seg3Tris,
 		fullyOccluded: false,
@@ -1957,6 +2019,7 @@ export function evaluateBeamOnReceiverTriangle(
 	preCulled?: PreCulledBeamBlockers,
 	groupPlane?: GroupBeamPlane,
 	triEdges?: readonly [ReceiverTriEdge, ReceiverTriEdge, ReceiverTriEdge],
+	recvBulge = 0,
 ): { readonly flux: number; readonly clippedArea: number; readonly usedFallback: boolean } {
 	let tr0: number, tru: number, trv: number;
 	let pR0: Vec3, pRU: Vec3, pRV: Vec3;
@@ -2124,6 +2187,14 @@ export function evaluateBeamOnReceiverTriangle(
 	}
 	const PAD = 1e-3;
 	const upDir = neg(beam.d0);
+	const recv: PlanarReceiverPlane = {
+		occurrencePath: recvOccurrencePath,
+		normal: recvNormal,
+		d: dot(recvNormal, triA),
+		bulge: recvBulge,
+	};
+	/** How far from the plane, along the light, the receiver itself is met. */
+	const slack = 2e-2 + recvBulge / Math.max(1e-2, Math.abs(dot(beam.dExit, recvNormal)));
 	let mayBlock1 = false;
 	let mayBlock2 = false;
 	let mayBlock3 = false;
@@ -2144,7 +2215,6 @@ export function evaluateBeamOnReceiverTriangle(
 		}
 		for (let i = 0; i < preCulled.seg1Tris.length; i++) {
 			const tri = preCulled.seg1Tris[i]!;
-			if (tri.occurrencePath === recvOccurrencePath) continue;
 			if (
 				rayBoxFrustumHitsBox(
 					s1MinX,
@@ -2173,7 +2243,6 @@ export function evaluateBeamOnReceiverTriangle(
 		if (maxT2 > 1e-3) {
 			for (let i = 0; i < preCulled.seg2Tris.length; i++) {
 				const tri = preCulled.seg2Tris[i]!;
-				if (tri.occurrencePath === recvOccurrencePath) continue;
 				if (
 					rayBoxFrustumHitsBox(
 						s1MinX,
@@ -2211,7 +2280,6 @@ export function evaluateBeamOnReceiverTriangle(
 			});
 			for (let i = 0; i < preCulled.seg3Tris.length; i++) {
 				const tri = preCulled.seg3Tris[i]!;
-				if (tri.occurrencePath === recvOccurrencePath) continue;
 				if (
 					rayBoxFrustumHitsBox(
 						s3MinX,
@@ -2242,15 +2310,11 @@ export function evaluateBeamOnReceiverTriangle(
 		const occList = blockers ?? sceneBlockersOf(scene);
 		for (let oi = 0; oi < occList.length; oi++) {
 			const occ = occList[oi]!;
-			if (
-				(word.sheet && occ.occurrencePath === word.sheet.path) ||
-				occ.occurrencePath === word.solid.occurrencePath ||
-				occ.occurrencePath === recvOccurrencePath
-			) {
-				continue;
-			}
+			if (occ.occurrencePath === word.solid.occurrencePath) continue;
+			const own = occ.occurrencePath === word.sheet?.path;
 			const hit1 =
 				!mayBlock1 &&
+				!own &&
 				rayBoxFrustumHitsBox(
 					s1MinX,
 					s1MinY,
@@ -2271,6 +2335,7 @@ export function evaluateBeamOnReceiverTriangle(
 				);
 			const hit2 =
 				!mayBlock2 &&
+				!own &&
 				maxT2 > 1e-3 &&
 				rayBoxFrustumHitsBox(
 					s1MinX,
@@ -2367,6 +2432,7 @@ export function evaluateBeamOnReceiverTriangle(
 				if (
 					hit3 &&
 					!mayBlock3 &&
+					!isReceiverItself(tri, recv) &&
 					rayBoxFrustumHitsBox(
 						s3MinX,
 						s3MinY,
@@ -2394,6 +2460,12 @@ export function evaluateBeamOnReceiverTriangle(
 		}
 	}
 
+	/** Whether an area lamp ends light on its way over a stretch. */
+	const meetsLamp = (from: Vec3, direction: Vec3, far: number): boolean =>
+		preCulled !== undefined &&
+		preCulled.emitters.some(
+			(lamp) => (intersectEmitter(lamp, from, direction)?.distance ?? far) < far,
+		);
 	const checkVisibilityAt = (u: number, v: number): boolean => {
 		if (mayBlock1) {
 			const ps = evalPt(pS0, pSU, pSV, u, v);
@@ -2404,9 +2476,17 @@ export function evaluateBeamOnReceiverTriangle(
 					origin: [ps[0] - 1e-4 * beam.d0[0], ps[1] - 1e-4 * beam.d0[1], ps[2] - 1e-4 * beam.d0[2]],
 					direction: upDir,
 					mip: 0,
+					blockBackfaces: true,
 				},
 			});
 			if (up.status !== 'clear') return false;
+			// The light comes from beyond, so the lamp is met on the face that it sees.
+			const start: Vec3 = [
+				ps[0] - UPSTREAM_M * beam.d0[0],
+				ps[1] - UPSTREAM_M * beam.d0[1],
+				ps[2] - UPSTREAM_M * beam.d0[2],
+			];
+			if (meetsLamp(start, beam.d0, UPSTREAM_M)) return false;
 		}
 		if (mayBlock2) {
 			const ps = evalPt(pS0, pSU, pSV, u, v);
@@ -2417,9 +2497,11 @@ export function evaluateBeamOnReceiverTriangle(
 					origin: [ps[0] + 1e-4 * beam.d0[0], ps[1] + 1e-4 * beam.d0[1], ps[2] + 1e-4 * beam.d0[2]],
 					direction: beam.d0,
 					mip: 0,
+					blockBackfaces: true,
 				},
 			});
 			if (mid.status !== 'hit' || mid.hit.instancePath !== word.solid.occurrencePath) return false;
+			if (meetsLamp(ps, beam.d0, mid.hit.distance)) return false;
 		}
 		if (mayBlock3) {
 			const po = evalPt(beam.pOut0, beam.pOutU, beam.pOutV, u, v);
@@ -2437,15 +2519,17 @@ export function evaluateBeamOnReceiverTriangle(
 						],
 						direction: beam.dExit,
 						mip: 0,
+						blockBackfaces: true,
 					},
 				});
 				if (
 					down.status !== 'hit' ||
 					down.hit.instancePath !== recvOccurrencePath ||
-					Math.abs(down.hit.distance - dist3) > 2e-2
+					Math.abs(down.hit.distance - dist3) > slack
 				) {
 					return false;
 				}
+				if (meetsLamp(po, beam.dExit, dist3)) return false;
 			}
 		}
 		return true;

@@ -12,6 +12,7 @@ import {
 	ROOT_WORDS,
 	type PhotonRecords,
 } from '$lib/render/g4/photon-records';
+import { discoverPlanarWords } from '$lib/render/g4/planar-words';
 import { launchDimension } from '$lib/render/g4/random-coordinates';
 import {
 	allocateCausticProductionPlan,
@@ -26,7 +27,7 @@ import { mirrorScene } from '../g4/stage-6a-fixtures';
 
 type Opened = { tracer: ForwardBlockTracer; sourceId: string; records: () => PhotonRecords };
 let opened: Opened;
-const range = () => ({ sourceId: opened.sourceId, replicateId: 'r0', firstOrdinal: 0, count: 256 });
+const range = () => ({ sourceId: opened.sourceId, replicateId: 'r0', firstOrdinal: 0, count: 1024 });
 
 beforeAll(async () => {
 	const fixture = await mirrorScene({ dielectric: true });
@@ -119,6 +120,21 @@ const light = (block: ForwardBlock) => {
 	return { leaves: [...place].map((i) => names[i]!), sums: [...sums] };
 };
 
+describe('a worker that only traces', () => {
+	it('leaves the same light to exact integration as the solve that it traces for', () => {
+		const { source, scene, ownedPlanarWords = [] } = opened.tracer.transportOf(opened.sourceId);
+		// Its blocks would carry another plan otherwise, and the solve would trace them all again.
+		const words = discoverPlanarWords(scene, [source]).bySource.get(opened.sourceId) ?? [];
+		expect(words.length).toBeGreaterThan(0);
+		expect(ownedPlanarWords).toEqual(
+			words.map(({ sheet, solid }) => ({
+				sheetPath: sheet?.path ?? null,
+				solidPath: solid.occurrencePath,
+			})),
+		);
+	});
+});
+
 describe('blocks of recorded paths', () => {
 	it('hold the light, the ledger and the casters of the paths themselves', () => {
 		const { tracer, records } = opened;
@@ -144,7 +160,7 @@ describe('blocks of recorded paths', () => {
 		const { tracer, records } = opened;
 		const block = drainSteps(tracer.recordedSteps(range(), records()));
 		const nothing = { ...records(), roots: new Uint32Array(0), deposits: new Uint32Array(0) };
-		const stale = new Uint8Array(256);
+		const stale = new Uint8Array(1024);
 		const whole = drainSteps(tracer.recordedSteps(range(), nothing, { block, stale }));
 		expect(whole).toEqual(block);
 		stale[7] = 1;
@@ -153,11 +169,11 @@ describe('blocks of recorded paths', () => {
 
 	it('are the CPU’s own where nothing was settled', () => {
 		const { tracer, records } = opened;
-		const lost = { ...records(), roots: new Uint32Array(256 * ROOT_WORDS) };
+		const lost = { ...records(), roots: new Uint32Array(1024 * ROOT_WORDS) };
 		const { roots, ...made } = drainSteps(tracer.recordedSteps(range(), lost));
 		expect(made).toEqual(drainSteps(tracer.steps(range())));
 		// The CPU leaves no notes, so whatever changes, these are traced again.
-		for (let i = 0; i < 256; i++)
+		for (let i = 0; i < 1024; i++)
 			expect([...roots!.words.subarray(i * ROOT_WORDS + ROOT.note, i * ROOT_WORDS + ROOT.note + 2)]).toEqual([2 ** 32 - 1, 2 ** 32 - 1]);
 	});
 });
@@ -183,7 +199,7 @@ describe('pilots of recorded paths', () => {
 	const own = () => {
 		const { tracer, sourceId } = opened;
 		const binding = tracer.bindingOf(range());
-		return Array.from({ length: 256 }, (_, i) =>
+		return Array.from({ length: 1024 }, (_, i) =>
 			traceForwardRoot(tracer.transportOf(sourceId), 'r0', i, binding),
 		);
 	};
@@ -206,7 +222,7 @@ describe('pilots of recorded paths', () => {
 	});
 
 	it('are the CPU’s own where nothing was settled', () => {
-		const lost = { ...opened.records(), roots: new Uint32Array(256 * ROOT_WORDS) };
+		const lost = { ...opened.records(), roots: new Uint32Array(1024 * ROOT_WORDS) };
 		expect(pilots(lost)).toEqual(own());
 	});
 });

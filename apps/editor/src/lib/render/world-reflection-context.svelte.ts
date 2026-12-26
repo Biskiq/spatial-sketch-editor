@@ -650,6 +650,7 @@ export function provideWorldReflections(
 
 	const unsubscribeLocal = handles.local.binding.subscribe((installed) => {
 		installedLocal = installed;
+		if (installed?.local?.contentKey === pendingPlan?.contentKey) keepsCapture = false;
 		if (installed !== null && installed.local !== undefined) {
 			localPhase = 'local';
 		} else {
@@ -779,7 +780,7 @@ export function provideWorldReflections(
 		}
 		skylight?.resume();
 		scheduleProbe();
-		if (pendingPlan !== null && installedLocal?.local === undefined) {
+		if (pendingPlan !== null && (installedLocal?.local === undefined || keepsCapture)) {
 			clearFallbackTimer();
 			requestCapture(true);
 		}
@@ -797,15 +798,16 @@ export function provideWorldReflections(
 		if (suspended) {
 			cancelProbe();
 			clearFallbackTimer();
-			if (installedLocal?.local === undefined) {
+			const waits = installedLocal?.local === undefined;
+			if (waits || keepsCapture) {
 				epoch += 1;
 				pendingPlan = null;
 				captureRequestedKey = null;
-				if (sources !== null && rendererState?.renderer !== null) requestFallback();
+				if (waits && sources !== null && rendererState?.renderer !== null) requestFallback();
 			}
 		} else {
 			scheduleProbe();
-			if (installedLocal?.local === undefined) scheduleRefresh();
+			if (installedLocal?.local === undefined || keepsCapture) scheduleRefresh();
 		}
 	});
 

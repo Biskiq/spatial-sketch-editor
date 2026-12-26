@@ -11,6 +11,7 @@
  * Uses counter-based deterministic streams keyed by `(seed, sourceId, wordId, replicate, draw)`
  * independent of worker scheduling, page order, or unrelated edits.
  */
+import { bulgeOf } from './curved-charts';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { coneSolidAngle, sampleEmitter, tangentFrame } from '../emitters/sampling';
@@ -42,7 +43,7 @@ import {
 } from './receiver-coverage';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { chooseFrozenQuantum, ResidentSourceAccumulator } from './resident-pages';
-import type { Ws6ReplicateLeafSums, Ws6SparseReplicateSums } from './ws6-terminal-checks';
+import type { Ws6IntegratedCasters, Ws6ReplicateLeafSums } from './ws6-terminal-checks';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
 import { dispersive, SPECTRAL_BUNDLE_LANES, WAVELENGTH_NODES } from './wavelength-lanes';
 
@@ -59,6 +60,8 @@ type IndexedLeaf = {
 	readonly occurrencePath: string;
 	readonly normal: Vec3;
 	readonly d: number;
+	/** How far the surface leaves that plane. */
+	readonly bulge: number;
 	readonly minX: number;
 	readonly minY: number;
 	readonly minZ: number;
@@ -74,6 +77,8 @@ type IndexedChartGroup = {
 	readonly underDielectric: boolean;
 	readonly normal: Vec3;
 	readonly d: number;
+	/** How far the surface leaves that plane. */
+	readonly bulge: number;
 	readonly minX: number;
 	readonly minY: number;
 	readonly minZ: number;
@@ -88,6 +93,8 @@ type IndexedChartGroup = {
 export type PlanarReceiverIndex = {
 	readonly leafIds: readonly string[];
 	readonly groups: readonly IndexedChartGroup[];
+	/** Leaves with a surface whose place no chart tells: they get none of this light. */
+	readonly unbound: number;
 };
 
 /** Build a compact spatial index of covered receiver leaf triangles grouped by chart plane. */
@@ -119,6 +126,7 @@ export function* buildPlanarReceiverIndexSteps(
 			underDielectric: boolean;
 			normal: Vec3;
 			d: number;
+			bulge: number;
 			minX: number;
 			minY: number;
 			minZ: number;
@@ -130,11 +138,16 @@ export function* buildPlanarReceiverIndexSteps(
 		}
 	>();
 
+	let unbound = 0;
 	for (let i = 0; i < leaves.length; i++) {
 		if (i % 1024 === 1023) yield;
 		const cell = leaves[i]!;
 		const binding = bindingByPatch.get(leafPatchKeyOf(leafPatchKeys, cell) ?? '');
-		if (!binding) continue;
+		if (!binding) {
+			// Its place is not known, so none of this light can be put there.
+			if (receiverCellCoveredTriangles(mesh, cell).length > 0) unbound += 1;
+			continue;
+		}
 		const { origin, uAxis, vAxis, normal } = binding.frame;
 		const covTris = receiverCellCoveredTriangles(mesh, cell);
 		if (covTris.length === 0) continue;
@@ -201,6 +214,7 @@ export function* buildPlanarReceiverIndexSteps(
 				underDielectric,
 				normal,
 				d,
+				bulge: 0,
 				minX: Infinity,
 				minY: Infinity,
 				minZ: Infinity,
@@ -212,6 +226,8 @@ export function* buildPlanarReceiverIndexSteps(
 			};
 			groupMap.set(gKey, group);
 		}
+		const bulge = bulgeOf(binding.frame, binding.triangles);
+		group.bulge = Math.max(group.bulge, bulge);
 		group.minX = Math.min(group.minX, minX);
 		group.minY = Math.min(group.minY, minY);
 		group.minZ = Math.min(group.minZ, minZ);
@@ -224,6 +240,7 @@ export function* buildPlanarReceiverIndexSteps(
 			occurrencePath: binding.path,
 			normal,
 			d,
+			bulge,
 			minX,
 			minY,
 			minZ,
@@ -253,7 +270,7 @@ export function* buildPlanarReceiverIndexSteps(
 			}
 		}
 	}
-	return { leafIds, groups: [...groupMap.values()] };
+	return { leafIds, groups: [...groupMap.values()], unbound };
 }
 
 /** Deterministic `sfc32` PRNG keyed by 4 u32 words. */
@@ -376,8 +393,8 @@ export type PlanarSourceResult = {
 	readonly cellOverlaps: number;
 	readonly fallbackOverlaps: number;
 	readonly elapsedMs: number;
-	/** Per-caster, per-replicate individual draw evidence for planar-integrated words. */
-	readonly casterEvidence: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]>;
+	/** Light of each caster, as a photon would tell: a pane is met first, the solid behind it aimed at. */
+	readonly casters: Ws6IntegratedCasters;
 };
 
 /**
@@ -444,6 +461,10 @@ export function buildPlanarDrawStrata(
 	return { uDir1, uDir2, heroU };
 }
 
+/** What the arrays of one source's result take: its sums as words and as numbers, and both means. */
+export const planarFieldBytes = (leafCount: number, replicates: number): number =>
+	leafCount * 3 * 8 * (3 * replicates + 1);
+
 export type PlanarIntegrationOptions = {
 	readonly scene: OpticalScene;
 	readonly index: PlanarReceiverIndex;
@@ -475,7 +496,8 @@ export function* integratePlanarWordsSteps(
 	if (dispatch.entries.length === 0) return results;
 
 	const leafCount = index.leafIds.length;
-	const blockers = buildSceneBlockerIndex(scene);
+	const lamps = sources.flatMap((source) => (source.kind === 'rect' ? [source.emitter] : []));
+	const blockers = buildSceneBlockerIndex(scene, lamps);
 	const distantSmoothDraws = options.draws?.distantSmooth ?? 8;
 	const distantRoughDraws = options.draws?.distantRough ?? 32;
 	const skyDraws = options.draws?.sky ?? 8;
@@ -551,25 +573,11 @@ export function* integratePlanarWordsSteps(
 		let beamsEvaluated = 0;
 		let cellOverlaps = 0;
 		let fallbackOverlaps = 0;
-		const casterEvidence = new Map<
-			string,
-			{ positiveRoots: number; absoluteTotal: number; maxAbsolute: number }[]
-		>();
-		const recordCasterDraw = (casterPath: string, rep: number, drawScore: number) => {
-			if (!(drawScore > 0)) return;
-			let entries = casterEvidence.get(casterPath);
-			if (!entries) {
-				entries = Array.from({ length: replicates }, () => ({
-					positiveRoots: 0,
-					absoluteTotal: 0,
-					maxAbsolute: 0,
-				}));
-				casterEvidence.set(casterPath, entries);
-			}
-			const e = entries[rep]!;
-			e.positiveRoots += 1;
-			e.absoluteTotal += drawScore;
-			if (drawScore > e.maxAbsolute) e.maxAbsolute = drawScore;
+		const casters = { met: new Map<string, number[]>(), aimed: new Map<string, number[]>() };
+		const credit = (to: Map<string, number[]>, path: string, rep: number, light: number) => {
+			let sums = to.get(path);
+			if (!sums) to.set(path, (sums = new Array<number>(replicates).fill(0)));
+			sums[rep]! += light / drawsPerRep;
 		};
 
 		const [s0, s1] = hashWords128(`planar-words/v1:${seed}:${source.sourceId}`);
@@ -733,7 +741,7 @@ export function* integratePlanarWordsSteps(
 									drawBlockers,
 									word,
 									beam,
-									group.occurrencePath,
+									group,
 									minT3,
 									maxT3,
 									s3MinX,
@@ -800,6 +808,7 @@ export function* integratePlanarWordsSteps(
 														preCulled,
 														groupPlane,
 														tri.edges,
+														leaf.bulge,
 													);
 													if (res.clippedArea > 0) {
 														cellOverlaps++;
@@ -885,8 +894,9 @@ export function* integratePlanarWordsSteps(
 							drawScore += Math.abs(c[0]) + Math.abs(c[1]) + Math.abs(c[2]);
 						}
 						if (drawScore > 0) {
-							recordCasterDraw(word.solid.occurrencePath, r, drawScore);
-							if (word.sheet) recordCasterDraw(word.sheet.path, r, drawScore);
+							const solid = word.solid.occurrencePath;
+							credit(casters.met, word.sheet?.path ?? solid, r, drawScore);
+							credit(casters.aimed, solid, r, drawScore);
 						}
 						for (let ch = 0; ch < 3; ch++) {
 							const vals = orderedLeaves.map((li) => leafChannelSums.get(li)![ch]!);
@@ -985,7 +995,7 @@ export function* integratePlanarWordsSteps(
 			cellOverlaps,
 			fallbackOverlaps,
 			elapsedMs: performance.now() - t0,
-			casterEvidence,
+			casters,
 		});
 	}
 	return results;

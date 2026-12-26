@@ -47,6 +47,20 @@ function abortError(): Error {
 	return error;
 }
 
+type SourceState = {
+	readonly active: boolean;
+	readonly paused: boolean;
+	readonly key: string | undefined;
+	/** Its Sky is still being dragged. */
+	readonly draft: boolean;
+};
+/** What another source asks for: a drag that ends on the Sky it showed last still has to be solved. */
+export function sourceStep(was: SourceState, next: SourceState): 'none' | 'solve' | 'change' {
+	const same = was.active === next.active && was.paused === next.paused && was.key === next.key;
+	if (!same) return 'change';
+	return was.draft && !next.draft && next.active && !next.paused ? 'solve' : 'none';
+}
+
 type Tier = { grid: SiteGrid; sites: Site[] };
 type Level = 'coarse' | 'settled';
 
@@ -394,6 +408,8 @@ export function createSpatialSkylight(
 	let installed: { level: Level | 'empty'; key: string } | null = null;
 	/** A lattice that is ready and waits for its own bounce while the one on screen follows an edit. */
 	let held: { readonly key: string; put(): void } | null = null;
+	/** Whether the last source was a draft, which nobody solves. */
+	let dragged = false;
 	/** The sky that the display on screen follows ahead of its lattice. */
 	let followed: string | undefined;
 	let failed: Failure | null = null; // A failed key presents without a lattice.
@@ -683,8 +699,12 @@ export function createSpatialSkylight(
 			draft = false,
 		) {
 			const key = illuminationKey(product);
-			const sourceChanged = key !== illuminationKey(input);
-			if (nextActive === active && !sourceChanged && paused === suspended) return;
+			const was = { active, paused: suspended, key: illuminationKey(input), draft: dragged };
+			const sourceChanged = key !== was.key;
+			const step = sourceStep(was, { active: nextActive, paused, key, draft });
+			dragged = draft;
+			if (step === 'none') return;
+			if (step === 'solve') return requestAtRest();
 			if (nextActive && active && !paused && !suspended && !animating && product) {
 				// The new sky lights the surfaces that are on screen before its own lattice is there.
 				if ('sourceChanged' in bounce && bounce.sourceChanged(participants(roots()), product)) {

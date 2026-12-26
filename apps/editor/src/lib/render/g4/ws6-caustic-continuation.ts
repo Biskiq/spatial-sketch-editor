@@ -268,6 +268,7 @@ export function resolveG4ExecutionMode(): G4ExecutionMode {
 import {
 	buildPlanarReceiverIndexSteps,
 	integratePlanarWordsSteps,
+	planarFieldBytes,
 	type PlanarSourceResult,
 } from './planar-integrator';
 import { hashWords128 } from './measure-stage';
@@ -404,6 +405,8 @@ const GATHER_REFLECTED_SAMPLES_PER_BATCH = 2;
 const GATHER_FIRST_LIGHT_BATCHES = 2;
 /** Slice label for session work outside a named phase. */
 const SESSION_PHASE = 'session';
+/** How often a session that waits for others looks whether it goes on (ms). */
+const HALT_CHECK_MS = 8;
 
 function epochKeyOf(epoch: Epoch): string {
 	return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
@@ -922,6 +925,19 @@ async function runProductionSession(
 	};
 	const halted = () => stopped() || !scene.current(epoch);
 	let stopped = input.stopped;
+	/** Waits for work of another task, but no longer than this session goes on; null when it ended first. */
+	const untilHalted = async <T>(work: Promise<T>): Promise<{ readonly value: T } | null> => {
+		const done = work.then((value) => ({ value }));
+		for (;;) {
+			let timer!: ReturnType<typeof setTimeout>;
+			const turn = new Promise<null>(
+				(resolve) => (timer = setTimeout(resolve, HALT_CHECK_MS, null)),
+			);
+			const settled = await Promise.race([done, turn]).finally(() => clearTimeout(timer));
+			if (settled) return settled;
+			if (halted()) return null;
+		}
+	};
 	let released = false;
 	let continuationStopped = false;
 	let stepInFlight = false;
@@ -1316,7 +1332,12 @@ async function runProductionSession(
 	let store: RawMeasureStore | null = null;
 	let planarDispatch: PlanarWordDispatchTable | null = null;
 	let planarFields: Map<string, PlanarSourceResult> | null = null;
-	let planarPromise: Promise<boolean> | null = null;
+	let planarPromise: Promise<'done' | 'stopped' | 'refused'> | null = null;
+	let planarRoom: CapacityLease | null = null;
+	const releasePlanarRoom = () => {
+		planarRoom?.release();
+		planarRoom = null;
+	};
 	let residentSession: ResidentPhotonSession | null = null;
 	const residentFields = new Map<string, ResidentSourceField>();
 	const residentCommitted: Record<string, number[]> = {};
@@ -1395,6 +1416,7 @@ async function runProductionSession(
 		residentSession?.end();
 		residentSession = null;
 		releaseAllNumericHoldings();
+		releasePlanarRoom();
 		help?.end();
 		help = null;
 		const acquired = timelineLease !== null || ownership !== null || storeOwned !== null;
@@ -1571,10 +1593,13 @@ async function runProductionSession(
 		// Kept light has kept its receivers.
 		const keptReceivers = relightEntry?.receivers;
 		if (!keptReceivers) {
-			await geometryCache.awaited(geometryDependencies);
-			if (halted()) return failOpen(cancelled());
+			sliceClock.endUnit();
+			const there = await untilHalted(geometryCache.awaited(geometryDependencies));
+			sliceClock.beginUnit();
+			if (!there || halted()) return failOpen(cancelled());
 		}
 		const cached = keptReceivers ? null : geometryCache.lookup(geometryDependencies, castersKey);
+		if (cached?.slices) sliceClock.absorb(cached.slices);
 		if (sharedCapacity) {
 			const preflightLeaves =
 				(keptReceivers ?? cached)
@@ -2251,7 +2276,6 @@ async function runProductionSession(
 			planarDispatch =
 				g4Mode === 'resident-integrated' &&
 				kind !== 'allocate' &&
-				!('tracesOnly' in input && input.tracesOnly) &&
 				spectralFirst &&
 				!air.fog?.length &&
 				!air.weather
@@ -3080,7 +3104,8 @@ async function runProductionSession(
 					kind === 'direct'
 						? { distantSmooth: 1, distantRough: 4, sky: 2 }
 						: { distantSmooth: 4, distantRough: 16, sky: 4 };
-				const runPlanar = async (): Promise<boolean> => {
+				const over = () => halted() || released;
+				const runPlanar = async (): Promise<'done' | 'stopped' | 'refused'> => {
 					const tPlanar0 = performance.now();
 					// The GPU waits for what this thread asks of it, and this for nobody.
 					const planarClock = createSliceClock({ yieldTask: yieldToAll });
@@ -3088,9 +3113,16 @@ async function runProductionSession(
 					const planarIndexRun = await runCooperativeSteps(
 						buildPlanarReceiverIndexSteps(activeMesh, activePatchBindings, activeLeafPatchKeys),
 						planarClock,
-						halted,
+						over,
 					);
-					if (!planarIndexRun) return false;
+					if (!planarIndexRun) return 'stopped';
+					if (planarIndexRun.value.unbound > 0) labels.add('planar-receivers-unbound');
+					const lit = admitted.filter(({ sourceId }) => dispatchForPlanar.bySource.has(sourceId));
+					const cpu =
+						lit.length * planarFieldBytes(planarIndexRun.value.leafIds.length, budget.replicates);
+					planarRoom =
+						sharedCapacity?.reserve('g4-planar-field', { cpu, gpu: 0 }, 'job-scratch') ?? null;
+					if (sharedCapacity && !planarRoom) return 'refused';
 					const integrated = await runCooperativeSteps(
 						integratePlanarWordsSteps({
 							scene,
@@ -3104,10 +3136,10 @@ async function runProductionSession(
 							...(collector ? { onUDeposit: (deposit) => collector.collectPlanar(deposit) } : {}),
 						}),
 						planarClock,
-						halted,
+						over,
 					);
-					planarClock.endUnit();
-					if (!integrated) return false;
+					sliceClock.absorb(planarClock.finish());
+					if (!integrated) return 'stopped';
 					planarFields = integrated.value;
 					timings['planar-cohort'] = performance.now() - tPlanar0;
 					labels.add('planar-cohort-active');
@@ -3133,10 +3165,12 @@ async function runProductionSession(
 							flux: res.flux,
 						})),
 					});
-					return true;
+					return 'done';
 				};
 				// Launch CPU planar cohort concurrently with GPU gather + GPU resident photons!
 				planarPromise = runPlanar();
+				// Whoever still waits is told of a fault; a session that has ended is not.
+				planarPromise.catch(() => {});
 			}
 			storeOwned = store;
 			await pause();
@@ -3176,6 +3210,7 @@ async function runProductionSession(
 			const leafIds = sortedLeafIds;
 			if (leafIds.length !== targets.leafCount) return null;
 			const varianceBySource: (readonly number[])[] = [];
+			const rootsBySource: (readonly number[])[] = [];
 			const gatheredBySource: (readonly number[])[] = [];
 			const sheets = targets.sourceIds.flatMap((sourceId) =>
 				gatheredLight?.sourceIds.includes(sourceId)
@@ -3200,6 +3235,7 @@ async function runProductionSession(
 				yield undefined;
 				const variance = sums ? yield* ws6TerminalVarianceSteps(targets, sums) : null;
 				if (!variance) return null;
+				rootsBySource.push(sums!.roots);
 				yield undefined;
 				const light = gatheredLight?.read(sourceId);
 				const gathered = light && (yield* ws6TerminalMomentsSteps(targets, light.batches));
@@ -3296,7 +3332,14 @@ async function runProductionSession(
 				casters: [
 					...targets.sourceIds.flatMap(
 						(sourceId, index) =>
-							casterScreens.get(sourceId)?.screen(sourceId, targets.requiredCasters[index]!) ?? [],
+							casterScreens
+								.get(sourceId)
+								?.screen(
+									sourceId,
+									targets.requiredCasters[index]!,
+									planarFields?.get(sourceId)?.casters,
+									rootsBySource[index],
+								) ?? [],
 					),
 					...sheets,
 				],
@@ -3387,6 +3430,7 @@ async function runProductionSession(
 				rootsPerReplicate,
 				firstOrdinal,
 				stopped: halted,
+				clock: sliceClock,
 			});
 			timings['resident-trace'] = (timings['resident-trace'] ?? 0) + (performance.now() - tRes0);
 			sliceClock.beginUnit(SESSION_PHASE);
@@ -3453,15 +3497,6 @@ async function runProductionSession(
 			return true;
 		};
 
-		/** The first hits that the planar cohort saw of a source's casters. */
-		const mergePlanarCasters = (sourceId: string): void => {
-			const tally = casterScreens.get(sourceId);
-			for (const [path, stats] of planarFields?.get(sourceId)?.casterEvidence ?? [])
-				for (const [r, entry] of stats.entries())
-					if (entry && entry.positiveRoots > 0) tally?.mergeCaster(path, r, entry);
-		};
-		let planarCastersIn = false;
-
 		/**
 		 * The GPU could not go on with a source. One source has one ledger, so what it left is taken
 		 * back, and the store is given the roots so far again, then those of `later`.
@@ -3482,7 +3517,6 @@ async function runProductionSession(
 					sourceId,
 					new Ws6CasterScreenTally(plan?.replicateCount ?? budget.replicates),
 				);
-				if (planarCastersIn) mergePlanarCasters(sourceId);
 				labels.add('resident-source-replayed');
 			}
 			residentFields.delete(sourceId);
@@ -3588,16 +3622,20 @@ async function runProductionSession(
 			return { status: 'ok' };
 		};
 
-		/** Finish the light that receivers gather and the planar cohort; false when stopped. */
-		const finishGathering = async (): Promise<boolean> => {
+		/** Finish the light that receivers gather and the planar cohort; says why there is none. */
+		const finishGathering = async (): Promise<CausticContinuationRefusal | null> => {
 			if (planarPromise) {
 				const tPw0 = performance.now();
 				sliceClock.endUnit();
-				const okPlanar = await planarPromise;
+				const planar = (await untilHalted(planarPromise))?.value ?? 'stopped';
 				planarPromise = null;
 				sliceClock.beginUnit(SESSION_PHASE);
 				timings['planar-wait'] = (timings['planar-wait'] ?? 0) + (performance.now() - tPw0);
-				if (!okPlanar) return false;
+				const refused = () =>
+					refuse('withheld', 'planar-field-capacity-refused', 'phase=planar-field');
+				if (planar !== 'done') return planar === 'refused' ? refused() : cancelled();
+				// The fields hold their bytes one by one from here.
+				releasePlanarRoom();
 				if (planarFields) {
 					for (const [sourceId, pRes] of planarFields) {
 						const pBytes =
@@ -3605,23 +3643,19 @@ async function runProductionSession(
 							pRes.replicateExtensive.byteLength +
 							pRes.meanExtensive.byteLength +
 							pRes.replicateSums.sums.byteLength;
-						if (!admitNumericBuffer(`planar:${sourceId}`, pBytes, 'g4-planar-field')) {
-							labels.add('planar-field-capacity-refused');
-							return false;
-						}
-						if (kind === 'continuation') mergePlanarCasters(sourceId);
+						if (!admitNumericBuffer(`planar:${sourceId}`, pBytes, 'g4-planar-field'))
+							return refused();
 					}
-					planarCastersIn = kind === 'continuation';
 				}
 			}
-			if (!gatheredLight) return true;
+			if (!gatheredLight) return null;
 			const tGf0 = performance.now();
 			sliceClock.beginUnit('receiver-gather');
 			if (!(await runCooperativeSteps(gatheredLight.finishSteps(), sliceClock, halted)))
-				return false;
+				return cancelled();
 			sliceClock.beginUnit(SESSION_PHASE);
 			timings['gather-finish'] = (timings['gather-finish'] ?? 0) + (performance.now() - tGf0);
-			return true;
+			return null;
 		};
 
 		const executeStep = async (holdScratch: boolean): Promise<CausticOutcome> => {
@@ -4602,9 +4636,10 @@ async function runProductionSession(
 								range.firstOrdinal + range.count;
 						}
 						stepDone += 1;
-						if (!(await finishGathering())) {
+						const ungathered = await finishGathering();
+						if (ungathered) {
 							release();
-							return cancelled();
+							return ungathered;
 						}
 						phase('forward');
 						const outcome = await executeStep(!stepInput.finalSeal);
@@ -4652,7 +4687,8 @@ async function runProductionSession(
 						return failOpen(traced.outcome as CausticContinuationRefusal);
 				}
 			}
-			if (!(await finishGathering())) return failOpen(cancelled());
+			const ungathered = await finishGathering();
+			if (ungathered) return failOpen(ungathered);
 			phase('forward');
 			if (halted()) return failOpen(cancelled());
 			await pause();

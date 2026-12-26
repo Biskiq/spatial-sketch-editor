@@ -66,7 +66,9 @@ export function createVisibilityCapture(renderer: WebGPURenderer) {
 			beginLinearCapture(renderer);
 			renderer.autoClear = site === 0 && face === 0;
 			renderer.setClearColor(CLEAR, 0);
-			target.viewport.set(face * FACE_SIZE, site * FACE_SIZE, FACE_SIZE, FACE_SIZE);
+			// WebGL counts the rows of a target from below, and reads them back in the same order.
+			const row = native ? site : SITES_AT_ONCE - 1 - site;
+			target.viewport.set(face * FACE_SIZE, row * FACE_SIZE, FACE_SIZE, FACE_SIZE);
 			renderer.setRenderTarget(target);
 			renderer.render(visibility.world, camera);
 		} finally {

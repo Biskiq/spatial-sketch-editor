@@ -2,8 +2,23 @@
 import { PointLight, Scene } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createD1Stage } from '$lib/render/skylight/bounce-d1';
+import { sourceStep } from '$lib/render/skylight/producer';
 
 const EPOCH = { project: 'p', source: 1, assets: 1, acceptance: 1 };
+
+describe('another source', () => {
+	const at = { active: true, paused: false, key: 'noon', draft: false };
+	it('is solved when a drag ends on the sky that it showed last, and only then', () => {
+		const dragged = { ...at, key: 'dusk', draft: true };
+		expect(sourceStep(at, dragged)).toBe('change');
+		expect(sourceStep(dragged, dragged)).toBe('none');
+		expect(sourceStep(dragged, { ...dragged, draft: false })).toBe('solve');
+		expect(sourceStep({ ...at, draft: true }, at)).toBe('solve');
+		expect(sourceStep(at, at)).toBe('none');
+		expect(sourceStep(dragged, at)).toBe('change');
+		expect(sourceStep({ ...dragged, paused: true }, { ...at, key: 'dusk', paused: true })).toBe('none');
+	});
+});
 
 describe('the settled light of a D1 stage', () => {
 	function open() {
@@ -232,6 +247,22 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		refuse();
 		expect(stage.surfacesChanged([])).toBe(false);
 		expect(calls.slice(1)).toEqual(['follow 0 noon', 'drop', 'withdraw']);
+	});
+
+	it('stays as it is under a sky that cannot be followed, whether that is taken or not', async () => {
+		const { stage, calls, refuse, light, run } = open();
+		await run();
+		const [field, settled] = [stage.illumination(), stage.settled()];
+		calls.length = 0;
+		refuse();
+		expect(light('storm')).toBe(false);
+		expect(calls).toEqual(['follow 0 storm']);
+		expect(stage.illumination()).toBe(field);
+		expect(stage.settled()).toBe(settled);
+		expect(stage.stats().installed).toBe(true);
+		// The hour is put back where it was: nothing is solved again.
+		await run();
+		expect(calls).toEqual(['follow 0 storm']);
 	});
 
 	it('follows a sun that the World shows only after its sky', async () => {

@@ -35,6 +35,8 @@ export type Solution = {
 	 * coefficient or solution value. `unsupported-lossless`: see `losslessWithheld`.
 	 */
 	status: 'converged' | 'unconverged' | 'unbounded' | 'invalid' | 'unsupported-lossless';
+	/** False when the sweeps ran out before dim patches were as settled as bright ones. */
+	settledLocally: boolean;
 	/** Per patch: 1 when a lossless component with a source withholds it. */
 	withheld: Uint8Array;
 	/** D2 accelerator diagnostics; null when the conventional sweep is the whole solve. */
@@ -347,6 +349,7 @@ export function solve(
 					: Number.isFinite(finalBound)
 						? 'unconverged'
 						: 'unbounded',
+		settledLocally: settledLocally(r, x, tolerance),
 		withheld,
 		milliseconds: performance.now() - start,
 	};
@@ -468,6 +471,7 @@ export async function solveCooperative(
 					: Number.isFinite(finalBound)
 						? 'unconverged'
 						: 'unbounded',
+		settledLocally: settledLocally(r, x, options.tolerance),
 		withheld,
 		milliseconds: performance.now() - start,
 	};

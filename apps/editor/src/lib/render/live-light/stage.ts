@@ -26,7 +26,6 @@ import {
 } from './engine';
 import {
 	CAUSTIC_DECODE,
-	causticSize,
 	compileCausticKernels,
 	createLiveCaustics,
 	type CausticKernels,
@@ -93,6 +92,8 @@ export type LiveStats = {
 	readonly bytes: number;
 	/** Frames of photons behind the caustic light that this view shows. */
 	readonly thrown?: number;
+	/** Why no such light is found, or `null`. */
+	readonly unthrown?: string | null;
 };
 type Copy = GpuEncoder & {
 	copyBufferToTexture(from: object, to: object, size: object): void;
@@ -129,7 +130,6 @@ export function createLiveLight(options: {
 		readonly engine: LiveEngine;
 		readonly caustics: LiveCaustics;
 		readonly lease: CapacityLease;
-		readonly bytes: number;
 		readonly readyMs: number;
 	};
 	let live: Live | null = null;
@@ -146,6 +146,8 @@ export function createLiveLight(options: {
 	/** Versions of the textures that hold the last frame; another version is another upload. */
 	const written = new Map<Texture, number>();
 	let stats: LiveStats = { refused: null, ready: false, frames: 0, readyMs: 0, bytes: 0 };
+	/** Why what glass and metal throw is not shown, or `null`. */
+	let unthrown: string | null = null;
 
 	/** The view that was drawn last, and since when it has stood still. */
 	let stood = { key: '', since: 0 };
@@ -170,7 +172,7 @@ export function createLiveLight(options: {
 		end(live);
 		if (live) hideThrown();
 		live = null;
-		stats = { ...stats, ready: false, bytes: 0 };
+		stats = { ...stats, ready: false };
 	}
 
 	const banksOf = (display: DisplayProduct) => ({
@@ -208,8 +210,11 @@ export function createLiveLight(options: {
 	): Promise<Live | string> {
 		const started = performance.now();
 		const { sources, display } = basis;
+		kernels ??= Promise.all([compileLiveKernels(device!), compileCausticKernels(device!)]);
+		// A compilation that failed is tried again for the next solve.
+		kernels.catch(() => (kernels = null));
 		const [made, outcome] = await Promise.all([
-			(kernels ??= Promise.all([compileLiveKernels(device!), compileCausticKernels(device!)])),
+			kernels,
 			options.kit(
 				{
 					...basis.request,
@@ -227,31 +232,43 @@ export function createLiveLight(options: {
 		const lease = capacity().reserve(OWNER, { gpu, cpu: kitBytes(kit) }, 'reproducible-cache');
 		if (!lease) return 'optical-budget';
 		let engine: LiveEngine | null = null;
-		const room = await hasRoom(device!, () => {
-			engine = createLiveEngine(device!, made[0], kit, banks, world);
-		});
-		if (signal.aborted || !room) {
-			(engine as LiveEngine | null)?.end();
+		let caustics: LiveCaustics | null = null;
+		const giveUp = () => {
+			engine?.end();
+			caustics?.end();
 			lease.release();
-			return room ? 'aborted' : 'out-of-memory';
+		};
+		try {
+			const room = await hasRoom(device!, () => {
+				engine = createLiveEngine(device!, made[0], kit, banks, world);
+			});
+			if (signal.aborted || !room) {
+				giveUp();
+				return room ? 'aborted' : 'out-of-memory';
+			}
+			// The device has its own copy of the kit now.
+			lease.resize({ gpu, cpu: 0 });
+			const { scene, layout } = basis;
+			const gloss = new Map(
+				[...scene.surfaces!.values()].flatMap(({ drawables, gloss: own }) =>
+					drawables.flatMap((id, slot) => (own[slot] ? [[id, own[slot]] as const] : [])),
+				),
+			);
+			caustics = createLiveCaustics(device!, made[1], kit, engine!, gloss, (bytes, must) =>
+				lease[must ? 'commit' : 'resize']({ gpu: gpu + bytes, cpu: 0 }),
+			);
+			caustics.follow(world);
+			const readyMs = performance.now() - started;
+			return { scene, layout, engine: engine!, caustics, lease, readyMs };
+		} catch (error) {
+			giveUp();
+			throw error;
 		}
-		// The device has its own copy of the kit now.
-		lease.resize({ gpu, cpu: 0 });
-		const { scene, layout } = basis;
-		const gloss = new Map(
-			[...scene.surfaces!.values()].flatMap(({ drawables, gloss: own }) =>
-				drawables.flatMap((id, slot) => (own[slot] ? [[id, own[slot]] as const] : [])),
-			),
-		);
-		const caustics = createLiveCaustics(device!, made[1], kit, engine!, gloss);
-		caustics.follow(world);
-		const readyMs = performance.now() - started;
-		return { scene, layout, engine: engine!, caustics, lease, bytes: gpu, readyMs };
 	}
 	function take(made: Live): void {
 		live = made;
 		unsent = true;
-		stats = { ...stats, refused: null, ready: true, readyMs: made.readyMs, bytes: made.bytes };
+		stats = { ...stats, refused: null, ready: true, readyMs: made.readyMs };
 	}
 	/** Moving a lamp leaves everything as it was that its light is worked out with. */
 	const sameKit = ({ scene, layout }: LiveBasis): boolean =>
@@ -286,7 +303,13 @@ export function createLiveLight(options: {
 		}
 		// Light may be ready before it is wanted: what is not on screen yet is shown all the same.
 		if (!caustics.pending(view, ahead) && (ahead || showing)) return;
-		const { width, height } = causticSize(view);
+		const size = caustics.fit(view);
+		unthrown = size ? null : 'optical-budget';
+		if (!size) {
+			hideThrown();
+			return;
+		}
+		const { width, height } = size;
 		const { full, eye } = view;
 		const encoder = device!.createCommandEncoder();
 		const { shown } = caustics.encode(encoder, view);
@@ -445,8 +468,10 @@ export function createLiveLight(options: {
 				);
 				// The first picture of a solve, or of quite another Sun, sends on what its own photons find.
 				if (live.caustics.jumped()) unsent = true;
-				if (unsent) throwLight(live.caustics, view);
-				bounceLight(live.engine);
+				// Photons fly past surfaces where they stand now, so those are put there first.
+				if (unsent && live.engine.misplaced()) bounceLight(live.engine);
+				if (unsent && live) throwLight(live.caustics, view);
+				if (live) bounceLight(live.engine);
 			}
 			// Photons fly past the surfaces as the engine has just moved them.
 			if (live && !unsent) throwLight(live.caustics, view);
@@ -455,6 +480,11 @@ export function createLiveLight(options: {
 		/** Whether what is on screen follows an edit away from the solve. */
 		following: () => live !== null && (live.engine.apart() || live.engine.pending()),
 		drop,
-		stats: (): LiveStats => ({ ...stats, thrown: live?.caustics.frames() ?? 0 }),
+		stats: (): LiveStats => ({
+			...stats,
+			bytes: live?.lease.bytes().gpu ?? 0,
+			thrown: live?.caustics.frames() ?? 0,
+			unthrown,
+		}),
 	};
 }

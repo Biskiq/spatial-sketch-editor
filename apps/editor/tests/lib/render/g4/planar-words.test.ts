@@ -6,6 +6,7 @@ import {
 	MeshStandardMaterial,
 	PlaneGeometry,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
 	buildRefractedPlanarBeams,
 	discoverPlanarWords,
@@ -76,6 +77,11 @@ function mulberry32(seed: number) {
 async function buildEastCohortScene(options: {
 	readonly blockRoughness?: number;
 	readonly blockerAt?: readonly [number, number, number] | null;
+	readonly pane?: false;
+	/** A ceiling as Rooms have it: one face, seen from below. */
+	readonly lid?: true;
+	/** A wall between the sun and the block that is one mesh with the floor. */
+	readonly floorWall?: true;
 }) {
 	const blockRoughness = options.blockRoughness ?? 0.03;
 	const capture = createOpticalCapture();
@@ -118,14 +124,30 @@ async function buildEastCohortScene(options: {
 		metalness: 0,
 		side: DoubleSide,
 	});
-	const floorMesh = new Mesh(new PlaneGeometry(14, 9), floorMat);
+	const floorGeometry = new PlaneGeometry(14, 9);
+	// Upright once the floor is laid down.
+	const wall = new BoxGeometry(0.2, 9, 5).translate(6.5, 0, 2.5);
+	const floorMesh = new Mesh(
+		options.floorWall ? mergeGeometries([floorGeometry, wall])! : floorGeometry,
+		floorMat,
+	);
 	floorMesh.position.set(7, 0, 4.5);
 	floorMesh.rotation.set(-Math.PI / 2, 0, 0);
 	floorMesh.name = 'gallery-ground-floor';
 	floorMesh.uuid = 'gallery-ground-floor';
 	floorMesh.updateMatrixWorld(true);
 
-	const roots: Mesh[] = [paneMesh, blockMesh, plinthMesh, floorMesh];
+	const roots: Mesh[] = [blockMesh, plinthMesh, floorMesh];
+	if (options.pane !== false) roots.push(paneMesh);
+	const lidMat = new MeshStandardMaterial({ color: '#c8c0b2', roughness: 0.85, metalness: 0 });
+	if (options.lid) {
+		const lid = new Mesh(new PlaneGeometry(40, 40), lidMat);
+		lid.position.set(11, 3, 4);
+		lid.rotation.set(Math.PI / 2, 0, 0);
+		lid.name = lid.uuid = 'lid';
+		lid.updateMatrixWorld(true);
+		roots.push(lid);
+	}
 	if (options.blockerAt) {
 		const blockerMesh = new Mesh(new BoxGeometry(0.4, 1.4, 0.6), plasterMat);
 		blockerMesh.position.set(options.blockerAt[0], options.blockerAt[1], options.blockerAt[2]);
@@ -157,6 +179,7 @@ async function buildEastCohortScene(options: {
 			blockMat.dispose();
 			plasterMat.dispose();
 			floorMat.dispose();
+			lidMat.dispose();
 		},
 	};
 }
@@ -199,7 +222,7 @@ function bruteForceWordFlux(
 		const h1 = queryOpticalScene(scene, {
 			kind: 'nearest',
 			ignoreRefusedDielectrics: true,
-			ray: { origin, direction: dir, mip: 0 },
+			ray: { origin, direction: dir, mip: 0, blockBackfaces: true },
 		});
 		if (h1.status !== 'hit' || h1.hit.instancePath !== panePath) continue;
 		const s1 = scatterForwardSheet(h1.hit, dir, lambdaNm, rng(), rng);
@@ -213,7 +236,7 @@ function bruteForceWordFlux(
 		const h2 = queryOpticalScene(scene, {
 			kind: 'nearest',
 			ignoreRefusedDielectrics: true,
-			ray: { origin, direction: dir, mip: 0, from },
+			ray: { origin, direction: dir, mip: 0, from, blockBackfaces: true },
 		});
 		if (
 			h2.status !== 'hit' ||
@@ -234,7 +257,7 @@ function bruteForceWordFlux(
 			const hr = queryOpticalScene(scene, {
 				kind: 'nearest',
 				ignoreRefusedDielectrics: true,
-				ray: { origin, direction: dir, mip: 0, from },
+				ray: { origin, direction: dir, mip: 0, from, blockBackfaces: true },
 			});
 			if (hr.status === 'hit' && hr.hit.instancePath === targetPath && hr.hit.mediumInterface.kind === 'opaque') {
 				sum += weight;
@@ -250,7 +273,7 @@ function bruteForceWordFlux(
 			const hIn = queryOpticalScene(scene, {
 				kind: 'nearest',
 				ignoreRefusedDielectrics: true,
-				ray: { origin, direction: dir, mip: 0, from },
+				ray: { origin, direction: dir, mip: 0, from, blockBackfaces: true },
 			});
 			if (hIn.status !== 'hit') break;
 			weight *= Math.exp(-sigma * hIn.hit.distance);
@@ -276,7 +299,7 @@ function bruteForceWordFlux(
 				const hOut = queryOpticalScene(scene, {
 					kind: 'nearest',
 					ignoreRefusedDielectrics: true,
-					ray: { origin, direction: dir, mip: 0, from },
+					ray: { origin, direction: dir, mip: 0, from, blockBackfaces: true },
 				});
 				if (hOut.status === 'hit' && hOut.hit.instancePath === targetPath && hOut.hit.mediumInterface.kind === 'opaque') {
 					sum += weight;
@@ -961,6 +984,67 @@ describe('planar-words: smooth-delta thin-sheet transfer & affine Beer polygon i
 		}
 	});
 
+	it('is stopped by whatever is in its way: a ceiling seen from behind, and a wall that is one with the floor', async () => {
+		const length = Math.hypot(0.6, 0.78, -0.17);
+		const sources = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				storedGain: 1,
+				irradiance: [100, 100, 100],
+				cone: { kind: 'cone', direction: [0.6 / length, 0.78 / length, -0.17 / length], angularRadius: 0.00465 },
+			},
+		]).admitted;
+		const scenes = await Promise.all([
+			buildEastCohortScene({ pane: false }),
+			buildEastCohortScene({ pane: false, lid: true }),
+			buildEastCohortScene({ pane: false, floorWall: true }),
+		]);
+		try {
+			const open = discoverPlanarWords(scenes[0]!.scene, sources);
+			expect(open.entries).toHaveLength(1);
+			expect(discoverPlanarWords(scenes[1]!.scene, sources).entries).toHaveLength(0);
+			const fluxIn = ({ scene }: (typeof scenes)[number], lit = sources) => {
+				const { coverage } = buildProducerSnapshot(
+					scene,
+					{ project: 'p', source: 1, assets: 0, acceptance: 1 },
+					'rev-blocked',
+					causticLanesFor('spectral-first'),
+				);
+				const v1 = buildV1ReceiverGeometry({
+					scene,
+					partitionGeneration: 'gen-blocked',
+					coverageRevision: coverage.revision,
+					contactRevision: coverage.contactRevision,
+					cellSizeM: 0.5,
+				});
+				if (!v1.ok) throw new Error(v1.message);
+				const steps = integratePlanarWordsSteps({
+					scene,
+					index: buildPlanarReceiverIndex(v1.mesh, v1.patchBindings, v1.leafPatchKeys),
+					dispatch: open,
+					sources: lit,
+					replicates: 1,
+					seed: 5,
+					draws: { distantSmooth: 2 },
+				});
+				return drainSteps(steps).get('sun')!.flux[1];
+			};
+			expect(fluxIn(scenes[0]!)).toBeGreaterThan(1);
+			expect(fluxIn(scenes[1]!)).toBe(0);
+			expect(fluxIn(scenes[2]!)).toBe(0);
+			// Light ends at the face of an area lamp that shines, as photons do, and passes the other.
+			const under = (way: 1 | -1) =>
+				admitForwardSources([
+					{ kind: 'rect', sourceId: 'lamp', storedGain: 1, radiance: [1, 1, 1], emitter: { kind: 'rect', center: [11.4, 3, 4], u: [9, 0, 0], v: [0, 0, 9 * way] } },
+				]).admitted;
+			expect(fluxIn(scenes[0]!, [...sources, ...under(-1)])).toBe(0);
+			expect(fluxIn(scenes[0]!, [...sources, ...under(1)])).toBeGreaterThan(1);
+		} finally {
+			for (const { dispose } of scenes) dispose();
+		}
+	});
+
 	it('Finding A: direction and hero-wavelength strata are independent with full joint support for square and non-square draws', () => {
 		const rng = mulberry32(2026);
 		// Test both square (4, 16) and non-square (5, 6, 8, 12) draw counts
@@ -1082,10 +1166,14 @@ describe('planar-words: smooth-delta thin-sheet transfer & affine Beer polygon i
 			// receive multiple distinct incoming directions rather than collapsing all wavelengths onto one!
 			const maxDistinctDirs = Math.max(...[...dirsByLeaf.values()].map((s) => s.size));
 			expect(maxDistinctDirs).toBeGreaterThan(1);
-			// Caster evidence must record individual positive draw counts (> 1 per replicate)
-			const blockEv = sunRes!.casterEvidence.get(s0.blockPath);
-			expect(blockEv).toBeDefined();
-			expect(blockEv![0]!.positiveRoots).toBeGreaterThan(1);
+			// All of it aimed at the block, and each watt is met first by one caster only. Pure colours
+			// have a little less than none of another, which counts as light here.
+			const { casters, replicateExtensive } = sunRes!;
+			const all = replicateExtensive
+				.subarray(0, replicateExtensive.length / casters.aimed.get(s0.blockPath)!.length)
+				.reduce((sum, light) => sum + light, 0);
+			expect(casters.aimed.get(s0.blockPath)![0]! / all).toBeCloseTo(1, 3);
+			expect([...casters.met.values()].reduce((sum, [light]) => sum + light!, 0) / all).toBeCloseTo(1, 3);
 		} finally {
 			s0.dispose();
 		}

@@ -57,11 +57,10 @@ import {
 } from '../g4/ws6-caustic-continuation';
 import type { CausticBudget } from '../g4/caustic-producer';
 import { prepareReceivers } from '../g4/receiver-preparation';
-import { createSliceClock, drainSteps } from '../optics/cooperative';
+import { drainSteps } from '../optics/cooperative';
 import { flatSheets } from '../optics/flat-sheet';
 import { OpticalScene } from '../optics/scene';
 import type { SurfaceShading, Update } from '../optics/types';
-import { yieldCooperative } from '../optics/yield';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
 import { ownershipSteps, type OwnershipBlock, type OwnershipView } from './ownership';
 import { KEPT_OPERATORS } from '../g4/shared-lanes';
@@ -371,8 +370,6 @@ export function serveTiles(port: TilePort): void {
 				scene: scene!,
 				budget: message.budget,
 				looksUp: true,
-				clock: createSliceClock(),
-				pause: yieldCooperative,
 			});
 		} else if (message.kind === 'design') {
 			const { id } = message;

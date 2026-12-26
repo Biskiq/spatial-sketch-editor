@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PerspectiveCamera, RenderTarget } from 'three';
 import { Color } from 'three';
+import { WebGLCoordinateSystem } from 'three';
 import { WebGPUCoordinateSystem, type WebGPURenderer } from 'three/webgpu';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 import { DIRECTION_COUNT, FACE_COUNT, FACE_SIZE, siteGrid } from '$lib/render/skylight/sampling';
@@ -15,14 +16,17 @@ import type { createVisibilityScene } from '$lib/render/skylight/visibility-scen
 const FAR = 10;
 const WIDTH = FACE_COUNT * FACE_SIZE;
 
-/** Draws a depth that names the place, the face and the row, where the viewport puts it. */
-function fakeRenderer(drawMs = 0) {
+/**
+ * Draws a depth that names the place, the face and the row, where the viewport puts it. WebGL
+ * counts the rows of a target from below, also when they are read, and Three turns the viewport over.
+ */
+function fakeRenderer(drawMs = 0, native = true) {
 	const pixels = new Float32Array(4 * WIDTH * FACE_SIZE * SITES_AT_ONCE);
 	let target: RenderTarget | null = null;
 	let clock = 0;
 	vi.spyOn(performance, 'now').mockImplementation(() => clock);
 	const renderer = {
-		coordinateSystem: WebGPUCoordinateSystem,
+		coordinateSystem: native ? WebGPUCoordinateSystem : WebGLCoordinateSystem,
 		autoClear: true,
 		toneMapping: 0,
 		toneMappingExposure: 1,
@@ -37,11 +41,12 @@ function fakeRenderer(drawMs = 0) {
 		render(_: unknown, camera: PerspectiveCamera) {
 			clock += drawMs;
 			if (renderer.autoClear) pixels.fill(0);
-			const { x, y } = target!.viewport;
+			const { x, y: top } = target!.viewport;
+			const y = native ? top : target!.height - FACE_SIZE - top;
 			for (let row = 0; row < FACE_SIZE; row++)
 				for (let column = 0; column < FACE_SIZE; column++) {
-					// The first row of the attachment is the top of the picture.
-					const at = 4 * ((y + FACE_SIZE - 1 - row) * WIDTH + x + column);
+					// The first row of the attachment is the bottom of what is asked for, or the top in WebGL.
+					const at = 4 * ((y + (native ? FACE_SIZE - 1 - row : row)) * WIDTH + x + column);
 					pixels[at] = camera.position.x + x / 1000 + row / 100_000;
 					pixels[at + 1] = 1;
 					pixels[at + 2] = 1;
@@ -77,8 +82,11 @@ function captureWith(renderer: WebGPURenderer) {
 }
 
 describe('sky lattice capture', () => {
-	it('sees from many places what it sees from each alone, with one wait for all', async () => {
-		const { capture, schedule } = captureWith(fakeRenderer());
+	it.each([
+		['WebGPU', true],
+		['WebGL', false],
+	])('sees from many places what it sees from each alone, with one wait for all, on %s', async (_, native) => {
+		const { capture, schedule } = captureWith(fakeRenderer(0, native));
 		const origins = Array.from({ length: SITES_AT_ONCE }, (_, i): Vec3 => [(i + 1) / 32, 0, 0]);
 		const together = await capture(origins);
 		expect(schedule).toHaveBeenCalledTimes(2);

@@ -79,7 +79,7 @@ try {
 					recorder.start();
 				}
 				const [gaps, edits, thrown, trace] = [[], [], [], []];
-				let [unlit, still, wasLit] = [0, 0, true];
+				let [unlit, dark, still, wasLit] = [0, 0, 0, true];
 				const from = performance.now();
 				let last = from;
 				for (;;) {
@@ -96,8 +96,10 @@ try {
 					} else still++;
 					await new Promise((done) => requestAnimationFrame(done));
 					const s = window.state();
-					// Neither settled light nor any found for this view, and not only an edit that is yet to be drawn.
+					// Neither settled light nor any found for this view. An edit that is yet to be drawn counts
+					// too: `dark` has every such picture, `unlit` those that come in a row.
 					const lit = s.settled || (s.live?.ready && s.live.thrown > 0);
+					if (!lit) dark++;
 					if (!lit && !(s.live?.ready && wasLit)) unlit++;
 					wasLit = lit;
 					thrown.push(s.live?.thrown ?? 0);
@@ -120,7 +122,7 @@ try {
 						reader.readAsDataURL(new Blob(parts));
 					});
 				}
-				return { moving: say(moving), edit: say(edits), unlit, thrown: say(thrown.slice(0, moving.length)), size: [canvas.width, canvas.height], trace, data };
+				return { moving: say(moving), edit: say(edits), unlit, dark, thrown: say(thrown.slice(0, moving.length)), size: [canvas.width, canvas.height], trace, data };
 			},
 			[base, MOVES[name] ?? null, pose, +SECONDS, FILM !== '0', n],
 		);

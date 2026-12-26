@@ -8,26 +8,23 @@ import { prepareReceivers, receiverDependenciesOf } from '$lib/render/g4/receive
 import { DEFAULT_CAUSTIC_BUDGET, type CausticBudget } from '$lib/render/g4/caustic-producer';
 import { allocateCausticProductionPlan } from '$lib/render/g4/ws6-caustic-continuation';
 import { createOpticalCapacity, type OpticalCapacity } from '$lib/render/optics/capacity';
-import { createSliceClock } from '$lib/render/optics/cooperative';
 import { epochKey } from '$lib/render/optics/types';
-import { yieldCooperative } from '$lib/render/optics/yield';
 import { mirrorScene } from './stage-6a-fixtures';
 
 type Fixture = Awaited<ReturnType<typeof mirrorScene>>;
 const BUDGET = { ...DEFAULT_CAUSTIC_BUDGET, rootsPerReplicate: 4096, cellSizeM: 0.25, maxLeaves: 8192 };
+const FINE = { ...BUDGET, cellSizeM: 0.03, maxLeaves: 100_000 };
 /** Few enough cells that a coarser mesh is built for it. */
 const COARSE = { ...BUDGET, coarsenAbove: 200 };
 
 const prepare = (
 	{ world: { scene } }: Fixture,
 	budget: CausticBudget = BUDGET,
-	more: { capacity?: OpticalCapacity } = {},
+	more: { capacity?: OpticalCapacity; behind?: () => Promise<void> } = {},
 ) =>
 	prepareReceivers({
 		scene,
 		budget,
-		clock: createSliceClock(),
-		pause: yieldCooperative,
 		looksUp: true,
 		...more,
 	});
@@ -120,4 +117,50 @@ describe('receivers built ahead of their solve', () => {
 		await prepare(fixture, BUDGET, { capacity: createOpticalCapacity({ gpu: 0, cpu: 1 }) });
 		expect(cacheOf(fixture).stats().builds).toBe(1);
 	});
+
+	it('make way for others only until a solve waits for them', async () => {
+		const alone = await mirrorScene();
+		let turns = 0;
+		await prepare(alone, FINE, { behind: async () => void turns++ });
+		expect(turns).toBeGreaterThan(2);
+		const fixture = await mirrorScene();
+		let go!: () => void;
+		turns = 0;
+		const building = prepare(fixture, FINE, {
+			behind: () => (turns++, new Promise((resolve) => (go = resolve))),
+		});
+		while (!turns) await new Promise((resolve) => setTimeout(resolve, 1));
+		// Nobody else ends its first turn, and the solve asks for no other.
+		const waited = cacheOf(fixture).awaited(
+			receiverDependenciesOf(fixture.world.scene, epochKey(fixture.epoch()), 0.5, FINE),
+		);
+		go();
+		await waited;
+		await building;
+		expect(turns).toBe(1);
+		expect(cacheOf(fixture).stats().builds).toBe(1);
+	}, 60_000);
+
+	it('hold up no solve that has been stopped', async () => {
+		const fixture = await mirrorScene();
+		let go!: () => void;
+		const behind = () => new Promise<void>((resolve) => (go = resolve));
+		const building = prepare(fixture, BUDGET, { behind });
+		while (!go) await new Promise((resolve) => setTimeout(resolve, 1));
+		let stopped = false;
+		setTimeout(() => (stopped = true), 50);
+		const started = performance.now();
+		const planned = await allocateCausticProductionPlan({
+			scene: fixture.world.scene,
+			d1: fixture.host,
+			id: 1,
+			epoch: fixture.epoch(),
+			job: fixture.causticJob(BUDGET),
+			stopped: () => stopped,
+		});
+		expect(planned.ok).toBe(false);
+		expect(performance.now() - started).toBeLessThan(2000);
+		go();
+		await building;
+	}, 20_000);
 });

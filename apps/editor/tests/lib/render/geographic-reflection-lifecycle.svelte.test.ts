@@ -444,4 +444,68 @@ describe('LF3 local reflection capture during geographic dial preview, commit an
 			unmount(mounted);
 		}
 	});
+
+	it.each(['the page is hidden', 'the view is suspended'])('captures the Room after an edit also when %s meanwhile', async (how) => {
+		captureStarts.length = 0;
+		solved.light = { follows: true, settled: true };
+		vi.useFakeTimers();
+		const sky = geographicSkyFrom({ site: TORONTO, instant: { utcSeconds: BASE_UTC + 3333, offsetMinutes: -240 } });
+		installGeographicOpticalProduct(resolveGeographicOpticalProduct(sky, 'full'));
+		const layout = makeLayout();
+		const props = $state({ suspended: false });
+		let scope: ReturnType<typeof useWorldReflections>;
+		const mounted = mount(WorldReflectionScope, {
+			target: document.createElement('div'),
+			props: {
+				layout, sky,
+				get previewing() {
+					return props.suspended;
+				},
+				children: (() => {
+					scope = useWorldReflections();
+				}) as unknown as import('svelte').Snippet,
+			},
+		});
+		let hidden = false;
+		const visibility = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible'));
+		const away = async (is: boolean) => {
+			if (how === 'the page is hidden') {
+				hidden = is;
+				document.dispatchEvent(new Event('visibilitychange'));
+			} else props.suspended = is;
+			flushSync();
+			await flushMicrotasks();
+			await vi.advanceTimersByTimeAsync(500);
+		};
+		try {
+			flushSync();
+			const reflections = scope!;
+			reflections.registerCaptureRoot(makeReceiverRoot(), 'content');
+			const unsub = reflections.at([0, 1, 0], layout)!.subscribe(() => {});
+			await flushMicrotasks();
+			captureStarts.at(-1)!.resolve();
+			await flushMicrotasks();
+			const before = captureStarts.length;
+			reflections.markWorldChanged('source');
+			await flushMicrotasks();
+			await vi.advanceTimersByTimeAsync(20);
+			await away(true);
+			expect(captureStarts).toHaveLength(before);
+			await away(false);
+			expect(captureStarts).toHaveLength(before + 1);
+			captureStarts[before]!.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			// What is mirrored is the Room as it is, so nothing is captured again.
+			await away(true);
+			await away(false);
+			expect(captureStarts).toHaveLength(before + 1);
+			unsub();
+		} finally {
+			visibility.mockRestore();
+			solved.light = null;
+			vi.useRealTimers();
+			unmount(mounted);
+		}
+	});
 });

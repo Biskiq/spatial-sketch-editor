@@ -6,6 +6,7 @@ import {
 	type GpuDevice,
 	type GpuEncoder,
 	type GpuPipeline,
+	hasRoom,
 } from '../gpu-view/device';
 import { halfBy, placeBy, sideBy } from '../gpu-view/way';
 import { ENTRY_WORDS } from '../gpu-view/scene-pack';
@@ -34,7 +35,7 @@ import {
 	THROW_PROGRAM,
 } from './caustic-wgsl';
 import { LAMP, LOOK_UNIFORM_WORDS } from './wgsl';
-import type { LiveEngine, LiveMove, LiveWorld } from './engine';
+import { SKY_TEXELS, type LiveEngine, type LiveMove, type LiveWorld } from './engine';
 import type { LiveKit } from './kit';
 import { packLamp } from './lamps';
 import { type Ball, PARTS, sideToward, skyParts, skyTable } from './sky-parts';
@@ -190,11 +191,25 @@ function shiftOf(was: Pick<Job, 'words' | 'power'>, job: Pick<Job, 'words' | 'po
 	return Math.min(1, apart);
 }
 
-/** The map of a picture: half its pixels each way, in rows that a texture takes. */
-export const causticSize = ({ width, height }: LiveView) => ({
-	width: Math.max(32, Math.ceil(width / 64) * 32),
-	height: Math.max(1, Math.ceil(height / 2)),
-});
+/** Bytes that a pixel of the map takes on the device, and those of its largest buffer. */
+const LEVEL_BYTES = 16 * (SPREADS + 1);
+export const PIXEL_BYTES = CELL_WORDS * 4 + 8 + LEVEL_BYTES + 2 * (16 + 32);
+/** Below this many pixels light that is thrown would be no more than blots. */
+const FEWEST_PIXELS = 1 << 14;
+
+/**
+ * The map of a picture: half its pixels each way, in rows that a texture takes, and half of that
+ * again for as long as there are more than `most`.
+ */
+export function causticSize({ width, height }: LiveView, most = Infinity) {
+	for (let part = 2; ; part *= 2) {
+		const size = {
+			width: Math.max(32, Math.ceil(width / (32 * part)) * 32),
+			height: Math.max(1, Math.ceil(height / part)),
+		};
+		if (size.width * size.height <= most || size.height === 1) return size;
+	}
+}
 
 export function createLiveCaustics(
 	device: GpuDevice,
@@ -203,7 +218,14 @@ export function createLiveCaustics(
 	/** Where the surfaces stand now and which patch lies where, and where light on patches goes. */
 	{ geometry, places, thrown }: Pick<LiveEngine, 'geometry' | 'places' | 'thrown'>,
 	gloss: ReadonlyMap<string, Gloss>,
+	/**
+	 * Asks for all the bytes that the map takes from now on. False when there is no room, unless
+	 * it `must` have them.
+	 */
+	lend: (bytes: number, must?: boolean) => boolean = () => true,
 ) {
+	/** The most pixels that the device takes, and that there was room for so far. */
+	let most = Math.floor(device.limits.maxStorageBufferBindingSize / LEVEL_BYTES);
 	const buffers = new Set<GpuBuffer>();
 	const room = (size: number, usage: number = USAGE.storage | USAGE.to | USAGE.from) => {
 		const buffer = device.createBuffer({ size: Math.max(16, size), usage });
@@ -413,11 +435,12 @@ export function createLiveCaustics(
 			skyLight = skyParts(field);
 			skyMean = skyLight.reduce((a, b) => a + b, 0) / PARTS;
 		}
-		// What pixels know of another Sky is still worth something, so its rows go where the old ones were.
-		if (world?.size !== texels.byteLength) {
+		// What pixels know of another Sky is still worth something, so its rows go where the old ones
+		// were, also those of the coarser one that is there while an hour is dragged.
+		if (!world || world.size < texels.byteLength) {
 			dropBank();
 			drop(world ?? undefined);
-			world = room(texels.byteLength);
+			world = room(Math.max(texels.byteLength, rows.byteLength + 16 * (3 + SKY_TEXELS)));
 		}
 		device.queue.writeBuffer(world, 0, texels);
 	}
@@ -431,10 +454,20 @@ export function createLiveCaustics(
 	function bankOf({ width, height }: { width: number; height: number }): Bank {
 		if (bank?.width === width && bank.height === height) return bank;
 		dropBank();
+		let made!: Bank;
+		// The device may still have less room than was lent.
+		void hasRoom(device, () => (made = makeBank(width, height))).then((has) => {
+			if (has || bank !== made) return;
+			dropBank();
+			most = Math.floor((width * height) / 4);
+		});
+		return (bank = made);
+	}
+	function makeBank(width: number, height: number): Bank {
 		const pixels = width * height;
 		const cells = room(pixels * CELL_WORDS * 4);
 		const shown = room(pixels * 8);
-		const levels = room(pixels * 16 * (SPREADS + 1));
+		const levels = room(pixels * LEVEL_BYTES);
 		const [seen, light] = [16, 32].map((size) => [room(pixels * size), room(pixels * size)]);
 		const bind = (kernel: GpuPipeline, ...list: readonly GpuBuffer[]) =>
 			device.createBindGroup({
@@ -456,7 +489,7 @@ export function createLiveCaustics(
 				show: bind(kernels.show, see, levels, shown),
 			};
 		};
-		bank = {
+		return {
 			width,
 			height,
 			cells,
@@ -466,7 +499,6 @@ export function createLiveCaustics(
 			buffers: [cells, shown, levels, ...seen!, ...light!],
 			sides: [sideOf(0), sideOf(1)],
 		};
-		return bank;
 	}
 	const bindPatches = (kernel: GpuPipeline, map: Readonly<Record<number, GpuBuffer>>) =>
 		device.createBindGroup({
@@ -513,12 +545,30 @@ export function createLiveCaustics(
 			? { bank, side, carried, frames, stale, unit, seed, view: aimed.view }
 			: null;
 
+	/** The size of the map for a view, or null when there is no room for a useful one. */
+	function sizeFor(view: LiveView): { width: number; height: number } | null {
+		for (;;) {
+			const size = causticSize(view, most);
+			const pixels = size.width * size.height;
+			if (pixels > most) return null;
+			if (bank?.width === size.width && bank.height === size.height) return size;
+			// Nothing is held twice: the old map goes when the new one is made.
+			if (lend(pixels * PIXEL_BYTES)) return size;
+			if (pixels / 4 < FEWEST_PIXELS) return null;
+			most = pixels - 1;
+		}
+	}
+
 	return {
 		history,
+		/** The size of the map that this view has from now on, or null when there is no room for one. */
+		fit: sizeFor,
 		/** Goes on from what another solve of this World knows, so that its light is never gone. */
 		adopt(before: { history(): History | null }): void {
 			const known = before.history();
 			if (!known || ended) return;
+			// Both are there until the other solve is dropped, which happens at once.
+			lend(known.bank.width * known.bank.height * PIXEL_BYTES, true);
 			const own = bankOf(known.bank);
 			const encoder = device.createCommandEncoder();
 			for (const [from, to] of [
@@ -591,10 +641,10 @@ export function createLiveCaustics(
 			jobs.length > 0 &&
 			(edited ||
 				known() < (ahead ? READY : FRAMES) ||
-				lookedAt(view, causticSize(view)) !== aimed?.key),
+				lookedAt(view, causticSize(view, most)) !== aimed?.key),
 		/** One frame of work, and where it puts the picture. */
 		encode(encoder: GpuEncoder, view: LiveView): Bank {
-			const own = bankOf(causticSize(view));
+			const own = bankOf(causticSize(view, most));
 			const { width, height } = own;
 			const { projection, full, eye, world: camera } = view;
 			const pixel = (2 / projection[0]! / width) * (2 / projection[5]! / height);

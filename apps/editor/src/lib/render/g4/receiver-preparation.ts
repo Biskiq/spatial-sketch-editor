@@ -6,7 +6,8 @@
  * cache (`receiver-geometry-cache.ts`), or waits for. It is the very mesh that it would have built.
  */
 import type { OpticalCapacity } from '../optics/capacity';
-import type { SliceClock } from '../optics/cooperative';
+import { createSliceClock } from '../optics/cooperative';
+import { yieldCooperative } from '../optics/yield';
 import type { OpticalScene } from '../optics/scene';
 import { epochKey } from '../optics/types';
 import type { CausticBudget } from './caustic-producer';
@@ -55,19 +56,21 @@ export function prepareReceivers(input: {
 	readonly scene: OpticalScene;
 	readonly budget: ReceiverBudget;
 	readonly capacity?: OpticalCapacity;
-	readonly clock: SliceClock;
-	readonly pause: () => Promise<unknown>;
+	/** How it makes way for others until a solve waits for it. */
+	readonly behind?: () => Promise<void>;
 	/** The solve looks paths up on this very mesh, and not only on a finer one made of it. */
 	readonly looksUp: boolean;
 }): Promise<void> {
-	const { scene, budget, capacity, clock, pause, looksUp } = input;
+	const { scene, budget, capacity, behind = yieldCooperative, looksUp } = input;
 	const epoch = scene.epoch();
 	if (!epoch) return Promise.resolve();
 	const cache = receiverGeometryCache(scene, capacity);
 	const world = worldKeyOf(scene);
 	const dependencies = receiverDependenciesOf(scene, epochKey(epoch), DEFAULT_PATCH_M, budget);
-	return cache.arrives(dependencies, async (unwanted) => {
-		const stopped = () => unwanted() || !scene.current(epoch);
+	return cache.arrives(dependencies, async (arrival) => {
+		const pause = () => (arrival.awaited ? yieldCooperative() : behind());
+		const clock = createSliceClock({ yieldTask: pause });
+		const stopped = () => arrival.unwanted || !scene.current(epoch);
 		const most = Math.min(budget.maxLeaves, Math.max(64, scene.occurrences.size * 128));
 		const cost = { gpu: 0, cpu: most * RECEIVER_LEAF_BYTES };
 		const room = capacity?.reserve(OWNER, cost, 'job-scratch') ?? null;
@@ -90,7 +93,8 @@ export function prepareReceivers(input: {
 			// Which areas may be coarser is for the casters to say, and they are not known yet.
 			if (!base.ok || base.cells.coarser.length > 0 || stopped()) return;
 			if (looksUp) await prepareReceiverMeshSupportCooperative(base.built.mesh, clock, stopped);
-			if (!stopped()) cache.store(dependencies, base.built, base.cells, { ahead: true });
+			if (!stopped() && !cache.has(dependencies))
+				cache.store(dependencies, base.built, base.cells, { ahead: true, slices: clock.finish() });
 		} finally {
 			room?.release();
 		}

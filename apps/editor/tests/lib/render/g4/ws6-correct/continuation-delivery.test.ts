@@ -1293,7 +1293,7 @@ describe('WS6 scene-host continuation recipe (real producer)', () => {
 				expect(allocated.reply.allocation.status).toBe('allocated');
 				expect(allocated.reply.allocation.pilotReplicates).toBe(8);
 				// One 16,384-root pilot over eight replicates.
-				expect(allocated.reply.allocation.pilotRootsPerReplicate).toBe(1024);
+				expect(allocated.reply.allocation.pilotRootsPerReplicate).toBe(2048);
 				expect(allocated.reply.allocation.planKey).toBe(allocated.reply.plan.planKey);
 				expect(allocated.reply.labels).toContain('ws6-allocation');
 			}

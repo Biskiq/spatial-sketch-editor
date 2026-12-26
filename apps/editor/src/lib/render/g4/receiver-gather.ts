@@ -659,7 +659,13 @@ export function gatherCell(
 	const perTri = count >= 16 && triCount <= 4 ? Math.floor(count / triCount) : 0;
 	const gridX = perTri >= 4 ? Math.max(2, Math.floor(Math.sqrt(perTri))) : 0;
 	const gridY = gridX > 0 ? Math.floor(perTri / gridX) : 0;
-	const useGrid = gridX * gridY * triCount === count && count >= 16;
+	const totalA = cell.cumulativeArea[triCount - 1]!;
+	// Every triangle gets as many points as the next, so they all have to be of one size.
+	const alike = cell.cumulativeArea.every(
+		(sum, t) =>
+			Math.abs((sum - (cell.cumulativeArea[t - 1] ?? 0)) * triCount - totalA) <= 1e-4 * totalA,
+	);
+	const useGrid = alike && gridX * gridY * triCount === count && count >= 16;
 	for (let k = 0; k < count; k++) {
 		let point: GatherPoint;
 		if (useGrid) {
@@ -679,24 +685,15 @@ export function gatherCell(
 				cell.corners[3 * ti + 1]!,
 				cell.corners[3 * ti + 2]!,
 			];
-			// Weight-preserve unequal triangle areas when `triCount > 1` by mapping via CDF if non-uniform,
-			// or direct equal-area rectangle split (the common case for every rectangular receiver cell!).
-			const totalA = cell.cumulativeArea[triCount - 1]!;
-			const prevA = ti > 0 ? cell.cumulativeArea[ti - 1]! : 0;
-			const triA = cell.cumulativeArea[ti]! - prevA;
-			if (Math.abs(triA * triCount - totalA) <= 1e-4 * totalA) {
-				point = {
-					position: [
-						w * p[0] + u * q[0] + v * s[0],
-						w * p[1] + u * q[1] + v * s[1],
-						w * p[2] + u * q[2] + v * s[2],
-					],
-					normal: cell.normal,
-					positionError: POSITION_ERROR_M,
-				};
-			} else {
-				point = pointOn(cell, (k + random()) / count, spread(0, k), spread(1, k));
-			}
+			point = {
+				position: [
+					w * p[0] + u * q[0] + v * s[0],
+					w * p[1] + u * q[1] + v * s[1],
+					w * p[2] + u * q[2] + v * s[2],
+				],
+				normal: cell.normal,
+				positionError: POSITION_ERROR_M,
+			};
 		} else {
 			point = pointOn(cell, (k + random()) / count, spread(0, k), spread(1, k));
 		}

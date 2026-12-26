@@ -3,6 +3,7 @@
  * sums are written out on the CPU over a real kit; `tests/e2e/g4-stage-6b/live-light` compares the
  * kernels themselves, on a GPU, with the solves of the mounted editor.
  */
+import { passesFor } from '$lib/render/live-light/engine';
 import { DataUtils, type MeshLambertMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createDiffuseHost, type DiffuseJob } from '$lib/render/diffuse/host';
@@ -329,6 +330,24 @@ describe('the kit of a solved World', () => {
 			}
 		expect(moved).toBeGreaterThan(0.1);
 		expect(checked).toBeGreaterThan(250);
+	});
+});
+
+describe('passes of light', () => {
+	const paint = (was: number, is: number) => ({
+		was: [was, was, was] as [number, number, number],
+		is: [is, is, is] as [number, number, number],
+	});
+	it('grow with paint that passes on more than what was solved, and never beyond the brightest', () => {
+		const solved = passesFor(0.5, []);
+		expect(passesFor(0.5, [paint(0.5, 0.5)])).toBe(solved);
+		expect(passesFor(0.5, [paint(0.5, 0.2)])).toBe(solved);
+		// What is left after them is what the solved World would have left, as it passes on more.
+		for (const [was, is, share] of [[0.5, 0.9, 0.9], [0.5, 0.6, 0.6], [0, 0.8, 0.8]] as const) {
+			const passes = passesFor(0.5, [paint(was, is), paint(0.4, 0.4)]);
+			expect(share ** passes).toBeLessThanOrEqual(1e-4 * 1.0001);
+			expect(share ** (passes - 2)).toBeGreaterThan(1e-4);
+		}
 	});
 });
 

@@ -509,16 +509,21 @@ export function createD1Stage(options: D1StageOptions) {
 	let shownSky: GeographicOpticalProduct | null = null;
 	/** The lamps that it follows. */
 	let followedLamps = '';
-	/** Goes on with the display on screen under this sky, or takes it away. */
-	function follow(entries: Entries, product: GeographicOpticalProduct | null): boolean {
+	/** Goes on with the display on screen under this sky; else takes it away, or `keep`s it as it is. */
+	function follow(
+		entries: Entries,
+		product: GeographicOpticalProduct | null,
+		keep = false,
+	): boolean {
 		const world = scene();
-		installed = null;
-		provisional = false;
 		const followed =
 			world !== null &&
 			shownSky !== null &&
 			product !== null &&
 			options.live?.follow(liveScene(world, entries, product)) === true;
+		if (!followed && keep) return false;
+		installed = null;
+		provisional = false;
 		// What is on screen follows, but the light that others were given is that before the edit.
 		if (followed) {
 			activeField = null;
@@ -825,9 +830,12 @@ export function createD1Stage(options: D1StageOptions) {
 		surfacesChanged(entries: Entries): boolean {
 			return shownSky !== null && follow(entries, shownSky);
 		},
-		/** Another sky; true when the display on screen shows its light already. */
+		/**
+		 * Another sky; true when the display on screen shows its light already. One that cannot be
+		 * followed changes nothing: the World shows the old sky until the new one is solved.
+		 */
 		sourceChanged(entries: Entries, product: GeographicOpticalProduct): boolean {
-			return shownSky !== null && follow(entries, product);
+			return shownSky !== null && follow(entries, product, true);
 		},
 		/** The display is gone; the light too, unless it is that of `direct`. */
 		forget(direct?: string) {

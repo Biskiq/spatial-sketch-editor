@@ -50,10 +50,13 @@ const RESIDENT = { samples: { moved: 0.002, total: 0.001 }, gallery: { moved: 0.
  * rounding does not explain. A shadow sample is open or not, so none may differ surely.
  */
 const RAYS = {
-	rows: { apart: 1e-3, sure: 0 },
-	points: { apart: 0.02, sure: 2e-5 },
-	shadows: { apart: 1e-3, sure: 0 },
+	rows: { apart: 1e-3, sure: 0, distance: 1e-3, tint: 1e-3 },
+	points: { apart: 0.02, sure: 2e-5, distance: 1e-3, tint: 1e-3 },
+	shadows: { apart: 1e-3, sure: 0, distance: 0, tint: 0 },
 };
+/** Kinds of light that the GPU must add up itself in each World, and the roots that it may leave. */
+const ACCEPTED = { samples: ['distant', 'point', 'rect'], gallery: ['distant', 'point', 'sky'] };
+const UNDECIDED = 0.01;
 
 const keep = process.env.KEEP;
 const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
@@ -104,10 +107,10 @@ try {
 			const result = await page.evaluate(([world, rays]) => window.patchRays(world, rays), [name, Number(process.env.RAYS ?? (name === 'gallery' ? 32 : 256))]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			for (const [kind, limit] of Object.entries(RAYS)) {
-				const { rays, apart, sure, kinds, gpuMs, cpuMs } = result[kind];
-				const pass = rays > 0 && apart <= limit.apart * rays && sure <= limit.sure * rays;
+				const { rays, apart, sure, kinds, gpuMs, cpuMs, distance, tint } = result[kind];
+				const pass = rays > 0 && apart <= limit.apart * rays && sure <= limit.sure * rays && distance <= limit.distance && tint <= limit.tint;
 				failed ||= !pass;
-				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} ${kind}  rays ${rays}  apart ${apart}  sure ${sure}  ${JSON.stringify(kinds)}  GPU ${Math.round(gpuMs)} ms, CPU ${Math.round(cpuMs)} ms`);
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} ${kind}  rays ${rays}  apart ${apart}  sure ${sure}  distance ${distance.toExponential(1)}  tint ${tint.toExponential(1)}  ${JSON.stringify(kinds)}  GPU ${Math.round(gpuMs)} ms, CPU ${Math.round(cpuMs)} ms`);
 			}
 			if (result.refused.length) {
 				failed = true;
@@ -131,12 +134,20 @@ try {
 			const limit = RESIDENT[name];
 			const near = ({ moved, total }) => moved <= limit.moved && total <= limit.total;
 			for (const [id, sum] of Object.entries(result.sources ?? {})) {
-				if (sum.declined) continue;
-				const pass = !sum.refused && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
+				if (sum.declined) {
+					console.log(`      ${name} resident ${sum.kind} ${id.slice(-24)} declined`);
+					continue;
+				}
+				const pass = !sum.refused && sum.undecided <= UNDECIDED * sum.roots && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} resident ${sum.kind} ${id.slice(-24)}  ${JSON.stringify(sum, (_, value) => (typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(3)) : value))}`);
 			}
-			failed ||= !result.sources;
+			const accepted = new Set(Object.values(result.sources ?? {}).filter((sum) => !sum.declined).map((sum) => sum.kind));
+			const without = ACCEPTED[name].filter((kind) => !accepted.has(kind));
+			if (without.length) {
+				failed = true;
+				console.log(`FAIL  ${name} resident takes no ${without.join(', ')}`);
+			}
 			console.log(JSON.stringify({ name, refused: result.refused, leaves: result.leaves, ...result.status }));
 		}
 		for (const name of process.env.ONLY && process.env.ONLY !== 'launch' ? [] : names.filter((name) => name === 'far'))

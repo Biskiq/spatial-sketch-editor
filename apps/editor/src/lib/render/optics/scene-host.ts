@@ -147,12 +147,15 @@ const CAUSTIC_RECENT_EXITS = 16;
 /** A page that knows the light of its World asks for it within this time. */
 const QUIET_MS = 100;
 /** What a page asks for once it knows the light. */
-const LIGHT_RECIPES: ReadonlySet<string> = new Set([
-	SCENE_RECIPES.diffuse.name,
-	SCENE_RECIPES.trace.name,
+const CAUSTIC_RECIPES: ReadonlySet<string> = new Set([
 	SCENE_RECIPES.caustic.name,
 	SCENE_RECIPES.causticAllocate.name,
 	SCENE_RECIPES.causticMilestone.name,
+]);
+const LIGHT_RECIPES: ReadonlySet<string> = new Set([
+	SCENE_RECIPES.diffuse.name,
+	SCENE_RECIPES.trace.name,
+	...CAUSTIC_RECIPES,
 ]);
 
 function input<T>(context: BoundedProductContext): T {
@@ -288,6 +291,8 @@ export function createSceneHost(
 		designing = null;
 	};
 	let quiet: ReturnType<typeof setTimeout> | null = null;
+	/** Whether a solve with receivers was asked for since the receivers began to be built ahead of it. */
+	let asked = false;
 	const endQuiet = () => {
 		if (quiet !== null) clearTimeout(quiet);
 		quiet = null;
@@ -305,18 +310,14 @@ export function createSceneHost(
 			const { maxLeaves } = DEFAULT_CAUSTIC_BUDGET;
 			tileHelpers.expectDesign(scene, DEFAULT_CAUSTIC_BUDGET);
 			const epoch = scene.epoch();
-			const prepare = (budget: CausticBudget, looksUp: boolean, pause: () => Promise<void>) =>
-				prepareReceivers({
-					scene,
-					budget,
-					capacity,
-					clock: createSliceClock({ yieldTask: pause }),
-					pause,
-					looksUp,
-				});
+			asked = false;
+			const prepare = (budget: CausticBudget, looksUp: boolean, behind: () => Promise<void>) =>
+				prepareReceivers({ scene, budget, capacity, behind, looksUp });
 			const first = { ...DEFAULT_CAUSTIC_BUDGET, coarsenAbove: firstLightLeaves(maxLeaves) };
 			void prepare(first, true, yieldTask).then(() => {
-				if (epoch && scene.current(epoch)) void prepare(DEFAULT_CAUSTIC_BUDGET, false, yieldToAll);
+				// A solve that asked meanwhile builds its own.
+				if (!asked && epoch && scene.current(epoch))
+					void prepare(DEFAULT_CAUSTIC_BUDGET, false, yieldToAll);
 			});
 		}, QUIET_MS);
 	};
@@ -1469,7 +1470,10 @@ export function createSceneHost(
 		const run = recipes[context.recipe.name];
 		if (run === undefined) throw new Error('unknown-recipe');
 		const id = context.token.id;
-		if (LIGHT_RECIPES.has(context.recipe.name)) endQuiet();
+		if (LIGHT_RECIPES.has(context.recipe.name)) {
+			endQuiet();
+			asked ||= CAUSTIC_RECIPES.has(context.recipe.name);
+		}
 		observers.onJobStart?.(id, context.recipe.name);
 		try {
 			await run(context);

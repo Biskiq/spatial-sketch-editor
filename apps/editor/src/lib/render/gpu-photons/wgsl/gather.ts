@@ -577,31 +577,36 @@ fn gatherReflected(p: Start, row: u32, lit: u32, litCount: u32) {
 	reflecting = false;
 }
 
-/** Area-preserving 2D stratified point on a cell when samples >= 16 and triangles have equal area. */
+/** Whether the triangles of a cell are all of one size: each of them gets as many points as the next. */
+fn triAlike(first: u32, triCount: u32) -> bool {
+	let totalA = launch[first + ${GATHER_ROWS.triangle}u * (triCount - 1u)].w;
+	var before = 0.;
+	for (var t = 0u; t < triCount; t++) {
+		let sum = launch[first + ${GATHER_ROWS.triangle}u * t].w;
+		if (abs((sum - before) * f32(triCount) - totalA) > 1e-4 * totalA) { return false; }
+		before = sum;
+	}
+	return true;
+}
+/** Area-preserving 2D stratified point on a cell when samples >= 16 and its triangles have equal area. */
 fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spreadXY: vec2f) -> Start {
-	if (samples_ >= 16u && triCount <= 4u) {
+	let first = bitcast<u32>(header.w);
+	if (samples_ >= 16u && triCount <= 4u && triAlike(first, triCount)) {
 		let perTri = samples_ / triCount;
 		let gx = max(2u, u32(sqrt(f32(perTri))));
 		let gy = perTri / gx;
 		if (gx * gy * triCount == samples_) {
-			let first = bitcast<u32>(header.w);
-			let totalA = launch[first + ${GATHER_ROWS.triangle}u * (triCount - 1u)].w;
 			let ti = k / perTri;
-			let prevA = select(0., launch[first + ${GATHER_ROWS.triangle}u * (ti - 1u)].w, ti > 0u);
-			let triA = launch[first + ${GATHER_ROWS.triangle}u * ti].w - prevA;
 			var u = (f32((k - ti * perTri) % gx) + next()) / f32(gx);
 			var v = (f32((k - ti * perTri) / gx) + next()) / f32(gy);
-			if (abs(triA * f32(triCount) - totalA) <= 1e-4 * totalA) {
-				if (u + v > 1.) {
-					u = 1. - u;
-					v = 1. - v;
-				}
-				let w = 1. - u - v;
-				let row = first + ${GATHER_ROWS.triangle}u * ti;
-				let at = w * launch[row].xyz + u * launch[row + 1u].xyz + v * launch[row + 2u].xyz;
-				return Start(at, header.xyz, ANON, 0u);
+			if (u + v > 1.) {
+				u = 1. - u;
+				v = 1. - v;
 			}
-			return pointOn(header, triCount, (f32(k) + next()) / f32(samples_), spreadXY.x, spreadXY.y);
+			let w = 1. - u - v;
+			let row = first + ${GATHER_ROWS.triangle}u * ti;
+			let at = w * launch[row].xyz + u * launch[row + 1u].xyz + v * launch[row + 2u].xyz;
+			return Start(at, header.xyz, ANON, 0u);
 		}
 	}
 	return pointOn(header, triCount, (f32(k) + next()) / f32(samples_), spreadXY.x, spreadXY.y);

@@ -24,6 +24,7 @@ import {
 	createWs6ProductionPlan,
 	type Ws6ProductionPlan,
 } from '$lib/render/g4/ws6-allocation';
+import { ws6PublishedReplyFlags } from '$lib/render/g4/ws6-delivery';
 import { mirrorScene } from '../stage-6a-fixtures';
 
 type Fixture = Awaited<ReturnType<typeof mirrorScene>>;
@@ -445,6 +446,59 @@ describe('WS6 producer single continuation', () => {
 			store.releaseAll();
 		}
 	}, 60_000);
+
+	it('says that sunlight through flat glass had no room, and gives everything back', async () => {
+		for (const full of [true, false]) {
+			const fixture = await mirrorScene({ dielectric: true, noMirror: true });
+			expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+			const capacity = createOpticalCapacity();
+			const outcome = await produceCaustic(
+				fixture.world.scene,
+				fixture.host,
+				2,
+				fixture.epoch(),
+				fixture.causticJob(COARSE),
+				() => false,
+				{
+					capacity: {
+						...capacity,
+						reserve: (owner, ...rest) =>
+							full && owner === 'g4-planar-field' ? null : capacity.reserve(owner, ...rest),
+					},
+				},
+			);
+			expect([outcome.status, 'reason' in outcome && outcome.reason]).toEqual(
+				full ? ['withheld', 'planar-field-capacity-refused'] : ['published', false],
+			);
+			expect(capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+		}
+	}, 60_000);
+
+	it('says that a mirror was never sampled when no light finds it, and does not when some does', async () => {
+		for (const hidden of [true, false]) {
+			const fixture = await mirrorScene({ dielectric: true, ...(hidden ? { mirrorHeight: -1 } : {}) });
+			expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+			const planned = await allocateCausticProductionPlan({
+				scene: fixture.world.scene,
+				d1: fixture.host,
+				id: 2,
+				epoch: fixture.epoch(),
+				job: fixture.causticJob(COARSE),
+				stopped: () => false,
+			});
+			if (!planned.ok) throw new Error(JSON.stringify(planned.outcome));
+			const { continuation } = await open(fixture, planned.plan);
+			const outcome = await continuation.runStep({
+				step: 0,
+				ranges: planned.plan.milestones[0]!.ranges,
+				finalSeal: true,
+			});
+			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+			// The mirror, then the glass, which light finds in both Worlds.
+			expect(outcome.report.terminal!.casters.map(({ sparse }) => sparse)).toEqual([hidden, false]);
+			expect(ws6PublishedReplyFlags(outcome.report)?.missingSampledStrata).toBe(hidden || undefined);
+		}
+	}, 120_000);
 
 	it('reuses a retained design whose targets still hold and redesigns one without evidence', async () => {
 		for (const [withTargets, budget] of [

@@ -145,6 +145,36 @@ describe('WS6 terminal checks', () => {
 		expect(tally.screen('a', ['hidden'])[0]).toMatchObject({ sparse: false });
 	});
 
+	it('measures photons against all light of a caster, and never counts integrated light as photons', () => {
+		const screenOf = (photons: number[], flux: number, roots = 1000) => {
+			const tally = new Ws6CasterScreenTally(1);
+			for (const light of photons) tally.add('lens', 0, light);
+			return tally.screen('a', ['lens'], { met: new Map([['lens', [flux]]]), aimed: new Map() }, [roots])[0]!;
+		};
+		// Few paths, and a tenth of its light is theirs: more of it may be missing.
+		expect(screenOf([5, 5], 0.09).reasons).toEqual([
+			'replicate-0:fewer-than-32-positive-roots',
+			'replicate-0:root-exceeds-1-percent',
+		]);
+		// Many small ones and one that is large, which a second unit would hide.
+		expect(screenOf([...Array(200).fill(1), 50], 1).reasons).toEqual(['replicate-0:root-exceeds-1-percent']);
+		expect(screenOf([...Array(200).fill(1), 50], 1, 1).sparse).toBe(true);
+		// All that they carry is less than one of them may.
+		expect(screenOf([1, 1], 1)).toMatchObject({ sparse: false, reasons: [] });
+		expect(screenOf([], 1).sparse).toBe(false);
+		expect(screenOf([], 0).sparse).toBe(true);
+	});
+
+	it('credits integrated light to the pane in front, and to the solid only as what it aimed at', () => {
+		const tally = new Ws6CasterScreenTally(1);
+		const integrated = { met: new Map([['pane', [1]]]), aimed: new Map([['solid', [1]]]) };
+		const screens = () => tally.screen('a', ['pane', 'solid'], integrated, [1000]).map(({ sparse }) => sparse);
+		expect(screens()).toEqual([false, false]);
+		// What reaches the solid past the pane is judged for itself, as photons are.
+		tally.add('solid', 0, 1);
+		expect(screens()).toEqual([false, true]);
+	});
+
 	it('judges gathered sheets by their samples, and says when these found too little', () => {
 		const lit = { positiveRoots: 64, absoluteTotal: 200, maxAbsolute: 1 };
 		const [pane] = screenGatheredSheets('sun', ['pane'], [lit, lit]);

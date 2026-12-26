@@ -344,6 +344,9 @@ try {
 				const last = veils.at(-1);
 				if (last) {
 					const ratio = (sum(last.parts['veil-charts'].subarray(0, values.length)) * last.decode['veil-charts']) / sum(values);
+					const off = Math.abs(Math.log2(ratio) - Math.round(Math.log2(ratio)));
+					// Light that is wrong by nearly a power of two would pass for another scale.
+					if (off > 0.1) throw new Error(`Hidden light stands to the solve as ${ratio}, which is no scale.`);
 					now['veil-charts'] = { values, decode: 2 ** Math.round(Math.log2(ratio)), height };
 				}
 			}

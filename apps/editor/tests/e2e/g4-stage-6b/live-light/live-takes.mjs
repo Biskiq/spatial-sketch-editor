@@ -106,6 +106,7 @@ async function open(state, pose) {
 				small.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height);
 				const { data } = small.getImageData(0, 0, small.canvas.width, small.canvas.height);
 				// A canvas that nothing was drawn on since it was shown reads as nothing at all.
+				if (data[3] === 0) window.blank = (window.blank ?? 0) + 1;
 				return data[3] === 0 && window.seen ? window.seen : (window.seen = data);
 			};
 			window.apart = (a, b) => a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i])), 0);
@@ -155,15 +156,17 @@ async function settle(page) {
 		await page.waitForTimeout(100);
 	}
 }
-/** Waits for the traced picture to be whole: it is refined for a while after the light has settled. */
+/** Waits for the traced picture to be whole, and says whether it got there: it is refined for a while. */
 async function traced(page) {
 	let [quiet, before] = [Date.now(), null];
-	for (const from = quiet; Date.now() - quiet < 4000 && Date.now() - from < 40000; ) {
+	for (const from = quiet; Date.now() - quiet < 4000; ) {
+		if (Date.now() - from > 60000) return false;
 		const now = await page.evaluate(() => ({ passes: window.passes(), shown: window.state().traced }));
 		if (now.passes !== before || !now.shown) quiet = Date.now();
 		before = now.passes;
 		await page.waitForTimeout(200);
 	}
+	return true;
 }
 const picture = ({ width, height, data }) => ({
 	width,
@@ -172,12 +175,15 @@ const picture = ({ width, height, data }) => ({
 });
 const poseAt = (take, t) => ({ ...POSE, eye: take.eye?.(t) ?? POSE.eye });
 
-/** How a picture stands to its reference, and how much of the state before is left in it. */
+/**
+ * How a picture stands to its reference, and how much of the state before is left in it. `light` cuts
+ * pixels at four times the median, so that no highlight decides it; `uncut` has all of them.
+ */
 function against(seen, ref, old) {
 	const lum = ref.values.filter((_, i) => i % 3 === 1).toSorted();
 	const most = 4 * lum[lum.length >> 1];
 	const cut = (v) => Math.min(most, Math.max(0, v));
-	let [left, whole, light, due] = [0, 0, 0, 0];
+	let [left, whole, light, due, all, allDue] = [0, 0, 0, 0, 0, 0];
 	const ratios = [];
 	for (let i = 0; i < ref.values.length; i++) {
 		const [p, r, o] = [cut(seen.values[i]), cut(ref.values[i]), cut(old.values[i])];
@@ -185,11 +191,13 @@ function against(seen, ref, old) {
 		whole += (o - r) ** 2;
 		light += p;
 		due += r;
+		all += seen.values[i];
+		allDue += ref.values[i];
 		if (i % 3 === 1 && r > 0.02 * most) ratios.push(p / r);
 	}
 	ratios.sort((a, b) => a - b);
 	const at = (q) => +ratios[Math.floor(q * (ratios.length - 1))].toFixed(3);
-	return { light: +(light / due).toFixed(4), old: +(left / whole).toFixed(4), changed: +Math.sqrt(whole / ref.values.length / (most / 4) ** 2).toFixed(4), pixels: [at(0.05), at(0.5), at(0.95)] };
+	return { light: +(light / due).toFixed(4), uncut: +(all / allDue).toFixed(4), old: +(left / whole).toFixed(4), changed: +Math.sqrt(whole / ref.values.length / (most / 4) ** 2).toFixed(4), pixels: [at(0.05), at(0.5), at(0.95)] };
 }
 /** Red over green of the neutral panel, where the pose of every take but `camera` sees it. */
 function panel({ width, height, values }) {
@@ -197,6 +205,72 @@ function panel({ width, height, values }) {
 	for (let y = Math.round(0.4 * height); y < 0.6 * height; y++)
 		for (let x = Math.round(0.68 * width); x < 0.72 * width; x++) for (let c = 0; c < 3; c++) sum[c] += values[3 * (y * width + x) + c];
 	return { redOverGreen: +(sum[0] / sum[1]).toFixed(4), green: sum[1] };
+}
+
+/** From rest at the start: all that is left of the start is old. */
+async function home(page) {
+	await page.evaluate(([state, pose]) => (window.look(pose), window.show(state, 'home')), [{}, POSE]);
+	await settle(page);
+	await traced(page);
+}
+/** The picture on screen when a take has run in real time until `t`, with all its history. */
+async function inMotion(page, name, take, t) {
+	await home(page);
+	const table = Array.from({ length: Math.round(200 * t) + 1 }, (_, i) => ({ state: take.at(i / 200), pose: poseAt(take, i / 200) }));
+	return picture(
+		await page.evaluate(async ([table, name]) => {
+			const from = performance.now();
+			for (let at = 0, last = -1; last < table.length - 1; ) {
+				at = Math.min(table.length - 1, Math.round((performance.now() - from) / 5));
+				if (at !== last) {
+					await window.show(table[at].state, `${name}-moving-${at}`);
+					window.look(table[at].pose);
+				}
+				last = at;
+				await new Promise((done) => requestAnimationFrame(done));
+			}
+			return window.linear();
+		}, [table, name]),
+	);
+}
+
+/** The limits of `ws7-evidence.md`, frozen before the first run. Whatever fails is named. */
+function verdict() {
+	const missed = [];
+	const must = (what, value, holds) => {
+		if (!holds) missed.push(`${what}: ${JSON.stringify(value)}`);
+	};
+	const three = (v) => Math.abs(v - 1) <= 0.03;
+	for (const [name, row] of Object.entries(out.takes)) {
+		if (row.picture) {
+			if (name === 'camera') must(`${name} pictures p95 ≤ 33.3 ms`, row.picture.p95, row.picture.p95 <= 33.3);
+			else if (name !== 'sun') {
+				must(`${name} pictures p50 ≤ 50 ms`, row.picture.p50, row.picture.p50 <= 50);
+				must(`${name} pictures p95 ≤ 100 ms`, row.picture.p95, row.picture.p95 <= 100);
+			}
+			must(`${name} no picture without thrown light`, row.unlit, row.unlit === 0);
+			must(`${name} no refusal`, row.refused, row.refused.length === 0);
+			must(`${name} no blank canvas`, row.blank, row.blank === 0);
+			must(`${name} settles`, row.settledMs, row.settledMs !== null);
+			// One step is allowed: the one to settled light. Every other change at rest counts.
+			must(`${name} at rest ≤ 4 levels`, row.atRest.unnamed, row.atRest.unnamed.length === 0);
+		}
+		for (const { t, firstMs, traced, first, settled, moving, panel } of row.frozen ?? []) {
+			const at = `${name} ${t}`;
+			must(`${at} traced pictures are whole`, traced, traced.every(Boolean));
+			must(`${at} first picture`, firstMs, firstMs <= (name === 'sun' ? 2000 : 150));
+			must(`${at} first light within 3 %`, first.light, three(first.light));
+			must(`${at} first keeps ≤ 5 % of the old`, first.old, Math.abs(first.old) <= 0.05);
+			if (moving) must(`${at} light in motion within 3 %`, moving.light, three(moving.light));
+			must(`${at} settled light within 1 %`, settled.light, Math.abs(settled.light - 1) <= 0.01);
+			must(`${at} settled keeps ≤ 1 % of the old`, settled.old, Math.abs(settled.old) <= 0.01);
+			if (name !== 'camera')
+				must(`${at} panel colour within 3 %`, panel, three(panel[0] / panel[2]) && three(panel[1] / panel[2]));
+		}
+	}
+	must('no page errors', out.errors.slice(0, 3), out.errors.length === 0);
+	must('the start is whole', out.startTraced, out.startTraced);
+	return missed;
 }
 
 /** Run a take in real time. */
@@ -269,6 +343,7 @@ try {
 	const started = await open({}, POSE);
 	const { page } = started;
 	out.coldMs = started.waited;
+	out.startTraced = await traced(page);
 	const start = picture(await page.evaluate(() => window.linear()));
 	const startDrawn = picture(await page.evaluate(() => window.drawn()));
 	await settle(page);
@@ -279,6 +354,7 @@ try {
 			// The page has the take as a table of its states, 5 ms apart.
 			const table = Array.from({ length: Math.round(200 * take.seconds) + 1 }, (_, i) => ({ state: take.at(i / 200), pose: poseAt(take, i / 200) }));
 			await page.evaluate((table) => (window.take = (t) => table[Math.min(table.length - 1, Math.round(200 * t))]), table);
+			await page.evaluate(() => (window.blank = 0));
 			const { trace, data, size } = await page.evaluate(run, [name, take.seconds, FILM !== '0']);
 			if (data) writeFileSync(`${OUT}/${SURFACE}-${name}.webm`, Buffer.from(data, 'base64'));
 			const moving = trace.slice(1).filter((e) => e.t < 1000 * take.seconds);
@@ -286,19 +362,25 @@ try {
 			// The step to another kind of light: the settled drawn one, or a pass of the traced view.
 			const kind = (e) => `${e.settled}|${e.traced}`;
 			const [steady, steps] = [[], []];
+			const settling = rest.findIndex((e) => e.settled);
+			const unnamed = [];
 			for (const [i, e] of rest.entries()) {
 				if (e.change === null) continue;
 				const own = [rest[i - 1], rest[i + 1]].some((o) => o && kind(o) !== kind(e));
 				(own ? steps : steady).push(e.change);
+				if (e.change > 4 && Math.abs(i - settling) > 1) unnamed.push([e.t, e.change]);
 			}
 			Object.assign(row, {
 				size,
+				blank: await page.evaluate(() => window.blank ?? 0),
+				/** The one that waits for what was at rest to start again: counted apart. */
+				firstPictureMs: trace[0].gap,
 				picture: say(moving.map((e) => e.gap)),
 				edit: say(moving.map((e) => e.edit)),
 				unlit: moving.filter((e) => !(e.settled || e.thrown > 0)).length,
 				refused: [...new Set(trace.map((e) => e.refused).filter(Boolean))],
 				settledMs: rest.find((e) => e.settled)?.t - 1000 * take.seconds || null,
-				atRest: { ...say(steady), over4: steady.filter((v) => v > 4).length, steps },
+				atRest: { ...say(steady), over4: steady.filter((v) => v > 4).length, steps, unnamed },
 				trace,
 			});
 			console.log(SURFACE, name, 'film', JSON.stringify({ ...row, trace: undefined }));
@@ -307,9 +389,7 @@ try {
 			row.frozen = [];
 			for (const t of take.frozen) {
 				// From rest at the start, then straight to the state: all that is left of the start is old.
-				await page.evaluate(([state, pose]) => (window.look(pose), window.show(state, 'home')), [{}, POSE]);
-				await settle(page);
-				await traced(page);
+				await home(page);
 				const pose = poseAt(take, t);
 				const state = take.at(t);
 				const first = await page.evaluate(async ([state, pose, t]) => {
@@ -322,7 +402,7 @@ try {
 					window.look(pose);
 					// The first picture that is another one. A new Sky is worked out before its light shows.
 					const sky = window.state().sky;
-					const other = (now) => ('localHour' in state ? window.state().sky !== sky : window.apart(now, rest) > 8);
+					const other = (now) => window.apart(now, rest) > 8 && !('localHour' in state && window.state().sky === sky);
 					for (;;) {
 						await new Promise((done) => requestAnimationFrame(done));
 						if (other(window.glance()) || performance.now() - from > 20000) break;
@@ -333,21 +413,25 @@ try {
 					return { ms, picture };
 				}, [state, pose, t]);
 				const settledMs = await settle(page);
-				await traced(page);
+				const whole = [await traced(page)];
 				const last = picture(await page.evaluate(() => window.linear()));
 				await page.screenshot({ path: `${OUT}/${SURFACE}-${name}-${t}.png`, clip: { x: SURFACE === 'stage' ? 0 : 960, y: 0, width: 960, height: 600 } });
 				// The reference has no part of the take in its past.
 				const fresh = await open(state, pose);
-				await traced(fresh.page);
+				whole.push(await traced(fresh.page));
 				const ref = picture(await fresh.page.evaluate(() => window.linear()));
 				await fresh.page.screenshot({ path: `${OUT}/${SURFACE}-${name}-${t}-ref.png`, clip: { x: SURFACE === 'stage' ? 0 : 960, y: 0, width: 960, height: 600 } });
 				const refDrawn = picture(await fresh.page.evaluate(() => window.drawn()));
 				await fresh.page.close();
+				const moving = await inMotion(page, name, take, t);
 				const seen = picture(first.picture);
 				const entry = {
 					t,
 					firstMs: +first.ms.toFixed(0),
 					settledMs,
+					traced: whole,
+					moving: moving && against(moving, ref, start),
+					movingToDrawn: moving && against(moving, refDrawn, startDrawn),
 					first: against(seen, ref, start),
 					firstToDrawn: against(seen, refDrawn, startDrawn),
 					settled: against(last, ref, start),
@@ -409,7 +493,10 @@ try {
 		}
 	}
 } finally {
+	out.missed = verdict();
 	save();
+	console.log(out.missed.length ? `MISSED ${out.missed.length}\n${out.missed.join('\n')}` : 'All limits are met.');
+	process.exitCode = out.missed.length ? 1 : 0;
 	if (out.errors.length) console.log('errors', out.errors.length, [...new Set(out.errors)].slice(0, 5));
 	await browser.close();
 	await server.close();

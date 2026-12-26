@@ -64,6 +64,17 @@ describe('light of a lamp beside the sun', () => {
 		}
 	});
 
+	it('says so when the sweeps run out before the lamp is followed', async () => {
+		const short = { ...options, maxSweeps: 1 };
+		for (const { status, settledLocally } of [
+			solve(op, rho, lit(20), before.x, short),
+			await solveCooperative(op, rho, lit(20), before.x, short, async () => undefined),
+		])
+			// The bound of the sunny room is met all the same.
+			expect([status, settledLocally]).toEqual(['converged', false]);
+		expect(before.settledLocally).toBe(true);
+	});
+
 	it('does no work when nothing changed', () => {
 		expect(solve(op, rho, lit(40), before.x, options).sweeps).toBe(0);
 	});

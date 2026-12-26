@@ -1,7 +1,8 @@
 /** The rays of the diffuse solve, cast by the GPU and by the CPU, and compared one by one. */
 import { castPointsTogether, type PointHelp } from '$lib/render/diffuse/point-blocks';
 import { castRowsTogether } from '$lib/render/diffuse/row-blocks';
-import { castShadowsTogether } from '$lib/render/diffuse/shadow-blocks';
+import { castShadowsTogether, shadowPoints } from '$lib/render/diffuse/shadow-blocks';
+import { castShadow, emptyShadows } from '$lib/render/diffuse/sources';
 import { castRay, classify, emptyRow, type CastWork } from '$lib/render/diffuse/exchange';
 import { directionSet } from '$lib/render/diffuse/directions';
 import { hemisphereOf } from '$lib/render/diffuse/point-blocks';
@@ -18,6 +19,9 @@ const NOBODY: PointHelp = { fewest: 0, open() {}, helpers: () => [], end() {} };
 
 /** How far a ray is shaken to see whether it lies on a border: what rounding to 32 bits moves it by. */
 const SHAKE = 5e-6;
+
+/** What a ray that went through nothing has left. */
+const CLEAR = [1, 1, 1];
 
 type Count = { rays: number; apart: number; sure: number; examples: unknown[]; distance: number; tint: number; kinds: Record<string, number>; gpuMs: number; cpuMs: number };
 
@@ -48,30 +52,40 @@ export async function castBoth(scene: OpticalScene, { options, reflectance, sour
 		return out as [(typeof out)[0], (typeof out)[0]];
 	};
 	const tally = (): Count => ({ rays: 0, apart: 0, sure: 0, examples: [], distance: 0, tint: 0, kinds: {}, gpuMs: 0, cpuMs: 0 });
+	type Met = { readonly target: number; readonly distance: number; readonly transmission: ArrayLike<number> };
+	/** Another surface, or the same one by another way: farther off, or through other glass. */
+	const farther = (a: Met, b: Met) => (a.distance === b.distance ? 0 : Math.abs(a.distance - b.distance) / (1 + b.distance));
+	const tinted = (a: Met, b: Met) => Math.max(...[0, 1, 2].map((c) => Math.abs(a.transmission[c]! - b.transmission[c]!)));
+	// Without a patch there is no light, and nobody reads how far it was or through what.
+	const agree = (a: Met, b: Met) =>
+		a.target === b.target && (a.target < 0 || (farther(a, b) <= 1e-3 && tinted(a, b) <= 1e-3));
 	/** What the CPU finds along this ray and along those right beside it. */
 	const around = (origin: ArrayLike<number>, direction: ArrayLike<number>) => {
-		const found = new Set<number>();
+		const found: Met[] = [];
 		const work: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
 		for (let n = 0; n < 27; n++) {
 			const by = [n % 3, Math.floor(n / 3) % 3, Math.floor(n / 9)].map((v) => (v - 1) * SHAKE);
 			const at = [0, 1, 2].map((c) => origin[c]! + by[c]!) as [number, number, number];
-			found.add(classify(set, castRay(scene, at, Array.from(direction) as [number, number, number], work)).target);
+			const met = classify(set, castRay(scene, at, Array.from(direction) as [number, number, number], work));
+			found.push({ ...met, transmission: met.chord ? met.transmission : CLEAR });
 		}
 		return found;
 	};
-	const note = (sum: Count, a: { target: number; distance: number }, b: { target: number; distance: number }, ray: () => [ArrayLike<number>, ArrayLike<number>]) => {
+	const note = (sum: Count, a: Met, b: Met, ray: () => [ArrayLike<number>, ArrayLike<number>]) => {
 		sum.rays++;
-		if (a.target !== b.target) {
-			sum.apart++;
-			const near = Math.abs(a.distance - b.distance) <= 1e-3 * (1 + b.distance);
-			const kind = a.target >= 0 && b.target >= 0 ? `patch ${near ? 'beside' : 'elsewhere'}` : `${Math.min(a.target, 0)} for ${Math.min(b.target, 0)}`;
-			sum.kinds[kind] = (sum.kinds[kind] ?? 0) + 1;
-			const [origin, direction] = ray();
-			if (!around(origin, direction).has(a.target)) {
-				sum.sure++;
-				if (sum.examples.length < 8) sum.examples.push({ kind, gpu: a, cpu: b, origin: [...Array.from(origin)], direction: [...Array.from(direction)], paths: [a, b].map(({ target }) => patches[target]?.path ?? null) });
-			}
-		} else if (Number.isFinite(b.distance)) sum.distance = Math.max(sum.distance, Math.abs(a.distance - b.distance) / (1 + b.distance));
+		if (agree(a, b)) {
+			if (a.target < 0) return;
+			sum.distance = Math.max(sum.distance, farther(a, b));
+			sum.tint = Math.max(sum.tint, tinted(a, b));
+			return;
+		}
+		sum.apart++;
+		const kind = a.target === b.target ? `${Math.min(a.target, 0)} by another way` : a.target >= 0 && b.target >= 0 ? `patch ${farther(a, b) <= 1e-3 ? 'beside' : 'elsewhere'}` : `${Math.min(a.target, 0)} for ${Math.min(b.target, 0)}`;
+		sum.kinds[kind] = (sum.kinds[kind] ?? 0) + 1;
+		const [origin, direction] = ray();
+		if (around(origin, direction).some((found) => agree(a, found))) return;
+		sum.sure++;
+		if (sum.examples.length < 8) sum.examples.push({ kind, gpu: a, cpu: b, origin: [...Array.from(origin)], direction: [...Array.from(direction)], paths: [a, b].map(({ target }) => patches[target]?.path ?? null) });
 	};
 
 	const rows = tally();
@@ -84,8 +98,8 @@ export async function castBoth(scene: OpticalScene, { options, reflectance, sour
 		for (const [i, row] of a.value.entries())
 			for (let k = 0; k < rays; k++) {
 				const other = b.value[i]!;
-				note(rows, { target: row.target[k]!, distance: row.distance[k]! }, { target: other.target[k]!, distance: other.distance[k]! }, () => [row.origin.subarray(3 * k, 3 * k + 3), row.direction.subarray(3 * k, 3 * k + 3)]);
-				for (let c = 0; c < 3; c++) rows.tint = Math.max(rows.tint, Math.abs(row.transmission[3 * k + c]! - other.transmission[3 * k + c]!));
+				const met = (of: typeof row): Met => ({ target: of.target[k]!, distance: of.distance[k]!, transmission: of.transmission.subarray(3 * k, 3 * k + 3).some((t) => t > 0) ? of.transmission.subarray(3 * k, 3 * k + 3) : CLEAR });
+				note(rows, met(row), met(other), () => [row.origin.subarray(3 * k, 3 * k + 3), row.direction.subarray(3 * k, 3 * k + 3)]);
 			}
 		Object.assign(rows, { gpuMs: a.ms, cpuMs: b.ms, gpuWork: a.work, cpuWork: b.work });
 	}
@@ -104,15 +118,22 @@ export async function castBoth(scene: OpticalScene, { options, reflectance, sour
 		for (const [i, mine] of a.value.entries()) {
 			const other = b.value[i]!;
 			for (let k = 0; k < above(asked[i]!.hemisphere).length; k++) {
-				note(points, { target: mine.target[k]!, distance: mine.distance[k]! }, { target: other.target[k]!, distance: other.distance[k]! }, () => [asked[i]!.origin, directionSet(1).direction[above(asked[i]!.hemisphere)[k]!]!]);
-				if (mine.target[k] !== other.target[k]) continue;
-				const [p, q] = [mine.transmission.get(k) ?? [1, 1, 1], other.transmission.get(k) ?? [1, 1, 1]];
-				for (let c = 0; c < 3; c++) points.tint = Math.max(points.tint, Math.abs(p[c]! - q[c]!));
+				const met = (of: typeof mine): Met => ({ target: of.target[k]!, distance: of.distance[k]!, transmission: of.transmission.get(k) ?? CLEAR });
+				note(points, met(mine), met(other), () => [asked[i]!.origin, directionSet(1).direction[above(asked[i]!.hemisphere)[k]!]!]);
 			}
 		}
 		Object.assign(points, { gpuMs: a.ms, cpuMs: b.ms, gpuWork: a.work, cpuWork: b.work });
 	}
 	const shadows = tally();
+	type Seen = { rgb: number[]; owned: number; caster: string };
+	type Row = ReturnType<typeof emptyShadows>[number];
+	const seen = (r: Row, k: number): Seen => ({
+		rgb: r.rgb ? [...r.value.subarray(3 * k, 3 * k + 3)] : [r.value[k]!],
+		owned: r.g4Owned?.[k] ?? 0,
+		caster: r.caster?.[k] ?? '',
+	});
+	const alike = (a: Seen, b: Seen) =>
+		a.owned === b.owned && a.caster === b.caster && a.rgb.every((v, c) => Math.abs(v - (b.rgb[c] ?? b.rgb[0]!)) <= 1e-5 * (1 + Math.abs(b.rgb[c] ?? b.rgb[0]!)));
 	{
 		const [a, b] = await timed((help, work) =>
 			castShadowsTogether({ scene, wanted: sources.lights.map((light) => ({ light, patches })), count: 16, seed: SEED, offset: OFFSET, help, checkpoint: yieldTask, work }),
@@ -122,16 +143,26 @@ export async function castBoth(scene: OpticalScene, { options, reflectance, sour
 				for (const [patch, row] of own) {
 					const other = b.value.get(light)!.get(patch)!;
 					for (let k = 0; k < row.count; k++) {
-						const width = other.rgb ? 3 : 1;
-						const [p, q] = [row, other].map((r) => (r.rgb ? r.value[3 * k]! : r.value[k]!)) as [number, number];
 						shadows.rays++;
-						const same = Math.abs(p - q) <= 1e-5 * (1 + Math.abs(q)) && (row.g4Owned?.[k] ?? 0) === (other.g4Owned?.[k] ?? 0) && (row.caster?.[k] ?? '') === (other.caster?.[k] ?? '');
-						if (!same) {
-							shadows.apart++;
-							const kind = `${light.kind} ${p > 0 ? 'lit' : 'dark'} for ${q > 0 ? 'lit' : 'dark'}`;
-							shadows.kinds[kind] = (shadows.kinds[kind] ?? 0) + 1;
-						}
-						void width;
+						const [mine, its] = [row, other].map((r) => seen(r, k)) as [Seen, Seen];
+						if (alike(mine, its)) continue;
+						shadows.apart++;
+						const [p, q] = [mine, its].map(({ rgb }) => Math.max(...rgb) > 0);
+						const kind = `${light.kind} ${p ? 'lit' : 'dark'} for ${q ? 'lit' : 'dark'}`;
+						shadows.kinds[kind] = (shadows.kinds[kind] ?? 0) + 1;
+						// What the CPU finds from right beside where the sample starts.
+						const point = shadowPoints(scene, patch, { seed: SEED, offset: OFFSET })(k)!;
+						const work: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
+						const near = Array.from({ length: 27 }, (_, n) => {
+							const by = [n % 3, Math.floor(n / 3) % 3, Math.floor(n / 9)].map((v) => (v - 1) * SHAKE);
+							const at = [0, 1, 2].map((c) => point.origin[c]! + by[c]!) as [number, number, number];
+							const one = emptyShadows(1, row.count, light)[0]!;
+							castShadow(scene, light, at, point.normal, one, k, work, undefined, point.uv);
+							return seen(one, k);
+						});
+						if (near.some((found) => alike(mine, found))) continue;
+						shadows.sure++;
+						if (shadows.examples.length < 8) shadows.examples.push({ kind, gpu: mine, cpu: its, origin: point.origin });
 					}
 				}
 		Object.assign(shadows, { gpuMs: a.ms, cpuMs: b.ms, gpuWork: a.work, cpuWork: b.work });

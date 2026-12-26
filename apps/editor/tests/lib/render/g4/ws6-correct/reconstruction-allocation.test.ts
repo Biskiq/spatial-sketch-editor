@@ -419,6 +419,14 @@ describe('WS6-correct Slice 4 · ws6-neumann-1 operator', () => {
 			const exact = denseFourStep(areasM2, faces, cellIds, light);
 			for (const [i, value] of lit.values.entries())
 				expect(Math.abs(value - exact[i]!)).toBeLessThan(1e-11 * 1e6);
+			// Dim light beside it is as exact as it is by itself, and not lost in the bright one.
+			const dim = cellIds.map((_, i) => (i === 50 ? 1 : 0));
+			const alone = denseFourStep(areasM2, faces, cellIds, dim);
+			const both = made.operator.apply(light.map((v, i) => (i === 50 ? 1 : v)));
+			for (const [i, value] of made.operator.apply(dim).values.entries())
+				expect(Math.abs(value - alone[i]!)).toBeLessThan(1e-11);
+			for (let i = 48; i < 53; i++)
+				expect(Math.abs(both.values[i]! / (exact[i]! + alone[i]!) - 1)).toBeLessThan(1e-4);
 			most.push(lit.iterations);
 		}
 		expect(most[0]).toBeLessThan(most[1]!);

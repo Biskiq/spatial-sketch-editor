@@ -118,27 +118,35 @@ try {
 		}
 	};
 	const base = { ...JSON.parse(LOAD), preview: false };
+	/** Since the last edit, or since the World was loaded. */
+	const since = () => page.evaluate(() => Math.round(performance.now() - window.editedAt));
 	await page.evaluate((options) => {
+		window.editedAt = performance.now();
 		window.g4Exhibition.setTurn('stage');
 		return window.g4Exhibition.load({ revisionId: 'caustic-0', ...options });
 	}, base);
 	await page.evaluate((pose) => window.g4Exhibition.setNamedPose(pose), POSE);
 	await until('live', (s) => s.live?.ready && s.live.thrown >= 48);
 	await page.evaluate(() => window.take('live before'));
-	out.coldSettledMs = await until('settled', (s) => s.nav === 'installed');
+	await until('settled', (s) => s.nav === 'installed');
+	out.coldSettledMs = await since();
 	await drawn();
 	await page.evaluate(() => window.take('settled before'));
 	await page.evaluate(async ([base, { id, by }, steps]) => {
 		for (let n = 1; n <= steps; n++) {
 			await window.g4Exhibition.load({ ...base, revisionId: `caustic-${n}`, edit: true, moved: { id, by: by.map((v) => (v * n) / steps) } });
+			// The clock runs from the last edit, not from when this script comes back to it.
 			if (n < steps) await new Promise((done) => requestAnimationFrame(done));
+			else window.editedAt = performance.now();
 		}
 	}, [base, JSON.parse(MOVE), +STEPS]);
-	out.firstMs = await until('first', (s) => s.nav !== 'installed' && s.live?.ready && s.live.thrown >= 1);
+	await until('first', (s) => s.nav !== 'installed' && s.live?.ready && s.live.thrown >= 1);
+	out.firstMs = await since();
 	await page.evaluate(() => window.take('first'));
 	await until('whole', (s) => s.nav !== 'installed' && s.live?.ready && s.live.thrown >= 48);
 	await page.evaluate(() => window.take('live'));
-	out.settledMs = await until('settled', (s) => s.nav === 'installed');
+	await until('settled', (s) => s.nav === 'installed');
+	out.settledMs = await since();
 	await drawn();
 	await page.evaluate(() => window.take('settled'));
 	const gain = 1 / (await page.evaluate(() => window.bright('settled')));

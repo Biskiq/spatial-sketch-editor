@@ -60,6 +60,8 @@ export type SliceClock = {
 	/** Finalize the current slice duration and return accumulated telemetry. */
 	finish(): SliceClockStats;
 	stats(): SliceClockStats;
+	/** Counts what another clock measured on this thread, too. */
+	absorb(other: SliceClockStats): void;
 };
 
 /**
@@ -171,6 +173,14 @@ export function createSliceClock(
 			return snapshot();
 		},
 		stats: snapshot,
+		absorb(other) {
+			longestUnitMs = Math.max(longestUnitMs, other.longestUnitMs);
+			sliceCount += other.sliceCount;
+			yieldCount += other.yieldCount;
+			watchdogBreaches += other.watchdogBreaches;
+			totalWorkMs += other.totalWorkMs;
+			breaches.push(...other.breaches.slice(0, SLICE_BREACH_RECORD_LIMIT - breaches.length));
+		},
 	};
 }
 

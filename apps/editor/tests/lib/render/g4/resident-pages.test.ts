@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	addLimbsAt,
 	chooseFrozenQuantum,
-	evaluateAdaptiveSplitContrast,
 	i53ToLimbs,
 	limbsToSigned,
 	RESIDENT_EVENT_LIMIT,
@@ -134,53 +133,6 @@ describe('resident-pages: deterministic i64 accumulation, repair, telescoping & 
 		// True joint SE of the constant union is ~0, while naive diagonal sqrt(se0^2 + se1^2) is > 0.05!
 		expect(union.se).toBeLessThan(1e-6);
 		expect(Math.hypot(l0.se, l1.se)).toBeGreaterThan(0.05);
-	});
-
-	it('adaptive split contrast rejects flat noise and single outliers, accepts true caustic structure', () => {
-		const rng = mulberry32(7);
-		// 1) Flat noisy field (same true mean 10 across 4 equal children): should NOT split
-		let falseSplits = 0;
-		for (let trial = 0; trial < 50; trial++) {
-			const children = Array.from({ length: 4 }, () =>
-				Array.from({ length: 8 }, () => 10 + (rng() - 0.5) * 4),
-			);
-			const res = evaluateAdaptiveSplitContrast({
-				childReplicates: children,
-				childAreas: [0.25, 0.25, 0.25, 0.25],
-				pilotToProductionRatio: 0.1,
-			});
-			if (res.shouldSplit) falseSplits++;
-		}
-		expect(falseSplits).toBeLessThan(10);
-
-		// 2) Single heavy outlier in one replicate of child 0: contrast ≈ 0, should NOT split
-		const outlier = [
-			[100, 0, 0, 0, 0, 0, 0, 0],
-			[0, 0, 0, 0, 0, 0, 0, 0],
-			[0, 0, 0, 0, 0, 0, 0, 0],
-			[0, 0, 0, 0, 0, 0, 0, 0],
-		];
-		const outRes = evaluateAdaptiveSplitContrast({
-			childReplicates: outlier,
-			childAreas: [0.25, 0.25, 0.25, 0.25],
-			pilotToProductionRatio: 0.1,
-		});
-		expect(outRes.shouldSplit).toBe(false);
-
-		// 3) True caustic structure (child 0 is 40 across all replicates, others 2): MUST split
-		const caustic = [
-			[40, 39, 41, 40, 38, 42, 40, 40],
-			[2, 2.1, 1.9, 2, 2, 2.2, 1.8, 2],
-			[2, 1.9, 2.1, 2, 2.1, 1.9, 2, 2],
-			[2, 2, 2, 2.1, 1.9, 2, 2, 2],
-		];
-		const cRes = evaluateAdaptiveSplitContrast({
-			childReplicates: caustic,
-			childAreas: [0.25, 0.25, 0.25, 0.25],
-			pilotToProductionRatio: 0.1,
-		});
-		expect(cRes.shouldSplit).toBe(true);
-		expect(cRes.contrast).toBeGreaterThan(1000);
 	});
 
 	it('Finding B: mergeCaster and mergeAim preserve exact individual-root caster statistics', () => {

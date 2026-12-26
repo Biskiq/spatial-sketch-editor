@@ -9,6 +9,7 @@ import {
 	type CausticKernels,
 	causticSize,
 	createLiveCaustics,
+	PIXEL_BYTES,
 	type LiveView,
 } from '$lib/render/live-light/caustics';
 import type { LiveWorld } from '$lib/render/live-light/engine';
@@ -50,6 +51,9 @@ function recorder() {
 		finish: () => null,
 	});
 	const device = {
+		limits: { maxStorageBufferBindingSize: 1 << 27 },
+		pushErrorScope() {},
+		popErrorScope: async () => null,
 		queue: {
 			writeBuffer(to: GpuBuffer, at: number, data: ArrayBufferView) {
 				const words = new Float32Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
@@ -69,6 +73,7 @@ function recorder() {
 		device,
 		encoder,
 		buffer,
+		sizes: () => [...told.keys()].map((own) => (own as GpuBuffer).size),
 		kernels: { ...kernels, spreads: [kernel, kernel, kernel, kernel, kernel] } as unknown as CausticKernels,
 		/** Uniforms so far, oldest first. */
 		frames: () => written(FRAME_WORDS).map(({ words }) => words),
@@ -104,10 +109,10 @@ const view = (x = 0): LiveView => {
 	const placed = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 1, 5, 1];
 	return { projection, full: projection.map((v, i) => v + (i === 12 ? x : 0)), world: placed, eye: [x, 1, 5], width: 960, height: 600 };
 };
-function stage() {
+function stage(lend?: (bytes: number, must?: boolean) => boolean) {
 	const told = recorder();
 	const parts = { geometry: told.buffer(64), places: told.buffer(64), thrown: told.buffer(64) };
-	const live = createLiveCaustics(told.device, told.kernels, kit(), parts, new Map());
+	const live = createLiveCaustics(told.device, told.kernels, kit(), parts, new Map(), lend);
 	/** One frame: photons of it, and for how many frames light from panes and from bodies is taken along. */
 	const frame = (seen = view()) => {
 		const before = told.frames().length;
@@ -254,5 +259,47 @@ describe('light that glass throws, from frame to frame', () => {
 
 	it('fills a map of half the picture, in rows that a texture takes', () => {
 		expect(causticSize({ ...view(), width: 961, height: 601 })).toEqual({ width: 512, height: 301 });
+	});
+
+	it('takes a coarser map of a large picture, and none beyond what the device can hold at once', () => {
+		const asked: number[] = [];
+		const { live, told } = stage((bytes) => asked.push(bytes) > 0);
+		live.follow(world(0));
+		const large = { ...view(), width: 5120, height: 2880 };
+		const size = live.fit(large)!;
+		expect(size).toEqual({ width: 1280, height: 720 });
+		live.encode(told.encoder(), large);
+		expect(Math.max(...told.sizes())).toBeLessThanOrEqual(1 << 27);
+		const pixels = size.width * size.height;
+		expect(asked).toEqual([pixels * PIXEL_BYTES]);
+		// All that is made for the map has been asked for.
+		const own = told.sizes().filter((bytes) => bytes % pixels === 0);
+		expect(own.reduce((a, b) => a + b, 0)).toBe(pixels * PIXEL_BYTES);
+		expect(live.fit(large)).toEqual(size);
+		expect(asked).toHaveLength(1);
+	});
+
+	it('makes do with a coarser map when there is less room, and without one when there is too little', () => {
+		const roomFor = (bytes: number) => stage((wanted) => wanted <= bytes).live;
+		expect(roomFor(480 * 300 * PIXEL_BYTES).fit(view())).toEqual({ width: 480, height: 300 });
+		expect(roomFor(480 * 300 * PIXEL_BYTES - 1).fit(view())).toEqual({ width: 256, height: 150 });
+		expect(roomFor(0).fit(view())).toBeNull();
+	});
+
+	it('keeps its history while an hour is dragged, whose sky is coarser', () => {
+		const { live, frame, told } = stage();
+		const under = (width: number, height: number): LiveWorld => {
+			const field = { width, height, data: new Float32Array(3 * width * height).fill(1), frame: { east: [1, 0, 0], up: [0, 1, 0], north: [0, 0, -1] } };
+			return { ...world(0), sky: { field } } as unknown as LiveWorld;
+		};
+		live.follow(under(128, 64));
+		for (let i = 0; i < 20; i++) frame();
+		const made = told.sizes().length;
+		for (const [width, height] of [[48, 24], [128, 64]] as const) {
+			live.follow(under(width, height));
+			expect(frame().taken![0]).toBeGreaterThan(0);
+		}
+		expect(told.sizes().length - made).toBeLessThan(8); // Only what is read back, no map and no rows.
+		expect(Math.max(...told.sizes().slice(made))).toBeLessThan(1000);
 	});
 });

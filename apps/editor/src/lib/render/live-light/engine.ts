@@ -5,6 +5,7 @@ import { passedOn } from '../diffuse/passed-on';
 import type { Rgb } from '../diffuse/types';
 import type { SkyInput } from '../skylight/atlas';
 import { IRRADIANCE_SIZE } from '../skylight/sampling';
+import { WORLD_ATMOSPHERE_QUALITY } from '../atmosphere/spectral/world';
 import { SURFACE_COLUMNS, SURFACE_NORMALS } from '../skylight/surface-layout';
 import { ENTRY_FLAG, ENTRY_WORDS, movedEntries } from '../gpu-view/scene-pack';
 import { boxBy, placeBy, sideBy, turnBy, type Way } from '../gpu-view/way';
@@ -55,6 +56,32 @@ const MOST_PASSES = 160;
 const KEPT_LAMPS = 4;
 /** Room above the brightest settled light, in powers of two, for a lamp that comes near. */
 export const HEADROOM = 5;
+
+/** Texels of the finest sky that a World has. A sky that is dragged is coarser, and takes the same room. */
+export const SKY_TEXELS =
+	WORLD_ATMOSPHERE_QUALITY.full.field.width * WORLD_ATMOSPHERE_QUALITY.full.field.height;
+
+/**
+ * How often light is passed on until little enough is left. `share` is the most that any patch passed
+ * on when it was solved, and paint that passes on more raises it: at most as much as one paint grew,
+ * and never beyond what the brightest passes on.
+ */
+export function passesFor(
+	share: number,
+	paints: Iterable<{ readonly was: Rgb; readonly is: Rgb }>,
+): number {
+	let [grown, brightest] = [1, 0];
+	for (const { was, is } of paints)
+		for (let c = 0; c < 3; c++) {
+			brightest = Math.max(brightest, is[c]!);
+			if (is[c]! > was[c]!) grown = Math.max(grown, is[c]! / Math.max(1e-6, was[c]!));
+		}
+	const now = grown > 1 ? Math.max(share, Math.min(share * grown, brightest)) : share;
+	return Math.min(
+		MOST_PASSES,
+		Math.ceil(Math.log(LEFT) / Math.log(Math.min(0.97, Math.max(0.3, now)))),
+	);
+}
 
 const KERNELS = {
 	look: LOOK_PROGRAM,
@@ -141,6 +168,7 @@ export const liveBytes = (kit: LiveKit, banks: LiveBanks): number =>
 	// A word for each ray that may turn.
 	2 * kit.rays.byteLength +
 	kit.casts.byteLength / CAST_WORDS +
+	16 * (3 + SKY_TEXELS) +
 	3 * (banks.sites.values.byteLength + (banks.charts?.values.byteLength ?? 0)) +
 	(1 + MOST_MOVES) * kit.directions.byteLength;
 
@@ -485,9 +513,9 @@ export function createLiveEngine(
 		texels.set([...frame.east, 0, ...frame.up, 0, ...frame.north, 0]);
 		for (let i = 0; i < width * height; i++)
 			texels.set(data.subarray(3 * i, 3 * i + 3), 4 * (3 + i));
-		if (!field || fieldSize !== texels.byteLength) {
-			field = room(texels.byteLength);
-			fieldSize = texels.byteLength;
+		if (!field || fieldSize < texels.byteLength) {
+			fieldSize = Math.max(texels.byteLength, 16 * (3 + SKY_TEXELS));
+			field = room(fieldSize);
 			const [directionWords, patchWords] = skyWords as [(typeof skyWords)[0], (typeof skyWords)[0]];
 			skySteps = [
 				{
@@ -672,21 +700,32 @@ export function createLiveEngine(
 			own.groups.set(seen, bind('drive', { 0: own.strength, 1: seen, 2: sent, 3: reflect }));
 		return { kernel: 'drive', group: own.groups.get(seen)!, x: across };
 	}
+	const passing = (drawable: string, reflectance: LiveWorld['reflectance']) => {
+		const { rho = [0, 0, 0], gloss = [0, 0, 0] } = reflectance.get(drawable) ?? {};
+		return { rho, on: rho.map((v, c) => passedOn(v, gloss[c]!)) as unknown as Rgb };
+	};
+	const drawnRows = [...new Set(kit.drawn)].filter((row) => row !== NO_ROW);
 	function paint(reflectance: LiveWorld['reflectance']): void {
 		const of = kit.drawables.map((drawable) => {
-			const { rho = [0, 0, 0], gloss = [0, 0, 0] } = reflectance.get(drawable) ?? {};
-			return [...rho, 0, ...rho.map((v, c) => passedOn(v, gloss[c]!))];
+			const { rho, on } = passing(drawable, reflectance);
+			return [...rho, 0, ...on];
 		});
+		passesNeeded = passesFor(
+			kit.passes,
+			drawnRows.map((row) => ({
+				was: passing(kit.drawables[row]!, solvedWorld.reflectance).on,
+				is: passing(kit.drawables[row]!, reflectance).on,
+			})),
+		);
 		const values = new Float32Array(8 * patches);
 		for (let i = 0; i < patches; i++)
 			if (kit.drawn[i] !== NO_ROW) values.set(of[kit.drawn[i]!]!, 8 * i);
 		device.queue.writeBuffer(reflect, 0, values);
 		shownReflectance = reflectance;
 	}
-	const passesNeeded = Math.min(
-		MOST_PASSES,
-		Math.ceil(Math.log(LEFT) / Math.log(Math.min(0.97, Math.max(0.3, kit.passes)))),
-	);
+	let passesNeeded = passesFor(kit.passes, []);
+	const standsOf = (moves: readonly LiveMove[]) =>
+		moves.map(({ path, way }) => `@${path}:${way.to}`).join('');
 
 	return {
 		shown,
@@ -735,6 +774,8 @@ export function createLiveEngine(
 		},
 		/** Whether another frame would bring the light closer to what the lamps give. */
 		pending: () => !ended && (changed || left > 0),
+		/** Whether objects stand elsewhere than `geometry` has them until the next frame of work. */
+		misplaced: () => standsOf(now.moves) !== standing,
 		/** Whether what is shown differs from what was solved. */
 		apart: () => !clean,
 		/** One frame of work, or false when there is none. */
@@ -744,7 +785,7 @@ export function createLiveEngine(
 			if (changed) {
 				const { lamps, sky: input, reflectance, moves } = now;
 				if (reflectance !== shownReflectance) paint(reflectance);
-				const stands = moves.map(({ path, way }) => `@${path}:${way.to}`).join('');
+				const stands = standsOf(moves);
 				const moved = stands !== standing;
 				if (moved) {
 					steps.push(...place(moves));

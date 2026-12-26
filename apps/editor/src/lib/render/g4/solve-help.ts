@@ -1,4 +1,5 @@
 /** G4 Stage 6b WS8 · what a production session asks of the workers that help it. */
+import type { SliceClock } from '../optics/cooperative';
 import type { OpticalScene } from '../optics/scene';
 import type { SurfaceShading } from '../optics/types';
 import type { ForwardBlockTracer, ForwardHelper } from './forward-blocks';
@@ -75,6 +76,8 @@ export type ResidentPhotonSession = {
 		readonly replicates: number;
 		readonly rootsPerReplicate: number;
 		readonly firstOrdinal?: number;
+		/** Counts the work of this thread. */
+		readonly clock?: SliceClock;
 		readonly stopped: () => boolean;
 	}): Promise<ResidentPhotonSourceResult | null>;
 	end(): void;

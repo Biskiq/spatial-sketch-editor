@@ -29,6 +29,31 @@ import { produceCaustic } from '$lib/render/g4/caustic-producer';
 import { mirrorScene } from '../g4/stage-6a-fixtures';
 
 describe('WS5 cooperative slicing & parity', () => {
+	it('counts what another clock measured, too', () => {
+		let now = 0;
+		const measured = (...units: number[]) => {
+			const clock = createSliceClock({ now: () => now });
+			for (const ms of units) {
+				clock.beginUnit('unit');
+				now += ms;
+				clock.endUnit();
+			}
+			return clock;
+		};
+		const own = measured(3, 5);
+		const before = own.stats();
+		const other = measured(40, 2).finish();
+		expect(other.watchdogBreaches).toBe(1);
+		own.absorb(other);
+		expect(own.stats()).toMatchObject({
+			longestUnitMs: 40,
+			totalWorkMs: before.totalWorkMs + other.totalWorkMs,
+			sliceCount: before.sliceCount + other.sliceCount,
+			watchdogBreaches: 1,
+		});
+		expect(own.stats().breaches).toEqual(other.breaches);
+	});
+
 	it('yieldCooperative never starves timers across a long chain of slices', async () => {
 		let ticks = 0;
 		const timer = setInterval(() => (ticks += 1), 1);

@@ -950,6 +950,7 @@ export class DiffuseEngine {
 		// the split count the cycle actually used, not the retained partition's zero.
 		if (work.hierarchy && solution.multigrid) work.hierarchy.dipoles = solution.multigrid.dipoles;
 		if (solution.status === 'unsupported-lossless') labels.add('unsupported-lossless');
+		if (!solution.settledLocally) labels.add('dim-light-unsettled');
 		await lap('solve');
 		const solveLiveFailure = causticResolution?.inject ? causticLiveFailure(request.caustic) : null;
 		if (solveLiveFailure) return retryWithoutCaustic(solveLiveFailure);
