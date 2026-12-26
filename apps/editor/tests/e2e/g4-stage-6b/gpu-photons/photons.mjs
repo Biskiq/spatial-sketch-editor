@@ -40,7 +40,10 @@ const LIMITS = {
 };
 
 /** The same for cells that gather. */
-const GATHER = { apart: 0.02, shown: 1e-4 };
+const GATHER = { apart: 0.02, shown: 1e-4, glossy: 0.002 };
+
+/** Light that the GPU adds up itself: in other cells than on the CPU, in all, and in the ledger. */
+const RESIDENT = { samples: { moved: 0.002, total: 0.001 }, gallery: { moved: 0.005, total: 0.001 } };
 
 /**
  * Ordinary rays, as shares of those cast. `sure`: another surface is met far from any edge, which
@@ -114,13 +117,27 @@ try {
 		for (const name of process.env.ONLY && process.env.ONLY !== 'gather' ? [] : names.filter((name) => name === 'gallery')) {
 			const result = await page.evaluate(([world, cells]) => window.gathered(world, cells), [name, Number(process.env.CELLS ?? 3000)]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
-			for (const [id, { cells, apart, returned, samples, cpu, gpu, squares, moved, shown }] of Object.entries(result.kinds ?? {})) {
-				const pass = apart / cells <= GATHER.apart && returned === 0 && shown <= GATHER.shown * cpu && Math.abs(gpu - cpu) <= LIMITS.light * cpu + 3 * Math.sqrt(squares);
+			for (const [id, { cells, apart, returned, samples, cpu, gpu, squares, moved, shown, glossy }] of Object.entries(result.kinds ?? {})) {
+				const pass = apart / cells <= GATHER.apart && returned === 0 && shown <= GATHER.shown * cpu && glossy.off <= GATHER.glossy && Math.abs(gpu - cpu) <= LIMITS.light * cpu + 3 * Math.sqrt(squares);
 				failed ||= !pass;
-				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gathered ${id.slice(-24)}  cells ${cells}  apart ${((100 * apart) / cells).toFixed(3)} %  returned ${returned}  samples ${samples}  light ${cpu.toPrecision(5)} → ${gpu.toPrecision(5)}, moved ${((100 * moved) / cpu).toFixed(3)} %  shown ${shown.toExponential(1)}`);
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gathered ${id.slice(-24)}  cells ${cells}  apart ${((100 * apart) / cells).toFixed(3)} %  returned ${returned}  samples ${samples}  light ${cpu.toPrecision(5)} → ${gpu.toPrecision(5)}, moved ${((100 * moved) / cpu).toFixed(3)} %  shown ${shown.toExponential(1)}  glossy power ${glossy.power.toPrecision(4)} off ${glossy.off.toExponential(1)}`);
 			}
 			failed ||= !result.kinds;
 			console.log(JSON.stringify({ name, gpuMs: Math.round(result.gpuMs), cpuMs: Math.round(result.cpuMs), cells: result.cells, ...result.status }));
+		}
+		for (const name of process.env.ONLY && process.env.ONLY !== 'resident' ? [] : names.filter((name) => name !== 'far')) {
+			const result = await page.evaluate(([world, roots]) => window.resident(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);
+			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
+			const limit = RESIDENT[name];
+			const near = ({ moved, total }) => moved <= limit.moved && total <= limit.total;
+			for (const [id, sum] of Object.entries(result.sources ?? {})) {
+				if (sum.declined) continue;
+				const pass = !sum.refused && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} resident ${sum.kind} ${id.slice(-24)}  ${JSON.stringify(sum, (_, value) => (typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(3)) : value))}`);
+			}
+			failed ||= !result.sources;
+			console.log(JSON.stringify({ name, refused: result.refused, leaves: result.leaves, ...result.status }));
 		}
 		for (const name of process.env.ONLY && process.env.ONLY !== 'launch' ? [] : names.filter((name) => name === 'far'))
 			for (const { sourceId, kind, exact, roots, gpu, cpu } of await page.evaluate((world) => window.launched(world), name)) {

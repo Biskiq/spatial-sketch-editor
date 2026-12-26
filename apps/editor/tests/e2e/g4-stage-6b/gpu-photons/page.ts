@@ -21,6 +21,7 @@ import { decode } from '../gpu-parity/codec';
 import { PANES } from './panes';
 import { castBoth } from './patch-rays';
 import type { PhotonProblem } from './problem';
+import { gatheredMoments, residentCompared } from './resident';
 
 const BLOCK = 256;
 const FIELDS = [
@@ -158,10 +159,10 @@ async function gathered(name: string, most: number) {
 	const gpuMs = performance.now() - started;
 	session.end();
 	let cpuMs = 0;
-	const kinds: Record<string, { cells: number; apart: number; returned: number; samples: number; cpu: number; gpu: number; squares: number; moved: number; shown: number; examples: unknown[] }> = {};
+	const kinds: Record<string, { cells: number; apart: number; returned: number; samples: number; cpu: number; gpu: number; squares: number; moved: number; shown: number; glossy: { cpu: Float64Array; gpu: Float64Array }; examples: unknown[] }> = {};
 	for (const [i, request] of requests.entries()) {
 		const id = `${sources[request.source]!.sourceId}${request.batch === null ? '' : ' mirrored'}`;
-		const sum = (kinds[id] ??= { cells: 0, apart: 0, returned: 0, samples: 0, cpu: 0, gpu: 0, squares: 0, moved: 0, shown: 0, examples: [] });
+		const sum = (kinds[id] ??= { cells: 0, apart: 0, returned: 0, samples: 0, cpu: 0, gpu: 0, squares: 0, moved: 0, shown: 0, glossy: { cpu: new Float64Array(40), gpu: new Float64Array(40) }, examples: [] });
 		const mine = answers[i];
 		if (!mine) {
 			sum.returned++;
@@ -171,6 +172,8 @@ async function gathered(name: string, most: number) {
 		const own = drainSteps(blocks.steps(request));
 		cpuMs += performance.now() - from;
 		sum.samples += own.cells.length;
+		for (const [side, block] of [['cpu', own], ['gpu', mine]] as const)
+			for (const [k, value] of gatheredMoments(block, setup, request).entries()) sum.glossy[side][k]! += value;
 		for (let cell = 0; cell < request.to - request.from; cell++) {
 			const area = setup.cells.frames[4 * (request.from + cell) + 3]!;
 			// Of each batch, each cell, three values.
@@ -197,7 +200,17 @@ async function gathered(name: string, most: number) {
 			}
 		}
 	}
-	return { kinds, gpuMs, cpuMs, cells: setup.cells.count, status: gpu.status() };
+	const glossyOff = ({ cpu, gpu }: { cpu: Float64Array; gpu: Float64Array }) => {
+		const most = [Math.max(...cpu.slice(0, 3).map(Math.abs)), cpu[3]!];
+		return cpu.reduce((worst, value, k) => Math.max(worst, most[k === 3 ? 1 : 0]! > 0 ? Math.abs(gpu[k]! - value) / most[k === 3 ? 1 : 0]! : Math.abs(gpu[k]!)), 0);
+	};
+	return {
+		kinds: Object.fromEntries(Object.entries(kinds).map(([id, { glossy, ...sum }]) => [id, { ...sum, glossy: { power: glossy.cpu[3]!, off: glossyOff(glossy) } }])),
+		gpuMs,
+		cpuMs,
+		cells: setup.cells.count,
+		status: gpu.status(),
+	};
 }
 
 /** The records of these ranges by a tracer and a session of their own, `together` at a time. */
@@ -469,6 +482,10 @@ Object.assign(window, {
 	launched,
 	repaired,
 	gathered,
+	resident: async (name: string, roots: number) => {
+		const { scene, setup } = await worldOf(name);
+		return residentCompared(scene, setup, roots);
+	},
 	replayed,
 	compare: async (name: string, blocks: number) => {
 		const { scene, tracer, setup } = await worldOf(name);

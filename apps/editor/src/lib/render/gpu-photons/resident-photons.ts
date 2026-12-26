@@ -19,7 +19,7 @@ import { rootNodeLimit } from '../g4/forward-surface-address';
 import { matteResponseOf } from '../g4/matte-response';
 import type { ReceiverMesh } from '../g4/receiver-coverage';
 import type { V1PatchChartBinding } from '../g4/receiver-v1-geometry';
-import { chooseGpuFrozenQuantum, limbsToSigned } from '../g4/resident-pages';
+import { limbsToSigned, residentQuantum, residentRootsFit } from '../g4/resident-pages';
 import { U_BAND_STRIDE } from '../g4/u-receiver-table';
 import {
 	projectSpectralBundle,
@@ -69,6 +69,7 @@ import { SURFACE_LABELS, WALK_LABELS } from './wgsl/photons';
 import {
 	META_CASTER_BASE,
 	META_CASTER_STRIDE,
+	MAX_PENDING_DEPS,
 	META_LEDGER_WORDS,
 	RESIDENT_PHOTON_PROGRAM,
 	RESIDENT_UNIFORM_WORDS,
@@ -324,6 +325,7 @@ export function createGpuResidentPhotons(options: {
 				readonly metaSlotWords: number;
 				readonly uniformSlots: number;
 				readonly casterCount: number;
+				readonly termMost: number;
 				readonly replicates: number;
 			} | null = null;
 
@@ -366,12 +368,14 @@ export function createGpuResidentPhotons(options: {
 				}
 				const dualRow = launchBaseRow + dualLocal;
 
-				const uMatRowByDrawable = new Map<string, number>();
+				const uMatRowByMaterial = new Map<string, number>();
+				/** The most that a response makes of one watt. */
+				let termMost = 0;
 				for (const [id, surface] of input.shadingByMaterialId) {
 					const response = matteResponseOf(surface);
 					if (!response) continue;
 					if (!response.separable || response.kernel.material.anisotropy > 1e-4) {
-						uMatRowByDrawable.set(id, NON_SEPARABLE_U);
+						uMatRowByMaterial.set(id, NON_SEPARABLE_U);
 						continue;
 					}
 					const termLocal = extra.add(WAVELENGTH_NODES);
@@ -386,6 +390,11 @@ export function createGpuResidentPhotons(options: {
 						const s = Math.sqrt(Math.max(0, 1 - c * c));
 						incTable[k] = response.kernel.material.incidentFactor([s, 0, c]);
 					}
+					termMost = Math.max(
+						termMost,
+						term0.reduce((most, value) => Math.max(most, Math.abs(value)), 0) *
+							incTable.reduce((most, value) => Math.max(most, Math.abs(value) / Math.PI), 1),
+					);
 					for (let q = 0; q < 16; q++)
 						extra.floats(incLocal + q, incTable.subarray(4 * q, 4 * q + 4));
 					const matLocal = extra.add(1);
@@ -396,7 +405,7 @@ export function createGpuResidentPhotons(options: {
 						isLambert,
 						0,
 					]);
-					uMatRowByDrawable.set(id, launchBaseRow + matLocal);
+					uMatRowByMaterial.set(id, launchBaseRow + matLocal);
 				}
 
 				const extraFloats = extra.pack();
@@ -407,7 +416,7 @@ export function createGpuResidentPhotons(options: {
 						mesh: input.mesh,
 						bindings: input.bindings,
 						leafPatchKeys: input.leafPatchKeys,
-						uMatRowByDrawable,
+						uMatRowByMaterial,
 						baseRow: placesBaseRow,
 					}),
 					() => done,
@@ -460,7 +469,13 @@ export function createGpuResidentPhotons(options: {
 					uniformBytes +
 					(leafBytes + uBytes + metaBytes) * 2;
 				// Account for CPU working + readback staging buffers alongside GPU allocations.
-				const cpuWorkingBytes = places.table.byteLength + leafBytes + uBytes + metaBytes;
+				// The sums and moments are decoded beside them: a double of each sum, and its mean.
+				const cpuWorkingBytes =
+					places.table.byteLength +
+					leafBytes * 2 +
+					uBytes +
+					metaBytes +
+					places.leafCount * (3 * 8 + 4 + 4 * 8 + U_BAND_STRIDE * 4);
 				own.lease =
 					capacity?.reserve(OWNER, { gpu: totalGpuBytes, cpu: cpuWorkingBytes }, 'job-scratch') ??
 					null;
@@ -586,6 +601,7 @@ export function createGpuResidentPhotons(options: {
 					metaSlotWords,
 					uniformSlots,
 					casterCount,
+					termMost,
 					replicates: input.replicates,
 				};
 				return true;
@@ -629,19 +645,25 @@ export function createGpuResidentPhotons(options: {
 						metaSlotWords,
 						uniformSlots,
 						casterCount,
+						termMost,
 						labels,
 						paths,
 					} = state;
 
-					// Frozen power-of-two scale factors `Q = 2^q` derived from conservative physical
-					// single-root bounds (`maxSingleAbs * Q <= 2^23` for exact f32 scaling, and
-					// `N * maxSingleAbs * Q <= 2^50` for overflow-free 64-bit integer accumulation).
-					const singleRootBound = computeConservativeSourceBound(ctx);
-					const leafQ = chooseGpuFrozenQuantum(singleRootBound, rootsPerReplicate);
-					const uQ = leafQ;
-					const ledgerQ = chooseGpuFrozenQuantum(singleRootBound, rootsPerReplicate * replicates);
+					// Of the source alone, so every prefix of it is counted in the same unit. The kernel
+					// refuses a value beyond the bound, and this many roots of such values still fit.
+					if (!residentRootsFit(replicates * rootsPerReplicate, MAX_PENDING_DEPS)) {
+						status = { ...status, refused: 'i64-range' };
+						return null;
+					}
+					const most = computeConservativeSourceBound(ctx);
+					const leafQ = residentQuantum(most);
+					// The terms of a response are thousandths of the watts that they come from.
+					const uQ = residentQuantum(most * (termMost || 1));
+					const ledgerQ = leafQ;
 					const invLeafQ = 1 / leafQ;
 					const invUQ = 1 / uQ;
+					const momentScale = [invUQ, invUQ, invUQ, invLeafQ];
 					const invLedgerQ = 1 / ledgerQ;
 
 					// Clear resident accumulators ONCE before tracing all replicates of this source!
@@ -771,11 +793,19 @@ export function createGpuResidentPhotons(options: {
 					finalEnc.copyBufferToBuffer(accumU, 0, readbackU, 0, uBytes);
 					finalEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
 					device.queue.submit([finalEnc.finish()]);
-					await Promise.all([
-						readbackLeaf.mapAsync(MAP_READ, 0, activeLeafBytes),
-						readbackU.mapAsync(MAP_READ, 0, uBytes),
-						readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes),
-					]);
+					try {
+						await Promise.all([
+							readbackLeaf.mapAsync(MAP_READ, 0, activeLeafBytes),
+							readbackU.mapAsync(MAP_READ, 0, uBytes),
+							readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes),
+						]);
+					} catch (error) {
+						// The device is gone, or the session ended: nothing more comes of these buffers.
+						status = { ...status, refused: `readback:${String(error).slice(0, 120)}` };
+						end();
+						return null;
+					}
+					if (done || failure) return null;
 					const leafWords = new Uint32Array(
 						readbackLeaf.getMappedRange(0, activeLeafBytes),
 					).slice();
@@ -890,7 +920,7 @@ export function createGpuResidentPhotons(options: {
 						const base = litLeafIndices[k]! * 80;
 						for (let m = 0; m < 4; m++) {
 							uMomValues[k * 4 + m] =
-								limbsToSigned(uWords[base + 2 * m]!, uWords[base + 2 * m + 1]!) * invUQ;
+								limbsToSigned(uWords[base + 2 * m]!, uWords[base + 2 * m + 1]!) * momentScale[m]!;
 						}
 						for (let b = 0; b < U_BAND_STRIDE; b++) {
 							const off = base + (4 + b) * 2;
@@ -901,6 +931,7 @@ export function createGpuResidentPhotons(options: {
 
 					// Exact CPU fallback for the tiny `undecidedList` (including non-separable U-leaves!)
 					const undecidedDeposits: KeptDeposit[] = [];
+					const undecidedLabels = new Set<string>();
 					const leafIndexById = new Map(places.leafIds.map((id, i) => [id, i]));
 					const bindingsByRep = new Map<
 						number,
@@ -934,6 +965,7 @@ export function createGpuResidentPhotons(options: {
 						ledgerAcc.coincident += res.stats.coincident;
 						ledgerAcc.rouletteKills += res.stats.rouletteKills;
 						if (res.stats.truncated) ledgerAcc.truncated++;
+						for (const label of res.labels) undecidedLabels.add(label);
 						let score = 0;
 						for (const deposit of res.closedRoot?.deposits ?? []) {
 							undecidedDeposits.push(deposit);
@@ -1059,7 +1091,7 @@ export function createGpuResidentPhotons(options: {
 							deposits: ledgerAcc.deposits,
 							truncated: ledgerAcc.truncated,
 							missed: ledgerAcc.missed,
-							labels: labelList,
+							labels: [...new Set([...labelList, ...undecidedLabels])],
 						},
 						casterStats,
 						aimedStats,

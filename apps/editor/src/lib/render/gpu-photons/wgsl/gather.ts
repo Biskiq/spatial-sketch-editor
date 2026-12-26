@@ -72,7 +72,8 @@ var<private> lost: bool;
 
 /** Single-writer direct gather reduction state (gatherDirectReduced). */
 var<private> reduceMode: bool;
-var<private> reduceSky: bool;
+/** Whether the light stays with its cell; eye paths sample the direct light of the sun themselves. */
+var<private> reduceKept: bool;
 var<private> reduceArea: f32;
 var<private> reduceMatRow: u32;
 var<private> reduceNormal: vec3f;
@@ -124,7 +125,7 @@ fn reduceSample(direction: vec3f) {
 	let incRow = matInfo.y;
 	let isLambert = matInfo.z != 0u;
 	let exit0 = bitcast<f32>(matInfo.w);
-	if (!reduceSky) {
+	if (!reduceKept) {
 		let angular = select(exit0 * sampleIncTable(incRow, cosIn) / PI, 1. / PI, isLambert);
 		for (var j = 0u; j < 8u; j++) {
 			accShown += (weights[j] * NORM * angular) * launch[termRow + node + 100u * j].xyz;
@@ -681,7 +682,7 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 	reduceMatRow = cellMeta.y;
 	reduceNormal = header.xyz;
 	let sky = launch[of_.x + 1u].w != 0.;
-	reduceSky = sky;
+	reduceKept = sky || bitcast<i32>(what.w) < 0;
 
 	if (count > 0u) {
 		streamState = vec4u(u.seed, of_.w, what.z, what.w);

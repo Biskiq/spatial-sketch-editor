@@ -94,7 +94,7 @@ export type SolveHelp = {
 		/** Why the GPU left its last task to the workers. */
 		refused(): string | null;
 		gather(setup: GatherSetup): void;
-		/** What the session traces with, once it stands: helpers may trace from it. */
+		/** What the session traces with, once it stands: helpers may trace from it. The last call counts. */
 		trace(tracer: ForwardBlockTracer, contexts: readonly ForwardTransportContext[]): void;
 		/** Optional GPU-resident 64-bit integer photon accumulator (zero per-batch deposit maps). */
 		residentPhotons?(input: Omit<ResidentPhotonBeginInput, 'scene'>): ResidentPhotonSession | null;

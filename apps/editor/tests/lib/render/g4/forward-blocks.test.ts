@@ -1,7 +1,8 @@
 /** G4 Stage 6b WS8 · a solve does not depend on who traces its photons. */
 import { describe, expect, it } from 'vitest';
 import type { CausticReleaseState } from '$lib/render/g4/caustic-producer';
-import type { SolveHelp } from '$lib/render/g4/solve-help';
+import { mergeResidentFields } from '$lib/render/g4/resident-results';
+import type { ResidentPhotonBeginInput, SolveHelp } from '$lib/render/g4/solve-help';
 import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import {
 	allocateCausticProductionPlan,
@@ -172,4 +173,95 @@ describe('photon blocks', () => {
 		expect(helped.at(-1)!.labels).toContain(told);
 		expect(helped.map((round) => ({ ...round, labels: round.labels.filter((label) => label !== told) }))).toEqual(alone);
 	}, 120_000);
+
+	it('leave nothing of a GPU that gave up part way through a source', async () => {
+		const plan = evenPlan();
+		expect(plan.milestones.length).toBeGreaterThan(1);
+		const alone = await solve(await scene(), plan, 8192);
+		const capacity = createOpticalCapacity();
+		let taken = 0;
+		const helpers: SolveHelp = {
+			beginSolve: () => ({
+				refused: () => null,
+				gather: () => undefined,
+				trace: () => undefined,
+				gatherers: () => [],
+				tracers: () => [],
+				smoothers: () => [],
+				end: () => undefined,
+				residentPhotons: (input) => ({
+					ready: Promise.resolve(true),
+					accepts: (sourceId) => sourceId === 'sun',
+					end: () => undefined,
+					// It takes the first prefix, with light that no photon left, and then no more.
+					traceSource: async ({ sourceId, rootsPerReplicate }) =>
+						taken++ === 0 ? madeUpLight(input, sourceId, rootsPerReplicate) : null,
+				}),
+			}),
+		};
+		const helped = await solve(await scene(), plan, 8192, { helpers, capacity });
+		expect(taken).toBe(2);
+		expect(helped[0]!.field).not.toEqual(alone[0]!.field);
+		const told = ['gpu-resident-photons', 'resident-source-replayed'];
+		for (const [step, round] of helped.entries()) {
+			if (step === 0) continue;
+			expect(round.labels).toEqual(expect.arrayContaining(told));
+			expect({ ...round, labels: round.labels.filter((label) => !told.includes(label)) }).toEqual(
+				alone[step],
+			);
+		}
+	}, 120_000);
 });
+
+/** A prefix that is well formed and wrong everywhere. */
+function madeUpLight(input: Omit<ResidentPhotonBeginInput, 'scene'>, sourceId: string, roots: number) {
+	const leaves = input.mesh.cells
+		.filter((cell) => cell.isLeaf)
+		.sort((a, b) => (a.cellId < b.cellId ? -1 : 1));
+	const domains = leaves.map((cell) => cell.domainKey);
+	const { replicates } = input;
+	const count = {
+		launchPower: 1,
+		diffuseTerminatedPower: 1,
+		absorbedPower: 0,
+		escapedPower: 0,
+		interceptedPower: 0,
+		omittedMassBound: 1,
+		rouletteResidual: 0,
+		sensorPower: 1,
+		queries: 1,
+		coincident: 0,
+		rouletteKills: 0,
+		deposits: 1,
+		truncated: 0,
+		missed: 0,
+		labels: [],
+	};
+	const field = (light: number, counted: number) => ({
+		sourceId,
+		replicateSums: {
+			roots: new Array<number>(replicates).fill(counted),
+			dimension: 3,
+			sums: new Float64Array(replicates * leaves.length * 3).fill(light),
+		},
+		meanExtensive: new Float64Array(leaves.length * 3),
+		domainMoments: new Map(),
+		ledger: count,
+		casterStats: new Map([
+			['made-up', Array.from({ length: replicates }, () => ({ positiveRoots: 3, absoluteTotal: 9, maxAbsolute: 5 }))],
+		]),
+		aimedStats: new Map(),
+		undecidedCount: 0,
+		totalRoots: replicates * counted,
+		elapsedMs: 1,
+	});
+	return {
+		...mergeResidentFields(field(roots, roots), field(0, 0), domains),
+		uMoments: {
+			cells: Uint32Array.from(leaves.keys()),
+			moments: new Float64Array(leaves.length * 4).fill(roots),
+			bands: new Float32Array(0),
+		},
+		undecidedDeposits: [],
+	};
+}

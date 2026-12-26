@@ -563,7 +563,9 @@ export function createTileHelpers(options: {
 					})),
 				],
 				trace(tracer, contexts) {
-					photons ??= options.photons?.begin({ scene, tracer, contexts, onRoom }) ?? null;
+					// Asked again, it is for other sources: a session traces only those it began with.
+					photons?.end();
+					photons = options.photons?.begin({ scene, tracer, contexts, onRoom }) ?? null;
 				},
 				residentPhotons(input) {
 					if (!options.photons?.residentPhotons) return null;

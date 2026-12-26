@@ -122,6 +122,8 @@ export type ProductionUCollector = {
 	collectGatheredMoments(deposit: GatheredMomentsDeposit): void;
 	/** Pre-reduced separable photon moments + bands for one lit cell (from GPU-resident photons). */
 	collectTracedMoments(deposit: GatheredMomentsDeposit): void;
+	/** Take back all photons of a source, to collect them again from its first root. */
+	forgetTraced(sourceId: string): void;
 	/** One extensive deposit from the conditional planar integrator (`planar-integrator.ts`). */
 	collectPlanar(deposit: KeptDeposit): void;
 	/**
@@ -213,6 +215,19 @@ class RowPages<T extends RowValues> {
 	clear(): void {
 		this.#pages.length = 0;
 		this.rows = 0;
+	}
+
+	/** Keep only `rows`, which are in rising order, and move them up. */
+	keep(rows: readonly number[]): void {
+		for (const [to, from] of rows.entries())
+			if (to !== from) {
+				const at = this.offset(from);
+				this.page(to).set(this.page(from).subarray(at, at + this.#stride), this.offset(to));
+			}
+		this.rows = rows.length;
+		this.#pages.length = Math.ceil(rows.length / ROWS_PER_PAGE);
+		// A row is zero until something is added to it.
+		if (this.rows % ROWS_PER_PAGE) this.page(this.rows).fill(0, this.offset(this.rows));
 	}
 
 	page(row: number): T {
@@ -389,6 +404,7 @@ export function* createProductionUCollectorSteps(
 	const sets = [traced, gathered, planar] as const;
 	let closed = false;
 	let events = 0;
+	const tracedEvents = new Float64Array(sourceCount);
 
 	/** The moment row of `key`, made on first use, or −1 when memory was refused. */
 	const momentRow = ({ rowOf, moments, bands }: RowSet, key: number): number => {
@@ -502,6 +518,7 @@ export function* createProductionUCollectorSteps(
 			return;
 		}
 		events += 1;
+		if (set === traced) tracedEvents[source]! += 1;
 		const page = set.moments.page(row);
 		const at = set.moments.offset(row);
 		page[at]! += deposit.moments[0];
@@ -520,6 +537,34 @@ export function* createProductionUCollectorSteps(
 
 	const collectTracedMoments = (deposit: GatheredMomentsDeposit): void =>
 		addMoments(traced, deposit);
+
+	const forgetTraced = (sourceId: string): void => {
+		if (closed) throw new Error('The U collector is closed after its last build.');
+		const source = sourceIndex.get(sourceId);
+		if (!active || withheld || source === undefined) return;
+		const { rowOf, moments, deposits, bands, lanes } = traced;
+		const indexBytes = () =>
+			Math.ceil(rowOf.size / ROWS_PER_PAGE) * ROWS_PER_PAGE * LEAF_INDEX_BYTES;
+		const pages = [moments, bands, deposits, lanes];
+		const held = () => indexBytes() + pages.reduce((sum, rows) => sum + rows.bytes, 0);
+		const before = held();
+		// Rows are numbered in the order their cells were first lit, which is the order of the map.
+		const lit = [...rowOf].filter(([key]) => key % sourceCount !== source);
+		rowOf.clear();
+		for (const [row, [key]] of lit.entries()) rowOf.set(key, row);
+		moments.keep(lit.map(([, row]) => row));
+		const single: number[] = [];
+		for (let row = 0; row < deposits.rows; row++)
+			if (deposits.page(row)[deposits.offset(row)]! % sourceCount !== source) single.push(row);
+		deposits.keep(single);
+		if (keepSpectrum) {
+			bands.keep(lit.map(([, row]) => row));
+			lanes.keep(single);
+		}
+		bytes -= before - held();
+		events -= tracedEvents[source]!;
+		tracedEvents[source] = 0;
+	};
 
 	const collectPlanar = (deposit: KeptDeposit): void => {
 		if (closed) throw new Error('The U collector is closed after its last build.');
@@ -562,6 +607,7 @@ export function* createProductionUCollectorSteps(
 		const key = leaf * sourceCount + source;
 		const response = responses[leafResponse[leaf]!]!;
 		events += 1;
+		if (set === traced) tracedEvents[source]! += 1;
 		if (response.separable) {
 			const row = momentRow(set, key);
 			if (row < 0) {
@@ -929,6 +975,7 @@ export function* createProductionUCollectorSteps(
 		collectGathered,
 		collectGatheredMoments,
 		collectTracedMoments,
+		forgetTraced,
 		collectPlanar,
 		buildSteps,
 	};

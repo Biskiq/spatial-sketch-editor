@@ -6,7 +6,7 @@
  * indices as `gpu-view/receiver-pack.ts`, without requiring a D1 `ClosureState`.
  */
 import { triangulatePolygon } from '../g4/chart-geometry';
-import { bindingDrawableId, chartTriangles } from '../g4/q-receiver';
+import { chartTriangles } from '../g4/q-receiver';
 import { leafPatchKeyOf, type ReceiverCell, type ReceiverMesh } from '../g4/receiver-coverage';
 import type { V1PatchChartBinding } from '../g4/receiver-v1-geometry';
 import { NONE, type PackedScene } from '../gpu-view/scene-pack';
@@ -176,12 +176,12 @@ export function* packReceiverPlacesSteps(input: {
 	readonly mesh: ReceiverMesh;
 	readonly bindings: readonly V1PatchChartBinding[];
 	readonly leafPatchKeys: Readonly<Record<string, string>>;
-	/** Optional map from `drawableId` -> GPU material row in `launch` table (NONE when omitted). */
-	readonly uMatRowByDrawable?: ReadonlyMap<string, number>;
+	/** Row of each material's response, by the id that bindings name it with, as the U collector does. */
+	readonly uMatRowByMaterial?: ReadonlyMap<string, number>;
 	/** Row offset where this table will be appended inside the shared `launch` buffer (default 0). */
 	readonly baseRow?: number;
 }): Generator<void, PackedReceiverPlaces | null, void> {
-	const { scene, mesh, bindings, leafPatchKeys, uMatRowByDrawable, baseRow = 0 } = input;
+	const { scene, mesh, bindings, leafPatchKeys, uMatRowByMaterial, baseRow = 0 } = input;
 	const leaves = mesh.cells
 		.filter((c) => c.isLeaf)
 		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
@@ -360,8 +360,7 @@ export function* packReceiverPlacesSteps(input: {
 		const leaf = leaves[i]!;
 		const binding = bindings[leafBinding[i]!]!;
 		const n = binding.frame.normal;
-		const drawableId = bindingDrawableId(binding);
-		const matRow = drawableId ? (uMatRowByDrawable?.get(drawableId) ?? NONE) : NONE;
+		const matRow = uMatRowByMaterial?.get(binding.material) ?? NONE;
 		rows.floats(leafMetaRow + 2 * i, [n[0]!, n[1]!, n[2]!, leaf.coveredAreaM2]);
 		rows.words(leafMetaRow + 2 * i + 1, [
 			matRow,

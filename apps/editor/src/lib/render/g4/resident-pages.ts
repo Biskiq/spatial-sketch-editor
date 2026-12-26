@@ -174,22 +174,26 @@ export function chooseFrozenQuantum(maxTotalAbs: number): number {
 	return 2 ** clamped;
 }
 
+/** Most quanta that one value of one deposit may be; the kernel refuses a source that has more. */
+export const RESIDENT_EVENT_LIMIT = 2 ** 30;
+
 /**
- * Choose a frozen power-of-two quantum `Q = 2^q` safe for WGSL `f32` single-deposit
- * scaling AND 64-bit integer accumulation across `count` roots:
- * - Single deposit `maxSingleAbs * Q <= 2^23` (exact IEEE-754 `f32` integer precision,
- *   zero `f32` mantissa loss in `floor(val * Q + randU)` and zero `u32` limb truncation).
- * - Worst-case sum `count * maxSingleAbs * Q <= 2^50` (fits in signed 64-bit two's
- *   complement with `> 4,000×` carry/cancellation headroom and exact JS `f64` decode).
+ * The quantum of a source on the GPU: a power of two, by which no value up to `most` passes the
+ * event limit. It knows nothing of how many roots are traced, so all prefixes count in one unit.
  */
-export function chooseGpuFrozenQuantum(maxSingleAbs: number, count: number): number {
-	const single = Math.max(1e-12, Math.abs(maxSingleAbs));
-	const total = single * Math.max(1, count);
-	const qSingle = Math.floor(23 - Math.log2(single));
-	const qTotal = Math.floor(50 - Math.log2(total));
-	const clamped = Math.max(-30, Math.min(50, Math.min(qSingle, qTotal)));
-	return 2 ** clamped;
+export function residentQuantum(most: number): number {
+	const exponent = Math.floor(
+		Math.log2(RESIDENT_EVENT_LIMIT) - Math.log2(Math.max(1e-12, Math.abs(most))),
+	);
+	return 2 ** Math.max(-30, Math.min(60, exponent));
 }
+
+/**
+ * Whether no sum of `roots` can leave 64 bits, however their light falls: each root leaves at most
+ * `deposits`, and all eight lanes of a deposit can land in one band.
+ */
+export const residentRootsFit = (roots: number, deposits: number): boolean =>
+	roots * deposits * 8 * RESIDENT_EVENT_LIMIT <= 2 ** 62;
 
 /**
  * Convert a finite signed integer in `[-2^53, 2^53]` to two unsigned 32-bit

@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
 	addLimbsAt,
 	chooseFrozenQuantum,
-	chooseGpuFrozenQuantum,
 	evaluateAdaptiveSplitContrast,
 	i53ToLimbs,
 	limbsToSigned,
+	RESIDENT_EVENT_LIMIT,
+	residentQuantum,
+	residentRootsFit,
 	ResidentSourceAccumulator,
 	roundPartitionTelescoping,
 	roundUnbiased,
@@ -340,22 +342,22 @@ describe('resident-pages: deterministic i64 accumulation, repair, telescoping & 
 		expect(badCumCheck.issues).toContain('cumulative-roots-mismatch:sun:0');
 	});
 
-	it('Finding E: chooseGpuFrozenQuantum guarantees exact f32 single-deposit range and overflow-free 64-bit sums', () => {
-		for (const single of [1e-5, 1, 1e3, 1e6, 1e8]) {
-			for (const count of [1, 1024, 65536, 1_000_000]) {
-				const Q = chooseGpuFrozenQuantum(single, count);
-				// Power of two
-				expect(Number.isInteger(Math.log2(Q))).toBe(true);
-				// Single deposit scaled fits inside exact IEEE-754 f32 integer range (<= 2^23)
-				expect(single * Q).toBeLessThanOrEqual(2 ** 23 + 1);
-				// Worst-case total sum fits inside signed 64-bit integer with > 4000x headroom (<= 2^50)
-				expect(single * count * Q).toBeLessThanOrEqual(2 ** 50 + 1);
-			}
+	it('Finding E: a value within the bound passes the event limit, and every prefix counts in one unit', () => {
+		for (const most of [1e-5, 1, 1e3, 1e6, 1e8]) {
+			const Q = residentQuantum(most);
+			expect(Number.isInteger(Math.log2(Q))).toBe(true);
+			expect(most * Q).toBeLessThanOrEqual(RESIDENT_EVENT_LIMIT * (1 + 1e-12));
+			// No coarser than it has to be.
+			expect(most * Q * 2).toBeGreaterThan(RESIDENT_EVENT_LIMIT * (1 - 1e-12));
 		}
+		// A production source has a million roots; the worst light that many can leave still fits.
+		expect(residentRootsFit(2 ** 24, 6)).toBe(true);
+		expect(2 ** 24 * 6 * 8 * RESIDENT_EVENT_LIMIT).toBeLessThan(2 ** 63);
+		expect(residentRootsFit(2 ** 28, 6)).toBe(false);
 
 		// Progressive prefix additivity: prefix1 + prefix2 matches full range bit-for-bit!
 		const rng = mulberry32(31415);
-		const Q = chooseGpuFrozenQuantum(100, 1000);
+		const Q = residentQuantum(100);
 		const full = new ResidentSourceAccumulator(4, 2, 1, [Q]);
 		const prefix1 = new ResidentSourceAccumulator(4, 2, 1, [Q]);
 		const prefix2 = new ResidentSourceAccumulator(4, 2, 1, [Q]);

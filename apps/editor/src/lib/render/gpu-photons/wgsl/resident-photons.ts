@@ -15,6 +15,7 @@ import { MATERIALS_WGSL } from '../../gpu-view/wgsl/materials';
 import { SCATTER_WGSL } from '../../gpu-view/wgsl/scatter';
 import { SPECTRUM_WGSL } from '../../gpu-view/wgsl/spectrum';
 import { NO_CASTER, ROOT_STATE } from '../../g4/photon-records';
+import { RESIDENT_EVENT_LIMIT } from '../../g4/resident-pages';
 import { CHART_ROWS, NON_SEPARABLE_U } from '../receiver-places';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
 import { LANES_WGSL, STRIDE } from './lanes';
@@ -172,36 +173,40 @@ fn goOn(h: Hit, s: SurfacePoint, d: vec3f) {
 	at.last = occurrenceOf(h.entry);
 }
 
-/** Exact two's-complement signed 64-bit integer atomic add (order-independent across workgroups). */
+/** Rounding has random words of its own: launch and every step draw from dimensions far below. */
+const ROUNDING = 0x40000000u;
+/** The number that rounds value \`k\` of an event, from the event's word. */
+fn dither(word: u32, k: u32) -> f32 { return unit(hashed(word ^ (0x9e3779b9u * (k + 1u)))); }
+/**
+ * A value in quanta as two limbs, rounded up as often as its remainder says. The remainder of a float
+ * is exact, so nothing is added before it is cut: \`floor(x + d)\` rounds the sum first, and is a
+ * quarter too high at 2^22.
+ */
 fn toSigned64(val: f32, invQ: f32, randU: f32) -> vec2u {
 	let scaled = val * invQ;
-	if (!(abs(scaled) < 2.2517998e15)) {
+	if (!(abs(scaled) <= ${RESIDENT_EVENT_LIMIT}.)) {
 		overflowed64 = true;
 		return vec2u(0u, 0u);
 	}
-	let q = floor(scaled + randU);
-	let negV = q < 0.;
-	let mag = abs(q);
-	let hiMag = u32(floor(mag * 2.3283064365386963e-10));
-	let rem = max(0., mag - f32(hiMag) * 4294967296.);
-	let loMag = u32(min(rem, 4294967295.));
-	var lo = loMag;
-	var hi = hiMag;
-	if (negV && (loMag != 0u || hiMag != 0u)) {
-		lo = (~loMag) + 1u;
-		hi = (~hiMag) + select(0u, 1u, lo == 0u);
-	}
-	return vec2u(lo, hi);
+	let whole = floor(scaled);
+	let q = i32(whole) + select(0, 1, randU < scaled - whole);
+	return vec2u(bitcast<u32>(q), bitcast<u32>(q >> 31u));
+}
+/** The limbs, or their negative where the root is taken away. */
+fn signed64(limbs: vec2u) -> vec2u {
+	if (u.signDir >= 0.) { return limbs; }
+	let lo = ~limbs.x + 1u;
+	return vec2u(lo, ~limbs.y + select(0u, 1u, lo == 0u));
 }
 fn addI64Leaf(idx: u32, val: f32, invQ: f32, randU: f32) {
-	let limbs = toSigned64(val, invQ, randU);
+	let limbs = signed64(toSigned64(val, invQ, randU));
 	if (limbs.x == 0u && limbs.y == 0u) { return; }
 	let oldLo = atomicAdd(&accumLeaf[idx], limbs.x);
 	let carry = select(0u, 1u, oldLo + limbs.x < oldLo);
 	atomicAdd(&accumLeaf[idx + 1u], limbs.y + carry);
 }
 fn addI64U(idx: u32, val: f32, invQ: f32, randU: f32) {
-	let limbs = toSigned64(val, invQ, randU);
+	let limbs = signed64(toSigned64(val, invQ, randU));
 	if (limbs.x == 0u && limbs.y == 0u) { return; }
 	let oldLo = atomicAdd(&accumU[idx], limbs.x);
 	let carry = select(0u, 1u, oldLo + limbs.x < oldLo);
@@ -808,7 +813,7 @@ fn step() -> bool {
 	let repBase = u.replicateIdx * u.leafCount * 3u * 2u;
 	for (var di = 0u; di < pendingCount; di++) {
 		let dep = pending[di];
-		let randU = unit(wordOf(3u, di));
+		let word = wordOf(ROUNDING, di);
 		var depWeights: array<f32, 8>;
 		depWeights[0] = dep.w0.x; depWeights[1] = dep.w0.y; depWeights[2] = dep.w0.z; depWeights[3] = dep.w0.w;
 		depWeights[4] = dep.w1.x; depWeights[5] = dep.w1.y; depWeights[6] = dep.w1.z; depWeights[7] = dep.w1.w;
@@ -825,9 +830,10 @@ fn step() -> bool {
 			rootScore += abs(rgb.x) + abs(rgb.y) + abs(rgb.z);
 		}
 		let leafBase = repBase + dep.leafIdx * 6u;
-		addI64Leaf(leafBase, sign * rgb.x, u.invQuantum, randU);
-		addI64Leaf(leafBase + 2u, sign * rgb.y, u.invQuantum, randU);
-		addI64Leaf(leafBase + 4u, sign * rgb.z, u.invQuantum, randU);
+		// Rounded before the sign: a path that is taken away leaves nothing behind.
+		addI64Leaf(leafBase, rgb.x, u.invQuantum, dither(word, 0u));
+		addI64Leaf(leafBase + 2u, rgb.y, u.invQuantum, dither(word, 1u));
+		addI64Leaf(leafBase + 4u, rgb.z, u.invQuantum, dither(word, 2u));
 
 		// Separable U-moments + 12 spectral bands for glossy receivers (exact signed 64-bit i64!)
 		let lMeta0 = launch[u.leafMetaRow + 2u * dep.leafIdx];
@@ -845,17 +851,18 @@ fn step() -> bool {
 				var uMom = vec3f(0.);
 				for (var j = 0u; j < dep.lanes; j++) {
 					let nj = dep.node + ${STRIDE}u * j;
-					let term = (sign * depWeights[j] * into) * launch[termRow + nj].xyz;
+					let term = (depWeights[j] * into) * launch[termRow + nj].xyz;
 					uMom += term;
 					let b3 = 3u * bandOfNode(nj);
-					addI64U(uBase + (4u + b3) * 2u, term.x, u.invUQuantum, randU);
-					addI64U(uBase + (5u + b3) * 2u, term.y, u.invUQuantum, randU);
-					addI64U(uBase + (6u + b3) * 2u, term.z, u.invUQuantum, randU);
+					let k = 7u + 3u * j;
+					addI64U(uBase + (4u + b3) * 2u, term.x, u.invUQuantum, dither(word, k));
+					addI64U(uBase + (5u + b3) * 2u, term.y, u.invUQuantum, dither(word, k + 1u));
+					addI64U(uBase + (6u + b3) * 2u, term.z, u.invUQuantum, dither(word, k + 2u));
 				}
-				addI64U(uBase, uMom.x, u.invUQuantum, randU);
-				addI64U(uBase + 2u, uMom.y, u.invUQuantum, randU);
-				addI64U(uBase + 4u, uMom.z, u.invUQuantum, randU);
-				addI64U(uBase + 6u, sign * depPower, u.invUQuantum, randU);
+				addI64U(uBase, uMom.x, u.invUQuantum, dither(word, 3u));
+				addI64U(uBase + 2u, uMom.y, u.invUQuantum, dither(word, 4u));
+				addI64U(uBase + 4u, uMom.z, u.invUQuantum, dither(word, 5u));
+				addI64U(uBase + 6u, depPower, u.invQuantum, dither(word, 6u));
 			}
 		}
 	}

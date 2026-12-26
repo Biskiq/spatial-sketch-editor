@@ -227,8 +227,20 @@ export function* createGatheredLightSteps(input: {
 				input.onMoments({
 					leafId: cellIds[mCells[k]!]!,
 					sourceId: source.sourceId,
-					moments: [moments[mAt]!, moments[mAt + 1]!, moments[mAt + 2]!, moments[mAt + 3]!],
-					...(bands ? { bands: bands.subarray(k * U_BAND_STRIDE, (k + 1) * U_BAND_STRIDE) } : {}),
+					moments: [
+						moments[mAt]! * scale,
+						moments[mAt + 1]! * scale,
+						moments[mAt + 2]! * scale,
+						moments[mAt + 3]! * scale,
+					],
+					...(bands
+						? {
+								bands: Float64Array.from(
+									bands.subarray(k * U_BAND_STRIDE, (k + 1) * U_BAND_STRIDE),
+									(band) => band * scale,
+								),
+							}
+						: {}),
 				});
 			}
 		}
