@@ -375,4 +375,168 @@ describe('certifiedExcludedCastersForSource', () => {
 		);
 		expect(excluded.has('caster')).toBe(true);
 	});
+
+	it('preserves translation invariance for a 1 um square opening translated 100 m along X and Y', () => {
+		// Reviewer P1 witness: 4 opaque panels surrounding a 1 um square opening at origin vs translated (+100, +100) via world matrix.
+		const makeTranslatedQuad = (
+			minX: number,
+			maxX: number,
+			minY: number,
+			maxY: number,
+			z: number,
+			tx: number,
+			ty: number,
+		) => ({
+			...makeQuadOcc(minX, maxX, minY, maxY, z, 'opaque'),
+			bounds: {
+				min: { x: tx + minX, y: ty + minY, z: z - 0.01 },
+				max: { x: tx + maxX, y: ty + maxY, z: z + 0.01 },
+			},
+			record: { world: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, tx, ty, 0, 1] as const },
+		});
+		const buildApertureScene = (tx: number, ty: number, closed: boolean) => {
+			const h = closed ? 0 : 5e-7; // 1 um square opening when open; closed when h = 0
+			const occs = new Map<string, unknown>([
+				['left', makeTranslatedQuad(-5, -h, -5, 5, 2, tx, ty)],
+				['right', makeTranslatedQuad(h, 5, -5, 5, 2, tx, ty)],
+				['caster', makeBoxOcc([tx - 0.5, ty - 0.5, -1], [tx + 0.5, ty + 0.5, 0])],
+			]);
+			if (!closed) {
+				occs.set('bottom', makeTranslatedQuad(-h, h, -5, -h, 2, tx, ty));
+				occs.set('top', makeTranslatedQuad(-h, h, h, 5, 2, tx, ty));
+			}
+			return { occurrences: occs } as unknown as OpticalScene;
+		};
+
+		const atOrigin = certifiedExcludedCastersForSource(
+			buildApertureScene(0, 0, false),
+			sunSource([0, 0, 1], 0.00465047),
+			['caster'],
+		);
+		const translatedOpen = certifiedExcludedCastersForSource(
+			buildApertureScene(100, 100, false),
+			sunSource([0, 0, 1], 0.00465047),
+			['caster'],
+		);
+		const translatedClosed = certifiedExcludedCastersForSource(
+			buildApertureScene(100, 100, true),
+			sunSource([0, 0, 1], 0.00465047),
+			['caster'],
+		);
+		expect(atOrigin.has('caster')).toBe(false);
+		expect(translatedOpen.has('caster')).toBe(false);
+		expect(translatedClosed.has('caster')).toBe(true);
+	});
+
+	it('bounds every uninterrupted generator step well below 32 ms on a 101,760-triangle sphere', () => {
+		// Reviewer P1 watchdog witness: 160 lat x 318 lon * 2 = 101,760 triangles with distinct normals.
+		const lat = 160;
+		const lon = 318;
+		const verts: number[] = [];
+		const idx: number[] = [];
+		for (let i = 0; i <= lat; i++) {
+			const phi = (i * Math.PI) / lat;
+			for (let j = 0; j <= lon; j++) {
+				const theta = (j * 2 * Math.PI) / lon;
+				verts.push(
+					Math.sin(phi) * Math.cos(theta) * 2,
+					Math.cos(phi) * 2,
+					Math.sin(phi) * Math.sin(theta) * 2 + 5,
+				);
+			}
+		}
+		for (let i = 0; i < lat; i++) {
+			for (let j = 0; j < lon; j++) {
+				const a = i * (lon + 1) + j;
+				const b = a + lon + 1;
+				idx.push(a, b, a + 1, b, b + 1, a + 1);
+			}
+		}
+		const sphere = {
+			bounds: { min: { x: -2, y: -2, z: 3 }, max: { x: 2, y: 2, z: 7 } },
+			mesh: { data: { position: new Float32Array(verts), index: new Uint32Array(idx) } },
+			record: { world: IDENTITY },
+			materials: [{ surface: { kind: 'opaque' }, coverage: null, side: 2 }],
+		};
+		const scene = {
+			occurrences: new Map<string, unknown>([
+				['sphere', sphere],
+				['caster', makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0])],
+			]),
+		} as unknown as OpticalScene;
+
+		let maxStepMs = 0;
+		const cacheGen = buildOpaqueBlockerCacheSteps(scene);
+		let cacheRes: readonly import('$lib/render/g4/caster-visibility').OpaqueBlockerTri[] = [];
+		for (;;) {
+			const t0 = performance.now();
+			const n = cacheGen.next();
+			const dt = performance.now() - t0;
+			if (dt > maxStepMs) maxStepMs = dt;
+			if (n.done) {
+				cacheRes = n.value;
+				break;
+			}
+		}
+		expect(cacheRes.length).toBeGreaterThan(100_000);
+
+		const certGen = certifiedDistantOcclusionSteps(scene, sunSource([0, 0, 1], 0.00465047), ['caster'], {
+			cachedOpaqueTris: cacheRes,
+		});
+		for (;;) {
+			const t0 = performance.now();
+			const n = certGen.next();
+			const dt = performance.now() - t0;
+			if (dt > maxStepMs) maxStepMs = dt;
+			if (n.done) break;
+		}
+		expect(maxStepMs).toBeLessThan(20);
+	});
+
+	it('looks up opaque redirector shading by drawableId (not only mat.id)', () => {
+		// Reviewer P2 witness: production shading is keyed by drawableId, while mat.id differs.
+		const pureDiffuse: SurfaceShading = {
+			albedo: [0.5, 0.5, 0.5],
+			f0: [0, 0, 0],
+			roughness: 1,
+			metalness: 0,
+			labels: [],
+		} as unknown as SurfaceShading;
+		const glossy: SurfaceShading = {
+			albedo: [0.5, 0.5, 0.5],
+			f0: [0.04, 0.04, 0.04],
+			roughness: 0.4,
+			metalness: 0,
+			labels: [],
+		} as unknown as SurfaceShading;
+		const diffuseShading = new Map<string, SurfaceShading>([['drawable-wall', pureDiffuse]]);
+		const glossyShading = new Map<string, SurfaceShading>([['drawable-wall', glossy]]);
+		const wall = {
+			...makeQuadOcc(-5, 5, -5, 5, 2, 'opaque'),
+			materials: [
+				{
+					id: 'optical-mat-uuid-different',
+					drawableId: 'drawable-wall',
+					surface: { kind: 'opaque' },
+					coverage: null,
+					side: 2,
+				},
+			],
+		};
+		const scene = {
+			occurrences: new Map<string, unknown>([
+				['wall', wall],
+				['mirror', makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0])],
+			]),
+		} as unknown as OpticalScene;
+
+		const diffuseCert = certifiedDistantOcclusion(scene, sunSource([0, 0, 1], 0.00465047), ['mirror'], {
+			shading: diffuseShading,
+		});
+		const glossyCert = certifiedDistantOcclusion(scene, sunSource([0, 0, 1], 0.00465047), ['mirror'], {
+			shading: glossyShading,
+		});
+		expect(diffuseCert.unreachable.has('mirror')).toBe(true);
+		expect(glossyCert.unreachable.has('mirror')).toBe(false);
+	});
 });

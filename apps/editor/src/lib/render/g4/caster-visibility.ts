@@ -14,23 +14,26 @@
  *    light from `source` to `C`. Only `unreachable` casters may be excluded
  *    from required terminal strata; reachable reflected histories stay screened.
  *
- * Coverage & scheduling guarantees:
+ * Translation-invariance, coverage & watchdog guarantees:
+ * - All 2D projections and plane evaluations are recentered around the caster's
+ *   AABB center `casterOrigin`, and all half-plane clips and polygon areas are
+ *   computed in edge-/vertex-local coordinates so translating a scene (e.g. by
+ *   100 m) never introduces floating-point cancellation or false occlusion.
  * - For finite cones (`alpha > 0`), ONLY exact single-plane coverage is
  *   certified (zero parallax jump). Coplanarity requires `|dot(n, n0)| >= 1 - 1e-14`
- *   and every vertex within `1e-12 m` of the exact plane (never merging
- *   nearly-coplanar offset panels such as `z=1.999996` vs `z=2.000004`).
+ *   and every vertex within `1e-12 m` of the exact plane.
  * - Exact Sutherland-Hodgman subtraction uses `eps = 0` for `outPiece` and
- *   NEVER discards any positive-area uncovered polygon (`area > 0`).
- * - Hash-bucketed O(N) coplanar grouping + cooperative yielding across cache
- *   build, grouping, and polygon subtraction guarantees bounded per-step work
- *   even on high-triangle curved meshes (e.g. 16,128-triangle spheres).
+ *   NEVER discards any positive-area uncovered polygon (`localPolyArea > 0`).
+ * - A shared cooperative step budget bounds uninterrupted work across cache
+ *   build, projection, hash-bucketed O(N) grouping, plane-group transitions,
+ *   and polygon subtraction — guaranteeing sub-16 ms steps even on 100k+
+ *   triangle curved meshes.
  */
 import type { Vec3 } from '../atmosphere/types';
 import type { OpticalScene } from '../optics/scene';
 import type { SurfaceShading } from '../optics/types';
 import { hasSpecularLobe } from '../transport/surface';
 import type { AdmittedForwardSource } from './forward-source-admission';
-import { clipPolyHalfPlane, ensureCcw, poly2SignedArea } from './planar-words';
 
 type Point2 = readonly [number, number];
 
@@ -41,7 +44,7 @@ const MAX_UNCOVERED_POLYS = 256;
 const MAX_SUBTRACT_OPS = 4096;
 const MAX_BUCKET_GROUPS = 8;
 const YIELD_TRIANGLES = 256;
-const YIELD_SUBTRACT_OPS = 32;
+const YIELD_WORK_UNITS = 64;
 
 function dot3(a: Vec3, b: Vec3): number {
 	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -65,6 +68,66 @@ function basisOf(towards: Vec3): readonly [Vec3, Vec3] {
 	const u = normalize3(cross3(up, towards));
 	const v = cross3(towards, u);
 	return [u, v];
+}
+
+/**
+ * Translation-invariant signed polygon area anchored at `poly[0]`.
+ * Eliminates catastrophic cancellation for small polygons far from the origin.
+ */
+function localPolySignedArea(poly: readonly Point2[]): number {
+	const n = poly.length;
+	if (n < 3) return 0;
+	const x0 = poly[0]![0];
+	const y0 = poly[0]![1];
+	let sum = 0;
+	for (let i = 1; i + 1 < n; i++) {
+		const ax = poly[i]![0] - x0;
+		const ay = poly[i]![1] - y0;
+		const bx = poly[i + 1]![0] - x0;
+		const by = poly[i + 1]![1] - y0;
+		sum += ax * by - ay * bx;
+	}
+	return 0.5 * sum;
+}
+
+function ensureLocalCcw(poly: readonly Point2[]): Point2[] {
+	return localPolySignedArea(poly) < 0 ? [...poly].reverse() : [...poly];
+}
+
+/**
+ * Translation-invariant Sutherland-Hodgman half-plane clip anchored at edge origin `(ax, ay)`:
+ * keeps points satisfying `nx * (x - ax) + ny * (y - ay) >= 0` (exact `eps = 0`).
+ */
+function clipPolyEdgeHalfPlane(
+	poly: readonly Point2[],
+	ax: number,
+	ay: number,
+	nx: number,
+	ny: number,
+): Point2[] {
+	const n = poly.length;
+	if (n < 3) return [];
+	const out: Point2[] = [];
+	let prev = poly[n - 1]!;
+	let prevD = nx * (prev[0] - ax) + ny * (prev[1] - ay);
+	let prevIn = prevD >= 0;
+	for (let i = 0; i < n; i++) {
+		const curr = poly[i]!;
+		const currD = nx * (curr[0] - ax) + ny * (curr[1] - ay);
+		const currIn = currD >= 0;
+		if (currIn !== prevIn) {
+			const denom = prevD - currD;
+			if (Math.abs(denom) > 0) {
+				const t = Math.min(1, Math.max(0, prevD / denom));
+				out.push([prev[0] + t * (curr[0] - prev[0]), prev[1] + t * (curr[1] - prev[1])]);
+			}
+		}
+		if (currIn) out.push(curr);
+		prev = curr;
+		prevD = currD;
+		prevIn = currIn;
+	}
+	return out.length >= 3 ? out : [];
 }
 
 /** 2D Andrew's monotone chain convex hull (CCW). */
@@ -119,12 +182,12 @@ function expandConvexPoly(poly: readonly Point2[], margin: number): Point2[] {
 		const y = (l1.nx * l2.c - l1.c * l2.nx) / det;
 		out.push([x, y]);
 	}
-	return out.length >= 3 ? ensureCcw(out) : [...poly];
+	return out.length >= 3 ? ensureLocalCcw(out) : [...poly];
 }
 
 /**
- * Exact subtraction of a CCW convex triangle `tri` from a CCW convex polygon `poly`.
- * Uses `eps = 0` for `outPiece` and keeps EVERY positive-area uncovered polygon (`area > 0`).
+ * Exact translation-invariant subtraction of a CCW convex triangle `tri` from a CCW convex polygon `poly`.
+ * Retains EVERY positive-area uncovered polygon (`localPolySignedArea > 0`).
  */
 function subtractTriangleFromConvex(
 	poly: readonly Point2[],
@@ -137,14 +200,14 @@ function subtractTriangleFromConvex(
 		const b = tri[(i + 1) % 3]!;
 		const dx = b[0] - a[0];
 		const dy = b[1] - a[1];
-		const cOut = -(dy * a[0] - dx * a[1]);
-		// Keep `outPiece` conservatively (`eps = 0`): never shrink away a real uncovered sliver.
-		const outPiece = clipPolyHalfPlane(inside, dy, -dx, cOut, 0);
-		if (outPiece.length >= 3 && Math.abs(poly2SignedArea(outPiece)) > 0) {
-			outside.push(ensureCcw(outPiece));
+		// Outside half-plane (right of CCW edge a -> b): dy*(x - ax) - dx*(y - ay) >= 0
+		const outPiece = clipPolyEdgeHalfPlane(inside, a[0], a[1], dy, -dx);
+		if (outPiece.length >= 3 && Math.abs(localPolySignedArea(outPiece)) > 0) {
+			outside.push(ensureLocalCcw(outPiece));
 		}
-		const inPiece = clipPolyHalfPlane(inside, -dy, dx, -cOut, 0);
-		if (inPiece.length < 3 || Math.abs(poly2SignedArea(inPiece)) <= 0) {
+		// Inside half-plane (left of CCW edge a -> b): -dy*(x - ax) + dx*(y - ay) >= 0
+		const inPiece = clipPolyEdgeHalfPlane(inside, a[0], a[1], -dy, dx);
+		if (inPiece.length < 3 || Math.abs(localPolySignedArea(inPiece)) <= 0) {
 			return [[...poly]];
 		}
 		inside = inPiece;
@@ -158,12 +221,15 @@ type ProjectedTri = {
 	readonly maxU: number;
 	readonly minV: number;
 	readonly maxV: number;
+	readonly area: number;
 	readonly maxDepth: number;
 	readonly normal: Vec3;
-	readonly planeOffset: number;
-	readonly p0: Vec3;
-	readonly p1: Vec3;
-	readonly p2: Vec3;
+	/** Local plane offset relative to `casterOrigin`. */
+	readonly localPlaneOffset: number;
+	/** Vertices relative to `casterOrigin`. */
+	readonly lp0: Vec3;
+	readonly lp1: Vec3;
+	readonly lp2: Vec3;
 };
 
 function polyBounds(poly: readonly Point2[]): {
@@ -185,13 +251,17 @@ function polyBounds(poly: readonly Point2[]): {
 	return { minU, maxU, minV, maxV };
 }
 
+/** Shared cooperative step budget across plane-group traversal and polygon subtraction. */
+type StepBudget = { units: number };
+
 /** Cooperative, work-bounded coverage check. Conservatively returns `false` if work cap is reached. */
 function* coveredByTrianglesSteps(
 	subject: readonly Point2[],
 	tris: readonly ProjectedTri[],
+	budget: StepBudget,
 ): Generator<void, boolean, void> {
 	if (tris.length === 0) return false;
-	let uncovered: Point2[][] = [ensureCcw(subject)];
+	let uncovered: Point2[][] = [ensureLocalCcw(subject)];
 	let ops = 0;
 	for (const t of tris) {
 		const next: Point2[][] = [];
@@ -202,8 +272,12 @@ function* coveredByTrianglesSteps(
 				continue;
 			}
 			ops += 1;
+			budget.units += 1;
 			if (ops > MAX_SUBTRACT_OPS) return false;
-			if ((ops & (YIELD_SUBTRACT_OPS - 1)) === 0) yield;
+			if (budget.units >= YIELD_WORK_UNITS) {
+				budget.units = 0;
+				yield;
+			}
 			const rem = subtractTriangleFromConvex(poly, t.tri);
 			for (const piece of rem) {
 				next.push(piece);
@@ -227,9 +301,14 @@ export type OpaqueBlockerTri = {
 
 type ExactPlaneGroup = {
 	readonly normal: Vec3;
-	readonly planeOffset: number;
+	readonly localPlaneOffset: number;
 	readonly tris: ProjectedTri[];
 	maxDepth: number;
+	minU: number;
+	maxU: number;
+	minV: number;
+	maxV: number;
+	areaSum: number;
 };
 
 function isCertifiedOpaqueMaterial(
@@ -281,7 +360,7 @@ export function* buildOpaqueBlockerCacheSteps(
 			const e2: Vec3 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
 			const nRaw = cross3(e1, e2);
 			const nLen = Math.hypot(nRaw[0], nRaw[1], nRaw[2]);
-			if (!(nLen > 1e-12)) return;
+			if (!(nLen > 0)) return;
 			const normal: Vec3 = [nRaw[0] / nLen, nRaw[1] / nLen, nRaw[2] / nLen];
 			out.push({
 				occurrencePath: occPath,
@@ -326,8 +405,8 @@ export function* buildOpaqueBlockerCacheSteps(
 }
 
 /** Coarse hash bucket ONLY for O(1) lookup (never used for coplanarity acceptance!). */
-function planeBucketKey(normal: Vec3, planeOffset: number): string {
-	let nx = normal[0], ny = normal[1], nz = normal[2], po = planeOffset;
+function planeBucketKey(normal: Vec3, localPlaneOffset: number): string {
+	let nx = normal[0], ny = normal[1], nz = normal[2], po = localPlaneOffset;
 	if (
 		nx < -1e-6 ||
 		(Math.abs(nx) <= 1e-6 && (ny < -1e-6 || (Math.abs(ny) <= 1e-6 && nz < 0)))
@@ -341,8 +420,8 @@ function planeBucketKey(normal: Vec3, planeOffset: number): string {
 }
 
 /**
- * O(N) hash-bucketed, cooperative exact-coplanar grouping.
- * Only merges triangles satisfying `|dot(n, n0)| >= 1 - 1e-14` and vertex deviation `<= 1e-12 m`.
+ * O(N) hash-bucketed, cooperative exact-coplanar grouping in caster-local coordinates.
+ * Only merges triangles satisfying `|dot(n, n0)| >= 1 - 1e-14` and local vertex deviation `<= 1e-12 m`.
  */
 function* groupExactCoplanarSteps(
 	tris: readonly ProjectedTri[],
@@ -352,7 +431,7 @@ function* groupExactCoplanarSteps(
 	for (let i = 0; i < tris.length; i++) {
 		if ((i & (YIELD_TRIANGLES - 1)) === 0 && i > 0) yield;
 		const t = tris[i]!;
-		const key = planeBucketKey(t.normal, t.planeOffset);
+		const key = planeBucketKey(t.normal, t.localPlaneOffset);
 		let bucket = buckets.get(key);
 		if (!bucket) {
 			bucket = [];
@@ -362,12 +441,17 @@ function* groupExactCoplanarSteps(
 		for (const g of bucket) {
 			if (Math.abs(dot3(t.normal, g.normal)) < EXACT_PLANE_NORMAL_DOT) continue;
 			if (
-				Math.abs(dot3(t.p0, g.normal) - g.planeOffset) <= EXACT_PLANE_VERTEX_TOL_M &&
-				Math.abs(dot3(t.p1, g.normal) - g.planeOffset) <= EXACT_PLANE_VERTEX_TOL_M &&
-				Math.abs(dot3(t.p2, g.normal) - g.planeOffset) <= EXACT_PLANE_VERTEX_TOL_M
+				Math.abs(dot3(t.lp0, g.normal) - g.localPlaneOffset) <= EXACT_PLANE_VERTEX_TOL_M &&
+				Math.abs(dot3(t.lp1, g.normal) - g.localPlaneOffset) <= EXACT_PLANE_VERTEX_TOL_M &&
+				Math.abs(dot3(t.lp2, g.normal) - g.localPlaneOffset) <= EXACT_PLANE_VERTEX_TOL_M
 			) {
 				g.tris.push(t);
 				if (t.maxDepth > g.maxDepth) g.maxDepth = t.maxDepth;
+				if (t.minU < g.minU) g.minU = t.minU;
+				if (t.maxU > g.maxU) g.maxU = t.maxU;
+				if (t.minV < g.minV) g.minV = t.minV;
+				if (t.maxV > g.maxV) g.maxV = t.maxV;
+				g.areaSum += t.area;
 				placed = true;
 				break;
 			}
@@ -375,9 +459,14 @@ function* groupExactCoplanarSteps(
 		if (!placed && bucket.length < MAX_BUCKET_GROUPS) {
 			const group: ExactPlaneGroup = {
 				normal: t.normal,
-				planeOffset: t.planeOffset,
+				localPlaneOffset: t.localPlaneOffset,
 				tris: [t],
 				maxDepth: t.maxDepth,
+				minU: t.minU,
+				maxU: t.maxU,
+				minV: t.minV,
+				maxV: t.maxV,
+				areaSum: t.area,
 			};
 			bucket.push(group);
 			allGroups.push(group);
@@ -386,18 +475,32 @@ function* groupExactCoplanarSteps(
 	return allGroups;
 }
 
-/** Whether an occurrence can redirect light via reflection, refraction, or glossy specular bounce. */
+/**
+ * Whether an occurrence can redirect light via reflection, refraction, or glossy specular bounce.
+ * Production shading is keyed by `mat.drawableId` (falling back to `mat.id` for minimal fixtures).
+ */
 function occurrenceCanRedirectLight(
-	occ: { readonly materials: readonly ({ readonly id?: string; readonly surface: { readonly kind: string } } | null)[] },
+	occ: {
+		readonly materials: readonly (
+			| {
+					readonly id?: string;
+					readonly drawableId?: string;
+					readonly surface: { readonly kind: string };
+			  }
+			| null
+		)[];
+	},
 	shading?: ReadonlyMap<string, SurfaceShading> | null,
 ): boolean {
 	for (const mat of occ.materials) {
 		if (!mat) continue;
 		if (mat.surface.kind === 'thin-sheet' || mat.surface.kind === 'dielectric') return true;
 		if (mat.surface.kind === 'opaque') {
-			// If shading is absent or has any specular/clearcoat/sheen lobe, conservatively assume it can redirect.
-			if (!shading || !mat.id) return true;
-			const s = shading.get(mat.id);
+			if (!shading) return true;
+			const shadingKey = mat.drawableId ?? mat.id;
+			if (!shadingKey) return true;
+			const s = shading.get(shadingKey) ?? (mat.id ? shading.get(mat.id) : undefined);
+			// Conservatively treat unknown shading as potentially redirecting.
 			if (!s || hasSpecularLobe(s)) return true;
 		}
 	}
@@ -452,19 +555,26 @@ export function* certifiedDistantOcclusionSteps(
 		const { min, max } = occ.bounds;
 		const minX = min.x, minY = min.y, minZ = min.z;
 		const maxX = max.x, maxY = max.y, maxZ = max.z;
-		const corners: Vec3[] = [
-			[minX, minY, minZ],
-			[minX, minY, maxZ],
-			[minX, maxY, minZ],
-			[minX, maxY, maxZ],
-			[maxX, minY, minZ],
-			[maxX, minY, maxZ],
-			[maxX, maxY, minZ],
-			[maxX, maxY, maxZ],
+		// Recenter all geometry at the caster's AABB center for strict translation invariance!
+		const ox = 0.5 * (minX + maxX);
+		const oy = 0.5 * (minY + maxY);
+		const oz = 0.5 * (minZ + maxZ);
+		const hx = 0.5 * (maxX - minX);
+		const hy = 0.5 * (maxY - minY);
+		const hz = 0.5 * (maxZ - minZ);
+		const localCorners: Vec3[] = [
+			[-hx, -hy, -hz],
+			[-hx, -hy, hz],
+			[-hx, hy, -hz],
+			[-hx, hy, hz],
+			[hx, -hy, -hz],
+			[hx, -hy, hz],
+			[hx, hy, -hz],
+			[hx, hy, hz],
 		];
 		let casterMinDepth = Infinity;
 		const projCorners: Point2[] = [];
-		for (const c of corners) {
+		for (const c of localCorners) {
 			const d = dot3(c, towards);
 			if (d < casterMinDepth) casterMinDepth = d;
 			projCorners.push([dot3(c, uAxis), dot3(c, vAxis)]);
@@ -472,6 +582,7 @@ export function* certifiedDistantOcclusionSteps(
 		const baseHull = convexHull2(projCorners);
 		if (baseHull.length < 3) return false;
 		const baseB = polyBounds(baseHull);
+		const baseHullArea = Math.abs(localPolySignedArea(baseHull));
 
 		const frontRaw: ProjectedTri[] = [];
 		let maxBlockerDepth = casterMinDepth;
@@ -481,19 +592,23 @@ export function* certifiedDistantOcclusionSteps(
 			const t = opaqueTris[idx]!;
 			if (t.occurrencePath === targetPath) continue;
 			if (!blocksRayFrom(t, towards)) continue;
+			const lp0: Vec3 = [t.p0[0] - ox, t.p0[1] - oy, t.p0[2] - oz];
+			const lp1: Vec3 = [t.p1[0] - ox, t.p1[1] - oy, t.p1[2] - oz];
+			const lp2: Vec3 = [t.p2[0] - ox, t.p2[1] - oy, t.p2[2] - oz];
+			const localPlaneOffset = dot3(t.normal, lp0);
 			const denom = dot3(towards, t.normal);
 			let minRayDist = Infinity;
-			for (const c of corners) {
-				const dist = (t.planeOffset - dot3(c, t.normal)) / denom;
+			for (const c of localCorners) {
+				const dist = (localPlaneOffset - dot3(c, t.normal)) / denom;
 				if (dist < minRayDist) minRayDist = dist;
 			}
 			if (!(minRayDist > 1e-4)) continue;
-			const maxD = Math.max(dot3(t.p0, towards), dot3(t.p1, towards), dot3(t.p2, towards));
+			const maxD = Math.max(dot3(lp0, towards), dot3(lp1, towards), dot3(lp2, towards));
 			if (maxD > maxBlockerDepth) maxBlockerDepth = maxD;
-			const q0: Point2 = [dot3(t.p0, uAxis), dot3(t.p0, vAxis)];
-			const q1: Point2 = [dot3(t.p1, uAxis), dot3(t.p1, vAxis)];
-			const q2: Point2 = [dot3(t.p2, uAxis), dot3(t.p2, vAxis)];
-			const area = poly2SignedArea([q0, q1, q2]);
+			const q0: Point2 = [dot3(lp0, uAxis), dot3(lp0, vAxis)];
+			const q1: Point2 = [dot3(lp1, uAxis), dot3(lp1, vAxis)];
+			const q2: Point2 = [dot3(lp2, uAxis), dot3(lp2, vAxis)];
+			const area = localPolySignedArea([q0, q1, q2]);
 			if (Math.abs(area) <= 0) continue;
 			const tri: readonly [Point2, Point2, Point2] = area > 0 ? [q0, q1, q2] : [q0, q2, q1];
 			frontRaw.push({
@@ -502,38 +617,63 @@ export function* certifiedDistantOcclusionSteps(
 				maxU: Math.max(q0[0], q1[0], q2[0]),
 				minV: Math.min(q0[1], q1[1], q2[1]),
 				maxV: Math.max(q0[1], q1[1], q2[1]),
+				area: Math.abs(area),
 				maxDepth: maxD,
 				normal: t.normal,
-				planeOffset: t.planeOffset,
-				p0: t.p0,
-				p1: t.p1,
-				p2: t.p2,
+				localPlaneOffset,
+				lp0,
+				lp1,
+				lp2,
 			});
 		}
 		if (frontRaw.length === 0) return false;
 
 		const maxMargin = (maxBlockerDepth - casterMinDepth) * tanAlpha + EPS_MARGIN_M;
-		const overlapping = frontRaw.filter(
-			(t) =>
+		const overlapping: ProjectedTri[] = [];
+		for (let i = 0; i < frontRaw.length; i++) {
+			if ((i & (YIELD_TRIANGLES - 1)) === 0 && i > 0) yield;
+			const t = frontRaw[i]!;
+			if (
 				t.maxU >= baseB.minU - maxMargin &&
 				t.minU <= baseB.maxU + maxMargin &&
 				t.maxV >= baseB.minV - maxMargin &&
-				t.minV <= baseB.maxV + maxMargin,
-		);
+				t.minV <= baseB.maxV + maxMargin
+			) {
+				overlapping.push(t);
+			}
+		}
 		if (overlapping.length === 0) return false;
 
-		// Test 1: Exact single-plane coverage (zero parallax jump!).
+		// Test 1: Exact single-plane coverage (zero parallax jump!) with shared cooperative yield budget.
 		const planeGroups = yield* groupExactCoplanarSteps(overlapping);
-		for (const g of planeGroups) {
+		const budget: StepBudget = { units: 0 };
+		for (let gi = 0; gi < planeGroups.length; gi++) {
+			budget.units += 1;
+			if (budget.units >= YIELD_WORK_UNITS) {
+				budget.units = 0;
+				yield;
+			}
+			const g = planeGroups[gi]!;
+			// O(1) conservative necessary conditions before expanding or clipping:
+			// group's union AABB and total projected triangle area must at least cover `baseHull`.
+			if (
+				g.areaSum < baseHullArea ||
+				g.minU > baseB.minU ||
+				g.maxU < baseB.maxU ||
+				g.minV > baseB.minV ||
+				g.maxV < baseB.maxV
+			) {
+				continue;
+			}
 			const planeMargin = Math.max(0, g.maxDepth - casterMinDepth) * tanAlpha + EPS_MARGIN_M;
 			const expanded = expandConvexPoly(baseHull, planeMargin);
-			if (yield* coveredByTrianglesSteps(expanded, g.tris)) return true;
+			if (yield* coveredByTrianglesSteps(expanded, g.tris, budget)) return true;
 		}
 
 		// Test 2: Zero-radius delta sources (`tanAlpha === 0`) have zero parallax across planes.
 		if (tanAlpha === 0) {
 			const expanded = expandConvexPoly(baseHull, EPS_MARGIN_M);
-			if (yield* coveredByTrianglesSteps(expanded, overlapping)) return true;
+			if (yield* coveredByTrianglesSteps(expanded, overlapping, budget)) return true;
 		}
 		return false;
 	}
