@@ -26,6 +26,7 @@ import { createVisibilityCapture, VISIBILITY_TARGET_BYTES } from './visibility-c
 import { createVisibilityScene } from './visibility-scene';
 import { coverageKey, participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
+import type { LiveView } from '../live-light/caustics';
 import { createLiveLight } from '../live-light/stage';
 import { createD1Stage, type DiffuseClient, transportMeter } from './bounce-d1';
 import { createBounceStage } from './bounce-stage';
@@ -652,9 +653,9 @@ export function createSpatialSkylight(
 		},
 		geometryChanged: checkGeometry,
 		/** Before each picture: the light of what was edited since the last solve. */
-		frame() {
+		frame(view: LiveView | null = null) {
 			if ('refresh' in bounce) bounce.refresh();
-			live?.frame();
+			live?.frame(view);
 		},
 		/** The camera settled (I2): replan fine pages, after any build in flight; never changes participation. */
 		viewChanged(view: ResidencyView | null) {
@@ -691,6 +692,8 @@ export function createSpatialSkylight(
 			!animating &&
 			failed === null &&
 			(!settledFor(illuminationKey(input)) || bounce.pending()),
+		/** Whether the light on screen follows edits from frame to frame, without waiting for a solve. */
+		followsEdits: () => active && !animating && live?.stats().ready === true,
 		/** The read-only illumination of the display on screen (D1 only). */
 		illumination: () => ('illumination' in bounce ? bounce.illumination() : null),
 		stats: () => ({

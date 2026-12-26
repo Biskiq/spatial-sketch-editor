@@ -109,6 +109,8 @@ export type LiveWorld = {
 	/** What each surface reflects, by its `drawableKey` in the solve. */
 	readonly reflectance: ReadonlyMap<string, { readonly rho: Rgb }>;
 	readonly moves: readonly LiveMove[];
+	/** Bodies that focus light, by path. */
+	readonly casters: readonly string[];
 };
 
 type Part = 'sites' | 'charts';
@@ -178,6 +180,8 @@ export function createLiveEngine(
 	const light = filled(kit.light);
 	/** The sky's own light on each patch. */
 	const open = room(patches * 16);
+	/** Light on each patch that glass and metal threw there; whoever finds it writes it. */
+	const thrown = room(patches * 16);
 	const rows = room(kit.rows * 16);
 	const directions = filled(kit.directions);
 	const blocks = filled(kit.blocks);
@@ -428,6 +432,8 @@ export function createLiveEngine(
 	};
 
 	let now = then;
+	let sends = false;
+	let turnsOver = false;
 	/** What the buffers on the device were made for. */
 	let shownSky: SkyInput | null = null;
 	let shownReflectance: LiveWorld['reflectance'] | null = null;
@@ -545,6 +551,22 @@ export function createLiveEngine(
 
 	return {
 		shown,
+		/** The surfaces as they stand, for whoever else sends rays, and which patch lies where. */
+		geometry,
+		places,
+		thrown,
+		/** Whether patches send on what is in `thrown`, too. */
+		sendThrown(on: boolean): void {
+			if (on === sends) return;
+			sends = on;
+			changed = true;
+			// The settled light comes or goes in this very picture, and has a share of its own.
+			turnsOver = true;
+		},
+		/** There is other light in `thrown`. */
+		thrownAnew(): void {
+			changed ||= sends;
+		},
 		/** The World from now on; false when its light cannot be worked out here. */
 		follow(world: LiveWorld): boolean {
 			if (!followable(then.lamps, world.lamps) || !world.sky !== !then.sky) return false;
@@ -563,7 +585,7 @@ export function createLiveEngine(
 			for (const part of PARTS) if (next[part] && bases.has(part)) settle(part, next[part]);
 			then = now = world;
 			peak = null;
-			changed = false;
+			changed = sends;
 			clean = true;
 			left = 0;
 			return true;
@@ -598,6 +620,9 @@ export function createLiveEngine(
 					(group) => [viewOf(group, inUse, steps).seen, group.strength] as const,
 				);
 				if (input) own.push([open, [1, 1, 1]]);
+				if (sends) own.push([thrown, [1, 1, 1]]);
+				if (turnsOver) passes = PASSES_AT_ONCE;
+				turnsOver = false;
 				encoder.clearBuffer(sent, 0, patches * 16);
 				steps.push(...own.map(([seen, strength], n) => driveOf(n, seen, strength)));
 				const times = peakOf(now) / Math.max(1e-30, (peak ??= peakOf(then)));

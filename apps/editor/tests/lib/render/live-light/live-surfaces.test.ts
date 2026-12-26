@@ -54,6 +54,19 @@ describe('surfaces of a World that is edited', () => {
 		expect(changesOf(clear, surfaces(glass('amber')), table)).toBe('other-glass');
 	});
 
+	it('name the bodies that throw light: solids, and metal as polished as it was solved', () => {
+		const glass = new MeshStandardMaterial();
+		glass.userData.biskiqOpticalSolid = { key: 'clear' };
+		const brass = new MeshStandardMaterial({ metalness: 1, roughness: 0.1 });
+		const world = surfaces(drawn('orb', 1, glass), drawn('drum', 2, brass), drawn('wall', 4, white));
+		const [orb, drum] = [...world.keys()];
+		const changes = changesOf(world, surfaces(drawn('orb', 1.5, glass), drawn('drum', 2, brass), drawn('wall', 4, white)), table);
+		if (typeof changes === 'string') throw new Error(changes);
+		expect([...changes.casters].sort()).toEqual([orb, drum].sort());
+		expect(changes.moves).toEqual([{ path: orb, by: [0.5, 0, 0] }]);
+		expect(world.get(drum!)!.gloss[0]).toMatchObject({ metal: true, roughness: 0.1 });
+	});
+
 	it('are left to the solve when one is turned, of another shape or gone', () => {
 		const turned = drawn('a', 0, white);
 		turned.rotation.y = 0.1;

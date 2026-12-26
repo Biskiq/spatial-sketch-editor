@@ -61,6 +61,8 @@ export type LiveKit = {
 		readonly normals: number;
 	};
 	readonly sheets: Float32Array;
+	/** What the World draws each row of `sheets` with (`drawableIdOf`). */
+	readonly materials: readonly string[];
 	/** Least and greatest corner of each entry of the geometry. */
 	readonly boxes: Float64Array;
 	/** Occurrences, by the number that entries and owners give. */
@@ -70,6 +72,7 @@ export type LiveKit = {
 	/** Of each patch: the occurrence that it belongs to. */
 	readonly owners: Uint32Array;
 	readonly patches: number;
+	readonly areas: Float32Array;
 	/** Points of each patch that look at a lamp. */
 	readonly samples: number;
 	/** Of each point: position and first emitter number, normal and second. A first below zero: none. */
@@ -215,11 +218,13 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 		geometry: packed.geometry,
 		at: { entries, triangles, normals },
 		sheets,
+		materials: packed.materials.map(({ id, drawableId }) => drawableId ?? id),
 		boxes: packed.boxes,
 		paths: packed.paths,
 		places: packPatchReferences(packed, set.occurrences),
 		owners,
 		patches: n,
+		areas: Float32Array.from(set.patches, ({ area }) => area),
 		samples,
 		points,
 		light: sent,

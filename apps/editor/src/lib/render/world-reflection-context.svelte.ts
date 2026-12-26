@@ -77,6 +77,8 @@ import { faceSummary } from './reflection/face-summary';
 const KEY = Symbol('World reflections');
 const ORIGIN_CLEARANCE = 0.02;
 const FALLBACK_WAIT_MS = 1_000;
+/** How long an edited World rests before the Room is captured anew for what mirrors it. */
+const CAPTURE_REST_MS = 120;
 const TELEMETRY_LIMIT = 4_000;
 
 export type WorldTelemetryLog = {
@@ -604,16 +606,24 @@ export function provideWorldReflections(
 		fallbackTimer = null;
 	}
 
+	/** Whether metal mirrors the Room of a moment ago until it is captured as it is now. */
+	let keepsCapture = false;
 	function requestCapture(retry = false): void {
 		if (
 			disposed ||
 			captureSuspended ||
-			skylight?.blocksReflectionCapture() ||
 			pendingPlan === null ||
 			captureRequestedKey === pendingPlan.key
 		)
 			return;
-		if (installedLocal !== null && installedLocal.local !== undefined) return;
+		const follows = skylight?.followsEdits() === true;
+		if (skylight?.blocksReflectionCapture() && !follows) {
+			// The light no longer follows, so what is mirrored has become the past.
+			if (keepsCapture) requestFallback();
+			keepsCapture = false;
+			return;
+		}
+		if (installedLocal !== null && installedLocal.local !== undefined && !keepsCapture) return;
 		captureRequestedKey = pendingPlan.key;
 		clearFallbackTimer();
 		const request = capture.request(pendingPlan);
@@ -703,12 +713,27 @@ export function provideWorldReflections(
 		if (roomChanged) selectionRevision += 1;
 		pendingPlan = plan;
 		captureRequestedKey = null;
+		clearFallbackTimer();
+		const mirrored = installedLocal?.local;
+		keepsCapture =
+			mirrored !== undefined &&
+			!roomChanged &&
+			boxKey(mirrored.box) === boxKey(room.box) &&
+			skylight?.followsEdits() === true;
+		if (keepsCapture) {
+			fallbackTimer = setTimeout(() => {
+				fallbackTimer = null;
+				requestCapture();
+			}, CAPTURE_REST_MS);
+			invalidate();
+			publish();
+			return;
+		}
 		localPhase = 'fallback';
 		// The fallback is requested first and the capture follows its install, so an
 		// already-admitted metal keeps P5's field instead of blinking to none.
 		requestFallback();
 		if (installedLocal !== null && installedLocal.local === undefined) requestCapture();
-		clearFallbackTimer();
 		fallbackTimer = setTimeout(() => {
 			fallbackTimer = null;
 			requestCapture();
@@ -1584,9 +1609,9 @@ export function provideWorldReflections(
 				return { updated, materials };
 			},
 			/** DEV-only live-pixel A/B gate for the raster navigation term. */
-			setCausticNavigationPresentation(enabled: boolean): unknown {
+			setCausticNavigationPresentation(enabled: boolean, returned = enabled): unknown {
 				const changed =
-					renderResources?.skylight?.setCausticNavigationPresentation?.(enabled) ?? null;
+					renderResources?.skylight?.setCausticNavigationPresentation?.(enabled, returned) ?? null;
 				invalidate();
 				return { enabled: changed, inspect: this.causticNavigationInspection?.() ?? null };
 			},

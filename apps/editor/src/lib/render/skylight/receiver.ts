@@ -5,11 +5,14 @@ import {
 	FloatType,
 	HalfFloatType,
 	LinearFilter,
+	Matrix4,
 	RedFormat,
 	RGFormat,
 	RGBAFormat,
+	Vector2,
 	Vector3,
 	Vector4,
+	type Texture,
 } from 'three';
 import {
 	attribute,
@@ -35,6 +38,7 @@ import {
 	vec3,
 	vec4,
 } from 'three/tsl';
+import type { CausticView } from '../live-light/stage';
 import type { AtlasResult } from './atlas';
 import { HIT_FACING } from './bounce-material';
 import { bindSkylightMaterial, createMaterialBinding } from './environment-binding';
@@ -169,6 +173,12 @@ function receiverUniforms(zeroHalf: DataTexture, zeroFloat: DataTexture) {
 		causticDecode: uniform(1),
 		causticEnabled: uniform(0),
 		causticReturnEnabled: uniform(0),
+		/** Caustic light as one view sees it: a picture, how it was taken, and how to read it. */
+		thrown: uniformTexture(zeroHalf),
+		thrownView: uniform(new Matrix4()),
+		thrownEye: uniform(new Vector3()),
+		thrownSize: uniform(new Vector2(1, 1)),
+		thrownDecode: uniform(0),
 		enabled: uniform(0),
 		geographic: uniform(0),
 		/** A lattice has been installed at least once; its extent stays known after a detach. */
@@ -382,6 +392,49 @@ function lightingRead(
 	});
 }
 
+/** Caustic light on a point, if the view that it was found for sees that point. */
+function thrownRead({ thrown, thrownView, thrownEye, thrownSize, thrownDecode }: ReceiverUniforms) {
+	return Fn(() => {
+		const sum = vec3(0).toVar();
+		const total = float(0).toVar();
+		If(thrownDecode.greaterThan(0), () => {
+			const clip = thrownView.mul(vec4(positionWorld, 1)).toVar();
+			If(clip.w.greaterThan(0), () => {
+				const at = clip.xy
+					.div(clip.w)
+					.mul(vec2(0.5, -0.5))
+					.add(0.5)
+					.mul(thrownSize)
+					.sub(0.5)
+					.toVar();
+				const base = at.floor().toVar();
+				const share = at.fract().toVar();
+				const far = positionWorld.distance(thrownEye).toVar();
+				Loop(4, ({ i }) => {
+					const corner = vec2(i.mod(int(2)), i.div(int(2)));
+					const pixel = base.add(corner).toVar();
+					const inside = pixel
+						.greaterThanEqual(vec2(0))
+						.all()
+						.and(pixel.lessThan(thrownSize).all());
+					If(inside, () => {
+						const light = textureLoad(thrown, ivec2(pixel)).toVar();
+						// Another surface is seen there.
+						const same = light.a.equal(0).or(light.a.sub(far).abs().lessThan(far.mul(0.03)));
+						If(same, () => {
+							const weights = mix(share.oneMinus(), share, corner);
+							const weight = weights.x.mul(weights.y);
+							sum.addAssign(light.rgb.mul(weight));
+							total.addAssign(weight);
+						});
+					});
+				});
+			});
+		});
+		return sum.mul(thrownDecode).div(total.max(1e-4));
+	});
+}
+
 export function createSkylightReceiver() {
 	const surfaces = createSurfaceReceiver();
 	const zeroHalf = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
@@ -430,21 +483,27 @@ export function createSkylightReceiver() {
 		display: read.display,
 		direct: read.direct,
 		correction: read.correction,
-		caustic: read.causticRaw,
+		caustic: () => read.causticRaw().add(thrownRead(uniforms)()),
 		causticReturn: read.causticReturn,
 		ground: exteriorGround,
 	});
 
 	let storage: (ReturnType<typeof makeTextures> & { causticField?: DataTexture }) | null = null;
 	const causticInvalidationListeners = new Set<() => void>();
+	let thrownTexture: DataTexture | null = null;
+	let thrownScale = 0;
 	let causticSiteInstalled = false;
 	let causticChartInstalled = false;
 	let causticPresentationEnabled = true;
+	let causticReturnPresentationEnabled = true;
 
 	/** Apply the presentation gate without changing the installed bank or uniforms. */
 	function applyCausticPresentation(): void {
 		causticEnabled.value = causticPresentationEnabled && causticSiteInstalled ? 1 : 0;
-		causticReturnEnabled.value = causticPresentationEnabled && causticChartInstalled ? 1 : 0;
+		causticReturnEnabled.value = causticReturnPresentationEnabled && causticChartInstalled ? 1 : 0;
+		// Never both that which was found for one view and that which holds for all.
+		const settled = causticSiteInstalled || causticChartInstalled;
+		uniforms.thrownDecode.value = causticPresentationEnabled && !settled ? thrownScale : 0;
 	}
 
 	function clearCausticNavigationBanks(): void {
@@ -659,13 +718,41 @@ export function createSkylightReceiver() {
 			return true;
 		},
 		clearCausticNavigation,
+		/** Whether settled caustic light is on screen. */
+		hasCaustics: () => causticSiteInstalled || causticChartInstalled,
+		/** Whether surfaces show what they send on of caustic light; only a comparison turns it off. */
+		showsReturn: () => causticReturnPresentationEnabled,
+		/** Shows caustic light that was found for one view; its picture is written by whoever asks. */
+		causticView(view: CausticView | null): Texture | null {
+			thrownScale = view?.decode ?? 0;
+			applyCausticPresentation();
+			if (!view) return null;
+			const { width, height, full, eye } = view;
+			if (thrownTexture?.image.width !== width || thrownTexture.image.height !== height) {
+				thrownTexture?.dispose();
+				thrownTexture = new DataTexture(
+					new Uint16Array(4 * width * height),
+					width,
+					height,
+					RGBAFormat,
+					HalfFloatType,
+				);
+				thrownTexture.needsUpdate = true;
+				uniforms.thrown.value = thrownTexture;
+			}
+			uniforms.thrownView.value.fromArray(full);
+			uniforms.thrownEye.value.set(...eye);
+			uniforms.thrownSize.value.set(width, height);
+			return thrownTexture;
+		},
 		/**
 		 * Qualification/tests: suppress only the raster navigation presentation for
 		 * a live-pixel A/B comparison. The installed bank, controller and request
 		 * state stay unchanged; enabling restores the same cells without upload.
 		 */
-		setCausticNavigationPresentation(enabled: boolean): boolean {
+		setCausticNavigationPresentation(enabled: boolean, returned = enabled): boolean {
 			causticPresentationEnabled = enabled;
+			causticReturnPresentationEnabled = returned;
 			applyCausticPresentation();
 			return causticPresentationEnabled;
 		},
@@ -719,6 +806,10 @@ export function createSkylightReceiver() {
 				for (const item of Object.values(storage)) item.dispose();
 				storage = null;
 			}
+			thrownScale = 0;
+			applyCausticPresentation();
+			thrownTexture?.dispose();
+			thrownTexture = null;
 			zeroHalf.dispose();
 			zeroFloat.dispose();
 		},

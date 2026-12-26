@@ -24,6 +24,15 @@ import {
 	type LiveKernels,
 	type ShownBank,
 } from './engine';
+import {
+	CAUSTIC_DECODE,
+	causticSize,
+	compileCausticKernels,
+	createLiveCaustics,
+	type CausticKernels,
+	type LiveCaustics,
+	type LiveView,
+} from './caustics';
 import { kitBytes } from './kit';
 import { liveLamps } from './lamps';
 import { changesOf, sameSurfaces, type Surfaces } from './surfaces';
@@ -35,6 +44,21 @@ export type LiveReceiver = {
 	displayTargets(): { readonly sites: Target; readonly charts: Target | null } | null;
 	decodeDisplay(sites: number | undefined, charts: number | undefined): void;
 	carrySurfaces(carried: readonly CarriedSurface[]): void;
+	/** Whether the settled caustic light is on screen, so that none has to be found here. */
+	hasCaustics(): boolean;
+	showsReturn(): boolean;
+	/** The picture of caustic light that this view reads, or none. */
+	causticView(view: CausticView | null): Texture | null;
+};
+/** How long a view stands still before light is found for it ahead of time (ms). */
+const REST_MS = 300;
+
+export type CausticView = {
+	readonly width: number;
+	readonly height: number;
+	readonly full: ArrayLike<number>;
+	readonly eye: readonly [number, number, number];
+	readonly decode: number;
 };
 /** All that light comes from, and `air`, which names what lies between the surfaces. */
 export type LiveScene = {
@@ -61,6 +85,8 @@ export type LiveStats = {
 	/** From the solve on screen until lamps can be followed. */
 	readonly readyMs: number;
 	readonly bytes: number;
+	/** Frames of photons behind the caustic light that this view shows. */
+	readonly thrown?: number;
 };
 type Copy = GpuEncoder & {
 	copyBufferToTexture(from: object, to: object, size: object): void;
@@ -84,7 +110,7 @@ export function createLiveLight(options: {
 		initTexture(texture: Texture): void;
 	};
 	const device = three.backend.device ?? null;
-	let kernels: Promise<LiveKernels> | null = null;
+	let kernels: Promise<readonly [LiveKernels, CausticKernels]> | null = null;
 	let work: AbortController | null = null;
 	type Targets = NonNullable<ReturnType<LiveReceiver['displayTargets']>>;
 	const sameTarget = (a: Target | null, b: Target | null) =>
@@ -95,6 +121,7 @@ export function createLiveLight(options: {
 		readonly scene: LiveScene;
 		readonly layout: string;
 		readonly engine: LiveEngine;
+		readonly caustics: LiveCaustics;
 		readonly lease: CapacityLease;
 		readonly bytes: number;
 		readonly readyMs: number;
@@ -106,8 +133,13 @@ export function createLiveLight(options: {
 	const written = new Map<Texture, number>();
 	let stats: LiveStats = { refused: null, ready: false, frames: 0, readyMs: 0, bytes: 0 };
 
+	/** The view that was drawn last, and since when it has stood still. */
+	let stood = { key: '', since: 0 };
+	let rest: ReturnType<typeof setTimeout> | null = null;
+
 	function end(made: Live | undefined | null): void {
 		made?.engine.end();
+		made?.caustics.end();
 		if (made && !made.lease.released()) made.lease.release();
 	}
 	function forgetNext(): void {
@@ -117,9 +149,12 @@ export function createLiveLight(options: {
 	function drop(): void {
 		work?.abort();
 		work = null;
+		if (rest !== null) clearTimeout(rest);
+		rest = null;
 		written.clear();
 		forgetNext();
 		end(live);
+		if (live) receiver.causticView(null);
 		live = null;
 		stats = { ...stats, ready: false, bytes: 0 };
 	}
@@ -160,7 +195,7 @@ export function createLiveLight(options: {
 		const started = performance.now();
 		const { sources, display } = basis;
 		const [made, outcome] = await Promise.all([
-			(kernels ??= compileLiveKernels(device!)),
+			(kernels ??= Promise.all([compileLiveKernels(device!), compileCausticKernels(device!)])),
 			options.kit(
 				{
 					...basis.request,
@@ -179,7 +214,7 @@ export function createLiveLight(options: {
 		if (!lease) return 'optical-budget';
 		let engine: LiveEngine | null = null;
 		const room = await hasRoom(device!, () => {
-			engine = createLiveEngine(device!, made, kit, banks, world);
+			engine = createLiveEngine(device!, made[0], kit, banks, world);
 		});
 		if (signal.aborted || !room) {
 			(engine as LiveEngine | null)?.end();
@@ -189,8 +224,15 @@ export function createLiveLight(options: {
 		// The device has its own copy of the kit now.
 		lease.resize({ gpu, cpu: 0 });
 		const { scene, layout } = basis;
+		const gloss = new Map(
+			[...scene.surfaces!.values()].flatMap(({ drawables, gloss: own }) =>
+				drawables.flatMap((id, slot) => (own[slot] ? [[id, own[slot]] as const] : [])),
+			),
+		);
+		const caustics = createLiveCaustics(device!, made[1], kit, engine!, gloss);
+		caustics.follow(world);
 		const readyMs = performance.now() - started;
-		return { scene, layout, engine: engine!, lease, bytes: gpu, readyMs };
+		return { scene, layout, engine: engine!, caustics, lease, bytes: gpu, readyMs };
 	}
 	function take(made: Live): void {
 		live = made;
@@ -203,6 +245,81 @@ export function createLiveLight(options: {
 		live.scene.air === scene.air &&
 		sameSurfaces(live.scene.surfaces, scene.surfaces) &&
 		live.layout === layout;
+
+	/**
+	 * Until the settled caustic light is there, what glass and metal throw is found for this view.
+	 * Once it is there, some is found all the same when the view rests, for the next edit.
+	 */
+	function throwLight(caustics: LiveCaustics, view: LiveView | null): void {
+		if (!view || !caustics.any()) {
+			receiver.causticView(null);
+			return;
+		}
+		const ahead = receiver.hasCaustics();
+		if (ahead) {
+			receiver.causticView(null);
+			const key = Array.from(view.full, (v) => v.toPrecision(7)).join();
+			if (key !== stood.key) stood = { key, since: performance.now() };
+			const wait = REST_MS - (performance.now() - stood.since);
+			if (wait > 0) {
+				rest ??= setTimeout(() => {
+					rest = null;
+					invalidate();
+				}, wait);
+				return;
+			}
+		}
+		if (!caustics.pending(view, ahead)) return;
+		const { width, height } = causticSize(view);
+		const { full, eye } = view;
+		const encoder = device!.createCommandEncoder();
+		const { shown } = caustics.encode(encoder, view);
+		if (!ahead) {
+			const texture = receiver.causticView({ width, height, full, eye, decode: CAUSTIC_DECODE });
+			if (texture) three.initTexture(texture);
+			const to = texture && three.backend.get(texture).texture;
+			if (to)
+				(encoder as Copy).copyBufferToTexture(
+					{ buffer: shown, bytesPerRow: width * 8, rowsPerImage: height },
+					{ texture: to },
+					{ width, height },
+				);
+		}
+		device!.queue.submit([encoder.finish()]);
+		if (!ahead && caustics.better()) live?.engine.thrownAnew();
+		if (caustics.pending(view, ahead) || live?.engine.pending()) invalidate();
+	}
+
+	/** Brings the light that surfaces send each other up to date. */
+	function bounceLight(engine: LiveEngine): void {
+		const targets = receiver.displayTargets();
+		if (
+			!targets ||
+			!home ||
+			!sameTarget(targets.sites, home.sites) ||
+			!sameTarget(targets.charts, home.charts)
+		) {
+			drop();
+			stats = { ...stats, refused: 'other-textures' };
+			return;
+		}
+		const lost = [...written].some(([texture, version]) => texture.version !== version);
+		if (!engine.pending() && !lost) return;
+		const encoder = device!.createCommandEncoder();
+		engine.encode(encoder);
+		const { sites, charts } = engine.shown;
+		const [siteDone, chartsDone] = [
+			sites && put(encoder, sites, targets.sites),
+			charts && targets.charts && put(encoder, charts, targets.charts),
+		];
+		device!.queue.submit([encoder.finish()]);
+		receiver.decodeDisplay(
+			siteDone ? sites!.decode : undefined,
+			chartsDone ? charts!.decode : undefined,
+		);
+		stats = { ...stats, frames: stats.frames + 1 };
+		if (engine.pending()) invalidate();
+	}
 
 	/** Puts a frame into the texture that surfaces read. */
 	function put(
@@ -250,6 +367,7 @@ export function createLiveLight(options: {
 				typeof world !== 'string' &&
 				live!.engine.rebase(banksOf(basis.display), world)
 			) {
+				live!.caustics.follow(world);
 				written.clear();
 				return;
 			}
@@ -290,44 +408,25 @@ export function createLiveLight(options: {
 				return false;
 			}
 			carry(scene, world as LiveWorld);
+			live!.caustics.follow(world as LiveWorld);
 			invalidate();
 			return true;
 		},
-		/** Before each picture: brings the light up to date. */
-		frame(): void {
-			if (!live) return;
-			const targets = receiver.displayTargets();
-			if (
-				!targets ||
-				!home ||
-				!sameTarget(targets.sites, home.sites) ||
-				!sameTarget(targets.charts, home.charts)
-			) {
-				drop();
-				stats = { ...stats, refused: 'other-textures' };
-				return;
+		/** Before each picture: brings the light up to date, and that which `view` sees thrown. */
+		frame(view: LiveView | null): void {
+			if (live) {
+				// The settled light has its own share of this.
+				live.engine.sendThrown(
+					view !== null && live.caustics.any() && !receiver.hasCaustics() && receiver.showsReturn(),
+				);
+				bounceLight(live.engine);
 			}
-			const { engine } = live;
-			const lost = [...written].some(([texture, version]) => texture.version !== version);
-			if (!engine.pending() && !lost) return;
-			const encoder = device!.createCommandEncoder();
-			engine.encode(encoder);
-			const { sites, charts } = engine.shown;
-			const [siteDone, chartsDone] = [
-				sites && put(encoder, sites, targets.sites),
-				charts && targets.charts && put(encoder, charts, targets.charts),
-			];
-			device!.queue.submit([encoder.finish()]);
-			receiver.decodeDisplay(
-				siteDone ? sites!.decode : undefined,
-				chartsDone ? charts!.decode : undefined,
-			);
-			stats = { ...stats, frames: stats.frames + 1 };
-			if (engine.pending()) invalidate();
+			// Photons fly past the surfaces as the engine has just moved them.
+			if (live) throwLight(live.caustics, view);
 		},
 		/** Whether what is on screen follows an edit away from the solve. */
 		following: () => live !== null && (live.engine.apart() || live.engine.pending()),
 		drop,
-		stats: () => stats,
+		stats: (): LiveStats => ({ ...stats, thrown: live?.caustics.frames() ?? 0 }),
 	};
 }

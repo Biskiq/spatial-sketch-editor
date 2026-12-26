@@ -198,6 +198,8 @@ try {
 		return window.g4Exhibition.load({ revisionId: 'live-0', ...options });
 	}, base);
 	await page.evaluate(() => window.g4Exhibition.setNamedPose('gallery'));
+	// Light that glass throws and surfaces send on is settled in a bank of its own. This compares the other light.
+	await page.evaluate(() => window.__biskiqWorldQualification.stage.setCausticNavigationPresentation(true, false));
 	const first = await until('ready', (s) => s.live?.ready || s.live?.refused);
 	out.ready = { ms: Date.now() - started, live: first.live, settledMs: first.bounce.settledMs };
 	console.log(JSON.stringify(out.ready));

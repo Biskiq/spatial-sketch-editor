@@ -16,7 +16,7 @@ export type GpuPipeline = { getBindGroupLayout(index: number): unknown };
 type GpuPass = {
 	setPipeline(pipeline: GpuPipeline): void;
 	setBindGroup(index: number, group: unknown, offsets?: number[]): void;
-	dispatchWorkgroups(x: number): void;
+	dispatchWorkgroups(x: number, y?: number): void;
 	end(): void;
 };
 export type GpuEncoder = {
