@@ -196,12 +196,26 @@ describe('WS6 terminal checks', () => {
 		).toEqual([true, true]);
 	});
 
-	it('judges gathered sheets by their samples, and says when these found too little', () => {
+	it('judges gathered sheets by their own samples, and never borrows another sheet’s evidence', () => {
 		const lit = { positiveRoots: 64, absoluteTotal: 200, maxAbsolute: 1 };
-		const [pane] = screenGatheredSheets('sun', ['pane'], [lit, lit]);
+		const [pane] = screenGatheredSheets('sun', ['pane'], new Map([['pane', [lit, lit]]]));
 		expect(pane).toEqual({ sourceId: 'sun', casterId: 'pane', sparse: false, reasons: [], gathered: true });
-		expect(screenGatheredSheets('sun', ['pane'], [lit, { ...lit, maxAbsolute: 50 }])[0]!.sparse).toBe(true);
+		expect(
+			screenGatheredSheets('sun', ['pane'], new Map([['pane', [lit, { ...lit, maxAbsolute: 50 }]]]))[0]!.sparse,
+		).toBe(true);
 		expect(screenGatheredSheets('sun', ['pane'], undefined)[0]!.reasons).toEqual(['unobserved-caster']);
+		// Two panes: pane-a is well-sampled, pane-b is absent or zero -> pane-b must fail as unobserved-caster.
+		const two = screenGatheredSheets(
+			'sun',
+			['pane-a', 'pane-b'],
+			new Map([
+				['pane-a', [lit, lit]],
+				['pane-b', [{ positiveRoots: 0, absoluteTotal: 0, maxAbsolute: 0 }, { positiveRoots: 0, absoluteTotal: 0, maxAbsolute: 0 }]],
+			]),
+		);
+		expect(two[0]!.sparse).toBe(false);
+		expect(two[1]!.sparse).toBe(true);
+		expect(two[1]!.reasons).toEqual(['unobserved-caster']);
 	});
 
 	it('counts gathered light in the goal and follows its strength', () => {

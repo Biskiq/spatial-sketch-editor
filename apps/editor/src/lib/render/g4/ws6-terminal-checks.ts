@@ -561,15 +561,20 @@ function screenOf(
 }
 
 /**
- * Sheets whose light the receivers gather. Every cell samples every sheet, so none can be missed the
- * way that a rare path is, and all of them are judged by the samples of their source.
+ * Sheets whose light the receivers gather. Each sheet is judged strictly by its own physical
+ * per-sheet evidence; sheets without recorded evidence remain explicitly unresolved and never
+ * borrow another sheet's deposits.
  */
 export const screenGatheredSheets = (
 	sourceId: string,
 	sheets: readonly string[],
-	evidence: readonly Ws6SparseReplicateSums[] | undefined,
+	evidenceBySheet: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]> | undefined,
 ): Ws6CasterScreen[] =>
-	sheets.map((casterId) => ({
-		...screenOf(sourceId, casterId, evidence),
-		gathered: true as const,
-	}));
+	sheets.map((casterId) => {
+		const entries = evidenceBySheet?.get(casterId);
+		const anyObserved = entries?.some((e) => e.positiveRoots > 0 || e.absoluteTotal > 0) ?? false;
+		return {
+			...screenOf(sourceId, casterId, anyObserved ? entries : undefined),
+			gathered: true as const,
+		};
+	});

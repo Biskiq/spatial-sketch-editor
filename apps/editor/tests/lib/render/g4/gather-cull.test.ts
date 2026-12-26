@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { Ws6CasterScreenTally } from '$lib/render/g4/ws6-terminal-checks';
+import { DoubleSide, FrontSide, Mesh, MeshStandardMaterial, PlaneGeometry, type Material } from 'three';
+import { admitForwardSources } from '$lib/render/g4/forward-source-admission';
+import { createGatheredLightSteps } from '$lib/render/g4/gathered-light';
+import { openGatherBlocks } from '$lib/render/g4/gather-block';
+import type { ReceiverMesh } from '$lib/render/g4/receiver-coverage';
+import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
+import type { V1PatchChartBinding } from '$lib/render/g4/receiver-v1-geometry';
+import { screenGatheredSheets, Ws6CasterScreenTally } from '$lib/render/g4/ws6-terminal-checks';
+import { createOpticalCapture } from '$lib/render/optics/capture';
+import { drainSteps } from '$lib/render/optics/cooperative';
+import { OpticalScene } from '$lib/render/optics/scene';
+import type { SurfaceShading } from '$lib/render/optics/types';
+import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
 
 type Vec3 = readonly [number, number, number];
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -155,6 +167,166 @@ describe('Ws6CasterScreenTally physical attribution (no byAim evidence manufactu
 		for (let r = 0; r < 8; r++) {
 			expect(screened!.reasons).toContain(`replicate-${r}:fewer-than-32-positive-roots`);
 			expect(screened!.reasons).toContain(`replicate-${r}:root-exceeds-1-percent`);
+		}
+	});
+});
+
+describe('Gathered-sheet per-sheet physical evidence and per-draw root aggregation', () => {
+	const matteShading: SurfaceShading = {
+		rho: [0.6, 0.6, 0.6],
+		f0: [0.04, 0.04, 0.04],
+		roughness: 0.9,
+		metalness: 0,
+		emission: [0, 0, 0],
+		labels: [],
+	};
+
+	async function buildTwoPaneScene(blockerSizeB: number) {
+		const part = (
+			name: string,
+			material: Material,
+			w: number,
+			h: number,
+			at: [number, number, number],
+			tiltX = -Math.PI / 2,
+		) => {
+			const mesh = new Mesh(new PlaneGeometry(w, h), material);
+			mesh.name = name;
+			mesh.uuid = name;
+			mesh.position.set(...at);
+			mesh.rotation.set(tiltX, 0, 0);
+			mesh.receiveShadow = true;
+			mesh.updateMatrixWorld();
+			return mesh;
+		};
+		const paneMat = createThinPaneMaterial({ colour: '#ffffff', roughness: 0.04 }).material;
+		const floorMat = new MeshStandardMaterial({ side: FrontSide });
+		const wallMat = new MeshStandardMaterial({ side: DoubleSide });
+		const meshes = [
+			part('pane-a', paneMat, 1.0, 1.0, [-1.5, 1.0, 0]),
+			part('pane-b', paneMat, 1.0, 1.0, [1.5, 1.0, 0]),
+			part('floor', floorMat, 6.0, 2.0, [0, 0, 0]),
+		];
+		if (blockerSizeB > 0) {
+			// Place opaque lid right above pane-b to block sunlight to pane-b.
+			meshes.push(part('blocker-b', wallMat, blockerSizeB, blockerSizeB, [1.5, 1.5, 0]));
+		}
+		const captured = await createOpticalCapture()(
+			meshes,
+			{ project: 'two-pane', source: 1, assets: 0, acceptance: 1 },
+			null,
+		);
+		const scene = new OpticalScene();
+		expect(scene.install(captured.update).status).toBe('installed');
+		const { admitted } = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0, 1, 0], angularRadius: 0.005 },
+				irradiance: [100, 100, 100],
+				calibration: 'exact-normal-irradiance',
+			},
+			{ kind: 'sky', sourceId: 'sky', field: { kind: 'uniform', radiance: [5, 5, 5] } },
+		]);
+		const materials = [...scene.occurrences.values()].flatMap((o) => o.materials);
+		const matte = materials.find((m) => m?.surface.kind === 'opaque')!.id;
+		// 16 x 4 floor grid covering x in [-3, 3], z in [-1, 1]
+		const nx = 16;
+		const nz = 4;
+		const cells = Array.from({ length: nx * nz }, (_, k) => {
+			const ix = k % nx;
+			const iz = Math.floor(k / nx);
+			const x0 = -3 + (6 * ix) / nx;
+			const x1 = -3 + (6 * (ix + 1)) / nx;
+			const z0 = -1 + (2 * iz) / nz;
+			const z1 = -1 + (2 * (iz + 1)) / nz;
+			return {
+				cellId: `c${k}`,
+				isLeaf: true,
+				polygon: [
+					[x0, z0],
+					[x1, z0],
+					[x1, z1],
+					[x0, z1],
+				],
+				chartAreaScaleM2: 1,
+				coveredAreaM2: (6 / nx) * (2 / nz),
+			};
+		});
+		const sheets = drainSteps(gatherSheetsSteps(scene));
+		const panePaths = [...sheets.byPath.keys()].sort();
+		return {
+			scene,
+			sheets,
+			panePaths,
+			input: {
+				ctx: { scene },
+				mesh: { cells } as unknown as ReceiverMesh,
+				bindings: [
+					{
+						patchKey: 'floor',
+						material: matte,
+						frame: { origin: [0, 0, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1], normal: [0, 1, 0] },
+					},
+				] as unknown as V1PatchChartBinding[],
+				leafPatchKeys: Object.fromEntries(cells.map((c) => [c.cellId, 'floor'])),
+				sheets,
+				sources: admitted.filter(isGatheredSource),
+				seed: 17,
+				shadingByMaterialId: new Map([[matte, matteShading]]),
+			},
+		};
+	}
+
+	it('never lets an occluded pane pass using another pane’s gathered evidence', async () => {
+		const { panePaths, input } = await buildTwoPaneScene(1.5);
+		expect(panePaths).toHaveLength(2);
+		const light = drainSteps(createGatheredLightSteps(input));
+		light.ask(8, 32);
+		const steps = light.finishSteps();
+		for (let step = steps.next(); !step.done; step = steps.next()) {
+			if (step.value) await step.value;
+		}
+		const sunField = light.read('sun')!;
+		const screened = screenGatheredSheets('sun', panePaths, sunField.sheetEvidence);
+		const byPath = new Map(screened.map((s) => [s.casterId, s]));
+		const paneA = panePaths.find((p) => p.includes('pane-a'))!;
+		const paneB = panePaths.find((p) => p.includes('pane-b'))!;
+		expect(byPath.get(paneA)!.sparse).toBe(false);
+		expect(byPath.get(paneB)!.sparse).toBe(true);
+		expect(byPath.get(paneB)!.reasons).toEqual(['unobserved-caster']);
+	});
+
+	it('aggregates reflection and transmission from the same draw into one positive root', async () => {
+		// Smooth pane under uniform sky: each sky draw hitting the pane evaluates BOTH reflected and transmitted branches.
+		const { scene, sheets, input } = await buildTwoPaneScene(0);
+		const light = drainSteps(createGatheredLightSteps(input));
+		const blocks = openGatherBlocks(scene, sheets, light.setup);
+		const skyIndex = light.setup.sources.findIndex((s) => s.kind === 'sky');
+		const samplesPerCell = 8;
+		const cellCount = light.setup.cells.count;
+		const block = drainSteps(
+			blocks.steps({
+				source: skyIndex,
+				from: 0,
+				to: cellCount,
+				samples: samplesPerCell,
+				batches: 1,
+				batch: null,
+				visit: 0,
+			}),
+		);
+		// Total positive roots in a single batch can NEVER exceed total draws (cellCount * samplesPerCell),
+		// even when reflection and transmission both deposit on the same draw.
+		const totalDraws = cellCount * samplesPerCell;
+		expect(block.lit[0]!).toBeGreaterThan(0);
+		expect(block.lit[0]!).toBeLessThanOrEqual(totalDraws);
+		// Same invariant per sheet!
+		expect(block.sheetLit).toBeDefined();
+		const sheetCount = block.sheetPaths!.length;
+		for (let s = 0; s < sheetCount; s++) {
+			expect(block.sheetLit![s * 3]!).toBeGreaterThan(0);
+			expect(block.sheetLit![s * 3]!).toBeLessThanOrEqual(totalDraws);
 		}
 	});
 });

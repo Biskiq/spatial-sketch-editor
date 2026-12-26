@@ -3257,7 +3257,7 @@ async function runProductionSession(
 					? screenGatheredSheets(
 							sourceId,
 							gatheredSheetPaths,
-							gatheredLight.read(sourceId)?.evidence,
+							gatheredLight.read(sourceId)?.sheetEvidence,
 						)
 					: [],
 			);

@@ -39,6 +39,7 @@ import {
 	GATHER_REDUCED_RECORD,
 	GATHER_ROWS,
 	GATHER_SAMPLE,
+	GATHER_TRACKED_SHEETS,
 	GATHER_UNIFORM_WORDS,
 	gatherProgram,
 	SAMPLE,
@@ -128,7 +129,9 @@ export function createGpuGatherTracer(options: {
 		const rects = rows.add(3 * emitters.length);
 		for (const [i, { center, u, v }] of emitters.entries())
 			for (const [k, value] of [center, u, v].entries()) rows.floats(rects + 3 * i + k, value);
-		const groups = packSheets(rows, sheets, packed);
+		const sheetPaths = [...sheets.byPath.keys()].sort();
+		const sheetIndexByPath = new Map(sheetPaths.map((path, index) => [path, index]));
+		const groups = packSheets(rows, sheets, packed, sheetIndexByPath);
 		const sourceRows = sources.map((source) => packGathered(rows, source));
 		const triangles = cells.starts[cells.count]!;
 		const first = rows.add(cells.count + 1 + GATHER_ROWS.triangle * triangles);
@@ -223,6 +226,8 @@ export function createGpuGatherTracer(options: {
 			uniforms,
 			sourceRows,
 			cellCanReduce,
+			sheetPaths,
+			sheetIndexByPath,
 		};
 	}
 
@@ -232,7 +237,20 @@ export function createGpuGatherTracer(options: {
 		const base = yield* packBase(input);
 		if (typeof base === 'string') return base;
 		const { cells, sources } = input.setup;
-		const { packed, materials, blocks, table, litFrom, uniforms, sourceRows, cellCanReduce } = base;
+		const {
+			packed,
+			materials,
+			blocks,
+			table,
+			litFrom,
+			uniforms,
+			sourceRows,
+			cellCanReduce,
+			sheetPaths,
+			sheetIndexByPath,
+		} = base;
+		const trackedSheetCount = Math.min(sheetPaths.length, GATHER_TRACKED_SHEETS);
+		const trackedSheetPaths = sheetPaths.slice(0, trackedSheetCount);
 		const litMap = new Map<number, number>();
 		const streamOf = ({ source, batch }: GatherRequest) => source * GATHER_BATCHES + (batch ?? 0);
 		const batchesOf = ({ batch, batches }: GatherRequest) => (batch === null ? batches : 1);
@@ -257,7 +275,7 @@ export function createGpuGatherTracer(options: {
 				if (batch !== null && !litMap.has(stream)) {
 					const points = yield* blocks.litSteps(request, newGatherWork());
 					if (!litMap.has(stream)) {
-						write(stream * LIT_FLOATS * 4, packLit(points, packed));
+						write(stream * LIT_FLOATS * 4, packLit(points, packed, sheetIndexByPath));
 						litMap.set(stream, points.points.length);
 					}
 				}
@@ -304,6 +322,8 @@ export function createGpuGatherTracer(options: {
 				const shown = isShown ? new Float64Array(count * 3) : null;
 				const flux = new Float64Array(batches * 3);
 				const lit = new Float64Array(batches * 2);
+				const sheetLit =
+					trackedSheetCount > 0 ? new Float64Array(batches * trackedSheetCount * 3) : undefined;
 				const floats = new Float32Array(records.buffer, records.byteOffset, records.length);
 
 				let momCount = 0;
@@ -358,6 +378,18 @@ export function createGpuGatherTracer(options: {
 						flux[b * 3 + 2]! += sb * area;
 						lit[b * 2]! += lCnt;
 						if (lMax > lit[b * 2 + 1]!) lit[b * 2 + 1] = lMax;
+						if (sheetLit) {
+							for (let s = 0; s < trackedSheetCount; s++) {
+								const sWord = baseAt + 52 + s * 3;
+								const sPos = records[sWord]!;
+								if (sPos === 0) continue;
+								const dstS = (b * trackedSheetCount + s) * 3;
+								sheetLit[dstS]! += sPos;
+								sheetLit[dstS + 1]! += floats[sWord + 1]!;
+								const sMax = floats[sWord + 2]!;
+								if (sMax > sheetLit[dstS + 2]!) sheetLit[dstS + 2] = sMax;
+							}
+						}
 						if (momCells && records[baseAt + 14] !== 0) {
 							if (!cellLit) {
 								cellLit = true;
@@ -391,6 +423,7 @@ export function createGpuGatherTracer(options: {
 					shown,
 					flux,
 					lit,
+					...(sheetLit ? { sheetPaths: trackedSheetPaths, sheetLit } : {}),
 					cells: new Uint32Array(0),
 					light: new Float64Array(0),
 					...(momCells
@@ -408,7 +441,17 @@ export function createGpuGatherTracer(options: {
 		const base = yield* packBase(input);
 		if (typeof base === 'string') return base;
 		const { cells, sources } = input.setup;
-		const { packed, materials, blocks, table, litFrom, uniforms, sourceRows } = base;
+		const {
+			packed,
+			materials,
+			blocks,
+			table,
+			litFrom,
+			uniforms,
+			sourceRows,
+			sheetPaths,
+			sheetIndexByPath,
+		} = base;
 		/** Photons of each source and batch that are on the GPU. */
 		const lit = new Map<number, number>();
 		const streamOf = ({ source, batch }: GatherRequest) => source * GATHER_BATCHES + (batch ?? 0);
@@ -431,7 +474,7 @@ export function createGpuGatherTracer(options: {
 					const points = yield* blocks.litSteps(request, newGatherWork());
 					// Blocks of one batch ask one after another, but two batches may ask at once.
 					if (!lit.has(stream)) {
-						write(stream * LIT_FLOATS * 4, packLit(points, packed));
+						write(stream * LIT_FLOATS * 4, packLit(points, packed, sheetIndexByPath));
 						lit.set(stream, points.points.length);
 					}
 				}
@@ -490,6 +533,13 @@ export function createGpuGatherTracer(options: {
 							firstNode: samples[at + SAMPLE.node]!,
 							weights: Array.from(floats.subarray(from, from + SPECTRAL_BUNDLE_LANES)),
 						};
+					},
+					sheetPath(k) {
+						const idx = samples[k * GATHER_SAMPLE + SAMPLE.sheet]!;
+						return idx < sheetPaths.length ? sheetPaths[idx] : undefined;
+					},
+					draw(k) {
+						return samples[k * GATHER_SAMPLE + SAMPLE.draw]!;
 					},
 				} satisfies GatherSamples);
 			},
@@ -561,7 +611,12 @@ export function createGpuGatherTracer(options: {
 }
 
 /** The groups, and each sheet with its half edges, material and which way each face looks. */
-function packSheets(rows: Rows, { groups }: GatherSheets, packed: PackedScene): number {
+function packSheets(
+	rows: Rows,
+	{ groups }: GatherSheets,
+	packed: PackedScene,
+	sheetIndexByPath: ReadonlyMap<string, number>,
+): number {
 	const at = rows.add(groups.length);
 	for (const [g, group] of groups.entries()) {
 		const first = rows.add(GATHER_ROWS.sheet * group.length);
@@ -569,12 +624,14 @@ function packSheets(rows: Rows, { groups }: GatherSheets, packed: PackedScene): 
 		for (const [i, { path, centre, u, v, normal, area, hits }] of group.entries()) {
 			const row = first + GATHER_ROWS.sheet * i;
 			const entry = packed.entries.find((candidate) => candidate.path === path)!;
+			const sheetOrd = sheetIndexByPath.get(path) ?? NONE;
 			rows.floats(row, centre);
 			rows.words(row, [packed.paths.indexOf(path)], 3);
 			rows.floats(row + 1, [...u, area]);
 			rows.floats(row + 2, v);
 			rows.words(row + 2, [packed.materials.indexOf(entry.material)], 3);
 			rows.floats(row + 3, normal);
+			rows.words(row + 3, [sheetOrd], 3);
 			rows.floats(
 				row + 4,
 				hits.map((hit) =>
@@ -637,7 +694,11 @@ function packGathered(rows: Rows, source: GatheredSource): number {
 	return at;
 }
 
-function packLit({ points }: LitPoints, packed: PackedScene): Float32Array {
+function packLit(
+	{ points }: LitPoints,
+	packed: PackedScene,
+	sheetIndexByPath: ReadonlyMap<string, number>,
+): Float32Array {
 	const rows = new Float32Array(points.length * GATHER_ROWS.lit * 4);
 	const words = new Uint32Array(rows.buffer);
 	const materials = new Map(
@@ -646,19 +707,20 @@ function packLit({ points }: LitPoints, packed: PackedScene): Float32Array {
 		),
 	);
 	const paths = new Map(packed.paths.map((path, i) => [path, i]));
-	for (const [i, { hit, direction, light, density }] of points.entries()) {
+	for (const [i, { hit, direction, sheetPath, light, density }] of points.entries()) {
 		const at = i * GATHER_ROWS.lit * 4;
 		const { firstNode, weights, laneCount } = light.payload(
 			DEFAULT_SPECTRAL_BASIS.basisId,
 			SPECTRAL_MEASURE_TAG,
 		);
 		const norm = light.mean * laneCount > 0 ? (light.mean * laneCount) / sum(weights) : 0;
+		const sheetOrd = sheetIndexByPath.get(sheetPath) ?? 0xffff;
 		rows.set(hit.position, at);
 		words[at + 3] = paths.get(hit.instancePath)!;
 		rows.set(hit.normal, at + 4);
 		words[at + 7] = materials.get(hit.materialId)!;
 		rows.set(hit.shading.normal, at + 8);
-		words[at + 11] = firstNode;
+		words[at + 11] = ((sheetOrd & 0xffff) << 16) | (firstNode & 0xffff);
 		rows.set([...direction, density], at + 12);
 		rows.set(
 			weights.map((weight) => weight * norm),

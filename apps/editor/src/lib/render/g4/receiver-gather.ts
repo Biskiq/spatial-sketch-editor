@@ -287,7 +287,7 @@ function seenSheet(
 	return air > 0 ? { hit, air } : null;
 }
 
-export type GatherDeposit = (light: SpectralLanes, direction: Vec3) => void;
+export type GatherDeposit = (light: SpectralLanes, direction: Vec3, sheetPath?: string) => void;
 /** What light from `direction`, leaving a sheet at cosine `exit`, is worth; null to drop it. */
 export type GatherWeigh = (direction: Vec3, exit: number) => Rgb | null;
 
@@ -346,7 +346,7 @@ function gatherFromSource(
 		light.scale(s.value);
 		light.scale([k, k, k]);
 		if (worth) light.scale(worth);
-		if (light.mean > 0) deposit(light, direction);
+		if (light.mean > 0) deposit(light, direction, seen.hit.instancePath);
 	};
 
 	if (smooth?.smooth) {
@@ -469,7 +469,7 @@ function gatherEvenSky(
 		light.scale(through);
 		light.scale(radiance);
 		light.scale([k, k, k]);
-		if (light.mean > 0) deposit(light, direction);
+		if (light.mean > 0) deposit(light, direction, sheet.path);
 	};
 
 	if (smooth?.smooth) {
@@ -533,9 +533,9 @@ export function gatherAtPoint(
 				lanes,
 				random,
 				work,
-				(light, direction) => {
+				(light, direction, sheetPath) => {
 					light.scale([share, share, share]);
-					deposit(light, direction);
+					deposit(light, direction, sheetPath);
 				},
 				weigh,
 			);
@@ -650,6 +650,7 @@ export function gatherCell(
 	random: () => number,
 	work: GatherWork,
 	deposit: GatherDeposit,
+	onDrawEnd?: () => void,
 ): void {
 	if (cell.cumulativeArea.length === 0) return;
 	const shift = LATTICE.map(() => random());
@@ -702,6 +703,7 @@ export function gatherCell(
 		const lanes = () => new SpectralLanes(SPECTRAL_BUNDLE_LANES, (hero + k / count) % 1);
 		if (source.kind !== 'sky') {
 			gatherAtPoint(ctx, sheets, source, point, lanes, random, work, deposit);
+			onDrawEnd?.();
 			continue;
 		}
 		for (const group of sheets.groups) {
@@ -732,5 +734,6 @@ export function gatherCell(
 			for (const sheet of group)
 				gatherEvenSky(ctx, source, point, sheet, a, b, lanes, random, work, deposit);
 		}
+		onDrawEnd?.();
 	}
 }

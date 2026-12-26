@@ -85,6 +85,8 @@ type LitPoint = {
 	readonly shading: SurfaceShading;
 	/** The way the photon travels. */
 	readonly direction: Vec3;
+	/** Occurrence path of the sheet this photon crossed. */
+	readonly sheetPath: string;
 	readonly light: SpectralLanes;
 	readonly mean: number;
 	/** Photons per unit area of the surface it lands on. */
@@ -199,6 +201,7 @@ export function* litPointsSteps(
 			},
 			shading,
 			direction,
+			sheetPath: sheet.path,
 			light,
 			mean: light.mean,
 			density: cos / (exit * total),
@@ -276,7 +279,7 @@ export function gatherReflected(
 				const k = ((sum / (CANDIDATES * weight)) * lit.points.length * air) / lit.traced;
 				const light = p.light.clone();
 				light.scale([value[0] * k, value[1] * k, value[2] * k]);
-				if (light.mean > 0) deposit(light, to);
+				if (light.mean > 0) deposit(light, to, p.sheetPath);
 			}
 		}
 	}
@@ -314,7 +317,7 @@ export function gatherReflected(
 		() => new SpectralLanes(SPECTRAL_BUNDLE_LANES, hero),
 		random,
 		work,
-		(light) => deposit(light, to),
+		(light, _dir, sheetPath) => deposit(light, to, sheetPath),
 		(towardsSheet, exit) => {
 			const f = reflection(hit, shading, neg(towardsSheet), out);
 			if (!f) return null;

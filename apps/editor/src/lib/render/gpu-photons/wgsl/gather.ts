@@ -15,10 +15,13 @@ import { SHEET_WGSL } from './sheet';
 /** Words of what an item is asked, of its record and of one sample. */
 export const GATHER_ASKED = 8;
 export const GATHER_RECORD = 4;
-export const GATHER_REDUCED_RECORD = 52;
+/** Maximum number of distinct sheets tracked with per-sheet evidence in GPU reduced gather. */
+export const GATHER_TRACKED_SHEETS = 16;
+/** 52 base words (13 vec4u) + 16 * 3 = 48 per-sheet evidence words (12 vec4u) = 100 words (25 vec4u). */
+export const GATHER_REDUCED_RECORD = 52 + GATHER_TRACKED_SHEETS * 3;
 export const GATHER_SAMPLE = 16;
-/** Words of a sample: direction, item and place there, first node, and from here its weights. */
-export const SAMPLE = { direction: 0, key: 3, node: 4, weights: 8 } as const;
+/** Words of a sample: direction, item and place there, first node, sheet ordinal, draw index, and weights. */
+export const SAMPLE = { direction: 0, key: 3, node: 4, sheet: 5, draw: 6, weights: 8 } as const;
 export const GATHER_UNIFORM_WORDS = 20;
 /** Rows of a source, a sheet, a triangle of a cell and a photon that lies on a surface. */
 export const GATHER_ROWS = { source: 2, sheet: 5, triangle: 3, lit: 6 } as const;
@@ -83,6 +86,30 @@ var<private> accLitCount: u32;
 var<private> accShown: vec3f;
 var<private> accUMom: vec4f;
 var<private> accUBands: array<f32, 36>;
+var<private> activeSheetIdx: u32;
+var<private> activeDrawIdx: u32;
+var<private> drawTotalSize: f32;
+var<private> drawSheetSize: array<f32, ${GATHER_TRACKED_SHEETS}>;
+var<private> sheetPos: array<u32, ${GATHER_TRACKED_SHEETS}>;
+var<private> sheetTot: array<f32, ${GATHER_TRACKED_SHEETS}>;
+var<private> sheetMax: array<f32, ${GATHER_TRACKED_SHEETS}>;
+
+fn flushDrawEvidence() {
+	if (drawTotalSize > 0.) {
+		accLitCount += 1u;
+		accLitMax = max(accLitMax, drawTotalSize);
+		drawTotalSize = 0.;
+	}
+	for (var s = 0u; s < ${GATHER_TRACKED_SHEETS}u; s++) {
+		let v = drawSheetSize[s];
+		if (v > 0.) {
+			sheetPos[s] += 1u;
+			sheetTot[s] += v;
+			sheetMax[s] = max(sheetMax[s], v);
+			drawSheetSize[s] = 0.;
+		}
+	}
+}
 
 const GATHER_BANDS = array<f32, 11>(430., 480., 487.5, 495., 502.5, 510., 570., 577.5, 585., 592.5, 600.);
 fn bandOfNode(nodeIdx: u32) -> u32 {
@@ -114,8 +141,10 @@ fn reduceSample(direction: vec3f) {
 	accSum += rgb;
 	let size = (abs(rgb.x) + abs(rgb.y) + abs(rgb.z)) * reduceArea;
 	if (size > 0.) {
-		accLitCount += 1u;
-		accLitMax = max(accLitMax, size);
+		drawTotalSize += size;
+		if (activeSheetIdx < ${GATHER_TRACKED_SHEETS}u) {
+			drawSheetSize[activeSheetIdx] += size;
+		}
 	}
 	if (reduceMatRow == NONE) { return; }
 	let cosIn = dot(direction, reduceNormal);
@@ -175,7 +204,7 @@ fn leave(direction: vec3f) {
 	let row = ${GATHER_SAMPLE / 4}u * i;
 	const NORM = ${400 / SPECTRAL_BUNDLE_LANES}.;
 	deposits[row] = vec4u(bitcast<vec3u>(direction), key);
-	deposits[row + 1u] = vec4u(node, 0u, 0u, 0u);
+	deposits[row + 1u] = vec4u(node, activeSheetIdx, activeDrawIdx, 0u);
 	deposits[row + 2u] = bitcast<vec4u>(NORM * vec4f(weights[0], weights[1], weights[2], weights[3]));
 	deposits[row + 3u] = bitcast<vec4u>(NORM * vec4f(weights[4], weights[5], weights[6], weights[7]));
 }
@@ -244,17 +273,24 @@ fn anyCrosses(group: vec4u, at: vec3f, d: vec3f, exit: f32, slack: f32) -> bool 
 	return false;
 }
 /** The sheet among \`count\` from \`first\` that is seen along \`d\`. */
-struct Seen { start: Start, normal: vec3f, material: u32, met: bool }
+struct Seen { start: Start, normal: vec3f, material: u32, sheetIdx: u32, met: bool }
 fn seenSheet(p: Start, d: vec3f, first: u32, count: u32) -> Seen {
-	var seen = Seen(p, vec3f(0.), 0u, false);
+	var seen = Seen(p, vec3f(0.), 0u, NONE, false);
 	let n = look(p, d);
 	if (!n.met || lost) { return seen; }
 	let info = entryInfo(n.hit.entry);
 	var mine = false;
-	for (var i = 0u; i < count; i++) { mine = mine || bitcast<u32>(launch[first + ${GATHER_ROWS.sheet}u * i].w) == info.z; }
+	var sheetIdx = NONE;
+	for (var i = 0u; i < count; i++) {
+		let sRow = first + ${GATHER_ROWS.sheet}u * i;
+		if (bitcast<u32>(launch[sRow].w) == info.z) {
+			mine = true;
+			sheetIdx = bitcast<u32>(launch[sRow + 3u].w);
+		}
+	}
 	if (!mine || lampBetween(p.position, d, n.hit.t)) { return seen; }
 	let s = surfacePoint(n.hit, p, d);
-	return Seen(Start(s.position, s.normal, n.hit.entry, n.hit.slot), s.normal, info.y, true);
+	return Seen(Start(s.position, s.normal, n.hit.entry, n.hit.slot), s.normal, info.y, sheetIdx, true);
 }
 
 struct Arrival { toward: vec3f, value: vec3f, valid: bool }
@@ -372,6 +408,7 @@ fn emitFromSourceBranch(p: Start, group: vec4u, s: Arrival, n: vec3f, entry: f32
 	scaleBy(s.value);
 	scaleBy(vec3f(portion * entry * cos_ / abs(exit)));
 	if (reflecting) { scaleBy(worth); }
+	activeSheetIdx = seen.sheetIdx;
 	leave(select(d, -mirrorOut, reflecting));
 }
 
@@ -475,6 +512,7 @@ fn emitSkyBranch(row: u32, seen: Seen, aim: Aim, cos_: f32, outDir: vec3f, weigh
 	scaleBy(open_.through);
 	scaleBy(radiance);
 	scaleBy(vec3f(cos_ * aim.solidAngle));
+	activeSheetIdx = seen.sheetIdx;
 	leave(aim.direction);
 }
 
@@ -637,7 +675,9 @@ fn gatherReflected(p: Start, row: u32, lit: u32, litCount: u32) {
 			let n = look(p, keptTo);
 			if (n.met && entryInfo(n.hit.entry).z == bitcast<u32>(launch[kept].w) && abs(n.hit.t - keptR) <= 1e-4 * (1. + keptR)
 				&& !lampBetween(p.position, keptTo, keptR)) {
-				node = bitcast<u32>(launch[kept + 2u].w);
+				let nodeWord = bitcast<u32>(launch[kept + 2u].w);
+				node = nodeWord & 0xffffu;
+				activeSheetIdx = nodeWord >> 16u;
 				lanes = 8u;
 				let w0 = launch[kept + 4u];
 				let w1 = launch[kept + 5u];
@@ -713,10 +753,12 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 	let header = launch[u.cells + what.x];
 	let count = (bitcast<u32>(launch[u.cells + what.x + 1u].w) - bitcast<u32>(header.w)) / ${GATHER_ROWS.triangle}u;
 	if (count > 0u) {
+		activeSheetIdx = NONE;
 		streamState = vec4u(u.seed, of_.w, what.z, what.w);
 		for (var i = 0u; i < 12u; i++) { nextWord(); }
 		if (bitcast<i32>(what.w) < 0) {
 			for (var k = 0u; k < what.y && !lost; k++) {
+				activeDrawIdx = k;
 				let u0 = next(); let u1 = next(); let u2 = next();
 				gatherReflected(pointOn(header, count, u0, u1, u2), of_.x, of_.y, of_.z);
 			}
@@ -728,6 +770,7 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 			let sky = launch[of_.x + 1u].w != 0.;
 			let runCell = sky || cellCanReachDistant(header, count, of_.x);
 			for (var k = 0u; k < what.y && !lost && runCell; k++) {
+				activeDrawIdx = k;
 				let spread = fract(shift + f32(k) * LATTICE);
 				let p = pointOnStratified(header, count, k, what.y, spread.xy);
 				heroWord = word + k * (0xffffffffu / what.y + 1u);
@@ -774,6 +817,14 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 	accShown = vec3f(0.);
 	accUMom = vec4f(0.);
 	for (var k = 0u; k < 36u; k++) { accUBands[k] = 0.; }
+	activeSheetIdx = NONE;
+	drawTotalSize = 0.;
+	for (var s = 0u; s < ${GATHER_TRACKED_SHEETS}u; s++) {
+		drawSheetSize[s] = 0.;
+		sheetPos[s] = 0u;
+		sheetTot[s] = 0.;
+		sheetMax[s] = 0.;
+	}
 
 	let cell = what.x;
 	let header = launch[u.cells + cell];
@@ -792,6 +843,7 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 			for (var k = 0u; k < what.y && !lost; k++) {
 				let u0 = next(); let u1 = next(); let u2 = next();
 				gatherReflected(pointOn(header, count, u0, u1, u2), of_.x, of_.y, of_.z);
+				flushDrawEvidence();
 			}
 		} else {
 			const LATTICE = vec4f(${laws.lattice.join(', ')});
@@ -803,7 +855,11 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 				let spread = fract(shift + f32(k) * LATTICE);
 				let p = pointOnStratified(header, count, k, what.y, spread.xy);
 				heroWord = word + k * (0xffffffffu / what.y + 1u);
-				if (!sky) { gatherAtPoint(p, of_.x); continue; }
+				if (!sky) {
+					gatherAtPoint(p, of_.x);
+					flushDrawEvidence();
+					continue;
+				}
 				for (var i = 0u; i < u.groupCount; i++) {
 					let group = numbers(u.groups + i);
 					var anyFront = false;
@@ -824,6 +880,7 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 						gatherEvenSky(p, of_.x, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
 					}
 				}
+				flushDrawEvidence();
 			}
 		}
 	}
@@ -841,6 +898,14 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 			accUBands[off + 2u],
 			accUBands[off + 3u],
 		));
+	}
+	// Pack 16 * 3 = 48 per-sheet evidence words into 12 vec4u slots (4 groups of 3 vec4u, 4 sheets per group).
+	for (var g4 = 0u; g4 < 4u; g4++) {
+		let s0 = 4u * g4;
+		let dst = base + 13u + 3u * g4;
+		roots[dst] = vec4u(sheetPos[s0], bitcast<u32>(sheetTot[s0]), bitcast<u32>(sheetMax[s0]), sheetPos[s0 + 1u]);
+		roots[dst + 1u] = vec4u(bitcast<u32>(sheetTot[s0 + 1u]), bitcast<u32>(sheetMax[s0 + 1u]), sheetPos[s0 + 2u], bitcast<u32>(sheetTot[s0 + 2u]));
+		roots[dst + 2u] = vec4u(bitcast<u32>(sheetMax[s0 + 2u]), sheetPos[s0 + 3u], bitcast<u32>(sheetTot[s0 + 3u]), bitcast<u32>(sheetMax[s0 + 3u]));
 	}
 }
 `;

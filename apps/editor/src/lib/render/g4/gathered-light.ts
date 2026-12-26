@@ -68,6 +68,8 @@ export type GatheredField = {
 	readonly batches: Ws6ReplicateLeafSums;
 	/** Per batch, how many samples found light and how much the brightest brought. */
 	readonly evidence: readonly Ws6SparseReplicateSums[];
+	/** Per-sheet physical evidence per batch; sheets without recorded evidence stay unresolved. */
+	readonly sheetEvidence: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]>;
 };
 
 /** Someone else who computes blocks. */
@@ -169,6 +171,8 @@ export function* createGatheredLightSteps(input: {
 				reflected:
 					isSampledWhereSeen(source) && input.reflected?.sourceIds.has(source.sourceId) === true,
 				batchLit: new Float64Array(GATHER_BATCHES * 2),
+				/** Per-sheet evidence accumulated across blocks: `sheetPath -> Float64Array(GATHER_BATCHES * 3)`. */
+				sheetLitByPath: new Map<string, Float64Array>(),
 				/** Light on all cells, summed over the samples of each batch. */
 				batchFlux: new Float64Array(GATHER_BATCHES * 3),
 				batchSamples: new Uint32Array(GATHER_BATCHES),
@@ -212,6 +216,27 @@ export function* createGatheredLightSteps(input: {
 			const into = (first + b) * 2;
 			batchLit[into]! += block.lit[b * 2]!;
 			batchLit[into + 1] = Math.max(batchLit[into + 1]!, block.lit[b * 2 + 1]! * scale);
+		}
+		if (block.sheetLit && block.sheetPaths) {
+			const sCount = block.sheetPaths.length;
+			const blockBatches = block.lit.length / 2;
+			for (let s = 0; s < sCount; s++) {
+				const path = block.sheetPaths[s]!;
+				let dst = entry.sheetLitByPath.get(path);
+				if (!dst) {
+					dst = new Float64Array(GATHER_BATCHES * 3);
+					entry.sheetLitByPath.set(path, dst);
+				}
+				for (let b = 0; b < blockBatches; b++) {
+					const srcOff = (b * sCount + s) * 3;
+					const pos = block.sheetLit[srcOff]!;
+					if (!(pos > 0)) continue;
+					const dstOff = (first + b) * 3;
+					dst[dstOff]! += pos;
+					dst[dstOff + 1]! += block.sheetLit[srcOff + 1]! * scale;
+					dst[dstOff + 2] = Math.max(dst[dstOff + 2]!, block.sheetLit[srcOff + 2]! * scale);
+				}
+			}
 		}
 		if (block.shown)
 			for (let i = 0; i < block.shown.length; i++) shown![at + i]! += block.shown[i]!;
@@ -442,6 +467,16 @@ export function* createGatheredLightSteps(input: {
 					absoluteTotal: [0, 1, 2].reduce((sum, c) => sum + Math.abs(batchFlux[b * 3 + c]!), 0),
 					maxAbsolute: batchLit[b * 2 + 1]!,
 				})),
+				sheetEvidence: new Map(
+					[...entry.sheetLitByPath.entries()].map(([path, arr]) => [
+						path,
+						Array.from({ length: batches }, (_, b) => ({
+							positiveRoots: arr[b * 3]!,
+							absoluteTotal: arr[b * 3 + 1]!,
+							maxAbsolute: arr[b * 3 + 2]!,
+						})),
+					]),
+				),
 				shown: shown?.map((v) => v / samplesPerCell) ?? null,
 				flux,
 				covariance,

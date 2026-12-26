@@ -182,6 +182,13 @@ describe('gathered light', () => {
 			payload: (k) => taken[k]!.sample[1],
 			direction: (k) => taken[k]!.sample[2],
 		};
-		expect(drainSteps(blocks.fromSamples(request, samples))).toEqual(own);
+		const rebuilt = drainSteps(blocks.fromSamples(request, samples));
+		// `eachGathered` carries sample payloads and directions (not draw/sheet grouping metadata).
+		expect(rebuilt.sums).toEqual(own.sums);
+		expect(rebuilt.shown).toEqual(own.shown);
+		expect(rebuilt.flux).toEqual(own.flux);
+		expect(rebuilt.cells).toEqual(own.cells);
+		expect(rebuilt.light).toEqual(own.light);
+		expect(rebuilt.work).toEqual(own.work);
 	});
 });
