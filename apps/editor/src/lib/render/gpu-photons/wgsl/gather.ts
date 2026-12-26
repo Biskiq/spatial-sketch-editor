@@ -684,32 +684,39 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 	reduceSky = sky;
 
 	if (count > 0u) {
-		const LATTICE = vec4f(${laws.lattice.join(', ')});
 		streamState = vec4u(u.seed, of_.w, what.z, what.w);
 		for (var i = 0u; i < 12u; i++) { nextWord(); }
-		let s0 = next(); let s1 = next(); let s2 = next(); let s3 = next();
-		let shift = vec4f(s0, s1, s2, s3);
-		let word = nextWord();
-		for (var k = 0u; k < what.y && !lost; k++) {
-			let spread = fract(shift + f32(k) * LATTICE);
-			let p = pointOnStratified(header, count, k, what.y, spread.xy);
-			heroWord = word + k * (0xffffffffu / what.y + 1u);
-			if (!sky) { gatherAtPoint(p, of_.x); continue; }
-			for (var i = 0u; i < u.groupCount; i++) {
-				let group = numbers(u.groups + i);
-				var anyFront = false;
-				for (var j = 0u; j < group.y; j++) {
-					let s = sheetAt(group.x + ${GATHER_ROWS.sheet}u * j);
-					let sc = s.centre - p.position;
-					if (dot(sc, p.normal) + abs(dot(s.u, p.normal)) + abs(dot(s.v, p.normal)) > 0.) {
-						anyFront = true;
-						break;
+		if (bitcast<i32>(what.w) < 0) {
+			for (var k = 0u; k < what.y && !lost; k++) {
+				let u0 = next(); let u1 = next(); let u2 = next();
+				gatherReflected(pointOn(header, count, u0, u1, u2), of_.x, of_.y, of_.z);
+			}
+		} else {
+			const LATTICE = vec4f(${laws.lattice.join(', ')});
+			let s0 = next(); let s1 = next(); let s2 = next(); let s3 = next();
+			let shift = vec4f(s0, s1, s2, s3);
+			let word = nextWord();
+			for (var k = 0u; k < what.y && !lost; k++) {
+				let spread = fract(shift + f32(k) * LATTICE);
+				let p = pointOnStratified(header, count, k, what.y, spread.xy);
+				heroWord = word + k * (0xffffffffu / what.y + 1u);
+				if (!sky) { gatherAtPoint(p, of_.x); continue; }
+				for (var i = 0u; i < u.groupCount; i++) {
+					let group = numbers(u.groups + i);
+					var anyFront = false;
+					for (var j = 0u; j < group.y; j++) {
+						let s = sheetAt(group.x + ${GATHER_ROWS.sheet}u * j);
+						let sc = s.centre - p.position;
+						if (dot(sc, p.normal) + abs(dot(s.u, p.normal)) + abs(dot(s.v, p.normal)) > 0.) {
+							anyFront = true;
+							break;
+						}
 					}
-				}
-				if (!anyFront) { continue; }
-				gatherFromSource(p, of_.x, group, 1.);
-				for (var j = 0u; j < group.y; j++) {
-					gatherEvenSky(p, of_.x, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
+					if (!anyFront) { continue; }
+					gatherFromSource(p, of_.x, group, 1.);
+					for (var j = 0u; j < group.y; j++) {
+						gatherEvenSky(p, of_.x, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
+					}
 				}
 			}
 		}

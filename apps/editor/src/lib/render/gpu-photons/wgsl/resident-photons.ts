@@ -15,7 +15,7 @@ import { MATERIALS_WGSL } from '../../gpu-view/wgsl/materials';
 import { SCATTER_WGSL } from '../../gpu-view/wgsl/scatter';
 import { SPECTRUM_WGSL } from '../../gpu-view/wgsl/spectrum';
 import { NO_CASTER, ROOT_STATE } from '../../g4/photon-records';
-import { CHART_ROWS } from '../receiver-places';
+import { CHART_ROWS, NON_SEPARABLE_U } from '../receiver-places';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
 import { LANES_WGSL, STRIDE } from './lanes';
 import { OCCURRENCE, ROULETTE_START, SOURCE_FLAG } from './photons';
@@ -23,10 +23,12 @@ import { SHEET_WGSL } from './sheet';
 
 export const RESIDENT_UNIFORM_WORDS = 36;
 export const MAX_PENDING_DEPS = 6;
-/** Fixed header words in `metaOut` before per-caster scores and `undecidedList`. */
+/** Fixed header words in `metaOut` before per-caster stats and `undecidedList`. */
 export const META_LEDGER_WORDS = 16; // 8 × 64-bit i64 fixed-point energy fields
-export const META_COUNT_WORDS = 8; // queries, coincident, kills, deposits, truncated, labels, undecided, missed
-export const META_CASTER_BASE = META_LEDGER_WORDS + META_COUNT_WORDS; // 24
+export const META_COUNT_WORDS = 9; // queries, coincident, kills, deposits, truncated, labels, undecided, missed, overflows
+export const META_CASTER_BASE = META_LEDGER_WORDS + META_COUNT_WORDS; // 25
+/** Words per caster in `byCaster` and `byAim`: `[positiveRoots, absTotalLo, absTotalHi, maxAbsF32Bits]`. */
+export const META_CASTER_STRIDE = 4;
 
 const RESIDENT_BINDINGS_WGSL = /* wgsl */ `
 struct Uniforms {
@@ -121,6 +123,7 @@ var<private> kills: u32;
 var<private> depositCount: u32;
 var<private> labels: u32;
 var<private> note: vec2u;
+var<private> overflowed64: bool;
 
 fn drawAt(slot: u32) -> f32 { return unit(wordOf(8u + 8u * at.step + slot, at.lane)); }
 var<private> spares: u32;
@@ -172,11 +175,16 @@ fn goOn(h: Hit, s: SurfacePoint, d: vec3f) {
 /** Exact two's-complement signed 64-bit integer atomic add (order-independent across workgroups). */
 fn toSigned64(val: f32, invQ: f32, randU: f32) -> vec2u {
 	let scaled = val * invQ;
+	if (!(abs(scaled) < 2.2517998e15)) {
+		overflowed64 = true;
+		return vec2u(0u, 0u);
+	}
 	let q = floor(scaled + randU);
 	let negV = q < 0.;
 	let mag = abs(q);
 	let hiMag = u32(floor(mag * 2.3283064365386963e-10));
-	let loMag = u32(mag - f32(hiMag) * 4294967296.);
+	let rem = max(0., mag - f32(hiMag) * 4294967296.);
+	let loMag = u32(min(rem, 4294967295.));
 	var lo = loMag;
 	var hi = hiMag;
 	if (negV && (loMag != 0u || hiMag != 0u)) {
@@ -205,6 +213,11 @@ fn addI64Meta(idx: u32, val: f32, invQ: f32) {
 	let oldLo = atomicAdd(&metaOut[idx], limbs.x);
 	let carry = select(0u, 1u, oldLo + limbs.x < oldLo);
 	atomicAdd(&metaOut[idx + 1u], limbs.y + carry);
+}
+fn addCasterStat(baseIdx: u32, rootScore: f32, invQ: f32) {
+	atomicAdd(&metaOut[baseIdx], 1u);
+	addI64Meta(baseIdx + 1u, rootScore, invQ);
+	atomicMax(&metaOut[baseIdx + 3u], bitcast<u32>(rootScore));
 }
 
 /** 2D point-triangle distance squared (zero inside triangle), matching gpu-view/wgsl/caustic.ts. */
@@ -716,9 +729,16 @@ fn step() -> bool {
 	occurrences = row1.x;
 	ownedWordCount = row1.y;
 	ownedWordsRow = row1.z;
+	let aimedCastersRow = row1.w;
+	let aimedCaster = select(
+		${NO_CASTER}u,
+		numbers(aimedCastersRow + ((ask.z - 1u) >> 2u))[(ask.z - 1u) & 3u],
+		ask.z > 0u && aimedCastersRow > 0u,
+	);
 	caster = ${NO_CASTER}u;
 	pendingCount = 0u;
 	undecided = false;
+	overflowed64 = false;
 	waiting = 0u;
 	queries = 0u;
 	coincident = 0u;
@@ -761,11 +781,22 @@ fn step() -> bool {
 		}
 	} else { state |= ${ROOT_STATE.missed}u; }
 
+	// Check if any deposit lands on a non-separable U-receiver leaf before committing anything!
+	if (!undecided) {
+		for (var di = 0u; di < pendingCount; di++) {
+			let lMeta1 = numbers(u.leafMetaRow + 2u * pending[di].leafIdx + 1u);
+			if (lMeta1.x == ${NON_SEPARABLE_U}u) {
+				undecided = true;
+				break;
+			}
+		}
+	}
+
 	let mBase = u.replicateIdx * u.metaStride;
 	if (undecided) {
 		let idx = atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 6}u], 1u);
 		if (idx < u.maxUndecided) {
-			atomicStore(&metaOut[mBase + ${META_CASTER_BASE}u + 2u * u.casterCount + idx], (u.writeNotes << 16u) | (root & 0xffffu));
+			atomicStore(&metaOut[mBase + ${META_CASTER_BASE}u + ${2 * META_CASTER_STRIDE}u * u.casterCount + idx], (u.writeNotes << 16u) | (root & 0xffffu));
 		}
 		return;
 	}
@@ -845,8 +876,20 @@ fn step() -> bool {
 	if ((state & ${ROOT_STATE.truncated}u) != 0u) { atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 4}u], 1u); }
 	atomicOr(&metaOut[mBase + ${META_LEDGER_WORDS + 5}u], labels);
 	if ((state & ${ROOT_STATE.missed}u) != 0u) { atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 7}u], 1u); }
-	if (caster != ${NO_CASTER}u && caster < u.casterCount && rootScore > 0.) {
-		addI64Meta(mBase + ${META_CASTER_BASE}u + 2u * caster, sign * rootScore, u.invLedgerQuantum);
+	if (rootScore > 0.) {
+		if (caster != ${NO_CASTER}u && caster < u.casterCount) {
+			addCasterStat(mBase + ${META_CASTER_BASE}u + ${META_CASTER_STRIDE}u * caster, rootScore, u.invLedgerQuantum);
+		}
+		if (aimedCaster != ${NO_CASTER}u && aimedCaster < u.casterCount) {
+			addCasterStat(
+				mBase + ${META_CASTER_BASE}u + ${META_CASTER_STRIDE}u * u.casterCount + ${META_CASTER_STRIDE}u * aimedCaster,
+				rootScore,
+				u.invLedgerQuantum,
+			);
+		}
+	}
+	if (overflowed64) {
+		atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 8}u], 1u);
 	}
 }
 `;

@@ -42,9 +42,9 @@ import {
 } from './receiver-coverage';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { chooseFrozenQuantum, ResidentSourceAccumulator } from './resident-pages';
-import type { Ws6ReplicateLeafSums } from './ws6-terminal-checks';
+import type { Ws6ReplicateLeafSums, Ws6SparseReplicateSums } from './ws6-terminal-checks';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
-import { SPECTRAL_BUNDLE_LANES, WAVELENGTH_NODES } from './wavelength-lanes';
+import { dispersive, SPECTRAL_BUNDLE_LANES, WAVELENGTH_NODES } from './wavelength-lanes';
 
 type Tri3 = readonly [Vec3, Vec3, Vec3];
 type IndexedTri = {
@@ -376,7 +376,73 @@ export type PlanarSourceResult = {
 	readonly cellOverlaps: number;
 	readonly fallbackOverlaps: number;
 	readonly elapsedMs: number;
+	/** Per-caster, per-replicate individual draw evidence for planar-integrated words. */
+	readonly casterEvidence: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]>;
 };
+
+/**
+ * Build independently stratified 2D direction + 1D hero-wavelength draw coordinates
+ * on `[0, 1)^3` for any positive integer `drawsPerRep` (square or non-square).
+ *
+ * - For composite `N = nx * ny` with `nx >= 2, ny >= 2`, direction `(uDir1, uDir2)`
+ *   uses a balanced `nx × ny` 2D stratified grid visiting every cell exactly once.
+ * - For prime `N` (or `N === 1`), direction `(uDir1, uDir2)` uses a 2D Latin Hypercube
+ *   (two independent Fisher-Yates permutations) so both marginals are exact `1/N` strata.
+ * - Hero wavelength `heroU` always uses an independent Fisher-Yates permutation of `0..N-1`
+ *   so marginal wavelength stratification is exact AND conditional on any direction cell,
+ *   every wavelength stratum has exact uniform `1/N` probability (full joint support).
+ */
+export function buildPlanarDrawStrata(
+	drawsPerRep: number,
+	rng: () => number,
+): {
+	readonly uDir1: Float64Array;
+	readonly uDir2: Float64Array;
+	readonly heroU: Float64Array;
+} {
+	const n = Math.max(1, Math.trunc(drawsPerRep));
+	const uDir1 = new Float64Array(n);
+	const uDir2 = new Float64Array(n);
+	const heroU = new Float64Array(n);
+
+	const permute = (): Uint32Array => {
+		const p = new Uint32Array(n);
+		for (let i = 0; i < n; i++) p[i] = i;
+		for (let i = n - 1; i > 0; i--) {
+			const j = Math.floor(rng() * (i + 1));
+			const tmp = p[i]!;
+			p[i] = p[j]!;
+			p[j] = tmp;
+		}
+		return p;
+	};
+
+	let nx = Math.floor(Math.sqrt(n));
+	while (nx > 1 && n % nx !== 0) nx--;
+	if (nx >= 2) {
+		const ny = n / nx;
+		for (let k = 0; k < n; k++) {
+			const gx = k % nx;
+			const gy = Math.floor(k / nx);
+			uDir1[k] = (gx + rng()) / nx;
+			uDir2[k] = (gy + rng()) / ny;
+		}
+	} else {
+		const permX = permute();
+		const permY = permute();
+		for (let k = 0; k < n; k++) {
+			uDir1[k] = (permX[k]! + rng()) / n;
+			uDir2[k] = (permY[k]! + rng()) / n;
+		}
+	}
+
+	const permHero = permute();
+	for (let k = 0; k < n; k++) {
+		heroU[k] = (permHero[k]! + rng()) / n;
+	}
+
+	return { uDir1, uDir2, heroU };
+}
 
 export type PlanarIntegrationOptions = {
 	readonly scene: OpticalScene;
@@ -426,17 +492,55 @@ export function* integratePlanarWordsSteps(
 		const drawsPerRep =
 			source.kind === 'sky' ? skyDraws : hasRough ? distantRoughDraws : distantSmoothDraws;
 
-		// Choose frozen power-of-two quantum from conservative source irradiance bound.
-		const sourceScale =
-			source.kind === 'distant'
-				? Math.max(
-						1,
-						Math.abs(source.irradiance[0]!),
-						Math.abs(source.irradiance[1]!),
-						Math.abs(source.irradiance[2]!),
-					)
-				: 1e4;
-		const quantum = chooseFrozenQuantum(sourceScale * drawsPerRep * 100);
+		// Choose frozen power-of-two quantum from conservative physical flux bound:
+		// max source radiance/irradiance × max solid face area × spectral dual norm (4) × words × draws × headroom.
+		const unitScale = options.unitScaleBySource?.get(source.sourceId) ?? 1;
+		let maxFaceArea = 1;
+		for (const w of words) {
+			for (const f of w.solid.faces) {
+				if (f.area > maxFaceArea) maxFaceArea = f.area;
+			}
+		}
+		let sourceRadiometricBound = 1;
+		if (source.kind === 'distant') {
+			const angle = source.cone.angularRadius;
+			const gain =
+				angle > 0 && source.calibration === 'exact-normal-irradiance'
+					? coneSolidAngle(angle) / (Math.PI * Math.sin(angle) ** 2)
+					: 1;
+			sourceRadiometricBound =
+				Math.max(
+					1,
+					Math.abs(source.irradiance[0]!),
+					Math.abs(source.irradiance[1]!),
+					Math.abs(source.irradiance[2]!),
+				) * gain;
+		} else if (source.kind === 'sky') {
+			const f = source.field;
+			let maxRad = 1;
+			if (f.kind === 'uniform') {
+				maxRad = Math.max(
+					1,
+					Math.abs(f.radiance[0]!),
+					Math.abs(f.radiance[1]!),
+					Math.abs(f.radiance[2]!),
+				);
+			} else {
+				for (let i = 0; i < f.rgb.length; i++) {
+					const v = Math.abs(f.rgb[i]!);
+					if (v > maxRad) maxRad = v;
+				}
+			}
+			sourceRadiometricBound = maxRad * 4 * Math.PI;
+		}
+		const conservativeBound =
+			sourceRadiometricBound *
+			Math.max(1, Math.abs(unitScale)) *
+			maxFaceArea *
+			words.length *
+			drawsPerRep *
+			64;
+		const quantum = chooseFrozenQuantum(conservativeBound);
 		const accumulator = new ResidentSourceAccumulator(leafCount, replicates, 3, [
 			quantum,
 			quantum,
@@ -447,22 +551,47 @@ export function* integratePlanarWordsSteps(
 		let beamsEvaluated = 0;
 		let cellOverlaps = 0;
 		let fallbackOverlaps = 0;
+		const casterEvidence = new Map<
+			string,
+			{ positiveRoots: number; absoluteTotal: number; maxAbsolute: number }[]
+		>();
+		const recordCasterDraw = (casterPath: string, rep: number, drawScore: number) => {
+			if (!(drawScore > 0)) return;
+			let entries = casterEvidence.get(casterPath);
+			if (!entries) {
+				entries = Array.from({ length: replicates }, () => ({
+					positiveRoots: 0,
+					absoluteTotal: 0,
+					maxAbsolute: 0,
+				}));
+				casterEvidence.set(casterPath, entries);
+			}
+			const e = entries[rep]!;
+			e.positiveRoots += 1;
+			e.absoluteTotal += drawScore;
+			if (drawScore > e.maxAbsolute) e.maxAbsolute = drawScore;
+		};
 
 		const [s0, s1] = hashWords128(`planar-words/v1:${seed}:${source.sourceId}`);
 
 		for (const word of words) {
 			const skyCone = source.kind === 'sky' ? conservativeSheetSolidCone(word) : null;
-			const gridN = Math.max(1, Math.round(Math.sqrt(drawsPerRep)));
 
 			for (let r = 0; r < replicates; r++) {
+				// Independent 2D direction + 1D hero-wavelength stratification per (word, replicate)
+				const strataRng = makeRng(
+					s0 ^ (word.wordId * 0x9e3779b9),
+					s1 ^ (r * 0x85ebca6b),
+					0x7f4a7c15,
+					seed,
+				);
+				const strata = buildPlanarDrawStrata(drawsPerRep, strataRng);
+
 				for (let k = 0; k < drawsPerRep; k++) {
 					yield;
 					const rng = makeRng(s0 ^ (word.wordId * 0x9e3779b9), s1 ^ (r * 0x85ebca6b), k, seed);
-					// Stratified 2D jitter on `[0, 1)^2` for direction draw
-					const gx = k % gridN;
-					const gy = Math.floor(k / gridN) % gridN;
-					const uDir1 = (gx + rng()) / gridN;
-					const uDir2 = (gy + rng()) / gridN;
+					const uDir1 = strata.uDir1[k]!;
+					const uDir2 = strata.uDir2[k]!;
 
 					let toward: Vec3;
 					let sourceRgb: Rgb;
@@ -494,21 +623,30 @@ export function* integratePlanarWordsSteps(
 					const ggxDraws: readonly [number, number, number, number] | undefined =
 						word.solid.regime === 'rough-ggx' ? [rng(), rng(), rng(), rng()] : undefined;
 
-					// Coupled 8-wavelength bundle matching `SpectralLanes` (uniform hero offset per draw)
-					const heroU = (k + rng()) / drawsPerRep;
+					// Coupled 8-wavelength bundle matching `SpectralLanes` (independently stratified hero offset)
+					const heroU = strata.heroU[k]!;
 					const firstNode = Math.min(
 						WAVELENGTH_NODES - 1,
 						Math.floor(heroU * (WAVELENGTH_NODES / SPECTRAL_BUNDLE_LANES)),
 					);
 					const nodes = coupledSpectralNodes(firstNode);
-					const unitScale = options.unitScaleBySource?.get(source.sourceId) ?? 1;
 					const laneNorm = 400 / SPECTRAL_BUNDLE_LANES;
 					const roundU = rng();
 
-					// Accumulate per-leaf spectral weights across the 8 lanes for U deposit + telescoping integer deposit.
+					// Accumulate per-leaf spectral weights for telescoping integer deposit, while
+					// preserving distinct directional arrivals `(dir, normal, node/bundle)` for U-receivers!
 					const leafChannelSums = new Map<number, [number, number, number]>();
-					const leafLaneWeights = onUDeposit
-						? new Map<number, { weights: number[]; dir: Vec3; normal: Vec3 }>()
+					const leafDirectionalU = onUDeposit
+						? new Map<
+								number,
+								{
+									readonly dir: Vec3;
+									readonly normal: Vec3;
+									readonly firstNode: number;
+									readonly laneCount: number;
+									readonly weights: number[];
+								}[]
+							>()
 						: null;
 
 					const drawBlockers = preCullDrawBlockers(blockers, word, d0);
@@ -683,18 +821,51 @@ export function* integratePlanarWordsSteps(
 												acc[1] += c1;
 												acc[2] += c2;
 
-												if (leafLaneWeights) {
-													let uw = leafLaneWeights.get(leaf.leafIndex);
-													if (!uw) {
-														uw = {
-															weights: new Array<number>(SPECTRAL_BUNDLE_LANES).fill(0),
-															dir: neg(beam.dExit),
-															normal: leaf.normal,
-														};
-														leafLaneWeights.set(leaf.leafIndex, uw);
+												if (leafDirectionalU && extensiveWeight > 0) {
+													const inDir = neg(beam.dExit);
+													let list = leafDirectionalU.get(leaf.leafIndex);
+													if (!list) {
+														list = [];
+														leafDirectionalU.set(leaf.leafIndex, list);
 													}
-													// Exact `400 / lanes` spectral bundle weight matching `SpectralLanes.payload()`
-													uw.weights[j]! += extensiveWeight;
+													// Merge into an existing 8-lane bundle ONLY if incoming direction is
+													// identical (non-dispersive same beam); otherwise preserve a distinct
+													// directional event so dispersive and multi-order arrivals never alias!
+													let merged = false;
+													for (const entry of list) {
+														if (
+															entry.laneCount === SPECTRAL_BUNDLE_LANES &&
+															entry.dir[0] * inDir[0] +
+																entry.dir[1] * inDir[1] +
+																entry.dir[2] * inDir[2] >
+																1 - 1e-12
+														) {
+															entry.weights[j]! += extensiveWeight;
+															merged = true;
+															break;
+														}
+													}
+													if (!merged) {
+														if (j === 0 && !dispersive(word.solid.medium)) {
+															const weights = new Array<number>(SPECTRAL_BUNDLE_LANES).fill(0);
+															weights[0] = extensiveWeight;
+															list.push({
+																dir: inDir,
+																normal: leaf.normal,
+																firstNode,
+																laneCount: SPECTRAL_BUNDLE_LANES,
+																weights,
+															});
+														} else {
+															list.push({
+																dir: inDir,
+																normal: leaf.normal,
+																firstNode: nodeIdx,
+																laneCount: 1,
+																weights: [extensiveWeight],
+															});
+														}
+													}
 												}
 											}
 										}
@@ -708,32 +879,43 @@ export function* integratePlanarWordsSteps(
 					// in canonical sorted leaf order!
 					if (leafChannelSums.size > 0) {
 						const orderedLeaves = [...leafChannelSums.keys()].sort((a, b) => a - b);
+						let drawScore = 0;
+						for (const li of orderedLeaves) {
+							const c = leafChannelSums.get(li)!;
+							drawScore += Math.abs(c[0]) + Math.abs(c[1]) + Math.abs(c[2]);
+						}
+						if (drawScore > 0) {
+							recordCasterDraw(word.solid.occurrencePath, r, drawScore);
+							if (word.sheet) recordCasterDraw(word.sheet.path, r, drawScore);
+						}
 						for (let ch = 0; ch < 3; ch++) {
 							const vals = orderedLeaves.map((li) => leafChannelSums.get(li)![ch]!);
 							accumulator.addFootprintPartition(r, ch, orderedLeaves, vals, roundU, 1);
 						}
-						if (onUDeposit && leafLaneWeights) {
+						if (onUDeposit && leafDirectionalU) {
 							for (const li of orderedLeaves) {
-								const uw = leafLaneWeights.get(li);
-								if (!uw) continue;
-								onUDeposit(
-									{
-										leafId: index.leafIds[li]!,
-										sourceId: source.sourceId,
-										payload: {
-											kind: 'spectral-bundle',
-											spectralBasisId: DEFAULT_SPECTRAL_BASIS.basisId,
-											measureTag: SPECTRAL_MEASURE_TAG,
-											firstNode,
-											laneCount: SPECTRAL_BUNDLE_LANES,
-											weights: uw.weights,
+								const list = leafDirectionalU.get(li);
+								if (!list) continue;
+								for (const uw of list) {
+									onUDeposit(
+										{
+											leafId: index.leafIds[li]!,
+											sourceId: source.sourceId,
+											payload: {
+												kind: 'spectral-bundle',
+												spectralBasisId: DEFAULT_SPECTRAL_BASIS.basisId,
+												measureTag: SPECTRAL_MEASURE_TAG,
+												firstNode: uw.firstNode,
+												laneCount: uw.laneCount,
+												weights: uw.weights,
+											},
+											incomingDirection: uw.dir,
+											address: { shadingNormal: uw.normal },
 										},
-										incomingDirection: uw.dir,
-										address: { shadingNormal: uw.normal },
-									},
-									r,
-									drawsPerRep,
-								);
+										r,
+										drawsPerRep,
+									);
+								}
 							}
 						}
 					}
@@ -803,6 +985,7 @@ export function* integratePlanarWordsSteps(
 			cellOverlaps,
 			fallbackOverlaps,
 			elapsedMs: performance.now() - t0,
+			casterEvidence,
 		});
 	}
 	return results;

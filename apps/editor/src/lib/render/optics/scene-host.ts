@@ -683,7 +683,7 @@ export function createSceneHost(
 			return;
 		}
 		// Neither finished light nor a design is at hand: a helper plans while this worker shows a first look.
-		if (next && tileHelpers && scene.current(epoch))
+		if (next && tileHelpers && scene.current(epoch)) {
 			designing = {
 				key: next.key,
 				epoch,
@@ -693,6 +693,19 @@ export function createSceneHost(
 					aims: designs.aims(),
 				}),
 			};
+			const g4Mode = (globalThis as { __biskiqG4Mode?: string }).__biskiqG4Mode;
+			if (g4Mode !== 'incumbent' && job.designEpochTag === 'first-light') {
+				// Replace disposable GEN 1 with the first balanced prefix of the final continuation,
+				// preserving overlapped GPU design/planning in `tileHelpers.beginDesign`.
+				const outcome: CausticResidentOutcome = {
+					status: 'cancelled',
+					epoch,
+					reason: 'design-ready',
+				};
+				emit(context, { outcome }, true);
+				return;
+			}
+		}
 		releaseAllContinuations('superseded');
 		const previous = causticRunning;
 		if (previous) {

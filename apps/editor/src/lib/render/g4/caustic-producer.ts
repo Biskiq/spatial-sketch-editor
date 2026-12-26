@@ -1270,10 +1270,13 @@ export type Ws6FieldInput = {
 	readonly gathered?: ReadonlyMap<string, GatheredField>;
 	/** Mean extensive flux per leaf `[cell * dim + ch]` from the conditional planar integrator. */
 	readonly planar?: ReadonlyMap<string, Float64Array>;
-	/** Mean extensive flux per leaf + total roots from GPU-resident 64-bit integer photon accumulation. */
+	/** Mean extensive flux per leaf + total roots + replicate sums from GPU-resident 64-bit integer photon accumulation. */
 	readonly resident?: ReadonlyMap<
 		string,
-		{ readonly meanExtensive: Float64Array; readonly totalRoots: number }
+		Pick<
+			import('./solve-help').ResidentPhotonSourceResult,
+			'meanExtensive' | 'totalRoots' | 'replicateSums'
+		>
 	>;
 	/** What that light crossed on its way. */
 	readonly gatheredAir?: DaylightAir;
@@ -1662,23 +1665,24 @@ export function* ws6ReconstructedFieldSteps(
 		...(daylight.length > 0 ? { daylight: { sources: daylight, ...input.gatheredAir } } : {}),
 	});
 	yield;
-	if (!allResident) {
-		const scaling = yield* verifyReconstructedFieldScalingSteps(raw, field, {
-			gatheredDensity: (sourceId, row, channel) => {
-				const area = Math.max(1e-30, leafById.get(cellIds[row]!)!.coveredAreaM2);
-				return (
-					(input.gathered?.get(sourceId)?.density[row * dimension + channel] ?? 0) +
-					(input.planar?.get(sourceId)?.[row * dimension + channel] ?? 0) / area
-				);
-			},
-		});
-		if (!scaling.ok)
-			return fail(
-				'raw-field-scaling-mismatch',
-				`WS6 reconstructed field violates scaling: ${scaling.issues[0] ?? 'unknown'}.`,
-				'failed-physical-law',
+	const leafAreasM2 = new Map<string, number>();
+	for (const [id, leaf] of leafById) leafAreasM2.set(id, leaf.coveredAreaM2);
+	const scaling = yield* verifyReconstructedFieldScalingSteps(raw, field, {
+		gatheredDensity: (sourceId, row, channel) => {
+			const area = Math.max(1e-30, leafById.get(cellIds[row]!)!.coveredAreaM2);
+			return (
+				(input.gathered?.get(sourceId)?.density[row * dimension + channel] ?? 0) +
+				(input.planar?.get(sourceId)?.[row * dimension + channel] ?? 0) / area
 			);
-	}
+		},
+		...(input.resident && input.resident.size > 0 ? { resident: input.resident, leafAreasM2 } : {}),
+	});
+	if (!scaling.ok)
+		return fail(
+			'raw-field-scaling-mismatch',
+			`WS6 reconstructed field violates scaling: ${scaling.issues[0] ?? 'unknown'}.`,
+			'failed-physical-law',
+		);
 	const bandwidthKey = `ws6-bandwidth:${yield* digest128Steps(
 		[operator, ...(operators.broad ? [operators.broad] : [])].map((o) => o.bandwidthKey).join('|'),
 	)}`;

@@ -335,7 +335,7 @@ const fullSceneReadback = {
 };
 
 /** What the full scene asks for: six sources, each traced this often in independent parts. */
-const FULL_SOURCES = 6;
+const FULL_SOURCES = 7;
 const FULL_REPLICATES = 8;
 const FULL_ROOTS_PER_REPLICATE = 16_384;
 
@@ -512,8 +512,8 @@ const fullSceneG4Publication = {
 			];
 		});
 		gate('stage.sources.six', () => [
-			sources().length === 6,
-			`full-scene G4 report covers all six D1 sources (${sources().length})`,
+			sources().length === FULL_SOURCES,
+			`full-scene G4 report covers all ${FULL_SOURCES} D1 sources (${sources().length})`,
 		]);
 		gate('stage.sources.sky', () => [
 			sources().includes('sky'),

@@ -437,6 +437,39 @@ export class Ws6CasterScreenTally {
 		if (aimedAt !== undefined) this.count(this.byAim, aimedAt, replicate, rootSum);
 	}
 
+	/** Merge pre-aggregated per-replicate root statistics (preserving positiveRoots, absoluteTotal, maxAbsolute). */
+	mergeCaster(casterId: string, replicate: number, entry: Ws6SparseReplicateSums): void {
+		if (!(entry.positiveRoots > 0) || !(entry.absoluteTotal > 0)) return;
+		this.mergeInto(this.byCaster, casterId, replicate, entry);
+	}
+
+	/** Merge pre-aggregated per-replicate aimed-box root statistics. */
+	mergeAim(aimedAt: string, replicate: number, entry: Ws6SparseReplicateSums): void {
+		if (!(entry.positiveRoots > 0) || !(entry.absoluteTotal > 0)) return;
+		this.mergeInto(this.byAim, aimedAt, replicate, entry);
+	}
+
+	private mergeInto(
+		tallies: Map<string, Ws6SparseReplicateSums[]>,
+		id: string,
+		replicate: number,
+		incoming: Ws6SparseReplicateSums,
+	): void {
+		let entries = tallies.get(id);
+		if (!entries) {
+			entries = Array.from({ length: this.replicates }, () => ({
+				positiveRoots: 0,
+				absoluteTotal: 0,
+				maxAbsolute: 0,
+			}));
+			tallies.set(id, entries);
+		}
+		const entry = entries[replicate]!;
+		entry.positiveRoots += incoming.positiveRoots;
+		entry.absoluteTotal += incoming.absoluteTotal;
+		entry.maxAbsolute = Math.max(entry.maxAbsolute, incoming.maxAbsolute);
+	}
+
 	private count(
 		tallies: Map<string, Ws6SparseReplicateSums[]>,
 		id: string,

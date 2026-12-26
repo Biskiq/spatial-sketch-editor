@@ -12,11 +12,14 @@ import {
 	validateForwardProducerBinding,
 	type ForwardTransportContext,
 } from '../g4/forward-transport';
+import { coneSolidAngle, emitterArea } from '../emitters/sampling';
+import { pathAim, pathShares } from '../g4/path-budgets';
+import type { KeptDeposit } from '../g4/production-u-store';
 import { rootNodeLimit } from '../g4/forward-surface-address';
 import { matteResponseOf } from '../g4/matte-response';
 import type { ReceiverMesh } from '../g4/receiver-coverage';
 import type { V1PatchChartBinding } from '../g4/receiver-v1-geometry';
-import { chooseFrozenQuantum, limbsToSigned } from '../g4/resident-pages';
+import { chooseGpuFrozenQuantum, limbsToSigned } from '../g4/resident-pages';
 import { U_BAND_STRIDE } from '../g4/u-receiver-table';
 import {
 	projectSpectralBundle,
@@ -30,9 +33,9 @@ import type {
 	ResidentPhotonSession,
 	ResidentPhotonSourceResult,
 } from '../g4/solve-help';
-import type { Ws6ReplicateLeafSums } from '../g4/ws6-terminal-checks';
+import type { Ws6ReplicateLeafSums, Ws6SparseReplicateSums } from '../g4/ws6-terminal-checks';
 import { ws6PilotDepositScores } from '../g4/ws6-pilots';
-import { createPacer, UNIFORM_STRIDE, type Pace } from '../gpu-view/batches';
+import { UNIFORM_STRIDE, type Pace } from '../gpu-view/batches';
 import {
 	COMPUTE,
 	hasRoom,
@@ -57,20 +60,115 @@ import {
 	Rows,
 	sourceRefusal,
 } from './photon-pack';
-import { packReceiverPlacesSteps, type PackedReceiverPlaces } from './receiver-places';
+import {
+	NON_SEPARABLE_U,
+	packReceiverPlacesSteps,
+	type PackedReceiverPlaces,
+} from './receiver-places';
 import { SURFACE_LABELS, WALK_LABELS } from './wgsl/photons';
 import {
 	META_CASTER_BASE,
+	META_CASTER_STRIDE,
 	META_LEDGER_WORDS,
 	RESIDENT_PHOTON_PROGRAM,
 	RESIDENT_UNIFORM_WORDS,
 } from './wgsl/resident-photons';
 
 const SLICE_ROOTS = 16_384;
-const FEWEST = 256;
-const MAX_UNDECIDED = 4096;
+const MAX_UNDECIDED = 8192;
 const SLICE_MS = 6;
 const OWNER = 'gpu-resident-photons';
+
+const _f32Scratch = new Float32Array(1);
+const _u32Scratch = new Uint32Array(_f32Scratch.buffer);
+const u32BitsToF32 = (bits: number): number => {
+	_u32Scratch[0] = bits >>> 0;
+	return _f32Scratch[0]!;
+};
+
+/**
+ * Derive a conservative physical upper bound on a single root's deposited channel magnitude
+ * from the source's calibrated radiance/irradiance, aperture/emitter area, importance-sampling
+ * inverse probability, spectral dual norm, and Russian-roulette survival boost.
+ */
+export function computeConservativeSourceBound(ctx: ForwardTransportContext): number {
+	const { source, aperture, pathBudget } = ctx;
+	const apertureArea = Math.max(1, Math.PI * aperture.radius * aperture.radius);
+	let basePower = 1;
+	switch (source.kind) {
+		case 'distant': {
+			const angle = source.cone.angularRadius;
+			const omega = coneSolidAngle(angle);
+			const facing =
+				source.calibration === 'exact-normal-irradiance' ? Math.PI * Math.sin(angle) ** 2 : omega;
+			const gain = angle === 0 ? 1 : omega / Math.max(1e-12, facing);
+			const maxIrr = Math.max(
+				1e-6,
+				Math.abs(source.irradiance[0] ?? 0),
+				Math.abs(source.irradiance[1] ?? 0),
+				Math.abs(source.irradiance[2] ?? 0),
+			);
+			basePower = maxIrr * gain * apertureArea;
+			break;
+		}
+		case 'sky': {
+			const f = source.field;
+			let maxRad = 1e-6;
+			if (f.kind === 'uniform') {
+				maxRad = Math.max(
+					maxRad,
+					Math.abs(f.radiance[0] ?? 0),
+					Math.abs(f.radiance[1] ?? 0),
+					Math.abs(f.radiance[2] ?? 0),
+				);
+			} else {
+				for (let i = 0; i < f.rgb.length; i++) {
+					const v = Math.abs(f.rgb[i] ?? 0);
+					if (v > maxRad) maxRad = v;
+				}
+			}
+			basePower = maxRad * 4 * Math.PI * apertureArea;
+			break;
+		}
+		case 'point': {
+			const inten = source.light.intensity;
+			const maxI = Math.max(
+				1e-6,
+				Math.abs(inten[0] ?? 0),
+				Math.abs(inten[1] ?? 0),
+				Math.abs(inten[2] ?? 0),
+			);
+			basePower = maxI * 4 * Math.PI * 100;
+			break;
+		}
+		case 'rect':
+		case 'disc': {
+			const rad = source.radiance;
+			const maxR = Math.max(
+				1e-6,
+				Math.abs(rad[0] ?? 0),
+				Math.abs(rad[1] ?? 0),
+				Math.abs(rad[2] ?? 0),
+			);
+			basePower = maxR * Math.PI * Math.max(1e-4, emitterArea(source.emitter));
+			break;
+		}
+	}
+	// Account for importance-sampling inverse box/general share, spectral dual norm (~4),
+	// unit scaling, and Russian roulette survival boost (<= 64×).
+	let maxInvShare = 1;
+	if (pathBudget) {
+		for (const s of pathShares(pathBudget)) {
+			if (s > 0) maxInvShare = Math.max(maxInvShare, 1 / s);
+		}
+	}
+	const { units } = ctx.plan.getSpec();
+	const unitScale =
+		units.kind === 'relative'
+			? 1
+			: Math.max(1, Math.abs(units.spectrumScale * units.powerConversion));
+	return Math.max(1e-6, basePower * unitScale * Math.min(maxInvShare, 1024) * 4 * 64);
+}
 
 export type {
 	ResidentPhotonBeginInput,
@@ -271,8 +369,11 @@ export function createGpuResidentPhotons(options: {
 				const uMatRowByDrawable = new Map<string, number>();
 				for (const [id, surface] of input.shadingByMaterialId) {
 					const response = matteResponseOf(surface);
-					if (!response || !response.separable || response.kernel.material.anisotropy > 1e-4)
+					if (!response) continue;
+					if (!response.separable || response.kernel.material.anisotropy > 1e-4) {
+						uMatRowByDrawable.set(id, NON_SEPARABLE_U);
 						continue;
+					}
 					const termLocal = extra.add(WAVELENGTH_NODES);
 					const term0 = response.terms[0]!;
 					for (let n = 0; n < WAVELENGTH_NODES; n++) {
@@ -331,7 +432,8 @@ export function createGpuResidentPhotons(options: {
 				const leafBytes = Math.max(16, input.replicates * places.leafCount * 3 * 2 * 4);
 				const uBytes = Math.max(16, places.leafCount * 40 * 2 * 4);
 				const casterCount = packed.paths.length;
-				const metaSlotWords = META_CASTER_BASE + casterCount * 2 + MAX_UNDECIDED;
+				const metaSlotWords =
+					META_CASTER_BASE + casterCount * 2 * META_CASTER_STRIDE + MAX_UNDECIDED;
 				const metaBytes = Math.max(16, input.replicates * metaSlotWords * 4);
 				const askedBytes = SLICE_ROOTS * 4 * 4;
 				const uniformSlots = Math.max(64, input.replicates * 8);
@@ -357,7 +459,11 @@ export function createGpuResidentPhotons(options: {
 					askedBytes +
 					uniformBytes +
 					(leafBytes + uBytes + metaBytes) * 2;
-				own.lease = capacity?.reserve(OWNER, { gpu: totalGpuBytes, cpu: 0 }, 'job-scratch') ?? null;
+				// Account for CPU working + readback staging buffers alongside GPU allocations.
+				const cpuWorkingBytes = places.table.byteLength + leafBytes + uBytes + metaBytes;
+				own.lease =
+					capacity?.reserve(OWNER, { gpu: totalGpuBytes, cpu: cpuWorkingBytes }, 'job-scratch') ??
+					null;
 				if (capacity && !own.lease) {
 					status = { ...status, refused: 'optical-budget' };
 					return false;
@@ -527,20 +633,13 @@ export function createGpuResidentPhotons(options: {
 						paths,
 					} = state;
 
-					// Frozen power-of-two scale factors `Q = 2^q` (`chooseFrozenQuantum` returns the multiplier
-					// such that `round(val * Q) / Q === val`, keeping every sum safely within `[-2^48, 2^48]`).
-					const srcPowerScale =
-						ctx.source.kind === 'distant'
-							? Math.max(
-									1,
-									Math.abs(ctx.source.irradiance[0] ?? 1),
-									Math.abs(ctx.source.irradiance[1] ?? 1),
-									Math.abs(ctx.source.irradiance[2] ?? 1),
-								) * 1e4
-							: 1e4;
-					const leafQ = chooseFrozenQuantum(srcPowerScale * rootsPerReplicate);
+					// Frozen power-of-two scale factors `Q = 2^q` derived from conservative physical
+					// single-root bounds (`maxSingleAbs * Q <= 2^23` for exact f32 scaling, and
+					// `N * maxSingleAbs * Q <= 2^50` for overflow-free 64-bit integer accumulation).
+					const singleRootBound = computeConservativeSourceBound(ctx);
+					const leafQ = chooseGpuFrozenQuantum(singleRootBound, rootsPerReplicate);
 					const uQ = leafQ;
-					const ledgerQ = chooseFrozenQuantum(srcPowerScale * rootsPerReplicate * replicates * 10);
+					const ledgerQ = chooseGpuFrozenQuantum(singleRootBound, rootsPerReplicate * replicates);
 					const invLeafQ = 1 / leafQ;
 					const invUQ = 1 / uQ;
 					const invLedgerQ = 1 / ledgerQ;
@@ -554,25 +653,41 @@ export function createGpuResidentPhotons(options: {
 						device.queue.submit([enc.finish()]);
 					}
 
-					const pacer = createPacer(device, pace, (ms) => {
-						status = {
-							...status,
-							submissions: status.submissions + 1,
-							longestSubmissionMs: Math.max(status.longestSubmissionMs, ms),
-						};
-					});
-
 					const undecidedList: { replicateIndex: number; ordinal: number }[] = [];
-					const metaAllBytes = metaBytes;
-					// Collect per-replicate undecided roots + caster scores cleanly by clearing only
-					// the tiny `metaOut` undecided/caster section per replicate? Even simpler: keep
-					// `accumLeaf` & `accumU` resident across ALL 8 replicates (ZERO readbacks!),
-					// and only read the tiny 16 KB `metaOut` ONCE per replicate (or once per source
-					// by tagging `undecided` entries with `(rep << 24) | ordinal`)!
-					// Better: tag `root` in `tracePhotonsResident`? `first` is ordinal! Let's read
-					// tiny `metaOut` (16 KB) once per replicate only if needed — wait: 8 × 16 KB = 128 KB,
-					// or read `accumLeaf + accumU` ONCE after ALL 8 replicates!
-					const casterScores = new Map<string, Float64Array>();
+					const casterStats = new Map<
+						string,
+						{ positiveRoots: number; absoluteTotal: number; maxAbsolute: number }[]
+					>();
+					const aimedStats = new Map<
+						string,
+						{ positiveRoots: number; absoluteTotal: number; maxAbsolute: number }[]
+					>();
+					const mergeStat = (
+						target: Map<
+							string,
+							{ positiveRoots: number; absoluteTotal: number; maxAbsolute: number }[]
+						>,
+						cPath: string,
+						r: number,
+						posRoots: number,
+						absTotal: number,
+						maxAbs: number,
+					) => {
+						if (!(posRoots > 0) || !(absTotal > 0)) return;
+						let arr = target.get(cPath);
+						if (!arr) {
+							arr = Array.from({ length: replicates }, () => ({
+								positiveRoots: 0,
+								absoluteTotal: 0,
+								maxAbsolute: 0,
+							}));
+							target.set(cPath, arr);
+						}
+						const e = arr[r]!;
+						e.positiveRoots += posRoots;
+						e.absoluteTotal += absTotal;
+						if (maxAbs > e.maxAbsolute) e.maxAbsolute = maxAbs;
+					};
 					const ledgerAcc = {
 						launchPower: 0,
 						diffuseTerminatedPower: 0,
@@ -680,6 +795,11 @@ export function createGpuResidentPhotons(options: {
 					for (let r = 0; r < replicates; r++) {
 						const mBase = r * metaSlotWords;
 						const uCount = metaAll[mBase + META_LEDGER_WORDS + 6]!;
+						const overflowCount = metaAll[mBase + META_LEDGER_WORDS + 8]!;
+						if (overflowCount > 0) {
+							status = { ...status, refused: `i64-overflow:${overflowCount}` };
+							return null;
+						}
 						if (uCount > MAX_UNDECIDED) {
 							status = { ...status, refused: `too-many-undecided:${uCount}` };
 							return null;
@@ -702,21 +822,26 @@ export function createGpuResidentPhotons(options: {
 						ledgerAcc.labelBits |= metaAll[mBase + META_LEDGER_WORDS + 5]!;
 						ledgerAcc.missed += metaAll[mBase + META_LEDGER_WORDS + 7]!;
 						for (let ci = 0; ci < casterCount; ci++) {
-							const sc = readI64(META_CASTER_BASE + 2 * ci, invLedgerQ);
-							if (sc > 0) {
-								const cPath = paths[ci]!;
-								let arr = casterScores.get(cPath);
-								if (!arr) {
-									arr = new Float64Array(replicates);
-									casterScores.set(cPath, arr);
-								}
-								arr[r]! += sc;
+							const cOff = META_CASTER_BASE + META_CASTER_STRIDE * ci;
+							const cPos = metaAll[mBase + cOff]!;
+							if (cPos > 0) {
+								const cTotal = readI64(cOff + 1, invLedgerQ);
+								const cMax = u32BitsToF32(metaAll[mBase + cOff + 3]!);
+								mergeStat(casterStats, paths[ci]!, r, cPos, cTotal, cMax);
+							}
+							const aOff = META_CASTER_BASE + META_CASTER_STRIDE * (casterCount + ci);
+							const aPos = metaAll[mBase + aOff]!;
+							if (aPos > 0) {
+								const aTotal = readI64(aOff + 1, invLedgerQ);
+								const aMax = u32BitsToF32(metaAll[mBase + aOff + 3]!);
+								mergeStat(aimedStats, paths[ci]!, r, aPos, aTotal, aMax);
 							}
 						}
 						if (uCount > 0) {
 							const slicePlaces = slicePlacesByRep[r]!;
+							const uBase = mBase + META_CASTER_BASE + 2 * META_CASTER_STRIDE * casterCount;
 							for (let ui = 0; ui < uCount; ui++) {
-								const packedIdx = metaAll[mBase + META_CASTER_BASE + 2 * casterCount + ui]!;
+								const packedIdx = metaAll[uBase + ui]!;
 								const sIdx = packedIdx >>> 16;
 								const askIdx = packedIdx & 0xffff;
 								const sp = slicePlaces[sIdx]!;
@@ -774,7 +899,8 @@ export function createGpuResidentPhotons(options: {
 						}
 					}
 
-					// Exact CPU fallback for the tiny `undecidedList` (0 to < 0.1% of roots!)
+					// Exact CPU fallback for the tiny `undecidedList` (including non-separable U-leaves!)
+					const undecidedDeposits: KeptDeposit[] = [];
 					const leafIndexById = new Map(places.leafIds.map((id, i) => [id, i]));
 					const bindingsByRep = new Map<
 						number,
@@ -810,6 +936,7 @@ export function createGpuResidentPhotons(options: {
 						if (res.stats.truncated) ledgerAcc.truncated++;
 						let score = 0;
 						for (const deposit of res.closedRoot?.deposits ?? []) {
+							undecidedDeposits.push(deposit);
 							if (deposit.payload.kind !== 'spectral-bundle') continue;
 							const li = leafIndexById.get(deposit.leafId);
 							if (li === undefined) continue;
@@ -823,13 +950,22 @@ export function createGpuResidentPhotons(options: {
 							const { ranking } = ws6PilotDepositScores(deposit.payload);
 							if (Number.isFinite(ranking) && ranking > 0) score += ranking;
 						}
-						if (res.firstCasterOccurrencePath && score > 0) {
-							let arr = casterScores.get(res.firstCasterOccurrencePath);
-							if (!arr) {
-								arr = new Float64Array(replicates);
-								casterScores.set(res.firstCasterOccurrencePath, arr);
+						if (score > 0) {
+							if (res.firstCasterOccurrencePath) {
+								mergeStat(
+									casterStats,
+									res.firstCasterOccurrencePath,
+									replicateIndex,
+									1,
+									score,
+									score,
+								);
 							}
-							arr[replicateIndex]! += score;
+							const aim = ctx.pathBudget && pathAim(ctx.pathBudget, ordinal);
+							const aimedAt = aim && ctx.launchGuide?.boxes[aim.box]?.occurrencePath;
+							if (aimedAt) {
+								mergeStat(aimedStats, aimedAt, replicateIndex, 1, score, score);
+							}
 						}
 					}
 
@@ -925,7 +1061,9 @@ export function createGpuResidentPhotons(options: {
 							missed: ledgerAcc.missed,
 							labels: labelList,
 						},
-						casterScores,
+						casterStats,
+						aimedStats,
+						undecidedDeposits,
 						undecidedCount: undecidedList.length,
 						totalRoots,
 						elapsedMs: performance.now() - t0,

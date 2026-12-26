@@ -16,6 +16,7 @@ import {
 	smoothSheetTransfer,
 } from '$lib/render/g4/planar-words';
 import {
+	buildPlanarDrawStrata,
 	buildPlanarReceiverIndex,
 	integratePlanarWordsSteps,
 } from '$lib/render/g4/planar-integrator';
@@ -955,6 +956,136 @@ describe('planar-words: smooth-delta thin-sheet transfer & affine Beer polygon i
 				return Math.sqrt(vals.reduce((a, x) => a + (x - m) ** 2, 0) / (vals.length * (vals.length - 1)));
 			};
 			expect(seOf(combLumReps), JSON.stringify(diag)).toBeLessThan(seOf(baseLumReps) * 0.75);
+		} finally {
+			s0.dispose();
+		}
+	});
+
+	it('Finding A: direction and hero-wavelength strata are independent with full joint support for square and non-square draws', () => {
+		const rng = mulberry32(2026);
+		// Test both square (4, 16) and non-square (5, 6, 8, 12) draw counts
+		for (const n of [4, 5, 6, 8, 12, 16]) {
+			const quad = [0, 0, 0, 0];
+			const trials = 4000;
+			let estSum = 0;
+			let estSq = 0;
+			// Non-separable angularly-varying + dispersive integrand:
+			// True expectation = E[1 + 2*(uDir2>=0.5)] * E[1 + 4*(heroU>=0.5)] = 2 * 3 = 6.0
+			// (Correlated diagonal sampling gave (1*1 + 3*5)/2 = 8.0, a +33% systematic bias!)
+			for (let t = 0; t < trials; t++) {
+				const { uDir1, uDir2, heroU } = buildPlanarDrawStrata(n, rng);
+				expect(uDir1.length).toBe(n);
+				expect(uDir2.length).toBe(n);
+				expect(heroU.length).toBe(n);
+				// Marginal heroU must hit every 1/n stratum exactly once!
+				const heroBins = new Uint8Array(n);
+				let trialMean = 0;
+				for (let k = 0; k < n; k++) {
+					const d1 = uDir1[k]!;
+					const d2 = uDir2[k]!;
+					const h = heroU[k]!;
+					expect(d1).toBeGreaterThanOrEqual(0);
+					expect(d1).toBeLessThan(1);
+					expect(d2).toBeGreaterThanOrEqual(0);
+					expect(d2).toBeLessThan(1);
+					expect(h).toBeGreaterThanOrEqual(0);
+					expect(h).toBeLessThan(1);
+					heroBins[Math.floor(h * n)]! += 1;
+					const q = (d2 >= 0.5 ? 2 : 0) + (h >= 0.5 ? 1 : 0);
+					quad[q]! += 1;
+					trialMean += ((d2 < 0.5 ? 1 : 3) * (h < 0.5 ? 1 : 5)) / n;
+				}
+				for (let b = 0; b < n; b++) expect(heroBins[b]).toBe(1);
+				estSum += trialMean;
+				estSq += trialMean * trialMean;
+			}
+			const totalDraws = trials * n;
+			// Every quadrant of (uDir2 < 0.5) x (heroU < 0.5) MUST be 0.25 +/- 0.015 (including off-diagonal!)
+			for (let q = 0; q < 4; q++) {
+				const p = quad[q]! / totalDraws;
+				expect(Math.abs(p - 0.25)).toBeLessThan(0.015);
+			}
+			const mean = estSum / trials;
+			const se = Math.sqrt(Math.max(0, estSq / trials - mean * mean) / trials);
+			// Zero systematic bias (< 3.5 SE + 0.05)
+			expect(Math.abs(mean - 6.0)).toBeLessThan(3.5 * se + 0.05);
+		}
+	});
+
+	it('Finding C: dispersive planar U-deposits preserve distinct incoming directions per wavelength/beam', async () => {
+		const s0 = await buildEastCohortScene({ blockRoughness: 0.03 });
+		try {
+			const rawSun = [2.6, 0.75, 0.1] as const;
+			const sunLen = Math.hypot(rawSun[0], rawSun[1], rawSun[2]);
+			const sources = admitForwardSources([
+				{
+					kind: 'distant',
+					sourceId: 'sun',
+					storedGain: 1,
+					irradiance: [120, 105, 85],
+					cone: {
+						kind: 'cone',
+						direction: [rawSun[0] / sunLen, rawSun[1] / sunLen, rawSun[2] / sunLen],
+						angularRadius: 0.00465,
+					},
+					calibration: 'exact-normal-irradiance',
+				},
+			]).admitted;
+			const lanes = causticLanesFor('spectral-first');
+			const snapshot = buildProducerSnapshot(
+				s0.scene,
+				{ project: 'p', source: 1, assets: 0, acceptance: 1 },
+				'rev-finding-c',
+				lanes,
+			);
+			const v1 = buildV1ReceiverGeometry({
+				scene: s0.scene,
+				partitionGeneration: 'gen-finding-c',
+				coverageRevision: snapshot.coverage.revision,
+				contactRevision: snapshot.coverage.contactRevision,
+				cellSizeM: 0.25,
+			});
+			if (!v1.ok) throw new Error(v1.message);
+			const index = buildPlanarReceiverIndex(v1.mesh, v1.patchBindings, v1.leafPatchKeys);
+			const dispatch = discoverPlanarWords(s0.scene, sources);
+			expect(dispatch.entries.length).toBeGreaterThan(0);
+
+			const dirsByLeaf = new Map<string, Set<string>>();
+			let totalUDrawnPower = 0;
+			const resMap = drainSteps(
+				integratePlanarWordsSteps({
+					scene: s0.scene,
+					index,
+					dispatch,
+					sources,
+					replicates: 2,
+					seed: 77,
+					draws: { distantSmooth: 4 },
+					onUDeposit: (dep) => {
+						const key = `${dep.incomingDirection[0].toFixed(5)},${dep.incomingDirection[1].toFixed(5)},${dep.incomingDirection[2].toFixed(5)}`;
+						let set = dirsByLeaf.get(dep.leafId);
+						if (!set) {
+							set = new Set();
+							dirsByLeaf.set(dep.leafId, set);
+						}
+						set.add(key);
+						for (const w of dep.payload.kind === 'spectral-bundle' ? dep.payload.weights : []) {
+							totalUDrawnPower += w;
+						}
+					},
+				}),
+			);
+			const sunRes = resMap.get('sun');
+			expect(sunRes).toBeDefined();
+			expect(totalUDrawnPower).toBeGreaterThan(0);
+			// Because `exhibit-glass-block` uses Cauchy dispersion (`b = 0.008`), lit leaves MUST
+			// receive multiple distinct incoming directions rather than collapsing all wavelengths onto one!
+			const maxDistinctDirs = Math.max(...[...dirsByLeaf.values()].map((s) => s.size));
+			expect(maxDistinctDirs).toBeGreaterThan(1);
+			// Caster evidence must record individual positive draw counts (> 1 per replicate)
+			const blockEv = sunRes!.casterEvidence.get(s0.blockPath);
+			expect(blockEv).toBeDefined();
+			expect(blockEv![0]!.positiveRoots).toBeGreaterThan(1);
 		} finally {
 			s0.dispose();
 		}

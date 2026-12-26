@@ -16,6 +16,8 @@ import { Rows } from './photon-pack';
 export const CHART_ROWS = 5;
 /** Vec4 rows per cell-grid/bucket header (`cellOf`). */
 export const PLACE_ROWS = 3;
+/** Sentinel `matRow` marking a non-separable U-receiver leaf that must fall back to CPU replay. */
+export const NON_SEPARABLE_U = 0xfffffffd;
 /** Leaves processed between cooperative yields. */
 const STEP = 4096;
 const BUCKET_EDGE = 1e-5;

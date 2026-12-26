@@ -232,28 +232,61 @@ export function createGpuGatherTracer(options: {
 		const base = yield* packBase(input);
 		if (typeof base === 'string') return base;
 		const { cells, sources } = input.setup;
-		const { packed, materials, table, uniforms, sourceRows, cellCanReduce } = base;
-		const streamOf = ({ source }: GatherRequest) => source * GATHER_BATCHES;
+		const { packed, materials, blocks, table, litFrom, uniforms, sourceRows, cellCanReduce } = base;
+		const litMap = new Map<number, number>();
+		const streamOf = ({ source, batch }: GatherRequest) => source * GATHER_BATCHES + (batch ?? 0);
+		const batchesOf = ({ batch, batches }: GatherRequest) => (batch === null ? batches : 1);
+		const mirrored = sources.some(({ kind }) => kind === 'distant');
 		return {
 			parts: [packed.geometry, materials.rows, table],
+			spare: mirrored ? sources.length * GATHER_BATCHES * LIT_FLOATS * 4 : 0,
 			uniforms,
 			accepts: (request) => {
-				if (request.batch !== null) return false;
-				if (request.to - request.from > DIRECT_BLOCK_CELLS) return false;
-				if (request.batches > GATHER_BATCHES) return false;
+				const batches = batchesOf(request);
+				if ((request.to - request.from) * batches > DIRECT_BLOCK_ITEMS) return false;
+				if (request.batch !== null && request.visit !== 0) return false;
+				if (batches > GATHER_BATCHES) return false;
 				for (let i = request.from; i < request.to; i++) if (!cellCanReduce[i]) return false;
 				return true;
 			},
-			// biome-ignore lint/correctness/useYield: direct reduced ask needs no async work.
-			*ask(request) {
-				const { from, to, samples, batches, visit } = request;
+			*ask(request, write) {
+				const { from, to, samples, batch, visit } = request;
 				const stream = streamOf(request);
+				const batches = batchesOf(request);
+				const litRow = litFrom + stream * LIT_PHOTONS * GATHER_ROWS.lit;
+				if (batch !== null && !litMap.has(stream)) {
+					const points = yield* blocks.litSteps(request, newGatherWork());
+					if (!litMap.has(stream)) {
+						write(stream * LIT_FLOATS * 4, packLit(points, packed));
+						litMap.set(stream, points.points.length);
+					}
+				}
 				const asked = new Uint32Array((to - from) * batches * GATHER_ASKED);
 				let at = 0;
 				for (let i = from; i < to; i++) {
 					for (let b = 0; b < batches; b++, at += GATHER_ASKED) {
 						asked.set(
-							[i, samples, stream + b, visit, sourceRows[request.source]!, 0, 0, cells.names[i]!],
+							batch === null
+								? [
+										i,
+										samples,
+										stream + b,
+										visit,
+										sourceRows[request.source]!,
+										0,
+										0,
+										cells.names[i]!,
+									]
+								: [
+										i,
+										samples,
+										stream,
+										-1 - visit,
+										sourceRows[request.source]!,
+										litRow,
+										litMap.get(stream)!,
+										cells.names[i]!,
+									],
 							at,
 						);
 					}
@@ -262,9 +295,10 @@ export function createGpuGatherTracer(options: {
 			},
 			// biome-ignore lint/correctness/useYield: direct reduced assemble is a tight typed-array unpack.
 			*assemble(request, { records }) {
-				const { from, to, batches } = request;
+				const { from, to } = request;
+				const batches = batchesOf(request);
 				const count = to - from;
-				const isShown = isSampledWhereSeen(sources[request.source]!);
+				const isShown = request.batch === null && isSampledWhereSeen(sources[request.source]!);
 				const work = newGatherWork();
 				const sums = new Float64Array(batches * count * 3);
 				const shown = isShown ? new Float64Array(count * 3) : null;
@@ -506,16 +540,13 @@ export function createGpuGatherTracer(options: {
 							// It rounds to 32 bits: light must not depend on what it had time for.
 							alone: true,
 							get room() {
-								return Math.min(dHelper.room, rHelper ? rHelper.room : dHelper.room);
+								return dHelper.room;
 							},
 							gather(request) {
-								if (request.batch === null) {
-									return dHelper.take(request).then((block) => {
-										if (block !== null || !rHelper) return block;
-										return rHelper.take(request);
-									});
-								}
-								return rHelper ? rHelper.take(request) : Promise.resolve(null);
+								return dHelper.take(request).then((block) => {
+									if (block !== null || !rHelper) return block;
+									return rHelper.take(request);
+								});
 							},
 						},
 					];

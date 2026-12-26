@@ -22,6 +22,7 @@ import { dielectricSceneSignature } from '../optics/query';
 import type { Epoch, SurfaceShading } from '../optics/types';
 import {
 	createOpticalCapacity,
+	type CapacityLease,
 	type CapacityTimelineLease,
 	type CapacityTimelinePhase,
 	type OpticalCapacity,
@@ -93,7 +94,12 @@ import { traceForwardRoot, validateForwardProducerBinding } from './forward-tran
 import { createRawMeasureStore, getRegisteredStoreMemoryCounts } from './measure-store';
 import type { OrderedReplayBlockInput, RawMeasureReader, RawMeasureStore } from './measure-types';
 import { ORDERED_PREFIX_BLOCK_SIZE } from './ordered-prefix';
-import { createOwnershipLedger } from './ownership';
+import { freezeContract } from './contract';
+import {
+	admitResidentHoldingInternal,
+	createOwnershipLedger,
+	type ResidentHoldingHandle,
+} from './ownership';
 import { resolveRawReceiverFieldFromReaderCooperative } from './receiver-bridge';
 import {
 	getRegisteredReceiverMeshSupport,
@@ -126,6 +132,7 @@ import {
 	type Ws6TerminalTargets,
 	ws6GainsBreakTargets,
 	Ws6CasterScreenTally,
+	type Ws6SparseReplicateSums,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalReport,
 } from './ws6-terminal-checks';
@@ -242,6 +249,18 @@ import type {
 import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
 import { reflectedSourcesOf } from './reflected-gather';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
+import { buildResidentPageDirectory, type ResidentPageDirectory } from './resident-pages';
+
+export type G4ExecutionMode = 'incumbent' | 'resident-stochastic' | 'resident-integrated';
+
+/** Resolve active G4 execution mode (matched-control switch for incumbent vs resident comparisons). */
+export function resolveG4ExecutionMode(): G4ExecutionMode {
+	const raw = (globalThis as { __biskiqG4Mode?: string }).__biskiqG4Mode;
+	if (raw === 'incumbent' || raw === 'resident-stochastic' || raw === 'resident-integrated') {
+		return raw;
+	}
+	return 'resident-integrated';
+}
 import {
 	buildPlanarReceiverIndexSteps,
 	integratePlanarWordsSteps,
@@ -1262,6 +1281,23 @@ async function runProductionSession(
 	let timelineLease: CapacityTimelineLease | null = null;
 	/** The receiver geometry, charged once for this session and the pictures it publishes. */
 	let receiverHolds: readonly SharedCharge[] = [];
+	/** Live I1/I2 capacity + ownership holdings for resident photon & planar CPU buffers. */
+	const numericHoldings = new Map<
+		string,
+		{ readonly lease: CapacityLease | null; readonly handle: ResidentHoldingHandle | null }
+	>();
+	const releaseNumericHolding = (key: string) => {
+		const held = numericHoldings.get(key);
+		if (!held) return;
+		numericHoldings.delete(key);
+		if (held.handle && ownership?.isResidentLive(held.handle)) {
+			ownership.releaseResident(held.handle);
+		}
+		if (held.lease && !held.lease.released()) held.lease.release();
+	};
+	const releaseAllNumericHoldings = () => {
+		for (const key of [...numericHoldings.keys()]) releaseNumericHolding(key);
+	};
 	const openBlocks = (ranges: readonly Ws6MilestoneRange[]) =>
 		createForwardBlocks({
 			tracer: () => forwardTracer,
@@ -1301,6 +1337,7 @@ async function runProductionSession(
 		forwardBlocks?.release();
 		residentSession?.end();
 		residentSession = null;
+		releaseAllNumericHoldings();
 		help?.end();
 		help = null;
 		const acquired = timelineLease !== null || ownership !== null || storeOwned !== null;
@@ -2130,7 +2167,9 @@ async function runProductionSession(
 			};
 			// Frozen planar-word discovery for production continuation/direct solves (leaving
 			// `allocate` blind pilot targets untouched for matched-objective accuracy).
+			const g4Mode = resolveG4ExecutionMode();
 			planarDispatch =
+				g4Mode === 'resident-integrated' &&
 				kind !== 'allocate' &&
 				!('tracesOnly' in input && input.tracesOnly) &&
 				spectralFirst &&
@@ -2828,7 +2867,17 @@ async function runProductionSession(
 					const surface = material?.drawableId ? shading.get(material.drawableId) : undefined;
 					if (surface) shadingByMaterialId.set(material!.id, surface);
 				}
-			if (!relightMode && spectralFirst && !air.fog?.length && !air.weather) {
+			const g4ModeForResident = resolveG4ExecutionMode();
+			const pageDirectory: ResidentPageDirectory | null =
+				g4ModeForResident !== 'incumbent' ? buildResidentPageDirectory(activeMesh) : null;
+			if (pageDirectory) labels.add(`resident-pages:${pageDirectory.pageCount}`);
+			if (
+				g4ModeForResident !== 'incumbent' &&
+				!relightMode &&
+				spectralFirst &&
+				!air.fog?.length &&
+				!air.weather
+			) {
 				help ??= beginHelp(null);
 				const candidateSession =
 					help?.residentPhotons?.({
@@ -2941,7 +2990,7 @@ async function runProductionSession(
 				const planarDraws =
 					kind === 'direct'
 						? { distantSmooth: 1, distantRough: 4, sky: 2 }
-						: { distantSmooth: 2, distantRough: 16, sky: 4 };
+						: { distantSmooth: 4, distantRough: 16, sky: 4 };
 				const runPlanar = async (): Promise<boolean> => {
 					const tPlanar0 = performance.now();
 					const planarClock = createSliceClock();
@@ -3246,6 +3295,38 @@ async function runProductionSession(
 				}
 				domainMoments.set(domainKeys[di]!, { flux: mean, covariance: cov });
 			}
+			const mergeStatMap = (
+				a: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]>,
+				b: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]>,
+			) => {
+				const out = new Map<
+					string,
+					{ positiveRoots: number; absoluteTotal: number; maxAbsolute: number }[]
+				>();
+				const addAll = (src: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]>) => {
+					for (const [key, list] of src) {
+						let dst = out.get(key);
+						if (!dst) {
+							dst = Array.from({ length: R }, () => ({
+								positiveRoots: 0,
+								absoluteTotal: 0,
+								maxAbsolute: 0,
+							}));
+							out.set(key, dst);
+						}
+						for (let r = 0; r < R; r++) {
+							const s = list[r];
+							if (!s) continue;
+							dst[r]!.positiveRoots += s.positiveRoots;
+							dst[r]!.absoluteTotal += s.absoluteTotal;
+							if (s.maxAbsolute > dst[r]!.maxAbsolute) dst[r]!.maxAbsolute = s.maxAbsolute;
+						}
+					}
+				};
+				addAll(a);
+				addAll(b);
+				return out;
+			};
 			return {
 				...next,
 				replicateSums: {
@@ -3255,11 +3336,74 @@ async function runProductionSession(
 				},
 				meanExtensive,
 				domainMoments,
+				casterStats: mergeStatMap(prev.casterStats, next.casterStats),
+				aimedStats: mergeStatMap(prev.aimedStats, next.aimedStats),
+				undecidedDeposits: [...prev.undecidedDeposits, ...next.undecidedDeposits],
 				totalRoots,
 				undecidedCount: prev.undecidedCount + next.undecidedCount,
 				elapsedMs: prev.elapsedMs + next.elapsedMs,
 			};
 		};
+		const admitNumericBuffer = (key: string, bytes: number, provenance: string): boolean => {
+			releaseNumericHolding(key);
+			if (bytes <= 0) return true;
+			const lease = capacity?.reserve(provenance, { cpu: bytes, gpu: 0 }, 'job-scratch') ?? null;
+			if (capacity && !lease) return false;
+			let handle: ResidentHoldingHandle | null = null;
+			if (ownership && snapshot) {
+				const entryId = `${key}-cpu`;
+				const allocPlan = freezeContract({
+					planVersion: 2 as const,
+					planId: `plan-${key}`,
+					phases: [{ name: 'resident', active: true, entryIds: [entryId] }],
+					entries: [
+						freezeContract({
+							id: entryId,
+							domain: 'cpu' as const,
+							category: 'committed-measure' as const,
+							kind: 'independent' as const,
+							bytes,
+							generationKey: `${snapshotKey}:${key}`,
+							generationState: 'incoming' as const,
+							provenance,
+							live: true,
+						}),
+					],
+					ceilings,
+					headroomBytes: 0,
+					sharedHeadroomOwner: 'g4-ledger',
+					streaming: true,
+				});
+				const admittedHold = admitResidentHoldingInternal(
+					ownership,
+					snapshot,
+					'committed-measure',
+					allocPlan,
+					{
+						token: { owner: provenance, tokenId: key },
+						releaseOnSnapshotAdvance: true,
+						onRelease: () => {
+							if (lease && !lease.released()) lease.release();
+						},
+					},
+				);
+				if (!admittedHold.ok) {
+					if (lease && !lease.released()) lease.release();
+					return false;
+				}
+				handle = admittedHold.handle;
+			}
+			numericHoldings.set(key, { lease, handle });
+			return true;
+		};
+		const residentResultBytes = (res: ResidentPhotonSourceResult): number =>
+			res.replicateSums.sums.byteLength +
+			res.meanExtensive.byteLength +
+			(res.uMoments
+				? res.uMoments.cells.byteLength +
+					res.uMoments.moments.byteLength +
+					res.uMoments.bands.byteLength
+				: 0);
 		const traceResidentSource = async (
 			sourceId: string,
 			replicates: number,
@@ -3280,7 +3424,18 @@ async function runProductionSession(
 			sliceClock.beginUnit(SESSION_PHASE);
 			if (!res) return false;
 			const prev = residentFields.get(sourceId);
-			residentFields.set(sourceId, prev ? mergeResidentResults(prev, res) : res);
+			const merged = prev ? mergeResidentResults(prev, res) : res;
+			if (
+				!admitNumericBuffer(
+					`resident:${sourceId}`,
+					residentResultBytes(merged),
+					'g4-resident-field',
+				)
+			) {
+				labels.add('resident-field-capacity-refused');
+				return false;
+			}
+			residentFields.set(sourceId, merged);
 			const prevCounts = residentCommitted[sourceId] ?? new Array<number>(replicates).fill(0);
 			residentCommitted[sourceId] = prevCounts.map((c) => c + rootsPerReplicate);
 			if (uCollector?.active && res.uMoments) {
@@ -3304,11 +3459,21 @@ async function runProductionSession(
 					});
 				}
 			}
+			if (uCollector?.active && res.undecidedDeposits.length > 0) {
+				uCollector.collect({ closedRoot: { deposits: res.undecidedDeposits } });
+			}
 			if (kind === 'continuation') {
 				const tally = casterScreens.get(sourceId)!;
-				for (const [cPath, scores] of res.casterScores) {
+				for (const [cPath, stats] of res.casterStats) {
 					for (let r = 0; r < replicates; r++) {
-						if (scores[r]! > 0) tally.add(cPath, r, scores[r]!);
+						const entry = stats[r];
+						if (entry && entry.positiveRoots > 0) tally.mergeCaster(cPath, r, entry);
+					}
+				}
+				for (const [aPath, stats] of res.aimedStats) {
+					for (let r = 0; r < replicates; r++) {
+						const entry = stats[r];
+						if (entry && entry.positiveRoots > 0) tally.mergeAim(aPath, r, entry);
 					}
 				}
 			}
@@ -3424,6 +3589,30 @@ async function runProductionSession(
 				sliceClock.beginUnit(SESSION_PHASE);
 				timings['planar-wait'] = (timings['planar-wait'] ?? 0) + (performance.now() - tPw0);
 				if (!okPlanar) return false;
+				if (planarFields) {
+					for (const [sourceId, pRes] of planarFields) {
+						const pBytes =
+							pRes.accumulator.words.byteLength +
+							pRes.replicateExtensive.byteLength +
+							pRes.meanExtensive.byteLength +
+							pRes.replicateSums.sums.byteLength;
+						if (!admitNumericBuffer(`planar:${sourceId}`, pBytes, 'g4-planar-field')) {
+							labels.add('planar-field-capacity-refused');
+							return false;
+						}
+						if (kind === 'continuation') {
+							const tally = casterScreens.get(sourceId);
+							if (tally) {
+								for (const [cPath, stats] of pRes.casterEvidence) {
+									for (let r = 0; r < stats.length; r++) {
+										const entry = stats[r];
+										if (entry && entry.positiveRoots > 0) tally.mergeCaster(cPath, r, entry);
+									}
+								}
+							}
+						}
+					}
+				}
 			}
 			if (!gatheredLight) return true;
 			const tGf0 = performance.now();
@@ -3632,17 +3821,29 @@ async function runProductionSession(
 						residentFields.size > 0 && admitted.every((s) => residentFields.has(s.sourceId));
 					let rawField: Awaited<ReturnType<typeof resolveRawReceiverFieldFromReaderCooperative>>;
 					if (allResident) {
+						const residentRawSources: Record<
+							string,
+							{ readonly roots: number; readonly baseGain: number }
+						> = {};
+						let omittedTotal = 0;
+						for (const [sourceId, res] of residentFields) {
+							residentRawSources[sourceId] = {
+								roots: res.totalRoots,
+								baseGain: gains[sourceId] ?? 1,
+							};
+							omittedTotal += res.ledger.omittedMassBound;
+						}
 						rawField = {
 							ok: true,
 							field: {
 								status: 'measured',
 								basisKey: basisLayoutKey(lanes.basis),
 								dimension: laneCount,
-								sources: {},
+								sources: residentRawSources,
 								cells: {},
 								channelSignedness: lanes.basis.channels.map((channel) => channel.signed),
 								channelUnits: lanes.basis.channels.map((channel) => channel.unit),
-								omittedMassBound: 0,
+								omittedMassBound: omittedTotal,
 							} as never,
 							scaling: { ok: true, issues: [] } as never,
 						};
@@ -4189,21 +4390,10 @@ async function runProductionSession(
 						}
 					: {}),
 			};
-			let residentCpuBytes = 0;
-			for (const res of residentFields.values()) {
-				residentCpuBytes +=
-					res.replicateSums.sums.byteLength +
-					res.meanExtensive.byteLength +
-					(res.uMoments
-						? res.uMoments.cells.byteLength +
-							res.uMoments.moments.byteLength +
-							res.uMoments.bands.byteLength
-						: 0);
-			}
 			const memory: CausticMemoryReport = {
-				ledgerPeakLiveCpuBytes: Math.max(ledger.peakLiveBytes.cpu, residentCpuBytes),
+				ledgerPeakLiveCpuBytes: ledger.peakLiveBytes.cpu,
 				ledgerCeilingCpuBytes: ceilings.cpu,
-				ledgerPeakReservedCpuBytes: Math.max(ledger.peakReservedBytes.cpu, residentCpuBytes),
+				ledgerPeakReservedCpuBytes: ledger.peakReservedBytes.cpu,
 				storeMomentBytes,
 				uStoreEntries: uStore ? uStoreOutcome!.entries : 0,
 				uStoreEvents: uStore ? uStoreOutcome!.events : 0,

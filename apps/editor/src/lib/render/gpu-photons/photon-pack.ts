@@ -247,7 +247,11 @@ function packSource(rows: Rows, ctx: ForwardTransportContext, paths: readonly st
 	const ownedWordCount = ownedPairs.length / 2;
 	const ownedWordsRow = ownedWordCount > 0 ? rows.add(Math.ceil(ownedPairs.length / 4)) : 0;
 	if (ownedWordCount > 0) rows.words(ownedWordsRow, ownedPairs);
-	rows.words(at + 1, [occurrences, ownedWordCount, ownedWordsRow, 0]);
+	const aimedCasters = guide.boxes.map((box) => pathIndex.get(box.occurrencePath) ?? NONE);
+	const aimedCastersRow =
+		aimedCasters.length > 0 ? rows.add(Math.ceil(aimedCasters.length / 4)) : 0;
+	if (aimedCasters.length > 0) rows.words(aimedCastersRow, aimedCasters);
+	rows.words(at + 1, [occurrences, ownedWordCount, ownedWordsRow, aimedCastersRow]);
 	const light = (rgb: ArrayLike<number>, size: number) =>
 		rows.floats(at + 4, [rgb[0]! * scale, rgb[1]! * scale, rgb[2]! * scale, size]);
 	rows.floats(at + 5, [-10], 3);

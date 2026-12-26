@@ -175,6 +175,23 @@ export function chooseFrozenQuantum(maxTotalAbs: number): number {
 }
 
 /**
+ * Choose a frozen power-of-two quantum `Q = 2^q` safe for WGSL `f32` single-deposit
+ * scaling AND 64-bit integer accumulation across `count` roots:
+ * - Single deposit `maxSingleAbs * Q <= 2^23` (exact IEEE-754 `f32` integer precision,
+ *   zero `f32` mantissa loss in `floor(val * Q + randU)` and zero `u32` limb truncation).
+ * - Worst-case sum `count * maxSingleAbs * Q <= 2^50` (fits in signed 64-bit two's
+ *   complement with `> 4,000×` carry/cancellation headroom and exact JS `f64` decode).
+ */
+export function chooseGpuFrozenQuantum(maxSingleAbs: number, count: number): number {
+	const single = Math.max(1e-12, Math.abs(maxSingleAbs));
+	const total = single * Math.max(1, count);
+	const qSingle = Math.floor(23 - Math.log2(single));
+	const qTotal = Math.floor(50 - Math.log2(total));
+	const clamped = Math.max(-30, Math.min(50, Math.min(qSingle, qTotal)));
+	return 2 ** clamped;
+}
+
+/**
  * Convert a finite signed integer in `[-2^53, 2^53]` to two unsigned 32-bit
  * two's-complement limbs `(lo, hi)`.
  */

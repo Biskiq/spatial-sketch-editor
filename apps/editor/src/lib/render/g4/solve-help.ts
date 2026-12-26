@@ -7,11 +7,12 @@ import type { GatherSetup } from './gather-block';
 import type { GatherHelper } from './gathered-light';
 import type { OrderedRootRange } from './measure-types';
 import type { PhotonRecords } from './photon-records';
+import type { KeptDeposit } from './production-u-store';
 import type { ReceiverMesh } from './receiver-coverage';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import type { LaneHelper } from './shared-lanes';
 import type { ForwardTracerSetup } from './ws6-caustic-continuation';
-import type { Ws6ReplicateLeafSums } from './ws6-terminal-checks';
+import type { Ws6ReplicateLeafSums, Ws6SparseReplicateSums } from './ws6-terminal-checks';
 
 export type ResidentPhotonLedger = {
 	readonly launchPower: number;
@@ -45,7 +46,12 @@ export type ResidentPhotonSourceResult = {
 		readonly bands: Float32Array;
 	} | null;
 	readonly ledger: ResidentPhotonLedger;
-	readonly casterScores: ReadonlyMap<string, Float64Array>;
+	/** Per-caster, per-replicate individual root statistics (`positiveRoots`, `absoluteTotal`, `maxAbsolute`). */
+	readonly casterStats: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]>;
+	/** Per-aimed-box, per-replicate individual root statistics. */
+	readonly aimedStats: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]>;
+	/** Exact CPU deposits from undecided GPU roots / non-separable U-leaves for U-collector replay. */
+	readonly undecidedDeposits: readonly KeptDeposit[];
 	readonly undecidedCount: number;
 	readonly totalRoots: number;
 	readonly elapsedMs: number;
