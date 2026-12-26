@@ -195,7 +195,9 @@ describe('resident-pages: deterministic i64 accumulation, repair, telescoping & 
 		const gpuScreen = gpu.screen('sun', required);
 		expect(gpuScreen).toEqual(cpuScreen);
 		expect(gpuScreen[0]!.sparse).toBe(false); // glass-healthy
-		expect(gpuScreen[1]!.sparse).toBe(false); // pane-aimed (via byAim!)
+		// Aimed-only proposals without physical caster hits must NEVER clear the sparse screen!
+		expect(gpuScreen[1]!.sparse).toBe(true);
+		expect(gpuScreen[1]!.reasons).toContain('unobserved-caster');
 		expect(gpuScreen[2]!.sparse).toBe(true); // glass-spike (dominant root caught!)
 		expect(gpuScreen[3]!.sparse).toBe(true); // glass-sparse (low positiveRoots caught!)
 		expect(gpuScreen[4]!.reasons).toContain('unobserved-caster'); // glass-unseen

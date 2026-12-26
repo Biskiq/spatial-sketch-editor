@@ -269,23 +269,8 @@ export async function runWs6DesignPilot(input: {
 	const perWave = WS6_PILOT_WAVE_ROOTS / WS6_REPLICATE_COUNT;
 	const halves = [[], []] as [Ws6ReceiverObservation[], Ws6ReceiverObservation[]];
 	const tally = new Ws6CasterTally();
-	const aimedTally = new Ws6CasterTally();
 	const work = new Ws6PilotWork(input.guideBoxes);
 	const casterRootSums = new Map<string, number[][]>();
-	const aimedRootSums = new Map<string, number[][]>();
-	const resolvedEvidence = (casterId: string) =>
-		casterRootSums.has(casterId)
-			? tally.evidence()[casterId]
-			: aimedTally.evidence()[casterId];
-	const provesResolved = (casterIds: readonly string[]) =>
-		casterIds.every((casterId) => {
-			const entry = resolvedEvidence(casterId);
-			return (
-				entry !== undefined &&
-				entry.scoredRoots >= WS6_CASTER_EVIDENCE_MINIMUM &&
-				entry.ess >= WS6_CASTER_EVIDENCE_MINIMUM - 1e-9
-			);
-		});
 	let budget: PathBudget | undefined;
 	let aims: { noise: number; roots: number; work: number }[] = [];
 	let waves = 0;
@@ -341,28 +326,15 @@ export async function runWs6DesignPilot(input: {
 							aimEntry.noise += squares / input.cellAreaM2(cellId);
 						}
 					}
-					if (!(score > 0)) return;
 					const caster = trace.firstCasterOccurrencePath;
-					if (caster !== undefined) {
-						tally.add(caster, score);
-						let sums = casterRootSums.get(caster);
-						if (!sums) {
-							sums = Array.from({ length: WS6_REPLICATE_COUNT }, () => []);
-							casterRootSums.set(caster, sums);
-						}
-						sums[replicate]!.push(score);
+					if (caster === undefined || !(score > 0)) return;
+					tally.add(caster, score);
+					let sums = casterRootSums.get(caster);
+					if (!sums) {
+						sums = Array.from({ length: WS6_REPLICATE_COUNT }, () => []);
+						casterRootSums.set(caster, sums);
 					}
-					const aimedCaster =
-						aim && aim.box >= 0 ? transport.launchGuide?.boxes[aim.box]?.occurrencePath : undefined;
-					if (aimedCaster !== undefined) {
-						aimedTally.add(aimedCaster, score);
-						let sums = aimedRootSums.get(aimedCaster);
-						if (!sums) {
-							sums = Array.from({ length: WS6_REPLICATE_COUNT }, () => []);
-							aimedRootSums.set(aimedCaster, sums);
-						}
-						sums[replicate]!.push(score);
-					}
+					sums[replicate]!.push(score);
 				},
 			});
 			if (!completed) {
@@ -372,29 +344,17 @@ export async function runWs6DesignPilot(input: {
 		}
 		recording?.end();
 		waves += 1;
-		satisfied = provesResolved(input.requiredCasters);
+		satisfied = tally.proves(input.requiredCasters);
 	}
-	// Merge direct and aimed caster evidence matching production `ws6-terminal-checks.ts:screen()`.
-	const mergedRootSums = new Map<string, number[][]>(casterRootSums);
-	const observedSet = new Set<string>(tally.casters());
-	const sparseCasters: string[] = [];
-	for (const casterId of input.requiredCasters) {
-		if (!mergedRootSums.has(casterId)) {
-			const aimed = aimedRootSums.get(casterId);
-			if (aimed) {
-				mergedRootSums.set(casterId, aimed);
-				observedSet.add(casterId);
-			}
-		}
-		const entry = resolvedEvidence(casterId);
-		if (
+	const evidence = tally.evidence();
+	const sparseCasters = input.requiredCasters.filter((casterId) => {
+		const entry = evidence[casterId];
+		return (
 			entry === undefined ||
 			entry.scoredRoots < WS6_CASTER_EVIDENCE_MINIMUM ||
 			entry.ess < WS6_CASTER_EVIDENCE_MINIMUM - 1e-9
-		) {
-			sparseCasters.push(casterId);
-		}
-	}
+		);
+	});
 	return {
 		stream: {
 			sourceId: input.sourceId,
@@ -408,8 +368,8 @@ export async function runWs6DesignPilot(input: {
 			meanWork:
 				work.mean * (budget ? pathShares(budget).reduce((sum, share) => sum + share, 0) : 1),
 			requiredCasters: input.requiredCasters,
-			casterRootSums: mergedRootSums,
-			observedCasters: [...observedSet].sort(),
+			casterRootSums,
+			observedCasters: tally.casters(),
 		},
 		rootsPerReplicate: waves * perWave,
 		evidenceSatisfied: satisfied,

@@ -505,14 +505,15 @@ export class Ws6CasterScreenTally {
 		roots: readonly number[] = [],
 	): Ws6CasterScreen[] {
 		return requiredCasters.map((casterId) => {
+			// Require actual physical caster attribution (`byCaster`) or proven analytic
+			// integration (`integrated`); proposal aims (`byAim`) are diagnostic only and
+			// never clear a required stratum without demonstrated physical interaction.
 			const met = this.byCaster.get(casterId);
-			const metExact = integrated?.met.get(casterId);
-			const first = met !== undefined || metExact !== undefined;
-			const exact = first ? metExact : integrated?.aimed.get(casterId);
+			const exact = integrated?.met.get(casterId) ?? integrated?.aimed.get(casterId);
 			return screenOf(
 				sourceId,
 				casterId,
-				first ? met : this.byAim.get(casterId),
+				met,
 				exact?.map((flux, r) => flux * (roots[r] ?? 0)),
 			);
 		});

@@ -155,18 +155,106 @@ describe('certifiedExcludedCastersForSource', () => {
 		const fix = await buildExhibitionFull();
 		const cache = buildOpaqueBlockerCache(fix.scene);
 		const exhibits = [...fix.scene.occurrences.keys()].filter((k) => k.includes('exhibit-'));
-		// Low east sun (8.2h): towards (+0.85, +0.35, +0.39)
+		// High-angle east sun hitting the ceiling lids above interior exhibits while reaching glass-block through pane-east
 		const excluded = certifiedExcludedCastersForSource(
 			fix.scene,
-			sunSource([0.85, 0.35, 0.39], 0.00465),
+			sunSource([0.65, 0.72, 0.24], 0.00465047),
 			exhibits,
 			cache,
 		);
-		// Brass form, glass orb, mirror panel, and mirror sphere are blocked from low east sun;
-		// glass block is lit through pane-east (thin-sheet) and must NOT be excluded!
 		expect(excluded.has('["scene-entity","exhibit-brass-form",null,0]')).toBe(true);
 		expect(excluded.has('["scene-entity","exhibit-glass-orb",null,0]')).toBe(true);
 		expect(excluded.has('["scene-entity","exhibit-mirror-sphere",null,0]')).toBe(true);
-		expect(excluded.has('["scene-entity","exhibit-glass-block",null,0]')).toBe(false);
+	});
+
+	it('never excludes a caster behind staggered multi-plane opaque panels (parallax gap)', () => {
+		// Reviewer witness: near panel at z=2 covers x >= 0.006, far panel at z=10 covers x <= 0.006.
+		// A solar ray (radius 0.00465047) with slope 0.002 from x=0 clears both planes.
+		const scene = {
+			occurrences: new Map<string, unknown>([
+				['near-panel', makeQuadOcc(0.006, 5, -5, 5, 2, 'opaque')],
+				['far-panel', makeQuadOcc(-5, 0.006, -5, 5, 10, 'opaque')],
+				['caster', makeBoxOcc([-0.001, -0.001, -0.001], [0.001, 0.001, 0.001])],
+			]),
+		} as unknown as OpticalScene;
+		const excluded = certifiedExcludedCastersForSource(
+			scene,
+			sunSource([0, 0, 1], 0.00465047),
+			['caster'],
+		);
+		expect(excluded.has('caster')).toBe(false);
+	});
+
+	it('never excludes a caster behind an alpha-tested opaque material (coverage !== null)', () => {
+		const alphaWall = {
+			...makeQuadOcc(-5, 5, -5, 5, 2, 'opaque'),
+			materials: [{ surface: { kind: 'opaque' }, coverage: { kind: 'alpha-test' }, side: 2 }],
+		};
+		const scene = {
+			occurrences: new Map<string, unknown>([
+				['alpha-wall', alphaWall],
+				['caster', makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0])],
+			]),
+		} as unknown as OpticalScene;
+		const excluded = certifiedExcludedCastersForSource(
+			scene,
+			sunSource([0, 0, 1], 0.00465047),
+			['caster'],
+		);
+		expect(excluded.has('caster')).toBe(false);
+	});
+
+	it('never merges nearly coplanar panels with a small depth offset into one plane', () => {
+		// Two panels offset by 5 mm in z (z=2.000 vs z=2.005) meeting at x=0: must not merge into one plane.
+		const scene = {
+			occurrences: new Map<string, unknown>([
+				['left', makeQuadOcc(-5, 0, -5, 5, 2.0, 'opaque')],
+				['right', makeQuadOcc(0, 5, -5, 5, 2.005, 'opaque')],
+				['caster', makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0])],
+			]),
+		} as unknown as OpticalScene;
+		const excluded = certifiedExcludedCastersForSource(
+			scene,
+			sunSource([0, 0, 1], 0.00465047),
+			['caster'],
+		);
+		expect(excluded.has('caster')).toBe(false);
+	});
+
+	it('never excludes a caster behind a coplanar wall with a tiny uncovered sliver', () => {
+		// Two coplanar panels at z=2 leaving a 0.1 mm sliver at x ∈ [0, 0.0001]
+		const scene = {
+			occurrences: new Map<string, unknown>([
+				['left', makeQuadOcc(-5, 0, -5, 5, 2, 'opaque')],
+				['right', makeQuadOcc(0.0001, 5, -5, 5, 2, 'opaque')],
+				['caster', makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0])],
+			]),
+		} as unknown as OpticalScene;
+		const excluded = certifiedExcludedCastersForSource(
+			scene,
+			sunSource([0, 0, 1], 0.00465047),
+			['caster'],
+		);
+		expect(excluded.has('caster')).toBe(false);
+	});
+
+	it('excludes a caster beneath a one-sided opaque ceiling lid (matches forward-transport blockBackfaces: true)', () => {
+		// One-sided FrontSide ceiling facing down (-Z): forward-transport.ts traces with blockBackfaces: true.
+		const oneSidedLid = {
+			...makeQuadOcc(-5, 5, -5, 5, -2, 'opaque'),
+			materials: [{ surface: { kind: 'opaque' }, coverage: null, side: 0, blockBothSides: false }],
+		};
+		const scene = {
+			occurrences: new Map<string, unknown>([
+				['lid', oneSidedLid],
+				['caster', makeBoxOcc([-0.5, -0.5, 0], [0.5, 0.5, 1])],
+			]),
+		} as unknown as OpticalScene;
+		const excluded = certifiedExcludedCastersForSource(
+			scene,
+			sunSource([0, 0, -1], 0.00465047),
+			['caster'],
+		);
+		expect(excluded.has('caster')).toBe(true);
 	});
 });

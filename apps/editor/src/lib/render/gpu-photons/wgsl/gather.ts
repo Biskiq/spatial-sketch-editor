@@ -527,25 +527,33 @@ fn gatherEvenSky(p: Start, row: u32, sheet: u32, a: f32, b: f32) {
 	emitSkyBranch(row, seen, aim, cos_, way.direction, way.weight, false);
 }
 
-/** Exact conservative test: can any point in cell AABB [cMin, cMax] with normal nCell cross sheet s along cone (d, sinR)? */
-fn cellCanCrossSheetCone(cMin: vec3f, cMax: vec3f, nCell: vec3f, s: Sheet, d: vec3f, sinR: f32) -> bool {
+/** Exact conservative test: can any point in cell AABB [cMin, cMax] with normal nCell cross sheet s along cone (d, cosR, sinR)? */
+fn cellCanCrossSheetCone(cMin: vec3f, cMax: vec3f, nCell: vec3f, s: Sheet, d: vec3f, cosR: f32, sinR: f32) -> bool {
 	if (dot(d, nCell) <= -sinR) { return false; }
 	let exit = dot(d, s.normal);
-	if (abs(exit) <= sinR + 1e-4) { return true; }
+	let absExit = abs(exit);
+	if (absExit <= sinR + 1e-4) { return true; }
+	let minExit = absExit - sinR;
+	let maxExit = absExit + sinR;
 	let c = 0.5 * (cMin + cMax);
 	let h = 0.5 * (cMax - cMin);
 	let way = s.centre - c;
-	let t0 = dot(way, s.normal) / exit;
-	let ht = dot(abs(s.normal), h) / abs(exit);
-	let tMax = t0 + ht;
+	let signExit = select(-1., 1., exit > 0.);
+	let wSigned = signExit * dot(way, s.normal);
+	let wHalf = dot(abs(s.normal), h);
+	let tMax = (wSigned + wHalf) / minExit;
 	if (!(tMax > 0.)) { return false; }
-	let q0 = t0 * d - way;
-	let conePad = max(0., tMax) * sinR;
+	let tMin = max(0., (wSigned - wHalf) / maxExit);
+	let tMid = 0.5 * (tMin + tMax);
+	let tHalf = 0.5 * (tMax - tMin);
+	let q0 = tMid * d - way;
+	let chord = sqrt(max(0., 2. - 2. * cosR)) + 1e-4;
+	let conePad = tMax * chord;
 	let u2 = dot(s.u, s.u);
-	let boundU = dot(abs(s.u), h) + ht * abs(dot(d, s.u)) + conePad * sqrt(u2);
+	let boundU = dot(abs(s.u), h) + tHalf * abs(dot(d, s.u)) + conePad * sqrt(u2);
 	if (abs(dot(q0, s.u)) > u2 * 1.001 + boundU) { return false; }
 	let v2 = dot(s.v, s.v);
-	let boundV = dot(abs(s.v), h) + ht * abs(dot(d, s.v)) + conePad * sqrt(v2);
+	let boundV = dot(abs(s.v), h) + tHalf * abs(dot(d, s.v)) + conePad * sqrt(v2);
 	if (abs(dot(q0, s.v)) > v2 * 1.001 + boundV) { return false; }
 	return true;
 }
@@ -576,8 +584,8 @@ fn cellCanReachDistant(header: vec4f, triCount: u32, sourceRow: u32) -> bool {
 		let refl = towards - 2. * dn * firstSheet.normal;
 		for (var j = 0u; j < group.y; j++) {
 			let s = sheetAt(group.x + ${GATHER_ROWS.sheet}u * j);
-			if (cellCanCrossSheetCone(cMin, cMax, nCell, s, towards, sinR)) { return true; }
-			if (cellCanCrossSheetCone(cMin, cMax, nCell, s, refl, sinR)) { return true; }
+			if (cellCanCrossSheetCone(cMin, cMax, nCell, s, towards, cosR, sinR)) { return true; }
+			if (cellCanCrossSheetCone(cMin, cMax, nCell, s, refl, cosR, sinR)) { return true; }
 		}
 	}
 	return false;

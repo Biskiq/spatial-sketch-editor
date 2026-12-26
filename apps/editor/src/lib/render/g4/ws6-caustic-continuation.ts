@@ -245,7 +245,10 @@ import type { OrderedRootRange } from './measure-types';
 import type { PathRecorder, ResidentPhotonSession, SolveHelp } from './solve-help';
 import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
 import { reflectedSourcesOf } from './reflected-gather';
-import { buildOpaqueBlockerCache, certifiedExcludedCastersForSource } from './caster-visibility';
+import {
+	buildOpaqueBlockerCache,
+	certifiedExcludedCastersForSourceSteps,
+} from './caster-visibility';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
 import { buildResidentPageDirectory, type ResidentPageDirectory } from './resident-pages';
 import {
@@ -2292,31 +2295,38 @@ async function runProductionSession(
 					})),
 				};
 			};
+			const trackedCastersOf = (source: ForwardTransportContext['source']) =>
+				gatherSheets && isGatheredSource(source)
+					? requiredCasters.filter((path) => !gatheredSheetPaths.includes(path))
+					: requiredCasters;
 			makeTransport = (
 				source: ForwardTransportContext['source'],
 				planInput: SamplingPlan,
 				launchGuide: LaunchGuide | undefined,
 				pathBudget?: PathBudget,
 				support: Support = activeSupport(),
-			): ForwardTransportContext => ({
-				scene,
-				domain: support.domain,
-				plan: planInput,
-				source,
-				aperture,
-				shading,
-				...(requiredCasters.length > 0 ? { casterOccurrencePaths: requiredCasters } : {}),
-				...(launchGuide ? { launchGuide } : {}),
-				...(pathBudget ? { pathBudget } : {}),
-				...air,
-				...gatheredSheetsOf(source),
-				...ownedPlanarWordsOf(source),
-				coverageRevision: snapshot.coverage.revision,
-				expectedPartitionGeneration: support.mesh.partitionGeneration,
-				resolveSurfaceAddress: support.resolveSurfaceAddress,
-				spectral: lanes.forward,
-				limits,
-			});
+			): ForwardTransportContext => {
+				const trackedCasters = trackedCastersOf(source);
+				return {
+					scene,
+					domain: support.domain,
+					plan: planInput,
+					source,
+					aperture,
+					shading,
+					...(trackedCasters.length > 0 ? { casterOccurrencePaths: trackedCasters } : {}),
+					...(launchGuide ? { launchGuide } : {}),
+					...(pathBudget ? { pathBudget } : {}),
+					...air,
+					...gatheredSheetsOf(source),
+					...ownedPlanarWordsOf(source),
+					coverageRevision: snapshot.coverage.revision,
+					expectedPartitionGeneration: support.mesh.partitionGeneration,
+					resolveSurfaceAddress: support.resolveSurfaceAddress,
+					spectral: lanes.forward,
+					limits,
+				};
+			};
 			const recipeFor = (
 				source: ForwardTransportContext['source'],
 				launchGuide: LaunchGuide | undefined,
@@ -2470,16 +2480,19 @@ async function runProductionSession(
 					? buildOpaqueBlockerCache(scene)
 					: undefined;
 				for (const source of admitted) {
-					const ungatheredCasters =
-						gatherSheets && isGatheredSource(source)
-							? requiredCasters.filter((path) => !gatheredSheetPaths.includes(path))
-							: requiredCasters;
-					const excludedCasters = certifiedExcludedCastersForSource(
-						scene,
-						source,
-						ungatheredCasters,
-						opaqueBlockerCache,
+					const ungatheredCasters = trackedCastersOf(source);
+					const excludedStep = await runCooperativeSteps(
+						certifiedExcludedCastersForSourceSteps(
+							scene,
+							source,
+							ungatheredCasters,
+							opaqueBlockerCache,
+						),
+						sliceClock,
+						designStopped,
 					);
+					if (!excludedStep) return failOpen(stoppedOutcome());
+					const excludedCasters = excludedStep.value;
 					const sourceRequiredCasters =
 						excludedCasters.size > 0
 							? ungatheredCasters.filter((path) => !excludedCasters.has(path))
@@ -2529,6 +2542,7 @@ async function runProductionSession(
 					const before = previousAims?.[source.sourceId];
 					const guidePaths =
 						productionGuide(source)?.boxes.map((box) => box.occurrencePath) ?? [];
+					const sparseSet = new Set(pilot.sparseCasters);
 					const chosen =
 						pilot.aims &&
 						choosePathBudget({
@@ -2536,6 +2550,9 @@ async function runProductionSession(
 							...pilot.aims,
 							...(excludedCasters.size > 0
 								? { deprioritized: guidePaths.map((path) => excludedCasters.has(path)) }
+								: {}),
+							...(sparseSet.size > 0
+								? { sparse: guidePaths.map((path) => sparseSet.has(path)) }
 								: {}),
 							before: before && budgetOfAims(before, guidePaths),
 						});
