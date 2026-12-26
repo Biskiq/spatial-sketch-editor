@@ -12,8 +12,9 @@ export const vec3 = (f: (k: number) => number): Vec3 => [f(0), f(1), f(2)];
 /** Dimensions 0–7 are the D1 contract; 8–15 are D3 proposals and later streams. */
 const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53];
 
-export function hashString(text: string): number {
-	let h = 0x811c9dc5;
+/** A hash that goes on from that of what comes before `text`, letter by letter. */
+export function hashString(text: string, before = 0x811c9dc5): number {
+	let h = before;
 	for (let i = 0; i < text.length; i++) {
 		h ^= text.charCodeAt(i);
 		h = Math.imul(h, 0x01000193);
@@ -41,8 +42,11 @@ function radicalInverse(index: number, base: number): number {
 }
 
 /** One stream: `sample(index, dimension)` ∈ [0, 1). */
-export function stream(seed: number, key: string) {
-	const base = mix(hashString(key), seed >>> 0);
+export const stream = (seed: number, key: string) => streamOf(seed, hashString(key));
+
+/** The same by the hash of its key. */
+export function streamOf(seed: number, hash: number) {
+	const base = mix(hash, seed >>> 0);
 	const shifts = PRIMES.map((_, d) => mix(base, d + 1) / 4294967296);
 	return (index: number, dimension: number): number => {
 		const value = radicalInverse(index + 1, PRIMES[dimension]!) + shifts[dimension]!;

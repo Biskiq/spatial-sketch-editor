@@ -26,7 +26,7 @@ import {
 	createCausticRelightableStore,
 	type CausticRelightableStore,
 } from '$lib/render/g4/relightable-store';
-import { epochKey } from '$lib/render/optics/types';
+import { worldKeyOf } from '$lib/render/g4/world-objects';
 import { releaseReceiverGeometry } from '$lib/render/g4/receiver-geometry-cache';
 import type { DiffuseSources } from '$lib/render/diffuse/types';
 import { mirrorScene } from './stage-6a-fixtures';
@@ -471,7 +471,7 @@ async function capacityLadder() {
 	const topSource = base.report.lifecycle.relight.retainedChannels[0]!;
 	const appliedBudget = { ...DEFAULT_CAUSTIC_BUDGET, ...baseBudget() };
 	const baseContext = buildRelightTransportContext({
-		epochKey: epochKey(fixture.epoch()),
+		worldKey: worldKeyOf(fixture.world.scene),
 		geometryKey: base.report.lifecycle.receiverGeometryKey ?? 'ws4b-ladder-geometry',
 		route: 'studio-no-d1',
 		shading: new Map(fixture.shading),
@@ -517,7 +517,7 @@ async function capacityLadder() {
 
 	scaleSource(fixture, topSource, 1.5, 'ladder-gain');
 	const gainContext = buildRelightTransportContext({
-		epochKey: epochKey(fixture.epoch()),
+		worldKey: worldKeyOf(fixture.world.scene),
 		geometryKey: base.report.lifecycle.receiverGeometryKey ?? 'ws4b-ladder-geometry',
 		route: 'studio-no-d1',
 		shading: new Map(fixture.shading),

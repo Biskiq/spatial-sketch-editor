@@ -7,14 +7,17 @@
  */
 import type { SceneGeographicSky } from '@portfolio/project-model/units';
 import { createDirectionalTables } from './directional-tables';
+import { createAerialBuilder } from './geographic-aerial';
 import {
 	earthRecipeOf,
+	geographicOpticalSteps,
 	resolveGeographicOpticalProduct,
 	type GeographicOpticalProduct,
 	type GeographicSkyQuality,
 } from './geographic-environment';
 import { installWorldDirectional, type SkyRadianceMapData } from './atmosphere';
 import { createDirectionalSolver } from './atmosphere/gpu/session';
+import { buildAerialTable } from './atmosphere/spectral/aerial';
 import {
 	createSpectralMedium,
 	type EarthRecipe,
@@ -110,6 +113,24 @@ function keepAccepted(recipe: EarthRecipe): void {
 	unkept = null;
 }
 
+const aerials = createAerialBuilder();
+
+/** The field is built here, and the aerial table by a second worker, if it can. */
+async function resolveWithAerial(
+	sky: SceneGeographicSky,
+	quality: GeographicSkyQuality,
+): Promise<GeographicOpticalProduct> {
+	const steps = geographicOpticalSteps(sky, quality);
+	const first = steps.next();
+	if (first.done) return first.value;
+	const work = first.value!;
+	const building = aerials.build(work);
+	steps.next();
+	const aerial =
+		(await building) ?? buildAerialTable(work.tables, work.sun, work.moon, work.options);
+	return steps.next(aerial).value as GeographicOpticalProduct;
+}
+
 /** Messages are answered one after the other, in the order they came. */
 let turn: Promise<void> = Promise.resolve();
 workerScope.onmessage = (event) => {
@@ -137,9 +158,13 @@ async function answer(message: GeographicSkyWorkerRequest): Promise<void> {
 	const { id, sky, quality, gpu = false } = message;
 	try {
 		const recipe = earthRecipeOf(sky);
+		if (quality === 'full') aerials.warm();
 		await readyDirectional(recipe, gpu);
 		if (quality === 'full') keepAccepted(recipe);
-		const product = resolveGeographicOpticalProduct(sky, quality);
+		const product =
+			quality === 'full'
+				? await resolveWithAerial(sky, quality)
+				: resolveGeographicOpticalProduct(sky, quality);
 		// Clone the Float32Arrays so the worker's own cache retains its buffers
 		// while the transferred buffers cross to the main thread zero-copy.
 		const { sample: _sample, ...field } = product.field;

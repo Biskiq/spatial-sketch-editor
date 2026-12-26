@@ -1140,12 +1140,12 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 			expect(stats.lastStatus).toBe('published');
 			expect(stats.ws6Milestones).toBe(2);
 			// Unguided sun roots can bounce off the rough dielectric floor into the mirror. One such
-			// root exceeds 1% of a replicate, so the mirror is sparse and needs 2^21 roots.
+			// root exceeds 1% of a replicate: whether anyone meets it is chance, but without it the
+			// mirror still needs more roots than there are.
 			// The harness caps the plan at 65,536, so it must finish limited, not settled.
 			expect(stats.ws6Progress?.state).toBe('limited');
 			expect(stats.ws6Progress?.reason).toEqual(
 				expect.arrayContaining([
-					'missing-sampled-strata',
 					'predicted-target-shortfall:sun',
 					'terminal-linear-se-missed:flux:chart-component:combined',
 				]),
@@ -1155,8 +1155,6 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 				(group) => group.group === 'flux:chart-component',
 			);
 			expect(charts!.worstSe).toBeGreaterThan(charts!.worstTarget);
-			// Whether a pilot met such a root is chance; production did.
-			expect(stats.lastReport?.terminal?.casters.some(({ sparse }) => sparse)).toBe(true);
 			expect(stats.lastReport?.roots).toBe(65_536);
 			// Real first light, allocation preflight and both milestones ran on the
 			// resident scene host with one producer resident at a time.

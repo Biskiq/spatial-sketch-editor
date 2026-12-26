@@ -6,6 +6,8 @@
  * gone, never holds up the work.
  */
 export type BlockHelper<B> = {
+	/** It rounds in a way of its own, so it gets every block, and the host only what it gives back. */
+	readonly alone?: boolean;
 	/** How many more blocks it can take now. */
 	readonly room: number;
 	/** `null` when it cannot do it after all. */
@@ -50,6 +52,9 @@ type SharedBlocks<B> = {
 	readonly steps: (block: number) => Generator<void, B, void>;
 	readonly helpers: () => readonly BlockHelper<B>[];
 	readonly finish: (block: number, result: B) => void;
+	/** Told when a helper answers, and when nothing is left but to wait for one. */
+	readonly answered?: () => void;
+	readonly idle?: () => void;
 };
 
 /** Finishes every block once, in any order; false when stopped, with some unfinished. */
@@ -61,12 +66,24 @@ export async function shareBlocks<B>(
 		readonly pause: () => Promise<boolean>;
 	},
 ): Promise<boolean> {
-	const sharing = shareBlocksSteps(input);
-	while (!sharing.next().done)
-		if (input.due() && !(await input.pause())) {
+	const waker = createWaker();
+	let idle = false;
+	const sharing = shareBlocksSteps({
+		...input,
+		answered: waker.wake,
+		idle: () => {
+			idle = true;
+		},
+	});
+	while (!sharing.next().done) {
+		if (idle) await waker.wait();
+		else if (!input.due()) continue;
+		idle = false;
+		if (!(await input.pause())) {
 			sharing.return();
 			return false;
 		}
+	}
 	return true;
 }
 
@@ -90,17 +107,28 @@ export function* shareBlocksSteps<B>(input: SharedBlocks<B>): Generator<void, vo
 		for (const helper of helpers())
 			while (helper.room > 0 && next < count) {
 				const k = next++;
-				void helper.ask(k).then((result) => {
+				const take = (result: B | null) => {
 					if (result) finish(k, result);
 					else if (!done[k]) returned.push(k);
 					give();
+					input.answered?.();
+				};
+				void helper.ask(k).then(take, (error) => {
+					take(null);
+					throw error;
 				});
 			}
 	};
 	try {
 		while (left > 0) {
 			give();
-			const k = returned.pop() ?? (next < count ? next++ : done.indexOf(0));
+			const alone = helpers().some((helper) => helper.alone);
+			const k = returned.pop() ?? (alone ? -1 : next < count ? next++ : done.indexOf(0));
+			if (k < 0) {
+				input.idle?.();
+				yield;
+				continue;
+			}
 			const own = steps(k);
 			while (!done[k]) {
 				const step = own.next();

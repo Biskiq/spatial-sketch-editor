@@ -39,18 +39,24 @@ function gridOf(chart: SurfaceChart, p: Vec3): [number, number] {
 	return [clamp(u) * (chart.width - 1), clamp(v) * (chart.height - 1)];
 }
 
-function bilinear(chart: SurfaceChart, own: readonly Recorded[], p: Vec3): Recorded {
+/** The samples of a chart around a point and their shares, which add up to one. */
+export function pageCorners(chart: SurfaceChart, p: Vec3): [sample: number, share: number][] {
+	if (chart.width < 2 || chart.height < 2) return [[0, 1]];
 	const [gx, gy] = gridOf(chart, p);
 	const x0 = Math.max(0, Math.min(Math.floor(gx), chart.width - 2));
 	const y0 = Math.max(0, Math.min(Math.floor(gy), chart.height - 2));
 	const [fx, fy] = [gx - x0, gy - y0];
-	const at = (x: number, y: number) => own[y * chart.width + x]!;
-	const corners: [Recorded, number][] = [
-		[at(x0, y0), (1 - fx) * (1 - fy)],
-		[at(x0 + 1, y0), fx * (1 - fy)],
-		[at(x0, y0 + 1), (1 - fx) * fy],
-		[at(x0 + 1, y0 + 1), fx * fy],
+	const at = y0 * chart.width + x0;
+	return [
+		[at, (1 - fx) * (1 - fy)],
+		[at + 1, fx * (1 - fy)],
+		[at + chart.width, (1 - fx) * fy],
+		[at + chart.width + 1, fx * fy],
 	];
+}
+
+function bilinear(chart: SurfaceChart, own: readonly Recorded[], p: Vec3): Recorded {
+	const corners = pageCorners(chart, p).map(([k, w]) => [own[k]!, w] as const);
 	// The perimeter margin extrapolates slightly: irradiance channels clamp at
 	// zero, while direct corrections (settled minus raster) keep their sign.
 	const blend = (pick: (r: Recorded) => Float64Array | null, signed: (i: number) => boolean) => {

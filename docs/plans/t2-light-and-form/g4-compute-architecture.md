@@ -1,5 +1,7 @@
 # G4 compute architecture: WS9 and WS10
 
+**Current continuation.** Use the [G4 synthesis](./g4-synthesis.md) for work after WS9–10 and the remaining qualification obligations. The delivery checkpoints below record the earlier programme.
+
 Approved by the owner on 2026-12-24. Read this to continue the work or to hand it over. It holds what was
 decided, on what evidence, what remains, and when each part is done. Scope between workstreams and the order of
 delivery are in the [Stage 6b brief](./g4-stage-6b.md#63-ws9-and-ws10-before-ws7); how each result was

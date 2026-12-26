@@ -5,6 +5,7 @@
  * for its meshes, so nothing is built twice and an object that repeats is stored once. An entry is
  * one material range of one occurrence. Exact spheres and cylinders stay exact.
  */
+import { after, boxBy, placeBy, turnBy, type Way } from './way';
 import { OPTICAL_TREE_NODE, opticalTreeArrays, type OpticalTree } from '../bvh-adapter';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { OpticalMaterial } from '../optics/types';
@@ -58,6 +59,8 @@ export type PackedScene = {
 	readonly materials: readonly OpticalMaterial[];
 	/** Face of the source mesh in each triangle slot. */
 	readonly sourceTriangles: Uint32Array;
+	/** Least and greatest corner of each entry in the World. */
+	readonly boxes: Float64Array;
 };
 
 type PackedTree = { root: number; first: number; count: number; normals: number };
@@ -232,7 +235,48 @@ export function packScene(scene: OpticalScene): PackedScene {
 		paths,
 		materials,
 		sourceTriangles: Uint32Array.from(sources),
+		boxes,
 	};
+}
+
+/**
+ * The upper tree and the entries of a packed scene after some of its occurrences moved, each its own
+ * way: the first words of the geometry, up to its triangles. All below stays as it is.
+ */
+export function movedEntries(
+	{
+		geometry,
+		at,
+		boxes,
+	}: Pick<PackedScene, 'geometry' | 'boxes'> & {
+		readonly at: Pick<PackedScene['at'], 'entries' | 'triangles'>;
+	},
+	/** The way that the occurrence with this number went, if it did. */
+	wayOf: (occurrence: number) => Way | undefined,
+): Uint32Array {
+	const words = geometry.slice(0, at.triangles * 4);
+	const floats = new Float32Array(words.buffer);
+	const moved = boxes.slice();
+	for (let i = 0; i < boxes.length / 6; i++) {
+		const o = 4 * at.entries + i * ENTRY_WORDS;
+		const way = wayOf(words[o + 26]!);
+		if (!way) continue;
+		moved.set(boxBy(way, boxes.subarray(6 * i, 6 * i + 6)), 6 * i);
+		// The way back into the object, then the object's place or its exact measures.
+		floats.set(after([...floats.subarray(o, o + 12)], way.back), o);
+		if (!(words[o + 27]! & (ENTRY_FLAG.sphere | ENTRY_FLAG.cylinder))) {
+			floats.set(after(way.to, [...floats.subarray(o + 12, o + 24)]), o + 12);
+			continue;
+		}
+		floats.set(placeBy(way.to, floats.subarray(o + 12, o + 15)), o + 12);
+		floats[o + 15]! *= way.size ?? 1;
+		if (words[o + 27]! & ENTRY_FLAG.cylinder) {
+			floats.set(turnBy(way.turn, floats.subarray(o + 16, o + 19)), o + 16);
+			floats[o + 19]! *= way.size ?? 1;
+		}
+	}
+	words.set(buildBoxTree(moved), 0);
+	return words;
 }
 
 function packEntry(

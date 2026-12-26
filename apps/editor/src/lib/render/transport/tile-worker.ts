@@ -55,13 +55,17 @@ import {
 	type CausticDesignSetup,
 	type ForwardTracerSetup,
 } from '../g4/ws6-caustic-continuation';
-import { drainSteps } from '../optics/cooperative';
+import type { CausticBudget } from '../g4/caustic-producer';
+import { prepareReceivers } from '../g4/receiver-preparation';
+import { createSliceClock, drainSteps } from '../optics/cooperative';
 import { flatSheets } from '../optics/flat-sheet';
 import { OpticalScene } from '../optics/scene';
 import type { SurfaceShading, Update } from '../optics/types';
+import { yieldCooperative } from '../optics/yield';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
 import { ownershipSteps, type OwnershipBlock, type OwnershipView } from './ownership';
 import { KEPT_OPERATORS } from '../g4/shared-lanes';
+import type { Ws6PartitionRefinement } from '../g4/ws6-allocation';
 import {
 	createWs6LaneSolver,
 	type Ws6LaneExtensiveInput,
@@ -131,6 +135,8 @@ export type TileMessage =
 	  }
 	/** The solve also has light for the receivers to gather. */
 	| { readonly kind: 'gather-setup'; readonly id: number; readonly setup: GatherSetup }
+	/** A design under this budget will follow, so its receivers may be built already. */
+	| { readonly kind: 'receivers'; readonly budget: CausticBudget }
 	| { readonly kind: 'design'; readonly id: number; readonly design: CausticDesignSetup }
 	/** The scene and its patches are here, so display rays may be asked for, also `beside` a solve. */
 	| { readonly kind: 'points'; readonly id: number; readonly beside: boolean }
@@ -162,6 +168,12 @@ export type TileReply =
 			readonly kind: 'block';
 			readonly id: number;
 			readonly block: Block | null;
+	  }
+	/** The cells of the design that it is at, whose block follows. */
+	| {
+			readonly kind: 'partition';
+			readonly id: number;
+			readonly partition: Ws6PartitionRefinement;
 	  }
 	| { readonly kind: 'failed'; readonly reason: string };
 
@@ -243,13 +255,16 @@ export function serveTiles(port: TilePort): void {
 		});
 	}
 
+	/** Comes once for a solve, and once more if this worker is to trace after all. */
 	function solveSetUp(id: number, trace: ForwardTracerSetup | null) {
-		task = id;
-		tracer = gathering = photons = null;
 		const mesh = planned;
 		planned = null;
-		solvers.clear();
-		port.postMessage({ kind: 'ready', id, skill: 'lanes' }, []);
+		if (task !== id) {
+			task = id;
+			tracer = gathering = photons = null;
+			solvers.clear();
+			port.postMessage({ kind: 'ready', id, skill: 'lanes' }, []);
+		}
 		if (!trace) return;
 		// Takes seconds and pauses often, so blocks of gathered light go on meanwhile.
 		openForwardTracer(scene!, trace, () => task !== id, mesh).then(
@@ -351,6 +366,14 @@ export function serveTiles(port: TilePort): void {
 			gathering = photons = null;
 			tracer = setUp(message.tile);
 			port.postMessage({ kind: 'ready', id: message.id, skill: 'tile' }, []);
+		} else if (message.kind === 'receivers') {
+			void prepareReceivers({
+				scene: scene!,
+				budget: message.budget,
+				looksUp: true,
+				clock: createSliceClock(),
+				pause: yieldCooperative,
+			});
 		} else if (message.kind === 'design') {
 			const { id } = message;
 			task = id;
@@ -362,7 +385,9 @@ export function serveTiles(port: TilePort): void {
 				});
 			recorder?.warm();
 			const paths = gpuBytes && recorder ? recorder : undefined;
-			designCausticProduction(scene!, message.design, () => task !== id, paths).then(
+			const tell = (partition: Ws6PartitionRefinement) =>
+				port.postMessage({ kind: 'partition', id, partition }, []);
+			designCausticProduction(scene!, message.design, () => task !== id, paths, tell).then(
 				({ result, mesh }) => {
 					if (task === id) planned = mesh;
 					port.postMessage({ kind: 'block', id, block: task === id ? result : null }, []);

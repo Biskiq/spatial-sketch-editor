@@ -1,0 +1,1 @@
+768000 trials, 62556 admitted hits, no missing supports. 933 panel partitions, maximum normalised discrepancy 4.38326794e-14

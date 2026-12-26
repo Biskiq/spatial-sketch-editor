@@ -145,8 +145,7 @@ describe('Scene entities keep their world frame', () => {
 		// The retained root is never moved, rotated or scaled: entity placement is
 		// the item's own transform, exactly the world frame the accepted Scene has.
 		expect(representation).not.toMatch(/object3d\.(position|rotation|scale)\.set/);
-		expect(representation).toContain('group.position.set(...item.transform.position)');
-		expect(representation).toContain('group.rotation.set(...item.transform.rotation)');
-		expect(representation).toContain('group.scale.set(...item.transform.scale)');
+		expect(representation).toContain('place(group, item.transform)');
+		expect(representation).toContain('place(existing.group, item.transform)');
 	});
 });

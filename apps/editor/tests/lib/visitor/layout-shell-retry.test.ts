@@ -19,6 +19,9 @@ const representation = vi.hoisted(
 			if (kind === 'regions') spies.regionInitScope = args[1];
 			return {
 				object3d: {},
+				shades: {},
+				setLidsBlockLight: () => false,
+				setShaded: () => false,
 				reloadTextures,
 				update: () => {
 					spies.events.push(`${kind}:update`);

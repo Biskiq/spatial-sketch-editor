@@ -1,0 +1,55 @@
+roots, root-leaf rows, in peak supports 917504 105763 449
+39 peak objectives
+live 33 miss, worst 15.7409 65723 3437.6585 218.39
+faint 33 miss, worst 15.7409 65723 3437.6585 218.39
+trace 18 miss, worst 13.4206 65723 2930.9255 218.39
+gather 27 miss, worst 10.9629 65715 3597.5786 328.1594
+direct 27 miss, worst 10.9629 65715 3597.5786 328.1594
+return 33 miss, worst 15.7409 65723 3437.6529 218.39
+east twice 21 miss, worst 13.449 65723 2937.1304 218.39
+east 19 miss, worst 13.449 65723 2937.1304 218.39
+east direct 1 miss, worst 1.7608 65729 436.3464 247.8047
+east sun-direct 7 miss, worst 9.219 65741 43.3916 4.7067
+east twice direct 8 miss, worst 4.9047 65717 1007.1214 205.3361
+east gather 1 miss, worst 1.7608 65729 436.3464 247.8047
+east all direct 0 miss, worst 0.4789 65737 0.4866 1.0161
+east all direct /4 30 miss, worst 3.9438 65723 861.2952 218.39
+east all direct /8 9 miss, worst 1.9856 65723 433.6389 218.39
+east all direct /16 1 miss, worst 1.0197 65723 222.6989 218.39
+east all direct /32 0 miss, worst 0.5605 65723 122.4019 218.39
+t1 7.59 23.34 25.95 917504 44382 9772 33 missing-sampled-strata 0.0
+t2 27.09 36.84 39.28 917504 44382 9772 33 missing-sampled-strata 0.0425
+t3 26.08 33.51 36.17 524288 44382 9785 33 missing-sampled-strata 0.4284
+s1 7.33 23.19 25.65 917504 44382 9772 33 missing-sampled-strata 0.0
+s2 21.48 22.62 25.09 917504 44382 9772 33 missing-sampled-strata 0.0
+s3 21.02 21.85 24.46 524288 44382 9785 33 missing-sampled-strata 0.4284
+s4 18.39 19.21 21.71 524288 44382 9785 33 missing-sampled-strata 1.1893
+s5 19.45 20.42 22.96 524288 44382 9785 33 missing-sampled-strata 1.1893
+s6 21.07 21.89 24.51 524288 44382 9785 33 missing-sampled-strata 0.4284
+s7 22.56 23.55 26.03 917504 44382 9772 33 missing-sampled-strata 0.0
+s8 7.15 24.53 27 917504 44382 9772 33 missing-sampled-strata 0.0
+io 7.51 23.44 25.93 917504 44382 9772 33 missing-sampled-strata 0.0
+cold castRays 95 199232480 95491040 95488000 5968000
+cold tracePhotons 293 1228935760 994873936 94746752 1143296
+cold gatherCells 163 384567856 371894288 95150944 1878494
+cold batches.ts 33 60437248 60437248 60437248 0
+cold tile-gpu.ts 42 434531776 434531776 434531776 0
+cold filter-gpu.ts 10 25920000 25920000 25920000 0
+move castRays 22 46138048 19590880 19590176 1224386
+move tracePhotons 383 1606424560 1222755056 22575648 280236
+move gatherCells 163 384567856 371894288 95132000 1878494
+move batches.ts 26 60424704 60424704 60424704 0
+move tile-gpu.ts 27 283390032 283390032 283390032 0
+move filter-gpu.ts 5 12096000 12096000 12096000 0
+undo filter-gpu.ts 5 13824000 13824000 13824000 0
+undo castRays 6 12583104 1902048 1901856 118866
+undo batches.ts 15 33709568 33709568 33709568 0
+undo tile-gpu.ts 18 188926688 188926688 188926688 0
+stamps 8.06 24.15 26.96 917504 44382 9772 33 missing-sampled-strata 0.0
+first 335 {'firstOrder': 46, 'turnIn': 5, 'gather': 2, 'ground': 0, 'turnOut': 7, 'scatter': 6, 'sweep': 21, 'aimLists': 0, 'castRays': 31, 'tracePhotons': 189, 'gatherCells': 29}
+lit 2715 {'firstOrder': 46, 'turnIn': 5, 'gather': 2, 'ground': 0, 'turnOut': 7, 'scatter': 6, 'sweep': 21, 'aimLists': 525, 'castRays': 155, 'tracePhotons': 814, 'gatherCells': 798, 'tracePatch': 42, 'probePixel': 11, 'addSample': 246, 'place': 1, 'spread': 3, 'level': 34, 'settle': 1}
+settled 4727 {'firstOrder': 46, 'turnIn': 5, 'gather': 2, 'ground': 0, 'turnOut': 7, 'scatter': 6, 'sweep': 21, 'aimLists': 525, 'castRays': 155, 'tracePhotons': 814, 'gatherCells': 798, 'tracePatch': 42, 'probePixel': 11, 'addSample': 2092, 'place': 4, 'spread': 17, 'level': 178, 'settle': 6}
+stamps-single-sparse-identity 21.52 22.66 25.19 524288 44382 9785 33 missing-sampled-strata 1.1893
+first 1652 {'firstOrder': 53, 'turnIn': 6, 'gather': 4, 'ground': 1, 'turnOut': 10, 'scatter': 8, 'sweep': 25, 'aimLists': 0, 'castRays': 212, 'tracePhotons': 656, 'gatherCells': 676}
+lit 2212 {'firstOrder': 53, 'turnIn': 6, 'gather': 4, 'ground': 1, 'turnOut': 10, 'scatter': 8, 'sweep': 25, 'aimLists': 306, 'castRays': 212, 'tracePhotons': 656, 'gatherCells': 676, 'tracePatch': 25, 'probePixel': 6, 'addSample': 204, 'place': 0, 'spread': 1, 'level': 17, 'settle': 1}
+settled 4146 {'firstOrder': 53, 'turnIn': 6, 'gather': 4, 'ground': 1, 'turnOut': 10, 'scatter': 8, 'sweep': 25, 'aimLists': 306, 'castRays': 212, 'tracePhotons': 656, 'gatherCells': 676, 'tracePatch': 25, 'probePixel': 6, 'addSample': 1974, 'place': 2, 'spread': 15, 'level': 161, 'settle': 5}

@@ -4,6 +4,10 @@ Scripts and results behind the WS6 [transport review](../../../docs/qa/g4-stage-
 and the [transport advisory](../g4-transport-advisory.md). This is research material, not a test
 suite, a product contract or qualification evidence.
 
+## GPU completion
+
+[Brief A](./briefs/a-persistent-light-field.md) · [Field experiments](./light-field/README.md) · [Brief B](./briefs/b-caustics-as-transported-flux.md) · [Flux experiments](./flux/README.md) · [Cold follow-up](./flux/cold/README.md) · [Production findings](./briefs/c-findings-from-production.md) · [Joint tests](./synthesis/README.md) · [Execution handoff](../../../docs/plans/t2-light-and-form/g4-synthesis.md)
+
 ## What is here
 
 | Question | Harness | Result |
@@ -114,6 +118,6 @@ them.
 - [Error ladders and references](../../../docs/qa/g4-stage-6b/ws6-measure/README.md) ·
   [Stage 5c sampling study](../../../docs/qa/g4-stage-5c/README.md) ·
   [Stage 6a](../../../docs/qa/g4-stage-6a/README.md)
-- [Exact-sphere tests](../../../apps/editor/tests/lib/render/exact-sphere) and
-  [GPU probe](../../../apps/editor/tests/e2e/exact-sphere)
+- [Exact-sphere tests](../../../apps/editor/tests/lib/render/exact-surface) and
+  [GPU probe](../../../apps/editor/tests/e2e/exact-surface)
 - [M2 responsiveness record](../../../docs/qa/g4-stage-6b/ws6-correct/m2-responsiveness.json)

@@ -7,6 +7,7 @@ import {
 } from '$lib/render/g4/receiver-bandwidth';
 import {
 	combineIndependentWs6ReplicateSummaries,
+	createWs6LaneSolver,
 	createWs6NeumannOperator,
 	createWs6NeumannOperatorFromMesh,
 	projectWs6RetainedField,
@@ -384,6 +385,74 @@ describe('WS6-correct Slice 4 · ws6-neumann-1 operator', () => {
 			maxDiff = Math.max(maxDiff, Math.abs(result.values[i]! - expected[i]!));
 		expect(maxDiff).toBeLessThanOrEqual(1e-8);
 		expect(result.massDrift).toBeLessThanOrEqual(1e-8);
+	});
+
+	it('takes the four steps at once as the four solves do, and never makes light negative', () => {
+		// A strip whose cells shrink towards its end: the smaller they are, the further light goes.
+		const strip = (count: number, least: number) => {
+			const widths = Array.from({ length: count }, (_, i) => least ** (i / (count - 1)));
+			const id = (i: number) => `s-${String(i).padStart(3, '0')}`;
+			return createWs6NeumannOperator({
+				cells: widths.map((width, i) => ({ cellId: id(i), areaM2: width, nominalSideM: 1 })),
+				subfaces: widths.slice(1).map((width, i) => ({
+					cellA: id(i),
+					cellB: id(i + 1),
+					sharedEdgeLengthM: 1,
+					centerToFaceA: widths[i]! / 2,
+					centerToFaceB: width / 2,
+				})),
+				minimumCumulativeRoots: 1000,
+			});
+		};
+		const most = [];
+		for (const least of [1, 0.02]) {
+			const made = strip(60, least);
+			if (!made.ok) throw new Error(made.message);
+			const { cellIds, areasM2, faces } = made.operator;
+			// Light on two cells, and none anywhere else.
+			const light = cellIds.map((_, i) => (i === 3 ? 1e6 : i === 50 ? 1e-6 : 0));
+			const lit = made.operator.apply(light);
+			expect(lit.ok, lit.reason).toBe(true);
+			expect(lit.maxRelativeResidualInf).toBeLessThan(1e-12);
+			expect(lit.nonnegativeReSolved).toBe(false);
+			expect(Math.min(...lit.values)).toBeGreaterThanOrEqual(0);
+			const exact = denseFourStep(areasM2, faces, cellIds, light);
+			for (const [i, value] of lit.values.entries())
+				expect(Math.abs(value - exact[i]!)).toBeLessThan(1e-11 * 1e6);
+			most.push(lit.iterations);
+		}
+		expect(most[0]).toBeLessThan(most[1]!);
+		expect(most[1]).toBeLessThanOrEqual(64);
+	});
+
+	it('leaves light that goes very far to the solver', () => {
+		const made = createWs6NeumannOperator({ ...gridInputs(6), minimumCumulativeRoots: 1000 });
+		if (!made.ok) throw new Error(made.message);
+		const { areasM2, faces, cellIds } = made.operator;
+		const shape = ws6LaneShapeOf(made.operator);
+		const solver = createWs6LaneSolver({
+			...shape,
+			components: shape.components.map(({ globalIndices, pcg }) => ({
+				globalIndices,
+				pcg: {
+					...pcg,
+					quarter: pcg.quarter.map((value) => 1000 * value),
+					diagonal: pcg.diagonal.map((value, i) => pcg.area[i]! + 1000 * (value - pcg.area[i]!)),
+				},
+			})),
+		});
+		const light = areasM2.map((_, i) => (i === 7 ? 1 : 0));
+		const lane = drainSteps(
+			solver.reconstructLaneSteps({
+				laneId: 'far',
+				extensiveSums: light.map((value, i) => value * areasM2[i]!),
+				committedRoots: 1,
+			}),
+		);
+		expect(lane.ok, lane.reason).toBe(true);
+		const far = faces.map((face) => ({ ...face, conductanceM2: 1000 * face.conductanceM2 }));
+		const exact = denseFourStep(areasM2, far, cellIds, light);
+		for (let i = 0; i < exact.length; i++) expect(lane.values[i]).toBeCloseTo(exact[i]!, 10);
 	});
 
 	it('treats barriers as disconnected components, retains signed lanes and zero input', () => {

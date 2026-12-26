@@ -65,12 +65,17 @@ export function* createUFieldSmootherSteps(input: {
 				yield* reconstructLanesSteps({
 					count: lanes.length,
 					operatorOf: (k) => ws6OperatorOf({ base, broad }, input.broadSources, lanes[k]!.sourceId),
-					laneOf: (k) => ({
-						laneId: 'u-moment',
-						extensiveSums: lanes[k]!.density().map((value, i) => value * areasM2[i]!),
-						committedRoots: 1,
-						nonnegative: !lanes[k]!.signed,
-					}),
+					laneOf: (k) => {
+						const extensiveSums = lanes[k]!.density();
+						for (let i = 0; i < extensiveSums.length; i++)
+							extensiveSums[i] = extensiveSums[i]! * areasM2[i]!;
+						return {
+							laneId: 'u-moment',
+							extensiveSums,
+							committedRoots: 1,
+							nonnegative: !lanes[k]!.signed,
+						};
+					},
 					helpers: input.helpers,
 					keep: input.kept && {
 						kept: input.kept,

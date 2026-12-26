@@ -100,6 +100,8 @@
 		readonly points?: readonly CanvasCapturePoint[];
 		/** Linear mode: also hand over every pixel, for a comparison inside the page. */
 		readonly rgba?: boolean;
+		/** Linear mode: the World as it is drawn, without the traced picture over it. */
+		readonly drawn?: boolean;
 	};
 
 	type Capture = (options?: CanvasCaptureOptions) => Promise<CanvasCaptureResult | LinearCaptureResult | null>;
@@ -155,6 +157,7 @@
 	} from 'three';
 	import type { WebGPURenderer } from 'three/webgpu';
 	import { useCanvasRendererState } from './renderer-context';
+	import { G3_RENDER_ORDER } from './transport/overlay';
 
 	let { surface = 'stage' }: { surface?: string } = $props();
 	const { scene, camera, invalidate } = useThrelte();
@@ -433,7 +436,14 @@
 			renderer.toneMappingExposure = 1;
 			renderer.setOutputRenderTarget(null);
 			renderer.setRenderTarget(linearTarget);
-			const draw = () => renderer.render(scene as Scene, lens);
+			const traced = options?.drawn
+				? (scene as Scene).children.filter((o) => o.visible && o.renderOrder === G3_RENDER_ORDER)
+				: [];
+			const draw = () => {
+				for (const overlay of traced) overlay.visible = false;
+				renderer.render(scene as Scene, lens);
+				for (const overlay of traced) overlay.visible = true;
+			};
 			if (rendererState.presenter !== null) {
 				if (rendererState.presenter.drawSnapshot(draw) === null) {
 					return { ok: false, reason: 'presenter-snapshot-unavailable' };

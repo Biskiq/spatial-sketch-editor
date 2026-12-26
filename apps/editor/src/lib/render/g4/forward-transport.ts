@@ -732,6 +732,10 @@ export function traceForwardRoot(
 		stack: initialStack,
 		flags: EMPTY_PREFIX_FLAGS,
 		gathering: execCtx.gatheredSheets?.length ? 'clear' : 'off',
+		planarWordStage:
+			execCtx.ownedPlanarWords?.length && initialStack.length === 0 && emission.shadow ? 0 : 4,
+		planarWordSheet: null,
+		planarWordSolid: null,
 		throughput,
 		scalarPower,
 		origin: emission.origin,

@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE, geographicSkyFrom, type SceneSkySource } from '@portfolio/project-model/units';
 
-const { captureStarts, currentEpochRef } = vi.hoisted(() => ({
+const { captureStarts, currentEpochRef, solved } = vi.hoisted(() => ({
+	/** The World's solved light, where a test needs one. */
+	solved: { light: null as null | { follows: boolean; settled: boolean } },
 	captureStarts: [] as Array<{
 		readonly key: string;
 		readonly contentKey: string;
@@ -26,6 +28,18 @@ vi.mock('@threlte/core', async () => {
 		useTask: vi.fn(),
 	};
 });
+
+vi.mock('$lib/render/skylight/world-skylight.svelte', () => ({
+	provideSpatialSkylight: () => {
+		const { light } = solved;
+		if (light === null) return null;
+		const known: Record<string, unknown> = {
+			followsEdits: () => light.follows,
+			blocksReflectionCapture: () => !light.settled,
+		};
+		return new Proxy(known, { get: (own, name) => own[name as string] ?? (() => null) });
+	},
+}));
 
 vi.mock('$lib/render/renderer-context', async () => {
 	const { createWorldShelf } = await import('$lib/render/optics/world-shelf');
@@ -301,6 +315,69 @@ describe('LF3 local reflection capture during geographic dial preview, commit an
 			unsub();
 			unregister();
 		} finally {
+			unmount(mounted);
+		}
+	});
+
+	it('keeps what metal mirrors while edits are followed, and captures the Room anew once they rest', async () => {
+		captureStarts.length = 0;
+		const light = { follows: true, settled: true };
+		solved.light = light;
+		vi.useFakeTimers();
+		const sky = geographicSkyFrom({ site: TORONTO, instant: { utcSeconds: BASE_UTC + 1111, offsetMinutes: -240 } });
+		installGeographicOpticalProduct(resolveGeographicOpticalProduct(sky, 'full'));
+		const layout = makeLayout();
+		let scope: ReturnType<typeof useWorldReflections>;
+		const mounted = mount(WorldReflectionScope, {
+			target: document.createElement('div'),
+			props: {
+				layout,
+				sky,
+				previewing: false,
+				children: (() => {
+					scope = useWorldReflections();
+				}) as unknown as import('svelte').Snippet,
+			},
+		});
+		try {
+			flushSync();
+			const reflections = scope!;
+			reflections.registerCaptureRoot(makeReceiverRoot(), 'content');
+			const unsub = reflections.at([0, 1, 0], layout)!.subscribe(() => {});
+			await flushMicrotasks();
+			captureStarts.at(-1)!.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			const before = captureStarts.length;
+
+			// A drag: an edit every 50 ms, and light that is solved only later.
+			light.settled = false;
+			for (let step = 0; step < 10; step++) {
+				reflections.markWorldChanged('source');
+				await flushMicrotasks();
+				await vi.advanceTimersByTimeAsync(50);
+				expect(reflections.localPhase).toBe('local');
+			}
+			expect(captureStarts).toHaveLength(before);
+
+			// It rests: one capture of the World as it is now, before the solve is done.
+			await vi.advanceTimersByTimeAsync(200);
+			expect(captureStarts).toHaveLength(before + 1);
+			expect(captureStarts[before]!.startEpoch).toBe(currentEpochRef.read());
+			captureStarts[before]!.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+
+			// Light that cannot follow an edit leaves nothing of the past in a mirror.
+			light.follows = false;
+			reflections.markWorldChanged('source');
+			await flushMicrotasks();
+			await vi.advanceTimersByTimeAsync(10);
+			expect(reflections.localPhase).toBe('fallback');
+			unsub();
+		} finally {
+			solved.light = null;
+			vi.useRealTimers();
 			unmount(mounted);
 		}
 	});

@@ -26,6 +26,8 @@ import { createVisibilityCapture, VISIBILITY_TARGET_BYTES } from './visibility-c
 import { createVisibilityScene } from './visibility-scene';
 import { coverageKey, participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
+import type { LiveView } from '../live-light/caustics';
+import { createLiveLight } from '../live-light/stage';
 import { createD1Stage, type DiffuseClient, transportMeter } from './bounce-d1';
 import { createBounceStage } from './bounce-stage';
 import type { OpticalPurpose, OpticalWorkToken } from '../optics/coordinator';
@@ -244,6 +246,8 @@ async function integrateTier(
 		visibility: ReturnType<typeof createVisibilityScene>;
 		surfaces: ReturnType<typeof createSurfaceEpoch>;
 		roots: readonly Object3D[];
+		/** What was laid out ahead of this build is there. */
+		laid: Promise<void>;
 	},
 	owner: CanvasRendererState,
 	product: GeographicOpticalProduct,
@@ -266,7 +270,7 @@ async function integrateTier(
 	const replan = settled && surfaces.wantsPlan() && surfaces.visibility() !== undefined;
 	const work = await Promise.allSettled([
 		captureTier(tier, level, scratch, visibility, owner, signal, stats, runUnit),
-		settled ? beside(surfaces.prepare(scene.roots, stopped)) : undefined,
+		settled ? beside(scene.laid.then(() => surfaces.prepare(scene.roots, stopped))) : undefined,
 	]);
 	for (const result of work) if (result.status === 'rejected') throw result.reason;
 	if (replan && work[1]?.status === 'fulfilled' && work[1].value === false) return null;
@@ -344,6 +348,9 @@ function unitRunner(unit: ProducerUnit | null, baseSignal: AbortSignal) {
 	};
 }
 
+/** How long an edit that is followed has to rest before its World is solved again. */
+const REST_MS = 250;
+
 /** I2's surface field under this Canvas's optical ledger and device texture limit. */
 const surfaceEpoch = (owner: CanvasRendererState, renderer: WebGPURenderer, paging: boolean) =>
 	createSurfaceEpoch({
@@ -379,6 +386,10 @@ export function createSpatialSkylight(
 	let pendingGeometryCheck = false;
 	let animating = false;
 	let installed: { level: Level | 'empty'; key: string } | null = null;
+	/** A lattice that is ready and waits for its own bounce while the one on screen follows an edit. */
+	let held: { readonly key: string; put(): void } | null = null;
+	/** The sky that the display on screen follows ahead of its lattice. */
+	let followed: string | undefined;
 	let failed: Failure | null = null; // A failed key presents without a lattice.
 	let acceptedAt = performance.now();
 	const stats = newStats();
@@ -391,6 +402,29 @@ export function createSpatialSkylight(
 		notifyOpticalChange();
 		invalidate();
 	}
+	/** Puts the lattice that waited on screen. Its bounce follows at once. */
+	function land(): void {
+		const waiting = held;
+		held = null;
+		followed = undefined;
+		waiting?.put();
+	}
+	const following = () => 'following' in bounce && bounce.following();
+	/** Set while an edit goes on; the solve waits for it to rest. */
+	let resting: ReturnType<typeof setTimeout> | null = null;
+	/** Solves once what is followed on screen rests, or at once when nothing is. */
+	function requestAtRest(): void {
+		if (resting !== null) clearTimeout(resting);
+		resting = null;
+		if (!following()) {
+			request();
+			return;
+		}
+		resting = setTimeout(() => {
+			resting = null;
+			request();
+		}, REST_MS);
+	}
 	const stage = {
 		owner,
 		renderer,
@@ -399,15 +433,28 @@ export function createSpatialSkylight(
 		scene,
 		surface: () => surfaces.visibility(),
 		primitives: () => surfaces.primitives(),
-		current: settledFor,
+		current: (k: string) => settledFor(k) || held?.key === k,
+		land,
+		chartOwners: () => surfaces.owners(),
 		acceptedAt: () => acceptedAt,
 		publish,
 		request: () => request(),
 	};
+	const live =
+		optical?.liveKit && owner.backend === 'webgpu'
+			? createLiveLight({
+					renderer,
+					receiver,
+					kit: (request, signal) => optical.liveKit!(request, signal),
+					capacity: () => owner.opticalCapacity,
+					invalidate,
+				})
+			: null;
 	const bounce = optical
 		? createD1Stage({
 				...stage,
 				optical,
+				live,
 				meter: transportMeter({
 					capacity: () => owner.opticalCapacity,
 					// A measured worker overrun halves optional fine pages, never transport.
@@ -417,6 +464,8 @@ export function createSpatialSkylight(
 		: createBounceStage(stage);
 
 	function detach(): void {
+		held = null;
+		followed = undefined;
 		bounce.forget();
 		if (installed === null) return;
 		receiver.detach();
@@ -433,6 +482,7 @@ export function createSpatialSkylight(
 			const stopped = aborted || (error instanceof Error && error.name === 'AbortError');
 			// A cancelled or failed build returns its surface reservation and slots.
 			surfaces.abandon();
+			held = null;
 			if (stopped && !bounce.takeAborted()) stats.cancellations += 1;
 			if (stopped) {
 				// Coordinator cancellation is not an explicit abort: rebuild the
@@ -447,23 +497,65 @@ export function createSpatialSkylight(
 	);
 	const request = (): void => void (disposed || jobs.request());
 
+	/** Charts that are laid out while the first sky is still computed: they need the surfaces only. */
+	let laying: {
+		readonly revision: number;
+		readonly ends: AbortController;
+		done: Promise<void>;
+	} | null = null;
+	function layAhead(): void {
+		if (!building() || input !== null || laying?.revision === revision) return;
+		// A World that is lit already gives its old lattice back first, which `build` waits for.
+		if (visibility !== null && installed !== null) return;
+		laying?.ends.abort();
+		const before = laying?.done;
+		const mine = { revision, ends: new AbortController(), done: Promise.resolve() };
+		laying = mine;
+		const { signal } = mine.ends;
+		mine.done = (async () => {
+			await before;
+			if (signal.aborted) return;
+			await openSurfaces(signal);
+			if (tiers) await surfaces.prepare(roots(), signal);
+		})().catch(() => {}); // `build` lays them out again, and finds out why.
+	}
+
+	/** Waits for the charts that are laid out ahead, or ends that work when it is for other surfaces. */
+	async function takeLaid(signal: AbortSignal): Promise<void> {
+		const ahead = laying;
+		if (!ahead) return;
+		const stop = () => ahead.ends.abort();
+		if (ahead.revision !== revision || signal.aborted) stop();
+		signal.addEventListener('abort', stop);
+		await ahead.done;
+		signal.removeEventListener('abort', stop);
+		if (laying === ahead) laying = null;
+	}
+
+	/** Looks at the surfaces anew when they changed since the last time. */
+	async function openSurfaces(signal: AbortSignal): Promise<void> {
+		if (builtRevision === revision) return;
+		const previous = visibility;
+		visibility = null;
+		if (previous !== null) {
+			retire.retire(() => previous.dispose());
+			await retire.settled();
+			signal.throwIfAborted();
+		}
+		visibility = createVisibilityScene(roots());
+		receiver.setSurfaceCandidates(visibility.surfaceCandidates);
+		builtRevision = revision;
+		tiers = makeTiers(visibility.occupied);
+		surfaces.reset();
+	}
+
 	async function build(product: GeographicOpticalProduct, signal: AbortSignal): Promise<void> {
 		const key = illuminationKey(product)!;
 		signal.throwIfAborted();
-		if (builtRevision !== revision) {
-			const previous = visibility;
-			visibility = null;
-			if (previous !== null) {
-				retire.retire(() => previous.dispose());
-				await retire.settled();
-				signal.throwIfAborted();
-			}
-			visibility = createVisibilityScene(roots());
-			receiver.setSurfaceCandidates(visibility.surfaceCandidates);
-			builtRevision = revision;
-			tiers = makeTiers(visibility.occupied);
-			surfaces.reset();
-		}
+		// The surfaces are not looked at twice at the same time.
+		if (laying && laying.revision !== revision) await takeLaid(signal);
+		signal.throwIfAborted();
+		await openSurfaces(signal);
 		if (!visibility) return;
 		if (!tiers) {
 			// No occupied geometry: a valid publication with no lattice and no obsolete extent.
@@ -471,18 +563,22 @@ export function createSpatialSkylight(
 			receiver.forget();
 			return publish();
 		}
+		if (held !== null && !following()) land();
+		const laid = takeLaid(signal);
 		const replan = surfaces.wantsPlan();
-		if (installed?.key === key && installed.level === 'settled' && !replan)
+		const ready = () => (held ? { level: 'settled', key: held.key } : installed);
+		if (tierInstalled(ready(), key, 'settled', replan))
 			return bounce.run(key, bounceRevision(), tiers.settled, product, signal);
 		failed = null;
 		if ('prepare' in bounce) bounce.prepare(key, product);
 		scratch ??= createVisibilityCapture(renderer);
-		const levels = tierLevels(tiers);
+		// A display that follows the edit is better than a draft, and stays until the solve.
+		const levels = following() ? (['settled'] as const) : tierLevels(tiers);
 		let replanQueued = false;
 		for (const level of levels) {
 			const tier = tiers[level];
-			if (tierInstalled(installed, key, level, replan)) continue;
-			const scene = { scratch, visibility, surfaces, roots: roots() };
+			if (tierInstalled(ready(), key, level, replan)) continue;
+			const scene = { scratch, visibility, surfaces, roots: roots(), laid };
 			const unit = openUnit(
 				coordinator,
 				key,
@@ -508,19 +604,27 @@ export function createSpatialSkylight(
 				if (unit !== null) coordinator?.close(unit.token);
 			}
 			if (atlas === null) continue; // The view changed no resident page.
-			receiver.install(tier.grid, atlas, surfaces.publication(atlas.surface));
+			const surface = surfaces.publication(atlas.surface);
+			const put = () => {
+				receiver.install(tier.grid, atlas, surface);
+				installed = { level, key };
+				recordPublication(stats, tier, atlas, {
+					level,
+					backend: owner.backend,
+					elapsed: performance.now() - acceptedAt,
+					first: level === 'coarse' || levels.length === 1,
+				});
+			};
 			if (level === 'settled') {
 				replanQueued = surfaces.installed(atlas.surface);
 				surfaceSerial += 1;
 			}
+			if (level === 'settled' && following()) {
+				held = { key, put };
+				continue;
+			}
+			put();
 			bounce.forget(key);
-			installed = { level, key };
-			recordPublication(stats, tier, atlas, {
-				level,
-				backend: owner.backend,
-				elapsed: performance.now() - acceptedAt,
-				first: level === 'coarse' || levels.length === 1,
-			});
 			publish();
 		}
 		if (replanQueued) return request(); // D1 solves once, on the re-planned pages.
@@ -540,21 +644,42 @@ export function createSpatialSkylight(
 				if (!bounce.radianceChanged(entries)) return;
 				acceptedAt = performance.now();
 				if (bounce.running()) jobs.abort();
-				return request();
+				return requestAtRest();
 			}
 			lastCoverage = key;
 			revision += 1;
 			acceptedAt = performance.now();
+			if ('surfacesChanged' in bounce && bounce.surfacesChanged(entries)) {
+				// The lattice stays on screen under the light that follows, but it is that of the old surfaces.
+				followed = illuminationKey(input);
+				if (installed) installed = { ...installed, key: '' };
+				held = null;
+				jobs.abort();
+				return requestAtRest();
+			}
 			detach();
 			jobs.abort();
+			layAhead();
 			request();
 		});
 	}
 
 	return {
 		source(nextActive: boolean, product: GeographicOpticalProduct | null, paused: boolean) {
-			const sourceChanged = illuminationKey(product) !== illuminationKey(input);
+			const key = illuminationKey(product);
+			const sourceChanged = key !== illuminationKey(input);
 			if (nextActive === active && !sourceChanged && paused === suspended) return;
+			if (nextActive && active && !paused && !suspended && !animating && product) {
+				// The new sky lights the surfaces that are on screen before its own lattice is there.
+				if ('sourceChanged' in bounce && bounce.sourceChanged(participants(roots()), product)) {
+					followed = key;
+					input = product;
+					acceptedAt = performance.now();
+					held = null;
+					jobs.abort();
+					return requestAtRest();
+				}
+			}
 			active = nextActive;
 			suspended = paused;
 			input = product;
@@ -566,13 +691,18 @@ export function createSpatialSkylight(
 			request();
 		},
 		presents: (product: GeographicOpticalProduct) =>
-			!building() || [installed?.key, failed?.key].includes(illuminationKey(product)),
+			!building() || [installed?.key, failed?.key, followed].includes(illuminationKey(product)),
 		/** Resume after hidden/coordinator suspension without polling. */
 		resume() {
 			failed = null;
 			request(); // A no-op once disposed.
 		},
 		geometryChanged: checkGeometry,
+		/** Before each picture: the light of what was edited since the last solve. */
+		frame(view: LiveView | null = null) {
+			if ('refresh' in bounce) bounce.refresh();
+			live?.frame(view);
+		},
 		/** The camera settled (I2): replan fine pages, after any build in flight; never changes participation. */
 		viewChanged(view: ResidencyView | null) {
 			const replan = !disposed && surfaces.setView(view) && building();
@@ -608,19 +738,26 @@ export function createSpatialSkylight(
 			!animating &&
 			failed === null &&
 			(!settledFor(illuminationKey(input)) || bounce.pending()),
+		/** Whether the light on screen follows edits from frame to frame, without waiting for a solve. */
+		followsEdits: () => active && !animating && live?.stats().ready === true,
 		/** The read-only illumination of the display on screen (D1 only). */
 		illumination: () => ('illumination' in bounce ? bounce.illumination() : null),
-		stats: () =>
-			producerStats(
+		stats: () => ({
+			...producerStats(
 				stats,
 				{ installed, failed, suspended, animating, visibility, tiers },
 				{ surfaces, retire, jobs, bounce: { stats: () => bounce.stats() } },
 			),
+			live: live?.stats() ?? null,
+		}),
 		async dispose() {
 			disposed = true;
+			if (resting !== null) clearTimeout(resting);
 			jobs.abort();
 			detach();
 			await jobs.settled();
+			laying?.ends.abort();
+			await laying?.done;
 			retire.retire(() => {
 				visibility?.dispose();
 				scratch?.dispose();

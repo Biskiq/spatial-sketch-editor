@@ -11,6 +11,7 @@ import type { ShadowBlock } from '../diffuse/shadow-blocks';
 import type { DiffuseClosure } from '../diffuse/engine-types';
 import type { PointBlock, PointHelp, PointOccurrences } from '../diffuse/point-blocks';
 import type { PatchHelper, PatchPaths, PatchReadings, SolvedCaustic } from '../g4/caustic-closure';
+import type { CausticBudget } from '../g4/caustic-producer';
 import type { ForwardBlock, ForwardHelper } from '../g4/forward-blocks';
 import type { GatherBlock, GatherRequest } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
@@ -22,6 +23,7 @@ import type {
 	AllocateCausticProductionPlanResult,
 	CausticDesignSetup,
 } from '../g4/ws6-caustic-continuation';
+import type { Ws6PartitionRefinement } from '../g4/ws6-allocation';
 import type { Ws6LaneReconstructionResult, Ws6LaneShape } from '../g4/ws6-reconstruction';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
@@ -108,6 +110,8 @@ type Helper = {
 	/** Whether a world is on its way to it. */
 	sending: boolean;
 	readonly waiting: Map<number, (block: never) => void>;
+	/** Hears of the cells of the plan it is at. */
+	onPartition?: (partition: Ws6PartitionRefinement) => void;
 	gone: boolean;
 };
 
@@ -198,6 +202,8 @@ export function createTileHelpers(options: {
 				helper.task = data.id;
 				helper.skills.add(data.skill);
 				running.get(data.id)?.();
+			} else if (data.kind === 'partition') {
+				if (helper.waiting.has(data.id)) helper.onPartition?.(data.partition);
 			} else {
 				const give = helper.waiting.get(data.id);
 				helper.waiting.delete(data.id);
@@ -384,7 +390,65 @@ export function createTileHelpers(options: {
 			helper.worker.postMessage(message(id));
 		});
 
+	/** Sets memory aside for a plan and gets a helper ready for it; `null` without room. */
+	function openPlanner(scene: OpticalScene) {
+		// Without the GPU's part it plans alone.
+		const cpu = planningBytes(scene);
+		const room = [options.photons ? PLANNING_GPU_BYTES : 0, 0];
+		let lease: CapacityLease | null = null;
+		let gpuBytes = room[0]!;
+		if (capacity) {
+			for (gpuBytes of room)
+				if ((lease = capacity.reserve(OWNER, { gpu: gpuBytes, cpu }, 'job-scratch'))) break;
+			if (!lease) return null;
+		}
+		const world = { scene, closure: null, caustic: null, solved: null };
+		return { task: start('solve', 1, world, null), lease, cpu, gpuBytes };
+	}
+
+	/** A planner that builds its receivers while the light it is to plan for is on the way. */
+	let waiting: {
+		/** The planner, for a design of this scene; it is given up when that is another one. */
+		take(scene: OpticalScene): ReturnType<typeof openPlanner>;
+		end(): void;
+	} | null = null;
+
 	return {
+		/** Expect a design of this scene under this budget. */
+		expectDesign(scene: OpticalScene, budget: CausticBudget): void {
+			waiting?.end();
+			const opened = openPlanner(scene);
+			if (!opened) return;
+			const { task, lease } = opened;
+			const epoch = scene.epoch();
+			let sent = false;
+			const leave = () => {
+				clearTimeout(limit);
+				waiting = null;
+			};
+			const mine = {
+				take(wanted: OpticalScene) {
+					const gone = sent && task.held().length === 0;
+					if (gone || wanted !== scene || scene.epoch() !== epoch) mine.end();
+					else leave();
+					return waiting === null && runs(task.id) ? opened : null;
+				},
+				end() {
+					leave();
+					// What it builds is for this World only, and only a stop gives its memory back.
+					for (const helper of task.held()) drop(helper);
+					lease?.release();
+					task.end();
+				},
+			};
+			waiting = mine;
+			const limit = setTimeout(mine.end, IDLE_MS);
+			void task.prepared.then(() => {
+				sent = true;
+				for (const helper of task.held())
+					if (runs(task.id)) helper.worker.postMessage({ kind: 'receivers', budget });
+			});
+		},
 		/** Trace a view: first what its tile needs to know, then the tile. */
 		beginView(world: TileWorld, view: SharedView) {
 			let task = start('tile', count, world, (id) => ({ kind: 'view', id, view }));
@@ -438,9 +502,47 @@ export function createTileHelpers(options: {
 		},
 		beginSolve(scene, trace, onRoom) {
 			const world = { scene, closure: null, caustic: null, solved: null };
-			const task = start('solve', count, world, (id) => ({ kind: 'solve', id, trace }), onRoom);
+			// To trace, a worker needs receivers of its own, which take it seconds and much memory. It makes
+			// them only when the GPU leaves it paths, as it did in the last solve or does in this one.
+			let called = !options.photons || !!options.photons.refused?.();
+			const task = start(
+				'solve',
+				count,
+				world,
+				(id) => ({ kind: 'solve', id, trace: called ? trace : null }),
+				onRoom,
+			);
+			const callTracers = () => {
+				if (called || !trace) return;
+				called = true;
+				void task.prepared.then(() => {
+					for (const helper of task.held()) {
+						const message: TileMessage = { kind: 'solve', id: task.id, trace };
+						charge(helper, message.kind, plainBytes(message));
+						if (!helper.gone) helper.worker.postMessage(message);
+					}
+				});
+			};
 			let photons: ReturnType<PhotonHelp['begin']> | null = null;
+			const gpuTracers = (): readonly ForwardHelper[] => {
+				// Its place is held until the session says what it traces with.
+				if (!photons) return options.photons && trace ? [EXPECTED] : [];
+				const tracers = photons.helpers();
+				if (!tracers.length) callTracers();
+				return tracers.map((tracer) => ({
+					alone: tracer.alone === true,
+					get room() {
+						return tracer.room;
+					},
+					async trace(range) {
+						const block = await tracer.trace(range);
+						if (!block) callTracers();
+						return block;
+					},
+				}));
+			};
 			let gathering: ReturnType<PhotonHelp['gather']> | null = null;
+			let resident: ReturnType<NonNullable<PhotonHelp['residentPhotons']>> | null = null;
 			for (const helper of task.held()) helper.operators = [];
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
@@ -466,11 +568,17 @@ export function createTileHelpers(options: {
 					})),
 				],
 				trace(tracer, contexts) {
-					photons ??= options.photons?.begin({ scene, tracer, contexts, onRoom }) ?? null;
+					// Asked again, it is for other sources: a session traces only those it began with.
+					photons?.end();
+					photons = options.photons?.begin({ scene, tracer, contexts, onRoom }) ?? null;
+				},
+				residentPhotons(input) {
+					if (!options.photons?.residentPhotons) return null;
+					resident ??= options.photons.residentPhotons({ scene, ...input });
+					return resident;
 				},
 				tracers: () => [
-					// Its place is held until the session says what it traces with: helpers know it sooner.
-					...(photons?.helpers() ?? (options.photons && trace ? [EXPECTED] : [])),
+					...gpuTracers(),
 					...task.ready('trace').map((helper) => ({
 						get room() {
 							return room(helper);
@@ -502,6 +610,7 @@ export function createTileHelpers(options: {
 				end() {
 					photons?.end();
 					gathering?.end();
+					resident?.end();
 					task.end();
 				},
 			};
@@ -547,22 +656,17 @@ export function createTileHelpers(options: {
 		},
 		/** Have one helper plan a solve; `null` when it cannot. */
 		beginDesign(scene: OpticalScene, design: Omit<CausticDesignSetup, 'cpuBytes' | 'gpuBytes'>) {
-			const world = { scene, closure: null, caustic: null, solved: null };
-			// Its memory is set aside before it is asked for anything. Without the GPU's part it plans alone.
-			const cpu = planningBytes(scene);
-			const room = [options.photons ? PLANNING_GPU_BYTES : 0, 0];
-			let lease: CapacityLease | null = null;
-			let gpuBytes = room[0]!;
-			if (capacity) {
-				for (gpuBytes of room)
-					if ((lease = capacity.reserve(OWNER, { gpu: gpuBytes, cpu }, 'job-scratch'))) break;
-				if (!lease) return { result: Promise.resolve(null), end() {} };
-			}
-			const task = start('solve', 1, world, null);
+			const opened = waiting?.take(scene) ?? openPlanner(scene);
+			const none = Promise.resolve(null);
+			if (!opened) return { result: none, partition: none, end() {} };
+			const { task, lease, cpu, gpuBytes } = opened;
 			/** The helper that plans now, and nobody else's while it does. */
 			let planner: Helper | null = null;
 			let ended = false;
+			let settle!: (partition: Ws6PartitionRefinement | null) => void;
+			const partition = new Promise<Ws6PartitionRefinement | null>((resolve) => (settle = resolve));
 			const end = () => {
+				settle(null); // Does nothing once it is known.
 				if (ended) return;
 				ended = true;
 				// A plan cannot be called back, so its worker goes. Only then is the memory free, and no
@@ -575,6 +679,7 @@ export function createTileHelpers(options: {
 				const [helper] = task.held();
 				if (!helper || ended) return null;
 				planner = helper;
+				helper.onPartition = settle;
 				const plan = await ask<AllocateCausticProductionPlanResult>(helper, (id) => ({
 					kind: 'design',
 					id,
@@ -587,7 +692,7 @@ export function createTileHelpers(options: {
 			});
 			// The solve it plans may have to wait for its turn; the helper need not wait with it.
 			void result.then(end, end);
-			return { result, end };
+			return { result, partition, end };
 		},
 		release,
 		count: () => helpers.length,
@@ -595,6 +700,7 @@ export function createTileHelpers(options: {
 
 	/** Let go of all helpers and what they hold. */
 	function release(): void {
+		waiting?.end();
 		running.clear();
 		if (idle !== null) clearTimeout(idle);
 		idle = null;

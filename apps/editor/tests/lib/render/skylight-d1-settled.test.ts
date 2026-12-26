@@ -1,5 +1,5 @@
 /** Who traces with D1's light goes on when only the place it is shown in is another. */
-import { Scene } from 'three';
+import { PointLight, Scene } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createD1Stage } from '$lib/render/skylight/bounce-d1';
 
@@ -112,5 +112,151 @@ describe('the settled light of a D1 stage', () => {
 			await new Promise((resolve) => setTimeout(resolve));
 			expect(stage.settled()).toBeNull();
 		}
+	});
+});
+
+describe('the display of a D1 stage while a lamp moves', () => {
+	function open() {
+		const lamp = new PointLight(0xffffff, 10);
+		lamp.userData.sourceId = 'lamp';
+		const scene = new Scene().add(lamp);
+		const calls: string[] = [];
+		let can = true;
+		let meanwhile = () => Promise.resolve();
+		const live = {
+			settled: () => void calls.push('settled'),
+			prepare: () => meanwhile(),
+			follow: ({ lights, sky }: { lights: readonly { position: readonly number[] }[]; sky: { field: { data: string } } }) => {
+				calls.push(`follow ${lights[0]!.position[0]} ${sky.field.data}`);
+				return can;
+			},
+			following: () => calls.at(-1)?.startsWith('follow') ?? false,
+			drop: () => void calls.push('drop'),
+		};
+		const jobs: string[] = [];
+		const stage = createD1Stage({
+			owner: { backend: 'webgpu' } as never,
+			receiver: {
+				installDisplay: (display: object | null) => void calls.push(display ? 'install' : 'withdraw'),
+				displayBytes: () => 0,
+			} as never,
+			roots: () => [], scene: () => scene, surface: () => undefined, current: () => true,
+			acceptedAt: () => 0, publish: () => undefined, request: () => undefined,
+			live: live as never,
+			land: () => void calls.push('land'),
+			optical: {
+				epoch: () => EPOCH,
+				async diffuse(job: { display?: { level: 'coarse' | 'fine' } }) {
+					jobs.push(job.display!.level);
+					return {
+						status: 'published' as const,
+						epoch: EPOCH,
+						result: {
+							display: { level: job.display!.level, irradiance: new Uint16Array(0), exponent: 1, surface: null, direct: null, components: null, stats: { rays: 0, recast: 0, retained: 0, direct: null } },
+							quality: 'qualified', status: 'converged', labels: [],
+							work: { exchange: { rays: 1 }, shadow: { rays: 0 }, milliseconds: { solve: 0, display: 0 }, retainedBytes: 0, memory: null },
+						},
+					};
+				},
+			} as never,
+		});
+		const skyOf = (data: string) => ({ field: { sample: () => null, data }, skyIrradiance: [0, 0, 0], opticalKey: 'k' }) as never;
+		return {
+			stage, calls, jobs,
+			refuse: () => (can = false),
+			/** What happens while the solve that is done gets ready to be followed. */
+			during: (edit: () => void) => (meanwhile = async () => edit()),
+			move(x: number) {
+				lamp.position.x = x;
+				scene.updateMatrixWorld(true);
+				return stage.radianceChanged([]);
+			},
+			/** The lamp is elsewhere, and nobody is told. */
+			moveUnseen(x: number) {
+				lamp.position.x = x;
+				scene.updateMatrixWorld(true);
+			},
+			light: (data: string) => stage.sourceChanged([], skyOf(data)),
+			run: (data = 'noon') => stage.run(data, 1, { sites: [] }, skyOf(data), new AbortController().signal),
+		};
+	}
+
+	it('stays and follows every edit, and is replaced by the finished solve alone', async () => {
+		const { stage, calls, jobs, move, run } = open();
+		await run();
+		expect(stage.illumination()).not.toBeNull();
+		calls.length = jobs.length = 0;
+		for (const x of [1, 2, 3]) expect(move(x)).toBe(true);
+		expect(calls).toEqual(['follow 1 noon', 'follow 2 noon', 'follow 3 noon']);
+		// Whoever reads the light itself is not given that of the old lamps.
+		expect(stage.illumination()).toBeNull();
+		expect(stage.settled()).toBeNull();
+		await run();
+		expect(jobs).toEqual(['fine']);
+		expect(calls.slice(3)).toEqual(['land', 'install', 'settled']);
+	});
+
+	it('goes when the lamp cannot be followed, and is not asked for again', async () => {
+		const { calls, jobs, refuse, move, run } = open();
+		await run();
+		calls.length = jobs.length = 0;
+		refuse();
+		move(1);
+		move(2);
+		expect(calls).toEqual(['follow 1 noon', 'drop', 'withdraw']);
+		await run();
+		expect(jobs).toEqual(['coarse', 'fine']);
+	});
+
+	it('stays with the light that follows when an edit comes before its solve can be followed', async () => {
+		const { move, during, calls, run } = open();
+		await run();
+		move(1);
+		const from = calls.length; // One edit is followed.
+		during(() => void move(2));
+		await run();
+		// The solve for 1 is not put on screen: nothing could follow it to 2.
+		expect(calls.slice(from)).toEqual(['follow 2 noon']);
+		during(() => {});
+		await run();
+		expect(calls.slice(from)).toEqual(['follow 2 noon', 'land', 'install', 'settled']);
+	});
+
+	it('keeps the display when its surfaces are moved and can be followed, and only then', async () => {
+		const { stage, calls, refuse, run } = open();
+		expect(stage.surfacesChanged([])).toBe(false); // Nothing is on screen yet.
+		await run();
+		calls.length = 0;
+		expect(stage.surfacesChanged([])).toBe(true);
+		expect(calls).toEqual(['follow 0 noon']);
+		refuse();
+		expect(stage.surfacesChanged([])).toBe(false);
+		expect(calls.slice(1)).toEqual(['follow 0 noon', 'drop', 'withdraw']);
+	});
+
+	it('follows a sun that the World shows only after its sky', async () => {
+		const { stage, calls, moveUnseen, light, run } = open();
+		await run();
+		calls.length = 0;
+		stage.refresh(); // Nothing is followed, so there is nothing to look after.
+		light('dusk');
+		stage.refresh();
+		moveUnseen(1);
+		stage.refresh();
+		stage.refresh();
+		expect(calls).toEqual(['follow 0 dusk', 'follow 1 dusk']);
+	});
+
+	it('follows another sky, and the lamps under it, until that sky is solved', async () => {
+		const { stage, calls, move, light, run } = open();
+		expect(light('dusk')).toBe(false); // Nothing is on screen yet.
+		await run();
+		calls.length = 0;
+		expect(light('dusk')).toBe(true);
+		move(1);
+		expect(calls).toEqual(['follow 0 dusk', 'follow 1 dusk']);
+		expect(stage.following()).toBe(true);
+		await run('dusk');
+		expect(calls.slice(2)).toEqual(['land', 'install', 'settled']);
 	});
 });

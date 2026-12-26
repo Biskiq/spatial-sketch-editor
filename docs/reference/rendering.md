@@ -289,9 +289,17 @@ development.
 **lifted** — a Room's generated overhead while a Lift reading holds it out of the view, pointer and
 every snapshot. Lift never writes `Object3D.visible`: the representation moves the lid to layer 3,
 and the shadow pass sees it only when a light's shadow camera asks for that layer, so the visitor
-canvas draws the project as built. A lifted overhead sits on `LIFTED_RENDER_LAYER`; the first PR that
-makes any overhead cast enables that layer on every light-store shadow camera, and
-`lift-shadow-eligibility.test.ts` refuses it otherwise.
+canvas draws the project as built. A lifted overhead sits on `LIFTED_RENDER_LAYER`, which every
+light-store shadow camera enables; `lift-shadow-eligibility.test.ts` refuses one that does not.
+
+**What lids block.** Under a geographic Sky the generated lid and soffit of a closed Room cast shadows, so
+the drawn Sun and Moon stay out of it as they do in the solved light. Under a stylized Sky they cast
+none. A lid has no thickness, so the shadow maps of the Sun and the Moon also see a copy of each
+topmost lid 0.15 m above it, on layer 5 (**shade**): without it a softened shadow would find light
+along the top of a wall. The same layer holds the sides of Walls that face the light, cast from
+5 cm within the Wall so that they never shade themselves: shadow maps otherwise hold only the far
+sides, which meet in the corners of a Room. No camera draws that layer, and shades stand outside
+every capture root.
 
 ## Geographic spatial skylight
 

@@ -3,7 +3,7 @@ import { buildColumnTable } from '$lib/render/atmosphere/spectral/columns';
 import { createSpectralMedium, type EarthRecipe } from '$lib/render/atmosphere/spectral/medium';
 import { encodeDirectionalTable } from '$lib/render/atmosphere/spectral/ms-table-file';
 import { worldBasis } from '$lib/render/atmosphere/spectral/world';
-import { openDirectionalGpu } from '$lib/render/atmosphere/gpu/solve';
+import { openDirectionalGpu, TOO_LARGE } from '$lib/render/atmosphere/gpu/solve';
 
 async function solveSky(recipe: EarthRecipe) {
 	const started = performance.now();
@@ -21,6 +21,7 @@ async function solveSky(recipe: EarthRecipe) {
 		times.push(performance.now() - from);
 	}
 	gpu.close();
+	if (blocks === TOO_LARGE) throw new Error('the table is larger than a solve may be');
 	if (!blocks) throw new Error('the GPU gave the table back');
 	const bytes = encodeDirectionalTable(medium, blocks);
 	let text = '';

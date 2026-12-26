@@ -50,7 +50,7 @@ import {
 	radiantColorNode,
 	type PhotometricPreview,
 } from './photometric-preview';
-import { LIFTED_RENDER_LAYER } from '$lib/render/render-layers';
+import { LIFTED_RENDER_LAYER, SHADE_RENDER_LAYER } from '$lib/render/render-layers';
 
 /** The realized light for each descriptor kind. */
 export type RealizedLight<K extends LightKind = LightKind> = K extends 'point'
@@ -230,6 +230,7 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 			// T2 §10: a lifted overhead is still a caster. Without this, moving it to
 			// LIFTED_RENDER_LAYER would silently remove its shadow as well.
 			camera.layers.enable(LIFTED_RENDER_LAYER);
+			camera.layers.enable(SHADE_RENDER_LAYER);
 			sun.target.position.set(...descriptor.target);
 			sun.target.updateMatrixWorld();
 			return;

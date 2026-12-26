@@ -200,10 +200,11 @@ function entityTransform(
 }
 
 /**
- * The content key: everything that changes the drawn result, and nothing else.
+ * The content key: everything that changes the drawn body, and nothing else.
  *
- * A retained item compares this string. A transform, look, texture variant,
- * geometry or shadow flag change rebuilds; an unrelated entity's edit does not.
+ * A retained item compares this string. A look, texture variant, geometry or shadow
+ * flag change rebuilds; an unrelated entity's edit does not. Where it stands is its
+ * `placementKeyOf`: a change moves what is there.
  */
 function itemKey(
 	id: string,
@@ -211,7 +212,6 @@ function itemKey(
 	geometryScale: SceneVec3,
 	material: SceneRenderItem['material'],
 	textures: SceneRenderItem['textures'],
-	transform: SceneTransform,
 	castShadow: boolean,
 	receiveShadow: boolean,
 ): string {
@@ -227,13 +227,13 @@ function itemKey(
 				)
 					.map((view) => `${view.view}=${view.uri}`)
 					.join(',')}`,
-		...transform.position,
-		...transform.rotation,
-		...transform.scale,
 		castShadow ? 1 : 0,
 		receiveShadow ? 1 : 0,
 	].join('|');
 }
+
+const placementKeyOf = ({ position, rotation, scale }: SceneTransform): string =>
+	[...position, ...rotation, ...scale].join('|');
 
 /**
  * One fallback part as a store geometry. Boxes, planes, spheres and closed
@@ -534,10 +534,10 @@ export function describeSceneRender(
 						geometry.scale,
 						look.material,
 						look.textures,
-						transform,
 						entity.castShadow,
 						entity.receiveShadow,
 					),
+					placementKey: placementKeyOf(transform),
 					geometry: geometry.spec,
 					geometryScale: geometry.scale,
 					material: look.material,
@@ -588,10 +588,10 @@ export function describeSceneRender(
 					scale,
 					look.material,
 					look.textures,
-					transform,
 					entity.castShadow,
 					entity.receiveShadow,
 				),
+				placementKey: placementKeyOf(transform),
 				geometry,
 				geometryScale: scale,
 				material: look.material,

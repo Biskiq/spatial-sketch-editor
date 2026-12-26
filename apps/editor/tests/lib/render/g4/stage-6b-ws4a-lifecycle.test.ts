@@ -472,7 +472,7 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 				releases: 0,
 			});
 
-			// Source edit in the same geometry epoch: still reuse the coarsened entry.
+			// A brighter source: its light is kept, with the coarsened receivers it lies on.
 			(state.sources.lights as { irradiance: number[] }[])[0]!.irradiance = [5, 5, 5];
 			(state.sources as { key: string }).key = 'sun@5';
 			await state.settle();
@@ -487,7 +487,7 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			expect(third.lifecycle.receiverGeometryKey).toBe(geometryKey);
 			expect(third.lifecycle.receiverGeometryCache).toMatchObject({
 				builds: 1,
-				reuses: 2,
+				reuses: 1,
 				invalidations: 0,
 				releases: 0,
 			});

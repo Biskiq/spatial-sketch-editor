@@ -64,6 +64,16 @@ export function yieldCooperative(): Promise<void> {
 	});
 }
 
+/** Yield until this thread has nothing else to do, where the browser can tell. */
+export function yieldToAll(): Promise<void> {
+	const { scheduler } = globalThis as {
+		scheduler?: {
+			postTask?(task: () => void, options: { priority: 'background' }): Promise<void>;
+		};
+	};
+	return scheduler?.postTask?.(() => {}, { priority: 'background' }) ?? yieldBehind();
+}
+
 /** Who goes first on a thread that several works share: the first light of a world, then its display. */
 export const URGENCY = { solve: 0, display: 1, firstLight: 2 } as const;
 type Urgency = (typeof URGENCY)[keyof typeof URGENCY];

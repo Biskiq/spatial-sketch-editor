@@ -16,7 +16,7 @@
  * `g4-relightable-retention`). There is no second pool or scheduler.
  *
  * Invalidation boundary: the transport key holds everything that changes
- * optical transport (epoch, receiver geometry, route, shading, fog budget
+ * optical transport (what is in the World, receiver geometry, route, shading, fog budget
  * sampling, cloud weather, per-source kind/identity/geometry/shadow/profile
  * and stored gain) and excludes only source radiometry. Radiometry is
  * classified after lookup: zero → hidden gain 0; proportional → scalar gain;
@@ -36,6 +36,10 @@ import type { SurfaceShading } from '../optics/types';
 import type { CapacityTimelineLease, OpticalCapacity } from '../optics/capacity';
 import type { AdmittedForwardSource } from './forward-source-admission';
 import { drainSteps } from '../optics/cooperative';
+import { holdAllShared, type SharedCharge } from '../optics/shared-charge';
+import type { BaseCells } from './receiver-areas';
+import type { ReceiverMesh } from './receiver-coverage';
+import { receiverChargeParts, type BuiltReceiverGeometry } from './receiver-geometry-cache';
 import {
 	accountFinishedGraphsSteps,
 	plainDataAccountedBytes,
@@ -48,6 +52,9 @@ import type { CausticRoute } from './lifecycle-dependencies';
 
 export const DEFAULT_RELIGHT_TOP_K = 16;
 export const RELIGHT_RETENTION_OWNER = 'g4-relightable-retention';
+
+/** Lights that stay when others are wanted: this World's, and that of the last edits for an undo. */
+const KEPT_LIGHTS = 3;
 
 /** Relative tolerance for accepting changed radiometry as proportional (same chromaticity). */
 const CHROMA_RELATIVE_TOLERANCE = 1e-6;
@@ -76,7 +83,8 @@ export type RelightableSourceDescriptor = {
 export type RelightTransportContext = {
 	readonly transportKey: string;
 	readonly fingerprint: string;
-	readonly epochKey: string;
+	/** Names the World by what is in it (`worldKeyOf`): the same after an undo. */
+	readonly worldKey: string;
 	readonly geometryKey: string;
 	/** Adaptive partition bound to the retained field topology, if any. */
 	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
@@ -133,6 +141,17 @@ export type Ws6RetainedDesign = {
 	readonly terminalEvidence: import('./ws6-terminal-checks').Ws6TerminalEvidence | null;
 };
 
+/** The cells that a light lies on, with what is known of their places and surfaces. */
+export type RetainedReceivers = {
+	readonly built: BuiltReceiverGeometry;
+	readonly cells: BaseCells;
+	readonly coarsened: boolean;
+	/** The refined cells, or those of `built`. */
+	readonly mesh: ReceiverMesh;
+	/** Has the cache of the accepted World's receivers let go of them too. */
+	readonly drop: () => void;
+};
+
 /**
  * Public immutable view of one retained relight entry. All per-source entries
  * and shared arrays are references into the captured field, not copies.
@@ -141,7 +160,8 @@ export type RetainedRelightEntry = {
 	readonly id: string;
 	readonly transportKey: string;
 	readonly fingerprint: string;
-	readonly epochKey: string;
+	/** Names the World by what is in it (`worldKeyOf`): the same after an undo. */
+	readonly worldKey: string;
 	readonly geometryKey: string;
 	/** Adaptive partition bound to the retained field topology, if any. */
 	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
@@ -193,6 +213,7 @@ export type RetainedRelightEntry = {
 	readonly uStoreOutcome: ProductionUStoreOutcome | null;
 	/** Pilot design and terminal evidence of the retained production, when planned. */
 	readonly ws6Design?: Ws6RetainedDesign;
+	readonly receivers?: RetainedReceivers;
 };
 
 export type RelightLookupResult =
@@ -213,7 +234,6 @@ export type RelightableStoreStats = {
 	readonly stores: number;
 	readonly evictions: number;
 	readonly capacityRefusals: number;
-	readonly invalidations: number;
 	readonly releases: number;
 	readonly lastMissReason: string | null;
 	readonly lastGainClassification: readonly (readonly [string, number])[] | null;
@@ -225,6 +245,8 @@ type InternalEntry = Omit<RetainedRelightEntry, 'recomputeCostMs'> & {
 	pinCount: number;
 	readonly generationIds: Set<string>;
 	lease: CapacityTimelineLease | null;
+	/** Its share of the receivers, which a picture or a solve may hold too. */
+	holds: readonly SharedCharge[];
 	readonly cacheId: string;
 	readonly retainedGraph: object;
 };
@@ -233,14 +255,14 @@ type StoreState = {
 	readonly capacity: OpticalCapacity;
 	readonly entries: Map<string, InternalEntry>;
 	currentKey: string | null;
-	activeEntryId: string | null;
+	/** The kept entries, last used first. */
+	recent: string[];
 	serial: number;
 	hits: number;
 	misses: number;
 	stores: number;
 	evictions: number;
 	capacityRefusals: number;
-	invalidations: number;
 	releases: number;
 	lastMissReason: string | null;
 	lastGainClassification: [string, number][] | null;
@@ -419,7 +441,8 @@ export function relightFogDigest(fog: unknown): string {
 }
 
 export function buildRelightTransportContext(input: {
-	readonly epochKey: string;
+	/** Names the World by what is in it (`worldKeyOf`): the same after an undo. */
+	readonly worldKey: string;
 	readonly geometryKey: string;
 	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
 	readonly route: CausticRoute;
@@ -472,7 +495,7 @@ export function buildRelightTransportContext(input: {
 	// forces a traced replay instead of recombining stale moments.
 	const transportKey = JSON.stringify([
 		'g4-relightable-transport/v4',
-		input.epochKey,
+		input.worldKey,
 		input.geometryKey,
 		input.route,
 		spectralKey,
@@ -490,7 +513,7 @@ export function buildRelightTransportContext(input: {
 	return {
 		transportKey,
 		fingerprint: digestString(transportKey),
-		epochKey: input.epochKey,
+		worldKey: input.worldKey,
 		geometryKey: input.geometryKey,
 		...(input.partitionRefinement ? { partitionRefinement: input.partitionRefinement } : {}),
 		...(input.randomization ? { randomization: input.randomization } : {}),
@@ -662,38 +685,37 @@ export function classifyRetainedGains(
 	return { ok: true, gains };
 }
 
-function releaseEntry(
-	state: StoreState,
-	entry: InternalEntry,
-	reason: 'invalidate' | 'evict' | 'release',
-): void {
+const forget = (state: StoreState, { id }: InternalEntry): void => {
+	state.recent = state.recent.filter((kept) => kept !== id);
+};
+
+/** Whether nobody reads an entry and it is not kept either. */
+const idle = (state: StoreState, { id, pinCount, generationIds }: InternalEntry): boolean =>
+	pinCount === 0 && generationIds.size === 0 && !state.recent.includes(id);
+
+/** An entry is used: it goes first, and the last ones that nobody reads go. */
+function use(state: StoreState, entry: InternalEntry): void {
+	forget(state, entry);
+	state.recent = [entry.id, ...state.recent].slice(0, KEPT_LIGHTS);
+	for (const other of [...state.entries.values()])
+		if (idle(state, other)) releaseEntry(state, other);
+}
+
+function releaseEntry(state: StoreState, entry: InternalEntry): void {
 	if (!entry.live) return;
 	entry.live = false;
 	state.entries.delete(entry.id);
-	if (state.activeEntryId === entry.id) state.activeEntryId = null;
+	forget(state, entry);
 	state.capacity.unregisterCache(entry.cacheId);
-	if (entry.lease && !entry.lease.released()) entry.lease.release();
-	entry.lease = null;
-	if (reason === 'invalidate') state.invalidations += 1;
-	if (reason === 'evict') state.evictions += 1;
+	freeMemory(entry);
 	state.releases += 1;
 }
 
-/** Release cached entries that are no longer pinned by a live generation. */
-function releaseUnpinned(
-	state: StoreState,
-	filter: (entry: InternalEntry) => boolean,
-	reason: 'invalidate' | 'evict' | 'release',
-): number {
-	let count = 0;
-	for (const entry of [...state.entries.values()]) {
-		if (!entry.live) continue;
-		if (entry.pinCount > 0 || entry.generationIds.size > 0) continue;
-		if (!filter(entry)) continue;
-		releaseEntry(state, entry, reason);
-		count += 1;
-	}
-	return count;
+function freeMemory(entry: InternalEntry): void {
+	if (entry.lease && !entry.lease.released()) entry.lease.release();
+	entry.lease = null;
+	for (const hold of entry.holds) hold.release();
+	entry.holds = [];
 }
 
 /**
@@ -721,6 +743,7 @@ type RetainInput = {
 	readonly reconstruction: CausticReconstructionReport;
 	readonly recomputeCostMs: number;
 	readonly ws6Design?: Ws6RetainedDesign;
+	readonly receivers?: RetainedReceivers;
 	/** Skip a lower-root first-light retention when a richer entry already exists. */
 	readonly preserveHigherRetained?: boolean;
 };
@@ -736,17 +759,22 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 		capacity,
 		entries: new Map(),
 		currentKey: null,
-		activeEntryId: null,
+		recent: [],
 		serial: 0,
 		hits: 0,
 		misses: 0,
 		stores: 0,
 		evictions: 0,
 		capacityRefusals: 0,
-		invalidations: 0,
 		releases: 0,
 		lastMissReason: null,
 		lastGainClassification: null,
+	};
+
+	/** The light last used, if it is of what is asked for now. */
+	const activeOf = (): InternalEntry | null => {
+		const entry = state.entries.get(state.recent[0] ?? '');
+		return entry?.transportKey === state.currentKey ? entry : null;
 	};
 
 	const stats = (): RelightableStoreStats => {
@@ -758,14 +786,13 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 		return {
 			entries: state.entries.size,
 			currentKeyFingerprint: state.currentKey ? digestString(state.currentKey) : null,
-			activeEntryId: state.activeEntryId,
+			activeEntryId: activeOf()?.id ?? null,
 			retainedBytes,
 			hits: state.hits,
 			misses: state.misses,
 			stores: state.stores,
 			evictions: state.evictions,
 			capacityRefusals: state.capacityRefusals,
-			invalidations: state.invalidations,
 			releases: state.releases,
 			lastMissReason: state.lastMissReason,
 			lastGainClassification: state.lastGainClassification
@@ -777,16 +804,11 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 	return {
 		stats,
 		/**
-		 * Observe the transport key before early admission exits. Releases every
-		 * unpinned entry whose key no longer matches; entries referenced by a live
-		 * generation remain pinned until that generation releases.
+		 * Observe the transport key before early admission exits. Light of another key answers
+		 * nothing until that key comes back; the last few stay, as caches that may be evicted.
 		 */
-		invalidateStale(transportKey: string): void {
-			if (state.currentKey === transportKey) return;
+		observe(transportKey: string): void {
 			state.currentKey = transportKey;
-			const active = state.activeEntryId ? state.entries.get(state.activeEntryId) : undefined;
-			if (active && active.transportKey !== transportKey) state.activeEntryId = null;
-			releaseUnpinned(state, (entry) => entry.transportKey !== transportKey, 'invalidate');
 		},
 		/**
 		 * Match the transport context and classify current radiometry gains.
@@ -794,19 +816,11 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 		 * and the caller must call `releaseHandle(entry.id)` when done.
 		 */
 		acquire(context: RelightTransportContext): RelightLookupResult {
-			if (state.currentKey !== context.transportKey) {
-				state.currentKey = context.transportKey;
-				releaseUnpinned(
-					state,
-					(entry) => entry.transportKey !== context.transportKey,
-					'invalidate',
-				);
-			}
+			this.observe(context.transportKey);
+			const active = state.recent[0];
 			const candidates = [...state.entries.values()]
 				.filter((entry) => entry.live && entry.transportKey === context.transportKey)
-				.sort(
-					(a, b) => (a.id === state.activeEntryId ? 0 : 1) - (b.id === state.activeEntryId ? 0 : 1),
-				);
+				.sort((a, b) => (a.id === active ? 0 : 1) - (b.id === active ? 0 : 1));
 			let lastReason = 'transport-key-miss';
 			for (const entry of candidates) {
 				if (entry.randomization !== context.randomization) {
@@ -823,7 +837,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 					continue;
 				}
 				entry.pinCount += 1;
-				state.activeEntryId = entry.id;
+				use(state, entry);
 				state.hits += 1;
 				state.lastGainClassification = Object.entries(classified.gains);
 				state.capacity.touchCache(entry.cacheId, entry.recomputeCostMs);
@@ -838,9 +852,9 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 		 * Whether these sources look like brighter or dimmer versions of the retained ones in the
 		 * same world. Pins and drops nothing; `acquire` decides with the whole context.
 		 */
-		answers(epochKey: string, current: readonly RelightableSourceDescriptor[]): boolean {
+		answers(worldKey: string, current: readonly RelightableSourceDescriptor[]): boolean {
 			for (const entry of state.entries.values()) {
-				if (!entry.live || entry.epochKey !== epochKey) continue;
+				if (!entry.live || entry.worldKey !== worldKey) continue;
 				if (classifyRetainedGains(entry, current).ok) return true;
 			}
 			return false;
@@ -849,13 +863,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			const entry = state.entries.get(entryId);
 			if (!entry) return;
 			entry.pinCount = Math.max(0, entry.pinCount - 1);
-			if (
-				entry.pinCount === 0 &&
-				entry.generationIds.size === 0 &&
-				entry.id !== state.activeEntryId
-			) {
-				releaseEntry(state, entry, 'release');
-			}
+			if (idle(state, entry)) releaseEntry(state, entry);
 		},
 		/**
 		 * Retain one traced field. All per-source top-K entries are referenced
@@ -1006,13 +1014,19 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				state.capacityRefusals += 1;
 				return { ok: false, reason: 'capacity-admission-refused' };
 			}
+			// Without them the light is still good: whoever wants it builds its receivers.
+			const parts = input.receivers ? (receiverChargeParts(input.receivers.mesh) ?? []) : [];
+			const holds = parts.length
+				? holdAllShared(capacity, parts, RELIGHT_RETENTION_OWNER, 'reproducible-cache')
+				: null;
+			const heldBytes = holds?.reduce((sum, hold) => sum + hold.bytes(), 0) ?? 0;
 			const id = `relight:${++state.serial}`;
 			const cacheId = `${RELIGHT_RETENTION_OWNER}:${id}`;
 			const entry: InternalEntry = {
 				id,
 				transportKey: context.transportKey,
 				fingerprint: context.fingerprint,
-				epochKey: context.epochKey,
+				worldKey: context.worldKey,
 				geometryKey: context.geometryKey,
 				...(context.partitionRefinement
 					? { partitionRefinement: context.partitionRefinement }
@@ -1038,22 +1052,23 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				reconstruction,
 				uStoreOutcome,
 				...(input.ws6Design ? { ws6Design: input.ws6Design } : {}),
+				...(holds ? { receivers: input.receivers! } : {}),
 				live: true,
 				pinCount: 0,
 				generationIds: new Set(),
 				lease: admission.lease,
+				holds: holds ?? [],
 				cacheId,
 				retainedGraph,
 			};
 			state.entries.set(id, entry);
 			state.currentKey = context.transportKey;
-			state.activeEntryId = id;
 			state.stores += 1;
 			state.lastGainClassification = sourceIds.map((sourceId) => [sourceId, 1] as const);
 			capacity.registerCache({
 				id: cacheId,
 				owner: RELIGHT_RETENTION_OWNER,
-				bytes: { gpu: 0, cpu: chargedBytes },
+				bytes: { gpu: 0, cpu: chargedBytes + heldBytes },
 				recomputeCostMs: entry.recomputeCostMs,
 				isPinned: () => entry.live && (entry.pinCount > 0 || entry.generationIds.size > 0),
 				evict: () => {
@@ -1061,15 +1076,17 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 					// Capacity already removed this cache id from its registry.
 					entry.live = false;
 					state.entries.delete(entry.id);
-					if (state.activeEntryId === entry.id) state.activeEntryId = null;
-					if (entry.lease && !entry.lease.released()) entry.lease.release();
-					entry.lease = null;
+					forget(state, entry);
+					freeMemory(entry);
+					entry.receivers?.drop();
 					state.evictions += 1;
 					state.releases += 1;
 				},
 			});
-			// Old idle entries are now stale: retain only the active cache.
-			releaseUnpinned(state, (candidate) => candidate.id !== id, 'release');
+			// Of the same transport only the last answers.
+			for (const other of state.entries.values())
+				if (other !== entry && other.transportKey === entry.transportKey) forget(state, other);
+			use(state, entry);
 			return { ok: true, entry };
 		},
 		/**
@@ -1106,13 +1123,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			const entry = state.entries.get(entryId);
 			if (!entry) return;
 			entry.pinCount = Math.max(0, entry.pinCount - 1);
-			if (
-				entry.pinCount === 0 &&
-				entry.generationIds.size === 0 &&
-				entry.id !== state.activeEntryId
-			) {
-				releaseEntry(state, entry, 'release');
-			}
+			if (idle(state, entry)) releaseEntry(state, entry);
 		},
 		/**
 		 * Bind a live generation to a retained entry so the shared arrays stay
@@ -1132,16 +1143,10 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 		detachGeneration(generationId: string): void {
 			for (const entry of [...state.entries.values()]) {
 				if (!entry.generationIds.delete(generationId)) continue;
-				if (
-					entry.generationIds.size === 0 &&
-					entry.pinCount === 0 &&
-					entry.id !== state.activeEntryId &&
-					entry.live
-				)
-					releaseEntry(state, entry, 'release');
+				if (entry.live && idle(state, entry)) releaseEntry(state, entry);
 			}
 		},
-		/** Release every retained entry (snapshot install, worker dispose). */
+		/** Release every retained entry (worker dispose). */
 		releaseAll(): number {
 			let count = 0;
 			for (const entry of [...state.entries.values()]) {
@@ -1149,13 +1154,12 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				if (entry.generationIds.size > 0 || entry.pinCount > 0) {
 					// Keep pinned entries until their producer/generation releases; mark
 					// them inactive so detach releases them after the last reference.
-					if (state.activeEntryId === entry.id) state.activeEntryId = null;
+					forget(state, entry);
 					continue;
 				}
-				releaseEntry(state, entry, 'release');
+				releaseEntry(state, entry);
 				count += 1;
 			}
-			state.activeEntryId = null;
 			return count;
 		},
 		/** Last-used recompute cost updated from a measured trace. */

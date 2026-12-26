@@ -53,6 +53,7 @@ const G_OFF = 0u; const G_CLEAR = 1u; const G_GATHERED = 2u; const G_REFLECTED =
 struct Place {
 	from_: Start, direction: vec3f, top: u32, last: u32, launched: bool, seenSpecular: bool,
 	step: u32, lane: u32, depth: u32, share: f32,
+	pwStage: u32, pwSheet: u32, pwSolid: u32,
 }
 var<private> at: Place;
 var<private> parted: Place;
@@ -68,6 +69,8 @@ var<private> partedInside: array<vec2u, 8>;
 
 var<private> gathering: u32;
 var<private> occurrences: u32;
+var<private> ownedWordCount: u32;
+var<private> ownedWordsRow: u32;
 var<private> sourceFlags: u32;
 var<private> branch: bool;
 var<private> fold: bool;
@@ -102,6 +105,23 @@ fn spareDraw() -> f32 {
 
 fn occurrenceOf(entry: u32) -> u32 { return entryInfo(entry).z; }
 fn occurrenceFlags(o: u32) -> u32 { return bitcast<vec4u>(launch[occurrences + (o >> 2u)])[o & 3u]; }
+fn hasOwnedSheet(sheetOcc: u32) -> bool {
+	for (var i = 0u; i < ownedWordCount; i++) {
+		let pairWord = i * 2u;
+		let s = bitcast<vec4u>(launch[ownedWordsRow + (pairWord >> 2u)])[pairWord & 3u];
+		if (s == sheetOcc) { return true; }
+	}
+	return false;
+}
+fn hasOwnedPair(sheetOcc: u32, solidOcc: u32) -> bool {
+	for (var i = 0u; i < ownedWordCount; i++) {
+		let pairWord = i * 2u;
+		let row = bitcast<vec4u>(launch[ownedWordsRow + (pairWord >> 2u)]);
+		let off = pairWord & 3u;
+		if (row[off] == sheetOcc && row[off + 1u] == solidOcc) { return true; }
+	}
+	return false;
+}
 fn insideAt(o: u32) -> i32 {
 	for (var i = i32(at.top) - 1; i >= 0; i--) { if (inside[i].x == o) { return i; } }
 	return -1;
@@ -252,8 +272,10 @@ fn meetOpaque(h: Hit, s: SurfacePoint) -> bool {
 	let total = albedo.x + albedo.y;
 	if (!(total <= 1. + 1e-5)) { return giveUp(); }
 	let crossed = gathering == G_GATHERED;
-	let deposits_ = at.seenSpecular && !crossed && gathering != G_REFLECTED;
+	let ownedByPlanar = at.pwStage == 2u || at.pwStage == 3u || at.pwStage == 5u;
+	let deposits_ = at.seenSpecular && !crossed && gathering != G_REFLECTED && !ownedByPlanar;
 	gathering = G_OFF;
+	at.pwStage = 4u;
 	let side = select(-s.normal, s.normal, h.front);
 	if (deposits_) {
 		if (!(dot(side, wo) > 0.)) { return giveUp(); }
@@ -316,6 +338,17 @@ fn meetSheet(h: Hit, s: SurfacePoint) -> bool {
 		let gathers = rough && gathering == G_CLEAR && (occurrenceFlags(occurrenceOf(h.entry)) & ${OCCURRENCE.gathered}u) != 0u;
 		gathering = select(G_OFF, G_GATHERED, gathers);
 	} else if (gathering != G_CLEAR) { gathering = G_OFF; }
+	if (at.pwStage == 0u) {
+		let sheetOcc = occurrenceOf(h.entry);
+		if (way.kind == S_THROUGH && sheetRoughness(m) <= 0.045 && hasOwnedSheet(sheetOcc)) {
+			at.pwStage = 1u;
+			at.pwSheet = sheetOcc;
+		} else {
+			at.pwStage = 4u;
+		}
+	} else {
+		at.pwStage = 4u;
+	}
 	if (!filtered) { labels |= 1u << 30u; }
 	scaleBy(way.weight);
 	absorbed += before * kept;
@@ -392,6 +425,51 @@ fn meetGlass(h: Hit, s: SurfacePoint) -> bool {
 	scaleBy(vec3f(kept * turn / abs(sample.wi.z)));
 	absorbed += max(0., before - power());
 	goOn(h, s, wi);
+	if (at.pwStage == 0u) {
+		if (h.front && hasOwnedPair(NONE, o)) {
+			if (sample.transmitted) {
+				at.pwStage = 2u;
+				at.pwSolid = o;
+			} else if (isSmooth(g)) {
+				at.pwStage = 3u;
+				at.pwSolid = o;
+			} else {
+				at.pwStage = 4u;
+			}
+		} else {
+			at.pwStage = 4u;
+		}
+	} else if (at.pwStage == 1u) {
+		if (h.front && hasOwnedPair(at.pwSheet, o)) {
+			if (sample.transmitted) {
+				at.pwStage = 2u;
+				at.pwSolid = o;
+			} else if (isSmooth(g)) {
+				at.pwStage = 3u;
+				at.pwSolid = o;
+			} else {
+				at.pwStage = 4u;
+			}
+		} else {
+			at.pwStage = 4u;
+		}
+	} else if (at.pwStage == 2u) {
+		if (sample.transmitted && !h.front && at.pwSolid == o) {
+			at.pwStage = 3u;
+		} else if (!sample.transmitted && isSmooth(g) && at.pwSolid == o && insideAt(o) >= 0) {
+			at.pwStage = 5u;
+		} else {
+			at.pwStage = 4u;
+		}
+	} else if (at.pwStage == 5u) {
+		if (sample.transmitted && !h.front && at.pwSolid == o) {
+			at.pwStage = 3u;
+		} else {
+			at.pwStage = 4u;
+		}
+	} else {
+		at.pwStage = 4u;
+	}
 	fold = !sample.transmitted && insideAt(o) >= 0;
 	// Light that stays inside goes on within one event, unless that event is the launch.
 	if (!fold || at.launched) { grow(); }
@@ -504,9 +582,13 @@ fn step() -> bool {
 	backsBlock = true;
 	let flags = numbers(ask.w);
 	sourceFlags = flags.y;
-	occurrences = numbers(ask.w + 1u).x;
+	let row1 = numbers(ask.w + 1u);
+	occurrences = row1.x;
+	ownedWordCount = row1.y;
+	ownedWordsRow = row1.z;
 	caster = ${NO_CASTER}u;
-	at = Place(Start(vec3f(0.), vec3f(0.), NONE, 0u), vec3f(0.), 0u, NONE, true, false, 0u, 0u, 0u, 1.);
+	let initPwStage = select(4u, 0u, ownedWordCount > 0u && (sourceFlags & ${SOURCE_FLAG.shadow}u) != 0u);
+	at = Place(Start(vec3f(0.), vec3f(0.), NONE, 0u), vec3f(0.), 0u, NONE, true, false, 0u, 0u, 0u, 1., initPwStage, NONE, NONE);
 	pathNodes = 1u;
 	setOut(wordOf(4u, 0u));
 	gathering = select(G_OFF, G_CLEAR, (sourceFlags & ${SOURCE_FLAG.gathers}u) != 0u);

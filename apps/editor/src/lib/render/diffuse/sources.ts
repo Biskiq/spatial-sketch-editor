@@ -196,37 +196,31 @@ export function emptyShadows(rows: number, count: number, light: DiffuseLight): 
 	}));
 }
 
+/** What a shadow sample looks along, and how much light an open way brings. */
+type ShadowAim = {
+	readonly to: Vec3;
+	/** Where it ends, for a light that is not distant. */
+	readonly end: Vec3;
+	readonly weight: number;
+};
+
 /**
- * Cast shadow sample `k` from `origin` with oriented `normal`. When `buried` says the
- * first hit shows the origin inside a closed solid, the sample is marked buried
- * (value NaN, segment kept so a change can revive it) and is not averaged.
+ * Aim shadow sample `k` from `origin` with oriented `normal`, and store its segment. `null` when
+ * nothing has to be cast: the sample then has its value.
  */
-export function castShadow(
-	scene: OpticalScene,
+export function aimShadow(
 	light: DiffuseLight,
 	origin: Vec3,
 	normal: Vec3,
 	row: ShadowRow,
 	k: number,
-	work: CastWork,
-	buried?: (hit: OpticalHit) => boolean,
 	/** The sample's two emitter uniforms (a G1 rectangle only). */
 	uv: readonly [number, number] = [0.5, 0.5],
-) {
-	/** Allocate/clear the per-sample G4-owned tag before casting sample `k`. */
-	const clearTag = () => {
-		if (!row.g4Owned) return;
+): ShadowAim | null {
+	if (row.g4Owned) {
 		row.g4Owned[k] = 0;
 		row.caster![k] = '';
-	};
-	/** Retain a definite caster-revision-tagged G4-owned zero for sample `k`. */
-	const tagZero = (caster: string) => {
-		row.g4Owned ??= new Uint8Array(row.count);
-		row.caster ??= Array.from({ length: row.count }, () => '');
-		row.g4Owned[k] = 1;
-		row.caster[k] = caster;
-	};
-	clearTag();
+	}
 	let to: Vec3;
 	let weight: number;
 	let end: Vec3;
@@ -238,7 +232,7 @@ export function castShadow(
 			row.end!.set(origin, k * 3);
 			row.uncertain[k] = 0;
 			setShadowValue(row, k, 0, 0, 0);
-			return;
+			return null;
 		}
 		to = sample.direction;
 		weight =
@@ -249,12 +243,12 @@ export function castShadow(
 		row.end!.set(end, k * 3);
 		if (!(weight > 0)) {
 			setShadowValue(row, k, 0, 0, 0);
-			return;
+			return null;
 		}
 		if (!light.shadow) {
 			row.uncertain[k] = 0;
 			setShadowValue(row, k, weight, weight, weight);
-			return;
+			return null;
 		}
 	} else if (light.kind === 'distant') {
 		to = light.direction;
@@ -272,7 +266,7 @@ export function castShadow(
 	row.start.set(origin, k * 3);
 	if (!(weight > 0)) {
 		setShadowValue(row, k, 0, 0, 0);
-		return;
+		return null;
 	}
 	// An authored shadow-off Point is open: T = 1, and no segment is traced or
 	// retained as a blocker dependency. The raster light draws the same source
@@ -280,8 +274,30 @@ export function castShadow(
 	if (light.kind === 'point' && light.shadow === false) {
 		row.uncertain[k] = 0;
 		setShadowValue(row, k, weight, weight, weight);
-		return;
+		return null;
 	}
+	return { to, end, weight };
+}
+
+/**
+ * Cast shadow sample `k` from `origin` with oriented `normal`. When `buried` says the
+ * first hit shows the origin inside a closed solid, the sample is marked buried
+ * (value NaN, segment kept so a change can revive it) and is not averaged.
+ */
+export function castShadow(
+	scene: OpticalScene,
+	light: DiffuseLight,
+	origin: Vec3,
+	normal: Vec3,
+	row: ShadowRow,
+	k: number,
+	work: CastWork,
+	buried?: (hit: OpticalHit) => boolean,
+	uv: readonly [number, number] = [0.5, 0.5],
+) {
+	const aim = aimShadow(light, origin, normal, row, k, uv);
+	if (!aim) return;
+	const { to, end, weight } = aim;
 	const result =
 		light.kind === 'distant'
 			? queryOpticalScene(scene, {
@@ -306,8 +322,12 @@ export function castShadow(
 	row.uncertain[k] = result.status === 'uncertain' ? 1 : 0;
 	// A qualified boundary stop is a definite G4-owned zero, not uncertainty:
 	// its value stays 0 and it is counted in the estimator denominator.
-	if ((result.status === 'incident' || result.status === 'segment') && result.dielectric?.g4Owned)
-		tagZero(result.dielectric.caster ?? '');
+	if ((result.status === 'incident' || result.status === 'segment') && result.dielectric?.g4Owned) {
+		row.g4Owned ??= new Uint8Array(row.count);
+		row.caster ??= Array.from({ length: row.count }, () => '');
+		row.g4Owned[k] = 1;
+		row.caster[k] = result.dielectric.caster ?? '';
+	}
 	if (
 		(result.status === 'incident' || result.status === 'segment') &&
 		result.hit &&
@@ -367,6 +387,22 @@ export function rejectShadow(row: ShadowRow, k: number) {
 	}
 	row.start.fill(NaN, k * 3, k * 3 + 3);
 	setShadowValue(row, k, 0, 0, 0);
+}
+
+/** Take over sample `k` of another row of the same patch and light. */
+export function copyShadow(row: ShadowRow, from: ShadowRow, k: number) {
+	row.start.set(from.start.subarray(k * 3, k * 3 + 3), k * 3);
+	if (from.end) row.end!.set(from.end.subarray(k * 3, k * 3 + 3), k * 3);
+	row.uncertain[k] = from.uncertain[k]!;
+	const [r, g, b] = vec3((c) => shadowValue(from, k, c));
+	setShadowValue(row, k, r, g, b);
+	if (from.g4Owned && !row.g4Owned) {
+		row.g4Owned = new Uint8Array(row.count);
+		row.caster = Array.from({ length: row.count }, () => '');
+	}
+	if (!row.g4Owned) return;
+	row.g4Owned[k] = from.g4Owned?.[k] ?? 0;
+	row.caster![k] = from.caster?.[k] ?? '';
 }
 
 /** Mean over accepted samples of a shadow row times the source's radiometry, added into `out[at..]`. */

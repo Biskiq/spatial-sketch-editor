@@ -8,7 +8,7 @@ import { coveredAt } from './exchange';
 import type { CastWork } from './exchange';
 import { samplePatch } from './exchange';
 import type { PatchGeometry } from './patches';
-import type { PointHelp } from './point-blocks';
+import { shared, type PointHelp } from './point-blocks';
 import { stream, vec3 } from './random';
 import { castShadow, emptyShadows, rejectShadow, type ShadowRow } from './sources';
 import type { DiffuseLight } from './types';
@@ -21,6 +21,8 @@ const WORTH_SHARING = 30_000;
 export type ShadowRequest = {
 	readonly light: DiffuseLight;
 	readonly patches: readonly PatchGeometry[];
+	/** For each patch the samples that are wanted, if not all: its row has no others. */
+	readonly samples?: readonly (readonly number[])[];
 	readonly count: number;
 	readonly seed: number;
 	readonly offset: number;
@@ -37,20 +39,28 @@ export function castPatchShadows(
 	{ seed, offset }: { readonly seed: number; readonly offset: number },
 	work: CastWork,
 ) {
+	const pointOf = shadowPoints(scene, patch, { seed, offset });
+	for (const k of samples) {
+		const point = pointOf(k);
+		if (!point) rejectShadow(row, k);
+		else castShadow(scene, light, point.origin, point.normal, row, k, work, undefined, point.uv);
+	}
+}
+
+/** Where each shadow sample of a patch starts, `null` where covered material lies on it. */
+export function shadowPoints(
+	scene: OpticalScene,
+	patch: PatchGeometry,
+	{ seed, offset }: { readonly seed: number; readonly offset: number },
+) {
 	const occurrence = scene.occurrences.get(patch.path)!;
 	const sample = stream(seed, `${patch.key}#shadow`);
-	for (const k of samples) {
-		const point = samplePatch(patch, sample(k, 0), sample(k, 1), sample(k, 2));
-		if (patch.covered && !coveredAt(occurrence, patch, point.face, point.position)) {
-			rejectShadow(row, k);
-			continue;
-		}
-		const origin = vec3((j) => point.position[j]! + point.normal[j]! * offset);
-		castShadow(scene, light, origin, point.normal, row, k, work, undefined, [
-			sample(k, 3),
-			sample(k, 4),
-		]);
-	}
+	return (k: number) => {
+		const { position, normal, face } = samplePatch(patch, sample(k, 0), sample(k, 1), sample(k, 2));
+		if (patch.covered && !coveredAt(occurrence, patch, face, position)) return null;
+		const origin = vec3((j) => position[j]! + normal[j]! * offset);
+		return { origin, normal, uv: [sample(k, 3), sample(k, 4)] as const };
+	};
 }
 
 export function* shadowBlockSteps(
@@ -62,7 +72,7 @@ export function* shadowBlockSteps(
 	const rows = emptyShadows(patches.length, count, light);
 	const all = Array.from({ length: count }, (_, k) => k);
 	for (const [i, patch] of patches.entries()) {
-		castPatchShadows(scene, patch, light, rows[i]!, all, request, work);
+		castPatchShadows(scene, patch, light, rows[i]!, request.samples?.[i] ?? all, request, work);
 		yield;
 	}
 	return { rows, work };
@@ -75,12 +85,16 @@ export function shadowBlockBuffers({ rows }: ShadowBlock): ArrayBuffer[] {
 	return [...new Set(buffers)];
 }
 
-/** New rows for these patches under each light, with whoever helps; `null` when too few to share. */
+/**
+ * New rows for these patches under each light, with whoever helps, or only the `stale` samples of
+ * them; `null` when too few to share.
+ */
 export async function castShadowsTogether(input: {
 	readonly scene: OpticalScene;
 	readonly wanted: readonly {
 		readonly light: DiffuseLight;
 		readonly patches: readonly PatchGeometry[];
+		readonly stale?: ReadonlyMap<PatchGeometry, readonly number[]>;
 	}[];
 	readonly count: number;
 	readonly seed: number;
@@ -90,25 +104,37 @@ export async function castShadowsTogether(input: {
 	readonly work: CastWork;
 }): Promise<Map<DiffuseLight, Map<PatchGeometry, ShadowRow>> | null> {
 	const { scene, wanted, count, seed, offset, help, checkpoint, work } = input;
-	if (wanted.reduce((sum, { patches }) => sum + patches.length * count, 0) < WORTH_SHARING)
-		return null;
+	const total = wanted.reduce(
+		(sum, { patches, stale }) =>
+			sum + patches.length * count + [...(stale?.values() ?? [])].reduce((n, k) => n + k.length, 0),
+		0,
+	);
+	if (total === 0 || total < (help.fewest ?? WORTH_SHARING)) return null;
 	const size = Math.max(1, Math.floor(BLOCK_SAMPLES / count));
 	const requests: ShadowRequest[] = [];
-	for (const { light, patches } of wanted)
+	for (const { light, patches, stale } of wanted) {
 		for (let from = 0; from < patches.length; from += size)
 			requests.push({ light, patches: patches.slice(from, from + size), count, seed, offset });
+		const parts = [...(stale ?? [])];
+		for (let from = 0; from < parts.length; from += size) {
+			const part = parts.slice(from, from + size);
+			requests.push({
+				light,
+				patches: part.map(([patch]) => patch),
+				samples: part.map(([, samples]) => samples),
+				count,
+				seed,
+				offset,
+			});
+		}
+	}
 	const done: ShadowBlock[] = [];
 	let checked = performance.now();
 	await shareBlocks<ShadowBlock>({
 		count: requests.length,
 		steps: (k) => shadowBlockSteps(scene, requests[k]!),
 		helpers: () =>
-			help.helpers().map((helper) => ({
-				get room() {
-					return helper.room;
-				},
-				ask: (k) => helper.shadows(requests[k]!),
-			})),
+			help.helpers().map((helper) => shared(helper, (k) => helper.shadows(requests[k]!))),
 		due: () => performance.now() - checked >= 2,
 		async pause() {
 			await checkpoint();

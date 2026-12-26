@@ -18,7 +18,16 @@ import {
 	shadowValue,
 } from '$lib/render/diffuse/sources';
 import type { DiffuseLight, DiffuseSources, Receiver } from '$lib/render/diffuse/types';
-import type { PointHelp } from '$lib/render/diffuse/point-blocks';
+import { directionSet } from '$lib/render/diffuse/directions';
+import {
+	hemisphereOf,
+	pointBlockSteps,
+	type PointHelp,
+	type PointHelper,
+	type PointOccurrences,
+} from '$lib/render/diffuse/point-blocks';
+import { rowBlockSteps } from '$lib/render/diffuse/row-blocks';
+import { shadowBlockSteps } from '$lib/render/diffuse/shadow-blocks';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import { createTileHelpers } from '$lib/render/transport/tile-helpers';
@@ -247,6 +256,77 @@ describe('D1 display bank', () => {
 		expect(alone.display.stats.retained).toBeGreaterThan(0);
 		expect(together).toEqual(alone);
 	}, 120_000);
+
+	it('rounds an edited World as it does a new one, when whoever casts has a rounding of its own', async () => {
+		const { root, blocker } = scene();
+		const world = opticalWorld([root]);
+		await world.install();
+		const sites: Vec3[] = Array.from({ length: 40 }, (_, i) => [0.013 + (i % 10) * 0.17 - 0.8, 0.313 + ((i / 10) | 0) * 0.3, 0.6]);
+		const cast = { rows: 0, stale: 0, shadows: 0, staleShadows: 0, points: 0 };
+		/** Rounds so coarsely that a ray cast by anyone else shows in the light. */
+		const coarse = (): PointHelp => {
+			let patches: PointOccurrences = new Map();
+			const run = <T>(steps: Generator<void, T, void>) => {
+				for (;;) {
+					const step = steps.next();
+					if (step.done) return step.value;
+				}
+			};
+			const more = (values: Float32Array) => values.forEach((v, i) => (values[i] = v * 1.01));
+			const helper: PointHelper = {
+				alone: true,
+				room: 4,
+				async cast(request) {
+					const block = run(pointBlockSteps(world.scene, patches, request, hemisphereOf(directionSet(request.stride))));
+					cast.points++;
+					more(block.distance);
+					return block;
+				},
+				async exchange(request) {
+					const block = run(rowBlockSteps(world.scene, patches, request));
+					cast[request.rows[0]!.places ? 'stale' : 'rows']++;
+					more(block.weight);
+					return block;
+				},
+				async shadows(request) {
+					const block = run(shadowBlockSteps(world.scene, request));
+					cast[request.samples ? 'staleShadows' : 'shadows']++;
+					for (const row of block.rows) more(row.value);
+					return block;
+				},
+			};
+			return { fewest: 1, open: (occurrences) => void (patches = occurrences), helpers: () => [helper], end() {} };
+		};
+		const solve = async (engine: DiffuseEngine) => {
+			const result = await engine.update(world.scene, {
+				reflectance: world.reflectance(), sources: SOURCES, receivers: [], changes: world.take(),
+				display: { level: 'fine', sites, charts: null, sky: SOURCES.sky },
+				pause: () => new Promise((resolve) => setTimeout(resolve)),
+				help: coarse(),
+			});
+			if (result === 'cancelled') throw new Error('cancelled');
+			return { ...result, points: engine.displayRetained('fine')!.state.points };
+		};
+		// Solved until nothing is left of where the solver started.
+		const options = { rays: 64, maxRays: 128, tolerance: 1e-13, maxSweeps: 1000 };
+		const engine = new DiffuseEngine(options);
+		await solve(engine);
+		expect(cast).toMatchObject({ stale: 0, staleShadows: 0 });
+		blocker.position.x += 0.3;
+		await world.install();
+		const edited = await solve(engine);
+		expect(cast.stale).toBeGreaterThan(0);
+		expect(cast.staleShadows).toBeGreaterThan(0);
+		expect(edited.work.exchange.retained).toBeGreaterThan(0);
+		const fresh = await solve(new DiffuseEngine(options));
+		// Every sample and every ray of the exchange, exactly; the light as far as it is solved.
+		expect(edited.patches.keys).toEqual(fresh.patches.keys);
+		expect(edited.patches.h0).toEqual(fresh.patches.h0);
+		expect(edited.operator).toEqual(fresh.operator);
+		for (const [i, light] of fresh.patches.b.entries()) expect(Math.abs(edited.patches.b[i]! - light)).toBeLessThanOrEqual(1e-10 * light);
+		expect(edited.display!.irradiance).toEqual(fresh.display!.irradiance);
+		for (const [key, { distance }] of fresh.points) expect(edited.points.get(key)!.distance).toEqual(distance);
+	}, 60_000);
 
 	it('keeps the rays of a display that was stopped, and ends with the same light', async () => {
 		const { root } = scene();

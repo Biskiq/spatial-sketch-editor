@@ -1,11 +1,14 @@
 /** G4 Stage 6b WS8 · a solve does not depend on who traces its photons. */
 import { describe, expect, it } from 'vitest';
 import type { CausticReleaseState } from '$lib/render/g4/caustic-producer';
-import type { SolveHelp } from '$lib/render/g4/solve-help';
+import { mergeResidentFields } from '$lib/render/g4/resident-results';
+import { createDesignStore, type DesignStore } from '$lib/render/g4/kept-design';
+import type { ResidentPhotonBeginInput, SolveHelp } from '$lib/render/g4/solve-help';
 import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
+	prepareCausticReceivers,
 } from '$lib/render/g4/ws6-caustic-continuation';
 import { createGpuTransport } from '$lib/render/gpu-photons/transport-help';
 import { createOpticalCapacity, type OpticalCapacity } from '$lib/render/optics/capacity';
@@ -29,7 +32,7 @@ async function solve(
 	fixture: Fixture,
 	plan: Ws6ProductionPlan,
 	rootsPerReplicate: number,
-	help: { helpers?: SolveHelp; capacity?: OpticalCapacity } = {},
+	help: { helpers?: SolveHelp; capacity?: OpticalCapacity; designs?: DesignStore } = {},
 ) {
 	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 	const epoch = fixture.epoch();
@@ -120,6 +123,53 @@ describe('the plan of a solve', () => {
 		pool.release();
 		expect(capacity.stats().used.cpu).toBe(0);
 	}, 120_000);
+
+	it('names its cells before it is done, and the solve takes the receivers built meanwhile', async () => {
+		const fixture = await scene();
+		const epoch = fixture.epoch();
+		const job = fixture.causticJob({ rootsPerReplicate: 4096, cellSizeM: 0.5, maxLeaves: 4096 });
+		const pool = createTileHelpers({ spawn: () => lateWorker(() => {}, () => 0) });
+		const task = pool.beginDesign(fixture.world.scene, { epoch, job });
+		const heard: string[] = [];
+		void task.partition.then(() => heard.push('cells'));
+		void task.result.then(() => heard.push('plan'));
+		const partition = await task.partition;
+		const planned = await task.result;
+		if (!partition || !planned?.ok) throw new Error(JSON.stringify([partition, planned]));
+		expect(heard).toEqual(['cells', 'plan']);
+		expect(partition).toEqual(planned.plan.partitionRefinement);
+		task.end();
+		pool.release();
+
+		const capacity = createOpticalCapacity();
+		const kept = createDesignStore(capacity);
+		const taken: (string | null)[] = [];
+		const designs: DesignStore = {
+			...kept,
+			receivers(generation) {
+				const mesh = kept.receivers(generation);
+				taken.push(mesh?.partitionGeneration ?? null);
+				return mesh;
+			},
+		};
+		const input = { scene: fixture.world.scene, d1: fixture.host, id: 1, epoch, job };
+		const observers = { capacity, designs };
+		await prepareCausticReceivers({ ...input, stopped: () => false, observers }, partition);
+		taken.length = 0;
+		const light = await solve(fixture, planned.plan, 4096, observers);
+		expect(taken).toEqual([partition.partitionGeneration]);
+		expect(light).toEqual(await solve(await scene(), planned.plan, 4096));
+	}, 120_000);
+
+	it('has no cells to name when it ends early', async () => {
+		const fixture = await scene();
+		const job = fixture.causticJob({ rootsPerReplicate: 4096, cellSizeM: 0.5, maxLeaves: 4096 });
+		const pool = createTileHelpers({ spawn: () => lateWorker(() => {}, () => 0) });
+		const task = pool.beginDesign(fixture.world.scene, { epoch: fixture.epoch(), job });
+		task.end();
+		expect(await task.partition).toBeNull();
+		pool.release();
+	});
 });
 
 describe('photon blocks', () => {
@@ -172,4 +222,95 @@ describe('photon blocks', () => {
 		expect(helped.at(-1)!.labels).toContain(told);
 		expect(helped.map((round) => ({ ...round, labels: round.labels.filter((label) => label !== told) }))).toEqual(alone);
 	}, 120_000);
+
+	it('leave nothing of a GPU that gave up part way through a source', async () => {
+		const plan = evenPlan();
+		expect(plan.milestones.length).toBeGreaterThan(1);
+		const alone = await solve(await scene(), plan, 8192);
+		const capacity = createOpticalCapacity();
+		let taken = 0;
+		const helpers: SolveHelp = {
+			beginSolve: () => ({
+				refused: () => null,
+				gather: () => undefined,
+				trace: () => undefined,
+				gatherers: () => [],
+				tracers: () => [],
+				smoothers: () => [],
+				end: () => undefined,
+				residentPhotons: (input) => ({
+					ready: Promise.resolve(true),
+					accepts: (sourceId) => sourceId === 'sun',
+					end: () => undefined,
+					// It takes the first prefix, with light that no photon left, and then no more.
+					traceSource: async ({ sourceId, rootsPerReplicate }) =>
+						taken++ === 0 ? madeUpLight(input, sourceId, rootsPerReplicate) : null,
+				}),
+			}),
+		};
+		const helped = await solve(await scene(), plan, 8192, { helpers, capacity });
+		expect(taken).toBe(2);
+		expect(helped[0]!.field).not.toEqual(alone[0]!.field);
+		const told = ['gpu-resident-photons', 'resident-source-replayed'];
+		for (const [step, round] of helped.entries()) {
+			if (step === 0) continue;
+			expect(round.labels).toEqual(expect.arrayContaining(told));
+			expect({ ...round, labels: round.labels.filter((label) => !told.includes(label)) }).toEqual(
+				alone[step],
+			);
+		}
+	}, 120_000);
 });
+
+/** A prefix that is well formed and wrong everywhere. */
+function madeUpLight(input: Omit<ResidentPhotonBeginInput, 'scene'>, sourceId: string, roots: number) {
+	const leaves = input.mesh.cells
+		.filter((cell) => cell.isLeaf)
+		.sort((a, b) => (a.cellId < b.cellId ? -1 : 1));
+	const domains = leaves.map((cell) => cell.domainKey);
+	const { replicates } = input;
+	const count = {
+		launchPower: 1,
+		diffuseTerminatedPower: 1,
+		absorbedPower: 0,
+		escapedPower: 0,
+		interceptedPower: 0,
+		omittedMassBound: 1,
+		rouletteResidual: 0,
+		sensorPower: 1,
+		queries: 1,
+		coincident: 0,
+		rouletteKills: 0,
+		deposits: 1,
+		truncated: 0,
+		missed: 0,
+		labels: [],
+	};
+	const field = (light: number, counted: number) => ({
+		sourceId,
+		replicateSums: {
+			roots: new Array<number>(replicates).fill(counted),
+			dimension: 3,
+			sums: new Float64Array(replicates * leaves.length * 3).fill(light),
+		},
+		meanExtensive: new Float64Array(leaves.length * 3),
+		domainMoments: new Map(),
+		ledger: count,
+		casterStats: new Map([
+			['made-up', Array.from({ length: replicates }, () => ({ positiveRoots: 3, absoluteTotal: 9, maxAbsolute: 5 }))],
+		]),
+		aimedStats: new Map(),
+		undecidedCount: 0,
+		totalRoots: replicates * counted,
+		elapsedMs: 1,
+	});
+	return {
+		...mergeResidentFields(field(roots, roots), field(0, 0), domains),
+		uMoments: {
+			cells: Uint32Array.from(leaves.keys()),
+			moments: new Float64Array(leaves.length * 4).fill(roots),
+			bands: new Float32Array(0),
+		},
+		undecidedDeposits: [],
+	};
+}

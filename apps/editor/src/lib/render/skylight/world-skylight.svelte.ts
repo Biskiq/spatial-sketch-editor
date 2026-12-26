@@ -11,6 +11,7 @@ import { tryUseCanvasRendererState } from '../renderer-context';
 import { tryUseRenderResources } from '../resources/render-resources';
 import type { DiffuseClient } from './bounce-d1';
 import type { IlluminationField } from '../illumination/field';
+import type { LiveView } from '../live-light/caustics';
 import { createSpatialSkylight } from './producer';
 import { residencyView } from './surface-residency';
 import { provideG3Stage } from '../transport/world-g3.svelte';
@@ -220,6 +221,26 @@ export function provideSpatialSkylight(
 	// World matrix, projection and viewport height, compared without allocation.
 	const pose = new Float64Array(33).fill(Number.NaN);
 	let settle: ReturnType<typeof setTimeout> | null = null;
+	const { renderer } = useThrelte();
+	const full = new Matrix4();
+	const eye = new Vector3();
+	/** The camera of the coming picture; one without perspective has no caustic light of its own. */
+	const viewNow = (): LiveView | null => {
+		const current = camera.current;
+		current.updateWorldMatrix(true, false);
+		full.copy(current.matrixWorld).invert().premultiply(current.projectionMatrix);
+		if (current.projectionMatrix.elements[11] !== -1) return null;
+		const ratio = renderer.getPixelRatio();
+		return {
+			projection: current.projectionMatrix.elements,
+			full: full.elements,
+			world: current.matrixWorld.elements,
+			eye: current.getWorldPosition(eye).toArray(),
+			width: size.current.width * ratio,
+			height: size.current.height * ratio,
+		};
+	};
+	useTask(() => producer.frame(viewNow()), { autoInvalidate: false });
 	useTask(
 		() => {
 			const current = camera.current;

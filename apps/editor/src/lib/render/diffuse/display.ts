@@ -468,10 +468,44 @@ export async function gatherDisplay(
 		return rays;
 	};
 
+	/** Radiance of every patch, and of the sky in every direction, where nothing is in the way. */
+	const lit = Float64Array.from(
+		solved.x,
+		(x, i) => solved.first[i]! / Math.PI + (x - solved.first[i]!) / Math.PI,
+	);
+	const open = Float64Array.from(sky.flat());
+	const clear = !request.components && !solved.fog?.length && !request.sky?.field.weather;
+	/** The same as `radiance` for most points, whose rays meet no glass and no fog. */
+	const plainRadiance = (rays: PointRays, total: Float64Array): void => {
+		const { target, indices } = rays;
+		for (let k = 0, at = 0; k < target.length; k++, at += 3) {
+			const t = target[k]!;
+			if (t < 0 && t !== ESCAPE) {
+				if (t === UNCERTAIN) stats.uncertain++;
+				else if (t === BURIED || t === REMOVED) stats.lost++;
+				total[at] = total[at + 1] = total[at + 2] = 0;
+				continue;
+			}
+			const from = t < 0 ? open : lit;
+			const i = 3 * (t < 0 ? indices[k]! : t);
+			total[at] = from[i]!;
+			total[at + 1] = from[i + 1]!;
+			total[at + 2] = from[i + 2]!;
+		}
+	};
+	const totals = new Map<number, Float64Array>();
+	/** Room for the radiance of a point, used again for the next. */
+	const totalOf = (n: number): Float64Array =>
+		totals.get(n) ?? totals.set(n, new Float64Array(3 * n)).get(n)!;
+
 	/** Incident radiance per direction of a point: total, and its three components. */
 	const radiance = (rays: PointRays) => {
 		const n = rays.target.length;
-		const total = new Float64Array(3 * n);
+		const total = totalOf(n);
+		if (clear && rays.transmission.size === 0) {
+			plainRadiance(rays, total);
+			return { total, parts: null };
+		}
 		const parts = request.components
 			? {
 					sky: new Float64Array(3 * n),
@@ -522,26 +556,37 @@ export async function gatherDisplay(
 		return { total, parts };
 	};
 
-	/** Cosine and solid angle of every direction, once per set of normals and hemisphere. */
+	/** Cosine and solid angle of the directions in front of a normal, and where their values are. */
+	type Weights = { readonly at: Uint16Array; readonly weight: Float64Array };
+	/** Once per set of normals and hemisphere. */
 	const weightsOf = new WeakMap<
 		readonly Vec3[],
-		{ indices: Uint16Array; weights: Float64Array[] }
+		{ indices: Uint16Array; weights: readonly Weights[] }
 	>();
-	const weigh = (normals: readonly Vec3[], indices: Uint16Array): Float64Array[] => {
+	const weigh = (normals: readonly Vec3[], indices: Uint16Array): readonly Weights[] => {
 		const before = weightsOf.get(normals);
 		if (before?.indices === indices) return before.weights;
-		const weights = normals.map((normal) =>
-			Float64Array.from(indices, (j) => {
+		const weights = normals.map((normal): Weights => {
+			const at = new Uint16Array(indices.length);
+			const weight = new Float64Array(indices.length);
+			let count = 0;
+			for (let k = 0; k < indices.length; k++) {
+				const j = indices[k]!;
 				const d = ds.direction[j]!;
-				return Math.max(0, normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) * ds.omega[j]!;
-			}),
-		);
+				const cosine = normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2];
+				const w = Math.max(0, cosine) * ds.omega[j]!;
+				if (w === 0) continue;
+				at[count] = 3 * k;
+				weight[count++] = w;
+			}
+			return { at: at.slice(0, count), weight: weight.slice(0, count) };
+		});
 		weightsOf.set(normals, { indices, weights });
 		return weights;
 	};
 	/** Irradiance of `values` for one normal, into `out`. */
 	const integrate = (
-		weights: Float64Array,
+		{ at: from, weight }: Weights,
 		values: Float64Array,
 		out: Float64Array,
 		at: number,
@@ -549,9 +594,9 @@ export async function gatherDisplay(
 		let r = 0;
 		let g = 0;
 		let b = 0;
-		for (let k = 0, v = 0; k < weights.length; k++, v += 3) {
-			const w = weights[k]!;
-			if (w === 0) continue;
+		for (let k = 0; k < weight.length; k++) {
+			const w = weight[k]!;
+			const v = from[k]!;
 			r += w * values[v]!;
 			g += w * values[v + 1]!;
 			b += w * values[v + 2]!;
@@ -598,7 +643,7 @@ export async function gatherDisplay(
 			stats.uncertain += totalWork.uncertain;
 		}
 		let brightest = 0;
-		for (const v of total) brightest = Math.max(brightest, v);
+		for (let i = 0; i < total.length; i++) if (total[i]! > brightest) brightest = total[i]!;
 		const out = new Float64Array(3 * normals.length);
 		const direct = new Float64Array(3 * normals.length);
 		const weights = weigh(normals, rays.indices);

@@ -361,8 +361,8 @@ describe('T1 X1 — the generated Room lid: ray behaviour and caster state', () 
 			);
 			expect(fromInside[0], `${room.roomId} from inside`).toBe(ceilingName);
 
-			// Caster state is the Layout representation's, not a shadow policy:
-			// the generated lid does not cast today, so Lift changes no light.
+			// Caster state is the Layout representation's, not a shadow policy: a lid
+			// casts only once `setLidsBlockLight` says so, and Lift changes no light.
 			expect(ceiling.castShadow, `${room.roomId} lid castShadow`).toBe(false);
 			// P6/F3: the actual lit lid receives. It is a standard surface under an
 			// authored light, so a painted ceiling takes that light's shadow instead

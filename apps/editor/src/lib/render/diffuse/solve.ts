@@ -227,6 +227,23 @@ export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
 	return drainSteps(weightSteps(op, rho, withheld));
 }
 
+/** Light below this share of the brightest patch is too little to solve for on its own. */
+const LOCAL_FLOOR = 1e-6;
+
+/**
+ * Whether what is left to pass on is little beside the light of the very patch it falls on. The
+ * bound compares all of it with the brightest patch, which the sun decides: on its own it would
+ * leave a room by lamplight unsolved, and keep the light of a lamp where it was before an edit.
+ */
+function settledLocally(r: Float64Array, x: Float64Array, tolerance: number): boolean {
+	let peak = 0;
+	for (const v of x) peak = Math.max(peak, Math.abs(v));
+	const floor = LOCAL_FLOOR * peak;
+	for (let k = 0; k < r.length; k++)
+		if (Math.abs(r[k]!) > tolerance * Math.max(Math.abs(x[k]!), floor)) return false;
+	return true;
+}
+
 export function solve(
 	op: Operator,
 	rho: Float64Array,
@@ -289,7 +306,7 @@ export function solve(
 			? new Multigrid(op, rho, b, withheld, active)
 			: null;
 	let fresh = false;
-	while (bound() > target() && sweeps < maxSweeps) {
+	while ((bound() > target() || !settledLocally(r, x, tolerance)) && sweeps < maxSweeps) {
 		if (mg?.enabled && sweeps + 2 <= maxSweeps) {
 			sweeps += mg.cycle(x, r);
 			norm = mg.lastNorm;
@@ -405,7 +422,10 @@ export async function solveCooperative(
 			? new Multigrid(op, rho, b, withheld, active)
 			: null;
 	let fresh = false;
-	while (bound() > target() && sweeps < options.maxSweeps) {
+	while (
+		(bound() > target() || !settledLocally(r, x, options.tolerance)) &&
+		sweeps < options.maxSweeps
+	) {
 		if (mg?.enabled && sweeps + 2 <= options.maxSweeps) {
 			sweeps += mg.cycle(x, r);
 			norm = mg.lastNorm;

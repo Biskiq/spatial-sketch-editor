@@ -170,12 +170,26 @@ export type ExhibitionWorldOptions = {
 	readonly skyGain?: number;
 	/** Gain on the centre gallery fixture. */
 	readonly lampGain?: number;
+	/** The fixtures cast shadows. */
+	readonly lampShadows?: boolean;
 	readonly clouds?: CloudLayer;
 	readonly fog?: readonly FogVolume[];
 	/** WS8 dielectric medium-edit journey: changed amber transmittance and Cauchy coefficients. */
 	readonly mediumEdit?: boolean;
-	/** Metres by which one object stands somewhere else. */
-	readonly moved?: { readonly id: string; readonly by: readonly [number, number, number] };
+	/** A tall white screen stands free in the centre gallery. */
+	readonly screen?: boolean;
+	/** A glowing panel hangs in the centre gallery, and lights it that many times as strongly. */
+	readonly panel?: number;
+	/** The floor of the centre gallery is of light marble, and the plinth under the glass orb of dark wood. */
+	readonly paint?: boolean;
+	/** One object that stands somewhere else, by so many metres, is turned, or has other sides. */
+	readonly moved?: {
+		readonly id: string;
+		readonly by?: readonly [number, number, number];
+		readonly turn?: readonly [number, number, number];
+		/** How many times as large each of its measures is. */
+		readonly size?: Readonly<Record<string, number>>;
+	};
 };
 
 type Vec2 = [number, number];
@@ -518,13 +532,15 @@ const paneEntity = (
 });
 
 /** Paint the visible floors; each room's floor gets its own finish. */
-function exhibitionFloorFinishes(layout: LayoutDocument) {
+function exhibitionFloorFinishes(layout: LayoutDocument, paint = false) {
 	const compiled = compileWallFirstLayoutGeometry(layout).geometry;
 	const roomFinish = (centerX: number) =>
 		centerX < EXHIBITION.partitionWestX
 			? 'marble-light'
 			: centerX < EXHIBITION.partitionEastX
-				? 'wood-walnut-veneer'
+				? paint
+					? 'marble-light'
+					: 'wood-walnut-veneer'
 				: 'stone-travertine';
 	const surfaces: { surface: { kind: 'region-face'; regionId: string; face: 'top' } | { kind: 'room-floor'; roomId: string }; finish: { materialId: 'marble-light' | 'wood-walnut-veneer' | 'stone-travertine' } }[] = [
 		{
@@ -589,7 +605,7 @@ export function exhibitionScene(
 			dimensions: { width: 0.95, height: 0.84, depth: 0.95 },
 			position: [6.2, 0.42, 4.7] as Vec3,
 			rotation: rotate(0),
-			materialId: 'plaster-warm' as const,
+			materialId: options.paint ? ('wood-walnut-veneer' as const) : ('plaster-warm' as const),
 			castShadow: true,
 			receiveShadow: true,
 		},
@@ -629,6 +645,22 @@ export function exhibitionScene(
 			castShadow: true,
 			receiveShadow: true,
 		},
+		...(options.screen
+			? [
+					{
+						kind: 'primitive' as const,
+						primitive: 'box' as const,
+						id: 'gallery-screen',
+						name: 'Screen · centre gallery',
+						dimensions: { width: 2.2, height: 2.2, depth: 0.12 },
+						position: [7.3, 1.1, 6.1] as Vec3,
+						rotation: rotate(0),
+						materialId: 'plaster-warm' as const,
+						castShadow: true,
+						receiveShadow: true,
+					},
+				]
+			: []),
 		{
 			kind: 'primitive' as const,
 			primitive: 'box' as const,
@@ -750,7 +782,7 @@ export function exhibitionScene(
 			color: '#ffd9a8',
 			intensity: 160,
 			range: 10,
-			castShadow: false,
+			castShadow: options.lampShadows ?? false,
 			position: [2.3, 2.9, 7.2] as Vec3,
 			rotation: rotate(0),
 		},
@@ -762,7 +794,7 @@ export function exhibitionScene(
 			color: '#ffd9a8',
 			intensity: 160 * (options.lampGain ?? 1),
 			range: 10,
-			castShadow: false,
+			castShadow: options.lampShadows ?? false,
 			position: [7.0, 2.9, 6.8] as Vec3,
 			rotation: rotate(0),
 		},
@@ -774,10 +806,27 @@ export function exhibitionScene(
 			color: '#ffd9a8',
 			intensity: 160,
 			range: 10,
-			castShadow: false,
+			castShadow: options.lampShadows ?? false,
 			position: [11.6, 2.9, 2.4] as Vec3,
 			rotation: rotate(0),
 		},
+		...(options.panel
+			? [
+					{
+						kind: 'light' as const,
+						light: 'area' as const,
+						id: 'gallery-panel',
+						name: 'Panel · centre gallery',
+						color: '#fff4e0',
+						width: 1.6,
+						height: 0.5,
+						flux: { unit: 'lm' as const, value: 6000 * options.panel },
+						castShadow: true,
+						position: [7, 2.6, 5.6] as Vec3,
+						rotation: [-Math.PI / 2, 0, 0] as Vec3,
+					},
+				]
+			: []),
 	];
 	const dielectricIds = new Set<string>([ids.glassOrb, ids.glassBlock]);
 	const ws2 = variant === 'ws2';
@@ -935,7 +984,7 @@ export function exhibitionScene(
 			}),
 		},
 		...(options.fog ? { fog: [...options.fog] } : {}),
-		surfaceFinishes: exhibitionFloorFinishes(layout) as CameraFreeSceneDocument['surfaceFinishes'],
+		surfaceFinishes: exhibitionFloorFinishes(layout, options.paint) as CameraFreeSceneDocument['surfaceFinishes'],
 		materials: ws8U
 			? [
 					{ id: EXHIBITION_IDS.materials.mirror, name: 'Polished mirror metal', base: { material: hashes.mirror } },
@@ -995,14 +1044,27 @@ function withGalleries(scene: CameraFreeSceneDocument, count: number): CameraFre
 
 function withMoved(
 	scene: CameraFreeSceneDocument,
-	{ id, by }: NonNullable<ExhibitionWorldOptions['moved']>,
+	{ id, by = [0, 0, 0], turn = [0, 0, 0], size = {} }: NonNullable<ExhibitionWorldOptions['moved']>,
 ): CameraFreeSceneDocument {
 	if (!scene.entities.some((entity) => entity.id === id)) throw new Error(`No object ${id} to move.`);
 	return {
 		...scene,
 		entities: scene.entities.map((entity) =>
 			entity.id === id && 'position' in entity
-				? { ...entity, position: entity.position.map((v, i) => v + by[i]!) as Vec3 }
+				? {
+						...entity,
+						position: entity.position.map((v, i) => v + by[i]!) as Vec3,
+						...('rotation' in entity
+							? { rotation: entity.rotation.map((v, i) => v + turn[i]!) as Vec3 }
+							: {}),
+						...('dimensions' in entity
+							? {
+									dimensions: Object.fromEntries(
+										Object.entries(entity.dimensions).map(([side, v]) => [side, v * (size[side] ?? 1)]),
+									),
+								}
+							: {}),
+					}
 				: entity,
 		) as CameraFreeSceneDocument['entities'],
 	};

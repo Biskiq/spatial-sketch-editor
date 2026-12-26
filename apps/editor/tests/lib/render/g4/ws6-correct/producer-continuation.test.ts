@@ -171,7 +171,8 @@ describe('WS6 producer single continuation', () => {
 			fixture.host,
 			3,
 			fixture.epoch(),
-			fixture.causticJob(COARSE),
+			// The plan says nothing of how to aim, so its paths are not budgeted.
+			fixture.causticJob({ ...COARSE, pathBudgets: false }),
 			() => false,
 		);
 		if (direct.status !== 'published') throw new Error(JSON.stringify(direct));
@@ -379,7 +380,7 @@ describe('WS6 producer single continuation', () => {
 						'v1-cell-46c47f1dhzm4i000751e5b:q0', 'v1-cell-46c47f1dhzm4i000751e5b:q1', 'v1-cell-46c47f1dhzm4i0dw751e5b:q0',
 					],
 				],
-				partitionGeneration: 'g4-receiver-partition/v1:135ea0077c91541b',
+				partitionGeneration: 'g4-receiver-partition/v1:0160fe19e4599875',
 			},
 		} as Ws6ProductionPlan;
 		const capacity = createOpticalCapacity({ gpu: 16 * 1024 * 1024, cpu: 16 * 1024 * 1024 });

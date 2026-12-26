@@ -4,7 +4,7 @@ import type { SurfaceReflection } from './reflection-bindings';
  *
  * Membranes and derived soffits are drawn by their Room owner. Slab claims
  * stay in the Region representation and share the Room's Finish chart.
- * Lit lids receive shadows without casting; Lift changes only the lid's layer.
+ * Lit lids receive shadows, and block light under a physical Sky; Lift changes only the lid's layer.
  */
 import { Group, Mesh, Shape, ShapeGeometry, type BufferGeometry, type Object3D } from 'three';
 import { countWork } from '@portfolio/layout-core/kernel';
@@ -15,7 +15,7 @@ import type {
 	LayoutVec2,
 } from '@portfolio/layout-core/geometry';
 
-import { LIFTED_RENDER_LAYER } from '$lib/render/render-layers';
+import { LIFTED_RENDER_LAYER, SHADE_RENDER_LAYER } from '$lib/render/render-layers';
 import { reconcileHidden, tagRenderIdentity } from '$lib/render/render-identity';
 import type { MaterialStore } from '$lib/render/resources/material-store';
 import type { MaterialTreatment } from '$lib/render/resources/material-descriptor';
@@ -25,6 +25,9 @@ import { createSceneSurfaceMaterials } from '$lib/render/layout/scene-surface-ma
 import type { FinishViewGeneration } from '$lib/render/resources/finish-views';
 import type { FinishOutcomeSink } from '$lib/render/resources/finish-outcome-sink';
 import type { SceneSurfaceLookResolver } from '$lib/render/layout/surface-look';
+
+/** How far above a lid its shade lies (m): past what a softened shadow looks around. */
+const SHADE_RISE = 0.15;
 
 /** One retained Room: what it was built from, its group, its buffers and its floor/lid meshes. */
 type RetainedRoom = {
@@ -36,6 +39,8 @@ type RetainedRoom = {
 	/** The generated lid, or `null` for `open-to-sky`. */
 	readonly ceiling: Mesh | null;
 	readonly soffit: Mesh | null;
+	/** What shadow maps see above the lid (`SHADE_RENDER_LAYER`). */
+	readonly shade: Mesh | null;
 	readonly geometry: readonly BufferGeometry[];
 };
 
@@ -58,6 +63,8 @@ export type RoomRepresentationStats = {
 export type RoomRepresentation = {
 	/** The subtree to mount; it is never replaced, only reconciled. */
 	readonly object3d: Group;
+	/** Mounted next to it, and never part of a capture: it is no surface of the World. */
+	readonly shades: Group;
 	update(geometry: CompiledLayoutGeometry): RoomRepresentationStats;
 	/** Re-resolve every Room surface after the producer's selection changed. */
 	refreshReflection(): boolean;
@@ -85,6 +92,11 @@ export type RoomRepresentation = {
 	 * eligible" flag), the floor, a material, geometry or `castShadow`.
 	 */
 	setLifted(roomIds: ReadonlySet<string>): boolean;
+	/**
+	 * Whether lids and soffits keep light out, as they do in every solve of the World's light.
+	 * A stylized Sky lights Rooms through their lids. Returns whether any mesh changed.
+	 */
+	setLidsBlockLight(block: boolean): boolean;
 	/** Release every retained Room and its material leases. Idempotent. */
 	dispose(): void;
 };
@@ -121,6 +133,9 @@ export function createRoomRepresentation(
 ): RoomRepresentation {
 	const object3d = new Group();
 	object3d.name = 'VisitorLayoutRooms';
+	const shades = new Group();
+	shades.name = 'VisitorLayoutShades';
+	shades.visible = false;
 	const retained = new Map<string, RetainedRoom>();
 	const descriptors = roomSurfaceDescriptors(treatment);
 	let floorLease = store.acquire(descriptors.floor);
@@ -143,9 +158,16 @@ export function createRoomRepresentation(
 	let hidden: ReadonlySet<string> = new Set();
 	/** The remembered reading: a Room built later is born lifted. */
 	let lifted: ReadonlySet<string> = new Set();
+	let lidsBlockLight = false;
+	let topFloor = -Infinity;
 
 	/** The museum layer a lid sits on for one lifted state. */
 	const layerOf = (isLifted: boolean): number => (isLifted ? LIFTED_RENDER_LAYER : 0);
+
+	function shadeUnlessHidden(roomId: string, entry: RetainedRoom, isHidden = hidden.has(roomId)) {
+		if (entry.shade === null || entry.ceiling === null) return;
+		entry.shade.visible = !isHidden && entry.ceiling.position.y > topFloor + 1e-6;
+	}
 
 	function updateMaterialKeys(): void {
 		materialKeys.clear();
@@ -162,6 +184,7 @@ export function createRoomRepresentation(
 				surfaceMaterials.materialFor({ kind: 'room-floor', roomId: entry.roomId }) ??
 				floorLease.material;
 			if (entry.soffit !== null) entry.soffit.material = ceilingLease.material;
+			if (entry.shade !== null) entry.shade.material = ceilingLease.material;
 			if (entry.ceiling !== null) {
 				entry.ceiling.material =
 					surfaceMaterials.materialFor({ kind: 'room-lid', roomId: entry.roomId }) ??
@@ -214,6 +237,7 @@ export function createRoomRepresentation(
 		floor: Mesh;
 		ceiling: Mesh | null;
 		soffit: Mesh | null;
+		shade: Mesh | null;
 		geometry: readonly BufferGeometry[];
 		triangulations: number;
 	} {
@@ -244,6 +268,7 @@ export function createRoomRepresentation(
 		group.add(floor);
 		const geometry: BufferGeometry[] = [floorGeometry];
 		let ceiling: Mesh | null = null;
+		let shade: Mesh | null = null;
 		if (lidRings.length) {
 			const ceilingGeometry = new ShapeGeometry(lidRings.map((ring) => polygonShape(ring, false)));
 			const lidMaterial =
@@ -258,11 +283,18 @@ export function createRoomRepresentation(
 			// lit by an authored local light but takes none of its shadow, which is
 			// why painted ceilings read as uniformly glowing under a close fixture.
 			ceiling.receiveShadow = true;
+			ceiling.castShadow = lidsBlockLight;
 			// A Room rebuilt mid-Lift is born lifted: the reading is remembered above,
 			// exactly as the hidden set is, and the rebuild's own frame draws it so.
 			ceiling.layers.set(layerOf(lifted.has(room.roomId)));
 			group.add(ceiling);
 			geometry.push(ceilingGeometry);
+			shade = new Mesh(ceilingGeometry, ceilingLease.material);
+			shade.name = `VisitorShade:${room.roomId}`;
+			shade.position.set(0, room.ceilingElevation + SHADE_RISE, 0);
+			shade.rotation.copy(ceiling.rotation);
+			shade.castShadow = true;
+			shade.layers.set(SHADE_RENDER_LAYER);
 		}
 
 		let soffit: Mesh | null = null;
@@ -272,14 +304,16 @@ export function createRoomRepresentation(
 			soffit = new Mesh(buffer, ceilingLease.material);
 			soffit.position.set(0, room.floorElevation, 0);
 			soffit.rotation.set(Math.PI / 2, 0, 0);
+			soffit.castShadow = lidsBlockLight;
 			group.add(soffit);
 			geometry.push(buffer);
 		}
-		return { group, floor, ceiling, soffit, geometry, triangulations: geometry.length };
+		return { group, floor, ceiling, soffit, shade, geometry, triangulations: geometry.length };
 	}
 
 	return {
 		object3d,
+		shades,
 
 		update(geometry) {
 			if (disposed) throw new Error('the layout room representation has been disposed');
@@ -311,6 +345,8 @@ export function createRoomRepresentation(
 				}
 				const next = build(room, owned);
 				next.group.visible = !hidden.has(room.roomId);
+				previous?.shade?.removeFromParent();
+				if (next.shade !== null) shades.add(next.shade);
 				if (previous) {
 					// Swap in place so draw order follows compiled Room order.
 					countWork('representation:child-array-scan-bound', object3d.children.length);
@@ -328,15 +364,20 @@ export function createRoomRepresentation(
 				triangulations += next.triangulations;
 			}
 
+			// A shade would darken the floor of a Room upstairs.
+			topFloor = Math.max(...geometry.rooms.map(({ floorElevation }) => floorElevation));
 			let released = 0;
 			for (const [roomId, entry] of retained) {
 				countWork('representation:room-removal-test');
 				if (present.has(roomId)) continue;
 				entry.group.removeFromParent();
+				entry.shade?.removeFromParent();
 				for (const buffer of entry.geometry) buffer.dispose();
 				retained.delete(roomId);
 				released += 1;
 			}
+
+			for (const [roomId, entry] of retained) shadeUnlessHidden(roomId, entry);
 
 			return {
 				rooms: retained.size,
@@ -357,7 +398,9 @@ export function createRoomRepresentation(
 			hidden = reconcileHidden(hidden, roomIds, (roomId, isHidden) => {
 				countWork('representation:visibility-write');
 				const entry = retained.get(roomId);
-				if (entry !== undefined) entry.group.visible = !isHidden;
+				if (entry === undefined) return;
+				entry.group.visible = !isHidden;
+				shadeUnlessHidden(roomId, entry, isHidden);
 			});
 		},
 
@@ -424,6 +467,21 @@ export function createRoomRepresentation(
 			return changed;
 		},
 
+		setLidsBlockLight(block) {
+			if (disposed) throw new Error('the layout room representation has been disposed');
+			if (block === lidsBlockLight) return false;
+			lidsBlockLight = block;
+			shades.visible = block;
+			let changed = false;
+			for (const { ceiling, soffit } of retained.values())
+				for (const mesh of [ceiling, soffit]) {
+					if (mesh === null) continue;
+					mesh.castShadow = block;
+					changed = true;
+				}
+			return changed;
+		},
+
 		dispose() {
 			if (disposed) return;
 			disposed = true;
@@ -431,6 +489,7 @@ export function createRoomRepresentation(
 			lifted = new Set();
 			for (const entry of retained.values()) {
 				entry.group.removeFromParent();
+				entry.shade?.removeFromParent();
 				for (const buffer of entry.geometry) buffer.dispose();
 			}
 			retained.clear();

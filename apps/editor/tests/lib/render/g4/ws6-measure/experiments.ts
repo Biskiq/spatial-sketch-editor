@@ -25,6 +25,7 @@ import {
 	type CausticBudget,
 	type CausticOutcome,
 } from '$lib/render/g4/caustic-producer';
+import { worldKeyOf } from '$lib/render/g4/world-objects';
 import { createAcceptedDomain } from '$lib/render/g4/domain';
 import { computeOpticalSceneAperture } from '$lib/render/g4/forward-aperture';
 import {
@@ -159,7 +160,7 @@ function buildProductionSnapshot(
 	epoch: Epoch,
 	revision: string,
 ): AcceptedSnapshot {
-	const key = epochKey(epoch);
+	const key = worldKeyOf(scene);
 	const participants = [...scene.occurrences.entries()]
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 		.map(([path, occurrence]) => ({
@@ -1171,11 +1172,12 @@ async function prepareCabinetAtScale(
 	const snapshotKey = acceptedSnapshotKey(snapshot);
 	const built = buildV1ReceiverGeometry({
 		scene,
-		partitionGeneration: `g4-6a:${epochKey(epoch)}:${cellSizeM}`,
+		partitionGeneration: `g4-6a:${worldKeyOf(scene)}:${cellSizeM}`,
 		coverageRevision: snapshot.coverage.revision,
 		contactRevision: snapshot.coverage.contactRevision,
 		patchSizeM: 0.5,
 		cellSizeM,
+		wholeOutward: true,
 		maxLeaves,
 	});
 	if (!built.ok) throw new Error(`buildV1ReceiverGeometry failed at h=${cellSizeM}: ${built.reason}`);
@@ -1524,6 +1526,8 @@ async function prepareCabinetAtScale(
 			rawField: rawRes.field,
 			gains,
 			method: 'neumann-diffusion',
+			// More exact than the production that is compared with it.
+			neumann: { relativeTolerance: 1e-14 },
 		});
 		if (!idRes.ok || !neuRes.ok) throw new Error('reconstruction failed');
 		const pL1 = patchRelativeL1(neuRes.field, idRes.field, leafPatchKeys);
@@ -2926,6 +2930,8 @@ export async function runCalibrationStudy(options: {
 				replicates,
 				rootsPerReplicate,
 				cellSizeM,
+				// The runner aims every root alike.
+				pathBudgets: false,
 			}),
 			spectral: 'rgb-control',
 		},

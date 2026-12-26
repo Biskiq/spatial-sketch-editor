@@ -25,6 +25,7 @@ import {
 	addDirect,
 	shadowValue,
 	castShadow,
+	copyShadow,
 	emptyShadow,
 	type ShadowRow,
 	shadowKey,
@@ -36,6 +37,7 @@ import {
 	type DisplayState,
 	gatherDisplay,
 } from './display';
+import type { PatchGeometry } from './patches';
 import type { PointHelp } from './point-blocks';
 import { castPatchShadows, castShadowsTogether } from './shadow-blocks';
 import type { MemoryLedger } from './memory';
@@ -240,17 +242,35 @@ export async function shadowPhase(
 	const { scene, set, previous, reused, boxes, options: o, work, checkpoint } = pass;
 	const shadows = new Map<string, ShadowRow[]>();
 	const all = Array.from({ length: o.shadowRays }, (_, k) => k);
-	const wanted = () =>
-		lights.map((light) => ({
-			light,
-			patches: previous?.shadows.has(shadowKey(light))
-				? set.patches.filter((patch) => samePatch(previous.set, patch, reused) === undefined)
-				: set.patches,
-		}));
+	/** The kept row of a patch under a light, and which of its samples no longer hold. */
+	const kept = new Map<DiffuseLight, Map<PatchGeometry, { row: ShadowRow; stale: number[] }>>();
+	for (const light of lights) {
+		const retained = previous?.shadows.get(shadowKey(light));
+		if (!retained) continue;
+		const own: NonNullable<ReturnType<typeof kept.get>> = new Map();
+		kept.set(light, own);
+		for (const patch of set.patches) {
+			await checkpoint();
+			const old = samePatch(previous!.set, patch, reused);
+			if (old === undefined) continue;
+			const row = retained[old]!;
+			own.set(patch, { row, stale: staleShadows(row, light, boxes) });
+		}
+	}
 	const shared = help
 		? await castShadowsTogether({
 				scene,
-				wanted: wanted(),
+				wanted: lights.map((light) => {
+					const own = kept.get(light);
+					const stale = [...(own ?? [])].flatMap(([patch, { stale }]) =>
+						stale.length ? [[patch, stale] as const] : [],
+					);
+					return {
+						light,
+						patches: own ? set.patches.filter((patch) => !own.has(patch)) : set.patches,
+						stale: new Map(stale),
+					};
+				}),
 				count: o.shadowRays,
 				seed: o.seed,
 				offset: o.offset,
@@ -261,22 +281,21 @@ export async function shadowPhase(
 		: null;
 	for (const light of lights) {
 		const key = shadowKey(light);
-		const retained = previous?.shadows.get(key);
 		const list: ShadowRow[] = [];
 		for (const patch of set.patches) {
 			await checkpoint();
-			const old = retained ? samePatch(previous!.set, patch, reused) : undefined;
-			if (old !== undefined) {
+			const old = kept.get(light)?.get(patch);
+			let row = shared?.get(light)?.get(patch);
+			if (old) {
 				// Shared with the previous epoch unless a sample is recast (copy-on-write).
-				const kept = retained![old]!;
-				const stale = staleShadows(kept, light, boxes);
-				const row = stale.length ? cloneShadow(kept) : kept;
-				if (stale.length) castPatchShadows(scene, patch, light, row, stale, o, work.shadow);
+				const { stale } = old;
+				const next = stale.length ? cloneShadow(old.row) : old.row;
+				if (row) for (const k of stale) copyShadow(next, row, k);
+				else if (stale.length) castPatchShadows(scene, patch, light, next, stale, o, work.shadow);
 				work.shadow.recast += stale.length;
-				list.push(row);
+				list.push(next);
 				continue;
 			}
-			let row = shared?.get(light)?.get(patch);
 			if (!row) {
 				row = emptyShadow(o.shadowRays, light);
 				castPatchShadows(scene, patch, light, row, all, o, work.shadow);

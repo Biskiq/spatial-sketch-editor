@@ -3,7 +3,7 @@
  * four bounded message families. Inputs and outputs are structured payloads;
  * the recipe name and version identify both sides of one contract.
  */
-import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
+import type { DiffuseJob, DiffuseOutcome, LiveKitOutcome, LiveKitRequest } from '../diffuse/host';
 import type { CausticJob } from '../g4/caustic-producer';
 import type { CausticResidentOutcome, CausticResidentPublished } from '../g4/resident-generation';
 import type {
@@ -25,6 +25,7 @@ export const SCENE_RECIPES = {
 	query: { name: 'v1-query', version: '1' },
 	solidTable: { name: 'g3-solid-table', version: '1' },
 	diffuse: { name: 'd1-diffuse', version: '1' },
+	liveKit: { name: 'd1-live-kit', version: '1' },
 	trace: { name: 'g3-trace', version: '1' },
 	caustic: { name: 'g4-caustic', version: '1' },
 	causticAllocate: { name: 'g4-caustic-allocate', version: '1' },
@@ -56,6 +57,9 @@ export type DiffuseInput = { readonly epoch: Epoch; readonly job: DiffuseJob };
 /** What the worker's own ledger holds, helpers included, so the page can count it. */
 export type WorkerHeld = { readonly held?: CapacityBytes; readonly demand?: CapacityDemand };
 export type DiffuseOutput = WorkerHeld & { readonly outcome: DiffuseOutcome };
+
+export type LiveKitInput = { readonly epoch: Epoch; readonly job: LiveKitRequest };
+export type LiveKitOutput = { readonly outcome: LiveKitOutcome };
 
 export type TraceInput = { readonly epoch: Epoch; readonly job: TraceJob };
 export type TraceOutput = WorkerHeld & { readonly outcome: TraceOutcome };

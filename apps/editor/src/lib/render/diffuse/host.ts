@@ -19,7 +19,10 @@ import {
 	type CausticNavigationRequest,
 } from '../g4/navigation-display';
 import type { CausticOutcome } from '../g4/caustic-producer';
-import type { DisplayRequest } from './display';
+import type { DisplayLevel, DisplayRequest } from './display';
+import type { Vec3 } from '../atmosphere/types';
+import type { SurfaceLayout } from '../skylight/surface-layout';
+import { type LiveKit, liveKitSteps } from '../live-light/kit';
 import type { PointHelp } from './point-blocks';
 
 /** A resolved resident caustic generation for the WS2 navigation term. */
@@ -28,6 +31,29 @@ export type CausticNavigationGeneration = {
 	readonly isLive: () => boolean;
 };
 import type { DiffuseOptions, DiffuseSources, Receiver, ReflectanceTable } from './types';
+
+/** The display on screen, for which a page wants the solve itself. */
+export type LiveKitRequest = {
+	readonly sources: string;
+	readonly level: DisplayLevel;
+	readonly sites: readonly (Vec3 | null)[];
+	readonly charts: SurfaceLayout | null;
+	/** Of each mesh that charts are laid out for: its occurrence, or `null` for one that repeats. */
+	readonly chartOwners: readonly (string | null)[];
+	/** Whether the air between surfaces takes light away. */
+	readonly fog: boolean;
+};
+export type LiveKitOutcome =
+	| {
+			readonly status: 'published';
+			readonly epoch: Epoch;
+			readonly kit: LiveKit;
+	  }
+	| {
+			readonly status: 'refused' | 'cancelled' | 'superseded';
+			readonly epoch: Epoch;
+			readonly reason: string;
+	  };
 
 export type DiffuseJob = {
 	options: Partial<DiffuseOptions>;
@@ -433,6 +459,40 @@ export function createDiffuseHost(
 				shouldStop,
 				pause: yieldTask,
 			});
+		},
+		/** The solve and display on screen, packed for the page. It neither traces nor solves. */
+		async live(
+			epoch: Epoch,
+			{ sources, fog, ...shown }: LiveKitRequest,
+			shouldStop: () => boolean,
+		): Promise<LiveKitOutcome> {
+			const refused = (reason: string) => ({
+				status: 'refused' as const,
+				epoch,
+				reason,
+			});
+			const fit = () =>
+				engine !== null &&
+				solved !== null &&
+				!(running && !running.restorable) &&
+				scene.current(epoch) &&
+				sameEpoch(solved.epoch, epoch) &&
+				solved.sources === sources;
+			if (!fit()) return refused('obsolete-acceptance');
+			if (fog) return refused('weather');
+			const solve = engine!.live(shown.level);
+			if (!solve) return refused('no-display');
+			const steps = liveKitSteps({ scene, ...solve, ...shown });
+			let step = steps.next();
+			for (let since = performance.now(); !step.done; step = steps.next()) {
+				if (performance.now() - since < 4) continue;
+				await yieldDisplay();
+				if (shouldStop() || !fit()) return refused('superseded');
+				since = performance.now();
+			}
+			return typeof step.value === 'string'
+				? refused(step.value)
+				: { status: 'published', epoch, kit: step.value };
 		},
 		/** Whether a D1 job is running (the caustic producer awaits `waitUntilIdle`). */
 		busy: () => running !== null,

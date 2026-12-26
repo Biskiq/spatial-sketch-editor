@@ -164,6 +164,15 @@ export type GatherRequest = {
 	readonly visit: number;
 };
 
+export type GatherBlockMoments = {
+	/** Cell index for each lit separable cell in this block. */
+	readonly cells: Uint32Array;
+	/** 4 floats per lit cell: `[momR, momG, momB, power]`. */
+	readonly moments: Float64Array;
+	/** Optional 36 floats per lit cell (`U_BAND_STRIDE`): 12 wavelength bands × 3 channels. */
+	readonly bands: Float32Array | null;
+};
+
 export type GatherBlock = {
 	/** Basis irradiance summed over the samples: of each batch, each cell, three values. */
 	readonly sums: Float64Array;
@@ -176,6 +185,8 @@ export type GatherBlock = {
 	/** Every sample of light that stays with the cells: `cells` names them, `light` holds them. */
 	readonly cells: Uint32Array;
 	readonly light: Float64Array;
+	/** Optional pre-reduced separable U-moments + bands (single-writer GPU direct gather). */
+	readonly moments?: GatherBlockMoments;
 	readonly work: GatherWork;
 };
 

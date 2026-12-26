@@ -488,7 +488,10 @@ export async function evaluateCausticNavigation(
 					const match = candidates.length > 0 ? pointLookup.find(point) : null;
 					if (match) {
 						const patchIndex = patchIndexByKey.get(match.binding.patchKey);
-						if (patchIndex === undefined) return withheld(epoch, 'patch-key-mismatch');
+						// D1 has no patch under glass, so nothing returns there; only the light through it does.
+						const underGlass = match.binding.underDielectric === true;
+						if (patchIndex === undefined && !underGlass)
+							return withheld(epoch, 'patch-key-mismatch');
 						const cell = cellLookup.find(match.binding, match.point);
 						if (cell) {
 							const fieldCell = field.cells[cell.cellId];
@@ -505,11 +508,10 @@ export async function evaluateCausticNavigation(
 							const combinedDisplay = projectNavigationTriple(combined, 0, spectralFirst);
 							if (combinedDisplay === null)
 								return withheld(epoch, 'invalid-caustic-navigation-field');
-							const returnDisplay = projectNavigationTriple(
-								patchReturn,
-								patchIndex * 3,
-								spectralFirst,
-							);
+							const returnDisplay =
+								patchIndex === undefined || underGlass
+									? ([0, 0, 0] as const)
+									: projectNavigationTriple(patchReturn, patchIndex * 3, spectralFirst);
 							if (returnDisplay === null)
 								return withheld(epoch, 'invalid-caustic-navigation-bounce');
 							mappedChartSamples++;

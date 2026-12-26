@@ -36,8 +36,14 @@ const AHEAD = 3;
 /** Distance of the uniforms of two dispatches: every device takes it. */
 const STRIDE = 256;
 
+/** A recipe beyond the bytes a solve may hold: the CPU's, and no trouble of the device. */
+export const TOO_LARGE = 'too-large';
+
 export type DirectionalGpu = {
-	solve(medium: SpectralMedium, columns: ColumnTable): Promise<MsBandSolution[] | null>;
+	solve(
+		medium: SpectralMedium,
+		columns: ColumnTable,
+	): Promise<MsBandSolution[] | typeof TOO_LARGE | null>;
 	close(): void;
 };
 
@@ -296,7 +302,8 @@ export async function openDirectionalGpu(
 	}
 
 	return {
-		solve: (medium, columns) => solve(medium, columns).catch(() => null),
+		solve: (medium, columns) =>
+			solve(medium, columns).catch((error) => (error instanceof RangeError ? TOO_LARGE : null)),
 		close: () => device.destroy(),
 	};
 }

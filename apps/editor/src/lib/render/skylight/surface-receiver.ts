@@ -1,4 +1,13 @@
-import { DataTexture, FloatType, HalfFloatType, RGBAFormat, Vector3, type Object3D } from 'three';
+import {
+	DataTexture,
+	FloatType,
+	HalfFloatType,
+	Matrix3,
+	Matrix4,
+	RGBAFormat,
+	Vector3,
+	type Object3D,
+} from 'three';
 import type { Node, NodeBuilder } from 'three/webgpu';
 import { HIT_CHARTS } from './bounce-material';
 import {
@@ -19,6 +28,7 @@ import {
 	vec3,
 	vec4,
 } from 'three/tsl';
+import type { Way } from '../gpu-view/way';
 import type { SurfaceLight, SurfaceVisibility } from './surface-field';
 import {
 	MAX_CHART_CUTS,
@@ -60,6 +70,15 @@ export type SurfacePublication = {
 	objects: ReadonlyMap<Object3D, number>;
 };
 
+/** A surface that is drawn away from where its charts were laid out, or by another mesh. */
+export type CarriedSurface = {
+	readonly mesh: Object3D;
+	/** The mesh that the charts were laid out for. */
+	readonly solved: Object3D;
+	/** The way that it went since, or `null` when it stands where it was. */
+	readonly way: Pick<Way, 'back' | 'turn'> | null;
+};
+
 export type CausticNavigationLight = {
 	readonly raw?: SurfaceLight | null;
 	readonly ret?: SurfaceLight | null;
@@ -75,6 +94,9 @@ function validSurfaceLight(light: SurfaceLight | null | undefined, capacity: num
 
 type ChartTextures = {
 	readonly range: Node<'vec3'>;
+	/** What takes the object back to where its charts are, and turns its normals back. */
+	readonly back: Node<'mat4'>;
+	readonly turnBack: Node<'mat3'>;
 	/** One row per chart: its frame, then its cuts from `CHART_CUT_COLUMN`. */
 	readonly meta: ReturnType<typeof uniformTexture>;
 	readonly values: ReturnType<typeof uniformTexture>;
@@ -87,8 +109,11 @@ function chartRange(range: ChartTextures['range'], builder: NodeBuilder): Node<'
 }
 
 function chartRead(textures: ChartTextures, bank: Node<'int'>, decode: Node<'float'>) {
-	return Fn(([position, geometric, shading]: Node<'vec3'>[], builder: NodeBuilder) => {
+	return Fn(([position, facing, shown]: Node<'vec3'>[], builder: NodeBuilder) => {
 		const { meta, values } = textures;
+		const place = textures.back.mul(vec4(position!, 1)).xyz.toVar();
+		const geometric = textures.turnBack.mul(facing!).toVar();
+		const shading = textures.turnBack.mul(shown!).toVar();
 		const range = chartRange(textures.range, builder);
 		const value = vec4(0).toVar();
 		If(range.y.greaterThan(0), () => {
@@ -99,9 +124,9 @@ function chartRead(textures: ChartTextures, bank: Node<'int'>, decode: Node<'flo
 					const second = textureLoad(meta, ivec2(1, row)).toVar();
 					const third = textureLoad(meta, ivec2(2, row)).toVar();
 					const fourth = textureLoad(meta, ivec2(3, row)).toVar();
-					const delta = position!.sub(first.xyz);
+					const delta = place.sub(first.xyz);
 					If(
-						dot(second.xyz, geometric!)
+						dot(second.xyz, geometric)
 							.greaterThan(0.9999)
 							.and(dot(second.xyz, delta).abs().lessThan(0.001)),
 						() => {
@@ -149,16 +174,16 @@ function chartRead(textures: ChartTextures, bank: Node<'int'>, decode: Node<'flo
 												.div(sum);
 										};
 										const light = vec3(0).toVar();
-										If(dot(second.xyz, shading!).greaterThan(0.99999), () => {
+										If(dot(second.xyz, shading).greaterThan(0.99999), () => {
 											light.assign(spatial(int(4)));
 										}).Else(() => {
 											const axis = tangent.xyz;
 											const azimuth = vec2(
-												dot(axis, shading!),
-												dot(second.xyz.cross(axis), shading!),
+												dot(axis, shading),
+												dot(second.xyz.cross(axis), shading),
 											);
 											const uv = azimuth
-												.div(dot(second.xyz, shading!).max(1e-5))
+												.div(dot(second.xyz, shading).max(1e-5))
 												.clamp(-1, 1)
 												.add(1)
 												.toVar();
@@ -241,7 +266,12 @@ export function createSurfaceReceiver() {
 		};
 	};
 
-	const textures = { range, meta, values };
+	const ways = new Map<Object3D, { readonly back: Matrix4; readonly turnBack: Matrix3 }>();
+	const nowhere = { back: new Matrix4(), turnBack: new Matrix3() };
+	const wayOf = (object: Object3D | null) => (object && ways.get(object)) || nowhere;
+	const back = uniform(new Matrix4()).onObjectUpdate(({ object }) => wayOf(object).back);
+	const turnBack = uniform(new Matrix3()).onObjectUpdate(({ object }) => wayOf(object).turnBack);
+	const textures = { range, back, turnBack, meta, values };
 
 	return {
 		read: {
@@ -263,7 +293,22 @@ export function createSurfaceReceiver() {
 		setCandidates(next: WeakSet<Object3D>) {
 			candidates = next;
 		},
+		/** Draws surfaces with their charts elsewhere, until the next publication lays out new ones. */
+		carry(carried: readonly CarriedSurface[]) {
+			ways.clear();
+			for (const { mesh, solved, way } of carried) {
+				const own = objectRanges.get(solved);
+				if (own) objectRanges.set(mesh, own);
+				if (candidates.has(solved)) candidates.add(mesh);
+				if (way)
+					ways.set(mesh, {
+						back: new Matrix4().fromArray([...way.back, 0, 0, 0, 1]).transpose(),
+						turnBack: new Matrix3().fromArray(way.turn),
+					});
+			}
+		},
 		install(publication?: SurfacePublication) {
+			ways.clear();
 			if (!publication) {
 				objectRanges.clear();
 				installedVisibility = undefined;
@@ -326,6 +371,12 @@ export function createSurfaceReceiver() {
 			storage.display.set(light?.values ?? storage.direct);
 			storage.values.needsUpdate = true;
 			banks.display.decode.value = light?.decode ?? banks.direct.decode.value;
+		},
+		/** The texture and first row of the display bank, for a frame that is worked out on the GPU. */
+		displayTarget: (bank: 'display' | 'correction') =>
+			storage && { texture: storage.values, row: banks[bank].row.value as number },
+		decodeDisplay(bank: 'display' | 'correction', decode: number) {
+			banks[bank].decode.value = decode;
 		},
 		/** The signed settled direct correction; `null` clears it. */
 		installDisplayCorrection(light: SurfaceLight | null) {

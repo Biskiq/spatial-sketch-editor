@@ -95,56 +95,76 @@ function textureKey(texture: Texture | null | undefined): string {
 	].join(',');
 }
 
+type Entry = ReturnType<typeof participants>[number];
+
+function sidesOf({ source }: Entry, exact: boolean): string {
+	return source
+		.map((material) => {
+			if (!material.visible || material.isShadowMaterial) return 'hidden';
+			if (uncertainCoverage(material)) return 'uncertain';
+			if (!(material.alphaTest > 0) && !material.alphaTestNode)
+				return `opaque:${material.side}:${(exact && exactSurfaceOf(material)?.key) || 'mesh'}`;
+			return [
+				material.alphaTest,
+				material.side,
+				material.opacity,
+				material.vertexColors,
+				textureKey(material.map),
+				textureKey(material.alphaMap),
+				material.colorNode?.uuid,
+				material.opacityNode?.uuid,
+				material.alphaTestNode?.uuid,
+			].join(',');
+		})
+		.join(';');
+}
+
+function shapeOf({ mesh }: Entry): string[] {
+	const { geometry } = mesh;
+	const instanced = mesh as InstancedMesh;
+	const attributes = Object.entries(geometry.attributes).map(([key, attribute]) =>
+		[
+			key,
+			'version' in attribute ? attribute.version : attribute.data.version,
+			attribute.count,
+		].join(':'),
+	);
+	return [
+		geometry.uuid,
+		String(geometry.index?.version),
+		String(geometry.drawRange.start),
+		String(geometry.drawRange.count),
+		geometry.groups
+			.map((group) => [group.start, group.count, group.materialIndex].join(','))
+			.join(';'),
+		attributes.join(';'),
+		instanced.isInstancedMesh
+			? [instanced.count, instanced.instanceMatrix.version, instanced.instanceColor?.version].join(
+					',',
+				)
+			: '',
+	];
+}
+
+/**
+ * The shape, sides and holes of one participant, wherever it stands and whichever mesh draws it.
+ * Whether its material shades it as an exact solid is left out: that follows a while after it.
+ */
+export const formKey = (entry: Entry): string =>
+	[...shapeOf(entry), sidesOf(entry, false), entry.uncertain].join('|');
+
 /** A broad LF3 notification can include light or colour-only edits. Retain LF5's
  * mask unless a participant's actual geometry or coverage changed. */
-export function coverageKey(entries: ReturnType<typeof participants>): string {
+export function coverageKey(entries: readonly Entry[]): string {
 	return entries
-		.map(({ mesh, source, uncertain }) => {
-			const { geometry } = mesh;
-			const instanced = mesh as InstancedMesh;
-			const materials = source
-				.map((material) => {
-					if (!material.visible || material.isShadowMaterial) return 'hidden';
-					if (uncertainCoverage(material)) return 'uncertain';
-					if (!(material.alphaTest > 0) && !material.alphaTestNode)
-						return `opaque:${material.side}:${exactSurfaceOf(material)?.key ?? 'mesh'}`;
-					return [
-						material.alphaTest,
-						material.side,
-						material.opacity,
-						material.vertexColors,
-						textureKey(material.map),
-						textureKey(material.alphaMap),
-						material.colorNode?.uuid,
-						material.opacityNode?.uuid,
-						material.alphaTestNode?.uuid,
-					].join(',');
-				})
-				.join(';');
-			const attributes = Object.entries(geometry.attributes).map(([key, attribute]) =>
-				[
-					key,
-					'version' in attribute ? attribute.version : attribute.data.version,
-					attribute.count,
-				].join(':'),
-			);
-			return [
-				mesh.uuid,
-				geometry.uuid,
-				...mesh.matrixWorld.elements,
-				geometry.index?.version,
-				geometry.drawRange.start,
-				geometry.drawRange.count,
-				geometry.groups
-					.map((group) => [group.start, group.count, group.materialIndex].join(','))
-					.join(';'),
-				attributes.join(';'),
-				materials,
-				uncertain,
-				instanced.isInstancedMesh
-					? [instanced.count, instanced.instanceMatrix.version, instanced.instanceColor?.version]
-					: '',
-			].join('|');
-		})
+		.map((entry) =>
+			[
+				entry.mesh.uuid,
+				...entry.mesh.matrixWorld.elements,
+				...shapeOf(entry),
+				sidesOf(entry, true),
+				entry.uncertain,
+			].join('|'),
+		)
 		.join('\n');
 }

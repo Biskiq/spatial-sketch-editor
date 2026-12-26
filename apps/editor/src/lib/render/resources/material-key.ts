@@ -170,6 +170,7 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				`depthWrite=${bool(descriptor.depthWrite, true)}`,
 				// Absent keeps today's key exactly; `clip: false` is a distinct surface.
 				...(descriptor.clip === false ? ['clip=0'] : []),
+				...(descriptor.shade === undefined ? [] : [`shade=${num(descriptor.shade)}`]),
 				...(descriptor.cutaway === true ? ['cutaway=1'] : []),
 			].join('|');
 		case 'lambert':
