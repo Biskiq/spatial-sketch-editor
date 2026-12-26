@@ -5,6 +5,7 @@
  * private registry. Arbitrary closure functions are not accepted as producer
  * inputs because their external mutable state cannot be bounded or published.
  */
+import { placeOnCurved } from './curved-charts';
 import { trianglesSide } from './chart-geometry';
 import type { Vec3 } from '../atmosphere/types';
 import { tangentFrame } from '../emitters/sampling';
@@ -85,11 +86,14 @@ export type ForwardPlanarChart = {
 	 * rectangles of cut cells beside it reach across the contact line. Inside it, this chart wins.
 	 */
 	readonly outline?: readonly number[];
+	/** World triangles of a chart whose surface leaves its plane, and by how much (`curved-charts.ts`). */
+	readonly curved?: { readonly triangles: readonly number[]; readonly bulgeM: number };
 };
 
 /**
  * Stage 6a · project a hit onto the occurrence's planar receiver charts. The
  * hit's side and plane select the chart; its world position gives `(u, v)`.
+ * On a curved chart the nearest of its own faces is where the hit lies.
  * A hit on no chart, or between leaf rectangles, is `excluded` (never scored,
  * never guessed into a neighbouring leaf).
  */
@@ -148,6 +152,18 @@ function validMapping(value: unknown): boolean {
 const finiteVec3 = (value: unknown): boolean =>
 	Array.isArray(value) && value.length === 3 && value.every(finite);
 
+function validCurved(value: unknown): boolean {
+	const { triangles, bulgeM } = (value ?? {}) as Record<string, unknown>;
+	return (
+		Array.isArray(triangles) &&
+		triangles.length > 0 &&
+		triangles.length % 9 === 0 &&
+		triangles.every(finite) &&
+		finite(bulgeM) &&
+		bulgeM > 0
+	);
+}
+
 function validPlanarCharts(m: Record<string, unknown>): boolean {
 	if (!nonEmpty(m.domainKey) || !Array.isArray(m.charts) || m.charts.length === 0) return false;
 	const ids = new Set<string>();
@@ -169,6 +185,7 @@ function validPlanarCharts(m: Record<string, unknown>): boolean {
 			)
 		)
 			return false;
+		if (!optional(c.curved, validCurved)) return false;
 		for (const rect of c.rects as unknown[]) {
 			if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(finite)) return false;
 			if (
@@ -192,6 +209,7 @@ function resolvePlanarCharts(
 		const dx = hit.position[0] - chart.origin[0];
 		const dy = hit.position[1] - chart.origin[1];
 		const dz = hit.position[2] - chart.origin[2];
+		if (chart.curved) continue;
 		const distance = Math.abs(dx * chart.normal[0] + dy * chart.normal[1] + dz * chart.normal[2]);
 		if (!(distance <= chart.planeToleranceM)) continue;
 		const u = dx * chart.uAxis[0] + dy * chart.uAxis[1] + dz * chart.uAxis[2];
@@ -205,6 +223,14 @@ function resolvePlanarCharts(
 		)
 			best = { chart, u, v, distance };
 	}
+	// The flat parts of a thing come first: a hit near an edge can lie as near to a round part.
+	if (best === null)
+		for (const chart of mapping.charts) {
+			if (chart.side !== hit.side || !chart.curved) continue;
+			const { triangles, bulgeM } = chart.curved;
+			const place = placeOnCurved(chart, triangles, bulgeM, hit.position);
+			if (place && (best === null || place.distance < best.distance)) best = { chart, ...place };
+		}
 	if (best === null) return { kind: 'excluded', reason: 'outside-receiver-charts' };
 	return {
 		kind: 'address',

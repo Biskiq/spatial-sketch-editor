@@ -33,8 +33,7 @@ export function sourceRefusal(ctx: ForwardTransportContext): string | null {
 	if (ctx.fog?.length) return 'fog';
 	if (ctx.weather) return 'weather';
 	if (ctx.skyCasterGuide) return 'sky-caster-guide';
-	if ((ctx.opaqueProposalMode ?? 'label-after-direction') !== 'label-after-direction')
-		return 'proposal-mode';
+	if ((ctx.opaqueProposalMode ?? 's-only-proposal') !== 's-only-proposal') return 'proposal-mode';
 	if (source.kind === 'emissive-mesh') return 'emissive-mesh';
 	if (source.kind === 'point' && source.light.profile) return 'profiled-light';
 	const reach = reachOf(source);

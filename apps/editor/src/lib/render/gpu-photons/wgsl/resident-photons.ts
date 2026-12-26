@@ -14,7 +14,8 @@ import { INTERSECT_WGSL } from '../../gpu-view/wgsl/intersect';
 import { MATERIALS_WGSL } from '../../gpu-view/wgsl/materials';
 import { SCATTER_WGSL } from '../../gpu-view/wgsl/scatter';
 import { SPECTRUM_WGSL } from '../../gpu-view/wgsl/spectrum';
-import { NO_CASTER, ROOT_STATE } from '../../g4/photon-records';
+import { FLAT_WITHIN_M } from '../../g4/curved-charts';
+import { NO_CASTER, ROOT_STATE, ROULETTE_POWER } from '../../g4/photon-records';
 import { RESIDENT_EVENT_LIMIT } from '../../g4/resident-pages';
 import { CHART_ROWS, NON_SEPARABLE_U } from '../receiver-places';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
@@ -23,7 +24,7 @@ import { OCCURRENCE, ROULETTE_START, SOURCE_FLAG } from './photons';
 import { SHEET_WGSL } from './sheet';
 
 export const RESIDENT_UNIFORM_WORDS = 36;
-export const MAX_PENDING_DEPS = 6;
+export const MAX_PENDING_DEPS = 32;
 /** Fixed header words in `metaOut` before per-caster stats and `undecidedList`. */
 export const META_LEDGER_WORDS = 16; // 8 × 64-bit i64 fixed-point energy fields
 export const META_COUNT_WORDS = 9; // queries, coincident, kills, deposits, truncated, labels, undecided, missed, overflows
@@ -271,6 +272,52 @@ fn leafInPlace(placeRow: u32, x: vec3f) -> u32 {
 }
 const AMBIGUOUS = 0xfffffffeu;
 
+/** The point of a triangle nearest to another (\`curved-charts.ts\`). */
+fn nearestOn(a: vec3f, b: vec3f, c: vec3f, x: vec3f) -> vec3f {
+	let ab = b - a; let ac = c - a; let ap = x - a;
+	let bb = dot(ab, ab); let bc = dot(ab, ac); let cc = dot(ac, ac);
+	let pb = dot(ap, ab); let pc = dot(ap, ac);
+	let whole = bb * cc - bc * bc;
+	let s = vec2f(cc * pb - bc * pc, bb * pc - bc * pb) / whole;
+	if (all(s >= vec2f(0.)) && s.x + s.y <= 1.) { return a + s.x * ab + s.y * ac; }
+	let e = clamp((pc - pb + bb - bc) / (bb - 2. * bc + cc), 0., 1.);
+	let q0 = a + clamp(pb / bb, 0., 1.) * ab;
+	let q1 = a + clamp(pc / cc, 0., 1.) * ac;
+	let q2 = a + (1. - e) * ab + e * ac;
+	let d = vec3f(dot(q0 - x, q0 - x), dot(q1 - x, q1 - x), dot(q2 - x, q2 - x));
+	if (d.x <= d.y && d.x <= d.z) { return q0; }
+	return select(q2, q1, d.y <= d.z);
+}
+/** The leaf of a hit on a curved surface: that of the patch whose own face is nearest. */
+fn leafOnCurved(firstChart: u32, chartCount: u32, x: vec3f) -> u32 {
+	var least = FAR;
+	var place = NONE;
+	var at_ = x;
+	for (var ci = 0u; ci < chartCount; ci++) {
+		let cRow = firstChart + ${CHART_ROWS}u * ci;
+		let cMeta = numbers(cRow + 4u);
+		let bulge = launch[cMeta.x + 1u].z;
+		if (bulge == 0.) { continue; }
+		let reach = bulge + ${FLAT_WITHIN_M};
+		let r2 = launch[cRow + 2u];
+		if (abs(dot(x, r2.xyz) + r2.w) > 2. * reach) { continue; }
+		for (var t = 0u; t < cMeta.y; t++) {
+			let row = cMeta.x + 2u * cMeta.y + 3u * t;
+			let a = launch[row].xyz; let b = launch[row + 1u].xyz; let c = launch[row + 2u].xyz;
+			let q = nearestOn(a, b, c, x);
+			let d = dot(q - x, q - x);
+			if (d < reach * reach && d < least) {
+				least = d;
+				place = cMeta.z;
+				let way = (a + b + c) / 3. - q;
+				at_ = q + way * min(1., 1e-6 / max(1e-12, length(way)));
+			}
+		}
+	}
+	if (place == NONE) { return NONE; }
+	return leafInPlace(place, at_);
+}
+
 /** Resolve (entry, front, position) -> canonical sortedLeafIdx, NONE when cleanly excluded, or AMBIGUOUS when near a chart boundary. */
 fn resolveLeaf(entry: u32, front: bool, x: vec3f) -> u32 {
 	let side = select(1u, 0u, front);
@@ -280,6 +327,7 @@ fn resolveLeaf(entry: u32, front: bool, x: vec3f) -> u32 {
 	let chartCount = select(idxRow.y, idxRow.w, (slot & 1u) == 1u);
 	if (chartCount == 0u) { return NONE; }
 	var nearChart = false;
+	var curved = false;
 	// Pass 1: exact inside (near = 0), underDielectric charts are sorted first!
 	for (var passIdx = 0u; passIdx < 2u; passIdx++) {
 		let near = select(0., 1e-6, passIdx == 1u);
@@ -288,6 +336,7 @@ fn resolveLeaf(entry: u32, front: bool, x: vec3f) -> u32 {
 			let r0 = launch[cRow];
 			let r1 = launch[cRow + 1u];
 			let r2 = launch[cRow + 2u];
+			if (launch[numbers(cRow + 4u).x + 1u].z > 0.) { curved = true; continue; }
 			if (abs(dot(x, r2.xyz) + r2.w) > 0.0005) { continue; }
 			let box = launch[cRow + 3u];
 			let at_ = vec2f(dot(x, r0.xyz) + r0.w, dot(x, r1.xyz) + r1.w);
@@ -307,6 +356,10 @@ fn resolveLeaf(entry: u32, front: bool, x: vec3f) -> u32 {
 				if (leaf != NONE) { return leaf; }
 			}
 		}
+	}
+	if (curved) {
+		let leaf = leafOnCurved(firstChart, chartCount, x);
+		if (leaf != NONE) { return leaf; }
 	}
 	return select(NONE, AMBIGUOUS, nearChart);
 }
@@ -377,7 +430,7 @@ fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> bool {
 fn survives() -> bool {
 	if (at.depth + 1u < ${ROULETTE_START}u) { return true; }
 	let now = power();
-	let q = clamp(now / max(1e-12, launchPower * at.share), 0.05, 0.95);
+	let q = clamp(now / max(1e-12, ${ROULETTE_POWER} * launchPower * at.share), 0.05, 0.95);
 	if (drawAt(5u) >= q) {
 		kills++;
 		residual += now;
@@ -460,7 +513,7 @@ fn meetOpaque(h: Hit, s: SurfacePoint) -> bool {
 	diffuse += arrived * albedo.x;
 	absorbed += arrived * max(0., 1. - total);
 	let mirrored = arrived * albedo.y;
-	let l = lobesOf(m, local, false);
+	let l = lobesOf(m, local, true);
 	if (any(l.f0 > vec3f(0.)) && local.z > 0.) {
 		let sample = sampleSurface(l, local, drawAt(0u), drawAt(1u), drawAt(2u), drawAt(3u));
 		if (sample.valid && sample.specular) {

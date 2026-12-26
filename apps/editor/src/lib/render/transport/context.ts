@@ -98,9 +98,19 @@ export function toWorld(v: Vec3, t: Vec3, b: Vec3, n: Vec3): Vec3 {
 	];
 }
 
+/**
+ * After a bounce this broad a path that glass splits keeps its three colours, and one wavelength
+ * only tells how it bends. The lobe is several times as wide as glass spreads the colours, so the
+ * split cannot be seen in it. A path of one wavelength would show as a coloured spot instead: few
+ * of them find a bright glass, and the light of each is shared with its neighbours.
+ */
+export const SPLIT_LOST_BREADTH = 0.2;
+
 /** One path's spectral state: RGB until a dispersive event fixes a wavelength. */
 export class Band {
 	lambda: number | null = null;
+	/** The wavelength that glass bends by, while the path keeps its three colours. */
+	bend: number | null = null;
 	/** Spectral value of an RGB quantity (identity in RGB mode). */
 	tint(v: readonly [number, number, number]): Rgb {
 		if (this.lambda === null) return [v[0], v[1], v[2]];
@@ -111,7 +121,7 @@ export class Band {
 		if (!medium) return 1;
 		return refractiveIndex(
 			medium.refraction,
-			this.lambda === null ? REFERENCE_WAVELENGTH_UM : this.lambda / 1000,
+			(this.lambda ?? this.bend ?? 1000 * REFERENCE_WAVELENGTH_UM) / 1000,
 		);
 	}
 	sigma(medium: SolidMedium): Rgb {

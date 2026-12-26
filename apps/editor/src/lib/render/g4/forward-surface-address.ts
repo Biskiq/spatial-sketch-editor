@@ -2,6 +2,7 @@
  * G4 Stage 2a · Forward transport types, producer identity binding, V1 hit ->
  * SurfaceAddress adapter, independent-power payload builder and walk helpers.
  */
+import { ROULETTE_POWER } from './photon-records';
 import type { FogVolume } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
@@ -430,7 +431,7 @@ export function deriveForwardProducerRecipe(input: {
 		);
 	}
 	const limits: ForwardTransportLimits = { ...DEFAULT_FORWARD_LIMITS, ...input.limits };
-	const opaqueMode: OpaqueProposalMode = input.opaqueProposalMode ?? 'label-after-direction';
+	const opaqueMode: OpaqueProposalMode = input.opaqueProposalMode ?? 's-only-proposal';
 	const physicalRecipeKey = recipeKey('g4-forward-physical/v2', [
 		input.source.sourceId,
 		input.source.storedGain,
@@ -497,6 +498,7 @@ export function deriveForwardProducerRecipe(input: {
 		limits.maxBounces,
 		limits.maxTrianglesPerRoot,
 		limits.rouletteStartBounce,
+		ROULETTE_POWER,
 		limits.allowBoundedTruncation,
 		limits.maxMediumProbeSteps,
 	]);

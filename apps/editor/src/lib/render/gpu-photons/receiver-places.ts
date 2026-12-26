@@ -6,6 +6,7 @@
  * indices as `gpu-view/receiver-pack.ts`, without requiring a D1 `ClosureState`.
  */
 import { triangulatePolygon } from '../g4/chart-geometry';
+import { bulgeOf, FLAT_WITHIN_M } from '../g4/curved-charts';
 import { chartTriangles } from '../g4/q-receiver';
 import { leafPatchKeyOf, type ReceiverCell, type ReceiverMesh } from '../g4/receiver-coverage';
 import type { V1PatchChartBinding } from '../g4/receiver-v1-geometry';
@@ -284,9 +285,17 @@ export function* packReceiverPlacesSteps(input: {
 			const { box, triangles } = charts[b]!;
 			const { origin, uAxis, vAxis, normal } = binding.frame;
 
-			// Outline triangles: 2 vec4 rows per triangle `[ax, ay, bx, by]`, `[cx, cy, 0, 0]`
+			// Outline triangles: 2 vec4 rows per triangle `[ax, ay, bx, by]`, `[cx, cy, bulge, 0]`,
+			// then the three world corners of each when the chart is curved, which is when it bulges.
 			const triCount = triangles.length / 6;
-			const outlineTriRow = rows.add(triCount * 2);
+			const bulge = bulgeOf(binding.frame, binding.triangles);
+			const curved = bulge > FLAT_WITHIN_M;
+			const outlineTriRow = rows.add(triCount * (curved ? 5 : 2));
+			for (let corner = 0; curved && corner < 3 * triCount; corner++)
+				rows.floats(outlineTriRow + 2 * triCount + corner, [
+					...binding.triangles.slice(3 * corner, 3 * corner + 3),
+					0,
+				]);
 			for (let t = 0; t < triCount; t++) {
 				const off = t * 6;
 				rows.floats(outlineTriRow + 2 * t, [
@@ -295,7 +304,12 @@ export function* packReceiverPlacesSteps(input: {
 					triangles[off + 2]!,
 					triangles[off + 3]!,
 				]);
-				rows.floats(outlineTriRow + 2 * t + 1, [triangles[off + 4]!, triangles[off + 5]!, 0, 0]);
+				rows.floats(outlineTriRow + 2 * t + 1, [
+					triangles[off + 4]!,
+					triangles[off + 5]!,
+					curved ? bulge : 0,
+					0,
+				]);
 			}
 
 			// Cell lookup record (`PLACE_ROWS = 3`)

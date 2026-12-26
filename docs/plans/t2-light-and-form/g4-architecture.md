@@ -387,7 +387,11 @@ bounce+1 and `hasSpecular: true`. The scored diffuse branch ending never termina
 independently admitted specular continuation. Multiple incident observations along one
 specular lineage are allowed only with distinct histories and event IDs; re-scoring the same
 event ID is rejected. Proposal weights retain the S-only, full-mixture or
-label-after-direction denominators defined above.
+label-after-direction denominators defined above. Production proposes S only: the reflection of
+a coat always goes on, at its own small share of the power, and roulette spares a path until it
+holds less than 4% of its launch. Picking the reflection by its label gives the same mean, but
+one photon in some 25 then lands with all of the power, which a settled picture shows as a
+bright square.
 
 Throughout this document `T` means an exchange-breaking straight-sheet transmission: it is
 transparent to the class flags, yet D1 `exchange.classify` rejects such inter-patch connections.

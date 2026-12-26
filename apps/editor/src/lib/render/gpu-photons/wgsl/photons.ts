@@ -15,6 +15,7 @@ import {
 	ROOT_BITS,
 	ROOT_STATE,
 	ROOT_WORDS,
+	ROULETTE_POWER,
 } from '../../g4/photon-records';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
 import { LANES_WGSL, STRIDE, TABLES_WGSL } from './lanes';
@@ -207,7 +208,7 @@ fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> bool {
 fn survives() -> bool {
 	if (at.depth + 1u < ${ROULETTE_START}u) { return true; }
 	let now = power();
-	let q = clamp(now / max(1e-12, launchPower * at.share), 0.05, 0.95);
+	let q = clamp(now / max(1e-12, ${ROULETTE_POWER} * launchPower * at.share), 0.05, 0.95);
 	if (drawAt(5u) >= q) {
 		kills++;
 		residual += now;
@@ -284,7 +285,7 @@ fn meetOpaque(h: Hit, s: SurfacePoint) -> bool {
 	diffuse += arrived * albedo.x;
 	absorbed += arrived * max(0., 1. - total);
 	let mirrored = arrived * albedo.y;
-	let l = lobesOf(m, local, false);
+	let l = lobesOf(m, local, true);
 	if (any(l.f0 > vec3f(0.)) && local.z > 0.) {
 		let sample = sampleSurface(l, local, drawAt(0u), drawAt(1u), drawAt(2u), drawAt(3u));
 		if (sample.valid && sample.specular) {

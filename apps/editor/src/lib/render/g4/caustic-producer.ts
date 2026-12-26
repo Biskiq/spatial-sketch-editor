@@ -30,6 +30,7 @@
  * The result is plain data for the main-thread publication binding. Nothing
  * here owns a second solver, scheduler or worker.
  */
+import type { Vec3 } from '../atmosphere/types';
 import type { Ws6PartitionRefinement } from './ws6-allocation';
 import type { AimsBySource, DesignStore } from './kept-design';
 import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
@@ -133,7 +134,7 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	cellsByArea: true,
 	pathBudgets: true,
 	replicates: 8,
-	rootsPerReplicate: 16_384,
+	rootsPerReplicate: 32_768,
 	sliceRoots: 256,
 	cellSizeM: 0.125,
 	maxLeaves: 131_072,
@@ -1229,13 +1230,44 @@ export function producerCasterBoxes(
 	return boxes;
 }
 
+/** Metres that an opening is taken to reach on either side of its pane. */
+const OPENING_REACH_M = 0.15;
+
+/**
+ * The boxes with every pane's as deep as the opening it stands in. Light from outside meets the sides
+ * of an opening and is reflected in through the pane. Where nothing aims there, such paths are left
+ * to the few roots that start anywhere, and each of them weighs too much.
+ */
+function withOpenings(
+	scene: OpticalScene,
+	boxes: readonly LaunchBoxGeometry[],
+	within: { readonly min: Vec3; readonly max: Vec3 },
+): LaunchBoxGeometry[] {
+	return boxes.map((box) => {
+		const { materials } = scene.occurrences.get(box.occurrencePath)!;
+		if (!materials.some((material) => material?.surface.kind === 'thin-sheet')) return box;
+		const depth = ([0, 1, 2] as const).map((axis) => box.max[axis] - box.min[axis]);
+		const axis = depth.indexOf(Math.min(...depth));
+		const min = [...box.min] as [number, number, number];
+		const max = [...box.max] as [number, number, number];
+		min[axis] = Math.min(min[axis]!, Math.max(within.min[axis]!, min[axis]! - OPENING_REACH_M));
+		max[axis] = Math.max(max[axis]!, Math.min(within.max[axis]!, max[axis]! + OPENING_REACH_M));
+		return { ...box, min, max };
+	});
+}
+
 /** Analytic geometry launch guide over the WS1-admitted casters. */
 export function createProducerLaunchGuide(input: {
 	readonly scene: OpticalScene;
 	readonly admission: readonly CausticCasterAdmission[];
 	readonly supportKey: string;
+	/** For light from outside: what a box may reach to when it takes in the opening of a pane. */
+	readonly openingsWithin?: { readonly min: Vec3; readonly max: Vec3 };
 }): LaunchGuide | null {
-	const boxes = producerCasterBoxes(input.scene, input.admission);
+	const casters = producerCasterBoxes(input.scene, input.admission);
+	const boxes = input.openingsWithin
+		? withOpenings(input.scene, casters, input.openingsWithin)
+		: casters;
 	if (boxes.length === 0) return null;
 	const guide = createGeometryLaunchGuide({ supportKey: input.supportKey, boxes });
 	return guide.ok ? guide.value : null;

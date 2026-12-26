@@ -11,6 +11,7 @@
  * persistent `RawMeasureStore`, ownership ledger and capacity timeline across
  * milestone requests and traces only newly declared contiguous prefixes.
  */
+import { bulgeOf, FLAT_WITHIN_M } from './curved-charts';
 import { fieldBoundBytes, fieldValueBytes } from './packed-field';
 import { receiverFaces } from './receiver-links';
 import { ordinaryBaselineResult } from '../diffuse/host';
@@ -2196,10 +2197,15 @@ async function runProductionSession(
 			// Launch proposals bind to the base partition: later splits move receiver
 			// leaves, never caster boxes, so one guide serves the whole design attempt.
 			const baseMesh = built.mesh;
-			const analyticGuide = createProducerLaunchGuide({
+			const guideInput = {
 				scene,
 				admission: casterAdmission,
 				supportKey: baseMesh.partitionGeneration,
+			};
+			const analyticGuide = createProducerLaunchGuide(guideInput);
+			const daylightGuide = createProducerLaunchGuide({
+				...guideInput,
+				openingsWithin: aperture.bounds,
 			});
 			const requiredCasters = [
 				...new Set((analyticGuide?.boxes ?? []).map((box) => box.occurrencePath)),
@@ -2361,7 +2367,10 @@ async function runProductionSession(
 				};
 			};
 			const productionGuide = (source: ForwardTransportContext['source']) =>
-				guideForSource(source, analyticGuide);
+				guideForSource(
+					source,
+					source.kind === 'distant' || source.kind === 'sky' ? daylightGuide : analyticGuide,
+				);
 
 			// Blind design: one pilot block per source chooses the partition and the
 			// root targets, then is dropped. Only this preflight changes topology before
@@ -4669,8 +4678,13 @@ function* planarResolverRulesSteps(
 ): Generator<void, ForwardSurfaceResolverRule[], void> {
 	const frameByChart = new Map<string, V1PatchChartBinding>();
 	const outlines = new Map<string, number[]>();
+	const surfaces = new Map<string, { triangles: number[]; bulgeM: number }>();
 	for (const binding of bindings) {
 		if (!frameByChart.has(binding.chartKey)) frameByChart.set(binding.chartKey, binding);
+		const surface = surfaces.get(binding.chartKey) ?? { triangles: [], bulgeM: 0 };
+		surfaces.set(binding.chartKey, surface);
+		for (const value of binding.triangles) surface.triangles.push(value);
+		surface.bulgeM = Math.max(surface.bulgeM, bulgeOf(binding.frame, binding.triangles));
 		if (!binding.underDielectric) continue;
 		const outline = outlines.get(binding.chartKey) ?? [];
 		outlines.set(binding.chartKey, outline);
@@ -4692,6 +4706,7 @@ function* planarResolverRulesSteps(
 		let chart = entry.charts.get(key);
 		if (!chart) {
 			const f = binding.frame;
+			const surface = surfaces.get(key)!;
 			chart = {
 				chartId: cell.chart.chartId,
 				side: cell.side,
@@ -4700,9 +4715,10 @@ function* planarResolverRulesSteps(
 				uAxis: [f.uAxis[0]!, f.uAxis[1]!, f.uAxis[2]!],
 				vAxis: [f.vAxis[0]!, f.vAxis[1]!, f.vAxis[2]!],
 				normal: [f.normal[0]!, f.normal[1]!, f.normal[2]!],
-				planeToleranceM: 1e-4,
+				planeToleranceM: FLAT_WITHIN_M,
 				rects: [],
 				...(outlines.has(key) ? { outline: outlines.get(key)! } : {}),
+				...(surface.bulgeM > FLAT_WITHIN_M ? { curved: surface } : {}),
 			};
 			entry.charts.set(key, chart);
 		}

@@ -199,9 +199,11 @@ Revised 2026-12-22 under the owner's expanded WS6 authority. This section and th
 the A/B box vote, halo, hysteresis, fitted receiver guide and fresh validation block. The
 [evidence record](../../qa/g4-stage-6b/ws6-correct/README.md) holds the measured reasons.
 
-1. **One pilot per source.** R = 8, 16,384 launched roots, misses included, traced under the
+1. **One pilot per source.** R = 8, 8,192 launched roots, misses included, traced under the
    [geometry guide](./ws6-guiding.md). A required caster with fewer than 64 scored roots or
-   ESS below 64 buys one extension of 16,384 roots, appended without retracing. A caster that
+   ESS below 64 buys one extension of 8,192 roots, appended without retracing. (Revised
+   2026-12-26 from 16,384: a photon now carries the reflection of a coat on at its own weight
+   instead of picking it rarely, so a root scores several times as often. The thresholds stand.) A caster that
    is still short adds `ws6-discovery-low-evidence`. Replicate parity divides the pilot into
    two independent halves, A and B. Every pilot has its own registered seed identity.
 2. **Pilot roots never enter the estimate.** One block may therefore choose the cells, set the

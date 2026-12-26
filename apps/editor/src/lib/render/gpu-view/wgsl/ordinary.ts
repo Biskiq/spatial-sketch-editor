@@ -1,3 +1,5 @@
+import { SPLIT_LOST_BREADTH } from '../../transport/context';
+
 /**
  * WS8 · the ordinary light of one view sample on the GPU: `transport/path.ts` and its vertices, with
  * the same draws in the same order. What the CPU calls unqualified is marked and never used.
@@ -29,6 +31,8 @@ struct Path {
 	away: vec3f,
 	/** Its shading normal faced away from it in glass. */
 	leaked: bool,
+	/** The wavelength that glass bends by: \`band\`, or that of a path that keeps its three colours. */
+	bend: f32,
 }
 var<private> p: Path;
 
@@ -41,7 +45,7 @@ fn next() -> f32 {
 fn mediumIndex(entry: u32) -> f32 {
 	if (entry == NONE) { return 1.; }
 	let r = materialRow(entryInfo(entry).y, 5u);
-	let l = select(p.band / 1000., 0.5893, p.band == 0.);
+	let l = select(p.bend / 1000., 0.5893, p.bend == 0.);
 	return r.x + r.y / (l * l);
 }
 fn beer(entry: u32, way: f32) -> vec3f {
@@ -215,8 +219,11 @@ fn glassVertex(vertex: Vertex) -> bool {
 		if (outside != NONE) { splits = splits || (materialFlags(entryInfo(outside).y) & M_DISPERSIVE) != 0u; }
 		if (splits) {
 			let band = sampleWavelength(p.rotation, p.sample);
-			p.beta = vec3f(upsample(p.beta, band));
-			p.band = band;
+			p.bend = band;
+			if (!p.hasBounce || p.breadth < ${SPLIT_LOST_BREADTH}) {
+				p.beta = vec3f(upsample(p.beta, band));
+				p.band = band;
+			}
 		}
 	}
 	let inner = mediumIndex(v.hit.entry);
@@ -385,6 +392,7 @@ fn restart(direction: vec3f, rotation: f32, sample: u32) {
 	p.neeOrigin = u.eye.xyz;
 	p.out_ = vec3f(0.);
 	p.band = 0.;
+	p.bend = 0.;
 	p.beta = vec3f(1.);
 	p.etaScale = 1.;
 	p.bsdfPdf = 0.;

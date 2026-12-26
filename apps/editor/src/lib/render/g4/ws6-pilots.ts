@@ -231,7 +231,7 @@ export function collectWs6PilotObservations(
 const RAY_WORK = 24;
 
 /** Pilot roots per source before and after the one extension for weak casters. */
-export const WS6_PILOT_WAVE_ROOTS = WS6_BASE_ROOTS / 2;
+export const WS6_PILOT_WAVE_ROOTS = WS6_BASE_ROOTS / 4;
 const PILOT_WAVES = 2;
 
 export type Ws6DesignPilot = {

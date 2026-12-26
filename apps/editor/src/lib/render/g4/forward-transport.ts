@@ -187,7 +187,7 @@ function ownForwardTransportContext(
 	const ownedInputs = freezeContract({
 		...inputs,
 		limits: { ...DEFAULT_FORWARD_LIMITS, ...(inputs.limits ?? {}) },
-		opaqueProposalMode: inputs.opaqueProposalMode ?? 'label-after-direction',
+		opaqueProposalMode: inputs.opaqueProposalMode ?? 's-only-proposal',
 		proposalId,
 	});
 	const ownedShading = immutableReadonlyMap(

@@ -4,9 +4,10 @@
  */
 import { BoxGeometry, CanvasTexture, DoubleSide, Mesh, PlaneGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
-import { producerCasterBoxes } from '$lib/render/g4/caustic-producer';
+import { createProducerLaunchGuide, producerCasterBoxes } from '$lib/render/g4/caustic-producer';
 import { buildV1ReceiverGeometry } from '$lib/render/g4/receiver-v1-geometry';
 import { nameDrawable } from '$lib/render/optics/drawable-id';
+import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
 import { lambert } from '../diffuse/fixtures';
 import { opticalWorld } from '../diffuse/world';
 import { mirrorScene } from './stage-6a-fixtures';
@@ -79,5 +80,34 @@ describe('the box of a flat mirror', () => {
 		]);
 		expect(boxes).toHaveLength(1);
 		expect(boxes[0]!.max[0]).toBe(boxes[0]!.min[0]);
+	});
+});
+
+describe('the box of a pane', () => {
+	it('is as deep as its opening for light from outside, and never reaches past the scene', async () => {
+		const wall = new Mesh(new BoxGeometry(4, 3, 0.2), lambert(0.8));
+		const pane = new Mesh(new PlaneGeometry(1, 1), createThinPaneMaterial({ colour: '#ffffff', roughness: 0 }).material);
+		pane.position.set(0, 0, 0.05);
+		const world = opticalWorld([wall, pane]);
+		await world.install();
+		const [path] = [...world.scene.occurrences].find(([, { materials }]) =>
+			materials.some((material) => material?.surface.kind === 'thin-sheet'),
+		)!;
+		const guide = (openingsWithin?: { min: [number, number, number]; max: [number, number, number] }) =>
+			createProducerLaunchGuide({
+				scene: world.scene,
+				admission: [
+					{ kind: 'dielectric', caster: 'pane', occurrencePath: path, admitted: true, revision: '', materials: [], reason: null },
+				],
+				supportKey: 'k',
+				...(openingsWithin ? { openingsWithin } : {}),
+			})!.boxes[0]!;
+		expect(guide().max[2] - guide().min[2]).toBe(0);
+		const deep = guide({ min: [-2, -1.5, -0.1], max: [2, 1.5, 0.1] });
+		expect(deep.min[2]).toBeCloseTo(-0.1, 9);
+		expect(deep.max[2]).toBeCloseTo(0.1, 9);
+		expect([deep.min[0], deep.max[0], deep.min[1], deep.max[1]]).toEqual([
+			guide().min[0], guide().max[0], guide().min[1], guide().max[1],
+		]);
 	});
 });

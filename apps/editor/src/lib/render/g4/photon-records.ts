@@ -7,6 +7,13 @@
 import type { OpticalMaterial } from '../optics/types';
 import type { BuiltOccurrence } from '../optics/scene';
 
+/**
+ * Part of its launch power below which a path may end early. A coat reflects a few hundredths, and
+ * such a path has to keep its small weight: ended against its launch power, one in twenty would
+ * go on with twenty times as much, and light a single cell.
+ */
+export const ROULETTE_POWER = 0.04;
+
 /** 32-bit words of one root. */
 export const ROOT_WORDS = 16;
 /** Where each word of a root lies. The first seven are floats. */

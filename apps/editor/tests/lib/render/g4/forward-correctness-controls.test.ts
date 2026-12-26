@@ -439,7 +439,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			[{ source: srcSubstIrradiance }, 'physical-recipe-mismatch'],
 			[{ source: srcSubstDirection }, 'physical-recipe-mismatch'],
 			[{ source: srcSubstKind }, 'physical-recipe-mismatch'],
-			[{ opaqueProposalMode: 's-only-proposal' }, 'sampling-recipe-mismatch'],
+			[{ opaqueProposalMode: 'label-after-direction' }, 'sampling-recipe-mismatch'],
 			[{ opaqueProposalMode: 'full-mixture' }, 'sampling-recipe-mismatch'],
 			[{ limits: { maxBounces: 8 } }, 'sampling-recipe-mismatch'],
 			[{ proposalId: 'spoofed-proposal' }, 'proposal-mismatch'],

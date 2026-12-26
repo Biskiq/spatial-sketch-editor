@@ -2,6 +2,7 @@
  * G4 Stage 2a · Per-vertex surface, receiver, sheet and dielectric handlers
  * for the forward photon walk (A4, A9, A10, C11).
  */
+import { ROULETTE_POWER } from './photon-records';
 import { ggxLobeAlbedo, ggxSchlickAlbedo } from '@portfolio/project-model/materials';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
@@ -327,7 +328,10 @@ function applyContinuationRoulette(
 ): boolean {
 	if (physicalDepth + 1 < ws.limits.rouletteStartBounce) return true;
 	const pNow = curWalkPower(ws);
-	const q = Math.min(0.95, Math.max(0.05, pNow / Math.max(1e-12, ws.launchPower * ws.branchShare)));
+	const q = Math.min(
+		0.95,
+		Math.max(0.05, pNow / Math.max(1e-12, ROULETTE_POWER * ws.launchPower * ws.branchShare)),
+	);
 	if (ws.rng.bounce(step, 'roulette', { lane }) >= q) {
 		ws.rouletteKills += 1;
 		ws.rouletteResidual += pNow;
@@ -415,7 +419,7 @@ export function handleOpaqueWalkHit(
 				ws.rng.bounce(step, 'direction-u', { lane }),
 				ws.rng.bounce(step, 'direction-v', { lane }),
 				ws.rng.bounce(step, 'label', { lane }),
-				ws.ctx.opaqueProposalMode ?? 'label-after-direction',
+				ws.ctx.opaqueProposalMode ?? 's-only-proposal',
 			)
 		: ({ outcome: 'stop-diffuse-or-absorbed', reason: 'no-specular-lobe' } as const);
 

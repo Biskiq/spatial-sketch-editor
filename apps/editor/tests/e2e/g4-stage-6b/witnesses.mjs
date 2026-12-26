@@ -337,7 +337,7 @@ const fullSceneReadback = {
 /** What the full scene asks for: six sources, each traced this often in independent parts. */
 const FULL_SOURCES = 7;
 const FULL_REPLICATES = 8;
-const FULL_ROOTS_PER_REPLICATE = 16_384;
+const FULL_ROOTS_PER_REPLICATE = 32_768;
 
 /** Source and replicate whose committed ranges leave a root out, repeat one or go past the last. */
 function brokenRootRanges(ranges, sources) {

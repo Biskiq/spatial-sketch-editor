@@ -70,7 +70,7 @@ describe('gathered light as evidence', () => {
 		expect(charts.unsupported).toBe(0);
 		// Pilots cannot find it and do not look for it twice.
 		expect(planned.allocation.sources[0]!.unresolvedFlags.filter((flag) => flag.includes('caster'))).toEqual([]);
-		expect(planned.allocation.pilotRootsPerReplicate).toBe(2048);
+		expect(planned.allocation.pilotRootsPerReplicate).toBe(1024);
 	}, 60_000);
 
 	it('gathers with numbers of its own for every randomization', async () => {
