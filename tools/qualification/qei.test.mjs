@@ -113,7 +113,7 @@ test('with nothing observed every mounted gate stays visible and no witness pass
 
 test('the full-scene publication gates read what was done, not what it is called', () => {
 	const w = mounted.WITNESSES.find((item) => item.id === 'ws1.full-scene-g4-publication');
-	const sources = ['west', 'centre', 'east', 'sun', 'moon', 'sky'];
+	const sources = ['west', 'centre', 'east', 'sun', 'moon', 'sky', 'sky-ground'];
 	const replicates = Array.from({ length: 8 }, (_, i) => i);
 	const good = () => ({
 		labels: ['ws6-allocation', 'ws6-allocation-capped', 'ws6-launch-guide', 'limited'],
@@ -121,7 +121,7 @@ test('the full-scene publication gates read what was done, not what it is called
 		detail: null,
 		sources: [...sources],
 		untransported: [],
-		roots: 786_432,
+		roots: 1_835_008,
 		// Two milestones, as a real update commits them.
 		rootRanges: [0, 4096].flatMap((firstOrdinal) =>
 			sources.flatMap((sourceId) =>
@@ -129,7 +129,7 @@ test('the full-scene publication gates read what was done, not what it is called
 					sourceId,
 					replicateIndex,
 					firstOrdinal,
-					count: firstOrdinal ? 12_288 : 4096,
+					count: firstOrdinal ? 28_672 : 4096,
 				})),
 			),
 		),
@@ -152,7 +152,7 @@ test('the full-scene publication gates read what was done, not what it is called
 		},
 		variability: {
 			replicates: 8,
-			rootsPerReplicate: 16_384,
+			rootsPerReplicate: 32_768,
 			perSource: Object.fromEntries(sources.map((id) => [id, { flux: 1 }])),
 		},
 		allocation: {
@@ -160,7 +160,7 @@ test('the full-scene publication gates read what was done, not what it is called
 			planKey: 'plan',
 			pilotReplicates: 8,
 			unresolvedFlags: ['sparse-caster-support'],
-			sources: sources.map((sourceId) => ({ sourceId, actualRootsPerReplicate: 16_384 })),
+			sources: sources.map((sourceId) => ({ sourceId, actualRootsPerReplicate: 32_768 })),
 		},
 		terminal: { casters: sources.map((sourceId) => ({ sourceId, casterId: 'orb' })), groups: [] },
 	});

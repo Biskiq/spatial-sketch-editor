@@ -37,6 +37,8 @@ export type ResolvedWorldEnvironment = {
 	readonly look: WorldEnvironmentLook | null;
 	/** A geographic source is being evaluated; `look` is the retained product. */
 	readonly pending: boolean;
+	/** The product on screen while the Sky is dragged; null once it is accepted. */
+	readonly draft: GeographicOpticalProduct | null;
 	/** The hand-off a World reflection scope attaches its skylight to. */
 	readonly publication: SkylightPublication;
 };
@@ -109,6 +111,9 @@ export function createResolvedWorldEnvironment(
 		},
 		get pending() {
 			return pending;
+		},
+		get draft() {
+			return read.previewing() ? product : null;
 		},
 		publication,
 	};

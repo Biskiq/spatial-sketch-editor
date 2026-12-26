@@ -40,6 +40,8 @@ type AppExports = {
 		readonly fov: number;
 	}) => unknown;
 	setTurn: (turn: 'both' | 'stage' | 'preview') => void;
+	hold(next: boolean): void;
+	draftHour(localHour: number | null): void;
 	setNamedPose: (name: string) => unknown;
 	info: () => unknown;
 };
@@ -55,6 +57,8 @@ Object.assign(window, {
 		load: (options?: Record<string, unknown>) => exports.load(options),
 		setPose: (pose: Parameters<AppExports['setPose']>[0]) => exports.setPose(pose),
 		setTurn: (turn: Parameters<AppExports['setTurn']>[0]) => exports.setTurn(turn),
+		hold: (next: boolean) => exports.hold(next),
+		draftHour: (localHour: number | null) => exports.draftHour(localHour),
 		setNamedPose: (name: string) => exports.setNamedPose(name),
 		info: () => exports.info(),
 	},

@@ -78,6 +78,8 @@ export type TraceClient = {
 export type G3StageOptions = {
 	readonly client: TraceClient;
 	readonly scene: () => Scene | null;
+	/** Something is drawn that the traced picture would cover: the drawn view stays, with its light. */
+	readonly drawnOnly?: () => boolean;
 	readonly camera: () => Camera | null;
 	readonly roots: () => readonly Object3D[];
 	readonly settled: () => G3LightInputs | null;
@@ -643,6 +645,12 @@ export function createG3Stage(options: G3StageOptions) {
 					caustic.publish(requested);
 					caustic.observeFrame();
 					navigation = settled ? observed : null;
+				}
+				if (options.drawnOnly?.()) {
+					hide();
+					abort();
+					endedFor = '';
+					return;
 				}
 				const causticVersion = activeCaustic?.version ?? '';
 				const shading = settled ? shadingMemo(entries, settled) : null;

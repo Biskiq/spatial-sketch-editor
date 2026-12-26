@@ -61,6 +61,13 @@ export function provideSpatialSkylight(
 		/** Optional qualification gate; absent means the production caustic product is always read. */
 		readonly causticGate?: () => boolean;
 	},
+	/** What a gesture shows before it is accepted. */
+	gesture?: {
+		/** Its marks lie where the traced picture would cover them. */
+		readonly drawnOnly?: () => boolean;
+		/** The product on screen while the Sky is dragged; `readSky` stays the accepted one. */
+		readonly draft?: () => GeographicOpticalProduct | null;
+	},
 ) {
 	// Published even without a skylight, so the World below shows every product at once.
 	const publication = provideSkylightPublication(given);
@@ -192,6 +199,7 @@ export function provideSpatialSkylight(
 				telemetry?.onG3Pass,
 				shadingMemo,
 				causticNavigation ? (request) => causticNavigation.observe(request) : undefined,
+				gesture?.drawnOnly,
 			)
 		: null;
 	if (g3 === null) causticNavigation?.dispose();
@@ -209,10 +217,12 @@ export function provideSpatialSkylight(
 		if (wasPaused && !paused) causticController?.resume();
 		wasPaused = paused;
 		const geographic = sky !== null && isGeographicSky(sky);
+		const draft = geographic ? (gesture?.draft?.() ?? null) : null;
 		producer.source(
 			geographic,
-			geographic ? local(cachedGeographicOpticalProduct(sky) ?? null) : null,
+			geographic ? local(draft ?? cachedGeographicOpticalProduct(sky) ?? null) : null,
 			paused,
+			draft !== null,
 		);
 		bump();
 	});

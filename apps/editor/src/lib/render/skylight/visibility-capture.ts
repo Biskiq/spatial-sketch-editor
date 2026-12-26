@@ -13,7 +13,14 @@ import type { createVisibilityScene } from './visibility-scene';
 const WIDTH = FACE_COUNT * FACE_SIZE;
 const NEAR = 0.001;
 const CLEAR = new Color(0);
-export const VISIBILITY_TARGET_BYTES = DIRECTION_COUNT * (16 + 4);
+/**
+ * Sites that one picture holds. Each wait for the GPU also waits for what the display draws, so
+ * a site that waits for itself takes a third of a second while the camera moves.
+ */
+export const SITES_AT_ONCE = 16;
+/** Faces are drawn for this long before the display gets its turn. */
+const DRAW_MS = 4;
+export const VISIBILITY_TARGET_BYTES = SITES_AT_ONCE * DIRECTION_COUNT * (16 + 4);
 
 type CaptureOptions = {
 	readonly owner: CaptureScopeOwner | null;
@@ -21,7 +28,7 @@ type CaptureOptions = {
 	readonly yieldChunk: () => Promise<void>;
 	readonly signal: AbortSignal;
 	readonly onFace: (cpuMs: number) => void;
-	/** Optional per-Canvas optical GPU group for each face draw and readback. */
+	/** Optional per-Canvas optical GPU group for each run of draws and readback. */
 	readonly schedule?: <T>(run: () => T | Promise<T>) => Promise<T>;
 };
 
@@ -33,7 +40,7 @@ export type DirectionalVisibility = {
 };
 
 export function createVisibilityCapture(renderer: WebGPURenderer) {
-	const target = new RenderTarget(WIDTH, FACE_SIZE, {
+	const target = new RenderTarget(WIDTH, SITES_AT_ONCE * FACE_SIZE, {
 		format: RGBAFormat,
 		type: FloatType,
 		depthBuffer: true,
@@ -42,59 +49,38 @@ export function createVisibilityCapture(renderer: WebGPURenderer) {
 	const look = new Vector3();
 	const native = renderer.coordinateSystem === WebGPUCoordinateSystem;
 
-	async function capture(
+	function drawFace(
+		site: number,
+		face: number,
 		origin: Vec3,
-		far: number,
-		options: CaptureOptions,
-	): Promise<DirectionalVisibility> {
-		const { visibility, signal, owner } = options;
+		{ owner, visibility }: Pick<CaptureOptions, 'owner' | 'visibility'>,
+	): void {
+		const basis = FACE_FRAMES[face]!;
 		camera.position.set(...origin);
-		camera.far = far;
-		camera.coordinateSystem = renderer.coordinateSystem;
-		camera.updateProjectionMatrix();
-		visibility.setRange(far);
-		for (let face = 0; face < FACE_COUNT; face += 1) {
-			if (face % 2 === 0) await options.yieldChunk();
-			signal.throwIfAborted();
-			let cpuMs = 0;
-			const draw = () => {
-				const start = performance.now();
-				const basis = FACE_FRAMES[face]!;
-				camera.up.set(basis.up[0], basis.up[1], basis.up[2]);
-				camera.lookAt(look.set(basis.axis[0], basis.axis[1], basis.axis[2]).add(camera.position));
-				camera.updateMatrixWorld(true);
-				const saved = saveRenderer(renderer);
-				const end = beginCaptureScope(owner, 'spatial-skylight-visibility');
-				try {
-					beginLinearCapture(renderer);
-					renderer.autoClear = face === 0;
-					renderer.setClearColor(CLEAR, 0);
-					target.viewport.set(face * FACE_SIZE, 0, FACE_SIZE, FACE_SIZE);
-					renderer.setRenderTarget(target);
-					renderer.render(visibility.world, camera);
-				} finally {
-					restoreRenderer(renderer, saved);
-					end();
-				}
-				cpuMs = performance.now() - start;
-			};
-			if (options.schedule) await options.schedule(draw);
-			else draw();
-			options.onFace(cpuMs);
-			signal.throwIfAborted();
+		camera.up.set(basis.up[0], basis.up[1], basis.up[2]);
+		camera.lookAt(look.set(basis.axis[0], basis.axis[1], basis.axis[2]).add(camera.position));
+		camera.updateMatrixWorld(true);
+		const saved = saveRenderer(renderer);
+		const end = beginCaptureScope(owner, 'spatial-skylight-visibility');
+		try {
+			beginLinearCapture(renderer);
+			renderer.autoClear = site === 0 && face === 0;
+			renderer.setClearColor(CLEAR, 0);
+			target.viewport.set(face * FACE_SIZE, site * FACE_SIZE, FACE_SIZE, FACE_SIZE);
+			renderer.setRenderTarget(target);
+			renderer.render(visibility.world, camera);
+		} finally {
+			restoreRenderer(renderer, saved);
+			end();
 		}
-		// One asynchronous transfer per site, outside the synchronous capture scope.
-		const readback = () => renderer.readRenderTargetPixelsAsync(target, 0, 0, WIDTH, FACE_SIZE);
-		const pixels = options.schedule ? await options.schedule(readback) : await readback();
-		signal.throwIfAborted();
-		if (!(pixels instanceof Float32Array) || pixels.length !== 4 * DIRECTION_COUNT) {
-			throw new Error('Spatial skylight visibility attachment failed its float readback check');
-		}
+	}
+
+	function unpack(pixels: Float32Array, site: number): DirectionalVisibility {
 		const depth = new Float32Array(DIRECTION_COUNT);
 		const hit = new Uint8Array(DIRECTION_COUNT);
 		for (let face = 0; face < FACE_COUNT; face += 1) {
 			for (let y = 0; y < FACE_SIZE; y += 1) {
-				const readY = native ? FACE_SIZE - 1 - y : y;
+				const readY = site * FACE_SIZE + (native ? FACE_SIZE - 1 - y : y);
 				for (let x = 0; x < FACE_SIZE; x += 1) {
 					const source = 4 * (readY * WIDTH + face * FACE_SIZE + x);
 					const dest = (face * FACE_SIZE + y) * FACE_SIZE + x;
@@ -108,6 +94,48 @@ export function createVisibilityCapture(renderer: WebGPURenderer) {
 			}
 		}
 		return { depth, hit };
+	}
+
+	/** What is seen from each of up to `SITES_AT_ONCE` places. */
+	async function capture(
+		origins: readonly Vec3[],
+		far: number,
+		options: CaptureOptions,
+	): Promise<DirectionalVisibility[]> {
+		if (origins.length > SITES_AT_ONCE) throw new RangeError('Too many sites for one capture');
+		const { visibility, signal } = options;
+		const schedule = options.schedule ?? (async (run) => run());
+		const faces = origins.length * FACE_COUNT;
+		if (faces === 0) return [];
+		for (let next = 0; next < faces; ) {
+			await options.yieldChunk();
+			signal.throwIfAborted();
+			await schedule(() => {
+				camera.far = far;
+				camera.coordinateSystem = renderer.coordinateSystem;
+				camera.updateProjectionMatrix();
+				visibility.setRange(far);
+				const from = performance.now();
+				for (let at = from; next < faces && at - from < DRAW_MS; next += 1) {
+					const site = Math.floor(next / FACE_COUNT);
+					drawFace(site, next % FACE_COUNT, origins[site]!, options);
+					const end = performance.now();
+					options.onFace(end - at);
+					at = end;
+				}
+			});
+			signal.throwIfAborted();
+		}
+		// One asynchronous transfer for all of them, outside the synchronous capture scope.
+		const height = origins.length * FACE_SIZE;
+		const pixels = await schedule(() =>
+			renderer.readRenderTargetPixelsAsync(target, 0, 0, WIDTH, height),
+		);
+		signal.throwIfAborted();
+		if (!(pixels instanceof Float32Array) || pixels.length !== 4 * WIDTH * height) {
+			throw new Error('Spatial skylight visibility attachment failed its float readback check');
+		}
+		return origins.map((_, site) => unpack(pixels, site));
 	}
 	return { capture, dispose: () => target.dispose() };
 }

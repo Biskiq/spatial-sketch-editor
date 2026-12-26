@@ -390,7 +390,6 @@ export async function evaluateCausticNavigation(
 	const stride = request.level === 'coarse' ? 2 : 1;
 	const ds = directionSet(stride);
 	const fog = state.fog ?? null;
-	const tileNormals = paddedOctTile(IRRADIANCE_SIZE);
 	const siteValues: (Float64Array | null)[] = [];
 	const chartRaw: Float64Array[] = [];
 	const chartReturn: Float64Array[] = [];
@@ -401,60 +400,90 @@ export async function evaluateCausticNavigation(
 	let chartSamples = 0;
 	let mappedChartSamples = 0;
 
-	/** Irradiance at a display point, for each normal, from what the lit patches send on. */
-	const gather = async (
-		rays: PointRays,
-		normals: readonly Vec3[],
-	): Promise<Float64Array | CausticNavigationOutcome> => {
+	/** What each patch sends on, as radiance; patches without an entry in the solve are `NaN`. */
+	const sent = new Float64Array(3 * set.patches.length);
+	for (const [target, patch] of set.patches.entries()) {
+		const pi = patchIndexByKey.get(patch.key);
+		const total =
+			pi === undefined
+				? null
+				: spectralFirst
+					? projectNavigationTriple(patchTotal, pi * 3, true)
+					: [patchTotal[pi * 3]!, patchTotal[pi * 3 + 1]!, patchTotal[pi * 3 + 2]!];
+		if (pi !== undefined && total === null)
+			return withheld(epoch, 'invalid-caustic-navigation-total');
+		for (let c = 0; c < 3; c++) sent[target * 3 + c] = (total?.[c] ?? Number.NaN) / PI;
+	}
+	/** Cosine times solid angle of every direction, for the normals of a chart or of the lattice. */
+	const weightsOf = new Map<string, Float64Array>();
+	const weigh = (normal: Vec3): Float64Array => {
+		const key = normal.join(',');
+		let weights = weightsOf.get(key);
+		if (weights === undefined) {
+			weights = Float64Array.from(
+				ds.direction,
+				(d, j) => Math.max(0, dot(normal, d)) * ds.omega[j]!,
+			);
+			weightsOf.set(key, weights);
+		}
+		return weights;
+	};
+	const met = new Uint32Array(ds.direction.length);
+	const light = new Float64Array(3 * ds.direction.length);
+	/** Irradiance at a display point, for each normal, or null where it meets an unknown patch. */
+	const gather = (rays: PointRays, normals: readonly Float64Array[]): Float64Array | null => {
 		const count = rays.target.length;
 		siteRays += count;
-		const radiance = new Float64Array(3 * count);
+		let hits = 0;
 		for (let k = 0; k < count; k++) {
-			const stop = await stopNow();
-			if (stop) return stop;
 			const target = rays.target[k]!;
 			if (target < 0) continue;
-			const patch = set.patches[target];
-			if (!patch) return withheld(epoch, 'patch-key-mismatch');
-			const pi = patchIndexByKey.get(patch.key);
-			if (pi === undefined) return withheld(epoch, 'patch-key-mismatch');
-			hitRays++;
-			const beer =
-				fog && fog.length > 0
-					? Math.exp(
-							-fogDepth(fog, rays.origin, ds.direction[rays.indices[k]!]!, rays.distance[k]!),
-						)
-					: 1;
-			const returned = spectralFirst ? projectNavigationTriple(patchTotal, pi * 3, true) : null;
-			if (spectralFirst && returned === null)
-				return withheld(epoch, 'invalid-caustic-navigation-total');
-			const sheet = rays.transmission.get(k);
-			for (let c = 0; c < 3; c++) {
-				const rawTotal = returned ? returned[c]! : patchTotal[pi * 3 + c]!;
-				radiance[k * 3 + c] = (rawTotal * beer * (sheet?.[c] ?? 1)) / PI;
+			let red = sent[target * 3]!;
+			let green = sent[target * 3 + 1]!;
+			let blue = sent[target * 3 + 2]!;
+			// A ray that names no patch of this solve reads NaN or nothing at all.
+			if (!Number.isFinite(red)) return null;
+			const j = rays.indices[k]!;
+			if (fog && fog.length > 0) {
+				const beer = Math.exp(-fogDepth(fog, rays.origin, ds.direction[j]!, rays.distance[k]!));
+				red *= beer;
+				green *= beer;
+				blue *= beer;
 			}
+			const sheet = rays.transmission.size > 0 ? rays.transmission.get(k) : undefined;
+			if (sheet) {
+				red *= sheet[0];
+				green *= sheet[1];
+				blue *= sheet[2];
+			}
+			met[hits] = j;
+			light[3 * hits] = red;
+			light[3 * hits + 1] = green;
+			light[3 * hits + 2] = blue;
+			hits++;
 		}
+		hitRays += hits;
 		const values = new Float64Array(3 * normals.length);
 		for (let n = 0; n < normals.length; n++) {
-			const stop = await stopNow();
-			if (stop) return stop;
-			const normal = normals[n]!;
-			for (let k = 0; k < count; k++) {
-				if ((k & 31) === 0) {
-					const innerStop = await stopNow();
-					if (innerStop) return innerStop;
-				}
-				const j = rays.indices[k]!;
-				const d = ds.direction[j]!;
-				const w = Math.max(0, dot(normal, d)) * ds.omega[j]!;
-				if (w === 0) continue;
-				for (let c = 0; c < 3; c++) values[n * 3 + c] += w * radiance[k * 3 + c]!;
+			const weights = normals[n]!;
+			let red = 0;
+			let green = 0;
+			let blue = 0;
+			for (let h = 0; h < hits; h++) {
+				const w = weights[met[h]!]!;
+				red += w * light[3 * h]!;
+				green += w * light[3 * h + 1]!;
+				blue += w * light[3 * h + 2]!;
 			}
+			values[3 * n] = red;
+			values[3 * n + 1] = green;
+			values[3 * n + 2] = blue;
 		}
 		return values;
 	};
 
 	// The site lattice: what comes back and what arrives are one incident irradiance there.
+	const tileWeights = paddedOctTile(IRRADIANCE_SIZE).map(weigh);
 	for (const origin of request.sites) {
 		if (!origin) {
 			siteValues.push(null);
@@ -462,8 +491,10 @@ export async function evaluateCausticNavigation(
 		}
 		const rays = state.points.get(displayPointKey(request.level, origin, null));
 		if (!rays) return withheld(epoch, 'stale-layout');
-		const values = await gather(rays, tileNormals);
-		if ('status' in values) return values;
+		const stop = await stopNow();
+		if (stop) return stop;
+		const values = gather(rays, tileWeights);
+		if (values === null) return withheld(epoch, 'patch-key-mismatch');
 		for (const value of values) rawPeak = Math.max(rawPeak, value);
 		siteValues.push(values);
 	}
@@ -477,14 +508,18 @@ export async function evaluateCausticNavigation(
 		for (const [index, chart] of layout.charts.entries()) {
 			if (chart.cuts === null || parents.has(index)) continue;
 			const own: Float64Array[] = [];
-			const normals = chartNormals(chart);
+			const weights = chartNormals(chart).map(weigh);
 			for (let y = 0; y < chart.height; y++)
 				for (let x = 0; x < chart.width; x++) {
 					const at = chartPosition(chart, x, y);
 					const rays = state.points.get(displayPointKey(request.level, at, chart.normal));
 					if (!rays) return withheld(epoch, 'stale-layout');
-					const values = await gather(rays, normals);
-					if ('status' in values) return values;
+					if (expired()) {
+						const stop = await yieldSlice();
+						if (stop) return stop;
+					}
+					const values = gather(rays, weights);
+					if (values === null) return withheld(epoch, 'patch-key-mismatch');
 					own.push(values);
 				}
 			traced.set(index, own);

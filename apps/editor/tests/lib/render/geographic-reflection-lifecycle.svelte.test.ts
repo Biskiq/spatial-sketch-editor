@@ -319,6 +319,69 @@ describe('LF3 local reflection capture during geographic dial preview, commit an
 		}
 	});
 
+	it('keeps what metal mirrors when light follows an accepted Sky, until the Room is captured under it', async () => {
+		captureStarts.length = 0;
+		const light = { follows: true, settled: true };
+		solved.light = light;
+		vi.useFakeTimers();
+		const sky = (seconds: number) =>
+			geographicSkyFrom({ site: TORONTO, instant: { utcSeconds: BASE_UTC + seconds, offsetMinutes: -240 } });
+		installGeographicOpticalProduct(resolveGeographicOpticalProduct(sky(2222), 'full'));
+		const layout = makeLayout();
+		const props = $state({ sky: sky(2222) as SceneSkySource });
+		let scope: ReturnType<typeof useWorldReflections>;
+		const mounted = mount(WorldReflectionScope, {
+			target: document.createElement('div'),
+			props: {
+				layout,
+				get sky() {
+					return props.sky;
+				},
+				previewing: false,
+				children: (() => {
+					scope = useWorldReflections();
+				}) as unknown as import('svelte').Snippet,
+			},
+		});
+		try {
+			flushSync();
+			const reflections = scope!;
+			reflections.registerCaptureRoot(makeReceiverRoot(), 'content');
+			const phases: string[] = [];
+			const unsub = reflections.at([0, 1, 0], layout)!.subscribe(() => phases.push(reflections.localPhase));
+			await flushMicrotasks();
+			captureStarts.at(-1)!.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			const before = captureStarts.length;
+			phases.length = 0;
+
+			props.sky = sky(6666);
+			flushSync();
+			await vi.advanceTimersByTimeAsync(300);
+			expect(reflections.localPhase).toBe('local');
+			expect(captureStarts).toHaveLength(before);
+
+			light.settled = false;
+			installGeographicOpticalProduct(resolveGeographicOpticalProduct(sky(6666), 'full'));
+			flushSync();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			await vi.advanceTimersByTimeAsync(300);
+			expect(captureStarts).toHaveLength(before + 1);
+			expect(captureStarts[before]!.contentKey).not.toBe(captureStarts[before - 1]!.contentKey);
+			captureStarts[before]!.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			expect(phases).not.toContain('fallback');
+			unsub();
+		} finally {
+			solved.light = null;
+			vi.useRealTimers();
+			unmount(mounted);
+		}
+	});
+
 	it('keeps what metal mirrors while edits are followed, and captures the Room anew once they rest', async () => {
 		captureStarts.length = 0;
 		const light = { follows: true, settled: true };

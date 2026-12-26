@@ -527,16 +527,18 @@ export async function exhibitionMaterials(
 	};
 }
 
+export const exhibitionInstant = (localHour: number) => ({
+	utcSeconds: Math.round(Date.UTC(2025, 5, 21, 4) / 1000 + localHour * 3600),
+	offsetMinutes: -240,
+});
+
 function exhibitionSky(
 	localHour: number,
 	options: Pick<ExhibitionWorldOptions, 'skyGain' | 'clouds'> = {},
 ) {
 	return geographicSkyFrom({
 		site: { latitude: 43, longitude: -79, elevation: 70, northBearing: 0 },
-		instant: {
-			utcSeconds: Math.round(Date.UTC(2025, 5, 21, 4) / 1000 + localHour * 3600),
-			offsetMinutes: -240,
-		},
+		instant: exhibitionInstant(localHour),
 		...(options.clouds ? { clouds: options.clouds } : {}),
 		...(options.skyGain === undefined
 			? {}

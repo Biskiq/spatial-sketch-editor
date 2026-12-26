@@ -37,6 +37,7 @@
 		EXHIBITION_POSES,
 		exhibitionEnvelope,
 		exhibitionEvaluation,
+		exhibitionInstant,
 		type ExhibitionWorldOptions,
 	} from './exhibition';
 
@@ -152,6 +153,21 @@
 		if (next === 'preview') preview = true;
 	}
 
+	/** A pointer that the Stage has captured, as while something is dragged. */
+	let held = $state(false);
+	/** The Sky while its hour is dragged; the accepted one stays what it is. */
+	let draft = $state.raw<SceneSkySource | null>(null);
+	export function hold(next: boolean): void {
+		held = next;
+	}
+	export function draftHour(localHour: number | null): void {
+		const sky = source?.sky;
+		draft =
+			localHour === null || !sky || !('instant' in sky)
+				? null
+				: { ...sky, instant: exhibitionInstant(localHour) };
+	}
+
 	export function setPose(next: PoseSpec): unknown {
 		pose = next;
 		if (source === null) return null;
@@ -202,8 +218,9 @@
 				scene={source.scene}
 				evaluation={evaluation}
 				{scenePick}
-				sky={source.sky}
+				sky={draft ?? source.sky}
 				acceptedSky={source.sky}
+				capturedPointers={() => (held ? [1] : [])}
 				snapshotBounds={source.geometry.bounds}
 				contentBounds={boundsRect}
 				datumMeters={physicalGroundDatum(source.geometry)}

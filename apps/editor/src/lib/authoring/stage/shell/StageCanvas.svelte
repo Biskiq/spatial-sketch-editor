@@ -81,7 +81,7 @@ import StageMatGround from './StageMatGround.svelte';
 	import FinishTileRenderer from './FinishTileRenderer.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import { STAGE_NEUTRAL_AMBIENT_INTENSITY, STAGE_NEUTRAL_DIRECTIONALS } from '$lib/render/stage-neutral-lighting';
-	import { skySourceShadowKey, worldEnvironmentPlate } from '$lib/render/world-environment';
+	import { sunShadowKey, worldEnvironmentPlate } from '$lib/render/world-environment';
 	import { createResolvedWorldEnvironment } from '$lib/render/resolved-world-environment.svelte';
 	import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
 	import type { GridRect } from '../stage-grid';
@@ -403,8 +403,10 @@ import StageMatGround from './StageMatGround.svelte';
 	/** A Scene root or lazy body arriving or leaving changes what Paper may draw. */
 	let sceneRootRevision = $state(0);
 	const environmentShown = $derived(sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio') && !paperCovers); const exposureHold = $derived(scene.environment?.exposureHold);
+	/** Its light follows a geographic Sky while the hour is dragged; another preview waits for its acceptance. */
+	const skyDragged = $derived(environmentShown && sky !== acceptedSky && isGeographicSky(sky) && isGeographicSky(acceptedSky));
 	/** The one resolved environment the ground, plate, background, view gain and snapshots read: one product and one exposure while a geographic edit evaluates. */
-	const resolvedEnvironment = createResolvedWorldEnvironment({ sky: () => (environmentShown ? sky : null), exposureHold: () => exposureHold, previewing: () => sky !== acceptedSky && sky !== null && isGeographicSky(sky) });
+	const resolvedEnvironment = createResolvedWorldEnvironment({ sky: () => (environmentShown ? sky : null), exposureHold: () => exposureHold, previewing: () => skyDragged });
 	/** Calibrated unless a World is shown and a recipe is chosen. */
 	const displayResponse = $derived(stageDisplayResponse(scene, reproduction, environmentShown && studio === null));
 	const lensState = $derived({ presentation: worldPresentation(scene, environmentShown && studio === null), lens: stageLensSample(evaluation) });
@@ -439,7 +441,7 @@ import StageMatGround from './StageMatGround.svelte';
 
 <CanvasHost surface="stage" {capturedPointers} response={displayResponse} inkLayer={STAGE_OVERLAY_LAYER} presentation={lensState.presentation} lens={lensState.lens}>
 	{#snippet children()}
-	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null} {exposureHold} publication={resolvedEnvironment.publication} previewing={sky !== acceptedSky || artworkGhost !== null || artworkTrimPreview !== null || ghosts.length > 0 || (capturedPointers?.().length ?? 0) > 0} transfer>
+	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null} {exposureHold} publication={resolvedEnvironment.publication} previewing={(sky !== acceptedSky && !skyDragged) || artworkGhost !== null || artworkTrimPreview !== null} drawnOnly={ghosts.length > 0} draftSky={resolvedEnvironment.draft} transfer>
 	<StagePerfBridge />
 	<!-- The one writer of the shared planes, and the frame request that follows. -->
 	<StageClipPlanes clip={stageClip} reading={resolvedSlice ?? null} />
@@ -494,7 +496,7 @@ import StageMatGround from './StageMatGround.svelte';
 	<!-- The preview projection is a shadow trigger too: an overridden or candidate
 		light must move its cast shadow with its illumination. -->
 	{#if dial}<StageCelestialDial {dial} />{/if}
-	<StageShadowTriggers sunKey={skySourceShadowKey(environmentShown ? sky : null, { bounds: snapshotBounds, shadowBounds, groundY: physicalGroundDatum(geometry), flatGround: true })} {geometry} {scene} {lightPreview} {modelUrls} {formRenderRevision} />
+	<StageShadowTriggers sunKey={sunShadowKey(resolvedEnvironment.look, { bounds: snapshotBounds, shadowBounds, groundY: physicalGroundDatum(geometry), flatGround: true })} {geometry} {scene} {lightPreview} {modelUrls} {formRenderRevision} />
 	{#if !matStudio}
 	<T.Group oncreate={(group) => {
 		layoutGroup = group;

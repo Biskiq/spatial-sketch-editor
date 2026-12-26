@@ -3,7 +3,7 @@
 // docs/qa/g4-stage-6b/ws7-evidence.md.
 //
 //   OUT=<folder> [SURFACE=stage|preview] [TAKES=lamp,opaque,metal,glass,sun,camera]
-//   [PART=film,frozen] [FILM=0] node live-takes.mjs
+//   [PART=film,frozen,gesture] [FILM=0] node live-takes.mjs
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ const {
 	OUT,
 	SURFACE = 'stage',
 	TAKES = 'lamp,opaque,metal,glass,sun,camera',
-	PART = 'film,frozen',
+	PART = SURFACE === 'stage' ? 'film,frozen,gesture' : 'film,frozen',
 	FILM = '1',
 	LIMIT = '180',
 } = process.env;
@@ -85,12 +85,38 @@ async function open(state, pose) {
 				const s = window.__biskiqWorldQualification?.[surface]?.snapshot?.();
 				return {
 					settled: s?.causticNavigation?.state === 'installed',
-					traced: (s?.lastPass?.final && s.lastPass.epochCurrent) || false,
+					traced: s?.g3?.shown ?? false,
+					solves: s?.skylight?.jobQueue?.starts ?? 0,
 					live: s?.skylight?.live ?? null,
 				};
 			};
+			window.passes = () => {
+				const { requested, published, finals } = window.__biskiqWorldQualification[surface].snapshot().g3 ?? {};
+				return JSON.stringify([requested, published, finals]);
+			};
 			window.canvasOf = () => document.querySelector(`[data-pane="${surface}"] canvas`);
 			window.show = (state, revisionId) => window.g4Exhibition.load({ ...base, ...state, revisionId, edit: true });
+			/** A small copy of the picture on screen, to tell pictures apart. */
+			window.glance = () => {
+				const canvas = window.canvasOf();
+				const small = (window.small ??= new OffscreenCanvas(canvas.width >> 4, canvas.height >> 4).getContext('2d', { willReadFrequently: true }));
+				small.imageSmoothingQuality = 'high';
+				small.clearRect(0, 0, small.canvas.width, small.canvas.height);
+				small.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height);
+				const { data } = small.getImageData(0, 0, small.canvas.width, small.canvas.height);
+				// A canvas that nothing was drawn on since it was shown reads as nothing at all.
+				return data[3] === 0 && window.seen ? window.seen : (window.seen = data);
+			};
+			window.apart = (a, b) => a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i])), 0);
+			/** The picture that is only drawn: without the traced one, which no picture in motion has. */
+			window.drawn = async () => {
+				const { setTracedPresentation } = window.__biskiqWorldQualification[surface];
+				setTracedPresentation(false);
+				for (let i = 0; i < 5; i++) await new Promise((done) => requestAnimationFrame(done));
+				const seen = await window.linear();
+				setTracedPresentation(true);
+				return seen;
+			};
 			/** The displayed picture before tone mapping, a value per channel of every second pixel. */
 			window.linear = async () => {
 				const { rgba, width, height } = await window.__biskiqCanvasCapture(surface, { mode: 'linear', rgba: true });
@@ -126,6 +152,16 @@ async function settle(page) {
 		}
 		if (Date.now() - from > LIMIT * 1000) throw new Error(`Never settled: ${JSON.stringify(s)}`);
 		await page.waitForTimeout(100);
+	}
+}
+/** Waits for the traced picture to be whole: it is refined for a while after the light has settled. */
+async function traced(page) {
+	let [quiet, before] = [Date.now(), null];
+	for (const from = quiet; Date.now() - quiet < 4000 && Date.now() - from < 40000; ) {
+		const now = await page.evaluate(() => ({ passes: window.passes(), shown: window.state().traced }));
+		if (now.passes !== before || !now.shown) quiet = Date.now();
+		before = now.passes;
+		await page.waitForTimeout(200);
 	}
 }
 const picture = ({ width, height, data }) => ({
@@ -169,35 +205,40 @@ const run = ([name, seconds, film]) => {
 		const canvas = window.canvasOf();
 		const parts = [];
 		let recorder = null;
+		let stopped = false;
 		if (film) {
 			recorder = new MediaRecorder(canvas.captureStream(60), { mimeType: 'video/webm;codecs=vp9', videoBitsPerSecond: 16e6 });
 			recorder.ondataavailable = (e) => parts.push(e.data);
+			recorder.onstop = () => (stopped = true);
 			recorder.start();
 		}
-		// A small copy of each picture, for what still changes once all is at rest.
-		const small = new OffscreenCanvas(canvas.width >> 4, canvas.height >> 4).getContext('2d', { willReadFrequently: true });
-		small.imageSmoothingQuality = 'high';
 		const trace = [];
-		let [before, last, shown] = [null, performance.now(), null];
+		let [before, last, shown, placed] = [null, performance.now(), null, null];
 		const from = last;
+		let done = null;
 		for (;;) {
 			const t = (performance.now() - from) / 1000;
-			if (t > seconds + 6) break;
+			// The film ends six seconds after the last edit, the watch two seconds after the settled light.
+			if (t > seconds + 6 && recorder?.state === 'recording') recorder.stop();
+			if (t > seconds && window.state().settled) done ??= t;
+			if (t > seconds + 6 && (t > (done ?? Infinity) + 2 || t > seconds + 90)) break;
 			const now = Math.min(t, seconds);
 			const { state, pose } = take(now);
 			const key = JSON.stringify(state);
 			const started = performance.now();
 			if (key !== shown) await window.show(state, `${name}-${trace.length}`);
-			window.look(pose);
+			// A camera that is placed again draws a picture, and what rests should rest.
+			const place = JSON.stringify(pose);
+			if (place !== placed) window.look(pose);
+			placed = place;
 			shown = key;
 			const edit = performance.now() - started;
 			await new Promise((done) => requestAnimationFrame(done));
 			const s = window.state();
 			let change = null;
 			if (t > seconds) {
-				small.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height);
-				const { data } = small.getImageData(0, 0, small.canvas.width, small.canvas.height);
-				if (before) change = data.reduce((most, v, i) => Math.max(most, Math.abs(v - before[i])), 0);
+				const data = window.glance();
+				if (before) change = window.apart(data, before);
 				before = data;
 			}
 			const at = performance.now();
@@ -206,7 +247,7 @@ const run = ([name, seconds, film]) => {
 		}
 		let data = null;
 		if (recorder) {
-			await new Promise((done) => { recorder.onstop = done; recorder.stop(); });
+			while (recorder.state !== 'inactive' || !stopped) await new Promise((done) => setTimeout(done, 50));
 			data = await new Promise((done) => {
 				const reader = new FileReader();
 				reader.onload = () => done(reader.result.split(',')[1]);
@@ -228,6 +269,8 @@ try {
 	const { page } = started;
 	out.coldMs = started.waited;
 	const start = picture(await page.evaluate(() => window.linear()));
+	const startDrawn = picture(await page.evaluate(() => window.drawn()));
+	await settle(page);
 	for (const name of names) {
 		const take = TAKE[name];
 		const row = (out.takes[name] = {});
@@ -239,15 +282,22 @@ try {
 			if (data) writeFileSync(`${OUT}/${SURFACE}-${name}.webm`, Buffer.from(data, 'base64'));
 			const moving = trace.slice(1).filter((e) => e.t < 1000 * take.seconds);
 			const rest = trace.filter((e) => e.t >= 1000 * take.seconds);
-			const steady = rest.slice(1).map((e) => e.change ?? 0);
+			// The step to another kind of light: the settled drawn one, or a pass of the traced view.
+			const kind = (e) => `${e.settled}|${e.traced}`;
+			const [steady, steps] = [[], []];
+			for (const [i, e] of rest.entries()) {
+				if (e.change === null) continue;
+				const own = [rest[i - 1], rest[i + 1]].some((o) => o && kind(o) !== kind(e));
+				(own ? steps : steady).push(e.change);
+			}
 			Object.assign(row, {
 				size,
 				picture: say(moving.map((e) => e.gap)),
 				edit: say(moving.map((e) => e.edit)),
-				unlit: moving.filter((e) => !(e.settled || (e.live !== null && e.thrown > 0))).length,
+				unlit: moving.filter((e) => !(e.settled || e.thrown > 0)).length,
 				refused: [...new Set(trace.map((e) => e.refused).filter(Boolean))],
 				settledMs: rest.find((e) => e.settled)?.t - 1000 * take.seconds || null,
-				atRest: say(steady),
+				atRest: { ...say(steady), over4: steady.filter((v) => v > 4).length, steps },
 				trace,
 			});
 			console.log(SURFACE, name, 'film', JSON.stringify({ ...row, trace: undefined }));
@@ -258,28 +308,36 @@ try {
 				// From rest at the start, then straight to the state: all that is left of the start is old.
 				await page.evaluate(([state, pose]) => (window.look(pose), window.show(state, 'home')), [{}, POSE]);
 				await settle(page);
+				await traced(page);
 				const pose = poseAt(take, t);
 				const state = take.at(t);
 				const first = await page.evaluate(async ([state, pose, t]) => {
+					await new Promise((done) => requestAnimationFrame(done));
+					window.glance();
+					const rest = window.glance();
 					const from = performance.now();
-					const had = window.state().live?.frames ?? 0;
 					if (Object.keys(state).length) await window.show(state, `frozen-${t}`);
 					window.look(pose);
-					// The picture that has it: live light for the new state, drawn.
+					// The first picture that has it. A new Sky is worked out first; its photons start anew once it shows.
+					const thrown = window.state().live?.thrown ?? 0;
 					for (;;) {
 						await new Promise((done) => requestAnimationFrame(done));
-						if (!Object.keys(state).length || (window.state().live?.frames ?? 0) > had || performance.now() - from > 20000) break;
+						const has = 'localHour' in state ? window.state().live?.thrown < thrown : window.apart(window.glance(), rest) > 8;
+						if (has || performance.now() - from > 20000) break;
 					}
 					const ms = performance.now() - from;
 					return { ms, picture: await window.linear() };
 				}, [state, pose, t]);
 				const settledMs = await settle(page);
+				await traced(page);
 				const last = picture(await page.evaluate(() => window.linear()));
 				await page.screenshot({ path: `${OUT}/${SURFACE}-${name}-${t}.png`, clip: { x: SURFACE === 'stage' ? 0 : 960, y: 0, width: 960, height: 600 } });
 				// The reference has no part of the take in its past.
 				const fresh = await open(state, pose);
+				await traced(fresh.page);
 				const ref = picture(await fresh.page.evaluate(() => window.linear()));
 				await fresh.page.screenshot({ path: `${OUT}/${SURFACE}-${name}-${t}-ref.png`, clip: { x: SURFACE === 'stage' ? 0 : 960, y: 0, width: 960, height: 600 } });
+				const refDrawn = picture(await fresh.page.evaluate(() => window.drawn()));
 				await fresh.page.close();
 				const seen = picture(first.picture);
 				const entry = {
@@ -287,10 +345,11 @@ try {
 					firstMs: +first.ms.toFixed(0),
 					settledMs,
 					first: against(seen, ref, start),
+					firstToDrawn: against(seen, refDrawn, startDrawn),
 					settled: against(last, ref, start),
-					panel: [panel(seen), panel(last), panel(ref)].map((p) => p.redOverGreen),
+					panel: [panel(seen), panel(last), panel(ref), panel(refDrawn)].map((p) => p.redOverGreen),
 				};
-				for (const [part, { values }] of Object.entries({ first: seen, settled: last, ref })) writeFileSync(`${OUT}/${SURFACE}-${name}-${t}-${part}.f32`, new Uint8Array(values.buffer));
+				for (const [part, { values }] of Object.entries({ first: seen, settled: last, ref, refDrawn })) writeFileSync(`${OUT}/${SURFACE}-${name}-${t}-${part}.f32`, new Uint8Array(values.buffer));
 				row.frozen.push(entry);
 				console.log(SURFACE, name, t, JSON.stringify(entry));
 				save();
@@ -299,6 +358,50 @@ try {
 		await page.evaluate(([state, pose]) => (window.look(pose), window.show(state, 'home')), [{}, POSE]);
 		await settle(page);
 		save();
+	}
+	if (PART.includes('gesture')) {
+		if (SURFACE !== 'stage') throw new Error('Only the Stage has gestures.');
+		out.gesture = {};
+		const brass = move('exhibit-brass-form', [-0.2, 0, 0]);
+		for (const [name, seconds, solved] of [['press', 2.5], ['drop', 90, true], ['click', 1.5], ['hour', 6], ['accept', 90, true]]) {
+			const seen = await page.evaluate(async ([name, seconds, solved, state]) => {
+				const { hold, draftHour } = window.g4Exhibition;
+				if (name === 'press') hold(true);
+				if (name === 'drop') await window.show(state, name), hold(false);
+				if (name === 'click') hold(true), setTimeout(() => hold(false), 300);
+				if (name === 'accept') draftHour(null), await window.show({ ...state, localHour: 9.6 }, name);
+				const from = performance.now();
+				const [pictures, had] = [[], window.state().solves];
+				let before = window.glance();
+				for (let t = 0; t < seconds; ) {
+					if (name === 'hour' && t < 4) draftHour(8.2 + (1.4 * t) / 4);
+					await new Promise((done) => requestAnimationFrame(done));
+					t = (performance.now() - from) / 1000;
+					const now = window.glance();
+					const s = window.state();
+					const mean = now.reduce((sum, v, i) => sum + (i % 4 < 3 ? v : 0), 0) / (0.75 * now.length);
+					pictures.push({ t: +(1000 * t).toFixed(0), mean: +mean.toFixed(2), change: window.apart(now, before), settled: s.settled, traced: s.traced });
+					before = now;
+					if (solved && s.settled && s.traced && t > 4) break;
+				}
+				return { pictures, solves: window.state().solves - had };
+			}, [name, seconds, solved ?? false, brass]);
+			const drawn = seen.pictures;
+			const changed = drawn.filter((p) => p.change > 1);
+			const row = (out.gesture[name] = {
+				firstChangeMs: changed[0]?.t ?? null,
+				changes: changed.length,
+				/** How far the mean level of a picture falls below both of its neighbours. */
+				darkest: Math.max(0, ...drawn.slice(1, -1).map((p, i) => +Math.min(drawn[i].mean - p.mean, drawn[i + 2].mean - p.mean).toFixed(2))),
+				unsettled: drawn.filter((p) => !p.settled).length,
+				settledMs: drawn.find((p) => p.settled)?.t ?? null,
+				solves: seen.solves,
+				pictures: drawn,
+			});
+			await page.screenshot({ path: `${OUT}/${SURFACE}-gesture-${name}.png`, clip: { x: 0, y: 0, width: 960, height: 600 } });
+			console.log(SURFACE, 'gesture', name, JSON.stringify({ ...row, pictures: drawn.length }));
+			save();
+		}
 	}
 } finally {
 	save();

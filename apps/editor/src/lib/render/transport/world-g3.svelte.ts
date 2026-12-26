@@ -33,6 +33,7 @@ export function provideG3Stage(
 	onPassObserved?: (pass: TracePass, epoch: Epoch) => void,
 	shadingMemo?: TransportShadingMemo,
 	onCaustic?: (request: CausticStageRequest | null) => void,
+	drawnOnly?: () => boolean,
 ) {
 	const { scene, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
@@ -71,6 +72,7 @@ export function provideG3Stage(
 	const stage = createG3Stage({
 		client,
 		scene: () => (paused() ? null : scene),
+		...(drawnOnly ? { drawnOnly } : {}),
 		camera: () => camera.current,
 		roots,
 		settled: resolveInputs,

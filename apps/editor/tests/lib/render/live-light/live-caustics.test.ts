@@ -1,6 +1,6 @@
 /** How photons are shared out and what light is taken along, as the kernels are told it. The kernels run in `tests/e2e/g4-stage-6b/live-light`. */
 import { wayBy } from '$lib/render/gpu-view/way';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { GpuBuffer, GpuDevice, GpuEncoder } from '$lib/render/gpu-view/device';
 import { ENTRY_WORDS } from '$lib/render/gpu-view/scene-pack';
 import { MATERIAL_ROWS } from '$lib/render/gpu-view/material-pack';
@@ -163,6 +163,47 @@ describe('light that glass throws, from frame to frame', () => {
 		expect(frame(view(0.1)).taken).toEqual([8, 0]);
 	});
 
+	it('leaves what panes threw before a jump of the Sun behind, and keeps most of it while the Sun is dragged', () => {
+		vi.useFakeTimers({ toFake: ['performance'] });
+		try {
+			const at = (angle: number, strength = 1): LiveWorld => {
+				const light = { ...sun(strength), direction: [Math.cos(angle), Math.sin(angle), 0] };
+				return { ...world(0), lamps: liveLamps([light as DiffuseLight]) as LiveWorld['lamps'] };
+			};
+			const { live, frame } = stage();
+			live.follow(at(0.6));
+			for (let i = 0; i < 20; i++) frame();
+			const calm = frame().photons;
+
+			vi.advanceTimersByTime(1000);
+			live.follow(at(0.61));
+			expect(live.jumped()).toBe(false);
+			const dragged = frame();
+			expect(dragged.taken![0]).toBeGreaterThan(2);
+			expect(dragged.photons).toBeLessThanOrEqual(calm);
+
+			vi.advanceTimersByTime(1000);
+			live.follow(at(1.1));
+			expect(live.jumped()).toBe(true);
+			const jump = frame();
+			// A tenth of a frame against eight at once: one part in eighty is old.
+			expect(jump.taken![0]).toBeLessThanOrEqual(0.2);
+			expect(live.frames()).toBe(8);
+			expect(jump.photons).toBeGreaterThan(3 * calm);
+
+			// The next one comes at once, so it has to be quick.
+			vi.advanceTimersByTime(40);
+			live.follow(at(0.6));
+			expect(frame().photons).toBeLessThanOrEqual(1 << 18);
+			// Light that is suddenly stronger is another light, too.
+			vi.advanceTimersByTime(1000);
+			live.follow(at(0.6, 3));
+			expect(live.jumped()).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('comes to rest, and is shown again as soon as something changes', () => {
 		const { live, frame } = stage();
 		live.follow(world(0));
@@ -178,6 +219,37 @@ describe('light that glass throws, from frame to frame', () => {
 		live.follow({ ...world(0), casters: [] });
 		expect(live.any()).toBe(false);
 		expect(live.pending(view())).toBe(false);
+	});
+
+	it('goes on as it was when a solve lands for the World that it follows', () => {
+		const { live, frame } = stage();
+		live.follow(world(0));
+		for (let i = 0; i < 20; i++) frame();
+		live.follow(world(0));
+		expect(frame().anew).toBe(false);
+		expect(live.frames()).toBe(21);
+		// The same sizes and lights in another place are another World.
+		live.follow(world(0.3));
+		expect(frame().anew).toBe(true);
+		live.follow(world(0.3, 2));
+		expect(frame().anew).toBe(true);
+	});
+
+	it('hands what pixels know to the next solve, so that light is never gone', () => {
+		const [before, after] = [stage(), stage()];
+		before.live.follow(world(0));
+		for (let i = 0; i < 20; i++) before.frame();
+		after.live.follow(world(0));
+		after.live.adopt(before.live);
+		expect(after.live.frames()).toBe(20);
+		expect(after.live.pending(view())).toBe(true);
+		expect(after.frame()).toMatchObject({ anew: true, taken: [20, 20] });
+		// An edit that nobody has drawn yet has no light to hand on.
+		before.live.follow(world(0.3));
+		const late = stage();
+		late.live.follow(world(0.3));
+		late.live.adopt(before.live);
+		expect(late.frame().taken).toEqual([0, 0]);
 	});
 
 	it('fills a map of half the picture, in rows that a texture takes', () => {

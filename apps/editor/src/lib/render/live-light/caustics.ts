@@ -33,7 +33,7 @@ import {
 	THROW_GROUP,
 	THROW_PROGRAM,
 } from './caustic-wgsl';
-import { LOOK_UNIFORM_WORDS } from './wgsl';
+import { LAMP, LOOK_UNIFORM_WORDS } from './wgsl';
 import type { LiveEngine, LiveMove, LiveWorld } from './engine';
 import type { LiveKit } from './kit';
 import { packLamp } from './lamps';
@@ -50,6 +50,12 @@ const READY = 16;
 /** Frames that light from before an edit counts for, and after how many it no longer counts. */
 const HISTORY = 8;
 const FADES = 16;
+/** Error that light of panes from before an edit may bring along, and how far beyond a pane it lands (m). */
+const LAG = 0.1;
+const LANDS = 4;
+/** Frames of photons that a sudden change of that light is given at once, and for how long nothing may have changed (ms). */
+const BURST = 8;
+const CALM_MS = 500;
 /** Share of the photons that go to light which the last edit changed. */
 const CHANGED = 0.35;
 /** What light is divided by, so that it fits a half float. */
@@ -137,6 +143,9 @@ type Bank = {
 	readonly height: number;
 	readonly shown: GpuBuffer;
 	readonly cells: GpuBuffer;
+	/** What pixels see and the light that they had, of either side. */
+	readonly seen: readonly GpuBuffer[];
+	readonly light: readonly GpuBuffer[];
 	readonly buffers: readonly GpuBuffer[];
 	/** What is bound when either of the two sides holds what is so now. */
 	readonly sides: readonly [Sides, Sides];
@@ -151,11 +160,35 @@ type Sides = {
 };
 
 export type LiveCaustics = ReturnType<typeof createLiveCaustics>;
+type History = {
+	readonly bank: Bank;
+	readonly side: 0 | 1;
+	readonly carried: readonly [number, number];
+	readonly frames: number;
+	readonly stale: boolean;
+	readonly unit: number;
+	readonly seed: number;
+	readonly view: LiveView;
+};
 
 const luminance = (c: ArrayLike<number>) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
 const M_DISPERSIVE = 2;
 const F_SHEET = 8;
 const F_SPHERE = 64;
+
+/** How much of the light that a pane throws is another one now, or lands elsewhere: 0 to 1. */
+function shiftOf(was: Pick<Job, 'words' | 'power'>, job: Pick<Job, 'words' | 'power' | 'ball'>) {
+	let apart = Math.abs(job.power - was.power) / Math.max(job.power, was.power);
+	// The sky has its colours and directions in a table of the World's own.
+	if (job.words[3] !== SKY_JOB) {
+		const [now, then] = [job.words, was.words];
+		for (let c = 0; c < 3; c++)
+			apart = Math.max(apart, Math.abs(now[c]! - then[c]!) / Math.max(1e-30, now[c]!, then[c]!));
+		const way = Math.hypot(...[4, 5, 6].map((i) => now[i]! - then[i]!));
+		apart += (way * (now[3] === LAMP.distant ? LANDS : 1)) / (2 * job.ball.radius);
+	}
+	return Math.min(1, apart);
+}
 
 /** The map of a picture: half its pixels each way, in rows that a texture takes. */
 export const causticSize = ({ width, height }: LiveView) => ({
@@ -268,6 +301,11 @@ export function createLiveCaustics(
 	let edited = true;
 	/** Whether the last edit changed light that bodies throw. */
 	let bodiesChanged = true;
+	/** How much of the light that panes throw the edits since the last frame changed, and whether bodies moved. */
+	let shift = 0;
+	let displaced = false;
+	let editedAt = -Infinity;
+	let calm = true;
 	let aimed: { readonly key: string; readonly view: LiveView } | null = null;
 	let unit = 0;
 	let fluxUnit = 0;
@@ -375,10 +413,13 @@ export function createLiveCaustics(
 			skyLight = skyParts(field);
 			skyMean = skyLight.reduce((a, b) => a + b, 0) / PARTS;
 		}
-		drop(world ?? undefined);
-		world = room(texels.byteLength);
+		// What pixels know of another Sky is still worth something, so its rows go where the old ones were.
+		if (world?.size !== texels.byteLength) {
+			dropBank();
+			drop(world ?? undefined);
+			world = room(texels.byteLength);
+		}
 		device.queue.writeBuffer(world, 0, texels);
-		dropBank();
 	}
 	function dropBank(): void {
 		for (const buffer of bank?.buffers ?? []) drop(buffer);
@@ -420,6 +461,8 @@ export function createLiveCaustics(
 			height,
 			cells,
 			shown,
+			seen: seen!,
+			light: light!,
 			buffers: [cells, shown, levels, ...seen!, ...light!],
 			sides: [sideOf(0), sideOf(1)],
 		};
@@ -443,8 +486,7 @@ export function createLiveCaustics(
 	});
 	const acrossPatches = Math.ceil(kit.patches / 64);
 	/** Photons of each job, in whole groups: more where more light arrives, or where it is new. */
-	function shareOut(): number[] {
-		const photons = PHOTONS[frames < MOVING ? 0 : 1];
+	function shareOut(photons: number = PHOTONS[frames < MOVING ? 0 : 1]): number[] {
 		const wants = jobs.map(
 			({ key, power, parts }) =>
 				Math.sqrt(power * Math.max(LOOKING, success.get(key) ?? 0.3)) * (parts ? 3 : 1),
@@ -465,11 +507,38 @@ export function createLiveCaustics(
 		[...Array.from(full, (v) => v.toPrecision(7)), ...eye, size.width, size.height].join();
 	const known = () => (stale ? 0 : Math.min(...carried)) + frames;
 
+	/** What pixels know by now. It holds for any solve of the same World. */
+	const history = (): History | null =>
+		bank && aimed && !edited && !ended
+			? { bank, side, carried, frames, stale, unit, seed, view: aimed.view }
+			: null;
+
 	return {
+		history,
+		/** Goes on from what another solve of this World knows, so that its light is never gone. */
+		adopt(before: { history(): History | null }): void {
+			const known = before.history();
+			if (!known || ended) return;
+			const own = bankOf(known.bank);
+			const encoder = device.createCommandEncoder();
+			for (const [from, to] of [
+				[known.bank.cells, own.cells],
+				[known.bank.seen[known.side]!, own.seen[known.side]!],
+				[known.bank.light[known.side]!, own.light[known.side]!],
+			] as const)
+				encoder.copyBufferToBuffer(from, 0, to, 0, from.size);
+			device.queue.submit([encoder.finish()]);
+			({ side, carried, frames, stale, unit, seed } = known);
+			aimed = { key: '', view: known.view };
+			shift = 0;
+			edited = displaced = false;
+		},
 		/** The World from now on. */
 		follow(next: LiveWorld): void {
 			const before = new Map(jobs.map((job) => [job.key, job]));
 			const sky = skyData;
+			const order = jobs;
+			const stood = JSON.stringify(moved);
 			heaven(next);
 			jobs = jobsOf(next);
 			if (next.moves.some(grows) || moved.some(grows))
@@ -482,12 +551,34 @@ export function createLiveCaustics(
 					(job.key.endsWith('|sky') && sky !== skyData) ||
 					[...was.ball.center, ...was.words].join() !== [...job.ball.center, ...job.words].join();
 			}
+			// A solve of the World that is followed already changes nothing that photons meet.
+			if (
+				!edited &&
+				sky === skyData &&
+				jobs.length === order.length &&
+				jobs.every((job, i) => !job.changed && job.key === order[i]!.key) &&
+				JSON.stringify(moved) === stood
+			)
+				return;
 			bodiesChanged =
 				(edited && bodiesChanged) ||
 				before.size !== jobs.length ||
 				jobs.some(({ changed, pane }) => changed && !pane);
+			let [turned, panes] = [0, 0];
+			for (const job of jobs) {
+				if (!job.pane) continue;
+				const was = before.get(job.key);
+				panes += job.power;
+				turned += job.power * (was ? shiftOf(was, job) : 1);
+			}
+			shift = Math.min(1, shift + (panes > 0 ? turned / panes : 0));
+			displaced ||= JSON.stringify(moved) !== stood;
+			if (!edited) calm = performance.now() - editedAt > CALM_MS;
+			editedAt = performance.now();
 			edited = true;
 		},
+		/** Whether light of panes is so much another one that what is known of it is of no use, and no body moved. */
+		jumped: () => edited && !displaced && shift > LAG,
 		/** Frames that the picture on screen is made of. */
 		frames: () => (edited ? 0 : known()),
 		/** Whether light on patches is now known so much better that they should send it on anew. */
@@ -512,6 +603,8 @@ export function createLiveCaustics(
 			const uniforms = new Uint32Array(FRAME_WORDS);
 			const reals = new Float32Array(uniforms.buffer);
 			let counts = shareOut();
+			const fresh = fluxUnit === 0;
+			let burst = 1;
 			const steps = [Math.ceil(width / 8), Math.ceil(height / 8)] as const;
 			if (again) {
 				// Light that is known is taken along, unless there is none or it is counted otherwise.
@@ -528,8 +621,16 @@ export function createLiveCaustics(
 				const kept = totals.map((total, k) =>
 					!aimed || !counted || (edited && k === 1 && bodiesChanged)
 						? 0
-						: Math.min(edited ? HISTORY : FRAMES, total),
+						: Math.min(
+								edited ? HISTORY : FRAMES,
+								total,
+								edited && k === 0 ? LAG / shift : Infinity,
+							),
 				);
+				if (aimed && edited && calm && shift > LAG) {
+					burst = BURST;
+					counts = shareOut(PHOTONS[0]);
+				}
 				reals.set([h, frames, 0, 0, ...kept], 24);
 				reals.set(Array.from((aimed?.view ?? view).full), 48);
 				reals.set((aimed?.view ?? view).eye, 64);
@@ -542,12 +643,13 @@ export function createLiveCaustics(
 				fluxUnit = fluxed;
 				carried = [kept[0]!, kept[1]!];
 				frames = 0;
-				edited = bodiesChanged = false;
+				edited = bodiesChanged = displaced = false;
+				shift = 0;
 				side = side === 0 ? 1 : 0;
 				aimed = { key, view: { ...view, full: Array.from(full), eye: [...eye] } };
 			}
 			const still = frames >= MOVING;
-			frames++;
+			frames += burst;
 			const words = new Float32Array(jobs.length * JOB_WORDS);
 			const whole_ = new Uint32Array(words.buffer);
 			let first = 0;
@@ -557,7 +659,7 @@ export function createLiveCaustics(
 				words.set(lamp, at + 4);
 				for (let c = 0; c < 3; c++) words[at + 4 + c]! /= counts[i]!;
 				whole_.set([first, caster, pane ? 1 : 0, i], at + 20);
-				first += counts[i]!;
+				first += burst * counts[i]!;
 			}
 			device.queue.writeBuffer(jobWords, 0, words);
 			if (tablesSent !== jobs) {
@@ -616,6 +718,8 @@ export function createLiveCaustics(
 				run.end();
 				ahead.clearBuffer(own.cells, 0, width * height * CELL_WORDS * 4);
 				ahead.clearBuffer(landed, 0, (MOST_JOBS + kit.patches * FLUX_WORDS) * 4);
+				// Light that was taken over is known for pixels, and not for these patches.
+				if (fresh) ahead.clearBuffer(stored, 0, kit.patches * 2 * 16);
 				device.queue.submit([ahead.finish()]);
 			}
 			const h = keeps();
@@ -638,7 +742,7 @@ export function createLiveCaustics(
 			if (!reading) {
 				const copy = device.createBuffer({ size: MOST_JOBS * 4, usage: USAGE.read | USAGE.to });
 				encoder.copyBufferToBuffer(landed, 0, copy, 0, MOST_JOBS * 4);
-				const asked = jobs.map(({ key }, i) => [key, counts[i]!] as const);
+				const asked = jobs.map(({ key }, i) => [key, burst * counts[i]!] as const);
 				// Mapped once this frame has been submitted.
 				reading = Promise.resolve()
 					.then(() => copy.mapAsync(MAP_READ, 0, MOST_JOBS * 4))

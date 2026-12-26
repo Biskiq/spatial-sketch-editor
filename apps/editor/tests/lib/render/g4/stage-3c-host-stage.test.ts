@@ -336,7 +336,9 @@ describe('Stage 3c host composition', () => {
 describe('Stage 3c stage binding lifecycle', () => {
 	afterEach(() => vi.useRealTimers());
 
-	function harness(options: { capacity?: ReturnType<typeof createOpticalCapacity> } = {}) {
+	function harness(
+		options: { capacity?: ReturnType<typeof createOpticalCapacity>; drawnOnly?: () => boolean } = {},
+	) {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
 		const epoch: Epoch = EPOCH;
 		const jobs: {
@@ -386,6 +388,7 @@ describe('Stage 3c stage binding lifecycle', () => {
 				updating: () => updating,
 			},
 			invalidate: () => {},
+			...(options.drawnOnly ? { drawnOnly: options.drawnOnly } : {}),
 		});
 		const pass = (job: TraceJob): TraceOutcome => ({
 			status: 'pass',
@@ -521,6 +524,35 @@ describe('Stage 3c stage binding lifecycle', () => {
 		h.stage.frame();
 		expect(visible()).toBe(false);
 		expect(h.stage.stats().caustic?.ghostFrames).toBe(0);
+		h.stage.dispose();
+		expect(h.capacity.stats().leases).toBe(0);
+	});
+
+	it('steps aside for what is only drawn, keeps the solved light, and comes back afterwards', async () => {
+		const witness = await loadStage3cWitness();
+		let dragged = false;
+		const h = harness({ drawnOnly: () => dragged });
+		h.setRequest(witnessStageRequest(witness));
+		await h.settle();
+		await h.deliver();
+		h.stage.frame();
+		expect(h.stage.overlay.visible).toBe(true);
+		const traced = h.jobs.length;
+
+		// The traced picture would lie on top of the ghost of a dragged object.
+		dragged = true;
+		await h.settle();
+		expect(h.stage.overlay.visible).toBe(false);
+		expect(h.jobs).toHaveLength(traced);
+		expect(h.stage.stats().caustic?.state).toBe('valid');
+		expect(h.stage.stats().caustic?.installs).toBe(1);
+
+		dragged = false;
+		await h.settle();
+		expect(h.jobs.length).toBeGreaterThan(traced);
+		await h.deliver();
+		h.stage.frame();
+		expect(h.stage.overlay.visible).toBe(true);
 		h.stage.dispose();
 		expect(h.capacity.stats().leases).toBe(0);
 	});

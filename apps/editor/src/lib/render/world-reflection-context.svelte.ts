@@ -130,9 +130,20 @@ export function provideWorldReflections(
 			geographicProductRevision += 1;
 		}),
 	);
-	const sources = $derived.by(() => {
+	const resolvedSources = $derived.by(() => {
 		void geographicProductRevision;
 		return worldReflectionSources(acceptedSky, undefined, { allowSyncGeographic: false });
+	});
+	const skyPending = $derived(
+		resolvedSources === null && acceptedSky !== null && isGeographicSky(acceptedSky),
+	);
+	/** Set once there is a skylight; read when the Sky changes. */
+	let lightFollows = (): boolean => false;
+	let lastSources: ReturnType<typeof worldReflectionSources> = null;
+	/** While an accepted Sky is worked out, light that will follow it shows the one before, and so do mirrors. */
+	const sources = $derived.by(() => {
+		if (!skyPending || !lightFollows()) lastSources = resolvedSources;
+		return lastSources;
 	});
 	// E2 clouds make the exterior field depend on the receiver's footprint.
 	const weathered = $derived(
@@ -275,6 +286,8 @@ export function provideWorldReflections(
 		{ autoInvalidate: false },
 	);
 
+	/** Only a comparison hides the traced picture. */
+	let tracedHidden = false;
 	const skylight = provideSpatialSkylight(
 		() => (void geographicProductRevision, acceptedSky),
 		() => captureSuspended,
@@ -327,7 +340,12 @@ export function provideWorldReflections(
 					causticGate: () => causticQualificationEnabled,
 				}
 			: undefined,
+		{
+			drawnOnly: () => tracedHidden || options.drawnOnly?.() === true,
+			...(options.draftSky ? { draft: options.draftSky } : {}),
+		},
 	);
+	lightFollows = () => skylight?.followsEdits() === true;
 
 	/**
 	 * Bounded, cancellable probe lifecycle. One probe job at a time, keyed by
@@ -616,7 +634,7 @@ export function provideWorldReflections(
 			captureRequestedKey === pendingPlan.key
 		)
 			return;
-		const follows = skylight?.followsEdits() === true;
+		const follows = lightFollows();
 		if (skylight?.blocksReflectionCapture() && !follows) {
 			// The light no longer follows, so what is mirrored has become the past.
 			if (keepsCapture) requestFallback();
@@ -670,6 +688,7 @@ export function provideWorldReflections(
 
 	function refreshLocal(): void {
 		if (disposed || captureSuspended) return;
+		if (skyPending && sources !== null && installedLocal?.local !== undefined) return;
 		if (!localEnabled) {
 			detachLocal();
 			return;
@@ -719,7 +738,7 @@ export function provideWorldReflections(
 			mirrored !== undefined &&
 			!roomChanged &&
 			boxKey(mirrored.box) === boxKey(room.box) &&
-			skylight?.followsEdits() === true;
+			lightFollows();
 		if (keepsCapture) {
 			fallbackTimer = setTimeout(() => {
 				fallbackTimer = null;
@@ -835,7 +854,8 @@ export function provideWorldReflections(
 			);
 		}
 		if (next !== null && renderer !== null) {
-			requestFallback();
+			// Where light follows the new Sky, what is mirrored stays until it is captured anew.
+			if (installedLocal?.local === undefined || !lightFollows()) requestFallback();
 			epoch += 1;
 			scheduleRefresh();
 		} else {
@@ -1614,6 +1634,11 @@ export function provideWorldReflections(
 					renderResources?.skylight?.setCausticNavigationPresentation?.(enabled, returned) ?? null;
 				invalidate();
 				return { enabled: changed, inspect: this.causticNavigationInspection?.() ?? null };
+			},
+			/** DEV-only: the traced picture steps aside, so what is drawn can be compared by itself. */
+			setTracedPresentation(enabled: boolean): void {
+				tracedHidden = !enabled;
+				invalidate();
 			},
 			/** DEV-only read-only summary of the receiver's caustic navigation banks. */
 			causticNavigationInspection(): unknown {

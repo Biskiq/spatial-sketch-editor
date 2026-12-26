@@ -133,6 +133,14 @@ export function createLiveLight(options: {
 		readonly readyMs: number;
 	};
 	let live: Live | null = null;
+	/** Whether no picture has been drawn with the light of `live` yet. */
+	let unsent = false;
+	/** Whether surfaces show the light that `live` throws. */
+	let showing = false;
+	function hideThrown(): void {
+		receiver.causticView(null);
+		showing = false;
+	}
 	/** That of a solve which is not on screen yet, while the one before it still follows edits. */
 	let next: { readonly basis: LiveBasis; readonly made: Live } | null = null;
 	/** Versions of the textures that hold the last frame; another version is another upload. */
@@ -160,7 +168,7 @@ export function createLiveLight(options: {
 		written.clear();
 		forgetNext();
 		end(live);
-		if (live) receiver.causticView(null);
+		if (live) hideThrown();
 		live = null;
 		stats = { ...stats, ready: false, bytes: 0 };
 	}
@@ -242,6 +250,7 @@ export function createLiveLight(options: {
 	}
 	function take(made: Live): void {
 		live = made;
+		unsent = true;
 		stats = { ...stats, refused: null, ready: true, readyMs: made.readyMs, bytes: made.bytes };
 	}
 	/** Moving a lamp leaves everything as it was that its light is worked out with. */
@@ -258,12 +267,12 @@ export function createLiveLight(options: {
 	 */
 	function throwLight(caustics: LiveCaustics, view: LiveView | null): void {
 		if (!view || !caustics.any()) {
-			receiver.causticView(null);
+			hideThrown();
 			return;
 		}
 		const ahead = receiver.hasCaustics();
 		if (ahead) {
-			receiver.causticView(null);
+			hideThrown();
 			const key = Array.from(view.full, (v) => v.toPrecision(7)).join();
 			if (key !== stood.key) stood = { key, since: performance.now() };
 			const wait = REST_MS - (performance.now() - stood.since);
@@ -275,13 +284,15 @@ export function createLiveLight(options: {
 				return;
 			}
 		}
-		if (!caustics.pending(view, ahead)) return;
+		// Light may be ready before it is wanted: what is not on screen yet is shown all the same.
+		if (!caustics.pending(view, ahead) && (ahead || showing)) return;
 		const { width, height } = causticSize(view);
 		const { full, eye } = view;
 		const encoder = device!.createCommandEncoder();
 		const { shown } = caustics.encode(encoder, view);
 		if (!ahead) {
 			const texture = receiver.causticView({ width, height, full, eye, decode: CAUSTIC_DECODE });
+			showing = true;
 			if (texture) three.initTexture(texture);
 			const to = texture && three.backend.get(texture).texture;
 			if (to)
@@ -385,6 +396,7 @@ export function createLiveLight(options: {
 			}
 			const ready = next?.basis === basis ? next.made : null;
 			if (ready) next = null;
+			if (live) ready?.caustics.adopt(live.caustics);
 			drop();
 			if (ready) {
 				take(ready);
@@ -431,10 +443,14 @@ export function createLiveLight(options: {
 				live.engine.sendThrown(
 					view !== null && live.caustics.any() && !receiver.hasCaustics() && receiver.showsReturn(),
 				);
+				// The first picture of a solve, or of quite another Sun, sends on what its own photons find.
+				if (live.caustics.jumped()) unsent = true;
+				if (unsent) throwLight(live.caustics, view);
 				bounceLight(live.engine);
 			}
 			// Photons fly past the surfaces as the engine has just moved them.
-			if (live) throwLight(live.caustics, view);
+			if (live && !unsent) throwLight(live.caustics, view);
+			unsent = false;
 		},
 		/** Whether what is on screen follows an edit away from the solve. */
 		following: () => live !== null && (live.engine.apart() || live.engine.pending()),

@@ -21,8 +21,12 @@ import {
 	siteGrid,
 	type SiteGrid,
 } from './sampling';
-import { captureSite } from './site-capture';
-import { createVisibilityCapture, VISIBILITY_TARGET_BYTES } from './visibility-capture';
+import { captureSites } from './site-capture';
+import {
+	createVisibilityCapture,
+	SITES_AT_ONCE,
+	VISIBILITY_TARGET_BYTES,
+} from './visibility-capture';
 import { createVisibilityScene } from './visibility-scene';
 import { coverageKey, participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
@@ -99,13 +103,15 @@ async function captureTier(
 		run: (combined: AbortSignal) => T | Promise<T>,
 	) => Promise<T>,
 ) {
-	for (let site = tier.sites.length; site < tier.grid.count; site += 1) {
+	while (tier.sites.length < tier.grid.count) {
 		const start = performance.now();
-		const result = await captureSite(
+		const first = tier.sites.length;
+		const count = Math.min(SITES_AT_ONCE, tier.grid.count - first);
+		const sites = await captureSites(
 			tier.grid,
-			site,
-			(origin) =>
-				capture.capture(origin, tier.grid.far, {
+			Array.from({ length: count }, (_, i) => first + i),
+			(origins) =>
+				capture.capture(origins, tier.grid.far, {
 					owner,
 					visibility,
 					signal,
@@ -121,7 +127,7 @@ async function captureTier(
 		);
 		stats.captureMs += performance.now() - start;
 		signal.throwIfAborted();
-		tier.sites.push(result);
+		tier.sites.push(...sites);
 	}
 }
 
@@ -425,6 +431,10 @@ export function createSpatialSkylight(
 			request();
 		}, REST_MS);
 	}
+	function holdRequest(): void {
+		if (resting !== null) clearTimeout(resting);
+		resting = null;
+	}
 	const stage = {
 		owner,
 		renderer,
@@ -665,7 +675,13 @@ export function createSpatialSkylight(
 	}
 
 	return {
-		source(nextActive: boolean, product: GeographicOpticalProduct | null, paused: boolean) {
+		/** A `draft` is followed on screen and never solved: its Sky is still being dragged. */
+		source(
+			nextActive: boolean,
+			product: GeographicOpticalProduct | null,
+			paused: boolean,
+			draft = false,
+		) {
 			const key = illuminationKey(product);
 			const sourceChanged = key !== illuminationKey(input);
 			if (nextActive === active && !sourceChanged && paused === suspended) return;
@@ -677,9 +693,11 @@ export function createSpatialSkylight(
 					acceptedAt = performance.now();
 					held = null;
 					jobs.abort();
-					return requestAtRest();
+					return draft ? holdRequest() : requestAtRest();
 				}
 			}
+			// Without light that follows, a draft leaves what is on screen as it is.
+			if (draft && active) return holdRequest();
 			active = nextActive;
 			suspended = paused;
 			input = product;

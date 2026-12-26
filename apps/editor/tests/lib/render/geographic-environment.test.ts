@@ -25,7 +25,6 @@ import {
 import {
 	resolveSkyMoon,
 	resolveSkySun,
-	skySourceShadowKey,
 	sunShadowKey,
 	worldEnvironmentLook,
 	type WorldEnvironmentFrame,
@@ -191,7 +190,7 @@ describe('LF4 geographic effective state', { timeout: 30_000 }, () => {
 			expect(look.kind === 'geographic' && look.sun.directNormalIlluminance).toEqual(
 				bodies.sun.directNormalIlluminance,
 			);
-			expect(skySourceShadowKey(sky, FRAME)).toContain('sun|');
+			expect(sunShadowKey(look, FRAME)).toContain('sun|');
 		}
 	});
 

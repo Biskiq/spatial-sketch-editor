@@ -18,7 +18,10 @@ import {
 } from '@portfolio/project-model/units';
 import { horizontalDirection, type SkyRadianceMap } from './atmosphere';
 import { localSky } from './weather/field';
-import { cachedGeographicOpticalProduct } from './geographic-environment';
+import {
+	cachedGeographicOpticalProduct,
+	type GeographicOpticalProduct,
+} from './geographic-environment';
 import type { SkyColors } from './sky-background';
 import { worldEnvironmentLook } from './world-environment';
 import type { SkylightPublication } from './skylight/publication.svelte';
@@ -30,6 +33,10 @@ export type WorldReflectionOptions = {
 	readonly transfer?: () => boolean;
 	readonly exposureHold?: () => SceneExposureHold | undefined;
 	readonly previewing?: () => boolean;
+	/** Marks of a gesture lie in the World, where the traced picture would cover them. */
+	readonly drawnOnly?: () => boolean;
+	/** The product on screen while the Sky is dragged; the scope's own Sky is the accepted one. */
+	readonly draftSky?: () => GeographicOpticalProduct | null;
 	/** The environment hand-off, when the scope's owner created the resolved environment. */
 	readonly publication?: SkylightPublication;
 	/** Opt-in Stage 3c physical caustic publication for this canvas's G3 stage. */

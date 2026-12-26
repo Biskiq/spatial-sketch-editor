@@ -21,6 +21,9 @@ time, so the film, the frozen pictures and the repeat without a film show the sa
 
 Each runs on the Stage and on the detached Preview, one surface at a time, as in the product.
 
+The Stage also has `gesture`: a pointer held on the Stage, an object dropped where its ghost was dragged, a click, the
+hour dragged on the dial, and that hour accepted. It has no limits of its own; what it shows is told in section 3.
+
 ## 2 · Tolerances, fixed on 2026-12-26 before the first run
 
 A **reference** is the settled linear picture of the same state and pose in a page that has just loaded it. It shares
@@ -45,3 +48,16 @@ reference `O` of the state before, each value limited to four times the median o
 state is left and 1 when nothing has changed yet.
 
 A miss is recorded as a miss. The limits do not move.
+
+### Changes to the driver after the first run
+
+No limit changed. These changed how a picture is taken:
+
+- The camera is placed only when its pose changes. It was placed in every frame, so nothing ever came to rest.
+- The first picture after a Sky edit is the first one that shows the new Sky. It was the next picture, which still
+  showed the Sky before.
+- A canvas that has nothing new reads as blank. That no longer counts as another picture.
+- A settled picture and its reference are taken once the traced view is refined to its end, not in the middle of it.
+- Each first picture is also set against a reference that is drawn, not traced (`firstToDrawn`). Pictures in motion are
+  drawn, and the drawn and the traced view of one settled state differ by more than the limits. The limits still apply
+  to the traced reference.
