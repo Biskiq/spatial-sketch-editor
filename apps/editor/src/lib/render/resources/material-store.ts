@@ -24,6 +24,7 @@
  * realizes the per-material `toneMapped` flag where the descriptor supplies it.
  */
 import {
+	FrontSide,
 	MeshBasicMaterial,
 	MeshLambertMaterial,
 	MeshStandardMaterial,
@@ -44,7 +45,7 @@ import {
 import { applyExactSurface, type SurfaceProxy } from './exact-surface-material';
 import type { ReflectionBinding } from './reflection-store';
 import { drawableIdOf, nameDrawable } from '../optics/drawable-id';
-import { reference } from 'three/tsl';
+import { normalGeometry, positionGeometry, reference } from 'three/tsl';
 import { createThinPaneMaterial } from './thin-pane-material';
 import { createOpticalSolidMaterial } from './optical-solid-material';
 import type { SliceClipMasks } from '$lib/render/clip/slice-clip-mask';
@@ -293,14 +294,21 @@ function construct(
 				applyLinkedEmission(material, descriptor);
 				return material;
 			}
-		case 'basic':
-			return new MeshBasicMaterial({
+		case 'basic': {
+			const material = new MeshBasicMaterial({
 				color: basicColor(descriptor),
 				...(descriptor.wireframe === undefined ? {} : { wireframe: descriptor.wireframe }),
 				...(descriptor.toneMapped === undefined ? {} : { toneMapped: descriptor.toneMapped }),
 				...(descriptor.vertexColors === undefined ? {} : { vertexColors: descriptor.vertexColors }),
 				...(descriptor.depthWrite === undefined ? {} : { depthWrite: descriptor.depthWrite }),
 			});
+			if (descriptor.shade !== undefined) {
+				material.shadowSide = FrontSide;
+				(material as Material & { castShadowPositionNode?: unknown }).castShadowPositionNode =
+					positionGeometry.sub(normalGeometry.mul(descriptor.shade));
+			}
+			return material;
+		}
 		case 'lambert': {
 			const material = new MeshLambertMaterial({
 				...(descriptor.color === undefined ? {} : { color: descriptor.color }),

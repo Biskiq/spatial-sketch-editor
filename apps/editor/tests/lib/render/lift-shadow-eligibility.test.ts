@@ -30,7 +30,7 @@
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Group, Mesh, PerspectiveCamera, type Camera, type Light, type Object3D } from 'three';
+import { FrontSide, Group, Mesh, PerspectiveCamera, type Camera, type Light, type Object3D } from 'three';
 import { compileWallFirstLayoutGeometry, overheadSourcesOf, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 
 import { stageCameraLayerMask } from '$lib/authoring/stage/paper-plan';
@@ -132,6 +132,7 @@ type Fixture = {
 	readonly lights: readonly ShadowCastingLight[];
 	readonly stores: { readonly materials: ReturnType<typeof createMaterialStore>; readonly geometry: ReturnType<typeof createGeometryStore>; readonly lights: LightStore };
 	readonly rooms: ReturnType<typeof createRoomRepresentation>;
+	readonly walls: ReturnType<typeof createWallRepresentation>;
 	dispose(): void;
 };
 
@@ -175,6 +176,7 @@ function fixture(): Fixture {
 		lights,
 		stores: { materials, geometry: geometryStore, lights: lightStore },
 		rooms,
+		walls,
 		dispose() {
 			rooms.dispose();
 			walls.dispose();
@@ -322,6 +324,34 @@ describe('T1 X1 / T2 §10 — Lift changes no light and no shadow', () => {
 			}));
 			rooms.update({ ...geometry, surfaces: undefined, rooms: [...geometry.rooms, ...upstairs] } as CompiledLayoutGeometry);
 			for (const name of shadowedSet(sun!, camera, rooms.shades)) expect(name).toMatch(/-up$/);
+		} finally {
+			scene.dispose();
+		}
+	});
+
+	it('casts from the outer sides of Walls too, for the Sun alone', () => {
+		const scene = fixture();
+		try {
+			const { walls, geometry, camera } = scene;
+			const [sun, spot] = scene.lights;
+			expect(walls.shades.visible).toBe(false);
+			expect(walls.setShaded(true)).toBe(true);
+			const names = geometry.walls!.map(({ wallId }) => `VisitorShade:${wallId}`).sort();
+			expect(shadowedSet(sun!, camera, walls.shades)).toEqual(names);
+			expect(shadowedSet(spot!, camera, walls.shades)).toEqual([]);
+			for (const { wallId } of geometry.walls!) {
+				const shade = walls.shades.getObjectByName(`VisitorShade:${wallId}`) as Mesh;
+				expect(shade.geometry).toBe((walls.objectOf(wallId) as Mesh).geometry);
+				// From a little within the Wall, or a side at a grazing angle would shade itself in stripes.
+				expect(shade.material).toMatchObject({ shadowSide: FrontSide, castShadowPositionNode: { isNode: true } });
+				expect(scene.root.getObjectByName(shade.name)).toBeUndefined();
+			}
+			// It goes where the Wall goes.
+			const [first] = geometry.walls!;
+			walls.setHidden(new Set([first!.wallId]));
+			expect(shadowedSet(sun!, camera, walls.shades)).not.toContain(`VisitorShade:${first!.wallId}`);
+			walls.update({ ...geometry, walls: [] });
+			expect(walls.shades.children).toEqual([]);
 		} finally {
 			scene.dispose();
 		}

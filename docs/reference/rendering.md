@@ -296,7 +296,10 @@ light-store shadow camera enables; `lift-shadow-eligibility.test.ts` refuses one
 the drawn Sun and Moon stay out of it as they do in the solved light. Under a stylized Sky they cast
 none. A lid has no thickness, so the shadow maps of the Sun and the Moon also see a copy of each
 topmost lid 0.15 m above it, on layer 5 (**shade**): without it a softened shadow would find light
-along the top of a wall. No camera draws that layer, and shades stand outside every capture root.
+along the top of a wall. The same layer holds the sides of Walls that face the light, cast from
+5 cm within the Wall so that they never shade themselves: shadow maps otherwise hold only the far
+sides, which meet in the corners of a Room. No camera draws that layer, and shades stand outside
+every capture root.
 
 ## Geographic spatial skylight
 

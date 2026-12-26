@@ -21,6 +21,7 @@ const representation = vi.hoisted(
 				object3d: {},
 				shades: {},
 				setLidsBlockLight: () => false,
+				setShaded: () => false,
 				reloadTextures,
 				update: () => {
 					spies.events.push(`${kind}:update`);

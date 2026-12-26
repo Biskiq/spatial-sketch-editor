@@ -320,7 +320,8 @@
 	// The solve of the World's light knows every lid. The Sun that is drawn must not pass through one.
 	const lidsBlockLight = $derived(isGeographicSky(scene?.environment?.sky));
 	$effect(() => {
-		if (rooms.setLidsBlockLight(lidsBlockLight)) invalidate();
+		const roomsChanged = rooms.setLidsBlockLight(lidsBlockLight);
+		if (walls.setShaded(lidsBlockLight) || roomsChanged) invalidate();
 	});
 	$effect(() => {
 		if (regions.setLifted(new Set(liftedRegionIds))) invalidate();
@@ -379,6 +380,7 @@
 		a component per Wall.
 	-->
 	<T is={walls.object3d} />
+	<T is={walls.shades} />
 	{#each geometry.walls ?? [] as wall (wall.wallId)}
 		{#each wall.openings.filter(isFramedDoor) as opening (opening.openingId)}
 			<RoomPortal

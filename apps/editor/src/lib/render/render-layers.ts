@@ -51,9 +51,9 @@ export const CAPTURE_RENDER_LAYER = 1;
 export const STYLE_RENDER_LAYER = 4;
 
 /**
- * What only shadow maps see: sheets a little above the lids of Rooms. A lid has no thickness, so
- * next to the top of a wall a softened shadow would look past it and find light there. The
- * shadow cameras of the Sun and the Moon enable this layer, and no other camera does.
+ * What only shadow maps see: sheets a little above the lids of Rooms, and the sides of Walls that
+ * face the light. A lid has no thickness, and shadow maps hold the far sides of a Wall, so where
+ * they meet a softened shadow would look past them and find light. The shadow cameras of the Sun and the Moon enable this layer, and no other camera does.
  */
 export const SHADE_RENDER_LAYER = 5;
 
