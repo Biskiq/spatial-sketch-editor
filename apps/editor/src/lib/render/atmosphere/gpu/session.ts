@@ -6,7 +6,7 @@
 import type { ColumnTable } from '../spectral/columns';
 import type { SpectralMedium } from '../spectral/medium';
 import type { MsBandSolution } from '../spectral/ms-chords';
-import { openDirectionalGpu, type DirectionalGpu } from './solve';
+import { openDirectionalGpu, TOO_LARGE, type DirectionalGpu } from './solve';
 
 /** The device and its compiled kernels outlive a dial drag, not an editing session. */
 const IDLE_MS = 20_000;
@@ -67,6 +67,6 @@ export function createDirectionalSolver(
 			failures += 1;
 			close();
 		}
-		return blocks;
+		return blocks === TOO_LARGE ? null : blocks;
 	};
 }
