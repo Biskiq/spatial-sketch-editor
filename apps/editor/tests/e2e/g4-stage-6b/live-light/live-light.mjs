@@ -41,6 +41,8 @@ const EDITS = {
 	dusk: { localHour: 19.5 },
 	sky: { skyGain: 1.5 },
 };
+for (const name of STEPS.split(','))
+	if (name !== 'undo' && !(name in EDITS)) throw new Error(`No step ${name}; there are ${Object.keys(EDITS).join(', ')}, undo.`);
 /** Edits of other things than lamps. */
 const PHASES = {
 	'p-dim': { lampGain: 0.5 },

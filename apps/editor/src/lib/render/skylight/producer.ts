@@ -246,6 +246,8 @@ async function integrateTier(
 		visibility: ReturnType<typeof createVisibilityScene>;
 		surfaces: ReturnType<typeof createSurfaceEpoch>;
 		roots: readonly Object3D[];
+		/** What was laid out ahead of this build is there. */
+		laid: Promise<void>;
 	},
 	owner: CanvasRendererState,
 	product: GeographicOpticalProduct,
@@ -268,7 +270,7 @@ async function integrateTier(
 	const replan = settled && surfaces.wantsPlan() && surfaces.visibility() !== undefined;
 	const work = await Promise.allSettled([
 		captureTier(tier, level, scratch, visibility, owner, signal, stats, runUnit),
-		settled ? beside(surfaces.prepare(scene.roots, stopped)) : undefined,
+		settled ? beside(scene.laid.then(() => surfaces.prepare(scene.roots, stopped))) : undefined,
 	]);
 	for (const result of work) if (result.status === 'rejected') throw result.reason;
 	if (replan && work[1]?.status === 'fulfilled' && work[1].value === false) return null;
@@ -495,23 +497,65 @@ export function createSpatialSkylight(
 	);
 	const request = (): void => void (disposed || jobs.request());
 
+	/** Charts that are laid out while the first sky is still computed: they need the surfaces only. */
+	let laying: {
+		readonly revision: number;
+		readonly ends: AbortController;
+		done: Promise<void>;
+	} | null = null;
+	function layAhead(): void {
+		if (!building() || input !== null || laying?.revision === revision) return;
+		// A World that is lit already gives its old lattice back first, which `build` waits for.
+		if (visibility !== null && installed !== null) return;
+		laying?.ends.abort();
+		const before = laying?.done;
+		const mine = { revision, ends: new AbortController(), done: Promise.resolve() };
+		laying = mine;
+		const { signal } = mine.ends;
+		mine.done = (async () => {
+			await before;
+			if (signal.aborted) return;
+			await openSurfaces(signal);
+			if (tiers) await surfaces.prepare(roots(), signal);
+		})().catch(() => {}); // `build` lays them out again, and finds out why.
+	}
+
+	/** Waits for the charts that are laid out ahead, or ends that work when it is for other surfaces. */
+	async function takeLaid(signal: AbortSignal): Promise<void> {
+		const ahead = laying;
+		if (!ahead) return;
+		const stop = () => ahead.ends.abort();
+		if (ahead.revision !== revision || signal.aborted) stop();
+		signal.addEventListener('abort', stop);
+		await ahead.done;
+		signal.removeEventListener('abort', stop);
+		if (laying === ahead) laying = null;
+	}
+
+	/** Looks at the surfaces anew when they changed since the last time. */
+	async function openSurfaces(signal: AbortSignal): Promise<void> {
+		if (builtRevision === revision) return;
+		const previous = visibility;
+		visibility = null;
+		if (previous !== null) {
+			retire.retire(() => previous.dispose());
+			await retire.settled();
+			signal.throwIfAborted();
+		}
+		visibility = createVisibilityScene(roots());
+		receiver.setSurfaceCandidates(visibility.surfaceCandidates);
+		builtRevision = revision;
+		tiers = makeTiers(visibility.occupied);
+		surfaces.reset();
+	}
+
 	async function build(product: GeographicOpticalProduct, signal: AbortSignal): Promise<void> {
 		const key = illuminationKey(product)!;
 		signal.throwIfAborted();
-		if (builtRevision !== revision) {
-			const previous = visibility;
-			visibility = null;
-			if (previous !== null) {
-				retire.retire(() => previous.dispose());
-				await retire.settled();
-				signal.throwIfAborted();
-			}
-			visibility = createVisibilityScene(roots());
-			receiver.setSurfaceCandidates(visibility.surfaceCandidates);
-			builtRevision = revision;
-			tiers = makeTiers(visibility.occupied);
-			surfaces.reset();
-		}
+		// The surfaces are not looked at twice at the same time.
+		if (laying && laying.revision !== revision) await takeLaid(signal);
+		signal.throwIfAborted();
+		await openSurfaces(signal);
 		if (!visibility) return;
 		if (!tiers) {
 			// No occupied geometry: a valid publication with no lattice and no obsolete extent.
@@ -520,6 +564,7 @@ export function createSpatialSkylight(
 			return publish();
 		}
 		if (held !== null && !following()) land();
+		const laid = takeLaid(signal);
 		const replan = surfaces.wantsPlan();
 		const ready = () => (held ? { level: 'settled', key: held.key } : installed);
 		if (tierInstalled(ready(), key, 'settled', replan))
@@ -533,7 +578,7 @@ export function createSpatialSkylight(
 		for (const level of levels) {
 			const tier = tiers[level];
 			if (tierInstalled(ready(), key, level, replan)) continue;
-			const scene = { scratch, visibility, surfaces, roots: roots() };
+			const scene = { scratch, visibility, surfaces, roots: roots(), laid };
 			const unit = openUnit(
 				coordinator,
 				key,
@@ -614,6 +659,7 @@ export function createSpatialSkylight(
 			}
 			detach();
 			jobs.abort();
+			layAhead();
 			request();
 		});
 	}
@@ -710,6 +756,8 @@ export function createSpatialSkylight(
 			jobs.abort();
 			detach();
 			await jobs.settled();
+			laying?.ends.abort();
+			await laying?.done;
 			retire.retire(() => {
 				visibility?.dispose();
 				scratch?.dispose();
