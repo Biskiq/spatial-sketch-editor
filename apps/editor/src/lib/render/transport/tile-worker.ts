@@ -65,6 +65,7 @@ import { yieldCooperative } from '../optics/yield';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
 import { ownershipSteps, type OwnershipBlock, type OwnershipView } from './ownership';
 import { KEPT_OPERATORS } from '../g4/shared-lanes';
+import type { Ws6PartitionRefinement } from '../g4/ws6-allocation';
 import {
 	createWs6LaneSolver,
 	type Ws6LaneExtensiveInput,
@@ -167,6 +168,12 @@ export type TileReply =
 			readonly kind: 'block';
 			readonly id: number;
 			readonly block: Block | null;
+	  }
+	/** The cells of the design that it is at, whose block follows. */
+	| {
+			readonly kind: 'partition';
+			readonly id: number;
+			readonly partition: Ws6PartitionRefinement;
 	  }
 	| { readonly kind: 'failed'; readonly reason: string };
 
@@ -378,7 +385,9 @@ export function serveTiles(port: TilePort): void {
 				});
 			recorder?.warm();
 			const paths = gpuBytes && recorder ? recorder : undefined;
-			designCausticProduction(scene!, message.design, () => task !== id, paths).then(
+			const tell = (partition: Ws6PartitionRefinement) =>
+				port.postMessage({ kind: 'partition', id, partition }, []);
+			designCausticProduction(scene!, message.design, () => task !== id, paths, tell).then(
 				({ result, mesh }) => {
 					if (task === id) planned = mesh;
 					port.postMessage({ kind: 'block', id, block: task === id ? result : null }, []);

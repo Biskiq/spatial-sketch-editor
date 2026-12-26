@@ -36,7 +36,7 @@ import {
 	sortedSteps,
 	type SliceClockStats,
 } from '../optics/cooperative';
-import { hurry, URGENCY, yieldBehind, yieldCooperative } from '../optics/yield';
+import { hurry, URGENCY, yieldBehind, yieldCooperative, yieldToAll } from '../optics/yield';
 import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
@@ -368,6 +368,8 @@ type ProductionSessionInput =
 	| (AllocateCausticProductionPlanInput & {
 			readonly kind: 'allocate';
 			readonly receiversOnly?: true;
+			/** Receivers of these cells, not only the ones that every plan starts from. */
+			readonly partition?: Ws6PartitionRefinement;
 	  })
 	| (OpenCausticContinuationInput & {
 			readonly kind: 'continuation';
@@ -499,6 +501,8 @@ export const designCausticProduction = (
 	stopped: () => boolean,
 	/** Traces the pilots, if it can. */
 	paths?: PathRecorder,
+	/** Hears of the cells before the plan is done. */
+	onPartition?: (partition: Ws6PartitionRefinement) => void,
 ): Promise<PlannedProduction> =>
 	planProduction({
 		scene,
@@ -511,8 +515,22 @@ export const designCausticProduction = (
 			capacity: createOpticalCapacity({ cpu: cpuBytes, gpu: 0 }),
 			...(aims ? { aims } : {}),
 			...(paths ? { paths } : {}),
+			...(onPartition ? { onPartition } : {}),
 		},
 	});
+
+/** How the cells of a plan come about from those that every plan starts from. */
+const partitionOf = (
+	base: BaseCells | null,
+	splitRounds: Ws6PartitionRefinement['splitRounds'],
+	partitionGeneration: string,
+	cellSizeM: number,
+): Ws6PartitionRefinement => ({
+	baseCellSizeM: base?.sizeM ?? cellSizeM,
+	...(base?.coarser.length ? { coarserAreas: base.coarser } : {}),
+	splitRounds,
+	partitionGeneration,
+});
 
 const NO_D1: CausticD1Host = {
 	busy: () => false,
@@ -567,8 +585,15 @@ export async function allocateCausticProductionPlan(
 /** Build the receivers of a solve ahead of its plan. The solve finds them in the scene's cache. */
 export async function prepareCausticReceivers(
 	input: AllocateCausticProductionPlanInput,
+	/** The cells that its plan has settled on, once they are known. */
+	partition?: Ws6PartitionRefinement,
 ): Promise<void> {
-	await runProductionSession({ ...input, kind: 'allocate', receiversOnly: true });
+	await runProductionSession({
+		...input,
+		kind: 'allocate',
+		receiversOnly: true,
+		...(partition ? { partition } : {}),
+	});
 }
 
 /** A plan and, for whoever goes on to trace it, the receivers it is made for. */
@@ -1101,7 +1126,12 @@ async function runProductionSession(
 	if (!scene.current(epoch)) return { ok: false, outcome: cancelled() };
 	if (halted()) return { ok: false, outcome: cancelled() };
 	geometryCache.invalidateStaleEpoch(key);
-	let plannedPartition = kind === 'continuation' ? plan?.partitionRefinement : undefined;
+	let plannedPartition =
+		kind === 'continuation'
+			? plan?.partitionRefinement
+			: 'partition' in input
+				? input.partition
+				: undefined;
 	const shading = new Map(job.shading);
 	const patchSizeM = job.options.patch ?? 0.5;
 	const snapshot: AcceptedSnapshot = buildProducerSnapshot(scene, epoch, job.revision, lanes);
@@ -1812,6 +1842,10 @@ async function runProductionSession(
 		const supportBytes = (mesh: ReceiverMesh) => getRegisteredReceiverMeshSupport(mesh)?.bytes ?? 0;
 		if (input.kind === 'allocate' && input.receiversOnly) {
 			// A plan that refines them needs the support of the finer ones only.
+			if (plannedPartition && designs) {
+				if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
+				designs.fitted(activeMesh);
+			}
 			release();
 			return { ok: true, receivers: true };
 		}
@@ -2482,6 +2516,14 @@ async function runProductionSession(
 				await pause();
 				if (selection.refined) {
 					activeMesh = selection.mesh;
+					observers.onPartition?.(
+						partitionOf(
+							baseCells,
+							selection.splitRounds,
+							activeMesh.partitionGeneration,
+							budget.cellSizeM,
+						),
+					);
 					if (!(await prepareSupport(activeMesh, designStopped))) return failOpen(stoppedOutcome());
 					const refinedDomain = await buildDomainResolverFor(activeMesh, designStopped);
 					if (!refinedDomain) return failOpen(stoppedOutcome());
@@ -2557,12 +2599,12 @@ async function runProductionSession(
 				const allocation = allocationRun.value;
 				for (const label of [...selection.labels, ...allocation.labels]) labels.add(label);
 				if (selection.refined) {
-					adaptiveRefinement = {
-						baseCellSizeM: baseCells?.sizeM ?? budget.cellSizeM,
-						...(baseCells?.coarser.length ? { coarserAreas: baseCells.coarser } : {}),
-						splitRounds: selection.splitRounds,
-						partitionGeneration: activeMesh.partitionGeneration,
-					};
+					adaptiveRefinement = partitionOf(
+						baseCells,
+						selection.splitRounds,
+						activeMesh.partitionGeneration,
+						budget.cellSizeM,
+					);
 					geometryKey = encodeCanonicalTuple([
 						'g4-ws6-adaptive-geometry/v1',
 						baseGeometryKey,
@@ -3029,7 +3071,8 @@ async function runProductionSession(
 						: { distantSmooth: 4, distantRough: 16, sky: 4 };
 				const runPlanar = async (): Promise<boolean> => {
 					const tPlanar0 = performance.now();
-					const planarClock = createSliceClock();
+					// The GPU waits for what this thread asks of it, and this for nobody.
+					const planarClock = createSliceClock({ yieldTask: yieldToAll });
 					planarClock.beginUnit('planar-cohort');
 					const planarIndexRun = await runCooperativeSteps(
 						buildPlanarReceiverIndexSteps(activeMesh, activePatchBindings, activeLeafPatchKeys),

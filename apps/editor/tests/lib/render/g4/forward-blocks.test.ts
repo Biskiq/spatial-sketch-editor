@@ -2,11 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CausticReleaseState } from '$lib/render/g4/caustic-producer';
 import { mergeResidentFields } from '$lib/render/g4/resident-results';
+import { createDesignStore, type DesignStore } from '$lib/render/g4/kept-design';
 import type { ResidentPhotonBeginInput, SolveHelp } from '$lib/render/g4/solve-help';
 import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
+	prepareCausticReceivers,
 } from '$lib/render/g4/ws6-caustic-continuation';
 import { createGpuTransport } from '$lib/render/gpu-photons/transport-help';
 import { createOpticalCapacity, type OpticalCapacity } from '$lib/render/optics/capacity';
@@ -30,7 +32,7 @@ async function solve(
 	fixture: Fixture,
 	plan: Ws6ProductionPlan,
 	rootsPerReplicate: number,
-	help: { helpers?: SolveHelp; capacity?: OpticalCapacity } = {},
+	help: { helpers?: SolveHelp; capacity?: OpticalCapacity; designs?: DesignStore } = {},
 ) {
 	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 	const epoch = fixture.epoch();
@@ -121,6 +123,61 @@ describe('the plan of a solve', () => {
 		pool.release();
 		expect(capacity.stats().used.cpu).toBe(0);
 	}, 120_000);
+
+	it('names its cells before it is done, and the solve takes the receivers built meanwhile', async () => {
+		const fixture = await scene();
+		const epoch = fixture.epoch();
+		const job = fixture.causticJob({ rootsPerReplicate: 4096, cellSizeM: 0.5, maxLeaves: 4096 });
+		const pool = createTileHelpers({ spawn: () => lateWorker(() => {}, () => 0) });
+		const task = pool.beginDesign(fixture.world.scene, { epoch, job });
+		const heard: string[] = [];
+		void task.partition.then(() => heard.push('cells'));
+		void task.result.then(() => heard.push('plan'));
+		const partition = await task.partition;
+		const planned = await task.result;
+		if (!partition || !planned?.ok) throw new Error(JSON.stringify([partition, planned]));
+		expect(heard).toEqual(['cells', 'plan']);
+		expect(partition).toEqual(planned.plan.partitionRefinement);
+		task.end();
+		pool.release();
+
+		const capacity = createOpticalCapacity();
+		const kept = createDesignStore(capacity);
+		const taken: (string | null)[] = [];
+		const designs: DesignStore = {
+			...kept,
+			receivers(generation) {
+				const mesh = kept.receivers(generation);
+				taken.push(mesh?.partitionGeneration ?? null);
+				return mesh;
+			},
+		};
+		const input = { scene: fixture.world.scene, d1: fixture.host, id: 1, epoch, job };
+		const observers = { capacity, designs };
+		await prepareCausticReceivers({ ...input, stopped: () => false, observers }, partition);
+		taken.length = 0;
+		const light = await solve(fixture, planned.plan, 4096, observers);
+		expect(taken).toEqual([partition.partitionGeneration]);
+		// Only the solve that had to split the cells itself says that it did.
+		const alone = await solve(await scene(), planned.plan, 4096);
+		expect(alone[0]!.labels).toContain('ws6-adaptive-replayed');
+		expect(light).toEqual(
+			alone.map((round) => ({
+				...round,
+				labels: round.labels.filter((label) => label !== 'ws6-adaptive-replayed'),
+			})),
+		);
+	}, 120_000);
+
+	it('has no cells to name when it ends early', async () => {
+		const fixture = await scene();
+		const job = fixture.causticJob({ rootsPerReplicate: 4096, cellSizeM: 0.5, maxLeaves: 4096 });
+		const pool = createTileHelpers({ spawn: () => lateWorker(() => {}, () => 0) });
+		const task = pool.beginDesign(fixture.world.scene, { epoch: fixture.epoch(), job });
+		task.end();
+		expect(await task.partition).toBeNull();
+		pool.release();
+	});
 });
 
 describe('photon blocks', () => {

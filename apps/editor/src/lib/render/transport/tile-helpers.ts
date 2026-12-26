@@ -23,6 +23,7 @@ import type {
 	AllocateCausticProductionPlanResult,
 	CausticDesignSetup,
 } from '../g4/ws6-caustic-continuation';
+import type { Ws6PartitionRefinement } from '../g4/ws6-allocation';
 import type { Ws6LaneReconstructionResult, Ws6LaneShape } from '../g4/ws6-reconstruction';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
@@ -109,6 +110,8 @@ type Helper = {
 	/** Whether a world is on its way to it. */
 	sending: boolean;
 	readonly waiting: Map<number, (block: never) => void>;
+	/** Hears of the cells of the plan it is at. */
+	onPartition?: (partition: Ws6PartitionRefinement) => void;
 	gone: boolean;
 };
 
@@ -199,6 +202,8 @@ export function createTileHelpers(options: {
 				helper.task = data.id;
 				helper.skills.add(data.skill);
 				running.get(data.id)?.();
+			} else if (data.kind === 'partition') {
+				if (helper.waiting.has(data.id)) helper.onPartition?.(data.partition);
 			} else {
 				const give = helper.waiting.get(data.id);
 				helper.waiting.delete(data.id);
@@ -652,12 +657,16 @@ export function createTileHelpers(options: {
 		/** Have one helper plan a solve; `null` when it cannot. */
 		beginDesign(scene: OpticalScene, design: Omit<CausticDesignSetup, 'cpuBytes' | 'gpuBytes'>) {
 			const opened = waiting?.take(scene) ?? openPlanner(scene);
-			if (!opened) return { result: Promise.resolve(null), end() {} };
+			const none = Promise.resolve(null);
+			if (!opened) return { result: none, partition: none, end() {} };
 			const { task, lease, cpu, gpuBytes } = opened;
 			/** The helper that plans now, and nobody else's while it does. */
 			let planner: Helper | null = null;
 			let ended = false;
+			let settle!: (partition: Ws6PartitionRefinement | null) => void;
+			const partition = new Promise<Ws6PartitionRefinement | null>((resolve) => (settle = resolve));
 			const end = () => {
+				settle(null); // Does nothing once it is known.
 				if (ended) return;
 				ended = true;
 				// A plan cannot be called back, so its worker goes. Only then is the memory free, and no
@@ -670,6 +679,7 @@ export function createTileHelpers(options: {
 				const [helper] = task.held();
 				if (!helper || ended) return null;
 				planner = helper;
+				helper.onPartition = settle;
 				const plan = await ask<AllocateCausticProductionPlanResult>(helper, (id) => ({
 					kind: 'design',
 					id,
@@ -682,7 +692,7 @@ export function createTileHelpers(options: {
 			});
 			// The solve it plans may have to wait for its turn; the helper need not wait with it.
 			void result.then(end, end);
-			return { result, end };
+			return { result, partition, end };
 		},
 		release,
 		count: () => helpers.length,

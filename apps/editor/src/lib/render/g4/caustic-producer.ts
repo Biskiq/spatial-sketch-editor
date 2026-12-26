@@ -30,6 +30,7 @@
  * The result is plain data for the main-thread publication binding. Nothing
  * here owns a second solver, scheduler or worker.
  */
+import type { Ws6PartitionRefinement } from './ws6-allocation';
 import type { AimsBySource, DesignStore } from './kept-design';
 import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { Ws6TerminalReport } from './ws6-terminal-checks';
@@ -569,6 +570,8 @@ export type CausticProducerObservers = {
 	readonly helpers?: SolveHelp;
 	/** Traces the pilots of a plan with budgeted paths, where it can. */
 	readonly paths?: PathRecorder;
+	/** The cells that a plan has settled on, before it knows how many paths they take. */
+	readonly onPartition?: (partition: Ws6PartitionRefinement) => void;
 	/** Optional planar cohort telemetry summary (evidence only). */
 	readonly onPlanarSummary?: (summary: {
 		readonly words: number;

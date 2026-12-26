@@ -953,6 +953,9 @@ export function createSceneHost(
 							: null;
 					// The solve needs its receivers whatever the plan says of its paths.
 					if (design) await prepareCausticReceivers(planning);
+					// The plan is still counted out when its cells are known already.
+					const partition = design && (await untilAborted(design.partition, context.signal));
+					if (partition && !planning.stopped()) await prepareCausticReceivers(planning, partition);
 					const planned = design && (await untilAborted(design.result, context.signal));
 					// A newer solve may have one of its own by now.
 					if (design && designing === design) dropDesign();
