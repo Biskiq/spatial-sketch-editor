@@ -4,7 +4,12 @@ import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { drawableIdOf } from '../optics/drawable-id';
 import { occurrencePath } from '../optics/capture';
-import { formKey, type participants } from '../skylight/participants';
+import {
+	formKey,
+	uncertainCoverage,
+	type participants,
+	type SourceMaterial,
+} from '../skylight/participants';
 import { drawableKey } from './kit';
 import type { LiveMove } from './engine';
 
@@ -18,17 +23,27 @@ export type Surface = {
 	readonly form: string;
 	readonly matrix: readonly number[];
 	readonly drawables: readonly string[];
-	/** Whether light goes through it, so that more than its colour matters. */
-	readonly clear: boolean;
+	/**
+	 * What light that goes through it meets, slot by slot, and '' where none does. It is named by
+	 * its values, since the World makes a material anew, or shows another for it, without a change.
+	 */
+	readonly through: readonly string[];
 	readonly repeats: boolean;
 };
 export type Surfaces = ReadonlyMap<string, Surface>;
+
+function throughOf(material: SourceMaterial): string {
+	const { biskiqOpticalSolid: solid, biskiqOpticalPane: pane } = material.userData;
+	if (solid) return `solid ${solid.key}`;
+	if (pane) return `pane ${pane.colour} ${pane.roughness}`;
+	return uncertainCoverage(material) ? drawableIdOf(material) : '';
+}
 
 /** The surfaces of a World by occurrence, or `null` when two have one name. */
 export function surfacesOf(entries: Entries): Surfaces | null {
 	const surfaces = new Map<string, Surface>();
 	for (const entry of entries) {
-		const { mesh, source, uncertain } = entry;
+		const { mesh, source } = entry;
 		const { path } = occurrencePath(mesh);
 		if (surfaces.has(path)) return null;
 		surfaces.set(path, {
@@ -37,7 +52,7 @@ export function surfacesOf(entries: Entries): Surfaces | null {
 			form: formKey(entry),
 			matrix: mesh.matrixWorld.toArray(),
 			drawables: source.map(drawableIdOf),
-			clear: uncertain || source.some(({ userData }) => Boolean(userData.biskiqOpticalSolid)),
+			through: source.map(throughOf),
 			repeats: 'isInstancedMesh' in mesh,
 		});
 	}
@@ -60,9 +75,8 @@ export function changesOf(then: Surfaces, now: Surfaces, table: Reflectance): Ch
 	const reflectance = new Map<string, { readonly rho: Rgb }>();
 	for (const [path, was] of then) {
 		const is = now.get(path);
-		if (!is || is.form !== was.form || is.clear !== was.clear) return 'other-surfaces';
-		const same = is.drawables.every((drawable, slot) => drawable === was.drawables[slot]);
-		if (was.clear && !same) return 'other-glass';
+		if (!is || is.form !== was.form) return 'other-surfaces';
+		if (is.through.join() !== was.through.join()) return 'other-glass';
 		for (const [slot, drawable] of was.drawables.entries()) {
 			const entry = table.get(is.drawables[slot]!);
 			if (entry) reflectance.set(drawableKey(path, drawable), entry);
@@ -87,6 +101,7 @@ export const sameSurfaces = (a: Surfaces, b: Surfaces): boolean =>
 			is !== undefined &&
 			is.form === was.form &&
 			is.drawables.join() === was.drawables.join() &&
+			is.through.join() === was.through.join() &&
 			is.matrix.every((v, k) => Math.abs(v - was.matrix[k]!) <= NEAR)
 		);
 	});

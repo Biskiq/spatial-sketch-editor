@@ -43,6 +43,17 @@ describe('surfaces of a World that is edited', () => {
 		expect(changes.reflectance.get(drawableKey(path, white.uuid))?.rho).toEqual([0.8, 0, 0]);
 	});
 
+	it('know glass by what it does to light, not by the material that shows it', () => {
+		const glass = (key: string) => {
+			const material = new MeshStandardMaterial();
+			material.userData.biskiqOpticalSolid = { key };
+			return drawn('orb', 1, material);
+		};
+		const clear = surfaces(glass('clear'));
+		expect(changesOf(clear, surfaces(glass('clear')), table)).toMatchObject({ moves: [] });
+		expect(changesOf(clear, surfaces(glass('amber')), table)).toBe('other-glass');
+	});
+
 	it('are left to the solve when one is turned, of another shape or gone', () => {
 		const turned = drawn('a', 0, white);
 		turned.rotation.y = 0.1;

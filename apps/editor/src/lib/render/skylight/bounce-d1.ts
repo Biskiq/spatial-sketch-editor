@@ -591,7 +591,6 @@ export function createD1Stage(options: D1StageOptions) {
 		direct: string,
 		radiance: string,
 		key: string,
-		revision: number | string,
 		entries: Entries,
 		sites: readonly Site[],
 		grid: SiteGrid | null,
@@ -660,6 +659,34 @@ export function createD1Stage(options: D1StageOptions) {
 						Math.round(inputs.grid.spacing * 1e6) / 1e6,
 					].join('|')
 				: 'no-grid';
+			// Whoever traces with these sources goes on when only the display is another.
+			if (!settled || !solved.stats.reused || settled.epochKey !== epochKey) {
+				settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
+				settledLight = `${direct}#${radiance}`;
+				settledFor = direct;
+			}
+			const basis = {
+				scene: liveScene(world, entries, product),
+				layout: layoutKey(inputs),
+				sources: inputs.sources,
+				request: {
+					level,
+					sites: inputs.sites,
+					charts: inputs.charts,
+					chartOwners: options.chartOwners?.() ?? [],
+				},
+				display: solved.display,
+			};
+			if (level === 'fine' && options.live?.following()) {
+				// The light on screen follows the edit; what follows this solve is made ready behind it.
+				options.publish();
+				await options.live.prepare(basis, signal);
+				signal.throwIfAborted();
+				if (radianceKey() !== radiance || !options.current(direct)) {
+					stats.superseded += 1;
+					return options.request();
+				}
+			}
 			options.land?.();
 			show(
 				solved.display,
@@ -680,12 +707,6 @@ export function createD1Stage(options: D1StageOptions) {
 				}),
 				{ level, sites: inputs.sites, charts: inputs.charts },
 			);
-			// Whoever traces with these sources goes on when only the display is another.
-			if (!settled || !solved.stats.reused || settled.epochKey !== epochKey) {
-				settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
-				settledLight = `${direct}#${radiance}`;
-				settledFor = direct;
-			}
 			stats[level] += 1;
 			provisional = level === 'coarse';
 			if (level === 'coarse') {
@@ -696,18 +717,7 @@ export function createD1Stage(options: D1StageOptions) {
 			if (level === 'fine') {
 				installed = key;
 				shownSky = product;
-				options.live?.settled({
-					scene: liveScene(world, entries, product),
-					layout: layoutKey(inputs),
-					sources: inputs.sources,
-					request: {
-						level,
-						sites: inputs.sites,
-						charts: inputs.charts,
-						chartOwners: options.chartOwners?.() ?? [],
-					},
-					display: solved.display,
-				});
+				options.live?.settled(basis);
 			}
 			Object.assign(stats, {
 				settledMs: performance.now() - options.acceptedAt(),
@@ -782,7 +792,6 @@ export function createD1Stage(options: D1StageOptions) {
 					direct,
 					radiance,
 					key,
-					revision,
 					entries,
 					tier.sites,
 					tier.grid ?? null,

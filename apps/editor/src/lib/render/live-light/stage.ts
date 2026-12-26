@@ -91,22 +91,35 @@ export function createLiveLight(options: {
 		a?.texture === b?.texture && a?.row === b?.row;
 	/** Where the solve on screen was put. Another place has another display. */
 	let home: Targets | null = null;
-	let live: {
+	type Live = {
 		readonly scene: LiveScene;
 		readonly layout: string;
 		readonly engine: LiveEngine;
-		readonly lease: CapacityLease | null;
-	} | null = null;
+		readonly lease: CapacityLease;
+		readonly bytes: number;
+		readonly readyMs: number;
+	};
+	let live: Live | null = null;
+	/** That of a solve which is not on screen yet, while the one before it still follows edits. */
+	let next: { readonly basis: LiveBasis; readonly made: Live } | null = null;
 	/** Versions of the textures that hold the last frame; another version is another upload. */
 	const written = new Map<Texture, number>();
 	let stats: LiveStats = { refused: null, ready: false, frames: 0, readyMs: 0, bytes: 0 };
 
+	function end(made: Live | undefined | null): void {
+		made?.engine.end();
+		if (made && !made.lease.released()) made.lease.release();
+	}
+	function forgetNext(): void {
+		end(next?.made);
+		next = null;
+	}
 	function drop(): void {
 		work?.abort();
 		work = null;
 		written.clear();
-		live?.engine.end();
-		if (live?.lease && !live.lease.released()) live.lease.release();
+		forgetNext();
+		end(live);
 		live = null;
 		stats = { ...stats, ready: false, bytes: 0 };
 	}
@@ -138,7 +151,12 @@ export function createLiveLight(options: {
 		receiver.carrySurfaces(carried);
 	}
 
-	async function open(basis: LiveBasis, world: LiveWorld, signal: AbortSignal) {
+	/** What follows this solve, or why nothing can. */
+	async function make(
+		basis: LiveBasis,
+		world: LiveWorld,
+		signal: AbortSignal,
+	): Promise<Live | string> {
 		const started = performance.now();
 		const { sources, display } = basis;
 		const [made, outcome] = await Promise.all([
@@ -152,19 +170,13 @@ export function createLiveLight(options: {
 				signal,
 			),
 		]);
-		if (signal.aborted) return;
-		if (outcome.status !== 'published') {
-			stats = { ...stats, refused: outcome.reason };
-			return;
-		}
+		if (signal.aborted) return 'aborted';
+		if (outcome.status !== 'published') return outcome.reason;
 		const { kit } = outcome;
 		const banks = banksOf(display);
 		const gpu = liveBytes(kit, banks);
 		const lease = capacity().reserve(OWNER, { gpu, cpu: kitBytes(kit) }, 'reproducible-cache');
-		if (!lease) {
-			stats = { ...stats, refused: 'optical-budget' };
-			return;
-		}
+		if (!lease) return 'optical-budget';
 		let engine: LiveEngine | null = null;
 		const room = await hasRoom(device!, () => {
 			engine = createLiveEngine(device!, made, kit, banks, world);
@@ -172,14 +184,25 @@ export function createLiveLight(options: {
 		if (signal.aborted || !room) {
 			(engine as LiveEngine | null)?.end();
 			lease.release();
-			if (!room) stats = { ...stats, refused: 'out-of-memory' };
-			return;
+			return room ? 'aborted' : 'out-of-memory';
 		}
 		// The device has its own copy of the kit now.
 		lease.resize({ gpu, cpu: 0 });
-		live = { scene: basis.scene, layout: basis.layout, engine: engine!, lease };
-		stats = { ...stats, ready: true, readyMs: performance.now() - started, bytes: gpu };
+		const { scene, layout } = basis;
+		const readyMs = performance.now() - started;
+		return { scene, layout, engine: engine!, lease, bytes: gpu, readyMs };
 	}
+	function take(made: Live): void {
+		live = made;
+		stats = { ...stats, refused: null, ready: true, readyMs: made.readyMs, bytes: made.bytes };
+	}
+	/** Moving a lamp leaves everything as it was that its light is worked out with. */
+	const sameKit = ({ scene, layout }: LiveBasis): boolean =>
+		!!live?.scene.surfaces &&
+		!!scene.surfaces &&
+		live.scene.air === scene.air &&
+		sameSurfaces(live.scene.surfaces, scene.surfaces) &&
+		live.layout === layout;
 
 	/** Puts a frame into the texture that surfaces read. */
 	function put(
@@ -201,24 +224,42 @@ export function createLiveLight(options: {
 	}
 
 	return {
+		/**
+		 * Gets ready for a solve that is not on screen yet, so that no edit falls between the light
+		 * that is followed now and this one. Without room for both it is left to `settled`.
+		 */
+		async prepare(basis: LiveBasis, signal: AbortSignal): Promise<void> {
+			forgetNext();
+			const world = worldOf(basis.scene, basis.scene);
+			if (!live || typeof world === 'string' || sameKit(basis)) return;
+			const made = await make(basis, world, signal).catch(() => 'failed');
+			if (typeof made === 'string') return;
+			if (signal.aborted) {
+				end(made);
+				return;
+			}
+			next = { basis, made };
+			signal.addEventListener('abort', () => next?.made === made && forgetNext(), { once: true });
+		},
 		/** A solve is on screen: get ready to follow its lamps. */
 		settled(basis: LiveBasis): void {
 			const world = worldOf(basis.scene, basis.scene);
 			home = receiver.displayTargets();
-			// Moving a lamp leaves everything as it was that its light is worked out with.
 			if (
-				live?.scene.surfaces &&
-				basis.scene.surfaces &&
-				live.scene.air === basis.scene.air &&
-				sameSurfaces(live.scene.surfaces, basis.scene.surfaces) &&
-				live.layout === basis.layout &&
+				sameKit(basis) &&
 				typeof world !== 'string' &&
-				live.engine.rebase(banksOf(basis.display), world)
+				live!.engine.rebase(banksOf(basis.display), world)
 			) {
 				written.clear();
 				return;
 			}
+			const ready = next?.basis === basis ? next.made : null;
+			if (ready) next = null;
 			drop();
+			if (ready) {
+				take(ready);
+				return;
+			}
 			stats = { ...stats, refused: null };
 			if (!device) return;
 			if (typeof world === 'string') {
@@ -226,10 +267,18 @@ export function createLiveLight(options: {
 				return;
 			}
 			const own = (work = new AbortController());
-			open(basis, world, own.signal).catch((error: unknown) => {
-				if (own.signal.aborted) return;
-				stats = { ...stats, refused: error instanceof Error ? error.message : String(error) };
-			});
+			make(basis, world, own.signal).then(
+				(made) => {
+					if (typeof made !== 'string') {
+						if (own.signal.aborted) end(made);
+						else take(made);
+					} else if (!own.signal.aborted) stats = { ...stats, refused: made };
+				},
+				(error: unknown) => {
+					if (own.signal.aborted) return;
+					stats = { ...stats, refused: error instanceof Error ? error.message : String(error) };
+				},
+			);
 		},
 		/** The World is now this one; false when only a solve can tell its light. */
 		follow(scene: LiveScene): boolean {

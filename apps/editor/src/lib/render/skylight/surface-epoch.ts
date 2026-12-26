@@ -270,7 +270,7 @@ export function createSurfaceEpoch(
 			abandon();
 			const admitted = admit();
 			if (admitted === null) return false;
-			const { plan, layout, lease, bytes } = admitted;
+			const { plan, layout, lease } = admitted;
 			const stage: Staged = { visibility: null!, plan, lease };
 			staged = stage;
 			try {

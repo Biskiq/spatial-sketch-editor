@@ -122,8 +122,10 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		const scene = new Scene().add(lamp);
 		const calls: string[] = [];
 		let can = true;
+		let meanwhile = () => Promise.resolve();
 		const live = {
 			settled: () => void calls.push('settled'),
+			prepare: () => meanwhile(),
 			follow: ({ lights, sky }: { lights: readonly { position: readonly number[] }[]; sky: { field: { data: string } } }) => {
 				calls.push(`follow ${lights[0]!.position[0]} ${sky.field.data}`);
 				return can;
@@ -162,6 +164,8 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		return {
 			stage, calls, jobs,
 			refuse: () => (can = false),
+			/** What happens while the solve that is done gets ready to be followed. */
+			during: (edit: () => void) => (meanwhile = async () => edit()),
 			move(x: number) {
 				lamp.position.x = x;
 				scene.updateMatrixWorld(true);
@@ -202,6 +206,20 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		expect(calls).toEqual(['follow 1 noon', 'drop', 'withdraw']);
 		await run();
 		expect(jobs).toEqual(['coarse', 'fine']);
+	});
+
+	it('stays with the light that follows when an edit comes before its solve can be followed', async () => {
+		const { move, during, calls, run } = open();
+		await run();
+		move(1);
+		const from = calls.length; // One edit is followed.
+		during(() => void move(2));
+		await run();
+		// The solve for 1 is not put on screen: nothing could follow it to 2.
+		expect(calls.slice(from)).toEqual(['follow 2 noon']);
+		during(() => {});
+		await run();
+		expect(calls.slice(from)).toEqual(['follow 2 noon', 'land', 'install', 'settled']);
 	});
 
 	it('keeps the display when its surfaces are moved and can be followed, and only then', async () => {

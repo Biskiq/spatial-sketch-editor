@@ -46,6 +46,13 @@ const PHASES = {
 	'p-hour': { localHour: 11 },
 	'p-sky': { skyGain: 1.5 },
 };
+/** Drags: what is moved, for how long, and after which time the hand rests as long as it moved. */
+const DRAGS = {
+	drag: { id: lamp, seconds: 3 },
+	'screen-drag': { id: 'gallery-screen', seconds: 3 },
+	'stop-and-go': { id: 'gallery-screen', seconds: 24, rests: 12 },
+	'lamp-stop-and-go': { id: lamp, seconds: 9, rests: 3 },
+};
 /** Frames after an edit whose light is kept. */
 const KEEP = [1, 2, 4, 8, 16];
 const out = { steps: [], errors: [] };
@@ -224,31 +231,47 @@ try {
 			out.steps.push({ name, phases });
 			continue;
 		}
-		if (name === 'drag') {
-			// A lamp that is moved for three seconds, as often as pictures come.
-			const drag = await page.evaluate(async ([base, id, n]) => {
+		if (DRAGS[name]) {
+			// Something is moved for some seconds, as often as pictures come.
+			const cdp = process.env.PROFILE ? await page.context().newCDPSession(page) : null;
+			await cdp?.send('Profiler.enable');
+			await cdp?.send('Profiler.start');
+			const drag = await page.evaluate(async ([base, { id, seconds, rests }, n]) => {
 				const seen = window.liveSeen;
 				seen.edit = n;
 				seen.frame = 1000;
 				const gaps = [];
 				const edits = [];
+				/** Pictures without any light of the solve, and the reasons that came with them. */
+				let dark = 0;
+				const refused = new Set();
 				const from = performance.now();
 				let last = from;
-				while (performance.now() - from < 3000) {
+				while (performance.now() - from < seconds * 1000) {
 					const t = (performance.now() - from) / 1000;
 					const edit = performance.now();
+					// A hand that stops for a while lets a solve land in the middle of the drag.
+					if (rests && t % rests > rests / 2) {
+						await new Promise(requestAnimationFrame);
+						last = performance.now();
+						continue;
+					}
 					await window.g4Exhibition.load({ ...base, revisionId: `drag-${n}-${gaps.length}`, edit: true, moved: { id, by: [Math.sin(2 * t), 0, Math.cos(2 * t) - 1] } });
 					edits.push(performance.now() - edit);
 					await new Promise(requestAnimationFrame);
 					gaps.push(performance.now() - last);
 					last = performance.now();
+					const { live, bounce } = window.__biskiqWorldQualification.stage.snapshot().skylight;
+					if (!bounce.installed && !live.ready) dark++;
+					if (live.refused) refused.add(live.refused);
 				}
 				await new Promise((r) => setTimeout(r, 1000));
 				const say = (list) => { const a = list.toSorted((x, y) => x - y); const at = (q) => +a[Math.min(a.length - 1, Math.floor(q * a.length))]?.toFixed(1); return { n: a.length, p50: at(0.5), p95: at(0.95), most: at(1) }; };
 				const frames = seen.frames.filter((f) => f.edit === n && f.at < last);
-				return { gap: say(gaps), edit: say(edits), live: say(frames.map((f) => f.done - f.at)), gpu: say(frames.flatMap((f) => (f.gpu === undefined ? [] : [f.gpu]))) };
-			}, [base, lamp, ++n]);
-			console.log('drag', JSON.stringify(drag));
+				return { dark, refused: [...refused], gap: say(gaps), edit: say(edits), live: say(frames.map((f) => f.done - f.at)), gpu: say(frames.flatMap((f) => (f.gpu === undefined ? [] : [f.gpu]))) };
+			}, [base, DRAGS[name], ++n]);
+			console.log(name, JSON.stringify(drag));
+			if (cdp) writeFileSync(`${OUT}/${name}.cpuprofile`, JSON.stringify((await cdp.send('Profiler.stop')).profile));
 			out.steps.push({ name, ...drag });
 			const quiet = Date.now();
 			await until('ready after drag', (s) => s.bounce.installed && !s.bounce.provisional && Date.now() - quiet > 1500);
