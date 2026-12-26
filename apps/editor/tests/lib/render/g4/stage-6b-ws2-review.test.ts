@@ -533,6 +533,27 @@ describe('Stage 6b WS2 · review regressions', () => {
 			} as CausticNavigationEvaluation);
 			expect(cancelled.status).toBe('cancelled');
 			expect(pauses).toBeGreaterThanOrEqual(2);
+
+			// D1 solves no patch under glass. Light through the glass still shows there; none returns.
+			const withoutPatches = (underDielectric: boolean) =>
+				evaluateCausticNavigation({
+					request,
+					payload: {
+						...payload,
+						bindings: bindings.map((binding) => ({ ...binding, patchKey: `${binding.patchKey}~glass~x`, underDielectric })),
+					} as CausticNavigationEvaluation['payload'],
+					display: display as unknown as CausticNavigationEvaluation['display'],
+					epoch: state.queries.epoch(),
+					isLive: () => ({ live: true }),
+					shouldStop: () => false,
+					pause: async () => {},
+				} as CausticNavigationEvaluation);
+			const glassed = await withoutPatches(true);
+			expect(glassed).toMatchObject({ status: 'published' });
+			if (glassed.status !== 'published') return;
+			expect(glassed.bank.stats.mappedChartSamples).toBe(expectedMapped);
+			expect(glassed.bank.surface!.values).toEqual(surface.values);
+			expect(await withoutPatches(false)).toMatchObject({ reason: 'patch-key-mismatch' });
 		} finally {
 			state.dispose();
 		}
