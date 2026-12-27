@@ -45,6 +45,11 @@ export type PlanarRun = {
 	end(): void;
 };
 
+/** What a block may take before one has come. */
+const FIRST_GUESS = 2 ** 20;
+/** A block is made in lists that grow, and copied out of them. */
+const WHILE_MADE = 2;
+
 export function startPlanarBlocks(input: {
 	readonly scene: OpticalScene;
 	readonly setup: PlanarSetup;
@@ -58,8 +63,10 @@ export function startPlanarBlocks(input: {
 	const requests = planarBlockRequests(setup);
 	const blocks = new Array<PlanarBlock | null>(requests.length).fill(null);
 	const todo = requests.map((_, i) => i).reverse();
-	const leases: CapacityLease[] = [];
+	const leases = new Set<CapacityLease>();
 	let missing = requests.length;
+	let making = 0;
+	let largest = FIRST_GUESS;
 	let hurried = false;
 	let ended = false;
 	let refused = false;
@@ -67,12 +74,33 @@ export function startPlanarBlocks(input: {
 	const task = help?.beginPlanar(scene, setup, receivers);
 	const over = () => ended || refused;
 
-	const keep = (i: number, block: PlanarBlock) => {
-		if (over()) return;
-		const cpu = planarBlockBuffers(block).reduce((sum, { byteLength }) => sum + byteLength, 0);
+	/** Room for one more block, before anybody makes it. Without any, those under way come first. */
+	const admit = (): { readonly lease: CapacityLease | null } | null => {
+		const cpu = WHILE_MADE * largest;
 		const lease = capacity?.reserve('g4-planar-draws', { gpu: 0, cpu }, 'job-scratch') ?? null;
-		if (capacity && !lease) refused = true;
-		if (lease) leases.push(lease);
+		if (capacity && !lease) {
+			if (making === 0) refused = true;
+			return null;
+		}
+		making += 1;
+		return { lease };
+	};
+	/** What was made, or `null`. Its room is let go only now, also when nobody wants it any more. */
+	const landed = (i: number, block: PlanarBlock | null, lease: CapacityLease | null) => {
+		making -= 1;
+		if (!block || over()) {
+			lease?.release();
+			if (!block) todo.push(i);
+			return;
+		}
+		const cpu = planarBlockBuffers(block).reduce((sum, { byteLength }) => sum + byteLength, 0);
+		largest = Math.max(largest, cpu);
+		if (lease && !lease.resize({ gpu: 0, cpu })) {
+			lease.release();
+			refused = true;
+			return;
+		}
+		if (lease) leases.add(lease);
 		blocks[i] = block;
 		missing -= 1;
 	};
@@ -85,28 +113,47 @@ export function startPlanarBlocks(input: {
 		let own: ReturnType<typeof openPlanarDraws> | null = null;
 		while (missing > 0 && !over()) {
 			const helpers = ready ? (task?.helpers() ?? []) : [];
+			let full = false;
 			for (const helper of helpers)
-				while (helper.room > 0 && todo.length) {
+				while (helper.room > 0 && todo.length && !full) {
+					const room = admit();
+					if (!room) {
+						full = true;
+						break;
+					}
 					const i = todo.pop()!;
-					void helper.draw(requests[i]!).then((block) => {
-						if (block) keep(i, block);
-						else todo.push(i);
-						wake();
-					});
+					void helper.draw(requests[i]!).then(
+						(block) => (landed(i, block, room.lease), wake()),
+						() => (landed(i, null, room.lease), wake()),
+					);
 				}
+			if (refused) break;
 			// Whoever has helpers leaves it to them until somebody waits.
-			if (todo.length && ready && (hurried || !helpers.length)) {
-				const i = todo.pop()!;
-				if (!own) {
-					const index = await runCooperativeSteps(openPlanarReceiversSteps(receivers), clock, over);
-					if (!index) break;
-					own = openPlanarDraws(scene, index.value, setup);
+			if (todo.length && !full && ready && (hurried || !helpers.length)) {
+				const room = admit();
+				if (refused) break;
+				if (room) {
+					const i = todo.pop()!;
+					let block: PlanarBlock | null = null;
+					try {
+						if (!own) {
+							const index = await runCooperativeSteps(
+								openPlanarReceiversSteps(receivers),
+								clock,
+								over,
+							);
+							if (index) own = openPlanarDraws(scene, index.value, setup);
+						}
+						if (own)
+							block =
+								(await runCooperativeSteps(own.steps(requests[i]!), clock, over))?.value ?? null;
+					} finally {
+						landed(i, block, room.lease);
+					}
+					// Helpers may have asked for more meanwhile.
+					await yieldToAll();
+					continue;
 				}
-				const block = await runCooperativeSteps(own.steps(requests[i]!), clock, over);
-				if (block) keep(i, block.value);
-				// Helpers may have asked for more meanwhile.
-				await yieldToAll();
-				continue;
 			}
 			await new Promise<void>((resolve) => (wake = resolve));
 		}
@@ -123,7 +170,8 @@ export function startPlanarBlocks(input: {
 		},
 		end() {
 			ended = true;
-			for (const lease of leases.splice(0)) lease.release();
+			for (const lease of leases) lease.release();
+			leases.clear();
 			task?.end();
 			wake();
 		},
