@@ -49,7 +49,7 @@ export function worldObjects(
 ): WorldObjects {
 	const looks = new Map<object, string>();
 	return new Map(
-		Array.from(scene.occurrences, ([path, { record, materials, bounds }]) => {
+		Array.from(scene.occurrences, ([path, { record, parity, solid, materials, bounds }]) => {
 			const surfaces = materials.map((material) => {
 				if (!material) return '';
 				const { id, drawableId, ...look } = material;
@@ -61,7 +61,7 @@ export function worldObjects(
 			return [
 				path,
 				{
-					is: [record.mesh, ...record.world, ...surfaces].join(),
+					is: [record.mesh, parity, solid?.status ?? '', ...record.world, ...surfaces].join(),
 					min: min.toArray(),
 					max: max.toArray(),
 				},

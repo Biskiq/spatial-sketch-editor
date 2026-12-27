@@ -410,4 +410,169 @@ export class ResidentSourceAccumulator {
 	}
 }
 
+/**
+ * Pack sparse telescoping integer deposits from a multi-cell partition into
+ * GPU upload words `[slotIndex, lo, hi, 0]` for `addSparseI64`.
+ */
+export function packTelescopingSparseDeltas(input: {
+	readonly leafCount: number;
+	readonly rep: number;
+	readonly lane: number;
+	readonly leafIndices: readonly number[];
+	readonly values: readonly number[];
+	readonly quantum: number;
+	readonly uniformU: number;
+	readonly sign?: 1 | -1;
+}): Uint32Array {
+	const sign = input.sign ?? 1;
+	const qShares = roundPartitionTelescoping(input.values, input.quantum, input.uniformU);
+	const out: number[] = [];
+	for (let i = 0; i < input.leafIndices.length; i++) {
+		const q = qShares[i]! * sign;
+		if (q === 0) continue;
+		const [lo, hi] = i53ToLimbs(q);
+		const slot = (input.rep * input.leafCount + input.leafIndices[i]!) * 3 + input.lane;
+		out.push(slot, lo, hi, 0);
+	}
+	return Uint32Array.from(out);
+}
+
+/**
+ * Area-weighted adaptive 1 m page split contrast evaluated strictly on independent
+ * pilot replicate vectors (never production estimation samples):
+ *
+ *   C = Σ (m_j² / a_j) − m² / A − (Σ (Var(m_j) / a_j) − Var(m) / A)
+ *
+ * Returns the page-local split decision per 1 m page with 2:1 neighbor level closure
+ * (never coarsening below the 0.125 m exhibition base or breaking fixed probes).
+ */
+export type AdaptivePageDecision = {
+	readonly pageId: number;
+	readonly chartKey: string;
+	readonly gridX: number;
+	readonly gridY: number;
+	/** Target quadtree depth within the 1 m page (0 = 1 m, 3 = 0.125 m, 4+ = refined). */
+	readonly targetDepth: number;
+	readonly contrast: number;
+	readonly pooledMean: number;
+	readonly pooledSe: number;
+};
+
+export function evaluateAdaptivePageSplits(input: {
+	readonly directory: ResidentPageDirectory;
+	/** Pilot replicate extensive sums `[rep][leaf]` (length = replicates * leafCount). */
+	readonly pilotReplicateLeafSums: Float64Array;
+	readonly replicates: number;
+	/** Minimum depth preserved on exhibition base (3 = 0.125 m). */
+	readonly minDepth?: number;
+	readonly maxDepth?: number;
+	/** Positive contrast threshold above noise floor to trigger refinement. */
+	readonly contrastFloor?: number;
+}): readonly AdaptivePageDecision[] {
+	const { directory, pilotReplicateLeafSums, replicates } = input;
+	const minDepth = input.minDepth ?? 3;
+	const maxDepth = input.maxDepth ?? 5;
+	const contrastFloor = input.contrastFloor ?? 1e-12;
+	const R = Math.max(1, replicates);
+	const leafCount = directory.leafCount;
+
+	const rawDecisions: {
+		pageId: number;
+		chartKey: string;
+		gridX: number;
+		gridY: number;
+		targetDepth: number;
+		contrast: number;
+		pooledMean: number;
+		pooledSe: number;
+	}[] = [];
+
+	const pageByCoord = new Map<string, number>();
+
+	for (const page of directory.pages) {
+		pageByCoord.set(`${page.chartKey}\0${page.gridX},${page.gridY}`, page.pageId);
+		const A = Math.max(1e-12, page.coveredAreaM2);
+		const count = page.leafEnd - page.leafStart;
+		const pageRep = new Float64Array(R);
+		let maxLeafDepth = minDepth;
+		let sumChildEnergy = 0;
+		let sumChildVarOverArea = 0;
+
+		for (let k = page.leafStart; k < page.leafEnd; k++) {
+			const li = directory.pageLeaves[k]!;
+			const aj = Math.max(1e-12, directory.leafAreasM2[li]!);
+			const d = directory.leafDepth[li]!;
+			if (d > maxLeafDepth) maxLeafDepth = d;
+			let mj = 0;
+			for (let r = 0; r < R; r++) {
+				const v = pilotReplicateLeafSums[r * leafCount + li]!;
+				mj += v;
+				pageRep[r]! += v;
+			}
+			mj /= R;
+			let ssj = 0;
+			for (let r = 0; r < R; r++) {
+				const diff = pilotReplicateLeafSums[r * leafCount + li]! - mj;
+				ssj += diff * diff;
+			}
+			const varMeanJ = R > 1 ? ssj / (R * (R - 1)) : 0;
+			sumChildEnergy += (mj * mj) / aj;
+			sumChildVarOverArea += varMeanJ / aj;
+		}
+
+		let m = 0;
+		for (let r = 0; r < R; r++) m += pageRep[r]!;
+		m /= R;
+		let ss = 0;
+		for (let r = 0; r < R; r++) {
+			const diff = pageRep[r]! - m;
+			ss += diff * diff;
+		}
+		const varMean = R > 1 ? ss / (R * (R - 1)) : 0;
+		const contrast = sumChildEnergy - (m * m) / A - (sumChildVarOverArea - varMean / A);
+
+		let targetDepth = Math.max(minDepth, Math.min(maxDepth, maxLeafDepth));
+		if (count > 1 && contrast > contrastFloor && targetDepth < maxDepth) {
+			targetDepth = Math.min(maxDepth, targetDepth + 1);
+		}
+		rawDecisions.push({
+			pageId: page.pageId,
+			chartKey: page.chartKey,
+			gridX: page.gridX,
+			gridY: page.gridY,
+			targetDepth,
+			contrast,
+			pooledMean: m,
+			pooledSe: Math.sqrt(Math.max(0, varMean)),
+		});
+	}
+
+	// Enforce 2:1 neighbor balance across adjacent 1 m pages on the same chart.
+	let changed = true;
+	let passes = 0;
+	while (changed && passes < 16) {
+		changed = false;
+		passes++;
+		for (const d of rawDecisions) {
+			const neighbors = [
+				`${d.chartKey}\0${d.gridX - 1},${d.gridY}`,
+				`${d.chartKey}\0${d.gridX + 1},${d.gridY}`,
+				`${d.chartKey}\0${d.gridX},${d.gridY - 1}`,
+				`${d.chartKey}\0${d.gridX},${d.gridY + 1}`,
+			];
+			for (const nKey of neighbors) {
+				const nId = pageByCoord.get(nKey);
+				if (nId === undefined) continue;
+				const nb = rawDecisions[nId]!;
+				if (nb.targetDepth > d.targetDepth + 1) {
+					d.targetDepth = nb.targetDepth - 1;
+					changed = true;
+				}
+			}
+		}
+	}
+
+	return rawDecisions;
+}
+
 export type { ReceiverCell };

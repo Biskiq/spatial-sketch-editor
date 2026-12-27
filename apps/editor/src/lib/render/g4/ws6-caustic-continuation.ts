@@ -257,7 +257,11 @@ import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiv
 import { reflectedSourcesOf } from './reflected-gather';
 import { buildOpaqueBlockerCacheSteps, certifiedDistantOcclusionSteps } from './caster-visibility';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
-import { buildResidentPageDirectory, type ResidentPageDirectory } from './resident-pages';
+import {
+	buildResidentPageDirectory,
+	evaluateAdaptivePageSplits,
+	type ResidentPageDirectory,
+} from './resident-pages';
 import {
 	mergeResidentFields,
 	residentFieldBytes,
@@ -518,6 +522,8 @@ export const designCausticProduction = (
 	paths?: PathRecorder,
 	/** Hears of the cells before the plan is done. */
 	onPartition?: (partition: Ws6PartitionRefinement) => void,
+	/** Optional persistent spatial pilot repair cache. */
+	pilotRepair?: import('./pilot-repair').PilotRepairCache,
 ): Promise<PlannedProduction> =>
 	planProduction({
 		scene,
@@ -531,6 +537,7 @@ export const designCausticProduction = (
 			...(aims ? { aims } : {}),
 			...(paths ? { paths } : {}),
 			...(onPartition ? { onPartition } : {}),
+			...(pilotRepair ? { pilotRepair } : {}),
 		},
 	});
 
@@ -2688,6 +2695,73 @@ async function runProductionSession(
 					});
 				}
 				sliceClock.beginUnit('ws6-partition-select');
+				let pageSplitCellIds: string[] | undefined;
+				if (resolveG4ExecutionMode() !== 'incumbent') {
+					const basePageDir = buildResidentPageDirectory(activeMesh);
+					const pilotRepLeafSums = new Float64Array(WS6_REPLICATE_COUNT * basePageDir.leafCount);
+					for (const stream of streams) {
+						for (const obs of [...stream.a, ...stream.b]) {
+							const li = basePageDir.leafIndexById.get(obs.cellId);
+							if (li === undefined) continue;
+							const firstColon = obs.rootId.indexOf(':');
+							const secondColon = obs.rootId.indexOf(':', firstColon + 1);
+							const rep =
+								firstColon >= 0 && secondColon > firstColon
+									? Number(obs.rootId.slice(firstColon + 1, secondColon))
+									: 0;
+							if (rep >= 0 && rep < WS6_REPLICATE_COUNT) {
+								pilotRepLeafSums[rep * basePageDir.leafCount + li]! += obs.weight;
+							}
+						}
+					}
+					const pageDecisions = evaluateAdaptivePageSplits({
+						directory: basePageDir,
+						pilotReplicateLeafSums: pilotRepLeafSums,
+						replicates: WS6_REPLICATE_COUNT,
+						minDepth: 3,
+						maxDepth: 5,
+						contrastFloor: 1e-3,
+					});
+					// Rank pages with statistically significant positive pilot contrast above noise
+					// and cap targeted boundary splits so total leaves stay compact and well-conditioned.
+					const rankedPages = pageDecisions
+						.filter((d) => {
+							const page = basePageDir.pages[d.pageId]!;
+							const noiseFloor = (4 * d.pooledSe * d.pooledSe) / Math.max(1e-6, page.coveredAreaM2);
+							return d.contrast > Math.max(1e-3, noiseFloor);
+						})
+						.sort((a, b) => b.contrast - a.contrast);
+					const seeds: string[] = [];
+					const maxExtraSplits = Math.max(
+						0,
+						Math.min(128, Math.floor((budget.maxLeaves - activeMesh.leafCount) / 8)),
+					);
+					for (const d of rankedPages) {
+						if (seeds.length >= maxExtraSplits) break;
+						const page = basePageDir.pages[d.pageId]!;
+						// Pick the highest-energy pilot leaves in this high-contrast page.
+						const pageCandidates: { readonly leafId: string; readonly sum: number }[] = [];
+						for (let k = page.leafStart; k < page.leafEnd; k++) {
+							const li = basePageDir.pageLeaves[k]!;
+							if (basePageDir.leafDepth[li]! >= d.targetDepth) continue;
+							let leafSum = 0;
+							for (let r = 0; r < WS6_REPLICATE_COUNT; r++) {
+								leafSum += pilotRepLeafSums[r * basePageDir.leafCount + li]!;
+							}
+							if (leafSum > 0)
+								pageCandidates.push({ leafId: basePageDir.leafIds[li]!, sum: leafSum });
+						}
+						pageCandidates.sort((a, b) => b.sum - a.sum);
+						for (const cand of pageCandidates.slice(0, 8)) {
+							if (seeds.length >= maxExtraSplits) break;
+							seeds.push(cand.leafId);
+						}
+					}
+					if (seeds.length > 0) {
+						pageSplitCellIds = seeds;
+						labels.add(`resident-page-splits:${seeds.length}`);
+					}
+				}
 				const selectionRun = await runWs6MeshSteps(
 					ws6AdaptivePartitionSteps({
 						mesh: activeMesh,
@@ -2695,6 +2769,7 @@ async function runProductionSession(
 						productionRoots: budget.replicates * budget.rootsPerReplicate,
 						maxLiveCells: budget.maxLeaves,
 						...(adaptiveFreeBytes !== null ? { maxBytes: adaptiveFreeBytes } : {}),
+						...(pageSplitCellIds ? { extraSplitCellIds: pageSplitCellIds } : {}),
 					}),
 					sliceClock,
 					designStopped,
@@ -3909,6 +3984,15 @@ async function runProductionSession(
 							pRes.replicateSums.sums.byteLength;
 						if (!admitNumericBuffer(`planar:${sourceId}`, pBytes, 'g4-planar-field'))
 							return refused();
+						if (residentSession?.foldPlanarSums && residentSources.has(sourceId)) {
+							const folded = await residentSession.foldPlanarSums({
+								sourceId,
+								planarReplicateSums: pRes.replicateSums,
+								rootsPerReplicate: pRes.drawsPerReplicate,
+								sign: 1,
+							});
+							if (folded) labels.add('resident-planar-i64-folded');
+						}
 					}
 				}
 			}
@@ -4460,6 +4544,9 @@ async function runProductionSession(
 						expectedChannelUnits: lanes.basis.channels.map((channel) => channel.unit),
 						...(spectralFirst ? { spectralFirst: true } : {}),
 						kept: observers.overlaps,
+						...(observers.projectQToPatches
+							? { gpuProjectQToPatches: observers.projectQToPatches }
+							: {}),
 						sourceUnits: snapshot.units.source,
 						expectedSourceUnits: snapshot.units.source,
 						isLive: () => ({ live: !halted(), reason: 'superseded' }),
@@ -4470,6 +4557,7 @@ async function runProductionSession(
 				sliceClock.beginUnit(SESSION_PHASE);
 				if (!rhs.ok && rhs.reason === 'cancelled') return cancelled();
 				if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
+				for (const rhsLabel of rhs.provenance.labels) labels.add(rhsLabel);
 				await pause();
 				if (halted()) return cancelled();
 				sliceClock.beginUnit('rhs-resident');

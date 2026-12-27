@@ -790,7 +790,11 @@ export function createLiveCaustics(
 				[kernels.show, bound.show, ...steps],
 			]);
 			if (!reading) {
-				const copy = device.createBuffer({ size: MOST_JOBS * 4, usage: USAGE.read | USAGE.to });
+				const copy = device.createBuffer({
+					size: MOST_JOBS * 4,
+					usage: USAGE.read | USAGE.to,
+					label: 'live-light:caustics-probes',
+				});
 				encoder.copyBufferToBuffer(landed, 0, copy, 0, MOST_JOBS * 4);
 				const asked = jobs.map(({ key }, i) => [key, burst * counts[i]!] as const);
 				// Mapped once this frame has been submitted.

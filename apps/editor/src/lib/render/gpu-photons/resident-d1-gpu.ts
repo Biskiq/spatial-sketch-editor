@@ -249,7 +249,9 @@ struct ProjectUniforms {
 @compute @workgroup_size(64) fn projectQToPatches(@builtin(global_invocation_id) g: vec3u) {
 	if (g.x >= pu.patchCount) { return; }
 	let p = g.x;
-	var sum = vec3f(0.0);
+	var sumRhs = vec3f(0.0);
+	var sumInc = vec3f(0.0);
+	var sumRho = vec3f(0.0);
 	let e0 = pRowPtr[p];
 	let e1 = pRowPtr[p + 1u];
 	for (var e = e0; e < e1; e++) {
@@ -257,11 +259,22 @@ struct ProjectUniforms {
 		let share = pAreaShare[e];
 		let r = vec3f(cellRho[c * 3u], cellRho[c * 3u + 1u], cellRho[c * 3u + 2u]);
 		let irr = vec3f(cellIrradiance[c * 3u], cellIrradiance[c * 3u + 1u], cellIrradiance[c * 3u + 2u]);
-		sum += share * r * irr;
+		let lit = share * irr;
+		sumInc += lit;
+		sumRhs += lit * r;
+		sumRho += share * r;
 	}
-	causticRhsOut[p * 3u] = sum.x;
-	causticRhsOut[p * 3u + 1u] = sum.y;
-	causticRhsOut[p * 3u + 2u] = sum.z;
+	let naive = sumInc * sumRho;
+	let o = p * 9u;
+	causticRhsOut[o] = sumRhs.x;
+	causticRhsOut[o + 1u] = sumRhs.y;
+	causticRhsOut[o + 2u] = sumRhs.z;
+	causticRhsOut[o + 3u] = sumInc.x;
+	causticRhsOut[o + 4u] = sumInc.y;
+	causticRhsOut[o + 5u] = sumInc.z;
+	causticRhsOut[o + 6u] = naive.x;
+	causticRhsOut[o + 7u] = naive.y;
+	causticRhsOut[o + 8u] = naive.z;
 }
 
 struct D1Uniforms {
@@ -359,8 +372,22 @@ export type GpuD1Solver = {
 		readonly cellIdx: Uint32Array;
 		readonly areaShare: Float32Array;
 		readonly cellRho: Float32Array;
-		readonly cellIrradiance: Float32Array;
+		readonly cellIrradiance?: Float32Array;
+		readonly gpuCellIrradiance?: GpuBuffer;
 	}): Promise<Float64Array | null>;
+	projectQToPatchesFull(input: {
+		readonly patchCount: number;
+		readonly rowPtr: Uint32Array;
+		readonly cellIdx: Uint32Array;
+		readonly areaShare: Float32Array;
+		readonly cellRho: Float32Array;
+		readonly cellIrradiance?: Float32Array;
+		readonly gpuCellIrradiance?: GpuBuffer;
+	}): Promise<{
+		readonly rhs: Float64Array;
+		readonly incident: Float64Array;
+		readonly naiveProduct: Float64Array;
+	} | null>;
 	/**
 	 * Solve `(I - K) B = b` (or global edit correction `(I - K) δ = b - (I - K) B_seed`)
 	 * on the Canvas GPU and certify with the global weighted residual + packed perturbation bound.
@@ -511,72 +538,128 @@ export async function createGpuD1Solver(
 		return entry;
 	}
 
+	const projectQToPatchesFull: GpuD1Solver['projectQToPatchesFull'] = async ({
+		patchCount,
+		rowPtr,
+		cellIdx,
+		areaShare,
+		cellRho,
+		cellIrradiance,
+		gpuCellIrradiance,
+	}) => {
+		if (patchCount === 0) {
+			return {
+				rhs: new Float64Array(0),
+				incident: new Float64Array(0),
+				naiveProduct: new Float64Array(0),
+			};
+		}
+		if (!gpuCellIrradiance && !cellIrradiance) return null;
+		const outBytes = Math.max(16, patchCount * 9 * 4);
+		const rPtrBytes = Math.max(16, rowPtr.byteLength);
+		const cIdxBytes = Math.max(16, cellIdx.byteLength);
+		const shareBytes = Math.max(16, areaShare.byteLength);
+		const rhoBytes = Math.max(16, cellRho.byteLength);
+		const irrBytes = gpuCellIrradiance ? 0 : Math.max(16, cellIrradiance!.byteLength);
+		const projGpuBytes =
+			16 + rPtrBytes + cIdxBytes + shareBytes + rhoBytes + irrBytes + 2 * outBytes;
+		const projCpuBytes = outBytes + patchCount * 9 * 8;
+		const projLease =
+			capacity?.reserve(
+				'gpu-d1-project-q',
+				{ gpu: projGpuBytes, cpu: projCpuBytes },
+				'job-scratch',
+			) ?? null;
+		if (capacity && !projLease) return null;
+		const bufs: GpuBuffer[] = [];
+		let group: unknown = null;
+		try {
+			const upload = (arr: Uint32Array | Float32Array) => {
+				const b = device.createBuffer({
+					size: Math.max(16, arr.byteLength),
+					usage: USAGE.storage | USAGE.to,
+				});
+				bufs.push(b);
+				device.queue.writeBuffer(b, 0, arr);
+				return b;
+			};
+			let uBuf!: GpuBuffer;
+			let rPtrBuf!: GpuBuffer;
+			let cIdxBuf!: GpuBuffer;
+			let shareBuf!: GpuBuffer;
+			let rhoBuf!: GpuBuffer;
+			let irrBuf!: GpuBuffer;
+			let outBuf!: GpuBuffer;
+			let readBuf!: GpuBuffer;
+			const ok = await hasRoom(device, () => {
+				uBuf = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to });
+				bufs.push(uBuf);
+				rPtrBuf = upload(rowPtr);
+				cIdxBuf = upload(cellIdx);
+				shareBuf = upload(areaShare);
+				rhoBuf = upload(cellRho);
+				irrBuf = gpuCellIrradiance ?? upload(cellIrradiance!);
+				outBuf = device.createBuffer({
+					size: outBytes,
+					usage: USAGE.storage | USAGE.from | USAGE.to,
+				});
+				readBuf = device.createBuffer({
+					size: outBytes,
+					usage: USAGE.read | USAGE.to,
+					label: 'gpu-d1:project-q-rhs',
+				});
+				bufs.push(outBuf, readBuf);
+			});
+			if (!ok) return null;
+			device.queue.writeBuffer(uBuf, 0, Uint32Array.of(patchCount, 0, 0, 0));
+			group = device.createBindGroup({
+				layout: projectLayout,
+				entries: [uBuf, rPtrBuf, cIdxBuf, shareBuf, rhoBuf, irrBuf, outBuf].map(
+					(buffer, binding) => ({ binding, resource: { buffer } }),
+				),
+			});
+			const enc = device.createCommandEncoder();
+			const pass = enc.beginComputePass();
+			pass.setPipeline(projectPipeline);
+			pass.setBindGroup(0, group);
+			pass.dispatchWorkgroups(Math.ceil(patchCount / 64));
+			pass.end();
+			enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, outBytes);
+			device.queue.submit([enc.finish()]);
+			await readBuf.mapAsync(MAP_READ, 0, outBytes);
+			const f32 = new Float32Array(readBuf.getMappedRange(0, outBytes), 0, patchCount * 9);
+			const rhs = new Float64Array(patchCount * 3);
+			const incident = new Float64Array(patchCount * 3);
+			const naiveProduct = new Float64Array(patchCount * 3);
+			for (let p = 0; p < patchCount; p++) {
+				const s = p * 9;
+				const d = p * 3;
+				rhs[d] = f32[s]!;
+				rhs[d + 1] = f32[s + 1]!;
+				rhs[d + 2] = f32[s + 2]!;
+				incident[d] = f32[s + 3]!;
+				incident[d + 1] = f32[s + 4]!;
+				incident[d + 2] = f32[s + 5]!;
+				naiveProduct[d] = f32[s + 6]!;
+				naiveProduct[d + 1] = f32[s + 7]!;
+				naiveProduct[d + 2] = f32[s + 8]!;
+			}
+			readBuf.unmap();
+			return { rhs, incident, naiveProduct };
+		} finally {
+			releaseGpuObject(device, group);
+			for (const b of bufs) b.destroy();
+			projLease?.release();
+		}
+	};
+
 	return {
 		device,
 		release: dropCachedOp,
-		async projectQToPatches({ patchCount, rowPtr, cellIdx, areaShare, cellRho, cellIrradiance }) {
-			if (patchCount === 0) return new Float64Array(0);
-			const outBytes = patchCount * 3 * 4;
-			const bufs: GpuBuffer[] = [];
-			let group: unknown = null;
-			try {
-				const upload = (arr: Uint32Array | Float32Array) => {
-					const b = device.createBuffer({
-						size: Math.max(16, arr.byteLength),
-						usage: USAGE.storage | USAGE.to,
-					});
-					bufs.push(b);
-					device.queue.writeBuffer(b, 0, arr);
-					return b;
-				};
-				let uBuf!: GpuBuffer;
-				let rPtrBuf!: GpuBuffer;
-				let cIdxBuf!: GpuBuffer;
-				let shareBuf!: GpuBuffer;
-				let rhoBuf!: GpuBuffer;
-				let irrBuf!: GpuBuffer;
-				let outBuf!: GpuBuffer;
-				let readBuf!: GpuBuffer;
-				const ok = await hasRoom(device, () => {
-					uBuf = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to });
-					bufs.push(uBuf);
-					rPtrBuf = upload(rowPtr);
-					cIdxBuf = upload(cellIdx);
-					shareBuf = upload(areaShare);
-					rhoBuf = upload(cellRho);
-					irrBuf = upload(cellIrradiance);
-					outBuf = device.createBuffer({
-						size: outBytes,
-						usage: USAGE.storage | USAGE.from | USAGE.to,
-					});
-					readBuf = device.createBuffer({ size: outBytes, usage: USAGE.read | USAGE.to });
-					bufs.push(outBuf, readBuf);
-				});
-				if (!ok) return null;
-				device.queue.writeBuffer(uBuf, 0, Uint32Array.of(patchCount, 0, 0, 0));
-				group = device.createBindGroup({
-					layout: projectLayout,
-					entries: [uBuf, rPtrBuf, cIdxBuf, shareBuf, rhoBuf, irrBuf, outBuf].map(
-						(buffer, binding) => ({ binding, resource: { buffer } }),
-					),
-				});
-				const enc = device.createCommandEncoder();
-				const pass = enc.beginComputePass();
-				pass.setPipeline(projectPipeline);
-				pass.setBindGroup(0, group);
-				pass.dispatchWorkgroups(Math.ceil(patchCount / 64));
-				pass.end();
-				enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, outBytes);
-				device.queue.submit([enc.finish()]);
-				await readBuf.mapAsync(MAP_READ, 0, outBytes);
-				const f32 = new Float32Array(readBuf.getMappedRange(0, outBytes));
-				const out = Float64Array.from(f32);
-				readBuf.unmap();
-				return out;
-			} finally {
-				releaseGpuObject(device, group);
-				for (const b of bufs) b.destroy();
-			}
+		projectQToPatchesFull,
+		async projectQToPatches(input) {
+			const full = await projectQToPatchesFull(input);
+			return full ? full.rhs : null;
 		},
 
 		async solve({ packed, b, seed, tolerance, maxIterations = 96 }) {
@@ -618,8 +701,16 @@ export async function createGpuD1Solver(
 					pongBuf = device.createBuffer({ size: vecBytes, usage: rw });
 					statsBuf = device.createBuffer({ size: statsBytes, usage: rw });
 					reducedBuf = device.createBuffer({ size: 16, usage: rw });
-					reducedReadBuf = device.createBuffer({ size: 16, usage: USAGE.read | USAGE.to });
-					xReadBuf = device.createBuffer({ size: vecBytes, usage: USAGE.read | USAGE.to });
+					reducedReadBuf = device.createBuffer({
+						size: 16,
+						usage: USAGE.read | USAGE.to,
+						label: 'gpu-d1:certify-residual',
+					});
+					xReadBuf = device.createBuffer({
+						size: vecBytes,
+						usage: USAGE.read | USAGE.to,
+						label: 'gpu-d1:solution-x',
+					});
 					bufs.push(uBuf, rhsBuf, pingBuf, pongBuf, statsBuf, reducedBuf, reducedReadBuf, xReadBuf);
 				});
 				if (!ok) return null;

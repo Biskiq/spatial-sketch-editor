@@ -358,6 +358,15 @@ export function createSceneHost(
 	const pilotRepair = createPilotRepairCache(capacity);
 	const lanes = createKeptLanes(capacity);
 	const overlaps = createKeptOverlaps(capacity);
+	const gpuProjectQToPatches: import('../g4/caustic-rhs').GpuProjectQToPatches | undefined =
+		hostOptions.spawnTileWorker
+			? async (projInput) => {
+					if (resolveG4ExecutionMode() === 'incumbent') return null;
+					const solver = await openGpuD1();
+					if (!solver) return null;
+					return solver.projectQToPatchesFull(projInput);
+				}
+			: undefined;
 	const producing = {
 		capacity,
 		relightable: relightStore,
@@ -365,6 +374,8 @@ export function createSceneHost(
 		pilotRepair,
 		lanes,
 		overlaps,
+		...(gpuProjectQToPatches ? { projectQToPatches: gpuProjectQToPatches } : {}),
+		...(gpuPhotons ? { paths: gpuPhotons } : {}),
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
 	};
 	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity, device }) : null;
@@ -402,14 +413,17 @@ export function createSceneHost(
 		quiet = setTimeout(() => {
 			quiet = null;
 			const { maxLeaves } = DEFAULT_CAUSTIC_BUDGET;
-			tileHelpers.expectDesign(scene, DEFAULT_CAUSTIC_BUDGET);
+			// Only the incumbent overlaps a tile-worker planner with GEN 1 first-light; resident modes
+			// plan directly on the Canvas device via `gpuPhotons` with shared `pilotRepair`.
+			if (resolveG4ExecutionMode() === 'incumbent') {
+				tileHelpers.expectDesign(scene, DEFAULT_CAUSTIC_BUDGET);
+			}
 			const epoch = scene.epoch();
 			asked = false;
 			const prepare = (budget: CausticBudget, looksUp: boolean, behind: () => Promise<void>) =>
 				prepareReceivers({ scene, budget, capacity, behind, looksUp });
-			// Only the incumbent takes a first look, on receivers of its own.
 			if (resolveG4ExecutionMode() !== 'incumbent') {
-				void prepare(DEFAULT_CAUSTIC_BUDGET, false, yieldTask);
+				void prepare(DEFAULT_CAUSTIC_BUDGET, true, yieldTask);
 				return;
 			}
 			const first = { ...DEFAULT_CAUSTIC_BUDGET, coarsenAbove: firstLightLeaves(maxLeaves) };
@@ -792,7 +806,24 @@ export function createSceneHost(
 			emit(context, { outcome }, true);
 			return;
 		}
-		// Neither finished light nor a design is at hand: a helper plans while this worker shows a first look.
+		// Neither finished light nor a design is at hand:
+		// In resident modes with GPU workers, skip disposable GEN 1 and plan directly on the Canvas device in
+		// `causticAllocateProduct` (zero relay IPC, shared `receiverGeometryCache` + `pilotRepair`).
+		if (
+			next &&
+			tileHelpers &&
+			scene.current(epoch) &&
+			resolveG4ExecutionMode() !== 'incumbent' &&
+			job.designEpochTag === 'first-light'
+		) {
+			const outcome: CausticResidentOutcome = {
+				status: 'cancelled',
+				epoch,
+				reason: 'design-ready',
+			};
+			emit(context, { outcome }, true);
+			return;
+		}
 		if (next && tileHelpers && scene.current(epoch)) {
 			designing = {
 				key: next.key,
@@ -803,17 +834,6 @@ export function createSceneHost(
 					aims: designs.aims(),
 				}),
 			};
-			if (resolveG4ExecutionMode() !== 'incumbent' && job.designEpochTag === 'first-light') {
-				// Replace disposable GEN 1 with the first balanced prefix of the final continuation,
-				// preserving overlapped GPU design/planning in `tileHelpers.beginDesign`.
-				const outcome: CausticResidentOutcome = {
-					status: 'cancelled',
-					epoch,
-					reason: 'design-ready',
-				};
-				emit(context, { outcome }, true);
-				return;
-			}
 		}
 		releaseAllContinuations('superseded');
 		const previous = causticRunning;

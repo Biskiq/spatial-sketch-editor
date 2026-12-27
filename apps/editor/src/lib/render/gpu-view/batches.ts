@@ -112,7 +112,8 @@ export async function openBatches(options: {
 	const lease: CapacityLease | null =
 		capacity?.reserve(owner, { gpu: bytes, cpu: 0 }, 'job-scratch') ?? null;
 	if (capacity && !lease) return null;
-	const buffer = (size: number, usage: number) => device.createBuffer({ size, usage });
+	const buffer = (size: number, usage: number, label?: string) =>
+		device.createBuffer({ size, usage, ...(label ? { label } : {}) });
 	const makeSlot = (): Slot => {
 		const list = buffer(4 * BATCH, USAGE.storage | USAGE.to);
 		const sums = buffer(BATCH * SUM_BYTES, USAGE.storage | USAGE.from | USAGE.to);
@@ -129,7 +130,7 @@ export async function openBatches(options: {
 			sums,
 			uniform,
 			group,
-			result: buffer(BATCH * SUM_BYTES, USAGE.read | USAGE.to),
+			result: buffer(BATCH * SUM_BYTES, USAGE.read | USAGE.to, 'gpu-view:tile-readback'),
 		};
 	};
 	const slots: Slot[] = [];

@@ -127,10 +127,10 @@ export async function openDirectionalGpu(
 		];
 		const buffers: GpuBuffer[] = [];
 		let bytes = 0;
-		const make = (size: number, usage: number) => {
+		const make = (size: number, usage: number, label?: string) => {
 			bytes += size;
 			if (bytes > DIRECTIONAL_GPU_BYTES) throw new RangeError('directional-gpu-bytes');
-			const buffer = device!.createBuffer({ size, usage });
+			const buffer = device!.createBuffer({ size, usage, ...(label ? { label } : {}) });
 			buffers.push(buffer);
 			return buffer;
 		};
@@ -166,7 +166,8 @@ export async function openDirectionalGpu(
 				steps: make(64 * geometry.steps, into),
 				columns: make(16 * table.width * table.height, into),
 			};
-			for (let i = 0; i < AHEAD; i += 1) answers.push(make(answerBytes, USAGE.read | USAGE.to));
+			for (let i = 0; i < AHEAD; i += 1)
+				answers.push(make(answerBytes, USAGE.read | USAGE.to, 'gpu-atmosphere:lut-readback'));
 		});
 		try {
 			if (!room) return null;

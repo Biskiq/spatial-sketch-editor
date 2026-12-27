@@ -25,6 +25,7 @@ import {
 import {
 	packWs6LaneShapeForGpu,
 	splitF64ToDf,
+	verifyLaneComponentsFp64,
 } from '$lib/render/gpu-photons/resident-reconstruct-gpu';
 import {
 	buildResidentPageDirectory,
@@ -45,6 +46,15 @@ import type { ForwardTransportContext } from '$lib/render/g4/forward-transport';
 import type { ReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import type { Ws6LaneShape } from '$lib/render/g4/ws6-reconstruction';
 import type { Operator } from '$lib/render/diffuse/operator';
+import {
+	META_CASTER_BASE,
+	META_LABEL_COUNTS_BASE,
+	META_LABEL_COUNT_WORDS,
+	META_LEDGER_WORDS,
+	META_REPAIR_INVALIDATED_OFFSET,
+	RESIDENT_PHOTON_PROGRAM,
+} from '$lib/render/gpu-photons/wgsl/resident-photons';
+import { worldObjects } from '$lib/render/g4/world-objects';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 
 function makeBox3(
@@ -481,5 +491,296 @@ describe('CP3B resident vertical slice contracts', () => {
 		expect((boxOld[0] | boxNew[0] | boxOld[1] | boxNew[1]) !== 0).toBe(true);
 
 		cache.release();
+	});
+
+	it('never misses a blocker at x=89 m along a straight +X miss ray on a 128 × 1 × 1 m grid', () => {
+		const grid = spatialNoteGridOf([0, 0, 0], [128, 1, 1]);
+		expect(grid.cells).toEqual([64, 1, 1]);
+		const note: [number, number] = [0, 0];
+		markRayInNoteGrid(grid, [0.5, 0.5, 0.5], [1, 0, 0], 1e6, note);
+		const blocker = spatialNoteOfBox(grid, [88.9, 0.1, 0.1], [89.1, 0.9, 0.9]);
+		// Cell 44 covers x ∈ [88, 90]: bit 44 sits in note[1] (bit 12), past the old 32-step DDA cap!
+		expect(((note[0] & blocker[0]) | (note[1] & blocker[1])) !== 0).toBe(true);
+		expect(note[0]).toBe(0xffffffff);
+		expect(note[1]).toBe(0xffffffff);
+	});
+
+	it('preserves pilotLaunchKey across edits for budgeted paths while invalidating on physical/sky/independence changes', () => {
+		const grid = spatialNoteGridOf([0, 0, 0], [8, 4, 8]);
+		const makeCtx = (overrides: {
+			designEpoch?: string;
+			purpose?: string;
+			skyRgb?: number[];
+			stream?: string;
+			budgeted?: boolean;
+			gathersReflected?: boolean;
+		}) =>
+			({
+				scene: { occurrences: new Map() },
+				shading: new Map(),
+				source: {
+					sourceId: 'sky-0',
+					kind: 'sky',
+					storedGain: 1,
+					field: {
+						kind: 'lat-long-grid',
+						columns: 2,
+						rows: 1,
+						rgb: overrides.skyRgb ?? [1, 1, 1, 2, 2, 2],
+					},
+				},
+				aperture: { center: [4, 2, 4], radius: 6, bounds: { min: [0, 0, 0], max: [8, 4, 8] } },
+				gathersReflected: overrides.gathersReflected ?? false,
+				plan: {
+					planKey: `plan:${overrides.designEpoch ?? 'e0'}`,
+					getSpec: () => ({
+						units: { kind: 'relative' },
+						purpose: overrides.purpose ?? 'validation',
+						mediumKey: 'air',
+						spectrumKey: 's1',
+						baseGain: 1,
+						designEpoch: overrides.designEpoch ?? 'e0',
+						proposalEpoch: `prop:${overrides.designEpoch ?? 'e0'}`,
+					}),
+				},
+				...(overrides.budgeted !== false
+					? {
+							pathBudget: {
+								stream: overrides.stream ?? ':pilot-0',
+								general: 128,
+								aimed: [128],
+							},
+						}
+					: {}),
+				limits: { maxBounces: 8, maxTrianglesPerRoot: 4096 },
+				launchGuide: {
+					key: 'g0',
+					boxes: [{ occurrencePath: 'c0', min: [1, 1, 1], max: [2, 2, 2] }],
+				},
+				casterOccurrencePaths: ['c0'],
+			}) as unknown as ForwardTransportContext;
+
+		const base = makeCtx({});
+		// Budgeted paths: transient world designEpoch change preserves launch key (enables edit repair!)
+		expect(pilotLaunchKeyOf(makeCtx({ designEpoch: 'e-after-edit' }), grid)).toBe(
+			pilotLaunchKeyOf(base, grid),
+		);
+		// Tabulated sky RGB content change MUST invalidate!
+		expect(pilotLaunchKeyOf(makeCtx({ skyRgb: [1, 1, 1, 9, 2, 2] }), grid)).not.toBe(
+			pilotLaunchKeyOf(base, grid),
+		);
+		// Pilot vs estimation independence (`purpose` / `stream`) MUST invalidate!
+		expect(pilotLaunchKeyOf(makeCtx({ purpose: 'estimation' }), grid)).not.toBe(
+			pilotLaunchKeyOf(base, grid),
+		);
+		expect(pilotLaunchKeyOf(makeCtx({ stream: ':production' }), grid)).not.toBe(
+			pilotLaunchKeyOf(base, grid),
+		);
+		// Physical transport flags (`gathersReflected`) MUST invalidate!
+		expect(pilotLaunchKeyOf(makeCtx({ gathersReflected: true }), grid)).not.toBe(
+			pilotLaunchKeyOf(base, grid),
+		);
+		// Unbudgeted paths draw from `plan.planKey`, so epoch changes MUST invalidate!
+		expect(
+			pilotLaunchKeyOf(makeCtx({ budgeted: false, designEpoch: 'e1' }), grid),
+		).not.toBe(pilotLaunchKeyOf(makeCtx({ budgeted: false, designEpoch: 'e0' }), grid));
+	});
+
+	it('rejects mass loss on a disconnected 1e-10 component beside a unit component and never clamps negatives', () => {
+		// Two disconnected components: Comp 0 has mass 1.0, Comp 1 has mass 1e-10.
+		const shape: Ws6LaneShape = {
+			areas: Float64Array.of(1.0, 1.0),
+			maxComponentSize: 1,
+			components: [
+				{
+					globalIndices: Int32Array.of(0),
+					pcg: {
+						n: 1,
+						a: new Int32Array(0),
+						b: new Int32Array(0),
+						quarter: new Float64Array(0),
+						area: Float64Array.of(1.0),
+						diagonal: Float64Array.of(1.0),
+						invalid: '',
+					},
+				},
+				{
+					globalIndices: Int32Array.of(1),
+					pcg: {
+						n: 1,
+						a: new Int32Array(0),
+						b: new Int32Array(0),
+						quarter: new Float64Array(0),
+						area: Float64Array.of(1.0),
+						diagonal: Float64Array.of(1.0),
+						invalid: '',
+					},
+				},
+			],
+		};
+		const light = Float64Array.of(1.0, 1e-10);
+
+		// Exact solution passes cleanly.
+		const exact = verifyLaneComponentsFp64({
+			shape,
+			inputDensities: light,
+			solvedDensities: Float64Array.of(1.0, 1e-10),
+			nonnegative: true,
+		});
+		expect(exact.ok).toBe(true);
+		expect(exact.maxComponentMassDrift).toBeLessThan(1e-12);
+
+		// Adversarial: lose ALL mass of the disconnected 1e-10 component while whole-lane drift is 1e-10!
+		const lostSmall = verifyLaneComponentsFp64({
+			shape,
+			inputDensities: light,
+			solvedDensities: Float64Array.of(1.0, 0.0),
+			nonnegative: true,
+		});
+		expect(lostSmall.ok).toBe(false);
+		expect(lostSmall.massRelativeError).toBeLessThan(1e-6); // whole-lane drift looks tiny
+		expect(lostSmall.maxComponentMassDrift).toBeCloseTo(1.0, 6); // per-component drift is 100%!
+		expect(lostSmall.reason).toContain('component-mass');
+
+		// Adversarial: negative physical total (-1e-10) is NEVER clamped and MUST be rejected!
+		const negSolved = Float64Array.of(1.0, -1e-10);
+		const negCheck = verifyLaneComponentsFp64({
+			shape,
+			inputDensities: Float64Array.of(1.0, -1e-10),
+			solvedDensities: negSolved,
+			nonnegative: true,
+		});
+		expect(negCheck.ok).toBe(false);
+		expect(negCheck.minValue).toBe(-1e-10);
+		expect(negSolved[1]).toBe(-1e-10); // untouched, never clamped!
+		expect(negCheck.reason).toContain('negative');
+	});
+
+	it('detects roughness 0.03 <-> 0.05 changes in changedObjectsNote and matches fresh pilot solves across edits, newly undecided roots, and Undo', () => {
+		const grid = spatialNoteGridOf([0, 0, 0], [10, 4, 10]);
+		const makeOcc = (
+			_roughness: number,
+			boxMin: [number, number, number],
+			boxMax: [number, number, number],
+		) => ({
+			occurrences: new Map([
+				[
+					'panel',
+					{
+						record: {
+							mesh: 'g-panel',
+							world: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+						},
+						parity: 1,
+						solid: { status: 'closed' },
+						materials: [{ id: 'm-panel' }],
+						bounds: makeBox3(boxMin, boxMax),
+					},
+				],
+			]),
+		});
+		const shadingOf = (roughness: number) =>
+			new Map([['m-panel', { kind: 'dielectric', roughness, ior: 1.5, color: [1, 1, 1] }]]);
+
+		const objSmooth = worldObjects(
+			makeOcc(0.03, [4, 0, 4], [5, 2, 5]) as never,
+			shadingOf(0.03) as never,
+		);
+		const objRough = worldObjects(
+			makeOcc(0.05, [4, 0, 4], [5, 2, 5]) as never,
+			shadingOf(0.05) as never,
+		);
+		// Roughness change 0.03 -> 0.05 MUST mark the object's spatial cells dirty!
+		const roughMask = changedObjectsNote(objSmooth, objRough, grid);
+		const panelNote = spatialNoteOfBox(grid, [4, 0, 4], [5, 2, 5]);
+		expect(((roughMask[0] & panelNote[0]) | (roughMask[1] & panelNote[1])) !== 0).toBe(true);
+
+		// Verify pilot repair cache parity vs fresh solve across:
+		// (a) roughness change touching root 1 only -> root 0 reused, root 1 retraced (newly undecided!)
+		// (b) exact Undo back to smooth -> 100% reused, bitwise match to original!
+		const cache = createPilotRepairCache();
+		const makeCtx = (roughness: number) =>
+			({
+				scene: makeOcc(roughness, [4, 0, 4], [5, 2, 5]),
+				shading: shadingOf(roughness),
+				source: { sourceId: 'sun', kind: 'distant', storedGain: 1, irradiance: [1, 1, 1], direction: [0, -1, 0] },
+				aperture: { center: [5, 2, 5], radius: 6, bounds: { min: [0, 0, 0], max: [10, 4, 10] } },
+				plan: { planKey: 'p0', getSpec: () => ({ units: { kind: 'relative' }, purpose: 'validation', mediumKey: 'air', spectrumKey: 's1', baseGain: 1 }) },
+				pathBudget: { stream: ':pilot', general: 2, aimed: [] },
+				limits: { maxBounces: 8, maxTrianglesPerRoot: 4096 },
+				launchGuide: { key: 'g0', boxes: [] },
+				casterOccurrencePaths: [],
+			}) as unknown as ForwardTransportContext;
+
+		const root0Note = spatialNoteOfBox(grid, [0.5, 0.5, 0.5], [0.8, 0.8, 0.8]); // disjoint from panel
+		const root1Note = spatialNoteOfBox(grid, [4.2, 0.5, 4.2], [4.8, 1.5, 4.8]); // intersects panel!
+		const ctxA = makeCtx(0.03);
+		const ctxB = makeCtx(0.05);
+
+		const notes = Uint32Array.of(root0Note[0], root0Note[1], root1Note[0], root1Note[1]);
+		const makeDeposit = (leafId: string, values: number[]) => ({
+			leafId,
+			payload: { values } as never,
+			address: { chart: 'c0' as never },
+		});
+		// Fresh solve A (roughness 0.03)
+		const freshA = [
+			{
+				closedRoot: { deposits: [makeDeposit('l0', [1, 0.5, 0.25])] },
+				stats: { queries: 1, label: 'clean' },
+			},
+			{
+				closedRoot: { deposits: [makeDeposit('l1', [2, 2, 2])] },
+				stats: { queries: 1, label: 'smooth-hit' },
+			},
+		];
+		cache.store({ transport: ctxA, wave: 0, replicateId: 'r0', count: 2, roots: freshA, notes });
+
+		// Edit to roughness 0.05: root 1 becomes newly undecided (loses 'smooth-hit', gains 'rough-scatter')
+		const planB = cache.plan({
+			transport: ctxB,
+			wave: 0,
+			replicateId: 'r0',
+			count: 2,
+			validLeafIds: new Set(['l0', 'l1']),
+		});
+		expect(planB).not.toBeNull();
+		expect(planB!.exactUndoHit).toBe(false);
+		expect([...planB!.dirtyIndices]).toEqual([1]);
+		expect(planB!.unchangedCount).toBe(1);
+
+		const retraced1 = {
+			closedRoot: { deposits: [makeDeposit('l1', [0.5, 0.5, 0.5])] },
+			stats: { queries: 2, label: 'rough-scatter' },
+		};
+		const repairedB = [planB!.cachedRoots[0]!, retraced1];
+		const freshB = [freshA[0]!, retraced1];
+		expect(repairedB).toEqual(freshB);
+		cache.store({ transport: ctxB, wave: 0, replicateId: 'r0', count: 2, roots: repairedB, notes });
+
+		// Exact Undo back to 0.03: must hit 100% reuse & match freshA bit-for-bit!
+		const planUndo = cache.plan({
+			transport: ctxA,
+			wave: 0,
+			replicateId: 'r0',
+			count: 2,
+			validLeafIds: new Set(['l0', 'l1']),
+		});
+		expect(planUndo).not.toBeNull();
+		expect(planUndo!.exactUndoHit).toBe(true);
+		expect(planUndo!.dirtyIndices.length).toBe(0);
+		expect(planUndo!.cachedRoots).toEqual(freshA);
+		cache.release();
+	});
+
+	it('wires GPU estimation repair invalidation, signed label counters, and flat note output in WGSL', () => {
+		expect(META_REPAIR_INVALIDATED_OFFSET).toBe(META_LEDGER_WORDS + 9);
+		expect(META_LABEL_COUNTS_BASE).toBe(META_REPAIR_INVALIDATED_OFFSET + 1);
+		expect(META_CASTER_BASE).toBe(META_LABEL_COUNTS_BASE + META_LABEL_COUNT_WORDS);
+		// Verify WGSL tracks Pass A max-score & undecided invalidation, signed atomic label counters, and noteFlat mode
+		expect(RESIDENT_PHOTON_PROGRAM).toContain('noteFlat: u32');
+		expect(RESIDENT_PHOTON_PROGRAM).toContain('atomicAdd(&metaOut[mBase +');
+		expect(RESIDENT_PHOTON_PROGRAM).toContain(`${META_REPAIR_INVALIDATED_OFFSET}u`);
+		expect(RESIDENT_PHOTON_PROGRAM).toContain(`${META_LABEL_COUNTS_BASE}u`);
 	});
 });

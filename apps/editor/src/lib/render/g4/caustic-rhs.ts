@@ -120,6 +120,19 @@ export type CausticQOnlyRhsFailure = {
 
 export type CausticQOnlyRhsResult = CausticQOnlyRhsSuccess | CausticQOnlyRhsFailure;
 
+export type GpuProjectQToPatches = (input: {
+	readonly patchCount: number;
+	readonly rowPtr: Uint32Array;
+	readonly cellIdx: Uint32Array;
+	readonly areaShare: Float32Array;
+	readonly cellRho: Float32Array;
+	readonly cellIrradiance: Float32Array;
+}) => Promise<{
+	readonly rhs: Float64Array;
+	readonly incident: Float64Array;
+	readonly naiveProduct: Float64Array;
+} | null>;
+
 export type CausticRhsInput = {
 	readonly mesh: ReceiverMesh;
 	readonly field: ReconstructedReceiverField;
@@ -148,6 +161,8 @@ export type CausticRhsInput = {
 	readonly spectralFirst?: boolean;
 	/** What cells and patches shared the last time. */
 	readonly kept?: KeptOverlaps | undefined;
+	/** Optional GPU-resident Q-to-patch CSR projection callback on the Canvas device. */
+	readonly gpuProjectQToPatches?: GpuProjectQToPatches;
 };
 
 export type CausticPatchTargets = {
@@ -476,6 +491,16 @@ type CsrRhsIntegrationResult =
 				readonly patches: number;
 				readonly fragments: number;
 			};
+			readonly gpuPayload?: {
+				readonly patchCount: number;
+				readonly rowPtr: Uint32Array;
+				readonly cellIdx: Uint32Array;
+				readonly areaShare: Float32Array;
+				readonly cellRho: Float32Array;
+				readonly cellIrradiance: Float32Array;
+				readonly directTotals: readonly [number, number, number];
+				readonly csrTotals: readonly [number, number, number];
+			};
 	  }
 	| { readonly kind: 'unavailable' }
 	| { readonly kind: 'failure'; readonly reason: string; readonly message: string };
@@ -498,6 +523,7 @@ type RestrictionCsrInput = {
 	readonly responseByCell: Readonly<Record<string, readonly number[]>>;
 	readonly allowUncoveredPatches: boolean;
 	readonly overlaps?: Overlaps | undefined;
+	readonly collectGpuPayload?: boolean;
 };
 
 function* restrictionCsrSteps(
@@ -508,13 +534,19 @@ function* restrictionCsrSteps(
 		return { kind: 'unavailable' };
 	const meshLeaves = input.mesh.cells.filter((cell) => cell.isLeaf);
 	const responseCells = new Set<string>();
-	for (const cell of meshLeaves) {
+	const leafIdxById = input.collectGpuPayload ? new Map<string, number>() : null;
+	for (let li = 0; li < meshLeaves.length; li++) {
+		const cell = meshLeaves[li]!;
 		if (!input.responseByCell[cell.cellId]) return { kind: 'unavailable' };
 		responseCells.add(cell.cellId);
+		leafIdxById?.set(cell.cellId, li);
 	}
 	yield;
 	const n = input.set.patches.length;
 	const patchIndexByKey = new Map(input.set.patches.map((patch, index) => [patch.key, index]));
+	const gpuPatchEdges = input.collectGpuPayload
+		? Array.from({ length: n }, () => ({ cells: [] as number[], areas: [] as number[] }))
+		: null;
 	const accumulators = new Map<
 		string,
 		{
@@ -608,6 +640,9 @@ function* restrictionCsrSteps(
 		const coveredAreaBySubpatch = new Map(
 			supportPatches.map((patch) => [patch.patchId, patch.coveredAreaM2!]),
 		);
+		const fragLeafIdx = leafIdxById
+			? Uint32Array.from(overlap.fragmentIds, (fid) => leafIdxById.get(fragmentCell.get(fid)!) ?? 0)
+			: null;
 		const { patchIds, rowOffsets, columnIndices, areasM2 } = overlap;
 		for (let row = 0; row < patchIds.length; row++) {
 			const parent = parentBySubpatch.get(patchIds[row]!);
@@ -623,6 +658,16 @@ function* restrictionCsrSteps(
 				accumulators.set(parent, acc);
 			}
 			acc.areaM2 += coveredAreaBySubpatch.get(patchIds[row]!)!;
+			if (gpuPatchEdges && fragLeafIdx) {
+				const pIdx = patchIndexByKey.get(parent);
+				if (pIdx !== undefined) {
+					const edgeList = gpuPatchEdges[pIdx]!;
+					for (let k = rowOffsets[row]!; k < rowOffsets[row + 1]!; k++) {
+						edgeList.cells.push(fragLeafIdx[columnIndices[k]!]!);
+						edgeList.areas.push(areasM2[k]!);
+					}
+				}
+			}
 			for (let channel = 0; channel < 3; channel++) {
 				let incident = 0;
 				let exitance = 0;
@@ -701,6 +746,63 @@ function* restrictionCsrSteps(
 		const scale = Math.max(1, Math.abs(directTotals[channel]!));
 		relative[channel] = Math.abs(csrTotals[channel]! - directTotals[channel]!) / scale;
 	}
+	let gpuPayload:
+		| {
+				readonly patchCount: number;
+				readonly rowPtr: Uint32Array;
+				readonly cellIdx: Uint32Array;
+				readonly areaShare: Float32Array;
+				readonly cellRho: Float32Array;
+				readonly cellIrradiance: Float32Array;
+				readonly directTotals: readonly [number, number, number];
+				readonly csrTotals: readonly [number, number, number];
+		  }
+		| undefined;
+	if (gpuPatchEdges) {
+		const rowPtr = new Uint32Array(n + 1);
+		let totalEdges = 0;
+		for (let p = 0; p < n; p++) {
+			rowPtr[p] = totalEdges;
+			totalEdges += gpuPatchEdges[p]!.cells.length;
+		}
+		rowPtr[n] = totalEdges;
+		const cellIdx = new Uint32Array(totalEdges);
+		const areaShare = new Float32Array(totalEdges);
+		let cursor = 0;
+		for (let p = 0; p < n; p++) {
+			const patch = input.set.patches[p]!;
+			const invArea = 1 / Math.max(1e-30, accumulators.get(patch.key)!.areaM2);
+			const edge = gpuPatchEdges[p]!;
+			for (let e = 0; e < edge.cells.length; e++, cursor++) {
+				cellIdx[cursor] = edge.cells[e]!;
+				areaShare[cursor] = edge.areas[e]! * invArea;
+			}
+		}
+		const cellRho = new Float32Array(meshLeaves.length * 3);
+		const cellIrradiance = new Float32Array(meshLeaves.length * 3);
+		for (let li = 0; li < meshLeaves.length; li++) {
+			const cid = meshLeaves[li]!.cellId;
+			const rho = input.responseByCell[cid]!;
+			const irr = input.field.cells[cid]!.combinedValues;
+			const o = li * 3;
+			cellRho[o] = rho[0]!;
+			cellRho[o + 1] = rho[1]!;
+			cellRho[o + 2] = rho[2]!;
+			cellIrradiance[o] = irr[0]!;
+			cellIrradiance[o + 1] = irr[1]!;
+			cellIrradiance[o + 2] = irr[2]!;
+		}
+		gpuPayload = {
+			patchCount: n,
+			rowPtr,
+			cellIdx,
+			areaShare,
+			cellRho,
+			cellIrradiance,
+			directTotals: [directTotals[0]!, directTotals[1]!, directTotals[2]!],
+			csrTotals: [csrTotals[0]!, csrTotals[1]!, csrTotals[2]!],
+		};
+	}
 	return {
 		kind: 'ok',
 		rhs,
@@ -718,6 +820,7 @@ function* restrictionCsrSteps(
 			patches: n,
 			fragments: totalFragments,
 		},
+		...(gpuPayload ? { gpuPayload } : {}),
 	};
 }
 
@@ -954,8 +1057,8 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 	let maxRowAreaMarginErrorM2: number;
 	let maxColumnOverflowM2: number;
 	let maxColumnUndercoverageM2: number;
-	let productFluxRelativeError: readonly number[] | null;
-	let totalFluxRelativeError: readonly number[] | null;
+	let productFluxRelativeError: readonly number[] | null = null;
+	let totalFluxRelativeError: readonly number[] | null = null;
 	const labels: string[] = [];
 	if (csr.kind === 'ok') {
 		rhs.set(csr.rhs);
@@ -1797,6 +1900,7 @@ export async function buildCausticQOnlyRhsCooperative(
 			responseByCell: response.responseByCell,
 			allowUncoveredPatches: hasBoundedQuadrature,
 			overlaps,
+			collectGpuPayload: Boolean(input.gpuProjectQToPatches),
 		}),
 		clock,
 		shouldStop,
@@ -1816,20 +1920,83 @@ export async function buildCausticQOnlyRhsCooperative(
 	let maxRowAreaMarginErrorM2: number;
 	let maxColumnOverflowM2: number;
 	let maxColumnUndercoverageM2: number;
-	let productFluxRelativeError: readonly number[] | null;
-	let totalFluxRelativeError: readonly number[] | null;
+	let productFluxRelativeError: readonly number[] | null = null;
+	let totalFluxRelativeError: readonly number[] | null = null;
 	const labels: string[] = [];
 	if (csr.kind === 'ok') {
-		rhs.set(csr.rhs);
-		incident.set(csr.incident);
-		naiveProduct.set(csr.naiveProduct);
-		restrictionDifference.set(csr.restrictionDifference);
+		let usedGpuProjection = false;
+		if (input.gpuProjectQToPatches && csr.gpuPayload) {
+			const gpuRes = await input.gpuProjectQToPatches({
+				patchCount: csr.gpuPayload.patchCount,
+				rowPtr: csr.gpuPayload.rowPtr,
+				cellIdx: csr.gpuPayload.cellIdx,
+				areaShare: csr.gpuPayload.areaShare,
+				cellRho: csr.gpuPayload.cellRho,
+				cellIrradiance: csr.gpuPayload.cellIrradiance,
+			});
+			if (gpuRes && gpuRes.rhs.length === 3 * n) {
+				let validGpu = true;
+				const gpuTotals = [0, 0, 0];
+				for (let p = 0; p < n && validGpu; p++) {
+					const area = input.set.patches[p]!.area;
+					for (let c = 0; c < 3; c++) {
+						const o = p * 3 + c;
+						const rVal = gpuRes.rhs[o]!;
+						const iVal = gpuRes.incident[o]!;
+						const nVal = gpuRes.naiveProduct[o]!;
+						if (!Number.isFinite(rVal) || !Number.isFinite(iVal) || !Number.isFinite(nVal)) {
+							validGpu = false;
+							break;
+						}
+						const signedLane =
+							input.spectralFirst === true && input.field.channelSignedness[c] === true;
+						if ((rVal < 0 || iVal < 0) && !signedLane) {
+							validGpu = false;
+							break;
+						}
+						gpuTotals[c]! += area * rVal;
+					}
+				}
+				const gpuRel = [0, 0, 0];
+				if (validGpu) {
+					for (let c = 0; c < 3; c++) {
+						const csrTot = csr.gpuPayload.csrTotals[c]!;
+						const csrScale = Math.max(1, Math.abs(csrTot));
+						if (!(Math.abs(gpuTotals[c]! - csrTot) / csrScale <= 1e-4)) {
+							validGpu = false;
+							break;
+						}
+						const direct = csr.gpuPayload.directTotals[c]!;
+						const scale = Math.max(1, Math.abs(direct));
+						gpuRel[c] = Math.abs(gpuTotals[c]! - direct) / scale;
+					}
+				}
+				if (validGpu) {
+					usedGpuProjection = true;
+					rhs.set(gpuRes.rhs);
+					incident.set(gpuRes.incident);
+					naiveProduct.set(gpuRes.naiveProduct);
+					for (let k = 0; k < 3 * n; k++) {
+						restrictionDifference[k] = gpuRes.rhs[k]! - gpuRes.naiveProduct[k]!;
+					}
+					productFluxRelativeError = Object.freeze(gpuRel);
+					totalFluxRelativeError = Object.freeze(gpuRel);
+					labels.push('d1-restriction-gpu');
+				}
+			}
+		}
+		if (!usedGpuProjection) {
+			rhs.set(csr.rhs);
+			incident.set(csr.incident);
+			naiveProduct.set(csr.naiveProduct);
+			restrictionDifference.set(csr.restrictionDifference);
+			productFluxRelativeError = csr.productFluxRelativeError;
+			totalFluxRelativeError = csr.totalFluxRelativeError;
+		}
 		areaUncertaintyM2 = csr.areaUncertaintyM2;
 		maxRowAreaMarginErrorM2 = csr.maxRowAreaMarginErrorM2;
 		maxColumnOverflowM2 = csr.maxColumnOverflowM2;
 		maxColumnUndercoverageM2 = csr.maxColumnUndercoverageM2;
-		productFluxRelativeError = csr.productFluxRelativeError;
-		totalFluxRelativeError = csr.totalFluxRelativeError;
 		labels.push('d1-restriction-csr');
 	} else {
 		const integrated = await integrateReconstructedRhsProductsCooperative(

@@ -161,7 +161,7 @@ export function createRecordRunner(
 	};
 	const resultBytes = LANDED_BYTES + sizes.records + (hasRows ? sizes.rows : 0);
 	const slotBytes =
-		LANDED_BYTES + sizes.asked + sizes.uniform + sizes.records + sizes.rows + resultBytes;
+		2 * LANDED_BYTES + sizes.asked + sizes.uniform + sizes.records + sizes.rows + resultBytes;
 	let opening: Promise<Kernels | null> | null = null;
 	let failure: string | null = null;
 	let status: RecordStatus = {
@@ -264,8 +264,8 @@ export function createRecordRunner(
 		const gpu = bytes.reduce((sum, size) => sum + size, 0) + BATCHES * slotBytes;
 		own.lease = capacity?.reserve(kernel.owner, { gpu, cpu: 0 }, 'job-scratch') ?? null;
 		if (capacity && !own.lease) return refuse('optical-budget');
-		const buffer = (size: number, usage: number) => {
-			const made = device.createBuffer({ size, usage });
+		const buffer = (size: number, usage: number, label?: string) => {
+			const made = device.createBuffer({ size, usage, ...(label ? { label } : {}) });
 			own.buffers.push(made);
 			return made;
 		};
@@ -288,8 +288,8 @@ export function createRecordRunner(
 					records,
 					rows,
 					landed,
-					result: buffer(resultBytes, USAGE.read | USAGE.to),
-					landedRead: buffer(LANDED_BYTES, USAGE.read | USAGE.to),
+					result: buffer(resultBytes, USAGE.read | USAGE.to, `${kernel.owner}:records`),
+					landedRead: buffer(LANDED_BYTES, USAGE.read | USAGE.to, `${kernel.owner}:landed`),
 					group: device.createBindGroup({
 						layout,
 						entries: bound.map((part, binding) => ({

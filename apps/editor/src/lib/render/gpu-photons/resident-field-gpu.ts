@@ -9,8 +9,20 @@
  * All GPU-side accumulation uses exact two-word signed 64-bit integer arithmetic
  * (`lo: u32`, `hi: i32` in two's complement) matching `g4/resident-pages.ts` bit-for-bit.
  */
-import type { ResidentPageDirectory } from '../g4/resident-pages';
-import { i53ToLimbs, limbsToSigned, roundPartitionTelescoping } from '../g4/resident-pages';
+import {
+	evaluateAdaptivePageSplits,
+	limbsToSigned,
+	packTelescopingSparseDeltas,
+	type AdaptivePageDecision,
+	type ResidentPageDirectory,
+} from '../g4/resident-pages';
+export {
+	evaluateAdaptivePageSplits,
+	packTelescopingSparseDeltas,
+	type AdaptivePageDecision,
+	type ResidentPageDirectory,
+};
+import type { OpticalCapacity } from '../optics/capacity';
 import {
 	COMPUTE,
 	hasRoom,
@@ -183,7 +195,7 @@ fn addDomainI64(base: u32, value: f32, q: f32) {
 struct CompactUUniforms {
 	leafCount: u32,
 	maxLit: u32,
-	_p0: u32,
+	invUQBits: u32,
 	_p1: u32,
 }
 
@@ -191,7 +203,7 @@ struct CompactUUniforms {
 @group(0) @binding(1) var<storage, read> accumUIn: array<u32>;
 /** Word 0 is lit leaf count; words 1..maxLit hold lit leaf indices. */
 @group(0) @binding(2) var<storage, read_write> litCountAndIndices: array<atomic<u32>>;
-/** Compacted uWords: 80 u32 per lit leaf. */
+/** Compacted uWords: 44 u32 per lit leaf (8 u32 exact i64 moments + 36 f32 spectral bands). */
 @group(0) @binding(3) var<storage, read_write> compactUOut: array<u32>;
 
 @compute @workgroup_size(64) fn compactLitU(@builtin(global_invocation_id) g: vec3u) {
@@ -201,9 +213,15 @@ struct CompactUUniforms {
 	let pos = atomicAdd(&litCountAndIndices[0u], 1u);
 	if (pos >= cu.maxLit) { return; }
 	atomicStore(&litCountAndIndices[1u + pos], g.x);
-	let dst = pos * 80u;
-	for (var k = 0u; k < 80u; k++) {
+	let dst = pos * 44u;
+	for (var k = 0u; k < 8u; k++) {
 		compactUOut[dst + k] = accumUIn[base + k];
+	}
+	let invUQ = bitcast<f32>(cu.invUQBits);
+	for (var b = 0u; b < 36u; b++) {
+		let off = base + (4u + b) * 2u;
+		let val = i64ToF32(accumUIn[off], accumUIn[off + 1u]) * invUQ;
+		compactUOut[dst + 8u + b] = bitcast<u32>(val);
 	}
 }
 
@@ -247,172 +265,6 @@ export type SparseI64Delta = {
 	readonly qInt: number;
 };
 
-/**
- * Pack sparse telescoping integer deposits from a multi-cell partition into
- * GPU upload words `[slotIndex, lo, hi, 0]` for `addSparseI64`.
- */
-export function packTelescopingSparseDeltas(input: {
-	readonly leafCount: number;
-	readonly rep: number;
-	readonly lane: number;
-	readonly leafIndices: readonly number[];
-	readonly values: readonly number[];
-	readonly quantum: number;
-	readonly uniformU: number;
-	readonly sign?: 1 | -1;
-}): Uint32Array {
-	const sign = input.sign ?? 1;
-	const qShares = roundPartitionTelescoping(input.values, input.quantum, input.uniformU);
-	const out: number[] = [];
-	for (let i = 0; i < input.leafIndices.length; i++) {
-		const q = qShares[i]! * sign;
-		if (q === 0) continue;
-		const [lo, hi] = i53ToLimbs(q);
-		const slot = (input.rep * input.leafCount + input.leafIndices[i]!) * 3 + input.lane;
-		out.push(slot, lo, hi, 0);
-	}
-	return Uint32Array.from(out);
-}
-
-/**
- * Area-weighted adaptive 1 m page split contrast evaluated strictly on independent
- * pilot replicate vectors (never production estimation samples):
- *
- *   C = Σ (m_j² / a_j) − m² / A − (Σ (Var(m_j) / a_j) − Var(m) / A)
- *
- * Returns the page-local split decision per 1 m page with 2:1 neighbor level closure
- * (never coarsening below the 0.125 m exhibition base or breaking fixed probes).
- */
-export type AdaptivePageDecision = {
-	readonly pageId: number;
-	readonly chartKey: string;
-	readonly gridX: number;
-	readonly gridY: number;
-	/** Target quadtree depth within the 1 m page (0 = 1 m, 3 = 0.125 m, 4+ = refined). */
-	readonly targetDepth: number;
-	readonly contrast: number;
-	readonly pooledMean: number;
-	readonly pooledSe: number;
-};
-
-export function evaluateAdaptivePageSplits(input: {
-	readonly directory: ResidentPageDirectory;
-	/** Pilot replicate extensive sums `[rep][leaf]` (length = replicates * leafCount). */
-	readonly pilotReplicateLeafSums: Float64Array;
-	readonly replicates: number;
-	/** Minimum depth preserved on exhibition base (3 = 0.125 m). */
-	readonly minDepth?: number;
-	readonly maxDepth?: number;
-	/** Positive contrast threshold above noise floor to trigger refinement. */
-	readonly contrastFloor?: number;
-}): readonly AdaptivePageDecision[] {
-	const { directory, pilotReplicateLeafSums, replicates } = input;
-	const minDepth = input.minDepth ?? 3;
-	const maxDepth = input.maxDepth ?? 5;
-	const contrastFloor = input.contrastFloor ?? 1e-12;
-	const R = Math.max(1, replicates);
-	const leafCount = directory.leafCount;
-
-	const rawDecisions: {
-		pageId: number;
-		chartKey: string;
-		gridX: number;
-		gridY: number;
-		targetDepth: number;
-		contrast: number;
-		pooledMean: number;
-		pooledSe: number;
-	}[] = [];
-
-	const pageByCoord = new Map<string, number>();
-
-	for (const page of directory.pages) {
-		pageByCoord.set(`${page.chartKey}\0${page.gridX},${page.gridY}`, page.pageId);
-		const A = Math.max(1e-12, page.coveredAreaM2);
-		const count = page.leafEnd - page.leafStart;
-		// Compute pooled page replicate sums first (joint across all leaves in page).
-		const pageRep = new Float64Array(R);
-		let maxLeafDepth = minDepth;
-		let sumChildEnergy = 0;
-		let sumChildVarOverArea = 0;
-
-		for (let k = page.leafStart; k < page.leafEnd; k++) {
-			const li = directory.pageLeaves[k]!;
-			const aj = Math.max(1e-12, directory.leafAreasM2[li]!);
-			const d = directory.leafDepth[li]!;
-			if (d > maxLeafDepth) maxLeafDepth = d;
-			let mj = 0;
-			for (let r = 0; r < R; r++) {
-				const v = pilotReplicateLeafSums[r * leafCount + li]!;
-				mj += v;
-				pageRep[r]! += v;
-			}
-			mj /= R;
-			let ssj = 0;
-			for (let r = 0; r < R; r++) {
-				const diff = pilotReplicateLeafSums[r * leafCount + li]! - mj;
-				ssj += diff * diff;
-			}
-			const varMeanJ = R > 1 ? ssj / (R * (R - 1)) : 0;
-			sumChildEnergy += (mj * mj) / aj;
-			sumChildVarOverArea += varMeanJ / aj;
-		}
-
-		let m = 0;
-		for (let r = 0; r < R; r++) m += pageRep[r]!;
-		m /= R;
-		let ss = 0;
-		for (let r = 0; r < R; r++) {
-			const diff = pageRep[r]! - m;
-			ss += diff * diff;
-		}
-		const varMean = R > 1 ? ss / (R * (R - 1)) : 0;
-		const contrast = sumChildEnergy - (m * m) / A - (sumChildVarOverArea - varMean / A);
-
-		let targetDepth = Math.max(minDepth, Math.min(maxDepth, maxLeafDepth));
-		if (count > 1 && contrast > contrastFloor && targetDepth < maxDepth) {
-			targetDepth = Math.min(maxDepth, targetDepth + 1);
-		}
-		rawDecisions.push({
-			pageId: page.pageId,
-			chartKey: page.chartKey,
-			gridX: page.gridX,
-			gridY: page.gridY,
-			targetDepth,
-			contrast,
-			pooledMean: m,
-			pooledSe: Math.sqrt(Math.max(0, varMean)),
-		});
-	}
-
-	// Enforce 2:1 neighbor balance across adjacent 1 m pages on the same chart.
-	let changed = true;
-	let passes = 0;
-	while (changed && passes < 16) {
-		changed = false;
-		passes++;
-		for (const d of rawDecisions) {
-			const neighbors = [
-				`${d.chartKey}\0${d.gridX - 1},${d.gridY}`,
-				`${d.chartKey}\0${d.gridX + 1},${d.gridY}`,
-				`${d.chartKey}\0${d.gridX},${d.gridY - 1}`,
-				`${d.chartKey}\0${d.gridX},${d.gridY + 1}`,
-			];
-			for (const nKey of neighbors) {
-				const nId = pageByCoord.get(nKey);
-				if (nId === undefined) continue;
-				const nb = rawDecisions[nId]!;
-				if (nb.targetDepth > d.targetDepth + 1) {
-					d.targetDepth = nb.targetDepth - 1;
-					changed = true;
-				}
-			}
-		}
-	}
-
-	return rawDecisions;
-}
-
 export type ResidentFieldGpuOps = {
 	readonly device: GpuDevice;
 	/** Fold packed `[slot, lo, hi, 0]` i64 deltas into a GPU-resident i64 buffer. */
@@ -449,10 +301,11 @@ export type ResidentFieldGpuOps = {
 		readonly rootsPerReplicate: number;
 		readonly domainQuantum: number;
 	}): Promise<Float64Array | null>;
-	/** Compact ONLY lit U leaves on GPU and read back only the nonzero entries (avoiding 13.5 MB zero-maps). */
+	/** Compact ONLY lit U leaves on GPU (8 u32 i64 moments + 36 f32 bands = 44 u32/leaf). */
 	compactLitU(
 		accumU: GpuBuffer,
 		leafCount: number,
+		invUQ?: number,
 	): Promise<{
 		readonly litIndices: Uint32Array;
 		readonly uWords: Uint32Array;
@@ -470,7 +323,10 @@ export type ResidentFieldGpuOps = {
 	} | null>;
 };
 
-export async function createResidentFieldGpuOps(device: GpuDevice): Promise<ResidentFieldGpuOps> {
+export async function createResidentFieldGpuOps(
+	device: GpuDevice,
+	capacity?: OpticalCapacity,
+): Promise<ResidentFieldGpuOps> {
 	const module = device.createShaderModule({ code: RESIDENT_FIELD_OPS_WGSL });
 	const [
 		addSparsePipeline,
@@ -517,6 +373,11 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 		async addSparseI64(target, targetSlots, packedDeltas) {
 			const count = Math.floor(packedDeltas.length / 4);
 			if (count === 0) return true;
+			const dBytes = Math.max(16, packedDeltas.byteLength);
+			const lease =
+				capacity?.reserve('gpu-resident-field-ops', { gpu: 16 + dBytes, cpu: 0 }, 'job-scratch') ??
+				null;
+			if (capacity && !lease) return false;
 			const buffers: GpuBuffer[] = [];
 			let group: unknown = null;
 			try {
@@ -524,7 +385,7 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 					buffers.push(device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to }));
 					buffers.push(
 						device.createBuffer({
-							size: Math.max(16, packedDeltas.byteLength),
+							size: dBytes,
 							usage: USAGE.storage | USAGE.to,
 						}),
 					);
@@ -553,6 +414,7 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 			} finally {
 				releaseGpuObject(device, group);
 				for (const b of buffers) b.destroy();
+				lease?.release();
 			}
 		},
 
@@ -567,6 +429,13 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 			if (rootCount === 0) return { totalDirty: 0, indices: new Uint32Array(0) };
 			const cap = Math.max(1, maxDirty);
 			const outBytes = (1 + cap) * 4;
+			const lease =
+				capacity?.reserve(
+					'gpu-resident-field-ops',
+					{ gpu: 32 + 2 * outBytes, cpu: outBytes },
+					'job-scratch',
+				) ?? null;
+			if (capacity && !lease) return null;
 			const buffers: GpuBuffer[] = [];
 			let group: unknown = null;
 			try {
@@ -575,7 +444,13 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 					buffers.push(
 						device.createBuffer({ size: outBytes, usage: USAGE.storage | USAGE.from | USAGE.to }),
 					);
-					buffers.push(device.createBuffer({ size: outBytes, usage: USAGE.read | USAGE.to }));
+					buffers.push(
+						device.createBuffer({
+							size: outBytes,
+							usage: USAGE.read | USAGE.to,
+							label: 'gpu-resident-field:dirty-filter',
+						}),
+					);
 				});
 				if (!ok) return null;
 				const [uBuf, dirtyBuf, readBuf] = buffers;
@@ -610,12 +485,21 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 			} finally {
 				releaseGpuObject(device, group);
 				for (const b of buffers) b.destroy();
+				lease?.release();
 			}
 		},
 
 		async scatterNotes({ srcNotesBuf, dstNotesBuf, dirtyIndices, dstOffset, srcOffset = 0 }) {
 			const count = dirtyIndices.length;
 			if (count === 0) return true;
+			const idxBytes = Math.max(16, dirtyIndices.byteLength);
+			const lease =
+				capacity?.reserve(
+					'gpu-resident-field-ops',
+					{ gpu: 16 + idxBytes, cpu: 0 },
+					'job-scratch',
+				) ?? null;
+			if (capacity && !lease) return false;
 			const buffers: GpuBuffer[] = [];
 			let group: unknown = null;
 			try {
@@ -656,6 +540,7 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 			} finally {
 				releaseGpuObject(device, group);
 				for (const b of buffers) b.destroy();
+				lease?.release();
 			}
 		},
 
@@ -672,6 +557,13 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 		}) {
 			const totalSlots = Math.max(1, replicates * domainCount * 3);
 			const domBytes = totalSlots * 8;
+			const lease =
+				capacity?.reserve(
+					'gpu-resident-field-ops',
+					{ gpu: 32 + 2 * domBytes, cpu: domBytes },
+					'job-scratch',
+				) ?? null;
+			if (capacity && !lease) return null;
 			const buffers: GpuBuffer[] = [];
 			let group: unknown = null;
 			try {
@@ -680,7 +572,13 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 					buffers.push(
 						device.createBuffer({ size: domBytes, usage: USAGE.storage | USAGE.from | USAGE.to }),
 					);
-					buffers.push(device.createBuffer({ size: domBytes, usage: USAGE.read | USAGE.to }));
+					buffers.push(
+						device.createBuffer({
+							size: domBytes,
+							usage: USAGE.read | USAGE.to,
+							label: 'gpu-resident-field:domain-totals',
+						}),
+					);
 				});
 				if (!ok) return null;
 				const [uBuf, domBuf, readBuf] = buffers;
@@ -727,15 +625,22 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 			} finally {
 				releaseGpuObject(device, group);
 				for (const b of buffers) b.destroy();
+				lease?.release();
 			}
 		},
 
-		async compactLitU(accumU, leafCount) {
+		async compactLitU(accumU, leafCount, invUQ = 1) {
 			if (leafCount === 0) {
 				return { litIndices: new Uint32Array(0), uWords: new Uint32Array(0), mappedBytes: 0 };
 			}
 			const headerBytes = (1 + leafCount) * 4;
-			const dataBytes = Math.max(16, leafCount * 80 * 4);
+			const dataBytes = Math.max(16, leafCount * 44 * 4);
+			const baseGpu = 32 + headerBytes + dataBytes;
+			const lease =
+				capacity?.reserve('gpu-resident-field-ops', { gpu: baseGpu, cpu: 0 }, 'job-scratch') ??
+				null;
+			if (capacity && !lease) return null;
+			let readLease: ReturnType<OpticalCapacity['reserve']> = null;
 			const buffers: GpuBuffer[] = [];
 			let group: unknown = null;
 			try {
@@ -750,11 +655,16 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 					uBuf = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to });
 					headerBuf = device.createBuffer({ size: headerBytes, usage: rw });
 					dataBuf = device.createBuffer({ size: dataBytes, usage: rw });
-					countRead = device.createBuffer({ size: 16, usage: USAGE.read | USAGE.to });
+					countRead = device.createBuffer({
+						size: 16,
+						usage: USAGE.read | USAGE.to,
+						label: 'gpu-resident-field:compact-u-count',
+					});
 					buffers.push(uBuf, headerBuf, dataBuf, countRead);
 				});
 				if (!ok) return null;
-				device.queue.writeBuffer(uBuf, 0, Uint32Array.of(leafCount, leafCount, 0, 0));
+				const invUQWords = new Uint32Array(Float32Array.of(invUQ).buffer)[0]!;
+				device.queue.writeBuffer(uBuf, 0, Uint32Array.of(leafCount, leafCount, invUQWords, 0));
 				group = device.createBindGroup({
 					layout: compactULayout,
 					entries: [
@@ -780,10 +690,25 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 					return { litIndices: new Uint32Array(0), uWords: new Uint32Array(0), mappedBytes: 4 };
 				}
 				const idxBytes = litCount * 4;
-				const uBytes = litCount * 80 * 4;
+				const uBytes = litCount * 44 * 4;
+				readLease =
+					capacity?.reserve(
+						'gpu-resident-field-ops',
+						{ gpu: idxBytes + uBytes, cpu: idxBytes + uBytes },
+						'job-scratch',
+					) ?? null;
+				if (capacity && !readLease) return null;
 				const ok2 = await hasRoom(device, () => {
-					idxRead = device.createBuffer({ size: idxBytes, usage: USAGE.read | USAGE.to });
-					dataRead = device.createBuffer({ size: uBytes, usage: USAGE.read | USAGE.to });
+					idxRead = device.createBuffer({
+						size: idxBytes,
+						usage: USAGE.read | USAGE.to,
+						label: 'gpu-resident-field:compact-u-idx',
+					});
+					dataRead = device.createBuffer({
+						size: uBytes,
+						usage: USAGE.read | USAGE.to,
+						label: 'gpu-resident-field:compact-u',
+					});
 					buffers.push(idxRead, dataRead);
 				});
 				if (!ok2) return null;
@@ -803,6 +728,8 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 			} finally {
 				releaseGpuObject(device, group);
 				for (const b of buffers) b.destroy();
+				readLease?.release();
+				lease?.release();
 			}
 		},
 
@@ -813,6 +740,12 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 			}
 			const headerBytes = (1 + total) * 4;
 			const dataBytes = Math.max(16, total * 6 * 4);
+			const baseGpu = 32 + headerBytes + dataBytes;
+			const lease =
+				capacity?.reserve('gpu-resident-field-ops', { gpu: baseGpu, cpu: 0 }, 'job-scratch') ??
+				null;
+			if (capacity && !lease) return null;
+			let readLease: ReturnType<OpticalCapacity['reserve']> = null;
 			const buffers: GpuBuffer[] = [];
 			let group: unknown = null;
 			try {
@@ -827,7 +760,11 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 					uBuf = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to });
 					headerBuf = device.createBuffer({ size: headerBytes, usage: rw });
 					dataBuf = device.createBuffer({ size: dataBytes, usage: rw });
-					countRead = device.createBuffer({ size: 16, usage: USAGE.read | USAGE.to });
+					countRead = device.createBuffer({
+						size: 16,
+						usage: USAGE.read | USAGE.to,
+						label: 'gpu-resident-field:compact-leaves-count',
+					});
 					buffers.push(uBuf, headerBuf, dataBuf, countRead);
 				});
 				if (!ok) return null;
@@ -858,9 +795,24 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 				}
 				const keyBytes = litCount * 4;
 				const leafBytes = litCount * 6 * 4;
+				readLease =
+					capacity?.reserve(
+						'gpu-resident-field-ops',
+						{ gpu: keyBytes + leafBytes, cpu: keyBytes + leafBytes },
+						'job-scratch',
+					) ?? null;
+				if (capacity && !readLease) return null;
 				const ok2 = await hasRoom(device, () => {
-					keyRead = device.createBuffer({ size: keyBytes, usage: USAGE.read | USAGE.to });
-					dataRead = device.createBuffer({ size: leafBytes, usage: USAGE.read | USAGE.to });
+					keyRead = device.createBuffer({
+						size: keyBytes,
+						usage: USAGE.read | USAGE.to,
+						label: 'gpu-resident-field:compact-leaves-keys',
+					});
+					dataRead = device.createBuffer({
+						size: leafBytes,
+						usage: USAGE.read | USAGE.to,
+						label: 'gpu-resident-field:compact-leaves',
+					});
 					buffers.push(keyRead, dataRead);
 				});
 				if (!ok2) return null;
@@ -880,6 +832,8 @@ export async function createResidentFieldGpuOps(device: GpuDevice): Promise<Resi
 			} finally {
 				releaseGpuObject(device, group);
 				for (const b of buffers) b.destroy();
+				readLease?.release();
+				lease?.release();
 			}
 		},
 	};

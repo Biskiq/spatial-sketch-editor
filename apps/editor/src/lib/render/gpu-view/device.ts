@@ -7,6 +7,7 @@
  */
 export type GpuBuffer = {
 	readonly size: number;
+	readonly label?: string;
 	destroy(): void;
 	mapAsync(mode: number, offset: number, size: number): Promise<void>;
 	getMappedRange(offset: number, size: number): ArrayBuffer;
@@ -48,6 +49,11 @@ export type GpuDevice = {
 		readonly maxComputeWorkgroupsPerDimension: number;
 	};
 	readonly lost: Promise<unknown>;
+	/**
+	 * On a relayed device, settles only once the upstream service has confirmed retirement
+	 * or actual physical device loss and destroyed all resources made through this relay.
+	 */
+	readonly freed?: Promise<void>;
 	readonly queue: {
 		writeBuffer(
 			buffer: GpuBuffer,
@@ -59,7 +65,7 @@ export type GpuDevice = {
 		submit(commands: unknown[]): void;
 		onSubmittedWorkDone(): Promise<void>;
 	};
-	createBuffer(descriptor: { size: number; usage: number }): GpuBuffer;
+	createBuffer(descriptor: { size: number; usage: number; label?: string }): GpuBuffer;
 	createTexture?(descriptor: {
 		size: readonly [number, number];
 		format: string;

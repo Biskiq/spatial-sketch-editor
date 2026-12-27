@@ -351,7 +351,12 @@ export function createGpuGatherTracer(options: {
 						if (!isShown && !anyU) {
 							const r0 = starts[itemIdx]!;
 							const r1 = starts[itemIdx + 1]!;
-							if (r0 < r1 && rows[r0 * GATHER_SAMPLE + 14] !== 0) anyU = true;
+							if (
+								r0 < r1 &&
+								rows[r0 * GATHER_SAMPLE + 1] === 0 &&
+								rows[r0 * GATHER_SAMPLE + 14] !== 0
+							)
+								anyU = true;
 						}
 					}
 					if (anyU) momCount++;

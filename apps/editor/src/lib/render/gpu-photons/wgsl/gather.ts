@@ -808,12 +808,18 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 	roots[item] = vec4u(select(1u, 0u, lost), queries, samples, 0u);
 }
 
-/** Single-writer direct gather: one thread owns one (cell, batch) (8x GPU occupancy, 1 atomic per lit cell). */
-@compute @workgroup_size(64) fn gatherDirectReduced(@builtin(global_invocation_id) g: vec3u) {
-	if (g.x >= u.count) { return; }
-	item = u.first + g.x;
-	let what = asked[2u * item];
-	let of_ = asked[2u * item + 1u];
+var<workgroup> wgGatherCell: array<u32, 64>;
+var<workgroup> wgGatherBatch: array<u32, 64>;
+var<workgroup> wgGatherU32: array<u32, 64>;
+var<workgroup> wgGatherF32: array<f32, 64>;
+var<workgroup> wgGatherF32b: array<f32, 64>;
+
+/** Single-writer direct gather: one thread owns one (cell, batch) with workgroup coalescing of U-bands & sheet totals. */
+@compute @workgroup_size(64) fn gatherDirectReduced(
+	@builtin(global_invocation_id) g: vec3u,
+	@builtin(local_invocation_id) lid: vec3u,
+) {
+	let inBounds = g.x < u.count;
 	backsBlock = true;
 	reduceMode = true;
 	queries = 0u;
@@ -832,82 +838,190 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 		sheetTot[s] = 0.;
 		sheetMax[s] = 0.;
 	}
+	var itemDirect = false;
+	var cell = NONE;
+	var batchStream = NONE;
 
-	let cell = what.x;
-	let header = launch[u.cells + cell];
-	let count = (bitcast<u32>(launch[u.cells + cell + 1u].w) - bitcast<u32>(header.w)) / ${GATHER_ROWS.triangle}u;
-	let cellMeta = numbers(u.spare1 + cell);
-	reduceArea = bitcast<f32>(cellMeta.x);
-	reduceMatRow = cellMeta.y;
-	reduceNormal = header.xyz;
-	let sky = launch[of_.x + 1u].w != 0.;
-	reduceKept = sky || bitcast<i32>(what.w) < 0;
+	if (inBounds) {
+		item = u.first + g.x;
+		let what = asked[2u * item];
+		let of_ = asked[2u * item + 1u];
+		cell = what.x;
+		batchStream = what.z;
+		let header = launch[u.cells + cell];
+		let count = (bitcast<u32>(launch[u.cells + cell + 1u].w) - bitcast<u32>(header.w)) / ${GATHER_ROWS.triangle}u;
+		let cellMeta = numbers(u.spare1 + cell);
+		reduceArea = bitcast<f32>(cellMeta.x);
+		reduceMatRow = cellMeta.y;
+		reduceNormal = header.xyz;
+		let sky = launch[of_.x + 1u].w != 0.;
+		reduceKept = sky || bitcast<i32>(what.w) < 0;
 
-	if (count > 0u) {
-		streamState = vec4u(u.seed, of_.w, what.z, what.w);
-		for (var i = 0u; i < 12u; i++) { nextWord(); }
-		if (bitcast<i32>(what.w) < 0) {
-			for (var k = 0u; k < what.y && !lost; k++) {
-				let u0 = next(); let u1 = next(); let u2 = next();
-				gatherReflected(pointOn(header, count, u0, u1, u2), of_.x, of_.y, of_.z);
-				flushDrawEvidence();
-			}
-		} else {
-			const LATTICE = vec4f(${laws.lattice.join(', ')});
-			let s0 = next(); let s1 = next(); let s2 = next(); let s3 = next();
-			let shift = vec4f(s0, s1, s2, s3);
-			let word = nextWord();
-			let runCell = sky || cellCanReachDistant(header, count, of_.x);
-			for (var k = 0u; k < what.y && !lost && runCell; k++) {
-				let spread = fract(shift + f32(k) * LATTICE);
-				let p = pointOnStratified(header, count, k, what.y, spread.xy);
-				heroWord = word + k * (0xffffffffu / what.y + 1u);
-				if (!sky) {
-					gatherAtPoint(p, of_.x);
+		if (count > 0u) {
+			streamState = vec4u(u.seed, of_.w, what.z, what.w);
+			for (var i = 0u; i < 12u; i++) { nextWord(); }
+			if (bitcast<i32>(what.w) < 0) {
+				for (var k = 0u; k < what.y && !lost; k++) {
+					let u0 = next(); let u1 = next(); let u2 = next();
+					gatherReflected(pointOn(header, count, u0, u1, u2), of_.x, of_.y, of_.z);
 					flushDrawEvidence();
-					continue;
 				}
-				for (var i = 0u; i < u.groupCount; i++) {
-					let group = numbers(u.groups + i);
-					var anyFront = false;
-					for (var j = 0u; j < group.y; j++) {
-						let s = sheetAt(group.x + ${GATHER_ROWS.sheet}u * j);
-						let sc = s.centre - p.position;
-						if (dot(sc, p.normal) + abs(dot(s.u, p.normal)) + abs(dot(s.v, p.normal)) > 0.) {
-							anyFront = true;
-							break;
+			} else {
+				const LATTICE = vec4f(${laws.lattice.join(', ')});
+				let s0 = next(); let s1 = next(); let s2 = next(); let s3 = next();
+				let shift = vec4f(s0, s1, s2, s3);
+				let word = nextWord();
+				let runCell = sky || cellCanReachDistant(header, count, of_.x);
+				for (var k = 0u; k < what.y && !lost && runCell; k++) {
+					let spread = fract(shift + f32(k) * LATTICE);
+					let p = pointOnStratified(header, count, k, what.y, spread.xy);
+					heroWord = word + k * (0xffffffffu / what.y + 1u);
+					if (!sky) {
+						gatherAtPoint(p, of_.x);
+						flushDrawEvidence();
+						continue;
+					}
+					for (var i = 0u; i < u.groupCount; i++) {
+						let group = numbers(u.groups + i);
+						var anyFront = false;
+						for (var j = 0u; j < group.y; j++) {
+							let s = sheetAt(group.x + ${GATHER_ROWS.sheet}u * j);
+							let sc = s.centre - p.position;
+							if (dot(sc, p.normal) + abs(dot(s.u, p.normal)) + abs(dot(s.v, p.normal)) > 0.) {
+								anyFront = true;
+								break;
+							}
+						}
+						if (!anyFront) { continue; }
+						let firstSheet = sheetAt(group.x);
+						if (!isSmooth(Glass(1.5, sheetRoughness(firstSheet.material)))) {
+							gatherFromSource(p, of_.x, group, 1.);
+						}
+						for (var j = 0u; j < group.y; j++) {
+							gatherEvenSky(p, of_.x, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
 						}
 					}
-					if (!anyFront) { continue; }
-					let firstSheet = sheetAt(group.x);
-					if (!isSmooth(Glass(1.5, sheetRoughness(firstSheet.material)))) {
-						gatherFromSource(p, of_.x, group, 1.);
-					}
-					for (var j = 0u; j < group.y; j++) {
-						gatherEvenSky(p, of_.x, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
-					}
+					flushDrawEvidence();
 				}
-				flushDrawEvidence();
+			}
+		}
+
+		roots[item] = vec4u(select(1u, 0u, lost), queries, 0u, 0u);
+		itemDirect = !lost && bitcast<i32>(what.w) >= 0;
+	}
+
+	// Uniform workgroup coalescing:
+	// 1) Sum U-moments & 36 spectral U-bands across all 8 batches of each cell onto lane == 0 (8x fewer tag 1..3 rows).
+	// 2) Sum per-sheet evidence across 8 consecutive aligned cells per batch onto cellInWg == 0 (8x fewer tag 4 rows).
+	wgGatherCell[lid.x] = select(NONE, cell, itemDirect);
+	wgGatherBatch[lid.x] = select(NONE, batchStream, itemDirect);
+	workgroupBarrier();
+
+	let lane = lid.x & 7u;
+	let cellBase = lid.x & ~7u;
+	let cellInWg = lid.x >> 3u;
+	var canCoalesceCell = itemDirect;
+	if (canCoalesceCell) {
+		let b0 = wgGatherBatch[cellBase];
+		for (var b = 0u; b < 8u; b++) {
+			if (wgGatherCell[cellBase + b] != cell || wgGatherBatch[cellBase + b] != b0 + b) {
+				canCoalesceCell = false;
+				break;
 			}
 		}
 	}
+	for (var c = 0u; c < 4u; c++) {
+		wgGatherF32[lid.x] = select(0., accUMom[c], canCoalesceCell && accUMom.w > 0.);
+		workgroupBarrier();
+		if (canCoalesceCell) {
+			if (lane == 0u) {
+				accUMom[c] =
+					wgGatherF32[cellBase] + wgGatherF32[cellBase + 1u] +
+					wgGatherF32[cellBase + 2u] + wgGatherF32[cellBase + 3u] +
+					wgGatherF32[cellBase + 4u] + wgGatherF32[cellBase + 5u] +
+					wgGatherF32[cellBase + 6u] + wgGatherF32[cellBase + 7u];
+			} else {
+				accUMom[c] = 0.;
+			}
+		}
+		workgroupBarrier();
+	}
+	for (var k = 0u; k < 36u; k++) {
+		wgGatherF32[lid.x] = select(0., accUBands[k], canCoalesceCell);
+		workgroupBarrier();
+		if (canCoalesceCell) {
+			if (lane == 0u) {
+				accUBands[k] =
+					wgGatherF32[cellBase] + wgGatherF32[cellBase + 1u] +
+					wgGatherF32[cellBase + 2u] + wgGatherF32[cellBase + 3u] +
+					wgGatherF32[cellBase + 4u] + wgGatherF32[cellBase + 5u] +
+					wgGatherF32[cellBase + 6u] + wgGatherF32[cellBase + 7u];
+			} else {
+				accUBands[k] = 0.;
+			}
+		}
+		workgroupBarrier();
+	}
 
-	roots[item] = vec4u(select(1u, 0u, lost), queries, 0u, 0u);
-	let hasLight = !lost && (
+	var canCoalesceSheet = canCoalesceCell;
+	if (canCoalesceSheet) {
+		let c0 = wgGatherCell[lane];
+		let b0 = wgGatherBatch[lane];
+		if (c0 == NONE || (c0 & 7u) != 0u) {
+			canCoalesceSheet = false;
+		} else {
+			for (var ci = 0u; ci < 8u; ci++) {
+				let idx = ci * 8u + lane;
+				if (wgGatherCell[idx] != c0 + ci || wgGatherBatch[idx] != b0) {
+					canCoalesceSheet = false;
+					break;
+				}
+			}
+		}
+	}
+	for (var s = 0u; s < ${laws.trackedSheets}u; s++) {
+		wgGatherU32[lid.x] = select(0u, sheetPos[s], canCoalesceSheet);
+		wgGatherF32[lid.x] = select(0., sheetTot[s], canCoalesceSheet);
+		wgGatherF32b[lid.x] = select(0., sheetMax[s], canCoalesceSheet);
+		workgroupBarrier();
+		if (canCoalesceSheet) {
+			if (cellInWg == 0u) {
+				var sp = 0u;
+				var st = 0.;
+				var sm = 0.;
+				for (var ci = 0u; ci < 8u; ci++) {
+					let idx = ci * 8u + lane;
+					sp += wgGatherU32[idx];
+					st += wgGatherF32[idx];
+					sm = max(sm, wgGatherF32b[idx]);
+				}
+				sheetPos[s] = sp;
+				sheetTot[s] = st;
+				sheetMax[s] = sm;
+			} else {
+				sheetPos[s] = 0u;
+				sheetTot[s] = 0.;
+				sheetMax[s] = 0.;
+			}
+		}
+		workgroupBarrier();
+	}
+
+	if (!inBounds || lost) { return; }
+	let hasTag0 =
 		accLitCount > 0u ||
 		any(accSum != vec3f(0.)) ||
 		any(accShown != vec3f(0.)) ||
-		accUMom.w > 0.
-	);
-	if (!hasLight) { return; }
+		accUMom.w > 0.;
 	var nonzeroSheets = 0u;
 	for (var s = 0u; s < ${laws.trackedSheets}u; s++) {
 		if (sheetPos[s] > 0u) { nonzeroSheets++; }
 	}
-	let myRows = 1u + select(0u, 3u, accUMom.w > 0.) + ((nonzeroSheets + 2u) / 3u);
+	if (!hasTag0 && nonzeroSheets == 0u) { return; }
+	let myRows = select(0u, 1u, hasTag0) + select(0u, 3u, accUMom.w > 0.) + ((nonzeroSheets + 2u) / 3u);
 	var writeIdx = atomicAdd(&landed, myRows);
 	samples = 0u;
-	{
+	if (hasTag0) {
 		let key0 = item | (samples << ${ROOT_BITS}u);
 		samples++;
 		if (writeIdx < u.room) {

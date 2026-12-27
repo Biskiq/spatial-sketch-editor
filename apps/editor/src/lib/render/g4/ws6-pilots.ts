@@ -122,6 +122,7 @@ export async function traceWs6PilotRange(input: {
 				binding,
 				range,
 				records,
+				noteGrid: input.noteGrid,
 				onRoot,
 			}))
 				if (!(await clock.checkpoint(shouldStop))) return false;

@@ -27,8 +27,11 @@ export const RESIDENT_UNIFORM_WORDS = 40;
 export const MAX_PENDING_DEPS = 32;
 /** Fixed header words in `metaOut` before per-caster stats and `undecidedList`. */
 export const META_LEDGER_WORDS = 16; // 8 × 64-bit i64 fixed-point energy fields
-export const META_COUNT_WORDS = 9; // queries, coincident, kills, deposits, truncated, labels, undecided, missed, overflows
-export const META_CASTER_BASE = META_LEDGER_WORDS + META_COUNT_WORDS; // 25
+export const META_COUNT_WORDS = 10; // queries, coincident, kills, deposits, truncated, labels(legacy), undecided, missed, overflows, repairInvalidated
+export const META_REPAIR_INVALIDATED_OFFSET = META_LEDGER_WORDS + 9; // 25
+export const META_LABEL_COUNTS_BASE = META_LEDGER_WORDS + META_COUNT_WORDS; // 26
+export const META_LABEL_COUNT_WORDS = 32; // 32 signed atomic label-bit counters (exact under sum - old + new)
+export const META_CASTER_BASE = META_LABEL_COUNTS_BASE + META_LABEL_COUNT_WORDS; // 58
 /** Words per caster in `byCaster` and `byAim`: `[positiveRoots, absTotalLo, absTotalHi, maxAbsF32Bits]`. */
 export const META_CASTER_STRIDE = 4;
 
@@ -43,7 +46,7 @@ struct Uniforms {
 	noteScale: vec4f,
 	noteCells: vec4u,
 	casterCount: u32, maxUndecided: u32, writeNotes: u32, metaStride: u32,
-	noteOffset: u32, noteStride: u32, _pad0: u32, _pad1: u32,
+	noteOffset: u32, noteStride: u32, noteFlat: u32, _pad1: u32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
@@ -227,11 +230,16 @@ fn addSignedU32Meta(idx: u32, val: u32) {
 	let delta = select(0u - val, val, u.signDir >= 0.);
 	atomicAdd(&metaOut[idx], delta);
 }
-fn addCasterStat(baseIdx: u32, rootScore: f32, invQ: f32) {
+fn addCasterStat(mBase: u32, baseIdx: u32, rootScore: f32, invQ: f32) {
 	addSignedU32Meta(baseIdx, 1u);
 	addI64Meta(baseIdx + 1u, rootScore, invQ);
 	if (u.signDir >= 0.) {
 		atomicMax(&metaOut[baseIdx + 3u], bitcast<u32>(rootScore));
+	} else {
+		let prevMax = atomicLoad(&metaOut[baseIdx + 3u]);
+		if (prevMax > 0u && bitcast<u32>(rootScore) >= prevMax) {
+			atomicAdd(&metaOut[mBase + ${META_REPAIR_INVALIDATED_OFFSET}u], 1u);
+		}
 	}
 }
 
@@ -861,8 +869,12 @@ fn step() -> bool {
 
 	let mBase = u.replicateIdx * u.metaStride;
 	if (undecided) {
-		if (u.noteStride > 0u && u.signDir > 0.) {
-			let nIdx = u.replicateIdx * u.noteStride + u.noteOffset + root;
+		if (u.signDir < 0.) {
+			atomicAdd(&metaOut[mBase + ${META_REPAIR_INVALIDATED_OFFSET}u], 1u);
+			return;
+		}
+		if (u.noteStride > 0u) {
+			let nIdx = select(u.replicateIdx * u.noteStride, 0u, u.noteFlat != 0u) + u.noteOffset + root;
 			notesOut[nIdx] = vec2u(0xffffffffu, 0xffffffffu);
 		}
 		let idx = atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 6}u], 1u);
@@ -873,7 +885,7 @@ fn step() -> bool {
 	}
 
 	if (u.noteStride > 0u && u.signDir > 0.) {
-		let nIdx = u.replicateIdx * u.noteStride + u.noteOffset + root;
+		let nIdx = select(u.replicateIdx * u.noteStride, 0u, u.noteFlat != 0u) + u.noteOffset + root;
 		notesOut[nIdx] = note;
 	}
 
@@ -952,14 +964,20 @@ fn step() -> bool {
 	addSignedU32Meta(mBase + ${META_LEDGER_WORDS + 2}u, kills);
 	addSignedU32Meta(mBase + ${META_LEDGER_WORDS + 3}u, depositCount);
 	if ((state & ${ROOT_STATE.truncated}u) != 0u) { addSignedU32Meta(mBase + ${META_LEDGER_WORDS + 4}u, 1u); }
-	if (sign >= 0.) { atomicOr(&metaOut[mBase + ${META_LEDGER_WORDS + 5}u], labels); }
+	var lbits = labels;
+	while (lbits != 0u) {
+		let bit = countTrailingZeros(lbits);
+		addSignedU32Meta(mBase + ${META_LABEL_COUNTS_BASE}u + bit, 1u);
+		lbits &= lbits - 1u;
+	}
 	if ((state & ${ROOT_STATE.missed}u) != 0u) { addSignedU32Meta(mBase + ${META_LEDGER_WORDS + 7}u, 1u); }
 	if (rootScore > 0.) {
 		if (caster != ${NO_CASTER}u && caster < u.casterCount) {
-			addCasterStat(mBase + ${META_CASTER_BASE}u + ${META_CASTER_STRIDE}u * caster, rootScore, u.invLedgerQuantum);
+			addCasterStat(mBase, mBase + ${META_CASTER_BASE}u + ${META_CASTER_STRIDE}u * caster, rootScore, u.invLedgerQuantum);
 		}
 		if (aimedCaster != ${NO_CASTER}u && aimedCaster < u.casterCount) {
 			addCasterStat(
+				mBase,
 				mBase + ${META_CASTER_BASE}u + ${META_CASTER_STRIDE}u * u.casterCount + ${META_CASTER_STRIDE}u * aimedCaster,
 				rootScore,
 				u.invLedgerQuantum,

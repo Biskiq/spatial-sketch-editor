@@ -84,10 +84,10 @@ export async function inGpuSlot(
  * coordinator did not confirm it, only the end of the device will do, or its own word if it was replaced.
  */
 export async function gpuDone(
-	device: Pick<GpuDevice, 'lost' | 'queue'>,
+	device: Pick<GpuDevice, 'lost' | 'freed' | 'queue'>,
 	retired: string | null | Promise<string | null>,
 ): Promise<void> {
-	const gone = device.lost.then(
+	const gone = (device.freed ?? device.lost).then(
 		() => null,
 		() => null,
 	);

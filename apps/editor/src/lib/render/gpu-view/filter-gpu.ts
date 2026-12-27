@@ -84,15 +84,15 @@ export async function createGpuFilter(
 			const { storage, to, from, read, uniform } = USAGE;
 			const parts: ReturnType<typeof device.createBuffer>[] = [];
 			const transientGroups: unknown[] = [];
-			const buffer = (size: number, usage: number) => {
-				const part = device.createBuffer({ size, usage });
+			const buffer = (size: number, usage: number, label?: string) => {
+				const part = device.createBuffer({ size, usage, ...(label ? { label } : {}) });
 				parts.push(part);
 				return part;
 			};
 			try {
 				const room = await hasRoom(device, () => {
 					for (const size of sizes.slice(0, 6)) buffer(size, storage | to | from);
-					buffer(result, read | to);
+					buffer(result, read | to, 'gpu-filter:denoise-readback');
 				});
 				if (!room) return null;
 				const [chainAt, firstAt, sumsAt, shapeAt, oneAt, twoAt, answer] = parts;

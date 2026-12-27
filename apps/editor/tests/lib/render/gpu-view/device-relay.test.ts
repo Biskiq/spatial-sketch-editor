@@ -512,4 +512,97 @@ describe('the renderer device as the worker uses it', () => {
 		expect(real.alive.size).toBe(0);
 		await service.close('done');
 	});
+
+	it('keeps relayed planner reservations charged across unconfirmed retirement until actual device loss', async () => {
+		const worker = () => {
+			const listeners: ((event: MessageEvent) => void)[] = [];
+			return {
+				addEventListener: (_: 'message', listener: (event: MessageEvent) => void) =>
+					void listeners.push(listener),
+				postMessage: (data: unknown) => {
+					for (const listener of listeners)
+						listener({ data, stopImmediatePropagation() {} } as MessageEvent);
+				},
+			};
+		};
+		const real = fakeDevice();
+		let retire!: (reason: string | null) => void;
+		const owner = worker();
+		const own = deviceFromOwner(owner);
+		const { port1, port2 } = new MessageChannel();
+		ports.push(port1, port2);
+		owner.postMessage({ kind: 'gpu-device', port: port2 });
+		const service = serveDevice({
+			port: port1 as unknown as RelayPort,
+			device: real.device,
+			group: async (submit) => {
+				submit();
+				return { error: null, retired: new Promise((resolve) => (retire = resolve)) };
+			},
+		});
+		const helper = worker();
+		const helpers = deviceFromOwner(helper);
+		const take = lendDevice(helper, own);
+		const device = (await helpers())!;
+		buffer(device, 128);
+		device.queue.submit([device.createCommandEncoder().finish()]);
+		await new Promise((resolve) => setTimeout(resolve, 15));
+
+		// Simulate helper termination while GPU retirement is still unconfirmed!
+		let released = false;
+		const taking = take().then(() => {
+			released = true;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 15));
+		// MUST NOT release while retirement is pending!
+		expect(released).toBe(false);
+		expect(real.alive.size).toBe(1);
+		expect(service.stats().bufferBytes).toBe(128);
+
+		// Unconfirmed retirement: MUST STILL NOT release until actual device loss!
+		retire('gpu-retirement-unconfirmed:timeout');
+		await new Promise((resolve) => setTimeout(resolve, 25));
+		expect(released).toBe(false);
+		expect(real.alive.size).toBe(1);
+		expect(service.stats().bufferBytes).toBe(128);
+
+		// Actual device loss finally frees resources and settles retirement!
+		real.lose({ reason: 'destroyed' });
+		await taking;
+		await new Promise((resolve) => setTimeout(resolve, 15));
+		expect(released).toBe(true);
+		expect(real.alive.size).toBe(0);
+		expect(service.stats().bufferBytes).toBe(0);
+		await service.close('done');
+	});
+
+	it('reconciles per-owner mapped byte attribution byte-for-byte with total mappedBytes', async () => {
+		const real = fakeDevice();
+		const { service, relayed } = connect(real.device);
+		const device = (await relayed)!;
+		const a = device.createBuffer({
+			size: 64,
+			usage: 1,
+			label: 'gpu-resident-photons:meta',
+		});
+		const b = device.createBuffer({
+			size: 128,
+			usage: 1,
+			label: 'gpu-d1:project-q-rhs',
+		});
+		await a.mapAsync(1, 0, 64);
+		a.unmap();
+		await b.mapAsync(1, 0, 128);
+		b.unmap();
+		await a.mapAsync(1, 0, 32);
+		a.unmap();
+		const stats = service.stats();
+		expect(stats.maps).toBe(3);
+		expect(stats.mappedBytes).toBe(224);
+		expect(stats.mappedByOwner).toEqual({
+			'gpu-resident-photons:meta': { maps: 2, bytes: 96 },
+			'gpu-d1:project-q-rhs': { maps: 1, bytes: 128 },
+		});
+		await service.close('done');
+	});
 });

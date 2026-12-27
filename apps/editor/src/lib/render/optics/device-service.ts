@@ -32,6 +32,10 @@ export type DeviceServiceStats = {
 	readonly writtenBytes: number;
 	readonly mappedBytes: number;
 	readonly maps: number;
+	/** Per-(owner:purpose) mapped byte attribution reconciled against `mappedBytes` and `maps`. */
+	readonly mappedByOwner?: Readonly<
+		Record<string, { readonly maps: number; readonly bytes: number }>
+	>;
 	/** Longest that one message held this thread, in milliseconds. */
 	readonly longestTurnMs: number;
 	/** Of the time from asking for the GPU slot to having it. */
@@ -55,6 +59,8 @@ export function serveDevice(options: {
 	const { port, device, group } = options;
 	const objects = new Map<number, unknown>();
 	const buffers = new Set<GpuBuffer>();
+	const bufferLabels = new WeakMap<GpuBuffer, string>();
+	const mappedByOwner = new Map<string, { maps: number; bytes: number }>();
 	const textures = new Map<GpuTexture, number>();
 	const textureViews = new Map<number, Set<number>>();
 	const residentPasses = new Map<string, ResidentPassTextures>();
@@ -131,7 +137,6 @@ export function serveDevice(options: {
 		reply({ kind: 'lost', reason });
 		closed = true;
 		port.onmessage = null;
-		port.close();
 		queue.length = 0;
 		objects.clear();
 		bindGroups.clear();
@@ -151,6 +156,12 @@ export function serveDevice(options: {
 		for (const texture of textures.keys()) texture.destroy();
 		textures.clear();
 		count(-stats.bufferBytes);
+		try {
+			port.postMessage({ kind: 'freed' } satisfies RelayReply, []);
+		} catch {
+			// Port already closed by peer.
+		}
+		port.close();
 	}
 	function count(bytes: number) {
 		const bufferBytes = stats.bufferBytes + bytes;
@@ -239,8 +250,11 @@ export function serveDevice(options: {
 			const made = (device![command.make] as (from: never) => unknown)(real(command.from) as never);
 			objects.set(command.id, made);
 			if (command.make === 'createBuffer') {
-				buffers.add(made as GpuBuffer);
-				count((made as GpuBuffer).size);
+				const buf = made as GpuBuffer;
+				buffers.add(buf);
+				const lbl = (command.from as { label?: string } | undefined)?.label;
+				if (lbl) bufferLabels.set(buf, lbl);
+				count(buf.size);
 			} else if (command.make === 'createBindGroup') {
 				bindGroups.add(command.id);
 				const refIds: number[] = [];
@@ -286,7 +300,22 @@ export function serveDevice(options: {
 				() => {
 					const bytes = buffer.getMappedRange(offset, size).slice(0);
 					buffer.unmap();
-					stats = { ...stats, maps: stats.maps + 1, mappedBytes: stats.mappedBytes + size };
+					const ownerKey = bufferLabels.get(buffer) ?? buffer.label ?? 'unlabeled';
+					const prevOwner = mappedByOwner.get(ownerKey);
+					if (prevOwner) {
+						prevOwner.maps += 1;
+						prevOwner.bytes += size;
+					} else {
+						mappedByOwner.set(ownerKey, { maps: 1, bytes: size });
+					}
+					stats = {
+						...stats,
+						maps: stats.maps + 1,
+						mappedBytes: stats.mappedBytes + size,
+						mappedByOwner: Object.fromEntries(
+							[...mappedByOwner.entries()].map(([k, v]) => [k, { maps: v.maps, bytes: v.bytes }]),
+						),
+					};
 					reply({ kind: 'answer', reply: id, value: bytes }, [bytes]);
 				},
 				(error: unknown) =>

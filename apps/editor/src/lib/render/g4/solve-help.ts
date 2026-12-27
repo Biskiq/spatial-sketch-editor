@@ -76,10 +76,19 @@ export type ResidentPhotonSession = {
 		readonly replicates: number;
 		readonly rootsPerReplicate: number;
 		readonly firstOrdinal?: number;
+		/** Optional planar replicate extensive sums to fold into GPU-resident i64 `accumLeaf`. */
+		readonly planarReplicateSums?: Ws6ReplicateLeafSums | null;
 		/** Counts the work of this thread. */
 		readonly clock?: SliceClock;
 		readonly stopped: () => boolean;
 	}): Promise<ResidentPhotonSourceResult | null>;
+	/** Fold signed telescoping sparse planar deltas (`sign = 1` add, `-1` remove) into GPU-resident `accumLeaf`. */
+	foldPlanarSums?(input: {
+		readonly sourceId: string;
+		readonly planarReplicateSums: Ws6ReplicateLeafSums;
+		readonly rootsPerReplicate: number;
+		readonly sign?: 1 | -1;
+	}): Promise<boolean>;
 	end(): void;
 };
 

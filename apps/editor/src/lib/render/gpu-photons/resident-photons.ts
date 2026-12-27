@@ -19,7 +19,12 @@ import { rootNodeLimit } from '../g4/forward-surface-address';
 import { matteResponseOf } from '../g4/matte-response';
 import type { ReceiverMesh } from '../g4/receiver-coverage';
 import type { V1PatchChartBinding } from '../g4/receiver-v1-geometry';
-import { limbsToSigned, residentQuantum, residentRootsFit } from '../g4/resident-pages';
+import {
+	limbsToSigned,
+	packTelescopingSparseDeltas,
+	residentQuantum,
+	residentRootsFit,
+} from '../g4/resident-pages';
 import { U_BAND_STRIDE } from '../g4/u-receiver-table';
 import {
 	projectSpectralBundle,
@@ -81,7 +86,10 @@ import {
 	META_CASTER_BASE,
 	META_CASTER_STRIDE,
 	MAX_PENDING_DEPS,
+	META_LABEL_COUNTS_BASE,
+	META_LABEL_COUNT_WORDS,
 	META_LEDGER_WORDS,
+	META_REPAIR_INVALIDATED_OFFSET,
 	RESIDENT_PHOTON_PROGRAM,
 	RESIDENT_UNIFORM_WORDS,
 } from './wgsl/resident-photons';
@@ -317,7 +325,7 @@ export function createGpuResidentPhotons(options: {
 		readonly cacheId: string;
 		inUse: number;
 	};
-	const MAX_REPAIR_GPU_BYTES = 64 * 2 ** 20;
+	const MAX_REPAIR_GPU_BYTES = 128 * 2 ** 20;
 	const repairBySlot = new Map<string, RepairSnapshot>();
 	let repairGpuTotal = 0;
 	let repairSerial = 0;
@@ -399,7 +407,7 @@ export function createGpuResidentPhotons(options: {
 					entryPoint: 'tracePhotonsResident',
 				},
 			}),
-			createResidentFieldGpuOps(device),
+			createResidentFieldGpuOps(device, capacity),
 		]);
 		return { device, pipeline, layout, ops };
 	}
@@ -462,12 +470,15 @@ export function createGpuResidentPhotons(options: {
 				readonly notesOut: GpuBuffer;
 				readonly asked: GpuBuffer;
 				readonly uniform: GpuBuffer;
+				readonly leafDomainBuf: GpuBuffer;
+				readonly meanLeafBuf: GpuBuffer;
 				readonly readbackMeta: GpuBuffer;
 				readonly group: unknown;
 				readonly leafBytes: number;
 				readonly uBytes: number;
 				readonly metaBytes: number;
 				readonly notesBytes: number;
+				readonly meanLeafBytes: number;
 				readonly noteStride: number;
 				readonly metaSlotWords: number;
 				readonly casterCount: number;
@@ -610,7 +621,9 @@ export function createGpuResidentPhotons(options: {
 					status = { ...status, refused: 'buffer-size' };
 					return false;
 				}
-				// No full-size readbackLeaf / readbackU staging buffers: GPU compaction maps ONLY lit entries!
+				// No full-size readbackLeaf / readbackU staging buffers: GPU compaction & reduceLeafStats map ONLY compact outputs!
+				const leafDomainBytes = Math.max(16, places.leafCount * 4);
+				const meanLeafBytes = Math.max(16, places.leafCount * 3 * 4);
 				const totalGpuBytes =
 					packed.geometry.byteLength +
 					materials.rows.byteLength +
@@ -620,7 +633,9 @@ export function createGpuResidentPhotons(options: {
 					leafBytes +
 					uBytes +
 					metaBytes * 2 +
-					notesBytes;
+					notesBytes +
+					leafDomainBytes +
+					meanLeafBytes;
 				// Account for CPU working buffers alongside GPU allocations.
 				const cpuWorkingBytes =
 					places.table.byteLength + leafBytes + metaBytes + places.leafCount * (3 * 8 + 4);
@@ -632,8 +647,8 @@ export function createGpuResidentPhotons(options: {
 					return false;
 				}
 
-				const makeBuf = (size: number, usage: number) => {
-					const b = device.createBuffer({ size, usage });
+				const makeBuf = (size: number, usage: number, label?: string) => {
+					const b = device.createBuffer({ size, usage, ...(label ? { label } : {}) });
 					own.buffers.push(b);
 					return b;
 				};
@@ -646,6 +661,8 @@ export function createGpuResidentPhotons(options: {
 				let accumU!: GpuBuffer;
 				let metaOut!: GpuBuffer;
 				let notesOut!: GpuBuffer;
+				let leafDomainBuf!: GpuBuffer;
+				let meanLeafBuf!: GpuBuffer;
 				let readbackMeta!: GpuBuffer;
 
 				const ok = await hasRoom(device, () => {
@@ -664,7 +681,10 @@ export function createGpuResidentPhotons(options: {
 					accumU = makeBuf(uBytes, rw);
 					metaOut = makeBuf(metaBytes, rw);
 					notesOut = makeBuf(notesBytes, rw);
-					readbackMeta = makeBuf(metaBytes, USAGE.read | USAGE.to);
+					leafDomainBuf = makeBuf(leafDomainBytes, USAGE.storage | USAGE.to);
+					device.queue.writeBuffer(leafDomainBuf, 0, places.leafDomainIndex);
+					meanLeafBuf = makeBuf(meanLeafBytes, rw);
+					readbackMeta = makeBuf(metaBytes, USAGE.read | USAGE.to, 'gpu-resident-photons:meta');
 				}).catch(() => false);
 				if (!ok || done) {
 					if (!ok) capacity?.noteShortage();
@@ -754,12 +774,15 @@ export function createGpuResidentPhotons(options: {
 					notesOut,
 					asked: askedBuf,
 					uniform: uniformBuf,
+					leafDomainBuf,
+					meanLeafBuf,
 					readbackMeta,
 					group,
 					leafBytes,
 					uBytes,
 					metaBytes,
 					notesBytes,
+					meanLeafBytes,
 					noteStride,
 					metaSlotWords,
 					casterCount,
@@ -821,6 +844,8 @@ export function createGpuResidentPhotons(options: {
 						notesOut,
 						asked,
 						uniform,
+						leafDomainBuf,
+						meanLeafBuf,
 						readbackMeta,
 						group,
 						leafBytes,
@@ -933,6 +958,8 @@ export function createGpuResidentPhotons(options: {
 
 					// 2 · Exact GPU `sum - old + new` incremental repair if a compatible GPU snapshot exists!
 					let usedGpuRepair = false;
+					let preReadMeta: Uint32Array | null = null;
+					const activeMetaBytes = replicates * metaSlotWords * 4;
 					const prevSnap = repairBySlot.get(slotKey);
 					if (
 						prevSnap &&
@@ -949,6 +976,7 @@ export function createGpuResidentPhotons(options: {
 						prevSnap.ledgerQ === ledgerQ
 					) {
 						prevSnap.inUse++;
+						let shouldDropSnap = false;
 						try {
 							const [maskLo, maskHi] = changedObjectsNote(
 								prevSnap.objects,
@@ -990,7 +1018,7 @@ export function createGpuResidentPhotons(options: {
 							}
 							// Only run incremental repair when <= 50% of roots are dirty.
 							if (filterOk && totalAskAll > 0 && totalDirtyAll <= Math.floor(totalAskAll * 0.5)) {
-								usedGpuRepair = true;
+								let repairOk = true;
 								// Copy retained GPU 64-bit accumulators & notes directly on GPU (0 CPU transfer!).
 								{
 									const enc = device.createCommandEncoder();
@@ -1019,7 +1047,12 @@ export function createGpuResidentPhotons(options: {
 										if (stopped() || done || failure) return null;
 										const built = builtByRep[r]!;
 										const dirty = dirtyByRep[r]!;
-										slicePlacesByRep.push([{ firstOrd: firstOrdinal, places: built.places }]);
+										// Map Pass B compacted dirty indices back to original root ordinals!
+										const dirtyPlaces = new Uint32Array(dirty.length);
+										for (let i = 0; i < dirty.length; i++) {
+											dirtyPlaces[i] = built.places[dirty[i]!]!;
+										}
+										slicePlacesByRep.push([{ firstOrd: firstOrdinal, places: dirtyPlaces }]);
 										if (built.places.length < rootsPerReplicate) {
 											ledgerAcc.missed += rootsPerReplicate - built.places.length;
 										}
@@ -1047,6 +1080,7 @@ export function createGpuResidentPhotons(options: {
 											words[34] = 0;
 											words[36] = 0;
 											words[37] = 0; // never clobber notesOut on subtract pass
+											words[38] = 0;
 											const wf = new Float32Array(words.buffer);
 											wf[16] = leafQ;
 											wf[17] = uQ;
@@ -1063,13 +1097,27 @@ export function createGpuResidentPhotons(options: {
 											await pacer.submit(enc.finish(), piece);
 										}
 
-										// Pass B: add NEW contributions (`signDir = +1`) & capture updated notes into scratch buffer
-										// Sized for `(r + 1) * dirty.length` since WGSL writes at `replicateIdx * noteStride + root`.
-										const scratchNotesBytes = Math.max(16, (r + 1) * dirty.length * 8);
-										const scratchNotes = device.createBuffer({
-											size: scratchNotesBytes,
-											usage: USAGE.storage | USAGE.from | USAGE.to,
-										});
+										// Pass B: add NEW contributions (`signDir = +1`) & capture updated notes into flat scratch buffer
+										const scratchNotesBytes = Math.max(16, dirty.length * 8);
+										const scratchLease =
+											capacity?.reserve(OWNER, { gpu: scratchNotesBytes, cpu: 0 }, 'job-scratch') ??
+											null;
+										if (capacity && !scratchLease) {
+											repairOk = false;
+											break;
+										}
+										let scratchNotes: GpuBuffer | null = null;
+										const scratchRoom = await hasRoom(device, () => {
+											scratchNotes = device.createBuffer({
+												size: scratchNotesBytes,
+												usage: USAGE.storage | USAGE.from | USAGE.to,
+											});
+										}).catch(() => false);
+										if (!scratchRoom || !scratchNotes) {
+											scratchLease?.release();
+											repairOk = false;
+											break;
+										}
 										const newRepairGroup = device.createBindGroup({
 											layout,
 											entries: [
@@ -1087,6 +1135,7 @@ export function createGpuResidentPhotons(options: {
 												{ binding: 8, resource: { buffer: scratchNotes } },
 											],
 										});
+										let scattered = false;
 										try {
 											for (let first = 0; first < dirty.length; ) {
 												if (stopped() || done || failure) return null;
@@ -1098,16 +1147,8 @@ export function createGpuResidentPhotons(options: {
 												words[10] = r;
 												words[34] = 0;
 												words[36] = 0;
-												// Write sequentially into `scratchNotes[0..dirty.length-1]` by setting noteOffset = -r*noteStride
-												words[37] = 0;
-												// Note: `nIdx = replicateIdx * noteStride + noteOffset + root`; set noteStride = dirty.length only for r=0,
-												// or even simpler: use `scratchNotes` sized for `(r+1)*dirty.length`? Better: set `noteOffset = 0` and
-												// allocate scratchNotes once per replicate with `noteStride = dirty.length`? Wait: replicateIdx = r!
-												// So `nIdx = r * noteStride + noteOffset + root` — set `noteStride = 1`? No! Set `noteStride = 1` and
-												// `noteOffset = -r` -> wraps u32! Instead simply allocate `(replicates * dirty.length)`? Even simpler:
-												// pass `noteStride = 0` when r>0? NO: allocate `scratchNotes` of size `(r + 1) * dirty.length * 8`?
-												// Wait: `dirty.length` is tiny (~200 roots), `(r+1)*dirty*8` is at most 12 KB!
 												words[37] = dirty.length;
+												words[38] = 1; // flat scratchNotes[0..dirty.length-1]
 												const wf = new Float32Array(words.buffer);
 												wf[16] = leafQ;
 												wf[17] = uQ;
@@ -1123,33 +1164,77 @@ export function createGpuResidentPhotons(options: {
 												first += piece;
 												await pacer.submit(enc.finish(), piece);
 											}
+											scattered = await ops.scatterNotes({
+												srcNotesBuf: scratchNotes,
+												dstNotesBuf: notesOut,
+												dirtyIndices: dirty,
+												dstOffset: r * noteStride,
+												srcOffset: 0,
+											});
+											await device.queue.onSubmittedWorkDone();
 										} finally {
 											releaseGpuObject(device, newRepairGroup);
+											(scratchNotes as GpuBuffer).destroy();
+											scratchLease?.release();
 										}
-										// Note: since `scratchNotes` must fit `r * dirty.length + dirty.length`, we allocated below.
-										await ops.scatterNotes({
-											srcNotesBuf: scratchNotes,
-											dstNotesBuf: notesOut,
-											dirtyIndices: dirty,
-											dstOffset: r * noteStride,
-											srcOffset: r * dirty.length,
-										});
-										await device.queue.onSubmittedWorkDone();
-										scratchNotes.destroy();
+										if (!scattered) {
+											repairOk = false;
+											break;
+										}
 									}
 								} finally {
 									releaseGpuObject(device, oldGroup);
 								}
-								status = {
-									...status,
-									repairHits: status.repairHits + 1,
-									repairRootsReused: status.repairRootsReused + (totalAskAll - totalDirtyAll),
-									repairRootsRetraced: status.repairRootsRetraced + totalDirtyAll,
-								};
+
+								// Validate repaired metadata before accepting: abort cleanly to fresh trace if any
+								// non-monotonic max was invalidated by a removed root, Pass A saw undecided, or scatter failed!
+								if (repairOk && !stopped() && !done && !failure) {
+									const checkEnc = device.createCommandEncoder();
+									checkEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
+									device.queue.submit([checkEnc.finish()]);
+									try {
+										await readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes);
+										const checkedMeta = new Uint32Array(
+											readbackMeta.getMappedRange(0, activeMetaBytes),
+										).slice();
+										readbackMeta.unmap();
+										for (let r = 0; r < replicates; r++) {
+											const mBase = r * metaSlotWords;
+											if (
+												checkedMeta[mBase + META_REPAIR_INVALIDATED_OFFSET]! > 0 ||
+												checkedMeta[mBase + META_LEDGER_WORDS + 8]! > 0 ||
+												checkedMeta[mBase + META_LEDGER_WORDS + 6]! > MAX_UNDECIDED
+											) {
+												repairOk = false;
+												break;
+											}
+										}
+										if (repairOk) preReadMeta = checkedMeta;
+									} catch {
+										repairOk = false;
+									}
+								}
+
+								if (repairOk) {
+									usedGpuRepair = true;
+									status = {
+										...status,
+										repairHits: status.repairHits + 1,
+										repairRootsReused: status.repairRootsReused + (totalAskAll - totalDirtyAll),
+										repairRootsRetraced: status.repairRootsRetraced + totalDirtyAll,
+									};
+								} else {
+									// Fail closed cleanly: reset state and fall through to exact fresh trace!
+									shouldDropSnap = true;
+									slicePlacesByRep.length = 0;
+									ledgerAcc.missed = 0;
+									preReadMeta = null;
+								}
 							}
 						} finally {
 							prevSnap.inUse = Math.max(0, prevSnap.inUse - 1);
 						}
+						if (shouldDropSnap) dropRepairSnapshot(slotKey);
 					}
 
 					if (!usedGpuRepair) {
@@ -1222,23 +1307,277 @@ export function createGpuResidentPhotons(options: {
 
 					if (stopped() || done || failure) return null;
 
-					// Compact GPU readback: map ONLY `metaOut` plus GPU-compacted nonzero lit leaves & lit U leaves!
-					const activeMetaBytes = replicates * metaSlotWords * 4;
-					const finalEnc = device.createCommandEncoder();
-					finalEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
-					device.queue.submit([finalEnc.finish()]);
+					// Compact GPU readback: map `metaOut` first, run CPU fallback for any tiny undecided roots,
+					// fold undecided + optional planar deltas via GPU `addSparseI64`, then run GPU `reduceLeafStats`
+					// (producing GPU-resident `meanLeafBuf` + ~1.2 KB `domainTotals`) alongside compact U/leaf readback!
 					let metaAll!: Uint32Array;
+					try {
+						if (preReadMeta) {
+							metaAll = preReadMeta;
+						} else {
+							const finalEnc = device.createCommandEncoder();
+							finalEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
+							device.queue.submit([finalEnc.finish()]);
+							await readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes);
+							metaAll = new Uint32Array(readbackMeta.getMappedRange(0, activeMetaBytes)).slice();
+							readbackMeta.unmap();
+						}
+					} catch (error) {
+						status = { ...status, refused: `readback:${String(error).slice(0, 120)}` };
+						end();
+						return null;
+					}
+					if (done || failure) return null;
+
+					for (let r = 0; r < replicates; r++) {
+						const mBase = r * metaSlotWords;
+						const uCount = metaAll[mBase + META_LEDGER_WORDS + 6]!;
+						const overflowCount = metaAll[mBase + META_LEDGER_WORDS + 8]!;
+						if (overflowCount > 0) {
+							status = { ...status, refused: `i64-overflow:${overflowCount}` };
+							return null;
+						}
+						if (uCount > MAX_UNDECIDED) {
+							status = { ...status, refused: `too-many-undecided:${uCount}` };
+							return null;
+						}
+						const readI64 = (idx: number, invQ: number) =>
+							limbsToSigned(metaAll[mBase + idx]!, metaAll[mBase + idx + 1]!) * invQ;
+						ledgerAcc.launchPower += readI64(0, invLedgerQ);
+						ledgerAcc.diffuseTerminatedPower += readI64(2, invLedgerQ);
+						ledgerAcc.absorbedPower += readI64(4, invLedgerQ);
+						ledgerAcc.escapedPower += readI64(6, invLedgerQ);
+						ledgerAcc.interceptedPower += readI64(8, invLedgerQ);
+						ledgerAcc.omittedMassBound += readI64(10, invLedgerQ);
+						ledgerAcc.rouletteResidual += readI64(12, invLedgerQ);
+						ledgerAcc.sensorPower += readI64(14, invLedgerQ);
+						ledgerAcc.queries += metaAll[mBase + META_LEDGER_WORDS]!;
+						ledgerAcc.coincident += metaAll[mBase + META_LEDGER_WORDS + 1]!;
+						ledgerAcc.rouletteKills += metaAll[mBase + META_LEDGER_WORDS + 2]!;
+						ledgerAcc.deposits += metaAll[mBase + META_LEDGER_WORDS + 3]!;
+						ledgerAcc.truncated += metaAll[mBase + META_LEDGER_WORDS + 4]!;
+						for (let bit = 0; bit < META_LABEL_COUNT_WORDS; bit++) {
+							if ((metaAll[mBase + META_LABEL_COUNTS_BASE + bit]! | 0) > 0) {
+								ledgerAcc.labelBits |= 1 << bit;
+							}
+						}
+						ledgerAcc.missed += metaAll[mBase + META_LEDGER_WORDS + 7]!;
+						for (let ci = 0; ci < casterCount; ci++) {
+							const cOff = META_CASTER_BASE + META_CASTER_STRIDE * ci;
+							const cPos = metaAll[mBase + cOff]!;
+							if (cPos > 0) {
+								const cTotal = readI64(cOff + 1, invLedgerQ);
+								const cMax = u32BitsToF32(metaAll[mBase + cOff + 3]!);
+								mergeStat(casterStats, paths[ci]!, r, cPos, cTotal, cMax);
+							}
+							const aOff = META_CASTER_BASE + META_CASTER_STRIDE * (casterCount + ci);
+							const aPos = metaAll[mBase + aOff]!;
+							if (aPos > 0) {
+								const aTotal = readI64(aOff + 1, invLedgerQ);
+								const aMax = u32BitsToF32(metaAll[mBase + aOff + 3]!);
+								mergeStat(aimedStats, paths[ci]!, r, aPos, aTotal, aMax);
+							}
+						}
+						if (uCount > 0) {
+							const slicePlaces = slicePlacesByRep[r]!;
+							const uBase = mBase + META_CASTER_BASE + 2 * META_CASTER_STRIDE * casterCount;
+							for (let ui = 0; ui < uCount; ui++) {
+								const packedIdx = metaAll[uBase + ui]!;
+								const sIdx = packedIdx >>> 16;
+								const askIdx = packedIdx & 0xffff;
+								const sp = slicePlaces[sIdx]!;
+								const ord = sp.firstOrd + sp.places[askIdx]!;
+								undecidedList.push({ replicateIndex: r, ordinal: ord });
+							}
+						}
+					}
+					status = {
+						...status,
+						undecidedRoots: status.undecidedRoots + undecidedList.length,
+					};
+
+					// Exact CPU fallback for the tiny `undecidedList` (including non-separable U-leaves),
+					// folded back into GPU-resident `accumLeaf` via exact telescoping i64 `addSparseI64`!
+					const undecidedDeposits: KeptDeposit[] = [];
+					const undecidedLabels = new Set<string>();
+					const leafIndexById = new Map(places.leafIds.map((id, i) => [id, i]));
+					const undecidedLeafDeltas: {
+						readonly rep: number;
+						readonly leafIndices: number[];
+						readonly values: [number[], number[], number[]];
+						readonly u: number;
+					}[] = [];
+					if (undecidedList.length > 0) {
+						const traceUndecided = function* (): Generator<void, boolean> {
+							const bindingsByRep = new Map<
+								number,
+								ReturnType<typeof validateForwardProducerBinding>
+							>();
+							for (const { replicateIndex, ordinal } of undecidedList) {
+								yield;
+								const repId = `r${replicateIndex}`;
+								let binding = bindingsByRep.get(replicateIndex);
+								if (!binding) {
+									binding = validateForwardProducerBinding(
+										ctx,
+										repId,
+										firstOrdinal,
+										rootsPerReplicate,
+									);
+									bindingsByRep.set(replicateIndex, binding);
+								}
+								if (!binding.ok) {
+									status = { ...status, refused: `binding:${binding.reason}` };
+									return false;
+								}
+								const res = traceForwardRoot(ctx, repId, ordinal, binding);
+								if (res.stats.unresolvedReason !== null) {
+									status = { ...status, refused: `unresolved:${res.stats.unresolvedReason}` };
+									return false;
+								}
+								const eb = res.exclusiveBreakdown;
+								ledgerAcc.launchPower += eb.launchPower;
+								ledgerAcc.diffuseTerminatedPower += eb.diffuseTerminatedPower;
+								ledgerAcc.absorbedPower += eb.absorbedPower;
+								ledgerAcc.escapedPower += eb.escapedPower;
+								ledgerAcc.interceptedPower += eb.interceptedPower;
+								ledgerAcc.omittedMassBound += eb.omittedMassBound;
+								ledgerAcc.rouletteResidual += eb.rouletteResidual;
+								ledgerAcc.queries += res.stats.queries;
+								ledgerAcc.coincident += res.stats.coincident;
+								ledgerAcc.rouletteKills += res.stats.rouletteKills;
+								if (res.stats.truncated) ledgerAcc.truncated++;
+								if (res.closedRoot?.isAllMiss) ledgerAcc.missed++;
+								for (const label of res.labels) undecidedLabels.add(label);
+								let score = 0;
+								const depLeafIdx: number[] = [];
+								const depVals: [number[], number[], number[]] = [[], [], []];
+								for (const deposit of res.closedRoot?.deposits ?? []) {
+									undecidedDeposits.push(deposit);
+									if (deposit.payload.kind !== 'spectral-bundle') continue;
+									const li = leafIndexById.get(deposit.leafId);
+									if (li === undefined) continue;
+									const rgb = projectSpectralBundle(deposit.payload);
+									depLeafIdx.push(li);
+									depVals[0].push(rgb[0]!);
+									depVals[1].push(rgb[1]!);
+									depVals[2].push(rgb[2]!);
+									ledgerAcc.sensorPower += spectralBundlePower(deposit.payload);
+									ledgerAcc.deposits++;
+									if (deposit.address.chart.kind !== 's1-chart') continue;
+									const { ranking } = ws6PilotDepositScores(deposit.payload);
+									if (Number.isFinite(ranking) && ranking > 0) score += ranking;
+								}
+								if (depLeafIdx.length > 0) {
+									// Deterministic root-keyed uniform in [0, 1) for telescoping unbiased i64 rounding
+									const uHash =
+										((ordinal * 2654435761 + replicateIndex * 2246822519) >>> 0) / 4294967296;
+									undecidedLeafDeltas.push({
+										rep: replicateIndex,
+										leafIndices: depLeafIdx,
+										values: depVals,
+										u: uHash,
+									});
+								}
+								if (score > 0) {
+									if (res.firstCasterOccurrencePath) {
+										mergeStat(
+											casterStats,
+											res.firstCasterOccurrencePath,
+											replicateIndex,
+											1,
+											score,
+											score,
+										);
+									}
+									const aim = ctx.pathBudget && pathAim(ctx.pathBudget, ordinal);
+									const aimedAt = aim && ctx.launchGuide?.boxes[aim.box]?.occurrencePath;
+									if (aimedAt) {
+										mergeStat(aimedStats, aimedAt, replicateIndex, 1, score, score);
+									}
+								}
+							}
+							return true;
+						};
+						clock.beginUnit();
+						const uDone = await runCooperativeSteps(
+							traceUndecided(),
+							clock,
+							() => stopped() || done,
+						);
+						clock.endUnit();
+						if (!uDone || !uDone.value) return null;
+					}
+
+					// Fold undecided CPU roots directly into GPU-resident 64-bit `accumLeaf` via telescoping `addSparseI64`!
+					if (undecidedLeafDeltas.length > 0) {
+						const chunks: Uint32Array[] = [];
+						let totalWords = 0;
+						for (const entry of undecidedLeafDeltas) {
+							for (let lane = 0; lane < 3; lane++) {
+								const packed = packTelescopingSparseDeltas({
+									leafCount: places.leafCount,
+									rep: entry.rep,
+									lane,
+									leafIndices: entry.leafIndices,
+									values: entry.values[lane]!,
+									quantum: leafQ,
+									uniformU: (entry.u + lane * 0.3333333333333333) % 1,
+									sign: 1,
+								});
+								if (packed.length > 0) {
+									chunks.push(packed);
+									totalWords += packed.length;
+								}
+							}
+						}
+						if (totalWords > 0) {
+							const merged = new Uint32Array(totalWords);
+							let off = 0;
+							for (const c of chunks) {
+								merged.set(c, off);
+								off += c.length;
+							}
+							const okFold = await ops.addSparseI64(
+								accumLeaf,
+								replicates * places.leafCount * 3,
+								merged,
+							);
+							if (!okFold) {
+								status = { ...status, refused: 'sparse-i64-fold' };
+								return null;
+							}
+						}
+					}
+
+					// Compute GPU-resident `meanLeafBuf` + compact domain totals (~1.2 KB) via `reduceLeafStats`
+					// in parallel with GPU-compacted lit leaf & lit U readbacks!
+					const domainCount = places.domainKeys.length;
+					const domQExp = Math.max(
+						-10,
+						Math.min(20, Math.floor(20 - Math.log2(Math.max(1e-6, most)))),
+					);
+					const domainQuantum = 2 ** domQExp;
+					let gpuDomainTotals: Float64Array | null = null;
 					let compactLeaves: Awaited<ReturnType<ResidentFieldGpuOps['compactLitLeaves']>> = null;
 					let compactU: Awaited<ReturnType<ResidentFieldGpuOps['compactLitU']>> = null;
 					try {
-						const [, cLeaves, cU] = await Promise.all([
-							readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes).then(() => {
-								metaAll = new Uint32Array(readbackMeta.getMappedRange(0, activeMetaBytes)).slice();
-								readbackMeta.unmap();
+						const [dTotals, cLeaves, cU] = await Promise.all([
+							ops.reduceLeafStats({
+								accumLeaf,
+								leafDomain: leafDomainBuf,
+								meanLeafOut: meanLeafBuf,
+								leafCount: places.leafCount,
+								replicates,
+								domainCount,
+								invQuantum: invLeafQ,
+								rootsPerReplicate,
+								domainQuantum,
 							}),
 							ops.compactLitLeaves(accumLeaf, replicates, places.leafCount),
-							ops.compactLitU(accumU, places.leafCount),
+							ops.compactLitU(accumU, places.leafCount, invUQ),
 						]);
+						gpuDomainTotals = dTotals;
 						compactLeaves = cLeaves;
 						compactU = cU;
 					} catch (error) {
@@ -1247,226 +1586,78 @@ export function createGpuResidentPhotons(options: {
 						return null;
 					}
 					if (done || failure || !compactLeaves || !compactU) return null;
-					const totalMapped = activeMetaBytes + compactLeaves.mappedBytes + compactU.mappedBytes;
+					const domMapBytes = gpuDomainTotals ? Math.max(1, replicates * domainCount * 3) * 8 : 0;
+					const totalMapped =
+						activeMetaBytes + domMapBytes + compactLeaves.mappedBytes + compactU.mappedBytes;
 					status = {
 						...status,
 						rootsTraced: status.rootsTraced + replicates * rootsPerReplicate,
-						mapCount: status.mapCount + 3,
+						mapCount: status.mapCount + (gpuDomainTotals ? 4 : 3),
 						mappedBytes: status.mappedBytes + totalMapped,
 					};
+					options.onMap?.({
+						owner: OWNER,
+						sourceId,
+						bytes: totalMapped,
+						roots: replicates * rootsPerReplicate,
+					});
 
 					const settle = function* (): Generator<void, ResidentPhotonSourceResult | null> {
-						for (let r = 0; r < replicates; r++) {
-							const mBase = r * metaSlotWords;
-							const uCount = metaAll[mBase + META_LEDGER_WORDS + 6]!;
-							const overflowCount = metaAll[mBase + META_LEDGER_WORDS + 8]!;
-							if (overflowCount > 0) {
-								status = { ...status, refused: `i64-overflow:${overflowCount}` };
-								return null;
-							}
-							if (uCount > MAX_UNDECIDED) {
-								status = { ...status, refused: `too-many-undecided:${uCount}` };
-								return null;
-							}
-							const readI64 = (idx: number, invQ: number) =>
-								limbsToSigned(metaAll[mBase + idx]!, metaAll[mBase + idx + 1]!) * invQ;
-							ledgerAcc.launchPower += readI64(0, invLedgerQ);
-							ledgerAcc.diffuseTerminatedPower += readI64(2, invLedgerQ);
-							ledgerAcc.absorbedPower += readI64(4, invLedgerQ);
-							ledgerAcc.escapedPower += readI64(6, invLedgerQ);
-							ledgerAcc.interceptedPower += readI64(8, invLedgerQ);
-							ledgerAcc.omittedMassBound += readI64(10, invLedgerQ);
-							ledgerAcc.rouletteResidual += readI64(12, invLedgerQ);
-							ledgerAcc.sensorPower += readI64(14, invLedgerQ);
-							ledgerAcc.queries += metaAll[mBase + META_LEDGER_WORDS]!;
-							ledgerAcc.coincident += metaAll[mBase + META_LEDGER_WORDS + 1]!;
-							ledgerAcc.rouletteKills += metaAll[mBase + META_LEDGER_WORDS + 2]!;
-							ledgerAcc.deposits += metaAll[mBase + META_LEDGER_WORDS + 3]!;
-							ledgerAcc.truncated += metaAll[mBase + META_LEDGER_WORDS + 4]!;
-							ledgerAcc.labelBits |= metaAll[mBase + META_LEDGER_WORDS + 5]!;
-							ledgerAcc.missed += metaAll[mBase + META_LEDGER_WORDS + 7]!;
-							for (let ci = 0; ci < casterCount; ci++) {
-								const cOff = META_CASTER_BASE + META_CASTER_STRIDE * ci;
-								const cPos = metaAll[mBase + cOff]!;
-								if (cPos > 0) {
-									const cTotal = readI64(cOff + 1, invLedgerQ);
-									const cMax = u32BitsToF32(metaAll[mBase + cOff + 3]!);
-									mergeStat(casterStats, paths[ci]!, r, cPos, cTotal, cMax);
-								}
-								const aOff = META_CASTER_BASE + META_CASTER_STRIDE * (casterCount + ci);
-								const aPos = metaAll[mBase + aOff]!;
-								if (aPos > 0) {
-									const aTotal = readI64(aOff + 1, invLedgerQ);
-									const aMax = u32BitsToF32(metaAll[mBase + aOff + 3]!);
-									mergeStat(aimedStats, paths[ci]!, r, aPos, aTotal, aMax);
-								}
-							}
-							if (uCount > 0) {
-								const slicePlaces = slicePlacesByRep[r]!;
-								const uBase = mBase + META_CASTER_BASE + 2 * META_CASTER_STRIDE * casterCount;
-								for (let ui = 0; ui < uCount; ui++) {
-									const packedIdx = metaAll[uBase + ui]!;
-									const sIdx = packedIdx >>> 16;
-									const askIdx = packedIdx & 0xffff;
-									const sp = slicePlaces[sIdx]!;
-									const ord = sp.firstOrd + sp.places[askIdx]!;
-									undecidedList.push({ replicateIndex: r, ordinal: ord });
-								}
-							}
-						}
-						status = {
-							...status,
-							undecidedRoots: status.undecidedRoots + undecidedList.length,
-						};
-						options.onMap?.({
-							owner: OWNER,
-							sourceId,
-							bytes: totalMapped,
-							roots: replicates * rootsPerReplicate,
-						});
-
 						yield;
-						// Decode exact 64-bit signed integer leaf sums `[rep][leaf][3]` from GPU-compacted lit entries!
+						// Decode exact 64-bit signed integer leaf sums `[rep][leaf][3]` from GPU-compacted lit entries
+						// (already includes GPU-folded undecided roots via `addSparseI64`!)
 						const leafCount = places.leafCount;
 						const stride = leafCount * 3;
 						const sums = new Float64Array(replicates * stride);
+						const meanExtensive = new Float64Array(stride);
+						const invRootsPerRep = 1 / rootsPerReplicate;
+						const invReps = 1 / replicates;
 						const { keys: litKeys, leafWords } = compactLeaves!;
+						const domRepTotals = gpuDomainTotals ?? new Float64Array(replicates * domainCount * 3);
 						for (let k = 0; k < litKeys.length; k++) {
 							const packedKey = litKeys[k]!;
 							const rep = packedKey >>> 24;
 							const li = packedKey & 0xffffff;
 							const dst = rep * stride + li * 3;
 							const src = k * 6;
-							sums[dst] = limbsToSigned(leafWords[src]!, leafWords[src + 1]!) * invLeafQ;
-							sums[dst + 1] = limbsToSigned(leafWords[src + 2]!, leafWords[src + 3]!) * invLeafQ;
-							sums[dst + 2] = limbsToSigned(leafWords[src + 4]!, leafWords[src + 5]!) * invLeafQ;
+							const sr = limbsToSigned(leafWords[src]!, leafWords[src + 1]!) * invLeafQ;
+							const sg = limbsToSigned(leafWords[src + 2]!, leafWords[src + 3]!) * invLeafQ;
+							const sb = limbsToSigned(leafWords[src + 4]!, leafWords[src + 5]!) * invLeafQ;
+							sums[dst] = sr;
+							sums[dst + 1] = sg;
+							sums[dst + 2] = sb;
+							const l3 = li * 3;
+							meanExtensive[l3]! += sr * invRootsPerRep * invReps;
+							meanExtensive[l3 + 1]! += sg * invRootsPerRep * invReps;
+							meanExtensive[l3 + 2]! += sb * invRootsPerRep * invReps;
+							if (!gpuDomainTotals) {
+								const di = (rep * domainCount + places.leafDomainIndex[li]!) * 3;
+								domRepTotals[di]! += sr * invRootsPerRep;
+								domRepTotals[di + 1]! += sg * invRootsPerRep;
+								domRepTotals[di + 2]! += sb * invRootsPerRep;
+							}
 						}
 
 						yield;
-						// Decode exact 64-bit signed integer U-moments + 12 spectral bands from GPU-compacted lit leaves!
+						// Decode exact 64-bit signed integer U-moments + GPU-converted f32 spectral bands!
 						const totalRoots = replicates * rootsPerReplicate;
 						const { litIndices: litLeafIndices, uWords } = compactU!;
+						const uFloats = new Float32Array(uWords.buffer, uWords.byteOffset, uWords.length);
 						const uMomValues = new Float64Array(litLeafIndices.length * 4);
 						const uBandValues = new Float32Array(litLeafIndices.length * U_BAND_STRIDE);
 						for (let k = 0; k < litLeafIndices.length; k++) {
-							const base = k * 80;
+							const base = k * 44;
 							for (let m = 0; m < 4; m++) {
 								uMomValues[k * 4 + m] =
 									limbsToSigned(uWords[base + 2 * m]!, uWords[base + 2 * m + 1]!) * momentScale[m]!;
 							}
-							for (let b = 0; b < U_BAND_STRIDE; b++) {
-								const off = base + (4 + b) * 2;
-								uBandValues[k * U_BAND_STRIDE + b] =
-									limbsToSigned(uWords[off]!, uWords[off + 1]!) * invUQ;
-							}
+							uBandValues.set(
+								uFloats.subarray(base + 8, base + 8 + U_BAND_STRIDE),
+								k * U_BAND_STRIDE,
+							);
 						}
 
 						yield;
-						// Exact CPU fallback for the tiny `undecidedList` (including non-separable U-leaves!)
-						const undecidedDeposits: KeptDeposit[] = [];
-						const undecidedLabels = new Set<string>();
-						const leafIndexById = new Map(places.leafIds.map((id, i) => [id, i]));
-						const bindingsByRep = new Map<
-							number,
-							ReturnType<typeof validateForwardProducerBinding>
-						>();
-						for (const { replicateIndex, ordinal } of undecidedList) {
-							yield;
-							const repId = `r${replicateIndex}`;
-							let binding = bindingsByRep.get(replicateIndex);
-							if (!binding) {
-								binding = validateForwardProducerBinding(
-									ctx,
-									repId,
-									firstOrdinal,
-									rootsPerReplicate,
-								);
-								bindingsByRep.set(replicateIndex, binding);
-							}
-							if (!binding.ok) {
-								status = { ...status, refused: `binding:${binding.reason}` };
-								return null;
-							}
-							const res = traceForwardRoot(ctx, repId, ordinal, binding);
-							if (res.stats.unresolvedReason !== null) {
-								status = { ...status, refused: `unresolved:${res.stats.unresolvedReason}` };
-								return null;
-							}
-							const eb = res.exclusiveBreakdown;
-							ledgerAcc.launchPower += eb.launchPower;
-							ledgerAcc.diffuseTerminatedPower += eb.diffuseTerminatedPower;
-							ledgerAcc.absorbedPower += eb.absorbedPower;
-							ledgerAcc.escapedPower += eb.escapedPower;
-							ledgerAcc.interceptedPower += eb.interceptedPower;
-							ledgerAcc.omittedMassBound += eb.omittedMassBound;
-							ledgerAcc.rouletteResidual += eb.rouletteResidual;
-							ledgerAcc.queries += res.stats.queries;
-							ledgerAcc.coincident += res.stats.coincident;
-							ledgerAcc.rouletteKills += res.stats.rouletteKills;
-							if (res.stats.truncated) ledgerAcc.truncated++;
-							if (res.closedRoot?.isAllMiss) ledgerAcc.missed++;
-							for (const label of res.labels) undecidedLabels.add(label);
-							let score = 0;
-							for (const deposit of res.closedRoot?.deposits ?? []) {
-								undecidedDeposits.push(deposit);
-								if (deposit.payload.kind !== 'spectral-bundle') continue;
-								const li = leafIndexById.get(deposit.leafId);
-								if (li === undefined) continue;
-								const rgb = projectSpectralBundle(deposit.payload);
-								const dst = replicateIndex * stride + li * 3;
-								sums[dst]! += rgb[0]!;
-								sums[dst + 1]! += rgb[1]!;
-								sums[dst + 2]! += rgb[2]!;
-								ledgerAcc.sensorPower += spectralBundlePower(deposit.payload);
-								ledgerAcc.deposits++;
-								// As the kernel does: what lies on no chart gives a caster no score.
-								if (deposit.address.chart.kind !== 's1-chart') continue;
-								const { ranking } = ws6PilotDepositScores(deposit.payload);
-								if (Number.isFinite(ranking) && ranking > 0) score += ranking;
-							}
-							if (score > 0) {
-								if (res.firstCasterOccurrencePath) {
-									mergeStat(
-										casterStats,
-										res.firstCasterOccurrencePath,
-										replicateIndex,
-										1,
-										score,
-										score,
-									);
-								}
-								const aim = ctx.pathBudget && pathAim(ctx.pathBudget, ordinal);
-								const aimedAt = aim && ctx.launchGuide?.boxes[aim.box]?.occurrencePath;
-								if (aimedAt) {
-									mergeStat(aimedStats, aimedAt, replicateIndex, 1, score, score);
-								}
-							}
-						}
-
-						yield;
-						// Mean extensive flux per leaf + per-domain flux & 8-replicate covariance
-						const meanExtensive = new Float64Array(stride);
-						const domainCount = places.domainKeys.length;
-						const domRepTotals = new Float64Array(replicates * domainCount * 3);
-						const invRootsPerRep = 1 / rootsPerReplicate;
-						const invReps = 1 / replicates;
-						for (let r = 0; r < replicates; r++) {
-							const rBase = r * stride;
-							const dBase = r * domainCount * 3;
-							for (let li = 0; li < leafCount; li++) {
-								const l3 = li * 3;
-								const vr = sums[rBase + l3]! * invRootsPerRep;
-								const vg = sums[rBase + l3 + 1]! * invRootsPerRep;
-								const vb = sums[rBase + l3 + 2]! * invRootsPerRep;
-								meanExtensive[l3]! += vr * invReps;
-								meanExtensive[l3 + 1]! += vg * invReps;
-								meanExtensive[l3 + 2]! += vb * invReps;
-								const di = places.leafDomainIndex[li]! * 3;
-								domRepTotals[dBase + di]! += vr;
-								domRepTotals[dBase + di + 1]! += vg;
-								domRepTotals[dBase + di + 2]! += vb;
-							}
-						}
 						const domainMoments = new Map<
 							string,
 							{
@@ -1695,6 +1886,60 @@ export function createGpuResidentPhotons(options: {
 						}
 					}
 					return result;
+				},
+				async foldPlanarSums({ sourceId, planarReplicateSums, sign = 1 }) {
+					if (!(await ready) || !state || done || failure) return false;
+					const ctx = state.byId.get(sourceId);
+					if (!ctx) return false;
+					const {
+						held: { ops },
+						places,
+						accumLeaf,
+					} = state;
+					const most = computeConservativeSourceBound(ctx);
+					const leafQ = residentQuantum(most);
+					const reps = Math.min(state.replicates, planarReplicateSums.roots.length);
+					const leafCount = places.leafCount;
+					const stride = leafCount * 3;
+					const chunks: Uint32Array[] = [];
+					let totalWords = 0;
+					for (let r = 0; r < reps; r++) {
+						const rBase = r * stride;
+						for (let lane = 0; lane < 3; lane++) {
+							const leafIdx: number[] = [];
+							const vals: number[] = [];
+							for (let li = 0; li < leafCount; li++) {
+								const v = planarReplicateSums.sums[rBase + li * 3 + lane]!;
+								if (v !== 0) {
+									leafIdx.push(li);
+									vals.push(v);
+								}
+							}
+							if (leafIdx.length === 0) continue;
+							const packed = packTelescopingSparseDeltas({
+								leafCount,
+								rep: r,
+								lane,
+								leafIndices: leafIdx,
+								values: vals,
+								quantum: leafQ,
+								uniformU: (((r * 3 + lane + 1) * 2654435761) >>> 0) / 4294967296,
+								sign,
+							});
+							if (packed.length > 0) {
+								chunks.push(packed);
+								totalWords += packed.length;
+							}
+						}
+					}
+					if (totalWords === 0) return true;
+					const merged = new Uint32Array(totalWords);
+					let off = 0;
+					for (const c of chunks) {
+						merged.set(c, off);
+						off += c.length;
+					}
+					return ops.addSparseI64(accumLeaf, reps * leafCount * 3, merged);
 				},
 				end,
 			};

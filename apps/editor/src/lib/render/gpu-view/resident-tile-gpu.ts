@@ -396,8 +396,8 @@ export async function openResidentTileDisplay(input: {
 	const rw = USAGE.storage | USAGE.from | USAGE.to;
 	const texUsage = TEXTURE_USAGE.sampled | TEXTURE_USAGE.storage;
 	const ok = await hasRoom(device, () => {
-		const mkBuf = (size: number, usage: number) => {
-			const b = device.createBuffer({ size, usage });
+		const mkBuf = (size: number, usage: number, label?: string) => {
+			const b = device.createBuffer({ size, usage, ...(label ? { label } : {}) });
 			buffers.push(b);
 			return b;
 		};
@@ -409,8 +409,8 @@ export async function openResidentTileDisplay(input: {
 		accumBuf = mkBuf(accumBytes, rw);
 		alphaBuf = mkBuf(alphaBytes, USAGE.storage | USAGE.to);
 		statusBuf = mkBuf(statusBytes, rw);
-		headerReadBuf = mkBuf(16, USAGE.read | USAGE.to);
-		listReadBuf = mkBuf(BATCH * 4, USAGE.read | USAGE.to);
+		headerReadBuf = mkBuf(16, USAGE.read | USAGE.to, 'gpu-resident-tile:uneven-header');
+		listReadBuf = mkBuf(BATCH * 4, USAGE.read | USAGE.to, 'gpu-resident-tile:uneven-list');
 		accUniformBuf = mkBuf(16, USAGE.uniform | USAGE.to);
 		resolveUniformBuf = mkBuf(16, USAGE.uniform | USAGE.to);
 		for (let s = 0; s < 2; s++) {
@@ -556,16 +556,26 @@ export async function openResidentTileDisplay(input: {
 				pData[dst + 17] = block.guides[i * 6 + 4]!;
 				pData[dst + 18] = block.guides[i * 6 + 5]!;
 			}
+			const uSize = 16;
+			const pixSize = Math.max(16, pPixels.byteLength);
+			const datSize = Math.max(16, pData.byteLength);
+			const scratchLease =
+				capacity?.reserve(
+					OWNER,
+					{ gpu: uSize + pixSize + datSize, cpu: pixSize + datSize },
+					'job-scratch',
+				) ?? null;
+			if (capacity && !scratchLease) return false;
 			const tempBufs: GpuBuffer[] = [];
 			let group: unknown = null;
 			try {
-				const uBuf = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to });
+				const uBuf = device.createBuffer({ size: uSize, usage: USAGE.uniform | USAGE.to });
 				const pixBuf = device.createBuffer({
-					size: Math.max(16, pPixels.byteLength),
+					size: pixSize,
 					usage: USAGE.storage | USAGE.to,
 				});
 				const datBuf = device.createBuffer({
-					size: Math.max(16, pData.byteLength),
+					size: datSize,
 					usage: USAGE.storage | USAGE.to,
 				});
 				tempBufs.push(uBuf, pixBuf, datBuf);
@@ -595,6 +605,7 @@ export async function openResidentTileDisplay(input: {
 			} finally {
 				releaseGpuObject(device, group);
 				for (const b of tempBufs) b.destroy();
+				scratchLease?.release();
 				finishOp();
 			}
 		},
@@ -643,12 +654,22 @@ export async function openResidentTileDisplay(input: {
 			activeOps++;
 			const words = Math.ceil(pixels / 4);
 			const bytes = Math.max(16, words * 4);
+			const contrastLease =
+				capacity?.reserve(OWNER, { gpu: 16 + 2 * bytes, cpu: bytes }, 'job-scratch') ?? null;
+			if (capacity && !contrastLease) {
+				finishOp();
+				return [...ownedPixels];
+			}
 			const tempBufs: GpuBuffer[] = [];
 			let group: unknown = null;
 			try {
 				const uBuf = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to });
 				const outBuf = device.createBuffer({ size: bytes, usage: USAGE.storage | USAGE.from });
-				const readBuf = device.createBuffer({ size: bytes, usage: USAGE.read | USAGE.to });
+				const readBuf = device.createBuffer({
+					size: bytes,
+					usage: USAGE.read | USAGE.to,
+					label: 'gpu-resident-tile:contrast-u8',
+				});
 				tempBufs.push(uBuf, outBuf, readBuf);
 				device.queue.writeBuffer(uBuf, 0, Uint32Array.of(width, height, caustic ? 1 : 0, words));
 				group = device.createBindGroup({
@@ -696,6 +717,7 @@ export async function openResidentTileDisplay(input: {
 			} finally {
 				releaseGpuObject(device, group);
 				for (const b of tempBufs) b.destroy();
+				contrastLease?.release();
 				finishOp();
 			}
 		},

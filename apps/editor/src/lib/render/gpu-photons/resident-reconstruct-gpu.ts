@@ -84,6 +84,9 @@ export type PackedGpuNeumannOperator = {
 	/** Per-cell series term table offset (`cellComp[i] * MOST_TERMS`). */
 	readonly cellComp: Uint32Array;
 	readonly compCount: number;
+	/** CSR ranges of global cell indices per connected component (`compCount + 1`). */
+	readonly compCellStart: Uint32Array;
+	readonly compCellIdx: Uint32Array;
 	/** Double-float `(hi, lo)` pairs (`compCount * MOST_TERMS * 2` f32). */
 	readonly compTermsDf: Float32Array;
 	readonly compTermCounts: Uint32Array;
@@ -201,6 +204,20 @@ export function packWs6LaneShapeForGpu(shape: Ws6LaneShape): PackedGpuNeumannOpe
 		cellAreaDf[2 * i + 1] = aLo;
 	}
 
+	const compCellStart = new Uint32Array(compCount + 1);
+	let totalCompCells = 0;
+	for (let ci = 0; ci < compCount; ci++) {
+		compCellStart[ci] = totalCompCells;
+		totalCompCells += components[ci]!.globalIndices.length;
+	}
+	compCellStart[compCount] = totalCompCells;
+	const compCellIdx = new Uint32Array(Math.max(1, totalCompCells));
+	for (let ci = 0; ci < compCount; ci++) {
+		const { globalIndices } = components[ci]!;
+		const base = compCellStart[ci]!;
+		for (let k = 0; k < globalIndices.length; k++) compCellIdx[base + k] = globalIndices[k]!;
+	}
+
 	return {
 		cellCount: n,
 		edgeCount,
@@ -215,8 +232,106 @@ export function packWs6LaneShapeForGpu(shape: Ws6LaneShape): PackedGpuNeumannOpe
 		cellAreaDf,
 		cellComp,
 		compCount,
+		compCellStart,
+		compCellIdx,
 		compTermsDf,
 		compTermCounts,
+	};
+}
+
+/**
+ * Exact per-component numerical acceptance check matching `ws6-reconstruction.ts`:
+ * - checks per-component mass conservation relative to each component's own `sum(A_i |x_i|)`
+ *   (catching mass loss in a tiny `1e-10` disconnected component beside a unit component),
+ * - checks per-component relative residual `max|A_i (r_i - l_i)| / max|A_i l_i|`,
+ * - enforces strict physical nonnegativity (`minValue >= 0`, never clamping negatives).
+ */
+export function verifyLaneComponentsFp64(input: {
+	readonly shape: Ws6LaneShape;
+	readonly inputDensities: ArrayLike<number>;
+	readonly solvedDensities: ArrayLike<number>;
+	readonly reconstructedRhs?: ArrayLike<number>;
+	readonly nonnegative: boolean;
+}): GpuNeumannLaneCheck {
+	const { shape, inputDensities, solvedDensities, reconstructedRhs, nonnegative } = input;
+	const { areas, components } = shape;
+	let laneMassIn = 0;
+	let laneMassOut = 0;
+	let laneAbsMassIn = 0;
+	let maxCompDrift = 0;
+	let maxResInf = 0;
+	let minValue = Number.POSITIVE_INFINITY;
+	let bad = false;
+	let negativeInput = false;
+
+	for (let ci = 0; ci < components.length; ci++) {
+		const { globalIndices } = components[ci]!;
+		let cMassIn = 0;
+		let cMassOut = 0;
+		let cAbsMassIn = 0;
+		let cMaxRes = 0;
+		let cMaxRhs = 0;
+		let cAnyNonZero = false;
+		for (let k = 0; k < globalIndices.length; k++) {
+			const i = globalIndices[k]!;
+			const a = areas[i]!;
+			const li = inputDensities[i]!;
+			const xi = solvedDensities[i]!;
+			if (!Number.isFinite(li) || !Number.isFinite(xi)) bad = true;
+			if (nonnegative && li < 0) negativeInput = true;
+			if (li !== 0 || xi !== 0) cAnyNonZero = true;
+			if (xi < minValue) minValue = xi;
+			const mIn = a * li;
+			const mOut = a * xi;
+			cMassIn += mIn;
+			cMassOut += mOut;
+			cAbsMassIn += Math.abs(mIn);
+			if (reconstructedRhs) {
+				const ri = reconstructedRhs[i]!;
+				if (!Number.isFinite(ri)) bad = true;
+				cMaxRes = Math.max(cMaxRes, Math.abs(a * (ri - li)));
+				cMaxRhs = Math.max(cMaxRhs, Math.abs(mIn));
+			}
+		}
+		if (cAnyNonZero) {
+			const cScale = Math.max(1e-30, cAbsMassIn);
+			const cDrift = Math.abs(cMassOut - cMassIn) / cScale;
+			if (cDrift > maxCompDrift) maxCompDrift = cDrift;
+			const cResInf = cMaxRhs > 0 ? cMaxRes / cMaxRhs : cMaxRes;
+			if (cResInf > maxResInf) maxResInf = cResInf;
+		}
+		laneMassIn += cMassIn;
+		laneMassOut += cMassOut;
+		laneAbsMassIn += cAbsMassIn;
+	}
+	if (!Number.isFinite(minValue)) minValue = 0;
+	const massRelativeError = Math.abs(laneMassOut - laneMassIn) / Math.max(1e-30, laneAbsMassIn);
+	let reason: string | undefined;
+	if (
+		bad ||
+		!Number.isFinite(maxResInf) ||
+		!Number.isFinite(massRelativeError) ||
+		!Number.isFinite(maxCompDrift)
+	) {
+		reason = 'non-finite';
+	} else if (maxResInf > WS6_PCG_RESIDUAL_GUARD) {
+		reason = `residual:${maxResInf.toExponential(2)}`;
+	} else if (maxCompDrift > WS6_MASS_RELATIVE_TOLERANCE) {
+		reason = `component-mass:${maxCompDrift.toExponential(2)}`;
+	} else if (massRelativeError > WS6_MASS_RELATIVE_TOLERANCE) {
+		reason = `mass:${massRelativeError.toExponential(2)}`;
+	} else if (nonnegative && (minValue < 0 || negativeInput)) {
+		reason = `negative:${minValue.toExponential(2)}`;
+	}
+	return {
+		ok: reason === undefined,
+		residualInf: maxResInf,
+		massBefore: laneMassIn,
+		massAfter: laneMassOut,
+		massRelativeError,
+		maxComponentMassDrift: maxCompDrift,
+		minValue,
+		...(reason ? { reason } : {}),
 	};
 }
 
@@ -238,7 +353,7 @@ struct RecUniforms {
 	ownOff: u32,
 	tauOff: u32,
 	compTermsOff: u32,
-	_p0: u32,
+	oneBits: u32,
 	_p1: u32,
 }
 
@@ -251,39 +366,43 @@ struct RecUniforms {
 @group(0) @binding(4) var<storage, read> bufIn: array<vec2f>;
 @group(0) @binding(5) var<storage, read_write> bufOut: array<vec2f>;
 
-fn twoSum(a: f32, b: f32) -> vec2f {
-	let s = a + b;
-	let bb = s - a;
-	let err = (a - (s - bb)) + (b - bb);
+// Runtime uniform one = 1.0f defeats Metal/Dawn fast-math algebraic reassociation
+// that would otherwise collapse Knuth TwoSum (a - (s - (s - a))) to 0.0f.
+fn twoSum(a: f32, b: f32, one: f32) -> vec2f {
+	let s = fma(a, one, b);
+	let bb = fma(s, one, -a);
+	let aa = fma(s, one, -bb);
+	let err = fma(a, one, -aa) + fma(b, one, -bb);
 	return vec2f(s, err);
 }
 
-fn quickTwoSum(a: f32, b: f32) -> vec2f {
-	let s = a + b;
-	let err = b - (s - a);
+fn quickTwoSum(a: f32, b: f32, one: f32) -> vec2f {
+	let s = fma(a, one, b);
+	let err = fma(b, one, -(fma(s, one, -a)));
 	return vec2f(s, err);
 }
 
-fn dfAdd(a: vec2f, b: vec2f) -> vec2f {
-	let s = twoSum(a.x, b.x);
-	let t = twoSum(a.y, b.y);
-	let c = quickTwoSum(s.x, s.y + t.x);
-	return quickTwoSum(c.x, c.y + t.y);
+fn dfAdd(a: vec2f, b: vec2f, one: f32) -> vec2f {
+	let s = twoSum(a.x, b.x, one);
+	let t = twoSum(a.y, b.y, one);
+	let c = quickTwoSum(s.x, fma(s.y, one, t.x), one);
+	return quickTwoSum(c.x, fma(c.y, one, t.y), one);
 }
 
-fn dfSub(a: vec2f, b: vec2f) -> vec2f {
-	return dfAdd(a, vec2f(-b.x, -b.y));
+fn dfSub(a: vec2f, b: vec2f, one: f32) -> vec2f {
+	return dfAdd(a, vec2f(-b.x, -b.y), one);
 }
 
-fn dfMul(a: vec2f, b: vec2f) -> vec2f {
+fn dfMul(a: vec2f, b: vec2f, one: f32) -> vec2f {
 	let p = a.x * b.x;
-	let err = fma(a.x, b.x, -p) + (a.x * b.y + a.y * b.x);
-	return quickTwoSum(p, err);
+	let err = fma(a.x, b.x, -p) + fma(a.x, b.y, a.y * b.x);
+	return quickTwoSum(p, err, one);
 }
 
 @compute @workgroup_size(64) fn neumannStep(@builtin(global_invocation_id) g: vec3u) {
 	let total = u.cellCount * u.laneCount;
 	if (g.x >= total) { return; }
+	let one = bitcast<f32>(u.oneBits);
 	let lane = g.x / u.cellCount;
 	let i = g.x - lane * u.cellCount;
 	let base = lane * u.cellCount;
@@ -291,12 +410,12 @@ fn dfMul(a: vec2f, b: vec2f) -> vec2f {
 
 	let own = opDf[u.ownOff + i];
 	let cur = bufIn[idx];
-	var sum = dfMul(own, cur);
+	var sum = dfMul(own, cur, one);
 	let e0 = opU32[i];
 	let e1 = opU32[i + 1u];
 	for (var e = e0; e < e1; e++) {
 		let j = opU32[u.colIdxOff + e];
-		sum = dfAdd(sum, dfMul(opDf[e], bufIn[base + j]));
+		sum = dfAdd(sum, dfMul(opDf[e], bufIn[base + j], one), one);
 	}
 
 	if (u.mode == 0u) {
@@ -305,13 +424,13 @@ fn dfMul(a: vec2f, b: vec2f) -> vec2f {
 		let tCount = opU32[u.compCountsOff + comp];
 		if (u.stepK < tCount) {
 			let term = opDf[u.compTermsOff + comp * ${MOST_TERMS}u + u.stepK];
-			sum = dfAdd(sum, dfMul(term, lightIn[idx]));
+			sum = dfAdd(sum, dfMul(term, lightIn[idx], one), one);
 		}
 		bufOut[idx] = sum;
 	} else {
 		// Forward verification step: out = (1 + tau) * cur - B * cur = (I + D) * cur
-		let onePlusTau = dfAdd(vec2f(1.0, 0.0), opDf[u.tauOff + i]);
-		bufOut[idx] = dfSub(dfMul(onePlusTau, cur), sum);
+		let onePlusTau = dfAdd(vec2f(1.0, 0.0), opDf[u.tauOff + i], one);
+		bufOut[idx] = dfSub(dfMul(onePlusTau, cur, one), sum, one);
 	}
 }
 
@@ -319,21 +438,27 @@ struct VerifyUniforms {
 	cellCount: u32,
 	laneCount: u32,
 	areaOff: u32,
-	_p0: u32,
+	compCount: u32,
+	compCellStartOff: u32,
+	compCellIdxOff: u32,
+	oneBits: u32,
+	_p1: u32,
 }
 
 @group(0) @binding(0) var<uniform> vu: VerifyUniforms;
-@group(0) @binding(1) var<storage, read> vOpDf: array<vec2f>;
-@group(0) @binding(2) var<storage, read> vLight: array<vec2f>;
-@group(0) @binding(3) var<storage, read> vSolved: array<vec2f>;
-@group(0) @binding(4) var<storage, read> vReconstructedRhs: array<vec2f>;
-/** Per-lane verification summary: 8 f32 per lane: [maxRes, maxRhs, massInHi, massInLo, massOutHi, massOutLo, minVal, badFlags]. */
-@group(0) @binding(5) var<storage, read_write> vSummary: array<f32>;
+@group(0) @binding(1) var<storage, read> vOpU32: array<u32>;
+@group(0) @binding(2) var<storage, read> vOpDf: array<vec2f>;
+@group(0) @binding(3) var<storage, read> vLight: array<vec2f>;
+@group(0) @binding(4) var<storage, read> vSolved: array<vec2f>;
+@group(0) @binding(5) var<storage, read> vReconstructedRhs: array<vec2f>;
+/** Per-lane verification summary (10 f32): [maxResInf, maxCompDrift, massInHi, massInLo, massOutHi, massOutLo, absMassInHi, absMassInLo, minVal, badFlags]. */
+@group(0) @binding(6) var<storage, read_write> vSummary: array<f32>;
 
-var<workgroup> wgMaxRes: array<f32, 64>;
-var<workgroup> wgMaxRhs: array<f32, 64>;
+var<workgroup> wgMaxResInf: array<f32, 64>;
+var<workgroup> wgMaxCompDrift: array<f32, 64>;
 var<workgroup> wgMassIn: array<vec2f, 64>;
 var<workgroup> wgMassOut: array<vec2f, 64>;
+var<workgroup> wgAbsMassIn: array<vec2f, 64>;
 var<workgroup> wgMinVal: array<f32, 64>;
 var<workgroup> wgBad: array<f32, 64>;
 
@@ -343,58 +468,93 @@ var<workgroup> wgBad: array<f32, 64>;
 ) {
 	let lane = wg.x;
 	if (lane >= vu.laneCount) { return; }
+	let one = bitcast<f32>(vu.oneBits);
 	let tid = lid.x;
 	let base = lane * vu.cellCount;
-	var maxRes = 0.0f;
-	var maxRhs = 0.0f;
+	var maxResInf = 0.0f;
+	var maxCompDrift = 0.0f;
 	var massIn = vec2f(0.0, 0.0);
 	var massOut = vec2f(0.0, 0.0);
+	var absMassIn = vec2f(0.0, 0.0);
 	var minVal = 1e38f;
 	var bad = 0.0f;
-	for (var i = tid; i < vu.cellCount; i += 64u) {
-		let area = vOpDf[vu.areaOff + i];
-		let li = vLight[base + i];
-		let xi = vSolved[base + i];
-		let ri = vReconstructedRhs[base + i];
-		let xVal = xi.x + xi.y;
-		if (!(xVal == xVal) || abs(xVal) > 1e30) { bad = 1.0; }
-		if (xVal < minVal) { minVal = xVal; }
-		let diff = dfSub(ri, li);
-		let aDiff = abs(dfMul(area, diff).x);
-		let aLight = abs(dfMul(area, li).x);
-		if (aDiff > maxRes) { maxRes = aDiff; }
-		if (aLight > maxRhs) { maxRhs = aLight; }
-		massIn = dfAdd(massIn, dfMul(area, li));
-		massOut = dfAdd(massOut, dfMul(area, xi));
+	for (var ci = tid; ci < vu.compCount; ci += 64u) {
+		let cStart = vOpU32[vu.compCellStartOff + ci];
+		let cEnd = vOpU32[vu.compCellStartOff + ci + 1u];
+		var cMassIn = vec2f(0.0, 0.0);
+		var cMassOut = vec2f(0.0, 0.0);
+		var cAbsMassIn = vec2f(0.0, 0.0);
+		var cMaxRes = 0.0f;
+		var cMaxRhs = 0.0f;
+		var cAnyNonZero = false;
+		for (var k = cStart; k < cEnd; k++) {
+			let i = vOpU32[vu.compCellIdxOff + k];
+			let area = vOpDf[vu.areaOff + i];
+			let li = vLight[base + i];
+			let xi = vSolved[base + i];
+			let ri = vReconstructedRhs[base + i];
+			let lVal = li.x + li.y;
+			let xVal = xi.x + xi.y;
+			if (!(xVal == xVal) || abs(xVal) > 1e30 || !(lVal == lVal) || abs(lVal) > 1e30) { bad = 1.0; }
+			if (xVal < minVal) { minVal = xVal; }
+			if (lVal != 0.0 || xVal != 0.0) { cAnyNonZero = true; }
+			let mIn = dfMul(area, li, one);
+			let mOut = dfMul(area, xi, one);
+			let mAbs = vec2f(abs(mIn.x), select(-mIn.y, mIn.y, mIn.x >= 0.0));
+			let diff = dfSub(ri, li, one);
+			let aDiffDf = dfMul(area, diff, one);
+			let aDiff = abs(aDiffDf.x + aDiffDf.y);
+			let aLight = abs(mIn.x + mIn.y);
+			if (aDiff > cMaxRes) { cMaxRes = aDiff; }
+			if (aLight > cMaxRhs) { cMaxRhs = aLight; }
+			cMassIn = dfAdd(cMassIn, mIn, one);
+			cMassOut = dfAdd(cMassOut, mOut, one);
+			cAbsMassIn = dfAdd(cAbsMassIn, mAbs, one);
+		}
+		if (cAnyNonZero) {
+			let cScale = max(1e-30, cAbsMassIn.x + cAbsMassIn.y);
+			let cDiffDf = dfSub(cMassOut, cMassIn, one);
+			let cDrift = abs(cDiffDf.x + cDiffDf.y) / cScale;
+			if (cDrift > maxCompDrift) { maxCompDrift = cDrift; }
+			let cResInf = select(cMaxRes, cMaxRes / cMaxRhs, cMaxRhs > 0.0);
+			if (cResInf > maxResInf) { maxResInf = cResInf; }
+		}
+		massIn = dfAdd(massIn, cMassIn, one);
+		massOut = dfAdd(massOut, cMassOut, one);
+		absMassIn = dfAdd(absMassIn, cAbsMassIn, one);
 	}
-	wgMaxRes[tid] = maxRes;
-	wgMaxRhs[tid] = maxRhs;
+	wgMaxResInf[tid] = maxResInf;
+	wgMaxCompDrift[tid] = maxCompDrift;
 	wgMassIn[tid] = massIn;
 	wgMassOut[tid] = massOut;
+	wgAbsMassIn[tid] = absMassIn;
 	wgMinVal[tid] = minVal;
 	wgBad[tid] = bad;
 	workgroupBarrier();
 	for (var stride = 32u; stride > 0u; stride >>= 1u) {
 		if (tid < stride) {
-			wgMaxRes[tid] = max(wgMaxRes[tid], wgMaxRes[tid + stride]);
-			wgMaxRhs[tid] = max(wgMaxRhs[tid], wgMaxRhs[tid + stride]);
-			wgMassIn[tid] = dfAdd(wgMassIn[tid], wgMassIn[tid + stride]);
-			wgMassOut[tid] = dfAdd(wgMassOut[tid], wgMassOut[tid + stride]);
+			wgMaxResInf[tid] = max(wgMaxResInf[tid], wgMaxResInf[tid + stride]);
+			wgMaxCompDrift[tid] = max(wgMaxCompDrift[tid], wgMaxCompDrift[tid + stride]);
+			wgMassIn[tid] = dfAdd(wgMassIn[tid], wgMassIn[tid + stride], one);
+			wgMassOut[tid] = dfAdd(wgMassOut[tid], wgMassOut[tid + stride], one);
+			wgAbsMassIn[tid] = dfAdd(wgAbsMassIn[tid], wgAbsMassIn[tid + stride], one);
 			wgMinVal[tid] = min(wgMinVal[tid], wgMinVal[tid + stride]);
 			wgBad[tid] = max(wgBad[tid], wgBad[tid + stride]);
 		}
 		workgroupBarrier();
 	}
 	if (tid == 0u) {
-		let out = lane * 8u;
-		vSummary[out] = wgMaxRes[0];
-		vSummary[out + 1u] = wgMaxRhs[0];
+		let out = lane * 10u;
+		vSummary[out] = wgMaxResInf[0];
+		vSummary[out + 1u] = wgMaxCompDrift[0];
 		vSummary[out + 2u] = wgMassIn[0].x;
 		vSummary[out + 3u] = wgMassIn[0].y;
 		vSummary[out + 4u] = wgMassOut[0].x;
 		vSummary[out + 5u] = wgMassOut[0].y;
-		vSummary[out + 6u] = select(0.0, wgMinVal[0], vu.cellCount > 0u);
-		vSummary[out + 7u] = wgBad[0];
+		vSummary[out + 6u] = wgAbsMassIn[0].x;
+		vSummary[out + 7u] = wgAbsMassIn[0].y;
+		vSummary[out + 8u] = select(0.0, wgMinVal[0], vu.cellCount > 0u);
+		vSummary[out + 9u] = wgBad[0];
 	}
 }
 `;
@@ -405,6 +565,7 @@ export type GpuNeumannLaneCheck = {
 	readonly massBefore: number;
 	readonly massAfter: number;
 	readonly massRelativeError: number;
+	readonly maxComponentMassDrift: number;
 	readonly minValue: number;
 	readonly reason?: string;
 };
@@ -488,6 +649,8 @@ export async function createGpuNeumannReconstructor(
 		readonly colIdxOff: number;
 		readonly cellCompOff: number;
 		readonly compCountsOff: number;
+		readonly compCellStartOff: number;
+		readonly compCellIdxOff: number;
 		readonly ownOff: number;
 		readonly tauOff: number;
 		readonly areaOff: number;
@@ -543,12 +706,16 @@ export async function createGpuNeumannReconstructor(
 		const colIdxOff = op.rowStart.length;
 		const cellCompOff = colIdxOff + op.colIdx.length;
 		const compCountsOff = cellCompOff + op.cellComp.length;
-		const u32Total = compCountsOff + op.compTermCounts.length;
+		const compCellStartOff = compCountsOff + op.compTermCounts.length;
+		const compCellIdxOff = compCellStartOff + op.compCellStart.length;
+		const u32Total = compCellIdxOff + op.compCellIdx.length;
 		const packedU32 = new Uint32Array(Math.max(4, u32Total));
 		packedU32.set(op.rowStart, 0);
 		packedU32.set(op.colIdx, colIdxOff);
 		packedU32.set(op.cellComp, cellCompOff);
 		packedU32.set(op.compTermCounts, compCountsOff);
+		packedU32.set(op.compCellStart, compCellStartOff);
+		packedU32.set(op.compCellIdx, compCellIdxOff);
 
 		// Offsets in vec2f elements (each vec2f = 2 f32s).
 		const ownOff = op.colWeightDf.length / 2;
@@ -605,6 +772,8 @@ export async function createGpuNeumannReconstructor(
 			colIdxOff,
 			cellCompOff,
 			compCountsOff,
+			compCellStartOff,
+			compCellIdxOff,
 			ownOff,
 			tauOff,
 			areaOff,
@@ -650,11 +819,57 @@ export async function createGpuNeumannReconstructor(
 			keepOnGpu = false,
 		}) {
 			if (!operator.allSeriesEligible || operator.cellCount === 0 || laneCount <= 0) return null;
+			// Zero-lane short-circuit: identically zero CPU-supplied lanes require zero GPU dispatches and zero readbacks!
+			if (!gpuLightDf && densities && !keepOnGpu) {
+				let anyNonzero = false;
+				for (let i = 0; i < densities.length; i++) {
+					if (densities[i]! !== 0) {
+						anyNonzero = true;
+						break;
+					}
+				}
+				if (!anyNonzero) {
+					const checks: GpuNeumannLaneCheck[] = Array.from({ length: laneCount }, () => ({
+						ok: true,
+						residualInf: 0,
+						massBefore: 0,
+						massAfter: 0,
+						massRelativeError: 0,
+						maxComponentMassDrift: 0,
+						minValue: 0,
+					}));
+					return {
+						ok: true,
+						checks,
+						...(readback ? { values: new Float64Array(operator.cellCount * laneCount) } : {}),
+					};
+				}
+			}
 			const opBufs = await ensureOperatorBuffers(operator);
 			if (!opBufs) return null;
 			const totalElems = operator.cellCount * laneCount;
 			const dfBytes = Math.max(16, totalElems * 8);
-			const summaryBytes = Math.max(32, laneCount * 8 * 4);
+			const stepUniformBytes = (operator.maxTerms + 1) * STEP_UNIFORM_STRIDE;
+			const summaryBytes = Math.max(40, laneCount * 10 * 4);
+			const peakGpuBytes =
+				(gpuLightDf ? 0 : dfBytes) +
+				3 * dfBytes +
+				(readback ? dfBytes : 0) +
+				stepUniformBytes +
+				32 +
+				2 * summaryBytes;
+			const peakCpuBytes =
+				(gpuLightDf ? 0 : dfBytes) + (readback ? dfBytes : 0) + summaryBytes + stepUniformBytes;
+			const scratchLease =
+				capacity?.reserve(
+					'gpu-ws6-reconstruct',
+					{ gpu: peakGpuBytes, cpu: peakCpuBytes },
+					'job-scratch',
+				) ?? null;
+			if (capacity && !scratchLease) {
+				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
+				return null;
+			}
 			const tempBuffers: GpuBuffer[] = [];
 			const tempGroups: unknown[] = [];
 			let keptSolvedBuf: GpuBuffer | null = null;
@@ -682,14 +897,15 @@ export async function createGpuNeumannReconstructor(
 					pongBuf = device.createBuffer({ size: dfBytes, usage: rw });
 					solvedBuf = device.createBuffer({ size: dfBytes, usage: rw });
 					stepUniformsBuf = device.createBuffer({
-						size: (operator.maxTerms + 1) * STEP_UNIFORM_STRIDE,
+						size: stepUniformBytes,
 						usage: USAGE.uniform | USAGE.to,
 					});
-					verifyUniformsBuf = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to });
+					verifyUniformsBuf = device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.to });
 					summaryBuf = device.createBuffer({ size: summaryBytes, usage: rw });
 					summaryReadBuf = device.createBuffer({
 						size: summaryBytes,
 						usage: USAGE.read | USAGE.to,
+						label: 'gpu-reconstruct:verify-summary',
 					});
 					tempBuffers.push(
 						pingBuf,
@@ -701,7 +917,11 @@ export async function createGpuNeumannReconstructor(
 						summaryReadBuf,
 					);
 					if (readback) {
-						solvedReadBuf = device.createBuffer({ size: dfBytes, usage: USAGE.read | USAGE.to });
+						solvedReadBuf = device.createBuffer({
+							size: dfBytes,
+							usage: USAGE.read | USAGE.to,
+							label: 'gpu-reconstruct:solved-lanes',
+						});
 						tempBuffers.push(solvedReadBuf);
 					}
 				});
@@ -737,6 +957,7 @@ export async function createGpuNeumannReconstructor(
 				const workgroups = Math.ceil(totalElems / 64);
 
 				// Upload all Horner step uniforms (0..maxTerms-1) + forward step uniform (maxTerms) ONCE.
+				const ONE_F32_BITS = 0x3f800000;
 				const strideWords = STEP_UNIFORM_STRIDE / 4;
 				const allUniforms = new Uint32Array((operator.maxTerms + 1) * strideWords);
 				const writeSlot = (slot: number, stepK: number, mode: number) => {
@@ -751,6 +972,7 @@ export async function createGpuNeumannReconstructor(
 					allUniforms[o + 7] = opBufs.ownOff;
 					allUniforms[o + 8] = opBufs.tauOff;
 					allUniforms[o + 9] = opBufs.compTermsOff;
+					allUniforms[o + 10] = ONE_F32_BITS;
 				};
 				for (let k = 0; k < operator.maxTerms; k++) writeSlot(k, k, 0);
 				writeSlot(operator.maxTerms, 0, 1);
@@ -758,7 +980,16 @@ export async function createGpuNeumannReconstructor(
 				device.queue.writeBuffer(
 					verifyUniformsBuf,
 					0,
-					Uint32Array.of(operator.cellCount, laneCount, opBufs.areaOff, 0),
+					Uint32Array.of(
+						operator.cellCount,
+						laneCount,
+						opBufs.areaOff,
+						operator.compCount,
+						opBufs.compCellStartOff,
+						opBufs.compCellIdxOff,
+						ONE_F32_BITS,
+						0,
+					),
 				);
 
 				// Predict final buffer after `maxTerms` Horner steps + `WS6_NEUMANN_STEPS` forward steps.
@@ -769,11 +1000,12 @@ export async function createGpuNeumannReconstructor(
 					layout: verifyLayout,
 					entries: [
 						{ binding: 0, resource: { buffer: verifyUniformsBuf } },
-						{ binding: 1, resource: { buffer: opBufs.opDf } },
-						{ binding: 2, resource: { buffer: lightBuf } },
-						{ binding: 3, resource: { buffer: solvedBuf } },
-						{ binding: 4, resource: { buffer: reconstructedRhsBuf } },
-						{ binding: 5, resource: { buffer: summaryBuf } },
+						{ binding: 1, resource: { buffer: opBufs.opU32 } },
+						{ binding: 2, resource: { buffer: opBufs.opDf } },
+						{ binding: 3, resource: { buffer: lightBuf } },
+						{ binding: 4, resource: { buffer: solvedBuf } },
+						{ binding: 5, resource: { buffer: reconstructedRhsBuf } },
+						{ binding: 6, resource: { buffer: summaryBuf } },
 					],
 				});
 				tempGroups.push(verifyGroup);
@@ -823,51 +1055,60 @@ export async function createGpuNeumannReconstructor(
 
 				const checks: GpuNeumannLaneCheck[] = [];
 				let allOk = true;
+				let anyOk = false;
 				for (let l = 0; l < laneCount; l++) {
-					const o = l * 8;
-					const maxRes = summary[o]!;
-					const maxRhs = summary[o + 1]!;
+					const o = l * 10;
+					const residualInf = summary[o]!;
+					const maxComponentMassDrift = summary[o + 1]!;
 					const massIn = summary[o + 2]! + summary[o + 3]!;
 					const massOut = summary[o + 4]! + summary[o + 5]!;
-					const minValue = summary[o + 6]!;
-					const bad = summary[o + 7]! > 0;
-					const residualInf = maxRhs > 0 ? maxRes / maxRhs : maxRes;
-					const massScale = Math.max(Math.abs(massIn), Math.abs(massOut), 1e-12);
+					const absMassIn = summary[o + 6]! + summary[o + 7]!;
+					const minValue = summary[o + 8]!;
+					const bad = summary[o + 9]! > 0;
+					const massScale = Math.max(1e-30, absMassIn);
 					const massRelativeError = Math.abs(massOut - massIn) / massScale;
 					const reqNonneg = nonnegative[l] ?? false;
-					const negTol = WS6_NEGATIVE_ROUNDOFF_TOLERANCE * Math.max(1, maxRhs);
 					let reason: string | undefined;
-					if (bad || !Number.isFinite(residualInf) || !Number.isFinite(massRelativeError)) {
+					if (
+						bad ||
+						!Number.isFinite(residualInf) ||
+						!Number.isFinite(massRelativeError) ||
+						!Number.isFinite(maxComponentMassDrift)
+					) {
 						reason = 'non-finite';
 					} else if (residualInf > WS6_PCG_RESIDUAL_GUARD) {
 						reason = `residual:${residualInf.toExponential(2)}`;
+					} else if (maxComponentMassDrift > WS6_MASS_RELATIVE_TOLERANCE) {
+						reason = `component-mass:${maxComponentMassDrift.toExponential(2)}`;
 					} else if (massRelativeError > WS6_MASS_RELATIVE_TOLERANCE) {
 						reason = `mass:${massRelativeError.toExponential(2)}`;
-					} else if (reqNonneg && minValue < -negTol) {
+					} else if (reqNonneg && minValue < 0) {
+						// Never clamp negative physical totals: fail closed so CPU FP64 runs tightened
+						// re-solve or withholds with `negative-physical-total`.
 						reason = `negative:${minValue.toExponential(2)}`;
 					}
 					const okLane = reason === undefined;
-					if (!okLane) allOk = false;
+					if (okLane) anyOk = true;
+					else allOk = false;
 					checks.push({
 						ok: okLane,
 						residualInf,
 						massBefore: massIn,
 						massAfter: massOut,
 						massRelativeError,
+						maxComponentMassDrift,
 						minValue,
 						...(reason ? { reason } : {}),
 					});
 				}
 
 				let values: Float64Array | undefined;
-				if (allOk && readback && solvedReadBuf) {
+				if (anyOk && readback && solvedReadBuf) {
 					await solvedReadBuf.mapAsync(MAP_READ, 0, dfBytes);
 					const raw = new Float32Array(solvedReadBuf.getMappedRange(0, dfBytes));
 					values = new Float64Array(totalElems);
 					for (let i = 0; i < totalElems; i++) {
-						const v = raw[2 * i]! + raw[2 * i + 1]!;
-						const lane = Math.floor(i / operator.cellCount);
-						values[i] = nonnegative[lane] && v < 0 && v >= -1e-9 ? 0 : v;
+						values[i] = raw[2 * i]! + raw[2 * i + 1]!;
 					}
 					solvedReadBuf.unmap();
 				}
@@ -886,6 +1127,7 @@ export async function createGpuNeumannReconstructor(
 				for (const b of tempBuffers) {
 					if (b !== keptSolvedBuf) b.destroy();
 				}
+				scratchLease?.release();
 				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
 			}
 		},
@@ -990,19 +1232,9 @@ export function createGpuLaneHelper(options: {
 						if (v < 0) allNonneg = false;
 						densities[base + i] = v / (committed * shape.areas[i]!);
 					}
+					if (lane.nonnegative === true && !allNonneg) finite = false;
 					validFlags.push(finite);
 					nonnegative.push(lane.nonnegative ?? allNonneg);
-				}
-				const leaseBytes = batch.length * n * 8 * 4;
-				const lease =
-					options.capacity?.reserve(
-						'gpu-ws6-reconstruct',
-						{ gpu: leaseBytes, cpu: 0 },
-						'job-scratch',
-					) ?? null;
-				if (options.capacity && !lease) {
-					for (const item of batch) item.resolve(null);
-					continue;
 				}
 				try {
 					const solved = await rec.reconstructLanes({
@@ -1034,7 +1266,7 @@ export function createGpuLaneHelper(options: {
 							massBefore: check.massBefore,
 							massAfter: check.massAfter,
 							massDrift: check.massRelativeError,
-							maxComponentMassDrift: check.massRelativeError,
+							maxComponentMassDrift: check.maxComponentMassDrift,
 							minValue: check.minValue,
 							nonnegativeInput: nonnegative[b]!,
 							nonnegativeReSolved: false,
@@ -1042,8 +1274,6 @@ export function createGpuLaneHelper(options: {
 					}
 				} catch {
 					for (const item of batch) item.resolve(null);
-				} finally {
-					lease?.release();
 				}
 			}
 		}

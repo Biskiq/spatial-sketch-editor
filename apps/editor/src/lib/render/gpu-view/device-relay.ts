@@ -72,7 +72,8 @@ export type RelayReply =
 	| { readonly kind: 'answer'; readonly reply: number; readonly value?: unknown }
 	| { readonly kind: 'fault'; readonly reply: number; readonly reason: string }
 	| { readonly kind: 'error'; readonly message: string }
-	| { readonly kind: 'lost'; readonly reason: string };
+	| { readonly kind: 'lost'; readonly reason: string }
+	| { readonly kind: 'freed' };
 
 export type RelayPort = {
 	postMessage(message: unknown, transfer: Transferable[]): void;
@@ -112,6 +113,8 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 	const listeners = new Set<Parameters<GpuDevice['addEventListener']>[1]>();
 	let lose!: (info: { readonly reason: string }) => void;
 	const lost = new Promise<{ readonly reason: string }>((resolve) => (lose = resolve));
+	let markFreed!: () => void;
+	const freed = new Promise<void>((resolve) => (markFreed = resolve));
 
 	const flush = () => {
 		sending = false;
@@ -139,14 +142,17 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 		tell(command(reply));
 		return answer;
 	};
-	const end = (reason: string) => {
+	const end = (reason: string, closePort = true) => {
 		if (gone) return;
 		gone = reason;
 		pending = [];
 		transfer = [];
 		for (const { reject } of waiting.values()) reject(new Error(reason));
 		waiting.clear();
-		port.close();
+		if (closePort) {
+			port.close();
+			markFreed();
+		}
 		lose({ reason });
 	};
 	const make = (kind: MakeKind, from: object): RemoteRef => {
@@ -156,12 +162,13 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 	};
 	const refOf = (object: unknown): RemoteRef => ({ gpu: (object as RemoteRef).gpu });
 
-	const createBuffer = (descriptor: { size: number; usage: number }): GpuBuffer => {
+	const createBuffer = (descriptor: { size: number; usage: number; label?: string }): GpuBuffer => {
 		const ref = make('createBuffer', descriptor);
 		let held: { readonly bytes: ArrayBuffer; readonly offset: number } | null = null;
 		let dropped = false;
 		return Object.assign(ref, {
 			size: descriptor.size,
+			...(descriptor.label ? { label: descriptor.label } : {}),
 			destroy() {
 				if (dropped) return;
 				dropped = true;
@@ -263,8 +270,11 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 			} else if (message.kind === 'error') {
 				for (const listener of listeners) listener({ error: { message: message.message } });
 			} else if (message.kind === 'lost') {
-				end(message.reason);
+				end(message.reason, false);
 				resolve(null);
+			} else if (message.kind === 'freed') {
+				port.close();
+				markFreed();
 			} else if (!message.limits) {
 				end('no-webgpu');
 				resolve(null);
@@ -274,6 +284,7 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 					submissionMs: SUBMISSION_MS,
 					relayed: true,
 					lost,
+					freed,
 					queue: {
 						writeBuffer,
 						submit: (commands) =>

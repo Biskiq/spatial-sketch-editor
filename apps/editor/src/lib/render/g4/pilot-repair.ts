@@ -79,8 +79,9 @@ export function spatialNoteOfBox(grid: SpatialNoteGrid, min: Vec3, max: Vec3): S
 
 /**
  * Mark every grid cell traversed by ray segment `o + s * d` for `s ∈ [0, t]` into `note`
- * using the exact same conservative 3D slab/DDA logic as WGSL `mark(o, d, t)`.
- * Passing `t = 1e6` for misses guarantees a blocker moved into an old miss is caught!
+ * using the exact same conservative 3D slab-intersection loop as WGSL `mark(o, d, t)`.
+ * Passing `t = 1e6` for misses guarantees a blocker moved into an old miss is caught
+ * across arbitrary aspect ratios (including 64 × 1 × 1 grids with no step cap).
  */
 export function markRayInNoteGrid(
 	grid: SpatialNoteGrid,
@@ -89,74 +90,65 @@ export function markRayInNoteGrid(
 	distance: number,
 	note: [number, number],
 ): void {
+	const MARGIN = 2e-3;
 	const { from, scale, cells } = grid;
-	const ox = (origin[0] - from[0]) * scale[0];
-	const oy = (origin[1] - from[1]) * scale[1];
-	const oz = (origin[2] - from[2]) * scale[2];
-	const dx = direction[0] * scale[0];
-	const dy = direction[1] * scale[1];
-	const dz = direction[2] * scale[2];
-	let tMin = 0;
-	let tMax = distance;
-	const clipAxis = (o: number, d: number, lim: number): boolean => {
-		if (Math.abs(d) < 1e-12) return o >= -1e-4 && o <= lim + 1e-4;
-		let a = (0 - o) / d;
-		let b = (lim - o) / d;
-		if (a > b) {
-			const tmp = a;
-			a = b;
-			b = tmp;
-		}
-		if (a > tMin) tMin = a;
-		if (b < tMax) tMax = b;
-		return tMin <= tMax;
-	};
-	if (!clipAxis(ox, dx, cells[0]) || !clipAxis(oy, dy, cells[1]) || !clipAxis(oz, dz, cells[2])) {
-		return;
-	}
+	const ax = (origin[0] - from[0]) * scale[0];
+	const ay = (origin[1] - from[1]) * scale[1];
+	const az = (origin[2] - from[2]) * scale[2];
+	const vx = direction[0] * scale[0];
+	const vy = direction[1] * scale[1];
+	const vz = direction[2] * scale[2];
+	const safeInv = (v: number) => (Math.abs(v) > 1e-12 ? 1 / v : v < 0 ? -1e12 : 1e12);
+	const invX = safeInv(vx);
+	const invY = safeInv(vy);
+	const invZ = safeInv(vz);
+	const w0x = Math.min((-MARGIN - ax) * invX, (cells[0] + MARGIN - ax) * invX);
+	const w1x = Math.max((-MARGIN - ax) * invX, (cells[0] + MARGIN - ax) * invX);
+	const w0y = Math.min((-MARGIN - ay) * invY, (cells[1] + MARGIN - ay) * invY);
+	const w1y = Math.max((-MARGIN - ay) * invY, (cells[1] + MARGIN - ay) * invY);
+	const w0z = Math.min((-MARGIN - az) * invZ, (cells[2] + MARGIN - az) * invZ);
+	const w1z = Math.max((-MARGIN - az) * invZ, (cells[2] + MARGIN - az) * invZ);
+	const t0 = Math.max(0, w0x, w0y, w0z);
+	const t1 = Math.min(distance, w1x, w1y, w1z);
+	if (!(t0 <= t1 + MARGIN)) return;
+	const px = ax + vx * t0;
+	const py = ay + vy * t0;
+	const pz = az + vz * t0;
+	const qx = ax + vx * t1;
+	const qy = ay + vy * t1;
+	const qz = az + vz * t1;
 	const clampCell = (v: number, lim: number) => Math.min(lim - 1, Math.max(0, Math.floor(v)));
-	const s0 = Math.max(0, tMin);
-	const s1 = Math.min(distance, tMax);
-	if (!(s1 >= s0)) return;
-	let cx = clampCell(ox + s0 * dx, cells[0]);
-	let cy = clampCell(oy + s0 * dy, cells[1]);
-	let cz = clampCell(oz + s0 * dz, cells[2]);
-	const ex = clampCell(ox + s1 * dx, cells[0]);
-	const ey = clampCell(oy + s1 * dy, cells[1]);
-	const ez = clampCell(oz + s1 * dz, cells[2]);
-	const sx = dx > 0 ? 1 : dx < 0 ? -1 : 0;
-	const sy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
-	const sz = dz > 0 ? 1 : dz < 0 ? -1 : 0;
-	let nextX = sx !== 0 ? (cx + (sx > 0 ? 1 : 0) - ox) / dx : Infinity;
-	let nextY = sy !== 0 ? (cy + (sy > 0 ? 1 : 0) - oy) / dy : Infinity;
-	let nextZ = sz !== 0 ? (cz + (sz > 0 ? 1 : 0) - oz) / dz : Infinity;
-	const stepX = sx !== 0 ? Math.abs(1 / dx) : Infinity;
-	const stepY = sy !== 0 ? Math.abs(1 / dy) : Infinity;
-	const stepZ = sz !== 0 ? Math.abs(1 / dz) : Infinity;
-
-	const setCell = (x: number, y: number, z: number) => {
-		const bit = x + cells[0]! * (y + cells[1]! * z);
-		note[bit >> 5] = (note[bit >> 5]! | (1 << (bit & 31))) >>> 0;
-	};
-	for (let iter = 0; iter < 32; iter++) {
-		setCell(cx, cy, cz);
-		if (cx === ex && cy === ey && cz === ez) break;
-		if (nextX <= nextY && nextX <= nextZ) {
-			if (nextX > s1 + 1e-6) break;
-			cx += sx;
-			nextX += stepX;
-		} else if (nextY <= nextZ) {
-			if (nextY > s1 + 1e-6) break;
-			cy += sy;
-			nextY += stepY;
-		} else {
-			if (nextZ > s1 + 1e-6) break;
-			cz += sz;
-			nextZ += stepZ;
+	const loX = clampCell(Math.min(px, qx) - MARGIN, cells[0]);
+	const loY = clampCell(Math.min(py, qy) - MARGIN, cells[1]);
+	const loZ = clampCell(Math.min(pz, qz) - MARGIN, cells[2]);
+	const hiX = clampCell(Math.max(px, qx) + MARGIN, cells[0]);
+	const hiY = clampCell(Math.max(py, qy) + MARGIN, cells[1]);
+	const hiZ = clampCell(Math.max(pz, qz) + MARGIN, cells[2]);
+	for (let z = loZ; z <= hiZ; z++) {
+		const nz0 = (z - MARGIN - az) * invZ;
+		const nz1 = (z + 1 + MARGIN - az) * invZ;
+		const nearZ = Math.min(nz0, nz1);
+		const farZ = Math.max(nz0, nz1);
+		for (let y = loY; y <= hiY; y++) {
+			const ny0 = (y - MARGIN - ay) * invY;
+			const ny1 = (y + 1 + MARGIN - ay) * invY;
+			const nearY = Math.min(ny0, ny1);
+			const farY = Math.max(ny0, ny1);
+			const nearYZ = Math.max(nearY, nearZ);
+			const farYZ = Math.min(farY, farZ);
+			if (nearYZ > farYZ) continue;
+			for (let x = loX; x <= hiX; x++) {
+				const nx0 = (x - MARGIN - ax) * invX;
+				const nx1 = (x + 1 + MARGIN - ax) * invX;
+				const nearX = Math.min(nx0, nx1);
+				const farX = Math.max(nx0, nx1);
+				if (Math.max(nearX, nearYZ) > Math.min(farX, farYZ)) continue;
+				const bit = x + cells[0]! * (y + cells[1]! * z);
+				if (bit < 32) note[0] = (note[0]! | (1 << bit)) >>> 0;
+				else note[1] = (note[1]! | (1 << (bit - 32))) >>> 0;
+			}
 		}
-		if (cx < 0 || cx >= cells[0] || cy < 0 || cy >= cells[1] || cz < 0 || cz >= cells[2]) break;
 	}
-	setCell(ex, ey, ez);
 }
 
 /** 64-bit union mask of all occurrences that changed, appeared, or disappeared between two Worlds. */
@@ -181,16 +173,81 @@ export function changedObjectsNote(
 }
 
 /**
- * Exact launch-density key `D(x)` for a pilot transport context.
- * Includes source radiometry, aperture, limits, `pathBudget`, `launchGuide` boxes & bounds,
- * `casterOccurrencePaths`, `gatheredSheets`, `ownedPlanarWords`, spectral contract, and grid.
- * Any caster move that shifts a guide box or changes `D(x)` produces a different key!
+ * Exact launch-density, physical, sampling, and independence key `D(x)` for a transport context.
+ *
+ * Includes complete source radiometry (including full tabulated `sky.field.rgb`/`power` digest),
+ * aperture, `skyCasterGuide`, `rectEmitters`, `fog`, `weather`, `gathersReflected`,
+ * `opaqueProposalMode`, `unitConversion`, `limits`, `pathBudget`, `launchGuide` boxes & bounds,
+ * `casterOccurrencePaths`, `gatheredSheets`, `ownedPlanarWords`, spectral contract, `plan` units &
+ * purpose, and note grid.
+ *
+ * Random-stream identity:
+ * - When `ctx.pathBudget` is defined, both CPU (`forward-transport.ts:seedOf`) and GPU
+ *   (`photon-pack.ts:askPaths`) derive every root's random stream solely from
+ *   `(pathBudget.stream, sourceId, replicateId, launchGuide.boxes[box].occurrencePath, aim.index)`.
+ *   Omitting transient world-epoch tags (`designEpoch` / `proposalEpoch`) while locking
+ *   `pathBudget` + `purpose` preserves pilot/estimation independence AND enables valid partial
+ *   repair across scene edits and Undo.
+ * - When `ctx.pathBudget` is absent, roots draw from `createRootRandomStream(ctx.plan, ...)`, so
+ *   `ctx.plan.planKey` (which locks `designEpoch`, `proposalEpoch`, `randomizationId`, and
+ *   `snapshotKey`) is hashed in full.
  */
 export function pilotLaunchKeyOf(ctx: ForwardTransportContext, grid: SpatialNoteGrid): string {
 	const hasher = new ValueHasher();
+	const spec = ctx.plan.getSpec();
+	const source = ctx.source;
+	let sourceDigest: unknown;
+	if (source.kind === 'distant') {
+		sourceDigest = [
+			source.irradiance,
+			source.irradiancePower ?? null,
+			source.cone,
+			source.calibration ?? null,
+			source.cloud ?? null,
+			source.storedGain,
+		];
+	} else if (source.kind === 'sky') {
+		if (source.field.kind === 'uniform') {
+			sourceDigest = [
+				'uniform',
+				source.field.radiance,
+				source.field.radiancePower ?? null,
+				source.storedGain,
+			];
+		} else {
+			const skyHash = new ValueHasher();
+			skyHash.number(source.field.columns);
+			skyHash.number(source.field.rows);
+			for (let i = 0; i < source.field.rgb.length; i++) skyHash.number(source.field.rgb[i]!);
+			if (source.field.power) {
+				skyHash.text('power');
+				for (let i = 0; i < source.field.power.length; i++) skyHash.number(source.field.power[i]!);
+			}
+			sourceDigest = [
+				'lat-long-grid',
+				source.field.columns,
+				source.field.rows,
+				skyHash.digest(),
+				source.storedGain,
+			];
+		}
+	} else if (source.kind === 'point') {
+		sourceDigest = [source.light, source.intensityPower ?? null, source.storedGain];
+	} else if (source.kind === 'rect' || source.kind === 'disc') {
+		sourceDigest = [
+			source.radiance,
+			source.radiancePower ?? null,
+			source.emitter,
+			source.shadow ?? null,
+			source.storedGain,
+		];
+	} else {
+		sourceDigest = source;
+	}
 	const guide = ctx.launchGuide
 		? {
-				key: ctx.launchGuide.key,
+				pdfFamily: ctx.launchGuide.pdfFamily,
+				mode: ctx.launchGuide.mode,
 				boxes: ctx.launchGuide.boxes.map((b) => ({
 					path: b.occurrencePath,
 					min: b.min,
@@ -200,33 +257,25 @@ export function pilotLaunchKeyOf(ctx: ForwardTransportContext, grid: SpatialNote
 		: null;
 	hasher.text(
 		JSON.stringify([
-			ctx.source.sourceId,
-			ctx.source.kind,
-			ctx.source.kind === 'distant'
-				? [ctx.source.irradiance, ctx.source.cone, ctx.source.calibration]
-				: ctx.source.kind === 'sky'
-					? [
-							ctx.source.field.kind,
-							ctx.source.field.kind === 'uniform'
-								? ctx.source.field.radiance
-								: `${ctx.source.field.columns}x${ctx.source.field.rows}`,
-						]
-					: ctx.source.kind === 'point'
-						? [
-								ctx.source.light.position,
-								ctx.source.light.intensity,
-								ctx.source.light.range,
-								ctx.source.light.decay,
-							]
-						: ctx.source.kind === 'rect' || ctx.source.kind === 'disc'
-							? [ctx.source.radiance, ctx.source.emitter]
-							: [],
+			source.sourceId,
+			source.kind,
+			sourceDigest,
 			ctx.aperture,
-			ctx.plan.getSpec().units,
-			ctx.plan.getSpec().designEpoch,
-			ctx.plan.getSpec().proposalEpoch,
-			ctx.limits,
-			ctx.pathBudget ?? null,
+			ctx.skyCasterGuide ?? null,
+			ctx.rectEmitters ?? null,
+			ctx.fog ?? null,
+			ctx.weather ?? null,
+			ctx.gathersReflected ?? false,
+			ctx.opaqueProposalMode ?? null,
+			ctx.unitConversion ?? null,
+			spec.units,
+			spec.purpose,
+			spec.mediumKey,
+			spec.spectrumKey,
+			spec.baseGain,
+			spec.spectralSampling ?? null,
+			ctx.pathBudget ? ['budgeted', ctx.pathBudget] : ['plan', ctx.plan.planKey],
+			ctx.limits ?? null,
 			guide,
 			[...(ctx.casterOccurrencePaths ?? [])].sort(),
 			[...(ctx.gatheredSheets ?? [])].sort(),

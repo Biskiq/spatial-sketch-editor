@@ -570,6 +570,8 @@ export type CausticProducerObservers = {
 	readonly lanes?: KeptLanes;
 	/** Which cells lie under which patches. */
 	readonly overlaps?: KeptOverlaps;
+	/** Optional GPU-resident Q-to-patch CSR projection on the Canvas device. */
+	readonly projectQToPatches?: import('./caustic-rhs').GpuProjectQToPatches;
 	/** Workers that gather light on receivers and trace photons beside this one. */
 	readonly helpers?: SolveHelp;
 	/** Traces the pilots of a plan with budgeted paths, where it can. */

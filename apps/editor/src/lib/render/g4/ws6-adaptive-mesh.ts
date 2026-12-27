@@ -284,6 +284,8 @@ export type Ws6AdaptivePartitionInput = {
 	readonly maxLiveCells: number;
 	readonly maxBytes?: number;
 	readonly floorM?: number;
+	/** Additional pilot-selected resident-page leaf IDs (from `evaluateAdaptivePageSplits`). */
+	readonly extraSplitCellIds?: readonly string[];
 };
 
 /** Choose and apply the partition; no production estimate enters. */
@@ -316,7 +318,11 @@ export function* ws6AdaptivePartitionSteps(
 			floorM,
 		}),
 	);
-	const applied = yield* applyTargetedSplitSet(mesh, choice.splitCellIds, {
+	const mergedSplitIds: ReadonlySet<string> =
+		input.extraSplitCellIds && input.extraSplitCellIds.length > 0
+			? new Set([...choice.splitCellIds, ...input.extraSplitCellIds])
+			: choice.splitCellIds;
+	const applied = yield* applyTargetedSplitSet(mesh, mergedSplitIds, {
 		maxLiveCells: input.maxLiveCells,
 		maxWork: Number.MAX_SAFE_INTEGER,
 		maxBytes: input.maxBytes ?? null,
