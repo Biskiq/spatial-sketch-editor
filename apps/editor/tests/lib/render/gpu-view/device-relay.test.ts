@@ -1,107 +1,22 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GpuDevice } from '$lib/render/gpu-view/device';
 import { openRelayedDevice, type RelayPort } from '$lib/render/gpu-view/device-relay';
+import { createOpticalCoordinator, opticalRequest } from '$lib/render/optics/coordinator';
+import type { GpuRetirement } from '$lib/render/optics/gpu-completion';
+import { inGpuSlot, type SlotRun } from '$lib/render/optics/gpu-slot';
 import { deviceFromOwner, lendDevice } from '$lib/render/optics/device-port';
 import { serveDevice } from '$lib/render/optics/device-service';
-
-/** A device that writes down what it was told; a buffer holds what was written to it. */
-function fakeDevice() {
-	const log: string[] = [];
-	let names = 0;
-	let scopeError: { message: string } | null = null;
-	let lose!: (info: { reason: string }) => void;
-	const lost = new Promise<{ reason: string }>((resolve) => (lose = resolve));
-	const alive = new Set<string>();
-	const named = (kind: string) => ({ name: `${kind}${++names}` });
-	const nameOf = (object: unknown) => (object as { name: string }).name;
-	const device = {
-		limits: {
-			maxBufferSize: 1024,
-			maxStorageBufferBindingSize: 512,
-			maxComputeWorkgroupsPerDimension: 64,
-		},
-		lost,
-		queue: {
-			writeBuffer(buffer: { bytes: Uint8Array }, at: number, data: ArrayBuffer) {
-				buffer.bytes.set(new Uint8Array(data), at);
-				log.push(`write ${nameOf(buffer)} ${at}+${data.byteLength}`);
-			},
-			submit(commands: { steps: string[] }[]) {
-				log.push(`submit ${commands.map(({ steps }) => steps.join(' ')).join('|')}`);
-			},
-			onSubmittedWorkDone: async () => void log.push('settled'),
-		},
-		createBuffer({ size }: { size: number }) {
-			const own = named('buffer');
-			alive.add(own.name);
-			const bytes = new Uint8Array(size);
-			return {
-				...own,
-				size,
-				bytes,
-				mapAsync: async () => {},
-				getMappedRange: (offset: number, count: number) =>
-					bytes.buffer.slice(offset, offset + count),
-				unmap() {},
-				destroy: () => void alive.delete(own.name),
-			};
-		},
-		createShaderModule: () => named('module'),
-		createBindGroupLayout: () => named('layout'),
-		createPipelineLayout: ({ bindGroupLayouts }: { bindGroupLayouts: unknown[] }) => {
-			log.push(`pipeline-layout ${bindGroupLayouts.map(nameOf)}`);
-			return named('pipelineLayout');
-		},
-		createBindGroup: ({ entries }: { entries: { resource: { buffer: unknown } }[] }) => {
-			log.push(`group ${entries.map(({ resource }) => nameOf(resource.buffer))}`);
-			return named('group');
-		},
-		createComputePipelineAsync: async ({ compute }: { compute: { entryPoint: string } }) => {
-			if (compute.entryPoint === 'bad') throw new Error('does not compile');
-			return { ...named('pipeline'), getBindGroupLayout: (i: number) => named(`own${i}-`) };
-		},
-		createCommandEncoder() {
-			const steps: string[] = [];
-			return {
-				beginComputePass: () => ({
-					setPipeline: (p: unknown) => void steps.push(nameOf(p)),
-					setBindGroup: (i: number, g: unknown, offsets: number[]) =>
-						void steps.push(`${i}:${nameOf(g)}@${offsets}`),
-					dispatchWorkgroups: (x: number, y: number) => void steps.push(`${x}x${y}`),
-					end: () => void steps.push('end'),
-				}),
-				clearBuffer: (b: unknown, at: number, size: number) =>
-					void steps.push(`clear ${nameOf(b)} ${at}+${size}`),
-				copyBufferToBuffer: (a: unknown, at: number, b: unknown, to: number, size: number) =>
-					void steps.push(`copy ${nameOf(a)}@${at} ${nameOf(b)}@${to} ${size}`),
-				finish: () => ({ steps }),
-			};
-		},
-		pushErrorScope() {},
-		popErrorScope: async () => {
-			const found = scopeError;
-			scopeError = null;
-			return found;
-		},
-		addEventListener() {},
-		destroy: () => void log.push('destroyed'),
-	};
-	return {
-		device: device as unknown as GpuDevice,
-		log,
-		alive,
-		lose,
-		failNext: (message: string) => (scopeError = { message }),
-	};
-}
+import { fakeDevice } from './fake-device';
 
 const ports: MessagePort[] = [];
 afterEach(() => {
 	for (const port of ports.splice(0)) port.close();
 });
+/** The GPU is done with it at once. */
+const DONE: SlotRun = { error: null, retired: Promise.resolve(null) };
 function connect(
 	device: GpuDevice | null,
-	group: (submit: () => void) => Promise<boolean> = async (submit) => (submit(), true),
+	group: Parameters<typeof serveDevice>[0]['group'] = async (submit) => (submit(), DONE),
 ) {
 	const { port1, port2 } = new MessageChannel();
 	ports.push(port1, port2);
@@ -109,6 +24,34 @@ function connect(
 	return { service, relayed: openRelayedDevice(port2 as unknown as RelayPort) };
 }
 const buffer = (device: GpuDevice, size = 64) => device.createBuffer({ size, usage: 1 });
+
+/** The real slot of a Canvas whose GPU finishes when told. */
+function slot() {
+	const retire: ((how: GpuRetirement) => void)[] = [];
+	const coordinator = createOpticalCoordinator({
+		gpuCompletion: () => new Promise((resolve) => retire.push(resolve)),
+	});
+	const epoch = { project: 'p', source: 1, assets: 0, acceptance: 1 };
+	coordinator.bindAccepted({ project: 'p', epoch, acceptedRevision: 'r' });
+	const inSlot = (run: () => void) =>
+		inGpuSlot(
+			coordinator,
+			() =>
+				opticalRequest({
+					project: 'p',
+					epoch,
+					acceptedRevision: 'r',
+					dependencySignature: 'gpu',
+					producer: 'optical-gpu',
+					producerVersion: '1',
+					purpose: 'refined',
+					deviceGeneration: coordinator.stats().deviceGeneration,
+				}),
+			() => false,
+			run,
+		);
+	return { coordinator, retire, inSlot };
+}
 
 describe('the renderer device as the worker uses it', () => {
 	it('gives the device the same commands in the same order', async () => {
@@ -155,7 +98,7 @@ describe('the renderer device as the worker uses it', () => {
 		const real = fakeDevice();
 		let open!: () => void;
 		const free = new Promise<void>((resolve) => (open = resolve));
-		const { relayed } = connect(real.device, async (submit) => (await free, submit(), true));
+		const { relayed } = connect(real.device, async (submit) => (await free, submit(), DONE));
 		const device = (await relayed)!;
 		const a = buffer(device);
 		device.queue.submit([device.createCommandEncoder().finish()]);
@@ -166,6 +109,189 @@ describe('the renderer device as the worker uses it', () => {
 		open();
 		await settled;
 		expect(real.log).toEqual(['submit ', 'write buffer1 0+4', 'settled']);
+	});
+
+	it('writes nothing to the queue outside the slot, also when nothing is submitted', async () => {
+		const real = fakeDevice();
+		const turns: (() => void)[] = [];
+		const { relayed } = connect(
+			real.device,
+			(submit) => new Promise((resolve) => turns.push(() => (submit(), resolve(DONE)))),
+		);
+		const device = (await relayed)!;
+		const a = buffer(device);
+		device.queue.writeBuffer(a, 0, Uint32Array.of(7));
+		device.queue.submit([device.createCommandEncoder().finish()]);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		// What is no work of the queue needs no slot.
+		expect(real.alive.size).toBe(1);
+		expect(real.log).toEqual([]);
+		turns.shift()!();
+		expect(real.log).toEqual(['write buffer1 0+4', 'submit ']);
+
+		device.queue.writeBuffer(a, 4, Uint32Array.of(8));
+		const settled = device.queue.onSubmittedWorkDone();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(real.log).toHaveLength(2);
+		turns.shift()!();
+		await settled;
+		expect(real.log.slice(2)).toEqual(['write buffer1 4+4', 'settled']);
+	});
+
+	it('gives a long run of writes several turns', async () => {
+		const real = fakeDevice();
+		const seen: number[] = [];
+		const { relayed } = connect(real.device, async (submit) => {
+			const before = real.log.length;
+			submit();
+			seen.push(real.log.length - before);
+			return DONE;
+		});
+		const device = (await relayed)!;
+		const a = buffer(device, 4 * 2 ** 20);
+		for (let i = 0; i < 5; i++) device.queue.writeBuffer(a, 0, new Uint8Array(4 * 2 ** 20));
+		await device.queue.onSubmittedWorkDone();
+		expect(real.log.filter((line) => line.startsWith('write'))).toHaveLength(5);
+		expect(Math.max(...seen)).toBeLessThanOrEqual(3);
+		expect(seen.length).toBeGreaterThanOrEqual(3);
+	});
+
+	it('writes nothing for a hidden Canvas, nor after a retirement that was not confirmed', async () => {
+		const real = fakeDevice();
+		const { coordinator, retire, inSlot } = slot();
+		const device = (await connect(real.device, inSlot).relayed)!;
+		const a = buffer(device);
+		const rest = () => new Promise((resolve) => setTimeout(resolve, 150));
+		coordinator.setHidden(true);
+		device.queue.writeBuffer(a, 0, Uint32Array.of(1));
+		await rest();
+		expect(real.log).toEqual([]);
+		coordinator.setHidden(false);
+		await rest();
+		expect(real.log).toEqual(['write buffer1 0+4']);
+		// The write is work that has to retire like any other.
+		device.queue.writeBuffer(a, 4, Uint32Array.of(2));
+		await rest();
+		expect(real.log).toHaveLength(1);
+		retire.shift()!({ status: 'unconfirmed', reason: 'timeout' });
+		expect(((await device.lost) as { reason: string }).reason).toMatch(/unconfirmed|no-gpu-slot/);
+		await rest();
+		expect(real.log).toHaveLength(1);
+		expect(real.alive.size).toBe(1);
+	});
+
+	it.each(['the first', 'a later'])(
+		'ends when %s submission of a group fails, and gives the device nothing twice',
+		async (which) => {
+			const real = fakeDevice();
+			const fails = which === 'the first' ? 1 : 2;
+			let calls = 0;
+			const { submit } = real.device.queue;
+			real.device.queue.submit = (commands) => {
+				if (++calls === fails) throw new Error('refused');
+				submit(commands);
+			};
+			const { coordinator, retire, inSlot } = slot();
+			// Another user has the slot, so that all of it is one group.
+			await inSlot(() => {});
+			const { service, relayed } = connect(real.device, inSlot);
+			const device = (await relayed)!;
+			const a = buffer(device);
+			const lost = device.lost as Promise<{ reason: string }>;
+			device.queue.submit([device.createCommandEncoder().finish()]);
+			device.queue.submit([device.createCommandEncoder().finish()]);
+			device.queue.submit([device.createCommandEncoder().finish()]);
+			device.queue.writeBuffer(a, 0, Uint32Array.of(1));
+			const settled = device.queue.onSubmittedWorkDone();
+			settled.catch(() => {});
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			retire.shift()!({ status: 'retired' });
+			await expect(settled).rejects.toThrow('relay-failed');
+			expect((await lost).reason).toBe('relay-failed');
+			await new Promise((resolve) => setTimeout(resolve, 30));
+			expect(calls).toBe(fails);
+			expect(real.log).toEqual(fails === 1 ? [] : ['submit ']);
+			// What did reach the GPU holds the slot, and the memory, until it retires; then others go on.
+			expect(real.alive.size).toBe(1);
+			expect(service.stats().bufferBytes).toBe(64);
+			expect(coordinator.stats().activeGpuGroups).toBe(1);
+			const other = inSlot(() => {});
+			retire.shift()!({ status: 'retired' });
+			expect((await other)!.error).toBeNull();
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			expect(real.alive.size).toBe(0);
+			expect(service.stats().bufferBytes).toBe(0);
+		},
+	);
+
+	it('reports nothing done, and frees nothing, while retirement is not confirmed', async () => {
+		const real = fakeDevice();
+		let retire!: (reason: string | null) => void;
+		const { service, relayed } = connect(real.device, async (submit) => {
+			submit();
+			return { error: null, retired: new Promise((resolve) => (retire = resolve)) };
+		});
+		const device = (await relayed)!;
+		buffer(device);
+		device.queue.submit([device.createCommandEncoder().finish()]);
+		let outcome = '';
+		device.queue.onSubmittedWorkDone().then(
+			() => (outcome = 'done'),
+			() => (outcome = 'failed'),
+		);
+		const rest = () => new Promise((resolve) => setTimeout(resolve, 10));
+		await rest();
+		expect(outcome).toBe('');
+		retire('gpu-retirement-unconfirmed:timeout');
+		expect(((await device.lost) as { reason: string }).reason).toContain('unconfirmed');
+		await rest();
+		expect(outcome).toBe('failed');
+		// Only the end of the device proves now that nothing uses it.
+		expect(real.alive.size).toBe(1);
+		expect(service.stats()).toMatchObject({ buffers: 1, bufferBytes: 64 });
+		real.lose({ reason: 'destroyed' });
+		await rest();
+		expect(real.alive.size).toBe(0);
+		expect(service.stats()).toMatchObject({ buffers: 0, bufferBytes: 0 });
+	});
+
+	it('keeps what a worker leaves behind until the GPU is done with it', async () => {
+		const real = fakeDevice();
+		let retire!: (reason: string | null) => void;
+		const { service, relayed } = connect(real.device, async (submit) => {
+			submit();
+			return { error: null, retired: new Promise((resolve) => (retire = resolve)) };
+		});
+		const device = (await relayed)!;
+		buffer(device);
+		device.queue.submit([device.createCommandEncoder().finish()]);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		let freed = false;
+		void service.close('left').then(() => (freed = true));
+		expect(((await device.lost) as { reason: string }).reason).toBe('left');
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect([freed, real.alive.size, service.stats().bufferBytes]).toEqual([false, 1, 64]);
+		retire(null);
+		await service.close('left');
+		expect([freed, real.alive.size, service.stats().bufferBytes]).toEqual([true, 0, 0]);
+	});
+
+	it('counts a buffer that was let go until the work before it has retired', async () => {
+		const real = fakeDevice();
+		let retire!: (reason: string | null) => void;
+		const { service, relayed } = connect(real.device, async (submit) => {
+			submit();
+			return { error: null, retired: new Promise((resolve) => (retire = resolve)) };
+		});
+		const device = (await relayed)!;
+		const a = buffer(device);
+		device.queue.submit([device.createCommandEncoder().finish()]);
+		a.destroy();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(service.stats().bufferBytes).toBe(64);
+		retire(null);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect([service.stats().bufferBytes, real.alive.size]).toEqual([0, 0]);
 	});
 
 	it('tells the worker of an error in its own commands and of a failed compile', async () => {
@@ -207,7 +333,7 @@ describe('the renderer device as the worker uses it', () => {
 		real.lose({ reason: 'unknown' });
 		expect(((await lost.lost) as { reason: string }).reason).toBe('device-lost');
 
-		const refused = (await connect(fakeDevice().device, async () => false).relayed)!;
+		const refused = (await connect(fakeDevice().device, async () => null).relayed)!;
 		refused.queue.submit([refused.createCommandEncoder().finish()]);
 		expect(((await refused.lost) as { reason: string }).reason).toBe('no-gpu-slot');
 		expect(await connect(null).relayed).toBeNull();
@@ -257,7 +383,7 @@ describe('the renderer device as the worker uses it', () => {
 			return serveDevice({
 				port: port1 as unknown as RelayPort,
 				device,
-				group: async (submit) => (submit(), true),
+				group: async (submit) => (submit(), DONE),
 			});
 		};
 		let again = () => {};
@@ -266,7 +392,7 @@ describe('the renderer device as the worker uses it', () => {
 		const helpers = deviceFromOwner(helper);
 		let take = lendDevice(helper, own);
 		again = () => {
-			take();
+			void take();
 			take = lendDevice(helper, own);
 		};
 		const service = name(canvas.device);
@@ -274,7 +400,8 @@ describe('the renderer device as the worker uses it', () => {
 		buffer(first);
 		first.queue.submit([first.createCommandEncoder().finish()]);
 		await first.queue.onSubmittedWorkDone();
-		expect(canvas.log).toEqual(['submit ', 'settled']);
+		expect(canvas.log[0]).toBe('submit ');
+		expect(canvas.log.filter((line) => line !== 'settled')).toHaveLength(1);
 		expect(canvas.alive.size).toBe(1);
 
 		service.close('left');
@@ -285,8 +412,10 @@ describe('the renderer device as the worker uses it', () => {
 		buffer(second);
 		await second.queue.onSubmittedWorkDone();
 		expect(other.alive.size).toBe(1);
-		// A helper that goes leaves nothing behind.
-		take();
+		// A helper that goes leaves nothing behind, and tells when that is so.
+		second.queue.submit([second.createCommandEncoder().finish()]);
+		await second.queue.onSubmittedWorkDone();
+		await take();
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(other.alive.size).toBe(0);
 	});

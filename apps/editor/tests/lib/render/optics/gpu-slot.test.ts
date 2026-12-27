@@ -40,18 +40,28 @@ function canvas() {
 		});
 	accept();
 	const ran: string[] = [];
+	const unretired: string[] = [];
 	return {
 		coordinator,
 		request,
 		retire,
 		ran,
-		run: (name: string) =>
-			inGpuSlot(
+		unretired,
+		/** Whether it ran; its error is thrown, and why it did not retire kept. */
+		run: async (name: string, work: () => void = () => {}) => {
+			const got = await inGpuSlot(
 				coordinator,
 				() => request(),
 				() => disposed,
-				() => void ran.push(name),
-			),
+				() => {
+					ran.push(name);
+					work();
+				},
+			);
+			void got?.retired.then((reason) => reason && unretired.push(reason));
+			if (got?.error) throw got.error;
+			return got !== null;
+		},
 		edit() {
 			source++;
 			accept();
@@ -131,6 +141,43 @@ describe('the turn of the scene worker at the GPU slot of a Canvas', () => {
 		expect(await next).toBe(false);
 		expect(await run('c')).toBe(false);
 		expect(ran).toEqual(['a']);
+	});
+
+	it('never repeats work that failed, and tells its error', async () => {
+		const { run, ran, retire } = canvas();
+		const fail = () => {
+			throw new Error('refused');
+		};
+		await expect(run('a', fail)).rejects.toThrow('refused');
+		// Part of it may be on the GPU: the slot waits for that.
+		const next = run('b');
+		await settle();
+		expect(ran).toEqual(['a']);
+		retire.shift()!();
+		expect(await next).toBe(true);
+		expect(ran).toEqual(['a', 'b']);
+	});
+
+	it('tells when what ran did not retire, but not when an edit came after it', async () => {
+		const { run, retire, edit, unretired } = canvas();
+		await run('a');
+		edit();
+		retire.shift()!();
+		await run('b');
+		await settle();
+		expect(unretired).toEqual([]);
+		retire.shift()!({ status: 'device-lost', reason: 'unknown' });
+		await settle();
+		expect(unretired).toEqual(['gpu-device-lost:unknown']);
+	});
+
+	it('tells when the renderer was replaced before what ran retired', async () => {
+		const { run, retire, unretired, coordinator } = canvas();
+		await run('a');
+		coordinator.setDeviceGeneration(coordinator.stats().deviceGeneration + 1);
+		retire.shift()!();
+		await settle();
+		expect(unretired).toEqual(['gpu-device-replaced']);
 	});
 
 	it('ends with its Canvas', async () => {

@@ -44,13 +44,14 @@ export function deviceFromOwner(
 }
 
 /**
- * Lets a worker use the device that this one uses, until the returned function is called. Its work goes
- * through this worker, so the Canvas still sees one user, and one group at a time.
+ * Lets a worker use the device that this one uses, until the returned function is called; its promise tells
+ * when the GPU is done with that work and all that was made for it is freed. The work goes through this
+ * worker, so the Canvas still sees one user, and one group at a time.
  */
 export function lendDevice(
 	worker: { postMessage(message: unknown, transfer: Transferable[]): void },
 	device: () => Promise<GpuDevice | null>,
-): () => void {
+): () => Promise<void> {
 	const { port1, port2 } = new MessageChannel();
 	worker.postMessage({ kind: 'gpu-device', port: port2 } satisfies DeviceMessage, [port2]);
 	let service: ReturnType<typeof serveDevice> | null = null;
@@ -64,13 +65,18 @@ export function lendDevice(
 				device: own,
 				group: async (submit) => {
 					submit();
-					return true;
+					const retired = own!.queue.onSubmittedWorkDone().then(
+						() => null,
+						(error: unknown) => `gpu-device-lost:${String(error).slice(0, 200)}`,
+					);
+					return { error: null, retired };
 				},
 			});
 		});
 	return () => {
 		ended = true;
-		if (service) service.close('returned');
-		else port1.close();
+		if (service) return service.close('returned');
+		port1.close();
+		return Promise.resolve();
 	};
 }

@@ -36,7 +36,8 @@ import type { SharedTile, SharedView, TileMessage, TileReply, TileSkill } from '
 
 export type TileWorkerLike = {
 	postMessage(message: TileMessage): void;
-	terminate(): void;
+	/** A promise tells when the GPU is done with its work. */
+	terminate(): void | Promise<void>;
 	onmessage: ((event: { data: TileReply }) => void) | null;
 	onerror: ((event: unknown) => void) | null;
 };
@@ -114,6 +115,8 @@ type Helper = {
 	/** Hears of the cells of the plan it is at. */
 	onPartition?: (partition: Ws6PartitionRefinement) => void;
 	gone: boolean;
+	/** Set when it went before the GPU was done with its work. */
+	freed?: Promise<void>;
 };
 
 /** Settles rows of a view and traces from patches. */
@@ -151,7 +154,7 @@ export function createTileHelpers(options: {
 		if (helper.gone) return;
 		helper.gone = true;
 		helpers = helpers.filter((other) => other !== helper);
-		helper.worker.terminate();
+		helper.freed = helper.worker.terminate() ?? undefined;
 		capacity?.unregisterCache(helper.cacheId);
 		for (const lease of helper.leases) if (!lease.released()) lease.release();
 		for (const give of helper.waiting.values()) give(null as never);
@@ -407,6 +410,18 @@ export function createTileHelpers(options: {
 		return { task: start('solve', 1, world, null), lease, cpu, gpuBytes };
 	}
 
+	/** Gives back what was set aside for a plan: the GPU's part only when the GPU is done with it. */
+	function giveBack(lease: CapacityLease | null, helpers: readonly Helper[]): void {
+		const freed = helpers.flatMap(({ freed }) => freed ?? []);
+		if (!lease) return;
+		if (!freed.length) {
+			lease.release();
+			return;
+		}
+		lease.commit({ gpu: lease.bytes().gpu, cpu: 0 });
+		void Promise.allSettled(freed).then(() => lease.release());
+	}
+
 	/** A planner that builds its receivers while the light it is to plan for is on the way. */
 	let waiting: {
 		/** The planner, for a design of this scene; it is given up when that is another one. */
@@ -437,8 +452,9 @@ export function createTileHelpers(options: {
 				end() {
 					leave();
 					// What it builds is for this World only, and only a stop gives its memory back.
-					for (const helper of task.held()) drop(helper);
-					lease?.release();
+					const held = task.held();
+					for (const helper of held) drop(helper);
+					giveBack(lease, held);
 					task.end();
 				},
 			};
@@ -673,7 +689,7 @@ export function createTileHelpers(options: {
 				// A plan cannot be called back, so its worker goes. Only then is the memory free, and no
 				// later task can be given a helper that is still at this one.
 				if (planner) drop(planner);
-				lease?.release();
+				giveBack(lease, planner ? [planner] : []);
 				task.end();
 			};
 			const result = task.prepared.then(async () => {

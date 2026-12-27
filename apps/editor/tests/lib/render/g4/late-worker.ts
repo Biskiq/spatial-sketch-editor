@@ -16,7 +16,7 @@ export function lateWorker(
 	const worker: TileWorkerLike = {
 		onmessage: null,
 		onerror: null,
-		terminate: () => (port.onmessage = null),
+		terminate: () => void (port.onmessage = null),
 		postMessage: (data) => {
 			onMessage(data);
 			const copy = structuredClone(data);

@@ -7,8 +7,11 @@
  * epoch it was solved in, and never when anything that light depends on differs.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { drawableIdOf } from '$lib/render/optics/drawable-id';
 import { createWorldShelf, matchDrawables } from '$lib/render/optics/world-shelf';
+import { openRelayedDevice, type RelayPort } from '$lib/render/gpu-view/device-relay';
+import { fakeDevice } from '../gpu-view/fake-device';
 import { setup, SMALL_BUDGET, until } from './stage-6a-worker-harness';
 
 type View = ReturnType<typeof setup>;
@@ -77,6 +80,101 @@ describe('a solved world handed from view to view', () => {
 			expect(preview.frame().state).not.toBe('valid');
 		} finally {
 			preview.dispose();
+		}
+	}, 120_000);
+
+	it.each([
+		{ first: 'stays', left: false, crash: 'after' },
+		{ first: 'is gone', left: true, crash: 'after' },
+		{ first: 'stays', left: false, crash: 'on the shelf' },
+	])(
+		'has the device of the view that shows it when its worker is replaced $crash; the first view $first',
+		async ({ left, crash }) => {
+			const shelf = createWorldShelf();
+			const [ofStage, ofPreview] = [fakeDevice(), fakeDevice()];
+			const stage = setup(SMALL_BUDGET, { shelf, canvasDevice: async () => ofStage.device });
+			const preview = setup(SMALL_BUDGET, { shelf, canvasDevice: async () => ofPreview.device });
+			const deviceOf = async (view: View) => {
+				const port = view.worker().devicePort as unknown as RelayPort;
+				return (await openRelayedDevice(port))!;
+			};
+			try {
+				await solved(stage);
+				const moved = stage.worker();
+				const die = () => moved.onerror!({ message: 'crash' });
+				if (left) stage.dispose();
+				else expect(stage.queries.handOver()).toBe(true);
+				if (crash === 'on the shelf') die();
+				await settleAgain(preview);
+				if (crash === 'after') {
+					const before = await deviceOf(stage);
+					before.createBuffer({ size: 128, usage: 1 });
+					await before.queue.onSubmittedWorkDone();
+					expect(ofPreview.alive.size).toBe(1);
+					die();
+					// At once, also if no other ever comes.
+					expect(ofPreview.alive.size).toBe(0);
+					expect(preview.queries.deviceStats()).toBeNull();
+					await preview.settle();
+				}
+				// Whoever made the first worker also makes the one in its place.
+				const replacement = stage.worker();
+				expect(replacement).not.toBe(moved);
+				const device = await deviceOf(stage);
+				device.createBuffer({ size: 64, usage: 1 });
+				await device.queue.onSubmittedWorkDone();
+				expect(ofPreview.alive.size).toBe(1);
+				expect(ofStage.alive.size).toBe(0);
+				expect(preview.queries.deviceStats()).toMatchObject({ buffers: 1 });
+				if (left) return;
+				// The first view starts over on its own device, and neither ends the other's.
+				stage.floorMaterial.color.setRGB(0.4, 0.4, 0.4);
+				stage.queries.invalidate('source');
+				await stage.settle();
+				const own = await deviceOf(stage);
+				own.createBuffer({ size: 32, usage: 1 });
+				await own.queue.onSubmittedWorkDone();
+				expect(ofStage.alive.size).toBe(1);
+				expect(ofPreview.alive.size).toBe(1);
+			} finally {
+				if (!left) stage.dispose();
+				preview.dispose();
+			}
+		},
+		120_000,
+	);
+
+	it('charges what a dead worker leaves on the GPU until that work has retired', async () => {
+		const real = fakeDevice();
+		const canvasCapacity = createOpticalCapacity();
+		const retire: (() => void)[] = [];
+		const view = setup(SMALL_BUDGET, {
+			canvasDevice: async () => real.device,
+			canvasCapacity,
+			gpuCompletion: () =>
+				new Promise((resolve) => retire.push(() => resolve({ status: 'retired' }))),
+		});
+		try {
+			await solved(view);
+			const device = (await openRelayedDevice(view.worker().devicePort as unknown as RelayPort))!;
+			const before = canvasCapacity.stats().used.gpu;
+			device.createBuffer({ size: 4096, usage: 1 });
+			device.queue.submit([device.createCommandEncoder().finish()]);
+			await until(() => view.coordinator.stats().activeGpuGroups === 1, 'the group');
+			view.worker().onerror!({ message: 'crash' });
+			expect(view.queries.deviceStats()).toBeNull();
+			expect(real.alive.size).toBe(1);
+			expect(canvasCapacity.stats().used.gpu).toBe(before + 4096);
+			retire.shift()!();
+			await until(() => real.alive.size === 0, 'the retirement');
+			await until(() => canvasCapacity.stats().used.gpu === before, 'the release');
+			expect(view.coordinator.stats()).toMatchObject({
+				gpuConfirmedRetirements: 1,
+				activeGpuGroups: 0,
+			});
+		} finally {
+			for (const done of retire) done();
+			view.dispose();
 		}
 	}, 120_000);
 

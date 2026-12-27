@@ -44,7 +44,7 @@ import {
 	type WorkerHeld,
 } from './scene-recipes';
 import { serveDevice } from './device-service';
-import { inGpuSlot } from './gpu-slot';
+import { inGpuSlot, type SlotRun } from './gpu-slot';
 import type { GpuDevice } from '../gpu-view/device';
 import type { RelayPort, RelayReply } from '../gpu-view/device-relay';
 import { planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
@@ -72,7 +72,13 @@ const optionsSignalAborted = (signal?: AbortSignal) => signal?.aborted === true;
 /** The scene dependency every product token of an installed snapshot carries. */
 const SCENE_DEPENDENCY = 'v1-scene';
 
+/** The thread of each worker, which may be replaced. */
 const threads = new WeakMap<object, Worker>();
+/** The Canvas that has a worker now, which gives its threads a device; none has one on the shelf. */
+const owners = new WeakMap<
+	object,
+	{ connect(thread: Worker): void; disconnect(thread: Worker): void }
+>();
 
 const drawableSets = new WeakMap<CaptureLease, ReadonlySet<string>>();
 function drawablesOf(lease: CaptureLease | null): ReadonlySet<string> | null {
@@ -241,11 +247,33 @@ export function createWorldOpticalQueries(
 	let generationShift = 0;
 	const generation = () => (coordinator?.stats().deviceGeneration ?? 0) + generationShift;
 	let deviceService: ReturnType<typeof serveDevice> | null = null;
+	let connected: Worker | null = null;
+	/** Take the device back. What the GPU is not done with is charged to this Canvas until it is. */
+	function endService(reason: string): void {
+		deviceAsked = null;
+		connected = null;
+		const service = deviceService;
+		deviceService = null;
+		if (!service) return;
+		const freed = service.close(reason);
+		const gpu = service.stats().bufferBytes;
+		if (!gpu) return;
+		const left = capacity?.require('scene-worker-leaving', { gpu, cpu: 0 }, 'job-scratch');
+		void freed.then(() => left?.release());
+	}
+	/** A thread that ended holds nothing more, whether or not another comes in its place. */
+	function disconnectDevice(thread: Worker): void {
+		if (connected !== thread) return;
+		endService('worker-ended');
+		workerHeld = { gpu: 0, cpu: 0 };
+		chargeWorker();
+	}
+	const ownership = { connect: connectDevice, disconnect: disconnectDevice };
 	/** Give a worker the device of this Canvas; what it had on another is lost. */
 	function connectDevice(target: Worker): void {
 		if (!canvasDevice) return;
-		deviceService?.close('replaced');
-		deviceService = null;
+		endService('replaced');
+		connected = target;
 		// DEV-only control: the same work on a device of the worker's own.
 		if (
 			import.meta.env.DEV &&
@@ -273,24 +301,30 @@ export function createWorldOpticalQueries(
 			});
 	}
 	let deviceAsked: object | null = null;
-	/** The thread of each worker, whose device changes when its World moves to another Canvas. */
 	const newWorker = () => {
 		const client = createBoundedWorkerClient({
 			createWorker: () => {
 				const thread = spawnWorker();
 				threads.set(client, thread);
-				connectDevice(thread);
+				// Not this Canvas, when another has taken the World over since.
+				owners.get(client)?.connect(thread);
+				const terminate = thread.terminate.bind(thread);
+				thread.terminate = () => {
+					terminate();
+					owners.get(client)?.disconnect(thread);
+				};
 				return thread as unknown as BoundedWorkerLike;
 			},
 			// The next accepted request recaptures the whole World on the new realm.
 			restoreManifest: () => 'on-demand',
 			deviceGeneration: generation,
 		});
+		owners.set(client, ownership);
 		return client;
 	};
 	let worker = newWorker();
 	/** One piece of the worker's GPU work in the slot of this Canvas. */
-	async function gpuGroup(submit: () => void): Promise<boolean> {
+	async function gpuGroup(submit: () => void): Promise<SlotRun | null> {
 		if (coordinator)
 			return inGpuSlot(
 				coordinator,
@@ -299,7 +333,7 @@ export function createWorldOpticalQueries(
 				submit,
 			);
 		submit();
-		return true;
+		return { error: null, retired: Promise.resolve(null) };
 	}
 	const stale = (expected: Epoch, signal: AbortSignal) =>
 		signal.aborted || suspended() || !sameEpoch(epoch, expected);
@@ -526,6 +560,7 @@ export function createWorldOpticalQueries(
 			causticBytes: causticCommittedLease?.bytes().cpu ?? 0,
 			products: new Map(kept),
 		});
+		owners.delete(worker);
 		worldsLeft += 1;
 		kept.clear();
 		releaseCausticCommittedLease();
@@ -533,9 +568,7 @@ export function createWorldOpticalQueries(
 		workerLease?.release();
 		workerLease = null;
 		generationShift = 0;
-		deviceAsked = null;
-		deviceService?.close('left');
-		deviceService = null;
+		endService('left');
 		worker = newWorker();
 		lease = null;
 		leased = null;
@@ -552,6 +585,7 @@ export function createWorldOpticalQueries(
 		controller = new AbortController();
 		worker.dispose();
 		worker = world.worker;
+		owners.set(worker, ownership);
 		const thread = threads.get(worker);
 		if (thread) connectDevice(thread);
 		generationShift = 0;
@@ -1379,7 +1413,7 @@ export function createWorldOpticalQueries(
 			if (disposed) return;
 			handOver();
 			disposed = true;
-			deviceService?.close('disposed');
+			endService('disposed');
 			releaseCausticCommittedLease();
 			workerLease?.release();
 			controller.abort('disposed');

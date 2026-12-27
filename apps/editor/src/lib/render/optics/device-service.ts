@@ -2,9 +2,10 @@
  * G4 · gives the optical scene worker the device that draws the Canvas.
  *
  * The commands arrive in the order the worker wrote them (`gpu-view/device-relay.ts`), and are given to
- * the device in that order. Work that is submitted waits for the one GPU slot of the Canvas, and what
- * follows it waits too. Whatever was made for a worker is freed when it goes.
+ * the device in that order. All work of its queue, writes too, waits for the one GPU slot of the Canvas,
+ * and what follows it waits too. Whatever was made for a worker is freed when it goes.
  */
+import { REPLACED, type SlotRun } from './gpu-slot';
 import type { GpuBuffer, GpuDevice, GpuEncoder } from '../gpu-view/device';
 import { MAP_READ } from '../gpu-view/device';
 import type {
@@ -29,25 +30,30 @@ export type DeviceServiceStats = {
 	readonly slotWaitMs: number;
 };
 
-type Ready = Exclude<RelayCommand, { readonly submit: unknown }>;
-
 /** Submissions of one group: together they stay below 25 ms. */
 const GROUP = 2;
+/** Bytes written in one group, unless a single write is longer. */
+const GROUP_BYTES = 8 * 2 ** 20;
 
 export function serveDevice(options: {
 	readonly port: RelayPort;
 	readonly device: GpuDevice | null;
 	/**
-	 * Runs `submit` once the GPU slot of the Canvas is free, and tells when it has run; false when this
-	 * device takes no more work.
+	 * Runs `submit`, once at most, when the GPU slot of the Canvas is free, and resolves when it has run;
+	 * `null` when this device takes no more work.
 	 */
-	readonly group: (submit: () => void) => Promise<boolean>;
+	readonly group: (submit: () => void) => Promise<SlotRun | null>;
 }) {
 	const { port, device, group } = options;
 	const objects = new Map<number, unknown>();
 	const buffers = new Set<GpuBuffer>();
 	const queue: RelayCommand[] = [];
 	let running = false;
+	/** Of the last group: `null` once the GPU is done with it, or why that is not known. */
+	let retired: Promise<string | null> = Promise.resolve(null);
+	/** Whether the GPU may still be at it. */
+	let busy = false;
+	let freed: Promise<void> | null = null;
 	let closed = false;
 	let stats: DeviceServiceStats = {
 		groups: 0,
@@ -63,18 +69,38 @@ export function serveDevice(options: {
 	const reply = (message: RelayReply, transfer: Transferable[] = []) => {
 		if (!closed) port.postMessage(message, transfer);
 	};
-	function close(reason: string) {
-		if (closed) return;
+	/**
+	 * Ends it for the worker at once. What was made for it is freed, and no longer counted, when the GPU is
+	 * done with the work that uses it; the promise tells when.
+	 */
+	function close(reason: string): Promise<void> {
+		if (freed) return freed;
 		reply({ kind: 'lost', reason });
 		closed = true;
 		port.onmessage = null;
 		port.close();
 		queue.length = 0;
 		objects.clear();
+		scopes.length = 0;
+		if (busy) return (freed = gpuDone().then(free));
+		free();
+		return (freed = Promise.resolve());
+	}
+	function free(): void {
 		for (const buffer of buffers) buffer.destroy();
 		buffers.clear();
-		scopes.length = 0;
 		count(-stats.bufferBytes);
+	}
+	/** Without the word of the coordinator only the end of the device, or its own word, will do. */
+	async function gpuDone(): Promise<void> {
+		const gone = device!.lost.then(
+			() => null,
+			() => null,
+		);
+		const reason = await Promise.race([retired, gone]);
+		if (reason === null) return;
+		if (reason !== REPLACED) return void (await gone);
+		await Promise.race([gone, device!.queue.onSubmittedWorkDone().catch(() => gone)]);
 	}
 	function count(bytes: number) {
 		const bufferBytes = stats.bufferBytes + bytes;
@@ -92,8 +118,8 @@ export function serveDevice(options: {
 	const { maxBufferSize, maxStorageBufferBindingSize, maxComputeWorkgroupsPerDimension } =
 		device.limits;
 	void device.lost.then(
-		() => close('device-lost'),
-		() => close('device-lost'),
+		() => void close('device-lost'),
+		() => void close('device-lost'),
 	);
 
 	const objectOf = <T>({ gpu }: RemoteRef): T => {
@@ -161,8 +187,9 @@ export function serveDevice(options: {
 			}
 		}
 	}
-	function run(command: Ready): void {
-		if ('make' in command) {
+	function run(command: RelayCommand): void {
+		if ('submit' in command) device!.queue.submit(command.submit.map(encode));
+		else if ('make' in command) {
 			const made = (device![command.make] as (from: never) => unknown)(real(command.from) as never);
 			objects.set(command.id, made);
 			if (command.make === 'createBuffer') {
@@ -186,7 +213,7 @@ export function serveDevice(options: {
 		else if ('write' in command) {
 			device!.queue.writeBuffer(objectOf(command.write), command.at, command.data);
 			stats = { ...stats, writtenBytes: stats.writtenBytes + command.data.byteLength };
-		} else if ('settled' in command) answer(command.settled, device!.queue.onSubmittedWorkDone());
+		} else if ('settled' in command) answer(command.settled, confirmed());
 		else if ('map' in command) {
 			const buffer = objectOf<GpuBuffer>(command.map);
 			const { offset, size, reply: id } = command;
@@ -210,24 +237,53 @@ export function serveDevice(options: {
 			);
 		else {
 			const buffer = objectOf<GpuBuffer>(command.drop);
-			buffer.destroy();
-			buffers.delete(buffer);
 			objects.delete(command.drop.gpu);
-			count(-buffer.size);
+			const drop = () => {
+				if (!buffers.delete(buffer)) return;
+				buffer.destroy();
+				count(-buffer.size);
+			};
+			if (busy) void gpuDone().then(drop);
+			else drop();
 		}
+	}
+	/** Done as the GPU says, and as the slot of the Canvas has it. */
+	async function confirmed(): Promise<void> {
+		const last = retired;
+		await device!.queue.onSubmittedWorkDone();
+		const reason = await last;
+		if (reason !== null) throw new Error(reason);
 	}
 	/** These end what is watched together. */
 	const scoped = (command: RelayCommand) => 'pushScope' in command || 'popScope' in command;
-	/** What needs no slot, up to the next submission. */
-	function runReady(): void {
+	/**
+	 * Runs commands in their order, up to the first that needs the slot, or in the slot up to what one group
+	 * may hold. Each leaves the queue before it runs: one that fails is never run again.
+	 */
+	function runReady(inSlot: boolean): void {
 		const started = performance.now();
-		while (queue.length && !closed && !('submit' in queue[0]!)) {
-			if (scoped(queue[0]!)) run(queue.shift()! as Ready);
-			else
-				watched(() => {
-					while (queue.length && !('submit' in queue[0]!) && !scoped(queue[0]!))
-						run(queue.shift()! as Ready);
-				});
+		let submissions = 0;
+		let written = 0;
+		const ready = (command: RelayCommand | undefined): command is RelayCommand => {
+			if (!command || closed) return false;
+			if ('submit' in command) return inSlot && submissions < GROUP;
+			if ('write' in command)
+				return inSlot && (written === 0 || written + command.data.byteLength <= GROUP_BYTES);
+			return true;
+		};
+		while (ready(queue[0])) {
+			if (scoped(queue[0]!)) {
+				run(queue.shift()!);
+				continue;
+			}
+			watched(() => {
+				while (ready(queue[0]) && !scoped(queue[0]!)) {
+					const command = queue.shift()!;
+					if ('submit' in command) submissions++;
+					else if ('write' in command) written += command.data.byteLength;
+					run(command);
+				}
+			});
 		}
 		const took = performance.now() - started;
 		if (took > stats.longestTurnMs) stats = { ...stats, longestTurnMs: took };
@@ -237,26 +293,37 @@ export function serveDevice(options: {
 		running = true;
 		try {
 			while (queue.length && !closed) {
-				runReady();
-				if (!queue.length) continue;
+				runReady(false);
+				if (!queue.length || closed) continue;
 				const asked = performance.now();
+				let retire!: (reason: string | null) => void;
+				const mine = new Promise<string | null>((resolve) => (retire = resolve));
 				const ran = await group(() => {
+					if (closed) return;
+					retired = mine;
+					busy = true;
 					stats = {
 						...stats,
 						groups: stats.groups + 1,
 						slotWaitMs: stats.slotWaitMs + performance.now() - asked,
 					};
-					for (let i = 0; i < GROUP && !closed && queue.length; i++) {
-						const next = queue.shift()!;
-						if ('submit' in next) watched(() => device!.queue.submit(next.submit.map(encode)));
-						runReady();
-					}
+					runReady(true);
 				});
-				if (!ran) close('no-gpu-slot');
+				if (!ran) {
+					void close('no-gpu-slot');
+					break;
+				}
+				void ran.retired.then((reason) => {
+					retire(reason);
+					if (retired !== mine) return;
+					if (reason === null) busy = false;
+					else void close(reason);
+				});
+				if (ran.error) throw ran.error;
 			}
 		} catch (error) {
 			reply({ kind: 'error', message: String(error).slice(0, 300) });
-			close('relay-failed');
+			void close('relay-failed');
 		} finally {
 			running = false;
 		}

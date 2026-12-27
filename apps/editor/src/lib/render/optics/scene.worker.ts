@@ -20,15 +20,16 @@ serveSceneHost(
 			});
 			let take = lendDevice(worker, openDevice);
 			const again = () => {
-				take();
+				void take();
 				take = lendDevice(worker, openDevice);
 			};
 			lent.add(again);
 			const terminate = worker.terminate.bind(worker);
 			worker.terminate = () => {
 				lent.delete(again);
-				take();
+				const freed = take();
 				terminate();
+				return freed;
 			};
 			return worker as unknown as TileWorkerLike;
 		},
