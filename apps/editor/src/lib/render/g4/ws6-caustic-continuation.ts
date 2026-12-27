@@ -3507,8 +3507,9 @@ async function runProductionSession(
 		};
 
 		/**
-		 * Which unseen sheets are proven dark: receivers gather only light that reaches a sheet in a
-		 * straight line, and opaque surfaces cover it from the whole source. The verdicts stay as they are.
+		 * Through which unseen sheets receivers are proven to gather nothing: they gather only light that
+		 * reaches a sheet in a straight line, and opaque surfaces cover it from the whole source. Photons
+		 * carry what mirrors send there. The verdicts stay as they are.
 		 */
 		const proveBlockedSteps = function* (
 			screens: readonly Ws6CasterScreen[],

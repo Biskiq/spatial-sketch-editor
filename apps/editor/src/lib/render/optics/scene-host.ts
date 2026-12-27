@@ -1149,6 +1149,7 @@ export function createSceneHost(
 		let addedEntry = false;
 		let resident = false;
 		let entryRef: ActiveContinuation | null = entry ?? null;
+		let heldBefore: string | null = null;
 		try {
 			if (previous) await previous.settled;
 			if (!context.signal.aborted && !token.stopped && scene.current(epoch)) {
@@ -1219,6 +1220,7 @@ export function createSceneHost(
 					entry.token = token;
 					let outcome: CausticOutcome;
 					try {
+						heldBefore = generations.stats().generationId;
 						outcome = await entry.continuation.runStep({
 							step: request.step,
 							ranges: request.ranges,
@@ -1317,7 +1319,10 @@ export function createSceneHost(
 			}
 		} catch {
 			if (entryRef) releaseEntry(entryRef, 'worker-milestone-error');
-			if (deliveredGenerationId) generations.release(deliveredGenerationId, 'delivery-failed');
+			// Once installed, this look has replaced the one before it, which the view must then not keep.
+			const heldNow = generations.stats().generationId;
+			const replaced = heldNow !== heldBefore;
+			if (replaced && heldNow) generations.release(heldNow, 'delivery-failed');
 			if (!context.signal.aborted)
 				emit(
 					context,
@@ -1325,7 +1330,7 @@ export function createSceneHost(
 						reply: withheldMilestoneReply(
 							request,
 							plan,
-							'worker-caustic-error',
+							replaced ? 'worker-delivery-error' : 'worker-caustic-error',
 							'resident-install-failed',
 						),
 					} satisfies CausticMilestoneOutput,

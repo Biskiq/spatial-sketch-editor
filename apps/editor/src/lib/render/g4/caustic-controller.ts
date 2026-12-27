@@ -323,7 +323,7 @@ function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
 /** Refusals about room, never about physics, solver validity or identity. */
 const CAPACITY_REFUSAL =
 	/^(capacity-|budget-|receiver-leaf-budget-exceeded|forward-reservation-refused)/;
-/** A look that broke says nothing against the one before it. */
+/** A look that broke before it was installed: the worker still holds the one before it. */
 const REFINEMENT_FAULT = /^worker-caustic-error$/;
 
 const PICTURE_POLL_MS = 50;

@@ -94,7 +94,7 @@ export type Ws6CasterScreen = {
 	readonly reasons: readonly string[];
 	/** Receivers gathered its light themselves, so photons have none of it to show. */
 	readonly gathered?: true;
-	/** No light was found, and geometry proves that there is none. Without it none is only unseen. */
+	/** Geometry proves that receivers gather none. Light that mirrors send through is not covered. */
 	readonly blocked?: true;
 };
 
