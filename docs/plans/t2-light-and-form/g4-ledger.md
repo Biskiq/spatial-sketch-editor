@@ -390,6 +390,8 @@ CP3C began on 2026-12-27 from `212ff3440`. Scope is the [CP3C row](#cp3-mileston
 | 4 | Accuracy stays `limited`. Regional, peak and sparse failures are resolved or accounted for under the unchanged contracts, and which strata go unseen is reported by seed | Targets are met, or each miss has its cause |
 | 5 | Evidence: terminal accuracy kept in the committed measurements, means over blocks told apart from single pixels, paired bootstrap intervals for times, and a study resumed only from results that are complete and from the same sources | The tools do so and the committed results show it |
 
+**Row 5, done for the tools and for CP3B's results.** `terminal` was null in all 210 committed rows: the reader looked for it in the wrong file. It was recovered from the raw runs, and nothing else in the rows changed. Misses of the regional aims are as many in CP3A and in the incumbent as in CP3B (cold, about 3,150 to 3,170 of 104,046 base tiles and 1,031 to 1,039 of 6,927 D1 patches), so CP3B did not bring them. Intervals are now paired bootstraps of whole rounds, pictures are scored by single pixels and by means of 4 × 4 apart, and a run is resumed only when it is complete and its sources and settings match. The intervals in the CP3B section above are Student's, as they were reviewed; none of its cold or move times changes sign.
+
 Expensive studies run on frozen sources only. Independent evidence that a later change does not touch is kept, and only comparisons that it invalidates are repeated. Adoption still needs eight alternating pairs with comparable controls.
 
 ### Where to start

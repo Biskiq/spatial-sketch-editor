@@ -12,18 +12,23 @@ Studies, every run in a browser and a server of its own:
   repair  a move and its undo, each stage left to itself (REUSE=off), beside a move whose roots are all traced again.
   fresh   a cold start whose kernels the driver has never seen, for this build and for CP3A.
 
-`read` writes one line for each run and step to the file and prints the paired differences. An interval is Student's, 95 %.
+`read` writes one line for each run and step to the file and prints the paired differences. An interval is a paired bootstrap of the mean, 95 %:
+whole rounds are drawn again, so what the two arms of a round share stays shared.
+
+`run` keeps a run only if it is complete and was made from the sources and settings that it would be made from now. Any other is
+moved to <OUT>/stale and made again; `read` refuses to mix sources within an arm.
 """
 import glob
 import json
 import os
+import random
 import statistics as st
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OURS = os.path.normpath(f"{HERE}/../../../../apps/editor")
-T975 = {2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 11: 2.201, 15: 2.131}
+RESAMPLES = 20000
 ARMS = {"integrated": {}, "points": {"MODE": "resident-stochastic"}, "incumbent": {"MODE": "incumbent"}, "cp3a": {}}
 STEPS = "cold,move,undo,preview,stage"
 ROOTS = ("repairHits", "undoHits", "repairRootsReused", "repairRootsRetraced", "undecidedRoots")
@@ -53,16 +58,64 @@ def rounds(study, n):
     raise SystemExit(f"No study is called {study}.")
 
 
+def sources_of(ed):
+    git = lambda *args: subprocess.run(["git", "-C", ed, *args], check=True, capture_output=True, text=True).stdout
+    return git("rev-parse", "HEAD:apps/editor/src").strip(), len(git("status", "--short", "--", "src").splitlines())
+
+
+def missing(arm, timeline):
+    """Steps that a run was asked for and did not measure to their end."""
+    timed = {s["name"]: s for s in timeline["steps"]}
+    done = {s["step"] for s in arm["raw"] if s.get("flux") and timed.get(s["step"], {}).get("lit") is not None and not timed[s["step"]].get("limit")}
+    return [s for s in arm["steps"].split(",") if s not in done]
+
+
+def unusable(folder, ed, own):
+    """Why a run that is there cannot stand for the one that would be made now; None if it can."""
+    try:
+        arm, timeline = (json.load(open(f"{folder}/{name}.json")) for name in ("arm", "timeline"))
+    except (OSError, ValueError):
+        return "it was not finished"
+    sources, changed = sources_of(ed)
+    if arm["sources"] != sources or arm["changed"] or changed:
+        return "other or uncommitted sources"
+    asked = {"salt": own.get("SALT"), "mode": own.get("MODE"), "steps": own["STEPS"], "reuse": own.get("REUSE", "on"), "repair": own.get("REPAIR", "on"), "settle": own.get("SETTLE", "1"), "budget": json.loads(own.get("BUDGET", "null"))}
+    for key, value in asked.items():
+        if arm.get(key) != value:
+            return f"another {key}"
+    if bool(arm.get("fresh")) != ("FRESH" in own):
+        return "another fresh"
+    left = missing(arm, timeline)
+    return f"without {', '.join(left)}" if left else None
+
+
 def run(study, out, first, last, cp3a=None):
     for n in range(int(first), int(last) + 1):
         for tag, arm, own in rounds(study, n):
-            if os.path.exists(f"{out}/{tag}/arm.json"):
-                continue
             ed = f"{cp3a}/apps/editor" if arm == "cp3a" else OURS
+            if os.path.isdir(f"{out}/{tag}"):
+                why = unusable(f"{out}/{tag}", ed, own)
+                if not why:
+                    continue
+                os.makedirs(f"{out}/stale", exist_ok=True)
+                os.rename(f"{out}/{tag}", f"{out}/stale/{tag}-{len(os.listdir(f'{out}/stale'))}")
+                print(tag, "is made again:", why, flush=True)
             env = {**os.environ, "ED": ed, "OUT": out, "DRAWS": "1", "LIMIT": "120", **own}
             with open(f"{out}/{tag}.log", "w") as log:
                 code = subprocess.run(["node", f"{HERE}/live-timeline.mjs", tag], env=env, stdout=log, stderr=log).returncode
             print(tag, "exit", code, flush=True)
+
+
+def terminal(own):
+    """Which accuracy aims a finished light met and missed, by group; casters sampled thinly and those that are dark."""
+    if not own.get("groups"):
+        return None
+    by_source = lambda casters: {source: sorted(c["casterId"] for c in casters if c["sourceId"] == source) for source in sorted({c["sourceId"] for c in casters or []})}
+    # `arm.json` of the run has the reason for each caster and the name of each worst aim.
+    return {
+        "groups": {g["group"]: {k: g[k] for k in ("objectives", "missed", "unsupported", "worstSe", "worstTarget")} for g in own["groups"]},
+        "fieldNoise": own.get("fieldNoise"), "sparse": by_source(own.get("casters")), "dark": by_source(own.get("dark")), "casterCount": own.get("casterCount"),
+    }
 
 
 def rows(out):
@@ -73,7 +126,11 @@ def rows(out):
         if study not in ("arms", "ref", "flux", "repair", "fresh"):
             continue
         arm = json.load(open(path))
-        times = {s["name"]: s for s in json.load(open(path.replace("arm.json", "timeline.json")))["steps"]}
+        timeline = json.load(open(path.replace("arm.json", "timeline.json")))
+        times = {s["name"]: s for s in timeline["steps"]}
+        if left := missing(arm, timeline):
+            print(f"{tag} left out: without {', '.join(left)}", file=sys.stderr)
+            continue
         mapped = {}
         counted = {}
         done = {}
@@ -101,15 +158,17 @@ def rows(out):
                 "copiedBytes": copied, "copies": waits,
                 "capacity": {k: capacity.get(k) for k in ("peak", "refusals", "overruns")},
                 "flux": step.get("flux"), "fieldNoise": step.get("fieldNoise"), "cells": (step.get("cells") or {}).get("count"),
-                "terminal": step.get("terminal"),
+                "terminal": terminal(timed.get("accuracy") or {}),
                 "roots": own,
                 "labels": [w for w in step.get("labels") or [] if any(k in w for k in ("resident", "brought", "returned", "refused", "lost", "limited"))],
             }
 
 
 def interval(more):
-    mean = st.mean(more)
-    return mean, T975[len(more) - 1] * st.stdev(more) / len(more) ** 0.5 if len(more) > 2 else float("nan")
+    """The mean of paired differences and the bounds of its 95 % bootstrap interval."""
+    draw = random.Random(20261227)
+    means = sorted(st.fmean(draw.choices(more, k=len(more))) for _ in range(RESAMPLES))
+    return st.mean(more), means[int(0.025 * RESAMPLES)], means[int(0.975 * RESAMPLES) - 1]
 
 
 def pairs(found, a, b, step, value):
@@ -118,12 +177,17 @@ def pairs(found, a, b, step, value):
     both = [(of[a, n], of[b, n]) for _, n in sorted(k for k in of if k[0] == a) if of.get((b, n)) is not None and of[a, n] is not None]
     if len(both) < 2:
         return
-    mean, half = interval([y - x for x, y in both])
-    return st.mean(x for x, _ in both), st.mean(y for _, y in both), mean, half, max(y - x for x, y in both), len(both)
+    mean, low, high = interval([y - x for x, y in both])
+    return st.mean(x for x, _ in both), st.mean(y for _, y in both), mean, (low, high), max(y - x for x, y in both), len(both)
 
 
 def read(out, file):
     found = list(rows(out))
+    for arm in {(r["study"], r["arm"]) for r in found}:
+        if len(made := {(r["sources"], r["changed"]) for r in found if (r["study"], r["arm"]) == arm}) > 1:
+            raise SystemExit(f"The runs of {arm} come from several sources: {made}")
+    if without := [r for r in found if not r["terminal"]]:
+        print(f"{len(without)} of {len(found)} rows have no terminal accuracy", file=sys.stderr)
     with open(file, "w") as to:
         to.write("[\n" + ",\n".join(json.dumps(r, separators=(",", ":")) for r in found) + "\n]\n")
     arms = [r for r in found if r["study"] == "arms"]
@@ -136,7 +200,7 @@ def read(out, file):
             for name, value in values.items():
                 own = pairs(arms, other, "integrated", step, value)
                 if own:
-                    print(f"  {step:8}{name:14} {own[0]:9.2f} {own[1]:9.2f}  {own[2]:+9.2f} ({own[2] - own[3]:+.2f} to {own[2] + own[3]:+.2f}) worst {own[4]:+.2f}, {own[5]} pairs")
+                    print(f"  {step:8}{name:14} {own[0]:9.2f} {own[1]:9.2f}  {own[2]:+9.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}) worst {own[4]:+.2f}, {own[5]} pairs")
     print("\nwhat a step was spared, means over the rounds: roots kept / traced again, sources kept whole; copies and MB for this light, for the exchange, for a reader on the CPU (runs that had one)")
     for arm in ARMS:
         for step in STEPS.split(","):
@@ -190,12 +254,12 @@ def read(out, file):
             print(f"  {step}:", [r["roots"] for r in repair if r["arm"] == "kept" and r["step"] == step][:1])
         own = pairs([{**r} for r in repair], "traced", "kept", "move", lambda r: r["clocks"]["lit"])
         if own:
-            print(f"  move lit s: traced {own[0]:.2f}, kept {own[1]:.2f}, {own[2]:+.2f} ± {own[3]:.2f}, worst {own[4]:+.2f}")
+            print(f"  move lit s: traced {own[0]:.2f}, kept {own[1]:.2f}, {own[2]:+.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}), worst {own[4]:+.2f}")
     fresh = [r for r in found if r["study"] == "fresh"]
     for clock in ("first", "lit"):
         own = pairs(fresh, "cp3a", "integrated", "cold", lambda r: r["clocks"][clock])
         if own:
-            print(f"\nkernels never seen before, cold {clock}: cp3a {own[0]:.2f}, integrated {own[1]:.2f}, {own[2]:+.2f} ± {own[3]:.2f}, worst {own[4]:+.2f}, {own[5]} pairs")
+            print(f"\nkernels never seen before, cold {clock}: cp3a {own[0]:.2f}, integrated {own[1]:.2f}, {own[2]:+.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}), worst {own[4]:+.2f}, {own[5]} pairs")
 
 
 def pictures(out):
@@ -203,13 +267,19 @@ def pictures(out):
     import numpy as np
     from PIL import Image
 
-    def of(tag):
+    def of(tag, side):
         path = sorted(glob.glob(f"{out}/{tag}/*-cold.png"))[-1]
         graded = np.asarray(Image.open(path).convert("RGB"), dtype=float) @ (0.2126, 0.7152, 0.0722)
-        h, w = (n // 4 * 4 for n in graded.shape)
-        # Means of 4 x 4 pixels, which leave less of the grain.
-        return graded[:h, :w].reshape(h // 4, 4, w // 4, 4).mean((1, 3))
+        h, w = (n // side * side for n in graded.shape)
+        return graded[:h, :w].reshape(h // side, side, w // side, side).mean((1, 3))
 
+    # Means of blocks leave less of the grain and hide what one pixel does, so both are given and never mixed.
+    for side in (1, 4):
+        print(f"\n{'single pixels' if side == 1 else 'means of blocks of 4 x 4 pixels: no extreme below is that of a pixel'}")
+        compare(out, lambda tag: of(tag, side), np)
+
+
+def compare(out, of, np):
     refs = [of(os.path.basename(p)) for p in sorted(glob.glob(f"{out}/ref-*")) if os.path.isdir(p)]
     ref = np.mean(refs, 0)
 

@@ -29,6 +29,7 @@
 // REPAIR=off traces every root again after an edit, where the GPU would keep those that it does not touch.
 // FRESH=<number> makes every kernel of the worker that solves new to the driver, so that it is compiled as for the first time.
 // arm.json holds the settings, the arm, the salt, the head of the checkout and, for every step, the raw per-source results and the counters of the GPU stages.
+// `complete` in arm.json says that every step of STEPS was measured; a study resumes no run without it.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -414,6 +415,8 @@ try {
 		return null;
 	};
 	const raw = [];
+	/** Which accuracy aims the finished light met and missed, and what is thinly sampled or dark. */
+	const terminalOf = (own) => own?.groups && { groups: own.groups, fieldNoise: own.fieldNoise, sparse: own.casters, dark: own.dark, casterCount: own.casterCount };
 	const git = (...args) => execFileSync('git', ['-C', ed, ...args]).toString().trim();
 	const settings = { ed, head: git('rev-parse', 'HEAD'), sources: git('rev-parse', 'HEAD:apps/editor/src'), changed: git('status', '--short', '--', 'src').split('\n').filter(Boolean).length, mode: MODE ?? null, salt: SALT ?? null, reuse: REUSE ?? 'on', repair: REPAIR ?? 'on', fresh: FRESH ?? null, budget: JSON.parse(process.env.BUDGET ?? 'null'), pose: POSE, steps: STEPS, settle: SETTLE, device: DEVICE ?? 'canvas', cpu: cpus()[0].model };
 	const gpuLog = async () => {
@@ -568,8 +571,8 @@ try {
 			clocks.frames = { count: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), most: at(1) };
 		}
 		clocks.accuracy = await accuracy(which);
-		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
-		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, raw }, null, 1));
+		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, terminal: terminalOf(clocks.accuracy), timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
+		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, complete: raw.length === STEPS.split(',').length, raw }, null, 1));
 		if (DRAWS) {
 			await page.waitForTimeout(1000);
 			draws.push({ step: name, holds: await holds(), log: await page.evaluate(() => window.drawLog.splice(0)) });
