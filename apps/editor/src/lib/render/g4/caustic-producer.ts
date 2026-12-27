@@ -103,6 +103,7 @@ import {
 import type { KeptLanes } from './kept-lanes';
 import type { KeptOverlaps } from './kept-overlaps';
 import type { PilotRepairCache } from './pilot-repair';
+import type { PlanarAhead, PlanarHelp } from './planar-ahead';
 import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
 import { worldKeyOf } from './world-objects';
 
@@ -565,6 +566,10 @@ export type CausticProducerObservers = {
 	readonly designs?: DesignStore;
 	/** Valid spatial pilot repair cache keyed by launch density `D(x)` and 64-bit ray notes. */
 	readonly pilotRepair?: PilotRepairCache;
+	/** Planar light that is made while the plan of its solve is counted out. */
+	readonly planarAhead?: PlanarAhead;
+	/** Workers for it. */
+	readonly planarHelp?: PlanarHelp;
 	/** The aims of the last solve, for a planner that keeps no designs itself. */
 	readonly aims?: AimsBySource | null;
 	/** Reconstructed light of the last solve, for surfaces that an edit leaves as they were. */

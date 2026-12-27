@@ -13,7 +13,7 @@
 import type { BaseCells } from './receiver-areas';
 import { drainSteps } from '../optics/cooperative';
 import { validPlannedAims, type PlannedAims } from './path-budgets';
-import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { compareCodeUnits, encodeCanonicalTuple, freezeContract, sealContract } from './contract';
 import {
 	sealWs6TerminalTargetsSteps,
 	validWs6SealedTerminalTargets,
@@ -163,9 +163,10 @@ export function createWs6Objective(input: {
 				`WS6 sparse source ${sourceId} is not an objective source.`,
 			);
 	}
-	return freezeContract({
+	// Every part is new here, so it is sealed as it stands: a plan makes thousands of these.
+	return sealContract({
 		ok: true as const,
-		objective: freezeContract({
+		objective: sealContract({
 			objectiveId: input.objectiveId,
 			kind: input.kind,
 			regionId: input.regionId,
@@ -175,11 +176,11 @@ export function createWs6Objective(input: {
 			scaleFloorApplied: input.scaleFloorApplied === true,
 			scaleFloorValue: input.scaleFloorValue ?? 0,
 			sparseRequired,
-			sparseReasons: freezeContract([...(input.sparseReasons ?? [])].sort(compareCodeUnits)),
-			sparseSources: freezeContract(sparseSources),
+			sparseReasons: [...(input.sparseReasons ?? [])].sort(compareCodeUnits),
+			sparseSources,
 			pilotScale: input.pilotScale ?? 0,
-			vBySource: freezeContract(vBySource),
-			deterministicZeroSources: freezeContract(deterministicZeroSources),
+			vBySource,
+			deterministicZeroSources,
 		}),
 	});
 }
@@ -233,9 +234,9 @@ function resolvePilotEvidence(evidence: Ws6PilotEvidence, gain: number): Ws6Pilo
 			reason: 'invalid-pilot-moments',
 			message: 'WS6 pilot moments need at least two roots and finite nonnegative spread.',
 		});
-	return freezeContract({
+	return sealContract({
 		ok: true as const,
-		summary: freezeContract({
+		summary: sealContract({
 			roots: moments.roots,
 			meanBase: moments.mean,
 			mean,

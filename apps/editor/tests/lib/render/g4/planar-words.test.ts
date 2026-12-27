@@ -21,8 +21,14 @@ import {
 import {
 	buildPlanarDrawStrata,
 	buildPlanarReceiverIndex,
+	foldPlanarBlocksSteps,
 	integratePlanarWordsSteps,
+	packPlanarReceiversSteps,
+	planarBlockRequests,
+	type PlanarBlock,
 } from '$lib/render/g4/planar-integrator';
+import { openPlanarBlocks } from '$lib/render/g4/planar-ahead';
+import type { KeptDeposit } from '$lib/render/g4/production-u-store';
 import {
 	mediumIorAt,
 	mediumSigmaAt,
@@ -1232,6 +1238,31 @@ describe('planar-words: smooth-delta thin-sheet transfer & affine Beer polygon i
 					},
 				}),
 			);
+			// Blocks made elsewhere, from a copy and in any order, add up to the same bits.
+			const deposits = (run: (onUDeposit: (deposit: KeptDeposit) => void) => unknown) => {
+				const all: KeptDeposit[] = [];
+				return { result: run((deposit) => all.push(deposit)), all };
+			};
+			const draws = { distantSmooth: 4 };
+			const own = { scene: s0.scene, index, dispatch, sources, replicates: 2, seed: 77, draws };
+			const alone = deposits((onUDeposit) => drainSteps(integratePlanarWordsSteps({ ...own, onUDeposit })));
+			const setup = { dispatch, sources, replicates: 2, seed: 77, draws, directions: true };
+			const receivers = drainSteps(packPlanarReceiversSteps(v1.mesh, v1.patchBindings, v1.leafPatchKeys));
+			const draw = openPlanarBlocks(s0.scene, structuredClone(setup), structuredClone(receivers));
+			const requests = planarBlockRequests(setup);
+			const blocks = requests.map((request) => ({ request, block: null as PlanarBlock | null }));
+			for (const entry of blocks.toReversed()) entry.block = structuredClone(draw(entry.request));
+			const shared = deposits((onUDeposit) =>
+				drainSteps(foldPlanarBlocksSteps(setup, index.leafIds, blocks.map(({ block }) => block!), onUDeposit)),
+			);
+			const plain = (result: unknown) =>
+				[...(result as typeof resMap)].map(([id, found]) => [
+					id,
+					{ ...found, elapsedMs: 0, accumulator: found.accumulator.words },
+				]);
+			expect(alone.all.length).toBeGreaterThan(100);
+			expect(shared.all).toEqual(alone.all);
+			expect(plain(shared.result)).toEqual(plain(alone.result));
 			const sunRes = resMap.get('sun');
 			expect(sunRes).toBeDefined();
 			expect(totalUDrawnPower).toBeGreaterThan(0);

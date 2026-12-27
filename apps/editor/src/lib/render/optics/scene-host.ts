@@ -32,6 +32,7 @@ import { createKeptLanes } from '../g4/kept-lanes';
 import { createKeptOverlaps } from '../g4/kept-overlaps';
 import { createDesignStore, keptDesignFor } from '../g4/kept-design';
 import { createPilotRepairCache } from '../g4/pilot-repair';
+import { createPlanarAhead } from '../g4/planar-ahead';
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import {
 	WS6_ALLOCATION_REPLY_CONTRACT,
@@ -358,6 +359,7 @@ export function createSceneHost(
 	);
 	const designs = createDesignStore(capacity);
 	const pilotRepair = createPilotRepairCache(capacity);
+	const planarAhead = createPlanarAhead();
 	const lanes = createKeptLanes(capacity);
 	const overlaps = createKeptOverlaps(capacity);
 	const gpuProjectQToPatches: import('../g4/caustic-rhs').GpuProjectQToPatches | undefined =
@@ -374,6 +376,8 @@ export function createSceneHost(
 		relightable: relightStore,
 		designs,
 		pilotRepair,
+		planarAhead,
+		...(tileHelpers ? { planarHelp: tileHelpers } : {}),
 		lanes,
 		overlaps,
 		...(gpuProjectQToPatches ? { projectQToPatches: gpuProjectQToPatches } : {}),
@@ -551,6 +555,7 @@ export function createSceneHost(
 		tileHelpers?.release();
 		gpuView?.release();
 		if (causticRunning) stopCausticToken(causticRunning);
+		planarAhead.drop();
 		releaseAllContinuations('snapshot-installed');
 		const result = scene.install(
 			{ ...content.update, meshes: [] },
@@ -1645,6 +1650,7 @@ export function createSceneHost(
 		relightStore.releaseAll();
 		designs.release();
 		pilotRepair.release();
+		planarAhead.drop();
 		diffuse.release();
 		lanes.release();
 		overlaps.release();

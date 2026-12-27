@@ -58,6 +58,7 @@ import {
 	runCooperativeSteps,
 	sortedSteps,
 	type SliceClockStats,
+	type SliceClock,
 } from '../optics/cooperative';
 import { hurry, URGENCY, yieldBehind, yieldToAll, yieldCooperative } from '../optics/yield';
 import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
@@ -287,10 +288,13 @@ import {
 import { jointMomentOfLeaves } from './joint-moments';
 
 import { resolveG4ExecutionMode } from './execution-mode';
+import { planarRunKey, startPlanarBlocks, type PlanarRun } from './planar-ahead';
 import {
-	buildPlanarReceiverIndexSteps,
-	integratePlanarWordsSteps,
+	foldPlanarBlocksSteps,
+	packPlanarReceiversSteps,
 	planarFieldBytes,
+	planarLeavesOf,
+	type PlanarSetup,
 	type PlanarSourceResult,
 } from './planar-integrator';
 import { hashWords128 } from './measure-stage';
@@ -1393,10 +1397,17 @@ async function runProductionSession(
 	let planarFields: Map<string, PlanarSourceResult> | null = null;
 	let planarPromise: Promise<'done' | 'stopped' | 'refused'> | null = null;
 	let planarWaiting = false;
+	/** The draws of planar light under way. */
+	let planarDrawing: PlanarRun | null = null;
+	const endPlanarDrawing = () => {
+		planarDrawing?.end();
+		planarDrawing = null;
+	};
 	let planarRoom: CapacityLease | null = null;
 	const releasePlanarRoom = () => {
 		planarRoom?.release();
 		planarRoom = null;
+		endPlanarDrawing();
 	};
 	let residentSession: ResidentPhotonSession | null = null;
 	const residentFields = new Map<string, ResidentSourceField>();
@@ -2399,14 +2410,11 @@ async function runProductionSession(
 			// Frozen planar-word discovery for production continuation/direct solves (leaving
 			// `allocate` blind pilot targets untouched for matched-objective accuracy).
 			const g4Mode = resolveG4ExecutionMode();
-			planarDispatch =
-				g4Mode === 'resident-integrated' &&
-				kind !== 'allocate' &&
-				spectralFirst &&
-				!air.fog?.length &&
-				!air.weather
+			const discoverOwnWords = () =>
+				g4Mode === 'resident-integrated' && spectralFirst && !air.fog?.length && !air.weather
 					? discoverPlanarWords(scene, admitted)
 					: null;
+			planarDispatch = kind === 'allocate' ? null : discoverOwnWords();
 			const ownedPlanarWordsOf = (source: ForwardTransportContext['source']) => {
 				const list = planarDispatch?.bySource.get(source.sourceId);
 				if (!list || list.length === 0) return {};
@@ -2545,6 +2553,43 @@ async function runProductionSession(
 			const pathBudgets = new Map<string, PathBudget>();
 			/** Pilots were traced by whoever traces paths in seconds. */
 			let recorded = false;
+			const planarSetup = (dispatch: PlanarWordDispatchTable): PlanarSetup => ({
+				dispatch,
+				sources: admitted,
+				replicates: budget.replicates,
+				seed: hashWords128(`g4-planar/v1:${pathStream('planar')}`)[0],
+				unitScaleBySource: new Map(
+					admitted.map(({ sourceId }) => [
+						sourceId,
+						lanes.units.kind === 'relative'
+							? 1
+							: lanes.units.spectrumScale * lanes.units.powerConversion,
+					]),
+				),
+				draws:
+					kind === 'direct'
+						? { distantSmooth: 1, distantRough: 4, sky: 4 }
+						: { distantSmooth: 4, distantRough: 16, sky: 16 },
+				directions: uTransport,
+			});
+			const beginPlanar = async (setup: PlanarSetup, clock: SliceClock, stop: () => boolean) => {
+				const receivers = await runCooperativeSteps(
+					packPlanarReceiversSteps(activeMesh, activePatchBindings, activeLeafPatchKeys),
+					clock,
+					stop,
+				);
+				return (
+					receivers &&
+					startPlanarBlocks({
+						scene,
+						setup,
+						receivers: receivers.value,
+						help: observers.planarHelp,
+						capacity: sharedCapacity ?? undefined,
+						clock,
+					})
+				);
+			};
 			if (kind === 'allocate') {
 				const baseSupport = activeSupport();
 				const baseReceiverAccountedBytes = built.accountedBytes;
@@ -2827,6 +2872,17 @@ async function runProductionSession(
 						designRefused = true;
 						return failOpen(stoppedOutcome());
 					}
+				}
+				// The cells are settled, and with them the beams that fall on them.
+				const words = observers.planarAhead && observers.planarHelp ? discoverOwnWords() : null;
+				if (words?.entries.length) {
+					const setup = planarSetup(words);
+					const drawing = await beginPlanar(setup, sliceClock, designStopped);
+					if (!drawing) return failOpen(stoppedOutcome());
+					observers.planarAhead!.begin(
+						planarRunKey(epoch, activeMesh.partitionGeneration, setup),
+						drawing,
+					);
 				}
 				// The same pilot supplies every allocation mean, variance and cost, read on
 				// the selected mesh. It never enters the estimate, so choosing cells and
@@ -3370,20 +3426,8 @@ async function runProductionSession(
 			}
 			if (planarDispatch && planarDispatch.entries.length > 0) {
 				const dispatchForPlanar = planarDispatch;
-				const unitScaleBySource = new Map<string, number>();
-				for (const context of contexts) {
-					const u = context.plan.getSpec().units;
-					unitScaleBySource.set(
-						context.source.sourceId,
-						u.kind === 'relative' ? 1 : u.spectrumScale * u.powerConversion,
-					);
-				}
 				const collector = uCollector?.active ? uCollector : null;
-				const planarSeed = hashWords128(`g4-planar/v1:${pathStream('planar')}`)[0];
-				const planarDraws =
-					kind === 'direct'
-						? { distantSmooth: 1, distantRough: 4, sky: 4 }
-						: { distantSmooth: 4, distantRough: 16, sky: 16 };
+				const setup = planarSetup(dispatchForPlanar);
 				const over = () => halted() || released;
 				planarWaiting = false;
 				const runPlanar = async (): Promise<'done' | 'stopped' | 'refused'> => {
@@ -3395,34 +3439,36 @@ async function runProductionSession(
 						yieldTask: () => (planarWaiting ? yieldCooperative() : yieldToAll()),
 					});
 					planarClock.beginUnit('planar-cohort');
-					const planarIndexRun = await runCooperativeSteps(
-						buildPlanarReceiverIndexSteps(activeMesh, activePatchBindings, activeLeafPatchKeys),
-						planarClock,
-						over,
-					);
-					if (!planarIndexRun) return 'stopped';
-					if (planarIndexRun.value.unbound > 0) labels.add('planar-receivers-unbound');
 					const lit = admitted.filter(({ sourceId }) => dispatchForPlanar.bySource.has(sourceId));
-					const cpu =
-						lit.length * planarFieldBytes(planarIndexRun.value.leafIds.length, budget.replicates);
+					const leafIds = planarLeavesOf(activeMesh).map((cell) => cell.cellId);
+					const cpu = lit.length * planarFieldBytes(leafIds.length, budget.replicates);
 					planarRoom =
 						sharedCapacity?.reserve('g4-planar-field', { cpu, gpu: 0 }, 'job-scratch') ?? null;
 					if (sharedCapacity && !planarRoom) return 'refused';
+					const drawing =
+						observers.planarAhead?.take(
+							planarRunKey(epoch, activeMesh.partitionGeneration, setup),
+						) ?? (await beginPlanar(setup, planarClock, over));
+					if (!drawing) return 'stopped';
+					planarDrawing = drawing;
+					if (planarWaiting) drawing.hurry();
+					if (drawing.receivers.unbound > 0) labels.add('planar-receivers-unbound');
+					planarClock.endUnit();
+					const blocks = await drawing.blocks;
+					planarClock.beginUnit('planar-cohort');
+					if (blocks === 'refused') return 'refused';
+					if (!blocks || over()) return 'stopped';
 					const integrated = await runCooperativeSteps(
-						integratePlanarWordsSteps({
-							scene,
-							index: planarIndexRun.value,
-							dispatch: dispatchForPlanar,
-							sources: admitted,
-							replicates: budget.replicates,
-							seed: planarSeed,
-							unitScaleBySource,
-							draws: planarDraws,
-							...(collector ? { onUDeposit: (deposit) => collector.collectPlanar(deposit) } : {}),
-						}),
+						foldPlanarBlocksSteps(
+							setup,
+							leafIds,
+							blocks,
+							collector ? (deposit) => collector.collectPlanar(deposit) : undefined,
+						),
 						planarClock,
 						over,
 					);
+					endPlanarDrawing();
 					const planarSpent = planarClock.finish();
 					sliceClock.absorb(planarSpent);
 					if (!integrated) return 'stopped';
@@ -4209,6 +4255,7 @@ async function runProductionSession(
 			if (planarPromise) {
 				const tPw0 = performance.now();
 				planarWaiting = true;
+				planarDrawing?.hurry();
 				sliceClock.endUnit();
 				const planar = (await untilHalted(planarPromise))?.value ?? 'stopped';
 				planarPromise = null;

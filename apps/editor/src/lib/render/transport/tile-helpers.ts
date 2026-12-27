@@ -17,6 +17,8 @@ import type { GatherBlock, GatherRequest } from '../g4/gather-block';
 import type { CausticTraceRuntime } from '../g4/publication';
 import { KEPT_OPERATORS } from '../g4/shared-lanes';
 import type { OrderedRootRange } from '../g4/measure-types';
+import type { PlanarHelp } from '../g4/planar-ahead';
+import type { PlanarBlock } from '../g4/planar-integrator';
 import type { PhotonHelp, SolveHelp } from '../g4/solve-help';
 import { traceShareParts } from '../g4/trace-share';
 import type {
@@ -109,6 +111,8 @@ type Helper = {
 	/** The task it was last sent the patches for, and the one it casts display rays for besides. */
 	pointsAsked: number;
 	points: number;
+	/** The task that it has the receivers of planar light for. */
+	planar: number;
 	/** Operators it still has, the newest last. */
 	operators: readonly Ws6LaneShape[];
 	/** The solve that has it, or 0. */
@@ -191,6 +195,7 @@ export function createTileHelpers(options: {
 			skills: new Set(),
 			pointsAsked: 0,
 			points: 0,
+			planar: 0,
 			operators: [],
 			held: 0,
 			sending: false,
@@ -275,7 +280,7 @@ export function createTileHelpers(options: {
 	}
 
 	async function prepare(
-		kind: 'tile' | 'solve' | 'points',
+		kind: 'tile' | 'solve' | 'points' | 'planar',
 		id: number,
 		most: number,
 		world: TileWorld,
@@ -285,7 +290,7 @@ export function createTileHelpers(options: {
 		// Display rays need no more than the scene, so who works on a solve of it can cast them too.
 		const usable = (helper: Helper) =>
 			helper.held === (kind === 'solve' ? id : 0) ||
-			(kind === 'points' && helper.epoch === world.scene.epoch());
+			((kind === 'points' || kind === 'planar') && helper.epoch === world.scene.epoch());
 		const mine = () => helpers.filter(usable);
 		const wanted = () => mine().length < most && helpers.length < crewOf(world.scene);
 		if (wanted()) {
@@ -314,10 +319,12 @@ export function createTileHelpers(options: {
 				// Rays of an earlier task would now meet another scene.
 				if (message.kind === 'scene' || message.kind === 'patches')
 					helper.points = helper.pointsAsked = 0;
+				if (message.kind === 'scene') helper.planar = 0;
 				helper.worker.postMessage(message);
 				await yieldCooperative();
 				// A helper that got only some of the parts is of no use to anyone.
-				if (!runs(id) && (kind !== 'points' || helper.held === 0)) return drop(helper);
+				if (!runs(id) && ((kind !== 'points' && kind !== 'planar') || helper.held === 0))
+					return drop(helper);
 				if (helper.gone) break;
 			}
 			helper.sending = false;
@@ -330,6 +337,7 @@ export function createTileHelpers(options: {
 			charge(helper, last.kind, plainBytes(last));
 			if (helper.gone) continue;
 			if (last.kind === 'points') helper.pointsAsked = id;
+			if (last.kind === 'planar-setup') helper.planar = id;
 			helper.worker.postMessage(
 				last.kind === 'points' ? { ...last, beside: helper.held !== 0 } : last,
 			);
@@ -341,7 +349,7 @@ export function createTileHelpers(options: {
 	 * holds its helpers until it ends, so other tasks make do with the rest.
 	 */
 	function start(
-		kind: 'tile' | 'solve' | 'points',
+		kind: 'tile' | 'solve' | 'points' | 'planar',
 		most: number,
 		world: TileWorld,
 		last: ((id: number) => TileMessage) | null,
@@ -645,6 +653,30 @@ export function createTileHelpers(options: {
 				},
 			};
 		},
+		/** Make planar light for a solve that may not have begun yet, also beside one that has. */
+		beginPlanar(scene, setup, receivers) {
+			const world = { scene, closure: null, caustic: null, solved: null };
+			const task = start('planar', count, world, (id) => ({
+				kind: 'planar-setup',
+				id,
+				setup,
+				receivers,
+			}));
+			return {
+				prepared: task.prepared,
+				helpers: () =>
+					helpers
+						.filter((helper) => helper.planar === task.id)
+						.map((helper) => ({
+							get room() {
+								return helper.gone ? 0 : AHEAD - helper.waiting.size;
+							},
+							draw: (request) =>
+								ask<PlanarBlock>(helper, (id) => ({ kind: 'planar-block', id, request })),
+						})),
+				end: () => task.end(),
+			};
+		},
 		/** Cast the display rays of an update of D1. */
 		beginPoints(scene: OpticalScene): PointHelp {
 			const world = { scene, closure: null, caustic: null, solved: null };
@@ -726,7 +758,7 @@ export function createTileHelpers(options: {
 		},
 		release,
 		count: () => helpers.length,
-	} satisfies SolveHelp & Record<string, unknown>;
+	} satisfies SolveHelp & PlanarHelp & Record<string, unknown>;
 
 	/** Let go of all helpers and what they hold. */
 	function release(): void {

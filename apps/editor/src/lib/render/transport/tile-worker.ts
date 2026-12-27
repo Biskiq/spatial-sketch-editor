@@ -44,6 +44,14 @@ import {
 	type GatherRequest,
 	type GatherSetup,
 } from '../g4/gather-block';
+import { openPlanarBlocks } from '../g4/planar-ahead';
+import {
+	planarBlockBuffers,
+	type PlanarBlock,
+	type PlanarBlockRequest,
+	type PlanarReceivers,
+	type PlanarSetup,
+} from '../g4/planar-integrator';
 import type { ReceiverMesh } from '../g4/receiver-coverage';
 import { buildCausticTraceRuntime, eyeSourceOf, type CausticTraceRuntime } from '../g4/publication';
 import { gatherSheetsSteps } from '../g4/receiver-gather';
@@ -145,6 +153,14 @@ export type TileMessage =
 	| { readonly kind: 'row-block'; readonly id: number; readonly request: RowRequest }
 	| { readonly kind: 'shadow-block'; readonly id: number; readonly request: ShadowRequest }
 	| { readonly kind: 'gather-block'; readonly id: number; readonly request: GatherRequest }
+	/** Planar light on these receivers may be asked for, beside whatever else is under way. */
+	| {
+			readonly kind: 'planar-setup';
+			readonly id: number;
+			readonly setup: PlanarSetup;
+			readonly receivers: PlanarReceivers;
+	  }
+	| { readonly kind: 'planar-block'; readonly id: number; readonly request: PlanarBlockRequest }
 	| { readonly kind: 'photon-block'; readonly id: number; readonly range: OrderedRootRange };
 
 /** What a worker can be ready for. It learns to trace photons while it already gathers. */
@@ -162,6 +178,7 @@ type Block =
 	| OwnershipBlock
 	| PatchReadings
 	| PatchPaths
+	| PlanarBlock
 	| AllocateCausticProductionPlanResult;
 export type TileReply =
 	| { readonly kind: 'ready'; readonly id: number; readonly skill: TileSkill }
@@ -219,6 +236,7 @@ export function serveTiles(port: TilePort, device?: () => Promise<GpuDevice | nu
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
 	let photons: ForwardBlockTracer | null = null;
+	let planar: ReturnType<typeof openPlanarBlocks> | null = null;
 	const occurrences = new Map<string, OccurrenceEntry>();
 	/** The task it was last told of. */
 	let task = 0;
@@ -287,7 +305,7 @@ export function serveTiles(port: TilePort, device?: () => Promise<GpuDevice | nu
 			if (installed.status !== 'installed') throw new Error(installed.reason);
 			closure = caustic = solved = tracer = gathering = photons = null;
 			shared = patches = aim = null;
-			planned = null;
+			planned = planar = null;
 			occurrences.clear();
 		} else if (message.kind === 'patches') {
 			occurrences.set(message.path, message.entry);
@@ -412,6 +430,11 @@ export function serveTiles(port: TilePort, device?: () => Promise<GpuDevice | nu
 		} else if (message.kind === 'gather-block') {
 			const block = drainSteps(gathering!.steps(message.request));
 			port.postMessage({ kind: 'block', id: message.id, block }, gatheredBuffersOf(block));
+		} else if (message.kind === 'planar-setup') {
+			planar = openPlanarBlocks(scene!, message.setup, message.receivers);
+		} else if (message.kind === 'planar-block') {
+			const block = planar!(message.request);
+			port.postMessage({ kind: 'block', id: message.id, block }, planarBlockBuffers(block));
 		} else if (message.kind === 'photon-block') {
 			const block = drainSteps(photons!.steps(message.range));
 			port.postMessage({ kind: 'block', id: message.id, block }, blockBuffers(block));
