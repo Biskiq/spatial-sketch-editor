@@ -108,8 +108,13 @@ export type SolveHelp = {
 	};
 };
 
+/** What the pilots of two sources take on the GPU at once. */
+export const PLANNING_AHEAD_BYTES = 64 * 2 ** 20;
+
 /** Whoever traces roots of one source without making blocks of them. */
 export type PathRecorder = {
+	/** It has room for two sources at once. */
+	readonly ahead?: boolean;
 	record(input: {
 		readonly scene: OpticalScene;
 		readonly transport: ForwardTransportContext;

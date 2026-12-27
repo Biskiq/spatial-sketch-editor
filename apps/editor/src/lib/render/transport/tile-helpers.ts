@@ -25,6 +25,7 @@ import type {
 } from '../g4/ws6-caustic-continuation';
 import type { Ws6PartitionRefinement } from '../g4/ws6-allocation';
 import type { Ws6LaneReconstructionResult, Ws6LaneShape } from '../g4/ws6-reconstruction';
+import { PLANNING_AHEAD_BYTES } from '../g4/solve-help';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import { yieldCooperative } from '../optics/yield';
@@ -51,7 +52,7 @@ const IDLE_MS = 15_000;
 const WORKING_BYTES = 24 * 2 ** 20;
 const OWNER = 'tile-helper';
 /** What a helper may hold on the GPU while it plans: the World and the paths under way. */
-const PLANNING_GPU_BYTES = 32 * 2 ** 20;
+const PLANNING_GPU_BYTES = PLANNING_AHEAD_BYTES / 2;
 /**
  * Its receivers and the light of its pilots, about twice what one to four galleries took. It follows from
  * the World alone: a plan must not depend on what else happened to hold memory.
@@ -394,7 +395,7 @@ export function createTileHelpers(options: {
 	function openPlanner(scene: OpticalScene) {
 		// Without the GPU's part it plans alone.
 		const cpu = planningBytes(scene);
-		const room = [options.photons ? PLANNING_GPU_BYTES : 0, 0];
+		const room = options.photons ? [PLANNING_AHEAD_BYTES, PLANNING_GPU_BYTES, 0] : [0];
 		let lease: CapacityLease | null = null;
 		let gpuBytes = room[0]!;
 		if (capacity) {

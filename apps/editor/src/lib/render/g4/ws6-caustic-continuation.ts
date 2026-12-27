@@ -122,6 +122,7 @@ import {
 	plannedAims,
 	type PathBudget,
 } from './path-budgets';
+import { createEarlyPilots } from './early-pilots';
 import { relocateWs6PilotStreamSteps, runWs6DesignPilot, ws6RootScore } from './ws6-pilots';
 import {
 	evaluateWs6TerminalChecks,
@@ -738,6 +739,7 @@ async function runProductionSession(
 		(entry) => entry.transport === 'exact-u-moments' || entry.transport === 'exact-u-events',
 	);
 	const pilotIdentities: PilotIdentity[] = [];
+	let endEarlyPilots: (() => void) | undefined;
 	const seenPilotRandomizations = new Set<string>();
 	const seenPilotMeasurementEpochs = new Set<string>();
 	const pilotRegistry = createPilotEpochRegistry();
@@ -2583,7 +2585,25 @@ async function runProductionSession(
 					if (!builtCache) return failOpen(stoppedOutcome());
 					opaqueBlockerCache = builtCache.value;
 				}
-				for (const source of admitted) {
+				const openWave = (
+					source: ForwardTransportContext['source'],
+					wave: number,
+					rootsPerReplicate: number,
+				) =>
+					openPilot({
+						source,
+						launchGuide: productionGuide(source),
+						role: 'validation',
+						attempt: 0,
+						wave,
+						replicates: WS6_REPLICATE_COUNT,
+						rootsPerReplicate,
+						phase: `design-${wave}`,
+					}).transport;
+				const { paths } = observers;
+				const early = paths && createEarlyPilots({ scene, paths, openWave });
+				endEarlyPilots = early?.end;
+				for (const [place, source] of admitted.entries()) {
 					const ungatheredCasters = trackedCastersOf(source);
 					const occlusionStep = await runCooperativeSteps(
 						certifiedDistantOcclusionSteps(scene, source, ungatheredCasters, {
@@ -2607,34 +2627,24 @@ async function runProductionSession(
 						// Photons leave gathered sheets to the receivers and omit certified-occluded distant casters.
 						requiredCasters: sourceRequiredCasters,
 						guideBoxes: productionGuide(source)?.boxes.length ?? 0,
-						recorder: observers.paths
+						recorder: early
 							? (transport, most) => {
-									const tracing = observers.paths!.record({
-										scene,
-										transport,
-										most,
-									});
+									const tracing = early.record(source, transport, most);
+									const next = admitted[place + 1];
 									return {
 										...tracing,
 										async records(range) {
 											const records = await tracing.records(range);
 											if (records) recorded = true;
+											// The GPU traces the next light while this one is read.
+											if (records && next) early.start(next);
 											return records;
 										},
 									};
 								}
 							: null,
 						openWave: (wave, rootsPerReplicate) =>
-							openPilot({
-								source,
-								launchGuide: productionGuide(source),
-								role: 'validation',
-								attempt: 0,
-								wave,
-								replicates: WS6_REPLICATE_COUNT,
-								rootsPerReplicate,
-								phase: `design-${wave}`,
-							}).transport,
+							early?.opened(source, wave) ?? openWave(source, wave, rootsPerReplicate),
 						onObservations: observe,
 						cellAreaM2: (cellId) => areaByLeaf.get(cellId)!,
 						clock: sliceClock,
@@ -5008,6 +5018,7 @@ async function runProductionSession(
 		release();
 		throw error;
 	} finally {
+		endEarlyPilots?.();
 		sliceClock.endUnit();
 	}
 }

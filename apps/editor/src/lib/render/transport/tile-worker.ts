@@ -32,6 +32,7 @@ import {
 	type PatchReadings,
 	type SolvedCaustic,
 } from '../g4/caustic-closure';
+import { PLANNING_AHEAD_BYTES } from '../g4/solve-help';
 import { createGpuPhotonTracer, type GpuPhotonTracer } from '../gpu-photons/photon-tracer';
 import { createOpticalCapacity } from '../optics/capacity';
 import { blockBuffers, type ForwardBlock, type ForwardBlockTracer } from '../g4/forward-blocks';
@@ -213,7 +214,7 @@ export function serveTiles(port: TilePort): void {
 	/** The receivers of the solve it planned last, until that solve starts. */
 	let planned: ReceiverMesh | null = null;
 	/** Traces the pilots of plans on a device of its own. */
-	let recorder: GpuPhotonTracer | null = null;
+	let recorder: (GpuPhotonTracer & { readonly ahead: boolean }) | null = null;
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
 	let photons: ForwardBlockTracer | null = null;
@@ -377,9 +378,10 @@ export function serveTiles(port: TilePort): void {
 			tracer = gathering = photons = planned = null;
 			const { gpuBytes = 0 } = message.design;
 			if (gpuBytes)
-				recorder ??= createGpuPhotonTracer({
-					capacity: createOpticalCapacity({ gpu: gpuBytes, cpu: 0 }),
-				});
+				recorder ??= {
+					...createGpuPhotonTracer({ capacity: createOpticalCapacity({ gpu: gpuBytes, cpu: 0 }) }),
+					ahead: gpuBytes >= PLANNING_AHEAD_BYTES,
+				};
 			recorder?.warm();
 			const paths = gpuBytes && recorder ? recorder : undefined;
 			const tell = (partition: Ws6PartitionRefinement) =>
