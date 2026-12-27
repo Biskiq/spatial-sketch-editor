@@ -117,7 +117,7 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 		const answer = new Promise<T>((resolve, reject) =>
 			waiting.set(reply, { resolve: resolve as (value: unknown) => void, reject }),
 		);
-		tell(command(reply), true);
+		tell(command(reply));
 		return answer;
 	};
 	const end = (reason: string) => {

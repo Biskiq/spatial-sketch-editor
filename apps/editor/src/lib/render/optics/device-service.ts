@@ -18,6 +18,8 @@ import type {
 export type DeviceServiceStats = {
 	readonly groups: number;
 	readonly buffers: number;
+	readonly bufferBytes: number;
+	readonly peakBufferBytes: number;
 	readonly writtenBytes: number;
 	readonly mappedBytes: number;
 	readonly maps: number;
@@ -26,6 +28,8 @@ export type DeviceServiceStats = {
 	/** Of the time from asking for the GPU slot to having it. */
 	readonly slotWaitMs: number;
 };
+
+type Ready = Exclude<RelayCommand, { readonly submit: unknown }>;
 
 /** Submissions of one group: together they stay below 25 ms. */
 const GROUP = 2;
@@ -48,6 +52,8 @@ export function serveDevice(options: {
 	let stats: DeviceServiceStats = {
 		groups: 0,
 		buffers: 0,
+		bufferBytes: 0,
+		peakBufferBytes: 0,
 		writtenBytes: 0,
 		mappedBytes: 0,
 		maps: 0,
@@ -67,6 +73,17 @@ export function serveDevice(options: {
 		objects.clear();
 		for (const buffer of buffers) buffer.destroy();
 		buffers.clear();
+		scopes.length = 0;
+		count(-stats.bufferBytes);
+	}
+	function count(bytes: number) {
+		const bufferBytes = stats.bufferBytes + bytes;
+		stats = {
+			...stats,
+			buffers: buffers.size,
+			bufferBytes,
+			peakBufferBytes: Math.max(stats.peakBufferBytes, bufferBytes),
+		};
 	}
 	if (!device) {
 		reply({ kind: 'device', limits: null });
@@ -115,28 +132,42 @@ export function serveDevice(options: {
 			(value) => reply({ kind: 'answer', reply: id, value }),
 			(error: unknown) => reply({ kind: 'fault', reply: id, reason: String(error).slice(0, 300) }),
 		);
+	/**
+	 * Scopes that the worker has open. They are kept here, since its commands may come in several
+	 * messages, and an open scope of the device would catch what the renderer does in between.
+	 */
+	const scopes: {
+		readonly filter: 'out-of-memory' | 'validation';
+		readonly errors: Promise<{ readonly message: string } | null>[];
+	}[] = [];
+	const errorOf = (found: Promise<unknown>) =>
+		found.then(
+			(error) => (error ? { message: String((error as { message?: string }).message) } : null),
+			// The device is gone, which it says itself.
+			() => null,
+		);
 	/** The device also draws: an error is this worker's only when its own command made it. */
 	function watched(run: () => void) {
+		device!.pushErrorScope('out-of-memory');
 		device!.pushErrorScope('validation');
 		try {
 			run();
 		} finally {
-			device!.popErrorScope().then(
-				(error) => {
-					if (error)
-						reply({ kind: 'error', message: String((error as { message?: string }).message) });
-				},
-				() => {},
-			);
+			for (const filter of ['validation', 'out-of-memory'] as const) {
+				const found = errorOf(device!.popErrorScope());
+				const scope = scopes.findLast((open) => open.filter === filter);
+				if (scope) scope.errors.push(found);
+				else void found.then((error) => error && reply({ kind: 'error', ...error }));
+			}
 		}
 	}
-	function run(command: Exclude<RelayCommand, { readonly submit: unknown }>): void {
+	function run(command: Ready): void {
 		if ('make' in command) {
 			const made = (device![command.make] as (from: never) => unknown)(real(command.from) as never);
 			objects.set(command.id, made);
 			if (command.make === 'createBuffer') {
 				buffers.add(made as GpuBuffer);
-				stats = { ...stats, buffers: buffers.size };
+				count((made as GpuBuffer).size);
 			}
 		} else if ('layoutOf' in command)
 			objects.set(
@@ -169,29 +200,34 @@ export function serveDevice(options: {
 				(error: unknown) =>
 					reply({ kind: 'fault', reply: id, reason: String(error).slice(0, 300) }),
 			);
-		} else if ('pushScope' in command) device!.pushErrorScope(command.pushScope);
+		} else if ('pushScope' in command) scopes.push({ filter: command.pushScope, errors: [] });
 		else if ('popScope' in command)
 			answer(
 				command.popScope,
-				device!.popErrorScope().then((error) => (error ? { message: String(error) } : null)),
+				Promise.all(scopes.pop()?.errors ?? []).then(
+					(errors) => errors.find((error) => error !== null) ?? null,
+				),
 			);
 		else {
 			const buffer = objectOf<GpuBuffer>(command.drop);
 			buffer.destroy();
 			buffers.delete(buffer);
 			objects.delete(command.drop.gpu);
-			stats = { ...stats, buffers: buffers.size };
+			count(-buffer.size);
 		}
 	}
-	/** What pops a scope answers to the worker, so it stands outside the scope of its message. */
+	/** These end what is watched together. */
 	const scoped = (command: RelayCommand) => 'pushScope' in command || 'popScope' in command;
 	/** What needs no slot, up to the next submission. */
 	function runReady(): void {
 		const started = performance.now();
 		while (queue.length && !closed && !('submit' in queue[0]!)) {
-			const command = queue.shift()! as Exclude<RelayCommand, { readonly submit: unknown }>;
-			if (scoped(command)) run(command);
-			else watched(() => run(command));
+			if (scoped(queue[0]!)) run(queue.shift()! as Ready);
+			else
+				watched(() => {
+					while (queue.length && !('submit' in queue[0]!) && !scoped(queue[0]!))
+						run(queue.shift()! as Ready);
+				});
 		}
 		const took = performance.now() - started;
 		if (took > stats.longestTurnMs) stats = { ...stats, longestTurnMs: took };

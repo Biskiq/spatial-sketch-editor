@@ -33,6 +33,7 @@ import {
 	type SolvedCaustic,
 } from '../g4/caustic-closure';
 import { PLANNING_AHEAD_BYTES } from '../g4/solve-help';
+import type { GpuDevice } from '../gpu-view/device';
 import { createGpuPhotonTracer, type GpuPhotonTracer } from '../gpu-photons/photon-tracer';
 import { createOpticalCapacity } from '../optics/capacity';
 import { blockBuffers, type ForwardBlock, type ForwardBlockTracer } from '../g4/forward-blocks';
@@ -197,7 +198,7 @@ const gatheredBuffersOf = ({ sums, shown, flux, lit, cells, light }: GatherBlock
 		(array) => array.buffer as ArrayBuffer,
 	);
 
-export function serveTiles(port: TilePort): void {
+export function serveTiles(port: TilePort, device?: () => Promise<GpuDevice | null>): void {
 	let scene: OpticalScene | null = null;
 	let closureParts: ClosurePart[] = [];
 	let closure: DiffuseClosure | null = null;
@@ -213,7 +214,7 @@ export function serveTiles(port: TilePort): void {
 	const solvers = new Map<number, ReturnType<typeof createWs6LaneSolver>>();
 	/** The receivers of the solve it planned last, until that solve starts. */
 	let planned: ReceiverMesh | null = null;
-	/** Traces the pilots of plans on a device of its own. */
+	/** Traces the pilots of plans. */
 	let recorder: (GpuPhotonTracer & { readonly ahead: boolean }) | null = null;
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
@@ -379,7 +380,10 @@ export function serveTiles(port: TilePort): void {
 			const { gpuBytes = 0 } = message.design;
 			if (gpuBytes)
 				recorder ??= {
-					...createGpuPhotonTracer({ capacity: createOpticalCapacity({ gpu: gpuBytes, cpu: 0 }) }),
+					...createGpuPhotonTracer({
+						capacity: createOpticalCapacity({ gpu: gpuBytes, cpu: 0 }),
+						...(device ? { device } : {}),
+					}),
 					ahead: gpuBytes >= PLANNING_AHEAD_BYTES,
 				};
 			recorder?.warm();

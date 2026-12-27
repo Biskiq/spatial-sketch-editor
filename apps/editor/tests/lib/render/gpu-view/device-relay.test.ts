@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GpuDevice } from '$lib/render/gpu-view/device';
 import { openRelayedDevice, type RelayPort } from '$lib/render/gpu-view/device-relay';
+import { deviceFromOwner, lendDevice } from '$lib/render/optics/device-port';
 import { serveDevice } from '$lib/render/optics/device-service';
 
 /** A device that writes down what it was told; a buffer holds what was written to it. */
@@ -36,6 +37,7 @@ function fakeDevice() {
 			const bytes = new Uint8Array(size);
 			return {
 				...own,
+				size,
 				bytes,
 				mapAsync: async () => {},
 				getMappedRange: (offset: number, count: number) =>
@@ -209,5 +211,83 @@ describe('the renderer device as the worker uses it', () => {
 		refused.queue.submit([refused.createCommandEncoder().finish()]);
 		expect(((await refused.lost) as { reason: string }).reason).toBe('no-gpu-slot');
 		expect(await connect(null).relayed).toBeNull();
+	});
+
+	it('keeps the scopes of the worker apart from what the renderer does', async () => {
+		const real = fakeDevice();
+		let open = 0;
+		const { pushErrorScope, popErrorScope } = real.device;
+		real.device.pushErrorScope = (filter) => (open++, pushErrorScope(filter));
+		real.device.popErrorScope = () => (open--, popErrorScope());
+		const { service, relayed } = connect(real.device);
+		const device = (await relayed)!;
+		device.pushErrorScope('validation');
+		device.pushErrorScope('out-of-memory');
+		real.failNext('no memory');
+		buffer(device, 64);
+		await device.queue.onSubmittedWorkDone();
+		// The worker still has both open, and the device has none.
+		expect(open).toBe(0);
+		const found = [await device.popErrorScope(), await device.popErrorScope()];
+		expect(found.filter(Boolean)).toEqual([{ message: 'no memory' }]);
+		expect(service.stats()).toMatchObject({ buffers: 1, bufferBytes: 64, peakBufferBytes: 64 });
+		service.close('left');
+		expect(service.stats()).toMatchObject({ buffers: 0, bufferBytes: 0, peakBufferBytes: 64 });
+	});
+
+	it('gives a helper the device of its owner, and another when the owner gets one', async () => {
+		/** A worker seen from outside: what is posted to it reaches its listeners. */
+		const worker = () => {
+			const listeners: ((event: MessageEvent) => void)[] = [];
+			return {
+				addEventListener: (_: 'message', listener: (event: MessageEvent) => void) =>
+					void listeners.push(listener),
+				postMessage: (data: unknown) => {
+					for (const listener of listeners)
+						listener({ data, stopImmediatePropagation() {} } as MessageEvent);
+				},
+			};
+		};
+		const [canvas, other] = [fakeDevice(), fakeDevice()];
+		const owner = worker();
+		const name = (device: GpuDevice) => {
+			const { port1, port2 } = new MessageChannel();
+			ports.push(port1, port2);
+			owner.postMessage({ kind: 'gpu-device', port: port2 });
+			return serveDevice({
+				port: port1 as unknown as RelayPort,
+				device,
+				group: async (submit) => (submit(), true),
+			});
+		};
+		let again = () => {};
+		const own = deviceFromOwner(owner, () => again());
+		const helper = worker();
+		const helpers = deviceFromOwner(helper);
+		let take = lendDevice(helper, own);
+		again = () => {
+			take();
+			take = lendDevice(helper, own);
+		};
+		const service = name(canvas.device);
+		const first = (await helpers())!;
+		buffer(first);
+		first.queue.submit([first.createCommandEncoder().finish()]);
+		await first.queue.onSubmittedWorkDone();
+		expect(canvas.log).toEqual(['submit ', 'settled']);
+		expect(canvas.alive.size).toBe(1);
+
+		service.close('left');
+		await first.lost;
+		expect(canvas.alive.size).toBe(0);
+		name(other.device);
+		const second = (await helpers())!;
+		buffer(second);
+		await second.queue.onSubmittedWorkDone();
+		expect(other.alive.size).toBe(1);
+		// A helper that goes leaves nothing behind.
+		take();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(other.alive.size).toBe(0);
 	});
 });

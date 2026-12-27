@@ -44,6 +44,7 @@ import {
 	type WorkerHeld,
 } from './scene-recipes';
 import { serveDevice } from './device-service';
+import { inGpuSlot } from './gpu-slot';
 import type { GpuDevice } from '../gpu-view/device';
 import type { RelayPort, RelayReply } from '../gpu-view/device-relay';
 import { planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
@@ -71,8 +72,6 @@ const optionsSignalAborted = (signal?: AbortSignal) => signal?.aborted === true;
 /** The scene dependency every product token of an installed snapshot carries. */
 const SCENE_DEPENDENCY = 'v1-scene';
 
-/** Until work is offered again to a Canvas that takes none. */
-const GPU_REST_MS = 100;
 const threads = new WeakMap<object, Worker>();
 
 const drawableSets = new WeakMap<CaptureLease, ReadonlySet<string>>();
@@ -290,38 +289,17 @@ export function createWorldOpticalQueries(
 		return client;
 	};
 	let worker = newWorker();
-	/**
-	 * One piece of the worker's GPU work in the one slot of this Canvas. An edit does not drop it: the
-	 * worker counts on what it wrote, and stops by itself.
-	 */
+	/** One piece of the worker's GPU work in the slot of this Canvas. */
 	async function gpuGroup(submit: () => void): Promise<boolean> {
-		if (!coordinator) {
-			submit();
-			return true;
-		}
-		for (;;) {
-			if (disposed) return false;
-			const descriptor = descriptorOf('optical-gpu', '1', 'refined', 'gpu');
-			coordinator.setDependency(descriptor.producer, descriptor.dependencySignature);
-			const token = coordinator.open(descriptor);
-			const reason = await new Promise<string | null>((resolve) => {
-				void coordinator
-					.submit(token, {
-						kind: 'gpu',
-						producer: descriptor.producer,
-						run: () => {
-							submit();
-							resolve(null);
-						},
-					})
-					.then((outcome) => resolve(outcome.status === 'completed' ? null : outcome.reason));
-			});
-			if (reason === null) return true;
-			if (reason === 'disposed' || reason.startsWith('gpu-')) return false;
-			// Hidden or at rest; an edit asks again at once.
-			if (reason === 'hidden' || reason === 'suspended')
-				await new Promise((resolve) => setTimeout(resolve, GPU_REST_MS));
-		}
+		if (coordinator)
+			return inGpuSlot(
+				coordinator,
+				() => descriptorOf('optical-gpu', '1', 'refined', 'gpu'),
+				() => disposed,
+				submit,
+			);
+		submit();
+		return true;
 	}
 	const stale = (expected: Epoch, signal: AbortSignal) =>
 		signal.aborted || suspended() || !sameEpoch(epoch, expected);
@@ -1365,6 +1343,8 @@ export function createWorldOpticalQueries(
 			coordinator?.setDeviceGeneration(next);
 			// Keep immutable CPU data only: the next accept reinstalls the whole manifest.
 			worker.setDeviceGeneration(next + generationShift);
+			const thread = threads.get(worker);
+			if (thread) connectDevice(thread);
 			kept.clear();
 			lease = null;
 			leased = null;

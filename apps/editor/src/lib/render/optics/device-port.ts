@@ -1,6 +1,7 @@
 /** G4 · how the optical scene worker is given the device of the Canvas that shows its World. */
 import { openDevice, type GpuDevice } from '../gpu-view/device';
 import { openRelayedDevice, type RelayPort } from '../gpu-view/device-relay';
+import { serveDevice } from './device-service';
 
 /** `port` is missing where the worker is to open a device of its own. */
 export type DeviceMessage = { readonly kind: 'gpu-device'; readonly port: MessagePort | null };
@@ -10,34 +11,66 @@ type WorkerScope = {
 };
 
 /**
- * Waits for the page to name a device, and for the next one after that is lost: a World that moves to
- * another Canvas gets the device there. Must listen before anyone else does.
+ * The device that whoever made this worker names for it. After that one is lost there is none until
+ * another is named, as when its World moves to another Canvas. Must listen before anyone else does.
  */
-export function deviceFromPage(scope: WorkerScope): () => Promise<GpuDevice | null> {
-	let current: { readonly device: Promise<GpuDevice | null>; lost: boolean } | null = null;
+export function deviceFromOwner(
+	scope: WorkerScope,
+	/** Told of every device after it is named. */
+	onNamed?: () => void,
+): () => Promise<GpuDevice | null> {
+	let current: Promise<GpuDevice | null> | null = null;
 	let arrived: () => void = () => {};
-	let arrival = new Promise<void>((resolve) => (arrived = resolve));
+	const arrival = new Promise<void>((resolve) => (arrived = resolve));
 	scope.addEventListener('message', (event) => {
 		const message = event.data as Partial<DeviceMessage> | null;
 		if (message?.kind !== 'gpu-device') return;
 		event.stopImmediatePropagation();
-		const named = {
-			device: message.port ? openRelayedDevice(message.port as unknown as RelayPort) : openDevice(),
-			lost: false,
-		};
-		named.device.then(
-			(device) => void device?.lost.then(() => (named.lost = true)),
-			() => (named.lost = true),
-		);
+		const named = message.port
+			? openRelayedDevice(message.port as unknown as RelayPort)
+			: openDevice();
 		current = named;
+		const gone = () => {
+			if (current === named) current = Promise.resolve(null);
+		};
+		named.then((device) => device?.lost.then(gone), gone);
 		arrived();
+		onNamed?.();
 	});
 	return async () => {
-		while (!current || current.lost) {
-			await arrival;
-			if (current && !current.lost) break;
-			arrival = new Promise<void>((resolve) => (arrived = resolve));
-		}
-		return current.device;
+		if (!current) await arrival;
+		return current;
+	};
+}
+
+/**
+ * Lets a worker use the device that this one uses, until the returned function is called. Its work goes
+ * through this worker, so the Canvas still sees one user, and one group at a time.
+ */
+export function lendDevice(
+	worker: { postMessage(message: unknown, transfer: Transferable[]): void },
+	device: () => Promise<GpuDevice | null>,
+): () => void {
+	const { port1, port2 } = new MessageChannel();
+	worker.postMessage({ kind: 'gpu-device', port: port2 } satisfies DeviceMessage, [port2]);
+	let service: ReturnType<typeof serveDevice> | null = null;
+	let ended = false;
+	void device()
+		.catch(() => null)
+		.then((own) => {
+			if (ended) return;
+			service = serveDevice({
+				port: port1 as unknown as RelayPort,
+				device: own,
+				group: async (submit) => {
+					submit();
+					return true;
+				},
+			});
+		});
+	return () => {
+		ended = true;
+		if (service) service.close('returned');
+		else port1.close();
 	};
 }
