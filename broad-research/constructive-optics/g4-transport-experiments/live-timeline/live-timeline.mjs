@@ -157,6 +157,20 @@ try {
 		record.pageFrom = at();
 	}
 
+	/** A worker that ends takes its samples along, so those of the tile workers are fetched as they go. */
+	if (PROFILE)
+		setInterval(() => {
+			for (const [id, w] of workers) {
+				if (!/tile\.worker/.test(w.name)) continue;
+				const from = w.since ?? w.from;
+				w.since = at();
+				void send('Profiler.stop', {}, id).then((held) => {
+					if (held?.profile) writeFileSync(`${dir}/tile-${id.slice(0, 4)}-${Math.round(10 * from)}.cpuprofile`, JSON.stringify({ ...held.profile, attached: from }));
+				});
+				void send('Profiler.start', {}, id);
+			}
+		}, 2000).unref();
+
 	const read = (which) =>
 		page.evaluate((k) => {
 			const v = window.__biskiqWorldQualification?.[k]?.snapshot();
@@ -481,7 +495,7 @@ try {
 		for (const [id, w] of workers) {
 			if (!/scene\.worker|tile\.worker/.test(w.name)) continue;
 			const { profile } = await send('Profiler.stop', {}, id);
-			if (profile) writeFileSync(`${dir}/${w.name.split('.')[0]}-${n++}.cpuprofile`, JSON.stringify({ ...profile, attached: w.from }));
+			if (profile) writeFileSync(`${dir}/${w.name.split('.')[0]}-${n++}.cpuprofile`, JSON.stringify({ ...profile, attached: w.since ?? w.from }));
 		}
 	}
 } finally {
