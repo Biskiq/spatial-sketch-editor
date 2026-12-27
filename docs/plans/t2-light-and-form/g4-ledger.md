@@ -1,6 +1,6 @@
 # G4 synthesis implementation ledger
 
-**CP2 submitted · CP1 and CP2 await one combined independent review · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. Neither checkpoint is accepted. CP3, merge and WS7 need the owner's authorization.
+**CP1 and CP2 rejected together at `8b94672e6` with focused corrections · corrections submitted for one focused review · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. Neither checkpoint is accepted. CP3, merge and WS7 need the owner's authorization.
 
 ## Start a session
 
@@ -20,7 +20,7 @@ At handoff the implementer updates progress, candidate SHA and open items here, 
 | 4 | Balanced progressive publication from the final estimator | CP2 | Two looks of the final estimator. The first has the whole gather and planar light and a kept prefix of the photons |
 | 5 | Persistent diffuse exchange and settled transport | CP3 | Separate CPU D1 and live GPU paths |
 | 6 | Incremental repair, receiver reuse and retained Undo | CP2 reuse and Undo, CP3 spatial repair | Exact-key Undo takes back D1, receivers, overlaps and design. A geometric edit still runs new pilots |
-| 7 | Adaptive sampling, sparse support and statistical accuracy | CP1 | Field noise measured, unseen strata bounded. Accuracy targets still missed |
+| 7 | Adaptive sampling, sparse support and statistical accuracy | CP1 | Field noise measured. Two unseen strata proven dark, five unresolved. Accuracy targets still missed |
 | 8 | Resource ownership, scheduling and host synchronization | CP2 scheduling and lifetime, CP3 residency | D1 and the next look run ahead under leases. Private devices remain |
 | 9 | Live illumination and dynamic optical participation | CP4 | Reported 5–10% dark against 3% limit |
 
@@ -28,8 +28,8 @@ At handoff the implementer updates progress, candidate SHA and open items here, 
 
 | Checkpoint | Implementation | Independent acceptance |
 | --- | --- | --- |
-| CP1 | [`42d6a2ebb`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8103139212), then [r2 `9468b8890`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8103804039), [r3 `a80969dee`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104027676), [r4 `a2e5354b7`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104320873), [r5 `838d4dcaf`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104480017) and [r6 `3ff1f64db`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104917413) | **Reject** at `42d6a2ebb`. Findings outstanding at r6 [transferred to CP2](#transfer-from-cp1-to-cp2). Pending combined acceptance |
-| CP2 | Submitted on PR #647 at one pinned head, with the inherited CP1 items | Pending combined acceptance |
+| CP1 | [`42d6a2ebb`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8103139212), then [r2 `9468b8890`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8103804039), [r3 `a80969dee`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104027676), [r4 `a2e5354b7`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104320873), [r5 `838d4dcaf`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104480017) and [r6 `3ff1f64db`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104917413) | **Reject** at `42d6a2ebb`. Findings outstanding at r6 [transferred to CP2](#transfer-from-cp1-to-cp2). **Reject** with CP2 at `8b94672e6` |
+| CP2 | [`8b94672e6`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8107402983) with the inherited CP1 items, then the [corrections](#corrections-after-8b94672e6) | **Reject, with focused corrections** at `8b94672e6`. Early publication stays. Corrections pending one focused review |
 | CP3 | Pending | Unreviewed |
 | CP4 | Pending | Unreviewed |
 | WS7 | Reserved for authorized frozen integration | Unqualified |
@@ -81,12 +81,21 @@ On 2026-12-26 the owner approved carrying the findings outstanding at `3ff1f64db
 | Evidence by sheet across GPU-reduced and fallback gather, including 17 panes | Corrected. The reduction holds 128 sheets. Beyond that, and wherever part of a gather went unwatched, a sheet reads `incomplete-sheet-evidence` and stays sparse. GPU and CPU agree at 16, 17, 40 and 130 sheets |
 | The separate 5% field noise objective | Measured from the R8 replicates through the production reconstruction, 0.93% on the exhibition. It says nothing about regions or peaks |
 | Labels of the regional objectives | r6 named base tiles and display footprints as the 5% objective. They are 3% and 2%, charts 3%, patches 0.75% and peaks 1% |
-| Seven strata that no sample showed | Each has a bound and stays limited. Two are blocked by proof, two bounded by the light that falls on the sheet, three lamp strata by their roots at 95% confidence. At 2,097,152 roots per replicate all three lamp strata were observed |
+| Seven strata that no sample showed | All stay sparse and the result limited. Geometry proves two dark. The other five are unresolved, and the bounds given for them at `8b94672e6` are withdrawn. At 2,097,152 roots per replicate all three lamp strata were observed |
+
+## Corrections after `8b94672e6`
+
+| Finding | Correction |
+| --- | --- |
+| P1 · The bounds of three unseen lamp strata assumed a largest path weight that a shading normal can exceed | Withdrawn. The bounds of two moonlit panes are withdrawn too: they counted light off one surface, which the same factor can raise. Only the proof that opaque surfaces cover a sheet from the whole source remains |
+| P1 · Evicting one kept D1 solve left what it shared uncharged | One lease pays for all kept solves and always equals what they hold, each allocation once. Eviction, refusal and admission are tested against the bytes of the survivor. Admission plans again when a cache gives back less than it was charged |
+| P2 · Rollback through first draw | Traced frame by frame on the mounted Stage for a final look that breaks and for one that an edit replaces. In the first case the code had a defect, found by reading before the run: a fault took the valid first look away. It now stays, labelled `refinement-failed`, until the next edit. Refusals about physics or the solver still withdraw it |
 
 ## Open items
 
 - **Accuracy of regions and peaks · implementer · CP3.** Under unchanged targets the exhibition misses 3,200/104,046 base tiles, 2,060/26,910 display footprints, 1,030/6,927 D1 patches and 113/399 charts (16 unsupported). 51 of 70 strata are sparse, all four gathered ones that no sample showed among them. It misses 10/63 peaks. All are as at `3ff1f64db`. With 64 times the roots 1,626, 979, 501 and 52 are missed, 3/72 peaks and 30 sparse strata, so more photons alone do not close them. The result stays limited. Closes when CP3's integrated field meets the targets, or shows each remaining miss with its cause.
-- **Finished light comes later · implementer · CP3.** The first look costs a second reconstruction, coupling and display before the final one. In eight AB/BA pairs against `3ff1f64db` it cost 1.97 s cold (95% 1.19–2.75, worst 3.40) and 1.13 s after a move (0.86–1.39, worst 1.52), while first light came 3.20 s and 3.45 s earlier. Whether that trade is accepted is for the combined review. Closes when reconstruction and publication are resident and the final light is no later than at `3ff1f64db`.
+- **Finished light comes later · implementer · CP3.** The first look costs a second reconstruction, coupling and display before the final one. In eight AB/BA pairs against `3ff1f64db` it cost 1.97 s cold (95% 1.19–2.75, worst 3.40) and 1.13 s after a move (0.86–1.39, worst 1.52), while first light came 3.20 s and 3.45 s earlier. The review accepted this for now as an obligation of CP3. Closes when reconstruction and publication are resident and the final light is no later than at `3ff1f64db`.
+- **Five unseen strata · implementer · CP3.** Two moonlit panes and three objects under the gallery lamps showed no light at the usual budget, and nothing bounds what was missed. They stay sparse. Closes with a bound that covers the actual scattering weights at the confidence that WS6 asks for, or with samples enough to pass.
 - **Pilots after a geometric edit · implementer · CP3.** Only the aims outlive such an edit, so about 3.7 s of pilots run again. Closes with spatial repair.
 - **First useful light · owner and reviewer · WS7.** The first look is timed, and the blinded graded comparison that would call it useful has not been made. Qualified time does not exist while accuracy targets are missed.
-- **One slow change of view · implementer · CP3.** One switch from Stage to Preview showed its light after 21 s instead of 1.7 s, while other work used the disk. Six later runs were normal and the cause is unproven. Closes with a cause, or with repeats under load.
+- **One slow change of view · implementer · CP3.** One switch from Stage to Preview showed its light after 21.88 s instead of 1.7 s, and the return to Stage took 13.91 s, while other work used the disk. Six later runs were normal and the cause is unproven. Closes with a cause, or with repeats under load.

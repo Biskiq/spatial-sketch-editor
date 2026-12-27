@@ -228,7 +228,6 @@ import {
 } from './production-u-store';
 import { createUFieldSmootherSteps } from './u-field-smoother';
 import { SPECTRAL_BUNDLE_LANES } from './wavelength-lanes';
-import { unseenCasterBound, unseenSheetBound } from './ws6-unseen-bounds';
 import { measureWs6FieldNoiseSteps, type Ws6FieldNoise } from './ws6-field-noise';
 import {
 	GATHER_BATCHES,
@@ -3490,75 +3489,48 @@ async function runProductionSession(
 			return {
 				varianceBySource,
 				...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
-				casters: yield* boundUnseenSteps(
-					[
-						...targets.sourceIds.flatMap(
-							(sourceId, index) =>
-								casterScreens
-									.get(sourceId)
-									?.screen(
-										sourceId,
-										targets.requiredCasters[index]!,
-										planarFields?.get(sourceId)?.casters,
-										rootsBySource[index],
-									) ?? [],
-						),
-						...sheets,
-					],
-					new Map(targets.sourceIds.map((id, index) => [id, rootsBySource[index]!])),
-				),
+				casters: yield* proveBlockedSteps([
+					...targets.sourceIds.flatMap(
+						(sourceId, index) =>
+							casterScreens
+								.get(sourceId)
+								?.screen(
+									sourceId,
+									targets.requiredCasters[index]!,
+									planarFields?.get(sourceId)?.casters,
+									rootsBySource[index],
+								) ?? [],
+					),
+					...sheets,
+				]),
 			};
 		};
 
-		/** Bounds what may be in the strata that no sample showed. The verdicts stay as they are. */
-		const boundUnseenSteps = function* (
+		/**
+		 * Which unseen sheets are proven dark: receivers gather only light that reaches a sheet in a
+		 * straight line, and opaque surfaces cover it from the whole source. The verdicts stay as they are.
+		 */
+		const proveBlockedSteps = function* (
 			screens: readonly Ws6CasterScreen[],
-			rootsBySource: ReadonlyMap<string, readonly number[]>,
 		): Generator<undefined, readonly Ws6CasterScreen[], undefined> {
-			const unseen = screens.filter(({ reasons }) => reasons.includes('unobserved-caster'));
-			if (!unseen.length) return screens;
+			const unseen = screens.filter(
+				({ gathered, reasons }) => gathered && reasons.includes('unobserved-caster'),
+			);
 			const from = performance.now();
-			const blocked = new Map<string, ReadonlySet<string>>();
+			const blocked = new Set<Ws6CasterScreen>();
 			for (const source of admitted) {
 				if (source.kind !== 'distant') continue;
-				const sheets = unseen.flatMap(({ sourceId, casterId, gathered }) =>
-					gathered && sourceId === source.sourceId ? [casterId] : [],
-				);
-				if (!sheets.length) continue;
+				const own = unseen.filter(({ sourceId }) => sourceId === source.sourceId);
+				if (!own.length) continue;
+				const sheets = own.map(({ casterId }) => casterId);
 				const proving = certifiedDistantOcclusionSteps(scene, source, sheets, { shading });
 				let proof = proving.next();
 				for (; !proof.done; proof = proving.next()) yield undefined;
-				blocked.set(source.sourceId, proof.value.directOccluded);
+				for (const screen of own)
+					if (proof.value.directOccluded.has(screen.casterId)) blocked.add(screen);
 			}
-			const bounded = screens.map((screen) => {
-				if (!unseen.includes(screen)) return screen;
-				const { sourceId, casterId } = screen;
-				const context = contexts.find((entry) => entry.source.sourceId === sourceId);
-				if (!context) return screen;
-				const sheet = screen.gathered && gatherSheets?.byPath.get(casterId);
-				// Conditional samples of the glass and mirrors may have found what photons did not.
-				if (
-					!sheet &&
-					planarFields
-						?.get(sourceId)
-						?.casters?.met.get(casterId)
-						?.some((v) => v > 0)
-				)
-					return screen;
-				const atMost = sheet
-					? unseenSheetBound(context.source, sheet, blocked.get(sourceId)!.has(casterId))
-					: unseenCasterBound({
-							source: context.source,
-							roots: rootsBySource.get(sourceId)!.reduce((sum, count) => sum + count, 0),
-							pathBudget: context.pathBudget,
-							lanes: SPECTRAL_BUNDLE_LANES,
-							maxBounces: budget.maxBounces,
-							rouletteStartBounce: 4,
-						});
-				return atMost ? { ...screen, atMost } : screen;
-			});
-			timings['unseen-bounds'] = performance.now() - from;
-			return bounded;
+			if (unseen.length) timings['unseen-sheets'] = performance.now() - from;
+			return screens.map((screen) => (blocked.has(screen) ? { ...screen, blocked: true } : screen));
 		};
 
 		const sortedLeafIds = activeMesh.cells

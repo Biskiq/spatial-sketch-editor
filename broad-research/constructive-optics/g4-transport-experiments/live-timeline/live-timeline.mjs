@@ -3,7 +3,7 @@
 //   traced     the first traced picture, of whatever light there is
 //   lit        the first traced picture of the finished light
 //   settled    the last pass of that picture
-// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench or a column, half a metre), moveglass (the glass orb), movedim (as move, beside a lamp at half), undo (as it was), replace (another source), supersede (a second edit AFTER=6 seconds into the first), previewcold (as cold, in the detached Preview).
+// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench or a column, half a metre), moveglass (the glass orb), movedim (as move, beside a lamp at half), undo (as it was), replace (another source), supersede (a second edit AFTER=6 seconds into the first), supersedelook (a second edit once the first shows its first look), previewcold (as cold, in the detached Preview).
 //
 //   ED=<checkout>/apps/editor OUT=<folder> STEPS=cold,preview,stage node live-timeline.mjs <tag>
 //
@@ -17,12 +17,14 @@
 // ALLOC=1 samples what each worker keeps past young collections, also when it is dropped later: <worker>-<n>.heapprofile.
 // LIVE=<megabytes> samples what each worker still holds, and writes it each time that its memory grows by so much: <worker>-<seconds>.live.json.
 // BUDGET='{"rootsPerReplicate":32768}' gives the solve other limits than the usual.
+// DRAWS=1 writes to draws.json, for every change that a frame showed, which light the picture was traced from, and what the worker holds after each step.
+// FAULT=1 breaks the final look of the first solve in its worker, once its light is made and before it is handed over. Needs DRAWS=1.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT } = process.env;
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
 const dir = `${OUT}/${tag}`;
@@ -31,7 +33,30 @@ const req = createRequire(ed + '/package.json');
 const { createServer } = await import(req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
 const { chromium } = req('playwright');
 const PORT = 9300 + (process.pid % 600);
+/** Lets this harness look into the worker, and break it. The sources stay as they are. */
+const opened = {
+	name: 'open-scene-host',
+	enforce: 'pre',
+	transform(code, id) {
+		if (!/optics\/scene-host\.ts/.test(id)) return;
+		const put = (at, text) => {
+			if (code.split(at).length !== 2) throw new Error(`scene-host.ts no longer has one "${at}".`);
+			code = code.replace(at, () => text);
+		};
+		put('const activeContinuations =', 'const activeContinuations = (globalThis as any).__continuations =');
+		put('const capacity: OpticalCapacity =', 'const capacity: OpticalCapacity = (globalThis as any).__capacity =');
+		put('const generations =', 'const generations = (globalThis as any).__generations =');
+		if (FAULT)
+			put(
+				'const sealedRanges = entry.continuation.sealedRanges;',
+				`if (request.finalSeal && !(globalThis as any).__broken) { (globalThis as any).__broken = true; throw new Error('injected'); }
+				const sealedRanges = entry.continuation.sealedRanges;`,
+			);
+		return code;
+	},
+};
 const server = await createServer({
+	...(DRAWS ? { plugins: [opened] } : {}),
 	root: ed,
 	configFile: ed + '/tests/e2e/g4-stage-6b/vite.config.ts',
 	server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
@@ -200,6 +225,54 @@ try {
 			}
 		}, 1000).unref();
 	}
+	if (DRAWS)
+		await page.evaluate(() => {
+			const log = (window.drawLog = []);
+			let last = '';
+			let frame = 0;
+			const tick = () => {
+				frame++;
+				for (const surface of ['stage', 'preview']) {
+					const v = window.__biskiqWorldQualification?.[surface]?.snapshot();
+					if (!v?.g3) continue;
+					const c = v.caustic ?? {};
+					const now = {
+						surface,
+						epoch: v.epochKey,
+						drawn: v.g3.drawnCaustic,
+						drawnEpoch: v.g3.shownEpoch,
+						spp: v.g3.shown ? (v.g3.last?.spp ?? 0) : 0,
+						version: v.g3.caustic?.version ?? null,
+						navigation: v.causticNavigation?.generationId ?? null,
+						wrongEpochDraws: v.g3.wrongEpochPresentations,
+						ghosts: v.g3.caustic?.ghostFrames,
+						generation: c.generationId ?? null,
+						status: c.lastStatus ?? null,
+						reason: c.lastReason ?? null,
+						running: c.running ?? false,
+						starts: c.starts ?? 0,
+						milestones: c.ws6Milestones ?? 0,
+						releases: [c.releaseRequests, c.acknowledgedReleases, c.pendingReleases],
+					};
+					const key = JSON.stringify(now);
+					if (key === last) continue;
+					last = key;
+					log.push({ ms: Math.round(performance.now()), frame, ...now });
+				}
+				requestAnimationFrame(tick);
+			};
+			requestAnimationFrame(tick);
+		});
+	const draws = [];
+	/** What the worker that solves holds of finished and unfinished light. */
+	const holds = async () => {
+		for (const [id, w] of workers) {
+			if (!/scene\.worker/.test(w.name)) continue;
+			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: 'globalThis.__generations && ({ generations: __generations.stats(), continuations: __continuations.size, owners: __capacity.stats().owners, broken: globalThis.__broken === true })' }, id);
+			if (result?.value) return result.value;
+		}
+		return null;
+	};
 	if (FRAMES)
 		await page.evaluate(() => {
 			const canvas = document.body.appendChild(document.createElement('canvas'));
@@ -264,6 +337,16 @@ try {
 			await page.waitForTimeout(+(process.env.AFTER ?? 6) * 1000);
 			await page.evaluate((lampGain) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-superseding', lampGain, preview: false, edit: true }), 0.5);
 		}
+		else if (name === 'supersedelook') {
+			// Moved the other way, so that it is new light also after `move`.
+			const { id, by } = moves.move;
+			await page.evaluate((moved) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-superseded', preview: false, edit: true, moved }), { id, by: by.map((d) => -d) });
+			for (let s = null; !(s?.running && s.gen && s.gen !== before?.gen && s.shown); s = await read(which)) {
+				if (at() - from > +LIMIT) throw new Error('No first look to supersede.');
+				await page.waitForTimeout(30);
+			}
+			await page.evaluate((lampGain) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-superseding', lampGain, preview: false, edit: true }), 0.5);
+		}
 		else if (name === 'replace')
 			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-6', skyGain: 1.5, preview: false }));
 		else throw new Error(`Unknown step ${name}.`);
@@ -273,7 +356,7 @@ try {
 		const opens = ['cold', 'previewcold', 'preview', 'stage'].includes(name);
 		if (opens) early = 0;
 		// After an edit, neither a new picture nor a status counts until there is new light.
-		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'movedim', 'undo', 'replace', 'supersede'].includes(name);
+		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'movedim', 'undo', 'replace', 'supersede', 'supersedelook'].includes(name);
 		let seen = '';
 		/** When it last had something to wait for. */
 		let idle = at();
@@ -323,6 +406,11 @@ try {
 			clocks.frames = { count: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), most: at(1) };
 		}
 		clocks.accuracy = await accuracy(which);
+		if (DRAWS) {
+			await page.waitForTimeout(1000);
+			draws.push({ step: name, holds: await holds(), log: await page.evaluate(() => window.drawLog.splice(0)) });
+			writeFileSync(`${dir}/draws.json`, JSON.stringify(draws, null, 1));
+		}
 		record.steps.push(clocks);
 		console.log(JSON.stringify({ ...clocks, accuracy: undefined }));
 	}

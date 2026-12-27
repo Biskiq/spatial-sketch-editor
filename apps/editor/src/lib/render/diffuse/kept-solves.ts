@@ -22,40 +22,74 @@ const SOLVES = 2;
 const OWNER = 'd1-kept-solve';
 
 export function createKeptSolves<Told>(capacity?: OpticalCapacity) {
-	type Entry = {
-		readonly id: string;
-		readonly kept: KeptSolve<Told>;
-		readonly lease: CapacityLease | null;
-	};
+	type Entry = { readonly id: string; readonly kept: KeptSolve<Told> };
 	let present: KeptSolve<Told> | null = null;
 	/** The one that was left last comes first. */
 	let left: readonly Entry[] = [];
+	/** Pays for all of them together: what they share is held until the last of them goes. */
+	let lease: CapacityLease | null = null;
 	let serial = 0;
 	const counts = { found: 0, evicted: 0 };
 
+	/** What each of them holds besides the present solve. An older one answers for what it shares. */
+	const sizes = (entries: readonly Entry[]) =>
+		unsharedSolveBytes(
+			present?.solve ?? null,
+			entries.map(({ kept }) => kept.solve).toReversed(),
+		).toReversed();
+	const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
+
+	/** Charge exactly what those that are left hold, each allocation once. */
+	function account(): void {
+		if (!capacity) return;
+		const each = sizes(left);
+		for (const [i, { id }] of left.entries()) capacity.resizeCache(id, { gpu: 0, cpu: each[i]! });
+		if (left.length) lease?.commit({ gpu: 0, cpu: total(each) });
+		else {
+			lease?.release();
+			lease = null;
+		}
+	}
 	const forget = (entry: Entry) => {
 		if (!left.includes(entry)) return;
 		left = left.filter((other) => other !== entry);
 		capacity?.unregisterCache(entry.id);
-		entry.lease?.release();
+		account();
 	};
-	/** Charge what each holds that neither the present solve nor a newer one does. */
-	function settle(wanted: readonly KeptSolve<Told>[]): void {
-		for (const entry of left) forget(entry);
-		const sizes = unsharedSolveBytes(
-			present?.solve ?? null,
-			wanted.map(({ solve }) => solve),
-		);
-		for (const [i, kept] of wanted.entries()) {
-			const bytes = { gpu: 0, cpu: sizes[i]! };
-			const lease = capacity?.reserve(OWNER, bytes, 'reproducible-cache', kept.costMs) ?? null;
-			if (capacity && !lease) continue;
-			const entry: Entry = { id: `${OWNER}:${++serial}`, kept, lease };
-			left = [...left, entry];
-			capacity?.registerCache({
+	const forgetAll = () => {
+		for (const { id } of left) capacity?.unregisterCache(id);
+		left = [];
+		account();
+	};
+	/** Keep one more, if there is room for what it adds. */
+	function admit(kept: KeptSolve<Told>): void {
+		const entry: Entry = { id: `${OWNER}:${++serial}`, kept };
+		if (capacity) {
+			for (;;) {
+				const beside = left;
+				const more = total(sizes([...beside, entry])) - (lease?.bytes().cpu ?? 0);
+				const room = capacity.reserve(
+					OWNER,
+					{ gpu: 0, cpu: more },
+					'reproducible-cache',
+					kept.costMs,
+				);
+				if (!room) return;
+				// One that made way may have paid for a part of this one: ask again for all of it.
+				if (left !== beside) {
+					room.release();
+					continue;
+				}
+				if (lease) {
+					room.release();
+					lease.commit({ gpu: 0, cpu: lease.bytes().cpu + more });
+				} else lease = room;
+				break;
+			}
+			capacity.registerCache({
 				id: entry.id,
 				owner: OWNER,
-				bytes,
+				bytes: { gpu: 0, cpu: 0 },
 				recomputeCostMs: kept.costMs,
 				yields: true,
 				evict: () => {
@@ -64,6 +98,12 @@ export function createKeptSolves<Told>(capacity?: OpticalCapacity) {
 				},
 			});
 		}
+		left = [...left, entry];
+		account();
+	}
+	function settle(wanted: readonly KeptSolve<Told>[]): void {
+		forgetAll();
+		for (const kept of wanted) admit(kept);
 	}
 	const others = (key: string) => left.map(({ kept }) => kept).filter((kept) => kept.key !== key);
 
@@ -94,7 +134,7 @@ export function createKeptSolves<Told>(capacity?: OpticalCapacity) {
 		},
 		stats: () => ({ kept: left.length, ...counts }),
 		release(): void {
-			for (const entry of left) forget(entry);
+			forgetAll();
 			present = null;
 		},
 	};

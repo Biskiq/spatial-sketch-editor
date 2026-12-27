@@ -130,6 +130,8 @@ export type G3StageStats = {
 	textureBytes: number;
 	/** Epoch of the overlay currently shown, or null. */
 	shownEpoch: string | null;
+	/** DEV: caustic publication of the overlay that was drawn last, '' for ordinary light only. */
+	drawnCaustic: string | null;
 	/** Frames on which a valid overlay was presented. */
 	presentationFrames: number;
 	/** Draws where a stale overlay reached presentation before the fail-closed hide. */
@@ -228,6 +230,7 @@ function initialStageStats(): G3StageStats {
 		last: null,
 		textureBytes: 0,
 		shownEpoch: null,
+		drawnCaustic: null,
 		presentationFrames: 0,
 		wrongEpochPresentations: 0,
 		lastPresentedAt: null,
@@ -337,6 +340,7 @@ export function createG3Stage(options: G3StageOptions) {
 		overlay.visible = false;
 		stats.shown = false;
 		stats.shownEpoch = null;
+		stats.drawnCaustic = null;
 		options.invalidate();
 	}
 
@@ -367,6 +371,7 @@ export function createG3Stage(options: G3StageOptions) {
 		stats.presentationFrames = probe.presentedFrames;
 		stats.wrongEpochPresentations = probe.wrongEpochFrames;
 		stats.shownEpoch = overlay.visible && shown !== null ? epochKey(shown.epoch) : null;
+		stats.drawnCaustic = overlay.visible && shown !== null ? shown.caustic : null;
 		stats.lastPresentedAt = probe.lastPresentedAt;
 		stats.lastWrongShownEpoch = probe.lastWrongShownEpoch;
 		stats.lastWrongCurrentEpoch = probe.lastWrongCurrentEpoch;

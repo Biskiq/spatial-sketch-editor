@@ -673,6 +673,45 @@ describe('WS6 controller single-continuation protocol', () => {
 		}
 	});
 
+	it('keeps the first look, says so and solves the next edit when the final look breaks', async () => {
+		const harness = controllerHarness({
+			canonical: true,
+			onMilestone: async (request, plan) =>
+				request.step === 0
+					? publicationReply(request, plan)
+					: {
+							...publicationReply(request, plan),
+							sealedRanges: [],
+							sealedBySource: Object.fromEntries(
+								plan.sources.map(({ sourceId }) => [sourceId, new Array(plan.replicateCount).fill(0)]),
+							),
+							outcome: 'withheld' as const,
+							candidate: undefined,
+							reason: 'worker-caustic-error',
+						},
+		});
+		try {
+			harness.controller.read();
+			await until(() => harness.controller.stats().withheld === 1);
+			const { generationId, ...stats } = harness.controller.stats();
+			expect(stats).toMatchObject({ lastStatus: 'published', lastReason: 'worker-caustic-error', running: false });
+			expect(stats.lastReport?.labels).toContain('refinement-failed');
+			expect(stats.ws6Milestones).toBe(1);
+			for (let i = 0; i < 5; i++) {
+				expect(harness.controller.read()).not.toBeNull();
+				expect(harness.controller.stats()).toMatchObject({ starts: 1, generationId });
+			}
+			expect(harness.releasedGenerations).not.toContain(generationId);
+			expect(harness.releasedContinuations).toHaveLength(1);
+			(harness.settled.sources as { key: string }).key = 'edited';
+			expect(harness.controller.read()).toBeNull();
+			expect(harness.releasedGenerations).toContain(generationId);
+			await until(() => harness.controller.stats().starts === 2);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
 	it('releases the first-light incumbent when allocation returns terminal withheld or absent', async () => {
 		for (const status of ['withheld', 'absent'] as const) {
 			const harness = controllerHarness({

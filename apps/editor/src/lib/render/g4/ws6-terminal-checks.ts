@@ -8,7 +8,6 @@
  * screen on its production root sums. Both change the published label only.
  */
 import type { Ws6FieldNoise } from './ws6-field-noise';
-import type { Ws6UnseenBound } from './ws6-unseen-bounds';
 import { freezeContract } from './contract';
 import { digest128Steps } from './measure-stage';
 import type { Ws6RegionKind } from './ws6-allocation';
@@ -95,8 +94,8 @@ export type Ws6CasterScreen = {
 	readonly reasons: readonly string[];
 	/** Receivers gathered its light themselves, so photons have none of it to show. */
 	readonly gathered?: true;
-	/** The most light it may hold though none was found, at the gains of the evidence. */
-	readonly atMost?: Ws6UnseenBound;
+	/** No light was found, and geometry proves that there is none. Without it none is only unseen. */
+	readonly blocked?: true;
 };
 
 /**

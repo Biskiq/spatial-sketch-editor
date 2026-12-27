@@ -323,6 +323,8 @@ function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
 /** Refusals about room, never about physics, solver validity or identity. */
 const CAPACITY_REFUSAL =
 	/^(capacity-|budget-|receiver-leaf-budget-exceeded|forward-reservation-refused)/;
+/** A look that broke says nothing against the one before it. */
+const REFINEMENT_FAULT = /^worker-caustic-error$/;
 
 const PICTURE_POLL_MS = 50;
 /** A view that has not come to rest by then gets its picture later. */
@@ -568,12 +570,13 @@ export function createCausticController(options: {
 	}
 
 	/**
-	 * A capacity refusal ends refinement, not the light already on screen: the
+	 * A capacity refusal or a fault ends refinement, not the light already on screen: the
 	 * published generation is still valid for this key, so it stays as the
 	 * explicitly limited result. Returns false when there is nothing to keep.
 	 */
-	function keepAsCapacityLimited(targetKey: string, reason: string): boolean {
-		if (current?.key !== targetKey || !CAPACITY_REFUSAL.test(reason)) return false;
+	function keepAsLimited(targetKey: string, reason: string): boolean {
+		const fault = REFINEMENT_FAULT.test(reason);
+		if (current?.key !== targetKey || !(fault || CAPACITY_REFUSAL.test(reason))) return false;
 		current.provisional = false;
 		withheld++;
 		lastStatus = 'published';
@@ -581,7 +584,9 @@ export function createCausticController(options: {
 		if (lastReport)
 			lastReport = {
 				...lastReport,
-				labels: [...new Set([...lastReport.labels, 'capacity-limited'])].sort(),
+				labels: [
+					...new Set([...lastReport.labels, fault ? 'refinement-failed' : 'capacity-limited']),
+				].sort(),
 			};
 		emit('withheld', targetKey, reason);
 		return true;
@@ -1046,7 +1051,7 @@ export function createCausticController(options: {
 					lastReason = result.status === 'limited' ? result.reason : null;
 				} else if (
 					(result.status === 'withheld' || result.status === 'capacity-limited') &&
-					keepAsCapacityLimited(nextKey, result.reason ?? '')
+					keepAsLimited(nextKey, result.reason ?? '')
 				) {
 					// The installed milestone stays; nothing else to settle.
 				} else if (result.status === 'withheld' || result.status === 'capacity-limited') {
@@ -1146,10 +1151,7 @@ export function createCausticController(options: {
 							outcomeDependencies = dependencies;
 							lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
 							emit('absent', nextKey, reason ?? 'ws6-allocation-absent');
-						} else if (
-							outcome.status === 'withheld' &&
-							keepAsCapacityLimited(nextKey, reason ?? '')
-						) {
+						} else if (outcome.status === 'withheld' && keepAsLimited(nextKey, reason ?? '')) {
 							// First light stays; the design it lacked room for is not retried.
 						} else if (outcome.status === 'withheld') {
 							withheld++;
