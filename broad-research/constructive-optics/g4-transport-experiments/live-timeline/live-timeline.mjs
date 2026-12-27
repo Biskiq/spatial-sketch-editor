@@ -19,6 +19,7 @@
 // BUDGET='{"rootsPerReplicate":32768}' gives the solve other limits than the usual.
 // DRAWS=1 writes to draws.json, for every change that a frame showed, which light the picture was traced from, and what the worker holds after each step.
 // FAULT=before breaks the final look of the first solve in its worker, once its light is made and before it takes the place of the first look; FAULT=after breaks it right after that. Needs DRAWS=1.
+// The steps `lose` and `losemid` kill the GPU process, at rest and AFTER=<seconds> into the solve of an edit.
 // SURFACE=preview makes every edit on the detached Preview, which `previewcold` has opened.
 // DEVICE=private lets the worker solve on a device of its own instead of that of the Canvas.
 // GPULOG=1 writes to gpu.json when the worker submitted to its device, had it done, and read back. Needs DRAWS=1.
@@ -395,6 +396,15 @@ try {
 				([name, moved]) => window.edit({ ...window.world, revisionId: `g4-stage-6b-${name}`, edit: true, ...(moved ? { moved } : {}), ...(name === 'movedim' ? { lampGain: 0.5 } : {}) }),
 				[name, moves[name]],
 			);
+		else if (name === 'lose' || name === 'losemid') {
+			// The GPU process dies: every device is lost, at rest or in the middle of a solve.
+			if (name === 'losemid') {
+				const { id, by } = moves.move;
+				await page.evaluate((moved) => window.edit({ ...window.world, revisionId: 'g4-stage-6b-losemid', edit: true, moved }), { id, by: by.map((d) => 2 * d) });
+				await page.waitForTimeout(+(process.env.AFTER ?? 6) * 1000);
+			}
+			await send('Browser.crashGpuProcess');
+		}
 		else if (name === 'supersede') {
 			// A second edit comes while the solve of the first is under way; only its light may be shown.
 			await page.evaluate((moved) => window.edit({ ...window.world, revisionId: 'g4-stage-6b-superseded', edit: true, moved }), moves.move);
@@ -418,9 +428,9 @@ try {
 		// A picture of earlier light stays on the screen when an update ends, so a new one must come.
 		let early = before?.published ?? 0;
 		const opens = ['cold', 'previewcold', 'preview', 'stage'].includes(name);
-		if (opens) early = 0;
+		if (opens || name.startsWith('lose')) early = 0;
 		// After an edit, neither a new picture nor a status counts until there is new light.
-		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'movedim', 'undo', 'replace', 'supersede', 'supersedelook'].includes(name);
+		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'movedim', 'undo', 'replace', 'supersede', 'supersedelook', 'losemid'].includes(name);
 		let seen = '';
 		/** When it last had something to wait for. */
 		let idle = at();
@@ -438,7 +448,8 @@ try {
 					const time = at();
 					await page.screenshot({ path: `${dir}/${file}`, clip: { x: which === 'stage' ? 0 : 960, y: 0, width: 960, height: 600 } });
 					record.pictures.push({ file, at: time, step: name, gen: s.gen, shown: s.shown, spp: s.shown ? s.spp : 0 });
-					const newLight = !edit || s.gen !== before?.gen;
+					// A new Canvas counts its generations from one again.
+					const newLight = !edit || name === 'losemid' || s.gen !== before?.gen;
 					if (clocks.first === undefined && newLight && s.status === 'published' && s.gen) clocks.first = +(time - from).toFixed(2);
 					if (clocks.traced === undefined && s.shown) clocks.traced = +(time - from).toFixed(2);
 					if (s.running) early = s.published;
