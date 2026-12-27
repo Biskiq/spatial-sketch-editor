@@ -65,33 +65,31 @@ export function createKeptSolves<Told>(capacity?: OpticalCapacity) {
 	function admit(kept: KeptSolve<Told>): void {
 		const entry: Entry = { id: `${OWNER}:${++serial}`, kept };
 		if (capacity) {
-			for (;;) {
-				const beside = left;
-				const more = total(sizes([...beside, entry])) - (lease?.bytes().cpu ?? 0);
-				const room = capacity.reserve(
-					OWNER,
-					{ gpu: 0, cpu: more },
-					'reproducible-cache',
-					kept.costMs,
-				);
-				if (!room) return;
-				// One that made way may have paid for a part of this one: ask again for all of it.
-				if (left !== beside) {
-					room.release();
-					continue;
-				}
-				if (lease) {
-					room.release();
-					lease.commit({ gpu: 0, cpu: lease.bytes().cpu + more });
-				} else lease = room;
-				break;
-			}
+			/** What it adds to those that are left once `gone` are not: it pays for what they shared. */
+			const adds = (gone: ReadonlySet<string>) => {
+				const beside = left.filter(({ id }) => !gone.has(id));
+				return { gpu: 0, cpu: total(sizes([...beside, entry])) - total(sizes(beside)) };
+			};
+			const room = capacity.reserve(OWNER, adds, 'reproducible-cache', kept.costMs);
+			if (!room) return;
+			const more = room.bytes().cpu;
+			if (lease) {
+				room.release();
+				lease.commit({ gpu: 0, cpu: lease.bytes().cpu + more });
+			} else lease = room;
 			capacity.registerCache({
 				id: entry.id,
 				owner: OWNER,
 				bytes: { gpu: 0, cpu: 0 },
 				recomputeCostMs: kept.costMs,
 				yields: true,
+				frees: (gone) => {
+					const held = left.filter(({ id }) => !gone.has(id));
+					return {
+						gpu: 0,
+						cpu: total(sizes(held)) - total(sizes(held.filter((other) => other !== entry))),
+					};
+				},
 				evict: () => {
 					counts.evicted++;
 					forget(entry);

@@ -9,7 +9,11 @@ import {
 	certifiedExcludedCastersForSource,
 } from '$lib/render/g4/caster-visibility';
 import type { SurfaceShading } from '$lib/render/optics/types';
+import { longestStepMs } from '../../../helpers/cooperative-steps';
 import { buildExhibitionFull } from './ws5-inventory/fixtures';
+
+/** What a worker prefers to do in one go; its hard watchdog stands at 32 ms. */
+const STEP_LIMIT_MS = 8;
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] as const;
 
@@ -324,36 +328,15 @@ describe('certifiedExcludedCastersForSource', () => {
 			]),
 		} as unknown as OpticalScene;
 
-		let maxStepMs = 0;
-		let steps = 0;
-		const cacheGen = buildOpaqueBlockerCacheSteps(scene);
-		let cacheRes: readonly import('$lib/render/g4/caster-visibility').OpaqueBlockerTri[] = [];
-		for (;;) {
-			const t0 = performance.now();
-			const n = cacheGen.next();
-			const dt = performance.now() - t0;
-			if (dt > maxStepMs) maxStepMs = dt;
-			steps++;
-			if (n.done) {
-				cacheRes = n.value;
-				break;
-			}
-		}
-		expect(cacheRes.length).toBeGreaterThan(15_000);
-
-		const certGen = certifiedDistantOcclusionSteps(scene, sunSource([0, 0, 1], 0.00465047), ['caster'], {
-			cachedOpaqueTris: cacheRes,
-		});
-		for (;;) {
-			const t0 = performance.now();
-			const n = certGen.next();
-			const dt = performance.now() - t0;
-			if (dt > maxStepMs) maxStepMs = dt;
-			steps++;
-			if (n.done) break;
-		}
-		expect(steps).toBeGreaterThan(20);
-		expect(maxStepMs).toBeLessThan(20);
+		const cache = longestStepMs(() => buildOpaqueBlockerCacheSteps(scene));
+		expect(cache.value.length).toBeGreaterThan(15_000);
+		const cert = longestStepMs(() =>
+			certifiedDistantOcclusionSteps(scene, sunSource([0, 0, 1], 0.00465047), ['caster'], {
+				cachedOpaqueTris: cache.value,
+			}),
+		);
+		expect(cache.steps + cert.steps).toBeGreaterThan(20);
+		expect(Math.max(cache.longestMs, cert.longestMs)).toBeLessThan(STEP_LIMIT_MS);
 	});
 
 	it('excludes a caster beneath a one-sided opaque ceiling lid (matches forward-transport blockBackfaces: true)', () => {
@@ -465,32 +448,14 @@ describe('certifiedExcludedCastersForSource', () => {
 			]),
 		} as unknown as OpticalScene;
 
-		let maxStepMs = 0;
-		const cacheGen = buildOpaqueBlockerCacheSteps(scene);
-		let cacheRes: readonly import('$lib/render/g4/caster-visibility').OpaqueBlockerTri[] = [];
-		for (;;) {
-			const t0 = performance.now();
-			const n = cacheGen.next();
-			const dt = performance.now() - t0;
-			if (dt > maxStepMs) maxStepMs = dt;
-			if (n.done) {
-				cacheRes = n.value;
-				break;
-			}
-		}
-		expect(cacheRes.length).toBeGreaterThan(100_000);
-
-		const certGen = certifiedDistantOcclusionSteps(scene, sunSource([0, 0, 1], 0.00465047), ['caster'], {
-			cachedOpaqueTris: cacheRes,
-		});
-		for (;;) {
-			const t0 = performance.now();
-			const n = certGen.next();
-			const dt = performance.now() - t0;
-			if (dt > maxStepMs) maxStepMs = dt;
-			if (n.done) break;
-		}
-		expect(maxStepMs).toBeLessThan(20);
+		const cache = longestStepMs(() => buildOpaqueBlockerCacheSteps(scene));
+		expect(cache.value.length).toBeGreaterThan(100_000);
+		const cert = longestStepMs(() =>
+			certifiedDistantOcclusionSteps(scene, sunSource([0, 0, 1], 0.00465047), ['caster'], {
+				cachedOpaqueTris: cache.value,
+			}),
+		);
+		expect(Math.max(cache.longestMs, cert.longestMs)).toBeLessThan(STEP_LIMIT_MS);
 	});
 
 	it('looks up opaque redirector shading by drawableId (not only mat.id)', () => {
@@ -579,37 +544,15 @@ describe('certifiedExcludedCastersForSource', () => {
 		occs.set('caster', makeBoxOcc([-0.5, -0.5, -1], [0.5, 0.5, 0]));
 		const scene = { occurrences: occs } as unknown as OpticalScene;
 
-		let maxStepMs = 0;
-		const cacheGen = buildOpaqueBlockerCacheSteps(scene);
-		let cacheRes: readonly import('$lib/render/g4/caster-visibility').OpaqueBlockerTri[] = [];
-		for (;;) {
-			const t0 = performance.now();
-			const n = cacheGen.next();
-			const dt = performance.now() - t0;
-			if (dt > maxStepMs) maxStepMs = dt;
-			if (n.done) {
-				cacheRes = n.value;
-				break;
-			}
-		}
-		expect(cacheRes.length).toBe(slats * 2 + gx * gy * 2);
-
-		const certGen = certifiedDistantOcclusionSteps(scene, sunSource([0, 0, 1], 0.00465047), ['caster'], {
-			cachedOpaqueTris: cacheRes,
-		});
-		let cert: import('$lib/render/g4/caster-visibility').DistantOcclusionCertificate | null = null;
-		for (;;) {
-			const t0 = performance.now();
-			const n = certGen.next();
-			const dt = performance.now() - t0;
-			if (dt > maxStepMs) maxStepMs = dt;
-			if (n.done) {
-				cert = n.value;
-				break;
-			}
-		}
-		// Must stay non-occluded (slats leave gaps!) AND every step well below 32 ms watchdog.
-		expect(cert!.directOccluded.has('caster')).toBe(false);
-		expect(maxStepMs).toBeLessThan(16);
+		const cache = longestStepMs(() => buildOpaqueBlockerCacheSteps(scene));
+		expect(cache.value.length).toBe(slats * 2 + gx * gy * 2);
+		const cert = longestStepMs(() =>
+			certifiedDistantOcclusionSteps(scene, sunSource([0, 0, 1], 0.00465047), ['caster'], {
+				cachedOpaqueTris: cache.value,
+			}),
+		);
+		// The slats leave gaps.
+		expect(cert.value.directOccluded.has('caster')).toBe(false);
+		expect(Math.max(cache.longestMs, cert.longestMs)).toBeLessThan(STEP_LIMIT_MS);
 	});
 });

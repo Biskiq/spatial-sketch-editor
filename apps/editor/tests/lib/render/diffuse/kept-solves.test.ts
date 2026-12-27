@@ -212,4 +212,44 @@ describe('bytes of ordinary light that is kept', () => {
 		expect(kept.stats().kept).toBe(0);
 		expect(capacity.stats().used.cpu).toBe(held);
 	});
+
+	it('count as evicted what they gave back, each allocation once', async () => {
+		const { a, b, c } = await three();
+		const capacity = createOpticalCapacity(all);
+		const kept = createKeptSolves<null>(capacity);
+		for (const [key, solve] of Object.entries({ a, b, c })) kept.published(keptOf(solve, key));
+		const held = capacity.stats().used.cpu;
+		expect(held).toBeLessThan(alone(c, a) + alone(c, b));
+		capacity.trim(0);
+		expect(capacity.stats()).toMatchObject({ evictions: 2, evictedBytes: { gpu: 0, cpu: held } });
+	});
+
+	it('stay where work is refused that both together could not make room for', async () => {
+		const { a, b, c } = await three();
+		const capacity = createOpticalCapacity(all);
+		const kept = createKeptSolves<null>(capacity);
+		for (const [key, solve] of Object.entries({ a, b, c })) kept.published(keptOf(solve, key));
+		const held = capacity.stats().used.cpu;
+		const claimed = alone(c, a) + alone(c, b);
+		capacity.setLimits({ gpu: 0, cpu: held });
+		// What each would free alone comes to more than both hold.
+		const asked = { gpu: 0, cpu: held + Math.floor((claimed - held) / 2) };
+		expect(capacity.reserve('work', asked, 'job-scratch')).toBeNull();
+		expect(capacity.admitTimeline('work', [{ name: 'work', bytes: asked }]).ok).toBe(false);
+		expect(capacity.stats()).toMatchObject({ evictions: 0, used: { cpu: held } });
+		expect(kept.stats().kept).toBe(2);
+	});
+
+	it('do not go for one that still has no room once it pays for what they shared', async () => {
+		const { a, b, c } = await three();
+		const larger = { ...a, extras: a.extras + alone(c, b) };
+		// It fits neither beside `b`, with which it shares its rays, nor alone.
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: alone(c, larger) - 1 });
+		const kept = createKeptSolves<null>(capacity);
+		kept.published(keptOf(larger, 'a', 1e9));
+		kept.published(keptOf(b, 'b', 1e-6));
+		kept.published(keptOf(c, 'c'));
+		expect(kept.stats()).toMatchObject({ kept: 1, evicted: 0 });
+		expect(kept.take('b')).not.toBeNull();
+	});
 });

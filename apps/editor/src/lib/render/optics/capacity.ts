@@ -69,9 +69,17 @@ export type ReproducibleCacheRegistration = {
 	readonly isPinned?: () => boolean;
 	/** Goes before anything but another cache is refused, however it was asked for. */
 	readonly yields?: boolean;
+	/**
+	 * What evicting it gives back once `gone` have been evicted, where caches hold parts of one
+	 * another; its `bytes` unless told.
+	 */
+	readonly frees?: (gone: ReadonlySet<string>) => CapacityBytes;
 	/** Synchronous eviction callback that releases the entry's backing memory. */
 	readonly evict: () => void;
 };
+
+/** Bytes that may depend on which caches have been evicted, as when a cache shares parts of them. */
+export type CapacityRequest = CapacityBytes | ((gone: ReadonlySet<string>) => CapacityBytes);
 
 export type CapacityTimelinePhase = {
 	readonly name: string;
@@ -250,9 +258,11 @@ type CacheEntry = {
 	lastUsedAt: number;
 	readonly isPinned?: () => boolean;
 	readonly yields?: boolean;
+	readonly frees?: (gone: ReadonlySet<string>) => CapacityBytes;
 	readonly evict: () => void;
 };
 
+const NONE_GONE: ReadonlySet<string> = new Set();
 const DEFAULT_EVICTION_HALF_LIFE_MS = 30_000;
 const NOTHING: CapacityBytes = Object.freeze({ gpu: 0, cpu: 0 });
 
@@ -428,99 +438,75 @@ export function createOpticalCapacity(
 		return inflationL + costPerByte * decay;
 	}
 
-	/**
-	 * Dry-run GreedyDual-Size eviction plan over unpinned reproducible caches.
-	 * Checks every phase of `timeline` simultaneously against `gpu`, `cpu`, and
-	 * `unified` caps so disjoint GPU-heavy and CPU-heavy phases never trigger a
-	 * false unified refusal. Does NOT mutate state or call `evict()` until the
-	 * caller confirms the complete timeline fits. Only caches of a priority under `below` count.
-	 */
-	function planEviction(
-		timeline: readonly CapacityTimelinePhase[],
-		below = Number.POSITIVE_INFINITY,
-	): {
+	/** Caches that may be evicted, those that save the least time for their bytes first. */
+	function byPriority(): { readonly entry: CacheEntry; readonly priority: number }[] {
+		const at = now();
+		return [...caches.values()]
+			.filter((entry) => entry.isPinned?.() !== true)
+			.map((entry) => ({ entry, priority: gdSizePriority(entry, at) }))
+			.sort(
+				(a, b) =>
+					a.priority - b.priority ||
+					(a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0),
+			);
+	}
+
+	type EvictionPlan = {
 		readonly ok: boolean;
 		readonly victims: readonly CacheEntry[];
 		readonly offendingPhase: CapacityTimelinePhase | null;
-		readonly evictedGpu: number;
-		readonly evictedCpu: number;
 		readonly evictableGpu: number;
 		readonly evictableCpu: number;
-	} {
+	};
+
+	/**
+	 * Dry-run eviction plan over `candidates` in their order. Checks every phase of the timeline
+	 * against `gpu`, `cpu`, and `unified` caps at once, so disjoint GPU-heavy and CPU-heavy phases
+	 * never trigger a false unified refusal. Counts what each cache gives back after those before it,
+	 * and asks for the timeline that holds once they are gone. Changes nothing.
+	 *
+	 * `below` is the priority that every victim must stay under, given what is then asked for.
+	 */
+	function planEviction(
+		timelineOf: (gone: ReadonlySet<string>) => readonly CapacityTimelinePhase[],
+		candidates: readonly { readonly entry: CacheEntry; readonly priority: number }[],
+		below: (timeline: readonly CapacityTimelinePhase[]) => number = () => Number.POSITIVE_INFINITY,
+	): EvictionPlan {
+		const freed = { gpu: 0, cpu: 0 };
 		const firstFailingPhase = (
-			freedGpu: number,
-			freedCpu: number,
+			timeline: readonly CapacityTimelinePhase[],
 		): CapacityTimelinePhase | null => {
 			const other = others();
 			for (const phase of timeline) {
-				const nextGpu = other.gpu + Math.max(0, used.gpu - freedGpu) + phase.bytes.gpu;
-				const nextCpu = other.cpu + Math.max(0, used.cpu - freedCpu) + phase.bytes.cpu;
+				const nextGpu = other.gpu + Math.max(0, used.gpu - freed.gpu) + phase.bytes.gpu;
+				const nextCpu = other.cpu + Math.max(0, used.cpu - freed.cpu) + phase.bytes.cpu;
 				if (nextGpu > current.gpu) return phase;
 				if (nextCpu > current.cpu) return phase;
 				if (nextGpu + nextCpu > joint(phase.residencyClass ?? 'job-scratch')) return phase;
 			}
 			return null;
 		};
-
-		const initialFail = firstFailingPhase(0, 0);
-		if (initialFail === null) {
-			return {
-				ok: true,
-				victims: [],
-				offendingPhase: null,
-				evictedGpu: 0,
-				evictedCpu: 0,
-				evictableGpu: 0,
-				evictableCpu: 0,
-			};
-		}
-
-		const at = now();
-		const candidates = [...caches.values()]
-			.filter((entry) => entry.isPinned?.() !== true)
-			.map((entry) => ({ entry, priority: gdSizePriority(entry, at) }))
-			.filter(({ priority }) => priority < below)
-			.sort(
-				(a, b) =>
-					a.priority - b.priority ||
-					(a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0),
-			);
-
-		let evictableGpu = 0;
-		let evictableCpu = 0;
-		for (const candidate of candidates) {
-			evictableGpu += candidate.entry.bytes.gpu;
-			evictableCpu += candidate.entry.bytes.cpu;
-		}
-
-		let freedGpu = 0;
-		let freedCpu = 0;
+		const gone = new Set<string>();
 		const victims: CacheEntry[] = [];
-		for (const candidate of candidates) {
-			victims.push(candidate.entry);
-			freedGpu += candidate.entry.bytes.gpu;
-			freedCpu += candidate.entry.bytes.cpu;
-			if (firstFailingPhase(freedGpu, freedCpu) === null) {
-				return {
-					ok: true,
-					victims,
-					offendingPhase: null,
-					evictedGpu: freedGpu,
-					evictedCpu: freedCpu,
-					evictableGpu,
-					evictableCpu,
-				};
-			}
+		let failing = firstFailingPhase(timelineOf(gone));
+		for (const { entry, priority } of candidates) {
+			if (failing === null) break;
+			const frees = entry.frees?.(gone) ?? entry.bytes;
+			gone.add(entry.id);
+			const timeline = timelineOf(gone);
+			// The rest are worth more still.
+			if (!(priority < below(timeline))) break;
+			victims.push(entry);
+			freed.gpu += frees.gpu;
+			freed.cpu += frees.cpu;
+			failing = firstFailingPhase(timeline);
 		}
-
 		return {
-			ok: false,
-			victims: [],
-			offendingPhase: firstFailingPhase(evictableGpu, evictableCpu) ?? initialFail,
-			evictedGpu: 0,
-			evictedCpu: 0,
-			evictableGpu,
-			evictableCpu,
+			ok: failing === null,
+			victims: failing === null ? victims : [],
+			offendingPhase: failing,
+			evictableGpu: freed.gpu,
+			evictableCpu: freed.cpu,
 		};
 	}
 
@@ -531,6 +517,7 @@ export function createOpticalCapacity(
 		for (const victim of victims) {
 			if (caches.get(victim.id) !== victim) continue;
 			const { bytes } = victim;
+			const before = { ...used };
 			const priority = gdSizePriority(victim, at);
 			if (Number.isFinite(priority)) inflationL = Math.max(inflationL, priority);
 			caches.delete(victim.id);
@@ -541,9 +528,11 @@ export function createOpticalCapacity(
 				emit({ kind: 'evict', owner: victim.owner, ok: false, measured: bytes });
 				continue;
 			}
+			// What another cache still holds of it is charged to that one now.
+			const released = { gpu: before.gpu - used.gpu, cpu: before.cpu - used.cpu };
 			evictions += 1;
-			evictedBytes.gpu += bytes.gpu;
-			evictedBytes.cpu += bytes.cpu;
+			evictedBytes.gpu += released.gpu;
+			evictedBytes.cpu += released.cpu;
 			ids.push(victim.id);
 			emit({
 				kind: 'evict',
@@ -551,30 +540,32 @@ export function createOpticalCapacity(
 				ok: true,
 				residencyClass: 'reproducible-cache',
 				evicted: [victim.id],
-				measured: bytes,
+				measured: released,
 			});
 		}
 		return ids;
 	}
 
 	/**
-	 * Evict until the whole timeline fits. A cache may give back less than it said, as when another
-	 * holds a part of it, so the rest is planned anew. Every round leaves fewer caches.
+	 * Carry a plan out until the work fits. An eviction that fails leaves its bytes, so the rest is
+	 * planned anew. Every round leaves fewer caches.
 	 */
-	function evictFor(timeline: readonly CapacityTimelinePhase[], below?: number) {
+	function evictBy(plan: () => EvictionPlan) {
 		const evicted: string[] = [];
 		const freed = { gpu: 0, cpu: 0 };
 		for (;;) {
-			const plan = planEviction(timeline, below);
-			if (!plan.ok || plan.victims.length === 0) return { ...plan, evicted, freed };
+			const next = plan();
+			if (!next.ok || next.victims.length === 0) return { ...next, evicted, freed };
 			const before = { ...used };
-			evicted.push(...executeEviction(plan.victims));
+			evicted.push(...executeEviction(next.victims));
 			freed.gpu += before.gpu - used.gpu;
 			freed.cpu += before.cpu - used.cpu;
 		}
 	}
+	const evictFor = (timeline: readonly CapacityTimelinePhase[]) =>
+		evictBy(() => planEviction(() => timeline, byPriority()));
 
-	/** Whether it fits, once those that yield have made way. */
+	/** Whether what is never refused fits, once those that yield have made way. */
 	function roomFor(gpu: number, cpu: number, residencyClass?: CapacityResidencyClass): boolean {
 		for (const entry of [...caches.values()]) {
 			if (fits(gpu, cpu, residencyClass)) return true;
@@ -583,12 +574,36 @@ export function createOpticalCapacity(
 		return fits(gpu, cpu, residencyClass);
 	}
 
-	/** Whether a cache fits, once those that save less time for their bytes than it does have gone. */
-	function roomForCache(bytes: CapacityBytes, savesMs: number): boolean {
-		const residencyClass = 'reproducible-cache';
-		if (fits(bytes.gpu, bytes.cpu, residencyClass)) return true;
-		const worth = inflationL + savesMs / Math.max(1, bytes.gpu + bytes.cpu);
-		return evictFor([{ name: 'cache', bytes, residencyClass }], worth).ok;
+	/**
+	 * Whether a request fits. Caches that yield make way for it, and for another cache those that save
+	 * less time for their bytes than it does. None goes unless the request then fits.
+	 */
+	function admits(
+		request: CapacityRequest,
+		residencyClass: CapacityResidencyClass,
+		savesMs: number,
+	): boolean {
+		const timelineOf = (gone: ReadonlySet<string>) => [
+			{
+				name: 'reserve',
+				bytes: typeof request === 'function' ? request(gone) : request,
+				residencyClass,
+			},
+		];
+		if (residencyClass !== 'reproducible-cache')
+			return evictBy(() =>
+				planEviction(
+					timelineOf,
+					[...caches.values()]
+						.filter((entry) => entry.yields)
+						.map((entry) => ({ entry, priority: 0 })),
+				),
+			).ok;
+		return evictBy(() =>
+			planEviction(timelineOf, byPriority(), ([{ bytes }]: readonly CapacityTimelinePhase[]) =>
+				inflationL + savesMs / Math.max(1, bytes.gpu + bytes.cpu),
+			),
+		).ok;
 	}
 
 	function open(
@@ -889,19 +904,23 @@ export function createOpticalCapacity(
 	return {
 		/**
 		 * Reserve before dispatch; `null` is pressure (nothing is charged). A cache that says how much
-		 * time it saves may take the place of caches that save less for their bytes.
+		 * time it saves may take the place of caches that save less for their bytes. Nothing is evicted
+		 * for a request that is refused.
 		 */
 		reserve(
 			owner: string,
-			request: CapacityBytes,
+			asked: CapacityRequest,
 			residencyClass: CapacityResidencyClass = 'committed-optical',
 			savesMs = 0,
 		): CapacityLease | null {
-			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
-			const room =
-				residencyClass === 'reproducible-cache'
-					? roomForCache(request, savesMs)
-					: roomFor(request.gpu, request.cpu, residencyClass);
+			const bytesNow = () => {
+				const bytes = typeof asked === 'function' ? asked(NONE_GONE) : asked;
+				if (!valid(bytes)) throw new RangeError('capacity request must be finite and non-negative');
+				return bytes;
+			};
+			bytesNow();
+			const room = admits(asked, residencyClass, savesMs);
+			const request = bytesNow();
 			if (!room) {
 				refusals += 1;
 				const refusal = makeRefusal(
@@ -962,6 +981,7 @@ export function createOpticalCapacity(
 				lastUsedAt: registration.lastUsedAt ?? now(),
 				...(registration.isPinned ? { isPinned: registration.isPinned } : {}),
 				...(registration.yields ? { yields: true } : {}),
+				...(registration.frees ? { frees: registration.frees } : {}),
 				evict: registration.evict,
 			});
 		},
