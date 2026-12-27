@@ -355,10 +355,10 @@ The rest is under 1.5 MB a step. **The light itself is never copied to be used i
 
 ### Reproduce
 
-`live-timeline/cp3b-study.py` runs, reads and scores the studies, and [`cp3b-arms.json`](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3b-arms.json) has the raw result of each run and step with its arm, salt, budget and sources. From the repository, with a checkout of `22370ed6f` in `$CP3A` that has its dependencies:
+`live-timeline/arms-study.py` runs, reads and scores the studies, and [`cp3b-arms.json`](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3b-arms.json) has the raw result of each run and step with its arm, salt, budget and sources. From the repository, with a checkout of `22370ed6f` in `$CP3A` that has its dependencies:
 
 ```bash
-python3 -I broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3b-study.py run arms "$OUT" 1 8 "$CP3A"
+python3 -I broad-research/constructive-optics/g4-transport-experiments/live-timeline/arms-study.py run arms "$OUT" 1 8 "$CP3A"
 ```
 
 `ref 1 8`, `flux 1 8`, `repair 1 4` and `fresh 1 5` take the same form, then `read "$OUT" <file>` and `pictures "$OUT"`. An arm is chosen in the scene worker by `MODE`, streams by `SALT`. The components are checked by `gpu-photons/photons.mjs` and `gpu-parity/parity.mjs` under `apps/editor/tests/e2e/g4-stage-6b/`.

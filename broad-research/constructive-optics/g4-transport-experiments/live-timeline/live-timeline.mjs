@@ -29,24 +29,49 @@
 // REPAIR=off traces every root again after an edit, where the GPU would keep those that it does not touch.
 // FRESH=<number> makes every kernel of the worker that solves new to the driver, so that it is compiled as for the first time.
 // arm.json holds the settings, the arm, the salt, the head of the checkout and, for every step, the raw per-source results and the counters of the GPU stages.
+// PLAN=1 prints the settings that a run would have now, and PLAN=here what it would run on: browser, adapter, screen, power, fixture as drawn. Neither measures.
+// ROUND=<text> names the runs that were taken one after the other to be compared.
 // `complete` in arm.json says that every step of STEPS was measured; a study resumes no run without it.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { cpus, loadavg } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpus, loadavg, release, totalmem } from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND } = process.env;
 if (MODE && !['incumbent', 'resident-stochastic', 'resident-integrated'].includes(MODE)) throw new Error(`No arm is called ${MODE}.`);
 if (FAULT && !['before', 'after'].includes(FAULT)) throw new Error('FAULT is before or after.');
 const [tag] = process.argv.slice(2);
-if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
+if (!ed || (!PLAN && (!OUT || !tag))) throw new Error('ED, OUT and a tag are needed.');
+const git = (...args) => execFileSync('git', ['-C', ed, ...args]).toString().trim();
+/** What the page is made of besides the sources: the scene, its assets, the packages and the locked modules. */
+const FIXTURE = [
+	':(top,glob)apps/editor/tests/e2e/g4-stage-6b/*', ':(top)apps/editor/tests/e2e/i2-qualification', ':(top,glob)apps/editor/tests/lib/render/g4/stage-6*',
+	':(top)apps/editor/static', ':(top)packages', ':(top)package-lock.json',
+];
+const settings = {
+	ed, head: git('rev-parse', 'HEAD'), sources: git('rev-parse', 'HEAD:apps/editor/src'), changed: git('status', '--short', '--', 'src').split('\n').filter(Boolean).length,
+	harness: createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex'),
+	fixture: createHash('sha256').update(git('ls-files', '--full-name', '-s', '--', ...FIXTURE)).digest('hex'),
+	fixtureChanged: git('status', '--short', '--', ...FIXTURE).split('\n').filter(Boolean).length,
+	mode: MODE ?? null, salt: SALT ?? null, reuse: REUSE ?? 'on', repair: REPAIR ?? 'on', fresh: FRESH ?? null, budget: JSON.parse(process.env.BUDGET ?? 'null'),
+	pose: POSE, camera: CAMERA, steps: STEPS, settle: SETTLE, limit: LIMIT, device: DEVICE ?? 'canvas', cpu: cpus()[0].model,
+	// Whatever else changes what is drawn, or costs time while it is measured.
+	other: Object.fromEntries(['LOAD', 'TRACER', 'SURFACE', 'LAMP', 'HOUR', 'AFTER', 'FAULT', 'PROFILE', 'REFERENCE', 'FRAMES', 'TASKS', 'HEAP', 'ALLOC', 'LIVE', 'DRAWS', 'GPULOG'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
+};
+if (PLAN && PLAN !== 'here') {
+	console.log(JSON.stringify(settings));
+	process.exit(0);
+}
 const dir = `${OUT}/${tag}`;
-mkdirSync(dir, { recursive: true });
+if (!PLAN) mkdirSync(dir, { recursive: true });
 const req = createRequire(ed + '/package.json');
 const { createServer } = await import(req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
 const { chromium } = req('playwright');
 const PORT = 9300 + (process.pid % 600);
+/** How the worker opens its device, here and in checkouts from before the Canvas lent it one. */
+const openerIn = (code) => ['(hostOptions.openDevice ?? openDevice)()', 'openDevice()'].find((way) => code.includes(`opened ??= ${way}.then(`)) ?? '(hostOptions.openDevice ?? openDevice)()';
 /** Lets this harness look into the worker, and break it. The sources stay as they are. */
 const opened = {
 	name: 'open-scene-host',
@@ -61,7 +86,7 @@ const opened = {
 		put('const capacity: OpticalCapacity =', 'const capacity: OpticalCapacity = (globalThis as any).__capacity =');
 		put('const generations =', 'const generations = (globalThis as any).__generations =');
 		if (GPULOG)
-			put('(hostOptions.openDevice ?? openDevice)().then(', `(hostOptions.openDevice ?? openDevice)().then((device: any) => {
+			put(`opened ??= ${openerIn(code)}.then(`, `opened ??= ${openerIn(code)}.then((device: any) => {
 				const log: unknown[] = ((globalThis as any).__gpuLog = []);
 				const now = () => Math.round(10 * (performance.timeOrigin + performance.now())) / 10;
 				if (!device) return device;
@@ -107,7 +132,7 @@ const arm = {
 		if (MODE) code = `(globalThis as any).__biskiqG4Mode = ${JSON.stringify(MODE)};\n${code}`;
 		put('const gpuPhotons =', 'const gpuPhotons = (globalThis as any).__gpuPhotons =');
 		// What is copied from the device to here, by the function that asked for it.
-		put('(hostOptions.openDevice ?? openDevice)()', `(hostOptions.openDevice ?? openDevice)().then((device: any) => {
+		put(`opened ??= ${openerIn(code)}`, `opened ??= ${openerIn(code)}.then((device: any) => {
 			const maps: Record<string, { count: number; bytes: number }> = ((globalThis as any).__maps ??= {});
 			if (!device) return device;
 			const fresh = ${Number(FRESH ?? 0)};
@@ -174,6 +199,7 @@ const browser = await chromium.launch({
 });
 const record = { tag, ed, steps: [], events: [], pictures: [], memory: [], log: [], load: [loadavg()], cpu: cpus()[0].model };
 const t0 = performance.now();
+const began = new Date().toISOString();
 const at = () => +((performance.now() - t0) / 1000).toFixed(2);
 try {
 	const page = await browser.newPage({ viewport: { width: 1920, height: 600 } });
@@ -232,6 +258,25 @@ try {
 
 	await page.goto(server.resolvedUrls.local[0] + 'tests/e2e/g4-stage-6b/mounted.html?backend=webgpu');
 	await page.waitForFunction(() => window.g4Exhibition?.load, null, { timeout: 60000 });
+	/** What the run is made on, as the page itself finds it. */
+	const here = {
+		browser: browser.version(), node: process.version, os: release(), memory: totalmem(), cores: cpus().length,
+		power: process.platform === 'darwin' ? execFileSync('pmset', ['-g', 'batt']).toString().split('\n')[0].trim() : null,
+		...(await page.evaluate(async () => {
+			const adapter = await navigator.gpu?.requestAdapter();
+			const { vendor, architecture, device, description } = adapter?.info ?? {};
+			const limits = {};
+			for (const name in adapter?.limits ?? {}) limits[name] = adapter.limits[name];
+			return {
+				adapter: adapter && { vendor, architecture, device, description, features: [...adapter.features].sort(), limits },
+				screen: [innerWidth, innerHeight, devicePixelRatio], threads: navigator.hardwareConcurrency, deviceMemory: navigator.deviceMemory ?? null, isolated: crossOriginIsolated,
+			};
+		})),
+	};
+	if (PLAN) {
+		console.log(JSON.stringify(here));
+		throw 'planned';
+	}
 	const { targetInfos } = await send('Target.getTargets');
 	const target = targetInfos.find((t) => t.type === 'page' && /mounted/.test(t.url));
 	const { sessionId: root } = await send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
@@ -417,8 +462,6 @@ try {
 	const raw = [];
 	/** Which accuracy aims the finished light met and missed, and what is thinly sampled or dark. */
 	const terminalOf = (own) => own?.groups && { groups: own.groups, fieldNoise: own.fieldNoise, sparse: own.casters, dark: own.dark, casterCount: own.casterCount };
-	const git = (...args) => execFileSync('git', ['-C', ed, ...args]).toString().trim();
-	const settings = { ed, head: git('rev-parse', 'HEAD'), sources: git('rev-parse', 'HEAD:apps/editor/src'), changed: git('status', '--short', '--', 'src').split('\n').filter(Boolean).length, mode: MODE ?? null, salt: SALT ?? null, reuse: REUSE ?? 'on', repair: REPAIR ?? 'on', fresh: FRESH ?? null, budget: JSON.parse(process.env.BUDGET ?? 'null'), pose: POSE, steps: STEPS, settle: SETTLE, device: DEVICE ?? 'canvas', cpu: cpus()[0].model };
 	const gpuLog = async () => {
 		for (const [id, w] of workers) {
 			if (!/scene\.worker/.test(w.name)) continue;
@@ -572,7 +615,7 @@ try {
 		}
 		clocks.accuracy = await accuracy(which);
 		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, terminal: terminalOf(clocks.accuracy), timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
-		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, complete: raw.length === STEPS.split(',').length, raw }, null, 1));
+		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, here, round: ROUND ?? null, began, complete: raw.length === STEPS.split(',').length, raw }, null, 1));
 		if (DRAWS) {
 			await page.waitForTimeout(1000);
 			draws.push({ step: name, holds: await holds(), log: await page.evaluate(() => window.drawLog.splice(0)) });
@@ -617,9 +660,11 @@ try {
 			if (profile) writeFileSync(`${dir}/${w.name.split('.')[0]}-${n++}.cpuprofile`, JSON.stringify({ ...profile, attached: w.since ?? w.from }));
 		}
 	}
+} catch (error) {
+	if (error !== 'planned') throw error;
 } finally {
 	record.load.push(loadavg());
-	writeFileSync(`${dir}/timeline.json`, JSON.stringify(record, null, 1));
+	if (!PLAN) writeFileSync(`${dir}/timeline.json`, JSON.stringify(record, null, 1));
 	if (record.log.length) console.log('errors', JSON.stringify(record.log.slice(0, 40)));
 	await browser.close();
 	await server.close();

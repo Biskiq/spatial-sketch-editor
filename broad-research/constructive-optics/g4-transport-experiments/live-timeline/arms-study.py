@@ -1,41 +1,47 @@
-"""The arms of CP3B, run in alternating order, and what their pairs say.
+"""The arms of a milestone, run in alternating order, and what their pairs say.
 
-    python3 -I cp3b-study.py run  <study> <OUT> <first round> <last round> [checkout of CP3A]
-    python3 -I cp3b-study.py read <OUT> <file for the raw results>
-    python3 -I cp3b-study.py pictures <OUT>
+    python3 -I arms-study.py run  <study> <OUT> <first round> <last round> [<arm>=<checkout> ...]
+    python3 -I arms-study.py read <OUT> <file for the raw results>
+    python3 -I arms-study.py pictures <OUT>
 
 Studies, every run in a browser and a server of its own:
-  arms    one round of integrated, points, incumbent and cp3a over STEPS, in turned order every other round. A round
+  arms    one round of integrated, incumbent, cp3b (212ff3440) and start (3ff1f64db) over STEPS, in turned order every other round. A round
           has one salt, so the arms of a round share their random streams and rounds are independent of one another.
   ref     integrated light replaced by points alone at four times the roots, with salts that no arm has.
   flux    more rounds of points alone, cold: is a source off by chance or not?
   repair  a move and its undo, each stage left to itself (REUSE=off), beside a move whose roots are all traced again.
-  fresh   a cold start whose kernels the driver has never seen, for this build and for CP3A.
+  fresh   a cold start whose kernels the driver has never seen, for this build and for CP3B.
 
 `read` writes one line for each run and step to the file and prints the paired differences. An interval is a paired bootstrap of the mean, 95 %:
 whole rounds are drawn again, so what the two arms of a round share stays shared.
 
-`run` keeps a run only if it is complete and was made from the sources and settings that it would be made from now. Any other is
-moved to <OUT>/stale and made again; `read` refuses to mix sources within an arm.
+`run` keeps a round only if every run in it is complete, was made from the sources, fixture, harness and settings that it would be
+made from now, on the same browser, adapter and power, and all of them were taken together. Otherwise the whole round is moved to
+<OUT>/stale and taken again in turn: a run is never paired with one of another hour. `read` checks the same of what it is given.
 """
 import glob
+import hashlib
 import json
 import os
 import random
 import statistics as st
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OURS = os.path.normpath(f"{HERE}/../../../../apps/editor")
 RESAMPLES = 20000
-ARMS = {"integrated": {}, "points": {"MODE": "resident-stochastic"}, "incumbent": {"MODE": "incumbent"}, "cp3a": {}}
+ARMS = {"integrated": {}, "incumbent": {"MODE": "incumbent"}, "cp3b": {}, "start": {}}
+# Runs of a round follow one another within this time, a failed one and its repetition aside.
+APART_S = 900
 STEPS = "cold,move,undo,preview,stage"
 ROOTS = ("repairHits", "undoHits", "repairRootsReused", "repairRootsRetraced", "undecidedRoots")
 # Copies that belong to the light of the view itself, and those that prepare the exchange of the whole World.
 OUTSIDE = ("record-runner:trace gpu-patch-rays:records",)
 # Every way back to the whole of the light, or to a part of it, for something that runs on the CPU.
 FALLBACK = ("resident-light:fetch", "device-leave:taken", "batches:Object.sweep")
+COMMON = {"DRAWS": "1", "LIMIT": "120"}
 FOUR_TIMES = json.dumps({"rootsPerReplicate": 131072})
 
 
@@ -43,24 +49,25 @@ def rounds(study, n):
     """The runs of a round: tag, arm and settings."""
     if study == "arms":
         order = list(ARMS) if n % 2 else list(ARMS)[::-1]
-        return [(f"arms-{arm}-{n}", arm, {"SALT": f"cp3b-{n}", "STEPS": STEPS, "FRAMES": "1", **ARMS[arm]}) for arm in order]
+        return [(f"arms-{arm}-{n}", arm, {"SALT": f"cp3c-{n}", "STEPS": STEPS, "FRAMES": "1", **ARMS[arm]}) for arm in order]
     if study == "ref":
-        return [(f"ref-{n}", "integrated", {"MODE": "resident-stochastic", "SALT": f"cp3b-ref-{n}", "BUDGET": FOUR_TIMES, "STEPS": "cold"})]
+        return [(f"ref-{n}", "integrated", {"MODE": "resident-stochastic", "SALT": f"cp3c-ref-{n}", "BUDGET": FOUR_TIMES, "STEPS": "cold"})]
     if study == "flux":
-        return [(f"flux-points-{n}", "integrated", {"MODE": "resident-stochastic", "SALT": f"cp3b-flux-{n}", "STEPS": "cold", "SETTLE": "0"})]
+        return [(f"flux-points-{n}", "integrated", {"MODE": "resident-stochastic", "SALT": f"cp3c-flux-{n}", "STEPS": "cold", "SETTLE": "0"})]
     if study == "repair":
-        own = {"REUSE": "off", "SALT": f"cp3b-{n}", "SETTLE": "0"}
+        own = {"REUSE": "off", "SALT": f"cp3c-{n}", "SETTLE": "0"}
         runs = [("kept", {"STEPS": "cold,move,undo,moveglass"}), ("traced", {"STEPS": "cold,move", "REPAIR": "off"})]
         return [(f"repair-{name}-{n}", "integrated", {**own, **more}) for name, more in (runs if n % 2 else runs[::-1])]
     if study == "fresh":
-        order = ["integrated", "cp3a"] if n % 2 else ["cp3a", "integrated"]
+        order = ["integrated", "cp3b"] if n % 2 else ["cp3b", "integrated"]
         return [(f"fresh-{arm}-{n}", arm, {"FRESH": str(1000 * os.getpid() % 100000000 + n), "STEPS": "cold", "SETTLE": "0"}) for arm in order]
     raise SystemExit(f"No study is called {study}.")
 
 
-def sources_of(ed):
-    git = lambda *args: subprocess.run(["git", "-C", ed, *args], check=True, capture_output=True, text=True).stdout
-    return git("rev-parse", "HEAD:apps/editor/src").strip(), len(git("status", "--short", "--", "src").splitlines())
+def asked(ed, own, plan):
+    """What the harness would run with now (PLAN=1), or what it would run on (PLAN=here)."""
+    env = {**os.environ, "ED": ed, **COMMON, **own, "PLAN": plan}
+    return json.loads(subprocess.run(["node", f"{HERE}/live-timeline.mjs"], env=env, check=True, capture_output=True, text=True).stdout.splitlines()[-1])
 
 
 def missing(arm, timeline):
@@ -70,37 +77,58 @@ def missing(arm, timeline):
     return [s for s in arm["steps"].split(",") if s not in done]
 
 
-def unusable(folder, ed, own):
+def unusable(folder, settings, here):
     """Why a run that is there cannot stand for the one that would be made now; None if it can."""
     try:
         arm, timeline = (json.load(open(f"{folder}/{name}.json")) for name in ("arm", "timeline"))
     except (OSError, ValueError):
         return "it was not finished"
-    sources, changed = sources_of(ed)
-    if arm["sources"] != sources or arm["changed"] or changed:
-        return "other or uncommitted sources"
-    asked = {"salt": own.get("SALT"), "mode": own.get("MODE"), "steps": own["STEPS"], "reuse": own.get("REUSE", "on"), "repair": own.get("REPAIR", "on"), "settle": own.get("SETTLE", "1"), "budget": json.loads(own.get("BUDGET", "null"))}
-    for key, value in asked.items():
+    if settings["changed"] or settings["fixtureChanged"]:
+        return "uncommitted sources or fixture"
+    for key, value in settings.items():
+        # Other commits may have the same sources, and a kernel need only be new.
+        if key in ("head", "ed") or (key == "fresh" and value and arm.get(key)):
+            continue
         if arm.get(key) != value:
             return f"another {key}"
-    if bool(arm.get("fresh")) != ("FRESH" in own):
-        return "another fresh"
+    for key, value in here.items():
+        if (arm.get("here") or {}).get(key) != value:
+            return f"another {key}"
     left = missing(arm, timeline)
     return f"without {', '.join(left)}" if left else None
 
 
-def run(study, out, first, last, cp3a=None):
+def apart(folders):
+    """Why runs were not taken together; None if they were."""
+    arms = [json.load(open(f"{folder}/arm.json")) for folder in folders]
+    if len({arm.get("round") for arm in arms}) > 1 or (len(arms) > 1 and not arms[0].get("round")):
+        return "its runs were taken in different rounds"
+    began = sorted(datetime.fromisoformat(arm["began"].replace("Z", "+00:00")) for arm in arms if arm.get("began"))
+    if any((b - a).total_seconds() > APART_S for a, b in zip(began, began[1:])):
+        return "its runs were taken too far apart"
+    return None
+
+
+def run(study, out, first, last, *checkouts):
+    where = {"integrated": OURS, "incumbent": OURS, **{name: f"{path}/apps/editor" for name, path in (c.split("=", 1) for c in checkouts)}}
+    known = {}
     for n in range(int(first), int(last) + 1):
-        for tag, arm, own in rounds(study, n):
-            ed = f"{cp3a}/apps/editor" if arm == "cp3a" else OURS
-            if os.path.isdir(f"{out}/{tag}"):
-                why = unusable(f"{out}/{tag}", ed, own)
-                if not why:
-                    continue
-                os.makedirs(f"{out}/stale", exist_ok=True)
-                os.rename(f"{out}/{tag}", f"{out}/stale/{tag}-{len(os.listdir(f'{out}/stale'))}")
-                print(tag, "is made again:", why, flush=True)
-            env = {**os.environ, "ED": ed, "OUT": out, "DRAWS": "1", "LIMIT": "120", **own}
+        own_runs = [(tag, where[arm], own) for tag, arm, own in rounds(study, n) if arm in where]
+        for _, ed, _ in own_runs:
+            known.setdefault(ed, None)
+            known[ed] = known[ed] or asked(ed, {}, "here")
+        there = [f"{out}/{tag}" for tag, _, _ in own_runs if os.path.isdir(f"{out}/{tag}")]
+        if there:
+            why = next((f"{tag}: {w}" for tag, ed, own in own_runs if (w := unusable(f"{out}/{tag}", asked(ed, own, "1"), known[ed]))), None) or apart(there)
+            if not why:
+                continue
+            os.makedirs(f"{out}/stale", exist_ok=True)
+            for folder in there:
+                os.rename(folder, f"{out}/stale/{os.path.basename(folder)}-{len(os.listdir(f'{out}/stale'))}")
+            print(study, n, "is taken again, all of it:", why, flush=True)
+        together = f"{study}-{n}-{datetime.now(timezone.utc).isoformat()}"
+        for tag, ed, own in own_runs:
+            env = {**os.environ, "ED": ed, "OUT": out, "ROUND": together, **COMMON, **own}
             with open(f"{out}/{tag}.log", "w") as log:
                 code = subprocess.run(["node", f"{HERE}/live-timeline.mjs", tag], env=env, stdout=log, stderr=log).returncode
             print(tag, "exit", code, flush=True)
@@ -149,6 +177,7 @@ def rows(out):
             own = {k: v - done.get(k, 0) for k, v in now.items()}
             done = now
             yield {
+                "tag": tag, "harness": (arm.get("harness") or "")[:12], "fixture": (arm.get("fixture") or "")[:12], "here": hashlib.sha256(json.dumps(arm.get("here"), sort_keys=True).encode()).hexdigest()[:12],
                 "study": study, "arm": "-".join(name) or "ref", "round": int(n), "step": step["step"],
                 "sources": arm["sources"][:12], "changed": arm["changed"], "salt": arm["salt"], "mode": arm["mode"], "budget": arm["budget"], "reuse": arm["reuse"],
                 "freshened": step.get("freshened"),
@@ -186,12 +215,19 @@ def read(out, file):
     for arm in {(r["study"], r["arm"]) for r in found}:
         if len(made := {(r["sources"], r["changed"]) for r in found if (r["study"], r["arm"]) == arm}) > 1:
             raise SystemExit(f"The runs of {arm} come from several sources: {made}")
+    made = {(r["study"], r["harness"], r["fixture"], r["here"]) for r in found}
+    if len(made) > len({r["study"] for r in found}):
+        raise SystemExit("The runs of a study differ in harness, fixture or machine")
+    for study, n in {(r["study"], r["round"]) for r in found}:
+        folders = sorted({f"{out}/{r['tag']}" for r in found if (r["study"], r["round"]) == (study, n)})
+        if why := apart(folders):
+            raise SystemExit(f"{study} {n}: {why}")
     if without := [r for r in found if not r["terminal"]]:
         print(f"{len(without)} of {len(found)} rows have no terminal accuracy", file=sys.stderr)
     with open(file, "w") as to:
         to.write("[\n" + ",\n".join(json.dumps(r, separators=(",", ":")) for r in found) + "\n]\n")
     arms = [r for r in found if r["study"] == "arms"]
-    for other in ("cp3a", "incumbent", "points"):
+    for other in ("cp3b", "start", "incumbent"):
         print(f"\nintegrated less {other}")
         for step in STEPS.split(","):
             values = {f"{c} s": (lambda r, c=c: r["clocks"][c]) for c in ("first", "traced", "lit", "settled")}
@@ -257,9 +293,9 @@ def read(out, file):
             print(f"  move lit s: traced {own[0]:.2f}, kept {own[1]:.2f}, {own[2]:+.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}), worst {own[4]:+.2f}")
     fresh = [r for r in found if r["study"] == "fresh"]
     for clock in ("first", "lit"):
-        own = pairs(fresh, "cp3a", "integrated", "cold", lambda r: r["clocks"][clock])
+        own = pairs(fresh, "cp3b", "integrated", "cold", lambda r: r["clocks"][clock])
         if own:
-            print(f"\nkernels never seen before, cold {clock}: cp3a {own[0]:.2f}, integrated {own[1]:.2f}, {own[2]:+.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}), worst {own[4]:+.2f}, {own[5]} pairs")
+            print(f"\nkernels never seen before, cold {clock}: cp3b {own[0]:.2f}, integrated {own[1]:.2f}, {own[2]:+.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}), worst {own[4]:+.2f}, {own[5]} pairs")
 
 
 def pictures(out):
