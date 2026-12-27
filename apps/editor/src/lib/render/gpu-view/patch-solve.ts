@@ -164,7 +164,9 @@ export async function createPatchLightSolver(
 			): Promise<GpuBuffer | null> => {
 				const whole = Math.max(16, 4 * Math.ceil(size / 4));
 				if (whole > most) return null;
-				const lease = capacity?.reserve(OWNER, { gpu: whole, cpu: 0 }, 'job-scratch');
+				// What is read back is copied out of the buffer that it comes in.
+				const cpu = usage & USAGE.read ? whole : 0;
+				const lease = capacity?.reserve(OWNER, { gpu: whole, cpu }, 'job-scratch');
 				if (capacity && !lease) return null;
 				if (lease) leases.push(lease);
 				let buffer: GpuBuffer | null = null;

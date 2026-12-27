@@ -103,7 +103,8 @@ export async function createProbeSorter(
 			const kindBytes = Math.max(16, kinds.byteLength);
 			const bytes = 2 * (mixedBytes + classBytes) + kindBytes;
 			const lease: CapacityLease | null =
-				capacity?.reserve(OWNER, { gpu: bytes, cpu: 0 }, 'job-scratch') ?? null;
+				capacity?.reserve(OWNER, { gpu: bytes, cpu: mixedBytes + classBytes }, 'job-scratch') ??
+				null;
 			if (capacity && !lease) return null;
 			const buffers: GpuBuffer[] = [];
 			const objects: unknown[] = [];

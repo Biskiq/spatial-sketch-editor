@@ -358,7 +358,7 @@ export async function openResidentTileDisplay(input: {
 	const textureBytes = pixels * 56 * 2;
 	const totalGpuBytes = accumBytes + alphaBytes + statusBytes * 2 + 32 + textureBytes;
 	const lease: CapacityLease | null =
-		capacity?.reserve(OWNER, { gpu: totalGpuBytes, cpu: 0 }, 'job-scratch') ?? null;
+		capacity?.reserve(OWNER, { gpu: totalGpuBytes, cpu: statusBytes }, 'job-scratch') ?? null;
 	if (capacity && !lease) return null;
 	const layers: GpuBounceLayers | null = await openBounceLayers({
 		device,

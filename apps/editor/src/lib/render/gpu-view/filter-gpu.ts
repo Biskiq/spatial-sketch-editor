@@ -166,7 +166,8 @@ export async function createGpuFilter(
 			const sizes = [16 * count, 4 * pixels, 4 * count * stride];
 			if (Math.max(...sizes) > device.limits.maxStorageBufferBindingSize) return null;
 			const gpu = sizes.reduce((sum, size) => sum + size, result);
-			const lease = capacity?.reserve(OWNER, { gpu, cpu: 0 }, 'job-scratch') ?? null;
+			const cpu = result + 16 * count;
+			const lease = capacity?.reserve(OWNER, { gpu, cpu }, 'job-scratch') ?? null;
 			if (capacity && !lease) return null;
 			const parts: GpuBuffer[] = [];
 			try {

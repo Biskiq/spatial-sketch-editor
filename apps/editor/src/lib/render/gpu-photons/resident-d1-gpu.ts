@@ -664,7 +664,11 @@ export async function createGpuD1Solver(
 			const statsBytes = Math.max(16, n * 16);
 			const scratchGpuBytes = 16 + vecBytes * 4 + statsBytes + 32;
 			const scratchLease =
-				capacity?.reserve('gpu-d1-solve', { gpu: scratchGpuBytes, cpu: 0 }, 'job-scratch') ?? null;
+				capacity?.reserve(
+					'gpu-d1-solve',
+					{ gpu: scratchGpuBytes, cpu: 2 * vecBytes },
+					'job-scratch',
+				) ?? null;
 			if (capacity && !scratchLease) {
 				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
 				return null;

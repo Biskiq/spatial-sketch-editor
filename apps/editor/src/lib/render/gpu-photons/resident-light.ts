@@ -204,7 +204,9 @@ export async function createResidentLightSolver(
 			async make(sizes: readonly number[], usage: number = RW): Promise<GpuBuffer[] | null> {
 				const whole = sizes.map((size) => Math.max(16, 4 * Math.ceil(size / 4)));
 				const gpu = whole.reduce((sum, size) => sum + size, 0);
-				const lease = capacity?.reserve(OWNER, { gpu, cpu: 0 }, 'job-scratch') ?? null;
+				// What is read back is copied out of the buffer that it comes in.
+				const cpu = usage & USAGE.read ? gpu : 0;
+				const lease = capacity?.reserve(OWNER, { gpu, cpu }, 'job-scratch') ?? null;
 				if (capacity && !lease) return null;
 				leases.push(lease);
 				const mine: GpuBuffer[] = [];

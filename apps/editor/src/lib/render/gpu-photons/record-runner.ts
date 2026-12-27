@@ -286,7 +286,9 @@ export function createRecordRunner(
 			return refuse('buffer-size');
 		const gpu =
 			bytes.reduce((sum, size) => sum + size, 0) + BATCHES * (task.sink ? sunkBytes : slotBytes);
-		own.lease = capacity?.reserve(kernel.owner, { gpu, cpu: 0 }, 'job-scratch') ?? null;
+		// What a batch brings is copied out of its buffer, and its rows once more into their order.
+		const cpu = BATCHES * 2 * (task.sink ? LANDED_BYTES : resultBytes);
+		own.lease = capacity?.reserve(kernel.owner, { gpu, cpu }, 'job-scratch') ?? null;
 		if (capacity && !own.lease) return refuse('optical-budget');
 		if (task.sink) {
 			const left = { gpu: task.sink.rows + task.sink.landed, cpu: 0 };
