@@ -81,6 +81,10 @@ export type GpuDevice = {
 	dropResidentPass?(key: string): void;
 	/** Releases a non-buffer handle (e.g. a transient bind group) on a relayed device. */
 	releaseObject?(object: unknown): void;
+	/** On a relayed device: names the buffers whose bytes go along should its World leave this Canvas. */
+	takeAlong?(buffers: readonly GpuBuffer[]): void;
+	/** After such a device was lost: the bytes of a buffer that went along, or `null`. */
+	takenAlong?(buffer: GpuBuffer): Promise<ArrayBuffer | null>;
 	createCommandEncoder(): GpuEncoder;
 	pushErrorScope(filter: 'out-of-memory' | 'validation'): void;
 	popErrorScope(): Promise<unknown>;

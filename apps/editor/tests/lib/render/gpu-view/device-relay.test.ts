@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { releaseGpuObject, type GpuDevice } from '$lib/render/gpu-view/device';
 import { openRelayedDevice, type RelayPort } from '$lib/render/gpu-view/device-relay';
+import { createResidentFieldGpuOps } from '$lib/render/gpu-photons/resident-field-gpu';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createOpticalCoordinator, opticalRequest } from '$lib/render/optics/coordinator';
 import type { GpuRetirement } from '$lib/render/optics/gpu-completion';
 import { inGpuSlot, type SlotRun } from '$lib/render/optics/gpu-slot';
 import { deviceFromOwner, lendDevice } from '$lib/render/optics/device-port';
-import { serveDevice } from '$lib/render/optics/device-service';
+import { LEFT, serveDevice } from '$lib/render/optics/device-service';
+import { deviceUnheld } from '$lib/render/gpu-view/device-leave';
 import { fakeDevice } from './fake-device';
 
 const ports: MessagePort[] = [];
@@ -576,6 +579,49 @@ describe('the renderer device as the worker uses it', () => {
 		await service.close('done');
 	});
 
+	it.each(['retired', 'unconfirmed'] as const)(
+		'charges the scratch of an operation until it is freed, when its retirement is %s',
+		async (status) => {
+			const real = fakeDevice();
+			const { retire, inSlot } = slot();
+			const { service, relayed } = connect(real.device, inSlot);
+			const device = (await relayed)!;
+			const capacity = createOpticalCapacity({ cpu: 2 ** 20, gpu: 2 ** 20 });
+			const ops = await createResidentFieldGpuOps(device, capacity);
+			const target = buffer(device, 64);
+			const rest = () => new Promise((resolve) => setTimeout(resolve, 30));
+			const added = ops.addSparseI64(target, 8, Uint32Array.of(0, 1, 0, 0)).then(
+				() => 'done',
+				() => 'failed',
+			);
+			await rest();
+			expect(capacity.stats().used.gpu).toBe(32);
+			expect(real.alive.size).toBe(3);
+			retire.shift()!(
+				status === 'retired' ? { status } : { status, reason: 'timeout' },
+			);
+			await rest();
+			if (status === 'retired') {
+				while (retire.length > 0) {
+					retire.shift()!({ status });
+					await rest();
+				}
+				expect(await added).toBe('done');
+			} else {
+				expect(await added).toBe('failed');
+				// The Canvas still holds the buffers, so they are still charged.
+				expect(real.alive.size).toBe(3);
+				expect(capacity.stats().used.gpu).toBe(32);
+				real.lose({ reason: 'destroyed' });
+				await rest();
+				expect(real.alive.size).toBe(0);
+			}
+			await rest();
+			expect(capacity.stats().used.gpu).toBe(0);
+			await service.close('done');
+		},
+	);
+
 	it('reconciles per-owner mapped byte attribution byte-for-byte with total mappedBytes', async () => {
 		const real = fakeDevice();
 		const { service, relayed } = connect(real.device);
@@ -604,5 +650,41 @@ describe('the renderer device as the worker uses it', () => {
 			'gpu-d1:project-q-rhs': { maps: 1, bytes: 128 },
 		});
 		await service.close('done');
+	});
+});
+
+describe('light that goes along with a World', () => {
+	const setUp = async () => {
+		const real = fakeDevice();
+		const { service, relayed } = connect(real.device);
+		const device = (await relayed)!;
+		const [kept, other] = [buffer(device, 8), buffer(device, 8)];
+		device.queue.writeBuffer(kept, 0, Uint32Array.of(5, 6));
+		device.takeAlong!([kept]);
+		await device.queue.onSubmittedWorkDone();
+		return { real, service, device, kept, other };
+	};
+
+	it('is copied once when the World leaves, and then all is freed', async () => {
+		const { real, service, device, kept, other } = await setUp();
+		const freed = service.close(LEFT);
+		// The Canvas is still charged for the copy.
+		expect(real.alive.size).toBe(3);
+		let ended = false;
+		const unheld = deviceUnheld(real.device).then(() => (ended = true));
+		expect(ended).toBe(false);
+		await freed;
+		await unheld;
+		expect(real.alive.size).toBe(0);
+		expect((await device.takenAlong!(kept))!.byteLength).toBe(8);
+		expect(await device.takenAlong!(other)).toBeNull();
+		expect(real.log.filter((line) => line.startsWith('submit copy'))).toHaveLength(1);
+	});
+
+	it.each(['replaced', 'disposed', 'device-lost'])('stays behind when it is %s', async (reason) => {
+		const { real, service, device, kept } = await setUp();
+		await service.close(reason);
+		expect(await device.takenAlong!(kept)).toBeNull();
+		expect(real.log.some((line) => line.startsWith('submit copy'))).toBe(false);
 	});
 });

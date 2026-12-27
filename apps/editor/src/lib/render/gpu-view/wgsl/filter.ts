@@ -2,7 +2,7 @@ import { BOUNCE_KERNEL as K } from '../../transport/bounce-filter';
 
 /**
  * WS8 · the average over neighbours of `transport/bounce-filter.ts`, on the GPU: the same weights
- * from the same sums. Three programs: the shape of each layer, one level of the kernel, and what to
+ * from the same sums. Its programs: the weights and lights that the levels average, the shape of each layer, one level of the kernel, and what to
  * add to each pixel. A layer is one surface that one pixel sees.
  */
 export const FILTER_WGSL = /* wgsl */ `
@@ -20,6 +20,13 @@ const LIGHT = ${K.light}u;
 
 fn stride() -> u32 { return LIGHT + u.channels; }
 fn three(at: u32) -> vec3f { return vec3f(sums[at], sums[at + 1u], sums[at + 2u]); }
+
+/** The weights and lights, which the levels average. */
+@compute @workgroup_size(64) fn begin(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= u.layers) { return; }
+	let values = 3u + u.channels;
+	for (var c = 0u; c < values; c++) { after[g.x * values + c] = sums[g.x * stride() + 8u + c]; }
+}
 
 @compute @workgroup_size(64) fn place(@builtin(global_invocation_id) g: vec3u) {
 	if (g.x >= u.layers) { return; }

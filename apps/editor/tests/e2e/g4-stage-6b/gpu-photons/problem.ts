@@ -201,6 +201,34 @@ async function* samples(): AsyncGenerator<World & { readonly name: string }> {
 	const paint = shading.find(([id]) => id === idOf(wall))![1];
 	shading[1] = [idOf(wall), { ...paint, rho: [0.2, 0.3, 0.6] }];
 	yield now('a wall painted');
+	const rough = shading.find(([id]) => id === idOf(brushed))![1];
+	const at = shading.findIndex(([id]) => id === idOf(brushed));
+	shading[at] = [idOf(brushed), { ...rough, roughness: 0.35 }];
+	yield now('a ball rougher');
+	shading[at] = [idOf(brushed), rough];
+	yield now('a ball rougher, undone');
+	shading[at] = [idOf(brushed), { ...rough, roughness: rough.roughness + 0.01 }];
+	yield now('a ball a little rougher');
+	shading[at] = [idOf(brushed), rough];
+	// Two glasses that share a face, where the GPU cannot always tell which one light is in: it leaves
+	// such roots to the CPU.
+	const touching = new Mesh(new BoxGeometry(0.4, 0.4, 0.4), clear.material);
+	registerOpticalEntity(touching, 'sample:touching');
+	touching.position.set(0.9, 0.5, -0.4);
+	roots.push(touching);
+	yield now('a glass against a glass');
+	box.position.set(-1.5, 1.4, -1.2);
+	roots.push(box);
+	yield now('a box beside them');
+	roots.pop();
+	yield now('no box beside them');
+	box.position.set(-1.2, 0.15, 1.2);
+	box.rotation.y = 0.4;
+	roots.push(box);
+	yield now('a box set down');
+	box.position.y = 0.1;
+	box.rotation.x = 0.3;
+	yield now('a box sunk into the floor');
 }
 
 const designs = createDesignStore(createOpticalCapacity());

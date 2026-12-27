@@ -112,6 +112,7 @@ describe('paths of the patches on the GPU', () => {
 					: { light: patch === 0 ? [1, 1, 1] : [0, 0, 0] },
 		);
 		const solved = await solvePatches({
+			here: async () => true,
 			targets: {
 				count,
 				areas: new Float64Array(count).fill(1),

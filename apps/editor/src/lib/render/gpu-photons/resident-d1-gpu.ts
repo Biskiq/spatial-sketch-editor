@@ -22,15 +22,8 @@ import {
 	residual as fp64Residual,
 	weights as fp64Weights,
 } from '../diffuse/solve';
-import {
-	COMPUTE,
-	hasRoom,
-	MAP_READ,
-	releaseGpuObject,
-	USAGE,
-	type GpuBuffer,
-	type GpuDevice,
-} from '../gpu-view/device';
+import { hasRoom, MAP_READ, USAGE, type GpuBuffer, type GpuDevice } from '../gpu-view/device';
+import { letGo } from '../gpu-view/let-go';
 import type { OpticalCapacity } from '../optics/capacity';
 
 /** Packed CSR representation of `K = diag(ρ) F` using `(u32 col, f32 weight)` rows. */
@@ -446,11 +439,10 @@ export async function createGpuD1Solver(
 		if (!cur) return;
 		cachedOp = null;
 		capacity?.unregisterCache(cur.cacheId);
-		cur.rowPtr.destroy();
-		cur.col.destroy();
-		cur.kWeight.destroy();
-		cur.weightW.destroy();
-		cur.lease?.release();
+		void letGo(device, {
+			buffers: [cur.rowPtr, cur.col, cur.kWeight, cur.weightW],
+			leases: [cur.lease],
+		});
 	}
 
 	void device.lost.then(() => {
@@ -500,8 +492,7 @@ export async function createGpuD1Solver(
 			weightW = upload(packed.wF32);
 		});
 		if (!ok || lost) {
-			for (const b of made) b.destroy();
-			lease?.release();
+			void letGo(device, { buffers: made, leases: [lease] });
 			return null;
 		}
 		const cacheId = `gpu-d1-operator:${++opSerial}`;
@@ -516,8 +507,7 @@ export async function createGpuD1Solver(
 			inUse: 1,
 		};
 		if (cachedOp && cachedOp.key === packed) {
-			for (const b of made) b.destroy();
-			lease?.release();
+			void letGo(device, { buffers: made, leases: [lease] });
 			cachedOp.inUse++;
 			capacity?.touchCache(cachedOp.cacheId);
 			return cachedOp;
@@ -647,9 +637,7 @@ export async function createGpuD1Solver(
 			readBuf.unmap();
 			return { rhs, incident, naiveProduct };
 		} finally {
-			releaseGpuObject(device, group);
-			for (const b of bufs) b.destroy();
-			projLease?.release();
+			void letGo(device, { objects: [group], buffers: bufs, leases: [projLease] });
 		}
 	};
 
@@ -856,9 +844,7 @@ export async function createGpuD1Solver(
 					milliseconds: performance.now() - t0,
 				};
 			} finally {
-				for (const g of groups) releaseGpuObject(device, g);
-				for (const b of bufs) b.destroy();
-				scratchLease?.release();
+				void letGo(device, { objects: groups, buffers: bufs, leases: [scratchLease] });
 				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
 			}
 		},

@@ -46,6 +46,8 @@ const GATHER = { apart: 0.02, shown: 1e-4, glossy: 0.002 };
 const SHEETS = 0.01;
 
 /** Light that the GPU adds up itself: in other cells than on the CPU, in all, and in the ledger. */
+/** Most that light which stays on the GPU may be off, over the largest value of its kind: 32-bit sums, then pages. */
+const LIGHT = { gathered: 1e-6, 'gathered moments': 1e-6, 'gathered shown': 1e-6, 'gathered sheets': 1e-5, other: 1e-6 };
 const RESIDENT = { samples: { moved: 0.002, total: 0.001 }, gallery: { moved: 0.005, total: 0.001 } };
 
 /**
@@ -57,6 +59,8 @@ const RAYS = {
 	points: { apart: 0.02, sure: 2e-5, distance: 1e-3, tint: 1e-3 },
 	shadows: { apart: 1e-3, sure: 0, distance: 0, tint: 0 },
 };
+/** Roots of a replicate that a solve traces after its first look: more than one slice of the GPU's. */
+const PREFIX = 28_672;
 /** Kinds of light that the GPU must add up itself in each World, and the roots that it may leave. */
 const ACCEPTED = { samples: ['distant', 'point', 'rect'], gallery: ['distant', 'point', 'sky'] };
 const UNDECIDED = 0.01;
@@ -133,11 +137,32 @@ try {
 		}
 		// Seventeen sheets were one more than a record held; 130 are more than any holds.
 		for (const count of process.env.ONLY && !['gather', 'sheets'].includes(process.env.ONLY) ? [] : [16, 17, 40, 130]) {
-			const { watched, unwatched, incomplete, worst, fallback, refused } = await page.evaluate((n) => window.manySheets(n), count);
+			const { watched, unwatched, incomplete, worst, fallback, asked, refused } = await page.evaluate((n) => window.manySheets(n), count);
 			const most = Math.min(count, 128);
-			const pass = !refused && fallback > 0 && watched === most && unwatched === count - most && incomplete === count - most && worst <= SHEETS;
+			const pass = !refused && fallback === Math.floor(asked / 2) && asked > 0 && watched === most && unwatched === count - most && incomplete === count - most && worst <= SHEETS;
 			failed ||= !pass;
-			console.log(`${pass ? 'pass' : 'FAIL'}  ${count} sheets  evidence for ${watched}, unresolved ${unwatched}, reported ${incomplete}  worst off ${worst.toExponential(1)}  blocks on the CPU ${fallback}${refused ? `  refused ${refused}` : ''}`);
+			console.log(`${pass ? 'pass' : 'FAIL'}  ${count} sheets  evidence for ${watched}, unresolved ${unwatched}, reported ${incomplete}  worst off ${worst.toExponential(1)}  blocks on the CPU ${fallback} of ${asked}${refused ? `  refused ${refused}` : ''}`);
+		}
+		if (!process.env.ONLY || process.env.ONLY === 'resident') {
+			const { expected, totals } = await page.evaluate(() => window.domainOfDimCells());
+			const pass = totals.length > 0 && totals.every((total) => total === expected);
+			failed ||= !pass;
+			console.log(`${pass ? 'pass' : 'FAIL'}  a domain of dim cells holds ${[...new Set(totals)].join(', ')} of ${expected} W`);
+		}
+		for (const name of process.env.ONLY && process.env.ONLY !== 'light' ? [] : names.filter((name) => name !== 'far')) {
+			const { refused, worst, ...sum } = await page.evaluate(([world, roots]) => window.lit(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);
+			if (refused) {
+				failed = true;
+				console.log(`FAIL  ${name} light on the GPU refused: ${refused}`);
+				continue;
+			}
+			for (const [part, off] of Object.entries(worst)) {
+				const pass = off <= (LIGHT[part] ?? LIGHT.other);
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} light on the GPU, ${part}  off ${off.toExponential(1)}`);
+			}
+			failed ||= sum.checks > 0;
+			console.log(`      ${JSON.stringify(sum)}`);
 		}
 		for (const name of process.env.ONLY && process.env.ONLY !== 'resident' ? [] : names.filter((name) => name !== 'far')) {
 			const result = await page.evaluate(([world, roots]) => window.resident(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);
@@ -189,6 +214,15 @@ try {
 			}
 			// A repair that repairs nothing would be exact too.
 			failed ||= !kept;
+		}
+		for (const name of !process.env.ONLY || process.env.ONLY === 'resident-repair' ? names.filter((name) => name === 'samples') : []) {
+			const edits = await page.evaluate(([world, roots]) => window.repairedResident(world, roots), [name, Number(process.env.ROOTS ?? PREFIX)]);
+			for (const { edit, apart, ...sum } of edits) {
+				failed ||= apart.length > 0;
+				console.log(`${apart.length ? 'FAIL' : 'pass'}  ${name} resident repaired, ${edit}  ${JSON.stringify(sum)}${apart.length ? ` apart in ${apart.join('; ')}` : ''}`);
+			}
+			const some = (of) => edits.some(of);
+			failed ||= !some(({ repaired }) => repaired > 0) || !some(({ undone }) => undone > 0) || !some(({ leftMore }) => leftMore > 0);
 		}
 		for (const name of process.env.ONLY ? [] : names.filter((name) => name !== 'far')) {
 			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [

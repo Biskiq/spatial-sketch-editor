@@ -78,6 +78,7 @@ function lightOf(
 		replicateSums: { roots: new Array<number>(replicates).fill(rootsPerReplicate), dimension: 3, sums },
 		meanExtensive,
 		domainMoments: new Map(),
+		jointMoment: { flux: [0, 0, 0], covariance: null },
 		uMoments: null,
 		ledger: { ...none, launchPower: 1, diffuseTerminatedPower: 1, queries: 0, coincident: 0, rouletteKills: 0, deposits: 0, truncated: 0, missed: 0, labels: [] },
 		casterStats: new Map(),

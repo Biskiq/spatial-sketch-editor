@@ -22,6 +22,7 @@ import {
 	type GatherRequest,
 	type GatherSetup,
 } from './gather-block';
+import { GATHERED_PLANE, type GatheredNotes, type GatheredPlanes } from './solve-help';
 import type { GatheredDeposit, GatheredMomentsDeposit } from './production-u-store';
 import { U_BAND_STRIDE } from './u-receiver-table';
 import type { SurfaceShading } from '../optics/types';
@@ -105,6 +106,20 @@ export type GatheredLight = {
 	/** Finish everything that was asked for. */
 	finishSteps(): Generator<void | Promise<unknown>, void, void>;
 	read(sourceId: string): GatheredField | null;
+	/** Whether all light that was asked for stayed with the GPU that gathered it. */
+	readonly kept: boolean;
+	/** Samples that a cell took in each batch. */
+	samplesOf(sourceId: string): { readonly direct: number; readonly reflected: number } | null;
+	/** What `read` says of the samples themselves, of light that stayed: from the notes of the GPU. */
+	evidenceOf(
+		sourceId: string,
+		planes: Pick<GatheredPlanes, 'sheetPaths'>,
+		notes: readonly { readonly direct: GatheredNotes; readonly reflected: GatheredNotes }[],
+		/** Light on all cells in each batch, `[batch][channel]`, over the samples of a cell. */
+		perBatch: ArrayLike<number>,
+	): Pick<GatheredField, 'evidence' | 'sheetEvidence' | 'unwatchedSheets'>;
+	/** Takes light that stayed from the GPU after all; `false` when it is lost. */
+	bringHere(planes: GatheredPlanes): Promise<boolean>;
 	/** Take nothing more from helpers. */
 	release(): void;
 };
@@ -182,6 +197,7 @@ export function* createGatheredLightSteps(input: {
 				batchSamples: new Uint32Array(GATHER_BATCHES),
 				/** Direct samples per batch for the latest `ask` (used to scale reflected blocks to match). */
 				lastDirectSamples: 0,
+				lastReflectedSamples: 0,
 				visits: 0,
 			},
 		]),
@@ -199,9 +215,16 @@ export function* createGatheredLightSteps(input: {
 	let next = 0;
 	let added = 0;
 	let released = false;
+	/** Blocks whose light stayed where they were gathered, and blocks whose light is here. */
+	const stayed = { there: 0, here: 0 };
 
 	function add(request: GatherRequest, block: GatherBlock): void {
 		const entry = entries[request.source]!;
+		if (block.kept) {
+			stayed.there++;
+			return;
+		}
+		stayed.here++;
 		const { source, sums, shown, straight, batchFlux, batchLit } = entry;
 		const scale =
 			request.batch !== null && entry.lastDirectSamples > 0 && request.samples > 0
@@ -372,6 +395,7 @@ export function* createGatheredLightSteps(input: {
 							: samples;
 				const reflectedSamples = options?.reflectedSamples ?? samples;
 				entry.lastDirectSamples = directSamples;
+				entry.lastReflectedSamples = entry.reflected ? reflectedSamples : 0;
 				const visit = entry.visits++;
 				cut(DIRECT_CELLS, {
 					source: entry.index,
@@ -434,6 +458,118 @@ export function* createGatheredLightSteps(input: {
 		release() {
 			released = true;
 			waiting.clear();
+		},
+		get kept() {
+			return added === asked.length && stayed.there > 0 && stayed.here === 0;
+		},
+		samplesOf(sourceId) {
+			const entry = held.get(sourceId);
+			return entry
+				? { direct: entry.lastDirectSamples, reflected: entry.lastReflectedSamples }
+				: null;
+		},
+		evidenceOf(sourceId, { sheetPaths }, notes, perBatch) {
+			const entry = held.get(sourceId)!;
+			const { direct, reflected } = notes[entry.index]!;
+			const scale = entry.lastReflectedSamples
+				? entry.lastDirectSamples / entry.lastReflectedSamples
+				: 0;
+			/** `[samples with light, total, most]` of both kinds of light together. */
+			const joined = (a: ArrayLike<number>, b: ArrayLike<number>, at: number) => ({
+				positiveRoots: a[at]! + b[at]!,
+				absoluteTotal: a[at + 1]! + scale * b[at + 1]!,
+				maxAbsolute: Math.max(a[at + 2]!, scale * b[at + 2]!),
+			});
+			const lit = [direct, reflected].some((part) => part.lit.some((value) => value > 0));
+			const watched = new Set(sheetPaths);
+			const sheetEvidence = new Map<string, Ws6SparseReplicateSums[]>();
+			for (const [s, path] of sheetPaths.entries()) {
+				const own = Array.from({ length: GATHER_BATCHES }, (_, b) =>
+					joined(direct.sheetLit, reflected.sheetLit, 3 * (b * sheetPaths.length + s)),
+				);
+				if (own.some(({ positiveRoots }) => positiveRoots > 0)) sheetEvidence.set(path, own);
+			}
+			return {
+				evidence: Array.from({ length: GATHER_BATCHES }, (_, b) => ({
+					positiveRoots: direct.lit[2 * b]! + reflected.lit[2 * b]!,
+					absoluteTotal: [0, 1, 2].reduce(
+						(sum, c) => sum + Math.abs(perBatch[3 * b + c]! * entry.lastDirectSamples),
+						0,
+					),
+					maxAbsolute: Math.max(direct.lit[2 * b + 1]!, scale * reflected.lit[2 * b + 1]!),
+				})),
+				sheetEvidence,
+				unwatchedSheets: new Set(
+					lit ? [...input.sheets.byPath.keys()].filter((path) => !watched.has(path)) : [],
+				),
+			};
+		},
+		async bringHere(planes) {
+			const notes = await planes.notes();
+			if (!notes) return false;
+			const n = leaves.length;
+			const values = 3 * n;
+			for (const entry of entries) {
+				const plane = await planes.read(entry.index);
+				if (!plane) return false;
+				const { sums, straight, shown, batchFlux, batchLit } = entry;
+				const scale = entry.lastReflectedSamples
+					? entry.lastDirectSamples / entry.lastReflectedSamples
+					: 0;
+				const mirrored = GATHERED_PLANE.reflected * n;
+				for (let b = 0; b < GATHER_BATCHES; b++)
+					for (let i = 0; i < values; i++) {
+						const at = b * values + i;
+						const light = plane[at]! + scale * plane[mirrored + at]!;
+						sums[at]! += light;
+						if (straight) straight[i]! += plane[at]!;
+						batchFlux[3 * b + (i % 3)]! += light * leaves[Math.floor(i / 3)]!.coveredAreaM2;
+					}
+				if (shown)
+					for (let i = 0; i < values; i++) shown[i]! += plane[GATHERED_PLANE.shown * n + i]!;
+				const found = this.evidenceOf(
+					entry.source.sourceId,
+					planes,
+					notes,
+					new Float64Array(3 * GATHER_BATCHES),
+				);
+				for (const [b, { positiveRoots, maxAbsolute }] of found.evidence.entries()) {
+					batchLit[2 * b]! += positiveRoots;
+					batchLit[2 * b + 1] = Math.max(batchLit[2 * b + 1]!, maxAbsolute);
+				}
+				for (const [path, own] of found.sheetEvidence) {
+					const sheetLit = entry.sheetLitByPath.get(path) ?? new Float64Array(GATHER_BATCHES * 3);
+					entry.sheetLitByPath.set(path, sheetLit);
+					for (const [b, { positiveRoots, absoluteTotal, maxAbsolute }] of own.entries()) {
+						sheetLit[3 * b]! += positiveRoots;
+						sheetLit[3 * b + 1]! += absoluteTotal;
+						sheetLit[3 * b + 2] = Math.max(sheetLit[3 * b + 2]!, maxAbsolute);
+					}
+				}
+				for (const path of found.unwatchedSheets) entry.unwatched.add(path);
+				const from = GATHERED_PLANE.moments * n;
+				// Only a mirror's light is the cells' own where eye paths sample the rest themselves.
+				const own = straight ? scale : 1;
+				for (let cell = 0; input.onMoments && cell < n; cell++) {
+					const at = from + 40 * cell;
+					if (!(plane[at + 3]! > 0)) continue;
+					input.onMoments({
+						leafId: cellIds[cell]!,
+						sourceId: entry.source.sourceId,
+						moments: [0, 1, 2, 3].map((k) => plane[at + k]! * own) as [
+							number,
+							number,
+							number,
+							number,
+						],
+						bands: plane.subarray(at + 4, at + 40).map((band) => band * own),
+					});
+				}
+				work.queries += notes[entry.index]!.direct.queries + notes[entry.index]!.reflected.queries;
+			}
+			stayed.here += stayed.there;
+			stayed.there = 0;
+			return true;
 		},
 		read(sourceId) {
 			const entry = held.get(sourceId);

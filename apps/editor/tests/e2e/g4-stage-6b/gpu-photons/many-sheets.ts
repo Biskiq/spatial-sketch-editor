@@ -113,7 +113,7 @@ export async function manySheets(count: number) {
 	for (let i = 0; i < 1200 && !session.helpers().length && !gpu.status().refused; i++)
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	const [helper] = session.helpers();
-	if (!helper) return { watched: 0, unwatched: 0, incomplete: 0, worst: 1, fallback: 0, refused: gpu.status().refused };
+	if (!helper) return { watched: 0, unwatched: 0, incomplete: 0, worst: 1, fallback: 0, asked: 0, refused: gpu.status().refused };
 	let asked = 0;
 	let fallback = 0;
 	// Every other block is refused, so that both take part.
@@ -150,6 +150,7 @@ export async function manySheets(count: number) {
 		).length,
 		worst,
 		fallback,
+		asked,
 		refused: gpu.status().refused,
 	};
 }

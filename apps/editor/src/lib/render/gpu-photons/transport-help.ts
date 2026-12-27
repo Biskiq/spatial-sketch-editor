@@ -1,10 +1,12 @@
 /** G4 WS9 · what the GPU does of a solve's light: its paths, and what its receivers gather. */
 import type { PathRecorder, PhotonHelp } from '../g4/solve-help';
-import { resolveG4ExecutionMode } from '../g4/ws6-caustic-continuation';
+import { resolveG4ExecutionMode } from '../g4/execution-mode';
 import type { GpuDevice } from '../gpu-view/device';
 import type { OpticalCapacity } from '../optics/capacity';
 import { createGpuGatherTracer } from './gather-tracer';
 import { createGpuPhotonTracer } from './photon-tracer';
+import { openDevice } from '../gpu-view/device';
+import { createLightSolverOpener } from './resident-light';
 import { createGpuResidentPhotons, type ResidentPhotonStatus } from './resident-photons';
 import { createGpuLaneHelper } from './resident-reconstruct-gpu';
 
@@ -21,7 +23,13 @@ export function createGpuTransport(options: {
 	const gathering = createGpuGatherTracer(options);
 	const resident = createGpuResidentPhotons(options);
 	const lanes = createGpuLaneHelper(options);
+	const lightSolver = createLightSolverOpener({
+		...options,
+		device: options.device ?? openDevice,
+		reconstructor: lanes.reconstructor,
+	});
 	return {
+		lightSolver,
 		begin: photons.begin,
 		record: photons.record,
 		ahead: true,
@@ -45,6 +53,7 @@ export function createGpuTransport(options: {
 			gathering.warm();
 			resident.warm();
 			lanes.warm();
+			void lightSolver();
 		},
 	};
 }

@@ -12,6 +12,11 @@
 import type { CausticTraceRuntime } from '../g4/publication';
 import type { CausticPatches, SolvedCaustic } from '../g4/caustic-closure';
 import { daylightShown } from '../g4/received-daylight';
+import { rowLookup } from '../g4/packed-views';
+import { lateField } from '../g4/packed-field';
+import { lateSolveIn } from '../g4/resident-solve';
+import type { ReconstructedReceiverField } from '../g4/receiver-reconstruction';
+import type { Rgb } from '../diffuse/types';
 import type { UReceiverStoreIdentity } from '../g4/u-receiver-types';
 import type { DiffuseSources } from '../diffuse/types';
 import type { GuideTargets } from '../transport/broad-guide';
@@ -32,6 +37,7 @@ import {
 	RUN,
 	SUM_BYTES,
 	UNIFORM_STRIDE,
+	type Batches,
 	type Pace,
 	type Slot,
 } from './batches';
@@ -47,8 +53,11 @@ import {
 	type GpuPipeline,
 } from './device';
 import { createGpuFilter, type GpuFilter } from './filter-gpu';
+import { letGo } from './let-go';
 import { openResidentTileDisplay, type ResidentTileAccumulator } from './resident-tile-gpu';
 import { solvePatches, type PatchSweep } from './patch-paths';
+import { createProbeSorter, type ProbeSorter } from './probe-classes';
+import { createPatchLightSolver, type PatchLightSolver, type PatchTrace } from './patch-solve';
 import { probesReader } from './probes-reader';
 import { sumsReader } from './sums-reader';
 import {
@@ -125,7 +134,7 @@ export type GpuTile = {
 	 * Present when the relayed Canvas device supports texture export and capacity permits.
 	 */
 	readonly resident?: {
-		setAlpha(alpha: Float32Array): void;
+		setAlpha(alpha: Float32Array, only: ReadonlySet<number>): void;
 		trace(input: {
 			readonly pixels: readonly number[];
 			readonly from: number;
@@ -168,9 +177,12 @@ type Kernels = {
 	}>;
 	readonly lists: Promise<GpuPipeline>;
 	readonly filter: Promise<GpuFilter>;
+	readonly patchLight: Promise<PatchLightSolver>;
+	readonly sorter: Promise<ProbeSorter>;
 	lost: boolean;
 };
 type World = {
+	readonly device: GpuDevice;
 	readonly key: readonly unknown[];
 	readonly buffers: readonly GpuBuffer[];
 	readonly packed: PackedWorld;
@@ -268,12 +280,16 @@ export function createGpuView(options: {
 			})),
 			lists: compile(LISTS_PROGRAM, 'aimLists', 'auto'),
 			filter: createGpuFilter(device, capacity),
+			patchLight: createPatchLightSolver(device, capacity),
+			sorter: createProbeSorter(device, capacity),
 			lost: false,
 		};
 		// Whoever uses them finds out; until then nobody listens.
 		made.view.catch(() => {});
 		made.lists.catch(() => {});
 		made.filter.catch(() => {});
+		made.patchLight.catch(() => {});
+		made.sorter.catch(() => {});
 		void device.lost.then(() => {
 			made.lost = true;
 			drop();
@@ -295,8 +311,7 @@ export function createGpuView(options: {
 	function drop(): void {
 		if (!world) return;
 		world.gone = true;
-		for (const buffer of world.buffers) buffer.destroy();
-		if (world.lease && !world.lease.released()) world.lease.release();
+		void letGo(world.device, { buffers: world.buffers, leases: [world.lease] });
 		capacity?.unregisterCache(OWNER);
 		world = null;
 		status = { ...status, bytes: 0 };
@@ -363,7 +378,16 @@ export function createGpuView(options: {
 		const sizes = [...own, lists.bytes];
 		const bytes = { gpu: cpu + lists.bytes, cpu };
 		const buffers: GpuBuffer[] = [];
-		const held: World = { key, buffers, packed, lease, listed: [0, 0], lit: null, gone: false };
+		const held: World = {
+			device,
+			key,
+			buffers,
+			packed,
+			lease,
+			listed: [0, 0],
+			lit: null,
+			gone: false,
+		};
 		world = held;
 		const room = await hasRoom(device, () => {
 			for (const size of sizes)
@@ -378,6 +402,16 @@ export function createGpuView(options: {
 			return 'out-of-memory';
 		}
 		for (const [i, part] of parts.entries()) device.queue.writeBuffer(buffers[i]!, 0, part);
+		if (whole.resident) {
+			const { late, ...view } = whole.resident;
+			const shown =
+				late.light.device === device && (await late.light.show({ ...view, target: buffers[3]! }));
+			if (held.gone) return null;
+			if (!shown) {
+				drop();
+				return 'light-lost';
+			}
+		}
 		const packMs = performance.now() - started;
 		status = { ...status, packMs, listsMs: 0, bytes: bytes.gpu };
 		capacity?.registerCache({
@@ -514,6 +548,8 @@ export function createGpuView(options: {
 			height,
 			caustic: eyeSeed !== 0,
 			capacity,
+			filter: await filter,
+			entries,
 		});
 		if (nextDisplay) {
 			if (ready.lost || held.gone) {
@@ -531,12 +567,14 @@ export function createGpuView(options: {
 				ended = true;
 				busy--;
 				batches.close();
+				nextDisplay?.rest();
 			},
 			live: () => !ended && !held.gone && !ready.lost,
 			...(nextDisplay
 				? {
 						resident: {
-							setAlpha: (alpha: Float32Array) => nextDisplay.setAlpha(alpha),
+							setAlpha: (alpha: Float32Array, only: ReadonlySet<number>) =>
+								nextDisplay.setAlpha(alpha, only),
 							patch: (block: TileBlock) => nextDisplay.patchCpuBlock(block),
 							resolve: (passKey: string) => nextDisplay.resolve(passKey),
 							selectUneven: (pixels: readonly number[], share: number) =>
@@ -618,16 +656,33 @@ export function createGpuView(options: {
 					),
 			async own({ shading, capped, stopped }) {
 				const reader = probesReader(entries, shading, capped, eyeSeed !== 0);
-				const sound = await batches.sweep({
-					pipeline: probes,
-					pace: paces.probe,
-					total: width * height,
-					rows: PROBE_ROWS,
-					uniforms,
-					words: (first, count) => [first, count],
-					stopped: () => stopped() || held.gone,
-					read: reader.add,
+				const total = width * height;
+				const sweep = (keep?: Parameters<Batches['sweep']>[0]['keep']) =>
+					batches.sweep({
+						pipeline: probes,
+						pace: paces.probe,
+						total,
+						rows: PROBE_ROWS,
+						uniforms,
+						words: (first, count) => [first, count],
+						stopped: () => stopped() || held.gone,
+						read: reader.add,
+						...(keep ? { keep } : {}),
+					});
+				const sorter = await ready.sorter;
+				const sorted = await sorter.sort({
+					total,
+					kinds: reader.kinds,
+					from: reader.from,
+					trace: sweep,
 				});
+				if (stopped() || held.gone) return null;
+				if (sorted) {
+					if (sorted.uncertain) return null;
+					reader.addSorted(total, sorted);
+					return reader.block();
+				}
+				const sound = await sweep();
 				return sound && !reader.uncertain() ? reader.block() : null;
 			},
 			async trace({ pixels, only, from, to, stopped, add }) {
@@ -829,7 +884,14 @@ export function createGpuView(options: {
 				try {
 					if (!batches) return null;
 					const view = { key: '', width: 1, height: 1, inverseProjection: UNIT, world: UNIT };
-					const sweep: PatchSweep = (mode, seed, paths_, read) =>
+					const over = () => stopped() || held.gone;
+					const sweepOf = (
+						mode: 1 | 2,
+						seed: number,
+						paths_: Uint32Array,
+						read: Parameters<PatchSweep>[3],
+						keep?: Parameters<PatchTrace>[3],
+					) =>
 						batches.sweep({
 							pipeline: paths,
 							pace: paces.path,
@@ -847,20 +909,50 @@ export function createGpuView(options: {
 							),
 							words: (_, count) => [0, count, mode],
 							list: paths_,
-							stopped: () => stopped() || held.gone,
+							stopped: over,
 							read,
+							...(keep ? { keep } : {}),
 						});
-					const shown = daylightShown(caustic.runtime.field);
+					const sweep: PatchSweep = (...asked) => sweepOf(...asked);
 					const { cells } = held.packed;
+					const aim = async (powers: Float64Array) =>
+						(await light(held, ready, powers, { ...targets, powers }, null, clock)) &&
+						(await list(held, ready, 1, clock));
+					const { field } = caustic.runtime;
+					const late = lateSolveIn(field);
+					if (late?.light.shown) {
+						// Its light is here, so the light that patches send on is summed here too.
+						const solver = await ready.patchLight;
+						const rowOf = rowLookup(field.cellIds);
+						late.hold();
+						try {
+							const found = await solver.solve({
+								targets,
+								scene: ctx.scene,
+								trace: (mode, seed, paths_, keep) => sweepOf(mode, seed, paths_, () => {}, keep),
+								shown: field.daylight
+									? {
+											values: late.light.shown,
+											rowOf: Uint32Array.from(cells, ({ cellId }) => rowOf(cellId)),
+										}
+									: null,
+								aim,
+								stopped: over,
+							});
+							if (found !== 'undecided') return found;
+						} finally {
+							late.letGo();
+						}
+					}
+					const shown = await shownOf(field);
 					return await solvePatches({
 						targets,
 						patches,
 						scene: ctx.scene,
 						sweep,
+						here: async () => (await lateField(field)?.fill()) ?? true,
 						shown: shown && ((cell) => shown(cells[cell]!.cellId)),
-						aim: async (powers) =>
-							(await light(held, ready, powers, { ...targets, powers }, null, clock)) &&
-							(await list(held, ready, 1, clock)),
+						aim,
 						...clock,
 					});
 				} finally {
@@ -878,6 +970,19 @@ export function createGpuView(options: {
 			drop();
 		},
 		status: () => status,
+	};
+}
+
+/** What daylight has the cells show, from the CPU or from where it was solved. */
+async function shownOf(field: ReconstructedReceiverField) {
+	const late = lateSolveIn(field);
+	if (!late || !field.daylight) return daylightShown(field);
+	const values = await late.light.readShown();
+	if (!values) throw new Error('light-lost');
+	const rowOf = rowLookup(field.cellIds);
+	return (cellId: string): Rgb | null => {
+		const at = 3 * rowOf(cellId);
+		return at < 0 ? null : [values[at]!, values[at + 1]!, values[at + 2]!];
 	};
 }
 

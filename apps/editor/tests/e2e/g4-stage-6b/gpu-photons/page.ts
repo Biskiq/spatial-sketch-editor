@@ -22,7 +22,7 @@ import { PANES } from './panes';
 import { castBoth } from './patch-rays';
 import type { PhotonProblem } from './problem';
 import { manySheets } from './many-sheets';
-import { gatheredMoments, residentCompared } from './resident';
+import { gatheredMoments, residentCompared, residentLit, domainOfDimCells, residentRepaired } from './resident';
 
 const BLOCK = 256;
 const FIELDS = [
@@ -484,8 +484,20 @@ Object.assign(window, {
 	},
 	launched,
 	repaired,
+	domainOfDimCells,
+	async repairedResident(name: string, roots: number) {
+		const world = await worldOf(name);
+		const states = [{ name: 'before', update: world.update, setup: world.setup }, ...world.edits];
+		const opened = [];
+		for (const { name: edit, update, setup } of states) opened.push({ name: edit, ...(await openWorld(update, setup)) });
+		return residentRepaired(opened, roots);
+	},
 	gathered,
 	manySheets,
+	lit: async (name: string, roots: number) => {
+		const { scene, setup } = await worldOf(name);
+		return residentLit(scene, setup, roots);
+	},
 	resident: async (name: string, roots: number) => {
 		const { scene, setup } = await worldOf(name);
 		return residentCompared(scene, setup, roots);

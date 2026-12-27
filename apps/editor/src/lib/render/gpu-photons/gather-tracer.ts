@@ -23,12 +23,19 @@ import {
 	type GatheredSource,
 	type GatherSheets,
 } from '../g4/receiver-gather';
+import type { GatherHelper } from '../g4/gathered-light';
 import { CANDIDATES, JOIN_DRAWS, RARE_SHARE, type LitPoints } from '../g4/reflected-gather';
-import type { PhotonHelp } from '../g4/solve-help';
+import {
+	GATHERED_PLANE,
+	type GatheredNotes,
+	type GatheredPlanes,
+	type PhotonHelp,
+} from '../g4/solve-help';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from '../g4/spectral-contract';
 import { SPECTRAL_BUNDLE_LANES, WAVELENGTH_NODES, wavelengthTables } from '../g4/wavelength-lanes';
 import { coneSolidAngle } from '../emitters/sampling';
-import type { GpuDevice } from '../gpu-view/device';
+import { MAP_READ, USAGE, type GpuBuffer, type GpuDevice } from '../gpu-view/device';
+import { letGo } from '../gpu-view/let-go';
 import { packScene, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalCapacity } from '../optics/capacity';
 import { packPhotonMaterialsSteps, photonRefusal, Rows } from './photon-pack';
@@ -87,15 +94,17 @@ export function createGpuGatherTracer(options: {
 		},
 		options,
 	);
-	const directRunners = new Map<number, ReturnType<typeof createRecordRunner>>();
+	const directRunners = new Map<string, ReturnType<typeof createRecordRunner>>();
+	let read = { mapCount: 0, mappedBytes: 0 };
 	/** The kernel that keeps evidence for `tracked` sheets; larger ones take fewer cells at a time. */
-	function directRunner(tracked: number) {
-		let made = directRunners.get(tracked);
+	function directRunner(tracked: number, resident = false) {
+		const key = `${tracked}:${resident}`;
+		let made = directRunners.get(key);
 		if (!made) {
 			made = createRecordRunner(
 				{
 					owner: 'gpu-gather-direct',
-					code: gatherProgram({ ...laws, trackedSheets: tracked }),
+					code: gatherProgram({ ...laws, trackedSheets: tracked, resident }),
 					entry: 'gatherDirectReduced',
 					uniformWords: GATHER_UNIFORM_WORDS,
 					asked: GATHER_ASKED,
@@ -108,7 +117,7 @@ export function createGpuGatherTracer(options: {
 				},
 				options,
 			);
-			directRunners.set(tracked, made);
+			directRunners.set(key, made);
 		}
 		return made;
 	}
@@ -145,6 +154,15 @@ export function createGpuGatherTracer(options: {
 		const sheetIndexByPath = new Map(sheetPaths.map((path, index) => [path, index]));
 		const groups = packSheets(rows, sheets, packed, sheetIndexByPath);
 		const sourceRows = sources.map((source) => packGathered(rows, source));
+		const quanta = sources.map(planeQuantum);
+		const planeRow = rows.add(sources.length);
+		const planesFrom = [0];
+		for (const source of sources)
+			planesFrom.push(planesFrom.at(-1)! + cells.count * planeValues(source));
+		for (const [i, quantum] of quanta.entries()) {
+			rows.words(planeRow + i, [planesFrom[i]!]);
+			rows.floats(planeRow + i, [quantum], 1);
+		}
 		const triangles = cells.starts[cells.count]!;
 		const first = rows.add(cells.count + 1 + GATHER_ROWS.triangle * triangles);
 		const corners = first + cells.count + 1;
@@ -240,12 +258,16 @@ export function createGpuGatherTracer(options: {
 			cellCanReduce,
 			sheetPaths,
 			sheetIndexByPath,
+			quanta,
+			planesFrom,
+			planeRow,
 		};
 	}
 
 	function* packDirect(
 		input: Gather,
 		tracked: number,
+		keep: ((planes: KeptPlanes) => void) | null,
 	): Generator<void, RecordTask<GatherRequest, GatherBlock> | string, undefined> {
 		const base = yield* packBase(input);
 		if (typeof base === 'string') return base;
@@ -268,7 +290,25 @@ export function createGpuGatherTracer(options: {
 		const streamOf = ({ source, batch }: GatherRequest) => source * GATHER_BATCHES + (batch ?? 0);
 		const batchesOf = ({ batch, batches }: GatherRequest) => (batch === null ? batches : 1);
 		const mirrored = sources.some(({ kind }) => kind === 'distant');
+		let sink: { rows: number; landed: number } | undefined;
+		if (keep) {
+			if (!cellCanReduce.every((can) => can === 1)) return 'separate-receivers';
+			const words = 4 + 4 * tracked;
+			sink = { rows: base.planesFrom.at(-1)! * 8, landed: sources.length * 16 * words * 4 };
+			keep({
+				cells: cells.count,
+				sheetPaths: trackedSheetPaths,
+				at: base.quanta.map((quantum, i) => ({
+					from: base.planesFrom[i]!,
+					count: base.planesFrom[i + 1]! - base.planesFrom[i]!,
+					quantum,
+				})),
+				words,
+			});
+			uniforms.set([base.planeRow, cells.count, words], 16);
+		}
 		return {
+			...(sink ? { sink } : {}),
 			parts: [packed.geometry, materials.rows, table],
 			spare: mirrored ? sources.length * GATHER_BATCHES * LIT_FLOATS * 4 : 0,
 			uniforms,
@@ -329,6 +369,17 @@ export function createGpuGatherTracer(options: {
 				const { from, to } = request;
 				const batches = batchesOf(request);
 				const count = to - from;
+				if (sink)
+					return {
+						kept: true,
+						sums: new Float64Array(0),
+						shown: null,
+						flux: new Float64Array(0),
+						lit: new Float64Array(0),
+						cells: new Uint32Array(0),
+						light: new Float64Array(0),
+						work: newGatherWork(),
+					};
 				const isShown = request.batch === null && isSampledWhereSeen(sources[request.source]!);
 				const work = newGatherWork();
 				const sums = new Float64Array(batches * count * 3);
@@ -578,8 +629,89 @@ export function createGpuGatherTracer(options: {
 		};
 	}
 
+	/** Copies a stretch of a buffer here. */
+	async function mapped(device: GpuDevice, from: GpuBuffer, at: number, bytes: number) {
+		const { capacity } = options;
+		const lease = capacity?.reserve('gpu-gather-read', { gpu: bytes, cpu: bytes }, 'job-scratch');
+		if (capacity && !lease) return null;
+		const back = device.createBuffer({ size: bytes, usage: USAGE.read | USAGE.to });
+		try {
+			const encoder = device.createCommandEncoder();
+			encoder.copyBufferToBuffer(from, at, back, 0, bytes);
+			device.queue.submit([encoder.finish()]);
+			await back.mapAsync(MAP_READ, 0, bytes);
+			const words = new Uint32Array(back.getMappedRange(0, bytes)).slice();
+			back.unmap();
+			read = { mapCount: read.mapCount + 1, mappedBytes: read.mappedBytes + bytes };
+			return words;
+		} finally {
+			void letGo(device, { buffers: [back], leases: [lease ?? null] });
+		}
+	}
+
+	function keptPlanes(
+		held: { device: GpuDevice; rows: GpuBuffer; landed: GpuBuffer; letGo(): void },
+		{ cells, sheetPaths, at, words }: KeptPlanes,
+		sources: number,
+	): GatheredPlanes {
+		const { device, rows, landed } = held;
+		return {
+			device,
+			buffer: rows,
+			cells,
+			sheetPaths,
+			at,
+			letGo: () => held.letGo(),
+			async notes() {
+				const all = await mapped(device, landed, 0, sources * 16 * words * 4);
+				if (!all) return null;
+				const floats = new Float32Array(all.buffer);
+				const notesOf = (from: number, quantum: number): GatheredNotes | null => {
+					const lit = new Float64Array(GATHER_BATCHES * 2);
+					const sheetLit = new Float64Array(GATHER_BATCHES * sheetPaths.length * 3);
+					let queries = 0;
+					for (let b = 0; b < GATHER_BATCHES; b++) {
+						const note = (from + b) * words;
+						if (all[note] !== 0) return null;
+						queries += all[note + 1]!;
+						lit.set([all[note + 2]!, floats[note + 3]!], 2 * b);
+						for (let s = 0; s < sheetPaths.length; s++) {
+							const o = note + 4 + 4 * s;
+							const total = (all[o + 3]! | 0) * 2 ** 32 + all[o + 2]!;
+							sheetLit.set(
+								[all[o]!, total / quantum, floats[o + 1]!],
+								3 * (b * sheetPaths.length + s),
+							);
+						}
+					}
+					return { lit, queries, sheetLit };
+				};
+				const out = [];
+				for (let s = 0; s < sources; s++) {
+					const direct = notesOf(16 * s, at[s]!.quantum);
+					const reflected = notesOf(16 * s + 8, at[s]!.quantum);
+					if (!direct || !reflected) return null;
+					out.push({ direct, reflected });
+				}
+				return out;
+			},
+			async read(source) {
+				const { from, count, quantum } = at[source]!;
+				if (count === 0) return new Float64Array(cells * GATHERED_PLANE.values);
+				const own = await mapped(device, rows, 8 * from, 8 * count);
+				return (
+					own &&
+					Float64Array.from({ length: cells * GATHERED_PLANE.values }, (_, i) =>
+						i < count ? ((own[2 * i + 1]! | 0) * 2 ** 32 + own[2 * i]!) / quantum : 0,
+					)
+				);
+			},
+		};
+	}
+
 	return {
 		warm: () => {
+			directRunner(GATHER_SHEET_TIERS[0], true).warm();
 			directRunner(GATHER_SHEET_TIERS[0]).warm();
 			runner.warm();
 		},
@@ -595,17 +727,32 @@ export function createGpuGatherTracer(options: {
 				longestSubmissionMs: Math.max(...all.map((status) => status.longestSubmissionMs)),
 				items: total(({ items }) => items),
 				blockMs: total(({ blockMs }) => blockMs),
-				mapCount: total(({ mapCount }) => mapCount),
-				mappedBytes: total(({ mappedBytes }) => mappedBytes),
+				mapCount: total(({ mapCount }) => mapCount) + read.mapCount,
+				mappedBytes: total(({ mappedBytes }) => mappedBytes) + read.mappedBytes,
 			};
 		},
 		gather(input) {
 			const tracked = trackedFor(input.setup.sheetCount);
-			const directSession = directRunner(tracked).begin({
-				most: DIRECT_BLOCK_ITEMS,
-				pack: () => packDirect(input, tracked),
-				onRoom: input.onRoom,
-			});
+			// Evidence of a sheet that is not watched needs the thread that asked, and so does its light.
+			const keep = input.keep === true && input.setup.sheetCount <= tracked;
+			let planes: KeptPlanes | null = null;
+			const open = (resident: boolean) =>
+				directRunner(tracked, resident).begin<GatherRequest, GatherBlock>({
+					most: DIRECT_BLOCK_ITEMS,
+					pack: () => packDirect(input, tracked, resident ? (made) => (planes = made) : null),
+					onRoom: input.onRoom,
+				});
+			let ended = false;
+			let directSession = open(keep);
+			let opening = keep;
+			if (keep)
+				void directSession.ready.then((stands) => {
+					opening = false;
+					if (stands || ended) return;
+					planes = null;
+					directSession = open(false);
+				});
+
 			const mirrored = input.setup.sources.some(({ kind }) => kind === 'distant');
 			const reflectedSession = mirrored
 				? runner.begin({
@@ -617,6 +764,8 @@ export function createGpuGatherTracer(options: {
 			return {
 				helpers() {
 					const dHelper = directSession.helper();
+					// Whoever could take the blocks meanwhile would make light that does not stay.
+					if (!dHelper && opening) return [WAITING];
 					const rHelper = reflectedSession?.helper() ?? null;
 					if (!dHelper || (mirrored && !rHelper)) return [];
 					return [
@@ -635,13 +784,49 @@ export function createGpuGatherTracer(options: {
 						},
 					];
 				},
+				kept: () => {
+					const held = planes && directSession.kept();
+					return held && planes ? keptPlanes(held, planes, input.setup.sources.length) : null;
+				},
 				end() {
+					ended = true;
 					directSession.end();
 					reflectedSession?.end();
 				},
 			};
 		},
 	} satisfies Pick<PhotonHelp, 'gather'> & Record<string, unknown>;
+}
+
+type KeptPlanes = Pick<GatheredPlanes, 'cells' | 'sheetPaths' | 'at'> & {
+	readonly words: number;
+};
+
+/** A source without light, such as a moon by day, leaves nothing and has no room of its own. */
+const planeValues = (source: GatheredSource): number =>
+	brightest(source) === 0
+		? 0
+		: source.kind === 'distant'
+			? GATHERED_PLANE.values
+			: GATHERED_PLANE.sky;
+
+/** Its kernels are not ready yet, but it will take every block. */
+const WAITING: GatherHelper = { alone: true, room: 0, gather: () => Promise.resolve(null) };
+
+/** Most light that a source gives a surface, of any channel. */
+function brightest(source: GatheredSource): number {
+	let most = 0;
+	if (source.kind === 'distant') most = Math.max(...source.irradiance.map(Math.abs));
+	else if (source.field.kind === 'uniform')
+		most = Math.PI * Math.max(...source.field.radiance.map(Math.abs));
+	else for (const value of source.field.rgb) most = Math.max(most, Math.PI * Math.abs(value));
+	return most;
+}
+
+/** Steps of the integers for a source: a sample may bring 65,536 times its light before they are full. */
+function planeQuantum(source: GatheredSource): number {
+	const most = brightest(source);
+	return most > 0 ? 2 ** (34 - Math.ceil(Math.log2(most))) : 1;
 }
 
 /** The groups, and each sheet with its half edges, material and which way each face looks. */

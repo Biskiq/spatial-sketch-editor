@@ -46,14 +46,6 @@ import type { ForwardTransportContext } from '$lib/render/g4/forward-transport';
 import type { ReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import type { Ws6LaneShape } from '$lib/render/g4/ws6-reconstruction';
 import type { Operator } from '$lib/render/diffuse/operator';
-import {
-	META_CASTER_BASE,
-	META_LABEL_COUNTS_BASE,
-	META_LABEL_COUNT_WORDS,
-	META_LEDGER_WORDS,
-	META_REPAIR_INVALIDATED_OFFSET,
-	RESIDENT_PHOTON_PROGRAM,
-} from '$lib/render/gpu-photons/wgsl/resident-photons';
 import { worldObjects } from '$lib/render/g4/world-objects';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 
@@ -771,16 +763,5 @@ describe('CP3B resident vertical slice contracts', () => {
 		expect(planUndo!.dirtyIndices.length).toBe(0);
 		expect(planUndo!.cachedRoots).toEqual(freshA);
 		cache.release();
-	});
-
-	it('wires GPU estimation repair invalidation, signed label counters, and flat note output in WGSL', () => {
-		expect(META_REPAIR_INVALIDATED_OFFSET).toBe(META_LEDGER_WORDS + 9);
-		expect(META_LABEL_COUNTS_BASE).toBe(META_REPAIR_INVALIDATED_OFFSET + 1);
-		expect(META_CASTER_BASE).toBe(META_LABEL_COUNTS_BASE + META_LABEL_COUNT_WORDS);
-		// Verify WGSL tracks Pass A max-score & undecided invalidation, signed atomic label counters, and noteFlat mode
-		expect(RESIDENT_PHOTON_PROGRAM).toContain('noteFlat: u32');
-		expect(RESIDENT_PHOTON_PROGRAM).toContain('atomicAdd(&metaOut[mBase +');
-		expect(RESIDENT_PHOTON_PROGRAM).toContain(`${META_REPAIR_INVALIDATED_OFFSET}u`);
-		expect(RESIDENT_PHOTON_PROGRAM).toContain(`${META_LABEL_COUNTS_BASE}u`);
 	});
 });

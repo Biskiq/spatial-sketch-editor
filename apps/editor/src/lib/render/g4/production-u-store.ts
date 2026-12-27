@@ -21,6 +21,7 @@ import { prepareResponse, type PreparedResponse } from './matte-response';
 import { responseDescriptorKey, type Dir } from './response-eval';
 import { hashString128 } from './measure-stage';
 import type { SurfaceShading } from '../optics/types';
+import { lateTableOf, type LateSolve } from './resident-solve';
 import { createUReceiverStore, type UReceiverStore } from './u-receiver';
 import {
 	U_BAND_STRIDE,
@@ -146,7 +147,26 @@ export type ProductionUCollector = {
 		/** Told the most bytes the rows and the new table will hold together; may refuse. */
 		readonly charge?: (peakBytes: number) => boolean;
 	}): Generator<void, ProductionUStoreOutcome, void>;
+	/**
+	 * Of light whose other rows are on the GPU: what was collected here of a source, at the cells of the
+	 * field. `null` when it is not of the kind that adds up there.
+	 */
+	collectedOf(input: {
+		readonly sourceId: string;
+		readonly roots: number;
+		readonly planarDraws: number;
+		readonly cellOf: (leafId: string) => number;
+	}): CollectedMoments | null;
+	/** The store of light that is on the GPU. The `last` one closes the collector. */
+	lateStore(input: {
+		readonly late: LateSolve;
+		readonly cellOf: (leafId: string) => number;
+		readonly last: boolean;
+	}): ProductionUStoreOutcome;
 };
+
+/** Moments that were collected here, as densities, for whoever has all the others. */
+export type CollectedMoments = { readonly cells: Uint32Array; readonly values: Float64Array };
 
 export type GatheredDeposit = Pick<
 	BoundIncidentDeposit,
@@ -954,8 +974,87 @@ export function* createProductionUCollectorSteps(
 		}
 	}
 
+	const collectedOf: ProductionUCollector['collectedOf'] = ({
+		sourceId,
+		roots,
+		planarDraws,
+		cellOf,
+	}) => {
+		const source = sourceIndex.get(sourceId);
+		if (withheld || source === undefined || sets.some((set) => set.deposits.rows > 0)) return null;
+		const stride = U_MOMENT_STRIDE + U_BAND_STRIDE;
+		const rows = new Map<number, Float64Array>();
+		for (const [set, count] of [
+			[traced, roots],
+			[planar, planarDraws],
+		] as const)
+			for (const [key, row] of set.rowOf) {
+				if (key % sourceCount !== source) continue;
+				const leaf = Math.floor(key / sourceCount);
+				const cell = cellOf(leafIds[leaf]!);
+				if (cell < 0 || !(count > 0)) return null;
+				const scale = 1 / (areas[leaf]! * count);
+				const into = rows.get(cell) ?? new Float64Array(stride);
+				rows.set(cell, into);
+				const [page, at] = [set.moments.page(row), set.moments.offset(row)];
+				for (let k = 0; k < U_MOMENT_STRIDE; k++) into[k]! += page[at + k]! * scale;
+				if (!keepSpectrum) continue;
+				const [bands, from] = [set.bands.page(row), set.bands.offset(row)];
+				for (let k = 0; k < U_BAND_STRIDE; k++)
+					into[U_MOMENT_STRIDE + k]! += bands[from + k]! * scale;
+			}
+		const values = new Float64Array(rows.size * stride);
+		for (const [i, own] of [...rows.values()].entries()) values.set(own, i * stride);
+		return { cells: Uint32Array.from(rows.keys()), values };
+	};
+
+	const lateStore: ProductionUCollector['lateStore'] = ({ late, cellOf, last }) => {
+		if (withheld) return withheldOutcome(withheld, leaves.length, events);
+		if (last) {
+			closed = true;
+			dropRows();
+		}
+		const store = createUReceiverStore({
+			contract: 'g4-u-receiver-store/v1',
+			identity,
+			entries: [],
+			table: lateTableOf({
+				late,
+				plain: {
+					responses: Object.freeze(responses.map((response) => response.descriptor)),
+					sourceIds: Object.freeze([...input.sourceIds]),
+					gains: Object.freeze(input.sourceIds.map(() => 1)),
+					leafIds,
+					leafResponse,
+					depositKeys: new Uint32Array(),
+					depositStarts: new Uint32Array(1),
+					deposits: new Float64Array(),
+					events,
+				},
+				cellOfLeaf: Int32Array.from(leafIds, cellOf),
+				spectrum: keepSpectrum
+					? {
+							laneCount: SPECTRAL_BUNDLE_LANES,
+							laneNodes: new Uint16Array(),
+							laneSizes: new Uint8Array(),
+							laneWeights: new Float32Array(),
+						}
+					: null,
+			}),
+		});
+		return {
+			store,
+			withheldReason: null,
+			entries: leaves.length,
+			events,
+			bytes: productionUStoreAccountedBytes(store),
+		};
+	};
+
 	return {
 		active,
+		collectedOf,
+		lateStore,
 		responseOf(cellId) {
 			const leaf = leafIndex.get(cellId);
 			return leaf !== undefined && responses[leafResponse[leaf]!]!.separable

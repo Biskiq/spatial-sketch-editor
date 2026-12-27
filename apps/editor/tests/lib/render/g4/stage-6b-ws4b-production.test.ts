@@ -312,7 +312,7 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 			variability.meanFluxRelativeSe * Math.sqrt(variability.replicates),
 			9,
 		);
-		expect(variability.crossDomainCovariance).toBe('omitted');
+		expect(variability.crossDomainCovariance).toBe('joint');
 		expect(relit.report.reconstruction).toEqual(first.report.reconstruction);
 
 		// Cold full trace at the same changed sources (fresh capacity, no store).

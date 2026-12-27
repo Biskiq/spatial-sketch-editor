@@ -174,8 +174,8 @@ export function chooseFrozenQuantum(maxTotalAbs: number): number {
 	return 2 ** clamped;
 }
 
-/** Most quanta that one value of one deposit may be; the kernel refuses a source that has more. */
-export const RESIDENT_EVENT_LIMIT = 2 ** 30;
+/** Most quanta that all light of one root may be; the kernel refuses a source that has more. */
+export const RESIDENT_EVENT_LIMIT = 2 ** 38;
 
 /**
  * The quantum of a source on the GPU: a power of two, by which no value up to `most` passes the
@@ -188,12 +188,8 @@ export function residentQuantum(most: number): number {
 	return 2 ** Math.max(-30, Math.min(60, exponent));
 }
 
-/**
- * Whether no sum of `roots` can leave 64 bits, however their light falls: each root leaves at most
- * `deposits`, and all eight lanes of a deposit can land in one band.
- */
-export const residentRootsFit = (roots: number, deposits: number): boolean =>
-	roots * deposits * 8 * RESIDENT_EVENT_LIMIT <= 2 ** 62;
+/** Whether no sum of `roots` can leave 64 bits, even where all their light falls on one cell. */
+export const residentRootsFit = (roots: number): boolean => roots * RESIDENT_EVENT_LIMIT <= 2 ** 62;
 
 /**
  * Convert a finite signed integer in `[-2^53, 2^53]` to two unsigned 32-bit

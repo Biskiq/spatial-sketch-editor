@@ -23,12 +23,20 @@
 // SURFACE=preview makes every edit on the detached Preview, which `previewcold` has opened.
 // DEVICE=private lets the worker solve on a device of its own instead of that of the Canvas.
 // GPULOG=1 writes to gpu.json when the worker submitted to its device, had it done, and read back. Needs DRAWS=1.
+// MODE=incumbent, resident-stochastic or resident-integrated picks the arm that the worker solves with; the shipped one is resident-integrated.
+// SALT=<text> gives every estimation stream (photons, gather, planar) other random numbers; pilots and the plan they make keep theirs.
+// REUSE=off has no solve answered from a whole finished World, so an edit shows what each stage repairs by itself.
+// REPAIR=off traces every root again after an edit, where the GPU would keep those that it does not touch.
+// FRESH=<number> makes every kernel of the worker that solves new to the driver, so that it is compiled as for the first time.
+// arm.json holds the settings, the arm, the salt, the head of the checkout and, for every step, the raw per-source results and the counters of the GPU stages.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
+import { execFileSync } from 'node:child_process';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH } = process.env;
+if (MODE && !['incumbent', 'resident-stochastic', 'resident-integrated'].includes(MODE)) throw new Error(`No arm is called ${MODE}.`);
 if (FAULT && !['before', 'after'].includes(FAULT)) throw new Error('FAULT is before or after.');
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
@@ -76,6 +84,71 @@ const opened = {
 		return code;
 	},
 };
+/** Picks the arm, the random numbers and what may be reused, inside the worker that solves. */
+const arm = {
+	name: 'pick-arm',
+	enforce: 'pre',
+	transform(code, id) {
+		const put = (at, text) => {
+			if (code.split(at).length !== 2) throw new Error(`${id} no longer has one "${at}".`);
+			code = code.replace(at, () => text);
+		};
+		if (/g4\/ws6-caustic-continuation\.ts/.test(id)) {
+			if (SALT) put("const pathStream = (stage: string) => `${job.designEpochTag ?? ''}:${stage}`;", `const pathStream = (stage: string) => \`\${job.designEpochTag ?? ''}:\${stage}\${stage.startsWith('pilot-') ? '' : ${JSON.stringify(':' + SALT)}}\`;`);
+			if (REUSE === 'off') put('CausticRelightableStore | null = observers.relightable ?? null;', 'CausticRelightableStore | null = null;');
+			return code;
+		}
+		if (REPAIR === 'off' && /gpu-photons\/resident-photons\.ts/.test(id)) {
+			put('const prevSnap = repairBySlot.get(slotKey);', 'const prevSnap = undefined as ReturnType<typeof repairBySlot.get>;');
+			return code;
+		}
+		if (!/optics\/scene-host\.ts/.test(id)) return;
+		if (MODE) code = `(globalThis as any).__biskiqG4Mode = ${JSON.stringify(MODE)};\n${code}`;
+		put('const gpuPhotons =', 'const gpuPhotons = (globalThis as any).__gpuPhotons =');
+		// What is copied from the device to here, by the function that asked for it.
+		put('(hostOptions.openDevice ?? openDevice)()', `(hostOptions.openDevice ?? openDevice)().then((device: any) => {
+			const maps: Record<string, { count: number; bytes: number }> = ((globalThis as any).__maps ??= {});
+			if (!device) return device;
+			const fresh = ${Number(FRESH ?? 0)};
+			if (fresh) {
+				const make = device.createShaderModule;
+				device.createShaderModule = function (d: any) {
+					// Every entry point writes a number down for an invocation that there never is. It may not
+					// return there: whatever comes before a barrier has to be the same for all.
+					const own = d.code.replace(/(@compute[^{]*?fn \\w+\\(\\s*@builtin\\(global_invocation_id\\) (\\w+): vec3u[^{]*\\{)/g, (all: string, head: string, g: string) => head + ' if (' + g + '.x == ' + (4000000000 + fresh) + 'u) { neverSeen = ' + fresh + 'u; } ');
+					const code = own === d.code ? own : own + '\\nvar<private> neverSeen: u32;';
+					(globalThis as any).__freshened = ((globalThis as any).__freshened ?? 0) + (code === d.code ? 0 : 1);
+					return make.call(this, { ...d, code });
+				};
+			}
+			const taken = device.takenAlong;
+			device.takenAlong = async function (buffer: any) {
+				const bytes = await taken.call(this, buffer);
+				const own = (maps['device-leave:taken'] ??= { count: 0, bytes: 0 });
+				own.count += bytes ? 1 : 0;
+				own.bytes += bytes?.byteLength ?? 0;
+				return bytes;
+			};
+			const create = device.createBuffer;
+			device.createBuffer = function (d: any) {
+				const buffer = create.call(this, d);
+				if (!(d.usage & 1)) return buffer;
+				const map = buffer.mapAsync;
+				buffer.mapAsync = function (...a: any[]) {
+					const lines = String(new Error().stack).split('\\n').slice(2).filter((l) => /render\\//.test(l) && !/device|let-go/.test(l));
+					const named = (line) => { const [, by, file] = /at (?:async )?(\\S+)?.*\\/([\\w.-]+)\\.ts/.exec(line ?? '') ?? [, '?', '?']; return file + ':' + by; };
+					const own = (maps[named(lines[0]) + (/:(bring|fetch)$/.test(named(lines[0])) ? ' < ' + (lines.map(named).find((n) => !/^(packed-views|resident-solve|resident-light|patch-solve:bring|probe-classes:bring|resident-field-gpu:bring)/.test(n)) ?? named(lines[1])) : /^record-runner/.test(named(lines[0])) && d.label ? ' ' + d.label : '')] ??= { count: 0, bytes: 0 });
+					own.count += 1;
+					own.bytes += a[2] ?? d.size - (a[1] ?? 0);
+					return map.apply(this, a);
+				};
+				return buffer;
+			};
+			return device;
+		})`);
+		return code;
+	},
+};
 /** Tells of every device that a worker opens for itself. */
 const counted = {
 	name: 'count-devices',
@@ -88,7 +161,7 @@ const counted = {
 	},
 };
 const server = await createServer({
-	plugins: [counted, ...(DRAWS ? [opened] : [])],
+	plugins: [arm, counted, ...(DRAWS ? [opened] : [])],
 	root: ed,
 	configFile: ed + '/tests/e2e/g4-stage-6b/vite.config.ts',
 	server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
@@ -331,6 +404,18 @@ try {
 		}
 		return null;
 	};
+	/** What the GPU stages of the worker that solves have counted so far. */
+	const stages = async () => {
+		for (const [id, w] of workers) {
+			if (!/scene\.worker/.test(w.name)) continue;
+			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), freshened: globalThis.__freshened ?? 0, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
+			if (result?.value) return result.value;
+		}
+		return null;
+	};
+	const raw = [];
+	const git = (...args) => execFileSync('git', ['-C', ed, ...args]).toString().trim();
+	const settings = { ed, head: git('rev-parse', 'HEAD'), sources: git('rev-parse', 'HEAD:apps/editor/src'), changed: git('status', '--short', '--', 'src').split('\n').filter(Boolean).length, mode: MODE ?? null, salt: SALT ?? null, reuse: REUSE ?? 'on', repair: REPAIR ?? 'on', fresh: FRESH ?? null, budget: JSON.parse(process.env.BUDGET ?? 'null'), pose: POSE, steps: STEPS, settle: SETTLE, device: DEVICE ?? 'canvas', cpu: cpus()[0].model };
 	const gpuLog = async () => {
 		for (const [id, w] of workers) {
 			if (!/scene\.worker/.test(w.name)) continue;
@@ -483,6 +568,8 @@ try {
 			clocks.frames = { count: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), most: at(1) };
 		}
 		clocks.accuracy = await accuracy(which);
+		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
+		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, raw }, null, 1));
 		if (DRAWS) {
 			await page.waitForTimeout(1000);
 			draws.push({ step: name, holds: await holds(), log: await page.evaluate(() => window.drawLog.splice(0)) });
@@ -530,7 +617,7 @@ try {
 } finally {
 	record.load.push(loadavg());
 	writeFileSync(`${dir}/timeline.json`, JSON.stringify(record, null, 1));
-	if (record.log.length) console.log('errors', JSON.stringify(record.log.slice(0, 5)));
+	if (record.log.length) console.log('errors', JSON.stringify(record.log.slice(0, 40)));
 	await browser.close();
 	await server.close();
 }

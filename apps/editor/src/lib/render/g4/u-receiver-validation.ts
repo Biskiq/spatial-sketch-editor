@@ -21,6 +21,7 @@ import {
 	validateUReceiverSide,
 } from './u-receiver-event-validation';
 import { validateUSupport, validateUReceiverPoint } from './u-receiver-geometry';
+import { isHere } from './packed-views';
 import { keepCheckedRows, validateUReceiverTable, type UReceiverTable } from './u-receiver-table';
 import {
 	U_RECEIVER_QUERY_CONTRACT,
@@ -253,7 +254,10 @@ export function createUReceiverStore(input: UReceiverStore): UReceiverStore {
 	const { table, ...plain } = assertValid('UReceiverStore', readUReceiverStore(input));
 	// Typed rows cannot be frozen; their owner hands them over and never writes them again.
 	const frozen: UReceiverStore = table
-		? Object.freeze({ ...freezeContract(plain), table: Object.freeze({ ...table }) })
+		? Object.freeze({
+				...freezeContract(plain),
+				table: isHere(table) ? Object.freeze({ ...table }) : table,
+			})
 		: freezeContract(plain);
 	if (table) keepCheckedRows(table);
 	REGISTERED_STORES.add(frozen);

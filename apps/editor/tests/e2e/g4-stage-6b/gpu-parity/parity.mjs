@@ -70,6 +70,19 @@ const LIMITS = {
 /** Both read one solution with one set of draws, so hardly anything may be left between them. */
 const STILL_LIMITS = { ...LIMITS, total: 0.001, dark: 0.001, blocks: 0.001 };
 
+/** Same samples, same average: what is left is rounding. */
+const DISPLAY_LIMITS = {
+	/** Pixels with another coverage. */
+	owned: 0,
+	/** Mean distance of the pixels and of the picture, as a share of its light. */
+	off: 1e-4,
+	shift: 1e-5,
+	/** The pixel furthest off, against the mean light. */
+	most: 0.05,
+	/** Colours and normals, the furthest off. */
+	guides: 1e-3,
+};
+
 function compare(reference, traced, t = T7, limits = LIMITS) {
 	const gates = [];
 	const gate = (id, value, limit, detail) =>
@@ -225,6 +238,7 @@ try {
 	});
 	let traced;
 	let stillLife;
+	let display;
 	const errors = [];
 	try {
 		const page = await browser.newPage();
@@ -237,6 +251,7 @@ try {
 		);
 		await timed('open', () => page.waitForFunction(() => window.parity, null, { timeout: 120_000 }));
 		stillLife = await timed('still-life', () => page.evaluate(() => window.stillLife()));
+		display = await timed('display', () => page.evaluate((solution) => window.display(solution), reference.data.solution));
 		traced = await timed('gpu', () => page.evaluate((solution) => window.parity(solution), reference.data.solution));
 	} finally {
 		if (errors.length) console.error(errors.join('\n'));
@@ -249,6 +264,15 @@ try {
 		{ id: 'tracers', pass: byGpu && byCpu, value: `gpu ${byGpu}, cpu ${byCpu}` },
 		...compare(reference.data.pictures, traced.pictures),
 		...compare(stillLife.cpu, stillLife.gpu, T3, STILL_LIMITS).map((gate) => ({ ...gate, id: `still-life.${gate.id}` })),
+		// The picture that stays on the GPU against the one that is read, before the denoiser.
+		...display.flatMap(({ view, ...found }) =>
+			Object.entries(found).map(([name, value]) => ({
+				id: `display.${view}.${name}`,
+				pass: value <= DISPLAY_LIMITS[name],
+				value,
+				limit: DISPLAY_LIMITS[name],
+			})),
+		),
 		...compareSolves(reference.data.solves, traced.solves),
 		// The GPU against itself: caustic light may not touch the ordinary light under it.
 		...Object.entries(traced.ordinary).map(([view, { pixels, changed }]) => ({

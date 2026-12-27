@@ -23,8 +23,12 @@
  * non-proportional chromaticity → replay; any residual-source gain edit →
  * replay.
  */
+import { lateOf, withLate, type LateLight } from './packed-views';
+import { lateSolveFrom, onceMade, regainedSolveOf, type LateSolve } from './resident-solve';
+import type { FieldDaylight } from './received-daylight';
 import {
 	packedCells,
+	lateField,
 	packedFieldOf,
 	packedRadii,
 	type PackedField,
@@ -117,7 +121,7 @@ export type RetainedSourceMoment = {
 	readonly baseGain: number;
 	/** Summed across domains: Σ_D ∫_D L_base dA, linear RGB. */
 	readonly integratedFluxBase: readonly [number, number, number];
-	/** Summed across domains: covariance full matrix (symmetric 3×3), or null if omitted. */
+	/** Of all domains together: covariance full matrix (symmetric 3×3), or null if omitted. */
 	readonly integratedCovarianceBase: readonly (readonly number[])[] | null;
 	readonly covarianceEstimator: string | null;
 	readonly covarianceSamplingLaw: string | null;
@@ -543,7 +547,7 @@ const LUMA_WEIGHTS: readonly [number, number, number] = [0.2126, 0.7152, 0.0722]
  * Exact gain-scaled variability report from retained moment summaries.
  * Flux scales by `g`; variance scales by `g²`; the standard error and the
  * replicate relative SD follow from the same moment formulas used at capture.
- * Cross-domain covariance remains `omitted` as accepted by WS6-measure/5c.
+ * The covariance is of all domains together, but for a single replicate, where only that of each is known.
  */
 export function variabilityFromRetainedStatistics(
 	statistics: readonly RetainedSourceMoment[],
@@ -582,7 +586,11 @@ export function variabilityFromRetainedStatistics(
 		meanFlux,
 		meanFluxRelativeSe: relativeSe,
 		singleReplicateRelativeSd: relativeSe * Math.sqrt(design.replicates),
-		crossDomainCovariance: 'omitted',
+		crossDomainCovariance: statistics.every(
+			({ covarianceEstimator }) => covarianceEstimator !== 'within-replicate-iid',
+		)
+			? 'joint'
+			: 'omitted',
 	};
 }
 
@@ -715,6 +723,7 @@ function freeMemory(entry: InternalEntry): void {
 	if (entry.lease && !entry.lease.released()) entry.lease.release();
 	entry.lease = null;
 	for (const hold of entry.holds) hold.release();
+	lateOf(entry.retained.sources[0])?.letGo();
 	entry.holds = [];
 }
 
@@ -815,6 +824,13 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 		 * On a hit the entry is pinned immediately for the caller's producer pass
 		 * and the caller must call `releaseHandle(entry.id)` when done.
 		 */
+		/** Lets go of light that went with its GPU. What was taken along from it is brought here. */
+		async dropLost(): Promise<void> {
+			for (const entry of [...state.entries.values()]) {
+				const late = lateOf(entry.retained.sources[0]);
+				if (late?.gone && !(await late.fill())) releaseEntry(state, entry);
+			}
+		},
 		acquire(context: RelightTransportContext): RelightLookupResult {
 			this.observe(context.transportKey);
 			const active = state.recent[0];
@@ -945,6 +961,9 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			}
 
 			// One folded residual bucket for sources beyond top-K.
+			const late = lateField(field);
+			if (late && !late.filled && residualSources.length)
+				return { ok: false, reason: 'light-on-gpu' };
 			let residualValues: Float64Array | null = null;
 			for (const id of residualSources) {
 				const source = packedSource.get(id);
@@ -1061,6 +1080,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				cacheId,
 				retainedGraph,
 			};
+			late?.hold();
 			state.entries.set(id, entry);
 			state.currentKey = context.transportKey;
 			state.stores += 1;
@@ -1177,8 +1197,66 @@ export type RecombineRetainedResult =
 			readonly ok: true;
 			readonly field: ReconstructedReceiverField;
 			readonly minCombinedValue: number;
+			/** Its light, where that is still on the GPU: the caller holds it once. */
+			readonly late: LateSolve | null;
 	  }
 	| { readonly ok: false; readonly reason: string };
+
+/** Kept light under new gains, without any of it being read here. `null` when it is here already. */
+async function regainedOf(
+	late: LateLight,
+	{ retained }: Pick<RetainedRelightEntry, 'retained'>,
+	gains: ReadonlyMap<string, number>,
+) {
+	const solve = lateSolveFrom(late);
+	const light = solve && (await solve.light.regained(Object.fromEntries(gains)));
+	if (!light) return null;
+	const own = regainedSolveOf(solve, light);
+	return {
+		late: own,
+		letGo: () => own.letGo(),
+		/** A bound: every source has its least at some cell, and gains are not negative. */
+		least: retained.sources.reduce(
+			(sum, { sourceId }) =>
+				sum +
+				gains.get(sourceId)! *
+					light.pages
+						.get(sourceId)!
+						.checks.slice(0, 3)
+						.reduce((min, { minValue }) => Math.min(min, minValue), 0),
+			0,
+		),
+		sourceOf: (source: PackedSource, factor: number): PackedSource => {
+			const { values: _, ...plain } = Object.getOwnPropertyDescriptors(source);
+			return withLate(
+				{
+					...(Object.defineProperties({}, plain) as Omit<PackedSource, 'values'>),
+					gainFactor: source.gainFactor * factor,
+				},
+				own,
+				{ values: () => source.values },
+			);
+		},
+		packedOf: (plain: Omit<PackedField, 'combined'>): PackedField =>
+			withLate(plain, own, {
+				combined: onceMade(() => {
+					const sum = new Float64Array(plain.cellIds.length * plain.dimension);
+					for (const { values, gainFactor } of plain.sources)
+						for (let k = 0; k < sum.length; k++) sum[k]! += values[k]! * gainFactor;
+					return sum;
+				}),
+			}),
+		daylightOf: (daylight: FieldDaylight): FieldDaylight => ({
+			...daylight,
+			sources: daylight.sources.map((entry) =>
+				withLate({ source: entry.source }, own, {
+					irradiance: () => entry.irradiance,
+					shown: () => entry.shown,
+				}),
+			),
+		}),
+	};
+}
 
 /**
  * Recombine a retained field for the classified gains. Transport is not
@@ -1211,15 +1289,29 @@ export async function recombineRetainedField(
 	}
 	const density = entry.dimension;
 	const yieldEvery = Math.max(1, options.yieldEvery ?? 512);
+	const late = lateOf(entry.retained.sources[0]);
+	// Light that is on the GPU gets its new gains there. Else it comes here once.
+	const regained = late && !entry.residualValues ? await regainedOf(late, entry, factors) : null;
+	if (options.shouldStop?.()) {
+		regained?.letGo();
+		return { ok: false, reason: 'cancelled' };
+	}
+	if (late && !regained && !(await late.fill())) return { ok: false, reason: 'light-lost' };
 	const { areas } = entry.retained;
-	const combined = entry.residualValues
-		? entry.residualValues.slice()
-		: new Float64Array(entry.cellIds.length * density);
+	const combined = regained
+		? null
+		: entry.residualValues
+			? entry.residualValues.slice()
+			: new Float64Array(entry.cellIds.length * density);
 	const packedSources: PackedSource[] = [];
 	for (const source of entry.retained.sources) {
 		const factor = factors.get(source.sourceId)!;
-		packedSources.push({ ...source, gainFactor: source.gainFactor * factor });
-		if (factor === 0) continue;
+		packedSources.push(
+			regained
+				? regained.sourceOf(source, factor)
+				: { ...source, gainFactor: source.gainFactor * factor },
+		);
+		if (!combined || factor === 0) continue;
 		for (let k = 0; k < combined.length; k++) {
 			if (k > 0 && k % (yieldEvery * density) === 0) {
 				if (options.shouldStop?.()) return { ok: false, reason: 'cancelled' };
@@ -1229,7 +1321,9 @@ export async function recombineRetainedField(
 		}
 		if (options.shouldStop?.()) return { ok: false, reason: 'cancelled' };
 	}
-	const minimum = combined.reduce((min, value) => Math.min(min, value), Number.POSITIVE_INFINITY);
+	const minimum = combined
+		? combined.reduce((min, value) => Math.min(min, value), Number.POSITIVE_INFINITY)
+		: regained!.least;
 	const minCombinedValue = Number.isFinite(minimum) ? minimum : 0;
 	const sources: Record<string, ReconstructedReceiverField['sources'][string]> = {};
 	for (const sourceId of entry.retainedChannels) {
@@ -1261,13 +1355,16 @@ export async function recombineRetainedField(
 		channelSignedness: template.channelSignedness,
 		channelUnits: template.channelUnits,
 		cellIds: entry.cellIds,
-		cells: packedCells({
-			cellIds: entry.cellIds,
-			dimension: density,
-			areas,
-			combined,
-			sources: packedSources,
-		}),
+		cells: packedCells(
+			combined
+				? { cellIds: entry.cellIds, dimension: density, areas, combined, sources: packedSources }
+				: regained!.packedOf({
+						cellIds: entry.cellIds,
+						dimension: density,
+						areas,
+						sources: packedSources,
+					}),
+		),
 		sources: Object.freeze(sources),
 		collapsedHistoryFraction: template.collapsedHistoryFraction,
 		omittedMassBound: template.omittedMassBound,
@@ -1280,7 +1377,9 @@ export async function recombineRetainedField(
 				template.diagnostics.hasNegativePublishedTotal || minCombinedValue < 0,
 			maxInheritedCountFraction: template.diagnostics.maxInheritedCountFraction,
 		}),
-		...(template.daylight ? { daylight: template.daylight } : {}),
+		...(template.daylight
+			? { daylight: regained ? regained.daylightOf(template.daylight) : template.daylight }
+			: {}),
 	}) as ReconstructedReceiverField;
-	return { ok: true, field, minCombinedValue };
+	return { ok: true, field, minCombinedValue, late: regained?.late ?? null };
 }

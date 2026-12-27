@@ -568,8 +568,15 @@ export function createTileHelpers(options: {
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
 				refused: () => options.photons?.refused?.() ?? null,
-				gather(setup) {
-					gathering ??= options.photons?.gather({ scene, setup, onRoom }) ?? null;
+				gathered() {
+					const planes = gathering?.kept?.() ?? null;
+					// All of it is there: whatever else it was gathered with can go.
+					if (planes) gathering?.end();
+					return planes;
+				},
+				lightSolver: async () => (await options.photons?.lightSolver?.()) ?? null,
+				gather(setup, { keep = false } = {}) {
+					gathering ??= options.photons?.gather({ scene, setup, keep, onRoom }) ?? null;
 					void task.prepared.then(() => {
 						for (const helper of task.held()) {
 							const message: TileMessage = { kind: 'gather-setup', id: task.id, setup };

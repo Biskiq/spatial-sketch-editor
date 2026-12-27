@@ -30,7 +30,9 @@ import {
 	evaluateBeamOnReceiverTriangle,
 	nodeWavelength,
 	preCullDrawBlockers,
+	glassPassage,
 	preCullGroupSeg3Blockers,
+	solidContacts,
 	smoothSheetTransfer,
 	spectralNodeDual,
 	type PlanarWordDispatchTable,
@@ -585,6 +587,7 @@ export function* integratePlanarWordsSteps(
 		const [s0, s1] = hashWords128(`planar-words/v1:${seed}:${source.sourceId}`);
 
 		for (const word of words) {
+			const contacts = solidContacts(blockers, word);
 			const skyCone = source.kind === 'sky' ? conservativeSheetSolidCone(word) : null;
 
 			for (let r = 0; r < replicates; r++) {
@@ -737,6 +740,8 @@ export function* integratePlanarWordsSteps(
 						beamsEvaluated += beams.length;
 
 						for (const beam of beams) {
+							const glass = glassPassage(beam, contacts);
+							if (glass === 'blocked') continue;
 							// Project beam exit polygon onto each candidate chart plane and cull by AABB!
 							let s3MinX = Infinity,
 								s3MinY = Infinity,
@@ -810,6 +815,8 @@ export function* integratePlanarWordsSteps(
 									s3MaxX,
 									s3MaxY,
 									s3MaxZ,
+									contacts,
+									glass,
 								);
 								if (preCulled.fullyOccluded) continue;
 

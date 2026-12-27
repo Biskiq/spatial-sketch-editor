@@ -6,7 +6,7 @@
  * and raw densities are kept only where light landed. `field.cells` stays
  * readable as records that are built on access.
  */
-import { packedRecord, rowLookup } from './packed-views';
+import { isHere, lateOf, packedRecord, rowLookup } from './packed-views';
 import type {
 	ReconstructedCellSource,
 	ReconstructedReceiverCell,
@@ -67,9 +67,24 @@ function readSparse({ rows, values }: SparseRows, row: number, width: number): n
 	return new Array<number>(width).fill(0);
 }
 
+/** The light of all sources in a cell. While it is on the GPU, that cell alone is asked for. */
+function combinedAt(packed: PackedField, row: number): number[] {
+	const { dimension: d, sources } = packed;
+	const late = lateOf(packed);
+	if (!late || late.filled) return Array.from(packed.combined.subarray(row * d, (row + 1) * d));
+	const cell = late.cell(row);
+	return Array.from({ length: d }, (_, c) =>
+		sources.reduce(
+			(sum, { sourceId, gainFactor }) => sum + gainFactor * cell.get(sourceId)![c]!,
+			0,
+		),
+	);
+}
+
 /** The records of `packed`, built on access. */
 export function packedCells(packed: PackedField): ReconstructedReceiverField['cells'] {
-	const { cellIds, dimension: d, areas, combined, sources } = packed;
+	// The values may still be on the GPU, so they are asked for only when a cell is read.
+	const { cellIds, dimension: d, areas, sources } = packed;
 	const sourceAt = (source: PackedSource, row: number): ReconstructedCellSource => ({
 		sourceId: source.sourceId,
 		valuesBase: Array.from(source.values.subarray(row * d, (row + 1) * d)),
@@ -84,13 +99,13 @@ export function packedCells(packed: PackedField): ReconstructedReceiverField['ce
 	const cellAt = (row: number): ReconstructedReceiverCell => ({
 		cellId: cellIds[row]!,
 		coveredAreaM2: areas[row]!,
-		combinedValues: Array.from(combined.subarray(row * d, (row + 1) * d)),
+		combinedValues: combinedAt(packed, row),
 		// Most readers want only the combined value.
 		get perSource() {
 			return Object.fromEntries(sources.map((s) => [s.sourceId, sourceAt(s, row)]));
 		},
 	});
-	const cells = packedRecord(cellIds, rowLookup(cellIds), cellAt, [areas, combined, sources]);
+	const cells = packedRecord(cellIds, rowLookup(cellIds), cellAt, [packed]);
 	PACKED_FIELDS.set(cells, packed);
 	return cells;
 }
@@ -142,6 +157,10 @@ export function packedFieldOf(
 	};
 }
 
+/** The light of a field that may still be on the GPU. */
+export const lateField = (field: ReconstructedReceiverField | undefined) =>
+	field && lateOf(PACKED_FIELDS.get(field.cells));
+
 /** Reads one source's solved base value by position in `field.cellIds`, or null if it has none. */
 export function sourceValueReader(
 	field: ReconstructedReceiverField,
@@ -180,6 +199,12 @@ const daylightBytes = ({ daylight }: ReconstructedReceiverField): number =>
 /** Bytes of the numbers a field stores. */
 export function fieldValueBytes(field: ReconstructedReceiverField): number {
 	const packed = PACKED_FIELDS.get(field.cells);
+	// What is on the GPU is charged there, and its copy here by whoever brings it.
+	if (packed && !isHere(packed))
+		return packed.sources.reduce(
+			(sum, { radii }) => sum + radii.byteLength,
+			packed.areas.byteLength,
+		);
 	if (packed)
 		return packed.sources.reduce(
 			(sum, { values, densities, radii }) =>

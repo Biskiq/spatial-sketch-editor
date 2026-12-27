@@ -5,11 +5,26 @@ import { eachGathered } from '$lib/render/g4/gather-block';
 import { matteResponseOf } from '$lib/render/g4/matte-response';
 import { createProductionUCollector, type ProductionUCollector } from '$lib/render/g4/production-u-store';
 import { mergeResidentFields, residentFieldOf } from '$lib/render/g4/resident-results';
-import type { ResidentPhotonBeginInput, ResidentPhotonSourceResult, SolveHelp } from '$lib/render/g4/solve-help';
+import { WS6_BASE_ROOTS, ws6ProductionPlanSteps } from '$lib/render/g4/ws6-allocation';
+import { GATHERED_PLANE, type ResidentPhotonBeginInput, type ResidentPhotonSourceResult, type SolveHelp } from '$lib/render/g4/solve-help';
 import { U_BAND_STRIDE } from '$lib/render/g4/u-receiver-table';
 import { NODE_BAND, projectSpectralBundle, spectralBundleStride } from '$lib/render/g4/wavelength-lanes';
 import { openCausticContinuation, type ForwardTracerSetup } from '$lib/render/g4/ws6-caustic-continuation';
 import { createGpuResidentPhotons } from '$lib/render/gpu-photons/resident-photons';
+import { createResidentFieldGpuOps } from '$lib/render/gpu-photons/resident-field-gpu';
+import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
+import { reflectsBroadly } from '$lib/render/g4/reflected-gather';
+import { packGatherCellsSteps } from '$lib/render/g4/gather-block';
+import { reconstructLanesSteps } from '$lib/render/g4/shared-lanes';
+import { ws6FieldOperatorSteps } from '$lib/render/g4/caustic-producer';
+import { helmert } from '$lib/render/g4/ws6-field-noise';
+import { createGpuGatherTracer } from '$lib/render/gpu-photons/gather-tracer';
+import { PAGE } from '$lib/render/gpu-photons/wgsl/resident-light';
+import { terminalMomentsOf } from '$lib/render/g4/resident-solve';
+import { createResidentLightSolver, type LightSlot, type ResidentSourceLight } from '$lib/render/gpu-photons/resident-light';
+import { createGpuNeumannReconstructor, packWs6OperatorForGpu } from '$lib/render/gpu-photons/resident-reconstruct-gpu';
+import { i53ToLimbs, residentQuantum } from '$lib/render/g4/resident-pages';
+import { openDevice, USAGE } from '$lib/render/gpu-view/device';
 import { drainSteps } from '$lib/render/optics/cooperative';
 import type { OpticalScene } from '$lib/render/optics/scene';
 
@@ -86,6 +101,14 @@ function movedOf(a: ReadonlyMap<number, number[]>, b: ReadonlyMap<number, number
 		}
 	return { moved: all > 0 ? moved / all : moved > 0 ? 1 : 0, total: all > 0 ? Math.abs(theirs - mine) / all : 0 };
 }
+
+
+const joined = (a: Float64Array, b: Float64Array) => {
+	const all = new Float64Array(a.length + b.length);
+	all.set(a);
+	all.set(b, a.length);
+	return all;
+};
 
 export async function residentCompared(scene: OpticalScene, setup: ForwardTracerSetup, roots: number) {
 	const asked = await askedOf(scene, setup);
@@ -176,6 +199,129 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 	return { sources, leaves: leafIds.length, status: photons.status() };
 }
 
+/** One domain of many cells, each of them dim beside the most that the source could bring to one. */
+export async function domainOfDimCells() {
+	const [cells, watts, replicates] = [100, 10, 8];
+	const device = (await openDevice())!;
+	const ops = await createResidentFieldGpuOps(device);
+	// The sun of the counterexample: irradiance 1000 into an aperture of radius 10.
+	const quantum = residentQuantum(1000 * Math.PI * 100 * 4 * 64 * 1024);
+	const words = new Uint32Array(replicates * cells * 6);
+	for (let i = 0; i < words.length / 2; i++) words.set(i53ToLimbs(watts * quantum), 2 * i);
+	const [leaves, domains] = [words, new Uint32Array(cells)].map((data) => {
+		const buffer = device.createBuffer({ size: data.byteLength, usage: USAGE.storage | USAGE.to });
+		device.queue.writeBuffer(buffer, 0, data);
+		return buffer;
+	});
+	const totals = await ops.reduceDomains({ accumLeaf: leaves!, leafDomain: domains!, leafCount: cells, replicates, domainCount: 1, quantum, rootsPerReplicate: 1 });
+	return { expected: cells * watts, totals: Array.from(totals!) };
+}
+
+/** Everything of a source that its roots decide, as text: two of the same roots have to agree in every bit. */
+const textOf = (result: ResidentPhotonSourceResult) => {
+	const { elapsedMs: _, ...kept } = result;
+	return Object.fromEntries(
+		Object.entries(kept).map(([part, value]) => [
+			part,
+			JSON.stringify(value, (_, v) =>
+				v instanceof Map ? [...v].sort(([a], [b]) => (a < b ? -1 : 1)) : ArrayBuffer.isView(v) ? Array.from(v as Float64Array, String) : v,
+			),
+		]),
+	);
+};
+
+/** The plan of a solve, aims and all, with as many roots as are traced here. */
+function withRoots(setup: ForwardTracerSetup, perReplicate: number, before?: ForwardTracerSetup): ForwardTracerSetup {
+	const aimsOf = ({ sourceId, aims }: ForwardTracerSetup['plan']['sources'][number]) => {
+		const kept = before?.plan.sources.find((source) => source.sourceId === sourceId)?.aims;
+		const boxes = (of: typeof aims) => (of?.aimed ?? []).map(([path]) => path).sort().join();
+		return kept && boxes(kept) === boxes(aims) ? { aims: kept } : {};
+	};
+	const exponent = Math.max(0, Math.ceil(Math.log2((perReplicate * setup.plan.replicateCount) / WS6_BASE_ROOTS)));
+	const { contract: _, planKey: __, milestones: ___, deterministicZeroSources: ____, terminalTargets: _____, sources, ...rest } = setup.plan;
+	const made = drainSteps(
+		ws6ProductionPlanSteps({
+			...rest,
+			sources: sources.map((source) => ({ ...source, ...aimsOf(source), exponent, targetRoots: WS6_BASE_ROOTS * 2 ** exponent })),
+		}),
+	);
+	if (!made.ok) throw new Error(made.message);
+	const budget = { ...setup.job.budget!, rootsPerReplicate: (WS6_BASE_ROOTS * 2 ** exponent) / setup.plan.replicateCount };
+	return { ...setup, plan: made.plan, job: { ...setup.job, budget } };
+}
+
+/**
+ * One edit after another, at the roots that a solve traces: by photons that saw the World before, and by
+ * photons that saw nothing.
+ */
+export async function residentRepaired(states: readonly { name: string; scene: OpticalScene; setup: ForwardTracerSetup }[], roots: number) {
+	// More is repaired here than pays, to see that it is right.
+	const photons = createGpuResidentPhotons({ repairShare: 0.5 });
+	const result = [];
+	let last: ForwardTracerSetup | undefined;
+	let leftBefore: ReadonlyMap<string, number> = new Map();
+	for (const { name: edit, scene, setup } of states) {
+		// Paths are compared at one aim, as the solve of an edit keeps it while it serves (`choosePathBudget`).
+		const planned: ForwardTracerSetup = withRoots(setup, roots, last);
+		last = planned;
+		const asked = await askedOf(scene, planned);
+		const trace = async (own: typeof photons) => {
+			const session = own.begin({ scene, ...asked });
+			if (!(await session.ready)) throw new Error(own.status().refused ?? 'not-ready');
+			const traced: { sourceId: string; ms: number; found: ResidentPhotonSourceResult | null; hit: boolean }[] = [];
+			for (const { source: { sourceId } } of asked.contexts) {
+				if (!session.accepts(sourceId)) continue;
+				const [hits, from] = [own.status().repairHits, performance.now()];
+				const found = await session.traceSource({ sourceId, replicates: asked.replicates, rootsPerReplicate: roots, stopped: () => false });
+				traced.push({ sourceId, ms: performance.now() - from, found, hit: own.status().repairHits > hits });
+			}
+			session.end();
+			return traced;
+		};
+		const before = photons.status();
+		const mine = await trace(photons);
+		const after = photons.status();
+		const fresh = createGpuResidentPhotons({});
+		const theirs = await trace(fresh);
+		const apart: string[] = [];
+		for (const [i, { sourceId, found }] of mine.entries()) {
+			const other = theirs[i]!.found;
+			if (!found || !other) {
+				apart.push(`${sourceId}: refused ${after.refused ?? fresh.status().refused}`);
+				continue;
+			}
+			const [a, b] = [textOf(found), textOf(other)];
+			for (const part of Object.keys(a))
+				if (a[part] !== b[part]) {
+					const at = [...a[part]!].findIndex((c, k) => c !== b[part]![k]);
+					apart.push(`${sourceId}: ${part} ${a[part]!.slice(Math.max(0, at - 60), at + 40)} for ${b[part]!.slice(at, at + 40)}`);
+				}
+		}
+		const left = new Map(mine.map(({ sourceId, found }) => [sourceId, found?.undecidedCount ?? 0]));
+		const msOf = (all: typeof mine, hit: boolean) => Math.round(all.reduce((sum, { ms }, i) => sum + (mine[i]!.hit === hit ? ms : 0), 0));
+		result.push({
+			edit,
+			sources: mine.length,
+			repaired: after.repairHits - before.repairHits,
+			undone: after.undoHits - before.undoHits,
+			reused: after.repairRootsReused - before.repairRootsReused,
+			retraced: after.repairRootsRetraced - before.repairRootsRetraced,
+			declined: after.repairDeclined,
+			undecided: theirs.reduce((sum, { found }) => sum + (found?.undecidedCount ?? 0), 0),
+			/** Repaired sources that leave more roots to the CPU than before the edit. */
+			leftMore: mine.filter(({ sourceId, hit }) => hit && left.get(sourceId)! > (leftBefore.get(sourceId) ?? 0)).length,
+			/** Of the repaired sources alone. */
+			ms: msOf(mine, true),
+			freshMs: msOf(theirs, true),
+			apart,
+		});
+		fresh.release();
+		leftBefore = left;
+	}
+	photons.release();
+	return result;
+}
+
 /** The moments and bands that the samples or sums of a gathered block come to, over all its cells. */
 export function gatheredMoments(block: GatherBlock, setup: GatherSetup, _request: GatherRequest): Float64Array {
 	const out = new Float64Array(4 + U_BAND_STRIDE);
@@ -206,4 +352,295 @@ export function gatheredMoments(block: GatherBlock, setup: GatherSetup, _request
 	for (let i = 0; moments && i < moments.moments.length; i++) out[i % 4]! += moments.moments[i]!;
 	for (let i = 0; moments?.bands && i < moments.bands.length; i++) out[4 + (i % U_BAND_STRIDE)]! += moments.bands[i]!;
 	return out;
+}
+
+/**
+ * The light of a solve that never leaves the GPU, against the same integers brought here, added in
+ * doubles and reconstructed by the CPU: every page, the sums of slots and the noise of the field.
+ */
+export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup, roots: number) {
+	const asked = await askedOf(scene, setup);
+	const device = (await openDevice())!;
+	const photons = createGpuResidentPhotons({ device: async () => device });
+	const session = photons.begin({ scene, ...asked });
+	if (!(await session.ready)) return { refused: photons.status().refused };
+	const { replicates, mesh, bindings, leafPatchKeys, contexts, shadingByMaterialId } = asked;
+	const leaves = mesh.cells.filter((cell) => cell.isLeaf).sort((a, b) => (a.cellId < b.cellId ? -1 : 1));
+	const n = leaves.length;
+	const areas = Float64Array.from(leaves, (leaf) => leaf.coveredAreaM2);
+	const { fog, weather, rectEmitters, shading } = contexts[0]!;
+	const sheets = drainSteps(gatherSheetsSteps(scene));
+	/** Nothing is gathered where there is no sheet to gather through. */
+	const gathered = sheets.groups.length ? contexts.map(({ source }) => source).filter(isGatheredSource) : [];
+	const own: GatherSetup = {
+		cells: drainSteps(packGatherCellsSteps(mesh, leaves, bindings, leafPatchKeys)),
+		sources: gathered,
+		sheetCount: sheets.byPath.size,
+		air: { fog, weather, rectEmitters } as GatherSetup['air'],
+		seed: 12345,
+		receivers: shadingByMaterialId,
+		surfaces: shading,
+	};
+	const samples = { direct: 4, reflected: 2 };
+	const requests: GatherRequest[] = [];
+	const broad = [...shading.values()].some(reflectsBroadly);
+	for (const [source, { kind }] of gathered.entries())
+		for (const batch of kind === 'distant' && broad ? [null, 0, 1, 2, 3, 4, 5, 6, 7] : [null])
+			for (let from = 0, size = batch === null ? 256 : 1024; from < n; from += size)
+				requests.push({ source, from, to: Math.min(n, from + size), samples: batch === null ? samples.direct : samples.reflected, batches: 8, batch, visit: 0 });
+	const tracer = createGpuGatherTracer({ device: async () => device });
+	const gather = async (keep: boolean) => {
+		let tell = () => {};
+		const held = tracer.gather({ scene, setup: own, keep, onRoom: () => tell() });
+		for (let i = 0; i < 1200 && !(held.helpers()[0]?.room! > 0) && !tracer.status().refused; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+		const [helper] = held.helpers();
+		if (!helper) throw new Error(`no-gatherer: ${tracer.status().refused}`);
+		const from = performance.now();
+		const blocks: Promise<GatherBlock | null>[] = [];
+		for (const request of requests) {
+			while (helper.room <= 0) await new Promise<void>((resolve) => (tell = resolve));
+			blocks.push(helper.gather(request));
+		}
+		return { held, blocks: await Promise.all(blocks), ms: performance.now() - from };
+	};
+	const [rows, kept] = gathered.length ? [await gather(false), await gather(true)] : [null, null];
+	const planes = kept?.held.kept?.();
+	const notes = await planes?.notes();
+	if (gathered.length && (!planes || !notes)) return { refused: `planes: ${tracer.status().refused}` };
+
+	/** Worst of `b` against `a`, over the size of the largest of `a`. */
+	const off = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+		let [most, worst] = [0, a.length === b.length ? 0 : Number.POSITIVE_INFINITY];
+		for (let i = 0; i < a.length; i++) {
+			most = Math.max(most, Math.abs(a[i]!));
+			worst = Math.max(worst, Math.abs(a[i]! - b[i]!));
+		}
+		return most > 0 ? worst / most : worst;
+	};
+	const worst: Record<string, number> = {};
+	const note = (part: string, value: number) => void (worst[part] = Math.max(worst[part] ?? 0, value));
+	const plane = new Map<number, Float64Array>();
+	for (const s of gathered.keys()) {
+		if (!planes || !notes || !rows) break;
+		const here = (await planes.read(s))!;
+		plane.set(s, here);
+		const sums = new Float64Array(n * 48);
+		const lit = new Float64Array(32);
+		const moments = new Float64Array(n * 40);
+		const shown = new Float64Array(n * 3);
+		const sheetLit = new Float64Array(2 * 8 * planes.sheetPaths.length * 3);
+		for (const [i, request] of requests.entries()) {
+			if (request.source !== s) continue;
+			const block = rows.blocks[i]!;
+			const mirrored = request.batch !== null;
+			const count = request.to - request.from;
+			for (let k = 0; k < block.sums.length; k++) {
+				const b = (request.batch ?? Math.floor(k / (3 * count))) + (mirrored ? 8 : 0);
+				sums[(b * n + request.from) * 3 + (k % (3 * count))]! += block.sums[k]!;
+			}
+			for (let b = 0; b < block.lit.length / 2; b++) {
+				const at = 2 * ((request.batch ?? b) + (mirrored ? 8 : 0));
+				lit[at]! += block.lit[2 * b]!;
+				lit[at + 1] = Math.max(lit[at + 1]!, block.lit[2 * b + 1]!);
+				for (let p = 0; block.sheetLit && p < planes.sheetPaths.length; p++) {
+					const [to, from] = [3 * ((at / 2) * planes.sheetPaths.length + p), 3 * (b * planes.sheetPaths.length + p)];
+					sheetLit[to]! += block.sheetLit[from]!;
+					sheetLit[to + 1]! += block.sheetLit[from + 1]!;
+					sheetLit[to + 2] = Math.max(sheetLit[to + 2]!, block.sheetLit[from + 2]!);
+				}
+			}
+			if (block.shown) for (let k = 0; k < block.shown.length; k++) shown[3 * request.from + k]! += block.shown[k]!;
+			for (const [k, cell] of (block.moments?.cells ?? []).entries()) {
+				for (let m = 0; m < 4; m++) moments[40 * cell + m]! += block.moments!.moments[4 * k + m]!;
+				for (let m = 0; m < 36; m++) moments[40 * cell + 4 + m]! += block.moments!.bands![36 * k + m]!;
+			}
+		}
+		note('gathered', off(sums, joined(here.subarray(0, 24 * n), here.subarray(GATHERED_PLANE.reflected * n, GATHERED_PLANE.shown * n))));
+		note('gathered moments', off(moments, here.subarray(GATHERED_PLANE.moments * n, GATHERED_PLANE.reflected * n)));
+		note('gathered shown', off(shown, here.subarray(GATHERED_PLANE.shown * n)));
+		note('gathered counts', off(lit.filter((_, i) => i % 2 === 0), [...notes[s]!.direct.lit, ...notes[s]!.reflected.lit].filter((_, i) => i % 2 === 0)));
+		note('gathered brightest', off(lit, [...notes[s]!.direct.lit, ...notes[s]!.reflected.lit]));
+		note('gathered sheets', off(sheetLit, [...notes[s]!.direct.sheetLit, ...notes[s]!.reflected.sheetLit]));
+	}
+
+	const ops = await createResidentFieldGpuOps(device);
+	const solver = await createResidentLightSolver(device, ops, await createGpuNeumannReconstructor(device));
+	const sourceIds = contexts.map(({ source }) => source.sourceId).filter((id) => session.accepts(id));
+	const created = drainSteps(
+		ws6FieldOperatorSteps({
+			mesh,
+			committedBySource: Object.fromEntries(sourceIds.map((id) => [id, new Array<number>(replicates).fill(roots)])),
+			sourceIds,
+		}),
+	);
+	if (!created.ok) return { refused: created.reason };
+	const operator = packWs6OperatorForGpu(created.operators.base);
+	const all = Uint32Array.from({ length: n }, (_, i) => i);
+	const slots: LightSlot[] = [
+		...[0, 1, 2].map((channel) => ({ cells: all, channel })),
+		...[0, 1, 2].map((channel) => ({ cells: all.filter((i) => i % 7 === 0), channel, objective: channel })),
+		// Peaks: a cell each, by its area.
+		...Array.from({ length: Math.min(n, 500) }, (_, i) => ({ cells: [i], channel: i % 3, objective: 3 + (i % 2), perArea: 1 / areas[i]! })),
+	];
+	const lights: ResidentSourceLight[] = [];
+	/** Density lanes of each source as the CPU adds them, and the light of each replicate. */
+	const lanes: Float64Array[][] = [];
+	const spread = new Float64Array(8 * n * 3);
+	const sumsOf: { photons: Float64Array; gathered: Float64Array | null; planar: Float64Array }[] = [];
+	for (const [k, sourceId] of sourceIds.entries()) {
+		const cut = roots / 4;
+		const parts = [];
+		const field = Array.from({ length: 6 }, () => new Float64Array(n));
+		const moment = Array.from({ length: 40 }, () => new Float64Array(n));
+		const perReplicate = { photons: new Float64Array(8 * n * 3), gathered: null as Float64Array | null, planar: new Float64Array(8 * n * 3) };
+		for (const [firstOrdinal, rootsPerReplicate] of [[0, cut], [cut, roots - cut]] as const) {
+			const light = (await session.traceLight!({ sourceId, replicates, rootsPerReplicate, firstOrdinal, stopped: () => false }))!;
+			parts.push(light);
+			const mirror = (await light.mirror())!;
+			for (let i = 0; i < 8 * n * 3; i++) perReplicate.photons[i]! += mirror.replicateSums.sums[i]! / roots;
+			const { cells, moments, bands } = mirror.uMoments ?? { cells: [], moments: [], bands: [] };
+			for (const [row, cell] of cells.entries())
+				for (let m = 0; m < 40; m++)
+					moment[m]![cell]! += (m < 4 ? moments[4 * row + m]! : bands[36 * row + m - 4]!) / (areas[cell]! * 8 * roots);
+		}
+		const s = gathered.findIndex((source) => source.sourceId === sourceId);
+		let parted = null;
+		if (s >= 0 && planes?.at[s]!.count) {
+			const seen = gathered[s]!.kind === 'distant';
+			const { from, quantum } = planes.at[s]!;
+			const part = (at: number, count: number, reps: number) => ({ buffer: planes.buffer, at: from + at * n, quantum, counts: new Array<number>(reps).fill(count), power: false });
+			parted = {
+				direct: part(0, samples.direct, 8),
+				reflected: seen ? part(GATHERED_PLANE.reflected, samples.reflected, 8) : null,
+				moments: part(GATHERED_PLANE.moments, 8 * (seen ? samples.reflected : samples.direct), 1),
+				shown: seen ? part(GATHERED_PLANE.shown, 8 * samples.direct, 1) : null,
+				seen,
+			};
+			const here = plane.get(s)!;
+			perReplicate.gathered = new Float64Array(8 * n * 3);
+			for (let i = 0; i < 8 * n * 3; i++) {
+				const [direct, more] = [here[i]! / samples.direct, here[GATHERED_PLANE.reflected * n + i]! / samples.reflected];
+				const cell = Math.floor((i % (3 * n)) / 3);
+				perReplicate.gathered[i] = (direct + more) * areas[cell]!;
+				if (seen) field[3 + (i % 3)]![cell]! += direct / 8;
+			}
+			for (let i = 0; i < 40 * n; i++) moment[i % 40]![Math.floor(i / 40)]! += here[GATHERED_PLANE.moments * n + i]! / (8 * (seen ? samples.reflected : samples.direct));
+		}
+		// Planar light and moments of the CPU, of which these Worlds have none, stood in for by numbers.
+		const quanta = [2 ** 30, 2 ** 31, 2 ** 29];
+		const words = new Uint32Array(8 * n * 6);
+		for (let i = k; i < 8 * n * 3; i += 11) {
+			const value = ((i * 2654435761) % 1000) / 1e4;
+			words.set(i53ToLimbs(Math.round(value * quanta[i % 3]!)), 2 * i);
+			perReplicate.planar[i] = Math.round(value * quanta[i % 3]!) / quanta[i % 3]! / 16;
+		}
+		const extra = { cells: Uint32Array.of(3, 1, n - 1), values: Float64Array.from({ length: 120 }, (_, i) => (i % 40 === 3 ? 2 : Math.sin(i))) };
+		for (const [row, cell] of extra.cells.entries()) for (let m = 0; m < 40; m++) moment[m]![cell]! += extra.values[40 * row + m]!;
+		for (const light of [perReplicate.photons, perReplicate.gathered, perReplicate.planar])
+			for (let i = 0; light && i < light.length; i++) {
+				const cell = Math.floor((i % (3 * n)) / 3);
+				field[i % 3]![cell]! += light[i]! / (8 * areas[cell]!);
+				spread[i]! += light[i]!;
+			}
+		lights.push({
+			sourceId,
+			photons: parts,
+			gathered: parted,
+			planar: { words, quanta, draws: 16 },
+			extraMoments: extra,
+			fieldOperator: operator,
+			momentOperator: operator,
+		});
+		sumsOf.push(perReplicate);
+		lanes.push([...field, ...moment]);
+	}
+	const started = performance.now();
+	const solved = await solver.solve({ areasM2: areas, replicates, signed: [true, true, true], sources: lights, slots, whole: true, noise: true, stopped: () => false });
+	const gpuMs = performance.now() - started;
+	if (!solved || 'refused' in solved) return { refused: solved?.refused ?? 'stopped' };
+	const cpuFrom = performance.now();
+	const reconstruct = (densities: readonly Float64Array[]) => {
+		const out: Float64Array[] = [];
+		drainSteps(
+			reconstructLanesSteps({
+				count: densities.length,
+				operatorOf: () => created.operators.base,
+				laneOf: (k) => ({ laneId: `${k}`, extensiveSums: densities[k]!.map((v, i) => v * areas[i]!), committedRoots: 1, nonnegative: false }),
+				helpers: () => [],
+				finish: (k, lane) => void (out[k] = lane.ok ? Float64Array.from(lane.values) : new Float64Array(0)),
+			}),
+		);
+		return out;
+	};
+	const total = new Float64Array(3 * n);
+	for (const [k, sourceId] of sourceIds.entries()) {
+		const page = (await solved.read(sourceId))!;
+		const mine = reconstruct(lanes[k]!);
+		const peak = mine[9]!.reduce((a, b) => Math.max(a, b), 0);
+		for (const [lane, values] of mine.entries()) {
+			const there = Float64Array.from({ length: n }, (_, i) => page[PAGE.stride * i + lane]!);
+			const part = lane < 3 ? 'irradiance' : lane < 6 ? 'seen' : lane === 9 ? 'power' : lane < 9 ? 'moments' : 'bands';
+			note(part, off(lane < 6 ? values : values.map((v, i) => (mine[9]![i]! > 1e-9 * peak ? v : 0)), there));
+			if (lane < 3) for (let i = 0; i < n; i++) total[3 * i + lane]! += values[i]!;
+		}
+		const from = gathered.findIndex((source) => source.sourceId === sourceId);
+		if (from >= 0 && gathered[from]!.kind === 'distant')
+			note('shown', off(plane.get(from)!.subarray(GATHERED_PLANE.shown * n).map((v) => v / (8 * samples.direct)), Float64Array.from({ length: 3 * n }, (_, i) => page[PAGE.stride * Math.floor(i / 3) + PAGE.shown + (i % 3)]!)));
+		const tallied = solved.tallies.get(sourceId)!;
+		const variance = new Float64Array(slots.length - 3);
+		for (const kind of ['photons', 'gathered', 'planar'] as const) {
+			const light = sumsOf[k]![kind];
+			if (!light) continue;
+			const own = slots.flatMap(({ cells, channel }) => Array.from({ length: 8 }, (_, r) => Array.from(cells).reduce((sum, cell) => sum + light[(r * n + cell) * 3 + channel]!, 0)));
+			note(`${kind} by slot`, off(own, tallied[kind]!));
+			const moments = terminalMomentsOf(slots, Float64Array.from(own), 8)!;
+			for (const [i, value] of moments.variance.entries()) variance[i]! += value;
+			if (kind === 'gathered') note('largest gathered', off(Float64Array.from(moments.scale), tallied.gatheredScale));
+		}
+		note('variance by slot', off(variance, tallied.variance.subarray(3)));
+	}
+	const contrasts = reconstruct(
+		Array.from({ length: 21 }, (_, k) =>
+			Float64Array.from({ length: n }, (_, i) => {
+				let sum = 0;
+				for (let r = 0; r < 8; r++) sum += helmert(Math.floor(k / 3), r) * spread[(r * n + i) * 3 + (k % 3)]!;
+				return sum / areas[i]!;
+			}),
+		),
+	);
+	const squares = contrasts.reduce((sum, lane) => sum + lane.reduce((s, v, i) => s + areas[i]! * v * v, 0), 0);
+	const signal = total.reduce((sum, v, k) => sum + areas[Math.floor(k / 3)]! * v * v, 0);
+	const noise = Math.sqrt(squares / 56 / signal);
+	note('noise', Math.abs(solved.noise! - noise) / noise);
+	const cpuMs = performance.now() - cpuFrom;
+	const mapped = solver.status();
+	// The same pages under other gains, against sums of the pages themselves.
+	const gains = Object.fromEntries(sourceIds.map((id, k) => [id, k === 0 ? 0 : 0.25 + 0.5 * k]));
+	const regained = (await solved.regained(gains))!;
+	for (const [name, own, lane] of [
+		['irradiance under other gains', await regained.readIrradiance(), PAGE.field],
+		['shown under other gains', await regained.readShown(), PAGE.shown],
+	] as const) {
+		const wanted = new Float64Array(3 * n);
+		for (const id of sourceIds) {
+			const page = (await solved.read(id))!;
+			for (let k = 0; k < wanted.length; k++) wanted[k]! += gains[id]! * page[PAGE.stride * Math.floor(k / 3) + lane + (k % 3)]!;
+		}
+		note(name, off(wanted, Float64Array.from(own!)));
+	}
+	const few = [0, n >> 1, n - 1];
+	const cellsOf = (await solved.readCells(few))!;
+	for (const id of sourceIds) {
+		const page = (await solved.read(id))!;
+		note('cells alone', off(Float64Array.from(few.flatMap((row) => [...page.subarray(PAGE.stride * row, PAGE.stride * (row + 1))])), Float64Array.from(cellsOf.get(id)!)));
+	}
+	regained.letGo();
+	solved.letGo();
+	for (const { photons: parts } of lights) for (const { kept } of parts) kept.letGo();
+	planes?.letGo();
+	rows?.held.end();
+	kept?.held.end();
+	session.end();
+	photons.release();
+	return { worst, noise, cells: n, sources: sourceIds.length, gathered: gathered.length, gpuMs, cpuMs, rowsMs: rows?.ms, keptMs: kept?.ms, mapped, checks: [...solved.pages.values()].flatMap(({ checks }) => checks).filter(({ ok }) => !ok).length };
 }

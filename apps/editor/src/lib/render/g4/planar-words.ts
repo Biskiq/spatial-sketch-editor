@@ -39,7 +39,7 @@ import { SHEET_IOR } from '../optical/sheet-optics';
 import { flatSheet, type FlatSheet } from '../optics/flat-sheet';
 import { queryOpticalScene } from '../optics/query';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
-import type { OpticalHit, SolidMedium } from '../optics/types';
+import type { OpticalMaterial, SolidMedium } from '../optics/types';
 import { dot, neg, toLocal, toWorld } from '../transport/context';
 import { upsample } from '../transport/spectrum';
 import type { AdmittedForwardSource } from './forward-source-admission';
@@ -899,6 +899,19 @@ export type RefractedPlanarBeam = {
 	readonly ti0: number;
 	readonly tiu: number;
 	readonly tiv: number;
+	/** Every stretch inside the solid that ends on one of its faces, where the light goes on. */
+	readonly legs: readonly GlassLeg[];
+};
+
+/** A stretch inside the solid, over the launch plane: from `p(u, v)` along `dir` for `l(u, v)`. */
+export type GlassLeg = {
+	readonly p0: Vec3;
+	readonly pU: Vec3;
+	readonly pV: Vec3;
+	readonly dir: Vec3;
+	readonly l0: number;
+	readonly lu: number;
+	readonly lv: number;
 };
 
 /**
@@ -1081,6 +1094,7 @@ export function buildRefractedPlanarBeams(
 					ti0,
 					tiu,
 					tiv,
+					legs: [],
 				});
 			}
 		}
@@ -1173,6 +1187,7 @@ export function buildRefractedPlanarBeams(
 				ti0,
 				tiu,
 				tiv,
+				legs: [{ p0: pIn0, pU: pInU, pV: pInV, dir: dGlass, l0, lu, lv }],
 			});
 		}
 
@@ -1211,6 +1226,15 @@ export function buildRefractedPlanarBeams(
 					if (polyB.length < 3) break;
 				}
 				if (polyB.length < 3 || !(poly2SignedArea(polyB) > 1e-12)) continue;
+				const toBounce: GlassLeg = {
+					p0: pIn0,
+					pU: pInU,
+					pV: pInV,
+					dir: dGlass,
+					l0: lb0,
+					lu: lbu,
+					lv: lbv,
+				};
 				const dGlass2 = norm3([
 					dGlass[0] - 2 * dnB * fBounce.normal[0],
 					dGlass[1] - 2 * dnB * fBounce.normal[1],
@@ -1241,6 +1265,7 @@ export function buildRefractedPlanarBeams(
 					ti0,
 					tiu,
 					tiv,
+					legs: [toBounce],
 				});
 				// 1b) Order-1 exit beams (`fBounce(R) -> fOut(T)`)
 				for (const fOut of solid.faces) {
@@ -1300,6 +1325,10 @@ export function buildRefractedPlanarBeams(
 						ti0,
 						tiu,
 						tiv,
+						legs: [
+							toBounce,
+							{ p0: pB0, pU: pBU, pV: pBV, dir: dGlass2, l0: l20, lu: l2u, lv: l2v },
+						],
 					});
 				}
 			}
@@ -1332,6 +1361,7 @@ export function buildRefractedPlanarBeams(
 			ti0,
 			tiu,
 			tiv,
+			legs: [],
 		});
 	}
 	return beams;
@@ -1413,6 +1443,48 @@ function boundsOf(points: readonly Vec3[]) {
 	};
 }
 
+/** How far a vertex may be from the plane, or from an edge, of a face that it belongs to. */
+const FLAT_M = 1e-6;
+
+/** Light ends on every point of a surface of this material. A mask or a tint may let some through. */
+function coversAll(material: OpticalMaterial | null | undefined): boolean {
+	return material?.surface.kind === 'opaque' && material.coverage === null;
+}
+
+/**
+ * Whether triangles in one plane leave no opening inside a convex outline. Seen from one side, every
+ * edge that two of them do not share has to lie on the outline: then the same number of triangles is
+ * over each point inside. Areas cannot tell, for an overlap makes up for a hole. An edge that ends
+ * in the middle of another counts as open, so such a face is not certified and its light is sampled.
+ */
+export function tilesFill(
+	tiles: readonly (readonly [Vec3, Vec3, Vec3])[],
+	normal: Vec3,
+	edges: SceneBlockerFace['edgePlanes'],
+): boolean {
+	const open = new Map<string, { readonly ends: readonly [Vec3, Vec3]; more: number }>();
+	for (const [a, b, c] of tiles) {
+		const turned = dot(cross3(sub3(b, a), sub3(c, a)), normal) >= 0 ? [a, b, c] : [a, c, b];
+		for (let i = 0; i < 3; i++) {
+			const ends = [turned[i]!, turned[(i + 1) % 3]!] as const;
+			const [from, to] = ends.map((p) => p.join());
+			const forth = from! < to!;
+			const key = forth ? `${from}|${to}` : `${to}|${from}`;
+			const edge = open.get(key) ?? { ends, more: 0 };
+			edge.more += forth ? 1 : -1;
+			open.set(key, edge);
+		}
+	}
+	return (
+		tiles.length > 0 &&
+		[...open.values()].every(
+			({ ends, more }) =>
+				more === 0 ||
+				edges.some((edge) => ends.every((p) => Math.abs(dot(edge.normal, p) + edge.d) <= FLAT_M)),
+		)
+	);
+}
+
 /** Pre-extract world-space per-triangle AABBs for exact conservative blocker frustum culling
  * (so a wall with a window cutout never triggers false-positive occlusion across its opening). */
 export function buildSceneBlockerIndex(
@@ -1442,7 +1514,8 @@ export function buildSceneBlockerIndex(
 		// Expand per-triangle AABBs for architectural shells & structural blockers (up to 2048 tris,
 		// covering multi-room gallery shells with window/door cutouts!) so window openings never
 		// trigger false-positive occlusion.
-		if (triCount <= 2048) {
+		// The triangles of a curved surface only stand near it, so all of its box may block.
+		if (triCount <= 2048 && !occ.exact) {
 			for (let t = 0; t < triCount; t++) {
 				const i0 = (indices ? indices[3 * t]! : 3 * t) * 3;
 				const i1 = (indices ? indices[3 * t + 1]! : 3 * t + 1) * 3;
@@ -1495,12 +1568,13 @@ export function buildSceneBlockerIndex(
 		// Extract opaque convex planar faces (for small opaque solids like plinths/pedestals/benches)
 		// so a beam completely blocked by a solid right behind it skips all downstream receiver groups in O(1).
 		const opaqueFaces: SceneBlockerFace[] = [];
-		const allOpaque = occ.materials.every((mat) => mat?.surface.kind === 'opaque');
+		const allOpaque =
+			occ.materials.length > 0 && occ.materials.every((material) => coversAll(material));
 		if (allOpaque && triCount > 0 && triCount <= 64) {
 			type PlaneCluster = {
 				normal: Vec3;
 				d: number;
-				triAreaSum: number;
+				tiles: (readonly [Vec3, Vec3, Vec3])[];
 				points: Vec3[];
 			};
 			const clusters: PlaneCluster[] = [];
@@ -1516,14 +1590,13 @@ export function buildSceneBlockerIndex(
 				let cl = clusters.find(
 					(item) =>
 						Math.abs(dot(item.normal, n)) > 1 - 1e-5 &&
-						Math.abs(Math.abs(item.d) - Math.abs(d)) < 1e-4 &&
-						(dot(item.normal, n) > 0 ? Math.abs(item.d - d) < 1e-4 : Math.abs(item.d + d) < 1e-4),
+						[a, b, c].every((p) => Math.abs(dot(item.normal, p) - item.d) <= FLAT_M),
 				);
 				if (!cl) {
-					cl = { normal: n, d, triAreaSum: 0, points: [] };
+					cl = { normal: n, d, tiles: [], points: [] };
 					clusters.push(cl);
 				}
-				cl.triAreaSum += 0.5 * area2;
+				cl.tiles.push(verts);
 				cl.points.push(a, b, c);
 			}
 			for (const cl of clusters) {
@@ -1558,13 +1631,6 @@ export function buildSceneBlockerIndex(
 				if (hull.length < 3) continue;
 				const crossFrame = dot(cross3(tx, bx), cl.normal);
 				const vertices = (crossFrame >= 0 ? hull : hull.reverse()).map((h) => h.p);
-				let hullArea = 0;
-				const v0 = vertices[0]!;
-				for (let i = 1; i + 1 < vertices.length; i++) {
-					hullArea += 0.5 * len3(cross3(sub3(vertices[i]!, v0), sub3(vertices[i + 1]!, v0)));
-				}
-				// Soundness guard: only certify as a solid convex face if triangle area fills the convex hull!
-				if (Math.abs(hullArea - cl.triAreaSum) > 1e-3 * Math.max(1, hullArea)) continue;
 				const edgePlanes: { normal: Vec3; d: number }[] = [];
 				for (let i = 0; i < vertices.length; i++) {
 					const a = vertices[i]!;
@@ -1572,7 +1638,8 @@ export function buildSceneBlockerIndex(
 					const inward = norm3(cross3(cl.normal, sub3(b, a)));
 					edgePlanes.push({ normal: inward, d: -dot(inward, a) });
 				}
-				opaqueFaces.push({ normal: cl.normal, d: cl.d, vertices, edgePlanes });
+				if (tilesFill(cl.tiles, cl.normal, edgePlanes))
+					opaqueFaces.push({ normal: cl.normal, d: cl.d, vertices, edgePlanes });
 			}
 		}
 		out.push({
@@ -1927,6 +1994,99 @@ export function preCullDrawBlockers(
 	return { seg1Tris, seg2Tris, allOccs: blockers, emitters };
 }
 
+/** How near an opaque surface must be to a face of the solid to touch it. */
+const CONTACT_M = 1e-3;
+
+/** What touches a solid or stands in it. Light inside meets that before it can leave or turn back. */
+export function solidContacts(
+	blockers: readonly SceneBlockerOccurrence[],
+	word: PlanarWordEntry,
+): readonly SceneBlockerOccurrence[] {
+	const { boundsMin: lo, boundsMax: hi, occurrencePath } = word.solid;
+	return blockers.filter(
+		(occ) =>
+			occ.occurrencePath !== occurrencePath &&
+			occ.occurrencePath !== word.sheet?.path &&
+			occ.minX <= hi[0] + CONTACT_M &&
+			occ.maxX >= lo[0] - CONTACT_M &&
+			occ.minY <= hi[1] + CONTACT_M &&
+			occ.maxY >= lo[1] - CONTACT_M &&
+			occ.minZ <= hi[2] + CONTACT_M &&
+			occ.maxZ >= lo[2] - CONTACT_M,
+	);
+}
+
+/** Draws of a sample before the light of a word is given up. */
+const ATTEMPTS = 8;
+
+/** Whether the light of a beam gets through the solid: all of it, none, or it takes a look at each point. */
+export type GlassPassage = 'clear' | 'blocked' | 'partial';
+
+export function glassPassage(
+	beam: Pick<RefractedPlanarBeam, 'launchPoly' | 'legs'>,
+	contacts: readonly SceneBlockerOccurrence[],
+): GlassPassage {
+	if (contacts.length === 0) return 'clear';
+	let passage: GlassPassage = 'clear';
+	for (const leg of beam.legs) {
+		const [tx, bx] = tangentFrame(leg.dir);
+		const starts: Vec3[] = [];
+		const ends: number[] = [];
+		const flat: [number, number][] = [];
+		for (const [u, v] of beam.launchPoly) {
+			const p: Vec3 = [
+				leg.p0[0] + u * leg.pU[0] + v * leg.pV[0],
+				leg.p0[1] + u * leg.pU[1] + v * leg.pV[1],
+				leg.p0[2] + u * leg.pU[2] + v * leg.pV[2],
+			];
+			starts.push(p);
+			ends.push(Math.max(0, leg.l0 + u * leg.lu + v * leg.lv));
+			flat.push([dot(p, tx), dot(p, bx)]);
+		}
+		const box = boundsOf(starts);
+		const far = Math.max(...ends) + CONTACT_M;
+		for (const occ of contacts) {
+			for (const face of occ.opaqueFaces) {
+				const dn = dot(leg.dir, face.normal);
+				if (Math.abs(dn) < 1e-5) continue;
+				const covered = starts.every((p, i) => {
+					const t = (face.d - dot(face.normal, p)) / dn;
+					if (!(t >= 0 && t <= ends[i]! + 1e-5)) return false;
+					const at: Vec3 = [p[0] + t * leg.dir[0], p[1] + t * leg.dir[1], p[2] + t * leg.dir[2]];
+					return face.edgePlanes.every((edge) => dot(edge.normal, at) + edge.d >= CONTACT_M);
+				});
+				if (covered) return 'blocked';
+			}
+			for (const tri of occ.triangles) {
+				if (
+					passage === 'clear' &&
+					rayBoxFrustumHitsBox(
+						box.minX,
+						box.minY,
+						box.minZ,
+						box.maxX,
+						box.maxY,
+						box.maxZ,
+						leg.dir,
+						0,
+						far,
+						tri.minX,
+						tri.minY,
+						tri.minZ,
+						tri.maxX,
+						tri.maxY,
+						tri.maxZ,
+						CONTACT_M,
+					) &&
+					triOverlapsBeam2D(tri, tx, bx, flat, CONTACT_M)
+				)
+					passage = 'partial';
+			}
+		}
+	}
+	return passage;
+}
+
 /**
  * Pre-filter `seg3` blocker triangles ONCE per `(beam, receiverGroup)` against the exact
  * finite ray distance `[1e-3, maxT3 - 1e-3]` to that receiver plane (so far walls beyond the
@@ -1938,6 +2098,9 @@ export type PreCulledBeamBlockers = {
 	readonly seg3Tris: readonly SceneBlockerTri[];
 	/** Area lamps, which the scene does not know. */
 	readonly emitters: readonly RectEmitter[];
+	/** Whether what touches the solid leaves the light inside it alone. */
+	readonly glass: GlassPassage;
+	readonly contacts: readonly SceneBlockerOccurrence[];
 	/** True when an opaque convex face strictly between `exit` and `minT3` covers the ENTIRE beam. */
 	readonly fullyOccluded: boolean;
 };
@@ -1975,19 +2138,25 @@ export function preCullGroupSeg3Blockers(
 	s3MaxX: number,
 	s3MaxY: number,
 	s3MaxZ: number,
+	contacts: readonly SceneBlockerOccurrence[] = solidContacts(drawBlockers.allOccs, word),
+	glass: GlassPassage = glassPassage(beam, contacts),
 ): PreCulledBeamBlockers {
-	if (beam.exitFaceId < 0 || !(maxT3 > 1e-3)) {
+	const internalContact = beam.exitFaceId < 0;
+	if (glass === 'blocked' || (internalContact && contacts.length === 0) || !(maxT3 > 1e-3)) {
 		return {
 			seg1Tris: drawBlockers.seg1Tris,
 			emitters: drawBlockers.emitters,
 			seg2Tris: drawBlockers.seg2Tris,
 			seg3Tris: [],
-			fullyOccluded: false,
+			glass,
+			contacts,
+			fullyOccluded: glass === 'blocked',
 		};
 	}
 	const PAD = 1e-3;
 	const seg3Tris: SceneBlockerTri[] = [];
-	const occs = drawBlockers.allOccs;
+	// Light that ends on what touches the solid never left it.
+	const occs = internalContact ? contacts : drawBlockers.allOccs;
 	const [exTx, exBx] = tangentFrame(beam.dExit);
 	const exitPts3: Vec3[] = [];
 	const exitPts2: [number, number][] = [];
@@ -2029,7 +2198,7 @@ export function preCullGroupSeg3Blockers(
 			continue;
 		}
 		// Fast exact full-occlusion check: if any opaque convex face of `occ` lies strictly in
-		// `[-2e-3, minT3 - 2e-3]` along `beam.dExit` for EVERY exit corner AND contains EVERY
+		// `[0, minT3 - 2e-3]` along `beam.dExit` for EVERY exit corner AND contains EVERY
 		// projected exit corner strictly inside its convex boundary, 100% of this beam is blocked!
 		if (minT3 > 5e-3 && occ.opaqueFaces.length > 0) {
 			for (let fi = 0; fi < occ.opaqueFaces.length; fi++) {
@@ -2040,7 +2209,7 @@ export function preCullGroupSeg3Blockers(
 				for (let pi = 0; pi < exitPts3.length; pi++) {
 					const p = exitPts3[pi]!;
 					const tFace = (face.d - dot(face.normal, p)) / dn;
-					if (!(tFace >= -2e-3 && tFace <= minT3 - 2e-3)) {
+					if (!(tFace >= 0 && tFace <= minT3 - 2e-3)) {
 						allCovered = false;
 						break;
 					}
@@ -2062,6 +2231,8 @@ export function preCullGroupSeg3Blockers(
 						emitters: drawBlockers.emitters,
 						seg2Tris: drawBlockers.seg2Tris,
 						seg3Tris: [],
+						glass,
+						contacts,
 						fullyOccluded: true,
 					};
 				}
@@ -2101,6 +2272,8 @@ export function preCullGroupSeg3Blockers(
 		emitters: drawBlockers.emitters,
 		seg2Tris: drawBlockers.seg2Tris,
 		seg3Tris,
+		glass,
+		contacts,
 		fullyOccluded: false,
 	};
 }
@@ -2262,6 +2435,13 @@ export function evaluateBeamOnReceiverTriangle(
 	}
 	const clippedArea = poly2SignedArea(poly);
 	if (!(clippedArea > 1e-13)) return { flux: 0, clippedArea: 0, usedFallback: false };
+	const contacts = preCulled?.contacts ?? solidContacts(blockers ?? sceneBlockersOf(scene), word);
+	// A beam that is held in part is told apart cell by cell: most cells get all of theirs, or none.
+	const glass =
+		preCulled && preCulled.glass !== 'partial'
+			? preCulled.glass
+			: glassPassage({ launchPoly: poly, legs: beam.legs }, contacts);
+	if (glass === 'blocked') return { flux: 0, clippedArea, usedFallback: false };
 	const effL0 = internalContact ? beam.l0 + tr0 : beam.l0;
 	const effLu = internalContact ? beam.lu + tru : beam.lu;
 	const effLv = internalContact ? beam.lv + trv : beam.lv;
@@ -2272,7 +2452,8 @@ export function evaluateBeamOnReceiverTriangle(
 		preCulled &&
 		preCulled.seg1Tris.length === 0 &&
 		preCulled.seg2Tris.length === 0 &&
-		(internalContact || preCulled.seg3Tris.length === 0)
+		preCulled.seg3Tris.length === 0 &&
+		glass === 'clear'
 	) {
 		const beerIntegral =
 			beam.sigmaA === 0
@@ -2431,7 +2612,7 @@ export function evaluateBeamOnReceiverTriangle(
 				}
 			}
 		}
-		if (!internalContact && maxT3 > 1e-3 && preCulled.seg3Tris.length > 0) {
+		if (maxT3 > 1e-3 && preCulled.seg3Tris.length > 0) {
 			const [exTx, exBx] = tangentFrame(beam.dExit);
 			const polyS3Pts2: [number, number][] = poly.map(([u, v]) => {
 				const po = evalPt(beam.pOut0, beam.pOutU, beam.pOutV, u, v);
@@ -2519,7 +2700,7 @@ export function evaluateBeamOnReceiverTriangle(
 				);
 			const hit3 =
 				!mayBlock3 &&
-				!internalContact &&
+				(!internalContact || contacts.includes(occ)) &&
 				maxT3 > 1e-3 &&
 				rayBoxFrustumHitsBox(
 					s3MinX,
@@ -2618,7 +2799,7 @@ export function evaluateBeamOnReceiverTriangle(
 				}
 				if ((!hit1 || mayBlock1) && (!hit2 || mayBlock2) && (!hit3 || mayBlock3)) break;
 			}
-			if (mayBlock1 && mayBlock2 && (internalContact || mayBlock3)) break;
+			if (mayBlock1 && mayBlock2 && mayBlock3) break;
 		}
 	}
 
@@ -2628,7 +2809,8 @@ export function evaluateBeamOnReceiverTriangle(
 		preCulled.emitters.some(
 			(lamp) => (intersectEmitter(lamp, from, direction)?.distance ?? far) < far,
 		);
-	const checkVisibilityAt = (u: number, v: number): boolean => {
+	/** `null` when a query cannot tell, as along an edge: that is no shadow. */
+	const checkVisibilityAt = (u: number, v: number): boolean | null => {
 		if (mayBlock1) {
 			const ps = evalPt(pS0, pSU, pSV, u, v);
 			const up = queryOpticalScene(scene, {
@@ -2641,6 +2823,7 @@ export function evaluateBeamOnReceiverTriangle(
 					blockBackfaces: true,
 				},
 			});
+			if (up.status === 'uncertain') return null;
 			if (up.status !== 'clear') return false;
 			// The light comes from beyond, so the lamp is met on the face that it sees.
 			const start: Vec3 = [
@@ -2662,9 +2845,31 @@ export function evaluateBeamOnReceiverTriangle(
 					blockBackfaces: true,
 				},
 			});
+			if (mid.status === 'uncertain') return null;
 			if (mid.status !== 'hit' || mid.hit.instancePath !== word.solid.occurrencePath) return false;
 			if (meetsLamp(ps, beam.d0, mid.hit.distance)) return false;
 		}
+		if (glass === 'partial')
+			for (const leg of beam.legs) {
+				const from = evalPt(leg.p0, leg.pU, leg.pV, u, v);
+				const inside = queryOpticalScene(scene, {
+					kind: 'nearest',
+					ignoreRefusedDielectrics: true,
+					ray: {
+						origin: [
+							from[0] + 1e-4 * leg.dir[0],
+							from[1] + 1e-4 * leg.dir[1],
+							from[2] + 1e-4 * leg.dir[2],
+						],
+						direction: leg.dir,
+						mip: 0,
+						blockBackfaces: true,
+					},
+				});
+				if (inside.status === 'uncertain') return null;
+				if (inside.status !== 'hit' || inside.hit.instancePath !== word.solid.occurrencePath)
+					return false;
+			}
 		if (mayBlock3) {
 			const po = evalPt(beam.pOut0, beam.pOutU, beam.pOutV, u, v);
 			const pr = evalPt(pR0, pRU, pRV, u, v);
@@ -2684,6 +2889,7 @@ export function evaluateBeamOnReceiverTriangle(
 						blockBackfaces: true,
 					},
 				});
+				if (down.status === 'uncertain') return null;
 				if (
 					down.status !== 'hit' ||
 					down.hit.instancePath !== recvOccurrencePath ||
@@ -2697,7 +2903,7 @@ export function evaluateBeamOnReceiverTriangle(
 		return true;
 	};
 
-	if (!mayBlock1 && !mayBlock2 && !mayBlock3) {
+	if (!mayBlock1 && !mayBlock2 && !mayBlock3 && glass === 'clear') {
 		const beerIntegral = integrateAffineExpPolygon(
 			poly,
 			-beam.sigmaA * effL0,
@@ -2728,26 +2934,31 @@ export function evaluateBeamOnReceiverTriangle(
 	const SAMPLES = fallbackSamples;
 	let sum = 0;
 	for (let s = 0; s < SAMPLES; s++) {
-		const uPick = ((s + draw()) / SAMPLES) * totalArea;
-		let acc = 0;
-		let ti = 0;
-		for (; ti + 1 < triAreas.length; ti++) {
-			acc += triAreas[ti]!;
-			if (uPick <= acc) break;
+		let seen: boolean | null = null;
+		// A point that no query can settle is drawn again: such points have no area.
+		for (let attempt = 0; seen === null && attempt < ATTEMPTS; attempt++) {
+			const uPick = ((s + draw()) / SAMPLES) * totalArea;
+			let acc = 0;
+			let ti = 0;
+			for (; ti + 1 < triAreas.length; ti++) {
+				acc += triAreas[ti]!;
+				if (uPick <= acc) break;
+			}
+			let r1 = draw();
+			let r2 = draw();
+			if (r1 + r2 > 1) {
+				r1 = 1 - r1;
+				r2 = 1 - r2;
+			}
+			const a = poly[ti + 1]!;
+			const b = poly[ti + 2]!;
+			const u = p0[0] + r1 * (a[0] - p0[0]) + r2 * (b[0] - p0[0]);
+			const v = p0[1] + r1 * (a[1] - p0[1]) + r2 * (b[1] - p0[1]);
+			seen = checkVisibilityAt(u, v);
+			if (seen) sum += Math.exp(-beam.sigmaA * Math.max(0, effL0 + effLu * u + effLv * v));
 		}
-		let r1 = draw();
-		let r2 = draw();
-		if (r1 + r2 > 1) {
-			r1 = 1 - r1;
-			r2 = 1 - r2;
-		}
-		const a = poly[ti + 1]!;
-		const b = poly[ti + 2]!;
-		const u = p0[0] + r1 * (a[0] - p0[0]) + r2 * (b[0] - p0[0]);
-		const v = p0[1] + r1 * (a[1] - p0[1]) + r2 * (b[1] - p0[1]);
-		if (!checkVisibilityAt(u, v)) continue;
-		const dist = Math.max(0, effL0 + effLu * u + effLv * v);
-		sum += Math.exp(-beam.sigmaA * dist);
+		// To call it dark would lose light that photons were told to leave to the planes.
+		if (seen === null) throw new Error('planar-visibility-unsettled');
 	}
 	return {
 		flux: beam.throughput * totalArea * (sum / SAMPLES),

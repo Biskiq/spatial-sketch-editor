@@ -79,7 +79,7 @@ const STREAMS = { ...PATCH_STREAMS };
 /** The host with its solve replaced: pictures of both tracers start from one `solution`. */
 export async function openParity(
 	problem: ParityProblem,
-	tracer: Pick<GpuView, 'begin' | 'status'>,
+	tracer: Pick<GpuView, 'begin' | 'status'> & Partial<Pick<GpuView, 'run'>>,
 	solver: (input: SolveInput) => ReturnType<GpuView['solve']>,
 	solution: Solution | null,
 	sampling: Sampling = SAMPLING,
@@ -172,7 +172,9 @@ export async function openParity(
 		for (let i = 3; i < pass.radiance.length; i += 4) owned += pass.radiance[i]! > 0 ? '1' : '0';
 		return { view, picture, owned, blocks, labels: pass.labels };
 	};
-	await trace(Object.keys(sampling.views)[0]!, 0);
+	/** A whole pass, whose picture may have stayed on the GPU. */
+	const pass = (view: string, picture: number) => shoot(view, picture, caustic);
+	await pass(Object.keys(sampling.views)[0]!, 0);
 	if (!input) throw new Error('Nothing asked for the light between the patches.');
 	const asked: SolveInput = input;
 	const solve = async (k: number): Promise<Solve> => {
@@ -183,5 +185,5 @@ export async function openParity(
 		if (!solved) throw new Error('The patches were not solved.');
 		return { solve: k, exitance: [...solved.exitance], areas: [...asked.targets.areas] };
 	};
-	return { trace, solve, ordinaryChanged, clock: CLOCK };
+	return { trace, pass, solve, ordinaryChanged, clock: CLOCK };
 }

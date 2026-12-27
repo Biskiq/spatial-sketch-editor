@@ -22,6 +22,7 @@ import { packDaylight } from './daylight-pack';
 import {
 	causticRefusal,
 	packCellLightSteps,
+	type ResidentView,
 	packPlacesSteps,
 	type CausticWorld,
 } from './receiver-pack';
@@ -35,6 +36,8 @@ export type PackedWorld = {
 	readonly world: Float32Array;
 	readonly patches: Uint32Array;
 	readonly patchLight: Float32Array;
+	/** Light of the cells that the GPU writes into `patchLight` itself. */
+	readonly resident?: ResidentView;
 	/** The first twelve words of the uniforms, and the twelve that tell of caustic light. */
 	readonly uniforms: readonly number[];
 	readonly caustic: readonly number[];
@@ -140,6 +143,9 @@ export function* packWorldSteps(
 	}
 	const sun = base + lights.rows.length / 4;
 	return {
+		...(light?.resident
+			? { resident: { ...light.resident, cellsAt: cellsAt!, bandsAt: bandsAt! } }
+			: {}),
 		scene,
 		// The panes have got their numbers by now.
 		geometry: joined(Uint32Array, scene.geometry, Uint32Array.from(byteDirections)),

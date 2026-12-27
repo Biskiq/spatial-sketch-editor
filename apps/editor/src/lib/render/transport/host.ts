@@ -9,7 +9,7 @@ import type { DiffuseClosure } from '../diffuse/engine';
 import { joinOwnership, OWNERSHIP_ROWS, ownershipSteps, type OwnershipBlock } from './ownership';
 import { mediumStackAt, type TraceStats } from './path';
 import type { GpuTile, GpuView } from '../gpu-view/tile-gpu';
-import { createTileSums, createTileTracer, G4_FLAG } from './tile-block';
+import { createTileSums, createTileTracer, G4_FLAG, type TileBlock } from './tile-block';
 import type { TileHelpers } from './tile-helpers';
 import { CHUNK_BUDGET_MS, tracePass } from './tile-schedule';
 import { traceContextOf } from './tile-context';
@@ -17,7 +17,9 @@ import { unevenPixels } from './uneven-pixels';
 import { primaryRay, type TraceView } from './view-rays';
 import { hashKey } from './random';
 import { openCausticPatches, solveCaustic, type SolvedCaustic } from '../g4/caustic-closure';
-import { resolveG4ExecutionMode } from '../g4/ws6-caustic-continuation';
+import { lateField } from '../g4/packed-field';
+import { withCells } from '../g4/packed-views';
+import { resolveG4ExecutionMode } from '../g4/execution-mode';
 import {
 	ADDITIVE_TOLERANCE,
 	filterFractionalComposition,
@@ -44,6 +46,9 @@ export const DEFAULT_PASSES = [1, 4, 16, 64] as const;
 export const DEFAULT_REFINEMENT = { whole: 16, share: 0.2 } as const;
 /** A tile with fewer paths is done before a helper would be ready. */
 const HELPED_PATHS = 2 ** 16;
+/** So many pixels that the GPU gave back are traced with only the cells they read; more get all of the light. */
+const FEW_RETURNED = 16;
+const CELLS_BROUGHT = 256;
 export type TraceJob = {
 	view: TraceView;
 	sources: DiffuseSources;
@@ -316,8 +321,24 @@ export function createTraceHost(
 				};
 				const viewers = () => openHelping()?.viewers() ?? [];
 				const gpu = job.tracer === 'cpu' ? undefined : options.gpu;
+				/** Brings light that is still on the GPU, before anything here reads it. */
+				const here = async () => {
+					const late = lateField(g4Runtime?.field);
+					if (!late || late.filled) return true;
+					labels.add('g4-light-brought');
+					return late.fill();
+				};
+				// Its light was on another device: it came along when that one left, or it is lost.
+				if (lateField(g4Runtime?.field)?.gone && !(await here())) {
+					g4Runtime = null;
+					g4Refused = true;
+					labels.add('g4-light-lost');
+				}
 				// They take a while to get ready, and without a GPU they are needed from the start.
-				if (!gpu) openHelping();
+				if (!gpu) {
+					if (!(await here())) return stop(epoch, scene);
+					openHelping();
+				}
 				let sliceStarted = performance.now();
 				const due = () => performance.now() - sliceStarted >= CHUNK_BUDGET_MS;
 				const pause = async () => {
@@ -337,6 +358,8 @@ export function createTraceHost(
 								stopped,
 							)
 						: null;
+					if (stopped()) return stop(epoch, scene);
+					if (!byGpu && !(await here())) return stop(epoch, scene);
 					if (stopped()) return stop(epoch, scene);
 					const solved =
 						byGpu ??
@@ -438,7 +461,33 @@ export function createTraceHost(
 								}
 							: null,
 					});
-				if (!gpuTile) openHelpers();
+				/**
+				 * Pixels that the GPU gave back, traced here. For a few of them only the cells that they
+				 * read are brought, not the light of the whole World.
+				 */
+				const traceReturned = async (pixels: ArrayLike<number>, from: number, to: number) => {
+					const few = pixels.length <= FEW_RETURNED;
+					if (!few && !(await here())) return null;
+					const blocks: TileBlock[] = [];
+					const run = (own: readonly number[]) => async () => {
+						const found: TileBlock[] = [];
+						const add = (block: TileBlock) => void found.push(block);
+						const pass = { from, to, stopped, add, pixels: own, tracer, helpers: () => [] };
+						return (await tracePass(pass)) ? found : null;
+					};
+					const all = Array.from(pixels);
+					for (const own of few ? all.map((pixel) => [pixel]) : [all]) {
+						const found = await withCells(run(own), CELLS_BROUGHT);
+						if (!found) return null;
+						blocks.push(...found);
+					}
+					if (few) labels.add('g4-pixels-returned');
+					return blocks;
+				};
+				if (!gpuTile) {
+					if (!(await here())) return stop(epoch, scene);
+					openHelpers();
+				}
 				// GPU-resident display path: accumulates directly on the Canvas GPU and resolves
 				// into Canvas-resident textures, eliminating routine `slot.result` readbacks (~100 MB)
 				// and `display-denoiser` `writeTexture` re-uploads. Disabled for `incumbent` and
@@ -563,7 +612,7 @@ export function createTraceHost(
 							labels: [...g4FractionalLabels].sort(),
 						};
 					}
-					residentDisplay.setAlpha(pixelAlpha);
+					residentDisplay.setAlpha(pixelAlpha, g4Only);
 				}
 				let residentBanded = false;
 				let residentPassSeq = 0;
@@ -594,6 +643,7 @@ export function createTraceHost(
 								residentDisplay = null;
 								residentFailed = true;
 								labels.add('gpu-view-lost');
+								if (!(await here())) return stop(epoch, scene);
 								openHelpers();
 								// Fall back to CPU for remaining pixels in this range.
 								if (
@@ -612,20 +662,9 @@ export function createTraceHost(
 								break;
 							}
 							if (res.undecided.length) {
-								const patched: import('./tile-block').TileBlock[] = [];
-								const okCpu = await tracePass({
-									from,
-									to,
-									stopped,
-									add: (block) => {
-										sums.add(block);
-										patched.push(block);
-									},
-									pixels: res.undecided,
-									tracer,
-									helpers: () => [],
-								});
-								if (!okCpu) return stop(epoch, scene);
+								const patched = await traceReturned(res.undecided, from, to);
+								if (!patched) return stop(epoch, scene);
+								for (const block of patched) sums.add(block);
 								for (const block of patched) {
 									if (!(await residentDisplay.patch(block))) {
 										residentFailed = true;
@@ -723,6 +762,11 @@ export function createTraceHost(
 							}
 							residentDisplay = null;
 						}
+						// What the display held is lost with it, also of the passes before: all pixels again. One
+						// that the CPU traced has those samples twice then, which leaves its mean as it is.
+						residentDisplay = null;
+						sampled = owned;
+						done = 0;
 					}
 					for (let from = done, run = 0; from < target; from += run) {
 						run = gpuTile ? gpu!.run : target - from;
@@ -736,8 +780,16 @@ export function createTraceHost(
 							gpuTile.end();
 							gpuTile = null;
 							labels.add('gpu-view-lost');
+							if (!(await here())) return stop(epoch, scene);
 							openHelpers();
 						}
+						if (gpuTile && pixels.length && pixels.length <= FEW_RETURNED) {
+							const traced = await traceReturned(pixels, from, range.to);
+							if (!traced) return stop(epoch, scene);
+							for (const block of traced) sums.add(block);
+							continue;
+						}
+						if (pixels.length && !(await here())) return stop(epoch, scene);
 						const helpers = () => (gpuTile ? [] : (helping?.tracers() ?? []));
 						if (pixels.length && !(await tracePass({ ...range, pixels, tracer, helpers })))
 							return stop(epoch, scene);

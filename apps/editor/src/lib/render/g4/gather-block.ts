@@ -193,6 +193,8 @@ export type GatherBlock = {
 	/** Every sample of light that stays with the cells: `cells` names them, `light` holds them. */
 	readonly cells: Uint32Array;
 	readonly light: Float64Array;
+	/** Its light stayed where it was made: every value here is zero. */
+	readonly kept?: true;
 	/** Optional pre-reduced separable U-moments + bands (single-writer GPU direct gather). */
 	readonly moments?: GatherBlockMoments;
 	readonly work: GatherWork;

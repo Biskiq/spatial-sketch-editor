@@ -11,6 +11,7 @@ import {
 	roundPartitionTelescoping,
 	roundUnbiased,
 } from '$lib/render/g4/resident-pages';
+import { WS6_TARGET_CAP_ROOTS } from '$lib/render/g4/ws6-allocation';
 import { Ws6CasterScreenTally } from '$lib/render/g4/ws6-terminal-checks';
 import { verifyReconstructedFieldScaling } from '$lib/render/g4/receiver-bridge';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
@@ -304,10 +305,9 @@ describe('resident-pages: deterministic i64 accumulation, repair, telescoping & 
 			// No coarser than it has to be.
 			expect(most * Q * 2).toBeGreaterThan(RESIDENT_EVENT_LIMIT * (1 - 1e-12));
 		}
-		// A production source has a million roots; the worst light that many can leave still fits.
-		expect(residentRootsFit(2 ** 24, 6)).toBe(true);
-		expect(2 ** 24 * 6 * 8 * RESIDENT_EVENT_LIMIT).toBeLessThan(2 ** 63);
-		expect(residentRootsFit(2 ** 28, 6)).toBe(false);
+		// As many roots as a plan can ask for, all of whose light falls on one cell, still fit.
+		expect(residentRootsFit(WS6_TARGET_CAP_ROOTS)).toBe(true);
+		expect(residentRootsFit(2 * WS6_TARGET_CAP_ROOTS)).toBe(false);
 
 		// Progressive prefix additivity: prefix1 + prefix2 matches full range bit-for-bit!
 		const rng = mulberry32(31415);

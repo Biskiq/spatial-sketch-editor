@@ -26,6 +26,7 @@ vi.mock('$lib/render/renderer-backend', () => ({
 	disposeProductRenderer: () => Promise.resolve(),
 	observeRendererDeviceLoss: () => () => undefined,
 	rendererBackendOf: () => 'webgpu',
+	webgpuDevice: () => null,
 	rawRenderOf: () => harness.render
 }));
 

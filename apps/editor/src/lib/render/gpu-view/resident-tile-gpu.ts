@@ -13,7 +13,6 @@
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { TileBlock } from '../transport/tile-block';
 import {
-	COMPUTE,
 	hasRoom,
 	MAP_READ,
 	releaseGpuObject,
@@ -24,8 +23,12 @@ import {
 	type GpuTexture,
 	type ResidentPassTextures,
 } from './device';
+import { letGo } from './let-go';
 import { BATCH } from './batches';
-import { SUM_ROWS } from './wgsl/sums';
+import { SOUND_WGSL, SUM_ROWS } from './wgsl/sums';
+import { openBounceLayers, type GpuBounceLayers } from './bounce-layers';
+import type { GpuFilter } from './filter-gpu';
+import type { PackedEntry } from './scene-pack';
 
 const OWNER = 'gpu-resident-tile';
 /** 5 vec4f per pixel: ordinary+valid, retainedQ+invalid, explicitU+dispersive, albedo, normal. */
@@ -41,32 +44,27 @@ struct AccUniforms {
 
 @group(0) @binding(0) var<uniform> au: AccUniforms;
 @group(0) @binding(1) var<storage, read> batchPixels: array<u32>;
-@group(0) @binding(2) var<storage, read> batchSums: array<vec4f>;
+@group(0) @binding(2) var<storage, read> batch: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> tileAccum: array<vec4f>;
 /** Header: [0]=undecidedCount, [1]=notWrittenCount, [2]=bandedCount, [3]=settledCount; [4..]=undecided pixels */
 @group(0) @binding(4) var<storage, read_write> statusOut: array<atomic<u32>>;
 
-fn isFiniteVec4(v: vec4f) -> bool {
-	return (v.x == v.x) && (v.y == v.y) && (v.z == v.z) && (v.w == v.w)
-		&& abs(v.x) < 1e30 && abs(v.y) < 1e30 && abs(v.z) < 1e30 && abs(v.w) < 1e30;
-}
-
+${SOUND_WGSL}
 @compute @workgroup_size(64) fn accumulateResidentTile(@builtin(global_invocation_id) g: vec3u) {
 	if (g.x >= au.count) { return; }
 	let pixel = batchPixels[g.x];
 	let at = ${SUM_ROWS}u * g.x;
-	let r0 = batchSums[at];
-	let r1 = batchSums[at + 1u];
-	let r2 = batchSums[at + 2u];
-	let r3 = batchSums[at + 3u];
-	let r4 = batchSums[at + 4u];
+	let r0 = batch[at];
+	let r1 = batch[at + 1u];
+	let r2 = batch[at + 2u];
+	let r3 = batch[at + 3u];
+	let r4 = batch[at + 4u];
 	let counted = u32(r0.w + 0.5) == au.samples;
 	let decided = r1.w == 0.0;
 	if (decided && !counted) {
 		atomicAdd(&statusOut[1u], 1u);
 	}
-	let finite = isFiniteVec4(r0) && isFiniteVec4(r1) && isFiniteVec4(r2) && isFiniteVec4(r3) && isFiniteVec4(r4);
-	if (!decided || !counted || !finite) {
+	if (!sound(at, au.samples)) {
 		let pos = atomicAdd(&statusOut[0u], 1u);
 		if (pos < au.maxUndecided) {
 			atomicStore(&statusOut[4u + pos], pixel);
@@ -123,6 +121,8 @@ struct ResolveUniforms {
 @group(0) @binding(4) var albedoOut: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(5) var normalOut: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(6) var displayOut: texture_storage_2d<rgba16float, write>;
+/** What the average over neighbours adds to the sums: see bounce-layers.ts. */
+@group(0) @binding(7) var<storage, read> share: array<vec4f>;
 
 @compute @workgroup_size(8, 8) fn resolveResidentTextures(@builtin(global_invocation_id) g: vec3u) {
 	if (g.x >= ru.width || g.y >= ru.height) { return; }
@@ -145,14 +145,13 @@ struct ResolveUniforms {
 		return;
 	}
 	let invN = 1.0 / count;
-	var rgb = r0.xyz * invN;
+	var rgb = (r0.xyz + share[pixel].xyz) * invN;
 	if (ru.caustic != 0u) {
 		rgb += (r1.xyz + r2.xyz) * invN;
 	}
-	let alb = clamp(r3.xyz * invN, vec3f(0.0), vec3f(1.0));
-	let nSum = r4.xyz * invN;
-	let nLen = length(nSum);
-	let nrm = select(vec3f(0.0), nSum / nLen, nLen > 1e-6);
+	// Means, as in guide-images.ts: the normal of a pixel that sees several surfaces is shorter.
+	let alb = r3.xyz * invN;
+	let nrm = r4.xyz * invN;
 	let coord = vec2u(g.x, g.y);
 	textureStore(colorOut, coord, vec4f(rgb, alpha));
 	textureStore(albedoOut, coord, vec4f(alb, 1.0));
@@ -171,6 +170,7 @@ struct ContrastUniforms {
 @group(0) @binding(1) var<storage, read> cAccumIn: array<vec4f>;
 @group(0) @binding(2) var<storage, read> cAlphaIn: array<f32>;
 @group(0) @binding(3) var<storage, read_write> contrastPacked: array<u32>;
+@group(0) @binding(4) var<storage, read> cShare: array<vec4f>;
 
 fn pixelLevel(px: i32, py: i32) -> f32 {
 	let idx = u32(py) * cu.width + u32(px);
@@ -180,7 +180,7 @@ fn pixelLevel(px: i32, py: i32) -> f32 {
 	let r1 = cAccumIn[base + 1u];
 	if (!(r0.w > 0.0) || r1.w > 0.0) { return -1.0; }
 	let invN = 1.0 / r0.w;
-	var rgb = r0.xyz * invN;
+	var rgb = (r0.xyz + cShare[idx].xyz) * invN;
 	if (cu.caustic != 0u) {
 		let r2 = cAccumIn[base + 2u];
 		rgb += (r1.xyz + r2.xyz) * invN;
@@ -244,12 +244,17 @@ export type ResidentTileAccumulator = {
 	} | null>;
 	/** Patch rare CPU-traced undecided pixels directly into the GPU accumulator. */
 	patchCpuBlock(block: TileBlock): Promise<boolean>;
-	/** Upload per-pixel ownership alpha (0 = raster, 1 = owned, (0,1) = fractional boundary). */
-	setAlpha(alpha: Float32Array): void;
+	/**
+	 * Upload per-pixel ownership alpha (0 = raster, 1 = owned, (0,1) = fractional boundary), and which
+	 * pixels only caustic light brings in.
+	 */
+	setAlpha(alpha: Float32Array, only: ReadonlySet<number>): void;
 	/** Resolve GPU accumulator directly into Canvas-resident textures and export under `passKey`. */
 	resolve(passKey: string): Promise<boolean>;
 	/** Select the top `share` highest-contrast pixels on GPU (1 byte/pixel compact readback, once at refinement threshold). */
 	selectUneven(pixels: readonly number[], share: number): Promise<number[]>;
+	/** The tile is done: keeps only what is shown. */
+	rest(): void;
 	/** Release buffers, textures, exported handles, and capacity lease. */
 	dispose(): void;
 };
@@ -336,8 +341,10 @@ export async function openResidentTileDisplay(input: {
 	readonly height: number;
 	readonly caustic: boolean;
 	readonly capacity?: OpticalCapacity;
+	readonly filter: GpuFilter;
+	readonly entries: readonly PackedEntry[];
 }): Promise<ResidentTileAccumulator | null> {
-	const { device, width, height, caustic, capacity } = input;
+	const { device, width, height, caustic, capacity, filter, entries } = input;
 	if (!device.createTexture || !device.exportResidentPass) return null;
 	const compiled = await compileResidentTile(device);
 	if (!compiled) return null;
@@ -353,6 +360,19 @@ export async function openResidentTileDisplay(input: {
 	const lease: CapacityLease | null =
 		capacity?.reserve(OWNER, { gpu: totalGpuBytes, cpu: 0 }, 'job-scratch') ?? null;
 	if (capacity && !lease) return null;
+	const layers: GpuBounceLayers | null = await openBounceLayers({
+		device,
+		filter,
+		entries,
+		width,
+		height,
+		caustic,
+		capacity,
+	});
+	if (!layers) {
+		lease?.release();
+		return null;
+	}
 
 	const buffers: GpuBuffer[] = [];
 	const textures: GpuTexture[] = [];
@@ -360,6 +380,7 @@ export async function openResidentTileDisplay(input: {
 	const exportedKeys: string[] = [];
 	let disposed = false;
 	let disposeRequested = false;
+	let resting = false;
 	let activeOps = 0;
 
 	let accumBuf!: GpuBuffer;
@@ -375,12 +396,14 @@ export async function openResidentTileDisplay(input: {
 	const finalizeCleanup = () => {
 		if (disposed) return;
 		disposed = true;
+		layers.dispose();
 		for (const key of exportedKeys.splice(0)) device.dropResidentPass?.(key);
 		for (const set of passSets.splice(0)) releaseGpuObject(device, set.resolveGroup);
 		for (const v of views.splice(0)) releaseGpuObject(device, v);
-		for (const t of textures.splice(0)) t.destroy();
-		for (const b of buffers.splice(0)) b.destroy();
-		lease?.release();
+		void letGo(device, {
+			buffers: [...textures.splice(0), ...buffers.splice(0)],
+			leases: [lease],
+		});
 	};
 
 	const cleanup = () => {
@@ -390,7 +413,9 @@ export async function openResidentTileDisplay(input: {
 
 	const finishOp = () => {
 		activeOps--;
-		if (activeOps === 0 && disposeRequested) finalizeCleanup();
+		if (activeOps !== 0) return;
+		if (disposeRequested) finalizeCleanup();
+		else if (resting) layers.rest();
 	};
 
 	const rw = USAGE.storage | USAGE.from | USAGE.to;
@@ -409,7 +434,7 @@ export async function openResidentTileDisplay(input: {
 		accumBuf = mkBuf(accumBytes, rw);
 		alphaBuf = mkBuf(alphaBytes, USAGE.storage | USAGE.to);
 		statusBuf = mkBuf(statusBytes, rw);
-		headerReadBuf = mkBuf(16, USAGE.read | USAGE.to, 'gpu-resident-tile:uneven-header');
+		headerReadBuf = mkBuf(24, USAGE.read | USAGE.to, 'gpu-resident-tile:uneven-header');
 		listReadBuf = mkBuf(BATCH * 4, USAGE.read | USAGE.to, 'gpu-resident-tile:uneven-list');
 		accUniformBuf = mkBuf(16, USAGE.uniform | USAGE.to);
 		resolveUniformBuf = mkBuf(16, USAGE.uniform | USAGE.to);
@@ -435,6 +460,7 @@ export async function openResidentTileDisplay(input: {
 					{ binding: 4, resource: albedoView },
 					{ binding: 5, resource: normalView },
 					{ binding: 6, resource: displayView },
+					{ binding: 7, resource: { buffer: layers.correction } },
 				],
 			});
 			passSets.push({ textures: setTextures, resolveGroup: group });
@@ -485,14 +511,17 @@ export async function openResidentTileDisplay(input: {
 				pass.setBindGroup(0, group);
 				pass.dispatchWorkgroups(Math.ceil(count / 64));
 				pass.end();
+				const batch = { pixels: pixelsBuf, sums: sumsBuf, count, samples };
+				layers.add(enc, batch, headerReadBuf, 16);
 				enc.copyBufferToBuffer(statusBuf, 0, headerReadBuf, 0, 16);
 				device.queue.submit([enc.finish()]);
 				releaseGpuObject(device, group);
 				group = null;
 
-				await headerReadBuf.mapAsync(MAP_READ, 0, 16);
-				const hdr = new Uint32Array(headerReadBuf.getMappedRange(0, 16)).slice();
+				await headerReadBuf.mapAsync(MAP_READ, 0, 24);
+				const hdr = new Uint32Array(headerReadBuf.getMappedRange(0, 24)).slice();
 				headerReadBuf.unmap();
+				await layers.counted(hdr.subarray(4));
 				if (disposed || disposeRequested) return null;
 
 				const undecidedCount = Math.min(BATCH, hdr[0]!);
@@ -598,20 +627,18 @@ export async function openResidentTileDisplay(input: {
 				pass.dispatchWorkgroups(Math.ceil(count / 64));
 				pass.end();
 				device.queue.submit([enc.finish()]);
-				await device.queue.onSubmittedWorkDone();
-				return true;
+				return await layers.addBlock(block);
 			} catch {
 				return false;
 			} finally {
-				releaseGpuObject(device, group);
-				for (const b of tempBufs) b.destroy();
-				scratchLease?.release();
+				void letGo(device, { objects: [group], buffers: tempBufs, leases: [scratchLease] });
 				finishOp();
 			}
 		},
 
-		setAlpha(alpha) {
+		setAlpha(alpha, only) {
 			if (disposed || disposeRequested) return;
+			layers.setOnly(only);
 			device.queue.writeBuffer(alphaBuf, 0, alpha);
 		},
 
@@ -621,6 +648,7 @@ export async function openResidentTileDisplay(input: {
 			const set = passSets[nextSet]!;
 			nextSet = (nextSet + 1) % passSets.length;
 			try {
+				if (!(await layers.average()) || disposed || disposeRequested) return false;
 				device.queue.writeBuffer(
 					resolveUniformBuf,
 					0,
@@ -679,6 +707,7 @@ export async function openResidentTileDisplay(input: {
 						{ binding: 1, resource: { buffer: accumBuf } },
 						{ binding: 2, resource: { buffer: alphaBuf } },
 						{ binding: 3, resource: { buffer: outBuf } },
+						{ binding: 4, resource: { buffer: layers.correction } },
 					],
 				});
 				const enc = device.createCommandEncoder();
@@ -715,11 +744,14 @@ export async function openResidentTileDisplay(input: {
 			} catch {
 				return [...ownedPixels];
 			} finally {
-				releaseGpuObject(device, group);
-				for (const b of tempBufs) b.destroy();
-				contrastLease?.release();
+				void letGo(device, { objects: [group], buffers: tempBufs, leases: [contrastLease] });
 				finishOp();
 			}
+		},
+
+		rest() {
+			resting = true;
+			if (activeOps === 0 && !disposed) layers.rest();
 		},
 
 		dispose: cleanup,

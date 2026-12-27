@@ -296,6 +296,7 @@ function madeUpLight(input: Omit<ResidentPhotonBeginInput, 'scene'>, sourceId: s
 		},
 		meanExtensive: new Float64Array(leaves.length * 3),
 		domainMoments: new Map(),
+		jointMoment: { flux: [0, 0, 0] as [number, number, number], covariance: null },
 		ledger: count,
 		casterStats: new Map([
 			['made-up', Array.from({ length: replicates }, () => ({ positiveRoots: 3, absoluteTotal: 9, maxAbsolute: 5 }))],

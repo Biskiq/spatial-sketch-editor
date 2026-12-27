@@ -27,13 +27,27 @@ export const RESIDENT_UNIFORM_WORDS = 40;
 export const MAX_PENDING_DEPS = 32;
 /** Fixed header words in `metaOut` before per-caster stats and `undecidedList`. */
 export const META_LEDGER_WORDS = 16; // 8 × 64-bit i64 fixed-point energy fields
-export const META_COUNT_WORDS = 10; // queries, coincident, kills, deposits, truncated, labels(legacy), undecided, missed, overflows, repairInvalidated
-export const META_REPAIR_INVALIDATED_OFFSET = META_LEDGER_WORDS + 9; // 25
+export const META_COUNT_WORDS = 10; // queries, coincident, kills, deposits, truncated, labels(legacy), undecided, missed, overflows, lost rows
+/** How many roots of a replicate were left to the CPU. */
+export const META_UNDECIDED_OFFSET = META_LEDGER_WORDS + 6;
+/** Rows that a repair found no place for though they held light. Any means that it missed something. */
+export const META_LOST_OFFSET = META_LEDGER_WORDS + 9;
 export const META_LABEL_COUNTS_BASE = META_LEDGER_WORDS + META_COUNT_WORDS; // 26
 export const META_LABEL_COUNT_WORDS = 32; // 32 signed atomic label-bit counters (exact under sum - old + new)
 export const META_CASTER_BASE = META_LABEL_COUNTS_BASE + META_LABEL_COUNT_WORDS; // 58
 /** Words per caster in `byCaster` and `byAim`: `[positiveRoots, absTotalLo, absTotalHi, maxAbsF32Bits]`. */
 export const META_CASTER_STRIDE = 4;
+/**
+ * Words of what is kept of every root: which cells of the World its paths crossed, its score, and the
+ * casters it met and was aimed at, sixteen bits each; then the receivers that it lit. The brightest root
+ * of a caster is found in them again once some were taken away, and a receiver that an edit divides
+ * otherwise names the roots that have to find their place in it anew.
+ */
+export const ROOT_NOTE_WORDS = 8;
+/** Receivers that a note names; a root that lit more has `NOTE_MANY_LEAVES` in place of the first. */
+export const NOTE_LEAVES = 4;
+export const NOTE_NO_LEAF = 0xffffffff;
+export const NOTE_MANY_LEAVES = 0xfffffffe;
 
 const RESIDENT_BINDINGS_WGSL = /* wgsl */ `
 struct Uniforms {
@@ -46,7 +60,9 @@ struct Uniforms {
 	noteScale: vec4f,
 	noteCells: vec4u,
 	casterCount: u32, maxUndecided: u32, writeNotes: u32, metaStride: u32,
-	noteOffset: u32, noteStride: u32, noteFlat: u32, _pad1: u32,
+	noteOffset: u32, noteStride: u32,
+	/** Where the roots of this part begin in \`asked\`. */
+	askedFrom: u32, _pad1: u32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
@@ -56,7 +72,7 @@ struct Uniforms {
 @group(0) @binding(5) var<storage, read_write> accumLeaf: array<atomic<u32>>;
 @group(0) @binding(6) var<storage, read_write> accumU: array<atomic<u32>>;
 @group(0) @binding(7) var<storage, read_write> metaOut: array<atomic<u32>>;
-@group(0) @binding(8) var<storage, read_write> notesOut: array<vec2u>;
+@group(0) @binding(8) var<storage, read_write> notesOut: array<vec4u>;
 
 fn numbers(row: u32) -> vec4u { return bitcast<vec4u>(launch[row]); }
 fn launchFloat(row: u32, i: u32) -> f32 { return launch[row + (i >> 2u)][i & 3u]; }
@@ -195,8 +211,14 @@ fn toSigned64(val: f32, invQ: f32, randU: f32) -> vec2u {
 		return vec2u(0u, 0u);
 	}
 	let whole = floor(scaled);
-	let q = i32(whole) + select(0, 1, randU < scaled - whole);
-	return vec2u(bitcast<u32>(q), bitcast<u32>(q >> 31u));
+	let up = select(0u, 1u, randU < scaled - whole);
+	// A float has 24 bits, so both halves of its size are exact; those of a negative need not be.
+	let size = abs(whole);
+	let high = floor(size / 4294967296.);
+	var q = vec2u(u32(size - high * 4294967296.), u32(high));
+	if (whole < 0.) { q = vec2u(~q.x + 1u, ~q.y + select(0u, 1u, q.x == 0u)); }
+	let lo = q.x + up;
+	return vec2u(lo, q.y + select(0u, 1u, lo < q.x));
 }
 /** The limbs, or their negative where the root is taken away. */
 fn signed64(limbs: vec2u) -> vec2u {
@@ -230,17 +252,11 @@ fn addSignedU32Meta(idx: u32, val: u32) {
 	let delta = select(0u - val, val, u.signDir >= 0.);
 	atomicAdd(&metaOut[idx], delta);
 }
-fn addCasterStat(mBase: u32, baseIdx: u32, rootScore: f32, invQ: f32) {
+fn addCasterStat(baseIdx: u32, rootScore: f32, invQ: f32) {
 	addSignedU32Meta(baseIdx, 1u);
 	addI64Meta(baseIdx + 1u, rootScore, invQ);
-	if (u.signDir >= 0.) {
-		atomicMax(&metaOut[baseIdx + 3u], bitcast<u32>(rootScore));
-	} else {
-		let prevMax = atomicLoad(&metaOut[baseIdx + 3u]);
-		if (prevMax > 0u && bitcast<u32>(rootScore) >= prevMax) {
-			atomicAdd(&metaOut[mBase + ${META_REPAIR_INVALIDATED_OFFSET}u], 1u);
-		}
-	}
+	// A root that is taken away may have been the brightest: recastMaxima finds who is now.
+	if (u.signDir >= 0.) { atomicMax(&metaOut[baseIdx + 3u], bitcast<u32>(rootScore)); }
 }
 
 /** 2D point-triangle distance squared (zero inside triangle), matching gpu-view/wgsl/caustic.ts. */
@@ -794,7 +810,7 @@ fn step() -> bool {
 @compute @workgroup_size(64) fn tracePhotonsResident(@builtin(global_invocation_id) g: vec3u) {
 	if (g.x >= u.count) { return; }
 	root = u.first + g.x;
-	let ask = asked[root];
+	let ask = asked[u.askedFrom + root];
 	drawA = ask.x;
 	drawB = ask.y;
 	backsBlock = true;
@@ -869,13 +885,11 @@ fn step() -> bool {
 
 	let mBase = u.replicateIdx * u.metaStride;
 	if (undecided) {
-		if (u.signDir < 0.) {
-			atomicAdd(&metaOut[mBase + ${META_REPAIR_INVALIDATED_OFFSET}u], 1u);
-			return;
-		}
+		// It left nothing, so there is nothing to take away.
+		if (u.signDir < 0.) { return; }
 		if (u.noteStride > 0u) {
-			let nIdx = select(u.replicateIdx * u.noteStride, 0u, u.noteFlat != 0u) + u.noteOffset + root;
-			notesOut[nIdx] = vec2u(0xffffffffu, 0xffffffffu);
+			notesOut[2u * (u.noteOffset + root)] = vec4u(0xffffffffu, 0xffffffffu, 0u, 0xffffffffu);
+			notesOut[2u * (u.noteOffset + root) + 1u] = vec4u(${NOTE_NO_LEAF}u);
 		}
 		let idx = atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 6}u], 1u);
 		if (idx < u.maxUndecided) {
@@ -884,10 +898,17 @@ fn step() -> bool {
 		return;
 	}
 
-	if (u.noteStride > 0u && u.signDir > 0.) {
-		let nIdx = select(u.replicateIdx * u.noteStride, 0u, u.noteFlat != 0u) + u.noteOffset + root;
-		notesOut[nIdx] = note;
+	// All light of the root together is within the bound, so no cell can be filled beyond 64 bits.
+	var most = 0.;
+	for (var di = 0u; di < pendingCount; di++) {
+		let dep = pending[di];
+		for (var j = 0u; j < dep.lanes; j++) {
+			let to = abs(launch[u.dualRow + dep.node + ${STRIDE}u * j].xyz);
+			let w = select(dep.w1[j & 3u], dep.w0[j & 3u], j < 4u);
+			most += abs(w) * max(1., max(to.x, max(to.y, to.z)));
+		}
 	}
+	if (!(most * u.invQuantum <= ${RESIDENT_EVENT_LIMIT}.)) { overflowed64 = true; }
 
 	// Settled root: commit all buffered deposits atomically into resident signed 64-bit integer buffers!
 	let sign = u.signDir;
@@ -971,13 +992,27 @@ fn step() -> bool {
 		lbits &= lbits - 1u;
 	}
 	if ((state & ${ROOT_STATE.missed}u) != 0u) { addSignedU32Meta(mBase + ${META_LEDGER_WORDS + 7}u, 1u); }
+	if (u.noteStride > 0u && u.signDir > 0.) {
+		let met = select(0xffffu, caster, caster < u.casterCount);
+		let aimed = select(0xffffu, aimedCaster, aimedCaster < u.casterCount);
+		var lit = vec4u(${NOTE_NO_LEAF}u);
+		var many = 0u;
+		for (var di = 0u; di < pendingCount; di++) {
+			let leaf = pending[di].leafIdx;
+			if (any(lit == vec4u(leaf))) { continue; }
+			if (many == ${NOTE_LEAVES}u) { lit.x = ${NOTE_MANY_LEAVES}u; break; }
+			lit[many] = leaf;
+			many++;
+		}
+		notesOut[2u * (u.noteOffset + root)] = vec4u(note, bitcast<u32>(rootScore), met | (aimed << 16u));
+		notesOut[2u * (u.noteOffset + root) + 1u] = lit;
+	}
 	if (rootScore > 0.) {
 		if (caster != ${NO_CASTER}u && caster < u.casterCount) {
-			addCasterStat(mBase, mBase + ${META_CASTER_BASE}u + ${META_CASTER_STRIDE}u * caster, rootScore, u.invLedgerQuantum);
+			addCasterStat(mBase + ${META_CASTER_BASE}u + ${META_CASTER_STRIDE}u * caster, rootScore, u.invLedgerQuantum);
 		}
 		if (aimedCaster != ${NO_CASTER}u && aimedCaster < u.casterCount) {
 			addCasterStat(
-				mBase,
 				mBase + ${META_CASTER_BASE}u + ${META_CASTER_STRIDE}u * u.casterCount + ${META_CASTER_STRIDE}u * aimedCaster,
 				rootScore,
 				u.invLedgerQuantum,

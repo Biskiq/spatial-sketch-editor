@@ -22,17 +22,23 @@ export {
 	type AdaptivePageDecision,
 	type ResidentPageDirectory,
 };
+import { NOTE_LEAVES, NOTE_MANY_LEAVES } from './wgsl/resident-photons';
 import type { OpticalCapacity } from '../optics/capacity';
 import {
-	COMPUTE,
 	hasRoom,
 	MAP_READ,
-	releaseGpuObject,
 	USAGE,
 	type GpuBuffer,
 	type GpuDevice,
 	type GpuPipeline,
 } from '../gpu-view/device';
+import { letGo } from '../gpu-view/let-go';
+import type { PackedRows } from '../g4/solve-help';
+
+export type { PackedRows };
+
+/** One root in this many is dirty after a small edit, or fewer. */
+const FEW_DIRTY = 16;
 
 /**
  * WGSL compute suite for GPU-resident 64-bit field maintenance:
@@ -42,9 +48,8 @@ import {
  *    deltas into `accumU`.
  * 3. `filterDirtyNotes`: compacts root indices whose 64-bit spatial dependency note
  *    intersects a conservative `old ∪ new ∪ swept` change mask `(maskLo, maskHi)`.
- * 4. `reduceLeafStats`: converts `accumLeaf` into GPU-resident `meanLeaf` (f32) and
- *    compact `[replicates × domainCount × 3]` `domainRepTotals` (i64 fixed-point) so
- *    domain moments & covariance require only a ~2 KB readback instead of bulk leaf maps.
+ * 4. `reduceDomains`: adds the leaves of every domain, per replicate, as the exact integers they are.
+ *    A leaf is never rounded on its way: nothing that a leaf holds can be lost to its domain.
  */
 export const RESIDENT_FIELD_OPS_WGSL = /* wgsl */ `
 struct SparseUniforms {
@@ -83,21 +88,36 @@ struct FilterUniforms {
 	maskHi: u32,
 	maxDirty: u32,
 	noteOffset: u32,
-	_p0: u32,
+	leafCount: u32,
 	_p1: u32,
 	_p2: u32,
 }
 
 @group(0) @binding(0) var<uniform> fu: FilterUniforms;
-@group(0) @binding(1) var<storage, read> notesIn: array<vec2u>;
+@group(0) @binding(1) var<storage, read> notesIn: array<vec4u>;
 /** Word 0 is total dirty count; words 1..maxDirty hold dirty root local indices. */
 @group(0) @binding(2) var<storage, read_write> dirtyOut: array<atomic<u32>>;
+/** Where every receiver of the notes is now, or NOWHERE. */
+@group(0) @binding(3) var<storage, read> leafNow: array<u32>;
+
+const NOWHERE = 0xffffffffu;
+fn lostItsPlace(lit: vec4u) -> bool {
+	if (fu.leafCount == 0u) { return false; }
+	if (lit.x == ${NOTE_MANY_LEAVES}u) { return true; }
+	for (var k = 0u; k < ${NOTE_LEAVES}u; k++) {
+		if (lit[k] < fu.leafCount && leafNow[lit[k]] == NOWHERE) { return true; }
+	}
+	return false;
+}
 
 @compute @workgroup_size(64) fn filterDirtyNotes(@builtin(global_invocation_id) g: vec3u) {
 	if (g.x >= fu.rootCount) { return; }
-	let n = notesIn[fu.noteOffset + g.x];
+	let n = notesIn[2u * (fu.noteOffset + g.x)];
 	let alwaysDirty = (n.x == 0xffffffffu) && (n.y == 0xffffffffu);
-	if (!alwaysDirty && (n.x & fu.maskLo) == 0u && (n.y & fu.maskHi) == 0u) { return; }
+	if (
+		!alwaysDirty && (n.x & fu.maskLo) == 0u && (n.y & fu.maskHi) == 0u &&
+		!lostItsPlace(notesIn[2u * (fu.noteOffset + g.x) + 1u])
+	) { return; }
 	let pos = atomicAdd(&dirtyOut[0u], 1u);
 	if (pos < fu.maxDirty) {
 		atomicStore(&dirtyOut[1u + pos], g.x);
@@ -112,14 +132,101 @@ struct ScatterNoteUniforms {
 }
 
 @group(0) @binding(0) var<uniform> snu: ScatterNoteUniforms;
-@group(0) @binding(1) var<storage, read> srcNotes: array<vec2u>;
+@group(0) @binding(1) var<storage, read> srcNotes: array<vec4u>;
 @group(0) @binding(2) var<storage, read> dirtyIdxIn: array<u32>;
-@group(0) @binding(3) var<storage, read_write> dstNotes: array<vec2u>;
+@group(0) @binding(3) var<storage, read_write> dstNotes: array<vec4u>;
 
 @compute @workgroup_size(64) fn scatterNotes(@builtin(global_invocation_id) g: vec3u) {
 	if (g.x >= snu.count) { return; }
 	let dst = snu.dstOffset + dirtyIdxIn[g.x];
-	dstNotes[dst] = srcNotes[snu.srcOffset + g.x];
+	dstNotes[2u * dst] = srcNotes[2u * (snu.srcOffset + g.x)];
+	dstNotes[2u * dst + 1u] = srcNotes[2u * (snu.srcOffset + g.x) + 1u];
+}
+
+struct CarryUniforms {
+	rows: u32, blocks: u32, words: u32, srcRows: u32,
+	srcBase: u32, srcStride: u32, dstBase: u32, dstStride: u32,
+	/** Words at the end of a row that may be left as they were. */
+	loose: u32, _p0: u32, _p1: u32, _p2: u32,
+}
+
+/**
+ * Rows of whole numbers, moved from where a row was to where it is now. A row that is new starts from
+ * nothing. One that is nowhere now has to be empty: whatever is left in it is counted as lost.
+ */
+@group(0) @binding(0) var<uniform> ca: CarryUniforms;
+@group(0) @binding(1) var<storage, read> carryFrom: array<u32>;
+@group(0) @binding(2) var<storage, read_write> carryTo: array<u32>;
+@group(0) @binding(3) var<storage, read> rowNow: array<u32>;
+@group(0) @binding(4) var<storage, read_write> lostRows: array<atomic<u32>>;
+
+@compute @workgroup_size(64) fn carryRows(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= ca.srcRows) { return; }
+	let now = rowNow[g.x];
+	for (var b = 0u; b < ca.blocks; b++) {
+		let src = ca.srcBase + b * ca.srcStride + g.x * ca.words;
+		let dst = ca.dstBase + b * ca.dstStride + now * ca.words;
+		var left = 0u;
+		for (var k = 0u; k < ca.words; k++) {
+			let word = carryFrom[src + k];
+			if (k < ca.words - ca.loose) { left |= word; }
+			if (now < ca.rows) { carryTo[dst + k] = word; }
+		}
+		if (now >= ca.rows && left != 0u) { atomicAdd(&lostRows[0u], 1u); }
+	}
+}
+
+struct RenameUniforms { notes: u32, casters: u32, leaves: u32, _p0: u32 }
+@group(0) @binding(0) var<uniform> re: RenameUniforms;
+@group(0) @binding(1) var<storage, read_write> renamed: array<vec4u>;
+@group(0) @binding(2) var<storage, read> leafNames: array<u32>;
+@group(0) @binding(3) var<storage, read> casterNames: array<u32>;
+fn casterNow(c: u32) -> u32 {
+	if (c >= re.casters) { return 0xffffu; }
+	return min(0xffffu, casterNames[c]);
+}
+@compute @workgroup_size(64) fn renameNotes(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= re.notes) { return; }
+	let n = renamed[2u * g.x].w;
+	renamed[2u * g.x].w = casterNow(n & 0xffffu) | (casterNow(n >> 16u) << 16u);
+	var lit = renamed[2u * g.x + 1u];
+	for (var k = 0u; k < ${NOTE_LEAVES}u; k++) { if (lit[k] < re.leaves) { lit[k] = leafNames[lit[k]]; } }
+	renamed[2u * g.x + 1u] = lit;
+}
+
+struct MaximaUniforms {
+	notesPerReplicate: u32,
+	replicates: u32,
+	casterCount: u32,
+	metaStride: u32,
+	casterBase: u32,
+	_p0: u32,
+	_p1: u32,
+	_p2: u32,
+}
+
+@group(0) @binding(0) var<uniform> mu: MaximaUniforms;
+@group(0) @binding(1) var<storage, read> notesOf: array<vec4u>;
+@group(0) @binding(2) var<storage, read_write> metaOf: array<atomic<u32>>;
+
+@compute @workgroup_size(64) fn clearMaxima(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= mu.replicates * mu.casterCount * 2u) { return; }
+	let slot = g.x % (mu.casterCount * 2u);
+	let r = g.x / (mu.casterCount * 2u);
+	atomicStore(&metaOf[r * mu.metaStride + mu.casterBase + 4u * slot + 3u], 0u);
+}
+/** Positive floats are in the order of their bits. */
+@compute @workgroup_size(64) fn recastMaxima(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= mu.notesPerReplicate) { return; }
+	for (var r = 0u; r < mu.replicates; r++) {
+		let n = notesOf[2u * (r * mu.notesPerReplicate + g.x)];
+		if (n.z == 0u) { continue; }
+		let base = r * mu.metaStride + mu.casterBase + 3u;
+		let met = n.w & 0xffffu;
+		let aimed = n.w >> 16u;
+		if (met < mu.casterCount) { atomicMax(&metaOf[base + 4u * met], n.z); }
+		if (aimed < mu.casterCount) { atomicMax(&metaOf[base + 4u * (mu.casterCount + aimed)], n.z); }
+	}
 }
 
 struct ReduceUniforms {
@@ -127,69 +234,37 @@ struct ReduceUniforms {
 	replicates: u32,
 	domainCount: u32,
 	_pad: u32,
-	invQuantum: f32,
-	invRootsPerRep: f32,
-	invReps: f32,
-	domainQuantum: f32,
 }
 
 @group(0) @binding(0) var<uniform> ru: ReduceUniforms;
 @group(0) @binding(1) var<storage, read> accumLeafIn: array<u32>;
 @group(0) @binding(2) var<storage, read> leafDomainIn: array<u32>;
-/** Output GPU-resident mean extensive flux per leaf: [leafCount * 3] f32. */
-@group(0) @binding(3) var<storage, read_write> meanLeafOut: array<f32>;
-/** Output compact signed i64 domain totals: [replicates * domainCount * 3 * 2] atomic<u32>. */
-@group(0) @binding(4) var<storage, read_write> domainTotalsOut: array<atomic<u32>>;
+/** Signed i64 totals in the quantum of the leaves: [replicates * domainCount * 3 * 2]. */
+@group(0) @binding(3) var<storage, read_write> domainTotalsOut: array<atomic<u32>>;
 
-fn i64ToF32(lo: u32, hi: u32) -> f32 {
-	let hiSigned = bitcast<i32>(hi);
-	return f32(lo) + f32(hiSigned) * 4294967296.0;
-}
-
-fn addDomainI64(base: u32, value: f32, q: f32) {
-	let scaled = value * q;
-	if (!(abs(scaled) > 0.5) || !(abs(scaled) < 9e15)) { return; }
-	let neg = scaled < 0.0;
-	let mag = floor(abs(scaled) + 0.5);
-	let hiMag = u32(floor(mag / 4294967296.0));
-	let loMag = u32(mag - f32(hiMag) * 4294967296.0);
-	var dLo = loMag;
-	var dHi = hiMag;
-	if (neg) {
-		dLo = (~loMag) + 1u;
-		dHi = (~hiMag) + select(0u, 1u, dLo == 0u);
-	}
-	let oldLo = atomicAdd(&domainTotalsOut[base], dLo);
-	let carry = select(0u, 1u, (oldLo + dLo) < oldLo);
-	let hiDelta = dHi + carry;
-	if (hiDelta != 0u) {
-		atomicAdd(&domainTotalsOut[base + 1u], hiDelta);
-	}
-}
-
-@compute @workgroup_size(64) fn reduceLeafStats(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn reduceDomains(@builtin(global_invocation_id) g: vec3u) {
 	if (g.x >= ru.leafCount) { return; }
-	let li = g.x;
-	let dom = leafDomainIn[li];
-	var meanRgb = vec3f(0.0);
-	let repStride = ru.leafCount * 6u;
-	let scale = ru.invQuantum * ru.invRootsPerRep;
+	let dom = leafDomainIn[g.x];
+	if (dom >= ru.domainCount) { return; }
 	for (var r = 0u; r < ru.replicates; r++) {
-		let base = r * repStride + li * 6u;
-		let vr = i64ToF32(accumLeafIn[base], accumLeafIn[base + 1u]) * scale;
-		let vg = i64ToF32(accumLeafIn[base + 2u], accumLeafIn[base + 3u]) * scale;
-		let vb = i64ToF32(accumLeafIn[base + 4u], accumLeafIn[base + 5u]) * scale;
-		meanRgb += vec3f(vr, vg, vb) * ru.invReps;
-		if (dom < ru.domainCount && (vr != 0.0 || vg != 0.0 || vb != 0.0)) {
-			let dBase = (r * ru.domainCount + dom) * 6u;
-			addDomainI64(dBase, vr, ru.domainQuantum);
-			addDomainI64(dBase + 2u, vg, ru.domainQuantum);
-			addDomainI64(dBase + 4u, vb, ru.domainQuantum);
+		let src = (r * ru.leafCount + g.x) * 6u;
+		let dst = (r * ru.domainCount + dom) * 6u;
+		for (var c = 0u; c < 6u; c += 2u) {
+			let lo = accumLeafIn[src + c];
+			let hi = accumLeafIn[src + c + 1u];
+			if ((lo | hi) == 0u) { continue; }
+			let old = atomicAdd(&domainTotalsOut[dst + c], lo);
+			let carried = hi + select(0u, 1u, (old + lo) < old);
+			if (carried != 0u) { atomicAdd(&domainTotalsOut[dst + c + 1u], carried); }
 		}
 	}
-	meanLeafOut[li * 3u] = meanRgb.x;
-	meanLeafOut[li * 3u + 1u] = meanRgb.y;
-	meanLeafOut[li * 3u + 2u] = meanRgb.z;
+}
+
+fn i64ToF32(lo: u32, hi: u32) -> f32 {
+	// Of a small number below nothing the lower word is large, and would lose its last digits.
+	if ((hi & 0x80000000u) == 0u) { return f32(lo) + f32(hi) * 4294967296.0; }
+	let low = ~lo + 1u;
+	return -(f32(low) + f32(~hi + select(0u, 1u, low == 0u)) * 4294967296.0);
 }
 
 struct CompactUUniforms {
@@ -258,6 +333,50 @@ struct CompactLeafUniforms {
 		compactLeafOut[dst + k] = leafIn[base + k];
 	}
 }
+
+struct RowUniforms {
+	rows: u32,
+	words: u32,
+	_p0: u32,
+	_p1: u32,
+}
+
+@group(0) @binding(0) var<uniform> rowSet: RowUniforms;
+@group(0) @binding(1) var<storage, read> rowsIn: array<u32>;
+@group(0) @binding(2) var<storage, read_write> rowCount: atomic<u32>;
+@group(0) @binding(3) var<storage, read_write> rowIndexOut: array<u32>;
+@group(0) @binding(4) var<storage, read_write> rowDataOut: array<u32>;
+@group(0) @binding(3) var<storage, read> rowIndexIn: array<u32>;
+@group(0) @binding(4) var<storage, read_write> rowsOut: array<u32>;
+
+fn holds(row: u32) -> bool {
+	for (var k = 0u; k < rowSet.words; k++) {
+		if (rowsIn[row * rowSet.words + k] != 0u) { return true; }
+	}
+	return false;
+}
+@compute @workgroup_size(64) fn countRows(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x < rowSet.rows && holds(g.x)) { atomicAdd(&rowCount, 1u); }
+}
+@compute @workgroup_size(64) fn packRows(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= rowSet.rows || !holds(g.x)) { return; }
+	let at = atomicAdd(&rowCount, 1u);
+	if (at >= arrayLength(&rowIndexOut)) { return; }
+	rowIndexOut[at] = g.x;
+	for (var k = 0u; k < rowSet.words; k++) { rowDataOut[at * rowSet.words + k] = rowsIn[g.x * rowSet.words + k]; }
+}
+@compute @workgroup_size(64) fn unpackRows(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= rowSet.rows) { return; }
+	let row = rowIndexIn[g.x];
+	// Every row comes once, so nobody else adds to this one.
+	for (var k = 0u; k < rowSet.words; k += 2u) {
+		let at = row * rowSet.words + k;
+		let more = g.x * rowSet.words + k;
+		let low = rowsOut[at] + rowsIn[more];
+		rowsOut[at + 1u] += rowsIn[more + 1u] + select(0u, 1u, low < rowsIn[more]);
+		rowsOut[at] = low;
+	}
+}
 `;
 
 export type SparseI64Delta = {
@@ -265,8 +384,29 @@ export type SparseI64Delta = {
 	readonly qInt: number;
 };
 
+/** Rows of a field that hold something, bit for bit. */
+export type FieldRows = {
+	readonly field: GpuBuffer;
+	readonly rows: number;
+	readonly words: number;
+};
+export const packedRowBytes = (count: number, words: number) =>
+	Math.max(16, 4 * count) + Math.max(16, 4 * count * words);
+
 export type ResidentFieldGpuOps = {
 	readonly device: GpuDevice;
+	/**
+	 * Whether there was room for the small buffers of all that was asked so far. The row and note
+	 * kernels go ahead without waiting for it, so nothing that they made counts until this has been
+	 * heard. A device without room for so little is not asked again.
+	 */
+	sure(): Promise<boolean>;
+	/** How many rows of each field hold something. */
+	countRows(fields: readonly FieldRows[]): Promise<number[] | null>;
+	/** Put those rows, in any order, into buffers made for so many. */
+	packRows(fields: readonly (FieldRows & PackedRows)[]): Promise<boolean>;
+	/** Add them, 64-bit integers, to where they were. */
+	unpackRows(packed: readonly (PackedRows & { readonly field: GpuBuffer })[]): Promise<boolean>;
 	/** Fold packed `[slot, lo, hi, 0]` i64 deltas into a GPU-resident i64 buffer. */
 	addSparseI64(target: GpuBuffer, targetSlots: number, packedDeltas: Uint32Array): Promise<boolean>;
 	/** Return local root indices (starting at `noteOffset`) whose 64-bit spatial notes intersect `(maskLo, maskHi)`. */
@@ -277,6 +417,9 @@ export type ResidentFieldGpuOps = {
 		maskHi: number,
 		maxDirty?: number,
 		noteOffset?: number,
+		/** Where every receiver of the notes is now: a root that lit one that is nowhere is dirty too. */
+		leafNow?: GpuBuffer | null,
+		leafCount?: number,
 	): Promise<{ readonly totalDirty: number; readonly indices: Uint32Array } | null>;
 	/** Scatter updated dirty notes from `srcNotesBuf` into `dstNotesBuf[dstOffset + dirtyIndices[i]]`. */
 	scatterNotes(input: {
@@ -286,20 +429,50 @@ export type ResidentFieldGpuOps = {
 		readonly dstOffset: number;
 		readonly srcOffset?: number;
 	}): Promise<boolean>;
-	/**
-	 * Reduce GPU-resident `accumLeaf` into GPU-resident `meanLeafOut` (stays on GPU!)
-	 * and return compact `[replicates × domainCount × 3]` domain totals (tiny ~2 KB readback).
-	 */
-	reduceLeafStats(input: {
+	/** Move rows to where they are now; false when it could not. See `carryRows`. */
+	carry(input: {
+		readonly moves: readonly {
+			readonly from: GpuBuffer;
+			readonly to: GpuBuffer;
+			readonly rowNow: GpuBuffer;
+			readonly rows: number;
+			readonly blocks: number;
+			readonly words: number;
+			readonly srcRows: number;
+			readonly srcBase?: number;
+			readonly srcStride: number;
+			readonly dstBase?: number;
+			readonly dstStride: number;
+			readonly loose?: number;
+		}[];
+		/** Where to say how many rows are nowhere now and still held something. */
+		readonly lost: { readonly buffer: GpuBuffer; readonly offset: number };
+		readonly notes: GpuBuffer;
+		readonly noteCount: number;
+		readonly leafNow: GpuBuffer;
+		readonly leafCount: number;
+		readonly casterNow: GpuBuffer;
+		readonly casterCount: number;
+	}): Promise<boolean>;
+	/** Find the brightest root of every caster again, from what is noted of all roots. */
+	recastMaxima(input: {
+		readonly notes: GpuBuffer;
+		readonly meta: GpuBuffer;
+		readonly notesPerReplicate: number;
+		readonly replicates: number;
+		readonly casterCount: number;
+		readonly metaStride: number;
+		readonly casterBase: number;
+	}): Promise<boolean>;
+	/** Light of every domain per replicate, `[replicate][domain][channel]`, over the roots of a replicate. */
+	reduceDomains(input: {
 		readonly accumLeaf: GpuBuffer;
 		readonly leafDomain: GpuBuffer;
-		readonly meanLeafOut: GpuBuffer;
 		readonly leafCount: number;
 		readonly replicates: number;
 		readonly domainCount: number;
-		readonly invQuantum: number;
+		readonly quantum: number;
 		readonly rootsPerReplicate: number;
-		readonly domainQuantum: number;
 	}): Promise<Float64Array | null>;
 	/** Compact ONLY lit U leaves on GPU (8 u32 i64 moments + 36 f32 bands = 44 u32/leaf). */
 	compactLitU(
@@ -332,9 +505,16 @@ export async function createResidentFieldGpuOps(
 		addSparsePipeline,
 		filterPipeline,
 		scatterPipeline,
+		clearMaximaPipeline,
+		recastMaximaPipeline,
 		reducePipeline,
 		compactUPipeline,
 		compactLeafPipeline,
+		carryPipeline,
+		renamePipeline,
+		countRowsPipeline,
+		packRowsPipeline,
+		unpackRowsPipeline,
 	] = await Promise.all([
 		device.createComputePipelineAsync({
 			layout: 'auto',
@@ -350,7 +530,15 @@ export async function createResidentFieldGpuOps(
 		}),
 		device.createComputePipelineAsync({
 			layout: 'auto',
-			compute: { module, entryPoint: 'reduceLeafStats' },
+			compute: { module, entryPoint: 'clearMaxima' },
+		}),
+		device.createComputePipelineAsync({
+			layout: 'auto',
+			compute: { module, entryPoint: 'recastMaxima' },
+		}),
+		device.createComputePipelineAsync({
+			layout: 'auto',
+			compute: { module, entryPoint: 'reduceDomains' },
 		}),
 		device.createComputePipelineAsync({
 			layout: 'auto',
@@ -360,6 +548,17 @@ export async function createResidentFieldGpuOps(
 			layout: 'auto',
 			compute: { module, entryPoint: 'compactLitLeaves' },
 		}),
+		device.createComputePipelineAsync({
+			layout: 'auto',
+			compute: { module, entryPoint: 'carryRows' },
+		}),
+		device.createComputePipelineAsync({
+			layout: 'auto',
+			compute: { module, entryPoint: 'renameNotes' },
+		}),
+		...['countRows', 'packRows', 'unpackRows'].map((entryPoint) =>
+			device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } }),
+		),
 	]);
 	const addLayout = addSparsePipeline.getBindGroupLayout(0);
 	const filterLayout = filterPipeline.getBindGroupLayout(0);
@@ -368,8 +567,90 @@ export async function createResidentFieldGpuOps(
 	const compactULayout = compactUPipeline.getBindGroupLayout(0);
 	const compactLeafLayout = compactLeafPipeline.getBindGroupLayout(0);
 
+	let sure: Promise<boolean> = Promise.resolve(true);
+	/** Makes a few small buffers without waiting to hear that there was room: `sure` tells. */
+	const makeSmall = (make: () => void): void => {
+		const [before, room] = [sure, hasRoom(device, make)];
+		sure = Promise.all([before, room]).then(
+			(all) => all.every(Boolean),
+			() => false,
+		);
+	};
+
+	/** Runs one of the row kernels over every field; `[]` when nobody asked for the counts. */
+	async function overRows(
+		pipeline: GpuPipeline,
+		runs: readonly {
+			readonly rows: number;
+			readonly words: number;
+			readonly bound: readonly GpuBuffer[];
+			readonly counted: boolean;
+		}[],
+		read: boolean,
+	): Promise<number[] | null> {
+		const bytes = 32 * runs.length + (read ? 16 * runs.length : 0);
+		const lease =
+			capacity?.reserve('gpu-resident-field-ops', { gpu: bytes, cpu: 0 }, 'job-scratch') ?? null;
+		if (capacity && !lease) return null;
+		const buffers: GpuBuffer[] = [];
+		const objects: unknown[] = [];
+		try {
+			let back: GpuBuffer | null = null;
+			makeSmall(() => {
+				for (const _ of runs)
+					buffers.push(
+						device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to }),
+						device.createBuffer({ size: 16, usage: USAGE.storage | USAGE.from | USAGE.to }),
+					);
+				if (read) {
+					back = device.createBuffer({
+						size: 16 * runs.length,
+						usage: USAGE.read | USAGE.to,
+						label: 'gpu-resident-field:row-counts',
+					});
+					buffers.push(back);
+				}
+			});
+			const enc = device.createCommandEncoder();
+			for (const [i, { rows, words, bound, counted }] of runs.entries()) {
+				const [uniform, count] = [buffers[2 * i]!, buffers[2 * i + 1]!];
+				device.queue.writeBuffer(uniform, 0, Uint32Array.of(rows, words, 0, 0));
+				const [from, ...to] = bound;
+				const entries = [
+					{ binding: 0, resource: { buffer: uniform } },
+					{ binding: 1, resource: { buffer: from! } },
+					...(counted ? [{ binding: 2, resource: { buffer: count } }] : []),
+					...to.map((buffer, k) => ({ binding: 3 + k, resource: { buffer } })),
+				];
+				const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries });
+				objects.push(group);
+				const groups = Math.ceil(rows / 64);
+				if (groups > 0) {
+					const pass = enc.beginComputePass();
+					pass.setPipeline(pipeline);
+					pass.setBindGroup(0, group);
+					pass.dispatchWorkgroups(groups);
+					pass.end();
+				}
+				if (back) enc.copyBufferToBuffer(count, 0, back, 16 * i, 4);
+			}
+			device.queue.submit([enc.finish()]);
+			if (!back) return [];
+			const held = back as GpuBuffer;
+			await held.mapAsync(MAP_READ, 0, 16 * runs.length);
+			const words = new Uint32Array(held.getMappedRange(0, 16 * runs.length)).slice();
+			held.unmap();
+			return runs.map((_, i) => words[4 * i]!);
+		} catch {
+			return null;
+		} finally {
+			void letGo(device, { objects, buffers, leases: [lease] });
+		}
+	}
+
 	return {
 		device,
+		sure: () => sure,
 		async addSparseI64(target, targetSlots, packedDeltas) {
 			const count = Math.floor(packedDeltas.length / 4);
 			if (count === 0) return true;
@@ -412,9 +693,7 @@ export async function createResidentFieldGpuOps(
 				await device.queue.onSubmittedWorkDone();
 				return true;
 			} finally {
-				releaseGpuObject(device, group);
-				for (const b of buffers) b.destroy();
-				lease?.release();
+				void letGo(device, { objects: [group], buffers, leases: [lease] });
 			}
 		},
 
@@ -425,6 +704,8 @@ export async function createResidentFieldGpuOps(
 			maskHi,
 			maxDirty = rootCount,
 			noteOffset = 0,
+			leafNow = null,
+			leafCount = 0,
 		) {
 			if (rootCount === 0) return { totalDirty: 0, indices: new Uint32Array(0) };
 			const cap = Math.max(1, maxDirty);
@@ -432,14 +713,14 @@ export async function createResidentFieldGpuOps(
 			const lease =
 				capacity?.reserve(
 					'gpu-resident-field-ops',
-					{ gpu: 32 + 2 * outBytes, cpu: outBytes },
+					{ gpu: 48 + 2 * outBytes, cpu: outBytes },
 					'job-scratch',
 				) ?? null;
 			if (capacity && !lease) return null;
 			const buffers: GpuBuffer[] = [];
 			let group: unknown = null;
 			try {
-				const ok = await hasRoom(device, () => {
+				makeSmall(() => {
 					buffers.push(device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.to }));
 					buffers.push(
 						device.createBuffer({ size: outBytes, usage: USAGE.storage | USAGE.from | USAGE.to }),
@@ -451,13 +732,22 @@ export async function createResidentFieldGpuOps(
 							label: 'gpu-resident-field:dirty-filter',
 						}),
 					);
+					if (!leafNow) buffers.push(device.createBuffer({ size: 16, usage: USAGE.storage }));
 				});
-				if (!ok) return null;
-				const [uBuf, dirtyBuf, readBuf] = buffers;
+				const [uBuf, dirtyBuf, readBuf, nowhere] = buffers;
 				device.queue.writeBuffer(
 					uBuf!,
 					0,
-					Uint32Array.of(rootCount, maskLo >>> 0, maskHi >>> 0, cap, noteOffset >>> 0, 0, 0, 0),
+					Uint32Array.of(
+						rootCount,
+						maskLo >>> 0,
+						maskHi >>> 0,
+						cap,
+						noteOffset >>> 0,
+						leafNow ? leafCount : 0,
+						0,
+						0,
+					),
 				);
 				group = device.createBindGroup({
 					layout: filterLayout,
@@ -465,6 +755,7 @@ export async function createResidentFieldGpuOps(
 						{ binding: 0, resource: { buffer: uBuf! } },
 						{ binding: 1, resource: { buffer: notesBuf } },
 						{ binding: 2, resource: { buffer: dirtyBuf! } },
+						{ binding: 3, resource: { buffer: leafNow ?? nowhere! } },
 					],
 				});
 				const enc = device.createCommandEncoder();
@@ -474,18 +765,31 @@ export async function createResidentFieldGpuOps(
 				pass.setBindGroup(0, group);
 				pass.dispatchWorkgroups(Math.ceil(rootCount / 64));
 				pass.end();
-				enc.copyBufferToBuffer(dirtyBuf!, 0, readBuf!, 0, outBytes);
+				// Few roots are dirty after a small edit, so what is there is asked for before the rest.
+				const few = Math.min(outBytes, 4 * (1 + Math.ceil(cap / FEW_DIRTY)));
+				enc.copyBufferToBuffer(dirtyBuf!, 0, readBuf!, 0, few);
 				device.queue.submit([enc.finish()]);
-				await readBuf!.mapAsync(MAP_READ, 0, outBytes);
-				const words = new Uint32Array(readBuf!.getMappedRange(0, outBytes)).slice();
-				readBuf!.unmap();
+				const bring = async (size: number) => {
+					await readBuf!.mapAsync(MAP_READ, 0, size);
+					const words = new Uint32Array(readBuf!.getMappedRange(0, size)).slice();
+					readBuf!.unmap();
+					return words;
+				};
+				let words = await bring(few);
 				const totalDirty = words[0]!;
 				const kept = Math.min(totalDirty, cap);
+				const size = 4 * (1 + kept);
+				if (size > few) {
+					const more = device.createCommandEncoder();
+					more.copyBufferToBuffer(dirtyBuf!, 0, readBuf!, 0, size);
+					device.queue.submit([more.finish()]);
+					words = await bring(size);
+				}
 				return { totalDirty, indices: words.slice(1, 1 + kept) };
+			} catch {
+				return null;
 			} finally {
-				releaseGpuObject(device, group);
-				for (const b of buffers) b.destroy();
-				lease?.release();
+				void letGo(device, { objects: [group], buffers, leases: [lease] });
 			}
 		},
 
@@ -503,7 +807,7 @@ export async function createResidentFieldGpuOps(
 			const buffers: GpuBuffer[] = [];
 			let group: unknown = null;
 			try {
-				const ok = await hasRoom(device, () => {
+				makeSmall(() => {
 					buffers.push(device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to }));
 					buffers.push(
 						device.createBuffer({
@@ -512,7 +816,6 @@ export async function createResidentFieldGpuOps(
 						}),
 					);
 				});
-				if (!ok) return false;
 				const [uBuf, idxBuf] = buffers;
 				device.queue.writeBuffer(
 					uBuf!,
@@ -538,29 +841,188 @@ export async function createResidentFieldGpuOps(
 				device.queue.submit([enc.finish()]);
 				return true;
 			} finally {
-				releaseGpuObject(device, group);
-				for (const b of buffers) b.destroy();
-				lease?.release();
+				void letGo(device, { objects: [group], buffers, leases: [lease] });
 			}
 		},
 
-		async reduceLeafStats({
+		countRows: (fields) =>
+			overRows(
+				countRowsPipeline!,
+				fields.map(({ field, rows, words }) => ({ rows, words, bound: [field], counted: true })),
+				true,
+			),
+		async packRows(fields) {
+			const done = await overRows(
+				packRowsPipeline!,
+				fields.map(({ field, rows, words, index, data }) => ({
+					rows,
+					words,
+					bound: [field, index, data],
+					counted: true,
+				})),
+				false,
+			);
+			return done !== null;
+		},
+		async unpackRows(packed) {
+			const done = await overRows(
+				unpackRowsPipeline!,
+				packed.map(({ field, count, words, index, data }) => ({
+					rows: count,
+					words,
+					bound: [data, index, field],
+					counted: false,
+				})),
+				false,
+			);
+			return done !== null;
+		},
+
+		async carry({ moves, lost, notes, noteCount, leafNow, leafCount, casterNow, casterCount }) {
+			const bytes = 48 * moves.length + 32;
+			const lease =
+				capacity?.reserve('gpu-resident-field-ops', { gpu: bytes, cpu: 0 }, 'job-scratch') ?? null;
+			if (capacity && !lease) return false;
+			const buffers: GpuBuffer[] = [];
+			const objects: unknown[] = [];
+			try {
+				makeSmall(() => {
+					for (const size of [...moves.map(() => 48), 16])
+						buffers.push(device.createBuffer({ size, usage: USAGE.uniform | USAGE.to }));
+					buffers.push(device.createBuffer({ size: 16, usage: USAGE.storage | USAGE.from }));
+				});
+				const lostRows = buffers.at(-1)!;
+				const enc = device.createCommandEncoder();
+				const run = (pipeline: GpuPipeline, bound: readonly GpuBuffer[], count: number) => {
+					const group = device.createBindGroup({
+						layout: pipeline.getBindGroupLayout(0),
+						entries: bound.map((buffer, binding) => ({ binding, resource: { buffer } })),
+					});
+					objects.push(group);
+					const pass = enc.beginComputePass();
+					pass.setPipeline(pipeline);
+					pass.setBindGroup(0, group);
+					pass.dispatchWorkgroups(Math.ceil(count / 64));
+					pass.end();
+				};
+				for (const [i, m] of moves.entries()) {
+					const {
+						rows,
+						blocks,
+						words,
+						srcRows,
+						srcBase = 0,
+						srcStride,
+						dstBase = 0,
+						dstStride,
+						loose = 0,
+					} = m;
+					device.queue.writeBuffer(
+						buffers[i]!,
+						0,
+						Uint32Array.of(
+							rows,
+							blocks,
+							words,
+							srcRows,
+							srcBase,
+							srcStride,
+							dstBase,
+							dstStride,
+							loose,
+							0,
+							0,
+							0,
+						),
+					);
+					run(carryPipeline, [buffers[i]!, m.from, m.to, m.rowNow, lostRows], srcRows);
+				}
+				const rename = buffers[moves.length]!;
+				device.queue.writeBuffer(rename, 0, Uint32Array.of(noteCount, casterCount, leafCount, 0));
+				run(renamePipeline, [rename, notes, leafNow, casterNow], noteCount);
+				enc.copyBufferToBuffer(lostRows, 0, lost.buffer, lost.offset, 4);
+				device.queue.submit([enc.finish()]);
+				return true;
+			} finally {
+				void letGo(device, { objects, buffers, leases: [lease] });
+			}
+		},
+
+		async recastMaxima({
+			notes,
+			meta,
+			notesPerReplicate,
+			replicates,
+			casterCount,
+			metaStride,
+			casterBase,
+		}) {
+			if (casterCount === 0) return true;
+			const lease =
+				capacity?.reserve('gpu-resident-field-ops', { gpu: 32, cpu: 0 }, 'job-scratch') ?? null;
+			if (capacity && !lease) return false;
+			const buffers: GpuBuffer[] = [];
+			const objects: unknown[] = [];
+			try {
+				makeSmall(() => {
+					buffers.push(device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.to }));
+				});
+				const uniform = buffers[0]!;
+				device.queue.writeBuffer(
+					uniform,
+					0,
+					Uint32Array.of(
+						notesPerReplicate,
+						replicates,
+						casterCount,
+						metaStride,
+						casterBase,
+						0,
+						0,
+						0,
+					),
+				);
+				const enc = device.createCommandEncoder();
+				const run = (pipeline: typeof recastMaximaPipeline, count: number, reads: boolean) => {
+					const group = device.createBindGroup({
+						layout: pipeline.getBindGroupLayout(0),
+						entries: [
+							{ binding: 0, resource: { buffer: uniform } },
+							...(reads ? [{ binding: 1, resource: { buffer: notes } }] : []),
+							{ binding: 2, resource: { buffer: meta } },
+						],
+					});
+					objects.push(group);
+					const pass = enc.beginComputePass();
+					pass.setPipeline(pipeline);
+					pass.setBindGroup(0, group);
+					pass.dispatchWorkgroups(Math.ceil(count / 64));
+					pass.end();
+				};
+				run(clearMaximaPipeline, replicates * casterCount * 2, false);
+				run(recastMaximaPipeline, notesPerReplicate, true);
+				device.queue.submit([enc.finish()]);
+				return true;
+			} finally {
+				void letGo(device, { objects, buffers, leases: [lease] });
+			}
+		},
+
+		async reduceDomains({
 			accumLeaf,
 			leafDomain,
-			meanLeafOut,
 			leafCount,
 			replicates,
 			domainCount,
-			invQuantum,
+			quantum,
 			rootsPerReplicate,
-			domainQuantum,
 		}) {
 			const totalSlots = Math.max(1, replicates * domainCount * 3);
 			const domBytes = totalSlots * 8;
 			const lease =
 				capacity?.reserve(
 					'gpu-resident-field-ops',
-					{ gpu: 32 + 2 * domBytes, cpu: domBytes },
+					{ gpu: 16 + 2 * domBytes, cpu: domBytes },
 					'job-scratch',
 				) ?? null;
 			if (capacity && !lease) return null;
@@ -568,7 +1030,7 @@ export async function createResidentFieldGpuOps(
 			let group: unknown = null;
 			try {
 				const ok = await hasRoom(device, () => {
-					buffers.push(device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.to }));
+					buffers.push(device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to }));
 					buffers.push(
 						device.createBuffer({ size: domBytes, usage: USAGE.storage | USAGE.from | USAGE.to }),
 					);
@@ -582,26 +1044,14 @@ export async function createResidentFieldGpuOps(
 				});
 				if (!ok) return null;
 				const [uBuf, domBuf, readBuf] = buffers;
-				const uWords = new Uint32Array(8);
-				uWords.set([leafCount, replicates, domainCount, 0], 0);
-				new Float32Array(uWords.buffer).set(
-					[
-						invQuantum,
-						1 / Math.max(1, rootsPerReplicate),
-						1 / Math.max(1, replicates),
-						domainQuantum,
-					],
-					4,
-				);
-				device.queue.writeBuffer(uBuf!, 0, uWords);
+				device.queue.writeBuffer(uBuf!, 0, Uint32Array.of(leafCount, replicates, domainCount, 0));
 				group = device.createBindGroup({
 					layout: reduceLayout,
 					entries: [
 						{ binding: 0, resource: { buffer: uBuf! } },
 						{ binding: 1, resource: { buffer: accumLeaf } },
 						{ binding: 2, resource: { buffer: leafDomain } },
-						{ binding: 3, resource: { buffer: meanLeafOut } },
-						{ binding: 4, resource: { buffer: domBuf! } },
+						{ binding: 3, resource: { buffer: domBuf! } },
 					],
 				});
 				const enc = device.createCommandEncoder();
@@ -617,15 +1067,12 @@ export async function createResidentFieldGpuOps(
 				const words = new Uint32Array(readBuf!.getMappedRange(0, domBytes)).slice();
 				readBuf!.unmap();
 				const totals = new Float64Array(replicates * domainCount * 3);
-				const invDomQ = 1 / domainQuantum;
-				for (let i = 0; i < totals.length; i++) {
-					totals[i] = limbsToSigned(words[2 * i]!, words[2 * i + 1]!) * invDomQ;
-				}
+				const each = 1 / (quantum * Math.max(1, rootsPerReplicate));
+				for (let i = 0; i < totals.length; i++)
+					totals[i] = limbsToSigned(words[2 * i]!, words[2 * i + 1]!) * each;
 				return totals;
 			} finally {
-				releaseGpuObject(device, group);
-				for (const b of buffers) b.destroy();
-				lease?.release();
+				void letGo(device, { objects: [group], buffers, leases: [lease] });
 			}
 		},
 
@@ -726,10 +1173,7 @@ export async function createResidentFieldGpuOps(
 				dataRead.unmap();
 				return { litIndices, uWords, mappedBytes: 4 + idxBytes + uBytes };
 			} finally {
-				releaseGpuObject(device, group);
-				for (const b of buffers) b.destroy();
-				readLease?.release();
-				lease?.release();
+				void letGo(device, { objects: [group], buffers, leases: [readLease, lease] });
 			}
 		},
 
@@ -830,10 +1274,7 @@ export async function createResidentFieldGpuOps(
 				dataRead.unmap();
 				return { keys, leafWords, mappedBytes: 4 + keyBytes + leafBytes };
 			} finally {
-				releaseGpuObject(device, group);
-				for (const b of buffers) b.destroy();
-				readLease?.release();
-				lease?.release();
+				void letGo(device, { objects: [group], buffers, leases: [readLease, lease] });
 			}
 		},
 	};

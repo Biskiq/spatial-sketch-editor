@@ -9,12 +9,12 @@ import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import {
 	hasRoom,
 	MAP_READ,
-	releaseGpuObject,
 	USAGE,
 	type GpuBuffer,
 	type GpuDevice,
 	type GpuPipeline,
 } from './device';
+import { letGo } from './let-go';
 import { UNIFORM_BYTES } from './view-pack';
 import { SUM_ROWS } from './wgsl/sums';
 
@@ -94,6 +94,13 @@ export type Batches = {
 		readonly list?: Uint32Array;
 		readonly stopped: () => boolean;
 		readonly read: (first: number, count: number, rows: Float32Array) => void;
+		/** Says what becomes of the rows on the GPU; then nothing is read. */
+		readonly keep?: (
+			encoder: ReturnType<GpuDevice['createCommandEncoder']>,
+			rows: GpuBuffer,
+			first: number,
+			count: number,
+		) => void;
 	}): Promise<boolean>;
 	close(): void;
 };
@@ -138,11 +145,11 @@ export async function openBatches(options: {
 	const close = () => {
 		if (closed) return;
 		closed = true;
-		for (const { list, sums, uniform, result, group } of slots) {
-			releaseGpuObject(device, group);
-			for (const part of [list, sums, uniform, result]) part.destroy();
-		}
-		lease?.release();
+		void letGo(device, {
+			objects: slots.map(({ group }) => group),
+			buffers: slots.flatMap(({ list, sums, uniform, result }) => [list, sums, uniform, result]),
+			leases: [lease],
+		});
 	};
 	const room = await hasRoom(device, () => {
 		for (let i = 0; i < BATCHES; i++) slots.push(makeSlot());
@@ -153,7 +160,7 @@ export async function openBatches(options: {
 	}
 	return {
 		slots,
-		async sweep({ pipeline, pace, total, rows, uniforms, words, list, stopped, read }) {
+		async sweep({ pipeline, pace, total, rows, uniforms, words, list, stopped, read, keep }) {
 			const pacer = createPacer(device, pace, options.onDone);
 			const most = Math.min(
 				Math.floor((BATCH * SUM_ROWS) / rows),
@@ -177,6 +184,12 @@ export async function openBatches(options: {
 				pass.dispatchWorkgroups(Math.ceil(count / 64));
 				pass.end();
 				const size = count * rows * 16;
+				if (keep) {
+					keep(encoder, slot.sums, first, count);
+					await pacer.submit(encoder.finish(), count);
+					first += count;
+					continue;
+				}
 				encoder.copyBufferToBuffer(slot.sums, 0, slot.result, 0, size);
 				await pacer.submit(encoder.finish(), count);
 				const from = first;
@@ -193,7 +206,8 @@ export async function openBatches(options: {
 					.catch(() => false);
 				first += count;
 			}
-			return (await last) && !stopped();
+			if (keep) await pacer.done();
+			return (await last) && !stopped() && !closed;
 		},
 		close,
 	};

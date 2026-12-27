@@ -15,6 +15,7 @@ import { ws6OperatorOf, type Ws6FieldOperators } from './caustic-producer';
 import {
 	widerWs6OperatorSteps,
 	ws6NeumannOperatorFromMeshSteps,
+	type Ws6NeumannOperator,
 	type Ws6NeumannOperatorResult,
 } from './ws6-reconstruction';
 
@@ -30,7 +31,12 @@ export function* createUFieldSmootherSteps(input: {
 	readonly kept?: KeptLanes | undefined;
 }): Generator<
 	void,
-	| { readonly ok: true; readonly smoother: UFieldSmoother }
+	| {
+			readonly ok: true;
+			readonly smoother: UFieldSmoother;
+			/** What the moments of a source are reconstructed with. */
+			readonly operatorOf: (sourceId: string) => Ws6NeumannOperator;
+	  }
 	| Exclude<Ws6NeumannOperatorResult, { readonly ok: true }>,
 	void
 > {
@@ -56,15 +62,18 @@ export function* createUFieldSmootherSteps(input: {
 		if (broad) broad = yield* widerWs6OperatorSteps(base, WS6_BROAD_RADIUS_SCALE);
 	}
 	const { cellIds, areasM2 } = base;
+	const operatorOf = (sourceId: string) =>
+		ws6OperatorOf({ base, broad }, input.broadSources, sourceId);
 	return {
 		ok: true,
+		operatorOf,
 		smoother: {
 			cellIds,
 			*smooth(lanes, take) {
 				let ok = true;
 				yield* reconstructLanesSteps({
 					count: lanes.length,
-					operatorOf: (k) => ws6OperatorOf({ base, broad }, input.broadSources, lanes[k]!.sourceId),
+					operatorOf: (k) => operatorOf(lanes[k]!.sourceId),
 					laneOf: (k) => {
 						const extensiveSums = lanes[k]!.density();
 						for (let i = 0; i < extensiveSums.length; i++)

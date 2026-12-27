@@ -1,6 +1,6 @@
 # G4 synthesis implementation ledger
 
-**CP1 and CP2 accepted with explicit carry-forward obligations at `8ab6cee36`, CP3A at `56e2f7d03` · CP3B rejected at `11736881e` and resubmitted after consolidated correction pass (pending independent re-review) · CP3 open and authorized · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. CP3 is delivered in three milestones, [CP3A, CP3B and CP3C](#cp3-milestones), each with one independent review. CP3A was reviewed at `8320ae706` with three P1 findings, which were [corrected](#corrections-after-8320ae706) and independently verified closed at `56e2f7d03`. The initial CP3B candidate at `11736881e` was **rejected** on independent acceptance review with seven findings; those findings are addressed in the [corrections after `11736881e`](#corrections-after-11736881e) and resubmitted for one focused independent re-review (see [CP3B results](#cp3b-results)). CP3C waits on the CP3B decision and starts from its [entry point](#cp3c-entry-point). The [inherited items](#open-items) remain governed by this ledger. CP4, merge and WS7 need the owner's authorization.
+**CP1 and CP2 accepted with explicit carry-forward obligations at `8ab6cee36`, CP3A at `56e2f7d03` · CP3B rejected at `11736881e` and again at `13c1a0482`, corrected and resubmitted, pending independent review · CP3 open and authorized · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. CP3 is delivered in three milestones, [CP3A, CP3B and CP3C](#cp3-milestones), each with one independent review. CP3A was reviewed at `8320ae706` with three P1 findings, which were [corrected](#corrections-after-8320ae706) and independently verified closed at `56e2f7d03`. CP3B was **rejected** twice, at `11736881e` with seven findings and at `13c1a0482` on re-review. What was outstanding, what was done and what is still open are in the [CP3B results](#cp3b-results). CP3C waits on the CP3B decision and starts from its [entry point](#cp3c-entry-point). The [inherited items](#open-items) remain governed by this ledger. CP4, merge and WS7 need the owner's authorization.
 
 ## Start a session
 
@@ -32,7 +32,7 @@ At handoff the implementer updates progress, candidate SHA and open items here, 
 | CP2 | [`8b94672e6`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8107402983) with the inherited CP1 items, then the [corrections](#corrections-after-8b94672e6) | **Reject, with focused corrections** at `8b94672e6`. Early publication stays. The focused review accepted CP1 and CP2 with explicit carry-forward at `6db12aa07`. Its P2 is [fixed since](#corrections-after-8b94672e6). **Accept with explicit carry-forward obligations** at `8ab6cee36`, which includes that fix, recorded by the owner on 2026-12-26 |
 | CP3 | Open from `8ab6cee36`, authorized by the owner on 2026-12-26 and divided into three milestones the same day | Closes only with CP3C |
 | CP3A | [`8320ae706`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8113296290), then the [corrections](#corrections-after-8320ae706). Submitted at [`56e2f7d03`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8114889496) | **Three P1 findings** at `8320ae706`: ownership after a handover, admission and retirement, failed submissions. The owner keeps the planner on the Canvas device. The owner then asked whether the display denoiser breaks the rule of one group. It did and is [corrected](#one-gpu-group-per-canvas) too. **[Accept with explicit carry-forward obligations](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8115140178)** at `56e2f7d03`: independent re-review verified the three P1 closed and accepted the denoiser's correction. It found one P2, [carried into CP3B](#open-items). Recorded by the owner on 2026-12-27 |
-| CP3B | Initial candidate at `11736881e`, then [consolidated corrections](#corrections-after-11736881e) submitted on `feat/g4-gpu-completion` (see [CP3B results](#cp3b-results) and [PR #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647) closeout comment) | **Reject** at `11736881e` (seven findings). Resubmitted after consolidated correction pass; **pending independent re-review** |
+| CP3B | `11736881e`, then `13c1a0482`, then the [present candidate](#cp3b-results), pinned in its closeout on [PR #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647) | **Reject** at `11736881e` (seven findings). **Reject** at `13c1a0482`: [seven obligations outstanding](#rejection-at-13c1a0482-and-what-was-done). The present candidate is **pending independent review** |
 | CP3C | Not begun. Needs the CP3B decision | Unreviewed |
 | CP4 | Pending | Unreviewed |
 | WS7 | Reserved for authorized frozen integration | Unqualified |
@@ -179,7 +179,7 @@ Known limits: the full render suite last ran before the CP3A candidate, 2,899 of
 
 ## CP3B entry point
 
-CP3A is [accepted](#checkpoint-decisions), so CP3B can begin. Scope and exit criteria are the [CP3B row](#cp3-milestones), the [CP3 criteria](#cp3--resident-solution-and-repair-1-2-3-5-6-8) and the first step of the [execution order](./g4-synthesis.md#execution-order). How to build it within the architecture is the implementer's choice.
+This is what CP3B started from, at accepted CP3A. What is there now is under [CP3B results](#cp3b-results). Scope and exit criteria are the [CP3B row](#cp3-milestones), the [CP3 criteria](#cp3--resident-solution-and-repair-1-2-3-5-6-8) and the first step of the [execution order](./g4-synthesis.md#execution-order). How to build it within the architecture is the implementer's choice.
 
 **Status**
 
@@ -191,7 +191,7 @@ CP3A is [accepted](#checkpoint-decisions), so CP3B can begin. Scope and exit cri
 
 **Read first.** The [synthesis](./g4-synthesis.md) for direction, the [ADR](./g4-architecture.md) for ownership and lifecycle, [WS6 statistics](./ws6-statistics.md) and [reconstruction](./ws6-reconstruction.md) for error, the [spectral contract](./ws8-spectral-contract.md) for Q and U, [I1](./i1-qualification.md) and [I2](./i2-qualification.md) for scheduling and memory. Research to build on: [persistent fields](../../../broad-research/constructive-optics/g4-transport-experiments/light-field/README.md), [integrated flux](../../../broad-research/constructive-optics/g4-transport-experiments/flux/README.md), [joint experiments](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/README.md) and [conditional integrals](../../../broad-research/constructive-optics/g4-transport-experiments/ws8-integrals/README.md).
 
-**Production path today**, under `apps/editor/src/lib/render/`
+**Production path at CP3A**, under `apps/editor/src/lib/render/`
 
 | Stage | Code | Where its results live |
 | --- | --- | --- |
@@ -207,183 +207,197 @@ CP3A is [accepted](#checkpoint-decisions), so CP3B can begin. Scope and exit cri
 
 **What CP3A gives and expects.** Work on the Canvas device goes through the slot, writes too, and holds it until retirement is confirmed. Everything made there is charged and freed by its owner only after that. A World moves between Canvases, and a device cannot follow it: what is resident has to be rebuilt or carried. After an edit, a hidden Canvas or a lost device nothing of an old generation may be shown.
 
-**Transitional code that CP3B replaces or consolidates**
+**Transitional code that CP3B was to replace or consolidate**
 
 - `g4/resident-pages.ts`: `buildResidentPageDirectory` runs in every solve, but only its page count is used. Its integer arithmetic is in use.
 - "Resident" photons keep only their sums on the GPU within one session. `resident-photons.ts` reads them back and nothing persists between solves.
 - `planar-integrator.ts` runs on the CPU beside the GPU's stochastic part, and the two are merged there.
 - The relay copies every command, write and readback through the page. It carries the present kernels and is no pattern for resident data. It also keeps bind groups until the worker leaves.
-- `resolveG4ExecutionMode` in `ws6-caustic-continuation.ts` selects `incumbent`, `resident-stochastic` or `resident-integrated`, the default. It exists for comparison. The names describe today's arms, none of which is resident through display.
+- `resolveG4ExecutionMode`, now in `g4/execution-mode.ts`, selects `incumbent`, `resident-stochastic` or `resident-integrated`, the default. It exists for comparison. The names describe today's arms, none of which is resident through display.
 - `__biskiqG4Device='private'` gives the worker a device of its own. It is a development control only.
 
 **Baselines.** Compare at `8ab6cee36` for accepted behaviour, at the accepted CP3A head for current cost, and at `3ff1f64db` for finished light. The three arms are the incumbent, resident points at identical draws, and integrated plus residual. `globalThis.__biskiqG4Mode` selects an arm and must be set inside the scene worker. [`dynamic/mounted.mjs`](../../../broad-research/constructive-optics/g4-transport-experiments/dynamic/mounted.mjs) shows how. The west view is `POSE=gallery CAMERA=west`, the default of the live timeline, on the [exhibition](../../../apps/editor/tests/e2e/g4-stage-6b/exhibition.ts). Today's accuracy misses are listed under [open items](#open-items), and times under [CP3A results](#cp3a-results).
 
 ## CP3B results
 
-Measured on the 16 GB M2 (`POSE=gallery CAMERA=west`, exhibition fixture) on the corrected CP3B candidate head submitted on [PR #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647). All results remain labelled `limited` while regional/peak accuracy targets and open CP3B/CP3C items remain unresolved.
+Two candidates were rejected, `11736881e` with seven findings and `13c1a0482` on re-review. This section replaces what they reported. Their text is in the history of this file. **The present candidate is implemented and verified by its author only. It awaits independent review.** Every result keeps the label `limited`.
 
-**Status distinction (reopening inaccurate `11736881e` claims):**
+### Rejection at `13c1a0482` and what was done
 
-- **Independently accepted (carried forward):** CP1 & CP2 (`8ab6cee36`), CP3A (`56e2f7d03` / docs `22370ed6f`).
-- **Implemented & locally verified (pending independent CP3B re-review):** All seven correction findings below, full local verification suite (298 arch tests, 0 `svelte-check` errors, 0 `biome ci` errors, 350/350 render test files / 2,938 tests), and mounted Studies A–D below.
-- **Honestly outstanding / open within CP3B or CP3C (NOT claimed closed):**
-  - **In-slice remaining host handoffs (`224.39 MB` on `cold`, owned by CP3B/CP3C architecture boundary):** Even after cutting cold mapped bytes by **−77.5% vs accepted CP3A `22370ed6f`** (`1,713.2 → 385.8 MB`) and **−61.4% vs selectable `incumbent`** (`998.4 → 385.6 MB`), `224.39 MB` of in-slice compact readbacks remain across the worker/page boundary (`gpu-gather-direct:records` 114.81 MB after workgroup coalescing, `gpu-reconstruct:solved-lanes` 36.52 MB, `gpu-resident-field:compact-u` 31.15 MB after GPU f32 compaction, `gpu-photons:records` 25.46 MB cold-only pilots [0 MB on edit/undo], `gpu-resident-field:compact-leaves` + keys 11.51 MB, `gpu-resident-photons:meta` 3.82 MB, `compact-u-idx` 0.71 MB, `gpu-d1:project-q-rhs` 0.26 MB, `gpu-d1:solution-x` 0.09 MB, `domain-totals` 0.07 MB, headers 0.01 MB) because CPU `ReconstructedReceiverField`, `UReceiverStore`, and `shared-lanes.ts` still consume host typed arrays in the scene worker. Removing those remaining host bridges without weakening CPU/worker contracts is documented as an explicit measured boundary rather than falsely claimed eliminated.
-  - **Pre-existing `+2,023 W` (`+0.824%`, `17.7σ`) `sun` planar-cohort flux discrepancy vs 4× independent stochastic reference:** Identified by Study C's independent 4×-budget, independent-seed reference (`245,608.26 ± 55.04 W`) vs `resident-integrated` (`247,631.21 W`) and accepted CP3A `22370ed6f` (`247,636.18 W`). Inherited unchanged (`0.002%` delta vs `22370ed6f`) from the pre-existing `planar-integrator.ts` (`sun -> pane-east -> exhibit-glass-block`, `41,849 W` total RGB); flagged open for investigation rather than hidden behind `sun` estimated SE (`99.96 W`).
-  - **GPU estimation incremental repair `repairHits` on live `move`:** Live `pilotRepair` achieves `112/112` partial repairs (`96.53%` root reuse) on `move` and `112/112` exact Undo hits on `undo`, and `residentPhotons` achieves `7` `undoHits` (`resident-trace` `1,910 ms → 7.1 ms`) independently of `relightStore`/`designs`; however, `residentPhotons.repairHits` remains `0` on live `move` because `rootsPerReplicate > SLICE_ROOTS` on the final 28,672-root slice and `choosePathBudget` shifts aim weights slightly on `move`. Compacted dirty-root ordinal mapping, non-monotonic maxima/label counters, invalidation, and `scatterNotes` fail-closed handling are fixed in production WGSL/TS and verified by unit contracts.
-  - **Cold wall-clock trade-off vs accepted CP3A `22370ed6f`:** Corrected CP3B is **−3.17 s faster** (`31.37` vs `34.54 s`) than selectable `incumbent` on cold `lit` (`−3.51 s` settled), **−2.10 s faster** on `undo`, and **−3.41 s faster** on `stage` return, but **`+2.72 s` slower** on cold `lit` (`31.48` vs `28.76 s`) than accepted CP3A `22370ed6f` (which lacked GPU `projectQToPatches`, adaptive page split integration, `pilotRepair` note recording, and peak scratch charging, and mapped `1,713.2 MB` vs `385.8 MB`).
+Paths are under `apps/editor/src/lib/render/`.
 
-### Corrections after `11736881e`
+| Outstanding obligation | What was wrong | What the candidate does | Evidence |
+| --- | --- | --- | --- |
+| **1 · Persistent adaptive residency** | The page directory was planned and only counted. Values lived on the CPU | `gpu-photons/resident-light.ts` owns the production values: one solved page of 49 numbers a cell for each source, made from exact 64-bit sums by replicate that stay on the GPU. An edit carries those sums to the new mesh and replaces them, old roots subtracted and new ones added. The CPU has shape, fluxes, checks and noise (`g4/resident-solve.ts`). A cell read too early throws `light-on-gpu` | Pages are dense in the solved cells. Adaptation decides which cells there are: 44,799 against 44,421 in CP3A. The page directory (`resident-pages:1474`) still only plans those splits. World-wide replacement is CP3C |
+| **2 · Bulk round trips** | 224.39 MB went to the CPU inside the slice, because the field, the receiver table and the reconstruction read it there | Photons, gather, planar cohorts, reconstruction, the sources of D1, probe classes, patch solve and view stay on the GPU | 39.54 MB cold, 14.54 MB after a move. [What is left](#what-still-goes-to-the-cpu) |
+| **3 · Solar transport** | See [below](#the-sun-was-2027-w-too-bright) | Fixed in `g4/planar-words.ts` and `planar-integrator.ts` | −34.1 ± 34.8 W against the independent reference, where CP3A has +2,027.1 ± 33.6 W |
+| **4 · Flux and joint uncertainty** | Uncertainty was added up by domain | Each replicate sums all its domains first (`g4/joint-moments.ts`), then the spread of the eight sums is taken | Eight independent runs a side. The error claimed for the sun, 72.6 W, stands beside 64.5 W found |
+| **5 · Incremental estimation repair** | `repairHits` was 0 on a move | Every root of a kept prefix is noted, also those that miss. A changed root is traced twice, to be taken away and to be added. Any doubt traces the source afresh, as does a share of changed roots over a quarter | 14 of 14 sources repaired after a move, 14 of 14 taken back by Undo, none after a caster moved. Fluxes and errors equal a fresh solve bit for bit |
+| **6 · Lifetime accounting** | Room was given back before the GPU had let go | `gpu-view/let-go.ts`: a lease ends once retirement is confirmed after the buffers were destroyed, or when the device ends | `device-relay.test.ts`, 0 refusals and 0 overruns in 66 runs |
+| **7 · Adoption evidence** | One seed, one reference run, CP3A compared cold only | Four arms in one round, eight rounds, a reference of eight runs with salts of its own | [Studies](#studies). Raw results and settings are in the repository |
 
-| Review finding at `11736881e` | Correction in this candidate | Verification |
+Five points of a preliminary review, answered:
+
+1. **Opaque faces.** A face stops a whole beam only if its triangles leave no opening inside its outline. This is shown from edges, not from areas, and only for materials that are opaque everywhere. A mask, a tint or an edge that meets another in its middle is sampled instead. A point that no query settles is drawn again, and after eight such draws the integration fails rather than call it dark.
+2. **D1 restriction.** What each patch gets, P(ρE), is computed again in double precision for every patch, from a copy of the light of the cells (0.54 MB), where cells reflect differently too. A wrong reflectance, or two cells that changed places, is refused (`resident-projection.test.ts`).
+3. **Ownership.** Dense pages, adaptive cells. Work saved is listed [below](#work).
+4. **Return to the CPU.** Measured [below](#what-still-goes-to-the-cpu).
+5. **Work.** Removed, reused, waits and throughput are [told apart](#work).
+
+**Found on the way.** Since `11736881e` the display that stays on the GPU had left out the averaging of bounced light between neighbouring pixels, and gave the denoiser unit normals instead of means. Dim surfaces were about 0.3 of 255 levels too dark, and timings lacked work that CP3A does. The parity harness could not show it: it covered only the path that reads pixels back, and an import that came with `11736881e` made it refuse to run. The filter now runs on the GPU (`gpu-view/bounce-layers.ts`). `gpu-parity` compares both displays, also with pixels that the CPU traces and with a display that fails, and fails when the filter is taken out.
+
+### The sun was 2,027 W too bright
+
+Light through the east pane into the glass block was turned back whole by the block's lower face, as if it hung in air. It stands on a plinth, and there the light ends. The planar integrator now asks what touches a solid or stands in it (`solidContacts`, `glassPassage`): all of the light passes, none, or each point is looked at. A test compares it with brute-force tracing on a plinth, half over its edge and beside it. The same error is in CP3A at `22370ed6f` and in both rejected candidates.
+
+Difference from the reference, eight runs an arm, eight reference runs at four times the roots, points only:
+
+| Source | Reference | Integrated | Points | CP3A |
+| --- | ---: | ---: | ---: | ---: |
+| `sun` (W) | 245,497.6 ± 26.2 | −34.1 ± 34.8 | −20.8 ± 44.1 | **+2,027.1 ± 33.6** |
+| `sky` (W) | 53,188.6 ± 9.9 | −12.7 ± 16.9 | −12.7 ± 16.9 | −13.1 ± 16.5 |
+| `sky-ground` (W) | 37,504.1 ± 11.2 | +73.2 ± 26.9 | +73.2 ± 26.9 | +72.8 ± 27.0 |
+| `gallery-light-west` (W) | 52.932 ± 0.036 | −0.042 ± 0.078 | −0.042 ± 0.078 | −0.042 ± 0.078 |
+| `gallery-light-east` (W) | 45.248 ± 0.031 | −0.138 ± 0.079 | −0.138 ± 0.079 | −0.138 ± 0.079 |
+| `gallery-light-centre` (W) | 37.897 ± 0.030 | +0.065 ± 0.038 | +0.065 ± 0.038 | +0.065 ± 0.038 |
+
+The incumbent is within 0.001 W of points. `sky-ground` is 2.7 standard errors high in all arms, which share their random numbers. Eight more rounds with other numbers gave −3.8 ± 25.8 W, so it reads as chance. The first eight stay in the table.
+
+### Studies
+
+On the 16 GB M2, exhibition, `POSE=gallery CAMERA=west`, each run in a browser and server of its own. 66 runs, no failure. Sources `1f02de2ff9e2`, CP3A `22370ed6f` (sources `69c23d68cb75`). Mean of paired differences, 95 % intervals of Student, then the worst pair.
+
+**Against CP3A**, eight pairs:
+
+| | CP3A | Candidate | Difference | Worst |
+| --- | ---: | ---: | --- | ---: |
+| Cold, first light (s) | 22.39 | 22.93 | **+0.54** (+0.19 to +0.89) | +1.33 |
+| Cold, finished light (s) | 28.04 | 26.17 | −1.87 (−2.25 to −1.49) | −1.13 |
+| Cold, settled (s) | 30.69 | 28.68 | −2.01 (−2.40 to −1.62) | −1.23 |
+| Move, first light (s) | 17.25 | 17.86 | **+0.61** (+0.38 to +0.83) | +1.07 |
+| Move, finished light (s) | 22.55 | 20.98 | −1.57 (−2.09 to −1.06) | −0.47 |
+| Undo, finished light (s) | 3.35 | 3.08 | −0.27 (−0.38 to −0.16) | −0.10 |
+| Preview, finished light (s) | 2.22 | 2.45 | **+0.23** (+0.17 to +0.29) | +0.35 |
+| Preview, longest frame (ms) | 1,102 | 1,125 | **+23** (+5 to +41) | +50 |
+| Back to Stage, finished light (s) | 3.31 | 3.08 | −0.23 (−0.41 to −0.05) | −0.06 |
+| Back to Stage, settled (s) | 8.13 | 7.29 | −0.84 (−1.52 to −0.16) | −0.25 |
+| Copied to the CPU, cold / move (MB) | 1,713 / 1,432 | 135 / 16 | −1,578 / −1,416 | |
+| Peak GPU lease, cold / after the move (MB) | 315 / 316 | 640 / 775 | **+325 / +459** | |
+
+95 % of frames came within 16.8 ms cold, after a move and in Preview, in both.
+
+**Against the other arms**, eight pairs:
+
+| Difference of the candidate | Points, same roots | Incumbent |
 | --- | --- | --- |
-| **1 · Persistent adaptive page integration disconnected** | Moved `packTelescopingSparseDeltas` and `evaluateAdaptivePageSplits` into WebGPU-free `g4/resident-pages.ts`; wired `buildResidentPageDirectory` + noise-floored pilot-only `evaluateAdaptivePageSplits` (`contrast > max(1e-3, 4*pooledSe²/area)`, capped at 128 seed leaves) into `ws6AdaptivePartitionSteps` (`extraSplitCellIds`) in `ws6-caustic-continuation.ts`; wired GPU `addSparseI64` (`packTelescopingSparseDeltas`) for CPU-fallback undecided deposits and `foldPlanarSums` (`sign = ±1` conservative replacement) plus GPU `reduceLeafStats` (`meanLeafBuf` + compact `domainTotals`) in `resident-photons.ts` | Live Stage labels confirm `resident-pages:1474`, `resident-planar-i64-folded`, `gpu-resident-field:domain-totals` (14 maps, 67 KB), compact 44,799 leaves; unit tests in `cp3b-resident-slice.test.ts` |
-| **2 · Incomplete slice residency & disconnected GPU Q-to-patch** | Wired GPU `projectQToPatchesFull` (`resident-d1-gpu.ts`) into `buildCausticQOnlyRhsCooperative` (`caustic-rhs.ts`, `ws6-caustic-continuation.ts`, `scene-host.ts`) with fail-closed finiteness, nonnegativity, and FP64 CSR parity verification (`d1-restriction-gpu` label forwarded into report); fixed Metal/Dawn fast-math reassociation in WGSL `twoSum`/`quickTwoSum`/`dfAdd`/`dfMul` via runtime `fma(..., bitcast<f32>(u.oneBits), ...)` so **100% of GPU `ws6-neumann-1` reconstruction batches pass** strict double-float verification (0 rejections, `−1.31 s` vs incumbent); compacted `compactLitU` bands to GPU `f32` (`73.6 → 31.15 MB`); added uniform workgroup coalescing in `wgsl/gather.ts` (`gatherDirectReduced`) summing U-bands across 8 batches/cell and sheet totals across 8 aligned cells/batch (`195.64 → 114.81 MB`, bit-for-bit flux parity); added per-`owner:purpose` `mappedByOwner` reconciliation in `device-service.ts` | 100% byte-for-byte reconciliation (`SUM == device.mappedBytes`, 385.44 MB cold); `d1-restriction-gpu` active live (`2 maps, 256 KB`); 0 GPU reconstruction rejections (`32/32` batches pass live); `−77.5%` mapped bytes vs CP3A `22370ed6f`, `−61.4%` vs `incumbent` |
-| **3 · Invalid pilot/estimation repair & traversal false negative** | Replaced 32-step DDA cap in `markRayInNoteGrid` (`g4/pilot-repair.ts`) with exact conservative 3D slab intersection (catches `x = 89 m` blocker on `128 × 1 × 1 m` +X miss ray); hardened `pilotLaunchKeyOf` (full tabulated sky RGB digest, source/medium/spectrum/purpose/independence keys, no transient `supportKey` pollution); added `parity` and `solid?.status` to `worldObjects`; wired `pilotRepair` directly into normal Canvas planning (`scene-host.ts`, `ws6-caustic-continuation.ts`, `ws6-pilots.ts`, `photon-block.ts`); fixed GPU estimation repair in `wgsl/resident-photons.ts` & `resident-photons.ts` (compacted `dirtyPlaces` ordinal remapping, `META_REPAIR_INVALIDATED_OFFSET` for Pass A max-score removal or undecided roots, 32 signed atomic label counters `META_LABEL_COUNTS_BASE`, flat `scratchNotes` with `noteFlat`, fail-closed `scatterNotes` return check) | Unit tests for `128 × 1 × 1 m` +X miss ray at `x = 89 m`, `pilotLaunchKeyOf` invalidations, roughness `0.03 ↔ 0.05` & newly undecided root parity vs fresh solves, and WGSL repair invariants (`cp3b-resident-slice.test.ts`); live Study D with `BYPASS_WORLD_REUSE=1`: `112/112` `partialRepairs` (`96.53%` root reuse) on `move`, `112/112` `exactUndoHits` on `undo`, `112/112` `launchInvalidations` on `moveglass`, `0.000e+0` Undo flux delta |
-| **4 · Numerical acceptance equivalence weakened** | Packed `compCellStart`/`compCellIdx` into `resident-reconstruct-gpu.ts`; upgraded `verifyLanes` to exact per-component double-float mass conservation (`maxComponentMassDrift <= 1e-8`) and per-component residual (`<= 1e-8`); deleted silent negative clamp (`v < 0 && v >= -1e-9 ? 0 : v`); strictly rejects any negative physical total (`reqNonneg && minValue < 0`) | Adversarial test in `cp3b-resident-slice.test.ts` (`verifyLaneComponentsFp64`) rejects loss of a disconnected `1e-10` component beside a unit component (whole-lane drift `1e-10` vs component drift `100%`) and rejects `-1e-10` untouched without clamping |
-| **5 · I2 peak admission & CP3A retirement weakened** | Removed `own?.relayed ? Promise.resolve(null)` shortcut in `optics/device-port.ts` (`lendDevice`); added `{ kind: 'freed' }` relay reply sent in `serveDevice.free()` only after `gpuDone(device, retired)` (confirmed retirement or actual physical `device.lost`) and `device.freed` promise in `gpuDone` so relayed planner reservations stay charged across unconfirmed retirement until actual device loss; charged peak concurrent GPU+CPU scratch, staging, readback, and reconstruction leases in `resident-reconstruct-gpu.ts`, `resident-field-gpu.ts`, `resident-d1-gpu.ts`, `resident-tile-gpu.ts`, `record-runner.ts`, and `resident-photons.ts` | `device-relay.test.ts` (20/20 passed, including unconfirmed relayed retirement keeping reservation charged until physical device loss); live peak I2 GPU lease `424.08 MB` (cold) / `462.06 MB` (5-step) vs `322.78` / `373.69 MB` peak device buffers, 0 refusals, 0 overruns, 0 unconfirmed retirements |
-| **6 · Incomplete adoption evidence & baseline conflation** | Ran separate 8-pair alternating AB/BA studies (`SETTLE=1 DRAWS=1 GPULOG=1 FRAMES=1`) against selectable `incumbent` across 5 lifecycle steps (Study A) AND against accepted CP3A `22370ed6f` in a clean isolated worktree (Study B); ran all 3 synthesis arms against a **4×-budget, independent-seed Monte Carlo reference** (`131,072` roots/rep × 8 = `7.34M` roots, `STREAM_SALT=indep-ref-999983`) distinguishing estimated SE from independent reference error and measuring pixel RMSE/dark/peak parity (Study C); ran `BYPASS_WORLD_REUSE=1` edit/undo/caster-move repair verification (Study D) | Full paired 95% Student-t CIs, `mappedByOwner` table, Stage & Preview visual inspection, and independent reference error tables recorded below |
-| **7 · Overstated ledger claims** | Reopened every inaccurate `11736881e` production/closure claim in this ledger; clearly separated implemented, independently verified, outstanding, and accepted work; stopped reassigning unfinished CP3B slice items to CP3C | This ledger (`npm run check:docs` passed) |
+| Cold, first light (s) | +0.90 (+0.55 to +1.26) | **+13.03** (+12.66 to +13.40) |
+| Cold, finished light (s) | +0.90 (+0.59 to +1.22), 25.27 to 26.17 | −13.85 (−14.18 to −13.51) |
+| Move, first light (s) | +0.72 (+0.58 to +0.86) | **+11.75** (+11.57 to +11.93) |
+| Move, finished light (s) | +0.73 (+0.56 to +0.89) | −9.11 (−9.67 to −8.56) |
+| Undo, finished light (s) | 0.00 (−0.12 to +0.11) | −1.99 (−2.10 to −1.88) |
+| Undo, frame p95 (ms) | 0.0 | **+12.5** (+6.1 to +18.9) |
+| Preview, finished light (s) | +0.03 (−0.02 to +0.09) | **+0.19** (+0.12 to +0.26) |
 
-### Active production path in CP3B
+**The adoption case.** Against CP3A the error claimed for each source and the noise of the field (0.0094) are alike, finished light comes earlier in every pair cold and after a move, and the error of the sun is gone. Against points alone, integration costs 3.6 % more time cold. It takes the claimed error of the sun from 111.3 to 72.6 W, which points would need about 2.4 times the roots for, the noise of the field from 0.0192 to 0.0094, and the peaks missed from 34.1 to 10.1 of 63 on average. The error found in eight single runs is 64.5 against 92.7 W. That points the same way but is not significant alone. The other sources have no integrated part and are the same.
 
-| Stage | Production modules (`apps/editor/src/lib/render/`) | Verified runtime data flow |
-| --- | --- | --- |
-| Persistent adaptive pages & i64 deltas | `g4/resident-pages.ts`, `g4/ws6-adaptive-mesh.ts`, `g4/ws6-caustic-continuation.ts`, `gpu-photons/resident-field-gpu.ts` | 1 m chart-aligned page directory (`resident-pages:1474`), pilot-only contrast evaluation with 2:1 balance feeding `extraSplitCellIds`, GPU `addSparseI64` telescoping integer deltas (`foldPlanarSums` + undecided CPU deposits, `resident-planar-i64-folded`), GPU `reduceLeafStats` (`meanLeafBuf` + compact `domainTotals`), GPU `compactLitLeaves` and f32-compacted `compactLitU` |
-| Integrated planar flux + guarded complement | `g4/planar-words.ts`, `g4/planar-integrator.ts`, `g4/ws6-caustic-continuation.ts` | East solar cohort (`pane-east -> exhibit-glass-block`, `41,849 W` RGB) + full-support guarded GPU stochastic complement on the same representation; broad-aperture sky planar words (`coneSr > 0.05 sr`) stay on general GPU sampling (preserving full support). Pre-existing `+2,023 W` (`+0.824%`) `sun` discrepancy vs 4× stochastic reference inherited from `22370ed6f` is flagged open below |
-| Coalesced resident direct gather | `gpu-photons/wgsl/gather.ts`, `gpu-photons/gather-tracer.ts`, `gpu-photons/record-runner.ts` | `gatherDirectReduced` with uniform workgroup coalescing summing U-moments & 36 spectral U-bands across all 8 batches/cell and per-sheet evidence across 8 aligned cells/batch (`195.64 → 114.81 MB`, bit-for-bit flux parity) |
-| Resident photons, valid spatial repair & Undo | `gpu-photons/wgsl/resident-photons.ts`, `gpu-photons/resident-photons.ts`, `g4/pilot-repair.ts`, `g4/ws6-pilots.ts`, `g4/photon-block.ts`, `g4/world-objects.ts` | Normal Canvas-device planning uses persistent `pilotRepair` (exact 3D slab notes including misses, hardened `pilotLaunchKeyOf`, bounded LRU Undo); GPU estimation repair retains bounded I2 snapshots with compacted `dirtyPlaces` remapping, invalidation on removed max/undecided roots, signed atomic label counters, and fail-closed `scatterNotes` |
-| GPU reconstruction (`ws6-neumann-1`) | `gpu-photons/resident-reconstruct-gpu.ts`, `gpu-photons/transport-help.ts`, `transport/tile-helpers.ts` | Metal-safe `fma(..., one, ...)` double-float Horner evaluation + 4-step forward verification + per-component mass/residual certification (`<= 1e-8`, no negative clamping), 5 storage buffers, peak scratch charged to I2; **32/32 batches pass live on GPU (0 rejections)** |
-| Certified globally coupled D1 return | `gpu-photons/resident-d1-gpu.ts`, `g4/caustic-rhs.ts`, `diffuse/engine.ts`, `diffuse/host.ts`, `optics/scene-host.ts` | GPU `projectQToPatchesFull` wired into `buildCausticQOnlyRhsCooperative` (`d1-restriction-gpu`, 2 maps / 256 KB) + CSR `(u32, f32)` GPU Jacobi with global weighted residual + packed-vs-FP64 `ε_K` certificate, fail-closed to CPU FP64 |
-| Resident view-tile display | `gpu-view/resident-tile-gpu.ts`, `gpu-view/tile-gpu.ts`, `transport/host.ts`, `transport/display-denoiser.ts`, `optics/device-service.ts`, `gpu-view/device-relay.ts` | Double-buffered Canvas-resident textures shared with `display-denoiser` and `overlay`, 1-byte/pixel `computeContrastU8` refinement, confirmed-retirement `{ kind: 'freed' }` relay accounting, zero leaked bind groups |
+**Pictures** in graded levels of 255 against the reference. The reference shares the display path of the candidate:
 
-### Complete `mappedByOwner` reconciliation on `cold` (100.0% attributed)
+| Cold, settled, mean of eight | Mean | RMS | Darkest pixel | Largest step to a neighbour | Brightest 0.1 % |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Candidate | 0.00 | 0.28 | −1.38 | +3.21 | −0.02 |
+| Points | 0.00 | 0.30 | −3.66 | +4.25 | −0.02 |
+| Incumbent | 0.00 | 0.30 | −3.70 | +4.25 | −0.03 |
+| CP3A | 0.00 | 0.32 | −9.82 | +9.31 | −0.04 |
 
-Measured on corrected CP3B `resident-integrated` (`44,799` leaves, `cold`, `diag-v3`; `SUM = 385.438 MB == device.mappedBytes = 385.438 MB`):
+By these measures the candidate has no darkening, seam or lost peak that CP3A does not have. This is one still view. Motion is CP4.
 
-| Owner & purpose | Maps | Mapped MB | Classification |
-| --- | ---: | ---: | --- |
-| `gpu-gather-direct:records` (+ `landed` 0.002 MB) | 264 | 114.814 | In-slice (coalesced direct gather; down from 195.64 MB) |
-| `gpu-reconstruct:solved-lanes` (+ `verify-summary` 0.004 MB) | 64 | 36.526 | In-slice (certified GPU solved lanes -> CPU `shared-lanes.ts`) |
-| `gpu-resident-field:compact-u` (+ `compact-u-idx` 0.708 MB, `count` 0.000 MB) | 42 | 31.861 | In-slice (f32-compacted lit U-moments/bands -> CPU `UReceiverStore`; down from 73.6 MB) |
-| `gpu-photons:records` (+ `landed` 0.000 MB) | 28 | 25.456 | In-slice (cold design pilots only; **0 MB on `move`/`undo`** via `pilotRepair`) |
-| `gpu-resident-field:compact-leaves` (+ `keys` 1.644 MB, `count` 0.000 MB) | 42 | 11.507 | In-slice (compacted lit leaf sums across 7 sources × 2 milestones; down >99% from incumbent 1,153 MB) |
-| `gpu-resident-photons:meta` | 14 | 3.818 | In-slice (per-source ledgers, caster stats, undecided counts) |
-| `gpu-d1:project-q-rhs` (+ `solution-x` 0.085 MB, `certify-residual` 0.000 MB) | 10 | 0.341 | In-slice (GPU Q-to-patch projection + certified D1 solution) |
-| `gpu-resident-field:domain-totals` | 14 | 0.067 | In-slice (GPU `reduceLeafStats` 8-replicate domain totals) |
-| `gpu-resident-tile:uneven-header` | 30 | 0.000 | In-slice (resident tile refinement header, 480 B) |
-| **Subtotal · In-slice CP3B** | **508** | **224.390** | Remaining host bridge into worker `ReconstructedReceiverField` / `UReceiverStore` |
-| `gpu-patch-rays:records` | 95 | 95.490 | Out-of-slice World (D1 form-factor patch rays — **CP3C**) |
-| `gpu-view:tile-readback` | 41 | 65.558 | Out-of-slice World/View (view ownership probes; `preview` step alone is 11.66 MB — **CP3C**) |
-| **Total reconciled (`device.mappedBytes`)** | **644** | **385.438** | **−77.5% vs CP3A `22370ed6f` (`1,713.18 MB`), −61.4% vs selectable `incumbent` (`998.39 MB`)** |
+**Repair**, four rounds with no World reused: fluxes and errors equal the fresh solve exactly. Finished light after a move is −0.06 ± 0.09 s from tracing afresh. **Repair saves work here, not time.**
 
-### Mounted adoption evidence (Studies A–D)
+**Kernels that the driver never saw**, five pairs with CP3A: first light +3.01 ± 2.28 s (worst +4.41), finished light +0.91 ± 2.32 s (worst +2.39). The first start on a machine is slower.
 
-#### Study A · Corrected CP3B (`resident-integrated`) minus selectable `incumbent` (`STEPS=cold,move,undo,preview,stage`, 8 alternating pairs, `SETTLE=1 DRAWS=1 GPULOG=1 FRAMES=1`)
+### Work
 
-Zero errors, zero refusals, zero overruns, zero unconfirmed retirements across all 16 runs (`df = 7, t = 2.3646`):
-
-| Step & metric | Selectable `incumbent` | Corrected CP3B | Paired Δ (95% CI) |
-| --- | ---: | ---: | --- |
-| Cold `first` (s) | 10.08 | 25.77 | +15.69 (+15.54 to +15.84) — skips disposable relayed first-light worker |
-| Cold `lit` / `settled` (s) | 34.54 / 37.11 | **31.37 / 33.60** | **−3.17 (−3.47 to −2.88)** / **−3.51 (−3.76 to −3.25)** |
-| Move `lit` / `settled` (s) | 24.56 / 24.64 | 28.01 / 28.10 | +3.46 (+3.17 to +3.74) — trade-off on geometry move; cuts mapped bytes by −806.2 MB |
-| Undo `lit` / `settled` (s) | 5.25 / 5.37 | **3.15 / 3.25** | **−2.10 (−2.19 to −2.01)** / **−2.12 (−2.21 to −2.03)** |
-| Preview `lit` / `settled` (s) | 2.31 / 3.57 | **2.21 / 3.03** | −0.10 (−0.22 to +0.02) / **−0.54 (−0.64 to −0.44)** |
-| Stage return `lit` / `settled` (s) | 3.44 / 8.21 | **2.33 / 4.80** | **−1.11 (−1.28 to −0.93)** / **−3.41 (−3.89 to −2.93)** |
-| Stage return `frames p95` (ms) | 35.46 | **16.78** | **−18.69 (−23.56 to −13.82)** (locked 60 FPS across cold/move/preview/stage) |
-| Cold mapped bytes / maps | 998.39 MB / 1,753 | **385.58 MB / 660** | **−612.81 MB (−61.4%)** / **−1,093 maps (−62.4%)** |
-| Preview / Stage mapped bytes | 219.55 / 372.77 MB | **11.66 / 12.11 MB** | **−207.89 MB (−94.7%)** / **−360.66 MB (−96.8%)** |
-| Cold `reconstructMs` / `d1Ms` | 5,598.8 / 119.7 | **4,284.3 / 117.2** | **−1,314.6 (−1,376.8 to −1,252.3)** / −2.5 (−5.9 to +0.9) |
-| Cold `capacityPeakGpuMB` / `i2Delta` | 244.51 MB / 0 B | **424.08 MB / 0 B** | +179.57 MB peak accounted (0 refusals, 0 overruns, 0 B settled delta) |
-| GPU completions `p95` / `max` / `>25 ms` | 141.1 / 552.0 ms / 112.6 | **35.3 / 58.7 ms / 52.1** | **−105.7 ms (−75.0%)** / **−493.4 ms (−89.4%)** / **−60.5 (−53.7%)** |
-| Field noise (`relativeRms`) / `peak` misses | 0.0142 / 35 | **0.0095 / 9** | **−33.5% RMS** / **−26 (−74.3%)**; 0 dark regressions |
-
-#### Study B · Corrected CP3B (`resident-integrated`) minus accepted CP3A (`22370ed6f`, clean isolated worktree, `STEPS=cold`, 8 alternating pairs, `SETTLE=1`)
-
-Explicitly separates accepted CP3A `22370ed6f` from selectable `incumbent` mode:
-
-| Cold metric | Accepted CP3A (`22370ed6f`) | Corrected CP3B | Paired Δ (95% CI) |
-| --- | ---: | ---: | --- |
-| `first` / `lit` / `settled` (s) | 22.76 / 28.76 / 31.37 | 25.79 / 31.48 / 33.70 | +3.04 (+2.89..+3.19) / +2.72 (+2.36..+3.08) / +2.32 (+1.95..+2.69) |
-| `mappedMB` / `maps` | 1,713.18 MB / 369.6 | **385.76 MB / 662.1** | **−1,327.42 MB (−1,327.81 to −1,327.02, −77.5%)** / +292.5 maps |
-| `reconstructMs` / `d1Ms` | 4,554.6 / 116.5 | **4,274.8 / 114.9** | **−279.8 (−324.4 to −235.2)** / −1.5 (−3.2 to +0.2) |
-| `capacityPeakGpuMB` / `i2Delta` | 315.45 MB / 0 B | **425.32 MB / 0 B** | +109.87 MB (peak scratch + repair cache charged; 0 B settled delta) |
-| GPU completions `p95` / `max` / `>25 ms` | 114.1 / 508.1 ms / 250.1 | **70.6 / 362.4 ms / 201.6** | **−43.5 ms (−38.1%)** / **−145.7 ms (−28.7%)** / **−48.5 (−19.4%)** |
-| `frames p95` (ms) | 16.8 | 16.8 | 0.0 (locked 60 FPS) |
-| `sunFlux` / `sunSe` (W) | 247,636.18 / 99.45 | 247,631.21 / 99.96 | −4.97 W (−0.002% parity) / +0.51 W |
-
-#### Study C · Three synthesis arms vs independent 4× Monte Carlo reference (`POSE=gallery CAMERA=west`, `SETTLE=1`)
-
-All three arms run at identical `32,768` roots/rep × 8 reps; the independent reference (`ref-indep-131k`) runs pure unbiased stochastic transport at `131,072` roots/rep × 8 reps (**4× root budget, 7.34M total roots**) with an independent RNG stream (`STREAM_SALT=indep-ref-999983`), separating **estimated SE** from **independent reference error**:
-
-| Arm | `lit` / `settled` (s) | `mappedMB` | `fieldNoise` | `peak` misses | Stage vs 4× ref `lumaRmse` / `p99Diff` | `darkRatio` / `peakRatio` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Arm 1 (`incumbent`) | 34.43 / 37.04 | 998.39 | 0.01424 | 35 | 0.00286 / 0.00868 | 1.0346 / 0.9955 |
-| Arm 2 (`resident-stochastic`) | **30.42 / 32.65** | **385.65** | 0.01866 | 35 | 0.00168 / 0.00673 | 0.9982 / 1.0000 |
-| Arm 3 (`resident-integrated`) | 31.84 / 34.08 | 386.23 | **0.00946** | **9** | **0.00160 / 0.00476** | **0.9992 / 1.0003** |
-| Ref (`indep-131k`, 4× roots) | 32.01 / 34.24 | 406.93 | 0.01137 | 21 | — | — |
-
-Per-source **estimated SE** vs **independent 4× reference error `|arm - ref|`**:
-
-| Source | 4× Ref flux (`refSE`) | Arm 1 estSE / refErr (`z`) | Arm 2 estSE / refErr (`z`) | Arm 3 estSE / refErr (`z`) |
-| --- | ---: | --- | --- | --- |
-| `sun` | 245,608.26 W (55.04) | 114.70 / 32.10 W (0.013%, `0.25`) | 116.11 / 33.05 W (0.013%, `0.26`) | 99.96 / **+2,022.95 W (+0.824%, `17.73`)** — pre-existing planar offset from `22370ed6f` (`247,636.18 W`) |
-| `sky` | 53,153.12 W (23.73) | 42.92 / 8.52 W (0.016%, `0.17`) | 42.55 / 10.91 W (0.021%, `0.22`) | 42.55 / 10.91 W (0.021%, `0.22`) |
-| `sky-ground` | 37,469.51 W (26.51) | 60.04 / 3.18 W (0.008%, `0.05`) | 59.97 / 2.25 W (0.006%, `0.03`) | 59.97 / 2.25 W (0.006%, `0.03`) |
-| `gallery-light-west` | 52.93 W (0.16) | 0.32 / 0.35 W (0.665%, `0.98`) | 0.32 / 0.35 W (0.666%, `0.98`) | 0.32 / 0.35 W (0.666%, `0.98`) |
-| `gallery-light-east` | 45.25 W (0.11) | 0.25 / 0.17 W (0.366%, `0.60`) | 0.25 / 0.17 W (0.365%, `0.60`) | 0.25 / 0.17 W (0.365%, `0.60`) |
-| `gallery-light-centre` | 37.93 W (0.11) | 0.21 / 0.06 W (0.149%, `0.24`) | 0.21 / 0.06 W (0.148%, `0.24`) | 0.21 / 0.06 W (0.148%, `0.24`) |
-| `moon` | 0.0049 W (0.0000) | 0.38% / 1.22% (`2.40`) | 0.42% / 1.18% (`2.19`) | 0.42% / 1.18% (`2.19`) |
-
-#### Study D · Production edit repair independent of whole-World reuse (`BYPASS_WORLD_REUSE=1`, `STEPS=cold,move,undo,moveglass`)
-
-With `relightStore` and `designs` disabled in `scene-host.ts` (`diag-v3`, 0 errors, `frames p95 = 16.8 ms` on all 4 steps):
-
-- `move`: `pilotRepair` achieves **`112/112` `partialRepairs`**, reusing **`221,426 / 229,376` (`96.53%`)** pilot roots and retracing only **`7,950` (`3.47%`)** dirty roots (`0` new GPU pilot readbacks); flux matches normal CP3B `move` to **`0.000e+0`** across all 7 sources and `incumbent` fresh `move` to `<= 0.0045%` on all 6 non-planar sources.
-- `undo`: `pilotRepair` achieves **`112/112` `exactUndoHits`** (`100%` reuse, `0` retraced) and `residentPhotons` achieves **`7` `undoHits`** (`resident-trace` `1,910 ms → 7.1 ms`), matching `cold` flux to **`0.000e+0`** across all 7 sources.
-- `moveglass` (caster move changing `D(x)`): `pilotRepair` cleanly records **`112/112` `launchInvalidations`** (valid invalidation, no stale reuse).
-
-#### Local verification suite
-
-- `npm run test:arch`: **12/12 files (298/298 tests)** passed.
-- `npm run check --workspace=@portfolio/editor` (`svelte-check`): **0 errors**.
-- `npx biome ci` on all modified files: **0 errors**.
-- `npm run check:docs`: passed.
-- `cd apps/editor && npx vitest run tests/lib/render/`: **350/350 test files (2,938/2,938 tests)** passed, including 10 tests in `cp3b-resident-slice.test.ts` (i64 telescoping conservation & zero-drift replacement, pilot-only 1 m adaptive page splits + 2:1 balance, double-float `ws6-neumann-1` series eligibility, packed-vs-FP64 D1 certification & perturbation refusal, valid spatial pilot repair with blocker-into-miss / caster invalidation / exact Undo, `128 × 1 × 1 m` +X miss ray at `x = 89 m`, `pilotLaunchKeyOf` physical/sky/independence invalidations, disconnected `1e-10` component mass-loss rejection & no-clamping strict nonnegativity, roughness `0.03 ↔ 0.05` & newly undecided root parity vs fresh solves, and WGSL estimation repair invariants) and 20 tests in `device-relay.test.ts` (zero leaked bind groups across 100 batches; relayed unconfirmed retirement keeping planner reservation charged until physical device loss).
-
-### Inherited CP3A items status at CP3B resubmission
-
-| Inherited item | Status (pending independent re-review) |
+| Kind | What changed |
 | --- | --- |
-| **Teardown without a device (P2)** | **Implemented & unit-verified (pending review).** `scopes` initialized before null-device early return in `optics/device-service.ts`; tested through production optical client in `ws8-world-handover.test.ts`. |
-| **Bind groups kept by the relay** | **Implemented & verified (pending review).** Explicit `releaseGpuObject` / `{ dropObject }` plus buffer-dependent bind-group pruning in `device-service.ts`/`device-relay.ts` and all compute callers; live `bindGroups = 4`, unit test `0` retained across 100 batches. |
-| **Pilots after a geometric edit (slice)** | **Implemented & verified for slice (pending review); World scale stays CP3C.** Live Study D proves `112/112` `partialRepairs` (`96.53%` root reuse), `112/112` `exactUndoHits`, and `112/112` valid caster `launchInvalidations` with `BYPASS_WORLD_REUSE=1`. |
-| **Bulk round trips (slice)** | **Reduced −77.5% vs CP3A `22370ed6f` / −61.4% vs `incumbent`; `224.39 MB` in-slice host bridge remains open (documented above).** Reconciled 100% by `mappedByOwner`; genuine out-of-slice CP3C World work (`gpu-patch-rays:records` 95.49 MB + `gpu-view:tile-readback` 65.56 MB = 161.05 MB) kept distinct. |
-| **Planner on the Canvas device costs time** | **Partially addressed; confirmed retirement preserved.** Normal planning runs directly on the Canvas device with persistent `pilotRepair` and `{ kind: 'freed' }` confirmed-retirement relay (fixing the `11736881e` shortcut regression). Cold `first` stays `+3.04 s` vs CP3A `22370ed6f` and `+15.69 s` vs `incumbent` because the disposable relayed first-light worker is skipped in resident mode; open for CP3B/CP3C review. |
-| **Long submissions (>25 ms)** | **Reduced; remaining spans documented.** Study A cuts `gpuDones.max` by **−89.4%** (`552.0 → 58.7 ms`), `p95` by **−75.0%** (`141.1 → 35.3 ms`), and `>25 ms` count by **−53.7%** (`112.6 → 52.1`); Study B cuts `gpuDones.p95` by **−38.1%** (`114.1 → 70.6 ms`) and `max` by **−28.7%** (`508.1 → 362.4 ms`) vs CP3A `22370ed6f`, with `frames p95 = 16.8 ms` locked 60 FPS. |
+| Removed | The estimator traces as many roots as CP3A in a cold solve, 1,835,008. Nothing is saved there. For equal error of the sun, integration replaces about 2.4 times the roots of points |
+| Reused | After a move 1,744,748 roots are kept and 67,732 traced again. Undo keeps all. Pilots are kept after an edit, so their 25.46 MB are cold only |
+| Waits | 277 copies to the CPU cold, against 370 in CP3A and 2,752 in the incumbent. |
+| Throughput | Reconstruction 4.45 to 2.32 s cold, on the GPU. The whole solve 13.30 to 10.92 s, incumbent 25.78 s |
+
+### What still goes to the CPU
+
+Megabytes by step, round 1:
+
+| | Cold | Move | Undo | Preview | Stage |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Records of pilots | 25.46 | 0 | 0 | 0 | 0 |
+| Variances for the terminal check of the plan | 7.76 | 7.76 | 0 | 0 | 0 |
+| Counters and ledgers of the photons | 3.82 | 3.82 | 0 | 0 | 0 |
+| Double-precision check of D1's sources | 1.08 | 1.08 | 0.54 | 0 | 0 |
+| Notes of roots that an edit may change | 0 | 0.60 | 0 | 0 | 0 |
+| Light taken along when the World changes its Canvas | 0 | 0 | 0 | 61.46 | 0 |
+| Probe sweep of a new device | 0 | 0 | 0 | 11.52 | 0 |
+| Patch rays for the exchange of the whole World | 95.49 | 1.54 | 0.36 | 0.36 | 0.90 |
+
+The rest is under 1.5 MB a step. **The light itself is never copied to be used in the slice.** What is left are inputs of the CPU planner, checks and counters. The 61.46 MB are a device boundary: Stage and Preview have a device each, and a page dies with its own. The World's exchange is CP3C.
+
+**Return to the CPU as a fallback.** For a lamp or pixel that the GPU gives back, only the cells it reads are fetched. Mean over eight runs: under 0.01 MB cold, in every run, for returned light. 0 of 8 after a move, on Undo and on Stage. 72.98 MB in every Preview, the two lines above. One Undo of the points arm fetched less than 0.01 MB. CP3A reads 65.5 MB cold for the same.
+
+### Regressions and limits
+
+- **First light is later:** +0.54 s cold and +0.61 s after a move against CP3A, about 13 and 12 s against the incumbent, whose first look comes from a worker of its own.
+- **GPU memory doubles**, to 640 MB cold and 775 MB after a move. CPU leases fall from 1,296 to 938 MB at the end of the steps.
+- **Preview** shows finished light 0.23 s later.
+- **Long submissions.** One takes 2.5 to 2.9 s by the clock in 7 of 8 cold runs, waits for its turn included. Frames keep coming, 95 % within 16.8 ms.
+- **Repair saves no time**, and a driver without cached kernels starts slower.
+- **39.54 MB in the slice cold**, 25.46 of them pilots that the planner reads. CP3B asks for no bulk round trip inside the slice. Whether planner inputs may stay until CP3C is for the reviewer to decide.
+- **Accuracy** is not met. See [open items](#open-items).
+
+### Reproduce
+
+`live-timeline/cp3b-study.py` runs, reads and scores the studies, and [`cp3b-arms.json`](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3b-arms.json) has the raw result of each run and step with its arm, salt, budget and sources. From the repository, with a checkout of `22370ed6f` in `$CP3A` that has its dependencies:
+
+```bash
+python3 -I broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3b-study.py run arms "$OUT" 1 8 "$CP3A"
+```
+
+`ref 1 8`, `flux 1 8`, `repair 1 4` and `fresh 1 5` take the same form, then `read "$OUT" <file>` and `pictures "$OUT"`. An arm is chosen in the scene worker by `MODE`, streams by `SALT`. The components are checked by `gpu-photons/photons.mjs` and `gpu-parity/parity.mjs` under `apps/editor/tests/e2e/g4-stage-6b/`.
+
+**Local checks on these sources:** 2,963 tests of `tests/lib/render`, 298 architecture tests, `svelte-check` without errors, `biome ci` without errors on the render sources and their tests, 124 component checks of photons and resident light, 83 parity gates and `check:docs`.
+
+### Items inherited from CP3A
+
+| Item | State, before review |
+| --- | --- |
+| Teardown without a device (P2) | Implemented and unit tested in `ws8-world-handover.test.ts` |
+| Bind groups kept by the relay | Implemented and unit tested in `device-relay.test.ts` |
+| Pilots after a geometric edit | Done for the slice. The World is CP3C |
+| Bulk round trips | Done for the light of the slice. Pilots and the World's exchange remain |
+| Planner on the Canvas device costs time | Open. First light is another 0.54 s behind CP3A |
+| Long submissions | Open |
 
 ## CP3C entry point
 
 CP3C begins only after independent acceptance of CP3B. Scope is the [CP3C row](#cp3-milestones) and all remaining [open items](#open-items):
 
-- Extend the proven CP3B resident path across the full World: atmosphere (`geographic-sky.worker.ts` off its private device), all receiver families, curved and broad residuals, full D1 exchange/view consolidation (`gpu-patch-rays:records` 95.49 MB and `gpu-view:tile-readback` 65.56 MB), and World-wide spatial pilot/field repair.
-- Eliminate remaining host lane/gather handoffs where architecturally warranted and resolve the pre-existing `+2,023 W` (`+0.824%`) `sun` planar-cohort offset vs stochastic reference.
-- Close or explain every remaining regional/peak accuracy miss (`3,200` base tiles, `2,059` display footprints, `1,029` D1 patches, `113` charts, `9/63` peaks, five unseen strata) and bring finished light to no later than `3ff1f64db`.
-- Remove superseded transitional paths after parity and close the one slow view-change trace (`20.80 s` stall).
+- Take the resident path across the World: atmosphere (`geographic-sky.worker.ts` off its private device), all receiver families, curved and broad residuals, the exchange (`gpu-patch-rays:records`, 95.49 MB cold) and World-wide replacement and repair of pages.
+- Close or explain every accuracy miss, and bring finished light to no later than `3ff1f64db`.
+- Remove the paths that are replaced, after parity, and close the one slow change of view (`20.80 s`).
 
 ## Open items
 
 CP3 inherits every item below that names it. Existing thresholds and the limited label stand until an item is closed with evidence.
 
-- **Pre-existing `+2,023 W` (`+0.824%`, `17.7σ`) `sun` planar-cohort flux discrepancy · implementer · CP3B/CP3C.** Study C's independent 4× stochastic reference (`245,608.26 ± 55.04 W`) agrees with `incumbent` (`245,576.15 W`, `z = 0.25`) and `resident-stochastic` (`245,575.21 W`, `z = 0.26`), while `resident-integrated` (`247,631.21 W`) and accepted CP3A `22370ed6f` (`247,636.18 W`) both sit `+2,023–2,028 W` higher on the `41,849 W` `sun -> pane-east -> exhibit-glass-block` planar cohort. Closes when the planar-vs-stochastic energy discrepancy is isolated and resolved within statistical parity.
-- **Remaining in-slice host handoffs (`224.39 MB` cold) · implementer · CP3B/CP3C.** Reconciled in the `mappedByOwner` table above (`gpu-gather-direct` 114.81 MB, `gpu-reconstruct:solved-lanes` 36.52 MB, `compact-u` 31.86 MB, cold-only `gpu-photons` 25.46 MB, `compact-leaves` 11.51 MB, `meta` 3.82 MB). Honest architectural boundary between GPU resident buffers and CPU `ReconstructedReceiverField`/`UReceiverStore`/`shared-lanes.ts`; not reassigned away from CP3B without review.
-- **Accuracy of regions and peaks · implementer · CP3C.** Under unchanged targets the exhibition misses 3,200/104,046 base tiles, 2,059/26,913 display footprints, 1,029/6,927 D1 patches and 113/399 charts (16 unsupported). 51 of 70 strata are sparse, all four gathered ones that no sample showed among them. It misses 9/63 peaks (`resident-integrated` cuts peaks from `35/63` on `incumbent`/`resident-stochastic` down to `9/63`). With 64 times the roots 1,626, 979, 501 and 52 are missed, 3/72 peaks and 30 sparse strata, so more photons alone do not close them. The result stays limited. Closes when CP3C's integrated field meets the targets, or shows each remaining miss with its cause.
-- **Finished light comes later · implementer · CP3C.** Corrected CP3B cuts cold finished light by `−3.17 s` vs selectable `incumbent` (`31.37` vs `34.54 s`), `undo` by `−2.10 s`, and `stage` return by `−3.41 s`, while sitting `+2.72 s` behind accepted CP3A `22370ed6f` (`28.76 s`) on cold `lit`. Closes when final light is no later than at `3ff1f64db`.
+- **Records of pilots go to the CPU planner · implementer · CP3B decision, else CP3C.** 25.46 MB, cold only. Closes when the planner's sums are made on the GPU, or with an accepted exception.
+- **Accuracy of regions and peaks · implementer · CP3C.** Under unchanged targets the exhibition misses 3,181 of 104,046 base tiles, 1,949 of about 26,913 display footprints, 1,028 of 6,927 D1 patches and 103 of 399 charts, 16 of them unsupported, and 2 fluxes and 6 peaks of 63 interiors in round 1. Over eight rounds 6 to 13 peaks are missed, by points alone 29 to 39. About 51 casters are listed as sparse. At CP3A 64 times the roots still missed 1,626, 979, 501 and 52, so more photons alone do not close them. Closes when CP3C's integrated field meets the targets, or shows each remaining miss with its cause.
+- **Finished light comes later · implementer · CP3C.** 26.17 s cold, against 28.04 s at CP3A. Closes when it is no later than at `3ff1f64db`.
+- **First light and memory · implementer · CP3C.** +0.54 s cold and +0.61 s after a move against CP3A, and 775 MB of GPU leases against 316 MB. Closes with both explained and reduced, or accepted.
+- **Repair saves no time · implementer · CP3C.** 96 % of the roots are kept after a move and light is finished no sooner. Closes when it is, or with the stage named that bounds it.
 - **Five unseen strata · implementer · CP3C.** Two moonlit panes and three objects under the gallery lamps showed no light at the usual budget, and nothing bounds what was missed. They stay sparse. Closes with a bound that covers the actual scattering weights at the confidence that WS6 asks for, or with samples enough to pass.
-- **Pilots after a geometric edit · implementer · CP3C (World scale).** Valid spatial pilot repair is implemented and live-verified for the CP3B slice (`112/112` partial repairs, `96.53%` root reuse, `112/112` exact Undo hits with `BYPASS_WORLD_REUSE=1`); live GPU estimation `repairHits` across multi-slice/re-aimed edits and World-wide repair close in CP3C.
-- **Planner on the Canvas device costs time · implementer · CP3C.** Normal planning runs on the Canvas device with persistent `pilotRepair` and `{ kind: 'freed' }` confirmed retirement; remaining cold `first` gap (`+3.04 s` vs CP3A `22370ed6f`) remains open.
-- **Long submissions · implementer · CP3C.** Reduced substantially in CP3B (`gpuDones.p95` `−75.0%` vs `incumbent` and `−38.1%` vs CP3A `22370ed6f`, `frames p95 = 16.8 ms` locked 60 FPS); remaining `>25 ms` spans come from multi-step GPU reconstruction and resident photon batches.
+- **Pilots after a geometric edit · implementer · CP3C (World scale).** Works for the slice. Closes for the World.
+- **Planner on the Canvas device costs time · implementer · CP3C.** Part of the later first light above. Closes with it.
+- **Long submissions · implementer · CP3C.** Up to 2.9 s by the clock, waits included. Closes when each is bounded without them.
 - **First useful light · owner and reviewer · WS7.** The first look is timed, and the blinded graded comparison that would call it useful has not been made. Qualified time does not exist while accuracy targets are missed.
 - **One slow change of view · implementer · CP3C.** Unchanged from CP3A (`20.80 s` stall on one Canvas remount, cause unproven). Closes with a trace or a Canvas change that needs no new device.
-- **Private device of the sky · implementer · CP3C.** `geographic-sky.worker.ts` remains the sole private device opened outside the Canvas device (confirmed by `privateDevices` in CP3B). Closes when the atmosphere joins the resident path.
+- **Private device of the sky · implementer · CP3C.** `geographic-sky.worker.ts` remains the sole private device opened outside the Canvas device. Closes when the atmosphere joins the resident path.
 - **Live light outside the slot · implementer · CP4.** Unchanged; closes when CP4 bounds it as part of the frame or gives it the slot.

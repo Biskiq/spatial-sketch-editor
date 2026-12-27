@@ -284,7 +284,8 @@ export type CausticVariabilityReport = {
 	readonly meanFluxRelativeSe: number;
 	/** Spread of one replicate's flux (relative SD = relative SE × √R): a single update's scale. */
 	readonly singleReplicateRelativeSd: number;
-	readonly crossDomainCovariance: 'omitted';
+	/** Omitted only where a single replicate made the light, whose roots are not kept one by one. */
+	readonly crossDomainCovariance: 'joint' | 'omitted';
 };
 
 export type CausticReconstructionReport = {
@@ -570,6 +571,8 @@ export type CausticProducerObservers = {
 	readonly lanes?: KeptLanes;
 	/** Which cells lie under which patches. */
 	readonly overlaps?: KeptOverlaps;
+	/** Told when solved light had to come from the GPU for something that runs here. */
+	readonly onLightBrought?: (bytes: number) => void;
 	/** Optional GPU-resident Q-to-patch CSR projection on the Canvas device. */
 	readonly projectQToPatches?: import('./caustic-rhs').GpuProjectQToPatches;
 	/** Workers that gather light on receivers and trace photons beside this one. */
@@ -1351,6 +1354,24 @@ export const ws6OperatorOf = (
 	sourceId: string,
 ): Ws6NeumannOperator => (broad && broadSources?.has(sourceId) ? broad : base);
 
+/** What a report says of the operators themselves. */
+export function* ws6OperatorReportSteps({
+	base,
+	broad,
+	minimumCumulativeRoots,
+}: Ws6FieldOperators) {
+	const all = [base, ...(broad ? [broad] : [])];
+	return {
+		selected: 'ws6-neumann-1' as const,
+		recipe: 'ws6-neumann-1' as const,
+		reason: 'ws6-neumann-1' as const,
+		operatorKey: all.map((o) => o.operatorKey).join('|'),
+		bandwidthKey: `ws6-bandwidth:${yield* digest128Steps(all.map((o) => o.bandwidthKey).join('|'))}`,
+		steps: 4 as const,
+		minimumCumulativeRoots,
+	};
+}
+
 /** The operators that the light fields of a mesh are reconstructed with. */
 export function* ws6FieldOperatorSteps(
 	input: Pick<Ws6FieldInput, 'mesh' | 'committedBySource' | 'sourceIds' | 'broadSources'>,
@@ -1723,22 +1744,12 @@ export function* ws6ReconstructedFieldSteps(
 			`WS6 reconstructed field violates scaling: ${scaling.issues[0] ?? 'unknown'}.`,
 			'failed-physical-law',
 		);
-	const bandwidthKey = `ws6-bandwidth:${yield* digest128Steps(
-		[operator, ...(operators.broad ? [operators.broad] : [])].map((o) => o.bandwidthKey).join('|'),
-	)}`;
+	const made = yield* ws6OperatorReportSteps(operators);
 	return {
 		ok: true,
 		field,
 		report: {
-			selected: 'ws6-neumann-1',
-			recipe: 'ws6-neumann-1',
-			reason: 'ws6-neumann-1',
-			operatorKey: [operator, ...(operators.broad ? [operators.broad] : [])]
-				.map((o) => o.operatorKey)
-				.join('|'),
-			bandwidthKey,
-			steps: 4,
-			minimumCumulativeRoots: operator.minimumCumulativeRoots,
+			...made,
 			laneCount,
 			iterations,
 			maxRelativeResidualInf,

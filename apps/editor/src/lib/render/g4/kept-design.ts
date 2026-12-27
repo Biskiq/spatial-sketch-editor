@@ -44,7 +44,7 @@ export type DesignStore = {
 	find(key: string): KeptDesign | null;
 	/** How the last solve aimed the paths of each light. */
 	aims(): AimsBySource | null;
-	/** The receivers that a kept design was just fitted to. */
+	/** The receivers that a design was just made for, or a kept one fitted to. */
 	fitted(mesh: ReceiverMesh | null): void;
 	/** The receivers of a solve. They are found again while a picture or a solve holds them. */
 	used(mesh: ReceiverMesh): void;

@@ -43,7 +43,7 @@ import {
 	type SolidTableOutput,
 	type WorkerHeld,
 } from './scene-recipes';
-import { serveDevice } from './device-service';
+import { LEFT, serveDevice } from './device-service';
 import { inGpuSlot, type SlotRun } from './gpu-slot';
 import type { GpuDevice } from '../gpu-view/device';
 import type { RelayPort, RelayReply } from '../gpu-view/device-relay';
@@ -568,7 +568,7 @@ export function createWorldOpticalQueries(
 		workerLease?.release();
 		workerLease = null;
 		generationShift = 0;
-		endService('left');
+		endService(LEFT);
 		worker = newWorker();
 		lease = null;
 		leased = null;

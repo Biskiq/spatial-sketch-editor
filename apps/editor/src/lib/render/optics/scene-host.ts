@@ -9,6 +9,9 @@
  * diffuse, G3 trace and G4 caustic recipes as packed payload pages. Cancel aborts the
  * product's signal and is answered only after its work settled.
  */
+import { resolveG4ExecutionMode } from '../g4/execution-mode';
+import { lateField } from '../g4/packed-field';
+import { lateSolveIn } from '../g4/resident-solve';
 import { createDiffuseHost } from '../diffuse/host';
 import {
 	causticSourceCandidates,
@@ -24,7 +27,6 @@ import {
 	prepareCausticReceivers,
 	openCausticContinuation,
 	type CausticContinuation,
-	resolveG4ExecutionMode,
 } from '../g4/ws6-caustic-continuation';
 import { createKeptLanes } from '../g4/kept-lanes';
 import { createKeptOverlaps } from '../g4/kept-overlaps';
@@ -79,7 +81,7 @@ import {
 	type BoundedWorkerHostPort,
 	type PayloadPageMeta,
 } from './bounded-worker-host';
-import { createSliceClock, runCooperativeBatches } from './cooperative';
+import { runCooperativeBatches } from './cooperative';
 import { yieldCooperative, yieldToAll } from './yield';
 import {
 	createOpticalCapacity,
@@ -692,7 +694,20 @@ export function createSceneHost(
 		for (const entry of [...activeContinuations.values()]) requestStopContinuation(entry, reason);
 	}
 
-	function installPublishedOutcome(produced: Extract<CausticOutcome, { status: 'published' }>):
+	/** A field that was handed over and that nothing here will hold. */
+	function letFieldGo(outcome: CausticOutcome): void {
+		if (outcome.status === 'published') lateField(outcome.candidate.field)?.letGo();
+	}
+
+	function installPublishedOutcome(produced: Extract<CausticOutcome, { status: 'published' }>) {
+		try {
+			return installHanded(produced);
+		} finally {
+			// Whoever keeps it has taken a hold of its own.
+			letFieldGo(produced);
+		}
+	}
+	function installHanded(produced: Extract<CausticOutcome, { status: 'published' }>):
 		| { readonly ok: true; readonly published: CausticResidentPublished }
 		| {
 				readonly ok: false;
@@ -728,6 +743,8 @@ export function createSceneHost(
 			};
 		}
 		const descriptor = installed.descriptor;
+		// Should this view end, the next one goes on with this light.
+		lateSolveIn(effective.candidate.field)?.light.takeAlong();
 		if (retentionPinned && retentionId !== undefined) {
 			const attached = relightStore.attachGeneration(retentionId, descriptor.generationId);
 			relightStore.unpinEntry(retentionId);
@@ -913,6 +930,7 @@ export function createSceneHost(
 				!scene.current(epoch) ||
 				!sameEpoch(produced.epoch, epoch);
 			if (obsolete) {
+				letFieldGo(produced);
 				if (!context.signal.aborted)
 					emit(
 						context,
@@ -1351,6 +1369,7 @@ export function createSceneHost(
 					entry.busy = false;
 					entry.token = null;
 					if (entry.stopped || token.stopped || context.signal.aborted) {
+						letFieldGo(outcome);
 						releaseEntry(entry, entry.stopReason ?? 'cancelled');
 						reply = null;
 					} else if (outcome.status === 'cancelled' || outcome.status === 'superseded') {

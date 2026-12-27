@@ -57,7 +57,9 @@ export type RelayCommand =
 			readonly normal: RemoteRef;
 			readonly display: RemoteRef;
 	  }
-	| { readonly dropPass: string };
+	| { readonly dropPass: string }
+	/** Replaces what was named before. */
+	| { readonly takeAlong: readonly RemoteRef[] };
 export const MAKES = [
 	'createBuffer',
 	'createShaderModule',
@@ -73,6 +75,8 @@ export type RelayReply =
 	| { readonly kind: 'fault'; readonly reply: number; readonly reason: string }
 	| { readonly kind: 'error'; readonly message: string }
 	| { readonly kind: 'lost'; readonly reason: string }
+	/** Of a buffer that went along, between `lost` and `freed`. */
+	| { readonly kind: 'taken'; readonly buffer: number; readonly bytes: ArrayBuffer }
 	| { readonly kind: 'freed' };
 
 export type RelayPort = {
@@ -110,6 +114,7 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 	let sending = false;
 	let written = 0;
 	const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
+	const taken = new Map<number, ArrayBuffer>();
 	const listeners = new Set<Parameters<GpuDevice['addEventListener']>[1]>();
 	let lose!: (info: { readonly reason: string }) => void;
 	const lost = new Promise<{ readonly reason: string }>((resolve) => (lose = resolve));
@@ -272,6 +277,8 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 			} else if (message.kind === 'lost') {
 				end(message.reason, false);
 				resolve(null);
+			} else if (message.kind === 'taken') {
+				taken.set(message.buffer, message.bytes);
 			} else if (message.kind === 'freed') {
 				port.close();
 				markFreed();
@@ -308,6 +315,14 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 					dropResidentPass: (key) => tell({ dropPass: key }),
 					releaseObject: (object) => {
 						if (isRemote(object)) tell({ dropObject: refOf(object) });
+					},
+					takeAlong: (buffers) => tell({ takeAlong: buffers.map(refOf) }),
+					async takenAlong(buffer) {
+						await freed;
+						const { gpu } = refOf(buffer);
+						const bytes = taken.get(gpu) ?? null;
+						taken.delete(gpu);
+						return bytes;
 					},
 					async createComputePipelineAsync(descriptor): Promise<GpuPipeline> {
 						const id = ++serial;

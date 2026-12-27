@@ -181,7 +181,7 @@ function makeField(
 			[0.01, 0.09, 0.02],
 			[-0.01, 0.02, 0.16],
 		],
-		covarianceEstimator: 'iid-sample-mean',
+		covarianceEstimator: 'independent-replicates',
 		covarianceSamplingLaw: 'iid',
 	}));
 	const reconstruction: CausticReconstructionReport = {
@@ -649,7 +649,7 @@ describe('Stage 6b WS4b relightable retention store', () => {
 			scaledVar.meanFluxRelativeSe * Math.sqrt(2),
 			12,
 		);
-		expect(scaledVar.crossDomainCovariance).toBe('omitted');
+		expect(scaledVar.crossDomainCovariance).toBe('joint');
 		// Identical moments and design reproduce the capture report exactly.
 		expect(
 			variabilityFromRetainedStatistics(entry.statistics, {

@@ -1,4 +1,6 @@
 /** G4 Stage 6b WS8 · what a production session asks of the workers that help it. */
+import type { GpuBuffer, GpuDevice } from '../gpu-view/device';
+import type { JointMoment } from './joint-moments';
 import type { SliceClock } from '../optics/cooperative';
 import type { OpticalScene } from '../optics/scene';
 import type { SurfaceShading } from '../optics/types';
@@ -12,6 +14,7 @@ import type { KeptDeposit } from './production-u-store';
 import type { ReceiverMesh } from './receiver-coverage';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import type { LaneHelper } from './shared-lanes';
+import type { ResidentLightSolver } from '../gpu-photons/resident-light';
 import type { ForwardTracerSetup } from './ws6-caustic-continuation';
 import type { Ws6ReplicateLeafSums, Ws6SparseReplicateSums } from './ws6-terminal-checks';
 
@@ -41,6 +44,8 @@ export type ResidentPhotonSourceResult = {
 		string,
 		{ readonly flux: readonly [number, number, number]; readonly covariance: number[][] | null }
 	>;
+	/** Of all domains together; the covariances of the domains do not add up to it. */
+	readonly jointMoment: JointMoment;
 	readonly uMoments: {
 		readonly cells: Uint32Array;
 		readonly moments: Float64Array;
@@ -56,6 +61,48 @@ export type ResidentPhotonSourceResult = {
 	readonly undecidedCount: number;
 	readonly totalRoots: number;
 	readonly elapsedMs: number;
+};
+
+/** What photons of one source and prefix left on the GPU. Nobody changes it, and it stays while it is held. */
+export type KeptLight = {
+	readonly device: GpuDevice;
+	/** Rows of `[replicate][cell]` with light: three 64-bit integers, in watts times `leafQ`. */
+	readonly leafRows: PackedRows;
+	/** Rows of cells with light: 40 integers, times `momentQ` but for the power, which is times `leafQ`. */
+	readonly momentRows: PackedRows;
+	readonly leafQ: number;
+	readonly momentQ: number;
+	readonly bytes: number;
+	hold(): void;
+	letGo(): void;
+};
+/** Rows of a larger field, in any order: `index` says where each belongs. */
+export type PackedRows = {
+	readonly count: number;
+	readonly words: number;
+	readonly index: GpuBuffer;
+	readonly data: GpuBuffer;
+};
+
+type PhotonSummary = Pick<
+	ResidentPhotonSourceResult,
+	| 'sourceId'
+	| 'ledger'
+	| 'casterStats'
+	| 'aimedStats'
+	| 'undecidedDeposits'
+	| 'undecidedCount'
+	| 'totalRoots'
+	| 'elapsedMs'
+>;
+/** The light of a source where it was traced. Whoever is given one lets go of `kept`. */
+export type ResidentPhotonLight = PhotonSummary & {
+	readonly rootsPerReplicate: number;
+	readonly kept: KeptLight;
+	/** `[slot, low, high, 0]` of the roots that the CPU had to finish, to add to the rows of cells. */
+	readonly settled: Uint32Array | null;
+	/** Brings it to the CPU, for whoever cannot read it where it is. */
+	mirror(stopped?: () => boolean): Promise<ResidentPhotonSourceResult | null>;
 };
 
 export type ResidentPhotonBeginInput = {
@@ -76,21 +123,59 @@ export type ResidentPhotonSession = {
 		readonly replicates: number;
 		readonly rootsPerReplicate: number;
 		readonly firstOrdinal?: number;
-		/** Optional planar replicate extensive sums to fold into GPU-resident i64 `accumLeaf`. */
-		readonly planarReplicateSums?: Ws6ReplicateLeafSums | null;
 		/** Counts the work of this thread. */
 		readonly clock?: SliceClock;
 		readonly stopped: () => boolean;
 	}): Promise<ResidentPhotonSourceResult | null>;
-	/** Fold signed telescoping sparse planar deltas (`sign = 1` add, `-1` remove) into GPU-resident `accumLeaf`. */
-	foldPlanarSums?(input: {
-		readonly sourceId: string;
-		readonly planarReplicateSums: Ws6ReplicateLeafSums;
-		readonly rootsPerReplicate: number;
-		readonly sign?: 1 | -1;
-	}): Promise<boolean>;
+	/** The same, but the light stays on the GPU. */
+	traceLight?(
+		input: Parameters<ResidentPhotonSession['traceSource']>[0],
+	): Promise<ResidentPhotonLight | null>;
 	end(): void;
 };
+
+/** What one source brought to receivers, of each batch. */
+export type GatheredNotes = {
+	/** Of each batch, its samples with light and the most that one of them brought. */
+	readonly lit: Float64Array;
+	readonly queries: number;
+	/** `[batch][sheet][samples with light, total, most]`, of the sheets that were watched. */
+	readonly sheetLit: Float64Array;
+};
+/**
+ * Gathered light on the GPU: of every source 64-bit integers, first `[batch][cell][3]` of the light that
+ * came straight and `[cell][40]` of what responses took. A distant source goes on with
+ * `[batch][cell][3]` of what a mirror sent and `[cell][3]` shown.
+ */
+export type GatheredPlanes = {
+	readonly device: GpuDevice;
+	readonly buffer: GpuBuffer;
+	readonly cells: number;
+	readonly sheetPaths: readonly string[];
+	/** Where the values of a source begin, how many it has (none without light), and what one is worth. */
+	readonly at: readonly {
+		readonly from: number;
+		readonly count: number;
+		readonly quantum: number;
+	}[];
+	/** `null` when some light is not in them. */
+	notes(): Promise<
+		readonly { readonly direct: GatheredNotes; readonly reflected: GatheredNotes }[] | null
+	>;
+	/** Brings the values of a source here, for when the CPU has to go on with them. */
+	read(source: number): Promise<Float64Array | null>;
+	letGo(): void;
+};
+/** Values of one cell of one source in `GatheredPlanes`, and where its parts begin. */
+export const GATHERED_PLANE = {
+	direct: 0,
+	moments: 24,
+	/** All that a sky has. */
+	sky: 64,
+	reflected: 64,
+	shown: 88,
+	values: 91,
+} as const;
 
 export type SolveHelp = {
 	/**
@@ -105,11 +190,16 @@ export type SolveHelp = {
 	): {
 		/** Why the GPU left its last task to the workers. */
 		refused(): string | null;
-		gather(setup: GatherSetup): void;
+		/** With `keep` the light stays with whoever makes it, if it can: see `gathered`. */
+		gather(setup: GatherSetup, options?: { readonly keep?: boolean }): void;
+		/** The light that stayed, once all of it is gathered. Whoever asks lets go of it. */
+		gathered?(): GatheredPlanes | null;
 		/** What the session traces with, once it stands: helpers may trace from it. The last call counts. */
 		trace(tracer: ForwardBlockTracer, contexts: readonly ForwardTransportContext[]): void;
 		/** Optional GPU-resident 64-bit integer photon accumulator (zero per-batch deposit maps). */
 		residentPhotons?(input: Omit<ResidentPhotonBeginInput, 'scene'>): ResidentPhotonSession | null;
+		/** Whoever solves the light that stayed. */
+		lightSolver?(): Promise<ResidentLightSolver | null>;
 		gatherers(): readonly GatherHelper[];
 		tracers(): readonly ForwardHelper[];
 		smoothers(): readonly LaneHelper[];
@@ -148,10 +238,17 @@ export type PhotonHelp = {
 	gather(input: {
 		readonly scene: OpticalScene;
 		readonly setup: GatherSetup;
+		readonly keep?: boolean;
 		readonly onRoom: () => void;
-	}): { helpers(): readonly GatherHelper[]; end(): void };
+	}): {
+		helpers(): readonly GatherHelper[];
+		kept?(): GatheredPlanes | null;
+		end(): void;
+	};
 	/** Optional GPU-resident 64-bit integer photon accumulator. */
 	residentPhotons?(input: ResidentPhotonBeginInput): ResidentPhotonSession;
+	/** Whoever solves light that stays on the GPU, from traced integers to pages of cells. */
+	lightSolver?(): Promise<ResidentLightSolver | null>;
 	/** Optional GPU-resident double-float `ws6-neumann-1` lane reconstructor. */
 	smoothers?(): readonly LaneHelper[];
 	/** Why it left its last task to the workers. */

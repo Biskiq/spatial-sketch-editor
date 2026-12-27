@@ -32,7 +32,7 @@ export type PatchSweep = (
 const log2 = (n: number) => Math.ceil(Math.log2(n));
 
 /** Paths `0 … of` of each patch. */
-function pathsOf(patches: readonly (readonly [number, number])[]): Uint32Array {
+export function pathsOf(patches: readonly (readonly [number, number])[]): Uint32Array {
 	const list = new Uint32Array(patches.reduce((sum, [, of]) => sum + of, 0));
 	let at = 0;
 	for (const [patch, of] of patches)
@@ -190,6 +190,8 @@ export async function solvePatches(input: {
 	readonly shown: ((cell: number) => ArrayLike<number> | null) | null;
 	/** Has the paths aim at patches of these powers. */
 	readonly aim: (powers: Float64Array) => Promise<boolean>;
+	/** Brings what the CPU needs to finish a patch itself; `false` when it cannot. */
+	readonly here: () => Promise<boolean>;
 	readonly due: () => boolean;
 	readonly pause: () => Promise<boolean>;
 }): Promise<SolvedCaustic | null> {
@@ -204,6 +206,7 @@ export async function solvePatches(input: {
 	const read = await readPatches(count, sweep, input.shown);
 	if (!read || read.undecided.size > MOST_UNDECIDED * count) return null;
 	const { own, exposed } = read;
+	if (read.undecided.size && !(await input.here())) return null;
 	for (const i of read.undecided) {
 		const block = await finish(patches.read(i, i + 1));
 		if (!block) return null;
@@ -219,6 +222,7 @@ export async function solvePatches(input: {
 	if (!linked || linked.undecided.size > MOST_UNDECIDED * count) return null;
 	const others = new Map<number, PatchPaths>();
 	if (linked.undecided.size) {
+		if (!(await input.here())) return null;
 		const guide = createBroadGuide({ ...targets, powers }, scene);
 		for (const i of linked.undecided) {
 			const block = await finish(patches.paths(i, i + 1, guide, exposed));

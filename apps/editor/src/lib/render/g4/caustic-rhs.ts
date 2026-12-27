@@ -11,6 +11,8 @@
  * mismatch, non-finite/negative values, corrupt pages, and released handles
  * all withhold the RHS with an explicit reason.
  */
+import type { GpuBuffer } from '../gpu-view/device';
+import { rowLookup } from './packed-views';
 import type { DiffuseCausticIdentity, DiffuseCausticRequest } from '../diffuse/engine-types';
 import type { PatchSet } from '../diffuse/exchange';
 import type { KeptOverlaps, Overlaps } from './kept-overlaps';
@@ -126,7 +128,9 @@ export type GpuProjectQToPatches = (input: {
 	readonly cellIdx: Uint32Array;
 	readonly areaShare: Float32Array;
 	readonly cellRho: Float32Array;
-	readonly cellIrradiance: Float32Array;
+	/** Three values a cell, or the buffer of the GPU that has them already. */
+	readonly cellIrradiance?: Float32Array;
+	readonly gpuCellIrradiance?: GpuBuffer;
 }) => Promise<{
 	readonly rhs: Float64Array;
 	readonly incident: Float64Array;
@@ -163,6 +167,17 @@ export type CausticRhsInput = {
 	readonly kept?: KeptOverlaps | undefined;
 	/** Optional GPU-resident Q-to-patch CSR projection callback on the Canvas device. */
 	readonly gpuProjectQToPatches?: GpuProjectQToPatches;
+	/**
+	 * The light of the cells where it was solved, in the order of `field.cellIds`, and how much of it
+	 * all receivers have. The values of `field` are then never read, and the light is checked by its sum.
+	 */
+	readonly resident?: ResidentIrradiance;
+};
+export type ResidentIrradiance = {
+	readonly irradiance: GpuBuffer;
+	readonly flux: readonly number[];
+	/** The same light brought here, to check the projection against. */
+	readonly read: () => Promise<Float32Array | null>;
 };
 
 export type CausticPatchTargets = {
@@ -497,7 +512,8 @@ type CsrRhsIntegrationResult =
 				readonly cellIdx: Uint32Array;
 				readonly areaShare: Float32Array;
 				readonly cellRho: Float32Array;
-				readonly cellIrradiance: Float32Array;
+				readonly exact: ExactProjection;
+				readonly cellIrradiance?: Float32Array;
 				readonly directTotals: readonly [number, number, number];
 				readonly csrTotals: readonly [number, number, number];
 			};
@@ -524,7 +540,156 @@ type RestrictionCsrInput = {
 	readonly allowUncoveredPatches: boolean;
 	readonly overlaps?: Overlaps | undefined;
 	readonly collectGpuPayload?: boolean;
+	/** The light is on the GPU, where cells are in the order of the field. Only areas are read here. */
+	readonly late?: boolean;
 };
+
+const NO_LIGHT = [0, 0, 0] as const;
+
+/** Light that reaches patches may differ this much from what the cells have in all. */
+const RESIDENT_FLUX_ERROR = 1e-4;
+
+/** What the GPU has in single precision: the share of a patch that each of its cells is, and what cells reflect. */
+export type ExactProjection = { readonly share: Float64Array; readonly rho: Float64Array };
+type Projection = Awaited<ReturnType<GpuProjectQToPatches>>;
+
+/**
+ * Compares `P(rho E)`, `P E` and their plain product with the same sums in double precision, patch by
+ * patch, from the light `E` that the GPU had. `null` when one is further off than rounding explains: a
+ * total can be right where patches are not, and right for `E` where it is not for `rho E`.
+ */
+export function checkProjection(input: {
+	readonly rowPtr: Uint32Array;
+	readonly cellIdx: Uint32Array;
+	readonly exact: ExactProjection;
+	readonly irradiance: Float32Array;
+	readonly found: NonNullable<Projection>;
+	readonly patchAreas: ArrayLike<number>;
+	readonly cellAreas: ArrayLike<number>;
+}): { readonly worst: number; readonly productFlux: readonly number[] } | null {
+	const { rowPtr, cellIdx, exact, irradiance, found, patchAreas, cellAreas } = input;
+	const left = Float64Array.from(cellAreas);
+	const onPatches = [0, 0, 0];
+	let worst = 0;
+	for (let p = 0; p < patchAreas.length; p++) {
+		const [from, to] = [rowPtr[p]!, rowPtr[p + 1]!];
+		// Every sum and product rounds once in single precision, and so did what went in.
+		const rounding = 2 ** -23 * (to - from + 8);
+		for (let e = from; e < to; e++) left[cellIdx[e]!]! -= patchAreas[p]! * exact.share[e]!;
+		for (let c = 0; c < 3; c++) {
+			let [product, light, rho, productSize, lightSize] = [0, 0, 0, 0, 0];
+			for (let e = from; e < to; e++) {
+				const at = 3 * cellIdx[e]! + c;
+				const lit = exact.share[e]! * irradiance[at]!;
+				light += lit;
+				lightSize += Math.abs(lit);
+				product += lit * exact.rho[at]!;
+				productSize += Math.abs(lit) * exact.rho[at]!;
+				rho += exact.share[e]! * exact.rho[at]!;
+			}
+			const k = 3 * p + c;
+			for (const [own, wanted, size] of [
+				[found.rhs[k]!, product, productSize],
+				[found.incident[k]!, light, lightSize],
+				[found.naiveProduct[k]!, light * rho, 2 * lightSize * rho],
+			] as const) {
+				const off = Math.abs(own - wanted);
+				if (!(off <= rounding * size + 1e-30)) return null;
+				if (size > 0) worst = Math.max(worst, off / size);
+			}
+			onPatches[c]! += patchAreas[p]! * found.rhs[k]!;
+		}
+	}
+	// What cells reflect in all, against what the patches were given of it and what no patch has.
+	const productFlux = onPatches.map((sum, c) => {
+		let direct = 0;
+		let rest = 0;
+		for (let cell = 0; cell < left.length; cell++) {
+			const reflected = irradiance[3 * cell + c]! * exact.rho[3 * cell + c]!;
+			direct += cellAreas[cell]! * reflected;
+			rest += left[cell]! * reflected;
+		}
+		return Math.abs(sum + rest - direct) / Math.max(1, Math.abs(direct));
+	});
+	return productFlux.every((error) => error <= RESIDENT_FLUX_ERROR) ? { worst, productFlux } : null;
+}
+
+/**
+ * The light of the patches from cells that are on the GPU. Its sum over the patches has to be the flux
+ * that was added up from the integers of the photons, and what they reflect has to be what double
+ * precision makes of the same light.
+ */
+async function residentRhs(
+	input: CausticRhsInput,
+	{ irradiance, flux, read }: ResidentIrradiance,
+	payload: Omit<Parameters<GpuProjectQToPatches>[0], 'cellIrradiance' | 'gpuCellIrradiance'> & {
+		readonly exact: ExactProjection;
+	},
+	project: GpuProjectQToPatches,
+) {
+	const { patchCount, rowPtr, cellIdx, areaShare, cellRho } = payload;
+	const { patches } = input.set;
+	// One more row takes what no patch has of the cells, so all rows together have all of their light.
+	const rowOf = rowLookup(input.field.cellIds);
+	const cellAreas = new Float64Array(input.field.cellIds.length);
+	for (const cell of input.mesh.cells)
+		if (cell.isLeaf) cellAreas[rowOf(cell.cellId)] = cell.coveredAreaM2;
+	const missing = cellAreas.slice();
+	for (const [p, { area }] of patches.entries())
+		for (let e = rowPtr[p]!; e < rowPtr[p + 1]!; e++) missing[cellIdx[e]!]! -= area * areaShare[e]!;
+	const rest = Uint32Array.from(missing.keys()).filter((cell) => missing[cell] !== 0);
+	const joined = {
+		cells: new Uint32Array(cellIdx.length + rest.length),
+		shares: new Float32Array(cellIdx.length + rest.length),
+	};
+	joined.cells.set(cellIdx);
+	joined.cells.set(rest, cellIdx.length);
+	joined.shares.set(areaShare);
+	for (const [i, cell] of rest.entries()) joined.shares[cellIdx.length + i] = missing[cell]!;
+	const all = await project({
+		patchCount: patchCount + 1,
+		rowPtr: Uint32Array.from(
+			{ length: rowPtr.length + 1 },
+			(_, p) => rowPtr[p] ?? joined.cells.length,
+		),
+		cellIdx: joined.cells,
+		areaShare: joined.shares,
+		cellRho,
+		gpuCellIrradiance: irradiance,
+	});
+	const own = 3 * patches.length;
+	if (!all || all.rhs.length !== own + 3) return null;
+	const found = {
+		rhs: all.rhs.subarray(0, own),
+		incident: all.incident.subarray(0, own),
+		naiveProduct: all.naiveProduct.subarray(0, own),
+	};
+	const signed = (c: number) =>
+		input.spectralFirst === true && input.field.channelSignedness[c] === true;
+	const totals = Array.from(all.incident.subarray(own));
+	for (const [k, value] of found.rhs.entries()) {
+		const lit = found.incident[k]!;
+		if (!Number.isFinite(value + lit + found.naiveProduct[k]!)) return null;
+		if ((value < 0 || lit < 0) && !signed(k % 3)) return null;
+		totals[k % 3]! += patches[Math.floor(k / 3)]!.area * lit;
+	}
+	const size = Math.max(1, ...flux.map(Math.abs));
+	const fluxError = totals.map((total, c) => Math.abs(total - flux[c]!) / size);
+	if (!fluxError.every((error) => error <= RESIDENT_FLUX_ERROR)) return null;
+	const light = await read();
+	const checked =
+		light &&
+		checkProjection({
+			rowPtr,
+			cellIdx,
+			exact: payload.exact,
+			irradiance: light,
+			found,
+			patchAreas: patches.map(({ area }) => area),
+			cellAreas,
+		});
+	return checked && { ...found, fluxError, productError: checked.productFlux };
+}
 
 function* restrictionCsrSteps(
 	input: RestrictionCsrInput,
@@ -535,11 +700,14 @@ function* restrictionCsrSteps(
 	const meshLeaves = input.mesh.cells.filter((cell) => cell.isLeaf);
 	const responseCells = new Set<string>();
 	const leafIdxById = input.collectGpuPayload ? new Map<string, number>() : null;
+	const lateRows = input.late ? rowLookup(input.field.cellIds) : null;
 	for (let li = 0; li < meshLeaves.length; li++) {
 		const cell = meshLeaves[li]!;
 		if (!input.responseByCell[cell.cellId]) return { kind: 'unavailable' };
 		responseCells.add(cell.cellId);
-		leafIdxById?.set(cell.cellId, li);
+		const row = lateRows ? lateRows(cell.cellId) : li;
+		if (row < 0) return { kind: 'unavailable' };
+		leafIdxById?.set(cell.cellId, row);
 	}
 	yield;
 	const n = input.set.patches.length;
@@ -629,7 +797,12 @@ function* restrictionCsrSteps(
 		for (let f = 0; f < cellCount; f++) {
 			if (f % 256 === 255) yield;
 			const cellId = fragmentCell.get(overlap.fragmentIds[f]!);
-			const values = cellId === undefined ? undefined : input.field.cells[cellId]?.combinedValues;
+			const values =
+				cellId === undefined
+					? undefined
+					: input.late
+						? NO_LIGHT
+						: input.field.cells[cellId]?.combinedValues;
 			if (cellId === undefined || !values) return { kind: 'unavailable' };
 			for (let channel = 0; channel < 3; channel++) {
 				incidentOf[3 * f + channel] = values[channel] ?? 0;
@@ -735,7 +908,7 @@ function* restrictionCsrSteps(
 	for (const cell of meshLeaves) {
 		if (++summed % 256 === 0) yield;
 		areaUncertaintyM2 += cell.coverageErrorM2 + cell.supportErrorM2;
-		const values = input.field.cells[cell.cellId]!.combinedValues;
+		const values = input.late ? NO_LIGHT : input.field.cells[cell.cellId]!.combinedValues;
 		const response = input.responseByCell[cell.cellId]!;
 		for (let channel = 0; channel < 3; channel++)
 			directTotals[channel]! +=
@@ -753,7 +926,8 @@ function* restrictionCsrSteps(
 				readonly cellIdx: Uint32Array;
 				readonly areaShare: Float32Array;
 				readonly cellRho: Float32Array;
-				readonly cellIrradiance: Float32Array;
+				readonly exact: ExactProjection;
+				readonly cellIrradiance?: Float32Array;
 				readonly directTotals: readonly [number, number, number];
 				readonly csrTotals: readonly [number, number, number];
 		  }
@@ -768,6 +942,10 @@ function* restrictionCsrSteps(
 		rowPtr[n] = totalEdges;
 		const cellIdx = new Uint32Array(totalEdges);
 		const areaShare = new Float32Array(totalEdges);
+		const exact = {
+			share: new Float64Array(totalEdges),
+			rho: new Float64Array(meshLeaves.length * 3),
+		};
 		let cursor = 0;
 		for (let p = 0; p < n; p++) {
 			const patch = input.set.patches[p]!;
@@ -775,22 +953,20 @@ function* restrictionCsrSteps(
 			const edge = gpuPatchEdges[p]!;
 			for (let e = 0; e < edge.cells.length; e++, cursor++) {
 				cellIdx[cursor] = edge.cells[e]!;
-				areaShare[cursor] = edge.areas[e]! * invArea;
+				areaShare[cursor] = exact.share[cursor] = edge.areas[e]! * invArea;
 			}
 		}
 		const cellRho = new Float32Array(meshLeaves.length * 3);
-		const cellIrradiance = new Float32Array(meshLeaves.length * 3);
+		const cellIrradiance = input.late ? undefined : new Float32Array(meshLeaves.length * 3);
 		for (let li = 0; li < meshLeaves.length; li++) {
 			const cid = meshLeaves[li]!.cellId;
 			const rho = input.responseByCell[cid]!;
-			const irr = input.field.cells[cid]!.combinedValues;
-			const o = li * 3;
+			const o = 3 * leafIdxById!.get(cid)!;
 			cellRho[o] = rho[0]!;
 			cellRho[o + 1] = rho[1]!;
 			cellRho[o + 2] = rho[2]!;
-			cellIrradiance[o] = irr[0]!;
-			cellIrradiance[o + 1] = irr[1]!;
-			cellIrradiance[o + 2] = irr[2]!;
+			exact.rho.set(rho, o);
+			if (cellIrradiance) cellIrradiance.set(input.field.cells[cid]!.combinedValues, o);
 		}
 		gpuPayload = {
 			patchCount: n,
@@ -798,7 +974,8 @@ function* restrictionCsrSteps(
 			cellIdx,
 			areaShare,
 			cellRho,
-			cellIrradiance,
+			exact,
+			...(cellIrradiance ? { cellIrradiance } : {}),
 			directTotals: [directTotals[0]!, directTotals[1]!, directTotals[2]!],
 			csrTotals: [csrTotals[0]!, csrTotals[1]!, csrTotals[2]!],
 		};
@@ -1015,7 +1192,7 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 				);
 		}
 	}
-	if (input.rawField) {
+	if (input.rawField && !(input as CausticRhsInput).resident) {
 		const scaling = verifyReconstructedFieldScaling(input.rawField, input.field);
 		if (!scaling.ok)
 			return failure(
@@ -1825,7 +2002,7 @@ export async function buildCausticQOnlyRhsCooperative(
 			'unsupported-field-dimension',
 			'Stage 3a Q-only caustic RHS requires a 3-channel RGB receiver field.',
 		);
-	for (let i = 0; i < input.field.cellIds.length; i++) {
+	for (let i = 0; !input.resident && i < input.field.cellIds.length; i++) {
 		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop)))
 			return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
 		const cellId = input.field.cellIds[i]!;
@@ -1860,7 +2037,7 @@ export async function buildCausticQOnlyRhsCooperative(
 				);
 		}
 	}
-	if (input.rawField) {
+	if (input.rawField && !(input as CausticRhsInput).resident) {
 		const scaling = verifyReconstructedFieldScaling(input.rawField, input.field);
 		if (!scaling.ok)
 			return failure(
@@ -1901,6 +2078,7 @@ export async function buildCausticQOnlyRhsCooperative(
 			allowUncoveredPatches: hasBoundedQuadrature,
 			overlaps,
 			collectGpuPayload: Boolean(input.gpuProjectQToPatches),
+			late: input.resident !== undefined,
 		}),
 		clock,
 		shouldStop,
@@ -1923,7 +2101,27 @@ export async function buildCausticQOnlyRhsCooperative(
 	let productFluxRelativeError: readonly number[] | null = null;
 	let totalFluxRelativeError: readonly number[] | null = null;
 	const labels: string[] = [];
-	if (csr.kind === 'ok') {
+	const { resident } = input;
+	if (resident) {
+		const found =
+			csr.kind === 'ok' && csr.gpuPayload && input.gpuProjectQToPatches
+				? await residentRhs(input, resident, csr.gpuPayload, input.gpuProjectQToPatches)
+				: null;
+		// Whoever has the light then brings it here and asks again.
+		if (!found || csr.kind !== 'ok')
+			return failure(input, 'light-on-gpu', 'The GPU could not hand its light to the patches.');
+		rhs.set(found.rhs);
+		incident.set(found.incident);
+		naiveProduct.set(found.naiveProduct);
+		for (let k = 0; k < 3 * n; k++) restrictionDifference[k] = rhs[k]! - naiveProduct[k]!;
+		productFluxRelativeError = Object.freeze(found.productError);
+		totalFluxRelativeError = Object.freeze(found.fluxError);
+		areaUncertaintyM2 = csr.areaUncertaintyM2;
+		maxRowAreaMarginErrorM2 = csr.maxRowAreaMarginErrorM2;
+		maxColumnOverflowM2 = csr.maxColumnOverflowM2;
+		maxColumnUndercoverageM2 = csr.maxColumnUndercoverageM2;
+		labels.push('d1-restriction-gpu', 'd1-restriction-resident', 'd1-restriction-csr');
+	} else if (csr.kind === 'ok') {
 		let usedGpuProjection = false;
 		if (input.gpuProjectQToPatches && csr.gpuPayload) {
 			const gpuRes = await input.gpuProjectQToPatches({
@@ -1932,7 +2130,7 @@ export async function buildCausticQOnlyRhsCooperative(
 				cellIdx: csr.gpuPayload.cellIdx,
 				areaShare: csr.gpuPayload.areaShare,
 				cellRho: csr.gpuPayload.cellRho,
-				cellIrradiance: csr.gpuPayload.cellIrradiance,
+				cellIrradiance: csr.gpuPayload.cellIrradiance!,
 			});
 			if (gpuRes && gpuRes.rhs.length === 3 * n) {
 				let validGpu = true;

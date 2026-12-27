@@ -61,3 +61,71 @@ export function rowLookup(ids: readonly string[]): (id: string) => number {
 		return -1;
 	};
 }
+
+/** Light that is on the GPU, for whoever has to read it here: `fill` brings it, once. */
+export type LateLight = {
+	readonly filled: boolean;
+	/** The GPU no longer has it, and it was never brought. */
+	readonly gone: boolean;
+	/** `false` when it could not be brought. */
+	fill(): Promise<boolean>;
+	/** The light of one cell by source, as a page holds it. Throws `LightNeeded` before it was brought. */
+	cell(row: number): ReadonlyMap<string, Float32Array>;
+	/** Brings a few cells alone; `false` when they could not be. */
+	bringCells(rows: readonly number[]): Promise<boolean>;
+	/** Each owner of what holds the light lets go of it once. */
+	hold(): void;
+	letGo(): void;
+};
+const LATE = new WeakMap<object, LateLight>();
+
+/** What was asked reads a cell whose light is still on the GPU: bring that cell and ask again. */
+export class LightNeeded extends Error {
+	constructor(
+		readonly late: LateLight,
+		readonly row: number,
+	) {
+		super(`light-on-gpu:cell:${row}`);
+	}
+}
+/** `run`, asked again with each cell that it turned out to read; `null` when one cannot be brought. */
+export async function withCells<T>(run: () => Promise<T>, most: number): Promise<T | null> {
+	for (let brought = 0; ; brought++) {
+		try {
+			return await run();
+		} catch (error) {
+			if (!(error instanceof LightNeeded)) throw error;
+			const { late, row } = error;
+			if (!(await (brought < most ? late.bringCells([row]) : late.fill()))) return null;
+		}
+	}
+}
+
+/** The light that `value` has yet to be filled with, if it is such a thing. */
+export const lateOf = (value: object | null | undefined): LateLight | undefined =>
+	value ? LATE.get(value) : undefined;
+/** Whether `value` can be read here now. */
+export const isHere = (value: object | null | undefined): boolean => lateOf(value)?.filled ?? true;
+
+/**
+ * `plain` with values that are there once `late` has been filled. To read one earlier is a fault, not
+ * a zero: its light is on the GPU, and whoever needs it here waits for `fill` first.
+ */
+export function withLate<P extends object, V extends object>(
+	plain: P,
+	late: LateLight,
+	values: { readonly [K in keyof V]: () => V[K] },
+): P & V {
+	const out = { ...plain } as P & V;
+	for (const key of Object.keys(values) as (keyof V)[])
+		Object.defineProperty(out, key, {
+			enumerable: true,
+			get() {
+				if (!late.filled) throw new Error(`light-on-gpu:${String(key)}`);
+				return values[key]();
+			},
+		});
+	STORAGE.set(out, [plain]);
+	LATE.set(out, late);
+	return Object.freeze(out);
+}

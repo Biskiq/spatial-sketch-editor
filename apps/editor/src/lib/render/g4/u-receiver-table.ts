@@ -21,6 +21,7 @@ import {
 	type DiffuseKernel,
 	type Dir,
 } from './response-eval';
+import { isHere, lateOf, withLate } from './packed-views';
 import type { DiffuseResponseFamily, ResponseDescriptor } from './response-types';
 import {
 	NODE_BAND,
@@ -110,10 +111,12 @@ const CHECKED_ROWS = new WeakMap<Float64Array, UReceiverTable>();
 
 /** For the owner of a table that passed and that nobody writes again. */
 export function keepCheckedRows(table: UReceiverTable): void {
+	if (!isHere(table)) return;
 	CHECKED_ROWS.set(table.moments, table);
 }
 
 function rowsChecked(table: UReceiverTable): boolean {
+	if (!isHere(table)) return false;
 	const checked = CHECKED_ROWS.get(table.moments);
 	return (
 		!!checked &&
@@ -143,6 +146,8 @@ export function validateUReceiverTable(value: unknown, path = '$'): ValidationIs
 	)
 		add('.gains', 'invalid-source-gain', 'Each source needs one finite nonnegative gain.');
 	if (issues.length === 0 && rowsChecked(table)) return issues;
+	// Rows on the GPU were checked there, and are looked at again when they are brought here.
+	if (!isHere(table)) return issues;
 	if (
 		!Array.isArray(table.leafIds) ||
 		!(table.leafResponse instanceof Uint16Array) ||
@@ -223,10 +228,20 @@ function kernelOf(table: UReceiverTable, response: number) {
 	});
 }
 
+/** The rows of a leaf and a source in a table whose light is on the GPU: its moments, then its bands. */
+export type LateRows = (leaf: number, source: number) => Float32Array | null;
+const LATE_ROWS = new WeakMap<UReceiverTable, LateRows>();
+export function keepLateRows(table: UReceiverTable, rows: LateRows): UReceiverTable {
+	LATE_ROWS.set(table, rows);
+	return table;
+}
+const lateRowsOf = (table: UReceiverTable) => (isHere(table) ? undefined : LATE_ROWS.get(table));
+
 export function findUReceiverTableLeaf(
 	table: UReceiverTable,
 	leafId: string,
 ): UReceiverTableLeaf | null {
+	const late = lateRowsOf(table);
 	let low = 0;
 	let high = table.leafIds.length - 1;
 	while (low <= high) {
@@ -246,7 +261,9 @@ export function findUReceiverTableLeaf(
 				response,
 				family: response.family,
 				side: response.side,
-				lit: has(table.momentKeys) || has(table.depositKeys),
+				lit: late
+					? table.sourceIds.some((_, source) => late(mid, source) !== null)
+					: has(table.momentKeys) || has(table.depositKeys),
 			};
 		}
 		if (id < leafId) low = mid + 1;
@@ -258,6 +275,18 @@ export function findUReceiverTableLeaf(
 export const uReceiverTableResponseKey = (table: UReceiverTable, leaf: number): string =>
 	kernelOf(table, table.leafResponse[leaf]!).key;
 
+function momentsOf(table: UReceiverTable, leaf: number, source: number, key: number) {
+	const late = lateRowsOf(table);
+	if (late) {
+		const rows = late(leaf, source);
+		return rows && { rows, at: 0 };
+	}
+	const moment = lowerBound(table.momentKeys, key);
+	return table.momentKeys[moment] === key
+		? { rows: table.moments, at: moment * U_MOMENT_STRIDE }
+		: null;
+}
+
 /** Radiance one source sends from one leaf toward `wo`, with its incident power. */
 export function evaluateUReceiverTable(
 	table: UReceiverTable,
@@ -268,19 +297,16 @@ export function evaluateUReceiverTable(
 	const key = leaf * table.sourceIds.length + source;
 	const kernel = kernelOf(table, table.leafResponse[leaf]!);
 	const gain = table.gains[source]!;
-	const moment = lowerBound(table.momentKeys, key);
-	if (table.momentKeys[moment] === key) {
-		const at = moment * U_MOMENT_STRIDE;
+	const own = momentsOf(table, leaf, source, key);
+	if (own) {
+		const { rows, at } = own;
 		const exit = wo[2] > 0 ? gain * kernel.material.exitFactor(wo) : 0;
 		return {
-			rgb: [
-				exit * table.moments[at]!,
-				exit * table.moments[at + 1]!,
-				exit * table.moments[at + 2]!,
-			],
-			incidentPower: gain * table.moments[at + 3]!,
+			rgb: [exit * rows[at]!, exit * rows[at + 1]!, exit * rows[at + 2]!],
+			incidentPower: gain * rows[at + 3]!,
 		};
 	}
+	if (lateRowsOf(table)) return { rgb: [0, 0, 0], incidentPower: 0 };
 	const rgb: Rgb = [0, 0, 0];
 	let incidentPower = 0;
 	const run = lowerBound(table.depositKeys, key);
@@ -318,6 +344,13 @@ export function evaluateUReceiverTableAt(
 	const band = wavelengthBand(lambdaNm);
 	const gain = table.gains[source]! / bandProbability(band);
 	const rgb: Rgb = [0, 0, 0];
+	const late = lateRowsOf(table);
+	if (late) {
+		const rows = late(leaf, source);
+		const exit = wo[2] > 0 ? gain * kernel.material.exitFactor(wo) : 0;
+		for (let c = 0; rows && c < 3; c++) rgb[c] = exit * rows[U_MOMENT_STRIDE + band * 3 + c]!;
+		return rgb;
+	}
 	const moment = lowerBound(table.momentKeys, key);
 	if (table.momentKeys[moment] === key) {
 		const at = moment * U_BAND_STRIDE + band * 3;
@@ -352,13 +385,25 @@ export function relightUReceiverTable(
 	table: UReceiverTable,
 	gains: Readonly<Record<string, number>>,
 ): UReceiverTable {
-	return Object.freeze({
-		...table,
-		gains: Object.freeze(table.sourceIds.map((id) => gains[id] ?? 0)),
-	});
+	const own = { gains: Object.freeze(table.sourceIds.map((id) => gains[id] ?? 0)) };
+	const late = lateOf(table);
+	if (!late || late.filled) return Object.freeze({ ...table, ...own });
+	// Its rows are on the GPU: they are the same ones, and stay there.
+	const { momentKeys: _, moments: __, ...plain } = Object.getOwnPropertyDescriptors(table);
+	const relit = withLate(
+		{
+			...(Object.defineProperties({}, plain) as Omit<UReceiverTable, 'momentKeys' | 'moments'>),
+			...own,
+		},
+		late,
+		{ momentKeys: () => table.momentKeys, moments: () => table.moments },
+	);
+	const rows = LATE_ROWS.get(table);
+	return rows ? keepLateRows(relit, rows) : relit;
 }
 
 export function uReceiverTableBytes(table: UReceiverTable): number {
+	if (!isHere(table)) return table.leafResponse.byteLength;
 	return (
 		table.leafResponse.byteLength +
 		table.momentKeys.byteLength +

@@ -9,12 +9,14 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
 	buildRefractedPlanarBeams,
+	buildSceneBlockerIndex,
 	discoverPlanarWords,
 	evaluateBeamOnReceiverTriangle,
 	integrateAffineExpPolygon,
 	intersectConvexPolys,
 	poly2SignedArea,
 	smoothSheetTransfer,
+	tilesFill,
 } from '$lib/render/g4/planar-words';
 import {
 	buildPlanarDrawStrata,
@@ -80,6 +82,10 @@ async function buildEastCohortScene(options: {
 	readonly pane?: false;
 	/** A ceiling as Rooms have it: one face, seen from below. */
 	readonly lid?: true;
+	/** A ceiling inside the glazing, that the block can throw light up to. */
+	readonly ceiling?: true;
+	/** How far the plinth stands from under the block. */
+	readonly plinthShift?: number;
 	/** A wall between the sun and the block that is one mesh with the floor. */
 	readonly floorWall?: true;
 }) {
@@ -113,7 +119,7 @@ async function buildEastCohortScene(options: {
 
 	const plasterMat = new MeshStandardMaterial({ color: '#c8c0b2', roughness: 0.85, metalness: 0 });
 	const plinthMesh = new Mesh(new BoxGeometry(0.9, 0.6, 0.9), plasterMat);
-	plinthMesh.position.set(11.4, 0.3, 4.4);
+	plinthMesh.position.set(11.4 + (options.plinthShift ?? 0), 0.3, 4.4);
 	plinthMesh.name = 'plinth-glass-block';
 	plinthMesh.uuid = 'plinth-glass-block';
 	plinthMesh.updateMatrixWorld(true);
@@ -147,6 +153,14 @@ async function buildEastCohortScene(options: {
 		lid.name = lid.uuid = 'lid';
 		lid.updateMatrixWorld(true);
 		roots.push(lid);
+	}
+	if (options.ceiling) {
+		const ceiling = new Mesh(new PlaneGeometry(13.9, 9), lidMat);
+		ceiling.position.set(6.95, 3, 4.5);
+		ceiling.rotation.set(Math.PI / 2, 0, 0);
+		ceiling.name = ceiling.uuid = 'ceiling';
+		ceiling.updateMatrixWorld(true);
+		roots.push(ceiling);
 	}
 	if (options.blockerAt) {
 		const blockerMesh = new Mesh(new BoxGeometry(0.4, 1.4, 0.6), plasterMat);
@@ -984,6 +998,65 @@ describe('planar-words: smooth-delta thin-sheet transfer & affine Beer polygon i
 		}
 	});
 
+	it('turns no light back at a face that rests on something, and all of it where the face hangs free', async () => {
+		const length = Math.hypot(0.86, 0.48, -0.17);
+		const toward: Vec3 = [0.86 / length, 0.48 / length, -0.17 / length];
+		const d0: Vec3 = [-toward[0], -toward[1], -toward[2]];
+		const sources = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				storedGain: 1,
+				irradiance: [1, 1, 1],
+				cone: { kind: 'cone', direction: toward, angularRadius: 0.00465 },
+			},
+		]).admitted;
+		const up: number[] = [];
+		// On the plinth, half over its edge, and beside it.
+		for (const plinthShift of [0, 0.45, 1.2]) {
+			const s = await buildEastCohortScene({ ceiling: true, plinthShift });
+			try {
+				const ceilingPath = [...s.scene.occurrences.keys()].find((k) => k.includes('ceiling'))!;
+				const word = discoverPlanarWords(s.scene, sources).entries.find((e) => e.sheet !== null)!;
+				const beams = buildRefractedPlanarBeams(word, d0, 550);
+				const rng = mulberry32(99);
+				const lightOn = (path: string, normal: Vec3, y: number) => {
+					const corners: Vec3[] = [
+						[0, y, 0],
+						[13.9, y, 0],
+						[13.9, y, 9],
+						[0, y, 9],
+					];
+					let flux = 0;
+					for (const beam of beams)
+						for (const i of [1, 2])
+							flux += evaluateBeamOnReceiverTriangle(
+								s.scene, word, beam, corners[0]!, corners[i]!, corners[i + 1]!, normal, path, rng, 4096,
+							).flux;
+					return flux;
+				};
+				for (const [path, normal, y] of [
+					[ceilingPath, [0, -1, 0], 3],
+					[s.floorPath, [0, 1, 0], 0],
+				] as const) {
+					const flux = lightOn(path, normal, y);
+					const mc = bruteForceWordFlux(
+						s.scene, s.panePath, s.blockPath, path, d0, 550, word.solid.center, 0.7, 60_000, 31,
+					);
+					expect(Math.abs(flux - mc.mean), JSON.stringify({ plinthShift, y, flux, mc })).toBeLessThan(
+						3.5 * mc.se + 1e-3,
+					);
+					if (y) up.push(flux);
+				}
+			} finally {
+				s.dispose();
+			}
+		}
+		expect(up[0]).toBeLessThan(1e-9);
+		expect(up[1]).toBeGreaterThan(5e-3);
+		expect(up[2]).toBeGreaterThan(up[1]!);
+	});
+
 	it('is stopped by whatever is in its way: a ceiling seen from behind, and a wall that is one with the floor', async () => {
 		const length = Math.hypot(0.6, 0.78, -0.17);
 		const sources = admitForwardSources([
@@ -1177,5 +1250,69 @@ describe('planar-words: smooth-delta thin-sheet transfer & affine Beer polygon i
 		} finally {
 			s0.dispose();
 		}
+	});
+});
+
+describe('a face that is taken to stop all light', () => {
+	type Tile = readonly [Vec3, Vec3, Vec3];
+	const up: Vec3 = [0, 1, 0];
+	const square = [
+		{ normal: [1, 0, 0] as Vec3, d: 0 },
+		{ normal: [-1, 0, 0] as Vec3, d: 1 },
+		{ normal: [0, 0, 1] as Vec3, d: 0 },
+		{ normal: [0, 0, -1] as Vec3, d: 1 },
+	];
+	const at = (x: number, z: number): Vec3 => [x, 0, z];
+	const rect = (x0: number, z0: number, x1: number, z1: number): Tile[] => [
+		[at(x0, z0), at(x0, z1), at(x1, z1)],
+		[at(x0, z0), at(x1, z1), at(x1, z0)],
+	];
+
+	it('has tiles over all of it, whichever way they are turned', () => {
+		const [a, b] = rect(0, 0, 1, 1) as [Tile, Tile];
+		expect(tilesFill([a, b], up, square)).toBe(true);
+		expect(tilesFill([a, [b[0], b[2], b[1]]], up, square)).toBe(true);
+		expect(tilesFill([a], up, square)).toBe(false);
+		expect(tilesFill([], up, square)).toBe(false);
+	});
+
+	it('has no hole, however small, also where an overlap makes up for its area', () => {
+		const h = 1e-4;
+		const [lo, hi] = [0.5 - h, 0.5 + h];
+		// A frame of eight rectangles that share whole edges, around a hole 0.2 mm wide.
+		const cuts = [0, lo, hi, 1] as const;
+		const frame = [0, 1, 2].flatMap((i) =>
+			[0, 1, 2].flatMap((j) =>
+				i === 1 && j === 1 ? [] : rect(cuts[i]!, cuts[j]!, cuts[i + 1]!, cuts[j + 1]!),
+			),
+		);
+		expect(tilesFill([...frame, ...rect(lo, lo, hi, hi)], up, square)).toBe(true);
+		expect(tilesFill(frame, up, square)).toBe(false);
+		expect(tilesFill([...frame, ...rect(0.1, 0.1, 0.1 + 2 * h, 0.1 + 2 * h)], up, square)).toBe(false);
+	});
+
+	it('is not one whose tiles meet in the middle of an edge, for that may be a slit', () => {
+		expect(tilesFill([...rect(0, 0, 0.5, 1), ...rect(0.5, 0, 1, 0.5), ...rect(0.5, 0.5, 1, 1)], up, square)).toBe(false);
+	});
+
+	it('is of a material that is opaque everywhere, and flat', () => {
+		const facesOf = (material: object, exact?: object) => {
+			const position = Float32Array.from(rect(0, 0, 1, 1).flat(2));
+			const world = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+			const occurrence = {
+				bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 0, z: 1 } },
+				mesh: { data: { position, index: null } },
+				record: { world },
+				materials: [material],
+				...(exact ? { exact } : {}),
+			};
+			const [found] = buildSceneBlockerIndex({ occurrences: new Map([['face', occurrence]]) } as never);
+			return found!.opaqueFaces.length;
+		};
+		const opaque = { surface: { kind: 'opaque' }, coverage: null };
+		expect(facesOf(opaque)).toBe(1);
+		expect(facesOf({ ...opaque, coverage: { alphaTest: 0.5 } })).toBe(0);
+		expect(facesOf({ surface: { kind: 'sheet' }, coverage: null })).toBe(0);
+		expect(facesOf(opaque, {})).toBe(0);
 	});
 });

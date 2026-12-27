@@ -18,7 +18,6 @@
 import {
 	ws6LaneShapeOf,
 	WS6_MASS_RELATIVE_TOLERANCE,
-	WS6_NEGATIVE_ROUNDOFF_TOLERANCE,
 	WS6_NEUMANN_STEPS,
 	WS6_PCG_RESIDUAL_GUARD,
 	type Ws6LaneExtensiveInput,
@@ -27,21 +26,20 @@ import {
 	type Ws6NeumannOperator,
 } from '../g4/ws6-reconstruction';
 import type { LaneHelper } from '../g4/shared-lanes';
-import type { OpticalCapacity } from '../optics/capacity';
+import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import {
 	COMPUTE,
 	hasRoom,
 	MAP_READ,
 	openDevice,
-	releaseGpuObject,
 	USAGE,
 	type GpuBuffer,
 	type GpuDevice,
-	type GpuPipeline,
 } from '../gpu-view/device';
+import { letGo } from '../gpu-view/let-go';
 
 const SERIES_TOLERANCE = 1e-15;
-const MOST_TERMS = 64;
+const MOST_TERMS = 128;
 
 /** Split an IEEE-754 float64 into exact double-float `(hi, lo)` where `hi + lo ≈ v`. */
 export function splitF64ToDf(v: number): readonly [number, number] {
@@ -69,7 +67,7 @@ export type PackedGpuNeumannOperator = {
 	readonly cellCount: number;
 	readonly edgeCount: number;
 	readonly maxTerms: number;
-	/** True iff every component in the operator admits a <= 64-term nonnegative series. */
+	/** True iff every component in the operator admits a nonnegative series. */
 	readonly allSeriesEligible: boolean;
 	/** Global cell indices of components that must fall back to CPU PCG. */
 	readonly ineligibleComponentIndices: readonly number[];
@@ -577,6 +575,8 @@ export type GpuNeumannReconstructResult = {
 	readonly values?: Float64Array;
 	/** GPU-resident solved double-float buffer `[lane][cell]` (caller destroys when `keepOnGpu` is true). */
 	readonly gpuSolvedDf?: GpuBuffer;
+	/** What that buffer is charged with: whoever takes the one lets go of both. */
+	readonly gpuLease?: CapacityLease | null;
 };
 
 export type GpuNeumannReconstructor = {
@@ -667,9 +667,7 @@ export async function createGpuNeumannReconstructor(
 		if (cachedOps.get(entry.key) !== entry) return;
 		cachedOps.delete(entry.key);
 		capacity?.unregisterCache(entry.cacheId);
-		entry.opU32.destroy();
-		entry.opDf.destroy();
-		entry.lease?.release();
+		void letGo(device, { buffers: [entry.opU32, entry.opDf], leases: [entry.lease] });
 	}
 
 	function dropAllCachedOps(): void {
@@ -759,8 +757,7 @@ export async function createGpuNeumannReconstructor(
 			device.queue.writeBuffer(opDf, 0, packedDf);
 		});
 		if (!ok || lost) {
-			for (const b of made) b.destroy();
-			lease?.release();
+			void letGo(device, { buffers: made, leases: [lease] });
 			return null;
 		}
 		const cacheId = `gpu-ws6-reconstruct-op:${++opCacheSerial}`;
@@ -786,9 +783,7 @@ export async function createGpuNeumannReconstructor(
 		if (existing && existing.inUse === 0) dropCachedOp(existing);
 		else if (existing) {
 			// Another concurrent call already uploaded and pinned this operator.
-			opU32.destroy();
-			opDf.destroy();
-			lease?.release();
+			void letGo(device, { buffers: made, leases: [lease] });
 			existing.inUse++;
 			capacity?.touchCache(existing.cacheId);
 			return existing;
@@ -853,7 +848,7 @@ export async function createGpuNeumannReconstructor(
 			const summaryBytes = Math.max(40, laneCount * 10 * 4);
 			const peakGpuBytes =
 				(gpuLightDf ? 0 : dfBytes) +
-				3 * dfBytes +
+				(keepOnGpu ? 2 : 3) * dfBytes +
 				(readback ? dfBytes : 0) +
 				stepUniformBytes +
 				32 +
@@ -863,10 +858,20 @@ export async function createGpuNeumannReconstructor(
 			const scratchLease =
 				capacity?.reserve(
 					'gpu-ws6-reconstruct',
-					{ gpu: peakGpuBytes, cpu: peakCpuBytes },
+					// What stays is charged on its own.
+					{ gpu: peakGpuBytes - (keepOnGpu ? dfBytes : 0), cpu: peakCpuBytes },
 					'job-scratch',
 				) ?? null;
 			if (capacity && !scratchLease) {
+				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
+				return null;
+			}
+			const keptLease = keepOnGpu
+				? (capacity?.reserve('gpu-ws6-reconstruct', { gpu: dfBytes, cpu: 0 }, 'job-scratch') ??
+					null)
+				: null;
+			if (keepOnGpu && capacity && !keptLease) {
+				scratchLease?.release();
 				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
 				return null;
 			}
@@ -1120,14 +1125,14 @@ export async function createGpuNeumannReconstructor(
 					ok: allOk,
 					checks,
 					...(values ? { values } : {}),
-					...(keptSolvedBuf ? { gpuSolvedDf: keptSolvedBuf } : {}),
+					...(keptSolvedBuf ? { gpuSolvedDf: keptSolvedBuf, gpuLease: keptLease } : {}),
 				};
 			} finally {
-				for (const g of tempGroups) releaseGpuObject(device, g);
-				for (const b of tempBuffers) {
-					if (b !== keptSolvedBuf) b.destroy();
-				}
-				scratchLease?.release();
+				void letGo(device, {
+					objects: tempGroups,
+					buffers: tempBuffers.filter((b) => b !== keptSolvedBuf),
+					leases: [scratchLease, keptSolvedBuf ? null : keptLease],
+				});
 				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
 			}
 		},
@@ -1305,6 +1310,7 @@ export function createGpuLaneHelper(options: {
 
 	return {
 		warm: () => void open(),
+		reconstructor: open,
 		helper: (): LaneHelper | null => (readyRef ? laneHelper : null),
 		release() {
 			readyRef?.release();

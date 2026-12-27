@@ -13,7 +13,8 @@ import type {
 	GpuTexture,
 	ResidentPassTextures,
 } from '../gpu-view/device';
-import { MAP_READ } from '../gpu-view/device';
+import { MAP_READ, USAGE } from '../gpu-view/device';
+import { holdDevice } from '../gpu-view/device-leave';
 import type {
 	EncoderCommand,
 	RelayCommand,
@@ -47,6 +48,9 @@ const GROUP = 2;
 /** Bytes written in one group, unless a single write is longer. */
 const GROUP_BYTES = 8 * 2 ** 20;
 
+/** Why a service ends when its World goes on in another view. */
+export const LEFT = 'left';
+
 export function serveDevice(options: {
 	readonly port: RelayPort;
 	readonly device: GpuDevice | null;
@@ -76,6 +80,7 @@ export function serveDevice(options: {
 		readonly errors: Promise<{ readonly message: string } | null>[];
 	}[] = [];
 	const queue: RelayCommand[] = [];
+	let along: readonly RemoteRef[] = [];
 	let running = false;
 	/** Of the last group: `null` once the GPU is done with it, or why that is not known. */
 	let retired: Promise<string | null> = Promise.resolve(null);
@@ -136,6 +141,7 @@ export function serveDevice(options: {
 		if (freed) return freed;
 		reply({ kind: 'lost', reason });
 		closed = true;
+		const going = reason === LEFT ? takeAlong() : null;
 		port.onmessage = null;
 		queue.length = 0;
 		objects.clear();
@@ -146,9 +152,43 @@ export function serveDevice(options: {
 		residentPasses.clear();
 		scopes.length = 0;
 		syncObjectCounts();
+		if (going) {
+			freed = Promise.all([going, busy ? gpuDone(device!, retired) : null]).then(free);
+			holdDevice(device!, freed);
+			return freed;
+		}
 		if (busy) return (freed = gpuDone(device!, retired).then(free));
 		free();
 		return (freed = Promise.resolve());
+	}
+	/** Copies what was named, and sends it once it can be read. A buffer that fails stays behind. */
+	function takeAlong(): Promise<unknown> | null {
+		const named = along.flatMap(({ gpu }) => {
+			const buffer = objects.get(gpu) as GpuBuffer | undefined;
+			return buffer && buffers.has(buffer) ? [{ gpu, buffer }] : [];
+		});
+		if (!device || !named.length) return null;
+		try {
+			const encoder = device.createCommandEncoder();
+			const copies = named.map(({ gpu, buffer }) => {
+				const copy = device.createBuffer({ size: buffer.size, usage: USAGE.read | USAGE.to });
+				buffers.add(copy);
+				count(copy.size);
+				encoder.copyBufferToBuffer(buffer, 0, copy, 0, buffer.size);
+				return { gpu, copy };
+			});
+			device.queue.submit([encoder.finish()]);
+			return Promise.allSettled(
+				copies.map(async ({ gpu, copy }) => {
+					await copy.mapAsync(MAP_READ, 0, copy.size);
+					const bytes = copy.getMappedRange(0, copy.size).slice(0);
+					copy.unmap();
+					port.postMessage({ kind: 'taken', buffer: gpu, bytes } satisfies RelayReply, [bytes]);
+				}),
+			);
+		} catch {
+			return null;
+		}
 	}
 	function free(): void {
 		for (const buffer of buffers) buffer.destroy();
@@ -355,6 +395,8 @@ export function serveDevice(options: {
 				normal: objectOf<GpuTexture>(command.normal),
 				display: objectOf<GpuTexture>(command.display),
 			});
+		} else if ('takeAlong' in command) {
+			along = command.takeAlong;
 		} else if ('dropPass' in command) {
 			residentPasses.delete(command.dropPass);
 		} else if ('dropTexture' in command) {

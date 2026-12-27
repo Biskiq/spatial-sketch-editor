@@ -1,5 +1,6 @@
 /** G4 · a source traced in prefixes adds up to the source traced at once. */
 import { describe, expect, it } from 'vitest';
+import { jointMomentOfLeaves } from '$lib/render/g4/joint-moments';
 import {
 	mergeResidentFields,
 	type ResidentSourceField,
@@ -56,6 +57,7 @@ function fieldOf(from: number, to: number): ResidentSourceField {
 		replicateSums: { roots: new Array<number>(REPLICATES).fill(per), dimension: 3, sums },
 		meanExtensive: new Float64Array(DOMAINS.length * 3),
 		domainMoments: new Map(),
+		jointMoment: { flux: [0, 0, 0], covariance: null },
 		ledger: { ...ledger, labels: [...labels] },
 		casterStats: new Map([[from < 8 ? 'pane' : 'orb', stats]]),
 		aimedStats: new Map([['orb', stats]]),
@@ -99,6 +101,34 @@ describe('the prefixes of a resident source', () => {
 		expect(domainMoments.get('wall')!.flux[0]).toBeCloseTo(mean, 12);
 		expect(domainMoments.get('wall')!.covariance![0]![0]).toBeCloseTo(spread, 12);
 		expect(meanExtensive[3]).toBeCloseTo(mean, 12);
+	});
+
+	it.each([
+		['swap light', [0, 1], 0],
+		['are bright and dark together', [0, 0], 2 / Math.sqrt(28)],
+	] as const)('have the joint spread of domains that %s', (_, first, expected) => {
+		// Eight replicates of one root: in turn `first`, and one less it.
+		const sums = new Float64Array(8 * 2 * 3);
+		for (let r = 0; r < 8; r++)
+			for (const [leaf, value] of first.entries())
+				for (let c = 0; c < 3; c++) sums[(r * 2 + leaf) * 3 + c] = r % 2 === 0 ? value : 1 - value;
+		const of = (values: Float64Array, count: number): ResidentSourceField => ({
+			...nothing(),
+			replicateSums: { roots: new Array<number>(8).fill(count), dimension: 3, sums: values },
+		});
+		const { domainMoments, jointMoment } = mergeResidentFields(
+			of(sums, 1),
+			of(new Float64Array(sums.length), 0),
+			['floor', 'wall'],
+		);
+		expect(Math.sqrt(jointMoment.covariance![0]![0]!)).toBeCloseTo(expected, 12);
+		// Added domain by domain both would be 0.267, whatever the domains have to do with one another.
+		const apart = [...domainMoments.values()].reduce((v, m) => v + m.covariance![0]![0]!, 0);
+		expect(Math.sqrt(apart)).toBeCloseTo(Math.sqrt(2 / 28), 12);
+		expect(jointMomentOfLeaves({ roots: new Array(8).fill(1), dimension: 3, sums })).toEqual(
+			jointMoment,
+		);
+		expect(jointMoment.flux[0]).toBeCloseTo(1, 12);
 	});
 
 	it('are refused when they are of different things', () => {

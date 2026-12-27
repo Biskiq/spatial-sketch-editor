@@ -1,4 +1,5 @@
 /** G4 · what the prefixes of one source's resident photons add up to. */
+import { jointMomentOf, type JointMoment } from './joint-moments';
 import type { RawReceiverField } from './receiver-reconstruction';
 import type { ResidentPhotonSourceResult } from './solve-help';
 import type { Ws6SparseReplicateSums } from './ws6-terminal-checks';
@@ -86,26 +87,17 @@ export function mergeResidentFields(
 			}
 		}
 	}
-	const domainMoments = new Map<
-		string,
-		{ readonly flux: readonly [number, number, number]; readonly covariance: number[][] | null }
-	>();
+	const domainMoments = new Map<string, JointMoment>();
+	const joint = new Float64Array(replicates * 3);
 	for (const [i, key] of domains.entries()) {
-		const of = (r: number, c: number) => perReplicate[(r * domains.length + i) * 3 + c]!;
-		const flux: [number, number, number] = [0, 0, 0];
+		const own = new Float64Array(replicates * 3);
 		for (let r = 0; r < replicates; r++)
-			for (let c = 0; c < 3; c++) flux[c]! += of(r, c) / replicates;
-		const covariance =
-			replicates < 2
-				? null
-				: flux.map((a, c) =>
-						flux.map((b, d) => {
-							let sum = 0;
-							for (let r = 0; r < replicates; r++) sum += (of(r, c) - a) * (of(r, d) - b);
-							return sum / (replicates * (replicates - 1));
-						}),
-					);
-		domainMoments.set(key, { flux, covariance });
+			for (let c = 0; c < 3; c++) {
+				const value = perReplicate[(r * domains.length + i) * 3 + c]!;
+				own[r * 3 + c] = value;
+				joint[r * 3 + c]! += value;
+			}
+		domainMoments.set(key, jointMomentOf(own, replicates));
 	}
 	const [a, b] = [prev.ledger, next.ledger];
 	return {
@@ -113,6 +105,7 @@ export function mergeResidentFields(
 		replicateSums: { roots, dimension, sums },
 		meanExtensive,
 		domainMoments,
+		jointMoment: jointMomentOf(joint, replicates),
 		ledger: {
 			launchPower: a.launchPower + b.launchPower,
 			diffuseTerminatedPower: a.diffuseTerminatedPower + b.diffuseTerminatedPower,
