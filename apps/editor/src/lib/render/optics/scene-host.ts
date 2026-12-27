@@ -220,7 +220,7 @@ export function createSceneHost(
 	let externalCanvasLease: CapacityLease | null = null;
 	const syncExternalCapacity = (sync: CausticInput['capacitySync']): void => {
 		if (!sync) return;
-		capacity.setLimits(sync.limits);
+		capacity.setLimits(sync.limits, sync.reach ?? null);
 		const used = {
 			gpu: Math.max(0, sync.externalUsed.gpu),
 			cpu: Math.max(0, sync.externalUsed.cpu),

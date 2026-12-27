@@ -66,6 +66,8 @@ export type TraceOutput = WorkerHeld & { readonly outcome: TraceOutcome };
 
 export type CausticCapacitySync = {
 	readonly limits: CapacityLimits;
+	/** What the job may raise them to by itself, once. */
+	readonly reach?: CapacityLimits;
 	readonly externalUsed: {
 		readonly gpu: number;
 		readonly cpu: number;

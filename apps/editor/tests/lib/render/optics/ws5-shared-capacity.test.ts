@@ -470,6 +470,38 @@ describe('WS5 · tier detection, degradation ladder & withholding triggers', () 
 		}
 	});
 
+	it('lets a job that runs double its room once, unless the budget is strained or fixed', () => {
+		let at = 0;
+		const app = createAppCapacity({ gpu: 100, cpu: 100 }, { elastic: true, now: () => at });
+		const page = app.join().capacity;
+		const worker = createOpticalCapacity(undefined, { ceiling: null });
+		const sync = () => worker.setLimits(page.limits(), page.reach());
+		sync();
+		let evicted = 0;
+		const cache = worker.reserve('cache', { gpu: 150, cpu: 0 }, 'reproducible-cache')!;
+		worker.registerCache({ id: 'cache', owner: 'cache', bytes: { gpu: 150, cpu: 0 }, recomputeCostMs: 1, yields: true, evict: () => (evicted++, cache.release()) });
+		// More than it may ever have changes nothing.
+		expect(worker.reserve('job', { gpu: 500, cpu: 0 }, 'job-scratch')).toBeNull();
+		expect(worker.limits().gpu).toBe(200);
+		expect(worker.reserve('job', { gpu: 150, cpu: 0 }, 'job-scratch')).not.toBeNull();
+		expect([worker.limits().gpu, evicted]).toEqual([400, 0]);
+		// Once: the page has to hear of it first.
+		expect(worker.reserve('job', { gpu: 300, cpu: 0 }, 'job-scratch')).toBeNull();
+		page.learn(worker.demand(), false);
+		sync();
+		expect(worker.limits().gpu).toBeGreaterThan(400);
+		// An allocation that failed ends it at once, and so does a strain that the page saw.
+		worker.noteShortage();
+		const held = worker.limits().gpu;
+		expect(worker.reserve('job', { gpu: held, cpu: 0 }, 'job-scratch')).toBeNull();
+		expect(worker.limits().gpu).toBe(held);
+		page.learn(worker.demand(), true);
+		expect(page.reach()).toBeNull();
+		at = 1e9;
+		expect(page.reach()).not.toBeNull();
+		expect(createAppCapacity({ gpu: 100, cpu: 100 }).join().capacity.reach()).toBeNull();
+	});
+
 	it('leaves a budget alone that is not elastic', () => {
 		const { capacity } = createAppCapacity({ gpu: 100, cpu: 100, unified: 150 }).join();
 		expect(capacity.reserve('large', { gpu: 0, cpu: 260 })).toBeNull();

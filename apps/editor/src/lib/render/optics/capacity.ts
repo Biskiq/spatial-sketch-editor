@@ -236,6 +236,8 @@ export type OpticalCapacityOptions = {
 	readonly ceiling?: CapacityLimits | null;
 	/** Told what the work of this ledger asked for, so that an elastic budget can follow. */
 	readonly learn?: (demand: CapacityDemand, strained: boolean) => void;
+	/** How far an elastic budget lets work that already runs go on asking. `null` while it is strained. */
+	readonly reach?: () => CapacityLimits | null;
 	/** GreedyDual-Size decay half-life (ms, C17). Default 30 s. */
 	readonly evictionHalfLifeMs?: number;
 	/** What other ledgers under the same limits hold now. */
@@ -285,6 +287,8 @@ export function createOpticalCapacity(
 	);
 
 	let current: CapacityLimits = ceiling ? within(limits, ceiling) : { ...limits };
+	/** Limits that a request may still raise these to, before the next word of who decides them. */
+	let reach: CapacityLimits | null = null;
 	/** What other ledgers under the same budget hold: this one has only the rest. */
 	const others = options.others ?? (() => NOTHING);
 
@@ -565,8 +569,30 @@ export function createOpticalCapacity(
 	const evictFor = (timeline: readonly CapacityTimelinePhase[]) =>
 		evictBy(() => planEviction(() => timeline, byPriority()));
 
+	/**
+	 * Raises the limits for a request that fits within reach and not within them. An elastic budget
+	 * follows what is asked for, and a job that began under the old limits would only learn it late.
+	 */
+	function stretch(gpu: number, cpu: number, residencyClass?: CapacityResidencyClass): void {
+		if (!reach || fits(gpu, cpu, residencyClass)) return;
+		const before = current;
+		current = ceiling ? within(reach, ceiling) : reach;
+		if (!fits(gpu, cpu, residencyClass)) {
+			current = before;
+			return;
+		}
+		reach = null;
+		emit({
+			kind: 'limits',
+			owner: 'limits',
+			ok: true,
+			measured: { gpu: current.gpu, cpu: current.cpu },
+		});
+	}
+
 	/** Whether what is never refused fits, once those that yield have made way. */
 	function roomFor(gpu: number, cpu: number, residencyClass?: CapacityResidencyClass): boolean {
+		stretch(gpu, cpu, residencyClass);
 		for (const entry of [...caches.values()]) {
 			if (fits(gpu, cpu, residencyClass)) return true;
 			if (entry.yields) executeEviction([entry]);
@@ -741,6 +767,7 @@ export function createOpticalCapacity(
 			}
 		}
 
+		stretch(peakGpu, peakCpu, peakPhase.residencyClass ?? 'job-scratch');
 		// Nothing is evicted unless the full timeline is confirmed to fit.
 		const room = admitOptions.allowEviction === false ? null : evictFor(timeline);
 		const failing = room
@@ -921,7 +948,8 @@ export function createOpticalCapacity(
 				if (!valid(bytes)) throw new RangeError('capacity request must be finite and non-negative');
 				return bytes;
 			};
-			bytesNow();
+			const first = bytesNow();
+			stretch(first.gpu, first.cpu, residencyClass);
 			const room = admits(asked, residencyClass, savesMs);
 			const request = bytesNow();
 			if (!room) {
@@ -1005,11 +1033,15 @@ export function createOpticalCapacity(
 		unregisterCache(id: string): boolean {
 			return caches.delete(id);
 		},
-		/** Derive a smaller cap from device support; never larger than the ledger's ceiling. */
-		setLimits(next: CapacityLimits) {
-			if (!validLimits(next))
+		/**
+		 * Derive a smaller cap from device support; never larger than the ledger's ceiling. Once, a
+		 * request may raise it as far as `further`.
+		 */
+		setLimits(next: CapacityLimits, further: CapacityLimits | null = null) {
+			if (!validLimits(next) || (further && !validLimits(further)))
 				throw new RangeError('capacity limits must be finite and non-negative');
 			current = ceiling ? within(next, ceiling) : { ...next };
+			reach = further && { ...further };
 			emit({
 				kind: 'limits',
 				owner: 'limits',
@@ -1037,10 +1069,13 @@ export function createOpticalCapacity(
 			return () => observers.delete(observer);
 		},
 		limits: () => ({ ...current }),
+		/** What a ledger that follows this one may raise its limits to by itself. */
+		reach: (): CapacityLimits | null => options.reach?.() ?? null,
 		demand: (): CapacityDemand => ({ ...demanded, shortages }),
 		/** An allocation that the ledger had room for failed. */
 		noteShortage(): void {
 			shortages += 1;
+			reach = null;
 		},
 		/** Hands on what the work asked for, here or in the worker whose bytes this ledger counts. */
 		learn(demand: CapacityDemand, strained: boolean): void {

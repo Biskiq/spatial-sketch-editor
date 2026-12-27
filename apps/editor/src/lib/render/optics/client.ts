@@ -199,8 +199,10 @@ export function createWorldOpticalQueries(
 		const worker = workerLease?.bytes() ?? { gpu: 0, cpu: 0 };
 		const ownCommitted = worker.cpu + (causticCommittedLease?.bytes().cpu ?? 0);
 		const others = capacity.others();
+		const reach = capacity.reach();
 		return {
 			limits: stats.limits,
+			...(reach ? { reach } : {}),
 			externalUsed: {
 				gpu: Math.max(0, stats.used.gpu - worker.gpu) + others.gpu,
 				cpu: Math.max(0, stats.used.cpu - ownCommitted) + others.cpu,
