@@ -247,11 +247,11 @@ export function collectWs6PilotObservations(
 }
 
 /** Work of a ray in units of a triangle test. A tracer without a count of them goes by its rays. */
-const RAY_WORK = 24;
+export const RAY_WORK = 24;
 
 /** Pilot roots per source before and after the one extension for weak casters. */
 export const WS6_PILOT_WAVE_ROOTS = WS6_BASE_ROOTS / 2;
-const PILOT_WAVES = 2;
+export const PILOT_WAVES = 2;
 
 export type Ws6DesignPilot = {
 	readonly stream: Ws6PilotStream;

@@ -62,7 +62,9 @@ struct Uniforms {
 	casterCount: u32, maxUndecided: u32, writeNotes: u32, metaStride: u32,
 	noteOffset: u32, noteStride: u32,
 	/** Where the roots of this part begin in \`asked\`. */
-	askedFrom: u32, _pad1: u32,
+	askedFrom: u32,
+	/** Where what is kept of its roots begins; only pilots keep any. */
+	slotFrom: u32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
@@ -104,6 +106,8 @@ struct PendingDep {
 	node: u32,
 	lanes: u32,
 	charted: u32,
+	/** Where on its chart it landed. */
+	chart: vec2f,
 	toward: vec3f,
 	w0: vec4f,
 	w1: vec4f,
@@ -146,6 +150,11 @@ var<private> kills: u32;
 var<private> depositCount: u32;
 var<private> labels: u32;
 var<private> note: vec2u;
+/** Where on its chart the last receiver was found that \`resolveLeaf\` found. */
+var<private> placed: vec2f;
+var<private> aimedCaster: u32;
+/** General roots have none, and the boxes begin at one. */
+var<private> aimedBox: u32;
 var<private> overflowed64: bool;
 
 fn drawAt(slot: u32) -> f32 { return unit(wordOf(8u + 8u * at.step + slot, at.lane)); }
@@ -325,6 +334,7 @@ fn nearestOn(a: vec3f, b: vec3f, c: vec3f, x: vec3f) -> vec3f {
 fn leafOnCurved(firstChart: u32, chartCount: u32, x: vec3f) -> u32 {
 	var least = FAR;
 	var place = NONE;
+	var chart = NONE;
 	var at_ = x;
 	for (var ci = 0u; ci < chartCount; ci++) {
 		let cRow = firstChart + ${CHART_ROWS}u * ci;
@@ -342,12 +352,16 @@ fn leafOnCurved(firstChart: u32, chartCount: u32, x: vec3f) -> u32 {
 			if (d < reach * reach && d < least) {
 				least = d;
 				place = cMeta.z;
+				chart = cRow;
 				let way = (a + b + c) / 3. - q;
 				at_ = q + way * min(1., 1e-6 / max(1e-12, length(way)));
 			}
 		}
 	}
 	if (place == NONE) { return NONE; }
+	let r0 = launch[chart];
+	let r1 = launch[chart + 1u];
+	placed = vec2f(dot(at_, r0.xyz) + r0.w, dot(at_, r1.xyz) + r1.w);
 	return leafInPlace(place, at_);
 }
 
@@ -386,7 +400,7 @@ fn resolveLeaf(entry: u32, front: bool, x: vec3f) -> u32 {
 			}
 			if (hit) {
 				let leaf = leafInPlace(cMeta.z, x);
-				if (leaf != NONE) { return leaf; }
+				if (leaf != NONE) { placed = at_; return leaf; }
 			}
 		}
 	}
@@ -491,6 +505,7 @@ fn deposit(h: Hit, s: SurfacePoint, toward: vec3f) {
 		node,
 		lanes,
 		lMeta1.y,
+		placed,
 		toward,
 		vec4f(w[0], w[1], w[2], w[3]),
 		vec4f(w[4], w[5], w[6], w[7]),
@@ -807,9 +822,9 @@ fn step() -> bool {
 	return meet(h, s);
 }
 
-@compute @workgroup_size(64) fn tracePhotonsResident(@builtin(global_invocation_id) g: vec3u) {
-	if (g.x >= u.count) { return; }
-	root = u.first + g.x;
+/** Walks one root to its end. What it lit waits in \`pending\`, unless it is \`undecided\`. */
+fn walkRoot(own: u32) {
+	root = own;
 	let ask = asked[u.askedFrom + root];
 	drawA = ask.x;
 	drawB = ask.y;
@@ -821,7 +836,8 @@ fn step() -> bool {
 	ownedWordCount = row1.y;
 	ownedWordsRow = row1.z;
 	let aimedCastersRow = row1.w;
-	let aimedCaster = select(
+	aimedBox = ask.z;
+	aimedCaster = select(
 		${NO_CASTER}u,
 		numbers(aimedCastersRow + ((ask.z - 1u) >> 2u))[(ask.z - 1u) & 3u],
 		ask.z > 0u && aimedCastersRow > 0u,
@@ -871,6 +887,21 @@ fn step() -> bool {
 			goes = step();
 		}
 	} else { state |= ${ROOT_STATE.missed}u; }
+}
+
+/** The light of a deposit as the display has it. */
+fn shownOf(dep: PendingDep) -> vec3f {
+	var rgb = vec3f(0.);
+	for (var j = 0u; j < dep.lanes; j++) {
+		let w = select(dep.w1[j & 3u], dep.w0[j & 3u], j < 4u);
+		rgb += w * launch[u.dualRow + dep.node + ${STRIDE}u * j].xyz;
+	}
+	return rgb;
+}
+
+@compute @workgroup_size(64) fn tracePhotonsResident(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= u.count) { return; }
+	walkRoot(u.first + g.x);
 
 	// Check if any deposit lands on a non-separable U-receiver leaf before committing anything!
 	if (!undecided) {

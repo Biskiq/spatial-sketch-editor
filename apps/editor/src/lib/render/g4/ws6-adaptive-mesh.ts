@@ -502,7 +502,7 @@ export type Ws6ValidationRegionVarianceResult =
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
-type RegionDef = {
+export type RegionDef = {
 	readonly regionId: string;
 	readonly regionKind: Ws6ValidationRegionKind;
 	readonly chartKey: string | null;
@@ -572,8 +572,9 @@ export type Ws6ValidationRegions = {
 	/** Those that hold the leaf whole. */
 	readonly ofLeaf: (leaf: ReceiverCell) => readonly string[];
 	/** Those that are boxes on its chart, of which a leaf may lie half inside. */
-	readonly boxesOf: (chartKey: string) => readonly RegionDef[];
 	readonly boxesAt: (chartKey: string, point: Point2) => readonly string[];
+	/** Those that touch these bounds. */
+	readonly boxesOver: (chartKey: string, bounds: ChartBounds) => readonly RegionDef[];
 };
 
 type ChartBounds = {
@@ -844,8 +845,10 @@ export function* ws6ValidationRegionsSteps(
 				patchKey && patchRegionByPatchKey.get(patchKey),
 			].filter((id) => id !== undefined && id !== '') as string[];
 		},
-		boxesOf: (chartKey) => [
-			...(spatialRegionsByChart.get(chartKey) ?? []),
+		boxesOver: (chartKey, bounds) => [
+			...(regionGrid.get(chartKey)?.query(boxOf(bounds)) ?? []).map(
+				(index) => spatialRegionsByChart.get(chartKey)![index]!,
+			),
 			...spatialRegionsAllCharts,
 		],
 		boxesAt(chartKey, point) {

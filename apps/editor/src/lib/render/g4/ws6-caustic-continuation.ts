@@ -145,7 +145,9 @@ import {
 	type PathBudget,
 } from './path-budgets';
 import { createEarlyPilots } from './early-pilots';
-import { relocateWs6PilotStreamSteps, runWs6DesignPilot } from './ws6-pilots';
+import { runResidentPilots, type PilotVerdict } from './resident-pilots';
+import type { PilotSession } from './solve-help';
+import { relocateWs6PilotStreamSteps, runWs6DesignPilot, WS6_PILOT_WAVE_ROOTS } from './ws6-pilots';
 import {
 	evaluateWs6TerminalChecks,
 	screenGatheredSheets,
@@ -175,7 +177,10 @@ import {
 	ws6AdaptivePartitionSteps,
 	type Ws6PilotStream,
 	ws6PartitionReplaySteps,
-	ws6ValidationRegionVarianceSteps,
+	WS6_ADAPTIVE_FLOOR_M,
+	ws6PilotSpreadSteps,
+	ws6RegionSummariesSteps,
+	ws6ValidationRegionsSteps,
 	fixedWs6DisplayFootprintSteps,
 } from './ws6-adaptive-mesh';
 import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
@@ -826,6 +831,7 @@ async function runProductionSession(
 	);
 	const pilotIdentities: PilotIdentity[] = [];
 	let endEarlyPilots: (() => void) | undefined;
+	let endPilotSums: (() => void) | undefined;
 	const seenPilotRandomizations = new Set<string>();
 	const seenPilotMeasurementEpochs = new Set<string>();
 	const pilotRegistry = createPilotEpochRegistry();
@@ -2519,6 +2525,15 @@ async function runProductionSession(
 					limits,
 				};
 			};
+			const shadingOfMaterials = () => {
+				const byId = new Map<string, SurfaceShading>();
+				for (const occurrence of scene.occurrences.values())
+					for (const material of occurrence.materials) {
+						const surface = material?.drawableId ? shading.get(material.drawableId) : undefined;
+						if (surface) byId.set(material!.id, surface);
+					}
+				return byId;
+			};
 			const recipeFor = (
 				source: ForwardTransportContext['source'],
 				launchGuide: LaunchGuide | undefined,
@@ -2709,7 +2724,6 @@ async function runProductionSession(
 						(cell) => [cell.cellId, Math.max(1e-12, cell.coveredAreaM2)] as const,
 					),
 				);
-				const streams: Ws6PilotStream[] = [];
 				const allocationSources: Ws6ValidationAllocationSource[] = [];
 				let pilotPerReplicate = 0;
 				const previousAims = observers.aims ?? designs?.aims();
@@ -2725,25 +2739,43 @@ async function runProductionSession(
 					if (!builtCache) return failOpen(stoppedOutcome());
 					opaqueBlockerCache = builtCache.value;
 				}
+				/** Opening a wave twice would count its pilots twice. */
+				const waves = new Map<string, ForwardTransportContext>();
 				const openWave = (
 					source: ForwardTransportContext['source'],
 					wave: number,
 					rootsPerReplicate: number,
-				) =>
-					openPilot({
-						source,
-						launchGuide: productionGuide(source),
-						role: 'validation',
-						attempt: 0,
-						wave,
-						replicates: WS6_REPLICATE_COUNT,
-						rootsPerReplicate,
-						phase: `design-${wave}`,
-					}).transport;
+				) => {
+					const name = `${wave}:${source.sourceId}`;
+					const transport =
+						waves.get(name) ??
+						openPilot({
+							source,
+							launchGuide: productionGuide(source),
+							role: 'validation',
+							attempt: 0,
+							wave,
+							replicates: WS6_REPLICATE_COUNT,
+							rootsPerReplicate,
+							phase: `design-${wave}`,
+						}).transport;
+					waves.set(name, transport);
+					return transport;
+				};
 				const { paths } = observers;
 				const early = paths && createEarlyPilots({ scene, paths, openWave });
 				endEarlyPilots = early?.end;
-				for (const [place, source] of admitted.entries()) {
+				/** The casters that the pilots of a light must show, and those that it does not reach straight. */
+				const occlusions = new Map<
+					string,
+					{
+						readonly directOccluded: ReadonlySet<string>;
+						readonly requiredCasters: readonly string[];
+					}
+				>();
+				const occlusionOf = async (source: ForwardTransportContext['source']) => {
+					const known = occlusions.get(source.sourceId);
+					if (known) return known;
 					const ungatheredCasters = trackedCastersOf(source);
 					const occlusionStep = await runCooperativeSteps(
 						certifiedDistantOcclusionSteps(scene, source, ungatheredCasters, {
@@ -2753,19 +2785,28 @@ async function runProductionSession(
 						sliceClock,
 						designStopped,
 					);
-					if (!occlusionStep) return failOpen(stoppedOutcome());
+					if (!occlusionStep) return null;
 					const { directOccluded, unreachable } = occlusionStep.value;
 					// Only exclude casters proven unreachable across ALL transport histories (no lit
 					// reflective/transmissive/specular redirectors); direct occlusion alone only
 					// deprioritizes direct-aimed proposals while preserving >0 MIS and full screening.
-					const sourceRequiredCasters =
+					const requiredCasters =
 						unreachable.size > 0
 							? ungatheredCasters.filter((path) => !unreachable.has(path))
 							: ungatheredCasters;
-					const pilot = await runWs6DesignPilot({
+					const found = { directOccluded, requiredCasters };
+					occlusions.set(source.sourceId, found);
+					return found;
+				};
+				const pilotOnCpu = async (place: number) => {
+					const source = admitted[place]!;
+					const occlusion = await occlusionOf(source);
+					if (!occlusion) return null;
+					const { requiredCasters } = occlusion;
+					return runWs6DesignPilot({
 						sourceId: source.sourceId,
 						// Photons leave gathered sheets to the receivers and omit certified-occluded distant casters.
-						requiredCasters: sourceRequiredCasters,
+						requiredCasters,
 						guideBoxes: productionGuide(source)?.boxes.length ?? 0,
 						pilotRepair:
 							resolveG4ExecutionMode() === 'incumbent' ? null : (observers.pilotRepair ?? null),
@@ -2793,14 +2834,90 @@ async function runProductionSession(
 						clock: sliceClock,
 						shouldStop: designStopped,
 					});
+				};
+				// The GPU traces the pilots and adds them up. What it cannot do here is done from scratch by
+				// the CPU, from the same roots: what was decided until then stays.
+				let sums: PilotSession | null = null;
+				if (
+					paths?.pilots &&
+					resolveG4ExecutionMode() !== 'incumbent' &&
+					spectralFirst &&
+					!air.fog?.length &&
+					!air.weather &&
+					admitted.length > 0
+				) {
+					const contexts = admitted.map((source) =>
+						openWave(source, 0, WS6_PILOT_WAVE_ROOTS / WS6_REPLICATE_COUNT),
+					);
+					if (contexts.every((context) => context.pathBudget && context.launchGuide)) {
+						sums = paths.pilots(
+							{
+								scene,
+								contexts,
+								mesh: activeMesh,
+								bindings: activePatchBindings,
+								leafPatchKeys: activeLeafPatchKeys,
+								shadingByMaterialId: shadingOfMaterials(),
+							},
+							WS6_REPLICATE_COUNT,
+						);
+						endPilotSums = sums.end;
+					}
+				}
+				const giveUpSums = () => {
+					sums?.end();
+					sums = null;
+					labels.add('ws6-pilots-on-cpu');
+				};
+				let verdicts: ReadonlyMap<string, PilotVerdict> | null = null;
+				if (sums) {
+					const asked = [];
+					for (const source of admitted) {
+						const occlusion = await occlusionOf(source);
+						if (!occlusion) return failOpen(stoppedOutcome());
+						asked.push({
+							requiredCasters: occlusion.requiredCasters,
+							openWave: (wave: number) =>
+								openWave(source, wave, WS6_PILOT_WAVE_ROOTS / WS6_REPLICATE_COUNT),
+						});
+					}
+					sliceClock.endUnit();
+					verdicts = await runResidentPilots({
+						session: sums,
+						sources: asked,
+						clock: sliceClock,
+						shouldStop: designStopped,
+					});
+					sliceClock.beginUnit(SESSION_PHASE);
+					if (designStopped()) return failOpen(stoppedOutcome());
+					if (verdicts) recorded = true;
+					else giveUpSums();
+				}
+				/** What the CPU's pilots left, where the GPU did not add them up. */
+				let streams: Ws6PilotStream[] | null = null;
+				const streamsOnCpu = async (): Promise<Ws6PilotStream[] | null> => {
+					if (streams) return streams;
+					const own: Ws6PilotStream[] = [];
+					for (const place of admitted.keys()) {
+						const pilot = await pilotOnCpu(place);
+						if (!pilot) return null;
+						own.push(pilot.stream);
+					}
+					streams = own;
+					return own;
+				};
+				const ownStreams: Ws6PilotStream[] = [];
+				for (const [place, source] of admitted.entries()) {
+					let pilot: PilotVerdict | null = verdicts?.get(source.sourceId) ?? null;
+					if (!pilot) {
+						const traced = await pilotOnCpu(place);
+						if (traced) ownStreams.push(traced.stream);
+						pilot = traced;
+					}
 					if (!pilot) return failOpen(stoppedOutcome());
 					if (!pilot.evidenceSatisfied) labels.add('ws6-discovery-low-evidence');
 					pilotPerReplicate = Math.max(pilotPerReplicate, pilot.rootsPerReplicate);
-					for (const observation of [...pilot.stream.a, ...pilot.stream.b]) {
-						const chartKey = chartByLeaf.get(observation.cellId);
-						if (chartKey !== undefined) litChartKeys.add(chartKey);
-					}
-					streams.push(pilot.stream);
+					const { directOccluded } = occlusions.get(source.sourceId)!;
 					const before = previousAims?.[source.sourceId];
 					const guidePaths = productionGuide(source)?.boxes.map((box) => box.occurrencePath) ?? [];
 					const sparseSet = new Set(pilot.sparseCasters);
@@ -2826,12 +2943,42 @@ async function runProductionSession(
 						...(chosen ? { noiseRatio: chosen.noiseRatio } : {}),
 					});
 				}
+				if (!verdicts) streams = ownStreams;
+				let pilotCells: Awaited<ReturnType<PilotSession['cells']>> = null;
+				if (sums) {
+					sliceClock.endUnit();
+					pilotCells = await sums.cells(WS6_ADAPTIVE_FLOOR_M);
+					sliceClock.beginUnit(SESSION_PHASE);
+					if (designStopped()) return failOpen(stoppedOutcome());
+					if (!pilotCells) giveUpSums();
+				}
+				if (!pilotCells && !(await streamsOnCpu())) return failOpen(stoppedOutcome());
+				if (pilotCells) {
+					const { leafIds, light } = pilotCells;
+					for (const [i, value] of light.entries())
+						if (value > 0) litChartKeys.add(chartByLeaf.get(leafIds[i % leafIds.length]!)!);
+				} else
+					for (const { a, b } of streams!)
+						for (const { cellId } of [...a, ...b]) {
+							const chartKey = chartByLeaf.get(cellId);
+							if (chartKey !== undefined) litChartKeys.add(chartKey);
+						}
 				sliceClock.beginUnit('ws6-partition-select');
 				let pageSplitCellIds: string[] | undefined;
 				if (resolveG4ExecutionMode() !== 'incumbent') {
 					const basePageDir = buildResidentPageDirectory(activeMesh);
 					const pilotRepLeafSums = new Float64Array(WS6_REPLICATE_COUNT * basePageDir.leafCount);
-					for (const stream of streams) {
+					if (pilotCells) {
+						const { leafIds, light } = pilotCells;
+						const at = leafIds.map((id) => basePageDir.leafIndexById.get(id));
+						for (const [i, value] of light.entries()) {
+							const li = at[i % leafIds.length];
+							if (li !== undefined)
+								pilotRepLeafSums[Math.floor(i / leafIds.length) * basePageDir.leafCount + li] =
+									value;
+						}
+					}
+					for (const stream of pilotCells ? [] : streams!) {
 						for (const obs of [...stream.a, ...stream.b]) {
 							const li = basePageDir.leafIndexById.get(obs.cellId);
 							if (li === undefined) continue;
@@ -2897,7 +3044,7 @@ async function runProductionSession(
 				const selectionRun = await runWs6MeshSteps(
 					ws6AdaptivePartitionSteps({
 						mesh: activeMesh,
-						streams,
+						...(pilotCells ? { moments: pilotCells.moments } : { streams: streams! }),
 						productionRoots: budget.replicates * budget.rootsPerReplicate,
 						maxLiveCells: budget.maxLeaves,
 						...(adaptiveFreeBytes !== null ? { maxBytes: adaptiveFreeBytes } : {}),
@@ -2993,19 +3140,6 @@ async function runProductionSession(
 				// The same pilot supplies every allocation mean, variance and cost, read on
 				// the selected mesh. It never enters the estimate, so choosing cells and
 				// root counts from one block biases neither.
-				const pilotStreams: Ws6PilotStream[] = [];
-				for (const stream of streams) {
-					const moved = selection.refined
-						? await runCooperativeSteps(
-								relocateWs6PilotStreamSteps(stream, activeMesh),
-								sliceClock,
-								designStopped,
-							)
-						: { value: stream };
-					if (!moved) return failOpen(stoppedOutcome());
-					pilotStreams.push(moved.value);
-				}
-				await pause();
 				const footprintRun = await runCooperativeSteps(
 					fixedWs6DisplayFootprintSteps(activeMesh, WS6_DISPLAY_FOOTPRINT_M),
 					sliceClock,
@@ -3015,14 +3149,50 @@ async function runProductionSession(
 				const displayFootprints = footprintRun.value;
 				await pause();
 				sliceClock.beginUnit('ws6-validation-variance');
-				const varianceRun = await runWs6MeshSteps(
-					ws6ValidationRegionVarianceSteps({
+				const regionRun = await runWs6MeshSteps(
+					ws6ValidationRegionsSteps({
 						mesh: activeMesh,
-						streams: pilotStreams,
 						votes: selection.splitRegions,
 						leafPatchKeys: activeLeafPatchKeys,
 						displayFootprints,
 					}),
+					sliceClock,
+					designStopped,
+				);
+				if (!regionRun) return failOpen(stoppedOutcome());
+				const regions = regionRun.value;
+				let spread: Awaited<ReturnType<PilotSession['spread']>> = null;
+				if (sums) {
+					sliceClock.endUnit();
+					spread = await sums.spread(regions, activeMesh);
+					sliceClock.beginUnit('ws6-validation-variance');
+					if (designStopped()) return failOpen(stoppedOutcome());
+					if (!spread) giveUpSums();
+				}
+				if (!spread) {
+					if (!(await streamsOnCpu())) return failOpen(stoppedOutcome());
+					const moved: Ws6PilotStream[] = [];
+					for (const stream of streams!) {
+						const own = selection.refined
+							? await runCooperativeSteps(
+									relocateWs6PilotStreamSteps(stream, activeMesh),
+									sliceClock,
+									designStopped,
+								)
+							: { value: stream };
+						if (!own) return failOpen(stoppedOutcome());
+						moved.push(own.value);
+					}
+					const spreadRun = await runWs6MeshSteps(
+						ws6PilotSpreadSteps(regions, moved),
+						sliceClock,
+						designStopped,
+					);
+					if (!spreadRun) return failOpen(stoppedOutcome());
+					spread = spreadRun.value;
+				}
+				const varianceRun = await runWs6MeshSteps(
+					ws6RegionSummariesSteps(regions, spread),
 					sliceClock,
 					designStopped,
 				);
@@ -3050,6 +3220,7 @@ async function runProductionSession(
 				sliceClock.beginUnit(SESSION_PHASE);
 				if (!allocationRun) return failOpen(stoppedOutcome());
 				const allocation = allocationRun.value;
+				sums?.end();
 				for (const label of [...selection.labels, ...allocation.labels]) labels.add(label);
 				if (selection.refined) {
 					adaptiveRefinement = partitionOf(
@@ -3412,12 +3583,7 @@ async function runProductionSession(
 				plannedOf: (sourceId) => plannedPerReplicate[sourceId]!,
 			});
 			if ('tracesOnly' in input && input.tracesOnly) return { ok: true, tracer };
-			const shadingByMaterialId = new Map<string, SurfaceShading>();
-			for (const occurrence of scene.occurrences.values())
-				for (const material of occurrence.materials) {
-					const surface = material?.drawableId ? shading.get(material.drawableId) : undefined;
-					if (surface) shadingByMaterialId.set(material!.id, surface);
-				}
+			const shadingByMaterialId = shadingOfMaterials();
 			const g4ModeForResident = resolveG4ExecutionMode();
 			if (
 				g4ModeForResident !== 'incumbent' &&
@@ -5686,6 +5852,7 @@ async function runProductionSession(
 		throw error;
 	} finally {
 		endEarlyPilots?.();
+		endPilotSums?.();
 		sliceClock.endUnit();
 	}
 }

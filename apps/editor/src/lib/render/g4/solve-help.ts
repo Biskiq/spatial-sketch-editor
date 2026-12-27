@@ -12,6 +12,8 @@ import type { OrderedRootRange } from './measure-types';
 import type { PhotonRecords } from './photon-records';
 import type { KeptDeposit } from './production-u-store';
 import type { ReceiverMesh } from './receiver-coverage';
+import type { Ws6PilotSpread, Ws6ValidationRegions } from './ws6-adaptive-mesh';
+import type { PartitionMoments } from './ws6-partition-choice';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import type { LaneHelper } from './shared-lanes';
 import type { ResidentLightSolver } from '../gpu-photons/resident-light';
@@ -214,6 +216,8 @@ export const PLANNING_AHEAD_BYTES = 64 * 2 ** 20;
 export type PathRecorder = {
 	/** It has room for two sources at once. */
 	readonly ahead?: boolean;
+	/** It adds the pilots of a plan up as well. */
+	readonly pilots?: PilotSummer['pilots'];
 	record(input: {
 		readonly scene: OpticalScene;
 		readonly transport: ForwardTransportContext;
@@ -224,6 +228,54 @@ export type PathRecorder = {
 		records(range: OrderedRootRange): Promise<PhotonRecords | null>;
 		end(): void;
 	};
+};
+
+/** What the pilots of one light showed so far, by the casters they met and the boxes they aimed at. */
+export type PilotTally = {
+	/** By aim, those without one first. */
+	readonly aims: readonly {
+		readonly roots: number;
+		readonly queries: number;
+		/** Squared light of the rows over the areas of their cells. */
+		readonly noise: number;
+	}[];
+	/** Per replicate, of the roots that met a caster first and lit something. */
+	readonly casters: ReadonlyMap<string, readonly CasterPilots[]>;
+};
+export type CasterPilots = {
+	readonly positiveRoots: number;
+	readonly absoluteTotal: number;
+	readonly absoluteSquares: number;
+	readonly maxAbsolute: number;
+};
+
+/** Whoever traces the pilots of a plan and adds them up itself. `null` is always: it could not. */
+export type PilotSession = {
+	/** Another wave of these lights, and what each has shown with it. */
+	trace(input: {
+		readonly transports: readonly ForwardTransportContext[];
+		readonly rootsPerReplicate: number;
+		readonly clock: SliceClock;
+		readonly stopped: () => boolean;
+	}): Promise<readonly PilotTally[] | null>;
+	/** One caster again from the rows themselves, for where the sums are too near a threshold to tell. */
+	exactly(sourceId: string, caster: string): Promise<readonly CasterPilots[] | null>;
+	/** What cells that may split would bring, and the light of every cell, `[replicate][cell]`. */
+	cells(floorM: number): Promise<{
+		readonly moments: PartitionMoments;
+		readonly leafIds: readonly string[];
+		readonly light: Float64Array;
+	} | null>;
+	/** What is left in the regions of the mesh that was chosen. */
+	spread(
+		regions: Ws6ValidationRegions,
+		mesh: ReceiverMesh,
+	): Promise<{ readonly channelCount: number; readonly spread: readonly Ws6PilotSpread[] } | null>;
+	end(): void;
+};
+
+export type PilotSummer = {
+	pilots(input: Omit<ResidentPhotonBeginInput, 'replicates'>, replicates: number): PilotSession;
 };
 
 /** Whoever traces the paths of a session from what the session itself traces with. */

@@ -19,6 +19,7 @@ import {
 	validWs6SealedTerminalTargets,
 	ws6SparseReplicateVerdict,
 	type Ws6SealedTerminalTargets,
+	type Ws6SparseReplicateSums,
 	type Ws6TerminalTargets,
 } from './ws6-terminal-checks';
 
@@ -1635,7 +1636,7 @@ export type Ws6SparseScreenResult = {
  * root exceeds 1% of the absolute total.
  */
 export function applyWs6SparseScreen(
-	replicateRootSums: readonly (readonly number[])[],
+	replicateRootSums: readonly (readonly number[] | Readonly<Ws6SparseReplicateSums>)[],
 ): Ws6SparseScreenResult {
 	const replicates: {
 		replicateIndex: number;
@@ -1655,7 +1656,9 @@ export function applyWs6SparseScreen(
 		});
 	let anySparse = false;
 	for (let r = 0; r < replicateRootSums.length; r++) {
-		const sums = replicateRootSums[r] as readonly number[] | undefined;
+		const own = replicateRootSums[r];
+		const added = own && 'positiveRoots' in own ? own : null;
+		const sums = added ? [] : (own as readonly number[] | undefined);
 		if (!sums || typeof sums.length !== 'number')
 			return freezeContract({
 				ok: false as const,
@@ -1663,9 +1666,9 @@ export function applyWs6SparseScreen(
 				reasons: freezeContract(['invalid-replicate-sums']),
 				replicates: freezeContract(replicates),
 			});
-		let positiveRoots = 0;
-		let absTotal = 0;
-		let maxAbs = 0;
+		let positiveRoots = added?.positiveRoots ?? 0;
+		let absTotal = added?.absoluteTotal ?? 0;
+		let maxAbs = added?.maxAbsolute ?? 0;
 		for (let i = 0; i < sums.length; i++) {
 			const value = sums[i]!;
 			if (!Number.isFinite(value))
@@ -1692,7 +1695,7 @@ export function applyWs6SparseScreen(
 			freezeContract({
 				replicateIndex: r,
 				positiveRoots,
-				rootCount: sums.length,
+				rootCount: added ? positiveRoots : sums.length,
 				absoluteTotal: absTotal,
 				maxRootFraction: maxFraction,
 				sparse,

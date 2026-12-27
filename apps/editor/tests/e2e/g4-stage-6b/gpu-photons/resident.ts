@@ -29,7 +29,7 @@ import { drainSteps } from '$lib/render/optics/cooperative';
 import type { OpticalScene } from '$lib/render/optics/scene';
 
 /** What a production session asks the resident photons for. */
-async function askedOf(scene: OpticalScene, setup: ForwardTracerSetup) {
+export async function askedOf(scene: OpticalScene, setup: ForwardTracerSetup) {
 	let asked: Omit<ResidentPhotonBeginInput, 'scene'> | null = null;
 	const helpers: SolveHelp = {
 		beginSolve: () => ({

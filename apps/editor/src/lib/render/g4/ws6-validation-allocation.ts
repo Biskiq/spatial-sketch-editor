@@ -9,7 +9,11 @@ import { WS6_BROAD_RADIUS_SCALE, ws6RetainedNoise } from './receiver-bandwidth';
 import { drainSteps, sortedSteps } from '../optics/cooperative';
 
 import type { Ws6ValidationRegionSummary, Ws6ValidationVarianceSummary } from './ws6-adaptive-mesh';
-import type { Ws6TerminalObjective, Ws6TerminalTargets } from './ws6-terminal-checks';
+import type {
+	Ws6TerminalObjective,
+	Ws6TerminalTargets,
+	Ws6SparseReplicateSums,
+} from './ws6-terminal-checks';
 import {
 	WS6_BASE_ROOTS,
 	WS6_TARGET_CAP_ROOTS,
@@ -34,8 +38,11 @@ export type Ws6ValidationAllocationSource = {
 	readonly noiseRatio?: number;
 	/** Admitted casters without an analytic exclusion for this source. */
 	readonly requiredCasters: readonly string[];
-	/** Downstream root sums per caster per validation replicate (positive roots only). */
-	readonly casterRootSums: ReadonlyMap<string, readonly (readonly number[])[]>;
+	/** Downstream root sums per caster per validation replicate (positive roots only), or what they add up to. */
+	readonly casterRootSums: ReadonlyMap<
+		string,
+		readonly (readonly number[] | Readonly<Ws6SparseReplicateSums>)[]
+	>;
 	/** Casters scored by any pilot of this design. */
 	readonly observedCasters: readonly string[];
 };

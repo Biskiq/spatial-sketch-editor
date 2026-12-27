@@ -239,6 +239,129 @@ export function computeConservativeSourceBound(ctx: ForwardTransportContext): nu
 	return Math.max(1e-6, basePower * unitScale * Math.min(maxInvShare, 1024) * 4 * 64);
 }
 
+/** A World, its lights and its receivers as the kernels read them, or why they cannot. */
+export function* packResidentWorldSteps(input: Omit<ResidentPhotonBeginInput, 'replicates'>) {
+	const accepted = input.contexts.filter((c) => sourceRefusal(c) === null);
+	if (accepted.length === 0) return 'no-source';
+	const { shading, limits, aperture } = accepted[0]!;
+	const packed = packScene(input.scene);
+	const pRefusal = photonRefusal(input.scene, packed.materials, shading);
+	if (pRefusal) return pRefusal;
+	yield;
+	const materials = yield* packPhotonMaterialsSteps(packed.materials, shading);
+	if (!materials) return 'too-many-labels';
+	const launch = packLaunch(accepted, packed.paths);
+
+	// Append `dual[WAVELENGTH_NODES]`, separable U-material tables, and `places` onto `launch.rows`.
+	const extra = new Rows();
+	const launchBaseRow = launch.rows.length / 4;
+	const { dual } = wavelengthTables();
+	const dualLocal = extra.add(WAVELENGTH_NODES);
+	for (let n = 0; n < WAVELENGTH_NODES; n++) {
+		extra.floats(dualLocal + n, [dual[3 * n]!, dual[3 * n + 1]!, dual[3 * n + 2]!, 0]);
+	}
+	const dualRow = launchBaseRow + dualLocal;
+
+	const uMatRowByMaterial = new Map<string, number>();
+	/** The most that a response makes of one watt. */
+	let termMost = 0;
+	for (const [id, surface] of input.shadingByMaterialId) {
+		const response = matteResponseOf(surface);
+		if (!response) continue;
+		if (!response.separable || response.kernel.material.anisotropy > 1e-4) {
+			uMatRowByMaterial.set(id, NON_SEPARABLE_U);
+			continue;
+		}
+		const termLocal = extra.add(WAVELENGTH_NODES);
+		const term0 = response.terms[0]!;
+		for (let n = 0; n < WAVELENGTH_NODES; n++) {
+			extra.floats(termLocal + n, term0.subarray(3 * n, 3 * n + 3));
+		}
+		const incLocal = extra.add(16);
+		const incTable = new Float32Array(64);
+		for (let k = 0; k < 64; k++) {
+			const c = k / 63;
+			const s = Math.sqrt(Math.max(0, 1 - c * c));
+			incTable[k] = response.kernel.material.incidentFactor([s, 0, c]);
+		}
+		termMost = Math.max(
+			termMost,
+			term0.reduce((most, value) => Math.max(most, Math.abs(value)), 0) *
+				incTable.reduce((most, value) => Math.max(most, Math.abs(value) / Math.PI), 1),
+		);
+		for (let q = 0; q < 16; q++) extra.floats(incLocal + q, incTable.subarray(4 * q, 4 * q + 4));
+		const matLocal = extra.add(1);
+		const isLambert = response.descriptor.family === 'lambert-uncoupled' ? 1 : 0;
+		extra.words(matLocal, [launchBaseRow + termLocal, launchBaseRow + incLocal, isLambert, 0]);
+		uMatRowByMaterial.set(id, launchBaseRow + matLocal);
+	}
+
+	const extraFloats = extra.pack();
+	const placesBaseRow = launchBaseRow + extraFloats.length / 4;
+	const places = yield* packReceiverPlacesSteps({
+		scene: packed,
+		mesh: input.mesh,
+		bindings: input.bindings,
+		leafPatchKeys: input.leafPatchKeys,
+		uMatRowByMaterial,
+		baseRow: placesBaseRow,
+	});
+	if (!places) return 'receiver-places';
+
+	// Concatenate `launch.rows + extraFloats + places.table` into one unified `launch` GPU buffer!
+	const combinedWords = launch.rows.length + extraFloats.length + places.table.length;
+	const combinedLaunch = new Float32Array(combinedWords);
+	combinedLaunch.set(launch.rows, 0);
+	combinedLaunch.set(extraFloats, launch.rows.length);
+	combinedLaunch.set(
+		new Float32Array(places.table.buffer, places.table.byteOffset, places.table.length),
+		launch.rows.length + extraFloats.length,
+	);
+
+	const bounces = limits!.maxBounces!;
+	const uniformsBase = new Uint32Array(RESIDENT_UNIFORM_WORDS);
+	uniformsBase.set([
+		packed.at.entries,
+		packed.at.triangles,
+		packed.at.normals,
+		launch.basis,
+		launch.rects,
+		launch.rectCount,
+		bounces,
+		rootNodeLimit(bounces),
+		0,
+		0,
+		0,
+		places.leafCount,
+		places.entryIndexRow,
+		places.leafMapRow,
+		places.leafMetaRow,
+		dualRow,
+	]);
+	const grid = noteGridOf(aperture.bounds.min, aperture.bounds.max);
+	const uf = new Float32Array(uniformsBase.buffer);
+	uf.set(grid.from, 20);
+	uf.set(grid.scale, 24);
+	uniformsBase.set(grid.cells, 28);
+	const labels = Array.from(
+		{ length: 32 },
+		(_, bit) => (bit < SURFACE_LABELS ? materials.labels[bit] : '') ?? '',
+	);
+	for (const [i, label] of WALK_LABELS.entries()) labels[31 - i] = label;
+
+	return {
+		packed,
+		materials: materials.rows,
+		launch: combinedLaunch,
+		sourceRows: launch.sources,
+		places,
+		uniforms: uniformsBase,
+		termMost,
+		accepted,
+		labels,
+	};
+}
+
 export type {
 	ResidentPhotonBeginInput,
 	ResidentPhotonLedger,
@@ -593,105 +716,14 @@ export function createGpuResidentPhotons(options: {
 					return false;
 				}
 				const t0 = performance.now();
-				const accepted = input.contexts.filter((c) => sourceRefusal(c) === null);
-				if (accepted.length === 0) {
-					status = { ...status, refused: 'no-source' };
+				const world = await runSteps(packResidentWorldSteps(input), () => done);
+				if (world === null || typeof world === 'string') {
+					status = { ...status, refused: world ?? 'ended' };
 					return false;
 				}
-				const { shading, limits, aperture } = accepted[0]!;
-				const packed = packScene(input.scene);
-				const pRefusal = photonRefusal(input.scene, packed.materials, shading);
-				if (pRefusal) {
-					status = { ...status, refused: pRefusal };
-					return false;
-				}
-				const materials = await runSteps(
-					packPhotonMaterialsSteps(packed.materials, shading),
-					() => done,
-				);
-				if (!materials || done) {
-					status = { ...status, refused: 'too-many-labels' };
-					return false;
-				}
-				const launch = packLaunch(accepted, packed.paths);
-
-				// Append `dual[WAVELENGTH_NODES]`, separable U-material tables, and `places` onto `launch.rows`.
-				const extra = new Rows();
-				const launchBaseRow = launch.rows.length / 4;
-				const { dual } = wavelengthTables();
-				const dualLocal = extra.add(WAVELENGTH_NODES);
-				for (let n = 0; n < WAVELENGTH_NODES; n++) {
-					extra.floats(dualLocal + n, [dual[3 * n]!, dual[3 * n + 1]!, dual[3 * n + 2]!, 0]);
-				}
-				const dualRow = launchBaseRow + dualLocal;
-
-				const uMatRowByMaterial = new Map<string, number>();
-				/** The most that a response makes of one watt. */
-				let termMost = 0;
-				for (const [id, surface] of input.shadingByMaterialId) {
-					const response = matteResponseOf(surface);
-					if (!response) continue;
-					if (!response.separable || response.kernel.material.anisotropy > 1e-4) {
-						uMatRowByMaterial.set(id, NON_SEPARABLE_U);
-						continue;
-					}
-					const termLocal = extra.add(WAVELENGTH_NODES);
-					const term0 = response.terms[0]!;
-					for (let n = 0; n < WAVELENGTH_NODES; n++) {
-						extra.floats(termLocal + n, term0.subarray(3 * n, 3 * n + 3));
-					}
-					const incLocal = extra.add(16);
-					const incTable = new Float32Array(64);
-					for (let k = 0; k < 64; k++) {
-						const c = k / 63;
-						const s = Math.sqrt(Math.max(0, 1 - c * c));
-						incTable[k] = response.kernel.material.incidentFactor([s, 0, c]);
-					}
-					termMost = Math.max(
-						termMost,
-						term0.reduce((most, value) => Math.max(most, Math.abs(value)), 0) *
-							incTable.reduce((most, value) => Math.max(most, Math.abs(value) / Math.PI), 1),
-					);
-					for (let q = 0; q < 16; q++)
-						extra.floats(incLocal + q, incTable.subarray(4 * q, 4 * q + 4));
-					const matLocal = extra.add(1);
-					const isLambert = response.descriptor.family === 'lambert-uncoupled' ? 1 : 0;
-					extra.words(matLocal, [
-						launchBaseRow + termLocal,
-						launchBaseRow + incLocal,
-						isLambert,
-						0,
-					]);
-					uMatRowByMaterial.set(id, launchBaseRow + matLocal);
-				}
-
-				const extraFloats = extra.pack();
-				const placesBaseRow = launchBaseRow + extraFloats.length / 4;
-				const places = await runSteps(
-					packReceiverPlacesSteps({
-						scene: packed,
-						mesh: input.mesh,
-						bindings: input.bindings,
-						leafPatchKeys: input.leafPatchKeys,
-						uMatRowByMaterial,
-						baseRow: placesBaseRow,
-					}),
-					() => done,
-				);
-				if (!places || done) {
-					status = { ...status, refused: 'receiver-places' };
-					return false;
-				}
-
-				// Concatenate `launch.rows + extraFloats + places.table` into one unified `launch` GPU buffer!
-				const combinedWords = launch.rows.length + extraFloats.length + places.table.length;
-				const combinedLaunch = new Float32Array(combinedWords);
-				combinedLaunch.set(launch.rows, 0);
-				combinedLaunch.set(extraFloats, launch.rows.length);
-				combinedLaunch.set(
-					new Float32Array(places.table.buffer, places.table.byteOffset, places.table.length),
-					launch.rows.length + extraFloats.length,
-				);
+				const { packed, places, termMost, accepted, labels } = world;
+				const { shading, aperture } = accepted[0]!;
+				const { launch: combinedLaunch, uniforms: uniformsBase } = world;
 
 				const { device, layout } = held;
 				const maxBind = device.limits.maxStorageBufferBindingSize;
@@ -710,7 +742,7 @@ export function createGpuResidentPhotons(options: {
 				if (
 					Math.max(
 						packed.geometry.byteLength,
-						materials.rows.byteLength,
+						world.materials.byteLength,
 						combinedLaunch.byteLength,
 						leafBytes,
 						uBytes,
@@ -724,7 +756,7 @@ export function createGpuResidentPhotons(options: {
 				const leafDomainBytes = Math.max(16, places.leafCount * 4);
 				const totalGpuBytes =
 					packed.geometry.byteLength +
-					materials.rows.byteLength +
+					world.materials.byteLength +
 					combinedLaunch.byteLength +
 					askedBytes +
 					uniformBytes +
@@ -764,10 +796,10 @@ export function createGpuResidentPhotons(options: {
 				const ok = await hasRoom(device, () => {
 					const sceneUsage = USAGE.storage | USAGE.from | USAGE.to;
 					geomBuf = makeBuf(packed.geometry.byteLength, sceneUsage);
-					matBuf = makeBuf(materials.rows.byteLength, sceneUsage);
+					matBuf = makeBuf(world.materials.byteLength, sceneUsage);
 					launchBuf = makeBuf(combinedLaunch.byteLength, sceneUsage);
 					device.queue.writeBuffer(geomBuf, 0, packed.geometry);
-					device.queue.writeBuffer(matBuf, 0, materials.rows);
+					device.queue.writeBuffer(matBuf, 0, world.materials);
 					device.queue.writeBuffer(launchBuf, 0, combinedLaunch);
 
 					askedBuf = makeBuf(askedBytes, USAGE.storage | USAGE.to);
@@ -800,38 +832,7 @@ export function createGpuResidentPhotons(options: {
 					],
 				});
 
-				const bounces = limits!.maxBounces!;
-				const uniformsBase = new Uint32Array(RESIDENT_UNIFORM_WORDS);
-				uniformsBase.set([
-					packed.at.entries,
-					packed.at.triangles,
-					packed.at.normals,
-					launch.basis,
-					launch.rects,
-					launch.rectCount,
-					bounces,
-					rootNodeLimit(bounces),
-					0,
-					0,
-					0,
-					places.leafCount,
-					places.entryIndexRow,
-					places.leafMapRow,
-					places.leafMetaRow,
-					dualRow,
-				]);
-				const grid = noteGridOf(aperture.bounds.min, aperture.bounds.max);
-				const uf = new Float32Array(uniformsBase.buffer);
-				uf.set(grid.from, 20);
-				uf.set(grid.scale, 24);
-				uniformsBase.set(grid.cells, 28);
 				uniformsBase.set([casterCount, MAX_UNDECIDED, 0, metaSlotWords], 32);
-
-				const labels = Array.from(
-					{ length: 32 },
-					(_, bit) => (bit < SURFACE_LABELS ? materials.labels[bit] : '') ?? '',
-				);
-				for (const [i, label] of WALK_LABELS.entries()) labels[31 - i] = label;
 
 				status = {
 					...status,
@@ -858,13 +859,13 @@ export function createGpuResidentPhotons(options: {
 					paths: packed.paths,
 					labels,
 					byId: new Map(accepted.map((c) => [c.source.sourceId, c])),
-					sourceRowById: launch.sources,
+					sourceRowById: world.sourceRows,
 					uniformsBase,
 					geomBuf,
 					matBuf,
 					launchBuf,
 					geomBytes: packed.geometry.byteLength,
-					matBytes: materials.rows.byteLength,
+					matBytes: world.materials.byteLength,
 					launchBytes: combinedLaunch.byteLength,
 					accumLeaf,
 					accumU,

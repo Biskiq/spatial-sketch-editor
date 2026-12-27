@@ -7,6 +7,7 @@ import { createGpuGatherTracer } from './gather-tracer';
 import { createGpuPhotonTracer } from './photon-tracer';
 import { openDevice } from '../gpu-view/device';
 import { createLightSolverOpener } from './resident-light';
+import { createGpuPilotSums } from './pilot-sums';
 import { createGpuResidentPhotons, type ResidentPhotonStatus } from './resident-photons';
 import { createGpuLaneHelper } from './resident-reconstruct-gpu';
 
@@ -22,6 +23,7 @@ export function createGpuTransport(options: {
 	const photons = createGpuPhotonTracer(options);
 	const gathering = createGpuGatherTracer(options);
 	const resident = createGpuResidentPhotons(options);
+	const pilotSums = createGpuPilotSums(options);
 	const lanes = createGpuLaneHelper(options);
 	const lightSolver = createLightSolverOpener({
 		...options,
@@ -33,6 +35,7 @@ export function createGpuTransport(options: {
 		begin: photons.begin,
 		record: photons.record,
 		ahead: true,
+		pilots: pilotSums.pilots,
 		gather: gathering.gather,
 		residentPhotons: resident.begin,
 		smoothers: () => {
@@ -43,6 +46,7 @@ export function createGpuTransport(options: {
 		release() {
 			photons.release();
 			resident.release();
+			pilotSums.release();
 			lanes.release();
 		},
 		refused: () => photons.status().refused ?? gathering.status().refused,
@@ -52,6 +56,7 @@ export function createGpuTransport(options: {
 			photons.warm();
 			gathering.warm();
 			resident.warm();
+			pilotSums.warm();
 			lanes.warm();
 			void lightSolver();
 		},

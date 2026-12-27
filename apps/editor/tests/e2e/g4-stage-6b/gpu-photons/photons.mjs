@@ -48,6 +48,8 @@ const SHEETS = 0.01;
 /** Light that the GPU adds up itself: in other cells than on the CPU, in all, and in the ledger. */
 /** Most that light which stays on the GPU may be off, over the largest value of its kind: 32-bit sums, then pages. */
 const LIGHT = { gathered: 1e-6, 'gathered moments': 1e-6, 'gathered shown': 1e-6, 'gathered sheets': 1e-5, other: 1e-6 };
+/** What the pilots of a plan add up to on the GPU: beside the same rows in double precision, then the CPU's own roots. */
+const PILOTS = { sums: 1e-4, variances: 1e-3, moved: 0.01 };
 const RESIDENT = { samples: { moved: 0.002, total: 0.001 }, gallery: { moved: 0.005, total: 0.001 } };
 
 /**
@@ -163,6 +165,46 @@ try {
 			}
 			failed ||= sum.checks > 0;
 			console.log(`      ${JSON.stringify(sum)}`);
+		}
+		if (!process.env.ONLY || process.env.ONLY === 'pilots') {
+			const { sameInEveryOrder, cases } = await page.evaluate(() => window.pilotDecisions());
+			failed ||= !sameInEveryOrder;
+			console.log(`${sameInEveryOrder ? 'pass' : 'FAIL'}  made-up pilots add up alike in every order`);
+			for (const { name, ess, uncertain, agrees } of cases) {
+				failed ||= !agrees;
+				console.log(`${agrees ? 'pass' : 'FAIL'}  made-up pilots, ${name}  ESS ${ess.map((value) => value.toPrecision(9)).join(' and ')}${uncertain ? ', asked of the rows' : ''}`);
+			}
+		}
+		for (const name of !process.env.ONLY || process.env.ONLY === 'pilots' ? names.filter((name) => name === 'samples') : []) {
+			const edits = await page.evaluate((world) => window.keptPilots(world), name);
+			for (const { edit, apart, ...sum } of edits) {
+				failed ||= apart.length > 0;
+				console.log(`${apart.length ? 'FAIL' : 'pass'}  ${name} pilots kept, ${edit}  ${JSON.stringify(sum)}${apart.length ? ` apart in ${apart.join(', ')}` : ''}`);
+			}
+			const whole = edits.some(({ edit, keptRays, rays }) => edit.endsWith('undone') && keptRays > 0 && keptRays === rays) && edits.some(({ keptRays, rays }) => keptRays > 0 && keptRays < rays);
+			failed ||= !whole;
+			console.log(`${whole ? 'pass' : 'FAIL'}  ${name} pilots kept in part after an edit, and all of them once it was undone`);
+		}
+		for (const name of process.env.ONLY && process.env.ONLY !== 'pilots' ? [] : names.filter((name) => name !== 'far')) {
+			const { refused, worst = {}, traced = {}, missing = [], ...sum } = await page.evaluate(([world, roots]) => window.pilots(world, roots), [name, Number(process.env.ROOTS ?? 4096)]);
+			if (refused) {
+				failed = true;
+				console.log(`FAIL  ${name} pilots refused: ${refused}`);
+				continue;
+			}
+			for (const [part, off] of Object.entries(worst)) {
+				const pass = off <= (part === 'region variances' ? PILOTS.variances : PILOTS.sums);
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} pilots, ${part}  off ${off.toExponential(1)}`);
+			}
+			for (const [id, { cpu, gpu, moved }] of Object.entries(traced)) {
+				const pass = moved <= PILOTS.moved * cpu;
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} pilots of ${id.slice(-24)}  light ${cpu.toPrecision(5)} → ${gpu.toPrecision(5)}, moved ${((100 * moved) / cpu).toFixed(3)} %`);
+			}
+			const whole = sum.missed === 0 && sum.onlyOne === 0 && sum.lit > 0 && sum.nodes > 0 && Object.keys(traced).length > 0;
+			failed ||= !whole;
+			console.log(`${whole ? 'pass' : 'FAIL'}  ${name} pilots  ${JSON.stringify(sum)} ${missing.join('; ')}`);
 		}
 		for (const name of process.env.ONLY && process.env.ONLY !== 'resident' ? [] : names.filter((name) => name !== 'far')) {
 			const result = await page.evaluate(([world, roots]) => window.resident(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);
