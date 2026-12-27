@@ -95,15 +95,38 @@ class HalfMoments {
 	}
 }
 
-export function* chooseWs6PartitionSteps(input: {
+/** What one source left in a cell that may split, of each half: its four children, then the cell. */
+export type SplitSums = {
+	/** Launched roots in each half, misses included. */
+	readonly roots: number;
+	/** `[half][child]`, light per root summed over the roots. */
+	readonly sums: Float64Array;
+	/** The same of the squares of what each root brought. */
+	readonly squares: Float64Array;
+};
+
+/** A cell with enough light in both halves to judge a split, and those of its children that have too. */
+export type SplitMoments = {
+	readonly cellId: string;
+	/** Of the sources that lit it, in their order. */
+	readonly sources: readonly SplitSums[];
+	readonly children: readonly (SplitMoments | null)[];
+};
+
+/** All that the choice needs to know of the pilots, by base cell. */
+export type PartitionMoments = ReadonlyMap<string, SplitMoments>;
+
+/** Whether a cell of these bounds may split at all. */
+const maySplit = (bounds: ReceiverCell['bounds'], depth: number, floorM: number) =>
+	depth > 0 &&
+	Math.max(bounds.uMax - bounds.uMin, bounds.vMax - bounds.vMin) >= 2 * floorM * (1 - 1e-9);
+
+/** The sums of every cell that may split, from the observations themselves. */
+export function* partitionMomentsSteps(input: {
 	readonly mesh: ReceiverMesh;
 	readonly streams: readonly Ws6PartitionStream[];
-	/** Production roots per source the partition is chosen for. */
-	readonly productionRoots: number;
-	readonly maxLeaves: number;
-	/** Smallest cell edge a split may create. */
 	readonly floorM: number;
-}): Generator<void, Ws6PartitionChoice, void> {
+}): Generator<void, PartitionMoments, void> {
 	type Half = readonly Ws6PartitionObservation[];
 	type Sample = { readonly roots: number; readonly halves: readonly [Half, Half] };
 	const byCell = new Map<string, Sample[]>();
@@ -131,30 +154,25 @@ export function* chooseWs6PartitionSteps(input: {
 		}
 	}
 
-	const grow = (
+	const sum = (
 		cellId: string,
 		bounds: ReceiverCell['bounds'],
-		areaM2: number,
-		fractions: readonly number[],
 		samples: readonly Sample[],
 		depth: number,
-	): SplitNode | null => {
-		const edge = Math.max(bounds.uMax - bounds.uMin, bounds.vMax - bounds.vMin);
-		if (depth <= 0 || edge < 2 * input.floorM * (1 - 1e-9)) return null;
+	): SplitMoments | null => {
+		if (!maySplit(bounds, depth, input.floorM)) return null;
 		if (!samples.some(({ halves }) => halves.every((half) => half.length >= MINIMUM_HALF_DEPOSITS)))
 			return null;
 		const u = (bounds.uMin + bounds.uMax) / 2;
 		const v = (bounds.vMin + bounds.vMax) / 2;
-		const mean = [new Float64Array(5), new Float64Array(5)] as const;
-		const variance = new Float64Array(5);
-		/** Variance of one half's mean, summed over the independent sources. */
-		const halfVariance = new Float64Array(5);
 		const childSamples: Sample[][] = [[], [], [], []];
-		for (const { roots, halves } of samples) {
+		const sources = samples.map(({ roots, halves }): SplitSums => {
 			const split = [0, 1, 2, 3].map(
 				() => [[], []] as [Ws6PartitionObservation[], Ws6PartitionObservation[]],
 			);
-			const moments = halves.map((half, side) => {
+			const sums = new Float64Array(10);
+			const squares = new Float64Array(10);
+			for (const [side, half] of halves.entries()) {
 				const moment = new HalfMoments();
 				for (const observation of half) {
 					const child =
@@ -163,22 +181,72 @@ export function* chooseWs6PartitionSteps(input: {
 					moment.add(observation.rootId, child, observation.weight);
 				}
 				moment.close();
-				return moment;
-			});
-			for (let k = 0; k < 5; k++) {
-				const a = moments[0]!.sums[k]! / roots;
-				const b = moments[1]!.sums[k]! / roots;
-				mean[0][k] = mean[0][k]! + a;
-				mean[1][k] = mean[1][k]! + b;
-				const second = (moments[0]!.squares[k]! + moments[1]!.squares[k]!) / (2 * roots);
-				const perRoot = Math.max(0, second - ((a + b) / 2) ** 2);
-				variance[k] = variance[k]! + perRoot;
-				halfVariance[k] = halfVariance[k]! + perRoot / roots;
+				sums.set(moment.sums, 5 * side);
+				squares.set(moment.squares, 5 * side);
 			}
 			for (let k = 0; k < 4; k++)
 				if (split[k]![0].length + split[k]![1].length > 0)
 					childSamples[k]!.push({ roots, halves: split[k]! });
-		}
+			return { roots, sums, squares };
+		});
+		return {
+			cellId,
+			sources,
+			children: childSamples.map((own, k) =>
+				sum(
+					`${cellId}:q${k}`,
+					{
+						uMin: k & 1 ? u : bounds.uMin,
+						uMax: k & 1 ? bounds.uMax : u,
+						vMin: k & 2 ? v : bounds.vMin,
+						vMax: k & 2 ? bounds.vMax : v,
+					},
+					own,
+					depth - 1,
+				),
+			),
+		};
+	};
+
+	const moments = new Map<string, SplitMoments>();
+	for (const cell of leaves) {
+		const samples = byCell.get(cell.cellId);
+		if (!samples) continue;
+		yield;
+		const own = sum(cell.cellId, cell.bounds, samples, WS6_MAX_SUPPORT_DEPTH - cell.depth);
+		if (own) moments.set(cell.cellId, own);
+	}
+	return moments;
+}
+
+export function* chooseWs6PartitionSteps(input: {
+	readonly mesh: ReceiverMesh;
+	readonly moments: PartitionMoments;
+	/** Production roots per source the partition is chosen for. */
+	readonly productionRoots: number;
+	readonly maxLeaves: number;
+}): Generator<void, Ws6PartitionChoice, void> {
+	const leaves = input.mesh.cells.filter((cell) => cell.isLeaf);
+	const grow = (
+		{ cellId, sources, children: below }: SplitMoments,
+		areaM2: number,
+		fractions: readonly number[],
+	): SplitNode => {
+		const mean = [new Float64Array(5), new Float64Array(5)] as const;
+		const variance = new Float64Array(5);
+		/** Variance of one half's mean, summed over the independent sources. */
+		const halfVariance = new Float64Array(5);
+		for (const { roots, sums, squares } of sources)
+			for (let k = 0; k < 5; k++) {
+				const a = sums[k]! / roots;
+				const b = sums[5 + k]! / roots;
+				mean[0][k] = mean[0][k]! + a;
+				mean[1][k] = mean[1][k]! + b;
+				const second = (squares[k]! + squares[5 + k]!) / (2 * roots);
+				const perRoot = Math.max(0, second - ((a + b) / 2) ** 2);
+				variance[k] = variance[k]! + perRoot;
+				halfVariance[k] = halfVariance[k]! + perRoot / roots;
+			}
 		let removed = -(mean[0][4]! * mean[1][4]!) / areaM2;
 		let added = -variance[4]! / areaM2;
 		let uncertainty = 0;
@@ -189,20 +257,8 @@ export function* chooseWs6PartitionSteps(input: {
 			removed += (mean[0][k]! * mean[1][k]!) / childArea;
 			added += variance[k]! / childArea;
 			uncertainty += (halfVariance[k]! / childArea) ** 2;
-			const child = grow(
-				`${cellId}:q${k}`,
-				{
-					uMin: k & 1 ? u : bounds.uMin,
-					uMax: k & 1 ? bounds.uMax : u,
-					vMin: k & 2 ? v : bounds.vMin,
-					vMax: k & 2 ? bounds.vMax : v,
-				},
-				childArea,
-				[0.25, 0.25, 0.25, 0.25],
-				childSamples[k]!,
-				depth - 1,
-			);
-			if (child) children.push(child);
+			const child = below[k];
+			if (child) children.push(grow(child, childArea, [0.25, 0.25, 0.25, 0.25]));
 		}
 		return {
 			cellId,
@@ -214,18 +270,11 @@ export function* chooseWs6PartitionSteps(input: {
 
 	const roots: { readonly cell: ReceiverCell; readonly node: SplitNode }[] = [];
 	for (const cell of leaves) {
-		const samples = byCell.get(cell.cellId);
-		if (!samples) continue;
+		const moments = input.moments.get(cell.cellId);
+		if (!moments) continue;
 		yield;
-		const node = grow(
-			cell.cellId,
-			cell.bounds,
-			Math.max(1e-12, cell.coveredAreaM2),
-			childFractions(cell),
-			samples,
-			WS6_MAX_SUPPORT_DEPTH - cell.depth,
-		);
-		if (node) roots.push({ cell, node });
+		const node = grow(moments, Math.max(1e-12, cell.coveredAreaM2), childFractions(cell));
+		roots.push({ cell, node });
 	}
 
 	/** Best net reduction below `node` at one price per added cell. */
