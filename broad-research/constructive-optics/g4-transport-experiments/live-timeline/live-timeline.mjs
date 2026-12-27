@@ -12,19 +12,23 @@
 // FRAMES=1 draws something every frame and says how far apart the frames of each step were.
 // LOAD='{"variant":"hall"}' POSE=hall CAMERA=hallLower shows the Grand Hall instead of the gallery.
 // TRACER=cpu has the CPU trace every view.
-// TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json.
+// TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json; TASKS=gpu also the GPU process's own spans of 100 ms and more, to gpu-tasks.json.
 // HEAP=1 reads the JavaScript memory of the page and every worker each second. They share one space of 4 GB.
 // ALLOC=1 samples what each worker keeps past young collections, also when it is dropped later: <worker>-<n>.heapprofile.
 // LIVE=<megabytes> samples what each worker still holds, and writes it each time that its memory grows by so much: <worker>-<seconds>.live.json.
 // BUDGET='{"rootsPerReplicate":32768}' gives the solve other limits than the usual.
 // DRAWS=1 writes to draws.json, for every change that a frame showed, which light the picture was traced from, and what the worker holds after each step.
-// FAULT=1 breaks the final look of the first solve in its worker, once its light is made and before it is handed over. Needs DRAWS=1.
+// FAULT=before breaks the final look of the first solve in its worker, once its light is made and before it takes the place of the first look; FAULT=after breaks it right after that. Needs DRAWS=1.
+// SURFACE=preview makes every edit on the detached Preview, which `previewcold` has opened.
+// DEVICE=private lets the worker solve on a device of its own instead of that of the Canvas.
+// GPULOG=1 writes to gpu.json when the worker submitted to its device, had it done, and read back. Needs DRAWS=1.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG } = process.env;
+if (FAULT && !['before', 'after'].includes(FAULT)) throw new Error('FAULT is before or after.');
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
 const dir = `${OUT}/${tag}`;
@@ -46,12 +50,28 @@ const opened = {
 		put('const activeContinuations =', 'const activeContinuations = (globalThis as any).__continuations =');
 		put('const capacity: OpticalCapacity =', 'const capacity: OpticalCapacity = (globalThis as any).__capacity =');
 		put('const generations =', 'const generations = (globalThis as any).__generations =');
-		if (FAULT)
-			put(
-				'const sealedRanges = entry.continuation.sealedRanges;',
-				`if (request.finalSeal && !(globalThis as any).__broken) { (globalThis as any).__broken = true; throw new Error('injected'); }
-				const sealedRanges = entry.continuation.sealedRanges;`,
-			);
+		if (GPULOG)
+			put('(hostOptions.openDevice ?? openDevice)().then(', `(hostOptions.openDevice ?? openDevice)().then((device: any) => {
+				const log: unknown[] = ((globalThis as any).__gpuLog = []);
+				const now = () => Math.round(10 * (performance.timeOrigin + performance.now())) / 10;
+				if (!device) return device;
+				const { submit, onSubmittedWorkDone, writeBuffer } = device.queue;
+				let bytes = 0;
+				device.queue.writeBuffer = function (...a: any[]) { bytes += a[4] ?? a[2].byteLength; return writeBuffer.apply(this, a); };
+				device.queue.submit = function (...a: any[]) { log.push(['submit', now(), bytes]); bytes = 0; return submit.apply(this, a); };
+				device.queue.onSubmittedWorkDone = function () { const from = now(); return onSubmittedWorkDone.apply(this).then(() => void log.push(['done', from, now()])); };
+				const create = device.createBuffer;
+				device.createBuffer = function (d: any) {
+					const buffer = create.call(this, d);
+					const map = buffer.mapAsync;
+					if (d.usage & 1) buffer.mapAsync = function (...a: any[]) { const from = now(); return map.apply(this, a).then(() => void log.push(['map', from, now(), a[2]])); };
+					return buffer;
+				};
+				return device;
+			}).then(`);
+		const broken = `if (request.finalSeal && !(globalThis as any).__broken) { (globalThis as any).__broken = true; throw new Error('injected'); }`;
+		if (FAULT === 'before') put('const sealedRanges = entry.continuation.sealedRanges;', `${broken}\nconst sealedRanges = entry.continuation.sealedRanges;`);
+		if (FAULT === 'after') put(`if (request.finalSeal) releaseEntry(entry, 'sealed');`, `${broken}\nif (request.finalSeal) releaseEntry(entry, 'sealed');`);
 		return code;
 	},
 };
@@ -71,6 +91,7 @@ const t0 = performance.now();
 const at = () => +((performance.now() - t0) / 1000).toFixed(2);
 try {
 	const page = await browser.newPage({ viewport: { width: 1920, height: 600 } });
+	if (DEVICE) await page.addInitScript((device) => (globalThis.__biskiqG4Device = device), DEVICE);
 	page.on('console', (m) => m.type() === 'error' && record.log.push([at(), m.text().slice(0, 1800)]));
 	page.on('crash', () => record.log.push([at(), 'page crashed']));
 	page.on('pageerror', (e) => record.log.push([at(), String(e).slice(0, 500)]));
@@ -88,7 +109,7 @@ try {
 			ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
 		});
 	const threads = new Map();
-	const tasks = [];
+	const tasks = [], gpuTasks = [];
 	let traced;
 	const AUTO = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true };
 	ws.onmessage = ({ data }) => {
@@ -112,6 +133,7 @@ try {
 		} else if (m.method === 'Tracing.dataCollected') {
 			for (const e of m.params.value)
 				if (e.name === 'thread_name') threads.set(`${e.pid}:${e.tid}`, e.args.name);
+				else if (TASKS === 'gpu' && e.dur >= 100000 && /gpu/.test(e.cat)) gpuTasks.push({ name: e.name, thread: `${e.pid}:${e.tid}`, ts: e.ts, ms: e.dur / 1000, args: e.args });
 				else if (e.dur >= 1000 && /^(RunTask|MajorGC|MinorGC)$/.test(e.name))
 					tasks.push({ name: e.name, thread: `${e.pid}:${e.tid}`, ts: e.ts, ms: e.dur / 1000 });
 		} else if (m.method === 'Tracing.tracingComplete') traced();
@@ -125,7 +147,7 @@ try {
 	const { sessionId: root } = await send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
 	await send('Target.setAutoAttach', AUTO, root);
 	if (TASKS) {
-		const includedCategories = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8', '__metadata'];
+		const includedCategories = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8', '__metadata', ...(TASKS === 'gpu' ? ['gpu', 'gpu.dawn', 'disabled-by-default-gpu.dawn', 'toplevel'] : [])];
 		await send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', excludedCategories: ['*'], includedCategories } });
 	}
 	if (PROFILE) {
@@ -161,9 +183,13 @@ try {
 	/** What the settled light says of its own accuracy: aims met and missed, and thinly sampled objects. */
 	const accuracy = (which) =>
 		page.evaluate((k) => {
-			const r = window.__biskiqWorldQualification?.[k]?.snapshot()?.caustic?.lastReport;
+			const v = window.__biskiqWorldQualification?.[k]?.snapshot();
+			const r = v?.caustic?.lastReport;
 			if (!r) return null;
 			return {
+				/** What the worker did on the device of the Canvas, and how long its slot was held. */
+				device: v.device ?? null,
+				coordinator: v.coordinator ?? null,
 				groups: r.terminal?.groups,
 				fieldNoise: r.terminal?.fieldNoise,
 				/** What each phase of the last solve took. */
@@ -273,6 +299,14 @@ try {
 		}
 		return null;
 	};
+	const gpuLog = async () => {
+		for (const [id, w] of workers) {
+			if (!/scene\.worker/.test(w.name)) continue;
+			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: 'globalThis.__gpuLog && ({ origin: performance.timeOrigin, log: __gpuLog })' }, id);
+			if (result?.value) return result.value;
+		}
+		return null;
+	};
 	if (FRAMES)
 		await page.evaluate(() => {
 			const canvas = document.body.appendChild(document.createElement('canvas'));
@@ -290,6 +324,7 @@ try {
 			};
 			requestAnimationFrame(tick);
 		});
+	await page.evaluate((preview) => (window.edit = (options) => window.g4Exhibition.load({ ...options, preview })), SURFACE === 'preview');
 	const start = { gallery: null };
 	const inHall = JSON.parse(process.env.LOAD ?? '{}').variant === 'hall';
 	const moves = {
@@ -298,7 +333,7 @@ try {
 	};
 	moves.movedim = moves.move;
 	async function step(name) {
-		const which = name.startsWith('preview') ? 'preview' : 'stage';
+		const which = name.startsWith('preview') || (SURFACE === 'preview' && name !== 'stage') ? 'preview' : 'stage';
 		const before = await read(which);
 		const from = at();
 		start.t = from;
@@ -321,34 +356,34 @@ try {
 				window.g4Exhibition.setPose({ ...pose, eye: [x + 1e-5, y, z] });
 			}, name);
 		else if (name === 'relight')
-			await page.evaluate((lampGain) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-4', lampGain, preview: false, edit: true }), Number(process.env.LAMP ?? 0.5));
+			await page.evaluate((lampGain) => window.edit({ ...window.world, revisionId: 'g4-stage-6b-4', lampGain, edit: true }), Number(process.env.LAMP ?? 0.5));
 		else if (name === 'sky')
-			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-7', skyGain: 1.5, preview: false, edit: true }));
+			await page.evaluate(() => window.edit({ ...window.world, revisionId: 'g4-stage-6b-7', skyGain: 1.5, edit: true }));
 		else if (name === 'hour')
-			await page.evaluate((hour) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-5', localHour: hour, preview: false, edit: true }), Number(process.env.HOUR ?? 11));
+			await page.evaluate((hour) => window.edit({ ...window.world, revisionId: 'g4-stage-6b-5', localHour: hour, edit: true }), Number(process.env.HOUR ?? 11));
 		else if (['move', 'moveglass', 'movedim', 'undo'].includes(name))
 			await page.evaluate(
-				([name, moved]) => window.g4Exhibition.load({ ...window.world, revisionId: `g4-stage-6b-${name}`, preview: false, edit: true, ...(moved ? { moved } : {}), ...(name === 'movedim' ? { lampGain: 0.5 } : {}) }),
+				([name, moved]) => window.edit({ ...window.world, revisionId: `g4-stage-6b-${name}`, edit: true, ...(moved ? { moved } : {}), ...(name === 'movedim' ? { lampGain: 0.5 } : {}) }),
 				[name, moves[name]],
 			);
 		else if (name === 'supersede') {
 			// A second edit comes while the solve of the first is under way; only its light may be shown.
-			await page.evaluate((moved) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-superseded', preview: false, edit: true, moved }), moves.move);
+			await page.evaluate((moved) => window.edit({ ...window.world, revisionId: 'g4-stage-6b-superseded', edit: true, moved }), moves.move);
 			await page.waitForTimeout(+(process.env.AFTER ?? 6) * 1000);
-			await page.evaluate((lampGain) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-superseding', lampGain, preview: false, edit: true }), 0.5);
+			await page.evaluate((lampGain) => window.edit({ ...window.world, revisionId: 'g4-stage-6b-superseding', lampGain, edit: true }), 0.5);
 		}
 		else if (name === 'supersedelook') {
 			// Moved the other way, so that it is new light also after `move`.
 			const { id, by } = moves.move;
-			await page.evaluate((moved) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-superseded', preview: false, edit: true, moved }), { id, by: by.map((d) => -d) });
+			await page.evaluate((moved) => window.edit({ ...window.world, revisionId: 'g4-stage-6b-superseded', edit: true, moved }), { id, by: by.map((d) => -d) });
 			for (let s = null; !(s?.running && s.gen && s.gen !== before?.gen && s.shown); s = await read(which)) {
 				if (at() - from > +LIMIT) throw new Error('No first look to supersede.');
 				await page.waitForTimeout(30);
 			}
-			await page.evaluate((lampGain) => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-superseding', lampGain, preview: false, edit: true }), 0.5);
+			await page.evaluate((lampGain) => window.edit({ ...window.world, revisionId: 'g4-stage-6b-superseding', lampGain, edit: true }), 0.5);
 		}
 		else if (name === 'replace')
-			await page.evaluate(() => window.g4Exhibition.load({ ...window.world, revisionId: 'g4-stage-6b-6', skyGain: 1.5, preview: false }));
+			await page.evaluate(() => window.edit({ ...window.world, revisionId: 'g4-stage-6b-6', skyGain: 1.5 }));
 		else throw new Error(`Unknown step ${name}.`);
 		const clocks = { name, from };
 		// A picture of earlier light stays on the screen when an update ends, so a new one must come.
@@ -410,6 +445,7 @@ try {
 			await page.waitForTimeout(1000);
 			draws.push({ step: name, holds: await holds(), log: await page.evaluate(() => window.drawLog.splice(0)) });
 			writeFileSync(`${dir}/draws.json`, JSON.stringify(draws, null, 1));
+			if (GPULOG) writeFileSync(`${dir}/gpu.json`, JSON.stringify(await gpuLog()));
 		}
 		record.steps.push(clocks);
 		console.log(JSON.stringify({ ...clocks, accuracy: undefined }));
@@ -427,6 +463,7 @@ try {
 				return { ...t, thread: threads.get(t.thread) ?? t.thread, id: t.thread, gc: inside.reduce((sum, g) => sum + g.ms, 0) };
 			});
 		writeFileSync(`${dir}/tasks.json`, JSON.stringify(long));
+		if (TASKS === 'gpu') writeFileSync(`${dir}/gpu-tasks.json`, JSON.stringify(gpuTasks.map((t) => ({ ...t, thread: threads.get(t.thread) ?? t.thread }))));
 		console.log('tasks over 32 ms', JSON.stringify(Object.entries(Object.groupBy(long.filter((t) => t.ms > 32), (t) => t.thread)).map(([k, v]) => [k, v.length, Math.round(Math.max(...v.map((t) => t.ms)))])));
 	}
 	if (ALLOC) {
