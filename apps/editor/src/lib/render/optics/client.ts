@@ -1388,6 +1388,8 @@ export function createWorldOpticalQueries(
 		},
 		/** What the worker did on the device of this Canvas. */
 		deviceStats: () => deviceService?.stats() ?? null,
+		/** Canvas-resident GPU textures exported by a view-tile pass (zero bulk readback). */
+		residentPass: (key: string) => deviceService?.residentPass(key) ?? null,
 		gpuGroup,
 		coordinatorStats: () => coordinator?.stats() ?? null,
 		handOver,

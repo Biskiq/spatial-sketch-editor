@@ -728,6 +728,8 @@ export type ForwardWalkState = {
 	interceptedPower: number;
 	omittedMassBound: number;
 	rouletteResidual: number;
+	/** Optional per-call ray observer for conservative spatial note marking. */
+	readonly onRay?: (origin: Vec3, direction: Vec3, distance: number) => void;
 	passivityExcess: number;
 	nonPassiveEvents: number;
 };

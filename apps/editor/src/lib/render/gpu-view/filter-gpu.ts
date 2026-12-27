@@ -1,7 +1,15 @@
 /** WS8 · runs the average over neighbours (`transport/bounce-filter.ts`) on the GPU. */
 import type { OpticalCapacity } from '../optics/capacity';
 import { BOUNCE_KERNEL, type BounceFilter } from '../transport/bounce-filter';
-import { COMPUTE, hasRoom, MAP_READ, USAGE, type GpuDevice, type GpuPipeline } from './device';
+import {
+	COMPUTE,
+	hasRoom,
+	MAP_READ,
+	releaseGpuObject,
+	USAGE,
+	type GpuDevice,
+	type GpuPipeline,
+} from './device';
 import { FILTER_WGSL } from './wgsl/filter';
 
 const PROGRAMS = ['place', 'spread', 'level', 'settle'] as const;
@@ -75,6 +83,7 @@ export async function createGpuFilter(
 			if (capacity && !lease) return null;
 			const { storage, to, from, read, uniform } = USAGE;
 			const parts: ReturnType<typeof device.createBuffer>[] = [];
+			const transientGroups: unknown[] = [];
 			const buffer = (size: number, usage: number) => {
 				const part = device.createBuffer({ size, usage });
 				parts.push(part);
@@ -110,15 +119,14 @@ export async function createGpuFilter(
 					const encoder = device.createCommandEncoder();
 					const pass = encoder.beginComputePass();
 					pass.setPipeline(programs[name]);
-					pass.setBindGroup(
-						0,
-						device.createBindGroup({
-							layout,
-							entries: [size, chainAt, firstAt, sumsAt, shapeAt, before, after].map(
-								(part, binding) => ({ binding, resource: { buffer: part } }),
-							),
-						}),
-					);
+					const group = device.createBindGroup({
+						layout,
+						entries: [size, chainAt, firstAt, sumsAt, shapeAt, before, after].map(
+							(part, binding) => ({ binding, resource: { buffer: part } }),
+						),
+					});
+					transientGroups.push(group);
+					pass.setBindGroup(0, group);
 					pass.dispatchWorkgroups(Math.ceil(items / GROUP));
 					pass.end();
 					return encoder;
@@ -141,6 +149,7 @@ export async function createGpuFilter(
 			} catch {
 				return null;
 			} finally {
+				for (const group of transientGroups) releaseGpuObject(device, group);
 				for (const part of parts) part.destroy();
 				lease?.release();
 			}

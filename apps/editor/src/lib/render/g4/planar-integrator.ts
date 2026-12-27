@@ -19,6 +19,7 @@ import { drainSteps } from '../optics/cooperative';
 import type { OpticalScene } from '../optics/scene';
 import { dot, neg } from '../transport/context';
 import { evaluateForwardSkyField } from './forward-emission';
+import { mediumSigmaAt } from './forward-scattering';
 import type { AdmittedForwardSource } from './forward-source-admission';
 import { hashWords128 } from './measure-stage';
 import {
@@ -30,6 +31,7 @@ import {
 	nodeWavelength,
 	preCullDrawBlockers,
 	preCullGroupSeg3Blockers,
+	smoothSheetTransfer,
 	spectralNodeDual,
 	type PlanarWordDispatchTable,
 	type PlanarWordEntry,
@@ -658,20 +660,78 @@ export function* integratePlanarWordsSteps(
 						: null;
 
 					const drawBlockers = preCullDrawBlockers(blockers, word, d0);
+					const scaledRgb: Rgb = [
+						sourceRgb[0]! * unitScale,
+						sourceRgb[1]! * unitScale,
+						sourceRgb[2]! * unitScale,
+					];
+					const grey = scaledRgb[0] === scaledRgb[1] && scaledRgb[1] === scaledRgb[2];
+					const laneSrcPower = new Float64Array(SPECTRAL_BUNDLE_LANES);
 					for (let j = 0; j < SPECTRAL_BUNDLE_LANES; j++) {
+						const lam = nodeWavelength(nodes[j]!);
+						laneSrcPower[j] = Math.max(0, grey ? scaledRgb[0] : upsampleRgb(scaledRgb, lam));
+					}
+					// Exact non-dispersive constant-absorption fast path: when IOR and σ_a are
+					// wavelength-invariant across the 8 coupled nodes, every wavelength traces
+					// identical refracted beams and clipped triangles — evaluate geometry ONCE
+					// and scale each lane by its exact spectral source power and sheet transmittance!
+					let achromaticGeom = !dispersive(word.solid.medium);
+					const laneSheetRatio = new Float64Array(SPECTRAL_BUNDLE_LANES).fill(1);
+					if (achromaticGeom) {
+						const lam0 = nodeWavelength(nodes[0]!);
+						const sig0 = mediumSigmaAt(word.solid.medium, lam0)[0];
+						for (let j = 1; j < SPECTRAL_BUNDLE_LANES; j++) {
+							if (
+								Math.abs(mediumSigmaAt(word.solid.medium, nodeWavelength(nodes[j]!))[0] - sig0) >
+								1e-12
+							) {
+								achromaticGeom = false;
+								break;
+							}
+						}
+						if (achromaticGeom && word.sheet) {
+							const dnAbs = Math.abs(dot(d0, word.sheet.normal));
+							const t0 = smoothSheetTransfer(dnAbs, word.sheetRoughness, word.sheetColour, lam0);
+							if (t0.smooth && t0.transmitWeight[0] > 0) {
+								const w0 = t0.transmitWeight[0];
+								for (let j = 1; j < SPECTRAL_BUNDLE_LANES; j++) {
+									const tj = smoothSheetTransfer(
+										dnAbs,
+										word.sheetRoughness,
+										word.sheetColour,
+										nodeWavelength(nodes[j]!),
+									);
+									laneSheetRatio[j] = tj.smooth ? tj.transmitWeight[0] / w0 : 0;
+								}
+							} else {
+								achromaticGeom = false;
+							}
+						}
+					}
+					// Pre-sum combined RGB factor per unit `leafFlux` for the achromatic fast path.
+					let achroRgb0 = 0;
+					let achroRgb1 = 0;
+					let achroRgb2 = 0;
+					let achroAnyPower = false;
+					if (achromaticGeom) {
+						for (let j = 0; j < SPECTRAL_BUNDLE_LANES; j++) {
+							const p = laneSrcPower[j]! * laneSheetRatio[j]! * laneNorm;
+							if (!(p > 0)) continue;
+							achroAnyPower = true;
+							const d = spectralNodeDual(nodes[j]!);
+							achroRgb0 += p * d[0]!;
+							achroRgb1 += p * d[1]!;
+							achroRgb2 += p * d[2]!;
+						}
+					}
+					const geomLanes = achromaticGeom ? 1 : SPECTRAL_BUNDLE_LANES;
+					for (let j = 0; j < geomLanes; j++) {
 						if (j > 0) yield;
 						const nodeIdx = nodes[j]!;
 						const lambdaNm = nodeWavelength(nodeIdx);
 						const dual = spectralNodeDual(nodeIdx);
-						// Upsample source RGB at `lambdaNm` matching `SpectralLanes.scale(scoreRgb * unitScale)`
-						const scaledRgb: Rgb = [
-							sourceRgb[0]! * unitScale,
-							sourceRgb[1]! * unitScale,
-							sourceRgb[2]! * unitScale,
-						];
-						const grey = scaledRgb[0] === scaledRgb[1] && scaledRgb[1] === scaledRgb[2];
-						const srcPower = Math.max(0, grey ? scaledRgb[0] : upsampleRgb(scaledRgb, lambdaNm));
-						if (!(srcPower > 0)) continue;
+						const srcPower = laneSrcPower[j]!;
+						if (achromaticGeom ? !achroAnyPower : !(srcPower > 0)) continue;
 
 						const beams = buildRefractedPlanarBeams(word, d0, lambdaNm, ggxDraws);
 						beamsEvaluated += beams.length;
@@ -817,18 +877,60 @@ export function* integratePlanarWordsSteps(
 													}
 												}
 												if (!(leafFlux > 0)) continue;
-												const extensiveWeight = srcPower * leafFlux * laneNorm;
-												const c0 = extensiveWeight * dual[0]!;
-												const c1 = extensiveWeight * dual[1]!;
-												const c2 = extensiveWeight * dual[2]!;
 												let acc = leafChannelSums.get(leaf.leafIndex);
 												if (!acc) {
 													acc = [0, 0, 0];
 													leafChannelSums.set(leaf.leafIndex, acc);
 												}
-												acc[0] += c0;
-												acc[1] += c1;
-												acc[2] += c2;
+												if (achromaticGeom) {
+													acc[0] += leafFlux * achroRgb0;
+													acc[1] += leafFlux * achroRgb1;
+													acc[2] += leafFlux * achroRgb2;
+													if (leafDirectionalU) {
+														const inDir = neg(beam.dExit);
+														let list = leafDirectionalU.get(leaf.leafIndex);
+														if (!list) {
+															list = [];
+															leafDirectionalU.set(leaf.leafIndex, list);
+														}
+														let merged = false;
+														for (const entry of list) {
+															if (
+																entry.laneCount === SPECTRAL_BUNDLE_LANES &&
+																entry.dir[0] * inDir[0] +
+																	entry.dir[1] * inDir[1] +
+																	entry.dir[2] * inDir[2] >
+																	1 - 1e-12
+															) {
+																for (let l = 0; l < SPECTRAL_BUNDLE_LANES; l++) {
+																	entry.weights[l]! +=
+																		laneSrcPower[l]! * laneSheetRatio[l]! * leafFlux * laneNorm;
+																}
+																merged = true;
+																break;
+															}
+														}
+														if (!merged) {
+															const weights = new Array<number>(SPECTRAL_BUNDLE_LANES);
+															for (let l = 0; l < SPECTRAL_BUNDLE_LANES; l++) {
+																weights[l] =
+																	laneSrcPower[l]! * laneSheetRatio[l]! * leafFlux * laneNorm;
+															}
+															list.push({
+																dir: inDir,
+																normal: leaf.normal,
+																firstNode,
+																laneCount: SPECTRAL_BUNDLE_LANES,
+																weights,
+															});
+														}
+													}
+													continue;
+												}
+												const extensiveWeight = srcPower * leafFlux * laneNorm;
+												acc[0] += extensiveWeight * dual[0]!;
+												acc[1] += extensiveWeight * dual[1]!;
+												acc[2] += extensiveWeight * dual[2]!;
 
 												if (leafDirectionalU && extensiveWeight > 0) {
 													const inDir = neg(beam.dExit);

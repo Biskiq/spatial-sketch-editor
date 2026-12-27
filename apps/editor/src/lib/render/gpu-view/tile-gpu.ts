@@ -40,12 +40,14 @@ import {
 	hasRoom,
 	MAP_READ,
 	openDevice,
+	releaseGpuObject,
 	USAGE,
 	type GpuBuffer,
 	type GpuDevice,
 	type GpuPipeline,
 } from './device';
 import { createGpuFilter, type GpuFilter } from './filter-gpu';
+import { openResidentTileDisplay, type ResidentTileAccumulator } from './resident-tile-gpu';
 import { solvePatches, type PatchSweep } from './patch-paths';
 import { probesReader } from './probes-reader';
 import { sumsReader } from './sums-reader';
@@ -118,6 +120,26 @@ export type GpuTile = {
 	}): Promise<readonly number[] | null>;
 	/** What `correctionSteps` of the filter gives, or `null` when the CPU has to work it out. */
 	average(filter: BounceFilter): Promise<Float32Array | null>;
+	/**
+	 * Optional GPU-resident display path (zero `slot.result` bulk readbacks, zero `writeTexture` uploads).
+	 * Present when the relayed Canvas device supports texture export and capacity permits.
+	 */
+	readonly resident?: {
+		setAlpha(alpha: Float32Array): void;
+		trace(input: {
+			readonly pixels: readonly number[];
+			readonly from: number;
+			readonly to: number;
+			readonly stopped: () => boolean;
+		}): Promise<{
+			readonly undecided: readonly number[];
+			readonly banded: boolean;
+			readonly settled: number;
+		} | null>;
+		patch(block: TileBlock): Promise<boolean>;
+		resolve(passKey: string): Promise<boolean>;
+		selectUneven(pixels: readonly number[], share: number): Promise<number[]>;
+	};
 	/** Whether it can trace more. */
 	live(): boolean;
 	/** Nothing keeps its world on the GPU after this. */
@@ -177,14 +199,16 @@ export function createGpuView(options: {
 	/** What went wrong on the device. It answers with zeros from then on, so it is not asked again. */
 	let failure: string | null = null;
 	let world: World | null = null;
+	/** Most recently resolved resident display textures, kept alive for denoiser/overlay until replaced. */
+	let retainedDisplay: ResidentTileAccumulator | null = null;
 	/** Whether a tile reads the world now. */
 	let busy = 0;
 	/** Units of work that fill one submission: pixels times samples, and patches. */
 	const paces: Record<'sample' | 'probe' | 'list' | 'path', Pace> = {
-		sample: { units: BATCH / 4 },
-		probe: { units: BATCH },
+		sample: { units: BATCH / 8 },
+		probe: { units: BATCH / 4 },
 		list: { units: FIRST_LISTS },
-		path: { units: BATCH / 4 },
+		path: { units: BATCH / 8 },
 	};
 	let status: GpuViewStatus = {
 		refused: null,
@@ -253,6 +277,8 @@ export function createGpuView(options: {
 		void device.lost.then(() => {
 			made.lost = true;
 			drop();
+			retainedDisplay?.dispose();
+			retainedDisplay = null;
 			// A device that was lost may come back once.
 			if (opening) opening = null;
 		});
@@ -403,7 +429,9 @@ export function createGpuView(options: {
 		const words = new Uint32Array(packView(packed, { view, samples: 1, seed: 0, stack: [] }));
 		const pace = paces.list;
 		const pacer = pacerOf(device, pace);
+		const listLayout = pipeline.getBindGroupLayout(0);
 		const spent: GpuBuffer[] = [];
+		const spentGroups: unknown[] = [];
 		let sound = !held.gone;
 		while (sound && listed[kind] < packed.lists.count) {
 			const first = listed[kind];
@@ -418,16 +446,15 @@ export function createGpuView(options: {
 			const encoder = device.createCommandEncoder();
 			const pass = encoder.beginComputePass();
 			pass.setPipeline(pipeline);
-			pass.setBindGroup(
-				0,
-				device.createBindGroup({
-					layout: pipeline.getBindGroupLayout(0),
-					entries: [uniform, ...buffers].map((buffer, i) => ({
-						binding: i === 5 ? 6 : i,
-						resource: { buffer },
-					})),
-				}),
-			);
+			const group = device.createBindGroup({
+				layout: listLayout,
+				entries: [uniform, ...buffers].map((buffer, i) => ({
+					binding: i === 5 ? 6 : i,
+					resource: { buffer },
+				})),
+			});
+			spentGroups.push(group);
+			pass.setBindGroup(0, group);
 			pass.dispatchWorkgroups(Math.ceil(count / 16));
 			pass.end();
 			await pacer.submit(encoder.finish(), count);
@@ -435,6 +462,8 @@ export function createGpuView(options: {
 			sound = (!due() || (await pause())) && !held.gone;
 		}
 		await pacer.done();
+		for (const group of spentGroups) releaseGpuObject(device, group);
+		releaseGpuObject(device, listLayout);
 		for (const uniform of spent) uniform.destroy();
 		status = { ...status, listsMs: status.listsMs + performance.now() - started };
 		return sound && !held.gone;
@@ -478,6 +507,24 @@ export function createGpuView(options: {
 		const { entries } = packed.scene;
 		const read = sumsReader(entries, eyeSeed !== 0);
 		let ended = false;
+		// Open GPU-resident display accumulator when relayed texture export is available.
+		const nextDisplay = await openResidentTileDisplay({
+			device,
+			width,
+			height,
+			caustic: eyeSeed !== 0,
+			capacity,
+		});
+		if (nextDisplay) {
+			if (ready.lost || held.gone) {
+				nextDisplay.dispose();
+				batches.close();
+				busy--;
+				return null;
+			}
+			retainedDisplay?.dispose();
+			retainedDisplay = nextDisplay;
+		}
 		return {
 			end() {
 				if (ended) return;
@@ -486,6 +533,82 @@ export function createGpuView(options: {
 				batches.close();
 			},
 			live: () => !ended && !held.gone && !ready.lost,
+			...(nextDisplay
+				? {
+						resident: {
+							setAlpha: (alpha: Float32Array) => nextDisplay.setAlpha(alpha),
+							patch: (block: TileBlock) => nextDisplay.patchCpuBlock(block),
+							resolve: (passKey: string) => nextDisplay.resolve(passKey),
+							selectUneven: (pixels: readonly number[], share: number) =>
+								nextDisplay.selectUneven(pixels, share),
+							async trace({ pixels, from, to, stopped }) {
+								const left: number[] = [];
+								let anyBanded = false;
+								let totalSettled = 0;
+								status = { ...status, asked: status.asked + pixels.length * (to - from) };
+								const pace = paces.sample;
+								const pacer = pacerOf(device, pace);
+								const order = tiled(pixels, width);
+								let at = 0;
+								for (let turn = 0; at < order.length; turn++) {
+									const slot = slots[turn % BATCHES]!;
+									if (stopped()) return null;
+									if (held.gone) break;
+									const chunk = Math.min(BATCH, Math.max(1024, Math.ceil(pace.units / 64) * 64));
+									const batch = order.subarray(at, at + chunk);
+									const sample = new Uint32Array((RUN * UNIFORM_STRIDE) / 4);
+									for (let s = from; s < to; s++) {
+										const o = ((s - from) * UNIFORM_STRIDE) / 4;
+										sample.set(uniforms, o);
+										sample.set([0, batch.length, s], o + 41);
+									}
+									device.queue.writeBuffer(slot.list, 0, batch);
+									device.queue.writeBuffer(slot.uniform, 0, sample);
+									const size = batch.length * SUM_BYTES;
+									for (let s = from; s < to && !held.gone; ) {
+										const encoder = device.createCommandEncoder();
+										if (s === from) encoder.clearBuffer(slot.sums, 0, size);
+										const pass = encoder.beginComputePass();
+										pass.setPipeline(pipeline);
+										const until = Math.min(
+											to,
+											s + Math.max(1, Math.round(pace.units / batch.length)),
+										);
+										const units = (until - s) * batch.length;
+										for (; s < until; s++) {
+											pass.setBindGroup(0, slot.group, [(s - from) * UNIFORM_STRIDE]);
+											pass.dispatchWorkgroups(Math.ceil(batch.length / 64));
+										}
+										pass.end();
+										await pacer.submit(encoder.finish(), units);
+										if (stopped()) return null;
+									}
+									if (held.gone) break;
+									const acc = await nextDisplay.accumulateBatch({
+										pixelsBuf: slot.list,
+										sumsBuf: slot.sums,
+										count: batch.length,
+										samples: to - from,
+									});
+									if (!acc) return null;
+									if (!acc.written) {
+										fail(ready, 'a batch was not traced');
+										break;
+									}
+									if (acc.banded) anyBanded = true;
+									totalSettled += acc.settledCount;
+									for (let k = 0; k < acc.undecided.length; k++) left.push(acc.undecided[k]!);
+									at += batch.length;
+								}
+								if (stopped()) return null;
+								await pacer.done();
+								for (const pixel of order.subarray(at)) left.push(pixel);
+								status = { ...status, returned: status.returned + left.length * (to - from) };
+								return { undecided: left, banded: anyBanded, settled: totalSettled };
+							},
+						},
+					}
+				: {}),
 			average: (layers) =>
 				filter
 					.then((held) => held.average(layers))
@@ -556,7 +679,8 @@ export function createGpuView(options: {
 					await readings[turn % BATCHES];
 					if (stopped()) return null;
 					if (held.gone) break;
-					const batch = order.subarray(at, at + BATCH);
+					const chunk = Math.min(BATCH, Math.max(1024, Math.ceil(pace.units / 64) * 64));
+					const batch = order.subarray(at, at + chunk);
 					const sample = new Uint32Array((RUN * UNIFORM_STRIDE) / 4);
 					for (let s = from; s < to; s++) {
 						const o = ((s - from) * UNIFORM_STRIDE) / 4;
@@ -620,7 +744,8 @@ export function createGpuView(options: {
 				const pass = encoder.beginComputePass();
 				pass.setPipeline(pipeline);
 				const all = [0, 1, 2, 3, 4, 5, 6, 7].map(entry);
-				pass.setBindGroup(0, device.createBindGroup({ layout, entries: all }), [0]);
+				const warmViewGroup = device.createBindGroup({ layout, entries: all });
+				pass.setBindGroup(0, warmViewGroup, [0]);
 				pass.dispatchWorkgroups(1);
 				for (const other of [probes, paths]) {
 					pass.setPipeline(other);
@@ -628,11 +753,15 @@ export function createGpuView(options: {
 				}
 				pass.setPipeline(lists);
 				const some = [0, 1, 2, 3, 4, 6].map(entry);
-				const group = { layout: lists.getBindGroupLayout(0), entries: some };
-				pass.setBindGroup(0, device.createBindGroup(group));
+				const warmListLayout = lists.getBindGroupLayout(0);
+				const warmListGroup = device.createBindGroup({ layout: warmListLayout, entries: some });
+				pass.setBindGroup(0, warmListGroup);
 				pass.dispatchWorkgroups(1);
 				pass.end();
 				device.queue.submit([encoder.finish()]);
+				releaseGpuObject(device, warmViewGroup);
+				releaseGpuObject(device, warmListGroup);
+				releaseGpuObject(device, warmListLayout);
 				await device.queue.onSubmittedWorkDone();
 				for (const part of parts) part.destroy();
 			} catch {
@@ -743,7 +872,11 @@ export function createGpuView(options: {
 				return null;
 			}
 		},
-		release: drop,
+		release: () => {
+			retainedDisplay?.dispose();
+			retainedDisplay = null;
+			drop();
+		},
 		status: () => status,
 	};
 }

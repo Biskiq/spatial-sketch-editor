@@ -9,6 +9,7 @@ import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import {
 	hasRoom,
 	MAP_READ,
+	releaseGpuObject,
 	USAGE,
 	type GpuBuffer,
 	type GpuDevice,
@@ -26,7 +27,7 @@ export const RUN = 16;
 /** Uniforms of one sample, at an offset that every device takes. */
 export const UNIFORM_STRIDE = 512;
 /** What one submission should take, in milliseconds, and how many may wait on the GPU. */
-const SUBMISSION_MS = 6;
+const SUBMISSION_MS = 10;
 const AHEAD = 2;
 
 /** Units of work that fill one submission. It is kept from job to job. */
@@ -42,19 +43,21 @@ export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) 
 	let since = 0;
 	return {
 		async submit(commands: unknown, units: number): Promise<void> {
+			// When nothing is already in flight, the measured wall time includes Canvas RAF slot
+			// scheduling wait (~16.7 ms), not just GPU execution time. Ignore normal idle latency
+			// and only clamp on unmistakable GPU overruns (> 60 ms).
 			const idle = waiting.length === 0;
-			device.queue.submit([commands]);
 			const sent = performance.now();
+			device.queue.submit([commands]);
 			waiting.push(
 				device.queue.onSubmittedWorkDone().then(() => {
 					const now = performance.now();
 					const ms = now - Math.max(since, sent);
 					since = now;
 					onDone(ms);
-					// After a pause the answer takes a while whatever the work: that says nothing.
-					if (idle) return;
 					const fits = (units * aim) / Math.max(0.1, ms);
-					pace.units = Math.max(64, Math.min(2 * pace.units, 0.5 * (pace.units + fits)));
+					if (idle) return;
+					pace.units = Math.max(256, Math.min(2 * pace.units, 0.5 * (pace.units + fits)));
 				}, lost),
 			);
 			while (waiting.length >= AHEAD) await waiting.shift();
@@ -134,8 +137,10 @@ export async function openBatches(options: {
 	const close = () => {
 		if (closed) return;
 		closed = true;
-		for (const { list, sums, uniform, result } of slots)
+		for (const { list, sums, uniform, result, group } of slots) {
+			releaseGpuObject(device, group);
 			for (const part of [list, sums, uniform, result]) part.destroy();
+		}
 		lease?.release();
 	};
 	const room = await hasRoom(device, () => {

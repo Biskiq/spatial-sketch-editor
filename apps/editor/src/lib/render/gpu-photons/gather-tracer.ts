@@ -41,7 +41,6 @@ import {
 	GATHER_SHEET_TIERS,
 	GATHER_UNIFORM_WORDS,
 	gatherProgram,
-	gatherReducedRecord,
 	SAMPLE,
 } from './wgsl/gather';
 
@@ -84,6 +83,7 @@ export function createGpuGatherTracer(options: {
 			record: GATHER_RECORD,
 			row: GATHER_SAMPLE,
 			key: SAMPLE.key,
+			initialUnits: 8192,
 		},
 		options,
 	);
@@ -99,11 +99,12 @@ export function createGpuGatherTracer(options: {
 					entry: 'gatherDirectReduced',
 					uniformWords: GATHER_UNIFORM_WORDS,
 					asked: GATHER_ASKED,
-					record: gatherReducedRecord(tracked),
+					record: GATHER_RECORD,
 					row: GATHER_SAMPLE,
-					key: SAMPLE.key,
-					items: DIRECT_BATCH_ITEMS / Math.max(1, tracked / 32),
-					rowsPerItem: 0,
+					key: 0,
+					items: DIRECT_BATCH_ITEMS,
+					rowsPerItem: 8,
+					initialUnits: 8192,
 				},
 				options,
 			);
@@ -261,7 +262,6 @@ export function createGpuGatherTracer(options: {
 			sheetPaths,
 			sheetIndexByPath,
 		} = base;
-		const record = gatherReducedRecord(tracked);
 		const trackedSheetCount = Math.min(sheetPaths.length, tracked);
 		const trackedSheetPaths = sheetPaths.slice(0, trackedSheetCount);
 		const litMap = new Map<number, number>();
@@ -324,8 +324,8 @@ export function createGpuGatherTracer(options: {
 				}
 				return asked;
 			},
-			// biome-ignore lint/correctness/useYield: direct reduced assemble is a tight typed-array unpack.
-			*assemble(request, { records }) {
+			// biome-ignore lint/correctness/useYield: compact sparse direct gather unpack.
+			*assemble(request, { records, rows, starts }) {
 				const { from, to } = request;
 				const batches = batchesOf(request);
 				const count = to - from;
@@ -337,20 +337,24 @@ export function createGpuGatherTracer(options: {
 				const lit = new Float64Array(batches * 2);
 				const sheetLit =
 					trackedSheetCount > 0 ? new Float64Array(batches * trackedSheetCount * 3) : undefined;
-				const floats = new Float32Array(records.buffer, records.byteOffset, records.length);
+				const rowFloats = new Float32Array(rows.buffer, rows.byteOffset, rows.length);
 
+				// First pass: verify ok flags, count queries, and count cells with U-moments.
 				let momCount = 0;
-				if (!isShown) {
-					for (let i = 0; i < count; i++) {
-						let anyLit = false;
-						for (let b = 0; b < batches; b++) {
-							if (records[(i * batches + b) * record + 14] !== 0) {
-								anyLit = true;
-								break;
-							}
+				for (let i = 0; i < count; i++) {
+					let anyU = false;
+					for (let b = 0; b < batches; b++) {
+						const itemIdx = i * batches + b;
+						const recAt = itemIdx * GATHER_RECORD;
+						if (records[recAt] !== 1) return null;
+						work.queries += records[recAt + 1]!;
+						if (!isShown && !anyU) {
+							const r0 = starts[itemIdx]!;
+							const r1 = starts[itemIdx + 1]!;
+							if (r0 < r1 && rows[r0 * GATHER_SAMPLE + 14] !== 0) anyU = true;
 						}
-						if (anyLit) momCount++;
 					}
+					if (anyU) momCount++;
 				}
 				const momCells = !isShown && momCount > 0 ? new Uint32Array(momCount) : null;
 				const momValues = !isShown && momCount > 0 ? new Float64Array(momCount * 4) : null;
@@ -369,52 +373,62 @@ export function createGpuGatherTracer(options: {
 						sh1 = 0,
 						sh2 = 0;
 					for (let b = 0; b < batches; b++) {
-						const baseAt = (i * batches + b) * record;
-						if (records[baseAt] !== 1) return null;
-						work.queries += records[baseAt + 1]!;
-						if (shown) {
-							sh0 += floats[baseAt + 2]!;
-							sh1 += floats[baseAt + 3]!;
-							sh2 += floats[baseAt + 4]!;
-						}
-						const sr = floats[baseAt + 5]!;
-						const sg = floats[baseAt + 6]!;
-						const sb = floats[baseAt + 7]!;
-						const lMax = floats[baseAt + 8]!;
-						const lCnt = records[baseAt + 9]!;
-						const dst = (b * count + i) * 3;
-						sums[dst] = sr;
-						sums[dst + 1] = sg;
-						sums[dst + 2] = sb;
-						flux[b * 3]! += sr * area;
-						flux[b * 3 + 1]! += sg * area;
-						flux[b * 3 + 2]! += sb * area;
-						lit[b * 2]! += lCnt;
-						if (lMax > lit[b * 2 + 1]!) lit[b * 2 + 1] = lMax;
-						if (sheetLit) {
-							for (let s = 0; s < trackedSheetCount; s++) {
-								const sWord = baseAt + 52 + s * 3;
-								const sPos = records[sWord]!;
-								if (sPos === 0) continue;
-								const dstS = (b * trackedSheetCount + s) * 3;
-								sheetLit[dstS]! += sPos;
-								sheetLit[dstS + 1]! += floats[sWord + 1]!;
-								const sMax = floats[sWord + 2]!;
-								if (sMax > sheetLit[dstS + 2]!) sheetLit[dstS + 2] = sMax;
+						const itemIdx = i * batches + b;
+						const r0 = starts[itemIdx]!;
+						const r1 = starts[itemIdx + 1]!;
+						if (r0 === r1) continue;
+						for (let r = r0; r < r1; r++) {
+							const at = r * GATHER_SAMPLE;
+							const tag = rows[at + 1]!;
+							if (tag === 0) {
+								const lMax = rowFloats[at + 2]!;
+								const lCnt = rows[at + 3]!;
+								if (shown) {
+									sh0 += rowFloats[at + 4]!;
+									sh1 += rowFloats[at + 5]!;
+									sh2 += rowFloats[at + 6]!;
+								}
+								const sr = rowFloats[at + 7]!;
+								const sg = rowFloats[at + 8]!;
+								const sb = rowFloats[at + 9]!;
+								const dst = (b * count + i) * 3;
+								sums[dst] = sr;
+								sums[dst + 1] = sg;
+								sums[dst + 2] = sb;
+								flux[b * 3]! += sr * area;
+								flux[b * 3 + 1]! += sg * area;
+								flux[b * 3 + 2]! += sb * area;
+								lit[b * 2]! += lCnt;
+								if (lMax > lit[b * 2 + 1]!) lit[b * 2 + 1] = lMax;
+								if (momCells && rows[at + 14] !== 0) {
+									if (!cellLit) {
+										cellLit = true;
+										momCells[mIdx] = from + i;
+									}
+									m0 += rowFloats[at + 10]!;
+									m1 += rowFloats[at + 11]!;
+									m2 += rowFloats[at + 12]!;
+									m3 += rowFloats[at + 13]!;
+								}
+							} else if (tag >= 1 && tag <= 3) {
+								if (momBands && cellLit) {
+									const bOff = mIdx * U_BAND_STRIDE + (tag - 1) * 12;
+									for (let k = 0; k < 12; k++) momBands[bOff + k]! += rowFloats[at + 4 + k]!;
+								}
+							} else if (tag === 4 && sheetLit) {
+								const nSheets = rows[at + 2]!;
+								for (let k = 0; k < nSheets; k++) {
+									const sBase = at + 4 + k * 4;
+									const s = rows[sBase]!;
+									if (s >= trackedSheetCount) continue;
+									const sPos = rows[sBase + 1]!;
+									const dstS = (b * trackedSheetCount + s) * 3;
+									sheetLit[dstS]! += sPos;
+									sheetLit[dstS + 1]! += rowFloats[sBase + 2]!;
+									const sMax = rowFloats[sBase + 3]!;
+									if (sMax > sheetLit[dstS + 2]!) sheetLit[dstS + 2] = sMax;
+								}
 							}
-						}
-						if (momCells && records[baseAt + 14] !== 0) {
-							if (!cellLit) {
-								cellLit = true;
-								momCells[mIdx] = from + i;
-							}
-							m0 += floats[baseAt + 10]!;
-							m1 += floats[baseAt + 11]!;
-							m2 += floats[baseAt + 12]!;
-							m3 += floats[baseAt + 13]!;
-							const bOff = mIdx * U_BAND_STRIDE;
-							const recBands = baseAt + 16;
-							for (let k = 0; k < U_BAND_STRIDE; k++) momBands![bOff + k]! += floats[recBands + k]!;
 						}
 					}
 					if (shown) {

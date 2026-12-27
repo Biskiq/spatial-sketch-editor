@@ -11,6 +11,7 @@ import {
 	hasRoom,
 	MAP_READ,
 	openDevice,
+	releaseGpuObject,
 	USAGE,
 	type GpuBuffer,
 	type GpuDevice,
@@ -48,6 +49,8 @@ export type RecordKernel = {
 	/** Items of one batch, and rows for each: twice what most Worlds leave. */
 	readonly items?: number;
 	readonly rowsPerItem?: number;
+	/** Initial items per submission before pacing adapts. */
+	readonly initialUnits?: number;
 };
 
 export type RecordStatus = {
@@ -100,6 +103,7 @@ type Slot = {
 	readonly asked: GpuBuffer;
 	readonly uniform: GpuBuffer;
 	readonly result: GpuBuffer;
+	readonly landedRead: GpuBuffer;
 	readonly records: GpuBuffer;
 	readonly rows: GpuBuffer;
 	readonly landed: GpuBuffer;
@@ -143,13 +147,14 @@ export function createRecordRunner(
 	},
 ) {
 	const { capacity } = options;
-	const pace: Pace = { units: 1024 };
 	const { items: batchItems = BATCH_ITEMS, rowsPerItem = 2 } = kernel;
+	const fewest = Math.min(FEWEST, batchItems);
+	const pace: Pace = { units: kernel.initialUnits ?? Math.min(2048, batchItems) };
 	const hasRows = rowsPerItem > 0;
 	const batchRows = Math.floor(batchItems * rowsPerItem);
 	const sizes = {
 		asked: batchItems * kernel.asked * 4,
-		uniform: (batchItems / FEWEST) * UNIFORM_STRIDE,
+		uniform: Math.ceil(batchItems / fewest) * UNIFORM_STRIDE,
 		records: batchItems * kernel.record * 4,
 		// A binding cannot be empty.
 		rows: Math.max(16, batchRows * kernel.row * 4),
@@ -284,6 +289,7 @@ export function createRecordRunner(
 					rows,
 					landed,
 					result: buffer(resultBytes, USAGE.read | USAGE.to),
+					landedRead: buffer(LANDED_BYTES, USAGE.read | USAGE.to),
 					group: device.createBindGroup({
 						layout,
 						entries: bound.map((part, binding) => ({
@@ -329,7 +335,7 @@ export function createRecordRunner(
 			};
 		});
 		for (let first = 0, piece = 0; first < total; piece++) {
-			const fits = FEWEST * Math.max(1, Math.round(pace.units / FEWEST));
+			const fits = fewest * Math.max(1, Math.round(pace.units / fewest));
 			const count = Math.min(fits, total - first);
 			const words = uniforms.slice();
 			words.set([first, count, batchRows], PIECE_WORD);
@@ -346,34 +352,62 @@ export function createRecordRunner(
 			pass.end();
 			first += count;
 			if (first === total) {
-				const into = slot.result;
-				encoder.copyBufferToBuffer(slot.landed, 0, into, 0, LANDED_BYTES);
-				encoder.copyBufferToBuffer(slot.records, 0, into, LANDED_BYTES, recordBytes);
-				if (hasRows)
-					encoder.copyBufferToBuffer(slot.rows, 0, into, LANDED_BYTES + sizes.records, sizes.rows);
+				if (hasRows) {
+					encoder.copyBufferToBuffer(slot.landed, 0, slot.landedRead, 0, LANDED_BYTES);
+				} else {
+					encoder.copyBufferToBuffer(slot.landed, 0, slot.result, 0, LANDED_BYTES);
+					encoder.copyBufferToBuffer(slot.records, 0, slot.result, LANDED_BYTES, recordBytes);
+				}
 			}
 			await pacer.submit(encoder.finish(), count);
 		}
 		if (failure) return null;
-		const mapBytes = hasRows
-			? LANDED_BYTES + sizes.records + sizes.rows
-			: LANDED_BYTES + recordBytes;
-		await slot.result.mapAsync(MAP_READ, 0, mapBytes);
-		const mapped = slot.result.getMappedRange(0, mapBytes);
-		const landed = hasRows ? new Uint32Array(mapped, 0, 1)[0]! : 0;
-		const full = hasRows && landed > batchRows;
-		const read = full
-			? null
-			: {
-					records: new Uint32Array(mapped, LANDED_BYTES, recordBytes / 4).slice(),
-					rows: hasRows
-						? new Uint32Array(mapped, LANDED_BYTES + sizes.records, landed * kernel.row).slice()
-						: nothing,
+		let landed = 0;
+		let mapBytes = LANDED_BYTES + recordBytes;
+		let read: { records: Uint32Array; rows: Uint32Array } | null = null;
+		if (hasRows) {
+			await slot.landedRead.mapAsync(MAP_READ, 0, LANDED_BYTES);
+			landed = new Uint32Array(slot.landedRead.getMappedRange(0, LANDED_BYTES), 0, 1)[0]!;
+			slot.landedRead.unmap();
+			if (landed > batchRows) {
+				status = {
+					...status,
+					mapCount: status.mapCount + 1,
+					mappedBytes: status.mappedBytes + LANDED_BYTES,
 				};
-		slot.result.unmap();
+				return 'full';
+			}
+			const activeRowBytes = landed * kernel.row * 4;
+			const copyEnc = device.createCommandEncoder();
+			copyEnc.copyBufferToBuffer(slot.records, 0, slot.result, 0, recordBytes);
+			if (activeRowBytes > 0) {
+				copyEnc.copyBufferToBuffer(slot.rows, 0, slot.result, recordBytes, activeRowBytes);
+			}
+			device.queue.submit([copyEnc.finish()]);
+			const compactBytes = recordBytes + activeRowBytes;
+			mapBytes = LANDED_BYTES + compactBytes;
+			await slot.result.mapAsync(MAP_READ, 0, compactBytes);
+			const mapped = slot.result.getMappedRange(0, compactBytes);
+			read = {
+				records: new Uint32Array(mapped, 0, recordBytes / 4).slice(),
+				rows:
+					activeRowBytes > 0
+						? new Uint32Array(mapped, recordBytes, landed * kernel.row).slice()
+						: nothing,
+			};
+			slot.result.unmap();
+		} else {
+			await slot.result.mapAsync(MAP_READ, 0, mapBytes);
+			const mapped = slot.result.getMappedRange(0, mapBytes);
+			read = {
+				records: new Uint32Array(mapped, LANDED_BYTES, recordBytes / 4).slice(),
+				rows: nothing,
+			};
+			slot.result.unmap();
+		}
 		status = {
 			...status,
-			mapCount: status.mapCount + 1,
+			mapCount: status.mapCount + (hasRows ? 2 : 1),
 			mappedBytes: status.mappedBytes + mapBytes,
 		};
 		options.onMap?.({
@@ -437,12 +471,24 @@ export function createRecordRunner(
 			const orders: Order<Request, Block>[] = [];
 			let out = 0;
 			let flushing = false;
-			const own: { buffers: GpuBuffer[]; lease: CapacityLease | null } = {
+			const own: {
+				buffers: GpuBuffer[];
+				groups: unknown[];
+				device: GpuDevice | null;
+				lease: CapacityLease | null;
+			} = {
 				buffers: [],
+				groups: [],
+				device: null,
 				lease: null,
 			};
 			const close = () => {
 				if (busy) return;
+				if (own.device) {
+					for (const group of own.groups.splice(0)) releaseGpuObject(own.device, group);
+				} else {
+					own.groups.length = 0;
+				}
 				for (const buffer of own.buffers.splice(0)) buffer.destroy();
 				own.lease?.release();
 				own.lease = null;
@@ -459,9 +505,15 @@ export function createRecordRunner(
 				.then((opened) => {
 					busy--;
 					if (!opened || ended) {
+						if (opened) {
+							own.device = opened.held.device;
+							for (const slot of opened.slots) own.groups.push(slot.group);
+						}
 						end();
 						return false;
 					}
+					own.device = opened.held.device;
+					for (const slot of opened.slots) own.groups.push(slot.group);
 					now = opened;
 					idle.push(...opened.slots);
 					onRoom?.();

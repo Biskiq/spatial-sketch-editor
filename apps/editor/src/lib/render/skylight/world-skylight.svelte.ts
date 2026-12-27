@@ -60,6 +60,8 @@ export function provideSpatialSkylight(
 		}) => void;
 		/** Optional qualification gate; absent means the production caustic product is always read. */
 		readonly causticGate?: () => boolean;
+		/** True when DEV pass capture requires full CPU radiance/channel readbacks. */
+		readonly wantsReadback?: () => boolean;
 	},
 	/** What a gesture shows before it is accepted. */
 	gesture?: {
@@ -200,6 +202,7 @@ export function provideSpatialSkylight(
 				shadingMemo,
 				causticNavigation ? (request) => causticNavigation.observe(request) : undefined,
 				gesture?.drawnOnly,
+				telemetry?.wantsReadback,
 			)
 		: null;
 	if (g3 === null) causticNavigation?.dispose();

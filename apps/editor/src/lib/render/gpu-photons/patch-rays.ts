@@ -247,6 +247,7 @@ export function createGpuPatchRays(options: {
 			key: 0,
 			items: BATCH_RAYS,
 			rowsPerItem: 0,
+			initialUnits: 4096,
 		},
 		options,
 	);

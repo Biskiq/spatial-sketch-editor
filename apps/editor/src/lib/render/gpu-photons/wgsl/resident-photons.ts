@@ -23,7 +23,7 @@ import { LANES_WGSL, STRIDE } from './lanes';
 import { OCCURRENCE, ROULETTE_START, SOURCE_FLAG } from './photons';
 import { SHEET_WGSL } from './sheet';
 
-export const RESIDENT_UNIFORM_WORDS = 36;
+export const RESIDENT_UNIFORM_WORDS = 40;
 export const MAX_PENDING_DEPS = 32;
 /** Fixed header words in `metaOut` before per-caster stats and `undecidedList`. */
 export const META_LEDGER_WORDS = 16; // 8 × 64-bit i64 fixed-point energy fields
@@ -43,6 +43,7 @@ struct Uniforms {
 	noteScale: vec4f,
 	noteCells: vec4u,
 	casterCount: u32, maxUndecided: u32, writeNotes: u32, metaStride: u32,
+	noteOffset: u32, noteStride: u32, _pad0: u32, _pad1: u32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
@@ -52,6 +53,7 @@ struct Uniforms {
 @group(0) @binding(5) var<storage, read_write> accumLeaf: array<atomic<u32>>;
 @group(0) @binding(6) var<storage, read_write> accumU: array<atomic<u32>>;
 @group(0) @binding(7) var<storage, read_write> metaOut: array<atomic<u32>>;
+@group(0) @binding(8) var<storage, read_write> notesOut: array<vec2u>;
 
 fn numbers(row: u32) -> vec4u { return bitcast<vec4u>(launch[row]); }
 fn launchFloat(row: u32, i: u32) -> f32 { return launch[row + (i >> 2u)][i & 3u]; }
@@ -214,16 +216,23 @@ fn addI64U(idx: u32, val: f32, invQ: f32, randU: f32) {
 	atomicAdd(&accumU[idx + 1u], limbs.y + carry);
 }
 fn addI64Meta(idx: u32, val: f32, invQ: f32) {
-	let limbs = toSigned64(val, invQ, 0.5);
+	let limbs = signed64(toSigned64(val, invQ, 0.5));
 	if (limbs.x == 0u && limbs.y == 0u) { return; }
 	let oldLo = atomicAdd(&metaOut[idx], limbs.x);
 	let carry = select(0u, 1u, oldLo + limbs.x < oldLo);
 	atomicAdd(&metaOut[idx + 1u], limbs.y + carry);
 }
+fn addSignedU32Meta(idx: u32, val: u32) {
+	if (val == 0u) { return; }
+	let delta = select(0u - val, val, u.signDir >= 0.);
+	atomicAdd(&metaOut[idx], delta);
+}
 fn addCasterStat(baseIdx: u32, rootScore: f32, invQ: f32) {
-	atomicAdd(&metaOut[baseIdx], 1u);
+	addSignedU32Meta(baseIdx, 1u);
 	addI64Meta(baseIdx + 1u, rootScore, invQ);
-	atomicMax(&metaOut[baseIdx + 3u], bitcast<u32>(rootScore));
+	if (u.signDir >= 0.) {
+		atomicMax(&metaOut[baseIdx + 3u], bitcast<u32>(rootScore));
+	}
 }
 
 /** 2D point-triangle distance squared (zero inside triangle), matching gpu-view/wgsl/caustic.ts. */
@@ -852,11 +861,20 @@ fn step() -> bool {
 
 	let mBase = u.replicateIdx * u.metaStride;
 	if (undecided) {
+		if (u.noteStride > 0u && u.signDir > 0.) {
+			let nIdx = u.replicateIdx * u.noteStride + u.noteOffset + root;
+			notesOut[nIdx] = vec2u(0xffffffffu, 0xffffffffu);
+		}
 		let idx = atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 6}u], 1u);
 		if (idx < u.maxUndecided) {
 			atomicStore(&metaOut[mBase + ${META_CASTER_BASE}u + ${2 * META_CASTER_STRIDE}u * u.casterCount + idx], (u.writeNotes << 16u) | (root & 0xffffu));
 		}
 		return;
+	}
+
+	if (u.noteStride > 0u && u.signDir > 0.) {
+		let nIdx = u.replicateIdx * u.noteStride + u.noteOffset + root;
+		notesOut[nIdx] = note;
 	}
 
 	// Settled root: commit all buffered deposits atomically into resident signed 64-bit integer buffers!
@@ -920,22 +938,22 @@ fn step() -> bool {
 		}
 	}
 
-	// Energy ledger + counts (exact fixed-point i64 + u32 atomics)
-	addI64Meta(mBase + 0u, sign * launchPower, u.invLedgerQuantum);
-	addI64Meta(mBase + 2u, sign * diffuse, u.invLedgerQuantum);
-	addI64Meta(mBase + 4u, sign * absorbed, u.invLedgerQuantum);
-	addI64Meta(mBase + 6u, sign * escaped, u.invLedgerQuantum);
-	addI64Meta(mBase + 8u, sign * intercepted, u.invLedgerQuantum);
-	addI64Meta(mBase + 10u, sign * omitted, u.invLedgerQuantum);
-	addI64Meta(mBase + 12u, sign * residual, u.invLedgerQuantum);
-	addI64Meta(mBase + 14u, sign * sensorPower, u.invLedgerQuantum);
-	atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS}u], queries);
-	atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 1}u], coincident);
-	atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 2}u], kills);
-	atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 3}u], depositCount);
-	if ((state & ${ROOT_STATE.truncated}u) != 0u) { atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 4}u], 1u); }
-	atomicOr(&metaOut[mBase + ${META_LEDGER_WORDS + 5}u], labels);
-	if ((state & ${ROOT_STATE.missed}u) != 0u) { atomicAdd(&metaOut[mBase + ${META_LEDGER_WORDS + 7}u], 1u); }
+	// Energy ledger + counts (exact fixed-point i64 + signed u32 atomics, exact under sum - old + new)
+	addI64Meta(mBase + 0u, launchPower, u.invLedgerQuantum);
+	addI64Meta(mBase + 2u, diffuse, u.invLedgerQuantum);
+	addI64Meta(mBase + 4u, absorbed, u.invLedgerQuantum);
+	addI64Meta(mBase + 6u, escaped, u.invLedgerQuantum);
+	addI64Meta(mBase + 8u, intercepted, u.invLedgerQuantum);
+	addI64Meta(mBase + 10u, omitted, u.invLedgerQuantum);
+	addI64Meta(mBase + 12u, residual, u.invLedgerQuantum);
+	addI64Meta(mBase + 14u, sensorPower, u.invLedgerQuantum);
+	addSignedU32Meta(mBase + ${META_LEDGER_WORDS}u, queries);
+	addSignedU32Meta(mBase + ${META_LEDGER_WORDS + 1}u, coincident);
+	addSignedU32Meta(mBase + ${META_LEDGER_WORDS + 2}u, kills);
+	addSignedU32Meta(mBase + ${META_LEDGER_WORDS + 3}u, depositCount);
+	if ((state & ${ROOT_STATE.truncated}u) != 0u) { addSignedU32Meta(mBase + ${META_LEDGER_WORDS + 4}u, 1u); }
+	if (sign >= 0.) { atomicOr(&metaOut[mBase + ${META_LEDGER_WORDS + 5}u], labels); }
+	if ((state & ${ROOT_STATE.missed}u) != 0u) { addSignedU32Meta(mBase + ${META_LEDGER_WORDS + 7}u, 1u); }
 	if (rootScore > 0.) {
 		if (caster != ${NO_CASTER}u && caster < u.casterCount) {
 			addCasterStat(mBase + ${META_CASTER_BASE}u + ${META_CASTER_STRIDE}u * caster, rootScore, u.invLedgerQuantum);

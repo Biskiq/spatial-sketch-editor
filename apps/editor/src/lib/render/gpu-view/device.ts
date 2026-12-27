@@ -12,6 +12,18 @@ export type GpuBuffer = {
 	getMappedRange(offset: number, size: number): ArrayBuffer;
 	unmap(): void;
 };
+export type GpuTexture = {
+	readonly size: readonly [number, number];
+	readonly format: string;
+	createView(): unknown;
+	destroy(): void;
+};
+export type ResidentPassTextures = {
+	readonly color: GpuTexture;
+	readonly albedo: GpuTexture;
+	readonly normal: GpuTexture;
+	readonly display: GpuTexture;
+};
 export type GpuPipeline = { getBindGroupLayout(index: number): unknown };
 type GpuPass = {
 	setPipeline(pipeline: GpuPipeline): void;
@@ -28,6 +40,8 @@ export type GpuEncoder = {
 export type GpuDevice = {
 	/** What one submission should take here, in milliseconds, when it is not the usual. */
 	readonly submissionMs?: number;
+	/** True when this handle relays to a Canvas `serveDevice` (already serialized under I1). */
+	readonly relayed?: true;
 	readonly limits: {
 		readonly maxBufferSize: number;
 		readonly maxStorageBufferBindingSize: number;
@@ -46,11 +60,21 @@ export type GpuDevice = {
 		onSubmittedWorkDone(): Promise<void>;
 	};
 	createBuffer(descriptor: { size: number; usage: number }): GpuBuffer;
+	createTexture?(descriptor: {
+		size: readonly [number, number];
+		format: string;
+		usage: number;
+	}): GpuTexture;
 	createShaderModule(descriptor: { code: string }): unknown;
 	createBindGroupLayout(descriptor: object): unknown;
 	createPipelineLayout(descriptor: object): unknown;
 	createComputePipelineAsync(descriptor: object): Promise<GpuPipeline>;
 	createBindGroup(descriptor: object): unknown;
+	/** Exports Canvas-resident pass textures by handle key so display denoiser/overlay read them directly without readback. */
+	exportResidentPass?(key: string, textures: ResidentPassTextures): void;
+	dropResidentPass?(key: string): void;
+	/** Releases a non-buffer handle (e.g. a transient bind group) on a relayed device. */
+	releaseObject?(object: unknown): void;
 	createCommandEncoder(): GpuEncoder;
 	pushErrorScope(filter: 'out-of-memory' | 'validation'): void;
 	popErrorScope(): Promise<unknown>;
@@ -67,10 +91,21 @@ type Gpu = {
 	} | null>;
 };
 
-/** `GPUBufferUsage`, `GPUMapMode` and `GPUShaderStage`, as numbers. */
+/** `GPUBufferUsage`, `GPUMapMode`, `GPUTextureUsage` and `GPUShaderStage`, as numbers. */
 export const USAGE = { read: 0x01, from: 0x04, to: 0x08, uniform: 0x40, storage: 0x80 } as const;
+export const TEXTURE_USAGE = {
+	copySrc: 0x01,
+	copyDst: 0x02,
+	sampled: 0x04,
+	storage: 0x08,
+} as const;
 export const MAP_READ = 0x01;
 export const COMPUTE = 0x4;
+
+/** Releases a transient non-buffer GPU handle (such as a bind group or layout) when relayed. */
+export function releaseGpuObject(device: GpuDevice, object: unknown): void {
+	if (object != null) device.releaseObject?.(object);
+}
 
 /**
  * Whether the device had room for what `make` creates. A buffer without memory does not throw: all

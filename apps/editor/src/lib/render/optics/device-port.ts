@@ -56,27 +56,38 @@ export function lendDevice(
 	worker.postMessage({ kind: 'gpu-device', port: port2 } satisfies DeviceMessage, [port2]);
 	let service: ReturnType<typeof serveDevice> | null = null;
 	let ended = false;
+	let ownDevice: GpuDevice | null = null;
 	void device()
 		.catch(() => null)
 		.then((own) => {
 			if (ended) return;
+			ownDevice = own;
 			service = serveDevice({
 				port: port1 as unknown as RelayPort,
 				device: own,
 				group: async (submit) => {
 					submit();
-					const retired = own!.queue.onSubmittedWorkDone().then(
-						() => null,
-						(error: unknown) => `gpu-device-lost:${String(error).slice(0, 200)}`,
-					);
+					// When `own` is already relayed to the Canvas `serveDevice`, I1 single-group
+					// serialization and retirement-safe drops are enforced at the Canvas hop; avoid
+					// a redundant double-hop `onSubmittedWorkDone` stall between every 2 submits.
+					// Confirmed retirement is still awaited on `close()` and on explicit `settled`.
+					const retired = own?.relayed
+						? Promise.resolve(null)
+						: own!.queue.onSubmittedWorkDone().then(
+								() => null,
+								(error: unknown) => `gpu-device-lost:${String(error).slice(0, 200)}`,
+							);
 					return { error: null, retired };
 				},
 			});
 		});
-	return () => {
+	return async () => {
 		ended = true;
-		if (service) return service.close('returned');
+		if (service) {
+			await service.close('returned');
+			if (ownDevice?.relayed) await ownDevice.queue.onSubmittedWorkDone().catch(() => {});
+			return;
+		}
 		port1.close();
-		return Promise.resolve();
 	};
 }

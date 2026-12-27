@@ -11,6 +11,7 @@
  */
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { gpuDone, type SlotRun } from '../optics/gpu-slot';
+import type { ResidentPassTextures } from '../gpu-view/device';
 import { GUIDE_CHANNELS } from './guide-images';
 import type { TracePass } from './host';
 
@@ -144,6 +145,8 @@ export function createDisplayDenoiser(options: {
 	readonly owner: string;
 	/** Gives work its turn in the GPU slot of the Canvas; null when that takes no more. */
 	readonly group?: (work: () => Promise<void>) => Promise<SlotRun | null>;
+	/** Resolves Canvas-resident pass textures exported by the GPU tile resolver (skips `writeTexture`). */
+	readonly residentTextures?: (key: string) => ResidentPassTextures | null;
 }): DisplayDenoiser {
 	let device: GpuDevice | null = null;
 	let network: Promise<Network> | null = null;
@@ -277,23 +280,36 @@ export function createDisplayDenoiser(options: {
 	): Promise<GpuTexture | null> {
 		const { width, height } = pass;
 		loaded.begin();
-		const upload = (to: GpuTexture, data: Float32Array) =>
-			current.queue.writeTexture({ texture: to }, data, { bytesPerRow: width * 16 }, [
-				width,
-				height,
-			]);
-		upload(color, pass.radiance);
-		guides.forEach((guide, image) => {
-			const texels = new Float32Array(width * height * 4);
-			for (let pixel = 0; pixel < width * height; pixel++)
-				for (let c = 0; c < 3; c++)
-					texels[pixel * 4 + c] = pass.guides[pixel * GUIDE_CHANNELS + image * 3 + c]!;
-			upload(guide, texels);
-		});
+		const resident = pass.residentKey
+			? (options.residentTextures?.(pass.residentKey) ?? null)
+			: null;
+		let colorTex: GpuTexture = color;
+		let albedoTex: GpuTexture = guides[0]!;
+		let normalTex: GpuTexture = guides[1]!;
+		if (resident) {
+			colorTex = resident.color as unknown as GpuTexture;
+			albedoTex = resident.albedo as unknown as GpuTexture;
+			normalTex = resident.normal as unknown as GpuTexture;
+		} else {
+			if (pass.radiance.length < width * height * 4) return null;
+			const upload = (to: GpuTexture, data: Float32Array) =>
+				current.queue.writeTexture({ texture: to }, data, { bytesPerRow: width * 16 }, [
+					width,
+					height,
+				]);
+			upload(color, pass.radiance);
+			guides.forEach((guide, image) => {
+				const texels = new Float32Array(width * height * 4);
+				for (let pixel = 0; pixel < width * height; pixel++)
+					for (let c = 0; c < 3; c++)
+						texels[pixel * 4 + c] = pass.guides[pixel * GUIDE_CHANNELS + image * 3 + c]!;
+				upload(guide, texels);
+			});
+		}
 		await loaded.denoiseTextures({
-			color,
-			albedo: guides[0],
-			normal: guides[1],
+			color: colorTex,
+			albedo: albedoTex,
+			normal: normalTex,
 			hdr: true,
 			output: clean,
 		});
@@ -311,7 +327,7 @@ export function createDisplayDenoiser(options: {
 			0,
 			current.createBindGroup({
 				layout: finish.getBindGroupLayout(0),
-				entries: [clean, color, tile].map((resource, binding) => ({
+				entries: [clean, colorTex, tile].map((resource, binding) => ({
 					binding,
 					resource: resource.createView(),
 				})),

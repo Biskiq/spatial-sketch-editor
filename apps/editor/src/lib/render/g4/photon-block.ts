@@ -231,6 +231,7 @@ export function* recordedPilotSteps(input: {
 			...(caster === NO_CASTER ? {} : { firstCasterOccurrencePath: records.paths[caster]! }),
 			closedRoot: { deposits },
 			stats: { queries: records.roots[at + ROOT.queries]! },
+			note: [records.roots[at + ROOT.note]!, records.roots[at + ROOT.note + 1]!],
 		};
 	};
 	for (let index = 0; index < range.count; index++) {

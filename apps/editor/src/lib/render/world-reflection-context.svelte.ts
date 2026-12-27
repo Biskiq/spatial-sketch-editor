@@ -349,6 +349,7 @@ export function provideWorldReflections(
 						reattachCausticTelemetry?.();
 					},
 					causticGate: () => causticQualificationEnabled,
+					wantsReadback: () => capturePasses,
 				}
 			: undefined,
 		{

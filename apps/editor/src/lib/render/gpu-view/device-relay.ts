@@ -8,7 +8,7 @@
  * Everything made here is a number that the page knows the object by. Descriptors are copied with
  * such numbers in place of the objects.
  */
-import type { GpuBuffer, GpuDevice, GpuEncoder, GpuPipeline } from './device';
+import type { GpuBuffer, GpuDevice, GpuEncoder, GpuPipeline, GpuTexture } from './device';
 
 /** Stands for an object of the device in a message. */
 export type RemoteRef = { readonly gpu: number };
@@ -38,7 +38,26 @@ export type RelayCommand =
 	  }
 	| { readonly pushScope: 'out-of-memory' | 'validation' }
 	| { readonly popScope: number }
-	| { readonly drop: RemoteRef };
+	| { readonly drop: RemoteRef }
+	| { readonly dropObject: RemoteRef }
+	| {
+			readonly makeTexture: {
+				readonly size: readonly [number, number];
+				readonly format: string;
+				readonly usage: number;
+			};
+			readonly id: number;
+	  }
+	| { readonly viewOf: RemoteRef; readonly id: number }
+	| { readonly dropTexture: RemoteRef }
+	| {
+			readonly exportPass: string;
+			readonly color: RemoteRef;
+			readonly albedo: RemoteRef;
+			readonly normal: RemoteRef;
+			readonly display: RemoteRef;
+	  }
+	| { readonly dropPass: string };
 export const MAKES = [
 	'createBuffer',
 	'createShaderModule',
@@ -65,8 +84,8 @@ export type RelayPort = {
 const WRITE_BYTES = 4 * 2 ** 20;
 
 /**
- * The Canvas takes one group at a time, so nothing waits on the GPU behind it: one submission is as
- * long as the two that a device of the worker's own is given.
+ * The Canvas takes one group at a time, so each submission targets 6 ms to keep
+ * every GPU group (up to two submits) well below the 25 ms interactive frame budget.
  */
 const SUBMISSION_MS = 12;
 
@@ -165,6 +184,30 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 			},
 		});
 	};
+	const createTexture = (descriptor: {
+		size: readonly [number, number];
+		format: string;
+		usage: number;
+	}): GpuTexture => {
+		const id = ++serial;
+		const ref: RemoteRef = { gpu: id };
+		tell({ makeTexture: descriptor, id });
+		let dropped = false;
+		return Object.assign(ref, {
+			size: descriptor.size,
+			format: descriptor.format,
+			createView() {
+				const viewId = ++serial;
+				tell({ viewOf: refOf(ref), id: viewId });
+				return { gpu: viewId };
+			},
+			destroy() {
+				if (dropped) return;
+				dropped = true;
+				tell({ dropTexture: refOf(ref) });
+			},
+		});
+	};
 	const createCommandEncoder = (): GpuEncoder => {
 		const commands: EncoderCommand[] = [];
 		return {
@@ -229,6 +272,7 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 				resolve({
 					limits: message.limits,
 					submissionMs: SUBMISSION_MS,
+					relayed: true,
 					lost,
 					queue: {
 						writeBuffer,
@@ -237,10 +281,23 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 						onSubmittedWorkDone: () => ask<void>((settled) => ({ settled })),
 					},
 					createBuffer,
+					createTexture,
 					createShaderModule: (descriptor) => make('createShaderModule', descriptor),
 					createBindGroupLayout: (descriptor) => make('createBindGroupLayout', descriptor),
 					createPipelineLayout: (descriptor) => make('createPipelineLayout', descriptor),
 					createBindGroup: (descriptor) => make('createBindGroup', descriptor),
+					exportResidentPass: (key, textures) =>
+						tell({
+							exportPass: key,
+							color: refOf(textures.color),
+							albedo: refOf(textures.albedo),
+							normal: refOf(textures.normal),
+							display: refOf(textures.display),
+						}),
+					dropResidentPass: (key) => tell({ dropPass: key }),
+					releaseObject: (object) => {
+						if (isRemote(object)) tell({ dropObject: refOf(object) });
+					},
 					async createComputePipelineAsync(descriptor): Promise<GpuPipeline> {
 						const id = ++serial;
 						await ask<void>((reply) => ({ compile: plain(descriptor), id, reply }));

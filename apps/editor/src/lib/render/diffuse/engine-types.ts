@@ -91,6 +91,20 @@ export type DiffuseRequest = {
 	/** Stage 3a qualified Q-only caustic RHS; absent keeps the ordinary D1 control. */
 	caustic?: DiffuseCausticRequest;
 	/**
+	 * Optional GPU-resident coupled D1 solver callback returning a globally certified
+	 * solution (including packed-vs-FP64 perturbation bound), or `null` to fall back to CPU FP64.
+	 */
+	gpuCoupledSolve?: (input: {
+		readonly operator: import('./operator').Operator;
+		readonly send: Float64Array;
+		readonly rho: Float64Array;
+		readonly h0: Float64Array;
+		readonly seed: Float64Array | null;
+		readonly causticRhs: Float64Array;
+		readonly tolerance: number;
+		readonly maxSweeps: number;
+	}) => Promise<import('./solve').Solution | null>;
+	/**
 	 * Retain an ordinary-only D1 solution alongside a caustic-injected solve so
 	 * `closure()` always returns `B_ordinary / π` (never `B_combined / π`).
 	 */

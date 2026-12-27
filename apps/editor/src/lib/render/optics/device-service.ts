@@ -6,7 +6,13 @@
  * and what follows it waits too. Whatever was made for a worker is freed when it goes.
  */
 import { gpuDone, type SlotRun } from './gpu-slot';
-import type { GpuBuffer, GpuDevice, GpuEncoder } from '../gpu-view/device';
+import type {
+	GpuBuffer,
+	GpuDevice,
+	GpuEncoder,
+	GpuTexture,
+	ResidentPassTextures,
+} from '../gpu-view/device';
 import { MAP_READ } from '../gpu-view/device';
 import type {
 	EncoderCommand,
@@ -19,6 +25,8 @@ import type {
 export type DeviceServiceStats = {
 	readonly groups: number;
 	readonly buffers: number;
+	readonly objects: number;
+	readonly bindGroups: number;
 	readonly bufferBytes: number;
 	readonly peakBufferBytes: number;
 	readonly writtenBytes: number;
@@ -47,6 +55,20 @@ export function serveDevice(options: {
 	const { port, device, group } = options;
 	const objects = new Map<number, unknown>();
 	const buffers = new Set<GpuBuffer>();
+	const textures = new Map<GpuTexture, number>();
+	const textureViews = new Map<number, Set<number>>();
+	const residentPasses = new Map<string, ResidentPassTextures>();
+	const bindGroups = new Set<number>();
+	/** Maps a buffer's remote id to bind group remote ids that reference it, for automatic pruning. */
+	const bufferBindGroups = new Map<number, Set<number>>();
+	const bindGroupBuffers = new Map<number, readonly number[]>();
+	/**
+	 * Scopes that the worker has open. Declared before `close` so null-device teardown cannot hit TDZ.
+	 */
+	const scopes: {
+		readonly filter: 'out-of-memory' | 'validation';
+		readonly errors: Promise<{ readonly message: string } | null>[];
+	}[] = [];
 	const queue: RelayCommand[] = [];
 	let running = false;
 	/** Of the last group: `null` once the GPU is done with it, or why that is not known. */
@@ -58,6 +80,8 @@ export function serveDevice(options: {
 	let stats: DeviceServiceStats = {
 		groups: 0,
 		buffers: 0,
+		objects: 0,
+		bindGroups: 0,
 		bufferBytes: 0,
 		peakBufferBytes: 0,
 		writtenBytes: 0,
@@ -69,6 +93,35 @@ export function serveDevice(options: {
 	const reply = (message: RelayReply, transfer: Transferable[] = []) => {
 		if (!closed) port.postMessage(message, transfer);
 	};
+	function syncObjectCounts(): void {
+		stats = { ...stats, objects: objects.size, bindGroups: bindGroups.size };
+	}
+	function forgetBindGroup(id: number): void {
+		if (!bindGroups.delete(id)) return;
+		const refs = bindGroupBuffers.get(id);
+		if (refs) {
+			for (const bufId of refs) {
+				const owners = bufferBindGroups.get(bufId);
+				if (owners) {
+					owners.delete(id);
+					if (owners.size === 0) bufferBindGroups.delete(bufId);
+				}
+			}
+			bindGroupBuffers.delete(id);
+		}
+	}
+	function collectRefIds(value: unknown, out: number[]): void {
+		if (typeof value !== 'object' || value === null) return;
+		if (Array.isArray(value)) {
+			for (const item of value) collectRefIds(item, out);
+			return;
+		}
+		if (typeof (value as RemoteRef).gpu === 'number') {
+			out.push((value as RemoteRef).gpu);
+			return;
+		}
+		for (const part of Object.values(value)) collectRefIds(part, out);
+	}
 	/**
 	 * Ends it for the worker at once. What was made for it is freed, and no longer counted, when the GPU is
 	 * done with the work that uses it; the promise tells when.
@@ -81,7 +134,13 @@ export function serveDevice(options: {
 		port.close();
 		queue.length = 0;
 		objects.clear();
+		bindGroups.clear();
+		bufferBindGroups.clear();
+		bindGroupBuffers.clear();
+		textureViews.clear();
+		residentPasses.clear();
 		scopes.length = 0;
+		syncObjectCounts();
 		if (busy) return (freed = gpuDone(device!, retired).then(free));
 		free();
 		return (freed = Promise.resolve());
@@ -89,6 +148,8 @@ export function serveDevice(options: {
 	function free(): void {
 		for (const buffer of buffers) buffer.destroy();
 		buffers.clear();
+		for (const texture of textures.keys()) texture.destroy();
+		textures.clear();
 		count(-stats.bufferBytes);
 	}
 	function count(bytes: number) {
@@ -102,7 +163,11 @@ export function serveDevice(options: {
 	}
 	if (!device) {
 		reply({ kind: 'device', limits: null });
-		return { close, stats: () => stats };
+		return {
+			close,
+			stats: () => stats,
+			residentPass: (_key: string): ResidentPassTextures | null => null,
+		};
 	}
 	const { maxBufferSize, maxStorageBufferBindingSize, maxComputeWorkgroupsPerDimension } =
 		device.limits;
@@ -147,14 +212,6 @@ export function serveDevice(options: {
 			(value) => reply({ kind: 'answer', reply: id, value }),
 			(error: unknown) => reply({ kind: 'fault', reply: id, reason: String(error).slice(0, 300) }),
 		);
-	/**
-	 * Scopes that the worker has open. They are kept here, since its commands may come in several
-	 * messages, and an open scope of the device would catch what the renderer does in between.
-	 */
-	const scopes: {
-		readonly filter: 'out-of-memory' | 'validation';
-		readonly errors: Promise<{ readonly message: string } | null>[];
-	}[] = [];
 	const errorOf = (found: Promise<unknown>) =>
 		found.then(
 			(error) => (error ? { message: String((error as { message?: string }).message) } : null),
@@ -184,20 +241,39 @@ export function serveDevice(options: {
 			if (command.make === 'createBuffer') {
 				buffers.add(made as GpuBuffer);
 				count((made as GpuBuffer).size);
+			} else if (command.make === 'createBindGroup') {
+				bindGroups.add(command.id);
+				const refIds: number[] = [];
+				collectRefIds(command.from, refIds);
+				const bufIds = refIds.filter((refId) => buffers.has(objects.get(refId) as GpuBuffer));
+				if (bufIds.length > 0) {
+					bindGroupBuffers.set(command.id, bufIds);
+					for (const bufId of bufIds) {
+						let set = bufferBindGroups.get(bufId);
+						if (!set) {
+							set = new Set();
+							bufferBindGroups.set(bufId, set);
+						}
+						set.add(command.id);
+					}
+				}
 			}
-		} else if ('layoutOf' in command)
+			syncObjectCounts();
+		} else if ('layoutOf' in command) {
 			objects.set(
 				command.id,
 				objectOf<{ getBindGroupLayout(index: number): unknown }>(
 					command.layoutOf,
 				).getBindGroupLayout(command.index),
 			);
-		else if ('compile' in command)
+			syncObjectCounts();
+		} else if ('compile' in command)
 			answer(
 				command.reply,
-				device!
-					.createComputePipelineAsync(real(command.compile) as object)
-					.then((pipeline) => void objects.set(command.id, pipeline)),
+				device!.createComputePipelineAsync(real(command.compile) as object).then((pipeline) => {
+					objects.set(command.id, pipeline);
+					syncObjectCounts();
+				}),
 			);
 		else if ('write' in command) {
 			device!.queue.writeBuffer(objectOf(command.write), command.at, command.data);
@@ -224,9 +300,72 @@ export function serveDevice(options: {
 					(errors) => errors.find((error) => error !== null) ?? null,
 				),
 			);
-		else {
+		else if ('makeTexture' in command) {
+			const tex = device!.createTexture!(command.makeTexture);
+			objects.set(command.id, tex);
+			const [w, h] = command.makeTexture.size;
+			const bpp = command.makeTexture.format === 'rgba16float' ? 8 : 16;
+			const texBytes = w * h * bpp;
+			textures.set(tex, texBytes);
+			count(texBytes);
+			syncObjectCounts();
+		} else if ('viewOf' in command) {
+			const tex = objectOf<GpuTexture>(command.viewOf);
+			objects.set(command.id, tex.createView());
+			let set = textureViews.get(command.viewOf.gpu);
+			if (!set) {
+				set = new Set();
+				textureViews.set(command.viewOf.gpu, set);
+			}
+			set.add(command.id);
+			syncObjectCounts();
+		} else if ('exportPass' in command) {
+			residentPasses.set(command.exportPass, {
+				color: objectOf<GpuTexture>(command.color),
+				albedo: objectOf<GpuTexture>(command.albedo),
+				normal: objectOf<GpuTexture>(command.normal),
+				display: objectOf<GpuTexture>(command.display),
+			});
+		} else if ('dropPass' in command) {
+			residentPasses.delete(command.dropPass);
+		} else if ('dropTexture' in command) {
+			const texId = command.dropTexture.gpu;
+			const tex = objects.get(texId) as GpuTexture | undefined;
+			objects.delete(texId);
+			const views = textureViews.get(texId);
+			if (views) {
+				for (const viewId of views) objects.delete(viewId);
+				textureViews.delete(texId);
+			}
+			syncObjectCounts();
+			if (tex) {
+				const dropTex = () => {
+					const bytes = textures.get(tex);
+					if (bytes === undefined) return;
+					textures.delete(tex);
+					tex.destroy();
+					count(-bytes);
+				};
+				if (busy) void gpuDone(device!, retired).then(dropTex);
+				else dropTex();
+			}
+		} else if ('dropObject' in command) {
+			objects.delete(command.dropObject.gpu);
+			forgetBindGroup(command.dropObject.gpu);
+			syncObjectCounts();
+		} else {
+			const bufId = command.drop.gpu;
 			const buffer = objectOf<GpuBuffer>(command.drop);
-			objects.delete(command.drop.gpu);
+			objects.delete(bufId);
+			const dependentGroups = bufferBindGroups.get(bufId);
+			if (dependentGroups) {
+				for (const groupId of [...dependentGroups]) {
+					objects.delete(groupId);
+					forgetBindGroup(groupId);
+				}
+				bufferBindGroups.delete(bufId);
+			}
+			syncObjectCounts();
 			const drop = () => {
 				if (!buffers.delete(buffer)) return;
 				buffer.destroy();
@@ -325,5 +464,10 @@ export function serveDevice(options: {
 		kind: 'device',
 		limits: { maxBufferSize, maxStorageBufferBindingSize, maxComputeWorkgroupsPerDimension },
 	});
-	return { close, stats: () => stats };
+	return {
+		close,
+		stats: () => stats,
+		residentPass: (key: string): ResidentPassTextures | null =>
+			closed ? null : (residentPasses.get(key) ?? null),
+	};
 }

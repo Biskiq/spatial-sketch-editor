@@ -43,6 +43,7 @@ import type { OpticalHit, SolidMedium } from '../optics/types';
 import { dot, neg, toLocal, toWorld } from '../transport/context';
 import { upsample } from '../transport/spectrum';
 import type { AdmittedForwardSource } from './forward-source-admission';
+import { evaluateForwardSkyField } from './forward-emission';
 import { mediumSigmaAt, tintSpectralRgb } from './forward-scattering';
 import {
 	NODE_BAND,
@@ -509,13 +510,160 @@ function distantReachesSheetThenSolid(
 }
 
 /**
+ * Conservative geometric check for hemispherical `sky` sources: does at least one
+ * unoccluded sightline from `solid` reach `sheet` cleanly in a direction where
+ * the sky field carries positive radiance, within a focused solid angle cone
+ * (`<= maxSkyConeSr`) where planar positional integration beats general sampling?
+ * Broad-aperture sky words (`sr > maxSkyConeSr`) revert to general GPU transport.
+ */
+const DEFAULT_MAX_SKY_PLANAR_CONE_SR = 0.05;
+
+function skyReachesSheetThenSolid(
+	scene: OpticalScene,
+	sheet: FlatSheet,
+	solid: ConvexPlanarSolid,
+	source: Extract<AdmittedForwardSource, { readonly kind: 'sky' }>,
+	maxSkyConeSr: number,
+): boolean {
+	const dx = sheet.centre[0] - solid.center[0];
+	const dy = sheet.centre[1] - solid.center[1];
+	const dz = sheet.centre[2] - solid.center[2];
+	const dist = Math.hypot(dx, dy, dz);
+	if (!(dist > 1e-3)) return false;
+	const axis: Vec3 = [dx / dist, dy / dist, dz / dist];
+	// Solid must sit clearly on one side of the sheet plane.
+	if (Math.abs(dot(axis, sheet.normal)) < 0.1) return false;
+	// Compute conservative solid angle of `sheet` as seen from `solid` corners:
+	// broad sky cones lose in directional variance to general stochastic sampling.
+	const bMin = solid.boundsMin;
+	const bMax = solid.boundsMax;
+	const pCorners: Vec3[] = [
+		[
+			sheet.centre[0] - sheet.u[0] - sheet.v[0],
+			sheet.centre[1] - sheet.u[1] - sheet.v[1],
+			sheet.centre[2] - sheet.u[2] - sheet.v[2],
+		],
+		[
+			sheet.centre[0] + sheet.u[0] - sheet.v[0],
+			sheet.centre[1] + sheet.u[1] - sheet.v[1],
+			sheet.centre[2] + sheet.u[2] - sheet.v[2],
+		],
+		[
+			sheet.centre[0] + sheet.u[0] + sheet.v[0],
+			sheet.centre[1] + sheet.u[1] + sheet.v[1],
+			sheet.centre[2] + sheet.u[2] + sheet.v[2],
+		],
+		[
+			sheet.centre[0] - sheet.u[0] + sheet.v[0],
+			sheet.centre[1] - sheet.u[1] + sheet.v[1],
+			sheet.centre[2] - sheet.u[2] + sheet.v[2],
+		],
+	];
+	let minCos = 1;
+	for (let ix = 0; ix < 2; ix++) {
+		const sx = ix ? bMax[0] : bMin[0];
+		for (let iy = 0; iy < 2; iy++) {
+			const sy = iy ? bMax[1] : bMin[1];
+			for (let iz = 0; iz < 2; iz++) {
+				const sz = iz ? bMax[2] : bMin[2];
+				for (const pc of pCorners) {
+					const vx = pc[0] - sx;
+					const vy = pc[1] - sy;
+					const vz = pc[2] - sz;
+					const vl = Math.hypot(vx, vy, vz);
+					if (!(vl > 1e-6)) {
+						minCos = -1;
+						break;
+					}
+					const c = (vx * axis[0] + vy * axis[1] + vz * axis[2]) / vl;
+					if (c < minCos) minCos = c;
+				}
+			}
+		}
+	}
+	const coneSr = 2 * Math.PI * (1 - Math.max(-1, minCos - 1e-3));
+	if (!(coneSr <= maxSkyConeSr)) return false;
+	const targets: Vec3[] = [
+		sheet.centre,
+		[
+			sheet.centre[0] + 0.5 * sheet.u[0] + 0.5 * sheet.v[0],
+			sheet.centre[1] + 0.5 * sheet.u[1] + 0.5 * sheet.v[1],
+			sheet.centre[2] + 0.5 * sheet.u[2] + 0.5 * sheet.v[2],
+		],
+		[
+			sheet.centre[0] - 0.5 * sheet.u[0] + 0.5 * sheet.v[0],
+			sheet.centre[1] - 0.5 * sheet.u[1] + 0.5 * sheet.v[1],
+			sheet.centre[2] - 0.5 * sheet.u[2] + 0.5 * sheet.v[2],
+		],
+		[
+			sheet.centre[0] + 0.5 * sheet.u[0] - 0.5 * sheet.v[0],
+			sheet.centre[1] + 0.5 * sheet.u[1] - 0.5 * sheet.v[1],
+			sheet.centre[2] + 0.5 * sheet.u[2] - 0.5 * sheet.v[2],
+		],
+		[
+			sheet.centre[0] - 0.5 * sheet.u[0] - 0.5 * sheet.v[0],
+			sheet.centre[1] - 0.5 * sheet.u[1] - 0.5 * sheet.v[1],
+			sheet.centre[2] - 0.5 * sheet.u[2] - 0.5 * sheet.v[2],
+		],
+	];
+	for (const pt of targets) {
+		const vx = pt[0] - solid.center[0];
+		const vy = pt[1] - solid.center[1];
+		const vz = pt[2] - solid.center[2];
+		const vl = Math.hypot(vx, vy, vz);
+		if (!(vl > 1e-3)) continue;
+		const dir: Vec3 = [vx / vl, vy / vl, vz / vl];
+		const rad = evaluateForwardSkyField(source.field, dir).radiance;
+		if (!(rad[0]! + rad[1]! + rad[2]! > 1e-4)) continue;
+		// Check clear line from just outside the solid toward the sheet.
+		const hit = queryOpticalScene(scene, {
+			kind: 'nearest',
+			ignoreRefusedDielectrics: true,
+			ray: {
+				origin: [
+					solid.center[0] + 1e-3 * dir[0],
+					solid.center[1] + 1e-3 * dir[1],
+					solid.center[2] + 1e-3 * dir[2],
+				],
+				direction: dir,
+				mip: 0,
+				blockBackfaces: false,
+			},
+		});
+		if (hit.status === 'hit' && hit.hit.instancePath === solid.occurrencePath) {
+			// Step past the solid's own exit face toward the sheet.
+			const outHit = queryOpticalScene(scene, {
+				kind: 'nearest',
+				ignoreRefusedDielectrics: true,
+				ray: {
+					origin: [
+						hit.hit.position[0] + 1e-3 * dir[0],
+						hit.hit.position[1] + 1e-3 * dir[1],
+						hit.hit.position[2] + 1e-3 * dir[2],
+					],
+					direction: dir,
+					mip: 0,
+					blockBackfaces: false,
+				},
+			});
+			if (outHit.status === 'hit' && outHit.hit.instancePath === sheet.path) return true;
+		} else if (hit.status === 'hit' && hit.hit.instancePath === sheet.path) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
  * Discover eligible `(distant/sky source -> smooth-delta thin-sheet -> convex planar solid)`
  * words from the evaluated `OpticalScene`. Frozen before any production draw.
  */
 export function discoverPlanarWords(
 	scene: OpticalScene,
 	sources: readonly AdmittedForwardSource[],
+	options?: { readonly maxSkyConeSr?: number },
 ): PlanarWordDispatchTable {
+	const maxSkyConeSr = options?.maxSkyConeSr ?? DEFAULT_MAX_SKY_PLANAR_CONE_SR;
 	const sheets: {
 		sheet: FlatSheet;
 		roughness: number;
@@ -544,88 +692,102 @@ export function discoverPlanarWords(
 	const ownedKeySet = new Set<string>();
 	const bySource = new Map<string, PlanarWordEntry[]>();
 	for (const source of sources) {
-		// Planar beam clipping exploits collimated directional coherence (`distant` sources
-		// such as sun). Broad hemispherical `sky` and negligible sources (`< 1e-2`) stay on
-		// the general GPU tracers where they are already smooth and fast.
-		if (source.kind !== 'distant') continue;
+		if (source.kind !== 'distant' && source.kind !== 'sky') continue;
 		if ('shadow' in source && source.shadow === false) continue;
-		const irrMag = Math.max(
-			Math.abs(source.irradiance[0] ?? 0),
-			Math.abs(source.irradiance[1] ?? 0),
-			Math.abs(source.irradiance[2] ?? 0),
-		);
-		if (!(irrMag >= 1e-2)) continue;
-		for (const solid of solids) {
-			// Direct `distant -> convex planar solid` word (no intervening sheet, e.g. sun over
-			// an open-top gallery wall or in an outdoor court). Only admit when at least one
-			// sample point on the solid has a clear line of sight to the source (avoiding wasted
-			// work in fully shadowed interiors while remaining exact whenever exposed).
-			const testPts: Vec3[] = [
-				solid.center,
-				...solid.faces.map((f): Vec3 => {
-					const n = f.vertices.length;
-					let sx = 0,
-						sy = 0,
-						sz = 0;
-					for (const v of f.vertices) {
-						sx += v[0];
-						sy += v[1];
-						sz += v[2];
-					}
-					return [
-						sx / n + 1e-3 * f.normal[0],
-						sy / n + 1e-3 * f.normal[1],
-						sz / n + 1e-3 * f.normal[2],
-					];
-				}),
-			];
-			const bMin = solid.boundsMin;
-			const bMax = solid.boundsMax;
-			for (let ix = 0; ix < 2; ix++)
-				for (let iy = 0; iy < 2; iy++)
-					for (let iz = 0; iz < 2; iz++)
-						testPts.push([ix ? bMax[0] : bMin[0], iy ? bMax[1] : bMin[1], iz ? bMax[2] : bMin[2]]);
-			const toward = source.cone.direction;
-			let anyDirect = false;
-			for (const pt of testPts) {
-				const up = queryOpticalScene(scene, {
-					kind: 'nearest',
-					ignoreRefusedDielectrics: true,
-					ray: {
-						origin: [pt[0] + 1e-3 * toward[0], pt[1] + 1e-3 * toward[1], pt[2] + 1e-3 * toward[2]],
-						direction: toward,
-						mip: 0,
-						blockBackfaces: true,
-					},
-				});
-				if (up.status === 'clear') {
-					anyDirect = true;
-					break;
-				}
-			}
-			if (!anyDirect) continue;
-			const directEntry: PlanarWordEntry = {
-				wordId: entries.length,
-				sourceId: source.sourceId,
-				sourceKind: source.kind,
-				sheet: null,
-				sheetRoughness: 0,
-				sheetColour: null,
-				solid,
-				beamBoundsMin: solid.boundsMin,
-				beamBoundsMax: solid.boundsMax,
-			};
-			entries.push(directEntry);
-			ownedKeySet.add(planarWordKey(source.sourceId, null, solid.occurrencePath));
-			const dList = bySource.get(source.sourceId) ?? [];
-			dList.push(directEntry);
-			bySource.set(source.sourceId, dList);
+		if (source.kind === 'distant') {
+			const irrMag = Math.max(
+				Math.abs(source.irradiance[0] ?? 0),
+				Math.abs(source.irradiance[1] ?? 0),
+				Math.abs(source.irradiance[2] ?? 0),
+			);
+			if (!(irrMag >= 1e-2)) continue;
 		}
+		if (source.kind === 'distant')
+			for (const solid of solids) {
+				// Direct `distant -> convex planar solid` word (no intervening sheet, e.g. sun over
+				// an open-top gallery wall or in an outdoor court). Only admit when at least one
+				// sample point on the solid has a clear line of sight to the source (avoiding wasted
+				// work in fully shadowed interiors while remaining exact whenever exposed).
+				const testPts: Vec3[] = [
+					solid.center,
+					...solid.faces.map((f): Vec3 => {
+						const n = f.vertices.length;
+						let sx = 0,
+							sy = 0,
+							sz = 0;
+						for (const v of f.vertices) {
+							sx += v[0];
+							sy += v[1];
+							sz += v[2];
+						}
+						return [
+							sx / n + 1e-3 * f.normal[0],
+							sy / n + 1e-3 * f.normal[1],
+							sz / n + 1e-3 * f.normal[2],
+						];
+					}),
+				];
+				const bMin = solid.boundsMin;
+				const bMax = solid.boundsMax;
+				for (let ix = 0; ix < 2; ix++)
+					for (let iy = 0; iy < 2; iy++)
+						for (let iz = 0; iz < 2; iz++)
+							testPts.push([
+								ix ? bMax[0] : bMin[0],
+								iy ? bMax[1] : bMin[1],
+								iz ? bMax[2] : bMin[2],
+							]);
+				const toward = source.cone.direction;
+				let anyDirect = false;
+				for (const pt of testPts) {
+					const up = queryOpticalScene(scene, {
+						kind: 'nearest',
+						ignoreRefusedDielectrics: true,
+						ray: {
+							origin: [
+								pt[0] + 1e-3 * toward[0],
+								pt[1] + 1e-3 * toward[1],
+								pt[2] + 1e-3 * toward[2],
+							],
+							direction: toward,
+							mip: 0,
+							blockBackfaces: true,
+						},
+					});
+					if (up.status === 'clear') {
+						anyDirect = true;
+						break;
+					}
+				}
+				if (!anyDirect) continue;
+				const directEntry: PlanarWordEntry = {
+					wordId: entries.length,
+					sourceId: source.sourceId,
+					sourceKind: source.kind,
+					sheet: null,
+					sheetRoughness: 0,
+					sheetColour: null,
+					solid,
+					beamBoundsMin: solid.boundsMin,
+					beamBoundsMax: solid.boundsMax,
+				};
+				entries.push(directEntry);
+				ownedKeySet.add(planarWordKey(source.sourceId, null, solid.occurrencePath));
+				const dList = bySource.get(source.sourceId) ?? [];
+				dList.push(directEntry);
+				bySource.set(source.sourceId, dList);
+			}
 		for (const { sheet, roughness, colour } of sheets) {
 			for (const solid of solids) {
-				const rayDir = neg(source.cone.direction);
-				if (!distantReachesSheetThenSolid(sheet, solid, rayDir, source.cone.angularRadius)) {
-					continue;
+				if (source.kind === 'distant') {
+					const rayDir = neg(source.cone.direction);
+					if (!distantReachesSheetThenSolid(sheet, solid, rayDir, source.cone.angularRadius)) {
+						continue;
+					}
+				} else {
+					if (!skyReachesSheetThenSolid(scene, sheet, solid, source, maxSkyConeSr)) {
+						continue;
+					}
 				}
 				const wordId = entries.length;
 				const sheetCorners = [

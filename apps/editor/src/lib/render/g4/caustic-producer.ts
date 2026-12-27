@@ -102,6 +102,7 @@ import {
 } from './ws6-reconstruction';
 import type { KeptLanes } from './kept-lanes';
 import type { KeptOverlaps } from './kept-overlaps';
+import type { PilotRepairCache } from './pilot-repair';
 import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
 import { worldKeyOf } from './world-objects';
 
@@ -561,6 +562,8 @@ export type CausticProducerObservers = {
 	readonly relightable?: CausticRelightableStore;
 	/** The design of the last solve, for one that it still fits. */
 	readonly designs?: DesignStore;
+	/** Valid spatial pilot repair cache keyed by launch density `D(x)` and 64-bit ray notes. */
+	readonly pilotRepair?: PilotRepairCache;
 	/** The aims of the last solve, for a planner that keeps no designs itself. */
 	readonly aims?: AimsBySource | null;
 	/** Reconstructed light of the last solve, for surfaces that an edit leaves as they were. */

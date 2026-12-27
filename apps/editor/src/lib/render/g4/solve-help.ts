@@ -143,6 +143,8 @@ export type PhotonHelp = {
 	}): { helpers(): readonly GatherHelper[]; end(): void };
 	/** Optional GPU-resident 64-bit integer photon accumulator. */
 	residentPhotons?(input: ResidentPhotonBeginInput): ResidentPhotonSession;
+	/** Optional GPU-resident double-float `ws6-neumann-1` lane reconstructor. */
+	smoothers?(): readonly LaneHelper[];
 	/** Why it left its last task to the workers. */
 	refused?(): string | null;
 	/** Forget the paths kept for later solves. */

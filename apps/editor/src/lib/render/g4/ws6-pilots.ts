@@ -18,6 +18,12 @@ import { pathAim, pathShares, type AimEvidence, type PathBudget } from './path-b
 import { projectSpectralBundle } from './wavelength-lanes';
 import { recordedPilotSteps } from './photon-block';
 import type { PhotonRecords } from './photon-records';
+import {
+	markRayInNoteGrid,
+	NOTE_ALWAYS,
+	spatialNoteGridOf,
+	type PilotRepairCache,
+} from './pilot-repair';
 import type { PathRecorder } from './solve-help';
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
 import type {
@@ -50,6 +56,8 @@ export type PilotRoot = {
 		/** Absent where nobody counted them. */
 		readonly triangles?: number;
 	};
+	/** Conservative 64-bit spatial note over the scene's note grid (including misses). */
+	readonly note?: readonly [number, number];
 };
 
 /**
@@ -86,6 +94,8 @@ export async function traceWs6PilotRange(input: {
 	readonly shouldStop: () => boolean;
 	/** What another tracer wrote down of these roots, if one did. */
 	readonly records?: Promise<PhotonRecords | null> | null;
+	/** Optional spatial note grid for conservative CPU ray-note recording. */
+	readonly noteGrid?: import('./pilot-repair').SpatialNoteGrid | undefined;
 	readonly onRoot: (trace: PilotRoot, ordinal: number) => void;
 }): Promise<boolean> {
 	const { transport, replicateId, count, clock, shouldStop, onRoot } = input;
@@ -122,7 +132,15 @@ export async function traceWs6PilotRange(input: {
 		// The first root of a session runs cold and can cost most of a slice alone.
 		const paused = ordinal <= 1 || ordinal % WS6_PILOT_MICRO_BATCH_ROOTS === 0;
 		if (paused && !(await clock.checkpoint(shouldStop))) return false;
-		onRoot(traceForwardRoot(transport, replicateId, ordinal, binding), ordinal);
+		if (input.noteGrid) {
+			const notePair: [number, number] = [0, 0];
+			const traced = traceForwardRoot(transport, replicateId, ordinal, binding, (o, d, t) =>
+				markRayInNoteGrid(input.noteGrid!, o, d, t, notePair),
+			);
+			onRoot({ ...traced, note: notePair }, ordinal);
+		} else {
+			onRoot(traceForwardRoot(transport, replicateId, ordinal, binding), ordinal);
+		}
 	}
 	return !shouldStop();
 }
@@ -259,6 +277,10 @@ export async function runWs6DesignPilot(input: {
 	readonly recorder?:
 		| ((transport: ForwardTransportContext, most: number) => ReturnType<PathRecorder['record']>)
 		| null;
+	/** Optional valid spatial pilot repair cache (reuses untouched roots with bitwise fresh parity). */
+	readonly pilotRepair?: PilotRepairCache | null;
+	/** Valid receiver leaf IDs for spatial pilot repair validity checks. */
+	readonly validLeafIds?: ReadonlySet<string> | null;
 	readonly openWave: (wave: number, rootsPerReplicate: number) => ForwardTransportContext;
 	/** Area of a receiver cell, which turns its light into field noise. */
 	readonly cellAreaM2: (cellId: string) => number;
@@ -280,66 +302,173 @@ export async function runWs6DesignPilot(input: {
 		budget = transport.pathBudget;
 		if (budget && !aims.length)
 			aims = [budget.general, ...budget.aimed].map(() => ({ noise: 0, roots: 0, work: 0 }));
-		const recording = budget ? input.recorder?.(transport, perWave) : null;
+		const validLeaves = input.validLeafIds ?? new Set(transport.domain.listLeafIds());
+		const repairPlans = input.pilotRepair
+			? Array.from({ length: WS6_REPLICATE_COUNT }, (_, replicate) =>
+					input.pilotRepair!.plan({
+						transport,
+						wave: waves,
+						replicateId: `r${replicate}`,
+						count: perWave,
+						validLeafIds: validLeaves,
+					}),
+				)
+			: null;
+		// Only launch GPU recording for replicates that actually need a full fresh trace.
+		const canUseRepairFor = (r: number) => {
+			const plan = repairPlans?.[r];
+			if (!plan) return false;
+			if (plan.dirtyCount === 0) return true;
+			// When <= 35% of roots are dirty (e.g. local non-caster blocker edit), exact CPU
+			// retracing of only the dirty roots avoids a full GPU pilot pass and achieves bitwise parity.
+			return !input.recorder || plan.dirtyCount <= Math.floor(perWave * 0.35);
+		};
+		const anyNeedsFullGpu = Array.from(
+			{ length: WS6_REPLICATE_COUNT },
+			(_, r) => !canUseRepairFor(r),
+		).some(Boolean);
+		const recording = budget && anyNeedsFullGpu ? input.recorder?.(transport, perWave) : null;
 		const records = Array.from({ length: recording ? WS6_REPLICATE_COUNT : 0 }, (_, replicate) =>
-			recording!.records({
-				sourceId: input.sourceId,
-				replicateId: `r${replicate}`,
-				firstOrdinal: 0,
-				count: perWave,
-			}),
+			canUseRepairFor(replicate)
+				? null
+				: recording!.records({
+						sourceId: input.sourceId,
+						replicateId: `r${replicate}`,
+						firstOrdinal: 0,
+						count: perWave,
+					}),
 		);
+		const noteGrid = input.pilotRepair
+			? spatialNoteGridOf(transport.aperture.bounds.min, transport.aperture.bounds.max)
+			: null;
 		for (let replicate = 0; replicate < WS6_REPLICATE_COUNT; replicate++) {
 			const target = halves[replicate % 2]!;
+			const replicateId = `r${replicate}`;
+			const emitRoot = (trace: PilotRoot, ordinal: number) => {
+				const aim = budget ? pathAim(budget, ordinal) : null;
+				// An idle root costs nothing and leaves nothing.
+				if (budget && !aim) return;
+				// Rays are all that every tracer counts, though the CPU's count has those that find the
+				// solids around the light too. That moves a budget a little and no light.
+				const { queries, triangles } = trace.stats;
+				const interactions = budget ? RAY_WORK * queries : queries + (triangles ?? 0);
+				work.add(interactions);
+				const before = target.length;
+				const score = collectWs6PilotObservations(
+					trace,
+					`${waves}:${replicate}:${ordinal}`,
+					target,
+					{ channels: true },
+				);
+				input.onObservations(target.length - before);
+				if (aim) {
+					const aimEntry = aims[aim.box + 1]!;
+					aimEntry.roots += 1;
+					aimEntry.work += 1 + interactions;
+					for (let i = before; i < target.length; i++) {
+						const { cellId, channelWeights = [] } = target[i]!;
+						const squares = channelWeights.reduce((sum, value) => sum + value * value, 0);
+						aimEntry.noise += squares / input.cellAreaM2(cellId);
+					}
+				}
+				const caster = trace.firstCasterOccurrencePath;
+				if (caster === undefined || !(score > 0)) return;
+				tally.add(caster, score);
+				let sums = casterRootSums.get(caster);
+				if (!sums) {
+					sums = Array.from({ length: WS6_REPLICATE_COUNT }, () => []);
+					casterRootSums.set(caster, sums);
+				}
+				sums[replicate]!.push(score);
+			};
+
+			if (canUseRepairFor(replicate)) {
+				const plan = repairPlans![replicate]!;
+				const nextRoots = plan.cachedRoots.slice();
+				const nextNotes = plan.cachedNotes.slice();
+				if (plan.dirtyCount > 0) {
+					const binding = validateForwardProducerBinding(transport, replicateId, 0, perWave);
+					if (!binding.ok)
+						throw new Error(`Producer binding refused (${binding.reason}): ${binding.message}`);
+					input.clock.beginUnit('ws6-design-pilot-repair');
+					for (const _ of primeForwardPlanSteps(binding))
+						if (!(await input.clock.checkpoint(input.shouldStop))) {
+							recording?.end();
+							return null;
+						}
+					for (let di = 0; di < plan.dirtyIndices.length; di++) {
+						if (
+							di % WS6_PILOT_MICRO_BATCH_ROOTS === 0 &&
+							!(await input.clock.checkpoint(input.shouldStop))
+						) {
+							recording?.end();
+							return null;
+						}
+						const ordinal = plan.dirtyIndices[di]!;
+						const notePair: [number, number] = [0, 0];
+						const traced = traceForwardRoot(
+							transport,
+							replicateId,
+							ordinal,
+							binding,
+							noteGrid ? (o, d, t) => markRayInNoteGrid(noteGrid, o, d, t, notePair) : undefined,
+						);
+						nextRoots[ordinal] = traced;
+						nextNotes[2 * ordinal] = noteGrid ? notePair[0] : NOTE_ALWAYS[0];
+						nextNotes[2 * ordinal + 1] = noteGrid ? notePair[1] : NOTE_ALWAYS[1];
+					}
+					input.clock.endUnit();
+				}
+				for (let ordinal = 0; ordinal < perWave; ordinal++) {
+					emitRoot(nextRoots[ordinal]!, ordinal);
+				}
+				if (plan.dirtyCount > 0) {
+					input.pilotRepair!.store({
+						transport,
+						wave: waves,
+						replicateId,
+						count: perWave,
+						roots: nextRoots,
+						notes: nextNotes,
+					});
+				}
+				continue;
+			}
+
+			const capturedRoots = input.pilotRepair ? new Array<PilotRoot>(perWave) : null;
+			const capturedNotes = input.pilotRepair ? new Uint32Array(perWave * 2) : null;
 			const completed = await traceWs6PilotRange({
 				transport,
-				replicateId: `r${replicate}`,
+				replicateId,
 				count: perWave,
 				records: records[replicate] ?? null,
 				clock: input.clock,
 				phase: 'ws6-design-pilot',
 				shouldStop: input.shouldStop,
+				noteGrid: noteGrid ?? undefined,
 				onRoot(trace, ordinal) {
-					const aim = budget ? pathAim(budget, ordinal) : null;
-					// An idle root costs nothing and leaves nothing.
-					if (budget && !aim) return;
-					// Rays are all that every tracer counts, though the CPU's count has those that find the
-					// solids around the light too. That moves a budget a little and no light.
-					const { queries, triangles } = trace.stats;
-					const interactions = budget ? RAY_WORK * queries : queries + (triangles ?? 0);
-					work.add(interactions);
-					const before = target.length;
-					const score = collectWs6PilotObservations(
-						trace,
-						`${waves}:${replicate}:${ordinal}`,
-						target,
-						{ channels: true },
-					);
-					input.onObservations(target.length - before);
-					if (aim) {
-						const aimEntry = aims[aim.box + 1]!;
-						aimEntry.roots += 1;
-						aimEntry.work += 1 + interactions;
-						for (let i = before; i < target.length; i++) {
-							const { cellId, channelWeights = [] } = target[i]!;
-							const squares = channelWeights.reduce((sum, value) => sum + value * value, 0);
-							aimEntry.noise += squares / input.cellAreaM2(cellId);
-						}
+					if (capturedRoots && capturedNotes) {
+						capturedRoots[ordinal] = trace;
+						const note = trace.note ?? NOTE_ALWAYS;
+						capturedNotes[2 * ordinal] = note[0];
+						capturedNotes[2 * ordinal + 1] = note[1];
 					}
-					const caster = trace.firstCasterOccurrencePath;
-					if (caster === undefined || !(score > 0)) return;
-					tally.add(caster, score);
-					let sums = casterRootSums.get(caster);
-					if (!sums) {
-						sums = Array.from({ length: WS6_REPLICATE_COUNT }, () => []);
-						casterRootSums.set(caster, sums);
-					}
-					sums[replicate]!.push(score);
+					emitRoot(trace, ordinal);
 				},
 			});
 			if (!completed) {
 				recording?.end();
 				return null;
+			}
+			if (input.pilotRepair && capturedRoots && capturedNotes) {
+				input.pilotRepair.store({
+					transport,
+					wave: waves,
+					replicateId,
+					count: perWave,
+					roots: capturedRoots,
+					notes: capturedNotes,
+				});
 			}
 		}
 		recording?.end();

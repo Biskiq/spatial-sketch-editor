@@ -42,14 +42,27 @@ export function fakeDevice() {
 				destroy: () => void alive.delete(own.name),
 			};
 		},
+		createTexture({ size, format }: { size: readonly [number, number]; format: string }) {
+			const own = named('texture');
+			alive.add(own.name);
+			return {
+				...own,
+				size,
+				format,
+				createView: () => named('view'),
+				destroy: () => void alive.delete(own.name),
+			};
+		},
 		createShaderModule: () => named('module'),
 		createBindGroupLayout: () => named('layout'),
 		createPipelineLayout: ({ bindGroupLayouts }: { bindGroupLayouts: unknown[] }) => {
 			log.push(`pipeline-layout ${bindGroupLayouts.map(nameOf)}`);
 			return named('pipelineLayout');
 		},
-		createBindGroup: ({ entries }: { entries: { resource: { buffer: unknown } }[] }) => {
-			log.push(`group ${entries.map(({ resource }) => nameOf(resource.buffer))}`);
+		createBindGroup: ({ entries }: { entries: { resource: { buffer?: unknown; name?: string } }[] }) => {
+			log.push(
+				`group ${entries.map(({ resource }) => nameOf(resource.buffer ?? resource))}`,
+			);
 			return named('group');
 		},
 		createComputePipelineAsync: async ({ compute }: { compute: { entryPoint: string } }) => {

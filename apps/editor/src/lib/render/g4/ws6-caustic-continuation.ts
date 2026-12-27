@@ -1378,6 +1378,7 @@ async function runProductionSession(
 	let planarDispatch: PlanarWordDispatchTable | null = null;
 	let planarFields: Map<string, PlanarSourceResult> | null = null;
 	let planarPromise: Promise<'done' | 'stopped' | 'refused'> | null = null;
+	let planarWaiting = false;
 	let planarRoom: CapacityLease | null = null;
 	const releasePlanarRoom = () => {
 		planarRoom?.release();
@@ -2627,6 +2628,9 @@ async function runProductionSession(
 						// Photons leave gathered sheets to the receivers and omit certified-occluded distant casters.
 						requiredCasters: sourceRequiredCasters,
 						guideBoxes: productionGuide(source)?.boxes.length ?? 0,
+						pilotRepair:
+							resolveG4ExecutionMode() === 'incumbent' ? null : (observers.pilotRepair ?? null),
+						validLeafIds: new Set(areaByLeaf.keys()),
 						recorder: early
 							? (transport, most) => {
 									const tracing = early.record(source, transport, most);
@@ -3271,13 +3275,16 @@ async function runProductionSession(
 				const planarSeed = hashWords128(`g4-planar/v1:${pathStream('planar')}`)[0];
 				const planarDraws =
 					kind === 'direct'
-						? { distantSmooth: 1, distantRough: 4, sky: 2 }
-						: { distantSmooth: 4, distantRough: 16, sky: 4 };
+						? { distantSmooth: 1, distantRough: 4, sky: 4 }
+						: { distantSmooth: 4, distantRough: 16, sky: 16 };
 				const over = () => halted() || released;
+				planarWaiting = false;
 				const runPlanar = async (): Promise<'done' | 'stopped' | 'refused'> => {
 					const tPlanar0 = performance.now();
-					// The GPU waits for what this thread asks of it, and this for nobody.
-					const planarClock = createSliceClock({ yieldTask: yieldToAll });
+					// Run behind urgent GPU work while tracing concurrently, then promote once awaited.
+					const planarClock = createSliceClock({
+						yieldTask: () => (planarWaiting ? yieldCooperative() : yieldBehind()),
+					});
 					planarClock.beginUnit('planar-cohort');
 					const planarIndexRun = await runCooperativeSteps(
 						buildPlanarReceiverIndexSteps(activeMesh, activePatchBindings, activeLeafPatchKeys),
@@ -3882,6 +3889,7 @@ async function runProductionSession(
 		const finishGathering = async (): Promise<CausticContinuationRefusal | null> => {
 			if (planarPromise) {
 				const tPw0 = performance.now();
+				planarWaiting = true;
 				sliceClock.endUnit();
 				const planar = (await untilHalted(planarPromise))?.value ?? 'stopped';
 				planarPromise = null;

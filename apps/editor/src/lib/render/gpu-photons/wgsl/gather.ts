@@ -808,7 +808,7 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 	roots[item] = vec4u(select(1u, 0u, lost), queries, samples, 0u);
 }
 
-/** Single-writer direct gather: one thread owns one (cell, batch) (8x GPU occupancy, zero raw sample rows). */
+/** Single-writer direct gather: one thread owns one (cell, batch) (8x GPU occupancy, 1 atomic per lit cell). */
 @compute @workgroup_size(64) fn gatherDirectReduced(@builtin(global_invocation_id) g: vec3u) {
 	if (g.x >= u.count) { return; }
 	item = u.first + g.x;
@@ -892,27 +892,83 @@ fn pointOnStratified(header: vec4f, triCount: u32, k: u32, samples_: u32, spread
 		}
 	}
 
-	let base = ${gatherReducedRecord(laws.trackedSheets) / 4}u * item;
-	roots[base] = vec4u(select(1u, 0u, lost), queries, bitcast<u32>(accShown.x), bitcast<u32>(accShown.y));
-	roots[base + 1u] = bitcast<vec4u>(vec4f(accShown.z, accSum.x, accSum.y, accSum.z));
-	roots[base + 2u] = vec4u(bitcast<u32>(accLitMax), accLitCount, bitcast<u32>(accUMom.x), bitcast<u32>(accUMom.y));
-	roots[base + 3u] = vec4u(bitcast<u32>(accUMom.z), bitcast<u32>(accUMom.w), select(0u, 1u, accUMom.w > 0.), 0u);
-	for (var k = 0u; k < 9u; k++) {
-		let off = 4u * k;
-		roots[base + 4u + k] = bitcast<vec4u>(vec4f(
-			accUBands[off],
-			accUBands[off + 1u],
-			accUBands[off + 2u],
-			accUBands[off + 3u],
-		));
+	roots[item] = vec4u(select(1u, 0u, lost), queries, 0u, 0u);
+	let hasLight = !lost && (
+		accLitCount > 0u ||
+		any(accSum != vec3f(0.)) ||
+		any(accShown != vec3f(0.)) ||
+		accUMom.w > 0.
+	);
+	if (!hasLight) { return; }
+	var nonzeroSheets = 0u;
+	for (var s = 0u; s < ${laws.trackedSheets}u; s++) {
+		if (sheetPos[s] > 0u) { nonzeroSheets++; }
 	}
-	// Three words for each sheet: four sheets fill three vec4u.
-	for (var g4 = 0u; g4 < ${laws.trackedSheets / 4}u; g4++) {
-		let s0 = 4u * g4;
-		let dst = base + 13u + 3u * g4;
-		roots[dst] = vec4u(sheetPos[s0], bitcast<u32>(sheetTot[s0]), bitcast<u32>(sheetMax[s0]), sheetPos[s0 + 1u]);
-		roots[dst + 1u] = vec4u(bitcast<u32>(sheetTot[s0 + 1u]), bitcast<u32>(sheetMax[s0 + 1u]), sheetPos[s0 + 2u], bitcast<u32>(sheetTot[s0 + 2u]));
-		roots[dst + 2u] = vec4u(bitcast<u32>(sheetMax[s0 + 2u]), sheetPos[s0 + 3u], bitcast<u32>(sheetTot[s0 + 3u]), bitcast<u32>(sheetMax[s0 + 3u]));
+	let myRows = 1u + select(0u, 3u, accUMom.w > 0.) + ((nonzeroSheets + 2u) / 3u);
+	var writeIdx = atomicAdd(&landed, myRows);
+	samples = 0u;
+	{
+		let key0 = item | (samples << ${ROOT_BITS}u);
+		samples++;
+		if (writeIdx < u.room) {
+			let r = 4u * writeIdx;
+			deposits[r] = vec4u(key0, 0u, bitcast<u32>(accLitMax), accLitCount);
+			deposits[r + 1u] = bitcast<vec4u>(vec4f(accShown.x, accShown.y, accShown.z, accSum.x));
+			deposits[r + 2u] = bitcast<vec4u>(vec4f(accSum.y, accSum.z, accUMom.x, accUMom.y));
+			deposits[r + 3u] = vec4u(bitcast<u32>(accUMom.z), bitcast<u32>(accUMom.w), select(0u, 1u, accUMom.w > 0.), 0u);
+		}
+		writeIdx++;
+	}
+	if (accUMom.w > 0.) {
+		for (var bi = 0u; bi < 3u; bi++) {
+			let bOff = 12u * bi;
+			let bKey = item | (samples << ${ROOT_BITS}u);
+			samples++;
+			if (writeIdx < u.room) {
+				let r = 4u * writeIdx;
+				deposits[r] = vec4u(bKey, 1u + bi, 0u, 0u);
+				deposits[r + 1u] = bitcast<vec4u>(vec4f(accUBands[bOff], accUBands[bOff + 1u], accUBands[bOff + 2u], accUBands[bOff + 3u]));
+				deposits[r + 2u] = bitcast<vec4u>(vec4f(accUBands[bOff + 4u], accUBands[bOff + 5u], accUBands[bOff + 6u], accUBands[bOff + 7u]));
+				deposits[r + 3u] = bitcast<vec4u>(vec4f(accUBands[bOff + 8u], accUBands[bOff + 9u], accUBands[bOff + 10u], accUBands[bOff + 11u]));
+			}
+			writeIdx++;
+		}
+	}
+	var sBuf0 = vec4u(0u);
+	var sBuf1 = vec4u(0u);
+	var sBuf2 = vec4u(0u);
+	var sFill = 0u;
+	for (var s = 0u; s < ${laws.trackedSheets}u; s++) {
+		if (sheetPos[s] == 0u) { continue; }
+		let entry = vec4u(s, sheetPos[s], bitcast<u32>(sheetTot[s]), bitcast<u32>(sheetMax[s]));
+		if (sFill == 0u) { sBuf0 = entry; }
+		else if (sFill == 1u) { sBuf1 = entry; }
+		else { sBuf2 = entry; }
+		sFill++;
+		if (sFill == 3u) {
+			let sKey = item | (samples << ${ROOT_BITS}u);
+			samples++;
+			if (writeIdx < u.room) {
+				let r = 4u * writeIdx;
+				deposits[r] = vec4u(sKey, 4u, 3u, 0u);
+				deposits[r + 1u] = sBuf0;
+				deposits[r + 2u] = sBuf1;
+				deposits[r + 3u] = sBuf2;
+			}
+			writeIdx++;
+			sFill = 0u;
+		}
+	}
+	if (sFill > 0u) {
+		let sKey = item | (samples << ${ROOT_BITS}u);
+		samples++;
+		if (writeIdx < u.room) {
+			let r = 4u * writeIdx;
+			deposits[r] = vec4u(sKey, 4u, sFill, 0u);
+			deposits[r + 1u] = sBuf0;
+			deposits[r + 2u] = sBuf1;
+			deposits[r + 3u] = sBuf2;
+		}
 	}
 }
 `;

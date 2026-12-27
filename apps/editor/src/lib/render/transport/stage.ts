@@ -39,6 +39,7 @@ import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
 import type { OpticalCapacity } from '../optics/capacity';
 import type { SlotRun } from '../optics/gpu-slot';
+import type { ResidentPassTextures } from '../gpu-view/device';
 import {
 	createCausticPublicationBinding,
 	type CausticBindingStatus,
@@ -76,6 +77,8 @@ export type TraceClient = {
 	stats?: () => { install: Install | null };
 	/** The GPU slot of this Canvas, for work that shows the light. */
 	gpuGroup?(work: () => Promise<void>): Promise<SlotRun | null>;
+	/** Resolves Canvas-resident GPU textures exported by a view-tile pass. */
+	residentPass?(key: string): ResidentPassTextures | null;
 };
 
 export type G3StageOptions = {
@@ -116,6 +119,8 @@ export type G3StageOptions = {
 	readonly denoiser?: DisplayDenoiser;
 	/** WS2 · caustic request observed for this frame (once per frame, before draw). */
 	readonly onCaustic?: (request: CausticStageRequest | null) => void;
+	/** True when an observer (e.g. DEV qualification pass capture) needs full CPU radiance/channel arrays. */
+	readonly wantsReadback?: () => boolean;
 };
 
 export type G3StageStats = {
@@ -250,6 +255,7 @@ function buildTraceJob(
 	shading: TransportShading,
 	interim: boolean,
 	caustic?: CausticAnyPublication['trace'],
+	readback?: boolean,
 ): TraceJob {
 	// DEV-only mounted qualification override: tests may cap the cumulative G3
 	// pass schedule (for a bounded browser Class P run) without changing
@@ -281,6 +287,7 @@ function buildTraceJob(
 		...(interim ? { passes: [1], interim } : passes ? { passes } : {}),
 		...(caustic ? { caustic } : {}),
 		...(byCpu ? { tracer: 'cpu' as const } : {}),
+		...(readback ? { readback: true } : {}),
 	};
 }
 
@@ -512,7 +519,16 @@ export function createG3Stage(options: G3StageOptions) {
 		};
 		const current = job;
 		stats.requested++;
-		const traceJob = buildTraceJob(key, settled, camera, size, shading, interim, causticTrace);
+		const traceJob = buildTraceJob(
+			key,
+			settled,
+			camera,
+			size,
+			shading,
+			interim,
+			causticTrace,
+			options.wantsReadback?.() === true,
+		);
 		const accept = (outcome: TraceOutcome, clean: object | null) => {
 			if (disposed || !current.live || !options.scene() || outcome.status !== 'pass') return;
 			if (!sameEpoch(outcome.epoch, options.client.epoch())) return;
@@ -521,8 +537,18 @@ export function createG3Stage(options: G3StageOptions) {
 			// Only a pass bound to an active caustic publication reserves caustic
 			// overlay bytes; an ordinary fallback tile after invalid/withheld publishes
 			// without a caustic lease.
+			const residentDisplay =
+				!clean && outcome.pass.residentKey
+					? (options.client.residentPass?.(outcome.pass.residentKey)?.display ?? null)
+					: null;
+			const boundTexture = clean ?? residentDisplay;
+			if (
+				!boundTexture &&
+				outcome.pass.radiance.length < outcome.pass.width * outcome.pass.height * 4
+			)
+				return;
 			if (caustic && activeCaustic) {
-				const expectedGpuBytes = overlayBytes(outcome.pass, clean !== null);
+				const expectedGpuBytes = overlayBytes(outcome.pass, boundTexture !== null);
 				if (!caustic.admitOverlayBytes(expectedGpuBytes)) {
 					tile.clear();
 					overlay.visible = false;
@@ -532,7 +558,7 @@ export function createG3Stage(options: G3StageOptions) {
 					return;
 				}
 			}
-			tile.install(outcome.pass, epochKey(outcome.epoch), clean);
+			tile.install(outcome.pass, epochKey(outcome.epoch), boundTexture);
 			stats.textureBytes = tile.bytes();
 			if (caustic && activeCaustic && !caustic.reportOverlayBytes(tile.bytes())) {
 				tile.clear();

@@ -248,6 +248,19 @@ describe('a solved world handed from view to view', () => {
 			stage.dispose();
 		}
 	}, 120_000);
+
+	it('disposes cleanly through the optical client when the Canvas has no WebGPU device', async () => {
+		const view = setup(SMALL_BUDGET, { canvasDevice: async () => null });
+		try {
+			await view.settle();
+			// Wait a microtask/turn for the async canvasDevice() -> serveDevice(null) binding to attach.
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(view.queries.deviceStats()).toMatchObject({ buffers: 0, objects: 0, bindGroups: 0 });
+			expect(() => view.dispose()).not.toThrow();
+		} finally {
+			view.dispose();
+		}
+	}, 120_000);
 });
 
 describe('matching the materials of two captures', () => {

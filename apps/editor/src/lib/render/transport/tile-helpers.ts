@@ -24,7 +24,11 @@ import type {
 	CausticDesignSetup,
 } from '../g4/ws6-caustic-continuation';
 import type { Ws6PartitionRefinement } from '../g4/ws6-allocation';
-import type { Ws6LaneReconstructionResult, Ws6LaneShape } from '../g4/ws6-reconstruction';
+import type {
+	Ws6LaneExtensiveInput,
+	Ws6LaneReconstructionResult,
+	Ws6LaneShape,
+} from '../g4/ws6-reconstruction';
 import { PLANNING_AHEAD_BYTES } from '../g4/solve-help';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
@@ -604,12 +608,13 @@ export function createTileHelpers(options: {
 							ask<ForwardBlock>(helper, (id) => ({ kind: 'photon-block', id, range })),
 					})),
 				],
-				smoothers: () =>
-					task.ready('lanes').map((helper) => ({
+				smoothers: () => [
+					...(options.photons?.smoothers?.() ?? []),
+					...task.ready('lanes').map((helper) => ({
 						get room() {
 							return helper.gone ? 0 : AHEAD - helper.waiting.size;
 						},
-						solve(shape, lane) {
+						solve(shape: Ws6LaneShape, lane: Ws6LaneExtensiveInput) {
 							if (!helper.operators.includes(shape)) {
 								helper.operators = [...helper.operators, shape].slice(-KEPT_OPERATORS);
 								charge(helper, 'operator', KEPT_OPERATORS * plainBytes(shape));
@@ -624,6 +629,7 @@ export function createTileHelpers(options: {
 							}));
 						},
 					})),
+				],
 				end() {
 					photons?.end();
 					gathering?.end();

@@ -953,28 +953,45 @@ export class DiffuseEngine {
 				};
 			}
 		}
-		const solution: Solution = request.pause
-			? await solveCooperative(
-					operator,
-					send,
-					h0,
-					ordinaryCacheNext ? ordinaryCacheNext.x : x0,
-					o,
-					checkpoint,
-					accelerator ?? undefined,
-					causticResolution && causticResolution.inject ? causticResolution.rhs : null,
-					rho,
-				)
-			: solve(
-					operator,
-					send,
-					h0,
-					ordinaryCacheNext ? ordinaryCacheNext.x : x0,
-					o,
-					accelerator ?? undefined,
-					causticResolution && causticResolution.inject ? causticResolution.rhs : null,
-					rho,
-				);
+		const causticRhsVec =
+			causticResolution && causticResolution.inject ? causticResolution.rhs : null;
+		const gpuCertified =
+			causticRhsVec && request.gpuCoupledSolve
+				? await request.gpuCoupledSolve({
+						operator,
+						send,
+						rho,
+						h0,
+						seed: ordinaryCacheNext ? ordinaryCacheNext.x : x0,
+						causticRhs: causticRhsVec,
+						tolerance: o.tolerance,
+						maxSweeps: o.maxSweeps,
+					})
+				: null;
+		const solution: Solution =
+			gpuCertified ??
+			(request.pause
+				? await solveCooperative(
+						operator,
+						send,
+						h0,
+						ordinaryCacheNext ? ordinaryCacheNext.x : x0,
+						o,
+						checkpoint,
+						accelerator ?? undefined,
+						causticRhsVec,
+						rho,
+					)
+				: solve(
+						operator,
+						send,
+						h0,
+						ordinaryCacheNext ? ordinaryCacheNext.x : x0,
+						o,
+						accelerator ?? undefined,
+						causticRhsVec,
+						rho,
+					));
 		if (sharedExchange && !sharedExchange.setCertificate(solution)) {
 			// Safe withholding: discard this attempt's shared rows/cache and deliver a
 			// conventional D1 update. The rejected attempt keeps its diagnostic stats

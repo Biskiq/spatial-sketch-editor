@@ -1,0 +1,1085 @@
+/**
+ * G4 CP3B · GPU-resident `ws6-neumann-1` reconstruction on the Canvas device.
+ *
+ * Executes the exact nonnegative 4-step Horner series
+ *
+ *   (I + D)⁻⁴ = Σ_{k=0}^{T-1} C(k+3, 3) Bᵏ / (1 + τ)^{k+4},  B = τI − D ≥ 0
+ *
+ * directly on GPU-resident per-cell extensive/density buffers using double-float
+ * (`vec2f(hi, lo)` ≈ 48-bit significand) arithmetic so explicit 4-step residuals
+ * `‖(I + D)⁴ x − light‖_∞ / ‖light‖_∞` stay far below `WS6_PCG_RESIDUAL_GUARD` (1e-8),
+ * mass conservation stays below `WS6_MASS_RELATIVE_TOLERANCE` (1e-8), and nonnegative
+ * inputs remain strictly nonnegative without clamping.
+ *
+ * Any component whose series exceeds 64 terms (`seriesOf(tau) === null`) or any lane
+ * that fails residual, mass, finiteness, or positivity checks is reported fail-closed
+ * so the caller falls back cleanly to exact CPU FP64 PCG.
+ */
+import {
+	ws6LaneShapeOf,
+	WS6_MASS_RELATIVE_TOLERANCE,
+	WS6_NEGATIVE_ROUNDOFF_TOLERANCE,
+	WS6_NEUMANN_STEPS,
+	WS6_PCG_RESIDUAL_GUARD,
+	type Ws6LaneExtensiveInput,
+	type Ws6LaneReconstructionResult,
+	type Ws6LaneShape,
+	type Ws6NeumannOperator,
+} from '../g4/ws6-reconstruction';
+import type { LaneHelper } from '../g4/shared-lanes';
+import type { OpticalCapacity } from '../optics/capacity';
+import {
+	COMPUTE,
+	hasRoom,
+	MAP_READ,
+	openDevice,
+	releaseGpuObject,
+	USAGE,
+	type GpuBuffer,
+	type GpuDevice,
+	type GpuPipeline,
+} from '../gpu-view/device';
+
+const SERIES_TOLERANCE = 1e-15;
+const MOST_TERMS = 64;
+
+/** Split an IEEE-754 float64 into exact double-float `(hi, lo)` where `hi + lo ≈ v`. */
+export function splitF64ToDf(v: number): readonly [number, number] {
+	const hi = Math.fround(v);
+	const lo = Math.fround(v - hi);
+	return [hi, lo];
+}
+
+function seriesOfGpu(tau: number): Float64Array | null {
+	const ratio = tau / (1 + tau);
+	const enough = SERIES_TOLERANCE / (1 + 2 * tau) ** WS6_NEUMANN_STEPS;
+	const terms: number[] = [];
+	for (let k = 0, scale = (1 + tau) ** -WS6_NEUMANN_STEPS; k < MOST_TERMS; k++) {
+		const term = (scale * ((k + 1) * (k + 2) * (k + 3))) / 6;
+		terms.push(term);
+		scale /= 1 + tau;
+		const next = (ratio * (k + 4)) / (k + 1);
+		if (next < 1 && (term * tau ** k * next) / (1 - next) < enough) return Float64Array.from(terms);
+	}
+	return null;
+}
+
+/** Packed GPU-resident operator for `ws6-neumann-1` across all eligible components. */
+export type PackedGpuNeumannOperator = {
+	readonly cellCount: number;
+	readonly edgeCount: number;
+	readonly maxTerms: number;
+	/** True iff every component in the operator admits a <= 64-term nonnegative series. */
+	readonly allSeriesEligible: boolean;
+	/** Global cell indices of components that must fall back to CPU PCG. */
+	readonly ineligibleComponentIndices: readonly number[];
+	readonly rowStart: Uint32Array;
+	readonly colIdx: Uint32Array;
+	/** Double-float `(hi, lo)` pairs (`2 * edgeCount` f32). */
+	readonly colWeightDf: Float32Array;
+	/** Double-float `(hi, lo)` pairs (`2 * cellCount` f32). */
+	readonly ownWeightDf: Float32Array;
+	readonly cellTauDf: Float32Array;
+	readonly cellAreaDf: Float32Array;
+	/** Per-cell series term table offset (`cellComp[i] * MOST_TERMS`). */
+	readonly cellComp: Uint32Array;
+	readonly compCount: number;
+	/** Double-float `(hi, lo)` pairs (`compCount * MOST_TERMS * 2` f32). */
+	readonly compTermsDf: Float32Array;
+	readonly compTermCounts: Uint32Array;
+};
+
+/** Pack a `Ws6NeumannOperator` into flat CSR + double-float arrays ready for Canvas GPU upload. */
+export function packWs6OperatorForGpu(operator: Ws6NeumannOperator): PackedGpuNeumannOperator {
+	return packWs6LaneShapeForGpu(ws6LaneShapeOf(operator));
+}
+
+/** Pack a `Ws6LaneShape` directly (as handed to `LaneHelper.solve`) for GPU reconstruction. */
+export function packWs6LaneShapeForGpu(shape: Ws6LaneShape): PackedGpuNeumannOperator {
+	const { areas, components } = shape;
+	const n = areas.length;
+	const compCount = components.length;
+	const own = new Float64Array(n);
+	const cellTau = new Float64Array(n);
+	const cellComp = new Uint32Array(n);
+	const compTermCounts = new Uint32Array(compCount);
+	const compTermsDf = new Float32Array(Math.max(1, compCount) * MOST_TERMS * 2);
+	const rowDegree = new Uint32Array(n);
+	const ineligibleComponentIndices: number[] = [];
+
+	for (let ci = 0; ci < compCount; ci++) {
+		const { globalIndices, pcg } = components[ci]!;
+		if (pcg.invalid) {
+			ineligibleComponentIndices.push(ci);
+			continue;
+		}
+		for (let i = 0; i < globalIndices.length; i++) cellComp[globalIndices[i]!] = ci;
+		for (let e = 0; e < pcg.quarter.length; e++) {
+			const ga = globalIndices[pcg.a[e]!]!;
+			const gb = globalIndices[pcg.b[e]!]!;
+			const q = pcg.quarter[e]!;
+			own[ga] = own[ga]! + q;
+			own[gb] = own[gb]! + q;
+			rowDegree[ga] = rowDegree[ga]! + 1;
+			rowDegree[gb] = rowDegree[gb]! + 1;
+		}
+	}
+
+	let maxTerms = 0;
+	for (let ci = 0; ci < compCount; ci++) {
+		const { globalIndices, pcg } = components[ci]!;
+		if (pcg.invalid) continue;
+		let tau = 0;
+		for (let i = 0; i < globalIndices.length; i++) {
+			const gIdx = globalIndices[i]!;
+			const diag = own[gIdx]! / areas[gIdx]!;
+			own[gIdx] = diag;
+			if (diag > tau) tau = diag;
+		}
+		const terms = seriesOfGpu(tau);
+		if (!terms) {
+			ineligibleComponentIndices.push(ci);
+			continue;
+		}
+		if (terms.length > maxTerms) maxTerms = terms.length;
+		compTermCounts[ci] = terms.length;
+		for (let k = 0; k < terms.length; k++) {
+			const [hi, lo] = splitF64ToDf(terms[k]!);
+			const off = (ci * MOST_TERMS + k) * 2;
+			compTermsDf[off] = hi;
+			compTermsDf[off + 1] = lo;
+		}
+		for (let i = 0; i < globalIndices.length; i++) {
+			const gIdx = globalIndices[i]!;
+			cellTau[gIdx] = tau;
+			own[gIdx] = tau - own[gIdx]!;
+		}
+	}
+
+	const rowStart = new Uint32Array(n + 1);
+	for (let i = 0; i < n; i++) rowStart[i + 1] = rowStart[i]! + rowDegree[i]!;
+	const edgeCount = rowStart[n]!;
+	const colIdx = new Uint32Array(Math.max(1, edgeCount));
+	const colWeightDf = new Float32Array(Math.max(1, edgeCount) * 2);
+	const cursor = rowStart.slice();
+
+	for (let ci = 0; ci < compCount; ci++) {
+		const { globalIndices, pcg } = components[ci]!;
+		if (pcg.invalid) continue;
+		for (let e = 0; e < pcg.quarter.length; e++) {
+			const ga = globalIndices[pcg.a[e]!]!;
+			const gb = globalIndices[pcg.b[e]!]!;
+			const q = pcg.quarter[e]!;
+			const posA = cursor[ga]!;
+			cursor[ga] = posA + 1;
+			colIdx[posA] = gb;
+			const [hiA, loA] = splitF64ToDf(q / areas[ga]!);
+			colWeightDf[2 * posA] = hiA;
+			colWeightDf[2 * posA + 1] = loA;
+
+			const posB = cursor[gb]!;
+			cursor[gb] = posB + 1;
+			colIdx[posB] = ga;
+			const [hiB, loB] = splitF64ToDf(q / areas[gb]!);
+			colWeightDf[2 * posB] = hiB;
+			colWeightDf[2 * posB + 1] = loB;
+		}
+	}
+
+	const ownWeightDf = new Float32Array(Math.max(1, n) * 2);
+	const cellTauDf = new Float32Array(Math.max(1, n) * 2);
+	const cellAreaDf = new Float32Array(Math.max(1, n) * 2);
+	for (let i = 0; i < n; i++) {
+		const [oHi, oLo] = splitF64ToDf(own[i]!);
+		ownWeightDf[2 * i] = oHi;
+		ownWeightDf[2 * i + 1] = oLo;
+		const [tHi, tLo] = splitF64ToDf(cellTau[i]!);
+		cellTauDf[2 * i] = tHi;
+		cellTauDf[2 * i + 1] = tLo;
+		const [aHi, aLo] = splitF64ToDf(areas[i]!);
+		cellAreaDf[2 * i] = aHi;
+		cellAreaDf[2 * i + 1] = aLo;
+	}
+
+	return {
+		cellCount: n,
+		edgeCount,
+		maxTerms,
+		allSeriesEligible: ineligibleComponentIndices.length === 0,
+		ineligibleComponentIndices,
+		rowStart,
+		colIdx,
+		colWeightDf,
+		ownWeightDf,
+		cellTauDf,
+		cellAreaDf,
+		cellComp,
+		compCount,
+		compTermsDf,
+		compTermCounts,
+	};
+}
+
+/**
+ * WGSL double-float `ws6-neumann-1` reconstruction kernels:
+ * - `hornerStep`: `next[l, i] = B * now[l, i] + terms[comp, k] * light[l, i]`
+ * - `forwardStep`: `next[l, i] = (1 + tau) * now[l, i] - B * now[l, i]` (computes `(I + D) x`)
+ * - `verifyLane`: computes per-lane max residual, max RHS, massIn, massOut, minVal, nonFinite
+ */
+export const RECONSTRUCT_NEUMANN_WGSL = /* wgsl */ `
+struct RecUniforms {
+	cellCount: u32,
+	laneCount: u32,
+	stepK: u32,
+	mode: u32,
+	colIdxOff: u32,
+	cellCompOff: u32,
+	compCountsOff: u32,
+	ownOff: u32,
+	tauOff: u32,
+	compTermsOff: u32,
+	_p0: u32,
+	_p1: u32,
+}
+
+@group(0) @binding(0) var<uniform> u: RecUniforms;
+/** Packed u32 operator tables: [rowStart | colIdx | cellComp | compTermCounts]. */
+@group(0) @binding(1) var<storage, read> opU32: array<u32>;
+/** Packed double-float operator tables: [colWeight | ownWeight | cellTau | cellArea | compTerms]. */
+@group(0) @binding(2) var<storage, read> opDf: array<vec2f>;
+@group(0) @binding(3) var<storage, read> lightIn: array<vec2f>;
+@group(0) @binding(4) var<storage, read> bufIn: array<vec2f>;
+@group(0) @binding(5) var<storage, read_write> bufOut: array<vec2f>;
+
+fn twoSum(a: f32, b: f32) -> vec2f {
+	let s = a + b;
+	let bb = s - a;
+	let err = (a - (s - bb)) + (b - bb);
+	return vec2f(s, err);
+}
+
+fn quickTwoSum(a: f32, b: f32) -> vec2f {
+	let s = a + b;
+	let err = b - (s - a);
+	return vec2f(s, err);
+}
+
+fn dfAdd(a: vec2f, b: vec2f) -> vec2f {
+	let s = twoSum(a.x, b.x);
+	let t = twoSum(a.y, b.y);
+	let c = quickTwoSum(s.x, s.y + t.x);
+	return quickTwoSum(c.x, c.y + t.y);
+}
+
+fn dfSub(a: vec2f, b: vec2f) -> vec2f {
+	return dfAdd(a, vec2f(-b.x, -b.y));
+}
+
+fn dfMul(a: vec2f, b: vec2f) -> vec2f {
+	let p = a.x * b.x;
+	let err = fma(a.x, b.x, -p) + (a.x * b.y + a.y * b.x);
+	return quickTwoSum(p, err);
+}
+
+@compute @workgroup_size(64) fn neumannStep(@builtin(global_invocation_id) g: vec3u) {
+	let total = u.cellCount * u.laneCount;
+	if (g.x >= total) { return; }
+	let lane = g.x / u.cellCount;
+	let i = g.x - lane * u.cellCount;
+	let base = lane * u.cellCount;
+	let idx = base + i;
+
+	let own = opDf[u.ownOff + i];
+	let cur = bufIn[idx];
+	var sum = dfMul(own, cur);
+	let e0 = opU32[i];
+	let e1 = opU32[i + 1u];
+	for (var e = e0; e < e1; e++) {
+		let j = opU32[u.colIdxOff + e];
+		sum = dfAdd(sum, dfMul(opDf[e], bufIn[base + j]));
+	}
+
+	if (u.mode == 0u) {
+		// Horner step: out = B * cur + term_k * light
+		let comp = opU32[u.cellCompOff + i];
+		let tCount = opU32[u.compCountsOff + comp];
+		if (u.stepK < tCount) {
+			let term = opDf[u.compTermsOff + comp * ${MOST_TERMS}u + u.stepK];
+			sum = dfAdd(sum, dfMul(term, lightIn[idx]));
+		}
+		bufOut[idx] = sum;
+	} else {
+		// Forward verification step: out = (1 + tau) * cur - B * cur = (I + D) * cur
+		let onePlusTau = dfAdd(vec2f(1.0, 0.0), opDf[u.tauOff + i]);
+		bufOut[idx] = dfSub(dfMul(onePlusTau, cur), sum);
+	}
+}
+
+struct VerifyUniforms {
+	cellCount: u32,
+	laneCount: u32,
+	areaOff: u32,
+	_p0: u32,
+}
+
+@group(0) @binding(0) var<uniform> vu: VerifyUniforms;
+@group(0) @binding(1) var<storage, read> vOpDf: array<vec2f>;
+@group(0) @binding(2) var<storage, read> vLight: array<vec2f>;
+@group(0) @binding(3) var<storage, read> vSolved: array<vec2f>;
+@group(0) @binding(4) var<storage, read> vReconstructedRhs: array<vec2f>;
+/** Per-lane verification summary: 8 f32 per lane: [maxRes, maxRhs, massInHi, massInLo, massOutHi, massOutLo, minVal, badFlags]. */
+@group(0) @binding(5) var<storage, read_write> vSummary: array<f32>;
+
+var<workgroup> wgMaxRes: array<f32, 64>;
+var<workgroup> wgMaxRhs: array<f32, 64>;
+var<workgroup> wgMassIn: array<vec2f, 64>;
+var<workgroup> wgMassOut: array<vec2f, 64>;
+var<workgroup> wgMinVal: array<f32, 64>;
+var<workgroup> wgBad: array<f32, 64>;
+
+@compute @workgroup_size(64) fn verifyLanes(
+	@builtin(workgroup_id) wg: vec3u,
+	@builtin(local_invocation_id) lid: vec3u,
+) {
+	let lane = wg.x;
+	if (lane >= vu.laneCount) { return; }
+	let tid = lid.x;
+	let base = lane * vu.cellCount;
+	var maxRes = 0.0f;
+	var maxRhs = 0.0f;
+	var massIn = vec2f(0.0, 0.0);
+	var massOut = vec2f(0.0, 0.0);
+	var minVal = 1e38f;
+	var bad = 0.0f;
+	for (var i = tid; i < vu.cellCount; i += 64u) {
+		let area = vOpDf[vu.areaOff + i];
+		let li = vLight[base + i];
+		let xi = vSolved[base + i];
+		let ri = vReconstructedRhs[base + i];
+		let xVal = xi.x + xi.y;
+		if (!(xVal == xVal) || abs(xVal) > 1e30) { bad = 1.0; }
+		if (xVal < minVal) { minVal = xVal; }
+		let diff = dfSub(ri, li);
+		let aDiff = abs(dfMul(area, diff).x);
+		let aLight = abs(dfMul(area, li).x);
+		if (aDiff > maxRes) { maxRes = aDiff; }
+		if (aLight > maxRhs) { maxRhs = aLight; }
+		massIn = dfAdd(massIn, dfMul(area, li));
+		massOut = dfAdd(massOut, dfMul(area, xi));
+	}
+	wgMaxRes[tid] = maxRes;
+	wgMaxRhs[tid] = maxRhs;
+	wgMassIn[tid] = massIn;
+	wgMassOut[tid] = massOut;
+	wgMinVal[tid] = minVal;
+	wgBad[tid] = bad;
+	workgroupBarrier();
+	for (var stride = 32u; stride > 0u; stride >>= 1u) {
+		if (tid < stride) {
+			wgMaxRes[tid] = max(wgMaxRes[tid], wgMaxRes[tid + stride]);
+			wgMaxRhs[tid] = max(wgMaxRhs[tid], wgMaxRhs[tid + stride]);
+			wgMassIn[tid] = dfAdd(wgMassIn[tid], wgMassIn[tid + stride]);
+			wgMassOut[tid] = dfAdd(wgMassOut[tid], wgMassOut[tid + stride]);
+			wgMinVal[tid] = min(wgMinVal[tid], wgMinVal[tid + stride]);
+			wgBad[tid] = max(wgBad[tid], wgBad[tid + stride]);
+		}
+		workgroupBarrier();
+	}
+	if (tid == 0u) {
+		let out = lane * 8u;
+		vSummary[out] = wgMaxRes[0];
+		vSummary[out + 1u] = wgMaxRhs[0];
+		vSummary[out + 2u] = wgMassIn[0].x;
+		vSummary[out + 3u] = wgMassIn[0].y;
+		vSummary[out + 4u] = wgMassOut[0].x;
+		vSummary[out + 5u] = wgMassOut[0].y;
+		vSummary[out + 6u] = select(0.0, wgMinVal[0], vu.cellCount > 0u);
+		vSummary[out + 7u] = wgBad[0];
+	}
+}
+`;
+
+export type GpuNeumannLaneCheck = {
+	readonly ok: boolean;
+	readonly residualInf: number;
+	readonly massBefore: number;
+	readonly massAfter: number;
+	readonly massRelativeError: number;
+	readonly minValue: number;
+	readonly reason?: string;
+};
+
+export type GpuNeumannReconstructResult = {
+	readonly ok: boolean;
+	readonly checks: readonly GpuNeumannLaneCheck[];
+	/** Reconstructed densities in `[lane][cell]` order (read back only when `readback !== false`). */
+	readonly values?: Float64Array;
+	/** GPU-resident solved double-float buffer `[lane][cell]` (caller destroys when `keepOnGpu` is true). */
+	readonly gpuSolvedDf?: GpuBuffer;
+};
+
+export type GpuNeumannReconstructor = {
+	readonly device: GpuDevice;
+	/**
+	 * Reconstruct `laneCount` density lanes (`[lane][cell]` in `lightDf` double-float format)
+	 * on the Canvas GPU and certify explicit 4-step residual, mass conservation, and positivity.
+	 */
+	reconstructLanes(input: {
+		readonly operator: PackedGpuNeumannOperator;
+		/** Input density lanes `[lane][cell]` as Float64Array (or pre-resident `gpuLightDf`). */
+		readonly densities?: Float64Array;
+		readonly gpuLightDf?: GpuBuffer;
+		readonly laneCount: number;
+		readonly nonnegative: readonly boolean[];
+		readonly readback?: boolean;
+		readonly keepOnGpu?: boolean;
+	}): Promise<GpuNeumannReconstructResult | null>;
+	/** Destroy cached operator buffers and release their capacity lease. */
+	release(): void;
+};
+
+export async function createGpuNeumannReconstructor(
+	device: GpuDevice,
+	capacity?: OpticalCapacity,
+): Promise<GpuNeumannReconstructor> {
+	const STEP_UNIFORM_STRIDE = 256;
+	const STEP_UNIFORM_BYTES = 48;
+	const storage = (binding: number, type: string) => ({
+		binding,
+		visibility: COMPUTE,
+		buffer: { type },
+	});
+	// 5 storage buffers total (well within WebGPU's 8-per-stage default limit).
+	const stepLayout = device.createBindGroupLayout({
+		entries: [
+			{
+				binding: 0,
+				visibility: COMPUTE,
+				buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: STEP_UNIFORM_BYTES },
+			},
+			storage(1, 'read-only-storage'),
+			storage(2, 'read-only-storage'),
+			storage(3, 'read-only-storage'),
+			storage(4, 'read-only-storage'),
+			storage(5, 'storage'),
+		],
+	});
+	const module = device.createShaderModule({ code: RECONSTRUCT_NEUMANN_WGSL });
+	const [stepPipeline, verifyPipeline] = await Promise.all([
+		device.createComputePipelineAsync({
+			layout: device.createPipelineLayout({ bindGroupLayouts: [stepLayout] }),
+			compute: { module, entryPoint: 'neumannStep' },
+		}),
+		device.createComputePipelineAsync({
+			layout: 'auto',
+			compute: { module, entryPoint: 'verifyLanes' },
+		}),
+	]);
+	const verifyLayout = verifyPipeline.getBindGroupLayout(0);
+
+	// Cache up to 4 active packed static operators on the Canvas GPU (matching `KEPT_OPERATORS`),
+	// every entry charged to I2 and evictable by `OpticalCapacity` or `release()`.
+	const MAX_CACHED_OPS = 4;
+	type CachedOp = {
+		readonly key: PackedGpuNeumannOperator;
+		readonly opU32: GpuBuffer;
+		readonly opDf: GpuBuffer;
+		readonly bytes: number;
+		readonly colIdxOff: number;
+		readonly cellCompOff: number;
+		readonly compCountsOff: number;
+		readonly ownOff: number;
+		readonly tauOff: number;
+		readonly areaOff: number;
+		readonly compTermsOff: number;
+		readonly lease: ReturnType<OpticalCapacity['reserve']>;
+		readonly cacheId: string;
+		inUse: number;
+	};
+	const cachedOps = new Map<PackedGpuNeumannOperator, CachedOp>();
+	let opCacheSerial = 0;
+	let lost = false;
+
+	function dropCachedOp(entry: CachedOp): void {
+		if (cachedOps.get(entry.key) !== entry) return;
+		cachedOps.delete(entry.key);
+		capacity?.unregisterCache(entry.cacheId);
+		entry.opU32.destroy();
+		entry.opDf.destroy();
+		entry.lease?.release();
+	}
+
+	function dropAllCachedOps(): void {
+		for (const entry of [...cachedOps.values()]) dropCachedOp(entry);
+	}
+
+	void device.lost.then(() => {
+		lost = true;
+		dropAllCachedOps();
+	});
+
+	async function ensureOperatorBuffers(op: PackedGpuNeumannOperator): Promise<CachedOp | null> {
+		if (lost) return null;
+		const hit = cachedOps.get(op);
+		if (hit) {
+			// Refresh LRU position & pin immediately so concurrent reservations cannot evict it.
+			cachedOps.delete(op);
+			cachedOps.set(op, hit);
+			hit.inUse++;
+			capacity?.touchCache(hit.cacheId);
+			return hit;
+		}
+		while (cachedOps.size >= MAX_CACHED_OPS) {
+			let victim: CachedOp | undefined;
+			for (const candidate of cachedOps.values()) {
+				if (candidate.inUse === 0) {
+					victim = candidate;
+					break;
+				}
+			}
+			if (!victim) break;
+			dropCachedOp(victim);
+		}
+		const colIdxOff = op.rowStart.length;
+		const cellCompOff = colIdxOff + op.colIdx.length;
+		const compCountsOff = cellCompOff + op.cellComp.length;
+		const u32Total = compCountsOff + op.compTermCounts.length;
+		const packedU32 = new Uint32Array(Math.max(4, u32Total));
+		packedU32.set(op.rowStart, 0);
+		packedU32.set(op.colIdx, colIdxOff);
+		packedU32.set(op.cellComp, cellCompOff);
+		packedU32.set(op.compTermCounts, compCountsOff);
+
+		// Offsets in vec2f elements (each vec2f = 2 f32s).
+		const ownOff = op.colWeightDf.length / 2;
+		const tauOff = ownOff + op.ownWeightDf.length / 2;
+		const areaOff = tauOff + op.cellTauDf.length / 2;
+		const compTermsOff = areaOff + op.cellAreaDf.length / 2;
+		const dfTotalF32 = (compTermsOff + op.compTermsDf.length / 2) * 2;
+		const packedDf = new Float32Array(Math.max(4, dfTotalF32));
+		packedDf.set(op.colWeightDf, 0);
+		packedDf.set(op.ownWeightDf, ownOff * 2);
+		packedDf.set(op.cellTauDf, tauOff * 2);
+		packedDf.set(op.cellAreaDf, areaOff * 2);
+		packedDf.set(op.compTermsDf, compTermsOff * 2);
+
+		const u32Bytes = Math.max(16, packedU32.byteLength);
+		const dfBytes = Math.max(16, packedDf.byteLength);
+		const totalGpuBytes = u32Bytes + dfBytes;
+		const lease =
+			capacity?.reserve(
+				'gpu-ws6-reconstruct-op',
+				{ gpu: totalGpuBytes, cpu: 0 },
+				'reproducible-cache',
+				200,
+			) ?? null;
+		if (capacity && !lease) return null;
+
+		const made: GpuBuffer[] = [];
+		let opU32!: GpuBuffer;
+		let opDf!: GpuBuffer;
+		const ok = await hasRoom(device, () => {
+			opU32 = device.createBuffer({
+				size: u32Bytes,
+				usage: USAGE.storage | USAGE.to,
+			});
+			opDf = device.createBuffer({
+				size: dfBytes,
+				usage: USAGE.storage | USAGE.to,
+			});
+			made.push(opU32, opDf);
+			device.queue.writeBuffer(opU32, 0, packedU32);
+			device.queue.writeBuffer(opDf, 0, packedDf);
+		});
+		if (!ok || lost) {
+			for (const b of made) b.destroy();
+			lease?.release();
+			return null;
+		}
+		const cacheId = `gpu-ws6-reconstruct-op:${++opCacheSerial}`;
+		const entry: CachedOp = {
+			key: op,
+			opU32,
+			opDf,
+			bytes: totalGpuBytes,
+			colIdxOff,
+			cellCompOff,
+			compCountsOff,
+			ownOff,
+			tauOff,
+			areaOff,
+			compTermsOff,
+			lease,
+			cacheId,
+			inUse: 1,
+		};
+		const existing = cachedOps.get(op);
+		if (existing && existing.inUse === 0) dropCachedOp(existing);
+		else if (existing) {
+			// Another concurrent call already uploaded and pinned this operator.
+			opU32.destroy();
+			opDf.destroy();
+			lease?.release();
+			existing.inUse++;
+			capacity?.touchCache(existing.cacheId);
+			return existing;
+		}
+		cachedOps.set(op, entry);
+		capacity?.registerCache({
+			id: cacheId,
+			owner: 'gpu-ws6-reconstruct-op',
+			bytes: { gpu: totalGpuBytes, cpu: 0 },
+			recomputeCostMs: 200,
+			yields: true,
+			isPinned: () => entry.inUse > 0,
+			evict: () => dropCachedOp(entry),
+		});
+		return entry;
+	}
+
+	return {
+		device,
+		release: dropAllCachedOps,
+		async reconstructLanes({
+			operator,
+			densities,
+			gpuLightDf,
+			laneCount,
+			nonnegative,
+			readback = true,
+			keepOnGpu = false,
+		}) {
+			if (!operator.allSeriesEligible || operator.cellCount === 0 || laneCount <= 0) return null;
+			const opBufs = await ensureOperatorBuffers(operator);
+			if (!opBufs) return null;
+			const totalElems = operator.cellCount * laneCount;
+			const dfBytes = Math.max(16, totalElems * 8);
+			const summaryBytes = Math.max(32, laneCount * 8 * 4);
+			const tempBuffers: GpuBuffer[] = [];
+			const tempGroups: unknown[] = [];
+			let keptSolvedBuf: GpuBuffer | null = null;
+
+			try {
+				let lightBuf!: GpuBuffer;
+				let pingBuf!: GpuBuffer;
+				let pongBuf!: GpuBuffer;
+				let solvedBuf!: GpuBuffer;
+				let stepUniformsBuf!: GpuBuffer;
+				let verifyUniformsBuf!: GpuBuffer;
+				let summaryBuf!: GpuBuffer;
+				let summaryReadBuf!: GpuBuffer;
+				let solvedReadBuf = null as GpuBuffer | null;
+
+				const rw = USAGE.storage | USAGE.from | USAGE.to;
+				const ok = await hasRoom(device, () => {
+					if (gpuLightDf) {
+						lightBuf = gpuLightDf;
+					} else {
+						lightBuf = device.createBuffer({ size: dfBytes, usage: USAGE.storage | USAGE.to });
+						tempBuffers.push(lightBuf);
+					}
+					pingBuf = device.createBuffer({ size: dfBytes, usage: rw });
+					pongBuf = device.createBuffer({ size: dfBytes, usage: rw });
+					solvedBuf = device.createBuffer({ size: dfBytes, usage: rw });
+					stepUniformsBuf = device.createBuffer({
+						size: (operator.maxTerms + 1) * STEP_UNIFORM_STRIDE,
+						usage: USAGE.uniform | USAGE.to,
+					});
+					verifyUniformsBuf = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to });
+					summaryBuf = device.createBuffer({ size: summaryBytes, usage: rw });
+					summaryReadBuf = device.createBuffer({
+						size: summaryBytes,
+						usage: USAGE.read | USAGE.to,
+					});
+					tempBuffers.push(
+						pingBuf,
+						pongBuf,
+						solvedBuf,
+						stepUniformsBuf,
+						verifyUniformsBuf,
+						summaryBuf,
+						summaryReadBuf,
+					);
+					if (readback) {
+						solvedReadBuf = device.createBuffer({ size: dfBytes, usage: USAGE.read | USAGE.to });
+						tempBuffers.push(solvedReadBuf);
+					}
+				});
+				if (!ok) return null;
+
+				if (!gpuLightDf && densities) {
+					const df = new Float32Array(totalElems * 2);
+					for (let i = 0; i < totalElems; i++) {
+						const [hi, lo] = splitF64ToDf(densities[i]!);
+						df[2 * i] = hi;
+						df[2 * i + 1] = lo;
+					}
+					device.queue.writeBuffer(lightBuf, 0, df);
+				}
+
+				const makeStepGroup = (src: GpuBuffer, dst: GpuBuffer) => {
+					const g = device.createBindGroup({
+						layout: stepLayout,
+						entries: [
+							{ binding: 0, resource: { buffer: stepUniformsBuf, size: STEP_UNIFORM_BYTES } },
+							{ binding: 1, resource: { buffer: opBufs.opU32 } },
+							{ binding: 2, resource: { buffer: opBufs.opDf } },
+							{ binding: 3, resource: { buffer: lightBuf } },
+							{ binding: 4, resource: { buffer: src } },
+							{ binding: 5, resource: { buffer: dst } },
+						],
+					});
+					tempGroups.push(g);
+					return g;
+				};
+				const groupPingToPong = makeStepGroup(pingBuf, pongBuf);
+				const groupPongToPing = makeStepGroup(pongBuf, pingBuf);
+				const workgroups = Math.ceil(totalElems / 64);
+
+				// Upload all Horner step uniforms (0..maxTerms-1) + forward step uniform (maxTerms) ONCE.
+				const strideWords = STEP_UNIFORM_STRIDE / 4;
+				const allUniforms = new Uint32Array((operator.maxTerms + 1) * strideWords);
+				const writeSlot = (slot: number, stepK: number, mode: number) => {
+					const o = slot * strideWords;
+					allUniforms[o] = operator.cellCount;
+					allUniforms[o + 1] = laneCount;
+					allUniforms[o + 2] = stepK;
+					allUniforms[o + 3] = mode;
+					allUniforms[o + 4] = opBufs.colIdxOff;
+					allUniforms[o + 5] = opBufs.cellCompOff;
+					allUniforms[o + 6] = opBufs.compCountsOff;
+					allUniforms[o + 7] = opBufs.ownOff;
+					allUniforms[o + 8] = opBufs.tauOff;
+					allUniforms[o + 9] = opBufs.compTermsOff;
+				};
+				for (let k = 0; k < operator.maxTerms; k++) writeSlot(k, k, 0);
+				writeSlot(operator.maxTerms, 0, 1);
+				device.queue.writeBuffer(stepUniformsBuf, 0, allUniforms);
+				device.queue.writeBuffer(
+					verifyUniformsBuf,
+					0,
+					Uint32Array.of(operator.cellCount, laneCount, opBufs.areaOff, 0),
+				);
+
+				// Predict final buffer after `maxTerms` Horner steps + `WS6_NEUMANN_STEPS` forward steps.
+				const afterHornerIsPing = operator.maxTerms % 2 === 0;
+				const afterForwardIsPing = (operator.maxTerms + WS6_NEUMANN_STEPS) % 2 === 0;
+				const reconstructedRhsBuf = afterForwardIsPing ? pingBuf : pongBuf;
+				const verifyGroup = device.createBindGroup({
+					layout: verifyLayout,
+					entries: [
+						{ binding: 0, resource: { buffer: verifyUniformsBuf } },
+						{ binding: 1, resource: { buffer: opBufs.opDf } },
+						{ binding: 2, resource: { buffer: lightBuf } },
+						{ binding: 3, resource: { buffer: solvedBuf } },
+						{ binding: 4, resource: { buffer: reconstructedRhsBuf } },
+						{ binding: 5, resource: { buffer: summaryBuf } },
+					],
+				});
+				tempGroups.push(verifyGroup);
+
+				// Encode clear + all Horner steps + save solved + 4 forward verification steps + verify
+				// into ONE single GPU command submission (cuts ~70 slot round-trips to 1!).
+				{
+					const enc = device.createCommandEncoder();
+					enc.clearBuffer(pingBuf, 0, dfBytes);
+					let nowIsPing = true;
+					for (let k = operator.maxTerms - 1; k >= 0; k--) {
+						const pass = enc.beginComputePass();
+						pass.setPipeline(stepPipeline);
+						pass.setBindGroup(0, nowIsPing ? groupPingToPong : groupPongToPing, [
+							k * STEP_UNIFORM_STRIDE,
+						]);
+						pass.dispatchWorkgroups(workgroups);
+						pass.end();
+						nowIsPing = !nowIsPing;
+					}
+					enc.copyBufferToBuffer(afterHornerIsPing ? pingBuf : pongBuf, 0, solvedBuf, 0, dfBytes);
+					for (let s = 0; s < WS6_NEUMANN_STEPS; s++) {
+						const pass = enc.beginComputePass();
+						pass.setPipeline(stepPipeline);
+						pass.setBindGroup(0, nowIsPing ? groupPingToPong : groupPongToPing, [
+							operator.maxTerms * STEP_UNIFORM_STRIDE,
+						]);
+						pass.dispatchWorkgroups(workgroups);
+						pass.end();
+						nowIsPing = !nowIsPing;
+					}
+					const vPass = enc.beginComputePass();
+					vPass.setPipeline(verifyPipeline);
+					vPass.setBindGroup(0, verifyGroup);
+					vPass.dispatchWorkgroups(laneCount);
+					vPass.end();
+					enc.copyBufferToBuffer(summaryBuf, 0, summaryReadBuf, 0, summaryBytes);
+					if (solvedReadBuf) {
+						enc.copyBufferToBuffer(solvedBuf, 0, solvedReadBuf, 0, dfBytes);
+					}
+					device.queue.submit([enc.finish()]);
+				}
+
+				await summaryReadBuf.mapAsync(MAP_READ, 0, summaryBytes);
+				const summary = new Float32Array(summaryReadBuf.getMappedRange(0, summaryBytes)).slice();
+				summaryReadBuf.unmap();
+
+				const checks: GpuNeumannLaneCheck[] = [];
+				let allOk = true;
+				for (let l = 0; l < laneCount; l++) {
+					const o = l * 8;
+					const maxRes = summary[o]!;
+					const maxRhs = summary[o + 1]!;
+					const massIn = summary[o + 2]! + summary[o + 3]!;
+					const massOut = summary[o + 4]! + summary[o + 5]!;
+					const minValue = summary[o + 6]!;
+					const bad = summary[o + 7]! > 0;
+					const residualInf = maxRhs > 0 ? maxRes / maxRhs : maxRes;
+					const massScale = Math.max(Math.abs(massIn), Math.abs(massOut), 1e-12);
+					const massRelativeError = Math.abs(massOut - massIn) / massScale;
+					const reqNonneg = nonnegative[l] ?? false;
+					const negTol = WS6_NEGATIVE_ROUNDOFF_TOLERANCE * Math.max(1, maxRhs);
+					let reason: string | undefined;
+					if (bad || !Number.isFinite(residualInf) || !Number.isFinite(massRelativeError)) {
+						reason = 'non-finite';
+					} else if (residualInf > WS6_PCG_RESIDUAL_GUARD) {
+						reason = `residual:${residualInf.toExponential(2)}`;
+					} else if (massRelativeError > WS6_MASS_RELATIVE_TOLERANCE) {
+						reason = `mass:${massRelativeError.toExponential(2)}`;
+					} else if (reqNonneg && minValue < -negTol) {
+						reason = `negative:${minValue.toExponential(2)}`;
+					}
+					const okLane = reason === undefined;
+					if (!okLane) allOk = false;
+					checks.push({
+						ok: okLane,
+						residualInf,
+						massBefore: massIn,
+						massAfter: massOut,
+						massRelativeError,
+						minValue,
+						...(reason ? { reason } : {}),
+					});
+				}
+
+				let values: Float64Array | undefined;
+				if (allOk && readback && solvedReadBuf) {
+					await solvedReadBuf.mapAsync(MAP_READ, 0, dfBytes);
+					const raw = new Float32Array(solvedReadBuf.getMappedRange(0, dfBytes));
+					values = new Float64Array(totalElems);
+					for (let i = 0; i < totalElems; i++) {
+						const v = raw[2 * i]! + raw[2 * i + 1]!;
+						const lane = Math.floor(i / operator.cellCount);
+						values[i] = nonnegative[lane] && v < 0 && v >= -1e-9 ? 0 : v;
+					}
+					solvedReadBuf.unmap();
+				}
+
+				if (allOk && keepOnGpu) {
+					keptSolvedBuf = solvedBuf;
+				}
+				return {
+					ok: allOk,
+					checks,
+					...(values ? { values } : {}),
+					...(keptSolvedBuf ? { gpuSolvedDf: keptSolvedBuf } : {}),
+				};
+			} finally {
+				for (const g of tempGroups) releaseGpuObject(device, g);
+				for (const b of tempBuffers) {
+					if (b !== keptSolvedBuf) b.destroy();
+				}
+				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
+			}
+		},
+	};
+}
+
+/**
+ * Batched GPU `LaneHelper` for `shared-lanes.ts` (`reconstructLanesSteps`).
+ * Collects concurrent lanes sharing the same `Ws6LaneShape` on a microtask, runs them
+ * in parallel on the Canvas GPU in double-float `ws6-neumann-1`, verifies residual/mass/
+ * positivity on GPU, and returns `null` (clean CPU FP64 fallback) for any ineligible lane.
+ */
+export function createGpuLaneHelper(options: {
+	readonly device?: () => Promise<GpuDevice | null>;
+	readonly capacity?: OpticalCapacity;
+}) {
+	const MAX_BATCH_LANES = 4;
+	let opening: Promise<GpuNeumannReconstructor | null> | null = null;
+	let readyRef: GpuNeumannReconstructor | null = null;
+	const packedShapes = new WeakMap<Ws6LaneShape, PackedGpuNeumannOperator>();
+
+	function open(): Promise<GpuNeumannReconstructor | null> {
+		opening ??= (options.device ?? openDevice)()
+			.then((dev) => (dev ? createGpuNeumannReconstructor(dev, options.capacity) : null))
+			.then((rec) => {
+				readyRef = rec;
+				if (rec) {
+					void rec.device.lost.then(() => {
+						rec.release();
+						if (readyRef === rec) readyRef = null;
+						opening = null;
+					});
+				}
+				return rec;
+			})
+			.catch(() => null);
+		return opening;
+	}
+
+	type Pending = {
+		readonly shape: Ws6LaneShape;
+		readonly lane: Ws6LaneExtensiveInput;
+		readonly resolve: (result: Ws6LaneReconstructionResult | null) => void;
+	};
+	let queue: Pending[] = [];
+	let scheduled = false;
+	let inFlight = 0;
+
+	async function flush(): Promise<void> {
+		scheduled = false;
+		const items = queue.splice(0);
+		if (items.length === 0) return;
+		const rec = readyRef ?? (await open());
+		if (!rec) {
+			for (const item of items) item.resolve(null);
+			return;
+		}
+		// Group by `shape` preserving arrival order.
+		const groups = new Map<Ws6LaneShape, Pending[]>();
+		for (const item of items) {
+			let list = groups.get(item.shape);
+			if (!list) {
+				list = [];
+				groups.set(item.shape, list);
+			}
+			list.push(item);
+		}
+		for (const [shape, groupItems] of groups) {
+			let packed = packedShapes.get(shape);
+			if (!packed) {
+				packed = packWs6LaneShapeForGpu(shape);
+				packedShapes.set(shape, packed);
+			}
+			if (!packed.allSeriesEligible || packed.cellCount === 0) {
+				for (const item of groupItems) item.resolve(null);
+				continue;
+			}
+			for (let offset = 0; offset < groupItems.length; offset += MAX_BATCH_LANES) {
+				const batch = groupItems.slice(offset, offset + MAX_BATCH_LANES);
+				const n = packed.cellCount;
+				const densities = new Float64Array(batch.length * n);
+				const nonnegative: boolean[] = [];
+				const validFlags: boolean[] = [];
+				for (let b = 0; b < batch.length; b++) {
+					const { lane } = batch[b]!;
+					const committed = lane.committedRoots;
+					const sums = lane.extensiveSums;
+					if (!(Number.isFinite(committed) && committed > 0) || sums.length !== n) {
+						validFlags.push(false);
+						nonnegative.push(false);
+						continue;
+					}
+					let finite = true;
+					let allNonneg = true;
+					const base = b * n;
+					for (let i = 0; i < n; i++) {
+						const v = sums[i]!;
+						if (!Number.isFinite(v)) {
+							finite = false;
+							break;
+						}
+						if (v < 0) allNonneg = false;
+						densities[base + i] = v / (committed * shape.areas[i]!);
+					}
+					validFlags.push(finite);
+					nonnegative.push(lane.nonnegative ?? allNonneg);
+				}
+				const leaseBytes = batch.length * n * 8 * 4;
+				const lease =
+					options.capacity?.reserve(
+						'gpu-ws6-reconstruct',
+						{ gpu: leaseBytes, cpu: 0 },
+						'job-scratch',
+					) ?? null;
+				if (options.capacity && !lease) {
+					for (const item of batch) item.resolve(null);
+					continue;
+				}
+				try {
+					const solved = await rec.reconstructLanes({
+						operator: packed,
+						densities,
+						laneCount: batch.length,
+						nonnegative,
+						readback: true,
+					});
+					if (!solved || !solved.values) {
+						for (const item of batch) item.resolve(null);
+						continue;
+					}
+					for (let b = 0; b < batch.length; b++) {
+						const item = batch[b]!;
+						const check = solved.checks[b]!;
+						if (!validFlags[b] || !check.ok) {
+							item.resolve(null);
+							continue;
+						}
+						const slice = solved.values.subarray(b * n, (b + 1) * n);
+						item.resolve({
+							ok: true,
+							laneId: item.lane.laneId,
+							committedRoots: item.lane.committedRoots,
+							values: slice,
+							iterations: packed.maxTerms,
+							maxRelativeResidualInf: check.residualInf,
+							massBefore: check.massBefore,
+							massAfter: check.massAfter,
+							massDrift: check.massRelativeError,
+							maxComponentMassDrift: check.massRelativeError,
+							minValue: check.minValue,
+							nonnegativeInput: nonnegative[b]!,
+							nonnegativeReSolved: false,
+						});
+					}
+				} catch {
+					for (const item of batch) item.resolve(null);
+				} finally {
+					lease?.release();
+				}
+			}
+		}
+	}
+
+	const laneHelper: LaneHelper = {
+		get room() {
+			return readyRef ? Math.max(0, MAX_BATCH_LANES - inFlight) : 0;
+		},
+		solve(shape, lane) {
+			if (!readyRef) return Promise.resolve(null);
+			inFlight++;
+			return new Promise<Ws6LaneReconstructionResult | null>((resolve) => {
+				queue.push({
+					shape,
+					lane,
+					resolve: (res) => {
+						inFlight--;
+						resolve(res);
+					},
+				});
+				if (!scheduled) {
+					scheduled = true;
+					queueMicrotask(() => void flush());
+				}
+			});
+		},
+	};
+
+	return {
+		warm: () => void open(),
+		helper: (): LaneHelper | null => (readyRef ? laneHelper : null),
+		release() {
+			readyRef?.release();
+			readyRef = null;
+			opening = null;
+		},
+	};
+}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { GpuDevice } from '$lib/render/gpu-view/device';
+import { releaseGpuObject, type GpuDevice } from '$lib/render/gpu-view/device';
 import { openRelayedDevice, type RelayPort } from '$lib/render/gpu-view/device-relay';
 import { createOpticalCoordinator, opticalRequest } from '$lib/render/optics/coordinator';
 import type { GpuRetirement } from '$lib/render/optics/gpu-completion';
@@ -418,5 +418,98 @@ describe('the renderer device as the worker uses it', () => {
 		await take();
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(other.alive.size).toBe(0);
+	});
+
+	it('closes cleanly when the Canvas has no device without throwing a ReferenceError', async () => {
+		const { service, relayed } = connect(null);
+		expect(await relayed).toBeNull();
+		await expect(service.close('disposed')).resolves.toBeUndefined();
+		expect(service.stats()).toMatchObject({ buffers: 0, objects: 0, bindGroups: 0 });
+	});
+
+	it('releases temporary bind groups across 100 batches with zero retained bind groups', async () => {
+		const real = fakeDevice();
+		const { service, relayed } = connect(real.device);
+		const device = (await relayed)!;
+		const persistent = buffer(device, 128);
+		const layout = device.createBindGroupLayout({ entries: [] });
+		const module = device.createShaderModule({ code: '' });
+		const pipeline = await device.createComputePipelineAsync({
+			layout: 'auto',
+			compute: { module, entryPoint: 'main' },
+		} as never);
+		for (let batch = 0; batch < 100; batch++) {
+			const g1 = device.createBindGroup({
+				layout,
+				entries: [{ binding: 0, resource: { buffer: persistent } }],
+			});
+			const g2 = device.createBindGroup({
+				layout,
+				entries: [{ binding: 0, resource: { buffer: persistent } }],
+			});
+			const encoder = device.createCommandEncoder();
+			const pass = encoder.beginComputePass();
+			pass.setPipeline(pipeline);
+			pass.setBindGroup(0, g1);
+			pass.dispatchWorkgroups(1);
+			pass.setBindGroup(0, g2);
+			pass.dispatchWorkgroups(1);
+			pass.end();
+			device.queue.submit([encoder.finish()]);
+			releaseGpuObject(device, g1);
+			releaseGpuObject(device, g2);
+		}
+		await device.queue.onSubmittedWorkDone();
+		expect(service.stats().bindGroups).toBe(0);
+
+		// Also verify dropping a buffer automatically prunes bind groups bound to it.
+		const tempBuf = buffer(device, 64);
+		device.createBindGroup({
+			layout,
+			entries: [{ binding: 0, resource: { buffer: tempBuf } }],
+		});
+		await device.queue.onSubmittedWorkDone();
+		expect(service.stats().bindGroups).toBe(1);
+		tempBuf.destroy();
+		await device.queue.onSubmittedWorkDone();
+		expect(service.stats().bindGroups).toBe(0);
+		await service.close('done');
+	});
+
+	it('exports, resolves, drops, and retires resident display textures cleanly', async () => {
+		const real = fakeDevice();
+		const { service, relayed } = connect(real.device);
+		const device = (await relayed)!;
+		const mkTex = (format: string) =>
+			device.createTexture!({ size: [16, 16], format, usage: 0x0c });
+		const color = mkTex('rgba32float');
+		const albedo = mkTex('rgba32float');
+		const normal = mkTex('rgba32float');
+		const display = mkTex('rgba16float');
+		const colorView = color.createView();
+		const layout = device.createBindGroupLayout({ entries: [] });
+		const bg = device.createBindGroup({
+			layout,
+			entries: [{ binding: 0, resource: colorView }],
+		});
+		device.exportResidentPass!('tile:1:1:1', { color, albedo, normal, display });
+		await device.queue.onSubmittedWorkDone();
+		const exported = service.residentPass('tile:1:1:1');
+		expect(exported).not.toBeNull();
+		expect(exported!.display).toBeDefined();
+		// Texture bytes are tracked in bufferBytes: 3×16×16×16 + 16×16×8 = 14,336 B.
+		expect(service.stats().bufferBytes).toBe(14336);
+		releaseGpuObject(device, bg);
+		device.dropResidentPass!('tile:1:1:1');
+		color.destroy();
+		albedo.destroy();
+		normal.destroy();
+		display.destroy();
+		await device.queue.onSubmittedWorkDone();
+		expect(service.residentPass('tile:1:1:1')).toBeNull();
+		expect(service.stats().bindGroups).toBe(0);
+		expect(service.stats().bufferBytes).toBe(0);
+		expect(real.alive.size).toBe(0);
+		await service.close('done');
 	});
 });
