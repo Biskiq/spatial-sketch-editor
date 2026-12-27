@@ -4,10 +4,15 @@ import { createSpectralMedium, type EarthRecipe } from '$lib/render/atmosphere/s
 import { encodeDirectionalTable } from '$lib/render/atmosphere/spectral/ms-table-file';
 import { worldBasis } from '$lib/render/atmosphere/spectral/world';
 import { openDirectionalGpu, TOO_LARGE } from '$lib/render/atmosphere/gpu/solve';
+import { openRelayedDevice, type RelayPort } from '$lib/render/gpu-view/device-relay';
+import './canvas';
+import { borrowDevice } from '$lib/render/optics/lent-device';
 
 async function solveSky(recipe: EarthRecipe) {
 	const started = performance.now();
-	const gpu = await openDirectionalGpu();
+	let giveBack = () => {};
+	const port = await new Promise<MessagePort | null>((resolve) => (giveBack = borrowDevice(resolve)));
+	const gpu = await openDirectionalGpu(() => openRelayedDevice(port as unknown as RelayPort));
 	const opened = performance.now();
 	if (!gpu) throw new Error('no WebGPU');
 	const medium = createSpectralMedium(recipe, worldBasis());
@@ -20,7 +25,7 @@ async function solveSky(recipe: EarthRecipe) {
 		blocks = await gpu.solve(medium, columns);
 		times.push(performance.now() - from);
 	}
-	gpu.close();
+	giveBack();
 	if (blocks === TOO_LARGE) throw new Error('the table is larger than a solve may be');
 	if (!blocks) throw new Error('the GPU gave the table back');
 	const bytes = encodeDirectionalTable(medium, blocks);

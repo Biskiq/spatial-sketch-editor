@@ -15,8 +15,10 @@ import {
 	type GeographicOpticalProduct,
 	type GeographicSkyQuality,
 } from './geographic-environment';
+import { openRelayedDevice, type RelayPort } from './gpu-view/device-relay';
 import { installWorldDirectional, type SkyRadianceMapData } from './atmosphere';
-import { createDirectionalSolver } from './atmosphere/gpu/session';
+import { createDirectionalSolver, NO_DEVICE_NOW } from './atmosphere/gpu/session';
+import { openDirectionalGpu } from './atmosphere/gpu/solve';
 import { buildAerialTable } from './atmosphere/spectral/aerial';
 import {
 	createSpectralMedium,
@@ -51,9 +53,14 @@ export type GeographicSkyWorkerRequest =
 			readonly id: number;
 			readonly recipe: EarthRecipe;
 			readonly blocks: MsBandSolution[];
-	  };
+	  }
+	/** The device of a Canvas, asked for by `gpu-wanted`; without a port there is none now. */
+	| { readonly kind: 'gpu-device'; readonly port: MessagePort | null };
 
 export type GeographicSkyWorkerResponse =
+	/** This realm needs the device of a Canvas for a while, or does no longer. */
+	| { readonly kind: 'gpu-wanted' }
+	| { readonly kind: 'gpu-returned' }
 	| {
 			/** This realm found a table by itself; these are the recipes it holds now, oldest first. */
 			readonly kind: 'held';
@@ -87,7 +94,23 @@ const workerScope = globalThis as unknown as {
 };
 
 const tables = createDirectionalTables();
-const solveOnGpu = createDirectionalSolver();
+let lent: ((port: MessagePort | null) => void) | null = null;
+/** The page has no device but those of its Canvases, so this realm works on one of them. */
+async function canvasDevice() {
+	const port = await new Promise<MessagePort | null>((resolve) => {
+		lent?.(null);
+		lent = resolve;
+		workerScope.postMessage({ kind: 'gpu-wanted' });
+	});
+	if (!port) throw new Error(NO_DEVICE_NOW);
+	return openRelayedDevice(port as unknown as RelayPort);
+}
+const solveOnGpu = createDirectionalSolver({
+	async open() {
+		const gpu = await openDirectionalGpu(canvasDevice);
+		return gpu && { ...gpu, close: () => workerScope.postMessage({ kind: 'gpu-returned' }) };
+	},
+});
 /** The last table solved here, until its recipe is accepted: a drag passes through many. */
 let unkept: { readonly medium: SpectralMedium; readonly blocks: MsBandSolution[] } | null = null;
 
@@ -133,11 +156,17 @@ async function resolveWithAerial(
 
 /** Messages are answered one after the other, in the order they came. */
 let turn: Promise<void> = Promise.resolve();
-workerScope.onmessage = (event) => {
-	turn = turn.then(() => answer(event.data));
+workerScope.onmessage = ({ data }) => {
+	// Whoever has the turn may be waiting for this one.
+	if (data.kind === 'gpu-device') {
+		lent?.(data.port);
+		lent = null;
+	} else turn = turn.then(() => answer(data));
 };
 
-async function answer(message: GeographicSkyWorkerRequest): Promise<void> {
+async function answer(
+	message: Exclude<GeographicSkyWorkerRequest, { kind: 'gpu-device' }>,
+): Promise<void> {
 	if (message.kind === 'directional') {
 		try {
 			const medium = createSpectralMedium(message.recipe, worldBasis());

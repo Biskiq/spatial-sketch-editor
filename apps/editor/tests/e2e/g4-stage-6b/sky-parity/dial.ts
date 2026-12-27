@@ -1,6 +1,7 @@
 /** The sky scheduler of the app under a dragged dial: what comes when, and what the page feels. */
 import { geographicSkyFrom, type SceneGeographicSky } from '@portfolio/project-model/units';
 import { DEFAULT_SKY_SITE } from '$lib/render/geographic-environment';
+import './canvas';
 import { createGeographicSkyScheduler } from '$lib/render/geographic-sky-scheduler';
 
 const frame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));

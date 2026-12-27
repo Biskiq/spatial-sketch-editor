@@ -45,6 +45,7 @@ import {
 } from './scene-recipes';
 import { LEFT, serveDevice } from './device-service';
 import { inGpuSlot, type SlotRun } from './gpu-slot';
+import { offerDevice } from './lent-device';
 import type { GpuDevice } from '../gpu-view/device';
 import type { RelayPort, RelayReply } from '../gpu-view/device-relay';
 import { planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
@@ -256,7 +257,10 @@ export function createWorldOpticalQueries(
 		connected = null;
 		const service = deviceService;
 		deviceService = null;
-		if (!service) return;
+		if (service) closeService(service, reason);
+	}
+	/** Until the GPU is done with it, what a service made is charged to this Canvas. */
+	function closeService(service: ReturnType<typeof serveDevice>, reason: string): void {
 		const freed = service.close(reason);
 		const gpu = service.stats().bufferBytes;
 		if (!gpu) return;
@@ -303,6 +307,30 @@ export function createWorldOpticalQueries(
 			});
 	}
 	let deviceAsked: object | null = null;
+	/** Services for threads of the page that belong to no Canvas, and what ends each. */
+	const lent = new Set<(reason: string) => void>();
+	const endLoans = (reason: string) => {
+		for (const end of [...lent]) end(reason);
+	};
+	const withdrawDevice =
+		canvasDevice && coordinator
+			? offerDevice((port) => {
+					let service: ReturnType<typeof serveDevice> | null = null;
+					const end = (reason: string) => {
+						if (!lent.delete(end)) return;
+						if (service) return closeService(service, reason);
+						port.postMessage({ kind: 'lost', reason } satisfies RelayReply, []);
+						port.close();
+					};
+					lent.add(end);
+					void canvasDevice()
+						.catch(() => null)
+						.then((device) => {
+							if (lent.has(end)) service = serveDevice({ port, device, group: gpuGroup });
+						});
+					return () => end('returned');
+				})
+			: () => {};
 	const newWorker = () => {
 		const client = createBoundedWorkerClient({
 			createWorker: () => {
@@ -1377,6 +1405,7 @@ export function createWorldOpticalQueries(
 		setDeviceGeneration(next: number): void {
 			if (disposed) return;
 			coordinator?.setDeviceGeneration(next);
+			endLoans('replaced');
 			// Keep immutable CPU data only: the next accept reinstalls the whole manifest.
 			worker.setDeviceGeneration(next + generationShift);
 			const thread = threads.get(worker);
@@ -1418,6 +1447,8 @@ export function createWorldOpticalQueries(
 			if (disposed) return;
 			handOver();
 			disposed = true;
+			withdrawDevice();
+			endLoans('disposed');
 			endService('disposed');
 			releaseCausticCommittedLease();
 			workerLease?.release();

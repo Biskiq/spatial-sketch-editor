@@ -18,6 +18,7 @@
  * transport without ever waiting on preparation.
  */
 import { DIRECTIONAL_GPU_BYTES } from './atmosphere/gpu/memory';
+import { borrowDevice } from './optics/lent-device';
 import { pageCapacity } from './optics/app-capacity';
 import type { SceneGeographicSky } from '@portfolio/project-model/units';
 import { rehydrateSkyRadianceMap } from './atmosphere';
@@ -155,6 +156,8 @@ function readableReply(data: unknown): GeographicSkyWorkerResponse | null {
 	const message = data as Record<string, unknown>;
 	if (message.kind === 'held')
 		return Array.isArray(message.recipeKeys) ? (data as GeographicSkyWorkerResponse) : null;
+	if (message.kind === 'gpu-wanted' || message.kind === 'gpu-returned')
+		return data as GeographicSkyWorkerResponse;
 	if (typeof message.id !== 'number' || typeof message.ok !== 'boolean') return null;
 	if (message.kind === 'installed') return data as GeographicSkyWorkerResponse;
 	if (message.kind !== undefined && message.kind !== 'evaluated') return null;
@@ -195,7 +198,10 @@ function createWorkerEvaluator(
 		let workerBroken = false;
 		let disposed = false;
 		let ledger: ReturnType<ReturnType<typeof pageCapacity>['join']> | null = null;
+		/** Gives back the device that the realm was lent. */
+		let endLoan = () => {};
 		const settleAll = (reason: string) => {
+			endLoan();
 			for (const entry of inflight.values()) {
 				clearTimeout(entry.timer);
 				entry.reject(new Error(reason));
@@ -218,6 +224,18 @@ function createWorkerEvaluator(
 			const message = readableReply(event.data);
 			if (message === null) {
 				abandonRealm('unreadable geographic sky worker reply');
+				return;
+			}
+			if (message.kind === 'gpu-wanted' || message.kind === 'gpu-returned') {
+				endLoan();
+				endLoan = () => {};
+				if (message.kind === 'gpu-wanted')
+					endLoan = borrowDevice((port) =>
+						worker.postMessage(
+							{ kind: 'gpu-device', port } satisfies GeographicSkyWorkerRequest,
+							port ? [port] : [],
+						),
+					);
 				return;
 			}
 			if (message.kind === 'held') {
