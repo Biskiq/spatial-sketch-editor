@@ -1,6 +1,6 @@
 # G4 synthesis implementation ledger
 
-**CP1 and CP2 accepted with explicit carry-forward obligations at `8ab6cee36`, CP3A at `56e2f7d03` · CP3B rejected at `11736881e` and again at `13c1a0482`, corrected and resubmitted, pending independent review · CP3 open and authorized · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. CP3 is delivered in three milestones, [CP3A, CP3B and CP3C](#cp3-milestones), each with one independent review. CP3A was reviewed at `8320ae706` with three P1 findings, which were [corrected](#corrections-after-8320ae706) and independently verified closed at `56e2f7d03`. CP3B was **rejected** twice, at `11736881e` with seven findings and at `13c1a0482` on re-review. What was outstanding, what was done and what is still open are in the [CP3B results](#cp3b-results). CP3C waits on the CP3B decision and starts from its [entry point](#cp3c-entry-point). The [inherited items](#open-items) remain governed by this ledger. CP4, merge and WS7 need the owner's authorization.
+**CP1 and CP2 accepted with explicit carry-forward obligations at `8ab6cee36`, CP3A at `56e2f7d03`, CP3B at `212ff3440` · CP3C authorized and in progress · CP3 open · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. CP3 is delivered in three milestones, [CP3A, CP3B and CP3C](#cp3-milestones), each with one independent review. CP3A was reviewed at `8320ae706` with three P1 findings, which were [corrected](#corrections-after-8320ae706) and independently verified closed at `56e2f7d03`. CP3B was rejected at `11736881e` and `13c1a0482`, corrected, and accepted at `212ff3440`. Its [results](#cp3b-results) stand as reviewed. CP3C carries [five groups of obligations](#obligations-inherited-from-cp3b) from it and starts from its [entry point](#cp3c-entry-point). The [inherited items](#open-items) remain governed by this ledger. CP4, merge and WS7 need the owner's authorization.
 
 ## Start a session
 
@@ -32,8 +32,8 @@ At handoff the implementer updates progress, candidate SHA and open items here, 
 | CP2 | [`8b94672e6`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8107402983) with the inherited CP1 items, then the [corrections](#corrections-after-8b94672e6) | **Reject, with focused corrections** at `8b94672e6`. Early publication stays. The focused review accepted CP1 and CP2 with explicit carry-forward at `6db12aa07`. Its P2 is [fixed since](#corrections-after-8b94672e6). **Accept with explicit carry-forward obligations** at `8ab6cee36`, which includes that fix, recorded by the owner on 2026-12-26 |
 | CP3 | Open from `8ab6cee36`, authorized by the owner on 2026-12-26 and divided into three milestones the same day | Closes only with CP3C |
 | CP3A | [`8320ae706`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8113296290), then the [corrections](#corrections-after-8320ae706). Submitted at [`56e2f7d03`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8114889496) | **Three P1 findings** at `8320ae706`: ownership after a handover, admission and retirement, failed submissions. The owner keeps the planner on the Canvas device. The owner then asked whether the display denoiser breaks the rule of one group. It did and is [corrected](#one-gpu-group-per-canvas) too. **[Accept with explicit carry-forward obligations](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8115140178)** at `56e2f7d03`: independent re-review verified the three P1 closed and accepted the denoiser's correction. It found one P2, [carried into CP3B](#open-items). Recorded by the owner on 2026-12-27 |
-| CP3B | `11736881e`, then `13c1a0482`, then the [present candidate](#cp3b-results), pinned in its closeout on [PR #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647) | **Reject** at `11736881e` (seven findings). **Reject** at `13c1a0482`: [seven obligations outstanding](#rejection-at-13c1a0482-and-what-was-done). The present candidate is **pending independent review** |
-| CP3C | Not begun. Needs the CP3B decision | Unreviewed |
+| CP3B | `11736881e`, then `13c1a0482`, then [`212ff3440`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8131822252) | **Reject** at `11736881e` (seven findings). **Reject** at `13c1a0482`: [seven obligations outstanding](#rejection-at-13c1a0482-and-what-was-done). **Accept with explicit carry-forward obligations** at `212ff3440`: independent review passed, with the [obligations](#obligations-inherited-from-cp3b) that CP3C inherits. Recorded by the owner on 2026-12-27 |
+| CP3C | In progress from `212ff3440`, authorized by the owner on 2026-12-27 | Unreviewed |
 | CP4 | Pending | Unreviewed |
 | WS7 | Reserved for authorized frozen integration | Unqualified |
 
@@ -220,7 +220,7 @@ This is what CP3B started from, at accepted CP3A. What is there now is under [CP
 
 ## CP3B results
 
-Two candidates were rejected, `11736881e` with seven findings and `13c1a0482` on re-review. This section replaces what they reported. Their text is in the history of this file. **The present candidate is implemented and verified by its author only. It awaits independent review.** Every result keeps the label `limited`.
+Two candidates were rejected, `11736881e` with seven findings and `13c1a0482` on re-review. This section replaces what they reported. Their text is in the history of this file. The third, `212ff3440`, was [accepted with carry-forward](#checkpoint-decisions), and "candidate" below means that one. Every result keeps the label `limited`.
 
 ### Rejection at `13c1a0482` and what was done
 
@@ -350,7 +350,7 @@ The rest is under 1.5 MB a step. **The light itself is never copied to be used i
 - **Preview** shows finished light 0.23 s later.
 - **Long submissions.** One takes 2.5 to 2.9 s by the clock in 7 of 8 cold runs, waits for its turn included. Frames keep coming, 95 % within 16.8 ms.
 - **Repair saves no time**, and a driver without cached kernels starts slower.
-- **39.54 MB in the slice cold**, 25.46 of them pilots that the planner reads. CP3B asks for no bulk round trip inside the slice. Whether planner inputs may stay until CP3C is for the reviewer to decide.
+- **39.54 MB in the slice cold**, 25.46 of them pilots that the planner reads. CP3B asks for no bulk round trip inside the slice. The review accepted the planner's inputs for CP3B only. CP3C closes that exception.
 - **Accuracy** is not met. See [open items](#open-items).
 
 ### Reproduce
@@ -367,7 +367,7 @@ python3 -I broad-research/constructive-optics/g4-transport-experiments/live-time
 
 ### Items inherited from CP3A
 
-| Item | State, before review |
+| Item | State at `212ff3440` |
 | --- | --- |
 | Teardown without a device (P2) | Implemented and unit tested in `ws8-world-handover.test.ts` |
 | Bind groups kept by the relay | Implemented and unit tested in `device-relay.test.ts` |
@@ -378,7 +378,21 @@ python3 -I broad-research/constructive-optics/g4-transport-experiments/live-time
 
 ## CP3C entry point
 
-CP3C begins only after independent acceptance of CP3B. Scope is the [CP3C row](#cp3-milestones) and all remaining [open items](#open-items):
+CP3C began on 2026-12-27 from `212ff3440`. Scope is the [CP3C row](#cp3-milestones), the obligations below and all remaining [open items](#open-items). Commitments, thresholds and checkpoint boundaries are unchanged.
+
+### Obligations inherited from CP3B
+
+| # | Obligation | Closes when |
+| --- | --- | --- |
+| 1 | Residency across the World, replacement of pages, spatial repair, atmosphere, exchange and the remaining receiver families | The CP3 criteria hold for the World and the paths replaced are gone |
+| 2 | The planner's pilot records on the CPU, 25.46 MB. The exception was accepted through CP3B only. They come back after an edit of a caster that invalidates the pilots, not only cold | The planner's sums are made on the GPU, cold and after such an edit |
+| 3 | First light, GPU memory, the cost of Preview, long submissions, and repair that saves no measurable time. What finished light gained is kept, and the comparison with `3ff1f64db` still has to be made | Each is recovered, or its cause and an accepted exception are recorded |
+| 4 | Accuracy stays `limited`. Regional, peak and sparse failures are resolved or accounted for under the unchanged contracts, and which strata go unseen is reported by seed | Targets are met, or each miss has its cause |
+| 5 | Evidence: terminal accuracy kept in the committed measurements, means over blocks told apart from single pixels, paired bootstrap intervals for times, and a study resumed only from results that are complete and from the same sources | The tools do so and the committed results show it |
+
+Expensive studies run on frozen sources only. Independent evidence that a later change does not touch is kept, and only comparisons that it invalidates are repeated. Adoption still needs eight alternating pairs with comparable controls.
+
+### Where to start
 
 - Take the resident path across the World: atmosphere (`geographic-sky.worker.ts` off its private device), all receiver families, curved and broad residuals, the exchange (`gpu-patch-rays:records`, 95.49 MB cold) and World-wide replacement and repair of pages.
 - Close or explain every accuracy miss, and bring finished light to no later than `3ff1f64db`.
@@ -388,7 +402,7 @@ CP3C begins only after independent acceptance of CP3B. Scope is the [CP3C row](#
 
 CP3 inherits every item below that names it. Existing thresholds and the limited label stand until an item is closed with evidence.
 
-- **Records of pilots go to the CPU planner · implementer · CP3B decision, else CP3C.** 25.46 MB, cold only. Closes when the planner's sums are made on the GPU, or with an accepted exception.
+- **Records of pilots go to the CPU planner · implementer · CP3C.** 25.46 MB, cold and again after an edit of a caster that invalidates the pilots. Accepted through CP3B only. Closes when the planner's sums are made on the GPU.
 - **Accuracy of regions and peaks · implementer · CP3C.** Under unchanged targets the exhibition misses 3,181 of 104,046 base tiles, 1,949 of about 26,913 display footprints, 1,028 of 6,927 D1 patches and 103 of 399 charts, 16 of them unsupported, and 2 fluxes and 6 peaks of 63 interiors in round 1. Over eight rounds 6 to 13 peaks are missed, by points alone 29 to 39. About 51 casters are listed as sparse. At CP3A 64 times the roots still missed 1,626, 979, 501 and 52, so more photons alone do not close them. Closes when CP3C's integrated field meets the targets, or shows each remaining miss with its cause.
 - **Finished light comes later · implementer · CP3C.** 26.17 s cold, against 28.04 s at CP3A. Closes when it is no later than at `3ff1f64db`.
 - **First light and memory · implementer · CP3C.** +0.54 s cold and +0.61 s after a move against CP3A, and 775 MB of GPU leases against 316 MB. Closes with both explained and reduced, or accepted.
