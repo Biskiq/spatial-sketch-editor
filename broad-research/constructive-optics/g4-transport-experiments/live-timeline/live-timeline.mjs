@@ -75,8 +75,19 @@ const opened = {
 		return code;
 	},
 };
+/** Tells of every device that a worker opens for itself. */
+const counted = {
+	name: 'count-devices',
+	enforce: 'pre',
+	transform(code, id) {
+		if (!/gpu-view\/device\.ts/.test(id)) return;
+		const at = 'export async function openDevice(): Promise<GpuDevice | null> {';
+		if (!code.includes(at)) throw new Error('device.ts no longer opens devices the same way.');
+		return code.replace(at, () => `${at}\nnew BroadcastChannel('gpu-devices').postMessage(String(globalThis.location?.pathname).split('/').pop());`);
+	},
+};
 const server = await createServer({
-	...(DRAWS ? { plugins: [opened] } : {}),
+	plugins: [counted, ...(DRAWS ? [opened] : [])],
 	root: ed,
 	configFile: ed + '/tests/e2e/g4-stage-6b/vite.config.ts',
 	server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
@@ -91,6 +102,10 @@ const t0 = performance.now();
 const at = () => +((performance.now() - t0) / 1000).toFixed(2);
 try {
 	const page = await browser.newPage({ viewport: { width: 1920, height: 600 } });
+	await page.addInitScript(() => {
+		window.privateDevices = [];
+		new BroadcastChannel('gpu-devices').onmessage = ({ data }) => window.privateDevices.push(data);
+	});
 	if (DEVICE) await page.addInitScript((device) => (globalThis.__biskiqG4Device = device), DEVICE);
 	page.on('console', (m) => m.type() === 'error' && record.log.push([at(), m.text().slice(0, 1800)]));
 	page.on('crash', () => record.log.push([at(), 'page crashed']));
@@ -308,7 +323,7 @@ try {
 	const holds = async () => {
 		for (const [id, w] of workers) {
 			if (!/scene\.worker/.test(w.name)) continue;
-			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: 'globalThis.__generations && ({ generations: __generations.stats(), continuations: __continuations.size, owners: __capacity.stats().owners, broken: globalThis.__broken === true })' }, id);
+			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: 'globalThis.__generations && ({ generations: __generations.stats(), continuations: __continuations.size, owners: __capacity.stats().owners, capacity: { ...__capacity.stats(), owners: undefined }, broken: globalThis.__broken === true })' }, id);
 			if (result?.value) return result.value;
 		}
 		return null;
@@ -465,6 +480,7 @@ try {
 		console.log(JSON.stringify({ ...clocks, accuracy: undefined }));
 	}
 	for (const name of STEPS.split(',')) await step(name);
+	record.privateDevices = await page.evaluate(() => window.privateDevices);
 	await heap('end');
 	if (TASKS) {
 		const done = new Promise((resolve) => (traced = resolve));
