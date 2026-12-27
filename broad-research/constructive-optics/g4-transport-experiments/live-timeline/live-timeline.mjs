@@ -3,7 +3,7 @@
 //   traced     the first traced picture, of whatever light there is
 //   lit        the first traced picture of the finished light
 //   settled    the last pass of that picture
-// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench or a column, half a metre), moveglass (the glass orb), movedim (as move, beside a lamp at half), undo (as it was), replace (another source).
+// for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench or a column, half a metre), moveglass (the glass orb), movedim (as move, beside a lamp at half), undo (as it was), replace (another source), supersede (a second edit AFTER=6 seconds into the first), previewcold (as cold, in the detached Preview).
 //
 //   ED=<checkout>/apps/editor OUT=<folder> STEPS=cold,preview,stage node live-timeline.mjs <tag>
 //
@@ -234,7 +234,7 @@ try {
 			await page.evaluate(([options, turn]) => {
 				window.g4Exhibition.setTurn(turn);
 				window.world = options;
-				return window.g4Exhibition.load({ revisionId: 'g4-stage-6b-1', preview: false, ...options });
+				return window.g4Exhibition.load({ revisionId: 'g4-stage-6b-1', preview: turn === 'preview', ...options });
 			}, [JSON.parse(process.env.LOAD ?? '{}'), which]);
 			await pose(POSE);
 		} else if (name === 'preview' || name === 'stage') await page.evaluate((t) => window.g4Exhibition.setTurn(t), which);
