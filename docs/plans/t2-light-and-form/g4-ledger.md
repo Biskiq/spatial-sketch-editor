@@ -1,6 +1,6 @@
 # G4 synthesis implementation ledger
 
-**CP1 and CP2 rejected together at `8b94672e6` with focused corrections · corrections accepted with carry-forward at `6db12aa07`, the owner's decision pending · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. Neither checkpoint is accepted. CP3, merge and WS7 need the owner's authorization.
+**CP1 and CP2 accepted with explicit carry-forward obligations at `8ab6cee36` · CP3 open and authorized · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. The [inherited items](#open-items) are obligations of CP3 and need no further CP1 or CP2 review. CP4, merge and WS7 need the owner's authorization.
 
 ## Start a session
 
@@ -12,7 +12,7 @@ At handoff the implementer updates progress, candidate SHA and open items here, 
 
 ## Commitments
 
-| # | Production outcome | Due | Progress at the CP2 candidate, unreviewed |
+| # | Production outcome | Due | Progress at `8ab6cee36`, where CP3 starts |
 | --- | --- | --- | --- |
 | 1 | Persistent adaptive fields and packed receiver pages | CP3 | `ResidentPageDirectory` built and discarded |
 | 2 | Integrated flux and full-support stochastic transport | CP1 gather and support, CP3 integrated field | Partial CPU planar integration and sampled sky gather. Complete evidence by sheet |
@@ -28,9 +28,9 @@ At handoff the implementer updates progress, candidate SHA and open items here, 
 
 | Checkpoint | Implementation | Independent acceptance |
 | --- | --- | --- |
-| CP1 | [`42d6a2ebb`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8103139212), then [r2 `9468b8890`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8103804039), [r3 `a80969dee`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104027676), [r4 `a2e5354b7`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104320873), [r5 `838d4dcaf`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104480017) and [r6 `3ff1f64db`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104917413) | **Reject** at `42d6a2ebb`. Findings outstanding at r6 [transferred to CP2](#transfer-from-cp1-to-cp2). **Reject** with CP2 at `8b94672e6` |
-| CP2 | [`8b94672e6`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8107402983) with the inherited CP1 items, then the [corrections](#corrections-after-8b94672e6) | **Reject, with focused corrections** at `8b94672e6`. Early publication stays. The focused review accepted CP1 and CP2 with explicit carry-forward at `6db12aa07`. Its P2 is [fixed since](#corrections-after-8b94672e6) and that fix is unreviewed |
-| CP3 | Pending | Unreviewed |
+| CP1 | [`42d6a2ebb`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8103139212), then [r2 `9468b8890`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8103804039), [r3 `a80969dee`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104027676), [r4 `a2e5354b7`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104320873), [r5 `838d4dcaf`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104480017) and [r6 `3ff1f64db`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104917413) | **Reject** at `42d6a2ebb`. Findings outstanding at r6 [transferred to CP2](#transfer-from-cp1-to-cp2). **Reject** with CP2 at `8b94672e6`. **Accept with explicit carry-forward obligations** at `8ab6cee36`, recorded by the owner on 2026-12-26 |
+| CP2 | [`8b94672e6`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8107402983) with the inherited CP1 items, then the [corrections](#corrections-after-8b94672e6) | **Reject, with focused corrections** at `8b94672e6`. Early publication stays. The focused review accepted CP1 and CP2 with explicit carry-forward at `6db12aa07`. Its P2 is [fixed since](#corrections-after-8b94672e6). **Accept with explicit carry-forward obligations** at `8ab6cee36`, which includes that fix, recorded by the owner on 2026-12-26 |
+| CP3 | In progress from `8ab6cee36`, authorized by the owner on 2026-12-26 | Unreviewed |
 | CP4 | Pending | Unreviewed |
 | WS7 | Reserved for authorized frozen integration | Unqualified |
 
@@ -74,7 +74,7 @@ Reconcile the [register](./g4-programme.md#research-coverage-register), [invento
 
 ## Transfer from CP1 to CP2
 
-On 2026-12-26 the owner approved carrying the findings outstanding at `3ff1f64db` into CP2, without another CP1 review of its own. CP1 is not accepted by this. One independent review decides both checkpoints on a single pinned head.
+On 2026-12-26 the owner approved carrying the findings outstanding at `3ff1f64db` into CP2, without another CP1 review of its own. That transfer did not accept CP1. Both checkpoints were [accepted later](#checkpoint-decisions) at `8ab6cee36`.
 
 | Inherited item | Result at the CP2 candidate |
 | --- | --- |
@@ -93,11 +93,14 @@ On 2026-12-26 the owner approved carrying the findings outstanding at `3ff1f64db
 
 ## Open items
 
+CP3 inherits every item below that names it. Existing thresholds and the limited label stand until an item is closed with evidence.
+
 - **Accuracy of regions and peaks · implementer · CP3.** Under unchanged targets the exhibition misses 3,200/104,046 base tiles, 2,060/26,910 display footprints, 1,030/6,927 D1 patches and 113/399 charts (16 unsupported). 51 of 70 strata are sparse, all four gathered ones that no sample showed among them. It misses 10/63 peaks. All are as at `3ff1f64db`. With 64 times the roots 1,626, 979, 501 and 52 are missed, 3/72 peaks and 30 sparse strata, so more photons alone do not close them. The result stays limited. Closes when CP3's integrated field meets the targets, or shows each remaining miss with its cause.
 - **Finished light comes later · implementer · CP3.** The first look costs a second reconstruction, coupling and display before the final one. In eight AB/BA pairs against `3ff1f64db` it cost 1.97 s cold (95% 1.19–2.75, worst 3.40) and 1.13 s after a move (0.86–1.39, worst 1.52), while first light came 3.20 s and 3.45 s earlier. The review accepted this for now as an obligation of CP3. Closes when reconstruction and publication are resident and the final light is no later than at `3ff1f64db`.
 - **Five unseen strata · implementer · CP3.** Two moonlit panes and three objects under the gallery lamps showed no light at the usual budget, and nothing bounds what was missed. They stay sparse. Closes with a bound that covers the actual scattering weights at the confidence that WS6 asks for, or with samples enough to pass.
-- **Cache eviction · implementer · CP3.** Admitting a cache can evict one and then still be refused, which costs time only. The count of evicted bytes counts a shared allocation twice. Closes with CP3 residency.
-- **Rollback on detached Preview · implementer · CP3.** The mounted trace covers the Stage. Closes with the same trace on Preview.
+- **Cache admission and eviction accounting · implementer · CP3.** Admitting a cache can evict one and then still be refused, which costs time only. The count of evicted bytes counts a shared allocation twice. Closes with CP3 residency.
+- **Rollback on detached Preview · implementer · CP3.** The mounted trace covers the Stage. Closes with the same trace on Preview, with failures before and after the final look replaces the first.
 - **Pilots after a geometric edit · implementer · CP3.** Only the aims outlive such an edit, so about 3.7 s of pilots run again. Closes with spatial repair.
 - **First useful light · owner and reviewer · WS7.** The first look is timed, and the blinded graded comparison that would call it useful has not been made. Qualified time does not exist while accuracy targets are missed.
 - **One slow change of view · implementer · CP3.** One switch from Stage to Preview showed its light after 21.88 s instead of 1.7 s, and the return to Stage took 13.91 s, while other work used the disk. Six later runs were normal and the cause is unproven. Closes with a cause, or with repeats under load.
+- **Timing test under parallel load · implementer · CP3.** In the full parallel render run one step of `caster-visibility.test.ts` took 42 ms against its limit of 20 ms. The file passed 5 of 5 times alone. Closes with a cause and a test that holds under load. The 32 ms hard watchdog is not relaxed.
