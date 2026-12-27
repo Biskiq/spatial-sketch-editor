@@ -1,6 +1,6 @@
 # G4 synthesis implementation ledger
 
-**CP1 and CP2 accepted with explicit carry-forward obligations at `8ab6cee36` · CP3 open and authorized · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. CP3 is delivered in three milestones, [CP3A, CP3B and CP3C](#cp3-milestones), each with one independent review. CP3A is submitted for review and CP3B has not begun. The [inherited items](#open-items) are obligations of CP3 and need no further CP1 or CP2 review. CP4, merge and WS7 need the owner's authorization.
+**CP1 and CP2 accepted with explicit carry-forward obligations at `8ab6cee36` · CP3 open and authorized · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. CP3 is delivered in three milestones, [CP3A, CP3B and CP3C](#cp3-milestones), each with one independent review. CP3A was reviewed at `8320ae706` with three P1 findings, which are [corrected](#corrections-after-8320ae706) and submitted for focused re-review of those seams. That review has not decided yet, so CP3A is implemented and not accepted. CP3B has not begun and starts from its [entry point](#cp3b-entry-point). The [inherited items](#open-items) are obligations of CP3 and need no further CP1 or CP2 review. CP4, merge and WS7 need the owner's authorization.
 
 ## Start a session
 
@@ -8,7 +8,7 @@ This file owns checkpoint scope, status and outstanding obligations across sessi
 
 Read this ledger and the linked decisions on [PR #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647), compare the checkout with the reviewed head and resume the first open checkpoint. Reconcile any discrepancy against code, tests and the pinned decision. Keep disputed claims open.
 
-At handoff the implementer updates progress, candidate SHA and open items here, linking the PR evidence. Record independent decisions separately and retain superseded decisions on the PR. Local copies and PR summaries point here. Keep detailed plans, runs and closeouts on the PR.
+At handoff the implementer updates progress, candidate SHA and open items here, linking the PR evidence. Record independent decisions separately and retain superseded decisions on the PR. From CP3B on, a new agent takes each milestone, so whatever the next one needs belongs here or in the files linked here, never only in a conversation or a temporary folder. Local copies and PR summaries point here. Keep detailed plans, runs and closeouts on the PR.
 
 ## Commitments
 
@@ -21,7 +21,7 @@ At handoff the implementer updates progress, candidate SHA and open items here, 
 | 5 | Persistent diffuse exchange and settled transport | CP3 | Separate CPU D1 and live GPU paths |
 | 6 | Incremental repair, receiver reuse and retained Undo | CP2 reuse and Undo, CP3 spatial repair | Exact-key Undo takes back D1, receivers, overlaps and design. A geometric edit still runs new pilots |
 | 7 | Adaptive sampling, sparse support and statistical accuracy | CP1 | Field noise measured. Two unseen strata proven to have no gathered light, five unresolved. Accuracy targets still missed |
-| 8 | Resource ownership, scheduling and host synchronization | CP2 scheduling and lifetime, CP3 residency | D1 and the next look run ahead under leases. Private devices remain. CP3A since moved the scene worker and its planner to the Canvas device |
+| 8 | Resource ownership, scheduling and host synchronization | CP2 scheduling and lifetime, CP3 residency | D1 and the next look run ahead under leases. Private devices remain. CP3A since moved the scene worker and its planner to the Canvas device, [submitted, not accepted](#checkpoint-decisions) |
 | 9 | Live illumination and dynamic optical participation | CP4 | Reported 5–10% dark against 3% limit |
 
 ## Checkpoint decisions
@@ -31,7 +31,7 @@ At handoff the implementer updates progress, candidate SHA and open items here, 
 | CP1 | [`42d6a2ebb`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8103139212), then [r2 `9468b8890`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8103804039), [r3 `a80969dee`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104027676), [r4 `a2e5354b7`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104320873), [r5 `838d4dcaf`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104480017) and [r6 `3ff1f64db`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8104917413) | **Reject** at `42d6a2ebb`. Findings outstanding at r6 [transferred to CP2](#transfer-from-cp1-to-cp2). **Reject** with CP2 at `8b94672e6`. **Accept with explicit carry-forward obligations** at `8ab6cee36`, recorded by the owner on 2026-12-26 |
 | CP2 | [`8b94672e6`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8107402983) with the inherited CP1 items, then the [corrections](#corrections-after-8b94672e6) | **Reject, with focused corrections** at `8b94672e6`. Early publication stays. The focused review accepted CP1 and CP2 with explicit carry-forward at `6db12aa07`. Its P2 is [fixed since](#corrections-after-8b94672e6). **Accept with explicit carry-forward obligations** at `8ab6cee36`, which includes that fix, recorded by the owner on 2026-12-26 |
 | CP3 | Open from `8ab6cee36`, authorized by the owner on 2026-12-26 and divided into three milestones the same day | Closes only with CP3C |
-| CP3A | Submitted. The PR closeout pins the head | Unreviewed |
+| CP3A | [`8320ae706`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8113296290), then the [corrections](#corrections-after-8320ae706). The PR closeout pins the head | **Three P1 findings** at `8320ae706`: ownership after a handover, admission and retirement, failed submissions. The owner keeps the planner on the Canvas device. The owner then asked whether the display denoiser breaks the rule of one group. It did and is [corrected](#one-gpu-group-per-canvas) too. **Focused re-review pending** |
 | CP3B | Not begun. Needs the CP3A decision | Unreviewed |
 | CP3C | Not begun. Needs the CP3B decision | Unreviewed |
 | CP4 | Pending | Unreviewed |
@@ -139,6 +139,86 @@ Inherited items closed here:
 - **Rollback on detached Preview.** The mounted trace above, with failures before and after the replacement and with a superseded look.
 - **Timing test under parallel load.** The thread had been descheduled or collecting garbage. Own work is about 1 ms a step. The test now times that, and passed 4 of 4 beside 12 busy processes at a limit of 8 ms. The 32 ms watchdog stands and garbage collection is not covered by the test.
 
+### Corrections after `8320ae706`
+
+The independent review passed 123 focused tests and reproduced three P1 defects with its own probes. Each now has tests that drive the production client, relay and coordinator. Eleven of their cases failed on the reviewed code.
+
+| Finding | Correction |
+| --- | --- |
+| A replacement worker after a handover used the Canvas that made the first one, or got no device when that was gone. The Canvas that had it kept the dead worker's buffers | A worker's device follows whichever Canvas holds its World. The Canvas ends the device of a worker as soon as that worker ends, whether or not another follows. Tested for a crash after the handover and on the shelf, with the first view kept and disposed |
+| Writes bypassed the slot, also while hidden or blocked. Stopping a planner gave its memory back with its group still active | Every write takes the slot and retires like a submission, at most 8 MiB a group. Buffers are freed, and leave the capacity ledger and the planner's reservation, only when their last group has retired. Without that confirmation they stay until the device ends |
+| A submission that failed was asked again after its command was used up, and could hang or report success | Work gets the slot once at most. A failure ends the relay, and everything the worker waits for rejects. The slot stays taken until what did reach the GPU has retired. Completion is reported only when the coordinator confirms it |
+
+#### One GPU group per Canvas
+
+[I1](./i1-qualification.md) and the [ADR](./g4-architecture.md) allow one optical group in flight per Canvas, held until its retirement is confirmed. What gives the GPU work today:
+
+| Work | In the slot |
+| --- | --- |
+| Scene worker and, through it, the planner: submissions and writes | Yes |
+| Display denoiser: its weights, images, network and last pass | Yes, since `482961927`. Before, it ran a whole network beside the worker's group on the same queue, which broke the rule. Download and compilation come before its turn, so they do not hold the slot. A pass whose work does not retire is shown as traced, and its memory stays charged |
+| The renderer's frame, with the live light encoded for that frame | No. It is presentation, which must not wait for a solve, and I1 bounds optical work beside it. Live light is a [CP4 item](#open-items) |
+| Geographic sky | No. It has a device of its own, an [open item](#open-items) |
+
+#### Evidence for the corrections
+
+- **Tests.** `tests/lib/render/optics/gpu-slot.test.ts`, `gpu-view/device-relay.test.ts`, `g4/ws8-world-handover.test.ts`, `transport/tile-schedule.test.ts` and `transport/display-denoiser.test.ts`. They use the production client, relay and coordinator over a scripted device, and cover a crash after a handover, a hidden Canvas and unconfirmed retirement, which were not provoked on the mounted Stage.
+- **Mounted**, production code `482961927`, 16 GB M2, `STEPS=cold,supersede,preview,stage` and `cold,losemid`. At most one active group, every retirement confirmed, one resident generation, no refusal, no draw of another epoch, no ghost. Every pass was cleaned for the screen. After the GPU process was killed 6 s into a solve, finished light came on a new Canvas. The 860 values of plan and accuracy equal those of `8320ae706`, cold and after a move.
+- **Time.** Eight alternating pairs against `8320ae706`, seconds, a minus is faster:
+
+| Change | Cold, first light | Cold, finished | Move, first light | Move, finished |
+| --- | --- | --- | --- | --- |
+| All corrections, `482961927` | +0.10 (−0.23 to 0.42) | +0.12 (−0.26 to 0.49) | −0.11 (−0.29 to 0.08) | −0.33 (−0.76 to 0.09) |
+| Without the denoiser's, `d792f7943` | −0.04 (−0.36 to 0.28) | −0.16 (−0.66 to 0.34) | +0.43 (−0.16 to 1.02) | +0.71 (−0.02 to 1.44) |
+
+No change is shown, worst single pair +0.75 cold and +0.49 after a move with all corrections. Frame intervals p95 16.8 ms, as before. The [times of every round](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3a-corrections.json) are kept.
+
+Reproduce with the [live timeline](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/live-timeline.mjs), whose head lists its settings: `ED=<checkout>/apps/editor OUT=<folder> LIMIT=90 SETTLE=0 FRAMES=1 STEPS=cold,move node live-timeline.mjs <tag>`, one run at a time. `timeline-pairs.py` beside it gives the paired intervals and `timeline-same.py` compares plans bit for bit.
+
+Known limits: the full render suite last ran before the CP3A candidate, 2,899 of 2,901. `c250f9f4b` corrected the two failing expectations and the whole suite was not repeated. The corrections ran the affected suites, architecture, types and lint. The denoiser calls a private step of `denoiser` 2.3.0 to load before its turn. A test fails if an update removes it.
+
+## CP3B entry point
+
+Begin when the re-review of CP3A is recorded [above](#checkpoint-decisions). Scope and exit criteria are the [CP3B row](#cp3-milestones), the [CP3 criteria](#cp3--resident-solution-and-repair-1-2-3-5-6-8) and the first step of the [execution order](./g4-synthesis.md#execution-order). How to build it within the architecture is the implementer's choice.
+
+**Status**
+
+| | |
+| --- | --- |
+| Independently accepted | CP1 and CP2 at `8ab6cee36`, with carry-forward |
+| Implemented, awaiting re-review | CP3A: relay to the Canvas device, one slot, ownership and capacity, concurrent pilots |
+| Carried into CP3B with approval | Planner cost, bind groups kept by the relay, long submissions. See [open items](#open-items) |
+| Outstanding | All of CP3B and CP3C, CP4 and WS7. Every result is still labelled limited |
+
+**Read first.** The [synthesis](./g4-synthesis.md) for direction, the [ADR](./g4-architecture.md) for ownership and lifecycle, [WS6 statistics](./ws6-statistics.md) and [reconstruction](./ws6-reconstruction.md) for error, the [spectral contract](./ws8-spectral-contract.md) for Q and U, [I1](./i1-qualification.md) and [I2](./i2-qualification.md) for scheduling and memory. Research to build on: [persistent fields](../../../broad-research/constructive-optics/g4-transport-experiments/light-field/README.md), [integrated flux](../../../broad-research/constructive-optics/g4-transport-experiments/flux/README.md), [joint experiments](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/README.md) and [conditional integrals](../../../broad-research/constructive-optics/g4-transport-experiments/ws8-integrals/README.md).
+
+**Production path today**, under `apps/editor/src/lib/render/`
+
+| Stage | Code | Where its results live |
+| --- | --- | --- |
+| Entry and lifecycle | `optics/client.ts`, `optics/scene-host.ts`, `g4/caustic-producer.ts` | Page and scene worker |
+| Device and slot | `gpu-view/device-relay.ts`, `optics/device-service.ts`, `optics/device-port.ts`, `optics/gpu-slot.ts`, `optics/coordinator.ts` | Canvas device, replayed by the page |
+| Plan and solve | `g4/ws6-caustic-continuation.ts`, `transport/tile-helpers.ts`, `g4/early-pilots.ts` | CPU |
+| Photons | `gpu-photons/resident-photons.ts`, `gpu-photons/record-runner.ts` | Summed on the GPU, then **read back** |
+| Integrated planar light | `g4/planar-words.ts`, `g4/planar-integrator.ts` | CPU |
+| Gathered light | `g4/gathered-light.ts`, `gpu-photons/gather-tracer.ts` | GPU batches, **read back** |
+| Reconstruction | `g4/ws6-reconstruction.ts`, `g4/resident-results.ts` | CPU |
+| D1 return | `g4/caustic-closure.ts`, `skylight/bounce-d1.ts` | CPU |
+| View and display | `gpu-view/tile-gpu.ts`, `transport/stage.ts`, `transport/overlay.ts` | GPU tile, **read back**, uploaded again |
+
+**What CP3A gives and expects.** Work on the Canvas device goes through the slot, writes too, and holds it until retirement is confirmed. Everything made there is charged and freed by its owner only after that. A World moves between Canvases, and a device cannot follow it: what is resident has to be rebuilt or carried. After an edit, a hidden Canvas or a lost device nothing of an old generation may be shown.
+
+**Transitional code that CP3B replaces or consolidates**
+
+- `g4/resident-pages.ts`: `buildResidentPageDirectory` runs in every solve, but only its page count is used. Its integer arithmetic is in use.
+- "Resident" photons keep only their sums on the GPU within one session. `resident-photons.ts` reads them back and nothing persists between solves.
+- `planar-integrator.ts` runs on the CPU beside the GPU's stochastic part, and the two are merged there.
+- The relay copies every command, write and readback through the page. It carries the present kernels and is no pattern for resident data. It also keeps bind groups until the worker leaves.
+- `resolveG4ExecutionMode` in `ws6-caustic-continuation.ts` selects `incumbent`, `resident-stochastic` or `resident-integrated`, the default. It exists for comparison. The names describe today's arms, none of which is resident through display.
+- `__biskiqG4Device='private'` gives the worker a device of its own. It is a development control only.
+
+**Baselines.** Compare at `8ab6cee36` for accepted behaviour, at the accepted CP3A head for current cost, and at `3ff1f64db` for finished light. The three arms are the incumbent, resident points at identical draws, and integrated plus residual. `globalThis.__biskiqG4Mode` selects an arm and must be set inside the scene worker. [`dynamic/mounted.mjs`](../../../broad-research/constructive-optics/g4-transport-experiments/dynamic/mounted.mjs) shows how. The west view is `POSE=gallery CAMERA=west`, the default of the live timeline, on the [exhibition](../../../apps/editor/tests/e2e/g4-stage-6b/exhibition.ts). Today's accuracy misses are listed under [open items](#open-items), and times under [CP3A results](#cp3a-results).
+
 ## Open items
 
 CP3 inherits every item below that names it. Existing thresholds and the limited label stand until an item is closed with evidence.
@@ -147,9 +227,11 @@ CP3 inherits every item below that names it. Existing thresholds and the limited
 - **Finished light comes later · implementer · CP3C.** The first look costs a second reconstruction, coupling and display before the final one. In eight AB/BA pairs against `3ff1f64db` it cost 1.97 s cold (95% 1.19–2.75, worst 3.40) and 1.13 s after a move (0.86–1.39, worst 1.52), while first light came 3.20 s and 3.45 s earlier. The review accepted this for now as an obligation of CP3. Closes when reconstruction and publication are resident and the final light is no later than at `3ff1f64db`.
 - **Five unseen strata · implementer · CP3C.** Two moonlit panes and three objects under the gallery lamps showed no light at the usual budget, and nothing bounds what was missed. They stay sparse. Closes with a bound that covers the actual scattering weights at the confidence that WS6 asks for, or with samples enough to pass.
 - **Pilots after a geometric edit · implementer · CP3B for the slice, CP3C for the World.** Only the aims outlive such an edit, so the pilots of every light run again. CP3A lets them overlap and repairs none. The kept photon paths carry notes that say which of them an edit can touch, but moving a caster also moves its aim, which changes the density of every path of that light. Closes with spatial repair that is valid under that change.
-- **Planner on the Canvas device · owner and implementer · CP3B.** It satisfies one device and one scheduler, and costs the cold solve time by the rounds above. The planner now waits its turn behind the scene worker, where its private device ran beside it. Kept as the architecture asks, without passing the adoption rule for speed. The alternative is a private planner device, labelled as an exception. Closes when resident results remove the planner's round trips and the pairs show no loss, or with the owner's choice of the exception.
+- **Planner on the Canvas device costs time · implementer · CP3B.** The owner decided to keep it there, since the synthesis asks for it, and accepted the 0.74 s of cold first light provisionally as performance debt. The regression is 0.74 s cold and 0.24 s after a move. The planner waits its turn behind the scene worker, where its private device ran beside it. Closes when resident results remove the planner's round trips and pairs show the time regained.
+- **Bind groups kept by the relay · implementer · CP3B.** The review found that the relay keeps every temporary bind group until its worker leaves: 200 of 200 after 100 batches, with no buffer bytes to show for it. Closes with CP3B residency, when what a batch makes goes with the batch.
 - **Long submissions · implementer · CP3B.** Of about 685 in a cold solve some 60 take longer than the aim of 25 ms, the longest 170 to 340 ms. Frame intervals did not change with them. Closes when none passes the aim, or each that does is explained.
 - **First useful light · owner and reviewer · WS7.** The first look is timed, and the blinded graded comparison that would call it useful has not been made. Qualified time does not exist while accuracy targets are missed.
 - **One slow change of view · implementer · CP3C.** It happened again in CP3A: one return to Stage took 20.80 s instead of about 1.8 s. The page drew no frame for 19.17 s of it, while the solved light had already been taken over and only 54 small GPU groups ran, so the solver did not hold it up. The 21 other switches of CP3A showed their light within 1.92 s. Where the view had to be mounted anew, no frame came for 1.0 to 1.4 s while the GPU process worked through the first commands of the new Canvas's device. The stall falls in that window and was never caught in a trace, so its cause is unproven. Three of five recoveries from a killed GPU process were normal, starting the solve 5 to 7 s after the loss. Two waited about 23 s, so a new device is the likely place. It was not repeated under disk load. Closes with that trace, or with a Canvas change that needs no new device.
 - **Private device of the sky · implementer · CP3C.** The geographic sky is solved in a worker of its own, on its own device and outside the GPU slot of the Canvas. It is the only device still opened in production beside the Canvas's own. Closes when the atmosphere joins the resident path.
+- **Live light outside the slot · implementer · CP4.** It is encoded for the frame that shows it and does not wait for the slot, so a frame can follow a worker's group on the queue. Frame intervals are as before. Closes when CP4 bounds it as part of the frame, or gives it the slot.
 - **Bulk round trips · implementer · CP3B.** A cold solve maps 1.50 GB in 343 readbacks and writes 389 MB, through the page's thread. Closes with resident results.
