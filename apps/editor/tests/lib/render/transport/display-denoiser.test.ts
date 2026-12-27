@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera, Scene } from 'three';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { createOpticalCoordinator } from '$lib/render/optics/coordinator';
+import type { GpuRetirement } from '$lib/render/optics/gpu-completion';
+import { inGpuSlot } from '$lib/render/optics/gpu-slot';
 import {
 	createDisplayDenoiser,
 	denoiserBytes,
@@ -9,6 +12,28 @@ import {
 import { createGuideImages, GUIDE_CHANNELS } from '$lib/render/transport/guide-images';
 import type { TraceJob, TraceOutcome, TracePass } from '$lib/render/transport/host';
 import { createG3Stage, REST_MS } from '$lib/render/transport/stage';
+
+/** What the network does with the device it was given. */
+const network = vi.hoisted(() => ({
+	load: async (_: { queue: { writeBuffer(...of: unknown[]): void } }) => {},
+	denoiseTextures: async (_: object) => {},
+}));
+vi.mock('denoiser/core', () => ({
+	Denoiser: class {
+		constructor(private readonly of: { runtime: { device: never } }) {}
+		ensureEngine = () => network.load(this.of.runtime.device);
+		denoiseTextures = (images: object) => network.denoiseTextures(images);
+		destroyDevice() {}
+	},
+}));
+vi.mock('denoiser/wgsl', () => ({
+	WgslRuntime: class {
+		readonly device: unknown;
+		constructor(of: { device: unknown }) {
+			this.device = of.device;
+		}
+	},
+}));
 
 const EPOCH = { source: 1, acceptance: 1, geometry: 1 } as never;
 
@@ -89,6 +114,155 @@ describe('display denoiser', () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(capacity.stats().used.gpu).toBe(0);
+	});
+});
+
+describe('the turn of the display denoiser at the GPU slot', () => {
+	const pass = passOf('v', 1, true);
+	afterEach(() => {
+		network.load = async () => {};
+		network.denoiseTextures = async () => {};
+	});
+	const rest = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
+
+	/** A device that writes down the work of its queue, and the real slot, whose GPU finishes when told. */
+	function setup() {
+		const log: string[] = [];
+		network.load = async (device) => {
+			log.push('load');
+			device.queue.writeBuffer({}, 0, new Uint8Array(4));
+		};
+		network.denoiseTextures = async () => {
+			log.push('network');
+			await rest(5);
+		};
+		const nothing = () => ({});
+		let lose!: () => void;
+		const device = {
+			features: new Set(['shader-f16']),
+			lost: new Promise<void>((resolve) => (lose = resolve)),
+			queue: {
+				writeBuffer: () => void log.push('weights'),
+				writeTexture: () => void log.push('image'),
+				submit: () => void log.push('submit'),
+				onSubmittedWorkDone: async () => {},
+			},
+			createTexture: () => ({ createView: nothing, destroy: () => void log.push('destroy') }),
+			createShaderModule: nothing,
+			createComputePipeline: () => ({ getBindGroupLayout: nothing }),
+			createBindGroup: nothing,
+			createCommandEncoder: () => ({
+				beginComputePass: () => ({
+					setPipeline() {},
+					setBindGroup() {},
+					dispatchWorkgroups() {},
+					end() {},
+				}),
+				finish: nothing,
+			}),
+		};
+		const retire: ((how: GpuRetirement) => void)[] = [];
+		const coordinator = createOpticalCoordinator({
+			gpuCompletion: () => new Promise((resolve) => retire.push(resolve)),
+		});
+		const inSlot = (work: () => void | Promise<void>) =>
+			inGpuSlot(
+				coordinator,
+				() => ({
+					epoch: { source: 1, acceptance: 1, geometry: 1 },
+					deviceGeneration: 0,
+					producer: 'optical-gpu',
+					purpose: 'refined',
+					targetKey: 'gpu',
+					dependencySignature: '1',
+					qualityKey: '',
+				}) as never,
+				() => false,
+				work,
+			);
+		const capacity = createOpticalCapacity();
+		const denoiser = createDisplayDenoiser({
+			device: () => device,
+			capacity: () => capacity,
+			owner: 'd',
+			group: inSlot,
+		});
+		return { denoiser, log, coordinator, capacity, inSlot, retire, lose };
+	}
+	const ALL = ['weights', 'image', 'image', 'image', 'network', 'submit'];
+
+	it('gives the queue nothing while the worker has the slot, then all in one group', async () => {
+		const { denoiser, log, inSlot, retire, coordinator } = setup();
+		await inSlot(() => {});
+		const clean = denoiser.clean(pass);
+		await rest(30);
+		// Loading waits for nobody, but what it writes does.
+		expect(log).toEqual(['load']);
+		retire.shift()!({ status: 'retired' });
+		await rest(40);
+		expect(log.slice(1)).toEqual(ALL);
+		let others = false;
+		void inSlot(() => void (others = true));
+		await rest(20);
+		expect(others).toBe(false);
+		retire.shift()!({ status: 'retired' });
+		expect(await clean).not.toBeNull();
+		await rest(20);
+		expect(others).toBe(true);
+		expect(coordinator.stats().peakActiveGpuGroups).toBe(1);
+		expect(denoiser.status()).toMatchObject({ cleaned: 1, skipped: null });
+		retire.shift()!({ status: 'retired' });
+	});
+
+	it('shows the pass as traced, and keeps its memory charged, when its work does not retire', async () => {
+		const { denoiser, log, capacity, retire, lose } = setup();
+		const clean = denoiser.clean(pass);
+		await rest(40);
+		retire.shift()!({ status: 'unconfirmed', reason: 'timeout' });
+		expect(await clean).toBeNull();
+		expect(denoiser.status().skipped).toContain('unconfirmed');
+		denoiser.dispose();
+		await rest();
+		expect(log).not.toContain('destroy');
+		expect(capacity.stats().used.gpu).toBe(denoiserBytes(48, 32));
+		lose();
+		await rest();
+		expect(log).toContain('destroy');
+		expect(capacity.stats().used.gpu).toBe(0);
+	});
+
+	it('gives the slot back when the network fails', async () => {
+		const { denoiser, inSlot, retire } = setup();
+		network.denoiseTextures = async () => {
+			throw new Error('network failed');
+		};
+		const clean = denoiser.clean(pass);
+		await rest(30);
+		retire.shift()!({ status: 'retired' });
+		expect(await clean).toBeNull();
+		expect(denoiser.status().skipped).toBe('network failed');
+		expect((await inSlot(() => {}))!.error).toBeNull();
+		retire.shift()!({ status: 'retired' });
+	});
+
+	it('does not touch the queue when it went away while it waited', async () => {
+		const { denoiser, log, inSlot, retire } = setup();
+		await inSlot(() => {});
+		const clean = denoiser.clean(pass);
+		await rest(20);
+		denoiser.dispose();
+		retire.shift()!({ status: 'retired' });
+		await rest(20);
+		retire.shift()!({ status: 'retired' });
+		expect(await clean).toBeNull();
+		expect(log.filter((line) => ALL.includes(line))).toEqual([]);
+	});
+
+	it('finds in the library the step that loads the network', async () => {
+		const { Denoiser } = await vi.importActual<typeof import('denoiser/core')>('denoiser/core');
+		expect(typeof (Denoiser.prototype as unknown as Record<string, unknown>).ensureEngine).toBe(
+			'function',
+		);
 	});
 });
 

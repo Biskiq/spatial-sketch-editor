@@ -220,6 +220,8 @@ try {
 				/** What the worker did on the device of the Canvas, and how long its slot was held. */
 				device: v.device ?? null,
 				coordinator: v.coordinator ?? null,
+				/** How many tiles were cleaned for the screen, and why the last one was not. */
+				denoiser: v.g3?.denoiser ?? null,
 				groups: r.terminal?.groups,
 				fieldNoise: r.terminal?.fieldNoise,
 				/** What each phase of the last solve took. */

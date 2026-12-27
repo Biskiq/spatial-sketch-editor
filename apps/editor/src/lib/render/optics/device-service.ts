@@ -5,7 +5,7 @@
  * the device in that order. All work of its queue, writes too, waits for the one GPU slot of the Canvas,
  * and what follows it waits too. Whatever was made for a worker is freed when it goes.
  */
-import { REPLACED, type SlotRun } from './gpu-slot';
+import { gpuDone, type SlotRun } from './gpu-slot';
 import type { GpuBuffer, GpuDevice, GpuEncoder } from '../gpu-view/device';
 import { MAP_READ } from '../gpu-view/device';
 import type {
@@ -82,7 +82,7 @@ export function serveDevice(options: {
 		queue.length = 0;
 		objects.clear();
 		scopes.length = 0;
-		if (busy) return (freed = gpuDone().then(free));
+		if (busy) return (freed = gpuDone(device!, retired).then(free));
 		free();
 		return (freed = Promise.resolve());
 	}
@@ -90,17 +90,6 @@ export function serveDevice(options: {
 		for (const buffer of buffers) buffer.destroy();
 		buffers.clear();
 		count(-stats.bufferBytes);
-	}
-	/** Without the word of the coordinator only the end of the device, or its own word, will do. */
-	async function gpuDone(): Promise<void> {
-		const gone = device!.lost.then(
-			() => null,
-			() => null,
-		);
-		const reason = await Promise.race([retired, gone]);
-		if (reason === null) return;
-		if (reason !== REPLACED) return void (await gone);
-		await Promise.race([gone, device!.queue.onSubmittedWorkDone().catch(() => gone)]);
 	}
 	function count(bytes: number) {
 		const bufferBytes = stats.bufferBytes + bytes;
@@ -243,7 +232,7 @@ export function serveDevice(options: {
 				buffer.destroy();
 				count(-buffer.size);
 			};
-			if (busy) void gpuDone().then(drop);
+			if (busy) void gpuDone(device!, retired).then(drop);
 			else drop();
 		}
 	}

@@ -38,6 +38,7 @@ import { createRefusedSolidFallback } from '../resources/optical-solid-material'
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
 import type { OpticalCapacity } from '../optics/capacity';
+import type { SlotRun } from '../optics/gpu-slot';
 import {
 	createCausticPublicationBinding,
 	type CausticBindingStatus,
@@ -73,6 +74,8 @@ export type TraceClient = {
 	): Promise<TraceOutcome>;
 	epoch(): Epoch;
 	stats?: () => { install: Install | null };
+	/** The GPU slot of this Canvas, for work that shows the light. */
+	gpuGroup?(work: () => Promise<void>): Promise<SlotRun | null>;
 };
 
 export type G3StageOptions = {

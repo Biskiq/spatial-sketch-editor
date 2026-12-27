@@ -83,6 +83,7 @@ export function provideG3Stage(
 			device: () => (rendererState?.renderer ? webgpuDevice(rendererState.renderer) : null),
 			capacity: () => rendererState?.opticalCapacity ?? null,
 			owner: `display-denoiser:${caustic?.surface ?? 'stage'}`,
+			...(client.gpuGroup ? { group: client.gpuGroup } : {}),
 		}),
 		size: () => {
 			const renderer = rendererState?.renderer;

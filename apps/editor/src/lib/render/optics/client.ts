@@ -323,8 +323,8 @@ export function createWorldOpticalQueries(
 		return client;
 	};
 	let worker = newWorker();
-	/** One piece of the worker's GPU work in the slot of this Canvas. */
-	async function gpuGroup(submit: () => void): Promise<SlotRun | null> {
+	/** GPU work of the worker, or of what shows its light, in the slot of this Canvas. */
+	async function gpuGroup(submit: () => void | Promise<void>): Promise<SlotRun | null> {
 		if (coordinator)
 			return inGpuSlot(
 				coordinator,
@@ -332,7 +332,7 @@ export function createWorldOpticalQueries(
 				() => disposed,
 				submit,
 			);
-		submit();
+		await submit();
 		return { error: null, retired: Promise.resolve(null) };
 	}
 	const stale = (expected: Epoch, signal: AbortSignal) =>
@@ -1388,6 +1388,7 @@ export function createWorldOpticalQueries(
 		},
 		/** What the worker did on the device of this Canvas. */
 		deviceStats: () => deviceService?.stats() ?? null,
+		gpuGroup,
 		coordinatorStats: () => coordinator?.stats() ?? null,
 		handOver,
 		/** Called before the world is left, to `keep` what is finished. */
