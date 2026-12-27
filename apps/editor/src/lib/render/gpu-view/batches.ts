@@ -38,6 +38,7 @@ const lost = () => {};
 /** Submits work in pieces that take about as long as they should. */
 export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) => void) {
 	const waiting: Promise<void>[] = [];
+	const aim = device.submissionMs ?? SUBMISSION_MS;
 	let since = 0;
 	return {
 		async submit(commands: unknown, units: number): Promise<void> {
@@ -52,7 +53,7 @@ export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) 
 					onDone(ms);
 					// After a pause the answer takes a while whatever the work: that says nothing.
 					if (idle) return;
-					const fits = (units * SUBMISSION_MS) / Math.max(0.1, ms);
+					const fits = (units * aim) / Math.max(0.1, ms);
 					pace.units = Math.max(64, Math.min(2 * pace.units, 0.5 * (pace.units + fits)));
 				}, lost),
 			);

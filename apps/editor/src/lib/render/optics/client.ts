@@ -43,6 +43,9 @@ import {
 	type SolidTableOutput,
 	type WorkerHeld,
 } from './scene-recipes';
+import { serveDevice } from './device-service';
+import type { GpuDevice } from '../gpu-view/device';
+import type { RelayPort, RelayReply } from '../gpu-view/device-relay';
 import { planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
 import {
 	sameEpoch,
@@ -67,6 +70,10 @@ let nextWorldScope = 0;
 const optionsSignalAborted = (signal?: AbortSignal) => signal?.aborted === true;
 /** The scene dependency every product token of an installed snapshot carries. */
 const SCENE_DEPENDENCY = 'v1-scene';
+
+/** Until work is offered again to a Canvas that takes none. */
+const GPU_REST_MS = 100;
+const threads = new WeakMap<object, Worker>();
 
 const drawableSets = new WeakMap<CaptureLease, ReadonlySet<string>>();
 function drawablesOf(lease: CaptureLease | null): ReadonlySet<string> | null {
@@ -109,6 +116,8 @@ export function createWorldOpticalQueries(
 	capacity?: OpticalCapacity,
 	/** Where the solved world goes when this view stops, and comes from when it starts. */
 	shelf?: WorldShelf,
+	/** The device that draws this Canvas, once it stands; the worker opens its own without. */
+	canvasDevice?: () => Promise<GpuDevice | null>,
 ) {
 	const capture = createOpticalCapture();
 	const newEpoch = (): Epoch => ({
@@ -232,14 +241,88 @@ export function createWorldOpticalQueries(
 	/** A world taken over counts device generations from where its first view was. */
 	let generationShift = 0;
 	const generation = () => (coordinator?.stats().deviceGeneration ?? 0) + generationShift;
-	const newWorker = () =>
-		createBoundedWorkerClient({
-			createWorker: () => spawnWorker() as unknown as BoundedWorkerLike,
+	let deviceService: ReturnType<typeof serveDevice> | null = null;
+	/** Give a worker the device of this Canvas; what it had on another is lost. */
+	function connectDevice(target: Worker): void {
+		if (!canvasDevice) return;
+		deviceService?.close('replaced');
+		deviceService = null;
+		// DEV-only control: the same work on a device of the worker's own.
+		if (
+			import.meta.env.DEV &&
+			(globalThis as { __biskiqG4Device?: unknown }).__biskiqG4Device === 'private'
+		) {
+			target.postMessage({ kind: 'gpu-device', port: null });
+			return;
+		}
+		const { port1, port2 } = new MessageChannel();
+		target.postMessage({ kind: 'gpu-device', port: port2 }, [port2]);
+		const asked = (deviceAsked = {});
+		void canvasDevice()
+			.catch(() => null)
+			.then((device) => {
+				if (disposed || asked !== deviceAsked) {
+					port1.postMessage({ kind: 'lost', reason: 'left' } satisfies RelayReply);
+					port1.close();
+					return;
+				}
+				deviceService = serveDevice({
+					port: port1 as unknown as RelayPort,
+					device,
+					group: gpuGroup,
+				});
+			});
+	}
+	let deviceAsked: object | null = null;
+	/** The thread of each worker, whose device changes when its World moves to another Canvas. */
+	const newWorker = () => {
+		const client = createBoundedWorkerClient({
+			createWorker: () => {
+				const thread = spawnWorker();
+				threads.set(client, thread);
+				connectDevice(thread);
+				return thread as unknown as BoundedWorkerLike;
+			},
 			// The next accepted request recaptures the whole World on the new realm.
 			restoreManifest: () => 'on-demand',
 			deviceGeneration: generation,
 		});
+		return client;
+	};
 	let worker = newWorker();
+	/**
+	 * One piece of the worker's GPU work in the one slot of this Canvas. An edit does not drop it: the
+	 * worker counts on what it wrote, and stops by itself.
+	 */
+	async function gpuGroup(submit: () => void): Promise<boolean> {
+		if (!coordinator) {
+			submit();
+			return true;
+		}
+		for (;;) {
+			if (disposed) return false;
+			const descriptor = descriptorOf('optical-gpu', '1', 'refined', 'gpu');
+			coordinator.setDependency(descriptor.producer, descriptor.dependencySignature);
+			const token = coordinator.open(descriptor);
+			const reason = await new Promise<string | null>((resolve) => {
+				void coordinator
+					.submit(token, {
+						kind: 'gpu',
+						producer: descriptor.producer,
+						run: () => {
+							submit();
+							resolve(null);
+						},
+					})
+					.then((outcome) => resolve(outcome.status === 'completed' ? null : outcome.reason));
+			});
+			if (reason === null) return true;
+			if (reason === 'disposed' || reason.startsWith('gpu-')) return false;
+			// Hidden or at rest; an edit asks again at once.
+			if (reason === 'hidden' || reason === 'suspended')
+				await new Promise((resolve) => setTimeout(resolve, GPU_REST_MS));
+		}
+	}
 	const stale = (expected: Epoch, signal: AbortSignal) =>
 		signal.aborted || suspended() || !sameEpoch(epoch, expected);
 	const revisionOf = (at: Epoch) => `${at.source}:${at.assets}:${at.acceptance}`;
@@ -472,6 +555,9 @@ export function createWorldOpticalQueries(
 		workerLease?.release();
 		workerLease = null;
 		generationShift = 0;
+		deviceAsked = null;
+		deviceService?.close('left');
+		deviceService = null;
 		worker = newWorker();
 		lease = null;
 		leased = null;
@@ -488,6 +574,8 @@ export function createWorldOpticalQueries(
 		controller = new AbortController();
 		worker.dispose();
 		worker = world.worker;
+		const thread = threads.get(worker);
+		if (thread) connectDevice(thread);
 		generationShift = 0;
 		generationShift = worker.stats().deviceGeneration - generation();
 		({ epoch, lease, leased, settled, tokenSerial } = world);
@@ -1284,6 +1372,8 @@ export function createWorldOpticalQueries(
 			building = null;
 			syncCoordinator();
 		},
+		/** What the worker did on the device of this Canvas. */
+		deviceStats: () => deviceService?.stats() ?? null,
 		coordinatorStats: () => coordinator?.stats() ?? null,
 		handOver,
 		/** Called before the world is left, to `keep` what is finished. */
@@ -1309,6 +1399,7 @@ export function createWorldOpticalQueries(
 			if (disposed) return;
 			handOver();
 			disposed = true;
+			deviceService?.close('disposed');
 			releaseCausticCommittedLease();
 			workerLease?.release();
 			controller.abort('disposed');

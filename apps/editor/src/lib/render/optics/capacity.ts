@@ -600,8 +600,11 @@ export function createOpticalCapacity(
 				),
 			).ok;
 		return evictBy(() =>
-			planEviction(timelineOf, byPriority(), ([{ bytes }]: readonly CapacityTimelinePhase[]) =>
-				inflationL + savesMs / Math.max(1, bytes.gpu + bytes.cpu),
+			planEviction(
+				timelineOf,
+				byPriority(),
+				([{ bytes }]: readonly CapacityTimelinePhase[]) =>
+					inflationL + savesMs / Math.max(1, bytes.gpu + bytes.cpu),
 			),
 		).ok;
 	}

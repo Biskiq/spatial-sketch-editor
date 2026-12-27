@@ -169,6 +169,8 @@ export type SceneHostOptions = {
 	readonly capacityLimits?: CapacityLimits;
 	/** Starts a worker that helps trace view tiles. */
 	readonly spawnTileWorker?: () => TileWorkerLike;
+	/** The device that everything here runs on; a device of its own otherwise. */
+	readonly openDevice?: typeof openDevice;
 };
 
 const CAPACITY_REFUSED = 'capacity-admission-refused';
@@ -240,7 +242,7 @@ export function createSceneHost(
 	/** One device for all that runs on the GPU here; opened anew after it was lost. */
 	let opened: ReturnType<typeof openDevice> | null = null;
 	const device = () => {
-		opened ??= openDevice().then((made) => {
+		opened ??= (hostOptions.openDevice ?? openDevice)().then((made) => {
 			void made?.lost.then(() => {
 				opened = null;
 			});

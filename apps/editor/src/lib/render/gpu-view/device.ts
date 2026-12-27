@@ -26,6 +26,8 @@ export type GpuEncoder = {
 	finish(): unknown;
 };
 export type GpuDevice = {
+	/** What one submission should take here, in milliseconds, when it is not the usual. */
+	readonly submissionMs?: number;
 	readonly limits: {
 		readonly maxBufferSize: number;
 		readonly maxStorageBufferBindingSize: number;

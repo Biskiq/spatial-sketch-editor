@@ -33,6 +33,8 @@ import type { LocalBounds3 } from './reflection-bindings';
 import { pageWorldShelf, tryUseCanvasRendererState } from './renderer-context';
 import { tryUseRenderResources } from './resources/render-resources';
 import { createWorldOpticalQueries } from './optics/client';
+import type { GpuDevice } from './gpu-view/device';
+import { webgpuDevice } from './renderer-backend';
 import { createOpticalCoordinator, type OpticalCoordinatorEvent } from './optics/coordinator';
 import type { OpticalCapacityEvent } from './optics/capacity';
 import { epochKey, type Epoch } from './optics/types';
@@ -226,6 +228,14 @@ export function provideWorldReflections(
 			opticalQueriesRef?.setDeviceGeneration(generation);
 		},
 	});
+	/** The device of this Canvas once its renderer stands; `null` without WebGPU. */
+	async function canvasDevice(): Promise<GpuDevice | null> {
+		while (!rendererState?.renderer) {
+			if (rendererState === null || disposed) return null;
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		return webgpuDevice(rendererState.renderer) as GpuDevice | null;
+	}
 	if (rendererState !== null) {
 		opticalCoordinator.setDeviceGeneration(rendererState.generation);
 		rendererState.opticalCoordinator = opticalCoordinator;
@@ -240,6 +250,7 @@ export function provideWorldReflections(
 		undefined,
 		rendererState?.opticalCapacity,
 		pageWorldShelf(),
+		canvasDevice,
 	);
 	opticalQueriesRef = opticalQueries;
 	let skylightIllumination = $state.raw<IlluminationField | null>(null);
@@ -1520,6 +1531,7 @@ export function provideWorldReflections(
 					capacity: rendererState?.opticalCapacity.stats() ?? null,
 					coordinator: opticalCoordinator.stats(),
 					optical: opticalQueries.stats(),
+					device: opticalQueries.deviceStats(),
 					solidNavigation: solidNavigation.stats(),
 					store: store.stats(),
 					receivers: receivers.stats(),
