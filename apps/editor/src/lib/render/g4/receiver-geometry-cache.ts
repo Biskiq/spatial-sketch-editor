@@ -93,7 +93,8 @@ type CacheEntry = {
 	lease: SharedCharge | null;
 	readonly cacheId: string;
 	readonly buildCostMs: number;
-	pinned: boolean;
+	/** Sessions that hold it: a look that began early overlaps the plan it belongs to. */
+	pins: number;
 	/** What building it ahead cost this thread, until a solve counts it. */
 	slices?: SliceClockStats;
 };
@@ -206,7 +207,7 @@ function registerEntry(state: CacheState, entry: CacheEntry, yields: boolean): v
 		recomputeCostMs: entry.buildCostMs,
 		yields,
 		// Dropping an entry that somebody else still reads would free nothing.
-		isPinned: () => entry.pinned || (entry.lease?.shared() ?? false),
+		isPinned: () => entry.pins > 0 || (entry.lease?.shared() ?? false),
 		evict: () => {
 			if (entry.lease && !entry.lease.released()) entry.lease.release();
 			entry.lease = null;
@@ -404,7 +405,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				lease,
 				cacheId,
 				buildCostMs: options.buildCostMs ?? 100,
-				pinned: false,
+				pins: 0,
 				...(options.slices ? { slices: options.slices } : {}),
 			};
 			if (options.ahead) state.ahead.push(entry);
@@ -419,7 +420,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 		},
 		/** Pin the currently retained entry while a producer holds a reference. */
 		pin(pinned: boolean): void {
-			if (state.entry) state.entry.pinned = pinned;
+			if (state.entry) state.entry.pins = Math.max(0, state.entry.pins + (pinned ? 1 : -1));
 		},
 		/** Release a stale-epoch entry before early admission exits. */
 		invalidateStaleEpoch(epoch: string): void {
@@ -505,7 +506,7 @@ export function leaveReceiverGeometry(scene: OpticalScene): void {
 			state.releases += 1;
 			state.lastProof = null;
 		} else state.ahead = state.ahead.filter((entry) => entry !== kept);
-		kept.pinned = false;
+		kept.pins = 0;
 		delete kept.slices;
 	}
 	releaseReceiverGeometry(scene);

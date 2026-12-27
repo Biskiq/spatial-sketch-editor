@@ -186,6 +186,7 @@ import {
 	type LaunchGuide,
 } from './launch-guide';
 import {
+	createWs6ProductionPlan,
 	ws6ProductionPlanSteps,
 	verifyWs6ProductionPlan,
 	WS6_BASE_ROOTS,
@@ -403,6 +404,8 @@ type ProductionSessionInput =
 			readonly kind: 'continuation';
 			readonly tracesOnly?: true;
 			readonly plannedMesh?: ReceiverMesh | null;
+			/** The plan holds the first look alone. This brings the whole one, or `null` if there is none. */
+			readonly settled?: Promise<OpenCausticContinuationInput | null>;
 	  });
 
 type ProductionSessionResult =
@@ -510,6 +513,69 @@ export async function openCausticContinuation(
 	if (result.ok && 'continuation' in result) return { ok: true, continuation: result.continuation };
 	if (!result.ok) return { ok: false, outcome: result.outcome };
 	throw new Error('unexpected-continuation-result');
+}
+
+/** The first look of a solve, under way while its plan is still counted out. */
+export type CausticLook = {
+	readonly epoch: Epoch;
+	/** Goes on with the whole plan; `null` where the look does not fit it or could not be begun. */
+	adopt(input: OpenCausticContinuationInput): Promise<OpenCausticContinuationResult | null>;
+	/** Lets everything go. */
+	end(): Promise<void>;
+};
+
+/**
+ * Begins the solve that a plan is being made for. Its cells and aims are settled, and with them the
+ * first roots of every light: they are the same numbers as after the plan, only sooner.
+ */
+export function beginCausticLook(
+	input: AllocateCausticProductionPlanInput & { readonly plan: Ws6ProductionPlan },
+): CausticLook {
+	let settle!: (whole: OpenCausticContinuationInput | null) => void;
+	const settled = new Promise<OpenCausticContinuationInput | null>((resolve) => (settle = resolve));
+	let whole: OpenCausticContinuationInput | null = null;
+	let ended = false;
+	// Until the whole plan names it, it goes by a name of its own.
+	const own = 'ws6-look';
+	const running = runProductionSession({
+		...input,
+		stopped: () => ended || (whole ?? input).stopped(),
+		kind: 'continuation',
+		continuationId: own,
+		physicalKey: own,
+		realizationKey: own,
+		epochKey: epochKeyOf(input.epoch),
+		captureKey: own,
+		settled,
+		// A fault shows again, and is told of, when the solve is opened in its turn.
+	}).catch(() => null);
+	return {
+		epoch: input.epoch,
+		async adopt(next) {
+			whole = next;
+			settle(next);
+			const result = await running;
+			return result?.ok && 'continuation' in result ? result : null;
+		},
+		async end() {
+			ended = true;
+			settle(null);
+			const result = await running;
+			if (result?.ok && 'continuation' in result) result.continuation.release('ended');
+		},
+	};
+}
+
+/** Whether a plan starts with exactly the roots, aims and cells of a look. */
+function startsWithLook(plan: Ws6ProductionPlan, look: Ws6ProductionPlan): boolean {
+	const said = (of: Ws6ProductionPlan) =>
+		JSON.stringify([
+			of.replicateCount,
+			of.sources.map(({ sourceId, aims }) => [sourceId, aims ?? null]),
+			of.partitionRefinement ?? null,
+			rangesKey(of.milestones[0]!.ranges),
+		]);
+	return said(plan) === said(look);
 }
 
 /** What a helper needs to plan a solve on its own copy of the scene. */
@@ -729,8 +795,10 @@ function trustedWs6AllocationReport(
 async function runProductionSession(
 	input: ProductionSessionInput,
 ): Promise<ProductionSessionResult> {
-	const { scene, d1, epoch, job, observers = {} } = input;
+	const { scene, d1, epoch, observers = {} } = input;
+	let job = input.job;
 	const kind = input.kind;
+	const settled = input.kind === 'continuation' ? input.settled : undefined;
 	const budget: CausticBudget = {
 		...DEFAULT_CAUSTIC_BUDGET,
 		...(job.budget ?? {}),
@@ -987,6 +1055,7 @@ async function runProductionSession(
 			if (halted()) return null;
 		}
 	};
+	let pinsGeometry = false;
 	let released = false;
 	let continuationStopped = false;
 	let stepInFlight = false;
@@ -1128,18 +1197,14 @@ async function runProductionSession(
 		reason: scene.current(epoch) ? 'cancelled' : 'obsolete-acceptance',
 	});
 
-	let plan: Ws6ProductionPlan | null = null;
-	if (kind === 'continuation') {
-		const cont = input as OpenCausticContinuationInput & {
-			readonly kind: 'continuation';
-		};
+	let plan = null as Ws6ProductionPlan | null;
+	/** Takes a plan as the one of this session; what it says is wrong with it otherwise. */
+	const admitPlan = (cont: OpenCausticContinuationInput): CausticContinuationRefusal | null => {
 		const planCheck = verifyWs6ProductionPlan(cont.plan);
 		if (!planCheck.ok)
-			return {
-				ok: false,
-				outcome: refuse('withheld', 'ws6-continuation-invalid-plan', planCheck.issues.join(',')),
-			};
-		plan = cont.plan;
+			return refuse('withheld', 'ws6-continuation-invalid-plan', planCheck.issues.join(','));
+		const own = cont.plan;
+		plan = own;
 		if (
 			!cont.continuationId ||
 			!cont.physicalKey ||
@@ -1147,38 +1212,31 @@ async function runProductionSession(
 			!cont.epochKey ||
 			!cont.captureKey
 		)
-			return {
-				ok: false,
-				outcome: refuse('withheld', 'ws6-continuation-invalid-identity'),
-			};
+			return refuse('withheld', 'ws6-continuation-invalid-identity');
 		if (cont.epochKey !== epochKeyOf(epoch))
-			return {
-				ok: false,
-				outcome: refuse('withheld', 'ws6-continuation-epoch-mismatch'),
-			};
-		if (plan.replicateCount !== budget.replicates)
-			return {
-				ok: false,
-				outcome: refuse(
-					'withheld',
-					'ws6-continuation-replicate-mismatch',
-					`plan replicates ${plan.replicateCount} != budget replicates ${budget.replicates}`,
-				),
-			};
+			return refuse('withheld', 'ws6-continuation-epoch-mismatch');
+		if (own.replicateCount !== budget.replicates)
+			return refuse(
+				'withheld',
+				'ws6-continuation-replicate-mismatch',
+				`plan replicates ${own.replicateCount} != budget replicates ${budget.replicates}`,
+			);
 		const maxBudgetRootsPerSource = budget.replicates * budget.rootsPerReplicate;
 		if (
 			!Number.isSafeInteger(maxBudgetRootsPerSource) ||
 			maxBudgetRootsPerSource <= 0 ||
-			plan.sources.some((source) => source.targetRoots > maxBudgetRootsPerSource)
+			own.sources.some((source) => source.targetRoots > maxBudgetRootsPerSource)
 		)
-			return {
-				ok: false,
-				outcome: refuse(
-					'withheld',
-					'ws6-continuation-plan-exceeds-budget',
-					`plan target exceeds budget cap ${maxBudgetRootsPerSource} roots per source`,
-				),
-			};
+			return refuse(
+				'withheld',
+				'ws6-continuation-plan-exceeds-budget',
+				`plan target exceeds budget cap ${maxBudgetRootsPerSource} roots per source`,
+			);
+		return null;
+	};
+	if (input.kind === 'continuation') {
+		const refused = admitPlan(input);
+		if (refused) return { ok: false, outcome: refused };
 	}
 	if (kind === 'allocate') {
 		const budgetCap = budget.replicates * budget.rootsPerReplicate;
@@ -1431,6 +1489,8 @@ async function runProductionSession(
 		gatheredPlanes?.letGo();
 		gatheredPlanes = null;
 	};
+	/** Says in the report what the plan of this session allocates. */
+	let reportPlan: (() => void) | null = null;
 	let storeOwned: RawMeasureStore | null = null;
 	let ownership: ReturnType<typeof createOwnershipLedger> | null = null;
 	let capacity: OpticalCapacity | null = sharedCapacity;
@@ -1513,7 +1573,8 @@ async function runProductionSession(
 		const acquired = timelineLease !== null || ownership !== null || storeOwned !== null;
 		releaseStore();
 		releaseRelightPin();
-		geometryCache.pin(false);
+		if (pinsGeometry) geometryCache.pin(false);
+		pinsGeometry = false;
 		if (timelineLease && !timelineLease.released()) timelineLease.release();
 		timelineLease = null;
 		for (const hold of receiverHolds) hold.release();
@@ -1548,8 +1609,8 @@ async function runProductionSession(
 		// from the retained field may be answered by that field.
 		const tracesFreshPlan =
 			kind === 'continuation' &&
-			job.ws6Allocation !== undefined &&
-			job.ws6Allocation.reason !== 'relight-reused';
+			(settled !== undefined ||
+				(job.ws6Allocation !== undefined && job.ws6Allocation.reason !== 'relight-reused'));
 		if (tracesFreshPlan) relightMissReason = 'fresh-design';
 		if (relightStore && relightContext && !tracesFreshPlan) {
 			await relightStore.dropLost();
@@ -1966,6 +2027,7 @@ async function runProductionSession(
 		}
 		if (kind === 'continuation') designs?.used(activeMesh);
 		geometryCache.pin(true);
+		pinsGeometry = true;
 		const prepareSupport = async (
 			targetMesh: ReceiverMesh,
 			stop: () => boolean,
@@ -2884,6 +2946,50 @@ async function runProductionSession(
 						drawing,
 					);
 				}
+				// So is the first look: every plan begins with the same roots of each light, whatever it
+				// allocates after them. The GPU has nothing else to do while the plan is counted out.
+				if (
+					observers.beginLook &&
+					observers.paths &&
+					resolveG4ExecutionMode() !== 'incumbent' &&
+					admitted.length > 0
+				) {
+					const look = createWs6ProductionPlan({
+						sources: admitted.map((source) => {
+							const chosen = pathBudgets.get(source.sourceId);
+							const boxes = productionGuide(source)?.boxes;
+							return {
+								sourceId: source.sourceId,
+								targetRoots: WS6_BASE_ROOTS,
+								exponent: 0,
+								...(chosen && boxes
+									? {
+											aims: plannedAims(
+												chosen,
+												boxes.map((box) => box.occurrencePath),
+											),
+										}
+									: {}),
+							};
+						}),
+						replicateCount: WS6_REPLICATE_COUNT,
+						oneLook: true,
+						...(selection.refined
+							? {
+									partitionRefinement: partitionOf(
+										baseCells,
+										selection.splitRounds,
+										activeMesh.partitionGeneration,
+										budget.cellSizeM,
+									),
+								}
+							: {}),
+					});
+					if (look.ok) {
+						if (selection.refined) designs?.fitted(activeMesh);
+						observers.beginLook(look.plan);
+					}
+				}
 				// The same pilot supplies every allocation mean, variance and cost, read on
 				// the selected mesh. It never enters the estimate, so choosing cells and
 				// root counts from one block biases neither.
@@ -3197,56 +3303,59 @@ async function runProductionSession(
 					labels: Object.freeze([...labels].sort()),
 				};
 			} else {
-				const frozenPlan = plan!;
-				const supplied = job.ws6Allocation;
-				const trusted = trustedWs6AllocationReport(supplied, frozenPlan);
-				if (trusted) {
-					allocationReport = trusted;
-					labels.add('ws6-allocation');
-					if (trusted.budgetCapped) labels.add('ws6-allocation-capped');
-				} else {
-					if (supplied) labels.add('ws6-allocation-untrusted');
-					const allocationSources: CausticAllocationSourceReport[] = frozenPlan.sources.map(
-						(ps) => ({
-							sourceId: ps.sourceId,
-							allocatedRoots: ps.targetRoots,
-							actualRootsPerReplicate: ps.targetPerReplicate,
+				reportPlan = () => {
+					const frozenPlan = plan!;
+					const supplied = job.ws6Allocation;
+					const trusted = trustedWs6AllocationReport(supplied, frozenPlan);
+					if (trusted) {
+						allocationReport = trusted;
+						labels.add('ws6-allocation');
+						if (trusted.budgetCapped) labels.add('ws6-allocation-capped');
+					} else {
+						if (supplied) labels.add('ws6-allocation-untrusted');
+						const allocationSources: CausticAllocationSourceReport[] = frozenPlan.sources.map(
+							(ps) => ({
+								sourceId: ps.sourceId,
+								allocatedRoots: ps.targetRoots,
+								actualRootsPerReplicate: ps.targetPerReplicate,
+								budgetCapped: false,
+								sparse: ps.sparse,
+								unresolvedFlags: ps.unresolvedFlags,
+							}),
+						);
+						allocationReport = {
+							status: 'allocated',
+							reason: 'frozen-production-plan',
+							planKey: frozenPlan.planKey,
+							pilotReplicates: 0,
+							pilotRootsPerReplicate: 0,
+							sources: allocationSources.sort((a, b) =>
+								a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0,
+							),
+							unresolvedFlags: [...frozenPlan.unresolvedFlags],
 							budgetCapped: false,
-							sparse: ps.sparse,
-							unresolvedFlags: ps.unresolvedFlags,
-						}),
-					);
-					allocationReport = {
-						status: 'allocated',
-						reason: 'frozen-production-plan',
-						planKey: frozenPlan.planKey,
-						pilotReplicates: 0,
-						pilotRootsPerReplicate: 0,
-						sources: allocationSources.sort((a, b) =>
-							a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0,
-						),
-						unresolvedFlags: [...frozenPlan.unresolvedFlags],
-						budgetCapped: false,
-						receiver: {
-							leaves: activeMesh.leafCount,
-							bytes: receiverAccountedBytes,
-						},
-					};
-					labels.add('ws6-allocation-frozen');
-				}
-				if (trusted && designs) {
-					const designed = causticDesignKey(scene, job);
-					if (!designs.find(designed))
-						designs.keep({
-							key: designed,
-							plan: frozenPlan,
-							allocation: trusted,
-							cellIds: leaves.map((cell) => cell.cellId).sort(compareCodeUnits),
-						});
-				}
-				labels.add('ws6-milestone-continuation');
-				for (const planSource of frozenPlan.sources)
-					plannedPerReplicate[planSource.sourceId] = planSource.targetPerReplicate;
+							receiver: {
+								leaves: activeMesh.leafCount,
+								bytes: receiverAccountedBytes,
+							},
+						};
+						labels.add('ws6-allocation-frozen');
+					}
+					if (trusted && designs) {
+						const designed = causticDesignKey(scene, job);
+						if (!designs.find(designed))
+							designs.keep({
+								key: designed,
+								plan: frozenPlan,
+								allocation: trusted,
+								cellIds: leaves.map((cell) => cell.cellId).sort(compareCodeUnits),
+							});
+					}
+					labels.add('ws6-milestone-continuation');
+					for (const planSource of frozenPlan.sources)
+						plannedPerReplicate[planSource.sourceId] = planSource.targetPerReplicate;
+				};
+				if (!settled) reportPlan();
 			}
 			const replicateCount = kind === 'continuation' ? plan!.replicateCount : budget.replicates;
 			contexts = [];
@@ -5317,16 +5426,41 @@ async function runProductionSession(
 			};
 		};
 
+		let identity = input as OpenCausticContinuationInput;
+		if (settled) {
+			const look = plan!;
+			// Only light that stays on the GPU is worth starting here: the CPU has the plan to make.
+			if (!staying) return failOpen(refuse('withheld', 'ws6-look-not-resident'));
+			traceAhead(look.milestones[0]!.ranges, look.replicateCount);
+			sliceClock.endUnit();
+			const whole = await untilHalted(settled);
+			sliceClock.beginUnit(SESSION_PHASE);
+			if (!whole?.value) return failOpen(cancelled());
+			identity = whole.value;
+			const refused = admitPlan(identity);
+			if (refused) return failOpen(refused);
+			if (
+				!startsWithLook(plan!, look) ||
+				causticDesignKey(scene, identity.job) !== causticDesignKey(scene, job)
+			)
+				return failOpen(refuse('withheld', 'ws6-look-of-another-plan'));
+			job = identity.job;
+			if (job.ws6Allocation?.sliceTelemetry) sliceClock.absorb(job.ws6Allocation.sliceTelemetry);
+			// The mesh was handed over with the plan, and this session holds it already.
+			if (plannedPartition) designs?.receivers(plannedPartition.partitionGeneration);
+			reportPlan?.();
+			labels.add('ws6-look-begun-early');
+		}
 		const sessionPlan = plan;
 		if (kind === 'continuation') {
 			const plan = sessionPlan!;
 			const continuation: CausticContinuation = {
-				continuationId: input.continuationId,
+				continuationId: identity.continuationId,
 				planKey: plan.planKey,
-				physicalKey: input.physicalKey,
-				realizationKey: input.realizationKey,
-				epochKey: input.epochKey,
-				captureKey: input.captureKey,
+				physicalKey: identity.physicalKey,
+				realizationKey: identity.realizationKey,
+				epochKey: identity.epochKey,
+				captureKey: identity.captureKey,
 				get sealedRanges() {
 					return Object.freeze(sealedRangesMutable.map((r) => ({ ...r })));
 				},

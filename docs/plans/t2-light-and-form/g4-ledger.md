@@ -394,6 +394,20 @@ CP3C began on 2026-12-27 from `212ff3440`. Scope is the [CP3C row](#cp3-mileston
 
 Expensive studies run on frozen sources only. Independent evidence that a later change does not touch is kept, and only comparisons that it invalidates are repeated. Adoption still needs eight alternating pairs with comparable controls.
 
+**Row 3, first light, in progress.** Two pieces of work moved to where nothing waited for them. The numbers are the same bit for bit in every step measured.
+
+- Planar light is drawn on the two helpers as soon as the cells of a plan are settled (`g4/planar-ahead.ts`).
+- The first look begins then too (`beginCausticLook`). Every plan starts with the same 32,768 roots of each light and the same gathered samples, so the GPU traces them while the CPU still counts out the rest. A look whose roots, aims or cells differ from the finished plan is dropped, and the solve is opened in its turn.
+
+One diagnostic run each on `POSE=gallery CAMERA=west`, seconds, before (sources of `212ff3440`) and after. They steer the work and are not adoption evidence; the eight pairs follow on frozen sources.
+
+| Step | First light | Finished light |
+| --- | ---: | ---: |
+| Cold | 22.96 → 19.74 | 26.29 → 22.90 |
+| Move | 17.90 → 14.68 | 21.22 → 17.87 |
+| Undo | 2.54 → 2.22 | 3.08 → 2.89 |
+| Move the glass | 18.40 → 15.03 | 21.71 → 18.71 |
+
 ### Where to start
 
 - Take the resident path across the World: atmosphere (`geographic-sky.worker.ts` off its private device), all receiver families, curved and broad residuals, the exchange (`gpu-patch-rays:records`, 95.49 MB cold) and World-wide replacement and repair of pages.

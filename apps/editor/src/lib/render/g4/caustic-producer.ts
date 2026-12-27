@@ -31,7 +31,7 @@
  * here owns a second solver, scheduler or worker.
  */
 import type { Vec3 } from '../atmosphere/types';
-import type { Ws6PartitionRefinement } from './ws6-allocation';
+import type { Ws6PartitionRefinement, Ws6ProductionPlan } from './ws6-allocation';
 import type { AimsBySource, DesignStore } from './kept-design';
 import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { Ws6TerminalReport } from './ws6-terminal-checks';
@@ -586,6 +586,8 @@ export type CausticProducerObservers = {
 	readonly paths?: PathRecorder;
 	/** The cells that a plan has settled on, before it knows how many paths they take. */
 	readonly onPartition?: (partition: Ws6PartitionRefinement) => void;
+	/** Told of the first look of a plan as soon as nothing that is still to be planned can change it. */
+	readonly beginLook?: (look: Ws6ProductionPlan) => void;
 	/** Optional planar cohort telemetry summary (evidence only). */
 	readonly onPlanarSummary?: (summary: {
 		readonly words: number;

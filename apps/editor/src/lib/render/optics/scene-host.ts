@@ -24,9 +24,12 @@ import {
 import { admitForwardSources } from '../g4/forward-source-admission';
 import {
 	allocateCausticProductionPlan,
+	beginCausticLook,
 	prepareCausticReceivers,
 	openCausticContinuation,
 	type CausticContinuation,
+	type CausticLook,
+	type OpenCausticContinuationInput,
 } from '../g4/ws6-caustic-continuation';
 import { createKeptLanes } from '../g4/kept-lanes';
 import { createKeptOverlaps } from '../g4/kept-overlaps';
@@ -158,6 +161,8 @@ const workerEpochMs = (): number => performance.timeOrigin + performance.now();
 const CAUSTIC_RECENT_EXITS = 16;
 /** A page that knows the light of its World asks for it within this time. */
 const QUIET_MS = 100;
+/** How long a first look waits for the solve that its plan was asked for (ms). */
+const LOOK_CLAIM_MS = 5000;
 /** What a page asks for once it knows the light. */
 const CAUSTIC_RECIPES: ReadonlySet<string> = new Set([
 	SCENE_RECIPES.caustic.name,
@@ -397,6 +402,17 @@ export function createSceneHost(
 	let designing:
 		| ({ readonly key: string; readonly epoch: Epoch } & ReturnType<TileHelpers['beginDesign']>)
 		| null = null;
+	/** The first look of the plan that is being made, or that was made last and is not opened yet. */
+	let look: CausticLook | null = null;
+	let unclaimed: ReturnType<typeof setTimeout> | null = null;
+	const takeLook = (): CausticLook | null => {
+		if (unclaimed !== null) clearTimeout(unclaimed);
+		unclaimed = null;
+		const taken = look;
+		look = null;
+		return taken;
+	};
+	const endLook = () => takeLook()?.end();
 	const dropDesign = () => {
 		designing?.end();
 		designing = null;
@@ -696,6 +712,7 @@ export function createSceneHost(
 	}
 
 	function releaseAllContinuations(reason: string): void {
+		void endLook();
 		for (const entry of [...activeContinuations.values()]) requestStopContinuation(entry, reason);
 	}
 
@@ -1107,7 +1124,16 @@ export function createSceneHost(
 						? null
 						: planned && !refused
 							? planned
-							: await allocateCausticProductionPlan(planning);
+							: await allocateCausticProductionPlan({
+									...planning,
+									observers: {
+										...producing,
+										beginLook(plan) {
+											void endLook();
+											look = beginCausticLook({ ...planning, plan });
+										},
+									},
+								});
 					if (
 						result &&
 						!token.stopped &&
@@ -1157,6 +1183,9 @@ export function createSceneHost(
 			context.signal.removeEventListener('abort', stop);
 			settle();
 		}
+		if (context.signal.aborted || !reply?.ok) await endLook();
+		// Whoever asked for the plan opens it at once, or not at all.
+		else if (look) unclaimed = setTimeout(endLook, LOOK_CLAIM_MS);
 		if (!context.signal.aborted)
 			emit(context, counted({ reply }) satisfies CausticAllocateOutput, true);
 	}
@@ -1293,7 +1322,7 @@ export function createSceneHost(
 				observers.onCausticResidency?.(causticResident);
 				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
 				if (!entry) {
-					const opened = await openCausticContinuation({
+					const opening: OpenCausticContinuationInput = {
 						scene,
 						d1: diffuse,
 						id,
@@ -1307,7 +1336,12 @@ export function createSceneHost(
 						realizationKey: request.realizationKey,
 						epochKey: request.epochKey,
 						captureKey: request.captureKey,
-					});
+					};
+					const early = takeLook();
+					const adopted =
+						early && sameEpoch(early.epoch, epoch) ? await early.adopt(opening) : null;
+					if (early && !adopted) await early.end();
+					const opened = adopted ?? (await openCausticContinuation(opening));
 					if (!opened.ok) {
 						const outcome = opened.outcome;
 						if (outcome.status === 'cancelled' || outcome.status === 'superseded') reply = null;

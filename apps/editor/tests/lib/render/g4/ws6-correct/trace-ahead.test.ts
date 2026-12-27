@@ -1,9 +1,10 @@
 /** WS6 · the paths of the next look, traced while this one is reconstructed. */
-import { describe, expect, it } from 'vitest';
-import type { ResidentPhotonSourceResult, SolveHelp } from '$lib/render/g4/solve-help';
-import { createWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import { describe, expect, it, vi } from 'vitest';
+import type { ResidentPhotonLight, ResidentPhotonSession, ResidentPhotonSourceResult, SolveHelp } from '$lib/render/g4/solve-help';
+import { createWs6ProductionPlan, WS6_BASE_ROOTS } from '$lib/render/g4/ws6-allocation';
 import {
 	allocateCausticProductionPlan,
+	beginCausticLook,
 	openCausticContinuation,
 } from '$lib/render/g4/ws6-caustic-continuation';
 import { openWs6TerminalTargetsSteps } from '$lib/render/g4/ws6-terminal-checks';
@@ -16,12 +17,14 @@ type Behaviour = {
 	/** Told before it answers; `null` gives nothing, an error fails. */
 	readonly answer?: (asked: Asked, call: number) => 'light' | 'nothing' | 'fault';
 	readonly onAsk?: (asked: Asked) => void;
+	/** The light stays where it was traced until somebody asks for it. */
+	readonly stays?: boolean;
 };
 
 /** Stands in for the GPU. What it adds up are eighths, so prefixes merge bit for bit. */
-function resident({ answer, onAsk }: Behaviour) {
+function resident({ answer, onAsk, stays }: Behaviour) {
 	const asked: Asked[] = [];
-	const state = { ended: 0, tracing: 0, together: 0 };
+	const state = { ended: 0, tracing: 0, together: 0, kept: 0 };
 	const help: SolveHelp = {
 		beginSolve: () => ({
 			refused: () => null,
@@ -31,10 +34,9 @@ function resident({ answer, onAsk }: Behaviour) {
 			tracers: () => [],
 			smoothers: () => [],
 			end: () => {},
-			residentPhotons: ({ mesh, replicates }) => ({
-				ready: Promise.resolve(true),
-				accepts: () => true,
-				async traceSource({ sourceId, rootsPerReplicate, firstOrdinal = 0, stopped }) {
+			...(stays ? { lightSolver: async () => null } : {}),
+			residentPhotons: ({ mesh, replicates }) => {
+				const traceSource: ResidentPhotonSession['traceSource'] = async ({ sourceId, rootsPerReplicate, firstOrdinal = 0, stopped }) => {
 					const own = { sourceId, rootsPerReplicate, firstOrdinal };
 					asked.push(own);
 					onAsk?.(own);
@@ -45,9 +47,29 @@ function resident({ answer, onAsk }: Behaviour) {
 					if (kind === 'fault') throw new Error('device-lost');
 					if (kind === 'nothing' || stopped()) return null;
 					return lightOf(own, mesh, replicates);
-				},
-				end: () => void state.ended++,
-			}),
+				};
+				return {
+					ready: Promise.resolve(true),
+					accepts: () => true,
+					traceSource,
+					...(stays
+						? {
+								async traceLight(input: Parameters<typeof traceSource>[0]) {
+									const light = await traceSource(input);
+									if (!light) return null;
+									state.kept++;
+									let held = true;
+									const letGo = () => {
+										if (held) state.kept--;
+										held = false;
+									};
+									return { ...light, kept: { letGo }, mirror: async () => light } as unknown as ResidentPhotonLight;
+								},
+							}
+						: {}),
+					end: () => void state.ended++,
+				};
+			},
 		}),
 	};
 	return { help, asked, state };
@@ -90,7 +112,7 @@ function lightOf(
 	};
 }
 
-async function open(behaviour: Behaviour, stopped = () => false) {
+async function open(behaviour: Behaviour, stopped = () => false, early?: 'fits' | 'other-aims') {
 	const fixture = await mirrorScene({ twoSources: true });
 	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 	const epoch = fixture.epoch();
@@ -113,7 +135,7 @@ async function open(behaviour: Behaviour, stopped = () => false) {
 	});
 	if (!again.ok) throw new Error(again.message);
 	const gpu = resident(behaviour);
-	const opened = await openCausticContinuation({
+	const opening = {
 		...common,
 		id: 3,
 		stopped,
@@ -124,13 +146,32 @@ async function open(behaviour: Behaviour, stopped = () => false) {
 		realizationKey: 'realization',
 		epochKey: `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`,
 		captureKey: 'capture',
+	};
+	const look = createWs6ProductionPlan({
+		sources: sources.map(({ sourceId, aims }) => ({
+			sourceId,
+			targetRoots: WS6_BASE_ROOTS,
+			exponent: 0,
+			...(aims && early !== 'other-aims' ? { aims } : {}),
+		})),
+		replicateCount,
+		oneLook: true,
+		...(partitionRefinement ? { partitionRefinement } : {}),
 	});
+	if (!look.ok) throw new Error(look.message);
+	const begun = early && beginCausticLook({ ...opening, plan: look.plan });
+	// All of the first look is asked for before anybody has the plan.
+	if (begun) await vi.waitFor(() => expect(gpu.asked).toHaveLength(sources.length), 20_000);
+	const adopted = begun ? await begun.adopt(opening) : null;
+	if (begun && !adopted) await begun.end();
+	const opened = adopted ?? (await openCausticContinuation(opening));
 	if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
 	expect(capacity.stats().used.cpu).toBeGreaterThan(0);
 	const { continuation } = opened;
 	const [first, final] = again.plan.milestones;
 	return {
 		gpu,
+		adopted: adopted !== null,
 		capacity,
 		continuation,
 		first: () => continuation.runStep({ step: 0, ranges: first!.ranges, finalSeal: false }),
@@ -143,8 +184,8 @@ const fieldOf = (outcome: Awaited<ReturnType<Awaited<ReturnType<typeof open>>['f
 	return outcome.candidate.field;
 };
 
-async function solve(behaviour: Behaviour) {
-	const run = await open(behaviour);
+async function solve(behaviour: Behaviour, early?: 'fits' | 'other-aims') {
+	const run = await open(behaviour, undefined, early);
 	const first = fieldOf(await run.first());
 	const asked = run.gpu.asked.length;
 	const final = fieldOf(await run.final());
@@ -175,7 +216,7 @@ describe('the next look, traced ahead', () => {
 		expect(refused.final).toEqual(served.final);
 		// The session has one set of buffers.
 		for (const { gpu, capacity } of [served, refused]) {
-			expect(gpu.state).toEqual({ ended: 1, tracing: 0, together: 1 });
+			expect(gpu.state).toEqual({ ended: 1, tracing: 0, together: 1, kept: 0 });
 			expect(capacity.stats().used.cpu).toBe(0);
 		}
 	}, 120_000);
@@ -201,4 +242,25 @@ describe('the next look, traced ahead', () => {
 		run.continuation.release('disposed');
 		expect(run.capacity.stats().used.cpu).toBe(0);
 	}, 60_000);
+});
+
+describe('the first look, begun before the plan is made', () => {
+	it('is the light of a look begun after it, and no root is traced twice', async () => {
+		const [after, before] = [await solve({ stays: true }), await solve({ stays: true }, 'fits')];
+		expect(before.adopted).toBe(true);
+		expect(before.gpu.asked).toEqual(after.gpu.asked);
+		expect(before.first).toEqual(after.first);
+		expect(before.final).toEqual(after.final);
+		expect(before.gpu.state).toEqual({ ended: 1, tracing: 0, together: 1, kept: 0 });
+		expect(before.capacity.stats().used.cpu).toBe(0);
+	}, 120_000);
+
+	it('makes way for a new solve when the plan aims otherwise', async () => {
+		const [after, before] = [await solve({ stays: true }), await solve({ stays: true }, 'other-aims')];
+		expect(before.adopted).toBe(false);
+		expect(before.first).toEqual(after.first);
+		expect(before.final).toEqual(after.final);
+		expect(before.gpu.state).toMatchObject({ ended: 2, tracing: 0, kept: 0 });
+		expect(before.capacity.stats().used.cpu).toBe(0);
+	}, 120_000);
 });
