@@ -9,7 +9,7 @@ Studies, every run in a browser and a server of its own:
           has one salt, so the arms of a round share their random streams and rounds are independent of one another.
   ref     integrated light replaced by points alone at four times the roots, with salts that no arm has.
   flux    more rounds of points alone, cold: is a source off by chance or not?
-  repair  a move and its undo, each stage left to itself (REUSE=off), beside a move whose roots are all traced again.
+  repair  a move and its undo, each stage left to itself (REUSE=off), beside a move of which nothing is repaired: roots, pilots and gathered cells are all made again.
   fresh   a cold start whose kernels the driver has never seen, for this build and for CP3B.
 
 `read` writes one line for each run and step to the file and prints the paired differences. An interval is a paired bootstrap of the mean, 95 %:
@@ -36,7 +36,7 @@ ARMS = {"integrated": {}, "incumbent": {"MODE": "incumbent"}, "cp3b": {}, "start
 # Runs of a round follow one another within this time, a failed one and its repetition aside.
 APART_S = 900
 STEPS = "cold,move,undo,preview,stage"
-ROOTS = ("repairHits", "undoHits", "repairRootsReused", "repairRootsRetraced", "undecidedRoots")
+ROOTS = ("repairHits", "undoHits", "repairRootsReused", "repairRootsRetraced", "undecidedRoots", "gatherCellsKept", "gatherCellsAgain")
 # Copies that belong to the light of the view itself, and those that prepare the exchange of the whole World.
 OUTSIDE = ("record-runner:trace gpu-patch-rays:records",)
 # Every way back to the whole of the light, or to a part of it, for something that runs on the CPU.
@@ -237,7 +237,7 @@ def read(out, file):
                 own = pairs(arms, other, "integrated", step, value)
                 if own:
                     print(f"  {step:8}{name:14} {own[0]:9.2f} {own[1]:9.2f}  {own[2]:+9.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}) worst {own[4]:+.2f}, {own[5]} pairs")
-    print("\nwhat a step was spared, means over the rounds: roots kept / traced again, sources kept whole; copies and MB for this light, for the exchange, for a reader on the CPU (runs that had one)")
+    print("\nwhat a step was spared, means over the rounds: roots kept / traced again, sources kept whole, gathered cells kept / again; copies and MB for this light, for the exchange, for a reader on the CPU (runs that had one)")
     for arm in ARMS:
         for step in STEPS.split(","):
             own = [r for r in arms if r["arm"] == arm and r["step"] == step]
@@ -246,7 +246,7 @@ def read(out, file):
             mean = lambda value: st.mean(value(r) for r in own)
             part = lambda r, keys, yes=True: sum(b for k, b in r["copiedBytes"].items() if k.startswith(keys) == yes and not (keys == FALLBACK and "residentRhs" in k)) / 1e6
             print(
-                f"  {arm:11}{step:8} {mean(lambda r: r['roots']['repairRootsReused']):11,.0f} /{mean(lambda r: r['roots']['repairRootsRetraced']):8,.0f} {mean(lambda r: r['roots']['undoHits']):4.0f}"
+                f"  {arm:11}{step:8} {mean(lambda r: r['roots']['repairRootsReused']):11,.0f} /{mean(lambda r: r['roots']['repairRootsRetraced']):8,.0f} {mean(lambda r: r['roots']['undoHits']):4.0f} {mean(lambda r: r['roots']['gatherCellsKept']):7,.0f} /{mean(lambda r: r['roots']['gatherCellsAgain']):7,.0f}"
                 f"  {mean(lambda r: r['copies']):6.0f} {mean(lambda r: part(r, OUTSIDE, False)):8.2f} {mean(lambda r: part(r, OUTSIDE)):8.2f} {mean(lambda r: part(r, FALLBACK)):8.2f} ({sum(part(r, FALLBACK) > 0 for r in own)}/{len(own)})"
             )
         cold = [r["solveMs"] for r in arms if r["arm"] == arm and r["step"] == "cold"]
@@ -288,9 +288,10 @@ def read(out, file):
         print(f"  worst relative difference of a flux or s.e. from the fresh solve: {worst:.2e}")
         for step in ("move", "undo", "moveglass"):
             print(f"  {step}:", [r["roots"] for r in repair if r["arm"] == "kept" and r["step"] == step][:1])
-        own = pairs([{**r} for r in repair], "traced", "kept", "move", lambda r: r["clocks"]["lit"])
-        if own:
-            print(f"  move lit s: traced {own[0]:.2f}, kept {own[1]:.2f}, {own[2]:+.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}), worst {own[4]:+.2f}")
+        for clock in ("first", "lit"):
+            own = pairs(repair, "traced", "kept", "move", lambda r: r["clocks"][clock])
+            if own:
+                print(f"  move {clock} s: traced {own[0]:.2f}, kept {own[1]:.2f}, {own[2]:+.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}), worst {own[4]:+.2f}")
     fresh = [r for r in found if r["study"] == "fresh"]
     for clock in ("first", "lit"):
         own = pairs(fresh, "cp3b", "integrated", "cold", lambda r: r["clocks"][clock])

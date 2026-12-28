@@ -26,7 +26,7 @@
 // MODE=incumbent, resident-stochastic or resident-integrated picks the arm that the worker solves with; the shipped one is resident-integrated.
 // SALT=<text> gives every estimation stream (photons, gather, planar) other random numbers; pilots and the plan they make keep theirs.
 // REUSE=off has no solve answered from a whole finished World, so an edit shows what each stage repairs by itself.
-// REPAIR=off traces every root again after an edit, where the GPU would keep those that it does not touch.
+// REPAIR=off traces every root and pilot and gathers every cell again after an edit, where the GPU would keep those that it does not touch.
 // FRESH=<number> makes every kernel of the worker that solves new to the driver, so that it is compiled as for the first time.
 // arm.json holds the settings, the arm, the salt, the head of the checkout and, for every step, the raw per-source results and the counters of the GPU stages.
 // PLAN=1 prints the settings that a run would have now, and PLAN=here what it would run on: browser, adapter, screen, power, fixture as drawn. Neither measures.
@@ -143,6 +143,14 @@ const arm = {
 		}
 		if (REPAIR === 'off' && /gpu-photons\/resident-photons\.ts/.test(id)) {
 			put('const prevSnap = repairBySlot.get(slotKey);', 'const prevSnap = undefined as ReturnType<typeof repairBySlot.get>;');
+			return code;
+		}
+		if (REPAIR === 'off' && /gpu-photons\/kept-gather\.ts/.test(id) && !/wgsl/.test(id)) {
+			put('const own = kept;', 'const own = null as typeof kept;');
+			return code;
+		}
+		if (REPAIR === 'off' && /gpu-photons\/kept-pilots\.ts/.test(id)) {
+			put('if (!best) return null;', 'if (best || !best) return null;');
 			return code;
 		}
 		if (!/optics\/scene-host\.ts/.test(id)) return;
