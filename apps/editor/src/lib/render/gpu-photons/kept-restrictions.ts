@@ -59,6 +59,8 @@ export function createKeptRestrictions(device: GpuDevice, capacity?: OpticalCapa
 	const kept: Kept[] = [];
 	const counts = { made: 0, reused: 0, writtenBytes: 0 };
 	let lost = false;
+	/** Raised by each teardown: what was asked for before it must not be installed after it. */
+	let cleared = 0;
 
 	const free = ({ buffers, lease }: Kept) =>
 		void letGo(device, { buffers: [...buffers], leases: [lease] });
@@ -92,7 +94,7 @@ export function createKeptRestrictions(device: GpuDevice, capacity?: OpticalCapa
 	}
 
 	return {
-		/** `null` where the device has no room for it or is gone. */
+		/** `null` where the device has no room for it, fails on it, is gone or was cleared meanwhile. */
 		async hold(asked: Restriction): Promise<HeldRestriction | null> {
 			if (lost) return null;
 			const parts = partsOf(asked);
@@ -103,45 +105,50 @@ export function createKeptRestrictions(device: GpuDevice, capacity?: OpticalCapa
 			const cpu = parts.reduce((sum, { byteLength }) => sum + byteLength, 0);
 			const lease = capacity?.reserve(OWNER, { gpu, cpu }, 'reproducible-cache', REMAKE_MS) ?? null;
 			if (capacity && !lease) return null;
-			const copies = parts.map((part) => part.slice());
+			const asOf = cleared;
 			const buffers: GpuBuffer[] = [];
-			const made = await hasRoom(device, () => {
-				for (const size of sizes)
-					buffers.push(device.createBuffer({ size, usage: USAGE.storage | USAGE.to }));
-			});
-			if (!made || lost) {
-				void letGo(device, { buffers, leases: [lease] });
+			let installed = false;
+			try {
+				const copies = parts.map((part) => part.slice());
+				const made = await hasRoom(device, () => {
+					for (const size of sizes)
+						buffers.push(device.createBuffer({ size, usage: USAGE.storage | USAGE.to }));
+				});
+				if (!made || lost || cleared !== asOf) return null;
+				// Whoever asked for the same meanwhile was served first.
+				const meanwhile = find(copies);
+				if (meanwhile) return use(meanwhile);
+				for (const [i, copy] of copies.entries()) device.queue.writeBuffer(buffers[i]!, 0, copy);
+				counts.made++;
+				counts.writtenBytes += cpu;
+				const id = `${OWNER}:${++serial}`;
+				const one: Kept = { id, parts: copies, buffers, lease, users: 0, gone: false };
+				capacity?.registerCache({
+					id,
+					owner: OWNER,
+					bytes: { gpu, cpu },
+					recomputeCostMs: REMAKE_MS,
+					yields: true,
+					isPinned: () => one.users > 0,
+					evict: () => drop(one),
+				});
+				kept.push(one);
+				installed = true;
+				const held = use(one);
+				while (kept.length > KEPT) drop(kept[0]!);
+				return held;
+			} catch {
+				// A device that throws on it has no room for it: the caller takes its other way.
 				return null;
+			} finally {
+				if (!installed) void letGo(device, { buffers, leases: [lease] });
 			}
-			// Whoever asked for the same meanwhile was served first.
-			const meanwhile = find(copies);
-			if (meanwhile) {
-				void letGo(device, { buffers, leases: [lease] });
-				return use(meanwhile);
-			}
-			for (const [i, copy] of copies.entries()) device.queue.writeBuffer(buffers[i]!, 0, copy);
-			counts.made++;
-			counts.writtenBytes += cpu;
-			const id = `${OWNER}:${++serial}`;
-			const one: Kept = { id, parts: copies, buffers, lease, users: 0, gone: false };
-			kept.push(one);
-			capacity?.registerCache({
-				id,
-				owner: OWNER,
-				bytes: { gpu, cpu },
-				recomputeCostMs: REMAKE_MS,
-				yields: true,
-				isPinned: () => one.users > 0,
-				evict: () => drop(one),
-			});
-			const held = use(one);
-			while (kept.length > KEPT) drop(kept[0]!);
-			return held;
 		},
 		status: () => ({ ...counts, kept: kept.length }),
 		/** Gives up all of it; with its device, for good. */
 		clear(gone = false) {
 			lost ||= gone;
+			cleared++;
 			for (const one of [...kept]) drop(one);
 		},
 	};

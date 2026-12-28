@@ -457,6 +457,8 @@ export async function createGpuD1Solver(
 	}
 
 	const restrictions = createKeptRestrictions(device, capacity);
+	/** Raised by each release: an operator asked for before one is not installed after it. */
+	let released = 0;
 	void device.lost.then(() => {
 		lost = true;
 		dropCachedOp();
@@ -484,7 +486,9 @@ export async function createGpuD1Solver(
 				200,
 			) ?? null;
 		if (capacity && !lease) return null;
+		const asOf = released;
 		const made: GpuBuffer[] = [];
+		let installed = false;
 		const upload = (arr: Uint32Array | Float32Array) => {
 			const b = device.createBuffer({
 				size: Math.max(16, arr.byteLength),
@@ -494,51 +498,56 @@ export async function createGpuD1Solver(
 			device.queue.writeBuffer(b, 0, arr);
 			return b;
 		};
-		let rowPtr!: GpuBuffer;
-		let col!: GpuBuffer;
-		let kWeight!: GpuBuffer;
-		let weightW!: GpuBuffer;
-		const ok = await hasRoom(device, () => {
-			rowPtr = upload(packed.rowPtr);
-			col = upload(packed.col);
-			kWeight = upload(packed.kWeight);
-			weightW = upload(packed.wF32);
-		});
-		if (!ok || lost) {
-			void letGo(device, { buffers: made, leases: [lease] });
+		try {
+			let rowPtr!: GpuBuffer;
+			let col!: GpuBuffer;
+			let kWeight!: GpuBuffer;
+			let weightW!: GpuBuffer;
+			const ok = await hasRoom(device, () => {
+				rowPtr = upload(packed.rowPtr);
+				col = upload(packed.col);
+				kWeight = upload(packed.kWeight);
+				weightW = upload(packed.wF32);
+			});
+			if (!ok || lost || released !== asOf) return null;
+			// Whoever asked for the same meanwhile was served first.
+			const meanwhile = cachedOp as CachedD1Op | null;
+			if (meanwhile && meanwhile.key === packed) {
+				meanwhile.inUse++;
+				capacity?.touchCache(meanwhile.cacheId);
+				return meanwhile;
+			}
+			dropCachedOp();
+			const cacheId = `gpu-d1-operator:${++opSerial}`;
+			const entry: CachedD1Op = {
+				key: packed,
+				rowPtr,
+				col,
+				kWeight,
+				weightW,
+				lease,
+				cacheId,
+				inUse: 1,
+			};
+			capacity?.registerCache({
+				id: cacheId,
+				owner: 'gpu-d1-operator',
+				bytes: { gpu: totalGpuBytes, cpu: 0 },
+				recomputeCostMs: 200,
+				yields: true,
+				isPinned: () => entry.inUse > 0,
+				evict: () => {
+					if (cachedOp === entry) dropCachedOp();
+				},
+			});
+			cachedOp = entry;
+			installed = true;
+			return entry;
+		} catch {
 			return null;
+		} finally {
+			if (!installed) void letGo(device, { buffers: made, leases: [lease] });
 		}
-		const cacheId = `gpu-d1-operator:${++opSerial}`;
-		const entry: CachedD1Op = {
-			key: packed,
-			rowPtr,
-			col,
-			kWeight,
-			weightW,
-			lease,
-			cacheId,
-			inUse: 1,
-		};
-		if (cachedOp && cachedOp.key === packed) {
-			void letGo(device, { buffers: made, leases: [lease] });
-			cachedOp.inUse++;
-			capacity?.touchCache(cachedOp.cacheId);
-			return cachedOp;
-		}
-		dropCachedOp();
-		cachedOp = entry;
-		capacity?.registerCache({
-			id: cacheId,
-			owner: 'gpu-d1-operator',
-			bytes: { gpu: totalGpuBytes, cpu: 0 },
-			recomputeCostMs: 200,
-			yields: true,
-			isPinned: () => entry.inUse > 0,
-			evict: () => {
-				if (cachedOp === entry) dropCachedOp();
-			},
-		});
-		return entry;
 	}
 
 	const projectQToPatchesFull: GpuD1Solver['projectQToPatchesFull'] = async ({
@@ -649,6 +658,7 @@ export async function createGpuD1Solver(
 	return {
 		device,
 		release() {
+			released++;
 			dropCachedOp();
 			restrictions.clear();
 		},
