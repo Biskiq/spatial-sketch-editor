@@ -77,7 +77,9 @@ export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) 
 					last = { units, ms };
 					const took = (two.ms + ms) / 2 - late;
 					const fits = (((two.units + units) / 2) * aim) / Math.max(0.1, took);
-					pace.units = Math.max(256, Math.min(2 * pace.units, 0.5 * (pace.units + fits)));
+					// Too much is put right at once, too little step by step: what follows may be harder.
+					const next = took > 2 * aim ? fits : 0.5 * (pace.units + fits);
+					pace.units = Math.max(256, Math.min(1.5 * pace.units, next));
 				}, lost),
 			);
 			while (waiting.length >= AHEAD) await waiting.shift();
