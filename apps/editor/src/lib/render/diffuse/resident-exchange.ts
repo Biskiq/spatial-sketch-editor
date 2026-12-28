@@ -364,7 +364,7 @@ export function residentLinks(
 	const areas = Float64Array.from(set.patches, ({ area }, i) =>
 		rows[i]!.cast ? area / rows[i]!.cast : 0,
 	);
-	const asked = { chunks, areas, fog, most: Math.max(1, most), checkpoint };
+	const asked = { chunks, areas, names, fog, most: Math.max(1, most), checkpoint };
 	if (!reweighed) return rays.links(asked);
 	const dimmed: number[] = [];
 	for (const [patch, { chunks: own, weigh }] of rows.entries())

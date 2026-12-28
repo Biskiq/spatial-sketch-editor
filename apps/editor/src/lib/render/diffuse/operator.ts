@@ -57,7 +57,7 @@ type Totals = {
 	/** How each part of the exchange balanced, per channel. Empty for `clamp`. */
 	balance: readonly BalanceReport[];
 	/** What the device did, where it assembled and balanced this. `balance` then has what it left. */
-	device?: Pick<OwnLinks, 'steps' | 'off' | 'host'>;
+	device?: Pick<OwnLinks, 'steps' | 'off' | 'host' | 'keptRows'>;
 	bytes: number;
 };
 export type Operator = Totals & {
@@ -431,7 +431,7 @@ export function operatorOfLinks(
 	generation: number,
 	links: OwnLinks,
 ): HeldOperator {
-	const { count, rows, parts, steps, off, host, components, held } = links;
+	const { count, rows, parts, steps, off, host, keptRows, components, held } = links;
 	const n = set.patches.length;
 	const channels = chromaticSums(exchange) ? 3 : 1;
 	const area = coveredArea(set, exchange);
@@ -471,7 +471,7 @@ export function operatorOfLinks(
 			components: components.filter(({ channel }) => channel === c),
 			member: new Int32Array(0),
 		})),
-		device: { steps, off, host },
+		device: { steps, off, host, keptRows },
 		bytes:
 			3 * n * 8 + parts.byteLength + (rowSumRgb?.byteLength ?? 0) + (observedRgb?.byteLength ?? 0),
 	};

@@ -52,6 +52,7 @@ import { WEIGHT_STEP } from '../diffuse/exchange';
 import {
 	assembleLinks,
 	type LinkBuffers,
+	NO_ROW,
 	openOperatorKernels,
 	type OperatorKernels,
 	SOLVE_VECTORS,
@@ -113,6 +114,7 @@ const RECAST_MS = 1500;
 
 /** Links kept: those of the solve on show, and of the one before. What it costs to have them anew. */
 const HELD_LINKS = 2;
+const ROOM_TO_KEEP = 12;
 const LINKS_MS = 100;
 /** How long to wait for buffers that were let go. */
 const LEAVING_MS = 250;
@@ -341,9 +343,18 @@ export function createResidentDisplay(options: {
 	const faults = createFaults();
 	const stores = new Map<number, Store>();
 	/** Links that are kept, those used last at the end, and which are in use. */
-	type Held = { readonly device: GpuDevice; close(): void; bytes(): number };
+	type Held = {
+		readonly device: GpuDevice;
+		links: LinkBuffers;
+		/** Of each row, the patch. */
+		readonly names: readonly string[];
+		close(): void;
+		bytes(): number;
+	};
 	const held = new Set<Held>();
 	let using: Held | null = null;
+	/** Whose links an assembly goes by. */
+	let reading: Held | null = null;
 	const generationOf = new WeakMap<ResidentRays, { store: Store; own: Generation }>();
 	const paces = new Map<KernelName, Pace>();
 	const counts = {
@@ -1725,7 +1736,7 @@ export function createResidentDisplay(options: {
 		if (asked.chunks.some(({ key }) => !own.places.has(key))) return null;
 		await turnTo(kernels, store, own);
 		own.used = ++clock;
-		const { chunks, areas, fog, dimmed, most, checkpoint } = asked;
+		const { chunks, areas, fog, dimmed, most, names, checkpoint } = asked;
 		const list = new Uint32Array(2 * chunks.length + 4 * AIR_ROWS * (fog?.length ?? 0));
 		for (const [i, { key, patch }] of chunks.entries())
 			list.set([own.places.get(key)!.id, patch], 2 * i);
@@ -1733,47 +1744,72 @@ export function createResidentDisplay(options: {
 		const patchAt = new Uint32Array(seatCount(own.seats)).fill(NOBODY);
 		for (const [i, seat] of own.seats.of.entries()) patchAt[seat] = i;
 		const table = (name: Tables) => store.held.get(name)!.buffer;
-		const mine = scope(store);
-		const keep = scope(store, 'reproducible-cache');
+		let mine = scope(store);
 		// Those that were last used longest ago make way before the new ones are made.
 		for (const old of [...held].slice(0, Math.max(0, held.size + 1 - HELD_LINKS))) old.close();
-		try {
-			const made = await assembleLinks(
-				store.device,
-				operator,
-				mine,
-				keep,
-				() => scope(store),
-				{
-					list,
-					chunks: chunks.length,
-					airs: fog?.length ?? 0,
-					patchAt,
-					steps: Float32Array.from(areas, (area) => area * WEIGHT_STEP),
-					dimmed: dimmed ?? null,
-					most,
-					held: {
-						points: table('points'),
-						ways: table('ways'),
-						rays: table('rays'),
-						odds: table('odds'),
+		// The latest links on this device say which parts are as they were.
+		const latest = [...held].filter((one) => one.device === store.device).at(-1) ?? null;
+		let before = null;
+		if (latest) {
+			const then = new Map(latest.names.map((name, row) => [name, row]));
+			const rowOf = Uint32Array.from(names, (name) => then.get(name) ?? NO_ROW);
+			before = { links: latest.links, rowOf };
+		}
+		// Keeping unchanged parts takes room for a while, and keeps the links it goes by from making
+		// way. Where there is none, assemble without, as if there were no assembly before.
+		// Keeping unchanged parts costs room for the links of two assemblies at once, and only saves
+		// work. It is done where the ledger has many times that room to spare.
+		const stands = capacity?.stats();
+		const roomy =
+			!stands ||
+			stands.limits.gpu - stands.used.gpu > ROOM_TO_KEEP * (24 * most + 64 * names.length);
+		for (let from = roomy ? before : null; ; from = null, mine = scope(store)) {
+			const keep = scope(store, 'reproducible-cache');
+			const spare = scope(store, 'reproducible-cache');
+			reading = from && latest;
+			try {
+				const made = await assembleLinks(
+					store.device,
+					operator,
+					mine,
+					keep,
+					roomy ? spare : null,
+					() => scope(store),
+					{
+						list,
+						chunks: chunks.length,
+						airs: fog?.length ?? 0,
+						patchAt,
+						steps: Float32Array.from(areas, (area) => area * WEIGHT_STEP),
+						dimmed: dimmed ?? null,
+						most,
+						before: from,
+						held: {
+							points: table('points'),
+							ways: table('ways'),
+							rays: table('rays'),
+							odds: table('odds'),
+						},
 					},
-				},
-				checkpoint,
-			);
-			if (!made) {
+					checkpoint,
+				);
+				if (!made) {
+					keep.close();
+					spare.close();
+					return null;
+				}
+				const { links: buffers, ...rest } = made;
+				return { ...rest, held: hold(store, operator, buffers, keep, spare, names) };
+			} catch (error) {
 				keep.close();
-				return null;
+				spare.close();
+				// The rays are as sound as before: only this has no room.
+				if (!(error instanceof Refused && LACKS_ROOM.has(error.message))) throw error;
+				if (!from) return null;
+			} finally {
+				reading = null;
+				mine.close();
 			}
-			const { links: buffers, ...rest } = made;
-			return { ...rest, held: hold(store, operator, buffers, keep) };
-		} catch (error) {
-			keep.close();
-			// The rays are as sound as before: only this has no room.
-			if (error instanceof Refused && LACKS_ROOM.has(error.message)) return null;
-			throw error;
-		} finally {
-			mine.close();
 		}
 	}
 
@@ -1783,19 +1819,31 @@ export function createResidentDisplay(options: {
 		kernels: OperatorKernels,
 		buffers: LinkBuffers,
 		keep: Scope,
+		spare: Scope,
+		names: readonly string[],
 	): HeldLinks {
-		const { patches, count, rows, pairs, gives } = buffers;
+		const { patches, count, rows, pairs, gives, settled } = buffers;
 		let memory: SolveMemory | null = null;
 		let bytes = rows.size + pairs.size + gives.size;
 		const id = `${OWNER}:${++serial}`;
+		/** What the next assembly may go by goes first when room runs short: it only saves work. */
+		const kept = `${id}:settled`;
+		const forget = () => {
+			capacity?.unregisterCache(kept);
+			own.links = { ...buffers, settled: null };
+			spare.close();
+		};
 		const own = {
 			device,
+			links: buffers,
+			names,
 			close() {
 				if (!held.delete(own)) return;
 				capacity?.unregisterCache(id);
+				forget();
 				keep.close();
 			},
-			bytes: () => bytes,
+			bytes: () => bytes + (own.links.settled ? spared : 0),
 		};
 		held.add(own);
 		capacity?.registerCache({
@@ -1803,9 +1851,21 @@ export function createResidentDisplay(options: {
 			owner: OWNER,
 			bytes: { gpu: bytes, cpu: 0 },
 			recomputeCostMs: LINKS_MS,
-			isPinned: () => using === own,
+			isPinned: () => using === own || reading === own,
 			evict: own.close,
 		});
+		const spared = Object.values(settled ?? {}).reduce((sum, { size }) => sum + size, 0);
+		if (settled)
+			capacity?.registerCache({
+				id: kept,
+				owner: OWNER,
+				bytes: { gpu: spared, cpu: 0 },
+				recomputeCostMs: 1,
+				yields: true,
+				isPinned: () => reading === own,
+				evict: forget,
+			});
+		else spare.close();
 		const there = () => held.has(own) && !fault();
 		const use = <T>(work: (mine: Scope) => Promise<T | null>) =>
 			alone(

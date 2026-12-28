@@ -29,6 +29,7 @@ import {
 	EMIT_RUNS,
 	FIND_LINKS,
 	FIND_OFF,
+	FREEZE_PARTS,
 	GIVE_LINKS,
 	GUARD_ROWS,
 	LABEL_ROWS,
@@ -36,8 +37,10 @@ import {
 	OPERATOR_UNIFORMS,
 	PAIR_KEYS,
 	PUT_LINKS,
+	SAME_ROWS,
 	SCAN,
 	SOLVE_ROWS,
+	START_ROWS,
 	SUM_LINKS,
 	SUM_ROWS,
 	TAKE_OFF,
@@ -71,6 +74,7 @@ const DIGIT = 4;
 const SLOT = 256;
 
 const FIND = FIND_OFF(DEVICE_BALANCE_TOLERANCE, REST, FEW);
+const FREEZE = FREEZE_PARTS(DEVICE_BALANCE_TOLERANCE, REST);
 const KERNELS = {
 	emitRuns: [EMIT_RUNS, 'rrrrrrww'],
 	pairKeys: [PAIR_KEYS, 'rw'],
@@ -86,6 +90,10 @@ const KERNELS = {
 	countParts: [FIND, 'rrrrwwww'],
 	countOff: [FIND, 'rrrrwwww'],
 	markOff: [FIND, 'rrrrwwww'],
+	loudRows: [FREEZE, 'wrrrrwrw'],
+	stillRows: [FREEZE, 'wrrrrwrw'],
+	sameRows: [SAME_ROWS, 'rrrrrrrw'],
+	startRows: [START_ROWS, 'rrrwwwwr'],
 	beginLabels: [LABEL_ROWS, 'rrrrrww'],
 	labelRows: [LABEL_ROWS, 'rrrrrww'],
 	takeOff: [TAKE_OFF, 'rrrrrrww'],
@@ -93,14 +101,14 @@ const KERNELS = {
 	putLinks: [PUT_LINKS, 'rw'],
 	holdRows: [GUARD_ROWS, 'rrrrwww'],
 	guardRows: [GUARD_ROWS, 'rrrrwww'],
-	weighRows: [SOLVE_ROWS, 'rrrww'],
-	limitRows: [SOLVE_ROWS, 'rrrww'],
-	stepRows: [SOLVE_ROWS, 'rrrww'],
-	peakRows: [SOLVE_ROWS, 'rrrww'],
-	lookRows: [SOLVE_ROWS, 'rrrww'],
-	boundStart: [SOLVE_ROWS, 'rrrww'],
-	boundRows: [SOLVE_ROWS, 'rrrww'],
-	boundLook: [SOLVE_ROWS, 'rrrww'],
+	weighRows: [SOLVE_ROWS, 'rrrwww'],
+	limitRows: [SOLVE_ROWS, 'rrrwww'],
+	stepRows: [SOLVE_ROWS, 'rrrwww'],
+	peakRows: [SOLVE_ROWS, 'rrrwww'],
+	lookRows: [SOLVE_ROWS, 'rrrwww'],
+	boundStart: [SOLVE_ROWS, 'rrrwww'],
+	boundRows: [SOLVE_ROWS, 'rrrwww'],
+	boundLook: [SOLVE_ROWS, 'rrrwww'],
 } as const;
 type Name = keyof typeof KERNELS;
 export type OperatorKernels = Record<
@@ -246,6 +254,8 @@ export type LinksInput = {
 	readonly dimmed: Uint32Array | null;
 	/** No more runs than this. */
 	readonly most: number;
+	/** An assembly before this one, and for each patch the row that it was in it, or `NO_ROW`. */
+	readonly before?: { readonly links: LinkBuffers; readonly rowOf: Uint32Array } | null;
 	readonly held: {
 		readonly points: GpuBuffer;
 		readonly ways: GpuBuffer;
@@ -261,11 +271,15 @@ export async function assembleLinks(
 	own: OperatorScope,
 	/** For the links, which outlast this. */
 	keep: OperatorScope,
+	/** For what the next assembly may go by, which may go on its own; `null` to keep nothing. */
+	spare: OperatorScope | null,
 	/** For what is only needed for a while. */
 	open: () => OperatorScope & { close(): void },
 	input: LinksInput,
 	checkpoint: () => Promise<void>,
-): Promise<(Omit<OwnLinks, 'held'> & { readonly links: LinkBuffers }) | null> {
+): Promise<
+	(Omit<OwnLinks, 'held'> & { readonly links: LinkBuffers; readonly keptRows: number }) | null
+> {
 	const { chunks, most, held, airs } = input;
 	const n = input.steps.length;
 	const bits = Math.max(1, Math.ceil(Math.log2(n)));
@@ -390,8 +404,38 @@ export async function assembleLinks(
 		const finding = [off!, logs!, labels, budget!, past!, stats!, sizes!, bad!];
 		to.add('countParts', finding, few(n), n, patches);
 
-		// Scales, until every row gives what it saw or no more comes of it.
+		// Scales, until every row gives what it saw or no more comes of it. Parts that are as they
+		// were keep the scales they came to then, which are those they would come to again.
 		let [scale, next] = [scaleA!, scaleB!];
+		let keptRows = 0;
+		const before = input.before;
+		if (before?.links.settled) {
+			const { patches: m, count: l, rows: oldRows, pairs: oldPairs, settled } = before.links;
+			const brief = open();
+			const [words, old, changed] = await brief.make([
+				4 * (n + m + 1 + 2 * l),
+				16 * (l + 3 * m),
+				16 * n + 4,
+			]);
+			device.queue.writeBuffer(words!, 0, before.rowOf);
+			const copy = device.createCommandEncoder();
+			copy.copyBufferToBuffer(oldRows, 0, words!, 4 * n, 4 * (m + 1));
+			copy.copyBufferToBuffer(oldPairs, 0, words!, 4 * (n + m + 1), 8 * l);
+			copy.copyBufferToBuffer(settled.mean, 0, old!, 0, 16 * l);
+			copy.copyBufferToBuffer(settled.budget, 0, old!, 16 * l, 16 * m);
+			copy.copyBufferToBuffer(settled.scale, 0, old!, 16 * (l + m), 16 * m);
+			copy.copyBufferToBuffer(settled.off, 0, old!, 16 * (l + 2 * m), 16 * m);
+			device.queue.submit([copy.finish()]);
+			const sizes = { patches: n, count: m, room: l };
+			const same = [rows!, pairs!, mean!, budget!, labels, words!, old!, changed!];
+			to.add('sameRows', same, few(n), links, sizes);
+			const starting = [labels, words!, old!, changed!, scale, next, off!, budget!];
+			to.add('startRows', starting, few(n), n, sizes);
+			await send();
+			keptRows = new Uint32Array(await own.read(changed!, 4, 16 * n))[0]!;
+			brief.close();
+		}
+		const [loud] = await own.make([16 * n]);
 		let taken = 0;
 		let left = Infinity;
 		for (let look = 0; look < LOOKS && left; look++) {
@@ -408,6 +452,10 @@ export async function assembleLinks(
 			taken += STEPS;
 			await send();
 			device.queue.writeBuffer(stats!, 0, new Uint32Array(2));
+			device.queue.writeBuffer(loud!, 0, new Uint32Array(4 * n));
+			const still = [off!, logs!, labels, budget!, past!, loud!, next, scale];
+			to.add('loudRows', still, few(n), n, patches);
+			to.add('stillRows', still, few(n), n, patches);
 			to.add('countOff', finding, few(n), n, { ...patches, spare0: 1 });
 			await send();
 			left = new Uint32Array(await own.read(stats!, 8))[0]!;
@@ -418,6 +466,24 @@ export async function assembleLinks(
 		}
 		// The scales that were judged, not those of the step that judged them.
 		const judged = next;
+
+		// What the next assembly compares with, and goes on from where nothing changed.
+		let settled: LinkBuffers['settled'] = null;
+		// Only the next assembly is the poorer where there is no room for it.
+		const room =
+			spare && links
+				? await spare.make([16 * links, 16 * n, 16 * n, 16 * n]).catch(() => null)
+				: null;
+		if (room) {
+			const [meanKept, budgetKept, scaleKept, offKept] = room;
+			const copy = device.createCommandEncoder();
+			copy.copyBufferToBuffer(mean!, 0, meanKept!, 0, 16 * links);
+			copy.copyBufferToBuffer(budget!, 0, budgetKept!, 0, 16 * n);
+			copy.copyBufferToBuffer(judged, 0, scaleKept!, 0, 16 * n);
+			copy.copyBufferToBuffer(off!, 0, offKept!, 0, 16 * n);
+			device.queue.submit([copy.finish()]);
+			settled = { mean: meanKept!, budget: budgetKept!, scale: scaleKept!, off: offKept! };
+		}
 
 		const [hold, given] = await own.make([16 * n, 48 * n]);
 		to.add('giveLinks', [pairs!, mean!, judged, gives!], few(links), links, { count: links });
@@ -471,7 +537,8 @@ export async function assembleLinks(
 		await send();
 		return {
 			count: links,
-			links: { patches: n, count: links, rows: rows!, pairs: pairs!, gives: gives! },
+			links: { patches: n, count: links, rows: rows!, pairs: pairs!, gives: gives!, settled },
+			keptRows,
 			rows: new Float32Array(await own.read(given!, 48 * n)),
 			parts,
 			steps: taken,
@@ -488,7 +555,15 @@ export type LinkBuffers = {
 	readonly rows: GpuBuffer;
 	readonly pairs: GpuBuffer;
 	readonly gives: GpuBuffer;
+	/** What the next assembly may keep the scales of unchanged parts by. */
+	readonly settled: {
+		readonly mean: GpuBuffer;
+		readonly budget: GpuBuffer;
+		readonly scale: GpuBuffer;
+		readonly off: GpuBuffer;
+	} | null;
 };
+export const NO_ROW = 0xffffffff;
 /** What a solve leaves for the next one of the same links. */
 export type SolveMemory = {
 	/** The vectors of `SOLVE_ROWS`. */
@@ -499,7 +574,7 @@ export type SolveMemory = {
 	/** The solution there, and which of the last two vectors has it. */
 	last: { readonly x: Float64Array; readonly slot: number } | null;
 };
-export const SOLVE_VECTORS = 8;
+export const SOLVE_VECTORS = 5;
 /** Terms of the weight, as in `diffuse/solve.ts`. */
 const TERMS = 64;
 /** Steps between two looks at the residual, and how many a solve gets before the host takes over. */
@@ -534,7 +609,8 @@ export async function solveLinks(
 	const { v, stats } = memory;
 	const to = recorder(device, kernels, own);
 	const send = () => to.send(checkpoint);
-	const bound = [rows, pairs, gives, v, stats];
+	const [far] = await own.make([48 * n]);
+	const bound = [rows, pairs, gives, v, stats, far!];
 	const groups = Math.ceil(n / 64);
 	const put = (slot: number, values: Float64Array | null) => {
 		const four = new Float32Array(4 * n);
@@ -557,7 +633,7 @@ export async function solveLinks(
 	const bits = (value: number) => new Uint32Array(Float32Array.of(value).buffer)[0]!;
 	/** Narrows the bound of each patch from the global one. The greatest of them, and patches over theirs. */
 	async function byPatch(of: number, over: number) {
-		let [from, into] = [6, 7];
+		let [from, into] = [1, 2];
 		to.add('boundStart', bound, groups, n, { ...uniforms, spare0: bits(over), to: n * from });
 		let [most, left] = [Infinity, n];
 		for (let look = 0; look < BOUND_LOOKS && left; look++) {

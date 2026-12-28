@@ -319,6 +319,10 @@ export const BALANCE_ROWS = [
 fn balanceRows(@builtin(global_invocation_id) id: vec3u) {
 	let i = id.x;
 	if (i >= u.patches) { return; }
+	// Colours whose part has settled stay as they are; where all have, no link is read.
+	let still = u32(off[i].w);
+	let frozen = vec4<bool>((still & 1u) != 0u, (still & 2u) != 0u, (still & 4u) != 0u, false);
+	if (still != 0u && all(frozen.xyz | !(budget[i].xyz > vec3f(0.)))) { return; }
 	var sum = vec4f(0.);
 	for (var e = rows[i]; e < rows[i + 1u]; e++) { sum += mean[e] * scale[links[e].y]; }
 	let s = scale[i];
@@ -326,12 +330,12 @@ fn balanceRows(@builtin(global_invocation_id) id: vec3u) {
 	// A row without budget gives nothing, and one that only such rows face has nobody to give to.
 	let counts = (budget[i] > vec4f(0.)) & (sum > vec4f(0.));
 	let ratio = select(vec4f(1.), budget[i] / given, counts);
-	off[i] = abs(ratio - 1.);
+	off[i] = vec4f(select(abs(ratio - 1.).xyz, vec3f(0.), frozen.xyz), off[i].w);
 	let at = logs[i][0];
 	let to = at + ${STEP} * log2(ratio) + ${ALONG} * (at - logs[i][1]);
-	logs[i][1] = at;
-	logs[i][0] = to;
-	next[i] = select(vec4f(0.), exp2(to), budget[i] > vec4f(0.));
+	logs[i][1] = select(at, logs[i][1], frozen);
+	logs[i][0] = select(to, at, frozen);
+	next[i] = select(select(vec4f(0.), exp2(to), budget[i] > vec4f(0.)), s, frozen);
 }
 `,
 ].join('\n');
@@ -360,7 +364,9 @@ fn over(v: vec4f, most: f32) -> vec4<bool> {
 	return (bitcast<vec4u>(v) & vec4u(0x7fffffffu)) >= vec4u(bitcast<u32>(most));
 }
 fn isOff(i: u32) -> vec4<bool> {
-	return (over(off[i], ${budget}) | over(logs[i][0] - past[i], ${rest})) & (budget[i] > vec4f(0.));
+	let still = u32(off[i].w);
+	let moving = !vec4<bool>((still & 1u) != 0u, (still & 2u) != 0u, (still & 4u) != 0u, false);
+	return (over(off[i], ${budget}) | over(logs[i][0] - past[i], ${rest})) & (budget[i] > vec4f(0.)) & moving;
 }
 fn isFew(i: u32, c: u32) -> bool { return atomicLoad(&sizes[3u * labels[i][c] + c]) < ${few}u; }
 @compute @workgroup_size(64)
@@ -390,6 +396,142 @@ fn markOff(@builtin(global_invocation_id) id: vec3u) {
 }
 `,
 	].join('\n');
+
+/**
+ * Freezes each part whose rows have all settled at this look. So the scales of a part are those
+ * that it would come to with no other part beside it, which lets the next assembly keep them.
+ */
+export const FREEZE_PARTS = (budget: number, rest: number) =>
+	[
+		UNIFORM,
+		/* wgsl */ `
+/** How far rows are off; in the fourth place the colours that are frozen. */
+@group(0) @binding(1) var<storage, read_write> off: array<vec4f>;
+@group(0) @binding(2) var<storage, read> logs: array<array<vec4f, 2>>;
+@group(0) @binding(3) var<storage, read> labels: array<vec4u>;
+@group(0) @binding(4) var<storage, read> budget: array<vec4f>;
+@group(0) @binding(5) var<storage, read> past: array<vec4f>;
+@group(0) @binding(6) var<storage, read_write> loud: array<atomic<u32>>;
+@group(0) @binding(7) var<storage, read> judged: array<vec4f>;
+@group(0) @binding(8) var<storage, read_write> other: array<vec4f>;
+fn over(v: vec4f, most: f32) -> vec4<bool> {
+	return (bitcast<vec4u>(v) & vec4u(0x7fffffffu)) >= vec4u(bitcast<u32>(most));
+}
+@compute @workgroup_size(64)
+fn loudRows(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	let still = u32(off[i].w);
+	let there = over(off[i], ${budget}) | over(logs[i][0] - past[i], ${rest});
+	for (var c = 0u; c < 3u; c++) {
+		if ((still & (1u << c)) == 0u && budget[i][c] > 0. && there[c]) { atomicOr(&loud[labels[i][c]], 1u << c); }
+	}
+}
+@compute @workgroup_size(64)
+fn stillRows(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	var still = u32(off[i].w);
+	var held = other[i];
+	for (var c = 0u; c < 3u; c++) {
+		if ((still & (1u << c)) != 0u) { continue; }
+		if (budget[i][c] > 0. && (atomicLoad(&loud[labels[i][c]]) & (1u << c)) == 0u) {
+			still |= 1u << c;
+			held[c] = judged[i][c];
+		}
+	}
+	// A frozen row is read no more, so both of the vectors that take turns hold what it gives.
+	if (still != 0u) {
+		for (var c = 0u; c < 3u; c++) { if (!(budget[i][c] > 0.)) { held[c] = 0.; } }
+		other[i] = held;
+		off[i] = vec4f(off[i].xyz, f32(still));
+	}
+}
+`,
+	].join('\n');
+
+/**
+ * Which parts are, link for link and budget for budget, those of the assembly before: \`words\` has
+ * for each patch the row that it was then, or none, then where the rows of then begin and their
+ * links; \`old\` has the means of those links, then of each row its budget, its scales and what of it
+ * was frozen. \`changed\` has a bit for each colour of a part that is not so, and after them a count.
+ */
+export const SAME_ROWS = [
+	UNIFORM,
+	/* wgsl */ `
+@group(0) @binding(1) var<storage, read> rows: array<u32>;
+@group(0) @binding(2) var<storage, read> links: array<vec2u>;
+@group(0) @binding(3) var<storage, read> mean: array<vec4f>;
+@group(0) @binding(4) var<storage, read> budget: array<vec4f>;
+@group(0) @binding(5) var<storage, read> labels: array<vec4u>;
+@group(0) @binding(6) var<storage, read> words: array<u32>;
+@group(0) @binding(7) var<storage, read> old: array<vec4f>;
+@group(0) @binding(8) var<storage, read_write> changed: array<atomic<u32>>;
+fn same(i: u32) -> u32 {
+	let k = words[i];
+	if (k == 0xffffffffu) { return 0u; }
+	let begin = words[u.patches + k];
+	let count = rows[i + 1u] - rows[i];
+	if (words[u.patches + k + 1u] - begin != count || any(old[u.room + k] != budget[i])) { return 0u; }
+	for (var e = 0u; e < count; e++) {
+		let j = links[rows[i] + e].y;
+		let then = begin + e;
+		if (words[j] != words[u.patches + u.count + 1u + 2u * then + 1u] || any(old[then] != mean[rows[i] + e])) { return 0u; }
+		// A neighbour that has lost its budget, or gained one, has left this part or joined it, though
+		// this row reads as before.
+		if (any((old[u.room + words[j]] > vec4f(0.)) != (budget[j] > vec4f(0.)))) { return 0u; }
+	}
+	return u32(old[u.room + 2u * u.count + k].w);
+}
+@compute @workgroup_size(64)
+fn sameRows(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	let still = same(i);
+	for (var c = 0u; c < 3u; c++) {
+		if (budget[i][c] > 0. && (still & (1u << c)) == 0u) { atomicOr(&changed[labels[i][c]], 1u << c); }
+	}
+}
+`,
+].join('\n');
+
+/** Gives the rows of parts that are unchanged the scales they had, and freezes them. */
+export const START_ROWS = [
+	UNIFORM,
+	/* wgsl */ `
+@group(0) @binding(1) var<storage, read> labels: array<vec4u>;
+@group(0) @binding(2) var<storage, read> words: array<u32>;
+@group(0) @binding(3) var<storage, read> old: array<vec4f>;
+@group(0) @binding(4) var<storage, read_write> changed: array<atomic<u32>>;
+@group(0) @binding(5) var<storage, read_write> scale: array<vec4f>;
+@group(0) @binding(6) var<storage, read_write> next: array<vec4f>;
+@group(0) @binding(7) var<storage, read_write> off: array<vec4f>;
+@group(0) @binding(8) var<storage, read> budget: array<vec4f>;
+@compute @workgroup_size(64)
+fn startRows(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	let k = words[i];
+	if (k == 0xffffffffu) { return; }
+	var still = 0u;
+	var held = scale[i];
+	let kept = old[u.room + u.count + k];
+	for (var c = 0u; c < 3u; c++) {
+		// A row that has no budget now is in no part, whatever it was in.
+		if (old[u.room + k][c] > 0. && budget[i][c] > 0. && (atomicLoad(&changed[labels[i][c]]) & (1u << c)) == 0u) {
+			still |= 1u << c;
+			held[c] = kept[c];
+		}
+	}
+	if (still == 0u) { return; }
+	for (var c = 0u; c < 3u; c++) { if (!(old[u.room + k][c] > 0.)) { held[c] = 0.; } }
+	scale[i] = held;
+	next[i] = held;
+	off[i] = vec4f(0., 0., 0., f32(still));
+	atomicAdd(&changed[4u * u.patches], 1u);
+}
+`,
+].join('\n');
 
 /** Names each part of the exchange, per colour, by the first of its rows. */
 export const LABEL_ROWS = [
@@ -523,7 +665,9 @@ fn guardRows(@builtin(global_invocation_id) id: vec3u) {
 
 /**
  * The solve of `(I − K) x = b` with K = t · gives, where t is what a patch passes on over its area.
- * Vectors lie one after the other in `v`: t, b, the weight w, and two that take turns.
+ * Vectors lie one after the other in `v`: t, b, the weight w, and two that take turns. Those of the
+ * bound by patch are in `far`, which a solve has only while it runs: the most that the residual may
+ * be, and two that take turns.
  */
 export const SOLVE_ROWS = [
 	UNIFORM,
@@ -534,7 +678,16 @@ export const SOLVE_ROWS = [
 @group(0) @binding(4) var<storage, read_write> v: array<vec4f>;
 /** Greatest of: residual over weight, residual, x; rows that are not settled; q; w; bound; rows over theirs. */
 @group(0) @binding(5) var<storage, read_write> stats: array<atomic<u32>, 8>;
+@group(0) @binding(6) var<storage, read_write> far: array<vec4f>;
 struct Sums { s: vec3f, all: vec3f, links: u32 }
+fn farSums(i: u32, from_: u32) -> Sums {
+	var out = Sums(vec3f(0.), vec3f(0.), rows[i + 1u] - rows[i]);
+	for (var e = rows[i]; e < rows[i + 1u]; e++) {
+		let area = select(gives[e].xyz, gives[e].xxx, u.spare1 == 1u);
+		out.s += area * far[from_ + pairs[e].y].xyz;
+	}
+	return out;
+}
 fn sumsOf(i: u32, from_: u32) -> Sums {
 	var out = Sums(vec3f(0.), vec3f(0.), rows[i + 1u] - rows[i]);
 	for (var e = rows[i]; e < rows[i + 1u]; e++) {
@@ -589,7 +742,7 @@ fn greatest(at: u32, x: vec3f) {
 	let sums = sumsOf(i, u.from_);
 	let r = abs(b - x + v[i].xyz * sums.s);
 	let most = (r + slack(sums.links) * (abs(b) + abs(x) + v[i].xyz * sums.all)) * 1.000001;
-	v[5u * u.patches + i] = vec4f(most, 0.);
+	far[i] = vec4f(most, 0.);
 	greatest(0u, most / v[2u * u.patches + i].xyz);
 	greatest(1u, r);
 	let dim = ${LOCAL_FLOOR} * bitcast<f32>(atomicLoad(&stats[2]));
@@ -601,18 +754,18 @@ fn greatest(at: u32, x: vec3f) {
 @compute @workgroup_size(64) fn boundStart(@builtin(global_invocation_id) id: vec3u) {
 	let i = id.x;
 	if (i >= u.patches) { return; }
-	v[u.to + i] = vec4f(v[2u * u.patches + i].xyz * bitcast<f32>(u.spare0), 0.);
+	far[u.to + i] = vec4f(v[2u * u.patches + i].xyz * bitcast<f32>(u.spare0), 0.);
 }
 @compute @workgroup_size(64) fn boundRows(@builtin(global_invocation_id) id: vec3u) {
 	let i = id.x;
 	if (i >= u.patches) { return; }
-	let sums = sumsOf(i, u.from_);
-	v[u.to + i] = vec4f((v[5u * u.patches + i].xyz + v[i].xyz * sums.s) * (1. + slack(sums.links)), 0.);
+	let sums = farSums(i, u.from_);
+	far[u.to + i] = vec4f((far[i].xyz + v[i].xyz * sums.s) * (1. + slack(sums.links)), 0.);
 }
 @compute @workgroup_size(64) fn boundLook(@builtin(global_invocation_id) id: vec3u) {
 	let i = id.x;
 	if (i >= u.patches) { return; }
-	let z = v[u.from_ + i].xyz;
+	let z = far[u.from_ + i].xyz;
 	greatest(6u, z);
 	let x = v[u.to + i].xyz;
 	let dim = ${LOCAL_FLOOR} * bitcast<f32>(atomicLoad(&stats[2]));

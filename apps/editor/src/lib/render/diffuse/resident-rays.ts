@@ -146,6 +146,8 @@ export type OwnLinks = {
 	readonly rows: Float32Array;
 	/** The part of each row by the number of its first row; four per row, for three colours and nothing. */
 	readonly parts: Uint32Array;
+	/** Rows whose parts were as in the assembly before, and kept their scales from it. */
+	readonly keptRows: number;
 	/** Steps of scaling, and how many rows and colours those left unsettled. */
 	readonly steps: number;
 	readonly off: number;
@@ -185,6 +187,8 @@ export type ResidentRays = {
 		readonly chunks: readonly { readonly key: string; readonly patch: number }[];
 		/** Of each patch the area that a ray of weight one stands for. */
 		readonly areas: Float64Array;
+		/** Of each patch a name that lasts from one assembly to the next. */
+		readonly names: readonly string[];
 		readonly fog: Fog;
 		/**
 		 * Runs of rays that something dimmed on their way to a patch, where the caller weighs those

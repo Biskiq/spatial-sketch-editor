@@ -7,6 +7,9 @@
  */
 import { openDevice, USAGE, type GpuBuffer, type GpuDevice } from '$lib/render/gpu-view/device';
 import {
+	assembleLinks,
+	type LinkBuffers,
+	NO_ROW,
 	openOperatorKernels,
 	solveLinks,
 	SOLVE_VECTORS,
@@ -207,7 +210,7 @@ export async function certified(tolerance: number): Promise<Certified[]> {
 			device,
 			kernels,
 			own,
-			{ patches: n, count: both.length, rows: rowsB!, pairs: pairsB!, gives: givesB! },
+			{ patches: n, count: both.length, rows: rowsB!, pairs: pairsB!, gives: givesB!, settled: null },
 			{ v: v!, stats: stats!, weighed: null, last: null },
 			{ passes, b, x0: null, grey: false, tolerance, checkpoint: async () => {} },
 		);
@@ -237,6 +240,110 @@ export async function certified(tolerance: number): Promise<Certified[]> {
 		for (const buffer of made) buffer.destroy();
 		out.push({ name, solved });
 	}
+	device.destroy?.();
+	return out;
+}
+
+export type Retained = {
+	readonly name: string;
+	/** Rows that kept their scales, and how many those of unchanged parts are. */
+	readonly kept: number;
+	readonly unchanged: number;
+	/** Numbers of the rows and links that are not, bit for bit, those of an assembly afresh. */
+	readonly differ: number;
+	readonly links: number;
+};
+/** A part of the exchange: its patches by name, and whole steps of weight from one to another. */
+type Part = { readonly names: readonly string[]; readonly runs: readonly (readonly [number, number, number])[] };
+
+function part(name: string, size: number, from: number): Part {
+	seed = from;
+	const runs: [number, number, number][] = [];
+	for (let i = 0; i < size; i++)
+		for (let k = 1; k <= 4; k++) {
+			// Rows of unlike weight, so that scaling has work to do.
+			const j = (i + (k === 1 ? 1 : 2 + Math.floor(random() * 9))) % size;
+			if (i !== j) runs.push([i, j, 1 + Math.floor(random() * 4000)], [j, i, 1 + Math.floor(random() * 4000)]);
+		}
+	return { names: Array.from({ length: size }, (_, i) => `${name}:${i}`), runs };
+}
+
+/**
+ * Whether parts that an edit leaves alone keep their scales and still come, bit for bit, to what an
+ * assembly afresh comes to. The parts share nothing; the edit changes one, removes one or adds one,
+ * which moves the rows of those after it.
+ */
+export async function retained(): Promise<Retained[]> {
+	const device = (await openDevice())!;
+	const kernels = await openOperatorKernels(device);
+	const made: GpuBuffer[] = [];
+	const own = scope(device, made);
+	const [points, ways, rays, odds] = await own.make([16, 16, 16, 16]);
+	async function assemble(parts: readonly Part[], before: { links: LinkBuffers; names: string[] } | null) {
+		const names = parts.flatMap((one) => one.names);
+		const n = names.length;
+		const dimmed: number[] = [];
+		let at = 0;
+		for (const one of parts) {
+			for (const [i, j, steps] of one.runs) dimmed.push(at + i, at + j, steps, steps, steps);
+			at += one.names.length;
+		}
+		const row = new Map(before?.names.map((name, i) => [name, i]));
+		const out = await assembleLinks(
+			device,
+			kernels,
+			scope(device, made),
+			own,
+			own,
+			() => {
+				// Closed as the renderer closes them, so that what is used after that shows here.
+				const mine: GpuBuffer[] = [];
+				return { ...scope(device, mine), close: () => mine.forEach((buffer) => buffer.destroy()) };
+			},
+			{
+				list: new Uint32Array(4),
+				chunks: 0,
+				airs: 0,
+				patchAt: new Uint32Array(Math.max(4, n)),
+				steps: new Float32Array(n).fill(1 / 4096),
+				dimmed: Uint32Array.from(dimmed),
+				most: dimmed.length / 5,
+				before: before && { links: before.links, rowOf: Uint32Array.from(names, (name) => row.get(name) ?? NO_ROW) },
+				held: { points: points!, ways: ways!, rays: rays!, odds: odds! },
+			},
+			async () => {},
+		);
+		const { links, keptRows, rows } = out!;
+		const gives = new Uint32Array(await own.read(links.gives, 16 * links.count));
+		const pairs = new Uint32Array(await own.read(links.pairs, 8 * links.count));
+		return { links, names, keptRows, words: [new Uint32Array(rows.buffer), pairs, gives] };
+	}
+	const [a, b, c, d] = [part('a', 300, 2), part('b', 200, 3), part('c', 150, 4), part('d', 100, 5)];
+	const heavier: Part = { ...b, runs: b.runs.map(([i, j, s], k) => [i, j, k === 7 ? s + 1 : s] as const) };
+	const first = await assemble([a, b, c], null);
+	// A patch that stops seeing anything of its own loses its budget: rows that link to it are as
+	// they were, and their part is not.
+	const darker: Part = { ...b, runs: b.runs.filter(([i]) => i !== 7) };
+	const edits: readonly (readonly [string, readonly Part[], number])[] = [
+		['nothing changed', [a, b, c], 650],
+		['one run of one part changed', [a, heavier, c], 450],
+		['a part new before the others', [d, a, b, c], 650],
+		['a part gone', [a, c], 450],
+		['one patch without a budget', [a, darker, c], 450],
+		['all new', [d], 0],
+	];
+	const out: Retained[] = [];
+	for (const [name, parts, unchanged] of edits) {
+		const from = await assemble(parts, first);
+		const fresh = await assemble(parts, null);
+		let differ = 0;
+		for (const [k, words] of fresh.words.entries()) {
+			differ += Math.abs(words.length - from.words[k]!.length);
+			for (let i = 0; i < words.length; i++) if (words[i] !== from.words[k]![i]) differ++;
+		}
+		out.push({ name, kept: from.keptRows, unchanged, differ, links: fresh.links.count });
+	}
+	for (const buffer of made) buffer.destroy();
 	device.destroy?.();
 	return out;
 }

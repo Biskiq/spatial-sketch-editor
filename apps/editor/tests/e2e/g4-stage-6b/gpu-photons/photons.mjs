@@ -102,6 +102,7 @@ const PARTS = {
 	repair: ['samples'],
 	'resident-repair': ['samples'],
 	certify: null,
+	retain: null,
 	compare: LIT,
 };
 const only = process.env.ONLY || null;
@@ -184,6 +185,15 @@ try {
 				const pass = lossless ? solved === null : solved !== null && solved.error <= solved.bound + slip * solved.peak && (!solved.settled || (solved.bound <= tolerance * Math.max(solved.peak, 1e-30) * (1 + 1e-3) && solved.remoteError <= tolerance * solved.peak && solved.worstRow <= 1.001));
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  certified to ${tolerance}, ${name}  ${JSON.stringify(solved, (_, value) => (typeof value === 'number' ? Number(value.toPrecision(4)) : value))}`);
+			}
+		}
+		// Parts that an edit leaves alone keep their scales, and come to what an assembly afresh does.
+		if (parts.includes('retain')) {
+			for (const { name, kept, unchanged, differ, links } of await page.evaluate(() => window.retained())) {
+				report('retain');
+				const pass = kept === unchanged && differ === 0 && links > 0;
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  scales kept, ${name}  ${JSON.stringify({ kept, unchanged, differ, links })}`);
 			}
 		}
 		for (const name of worldsOf('display')) {
