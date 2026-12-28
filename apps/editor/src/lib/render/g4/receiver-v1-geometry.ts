@@ -1275,11 +1275,12 @@ export function buildV1ReceiverGeometry(
 		patchBindings: freezeOwned(patchBindings),
 		leafPatchKeys: Object.freeze(leafPatchKeys),
 	};
-	const accountedBytes = plainDataAccountedBytes(result);
+	// The mesh says itself what it costs, whichever cells it took over from an earlier one.
+	const wrapperAccountedBytes = plainDataAccountedBytes({ ...result, mesh: null });
 	return {
 		...result,
-		wrapperAccountedBytes: Math.max(0, accountedBytes - built.mesh.estimatedBytes),
-		accountedBytes,
+		wrapperAccountedBytes,
+		accountedBytes: built.mesh.estimatedBytes + wrapperAccountedBytes,
 	};
 }
 
@@ -1661,12 +1662,17 @@ export async function buildV1ReceiverGeometryCooperative(
 		leafPatchKeys: Object.freeze(leafPatchKeys),
 	};
 	if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledV1Geometry();
-	const accountedBytes = await plainDataAccountedBytesCooperative(result, clock, shouldStop);
-	if (accountedBytes === null) return cancelledV1Geometry();
+	// The mesh says itself what it costs, whichever cells it took over from an earlier one.
+	const wrapperAccountedBytes = await plainDataAccountedBytesCooperative(
+		{ ...result, mesh: null },
+		clock,
+		shouldStop,
+	);
+	if (wrapperAccountedBytes === null) return cancelledV1Geometry();
 	return {
 		...result,
-		wrapperAccountedBytes: Math.max(0, accountedBytes - built.mesh.estimatedBytes),
-		accountedBytes,
+		wrapperAccountedBytes,
+		accountedBytes: built.mesh.estimatedBytes + wrapperAccountedBytes,
 	};
 }
 

@@ -1263,7 +1263,7 @@ function* meshFromCellsSteps(
 		links.bytes +
 		(yield* plainDataAccountedSteps({
 			...draft,
-			cells: cells.filter((cell) => !cell.isLeaf),
+			cells: countedAlike(cells.filter((cell) => !cell.isLeaf)),
 			leafIds: [],
 			components: components.map((part) => ({ ...part, cellIds: [], chartKeys: [] })),
 		})) +
