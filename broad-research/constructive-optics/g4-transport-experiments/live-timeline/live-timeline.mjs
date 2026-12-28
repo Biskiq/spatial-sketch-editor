@@ -184,6 +184,21 @@ const arm = {
 				put(at, text.replace('REFUSE(', `((globalThis as any).__forgotten ??= {}, (globalThis as any).__forget ??= ((name: string, there: unknown) => ((globalThis as any).__forgotten[name] = ((globalThis as any).__forgotten[name] ?? 0) + (there ? 1 : 0), false)))('${name}', `));
 				forgotten.add(name);
 			}
+		// SPANS=1: when each step of the resident exchange began, and how long it took with what waited in it.
+		if (process.env.SPANS && /(gpu-photons\/resident-display|diffuse\/resident-exchange)\.ts/.test(id)) {
+			const timed = (head, name, label = JSON.stringify(name)) =>
+				put(`${head}${name}(`, `${head}${name}(...all: any[]) {
+	const from = performance.now();
+	try { return await (${name}Timed as any)(...all); } finally { ((globalThis as any).__spans ??= []).push([${label}, Math.round(performance.timeOrigin + from), Math.round(10 * (performance.now() - from)) / 10]); }
+}
+${head}${name}Timed(`);
+			if (/resident-display/.test(id)) {
+				timed('async function ', 'run', "'run ' + all[2] + ' ' + all[4].total");
+				for (const name of ['takeStale', 'answerPending', 'castAll', 'carrySums', 'sums', 'turnTo', 'settle', 'links']) timed('async function ', name);
+				timed('async function ', 'follow', "'follow ' + all[4].stride + ' ' + all[4].points.length + (all[4].grow ? ' grow' : '')");
+			} else for (const name of ['residentExchangePhase', 'residentSky']) timed('export async function ', name);
+			return code;
+		}
 		// How the exchange of patches was put together, balanced and solved, for every update.
 		if (/diffuse\/engine\.ts/.test(id)) {
 			put("await lap('hierarchy');", `if (work.operatorRebuilt) {
@@ -537,7 +552,7 @@ try {
 	const stages = async () => {
 		for (const [id, w] of workers) {
 			if (!/scene\.worker/.test(w.name)) continue;
-			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), rays: globalThis.__gpuRays?.status().cast ?? null, onDevice: globalThis.__gpuRays?.status().display ?? null, exchange: structuredClone(globalThis.__exchange ?? null), solves: structuredClone(globalThis.__solves ?? null), freshened: globalThis.__freshened ?? 0, forgotten: globalThis.__forgotten ?? null, peak: globalThis.__peak ?? null, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
+			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), rays: globalThis.__gpuRays?.status().cast ?? null, onDevice: globalThis.__gpuRays?.status().display ?? null, exchange: structuredClone(globalThis.__exchange ?? null), solves: structuredClone(globalThis.__solves ?? null), freshened: globalThis.__freshened ?? 0, forgotten: globalThis.__forgotten ?? null, spans: structuredClone(globalThis.__spans ?? null), peak: globalThis.__peak ?? null, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
 			if (result?.value) return result.value;
 		}
 		return null;

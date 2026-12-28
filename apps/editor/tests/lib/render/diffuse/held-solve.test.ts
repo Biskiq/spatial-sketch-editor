@@ -40,7 +40,7 @@ describe('a solve whose links are on the device', () => {
 	it('goes there with what each patch passes on over its area', async () => {
 		const { op, asked } = held(true);
 		const found = await solveHeld(op, each(0.5, 0.5, 1, 1), each(1, 0, 1, 0), null, 1e-3, now);
-		expect(found).toMatchObject({ status: 'converged', device: true, sweeps: 16 });
+		expect(found.solution).toMatchObject({ status: 'converged', device: true, sweeps: 16 });
 		expect([...asked[0]!.passes]).toEqual([...each(0.5, 0.5, 0.5, 0.5)]);
 		expect(asked[0]!.grey).toBe(true);
 	});
@@ -49,20 +49,23 @@ describe('a solve whose links are on the device', () => {
 		const { op, asked } = held(true);
 		const send = each(0.5, 0.5, 0.5, 0.5);
 		send[1] = send[4] = 1;
-		expect(await solveHeld(op, send, each(1, 0, 1, 0), null, 1e-3, now)).toBeNull();
+		expect((await solveHeld(op, send, each(1, 0, 1, 0), null, 1e-3, now)).solution).toBeNull();
 		expect(asked).toHaveLength(0);
 		// Dark, it sends nothing whatever it keeps.
-		expect(await solveHeld(op, send, each(0, 0, 1, 0), null, 1e-3, now)).not.toBeNull();
+		expect((await solveHeld(op, send, each(0, 0, 1, 0), null, 1e-3, now)).solution).not.toBeNull();
 		// One of its patches that loses some is enough.
 		send[4] = 0.9;
-		expect(await solveHeld(op, send, each(1, 0, 1, 0), null, 1e-3, now)).not.toBeNull();
+		expect((await solveHeld(op, send, each(1, 0, 1, 0), null, 1e-3, now)).solution).not.toBeNull();
 	});
 
 	it('is not taken without a proof, nor asked for what is no number', async () => {
 		const open = held(false);
-		expect(await solveHeld(open.op, each(0, 0, 0, 0), each(1, 0, 1, 0), null, 1e-3, now)).toBeNull();
+		expect((await solveHeld(open.op, each(0, 0, 0, 0), each(1, 0, 1, 0), null, 1e-3, now)).solution).toBeNull();
 		expect(open.asked).toHaveLength(1);
-		expect(await solveHeld(open.op, each(0, 0, 0, 0), each(NaN, 0, 1, 0), null, 1e-3, now)).toBeNull();
-		expect(open.asked).toHaveLength(1);
+		// The host goes on from there.
+		const { near } = await solveHeld(open.op, each(0, 0, 0, 0), each(1, 0, 1, 0), null, 1e-3, now);
+		expect(near).toEqual(each(1, 0, 1, 0));
+		expect((await solveHeld(open.op, each(0, 0, 0, 0), each(NaN, 0, 1, 0), null, 1e-3, now)).solution).toBeNull();
+		expect(open.asked).toHaveLength(2);
 	});
 });

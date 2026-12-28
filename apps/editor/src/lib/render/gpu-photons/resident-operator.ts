@@ -502,6 +502,8 @@ const TERMS = 64;
 /** Steps between two looks at the residual, and how many a solve gets before the host takes over. */
 const SOLVE_STEPS = 16;
 const MOST_STEPS = 512;
+/** What is left of the residual after so many steps where they no longer help. */
+const STUCK = 0.95;
 
 const same = (a: Float64Array, b: Float64Array) =>
 	a === b || (a.length === b.length && a.every((v, i) => Object.is(v, b[i])));
@@ -565,6 +567,7 @@ export async function solveLinks(
 	memory.last = null;
 	let peakOfB = 0;
 	for (const value of b) peakOfB = Math.max(peakOfB, value);
+	let before = Infinity;
 	for (let steps = 0; ; ) {
 		clear();
 		step('peakRows', slot);
@@ -579,7 +582,10 @@ export async function solveLinks(
 		if (!(weighed! < Infinity && peak! < Infinity)) return null;
 		const error = (most * weighed!) / (1 - q);
 		const settled = error <= tolerance * Math.max(peak!, peakOfB, 1e-30) && !loose;
-		if (settled || steps >= MOST_STEPS) {
+		// Rounding is all that is left to see: more steps say no more.
+		const stuck = weighed! > STUCK * before;
+		before = weighed!;
+		if (settled || stuck || steps >= MOST_STEPS) {
 			const four = new Float32Array(light);
 			const x = Float64Array.from(
 				{ length: 3 * n },

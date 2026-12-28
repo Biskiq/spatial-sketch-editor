@@ -988,7 +988,8 @@ export class DiffuseEngine {
 			if (isHeld(operator) && !accelerator && o.solver === 'sweep') {
 				const b = h0.map((v, k) => rho[k]! * v + (caustic?.[k] ?? 0));
 				const there = await solveHeld(operator, send, b, from, o.tolerance, checkpoint);
-				if (there) return there;
+				if (there.solution) return there.solution;
+				from = there.near ?? from;
 			}
 			const own = await onHost();
 			const faster = accelerator ?? undefined;

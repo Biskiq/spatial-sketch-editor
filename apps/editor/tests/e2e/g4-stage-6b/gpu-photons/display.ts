@@ -12,6 +12,8 @@ import { buildOperator, dimmedSums, isHeld, operatorOfLinks, operatorRows } from
 import { residentLinks, spectralExchange } from '$lib/render/diffuse/resident-exchange';
 import { completeSpectralChords } from '$lib/render/diffuse/exchange';
 import { solve as solveExactly } from '$lib/render/diffuse/solve';
+import { solveHeld } from '$lib/render/diffuse/held-solve';
+import { packD1OperatorForGpu, solvePackedD1CpuReference } from '$lib/render/gpu-photons/resident-d1-gpu';
 import type { PointHelp } from '$lib/render/diffuse/point-blocks';
 import type { GatherAsked, ResidentRays } from '$lib/render/diffuse/resident-rays';
 import type { PatchSet } from '$lib/render/diffuse/exchange';
@@ -27,6 +29,17 @@ import { chartNormals, chartPosition, type SurfaceChart, type SurfaceLayout } fr
 import type { PhotonProblem } from './problem';
 
 type Vec3 = readonly [number, number, number];
+/** One right-hand side solved on the device, in the worker with the packed rows, and there in 64 bits. */
+type Coupled = {
+	readonly name: string;
+	readonly gpu: { readonly status: string; readonly near: boolean; readonly sweeps: number; readonly device: boolean; readonly refinedMs: number; readonly error: number; readonly bound: number };
+	readonly worker: { readonly error: number; readonly bound: number; readonly packing: number };
+	readonly exact: number;
+	readonly referenceMs: number;
+	readonly peak: number;
+	readonly assembled: number;
+	readonly remote: { readonly patches: number; readonly peak: number; readonly error: number };
+};
 type Update = PhotonProblem['update'];
 type Record_ = Update['changed'][number];
 type Edit = {
@@ -243,23 +256,62 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 		const summed = there && buildOperator(a.state.set, there, 0, 'balance', sources.fog);
 		// The same rays with the spectral weights of glass, as a solve with caustic light has them.
 		const spectral = { links: Infinity, apart: Infinity, moved: 0, dimmed: false };
+		const coupled: Coupled[] = [];
 		if (there) {
 			const work = { rays: 0, triangles: 0, uncertain: 0 };
 			const weighed = await spectralExchange(scene, there, work, async () => {});
 			const links = await residentLinks(a.state.set, weighed, sources.fog, async () => {}, true);
-			const mine = links && (await operatorRows(operatorOfLinks(a.state.set, weighed, 0, links)));
+			const heldLinks = links && operatorOfLinks(a.state.set, weighed, 0, links);
+			const mine = heldLinks && (await operatorRows(heldLinks));
 			for (const _ of completeSpectralChords(scene, b.state.rows, work));
 			const theirs = buildOperator(b.state.set, b.state.rows, 0, 'balance', sources.fog, 'spectral');
 			if (mine) {
 				spectral.links = unlike(mine.rowPtr, theirs.rowPtr) + unlike(mine.col, theirs.col);
 				spectral.apart = Math.max(far(mine.value, theirs.value), mine.valueRgb || theirs.valueRgb ? far(mine.valueRgb!, theirs.valueRgb!) : 0);
 				spectral.moved = far(theirs.value, q.value);
+				// Light of a caustic on a few patches, of either sign as spectral lanes have it: with the
+				// light of the World, and alone, where what comes to patches far from it shows by itself.
+				const peak = Math.max(...h0);
+				const caustic = Float64Array.from(rho, (share, k) => (Math.floor(k / 3) % 37 === 5 ? share * peak * [1, 0.4, -0.2][k % 3]! : 0));
+				const packed = packD1OperatorForGpu(mine, send);
+				for (const [name, sky] of [['joint', h0], ['alone', new Float64Array(h0.length)]] as const) {
+					const b = sky.map((v, k) => rho[k]! * v + caustic[k]!);
+					const there = await solveHeld(heldLinks, send, b, null, 1e-3, async () => {});
+					// As the engine does it: the host goes on in 64 bits where the device has no proof.
+					const again = performance.now();
+					const gpu = there.solution ?? solveExactly(mine, send, sky, there.near, { tolerance: 1e-3, maxSweeps: 500, solver: 'sweep' }, undefined, caustic, rho);
+					const refinedMs = there.solution ? 0 : performance.now() - again;
+					const inWorker = solvePackedD1CpuReference(packed, b, null, 1e-3, 512);
+					const began = performance.now();
+					const best = (of: typeof mine) => solveExactly(of, send, sky, null, { tolerance: 1e-11, maxSweeps: 4000, solver: 'sweep' }, undefined, caustic, rho);
+					const reference = best(mine);
+					const ms = performance.now() - began;
+					const fromHost = best(theirs);
+					const off = (x: Float64Array, y: Float64Array, only = (_: number) => true) => x.reduce((most, v, k) => (only(k) ? Math.max(most, Math.abs(v - y[k]!)) : most), 0);
+					const near = new Uint8Array(mine.n);
+					for (let i = 0; i < mine.n; i++)
+						for (let e = mine.rowPtr[i]!; e < mine.rowPtr[i + 1]!; e++) if (mine.col[e]! % 37 === 5 || i % 37 === 5) near[i] = 1;
+					const remote = (k: number) => !near[Math.floor(k / 3)];
+					const zero = new Float64Array(b.length);
+					coupled.push({
+						name,
+						gpu: { status: gpu.status, near: there.near !== null, sweeps: gpu.sweeps, device: !!gpu.device, refinedMs: Math.round(refinedMs), error: off(gpu.x, reference.x), bound: gpu.bound },
+						worker: { error: off(inWorker.x, reference.x), bound: inWorker.certifiedBound, packing: packed.packedPerturbationNorm },
+						exact: reference.bound,
+						referenceMs: Math.round(ms),
+						peak: off(reference.x, zero),
+						/** What assembling and balancing on the device in 32 bits comes to in the light. */
+						assembled: off(reference.x, fromHost.x),
+						remote: { patches: near.reduce((n, one) => n + (one ? 0 : 1), 0), peak: off(reference.x, zero, remote), error: off(gpu.x, reference.x, remote) },
+					});
+				}
 			}
 			spectral.dimmed = dimmedSums(there);
 		}
 		return {
 			there: there !== null,
 			spectral,
+			coupled,
 			/** Whether openings of the World guide its rays, which then weigh all kinds of shares. */
 			guided: !!there?.guide?.table.portals.length,
 			patches: q.n,

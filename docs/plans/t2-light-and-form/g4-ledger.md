@@ -4,8 +4,8 @@
 
 ## Start a session
 
-1. **Previous agent** — closed the repair faults of the interim review and settled the balance decision for C1e. The exchange still does not live on the device. CP3C.1 is not complete.
-2. **Successor** — compare the handoff head and working tree, reconcile the active rows below with code and evidence, then build C1e in the order under [what C1e needs](#what-c1e-needs). C1b and C1d gaps follow. Do not restart completed work. Stop at the milestone boundary for focused review.
+1. **Previous agent** — built C1e on the device for the mounted ordinary and caustic path. Stopped early because the owner's usage ran low, not because the milestone was done. CP3C.1 is not complete.
+2. **Successor** — compare the handoff head and working tree, then close the [C1e gaps](#what-c1e-has-and-still-needs), beginning with memory at the hour and warm, partial balance. The C1b, C1c and C1d gaps under [open items](#open-items) are untouched since `c9a3d5be6`. Do not restart completed work. Stop at the milestone boundary for focused review.
 3. Follow the [evidence rules](./g4-synthesis.md#evidence-and-decisions). Update this file in place. Link detailed runs and reviews on the PR. Keep the latest instructions and unresolved work here, never solely in chat, a local report or a temporary checkout.
 
 ### Current handoff
@@ -42,13 +42,19 @@
 - **Memory at the hour** — still about 125 MB above the earlier control, 1,024 MB against 899. Two old light generations stay for Undo. Not reduced.
 - **Still repeated on a move** — worker ms in one earlier profiled run: D1 `operatorSteps` 568, display samples 470, mesh steps 386, receiver geometry 372, validation allocation 364, meshes from cells 302, Neumann operator 288, view pack 253.
 
-### What C1e needs
+### What C1e has and still needs
 
+**Interim handoff, not accepted.** Production code since the review of `c9a3d5be6`.
+
+- **On the device** — display points (`c71a97273`, `2f236fbe6`), exchange rays (`3af6c2aac`), ways to lamps (`e45547077`), assembly and balance (`13a77f80a`), ordinary solve (`0ba980e0a`), coupled caustic solve with spectral glass (`b3b73196a`). The commit with this entry keeps the restriction of light to patches there, and has FP64 go on from the device's answer where 32 bits prove nothing. In 39 harness cases FP64, packed worker and device solve the same coupled light, each within its bound, and that refinement takes 2 to 8 ms where a new FP64 solve to 1e-11 takes 41 to 64.
+- **Faults A, B and C of the review** — fixed in `e76e0e7cc`. A ray to be cast again holds no patch index, on the device too.
+- **Balance on the mounted path** — 3,556 rows, about 136,700 links. FP64 fallback is 552 rows, 1,170 links and 46 KB over three channels, 12 to 22 ms.
+- **Mounted gallery, one run each at `b3b73196a`, for steering only** — first light of a move 10.2 s and of an Undo 2.3 s, against 15.5 and 15.2 s with nothing reused. Cells, fluxes, terminal results and field noise are the same in both. GPU peak at the hour 1,097 MB against 1,140.
+- **Wait after a move** — the exchange phase still takes about 1.4 s, of which 1.3 s is the first allocation and a small dispatch waiting. The same kernel takes 3 ms later, and the solver had no other work submitted. Redrawing the page is suspected, not proved.
+- **Peak not solved** — still above the 899 MB of the earlier control at the hour. `gpu-resident-light` holds 250 MB of it, resident photons 186, display rays 92.
+- **Host still does** — histogram portals, shared assemblies, one query for each spectral chord, and small or infeasible parts. The live kit reads links back. Light that all but cancels at a patch between the sky and a negative spectral lane is refined in FP64.
+- **Not done** — warm balance from earlier scales and rebalancing of affected parts only, disagreement and the sky of a new hour on the device, handover between Canvases, a device-loss test of the resident stores, and committed evidence rows for the runs above.
 - **Settled: the balance** — `707697e8f` balances each connected part on its own and tells structural zeros, slow, boundary, infeasible and failed parts apart. The gallery study has 3,520 rows, 138,965 entries and three channels alike. One part of 2,136 rows (135,060 entries) settles in 265 sweeps. Thirteen parts, 184 rows and 390 entries, cannot balance. An independent max-flow proof agrees on every part. The guarded exchange leaves 0.22972902637 m² over. The greatest flow leaves 0.22972646133 m², which bounds it from below: 2.565e-6 m² less, so the loss is near the minimum and not proven to be it (an earlier entry here called it the provable minimum). Flow and cut agree to 2.4e-17 m², and the flow may overlook at most 1.6e-12 m² there. Products differ from the old 500 sweeps by at most 2.3e-12 of the peak. The physical projection is unchanged. In this fixture FP64 fallback is 184 rows. The mounted World has not been counted. The two rows that are hit but see nothing come from the mounted World and are covered by a unit test only.
-- **Not built: residency** — rays, rows, factors, restrictions and solutions are still made or held on the host. The device solves with a packed copy of the host operator, and the host checks the FP64 residual.
-- **Point rays come first** — they are 94.5% of the gallery's cold copy and 72% of the Hall's. Moving only the exchange rows saves about 1.8 MB of 47.75. The device has to keep the point rays, find the stale ones by the changed boxes, and gather the display from patch light, sky, fog and glass.
-- **Host readers that must move or be replaced** — refinement by `disagreement`, `staleRecords`, `skyIrradiance`, chord and fog weights, portal measurement, the live-light kit, adaptive exchange, display rays, and the FP64 operator behind the ordinary solve and the residual check. A device operator beside the host one only adds work until these move.
-- **Then compare** — worker FP64, packed worker and device on the same observations, with remote readings, changed visibility, separate parts, source-only edits and rollback.
 
 ## Open items
 
@@ -60,7 +66,7 @@ IDs refer to the [one execution order](./g4-synthesis.md#execution-order). The i
 | C1b | `5367b031a` shares geometry and photon materials, `cdf17ceea` packs the material records once on the host. **Not one dictionary** — on the device photons read an extended copy (41,728 bytes in the gallery), the view joins the records to its lights, and exchange packs its own sheet rows, 128 bytes a material. View lights, launch tables and gather sources are packed apart. Live light keeps a private copy because it moves things in place. Bytes of the private copies and the handover between Canvases are not counted on the mounted path. | Partial |
 | C1c | `d10c37fc8` keeps photon light by immutable pages with private replaced runs. The sixteen GPU `resident-repair` cases match fresh ones. `5cdc1d566` takes light back only if objects, cells and domains are the same by value, not by hash alone, and no longer holds the packed World for it. The looks of a material are still compared by hash. **Open** — reordered execution and changed aims against fresh, exact-key Undo under constrained capacity, and mounted eviction. | Partial |
 | C1d | `c9a6288d6` keeps charts, links, supports, overlaps and checks. `94f46cd63` costs objectives without sealing each. `1eb71e0fa` with `3a7219e1c` retraces only reflected photons that an edit came near. `7164cb9a9` carries what paths say of their physics (`textured-shading-approximate`, `shadow-disabled-refraction-suppressed`) through reuse, seen in the mounted Undo. How the light was estimated (`planar-cohort-active`, `receiver-gathered-daylight`, `u-receiver-transport`) is not carried. **Open** — direct gather of distant sources, pilot decisions, mesh steps, reconstruction operators and Q/U still run whole. | Partial |
-| C1e | [Balance settled, residency not built](#what-c1e-needs). `5d1b4ef21` and `77d8934b6` keep host rays through a stopped update and never write to a published solve. | Open |
+| C1e | [Resident on the mounted ordinary and caustic path, gaps listed](#what-c1e-has-and-still-needs). `5d1b4ef21` and `77d8934b6` keep host rays through a stopped update and never write to a published solve. | Partial |
 | [C2a–b](./g4-synthesis.md#cp3c2-transport-and-accuracy) | Preserve the CP3B plinth/contact correction. Broad sky reverted to sampling on measured loss. Cover joint support, residuals and B controls. | Partial |
 | C2c–d | [Coverage and accuracy](#coverage-and-accuracy) below. All measured results stay limited. | Open |
 | [C3a](./g4-synthesis.md#cp3c3-integration-and-adoption) | Keep planner on Canvas despite its earlier cost. Confirm geographic sky device retirement and pilot transfer closure. Protect display smoothing, U scaling, rollback and the no-dielectric view regression. Consolidate replaced production paths. | Partial |

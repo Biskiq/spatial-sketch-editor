@@ -25,6 +25,7 @@ import {
 import { hasRoom, MAP_READ, USAGE, type GpuBuffer, type GpuDevice } from '../gpu-view/device';
 import { letGo } from '../gpu-view/let-go';
 import type { OpticalCapacity } from '../optics/capacity';
+import { createKeptRestrictions, type HeldRestriction } from './kept-restrictions';
 
 /** Packed CSR representation of `K = diag(ρ) F` using `(u32 col, f32 weight)` rows. */
 export type PackedGpuD1Operator = {
@@ -392,6 +393,8 @@ export type GpuD1Solver = {
 		readonly tolerance: number;
 		readonly maxIterations?: number;
 	}): Promise<GpuD1Solution | null>;
+	/** What was kept of how cells share themselves out among patches. */
+	restrictions(): { made: number; reused: number; writtenBytes: number; kept: number };
 	/** Destroy cached operator buffers and release their capacity lease. */
 	release(): void;
 };
@@ -453,9 +456,11 @@ export async function createGpuD1Solver(
 		if (op.inUse === 0 && cachedOp !== op) letOpGo(op);
 	}
 
+	const restrictions = createKeptRestrictions(device, capacity);
 	void device.lost.then(() => {
 		lost = true;
 		dropCachedOp();
+		restrictions.clear(true);
 	});
 
 	async function ensureOperator(packed: PackedGpuD1Operator): Promise<CachedD1Op | null> {
@@ -554,13 +559,8 @@ export async function createGpuD1Solver(
 		}
 		if (!gpuCellIrradiance && !cellIrradiance) return null;
 		const outBytes = Math.max(16, patchCount * 9 * 4);
-		const rPtrBytes = Math.max(16, rowPtr.byteLength);
-		const cIdxBytes = Math.max(16, cellIdx.byteLength);
-		const shareBytes = Math.max(16, areaShare.byteLength);
-		const rhoBytes = Math.max(16, cellRho.byteLength);
 		const irrBytes = gpuCellIrradiance ? 0 : Math.max(16, cellIrradiance!.byteLength);
-		const projGpuBytes =
-			16 + rPtrBytes + cIdxBytes + shareBytes + rhoBytes + irrBytes + 2 * outBytes;
+		const projGpuBytes = 16 + irrBytes + 2 * outBytes;
 		const projCpuBytes = outBytes + patchCount * 9 * 8;
 		const projLease =
 			capacity?.reserve(
@@ -571,7 +571,10 @@ export async function createGpuD1Solver(
 		if (capacity && !projLease) return null;
 		const bufs: GpuBuffer[] = [];
 		let group: unknown = null;
+		let restriction: HeldRestriction | null = null;
 		try {
+			restriction = await restrictions.hold({ rowPtr, cellIdx, areaShare, cellRho });
+			if (!restriction) return null;
 			const upload = (arr: Uint32Array | Float32Array) => {
 				const b = device.createBuffer({
 					size: Math.max(16, arr.byteLength),
@@ -582,20 +585,12 @@ export async function createGpuD1Solver(
 				return b;
 			};
 			let uBuf!: GpuBuffer;
-			let rPtrBuf!: GpuBuffer;
-			let cIdxBuf!: GpuBuffer;
-			let shareBuf!: GpuBuffer;
-			let rhoBuf!: GpuBuffer;
 			let irrBuf!: GpuBuffer;
 			let outBuf!: GpuBuffer;
 			let readBuf!: GpuBuffer;
 			const ok = await hasRoom(device, () => {
 				uBuf = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to });
 				bufs.push(uBuf);
-				rPtrBuf = upload(rowPtr);
-				cIdxBuf = upload(cellIdx);
-				shareBuf = upload(areaShare);
-				rhoBuf = upload(cellRho);
 				irrBuf = gpuCellIrradiance ?? upload(cellIrradiance!);
 				outBuf = device.createBuffer({
 					size: outBytes,
@@ -612,9 +607,10 @@ export async function createGpuD1Solver(
 			device.queue.writeBuffer(uBuf, 0, Uint32Array.of(patchCount, 0, 0, 0));
 			group = device.createBindGroup({
 				layout: projectLayout,
-				entries: [uBuf, rPtrBuf, cIdxBuf, shareBuf, rhoBuf, irrBuf, outBuf].map(
-					(buffer, binding) => ({ binding, resource: { buffer } }),
-				),
+				entries: [uBuf, ...restriction.buffers, irrBuf, outBuf].map((buffer, binding) => ({
+					binding,
+					resource: { buffer },
+				})),
 			});
 			const enc = device.createCommandEncoder();
 			const pass = enc.beginComputePass();
@@ -645,13 +641,18 @@ export async function createGpuD1Solver(
 			readBuf.unmap();
 			return { rhs, incident, naiveProduct };
 		} finally {
+			restriction?.release();
 			void letGo(device, { objects: [group], buffers: bufs, leases: [projLease] });
 		}
 	};
 
 	return {
 		device,
-		release: dropCachedOp,
+		release() {
+			dropCachedOp();
+			restrictions.clear();
+		},
+		restrictions: () => restrictions.status(),
 		projectQToPatchesFull,
 		async projectQToPatches(input) {
 			const full = await projectQToPatchesFull(input);
