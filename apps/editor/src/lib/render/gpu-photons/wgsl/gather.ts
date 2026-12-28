@@ -1153,11 +1153,16 @@ const KEEP_WGSL = (laws: GatherLaws) => /* wgsl */ `	if (!inBounds) { return; }
 	}`;
 
 const KEEP_LAWS = /* wgsl */ `
-/** A whole number as two words, the sign in the upper one. */
+/**
+ * A whole number as two words, the sign in the upper one. The size is split first and then negated:
+ * a float has no digits for 2³² less a little, so a small number below zero would become −256.
+ */
 fn wordsOf(value: f32) -> vec2u {
-	let whole = round(value);
-	let high = floor(whole / 4294967296.);
-	return vec2u(u32(whole - high * 4294967296.), bitcast<u32>(i32(high)));
+	let size = round(abs(value));
+	let high = floor(size / 4294967296.);
+	let words = vec2u(u32(size - high * 4294967296.), u32(high));
+	if (value >= 0.) { return words; }
+	return vec2u(~words.x + 1u, ~words.y + select(0u, 1u, words.x == 0u));
 }
 fn keepLight(at: u32, value: f32, note: u32) {
 	if (value == 0.) { return; }
