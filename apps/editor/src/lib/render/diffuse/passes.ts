@@ -425,7 +425,7 @@ export async function displayPhase(
 	/** Nothing but the request differs from the update that left this state. */
 	same = false,
 	/** For when it is stopped: the display with what was gathered so far. */
-	onStart?: (soFar: () => Map<DisplayLevel, DisplayRetained>) => void,
+	onStart?: (soFar: () => Map<DisplayLevel, DisplayRetained> | null) => void,
 ) {
 	const { scene, set, previous, boxes, checkpoint, options } = pass;
 	const display = new Map<DisplayLevel, DisplayRetained>();
@@ -453,7 +453,9 @@ export async function displayPhase(
 					onStart?.(() => {
 						// What an older scene left is not mixed with rays of this one.
 						const before = kept?.set === set && kept.boxes.length === 0 ? kept.state : null;
-						const { points, recorded, ...state } = soFar();
+						const gathered = soFar();
+						if (!gathered) return null;
+						const { points, recorded, ...state } = gathered;
 						const known =
 							before?.recorded?.solution === recorded?.solution ? before?.recorded : null;
 						return new Map(display).set(request.level, {

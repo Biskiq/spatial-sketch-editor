@@ -366,6 +366,48 @@ describe('D1 display bank', () => {
 		}
 	});
 
+	it('keeps the rays of the light before when the display of new light is stopped', async () => {
+		const { root, blocker } = scene();
+		const world = opticalWorld([root]);
+		await world.install();
+		const sites: Vec3[] = Array.from({ length: 90 }, (_, i) => [
+			0.013 + (i % 10) * 0.17 - 0.8, 0.313 + ((i / 10) | 0) * 0.05, 1.021 - (i % 7) * 0.13,
+		]);
+		const display: DisplayRequest = { level: 'fine', sites, charts: null, sky: SOURCES.sky };
+		const later = { ...SOURCES, key: 'an hour later' };
+		const capacity = createOpticalCapacity();
+		const asked = (more: object) => ({
+			reflectance: world.reflectance(), sources: later, receivers: [], changes: [], slice: 0,
+			pause: () => new Promise<void>((resolve) => setTimeout(resolve)), ...more,
+		});
+		const first = world.take();
+		for (const moved of [false, true])
+			for (const shared of [false, true]) {
+				const engine = new DiffuseEngine({ rays: 64, maxRays: 64 });
+				const all = await engine.update(world.scene, asked({ sources: SOURCES, changes: first, display })) as DiffuseResult;
+				blocker.position.x += moved ? 0.4 : 0;
+				await world.install();
+				await engine.update(world.scene, asked({ changes: world.take() }));
+				const pool = createTileHelpers({ capacity, spawn: () => lateWorker(() => {}, () => 1) });
+				const help = () => (shared ? { help: pool.beginPoints(world.scene) } : {});
+				// Stopped at once, and stopped underway.
+				for (const most of [2, 40]) {
+					let looks = 0;
+					expect(await engine.update(world.scene, asked({ ...help(), same: true, display, shouldStop: () => ++looks > most }))).toBe('cancelled');
+				}
+				const rest = await engine.update(world.scene, asked({ ...help(), same: true, display })) as DiffuseResult;
+				const fresh = await new DiffuseEngine({ rays: 64, maxRays: 64 }).update(world.scene, asked({ display })) as DiffuseResult;
+				if (moved) expect(rest.display!.stats.rays).toBeLessThan(0.5 * all.display!.stats.rays);
+				else expect(rest.display!.stats.rays).toBe(0);
+				expect(rest.display!.stats.retained + rest.display!.stats.rays).toBe(all.display!.stats.rays);
+				expect(close(rest.display!.irradiance, fresh.display!.irradiance)).toBeLessThan(2e-3);
+				pool.release();
+				if (moved) blocker.position.x -= 0.4;
+				await world.install();
+				world.take();
+			}
+	});
+
 	it('retains display rays exactly: repaint recasts nothing, an edit recasts only crossing rays, both equal a cold rebuild', async () => {
 		const { root, wall, blocker } = scene();
 		const world = opticalWorld([root]);

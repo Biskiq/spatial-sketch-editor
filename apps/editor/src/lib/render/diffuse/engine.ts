@@ -556,7 +556,7 @@ export class DiffuseEngine {
 		const checkpoint = slicedCheckpoint(request, (paused) => {
 			start += paused;
 		});
-		let soFar: (() => State['display']) | null = null;
+		let soFar: (() => State['display'] | null) | null = null;
 		const { display, product } = await displayPhase(
 			{
 				scene,
@@ -578,8 +578,10 @@ export class DiffuseEngine {
 				soFar = gathered;
 			},
 		).catch((error) => {
-			if (error instanceof Cancelled && this.#state === state && soFar)
-				this.#state = { ...state, display: soFar() };
+			if (error instanceof Cancelled && this.#state === state) {
+				const display = soFar?.();
+				if (display) this.#state = { ...state, display };
+			}
 			throw error;
 		});
 		work.milliseconds.display = now() - start;

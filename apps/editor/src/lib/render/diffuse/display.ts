@@ -165,8 +165,13 @@ type Recorded = {
 	readonly lost: number;
 };
 
+/** The rays of a point, and which of them have yet to be cast anew. */
+type Unfinished = { readonly rays: PointRays; stale: readonly number[] };
+
 export type DisplayState = {
 	points: Map<string, PointRays>;
+	/** Points of an older scene that a stopped update did not get to. Nothing reads their light. */
+	unfinished?: ReadonlyMap<string, Unfinished>;
 	set: PatchSet | null;
 	/** What the points gathered, and the solution they read. */
 	recorded?: {
@@ -224,8 +229,11 @@ export async function gatherDisplay(
 		boxes: readonly Box[];
 		/** The scene, its materials and its lights are those the state was gathered for. */
 		same?: boolean;
-		/** Takes a way to what was gathered so far, for when the update is stopped. */
-		onStart?: (soFar: () => DisplayState) => void;
+		/**
+		 * Takes a way to what was gathered so far, for when the update is stopped; `null` when that
+		 * is no more than was known before.
+		 */
+		onStart?: (soFar: () => DisplayState | null) => void;
 	},
 	checkpoint: () => Promise<void>,
 	/** Every physical source: the eligible raster previews are found here (`direct.ts`). */
@@ -308,12 +316,36 @@ export async function gatherDisplay(
 	const together = new Map<string, CastRays>();
 	const asked = new Map<string, DisplayPoint>();
 	/** Points known from before in the patches of now, and which of their rays are to be cast. */
-	const refreshed = new Map<string, { readonly rays: PointRays; stale: readonly number[] }>();
-	const carry = (old: PointRays, was: PatchSet) => {
+	const refreshed = new Map<string, Unfinished>();
+	/** The rays that are known of a point, finished or not. */
+	const oldOf = (key: string) =>
+		retained.state.points.get(key) ?? retained.state.unfinished?.get(key)?.rays;
+	const carry = (key: string, old: PointRays, was: PatchSet): Unfinished => {
 		const rays = { ...old, transmission: new Map(old.transmission), direct: new Map() };
-		return { rays, stale: staleRays(was, set, reused, boxes, ds, rays) };
+		const stale = staleRays(was, set, reused, boxes, ds, rays);
+		const due = retained.state.points.has(key) ? [] : retained.state.unfinished!.get(key)!.stale;
+		return {
+			rays,
+			stale: due.length ? [...new Set([...due, ...stale])].sort((a, b) => a - b) : stale,
+		};
 	};
+	/** Whether it is known of every point that is asked for what it still lacks. */
+	let looked = !help;
 	retained.onStart?.(() => {
+		if (!looked) return null;
+		// The points of an older scene that it did not come to, in the patches of this one.
+		const unfinished = new Map<string, Unfinished>();
+		const older = previous !== set ? retained.state.points.keys() : [];
+		for (const key of previous ? [...older, ...(retained.state.unfinished?.keys() ?? [])] : []) {
+			if (next.points.has(key) || (help && !refreshed.has(key))) continue;
+			const old = oldOf(key)!;
+			const { rays, stale } = refreshed.get(key) ?? carry(key, old, previous!);
+			// Direct samples are drawn again after an edit, and come out the same.
+			const kept = { ...rays, direct: boxes.length ? new Map() : old.direct };
+			if (stale.length) unfinished.set(key, { rays: kept, stale });
+			else next.points.set(key, kept);
+		}
+		if (unfinished.size) next.unfinished = unfinished;
 		// Rays that were cast already, of points that came no further. Rays know no light.
 		for (const [key, rays] of together) {
 			if (next.points.has(key)) continue;
@@ -327,10 +359,10 @@ export async function gatherDisplay(
 		const keys: string[] = [];
 		const want = (origin: Vec3, hemisphere: Vec3 | null) => {
 			const key = pointKey(request.level, origin, hemisphere);
-			const old = previous && retained.state.points.get(key);
+			const old = previous && oldOf(key);
 			if (old) {
 				if (refreshed.has(key)) return;
-				const known = carry(old, previous);
+				const known = carry(key, old, previous);
 				refreshed.set(key, known);
 				if (known.stale.length === 0) return;
 				points.push({ origin, hemisphere, only: Uint16Array.from(known.stale) });
@@ -347,6 +379,7 @@ export async function gatherDisplay(
 				if (++seen % 256 === 0) await checkpoint();
 				want(chartPosition(chart, x, y), chart.normal);
 			}
+		looked = true;
 		await castPointsTogether({
 			scene,
 			occurrences: set.occurrences,
@@ -411,9 +444,9 @@ export async function gatherDisplay(
 			stats.direct.points++;
 			return row;
 		};
-		const old = retained.state.points.get(key);
+		const old = oldOf(key);
 		if (old && previous) {
-			const { rays, stale: left } = refreshed.get(key) ?? carry(old, previous);
+			const { rays, stale: left } = refreshed.get(key) ?? carry(key, old, previous);
 			refreshed.delete(key);
 			for (const k of left) castPoint(scene, set, ds, rays, k, work);
 			stats.recast += left.length;
