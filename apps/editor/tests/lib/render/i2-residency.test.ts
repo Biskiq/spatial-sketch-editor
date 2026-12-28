@@ -98,6 +98,55 @@ describe('I2 optical capacity admission', () => {
 	});
 });
 
+describe('I2 eviction of what leaves later', () => {
+	const setUp = () => {
+		const ledger = createOpticalCapacity({ gpu: 100, cpu: 0 });
+		const evicted: string[] = [];
+		const leave: (() => void)[] = [];
+		for (const id of ['a', 'b', 'c']) {
+			const lease = ledger.reserve('links', { gpu: 30, cpu: 0 }, 'reproducible-cache')!;
+			ledger.registerCache({
+				id,
+				owner: 'links',
+				bytes: { gpu: 30, cpu: 0 },
+				recomputeCostMs: 1,
+				lastUsedAt: 0,
+				evict() {
+					evicted.push(id);
+					return new Promise<void>((done) => leave.push(() => (lease.release(), done())));
+				},
+			});
+		}
+		const ask = (patient: boolean, gpu = 35) =>
+			ledger.reserve('display', { gpu, cpu: 0 }, 'reproducible-cache', 1e6, patient);
+		return { ledger, evicted, leave, ask };
+	};
+
+	it('evicts no more than makes the room for whoever waits for it', async () => {
+		const { ledger, evicted, leave, ask } = setUp();
+		expect(ledger.settled()).toBeNull();
+		// Nothing is free before the device is through, and asking again takes no more.
+		expect([ask(true), ask(true)]).toEqual([null, null]);
+		expect(evicted).toEqual(['a']);
+		expect(ledger.stats().used.gpu).toBe(90);
+		const settled = ledger.settled();
+		leave[0]!();
+		await settled;
+		expect(ledger.settled()).toBeNull();
+		expect(ask(true)).not.toBeNull();
+		expect(evicted).toEqual(['a']);
+		// What asks for more than has left takes the next one.
+		expect(ask(true, 20)).toBeNull();
+		expect(evicted).toEqual(['a', 'b']);
+	});
+
+	it('takes nothing for a request that no eviction makes room for', () => {
+		const { evicted, ask } = setUp();
+		expect(ask(true, 101)).toBeNull();
+		expect(evicted).toEqual([]);
+	});
+});
+
 describe('I2 chart-tile directory', () => {
 	it('keeps LF5 charts unchanged when the Hall fits, with no page for a chart already at LF5 spacing', () => {
 		const small = snapshot([wall(0, 0, 3, 2.5), wall(4, 0, 2, 2)]);

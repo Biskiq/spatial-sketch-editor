@@ -257,7 +257,14 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			return x.length === y.length ? off / most : Infinity;
 		};
 		const held = isHeld(a.state.operator);
-		const [p, q] = [(await operatorRows(a.state.operator))!, (await operatorRows(b.state.operator))!];
+		// The display may have needed the room of the links once the light was there. As the next solve would.
+		let mineNow = a.state.operator;
+		const evicted = isHeld(mineNow) && !mineNow.links.there();
+		if (evicted && a.state.exchange) {
+			const links = await residentLinks(a.state.set, a.state.exchange, sources.fog, async () => {});
+			if (links) mineNow = operatorOfLinks(a.state.set, a.state.exchange, 0, links);
+		}
+		const [p, q] = [(await operatorRows(mineNow))!, (await operatorRows(b.state.operator))!];
 		if (result === 'cancelled') throw new Error('cancelled');
 		if (!p || !q) throw new Error('the exchange cannot be read back');
 		// The same links in 64 bits, to far less than the tolerance: no light may be further off than was proved.
@@ -375,6 +382,7 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			lightApart: far(a.published.x, b.published.x),
 			/** Whether links and solve stayed on the device, and what that proved. */
 			held,
+			evicted,
 			solve: { device: !!proved.device, steps: proved.sweeps, status: proved.status, q: proved.q, bound: proved.bound, error, exact: exact.bound },
 			heldMs: Math.round(ms),
 		};

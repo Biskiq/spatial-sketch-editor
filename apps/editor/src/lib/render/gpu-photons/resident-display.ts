@@ -341,7 +341,7 @@ export function createResidentDisplay(options: {
 	const faults = createFaults();
 	const stores = new Map<number, Store>();
 	/** Links that are kept, and which are in use. */
-	type Held = { readonly device: GpuDevice; close(): void; bytes(): number };
+	type Held = { readonly device: GpuDevice; close(): Promise<void>; bytes(): number };
 	const held = new Set<Held>();
 	let using: Held | null = null;
 	/** Which links make up an exchange, that used last at the end. */
@@ -426,12 +426,13 @@ export function createResidentDisplay(options: {
 		if (!capacity) return null;
 		const ask = () =>
 			as === 'job-scratch'
-				? capacity.reserve(OWNER, { gpu, cpu: 0 }, as)
-				: capacity.reserve(OWNER, { gpu, cpu: 0 }, as, RECAST_MS);
+				? capacity.reserve(OWNER, { gpu, cpu: 0 }, as, 0, true)
+				: capacity.reserve(OWNER, { gpu, cpu: 0 }, as, RECAST_MS, true);
 		let lease = ask();
-		if (!lease && leaving.size) {
+		const settled = capacity.settled();
+		if (!lease && (leaving.size || settled)) {
 			await Promise.race([
-				Promise.all(leaving),
+				Promise.all([...leaving, settled]),
 				new Promise((done) => setTimeout(done, LEAVING_MS)),
 			]);
 			lease = ask();
@@ -515,7 +516,7 @@ export function createResidentDisplay(options: {
 			bytes: { gpu: 0, cpu: 0 },
 			recomputeCostMs: RECAST_MS,
 			isPinned: () => busy > 0,
-			evict: () => void drop(store, 'made-room'),
+			evict: () => drop(store, 'made-room'),
 		});
 		return store;
 	}
@@ -612,7 +613,7 @@ export function createResidentDisplay(options: {
 			},
 			/** May be called more than once. */
 			close: () =>
-				void release(store.device, {
+				release(store.device, {
 					buffers: buffers.splice(0),
 					objects: objects.splice(0),
 					leases: leases.splice(0),
@@ -1812,10 +1813,10 @@ export function createResidentDisplay(options: {
 		const own = {
 			device,
 			close() {
-				if (!held.delete(own)) return;
+				if (!held.delete(own)) return Promise.resolve();
 				capacity?.unregisterCache(id);
 				for (const [group, all] of groups) if (all.delete(own) && !all.size) groups.delete(group);
-				keep.close();
+				return keep.close();
 			},
 			bytes: () => bytes,
 		};

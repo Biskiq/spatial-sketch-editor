@@ -74,8 +74,11 @@ export type ReproducibleCacheRegistration = {
 	 * another; its `bytes` unless told.
 	 */
 	readonly frees?: (gone: ReadonlySet<string>) => CapacityBytes;
-	/** Synchronous eviction callback that releases the entry's backing memory. */
-	readonly evict: () => void;
+	/**
+	 * Lets the entry's memory go. A promise says that its bytes stay charged until then, as those of
+	 * buffers in use do.
+	 */
+	readonly evict: () => void | Promise<unknown>;
 };
 
 /** Bytes that may depend on which caches have been evicted, as when a cache shares parts of them. */
@@ -261,7 +264,7 @@ type CacheEntry = {
 	readonly isPinned?: () => boolean;
 	readonly yields?: boolean;
 	readonly frees?: (gone: ReadonlySet<string>) => CapacityBytes;
-	readonly evict: () => void;
+	readonly evict: () => void | Promise<unknown>;
 };
 
 const NONE_GONE: ReadonlySet<string> = new Set();
@@ -295,6 +298,8 @@ export function createOpticalCapacity(
 	const used = { gpu: 0, cpu: 0 };
 	const peak = { gpu: 0, cpu: 0 };
 	let unifiedPeak = 0;
+	/** Bytes of what was evicted that are still charged, and when they no longer are. */
+	const leaving = new Map<Promise<unknown>, CapacityBytes>();
 	const byClass: Record<CapacityResidencyClass, { gpu: number; cpu: number }> = {
 		'pinned-structural': { gpu: 0, cpu: 0 },
 		'committed-optical': { gpu: 0, cpu: 0 },
@@ -475,8 +480,15 @@ export function createOpticalCapacity(
 		timelineOf: (gone: ReadonlySet<string>) => readonly CapacityTimelinePhase[],
 		candidates: readonly { readonly entry: CacheEntry; readonly priority: number }[],
 		below: (timeline: readonly CapacityTimelinePhase[]) => number = () => Number.POSITIVE_INFINITY,
+		/** Whether whoever asks waits for what is leaving, so that nothing more has to go for it. */
+		patient = false,
 	): EvictionPlan {
 		const freed = { gpu: 0, cpu: 0 };
+		if (patient)
+			for (const { gpu, cpu } of leaving.values()) {
+				freed.gpu += gpu;
+				freed.cpu += cpu;
+			}
 		const firstFailingPhase = (
 			timeline: readonly CapacityTimelinePhase[],
 		): CapacityTimelinePhase | null => {
@@ -505,6 +517,10 @@ export function createOpticalCapacity(
 			freed.cpu += frees.cpu;
 			failing = firstFailingPhase(timeline);
 		}
+		if (failing === null && victims.length === 0 && patient) {
+			freed.gpu = freed.cpu = 0;
+			failing = firstFailingPhase(timelineOf(gone));
+		}
 		return {
 			ok: failing === null,
 			victims: failing === null ? victims : [],
@@ -525,8 +541,9 @@ export function createOpticalCapacity(
 			const priority = gdSizePriority(victim, at);
 			if (Number.isFinite(priority)) inflationL = Math.max(inflationL, priority);
 			caches.delete(victim.id);
+			let gone: void | Promise<unknown>;
 			try {
-				victim.evict();
+				gone = victim.evict();
 			} catch {
 				// Whatever it still holds stays charged. It is no candidate again: it would fail again.
 				emit({ kind: 'evict', owner: victim.owner, ok: false, measured: bytes });
@@ -534,6 +551,16 @@ export function createOpticalCapacity(
 			}
 			// What another cache still holds of it is charged to that one now.
 			const released = { gpu: before.gpu - used.gpu, cpu: before.cpu - used.cpu };
+			if (gone) {
+				const done: Promise<unknown> = Promise.resolve(gone).then(
+					() => leaving.delete(done),
+					() => leaving.delete(done),
+				);
+				leaving.set(done, {
+					gpu: Math.max(0, bytes.gpu - released.gpu),
+					cpu: Math.max(0, bytes.cpu - released.cpu),
+				});
+			}
 			evictions += 1;
 			evictedBytes.gpu += released.gpu;
 			evictedBytes.cpu += released.cpu;
@@ -608,6 +635,7 @@ export function createOpticalCapacity(
 		request: CapacityRequest,
 		residencyClass: CapacityResidencyClass,
 		savesMs: number,
+		patient: boolean,
 	): boolean {
 		const timelineOf = (gone: ReadonlySet<string>) => [
 			{
@@ -623,6 +651,8 @@ export function createOpticalCapacity(
 					[...caches.values()]
 						.filter((entry) => entry.yields)
 						.map((entry) => ({ entry, priority: 0 })),
+					undefined,
+					patient,
 				),
 			).ok;
 		return evictBy(() =>
@@ -631,6 +661,7 @@ export function createOpticalCapacity(
 				byPriority(),
 				([{ bytes }]: readonly CapacityTimelinePhase[]) =>
 					inflationL + savesMs / Math.max(1, bytes.gpu + bytes.cpu),
+				patient,
 			),
 		).ok;
 	}
@@ -942,6 +973,8 @@ export function createOpticalCapacity(
 			asked: CapacityRequest,
 			residencyClass: CapacityResidencyClass = 'committed-optical',
 			savesMs = 0,
+			/** Whether this is asked again once `settled`: then no more is evicted than makes the room by then. */
+			patient = false,
 		): CapacityLease | null {
 			const bytesNow = () => {
 				const bytes = typeof asked === 'function' ? asked(NONE_GONE) : asked;
@@ -950,7 +983,7 @@ export function createOpticalCapacity(
 			};
 			const first = bytesNow();
 			stretch(first.gpu, first.cpu, residencyClass);
-			const room = admits(asked, residencyClass, savesMs);
+			const room = admits(asked, residencyClass, savesMs, patient);
 			const request = bytesNow();
 			if (!room) {
 				refusals += 1;
@@ -971,6 +1004,8 @@ export function createOpticalCapacity(
 			emit({ kind: 'reserve', owner, ok: true, residencyClass, request });
 			return lease;
 		},
+		/** When all that was evicted so far is no longer charged; `null` where none is. */
+		settled: (): Promise<unknown> | null => (leaving.size ? Promise.all(leaving.keys()) : null),
 		/**
 		 * Charge required state that is never refused: the physical transport
 		 * problem and the coarsest complete field. Over the limit it is an overrun,

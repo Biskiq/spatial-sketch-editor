@@ -862,17 +862,17 @@ export class DiffuseEngine {
 			else await runWith(completeSpectralChords(scene, rows, work.exchange), checkpoint);
 
 		const mediumKey = JSON.stringify(fog ?? []);
-		const assembled = async () => {
+		const assembled = async (generation: number) => {
 			if (!weighed || o.projection !== 'balance') return null;
 			const links = await residentLinks(set, weighed, fog, checkpoint, reweighed);
-			return links && operatorOfLinks(set, weighed, ++this.#generation, links);
+			return links && operatorOfLinks(set, weighed, generation, links);
 		};
 		const ownOperator = () =>
 			runWith(
 				operatorSteps(set, weighed ?? rows, ++this.#generation, o.projection, fog, chordMode),
 				checkpoint,
 			);
-		const operator: AnyOperator =
+		let operator: AnyOperator =
 			!exchangeChanged &&
 			previous &&
 			(!isHeld(previous.operator) || previous.operator.links.there()) &&
@@ -881,7 +881,7 @@ export class DiffuseEngine {
 				? !chordsWeighed
 				: previous.operatorChordMode === chordMode)
 				? previous.operator
-				: ((await assembled()) ?? (await ownOperator()));
+				: ((await assembled(++this.#generation)) ?? (await ownOperator()));
 		/** Its entries, for who needs them on the host. */
 		let entries: Operator | null = isHeld(operator) ? null : operator;
 		const onHost = async () =>
@@ -994,9 +994,15 @@ export class DiffuseEngine {
 		const solved = async (from: Float64Array | null, caustic: Float64Array | null) => {
 			if (isHeld(operator) && !accelerator && o.solver === 'sweep') {
 				const b = h0.map((v, k) => rho[k]! * v + (caustic?.[k] ?? 0));
-				const held = await solveHeld(operator, send, b, from, o.tolerance, checkpoint);
-				if (held.solution) return held.solution;
-				from = held.near ?? from;
+				// Whatever came in between may have needed their room. The same rays give the same links.
+				for (let tries = 0; tries < 2 && isHeld(operator); tries++) {
+					if (!operator.links.there())
+						operator = (await assembled(operator.generation)) ?? operator;
+					const held = await solveHeld(operator, send, b, from, o.tolerance, checkpoint);
+					if (held.solution) return held.solution;
+					from = held.near ?? from;
+					if (operator.links.there()) break;
+				}
 			}
 			const there = async (from: Float64Array | null) => {
 				const own = await onHost();
