@@ -31,10 +31,35 @@ const SUBMISSION_MS = 10;
 const AHEAD = 2;
 
 /**
- * How late a device that draws a page says that work is done: about once a frame, whatever the size
- * of a piece. A piece that is judged by that alone shrinks, takes a frame all the same, and shrinks on.
+ * How late a device that draws a page says that work is done: a frame at least, and as long as the
+ * page's own frames take where they are slow, whatever the size of a piece. A piece that is judged
+ * by that alone shrinks, takes as long all the same, and shrinks on.
  */
 const FRAME_MS = 1000 / 60;
+const MOST_LATE_MS = 150;
+/** Units of the smallest piece. */
+const LEAST = 256;
+/** What a piece counts for when the next is done. */
+const FADE = 0.85;
+
+/** Learns from pieces of several sizes which part of their time does not depend on the size. */
+function createDelay() {
+	let late = FRAME_MS;
+	let [n, u, m, uu, um] = [0, 0, 0, 0, 0];
+	return (units: number, ms: number): { readonly late: number; readonly learned: boolean } => {
+		n = FADE * n + 1;
+		u = FADE * u + units;
+		m = FADE * m + ms;
+		uu = FADE * uu + units * units;
+		um = FADE * um + units * ms;
+		const spread = uu / n - (u / n) ** 2;
+		// Pieces of one size say nothing about it: what was learned before stands.
+		if (n < 3 || spread < 0.02 * (u / n) ** 2) return { late, learned: false };
+		const each = Math.max(0, (um / n - (u / n) * (m / n)) / spread);
+		late = Math.min(MOST_LATE_MS, Math.max(FRAME_MS, (m - each * u) / n));
+		return { late, learned: true };
+	};
+}
 
 /** Units of work that fill one submission. It is kept from job to job. */
 export type Pace = { units: number };
@@ -53,7 +78,7 @@ export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) 
 	const waiting: Promise<void>[] = [];
 	let flying = 0;
 	const aim = device.submissionMs ?? SUBMISSION_MS;
-	const late = device.submissionMs === undefined ? 0 : FRAME_MS;
+	const delay = device.submissionMs === undefined ? null : createDelay();
 	/** Pieces are often done in pairs, and then the first has the time of both. */
 	let last: { readonly units: number; readonly ms: number } | null = null;
 	return {
@@ -75,11 +100,18 @@ export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) 
 					if (idle) return;
 					const two = last ?? { units, ms };
 					last = { units, ms };
-					const took = (two.ms + ms) / 2 - late;
-					const fits = (((two.units + units) / 2) * aim) / Math.max(0.1, took);
+					const size = (two.units + units) / 2;
+					const known = delay?.(size, (two.ms + ms) / 2) ?? { late: 0, learned: true };
+					const took = (two.ms + ms) / 2 - known.late;
+					if (!known.learned && took > aim && pace.units <= LEAST) {
+						// It cannot shrink, so only a larger piece can tell whether its size is what takes long.
+						pace.units = 2 * LEAST;
+						return;
+					}
+					const fits = (size * aim) / Math.max(0.1, took);
 					// Too much is put right at once, too little step by step: what follows may be harder.
 					const next = took > 2 * aim ? fits : 0.5 * (pace.units + fits);
-					pace.units = Math.max(256, Math.min(1.5 * pace.units, next));
+					pace.units = Math.max(LEAST, Math.min(1.5 * pace.units, next));
 				}, lost),
 			);
 			while (waiting.length >= AHEAD) await waiting.shift();

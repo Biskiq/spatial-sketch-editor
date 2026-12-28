@@ -4,8 +4,8 @@ import type { GpuDevice } from '$lib/render/gpu-view/device';
 
 const FRAME = 1000 / 60;
 
-/** A device that works for `msOf` a unit, and says so at once or a frame late. */
-function deviceOf(msOf: number, frames: boolean) {
+/** A device that works for `msOf` a unit, and says so at once or `frames` late. */
+function deviceOf(msOf: number, frames: number) {
 	let free = 0;
 	let units = 0;
 	const longest = { ms: 0 };
@@ -17,14 +17,14 @@ function deviceOf(msOf: number, frames: boolean) {
 				const ms = units * msOf;
 				longest.ms = ms;
 				free = Math.max(free, performance.now()) + ms;
-				const told = frames ? (Math.ceil(free / FRAME) + 1) * FRAME : free;
+				const told = frames ? (Math.ceil(free / FRAME) + frames) * FRAME : free;
 				return new Promise<void>((resolve) => setTimeout(resolve, told - performance.now()));
 			},
 		},
 	} as unknown as GpuDevice;
 	return { device, longest };
 }
-async function paced(msOf: number, frames: boolean, start: number, pieces = 60) {
+async function paced(msOf: number, frames: number, start: number, pieces = 60) {
 	const { device, longest } = deviceOf(msOf, frames);
 	const pace: Pace = { units: start };
 	const pacer = createPacer(device, pace, () => {});
@@ -41,13 +41,23 @@ describe('pieces of GPU work', () => {
 	afterEach(() => void vi.useRealTimers());
 
 	it('grow from the smallest although the Canvas tells of them once a frame', async () => {
-		expect(await paced(0.001, true, 256)).toBeGreaterThan(8);
+		expect(await paced(0.001, 1, 256)).toBeGreaterThan(8);
 	});
 	it('shrink when they hold the page up', async () => {
-		expect(await paced(0.05, true, 16384)).toBeLessThan(3 * FRAME);
+		expect(await paced(0.05, 1, 16384)).toBeLessThan(3 * FRAME);
+	});
+	it('keep their size while the page is slow to draw', async () => {
+		for (const start of [256, 16384]) {
+			const ms = await paced(0.001, 5, start);
+			expect(ms).toBeGreaterThan(6);
+			expect(ms).toBeLessThan(4 * FRAME);
+		}
+	});
+	it('shrink when they are the reason that the page is slow', async () => {
+		expect(await paced(0.05, 5, 16384)).toBeLessThan(4 * FRAME);
 	});
 	it('take about their time where nothing waits for a frame', async () => {
-		const ms = await paced(0.001, false, 256);
+		const ms = await paced(0.001, 0, 256);
 		expect(ms).toBeGreaterThan(4);
 		expect(ms).toBeLessThan(20);
 	});
