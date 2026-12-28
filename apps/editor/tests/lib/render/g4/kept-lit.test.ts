@@ -21,13 +21,13 @@ const plaster: SurfaceShading = {
 };
 
 /** A frosted skylight over a broad floor, with a board between them and one over the pane. */
-async function room() {
+async function room(east = 0) {
 	const part = (material: Material, size: number, at: readonly [number, number, number], id: string) => {
 		Object.defineProperty(material, 'uuid', { value: `${id}-mat`, writable: true });
 		const mesh = new Mesh(new PlaneGeometry(size, size), material);
 		mesh.uuid = id;
 		mesh.receiveShadow = true;
-		mesh.position.set(...at);
+		mesh.position.set(at[0] + east, at[1], at[2]);
 		mesh.rotation.set(-Math.PI / 2, 0, 0);
 		mesh.updateMatrixWorld();
 		return mesh;
@@ -82,8 +82,14 @@ function tracer(scene: OpticalScene, kept: ReturnType<typeof createKeptLit>) {
 		} as unknown as GatherSetup;
 		const request = { source: 0, from: 0, to: 0, samples: 1, batches: 1, batch: 2, visit: 0 };
 		const before = kept.stats().kept;
-		const lit = (world: Parameters<typeof openGatherBlocks>[3]) =>
-			drainSteps(openGatherBlocks(scene, sheets, setup, world).litSteps(request, newGatherWork()));
+		const lit = (world: Parameters<typeof openGatherBlocks>[3]) => {
+			const blocks = openGatherBlocks(scene, sheets, setup, world);
+			try {
+				return drainSteps(blocks.litSteps(request, newGatherWork()));
+			} finally {
+				blocks.close();
+			}
+		};
 		const mine = lit(kept.open(scene, sheets, setup));
 		const fresh = lit(null);
 		expect(fresh.points.length).toBeGreaterThan(100);
@@ -128,6 +134,98 @@ describe('photons that light broad surfaces', () => {
 		expect(trace()).toBe(0);
 	});
 
+	it('are those of a fresh trace far from the origin, where a number of 32 bits is off by millimetres', async () => {
+		const { parts, scene, install } = await room(65536);
+		parts.board.position.set(65536 + 5, 0.7, 0);
+		await install();
+		const trace = tracer(scene, createKeptLit());
+		trace();
+		// Its edge comes to within the error of some ray that went by.
+		for (const x of [0.001, 0.0023, -0.1, 5]) {
+			parts.board.position.x = 65536 + x;
+			await install();
+			expect(trace()).toBeGreaterThan(500);
+		}
+	});
+
+	it('stay charged while somebody reads them, whatever becomes of them meanwhile', async () => {
+		const { parts, scene, install } = await room();
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 2 ** 26 });
+		const kept = createKeptLit(capacity);
+		const begin = () => {
+			const sheets = drainSteps(gatherSheetsSteps(scene));
+			const surfaces = new Map([...scene.occurrences.values()].flatMap(({ materials }) =>
+				materials.flatMap((m) => (m ? [[m.drawableId ?? m.id, plaster] as const] : []))));
+			const setup = {
+				cells: { materials: [] }, sources, sheetCount: 1, air: {}, seed: 5,
+				receivers: surfaces, surfaces,
+			} as unknown as GatherSetup;
+			const world = kept.open(scene, sheets, setup);
+			const blocks = openGatherBlocks(scene, sheets, setup, world);
+			const steps = (batch: number) => blocks.litSteps(
+				{ source: 0, from: 0, to: 0, samples: 1, batches: 1, batch, visit: 0 }, newGatherWork());
+			return { world, blocks, steps };
+		};
+		const held = () => capacity.held().cpu;
+
+		// The batch that was made, read by the World that made it.
+		const first = begin();
+		drainSteps(first.steps(2));
+		const whole = held();
+		expect(whole).toBe(kept.stats().bytes);
+		capacity.trim(0);
+		expect(held()).toBe(whole);
+
+		// A later World reads it, and the first is over; then it is let go of by name.
+		parts.board.position.x = 1.8;
+		await install();
+		const second = begin();
+		const loan = second.world.loan(0, 2, 0, 4096);
+		expect(loan.before!.trail.marks.byteLength + loan.before!.trail.ways.byteLength + loan.before!.trail.pointOf.byteLength).toBe(262_160);
+		first.blocks.close();
+		capacity.trim(0);
+		const reading = held();
+		expect(reading).toBeGreaterThan(whole);
+		kept.release();
+		expect(held()).toBe(reading);
+		loan.close();
+		loan.close();
+		expect(held()).toBeLessThan(whole);
+
+		// What was begun before a release leaves nothing behind it.
+		const steps = second.steps(2);
+		steps.next();
+		steps.next();
+		kept.release();
+		drainSteps(steps);
+		second.blocks.close();
+		expect(capacity.stats()).toMatchObject({ used: { cpu: 0 }, leases: 0, cacheCount: 0 });
+
+		// Neither does one that was stopped halfway, nor one that somebody else was faster with.
+		const third = begin();
+		const stopped = third.steps(1);
+		stopped.next();
+		stopped.next();
+		stopped.return(undefined as never);
+		const [a, b] = [third.steps(3), third.steps(3)];
+		a.next();
+		b.next();
+		expect(drainSteps(b)).toBe(drainSteps(a));
+		// A World that is behind does not replace what a later one left.
+		const later = begin();
+		drainSteps(later.steps(5));
+		const before = kept.stats().kept;
+		drainSteps(third.steps(5));
+		third.blocks.close();
+		later.blocks.close();
+		const again = begin();
+		drainSteps(again.steps(5));
+		again.blocks.close();
+		expect(kept.stats().kept - before).toBe(2 * 4096);
+		capacity.trim(0);
+		expect(capacity.stats()).toMatchObject({ used: { cpu: 0 }, leases: 0, cacheCount: 0 });
+	});
+
 	it('are charged while they are kept, and go when their room is wanted', async () => {
 		const { scene } = await room();
 		const capacity = createOpticalCapacity({ gpu: 0, cpu: 2 ** 24 });
@@ -157,8 +255,50 @@ describe('a ray beside a box', () => {
 		['away from it', [0, 0, 0], [-1, 0, 0], Infinity, true],
 		['along its side', [0, 1.0005, 0], [1, 0, 0], Infinity, false],
 		['above it', [0, 1.01, 0], [1, 0, 0], Infinity, true],
+		['into it by way of an axis that it hardly moves on', [0, 0, 11999], [9e-8, 0, 1], Infinity, true],
 		['from inside it', [1.5, 0, 0], [0, 1, 0], 0.1, false],
 	] as const)('goes %s', (_, at, way, far, wanted) => {
 		expect(clear([...at], [...way], far)).toBe(wanted);
+	});
+});
+
+describe('a ray that hardly moves along an axis', () => {
+	it('meets a box that is far enough away, and a turn of 32 bits counts there', () => {
+		const far = clearOf([{ min: [0.00105, -1, 11999], max: [1, 1, 12001] }]);
+		const goes = (x: number) => far(Float32Array.of(0, 0, 0, x, 0, 1), 0, 3, Infinity);
+		expect(goes(9e-8)).toBe(false);
+		expect(goes(4.3e-9)).toBe(false);
+		// Nothing is left out of a direction of nought.
+		expect(goes(0)).toBe(true);
+		expect(goes(-1e-6)).toBe(true);
+	});
+	it('is not said to be clear where nothing can be told', () => {
+		const clear = clearOf([{ min: [1, -1, -1], max: [2, 1, 1] }]);
+		for (const way of [[Number.NaN, 0, 0, 0, 1, 0], [2 ** 40, 0, 0, 0, 1, 0], [0, 0, 0, Number.NaN, 0, 0]])
+			expect(clear(Float32Array.from(way), 0, 3, 1)).toBe(false);
+		expect(clear(Float32Array.of(0, 0, 0, 0, 1, 0), 0, 3, Number.NaN)).toBe(false);
+	});
+	it('is never said to be clear of a box that the ray of 64 bits met', () => {
+		let state = 7;
+		const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+		let met = 0;
+		for (let k = 0; k < 20_000; k++) {
+			const at = [0, 1, 2].map(() => (random() - 0.5) * 2 ** (20 * random()));
+			const raw = [0, 1, 2].map(() => (random() - 0.5) * 10 ** (-9 * random()));
+			const long = Math.hypot(...raw);
+			const way = raw.map((v) => v / long);
+			const t = 10 ** (5 * random() - 1);
+			// A box whose corner lies on the ray, or a hair beside it.
+			const corner = at.map((v, c) => v + t * way[c]!);
+			const size = 10 ** (-3 * random());
+			const min = corner.map((v) => (random() < 0.5 ? v : v - size));
+			const box = { min, max: min.map((v) => v + size) };
+			if (!corner.every((v, c) => v >= box.min[c]! && v <= box.max[c]!)) continue;
+			met++;
+			const ways = Float32Array.from([...at, ...way]);
+			expect(clearOf([box])(ways, 0, 3, Math.fround(t))).toBe(false);
+			expect(clearOf([box])(ways, 0, 3, Infinity)).toBe(false);
+		}
+		expect(met).toBeGreaterThan(10_000);
 	});
 });

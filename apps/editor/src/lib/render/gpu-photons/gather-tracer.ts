@@ -390,6 +390,7 @@ export function createGpuGatherTracer(options: {
 			shared: ['geometry', 'photon-materials', null],
 			spare: mirrored ? sources.length * GATHER_BATCHES * LIT_FLOATS * 4 : 0,
 			uniforms,
+			close: blocks.close,
 			accepts: (request) => {
 				const batches = batchesOf(request);
 				if ((request.to - request.from) * batches > DIRECT_BLOCK_ITEMS) return false;
@@ -635,6 +636,7 @@ export function createGpuGatherTracer(options: {
 			shared: ['geometry', 'photon-materials', null],
 			spare: mirrored ? sources.length * GATHER_BATCHES * LIT_FLOATS * 4 : 0,
 			uniforms,
+			close: blocks.close,
 			// Light that is asked for again would replace photons that others may still read.
 			accepts: (request) =>
 				(request.to - request.from) * batchesOf(request) <= BLOCK_ITEMS &&

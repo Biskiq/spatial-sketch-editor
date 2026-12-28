@@ -11,7 +11,7 @@
  *   2. Every ray segment of a cached root — **including miss rays** (`t = 1e6`) —
  *      is marked on the 64-bit `NoteGrid`, and `changedObjectsNote(old, new, grid)`
  *      covers the union of `old ∪ new` bounds of every modified, added, or removed
- *      occurrence (padded by `NEAR_M`).
+ *      occurrence (padded by `nearOf`).
  *   3. Any root whose 64-bit `note` intersects `changedMask`, has `ALWAYS`
  *      (`0xffffffff, 0xffffffff`), or deposited onto a receiver leaf that no longer
  *      exists is marked dirty and retraced fresh; every remaining root is mathematically
@@ -24,11 +24,10 @@ import type { Vec3 } from '../atmosphere/types';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { ForwardTransportContext } from './forward-transport';
 import { ValueHasher } from './value-hasher';
-import { worldObjects, type WorldObjects } from './world-objects';
+import { nearOf, reachOf, worldObjects, type WorldObjects } from './world-objects';
 import type { PilotRoot } from './ws6-pilots';
 
 const NOTE_BITS = 6;
-const NEAR_M = 1e-3;
 export const NOTE_ALWAYS: readonly [number, number] = [0xffffffff, 0xffffffff];
 
 export type SpatialNoteGrid = {
@@ -60,12 +59,13 @@ export function spatialNoteOfBox(grid: SpatialNoteGrid, min: Vec3, max: Vec3): S
 	const note: [number, number] = [0, 0];
 	const cell = (c: number, at: number) =>
 		Math.min(cells[c]! - 1, Math.max(0, Math.floor((at - from[c]!) * scale[c]!)));
-	const lo0 = cell(0, min[0] - NEAR_M);
-	const lo1 = cell(1, min[1] - NEAR_M);
-	const lo2 = cell(2, min[2] - NEAR_M);
-	const hi0 = cell(0, max[0] + NEAR_M);
-	const hi1 = cell(1, max[1] + NEAR_M);
-	const hi2 = cell(2, max[2] + NEAR_M);
+	const near = nearOf(reachOf(grid, min, max));
+	const lo0 = cell(0, min[0] - near);
+	const lo1 = cell(1, min[1] - near);
+	const lo2 = cell(2, min[2] - near);
+	const hi0 = cell(0, max[0] + near);
+	const hi1 = cell(1, max[1] + near);
+	const hi2 = cell(2, max[2] + near);
 	for (let z = lo2; z <= hi2; z++) {
 		for (let y = lo1; y <= hi1; y++) {
 			for (let x = lo0; x <= hi0; x++) {

@@ -16,6 +16,7 @@ import {
 	type GpuDevice,
 	type GpuPipeline,
 } from '../gpu-view/device';
+import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
 import { holdTable, type SharedTable, type TableKind } from '../gpu-view/shared-tables';
 import { ROOT_BITS } from '../g4/photon-records';
@@ -112,6 +113,8 @@ export type RecordTask<Request, Block> = {
 		request: Request,
 		records: Records,
 	) => Generator<void, Block | null, undefined>;
+	/** Once, when the session is over and none of the above runs any more. */
+	readonly close?: () => void;
 };
 
 type Kernels = {
@@ -180,6 +183,8 @@ type Own = {
 	/** The records of the sink, which somebody may take over. */
 	records: GpuBuffer[];
 	recordsLease: CapacityLease | null;
+	/** Lets go of what the task holds here. */
+	closeTask: (() => void) | null;
 };
 
 export function createRecordRunner(
@@ -213,8 +218,7 @@ export function createRecordRunner(
 	const sunkBytes = 3 * LANDED_BYTES + sizes.asked + sizes.uniform;
 	const slotBytes =
 		2 * LANDED_BYTES + sizes.asked + sizes.uniform + sizes.records + sizes.rows + resultBytes;
-	let opening: Promise<Kernels | null> | null = null;
-	let failure: string | null = null;
+	const faults = createFaults();
 	let status: RecordStatus = {
 		refused: null,
 		packMs: 0,
@@ -227,15 +231,11 @@ export function createRecordRunner(
 		mappedBytes: 0,
 	};
 
-	function kernels(): Promise<Kernels | null> {
-		opening ??= (options.device ?? openDevice)()
-			.then((device) => device && build(device))
-			.catch((error) => {
-				failure = `gpu-kernels: ${String(error).slice(0, 200)}`;
-				return null;
-			});
-		return opening.then((held) => (failure ? null : held));
-	}
+	const opening = keepOpening('gpu-kernels', faults, async () => {
+		const device = await (options.device ?? openDevice)();
+		return device && build(device);
+	});
+	const kernels = () => opening.get();
 	async function build(device: GpuDevice): Promise<Kernels> {
 		const storage = (binding: number, type: string) => ({
 			binding,
@@ -258,11 +258,11 @@ export function createRecordRunner(
 			],
 		});
 		void device.lost.then(() => {
-			// A device that was lost may come back once.
-			opening = null;
+			opening.forget();
+			faults.note('gpu-lost');
 		});
 		device.addEventListener('uncapturederror', ({ error }) => {
-			failure ??= `gpu-error: ${error.message.slice(0, 200)}`;
+			faults.note(`gpu-error: ${error.message}`);
 		});
 		const pipeline = await device.createComputePipelineAsync({
 			layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
@@ -289,7 +289,11 @@ export function createRecordRunner(
 			if (step.done) return step.value;
 			if (performance.now() - since < SLICE_MS) continue;
 			await yieldBehind();
-			if (ended()) return null;
+			if (ended()) {
+				// Whatever it holds it lets go of on its way out.
+				steps.return(undefined as never);
+				return null;
+			}
 			since = performance.now();
 		}
 	}
@@ -298,14 +302,16 @@ export function createRecordRunner(
 		packing: () => Generator<void, RecordTask<Request, Block> | string, undefined>,
 		ended: () => boolean,
 		own: Omit<Own, 'groups'>,
+		fault: () => string | null,
 	): Promise<Open<Request, Block> | null> {
 		const held = await kernels();
 		if (ended()) return null;
-		if (!held) return refuse(failure ?? 'no-gpu');
+		if (!held) return refuse(fault() ?? 'no-gpu');
 		const started = performance.now();
 		const task = await run(packing(), ended);
 		if (task === null) return null;
 		if (typeof task === 'string') return refuse(task);
+		own.closeTask = task.close ?? null;
 		const { device, layout } = held;
 		const { parts, spare = 0 } = task;
 		if (parts.length !== PARTS) throw new Error('record-parts');
@@ -426,10 +432,11 @@ export function createRecordRunner(
 		{ held: { device, pipeline }, task: { uniforms }, sink, pacer }: Open<never, never>,
 		slot: Slot,
 		asked: readonly Uint32Array[],
+		fault: () => string | null,
 	): Promise<{ records: Uint32Array; rows: Uint32Array } | 'full' | null> {
 		const total = asked.reduce((sum, { length }) => sum + length, 0) / kernel.asked;
 		const nothing = new Uint32Array(0);
-		if (total === 0) return failure ? null : { records: nothing, rows: nothing };
+		if (total === 0) return fault() ? null : { records: nothing, rows: nothing };
 		const all = new Uint32Array(total * kernel.asked);
 		let at = 0;
 		for (const part of asked) {
@@ -465,7 +472,7 @@ export function createRecordRunner(
 			}
 			await pacer.submit(encoder.finish(), count);
 		}
-		if (failure) return null;
+		if (fault()) return null;
 		if (sink) {
 			status = { ...status, items: status.items + total };
 			return { records: nothing, rows: nothing };
@@ -573,6 +580,7 @@ export function createRecordRunner(
 			const { most, pack, onRoom } = input;
 			const together = Math.floor(batchItems / most);
 			let ended = false;
+			const fault = faults.since();
 			let busy = 0;
 			let now: Open<Request, Block> | null = null;
 			const idle: Slot[] = [];
@@ -589,6 +597,7 @@ export function createRecordRunner(
 				sinkLease: null,
 				records: [],
 				recordsLease: null,
+				closeTask: null,
 			};
 			/** Who still reads what was left. */
 			let holders = 0;
@@ -596,6 +605,8 @@ export function createRecordRunner(
 				if (busy) return;
 				const { device, lease, sinkLease, recordsLease } = own;
 				own.lease = null;
+				own.closeTask?.();
+				own.closeTask = null;
 				const [objects, buffers] = [own.groups.splice(0), own.buffers.splice(0)];
 				if (device) void letGo(device, { objects, buffers, leases: [lease] });
 				else lease?.release();
@@ -613,7 +624,7 @@ export function createRecordRunner(
 				close();
 			};
 			busy++;
-			const ready = open(pack, () => ended, own)
+			const ready = open(pack, () => ended, own, fault)
 				.catch((error) => refuse(`gpu-pack: ${String(error).slice(0, 200)}`))
 				.then((opened) => {
 					busy--;
@@ -650,7 +661,7 @@ export function createRecordRunner(
 						if (words) asked.push(words);
 						if (!words || ended) return refuseAll(batch);
 					}
-				const read = await trace(opened as unknown as Open<never, never>, slot, asked);
+				const read = await trace(opened as unknown as Open<never, never>, slot, asked, fault);
 				if (ended || !read) return refuseAll(batch);
 				if (read === 'full') {
 					if (batch.length === 1) return refuseAll(batch);
@@ -705,7 +716,7 @@ export function createRecordRunner(
 
 			const helper = {
 				get room() {
-					return now && !failure ? BATCHES * together - out : 0;
+					return now && !fault() ? BATCHES * together - out : 0;
 				},
 				take(request: Request) {
 					if (!now?.task.accepts(request)) return Promise.resolve(null);
@@ -729,7 +740,7 @@ export function createRecordRunner(
 				},
 			};
 			const kept = () => {
-				if (ended || failure || !now?.sink) return null;
+				if (ended || fault() || !now?.sink) return null;
 				holders++;
 				let held = true;
 				return {
@@ -737,7 +748,7 @@ export function createRecordRunner(
 					...now.sink,
 					// Somebody may have taken them before.
 					records: own.records[0] ?? null,
-					failed: () => failure !== null,
+					failed: () => fault() !== null,
 					takeRecords() {
 						const lease = own.recordsLease;
 						own.recordsLease = null;
@@ -752,7 +763,7 @@ export function createRecordRunner(
 					},
 				};
 			};
-			return { ready, kept, helper: () => (ended || failure ? null : helper), end };
+			return { ready, kept, helper: () => (ended || fault() ? null : helper), end };
 		},
 	};
 }

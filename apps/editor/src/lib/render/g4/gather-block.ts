@@ -26,7 +26,7 @@ import {
 	type ReceiverGatherContext,
 } from './receiver-gather';
 import { hashString128 } from './measure-stage';
-import type { KeptLitWorld } from './kept-lit';
+import type { KeptLitWorld, LitLoan } from './kept-lit';
 import { gatherReflected, litPointsSteps, type LitPoints } from './reflected-gather';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
@@ -255,6 +255,8 @@ export type GatherBlocks = {
 	fromSamples(request: GatherRequest, samples: GatherSamples): Generator<void, GatherBlock, void>;
 	/** The photons that light a block of light that reflected once, the same for the whole batch. */
 	litSteps(request: GatherRequest, work: GatherWork): Generator<void, LitPoints, void>;
+	/** Lets go of the photons, for whoever opened this with room to keep them. */
+	close(): void;
 };
 
 export function openGatherBlocks(
@@ -271,7 +273,8 @@ export function openGatherBlocks(
 		return shading ? matteResponseOf(shading) : null;
 	});
 	/** Photons of the last few batches asked for: every block of a batch reads the same ones. */
-	const lit = new Map<string, LitPoints>();
+	const lit = new Map<string, { readonly points: LitPoints; readonly loan: LitLoan | null }>();
+	let closed = false;
 	const sheetPaths = [...sheets.byPath.keys()].sort();
 	const sheetIndexByPath = new Map(sheetPaths.map((path, index) => [path, index]));
 
@@ -284,14 +287,37 @@ export function openGatherBlocks(
 		const stream = index * GATHER_BATCHES + batch;
 		const key = `${stream}|${visit}`;
 		const known = lit.get(key);
-		if (known) return known;
+		if (known) return known.points;
 		const random = gatherStream(seed, -1, stream, visit);
-		const before = kept?.before(index, batch, visit) ?? null;
-		const points = yield* litPointsSteps(ctx, sheets, source, LIT_PHOTONS, random, work, before);
-		kept?.keep(index, batch, visit, points);
-		if (lit.size >= 2) lit.delete(lit.keys().next().value!);
-		lit.set(key, points);
-		return points;
+		const loan = kept?.loan(index, batch, visit, LIT_PHOTONS) ?? null;
+		let held = false;
+		try {
+			const points = yield* litPointsSteps(
+				ctx,
+				sheets,
+				source,
+				LIT_PHOTONS,
+				random,
+				work,
+				loan?.before,
+				loan?.trail ?? false,
+			);
+			// Two may trace a batch at once, and either would do.
+			const other = lit.get(key);
+			if (other) return other.points;
+			loan?.keep(points);
+			if (closed) return points;
+			if (lit.size >= 2) forget(lit.keys().next().value!);
+			lit.set(key, { points, loan });
+			held = true;
+			return points;
+		} finally {
+			if (!held) loan?.close();
+		}
+	}
+	function forget(key: string): void {
+		lit.get(key)?.loan?.close();
+		lit.delete(key);
 	}
 
 	/** Adds samples to a block, and what they show where eye paths see that for themselves. */
@@ -451,6 +477,11 @@ export function openGatherBlocks(
 	return {
 		fromSamples,
 		litSteps,
+		close() {
+			closed = true;
+			for (const key of [...lit.keys()]) forget(key);
+			kept?.close();
+		},
 		steps(request) {
 			if (request.batch === null) return direct(request);
 			const source = sources[request.source]!;

@@ -15,6 +15,27 @@ export type WorldObjects = ReadonlyMap<
 	}
 >;
 
+/**
+ * How near to a part of a grid something counts as inside it, in metres, where no coordinate is further
+ * than `reach` from zero. The kernels trace and note their rays in 32 bits: a start, a box and the end
+ * of a ray are each off by a few steps of their coordinates, and sixteen of them cover all of it.
+ */
+export const nearOf = (reach: number): number => 1e-3 + 2 ** -19 * reach;
+/** The largest distance from zero of a grid and of a box beside it, along any axis. */
+export function reachOf(
+	grid: { readonly from: Vec3; readonly scale: Vec3; readonly cells: Vec3 },
+	min: Vec3,
+	max: Vec3,
+): number {
+	let reach = 0;
+	for (let c = 0; c < 3; c++) {
+		const from = grid.from[c]!;
+		const to = from + grid.cells[c]! / grid.scale[c]!;
+		for (const at of [from, to, min[c]!, max[c]!]) reach = Math.max(reach, Math.abs(at));
+	}
+	return reach;
+}
+
 const worldKeys = new WeakMap<OpticalScene, { readonly epoch: object; readonly key: string }>();
 
 /**

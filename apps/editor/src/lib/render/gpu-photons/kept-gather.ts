@@ -10,7 +10,7 @@ import { GATHER_BATCHES, type GatherCells, type GatherSetup } from '../g4/gather
 import type { GatherSheets } from '../g4/receiver-gather';
 import { GATHERED_PLANE } from '../g4/solve-help';
 import { ValueHasher } from '../g4/value-hasher';
-import { worldObjects, type WorldObjects } from '../g4/world-objects';
+import { nearOf, reachOf, worldObjects, type WorldObjects } from '../g4/world-objects';
 import type { OpticalScene } from '../optics/scene';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import {
@@ -33,8 +33,6 @@ const OWNER = 'gpu-gather-kept';
 const RECOMPUTE_MS = 2500;
 const NONE = 0xffffffff;
 const UNIFORM_STRIDE = 256;
-/** How near to a cell of the grid something counts as inside it, in metres. */
-const NEAR_M = 1e-3;
 /** What an object of the World takes beside its text: its entry and two corners. */
 const OBJECT_BYTES = 200;
 
@@ -123,8 +121,9 @@ function gridOver({ corners }: GatherCells, sheets: GatherSheets): GatherGrid {
 		] as const)
 			take([0, 1, 2].map((c) => centre[c]! + a * u[c]! + b * v[c]!));
 	for (let c = 0; c < 3; c++) {
-		min[c]! -= 2 * NEAR_M;
-		max[c]! += 2 * NEAR_M;
+		const near = 2 * nearOf(Math.max(Math.abs(min[c]!), Math.abs(max[c]!)));
+		min[c]! -= near;
+		max[c]! += near;
 	}
 	const size = [0, 1, 2].map((c) => max[c]! - min[c]!);
 	const cells = [1, 1, 1];
@@ -152,8 +151,9 @@ function changedParts(before: WorldObjects, now: WorldObjects, grid: GatherGrid)
 			if ([0, 1, 2].some((c) => min[c]! < grid.min[c]! || max[c]! > grid.max[c]!)) return null;
 			const cell = (c: number, at: number) =>
 				Math.min(grid.cells[c]! - 1, Math.max(0, Math.floor((at - grid.min[c]!) * grid.scale[c]!)));
-			const lo = [0, 1, 2].map((c) => cell(c, min[c]! - NEAR_M));
-			const hi = [0, 1, 2].map((c) => cell(c, max[c]! + NEAR_M));
+			const near = nearOf(reachOf({ ...grid, from: grid.min }, min, max));
+			const lo = [0, 1, 2].map((c) => cell(c, min[c]! - near));
+			const hi = [0, 1, 2].map((c) => cell(c, max[c]! + near));
 			for (let z = lo[2]!; z <= hi[2]!; z++)
 				for (let y = lo[1]!; y <= hi[1]!; y++)
 					for (let x = lo[0]!; x <= hi[0]!; x++) {

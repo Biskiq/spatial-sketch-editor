@@ -108,6 +108,9 @@ export type LitTrail = {
 	/** Of each photon its point, or -1. */
 	readonly pointOf: Int32Array;
 };
+/** Bytes of the trail of `count` photons. */
+export const litTrailBytes = (count: number): number =>
+	4 * (MARK * (count + 1) + (WAY + 1) * count);
 export type LitBefore = LitPoints & {
 	readonly trail: LitTrail;
 	/** Whether nothing changed near this ray, which goes `far` along `direction`. */
@@ -152,11 +155,13 @@ export function* litPointsSteps(
 	random: GatherStream,
 	work: GatherWork,
 	before: LitBefore | null = null,
-): Generator<void, LitPoints & { readonly trail: LitTrail; readonly kept: number }, void> {
+	/** Whether to say how each photon went. */
+	trailed = true,
+): Generator<void, LitPoints & { readonly trail: LitTrail | null; readonly kept: number }, void> {
 	const points: LitPoint[] = [];
-	const marks = new Int32Array(MARK * (count + 1));
-	const ways = new Float32Array(WAY * count);
-	const pointOf = new Int32Array(count).fill(-1);
+	const marks = new Int32Array(trailed ? MARK * (count + 1) : 0);
+	const ways = new Float32Array(trailed ? WAY * count : 0);
+	const pointOf = new Int32Array(trailed ? count : 0).fill(-1);
 	let kept = 0;
 	const known = before?.traced === count ? before : null;
 	const isKnown = (i: number): boolean => {
@@ -171,11 +176,11 @@ export function* litPointsSteps(
 	const total = sheets.groups.reduce((sum, group) => sum + areaOf(group), 0);
 	for (let i = 0; i < count; i++) {
 		if (i % TRACE_STEP === 0) yield;
-		random.mark(marks, MARK * i);
+		if (trailed) random.mark(marks, MARK * i);
 		if (isKnown(i)) {
 			const { trail } = known!;
 			const own = trail.pointOf[i]!;
-			ways.set(trail.ways.subarray(WAY * i, WAY * (i + 1)), WAY * i);
+			if (trailed) ways.set(trail.ways.subarray(WAY * i, WAY * (i + 1)), WAY * i);
 			if (own >= 0) pointOf[i] = points.push(known!.points[own]!) - 1;
 			random.goTo(trail.marks, MARK * (i + 1));
 			kept++;
@@ -214,8 +219,10 @@ export function* litPointsSteps(
 			ray: { origin: at, direction, mip: 0, blockBackfaces: true, from },
 		});
 		const way = WAY * i;
-		ways.set(at, way);
-		ways.set(direction, way + 3);
+		if (trailed) {
+			ways.set(at, way);
+			ways.set(direction, way + 3);
+		}
 		ways[way + 6] = landed.status === 'hit' ? landed.hit.distance : Number.POSITIVE_INFINITY;
 		work.queries += 1;
 		work.triangles += landed.work.triangles;
@@ -229,7 +236,7 @@ export function* litPointsSteps(
 		if (!(cos > 1e-9)) continue;
 		const air = airTransmission(ctx, at, direction, hit.distance);
 		if (!(air > 0)) continue;
-		ways.set(s.direction, way + 7);
+		if (trailed) ways.set(s.direction, way + 7);
 		ways[way + 10] = 1;
 		const through = sourceVisibility(ctx, from, s.direction, random, work);
 		if (!through) continue;
@@ -259,6 +266,7 @@ export function* litPointsSteps(
 			density: cos / (exit * total),
 		});
 	}
+	if (!trailed) return { points, traced: count, trail: null, kept };
 	random.mark(marks, MARK * count);
 	return { points, traced: count, trail: { marks, ways, pointOf }, kept };
 }
