@@ -39,12 +39,14 @@ export type Solution = {
 	settledLocally: boolean;
 	/** Per patch: 1 when a lossless component with a source withholds it. */
 	withheld: Uint8Array;
+	/** Set where the links are on the device and it solved there. */
+	device?: true;
 	/** D2 accelerator diagnostics; null when the conventional sweep is the whole solve. */
 	multigrid: MultigridStats | null;
 	milliseconds: number;
 };
 
-const LOSSLESS = 1 - 1e-12;
+export const LOSSLESS = 1 - 1e-12;
 
 /** `F x` on the frozen reciprocal operator. */
 export function exchangeMultiply(op: Operator, x: Float64Array, out: Float64Array) {
@@ -230,7 +232,7 @@ export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
 }
 
 /** Light below this share of the brightest patch is too little to solve for on its own. */
-const LOCAL_FLOOR = 1e-6;
+export const LOCAL_FLOOR = 1e-6;
 
 /**
  * Whether what is left to pass on is little beside the light of the very patch it falls on. The

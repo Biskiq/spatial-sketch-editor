@@ -5,6 +5,7 @@
  * neither depends on which ray came first.
  */
 import { WEIGHT_STEP } from '../../diffuse/exchange';
+import { LOCAL_FLOOR } from '../../diffuse/solve';
 import { CHUNK_RAYS, LEFT_IN_AIR, POINT, RAY, rayWays } from './resident-display';
 
 /** Elements that one workgroup scans, counts or moves. */
@@ -518,3 +519,73 @@ fn guardRows(@builtin(global_invocation_id) id: vec3u) {
 }
 `,
 ].join('\n');
+
+/**
+ * The solve of `(I − K) x = b` with K = t · gives, where t is what a patch passes on over its area.
+ * Vectors lie one after the other in `v`: t, b, the weight w, and two that take turns.
+ */
+export const SOLVE_ROWS = [
+	UNIFORM,
+	/* wgsl */ `
+@group(0) @binding(1) var<storage, read> rows: array<u32>;
+@group(0) @binding(2) var<storage, read> pairs: array<vec2u>;
+@group(0) @binding(3) var<storage, read> gives: array<vec4f>;
+@group(0) @binding(4) var<storage, read_write> v: array<vec4f>;
+/** Greatest of: residual over weight, residual, x; rows that are not settled; q; w. */
+@group(0) @binding(5) var<storage, read_write> stats: array<atomic<u32>, 8>;
+struct Sums { s: vec3f, all: vec3f, links: u32 }
+fn sumsOf(i: u32, from_: u32) -> Sums {
+	var out = Sums(vec3f(0.), vec3f(0.), rows[i + 1u] - rows[i]);
+	for (var e = rows[i]; e < rows[i + 1u]; e++) {
+		let area = select(gives[e].xyz, gives[e].xxx, u.spare1 == 1u);
+		let x = v[from_ + pairs[e].y].xyz;
+		out.s += area * x;
+		out.all += area * abs(x);
+	}
+	return out;
+}
+/** What rounding may take from or add to a sum of so many terms, as a share of them all. */
+fn slack(links: u32) -> f32 { return (f32(links) + 8.) * 6e-8; }
+/** The bits of floats from zero up are in their order; those of what is no number come last. */
+fn greatest(at: u32, x: vec3f) {
+	let bits = bitcast<vec3u>(x) & vec3u(0x7fffffffu);
+	atomicMax(&stats[at], max(bits.x, max(bits.y, bits.z)));
+}
+@compute @workgroup_size(64) fn weighRows(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	let term = v[i].xyz * sumsOf(i, u.from_).s;
+	v[u.to + i] = vec4f(term, 0.);
+	v[2u * u.patches + i] += vec4f(term, 0.);
+}
+@compute @workgroup_size(64) fn limitRows(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	let w = v[2u * u.patches + i].xyz;
+	let sums = sumsOf(i, 2u * u.patches);
+	greatest(4u, v[i].xyz * sums.s / w * (1. + slack(sums.links)));
+	greatest(5u, w);
+}
+@compute @workgroup_size(64) fn stepRows(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	v[u.to + i] = vec4f(v[u.patches + i].xyz + v[i].xyz * sumsOf(i, u.from_).s, 0.);
+}
+@compute @workgroup_size(64) fn peakRows(@builtin(global_invocation_id) id: vec3u) {
+	if (id.x < u.patches) { greatest(2u, v[u.from_ + id.x].xyz); }
+}
+@compute @workgroup_size(64) fn lookRows(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	let b = v[u.patches + i].xyz;
+	let x = v[u.from_ + i].xyz;
+	let sums = sumsOf(i, u.from_);
+	let r = abs(b - x + v[i].xyz * sums.s);
+	let most = (r + slack(sums.links) * (abs(b) + abs(x) + v[i].xyz * sums.all)) * 1.000001;
+	greatest(0u, most / v[2u * u.patches + i].xyz);
+	greatest(1u, r);
+	let dim = ${LOCAL_FLOOR} * bitcast<f32>(atomicLoad(&stats[2]));
+	if (any(most > bitcast<f32>(u.spare2) * max(abs(x), vec3f(dim)))) { atomicAdd(&stats[3], 1u); }
+}
+`,
+].join('');

@@ -7,7 +7,7 @@
 import type { OpticalScene } from '../optics/scene';
 import { type CastWork, type ChordMode, type PatchSet, type RayRow, samplePatch } from './exchange';
 import { castReceiverRay, gatherRays, receiverKey } from './gather';
-import type { Operator } from './operator';
+import type { AnyOperator } from './operator';
 import type { Hierarchy } from './hierarchy';
 import type { MultigridStats } from './multigrid';
 import { stream, streamForKey, vec3 } from './random';
@@ -127,7 +127,7 @@ export type State = {
 	rows: RayRow[];
 	shadows: Map<string, ShadowRow[]>;
 	receivers: Map<string, ReceiverState>;
-	operator: Operator;
+	operator: AnyOperator;
 	/** WS8 chord weights the operator was built with; absent when no chord meets a patch. */
 	operatorChordMode?: ChordMode;
 	mediumKey?: string;
@@ -498,7 +498,7 @@ export async function displayPhase(
 }
 
 export function retainedTotal(
-	operator: Operator,
+	operator: AnyOperator,
 	gatherBytes: number,
 	rows: readonly RayRow[],
 	shadows: Map<string, ShadowRow[]>,

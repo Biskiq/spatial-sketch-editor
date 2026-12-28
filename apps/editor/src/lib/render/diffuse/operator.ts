@@ -29,7 +29,7 @@ import {
 	type RayRow,
 } from './exchange';
 import type { SummedRows } from './resident-exchange';
-import type { OwnLinks } from './resident-rays';
+import type { HeldLinks, OwnLinks } from './resident-rays';
 
 /** Exchange rays that the host holds, or what those on the device add up to. */
 export type ExchangeRows = readonly RayRow[] | SummedRows;
@@ -38,17 +38,12 @@ const isSummed = (rows: ExchangeRows): rows is SummedRows => 'patchAt' in rows;
 const countsOf = (rows: ExchangeRows): readonly { cast: number; accepted: number }[] =>
 	isSummed(rows) ? rows.rows : rows;
 
-export type Operator = {
+/** What is known of an operator without its entries. */
+type Totals = {
 	generation: number;
 	n: number;
 	/** Covered area: geometric area × accepted / cast. */
 	area: Float64Array;
-	rowPtr: Int32Array;
-	col: Int32Array;
-	/** F values (row-normalized reciprocal exchange areas), RGB mean when chromatic. */
-	value: Float64Array;
-	/** Per-entry F for each channel when a chromatic chord is present. */
-	valueRgb?: Float64Array;
 	/** Σj Fij after projection, and the raw hit fraction Σj F̂ij. */
 	rowSum: Float64Array;
 	rowSumRgb?: Float64Array;
@@ -65,13 +60,30 @@ export type Operator = {
 	device?: Pick<OwnLinks, 'steps' | 'off' | 'host'>;
 	bytes: number;
 };
+export type Operator = Totals & {
+	rowPtr: Int32Array;
+	col: Int32Array;
+	/** F values (row-normalized reciprocal exchange areas), RGB mean when chromatic. */
+	value: Float64Array;
+	/** Per-entry F for each channel when a chromatic chord is present. */
+	valueRgb?: Float64Array;
+};
+/** An operator whose entries stay on the device that assembled it. */
+export type HeldOperator = Totals & {
+	readonly nonzeros: number;
+	readonly links: HeldLinks;
+	/** `OwnLinks.parts` */
+	readonly parts: Uint32Array;
+};
+export type AnyOperator = Operator | HeldOperator;
+export const isHeld = (op: AnyOperator): op is HeldOperator => 'links' in op;
 
 /** Per-channel F for one operator entry (falls back to the neutral scalar). */
 export const operatorValue = (op: Operator, e: number, channel: number) =>
 	op.valueRgb ? op.valueRgb[e * 3 + channel]! : op.value[e]!;
-export const operatorRowSum = (op: Operator, i: number, channel: number) =>
+export const operatorRowSum = (op: AnyOperator, i: number, channel: number) =>
 	op.rowSumRgb ? op.rowSumRgb[i * 3 + channel]! : op.rowSum[i]!;
-export const operatorObserved = (op: Operator, i: number, channel: number) =>
+export const operatorObserved = (op: AnyOperator, i: number, channel: number) =>
 	op.observedRgb ? op.observedRgb[i * 3 + channel]! : op.observed[i]!;
 
 /** Hit counts per (i → j) from retained rows. */
@@ -418,51 +430,34 @@ export function operatorOfLinks(
 	exchange: SummedRows,
 	generation: number,
 	links: OwnLinks,
-): Operator {
-	const { count, ends, gives, rows, steps, off, host, components } = links;
+): HeldOperator {
+	const { count, rows, parts, steps, off, host, components, held } = links;
 	const n = set.patches.length;
 	const channels = chromaticSums(exchange) ? 3 : 1;
 	const area = coveredArea(set, exchange);
-	const rowPtr = new Int32Array(n + 1);
-	const col = new Int32Array(count);
-	const value = new Float64Array(count);
-	const valueRgb = channels === 3 ? new Float64Array(3 * count) : null;
 	const rowSum = new Float64Array(n);
 	const rowSumRgb = channels === 3 ? new Float64Array(3 * n) : null;
 	const observed = new Float64Array(n);
 	const observedRgb = channels === 3 ? new Float64Array(3 * n) : null;
 	let projectionMass = 0;
 	let rawMass = 0;
-	for (let e = 0; e < count; e++) {
-		const i = ends[2 * e]!;
-		rowPtr[i + 1]!++;
-		col[e] = ends[2 * e + 1]!;
+	for (let i = 0; i < n; i++)
 		for (let c = 0; c < channels; c++) {
-			const f = area[i]! > 0 ? gives[4 * e + c]! / area[i]! : 0;
-			value[e]! += f / channels;
-			rowSum[i]! += f / channels;
-			if (valueRgb) valueRgb[3 * e + c] = f;
-			if (rowSumRgb) rowSumRgb[3 * i + c]! += f;
-		}
-	}
-	for (let i = 0; i < n; i++) {
-		rowPtr[i + 1]! += rowPtr[i]!;
-		for (let c = 0; c < channels; c++) {
-			const seen = area[i]! > 0 ? rows[12 * i + 8 + c]! / area[i]! : 0;
-			observed[i]! += seen / channels;
-			if (observedRgb) observedRgb[3 * i + c] = seen;
+			const share = (at: number) => (area[i]! > 0 ? rows[12 * i + at + c]! / area[i]! : 0);
+			rowSum[i]! += share(0) / channels;
+			if (rowSumRgb) rowSumRgb[3 * i + c] = share(0);
+			observed[i]! += share(8) / channels;
+			if (observedRgb) observedRgb[3 * i + c] = share(8);
 			projectionMass += rows[12 * i + 4 + c]!;
 			rawMass += rows[12 * i + 8 + c]!;
 		}
-	}
 	return {
 		generation,
 		n,
+		nonzeros: count,
 		area,
-		rowPtr,
-		col,
-		value,
-		...(valueRgb ? { valueRgb } : {}),
+		links: held,
+		parts,
 		rowSum,
 		...(rowSumRgb ? { rowSumRgb } : {}),
 		observed,
@@ -478,14 +473,53 @@ export function operatorOfLinks(
 		})),
 		device: { steps, off, host },
 		bytes:
+			3 * n * 8 + parts.byteLength + (rowSumRgb?.byteLength ?? 0) + (observedRgb?.byteLength ?? 0),
+	};
+}
+
+/** The operator with its entries, for who needs them on the host; `null` where they are gone. */
+export async function operatorRows(op: AnyOperator): Promise<Operator | null> {
+	if (!isHeld(op)) return op;
+	const read = await op.links.rows();
+	if (!read) return null;
+	const { links, nonzeros, parts, ...totals } = op;
+	const { n, area } = op;
+	const { ends, gives } = read;
+	const rowPtr = new Int32Array(n + 1);
+	const col = new Int32Array(nonzeros);
+	const value = new Float64Array(nonzeros);
+	const channels = op.rowSumRgb ? 3 : 1;
+	const valueRgb = channels === 3 ? new Float64Array(3 * nonzeros) : null;
+	const rowSum = new Float64Array(n);
+	const rowSumRgb = channels === 3 ? new Float64Array(3 * n) : null;
+	for (let e = 0; e < nonzeros; e++) {
+		const i = ends[2 * e]!;
+		rowPtr[i + 1]!++;
+		col[e] = ends[2 * e + 1]!;
+		for (let c = 0; c < channels; c++) {
+			const f = area[i]! > 0 ? gives[4 * e + c]! / area[i]! : 0;
+			value[e]! += f / channels;
+			rowSum[i]! += f / channels;
+			if (valueRgb) valueRgb[3 * e + c] = f;
+			if (rowSumRgb) rowSumRgb[3 * i + c]! += f;
+		}
+	}
+	for (let i = 0; i < n; i++) rowPtr[i + 1]! += rowPtr[i]!;
+	return {
+		...totals,
+		rowPtr,
+		col,
+		value,
+		...(valueRgb ? { valueRgb } : {}),
+		rowSum,
+		...(rowSumRgb ? { rowSumRgb } : {}),
+		bytes:
+			op.bytes +
 			rowPtr.byteLength +
 			col.byteLength +
 			value.byteLength +
-			3 * n * 8 +
 			(6 * 8 + 1) * n +
-			(valueRgb?.byteLength ?? 0) +
-			(rowSumRgb?.byteLength ?? 0) +
-			(observedRgb?.byteLength ?? 0),
+			(valueRgb?.byteLength ?? 0),
 	};
 }
 

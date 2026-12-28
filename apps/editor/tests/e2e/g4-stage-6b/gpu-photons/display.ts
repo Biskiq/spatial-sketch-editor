@@ -8,7 +8,8 @@ import type { DisplayProduct, DisplayRequest } from '$lib/render/diffuse/display
 import { recordedSamples } from '$lib/render/diffuse/display-pages';
 import { displayPointKey, gatherDisplay } from '$lib/render/diffuse/display';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
-import { buildOperator } from '$lib/render/diffuse/operator';
+import { buildOperator, isHeld, operatorRows } from '$lib/render/diffuse/operator';
+import { solve as solveExactly } from '$lib/render/diffuse/solve';
 import type { PointHelp } from '$lib/render/diffuse/point-blocks';
 import type { GatherAsked, ResidentRays } from '$lib/render/diffuse/resident-rays';
 import type { PatchSet } from '$lib/render/diffuse/exchange';
@@ -206,7 +207,7 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 		const other = open();
 		const whole = display;
 		display = { ...display, sites: [], charts: null };
-		const { ms } = await solve(other, [], Infinity, false, true);
+		const { ms, result } = await solve(other, [], Infinity, false, true);
 		display = whole;
 		const [a, b] = [engine.solve()!, other.engine.solve()!];
 		const unlike = (x: ArrayLike<number> | undefined, y: ArrayLike<number> | undefined) => {
@@ -225,7 +226,16 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			}
 			return x.length === y.length ? off / most : Infinity;
 		};
-		const [p, q] = [a.state.operator, b.state.operator];
+		const held = isHeld(a.state.operator);
+		const [p, q] = [(await operatorRows(a.state.operator))!, (await operatorRows(b.state.operator))!];
+		if (result === 'cancelled') throw new Error('cancelled');
+		// The same links in 64 bits, to far less than the tolerance: no light may be further off than was proved.
+		const { rho, send = rho, h0 } = result.patches;
+		const exact = solveExactly(p, send, h0, null, { tolerance: 1e-11, maxSweeps: 4000, solver: 'sweep' }, undefined, null, rho);
+		const { x } = a.published;
+		const proved = a.published.result.solve;
+		let error = 0;
+		for (let k = 0; k < x.length; k++) error = Math.max(error, Math.abs(x[k]! - exact.x[k]!));
 		const there = a.state.exchange;
 		// What the host makes of the sums, in 64 bits: that of its own rays to the last bit.
 		const summed = there && buildOperator(a.state.set, there, 0, 'balance', sources.fog);
@@ -261,6 +271,9 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			lampKinds: [...(a.state.lamps?.lamps.values() ?? [])].map(({ light }) => light.kind),
 			/** A warm start ends elsewhere within the tolerance. */
 			lightApart: far(a.published.x, b.published.x),
+			/** Whether links and solve stayed on the device, and what that proved. */
+			held,
+			solve: { device: !!proved.device, steps: proved.sweeps, status: proved.status, q: proved.q, bound: proved.bound, error, exact: exact.bound },
 			heldMs: Math.round(ms),
 		};
 	};

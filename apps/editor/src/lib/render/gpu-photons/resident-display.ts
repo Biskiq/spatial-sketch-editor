@@ -15,6 +15,7 @@ import { hemisphereOf, type PointOccurrences } from '../diffuse/point-blocks';
 import {
 	bringsWays,
 	OWN_WAYS,
+	type HeldLinks,
 	type OwnLinks,
 	SHADOW_WAYS,
 	RESIDENT_RAY_BYTES,
@@ -48,7 +49,15 @@ import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import type { Fog } from '../weather/bounds';
 import { WEIGHT_STEP } from '../diffuse/exchange';
-import { assembleLinks, openOperatorKernels, type OperatorKernels } from './resident-operator';
+import {
+	assembleLinks,
+	type LinkBuffers,
+	openOperatorKernels,
+	type OperatorKernels,
+	SOLVE_VECTORS,
+	solveLinks,
+	type SolveMemory,
+} from './resident-operator';
 import {
 	AIR_ROWS,
 	CAST_AIMED,
@@ -102,6 +111,9 @@ const FEWEST_ODDS = 262_144;
 /** What a store costs to cast again, for whoever decides what to give up. */
 const RECAST_MS = 1500;
 
+/** Links kept: those of the solve on show, and of the one before. What it costs to have them anew. */
+const HELD_LINKS = 2;
+const LINKS_MS = 100;
 /** How long to wait for buffers that were let go. */
 const LEAVING_MS = 250;
 /** Refusals that go away with less in the store. */
@@ -328,6 +340,10 @@ export function createResidentDisplay(options: {
 	const { capacity } = options;
 	const faults = createFaults();
 	const stores = new Map<number, Store>();
+	/** Links that are kept, those used last at the end, and which are in use. */
+	type Held = { readonly device: GpuDevice; close(): void; bytes(): number };
+	const held = new Set<Held>();
+	let using: Held | null = null;
 	const generationOf = new WeakMap<ResidentRays, { store: Store; own: Generation }>();
 	const paces = new Map<KernelName, Pace>();
 	const counts = {
@@ -356,6 +372,7 @@ export function createResidentDisplay(options: {
 		void device.lost.then(() => {
 			for (const store of [...stores.values()])
 				if (store.device === device) void drop(store, 'gpu-lost');
+			for (const links of [...held]) if (links.device === device) links.close();
 			if (gone()) faults.note('gpu-lost');
 		});
 		device.addEventListener('uncapturederror', ({ error }) =>
@@ -522,7 +539,7 @@ export function createResidentDisplay(options: {
 	}
 	/** Buffers of these sizes. Without room for them the leases go too. */
 	async function scratch(
-		{ device }: Store,
+		{ device }: Pick<Store, 'device'>,
 		sizes: readonly number[],
 		leases: readonly (CapacityLease | null)[] = [],
 		usage: number = USAGE.storage | USAGE.from | USAGE.to,
@@ -543,14 +560,22 @@ export function createResidentDisplay(options: {
 		capacity?.noteShortage();
 		throw new Refused('out-of-memory');
 	}
-	const write = (store: Store, buffer: GpuBuffer, at: number, data: Uint32Array | Float32Array) => {
+	const write = (
+		store: Pick<Store, 'device'>,
+		buffer: GpuBuffer,
+		at: number,
+		data: Uint32Array | Float32Array,
+	) => {
 		if (!data.length) return;
 		store.device.queue.writeBuffer(buffer, at, data);
 		counts.writtenBytes += data.byteLength;
 	};
 
 	/** Buffers of one piece of work, which all go when it is over. */
-	function scope(store: Store) {
+	function scope(
+		store: Pick<Store, 'device' | 'fault'>,
+		as: 'reproducible-cache' | 'job-scratch' = 'job-scratch',
+	) {
 		const buffers: GpuBuffer[] = [];
 		const objects: unknown[] = [];
 		const leases: (CapacityLease | null)[] = [];
@@ -558,7 +583,7 @@ export function createResidentDisplay(options: {
 			objects,
 			async make(sizes: readonly number[], usage?: number): Promise<GpuBuffer[]> {
 				const gpu = sizes.reduce((sum, size) => sum + size, 0);
-				const lease = await leased(gpu, 'job-scratch');
+				const lease = await leased(gpu, as);
 				const made = await scratch(store, sizes, [lease], usage);
 				leases.push(lease);
 				buffers.push(...made);
@@ -569,10 +594,10 @@ export function createResidentDisplay(options: {
 				for (const [i, part] of data.entries()) write(store, made[i]!, 0, part);
 				return made;
 			},
-			async read(from: GpuBuffer, bytes: number): Promise<ArrayBuffer> {
+			async read(from: GpuBuffer, bytes: number, at = 0): Promise<ArrayBuffer> {
 				const [into] = await this.make([bytes], USAGE.read | USAGE.to);
 				const encoder = store.device.createCommandEncoder();
-				encoder.copyBufferToBuffer(from, 0, into!, 0, bytes);
+				encoder.copyBufferToBuffer(from, at, into!, 0, bytes);
 				store.device.queue.submit([encoder.finish()]);
 				await into!.mapAsync(MAP_READ, 0, bytes);
 				const copy = into!.getMappedRange(0, bytes).slice(0);
@@ -1707,13 +1732,17 @@ export function createResidentDisplay(options: {
 		list.set(bitsOf(Float32Array.from(airRows(fog))), 2 * chunks.length);
 		const patchAt = new Uint32Array(seatCount(own.seats)).fill(NOBODY);
 		for (const [i, seat] of own.seats.of.entries()) patchAt[seat] = i;
-		const held = (name: Tables) => store.held.get(name)!.buffer;
+		const table = (name: Tables) => store.held.get(name)!.buffer;
 		const mine = scope(store);
+		const keep = scope(store, 'reproducible-cache');
+		// Those that were last used longest ago make way before the new ones are made.
+		for (const old of [...held].slice(0, Math.max(0, held.size + 1 - HELD_LINKS))) old.close();
 		try {
-			return await assembleLinks(
+			const made = await assembleLinks(
 				store.device,
 				operator,
 				mine,
+				keep,
 				() => scope(store),
 				{
 					list,
@@ -1723,21 +1752,109 @@ export function createResidentDisplay(options: {
 					steps: Float32Array.from(areas, (area) => area * WEIGHT_STEP),
 					most,
 					held: {
-						points: held('points'),
-						ways: held('ways'),
-						rays: held('rays'),
-						odds: held('odds'),
+						points: table('points'),
+						ways: table('ways'),
+						rays: table('rays'),
+						odds: table('odds'),
 					},
 				},
 				checkpoint,
 			);
+			if (!made) {
+				keep.close();
+				return null;
+			}
+			const { links: buffers, ...rest } = made;
+			return { ...rest, held: hold(store, operator, buffers, keep) };
 		} catch (error) {
+			keep.close();
 			// The rays are as sound as before: only this has no room.
 			if (error instanceof Refused && LACKS_ROOM.has(error.message)) return null;
 			throw error;
 		} finally {
 			mine.close();
 		}
+	}
+
+	/** Keeps links on the device, for as long as others leave them room. */
+	function hold(
+		{ device, fault }: Store,
+		kernels: OperatorKernels,
+		buffers: LinkBuffers,
+		keep: Scope,
+	): HeldLinks {
+		const { patches, count, rows, pairs, gives } = buffers;
+		let memory: SolveMemory | null = null;
+		let bytes = rows.size + pairs.size + gives.size;
+		const id = `${OWNER}:${++serial}`;
+		const own = {
+			device,
+			close() {
+				if (!held.delete(own)) return;
+				capacity?.unregisterCache(id);
+				keep.close();
+			},
+			bytes: () => bytes,
+		};
+		held.add(own);
+		capacity?.registerCache({
+			id,
+			owner: OWNER,
+			bytes: { gpu: bytes, cpu: 0 },
+			recomputeCostMs: LINKS_MS,
+			isPinned: () => using === own,
+			evict: own.close,
+		});
+		const there = () => held.has(own) && !fault();
+		const use = <T>(work: (mine: Scope) => Promise<T | null>) =>
+			alone(
+				() => null,
+				async () => {
+					if (!there()) return null;
+					held.delete(own);
+					held.add(own);
+					capacity?.touchCache(id);
+					using = own;
+					const mine = scope({ device, fault });
+					try {
+						return await work(mine);
+					} catch (error) {
+						if (fault()) own.close();
+						throw error;
+					} finally {
+						using = null;
+						mine.close();
+					}
+				},
+			);
+		return {
+			there,
+			rows: () =>
+				use(async (mine) => {
+					const [ends, area] = await Promise.all([
+						mine.read(pairs, 8 * Math.max(1, count)),
+						mine.read(gives, 16 * Math.max(1, count)),
+					]);
+					return {
+						ends: new Uint32Array(ends).subarray(0, 2 * count),
+						gives: new Float32Array(area).subarray(0, 4 * count),
+					};
+				}),
+			solve: (asked) =>
+				use(async (mine) => {
+					if (!memory) {
+						const sizes = [16 * SOLVE_VECTORS * patches, 32];
+						const [v, stats] = await keep.make(sizes);
+						memory = { v: v!, stats: stats!, weighed: null, last: null };
+						bytes += v!.size + stats!.size;
+						capacity?.resizeCache(id, { gpu: bytes, cpu: 0 });
+					}
+					return solveLinks(device, kernels, mine, buffers, memory, {
+						...asked,
+						checkpoint: stopping(asked.checkpoint),
+					});
+				}),
+		};
 	}
 
 	// ——— One at a time ———
@@ -1795,7 +1912,9 @@ export function createResidentDisplay(options: {
 				...counts,
 				stores: all.length,
 				generations: all.reduce((sum, { generations }) => sum + generations.size, 0),
-				bytes: all.reduce((sum, store) => sum + bytesOf(store).gpu, 0),
+				bytes:
+					all.reduce((sum, store) => sum + bytesOf(store).gpu, 0) +
+					[...held].reduce((sum, links) => sum + links.bytes(), 0),
 			};
 		},
 		/** For the updates of one scene. */

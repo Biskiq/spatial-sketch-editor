@@ -12,7 +12,7 @@ import {
 	balanceSteps,
 	exchanged,
 } from '../diffuse/balance';
-import type { OwnLinks } from '../diffuse/resident-rays';
+import type { LinkSolution, LinkSolve, OwnLinks } from '../diffuse/resident-rays';
 import { Pacer } from '../diffuse/pacer';
 import { createPacer, type Pace } from '../gpu-view/batches';
 import {
@@ -37,6 +37,7 @@ import {
 	PAIR_KEYS,
 	PUT_LINKS,
 	SCAN,
+	SOLVE_ROWS,
 	SUM_LINKS,
 	SUM_ROWS,
 	TAKE_OFF,
@@ -92,6 +93,11 @@ const KERNELS = {
 	putLinks: [PUT_LINKS, 'rw'],
 	holdRows: [GUARD_ROWS, 'rrrrwww'],
 	guardRows: [GUARD_ROWS, 'rrrrwww'],
+	weighRows: [SOLVE_ROWS, 'rrrww'],
+	limitRows: [SOLVE_ROWS, 'rrrww'],
+	stepRows: [SOLVE_ROWS, 'rrrww'],
+	peakRows: [SOLVE_ROWS, 'rrrww'],
+	lookRows: [SOLVE_ROWS, 'rrrww'],
 } as const;
 type Name = keyof typeof KERNELS;
 export type OperatorKernels = Record<
@@ -128,7 +134,7 @@ export type OperatorScope = {
 	readonly objects: unknown[];
 	make(sizes: readonly number[], usage?: number): Promise<GpuBuffer[]>;
 	filled(...data: readonly (Uint32Array | Float32Array)[]): Promise<GpuBuffer[]>;
-	read(from: GpuBuffer, bytes: number): Promise<ArrayBuffer>;
+	read(from: GpuBuffer, bytes: number, at?: number): Promise<ArrayBuffer>;
 };
 
 type Step = {
@@ -248,11 +254,13 @@ export async function assembleLinks(
 	device: GpuDevice,
 	kernels: OperatorKernels,
 	own: OperatorScope,
+	/** For the links, which outlast this. */
+	keep: OperatorScope,
 	/** For what is only needed for a while. */
 	open: () => OperatorScope & { close(): void },
 	input: LinksInput,
 	checkpoint: () => Promise<void>,
-): Promise<OwnLinks | null> {
+): Promise<(Omit<OwnLinks, 'held'> & { readonly links: LinkBuffers }) | null> {
 	const { chunks, most, held, airs } = input;
 	const n = input.steps.length;
 	const bits = Math.max(1, Math.ceil(Math.log2(n)));
@@ -264,7 +272,7 @@ export async function assembleLinks(
 	} finally {
 		first.close();
 	}
-	async function assemble(): Promise<OwnLinks | null> {
+	async function assemble() {
 		const send = () => to.send(checkpoint);
 		const few = (count: number, by = 64) => Math.ceil(count / by);
 
@@ -295,7 +303,7 @@ export async function assembleLinks(
 			levelBytes(both + 1),
 			4 * (both + 1),
 		]);
-		const [rows] = await own.make([levelBytes(n + 1)]);
+		const [rows] = await keep.make([levelBytes(n + 1)]);
 		to.add('pairKeys', [runs!, one!], few(count!), count!, { count: count!, bits });
 		let [from, into] = [one!, two!];
 		for (let shift = 0; shift < 2 * bits; shift += DIGIT) {
@@ -314,8 +322,8 @@ export async function assembleLinks(
 		device.queue.submit([encoder.finish()]);
 		const links = new Uint32Array(await own.read(last!, 4))[0]!;
 
-		const [pairs, seen, mean, budget, scaleA, scaleB, logs, off, stats] = await own.make([
-			8 * Math.max(1, links),
+		const [pairs, gives] = await keep.make([8 * Math.max(1, links), 16 * Math.max(1, links)]);
+		const [seen, mean, budget, scaleA, scaleB, logs, off, stats] = await own.make([
 			16 * Math.max(1, links),
 			16 * Math.max(1, links),
 			16 * n,
@@ -362,6 +370,7 @@ export async function assembleLinks(
 			await send();
 			changed = new Uint32Array(await own.read(stats!, 8))[0]!;
 		}
+		const parts = new Uint32Array(await own.read(labels, 16 * n));
 		const finding = [off!, logs!, labels, budget!, past!, stats!, sizes!, bad!];
 		to.add('countParts', finding, few(n), n, patches);
 
@@ -394,7 +403,7 @@ export async function assembleLinks(
 		// The scales that were judged, not those of the step that judged them.
 		const judged = next;
 
-		const [gives, hold, given] = await own.make([16 * Math.max(1, links), 16 * n, 48 * n]);
+		const [hold, given] = await own.make([16 * n, 48 * n]);
 		to.add('giveLinks', [pairs!, mean!, judged, gives!], few(links), links, { count: links });
 		const components: PartReport[] = [];
 		to.add('markOff', finding, few(n), n, patches);
@@ -444,21 +453,134 @@ export async function assembleLinks(
 		to.add('holdRows', guard, few(n), links, patches);
 		to.add('guardRows', guard, few(n), links, patches);
 		await send();
-		const [ends, gone, rowsGiven] = await Promise.all([
-			own.read(pairs!, 8 * Math.max(1, links)),
-			own.read(gives!, 16 * Math.max(1, links)),
-			own.read(given!, 48 * n),
-		]);
 		return {
 			count: links,
-			ends: new Uint32Array(ends).subarray(0, 2 * links),
-			gives: new Float32Array(gone).subarray(0, 4 * links),
-			rows: new Float32Array(rowsGiven),
+			links: { patches: n, count: links, rows: rows!, pairs: pairs!, gives: gives! },
+			rows: new Float32Array(await own.read(given!, 48 * n)),
+			parts,
 			steps: taken,
 			off: left,
 			host,
 			components,
 		};
+	}
+}
+
+export type LinkBuffers = {
+	readonly patches: number;
+	readonly count: number;
+	readonly rows: GpuBuffer;
+	readonly pairs: GpuBuffer;
+	readonly gives: GpuBuffer;
+};
+/** What a solve leaves for the next one of the same links. */
+export type SolveMemory = {
+	/** The vectors of `SOLVE_ROWS`. */
+	readonly v: GpuBuffer;
+	readonly stats: GpuBuffer;
+	/** What the weight is for, how far one step shrinks an error, and the greatest weight. */
+	weighed: { readonly passes: Float64Array; readonly q: number; readonly most: number } | null;
+	/** The solution there, and which of the last two vectors has it. */
+	last: { readonly x: Float64Array; readonly slot: number } | null;
+};
+export const SOLVE_VECTORS = 5;
+/** Terms of the weight, as in `diffuse/solve.ts`. */
+const TERMS = 64;
+/** Steps between two looks at the residual, and how many a solve gets before the host takes over. */
+const SOLVE_STEPS = 16;
+const MOST_STEPS = 512;
+
+const same = (a: Float64Array, b: Float64Array) =>
+	a === b || (a.length === b.length && a.every((v, i) => Object.is(v, b[i])));
+
+/**
+ * Plain steps to the fixed point, which lose nothing to the order of rows. The proof is that of
+ * `diffuse/solve.ts`: a residual weighed by w bounds the error, for any w that a step shrinks. Both
+ * sides of it are rounded up by what sums of 32 bits can be off, so it holds for these links as
+ * they are. `null` where no weight shrinks or a number is none.
+ */
+export async function solveLinks(
+	device: GpuDevice,
+	kernels: OperatorKernels,
+	own: OperatorScope,
+	{ patches, count, rows, pairs, gives }: LinkBuffers,
+	memory: SolveMemory,
+	{ passes, b, x0, grey, tolerance, checkpoint }: LinkSolve,
+): Promise<LinkSolution | null> {
+	const n = patches;
+	const { v, stats } = memory;
+	const to = recorder(device, kernels, own);
+	const send = () => to.send(checkpoint);
+	const bound = [rows, pairs, gives, v, stats];
+	const groups = Math.ceil(n / 64);
+	const put = (slot: number, values: Float64Array | null) => {
+		const four = new Float32Array(4 * n);
+		if (values) for (let i = 0; i < n; i++) four.set(values.subarray(3 * i, 3 * i + 3), 4 * i);
+		else four.fill(1);
+		device.queue.writeBuffer(v, 16 * n * slot, four);
+	};
+	const uniforms = {
+		patches: n,
+		spare1: grey ? 1 : 0,
+		spare2: new Uint32Array(Float32Array.of(tolerance).buffer)[0]!,
+	};
+	const step = (name: Name, from = 0, into = 0) =>
+		to.add(name, bound, groups, name === 'peakRows' ? n : count, {
+			...uniforms,
+			from: n * from,
+			to: n * into,
+		});
+	const clear = () => device.queue.writeBuffer(stats, 0, new Uint32Array(8));
+
+	if (!memory.weighed || !same(memory.weighed.passes, passes)) {
+		memory.weighed = memory.last = null;
+		put(0, passes);
+		put(2, null);
+		put(3, null);
+		clear();
+		for (let k = 1; k < TERMS; k++) step('weighRows', k % 2 ? 3 : 4, k % 2 ? 4 : 3);
+		step('limitRows');
+		await send();
+		const [q, most] = new Float32Array(await own.read(stats, 32)).subarray(4, 6);
+		if (!(q! < 1) || !(most! < Infinity)) return null;
+		memory.weighed = { passes, q: q!, most: most! };
+	}
+	const { q, most } = memory.weighed;
+	put(1, b);
+	let slot = memory.last?.slot ?? 3;
+	if (!x0 || memory.last?.x !== x0) put(slot, x0 ?? b);
+	memory.last = null;
+	let peakOfB = 0;
+	for (const value of b) peakOfB = Math.max(peakOfB, value);
+	for (let steps = 0; ; ) {
+		clear();
+		step('peakRows', slot);
+		step('lookRows', slot);
+		await send();
+		const [seen, light] = await Promise.all([
+			own.read(stats, 32),
+			own.read(v, 16 * n, 16 * n * slot),
+		]);
+		const [weighed, residual, peak] = new Float32Array(seen);
+		const loose = new Uint32Array(seen)[3]!;
+		if (!(weighed! < Infinity && peak! < Infinity)) return null;
+		const error = (most * weighed!) / (1 - q);
+		const settled = error <= tolerance * Math.max(peak!, peakOfB, 1e-30) && !loose;
+		if (settled || steps >= MOST_STEPS) {
+			const four = new Float32Array(light);
+			const x = Float64Array.from(
+				{ length: 3 * n },
+				(_, k) => four[4 * Math.floor(k / 3) + (k % 3)]!,
+			);
+			memory.last = { x, slot };
+			return { x, residual: residual!, bound: error, q, steps, settled };
+		}
+		for (let k = 0; k < SOLVE_STEPS; k++) {
+			const into = slot === 3 ? 4 : 3;
+			step('stepRows', slot, into);
+			slot = into;
+		}
+		steps += SOLVE_STEPS;
 	}
 }
 

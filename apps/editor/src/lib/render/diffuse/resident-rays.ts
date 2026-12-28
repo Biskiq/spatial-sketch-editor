@@ -108,14 +108,44 @@ export type RaySums = {
 };
 
 /** What patches exchange, assembled and balanced where the rays are. */
+export type LinkSolve = {
+	/** What of its light each patch passes on over its area; what it gives out; three each. */
+	readonly passes: Float64Array;
+	readonly b: Float64Array;
+	readonly x0: Float64Array | null;
+	/** Whether the first colour stands for all. */
+	readonly grey: boolean;
+	readonly tolerance: number;
+	readonly checkpoint: () => Promise<void>;
+};
+export type LinkSolution = {
+	readonly x: Float64Array;
+	readonly residual: number;
+	/** No value is further from the solution of these very links, rounding on the device included. */
+	readonly bound: number;
+	readonly q: number;
+	readonly steps: number;
+	/** Whether the bound and every patch on its own are within the tolerance. */
+	readonly settled: boolean;
+};
+/** Links on the device. They may go when others need the room; then whoever asks gets `null`. */
+export type HeldLinks = {
+	there(): boolean;
+	/** Brings to the host of each its row and its patch, in ascending order, and what it gives over
+	 * for three colours and nothing. Both directions have the same. */
+	rows(): Promise<{ readonly ends: Uint32Array; readonly gives: Float32Array } | null>;
+	/** Solves for the light that patches send. */
+	solve(asked: LinkSolve): Promise<LinkSolution | null>;
+};
+
 export type OwnLinks = {
 	readonly count: number;
-	/** Of each link its row and its patch, in ascending order. */
-	readonly ends: Uint32Array;
-	/** Area that each gives over, for three colours and nothing. Both directions have the same. */
-	readonly gives: Float32Array;
+	/** The links themselves, where they were put together. */
+	readonly held: HeldLinks;
 	/** Of each row what it gives, how far that is off link by link, and what it saw; four numbers each. */
 	readonly rows: Float32Array;
+	/** The part of each row by the number of its first row; four per row, for three colours and nothing. */
+	readonly parts: Uint32Array;
 	/** Steps of scaling, and how many rows and colours those left unsettled. */
 	readonly steps: number;
 	readonly off: number;

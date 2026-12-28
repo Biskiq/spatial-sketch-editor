@@ -22,7 +22,16 @@ import {
 } from './exchange';
 import { closureOf } from './closure';
 import { applyGather, compressGather } from './gather';
-import { dimmedSums, operatorOfLinks, operatorSteps } from './operator';
+import { solveHeld } from './held-solve';
+import {
+	type AnyOperator,
+	dimmedSums,
+	isHeld,
+	type Operator,
+	operatorOfLinks,
+	operatorRows,
+	operatorSteps,
+} from './operator';
 import {
 	residentExchangePhase,
 	residentLinks,
@@ -394,13 +403,14 @@ export class DiffuseEngine {
 		const out = new Set<ArrayBufferLike>([
 			s.x.buffer,
 			s.operator.area.buffer,
-			s.operator.value.buffer,
-			s.operator.col.buffer,
-			s.operator.rowPtr.buffer,
 			s.operator.rowSum.buffer,
 			s.operator.observed.buffer,
 		]);
-		for (const a of [s.operator.valueRgb, s.operator.rowSumRgb, s.operator.observedRgb])
+		const { operator } = s;
+		const entries = isHeld(operator)
+			? []
+			: [operator.value, operator.col, operator.rowPtr, operator.valueRgb];
+		for (const a of [...entries, operator.rowSumRgb, operator.observedRgb])
 			if (a) out.add(a.buffer);
 		for (const row of s.rows)
 			for (const a of [
@@ -457,7 +467,8 @@ export class DiffuseEngine {
 
 	/** The solve on screen with the display of one level, for whoever carries it through an edit. */
 	live(level: 'coarse' | 'fine'):
-		| (Omit<LiveSolve, 'scene' | 'sites' | 'charts' | 'chartOwners' | 'display'> & {
+		| (Omit<LiveSolve, 'scene' | 'sites' | 'charts' | 'chartOwners' | 'display' | 'operator'> & {
+				readonly operator: AnyOperator;
 				readonly display: import('./display').DisplayState;
 				readonly exchange: ResidentExchange | null;
 		  })
@@ -853,26 +864,33 @@ export class DiffuseEngine {
 			const links = await residentLinks(set, exchange, fog, checkpoint);
 			return links && operatorOfLinks(set, exchange, ++this.#generation, links);
 		};
-		const operator =
+		const ownOperator = () =>
+			runWith(
+				operatorSteps(set, exchange ?? rows, ++this.#generation, o.projection, fog, chordMode),
+				checkpoint,
+			);
+		const operator: AnyOperator =
 			!exchangeChanged &&
 			previous &&
+			(!isHeld(previous.operator) || previous.operator.links.there()) &&
 			previous.mediumKey === mediumKey &&
 			(previous.operatorChordMode === undefined
 				? !chordsWeighed
 				: previous.operatorChordMode === chordMode)
 				? previous.operator
-				: ((await assembled()) ??
-					(await runWith(
-						operatorSteps(set, exchange ?? rows, ++this.#generation, o.projection, fog, chordMode),
-						checkpoint,
-					)));
+				: ((await assembled()) ?? (await ownOperator()));
+		/** Its entries, for who needs them on the host. */
+		let entries: Operator | null = isHeld(operator) ? null : operator;
+		const onHost = async () =>
+			(entries ??= (await operatorRows(operator)) ?? (await ownOperator()));
 		work.operatorRebuilt = operator !== previous?.operator;
 		// D2: the hierarchy is a function of the frozen operator's measured links.
 		// A new operator generation invalidates it; a repaint does not.
 		let accelerator: Accelerator | null = null;
 		let hierarchy: Hierarchy | null = null;
 		let hierarchyKey = '';
-		if (o.multigrid !== 'off' && set.patches.length > o.mgTarget && !operator.valueRgb) {
+		if (o.multigrid !== 'off' && set.patches.length > o.mgTarget && !operator.rowSumRgb) {
+			const operator = await onHost();
 			const graph = buildFineGraph(set, operator, scene);
 			hierarchyKey = `${o.multigrid}|${o.mgTarget}|${operator.generation}|${operator.n}`;
 			const retained = previous?.hierarchyKey === hierarchyKey ? previous.hierarchy : null;
@@ -962,6 +980,19 @@ export class DiffuseEngine {
 		const injectCaustic = Boolean(causticResolution && causticResolution.inject);
 		const wantOrdinaryClosure = request.retainOrdinaryClosure === true && injectCaustic;
 		let ordinaryCacheNext: OrdinaryCache | null = null;
+		/** Where its entries are if it can be, and else on the host in 64 bits. */
+		const solved = async (from: Float64Array | null, caustic: Float64Array | null) => {
+			if (isHeld(operator) && !accelerator && o.solver === 'sweep') {
+				const b = h0.map((v, k) => rho[k]! * v + (caustic?.[k] ?? 0));
+				const there = await solveHeld(operator, send, b, from, o.tolerance, checkpoint);
+				if (there) return there;
+			}
+			const own = await onHost();
+			const faster = accelerator ?? undefined;
+			return request.pause
+				? solveCooperative(own, send, h0, from, o, checkpoint, faster, caustic, rho)
+				: solve(own, send, h0, from, o, faster, caustic, rho);
+		};
 		let ordinaryReused = false;
 		if (wantOrdinaryClosure) {
 			const cached = this.#ordinary;
@@ -980,19 +1011,7 @@ export class DiffuseEngine {
 				ordinaryCacheNext = cached;
 				ordinaryReused = true;
 			} else {
-				const ordSolution: Solution = request.pause
-					? await solveCooperative(
-							operator,
-							send,
-							h0,
-							x0,
-							o,
-							checkpoint,
-							accelerator ?? undefined,
-							null,
-							rho,
-						)
-					: solve(operator, send, h0, x0, o, accelerator ?? undefined, null, rho);
+				const ordSolution = await solved(x0, null);
 				const ordRho = Float64Array.from(rho);
 				const ordH0 = Float64Array.from(h0);
 				const ordSend = Float64Array.from(send);
@@ -1030,7 +1049,7 @@ export class DiffuseEngine {
 		const causticRhsVec =
 			causticResolution && causticResolution.inject ? causticResolution.rhs : null;
 		const gpuCertified =
-			causticRhsVec && request.gpuCoupledSolve
+			causticRhsVec && request.gpuCoupledSolve && !isHeld(operator)
 				? await request.gpuCoupledSolve({
 						operator,
 						send,
@@ -1043,29 +1062,7 @@ export class DiffuseEngine {
 					})
 				: null;
 		const solution: Solution =
-			gpuCertified ??
-			(request.pause
-				? await solveCooperative(
-						operator,
-						send,
-						h0,
-						ordinaryCacheNext ? ordinaryCacheNext.x : x0,
-						o,
-						checkpoint,
-						accelerator ?? undefined,
-						causticRhsVec,
-						rho,
-					)
-				: solve(
-						operator,
-						send,
-						h0,
-						ordinaryCacheNext ? ordinaryCacheNext.x : x0,
-						o,
-						accelerator ?? undefined,
-						causticRhsVec,
-						rho,
-					));
+			gpuCertified ?? (await solved(ordinaryCacheNext ? ordinaryCacheNext.x : x0, causticRhsVec));
 		if (sharedExchange && !sharedExchange.setCertificate(solution)) {
 			// Safe withholding: discard this attempt's shared rows/cache and deliver a
 			// conventional D1 update. The rejected attempt keeps its diagnostic stats
@@ -1300,7 +1297,8 @@ export class DiffuseEngine {
 				(causticFinal.readback.incident ? allFinite(causticFinal.readback.incident) : true));
 		const finite =
 			allFinite(h0) &&
-			allFinite(operator.valueRgb ?? operator.value) &&
+			// The proof of a solve on the device holds for no entry that is not finite.
+			allFinite(entries ? (entries.valueRgb ?? entries.value) : operator.rowSum) &&
 			causticFinite &&
 			Object.values(receivers).every((v) => typeof v === 'number' || allFinite(v)) &&
 			(product?.stats.nonFinite ?? 0) === 0;
@@ -1338,7 +1336,7 @@ export class DiffuseEngine {
 			generation: operator.generation,
 			solve: stats,
 			operator: {
-				nonzeros: operator.col.length,
+				nonzeros: isHeld(operator) ? operator.nonzeros : operator.col.length,
 				projectionMass: operator.projectionMass,
 				rawMass: operator.rawMass,
 				bytes: operator.bytes,
