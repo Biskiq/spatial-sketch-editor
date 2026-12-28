@@ -19,6 +19,7 @@ import { type Box3, Matrix4, Vector3 } from 'three';
 import { noteGridOf } from '$lib/render/gpu-photons/photon-pack';
 import { decode } from '../gpu-parity/codec';
 import { PANES } from './panes';
+import { displayFollowed } from './display';
 import { castBoth, castThroughPanes } from './patch-rays';
 import type { PhotonProblem } from './problem';
 import { gatherAfterFaults, gatherRepaired } from './kept-gather';
@@ -485,6 +486,10 @@ Object.assign(window, {
 		if (name === 'dark-panes') return castThroughPanes(rays, 'dark');
 		const { scene, setup } = await worldOf(name);
 		return castBoth(scene, setup.job, rays);
+	},
+	displayFollowed: async (name: string, sites: number, components: boolean, edits?: number) => {
+		const { update, setup } = await worldOf(name);
+		return displayFollowed(update, setup.job, sites, components, edits);
 	},
 	launched,
 	repaired,

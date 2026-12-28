@@ -22,8 +22,9 @@ import type { CausticOutcome } from '../g4/caustic-producer';
 import type { DisplayLevel, DisplayRequest } from './display';
 import type { Vec3 } from '../atmosphere/types';
 import type { SurfaceLayout } from '../skylight/surface-layout';
-import { type LiveKit, liveKitSteps } from '../live-light/kit';
+import { type LiveKit, liveKitSteps, livePoints } from '../live-light/kit';
 import type { PointHelp } from './point-blocks';
+import type { ReadRays } from './resident-rays';
 
 /** A resolved resident caustic generation for the WS2 navigation term. */
 export type CausticNavigationGeneration = {
@@ -533,7 +534,13 @@ export function createDiffuseHost(
 			if (fog) return refused('weather');
 			const solve = engine!.live(shown.level);
 			if (!solve) return refused('no-display');
-			const steps = liveKitSteps({ scene, ...solve, ...shown });
+			const { resident } = solve.display;
+			const points: ReadonlyMap<string, ReadRays> | null = resident
+				? await resident.rays.read([...new Set(livePoints(shown))])
+				: solve.display.points;
+			if (shouldStop() || !fit()) return refused('superseded');
+			if (!points) return refused('display-rays');
+			const steps = liveKitSteps({ scene, ...solve, ...shown, display: { points } });
 			let step = steps.next();
 			for (let since = performance.now(); !step.done; step = steps.next()) {
 				if (performance.now() - since < 4) continue;

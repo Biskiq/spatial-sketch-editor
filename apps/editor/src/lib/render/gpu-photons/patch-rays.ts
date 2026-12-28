@@ -40,7 +40,10 @@ import { MATERIAL_ROWS, packSheet } from '../gpu-view/material-pack';
 import { packScene, sceneRefusal, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
+import { resolveG4ExecutionMode } from '../g4/execution-mode';
+import { yieldBehind } from '../optics/yield';
 import { createRecordRunner, type RecordTask } from './record-runner';
+import { createResidentDisplay, type WorldTables } from './resident-display';
 import {
 	ALL_LIGHT,
 	MET,
@@ -255,26 +258,59 @@ export function createGpuPatchRays(options: {
 		options,
 	);
 
+	/** The last tables that were packed: the rays of one update all read the same. */
+	let known: { readonly of: readonly unknown[]; readonly tables: WorldTables } | null = null;
 	function* pack(
 		scene: OpticalScene,
 		occurrences: PointOccurrences,
-	): Generator<void, RecordTask<Rays, Block> | string, undefined> {
+	): Generator<void, WorldTables | string, undefined> {
 		const refusal = sceneRefusal(scene);
 		if (refusal) return refusal;
 		for (const { materials, solid } of scene.occurrences.values())
 			if (solid?.status !== 'qualified' && materials.some((m) => m?.surface.kind === 'dielectric'))
 				return 'unqualified-solid';
 		const packed = packScene(scene);
+		if (known?.of[0] === packed && known.of[1] === occurrences) return known.tables;
 		yield;
 		const references = packPatchReferences(packed, occurrences);
 		const backs = packed.entries.map(({ path }) =>
 			occurrences.get(path)?.local.closed ? BURIED : NON_RECEIVING,
 		);
+		const { entries, triangles, normals } = packed.at;
+		const tables: WorldTables = {
+			geometry: packed.geometry,
+			references,
+			sheets: sheetsOf(packed),
+			at: { entries, triangles, normals },
+			backs,
+		};
+		known = { of: [packed, occurrences], tables };
+		return tables;
+	}
+	const display = createResidentDisplay({
+		...options,
+		async tables(scene, occurrences) {
+			const steps = pack(scene, occurrences);
+			for (;;) {
+				const step = steps.next();
+				if (step.done) return step.value;
+				await yieldBehind();
+			}
+		},
+	});
+
+	function* taskOf(
+		scene: OpticalScene,
+		occurrences: PointOccurrences,
+	): Generator<void, RecordTask<Rays, Block> | string, undefined> {
+		const tables = yield* pack(scene, occurrences);
+		if (typeof tables === 'string') return tables;
+		const { geometry, references, sheets, at, backs } = tables;
 		const uniforms = new Uint32Array(RAY_UNIFORM_WORDS);
-		uniforms.set([packed.at.entries, packed.at.triangles, packed.at.normals]);
+		uniforms.set([at.entries, at.triangles, at.normals]);
 		return {
-			parts: [packed.geometry, references, sheetsOf(packed)],
-			shared: ['geometry', null, null],
+			parts: [geometry, references, sheets],
+			shared: ['geometry', 'patch-places', null],
 			uniforms,
 			accepts: () => true,
 			*ask(rays) {
@@ -296,10 +332,10 @@ export function createGpuPatchRays(options: {
 			},
 			*assemble(rays, { records }) {
 				const floats = new Float32Array(records.buffer, records.byteOffset, records.length);
-				let at = 0;
+				let from = 0;
 				return yield* rays.take(() => {
-					const answer = named(records, floats, at, backs);
-					at += RAY_RECORD;
+					const answer = named(records, floats, from, backs);
+					from += RAY_RECORD;
 					return answer;
 				});
 			},
@@ -307,8 +343,11 @@ export function createGpuPatchRays(options: {
 	}
 
 	return {
-		warm: runner.warm,
-		status: () => ({ ...runner.status(), cast: { ...cast } }),
+		warm() {
+			runner.warm();
+			display.warm();
+		},
+		status: () => ({ ...runner.status(), cast: { ...cast }, display: display.status() }),
 		/** Casts the rays of one update; `others` do it where the GPU cannot. */
 		begin(scene: OpticalScene, others: () => PointHelp): PointHelp {
 			let opened: PointOccurrences | null = null;
@@ -351,12 +390,13 @@ export function createGpuPatchRays(options: {
 				session?.end();
 				session = runner.begin<Rays, Block>({
 					most: BLOCK_RAYS,
-					pack: () => pack(scene, occurrences),
+					pack: () => taskOf(scene, occurrences),
 				});
 				helper = helperOf(occurrences);
 			};
 			return {
 				fewest: FEWEST_RAYS,
+				display: resolveG4ExecutionMode() === 'incumbent' ? null : display.of(scene),
 				open,
 				helpers() {
 					if (ended) return [];

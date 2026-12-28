@@ -15,7 +15,7 @@ import type { Vec3 } from '../atmosphere/types';
 import { directionSet } from '../diffuse/directions';
 import { displayPointKey, type DisplayLevel, type DisplayState } from '../diffuse/display';
 import type { PointRays } from '../diffuse/display-rays';
-import { pageCorners, pageParents } from '../diffuse/display-pages';
+import { pageCorners, pageParents, recordedSamples } from '../diffuse/display-pages';
 import { packBank, packChartBank, type PackCheckpoint } from '../diffuse/display-pack';
 import type { PatchSet } from '../diffuse/exchange';
 import { fogDepth } from '../weather/bounds';
@@ -327,7 +327,8 @@ async function validateDisplayLayout(
 ): Promise<LayoutValidation> {
 	if (!display || !display.set || display.set.patches.length === 0)
 		return { status: 'stale-layout' };
-	const points = display.state.points;
+	const { points: here, resident } = display.state;
+	const points = resident?.rays ?? here;
 	for (const origin of request.sites) {
 		if (!origin) continue;
 		if (expired()) {
@@ -509,6 +510,53 @@ export async function evaluateCausticNavigation(
 		return values;
 	};
 
+	/** What points gathered on the device that holds their rays. */
+	const there = new Map<string, Float64Array>();
+	if (state.resident) {
+		const points: { key: string; normals: readonly Vec3[] }[] = [];
+		const tile = paddedOctTile(IRRADIANCE_SIZE);
+		for (const origin of request.sites)
+			if (origin) points.push({ key: displayPointKey(request.level, origin, null), normals: tile });
+		const normals = new Map<object, readonly Vec3[]>();
+		for (const [chart, x, y] of request.charts ? recordedSamples(request.charts) : []) {
+			if (!normals.has(chart)) normals.set(chart, chartNormals(chart));
+			const key = displayPointKey(request.level, chartPosition(chart, x, y), chart.normal);
+			points.push({ key, normals: normals.get(chart)! });
+			const stop = await stopNow();
+			if (stop) return stop;
+		}
+		let stopped: CausticNavigationOutcome | null = null;
+		const gathered = await state.resident.rays
+			.gather({
+				points,
+				sent,
+				sky: null,
+				fog: fog ?? undefined,
+				async checkpoint() {
+					stopped = await stopNow();
+					if (stopped) throw stopped;
+				},
+			})
+			.catch((error) => {
+				if (error !== stopped) throw error;
+				return null;
+			});
+		if (stopped) return stopped;
+		if (!gathered) return withheld(epoch, 'display-rays-lost');
+		for (const [i, { values, hits, unknown }] of gathered.entries()) {
+			if (unknown) return withheld(epoch, 'patch-key-mismatch');
+			hitRays += hits;
+			there.set(points[i]!.key, values);
+		}
+		siteRays += state.resident.rays.rays;
+	}
+	/** Light that came back to a point; a string says why there is none. */
+	const cameTo = (key: string, normals: readonly Float64Array[]): Float64Array | string => {
+		if (state.resident) return there.get(key) ?? 'stale-layout';
+		const rays = state.points.get(key);
+		return rays ? (gather(rays, normals) ?? 'patch-key-mismatch') : 'stale-layout';
+	};
+
 	// The site lattice: what comes back and what arrives are one incident irradiance there.
 	const tileWeights = paddedOctTile(IRRADIANCE_SIZE).map(weigh);
 	for (const origin of request.sites) {
@@ -516,12 +564,10 @@ export async function evaluateCausticNavigation(
 			siteValues.push(null);
 			continue;
 		}
-		const rays = state.points.get(displayPointKey(request.level, origin, null));
-		if (!rays) return withheld(epoch, 'stale-layout');
 		const stop = await stopNow();
 		if (stop) return stop;
-		const values = gather(rays, tileWeights);
-		if (values === null) return withheld(epoch, 'patch-key-mismatch');
+		const values = cameTo(displayPointKey(request.level, origin, null), tileWeights);
+		if (typeof values === 'string') return withheld(epoch, values);
 		for (const value of values) rawPeak = Math.max(rawPeak, value);
 		siteValues.push(values);
 	}
@@ -539,14 +585,12 @@ export async function evaluateCausticNavigation(
 			for (let y = 0; y < chart.height; y++)
 				for (let x = 0; x < chart.width; x++) {
 					const at = chartPosition(chart, x, y);
-					const rays = state.points.get(displayPointKey(request.level, at, chart.normal));
-					if (!rays) return withheld(epoch, 'stale-layout');
 					if (expired()) {
 						const stop = await yieldSlice();
 						if (stop) return stop;
 					}
-					const values = gather(rays, weights);
-					if (values === null) return withheld(epoch, 'patch-key-mismatch');
+					const values = cameTo(displayPointKey(request.level, at, chart.normal), weights);
+					if (typeof values === 'string') return withheld(epoch, values);
 					own.push(values);
 				}
 			traced.set(index, own);

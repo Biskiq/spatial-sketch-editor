@@ -1,0 +1,1294 @@
+/**
+ * G4 C1e · display rays that stay on the device that cast them (`diffuse/resident-rays.ts`).
+ *
+ * Each kind of display has one store: a buffer with what every ray says. The generations of rays form
+ * a tree, and the buffer holds one of them, the head. Between two neighbours stands an undo record of
+ * each ray that they tell apart, so an edit costs its stale rays and not a copy, and an undo swaps
+ * them back. Rays name patches by places that last for as long as the patch does: that patches are
+ * counted anew after an edit changes no ray.
+ */
+import type { Vec3 } from '../atmosphere/types';
+import { directionSet } from '../diffuse/directions';
+import { castPoint, type PointRays } from '../diffuse/display-rays';
+import type { CastWork, PatchSet } from '../diffuse/exchange';
+import { hemisphereOf, type PointOccurrences } from '../diffuse/point-blocks';
+import {
+	RESIDENT_RAY_BYTES,
+	type GatherAsked,
+	type Gathered,
+	type ReadRays,
+	type ResidentDisplay,
+	type ResidentFollow,
+	type ResidentRays,
+} from '../diffuse/resident-rays';
+import { samePatch, type Box } from '../diffuse/retention';
+import { ESCAPE } from '../diffuse/types';
+import { createPacer, type Pace } from '../gpu-view/batches';
+import {
+	COMPUTE,
+	hasRoom,
+	MAP_READ,
+	openDevice,
+	USAGE,
+	type GpuBuffer,
+	type GpuDevice,
+	type GpuPipeline,
+} from '../gpu-view/device';
+import { createFaults, keepOpening } from '../gpu-view/faults';
+import { letGo } from '../gpu-view/let-go';
+import { holdTable, type SharedTable } from '../gpu-view/shared-tables';
+import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
+import type { OpticalScene } from '../optics/scene';
+import {
+	CAST_DISPLAY,
+	COLLECT_PENDING,
+	COUNT_STALE,
+	DISPLAY_UNIFORM_WORDS,
+	GATHER_COUNTS,
+	GATHER_DISPLAY,
+	GATHER_NORMALS,
+	GATHER_WORDS,
+	LOG_WORDS,
+	POINT_WORDS,
+	RAY,
+	READ_RAYS,
+	SHORT_NAMES,
+	TAKE_STALE,
+	WRITE_RAYS,
+} from './wgsl/resident-display';
+import { ALL_LIGHT, MET } from './wgsl/patch-rays';
+
+const OWNER = 'gpu-display-rays';
+/** Generations that are kept: what is shown, two that an undo may bring back, and one under way. */
+const GENERATIONS = 5;
+/** Room beyond what is asked, so that the next few points need no larger buffer. */
+const SPARE = 1.25;
+/** Rays that the host answers at a time, and between two looks at the clock. */
+const PENDING_ROOM = 65_536;
+const ANSWERS = 4096;
+const STEP_RAYS = 32;
+/** What one gather may leave before it is read. */
+const GATHER_BYTES = 16 * 2 ** 20;
+/** The length of a ray that ends nowhere. */
+const ENDLESS = 1e30;
+/** Answers of the host that are held at least before stale ones among them are worth a new store. */
+const FEWEST_ODDS = 262_144;
+/** What a store costs to cast again, for whoever decides what to give up. */
+const RECAST_MS = 1500;
+
+/** The words of `Uniforms`, in their order. */
+const UNIFORMS = [
+	'entries',
+	'triangles',
+	'normals',
+	'spare',
+	'first',
+	'count',
+	'room',
+	'airs',
+	'air',
+	'spare1',
+	'sky',
+	'boxes',
+] as const;
+type Uniform = (typeof UNIFORMS)[number];
+
+/** What the kernels read of a World and its patches. */
+export type WorldTables = {
+	readonly geometry: Uint32Array;
+	readonly references: Uint32Array;
+	readonly sheets: Float32Array;
+	readonly at: { readonly entries: number; readonly triangles: number; readonly normals: number };
+	/** What the back of each entry is, by the names of `types.ts`. */
+	readonly backs: readonly number[];
+};
+
+const KERNELS = {
+	castPoints: { code: CAST_DISPLAY, entry: 'castPoints', bound: 'rrrrrrrw', points: true },
+	castListed: { code: CAST_DISPLAY, entry: 'castListed', bound: 'rrrrrrrw', points: false },
+	countStale: { code: COUNT_STALE, entry: 'judgePoints', bound: 'rrrrrww', points: true },
+	takeStale: { code: TAKE_STALE, entry: 'judgePoints', bound: 'rrrrrwww', points: true },
+	collectPoints: { code: COLLECT_PENDING, entry: 'collectPoints', bound: 'rrwww', points: true },
+	collectListed: { code: COLLECT_PENDING, entry: 'collectListed', bound: 'rrwww', points: false },
+	put: { code: WRITE_RAYS, entry: 'put', bound: 'ww', points: false },
+	swap: { code: WRITE_RAYS, entry: 'swap', bound: 'ww', points: false },
+	gather: { code: GATHER_DISPLAY, entry: 'gather', bound: 'rrrrrrrw', points: true },
+	read: { code: READ_RAYS, entry: 'readRays', bound: 'rrrrwww', points: true },
+} as const;
+type KernelName = keyof typeof KERNELS;
+type Kernels = {
+	readonly device: GpuDevice;
+	/** What the piece says that is sent next: all are sent in order. */
+	readonly uniform: GpuBuffer;
+	readonly all: Record<KernelName, { readonly pipeline: GpuPipeline; readonly layout: unknown }>;
+};
+
+/** Where the rays of a point are. It is the point's for as long as a generation has the point. */
+type Place = {
+	readonly id: number;
+	readonly first: number;
+	readonly count: number;
+	readonly origin: Vec3;
+	readonly indices: Uint16Array;
+	holders: number;
+};
+/** Where the light of each patch of a set is. */
+type Seats = { readonly set: PatchSet; readonly of: Uint32Array };
+type Undo = {
+	readonly buffer: GpuBuffer;
+	readonly count: number;
+	readonly lease: CapacityLease | null;
+};
+type Generation = {
+	readonly places: Map<string, Place>;
+	/** Points none of whose rays were cast yet. */
+	readonly uncast: Set<Place>;
+	readonly seats: Seats;
+	/** The generations that it was made from or that were made from it. */
+	readonly beside: Map<Generation, Undo | null>;
+	complete: boolean;
+	gone: boolean;
+	used: number;
+	readonly shown: ResidentRays;
+};
+type Growing = { buffer: GpuBuffer; bytes: number; lease: CapacityLease | null };
+type Tables = 'rays' | 'points' | 'ways' | 'odds';
+type Store = {
+	readonly id: string;
+	readonly device: GpuDevice;
+	readonly stride: number;
+	readonly held: Map<Tables, Growing>;
+	readonly generations: Set<Generation>;
+	head: Generation | null;
+	/** Rays and points handed out so far, and those that came back, by their number of rays. */
+	rays: number;
+	points: number;
+	readonly free: Map<number, { readonly id: number; readonly first: number }[]>;
+	readonly byId: Place[];
+	/** First row of the directions above each surface. */
+	readonly ways: Map<Uint16Array, number>;
+	wayRows: number;
+	readonly above: ReturnType<typeof hemisphereOf>;
+	/** Light left of odd answers, three each, and their patches plus one. */
+	readonly odds: { readonly left: number[]; readonly seat: number[] };
+	/** Whether something went wrong here, or its room was needed: then all of it is gone. */
+	dropped: boolean;
+	fault: () => string | null;
+};
+
+export type ResidentDisplayStatus = {
+	/** Why the last update or gather was left to the host, or `null`. */
+	refused: string | null;
+	/** Rays cast on the device, and those that it left to the host. */
+	cast: number;
+	pending: number;
+	/** Rays judged after an edit, and found stale. */
+	judged: number;
+	stale: number;
+	gatheredPoints: number;
+	/** Bytes that came to the host, and that it sent. */
+	readBytes: number;
+	writtenBytes: number;
+	/** Of those, the bytes of whole rays, for a consumer that needs them on the host. */
+	rayReadBytes: number;
+	maps: number;
+	/** Undo records swapped to go from one generation to another. */
+	swapped: number;
+	stores: number;
+	generations: number;
+	bytes: number;
+	/** Stores that were lost: to a fault, with a device, or to make room. */
+	dropped: number;
+};
+
+class Refused extends Error {}
+
+const bitsOf = (values: Float32Array) =>
+	new Uint32Array(values.buffer, values.byteOffset, values.length);
+
+export function createResidentDisplay(options: {
+	readonly capacity?: OpticalCapacity;
+	readonly device?: () => Promise<GpuDevice | null>;
+	readonly tables: (
+		scene: OpticalScene,
+		occurrences: PointOccurrences,
+	) => Promise<WorldTables | string>;
+}) {
+	const { capacity } = options;
+	const faults = createFaults();
+	const stores = new Map<number, Store>();
+	const generationOf = new WeakMap<ResidentRays, { store: Store; own: Generation }>();
+	const paces = new Map<KernelName, Pace>();
+	const counts = {
+		refused: null as string | null,
+		cast: 0,
+		pending: 0,
+		judged: 0,
+		stale: 0,
+		gatheredPoints: 0,
+		readBytes: 0,
+		writtenBytes: 0,
+		rayReadBytes: 0,
+		maps: 0,
+		swapped: 0,
+		dropped: 0,
+	};
+	let serial = 0;
+	let clock = 0;
+	let busy = 0;
+
+	const opening = keepOpening<Kernels>('gpu-display', faults, async (gone) => {
+		const device = await (options.device ?? openDevice)();
+		if (!device) return null;
+		void device.lost.then(() => {
+			for (const store of [...stores.values()]) if (store.device === device) drop(store);
+			if (gone()) faults.note('gpu-lost');
+		});
+		device.addEventListener('uncapturederror', ({ error }) =>
+			faults.note(`gpu-error: ${error.message}`),
+		);
+		const modules = new Map<string, unknown>();
+		const made = await Promise.all(
+			Object.entries(KERNELS).map(async ([name, { code, entry, bound }]) => {
+				const layout = device.createBindGroupLayout({
+					entries: ['uniform', ...bound].map((kind, binding) => ({
+						binding,
+						visibility: COMPUTE,
+						buffer: {
+							type: kind === 'r' ? 'read-only-storage' : kind === 'w' ? 'storage' : 'uniform',
+						},
+					})),
+				});
+				if (!modules.has(code)) modules.set(code, device.createShaderModule({ code }));
+				const pipeline = await device.createComputePipelineAsync({
+					layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+					compute: { module: modules.get(code), entryPoint: entry },
+				});
+				return [name, { pipeline, layout }] as const;
+			}),
+		);
+		const uniform = device.createBuffer({
+			size: 4 * DISPLAY_UNIFORM_WORDS,
+			usage: USAGE.uniform | USAGE.to,
+			label: OWNER,
+		});
+		return { device, uniform, all: Object.fromEntries(made) as Kernels['all'] };
+	});
+
+	// ——— Stores and their generations ———
+
+	function drop(store: Store): void {
+		if (store.dropped) return;
+		store.dropped = true;
+		counts.dropped++;
+		if (stores.get(store.stride) === store) stores.delete(store.stride);
+		capacity?.unregisterCache(store.id);
+		const buffers: GpuBuffer[] = [];
+		const leases: (CapacityLease | null)[] = [];
+		for (const { buffer, lease } of store.held.values()) {
+			buffers.push(buffer);
+			leases.push(lease);
+		}
+		for (const own of store.generations) {
+			own.gone = true;
+			for (const [other, undo] of own.beside) {
+				other.beside.delete(own);
+				if (undo) {
+					buffers.push(undo.buffer);
+					leases.push(undo.lease);
+				}
+			}
+			own.beside.clear();
+			own.places.clear();
+		}
+		store.held.clear();
+		store.generations.clear();
+		store.head = null;
+		void letGo(store.device, { buffers, leases });
+	}
+	const bytesOf = (store: Store) => {
+		let gpu = 0;
+		for (const { bytes } of store.held.values()) gpu += bytes;
+		for (const own of store.generations) {
+			// Each record stands between two.
+			for (const undo of own.beside.values()) gpu += undo ? undo.buffer.size / 2 : 0;
+		}
+		return { gpu, cpu: 0 };
+	};
+	const settleBytes = (store: Store) => {
+		if (!store.dropped) capacity?.resizeCache(store.id, bytesOf(store));
+	};
+
+	function openStore(device: GpuDevice, stride: number): Store {
+		const store: Store = {
+			id: `${OWNER}:${++serial}`,
+			device,
+			stride,
+			held: new Map(),
+			generations: new Set(),
+			head: null,
+			rays: 0,
+			points: 0,
+			free: new Map(),
+			byId: [],
+			ways: new Map(),
+			wayRows: 0,
+			above: hemisphereOf(directionSet(stride)),
+			odds: { left: [], seat: [] },
+			dropped: false,
+			fault: faults.since(),
+		};
+		stores.set(stride, store);
+		capacity?.registerCache({
+			id: store.id,
+			owner: OWNER,
+			bytes: { gpu: 0, cpu: 0 },
+			recomputeCostMs: RECAST_MS,
+			isPinned: () => busy > 0,
+			evict: () => drop(store),
+		});
+		return store;
+	}
+
+	/** A buffer of the store with at least so many bytes; what it held stays. */
+	async function room(store: Store, name: Tables, bytes: number): Promise<GpuBuffer> {
+		const { device } = store;
+		const had = store.held.get(name);
+		if (had && had.bytes >= bytes) return had.buffer;
+		const most = device.limits.maxStorageBufferBindingSize;
+		if (bytes > most) throw new Refused('buffer-size');
+		const size = Math.min(most, 16 * Math.ceil((bytes * (had ? SPARE : 1.05)) / 16) + 256);
+		const lease =
+			capacity?.reserve(OWNER, { gpu: size, cpu: 0 }, 'reproducible-cache', RECAST_MS) ?? null;
+		if (capacity && !lease) throw new Refused('optical-budget');
+		const made = await scratch(store, [size], [lease]);
+		if (had) {
+			const encoder = device.createCommandEncoder();
+			encoder.copyBufferToBuffer(had.buffer, 0, made[0]!, 0, had.bytes);
+			device.queue.submit([encoder.finish()]);
+			void letGo(device, { buffers: [had.buffer], leases: [had.lease] });
+		}
+		store.held.set(name, { buffer: made[0]!, bytes: size, lease });
+		return made[0]!;
+	}
+	/** Buffers of these sizes. Without room for them the leases go too. */
+	async function scratch(
+		{ device }: Store,
+		sizes: readonly number[],
+		leases: readonly (CapacityLease | null)[] = [],
+		usage: number = USAGE.storage | USAGE.from | USAGE.to,
+	): Promise<GpuBuffer[]> {
+		const made: GpuBuffer[] = [];
+		const ok = await hasRoom(device, () => {
+			for (const size of sizes)
+				made.push(
+					device.createBuffer({
+						size: Math.max(16, 4 * Math.ceil(size / 4)),
+						usage,
+						label: usage & USAGE.read ? `${OWNER}:read` : OWNER,
+					}),
+				);
+		}).catch(() => false);
+		if (ok) return made;
+		void letGo(device, { buffers: made, leases });
+		capacity?.noteShortage();
+		throw new Refused('out-of-memory');
+	}
+	const write = (store: Store, buffer: GpuBuffer, at: number, data: Uint32Array | Float32Array) => {
+		if (!data.length) return;
+		store.device.queue.writeBuffer(buffer, at, data);
+		counts.writtenBytes += data.byteLength;
+	};
+
+	/** Buffers of one piece of work, which all go when it is over. */
+	function scope(store: Store) {
+		const buffers: GpuBuffer[] = [];
+		const objects: unknown[] = [];
+		const leases: (CapacityLease | null)[] = [];
+		return {
+			objects,
+			async make(sizes: readonly number[], usage?: number): Promise<GpuBuffer[]> {
+				const gpu = sizes.reduce((sum, size) => sum + size, 0);
+				const lease = capacity?.reserve(OWNER, { gpu, cpu: 0 }, 'job-scratch') ?? null;
+				if (capacity && !lease) throw new Refused('optical-budget');
+				const made = await scratch(store, sizes, [lease], usage);
+				leases.push(lease);
+				buffers.push(...made);
+				return made;
+			},
+			async filled(...data: readonly (Uint32Array | Float32Array)[]): Promise<GpuBuffer[]> {
+				const made = await this.make(data.map(({ byteLength }) => byteLength));
+				for (const [i, part] of data.entries()) write(store, made[i]!, 0, part);
+				return made;
+			},
+			async read(from: GpuBuffer, bytes: number): Promise<ArrayBuffer> {
+				const [into] = await this.make([bytes], USAGE.read | USAGE.to);
+				const encoder = store.device.createCommandEncoder();
+				encoder.copyBufferToBuffer(from, 0, into!, 0, bytes);
+				store.device.queue.submit([encoder.finish()]);
+				await into!.mapAsync(MAP_READ, 0, bytes);
+				const copy = into!.getMappedRange(0, bytes).slice(0);
+				into!.unmap();
+				counts.readBytes += bytes;
+				counts.maps++;
+				const fault = store.fault();
+				if (fault) throw new Refused(fault);
+				return copy;
+			},
+			close: () => void letGo(store.device, { buffers, objects, leases }),
+		};
+	}
+	type Scope = ReturnType<typeof scope>;
+
+	/** Runs a kernel over `total` points or rays, in pieces that let the page draw. */
+	async function run(
+		{ device, uniform, all }: Kernels,
+		own: Scope,
+		name: KernelName,
+		bound: readonly GpuBuffer[],
+		input: {
+			readonly total: number;
+			readonly first?: number;
+			/** Rays of one item, by which work is measured. */
+			readonly each?: number;
+			readonly uniforms?: Partial<Record<Uniform, number>>;
+			readonly submitted?: (first: number, count: number) => void;
+			readonly checkpoint?: () => Promise<void>;
+		},
+	): Promise<void> {
+		const { total, each = 1 } = input;
+		if (!total) return;
+		const { pipeline, layout } = all[name];
+		const group = device.createBindGroup({
+			layout,
+			entries: [uniform, ...bound].map((buffer, binding) => ({ binding, resource: { buffer } })),
+		});
+		own.objects.push(group);
+		let pace = paces.get(name);
+		if (!pace) paces.set(name, (pace = { units: 65_536 }));
+		const pacer = createPacer(device, pace, () => {});
+		const words = new Uint32Array(DISPLAY_UNIFORM_WORDS);
+		for (const [key, value] of Object.entries(input.uniforms ?? {}))
+			words[UNIFORMS.indexOf(key as Uniform)] = value;
+		for (let done = 0; done < total; ) {
+			await input.checkpoint?.();
+			const most = KERNELS[name].points ? 65_535 : 64 * 65_535;
+			const count = Math.min(total - done, most, Math.max(1, Math.floor(pace.units / each)));
+			words[UNIFORMS.indexOf('first')] = (input.first ?? 0) + done;
+			words[UNIFORMS.indexOf('count')] = count;
+			device.queue.writeBuffer(uniform, 0, words);
+			const encoder = device.createCommandEncoder();
+			const pass = encoder.beginComputePass();
+			pass.setPipeline(pipeline);
+			pass.setBindGroup(0, group);
+			pass.dispatchWorkgroups(KERNELS[name].points ? count : Math.ceil(count / 64));
+			pass.end();
+			const sent = pacer.submit(encoder.finish(), count * each);
+			input.submitted?.(done, count);
+			await sent;
+			done += count;
+		}
+	}
+
+	// ——— Generations ———
+
+	function begin(store: Store, seats: Seats): Generation {
+		const own: Generation = {
+			places: new Map(),
+			uncast: new Set(),
+			seats,
+			beside: new Map(),
+			complete: false,
+			gone: false,
+			used: ++clock,
+			shown: {
+				get rays() {
+					let rays = 0;
+					for (const { count } of own.places.values()) rays += count;
+					return rays;
+				},
+				get points() {
+					return own.places.size;
+				},
+				complete: () => own.complete,
+				has: (key) => own.places.has(key),
+				gather: (asked) =>
+					guarded(store, () =>
+						gather(store, own, { ...asked, checkpoint: stopping(asked.checkpoint) }),
+					),
+				read: (keys) => guarded(store, () => read(store, own, keys)),
+			},
+		};
+		store.generations.add(own);
+		generationOf.set(own.shown, { store, own });
+		return own;
+	}
+	function leave(store: Store, place: Place): void {
+		if (--place.holders > 0) return;
+		const { id, first, count } = place;
+		const free = store.free.get(count);
+		if (free) free.push({ id, first });
+		else store.free.set(count, [{ id, first }]);
+	}
+	function forget(store: Store, own: Generation): void {
+		for (const [other, undo] of own.beside) {
+			other.beside.delete(own);
+			if (undo) void letGo(store.device, { buffers: [undo.buffer], leases: [undo.lease] });
+		}
+		own.beside.clear();
+		for (const place of own.places.values()) leave(store, place);
+		own.places.clear();
+		own.uncast.clear();
+		own.gone = true;
+		store.generations.delete(own);
+	}
+	/** Forgets the generations that were used least, down to this many; tells whether one went. */
+	function thin(store: Store, most: number, but: Generation | null = null): boolean {
+		let went = false;
+		while (store.generations.size > most) {
+			let oldest: Generation | null = null;
+			for (const own of store.generations)
+				if (own !== store.head && own !== but && own.beside.size < 2)
+					if (!oldest || own.used < oldest.used) oldest = own;
+			if (!oldest) break;
+			forget(store, oldest);
+			went = true;
+		}
+		return went;
+	}
+	/** Makes the buffer say what this generation does. */
+	async function turnTo(kernels: Kernels, store: Store, to: Generation): Promise<void> {
+		if (store.head === to) return;
+		const from = new Map<Generation, Generation>();
+		const queue = [store.head!];
+		for (const at of queue)
+			for (const next of at.beside.keys())
+				if (next !== store.head && !from.has(next)) {
+					from.set(next, at);
+					queue.push(next);
+				}
+		const way: Generation[] = [];
+		for (let at = to; at !== store.head; at = from.get(at)!) {
+			if (!from.has(at)) throw new Error('display-generations-apart');
+			way.unshift(at);
+		}
+		const own = scope(store);
+		try {
+			for (const next of way) {
+				const undo = store.head!.beside.get(next);
+				if (undo) {
+					const rays = store.held.get('rays')!.buffer;
+					await run(kernels, own, 'swap', [rays, undo.buffer], { total: undo.count });
+					counts.swapped += undo.count;
+				}
+				store.head = next;
+			}
+		} finally {
+			own.close();
+		}
+	}
+
+	/** Places for the light of the patches of a set; a patch that stays keeps its own. */
+	function seatsFor(
+		store: Store,
+		set: PatchSet,
+		before: { readonly seats: Seats; readonly reused: ReadonlySet<string> } | null,
+	): Seats {
+		if (before?.seats.set === set) return before.seats;
+		const taken = new Set<number>();
+		for (const own of new Set([...store.generations].map(({ seats }) => seats)))
+			for (const seat of own.of) taken.add(seat);
+		const of = new Uint32Array(set.patches.length);
+		let next = 0;
+		for (const [i, patch] of set.patches.entries()) {
+			const was = before ? samePatch(before.seats.set, patch, before.reused) : undefined;
+			if (was !== undefined) {
+				of[i] = before!.seats.of[was]!;
+				continue;
+			}
+			while (taken.has(next)) next++;
+			of[i] = next++;
+		}
+		return { set, of };
+	}
+	const seatCount = ({ of }: Seats) => of.reduce((most, seat) => Math.max(most, seat + 1), 1);
+
+	/** Gives points their places and tells the device of those that are new. */
+	async function settle(store: Store, own: Generation, points: ResidentFollow['points']) {
+		const lacking = () => {
+			const free = new Map<number, number>();
+			let rays = 0;
+			for (const { key, hemisphere } of points) {
+				if (own.places.has(key)) continue;
+				const { length } = store.above(hemisphere);
+				const left = free.get(length) ?? store.free.get(length)?.length ?? 0;
+				free.set(length, left - 1);
+				if (left <= 0) rays += length;
+			}
+			return (store.rays + rays) * RESIDENT_RAY_BYTES;
+		};
+		try {
+			await room(store, 'rays', lacking());
+		} catch (error) {
+			if (!(error instanceof Refused)) throw error;
+			// Rays that only an undo would want make way for those that are wanted now.
+			while (thin(store, store.generations.size - 1, own));
+			await room(store, 'rays', lacking());
+		}
+		const fresh: Place[] = [];
+		for (const { key, origin, hemisphere } of points) {
+			if (own.places.has(key)) continue;
+			const indices = store.above(hemisphere);
+			const count = indices.length;
+			const found = store.free.get(count)?.pop();
+			const place: Place = {
+				id: found?.id ?? store.points++,
+				first: found?.first ?? store.rays,
+				count,
+				origin,
+				indices,
+				holders: 1,
+			};
+			if (!found) store.rays += count;
+			store.byId[place.id] = place;
+			own.places.set(key, place);
+			own.uncast.add(place);
+			fresh.push(place);
+		}
+		if (store.rays >= 2 ** 32) throw new Refused('display-size');
+		await room(store, 'odds', 16);
+		// Directions first: points name them.
+		const known = store.wayRows;
+		const added: Uint16Array[] = [];
+		for (const { indices } of fresh)
+			if (!store.ways.has(indices)) {
+				store.ways.set(indices, store.wayRows);
+				store.wayRows += indices.length;
+				added.push(indices);
+			}
+		const ways = await room(store, 'ways', 16 * store.wayRows);
+		const { direction } = directionSet(store.stride);
+		const rows = new Float32Array(4 * (store.wayRows - known));
+		let at = 0;
+		for (const indices of added)
+			for (const j of indices) {
+				rows.set(direction[j]!, at);
+				rows[at + 3] = j;
+				at += 4;
+			}
+		write(store, ways, 16 * known, rows);
+		const table = await room(store, 'points', 4 * POINT_WORDS * store.points);
+		fresh.sort((a, b) => a.id - b.id);
+		for (let from = 0; from < fresh.length; ) {
+			let to = from + 1;
+			while (to < fresh.length && fresh[to]!.id === fresh[to - 1]!.id + 1) to++;
+			const words = new Uint32Array(POINT_WORDS * (to - from));
+			const floats = new Float32Array(words.buffer);
+			for (let i = from; i < to; i++) {
+				const { origin, first, count, indices } = fresh[i]!;
+				floats.set(origin, POINT_WORDS * (i - from));
+				words.set([first, count, store.ways.get(indices)!], POINT_WORDS * (i - from) + 3);
+			}
+			write(store, table, 4 * POINT_WORDS * fresh[from]!.id, words);
+			from = to;
+		}
+	}
+
+	/** Takes down what the stale rays of these points said, and empties them. All or nothing. */
+	async function takeStale(
+		kernels: Kernels,
+		store: Store,
+		places: readonly Place[],
+		seats: Seats,
+		boxes: readonly Box[],
+	): Promise<Undo | null> {
+		if (!places.length) return null;
+		const own = scope(store);
+		try {
+			// The device rounds to 32 bits: a ray too many is cast again and says the same.
+			let far = 1;
+			for (const { origin } of places)
+				far = Math.max(far, Math.abs(origin[0]), Math.abs(origin[1]), Math.abs(origin[2]));
+			for (const { min, max } of boxes)
+				far = Math.max(far, ...min.map(Math.abs), ...max.map(Math.abs));
+			const pad = 1e-5 + 2 ** -19 * far;
+			// Rays may still name places that only the set before had.
+			const most = Math.max(seatCount(seats), seatCount(store.head!.seats));
+			const judged = new Uint32Array(8 * boxes.length + 4 * Math.ceil(most / 128));
+			const floats = new Float32Array(judged.buffer);
+			for (const [b, { min, max }] of boxes.entries())
+				for (let k = 0; k < 3; k++) {
+					floats[8 * b + k] = min[k]! - pad;
+					floats[8 * b + 4 + k] = max[k]! + pad;
+				}
+			for (const seat of seats.of) judged[8 * boxes.length + (seat >> 5)]! |= 1 << (seat & 31);
+			const [list, about, tally] = await own.filled(
+				Uint32Array.from(places, ({ id }) => id),
+				judged,
+				Uint32Array.of(0),
+			);
+			const each = directionSet(store.stride).direction.length;
+			const held = (name: Tables) => store.held.get(name)!.buffer;
+			const bound = [
+				held('points'),
+				held('ways'),
+				list!,
+				about!,
+				held('odds'),
+				held('rays'),
+				tally!,
+			];
+			const uniforms = { boxes: boxes.length };
+			// Cheap to judge: eight of them for one that is cast.
+			const work = { total: places.length, each: Math.ceil((each * (1 + boxes.length)) / 8) };
+			await run(kernels, own, 'countStale', bound, { ...work, uniforms });
+			for (const { count } of places) counts.judged += count;
+			const count = new Uint32Array(await own.read(tally!, 4))[0]!;
+			if (!count) return null;
+			counts.stale += count;
+			const bytes = 4 * LOG_WORDS * count;
+			if (bytes > store.device.limits.maxStorageBufferBindingSize) throw new Refused('buffer-size');
+			const lease =
+				capacity?.reserve(OWNER, { gpu: bytes, cpu: 0 }, 'reproducible-cache', RECAST_MS) ?? null;
+			if (capacity && !lease) throw new Refused('optical-budget');
+			const [buffer] = await scratch(store, [bytes], [lease]);
+			write(store, tally!, 0, Uint32Array.of(0));
+			await run(kernels, own, 'takeStale', [...bound, buffer!], {
+				...work,
+				uniforms: { ...uniforms, room: count },
+			});
+			return { buffer: buffer!, count, lease };
+		} finally {
+			own.close();
+		}
+	}
+
+	/** What a ray that the host cast says in two words. */
+	function answerOf(store: Store, seats: Seats, rays: PointRays): readonly [number, number] {
+		const target = rays.target[0]!;
+		const distance = Math.min(ENDLESS, rays.distance[0]!);
+		const [length] = bitsOf(Float32Array.of(distance));
+		const left = rays.transmission.get(0);
+		if (target < 0 && target !== ESCAPE) return [RAY.dark | -target, length!];
+		const seat = target < 0 ? 0 : seats.of[target]! + 1;
+		if (!left) {
+			if (seat) return [seat, length!];
+			const { nothing } = MET;
+			return [
+				(nothing | (ALL_LIGHT << 10) | (ALL_LIGHT >>> 11)) >>> 0,
+				((ALL_LIGHT << 21) | ALL_LIGHT) >>> 0,
+			];
+		}
+		const { odds } = store;
+		odds.left.push(...left);
+		odds.seat.push(seat);
+		return [RAY.odd + odds.seat.length - 1, length!];
+	}
+
+	/** Has the host cast what the device could not settle of these points, or of these records. */
+	async function answerPending(
+		kernels: Kernels,
+		store: Store,
+		own: Scope,
+		seats: Seats,
+		over: {
+			readonly name: 'collectPoints' | 'collectListed';
+			readonly list: GpuBuffer;
+			readonly total: number;
+			readonly each: number;
+		},
+		cast: {
+			readonly scene: OpticalScene;
+			readonly work: CastWork;
+			readonly checkpoint: () => Promise<void>;
+		},
+	): Promise<void> {
+		const { scene, work, checkpoint } = cast;
+		if (!over.total) return;
+		const ds = directionSet(store.stride);
+		const held = (name: Tables) => store.held.get(name)!.buffer;
+		const [tally, found, answers] = await own.make([4, 8 * PENDING_ROOM, 4 * LOG_WORDS * ANSWERS]);
+		for (;;) {
+			write(store, tally!, 0, Uint32Array.of(0));
+			await run(
+				kernels,
+				own,
+				over.name,
+				[held('points'), over.list, held('rays'), tally!, found!],
+				{ total: over.total, each: Math.max(1, over.each >> 4), uniforms: { room: PENDING_ROOM } },
+			);
+			const all = new Uint32Array(await own.read(tally!, 4))[0]!;
+			if (!all) return;
+			const count = Math.min(all, PENDING_ROOM);
+			const asked = new Uint32Array(await own.read(found!, 8 * count));
+			for (let from = 0; from < count; from += ANSWERS) {
+				const to = Math.min(count, from + ANSWERS);
+				const known = store.odds.seat.length;
+				const rows = new Uint32Array(LOG_WORDS * (to - from));
+				for (let i = from; i < to; i++) {
+					const [at, id] = [asked[2 * i]!, asked[2 * i + 1]!];
+					const { origin, indices, first } = store.byId[id]!;
+					const one: PointRays = {
+						origin,
+						indices: indices.subarray(at - first, at - first + 1),
+						target: new Int32Array(1),
+						distance: new Float32Array(1),
+						transmission: new Map(),
+						direct: new Map(),
+					};
+					castPoint(scene, seats.set, ds, one, 0, work);
+					// The device counted it already.
+					work.rays--;
+					rows.set([at, id, ...answerOf(store, seats, one)], LOG_WORDS * (i - from));
+					if (i % STEP_RAYS === STEP_RAYS - 1) await checkpoint();
+				}
+				const { left, seat } = store.odds;
+				if (seat.length > known) {
+					const table = await room(store, 'odds', 16 * seat.length);
+					const added = new Uint32Array(4 * (seat.length - known));
+					const floats = new Float32Array(added.buffer);
+					for (let i = known; i < seat.length; i++) {
+						for (let c = 0; c < 3; c++) floats[4 * (i - known) + c] = left[3 * i + c]!;
+						added[4 * (i - known) + 3] = seat[i]!;
+					}
+					write(store, table, 16 * known, added);
+				}
+				write(store, answers!, 0, rows);
+				await run(kernels, own, 'put', [held('rays'), answers!], { total: to - from });
+				counts.pending += to - from;
+			}
+			if (all <= PENDING_ROOM) return;
+		}
+	}
+
+	async function follow(
+		kernels: Kernels,
+		store: Store,
+		scene: OpticalScene,
+		tables: WorldTables,
+		asked: ResidentFollow,
+	): ReturnType<ResidentDisplay['follow']> {
+		const { points, set, reused, boxes, checkpoint, work } = asked;
+		const { device } = store;
+		const known = asked.previous ? generationOf.get(asked.previous.rays) : undefined;
+		const before =
+			known &&
+			known.store === store &&
+			!known.own.gone &&
+			known.own.seats.set === asked.previous!.set
+				? known.own
+				: null;
+		if (before) await turnTo(kernels, store, before);
+		const still = before !== null && before.seats.set === set && boxes.length === 0;
+		if (before) before.used = ++clock;
+		let recast = 0;
+		if (still && before.complete && points.every(({ key }) => before.places.has(key))) {
+			asked.onStart(before.shown);
+			let retained = 0;
+			for (const { key } of points) retained += before.places.get(key)!.count;
+			return { rays: before.shown, recast, retained };
+		}
+		const seats = seatsFor(store, set, before && { seats: before.seats, reused });
+		const own = begin(store, seats);
+		const wanted = new Set(points.map(({ key }) => key));
+		const carried: Place[] = [];
+		for (const [key, place] of before?.places ?? []) {
+			// Points that nobody asks for stay until the update is done, where nothing else changed.
+			if (!still && !wanted.has(key)) continue;
+			place.holders++;
+			own.places.set(key, place);
+			if (before!.uncast.has(place)) own.uncast.add(place);
+			else carried.push(place);
+		}
+		await settle(store, own, points);
+		const undo =
+			still && before.complete ? null : await takeStale(kernels, store, carried, seats, boxes);
+		// One that begins anew shares no ray with those that are there, so nothing tells them apart.
+		if (store.head) {
+			store.head.beside.set(own, undo);
+			own.beside.set(store.head, undo);
+		}
+		store.head = own;
+		asked.onStart(own.shown);
+		thin(store, GENERATIONS);
+		settleBytes(store);
+
+		const mine = scope(store);
+		const shared: SharedTable[] = [];
+		const each = directionSet(store.stride).direction.length;
+		try {
+			const uncast = [...own.places.entries()].flatMap(([key, place]) =>
+				own.uncast.has(place) && wanted.has(key) ? [place] : [],
+			);
+			if (undo || uncast.length) {
+				for (const [kind, words] of [
+					['geometry', tables.geometry],
+					['patch-places', tables.references],
+				] as const) {
+					const table = await holdTable(device, kind, words, capacity);
+					if (typeof table === 'string') throw new Refused(table);
+					shared.push(table);
+				}
+				const names = new Uint32Array(seats.of.length + Math.max(1, tables.backs.length));
+				for (const [i, seat] of seats.of.entries()) names[i] = seat + 1;
+				for (const [i, back] of tables.backs.entries()) names[seats.of.length + i] = -back;
+				const [sheets, naming, list] = await mine.filled(
+					tables.sheets,
+					names,
+					Uint32Array.from(uncast, ({ id }) => id),
+				);
+				const held = (name: Tables) => store.held.get(name)!.buffer;
+				const bound = (what: GpuBuffer) => [
+					shared[0]!.buffer,
+					shared[1]!.buffer,
+					sheets!,
+					held('points'),
+					held('ways'),
+					what,
+					naming!,
+					held('rays'),
+				];
+				const uniforms = { ...tables.at, room: seats.of.length };
+				const cast = { scene, work, checkpoint };
+				const noted = (rays: number) => {
+					counts.cast += rays;
+					work.rays += rays;
+				};
+				if (undo) {
+					recast = undo.count;
+					await run(kernels, mine, 'castListed', bound(undo.buffer), {
+						total: undo.count,
+						uniforms,
+						checkpoint,
+						submitted: (_, count) => noted(count),
+					});
+				}
+				if (uncast.length)
+					await run(kernels, mine, 'castPoints', bound(list!), {
+						total: uncast.length,
+						each,
+						uniforms,
+						checkpoint,
+						submitted(first, count) {
+							for (const place of uncast.slice(first, first + count)) {
+								own.uncast.delete(place);
+								noted(place.count);
+							}
+						},
+					});
+				if (undo)
+					await answerPending(
+						kernels,
+						store,
+						mine,
+						seats,
+						{ name: 'collectListed', list: undo.buffer, total: undo.count, each: 1 },
+						cast,
+					);
+				await answerPending(
+					kernels,
+					store,
+					mine,
+					seats,
+					{ name: 'collectPoints', list: list!, total: uncast.length, each },
+					cast,
+				);
+			}
+		} finally {
+			mine.close();
+			for (const table of shared) table.release();
+		}
+		for (const [key, place] of [...own.places])
+			if (!wanted.has(key)) {
+				own.places.delete(key);
+				own.uncast.delete(place);
+				leave(store, place);
+			}
+		const fault = store.fault();
+		if (fault) throw new Refused(fault);
+		own.complete = true;
+		settleBytes(store);
+		let all = 0;
+		for (const { count } of own.places.values()) all += count;
+		let fresh = 0;
+		for (const [key, { count }] of own.places) if (!before?.places.has(key)) fresh += count;
+		return { rays: own.shown, recast, retained: all - fresh - recast };
+	}
+
+	async function gather(
+		store: Store,
+		own: Generation,
+		{ points, sent, sky, fog, checkpoint }: GatherAsked,
+	): Promise<Gathered[] | null> {
+		const kernels = await opening.get();
+		if (!kernels || own.gone || !own.complete) return null;
+		await turnTo(kernels, store, own);
+		own.used = ++clock;
+		const ds = directionSet(store.stride);
+		const each = ds.direction.length;
+		const skies = new Map<string, number>();
+		const seats = seatCount(own.seats);
+		const skyRows: (readonly Vec3[] | null)[] = [];
+		const rows: number[] = [];
+		const firstOf = new Map<readonly Vec3[], number>();
+		const items = new Uint32Array(GATHER_WORDS * points.length);
+		/** First item of each piece that is read at once, and words that it leaves. */
+		const pieces: { readonly from: number; to: number; words: number }[] = [];
+		for (const [i, { key, normals }] of points.entries()) {
+			const place = own.places.get(key);
+			if (!place) return null;
+			if (normals.length > GATHER_NORMALS) throw new Refused('display-normals');
+			let first = firstOf.get(normals);
+			if (first === undefined) {
+				firstOf.set(normals, (first = rows.length / 4));
+				for (const n of normals) rows.push(n[0], n[1], n[2], 0);
+			}
+			const seen = sky?.(place.origin) ?? null;
+			let at = skies.get(seen?.name ?? '');
+			if (at === undefined) {
+				skies.set(seen?.name ?? '', (at = skyRows.length * each));
+				skyRows.push(seen?.radiance() ?? null);
+				await checkpoint();
+			}
+			const words = 3 * normals.length + GATHER_COUNTS;
+			let piece = pieces.at(-1);
+			if (!piece || 4 * (piece.words + words) > GATHER_BYTES)
+				pieces.push((piece = { from: i, to: i, words: 0 }));
+			items.set([place.id, (first << 8) | normals.length, piece.words, at], GATHER_WORDS * i);
+			piece.words += words;
+			piece.to = i + 1;
+		}
+		if (rows.length / 4 >= 2 ** 24) throw new Refused('display-normals');
+		const light = new Float32Array(4 * (seats + skyRows.length * each));
+		for (const [i, seat] of own.seats.of.entries()) {
+			const at = 3 * i;
+			if (!Number.isFinite(sent[at]!)) continue;
+			light.set([sent[at]!, sent[at + 1]!, sent[at + 2]!, 1], 4 * seat);
+		}
+		for (const [s, radiance] of skyRows.entries())
+			for (let j = 0; j < each; j++) {
+				const at = 4 * (seats + s * each + j);
+				if (radiance) light.set(radiance[j]!, at);
+				light[at + 3] = ds.omega[j]!;
+			}
+		const air = rows.length / 4;
+		for (const { center, halfSize, yaw, density } of fog ?? [])
+			rows.push(...center, density, ...halfSize, Math.cos(yaw), Math.sin(yaw), 0, 0, 0);
+		const mine = scope(store);
+		try {
+			const [list, lit, tables] = await mine.filled(items, light, Float32Array.from(rows));
+			const [out] = await mine.make([4 * Math.max(4, ...pieces.map(({ words }) => words))]);
+			const held = (name: Tables) => store.held.get(name)!.buffer;
+			const bound = [
+				held('points'),
+				held('ways'),
+				list!,
+				lit!,
+				tables!,
+				held('odds'),
+				held('rays'),
+				out!,
+			];
+			const uniforms = { sky: seats, air, airs: fog?.length ?? 0 };
+			const gathered: Gathered[] = [];
+			for (const { from, to, words } of pieces) {
+				await run(kernels, mine, 'gather', bound, {
+					first: from,
+					total: to - from,
+					// Light and work of eight rays and all normals are about that of one that is cast.
+					each: Math.ceil(each / 4),
+					uniforms,
+					checkpoint,
+				});
+				const floats = new Float32Array(await mine.read(out!, 4 * words));
+				for (let i = from; i < to; i++) {
+					let at = items[GATHER_WORDS * i + 2]!;
+					const values = Float64Array.from(floats.subarray(at, at + 3 * points[i]!.normals.length));
+					at += values.length;
+					gathered.push({
+						values,
+						peak: floats[at]!,
+						uncertain: floats[at + 1]!,
+						lost: floats[at + 2]!,
+						hits: floats[at + 3]!,
+						unknown: floats[at + 4]!,
+					});
+				}
+				await checkpoint();
+			}
+			counts.gatheredPoints += points.length;
+			return gathered;
+		} finally {
+			mine.close();
+		}
+	}
+
+	async function read(
+		store: Store,
+		own: Generation,
+		keys: readonly string[],
+	): Promise<ReadonlyMap<string, ReadRays> | null> {
+		const kernels = await opening.get();
+		if (!kernels || own.gone || !own.complete) return null;
+		if (seatCount(own.seats) > SHORT_NAMES) throw new Refused('patch-count');
+		await turnTo(kernels, store, own);
+		own.used = ++clock;
+		const patchAt = new Int32Array(seatCount(own.seats)).fill(-1);
+		for (const [i, seat] of own.seats.of.entries()) patchAt[seat] = i;
+		const places: Place[] = [];
+		const list = new Uint32Array(2 * keys.length);
+		let words = 0;
+		for (const [i, key] of keys.entries()) {
+			const place = own.places.get(key);
+			if (!place) return null;
+			places.push(place);
+			list.set([place.id, words], 2 * i);
+			words += Math.ceil(place.count / 2);
+		}
+		const mine = scope(store);
+		const before = counts.readBytes;
+		try {
+			const [asked] = await mine.filled(list);
+			const [out, tally] = await mine.make([4 * words, 4]);
+			let tinted = new Uint32Array(0);
+			const held = (name: Tables) => store.held.get(name)!.buffer;
+			for (let most = PENDING_ROOM; ; ) {
+				const [found] = await mine.make([16 * most]);
+				write(store, tally!, 0, Uint32Array.of(0));
+				await run(
+					kernels,
+					mine,
+					'read',
+					[held('points'), asked!, held('rays'), held('odds'), tally!, found!, out!],
+					{ total: keys.length, each: 64, uniforms: { room: most } },
+				);
+				const count = new Uint32Array(await mine.read(tally!, 4))[0]!;
+				if (count > most) {
+					most = count;
+					continue;
+				}
+				if (count) tinted = new Uint32Array(await mine.read(found!, 16 * count));
+				break;
+			}
+			const met = words ? new Uint16Array(await mine.read(out!, 4 * words)) : new Uint16Array(0);
+			const tints = places.map(() => [] as [number, Vec3][]);
+			for (let at = 0; at < tinted.length; at += 4) {
+				const [i, k, a, b] = tinted.subarray(at, at + 4);
+				const odd = 3 * (a! - RAY.odd);
+				tints[i!]!.push([
+					k!,
+					a! >= MET.nothing
+						? [
+								((a! >>> 10) & ALL_LIGHT) / ALL_LIGHT,
+								(((a! & 0x3ff) << 11) | (b! >>> 21)) / ALL_LIGHT,
+								(b! & ALL_LIGHT) / ALL_LIGHT,
+							]
+						: [store.odds.left[odd]!, store.odds.left[odd + 1]!, store.odds.left[odd + 2]!],
+				]);
+			}
+			return new Map(
+				places.map(({ origin, indices, count }, i): [string, ReadRays] => {
+					const from = 2 * list[2 * i + 1]!;
+					const target = Int32Array.from(met.subarray(from, from + count), (name) =>
+						name >= SHORT_NAMES ? -(name & 15) : patchAt[name]!,
+					);
+					const transmission = new Map(tints[i]!.sort(([a], [b]) => a - b));
+					return [keys[i]!, { origin, indices, target, transmission }];
+				}),
+			);
+		} finally {
+			counts.rayReadBytes += counts.readBytes - before;
+			mine.close();
+		}
+	}
+
+	// ——— One at a time ———
+
+	/** What a checkpoint threw is the caller's; anything else ends the store. */
+	class Stopped extends Error {
+		constructor(readonly why: unknown) {
+			super('stopped');
+		}
+	}
+	const stopping = (checkpoint: () => Promise<void>) => async () => {
+		try {
+			await checkpoint();
+		} catch (why) {
+			throw new Stopped(why);
+		}
+	};
+	let turn: Promise<unknown> = Promise.resolve();
+	function alone<T>(store: () => Store | null, work: () => Promise<T | null>): Promise<T | null> {
+		const mine = turn.then(async () => {
+			busy++;
+			try {
+				counts.refused = null;
+				return await work();
+			} catch (error) {
+				if (error instanceof Stopped) {
+					const fault = store()?.fault();
+					if (fault) drop(store()!);
+					throw error.why;
+				}
+				counts.refused = error instanceof Refused ? error.message : String(error).slice(0, 200);
+				const own = store();
+				if (own) drop(own);
+				return null;
+			} finally {
+				busy--;
+			}
+		});
+		turn = mine.catch(() => {});
+		return mine;
+	}
+	function guarded<T>(store: Store, work: () => Promise<T | null>): Promise<T | null> {
+		return alone(
+			() => store,
+			async () => (store.dropped || store.fault() ? null : work()),
+		);
+	}
+
+	return {
+		/** Compiles the kernels ahead of the first display. */
+		warm: () => void opening.get(),
+		status: (): ResidentDisplayStatus => {
+			const all = [...stores.values()];
+			return {
+				...counts,
+				stores: all.length,
+				generations: all.reduce((sum, { generations }) => sum + generations.size, 0),
+				bytes: all.reduce((sum, store) => sum + bytesOf(store).gpu, 0),
+			};
+		},
+		/** For the updates of one scene. */
+		of: (scene: OpticalScene): ResidentDisplay => ({
+			follow(asked) {
+				let used: Store | null = null;
+				return alone(
+					() => used,
+					async () => {
+						const kernels = await opening.get();
+						if (!kernels) throw new Refused('no-gpu');
+						const checkpoint = stopping(asked.checkpoint);
+						await checkpoint();
+						const tables = await options.tables(scene, asked.set.occurrences);
+						if (typeof tables === 'string') throw new Refused(tables);
+						await checkpoint();
+						let store = stores.get(asked.stride) ?? null;
+						if (store) {
+							const { odds, fault, device } = store;
+							// Answers of the host that no ray gives any more are only found by casting anew.
+							const full = odds.seat.length > Math.max(FEWEST_ODDS, store.rays / 4);
+							if (fault() || full || device !== kernels.device) {
+								drop(store);
+								store = null;
+							}
+						}
+						used = store ??= openStore(kernels.device, asked.stride);
+						return follow(kernels, store, scene, tables, { ...asked, checkpoint });
+					},
+				);
+			},
+		}),
+	};
+}

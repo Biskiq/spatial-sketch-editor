@@ -8,6 +8,7 @@ import type { OpticalScene } from '../optics/scene';
 import { directionSet, type DirectionSet } from './directions';
 import { castPoint, type PointRays } from './display-rays';
 import type { CastWork, PatchSet } from './exchange';
+import type { ResidentDisplay } from './resident-rays';
 import type { RowBlock, RowRequest } from './row-blocks';
 import type { ShadowBlock, ShadowRequest } from './shadow-blocks';
 
@@ -55,6 +56,8 @@ export type PointHelper = {
 export type PointHelp = {
 	/** Fewer rays than this are not worth asking for, if it is not as slow to start as a worker. */
 	readonly fewest?: number;
+	/** Keeps the rays of the display where they are cast, if it can. */
+	readonly display?: ResidentDisplay | null;
 	/** Send them the patches too; until then they only hold the scene. */
 	open(occurrences: PointOccurrences): void;
 	helpers(): readonly PointHelper[];

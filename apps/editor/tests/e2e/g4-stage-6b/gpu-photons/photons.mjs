@@ -63,6 +63,11 @@ const RAYS = {
 };
 /** What comes through dark sheets: how far off it may be as a share of itself, and how faint it must get. */
 const FAINT = { share: 1e-3, under: 2.38e-7 };
+/**
+ * Display rays that stay on the GPU. Carried through edits they say what new ones say, to the bit.
+ * `host`: light that the host gathers in 64 bits, as a share of the brightest; a half float has 11 bits.
+ */
+const DISPLAY = { product: 0, host: 2e-3, parts: 1e-5, hostRays: 1e-4 };
 /** Roots of a replicate that a solve traces after its first look: more than one slice of the GPU's. */
 const PREFIX = 28_672;
 /** Kinds of light that the GPU must add up itself in each World, and the roots that it may leave. */
@@ -79,6 +84,7 @@ const LIT = ['samples', 'profiled', 'gallery', 'misty'];
 /** The Worlds that each part looks at; `null` where it needs none. */
 const PARTS = {
 	rays: LIT,
+	display: LIT.filter((name) => name !== 'profiled'),
 	gather: ['gallery', 'misty'],
 	'gather-repair': ['gallery', 'misty'],
 	sheets: null,
@@ -159,6 +165,16 @@ try {
 				failed = true;
 				console.log(`FAIL  ${name} rays refused ${JSON.stringify(result.refused)}`);
 			}
+		}
+		for (const name of worldsOf('display')) {
+			const { results, capacity } = await page.evaluate(([world, sites, parts, edits]) => window.displayFollowed(world, sites, parts, edits), [name, Number(process.env.SITES ?? 160), name === 'samples', process.env.EDITS && Number(process.env.EDITS)]);
+			for (const { name: edit, refused, ...sum } of results) {
+				report('display');
+				const pass = !refused.length && sum.rays > 0 && sum.differ === 0 && sum.gathersDiffer === 0 && sum.hostDiffers <= DISPLAY.hostRays * sum.rays && sum.productApart <= DISPLAY.product && sum.hostApart <= DISPLAY.host && sum.partsApart <= DISPLAY.parts && sum.dropped === (edit.includes('had to go') ? 1 : 0) && (!edit.startsWith('more places') || (sum.stopped > 0 && sum.cast < sum.rays));
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} display, ${edit}  ${refused.length ? `refused ${JSON.stringify(refused)}  ` : ''}${JSON.stringify(sum)}`);
+			}
+			console.log(`      ${JSON.stringify(capacity)}`);
 		}
 		for (const name of worldsOf('gather')) {
 			const result = await page.evaluate(([world, cells]) => window.gathered(world, cells), [name, Number(process.env.CELLS ?? 3000)]);

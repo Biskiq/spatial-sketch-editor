@@ -40,20 +40,8 @@ export const FAINTEST = 1 / 32;
 /** Sheets that one ray may cross here. */
 const SHEETS_MOST = 16;
 
-export const PATCH_RAYS_PROGRAM = [
-	/* wgsl */ `
-struct Uniforms {
-	entries: u32, triangles: u32, normals: u32, spare0: u32,
-	spare1: vec4u,
-	first: u32, count: u32, room: u32, spare2: u32,
-}
-@group(0) @binding(0) var<uniform> u: Uniforms;
-@group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
-@group(0) @binding(2) var<storage, read> patches: array<vec4u>;
-@group(0) @binding(3) var<storage, read> world: array<vec4f>;
-@group(0) @binding(4) var<storage, read> asked: array<vec4u>;
-@group(0) @binding(5) var<storage, read_write> met: array<vec2u>;
-`,
+/** What `answer` needs: `u` with the places of the tables, `geometry`, `patches` and `world`. */
+export const RAY_ANSWER_WGSL = [
 	INTERSECT_WGSL,
 	MATERIALS_WGSL,
 	PATCH_AT_WGSL,
@@ -101,7 +89,25 @@ fn answer(start: vec3f, most: f32, d: vec3f) -> vec2u {
 	}
 	return UNKNOWN;
 }
+`,
+].join('\n');
 
+export const PATCH_RAYS_PROGRAM = [
+	/* wgsl */ `
+struct Uniforms {
+	entries: u32, triangles: u32, normals: u32, spare0: u32,
+	spare1: vec4u,
+	first: u32, count: u32, room: u32, spare2: u32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
+@group(0) @binding(2) var<storage, read> patches: array<vec4u>;
+@group(0) @binding(3) var<storage, read> world: array<vec4f>;
+@group(0) @binding(4) var<storage, read> asked: array<vec4u>;
+@group(0) @binding(5) var<storage, read_write> met: array<vec2u>;
+`,
+	RAY_ANSWER_WGSL,
+	/* wgsl */ `
 @compute @workgroup_size(64)
 fn castRays(@builtin(global_invocation_id) id: vec3u) {
 	if (id.x >= u.count) { return; }

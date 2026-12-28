@@ -11,9 +11,9 @@
  * Nothing here is authored or saved; it is made again from the solve whenever that changes.
  */
 import type { Vec3 } from '../atmosphere/types';
-import { pageCorners, pageParents } from '../diffuse/display-pages';
-import { type DisplayLevel, type DisplayState, displayPointKey } from '../diffuse/display';
-import type { PointRays } from '../diffuse/display-rays';
+import { pageCorners, pageParents, recordedSamples } from '../diffuse/display-pages';
+import { type DisplayLevel, displayPointKey } from '../diffuse/display';
+import type { ReadRays } from '../diffuse/resident-rays';
 import { directionSet } from '../diffuse/directions';
 import type { PatchSet, RayRow } from '../diffuse/exchange';
 import { hashString } from '../diffuse/random';
@@ -124,6 +124,19 @@ export type LiveKit = {
 	readonly charts: Uint32Array;
 };
 
+/** Rays of the display, by point, whoever cast them. */
+export type LiveRays = { readonly points: ReadonlyMap<string, ReadRays> };
+/** The points whose rays a kit needs. */
+export function* livePoints({
+	level,
+	sites,
+	charts,
+}: Pick<LiveSolve, 'level' | 'sites' | 'charts'>): Generator<string> {
+	for (const origin of sites) if (origin) yield displayPointKey(level, origin, null);
+	for (const [chart, x, y] of charts ? recordedSamples(charts) : [])
+		yield displayPointKey(level, chartPosition(chart, x, y), chart.normal);
+}
+
 export type LiveSolve = {
 	readonly scene: OpticalScene;
 	readonly set: PatchSet;
@@ -137,7 +150,7 @@ export type LiveSolve = {
 	readonly withheld: Uint8Array | null;
 	readonly passes: number;
 	readonly options: DiffuseOptions;
-	readonly display: DisplayState;
+	readonly display: LiveRays;
 	readonly level: DisplayLevel;
 	readonly sites: readonly (Vec3 | null)[];
 	readonly charts: SurfaceLayout | null;
@@ -323,7 +336,7 @@ const metBy = (target: number) =>
 
 function* probesOf(
 	{ level, sites, charts, chartOwners, options }: LiveSolve,
-	display: DisplayState,
+	display: LiveRays,
 	pathAt: ReadonlyMap<string, number>,
 ) {
 	const ds = directionSet(level === 'coarse' ? 2 : 1);
@@ -358,7 +371,7 @@ function* probesOf(
 	};
 	/** The row that a point's first normal is written to. */
 	const probe = (
-		point: PointRays,
+		point: ReadRays,
 		own: readonly Vec3[],
 		owner: number,
 		side: Vec3 | null,

@@ -12,12 +12,15 @@ import type { WorldAtmosphere } from '../atmosphere/spectral/world';
 import type { GeographicBodyReading } from '../geographic-environment';
 import { cloudMiss, shadow, triple, type Weather } from './clouds';
 
+/** Points of one cell see the same sky through clouds. */
+export const skyCell = (o: Vec3) => o.map((v, i) => Math.round(v / (i === 1 ? 4 : 32)));
+
 // One bounded cache per field, 32 m horizontal and 4 m vertical footprints.
 const footprints = new WeakMap<SkyRadianceMapData, Map<string, Vec3>>();
 export function localSky(field: SkyRadianceMapData, d: Vec3, o: Vec3) {
 	const w = field.weather;
 	if (!w || d[1] <= 0) return sampleSkyField(field, d);
-	const cell = o.map((v, i) => Math.round(v / (i === 1 ? 4 : 32)));
+	const cell = skyCell(o);
 	const az = (Math.round((Math.atan2(d[0], d[2]) * 64) / Math.PI) * Math.PI) / 64;
 	const el =
 		(Math.max(1, Math.round((Math.asin(Math.min(1, d[1])) * 64) / Math.PI)) * Math.PI) / 64;

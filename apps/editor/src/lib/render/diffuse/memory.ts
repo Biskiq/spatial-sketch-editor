@@ -118,6 +118,7 @@ type Retained = {
 				set: PatchSet | null;
 				recorded?: DisplayState['recorded'];
 				unfinished?: DisplayState['unfinished'];
+				resident?: DisplayState['resident'];
 			};
 			set: PatchSet;
 		}
@@ -194,6 +195,11 @@ function visitHeld(
 			// the targets copy-on-write while old and new direct rows coexist.
 			for (const row of rays.direct.values()) visit(row, directBytes(row), level);
 		}
+		// The rays themselves are on the device, whose ledger has them; the host names their points.
+		const { resident } = kept.state;
+		if (resident) visit(resident.rays, POINT_OVERHEAD * resident.rays.points, level);
+		for (const rows of resident?.direct.values() ?? [])
+			for (const row of rows.values()) visit(row, directBytes(row), level);
 		for (const recorded of kept.state.recorded?.points.values() ?? [])
 			visit(
 				recorded,

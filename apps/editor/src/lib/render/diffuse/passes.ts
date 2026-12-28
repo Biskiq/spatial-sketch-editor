@@ -461,7 +461,7 @@ export async function displayPhase(
 						return new Map(display).set(request.level, {
 							state: {
 								...state,
-								points: new Map([...(before?.points ?? []), ...points]),
+								points: new Map([...((!gathered.resident && before?.points) || []), ...points]),
 								...(recorded
 									? {
 											recorded: {
