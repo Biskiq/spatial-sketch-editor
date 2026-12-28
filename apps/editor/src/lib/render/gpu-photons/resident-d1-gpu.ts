@@ -434,15 +434,23 @@ export async function createGpuD1Solver(
 	let opSerial = 0;
 	let lost = false;
 
+	/** Its buffers go with the last solve that reads them. */
+	function letOpGo(op: CachedD1Op): void {
+		void letGo(device, {
+			buffers: [op.rowPtr, op.col, op.kWeight, op.weightW],
+			leases: [op.lease],
+		});
+	}
 	function dropCachedOp(): void {
 		const cur = cachedOp;
 		if (!cur) return;
 		cachedOp = null;
 		capacity?.unregisterCache(cur.cacheId);
-		void letGo(device, {
-			buffers: [cur.rowPtr, cur.col, cur.kWeight, cur.weightW],
-			leases: [cur.lease],
-		});
+		if (cur.inUse === 0) letOpGo(cur);
+	}
+	function leaveOp(op: CachedD1Op): void {
+		op.inUse--;
+		if (op.inUse === 0 && cachedOp !== op) letOpGo(op);
 	}
 
 	void device.lost.then(() => {
@@ -457,7 +465,7 @@ export async function createGpuD1Solver(
 			capacity?.touchCache(cachedOp.cacheId);
 			return cachedOp;
 		}
-		if (cachedOp && cachedOp.inUse === 0) dropCachedOp();
+		dropCachedOp();
 		const totalGpuBytes =
 			Math.max(16, packed.rowPtr.byteLength) +
 			Math.max(16, packed.col.byteLength) +
@@ -512,7 +520,7 @@ export async function createGpuD1Solver(
 			capacity?.touchCache(cachedOp.cacheId);
 			return cachedOp;
 		}
-		if (cachedOp && cachedOp.inUse === 0) dropCachedOp();
+		dropCachedOp();
 		cachedOp = entry;
 		capacity?.registerCache({
 			id: cacheId,
@@ -670,7 +678,7 @@ export async function createGpuD1Solver(
 					'job-scratch',
 				) ?? null;
 			if (capacity && !scratchLease) {
-				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
+				leaveOp(opBufs);
 				return null;
 			}
 			const bufs: GpuBuffer[] = [];
@@ -849,7 +857,7 @@ export async function createGpuD1Solver(
 				};
 			} finally {
 				void letGo(device, { objects: groups, buffers: bufs, leases: [scratchLease] });
-				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
+				leaveOp(opBufs);
 			}
 		},
 	};
