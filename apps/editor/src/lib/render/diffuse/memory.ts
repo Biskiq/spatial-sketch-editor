@@ -12,6 +12,7 @@
  * worker moves (not copies) to the main thread. Typed arrays are exact; JS object
  * overhead (keys, maps, small vectors) is the stated per-entry estimate.
  */
+import { keptWays } from './resident-exchange';
 import type { RaySums } from './resident-rays';
 import { type DirectRow, directBytes } from './direct';
 import type { DisplayLevel, DisplayProduct, DisplayState } from './display';
@@ -184,7 +185,11 @@ function visitHeld(
 	};
 	for (const row of state.rows) ray(row, 'exchange');
 	for (const { chunks } of state.exchange?.rows ?? [])
-		for (const { sums } of chunks) visit(sums, sumsBytes(sums), 'exchange');
+		for (const { sums } of chunks) {
+			visit(sums, sumsBytes(sums), 'exchange');
+			const ways = keptWays(sums);
+			if (ways) visit(ways, ways.byteLength, 'exchange');
+		}
 	for (const list of state.shadows.values()) for (const row of list) shadow(row, 'shadows');
 	for (const { received } of state.lamps?.lamps.values() ?? [])
 		for (const one of received) visit(one, RECEIVED_BYTES + sumsBytes(one.sums), 'shadows');

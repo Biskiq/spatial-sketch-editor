@@ -435,6 +435,15 @@ export async function residentSky(
 	}
 }
 
+/**
+ * The ways of the rays behind sums, as `residentRows` last worked them out: a portal guide proposes
+ * each anew, which costs far more than reading what they met. Sums never change, and a chunk whose
+ * rays did gets new ones, so these go with the sums and stand for them.
+ */
+const ways = new WeakMap<RaySums, Float32Array>();
+/** For the memory ledger: what is kept beside `sums`. */
+export const keptWays = (sums: RaySums): Float32Array | undefined => ways.get(sums);
+
 /** The rows as the host would hold them, for the few who need single rays. Distances are left out. */
 export async function residentRows(
 	{ rays, names, rows, guide: again }: ResidentExchange,
@@ -464,25 +473,20 @@ export async function residentRows(
 			spectralChord: new Uint8Array(cast),
 			weight: new Float32Array(cast),
 		};
-		for (const [c, { from }] of chunks.entries()) {
+		for (const [c, { from, sums }] of chunks.entries()) {
 			const { target, transmission } = read.get(chunkKey(names[i]!, c))!;
-			const ways = chunkRays(
-				scene,
-				set,
-				i,
-				from,
-				from + target.length,
-				options,
-				again,
-				again,
-			).rows();
+			let known = ways.get(sums);
+			if (known?.length !== 8 * target.length) {
+				known = chunkRays(scene, set, i, from, from + target.length, options, again, again).rows();
+				ways.set(sums, known);
+			}
 			for (let k = 0; k < target.length; k++) {
 				const at = from + k;
 				const met = target[k]! === REJECTED_THERE ? REJECTED : target[k]!;
 				row.target[at] = met;
-				row.weight[at] = ways[8 * k + 7]!;
-				row.direction.set(ways.subarray(8 * k, 8 * k + 3), 3 * at);
-				row.origin.set(ways.subarray(8 * k + 4, 8 * k + 7), 3 * at);
+				row.weight[at] = known[8 * k + 7]!;
+				row.direction.set(known.subarray(8 * k, 8 * k + 3), 3 * at);
+				row.origin.set(known.subarray(8 * k + 4, 8 * k + 7), 3 * at);
 				const left = transmission.get(k);
 				if (left) row.transmission.set(left, 3 * at);
 				else if (met === -1) row.transmission.fill(1, 3 * at, 3 * at + 3);
