@@ -19,8 +19,6 @@ import { sceneRefusal, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalScene } from '../optics/scene';
 import type { SurfaceShading } from '../optics/types';
 import { hashed } from '../transport/random';
-import { cloudTurn, type Weather } from '../weather/clouds';
-import type { Fog } from '../weather/bounds';
 import { createSkySampler } from '../transport/sky-sampler';
 import { evaluateForwardSkyField } from '../g4/forward-emission';
 import { BOX_ROWS, FACE_TABLE_WORDS, SOURCE_KIND, SOURCE_ROWS } from './wgsl/launch';

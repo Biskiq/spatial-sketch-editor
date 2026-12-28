@@ -18,7 +18,11 @@ export function createGpuTransport(options: {
 	PathRecorder & {
 		warm(): void;
 		release(): void;
-		residentStatus(): ResidentPhotonStatus;
+		/** What the resident stages did so far, and how many cells of a sky were gathered or taken over. */
+		residentStatus(): ResidentPhotonStatus & {
+			readonly gatherCellsKept: number;
+			readonly gatherCellsAgain: number;
+		};
 	} {
 	const photons = createGpuPhotonTracer(options);
 	const gathering = createGpuGatherTracer(options);
@@ -51,7 +55,10 @@ export function createGpuTransport(options: {
 			lanes.release();
 		},
 		refused: () => photons.status().refused ?? gathering.status().refused,
-		residentStatus: () => resident.status(),
+		residentStatus() {
+			const { asked, kept } = gathering.status().repair;
+			return { ...resident.status(), gatherCellsKept: kept, gatherCellsAgain: asked - kept };
+		},
 		/** Compiles the kernels ahead of the first solve. */
 		warm() {
 			photons.warm();

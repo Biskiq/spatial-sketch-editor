@@ -256,6 +256,8 @@ export function createKeptGather(options: {
 	let kept: Kept | null = null;
 	let made = 0;
 	let status = { cells: 0, taken: 0, declined: null as string | null };
+	/** Cells of every sky so far: those that were asked for, and those that were taken over. */
+	const all = { asked: 0, kept: 0 };
 	const pipelines = new WeakMap<GpuDevice, Promise<{ pipeline: GpuPipeline; layout: unknown }>>();
 
 	const forget = (own: Kept | null) => {
@@ -384,6 +386,7 @@ export function createKeptGather(options: {
 			let count = 0;
 			for (const one of found) count += one;
 			status = { cells: n * now.places.length, taken: count, declined: null };
+			all.kept += count;
 			return found;
 		} finally {
 			void letGo(device, { buffers, leases: [lease] });
@@ -391,11 +394,12 @@ export function createKeptGather(options: {
 	}
 
 	return {
-		status: () => ({ ...status, bytes: kept?.lease?.bytes().gpu ?? 0 }),
+		status: () => ({ ...status, ...all, bytes: kept?.lease?.bytes().gpu ?? 0 }),
 		warm: (device: GpuDevice) => void kernel(device),
 		/** What of the World before still holds, if anything does. Held until `done`. */
 		*repairSteps(device: GpuDevice, now: SkyGather): Generator<void, SkyRepair | null, void> {
 			const own = kept;
+			all.asked += now.cells.count * now.places.length;
 			const decline = (declined: string) => {
 				status = { cells: now.cells.count * now.places.length, taken: 0, declined };
 				return null;
@@ -425,11 +429,16 @@ export function createKeptGather(options: {
 				if (!whole) own.readers--;
 			}
 		},
-		/** Keeps a copy of what was gathered in place of what was kept before. */
+		/** Keeps what was gathered in place of what was kept before: its light copied, its evidence taken. */
 		keep(
 			device: GpuDevice,
 			now: SkyGather,
-			from: { readonly planes: GpuBuffer; readonly evidence: GpuBuffer },
+			from: {
+				readonly planes: GpuBuffer;
+				readonly evidence: GpuBuffer;
+				/** Makes the evidence ours, with its charge. */
+				readonly takeEvidence: () => CapacityLease | null;
+			},
 		): (() => void) | null {
 			const { places, cells, sheetCount } = now;
 			if (!places.length || (kept && kept.readers > 0)) return null;
@@ -438,14 +447,18 @@ export function createKeptGather(options: {
 			const planeBytes = 8 * values * places.length;
 			const evidenceBytes = 4 * skyEvidenceWords(cells.count, sheetCount) * places.length;
 			const gpu = planeBytes + evidenceBytes;
+			const charged = from.takeEvidence();
+			// It stands already: only the way it is charged changes.
+			charged?.release();
 			const lease =
 				capacity?.reserve(OWNER, { gpu, cpu: 0 }, 'reproducible-cache', RECOMPUTE_MS) ?? null;
-			if (capacity && !lease) return null;
-			const usage = USAGE.storage | USAGE.to;
+			if (capacity && !lease) {
+				void letGo(device, { buffers: [from.evidence], leases: [] });
+				return null;
+			}
 			const buffers: GpuBuffer[] = [];
 			const room = hasRoom(device, () => {
-				for (const size of [planeBytes, evidenceBytes])
-					buffers.push(device.createBuffer({ size, usage }));
+				buffers.push(device.createBuffer({ size: planeBytes, usage: USAGE.storage | USAGE.to }));
 				const encoder = device.createCommandEncoder();
 				for (const [i, place] of places.entries())
 					encoder.copyBufferToBuffer(
@@ -455,7 +468,6 @@ export function createKeptGather(options: {
 						8 * values * i,
 						8 * values,
 					);
-				encoder.copyBufferToBuffer(from.evidence, 0, buffers[1]!, 0, evidenceBytes);
 				device.queue.submit([encoder.finish()]);
 			}).catch(() => false);
 			const own: Kept = {
@@ -463,7 +475,7 @@ export function createKeptGather(options: {
 				places: places.map((place, i) => ({ ...place, planes: values * i })),
 				device,
 				planes: buffers[0]!,
-				evidence: buffers[1]!,
+				evidence: from.evidence,
 				id: `${OWNER}:${made++}`,
 				lease,
 				readers: 0,

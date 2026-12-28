@@ -735,7 +735,13 @@ export function createGpuGatherTracer(options: {
 		const { device, rows, landed, records } = held;
 		const own = skies();
 		const forget =
-			own && records ? keptSkies.keep(device, own, { planes: rows, evidence: records }) : null;
+			own && records
+				? keptSkies.keep(device, own, {
+						planes: rows,
+						evidence: records,
+						takeEvidence: held.takeRecords,
+					})
+				: null;
 		return {
 			device,
 			buffer: rows,

@@ -147,6 +147,8 @@ export type RecordSession<Request, Block> = {
 		readonly rows: GpuBuffer;
 		readonly landed: GpuBuffer;
 		readonly records: GpuBuffer | null;
+		/** Makes the records the caller's own, with what they are charged: the session lets go of them. */
+		takeRecords(): CapacityLease | null;
 		letGo(): void;
 	} | null;
 	/** `null` when there are no kernels, or no longer. */
@@ -166,6 +168,9 @@ type Own = {
 	device: GpuDevice | null;
 	lease: CapacityLease | null;
 	sinkLease: CapacityLease | null;
+	/** The records of the sink, which somebody may take over. */
+	records: GpuBuffer[];
+	recordsLease: CapacityLease | null;
 };
 
 export function createRecordRunner(
@@ -283,7 +288,7 @@ export function createRecordRunner(
 	async function open<Request, Block>(
 		packing: () => Generator<void, RecordTask<Request, Block> | string, undefined>,
 		ended: () => boolean,
-		own: Pick<Own, 'buffers' | 'sink' | 'device' | 'lease' | 'sinkLease'>,
+		own: Omit<Own, 'groups'>,
 	): Promise<Open<Request, Block> | null> {
 		const held = await kernels();
 		if (ended()) return null;
@@ -311,9 +316,12 @@ export function createRecordRunner(
 		if (capacity && !own.lease) return refuse('optical-budget');
 		if (task.sink) {
 			const { rows, landed, records = 0 } = task.sink;
-			const left = { gpu: rows + landed + records, cpu: 0 };
-			own.sinkLease = capacity?.reserve(kernel.owner, left, 'job-scratch') ?? null;
+			const chargeOf = (gpu: number) =>
+				capacity?.reserve(kernel.owner, { gpu, cpu: 0 }, 'job-scratch') ?? null;
+			own.sinkLease = chargeOf(rows + landed);
 			if (capacity && !own.sinkLease) return refuse('optical-budget');
+			own.recordsLease = records ? chargeOf(records) : null;
+			if (capacity && records && !own.recordsLease) return refuse('optical-budget');
 		}
 		own.device = device;
 		const buffer = (size: number, usage: number, into = own.buffers, label?: string) => {
@@ -332,7 +340,7 @@ export function createRecordRunner(
 				sink = {
 					rows: buffer(task.sink.rows, written, own.sink),
 					landed: buffer(task.sink.landed, written, own.sink),
-					records: task.sink.records ? buffer(task.sink.records, written, own.sink) : null,
+					records: task.sink.records ? buffer(task.sink.records, written, own.records) : null,
 				};
 			}
 			for (let i = 0; i < BATCHES; i++) {
@@ -557,20 +565,23 @@ export function createRecordRunner(
 				device: null,
 				lease: null,
 				sinkLease: null,
+				records: [],
+				recordsLease: null,
 			};
 			/** Who still reads what was left. */
 			let holders = 0;
 			const close = () => {
 				if (busy) return;
-				const { device, lease, sinkLease } = own;
+				const { device, lease, sinkLease, recordsLease } = own;
 				own.lease = null;
 				const [objects, buffers] = [own.groups.splice(0), own.buffers.splice(0)];
 				if (device) void letGo(device, { objects, buffers, leases: [lease] });
 				else lease?.release();
 				if (holders) return;
-				own.sinkLease = null;
-				if (device) void letGo(device, { buffers: own.sink.splice(0), leases: [sinkLease] });
-				else sinkLease?.release();
+				own.sinkLease = own.recordsLease = null;
+				const left = [...own.sink.splice(0), ...own.records.splice(0)];
+				if (device) void letGo(device, { buffers: left, leases: [sinkLease, recordsLease] });
+				else for (const lease of [sinkLease, recordsLease]) lease?.release();
 			};
 			const end = () => {
 				ended = true;
@@ -701,6 +712,12 @@ export function createRecordRunner(
 				return {
 					device: now.held.device,
 					...now.sink,
+					takeRecords() {
+						const lease = own.recordsLease;
+						own.recordsLease = null;
+						own.records.length = 0;
+						return lease;
+					},
 					letGo() {
 						if (!held) return;
 						held = false;
