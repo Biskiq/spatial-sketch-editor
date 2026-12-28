@@ -64,18 +64,26 @@ export function worldKeyOf(scene: OpticalScene): string {
 	return key;
 }
 
+/** One number for each look that there has been, so that two looks are compared by all that they say. */
+const lookNumbers = new Map<string, number>();
+const lookNumberOf = (text: string): number => {
+	let number = lookNumbers.get(text);
+	if (number === undefined) lookNumbers.set(text, (number = lookNumbers.size));
+	return number;
+};
+
 export function worldObjects(
 	scene: OpticalScene,
 	shading: ReadonlyMap<string, SurfaceShading>,
 ): WorldObjects {
-	const looks = new Map<object, string>();
+	const looks = new Map<object, number>();
 	return new Map(
 		Array.from(scene.occurrences, ([path, { record, parity, solid, materials, bounds }]) => {
 			const surfaces = materials.map((material) => {
 				if (!material) return '';
 				const { id, drawableId, ...look } = material;
 				if (!looks.has(material))
-					looks.set(material, hashString128(JSON.stringify([look, shading.get(drawableId ?? id)])));
+					looks.set(material, lookNumberOf(JSON.stringify([look, shading.get(drawableId ?? id)])));
 				return looks.get(material)!;
 			});
 			const { min, max }: Box3 = bounds;
