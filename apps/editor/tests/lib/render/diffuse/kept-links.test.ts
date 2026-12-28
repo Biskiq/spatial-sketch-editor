@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Assemble, keepLinks, type KeptLinks, type LinkRows, partsOf } from '$lib/render/diffuse/kept-links';
+import { type Assemble, keepDoubts, keepLinks, type KeptLinks, type LinkRows, partsOf } from '$lib/render/diffuse/kept-links';
 import type { LinkSolve, RaySums } from '$lib/render/diffuse/resident-rays';
 
 /** What a patch met: patches by name, and for others that something dimmed on the way. */
@@ -176,5 +176,25 @@ describe('links that an edit leaves alone', () => {
 			expect(kept.blocks.reduce((sum, { size }) => sum + size, 0)).toBeLessThanOrEqual(40);
 			expect(gpu.asked.at(-1)).toContain(String(k % 20));
 		}
+	});
+
+	it('asks how far patches are from agreeing only for the parts that changed', async () => {
+		const asked: number[][] = [];
+		const ask = async (only: Uint32Array) => {
+			asked.push([...only]);
+			// The sum over its pairs, and how many they are; the last row has none.
+			return Float32Array.from([...only].flatMap((i, row) => (row === only.length - 1 ? [0, 0] : [6 * (i + 1), 2])));
+		};
+		const first = rowsOf(world());
+		const before = (await keepDoubts(first, undefined, ask))!;
+		expect([...before.doubts]).toEqual([3, 6, 9, 12, 15, 0]);
+		expect((await keepDoubts(first, before, ask))!.asked).toBe(0);
+		expect(asked).toHaveLength(1);
+		// A patch that comes before all others moves those that stay as they were.
+		const now = rowsOf(new Map([[20, saw([10])], ...world()]));
+		const kept = (await keepDoubts(now, before, ask))!;
+		expect(asked[1]).toEqual([0, 4, 5, 6]);
+		expect([...kept.doubts]).toEqual([3, 3, 6, 9, 15, 18, 0]);
+		expect(await keepDoubts(now, undefined, async () => null)).toBeNull();
 	});
 });

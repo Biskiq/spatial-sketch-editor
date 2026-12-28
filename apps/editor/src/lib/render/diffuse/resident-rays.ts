@@ -2,6 +2,7 @@
  * Display rays that stay on the device which cast them. What a point gathers is worked out there and
  * only that comes back; the host holds no ray, only a name for each generation of them.
  */
+import type { SkyRadianceMapData } from '../atmosphere/spectral/field';
 import type { BalanceComponent } from './balance';
 import type { Vec3 } from '../atmosphere/types';
 import type { Fog } from '../weather/bounds';
@@ -203,6 +204,28 @@ export type ResidentRays = {
 		/** Which patch each place is of, or -1. */
 		readonly patchAt: Int32Array;
 	} | null>;
+	/**
+	 * How far patches are from saying the same of one another (`disagreement`): of each row the sum of
+	 * that over its pairs, and how many they are. The rows are told of as for `links`.
+	 */
+	doubts(asked: {
+		readonly chunks: readonly { readonly key: string; readonly patch: number }[];
+		readonly only: Uint32Array;
+		readonly covered: Float64Array;
+		readonly shares: Float64Array;
+		readonly most: number;
+		readonly checkpoint: () => Promise<void>;
+	}): Promise<Float32Array | null>;
+	/**
+	 * Light of the sky that comes in along points of rays that bring their own ways: three numbers for
+	 * each, by the weight of the rays. `null` where clouds of its own hide it from each place.
+	 */
+	sky(
+		keys: readonly string[],
+		field: SkyRadianceMapData,
+		fog: Fog,
+		checkpoint: () => Promise<void>,
+	): Promise<Float32Array | null>;
 	/** The exchange of patches along rays that bring their own ways; `null` where it cannot be had. */
 	links(asked: {
 		/** Each point with its row. */

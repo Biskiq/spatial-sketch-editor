@@ -24,6 +24,8 @@ import {
 	COMMON_LINKS,
 	CLOSE_PARTS,
 	COUNT_DIGITS,
+	DOUBT_LINKS,
+	DOUBT_ROWS,
 	EMIT_RUNS,
 	FIND_LINKS,
 	FIND_OFF,
@@ -88,6 +90,8 @@ const KERNELS = {
 	scanDown: [SCAN, 'w'],
 	markLinks: [FIND_LINKS, 'rww'],
 	listLinks: [FIND_LINKS, 'rww'],
+	doubtLinks: [DOUBT_LINKS, 'rrrrww'],
+	doubtRows: [DOUBT_ROWS, 'rrw'],
 	sumLinks: [SUM_LINKS, 'rrrrwwww'],
 	sumRows: [SUM_ROWS, 'rrrwww'],
 	balanceRows: [BALANCE_ROWS, 'rrrrrwww'],
@@ -309,16 +313,15 @@ function scan(to: Recorder, buffer: GpuBuffer, count: number) {
 		});
 }
 
-export type LinksInput = {
+type CountInput = {
 	/** Each chunk's point and patch, then volumes of fog. */
 	readonly list: Uint32Array;
 	readonly chunks: number;
 	readonly airs: number;
 	/** The patch at each place. */
 	readonly patchAt: Uint32Array;
-	/** Area that each patch covers, and the share of it that a ray of weight one stands for. */
-	readonly covered: Float64Array;
-	readonly shares: Float64Array;
+	/** Whether light that something tints counts by the mean of its colours. */
+	readonly grey?: boolean;
 	/** Five words for each run that the host weighs: `ResidentRays.links`. */
 	readonly dimmed: Uint32Array | null;
 	/** No more runs than this. */
@@ -330,6 +333,116 @@ export type LinksInput = {
 		readonly odds: GpuBuffer;
 	};
 };
+export type LinksInput = CountInput & {
+	/** Area that each patch covers, and the share of it that a ray of weight one stands for. */
+	readonly covered: Float64Array;
+	readonly shares: Float64Array;
+};
+
+/** Which patches see one another: every pair from both of its sides, with the runs that it is made of. */
+async function countLinks(
+	device: GpuDevice,
+	to: Recorder,
+	own: OperatorScope,
+	first: OperatorScope,
+	input: CountInput,
+	bits: number,
+	checkpoint: () => Promise<void>,
+) {
+	const { chunks, most, held, airs } = input;
+	const send = () => to.send(checkpoint);
+	const few = (count: number, by = 64) => Math.ceil(count / by);
+	// What each patch saw, chunk by chunk.
+	const [list, patchAt] = await first.filled(input.list, input.patchAt);
+	const [used] = await own.filled(new Uint32Array(2));
+	const [runs] = await first.make([16 * Math.max(1, most)]);
+	const bound = [held.points, held.ways, list!, held.rays, held.odds, patchAt!, used!, runs!];
+	for (let from = 0; from < chunks; from += 4096)
+		to.add('emitRuns', bound, Math.min(4096, chunks - from), 64 * Math.min(4096, chunks - from), {
+			bits,
+			room: most,
+			airs,
+			air: 2 * chunks,
+			spare0: input.dimmed ? 1 : 0,
+			spare1: input.grey ? 1 : 0,
+			count: Math.min(4096, chunks - from),
+			from,
+		});
+	await send();
+	const [there, astray] = new Uint32Array(await own.read(used!, 8));
+	const told = (input.dimmed?.length ?? 0) / 5;
+	const count = there! + told;
+	if (astray || count > most) return null;
+	if (told) {
+		const added = new Uint32Array(4 * told);
+		for (let i = 0; i < told; i++) {
+			const [from, to_, ...steps] = input.dimmed!.subarray(5 * i, 5 * i + 5);
+			added.set([((from! << bits) | to_!) >>> 0, ...steps], 4 * i);
+		}
+		device.queue.writeBuffer(runs!, 16 * there!, added);
+	}
+
+	// Both directions of every pair side by side.
+	const both = 2 * count;
+	const blocks = Math.ceil(both / BLOCK);
+	const [one, two, digits, marks, starts] = await first.make([
+		8 * Math.max(1, both),
+		8 * Math.max(1, both),
+		Math.max(4, levelBytes(16 * blocks)),
+		levelBytes(both + 1),
+		4 * (both + 1),
+	]);
+	to.add('pairKeys', [runs!, one!], few(count), count, { count, bits });
+	let [from, into] = [one!, two!];
+	for (let shift = 0; shift < 2 * bits; shift += DIGIT) {
+		to.add('countDigits', [from, digits!], blocks, both, { count: both, shift });
+		scan(to, digits!, 16 * blocks);
+		to.add('moveDigits', [from, digits!, into], blocks, 8 * both, { count: both, shift });
+		[from, into] = [into, from];
+	}
+	to.add('markLinks', [from, marks!, starts!], few(both + 1), both, { count: both });
+	scan(to, marks!, both + 1);
+	to.add('listLinks', [from, marks!, starts!], few(both + 1), both, { count: both });
+	await send();
+	const encoder = device.createCommandEncoder();
+	const [last] = await own.make([4]);
+	encoder.copyBufferToBuffer(marks!, 4 * both, last!, 0, 4);
+	device.queue.submit([encoder.finish()]);
+	const links = new Uint32Array(await own.read(last!, 4))[0]!;
+	return { from, runs: runs!, starts: starts!, both, links };
+}
+
+/**
+ * How far patches are from saying the same of one another (`disagreement`): of each row the sum of
+ * that over its pairs, and how many they are. `null` where the rays name a patch that is not there.
+ */
+export async function doubtLinks(
+	device: GpuDevice,
+	kernels: OperatorKernels,
+	own: OperatorScope,
+	input: CountInput & Pick<LinksInput, 'covered' | 'shares'>,
+	checkpoint: () => Promise<void>,
+): Promise<Float32Array | null> {
+	const n = input.covered.length;
+	const bits = Math.max(1, Math.ceil(Math.log2(n)));
+	if (bits > 16) return null;
+	const to = recorder(device, kernels, own);
+	const counted = await countLinks(device, to, own, own, input, bits, checkpoint);
+	if (!counted) return null;
+	const { from, runs, starts, both, links } = counted;
+	const [steps] = await own.filled(
+		Float32Array.from(input.covered, (area, i) => area * input.shares[i]!),
+	);
+	const [doubts, rows, all] = await own.make([8 * Math.max(1, links), levelBytes(n + 1), 8 * n]);
+	to.add('doubtLinks', [from, runs, starts, steps!, doubts!, rows!], Math.ceil(links / 64), both, {
+		count: links,
+		bits,
+	});
+	scan(to, rows!, n + 1);
+	to.add('doubtRows', [rows!, doubts!, all!], Math.ceil(n / 64), links, { patches: n });
+	await to.send(checkpoint);
+	return new Float32Array(await own.read(all!, 8 * n));
+}
 
 /** `null` where the rays name a patch that is not there. */
 export async function assembleLinks(
@@ -343,7 +456,6 @@ export async function assembleLinks(
 	input: LinksInput,
 	checkpoint: () => Promise<void>,
 ): Promise<(Omit<OwnLinks, 'held' | 'keptRows'> & { readonly links: LinkBuffers }) | null> {
-	const { chunks, most, held, airs } = input;
 	const n = input.covered.length;
 	const bits = Math.max(1, Math.ceil(Math.log2(n)));
 	if (bits > 16) return null;
@@ -357,67 +469,15 @@ export async function assembleLinks(
 	async function assemble() {
 		const send = () => to.send(checkpoint);
 		const few = (count: number, by = 64) => Math.ceil(count / by);
+		const [used] = await own.make([8]);
 
-		// What each patch saw, chunk by chunk.
-		const [list, patchAt] = await first.filled(input.list, input.patchAt);
+		const [rows] = await keep.make([levelBytes(n + 1)]);
+		const counted = await countLinks(device, to, own, first, input, bits, checkpoint);
+		if (!counted) return null;
+		const { from, runs, starts, both, links } = counted;
 		const [steps] = await own.filled(
 			halves(Float64Array.from(input.covered, (area, i) => area * input.shares[i]! * WEIGHT_STEP)),
 		);
-		const [used] = await own.filled(new Uint32Array(2));
-		const [runs] = await first.make([16 * Math.max(1, most)]);
-		const bound = [held.points, held.ways, list!, held.rays, held.odds, patchAt!, used!, runs!];
-		for (let from = 0; from < chunks; from += 4096)
-			to.add('emitRuns', bound, Math.min(4096, chunks - from), 64 * Math.min(4096, chunks - from), {
-				bits,
-				room: most,
-				airs,
-				air: 2 * chunks,
-				spare0: input.dimmed ? 1 : 0,
-				count: Math.min(4096, chunks - from),
-				from,
-			});
-		await send();
-		const [there, astray] = new Uint32Array(await own.read(used!, 8));
-		const told = (input.dimmed?.length ?? 0) / 5;
-		const count = there! + told;
-		if (astray || count > most) return null;
-		if (told) {
-			const added = new Uint32Array(4 * told);
-			for (let i = 0; i < told; i++) {
-				const [from, to_, ...steps] = input.dimmed!.subarray(5 * i, 5 * i + 5);
-				added.set([((from! << bits) | to_!) >>> 0, ...steps], 4 * i);
-			}
-			device.queue.writeBuffer(runs!, 16 * there!, added);
-		}
-
-		// Both directions of every pair side by side.
-		const both = 2 * count;
-		const blocks = Math.ceil(both / BLOCK);
-		const [one, two, digits, marks, starts] = await first.make([
-			8 * Math.max(1, both),
-			8 * Math.max(1, both),
-			Math.max(4, levelBytes(16 * blocks)),
-			levelBytes(both + 1),
-			4 * (both + 1),
-		]);
-		const [rows] = await keep.make([levelBytes(n + 1)]);
-		to.add('pairKeys', [runs!, one!], few(count), count, { count, bits });
-		let [from, into] = [one!, two!];
-		for (let shift = 0; shift < 2 * bits; shift += DIGIT) {
-			to.add('countDigits', [from, digits!], blocks, both, { count: both, shift });
-			scan(to, digits!, 16 * blocks);
-			to.add('moveDigits', [from, digits!, into], blocks, 8 * both, { count: both, shift });
-			[from, into] = [into, from];
-		}
-		to.add('markLinks', [from, marks!, starts!], few(both + 1), both, { count: both });
-		scan(to, marks!, both + 1);
-		to.add('listLinks', [from, marks!, starts!], few(both + 1), both, { count: both });
-		await send();
-		const encoder = device.createCommandEncoder();
-		const [last] = await own.make([4]);
-		encoder.copyBufferToBuffer(marks!, 4 * both, last!, 0, 4);
-		device.queue.submit([encoder.finish()]);
-		const links = new Uint32Array(await own.read(last!, 4))[0]!;
 
 		const [pairs, gives, room] = await keep.make([
 			8 * Math.max(1, links),

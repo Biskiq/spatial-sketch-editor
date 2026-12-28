@@ -150,6 +150,8 @@ fn emitRuns(${FOLDED_GROUP}, @builtin(local_invocation_index) i: u32) {
 				// Its weight may be for the host to say.
 				place = select(odd.w, 0u, u.spare0 == 1u);
 				left = bitcast<vec3f>(odd.xyz);
+				// Two patches count as a pair whether or not any light is left between them.
+				if (u.spare1 == 1u) { left = vec3f((left.x + left.y + left.z) / 3.); }
 			} else if (ray.x < ${RAY.odd}u) { place = ray.x; }
 			if (place > 0u) {
 				var weight = ways[p.way + 2u * k + 1u].w * ${1 / WEIGHT_STEP}.;
@@ -157,7 +159,7 @@ fn emitRuns(${FOLDED_GROUP}, @builtin(local_invocation_index) i: u32) {
 				let steps = vec3u(floor(weight * left + .5));
 				let patch_ = patchAt[place - 1u];
 				if (patch_ == NONE_MET) { atomicOr(&used[1], 1u); }
-				else if (any(steps > vec3u(0u))) { one = vec4u(patch_, steps); }
+				else if (u.spare1 == 1u || any(steps > vec3u(0u))) { one = vec4u(patch_, steps); }
 			}
 		}
 		met[k] = one;
@@ -358,6 +360,66 @@ fn sumLinks(${FOLDED}) {
 	if (link.x < link.y) { sum = plus(own, other, one); } else { sum = plus(other, own, one); }
 	mean[id.x] = tucked(Fine(.5 * sum.h, .5 * sum.l));
 	atomicAdd(&rows[link.x], 1u);
+}
+`,
+].join('\n');
+
+/**
+ * How far both sides of each pair are from saying the same: `z² = (a − b)² / variance` with the
+ * variances of counts (`disagreement`). `links` has each pair from both of its sides.
+ */
+export const DOUBT_LINKS = [
+	UNIFORM,
+	COUNTS,
+	/* wgsl */ `
+@group(0) @binding(1) var<storage, read> pairs: array<vec2u>;
+@group(0) @binding(2) var<storage, read> runs: array<vec4u>;
+@group(0) @binding(3) var<storage, read> starts: array<u32>;
+/** Area of a patch that a ray of weight one stands for, 0 where none was accepted. */
+@group(0) @binding(4) var<storage, read> steps: array<f32>;
+/** Of each pair how far it is off, and for how many it counts. */
+@group(0) @binding(5) var<storage, read_write> doubts: array<vec2f>;
+@group(0) @binding(6) var<storage, read_write> rows: array<atomic<u32>>;
+@compute @workgroup_size(64)
+fn doubtLinks(${FOLDED}) {
+	let id = ${PLACE};
+	if (id >= u.count) { return; }
+	let first = starts[id];
+	let key = pairs[first].x;
+	let link = vec2u(key >> u.bits, key & ((1u << u.bits) - 1u));
+	var seen = Wide();
+	var heard = Wide();
+	for (var e = first; e < starts[id + 1u]; e++) {
+		let of_ = pairs[e].y;
+		let weight = Wide(runs[of_ >> 1u].yzw, vec3u(0u));
+		if ((of_ & 1u) == 0u) { add(&seen, weight); } else { add(&heard, weight); }
+	}
+	atomicAdd(&rows[link.x], 1u);
+	let by = vec2f(steps[link.x], steps[link.y]);
+	if (!(by.x > 0. && by.y > 0.)) { doubts[id] = vec2f(0.); return; }
+	let count = vec2f(area(seen, ${WEIGHT_STEP}).x, area(heard, ${WEIGHT_STEP}).x);
+	let sees = by * count;
+	let variance = dot(by * by, max(count, vec2f(1.)));
+	let z = sees.x - sees.y;
+	// A patch that sees itself agrees with itself, from both sides.
+	doubts[id] = vec2f(z * z / variance, select(1., 2., link.x == link.y));
+}
+`,
+].join('\n');
+/** Of each row the sum of that, and of how many pairs. */
+export const DOUBT_ROWS = [
+	UNIFORM,
+	/* wgsl */ `
+@group(0) @binding(1) var<storage, read> rows: array<u32>;
+@group(0) @binding(2) var<storage, read> doubts: array<vec2f>;
+@group(0) @binding(3) var<storage, read_write> all: array<vec2f>;
+@compute @workgroup_size(64)
+fn doubtRows(${FOLDED}) {
+	let id = ${PLACE};
+	if (id >= u.patches) { return; }
+	var sum = vec2f(0.);
+	for (var e = rows[id]; e < rows[id + 1u]; e++) { sum += doubts[e]; }
+	all[id] = sum;
 }
 `,
 ].join('\n');

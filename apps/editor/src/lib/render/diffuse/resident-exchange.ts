@@ -8,6 +8,7 @@
  * A row grows by whole chunks, each as long as all before it, so any prefix that refinement asks for
  * is a sum of chunks.
  */
+import type { SkyRadianceMapData } from '../atmosphere/spectral/field';
 import type { Vec3 } from '../atmosphere/types';
 import type { OpticalScene } from '../optics/scene';
 import {
@@ -23,7 +24,13 @@ import {
 	type RayRow,
 } from './exchange';
 import { coveredArea, disagreement, shared } from './operator';
-import { keepLinks, type KeptLinks } from './kept-links';
+import {
+	keepDoubts,
+	keepLinks,
+	type KeptDoubts,
+	type KeptLinks,
+	type LinkRows,
+} from './kept-links';
 import type { DiffuseWork } from './passes';
 import { newPortalStats, PortalGuide } from './portal';
 import { streamForKey, vec3 } from './random';
@@ -84,7 +91,13 @@ export type ResidentExchange = SummedRows & {
 	readonly sky: Map<string, SkySum>;
 	/** What this exchange and those before it were put together into, the last one first. */
 	readonly links: KeptLinks[];
+	/** How far patches were from saying the same of one another, by the pass that asked. */
+	readonly doubts: readonly KeptDoubts[];
 };
+/** Patches whose doubt is this close to `DOUBT` are for 64 bits to judge. */
+const CLOSE = 1e-3;
+/** Patches that are further than this from saying the same as others get more rays (`exchangePhase`). */
+const DOUBT = 2;
 /** As many as the device keeps. */
 const KEPT_LINKS = 4;
 
@@ -252,10 +265,22 @@ export async function residentExchangePhase(args: {
 	};
 	const rows = names.map((_, i) => rowOf(i));
 	const summed = (): SummedRows => ({ rows, patchAt: known!.patchAt });
+	const doubts: KeptDoubts[] = [];
 	for (let pass = 1; pass < bounds.length - 1; pass++) {
 		await checkpoint();
-		const z = disagreement(set, summed());
-		const finer = rows.flatMap((_, i) => (z[i]! > 2 && depth[i]! < bounds.length - 1 ? [i] : []));
+		const now = linkRows(set, names, summed(), fog);
+		const kept = await keepDoubts(now, previous?.exchange.doubts[pass - 1], (only) =>
+			rays.doubts({ ...rowsAlone(now, only), only, checkpoint }),
+		);
+		if (kept) doubts[pass - 1] = kept;
+		// So the same patches get more rays as where the host adds up all of them.
+		const z =
+			kept && !kept.doubts.some((z) => Math.abs(z - DOUBT) < CLOSE)
+				? kept.doubts
+				: disagreement(set, summed());
+		const finer = rows.flatMap((_, i) =>
+			z[i]! > DOUBT && depth[i]! < bounds.length - 1 ? [i] : [],
+		);
 		if (!finer.length) break;
 		const added = finer.flatMap((i) =>
 			depth[i]! < stored[i]! ? [] : pointsOf(i, depth[i]!, depth[i]! + 1),
@@ -312,6 +337,7 @@ export async function residentExchangePhase(args: {
 			guide: again,
 			sky,
 			links: [...(previous?.exchange.links ?? [])],
+			doubts,
 		},
 		exchangeChanged,
 	};
@@ -361,6 +387,35 @@ export async function spectralExchange(
 	return { ...exchange, rows };
 }
 
+/** The rows as `kept-links` compares them. */
+function linkRows(
+	set: PatchSet,
+	names: readonly string[],
+	{ rows, patchAt }: SummedRows,
+	fog: Fog,
+): LinkRows {
+	return {
+		names,
+		covered: coveredArea(set, { rows, patchAt }),
+		shares: Float64Array.from(rows, ({ accepted }) => (accepted ? 1 / accepted : 0)),
+		sums: rows.map(({ chunks }) => chunks.map((chunk) => chunk.sums)),
+		patchAt,
+		fog,
+	};
+}
+/** What the device needs to know of these patches alone, each by its place among them. */
+function rowsAlone({ names, covered, shares, sums }: LinkRows, only: Uint32Array) {
+	let most = 0;
+	const chunks: { key: string; patch: number }[] = [];
+	for (const [row, patch] of only.entries())
+		for (const [c, { seats, dimmed }] of sums[patch]!.entries()) {
+			most += seats.length + dimmed.length;
+			chunks.push({ key: chunkKey(names[patch]!, c), patch: row });
+		}
+	const of = (values: Float64Array) => Float64Array.from(only, (patch) => values[patch]!);
+	return { chunks, covered: of(covered), shares: of(shares), most: Math.max(1, most) };
+}
+
 /** What the patches exchange along these rays, put together where the rays are. */
 export async function residentLinks(
 	set: PatchSet,
@@ -370,26 +425,12 @@ export async function residentLinks(
 	/** Whether light that was dimmed is as `rows` say, and not as the rays on the device do. */
 	reweighed = false,
 ): Promise<OwnLinks | null> {
-	const covered = coveredArea(set, { rows, patchAt });
-	const shares = Float64Array.from(rows, ({ accepted }) => (accepted ? 1 / accepted : 0));
-	const sums = rows.map(({ chunks }) => chunks.map((chunk) => chunk.sums));
-	const now = { names, covered, shares, sums, patchAt, fog };
+	const now = linkRows(set, names, { rows, patchAt }, fog);
 	const kept = await keepLinks(now, links, (only, group) => {
-		let most = 0;
+		const asked = { ...rowsAlone(now, only), only, group, fog, checkpoint };
+		if (!reweighed) return rays.links(asked);
 		const rowOf = new Int32Array(rows.length).fill(-1);
 		for (const [row, patch] of only.entries()) rowOf[patch] = row;
-		const chunks = Array.from(only, (patch, row) =>
-			sums[patch]!.map(({ seats, dimmed }, c) => {
-				most += seats.length + dimmed.length;
-				return { key: chunkKey(names[patch]!, c), patch: row };
-			}),
-		).flat();
-		const of = (values: Float64Array) => Float64Array.from(only, (patch) => values[patch]!);
-		const asked = {
-			...{ chunks, only, group, fog, checkpoint },
-			...{ covered: of(covered), shares: of(shares), most: Math.max(1, most) },
-		};
-		if (!reweighed) return rays.links(asked);
 		const dimmed: number[] = [];
 		for (const [row, patch] of only.entries()) {
 			const { chunks: own, weigh } = rows[patch]!;
@@ -419,16 +460,45 @@ const openSkyRays = new WeakMap<RaySums, readonly OpenSkyRay[]>();
 
 /** `skyIrradiance` of every patch. A row that met the same under the same sky is not added up again. */
 export async function residentSky(
-	{ rows, names, sky, guide: again }: ResidentExchange,
+	{ rows, names, sky, rays, guide: again }: ResidentExchange,
 	scene: OpticalScene,
 	set: PatchSet,
 	{ seed, offset }: DiffuseOptions,
+	/** What the device adds up; the host does by `radiance` where that cannot be had. */
+	field: SkyRadianceMapData | null,
+	fog: Fog,
 	radiance: (d: Vec3, o?: Vec3) => Rgb,
 	/** Names the sky that `radiance` tells of. */
 	key: string,
 	out: Float64Array,
 	checkpoint: () => Promise<void>,
 ): Promise<void> {
+	const stale = rows.flatMap(({ chunks }, i) => {
+		const known = sky.get(names[i]!);
+		const same =
+			known?.key === key &&
+			known.chunks.length === chunks.length &&
+			chunks.every(({ sums }, c) => sums === known.chunks[c]);
+		return same ? [] : [i];
+	});
+	const lights = (sums: RaySums) =>
+		sums.open.some((bits) => bits !== 0) || sums.dimmed.some(({ seat }) => seat < 0);
+	const asked = stale.flatMap((i) =>
+		rows[i]!.chunks.flatMap(({ sums }, c) => (lights(sums) ? [chunkKey(names[i]!, c)] : [])),
+	);
+	const found = !field || !stale.length ? null : await rays.sky(asked, field, fog, checkpoint);
+	if (found) {
+		let at = 0;
+		for (const i of stale) {
+			const { chunks, accepted } = rows[i]!;
+			const sum = [0, 0, 0];
+			for (const { sums } of chunks)
+				if (lights(sums)) for (let c = 0; c < 3; c++) sum[c]! += found[at++]!;
+			const scale = accepted ? Math.PI / accepted : 0;
+			const value: Rgb = [sum[0]! * scale, sum[1]! * scale, sum[2]! * scale];
+			sky.set(names[i]!, { key, chunks: chunks.map(({ sums }) => sums), value });
+		}
+	}
 	for (const [i, { chunks, accepted }] of rows.entries()) {
 		const known = sky.get(names[i]!);
 		let value: Rgb;

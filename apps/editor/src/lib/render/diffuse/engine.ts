@@ -947,7 +947,8 @@ export class DiffuseEngine {
 		const h0 = new Float64Array(3 * n);
 		if (exchange) {
 			const key = `${request.sources.key}|${mediumKey}`;
-			await residentSky(exchange, scene, set, o, radiance, key, h0, checkpoint);
+			const field = request.sources.sky?.field ?? null;
+			await residentSky(exchange, scene, set, o, field, fog, radiance, key, h0, checkpoint);
 		} else
 			rows.forEach((row, i) => {
 				skyIrradiance(row, radiance, h0, i * 3);

@@ -46,10 +46,12 @@ import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
 import { holdTable, type SharedTable } from '../gpu-view/shared-tables';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
+import type { SkyRadianceMapData } from '../atmosphere/spectral/field';
 import type { OpticalScene } from '../optics/scene';
 import type { Fog } from '../weather/bounds';
 import {
 	assembleLinks,
+	doubtLinks,
 	type LinkBuffers,
 	openOperatorKernels,
 	type OperatorKernels,
@@ -79,6 +81,7 @@ import {
 	RAY,
 	READ_RAYS,
 	SHORT_NAMES,
+	SKY_RAYS,
 	TAKE_STALE,
 	TAKE_STALE_EXCHANGE,
 	TALLY_HEAD,
@@ -175,6 +178,7 @@ const KERNELS = {
 	},
 	takeAimedStale: { code: TAKE_STALE_AIMED, entry: 'judgePoints', bound: 'rrrrrwww', points: true },
 	tally: { code: TALLY_RAYS, entry: 'tallyRays', bound: 'rrrrwwww', points: true },
+	sky: { code: SKY_RAYS, entry: 'skyOf', bound: 'rrrrrrw', points: true },
 	collectPoints: { code: COLLECT_PENDING, entry: 'collectPoints', bound: 'rrwww', points: true },
 	collectListed: { code: COLLECT_PENDING, entry: 'collectListed', bound: 'rrwww', points: false },
 	put: { code: WRITE_RAYS, entry: 'put', bound: 'ww', points: false },
@@ -702,6 +706,12 @@ export function createResidentDisplay(options: {
 					),
 				read: (keys) => guarded(store, () => read(store, own, keys)),
 				sums: (keys, fog) => guarded(store, () => sums(store, own, keys, fog)),
+				doubts: (asked) =>
+					guarded(store, () =>
+						doubts(store, own, { ...asked, checkpoint: stopping(asked.checkpoint) }),
+					),
+				sky: (keys, field, fog, checkpoint) =>
+					guarded(store, () => sky(store, own, keys, field, fog, stopping(checkpoint))),
 				links: (asked) =>
 					guarded(store, () =>
 						links(store, own, { ...asked, checkpoint: stopping(asked.checkpoint) }),
@@ -1713,23 +1723,71 @@ export function createResidentDisplay(options: {
 		}
 	}
 
+	async function sky(
+		store: Store,
+		own: Generation,
+		keys: readonly string[],
+		field: SkyRadianceMapData,
+		fog: Fog,
+		checkpoint: () => Promise<void>,
+	): Promise<Float32Array | null> {
+		const kernels = await opening.get();
+		if (!kernels || field.weather || own.gone || !own.complete || store.stride !== OWN_WAYS)
+			return null;
+		if (keys.some((key) => !own.places.has(key))) return null;
+		if (!keys.length) return new Float32Array(0);
+		await turnTo(kernels, store, own);
+		own.used = ++clock;
+		const { frame, width, height, data } = field;
+		const texels = new Float32Array(4 * (3 + width * height));
+		for (const [k, axis] of [frame.east, frame.up, frame.north].entries()) texels.set(axis, 4 * k);
+		for (let k = 0; k < width * height; k++)
+			for (let c = 0; c < 3; c++) texels[4 * (3 + k) + c] = data[3 * k + c]!;
+		const list = new Uint32Array(keys.length + 4 * AIR_ROWS * (fog?.length ?? 0));
+		for (const [i, key] of keys.entries()) list[i] = own.places.get(key)!.id;
+		list.set(bitsOf(Float32Array.from(airRows(fog))), keys.length);
+		const mine = scope(store);
+		try {
+			const [points, map] = await mine.filled(list, texels);
+			const [light] = await mine.make([16 * keys.length]);
+			const held = (name: Tables) => store.held.get(name)!.buffer;
+			await run(
+				kernels,
+				mine,
+				'sky',
+				[held('points'), held('ways'), points!, held('rays'), held('odds'), map!, light!],
+				{
+					total: keys.length,
+					each: CHUNK_RAYS / 4,
+					uniforms: { room: width, sky: height, air: keys.length, airs: fog?.length ?? 0 },
+					checkpoint,
+				},
+			);
+			const read = new Float32Array(await mine.read(light!, 16 * keys.length));
+			return read.filter((_, k) => k % 4 < 3);
+		} finally {
+			mine.close();
+		}
+	}
+
 	const assembling = keepOpening<OperatorKernels>('gpu-operator', faults, async () => {
 		const kernels = await opening.get();
 		return kernels && openOperatorKernels(kernels.device);
 	});
-	async function links(
+	/** What the kernels of the exchange go by for these rows; `null` where not all rays are there. */
+	async function countable(
 		store: Store,
 		own: Generation,
-		asked: Parameters<ResidentRays['links']>[0],
-	): Promise<Omit<OwnLinks, 'keptRows'> | null> {
+		{ chunks, only }: Pick<Parameters<ResidentRays['links']>[0], 'chunks' | 'only'>,
+		fog: Fog,
+	) {
 		const kernels = await opening.get();
 		const operator = await assembling.get();
 		if (!kernels || !operator || own.gone || !own.complete || store.stride !== OWN_WAYS)
 			return null;
-		if (asked.chunks.some(({ key }) => !own.places.has(key))) return null;
+		if (chunks.some(({ key }) => !own.places.has(key))) return null;
 		await turnTo(kernels, store, own);
 		own.used = ++clock;
-		const { chunks, only, group, covered, shares, fog, dimmed, most, checkpoint } = asked;
 		const list = new Uint32Array(2 * chunks.length + 4 * AIR_ROWS * (fog?.length ?? 0));
 		for (const [i, { key, patch }] of chunks.entries())
 			list.set([own.places.get(key)!.id, patch], 2 * i);
@@ -1738,6 +1796,48 @@ export function createResidentDisplay(options: {
 		const patchAt = new Uint32Array(seatCount(own.seats)).fill(NOBODY);
 		for (const [row, patch] of only.entries()) patchAt[own.seats.of[patch]!] = row;
 		const table = (name: Tables) => store.held.get(name)!.buffer;
+		const input = () => ({
+			list,
+			chunks: chunks.length,
+			airs: fog?.length ?? 0,
+			patchAt,
+			held: {
+				points: table('points'),
+				ways: table('ways'),
+				rays: table('rays'),
+				odds: table('odds'),
+			},
+		});
+		return { operator, input };
+	}
+	async function doubts(
+		store: Store,
+		own: Generation,
+		{ covered, shares, most, checkpoint, ...asked }: Parameters<ResidentRays['doubts']>[0],
+	): Promise<Float32Array | null> {
+		const ready = await countable(store, own, asked, undefined);
+		if (!ready) return null;
+		const mine = scope(store);
+		try {
+			const input = { ...ready.input(), covered, shares, most, dimmed: null, grey: true };
+			return await doubtLinks(store.device, ready.operator, mine, input, checkpoint);
+		} catch (error) {
+			// The rays are as sound as before: only this has no room.
+			if (error instanceof Refused && LACKS_ROOM.has(error.message)) return null;
+			throw error;
+		} finally {
+			mine.close();
+		}
+	}
+	async function links(
+		store: Store,
+		own: Generation,
+		asked: Parameters<ResidentRays['links']>[0],
+	): Promise<Omit<OwnLinks, 'keptRows'> | null> {
+		const { group, covered, shares, fog, dimmed, most, checkpoint } = asked;
+		const ready = await countable(store, own, asked, fog);
+		if (!ready) return null;
+		const { operator, input } = ready;
 		// Those of the group that this belongs to go last.
 		for (const old of [...groups.keys()]) {
 			if (groups.size < HELD_GROUPS || old === group) break;
@@ -1754,20 +1854,11 @@ export function createResidentDisplay(options: {
 					keep,
 					() => scope(store),
 					{
-						list,
-						chunks: chunks.length,
-						airs: fog?.length ?? 0,
-						patchAt,
+						...input(),
 						covered,
 						shares,
 						dimmed: dimmed ?? null,
 						most,
-						held: {
-							points: table('points'),
-							ways: table('ways'),
-							rays: table('rays'),
-							odds: table('odds'),
-						},
 					},
 					checkpoint,
 				);

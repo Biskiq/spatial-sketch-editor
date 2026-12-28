@@ -80,7 +80,7 @@ export function partsOf({ sums, patchAt }: Pick<LinkRows, 'sums' | 'patchAt'>) {
 export function unchangedRows(
 	now: LinkRows,
 	{ part, sizes }: ReturnType<typeof partsOf>,
-	before: Pick<KeptLinks, 'from' | 'medium' | 'part' | 'sizes' | 'block' | 'row'>,
+	before: Pick<KeptLinks, 'from' | 'medium' | 'part' | 'sizes'>,
 ): Int32Array {
 	const n = now.names.length;
 	const same = new Int32Array(n).fill(-1);
@@ -108,6 +108,35 @@ export function unchangedRows(
 	}
 	for (let i = 0; i < n; i++) if (changed[part[i]!]) same[i] = -1;
 	return same;
+}
+
+/** How far the patches of an exchange were from saying the same of one another. */
+export type KeptDoubts = Pick<KeptLinks, 'from' | 'medium' | 'part' | 'sizes'> & {
+	readonly doubts: Float64Array;
+	/** Patches that this was worked out for. The parts of the others were as before. */
+	readonly asked: number;
+};
+
+/** `disagreement` of every patch, asked of `ask` for the parts alone that are not as in `before`. */
+export async function keepDoubts(
+	now: LinkRows,
+	before: KeptDoubts | undefined,
+	/** Of each of these the sum over its pairs, and how many they are. */
+	ask: (only: Uint32Array) => Promise<ArrayLike<number> | null>,
+): Promise<KeptDoubts | null> {
+	const parts = partsOf(now);
+	const same = before && unchangedRows(now, parts, before);
+	const doubts = Float64Array.from(now.names, (_, i) =>
+		same && same[i]! >= 0 ? before.doubts[same[i]!]! : 0,
+	);
+	const only = Uint32Array.from(now.names.keys()).filter((i) => !same || same[i]! < 0);
+	if (only.length) {
+		const found = await ask(only);
+		if (!found) return null;
+		for (const [row, i] of only.entries())
+			doubts[i] = found[2 * row + 1]! ? found[2 * row]! / found[2 * row + 1]! : 0;
+	}
+	return { from: now, medium: JSON.stringify(now.fog), ...parts, doubts, asked: only.length };
 }
 
 /** Puts together the links of the patches with these numbers alone, which see no others. */

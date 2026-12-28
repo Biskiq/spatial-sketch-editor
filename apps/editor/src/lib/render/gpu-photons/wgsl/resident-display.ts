@@ -3,6 +3,7 @@
  * an edit made stale, cast them, and gather light along them. What a ray meets is told by `answer`,
  * as for rays that go back to the host.
  */
+import { skyRadianceWgsl } from '../../gpu-view/wgsl/world';
 import { WEIGHT_STEP } from '../../diffuse/exchange';
 import { ALL_LIGHT, MET, RAY_ANSWER_WGSL } from './patch-rays';
 
@@ -481,6 +482,72 @@ fn readRays(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index
 
 /** Rays of a chunk of exchange rays at most, and words of its head: see `TALLY_RAYS`. */
 export const CHUNK_RAYS = 256;
+/**
+ * Light of the sky that chunks of exchange rays bring in: that of each ray which leaves the World, by
+ * its weight and by what glass and fog leave of it, not yet over how many rays there are. Added in
+ * pairs, always the same ones, so that a chunk says the same whatever else is asked for with it.
+ */
+export const SKY_RAYS = [
+	STRUCT,
+	/* wgsl */ `
+const PI = 3.141592653589793;
+@group(0) @binding(1) var<storage, read> points: array<vec4u>;
+@group(0) @binding(2) var<storage, read> ways: array<vec4f>;
+/** Points; from \`u.air\` on volumes of fog. */
+@group(0) @binding(3) var<storage, read> list: array<u32>;
+@group(0) @binding(4) var<storage, read> rays: array<vec2u>;
+@group(0) @binding(5) var<storage, read> odds: array<vec4u>;
+/** The frame of the sky, then its \`u.room\` texels by \`u.sky\`. */
+@group(0) @binding(6) var<storage, read> field: array<vec4f>;
+@group(0) @binding(7) var<storage, read_write> light: array<vec4f>;
+fn airRow(i: u32) -> vec4f {
+	let at = u.air + 4u * i;
+	return bitcast<vec4f>(vec4u(list[at], list[at + 1u], list[at + 2u], list[at + 3u]));
+}
+`,
+	POINT,
+	rayWays('own'),
+	LEFT_IN_AIR,
+	skyRadianceWgsl('field')
+		.replaceAll('u.skyImage', '0u')
+		.replaceAll('u.skyWidth', 'u.room')
+		.replaceAll('u.skyHeight', 'u.sky'),
+	/* wgsl */ `
+var<workgroup> each: array<vec3f, ${CHUNK_RAYS}>;
+@compute @workgroup_size(64)
+fn skyOf(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i: u32) {
+	let asked = u.first + group.x;
+	let p = pointOf(list[asked]);
+	for (var k = i; k < ${CHUNK_RAYS}u; k += 64u) {
+		var own = vec3f(0.);
+		if (k < p.rays) {
+			let ray = rays[p.first + k];
+			var left = vec3f(-1.);
+			if (ray.x >= ${MET.nothing}u) {
+				left = vec3f(vec3u((ray.x >> 10u) & ${ALL_LIGHT}u, ((ray.x & 1023u) << 11u) | (ray.y >> 21u), ray.y & ${ALL_LIGHT}u)) / ${ALL_LIGHT}.;
+			} else if (ray.x >= ${RAY.odd}u && ray.x < ${RAY.dark}u) {
+				let odd = odds[ray.x - ${RAY.odd}u];
+				if (odd.w == 0u) { left = bitcast<vec3f>(odd.xyz); }
+			}
+			if (left.x >= 0.) {
+				let d = wayOf(p, k);
+				var weight = ways[p.way + 2u * k + 1u].w;
+				if (u.airs > 0u) { weight *= leftInAir(startOf(p, k), d, 1e30); }
+				own = weight * left * skyRadiance(d);
+			}
+		}
+		each[k] = own;
+	}
+	workgroupBarrier();
+	for (var step = ${CHUNK_RAYS / 2}u; step > 0u; step >>= 1u) {
+		for (var k = i; k < step; k += 64u) { each[k] += each[k + step]; }
+		workgroupBarrier();
+	}
+	if (i == 0u) { light[asked] = vec4f(each[0], 0.); }
+}
+`,
+].join('\n');
+
 export const TALLY_HEAD = 3 + CHUNK_RAYS / 32;
 /** Words of what a chunk met of one patch. */
 export const TALLY_WORDS = 3;
