@@ -239,6 +239,9 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			valuesDiffer: unlike(p.value, q.value) + unlike(p.valueRgb, q.valueRgb),
 			valuesApart: far(p.value, q.value),
 			firstApart: far(a.published.first, b.published.first),
+			/** Whether the ways to lamps are there, too. */
+			lamps: a.state.lamps !== null,
+			lampKinds: [...(a.state.lamps?.lamps.values() ?? [])].map(({ light }) => light.kind),
 			/** A warm start ends elsewhere within the tolerance. */
 			lightApart: far(a.published.x, b.published.x),
 			heldMs: Math.round(ms),
@@ -373,6 +376,7 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			deviceKb: Math.round(after.bytes / 1024),
 			generations: after.generations,
 			dropped: after.dropped,
+			lastDrop: after.lastDrop,
 			solveMs: Math.round(ours.ms),
 			displayMs: [ours.result.work.milliseconds.display, theirs.ms, here.ms].map(Math.round),
 		});

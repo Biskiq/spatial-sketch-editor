@@ -99,6 +99,7 @@ type Retained = {
 	rows: readonly RayRow[];
 	exchange?: import('./resident-exchange').ResidentExchange | null;
 	shadows: Map<string, ShadowRow[]>;
+	lamps?: import('./resident-shadows').ResidentShadows | null;
 	receivers: Iterable<{ row: RayRow; shadows: Map<string, ShadowRow> }>;
 	operator: { bytes: number };
 	x: Float64Array;
@@ -136,6 +137,8 @@ function patchBytes(patch: PatchGeometry): number {
 type Category = 'exchange' | 'shadows' | 'receivers' | 'geometry' | 'operator' | 'solution';
 type Held = Partial<Record<DisplayLevel, number>> & Record<Category, number>;
 
+/** Two colours and their names. */
+export const RECEIVED_BYTES = 96;
 /** What rays on the device add up to: the host holds that, and a name for each chunk. */
 export const sumsBytes = ({ seats, hits, through, open, dimmed }: RaySums) =>
 	seats.byteLength +
@@ -183,6 +186,8 @@ function visitHeld(
 	for (const { chunks } of state.exchange?.rows ?? [])
 		for (const { sums } of chunks) visit(sums, sumsBytes(sums), 'exchange');
 	for (const list of state.shadows.values()) for (const row of list) shadow(row, 'shadows');
+	for (const { received } of state.lamps?.lamps.values() ?? [])
+		for (const one of received) visit(one, RECEIVED_BYTES + sumsBytes(one.sums), 'shadows');
 	for (const g of state.receivers) {
 		ray(g.row, 'receivers');
 		for (const s of g.shadows.values()) shadow(s, 'receivers');

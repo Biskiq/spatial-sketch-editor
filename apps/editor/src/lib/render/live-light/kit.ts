@@ -19,8 +19,9 @@ import type { PatchSet, RayRow } from '../diffuse/exchange';
 import { hashString } from '../diffuse/random';
 import { type Operator, operatorValue } from '../diffuse/operator';
 import { shadowPoints } from '../diffuse/shadow-blocks';
+import { atUnitStrength } from '../diffuse/resident-shadows';
 import { addDirect, type ShadowRow } from '../diffuse/sources';
-import { type DiffuseLight, type DiffuseOptions, ESCAPE } from '../diffuse/types';
+import { type DiffuseLight, type DiffuseOptions, ESCAPE, type Rgb } from '../diffuse/types';
 import { MATERIAL_ROWS, packMedium, packSheet } from '../gpu-view/material-pack';
 import { packPatchReferences } from '../gpu-view/closure-pack';
 import { packScene, sceneRefusal } from '../gpu-view/scene-pack';
@@ -144,7 +145,12 @@ export type LiveSolve = {
 	readonly rows: readonly RayRow[];
 	readonly lamps: ReadonlyMap<
 		string,
-		{ readonly light: DiffuseLight; readonly rows: readonly ShadowRow[] }
+		{
+			readonly light: DiffuseLight;
+			/** Its samples, or what each patch receives of it at unit strength. */
+			readonly rows?: readonly ShadowRow[];
+			readonly seen?: readonly Rgb[];
+		}
 	>;
 	readonly light: Float64Array;
 	readonly withheld: Uint8Array | null;
@@ -210,7 +216,8 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 		const sum = new Float64Array(3);
 		for (let i = 0; i < n; i++) {
 			sum.fill(0);
-			addDirect(lamp.rows[i]!, unit, sum, 0);
+			if (lamp.seen) sum.set(lamp.seen[i]!);
+			else addDirect(lamp.rows![i]!, unit, sum, 0);
 			seen.set(sum, 4 * i);
 		}
 		lit.push([aim, seen]);
@@ -261,16 +268,6 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 		seed: options.seed >>> 0,
 		...gather,
 	};
-}
-
-/** The same lamp, sending out one of each colour. */
-function atUnitStrength(light: DiffuseLight): DiffuseLight {
-	const one = [1, 1, 1] as const;
-	return light.kind === 'distant'
-		? { ...light, irradiance: [...one] }
-		: light.kind === 'rect'
-			? { ...light, radiance: [...one] }
-			: { ...light, intensity: [...one] };
 }
 
 /** What each patch sees of the sky, weighed as `skyIrradiance` does. */

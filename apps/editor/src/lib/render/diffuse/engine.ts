@@ -44,8 +44,9 @@ import {
 import { vec3 } from './random';
 import { changedBoxes, retentionDomain } from './retention';
 import { allFinite, runWith, type Solution, solve, solveCooperative } from './solve';
-import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
-import { memoryLedger, sumsBytes, unsharedBytes } from './memory';
+import { residentShadowPhase } from './resident-shadows';
+import { addDirect, shadowKey, skyIrradiance, skyRadiance, type ShadowRow } from './sources';
+import { memoryLedger, RECEIVED_BYTES, sumsBytes, unsharedBytes } from './memory';
 import { newPortalStats } from './portal';
 import { committedPortalEpoch, measurePortalTable, preparePortalGuides } from './portal-phase';
 import { exchangePhase } from './exchange-phase';
@@ -462,7 +463,13 @@ export class DiffuseEngine {
 		const lamps = new Map(
 			published.lights.map((light) => {
 				const key = shadowKey(light);
-				return [key, { light, rows: state.shadows.get(key)! }];
+				const there = state.lamps?.lamps.get(key);
+				return [
+					key,
+					there
+						? { light, seen: there.received.map(({ clear }) => clear) }
+						: { light, rows: state.shadows.get(key)! },
+				];
 			}),
 		);
 		return {
@@ -906,13 +913,33 @@ export class DiffuseEngine {
 			rows.forEach((row, i) => {
 				skyIrradiance(row, radiance, h0, i * 3);
 			});
-		const shadows = await shadowPhase(
-			pass,
-			request.sources.lights,
-			h0,
-			request.sources,
-			request.help,
-		);
+		const lamps =
+			request.help?.display && request.sources.lights.length
+				? await residentShadowPhase({
+						scene,
+						set,
+						previous: previous?.lamps ? { shadows: previous.lamps, set: previous.set } : null,
+						reused,
+						boxes,
+						options: o,
+						work,
+						device: request.help.display,
+						lights: request.sources.lights,
+						sources: request.sources,
+						h0,
+						checkpoint,
+					})
+				: null;
+		const shadows = lamps
+			? new Map<string, ShadowRow[]>()
+			: await shadowPhase(
+					// Samples on the device are no use to rows that the host casts.
+					previous?.lamps ? { ...pass, previous: null } : pass,
+					request.sources.lights,
+					h0,
+					request.sources,
+					request.help,
+				);
 		await lap('shadows');
 
 		// Reflectance and warm start.
@@ -1205,7 +1232,9 @@ export class DiffuseEngine {
 		for (const { chunks } of exchange?.rows ?? [])
 			for (const { sums } of chunks) work.retainedBytes += sumsBytes(sums);
 		const retained = retainedDiagnostics(rows, shadows, gathered);
-		retained.uncertain += exchange?.uncertain ?? 0;
+		for (const { received } of lamps?.lamps.values() ?? [])
+			for (const { sums } of received) work.retainedBytes += RECEIVED_BYTES + sumsBytes(sums);
+		retained.uncertain += (exchange?.uncertain ?? 0) + (lamps?.uncertain ?? 0);
 		retained.lost += exchange?.lost ?? 0;
 		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
 		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
@@ -1217,6 +1246,7 @@ export class DiffuseEngine {
 			set,
 			rows,
 			exchange,
+			lamps,
 			shadows,
 			receivers: receiverStates,
 			operator,

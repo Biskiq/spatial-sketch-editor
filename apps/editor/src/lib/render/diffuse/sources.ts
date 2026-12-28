@@ -297,7 +297,41 @@ export function castShadow(
 ) {
 	const aim = aimShadow(light, origin, normal, row, k, uv);
 	if (!aim) return;
-	const { to, end, weight } = aim;
+	const { weight } = aim;
+	const way = shadowWay(scene, light, origin, aim, work);
+	row.uncertain[k] = way.uncertain ? 1 : 0;
+	// A qualified boundary stop is a definite G4-owned zero, not uncertainty:
+	// its value stays 0 and it is counted in the estimator denominator.
+	if (way.g4Owned) {
+		row.g4Owned ??= new Uint8Array(row.count);
+		row.caster ??= Array.from({ length: row.count }, () => '');
+		row.g4Owned[k] = 1;
+		row.caster[k] = way.caster;
+	}
+	if (way.hit && !way.hit.receives && buried?.(way.hit)) {
+		setShadowValue(row, k, NaN, NaN, NaN);
+		return;
+	}
+	const t = way.transmission;
+	setShadowValue(row, k, weight * t[0]!, weight * t[1]!, weight * t[2]!);
+}
+
+/** What stands between a point and a light that it is aimed at. */
+export function shadowWay(
+	scene: OpticalScene,
+	light: DiffuseLight,
+	origin: Vec3,
+	{ to, end }: Pick<ShadowAim, 'to' | 'end'>,
+	work: CastWork,
+): {
+	readonly open: boolean;
+	readonly uncertain: boolean;
+	readonly g4Owned: boolean;
+	readonly caster: string;
+	readonly hit: OpticalHit | null;
+	/** What is left of light; nothing where the way is not open. */
+	readonly transmission: Vec3;
+} {
 	const result =
 		light.kind === 'distant'
 			? queryOpticalScene(scene, {
@@ -319,29 +353,15 @@ export function castShadow(
 		(result.status === 'incident' && result.termination === 'environment') ||
 		(result.status === 'segment' && result.termination === 'endpoint');
 	if (result.status === 'uncertain') work.uncertain++;
-	row.uncertain[k] = result.status === 'uncertain' ? 1 : 0;
-	// A qualified boundary stop is a definite G4-owned zero, not uncertainty:
-	// its value stays 0 and it is counted in the estimator denominator.
-	if ((result.status === 'incident' || result.status === 'segment') && result.dielectric?.g4Owned) {
-		row.g4Owned ??= new Uint8Array(row.count);
-		row.caster ??= Array.from({ length: row.count }, () => '');
-		row.g4Owned[k] = 1;
-		row.caster[k] = result.dielectric.caster ?? '';
-	}
-	if (
-		(result.status === 'incident' || result.status === 'segment') &&
-		result.hit &&
-		!result.hit.receives &&
-		buried?.(result.hit)
-	) {
-		setShadowValue(row, k, NaN, NaN, NaN);
-		return;
-	}
-	const t =
-		open && (result.status === 'incident' || result.status === 'segment')
-			? result.transmission
-			: [0, 0, 0];
-	setShadowValue(row, k, weight * t[0]!, weight * t[1]!, weight * t[2]!);
+	const settled = result.status === 'incident' || result.status === 'segment';
+	return {
+		open,
+		uncertain: result.status === 'uncertain',
+		g4Owned: settled && !!result.dielectric?.g4Owned,
+		caster: (settled && result.dielectric?.caster) || '',
+		hit: (settled && result.hit) || null,
+		transmission: open && settled ? result.transmission : [0, 0, 0],
+	};
 }
 
 /** Channel `c` of sample `k`'s value. */

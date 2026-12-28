@@ -24,12 +24,24 @@ export type HostAnswer = {
 };
 export type OwnRays = {
 	readonly count: number;
-	/** Direction and a word that is not 0 where covered material rejects the ray, then start and weight. */
+	/**
+	 * Direction and length, then start and weight. A length of 0 is of a ray that goes on until it
+	 * meets something, and one below 0 of a ray that is not cast; any other is of a way to a lamp.
+	 * With `SHADOW_WAYS` only the start, and 1 where `origin` is the place of a lamp, 0 where it is
+	 * the direction of one, or -1 where nothing is cast.
+	 */
 	readonly rows: () => Float32Array;
 	readonly cast: (k: number, work: CastWork) => HostAnswer;
 };
-/** The direction set of rays that bring their own. */
+/**
+ * In place of a direction set, for rays that bring their own: those that patches exchange light
+ * along, and those towards lamps, of which it only matters whether they arrive. Those to a lamp that
+ * is far away or a point all aim at the `origin` of their point; those to a face lead anywhere on it.
+ */
 export const OWN_WAYS = 0;
+export const SHADOW_WAYS = -1;
+export const FACE_WAYS = -2;
+export const bringsWays = (stride: number) => stride <= 0;
 
 /** Of one ray on the device. */
 export const RESIDENT_RAY_BYTES = 8;

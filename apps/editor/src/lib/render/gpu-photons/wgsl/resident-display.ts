@@ -57,25 +57,41 @@ fn pointOf(id: u32) -> Point {
 
 /**
  * Where a ray starts and leads. Those of a point share its origin and look along rows of directions
- * that points share; exchange rays have two rows each, and a direction whose last word is not 0
- * belongs to one that covered material rejects.
+ * that points share; rays that bring their own ways have two rows each, and those that all aim at
+ * the point's lamp one (`OwnRays`).
  */
-const rayWays = (own: boolean) =>
-	own
+type Ways = 'shared' | 'own' | 'aimed';
+const rayWays = (ways: Ways) =>
+	ways === 'aimed'
 		? /* wgsl */ `
+fn startOf(p: Point, k: u32) -> vec3f { return ways[p.way + k].xyz; }
+fn rejected(p: Point, k: u32) -> bool { return ways[p.way + k].w < 0.; }
+fn wayOf(p: Point, k: u32) -> vec3f {
+	let row = ways[p.way + k];
+	return select(p.origin, normalize(p.origin - row.xyz), row.w == 1.);
+}
+fn lengthOf(p: Point, k: u32) -> f32 {
+	let row = ways[p.way + k];
+	return select(1e30, distance(p.origin, row.xyz), row.w == 1.);
+}
+`
+		: ways === 'own'
+			? /* wgsl */ `
 fn wayOf(p: Point, k: u32) -> vec3f { return ways[p.way + 2u * k].xyz; }
 fn startOf(p: Point, k: u32) -> vec3f { return ways[p.way + 2u * k + 1u].xyz; }
-fn rejected(p: Point, k: u32) -> bool { return ways[p.way + 2u * k].w != 0.; }
+fn rejected(p: Point, k: u32) -> bool { return ways[p.way + 2u * k].w < 0.; }
+fn lengthOf(p: Point, k: u32) -> f32 { return ways[p.way + 2u * k].w; }
 `
-		: /* wgsl */ `
+			: /* wgsl */ `
 fn wayOf(p: Point, k: u32) -> vec3f { return ways[p.way + k].xyz; }
 fn startOf(p: Point, k: u32) -> vec3f { return p.origin; }
 fn rejected(p: Point, k: u32) -> bool { return false; }
+fn lengthOf(p: Point, k: u32) -> f32 { return 0.; }
 `;
 /** The name of a ray that covered material rejects, as those of `types.ts` less their sign. */
 export const REJECTED_NAME = 8;
 
-const cast = (own: boolean) =>
+const cast = (ways: Ways) =>
 	[
 		STRUCT,
 		/* wgsl */ `
@@ -90,14 +106,21 @@ const cast = (own: boolean) =>
 @group(0) @binding(8) var<storage, read_write> rays: array<vec2u>;
 `,
 		POINT,
-		rayWays(own),
+		rayWays(ways),
 		RAY_ANSWER_WGSL,
 		/* wgsl */ `
 fn castOne(p: Point, k: u32) {
 	if (rejected(p, k)) { rays[p.first + k] = vec2u(${RAY.dark | 8}u, 0u); return; }
 	backsBlock = true;
-	let met = answer(startOf(p, k), FAR, wayOf(p, k));
+	let length = lengthOf(p, k);
+	let met = answer(startOf(p, k), select(FAR, length, length > 0.), wayOf(p, k));
 	var out = met;
+	if (length > 0. && met.x < ${MET.nothing}u) {
+		if (met.x == ${MET.unknown}u || met.x == ${MET.rough}u) { out = vec2u(${RAY.pending}u, 0u); }
+		else { out.x = ${RAY.dark}u | 3u; }
+		rays[p.first + k] = out;
+		return;
+	}
 	if (met.x < ${MET.nothing}u) {
 		if (met.x == ${MET.unknown}u || met.x == ${MET.surface}u) { out = vec2u(${RAY.pending}u, 0u); }
 		else if (met.x == ${MET.dimmed}u || met.x == ${MET.rough}u) { out.x = ${RAY.dark}u | 3u; }
@@ -149,11 +172,12 @@ fn leftInAir(from_: vec3f, d: vec3f, most: f32) -> f32 {
 	return exp(-depth);
 }
 `;
-export const CAST_DISPLAY = cast(false);
-export const CAST_EXCHANGE = cast(true);
+export const CAST_DISPLAY = cast('shared');
+export const CAST_EXCHANGE = cast('own');
+export const CAST_AIMED = cast('aimed');
 
 /** Which rays of points are stale: counts them, or takes down what they said and empties them. */
-const judge = (write: boolean, own: boolean) =>
+const judge = (write: boolean, ways: Ways) =>
 	[
 		STRUCT,
 		/* wgsl */ `
@@ -168,7 +192,7 @@ const judge = (write: boolean, own: boolean) =>
 ${write ? '@group(0) @binding(8) var<storage, read_write> undo: array<vec4u>;' : ''}
 `,
 		POINT,
-		rayWays(own),
+		rayWays(ways),
 		/* wgsl */ `
 const ENVELOPE = 1e4;
 /** How far a ray that says this goes, or less than nothing when it is stale whatever changed. */
@@ -213,7 +237,8 @@ fn judgePoints(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_in
 		let at = p.first + k;
 		let ray = rays[at];
 		if (ray.x == ${RAY.dark | 8}u) { continue; }
-		let most = reach(ray);
+		var most = reach(ray);
+		if (lengthOf(p, k) > 0.) { most = min(most, lengthOf(p, k)); }
 		if (most >= 0. && !crosses(startOf(p, k), wayOf(p, k), most)) { continue; }
 		let n = atomicAdd(&tally, 1u);
 		${
@@ -228,10 +253,12 @@ fn judgePoints(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_in
 }
 `,
 	].join('\n');
-export const COUNT_STALE = judge(false, false);
-export const TAKE_STALE = judge(true, false);
-export const COUNT_STALE_EXCHANGE = judge(false, true);
-export const TAKE_STALE_EXCHANGE = judge(true, true);
+export const COUNT_STALE = judge(false, 'shared');
+export const TAKE_STALE = judge(true, 'shared');
+export const COUNT_STALE_EXCHANGE = judge(false, 'own');
+export const TAKE_STALE_EXCHANGE = judge(true, 'own');
+export const COUNT_STALE_AIMED = judge(false, 'aimed');
+export const TAKE_STALE_AIMED = judge(true, 'aimed');
 
 /** Finds the rays that the host has yet to answer. */
 export const COLLECT_PENDING = [
@@ -483,7 +510,7 @@ fn airRow(i: u32) -> vec4f {
 }
 `,
 	POINT,
-	rayWays(true),
+	rayWays('own'),
 	LEFT_IN_AIR,
 	/* wgsl */ `
 const NONE_MET = 0xffffffffu;

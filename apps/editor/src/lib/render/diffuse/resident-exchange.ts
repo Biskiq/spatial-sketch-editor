@@ -122,7 +122,7 @@ function chunkRays(
 			for (let k = from; k < to; k++) {
 				const found = rayOf(patch, occurrence, sample, k, offset, guide);
 				const at = 8 * (k - from);
-				if (!found) rows[at + 3] = 1;
+				if (!found) rows[at + 3] = -1;
 				else {
 					rows.set(found.direction, at);
 					rows.set(found.origin, at + 4);

@@ -135,6 +135,8 @@ export type State = {
 	dielectricKey?: string;
 	/** Exchange rays on the device; then `rows` has none. */
 	exchange: import('./resident-exchange').ResidentExchange | null;
+	/** Shadow samples on the device; then `shadows` has none. */
+	lamps: import('./resident-shadows').ResidentShadows | null;
 	x: Float64Array;
 	/** What of `x` left by the matte part of each patch. */
 	matte: Float64Array;

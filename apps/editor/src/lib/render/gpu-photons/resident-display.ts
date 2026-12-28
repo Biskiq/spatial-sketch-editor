@@ -13,7 +13,8 @@ import { castPoint, type PointRays } from '../diffuse/display-rays';
 import type { CastWork, PatchSet } from '../diffuse/exchange';
 import { hemisphereOf, type PointOccurrences } from '../diffuse/point-blocks';
 import {
-	OWN_WAYS,
+	bringsWays,
+	SHADOW_WAYS,
 	RESIDENT_RAY_BYTES,
 	type GatherAsked,
 	type Gathered,
@@ -46,7 +47,10 @@ import type { OpticalScene } from '../optics/scene';
 import type { Fog } from '../weather/bounds';
 import {
 	AIR_ROWS,
+	CAST_AIMED,
 	CAST_DISPLAY,
+	COUNT_STALE_AIMED,
+	TAKE_STALE_AIMED,
 	CAST_EXCHANGE,
 	CHUNK_RAYS,
 	COLLECT_PENDING,
@@ -83,6 +87,8 @@ const ANSWERS = 4096;
 const STEP_RAYS = 32;
 /** Rays whose ways the host works out between two looks at the clock. */
 const WAYS_STEP = 2048;
+/** Rows of a ray that brings its own way. */
+const ownRows = (stride: number) => (stride === SHADOW_WAYS ? 1 : 2);
 /** What one gather may leave before it is read. */
 const GATHER_BYTES = 16 * 2 ** 20;
 /** The length of a ray that ends nowhere. */
@@ -91,6 +97,9 @@ const ENDLESS = 1e30;
 const FEWEST_ODDS = 262_144;
 /** What a store costs to cast again, for whoever decides what to give up. */
 const RECAST_MS = 1500;
+
+/** Refusals that go away with less in the store. */
+const LACKS_ROOM: ReadonlySet<string> = new Set(['optical-budget', 'out-of-memory']);
 
 /** The words of `Uniforms`, in their order. */
 const UNIFORMS = [
@@ -138,6 +147,15 @@ const KERNELS = {
 		bound: 'rrrrrwww',
 		points: true,
 	},
+	castAimed: { code: CAST_AIMED, entry: 'castPoints', bound: 'rrrrrrrw', points: true },
+	castAimedListed: { code: CAST_AIMED, entry: 'castListed', bound: 'rrrrrrrw', points: false },
+	countAimedStale: {
+		code: COUNT_STALE_AIMED,
+		entry: 'judgePoints',
+		bound: 'rrrrrww',
+		points: true,
+	},
+	takeAimedStale: { code: TAKE_STALE_AIMED, entry: 'judgePoints', bound: 'rrrrrwww', points: true },
 	tally: { code: TALLY_RAYS, entry: 'tallyRays', bound: 'rrrrwwww', points: true },
 	collectPoints: { code: COLLECT_PENDING, entry: 'collectPoints', bound: 'rrwww', points: true },
 	collectListed: { code: COLLECT_PENDING, entry: 'collectListed', bound: 'rrwww', points: false },
@@ -154,6 +172,28 @@ type Kernels = {
 	readonly uniform: GpuBuffer;
 	readonly all: Record<KernelName, { readonly pipeline: GpuPipeline; readonly layout: unknown }>;
 };
+/** The kernels for how the rays of a store say where they lead. */
+const kernelsOf = (stride: number) =>
+	stride === SHADOW_WAYS
+		? ({
+				cast: 'castAimed',
+				listed: 'castAimedListed',
+				count: 'countAimedStale',
+				take: 'takeAimedStale',
+			} as const)
+		: bringsWays(stride)
+			? ({
+					cast: 'castOwn',
+					listed: 'castOwnListed',
+					count: 'countOwnStale',
+					take: 'takeOwnStale',
+				} as const)
+			: ({
+					cast: 'castPoints',
+					listed: 'castListed',
+					count: 'countStale',
+					take: 'takeStale',
+				} as const);
 
 /** Where the rays of a point are. It is the point's for as long as a generation has the point. */
 type Place = {
@@ -241,8 +281,9 @@ export type ResidentDisplayStatus = {
 	stores: number;
 	generations: number;
 	bytes: number;
-	/** Stores that were lost: to a fault, with a device, or to make room. */
+	/** Stores that were lost: to a fault, with a device, or to make room; and why the last one was. */
 	dropped: number;
+	lastDrop: string | null;
 };
 
 /** Volumes of fog as the kernels read them. */
@@ -261,7 +302,7 @@ const airRows = (fog: Fog): number[] =>
 const NO_INDICES = new Uint16Array(0);
 /** Rays that one item of work has at most. */
 const raysOf = ({ stride }: Store) =>
-	stride === OWN_WAYS ? CHUNK_RAYS : directionSet(stride).direction.length;
+	bringsWays(stride) ? CHUNK_RAYS : directionSet(stride).direction.length;
 
 class Refused extends Error {}
 
@@ -295,6 +336,7 @@ export function createResidentDisplay(options: {
 		maps: 0,
 		swapped: 0,
 		dropped: 0,
+		lastDrop: null as string | null,
 	};
 	let serial = 0;
 	let clock = 0;
@@ -304,7 +346,8 @@ export function createResidentDisplay(options: {
 		const device = await (options.device ?? openDevice)();
 		if (!device) return null;
 		void device.lost.then(() => {
-			for (const store of [...stores.values()]) if (store.device === device) drop(store);
+			for (const store of [...stores.values()])
+				if (store.device === device) void drop(store, 'gpu-lost');
 			if (gone()) faults.note('gpu-lost');
 		});
 		device.addEventListener('uncapturederror', ({ error }) =>
@@ -340,8 +383,10 @@ export function createResidentDisplay(options: {
 
 	// ——— Stores and their generations ———
 
-	function drop(store: Store): void {
+	/** Lets go of a store, and tells when its room is free. */
+	async function drop(store: Store, why: string): Promise<void> {
 		if (store.dropped) return;
+		counts.lastDrop = why;
 		store.dropped = true;
 		counts.dropped++;
 		if (stores.get(store.stride) === store) stores.delete(store.stride);
@@ -369,7 +414,7 @@ export function createResidentDisplay(options: {
 		store.generations.clear();
 		store.head = null;
 		store.mirror = null;
-		void letGo(store.device, { buffers, leases });
+		await letGo(store.device, { buffers, leases });
 	}
 	const bytesOf = (store: Store) => {
 		let gpu = 0;
@@ -398,7 +443,7 @@ export function createResidentDisplay(options: {
 			byId: [],
 			ways: new Map(),
 			wayRows: 0,
-			above: stride === OWN_WAYS ? () => NO_INDICES : hemisphereOf(directionSet(stride)),
+			above: bringsWays(stride) ? () => NO_INDICES : hemisphereOf(directionSet(stride)),
 			odds: { left: [], seat: [] },
 			mirror: null,
 			dropped: false,
@@ -411,7 +456,7 @@ export function createResidentDisplay(options: {
 			bytes: { gpu: 0, cpu: 0 },
 			recomputeCostMs: RECAST_MS,
 			isPinned: () => busy > 0,
-			evict: () => drop(store),
+			evict: () => void drop(store, 'made-room'),
 		});
 		return store;
 	}
@@ -728,15 +773,20 @@ export function createResidentDisplay(options: {
 				free.set(length, left - 1);
 				if (left <= 0) rays += length;
 			}
-			return (store.rays + rays) * RESIDENT_RAY_BYTES;
+			return store.rays + rays;
+		};
+		const make = async () => {
+			await room(store, 'rays', lacking() * RESIDENT_RAY_BYTES);
+			if (bringsWays(store.stride))
+				await room(store, 'ways', lacking() * 16 * ownRows(store.stride));
 		};
 		try {
-			await room(store, 'rays', lacking());
+			await make();
 		} catch (error) {
 			if (!(error instanceof Refused)) throw error;
 			// Rays that only an undo would want make way for those that are wanted now.
 			while (thin(store, store.generations.size - 1, own));
-			await room(store, 'rays', lacking());
+			await make();
 		}
 		const fresh: Place[] = [];
 		for (const { key, origin, hemisphere, own: brings } of points) {
@@ -762,18 +812,19 @@ export function createResidentDisplay(options: {
 		}
 		if (store.rays >= 2 ** 32) throw new Refused('display-size');
 		await room(store, 'odds', 16);
-		if (store.stride === OWN_WAYS) {
-			const ways = await room(store, 'ways', 32 * store.rays);
+		if (bringsWays(store.stride)) {
+			const each = ownRows(store.stride);
+			const ways = await room(store, 'ways', 16 * each * store.rays);
 			fresh.sort((a, b) => a.first - b.first);
 			for (let from = 0; from < fresh.length; ) {
 				let to = from + 1;
 				let count = fresh[from]!.count;
 				while (to < fresh.length && fresh[to]!.first === fresh[from]!.first + count)
 					count += fresh[to++]!.count;
-				const rows = new Float32Array(8 * count);
+				const rows = new Float32Array(4 * each * count);
 				for (let i = from; i < to; i++)
-					rows.set(ways_.get(fresh[i]!.key)!, 8 * (fresh[i]!.first - fresh[from]!.first));
-				write(store, ways, 32 * fresh[from]!.first, rows);
+					rows.set(ways_.get(fresh[i]!.key)!, 4 * each * (fresh[i]!.first - fresh[from]!.first));
+				write(store, ways, 16 * each * fresh[from]!.first, rows);
 				from = to;
 			}
 		} else await directions(store, fresh);
@@ -788,7 +839,7 @@ export function createResidentDisplay(options: {
 				const { origin, first, count, indices } = fresh[i]!;
 				floats.set(origin, POINT_WORDS * (i - from));
 				words.set(
-					[first, count, store.ways.get(indices) ?? 2 * first],
+					[first, count, store.ways.get(indices) ?? ownRows(store.stride) * first],
 					POINT_WORDS * (i - from) + 3,
 				);
 			}
@@ -832,7 +883,7 @@ export function createResidentDisplay(options: {
 				Uint32Array.of(0),
 			);
 			const each = raysOf(store);
-			const ownWays = store.stride === OWN_WAYS;
+			const kernel = kernelsOf(store.stride);
 			const held = (name: Tables) => store.held.get(name)!.buffer;
 			const bound = [
 				held('points'),
@@ -846,7 +897,7 @@ export function createResidentDisplay(options: {
 			const uniforms = { boxes: boxes.length };
 			// Cheap to judge: eight of them for one that is cast.
 			const work = { total: places.length, each: Math.ceil((each * (1 + boxes.length)) / 8) };
-			await run(kernels, own, ownWays ? 'countOwnStale' : 'countStale', bound, {
+			await run(kernels, own, kernel.count, bound, {
 				...work,
 				uniforms,
 			});
@@ -861,7 +912,7 @@ export function createResidentDisplay(options: {
 			if (capacity && !lease) throw new Refused('optical-budget');
 			const [buffer] = await scratch(store, [bytes], [lease]);
 			write(store, tally!, 0, Uint32Array.of(0));
-			await run(kernels, own, ownWays ? 'takeOwnStale' : 'takeStale', [...bound, buffer!], {
+			await run(kernels, own, kernel.take, [...bound, buffer!], {
 				...work,
 				uniforms: { ...uniforms, room: count },
 			});
@@ -991,7 +1042,7 @@ export function createResidentDisplay(options: {
 		const mine = scope(store);
 		const shared: SharedTable[] = [];
 		const each = raysOf(store);
-		const ownWays = store.stride === OWN_WAYS;
+		const kernel = kernelsOf(store.stride);
 		try {
 			if (undo || uncast.length) {
 				for (const [kind, words] of [
@@ -1028,7 +1079,7 @@ export function createResidentDisplay(options: {
 					work.rays += rays;
 				};
 				if (undo) {
-					await run(kernels, mine, ownWays ? 'castOwnListed' : 'castListed', bound(undo.buffer), {
+					await run(kernels, mine, kernel.listed, bound(undo.buffer), {
 						total: undo.count,
 						uniforms,
 						checkpoint,
@@ -1036,7 +1087,7 @@ export function createResidentDisplay(options: {
 					});
 				}
 				if (uncast.length)
-					await run(kernels, mine, ownWays ? 'castOwn' : 'castPoints', bound(list!), {
+					await run(kernels, mine, kernel.cast, bound(list!), {
 						total: uncast.length,
 						each,
 						uniforms,
@@ -1295,7 +1346,7 @@ export function createResidentDisplay(options: {
 			own.beside.set(store.head, undo);
 		}
 		store.head = own;
-		if (before && store.stride === OWN_WAYS) await carrySums(kernels, store, before, own, undo);
+		if (before && bringsWays(store.stride)) await carrySums(kernels, store, before, own, undo);
 		asked.onStart(own.shown);
 		thin(store, GENERATIONS);
 		settleBytes(store);
@@ -1613,12 +1664,12 @@ export function createResidentDisplay(options: {
 			} catch (error) {
 				if (error instanceof Stopped) {
 					const fault = store()?.fault();
-					if (fault) drop(store()!);
+					if (fault) void drop(store()!, fault);
 					throw error.why;
 				}
 				counts.refused = error instanceof Refused ? error.message : String(error).slice(0, 200);
 				const own = store();
-				if (own) drop(own);
+				if (own) void drop(own, counts.refused);
 				return null;
 			} finally {
 				busy--;
@@ -1666,12 +1717,23 @@ export function createResidentDisplay(options: {
 							// Answers of the host that no ray gives any more are only found by casting anew.
 							const full = odds.seat.length > Math.max(FEWEST_ODDS, store.rays / 4);
 							if (fault() || full || device !== kernels.device) {
-								drop(store);
+								void drop(store, fault() ?? (full ? 'too-many-odds' : 'other-device'));
 								store = null;
 							}
 						}
+						const more = !!store;
 						used = store ??= openStore(kernels.device, asked.stride);
-						return follow(kernels, store, scene, tables, { ...asked, checkpoint });
+						const now = { ...asked, checkpoint };
+						try {
+							return await follow(kernels, store, scene, tables, now);
+						} catch (error) {
+							const short = error instanceof Refused && LACKS_ROOM.has(error.message);
+							if (!short || !more || asked.grow) throw error;
+							// What was there makes way: casting all anew here is far cheaper than on the host.
+							await drop(store, error.message);
+							used = store = openStore(kernels.device, asked.stride);
+							return follow(kernels, store, scene, tables, { ...now, previous: null });
+						}
 					},
 				);
 			},
