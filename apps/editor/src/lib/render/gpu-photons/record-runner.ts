@@ -231,12 +231,12 @@ export function createRecordRunner(
 		mappedBytes: 0,
 	};
 
-	const opening = keepOpening('gpu-kernels', faults, async () => {
+	const opening = keepOpening('gpu-kernels', faults, async (gone) => {
 		const device = await (options.device ?? openDevice)();
-		return device && build(device);
+		return device && build(device, gone);
 	});
 	const kernels = () => opening.get();
-	async function build(device: GpuDevice): Promise<Kernels> {
+	async function build(device: GpuDevice, gone: () => boolean): Promise<Kernels> {
 		const storage = (binding: number, type: string) => ({
 			binding,
 			visibility: COMPUTE,
@@ -258,7 +258,7 @@ export function createRecordRunner(
 			],
 		});
 		void device.lost.then(() => {
-			opening.forget();
+			if (!gone()) return;
 			faults.note('gpu-lost');
 		});
 		device.addEventListener('uncapturederror', ({ error }) => {

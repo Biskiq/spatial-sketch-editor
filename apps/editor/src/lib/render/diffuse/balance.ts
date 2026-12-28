@@ -7,6 +7,11 @@
  * until it settles. One that never does is named by evidence, not by how long it took: any set `S` of
  * rows with neighbours `N(S)` needs `a(S) ≤ a(N(S))`, and a set that breaks it proves that no
  * exchange on these links meets the budgets.
+ *
+ * The exchange `s_i M_ij s_j` never passes the budgets, but where they cannot be met the scales
+ * themselves run off to zero and to infinity. So a scale is a number and a power of two beside it,
+ * which no part can outgrow. Powers of two are exact: a part whose scales stay near one is swept
+ * bit for bit as if they were plain numbers.
  */
 import type { Pacer } from './pacer';
 
@@ -22,7 +27,10 @@ export type BalanceOutcome =
 	| 'boundary'
 	/** A set of rows saw more than all that they are linked to. */
 	| 'infeasible'
-	/** A scale left the range of 64-bit numbers. */
+	/**
+	 * The sweeps met something that is no number, so they say nothing of the budgets, whatever
+	 * `witness` holds. Its scales are no numbers either, so that no solve takes the exchange up.
+	 */
 	| 'failed';
 
 export type BalanceComponent = {
@@ -55,7 +63,9 @@ export type BalanceInput = {
 };
 
 export type Balance = {
+	/** The scale of row `i` is `scale[i] * 2 ** power[i]`. */
 	readonly scale: Float64Array;
+	readonly power: Int32Array;
 	readonly sweeps: number;
 	readonly report: BalanceReport;
 };
@@ -99,9 +109,18 @@ export function balanceComponents({ n, rowPtr, col, mean, available }: BalanceIn
 export function overdrawn(
 	{ rowPtr, col, mean, available }: BalanceInput,
 	group: readonly number[],
-	scale: Float64Array,
+	{ scale, power }: Pick<Balance, 'scale' | 'power'>,
 ): { readonly rows: number; readonly excess: number; readonly tight: boolean } | null {
-	const order = [...group].sort((a, b) => scale[b]! - scale[a]! || a - b);
+	const size = new Map(
+		group.map((i) => {
+			const { value, exponent } = split(scale[i]!);
+			return [i, { value, exponent: exponent + power[i]! }] as const;
+		}),
+	);
+	const order = [...group].sort((a, b) => {
+		const [x, y] = [size.get(a)!, size.get(b)!];
+		return y.exponent - x.exponent || y.value - x.value || a - b;
+	});
 	const inside = new Set<number>();
 	const near = new Set<number>();
 	let total = 0;
@@ -146,52 +165,115 @@ export function overdrawn(
 	return null;
 }
 
-/** The two sides of a component whose links all run between them, or null. */
-function sides({ rowPtr, col, mean, available }: BalanceInput, group: readonly number[]) {
-	const side = new Map<number, boolean>([[group[0]!, true]]);
-	const queue = [group[0]!];
-	for (let at = 0; at < queue.length; at++) {
-		const i = queue[at]!;
-		for (let e = rowPtr[i]!; e < rowPtr[i + 1]!; e++) {
-			const j = col[e]!;
-			if (!(mean[e]! > 0) || !(available[j]! > 0)) continue;
-			const known = side.get(j);
-			if (known === side.get(i)) return null;
-			if (known !== undefined) continue;
-			side.set(j, !side.get(i));
-			queue.push(j);
-		}
-	}
-	return side;
+/** Sums under this may have lost what they were added up from. */
+const TINY = 2 ** -700;
+
+/** A plain number holds a scale up to this power of two either way, and leaves room for its products. */
+const FAR = 200;
+
+const BITS = new Float64Array(1);
+const WORDS = new Uint32Array(BITS.buffer);
+/** The word that holds the exponent, whichever way this machine writes numbers. */
+const HIGH = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1 ? 1 : 0;
+
+/** `v = value * 2 ** exponent` with a value in [1, 2), exactly. Zero has the least exponent of all. */
+function split(v: number): { value: number; exponent: number } {
+	if (!(v > 0) || v === Infinity) return { value: v, exponent: v === 0 ? -(2 ** 30) : 0 };
+	const less = v < 2 ** -1022;
+	BITS[0] = less ? v * 2 ** 64 : v;
+	const exponent = ((WORDS[HIGH]! >>> 20) & 0x7ff) - 1023;
+	WORDS[HIGH] = (WORDS[HIGH]! & 0x800fffff) | (1023 << 20);
+	return { value: BITS[0]!, exponent: exponent - (less ? 64 : 0) };
 }
 
-/** Scales are brought back once one passes this. A power of two leaves every product as it was. */
-const FAR = 2 ** 400;
+/** `v * 2 ** power`, also where that power alone is no number. */
+function lift(v: number, power: number): number {
+	let [out, left] = [v, power];
+	for (; left > 1000 && out !== Infinity; left -= 1000) out *= 2 ** 1000;
+	for (; left < -1000 && out !== 0; left += 1000) out *= 2 ** -1000;
+	return out * 2 ** Math.max(-1000, Math.min(1000, left));
+}
 
-function recentre(side: ReadonlyMap<number, boolean>, scale: Float64Array): void {
-	let most = 0;
-	let least = Infinity;
-	for (const [i, up] of side)
-		if (up) most = Math.max(most, scale[i]!);
-		else least = Math.min(least, scale[i]!);
-	if (!(most > FAR || least < 1 / FAR || most < 1 / FAR || least > FAR)) return;
-	const by = 2 ** Math.round((Math.log2(least) - Math.log2(most)) / 2);
-	if (!(by > 0 && Number.isFinite(by))) return;
-	for (const [i, up] of side) scale[i]! *= up ? by : 1 / by;
+/** What one link gives over once both its rows are scaled. */
+export function exchanged(
+	{ scale, power }: Pick<Balance, 'scale' | 'power'>,
+	mean: number,
+	i: number,
+	j: number,
+) {
+	const by = power[i]! + power[j]!;
+	if (power[i] === 0 && power[j] === 0) return mean * scale[i]! * scale[j]!;
+	return lift(mean * scale[i]! * scale[j]!, by);
 }
 
 /** Scales every component on its own, in the order of rows that a sweep over all of them has. */
 export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void, Balance, void> {
 	const { n, rowPtr, col, mean, available } = input;
 	const scale = new Float64Array(n).fill(1);
+	const power = new Int32Array(n);
+	const set = (i: number, value: number, exponent: number) => {
+		scale[i] = value;
+		power[i] = exponent;
+	};
+	/** The same as `visit` for numbers of any size. */
+	const visitFar = (i: number): number => {
+		const end = rowPtr[i + 1]!;
+		const own = split(scale[i]!);
+		let most = -Infinity;
+		const terms: { value: number; exponent: number }[] = [];
+		for (let e = rowPtr[i]!; e < end; e++) {
+			const j = col[e]!;
+			if (!(mean[e]! > 0) || scale[j] === 0) continue;
+			const [link, other] = [split(mean[e]!), split(scale[j]!)];
+			const exponent = link.exponent + other.exponent + power[j]!;
+			terms.push({ value: link.value * other.value, exponent });
+			most = Math.max(most, exponent);
+		}
+		if (!terms.length) return 0;
+		// Terms that vanish here are less than the rounding of the greatest.
+		let sum = 0;
+		for (const { value, exponent } of terms) sum += lift(value, exponent - most);
+		const budget = split(available[i]!);
+		const ratio = split(budget.value / (own.value * sum));
+		const twice = ratio.exponent + budget.exponent - own.exponent - power[i]! - most;
+		const half = Math.floor(twice / 2);
+		const root = Math.sqrt(ratio.value * (twice - 2 * half ? 2 : 1));
+		const next = split(own.value * root);
+		const at = next.exponent + own.exponent + power[i]! + half;
+		if (!Number.isFinite(next.value * at)) set(i, Number.NaN, 0);
+		else if (Math.abs(at) <= FAR) set(i, lift(next.value, at), 0);
+		else set(i, next.value, at);
+		return Math.abs(lift(root, half) - 1);
+	};
+	/** Whether some scale needs its power of two. Rows meet only those of their own component. */
+	let far = false;
 	const visit = (i: number): number => {
 		const end = rowPtr[i + 1]!;
-		let sum = 0;
-		for (let e = rowPtr[i]!; e < end; e++) sum += mean[e]! * scale[col[e]!]!;
-		if (!(sum > 0)) return 0;
-		const factor = available[i]! > 0 ? Math.sqrt(available[i]! / (scale[i]! * sum)) : 0;
-		scale[i]! *= factor;
-		return available[i]! > 0 ? Math.abs(factor - 1) : 0;
+		if (!(available[i]! > 0)) {
+			for (let e = rowPtr[i]!; e < end; e++)
+				if (mean[e]! > 0) scale[i] = Number.isNaN(available[i]) ? Number.NaN : 0;
+			return 0;
+		}
+		if (!far) {
+			let sum = 0;
+			for (let e = rowPtr[i]!; e < end; e++) sum += mean[e]! * scale[col[e]!]!;
+			if (sum === 0 && !linked(i)) return 0;
+			const factor = Math.sqrt(available[i]! / (scale[i]! * sum));
+			const next = scale[i]! * factor;
+			if (sum > TINY && next > 2 ** -FAR && next < 2 ** FAR) {
+				scale[i] = next;
+				return Math.abs(factor - 1);
+			}
+		}
+		const moved = visitFar(i);
+		far ||= power[i] !== 0;
+		return moved;
+	};
+	/** Whether a row has a link that still carries something, however little. */
+	const linked = (i: number) => {
+		for (let e = rowPtr[i]!; e < rowPtr[i + 1]!; e++)
+			if (mean[e]! > 0 && scale[col[e]!]! !== 0) return true;
+		return false;
 	};
 	// The first sweep takes every row in turn: a row without budget counts until its turn has come.
 	const first = new Float64Array(n);
@@ -225,7 +307,7 @@ export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void
 			continue;
 		}
 		let sweeps = 1;
-		let side: ReadonlyMap<number, boolean> | null | undefined;
+		far = group.some((i) => power[i] !== 0);
 		// The first sweep may have counted rows that have no part any more: it settles nothing.
 		deviation = Infinity;
 		let sound = true;
@@ -233,31 +315,28 @@ export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void
 			deviation = 0;
 			for (const i of group) {
 				const moved = visit(i);
-				if (!Number.isFinite(moved) || !(scale[i]! > 0) || scale[i] === Infinity) sound = false;
+				if (!(scale[i]! > 0) || Number.isNaN(moved)) sound = false;
 				deviation = Math.max(deviation, moved);
 				if (pacer.did((rowPtr[i + 1]! - rowPtr[i]!) >> 2)) yield;
 			}
 			sweeps++;
-			if (sound && sweeps % 32 === 0) {
-				if (side === undefined) side = sides(input, group);
-				if (side) recentre(side, scale);
-			}
 		}
 		most = Math.max(most, sweeps);
 		const settled = sound && deviation < BALANCE_TOLERANCE;
-		const found = settled ? null : overdrawn(input, group, scale);
+		const found = settled ? null : overdrawn(input, group, { scale, power });
 		if (!settled) yield;
 		const witness = found && { rows: found.rows, excess: found.excess };
-		const outcome: BalanceOutcome = settled
-			? 'settled'
-			: found && !found.tight
-				? 'infeasible'
-				: !sound
-					? 'failed'
-					: found
+		const outcome: BalanceOutcome = !sound
+			? 'failed'
+			: settled
+				? 'settled'
+				: !found
+					? 'slow'
+					: found.tight
 						? 'boundary'
-						: 'slow';
+						: 'infeasible';
+		if (!sound) for (const i of group) set(i, Number.NaN, 0);
 		components.push({ ...about, outcome, sweeps, deviation, witness, missing: 0 });
 	}
-	return { scale, sweeps: most, report: { closed, components, member } };
+	return { scale, power, sweeps: most, report: { closed, components, member } };
 }

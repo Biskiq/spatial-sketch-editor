@@ -71,6 +71,26 @@ describe('blocks shared with a helper that rounds in its own way', () => {
 		expect((await share(gpu({ opens: 1e6 }), 5)).whole).toBe(false);
 	});
 
+	it('hears nothing of a late helper, and asks it for nothing, once a pause threw', async () => {
+		const finished: number[] = [];
+		let asked = 0;
+		const helper: BlockHelper<string> = { alone: true, room: 1, ask: (k) => (asked++, later(`gpu ${k}`, k < 2 ? 0 : 10)) };
+		let once = false;
+		const limited = { ...helper, get room() { return asked < 3 || once ? 1 - (asked >= 3 && !once ? 1 : 0) : 0; } };
+		await expect(shareBlocks<string>({
+			count: COUNT,
+			*steps() { return 'here'; },
+			helpers: () => [limited],
+			finish: (k) => void finished.push(k),
+			due: () => true,
+			pause: async () => { await later(null, 0); if (finished.length >= 2) throw new Error('stopped'); return true; },
+		})).rejects.toThrow('stopped');
+		const [heard, sent] = [finished.length, asked];
+		once = true;
+		await later(null, 40);
+		expect([finished.length, asked]).toEqual([heard, sent]);
+	});
+
 	it('shares with any other helper as before', async () => {
 		const worker: BlockHelper<string> = { room: 1, ask: (k) => later(`worker ${k}`, 1) };
 		const { whole, by, finished } = await share(() => [worker]);

@@ -1,12 +1,17 @@
 /**
  * How the diffuse exchange of the gallery balances, by a proof that owes nothing to the sweeps:
  *
- *   node node_modules/vite-node/vite-node.mjs --config vitest.config.ts tests/e2e/g4-stage-6b/gpu-photons/balance.ts
+ *   node ../../node_modules/vite-node/vite-node.mjs --config vitest.config.ts tests/e2e/g4-stage-6b/gpu-photons/balance.ts
  *
  * The budgets of a part can be met on its links just when a flow from its rows to its columns takes
  * all of them. The smallest cut names the rows that cannot. Prints one line of JSON per channel.
+ *
+ * `short` is what the greatest flow leaves over, `missing` what the scaled and guarded exchange does.
+ * They are not the same: the second is never less, and nothing here says that scaling attains the
+ * first. `room` is what the flow may have overlooked, since it stops at links with less left than that,
+ * and `gap` how far the flow and the cut that bounds it are apart: a proof is good to the greater one.
  */
-import { balanceComponents, balanceSteps, type BalanceInput } from '$lib/render/diffuse/balance';
+import { balanceComponents, balanceSteps, exchanged, type BalanceInput } from '$lib/render/diffuse/balance';
 import { DiffuseEngine, type DiffuseSolve } from '$lib/render/diffuse/engine';
 import { chordModeWeight, hasChromaticChords, type RayRow } from '$lib/render/diffuse/exchange';
 import { coveredArea } from '$lib/render/diffuse/operator';
@@ -77,6 +82,8 @@ function most({ rowPtr, col, mean, available }: BalanceInput, group: readonly nu
 	}
 	const least = total * 1e-13;
 	let flow = 0;
+	/** Links of the network, none of which may hold more than `least / m` unseen. */
+	const room = (least / m) * (to.length / 2);
 	const level = new Int32Array(2 * m + 2);
 	for (;;) {
 		level.fill(-1);
@@ -112,7 +119,8 @@ function most({ rowPtr, col, mean, available }: BalanceInput, group: readonly nu
 		for (let e = rowPtr[i]!; e < rowPtr[i + 1]!; e++)
 			if (mean[e]! > 0 && available[col[e]!]! > 0) near.add(col[e]!);
 	const sum = (rows: Iterable<number>) => [...rows].reduce((a, i) => a + available[i]!, 0);
-	return { total, short: total - flow, over: over.length, near: near.size, excess: sum(over) - sum(near), all: new Set([...over, ...near]).size };
+	const excess = sum(over) - sum(near);
+	return { total, short: total - flow, room, gap: Math.abs(total - flow - excess), over: over.length, near: near.size, excess, all: new Set([...over, ...near]).size };
 }
 
 /** The scales after so many sweeps of all rows, and the greatest change in the last. */
@@ -147,7 +155,8 @@ const chromatic = hasChromaticChords(state.rows);
 for (const channel of chromatic ? ([0, 1, 2] as const) : ([0] as const)) {
 	const input = pairedAreas(solve, channel);
 	const from = performance.now();
-	const { report, sweeps, scale } = drainSteps(balanceSteps(input, new Pacer()));
+	const balance = drainSteps(balanceSteps(input, new Pacer()));
+	const { report } = balance;
 	const ms = performance.now() - from;
 	const { groups, closed } = balanceComponents(input);
 	const old = swept(input, 500);
@@ -157,7 +166,7 @@ for (const channel of chromatic ? ([0, 1, 2] as const) : ([0] as const)) {
 		for (let e = input.rowPtr[i]!; e < input.rowPtr[i + 1]!; e++) {
 			const j = input.col[e]!;
 			const was = input.mean[e]! * old.scale[i]! * old.scale[j]!;
-			apart = Math.max(apart, Math.abs(input.mean[e]! * scale[i]! * scale[j]! - was));
+			apart = Math.max(apart, Math.abs(exchanged(balance, input.mean[e]!, i, j) - was));
 			peak = Math.max(peak, was);
 		}
 	const parts = groups.map((group, g) => {
@@ -167,13 +176,15 @@ for (const channel of chromatic ? ([0, 1, 2] as const) : ([0] as const)) {
 	});
 	const apartFrom = parts.filter(({ outcome, proof }) => (outcome === 'infeasible') !== proof.over > 0);
 	if (apartFrom.length) process.exitCode = 1;
-	const kinds: Record<string, { parts: number; rows: number; entries: number; short: number; missing: number }> = {};
+	const kinds: Record<string, { parts: number; rows: number; entries: number; short: number; missing: number; room: number; gap: number }> = {};
 	for (const [g, { outcome, rows, entries, proof }] of parts.entries()) {
-		const sum = (kinds[outcome] ??= { parts: 0, rows: 0, entries: 0, short: 0, missing: 0 });
+		const sum = (kinds[outcome] ??= { parts: 0, rows: 0, entries: 0, short: 0, missing: 0, room: 0, gap: 0 });
 		sum.parts++;
 		sum.rows += rows;
 		sum.entries += entries;
 		sum.short += proof.short;
+		sum.room += proof.room;
+		sum.gap += proof.gap;
 		sum.missing += state.operator.balance[channel]!.components[g]!.missing;
 	}
 	const rays = state.rows.reduce((sum, row) => sum + row.cast, 0);

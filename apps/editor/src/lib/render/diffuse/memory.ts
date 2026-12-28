@@ -176,9 +176,10 @@ function visitHeld(
 	const patch = (p: PatchGeometry) => visit(p.triangles, patchBytes(p), 'geometry');
 	for (const p of state.set.patches) patch(p);
 	for (const [level, kept] of state.display) {
-		const unfinished = [...(kept.state.unfinished?.values() ?? [])];
-		for (const { stale } of unfinished) visit(stale, 8 * stale.length, level);
-		for (const rays of [...kept.state.points.values(), ...unfinished.map(({ rays }) => rays)]) {
+		for (const rays of [
+			...kept.state.points.values(),
+			...(kept.state.unfinished?.values() ?? []),
+		]) {
 			// Direction indices are shared by every point of one hemisphere.
 			visit(rays.indices, rays.indices.byteLength, level);
 			visit(

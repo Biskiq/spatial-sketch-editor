@@ -28,34 +28,63 @@ export function createFaults(): Faults {
 /** How often kernels are built anew after they were refused. A program that is wrong stays wrong. */
 const TRIES = 3;
 
-/** Kernels that are built once, and again after the device was lost or would not have them. */
+/**
+ * Kernels that are built once, and again after the device was lost or would not have them.
+ *
+ * `null` from `build` says that there is no device for now. Nothing is kept of it: whoever asks next
+ * asks for a device again, once each time. Only kernels that a device refused count as tries.
+ */
 export function keepOpening<T>(
 	name: string,
 	faults: Faults,
-	build: () => Promise<T | null>,
+	/**
+	 * `gone` tells that the device of this very build is lost, and whether that is of the one that
+	 * stands: a device that was given up before may be lost long after another took its place.
+	 */
+	build: (gone: () => boolean) => Promise<T | null>,
 ): { get(): Promise<T | null>; forget(): void } {
-	let opening: Promise<T | null> | null = null;
-	let refused = 0;
+	let builds = 0;
+	let standing: { readonly build: number; readonly kernels: Promise<T | null> } | null = null;
+	/** The builds that were refused, of the devices that may still be there. */
+	let refused: number[] = [];
+	/** No build up to this one has a device any more. */
+	let lost = 0;
+	const lose = (upTo: number): boolean => {
+		// What lost devices refused says nothing of the next.
+		refused = refused.filter((build) => build > upTo);
+		lost = Math.max(lost, upTo);
+		if (standing && standing.build > upTo) return false;
+		standing = null;
+		return true;
+	};
 	return {
 		get() {
-			if (opening) return opening;
-			if (refused >= TRIES) {
-				faults.note(`${name}: refused ${refused} times`);
+			if (standing) return standing.kernels;
+			if (refused.length >= TRIES) {
+				faults.note(`${name}: refused ${refused.length} times`);
 				return Promise.resolve(null);
 			}
-			const own = build().catch((error) => {
-				refused++;
-				faults.note(`${name}: ${String(error)}`);
-				if (opening === own) opening = null;
+			const own = ++builds;
+			const drop = () => {
+				if (standing?.build === own) standing = null;
 				return null;
-			});
-			opening = own;
-			return own;
+			};
+			const kernels = (async () => build(() => lose(own)))().then(
+				// Kernels of a device that was lost while they were built are of no use.
+				(made) => (made === null || own <= lost ? drop() : made),
+				(error) => {
+					// Neither is what it had against them.
+					if (own > lost) {
+						refused.push(own);
+						faults.note(`${name}: ${String(error)}`);
+					}
+					return drop();
+				},
+			);
+			standing = { build: own, kernels };
+			return kernels;
 		},
-		/** The device is gone. What it refused says nothing of the next. */
-		forget() {
-			opening = null;
-			refused = 0;
-		},
+		/** Every device so far is gone. */
+		forget: () => void lose(builds),
 	};
 }

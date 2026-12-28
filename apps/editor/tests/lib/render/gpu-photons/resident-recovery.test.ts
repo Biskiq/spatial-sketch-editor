@@ -75,6 +75,103 @@ describe('kernels that were refused', () => {
 		expect(await opening.get()).toBe('kernels');
 		expect(tries).toBe(4);
 	});
+
+	it('are asked for again when there was no device for a while', async () => {
+		const faults = createFaults();
+		const since = faults.since();
+		let device = false;
+		let builds = 0;
+		const opening = keepOpening('kernels', faults, async () => (builds++, device ? { builds } : null));
+		// More often than kernels may be refused, and each time only for whoever asks.
+		for (let k = 1; k <= 7; k++) {
+			const both = [opening.get(), opening.get()];
+			expect(both[0]).toBe(both[1]);
+			expect(await both[0]).toBeNull();
+			expect(builds).toBe(k);
+		}
+		expect(since()).toBeNull();
+		device = true;
+		const kernels = await opening.get();
+		expect(kernels).toEqual({ builds: 8 });
+		expect(await opening.get()).toBe(kernels);
+		expect(builds).toBe(8);
+	});
+
+	it('are not taken from a device that is lost while they are built, nor counted against the next', async () => {
+		const faults = createFaults();
+		const builds: { done(kernels: string | null): void; fail(error: Error): void; gone(): boolean }[] = [];
+		const opening = keepOpening<string>('kernels', faults, (gone) =>
+			new Promise((done, fail) => void builds.push({ done, fail, gone })));
+		const first = opening.get();
+		expect(builds[0]!.gone()).toBe(true);
+		const second = opening.get();
+		expect(builds).toHaveLength(2);
+		builds[0]!.done('of a lost device');
+		expect(await first).toBeNull();
+		// The late end of the first leaves the second alone.
+		expect(opening.get()).toBe(second);
+		builds[1]!.done('kernels');
+		expect(await second).toBe('kernels');
+		expect(builds[0]!.gone()).toBe(false);
+		expect(await opening.get()).toBe('kernels');
+		expect(builds).toHaveLength(2);
+	});
+
+	it('count a refusal only against the device that refused', async () => {
+		const faults = createFaults();
+		const builds: { fail(error: Error): void; gone(): boolean }[] = [];
+		const opening = keepOpening<string>('kernels', faults, (gone) =>
+			new Promise((_, fail) => void builds.push({ fail, gone })));
+		const refuse = async () => {
+			const asked = opening.get();
+			builds.at(-1)!.fail(new Error('refused'));
+			expect(await asked).toBeNull();
+		};
+		// Lost while it opened: its late refusal is nobody's.
+		const late = opening.get();
+		opening.forget();
+		const since = faults.since();
+		builds[0]!.fail(new Error('late'));
+		expect(await late).toBeNull();
+		expect(since()).toBeNull();
+		await refuse();
+		await refuse();
+		await refuse();
+		await opening.get();
+		expect(builds).toHaveLength(4);
+		// The device of the last of them goes, and with it all three.
+		expect(builds.at(-1)!.gone()).toBe(true);
+		await refuse();
+		expect(builds).toHaveLength(5);
+	});
+
+	it('come back for a runner whose device was away', async () => {
+		const fake = fakeDevice();
+		Object.assign(fake.device.limits, { maxStorageBufferBindingSize: 2 ** 20 });
+		let away = 4;
+		const runner = createRecordRunner(
+			{ owner: 'test', code: '', entry: 'main', uniformWords: 16, asked: 1, record: 1, row: 1, key: 0, items: 64 },
+			{ device: async () => (away-- > 0 ? null : fake.device) },
+		);
+		const ready: boolean[] = [];
+		for (let k = 0; k < 6; k++) {
+			const session = runner.begin<number, number>({
+				most: 8,
+				*pack() {
+					return {
+						parts: [new Uint32Array(4), new Uint32Array(4), new Uint32Array(4)],
+						uniforms: new Uint32Array(16),
+						accepts: () => true,
+						*ask() { return Uint32Array.of(1); },
+						*assemble() { return 1; },
+					} satisfies RecordTask<number, number>;
+				},
+			});
+			ready.push(await session.ready);
+			session.end();
+		}
+		expect(ready).toEqual([false, false, false, false, true, true]);
+	});
 });
 
 describe('a session of records', () => {

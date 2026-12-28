@@ -1220,6 +1220,7 @@ export class DiffuseEngine {
 				(causticFinal.readback.incident ? allFinite(causticFinal.readback.incident) : true));
 		const finite =
 			allFinite(h0) &&
+			allFinite(operator.valueRgb ?? operator.value) &&
 			causticFinite &&
 			Object.values(receivers).every((v) => typeof v === 'number' || allFinite(v)) &&
 			(product?.stats.nonFinite ?? 0) === 0;

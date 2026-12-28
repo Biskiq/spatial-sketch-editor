@@ -16,7 +16,7 @@
  * F = S / A is frozen for one solve; new rays make a new generation.
  */
 import { drainSteps } from '../optics/cooperative';
-import { balanceSteps, type BalanceReport } from './balance';
+import { balanceSteps, exchanged, type BalanceReport } from './balance';
 import { Pacer } from './pacer';
 import { rayBeer, type Fog } from '../weather/bounds';
 import {
@@ -242,7 +242,8 @@ export function* operatorSteps(
 			projection === 'balance'
 				? yield* balanceSteps({ n, rowPtr, col, mean, available }, pacer)
 				: null;
-		const scale = balanced?.scale ?? new Float64Array(n).fill(1);
+		const scaled = (e: number, i: number) =>
+			balanced ? exchanged(balanced, mean[e]!, i, col[e]!) : mean[e]!;
 		if (balanced) {
 			balanceSweeps = Math.max(balanceSweeps, balanced.sweeps);
 			balance.push(balanced.report);
@@ -251,8 +252,7 @@ export function* operatorSteps(
 		const clamp = new Float64Array(n);
 		for (let i = 0; i < n; i++) {
 			let sum = 0;
-			for (let e = rowPtr[i]!; e < rowPtr[i + 1]!; e++)
-				sum += mean[e]! * scale[i]! * scale[col[e]!]!;
+			for (let e = rowPtr[i]!; e < rowPtr[i + 1]!; e++) sum += scaled(e, i);
 			clamp[i] = sum > 0 ? available[i]! / sum : 1;
 			if (pacer.did(rowPtr[i + 1]! - rowPtr[i]!)) yield;
 		}
@@ -260,15 +260,15 @@ export function* operatorSteps(
 			let given = 0;
 			for (let e = rowPtr[i]!; e < rowPtr[i + 1]!; e++) {
 				const j = col[e]!;
-				const scaled = mean[e]! * scale[i]! * scale[j]! * Math.min(1, clamp[i]!, clamp[j]!);
-				const f = area[i]! > 0 ? scaled / area[i]! : 0;
+				const gives = scaled(e, i) * Math.min(1, clamp[i]!, clamp[j]!);
+				const f = area[i]! > 0 ? gives / area[i]! : 0;
 				value[e]! += f / channels;
 				rowSum[i]! += f / channels;
 				if (valueRgb) valueRgb[e * 3 + c] = f;
 				if (rowSumRgb) rowSumRgb[i * 3 + c]! += f;
-				projectionMass += Math.abs(scaled - own[e]!);
+				projectionMass += Math.abs(gives - own[e]!);
 				rawMass += own[e]!;
-				given += scaled;
+				given += gives;
 			}
 			const part = balanced?.report.member[i] ?? -1;
 			if (part >= 0) balanced!.report.components[part]!.missing += available[i]! - given;

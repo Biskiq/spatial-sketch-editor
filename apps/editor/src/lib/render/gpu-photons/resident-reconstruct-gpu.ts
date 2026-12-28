@@ -36,6 +36,7 @@ import {
 	type GpuBuffer,
 	type GpuDevice,
 } from '../gpu-view/device';
+import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
 
 const SERIES_TOLERANCE = 1e-15;
@@ -1150,27 +1151,26 @@ export function createGpuLaneHelper(options: {
 	readonly capacity?: OpticalCapacity;
 }) {
 	const MAX_BATCH_LANES = 4;
-	let opening: Promise<GpuNeumannReconstructor | null> | null = null;
 	let readyRef: GpuNeumannReconstructor | null = null;
 	const packedShapes = new WeakMap<Ws6LaneShape, PackedGpuNeumannOperator>();
 
-	function open(): Promise<GpuNeumannReconstructor | null> {
-		opening ??= (options.device ?? openDevice)()
-			.then((dev) => (dev ? createGpuNeumannReconstructor(dev, options.capacity) : null))
-			.then((rec) => {
-				readyRef = rec;
-				if (rec) {
-					void rec.device.lost.then(() => {
-						rec.release();
-						if (readyRef === rec) readyRef = null;
-						opening = null;
-					});
-				}
-				return rec;
-			})
-			.catch(() => null);
-		return opening;
-	}
+	let released = 0;
+	const opening = keepOpening('gpu-reconstructor', createFaults(), async (gone) => {
+		const own = released;
+		const device = await (options.device ?? openDevice)();
+		if (!device) return null;
+		const rec = await createGpuNeumannReconstructor(device, options.capacity);
+		// Nobody waits for it any more.
+		if (own !== released) return (void rec.release(), null);
+		readyRef = rec;
+		void device.lost.then(() => {
+			gone();
+			rec.release();
+			if (readyRef === rec) readyRef = null;
+		});
+		return rec;
+	});
+	const open = opening.get;
 
 	type Pending = {
 		readonly shape: Ws6LaneShape;
@@ -1315,7 +1315,8 @@ export function createGpuLaneHelper(options: {
 		release() {
 			readyRef?.release();
 			readyRef = null;
-			opening = null;
+			released++;
+			opening.forget();
 		},
 	};
 }

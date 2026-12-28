@@ -32,7 +32,7 @@ import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import { createTileHelpers } from '$lib/render/transport/tile-helpers';
 import { lateWorker } from '../g4/late-worker';
-import { registerOpticalStandIn } from '$lib/render/optics/identity';
+import { registerOpticalEntity, registerOpticalStandIn } from '$lib/render/optics/identity';
 import { tileOffset } from '$lib/render/skylight/atlas';
 import { directions, IRRADIANCE_SIZE, paddedOctTile } from '$lib/render/skylight/sampling';
 import { card, group, lambert, sealedRoom, uniformSky } from './fixtures';
@@ -407,6 +407,124 @@ describe('D1 display bank', () => {
 				world.take();
 			}
 	});
+
+	it('ends as a new engine does, whatever becomes of the patches between two stops', async () => {
+		const parts = () => {
+			const made = {
+				floor: card([0, 0, 0], [0, 1, 0], 4, lambert([0.7, 0.5, 0.3])),
+				wall: card([0, 1.5, -1.5], [0, 0, 1], 3, lambert(0.8)),
+				blocker: card([1.2, 0.8, 0.5], [1, 0, 0], 1, lambert(0.6)),
+				side: card([-1.6, 1, 0.2], [1, 0, 0], 1.5, lambert([0.2, 0.6, 0.4])),
+			};
+			for (const [name, mesh] of Object.entries(made)) registerOpticalEntity(mesh, name);
+			return made;
+		};
+		type Parts = ReturnType<typeof parts>;
+		type Edit = (root: ReturnType<typeof group>, parts: Parts) => void;
+		const only = (...names: (keyof Parts)[]): Edit => (root, all) => {
+			root.clear();
+			for (const name of names) root.add(all[name]);
+		};
+		const all: Edit = only('floor', 'wall', 'blocker', 'side');
+		const journeys: Record<string, readonly Edit[]> = {
+			removal: [only('wall', 'blocker', 'side')],
+			'removal down to one': [only('side')],
+			insertion: [only('wall', 'side'), only('floor', 'wall', 'side')],
+			reorder: [only('side', 'blocker', 'wall', 'floor')],
+			moved: [(_, { wall }) => void (wall.position.z -= 0.3)],
+			'removal, then insertion elsewhere': [only('blocker', 'side'), only('side', 'floor', 'blocker')],
+			'moved between stops': [
+				(_, { blocker }) => void (blocker.position.x -= 0.5),
+				only('wall', 'blocker'),
+				(_, { blocker }) => void (blocker.position.x += 0.9),
+			],
+			undo: [only('side'), all],
+		};
+		const sites: Vec3[] = Array.from({ length: 24 }, (_, i) => [
+			0.013 + (i % 10) * 0.17 - 0.8, 0.313 + ((i / 10) | 0) * 0.5, 1.021 - (i % 7) * 0.13,
+		]);
+		const display: DisplayRequest = { level: 'fine', sites, charts: null, sky: SOURCES.sky };
+		const options = { rays: 32, maxRays: 32, tolerance: 1e-13, maxSweeps: 1000 };
+		const kinds = new Set<string>();
+		let turn = 0;
+		for (const [name, edits] of Object.entries(journeys))
+			for (const shared of [false, true]) {
+				turn++;
+				for (const stops of [[0], [2, 3], [30], [6, 0, 12]].filter((_, k) => (k + turn) % 2 === 0)) {
+					const about = `${name}, ${shared ? 'shared' : 'alone'}, stops ${stops}`;
+					const made = parts();
+					const root = group();
+					all(root, made);
+					const world = opticalWorld([root]);
+					await world.install();
+					const engine = new DiffuseEngine(options);
+					let asked = 0;
+					const ask = (more: object) => ({
+						reflectance: world.reflectance(), sources: SOURCES, receivers: [], changes: [], ...more,
+					});
+					const sliced = { slice: 0, pause: () => new Promise<void>((resolve) => setImmediate(resolve)) };
+					/** Casts blocks of one point at once, or some late, and is alone as the GPU is. */
+					const help = (): PointHelp => {
+						let patches: PointOccurrences = new Map();
+						let out = 0;
+						const helper = {
+							alone: true,
+							get room() { return 2 - out; },
+							async cast(request: Parameters<PointHelper['cast']>[0]) {
+								out++;
+								const steps = pointBlockSteps(world.scene, patches, request, hemisphereOf(directionSet(request.stride)));
+								let step = steps.next();
+								while (!step.done) step = steps.next();
+								await new Promise((resolve) => setTimeout(resolve, ++asked % 3));
+								out--;
+								return step.value;
+							},
+						} as unknown as PointHelper;
+						return { fewest: 1, open: (occurrences) => void (patches = occurrences), helpers: () => [helper], end() {} };
+					};
+					const show = (more: object = {}) =>
+						engine.update(world.scene, ask({ same: true, display, ...(shared ? { help: help() } : {}), ...more }));
+					expect(await engine.update(world.scene, ask({ changes: world.take(), display }))).not.toBe('cancelled');
+					const published = engine.displayRetained('fine')!.state.points;
+					const before = new Map([...published].map(([key, rays]) => [key, { target: rays.target.slice(), distance: rays.distance.slice(), transmission: new Map(rays.transmission) }]));
+					for (const edit of edits) {
+						edit(root, made);
+						await world.install();
+						expect(await engine.update(world.scene, ask({ changes: world.take() }))).not.toBe('cancelled');
+						for (const most of stops) {
+							let looks = 0;
+							const stopped = await show({ ...sliced, shouldStop: () => ++looks > most });
+							kinds.add(stopped === 'cancelled' ? 'stopped' : 'done');
+							const { state, set } = engine.displayRetained('fine')!;
+							for (const rays of state.unfinished?.values() ?? []) {
+								kinds.add('unfinished');
+								for (const t of rays.target) expect(t, about).toBeLessThan(set.patches.length);
+							}
+						}
+					}
+					const rest = await show() as DiffuseResult;
+					const { state, set } = engine.displayRetained('fine')!;
+					const cold = new DiffuseEngine(options);
+					const fresh = await cold.update(world.scene, ask({ display })) as DiffuseResult;
+					const other = cold.displayRetained('fine')!;
+					for (const [key, rays] of other.state.points) {
+						const mine = state.points.get(key)!;
+						const met = (t: number, from: typeof set) => (t < 0 ? t : from.patches[t]!.key);
+						expect(Array.from(mine.target, (t) => met(t, set)), about).toEqual(Array.from(rays.target, (t) => met(t, other.set)));
+						expect(mine.distance, about).toEqual(rays.distance);
+						expect(mine.transmission, about).toEqual(rays.transmission);
+					}
+					expect(close(rest.display!.irradiance, fresh.display!.irradiance), about).toBeLessThan(2e-3);
+					// What the first display kept is as it was.
+					for (const [key, rays] of before) {
+						const now = published.get(key)!;
+						expect({ target: now.target, distance: now.distance, transmission: now.transmission }, about).toEqual(rays);
+					}
+					if (name === 'moved') expect(rest.display!.stats.rays, about).toBeLessThan(0.7 * fresh.display!.stats.rays);
+				}
+			}
+		expect([...kinds]).toEqual(expect.arrayContaining(['stopped', 'unfinished']));
+	}, 60_000);
 
 	it('retains display rays exactly: repaint recasts nothing, an edit recasts only crossing rays, both equal a cold rebuild', async () => {
 		const { root, wall, blocker } = scene();

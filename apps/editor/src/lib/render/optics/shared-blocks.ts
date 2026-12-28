@@ -75,16 +75,18 @@ export async function shareBlocks<B>(
 			idle = true;
 		},
 	});
-	while (!sharing.next().done) {
-		if (idle) await waker.wait();
-		else if (!input.due()) continue;
-		idle = false;
-		if (!(await input.pause())) {
-			sharing.return();
-			return false;
+	try {
+		while (!sharing.next().done) {
+			if (idle) await waker.wait();
+			else if (!input.due()) continue;
+			idle = false;
+			if (!(await input.pause())) return false;
 		}
+		return true;
+	} finally {
+		// Also when the pause throws: a helper that answers late is not heard, nor asked for more.
+		sharing.return();
 	}
-	return true;
 }
 
 /** The same for a caller with a clock of its own: helpers answer while it is paused. */

@@ -56,6 +56,10 @@ export function castPoint(
 /**
  * Remap retained targets into `set`, and tell which records have to be cast again: those whose
  * target patch was rebuilt or whose segment meets a changed box. Their place in `rays` is its own.
+ *
+ * What is to be cast again names no patch any more: an index is only good in the set it was made
+ * for, and an update that is stopped hands these rays on to one with yet another set. Such a ray
+ * says `UNCERTAIN`, which every later update casts anew, so nobody has to be told which they are.
  */
 export function staleRays(
 	previous: PatchSet,
@@ -97,6 +101,7 @@ export function staleRays(
 		}
 		if (stale) {
 			own();
+			rays.target[k] = UNCERTAIN;
 			recast.push(k);
 		}
 	}

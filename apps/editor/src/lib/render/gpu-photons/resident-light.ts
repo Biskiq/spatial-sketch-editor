@@ -17,6 +17,7 @@ import {
 	type GpuDevice,
 	type GpuPipeline,
 } from '../gpu-view/device';
+import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
 import { createResidentFieldGpuOps, type ResidentFieldGpuOps } from './resident-field-gpu';
 import {
@@ -965,23 +966,11 @@ export function createLightSolverOpener(options: {
 	readonly device: () => Promise<GpuDevice | null>;
 	readonly reconstructor: () => Promise<GpuNeumannReconstructor | null>;
 }): () => Promise<ResidentLightSolver | null> {
-	let opening: Promise<ResidentLightSolver | null> | null = null;
-	const open = async () => {
+	return keepOpening('gpu-light-solver', createFaults(), async (gone) => {
 		const [device, reconstructor] = await Promise.all([options.device(), options.reconstructor()]);
 		if (!device || reconstructor?.device !== device) return null;
-		void device.lost.then(() => {
-			opening = null;
-		});
+		void device.lost.then(gone);
 		const ops = await createResidentFieldGpuOps(device, options.capacity);
 		return createResidentLightSolver(device, ops, reconstructor, options.capacity);
-	};
-	return () => {
-		opening ??= open()
-			.catch(() => null)
-			.then((solver) => {
-				if (!solver) opening = null;
-				return solver;
-			});
-		return opening;
-	};
+	}).get;
 }
