@@ -10,6 +10,7 @@ Studies, every run in a browser and a server of its own:
   ref     integrated light replaced by points alone at four times the roots, with salts that no arm has.
   flux    more rounds of points alone, cold: is a source off by chance or not?
   repair  a move and its undo, each stage left to itself (REUSE=off), beside a move of which nothing is repaired: roots, pilots and gathered cells are all made again.
+  hall    the Grand Hall instead of the gallery, for this build alone: the start refuses its light, and CP3B loses it when cold.
   fresh   a cold start whose kernels the driver has never seen, for this build and for CP3B.
 
 `read` writes one line for each run and step to the file and prints the paired differences. An interval is a paired bootstrap of the mean, 95 %:
@@ -58,6 +59,9 @@ def rounds(study, n):
         own = {"REUSE": "off", "SALT": f"cp3c-{n}", "SETTLE": "0"}
         runs = [("kept", {"STEPS": "cold,move,undo,moveglass"}), ("traced", {"STEPS": "cold,move", "REPAIR": "off"})]
         return [(f"repair-{name}-{n}", "integrated", {**own, **more}) for name, more in (runs if n % 2 else runs[::-1])]
+    if study == "hall":
+        hall = {"LOAD": json.dumps({"variant": "hall"}), "POSE": "hall", "CAMERA": "hallLower"}
+        return [(f"hall-{arm}-{n}", arm, {"SALT": f"cp3c-hall-{n}", "STEPS": "cold,move,undo", "SETTLE": "0", **hall}) for arm in ["integrated"]]
     if study == "fresh":
         order = ["integrated", "cp3b"] if n % 2 else ["cp3b", "integrated"]
         return [(f"fresh-{arm}-{n}", arm, {"FRESH": str(1000 * os.getpid() % 100000000 + n), "STEPS": "cold", "SETTLE": "0"}) for arm in order]
@@ -151,7 +155,7 @@ def rows(out):
     for path in sorted(glob.glob(f"{out}/*/arm.json")):
         tag = path.split("/")[-2]
         study, *name, n = tag.split("-")
-        if study not in ("arms", "ref", "flux", "repair", "fresh"):
+        if study not in ("arms", "ref", "flux", "repair", "fresh", "hall"):
             continue
         arm = json.load(open(path))
         timeline = json.load(open(path.replace("arm.json", "timeline.json")))
@@ -189,6 +193,7 @@ def rows(out):
                 "flux": step.get("flux"), "fieldNoise": step.get("fieldNoise"), "cells": (step.get("cells") or {}).get("count"),
                 "terminal": terminal(timed.get("accuracy") or {}),
                 "roots": own,
+                "pilotsRefused": (stages.get("pilots") or {}).get("refused"),
                 "labels": [w for w in step.get("labels") or [] if any(k in w for k in ("resident", "brought", "returned", "refused", "lost", "limited"))],
             }
 
@@ -215,6 +220,8 @@ def read(out, file):
     for arm in {(r["study"], r["arm"]) for r in found}:
         if len(made := {(r["sources"], r["changed"]) for r in found if (r["study"], r["arm"]) == arm}) > 1:
             raise SystemExit(f"The runs of {arm} come from several sources: {made}")
+    if lost := [r["tag"] for r in found if r["pilotsRefused"] and r["arm"] == "integrated"]:
+        raise SystemExit(f"The GPU refused the pilots of {lost}")
     made = {(r["study"], r["harness"], r["fixture"], r["here"]) for r in found}
     if len(made) > len({r["study"] for r in found}):
         raise SystemExit("The runs of a study differ in harness, fixture or machine")
@@ -292,6 +299,12 @@ def read(out, file):
             own = pairs(repair, "traced", "kept", "move", lambda r: r["clocks"][clock])
             if own:
                 print(f"  move {clock} s: traced {own[0]:.2f}, kept {own[1]:.2f}, {own[2]:+.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}), worst {own[4]:+.2f}")
+    hall = [r for r in found if r["study"] == "hall"]
+    for step in ("cold", "move", "undo"):
+        for clock in ("first", "lit"):
+            own = [r["clocks"][clock] for r in hall if r["step"] == step]
+            if own:
+                print(f"hall {step} {clock} s: {st.mean(own):.2f}, from {min(own):.2f} to {max(own):.2f}, {len(own)} runs")
     fresh = [r for r in found if r["study"] == "fresh"]
     for clock in ("first", "lit"):
         own = pairs(fresh, "cp3b", "integrated", "cold", lambda r: r["clocks"][clock])
