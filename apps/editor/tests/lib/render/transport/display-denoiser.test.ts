@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera, Scene } from 'three';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createOpticalCoordinator } from '$lib/render/optics/coordinator';
@@ -123,7 +123,17 @@ describe('the turn of the display denoiser at the GPU slot', () => {
 		network.load = async () => {};
 		network.denoiseTextures = async () => {};
 	});
-	const rest = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
+	const turn = () => new Promise((resolve) => setImmediate(resolve));
+	/** Waits for something that has to happen, however long a busy machine takes over it. */
+	const until = async (happened: () => boolean) => {
+		while (!happened()) await turn();
+	};
+	/** What must not happen would have by now: with the modules loaded nothing here waits for a clock. */
+	const settled = async () => {
+		for (let i = 0; i < 50; i++) await turn();
+	};
+	// Loading a module takes as long as the disk does.
+	beforeAll(() => Promise.all([import('denoiser/core'), import('denoiser/wgsl')]));
 
 	/** A device that writes down the work of its queue, and the real slot, whose GPU finishes when told. */
 	function setup() {
@@ -134,7 +144,7 @@ describe('the turn of the display denoiser at the GPU slot', () => {
 		};
 		network.denoiseTextures = async () => {
 			log.push('network');
-			await rest(5);
+			await turn();
 		};
 		const nothing = () => ({});
 		let lose!: () => void;
@@ -195,19 +205,20 @@ describe('the turn of the display denoiser at the GPU slot', () => {
 		const { denoiser, log, inSlot, retire, coordinator } = setup();
 		await inSlot(() => {});
 		const clean = denoiser.clean(pass);
-		await rest(30);
+		await until(() => log.includes('load'));
+		await settled();
 		// Loading waits for nobody, but what it writes does.
 		expect(log).toEqual(['load']);
 		retire.shift()!({ status: 'retired' });
-		await rest(40);
+		await until(() => retire.length > 0);
 		expect(log.slice(1)).toEqual(ALL);
 		let others = false;
 		void inSlot(() => void (others = true));
-		await rest(20);
+		await settled();
 		expect(others).toBe(false);
 		retire.shift()!({ status: 'retired' });
 		expect(await clean).not.toBeNull();
-		await rest(20);
+		await until(() => retire.length > 0);
 		expect(others).toBe(true);
 		expect(coordinator.stats().peakActiveGpuGroups).toBe(1);
 		expect(denoiser.status()).toMatchObject({ cleaned: 1, skipped: null });
@@ -217,16 +228,17 @@ describe('the turn of the display denoiser at the GPU slot', () => {
 	it('shows the pass as traced, and keeps its memory charged, when its work does not retire', async () => {
 		const { denoiser, log, capacity, retire, lose } = setup();
 		const clean = denoiser.clean(pass);
-		await rest(40);
+		await until(() => retire.length > 0);
 		retire.shift()!({ status: 'unconfirmed', reason: 'timeout' });
 		expect(await clean).toBeNull();
 		expect(denoiser.status().skipped).toContain('unconfirmed');
 		denoiser.dispose();
-		await rest();
+		await settled();
 		expect(log).not.toContain('destroy');
 		expect(capacity.stats().used.gpu).toBe(denoiserBytes(48, 32));
 		lose();
-		await rest();
+		await until(() => log.includes('destroy'));
+		await settled();
 		expect(log).toContain('destroy');
 		expect(capacity.stats().used.gpu).toBe(0);
 	});
@@ -237,11 +249,12 @@ describe('the turn of the display denoiser at the GPU slot', () => {
 			throw new Error('network failed');
 		};
 		const clean = denoiser.clean(pass);
-		await rest(30);
+		await until(() => retire.length > 0);
 		retire.shift()!({ status: 'retired' });
 		expect(await clean).toBeNull();
 		expect(denoiser.status().skipped).toBe('network failed');
 		expect((await inSlot(() => {}))!.error).toBeNull();
+		await until(() => retire.length > 0);
 		retire.shift()!({ status: 'retired' });
 	});
 
@@ -249,10 +262,11 @@ describe('the turn of the display denoiser at the GPU slot', () => {
 		const { denoiser, log, inSlot, retire } = setup();
 		await inSlot(() => {});
 		const clean = denoiser.clean(pass);
-		await rest(20);
+		await until(() => log.includes('load'));
+		await settled();
 		denoiser.dispose();
 		retire.shift()!({ status: 'retired' });
-		await rest(20);
+		await until(() => retire.length > 0);
 		retire.shift()!({ status: 'retired' });
 		expect(await clean).toBeNull();
 		expect(log.filter((line) => ALL.includes(line))).toEqual([]);
