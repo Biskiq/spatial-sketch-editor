@@ -29,6 +29,7 @@ import {
 	type RayRow,
 } from './exchange';
 import type { SummedRows } from './resident-exchange';
+import type { OwnLinks } from './resident-rays';
 
 /** Exchange rays that the host holds, or what those on the device add up to. */
 export type ExchangeRows = readonly RayRow[] | SummedRows;
@@ -60,6 +61,8 @@ export type Operator = {
 	balanceSweeps: number;
 	/** How each part of the exchange balanced, per channel. Empty for `clamp`. */
 	balance: readonly BalanceReport[];
+	/** What the device did, where it assembled and balanced this. `balance` then has what it left. */
+	device?: Pick<OwnLinks, 'steps' | 'off' | 'host'>;
 	bytes: number;
 };
 
@@ -115,6 +118,17 @@ export type Projection = 'clamp' | 'balance';
 /** Directed hit weights in compressed rows; `value[c]` holds channel `c`. */
 type Hits = { ptr: Int32Array; col: Int32Array; value: Float64Array[] };
 
+/**
+ * A weight that glass takes a share of, in whole steps like every other: what adds them up in 32
+ * bits then has the same sums.
+ */
+const shared = (weight: number, share: number) =>
+	share === 1
+		? weight
+		: Math.floor(
+				Math.fround(Math.fround(Math.fround(weight / WEIGHT_STEP) * Math.fround(share)) + 0.5),
+			) * WEIGHT_STEP;
+
 /** Weights per (i → j), in the order each target is first hit. */
 function* hitSteps(
 	rows: readonly RayRow[],
@@ -144,10 +158,10 @@ function* hitSteps(
 				col[used++] = t;
 			}
 			const e = slot[t]!;
-			if (channels === 1) value[0]![e]! += base * chordModeScalar(row, k, chordMode);
+			if (channels === 1) value[0]![e]! += shared(base, chordModeScalar(row, k, chordMode));
 			else
 				for (let c = 0; c < 3; c++) {
-					const w = base * chordModeWeight(row, k, c as 0 | 1 | 2, chordMode);
+					const w = shared(base, chordModeWeight(row, k, c as 0 | 1 | 2, chordMode));
 					if (w > 0) value[c]![e]! += w;
 				}
 		}
@@ -213,8 +227,8 @@ function* summedSteps(
 				const base = foggy ? ray.through : ray.weight;
 				const at = slotOf(seat);
 				const [r, g, b] = left.map(Math.fround) as [number, number, number];
-				if (channels === 1) value[0]![at]! += base * ((r + g + b) / 3);
-				else for (const [c, w] of [r, g, b].entries()) value[c]![at]! += base * w;
+				if (channels === 1) value[0]![at]! += shared(base, (r + g + b) / 3);
+				else for (const [c, w] of [r, g, b].entries()) value[c]![at]! += shared(base, w);
 			}
 		}
 		ptr[i + 1] = used;
@@ -391,6 +405,83 @@ export function* operatorSteps(
 			3 * n * 8 +
 			balance.reduce((sum, { member }) => sum + member.byteLength, 0) +
 			// The solve weight kept with the operator, with the ρ and withheld patches it holds for.
+			(6 * 8 + 1) * n +
+			(valueRgb?.byteLength ?? 0) +
+			(rowSumRgb?.byteLength ?? 0) +
+			(observedRgb?.byteLength ?? 0),
+	};
+}
+
+/** The operator of what the device assembled. Both directions of a link give the same area. */
+export function operatorOfLinks(
+	set: PatchSet,
+	exchange: SummedRows,
+	generation: number,
+	links: OwnLinks,
+): Operator {
+	const { count, ends, gives, rows, steps, off, host, components } = links;
+	const n = set.patches.length;
+	const channels = chromaticSums(exchange) ? 3 : 1;
+	const area = coveredArea(set, exchange);
+	const rowPtr = new Int32Array(n + 1);
+	const col = new Int32Array(count);
+	const value = new Float64Array(count);
+	const valueRgb = channels === 3 ? new Float64Array(3 * count) : null;
+	const rowSum = new Float64Array(n);
+	const rowSumRgb = channels === 3 ? new Float64Array(3 * n) : null;
+	const observed = new Float64Array(n);
+	const observedRgb = channels === 3 ? new Float64Array(3 * n) : null;
+	let projectionMass = 0;
+	let rawMass = 0;
+	for (let e = 0; e < count; e++) {
+		const i = ends[2 * e]!;
+		rowPtr[i + 1]!++;
+		col[e] = ends[2 * e + 1]!;
+		for (let c = 0; c < channels; c++) {
+			const f = area[i]! > 0 ? gives[4 * e + c]! / area[i]! : 0;
+			value[e]! += f / channels;
+			rowSum[i]! += f / channels;
+			if (valueRgb) valueRgb[3 * e + c] = f;
+			if (rowSumRgb) rowSumRgb[3 * i + c]! += f;
+		}
+	}
+	for (let i = 0; i < n; i++) {
+		rowPtr[i + 1]! += rowPtr[i]!;
+		for (let c = 0; c < channels; c++) {
+			const seen = area[i]! > 0 ? rows[12 * i + 8 + c]! / area[i]! : 0;
+			observed[i]! += seen / channels;
+			if (observedRgb) observedRgb[3 * i + c] = seen;
+			projectionMass += rows[12 * i + 4 + c]!;
+			rawMass += rows[12 * i + 8 + c]!;
+		}
+	}
+	return {
+		generation,
+		n,
+		area,
+		rowPtr,
+		col,
+		value,
+		...(valueRgb ? { valueRgb } : {}),
+		rowSum,
+		...(rowSumRgb ? { rowSumRgb } : {}),
+		observed,
+		...(observedRgb ? { observedRgb } : {}),
+		projectionMass,
+		rawMass,
+		projection: 'balance',
+		balanceSweeps: steps,
+		balance: Array.from({ length: channels }, (_, c) => ({
+			closed: 0,
+			components: components.filter(({ channel }) => channel === c),
+			member: new Int32Array(0),
+		})),
+		device: { steps, off, host },
+		bytes:
+			rowPtr.byteLength +
+			col.byteLength +
+			value.byteLength +
+			3 * n * 8 +
 			(6 * 8 + 1) * n +
 			(valueRgb?.byteLength ?? 0) +
 			(rowSumRgb?.byteLength ?? 0) +

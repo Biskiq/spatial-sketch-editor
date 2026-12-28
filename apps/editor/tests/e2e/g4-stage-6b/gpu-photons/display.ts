@@ -8,6 +8,7 @@ import type { DisplayProduct, DisplayRequest } from '$lib/render/diffuse/display
 import { recordedSamples } from '$lib/render/diffuse/display-pages';
 import { displayPointKey, gatherDisplay } from '$lib/render/diffuse/display';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
+import { buildOperator } from '$lib/render/diffuse/operator';
 import type { PointHelp } from '$lib/render/diffuse/point-blocks';
 import type { GatherAsked, ResidentRays } from '$lib/render/diffuse/resident-rays';
 import type { PatchSet } from '$lib/render/diffuse/exchange';
@@ -226,6 +227,8 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 		};
 		const [p, q] = [a.state.operator, b.state.operator];
 		const there = a.state.exchange;
+		// What the host makes of the sums, in 64 bits: that of its own rays to the last bit.
+		const summed = there && buildOperator(a.state.set, there, 0, 'balance', sources.fog);
 		return {
 			there: there !== null,
 			/** Whether openings of the World guide its rays, which then weigh all kinds of shares. */
@@ -236,8 +239,13 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			acceptedDiffer: there ? unlike(there.rows.map(({ accepted }) => accepted), b.state.rows.map(({ accepted }) => accepted)) : Infinity,
 			linksDiffer: unlike(p.rowPtr, q.rowPtr) + unlike(p.col, q.col),
 			/** Entries that are not the same to the last bit, and how far they are apart. */
-			valuesDiffer: unlike(p.value, q.value) + unlike(p.valueRgb, q.valueRgb),
-			valuesApart: far(p.value, q.value),
+			valuesDiffer: unlike(summed?.value, q.value) + unlike(summed?.valueRgb, q.valueRgb),
+			valuesApart: summed ? far(summed.value, q.value) : Infinity,
+			/** What the device assembled and balanced, against that. */
+			device: p.device ?? null,
+			deviceApart: Math.max(far(p.value, q.value), far(p.rowSum, q.rowSum), p.valueRgb && q.valueRgb ? far(p.valueRgb, q.valueRgb) : 0),
+			seenApart: far(p.observed, q.observed),
+			massApart: Math.abs(p.projectionMass / q.projectionMass - 1),
 			firstApart: far(a.published.first, b.published.first),
 			/** Whether the ways to lamps are there, too. */
 			lamps: a.state.lamps !== null,
@@ -387,6 +395,8 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			dropped: after.dropped,
 			lastDrop: after.lastDrop,
 			solveMs: Math.round(ours.ms),
+			/** What the budget refused last, if it did. */
+			short: mine.capacity.stats().lastRefusal,
 			phases: Object.fromEntries(
 				Object.entries(ours.result.work.milliseconds)
 					.map(([phase, ms]) => [phase, Math.round(ms)] as const)

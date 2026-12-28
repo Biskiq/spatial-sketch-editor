@@ -277,3 +277,51 @@ describe('balance of the diffuse exchange', () => {
 		expect(seen.has('infeasible') && seen.has('settled')).toBe(true);
 	});
 });
+
+describe('balance that goes on from other scales', () => {
+	const run = (input: BalanceInput) => drainSteps(balanceSteps(input, new Pacer()));
+	const links = (input: BalanceInput, balance: Balance) => {
+		const out: number[] = [];
+		for (let i = 0; i < input.n; i++)
+			for (let e = input.rowPtr[i]!; e < input.rowPtr[i + 1]!; e++)
+				out.push(exchanged(balance, input.mean[e]!, i, input.col[e]!));
+		return out;
+	};
+
+	it('ends where the one from the start does, in fewer sweeps', () => {
+		const input = dense(
+			[
+				[0, 3, 1, 2],
+				[3, 0, 2, 1],
+				[1, 2, 0, 4],
+				[2, 1, 4, 0],
+			],
+			[5, 6, 7, 8],
+		);
+		const cold = run(input);
+		expect(cold.report.components[0]!.outcome).toBe('settled');
+		// As exact as 32 bits hold them.
+		const scale = Float64Array.from(cold.scale, Math.fround);
+		const warm = run({ ...input, start: { scale, sweeps: 500 } });
+		expect(warm.report.components[0]!.outcome).toBe('settled');
+		expect(warm.sweeps).toBeLessThan(cold.sweeps);
+		const [a, b] = [links(input, cold), links(input, warm)];
+		for (const [e, area] of a.entries()) expect(b[e]).toBeCloseTo(area, 10);
+	});
+
+	it('has no more sweeps than it is given, and still finds the proof', () => {
+		// The first row saw more than the only one that it is linked to.
+		const input = dense(
+			[
+				[0, 1, 0],
+				[1, 0, 1],
+				[0, 1, 0],
+			],
+			[5, 2, 1],
+		);
+		const scale = Float64Array.from(run(input).scale, (s) => (s > 0 ? s : 1));
+		const warm = run({ ...input, start: { scale, sweeps: 7 } });
+		expect(warm.sweeps).toBe(7);
+		expect(warm.report.components[0]!.outcome).toBe('infeasible');
+	});
+});

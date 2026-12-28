@@ -2,6 +2,7 @@
  * Display rays that stay on the device which cast them. What a point gathers is worked out there and
  * only that comes back; the host holds no ray, only a name for each generation of them.
  */
+import type { BalanceComponent } from './balance';
 import type { Vec3 } from '../atmosphere/types';
 import type { Fog } from '../weather/bounds';
 import type { CastWork, PatchSet } from './exchange';
@@ -106,6 +107,28 @@ export type RaySums = {
 	}[];
 };
 
+/** What patches exchange, assembled and balanced where the rays are. */
+export type OwnLinks = {
+	readonly count: number;
+	/** Of each link its row and its patch, in ascending order. */
+	readonly ends: Uint32Array;
+	/** Area that each gives over, for three colours and nothing. Both directions have the same. */
+	readonly gives: Float32Array;
+	/** Of each row what it gives, how far that is off link by link, and what it saw; four numbers each. */
+	readonly rows: Float32Array;
+	/** Steps of scaling, and how many rows and colours those left unsettled. */
+	readonly steps: number;
+	readonly off: number;
+	/** What of those the host balanced in 64 bits, and what became of each part. */
+	readonly host: {
+		readonly rows: number;
+		readonly links: number;
+		readonly bytes: number;
+		readonly milliseconds: number;
+	};
+	readonly components: readonly (BalanceComponent & { readonly channel: number })[];
+};
+
 /** One generation of rays. It never changes, and may be gone: then whoever asks gets `null`. */
 export type ResidentRays = {
 	/** Rays of all its points. */
@@ -126,6 +149,17 @@ export type ResidentRays = {
 		/** Which patch each place is of, or -1. */
 		readonly patchAt: Int32Array;
 	} | null>;
+	/** The exchange of patches along rays that bring their own ways; `null` where it cannot be had. */
+	links(asked: {
+		/** Each point with its patch. */
+		readonly chunks: readonly { readonly key: string; readonly patch: number }[];
+		/** Of each patch the area that a ray of weight one stands for. */
+		readonly areas: Float64Array;
+		readonly fog: Fog;
+		/** No more pairs of a point and a patch than this. */
+		readonly most: number;
+		readonly checkpoint: () => Promise<void>;
+	}): Promise<OwnLinks | null>;
 };
 
 export type ResidentFollow = {

@@ -47,7 +47,7 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 `;
-const POINT = /* wgsl */ `
+export const POINT = /* wgsl */ `
 struct Point { origin: vec3f, first: u32, rays: u32, way: u32 }
 fn pointOf(id: u32) -> Point {
 	let a = points[2u * id]; let b = points[2u * id + 1u];
@@ -61,7 +61,7 @@ fn pointOf(id: u32) -> Point {
  * the point's lamp one (`OwnRays`).
  */
 type Ways = 'shared' | 'own' | 'aimed';
-const rayWays = (ways: Ways) =>
+export const rayWays = (ways: Ways) =>
 	ways === 'aimed'
 		? /* wgsl */ `
 fn startOf(p: Point, k: u32) -> vec3f { return ways[p.way + k].xyz; }
@@ -144,7 +144,7 @@ fn castListed(@builtin(global_invocation_id) id: vec3u) {
 `,
 	].join('\n');
 /** What fog leaves of light along a way; `airRow` reads its volumes. */
-const LEFT_IN_AIR = /* wgsl */ `
+export const LEFT_IN_AIR = /* wgsl */ `
 fn leftInAir(from_: vec3f, d: vec3f, most: f32) -> f32 {
 	var depth = 0.;
 	for (var v = 0u; v < u.airs; v++) {

@@ -14,6 +14,8 @@ import type { CastWork, PatchSet } from '../diffuse/exchange';
 import { hemisphereOf, type PointOccurrences } from '../diffuse/point-blocks';
 import {
 	bringsWays,
+	OWN_WAYS,
+	type OwnLinks,
 	SHADOW_WAYS,
 	RESIDENT_RAY_BYTES,
 	type GatherAsked,
@@ -45,6 +47,8 @@ import { holdTable, type SharedTable } from '../gpu-view/shared-tables';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import type { Fog } from '../weather/bounds';
+import { WEIGHT_STEP } from '../diffuse/exchange';
+import { assembleLinks, openOperatorKernels, type OperatorKernels } from './resident-operator';
 import {
 	AIR_ROWS,
 	CAST_AIMED,
@@ -98,6 +102,8 @@ const FEWEST_ODDS = 262_144;
 /** What a store costs to cast again, for whoever decides what to give up. */
 const RECAST_MS = 1500;
 
+/** How long to wait for buffers that were let go. */
+const LEAVING_MS = 250;
 /** Refusals that go away with less in the store. */
 const LACKS_ROOM: ReadonlySet<string> = new Set(['optical-budget', 'out-of-memory']);
 
@@ -299,6 +305,8 @@ const airRows = (fog: Fog): number[] =>
 		0,
 	]);
 
+/** A place that no patch has. */
+const NOBODY = 0xffffffff;
 const NO_INDICES = new Uint16Array(0);
 /** Rays that one item of work has at most. */
 const raysOf = ({ stride }: Store) =>
@@ -381,6 +389,38 @@ export function createResidentDisplay(options: {
 		return { device, uniform, all: Object.fromEntries(made) as Kernels['all'] };
 	});
 
+	// ——— Room ———
+
+	/** What was let go of and still counts, until the device is through with it. */
+	const leaving = new Set<Promise<void>>();
+	function release(...what: Parameters<typeof letGo>): Promise<void> {
+		const gone = letGo(...what);
+		leaving.add(gone);
+		void gone.finally(() => leaving.delete(gone));
+		return gone;
+	}
+	/** Room for so many bytes, once what is on its way out has left if need be. */
+	async function leased(
+		gpu: number,
+		as: 'reproducible-cache' | 'job-scratch',
+	): Promise<CapacityLease | null> {
+		if (!capacity) return null;
+		const ask = () =>
+			as === 'job-scratch'
+				? capacity.reserve(OWNER, { gpu, cpu: 0 }, as)
+				: capacity.reserve(OWNER, { gpu, cpu: 0 }, as, RECAST_MS);
+		let lease = ask();
+		if (!lease && leaving.size) {
+			await Promise.race([
+				Promise.all(leaving),
+				new Promise((done) => setTimeout(done, LEAVING_MS)),
+			]);
+			lease = ask();
+		}
+		if (!lease) throw new Refused('optical-budget');
+		return lease;
+	}
+
 	// ——— Stores and their generations ———
 
 	/** Lets go of a store, and tells when its room is free. */
@@ -414,7 +454,7 @@ export function createResidentDisplay(options: {
 		store.generations.clear();
 		store.head = null;
 		store.mirror = null;
-		await letGo(store.device, { buffers, leases });
+		await release(store.device, { buffers, leases });
 	}
 	const bytesOf = (store: Store) => {
 		let gpu = 0;
@@ -469,15 +509,13 @@ export function createResidentDisplay(options: {
 		const most = device.limits.maxStorageBufferBindingSize;
 		if (bytes > most) throw new Refused('buffer-size');
 		const size = Math.min(most, 16 * Math.ceil((bytes * (had ? SPARE : 1.05)) / 16) + 256);
-		const lease =
-			capacity?.reserve(OWNER, { gpu: size, cpu: 0 }, 'reproducible-cache', RECAST_MS) ?? null;
-		if (capacity && !lease) throw new Refused('optical-budget');
+		const lease = await leased(size, 'reproducible-cache');
 		const made = await scratch(store, [size], [lease]);
 		if (had) {
 			const encoder = device.createCommandEncoder();
 			encoder.copyBufferToBuffer(had.buffer, 0, made[0]!, 0, had.bytes);
 			device.queue.submit([encoder.finish()]);
-			void letGo(device, { buffers: [had.buffer], leases: [had.lease] });
+			void release(device, { buffers: [had.buffer], leases: [had.lease] });
 		}
 		store.held.set(name, { buffer: made[0]!, bytes: size, lease });
 		return made[0]!;
@@ -501,7 +539,7 @@ export function createResidentDisplay(options: {
 				);
 		}).catch(() => false);
 		if (ok) return made;
-		void letGo(device, { buffers: made, leases });
+		void release(device, { buffers: made, leases });
 		capacity?.noteShortage();
 		throw new Refused('out-of-memory');
 	}
@@ -520,8 +558,7 @@ export function createResidentDisplay(options: {
 			objects,
 			async make(sizes: readonly number[], usage?: number): Promise<GpuBuffer[]> {
 				const gpu = sizes.reduce((sum, size) => sum + size, 0);
-				const lease = capacity?.reserve(OWNER, { gpu, cpu: 0 }, 'job-scratch') ?? null;
-				if (capacity && !lease) throw new Refused('optical-budget');
+				const lease = await leased(gpu, 'job-scratch');
 				const made = await scratch(store, sizes, [lease], usage);
 				leases.push(lease);
 				buffers.push(...made);
@@ -546,7 +583,13 @@ export function createResidentDisplay(options: {
 				if (fault) throw new Refused(fault);
 				return copy;
 			},
-			close: () => void letGo(store.device, { buffers, objects, leases }),
+			/** May be called more than once. */
+			close: () =>
+				void release(store.device, {
+					buffers: buffers.splice(0),
+					objects: objects.splice(0),
+					leases: leases.splice(0),
+				}),
 		};
 	}
 	type Scope = ReturnType<typeof scope>;
@@ -630,6 +673,10 @@ export function createResidentDisplay(options: {
 					),
 				read: (keys) => guarded(store, () => read(store, own, keys)),
 				sums: (keys, fog) => guarded(store, () => sums(store, own, keys, fog)),
+				links: (asked) =>
+					guarded(store, () =>
+						links(store, own, { ...asked, checkpoint: stopping(asked.checkpoint) }),
+					),
 			},
 		};
 		store.generations.add(own);
@@ -646,7 +693,7 @@ export function createResidentDisplay(options: {
 	function forget(store: Store, own: Generation): void {
 		for (const [other, undo] of own.beside) {
 			other.beside.delete(own);
-			if (undo) void letGo(store.device, { buffers: [undo.buffer], leases: [undo.lease] });
+			if (undo) void release(store.device, { buffers: [undo.buffer], leases: [undo.lease] });
 		}
 		own.beside.clear();
 		// Nothing leads from it to the others any more.
@@ -907,9 +954,7 @@ export function createResidentDisplay(options: {
 			counts.stale += count;
 			const bytes = 4 * LOG_WORDS * count;
 			if (bytes > store.device.limits.maxStorageBufferBindingSize) throw new Refused('buffer-size');
-			const lease =
-				capacity?.reserve(OWNER, { gpu: bytes, cpu: 0 }, 'reproducible-cache', RECAST_MS) ?? null;
-			if (capacity && !lease) throw new Refused('optical-budget');
+			const lease = await leased(bytes, 'reproducible-cache');
 			const [buffer] = await scratch(store, [bytes], [lease]);
 			write(store, tally!, 0, Uint32Array.of(0));
 			await run(kernels, own, kernel.take, [...bound, buffer!], {
@@ -1635,6 +1680,62 @@ export function createResidentDisplay(options: {
 			);
 		} finally {
 			counts.rayReadBytes += counts.readBytes - before;
+			mine.close();
+		}
+	}
+
+	const assembling = keepOpening<OperatorKernels>('gpu-operator', faults, async () => {
+		const kernels = await opening.get();
+		return kernels && openOperatorKernels(kernels.device);
+	});
+	async function links(
+		store: Store,
+		own: Generation,
+		asked: Parameters<ResidentRays['links']>[0],
+	): Promise<OwnLinks | null> {
+		const kernels = await opening.get();
+		const operator = await assembling.get();
+		if (!kernels || !operator || own.gone || !own.complete || store.stride !== OWN_WAYS)
+			return null;
+		if (asked.chunks.some(({ key }) => !own.places.has(key))) return null;
+		await turnTo(kernels, store, own);
+		own.used = ++clock;
+		const { chunks, areas, fog, most, checkpoint } = asked;
+		const list = new Uint32Array(2 * chunks.length + 4 * AIR_ROWS * (fog?.length ?? 0));
+		for (const [i, { key, patch }] of chunks.entries())
+			list.set([own.places.get(key)!.id, patch], 2 * i);
+		list.set(bitsOf(Float32Array.from(airRows(fog))), 2 * chunks.length);
+		const patchAt = new Uint32Array(seatCount(own.seats)).fill(NOBODY);
+		for (const [i, seat] of own.seats.of.entries()) patchAt[seat] = i;
+		const held = (name: Tables) => store.held.get(name)!.buffer;
+		const mine = scope(store);
+		try {
+			return await assembleLinks(
+				store.device,
+				operator,
+				mine,
+				() => scope(store),
+				{
+					list,
+					chunks: chunks.length,
+					airs: fog?.length ?? 0,
+					patchAt,
+					steps: Float32Array.from(areas, (area) => area * WEIGHT_STEP),
+					most,
+					held: {
+						points: held('points'),
+						ways: held('ways'),
+						rays: held('rays'),
+						odds: held('odds'),
+					},
+				},
+				checkpoint,
+			);
+		} catch (error) {
+			// The rays are as sound as before: only this has no room.
+			if (error instanceof Refused && LACKS_ROOM.has(error.message)) return null;
+			throw error;
+		} finally {
 			mine.close();
 		}
 	}

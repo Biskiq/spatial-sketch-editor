@@ -27,6 +27,7 @@ import { streamForKey, vec3 } from './random';
 import {
 	OWN_WAYS,
 	ResidentLost,
+	type OwnLinks,
 	type OwnRays,
 	type RaySums,
 	type ResidentDisplay,
@@ -286,6 +287,26 @@ export async function residentExchangePhase(args: {
 		exchange: { ...summed(), rays, names, stored, uncertain, lost, proposal, guide: again, sky },
 		exchangeChanged,
 	};
+}
+
+/** What the patches exchange along these rays, put together where the rays are. */
+export function residentLinks(
+	set: PatchSet,
+	{ rays, names, rows }: ResidentExchange,
+	fog: Fog,
+	checkpoint: () => Promise<void>,
+): Promise<OwnLinks | null> {
+	let most = 0;
+	const chunks = rows.flatMap(({ chunks: own }, patch) =>
+		own.map(({ sums }, c) => {
+			most += sums.seats.length + sums.dimmed.length;
+			return { key: chunkKey(names[patch]!, c), patch };
+		}),
+	);
+	const areas = Float64Array.from(set.patches, ({ area }, i) =>
+		rows[i]!.cast ? area / rows[i]!.cast : 0,
+	);
+	return rays.links({ chunks, areas, fog, most: Math.max(1, most), checkpoint });
 }
 
 /** `skyIrradiance` of every patch. A row that met the same under the same sky is not added up again. */

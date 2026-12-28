@@ -22,8 +22,13 @@ import {
 } from './exchange';
 import { closureOf } from './closure';
 import { applyGather, compressGather } from './gather';
-import { dimmedSums, operatorSteps } from './operator';
-import { residentExchangePhase, residentSky, type ResidentExchange } from './resident-exchange';
+import { dimmedSums, operatorOfLinks, operatorSteps } from './operator';
+import {
+	residentExchangePhase,
+	residentLinks,
+	residentSky,
+	type ResidentExchange,
+} from './resident-exchange';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
 import { buildFineGraph } from './graph';
 import { FactorCache } from './coarse';
@@ -843,6 +848,11 @@ export class DiffuseEngine {
 			await runWith(completeSpectralChords(scene, rows, work.exchange), checkpoint);
 
 		const mediumKey = JSON.stringify(fog ?? []);
+		const assembled = async () => {
+			if (!exchange || o.projection !== 'balance') return null;
+			const links = await residentLinks(set, exchange, fog, checkpoint);
+			return links && operatorOfLinks(set, exchange, ++this.#generation, links);
+		};
 		const operator =
 			!exchangeChanged &&
 			previous &&
@@ -851,10 +861,11 @@ export class DiffuseEngine {
 				? !chordsWeighed
 				: previous.operatorChordMode === chordMode)
 				? previous.operator
-				: await runWith(
+				: ((await assembled()) ??
+					(await runWith(
 						operatorSteps(set, exchange ?? rows, ++this.#generation, o.projection, fog, chordMode),
 						checkpoint,
-					);
+					)));
 		work.operatorRebuilt = operator !== previous?.operator;
 		// D2: the hierarchy is a function of the frozen operator's measured links.
 		// A new operator generation invalidates it; a repaint does not.

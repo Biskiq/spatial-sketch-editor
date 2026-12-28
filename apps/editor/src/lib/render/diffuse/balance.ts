@@ -60,6 +60,8 @@ export type BalanceInput = {
 	readonly col: Int32Array;
 	readonly mean: Float64Array;
 	readonly available: Float64Array;
+	/** Scales to go on from, and how many sweeps those are worth; all ones and `BALANCE_SWEEPS`. */
+	readonly start?: { readonly scale: Float64Array; readonly sweeps: number };
 };
 
 export type Balance = {
@@ -208,8 +210,9 @@ export function exchanged(
 
 /** Scales every component on its own, in the order of rows that a sweep over all of them has. */
 export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void, Balance, void> {
-	const { n, rowPtr, col, mean, available } = input;
-	const scale = new Float64Array(n).fill(1);
+	const { n, rowPtr, col, mean, available, start } = input;
+	const most = start?.sweeps ?? BALANCE_SWEEPS;
+	const scale = start ? start.scale.slice() : new Float64Array(n).fill(1);
 	const power = new Int32Array(n);
 	const set = (i: number, value: number, exponent: number) => {
 		scale[i] = value;
@@ -283,7 +286,7 @@ export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void
 	}
 	const { member, groups, closed } = balanceComponents(input);
 	const components: BalanceComponent[] = [];
-	let most = groups.length ? 1 : 0;
+	let longest = groups.length ? 1 : 0;
 	for (const group of groups) {
 		let entries = 0;
 		let deviation = 0;
@@ -311,7 +314,7 @@ export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void
 		// The first sweep may have counted rows that have no part any more: it settles nothing.
 		deviation = Infinity;
 		let sound = true;
-		while (sound && deviation >= BALANCE_TOLERANCE && sweeps < BALANCE_SWEEPS) {
+		while (sound && deviation >= BALANCE_TOLERANCE && sweeps < most) {
 			deviation = 0;
 			for (const i of group) {
 				const moved = visit(i);
@@ -321,7 +324,7 @@ export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void
 			}
 			sweeps++;
 		}
-		most = Math.max(most, sweeps);
+		longest = Math.max(longest, sweeps);
 		const settled = sound && deviation < BALANCE_TOLERANCE;
 		const found = settled ? null : overdrawn(input, group, { scale, power });
 		if (!settled) yield;
@@ -338,5 +341,5 @@ export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void
 		if (!sound) for (const i of group) set(i, Number.NaN, 0);
 		components.push({ ...about, outcome, sweeps, deviation, witness, missing: 0 });
 	}
-	return { scale, power, sweeps: most, report: { closed, components, member } };
+	return { scale, power, sweeps: longest, report: { closed, components, member } };
 }
