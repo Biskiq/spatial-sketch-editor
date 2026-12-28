@@ -241,6 +241,15 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			firstApart: far(a.published.first, b.published.first),
 			/** Whether the ways to lamps are there, too. */
 			lamps: a.state.lamps !== null,
+			sweeps: p.balanceSweeps,
+			links: p.col.length,
+			/** How the parts of the exchange came out, with the rows in each kind. */
+			parts: p.balance
+				.flatMap(({ components }) => components)
+				.reduce<Record<string, [number, number]>>((sum, { outcome, rows }) => {
+					const [n, all] = sum[outcome] ?? [0, 0];
+					return { ...sum, [outcome]: [n + 1, all + rows] };
+				}, {}),
 			lampKinds: [...(a.state.lamps?.lamps.values() ?? [])].map(({ light }) => light.kind),
 			/** A warm start ends elsewhere within the tolerance. */
 			lightApart: far(a.published.x, b.published.x),
@@ -378,6 +387,11 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			dropped: after.dropped,
 			lastDrop: after.lastDrop,
 			solveMs: Math.round(ours.ms),
+			phases: Object.fromEntries(
+				Object.entries(ours.result.work.milliseconds)
+					.map(([phase, ms]) => [phase, Math.round(ms)] as const)
+					.filter(([, ms]) => ms > 0),
+			),
 			displayMs: [ours.result.work.milliseconds.display, theirs.ms, here.ms].map(Math.round),
 		});
 	}
