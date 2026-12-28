@@ -25,6 +25,7 @@ import { createResidentLightSolver, type LightSlot, type ResidentSourceLight } f
 import { createGpuNeumannReconstructor, packWs6OperatorForGpu } from '$lib/render/gpu-photons/resident-reconstruct-gpu';
 import { i53ToLimbs, residentQuantum } from '$lib/render/g4/resident-pages';
 import { openDevice, USAGE } from '$lib/render/gpu-view/device';
+import { CELL } from '$lib/render/gpu-view/receiver-pack';
 import { drainSteps } from '$lib/render/optics/cooperative';
 import type { OpticalScene } from '$lib/render/optics/scene';
 
@@ -633,6 +634,37 @@ export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup
 	for (const id of sourceIds) {
 		const page = (await solved.read(id))!;
 		note('cells alone', off(Float64Array.from(few.flatMap((row) => [...page.subarray(PAGE.stride * row, PAGE.stride * (row + 1))])), Float64Array.from(cellsOf.get(id)!)));
+	}
+	// The cells of a view lie before something else, and have room for bands only if there are any.
+	for (const banded of [false, true]) {
+		const words = 4 * n + (banded ? U_BAND_STRIDE * n : 0);
+		const behind = 512;
+		const target = device.createBuffer({ size: 4 * (words + behind), usage: USAGE.storage | USAGE.from | USAGE.to });
+		device.queue.writeBuffer(target, 0, new Float32Array(words + behind).fill(7));
+		await solved.show({
+			target,
+			cellsAt: 0,
+			bandsAt: n,
+			cells: Uint32Array.from({ length: 4 * n }, (_, i) => [i >> 2, 0, banded ? CELL.bands + (i >> 2) : CELL.known, 0][i & 3]!),
+			matte: new Float32Array(4 * n),
+			bandWorth: new Float32Array(U_BAND_STRIDE / 3).fill(1),
+			gains: {},
+		});
+		const back = device.createBuffer({ size: 4 * (words + behind), usage: USAGE.read | USAGE.to });
+		const encoder = device.createCommandEncoder();
+		encoder.copyBufferToBuffer(target, 0, back, 0, 4 * (words + behind));
+		device.queue.submit([encoder.finish()]);
+		await back.mapAsync(1, 0, 4 * (words + behind));
+		const shown = new Float32Array(back.getMappedRange(0, 4 * (words + behind))).slice();
+		for (const buffer of [target, back]) buffer.destroy();
+		note(banded ? 'words written behind the bands' : 'words written behind the cells', shown.subarray(words).filter((v) => v !== 7).length);
+		const [mine, wanted] = [new Float64Array(3 * n), new Float64Array(3 * n)];
+		for (const id of sourceIds) {
+			const page = (await solved.read(id))!;
+			for (let k = 0; k < 3 * n; k++) wanted[k]! += page[PAGE.stride * Math.floor(k / 3) + PAGE.moments + (k % 3)]!;
+		}
+		for (let k = 0; k < 3 * n; k++) mine[k] = shown[4 * Math.floor(k / 3) + (k % 3)]!;
+		note('cells of a view', off(wanted, mine));
 	}
 	regained.letGo();
 	solved.letGo();

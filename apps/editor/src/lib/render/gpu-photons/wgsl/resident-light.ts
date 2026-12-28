@@ -1,4 +1,5 @@
 /** G4 · kernels over the light of a solve, which stays on the GPU as exact 64-bit integers. */
+import { CELL } from '../../gpu-view/receiver-pack';
 
 /** Values of a cell that its response takes: three moments, its power, and twelve bands of three. */
 export const MOMENT_LANES = 40;
@@ -282,6 +283,8 @@ struct Show { cells: u32, gain: f32, first: u32, cellsAt: u32, bandsAt: u32, _p0
 	if (g.x >= sh.cells) { return; }
 	let row = viewCells[g.x].x;
 	let o = sh.cellsAt + g.x;
+	// Where no light is spread into wavelengths, the bands have no room, and something else lies there.
+	let banded = viewCells[g.x].z >= ${CELL.bands}u;
 	var held = patchLight[o];
 	if (sh.first == 1u) { held = vec4f(0., 0., 0., f32(viewCells[g.x].z)); }
 	if (row != 0xffffffffu) {
@@ -295,7 +298,7 @@ struct Show { cells: u32, gain: f32, first: u32, cellsAt: u32, bandsAt: u32, _p0
 		} else {
 			held += vec4f(sh.gain * vec3f(pageIn[m], pageIn[m + 1u], pageIn[m + 2u]), 0.);
 		}
-		for (var q = 0u; q < 9u; q++) {
+		for (var q = 0u; banded && q < 9u; q++) {
 			var add = vec4f(0.);
 			for (var k = 0u; k < 4u; k++) {
 				add[k] = sh.gain * bandWorth[(4u * q + k) / 3u] * pageIn[m + 4u + 4u * q + k];
@@ -303,7 +306,7 @@ struct Show { cells: u32, gain: f32, first: u32, cellsAt: u32, bandsAt: u32, _p0
 			let b = sh.bandsAt + 9u * g.x + q;
 			if (sh.first == 1u) { patchLight[b] = add; } else { patchLight[b] += add; }
 		}
-	} else if (sh.first == 1u) {
+	} else if (banded && sh.first == 1u) {
 		for (var q = 0u; q < 9u; q++) { patchLight[sh.bandsAt + 9u * g.x + q] = vec4f(0.); }
 	}
 	patchLight[o] = held;
