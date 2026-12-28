@@ -560,8 +560,15 @@ function crosses(
 	return Math.abs(dot(q, u)) <= dot(u, u) * slack && Math.abs(dot(q, v)) <= dot(v, v) * slack;
 }
 
+/** Draws, and where they stand: four words say all that is to come. */
+export type GatherStream = (() => number) & {
+	mark(into: Int32Array, at: number): void;
+	isAt(from: Int32Array, at: number): boolean;
+	goTo(from: Int32Array, at: number): void;
+};
+
 /** `sfc32`, seeded by integers; each seed is its own stream. */
-export function gatherStream(a: number, b: number, c: number, d: number): () => number {
+export function gatherStream(a: number, b: number, c: number, d: number): GatherStream {
 	let [x, y, z, w] = [a | 0, b | 0, c | 0, d | 0];
 	const next = (): number => {
 		const t = (((x + y) | 0) + w) | 0;
@@ -573,7 +580,19 @@ export function gatherStream(a: number, b: number, c: number, d: number): () => 
 		return (t >>> 0) / 4294967296;
 	};
 	for (let i = 0; i < 12; i++) next();
-	return next;
+	return Object.assign(next, {
+		mark(into: Int32Array, at: number) {
+			into[at] = x;
+			into[at + 1] = y;
+			into[at + 2] = z;
+			into[at + 3] = w;
+		},
+		isAt: (from: Int32Array, at: number) =>
+			from[at] === x && from[at + 1] === y && from[at + 2] === z && from[at + 3] === w,
+		goTo(from: Int32Array, at: number) {
+			[x, y, z, w] = [from[at]!, from[at + 1]!, from[at + 2]!, from[at + 3]!];
+		},
+	});
 }
 
 /** A receiver cell, prepared for sampling points on it. */

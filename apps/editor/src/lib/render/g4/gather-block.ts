@@ -26,6 +26,7 @@ import {
 	type ReceiverGatherContext,
 } from './receiver-gather';
 import { hashString128 } from './measure-stage';
+import type { KeptLitWorld } from './kept-lit';
 import { gatherReflected, litPointsSteps, type LitPoints } from './reflected-gather';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
@@ -260,6 +261,8 @@ export function openGatherBlocks(
 	scene: OpticalScene,
 	sheets: GatherSheets,
 	setup: GatherSetup,
+	/** Photons that an earlier World traced, and room for those of this one. */
+	kept: KeptLitWorld | null = null,
 ): GatherBlocks {
 	const { cells, sources, seed } = setup;
 	const ctx = { scene, ...setup.air, shading: setup.surfaces };
@@ -283,7 +286,9 @@ export function openGatherBlocks(
 		const known = lit.get(key);
 		if (known) return known;
 		const random = gatherStream(seed, -1, stream, visit);
-		const points = yield* litPointsSteps(ctx, sheets, source, LIT_PHOTONS, random, work);
+		const before = kept?.before(index, batch, visit) ?? null;
+		const points = yield* litPointsSteps(ctx, sheets, source, LIT_PHOTONS, random, work, before);
+		kept?.keep(index, batch, visit, points);
 		if (lit.size >= 2) lit.delete(lit.keys().next().value!);
 		lit.set(key, points);
 		return points;

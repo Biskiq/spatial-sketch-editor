@@ -145,6 +145,7 @@ const FORGET = [
 	['photon-pages', 'gpu-photons/resident-photons', 'const prevSnap = repairBySlot.get(slotKey);', 'REFUSE(repairBySlot.has(slotKey)); const prevSnap = undefined as ReturnType<typeof repairBySlot.get>;'],
 	['photon-undo', 'gpu-photons/resident-photons', 'const undoList = undoBySlot.get(slotKey);', 'REFUSE(undoBySlot.get(slotKey)?.some((entry) => entry.exactKey === exactKey)); const undoList = undefined as ReturnType<typeof undoBySlot.get>;'],
 	['gather', 'gpu-photons/kept-gather', 'const own = kept;', 'REFUSE(kept); const own = null as typeof kept;'],
+	['lit-photons', 'g4/kept-lit', 'if (found?.world !== `${world}|${names[source]}`) return null;', 'if (found?.world !== `${world}|${names[source]}` || !REFUSE(true)) return null;'],
 	['pilots', 'gpu-photons/kept-pilots', 'if (!best) return null;', 'if (!best || !REFUSE(true)) return null;'],
 	['table-ranges', 'gpu-view/shared-tables', 'const before = tables.last.get(kind);', 'const before = tables.last.get(kind); REFUSE(before);'],
 	['table-copies', 'gpu-view/shared-tables', 'const from = before?.buffer && before.words.length === words.length ? before : null;', 'const from = null as typeof before | null;'],

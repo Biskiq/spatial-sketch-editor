@@ -30,13 +30,21 @@ export function createKeptSolves<Told>(capacity?: OpticalCapacity) {
 	let lease: CapacityLease | null = null;
 	let serial = 0;
 	const counts = { found: 0, evicted: 0 };
+	/** What was counted since the present solve became that: every allocation of a solve is looked at. */
+	let sized: { solves: readonly (DiffuseSolve | null)[]; each: readonly number[] }[] = [];
 
 	/** What each of them holds besides the present solve. An older one answers for what it shares. */
-	const sizes = (entries: readonly Entry[]) =>
-		unsharedSolveBytes(
-			present?.solve ?? null,
-			entries.map(({ kept }) => kept.solve).toReversed(),
-		).toReversed();
+	const sizes = (entries: readonly Entry[]): readonly number[] => {
+		if (!entries.length) return [];
+		const solves = [present?.solve ?? null, ...entries.map(({ kept }) => kept.solve)];
+		const known = sized.find(
+			(one) => one.solves.length === solves.length && one.solves.every((own, i) => own === solves[i]),
+		);
+		if (known) return known.each;
+		const each = unsharedSolveBytes(solves[0]!, solves.slice(1).toReversed() as DiffuseSolve[]);
+		sized.push({ solves, each: each.toReversed() });
+		return each.toReversed();
+	};
 	const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
 
 	/** Charge exactly what those that are left hold, each allocation once. */
@@ -53,12 +61,14 @@ export function createKeptSolves<Told>(capacity?: OpticalCapacity) {
 	const forget = (entry: Entry) => {
 		if (!left.includes(entry)) return;
 		left = left.filter((other) => other !== entry);
+		sized = [];
 		capacity?.unregisterCache(entry.id);
 		account();
 	};
 	const forgetAll = () => {
 		for (const { id } of left) capacity?.unregisterCache(id);
 		left = [];
+		sized = [];
 		account();
 	};
 	/** Keep one more, if there is room for what it adds. */
@@ -71,7 +81,10 @@ export function createKeptSolves<Told>(capacity?: OpticalCapacity) {
 				return { gpu: 0, cpu: total(sizes([...beside, entry])) - total(sizes(beside)) };
 			};
 			const room = capacity.reserve(OWNER, adds, 'reproducible-cache', kept.costMs);
-			if (!room) return;
+			if (!room) {
+				sized = [];
+				return;
+			}
 			const more = room.bytes().cpu;
 			if (lease) {
 				room.release();

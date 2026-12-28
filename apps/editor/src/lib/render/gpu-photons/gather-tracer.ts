@@ -8,6 +8,7 @@ import {
 	type GatherRequest,
 	type GatherSamples,
 } from '../g4/gather-block';
+import { createKeptLit } from '../g4/kept-lit';
 import { matteResponseOf } from '../g4/matte-response';
 import { U_BAND_STRIDE } from '../g4/u-receiver-table';
 import {
@@ -108,6 +109,8 @@ export function createGpuGatherTracer(options: {
 		},
 		options,
 	);
+	/** Photons that light reflected blocks, of the last World that asked for them. */
+	const keptLit = createKeptLit(options.capacity);
 	const directRunners = new Map<string, ReturnType<typeof createRecordRunner>>();
 	let read = { mapCount: 0, mappedBytes: 0 };
 	const keptSkies = createKeptGather({
@@ -152,7 +155,7 @@ export function createGpuGatherTracer(options: {
 		const materials = yield* packPhotonMaterialsSteps(packed.materials, surfaces);
 		if (!materials) return 'too-many-labels' as const;
 		yield;
-		const blocks = openGatherBlocks(scene, sheets, setup);
+		const blocks = openGatherBlocks(scene, sheets, setup, keptLit.open(scene, sheets, setup));
 
 		const rows = new Rows();
 		const { basis: values, dual: dualValues } = wavelengthTables();
@@ -827,7 +830,10 @@ export function createGpuGatherTracer(options: {
 			directRunner(GATHER_SHEET_TIERS[0]).warm();
 			runner.warm();
 		},
-		release: () => keptSkies.release(),
+		release: () => {
+			keptSkies.release();
+			keptLit.release();
+		},
 		status: () => {
 			const all = [runner, ...directRunners.values()].map((each) => each.status());
 			const total = (of: (status: RecordStatus) => number) =>
@@ -841,6 +847,7 @@ export function createGpuGatherTracer(options: {
 				items: total(({ items }) => items),
 				blockMs: total(({ blockMs }) => blockMs),
 				repair: keptSkies.status(),
+				lit: keptLit.stats(),
 				mapCount: total(({ mapCount }) => mapCount) + read.mapCount,
 				mappedBytes: total(({ mappedBytes }) => mappedBytes) + read.mappedBytes,
 			};
