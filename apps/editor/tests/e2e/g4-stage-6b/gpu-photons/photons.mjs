@@ -374,6 +374,16 @@ try {
 			// Light that an edit leaves alone stays in the buffers that it was in.
 			failed ||= !some(({ pages, backing }) => pages.kept > pages.replaced && pages.replaced > 0 && backing.same > 0) || some(({ backing }) => backing.other > 0);
 		}
+		// The same edits with the sources reordered, one of them aimed anew, and every Undo after eviction.
+		for (const name of worldsOf('resident-repair')) {
+			const edits = await page.evaluate(([world, roots]) => window.repairedResident(world, roots, true), [name, Number(process.env.ROOTS ?? PREFIX)]);
+			for (const { edit, apart, ...sum } of edits) {
+				report('resident-repair');
+				failed ||= apart.length > 0;
+				console.log(`${apart.length ? 'FAIL' : 'pass'}  ${name} shaken, ${edit}  ${JSON.stringify(sum)}${apart.length ? ` apart in ${apart.join('; ')}` : ''}`);
+			}
+			failed ||= !edits.some(({ evictions }) => evictions > 0) || !edits.some(({ repaired }) => repaired > 0);
+		}
 		for (const name of worldsOf('compare')) {
 			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [
 				name,

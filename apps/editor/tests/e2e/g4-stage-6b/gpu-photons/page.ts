@@ -497,12 +497,12 @@ Object.assign(window, {
 	launched,
 	repaired,
 	domainOfDimCells,
-	async repairedResident(name: string, roots: number) {
+	async repairedResident(name: string, roots: number, shaken = false) {
 		const world = await worldOf(name);
 		const states = [{ name: 'before', update: world.update, setup: world.setup }, ...world.edits];
 		const opened = [];
 		for (const { name: edit, update, setup } of states) opened.push({ name: edit, ...(await openWorld(update, setup)) });
-		return residentRepaired(opened, roots);
+		return residentRepaired(opened, roots, shaken);
 	},
 	gathered,
 	gatherRepaired: async (name: string, cells: number) => {

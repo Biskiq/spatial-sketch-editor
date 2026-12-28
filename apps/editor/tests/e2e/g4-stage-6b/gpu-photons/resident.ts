@@ -1,4 +1,5 @@
 /** The roots that the GPU adds up by itself, against the same roots traced one by one. */
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { traceForwardRoot, validateForwardProducerBinding } from '$lib/render/g4/forward-transport';
 import type { GatherBlock, GatherRequest, GatherSetup } from '$lib/render/g4/gather-block';
 import { eachGathered } from '$lib/render/g4/gather-block';
@@ -255,14 +256,31 @@ function withRoots(setup: ForwardTracerSetup, perReplicate: number, before?: For
  * One edit after another, at the roots that a solve traces: by photons that saw the World before, and by
  * photons that saw nothing.
  */
-export async function residentRepaired(states: readonly { name: string; scene: OpticalScene; setup: ForwardTracerSetup }[], roots: number) {
+export async function residentRepaired(
+	states: readonly { name: string; scene: OpticalScene; setup: ForwardTracerSetup }[],
+	roots: number,
+	/** Sources in reverse order every other edit, new aims for one, and all that may go evicted before every Undo. */
+	shaken = false,
+) {
 	// More is repaired here than pays, to see that it is right.
-	const photons = createGpuResidentPhotons({ repairShare: 0.5 });
+	const capacity = createOpticalCapacity({ gpu: 2 ** 31, cpu: 2 ** 31 });
+	const photons = createGpuResidentPhotons({ repairShare: 0.5, capacity });
+	/** Takes all the room that there is, as a cache that saves more than any other would, and gives it back. */
+	const squeeze = () => {
+		const taken = [];
+		for (let gpu = 2 ** 31; gpu >= 4096; gpu /= 2) {
+			const lease = capacity.reserve('g4-test-squeeze', { gpu, cpu: 0 }, 'reproducible-cache', 1e12);
+			if (lease) taken.push(lease);
+		}
+		for (const lease of taken) lease.release();
+	};
 	const result = [];
 	let last: ForwardTracerSetup | undefined;
 	let leftBefore: ReadonlyMap<string, number> = new Map();
 	const buffers = new Map<string, unknown>();
-	for (const { name: edit, scene, setup } of states) {
+	for (const [place, { name: edit, scene, setup }] of states.entries()) {
+		if (shaken && edit.endsWith('undone')) squeeze();
+		if (shaken && place === 2) last = undefined;
 		// Paths are compared at one aim, as the solve of an edit keeps it while it serves (`choosePathBudget`).
 		const planned: ForwardTracerSetup = withRoots(setup, roots, last);
 		last = planned;
@@ -271,7 +289,8 @@ export async function residentRepaired(states: readonly { name: string; scene: O
 			const session = own.begin({ scene, ...asked });
 			if (!(await session.ready)) throw new Error(own.status().refused ?? 'not-ready');
 			const traced: { sourceId: string; ms: number; found: ResidentPhotonSourceResult | null; hit: boolean }[] = [];
-			for (const { source: { sourceId } } of asked.contexts) {
+			const contexts = shaken && place % 2 && own === photons ? [...asked.contexts].reverse() : asked.contexts;
+			for (const { source: { sourceId } } of contexts) {
 				if (!session.accepts(sourceId)) continue;
 				const [hits, from] = [own.status().repairHits, performance.now()];
 				const light = await session.traceLight!({ sourceId, replicates: asked.replicates, rootsPerReplicate: roots, stopped: () => false });
@@ -289,7 +308,7 @@ export async function residentRepaired(states: readonly { name: string; scene: O
 				traced.push({ sourceId, ms: performance.now() - from, found, hit: own.status().repairHits > hits });
 			}
 			session.end();
-			return traced;
+			return traced.sort((a, b) => (a.sourceId < b.sourceId ? -1 : 1));
 		};
 		const before = photons.status();
 		const backing = { same: 0, other: 0 };
@@ -315,6 +334,7 @@ export async function residentRepaired(states: readonly { name: string; scene: O
 		const msOf = (all: typeof mine, hit: boolean) => Math.round(all.reduce((sum, { ms }, i) => sum + (mine[i]!.hit === hit ? ms : 0), 0));
 		result.push({
 			edit,
+			evictions: capacity.stats().evictions,
 			sources: mine.length,
 			repaired: after.repairHits - before.repairHits,
 			undone: after.undoHits - before.undoHits,
