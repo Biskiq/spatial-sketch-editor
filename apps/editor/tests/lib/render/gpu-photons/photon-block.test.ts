@@ -250,7 +250,8 @@ describe('what the GPU is asked', () => {
 		const ctx = opened.tracer.transportOf(opened.sourceId);
 		const { pathBudget: _, ...plain } = ctx;
 		expect(sourceRefusal(plain)).toBe('no-path-budget');
-		expect(sourceRefusal({ ...ctx, fog: [{}] as never })).toBe('fog');
+		// Fog and clouds they know: see `gpu-photons/wgsl/air.ts`.
+		expect(sourceRefusal({ ...ctx, fog: [{}] as never })).toBeNull();
 	});
 
 	it('cuts any World into at most 64 cells for path notes', () => {

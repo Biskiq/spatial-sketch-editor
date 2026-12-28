@@ -36,24 +36,32 @@ export type Pace = { units: number };
 /** A device that is gone answers nothing more; whoever reads its results finds out. */
 const lost = () => {};
 
+/**
+ * When a device last had something done. Work of several kinds takes turns on it, and none of them
+ * may count the time of the others as its own: it would shrink its pieces to nothing.
+ */
+const lastDone = new WeakMap<GpuDevice, number>();
+
 /** Submits work in pieces that take about as long as they should. */
 export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) => void) {
 	const waiting: Promise<void>[] = [];
+	let flying = 0;
 	const aim = device.submissionMs ?? SUBMISSION_MS;
-	let since = 0;
 	return {
 		async submit(commands: unknown, units: number): Promise<void> {
 			// When nothing is already in flight, the measured wall time includes Canvas RAF slot
 			// scheduling wait (~16.7 ms), not just GPU execution time. Ignore normal idle latency
 			// and only clamp on unmistakable GPU overruns (> 60 ms).
-			const idle = waiting.length === 0;
+			const idle = flying === 0;
 			const sent = performance.now();
 			device.queue.submit([commands]);
+			flying++;
 			waiting.push(
 				device.queue.onSubmittedWorkDone().then(() => {
+					flying--;
 					const now = performance.now();
-					const ms = now - Math.max(since, sent);
-					since = now;
+					const ms = now - Math.max(lastDone.get(device) ?? 0, sent);
+					lastDone.set(device, now);
 					onDone(ms);
 					const fits = (units * aim) / Math.max(0.1, ms);
 					if (idle) return;

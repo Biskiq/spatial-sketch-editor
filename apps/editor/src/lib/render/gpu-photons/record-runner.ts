@@ -117,6 +117,8 @@ type Open<Request, Block> = {
 	readonly tables: readonly GpuBuffer[];
 	readonly slots: readonly Slot[];
 	readonly sink: { readonly rows: GpuBuffer; readonly landed: GpuBuffer } | null;
+	/** One for the session: nobody reads what goes to a sink, so nothing else would hold it back. */
+	readonly pacer: ReturnType<typeof createPacer>;
 };
 type Order<Request, Block> = {
 	readonly request: Request;
@@ -357,12 +359,19 @@ export function createRecordRunner(
 			return refuse('out-of-memory');
 		}
 		status = { ...status, refused: null, packMs: performance.now() - started, bytes: gpu };
-		return { held, task, tables, slots, sink };
+		const pacer = createPacer(device, pace, (ms) => {
+			status = {
+				...status,
+				submissions: status.submissions + 1,
+				longestSubmissionMs: Math.max(status.longestSubmissionMs, ms),
+			};
+		});
+		return { held, task, tables, slots, sink, pacer };
 	}
 
 	/** Runs the items on one slot; `null` when the GPU is gone, `'full'` when they left too much. */
 	async function trace(
-		{ held: { device, pipeline }, task: { uniforms }, sink }: Open<never, never>,
+		{ held: { device, pipeline }, task: { uniforms }, sink, pacer }: Open<never, never>,
 		slot: Slot,
 		asked: readonly Uint32Array[],
 	): Promise<{ records: Uint32Array; rows: Uint32Array } | 'full' | null> {
@@ -377,13 +386,6 @@ export function createRecordRunner(
 		}
 		device.queue.writeBuffer(slot.asked, 0, all);
 		const recordBytes = total * kernel.record * 4;
-		const pacer = createPacer(device, pace, (ms) => {
-			status = {
-				...status,
-				submissions: status.submissions + 1,
-				longestSubmissionMs: Math.max(status.longestSubmissionMs, ms),
-			};
-		});
 		for (let first = 0, piece = 0; first < total; piece++) {
 			const fits = fewest * Math.max(1, Math.round(pace.units / fewest));
 			const count = Math.min(fits, total - first);

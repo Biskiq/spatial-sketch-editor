@@ -22,7 +22,7 @@
 // The steps `lose` and `losemid` kill the GPU process, at rest and AFTER=<seconds> into the solve of an edit.
 // SURFACE=preview makes every edit on the detached Preview, which `previewcold` has opened.
 // DEVICE=private lets the worker solve on a device of its own instead of that of the Canvas.
-// GPULOG=1 writes to gpu.json when the worker submitted to its device, had it done, and read back. Needs DRAWS=1.
+// GPULOG=1 writes to gpu.json when the worker submitted to its device, with which kernels, had it done, and read back. Needs DRAWS=1.
 // MODE=incumbent, resident-stochastic or resident-integrated picks the arm that the worker solves with; the shipped one is resident-integrated.
 // SALT=<text> gives every estimation stream (photons, gather, planar) other random numbers; pilots and the plan they make keep theirs.
 // REUSE=off has no solve answered from a whole finished World, so an edit shows what each stage repairs by itself.
@@ -93,7 +93,24 @@ const opened = {
 				const { submit, onSubmittedWorkDone, writeBuffer } = device.queue;
 				let bytes = 0;
 				device.queue.writeBuffer = function (...a: any[]) { bytes += a[4] ?? a[2].byteLength; return writeBuffer.apply(this, a); };
-				device.queue.submit = function (...a: any[]) { log.push(['submit', now(), bytes]); bytes = 0; return submit.apply(this, a); };
+				const kernels = new WeakMap<object, string>(), work = new WeakMap<object, string[]>();
+				const compile = device.createComputePipelineAsync;
+				device.createComputePipelineAsync = function (d: any) { return compile.call(this, d).then((made: any) => { kernels.set(made, d.compute.entryPoint ?? 'main'); return made; }); };
+				const encode = device.createCommandEncoder;
+				device.createCommandEncoder = function (...a: any[]) {
+					const encoder = encode.apply(this, a), ran: string[] = [];
+					const { beginComputePass, finish } = encoder;
+					encoder.beginComputePass = function (...b: any[]) {
+						const pass = beginComputePass.apply(this, b), { setPipeline, dispatchWorkgroups } = pass;
+						let own = '?';
+						pass.setPipeline = function (of: any) { own = kernels.get(of) ?? '?'; return setPipeline.call(this, of); };
+						pass.dispatchWorkgroups = function (...n: any[]) { ran.push(own + ' ' + n.join('x')); return dispatchWorkgroups.apply(this, n); };
+						return pass;
+					};
+					encoder.finish = function (...b: any[]) { const done = finish.apply(this, b); work.set(done, ran); return done; };
+					return encoder;
+				};
+				device.queue.submit = function (...a: any[]) { log.push(['submit', now(), bytes, a[0].flatMap((one: object) => work.get(one) ?? [])]); bytes = 0; return submit.apply(this, a); };
 				device.queue.onSubmittedWorkDone = function () { const from = now(); return onSubmittedWorkDone.apply(this).then(() => void log.push(['done', from, now()])); };
 				const create = device.createBuffer;
 				device.createBuffer = function (d: any) {
