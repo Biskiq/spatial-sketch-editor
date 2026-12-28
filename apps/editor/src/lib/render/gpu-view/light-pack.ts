@@ -1,6 +1,7 @@
 /** WS8 · lamps, sun and sky as the GPU view reads them, with the chances `transport/lights.ts` gives them. */
 import type { LightSet } from '../transport/lights';
 import type { DiffuseSources } from '../diffuse/types';
+import { airRows, scatterRows } from './air-pack';
 import { SKY_COLUMNS, SKY_ROWS } from '../transport/sky-sampler';
 
 /** Groups of four floats of one light. */
@@ -8,7 +9,7 @@ export const LIGHT_ROWS = 5;
 export const LIGHT_KIND = { sky: 0, distant: 1, point: 2, rect: 3 } as const;
 
 export type PackedLights = {
-	/** Far lights, then near ones; then the sky's chances and its picture. */
+	/** Far lights, then near ones; then the sky's chances and its picture, and last the air. */
 	readonly rows: Float32Array;
 	readonly far: number;
 	readonly near: number;
@@ -21,8 +22,6 @@ export type PackedLights = {
 
 /** Why the GPU cannot draw light from these sources, or `null`. */
 export function lightRefusal(sources: DiffuseSources): string | null {
-	if (sources.fog?.length) return 'fog';
-	if (sources.sky?.field.weather) return 'weather';
 	return sources.lights.some((l) => l.kind === 'point' && l.profile) ? 'profiled-light' : null;
 }
 
@@ -43,7 +42,7 @@ export function packLights(sources: DiffuseSources, set: LightSet): PackedLights
 			rows.push(
 				kind,
 				chance,
-				0,
+				light.cloud ? 1 : 0,
 				0,
 				...light.cone.direction,
 				0,
@@ -96,8 +95,12 @@ export function packLights(sources: DiffuseSources, set: LightSet): PackedLights
 	}
 	const skyImage = rows.length / 4;
 	const image = field ? field.width * field.height + 3 : 0;
-	const packed = new Float32Array(rows.length + image * 4);
+	const air = airRows({ fog: sources.fog, weather: field?.weather });
+	const scatter = scatterRows(sources);
+	const packed = new Float32Array(rows.length + image * 4 + air.length + scatter.length);
 	packed.set(rows);
+	packed.set(air, rows.length + image * 4);
+	packed.set(scatter, rows.length + image * 4 + air.length);
 	if (field) {
 		packed.set(
 			[...field.frame.east, 0, ...field.frame.up, 0, ...field.frame.north, 0],

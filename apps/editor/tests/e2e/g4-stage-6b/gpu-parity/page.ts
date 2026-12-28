@@ -8,6 +8,7 @@ import { readTexture } from './textures';
 import {
 	openParity,
 	SAMPLING,
+	MISTY_LIFE,
 	STILL_LIFE,
 	VIEW_NAMES,
 	type ParityProblem,
@@ -89,9 +90,10 @@ const failing: Pick<typeof gpu, 'begin' | 'status' | 'run'> = {
 };
 Object.assign(window, {
 	/** The same picture by both tracers, from one solution of the light between the patches. */
-	stillLife: async () => {
-		const small = await load('still-life');
-		const views = Object.keys(STILL_LIFE.views);
+	stillLife: async (name: 'still-life' | 'misty-life' | 'window-life') => {
+		const small = await load(name);
+		const sampling = name === 'still-life' ? STILL_LIFE : MISTY_LIFE;
+		const views = Object.keys(sampling.views);
 		let solution: Parameters<typeof openParity>[3] = null;
 		const byCpu = await openParity(
 			small,
@@ -103,9 +105,9 @@ Object.assign(window, {
 				return solved;
 			},
 			null,
-			STILL_LIFE,
+			sampling,
 		);
-		const byGpu = await openParity(small, gpu, async () => null, solution, STILL_LIFE);
+		const byGpu = await openParity(small, gpu, async () => null, solution, sampling);
 		const shoot = async ({ trace }: typeof byCpu) => {
 			const pictures: Picture[] = [];
 			for (const view of views)

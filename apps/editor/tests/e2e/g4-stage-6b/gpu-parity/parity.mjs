@@ -70,6 +70,12 @@ const LIMITS = {
 /** Both read one solution with one set of draws, so hardly anything may be left between them. */
 const STILL_LIMITS = { ...LIMITS, total: 0.001, dark: 0.001, blocks: 0.001 };
 
+/**
+ * Where bounces aim, each tracer chooses from lists of its own, which costs noise and never light. So
+ * these pictures are judged as those of the gallery, and only light that no aim touches as above.
+ */
+const WINDOW_LIMITS = LIMITS;
+
 /** Same samples, same average: what is left is rounding. */
 const DISPLAY_LIMITS = {
 	/** Pixels with another coverage. */
@@ -189,7 +195,7 @@ const timed = async (name, work) => {
 let failed = true;
 try {
 	await timed('problem', () =>
-		Promise.all([node('problem.ts', folder), node('still-life.ts', folder)]),
+		Promise.all([node('problem.ts', folder), node('still-life.ts', folder), node('still-life.ts', folder, 'misty'), node('still-life.ts', folder, 'window')]),
 	);
 	const problem = sha256(
 		sha256(readFileSync(join(folder, 'problem.json'))) + sha256(readFileSync(join(folder, 'problem.bin'))),
@@ -238,6 +244,8 @@ try {
 	});
 	let traced;
 	let stillLife;
+	let mistyLife;
+	let windowLife;
 	let display;
 	const errors = [];
 	try {
@@ -250,7 +258,9 @@ try {
 			`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`,
 		);
 		await timed('open', () => page.waitForFunction(() => window.parity, null, { timeout: 120_000 }));
-		stillLife = await timed('still-life', () => page.evaluate(() => window.stillLife()));
+		stillLife = await timed('still-life', () => page.evaluate(() => window.stillLife('still-life')));
+		mistyLife = await timed('misty-life', () => page.evaluate(() => window.stillLife('misty-life')));
+		windowLife = await timed('window-life', () => page.evaluate(() => window.stillLife('window-life')));
 		display = await timed('display', () => page.evaluate((solution) => window.display(solution), reference.data.solution));
 		traced = await timed('gpu', () => page.evaluate((solution) => window.parity(solution), reference.data.solution));
 	} finally {
@@ -258,12 +268,17 @@ try {
 		await browser.close();
 		await server.close();
 	}
-	const byGpu = [...traced.pictures, ...stillLife.gpu].every(({ labels }) => labels.includes('gpu-view'));
-	const byCpu = [...reference.data.pictures, ...stillLife.cpu].every(({ labels }) => !labels.includes('gpu-view'));
+	const byGpu = [...traced.pictures, ...stillLife.gpu, ...mistyLife.gpu, ...windowLife.gpu].every(({ labels }) => labels.includes('gpu-view'));
+	const byCpu = [...reference.data.pictures, ...stillLife.cpu, ...mistyLife.cpu, ...windowLife.cpu].every(({ labels }) => !labels.includes('gpu-view'));
 	const gates = [
 		{ id: 'tracers', pass: byGpu && byCpu, value: `gpu ${byGpu}, cpu ${byCpu}` },
 		...compare(reference.data.pictures, traced.pictures),
 		...compare(stillLife.cpu, stillLife.gpu, T3, STILL_LIMITS).map((gate) => ({ ...gate, id: `still-life.${gate.id}` })),
+		...compare(mistyLife.cpu, mistyLife.gpu, T3, STILL_LIMITS).map((gate) => ({ ...gate, id: `misty-life.${gate.id}` })),
+		...compare(windowLife.cpu, windowLife.gpu, T3, WINDOW_LIMITS).map((gate) => ({ ...gate, id: `window-life.${gate.id}` })),
+		...compare(windowLife.cpu, windowLife.gpu, T3, STILL_LIMITS)
+			.filter(({ id }) => id.includes('explicitU'))
+			.map((gate) => ({ ...gate, id: `window-life.gathered.${gate.id}` })),
 		// The picture that stays on the GPU against the one that is read, before the denoiser.
 		...display.flatMap(({ view, ...found }) =>
 			Object.entries(found).map(([name, value]) => ({

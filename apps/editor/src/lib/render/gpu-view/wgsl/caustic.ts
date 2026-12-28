@@ -182,6 +182,7 @@ fn wayToSource(from_: Start, d: vec3f) -> vec3f {
 	for (var i = 0u; i < 32u; i++) {
 		let h = nearestHit(start, d);
 		if (lampBetween(start.position, d, h.t)) { return vec3f(0.); }
+		through *= throughFog(start.position, d, h.t);
 		if (h.t >= FAR) { return through; }
 		let info = entryInfo(h.entry);
 		if ((info.w & F_SHEET) == 0u || sheetRoughness(info.y) > 0.) { return vec3f(0.); }
@@ -258,7 +259,9 @@ fn gathered(v: Vertex, m: u32) -> vec3f {
 				if (!(wi.z > 0.)) { continue; }
 				let tint_ = select(vec3f(1.), sheetFilter(pane), s1.transmitted);
 				let scale = s1.weight * entry * cosine / abs(leaves) / f32(draws * lanes);
-				let angular = select(1., 1. - albedoAt(u32(r6.x), wi), coupled) * scale / PI;
+				var air = throughFog(v.x.position, way, h.t);
+				if (world[u.suns + 2u * s + 1u].w != 0.) { air *= throughCloud(x.position, d); }
+				let angular = select(1., 1. - albedoAt(u32(r6.x), wi), coupled) * scale * air / PI;
 				for (var j = 0u; j < lanes; j++) {
 					let node = node0 + 100u * j;
 					let l = 380. + (f32(node) + 0.5) * 0.5;
@@ -375,7 +378,7 @@ fn eyeStep(depth: u32) -> bool {
 	if (top != NONE) {
 		p.beta *= beer(top, hit.t);
 		if (!any(p.beta > vec3f(0.))) { return false; }
-	}
+	} else { p.beta *= throughFog(p.from_.position, p.direction, hit.t); }
 	let v = vertexOf(hit);
 	var goes: bool;
 	if ((kind & F_SHEET) != 0u) { goes = eyeSheet(v); }

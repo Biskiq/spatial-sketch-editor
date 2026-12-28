@@ -17,7 +17,7 @@ import type { DiffuseClosure } from '../diffuse/engine';
 import type { LightSet } from './lights';
 import { LAMBDA_PDF, projection, upsample } from './spectrum';
 
-const FOG_STEPS = 4;
+export const FOG_STEPS = 4;
 
 export type TraceContext = {
 	scene: OpticalScene;

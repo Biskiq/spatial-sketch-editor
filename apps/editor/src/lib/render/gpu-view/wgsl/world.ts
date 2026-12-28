@@ -1,4 +1,5 @@
 /** WS8 · lamps, sun and sky (\`transport/lights.ts\`). */
+import { airWgsl } from './air';
 import { coneSolidAngle } from '../../emitters/sampling';
 import { DISTANT_ANGULAR_RADIUS } from '../../transport/lights';
 
@@ -28,7 +29,11 @@ fn skyRadiance(d: vec3f) -> vec3f {
 }
 `;
 
+/** Where the rows of the air begin: after the picture of the sky. */
+const AIR_AT = 'u.skyImage + select(0u, 3u + u.skyWidth * u.skyHeight, u.skyWidth > 0u)';
+
 export const WORLD_WGSL = /* wgsl */ `
+${airWgsl('world', AIR_AT)}
 const L_SKY = 0u; const L_DISTANT = 1u; const L_POINT = 2u; const L_RECT = 3u;
 /** Solid angle of the sun's disc. */
 const DISC = ${coneSolidAngle(DISTANT_ANGULAR_RADIUS).toExponential(9)};
@@ -53,6 +58,8 @@ struct LightSample {
 	/** Set for a point: it has no density, only the chance it was chosen with. */
 	selection: f32,
 	delta: bool, shadow: bool, sky: bool, valid: bool,
+	/** Clouds dim it. */
+	cloud: bool,
 }
 fn pointFalloff(l: u32, d: f32, to: vec3f) -> f32 {
 	let r1 = lightRow(l, 1u);
@@ -92,7 +99,7 @@ fn nearChance(l: u32, x: vec3f) -> f32 {
 	let total = nearTotal(x);
 	return select(1. / f32(u.near), nearWeight(l, x) / total, total > 0.);
 }
-fn noLight() -> LightSample { return LightSample(vec3f(0.), 0., vec3f(0.), 0., 0., false, false, false, false); }
+fn noLight() -> LightSample { return LightSample(vec3f(0.), 0., vec3f(0.), 0., 0., false, false, false, false, false); }
 fn sampleFar(x: vec3f, u0: f32, u1: f32, u2: f32) -> LightSample {
 	var before = 0.;
 	var l = 0u;
@@ -109,7 +116,7 @@ fn sampleFar(x: vec3f, u0: f32, u1: f32, u2: f32) -> LightSample {
 	if (!(p > 0.)) { return noLight(); }
 	if (lightKind(l) == L_DISTANT) {
 		let d = coneOf(lightRow(l, 1u).xyz, DISC, u1, u2);
-		return LightSample(d, FAR, lightRow(l, 2u).xyz, p / DISC, p, false, true, false, true);
+		return LightSample(d, FAR, lightRow(l, 2u).xyz, p / DISC, p, false, true, false, true, lightRow(l, 0u).z != 0.);
 	}
 	let share = lightRow(l, 0u).z;
 	var d: vec3f;
@@ -136,7 +143,7 @@ fn sampleFar(x: vec3f, u0: f32, u1: f32, u2: f32) -> LightSample {
 		d = vec3f(s * cos(phi), z, s * sin(phi));
 		pdf = skyPdf(share, skyCell(lo).y);
 	}
-	return LightSample(d, FAR, skyRadiance(d), pdf * p, p, false, true, true, true);
+	return LightSample(d, FAR, skyRadiance(d), pdf * p, p, false, true, true, true, false);
 }
 fn sampleNear(x: vec3f, u0: f32, u1: f32, u2: f32) -> LightSample {
 	let total = nearTotal(x);
@@ -157,7 +164,7 @@ fn sampleNear(x: vec3f, u0: f32, u1: f32, u2: f32) -> LightSample {
 		let v = lightRow(l, 1u).xyz - x;
 		let d = length(v);
 		if (!(d > 0.)) { return noLight(); }
-		return LightSample(v / d, d, lightRow(l, 2u).xyz * pointFalloff(l, d, v / d), p, p, true, casts, false, true);
+		return LightSample(v / d, d, lightRow(l, 2u).xyz * pointFalloff(l, d, v / d), p, p, true, casts, false, true, false);
 	}
 	let a = lightRow(l, 3u).xyz;
 	let b = lightRow(l, 4u).xyz;
@@ -165,10 +172,10 @@ fn sampleNear(x: vec3f, u0: f32, u1: f32, u2: f32) -> LightSample {
 	let d = length(v);
 	let c = -dot(normalize(cross(a, b)), v / d);
 	if (!(d > 0.) || !(c > 0.)) { return noLight(); }
-	return LightSample(v / d, d, lightRow(l, 2u).xyz, p * d * d / (4. * length(a) * length(b) * c), p, false, casts, false, true);
+	return LightSample(v / d, d, lightRow(l, 2u).xyz, p * d * d / (4. * length(a) * length(b) * c), p, false, casts, false, true, false);
 }
 struct Escape { sky: vec3f, skyPdf: f32, disc: vec3f, discPdf: f32 }
-fn escape(d: vec3f) -> Escape {
+fn escape(o: vec3f, d: vec3f) -> Escape {
 	var e = Escape(vec3f(0.), 0., vec3f(0.), 0.);
 	for (var l = 0u; l < u.far; l++) {
 		if (lightKind(l) == L_SKY) {
@@ -178,7 +185,9 @@ fn escape(d: vec3f) -> Escape {
 			// 1 − cos by the chord, which keeps the digits of so small a disc.
 			let chord = d - lightRow(l, 1u).xyz;
 			if (dot(chord, chord) <= DISC / PI) {
-				e.disc += lightRow(l, 2u).xyz;
+				var passes = 1.;
+				if (lightRow(l, 0u).z != 0.) { passes = throughCloud(o, d); }
+				e.disc += passes * lightRow(l, 2u).xyz;
 				e.discPdf += lightRow(l, 0u).y / DISC;
 			}
 		}

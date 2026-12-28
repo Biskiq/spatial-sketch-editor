@@ -34,11 +34,12 @@ import {
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from '../g4/spectral-contract';
 import { SPECTRAL_BUNDLE_LANES, WAVELENGTH_NODES, wavelengthTables } from '../g4/wavelength-lanes';
 import { coneSolidAngle } from '../emitters/sampling';
+import { airRows } from '../gpu-view/air-pack';
 import { MAP_READ, USAGE, type GpuBuffer, type GpuDevice } from '../gpu-view/device';
 import { letGo } from '../gpu-view/let-go';
 import { packScene, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalCapacity } from '../optics/capacity';
-import { packAir, packPhotonMaterialsSteps, photonRefusal, Rows } from './photon-pack';
+import { packPhotonMaterialsSteps, photonRefusal, Rows } from './photon-pack';
 import { createRecordRunner, type RecordStatus, type RecordTask } from './record-runner';
 import {
 	GATHER_ASKED,
@@ -148,7 +149,8 @@ export function createGpuGatherTracer(options: {
 		const rects = rows.add(3 * emitters.length);
 		for (const [i, { center, u, v }] of emitters.entries())
 			for (const [k, value] of [center, u, v].entries()) rows.floats(rects + 3 * i + k, value);
-		packAir(rows, air);
+		const weather = airRows(air);
+		rows.floats(rows.add(weather.length / 4), weather);
 		const sheetPaths = [...sheets.byPath.keys()].sort();
 		const sheetIndexByPath = new Map(sheetPaths.map((path, index) => [path, index]));
 		const groups = packSheets(rows, sheets, packed, sheetIndexByPath);

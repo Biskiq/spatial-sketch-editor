@@ -67,8 +67,11 @@ fn seenFrom(v: Vertex, s: LightSample) -> Seen {
 		return Seen(vec3f(0.), vec3f(0.));
 	}
 	// Light through a rough sheet reaches a matte lobe as stored caustic light, not here.
-	if (q.roughSheet) { return Seen(vec3f(0.), q.transmission); }
-	return Seen(q.transmission, q.transmission);
+	var air = throughFog(v.x.position, s.direction, s.distance);
+	if (s.cloud) { air *= throughCloud(v.x.position, s.direction); }
+	let passes = air * q.transmission;
+	if (q.roughSheet) { return Seen(vec3f(0.), passes); }
+	return Seen(passes, passes);
 }
 
 fn glassLight(v: Vertex, g: Glass, s: LightSample, reflected: bool) {
@@ -328,6 +331,14 @@ fn goesOn(depth: u32) -> bool {
 	return true;
 }
 
+/** The air of one way: what its fog scatters towards the eye is added, and what it takes is taken. */
+fn crossAir(far: f32, lit: f32) {
+	if (airWords().x == 0u) { return; }
+	let fog = fogOnWay(p.from_.position, p.direction, far);
+	p.out_ += untint(p.beta * lit * tint(fog.light, p.band), p.band);
+	p.beta *= fog.through;
+}
+
 /** One way and what is at its end. False when the path is over. */
 fn step(depth: u32) -> bool {
 	let hit = nearestHit(p.from_, p.direction);
@@ -346,18 +357,23 @@ fn step(depth: u32) -> bool {
 	if (top == NONE) {
 		if (lamp) {
 			if (!p.causticPrefix) {
+				crossAir(r.distance, 1.);
 				let w = select(1., powerHeuristic(p.bsdfPdf, r.pdf), p.nee);
 				p.out_ += untint(p.beta * tint(r.value, p.band) * w, p.band);
 			}
 			return false;
 		}
+		// Fog on the way to a sheet is a light of its own, which only the lobe's rays gather.
+		var lit = 1.;
+		if (aim.on) { lit = select(0., 1. / (1. - aim.share), aim.target_ == NONE); }
+		crossAir(hit.t, lit);
 	} else {
 		if (!met) { p.qualified = false; return false; }
 		p.beta *= beer(top, hit.t);
 	}
 	if (!met) {
 		if (!p.causticPrefix) {
-			let e = escape(p.direction);
+			let e = escape(p.from_.position, p.direction);
 			let ws = select(1., powerHeuristic(p.bsdfPdf, e.skyPdf), p.nee);
 			let wd = select(1., powerHeuristic(p.bsdfPdf, e.discPdf), p.nee);
 			p.out_ += untint(p.beta * (tint(e.sky, p.band) * ws + tint(e.disc, p.band) * wd), p.band);

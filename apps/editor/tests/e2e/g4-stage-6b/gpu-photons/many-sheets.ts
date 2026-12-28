@@ -110,7 +110,8 @@ export async function manySheets(count: number) {
 
 	const gpu = createGpuGatherTracer({});
 	const session = gpu.gather({ scene, setup: cpu.setup, onRoom: () => {} });
-	for (let i = 0; i < 1200 && !session.helpers().length && !gpu.status().refused; i++)
+	// A helper without room still waits for its kernels, and the CPU would do all in the meantime.
+	for (let i = 0; i < 1200 && !session.helpers()[0]?.room && !gpu.status().refused; i++)
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	const [helper] = session.helpers();
 	if (!helper) return { watched: 0, unwatched: 0, incomplete: 0, worst: 1, fallback: 0, asked: 0, refused: gpu.status().refused };

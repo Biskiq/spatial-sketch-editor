@@ -1,4 +1,5 @@
 /** WS9 · what the photon kernels read: materials, sources and what each path is asked to do. */
+import { airRows } from '../gpu-view/air-pack';
 import { coneSolidAngle, emitterArea, emitterNormal, type RectEmitter } from '../emitters/sampling';
 import type { AdmittedForwardSource } from '../g4/forward-source-admission';
 import type { ForwardTransportContext } from '../g4/forward-transport';
@@ -20,7 +21,6 @@ import { cloudTurn, type Weather } from '../weather/clouds';
 import type { Fog } from '../weather/bounds';
 import { createSkySampler } from '../transport/sky-sampler';
 import { evaluateForwardSkyField } from '../g4/forward-emission';
-import { AIR_ROWS } from './wgsl/air';
 import { BOX_ROWS, FACE_TABLE_WORDS, SOURCE_KIND, SOURCE_ROWS } from './wgsl/launch';
 import { OCCURRENCE, SOURCE_FLAG, SURFACE_LABELS } from './wgsl/photons';
 
@@ -160,30 +160,6 @@ export class Rows {
 	pack = () => this.#floats.slice(0, this.#rows * 4);
 }
 
-/** Fog and clouds, right after the rows of the area lights. */
-export function packAir(
-	rows: Rows,
-	{ fog = [], weather }: { readonly fog?: Fog; readonly weather?: Pick<Weather, 'layer'> },
-): void {
-	const at = rows.add(AIR_ROWS.header + AIR_ROWS.fog * fog.length);
-	for (const [i, { center, density, halfSize, yaw }] of fog.entries()) {
-		const row = at + AIR_ROWS.header + AIR_ROWS.fog * i;
-		rows.floats(row, [...center, density]);
-		rows.floats(row + 1, [...halfSize, Math.cos(yaw)]);
-		rows.floats(row + 2, [Math.sin(yaw)]);
-	}
-	let cloud = 0;
-	if (weather) {
-		const c = weather.layer;
-		cloud = rows.add(AIR_ROWS.cloud);
-		// The pattern repeats every 4096 m, which leaves single precision its digits.
-		const [x, z] = [c.originX + c.phaseX, c.originZ + c.phaseZ].map((v) => v % 4096);
-		rows.floats(cloud, [c.base, c.top - c.base, c.opticalDepth, c.coverage]);
-		rows.floats(cloud + 1, [x!, z!, cloudTurn(c)]);
-	}
-	rows.words(at, [fog.length, cloud]);
-}
-
 export type PackedLaunch = {
 	readonly rows: Float32Array;
 	readonly basis: number;
@@ -207,7 +183,9 @@ export function packLaunch(
 	const rects = rows.add(3 * emitters.length);
 	for (const [i, { center, u, v }] of emitters.entries())
 		for (const [k, value] of [center, u, v].entries()) rows.floats(rects + 3 * i + k, value);
-	packAir(rows, contexts[0] ?? {});
+	// Right after the area lights, where the kernels look for them.
+	const air = airRows(contexts[0] ?? {});
+	rows.floats(rows.add(air.length / 4), air);
 	const sources = new Map<string, number>();
 	for (const ctx of contexts) sources.set(ctx.source.sourceId, packSource(rows, ctx, paths));
 	return { rows: rows.pack(), basis, rects, rectCount: emitters.length, sources };

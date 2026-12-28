@@ -10,7 +10,7 @@ import { MATERIALS_WGSL } from '../../gpu-view/wgsl/materials';
 import { SCATTER_WGSL } from '../../gpu-view/wgsl/scatter';
 import { SPECTRUM_WGSL } from '../../gpu-view/wgsl/spectrum';
 import { ROOT_BITS } from '../../g4/photon-records';
-import { AIR_WGSL } from './air';
+import { airWgsl } from '../../gpu-view/wgsl/air';
 import { LANES_WGSL, TABLES_WGSL } from './lanes';
 import { SHEET_WGSL } from './sheet';
 
@@ -1186,6 +1186,6 @@ export const gatherProgram = (laws: GatherLaws): string =>
 		LANES_WGSL,
 		laws.resident ? KEEP_LAWS : '',
 		SHEET_WGSL,
-		AIR_WGSL,
+		airWgsl('launch', 'u.rects + 3u * u.rectCount'),
 		gatherWgsl(laws),
 	].join('\n');

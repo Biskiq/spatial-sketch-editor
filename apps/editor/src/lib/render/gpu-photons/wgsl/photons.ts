@@ -17,7 +17,7 @@ import {
 	ROOT_WORDS,
 	ROULETTE_POWER,
 } from '../../g4/photon-records';
-import { AIR_WGSL } from './air';
+import { airWgsl } from '../../gpu-view/wgsl/air';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
 import { LANES_WGSL, STRIDE, TABLES_WGSL } from './lanes';
 import { SHEET_WGSL } from './sheet';
@@ -660,7 +660,7 @@ export const PHOTON_PROGRAM = [
 	LANES_WGSL,
 	SHEET_WGSL,
 	LAUNCH_WGSL,
-	AIR_WGSL,
+	airWgsl('launch', 'u.rects + 3u * u.rectCount'),
 	WALK_WGSL,
 	FOGGED_WGSL,
 ].join('\n');

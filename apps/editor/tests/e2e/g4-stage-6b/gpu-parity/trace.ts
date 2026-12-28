@@ -53,6 +53,14 @@ export const STILL_LIFE = {
 	samples: 8,
 	block: 10,
 } as const satisfies Sampling;
+/** The same boxes in fog and under clouds, with a frosted pane, a bulb and an area light. The CPU casts a hundred rays a way. */
+export const MISTY_LIFE = {
+	views: STILL_LIFE.views,
+	width: 48,
+	height: 32,
+	samples: 4,
+	block: 8,
+} as const satisfies Sampling;
 export type ViewName = keyof typeof SAMPLING.views;
 export const VIEW_NAMES = Object.keys(SAMPLING.views) as ViewName[];
 export const CHANNELS = ['ordinary', 'retainedQ', 'explicitU', 'combined'] as const;
