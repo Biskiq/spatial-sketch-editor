@@ -19,7 +19,7 @@ import { type Box3, Matrix4, Vector3 } from 'three';
 import { noteGridOf } from '$lib/render/gpu-photons/photon-pack';
 import { decode } from '../gpu-parity/codec';
 import { PANES } from './panes';
-import { castBoth } from './patch-rays';
+import { castBoth, castThroughPanes } from './patch-rays';
 import type { PhotonProblem } from './problem';
 import { manySheets } from './many-sheets';
 import { pilotDecisions, pilotsCompared, pilotsKept } from './pilots';
@@ -480,6 +480,7 @@ async function repaired(name: string) {
 Object.assign(window, {
 	/** What the rays of the diffuse solve meet. */
 	patchRays: async (name: string, rays: number) => {
+		if (name === 'panes') return castThroughPanes(rays);
 		const { scene, setup } = await worldOf(name);
 		return castBoth(scene, setup.job, rays);
 	},

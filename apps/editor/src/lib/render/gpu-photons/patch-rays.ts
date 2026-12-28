@@ -42,6 +42,7 @@ import type { OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import { createRecordRunner, type RecordTask } from './record-runner';
 import {
+	ALL_LIGHT,
 	MET,
 	PATCH_RAYS_PROGRAM,
 	RAY_ASKED,
@@ -385,8 +386,13 @@ function named(
 	backs: readonly number[],
 ): Met {
 	const met = words[at]!;
-	if (met === MET.nothing) {
-		const through: Vec3 = [floats[at + 1]!, floats[at + 2]!, floats[at + 3]!];
+	if (met >= MET.nothing) {
+		const more = words[at + 1]!;
+		const through: Vec3 = [
+			((met >>> 10) & ALL_LIGHT) / ALL_LIGHT,
+			(((met & 0x3ff) << 11) | (more >>> 21)) / ALL_LIGHT,
+			(more & ALL_LIGHT) / ALL_LIGHT,
+		];
 		return { target: ESCAPE, distance: Infinity, through, sure: true };
 	}
 	const answer = (target: number | null, sure = true) => ({
@@ -397,8 +403,8 @@ function named(
 	});
 	if (met === MET.unknown) return answer(null, false);
 	if (met === MET.surface) return answer(null);
-	if (met === MET.back) return answer(backs[words[at + 2]!]!);
 	// A rough sheet leaves the name of its light, which only the CPU knows.
 	if (met === MET.dimmed || met === MET.rough) return answer(OCCLUDED, met === MET.dimmed);
+	if (met >= MET.back) return answer(backs[met - MET.back]!);
 	return answer(met);
 }

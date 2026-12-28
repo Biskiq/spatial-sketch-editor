@@ -114,14 +114,14 @@ try {
 		);
 		await page.goto(`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`);
 		await page.waitForFunction(() => window.compare, null, { timeout: 120_000 });
-		for (const name of process.env.ONLY && process.env.ONLY !== 'rays' ? [] : names.filter((name) => name !== 'far')) {
-			const result = await page.evaluate(([world, rays]) => window.patchRays(world, rays), [name, Number(process.env.RAYS ?? (name !== 'samples' ? 32 : 256))]);
+		for (const name of process.env.ONLY && process.env.ONLY !== 'rays' ? [] : [...names.filter((name) => name !== 'far'), 'panes']) {
+			const result = await page.evaluate(([world, rays]) => window.patchRays(world, rays), [name, Number(process.env.RAYS ?? (['gallery', 'misty'].includes(name) ? 32 : 256))]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			for (const [kind, limit] of Object.entries(RAYS)) {
-				const { rays, apart, sure, kinds, gpuMs, cpuMs, distance, tint } = result[kind];
-				const pass = rays > 0 && apart <= limit.apart * rays && sure <= limit.sure * rays && distance <= limit.distance && tint <= limit.tint;
+				const { rays, apart, sure, kinds, gpuMs, cpuMs, distance, tint, dimmed } = result[kind];
+				const pass = rays > 0 && apart <= limit.apart * rays && sure <= limit.sure * rays && distance <= limit.distance && tint <= limit.tint && (name !== 'panes' || kind === 'shadows' || dimmed > 0);
 				failed ||= !pass;
-				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} ${kind}  rays ${rays}  apart ${apart}  sure ${sure}  distance ${distance.toExponential(1)}  tint ${tint.toExponential(1)}  ${JSON.stringify(kinds)}  GPU ${Math.round(gpuMs)} ms, CPU ${Math.round(cpuMs)} ms`);
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} ${kind}  rays ${rays}  apart ${apart}  sure ${sure}  distance ${distance.toExponential(1)}  tint ${tint.toExponential(1)} of ${dimmed}  ${JSON.stringify(kinds)}  GPU ${Math.round(gpuMs)} ms, CPU ${Math.round(cpuMs)} ms`);
 			}
 			if (result.refused.length) {
 				failed = true;

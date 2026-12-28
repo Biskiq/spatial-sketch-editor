@@ -9,22 +9,27 @@ import { PATCH_AT_WGSL } from '../../gpu-view/wgsl/patch-at';
 export const RAY_UNIFORM_WORDS = 12;
 /** Words asked of a ray: its start and length, then its direction. */
 export const RAY_ASKED = 8;
-export const RAY_RECORD = 4;
-/** What a ray's first word says, when it is not the number of the patch that it met. */
+export const RAY_RECORD = 2;
+/**
+ * What the first word of a ray says when it is not the number of the patch that it met; the second is
+ * then its length. Of a ray that met nothing both words are the light that its sheets let through:
+ * the top bit, then 21 bits for each colour, which is as fine as a float is just below one.
+ */
 export const MET = {
+	nothing: 0x80000000,
 	/** The CPU has to say. */
-	unknown: 0xffffffff,
-	/** Nothing; the light that its sheets let through follows. */
-	nothing: 0xfffffffe,
+	unknown: 0x7fffffff,
 	/** A surface, by way of sheets that dimmed it. */
-	dimmed: 0xfffffffd,
+	dimmed: 0x7ffffffe,
 	/** A rough sheet. */
-	rough: 0xfffffffc,
+	rough: 0x7ffffffd,
 	/** A surface with no patch there, such as one of metal. */
-	surface: 0xfffffffb,
-	/** The back of a surface that receives light on its front only; the number of its entry follows. */
-	back: 0xfffffffa,
+	surface: 0x7ffffffc,
+	/** From here the back of a surface that receives light on its front only, and which entry it is. */
+	back: 0x40000000,
 } as const;
+/** The number that stands for all of the light. */
+export const ALL_LIGHT = 2 ** 21 - 1;
 /** Sheets that one ray may cross here. */
 const SHEETS_MOST = 16;
 
@@ -40,7 +45,7 @@ struct Uniforms {
 @group(0) @binding(2) var<storage, read> patches: array<vec4u>;
 @group(0) @binding(3) var<storage, read> world: array<vec4f>;
 @group(0) @binding(4) var<storage, read> asked: array<vec4u>;
-@group(0) @binding(5) var<storage, read_write> met: array<vec4u>;
+@group(0) @binding(5) var<storage, read_write> met: array<vec2u>;
 `,
 	INTERSECT_WGSL,
 	MATERIALS_WGSL,
@@ -49,8 +54,12 @@ struct Uniforms {
 /** Along none of the ways in which edges tend to run, metres. */
 const SHAKE = vec3f(2.3e-5, -1.7e-5, 3.1e-5);
 
-fn answer(start: vec3f, most: f32, d: vec3f) -> vec4u {
-	const UNKNOWN = vec4u(${MET.unknown}u, 0u, 0u, 0u);
+fn leftOf(through: vec3f) -> vec2u {
+	let c = vec3u(round(clamp(through, vec3f(0.), vec3f(1.)) * ${ALL_LIGHT}.));
+	return vec2u(${MET.nothing}u | (c.x << 10u) | (c.y >> 11u), (c.y << 21u) | c.z);
+}
+fn answer(start: vec3f, most: f32, d: vec3f) -> vec2u {
+	const UNKNOWN = vec2u(${MET.unknown}u, 0u);
 	var from_ = Start(start, vec3f(0.), NONE, 0u);
 	var through = vec3f(1.);
 	for (var i = 0u; i < ${SHEETS_MOST}u; i++) {
@@ -62,25 +71,25 @@ fn answer(start: vec3f, most: f32, d: vec3f) -> vec4u {
 			s = surfacePoint(h, from_, d);
 			if (i > 0u) { distance = dot(s.position - start, d); }
 		}
-		if (!(distance < most)) { return vec4u(${MET.nothing}u, bitcast<vec3u>(through)); }
+		if (!(distance < most)) { return leftOf(through); }
 		let info = entryInfo(h.entry);
 		if ((info.w & (F_DIELECTRIC | F_UNSUPPORTED)) != 0u) { return UNKNOWN; }
 		if ((info.w & F_SHEET) != 0u) {
-			if (sheetRoughness(info.y) > 0.) { return vec4u(${MET.rough}u, bitcast<u32>(distance), 0u, 0u); }
+			if (sheetRoughness(info.y) > 0.) { return vec2u(${MET.rough}u, bitcast<u32>(distance)); }
 			through *= sheetTransmission(info.y, min(1., abs(dot(d, s.normal))));
 			from_ = Start(s.position, s.normal, h.entry, h.slot);
 			continue;
 		}
-		if (any(through != vec3f(1.))) { return vec4u(${MET.dimmed}u, bitcast<u32>(distance), 0u, 0u); }
+		if (any(through != vec3f(1.))) { return vec2u(${MET.dimmed}u, bitcast<u32>(distance)); }
 		if (!h.receives) {
 			// A ray may have slipped through where two triangles meet. Right beside it, it would not.
 			from_.position += SHAKE;
 			let beside = nearestHit(from_, d);
 			let same = !overflowed && beside.t < FAR && !beside.receives && beside.entry == h.entry;
-			return vec4u(select(${MET.surface}u, ${MET.back}u, same), bitcast<u32>(distance), h.entry, 0u);
+			return vec2u(select(${MET.surface}u, ${MET.back}u + h.entry, same), bitcast<u32>(distance));
 		}
 		let patch_ = patchAt(h, s.position);
-		return vec4u(select(patch_, ${MET.surface}u, patch_ == NONE), bitcast<u32>(distance), 0u, 0u);
+		return vec2u(select(patch_, ${MET.surface}u, patch_ == NONE), bitcast<u32>(distance));
 	}
 	return UNKNOWN;
 }
