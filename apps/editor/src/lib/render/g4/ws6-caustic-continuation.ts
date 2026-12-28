@@ -3689,7 +3689,11 @@ async function runProductionSession(
 					});
 				labels.add('receiver-gathered-daylight');
 				help ??= beginHelp(null);
-				help?.gather(gatheredLight.setup, { keep: staying });
+				const light = gatheredLight;
+				help?.gather(light.setup, {
+					keep: staying,
+					samples: light.setup.sources.map(({ sourceId }) => light.samplesOf(sourceId)!.direct),
+				});
 			}
 			if (planarDispatch && planarDispatch.entries.length > 0) {
 				const dispatchForPlanar = planarDispatch;

@@ -12,6 +12,7 @@ import { SPECTRUM_WGSL } from '../../gpu-view/wgsl/spectrum';
 import { ROOT_BITS } from '../../g4/photon-records';
 import { airWgsl } from '../../gpu-view/wgsl/air';
 import { LANES_WGSL, TABLES_WGSL } from './lanes';
+import { GATHER_NOTE_WORDS, NOTE_WAY_WGSL, WORDS_WGSL } from './kept-gather';
 import { SHEET_WGSL } from './sheet';
 
 /** Words of what an item is asked, of its record and of one sample. */
@@ -29,7 +30,7 @@ export const gatherReducedRecord = (tracked: number): number => GATHER_REDUCED_B
 export const GATHER_SAMPLE = 16;
 /** Words of a sample: direction, item and place there, first node, sheet ordinal, draw index, and weights. */
 export const SAMPLE = { direction: 0, key: 3, node: 4, sheet: 5, draw: 6, weights: 8 } as const;
-export const GATHER_UNIFORM_WORDS = 20;
+export const GATHER_UNIFORM_WORDS = 32;
 /** Rows of a source, a sheet, a triangle of a cell and a photon that lies on a surface. */
 export const GATHER_ROWS = { source: 3, sheet: 5, triangle: 3, lit: 6 } as const;
 export type GatherLaws = {
@@ -58,6 +59,8 @@ struct Uniforms {
 	seed: u32, area: f32, spare0: u32, spare1: u32,
 	/** For light that stays here: the row of each source, how many cells, and words of evidence. */
 	planes: u32, planeCells: u32, evidence: u32, spare2: u32,
+	/** The grid that the rays of a sky are noted on, and how many sheets the World has. */
+	noteFrom: vec4f, noteScale: vec4f, noteCells: vec4u,
 }
 /** Of each item \`asked\` holds its cell, samples and two seeds, the last of which is negative for light
  * that reflected once; then its source, photons and the name of the cell. */
@@ -293,6 +296,7 @@ fn look(start: Start, d: vec3f) -> Near {
 	queries++;
 	let h = nearestHit(start, d);
 	if (overflowed) { lost = true; }
+${laws.resident ? '	if (noting) { noteWay(start.position, d, h.t); }' : ''}
 	return Near(h, h.t < FAR);
 }
 /** Whether an area light stands in the way of light that travels along \`-d\` to \`a\`. */
@@ -876,6 +880,7 @@ var<workgroup> wgGatherF32b: array<f32, 64>;
 		reduceNormal = header.xyz;
 		let sky = launch[of_.x + 1u].w != 0.;
 		reduceKept = sky || bitcast<i32>(what.w) < 0;
+${laws.resident ? '		noting = numbers(u.planes + (batchStream >> 3u)).z > 0u;' : ''}
 
 		if (count > 0u) {
 			streamState = vec4u(u.seed, of_.w, what.z, what.w);
@@ -983,7 +988,8 @@ var<workgroup> wgGatherF32b: array<f32, 64>;
 		workgroupBarrier();
 	}
 
-	var canCoalesceSheet = canCoalesceCell;
+	// Light that stays keeps its evidence by cell, and sums that do not depend on who sat beside it.
+	var canCoalesceSheet = ${laws.resident ? 'false' : 'canCoalesceCell'};
 	if (canCoalesceSheet) {
 		let c0 = wgGatherCell[lane];
 		let b0 = wgGatherBatch[lane];
@@ -1114,6 +1120,7 @@ const ROWS_WGSL = (laws: GatherLaws) => /* wgsl */ `	if (!inBounds || lost) { re
 const keptLanes = (code: string): string =>
 	code
 		.replace('deposits: array<vec4u>', 'deposits: array<atomic<u32>>')
+		.replace('roots: array<vec4u>', 'roots: array<atomic<u32>>')
 		.replace('landed: atomic<u32>', 'landed: array<atomic<u32>>');
 
 /** Adds the light of an item to the planes of its source, which stay on the GPU. */
@@ -1126,9 +1133,17 @@ const KEEP_WGSL = (laws: GatherLaws) => /* wgsl */ `	if (!inBounds) { return; }
 	let note = ((2u * source + mirrored) * 8u + batch) * u.evidence;
 	if (lost) { atomicAdd(&landed[note], 1u); return; }
 	atomicAdd(&landed[note + 1u], queries);
-	if (accLitCount > 0u) {
-		atomicAdd(&landed[note + 2u], accLitCount);
-		atomicMax(&landed[note + 3u], bitcast<u32>(accLitMax));
+	if (accLitCount > 0u) { noteLit(note, accLitCount, bitcast<u32>(accLitMax)); }
+	// What the next World needs to take this cell over: where its rays went, and its own evidence.
+	let own = place.z;
+	let items = own - 1u + ${GATHER_NOTE_WORDS}u * u.planeCells + (3u + 3u * u.noteCells.w) * (8u * cell + batch);
+	if (own > 0u) {
+		for (var w = 0u; w < ${GATHER_NOTE_WORDS}u; w++) {
+			if (passed[w] != 0u) { atomicOr(&roots[own - 1u + ${GATHER_NOTE_WORDS}u * cell + w], passed[w]); }
+		}
+		atomicStore(&roots[items], queries);
+		atomicStore(&roots[items + 1u], accLitCount);
+		atomicStore(&roots[items + 2u], bitcast<u32>(accLitMax));
 	}
 	let base = place.x;
 	let sums = base + mirrored * ${GATHERED_PLANE.reflected}u * u.planeCells + (batch * u.planeCells + cell) * 3u;
@@ -1144,27 +1159,16 @@ const KEEP_WGSL = (laws: GatherLaws) => /* wgsl */ `	if (!inBounds) { return; }
 	}
 	for (var s = 0u; s < ${laws.trackedSheets}u; s++) {
 		if (sheetPos[s] == 0u) { continue; }
-		let at = note + 4u + 4u * s;
-		atomicAdd(&landed[at], sheetPos[s]);
-		atomicMax(&landed[at + 1u], bitcast<u32>(sheetMax[s]));
-		let total = wordsOf(sheetTot[s] * scale);
-		let low = atomicAdd(&landed[at + 2u], total.x);
-		atomicAdd(&landed[at + 3u], total.y + select(0u, 1u, low + total.x < low));
+		noteSheet(note, s, sheetPos[s], bitcast<u32>(sheetMax[s]), sheetTot[s] * scale);
+		if (own > 0u) {
+			let at = items + 3u + 3u * s;
+			atomicStore(&roots[at], sheetPos[s]);
+			atomicStore(&roots[at + 1u], bitcast<u32>(sheetMax[s]));
+			atomicStore(&roots[at + 2u], bitcast<u32>(sheetTot[s]));
+		}
 	}`;
 
-const KEEP_LAWS = /* wgsl */ `
-/**
- * A whole number as two words, the sign in the upper one. The size is split first and then negated:
- * a float has no digits for 2³² less a little, so a small number below zero would become −256.
- */
-fn wordsOf(value: f32) -> vec2u {
-	let size = round(abs(value));
-	let high = floor(size / 4294967296.);
-	let words = vec2u(u32(size - high * 4294967296.), u32(high));
-	if (value >= 0.) { return words; }
-	return vec2u(~words.x + 1u, ~words.y + select(0u, 1u, words.x == 0u));
-}
-fn keepLight(at: u32, value: f32, note: u32) {
+const KEEP_LAWS = /* wgsl */ `${WORDS_WGSL}${NOTE_WAY_WGSL}fn keepLight(at: u32, value: f32, note: u32) {
 	if (value == 0.) { return; }
 	// Far beyond what a source can bring: whoever reads this makes the light another way.
 	if (!(abs(value) < 1125899906842624.)) { atomicAdd(&landed[note], 1u); return; }

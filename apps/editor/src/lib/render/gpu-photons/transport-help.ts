@@ -45,6 +45,7 @@ export function createGpuTransport(options: {
 		},
 		release() {
 			photons.release();
+			gathering.release();
 			resident.release();
 			pilotSums.release();
 			lanes.release();

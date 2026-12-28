@@ -139,6 +139,17 @@ try {
 			failed ||= !result.kinds;
 			console.log(JSON.stringify({ name, gpuMs: Math.round(result.gpuMs), cpuMs: Math.round(result.cpuMs), cells: result.cells, ...result.status }));
 		}
+		for (const name of process.env.ONLY && process.env.ONLY !== 'gather-repair' ? [] : names.filter((name) => ['gallery', 'misty'].includes(name))) {
+			const edits = await page.evaluate(([world, cells]) => window.gatherRepaired(world, cells), [name, Number(process.env.CELLS ?? 6000)]);
+			for (const { edit, ...sum } of edits) {
+				const pass = sum.apart === 0 && sum.lit > 0 && sum.sameNotes && sum.refused === 0;
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gather repaired, ${edit}  ${JSON.stringify(sum)}`);
+			}
+			// Some must be taken over after each move, and nothing where all light may have changed.
+			const taken = (edit) => edits.find((own) => own.edit === edit).taken / edits.find((own) => own.edit === edit).cells;
+			failed ||= taken('nothing changed') !== 1 || !(taken('a bench moved') > 0 && taken('a bench moved') < 1) || taken('a sheet moved') > 0 || taken('other draws') > 0 || taken('moved out of the World') > 0;
+		}
 		// Seventeen sheets were one more than a record held; 130 are more than any holds.
 		for (const count of process.env.ONLY && !['gather', 'sheets'].includes(process.env.ONLY) ? [] : [16, 17, 40, 130]) {
 			const { watched, unwatched, incomplete, worst, fallback, asked, refused } = await page.evaluate((n) => window.manySheets(n), count);

@@ -39,8 +39,21 @@ import { MAP_READ, USAGE, type GpuBuffer, type GpuDevice } from '../gpu-view/dev
 import { letGo } from '../gpu-view/let-go';
 import { packScene, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalCapacity } from '../optics/capacity';
+import {
+	createKeptGather,
+	describeSkies,
+	skyEvidenceWords,
+	type GatherGrid,
+	type SkyGather,
+} from './kept-gather';
+import { yieldBehind } from '../optics/yield';
 import { packPhotonMaterialsSteps, photonRefusal, Rows } from './photon-pack';
-import { createRecordRunner, type RecordStatus, type RecordTask } from './record-runner';
+import {
+	createRecordRunner,
+	type RecordSession,
+	type RecordStatus,
+	type RecordTask,
+} from './record-runner';
 import {
 	GATHER_ASKED,
 	GATHER_RECORD,
@@ -97,6 +110,10 @@ export function createGpuGatherTracer(options: {
 	);
 	const directRunners = new Map<string, ReturnType<typeof createRecordRunner>>();
 	let read = { mapCount: 0, mappedBytes: 0 };
+	const keptSkies = createKeptGather({
+		...(options.capacity ? { capacity: options.capacity } : {}),
+		read: (...what) => mapped(...what),
+	});
 	/** The kernel that keeps evidence for `tracked` sheets; larger ones take fewer cells at a time. */
 	function directRunner(tracked: number, resident = false) {
 		const key = `${tracked}:${resident}`;
@@ -250,6 +267,7 @@ export function createGpuGatherTracer(options: {
 		uniforms[15] = cellMetaRow;
 		return {
 			packed,
+			sheets,
 			materials,
 			blocks,
 			table,
@@ -291,11 +309,14 @@ export function createGpuGatherTracer(options: {
 		const streamOf = ({ source, batch }: GatherRequest) => source * GATHER_BATCHES + (batch ?? 0);
 		const batchesOf = ({ batch, batches }: GatherRequest) => (batch === null ? batches : 1);
 		const mirrored = sources.some(({ kind }) => kind === 'distant');
-		let sink: { rows: number; landed: number } | undefined;
+		let sink: RecordTask<GatherRequest, GatherBlock>['sink'];
+		let skies: SkyGather | null = null;
+		let taken: Uint32Array | null = null;
+		let placeOf: ReadonlyMap<number, number> = new Map();
 		if (keep) {
 			if (!cellCanReduce.every((can) => can === 1)) return 'separate-receivers';
-			const words = 4 + 4 * tracked;
-			sink = { rows: base.planesFrom.at(-1)! * 8, landed: sources.length * 16 * words * 4 };
+			const noteWords = 4 + 4 * tracked;
+			sink = { rows: base.planesFrom.at(-1)! * 8, landed: sources.length * 16 * noteWords * 4 };
 			keep({
 				cells: cells.count,
 				sheetPaths: trackedSheetPaths,
@@ -304,10 +325,57 @@ export function createGpuGatherTracer(options: {
 					count: base.planesFrom[i + 1]! - base.planesFrom[i]!,
 					quantum,
 				})),
-				words,
+				words: noteWords,
+				skies: () => skies,
 			});
-			uniforms.set([base.planeRow, cells.count, words], 16);
+			uniforms.set([base.planeRow, cells.count, noteWords], 16);
+			if (input.samples && sheetPaths.length > 0) {
+				skies = describeSkies({ ...input, ...base, samples: input.samples });
+				const words = new Uint32Array(table.buffer, table.byteOffset, table.length);
+				for (const { source, evidence } of skies.places)
+					words[4 * (base.planeRow + source) + 2] = evidence + 1;
+				const own = skies;
+				const useGrid = ({ min, scale, cells }: GatherGrid) => {
+					const floats = new Float32Array(uniforms.buffer);
+					floats.set(min, 20);
+					floats.set(scale, 24);
+					uniforms.set([...cells, own.sheetCount], 28);
+				};
+				useGrid(own.grid);
+				if (own.places.length)
+					sink = {
+						...sink,
+						records: 4 * skyEvidenceWords(cells.count, own.sheetCount) * own.places.length,
+						async prepare(device, { rows, landed, records }) {
+							const steps = keptSkies.repairSteps(device, own);
+							let step = steps.next();
+							for (; !step.done; step = steps.next()) await yieldBehind();
+							const repair = step.value;
+							if (!repair) return;
+							try {
+								taken = await repair.take({
+									planes: rows,
+									evidence: records!,
+									notes: landed,
+									noteOf: (source) => 16 * source * noteWords,
+									noteWords,
+								});
+							} finally {
+								repair.done();
+							}
+							if (!taken) return;
+							useGrid(repair.grid);
+							skies = { ...own, grid: repair.grid };
+							placeOf = new Map(own.places.map(({ source }, i) => [source, i]));
+						},
+					};
+			}
 		}
+		/** A one for each cell of a sky that was taken over from the World before. */
+		const isTaken = ({ source }: GatherRequest, cell: number) => {
+			const place = placeOf.get(source);
+			return place !== undefined && taken![place * cells.count + cell] === 1;
+		};
 		return {
 			...(sink ? { sink } : {}),
 			parts: [packed.geometry, materials.rows, table],
@@ -318,6 +386,14 @@ export function createGpuGatherTracer(options: {
 				if ((request.to - request.from) * batches > DIRECT_BLOCK_ITEMS) return false;
 				if (request.batch !== null && request.visit !== 0) return false;
 				if (batches > GATHER_BATCHES) return false;
+				// What a sky leaves for the next World names its samples, and is whole after one visit.
+				if (
+					skies &&
+					request.batch === null &&
+					(request.visit > 0 || request.samples !== input.samples![request.source])
+				)
+					return false;
+				if (skies && request.batch === null && batches !== GATHER_BATCHES) return false;
 				for (let i = request.from; i < request.to; i++) if (!cellCanReduce[i]) return false;
 				return true;
 			},
@@ -336,6 +412,7 @@ export function createGpuGatherTracer(options: {
 				const asked = new Uint32Array((to - from) * batches * GATHER_ASKED);
 				let at = 0;
 				for (let i = from; i < to; i++) {
+					if (taken && batch === null && isTaken(request, i)) continue;
 					for (let b = 0; b < batches; b++, at += GATHER_ASKED) {
 						asked.set(
 							batch === null
@@ -363,7 +440,7 @@ export function createGpuGatherTracer(options: {
 						);
 					}
 				}
-				return asked;
+				return asked.subarray(0, at);
 			},
 			// biome-ignore lint/correctness/useYield: compact sparse direct gather unpack.
 			*assemble(request, { records, rows, starts }) {
@@ -651,11 +728,14 @@ export function createGpuGatherTracer(options: {
 	}
 
 	function keptPlanes(
-		held: { device: GpuDevice; rows: GpuBuffer; landed: GpuBuffer; letGo(): void },
-		{ cells, sheetPaths, at, words }: KeptPlanes,
+		held: NonNullable<ReturnType<RecordSession<GatherRequest, GatherBlock>['kept']>>,
+		{ cells, sheetPaths, at, words, skies }: KeptPlanes,
 		sources: number,
 	): GatheredPlanes {
-		const { device, rows, landed } = held;
+		const { device, rows, landed, records } = held;
+		const own = skies();
+		const forget =
+			own && records ? keptSkies.keep(device, own, { planes: rows, evidence: records }) : null;
 		return {
 			device,
 			buffer: rows,
@@ -673,7 +753,10 @@ export function createGpuGatherTracer(options: {
 					let queries = 0;
 					for (let b = 0; b < GATHER_BATCHES; b++) {
 						const note = (from + b) * words;
-						if (all[note] !== 0) return null;
+						if (all[note] !== 0) {
+							forget?.();
+							return null;
+						}
 						queries += all[note + 1]!;
 						lit.set([all[note + 2]!, floats[note + 3]!], 2 * b);
 						for (let s = 0; s < sheetPaths.length; s++) {
@@ -716,6 +799,7 @@ export function createGpuGatherTracer(options: {
 			directRunner(GATHER_SHEET_TIERS[0]).warm();
 			runner.warm();
 		},
+		release: () => keptSkies.release(),
 		status: () => {
 			const all = [runner, ...directRunners.values()].map((each) => each.status());
 			const total = (of: (status: RecordStatus) => number) =>
@@ -728,6 +812,7 @@ export function createGpuGatherTracer(options: {
 				longestSubmissionMs: Math.max(...all.map((status) => status.longestSubmissionMs)),
 				items: total(({ items }) => items),
 				blockMs: total(({ blockMs }) => blockMs),
+				repair: keptSkies.status(),
 				mapCount: total(({ mapCount }) => mapCount) + read.mapCount,
 				mappedBytes: total(({ mappedBytes }) => mappedBytes) + read.mappedBytes,
 			};
@@ -801,6 +886,8 @@ export function createGpuGatherTracer(options: {
 
 type KeptPlanes = Pick<GatheredPlanes, 'cells' | 'sheetPaths' | 'at'> & {
 	readonly words: number;
+	/** What the light of the skies follows from, where it is kept for the next World. */
+	readonly skies: () => SkyGather | null;
 };
 
 /** A source without light, such as a moon by day, leaves nothing and has no room of its own. */

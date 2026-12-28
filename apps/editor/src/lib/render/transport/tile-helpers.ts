@@ -583,8 +583,15 @@ export function createTileHelpers(options: {
 					return planes;
 				},
 				lightSolver: async () => (await options.photons?.lightSolver?.()) ?? null,
-				gather(setup, { keep = false } = {}) {
-					gathering ??= options.photons?.gather({ scene, setup, keep, onRoom }) ?? null;
+				gather(setup, { keep = false, samples } = {}) {
+					gathering ??=
+						options.photons?.gather({
+							scene,
+							setup,
+							keep,
+							...(samples ? { samples } : {}),
+							onRoom,
+						}) ?? null;
 					void task.prepared.then(() => {
 						for (const helper of task.held()) {
 							const message: TileMessage = { kind: 'gather-setup', id: task.id, setup };

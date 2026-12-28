@@ -193,7 +193,10 @@ export type SolveHelp = {
 		/** Why the GPU left its last task to the workers. */
 		refused(): string | null;
 		/** With `keep` the light stays with whoever makes it, if it can: see `gathered`. */
-		gather(setup: GatherSetup, options?: { readonly keep?: boolean }): void;
+		gather(
+			setup: GatherSetup,
+			options?: { readonly keep?: boolean; readonly samples?: readonly number[] },
+		): void;
 		/** The light that stayed, once all of it is gathered. Whoever asks lets go of it. */
 		gathered?(): GatheredPlanes | null;
 		/** What the session traces with, once it stands: helpers may trace from it. The last call counts. */
@@ -291,6 +294,11 @@ export type PhotonHelp = {
 		readonly scene: OpticalScene;
 		readonly setup: GatherSetup;
 		readonly keep?: boolean;
+		/**
+		 * Direct samples of each source in each batch. Light that stays may then be kept for the next
+		 * World too, which takes over what no change came near.
+		 */
+		readonly samples?: readonly number[];
 		readonly onRoom: () => void;
 	}): {
 		helpers(): readonly GatherHelper[];

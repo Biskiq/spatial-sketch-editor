@@ -76,6 +76,12 @@ export type Records = {
 	readonly starts: Uint32Array;
 };
 
+export type Sink = {
+	readonly rows: GpuBuffer;
+	readonly landed: GpuBuffer;
+	readonly records: GpuBuffer | null;
+};
+
 export type RecordTask<Request, Block> = {
 	/** Read-only tables of the kernel, in the order of its bindings. */
 	readonly parts: readonly (Uint32Array | Float32Array)[];
@@ -83,7 +89,14 @@ export type RecordTask<Request, Block> = {
 	readonly spare?: number;
 	readonly uniforms: Uint32Array;
 	/** What the kernel leaves stays in two buffers of these sizes, and nothing is read of a request. */
-	readonly sink?: { readonly rows: number; readonly landed: number };
+	readonly sink?: {
+		readonly rows: number;
+		readonly landed: number;
+		/** Bytes of a third buffer in place of the records, if there is one. */
+		readonly records?: number;
+		/** Fills them before the first request, for whoever knows a part already. */
+		readonly prepare?: (device: GpuDevice, sink: Sink) => Promise<void>;
+	};
 	readonly accepts: (request: Request) => boolean;
 	/** What each item is asked. `write` fills the spare bytes. */
 	readonly ask: (
@@ -116,7 +129,7 @@ type Open<Request, Block> = {
 	readonly task: RecordTask<Request, Block>;
 	readonly tables: readonly GpuBuffer[];
 	readonly slots: readonly Slot[];
-	readonly sink: { readonly rows: GpuBuffer; readonly landed: GpuBuffer } | null;
+	readonly sink: Sink | null;
 	/** One for the session: nobody reads what goes to a sink, so nothing else would hold it back. */
 	readonly pacer: ReturnType<typeof createPacer>;
 };
@@ -133,6 +146,7 @@ export type RecordSession<Request, Block> = {
 		readonly device: GpuDevice;
 		readonly rows: GpuBuffer;
 		readonly landed: GpuBuffer;
+		readonly records: GpuBuffer | null;
 		letGo(): void;
 	} | null;
 	/** `null` when there are no kernels, or no longer. */
@@ -284,7 +298,10 @@ export function createRecordRunner(
 		const bytes = parts.map((part, i) => part.byteLength + (i === PARTS - 1 ? spare : 0));
 		if (Math.max(...bytes) > device.limits.maxStorageBufferBindingSize)
 			return refuse('buffer-size');
-		if (Math.max(0, task.sink?.rows ?? 0) > device.limits.maxStorageBufferBindingSize)
+		if (
+			Math.max(0, task.sink?.rows ?? 0, task.sink?.records ?? 0) >
+			device.limits.maxStorageBufferBindingSize
+		)
 			return refuse('buffer-size');
 		const gpu =
 			bytes.reduce((sum, size) => sum + size, 0) + BATCHES * (task.sink ? sunkBytes : slotBytes);
@@ -293,7 +310,8 @@ export function createRecordRunner(
 		own.lease = capacity?.reserve(kernel.owner, { gpu, cpu }, 'job-scratch') ?? null;
 		if (capacity && !own.lease) return refuse('optical-budget');
 		if (task.sink) {
-			const left = { gpu: task.sink.rows + task.sink.landed, cpu: 0 };
+			const { rows, landed, records = 0 } = task.sink;
+			const left = { gpu: rows + landed + records, cpu: 0 };
 			own.sinkLease = capacity?.reserve(kernel.owner, left, 'job-scratch') ?? null;
 			if (capacity && !own.sinkLease) return refuse('optical-budget');
 		}
@@ -314,13 +332,14 @@ export function createRecordRunner(
 				sink = {
 					rows: buffer(task.sink.rows, written, own.sink),
 					landed: buffer(task.sink.landed, written, own.sink),
+					records: task.sink.records ? buffer(task.sink.records, written, own.sink) : null,
 				};
 			}
 			for (let i = 0; i < BATCHES; i++) {
 				const asked = buffer(sizes.asked, USAGE.storage | USAGE.to);
 				const uniform = buffer(sizes.uniform, USAGE.uniform | USAGE.to);
 				const written = USAGE.storage | USAGE.from | USAGE.to;
-				const records = buffer(sink ? LANDED_BYTES : sizes.records, written);
+				const records = sink?.records ?? buffer(sink ? LANDED_BYTES : sizes.records, written);
 				const rows = sink?.rows ?? buffer(sizes.rows, written);
 				const landed = sink?.landed ?? buffer(LANDED_BYTES, written);
 				const bound = [uniform, ...tables, asked, records, rows, landed];
@@ -357,6 +376,10 @@ export function createRecordRunner(
 		if (!room) {
 			capacity?.noteShortage();
 			return refuse('out-of-memory');
+		}
+		if (sink && task.sink?.prepare) {
+			await task.sink.prepare(device, sink);
+			if (ended()) return null;
 		}
 		status = { ...status, refused: null, packMs: performance.now() - started, bytes: gpu };
 		const pacer = createPacer(device, pace, (ms) => {
