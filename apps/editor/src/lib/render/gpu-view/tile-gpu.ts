@@ -187,7 +187,8 @@ type World = {
 	readonly key: readonly unknown[];
 	/** The first is that of `table`, which others read too. */
 	readonly buffers: readonly GpuBuffer[];
-	readonly table: SharedTable;
+	/** Tables that are charged where they are held: the first buffers of `buffers`. */
+	readonly tables: readonly SharedTable[];
 	readonly packed: PackedWorld;
 	readonly lease: CapacityLease | null;
 	/** Lists that are made for ordinary and for caustic light. */
@@ -314,8 +315,9 @@ export function createGpuView(options: {
 	function drop(): void {
 		if (!world) return;
 		world.gone = true;
-		void letGo(world.device, { buffers: world.buffers.slice(1), leases: [world.lease] });
-		world.table.release();
+		const own = world.buffers.slice(world.tables.length);
+		void letGo(world.device, { buffers: own, leases: [world.lease] });
+		for (const table of world.tables) table.release();
 		capacity?.unregisterCache(OWNER);
 		world = null;
 		status = { ...status, bytes: 0 };
@@ -364,8 +366,10 @@ export function createGpuView(options: {
 		const own = parts.map((part) => part.byteLength);
 		const most = device.limits.maxStorageBufferBindingSize;
 		if (Math.max(...own) > most) return 'buffer-size';
-		// The geometry is that of all kernels, and charged where it is held.
-		const cpu = own.reduce((sum, size, i) => sum + (i ? size : 0), 0);
+		// The geometry is that of all kernels. It, the materials with the lights and the patches are
+		// tables, of which an edit sends only what it changed; only the light of the patches, which is
+		// written in place, is a buffer of this World.
+		const cpu = own[3]!;
 		const reserve = ({ bytes }: AimLists) =>
 			capacity?.reserve(OWNER, { gpu: cpu + bytes, cpu }, 'reproducible-cache') ?? null;
 		let { lists } = whole;
@@ -379,10 +383,19 @@ export function createGpuView(options: {
 			}
 			if (last) return 'optical-budget';
 		}
-		const table = await holdTable(device, 'geometry', whole.geometry, capacity);
-		if (typeof table === 'string') {
-			lease?.release();
-			return table;
+		const tables: SharedTable[] = [];
+		for (const [kind, words] of [
+			['geometry', whole.geometry],
+			['view-materials', whole.world],
+			['view-patches', whole.patches],
+		] as const) {
+			const table = await holdTable(device, kind, words, capacity);
+			if (typeof table === 'string') {
+				lease?.release();
+				for (const held of tables) held.release();
+				return table;
+			}
+			tables.push(table);
 		}
 		const packed: PackedWorld = { ...whole, lists };
 		const sizes = [...own, lists.bytes];
@@ -392,7 +405,7 @@ export function createGpuView(options: {
 			device,
 			key,
 			buffers,
-			table,
+			tables,
 			packed,
 			lease,
 			listed: [0, 0],
@@ -404,9 +417,8 @@ export function createGpuView(options: {
 		const room = await hasRoom(device, () => {
 			for (const [i, size] of sizes.entries())
 				buffers.push(
-					i === 0
-						? table.buffer
-						: device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
+					tables[i]?.buffer ??
+						device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
 				);
 		});
 		if (held.gone) return null;
@@ -415,7 +427,7 @@ export function createGpuView(options: {
 			drop();
 			return 'out-of-memory';
 		}
-		for (const [i, part] of parts.entries()) if (i) device.queue.writeBuffer(buffers[i]!, 0, part);
+		device.queue.writeBuffer(buffers[3]!, 0, parts[3]!);
 		if (whole.resident) {
 			const { late, ...view } = whole.resident;
 			const shown =

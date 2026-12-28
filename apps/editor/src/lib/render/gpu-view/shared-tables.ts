@@ -12,7 +12,13 @@ import { letGo } from './let-go';
 
 export type TableWords = Uint32Array | Float32Array;
 /** What a table is of. The last of each kind is what the next one is made from. */
-export type TableKind = 'geometry' | 'photon-materials' | 'cell-places' | 'patch-places';
+export type TableKind =
+	| 'geometry'
+	| 'photon-materials'
+	| 'view-materials'
+	| 'view-patches'
+	| 'cell-places'
+	| 'patch-places';
 
 export type SharedTable = {
 	readonly buffer: GpuBuffer;
