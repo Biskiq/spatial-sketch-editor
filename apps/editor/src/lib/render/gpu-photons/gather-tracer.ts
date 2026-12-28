@@ -312,6 +312,8 @@ export function createGpuGatherTracer(options: {
 		let sink: RecordTask<GatherRequest, GatherBlock>['sink'];
 		let skies: SkyGather | null = null;
 		let taken: Uint32Array | null = null;
+		/** Cells of each source whose blocks went through the GPU, or were taken over. */
+		const gathered = new Map<number, number>();
 		let placeOf: ReadonlyMap<number, number> = new Map();
 		if (keep) {
 			if (!cellCanReduce.every((can) => can === 1)) return 'separate-receivers';
@@ -326,7 +328,8 @@ export function createGpuGatherTracer(options: {
 					quantum,
 				})),
 				words: noteWords,
-				skies: () => skies,
+				skies: () =>
+					skies?.places.every(({ source }) => gathered.get(source) === cells.count) ? skies : null,
 			});
 			uniforms.set([base.planeRow, cells.count, noteWords], 16);
 			if (input.samples && sheetPaths.length > 0) {
@@ -346,6 +349,8 @@ export function createGpuGatherTracer(options: {
 					sink = {
 						...sink,
 						records: 4 * skyEvidenceWords(cells.count, own.sheetCount) * own.places.length,
+						// Which cells were taken over.
+						host: 4 * cells.count * own.places.length,
 						async prepare(device, { rows, landed, records }) {
 							const steps = keptSkies.repairSteps(device, own);
 							let step = steps.next();
@@ -447,7 +452,9 @@ export function createGpuGatherTracer(options: {
 				const { from, to } = request;
 				const batches = batchesOf(request);
 				const count = to - from;
-				if (sink)
+				if (sink) {
+					if (request.batch === null)
+						gathered.set(request.source, (gathered.get(request.source) ?? 0) + count);
 					return {
 						kept: true,
 						sums: new Float64Array(0),
@@ -458,6 +465,7 @@ export function createGpuGatherTracer(options: {
 						light: new Float64Array(0),
 						work: newGatherWork(),
 					};
+				}
 				const isShown = request.batch === null && isSampledWhereSeen(sources[request.source]!);
 				const work = newGatherWork();
 				const sums = new Float64Array(batches * count * 3);
@@ -712,8 +720,10 @@ export function createGpuGatherTracer(options: {
 		const { capacity } = options;
 		const lease = capacity?.reserve('gpu-gather-read', { gpu: bytes, cpu: bytes }, 'job-scratch');
 		if (capacity && !lease) return null;
-		const back = device.createBuffer({ size: bytes, usage: USAGE.read | USAGE.to });
+		const buffers: GpuBuffer[] = [];
 		try {
+			const back = device.createBuffer({ size: bytes, usage: USAGE.read | USAGE.to });
+			buffers.push(back);
 			const encoder = device.createCommandEncoder();
 			encoder.copyBufferToBuffer(from, at, back, 0, bytes);
 			device.queue.submit([encoder.finish()]);
@@ -723,7 +733,7 @@ export function createGpuGatherTracer(options: {
 			read = { mapCount: read.mapCount + 1, mappedBytes: read.mappedBytes + bytes };
 			return words;
 		} finally {
-			void letGo(device, { buffers: [back], leases: [lease ?? null] });
+			void letGo(device, { buffers, leases: [lease ?? null] });
 		}
 	}
 
@@ -734,56 +744,67 @@ export function createGpuGatherTracer(options: {
 	): GatheredPlanes {
 		const { device, rows, landed, records } = held;
 		const own = skies();
-		const forget =
+		const offer =
 			own && records
-				? keptSkies.keep(device, own, {
+				? keptSkies.offer(device, own, {
 						planes: rows,
 						evidence: records,
 						takeEvidence: held.takeRecords,
 					})
 				: null;
+		const notes = async (): ReturnType<GatheredPlanes['notes']> => {
+			const all = await mapped(device, landed, 0, sources * 16 * words * 4);
+			if (!all) return null;
+			const floats = new Float32Array(all.buffer);
+			const notesOf = (from: number, quantum: number): GatheredNotes | null => {
+				const lit = new Float64Array(GATHER_BATCHES * 2);
+				const sheetLit = new Float64Array(GATHER_BATCHES * sheetPaths.length * 3);
+				let queries = 0;
+				for (let b = 0; b < GATHER_BATCHES; b++) {
+					const note = (from + b) * words;
+					if (all[note] !== 0) return null;
+					queries += all[note + 1]!;
+					lit.set([all[note + 2]!, floats[note + 3]!], 2 * b);
+					for (let s = 0; s < sheetPaths.length; s++) {
+						const o = note + 4 + 4 * s;
+						const total = (all[o + 3]! | 0) * 2 ** 32 + all[o + 2]!;
+						sheetLit.set(
+							[all[o]!, total / quantum, floats[o + 1]!],
+							3 * (b * sheetPaths.length + s),
+						);
+					}
+				}
+				return { lit, queries, sheetLit };
+			};
+			const out = [];
+			for (let s = 0; s < sources; s++) {
+				const direct = notesOf(16 * s, at[s]!.quantum);
+				const reflected = notesOf(16 * s + 8, at[s]!.quantum);
+				if (!direct || !reflected) return null;
+				out.push({ direct, reflected });
+			}
+			return out;
+		};
 		return {
 			device,
 			buffer: rows,
 			cells,
 			sheetPaths,
 			at,
-			letGo: () => held.letGo(),
+			letGo() {
+				// Light that nobody looked over is not known to be whole.
+				void offer?.settle(false);
+				held.letGo();
+			},
 			async notes() {
-				const all = await mapped(device, landed, 0, sources * 16 * words * 4);
-				if (!all) return null;
-				const floats = new Float32Array(all.buffer);
-				const notesOf = (from: number, quantum: number): GatheredNotes | null => {
-					const lit = new Float64Array(GATHER_BATCHES * 2);
-					const sheetLit = new Float64Array(GATHER_BATCHES * sheetPaths.length * 3);
-					let queries = 0;
-					for (let b = 0; b < GATHER_BATCHES; b++) {
-						const note = (from + b) * words;
-						if (all[note] !== 0) {
-							forget?.();
-							return null;
-						}
-						queries += all[note + 1]!;
-						lit.set([all[note + 2]!, floats[note + 3]!], 2 * b);
-						for (let s = 0; s < sheetPaths.length; s++) {
-							const o = note + 4 + 4 * s;
-							const total = (all[o + 3]! | 0) * 2 ** 32 + all[o + 2]!;
-							sheetLit.set(
-								[all[o]!, total / quantum, floats[o + 1]!],
-								3 * (b * sheetPaths.length + s),
-							);
-						}
-					}
-					return { lit, queries, sheetLit };
-				};
-				const out = [];
-				for (let s = 0; s < sources; s++) {
-					const direct = notesOf(16 * s, at[s]!.quantum);
-					const reflected = notesOf(16 * s + 8, at[s]!.quantum);
-					if (!direct || !reflected) return null;
-					out.push({ direct, reflected });
+				let whole = false;
+				try {
+					const found = await notes();
+					whole = found !== null && !held.failed();
+					return found;
+				} finally {
+					await offer?.settle(whole);
 				}
-				return out;
 			},
 			async read(source) {
 				const { from, count, quantum } = at[source]!;
@@ -892,7 +913,7 @@ export function createGpuGatherTracer(options: {
 
 type KeptPlanes = Pick<GatheredPlanes, 'cells' | 'sheetPaths' | 'at'> & {
 	readonly words: number;
-	/** What the light of the skies follows from, where it is kept for the next World. */
+	/** What the light of the skies follows from, where all of it is there for the next World. */
 	readonly skies: () => SkyGather | null;
 };
 

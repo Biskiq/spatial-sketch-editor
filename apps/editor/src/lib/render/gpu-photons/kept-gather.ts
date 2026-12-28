@@ -35,6 +35,8 @@ const NONE = 0xffffffff;
 const UNIFORM_STRIDE = 256;
 /** How near to a cell of the grid something counts as inside it, in metres. */
 const NEAR_M = 1e-3;
+/** What an object of the World takes beside its text: its entry and two corners. */
+const OBJECT_BYTES = 200;
 
 type Vec3 = readonly [number, number, number];
 export type GatherGrid = {
@@ -71,9 +73,31 @@ type Kept = SkyGather & {
 	readonly planes: GpuBuffer;
 	readonly evidence: GpuBuffer;
 	readonly id: string;
-	readonly lease: CapacityLease | null;
+	/** One for the light with what is held here, one for the evidence. */
+	leases: readonly (CapacityLease | null)[];
 	readers: number;
+	/** Let go of while somebody read it: it goes with the last reader. */
+	left: boolean;
 };
+
+/** Light that was gathered and is not yet known to be whole. Nobody can find it before it is. */
+export type KeptOffer = {
+	/**
+	 * Settles it, once: the light can be taken over from now on if it is `whole` and the GPU had room
+	 * for it, and goes otherwise. Resolves when that is decided; says whether it stayed.
+	 */
+	settle(whole: boolean): Promise<boolean>;
+};
+
+/** Bytes that a World's description keeps here beside what it has on the GPU. */
+function hostBytesOf({ cells, looks, objects, sheets }: SkyGather): number {
+	const { names, starts, corners, areas, frames, material, materials } = cells;
+	let bytes = 2 * sheets.length;
+	for (const part of [names, starts, corners, areas, frames, material]) bytes += part.byteLength;
+	for (const text of [...materials, ...looks]) bytes += 2 * text.length;
+	for (const [path, { is }] of objects) bytes += 2 * (path.length + is.length) + OBJECT_BYTES;
+	return bytes;
+}
 
 export const skyEvidenceWords = (cells: number, sheets: number): number =>
 	cells * (GATHER_NOTE_WORDS + GATHER_BATCHES * gatherItemWords(sheets));
@@ -260,11 +284,30 @@ export function createKeptGather(options: {
 	const all = { asked: 0, kept: 0 };
 	const pipelines = new WeakMap<GpuDevice, Promise<{ pipeline: GpuPipeline; layout: unknown }>>();
 
+	/** Light that is not settled yet; nothing is taken over from it. */
+	let offered: { drop(): void } | null = null;
+
+	const free = ({ device, planes, evidence, leases }: Kept) =>
+		void letGo(device, { buffers: [planes, evidence], leases });
 	const forget = (own: Kept | null) => {
 		if (!own || kept !== own) return;
 		kept = null;
 		capacity?.unregisterCache(own.id);
-		void letGo(own.device, { buffers: [own.planes, own.evidence], leases: [own.lease] });
+		if (own.readers > 0) own.left = true;
+		else free(own);
+	};
+	const doneWith = (own: Kept) => {
+		own.readers--;
+		if (own.left && own.readers === 0) free(own);
+	};
+
+	const bytesOf = (own: Kept | null) => {
+		const sum = { gpu: 0, cpu: 0 };
+		for (const lease of own?.leases ?? []) {
+			sum.gpu += lease?.bytes().gpu ?? 0;
+			sum.cpu += lease?.bytes().cpu ?? 0;
+		}
+		return sum;
 	};
 
 	function kernel(device: GpuDevice) {
@@ -300,8 +343,9 @@ export function createKeptGather(options: {
 				});
 				return { pipeline, layout };
 			})();
-			ready.catch(() => {});
 			pipelines.set(device, ready);
+			// Whoever asks next tries again.
+			ready.catch(() => pipelines.delete(device));
 		}
 		return ready;
 	}
@@ -327,9 +371,14 @@ export function createKeptGather(options: {
 		const gpu = sizes.uniform + sizes.asked + sizes.taken;
 		const lease = capacity?.reserve(OWNER, { gpu, cpu: sizes.asked }, 'job-scratch') ?? null;
 		if (capacity && !lease) return null;
-		const { pipeline, layout } = await kernel(device);
 		const buffers: GpuBuffer[] = [];
 		try {
+			const ready = await kernel(device).catch(() => null);
+			if (!ready) {
+				status = { ...status, declined: 'no-kernel' };
+				return null;
+			}
+			const { pipeline, layout } = ready;
 			const made = await hasRoom(device, () => {
 				for (const [size, usage] of [
 					[sizes.uniform, USAGE.uniform | USAGE.to],
@@ -394,7 +443,7 @@ export function createKeptGather(options: {
 	}
 
 	return {
-		status: () => ({ ...status, ...all, bytes: kept?.lease?.bytes().gpu ?? 0 }),
+		status: () => ({ ...status, ...all, bytes: bytesOf(kept).gpu, hostBytes: bytesOf(kept).cpu }),
 		warm: (device: GpuDevice) => void kernel(device),
 		/** What of the World before still holds, if anything does. Held until `done`. */
 		*repairSteps(device: GpuDevice, now: SkyGather): Generator<void, SkyRepair | null, void> {
@@ -421,16 +470,20 @@ export function createKeptGather(options: {
 					grid: own.grid,
 					take: (into) => take(own, now, same, changed, into),
 					done() {
-						if (held) own.readers--;
+						if (held) doneWith(own);
 						held = false;
 					},
 				};
 			} finally {
-				if (!whole) own.readers--;
+				if (!whole) doneWith(own);
 			}
 		},
-		/** Keeps what was gathered in place of what was kept before: its light copied, its evidence taken. */
-		keep(
+		/**
+		 * Offers what was gathered in place of what was kept before: its light copied, its evidence taken.
+		 * It counts for nothing until it is settled. `null` when there was no room, and then the evidence
+		 * stays with whoever had it.
+		 */
+		offer(
 			device: GpuDevice,
 			now: SkyGather,
 			from: {
@@ -439,23 +492,22 @@ export function createKeptGather(options: {
 				/** Makes the evidence ours, with its charge. */
 				readonly takeEvidence: () => CapacityLease | null;
 			},
-		): (() => void) | null {
+		): KeptOffer | null {
 			const { places, cells, sheetCount } = now;
+			offered?.drop();
 			if (!places.length || (kept && kept.readers > 0)) return null;
 			forget(kept);
 			const values = GATHERED_PLANE.sky * cells.count;
 			const planeBytes = 8 * values * places.length;
 			const evidenceBytes = 4 * skyEvidenceWords(cells.count, sheetCount) * places.length;
-			const gpu = planeBytes + evidenceBytes;
-			const charged = from.takeEvidence();
-			// It stands already: only the way it is charged changes.
-			charged?.release();
 			const lease =
-				capacity?.reserve(OWNER, { gpu, cpu: 0 }, 'reproducible-cache', RECOMPUTE_MS) ?? null;
-			if (capacity && !lease) {
-				void letGo(device, { buffers: [from.evidence], leases: [] });
-				return null;
-			}
+				capacity?.reserve(
+					OWNER,
+					{ gpu: planeBytes, cpu: hostBytesOf(now) },
+					'reproducible-cache',
+					RECOMPUTE_MS,
+				) ?? null;
+			if (capacity && !lease) return null;
 			const buffers: GpuBuffer[] = [];
 			const room = hasRoom(device, () => {
 				buffers.push(device.createBuffer({ size: planeBytes, usage: USAGE.storage | USAGE.to }));
@@ -470,28 +522,80 @@ export function createKeptGather(options: {
 					);
 				device.queue.submit([encoder.finish()]);
 			}).catch(() => false);
-			const own: Kept = {
-				...now,
-				places: places.map((place, i) => ({ ...place, planes: values * i })),
-				device,
-				planes: buffers[0]!,
-				evidence: from.evidence,
-				id: `${OWNER}:${made++}`,
-				lease,
-				readers: 0,
+			const charged = from.takeEvidence();
+			let settled: Promise<boolean> | null = null;
+			let open = true;
+			const drop = () => {
+				if (!open) return;
+				open = false;
+				if (offered === mine) offered = null;
+				void letGo(device, { buffers: [...buffers, from.evidence], leases: [lease, charged] });
 			};
-			kept = own;
-			capacity?.registerCache({
-				id: own.id,
-				owner: OWNER,
-				bytes: { gpu, cpu: 0 },
-				recomputeCostMs: RECOMPUTE_MS,
-				evict: () => forget(own),
-				isPinned: () => own.readers > 0,
-			});
-			void room.then((stands) => !stands && forget(own));
-			return () => forget(own);
+			const mine = { drop };
+			offered = mine;
+			/** The evidence stands already: only the way it is charged changes, with nothing in between. */
+			const chargeKept = (): CapacityLease | null => {
+				charged?.release();
+				return (
+					capacity?.reserve(
+						OWNER,
+						{ gpu: evidenceBytes, cpu: 0 },
+						'reproducible-cache',
+						RECOMPUTE_MS,
+					) ?? null
+				);
+			};
+			const install = (): boolean => {
+				if (!open || (kept && kept.readers > 0)) {
+					drop();
+					return false;
+				}
+				open = false;
+				offered = null;
+				forget(kept);
+				const evidenceLease = chargeKept();
+				const own: Kept = {
+					...now,
+					places: places.map((place, i) => ({ ...place, planes: values * i })),
+					device,
+					planes: buffers[0]!,
+					evidence: from.evidence,
+					id: `${OWNER}:${made++}`,
+					leases: [lease, evidenceLease],
+					readers: 0,
+					left: false,
+				};
+				if (capacity && !evidenceLease) {
+					// There is no room to keep it. It is charged until the GPU is done with it all the same.
+					const going = capacity.require(OWNER, { gpu: evidenceBytes, cpu: 0 }, 'job-scratch');
+					free({ ...own, leases: [lease, going] });
+					return false;
+				}
+				kept = own;
+				capacity?.registerCache({
+					id: own.id,
+					owner: OWNER,
+					bytes: bytesOf(own),
+					recomputeCostMs: RECOMPUTE_MS,
+					evict: () => forget(own),
+					isPinned: () => own.readers > 0,
+				});
+				return true;
+			};
+			return {
+				settle(whole) {
+					settled ??= room.then((stands) => {
+						if (whole && stands) return install();
+						drop();
+						return false;
+					});
+					return settled;
+				},
+			};
 		},
-		release: () => forget(kept),
+		release: () => {
+			offered?.drop();
+			forget(kept);
+		},
 	};
 }

@@ -482,6 +482,7 @@ Object.assign(window, {
 	/** What the rays of the diffuse solve meet. */
 	patchRays: async (name: string, rays: number) => {
 		if (name === 'panes') return castThroughPanes(rays);
+		if (name === 'dark-panes') return castThroughPanes(rays, 'dark');
 		const { scene, setup } = await worldOf(name);
 		return castBoth(scene, setup.job, rays);
 	},

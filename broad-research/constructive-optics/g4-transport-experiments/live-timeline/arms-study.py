@@ -7,7 +7,10 @@
 Studies, every run in a browser and a server of its own:
   arms    one round of integrated, incumbent, cp3b (212ff3440) and start (3ff1f64db) over STEPS, in turned order every other round. A round
           has one salt, so the arms of a round share their random streams and rounds are independent of one another.
-  ref     integrated light replaced by points alone at four times the roots, with salts that no arm has.
+  ref     an independent reference: points alone at four times the roots, with salts that no arm has. It has another estimator than the
+          arms and other peaks to answer for, so it says how far off an arm is and not what more roots would do for it.
+  roots   what more roots do and what the estimator does, each by itself: both estimators at one and at four times the roots, on the same
+          salts. A group whose number of aims differs is marked, since its counts then say nothing.
   flux    more rounds of points alone, cold: is a source off by chance or not?
   repair  a move and its undo, each stage left to itself (REUSE=off), beside a move of which nothing is repaired: roots, pilots and gathered cells are all made again.
   hall    the Grand Hall instead of the gallery, for this build alone: the start refuses its light, and CP3B loses it when cold.
@@ -42,9 +45,7 @@ ROOTS = ("repairHits", "undoHits", "repairRootsReused", "repairRootsRetraced", "
 OUTSIDE = ("record-runner:trace gpu-patch-rays:records",)
 # Every way back to the whole of the light, or to a part of it, for something that runs on the CPU.
 FALLBACK = ("resident-light:fetch", "device-leave:taken", "batches:Object.sweep")
-# The harness counts these to the fixture, and the page that is measured loads none of them (its module graph, 2026-12-27).
-NOT_LOADED = "apps/editor/tests/lib/render/g4/stage-6"
-FIXTURE = [":(top,glob)apps/editor/tests/e2e/g4-stage-6b/*", ":(top)apps/editor/tests/e2e/i2-qualification", ":(top)apps/editor/static", ":(top)packages", ":(top)package-lock.json", f":(top,glob){NOT_LOADED}*"]
+FIXTURE = [":(top,glob)apps/editor/tests/e2e/g4-stage-6b/*", ":(top)apps/editor/tests/e2e/i2-qualification", ":(top)apps/editor/static", ":(top)packages", ":(top)package-lock.json", ":(top,glob)apps/editor/tests/lib/render/g4/stage-6*"]
 COMMON = {"DRAWS": "1", "LIMIT": "120"}
 FOUR_TIMES = json.dumps({"rootsPerReplicate": 131072})
 
@@ -56,6 +57,9 @@ def rounds(study, n):
         return [(f"arms-{arm}-{n}", arm, {"SALT": f"cp3c-{n}", "STEPS": STEPS, "FRAMES": "1", **ARMS[arm]}) for arm in order]
     if study == "ref":
         return [(f"ref-{n}", "integrated", {"MODE": "resident-stochastic", "SALT": f"cp3c-ref-{n}", "BUDGET": FOUR_TIMES, "STEPS": "cold"})]
+    if study == "roots":
+        runs = [(f"{name}x{times}", {"MODE": mode, **more}) for name, mode in (("integrated", "resident-integrated"), ("points", "resident-stochastic")) for times, more in ((1, {}), (4, {"BUDGET": FOUR_TIMES}))]
+        return [(f"roots-{name}-{n}", "integrated", {"SALT": f"cp3c-{n}", "STEPS": "cold", "SETTLE": "0", **more}) for name, more in (runs if n % 2 else runs[::-1])]
     if study == "flux":
         return [(f"flux-points-{n}", "integrated", {"MODE": "resident-stochastic", "SALT": f"cp3c-flux-{n}", "STEPS": "cold", "SETTLE": "0"})]
     if study == "repair":
@@ -160,7 +164,7 @@ def rows(out):
     for path in sorted(glob.glob(f"{out}/*/arm.json")):
         tag = path.split("/")[-2]
         study, *name, n = tag.split("-")
-        if study not in ("arms", "ref", "flux", "repair", "fresh", "hall"):
+        if study not in ("arms", "ref", "roots", "flux", "repair", "fresh", "hall"):
             continue
         arm = json.load(open(path))
         timeline = json.load(open(path.replace("arm.json", "timeline.json")))
@@ -204,16 +208,22 @@ def rows(out):
 
 
 def drawn(out, found):
-    """One name for fixtures that differ, by commit, only in files that the page does not load."""
+    """Stops unless fixtures that differ do so, by commit, only in files that no run here loaded, as each of them says itself."""
     heads = {}
     for r in found:
         heads.setdefault(r["fixture"], json.load(open(f"{out}/{r['tag']}/arm.json"))["head"])
     first, *others = sorted(heads)
     for other in others:
         names = subprocess.run(["git", "-C", HERE, "diff", "--name-only", heads[first], heads[other], "--", *FIXTURE], check=True, capture_output=True, text=True).stdout.split()
-        if not names or any(not name.startswith(NOT_LOADED) for name in names):
-            raise SystemExit(f"Runs differ in what they draw: {names or 'the commits do not say how'}")
-        print(f"The fixtures {first} and {other} draw the same: they differ in {len(names)} files that the page does not load", file=sys.stderr)
+        if not names:
+            raise SystemExit("Runs differ in what they draw, and the commits do not say how")
+        for r in found:
+            loaded = json.load(open(f"{out}/{r['tag']}/arm.json")).get("loaded")
+            if not loaded:
+                raise SystemExit(f"Runs differ in {names}, and {r['tag']} does not say what it loaded")
+            if both := sorted(set(names) & set(loaded)):
+                raise SystemExit(f"Runs differ in what they draw: {r['tag']} loaded {both}")
+        print(f"The fixtures {first} and {other} draw the same: they differ in {names}, which no run loaded", file=sys.stderr)
 
 
 def interval(more):
@@ -299,6 +309,7 @@ def read(out, file):
                 rms = max(0, st.mean((o["flux"] - st.mean(ref)) ** 2 for o in own) - sure**2) ** 0.5
                 claimed = st.mean(o["standardError"] ** 2 for o in own) ** 0.5
                 print(f"    {arm:12} {off:+10.4f} ± {se:.4f} (z {off / se:+.1f})  one run {rms:.4f}, claims {claimed:.4f}, {len(own)} runs")
+    matched(out, [r for r in found if r["study"] == "roots"])
     repair = [r for r in found if r["study"] == "repair"]
     if repair:
         print("\nrepair")
@@ -329,6 +340,28 @@ def read(out, file):
         own = pairs(fresh, "cp3b", "integrated", "cold", lambda r: r["clocks"][clock])
         if own:
             print(f"\nkernels never seen before, cold {clock}: cp3b {own[0]:.2f}, integrated {own[1]:.2f}, {own[2]:+.2f} ({own[3][0]:+.2f} to {own[3][1]:+.2f}), worst {own[4]:+.2f}, {own[5]} pairs")
+
+
+def matched(out, found):
+    """One thing changed at a time: aims missed in either run of a pair, among those that both have."""
+    if not found:
+        return
+    of = {(r["arm"], r["round"]): r["terminal"] for r in found if r["terminal"]}
+    print("\nroots and estimator apart, cold: aims / missed by group, mean over the rounds that have both")
+    for a, b, what in (("integratedx1", "integratedx4", "four times the roots"), ("pointsx1", "pointsx4", "four times the roots"), ("pointsx1", "integratedx1", "another estimator"), ("pointsx4", "integratedx4", "another estimator")):
+        both = [(of[a, n], of[b, n]) for n in sorted({n for _, n in of}) if (a, n) in of and (b, n) in of]
+        if not both:
+            continue
+        print(f"  {a} -> {b} ({what}), {len(both)} rounds")
+        for group in both[0][0]["groups"]:
+            x, y = ([side["groups"].get(group) for side in sides] for sides in zip(*both))
+            if any(g is None for g in x + y):
+                continue
+            count = lambda gs, k: st.mean(g[k] for g in gs)
+            alike = all(p["objectives"] == q["objectives"] for p, q in zip(x, y))
+            print(f"    {group:26} {count(x, 'missed'):8.1f} of {count(x, 'objectives'):8.1f} -> {count(y, 'missed'):8.1f} of {count(y, 'objectives'):8.1f}{'' if alike else '   NOT THE SAME AIMS: no conclusion from these counts'}")
+        seen = lambda t: {(s, c) for s, cs in t["unseen"].items() for c in cs}
+        print(f"    unseen {st.mean(len(seen(x)) for x, _ in both):.1f} -> {st.mean(len(seen(y)) for _, y in both):.1f}, in both {st.mean(len(seen(x) & seen(y)) for x, y in both):.1f}")
 
 
 def pictures(out):

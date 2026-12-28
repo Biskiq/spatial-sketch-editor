@@ -32,6 +32,7 @@
 // PLAN=1 prints the settings that a run would have now, and PLAN=here what it would run on: browser, adapter, screen, power, fixture as drawn. Neither measures.
 // ROUND=<text> names the runs that were taken one after the other to be compared.
 // `complete` in arm.json says that every step of STEPS was measured; a study resumes no run without it.
+// `loaded` in arm.json lists every file of the checkout that the page or a worker of it was made of, which is what may be told from the rest of the fixture.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -222,6 +223,17 @@ await server.listen();
 const browser = await chromium.launch({
 	args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal', `--remote-debugging-port=${PORT}`],
 });
+const top = git('rev-parse', '--show-toplevel');
+/** Paths that the page asked for by itself: images, models, fonts. */
+const asked = new Set();
+/** Files of the checkout that went into what ran, by the server's own graph of modules and what was fetched. */
+const loaded = () => {
+	const modules = [...server.moduleGraph.fileToModulesMap.keys()];
+	const fetched = [...asked].flatMap((path) => [ed + path, ed + '/static' + path, path.startsWith('/@fs/') ? path.slice(4) : '']);
+	const own = [...modules, ...fetched].filter((file) => file.startsWith(top + '/')).map((file) => file.slice(top.length + 1));
+	const tracked = new Set(git('ls-files', '--full-name', '--', ':(top)').split('\n'));
+	return [...new Set(own)].filter((file) => tracked.has(file)).sort();
+};
 const record = { tag, ed, steps: [], events: [], pictures: [], memory: [], log: [], load: [loadavg()], cpu: cpus()[0].model };
 const t0 = performance.now();
 const began = new Date().toISOString();
@@ -234,6 +246,10 @@ try {
 	});
 	if (DEVICE) await page.addInitScript((device) => (globalThis.__biskiqG4Device = device), DEVICE);
 	page.on('console', (m) => m.type() === 'error' && record.log.push([at(), m.text().slice(0, 1800)]));
+	page.on('request', (request) => {
+		const { origin, pathname } = new URL(request.url());
+		if (origin === new URL(server.resolvedUrls.local[0]).origin) asked.add(decodeURIComponent(pathname));
+	});
 	page.on('crash', () => record.log.push([at(), 'page crashed']));
 	page.on('pageerror', (e) => record.log.push([at(), String(e).slice(0, 500)]));
 
@@ -640,7 +656,7 @@ try {
 		}
 		clocks.accuracy = await accuracy(which);
 		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, terminal: terminalOf(clocks.accuracy), timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
-		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, here, round: ROUND ?? null, began, complete: raw.length === STEPS.split(',').length, raw }, null, 1));
+		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, here, round: ROUND ?? null, began, complete: raw.length === STEPS.split(',').length, loaded: loaded(), raw }, null, 1));
 		if (DRAWS) {
 			await page.waitForTimeout(1000);
 			draws.push({ step: name, holds: await holds(), log: await page.evaluate(() => window.drawLog.splice(0)) });

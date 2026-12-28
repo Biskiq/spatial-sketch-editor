@@ -13,7 +13,8 @@ export const RAY_RECORD = 2;
 /**
  * What the first word of a ray says when it is not the number of the patch that it met; the second is
  * then its length. Of a ray that met nothing both words are the light that its sheets let through:
- * the top bit, then 21 bits for each colour, which is as fine as a float is just below one.
+ * the top bit, then 21 bits for each colour in equal steps. That is as fine as a float just below one
+ * and ever coarser towards nothing, so light under `FAINTEST` in any colour is left to the CPU.
  */
 export const MET = {
 	nothing: 0x80000000,
@@ -30,6 +31,12 @@ export const MET = {
 } as const;
 /** The number that stands for all of the light. */
 export const ALL_LIGHT = 2 ** 21 - 1;
+/**
+ * The least that a colour may have left to be told in these steps. Half a step is 7.6e-6 of it, under
+ * the 1e-5 that conservation allows. Less than that, down to nothing, the CPU works out in full: seven
+ * sheets that pass a tenth each leave a ten-millionth, which is light and not darkness.
+ */
+export const FAINTEST = 1 / 32;
 /** Sheets that one ray may cross here. */
 const SHEETS_MOST = 16;
 
@@ -55,6 +62,7 @@ struct Uniforms {
 const SHAKE = vec3f(2.3e-5, -1.7e-5, 3.1e-5);
 
 fn leftOf(through: vec3f) -> vec2u {
+	if (!all(through >= vec3f(${FAINTEST}))) { return vec2u(${MET.unknown}u, 0u); }
 	let c = vec3u(round(clamp(through, vec3f(0.), vec3f(1.)) * ${ALL_LIGHT}.));
 	return vec2u(${MET.nothing}u | (c.x << 10u) | (c.y >> 11u), (c.y << 21u) | c.z);
 }

@@ -27,10 +27,10 @@ const SHAKE = 5e-6;
 /** What a ray that went through nothing has left. */
 const CLEAR = [1, 1, 1];
 
-type Count = { rays: number; apart: number; sure: number; examples: unknown[]; distance: number; tint: number; /** Rays that came into the open through glass. */ dimmed: number; kinds: Record<string, number>; gpuMs: number; cpuMs: number };
+type Count = { rays: number; apart: number; sure: number; examples: unknown[]; distance: number; tint: number; /** Rays that came into the open through glass. */ dimmed: number; /** The least that any had left on the CPU, and the most that the GPU is off as a share of it. */ faintest: number; share: number; kinds: Record<string, number>; gpuMs: number; cpuMs: number };
 
 /** A floor under panes of clear and of coloured glass, two of them one behind the other. */
-export async function castThroughPanes(rays: number) {
+export async function castThroughPanes(rays: number, kind: 'coloured' | 'dark' = 'coloured') {
 	const matte = new MeshStandardMaterial({ side: DoubleSide });
 	const flat = (id: string, material: Material, size: number, y: number, x = 0) => {
 		const mesh = new Mesh(new PlaneGeometry(size, size), material);
@@ -42,7 +42,9 @@ export async function castThroughPanes(rays: number) {
 		return mesh;
 	};
 	const glass = (colour: string) => createThinPaneMaterial({ colour, roughness: 0 }).material;
-	const roots = [flat('floor', matte, 4, 0), flat('clear', glass('#ffffff'), 1.5, 1, -1), flat('red', glass('#e04020'), 1.5, 1, 1), flat('blue', glass('#2060f0'), 1, 1.4, 0.7)];
+	// Seven sheets that pass about a tenth each: what is left is under a step of the kernel's answers.
+	const dark = Array.from({ length: 7 }, (_, i) => flat(`dark-${i}`, glass('#5d5d5d'), 1.2, 1 + 0.05 * i, -1));
+	const roots = kind === 'dark' ? [flat('floor', matte, 4, 0), ...dark] : [flat('floor', matte, 4, 0), flat('clear', glass('#ffffff'), 1.5, 1, -1), flat('red', glass('#e04020'), 1.5, 1, 1), flat('blue', glass('#2060f0'), 1, 1.4, 0.7)];
 	const { update } = await createOpticalCapture()(roots, { project: 'panes', source: 1, assets: 0, acceptance: 1 }, null);
 	const scene = new OpticalScene();
 	const installed = scene.install(update);
@@ -78,7 +80,7 @@ export async function castBoth(scene: OpticalScene, { options, reflectance, sour
 		}
 		return out as [(typeof out)[0], (typeof out)[0]];
 	};
-	const tally = (): Count => ({ rays: 0, apart: 0, sure: 0, examples: [], distance: 0, tint: 0, dimmed: 0, kinds: {}, gpuMs: 0, cpuMs: 0 });
+	const tally = (): Count => ({ rays: 0, apart: 0, sure: 0, examples: [], distance: 0, tint: 0, dimmed: 0, faintest: 1, share: 0, kinds: {}, gpuMs: 0, cpuMs: 0 });
 	type Met = { readonly target: number; readonly distance: number; readonly transmission: ArrayLike<number> };
 	/** Another surface, or the same one by another way: farther off, or through other glass. */
 	const farther = (a: Met, b: Met) => (a.distance === b.distance ? 0 : Math.abs(a.distance - b.distance) / (1 + b.distance));
@@ -106,6 +108,12 @@ export async function castBoth(scene: OpticalScene, { options, reflectance, sour
 			if (a.target !== ESCAPE) return;
 			sum.tint = Math.max(sum.tint, tinted(a, b));
 			if (tinted(b, { ...b, transmission: CLEAR }) > 0) sum.dimmed++;
+			for (const c of [0, 1, 2]) {
+				const left = b.transmission[c]!;
+				if (!(left > 0)) continue;
+				sum.faintest = Math.min(sum.faintest, left);
+				sum.share = Math.max(sum.share, Math.abs(a.transmission[c]! - left) / left);
+			}
 			return;
 		}
 		sum.apart++;

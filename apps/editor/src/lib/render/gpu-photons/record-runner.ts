@@ -94,6 +94,8 @@ export type RecordTask<Request, Block> = {
 		readonly landed: number;
 		/** Bytes of a third buffer in place of the records, if there is one. */
 		readonly records?: number;
+		/** Bytes that the task keeps here for as long as the session. */
+		readonly host?: number;
 		/** Fills them before the first request, for whoever knows a part already. */
 		readonly prepare?: (device: GpuDevice, sink: Sink) => Promise<void>;
 	};
@@ -147,6 +149,8 @@ export type RecordSession<Request, Block> = {
 		readonly rows: GpuBuffer;
 		readonly landed: GpuBuffer;
 		readonly records: GpuBuffer | null;
+		/** Whether the GPU has reported a fault since, which may have left any of it unwritten. */
+		failed(): boolean;
 		/** Makes the records the caller's own, with what they are charged: the session lets go of them. */
 		takeRecords(): CapacityLease | null;
 		letGo(): void;
@@ -311,7 +315,7 @@ export function createRecordRunner(
 		const gpu =
 			bytes.reduce((sum, size) => sum + size, 0) + BATCHES * (task.sink ? sunkBytes : slotBytes);
 		// What a batch brings is copied out of its buffer, and its rows once more into their order.
-		const cpu = BATCHES * 2 * (task.sink ? LANDED_BYTES : resultBytes);
+		const cpu = BATCHES * 2 * (task.sink ? LANDED_BYTES : resultBytes) + (task.sink?.host ?? 0);
 		own.lease = capacity?.reserve(kernel.owner, { gpu, cpu }, 'job-scratch') ?? null;
 		if (capacity && !own.lease) return refuse('optical-budget');
 		if (task.sink) {
@@ -712,6 +716,9 @@ export function createRecordRunner(
 				return {
 					device: now.held.device,
 					...now.sink,
+					// Somebody may have taken them before.
+					records: own.records[0] ?? null,
+					failed: () => failure !== null,
 					takeRecords() {
 						const lease = own.recordsLease;
 						own.recordsLease = null;
