@@ -1,4 +1,5 @@
 /** The pilots that the GPU traces and adds up, against the same rows and the same roots on the CPU. */
+import { groupsOf } from '$lib/render/gpu-view/folding';
 import { traceForwardRoot, validateForwardProducerBinding } from '$lib/render/g4/forward-transport';
 import { evenPathBudget, pathAim } from '$lib/render/g4/path-budgets';
 import type { ForwardTracerSetup } from '$lib/render/g4/ws6-caustic-continuation';
@@ -91,7 +92,7 @@ async function tallied(roots: readonly Root[], casters: number): Promise<Uint32A
 				entries: [uniforms, rows, sums].map((own, i) => ({ binding: [0, 1, 3][i], resource: { buffer: own } })),
 			}),
 		);
-		pass.dispatchWorkgroups(Math.ceil(count / 64));
+		pass.dispatchWorkgroups(...groupsOf(count, device));
 		pass.end();
 	}
 	encoder.copyBufferToBuffer(sums, 0, back, 0, bytes);

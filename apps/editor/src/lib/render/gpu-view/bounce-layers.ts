@@ -2,6 +2,7 @@
  * WS8 · the light of the first broad bounce, kept on the GPU for each surface that a pixel sees, and
  * averaged there over neighbours: `transport/bounce-filter.ts` for a tile whose sums are never read.
  */
+import { FOLDED, groupsOf, PLACE } from './folding';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { BOUNCE_KERNEL, type BounceLayers } from '../transport/bounce-filter';
 import type { TileBlock } from '../transport/tile-block';
@@ -54,7 +55,8 @@ fn add3(at: u32, value: vec3f) {
 	for (var c = 0u; c < 3u; c++) { sums[at + c] += value[c]; }
 }
 
-@compute @workgroup_size(64) fn addLayers(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn addLayers(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	let at = ${SUM_ROWS}u * g.x;
 	if (u.known == 0u && !sound(at, u.samples)) { return; }
@@ -84,7 +86,8 @@ fn add3(at: u32, value: vec3f) {
 /** What the average adds to a pixel: here all of its lights together. */
 @group(0) @binding(8) var<storage, read> averaged: array<f32>;
 @group(0) @binding(9) var<storage, read_write> correction: array<vec4f>;
-@compute @workgroup_size(64) fn correct(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn correct(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	for (var c = 0u; c < u.rows; c++) { correction[g.x][c % 3u] += averaged[g.x * u.rows + c]; }
 }
@@ -257,7 +260,7 @@ export async function openBounceLayers(input: {
 		const pass = encoder.beginComputePass();
 		pass.setPipeline(programs[program]);
 		pass.setBindGroup(0, group);
-		pass.dispatchWorkgroups(Math.ceil(words[0]! / 64));
+		pass.dispatchWorkgroups(...groupsOf(words[0]!, device));
 		pass.end();
 		return { buffers: [uniform], objects: [group] };
 	};

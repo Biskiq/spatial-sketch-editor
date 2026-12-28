@@ -6,6 +6,7 @@
  * whose rays kept clear of all that has changed would gather the same light again to the last digit,
  * so its light and its evidence are taken over; the others are gathered afresh.
  */
+import { groupsOf } from '../gpu-view/folding';
 import { GATHER_BATCHES, type GatherCells, type GatherSetup } from '../g4/gather-block';
 import type { GatherSheets } from '../g4/receiver-gather';
 import { GATHERED_PLANE } from '../g4/solve-help';
@@ -437,7 +438,7 @@ export function createKeptGather(options: {
 			pass.setPipeline(pipeline);
 			for (const k of pairs.keys()) {
 				pass.setBindGroup(0, group, [k * UNIFORM_STRIDE]);
-				pass.dispatchWorkgroups(Math.ceil(n / 64));
+				pass.dispatchWorkgroups(...groupsOf(n, device));
 			}
 			pass.end();
 			device.queue.submit([encoder.finish()]);

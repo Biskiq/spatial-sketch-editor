@@ -501,7 +501,10 @@ export function createGpuView(options: {
 		let sound = !held.gone;
 		while (sound && listed[kind] < packed.lists.count) {
 			const first = listed[kind];
-			const count = Math.min(16 * Math.ceil(pace.units / 16), packed.lists.count - first);
+			const count = Math.min(
+				16 * Math.min(Math.ceil(pace.units / 16), device.limits.maxComputeWorkgroupsPerDimension),
+				packed.lists.count - first,
+			);
 			words.set([first, count, kind], 41);
 			const uniform = device.createBuffer({
 				size: UNIFORM_BYTES,

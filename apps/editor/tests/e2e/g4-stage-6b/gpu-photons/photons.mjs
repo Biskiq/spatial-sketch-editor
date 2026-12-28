@@ -8,7 +8,7 @@
  * way. Where two surfaces lie in one plane, as a wall's top and the lid on it, rounding decides on
  * the CPU too which of them is met, so a World that has such places may differ in more paths. That
  * only excuses paths whose light stays where it was: light that lands in other cells is limited by
- * itself, whatever the total. `ONLY=<part>` and `WORLDS=<names>` choose what is compared. Needs WebGPU. `KEEP=<folder>` keeps the planned solves and reuses them.
+ * itself, whatever the total. `ONLY=<part>` and `WORLDS=<names>` choose what is compared. `GROUPS=<n>` allows no more groups along one dimension. Needs WebGPU. `KEEP=<folder>` keeps the planned solves and reuses them.
  */
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { fewGroups, GROUPS } from '../few-groups.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const editor = resolve(here, '../../../..');
@@ -103,6 +104,7 @@ const PARTS = {
 	'resident-repair': ['samples'],
 	certify: null,
 	retain: null,
+	balance: null,
 	compare: LIT,
 };
 const only = process.env.ONLY || null;
@@ -117,7 +119,9 @@ if (only && PARTS[only] && !names.length) throw new Error(`ONLY=${only} looks at
 /** What each part reported. A part that was asked for and reported nothing has failed. */
 const reports = Object.fromEntries(parts.filter((part) => !PARTS[part] || worldsOf(part).length).map((part) => [part, 0]));
 if (!Object.keys(reports).length) throw new Error('Nothing was asked for.');
-const report = (part) => reports[part]++;
+const report = (part) => {
+	if (part in reports) reports[part]++;
+};
 let failed = false;
 try {
 	const started = performance.now();
@@ -150,6 +154,7 @@ try {
 	});
 	try {
 		const page = await browser.newPage();
+		if (GROUPS) await page.addInitScript(fewGroups, GROUPS);
 		page.on('pageerror', (error) => console.error(String(error).slice(0, 1500)));
 		page.on('console', (message) => {
 			if (message.type() !== 'debug') console.error(message.text().slice(0, 3000));
@@ -187,13 +192,23 @@ try {
 				console.log(`${pass ? 'pass' : 'FAIL'}  certified to ${tolerance}, ${name}  ${JSON.stringify(solved, (_, value) => (typeof value === 'number' ? Number(value.toPrecision(4)) : value))}`);
 			}
 		}
-		// Parts that an edit leaves alone keep their scales, and come to what an assembly afresh does.
+		// Links that the device balanced are as near to the balance in 64 bits as it says, by every row and colour.
+		if (parts.includes('balance')) {
+			for (const { name, host, hostRows, solved, ...sum } of await page.evaluate(() => window.balancedRight())) {
+				report('balance');
+				const placed = host.every((rows, c) => rows === hostRows[c]);
+				const pass = placed && sum.overHost <= 1 && sum.overBalance <= 1 && sum.overReference <= 1 && sum.worstRoom > 0 && solved?.settled && solved.peak > 0 && solved.error <= solved.bound + 1e-12 * solved.peak;
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  balanced, ${name}  ${JSON.stringify({ hostRows, ...sum, solved }, (_, value) => (typeof value === 'number' ? Number(value.toPrecision(4)) : value))}`);
+			}
+		}
+		// Parts that an edit leaves alone keep what they give, and come to what an assembly afresh does.
 		if (parts.includes('retain')) {
 			for (const { name, kept, unchanged, differ, links } of await page.evaluate(() => window.retained())) {
 				report('retain');
 				const pass = kept === unchanged && differ === 0 && links > 0;
 				failed ||= !pass;
-				console.log(`${pass ? 'pass' : 'FAIL'}  scales kept, ${name}  ${JSON.stringify({ kept, unchanged, differ, links })}`);
+				console.log(`${pass ? 'pass' : 'FAIL'}  links kept, ${name}  ${JSON.stringify({ kept, unchanged, differ, links })}`);
 			}
 		}
 		for (const name of worldsOf('display')) {

@@ -14,6 +14,7 @@
  * Where only a part of the World has changed, `keepRows` takes over the roots of an earlier solve that
  * passed nowhere near it, and `tracePilots` walks the others.
  */
+import { FOLDED, PLACE } from '../../gpu-view/folding';
 import { RESIDENT_PHOTON_PROGRAM } from './resident-photons';
 
 /** Words of a row of light: where, whose, how much. */
@@ -36,7 +37,8 @@ export const PILOT_TRACE_PROGRAM = `${RESIDENT_PHOTON_PROGRAM}
  * \`accumLeaf\` holds the heads, \`accumU\` the roots that may be kept, \`metaOut\` the roots that are left to the CPU, \`notesOut\` the rows.
  * \`noteOffset\` is the head of the light, \`noteStride\` the room for rows and \`writeNotes\` the light.
  */
-@compute @workgroup_size(64) fn tracePilots(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn tracePilots(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	let slot = ${PILOT_ROOT_WORDS}u * (u.slotFrom + u.first + g.x);
 	// Taken over from an earlier solve.
@@ -156,8 +158,8 @@ fn placeIn(row: Row) -> u32 { return row.named & 0xffu; }
 fn countOf(row: Row) -> u32 { return (row.named >> 8u) & 0xffu; }
 
 /** What each light brought by way of each caster, and how much noise each of its aims left. */
-@compute @workgroup_size(64) fn tally(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-	let i = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn tally(${FOLDED}) {
+	let i = ${PLACE};
 	if (i >= u.rows) { return; }
 	let row = rows[i];
 	let byCaster = u.casters * u.replicates * ${PILOT_CASTER_WORDS}u;
@@ -179,8 +181,8 @@ fn countOf(row: Row) -> u32 { return (row.named >> 8u) & 0xffu; }
 }
 
 /** The light of every cell in each replicate, beside the brightest row of the cell. */
-@compute @workgroup_size(64) fn addCells(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-	let i = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn addCells(${FOLDED}) {
+	let i = ${PLACE};
 	if (i >= u.rows) { return; }
 	let row = rows[i];
 	let peak = 2u * u.leaves * u.replicates + row.leaf;
@@ -193,8 +195,8 @@ fn childOf(box: vec4f, at_: vec2f) -> u32 {
 	return select(0u, 1u, at_.x >= middle.x) + select(0u, 2u, at_.y >= middle.y);
 }
 /** Counts the rows of what may be a node: a cell first, then the children of every node. */
-@compute @workgroup_size(64) fn countRows(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-	let i = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn countRows(${FOLDED}) {
+	let i = ${PLACE};
 	if (i >= u.rows) { return; }
 	let row = rows[i];
 	var key = row.leaf;
@@ -207,8 +209,8 @@ fn childOf(box: vec4f, at_: vec2f) -> u32 {
 	if (key != NONE) { atomicAdd(&sums[2u * (key * u.lights + row.light) + (row.replicate & 1u)], 1u); }
 }
 /** Makes a node of each that has enough rows of one light in both halves, and may still be split. */
-@compute @workgroup_size(64) fn makeNodes(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-	let key = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn makeNodes(${FOLDED}) {
+	let key = ${PLACE};
 	if (key >= u.items) { return; }
 	nodeOf[key] = NONE;
 	var enough = false;
@@ -237,16 +239,16 @@ fn childOf(box: vec4f, at_: vec2f) -> u32 {
 	nodes[id] = Node(leaf, parent, child, u.level, box);
 	nodeOf[key] = id;
 }
-@compute @workgroup_size(64) fn takeNodes(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-	let i = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn takeNodes(${FOLDED}) {
+	let i = ${PLACE};
 	if (i >= u.rows) { return; }
 	let key = keyOf[i];
 	placeOf[i] = NONE;
 	if (key != NONE) { placeOf[i] = nodeOf[key]; }
 }
 /** What each root brought to a node and to its children, once for the root. */
-@compute @workgroup_size(64) fn addNodes(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-	let i = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn addNodes(${FOLDED}) {
+	let i = ${PLACE};
 	if (i >= u.rows) { return; }
 	let node = placeOf[i];
 	if (node == NONE) { return; }
@@ -272,15 +274,15 @@ fn childOf(box: vec4f, at_: vec2f) -> u32 {
 	}
 }
 /** 64-bit integers as floats, for the CPU to read. */
-@compute @workgroup_size(64) fn settle(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-	let idx = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn settle(${FOLDED}) {
+	let idx = ${PLACE};
 	if (idx >= u.items) { return; }
 	settled[idx] = f32(atomicLoad(&sums[2u * idx + 1u])) * 4294967296. + f32(atomicLoad(&sums[2u * idx]));
 }
 
 /** Finds the cell of every row once the cells are settled. */
-@compute @workgroup_size(64) fn placeRows(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-	let i = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn placeRows(${FOLDED}) {
+	let i = ${PLACE};
 	if (i >= u.rows) { return; }
 	let row = rows[i];
 	var box = cells[2u * row.leaf];
@@ -306,8 +308,8 @@ fn isIn(j: u32, region: u32) -> bool {
 	return false;
 }
 /** What each root of one light brought to a region, once for the root. */
-@compute @workgroup_size(64) fn addRegions(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-	let i = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn addRegions(${FOLDED}) {
+	let i = ${PLACE};
 	if (i >= u.rows || rows[i].light != u.light) { return; }
 	let cell = placeOf[i];
 	if (cell == NONE) { return; }
@@ -338,8 +340,8 @@ fn isIn(j: u32, region: u32) -> bool {
 	}
 }
 /** The regions that were lit, one after another. */
-@compute @workgroup_size(64) fn packRegions(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-	let idx = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn packRegions(${FOLDED}) {
+	let idx = ${PLACE};
 	if (idx >= u.items) { return; }
 	let at_ = ${PILOT_REGION_WORDS}u * idx;
 	let count = atomicLoad(&sums[at_]);
@@ -347,7 +349,7 @@ fn isIn(j: u32, region: u32) -> bool {
 	let to = atomicAdd(&made[0], 1u);
 	atomicAdd(&made[1u + u.light], 1u);
 	if (to >= u.room) { return; }
-	packed[${PILOT_PACKED_WORDS}u * to] = g.x;
+	packed[${PILOT_PACKED_WORDS}u * to] = idx;
 	packed[${PILOT_PACKED_WORDS}u * to + 1u] = count | (u.light << 24u);
 	for (var k = 0u; k < 8u; k++) {
 		let value = f32(atomicLoad(&sums[at_ + 2u + 2u * k])) * 4294967296. + f32(atomicLoad(&sums[at_ + 1u + 2u * k]));
@@ -374,7 +376,8 @@ struct Uniforms {
 @group(0) @binding(5) var<storage, read_write> roots: array<u32>;
 @group(0) @binding(6) var<storage, read_write> rows: array<vec4u>;
 
-@compute @workgroup_size(64) fn keepRows(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn keepRows(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	let old = ${PILOT_ROOT_WORDS}u * (u.before + g.x);
 	let state = oldRoots[old + 3u];

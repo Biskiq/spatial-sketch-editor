@@ -10,6 +10,7 @@
  * Undecided pixels (rare CPU-only fallbacks) are reported via a tiny 16-byte status
  * header + sparse pixel list, traced on CPU, and patched directly into `tileAccum`.
  */
+import { FOLDED, groupsOf, PLACE } from './folding';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { TileBlock } from '../transport/tile-block';
 import {
@@ -50,7 +51,8 @@ struct AccUniforms {
 @group(0) @binding(4) var<storage, read_write> statusOut: array<atomic<u32>>;
 
 ${SOUND_WGSL}
-@compute @workgroup_size(64) fn accumulateResidentTile(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn accumulateResidentTile(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= au.count) { return; }
 	let pixel = batchPixels[g.x];
 	let at = ${SUM_ROWS}u * g.x;
@@ -97,7 +99,8 @@ struct PatchUniforms {
 @group(0) @binding(2) var<storage, read> patchData: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> patchTarget: array<vec4f>;
 
-@compute @workgroup_size(64) fn patchResidentPixels(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn patchResidentPixels(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= pu.count) { return; }
 	let pixel = patchPixels[g.x];
 	let src = g.x * ${ACCUM_VEC4}u;
@@ -216,7 +219,8 @@ fn pixelContrastU8(idx: u32) -> u32 {
 	return u32(encoded);
 }
 
-@compute @workgroup_size(64) fn computeContrastU8(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn computeContrastU8(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= cu.words) { return; }
 	let p0 = g.x * 4u;
 	let b0 = pixelContrastU8(p0);
@@ -509,7 +513,7 @@ export async function openResidentTileDisplay(input: {
 				const pass = enc.beginComputePass();
 				pass.setPipeline(compiled.accPipeline);
 				pass.setBindGroup(0, group);
-				pass.dispatchWorkgroups(Math.ceil(count / 64));
+				pass.dispatchWorkgroups(...groupsOf(count, device));
 				pass.end();
 				const batch = { pixels: pixelsBuf, sums: sumsBuf, count, samples };
 				layers.add(enc, batch, headerReadBuf, 16);
@@ -624,7 +628,7 @@ export async function openResidentTileDisplay(input: {
 				const pass = enc.beginComputePass();
 				pass.setPipeline(compiled.patchPipeline);
 				pass.setBindGroup(0, group);
-				pass.dispatchWorkgroups(Math.ceil(count / 64));
+				pass.dispatchWorkgroups(...groupsOf(count, device));
 				pass.end();
 				device.queue.submit([enc.finish()]);
 				return await layers.addBlock(block);
@@ -714,7 +718,7 @@ export async function openResidentTileDisplay(input: {
 				const pass = enc.beginComputePass();
 				pass.setPipeline(compiled.contrastPipeline);
 				pass.setBindGroup(0, group);
-				pass.dispatchWorkgroups(Math.ceil(words / 64));
+				pass.dispatchWorkgroups(...groupsOf(words, device));
 				pass.end();
 				enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, bytes);
 				device.queue.submit([enc.finish()]);

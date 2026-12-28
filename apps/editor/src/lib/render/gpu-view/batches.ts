@@ -222,6 +222,7 @@ export async function openBatches(options: {
 			const pacer = createPacer(device, pace, options.onDone);
 			const most = Math.min(
 				Math.floor((BATCH * SUM_ROWS) / rows),
+				64 * device.limits.maxComputeWorkgroupsPerDimension,
 				list ? BATCH : Number.POSITIVE_INFINITY,
 			);
 			const reads = slots.map(() => Promise.resolve(true));

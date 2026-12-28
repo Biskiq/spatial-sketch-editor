@@ -7,6 +7,7 @@
  * `metaOut`). Performs ONE single readback per source at milestone seal and falls back cleanly
  * to CPU `traceForwardRoot` for any undecided root (`< 0.1%`).
  */
+import { groupsOf } from '../gpu-view/folding';
 import {
 	traceForwardRoot,
 	validateForwardProducerBinding,
@@ -1448,7 +1449,7 @@ export function createGpuResidentPhotons(options: {
 									pass.setPipeline(pipeline);
 									for (const [k, piece] of pieces.entries()) {
 										pass.setBindGroup(0, bound, [k * UNIFORM_STRIDE]);
-										pass.dispatchWorkgroups(Math.ceil(piece / 64));
+										pass.dispatchWorkgroups(...groupsOf(piece, device));
 									}
 									pass.end();
 									const submitted = units;
@@ -1704,7 +1705,7 @@ export function createGpuResidentPhotons(options: {
 							const pass = enc.beginComputePass();
 							pass.setPipeline(pipeline);
 							pass.setBindGroup(0, group, [0]);
-							pass.dispatchWorkgroups(Math.ceil(piece / 64));
+							pass.dispatchWorkgroups(...groupsOf(piece, device));
 							pass.end();
 							first += piece;
 							await pacer.submit(enc.finish(), piece);

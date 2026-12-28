@@ -994,15 +994,23 @@ export class DiffuseEngine {
 		const solved = async (from: Float64Array | null, caustic: Float64Array | null) => {
 			if (isHeld(operator) && !accelerator && o.solver === 'sweep') {
 				const b = h0.map((v, k) => rho[k]! * v + (caustic?.[k] ?? 0));
-				const there = await solveHeld(operator, send, b, from, o.tolerance, checkpoint);
-				if (there.solution) return there.solution;
-				from = there.near ?? from;
+				const held = await solveHeld(operator, send, b, from, o.tolerance, checkpoint);
+				if (held.solution) return held.solution;
+				from = held.near ?? from;
 			}
-			const own = await onHost();
-			const faster = (await ensureAccelerator()) ?? undefined;
-			return request.pause
-				? solveCooperative(own, send, h0, from, o, checkpoint, faster, caustic, rho)
-				: solve(own, send, h0, from, o, faster, caustic, rho);
+			const there = async (from: Float64Array | null) => {
+				const own = await onHost();
+				const faster = (await ensureAccelerator()) ?? undefined;
+				return request.pause
+					? solveCooperative(own, send, h0, from, o, checkpoint, faster, caustic, rho)
+					: solve(own, send, h0, from, o, faster, caustic, rho);
+			};
+			const found = await there(from);
+			if (!entries?.off || found.status === 'converged') return found;
+			// How far the entries of the device may be off leaves too little room for a proof.
+			entries = await ownOperator();
+			accelerator = null;
+			return there(allFinite(found.x) ? found.x : from);
 		};
 		let ordinaryReused = false;
 		if (wantOrdinaryClosure) {

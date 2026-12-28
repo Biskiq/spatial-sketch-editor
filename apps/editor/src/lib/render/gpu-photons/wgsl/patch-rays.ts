@@ -2,6 +2,7 @@
  * WS9 · what straight rays between surfaces meet: the rays that D1 exchanges light along, those a
  * point looks along, and those towards a lamp. The rules are those of `diffuse/exchange.ts`.
  */
+import { FOLDED, PLACE } from '../../gpu-view/folding';
 import { INTERSECT_WGSL } from '../../gpu-view/wgsl/intersect';
 import { MATERIALS_WGSL } from '../../gpu-view/wgsl/materials';
 import { PATCH_AT_WGSL } from '../../gpu-view/wgsl/patch-at';
@@ -109,7 +110,8 @@ struct Uniforms {
 	RAY_ANSWER_WGSL,
 	/* wgsl */ `
 @compute @workgroup_size(64)
-fn castRays(@builtin(global_invocation_id) id: vec3u) {
+fn castRays(${FOLDED}) {
+	let id = vec2u(${PLACE}, 0u);
 	if (id.x >= u.count) { return; }
 	let i = u.first + id.x;
 	let a = asked[2u * i];

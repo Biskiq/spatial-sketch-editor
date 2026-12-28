@@ -121,7 +121,7 @@ export type LinkSolve = {
 export type LinkSolution = {
 	readonly x: Float64Array;
 	readonly residual: number;
-	/** No value is further from the solution of these very links, rounding on the device included. */
+	/** No value is further from the solution of the operator in 64 bits, balance and rounding included. */
 	readonly bound: number;
 	readonly q: number;
 	readonly steps: number;
@@ -132,8 +132,13 @@ export type LinkSolution = {
 export type HeldLinks = {
 	there(): boolean;
 	/** Brings to the host of each its row and its patch, in ascending order, and what it gives over
-	 * for three colours and nothing. Both directions have the same. */
-	rows(): Promise<{ readonly ends: Uint32Array; readonly gives: Float32Array } | null>;
+	 * for three colours and nothing. Both directions have the same. The logarithm of each is within
+	 * the sum of what `off` has for both its rows, four numbers each, of that of the balance in full. */
+	rows(): Promise<{
+		readonly ends: Uint32Array;
+		readonly gives: Float32Array;
+		readonly off: Float32Array;
+	} | null>;
 	/** Solves for the light that patches send. */
 	solve(asked: LinkSolve): Promise<LinkSolution | null>;
 };
@@ -146,12 +151,18 @@ export type OwnLinks = {
 	readonly rows: Float32Array;
 	/** The part of each row by the number of its first row; four per row, for three colours and nothing. */
 	readonly parts: Uint32Array;
-	/** Rows whose parts were as in the assembly before, and kept their scales from it. */
+	/** Rows whose parts were as in the assembly before, and kept what they gave in it. */
 	readonly keptRows: number;
 	/** Steps of scaling, and how many rows and colours those left unsettled. */
 	readonly steps: number;
 	readonly off: number;
-	/** What of those the host balanced in 64 bits, and what became of each part. */
+	/** Steps towards a proof of how far the scales are off, what of it came to the host, and how long it took. */
+	readonly proof: {
+		readonly walks: number;
+		readonly bytes: number;
+		readonly milliseconds: number;
+	};
+	/** What the host balanced in 64 bits, for want of rest or of a proof, and what became of each part. */
 	readonly host: {
 		readonly rows: number;
 		readonly links: number;
@@ -185,8 +196,9 @@ export type ResidentRays = {
 	links(asked: {
 		/** Each point with its patch. */
 		readonly chunks: readonly { readonly key: string; readonly patch: number }[];
-		/** Of each patch the area that a ray of weight one stands for. */
-		readonly areas: Float64Array;
+		/** Of each patch the area that it covers, and the share of it that a ray of weight one has. */
+		readonly covered: Float64Array;
+		readonly shares: Float64Array;
 		/** Of each patch a name that lasts from one assembly to the next. */
 		readonly names: readonly string[];
 		readonly fog: Fog;

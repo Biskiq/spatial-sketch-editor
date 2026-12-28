@@ -9,6 +9,7 @@
  * or `> MAX_PENDING_DEPS` deposits) leaves zero partial state in the accumulators
  * and appends its root index to `undecidedList` for exact CPU fallback.
  */
+import { FOLDED, PLACE } from '../../gpu-view/folding';
 import { HASH_WGSL } from '../../gpu-view/wgsl/random';
 import { INTERSECT_WGSL } from '../../gpu-view/wgsl/intersect';
 import { MATERIALS_WGSL } from '../../gpu-view/wgsl/materials';
@@ -911,7 +912,8 @@ fn shownOf(dep: PendingDep) -> vec3f {
 	return rgb;
 }
 
-@compute @workgroup_size(64) fn tracePhotonsResident(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn tracePhotonsResident(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	walkRoot(u.first + g.x);
 

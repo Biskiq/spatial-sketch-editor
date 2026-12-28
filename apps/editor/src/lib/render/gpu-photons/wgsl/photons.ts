@@ -4,6 +4,7 @@
  * A path that these kernels cannot settle says so and is traced again by the CPU, all of it. What
  * it left behind until then does not count.
  */
+import { FOLDED, PLACE } from '../../gpu-view/folding';
 import { HASH_WGSL } from '../../gpu-view/wgsl/random';
 import { INTERSECT_WGSL } from '../../gpu-view/wgsl/intersect';
 import { MATERIALS_WGSL } from '../../gpu-view/wgsl/materials';
@@ -603,7 +604,8 @@ fn step() -> bool {
 	return meet(h, s);
 }
 
-@compute @workgroup_size(64) fn tracePhotons(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn tracePhotons(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	root = u.first + g.x;
 	let ask = asked[root];

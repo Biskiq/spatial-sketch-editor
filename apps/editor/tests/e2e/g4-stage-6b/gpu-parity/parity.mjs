@@ -10,6 +10,7 @@
  *
  * The light between the patches is noisy and every picture reads one solution of it, so the pictures
  * of both read the same one, and the solves are compared apart, over repeats. Needs WebGPU.
+ * `GROUPS=<n>` allows no more groups along one dimension.
  */
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -28,6 +29,7 @@ import {
 	storeRoot,
 	writeJsonAtomic,
 } from '../../../../../../tools/qualification/qei.mjs';
+import { fewGroups, GROUPS } from '../few-groups.mjs';
 import { generatorOf } from '../generator.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -250,6 +252,7 @@ try {
 	const errors = [];
 	try {
 		const page = await browser.newPage();
+		if (GROUPS) await page.addInitScript(fewGroups, GROUPS);
 		page.on('pageerror', (error) => errors.push(String(error).slice(0, 500)));
 		await page.route('**/parity/*.{json,bin}', (route) =>
 			route.fulfill({ path: join(folder, route.request().url().split('/').pop()) }),

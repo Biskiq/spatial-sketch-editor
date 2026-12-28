@@ -22,7 +22,7 @@ import {
 	type PatchSet,
 	type RayRow,
 } from './exchange';
-import { disagreement, shared } from './operator';
+import { coveredArea, disagreement, shared } from './operator';
 import type { DiffuseWork } from './passes';
 import { newPortalStats, PortalGuide } from './portal';
 import { streamForKey, vec3 } from './random';
@@ -361,10 +361,9 @@ export function residentLinks(
 			return { key: chunkKey(names[patch]!, c), patch };
 		}),
 	);
-	const areas = Float64Array.from(set.patches, ({ area }, i) =>
-		rows[i]!.cast ? area / rows[i]!.cast : 0,
-	);
-	const asked = { chunks, areas, names, fog, most: Math.max(1, most), checkpoint };
+	const covered = coveredArea(set, { rows, patchAt });
+	const shares = Float64Array.from(rows, ({ accepted }) => (accepted ? 1 / accepted : 0));
+	const asked = { chunks, covered, shares, names, fog, most: Math.max(1, most), checkpoint };
 	if (!reweighed) return rays.links(asked);
 	const dimmed: number[] = [];
 	for (const [patch, { chunks: own, weigh }] of rows.entries())

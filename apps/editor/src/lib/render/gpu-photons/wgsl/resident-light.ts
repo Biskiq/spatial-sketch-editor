@@ -1,4 +1,5 @@
 /** G4 · kernels over the light of a solve, which stays on the GPU as exact 64-bit integers. */
+import { FOLDED, PLACE } from '../../gpu-view/folding';
 import { CELL } from '../../gpu-view/receiver-pack';
 
 /** Values of a cell that its response takes: three moments, its power, and twelve bands of three. */
@@ -83,11 +84,8 @@ struct Raise {
 @group(0) @binding(3) var<storage, read_write> lanes: array<vec2f>;
 
 /** Adds light to lanes of densities, weighing each replicate. */
-@compute @workgroup_size(64) fn raise(
-	@builtin(global_invocation_id) g: vec3u,
-	@builtin(num_workgroups) nw: vec3u,
-) {
-	let idx = g.y * nw.x * 64u + g.x;
+@compute @workgroup_size(64) fn raise(${FOLDED}) {
+	let idx = ${PLACE};
 	if (idx >= ra.cells * ra.lanes) { return; }
 	let one = bitcast<f32>(ra.oneBits);
 	let lane = idx / ra.cells;
@@ -125,7 +123,8 @@ struct Tally {
 @group(0) @binding(4) var<storage, read_write> tallies: array<vec2f>;
 
 /** What the cells of a slot hold together, of every replicate. */
-@compute @workgroup_size(64) fn tally(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn tally(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= ta.slots * ta.replicates) { return; }
 	let one = bitcast<f32>(ta.oneBits);
 	let slot = g.x / ta.replicates;
@@ -167,7 +166,8 @@ struct Spread {
 @group(0) @binding(5) var<storage, read_write> scales: array<atomic<u32>>;
 
 /** Adds the variance of the mean of each slot, and finds the largest mean of each objective. */
-@compute @workgroup_size(64) fn spread(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn spread(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= sp.slots) { return; }
 	let one = bitcast<f32>(sp.oneBits);
 	let row = 6u * g.x;
@@ -209,14 +209,16 @@ fn powerOf(cell: u32) -> f32 {
 	let at = solved[pg.power * pg.cells + cell];
 	return at.x + at.y;
 }
-@compute @workgroup_size(64) fn findPeak(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn findPeak(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x < pg.cells) { atomicMax(&peak, bitcast<u32>(max(0., powerOf(g.x)))); }
 }
 /**
  * Rounds solved lanes into a page; a response is kept where its cell has power. The lane of the power
  * is among these, or already in the page.
  */
-@compute @workgroup_size(64) fn fillPage(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn fillPage(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= pg.cells) { return; }
 	var lit = true;
 	if (pg.power == 0xfffffffeu) {
@@ -236,7 +238,8 @@ struct Squares { cells: u32, lanes: u32, oneBits: u32, _p0: u32 }
 @group(0) @binding(3) var<storage, read_write> squareSums: array<vec2f>;
 
 /** Area times square of each lane, over all cells. */
-@compute @workgroup_size(64) fn squares(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn squares(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= sq.lanes) { return; }
 	let one = bitcast<f32>(sq.oneBits);
 	var sum = vec2f(0.);
@@ -249,7 +252,8 @@ struct Squares { cells: u32, lanes: u32, oneBits: u32, _p0: u32 }
 
 @group(0) @binding(4) var<storage, read> shown: array<f32>;
 /** The same of values as \`blend\` leaves them: three a cell. */
-@compute @workgroup_size(64) fn squaresOfAll(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn squaresOfAll(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= sq.lanes) { return; }
 	let one = bitcast<f32>(sq.oneBits);
 	var sum = vec2f(0.);
@@ -266,7 +270,8 @@ struct Blend { cells: u32, gain: f32, lane: u32, _p0: u32 }
 @group(0) @binding(2) var<storage, read_write> irradiance: array<f32>;
 
 /** Adds three values a cell of one source, from \`lane\` on, to those of all. */
-@compute @workgroup_size(64) fn blend(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn blend(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= bl.cells) { return; }
 	for (var c = 0u; c < 3u; c++) {
 		irradiance[3u * g.x + c] += bl.gain * pageIn[g.x * ${PAGE.stride}u + bl.lane + c];
@@ -283,7 +288,8 @@ struct Show { cells: u32, gain: f32, first: u32, cellsAt: u32, bandsAt: u32, _p0
 @group(0) @binding(5) var<storage, read> bandWorth: array<f32>;
 
 /** Adds one source to the cells of a view, in the layout that eye paths read. */
-@compute @workgroup_size(64) fn show(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn show(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= sh.cells) { return; }
 	let row = viewCells[g.x].x;
 	let o = sh.cellsAt + g.x;

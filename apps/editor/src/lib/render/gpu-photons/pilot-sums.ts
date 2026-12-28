@@ -6,6 +6,7 @@
  * every region that was lit. Roots that single precision cannot settle are traced on the CPU and join
  * the others. Where anything has no room, the whole answer is `null` and the CPU makes the pilots.
  */
+import { groupsOf } from '../gpu-view/folding';
 import { traceForwardRoot, validateForwardProducerBinding } from '../g4/forward-transport';
 import type { ForwardTransportContext } from '../g4/forward-transport';
 import type { ReceiverCell, ReceiverMesh } from '../g4/receiver-coverage';
@@ -636,11 +637,7 @@ export function createGpuPilotSums(options: {
 				const pass = encoder.beginComputePass();
 				pass.setPipeline(pipeline);
 				pass.setBindGroup(0, group);
-				const groups = Math.ceil(over / 64);
-				const maxWg = held.device.limits.maxComputeWorkgroupsPerDimension;
-				const wgX = Math.min(groups, maxWg);
-				const wgY = wgX > 0 ? Math.ceil(groups / wgX) : 0;
-				pass.dispatchWorkgroups(wgX, wgY);
+				pass.dispatchWorkgroups(...groupsOf(over, held.device));
 				pass.end();
 			}
 		}
@@ -966,7 +963,7 @@ export function createGpuPilotSums(options: {
 				const pass = encoder.beginComputePass();
 				pass.setPipeline(held.keep);
 				pass.setBindGroup(0, group);
-				pass.dispatchWorkgroups(Math.ceil(count / 64));
+				pass.dispatchWorkgroups(...groupsOf(count, held.device));
 				pass.end();
 			}
 		}
@@ -1175,7 +1172,7 @@ export function createGpuPilotSums(options: {
 							do {
 								const { count } = parts[i]!;
 								pass.setBindGroup(0, group, [i * UNIFORM_STRIDE]);
-								if (count) pass.dispatchWorkgroups(Math.ceil(count / 64));
+								if (count) pass.dispatchWorkgroups(...groupsOf(count, held.device));
 								units += count;
 								i++;
 							} while (i < parts.length && units + parts[i]!.count <= pace.units);

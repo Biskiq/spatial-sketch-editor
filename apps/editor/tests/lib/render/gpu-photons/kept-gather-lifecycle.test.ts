@@ -30,7 +30,7 @@ const world = (): SkyGather => ({
 	sheets: 'sheets',
 	sheetCount: 1,
 	grid: { min: [0, 0, 0], max: [2, 2, 2], scale: [4, 4, 4], cells: [8, 8, 8] },
-	places: [{ source: 0, name: 'sky', planes: 0, evidence: 0, quantum: 1 }],
+	places: [{ source: 0, name: 'sky', planes: 0, evidence: 0, quantum: 1, hasShown: false }],
 });
 
 function setup(limit = 2 ** 20) {

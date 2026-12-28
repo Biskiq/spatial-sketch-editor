@@ -175,6 +175,22 @@ export function contraction(op: Operator, rho: Float64Array, withheld: Uint8Arra
 	return q;
 }
 
+/** The most that entries which are off by `op.off` may add to `diag(rho) F x`; `null` where none is. */
+function strayOf(op: Operator, rho: Float64Array, x: Float64Array): Float64Array | null {
+	const { off } = op;
+	if (!off) return null;
+	const size = x.map(Math.abs);
+	const [own, theirs] = [new Float64Array(x.length), new Float64Array(x.length)];
+	exchangeMultiply(op, size, own);
+	exchangeMultiply(
+		op,
+		size.map((v, k) => v * off[k]!),
+		theirs,
+	);
+	// A share so small that what its exponential is over it is far less than a hundredth.
+	return own.map((v, k) => 1.01 * rho[k]! * (off[k]! * v + theirs[k]!));
+}
+
 const WEIGHT_TERMS = 64;
 
 type Weights = { readonly w: Float64Array; readonly q: number };
@@ -286,12 +302,15 @@ export function solve(
 	};
 	let norm = residual(op, rho, b, x, r);
 	let sweeps = 0;
-	const bound = () => {
-		if (!(q < 1)) return Infinity;
+	const bound = (stray: Float64Array | null = null, by = q) => {
+		if (!(by < 1)) return Infinity;
 		let weighted = 0;
-		for (let k = 0; k < r.length; k++) weighted = Math.max(weighted, Math.abs(r[k]!) / w[k]!);
-		return (peakWeight * weighted) / (1 - q);
+		for (let k = 0; k < r.length; k++)
+			weighted = Math.max(weighted, (Math.abs(r[k]!) + (stray?.[k] ?? 0)) / w[k]!);
+		return (peakWeight * weighted) / (1 - by);
 	};
+	/** Entries that are off take a part of the tolerance, so the residual may have half of it. */
+	const aim = () => (op.off ? 0.5 : 1) * target();
 	if (solver === 'cg') {
 		sweeps = drainSteps(conjugateSteps(op, rho, b, x, withheld, maxSweeps));
 		norm = residual(op, rho, b, x, r);
@@ -312,7 +331,7 @@ export function solve(
 			? new Multigrid(op, rho, b, withheld, active)
 			: null;
 	let fresh = false;
-	while ((bound() > target() || !settledLocally(r, x, tolerance)) && sweeps < maxSweeps) {
+	while ((bound() > aim() || !settledLocally(r, x, tolerance)) && sweeps < maxSweeps) {
 		if (mg?.enabled && sweeps + 2 <= maxSweeps) {
 			sweeps += mg.cycle(x, r);
 			norm = mg.lastNorm;
@@ -326,7 +345,11 @@ export function solve(
 	}
 	norm = residual(op, rho, b, x, r);
 	const anyWithheld = withheld.some(Boolean);
-	const finalBound = bound();
+	const slack = strayOf(op, rho, w);
+	const finalBound = bound(
+		strayOf(op, rho, x),
+		slack ? slack.reduce((most, v, k) => Math.max(most, q + v / w[k]!), q) : q,
+	);
 	const finite =
 		allFinite(x) &&
 		allFinite(b) &&
@@ -408,12 +431,15 @@ export async function solveCooperative(
 	};
 	let norm = residual(op, rho, b, x, r);
 	let sweeps = 0;
-	const bound = () => {
-		if (!(q < 1)) return Infinity;
+	const bound = (stray: Float64Array | null = null, by = q) => {
+		if (!(by < 1)) return Infinity;
 		let weighted = 0;
-		for (let k = 0; k < r.length; k++) weighted = Math.max(weighted, Math.abs(r[k]!) / w[k]!);
-		return (peakWeight * weighted) / (1 - q);
+		for (let k = 0; k < r.length; k++)
+			weighted = Math.max(weighted, (Math.abs(r[k]!) + (stray?.[k] ?? 0)) / w[k]!);
+		return (peakWeight * weighted) / (1 - by);
 	};
+	/** Entries that are off take a part of the tolerance, so the residual may have half of it. */
+	const aim = () => (op.off ? 0.5 : 1) * target();
 	if (options.solver === 'cg') {
 		sweeps = await runWith(conjugateSteps(op, rho, b, x, withheld, options.maxSweeps), checkpoint);
 		norm = residual(op, rho, b, x, r);
@@ -431,7 +457,7 @@ export async function solveCooperative(
 			: null;
 	let fresh = false;
 	while (
-		(bound() > target() || !settledLocally(r, x, options.tolerance)) &&
+		(bound() > aim() || !settledLocally(r, x, options.tolerance)) &&
 		sweeps < options.maxSweeps
 	) {
 		if (mg?.enabled && sweeps + 2 <= options.maxSweeps) {
@@ -448,7 +474,11 @@ export async function solveCooperative(
 	}
 	norm = residual(op, rho, b, x, r);
 	const anyWithheld = withheld.some(Boolean);
-	const finalBound = bound();
+	const slack = strayOf(op, rho, w);
+	const finalBound = bound(
+		strayOf(op, rho, x),
+		slack ? slack.reduce((most, v, k) => Math.max(most, q + v / w[k]!), q) : q,
+	);
 	const finite =
 		allFinite(x) &&
 		allFinite(b) &&

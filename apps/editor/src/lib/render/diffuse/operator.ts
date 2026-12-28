@@ -57,7 +57,7 @@ type Totals = {
 	/** How each part of the exchange balanced, per channel. Empty for `clamp`. */
 	balance: readonly BalanceReport[];
 	/** What the device did, where it assembled and balanced this. `balance` then has what it left. */
-	device?: Pick<OwnLinks, 'steps' | 'off' | 'host' | 'keptRows'>;
+	device?: Pick<OwnLinks, 'steps' | 'off' | 'proof' | 'host' | 'keptRows'>;
 	bytes: number;
 };
 export type Operator = Totals & {
@@ -67,6 +67,11 @@ export type Operator = Totals & {
 	value: Float64Array;
 	/** Per-entry F for each channel when a chromatic chord is present. */
 	valueRgb?: Float64Array;
+	/**
+	 * Where the entries are not those of the balance in 64 bits: the logarithm of each is within the
+	 * sum of this for its patches of that, three colours each. A bound of the light counts it in.
+	 */
+	off?: Float64Array;
 };
 /** An operator whose entries stay on the device that assembled it. */
 export type HeldOperator = Totals & {
@@ -431,7 +436,7 @@ export function operatorOfLinks(
 	generation: number,
 	links: OwnLinks,
 ): HeldOperator {
-	const { count, rows, parts, steps, off, host, keptRows, components, held } = links;
+	const { count, rows, parts, steps, off, proof, host, keptRows, components, held } = links;
 	const n = set.patches.length;
 	const channels = chromaticSums(exchange) ? 3 : 1;
 	const area = coveredArea(set, exchange);
@@ -471,7 +476,7 @@ export function operatorOfLinks(
 			components: components.filter(({ channel }) => channel === c),
 			member: new Int32Array(0),
 		})),
-		device: { steps, off, host, keptRows },
+		device: { steps, off, proof, host, keptRows },
 		bytes:
 			3 * n * 8 + parts.byteLength + (rowSumRgb?.byteLength ?? 0) + (observedRgb?.byteLength ?? 0),
 	};
@@ -485,6 +490,10 @@ export async function operatorRows(op: AnyOperator): Promise<Operator | null> {
 	const { links, nonzeros, parts, ...totals } = op;
 	const { n, area } = op;
 	const { ends, gives } = read;
+	const off = Float64Array.from(
+		{ length: 3 * n },
+		(_, k) => read.off[4 * Math.floor(k / 3) + (k % 3)]!,
+	);
 	const rowPtr = new Int32Array(n + 1);
 	const col = new Int32Array(nonzeros);
 	const value = new Float64Array(nonzeros);
@@ -511,6 +520,7 @@ export async function operatorRows(op: AnyOperator): Promise<Operator | null> {
 		col,
 		value,
 		...(valueRgb ? { valueRgb } : {}),
+		off,
 		rowSum,
 		...(rowSumRgb ? { rowSumRgb } : {}),
 		bytes:
@@ -518,6 +528,7 @@ export async function operatorRows(op: AnyOperator): Promise<Operator | null> {
 			rowPtr.byteLength +
 			col.byteLength +
 			value.byteLength +
+			off.byteLength +
 			(6 * 8 + 1) * n +
 			(valueRgb?.byteLength ?? 0),
 	};

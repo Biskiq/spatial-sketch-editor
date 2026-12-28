@@ -4,6 +4,7 @@
  *
  * A path that the GPU cannot settle needs the CPU, and then `solvePatches` does all of it.
  */
+import { FOLDED, groupsOf, PLACE } from './folding';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import {
@@ -46,7 +47,8 @@ struct Uniforms { count: u32, first: u32, links: u32, _p: u32 }
 @group(0) @binding(3) var<storage, read> rowOf: array<u32>;
 @group(0) @binding(4) var<storage, read> shown: array<f32>;
 
-@compute @workgroup_size(64) fn keepReading(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn keepReading(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	var light = traced[${PATCH_ROWS}u * g.x];
 	let more = traced[${PATCH_ROWS}u * g.x + 1u];
@@ -65,7 +67,8 @@ struct Uniforms { count: u32, first: u32, links: u32, _p: u32 }
 /** Sum and squares, then how many landed, the factor, whether one is undecided and that it was summed. */
 @group(0) @binding(6) var<storage, read_write> folded: array<vec4f>;
 
-@compute @workgroup_size(64) fn fold(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn fold(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	let span = spans[g.x];
 	var sum = vec4f(0.);
@@ -92,7 +95,8 @@ struct Uniforms { count: u32, first: u32, links: u32, _p: u32 }
 @group(0) @binding(8) var<storage, read> x: array<vec4f>;
 @group(0) @binding(9) var<storage, read_write> next: array<vec4f>;
 
-@compute @workgroup_size(64) fn bounce(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn bounce(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	let span = spans[g.x];
 	var sum = vec3f(0.);
@@ -201,7 +205,7 @@ export async function createPatchLightSolver(
 				const pass = encoder.beginComputePass();
 				pass.setPipeline(pipelines[kernel]);
 				pass.setBindGroup(0, group);
-				pass.dispatchWorkgroups(Math.ceil(words[0] / 64));
+				pass.dispatchWorkgroups(...groupsOf(words[0], device));
 				pass.end();
 			};
 			const bring = async (parts: readonly GpuBuffer[], size: number) => {

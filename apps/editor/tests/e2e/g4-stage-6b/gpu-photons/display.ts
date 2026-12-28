@@ -259,6 +259,7 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 		const held = isHeld(a.state.operator);
 		const [p, q] = [(await operatorRows(a.state.operator))!, (await operatorRows(b.state.operator))!];
 		if (result === 'cancelled') throw new Error('cancelled');
+		if (!p || !q) throw new Error('the exchange cannot be read back');
 		// The same links in 64 bits, to far less than the tolerance: no light may be further off than was proved.
 		const { rho, send = rho, h0 } = result.patches;
 		const exact = solveExactly(p, send, h0, null, { tolerance: 1e-11, maxSweeps: 4000, solver: 'sweep' }, undefined, null, rho);

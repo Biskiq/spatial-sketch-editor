@@ -48,7 +48,6 @@ import { holdTable, type SharedTable } from '../gpu-view/shared-tables';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import type { Fog } from '../weather/bounds';
-import { WEIGHT_STEP } from '../diffuse/exchange';
 import {
 	assembleLinks,
 	type LinkBuffers,
@@ -349,6 +348,8 @@ export function createResidentDisplay(options: {
 		links: LinkBuffers;
 		/** Of each row, the patch. */
 		readonly names: readonly string[];
+		/** And the area that a ray of weight one stood for, in full: what 32 bits hold is not enough. */
+		readonly areas: Float64Array;
 		readonly signature: { readonly chunks: number; readonly dimmed: boolean };
 		close(): void;
 		bytes(): number;
@@ -664,7 +665,8 @@ export function createResidentDisplay(options: {
 			words[UNIFORMS.indexOf(key as Uniform)] = value;
 		for (let done = 0; done < total; ) {
 			await input.checkpoint?.();
-			const most = KERNELS[name].points ? 65_535 : 64 * 65_535;
+			const groups = device.limits.maxComputeWorkgroupsPerDimension;
+			const most = KERNELS[name].points ? groups : 64 * groups;
 			const count = Math.min(total - done, most, Math.max(1, Math.floor(pace.units / each)));
 			words[UNIFORMS.indexOf('first')] = (input.first ?? 0) + done;
 			words[UNIFORMS.indexOf('count')] = count;
@@ -1738,7 +1740,7 @@ export function createResidentDisplay(options: {
 		if (asked.chunks.some(({ key }) => !own.places.has(key))) return null;
 		await turnTo(kernels, store, own);
 		own.used = ++clock;
-		const { chunks, areas, fog, dimmed, most, names, checkpoint } = asked;
+		const { chunks, covered, shares, fog, dimmed, most, names, checkpoint } = asked;
 		const list = new Uint32Array(2 * chunks.length + 4 * AIR_ROWS * (fog?.length ?? 0));
 		for (const [i, { key, patch }] of chunks.entries())
 			list.set([own.places.get(key)!.id, patch], 2 * i);
@@ -1746,6 +1748,7 @@ export function createResidentDisplay(options: {
 		const patchAt = new Uint32Array(seatCount(own.seats)).fill(NOBODY);
 		for (const [i, seat] of own.seats.of.entries()) patchAt[seat] = i;
 		const table = (name: Tables) => store.held.get(name)!.buffer;
+		const areas = covered.map((area, i) => area * shares[i]!);
 		let mine = scope(store);
 		// Match equivalent solve generations (same chunk count and dimmed/spectral mode) BEFORE
 		// evicting old entries, so first-look compares against prior first-look and final-look
@@ -1773,8 +1776,14 @@ export function createResidentDisplay(options: {
 		let before = null;
 		if (latest) {
 			const then = new Map(latest.names.map((name, row) => [name, row]));
-			const rowOf = Uint32Array.from(names, (name) => then.get(name) ?? NO_ROW);
-			before = { links: latest.links, rowOf };
+			const rowOf = Uint32Array.from(names, (name, i) => {
+				const row = then.get(name);
+				return row !== undefined && latest.areas[row] === areas[i] ? row : NO_ROW;
+			});
+			// Rows are balanced in their order, so in another one they may come to other last bits.
+			let last = -1;
+			const ascends = rowOf.every((row) => row === NO_ROW || (row > last && ((last = row), true)));
+			if (ascends) before = { links: latest.links, rowOf };
 		}
 		for (let from = roomy ? before : null; ; from = null, mine = scope(store)) {
 			const keep = scope(store, 'reproducible-cache');
@@ -1793,7 +1802,8 @@ export function createResidentDisplay(options: {
 						chunks: chunks.length,
 						airs: fog?.length ?? 0,
 						patchAt,
-						steps: Float32Array.from(areas, (area) => area * WEIGHT_STEP),
+						covered,
+						shares,
 						dimmed: dimmed ?? null,
 						most,
 						before: from,
@@ -1812,7 +1822,10 @@ export function createResidentDisplay(options: {
 					return null;
 				}
 				const { links: buffers, ...rest } = made;
-				return { ...rest, held: hold(store, operator, buffers, keep, spare, names, signature) };
+				return {
+					...rest,
+					held: hold(store, operator, buffers, keep, spare, { names, areas, signature }),
+				};
 			} catch (error) {
 				keep.close();
 				spare.close();
@@ -1833,12 +1846,11 @@ export function createResidentDisplay(options: {
 		buffers: LinkBuffers,
 		keep: Scope,
 		spare: Scope,
-		names: readonly string[],
-		signature: { readonly chunks: number; readonly dimmed: boolean },
+		about: Pick<Held, 'names' | 'areas' | 'signature'>,
 	): HeldLinks {
-		const { patches, count, rows, pairs, gives, settled } = buffers;
+		const { patches, count, rows, pairs, gives, room, settled } = buffers;
 		let memory: SolveMemory | null = null;
-		let bytes = rows.size + pairs.size + gives.size;
+		let bytes = rows.size + pairs.size + gives.size + room.size;
 		const id = `${OWNER}:${++serial}`;
 		/** What the next assembly may go by goes first when room runs short: it only saves work. */
 		const kept = `${id}:settled`;
@@ -1850,8 +1862,7 @@ export function createResidentDisplay(options: {
 		const own = {
 			device,
 			links: buffers,
-			names,
-			signature,
+			...about,
 			close() {
 				if (!held.delete(own)) return;
 				capacity?.unregisterCache(id);
@@ -1915,13 +1926,15 @@ export function createResidentDisplay(options: {
 			there,
 			rows: () =>
 				use(async (mine) => {
-					const [ends, area] = await Promise.all([
+					const [ends, area, off] = await Promise.all([
 						mine.read(pairs, 8 * Math.max(1, count)),
 						mine.read(gives, 16 * Math.max(1, count)),
+						mine.read(room, 16 * patches),
 					]);
 					return {
 						ends: new Uint32Array(ends).subarray(0, 2 * count),
 						gives: new Float32Array(area).subarray(0, 4 * count),
+						off: new Float32Array(off).subarray(0, 4 * patches),
 					};
 				}),
 			solve: (asked) =>

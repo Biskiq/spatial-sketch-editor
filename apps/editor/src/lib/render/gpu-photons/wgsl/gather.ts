@@ -2,6 +2,7 @@
  * WS9 · light gathered at the receiver, on the GPU: `receiver-gather.ts` and `reflected-gather.ts`
  * with the same draws. One item is one cell in one batch, and leaves every sample that brought light.
  */
+import { FOLDED, PLACE } from '../../gpu-view/folding';
 import { GATHERED_PLANE } from '../../g4/solve-help';
 import { SPECTRAL_BUNDLE_LANES } from '../../g4/wavelength-lanes';
 import { HASH_WGSL } from '../../gpu-view/wgsl/random';
@@ -84,7 +85,8 @@ const LEAVE_WGSL = /* wgsl */ `	var sum = 0.;
 
 const CELLS_WGSL = (
 	laws: GatherLaws,
-) => /* wgsl */ `@compute @workgroup_size(64) fn gatherCells(@builtin(global_invocation_id) g: vec3u) {
+) => /* wgsl */ `@compute @workgroup_size(64) fn gatherCells(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	item = u.first + g.x;
 	let what = asked[2u * item];
@@ -840,9 +842,10 @@ var<workgroup> wgGatherF32b: array<f32, 64>;
 
 /** Single-writer direct gather: one thread owns one (cell, batch) with workgroup coalescing of U-bands & sheet totals. */
 @compute @workgroup_size(64) fn gatherDirectReduced(
-	@builtin(global_invocation_id) g: vec3u,
+	${FOLDED},
 	@builtin(local_invocation_id) lid: vec3u,
 ) {
+	let g = vec2u(${PLACE}, 0u);
 	let inBounds = g.x < u.count;
 	backsBlock = true;
 	reduceMode = true;

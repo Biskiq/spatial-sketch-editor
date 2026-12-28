@@ -1,4 +1,5 @@
 /** WS8 · runs the average over neighbours (`transport/bounce-filter.ts`) on the GPU. */
+import { groupsOf } from './folding';
 import type { OpticalCapacity } from '../optics/capacity';
 import { BOUNCE_KERNEL, type BounceFilter } from '../transport/bounce-filter';
 import {
@@ -84,7 +85,6 @@ export async function createGpuFilter(
 		const sizes = [32 * count, values, values];
 		const { limits } = device;
 		if (Math.max(...sizes) > limits.maxStorageBufferBindingSize) return false;
-		if (Math.max(count, pixels) > GROUP * limits.maxComputeWorkgroupsPerDimension) return false;
 		const gpu = sizes.reduce((sum, size) => sum + size, 0);
 		const lease = capacity?.reserve(OWNER, { gpu, cpu: 0 }, 'job-scratch') ?? null;
 		if (capacity && !lease) return false;
@@ -120,7 +120,7 @@ export async function createGpuFilter(
 				});
 				groups.push(group);
 				pass.setBindGroup(0, group);
-				pass.dispatchWorkgroups(Math.ceil(items / GROUP));
+				pass.dispatchWorkgroups(...groupsOf(items, device));
 				pass.end();
 			};
 			const waiting: Promise<void>[] = [];

@@ -15,6 +15,7 @@
  *   appear, or the certified bound exceeds tolerance so the caller falls back to CPU FP64
  *   or withholds cleanly.
  */
+import { FOLDED, folded, groupsOf, PLACE } from '../gpu-view/folding';
 import type { Operator } from '../diffuse/operator';
 import { operatorValue } from '../diffuse/operator';
 import {
@@ -240,7 +241,8 @@ struct ProjectUniforms {
 @group(0) @binding(5) var<storage, read> cellIrradiance: array<f32>;
 @group(0) @binding(6) var<storage, read_write> causticRhsOut: array<f32>;
 
-@compute @workgroup_size(64) fn projectQToPatches(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn projectQToPatches(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= pu.patchCount) { return; }
 	let p = g.x;
 	var sumRhs = vec3f(0.0);
@@ -289,7 +291,8 @@ struct D1Uniforms {
 /** Per-patch stats for certification reduction: [maxWeightedR, maxWeightedX, maxAbsR, bad] */
 @group(0) @binding(8) var<storage, read_write> statsOut: array<vec4f>;
 
-@compute @workgroup_size(64) fn d1JacobiStep(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn d1JacobiStep(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= du.patchCount) { return; }
 	let i = g.x;
 	let e0 = rowPtr[i];
@@ -625,7 +628,7 @@ export async function createGpuD1Solver(
 			const pass = enc.beginComputePass();
 			pass.setPipeline(projectPipeline);
 			pass.setBindGroup(0, group);
-			pass.dispatchWorkgroups(Math.ceil(patchCount / 64));
+			pass.dispatchWorkgroups(...groupsOf(patchCount, device));
 			pass.end();
 			enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, outBytes);
 			device.queue.submit([enc.finish()]);
@@ -787,7 +790,7 @@ export async function createGpuD1Solver(
 					const p1 = enc.beginComputePass();
 					p1.setPipeline(stepPipeline);
 					p1.setBindGroup(0, nowIsPing ? gPingToPong : gPongToPing);
-					p1.dispatchWorkgroups(wg);
+					p1.dispatchWorkgroups(...folded(wg, device));
 					p1.end();
 					const p2 = enc.beginComputePass();
 					p2.setPipeline(reducePipeline);
@@ -824,7 +827,7 @@ export async function createGpuD1Solver(
 					pass.setPipeline(stepPipeline);
 					for (let s = 0; s < steps; s++) {
 						pass.setBindGroup(0, nowIsPing ? gPingToPong : gPongToPing);
-						pass.dispatchWorkgroups(wg);
+						pass.dispatchWorkgroups(...folded(wg, device));
 						nowIsPing = !nowIsPing;
 					}
 					pass.end();

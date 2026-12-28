@@ -5,6 +5,7 @@
  * into submissions that let the page draw in between. Every item leaves one record of fixed size
  * and any number of rows; blocks are made from both on the thread that asked.
  */
+import { groupsOf } from '../gpu-view/folding';
 import { createPacer, UNIFORM_STRIDE, type Pace } from '../gpu-view/batches';
 import {
 	COMPUTE,
@@ -459,7 +460,7 @@ export function createRecordRunner(
 			const pass = encoder.beginComputePass();
 			pass.setPipeline(pipeline);
 			pass.setBindGroup(0, slot.group, [piece * UNIFORM_STRIDE]);
-			pass.dispatchWorkgroups(Math.ceil(count / 64));
+			pass.dispatchWorkgroups(...groupsOf(count, device));
 			pass.end();
 			first += count;
 			if (first === total && !sink) {

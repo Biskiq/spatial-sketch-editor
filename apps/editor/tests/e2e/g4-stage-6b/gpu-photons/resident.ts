@@ -518,8 +518,8 @@ export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup
 	const slots: LightSlot[] = [
 		...[0, 1, 2].map((channel) => ({ cells: all, channel })),
 		...[0, 1, 2].map((channel) => ({ cells: all.filter((i) => i % 7 === 0), channel, objective: channel })),
-		// Peaks: a cell each, by its area.
-		...Array.from({ length: Math.min(n, 500) }, (_, i) => ({ cells: [i], channel: i % 3, objective: 3 + (i % 2), perArea: 1 / areas[i]! })),
+		// Peaks: a cell each, by its area. So many that GROUPS=80 takes their sums in several rows.
+		...Array.from({ length: Math.min(n, 1500) }, (_, i) => ({ cells: [i], channel: i % 3, objective: 3 + (i % 2), perArea: 1 / areas[i]! })),
 	];
 	const lights: ResidentSourceLight[] = [];
 	/** Density lanes of each source as the CPU adds them, and the light of each replicate. */

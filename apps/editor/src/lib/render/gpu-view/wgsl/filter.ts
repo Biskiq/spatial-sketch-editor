@@ -1,3 +1,4 @@
+import { FOLDED, PLACE } from '../folding';
 import { BOUNCE_KERNEL as K } from '../../transport/bounce-filter';
 
 /**
@@ -22,13 +23,15 @@ fn stride() -> u32 { return LIGHT + u.channels; }
 fn three(at: u32) -> vec3f { return vec3f(sums[at], sums[at + 1u], sums[at + 2u]); }
 
 /** The weights and lights, which the levels average. */
-@compute @workgroup_size(64) fn begin(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn begin(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.layers) { return; }
 	let values = 3u + u.channels;
 	for (var c = 0u; c < values; c++) { after[g.x * values + c] = sums[g.x * stride() + 8u + c]; }
 }
 
-@compute @workgroup_size(64) fn place(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn place(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.layers) { return; }
 	let at = g.x * stride();
 	let n = three(at + 3u);
@@ -38,7 +41,8 @@ fn three(at: u32) -> vec3f { return vec3f(sums[at], sums[at + 1u], sums[at + 2u]
 }
 
 /** A single near hit moves one pixel's mean way a lot, so neighbours share theirs. */
-@compute @workgroup_size(64) fn spread(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn spread(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.layers) { return; }
 	let me = chain[g.x];
 	let p = vec2i(me.pixel % i32(u.width), me.pixel / i32(u.width));
@@ -66,7 +70,8 @@ fn three(at: u32) -> vec3f { return vec3f(sums[at], sums[at + 1u], sums[at + 2u]
 	shape[g.x][0].w = s;
 }
 
-@compute @workgroup_size(64) fn level(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn level(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.layers) { return; }
 	var taps = array<f32, 5>(${K.taps.join(', ')});
 	let me = chain[g.x];
@@ -104,7 +109,8 @@ fn three(at: u32) -> vec3f { return vec3f(sums[at], sums[at + 1u], sums[at + 2u]
 }
 
 /** What to add to the sums of each pixel. */
-@compute @workgroup_size(64) fn settle(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn settle(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.width * u.height) { return; }
 	let values = 3u + u.channels;
 	for (var c = 0u; c < u.channels; c++) {

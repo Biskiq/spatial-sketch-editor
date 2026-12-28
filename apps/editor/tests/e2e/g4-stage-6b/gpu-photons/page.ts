@@ -19,7 +19,7 @@ import { type Box3, Matrix4, Vector3 } from 'three';
 import { noteGridOf } from '$lib/render/gpu-photons/photon-pack';
 import { decode } from '../gpu-parity/codec';
 import { PANES } from './panes';
-import { certified, retained } from './certify';
+import { balancedRight, certified, retained } from './certify';
 import { displayFollowed } from './display';
 import { castBoth, castThroughPanes } from './patch-rays';
 import type { PhotonProblem } from './problem';
@@ -481,6 +481,7 @@ async function repaired(name: string) {
 }
 
 Object.assign(window, {
+	balancedRight,
 	certified,
 	retained,
 	/** What the rays of the diffuse solve meet. */

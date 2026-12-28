@@ -15,6 +15,7 @@
  * that fails residual, mass, finiteness, or positivity checks is reported fail-closed
  * so the caller falls back cleanly to exact CPU FP64 PCG.
  */
+import { FOLDED, folded, PLACE } from '../gpu-view/folding';
 import {
 	ws6LaneShapeOf,
 	WS6_MASS_RELATIVE_TOLERANCE,
@@ -411,12 +412,9 @@ fn dfMul(a: vec2f, b: vec2f, one: f32) -> vec2f {
 	return quickTwoSum(p, err, one);
 }
 
-@compute @workgroup_size(64) fn neumannStep(
-	@builtin(global_invocation_id) g: vec3u,
-	@builtin(num_workgroups) nw: vec3u,
-) {
+@compute @workgroup_size(64) fn neumannStep(${FOLDED}) {
 	let total = u.cellCount * u.laneCount;
-	let flat = g.y * nw.x * 64u + g.x;
+	let flat = ${PLACE};
 	if (flat >= total) { return; }
 	let one = bitcast<f32>(u.oneBits);
 	let lane = flat / u.cellCount;
@@ -1044,9 +1042,7 @@ export async function createGpuNeumannReconstructor(
 				// Encode clear + all Horner steps + save solved + 4 forward verification steps + verify
 				// into ONE single GPU command submission (cuts ~70 slot round-trips to 1!).
 				{
-					const maxWg = device.limits.maxComputeWorkgroupsPerDimension;
-					const wgX = Math.min(workgroups, maxWg);
-					const wgY = wgX > 0 ? Math.ceil(workgroups / wgX) : 0;
+					const across = folded(workgroups, device);
 					const enc = device.createCommandEncoder();
 					enc.clearBuffer(pingBuf, 0, dfBytes);
 					let nowIsPing = true;
@@ -1056,7 +1052,7 @@ export async function createGpuNeumannReconstructor(
 						pass.setBindGroup(0, nowIsPing ? groupPingToPong : groupPongToPing, [
 							k * STEP_UNIFORM_STRIDE,
 						]);
-						pass.dispatchWorkgroups(wgX, wgY);
+						pass.dispatchWorkgroups(...across);
 						pass.end();
 						nowIsPing = !nowIsPing;
 					}
@@ -1067,7 +1063,7 @@ export async function createGpuNeumannReconstructor(
 						pass.setBindGroup(0, nowIsPing ? groupPingToPong : groupPongToPing, [
 							operator.maxTerms * STEP_UNIFORM_STRIDE,
 						]);
-						pass.dispatchWorkgroups(wgX, wgY);
+						pass.dispatchWorkgroups(...across);
 						pass.end();
 						nowIsPing = !nowIsPing;
 					}

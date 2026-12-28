@@ -9,6 +9,7 @@
  * All GPU-side accumulation uses exact two-word signed 64-bit integer arithmetic
  * (`lo: u32`, `hi: i32` in two's complement) matching `g4/resident-pages.ts` bit-for-bit.
  */
+import { FOLDED, folded, groupsOf, PLACE } from '../gpu-view/folding';
 import {
 	evaluateAdaptivePageSplits,
 	limbsToSigned,
@@ -74,7 +75,8 @@ fn atomicAddI64Target(base: u32, dLo: u32, dHi: u32) {
 	}
 }
 
-@compute @workgroup_size(64) fn addSparseI64(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn addSparseI64(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= su.count) { return; }
 	let entry = sparseEntries[g.x];
 	let slot = entry.x;
@@ -110,7 +112,8 @@ fn lostItsPlace(lit: vec4u) -> bool {
 	return false;
 }
 
-@compute @workgroup_size(64) fn filterDirtyNotes(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn filterDirtyNotes(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= fu.rootCount) { return; }
 	let n = notesIn[2u * (fu.noteOffset + g.x)];
 	let alwaysDirty = (n.x == 0xffffffffu) && (n.y == 0xffffffffu);
@@ -136,7 +139,8 @@ struct ScatterNoteUniforms {
 @group(0) @binding(2) var<storage, read> dirtyIdxIn: array<u32>;
 @group(0) @binding(3) var<storage, read_write> dstNotes: array<vec4u>;
 
-@compute @workgroup_size(64) fn scatterNotes(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn scatterNotes(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= snu.count) { return; }
 	let dst = snu.dstOffset + dirtyIdxIn[g.x];
 	dstNotes[2u * dst] = srcNotes[2u * (snu.srcOffset + g.x)];
@@ -160,7 +164,8 @@ struct CarryUniforms {
 @group(0) @binding(3) var<storage, read> rowNow: array<u32>;
 @group(0) @binding(4) var<storage, read_write> lostRows: array<atomic<u32>>;
 
-@compute @workgroup_size(64) fn carryRows(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn carryRows(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= ca.srcRows) { return; }
 	let now = rowNow[g.x];
 	for (var b = 0u; b < ca.blocks; b++) {
@@ -185,7 +190,8 @@ fn casterNow(c: u32) -> u32 {
 	if (c >= re.casters) { return 0xffffu; }
 	return min(0xffffu, casterNames[c]);
 }
-@compute @workgroup_size(64) fn renameNotes(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn renameNotes(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= re.notes) { return; }
 	let n = renamed[2u * g.x].w;
 	renamed[2u * g.x].w = casterNow(n & 0xffffu) | (casterNow(n >> 16u) << 16u);
@@ -209,14 +215,16 @@ struct MaximaUniforms {
 @group(0) @binding(1) var<storage, read> notesOf: array<vec4u>;
 @group(0) @binding(2) var<storage, read_write> metaOf: array<atomic<u32>>;
 
-@compute @workgroup_size(64) fn clearMaxima(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn clearMaxima(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= mu.replicates * mu.casterCount * 2u) { return; }
 	let slot = g.x % (mu.casterCount * 2u);
 	let r = g.x / (mu.casterCount * 2u);
 	atomicStore(&metaOf[r * mu.metaStride + mu.casterBase + 4u * slot + 3u], 0u);
 }
 /** Positive floats are in the order of their bits. */
-@compute @workgroup_size(64) fn recastMaxima(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn recastMaxima(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= mu.notesPerReplicate) { return; }
 	for (var r = 0u; r < mu.replicates; r++) {
 		let n = notesOf[2u * (r * mu.notesPerReplicate + g.x)];
@@ -242,7 +250,8 @@ struct ReduceUniforms {
 /** Signed i64 totals in the quantum of the leaves: [replicates * domainCount * 3 * 2]. */
 @group(0) @binding(3) var<storage, read_write> domainTotalsOut: array<atomic<u32>>;
 
-@compute @workgroup_size(64) fn reduceDomains(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn reduceDomains(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= ru.leafCount) { return; }
 	let dom = leafDomainIn[g.x];
 	if (dom >= ru.domainCount) { return; }
@@ -281,7 +290,8 @@ struct CompactUUniforms {
 /** Compacted uWords: 44 u32 per lit leaf (8 u32 exact i64 moments + 36 f32 spectral bands). */
 @group(0) @binding(3) var<storage, read_write> compactUOut: array<u32>;
 
-@compute @workgroup_size(64) fn compactLitU(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn compactLitU(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= cu.leafCount) { return; }
 	let base = g.x * 80u;
 	if (accumUIn[base + 6u] == 0u && accumUIn[base + 7u] == 0u) { return; }
@@ -314,7 +324,8 @@ struct CompactLeafUniforms {
 /** Compacted 6 u32 per lit (rep, leaf) entry (3 channels × 2 u32 i64 limbs). */
 @group(0) @binding(3) var<storage, read_write> compactLeafOut: array<u32>;
 
-@compute @workgroup_size(64) fn compactLitLeaves(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn compactLitLeaves(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	let total = cl.replicates * cl.leafCount;
 	if (g.x >= total) { return; }
 	let base = g.x * 6u;
@@ -355,17 +366,20 @@ fn holds(row: u32) -> bool {
 	}
 	return false;
 }
-@compute @workgroup_size(64) fn countRows(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn countRows(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x < rowSet.rows && holds(g.x)) { atomicAdd(&rowCount, 1u); }
 }
-@compute @workgroup_size(64) fn packRows(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn packRows(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= rowSet.rows || !holds(g.x)) { return; }
 	let at = atomicAdd(&rowCount, 1u);
 	if (at >= arrayLength(&rowIndexOut)) { return; }
 	rowIndexOut[at] = g.x;
 	for (var k = 0u; k < rowSet.words; k++) { rowDataOut[at * rowSet.words + k] = rowsIn[g.x * rowSet.words + k]; }
 }
-@compute @workgroup_size(64) fn unpackRows(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn unpackRows(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= rowSet.rows) { return; }
 	let row = rowIndexIn[g.x];
 	// Every row comes once, so nobody else adds to this one.
@@ -429,7 +443,8 @@ fn addGoneRow(from_: u32, to: u32) {
 }
 
 /** Rows of an earlier World in pages that still have their light from it. */
-@compute @workgroup_size(64) fn unpackPages(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn unpackPages(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= pg.rows) { return; }
 	let row = pageRowIndex[g.x];
 	let place = placeNow[row % pg.cellsThen];
@@ -441,7 +456,8 @@ fn addGoneRow(from_: u32, to: u32) {
  * Adds what the old roots took away to what the new ones brought. A page where something is left of
  * the two has other light than before.
  */
-@compute @workgroup_size(64) fn settleDelta(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn settleDelta(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= pg.rows) { return; }
 	let place = placeNow[g.x % pg.cellsThen];
 	if (place.x == NOWHERE) { return; }
@@ -469,13 +485,15 @@ fn replaceRow(row: u32, from_: u32, cell: u32) {
 	if (pageFlag[place.y] == pg.wanted) { addPagedRow(from_, block * pg.cellsNow + place.x); }
 }
 /** Of rows that count by the cells of the World before the edit. */
-@compute @workgroup_size(64) fn replaceOwn(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn replaceOwn(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= pg.rows) { return; }
 	let row = pageRowIndex[g.x];
 	replaceRow(row, g.x, row % pg.cellsThen);
 }
 /** Of rows from a World before that one. */
-@compute @workgroup_size(64) fn replaceBase(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn replaceBase(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= pg.rows) { return; }
 	let row = pageRowIndex[g.x];
 	let between = placeBetween[row % pg.cellsThen];
@@ -483,7 +501,8 @@ fn replaceRow(row: u32, from_: u32, cell: u32) {
 	replaceRow(row, g.x, between.x);
 }
 
-@compute @workgroup_size(64) fn countLost(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn countLost(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= pg.rows || placeNow[g.x % pg.cellsThen].x != NOWHERE) { return; }
 	for (var k = 0u; k < pg.words; k++) {
 		if (takenAway[g.x * pg.words + k] != 0u) { atomicAdd(&lostCount[pg.lostAt], 1u); return; }
@@ -811,7 +830,7 @@ export async function createResidentFieldGpuOps(
 						const pass = enc.beginComputePass();
 						pass.setPipeline(pipeline);
 						pass.setBindGroup(0, group);
-						pass.dispatchWorkgroups(groups);
+						pass.dispatchWorkgroups(...folded(groups, device));
 						pass.end();
 					}
 					if (back) enc.copyBufferToBuffer(count, 0, back, 16 * i, 4);
@@ -875,7 +894,7 @@ export async function createResidentFieldGpuOps(
 					const pass = enc.beginComputePass();
 					pass.setPipeline(pagePipelines[kernel]);
 					pass.setBindGroup(0, group);
-					pass.dispatchWorkgroups(Math.ceil(rows / 64));
+					pass.dispatchWorkgroups(...groupsOf(rows, device));
 					pass.end();
 				}
 				device.queue.submit([enc.finish()]);
@@ -1020,7 +1039,7 @@ export async function createResidentFieldGpuOps(
 					const pass = enc.beginComputePass();
 					pass.setPipeline(addSparsePipeline);
 					pass.setBindGroup(0, group);
-					pass.dispatchWorkgroups(Math.ceil(count / 64));
+					pass.dispatchWorkgroups(...groupsOf(count, device));
 					pass.end();
 					device.queue.submit([enc.finish()]);
 					await device.queue.onSubmittedWorkDone();
@@ -1097,7 +1116,7 @@ export async function createResidentFieldGpuOps(
 					const pass = enc.beginComputePass();
 					pass.setPipeline(filterPipeline);
 					pass.setBindGroup(0, group);
-					pass.dispatchWorkgroups(Math.ceil(rootCount / 64));
+					pass.dispatchWorkgroups(...groupsOf(rootCount, device));
 					pass.end();
 					// Few roots are dirty after a small edit, so what is there is asked for before the rest.
 					const few = Math.min(outBytes, 4 * (1 + Math.ceil(cap / FEW_DIRTY)));
@@ -1174,7 +1193,7 @@ export async function createResidentFieldGpuOps(
 					const pass = enc.beginComputePass();
 					pass.setPipeline(scatterPipeline);
 					pass.setBindGroup(0, group);
-					pass.dispatchWorkgroups(Math.ceil(count / 64));
+					pass.dispatchWorkgroups(...groupsOf(count, device));
 					pass.end();
 					device.queue.submit([enc.finish()]);
 					return true;
@@ -1243,7 +1262,7 @@ export async function createResidentFieldGpuOps(
 						const pass = enc.beginComputePass();
 						pass.setPipeline(pipeline);
 						pass.setBindGroup(0, group);
-						pass.dispatchWorkgroups(Math.ceil(count / 64));
+						pass.dispatchWorkgroups(...groupsOf(count, device));
 						pass.end();
 					};
 					for (const [i, m] of moves.entries()) {
@@ -1339,7 +1358,7 @@ export async function createResidentFieldGpuOps(
 						const pass = enc.beginComputePass();
 						pass.setPipeline(pipeline);
 						pass.setBindGroup(0, group);
-						pass.dispatchWorkgroups(Math.ceil(count / 64));
+						pass.dispatchWorkgroups(...groupsOf(count, device));
 						pass.end();
 					};
 					run(clearMaximaPipeline, replicates * casterCount * 2, false);
@@ -1403,7 +1422,7 @@ export async function createResidentFieldGpuOps(
 					const pass = enc.beginComputePass();
 					pass.setPipeline(reducePipeline);
 					pass.setBindGroup(0, group);
-					pass.dispatchWorkgroups(Math.ceil(leafCount / 64));
+					pass.dispatchWorkgroups(...groupsOf(leafCount, device));
 					pass.end();
 					enc.copyBufferToBuffer(domBuf!, 0, readBuf!, 0, domBytes);
 					device.queue.submit([enc.finish()]);
@@ -1470,7 +1489,7 @@ export async function createResidentFieldGpuOps(
 					const pass = enc.beginComputePass();
 					pass.setPipeline(compactUPipeline);
 					pass.setBindGroup(0, group);
-					pass.dispatchWorkgroups(Math.ceil(leafCount / 64));
+					pass.dispatchWorkgroups(...groupsOf(leafCount, device));
 					pass.end();
 					enc.copyBufferToBuffer(headerBuf, 0, countRead, 0, 4);
 					device.queue.submit([enc.finish()]);
@@ -1571,7 +1590,7 @@ export async function createResidentFieldGpuOps(
 					const pass = enc.beginComputePass();
 					pass.setPipeline(compactLeafPipeline);
 					pass.setBindGroup(0, group);
-					pass.dispatchWorkgroups(Math.ceil(total / 64));
+					pass.dispatchWorkgroups(...groupsOf(total, device));
 					pass.end();
 					enc.copyBufferToBuffer(headerBuf, 0, countRead, 0, 4);
 					device.queue.submit([enc.finish()]);

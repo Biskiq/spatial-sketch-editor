@@ -2,6 +2,7 @@
  * G4 · the notes and the evidence that the light of a sky leaves with each cell, and the kernel that
  * takes over cells whose rays kept clear of a change. See `kept-gather.ts`.
  */
+import { FOLDED, PLACE } from '../../gpu-view/folding';
 import { GATHERED_PLANE } from '../../g4/solve-help';
 
 /** Words of a cell's note: a bit for each part of a grid over the World. */
@@ -106,7 +107,8 @@ struct Uniforms {
 @group(0) @binding(6) var<storage, read_write> landed: array<atomic<u32>>;
 @group(0) @binding(7) var<storage, read_write> taken: array<u32>;
 ${WORDS_WGSL}
-@compute @workgroup_size(64) fn takeOver(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn takeOver(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	const NOTE = ${GATHER_NOTE_WORDS}u;
 	let cell = g.x;
 	if (cell >= u.cells) { return; }
