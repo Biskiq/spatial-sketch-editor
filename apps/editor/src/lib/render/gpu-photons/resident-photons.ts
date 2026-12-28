@@ -89,6 +89,7 @@ import {
 	type PackedRows,
 	type ResidentFieldGpuOps,
 } from './resident-field-gpu';
+import { shadowMost } from '../weather/clouds';
 import { SURFACE_LABELS, WALK_LABELS } from './wgsl/photons';
 import {
 	META_CASTER_BASE,
@@ -178,6 +179,15 @@ export function computeConservativeSourceBound(ctx: ForwardTransportContext): nu
 				Math.abs(source.irradiance[2] ?? 0),
 			);
 			basePower = maxIrr * gain * apertureArea;
+			// Behind clouds a sun may have a thousandth of its light, which would drown in the rounding.
+			if (source.cloud && ctx.weather)
+				basePower *= shadowMost(
+					ctx.weather.layer,
+					aperture.center,
+					source.cone.direction,
+					aperture.radius,
+					angle,
+				);
 			break;
 		}
 		case 'sky': {

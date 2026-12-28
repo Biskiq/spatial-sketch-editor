@@ -18,9 +18,10 @@ import { FLAT_WITHIN_M } from '../../g4/curved-charts';
 import { NO_CASTER, ROOT_STATE, ROULETTE_POWER } from '../../g4/photon-records';
 import { RESIDENT_EVENT_LIMIT } from '../../g4/resident-pages';
 import { CHART_ROWS, NON_SEPARABLE_U } from '../receiver-places';
+import { AIR_WGSL } from './air';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
 import { LANES_WGSL, STRIDE } from './lanes';
-import { OCCURRENCE, ROULETTE_START, SOURCE_FLAG } from './photons';
+import { FOGGED_WGSL, OCCURRENCE, ROULETTE_START, SOURCE_FLAG } from './photons';
 import { SHEET_WGSL } from './sheet';
 
 export const RESIDENT_UNIFORM_WORDS = 40;
@@ -458,7 +459,9 @@ fn mark(o: vec3f, d: vec3f, t: f32) {
 	}
 }
 
-fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> bool {
+/** How far off the nearest area light is, or less than nothing. */
+fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> f32 {
+	var nearest = -1.;
 	for (var i = 0u; i < u.rectCount; i++) {
 		let row = u.rects + 3u * i;
 		let e1 = launch[row + 1u].xyz;
@@ -469,9 +472,11 @@ fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> bool {
 		let t = dot(n, launch[row].xyz - o) / c;
 		if (!(t > 0.) || !(t < min(most, 1e4))) { continue; }
 		let p = o + t * d - launch[row].xyz;
-		if (abs(dot(p, e1)) <= dot(e1, e1) && abs(dot(p, e2)) <= dot(e2, e2)) { return true; }
+		if (abs(dot(p, e1)) <= dot(e1, e1) && abs(dot(p, e2)) <= dot(e2, e2)) {
+			if (nearest < 0. || t < nearest) { nearest = t; }
+		}
 	}
-	return false;
+	return nearest;
 }
 
 fn survives() -> bool {
@@ -779,11 +784,14 @@ fn step() -> bool {
 	if (met && caster == ${NO_CASTER}u && (occurrenceFlags(occurrenceOf(h.entry)) & ${OCCURRENCE.caster}u) != 0u) {
 		caster = occurrenceOf(h.entry);
 	}
-	if (at.top == 0u && meetEmitter(origin, at.direction, h.t)) {
-		intercepted += power();
-		return finish();
-	}
-	if (at.top > 0u) {
+	if (at.top == 0u) {
+		let lamp = meetEmitter(origin, at.direction, h.t);
+		crossFog(origin, at.direction, select(h.t, lamp, lamp >= 0.));
+		if (lamp >= 0.) {
+			intercepted += power();
+			return finish();
+		}
+	} else {
 		if (!met) { return giveUp(); }
 		let before = power();
 		let m = inside[at.top - 1u].y;
@@ -798,6 +806,9 @@ fn step() -> bool {
 		escaped += power();
 		if (at.step == 0u) { state |= ${ROOT_STATE.missed}u; }
 		return finish();
+	}
+	if (at.step == 0u && at.lane == 0u && (sourceFlags & ${SOURCE_FLAG.cloud}u) != 0u) {
+		crossCloud(origin + h.t * at.direction, -at.direction);
 	}
 	if (queries == 1u && source.kind == ${SOURCE_KIND.point}u) {
 		var falloff = 1. / max(select(pow(h.t, source.decay), h.t * h.t, source.decay == 2.), 0.01);
@@ -1066,5 +1077,7 @@ export const RESIDENT_PHOTON_PROGRAM = [
 	LANES_WGSL,
 	SHEET_WGSL,
 	LAUNCH_WGSL,
+	AIR_WGSL,
 	RESIDENT_WALK_WGSL,
+	FOGGED_WGSL,
 ].join('\n');

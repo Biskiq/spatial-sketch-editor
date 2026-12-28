@@ -2842,8 +2842,6 @@ async function runProductionSession(
 					paths?.pilots &&
 					resolveG4ExecutionMode() !== 'incumbent' &&
 					spectralFirst &&
-					!air.fog?.length &&
-					!air.weather &&
 					admitted.length > 0
 				) {
 					const contexts = admitted.map((source) =>
@@ -3585,13 +3583,7 @@ async function runProductionSession(
 			if ('tracesOnly' in input && input.tracesOnly) return { ok: true, tracer };
 			const shadingByMaterialId = shadingOfMaterials();
 			const g4ModeForResident = resolveG4ExecutionMode();
-			if (
-				g4ModeForResident !== 'incumbent' &&
-				!relightMode &&
-				spectralFirst &&
-				!air.fog?.length &&
-				!air.weather
-			) {
+			if (g4ModeForResident !== 'incumbent' && !relightMode && spectralFirst) {
 				help ??= beginHelp(null);
 				const candidateSession =
 					help?.residentPhotons?.({

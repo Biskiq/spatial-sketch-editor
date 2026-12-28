@@ -17,6 +17,7 @@ import {
 	ROOT_WORDS,
 	ROULETTE_POWER,
 } from '../../g4/photon-records';
+import { AIR_WGSL } from './air';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
 import { LANES_WGSL, STRIDE, TABLES_WGSL } from './lanes';
 import { SHEET_WGSL } from './sheet';
@@ -32,9 +33,26 @@ export const SURFACE_LABELS = 24;
 /** What a source says of an occurrence. */
 export const OCCURRENCE = { caster: 1, gathered: 2 } as const;
 /** Bits of a source's second word. */
-export const SOURCE_FLAG = { shadow: 1, gathers: 2, reflects: 4 } as const;
+export const SOURCE_FLAG = { shadow: 1, gathers: 2, reflects: 4, cloud: 8 } as const;
 /** Bounces from which a path may be ended early, as `makeTransport` has it. */
 export const ROULETTE_START = 4;
+
+/** What fog leaves of a path on its way through the open. */
+export const FOGGED_WGSL = /* wgsl */ `
+fn crossFog(o: vec3f, d: vec3f, far: f32) {
+	let left = throughFog(o, d, far);
+	if (left >= 1.) { return; }
+	let before = power();
+	scaleBy(vec3f(left));
+	absorbed += max(0., before - power());
+}
+/** What the clouds take from the light of a body, where it first lands. */
+fn crossCloud(at_: vec3f, toward: vec3f) {
+	let before = power();
+	scaleBy(vec3f(throughCloud(at_, toward)));
+	absorbed += max(0., before - power());
+}
+`;
 
 export const BINDINGS_WGSL = /* wgsl */ `
 struct Uniforms {
@@ -188,7 +206,9 @@ fn mark(o: vec3f, d: vec3f, t: f32) {
 	}
 }
 
-fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> bool {
+/** How far off the nearest area light is, or less than nothing. */
+fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> f32 {
+	var nearest = -1.;
 	for (var i = 0u; i < u.rectCount; i++) {
 		let row = u.rects + 3u * i;
 		let a = launch[row + 1u].xyz;
@@ -199,9 +219,11 @@ fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> bool {
 		let t = dot(n, launch[row].xyz - o) / -c;
 		if (!(t > 0.) || !(t < most)) { continue; }
 		let p = o + t * d - launch[row].xyz;
-		if (abs(dot(p, a)) <= dot(a, a) && abs(dot(p, b)) <= dot(b, b)) { return true; }
+		if (abs(dot(p, a)) <= dot(a, a) && abs(dot(p, b)) <= dot(b, b)) {
+			if (nearest < 0. || t < nearest) { nearest = t; }
+		}
 	}
-	return false;
+	return nearest;
 }
 
 /** Ends few of the paths that still carry much, and most that carry little. */
@@ -531,11 +553,14 @@ fn step() -> bool {
 	if (met && caster == ${NO_CASTER}u && (occurrenceFlags(occurrenceOf(h.entry)) & ${OCCURRENCE.caster}u) != 0u) {
 		caster = occurrenceOf(h.entry);
 	}
-	if (at.top == 0u && meetEmitter(origin, at.direction, h.t)) {
-		intercepted += power();
-		return finish();
-	}
-	if (at.top > 0u) {
+	if (at.top == 0u) {
+		let lamp = meetEmitter(origin, at.direction, h.t);
+		crossFog(origin, at.direction, select(h.t, lamp, lamp >= 0.));
+		if (lamp >= 0.) {
+			intercepted += power();
+			return finish();
+		}
+	} else {
 		if (!met) { return giveUp(); }
 		let before = power();
 		let m = inside[at.top - 1u].y;
@@ -550,6 +575,9 @@ fn step() -> bool {
 		escaped += power();
 		if (at.step == 0u) { state |= ${ROOT_STATE.missed}u; }
 		return finish();
+	}
+	if (at.step == 0u && at.lane == 0u && (sourceFlags & ${SOURCE_FLAG.cloud}u) != 0u) {
+		crossCloud(origin + h.t * at.direction, -at.direction);
 	}
 	if (queries == 1u && source.kind == ${SOURCE_KIND.point}u) {
 		var falloff = 1. / max(select(pow(h.t, source.decay), h.t * h.t, source.decay == 2.), 0.01);
@@ -632,5 +660,7 @@ export const PHOTON_PROGRAM = [
 	LANES_WGSL,
 	SHEET_WGSL,
 	LAUNCH_WGSL,
+	AIR_WGSL,
 	WALK_WGSL,
+	FOGGED_WGSL,
 ].join('\n');

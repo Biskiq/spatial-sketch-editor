@@ -25,9 +25,9 @@ const run = promisify(execFile);
 const req = createRequire(join(editor, 'package.json'));
 
 /** Roots that take another path: in a World without surfaces in one plane, and in one with them. */
-const APART = { samples: 0.001, gallery: 0.03 };
+const APART = { samples: 0.001, gallery: 0.03, misty: 0.03 };
 /** Blocks of 256 roots that are compared of each light: enough that no single path weighs much in a gallery. */
-const BLOCKS = { samples: 64, gallery: 256 };
+const BLOCKS = { samples: 64, gallery: 256, misty: 256 };
 const LIMITS = {
 	/** Roots the GPU gives back. */
 	returned: 0.01,
@@ -50,7 +50,7 @@ const SHEETS = 0.01;
 const LIGHT = { gathered: 1e-6, 'gathered moments': 1e-6, 'gathered shown': 1e-6, 'gathered sheets': 1e-5, other: 1e-6 };
 /** What the pilots of a plan add up to on the GPU: beside the same rows in double precision, then the CPU's own roots. */
 const PILOTS = { sums: 1e-4, variances: 1e-3, moved: 0.01 };
-const RESIDENT = { samples: { moved: 0.002, total: 0.001 }, gallery: { moved: 0.005, total: 0.001 } };
+const RESIDENT = { samples: { moved: 0.002, total: 0.001 }, gallery: { moved: 0.005, total: 0.001 }, misty: { moved: 0.005, total: 0.001 } };
 
 /**
  * Ordinary rays, as shares of those cast. `sure`: another surface is met far from any edge, which
@@ -64,13 +64,15 @@ const RAYS = {
 /** Roots of a replicate that a solve traces after its first look: more than one slice of the GPU's. */
 const PREFIX = 28_672;
 /** Kinds of light that the GPU must add up itself in each World, and the roots that it may leave. */
-const ACCEPTED = { samples: ['distant', 'point', 'rect'], gallery: ['distant', 'point', 'sky'] };
+const ACCEPTED = { samples: ['distant', 'point', 'rect'], gallery: ['distant', 'point', 'sky'], misty: ['distant', 'point', 'sky'] };
+/** Roots of a replicate where not the usual 1024: behind clouds the sun lights so few cells with these that one path on an edge is 2 % of it. */
+const RESIDENT_ROOTS = { misty: 4096 };
 const UNDECIDED = 0.01;
 
 const keep = process.env.KEEP;
 const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
 mkdirSync(folder, { recursive: true });
-const names = process.env.ONLY === 'sheets' ? [] : (process.env.WORLDS ?? 'samples,gallery,far').split(',');
+const names = process.env.ONLY === 'sheets' ? [] : (process.env.WORLDS ?? 'samples,gallery,misty,far').split(',');
 let failed = false;
 try {
 	const started = performance.now();
@@ -113,7 +115,7 @@ try {
 		await page.goto(`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`);
 		await page.waitForFunction(() => window.compare, null, { timeout: 120_000 });
 		for (const name of process.env.ONLY && process.env.ONLY !== 'rays' ? [] : names.filter((name) => name !== 'far')) {
-			const result = await page.evaluate(([world, rays]) => window.patchRays(world, rays), [name, Number(process.env.RAYS ?? (name === 'gallery' ? 32 : 256))]);
+			const result = await page.evaluate(([world, rays]) => window.patchRays(world, rays), [name, Number(process.env.RAYS ?? (name !== 'samples' ? 32 : 256))]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			for (const [kind, limit] of Object.entries(RAYS)) {
 				const { rays, apart, sure, kinds, gpuMs, cpuMs, distance, tint } = result[kind];
@@ -126,7 +128,7 @@ try {
 				console.log(`FAIL  ${name} rays refused ${JSON.stringify(result.refused)}`);
 			}
 		}
-		for (const name of process.env.ONLY && process.env.ONLY !== 'gather' ? [] : names.filter((name) => name === 'gallery')) {
+		for (const name of process.env.ONLY && process.env.ONLY !== 'gather' ? [] : names.filter((name) => ['gallery', 'misty'].includes(name))) {
 			const result = await page.evaluate(([world, cells]) => window.gathered(world, cells), [name, Number(process.env.CELLS ?? 3000)]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			for (const [id, { cells, apart, returned, samples, cpu, gpu, squares, moved, shown, glossy }] of Object.entries(result.kinds ?? {})) {
@@ -207,7 +209,7 @@ try {
 			console.log(`${whole ? 'pass' : 'FAIL'}  ${name} pilots  ${JSON.stringify(sum)} ${missing.join('; ')}`);
 		}
 		for (const name of process.env.ONLY && process.env.ONLY !== 'resident' ? [] : names.filter((name) => name !== 'far')) {
-			const result = await page.evaluate(([world, roots]) => window.resident(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);
+			const result = await page.evaluate(([world, roots]) => window.resident(world, roots), [name, Number(process.env.ROOTS ?? RESIDENT_ROOTS[name] ?? 1024)]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			const limit = RESIDENT[name];
 			const near = ({ moved, total }) => moved <= limit.moved && total <= limit.total;
@@ -266,7 +268,7 @@ try {
 			const some = (of) => edits.some(of);
 			failed ||= !some(({ repaired }) => repaired > 0) || !some(({ undone }) => undone > 0) || !some(({ leftMore }) => leftMore > 0);
 		}
-		for (const name of process.env.ONLY ? [] : names.filter((name) => name !== 'far')) {
+		for (const name of process.env.ONLY && process.env.ONLY !== 'compare' ? [] : names.filter((name) => name !== 'far')) {
 			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [
 				name,
 				Number(process.env.BLOCKS ?? BLOCKS[name]),

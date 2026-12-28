@@ -40,8 +40,30 @@ type World = {
 	readonly job: CausticJob;
 };
 
-async function gallery(): Promise<World> {
-	const sources = await gallerySources();
+/** Mist over the floor, a bank of fog that stands askew before the windows, and a thin one far from all lamps. */
+const FOG = [
+	{ id: 'bank', center: [4, 1.4, 4.5], halfSize: [2.5, 1.2, 1.5], yaw: 0.6, density: 0.25 },
+	{ id: 'floor', center: [7, 0.2, 4.5], halfSize: [7, 0.4, 4.5], yaw: 0, density: 0.4 },
+	{ id: 'thin', center: [11, 1.5, 3], halfSize: [1, 1.5, 2], yaw: -0.3, density: 0.05 },
+].map((volume) => ({ ...volume, albedo: [0.9, 0.9, 0.9], g: 0.2 })) as unknown as NonNullable<DiffuseSources['fog']>;
+
+const CLOUDS = {
+	base: 900,
+	top: 1600,
+	coverage: 0.4,
+	opticalDepth: 6,
+	seed: 7,
+	originX: 0,
+	originZ: 0,
+	phaseX: 310,
+	phaseZ: -120,
+	precipitation: 0,
+};
+
+/** `misty`: with fog in its rooms and clouds before its sun. */
+async function gallery(misty = false): Promise<World> {
+	const sources = misty ? { ...(await gallerySources({ clouds: CLOUDS })), fog: FOG } : await gallerySources();
+	if (misty && !sources.sky?.field.weather?.bodies.length) throw new Error('The clouds stand before nothing.');
 	const { scene, host, epoch, d1Job, update, ...tables } = await buildExhibitionFull(true);
 	const matte = matteRows(tables.shading);
 	const shading = matte(tables.shading);
@@ -259,6 +281,7 @@ async function plan({ scene, host, epoch, update, job }: World): Promise<Planned
 const [first, ...edits] = await (async () => {
 	const states: (Planned & { name: string })[] = [];
 	if (name === 'gallery') return [{ name, ...(await plan(await gallery())) }];
+	if (name === 'misty') return [{ name, ...(await plan(await gallery(true))) }];
 	if (name === 'far') return [{ name, ...(await plan(await far())) }];
 	for await (const world of samples()) states.push({ name: world.name, ...(await plan(world)) });
 	return states;

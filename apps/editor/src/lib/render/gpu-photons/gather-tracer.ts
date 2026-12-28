@@ -38,7 +38,7 @@ import { MAP_READ, USAGE, type GpuBuffer, type GpuDevice } from '../gpu-view/dev
 import { letGo } from '../gpu-view/let-go';
 import { packScene, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalCapacity } from '../optics/capacity';
-import { packPhotonMaterialsSteps, photonRefusal, Rows } from './photon-pack';
+import { packAir, packPhotonMaterialsSteps, photonRefusal, Rows } from './photon-pack';
 import { createRecordRunner, type RecordStatus, type RecordTask } from './record-runner';
 import {
 	GATHER_ASKED,
@@ -126,8 +126,6 @@ export function createGpuGatherTracer(options: {
 
 	function* packBase({ scene, setup }: Gather) {
 		const { air, cells, seed, sources, surfaces, receivers } = setup;
-		if (air.fog?.length) return 'fog' as const;
-		if (air.weather) return 'weather' as const;
 		const packed = packScene(scene);
 		const refusal = photonRefusal(scene, packed.materials, surfaces);
 		if (refusal) return refusal;
@@ -150,10 +148,11 @@ export function createGpuGatherTracer(options: {
 		const rects = rows.add(3 * emitters.length);
 		for (const [i, { center, u, v }] of emitters.entries())
 			for (const [k, value] of [center, u, v].entries()) rows.floats(rects + 3 * i + k, value);
+		packAir(rows, air);
 		const sheetPaths = [...sheets.byPath.keys()].sort();
 		const sheetIndexByPath = new Map(sheetPaths.map((path, index) => [path, index]));
 		const groups = packSheets(rows, sheets, packed, sheetIndexByPath);
-		const sourceRows = sources.map((source) => packGathered(rows, source));
+		const sourceRows = sources.map((source) => packGathered(rows, source, !!air.weather));
 		const quanta = sources.map(planeQuantum);
 		const planeRow = rows.add(sources.length);
 		const planesFrom = [0];
@@ -862,12 +861,13 @@ function packSheets(
 	return at;
 }
 
-function packGathered(rows: Rows, source: GatheredSource): number {
+function packGathered(rows: Rows, source: GatheredSource, clouded: boolean): number {
 	const at = rows.add(GATHER_ROWS.source);
 	if (source.kind === 'distant') {
 		const { angularRadius, direction } = source.cone;
 		rows.floats(at, [...direction, angularRadius === 0 ? 0 : coneSolidAngle(angularRadius)]);
 		rows.floats(at + 1, [...sampleDistant(source, [0, 0, 0], 0.5, 0.5)!.value, 0]);
+		rows.words(at + 2, [source.cloud && clouded ? 1 : 0]);
 		return at;
 	}
 	const { field } = source;

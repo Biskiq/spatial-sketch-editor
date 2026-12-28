@@ -16,7 +16,7 @@ export function coverage(c: CloudLayer, x: number, z: number) {
 	const k = (2 * Math.PI) / 4096;
 	x = (x - c.originX - c.phaseX) * k;
 	z = (z - c.originZ - c.phaseZ) * k;
-	const s = (Math.imul(c.seed, 0x9e3779b1) * Math.PI) / 2147483648;
+	const s = cloudTurn(c);
 	const noise =
 		0.55 * Math.cos(3 * x + z + s) +
 		0.3 * Math.sin(2 * x - 5 * z + 2 * s) +
@@ -30,13 +30,17 @@ export function density(c: CloudLayer, p: Vec3) {
 		? 0
 		: (30 * u * u * (1 - u) * (1 - u) * coverage(c, p[0], p[2]) * c.opticalDepth) / h;
 }
+/** Samples across the layer. */
+export const CLOUD_STEPS = 32;
+/** The phase of the pattern that a seed stands for. */
+export const cloudTurn = (c: CloudLayer) => (Math.imul(c.seed, 0x9e3779b1) * Math.PI) / 2147483648;
 function span(c: CloudLayer, o: Vec3, d: Vec3) {
 	if (!d[1]) return o[1] > c.base && o[1] < c.top ? ([0, 1e5] as const) : null;
 	const a = (c.base - o[1]) / d[1],
 		b = (c.top - o[1]) / d[1];
 	return [Math.max(0, Math.min(a, b)), Math.max(0, a, b)] as const;
 }
-export function cloudDepth(c: CloudLayer, o: Vec3, d: Vec3, n = 32) {
+export function cloudDepth(c: CloudLayer, o: Vec3, d: Vec3, n = CLOUD_STEPS) {
 	const range = span(c, o, d);
 	if (!range) return 0;
 	const [a, b] = range,
@@ -44,6 +48,29 @@ export function cloudDepth(c: CloudLayer, o: Vec3, d: Vec3, n = 32) {
 	let sum = 0;
 	for (let i = 0; i < n; i++) sum += density(c, at(o, d, a + (i + 0.5) * ds));
 	return sum * ds;
+}
+/** Most that the cover changes in a metre, over its own range: the wave numbers of its three modes. */
+const COVER_SLOPE =
+	((0.55 * Math.hypot(3, 1) + 0.3 * Math.hypot(2, 5) + 0.15 * Math.hypot(9, 7)) * 2 * Math.PI) /
+	4096;
+/** Reach of the tile that a shadow is read from: the corners of a cell of 32 m. */
+const TILE_REACH = 32 * Math.SQRT2;
+/**
+ * No less than `shadow` lets through to any place within `radius` of `o`, for directions up to
+ * `angle` from `d`.
+ */
+export function shadowMost(c: CloudLayer, o: Vec3, d: Vec3, radius: number, angle: number): number {
+	const elevation = Math.asin(Math.min(1, d[1]));
+	const [low, high] = [elevation - angle, Math.min(Math.PI / 2, elevation + angle)];
+	if (low <= 0.02 || o[1] + radius > c.base) return 1;
+	// How far apart two of these rays can be anywhere in the layer.
+	const rise = c.top - o[1] + radius;
+	const spread = (rise / Math.sin(low)) * 2 * Math.tan(angle) + radius * (1 + 1 / Math.tan(low));
+	const amplitude = Math.min(c.coverage, 1 - c.coverage);
+	const slack = amplitude * COVER_SLOPE * (spread + TILE_REACH);
+	// The samples of the layer weigh as much as its depth, to a ten-thousandth.
+	const cover = (cloudDepth(c, o, d) * d[1]) / Math.max(1e-9, c.opticalDepth);
+	return Math.exp(-0.999 * c.opticalDepth * (Math.max(0, cover - slack) / Math.sin(high)));
 }
 // Lazy directional optical-depth tiles, shared by all receivers below base.
 const tiles = new Map<string, Float64Array>();

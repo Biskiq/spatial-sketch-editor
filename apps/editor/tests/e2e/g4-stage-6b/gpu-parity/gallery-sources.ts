@@ -9,11 +9,11 @@ import { createLightStore } from '$lib/render/resources/light-store';
 import { describeSceneLights } from '$lib/render/scene-light-description';
 import { createSceneLightRepresentation } from '$lib/render/scene-light-representation';
 import { resolveSkyMoon, resolveSkySun, worldEnvironmentLook } from '$lib/render/world-environment';
-import { exhibitionEnvelope } from '../exhibition';
+import { exhibitionEnvelope, type ExhibitionWorldOptions } from '../exhibition';
 
 /** The sun, moon, sky and lamps of the gallery, as the editor resolves them. */
-export async function gallerySources(): Promise<DiffuseSources> {
-	const runtime = prepareUnitRuntime(await exhibitionEnvelope({ variant: 'full' }));
+export async function gallerySources(options: ExhibitionWorldOptions = {}): Promise<DiffuseSources> {
+	const runtime = prepareUnitRuntime(await exhibitionEnvelope({ ...options, variant: 'full' }));
 	if (runtime.kind !== 'ready') throw new Error('The gallery is refused.');
 	const { runtimeScene } = runtime;
 	const sky = runtimeScene.environment?.sky;

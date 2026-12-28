@@ -10,6 +10,7 @@ import { MATERIALS_WGSL } from '../../gpu-view/wgsl/materials';
 import { SCATTER_WGSL } from '../../gpu-view/wgsl/scatter';
 import { SPECTRUM_WGSL } from '../../gpu-view/wgsl/spectrum';
 import { ROOT_BITS } from '../../g4/photon-records';
+import { AIR_WGSL } from './air';
 import { LANES_WGSL, TABLES_WGSL } from './lanes';
 import { SHEET_WGSL } from './sheet';
 
@@ -30,7 +31,7 @@ export const GATHER_SAMPLE = 16;
 export const SAMPLE = { direction: 0, key: 3, node: 4, sheet: 5, draw: 6, weights: 8 } as const;
 export const GATHER_UNIFORM_WORDS = 20;
 /** Rows of a source, a sheet, a triangle of a cell and a photon that lies on a surface. */
-export const GATHER_ROWS = { source: 2, sheet: 5, triangle: 3, lit: 6 } as const;
+export const GATHER_ROWS = { source: 3, sheet: 5, triangle: 3, lit: 6 } as const;
 export type GatherLaws = {
 	/** The estimators' own constants, which decide what each sample is worth. */
 	readonly photons: number;
@@ -276,6 +277,8 @@ var<private> mirrorFacing: vec3f;
 var<private> mirrorCell: f32;
 var<private> mirrorCos: f32;
 var<private> mirrorAir: f32;
+/** Whether clouds may stand before the source. */
+var<private> clouded: bool;
 
 fn leave(direction: vec3f) {
 	if (reduceMode) {
@@ -318,6 +321,7 @@ fn toSource(from_: Start, d: vec3f) -> Way {
 	for (var i = 0u; i < ${laws.maxSheets}u; i++) {
 		let n = look(start, d);
 		if (lost || lampBetween(start.position, d, select(FAR, n.hit.t, n.met))) { return SHUT; }
+		through *= throughFog(start.position, d, select(FAR, n.hit.t, n.met));
 		if (!n.met) { return Way(through, true); }
 		let info = entryInfo(n.hit.entry);
 		if ((info.w & F_SHEET) == 0u || sheetRoughness(info.y) > 0.) { return SHUT; }
@@ -349,9 +353,9 @@ fn anyCrosses(group: vec4u, at: vec3f, d: vec3f, exit: f32, slack: f32) -> bool 
 	return false;
 }
 /** The sheet among \`count\` from \`first\` that is seen along \`d\`. */
-struct Seen { start: Start, normal: vec3f, material: u32, sheetIdx: u32, met: bool }
+struct Seen { start: Start, normal: vec3f, material: u32, sheetIdx: u32, met: bool, air: f32 }
 fn seenSheet(p: Start, d: vec3f, first: u32, count: u32) -> Seen {
-	var seen = Seen(p, vec3f(0.), 0u, NONE, false);
+	var seen = Seen(p, vec3f(0.), 0u, NONE, false, 1.);
 	let n = look(p, d);
 	if (!n.met || lost) { return seen; }
 	let info = entryInfo(n.hit.entry);
@@ -366,7 +370,7 @@ fn seenSheet(p: Start, d: vec3f, first: u32, count: u32) -> Seen {
 	}
 	if (!mine || lampBetween(p.position, d, n.hit.t)) { return seen; }
 	let s = surfacePoint(n.hit, p, d);
-	return Seen(Start(s.position, s.normal, n.hit.entry, n.hit.slot), s.normal, info.y, sheetIdx, true);
+	return Seen(Start(s.position, s.normal, n.hit.entry, n.hit.slot), s.normal, info.y, sheetIdx, true, throughFog(p.position, d, n.hit.t));
 }
 
 struct Arrival { toward: vec3f, value: vec3f, valid: bool }
@@ -482,7 +486,9 @@ fn emitFromSourceBranch(p: Start, group: vec4u, s: Arrival, n: vec3f, entry: f32
 	scaleBy(weight);
 	scaleBy(open_.through);
 	scaleBy(s.value);
-	scaleBy(vec3f(portion * entry * cos_ / abs(exit)));
+	var air = seen.air;
+	if (clouded) { air *= throughCloud(seen.start.position, s.toward); }
+	scaleBy(vec3f(portion * air * entry * cos_ / abs(exit)));
 	if (reflecting) { scaleBy(worth); }
 	activeSheetIdx = seen.sheetIdx;
 	leave(select(d, -mirrorOut, reflecting));
@@ -490,6 +496,7 @@ fn emitFromSourceBranch(p: Start, group: vec4u, s: Arrival, n: vec3f, entry: f32
 
 fn gatherFromSource(p: Start, row: u32, group: vec4u, portion: f32) {
 	let s = sampleSource(row);
+	clouded = launch[row + 1u].w == 0. && numbers(row + 2u).x != 0u;
 	if (!s.valid) { return; }
 	let first = sheetAt(group.x);
 	let n = first.normal;
@@ -587,7 +594,7 @@ fn emitSkyBranch(row: u32, seen: Seen, aim: Aim, cos_: f32, outDir: vec3f, weigh
 	scaleBy(weight);
 	scaleBy(open_.through);
 	scaleBy(radiance);
-	scaleBy(vec3f(cos_ * aim.solidAngle));
+	scaleBy(vec3f(seen.air * cos_ * aim.solidAngle));
 	activeSheetIdx = seen.sheetIdx;
 	leave(aim.direction);
 }
@@ -758,7 +765,7 @@ fn gatherReflected(p: Start, row: u32, lit: u32, litCount: u32) {
 				let w0 = launch[kept + 4u];
 				let w1 = launch[kept + 5u];
 				for (var j = 0u; j < 4u; j++) { weights[j] = w0[j]; weights[j + 4u] = w1[j]; }
-				scaleBy(keptValue * (sum / (${laws.candidates}. * keptWeight) * f32(litCount) / ${laws.photons}.));
+				scaleBy(keptValue * (sum / (${laws.candidates}. * keptWeight) * f32(litCount) / ${laws.photons}. * throughFog(p.position, keptTo, keptR)));
 				leave(keptTo);
 			}
 		}
@@ -779,7 +786,7 @@ fn gatherReflected(p: Start, row: u32, lit: u32, litCount: u32) {
 	mirrorCos = dot(mirrorOut, mirrorPoint.normal);
 	if (!(abs(mirrorCos) > 1e-9) || lampBetween(p.position, to, n.hit.t)) { return; }
 	mirrorFacing = select(-mirrorPoint.normal, mirrorPoint.normal, mirrorCos > 0.);
-	mirrorAir = 1.;
+	mirrorAir = throughFog(p.position, to, n.hit.t);
 	reflecting = true;
 	gatherAtPoint(Start(mirrorPoint.position, mirrorFacing, ANON, 0u), row);
 	reflecting = false;
@@ -1174,5 +1181,6 @@ export const gatherProgram = (laws: GatherLaws): string =>
 		LANES_WGSL,
 		laws.resident ? KEEP_LAWS : '',
 		SHEET_WGSL,
+		AIR_WGSL,
 		gatherWgsl(laws),
 	].join('\n');
