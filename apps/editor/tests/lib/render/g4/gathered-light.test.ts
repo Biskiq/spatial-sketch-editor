@@ -12,7 +12,7 @@ import {
 } from '$lib/render/g4/gather-block';
 import type { GatheredDeposit } from '$lib/render/g4/production-u-store';
 import type { ReceiverMesh } from '$lib/render/g4/receiver-coverage';
-import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
+import { gatherSheetsSteps, isGatheredSource, newGatherWork } from '$lib/render/g4/receiver-gather';
 import type { V1PatchChartBinding } from '$lib/render/g4/receiver-v1-geometry';
 import { createOpticalCapture } from '$lib/render/optics/capture';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
@@ -160,6 +160,32 @@ describe('gathered light', () => {
 		task.end();
 		pool.release();
 		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('says when some of it is still elsewhere, whoever gathered the rest', async () => {
+		const input = await room();
+		const light = drainSteps(
+			createGatheredLightSteps({
+				...input,
+				helpers: () => [
+					{
+						room: 1,
+						alone: true,
+						gather: async (request: GatherRequest) =>
+							request.from === 0
+								? null
+								: ({ kept: true, work: newGatherWork() } as unknown as GatherBlock),
+					},
+				],
+			}),
+		);
+		expect(light.away).toBe(false);
+		light.ask(8, 2);
+		const steps = light.finishSteps();
+		for (let step = steps.next(); !step.done; step = steps.next())
+			await new Promise((resolve) => setTimeout(resolve));
+		expect([light.away, light.kept]).toEqual([true, false]);
+		light.release();
 	});
 
 	it('is the same from samples that were taken elsewhere', async () => {

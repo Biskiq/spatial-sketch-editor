@@ -108,6 +108,8 @@ export type GatheredLight = {
 	read(sourceId: string): GatheredField | null;
 	/** Whether all light that was asked for stayed with the GPU that gathered it. */
 	readonly kept: boolean;
+	/** Whether some of it did, and is missing here until `bringHere`. */
+	readonly away: boolean;
 	/** Samples that a cell took in each batch. */
 	samplesOf(sourceId: string): { readonly direct: number; readonly reflected: number } | null;
 	/** What `read` says of the samples themselves, of light that stayed: from the notes of the GPU. */
@@ -461,6 +463,9 @@ export function* createGatheredLightSteps(input: {
 		},
 		get kept() {
 			return added === asked.length && stayed.there > 0 && stayed.here === 0;
+		},
+		get away() {
+			return stayed.there > 0;
 		},
 		samplesOf(sourceId) {
 			const entry = held.get(sourceId);

@@ -3,7 +3,7 @@ import { GATHER_BATCHES, type GatherRequest, type GatherSetup } from '$lib/rende
 import type { ForwardTransportContext } from '$lib/render/g4/forward-surface-address';
 import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
 import { createGpuGatherTracer } from '$lib/render/gpu-photons/gather-tracer';
-import { openDevice } from '$lib/render/gpu-view/device';
+import { openDevice, type GpuDevice } from '$lib/render/gpu-view/device';
 import { drainSteps } from '$lib/render/optics/cooperative';
 import { OpticalScene } from '$lib/render/optics/scene';
 import type { PhotonProblem } from './problem';
@@ -24,15 +24,44 @@ const EDITS: readonly Edit[] = [
 	{ name: 'moved out of the World', path: 'orb', by: [0, 0, 400] },
 ];
 
-export async function gatherRepaired(
-	update: Update,
-	contexts: readonly ForwardTransportContext[],
-	cellsOf: (scene: OpticalScene) => GatherSetup['cells'],
-) {
-	const device = (await openDevice())!;
+/** What goes wrong while light is gathered, and how much of it a later World may still take over. */
+type Fault = 'mixed' | 'unread' | 'unreadable' | 'no-room' | 'no-kernel';
+const FAULTS: readonly { readonly name: Fault; readonly then: readonly ('none' | 'all')[] }[] = [
+	{ name: 'mixed', then: ['none', 'all'] },
+	{ name: 'unread', then: ['none', 'all'] },
+	{ name: 'unreadable', then: ['none', 'all'] },
+	{ name: 'no-room', then: ['none', 'all'] },
+	{ name: 'no-kernel', then: ['none', 'none', 'all'] },
+];
+/** One block in so many is left to somebody else in a mixed run. */
+const ELSEWHERE = 5;
+
+/** Has the device fail in one way until it is told to stop. */
+function breaking(device: GpuDevice, fault: Fault | null): () => void {
+	const own = device as unknown as Record<string, unknown> & { [name: string]: (...input: never[]) => unknown };
+	const wrap = (name: string, by: (real: (...input: never[]) => unknown) => (...input: never[]) => unknown) => {
+		own[name] = by((own[name] as (...input: never[]) => unknown).bind(device));
+		return () => void delete own[name];
+	};
+	if (fault === 'unreadable')
+		return wrap('createBuffer', (real) => (...input) => {
+			const buffer = real(...input) as { mapAsync: unknown };
+			buffer.mapAsync = () => Promise.reject(new Error('unreadable'));
+			return buffer;
+		});
+	if (fault === 'no-room')
+		return wrap('popErrorScope', (real) => (...input) => (real(...input) as Promise<unknown>).then(() => new Error('no-room')));
+	if (fault === 'no-kernel')
+		return wrap('createComputePipelineAsync', (real) => (...input) =>
+			(input[0] as { compute: { entryPoint: string } }).compute.entryPoint === 'takeOver' ? Promise.reject(new Error('no-kernel')) : real(...input));
+	return () => {};
+}
+
+type CellsOf = (scene: OpticalScene) => GatherSetup['cells'];
+function gatherer(device: GpuDevice, contexts: readonly ForwardTransportContext[], cellsOf: CellsOf) {
 	const samples = 4;
 	const sources = contexts.map(({ source }) => source).filter(isGatheredSource);
-	const gather = async (tracer: ReturnType<typeof createGpuGatherTracer>, scene: OpticalScene, seed: number) => {
+	return async (tracer: ReturnType<typeof createGpuGatherTracer>, scene: OpticalScene, seed: number, fault: Fault | null = null) => {
 		const { fog, weather, rectEmitters, shading } = contexts[0]!;
 		const setup: GatherSetup = {
 			cells: cellsOf(scene),
@@ -61,20 +90,47 @@ export async function gatherRepaired(
 				visit: 0,
 			})),
 		);
-		for (const request of requests) {
+		const mine = requests.filter((_, i) => fault !== 'mixed' || i % ELSEWHERE > 0);
+		for (const request of mine) {
 			while (helper.room <= 0) await new Promise<void>((resolve) => (tell = resolve));
 			blocks.push(helper.gather(request));
 		}
 		const refused = (await Promise.all(blocks)).filter((block) => !block).length;
+		const mend = breaking(device, fault === 'no-kernel' ? null : fault);
 		const planes = held.kept!()!;
 		held.end();
+		if (fault === 'unread' || fault === 'unreadable') {
+			const lost = fault === 'unread' || (await planes.notes().then((found) => !found, () => true));
+			mend();
+			planes.letGo();
+			return { refused: lost ? 0 : 1, notes: null, light: [], ms: 0, repair: tracer.status().repair };
+		}
 		const notes = await planes.notes();
+		mend();
 		const ms = performance.now() - from;
 		const light = [];
 		for (const s of sources.keys()) light.push(await planes.read(s));
 		planes.letGo();
 		return { refused, notes, light, ms, repair: tracer.status().repair };
 	};
+}
+type Gathered = Awaited<ReturnType<ReturnType<typeof gatherer>>>;
+
+function compared(mine: Gathered, theirs: Gathered) {
+	let apart = 0;
+	let lit = 0;
+	for (const [s, light] of theirs.light.entries())
+		for (let i = 0; i < light!.length; i++) {
+			if (light![i] !== 0) lit++;
+			if (light![i] !== mine.light[s]![i]) apart++;
+		}
+	const text = (notes: Gathered['notes']) => JSON.stringify(notes, (_, value) => (ArrayBuffer.isView(value) ? Array.from(value as Float64Array) : value));
+	return { apart, lit, sameNotes: mine.notes !== null && text(mine.notes) === text(theirs.notes), refused: mine.refused + theirs.refused };
+}
+
+export async function gatherRepaired(update: Update, contexts: readonly ForwardTransportContext[], cellsOf: CellsOf) {
+	const device = (await openDevice())!;
+	const gather = gatherer(device, contexts, cellsOf);
 	const own = createGpuGatherTracer({ device: async () => device });
 	const result = [];
 	for (const { name, path, by, seed = 12345 } of EDITS) {
@@ -94,25 +150,40 @@ export async function gatherRepaired(
 		const fresh = createGpuGatherTracer({ device: async () => device });
 		const theirs = await gather(fresh, scene, seed);
 		fresh.release();
-		let apart = 0;
-		let lit = 0;
-		for (const [s, light] of theirs.light.entries())
-			for (let i = 0; i < light!.length; i++) {
-				if (light![i] !== 0) lit++;
-				if (light![i] !== mine.light[s]![i]) apart++;
-			}
-		const text = (notes: typeof mine.notes) => JSON.stringify(notes, (_, value) => (ArrayBuffer.isView(value) ? Array.from(value as Float64Array) : value));
 		result.push({
 			edit: name,
 			...mine.repair,
-			apart,
-			lit,
-			sameNotes: mine.notes !== null && text(mine.notes) === text(theirs.notes),
-			refused: mine.refused + theirs.refused,
+			...compared(mine, theirs),
 			ms: Math.round(mine.ms),
 			freshMs: Math.round(theirs.ms),
 		});
 	}
 	own.release();
+	return result;
+}
+
+/** After each fault the next World gathers the same light as if nothing had been kept, and then keeps it. */
+export async function gatherAfterFaults(update: Update, contexts: readonly ForwardTransportContext[], cellsOf: CellsOf) {
+	const device = (await openDevice())!;
+	const gather = gatherer(device, contexts, cellsOf);
+	const scene = new OpticalScene();
+	const installed = scene.install(update);
+	if (installed.status !== 'installed') throw new Error(installed.reason);
+	const other = createGpuGatherTracer({ device: async () => device });
+	const fresh = await gather(other, scene, 12345);
+	other.release();
+	const result = [];
+	for (const { name, then } of FAULTS) {
+		const tracer = createGpuGatherTracer({ device: async () => device });
+		await gather(tracer, scene, 12345, name === 'no-kernel' ? null : name);
+		for (const [i, wanted] of then.entries()) {
+			const mend = breaking(device, name === 'no-kernel' && wanted === 'none' ? name : null);
+			const mine = await gather(tracer, scene, 12345);
+			mend();
+			const { taken, cells } = mine.repair;
+			result.push({ name: `${name}, World ${i + 1} after`, wanted, asWanted: taken === (wanted === 'all' ? cells : 0), taken, cells, declined: mine.repair.declined, ...compared(mine, fresh) });
+		}
+		tracer.release();
+	}
 	return result;
 }

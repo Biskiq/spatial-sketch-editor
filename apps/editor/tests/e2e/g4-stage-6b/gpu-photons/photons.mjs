@@ -150,6 +150,11 @@ try {
 			}
 			// Some must be taken over after each move, and nothing where all light may have changed.
 			const taken = (edit) => edits.find((own) => own.edit === edit).taken / edits.find((own) => own.edit === edit).cells;
+			for (const { name: fault, asWanted, ...sum } of await page.evaluate(([world, cells]) => window.gatherAfterFaults(world, cells), [name, Number(process.env.CELLS ?? 6000)])) {
+				const pass = asWanted && sum.apart === 0 && sum.lit > 0 && sum.sameNotes && sum.refused === 0;
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gather after a fault, ${fault}  ${JSON.stringify(sum)}`);
+			}
 			failed ||= taken('nothing changed') !== 1 || !(taken('a bench moved') > 0 && taken('a bench moved') < 1) || taken('a sheet moved') > 0 || taken('other draws') > 0 || taken('moved out of the World') > 0;
 		}
 		// Seventeen sheets were one more than a record held; 130 are more than any holds.

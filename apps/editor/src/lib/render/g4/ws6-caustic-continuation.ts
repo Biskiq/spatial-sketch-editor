@@ -4389,8 +4389,11 @@ async function runProductionSession(
 				}
 			}
 			gatheredPlanes ??= help?.gathered?.() ?? null;
-			if (gatheredLight && gatheredPlanes && !(await gatheredLight.bringHere(gatheredPlanes)))
-				return refuse('withheld', 'gathered-light-lost');
+			// Whoever held it may be gone, with cells that nobody gathered here.
+			const brought = gatheredPlanes
+				? await gatheredLight?.bringHere(gatheredPlanes)
+				: !gatheredLight?.away;
+			if (gatheredLight && !brought) return refuse('withheld', 'gathered-light-lost');
 			timings['light-brought'] = performance.now() - from;
 			for (const sourceId of lost) {
 				const contextIndex = contexts.findIndex((c) => c.source.sourceId === sourceId);

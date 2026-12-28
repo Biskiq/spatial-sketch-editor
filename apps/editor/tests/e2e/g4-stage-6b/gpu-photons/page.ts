@@ -21,7 +21,7 @@ import { decode } from '../gpu-parity/codec';
 import { PANES } from './panes';
 import { castBoth, castThroughPanes } from './patch-rays';
 import type { PhotonProblem } from './problem';
-import { gatherRepaired } from './kept-gather';
+import { gatherAfterFaults, gatherRepaired } from './kept-gather';
 import { manySheets } from './many-sheets';
 import { pilotDecisions, pilotsCompared, pilotsKept } from './pilots';
 import { gatheredMoments, residentCompared, residentLit, domainOfDimCells, residentRepaired } from './resident';
@@ -500,6 +500,10 @@ Object.assign(window, {
 	gatherRepaired: async (name: string, cells: number) => {
 		const { update, tracer, setup } = await worldOf(name);
 		return gatherRepaired(update, setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId)), (scene) => cellsOf(scene, cells));
+	},
+	gatherAfterFaults: async (name: string, cells: number) => {
+		const { update, tracer, setup } = await worldOf(name);
+		return gatherAfterFaults(update, setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId)), (scene) => cellsOf(scene, cells));
 	},
 	manySheets,
 	lit: async (name: string, roots: number) => {
