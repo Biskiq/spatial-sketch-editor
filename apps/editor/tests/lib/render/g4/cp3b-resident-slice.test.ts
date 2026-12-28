@@ -267,6 +267,7 @@ describe('CP3B resident vertical slice contracts', () => {
 			rawMass: 3,
 			projection: 'balance',
 			balanceSweeps: 1,
+			balance: [],
 			bytes: 0,
 		};
 		const rhs = Float64Array.of(

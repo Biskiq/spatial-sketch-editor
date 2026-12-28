@@ -59,6 +59,7 @@ function operatorOf(areas: readonly number[], S: readonly (readonly number[])[])
 	return {
 		generation: 1, n, area: Float64Array.from(areas), rowPtr, col, value, rowSum,
 		observed: Float64Array.from(rowSum), projectionMass: 0, rawMass: 0,
+		balance: [],
 		projection: 'balance', balanceSweeps: 0, bytes: 0,
 	};
 }

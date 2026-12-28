@@ -29,6 +29,7 @@ function rooms(): Operator {
 		rawMass: 0,
 		projection: 'balance',
 		balanceSweeps: 0,
+		balance: [],
 		bytes: 0,
 	};
 }
