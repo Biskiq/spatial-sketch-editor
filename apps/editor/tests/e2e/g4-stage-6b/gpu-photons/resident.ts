@@ -261,6 +261,7 @@ export async function residentRepaired(states: readonly { name: string; scene: O
 	const result = [];
 	let last: ForwardTracerSetup | undefined;
 	let leftBefore: ReadonlyMap<string, number> = new Map();
+	const buffers = new Map<string, unknown>();
 	for (const { name: edit, scene, setup } of states) {
 		// Paths are compared at one aim, as the solve of an edit keeps it while it serves (`choosePathBudget`).
 		const planned: ForwardTracerSetup = withRoots(setup, roots, last);
@@ -273,13 +274,25 @@ export async function residentRepaired(states: readonly { name: string; scene: O
 			for (const { source: { sourceId } } of asked.contexts) {
 				if (!session.accepts(sourceId)) continue;
 				const [hits, from] = [own.status().repairHits, performance.now()];
-				const found = await session.traceSource({ sourceId, replicates: asked.replicates, rootsPerReplicate: roots, stopped: () => false });
+				const light = await session.traceLight!({ sourceId, replicates: asked.replicates, rootsPerReplicate: roots, stopped: () => false });
+				const found = light && (await light.mirror());
+				if (light && own === photons) {
+					const { base, replaced } = light.kept;
+					for (const [part, buffer] of [['leaf', base.leafRows.data], ['moment', base.momentRows.data]] as const) {
+						const key = `${sourceId}:${part}`;
+						// The buffer itself, not one like it.
+						if (replaced && own.status().repairHits > hits) (buffers.get(key) === buffer ? backing.same++ : backing.other++);
+						buffers.set(key, buffer);
+					}
+					light.kept.letGo();
+				} else light?.kept.letGo();
 				traced.push({ sourceId, ms: performance.now() - from, found, hit: own.status().repairHits > hits });
 			}
 			session.end();
 			return traced;
 		};
 		const before = photons.status();
+		const backing = { same: 0, other: 0 };
 		const mine = await trace(photons);
 		const after = photons.status();
 		const fresh = createGpuResidentPhotons({});
@@ -308,6 +321,11 @@ export async function residentRepaired(states: readonly { name: string; scene: O
 			reused: after.repairRootsReused - before.repairRootsReused,
 			retraced: after.repairRootsRetraced - before.repairRootsRetraced,
 			declined: after.repairDeclined,
+			/** Pages whose light stayed on the GPU where it was, and those that the edit replaced. */
+			pages: { kept: after.pagesKept - before.pagesKept, replaced: after.pagesReplaced - before.pagesReplaced, wholeRepacks: after.wholeRepacks - before.wholeRepacks },
+			bytes: { kept: after.keptLightBytes - before.keptLightBytes, new: after.newLightBytes - before.newLightBytes },
+			/** Buffers of the light before that the light after reads as well. */
+			backing,
 			undecided: theirs.reduce((sum, { found }) => sum + (found?.undecidedCount ?? 0), 0),
 			/** Repaired sources that leave more roots to the CPU than before the edit. */
 			leftMore: mine.filter(({ sourceId, hit }) => hit && left.get(sourceId)! > (leftBefore.get(sourceId) ?? 0)).length,

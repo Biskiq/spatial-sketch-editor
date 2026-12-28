@@ -65,16 +65,44 @@ export type ResidentPhotonSourceResult = {
 	readonly elapsedMs: number;
 };
 
-/** What photons of one source and prefix left on the GPU. Nobody changes it, and it stays while it is held. */
-export type KeptLight = {
-	readonly device: GpuDevice;
+/** Rows of light that were packed together. Nobody changes them, and Worlds may share them. */
+export type KeptRun = {
 	/** Rows of `[replicate][cell]` with light: three 64-bit integers, in watts times `leafQ`. */
 	readonly leafRows: PackedRows;
 	/** Rows of cells with light: 40 integers, times `momentQ` but for the power, which is times `leafQ`. */
 	readonly momentRows: PackedRows;
+	/** Cells of the World that it was packed in, which the rows count by. */
+	readonly cells: number;
+	readonly bytes: number;
+	holders(): number;
+	hold(): void;
+	letGo(): void;
+};
+/**
+ * What photons of one source and prefix left on the GPU. Nobody changes it, and it stays while it is
+ * held. After an edit the pages that it left alone are still those of the World before.
+ */
+export type KeptLight = {
+	readonly device: GpuDevice;
+	/** Cells of the World whose light this is. */
+	readonly cells: number;
+	readonly base: KeptRun;
+	/** Pages whose light is not that of `base`; `null` when all of it is. */
+	readonly replaced: {
+		/** Rows by the cells of this World. */
+		readonly run: KeptRun;
+		/** Of every page of this World whether its light is in `run`, here and on the GPU. */
+		readonly pages: Uint32Array;
+		readonly pageFlags: GpuBuffer;
+		/** Where the cells of `base` are in this World: `CellPlaces`, and the same on the GPU. */
+		readonly places: { readonly words: Uint32Array; readonly leafCount: number };
+		readonly placeRows: GpuBuffer;
+	} | null;
 	readonly leafQ: number;
 	readonly momentQ: number;
+	/** Of all that it reads, whoever else does as well. */
 	readonly bytes: number;
+	holders(): number;
 	hold(): void;
 	letGo(): void;
 };

@@ -519,10 +519,7 @@ export async function createResidentLightSolver(
 						)
 							return refuse('light-quantum');
 						roots += rootsPerReplicate;
-						const added = await ops.unpackRows([
-							{ ...kept.leafRows, field: leaf },
-							{ ...kept.momentRows, field: moment },
-						]);
+						const added = await ops.unpackLight(kept, { leaf, moment });
 						if (!added || !(await ops.sure())) return refuse('light-budget');
 						if (more?.length && !(await ops.addSparseI64(leaf, replicates * cells * 3, more)))
 							return refuse('light-budget');

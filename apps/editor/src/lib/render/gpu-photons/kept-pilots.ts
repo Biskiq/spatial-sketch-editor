@@ -146,7 +146,10 @@ export function createKeptPilots(owner: string, capacity?: OpticalCapacity) {
 				readers: 0,
 				gone: born.ended,
 			};
-			if (entry.gone) return free(entry);
+			if (entry.gone) {
+				free(entry);
+				return;
+			}
 			entries.unshift(entry);
 			capacity?.registerCache({
 				id: entry.id,

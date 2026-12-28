@@ -25,6 +25,8 @@ import {
 	packTelescopingSparseDeltas,
 	residentQuantum,
 	residentRootsFit,
+	residentPageDirectorySteps,
+	type PageTable,
 } from '../g4/resident-pages';
 import { U_BAND_STRIDE } from '../g4/u-receiver-table';
 import {
@@ -90,11 +92,17 @@ import {
 	type PackedReceiverPlaces,
 } from './receiver-places';
 import {
-	createResidentFieldGpuOps,
-	packedRowBytes,
-	type PackedRows,
-	type ResidentFieldGpuOps,
-} from './resident-field-gpu';
+	keepWhole,
+	bytesFreedBy,
+	lightBytes,
+	openPageEdit,
+	pageStepOf,
+	pageTableBytes,
+	pageTableOf,
+	type LightKeeper,
+	type PageEdit,
+} from './kept-light';
+import { createResidentFieldGpuOps, type ResidentFieldGpuOps } from './resident-field-gpu';
 import { shadowMost } from '../weather/clouds';
 import { SURFACE_LABELS, WALK_LABELS } from './wgsl/photons';
 import {
@@ -144,22 +152,6 @@ export function rowsNow(
 	return Uint32Array.from(then, (id) =>
 		certain(id, there!) && certain(id, here!) ? (here!.get(id) ?? NONE) : NONE,
 	);
-}
-
-/** `rowsNow` of the cells of two Worlds, which every source of an edit asks for in turn. */
-let lastCells: {
-	readonly old: WeakRef<readonly string[]>;
-	readonly now: WeakRef<readonly string[]>;
-	readonly rows: Uint32Array;
-} | null = null;
-function cellsNow(then: readonly string[], now: readonly string[]): Uint32Array {
-	if (lastCells?.old.deref() !== then || lastCells.now.deref() !== now)
-		lastCells = {
-			old: new WeakRef(then),
-			now: new WeakRef(now),
-			rows: rowsNow(then, now, sameCell),
-		};
-	return lastCells.rows;
 }
 
 /**
@@ -323,6 +315,7 @@ export function* packResidentWorldSteps(input: Omit<ResidentPhotonBeginInput, 'r
 		baseRow: placesBaseRow,
 	});
 	if (!places) return 'receiver-places';
+	const pages = pageTableOf(yield* residentPageDirectorySteps(input.mesh));
 
 	// Concatenate `launch.rows + extraFloats + places.table` into one unified `launch` GPU buffer!
 	const combinedWords = launch.rows.length + extraFloats.length + places.table.length;
@@ -371,6 +364,7 @@ export function* packResidentWorldSteps(input: Omit<ResidentPhotonBeginInput, 'r
 		launch: combinedLaunch,
 		sourceRows: launch.sources,
 		places,
+		pages,
 		uniforms: uniformsBase,
 		termMost,
 		accepted,
@@ -403,6 +397,14 @@ export type ResidentPhotonStatus = {
 	readonly repairDeclines: readonly string[];
 	readonly repairRootsReused: number;
 	readonly repairRootsRetraced: number;
+	/** Pages of repaired sources whose light stayed where it was, and those that were replaced. */
+	readonly pagesKept: number;
+	readonly pagesReplaced: number;
+	/** Bytes of their light that stayed, and that were packed for the replaced pages. */
+	readonly keptLightBytes: number;
+	readonly newLightBytes: number;
+	/** Repaired sources of which so much had changed that all was packed again. */
+	readonly wholeRepacks: number;
 };
 
 type Kernels = {
@@ -444,6 +446,11 @@ export function createGpuResidentPhotons(options: {
 		repairDeclines: [],
 		repairRootsReused: 0,
 		repairRootsRetraced: 0,
+		pagesKept: 0,
+		pagesReplaced: 0,
+		keptLightBytes: 0,
+		newLightBytes: 0,
+		wholeRepacks: 0,
 	};
 
 	// Bounded exact-key Undo cache (LRU of 2 worlds per source slice, accounted in OpticalCapacity).
@@ -471,7 +478,16 @@ export function createGpuResidentPhotons(options: {
 
 	/** Charged with the light itself, which others may hold as well. */
 	const undoGpuBytes = () =>
-		[...undoBySlot.values()].flat().reduce((sum, { light }) => sum + light.kept.bytes, 0);
+		lightBytes([...undoBySlot.values()].flat().map(({ light }) => light.kept));
+
+	/** What of the light is free with one more cache, once `gone` have let go of theirs. */
+	const freedWith = (gone: ReadonlySet<string>, own: KeptLight | null, id: string): number => {
+		const undone = () => [...undoBySlot.values()].flat().map(({ light }) => light.kept);
+		const before = [...(id !== UNDO_CACHE_ID && gone.has(UNDO_CACHE_ID) ? undone() : [])];
+		for (const { cacheId, light } of repairBySlot.values())
+			if (cacheId !== id && gone.has(cacheId)) before.push(light);
+		return bytesFreedBy([...before, ...(own ? [own] : undone())]) - bytesFreedBy(before);
+	};
 
 	const syncUndoCharge = (): boolean => {
 		if (!capacity) return true;
@@ -487,6 +503,10 @@ export function createGpuResidentPhotons(options: {
 			id: UNDO_CACHE_ID,
 			owner: OWNER,
 			bytes: { gpu: undoGpuBytes(), cpu: wanted.cpu },
+			frees: (gone) => ({
+				gpu: freedWith(gone, null, UNDO_CACHE_ID),
+				cpu: wanted.cpu,
+			}),
 			recomputeCostMs: 1500,
 			evict: releaseUndo,
 			isPinned: () => undoCharging,
@@ -527,6 +547,8 @@ export function createGpuResidentPhotons(options: {
 		readonly launchBuf: GpuBuffer;
 		readonly lease: CapacityLease | null;
 		readonly bytes: number;
+		readonly leafIds: readonly string[];
+		readonly pages: PageTable;
 		readers: number;
 	};
 	type RepairSnapshot = {
@@ -535,7 +557,6 @@ export function createGpuResidentPhotons(options: {
 		readonly launchKey: string;
 		readonly sourceRow: number;
 		readonly labels: string;
-		readonly leafIds: readonly string[];
 		readonly paths: readonly string[];
 		readonly noteStride: number;
 		readonly metaSlotWords: number;
@@ -693,6 +714,7 @@ export function createGpuResidentPhotons(options: {
 			let state: {
 				readonly held: Kernels;
 				readonly places: PackedReceiverPlaces;
+				readonly pages: PageTable;
 				readonly leafIdsHash: string;
 				readonly worldKey: string;
 				readonly looksKey: string;
@@ -740,7 +762,7 @@ export function createGpuResidentPhotons(options: {
 					status = { ...status, refused: world ?? 'ended' };
 					return false;
 				}
-				const { packed, places, termMost, accepted, labels } = world;
+				const { packed, places, pages, termMost, accepted, labels } = world;
 				const { shading, aperture } = accepted[0]!;
 				const { launch: combinedLaunch, uniforms: uniformsBase } = world;
 
@@ -873,6 +895,7 @@ export function createGpuResidentPhotons(options: {
 				state = {
 					held,
 					places,
+					pages,
 					leafIdsHash,
 					worldKey,
 					looksKey,
@@ -927,6 +950,1135 @@ export function createGpuResidentPhotons(options: {
 				else made.leases[0]?.release();
 			};
 
+			/** Pages of a source that are being replaced, until its light is kept or given up. */
+			type EditInHand = { edit: PageEdit | null };
+			const traceKept = async (
+				{
+					sourceId,
+					replicates,
+					rootsPerReplicate,
+					firstOrdinal = 0,
+					stopped,
+					clock = createSliceClock(),
+				}: Parameters<NonNullable<ResidentPhotonSession['traceLight']>>[0],
+				inHand: EditInHand,
+			): Promise<ResidentPhotonLight | null> => {
+				if (!(await ready) || !state || done || stopped()) return null;
+				const ctx = state.byId.get(sourceId);
+				const sourceRow = state.sourceRowById.get(sourceId);
+				if (!ctx || sourceRow === undefined || replicates > state.replicates) return null;
+				const t0 = performance.now();
+				const {
+					held: { device, pipeline, layout, ops },
+					places,
+					pages,
+					leafIdsHash,
+					worldKey,
+					looksKey,
+					objects: currentObjects,
+					grid: spatialGrid,
+					uniformsBase,
+					geomBuf,
+					matBuf,
+					launchBuf,
+					tables,
+					launchBytes,
+					accumLeaf,
+					accumU,
+					metaOut,
+					notesOut,
+					asked,
+					uniform,
+					readbackMeta,
+					group,
+					leafBytes,
+					uBytes,
+					metaBytes,
+					metaSlotWords,
+					casterCount,
+					termMost,
+					labels,
+					paths,
+				} = state;
+
+				const noted = rootsPerReplicate <= NOTED_ROOTS;
+				const noteStride = noted ? rootsPerReplicate : 0;
+				const notesBytes = replicates * noteStride * ROOT_NOTE_WORDS * 4;
+
+				// 1 · Exact-key Undo cache check (0 GPU dispatches, 0 bulk maps, bitwise exact).
+				const launchKey = pilotLaunchKeyOf(ctx, spatialGrid);
+				const slotKey = `${sourceId}|r${replicates}|f${firstOrdinal}|n${rootsPerReplicate}`;
+				const exactKey = hashString128(
+					`${worldKey}|${looksKey}|${launchKey}|${leafIdsHash}|${slotKey}`,
+				);
+				const undoList = undoBySlot.get(slotKey);
+				if (undoList) {
+					const hitIdx = undoList.findIndex((entry) => entry.exactKey === exactKey);
+					if (hitIdx >= 0) {
+						const hit = undoList[hitIdx]!;
+						if (hitIdx > 0) {
+							undoList.splice(hitIdx, 1);
+							undoList.unshift(hit);
+						}
+						status = { ...status, undoHits: status.undoHits + 1 };
+						hit.light.kept.hold();
+						return { ...hit.light, elapsedMs: performance.now() - t0 };
+					}
+				}
+
+				// Of the source alone, so every prefix of it is counted in the same unit. The kernel
+				// refuses a root beyond the bound, and this many roots within it still fit.
+				if (!residentRootsFit(replicates * rootsPerReplicate)) {
+					status = { ...status, refused: 'i64-range' };
+					return null;
+				}
+				const most = computeConservativeSourceBound(ctx);
+				const leafQ = residentQuantum(most);
+				// The terms of a response are thousandths of the watts that they come from.
+				const uQ = residentQuantum(most * (termMost || 1));
+				const ledgerQ = leafQ;
+				const invLeafQ = 1 / leafQ;
+				const invUQ = 1 / uQ;
+				const invLedgerQ = 1 / ledgerQ;
+
+				const undecidedList: { replicateIndex: number; ordinal: number }[] = [];
+				const casterStats = new Map<
+					string,
+					{
+						positiveRoots: number;
+						absoluteTotal: number;
+						maxAbsolute: number;
+					}[]
+				>();
+				const aimedStats = new Map<
+					string,
+					{
+						positiveRoots: number;
+						absoluteTotal: number;
+						maxAbsolute: number;
+					}[]
+				>();
+				const mergeStat = (
+					target: Map<
+						string,
+						{
+							positiveRoots: number;
+							absoluteTotal: number;
+							maxAbsolute: number;
+						}[]
+					>,
+					cPath: string,
+					r: number,
+					posRoots: number,
+					absTotal: number,
+					maxAbs: number,
+				) => {
+					if (!(posRoots > 0) || !(absTotal > 0)) return;
+					let arr = target.get(cPath);
+					if (!arr) {
+						arr = Array.from({ length: replicates }, () => ({
+							positiveRoots: 0,
+							absoluteTotal: 0,
+							maxAbsolute: 0,
+						}));
+						target.set(cPath, arr);
+					}
+					const e = arr[r]!;
+					e.positiveRoots += posRoots;
+					e.absoluteTotal += absTotal;
+					if (maxAbs > e.maxAbsolute) e.maxAbsolute = maxAbs;
+				};
+				const ledgerAcc = {
+					launchPower: 0,
+					diffuseTerminatedPower: 0,
+					absorbedPower: 0,
+					escapedPower: 0,
+					interceptedPower: 0,
+					omittedMassBound: 0,
+					rouletteResidual: 0,
+					sensorPower: 0,
+					queries: 0,
+					coincident: 0,
+					rouletteKills: 0,
+					deposits: 0,
+					truncated: 0,
+					missed: 0,
+					labelBits: 0,
+				};
+
+				const slicePlacesByRep: { firstOrd: number; places: Uint32Array }[][] = [];
+				const pacer = createPacer(device, pace, (ms) => {
+					status = {
+						...status,
+						submissions: status.submissions + 1,
+						longestSubmissionMs: Math.max(status.longestSubmissionMs, ms),
+					};
+				});
+
+				// 2 · Exact GPU `sum - old + new` incremental repair if a compatible GPU snapshot exists!
+				let usedGpuRepair = false;
+				let preReadMeta: Uint32Array | null = null;
+				const keeper: LightKeeper = {
+					ops,
+					capacity,
+					replicates,
+					cells: places.leafCount,
+					leafQ,
+					momentQ: uQ,
+					ended: () => done || failure !== null,
+				};
+				const fields = { leaf: accumLeaf, moment: accumU };
+				const activeMetaBytes = replicates * metaSlotWords * 4;
+				const prevSnap = repairBySlot.get(slotKey);
+				const declined =
+					!prevSnap || !noted
+						? noted
+							? 'not-kept'
+							: 'prefix-too-long'
+						: prevSnap.device !== device
+							? 'another-device'
+							: prevSnap.launchKey !== launchKey
+								? 'launch-distribution'
+								: prevSnap.labels !== labels.join('\n')
+									? 'labels'
+									: prevSnap.leafQ !== leafQ || prevSnap.uQ !== uQ || prevSnap.ledgerQ !== ledgerQ
+										? 'quantum'
+										: '';
+				const decline = (why: string) => {
+					status = {
+						...status,
+						repairDeclined: why,
+						repairDeclines: [...status.repairDeclines, `${slotKey}: ${why}`].slice(-32),
+					};
+				};
+				if (declined) decline(declined);
+				if (prevSnap && declined === '') {
+					prevSnap.inUse++;
+					/** What was kept is taken apart to repair it: it serves once, whatever comes of it. */
+					let taken = false;
+					const { leafIds, pages: pagesThen } = prevSnap.scene;
+					const step = pageStepOf(pagesThen, pages, () =>
+						rowsNow(leafIds, places.leafIds, sameCell),
+					);
+					const casterNow = rowsNow(prevSnap.paths, paths);
+					const named: GpuBuffer[] = [];
+					const old: GpuBuffer[] = [];
+					let oldLease: CapacityLease | null = null;
+					let heldPlaces: SharedTable | null = null;
+					let edit: PageEdit | null = null;
+					const namedBytes = 16 + casterNow.byteLength;
+					const namedLease =
+						capacity?.reserve(OWNER, { gpu: namedBytes, cpu: namedBytes }, 'job-scratch') ?? null;
+					try {
+						const mayName = !capacity || namedLease !== null;
+						const hasNamed =
+							mayName &&
+							hasRoom(device, () => {
+								const size = Math.max(16, casterNow.byteLength);
+								const buffer = device.createBuffer({ size, usage: USAGE.storage | USAGE.to });
+								named.push(buffer);
+								device.queue.writeBuffer(buffer, 0, casterNow);
+							}).catch(() => false);
+						const [casterNowBuf] = named;
+						// Held by name: the filter asks it where the receivers of every note are.
+						const leafTable = mayName
+							? await holdTable(device, 'cell-places', step.places.words, capacity)
+							: 'no-room';
+						const leafNowBuf = typeof leafTable === 'string' ? null : leafTable.buffer;
+						if (typeof leafTable !== 'string') heldPlaces = leafTable;
+						const [maskLo, maskHi] = changedObjectsNote(
+							prevSnap.objects,
+							currentObjects,
+							spatialGrid,
+						);
+						type Part = {
+							readonly r: number;
+							readonly slice: number;
+							readonly firstOrd: number;
+							readonly count: number;
+							readonly built: ReturnType<typeof askPaths>;
+							dirty: Uint32Array;
+						};
+						const parts: Part[] = [];
+						let totalAskAll = 0;
+						let totalDirtyAll = 0;
+						for (let r = 0; r < replicates; r++)
+							for (
+								let from = 0, slice = 0;
+								from < rootsPerReplicate;
+								from += SLICE_ROOTS, slice++
+							) {
+								const firstOrd = firstOrdinal + from;
+								const count = Math.min(SLICE_ROOTS, rootsPerReplicate - from);
+								const built = askPaths(
+									ctx,
+									{ sourceId, replicateId: `r${r}`, firstOrdinal: firstOrd, count },
+									sourceRow,
+								);
+								parts.push({ r, slice, firstOrd, count, built, dirty: new Uint32Array(0) });
+							}
+						const noteAt = (part: Part) => part.r * noteStride + part.slice * SLICE_ROOTS;
+						const found = await Promise.all(
+							(leafNowBuf ? parts : []).map((part) => {
+								const asks = part.built.asked.length / 4;
+								totalAskAll += asks;
+								return ops.filterDirtyNotes(
+									prevSnap.notesOut,
+									asks,
+									maskLo,
+									maskHi,
+									asks,
+									noteAt(part),
+									leafNowBuf,
+									leafIds.length,
+								);
+							}),
+						);
+						const namedRoom = (await hasNamed) && leafNowBuf !== null;
+						let filterOk = namedRoom;
+						if (!namedRoom) decline('no-room');
+						for (const [i, part] of (namedRoom ? parts : []).entries()) {
+							const filtered = found[i];
+							if (!filtered || filtered.totalDirty !== filtered.indices.length) {
+								filterOk = false;
+								decline(filtered ? 'dirty-list' : 'dirty-search');
+								break;
+							}
+							part.dirty = filtered.indices;
+							totalDirtyAll += filtered.indices.length;
+						}
+						const few = totalDirtyAll <= Math.floor(totalAskAll * repairShare);
+						if (filterOk && !few) decline(`dirty:${totalDirtyAll}/${totalAskAll}`);
+						let [oldLeaf, oldU]: GpuBuffer[] = [];
+						let spread = false;
+						let repairRoom: {
+							uniforms: GpuBuffer;
+							asked: GpuBuffer;
+							notes: GpuBuffer;
+						} | null = null;
+						if (filterOk && totalAskAll > 0 && few) {
+							// What the old roots take away is gathered apart from the light that was kept.
+							const againBytes = [
+								REPAIR_PARTS * UNIFORM_STRIDE,
+								Math.max(16, 16 * totalDirtyAll),
+								Math.max(32, 4 * ROOT_NOTE_WORDS * totalDirtyAll),
+							] as const;
+							const size =
+								prevSnap.leafBytes +
+								prevSnap.uBytes +
+								againBytes.reduce((sum, own) => sum + own, 0);
+							oldLease = capacity?.reserve(OWNER, { gpu: size, cpu: 0 }, 'job-scratch') ?? null;
+							spread =
+								(!capacity || oldLease !== null) &&
+								(await hasRoom(device, () => {
+									for (const size of [prevSnap.leafBytes, prevSnap.uBytes])
+										old.push(device.createBuffer({ size, usage: USAGE.storage | USAGE.to }));
+									const [uniforms, roots, notes] = againBytes;
+									repairRoom = {
+										uniforms: device.createBuffer({
+											size: uniforms,
+											usage: USAGE.uniform | USAGE.to,
+										}),
+										asked: device.createBuffer({ size: roots, usage: USAGE.storage | USAGE.to }),
+										notes: device.createBuffer({ size: notes, usage: USAGE.storage }),
+									};
+									old.push(...Object.values(repairRoom));
+								}).catch(() => false));
+							[oldLeaf, oldU] = old;
+							if (spread)
+								edit = await openPageEdit(
+									keeper,
+									prevSnap.light,
+									{ before: pagesThen, step },
+									{ leaf: oldLeaf!, moment: oldU! },
+									(outcome) => {
+										status = {
+											...status,
+											pagesKept: status.pagesKept + outcome.pages - outcome.replaced,
+											pagesReplaced: status.pagesReplaced + outcome.replaced,
+											keptLightBytes: status.keptLightBytes + outcome.sharedBytes,
+											newLightBytes: status.newLightBytes + outcome.newBytes,
+											wholeRepacks: status.wholeRepacks + Number(outcome.sharedBytes === 0),
+										};
+									},
+								);
+							spread &&= edit !== null;
+							if (!spread) decline('no-room');
+						}
+						if (spread) {
+							let repairOk = true;
+							taken = true;
+							const again = repairRoom!;
+							const oldGroup = device.createBindGroup({
+								layout,
+								entries: [
+									{
+										binding: 0,
+										resource: { buffer: again.uniforms, size: 4 * RESIDENT_UNIFORM_WORDS },
+									},
+									{ binding: 1, resource: { buffer: prevSnap.scene.geomBuf } },
+									{ binding: 2, resource: { buffer: prevSnap.scene.matBuf } },
+									{ binding: 3, resource: { buffer: prevSnap.scene.launchBuf } },
+									{ binding: 4, resource: { buffer: again.asked } },
+									{ binding: 5, resource: { buffer: oldLeaf! } },
+									{ binding: 6, resource: { buffer: oldU! } },
+									{ binding: 7, resource: { buffer: prevSnap.metaOut } },
+									{ binding: 8, resource: { buffer: prevSnap.notesOut } },
+								],
+							});
+							const newGroup = device.createBindGroup({
+								layout,
+								entries: [
+									{
+										binding: 0,
+										resource: { buffer: again.uniforms, size: 4 * RESIDENT_UNIFORM_WORDS },
+									},
+									...[
+										geomBuf,
+										matBuf,
+										launchBuf,
+										again.asked,
+										accumLeaf,
+										accumU,
+										metaOut,
+										again.notes,
+									].map((buffer, k) => ({ binding: k + 1, resource: { buffer } })),
+								],
+							});
+							/**
+							 * Traces the dirty roots of all parts, as the World that `row` belongs to names their
+							 * source. Many small parts go in one submission: each would else wait for a frame.
+							 */
+							const traceAgain = async (
+								bound: unknown,
+								row: number,
+								base: Uint32Array,
+								sign: 1 | -1,
+							): Promise<boolean> => {
+								const roots = new Uint32Array(4 * totalDirtyAll);
+								let at = 0;
+								for (const { built, dirty } of parts)
+									for (const i of dirty) {
+										roots.set(built.asked.subarray(4 * i, 4 * i + 3), at);
+										roots[at + 3] = row;
+										at += 4;
+									}
+								device.queue.writeBuffer(again.asked, 0, roots);
+								const words = new Uint32Array((REPAIR_PARTS * UNIFORM_STRIDE) / 4);
+								const floats = new Float32Array(words.buffer);
+								const pieces: number[] = [];
+								let units = 0;
+								const flush = async () => {
+									if (pieces.length === 0) return;
+									device.queue.writeBuffer(again.uniforms, 0, words);
+									const enc = device.createCommandEncoder();
+									const pass = enc.beginComputePass();
+									pass.setPipeline(pipeline);
+									for (const [k, piece] of pieces.entries()) {
+										pass.setBindGroup(0, bound, [k * UNIFORM_STRIDE]);
+										pass.dispatchWorkgroups(Math.ceil(piece / 64));
+									}
+									pass.end();
+									const submitted = units;
+									pieces.length = units = 0;
+									await pacer.submit(enc.finish(), submitted);
+								};
+								let from = 0;
+								for (const { r, slice, dirty } of parts) {
+									for (let first = 0; first < dirty.length;) {
+										if (stopped() || done || failure) return false;
+										const fits = 64 * Math.max(1, Math.round(pace.units / 64));
+										if (units >= fits || pieces.length === REPAIR_PARTS) await flush();
+										// Whole workgroups, but for what ends its part.
+										const space = 64 * Math.ceil((fits - units) / 64);
+										const piece = Math.min(space, dirty.length - first);
+										const o = (pieces.length * UNIFORM_STRIDE) / 4;
+										words.set(base, o);
+										words[o + 8] = first;
+										words[o + 9] = piece;
+										words[o + 10] = r;
+										words[o + 34] = sign > 0 ? slice : 0;
+										// What was noted of the old roots stays until the new ones have theirs.
+										words[o + 36] = sign > 0 ? from : 0;
+										words[o + 37] = sign > 0 ? dirty.length : 0;
+										words[o + 38] = from;
+										floats.set([leafQ, uQ, ledgerQ, sign], o + 16);
+										pieces.push(piece);
+										units += piece;
+										first += piece;
+									}
+									from += dirty.length;
+								}
+								await flush();
+								return true;
+							};
+							try {
+								for (const part of parts) {
+									if (stopped() || done || failure) return null;
+									const { r, built, dirty } = part;
+									// Map Pass B compacted dirty indices back to original root ordinals!
+									const dirtyPlaces = new Uint32Array(dirty.length);
+									for (let i = 0; i < dirty.length; i++) {
+										dirtyPlaces[i] = built.places[dirty[i]!]!;
+									}
+									(slicePlacesByRep[r] ??= []).push({
+										firstOrd: part.firstOrd,
+										places: dirtyPlaces,
+									});
+									ledgerAcc.missed += part.count - built.places.length;
+								}
+								// Pass A takes away what the old roots left, as the exact integers that they were.
+								if (!(await traceAgain(oldGroup, prevSnap.sourceRow, prevSnap.uniformsBase, -1)))
+									return null;
+								if (stopped() || done || failure) return null;
+								// What was noted moves to where its receivers and casters are in this World.
+								{
+									const enc = device.createCommandEncoder();
+									enc.clearBuffer(accumLeaf, 0, leafBytes);
+									enc.clearBuffer(accumU, 0, uBytes);
+									enc.clearBuffer(metaOut, 0, metaBytes);
+									enc.copyBufferToBuffer(prevSnap.notesOut, 0, notesOut, 0, notesBytes);
+									for (let r = 0; r < replicates; r++) {
+										const [src, dst] = [r * prevSnap.metaSlotWords * 4, r * metaSlotWords * 4];
+										enc.copyBufferToBuffer(
+											prevSnap.metaOut,
+											src,
+											metaOut,
+											dst,
+											META_CASTER_BASE * 4,
+										);
+										// Every root that was undecided is traced again, and named again if it still is.
+										enc.clearBuffer(metaOut, dst + META_UNDECIDED_OFFSET * 4, 4);
+									}
+									device.queue.submit([enc.finish()]);
+								}
+								const [castersThen, castersNow] = [prevSnap.paths.length, casterCount];
+								repairOk = await ops.carry({
+									moves: [
+										// Those that light met, then those that it was aimed at.
+										...[0, 1].map((half) => ({
+											from: prevSnap.metaOut,
+											to: metaOut,
+											rowNow: casterNowBuf!,
+											rows: castersNow,
+											blocks: replicates,
+											words: META_CASTER_STRIDE,
+											srcRows: castersThen,
+											srcBase: META_CASTER_BASE + half * META_CASTER_STRIDE * castersThen,
+											srcStride: prevSnap.metaSlotWords,
+											dstBase: META_CASTER_BASE + half * META_CASTER_STRIDE * castersNow,
+											dstStride: metaSlotWords,
+											// The brightest root is looked for again.
+											loose: 1,
+										})),
+									],
+									lost: { buffer: metaOut, offset: 4 * META_LOST_OFFSET },
+									notes: notesOut,
+									noteCount: replicates * noteStride,
+									leafNow: leafNowBuf!,
+									leafCount: leafIds.length,
+									casterNow: casterNowBuf!,
+									casterCount: castersThen,
+								});
+								// Pass B adds what the new ones bring, and notes what they met.
+								if (repairOk) {
+									if (!(await traceAgain(newGroup, sourceRow, uniformsBase, 1))) return null;
+									const at = new Uint32Array(totalDirtyAll);
+									let from = 0;
+									for (const part of parts) {
+										for (const [i, root] of part.dirty.entries())
+											at[from + i] = noteAt(part) + root;
+										from += part.dirty.length;
+									}
+									repairOk = await ops.scatterNotes({
+										srcNotesBuf: again.notes,
+										dstNotesBuf: notesOut,
+										dirtyIndices: at,
+										dstOffset: 0,
+									});
+								}
+							} finally {
+								releaseGpuObject(device, oldGroup);
+								releaseGpuObject(device, newGroup);
+							}
+							// Only the pages that the edit changed get their light written.
+							repairOk &&= await edit!.replace(fields, {
+								buffer: metaOut,
+								word: META_LOST_OFFSET,
+							});
+							repairOk &&= await ops.recastMaxima({
+								notes: notesOut,
+								meta: metaOut,
+								notesPerReplicate: noteStride,
+								replicates,
+								casterCount,
+								metaStride: metaSlotWords,
+								casterBase: META_CASTER_BASE,
+							});
+
+							// What was repaired is taken only when nothing in it overflowed; else all is traced afresh.
+							const sure = ops.sure();
+							if (repairOk && !stopped() && !done && !failure) {
+								const checkEnc = device.createCommandEncoder();
+								checkEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
+								device.queue.submit([checkEnc.finish()]);
+								try {
+									await readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes);
+									const checkedMeta = new Uint32Array(
+										readbackMeta.getMappedRange(0, activeMetaBytes),
+									).slice();
+									readbackMeta.unmap();
+									for (let r = 0; r < replicates; r++) {
+										const mBase = r * metaSlotWords;
+										if (
+											checkedMeta[mBase + META_LEDGER_WORDS + 8]! > 0 ||
+											checkedMeta[mBase + META_LOST_OFFSET]! > 0 ||
+											checkedMeta[mBase + META_LEDGER_WORDS + 6]! > MAX_UNDECIDED
+										) {
+											repairOk = false;
+											break;
+										}
+									}
+									repairOk &&= await sure;
+									if (repairOk) preReadMeta = checkedMeta;
+								} catch {
+									repairOk = false;
+								}
+							}
+
+							if (repairOk) {
+								usedGpuRepair = true;
+								inHand.edit = edit;
+								edit = null;
+								status = {
+									...status,
+									repairDeclined: null,
+									repairHits: status.repairHits + 1,
+									repairRootsReused: status.repairRootsReused + (totalAskAll - totalDirtyAll),
+									repairRootsRetraced: status.repairRootsRetraced + totalDirtyAll,
+								};
+							} else {
+								// Fail closed cleanly: reset state and fall through to exact fresh trace!
+								decline('repair-failed');
+								slicePlacesByRep.length = 0;
+								ledgerAcc.missed = 0;
+								preReadMeta = null;
+							}
+						}
+					} finally {
+						prevSnap.inUse = Math.max(0, prevSnap.inUse - 1);
+						if (taken) dropRepairSnapshot(slotKey);
+						edit?.release();
+						heldPlaces?.release();
+						void letGo(device, { buffers: [...named, ...old], leases: [namedLease, oldLease] });
+					}
+				}
+
+				if (!usedGpuRepair) {
+					// Clear resident accumulators ONCE before fresh tracing of all replicates of this source!
+					const enc = device.createCommandEncoder();
+					enc.clearBuffer(accumLeaf, 0, leafBytes);
+					enc.clearBuffer(accumU, 0, uBytes);
+					enc.clearBuffer(metaOut, 0, metaBytes);
+					if (noted) enc.clearBuffer(notesOut, 0, notesBytes);
+					device.queue.submit([enc.finish()]);
+				}
+
+				for (let r = 0; !usedGpuRepair && r < replicates; r++) {
+					if (stopped() || done || failure) return null;
+					const replicateId = `r${r}`;
+					const startOrd = firstOrdinal;
+					const slicePlaces: { firstOrd: number; places: Uint32Array }[] = [];
+					slicePlacesByRep.push(slicePlaces);
+					for (
+						let firstOrd = startOrd, sliceIdx = 0;
+						firstOrd < startOrd + rootsPerReplicate;
+						firstOrd += SLICE_ROOTS, sliceIdx++
+					) {
+						if (stopped() || done || failure) return null;
+						const count = Math.min(SLICE_ROOTS, startOrd + rootsPerReplicate - firstOrd);
+						const range = {
+							sourceId,
+							replicateId,
+							firstOrdinal: firstOrd,
+							count,
+						};
+						const built = askPaths(ctx, range, sourceRow);
+						slicePlaces.push({ firstOrd, places: built.places });
+						const totalAsk = built.asked.length / 4;
+						if (totalAsk === 0) {
+							ledgerAcc.missed += count;
+							continue;
+						}
+						device.queue.writeBuffer(asked, 0, built.asked);
+						for (let first = 0; first < totalAsk;) {
+							if (stopped() || done || failure) return null;
+							const fits = 64 * Math.max(1, Math.round(pace.units / 64));
+							const piece = Math.min(fits, totalAsk - first);
+							const words = uniformsBase.slice();
+							words[8] = first;
+							words[9] = piece;
+							words[10] = r;
+							words[34] = sliceIdx;
+							words[36] = r * noteStride + sliceIdx * SLICE_ROOTS;
+							words[37] = noteStride;
+							const wf = new Float32Array(words.buffer);
+							wf[16] = leafQ;
+							wf[17] = uQ;
+							wf[18] = ledgerQ;
+							wf[19] = 1;
+							device.queue.writeBuffer(uniform, 0, words);
+							const enc = device.createCommandEncoder();
+							const pass = enc.beginComputePass();
+							pass.setPipeline(pipeline);
+							pass.setBindGroup(0, group, [0]);
+							pass.dispatchWorkgroups(Math.ceil(piece / 64));
+							pass.end();
+							first += piece;
+							await pacer.submit(enc.finish(), piece);
+						}
+						if (built.places.length < count) {
+							ledgerAcc.missed += count - built.places.length;
+						}
+					}
+				}
+
+				if (stopped() || done || failure) return null;
+
+				// Compact GPU readback: map `metaOut` first, run CPU fallback for any tiny undecided roots,
+				// fold undecided + optional planar deltas via GPU `addSparseI64`, then run GPU `reduceLeafStats`
+				let metaAll!: Uint32Array;
+				try {
+					if (preReadMeta) {
+						metaAll = preReadMeta;
+					} else {
+						const finalEnc = device.createCommandEncoder();
+						finalEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
+						device.queue.submit([finalEnc.finish()]);
+						await readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes);
+						metaAll = new Uint32Array(readbackMeta.getMappedRange(0, activeMetaBytes)).slice();
+						readbackMeta.unmap();
+					}
+				} catch (error) {
+					status = { ...status, refused: `readback:${String(error).slice(0, 120)}` };
+					end();
+					return null;
+				}
+				if (done || failure) return null;
+
+				for (let r = 0; r < replicates; r++) {
+					const mBase = r * metaSlotWords;
+					const uCount = metaAll[mBase + META_LEDGER_WORDS + 6]!;
+					const overflowCount = metaAll[mBase + META_LEDGER_WORDS + 8]!;
+					if (overflowCount > 0) {
+						status = { ...status, refused: `i64-overflow:${overflowCount}` };
+						return null;
+					}
+					if (uCount > MAX_UNDECIDED) {
+						status = { ...status, refused: `too-many-undecided:${uCount}` };
+						return null;
+					}
+					const readI64 = (idx: number, invQ: number) =>
+						limbsToSigned(metaAll[mBase + idx]!, metaAll[mBase + idx + 1]!) * invQ;
+					ledgerAcc.launchPower += readI64(0, invLedgerQ);
+					ledgerAcc.diffuseTerminatedPower += readI64(2, invLedgerQ);
+					ledgerAcc.absorbedPower += readI64(4, invLedgerQ);
+					ledgerAcc.escapedPower += readI64(6, invLedgerQ);
+					ledgerAcc.interceptedPower += readI64(8, invLedgerQ);
+					ledgerAcc.omittedMassBound += readI64(10, invLedgerQ);
+					ledgerAcc.rouletteResidual += readI64(12, invLedgerQ);
+					ledgerAcc.sensorPower += readI64(14, invLedgerQ);
+					ledgerAcc.queries += metaAll[mBase + META_LEDGER_WORDS]!;
+					ledgerAcc.coincident += metaAll[mBase + META_LEDGER_WORDS + 1]!;
+					ledgerAcc.rouletteKills += metaAll[mBase + META_LEDGER_WORDS + 2]!;
+					ledgerAcc.deposits += metaAll[mBase + META_LEDGER_WORDS + 3]!;
+					ledgerAcc.truncated += metaAll[mBase + META_LEDGER_WORDS + 4]!;
+					for (let bit = 0; bit < META_LABEL_COUNT_WORDS; bit++) {
+						if ((metaAll[mBase + META_LABEL_COUNTS_BASE + bit]! | 0) > 0) {
+							ledgerAcc.labelBits |= 1 << bit;
+						}
+					}
+					ledgerAcc.missed += metaAll[mBase + META_LEDGER_WORDS + 7]!;
+					for (let ci = 0; ci < casterCount; ci++) {
+						const cOff = META_CASTER_BASE + META_CASTER_STRIDE * ci;
+						const cPos = metaAll[mBase + cOff]!;
+						if (cPos > 0) {
+							const cTotal = readI64(cOff + 1, invLedgerQ);
+							const cMax = u32BitsToF32(metaAll[mBase + cOff + 3]!);
+							mergeStat(casterStats, paths[ci]!, r, cPos, cTotal, cMax);
+						}
+						const aOff = META_CASTER_BASE + META_CASTER_STRIDE * (casterCount + ci);
+						const aPos = metaAll[mBase + aOff]!;
+						if (aPos > 0) {
+							const aTotal = readI64(aOff + 1, invLedgerQ);
+							const aMax = u32BitsToF32(metaAll[mBase + aOff + 3]!);
+							mergeStat(aimedStats, paths[ci]!, r, aPos, aTotal, aMax);
+						}
+					}
+					if (uCount > 0) {
+						const slicePlaces = slicePlacesByRep[r]!;
+						const uBase = mBase + META_CASTER_BASE + 2 * META_CASTER_STRIDE * casterCount;
+						for (let ui = 0; ui < uCount; ui++) {
+							const packedIdx = metaAll[uBase + ui]!;
+							const sIdx = packedIdx >>> 16;
+							const askIdx = packedIdx & 0xffff;
+							const sp = slicePlaces[sIdx]!;
+							const ord = sp.firstOrd + sp.places[askIdx]!;
+							undecidedList.push({ replicateIndex: r, ordinal: ord });
+						}
+					}
+				}
+				// The GPU names them as it comes to them.
+				undecidedList.sort((a, b) => a.replicateIndex - b.replicateIndex || a.ordinal - b.ordinal);
+				status = {
+					...status,
+					undecidedRoots: status.undecidedRoots + undecidedList.length,
+				};
+
+				const keepForRepair = async (light: KeptLight): Promise<void> => {
+					const own = activeMetaBytes + notesBytes;
+					const sceneBytes = launchBytes;
+					const sceneHostBytes = pageTableBytes(pages) + 8 * places.leafCount;
+					const room = (scene: KeptScene | null) => own + light.bytes + (scene ? 0 : sceneBytes);
+					dropRepairSnapshot(slotKey);
+					const most = mostRepairBytes();
+					if (own + light.bytes + sceneBytes > most) return;
+					let scene = state!.kept && state!.kept.readers > 0 ? state!.kept : null;
+					while (repairGpuTotal + room(scene) > most && repairBySlot.size > 0) {
+						dropRepairSnapshot(repairBySlot.keys().next().value!);
+						if (scene && scene.readers === 0) scene = null;
+					}
+					// Held from here on, so that nobody else lets go of it.
+					if (scene) scene.readers++;
+					const lease = capacity?.reserve(OWNER, { gpu: own, cpu: 0 }, 'reproducible-cache', 1200);
+					const sceneLease = scene
+						? null
+						: capacity?.reserve(
+								OWNER,
+								{ gpu: sceneBytes, cpu: sceneHostBytes },
+								'reproducible-cache',
+								1200,
+							);
+					const made: GpuBuffer[] = [];
+					const make = (size: number) => {
+						const usage = USAGE.storage | USAGE.from | USAGE.to;
+						const buffer = device.createBuffer({ size: Math.max(16, size), usage });
+						made.push(buffer);
+						return buffer;
+					};
+					let sMeta!: GpuBuffer;
+					let sNotes!: GpuBuffer;
+					let fresh: GpuBuffer | null = null;
+					// The World itself is held as it is, not copied.
+					const shared: SharedTable[] = [];
+					if (!scene)
+						for (const [kind, words] of tables) {
+							const table = await holdTable(device, kind, words, capacity);
+							if (typeof table !== 'string') shared.push(table);
+						}
+					const stands =
+						(!capacity || (!!lease && (scene !== null || !!sceneLease))) &&
+						(scene !== null || shared.length === tables.length) &&
+						(await hasRoom(device, () => {
+							sMeta = make(activeMetaBytes);
+							sNotes = make(notesBytes);
+							if (!scene) fresh = make(launchBytes);
+						}).catch(() => false));
+					if (!stands || done) {
+						void letGo(device, { buffers: made, leases: [lease ?? null, sceneLease ?? null] });
+						for (const table of shared) table.release();
+						if (scene) leaveScene(device, scene);
+						return;
+					}
+					const enc = device.createCommandEncoder();
+					enc.copyBufferToBuffer(metaOut, 0, sMeta, 0, activeMetaBytes);
+					enc.copyBufferToBuffer(notesOut, 0, sNotes, 0, notesBytes);
+					if (!scene) {
+						const sLaunch = fresh as unknown as GpuBuffer;
+						enc.copyBufferToBuffer(launchBuf, 0, sLaunch, 0, launchBytes);
+						scene = {
+							shared,
+							geomBuf: shared[0]!.buffer,
+							matBuf: shared[1]!.buffer,
+							launchBuf: sLaunch,
+							lease: sceneLease ?? null,
+							bytes: sceneBytes,
+							leafIds: places.leafIds,
+							pages,
+							readers: 1,
+						};
+						state!.kept = scene;
+						repairGpuTotal += sceneBytes;
+					}
+					device.queue.submit([enc.finish()]);
+					const cacheId = `${OWNER}:repair:${++repairSerial}`;
+					light.hold();
+					const entry: RepairSnapshot = {
+						slotKey,
+						device,
+						launchKey,
+						sourceRow,
+						labels: labels.join('\n'),
+						paths,
+						noteStride,
+						metaSlotWords,
+						leafQ,
+						uQ,
+						ledgerQ,
+						objects: currentObjects,
+						grid: spatialGrid,
+						uniformsBase: uniformsBase.slice(),
+						scene,
+						light,
+						metaOut: sMeta,
+						notesOut: sNotes,
+						leafBytes,
+						uBytes,
+						metaBytes: activeMetaBytes,
+						notesBytes,
+						gpuBytes: own + light.bytes,
+						lease: lease ?? null,
+						cacheId,
+						inUse: 0,
+					};
+					repairBySlot.set(slotKey, entry);
+					repairGpuTotal += own + light.bytes;
+					capacity?.registerCache({
+						id: cacheId,
+						owner: OWNER,
+						bytes: { gpu: own + light.bytes, cpu: 0 },
+						// Others may read the same light, and then it stays.
+						frees: (gone) => ({
+							gpu: own + freedWith(gone, light, cacheId),
+							cpu: 0,
+						}),
+						recomputeCostMs: 1200,
+						isPinned: () => entry.inUse > 0,
+						evict: () => dropRepairSnapshot(slotKey),
+					});
+				};
+
+				// Kept for a repair: only what the GPU itself settled. Roots that the CPU is about to finish are
+				// traced again each time, so nothing of theirs is ever taken away.
+				const kept =
+					done || failure
+						? null
+						: await (inHand.edit ? inHand.edit.keep(fields) : keepWhole(keeper, fields));
+				if (!kept) {
+					status = { ...status, refused: status.refused ?? 'light-room' };
+					return null;
+				}
+				let handed = false;
+				try {
+					if (noted) await keepForRepair(kept);
+
+					// Exact CPU fallback for the tiny `undecidedList` (including non-separable U-leaves),
+					// folded back into GPU-resident `accumLeaf` via exact telescoping i64 `addSparseI64`!
+					const undecidedDeposits: KeptDeposit[] = [];
+					const undecidedLabels = new Set<string>();
+					const leafIndexById = new Map(places.leafIds.map((id, i) => [id, i]));
+					const undecidedLeafDeltas: {
+						readonly rep: number;
+						readonly leafIndices: number[];
+						readonly values: [number[], number[], number[]];
+						readonly u: number;
+					}[] = [];
+					if (undecidedList.length > 0) {
+						const traceUndecided = function* (): Generator<void, boolean> {
+							const bindingsByRep = new Map<
+								number,
+								ReturnType<typeof validateForwardProducerBinding>
+							>();
+							for (const { replicateIndex, ordinal } of undecidedList) {
+								yield;
+								const repId = `r${replicateIndex}`;
+								let binding = bindingsByRep.get(replicateIndex);
+								if (!binding) {
+									binding = validateForwardProducerBinding(
+										ctx,
+										repId,
+										firstOrdinal,
+										rootsPerReplicate,
+									);
+									bindingsByRep.set(replicateIndex, binding);
+								}
+								if (!binding.ok) {
+									status = { ...status, refused: `binding:${binding.reason}` };
+									return false;
+								}
+								const res = traceForwardRoot(ctx, repId, ordinal, binding);
+								if (res.stats.unresolvedReason !== null) {
+									status = { ...status, refused: `unresolved:${res.stats.unresolvedReason}` };
+									return false;
+								}
+								const eb = res.exclusiveBreakdown;
+								ledgerAcc.launchPower += eb.launchPower;
+								ledgerAcc.diffuseTerminatedPower += eb.diffuseTerminatedPower;
+								ledgerAcc.absorbedPower += eb.absorbedPower;
+								ledgerAcc.escapedPower += eb.escapedPower;
+								ledgerAcc.interceptedPower += eb.interceptedPower;
+								ledgerAcc.omittedMassBound += eb.omittedMassBound;
+								ledgerAcc.rouletteResidual += eb.rouletteResidual;
+								ledgerAcc.queries += res.stats.queries;
+								ledgerAcc.coincident += res.stats.coincident;
+								ledgerAcc.rouletteKills += res.stats.rouletteKills;
+								if (res.stats.truncated) ledgerAcc.truncated++;
+								if (res.closedRoot?.isAllMiss) ledgerAcc.missed++;
+								for (const label of res.labels) undecidedLabels.add(label);
+								let score = 0;
+								const depLeafIdx: number[] = [];
+								const depVals: [number[], number[], number[]] = [[], [], []];
+								for (const deposit of res.closedRoot?.deposits ?? []) {
+									// Its light alone: an undo hands it to a World of another name.
+									undecidedDeposits.push({
+										leafId: deposit.leafId,
+										sourceId: deposit.sourceId,
+										payload: deposit.payload,
+										incomingDirection: deposit.incomingDirection,
+										address: { shadingNormal: deposit.address.shadingNormal },
+									});
+									if (deposit.payload.kind !== 'spectral-bundle') continue;
+									const li = leafIndexById.get(deposit.leafId);
+									if (li === undefined) continue;
+									const rgb = projectSpectralBundle(deposit.payload);
+									depLeafIdx.push(li);
+									depVals[0].push(rgb[0]!);
+									depVals[1].push(rgb[1]!);
+									depVals[2].push(rgb[2]!);
+									ledgerAcc.sensorPower += spectralBundlePower(deposit.payload);
+									ledgerAcc.deposits++;
+									if (deposit.address.chart.kind !== 's1-chart') continue;
+									const { ranking } = ws6PilotDepositScores(deposit.payload);
+									if (Number.isFinite(ranking) && ranking > 0) score += ranking;
+								}
+								if (depLeafIdx.length > 0) {
+									// Deterministic root-keyed uniform in [0, 1) for telescoping unbiased i64 rounding
+									const uHash =
+										((ordinal * 2654435761 + replicateIndex * 2246822519) >>> 0) / 4294967296;
+									undecidedLeafDeltas.push({
+										rep: replicateIndex,
+										leafIndices: depLeafIdx,
+										values: depVals,
+										u: uHash,
+									});
+								}
+								if (score > 0) {
+									if (res.firstCasterOccurrencePath) {
+										mergeStat(
+											casterStats,
+											res.firstCasterOccurrencePath,
+											replicateIndex,
+											1,
+											score,
+											score,
+										);
+									}
+									const aim = ctx.pathBudget && pathAim(ctx.pathBudget, ordinal);
+									const aimedAt = aim && ctx.launchGuide?.boxes[aim.box]?.occurrencePath;
+									if (aimedAt) {
+										mergeStat(aimedStats, aimedAt, replicateIndex, 1, score, score);
+									}
+								}
+							}
+							return true;
+						};
+						clock.beginUnit();
+						const uDone = await runCooperativeSteps(
+							traceUndecided(),
+							clock,
+							() => stopped() || done,
+						);
+						clock.endUnit();
+						if (!uDone || !uDone.value) return null;
+					}
+
+					// Fold undecided CPU roots directly into GPU-resident 64-bit `accumLeaf` via telescoping `addSparseI64`!
+					let settledRoots: Uint32Array | null = null;
+					if (undecidedLeafDeltas.length > 0) {
+						const chunks: Uint32Array[] = [];
+						let totalWords = 0;
+						for (const entry of undecidedLeafDeltas) {
+							for (let lane = 0; lane < 3; lane++) {
+								const packed = packTelescopingSparseDeltas({
+									leafCount: places.leafCount,
+									rep: entry.rep,
+									lane,
+									leafIndices: entry.leafIndices,
+									values: entry.values[lane]!,
+									quantum: leafQ,
+									uniformU: (entry.u + lane * 0.3333333333333333) % 1,
+									sign: 1,
+								});
+								if (packed.length > 0) {
+									chunks.push(packed);
+									totalWords += packed.length;
+								}
+							}
+						}
+						if (totalWords > 0) {
+							settledRoots = new Uint32Array(totalWords);
+							let off = 0;
+							for (const c of chunks) {
+								settledRoots.set(c, off);
+								off += c.length;
+							}
+						}
+					}
+					status = {
+						...status,
+						rootsTraced: status.rootsTraced + replicates * rootsPerReplicate,
+						mapCount: status.mapCount + 1,
+						mappedBytes: status.mappedBytes + activeMetaBytes,
+					};
+					const labelList = labels.filter(
+						(name, bit) => name !== '' && ((ledgerAcc.labelBits >>> bit) & 1) !== 0,
+					);
+					const totalRoots = replicates * rootsPerReplicate;
+					const light: Omit<ResidentPhotonLight, 'elapsedMs'> = {
+						sourceId,
+						rootsPerReplicate,
+						kept,
+						settled: settledRoots,
+						ledger: {
+							launchPower: ledgerAcc.launchPower,
+							diffuseTerminatedPower: ledgerAcc.diffuseTerminatedPower,
+							absorbedPower: ledgerAcc.absorbedPower,
+							escapedPower: ledgerAcc.escapedPower,
+							interceptedPower: ledgerAcc.interceptedPower,
+							omittedMassBound: ledgerAcc.omittedMassBound,
+							rouletteResidual: ledgerAcc.rouletteResidual,
+							sensorPower: ledgerAcc.sensorPower,
+							queries: ledgerAcc.queries,
+							coincident: ledgerAcc.coincident,
+							rouletteKills: ledgerAcc.rouletteKills,
+							deposits: ledgerAcc.deposits,
+							truncated: ledgerAcc.truncated,
+							missed: ledgerAcc.missed,
+							labels: [...new Set([...labelList, ...undecidedLabels])],
+						},
+						casterStats,
+						aimedStats,
+						undecidedDeposits,
+						undecidedCount: undecidedList.length,
+						totalRoots,
+						mirror: (over) =>
+							mirrorOf({
+								device,
+								ops,
+								light,
+								places,
+								replicates,
+								stopped: over ?? stopped,
+							}),
+					};
+					rememberLight(slotKey, exactKey, light);
+					handed = true;
+					return { ...light, elapsedMs: performance.now() - t0 };
+				} finally {
+					if (!handed) kept.letGo();
+				}
+			};
+
 			const session: ResidentPhotonSession = {
 				ready,
 				accepts: (sourceId) => Boolean(state?.sourceRowById.has(sourceId)),
@@ -939,1139 +2091,12 @@ export function createGpuResidentPhotons(options: {
 						light.kept.letGo();
 					}
 				},
-				async traceLight({
-					sourceId,
-					replicates,
-					rootsPerReplicate,
-					firstOrdinal = 0,
-					stopped,
-					clock = createSliceClock(),
-				}) {
-					if (!(await ready) || !state || done || stopped()) return null;
-					const ctx = state.byId.get(sourceId);
-					const sourceRow = state.sourceRowById.get(sourceId);
-					if (!ctx || sourceRow === undefined || replicates > state.replicates) return null;
-					const t0 = performance.now();
-					const {
-						held: { device, pipeline, layout, ops },
-						places,
-						leafIdsHash,
-						worldKey,
-						looksKey,
-						objects: currentObjects,
-						grid: spatialGrid,
-						uniformsBase,
-						geomBuf,
-						matBuf,
-						launchBuf,
-						tables,
-						launchBytes,
-						accumLeaf,
-						accumU,
-						metaOut,
-						notesOut,
-						asked,
-						uniform,
-						readbackMeta,
-						group,
-						leafBytes,
-						uBytes,
-						metaBytes,
-						metaSlotWords,
-						casterCount,
-						termMost,
-						labels,
-						paths,
-					} = state;
-
-					const noted = rootsPerReplicate <= NOTED_ROOTS;
-					const noteStride = noted ? rootsPerReplicate : 0;
-					const notesBytes = replicates * noteStride * ROOT_NOTE_WORDS * 4;
-
-					// 1 · Exact-key Undo cache check (0 GPU dispatches, 0 bulk maps, bitwise exact).
-					const launchKey = pilotLaunchKeyOf(ctx, spatialGrid);
-					const slotKey = `${sourceId}|r${replicates}|f${firstOrdinal}|n${rootsPerReplicate}`;
-					const exactKey = hashString128(
-						`${worldKey}|${looksKey}|${launchKey}|${leafIdsHash}|${slotKey}`,
-					);
-					const undoList = undoBySlot.get(slotKey);
-					if (undoList) {
-						const hitIdx = undoList.findIndex((entry) => entry.exactKey === exactKey);
-						if (hitIdx >= 0) {
-							const hit = undoList[hitIdx]!;
-							if (hitIdx > 0) {
-								undoList.splice(hitIdx, 1);
-								undoList.unshift(hit);
-							}
-							status = { ...status, undoHits: status.undoHits + 1 };
-							hit.light.kept.hold();
-							return { ...hit.light, elapsedMs: performance.now() - t0 };
-						}
-					}
-
-					// Of the source alone, so every prefix of it is counted in the same unit. The kernel
-					// refuses a root beyond the bound, and this many roots within it still fit.
-					if (!residentRootsFit(replicates * rootsPerReplicate)) {
-						status = { ...status, refused: 'i64-range' };
-						return null;
-					}
-					const most = computeConservativeSourceBound(ctx);
-					const leafQ = residentQuantum(most);
-					// The terms of a response are thousandths of the watts that they come from.
-					const uQ = residentQuantum(most * (termMost || 1));
-					const ledgerQ = leafQ;
-					const invLeafQ = 1 / leafQ;
-					const invUQ = 1 / uQ;
-					const invLedgerQ = 1 / ledgerQ;
-
-					const undecidedList: { replicateIndex: number; ordinal: number }[] = [];
-					const casterStats = new Map<
-						string,
-						{ positiveRoots: number; absoluteTotal: number; maxAbsolute: number }[]
-					>();
-					const aimedStats = new Map<
-						string,
-						{ positiveRoots: number; absoluteTotal: number; maxAbsolute: number }[]
-					>();
-					const mergeStat = (
-						target: Map<
-							string,
-							{ positiveRoots: number; absoluteTotal: number; maxAbsolute: number }[]
-						>,
-						cPath: string,
-						r: number,
-						posRoots: number,
-						absTotal: number,
-						maxAbs: number,
-					) => {
-						if (!(posRoots > 0) || !(absTotal > 0)) return;
-						let arr = target.get(cPath);
-						if (!arr) {
-							arr = Array.from({ length: replicates }, () => ({
-								positiveRoots: 0,
-								absoluteTotal: 0,
-								maxAbsolute: 0,
-							}));
-							target.set(cPath, arr);
-						}
-						const e = arr[r]!;
-						e.positiveRoots += posRoots;
-						e.absoluteTotal += absTotal;
-						if (maxAbs > e.maxAbsolute) e.maxAbsolute = maxAbs;
-					};
-					const ledgerAcc = {
-						launchPower: 0,
-						diffuseTerminatedPower: 0,
-						absorbedPower: 0,
-						escapedPower: 0,
-						interceptedPower: 0,
-						omittedMassBound: 0,
-						rouletteResidual: 0,
-						sensorPower: 0,
-						queries: 0,
-						coincident: 0,
-						rouletteKills: 0,
-						deposits: 0,
-						truncated: 0,
-						missed: 0,
-						labelBits: 0,
-					};
-
-					const slicePlacesByRep: { firstOrd: number; places: Uint32Array }[][] = [];
-					const pacer = createPacer(device, pace, (ms) => {
-						status = {
-							...status,
-							submissions: status.submissions + 1,
-							longestSubmissionMs: Math.max(status.longestSubmissionMs, ms),
-						};
-					});
-
-					// 2 · Exact GPU `sum - old + new` incremental repair if a compatible GPU snapshot exists!
-					let usedGpuRepair = false;
-					let preReadMeta: Uint32Array | null = null;
-					const activeMetaBytes = replicates * metaSlotWords * 4;
-					const prevSnap = repairBySlot.get(slotKey);
-					const declined =
-						!prevSnap || !noted
-							? noted
-								? 'not-kept'
-								: 'prefix-too-long'
-							: prevSnap.device !== device
-								? 'another-device'
-								: prevSnap.launchKey !== launchKey
-									? 'launch-distribution'
-									: prevSnap.labels !== labels.join('\n')
-										? 'labels'
-										: prevSnap.leafQ !== leafQ || prevSnap.uQ !== uQ || prevSnap.ledgerQ !== ledgerQ
-											? 'quantum'
-											: '';
-					const decline = (why: string) => {
-						status = {
-							...status,
-							repairDeclined: why,
-							repairDeclines: [...status.repairDeclines, `${slotKey}: ${why}`].slice(-32),
-						};
-					};
-					if (declined) decline(declined);
-					if (prevSnap && declined === '') {
-						prevSnap.inUse++;
-						/** What was kept is taken apart to repair it: it serves once, whatever comes of it. */
-						let taken = false;
-						const leafNow = cellsNow(prevSnap.leafIds, places.leafIds);
-						const casterNow = rowsNow(prevSnap.paths, paths);
-						const named: GpuBuffer[] = [];
-						const old: GpuBuffer[] = [];
-						let oldLease: CapacityLease | null = null;
-						const namedBytes = 32 + leafNow.byteLength + casterNow.byteLength;
-						const namedLease =
-							capacity?.reserve(OWNER, { gpu: namedBytes, cpu: namedBytes }, 'job-scratch') ?? null;
-						try {
-							const mayName = !capacity || namedLease !== null;
-							const hasNamed =
-								mayName &&
-								hasRoom(device, () => {
-									for (const rows of [leafNow, casterNow]) {
-										const size = Math.max(16, rows.byteLength);
-										const buffer = device.createBuffer({ size, usage: USAGE.storage | USAGE.to });
-										named.push(buffer);
-										device.queue.writeBuffer(buffer, 0, rows);
-									}
-								}).catch(() => false);
-							const [leafNowBuf, casterNowBuf] = named;
-							const [maskLo, maskHi] = changedObjectsNote(
-								prevSnap.objects,
-								currentObjects,
-								spatialGrid,
-							);
-							type Part = {
-								readonly r: number;
-								readonly slice: number;
-								readonly firstOrd: number;
-								readonly count: number;
-								readonly built: ReturnType<typeof askPaths>;
-								dirty: Uint32Array;
-							};
-							const parts: Part[] = [];
-							let totalAskAll = 0;
-							let totalDirtyAll = 0;
-							for (let r = 0; r < replicates; r++)
-								for (
-									let from = 0, slice = 0;
-									from < rootsPerReplicate;
-									from += SLICE_ROOTS, slice++
-								) {
-									const firstOrd = firstOrdinal + from;
-									const count = Math.min(SLICE_ROOTS, rootsPerReplicate - from);
-									const built = askPaths(
-										ctx,
-										{ sourceId, replicateId: `r${r}`, firstOrdinal: firstOrd, count },
-										sourceRow,
-									);
-									parts.push({ r, slice, firstOrd, count, built, dirty: new Uint32Array(0) });
-								}
-							const noteAt = (part: Part) => part.r * noteStride + part.slice * SLICE_ROOTS;
-							const found = await Promise.all(
-								(mayName ? parts : []).map((part) => {
-									const asks = part.built.asked.length / 4;
-									totalAskAll += asks;
-									return ops.filterDirtyNotes(
-										prevSnap.notesOut,
-										asks,
-										maskLo,
-										maskHi,
-										asks,
-										noteAt(part),
-										leafNowBuf,
-										prevSnap.leafIds.length,
-									);
-								}),
-							);
-							const namedRoom = await hasNamed;
-							let filterOk = namedRoom;
-							if (!namedRoom) decline('no-room');
-							for (const [i, part] of (namedRoom ? parts : []).entries()) {
-								const filtered = found[i];
-								if (!filtered || filtered.totalDirty !== filtered.indices.length) {
-									filterOk = false;
-									decline(filtered ? 'dirty-list' : 'dirty-search');
-									break;
-								}
-								part.dirty = filtered.indices;
-								totalDirtyAll += filtered.indices.length;
-							}
-							const few = totalDirtyAll <= Math.floor(totalAskAll * repairShare);
-							if (filterOk && !few) decline(`dirty:${totalDirtyAll}/${totalAskAll}`);
-							let [oldLeaf, oldU]: GpuBuffer[] = [];
-							let spread = false;
-							let repairRoom: { uniforms: GpuBuffer; asked: GpuBuffer; notes: GpuBuffer } | null =
-								null;
-							if (filterOk && totalAskAll > 0 && few) {
-								// The light that was kept is spread out again for the kernel to take from.
-								const againBytes = [
-									REPAIR_PARTS * UNIFORM_STRIDE,
-									Math.max(16, 16 * totalDirtyAll),
-									Math.max(32, 4 * ROOT_NOTE_WORDS * totalDirtyAll),
-								] as const;
-								const size =
-									prevSnap.leafBytes +
-									prevSnap.uBytes +
-									againBytes.reduce((sum, own) => sum + own, 0);
-								oldLease = capacity?.reserve(OWNER, { gpu: size, cpu: 0 }, 'job-scratch') ?? null;
-								spread =
-									(!capacity || oldLease !== null) &&
-									(await hasRoom(device, () => {
-										for (const size of [prevSnap.leafBytes, prevSnap.uBytes])
-											old.push(device.createBuffer({ size, usage: USAGE.storage | USAGE.to }));
-										const [uniforms, roots, notes] = againBytes;
-										repairRoom = {
-											uniforms: device.createBuffer({
-												size: uniforms,
-												usage: USAGE.uniform | USAGE.to,
-											}),
-											asked: device.createBuffer({ size: roots, usage: USAGE.storage | USAGE.to }),
-											notes: device.createBuffer({ size: notes, usage: USAGE.storage }),
-										};
-										old.push(...Object.values(repairRoom));
-									}).catch(() => false)) &&
-									(await ops.unpackRows([
-										{ ...prevSnap.light.leafRows, field: old[0]! },
-										{ ...prevSnap.light.momentRows, field: old[1]! },
-									]));
-								[oldLeaf, oldU] = old;
-								if (!spread) decline('no-room');
-							}
-							if (spread) {
-								let repairOk = true;
-								taken = true;
-								const again = repairRoom!;
-								const oldGroup = device.createBindGroup({
-									layout,
-									entries: [
-										{
-											binding: 0,
-											resource: { buffer: again.uniforms, size: 4 * RESIDENT_UNIFORM_WORDS },
-										},
-										{ binding: 1, resource: { buffer: prevSnap.scene.geomBuf } },
-										{ binding: 2, resource: { buffer: prevSnap.scene.matBuf } },
-										{ binding: 3, resource: { buffer: prevSnap.scene.launchBuf } },
-										{ binding: 4, resource: { buffer: again.asked } },
-										{ binding: 5, resource: { buffer: oldLeaf! } },
-										{ binding: 6, resource: { buffer: oldU! } },
-										{ binding: 7, resource: { buffer: prevSnap.metaOut } },
-										{ binding: 8, resource: { buffer: prevSnap.notesOut } },
-									],
-								});
-								const newGroup = device.createBindGroup({
-									layout,
-									entries: [
-										{
-											binding: 0,
-											resource: { buffer: again.uniforms, size: 4 * RESIDENT_UNIFORM_WORDS },
-										},
-										...[
-											geomBuf,
-											matBuf,
-											launchBuf,
-											again.asked,
-											accumLeaf,
-											accumU,
-											metaOut,
-											again.notes,
-										].map((buffer, k) => ({ binding: k + 1, resource: { buffer } })),
-									],
-								});
-								/**
-								 * Traces the dirty roots of all parts, as the World that `row` belongs to names their
-								 * source. Many small parts go in one submission: each would else wait for a frame.
-								 */
-								const traceAgain = async (
-									bound: unknown,
-									row: number,
-									base: Uint32Array,
-									sign: 1 | -1,
-								): Promise<boolean> => {
-									const roots = new Uint32Array(4 * totalDirtyAll);
-									let at = 0;
-									for (const { built, dirty } of parts)
-										for (const i of dirty) {
-											roots.set(built.asked.subarray(4 * i, 4 * i + 3), at);
-											roots[at + 3] = row;
-											at += 4;
-										}
-									device.queue.writeBuffer(again.asked, 0, roots);
-									const words = new Uint32Array((REPAIR_PARTS * UNIFORM_STRIDE) / 4);
-									const floats = new Float32Array(words.buffer);
-									const pieces: number[] = [];
-									let units = 0;
-									const flush = async () => {
-										if (pieces.length === 0) return;
-										device.queue.writeBuffer(again.uniforms, 0, words);
-										const enc = device.createCommandEncoder();
-										const pass = enc.beginComputePass();
-										pass.setPipeline(pipeline);
-										for (const [k, piece] of pieces.entries()) {
-											pass.setBindGroup(0, bound, [k * UNIFORM_STRIDE]);
-											pass.dispatchWorkgroups(Math.ceil(piece / 64));
-										}
-										pass.end();
-										const submitted = units;
-										pieces.length = units = 0;
-										await pacer.submit(enc.finish(), submitted);
-									};
-									let from = 0;
-									for (const { r, slice, dirty } of parts) {
-										for (let first = 0; first < dirty.length; ) {
-											if (stopped() || done || failure) return false;
-											const fits = 64 * Math.max(1, Math.round(pace.units / 64));
-											if (units >= fits || pieces.length === REPAIR_PARTS) await flush();
-											// Whole workgroups, but for what ends its part.
-											const space = 64 * Math.ceil((fits - units) / 64);
-											const piece = Math.min(space, dirty.length - first);
-											const o = (pieces.length * UNIFORM_STRIDE) / 4;
-											words.set(base, o);
-											words[o + 8] = first;
-											words[o + 9] = piece;
-											words[o + 10] = r;
-											words[o + 34] = sign > 0 ? slice : 0;
-											// What was noted of the old roots stays until the new ones have theirs.
-											words[o + 36] = sign > 0 ? from : 0;
-											words[o + 37] = sign > 0 ? dirty.length : 0;
-											words[o + 38] = from;
-											floats.set([leafQ, uQ, ledgerQ, sign], o + 16);
-											pieces.push(piece);
-											units += piece;
-											first += piece;
-										}
-										from += dirty.length;
-									}
-									await flush();
-									return true;
-								};
-								try {
-									for (const part of parts) {
-										if (stopped() || done || failure) return null;
-										const { r, built, dirty } = part;
-										// Map Pass B compacted dirty indices back to original root ordinals!
-										const dirtyPlaces = new Uint32Array(dirty.length);
-										for (let i = 0; i < dirty.length; i++) {
-											dirtyPlaces[i] = built.places[dirty[i]!]!;
-										}
-										(slicePlacesByRep[r] ??= []).push({
-											firstOrd: part.firstOrd,
-											places: dirtyPlaces,
-										});
-										ledgerAcc.missed += part.count - built.places.length;
-									}
-									// Pass A takes away what the old roots left, as the exact integers that they were.
-									if (!(await traceAgain(oldGroup, prevSnap.sourceRow, prevSnap.uniformsBase, -1)))
-										return null;
-									if (stopped() || done || failure) return null;
-									// What is left moves to where its receivers and casters are in this World.
-									{
-										const enc = device.createCommandEncoder();
-										enc.clearBuffer(accumLeaf, 0, leafBytes);
-										enc.clearBuffer(accumU, 0, uBytes);
-										enc.clearBuffer(metaOut, 0, metaBytes);
-										enc.copyBufferToBuffer(prevSnap.notesOut, 0, notesOut, 0, notesBytes);
-										for (let r = 0; r < replicates; r++) {
-											const [src, dst] = [r * prevSnap.metaSlotWords * 4, r * metaSlotWords * 4];
-											enc.copyBufferToBuffer(
-												prevSnap.metaOut,
-												src,
-												metaOut,
-												dst,
-												META_CASTER_BASE * 4,
-											);
-											// Every root that was undecided is traced again, and named again if it still is.
-											enc.clearBuffer(metaOut, dst + META_UNDECIDED_OFFSET * 4, 4);
-										}
-										device.queue.submit([enc.finish()]);
-									}
-									const [leavesThen, leavesNow] = [prevSnap.leafIds.length, places.leafCount];
-									const [castersThen, castersNow] = [prevSnap.paths.length, casterCount];
-									repairOk = await ops.carry({
-										moves: [
-											{
-												from: oldLeaf!,
-												to: accumLeaf,
-												rowNow: leafNowBuf!,
-												rows: leavesNow,
-												blocks: replicates,
-												words: 6,
-												srcRows: leavesThen,
-												srcStride: 6 * leavesThen,
-												dstStride: 6 * leavesNow,
-											},
-											{
-												from: oldU!,
-												to: accumU,
-												rowNow: leafNowBuf!,
-												rows: leavesNow,
-												blocks: 1,
-												words: 80,
-												srcRows: leavesThen,
-												srcStride: 0,
-												dstStride: 0,
-											},
-											// Those that light met, then those that it was aimed at.
-											...[0, 1].map((half) => ({
-												from: prevSnap.metaOut,
-												to: metaOut,
-												rowNow: casterNowBuf!,
-												rows: castersNow,
-												blocks: replicates,
-												words: META_CASTER_STRIDE,
-												srcRows: castersThen,
-												srcBase: META_CASTER_BASE + half * META_CASTER_STRIDE * castersThen,
-												srcStride: prevSnap.metaSlotWords,
-												dstBase: META_CASTER_BASE + half * META_CASTER_STRIDE * castersNow,
-												dstStride: metaSlotWords,
-												// The brightest root is looked for again.
-												loose: 1,
-											})),
-										],
-										lost: { buffer: metaOut, offset: 4 * META_LOST_OFFSET },
-										notes: notesOut,
-										noteCount: replicates * noteStride,
-										leafNow: leafNowBuf!,
-										leafCount: leavesThen,
-										casterNow: casterNowBuf!,
-										casterCount: castersThen,
-									});
-									// Pass B adds what the new ones bring, and notes what they met.
-									if (repairOk) {
-										if (!(await traceAgain(newGroup, sourceRow, uniformsBase, 1))) return null;
-										const at = new Uint32Array(totalDirtyAll);
-										let from = 0;
-										for (const part of parts) {
-											for (const [i, root] of part.dirty.entries())
-												at[from + i] = noteAt(part) + root;
-											from += part.dirty.length;
-										}
-										repairOk = await ops.scatterNotes({
-											srcNotesBuf: again.notes,
-											dstNotesBuf: notesOut,
-											dirtyIndices: at,
-											dstOffset: 0,
-										});
-									}
-								} finally {
-									releaseGpuObject(device, oldGroup);
-									releaseGpuObject(device, newGroup);
-								}
-								repairOk &&= await ops.recastMaxima({
-									notes: notesOut,
-									meta: metaOut,
-									notesPerReplicate: noteStride,
-									replicates,
-									casterCount,
-									metaStride: metaSlotWords,
-									casterBase: META_CASTER_BASE,
-								});
-
-								// What was repaired is taken only when nothing in it overflowed; else all is traced afresh.
-								const sure = ops.sure();
-								if (repairOk && !stopped() && !done && !failure) {
-									const checkEnc = device.createCommandEncoder();
-									checkEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
-									device.queue.submit([checkEnc.finish()]);
-									try {
-										await readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes);
-										const checkedMeta = new Uint32Array(
-											readbackMeta.getMappedRange(0, activeMetaBytes),
-										).slice();
-										readbackMeta.unmap();
-										for (let r = 0; r < replicates; r++) {
-											const mBase = r * metaSlotWords;
-											if (
-												checkedMeta[mBase + META_LEDGER_WORDS + 8]! > 0 ||
-												checkedMeta[mBase + META_LOST_OFFSET]! > 0 ||
-												checkedMeta[mBase + META_LEDGER_WORDS + 6]! > MAX_UNDECIDED
-											) {
-												repairOk = false;
-												break;
-											}
-										}
-										repairOk &&= await sure;
-										if (repairOk) preReadMeta = checkedMeta;
-									} catch {
-										repairOk = false;
-									}
-								}
-
-								if (repairOk) {
-									usedGpuRepair = true;
-									status = {
-										...status,
-										repairDeclined: null,
-										repairHits: status.repairHits + 1,
-										repairRootsReused: status.repairRootsReused + (totalAskAll - totalDirtyAll),
-										repairRootsRetraced: status.repairRootsRetraced + totalDirtyAll,
-									};
-								} else {
-									// Fail closed cleanly: reset state and fall through to exact fresh trace!
-									decline('repair-failed');
-									slicePlacesByRep.length = 0;
-									ledgerAcc.missed = 0;
-									preReadMeta = null;
-								}
-							}
-						} finally {
-							prevSnap.inUse = Math.max(0, prevSnap.inUse - 1);
-							if (taken) dropRepairSnapshot(slotKey);
-							void letGo(device, { buffers: [...named, ...old], leases: [namedLease, oldLease] });
-						}
-					}
-
-					if (!usedGpuRepair) {
-						// Clear resident accumulators ONCE before fresh tracing of all replicates of this source!
-						const enc = device.createCommandEncoder();
-						enc.clearBuffer(accumLeaf, 0, leafBytes);
-						enc.clearBuffer(accumU, 0, uBytes);
-						enc.clearBuffer(metaOut, 0, metaBytes);
-						if (noted) enc.clearBuffer(notesOut, 0, notesBytes);
-						device.queue.submit([enc.finish()]);
-					}
-
-					for (let r = 0; !usedGpuRepair && r < replicates; r++) {
-						if (stopped() || done || failure) return null;
-						const replicateId = `r${r}`;
-						const startOrd = firstOrdinal;
-						const slicePlaces: { firstOrd: number; places: Uint32Array }[] = [];
-						slicePlacesByRep.push(slicePlaces);
-						for (
-							let firstOrd = startOrd, sliceIdx = 0;
-							firstOrd < startOrd + rootsPerReplicate;
-							firstOrd += SLICE_ROOTS, sliceIdx++
-						) {
-							if (stopped() || done || failure) return null;
-							const count = Math.min(SLICE_ROOTS, startOrd + rootsPerReplicate - firstOrd);
-							const range = {
-								sourceId,
-								replicateId,
-								firstOrdinal: firstOrd,
-								count,
-							};
-							const built = askPaths(ctx, range, sourceRow);
-							slicePlaces.push({ firstOrd, places: built.places });
-							const totalAsk = built.asked.length / 4;
-							if (totalAsk === 0) {
-								ledgerAcc.missed += count;
-								continue;
-							}
-							device.queue.writeBuffer(asked, 0, built.asked);
-							for (let first = 0; first < totalAsk; ) {
-								if (stopped() || done || failure) return null;
-								const fits = 64 * Math.max(1, Math.round(pace.units / 64));
-								const piece = Math.min(fits, totalAsk - first);
-								const words = uniformsBase.slice();
-								words[8] = first;
-								words[9] = piece;
-								words[10] = r;
-								words[34] = sliceIdx;
-								words[36] = r * noteStride + sliceIdx * SLICE_ROOTS;
-								words[37] = noteStride;
-								const wf = new Float32Array(words.buffer);
-								wf[16] = leafQ;
-								wf[17] = uQ;
-								wf[18] = ledgerQ;
-								wf[19] = 1;
-								device.queue.writeBuffer(uniform, 0, words);
-								const enc = device.createCommandEncoder();
-								const pass = enc.beginComputePass();
-								pass.setPipeline(pipeline);
-								pass.setBindGroup(0, group, [0]);
-								pass.dispatchWorkgroups(Math.ceil(piece / 64));
-								pass.end();
-								first += piece;
-								await pacer.submit(enc.finish(), piece);
-							}
-							if (built.places.length < count) {
-								ledgerAcc.missed += count - built.places.length;
-							}
-						}
-					}
-
-					if (stopped() || done || failure) return null;
-
-					// Compact GPU readback: map `metaOut` first, run CPU fallback for any tiny undecided roots,
-					// fold undecided + optional planar deltas via GPU `addSparseI64`, then run GPU `reduceLeafStats`
-					let metaAll!: Uint32Array;
+				async traceLight(input) {
+					const held: EditInHand = { edit: null };
 					try {
-						if (preReadMeta) {
-							metaAll = preReadMeta;
-						} else {
-							const finalEnc = device.createCommandEncoder();
-							finalEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
-							device.queue.submit([finalEnc.finish()]);
-							await readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes);
-							metaAll = new Uint32Array(readbackMeta.getMappedRange(0, activeMetaBytes)).slice();
-							readbackMeta.unmap();
-						}
-					} catch (error) {
-						status = { ...status, refused: `readback:${String(error).slice(0, 120)}` };
-						end();
-						return null;
-					}
-					if (done || failure) return null;
-
-					for (let r = 0; r < replicates; r++) {
-						const mBase = r * metaSlotWords;
-						const uCount = metaAll[mBase + META_LEDGER_WORDS + 6]!;
-						const overflowCount = metaAll[mBase + META_LEDGER_WORDS + 8]!;
-						if (overflowCount > 0) {
-							status = { ...status, refused: `i64-overflow:${overflowCount}` };
-							return null;
-						}
-						if (uCount > MAX_UNDECIDED) {
-							status = { ...status, refused: `too-many-undecided:${uCount}` };
-							return null;
-						}
-						const readI64 = (idx: number, invQ: number) =>
-							limbsToSigned(metaAll[mBase + idx]!, metaAll[mBase + idx + 1]!) * invQ;
-						ledgerAcc.launchPower += readI64(0, invLedgerQ);
-						ledgerAcc.diffuseTerminatedPower += readI64(2, invLedgerQ);
-						ledgerAcc.absorbedPower += readI64(4, invLedgerQ);
-						ledgerAcc.escapedPower += readI64(6, invLedgerQ);
-						ledgerAcc.interceptedPower += readI64(8, invLedgerQ);
-						ledgerAcc.omittedMassBound += readI64(10, invLedgerQ);
-						ledgerAcc.rouletteResidual += readI64(12, invLedgerQ);
-						ledgerAcc.sensorPower += readI64(14, invLedgerQ);
-						ledgerAcc.queries += metaAll[mBase + META_LEDGER_WORDS]!;
-						ledgerAcc.coincident += metaAll[mBase + META_LEDGER_WORDS + 1]!;
-						ledgerAcc.rouletteKills += metaAll[mBase + META_LEDGER_WORDS + 2]!;
-						ledgerAcc.deposits += metaAll[mBase + META_LEDGER_WORDS + 3]!;
-						ledgerAcc.truncated += metaAll[mBase + META_LEDGER_WORDS + 4]!;
-						for (let bit = 0; bit < META_LABEL_COUNT_WORDS; bit++) {
-							if ((metaAll[mBase + META_LABEL_COUNTS_BASE + bit]! | 0) > 0) {
-								ledgerAcc.labelBits |= 1 << bit;
-							}
-						}
-						ledgerAcc.missed += metaAll[mBase + META_LEDGER_WORDS + 7]!;
-						for (let ci = 0; ci < casterCount; ci++) {
-							const cOff = META_CASTER_BASE + META_CASTER_STRIDE * ci;
-							const cPos = metaAll[mBase + cOff]!;
-							if (cPos > 0) {
-								const cTotal = readI64(cOff + 1, invLedgerQ);
-								const cMax = u32BitsToF32(metaAll[mBase + cOff + 3]!);
-								mergeStat(casterStats, paths[ci]!, r, cPos, cTotal, cMax);
-							}
-							const aOff = META_CASTER_BASE + META_CASTER_STRIDE * (casterCount + ci);
-							const aPos = metaAll[mBase + aOff]!;
-							if (aPos > 0) {
-								const aTotal = readI64(aOff + 1, invLedgerQ);
-								const aMax = u32BitsToF32(metaAll[mBase + aOff + 3]!);
-								mergeStat(aimedStats, paths[ci]!, r, aPos, aTotal, aMax);
-							}
-						}
-						if (uCount > 0) {
-							const slicePlaces = slicePlacesByRep[r]!;
-							const uBase = mBase + META_CASTER_BASE + 2 * META_CASTER_STRIDE * casterCount;
-							for (let ui = 0; ui < uCount; ui++) {
-								const packedIdx = metaAll[uBase + ui]!;
-								const sIdx = packedIdx >>> 16;
-								const askIdx = packedIdx & 0xffff;
-								const sp = slicePlaces[sIdx]!;
-								const ord = sp.firstOrd + sp.places[askIdx]!;
-								undecidedList.push({ replicateIndex: r, ordinal: ord });
-							}
-						}
-					}
-					// The GPU names them as it comes to them.
-					undecidedList.sort(
-						(a, b) => a.replicateIndex - b.replicateIndex || a.ordinal - b.ordinal,
-					);
-					status = {
-						...status,
-						undecidedRoots: status.undecidedRoots + undecidedList.length,
-					};
-
-					/** The rows of the accumulators that hold light, in buffers of their own. */
-					const keepLight = async (): Promise<KeptLight | null> => {
-						const leafField = { field: accumLeaf, rows: replicates * places.leafCount, words: 6 };
-						const uField = { field: accumU, rows: places.leafCount, words: 80 };
-						const counts = await ops.countRows([leafField, uField]);
-						if (!counts || done) return null;
-						const [lit, litU] = counts as [number, number];
-						const bytes = packedRowBytes(lit, 6) + packedRowBytes(litU, 80);
-						const lease = capacity?.reserve(
-							OWNER,
-							{ gpu: bytes, cpu: 0 },
-							'reproducible-cache',
-							1200,
-						);
-						if (capacity && !lease) return null;
-						const buffers: GpuBuffer[] = [];
-						const rows = (count: number, words: number): PackedRows => {
-							const [index, data] = [4 * count, 4 * count * words].map((size) => {
-								const usage = USAGE.storage | USAGE.from | USAGE.to;
-								const buffer = device.createBuffer({ size: Math.max(16, size), usage });
-								buffers.push(buffer);
-								return buffer;
-							}) as [GpuBuffer, GpuBuffer];
-							return { count, words, index, data };
-						};
-						let leafRows!: PackedRows;
-						let momentRows!: PackedRows;
-						const room = hasRoom(device, () => {
-							leafRows = rows(lit, 6);
-							momentRows = rows(litU, 80);
-						}).catch(() => false);
-						const packing = ops.packRows([
-							{ ...leafField, ...leafRows },
-							{ ...uField, ...momentRows },
-						]);
-						const packed = (await Promise.all([room, packing, ops.sure()])).every(Boolean);
-						const free = () => void letGo(device, { buffers, leases: [lease ?? null] });
-						if (!packed || done) {
-							free();
-							return null;
-						}
-						let holders = 1;
-						return {
-							device,
-							leafRows,
-							momentRows,
-							leafQ,
-							momentQ: uQ,
-							bytes,
-							hold: () => void holders++,
-							letGo: () => {
-								if (holders > 0 && --holders === 0) free();
-							},
-						};
-					};
-					const keepForRepair = async (light: KeptLight): Promise<void> => {
-						const own = activeMetaBytes + notesBytes;
-						const sceneBytes = launchBytes;
-						const room = (scene: KeptScene | null) => own + light.bytes + (scene ? 0 : sceneBytes);
-						dropRepairSnapshot(slotKey);
-						const most = mostRepairBytes();
-						if (own + light.bytes + sceneBytes > most) return;
-						let scene = state!.kept && state!.kept.readers > 0 ? state!.kept : null;
-						while (repairGpuTotal + room(scene) > most && repairBySlot.size > 0) {
-							dropRepairSnapshot(repairBySlot.keys().next().value!);
-							if (scene && scene.readers === 0) scene = null;
-						}
-						// Held from here on, so that nobody else lets go of it.
-						if (scene) scene.readers++;
-						const lease = capacity?.reserve(
-							OWNER,
-							{ gpu: own, cpu: 0 },
-							'reproducible-cache',
-							1200,
-						);
-						const sceneLease = scene
-							? null
-							: capacity?.reserve(OWNER, { gpu: sceneBytes, cpu: 0 }, 'reproducible-cache', 1200);
-						const made: GpuBuffer[] = [];
-						const make = (size: number) => {
-							const usage = USAGE.storage | USAGE.from | USAGE.to;
-							const buffer = device.createBuffer({ size: Math.max(16, size), usage });
-							made.push(buffer);
-							return buffer;
-						};
-						let sMeta!: GpuBuffer;
-						let sNotes!: GpuBuffer;
-						let fresh: GpuBuffer | null = null;
-						// The World itself is held as it is, not copied.
-						const shared: SharedTable[] = [];
-						if (!scene)
-							for (const [kind, words] of tables) {
-								const table = await holdTable(device, kind, words, capacity);
-								if (typeof table !== 'string') shared.push(table);
-							}
-						const stands =
-							(!capacity || (!!lease && (scene !== null || !!sceneLease))) &&
-							(scene !== null || shared.length === tables.length) &&
-							(await hasRoom(device, () => {
-								sMeta = make(activeMetaBytes);
-								sNotes = make(notesBytes);
-								if (!scene) fresh = make(launchBytes);
-							}).catch(() => false));
-						if (!stands || done) {
-							void letGo(device, { buffers: made, leases: [lease ?? null, sceneLease ?? null] });
-							for (const table of shared) table.release();
-							if (scene) leaveScene(device, scene);
-							return;
-						}
-						const enc = device.createCommandEncoder();
-						enc.copyBufferToBuffer(metaOut, 0, sMeta, 0, activeMetaBytes);
-						enc.copyBufferToBuffer(notesOut, 0, sNotes, 0, notesBytes);
-						if (!scene) {
-							const sLaunch = fresh as unknown as GpuBuffer;
-							enc.copyBufferToBuffer(launchBuf, 0, sLaunch, 0, launchBytes);
-							scene = {
-								shared,
-								geomBuf: shared[0]!.buffer,
-								matBuf: shared[1]!.buffer,
-								launchBuf: sLaunch,
-								lease: sceneLease ?? null,
-								bytes: sceneBytes,
-								readers: 1,
-							};
-							state!.kept = scene;
-							repairGpuTotal += sceneBytes;
-						}
-						device.queue.submit([enc.finish()]);
-						const cacheId = `${OWNER}:repair:${++repairSerial}`;
-						light.hold();
-						const entry: RepairSnapshot = {
-							slotKey,
-							device,
-							launchKey,
-							sourceRow,
-							labels: labels.join('\n'),
-							leafIds: places.leafIds,
-							paths,
-							noteStride,
-							metaSlotWords,
-							leafQ,
-							uQ,
-							ledgerQ,
-							objects: currentObjects,
-							grid: spatialGrid,
-							uniformsBase: uniformsBase.slice(),
-							scene,
-							light,
-							metaOut: sMeta,
-							notesOut: sNotes,
-							leafBytes,
-							uBytes,
-							metaBytes: activeMetaBytes,
-							notesBytes,
-							gpuBytes: own + light.bytes,
-							lease: lease ?? null,
-							cacheId,
-							inUse: 0,
-						};
-						repairBySlot.set(slotKey, entry);
-						repairGpuTotal += own + light.bytes;
-						capacity?.registerCache({
-							id: cacheId,
-							owner: OWNER,
-							bytes: { gpu: own + light.bytes, cpu: 0 },
-							recomputeCostMs: 1200,
-							isPinned: () => entry.inUse > 0,
-							evict: () => dropRepairSnapshot(slotKey),
-						});
-					};
-
-					// Kept for a repair: only what the GPU itself settled. Roots that the CPU is about to finish are
-					// traced again each time, so nothing of theirs is ever taken away.
-					const kept = done || failure ? null : await keepLight();
-					if (!kept) {
-						status = { ...status, refused: status.refused ?? 'light-room' };
-						return null;
-					}
-					let handed = false;
-					try {
-						if (noted) await keepForRepair(kept);
-
-						// Exact CPU fallback for the tiny `undecidedList` (including non-separable U-leaves),
-						// folded back into GPU-resident `accumLeaf` via exact telescoping i64 `addSparseI64`!
-						const undecidedDeposits: KeptDeposit[] = [];
-						const undecidedLabels = new Set<string>();
-						const leafIndexById = new Map(places.leafIds.map((id, i) => [id, i]));
-						const undecidedLeafDeltas: {
-							readonly rep: number;
-							readonly leafIndices: number[];
-							readonly values: [number[], number[], number[]];
-							readonly u: number;
-						}[] = [];
-						if (undecidedList.length > 0) {
-							const traceUndecided = function* (): Generator<void, boolean> {
-								const bindingsByRep = new Map<
-									number,
-									ReturnType<typeof validateForwardProducerBinding>
-								>();
-								for (const { replicateIndex, ordinal } of undecidedList) {
-									yield;
-									const repId = `r${replicateIndex}`;
-									let binding = bindingsByRep.get(replicateIndex);
-									if (!binding) {
-										binding = validateForwardProducerBinding(
-											ctx,
-											repId,
-											firstOrdinal,
-											rootsPerReplicate,
-										);
-										bindingsByRep.set(replicateIndex, binding);
-									}
-									if (!binding.ok) {
-										status = { ...status, refused: `binding:${binding.reason}` };
-										return false;
-									}
-									const res = traceForwardRoot(ctx, repId, ordinal, binding);
-									if (res.stats.unresolvedReason !== null) {
-										status = { ...status, refused: `unresolved:${res.stats.unresolvedReason}` };
-										return false;
-									}
-									const eb = res.exclusiveBreakdown;
-									ledgerAcc.launchPower += eb.launchPower;
-									ledgerAcc.diffuseTerminatedPower += eb.diffuseTerminatedPower;
-									ledgerAcc.absorbedPower += eb.absorbedPower;
-									ledgerAcc.escapedPower += eb.escapedPower;
-									ledgerAcc.interceptedPower += eb.interceptedPower;
-									ledgerAcc.omittedMassBound += eb.omittedMassBound;
-									ledgerAcc.rouletteResidual += eb.rouletteResidual;
-									ledgerAcc.queries += res.stats.queries;
-									ledgerAcc.coincident += res.stats.coincident;
-									ledgerAcc.rouletteKills += res.stats.rouletteKills;
-									if (res.stats.truncated) ledgerAcc.truncated++;
-									if (res.closedRoot?.isAllMiss) ledgerAcc.missed++;
-									for (const label of res.labels) undecidedLabels.add(label);
-									let score = 0;
-									const depLeafIdx: number[] = [];
-									const depVals: [number[], number[], number[]] = [[], [], []];
-									for (const deposit of res.closedRoot?.deposits ?? []) {
-										// Its light alone: an undo hands it to a World of another name.
-										undecidedDeposits.push({
-											leafId: deposit.leafId,
-											sourceId: deposit.sourceId,
-											payload: deposit.payload,
-											incomingDirection: deposit.incomingDirection,
-											address: { shadingNormal: deposit.address.shadingNormal },
-										});
-										if (deposit.payload.kind !== 'spectral-bundle') continue;
-										const li = leafIndexById.get(deposit.leafId);
-										if (li === undefined) continue;
-										const rgb = projectSpectralBundle(deposit.payload);
-										depLeafIdx.push(li);
-										depVals[0].push(rgb[0]!);
-										depVals[1].push(rgb[1]!);
-										depVals[2].push(rgb[2]!);
-										ledgerAcc.sensorPower += spectralBundlePower(deposit.payload);
-										ledgerAcc.deposits++;
-										if (deposit.address.chart.kind !== 's1-chart') continue;
-										const { ranking } = ws6PilotDepositScores(deposit.payload);
-										if (Number.isFinite(ranking) && ranking > 0) score += ranking;
-									}
-									if (depLeafIdx.length > 0) {
-										// Deterministic root-keyed uniform in [0, 1) for telescoping unbiased i64 rounding
-										const uHash =
-											((ordinal * 2654435761 + replicateIndex * 2246822519) >>> 0) / 4294967296;
-										undecidedLeafDeltas.push({
-											rep: replicateIndex,
-											leafIndices: depLeafIdx,
-											values: depVals,
-											u: uHash,
-										});
-									}
-									if (score > 0) {
-										if (res.firstCasterOccurrencePath) {
-											mergeStat(
-												casterStats,
-												res.firstCasterOccurrencePath,
-												replicateIndex,
-												1,
-												score,
-												score,
-											);
-										}
-										const aim = ctx.pathBudget && pathAim(ctx.pathBudget, ordinal);
-										const aimedAt = aim && ctx.launchGuide?.boxes[aim.box]?.occurrencePath;
-										if (aimedAt) {
-											mergeStat(aimedStats, aimedAt, replicateIndex, 1, score, score);
-										}
-									}
-								}
-								return true;
-							};
-							clock.beginUnit();
-							const uDone = await runCooperativeSteps(
-								traceUndecided(),
-								clock,
-								() => stopped() || done,
-							);
-							clock.endUnit();
-							if (!uDone || !uDone.value) return null;
-						}
-
-						// Fold undecided CPU roots directly into GPU-resident 64-bit `accumLeaf` via telescoping `addSparseI64`!
-						let settledRoots: Uint32Array | null = null;
-						if (undecidedLeafDeltas.length > 0) {
-							const chunks: Uint32Array[] = [];
-							let totalWords = 0;
-							for (const entry of undecidedLeafDeltas) {
-								for (let lane = 0; lane < 3; lane++) {
-									const packed = packTelescopingSparseDeltas({
-										leafCount: places.leafCount,
-										rep: entry.rep,
-										lane,
-										leafIndices: entry.leafIndices,
-										values: entry.values[lane]!,
-										quantum: leafQ,
-										uniformU: (entry.u + lane * 0.3333333333333333) % 1,
-										sign: 1,
-									});
-									if (packed.length > 0) {
-										chunks.push(packed);
-										totalWords += packed.length;
-									}
-								}
-							}
-							if (totalWords > 0) {
-								settledRoots = new Uint32Array(totalWords);
-								let off = 0;
-								for (const c of chunks) {
-									settledRoots.set(c, off);
-									off += c.length;
-								}
-							}
-						}
-						status = {
-							...status,
-							rootsTraced: status.rootsTraced + replicates * rootsPerReplicate,
-							mapCount: status.mapCount + 1,
-							mappedBytes: status.mappedBytes + activeMetaBytes,
-						};
-						const labelList = labels.filter(
-							(name, bit) => name !== '' && ((ledgerAcc.labelBits >>> bit) & 1) !== 0,
-						);
-						const totalRoots = replicates * rootsPerReplicate;
-						const light: Omit<ResidentPhotonLight, 'elapsedMs'> = {
-							sourceId,
-							rootsPerReplicate,
-							kept,
-							settled: settledRoots,
-							ledger: {
-								launchPower: ledgerAcc.launchPower,
-								diffuseTerminatedPower: ledgerAcc.diffuseTerminatedPower,
-								absorbedPower: ledgerAcc.absorbedPower,
-								escapedPower: ledgerAcc.escapedPower,
-								interceptedPower: ledgerAcc.interceptedPower,
-								omittedMassBound: ledgerAcc.omittedMassBound,
-								rouletteResidual: ledgerAcc.rouletteResidual,
-								sensorPower: ledgerAcc.sensorPower,
-								queries: ledgerAcc.queries,
-								coincident: ledgerAcc.coincident,
-								rouletteKills: ledgerAcc.rouletteKills,
-								deposits: ledgerAcc.deposits,
-								truncated: ledgerAcc.truncated,
-								missed: ledgerAcc.missed,
-								labels: [...new Set([...labelList, ...undecidedLabels])],
-							},
-							casterStats,
-							aimedStats,
-							undecidedDeposits,
-							undecidedCount: undecidedList.length,
-							totalRoots,
-							mirror: (over) =>
-								mirrorOf({
-									device,
-									ops,
-									light,
-									places,
-									replicates,
-									stopped: over ?? stopped,
-								}),
-						};
-						rememberLight(slotKey, exactKey, light);
-						handed = true;
-						return { ...light, elapsedMs: performance.now() - t0 };
+						return await traceKept(input, held);
 					} finally {
-						if (!handed) kept.letGo();
+						held.edit?.release();
 					}
 				},
 				end,
@@ -2124,10 +2149,10 @@ export function createGpuResidentPhotons(options: {
 			if (!room) return null;
 			const [accumLeaf, accumU, leafDomain] = made as [GpuBuffer, GpuBuffer, GpuBuffer];
 			device.queue.writeBuffer(leafDomain, 0, places.leafDomainIndex);
-			const placed = await ops.unpackRows([
-				{ ...kept.leafRows, field: accumLeaf },
-				{ ...kept.momentRows, field: accumU },
-			]);
+			const placed = await ops.unpackLight(kept, {
+				leaf: accumLeaf,
+				moment: accumU,
+			});
 			if (!placed || !(await ops.sure())) return null;
 			if (folded && !(await ops.addSparseI64(accumLeaf, replicates * places.leafCount * 3, folded)))
 				return null;

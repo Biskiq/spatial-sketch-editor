@@ -280,6 +280,8 @@ try {
 			}
 			const some = (of) => edits.some(of);
 			failed ||= !some(({ repaired }) => repaired > 0) || !some(({ undone }) => undone > 0) || !some(({ leftMore }) => leftMore > 0);
+			// Light that an edit leaves alone stays in the buffers that it was in.
+			failed ||= !some(({ pages, backing }) => pages.kept > pages.replaced && pages.replaced > 0 && backing.same > 0) || some(({ backing }) => backing.other > 0);
 		}
 		for (const name of process.env.ONLY && process.env.ONLY !== 'compare' ? [] : names.filter((name) => name !== 'far')) {
 			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [

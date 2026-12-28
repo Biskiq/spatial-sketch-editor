@@ -33,7 +33,7 @@ import {
 	type GpuPipeline,
 } from '../gpu-view/device';
 import { letGo } from '../gpu-view/let-go';
-import type { PackedRows } from '../g4/solve-help';
+import type { KeptLight, PackedRows } from '../g4/solve-help';
 
 export type { PackedRows };
 
@@ -97,15 +97,15 @@ struct FilterUniforms {
 @group(0) @binding(1) var<storage, read> notesIn: array<vec4u>;
 /** Word 0 is total dirty count; words 1..maxDirty hold dirty root local indices. */
 @group(0) @binding(2) var<storage, read_write> dirtyOut: array<atomic<u32>>;
-/** Where every receiver of the notes is now, or NOWHERE. */
-@group(0) @binding(3) var<storage, read> leafNow: array<u32>;
+/** Where every receiver of the notes is now and in which page, or NOWHERE. */
+@group(0) @binding(3) var<storage, read> leafNow: array<vec2u>;
 
 const NOWHERE = 0xffffffffu;
 fn lostItsPlace(lit: vec4u) -> bool {
 	if (fu.leafCount == 0u) { return false; }
 	if (lit.x == ${NOTE_MANY_LEAVES}u) { return true; }
 	for (var k = 0u; k < ${NOTE_LEAVES}u; k++) {
-		if (lit[k] < fu.leafCount && leafNow[lit[k]] == NOWHERE) { return true; }
+		if (lit[k] < fu.leafCount && leafNow[lit[k]].x == NOWHERE) { return true; }
 	}
 	return false;
 }
@@ -179,7 +179,7 @@ struct CarryUniforms {
 struct RenameUniforms { notes: u32, casters: u32, leaves: u32, _p0: u32 }
 @group(0) @binding(0) var<uniform> re: RenameUniforms;
 @group(0) @binding(1) var<storage, read_write> renamed: array<vec4u>;
-@group(0) @binding(2) var<storage, read> leafNames: array<u32>;
+@group(0) @binding(2) var<storage, read> leafNames: array<vec2u>;
 @group(0) @binding(3) var<storage, read> casterNames: array<u32>;
 fn casterNow(c: u32) -> u32 {
 	if (c >= re.casters) { return 0xffffu; }
@@ -190,7 +190,7 @@ fn casterNow(c: u32) -> u32 {
 	let n = renamed[2u * g.x].w;
 	renamed[2u * g.x].w = casterNow(n & 0xffffu) | (casterNow(n >> 16u) << 16u);
 	var lit = renamed[2u * g.x + 1u];
-	for (var k = 0u; k < ${NOTE_LEAVES}u; k++) { if (lit[k] < re.leaves) { lit[k] = leafNames[lit[k]]; } }
+	for (var k = 0u; k < ${NOTE_LEAVES}u; k++) { if (lit[k] < re.leaves) { lit[k] = leafNames[lit[k]].x; } }
 	renamed[2u * g.x + 1u] = lit;
 }
 
@@ -377,6 +377,118 @@ fn holds(row: u32) -> bool {
 		rowsOut[at] = low;
 	}
 }
+
+/**
+ * Light by pages. A cell of an earlier World is at x now, in page y; the light of a page is
+ * either still that of an earlier World or was packed anew, as its flag tells.
+ */
+struct PageUniforms {
+	rows: u32,
+	words: u32,
+	/** Cells of the World that the rows count by, and of the present one. */
+	cellsThen: u32,
+	cellsNow: u32,
+	/** Flag of the pages whose rows are wanted. */
+	wanted: u32,
+	/** Cells of the World between the two, and where lost rows are counted. */
+	cellsBetween: u32,
+	lostAt: u32,
+	_p0: u32,
+}
+
+@group(0) @binding(0) var<uniform> pg: PageUniforms;
+@group(0) @binding(1) var<storage, read> pageRows: array<u32>;
+@group(0) @binding(2) var<storage, read> pageRowIndex: array<u32>;
+@group(0) @binding(3) var<storage, read_write> pagedOut: array<u32>;
+@group(0) @binding(4) var<storage, read> placeNow: array<vec2u>;
+@group(0) @binding(5) var<storage, read> pageFlag: array<u32>;
+@group(0) @binding(6) var<storage, read> placeBetween: array<vec2u>;
+@group(0) @binding(7) var<storage, read> flagBetween: array<u32>;
+@group(0) @binding(8) var<storage, read_write> goneOut: array<u32>;
+@group(0) @binding(1) var<storage, read_write> takenAway: array<u32>;
+@group(0) @binding(5) var<storage, read_write> flagsOut: array<atomic<u32>>;
+@group(0) @binding(8) var<storage, read_write> lostCount: array<atomic<u32>>;
+
+fn addPagedRow(from_: u32, to: u32) {
+	for (var k = 0u; k < pg.words; k += 2u) {
+		let at = to * pg.words + k;
+		let more = from_ * pg.words + k;
+		let low = pagedOut[at] + pageRows[more];
+		pagedOut[at + 1u] += pageRows[more + 1u] + select(0u, 1u, low < pageRows[more]);
+		pagedOut[at] = low;
+	}
+}
+fn addGoneRow(from_: u32, to: u32) {
+	for (var k = 0u; k < pg.words; k += 2u) {
+		let at = to * pg.words + k;
+		let more = from_ * pg.words + k;
+		let low = goneOut[at] + pageRows[more];
+		goneOut[at + 1u] += pageRows[more + 1u] + select(0u, 1u, low < pageRows[more]);
+		goneOut[at] = low;
+	}
+}
+
+/** Rows of an earlier World in pages that still have their light from it. */
+@compute @workgroup_size(64) fn unpackPages(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= pg.rows) { return; }
+	let row = pageRowIndex[g.x];
+	let place = placeNow[row % pg.cellsThen];
+	if (place.x == NOWHERE || pageFlag[place.y] != pg.wanted) { return; }
+	addPagedRow(g.x, (row / pg.cellsThen) * pg.cellsNow + place.x);
+}
+
+/**
+ * Adds what the old roots took away to what the new ones brought. A page where something is left of
+ * the two has other light than before.
+ */
+@compute @workgroup_size(64) fn settleDelta(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= pg.rows) { return; }
+	let place = placeNow[g.x % pg.cellsThen];
+	if (place.x == NOWHERE) { return; }
+	let to = ((g.x / pg.cellsThen) * pg.cellsNow + place.x) * pg.words;
+	var left = 0u;
+	for (var k = 0u; k < pg.words; k += 2u) {
+		let more = takenAway[g.x * pg.words + k];
+		let low = pagedOut[to + k] + more;
+		let high = pagedOut[to + k + 1u] + takenAway[g.x * pg.words + k + 1u] + select(0u, 1u, low < more);
+		pagedOut[to + k] = low;
+		pagedOut[to + k + 1u] = high;
+		left |= low | high;
+	}
+	if (left != 0u) { atomicStore(&flagsOut[place.y], 1u); }
+}
+
+/** The light before an edit, for the pages that are replaced; a cell that is no more has to end empty. */
+fn replaceRow(row: u32, from_: u32, cell: u32) {
+	let place = placeNow[cell];
+	let block = row / pg.cellsThen;
+	if (place.x == NOWHERE) {
+		if (pg.wanted == 1u) { addGoneRow(from_, block * pg.cellsBetween + cell); }
+		return;
+	}
+	if (pageFlag[place.y] == pg.wanted) { addPagedRow(from_, block * pg.cellsNow + place.x); }
+}
+/** Of rows that count by the cells of the World before the edit. */
+@compute @workgroup_size(64) fn replaceOwn(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= pg.rows) { return; }
+	let row = pageRowIndex[g.x];
+	replaceRow(row, g.x, row % pg.cellsThen);
+}
+/** Of rows from a World before that one. */
+@compute @workgroup_size(64) fn replaceBase(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= pg.rows) { return; }
+	let row = pageRowIndex[g.x];
+	let between = placeBetween[row % pg.cellsThen];
+	if (between.x == NOWHERE || flagBetween[between.y] != 0u) { return; }
+	replaceRow(row, g.x, between.x);
+}
+
+@compute @workgroup_size(64) fn countLost(@builtin(global_invocation_id) g: vec3u) {
+	if (g.x >= pg.rows || placeNow[g.x % pg.cellsThen].x != NOWHERE) { return; }
+	for (var k = 0u; k < pg.words; k++) {
+		if (takenAway[g.x * pg.words + k] != 0u) { atomicAdd(&lostCount[pg.lostAt], 1u); return; }
+	}
+}
 `;
 
 export type SparseI64Delta = {
@@ -393,6 +505,25 @@ export type FieldRows = {
 export const packedRowBytes = (count: number, words: number) =>
 	Math.max(16, 4 * count) + Math.max(16, 4 * count * words);
 
+/** Dense fields of a source: six words for each cell of a replicate, and eighty for each cell. */
+export type LightFields = {
+	readonly leaf: GpuBuffer;
+	readonly moment: GpuBuffer;
+};
+export type PageReplacement = {
+	readonly light: KeptLight;
+	readonly taken: LightFields;
+	readonly into: LightFields;
+	readonly replicates: number;
+	/** `CellPlaces` from the World of `light` to the present one. */
+	readonly placeRows: GpuBuffer;
+	readonly cells: number;
+	/** By page of the present World; those that cannot be as they were are flagged already. */
+	readonly flags: GpuBuffer;
+	/** Counts rows of cells that are no more and still have light. */
+	readonly lost: { readonly buffer: GpuBuffer; readonly word: number };
+};
+
 export type ResidentFieldGpuOps = {
 	readonly device: GpuDevice;
 	/**
@@ -407,6 +538,16 @@ export type ResidentFieldGpuOps = {
 	packRows(fields: readonly (FieldRows & PackedRows)[]): Promise<boolean>;
 	/** Add them, 64-bit integers, to where they were. */
 	unpackRows(packed: readonly (PackedRows & { readonly field: GpuBuffer })[]): Promise<boolean>;
+	/** Add light that is kept to fields of the World that it is of. */
+	unpackLight(light: KeptLight, into: LightFields): Promise<boolean>;
+	/**
+	 * After an edit: `taken` has what the old roots took away, by the cells of the World before, and
+	 * `into` what the new ones brought. Joins the two, flags every page that they changed, and brings
+	 * the light that was kept to all flagged pages. Nothing of the others is touched.
+	 */
+	replacePages(input: PageReplacement): Promise<boolean>;
+	/** Brings the light of all other pages as well, for when hardly any is left of what was kept. */
+	bringRest(input: PageReplacement): Promise<boolean>;
 	/** Fold packed `[slot, lo, hi, 0]` i64 deltas into a GPU-resident i64 buffer. */
 	addSparseI64(target: GpuBuffer, targetSlots: number, packedDeltas: Uint32Array): Promise<boolean>;
 	/** Return local root indices (starting at `noteOffset`) whose 64-bit spatial notes intersect `(maskLo, maskHi)`. */
@@ -420,7 +561,10 @@ export type ResidentFieldGpuOps = {
 		/** Where every receiver of the notes is now: a root that lit one that is nowhere is dirty too. */
 		leafNow?: GpuBuffer | null,
 		leafCount?: number,
-	): Promise<{ readonly totalDirty: number; readonly indices: Uint32Array } | null>;
+	): Promise<{
+		readonly totalDirty: number;
+		readonly indices: Uint32Array;
+	} | null>;
 	/** Scatter updated dirty notes from `srcNotesBuf` into `dstNotesBuf[dstOffset + dirtyIndices[i]]`. */
 	scatterNotes(input: {
 		readonly srcNotesBuf: GpuBuffer;
@@ -496,6 +640,18 @@ export type ResidentFieldGpuOps = {
 	} | null>;
 };
 
+const PAGE_KERNELS = [
+	'unpackPages',
+	'settleDelta',
+	'replaceOwn',
+	'replaceBase',
+	'countLost',
+] as const;
+type PageKernel = (typeof PAGE_KERNELS)[number];
+/** Words of a row, of each of the two fields. */
+const ROW_WORDS = { leaf: 6, moment: 80 } as const;
+const FIELDS = ['leaf', 'moment'] as const;
+
 export async function createResidentFieldGpuOps(
 	device: GpuDevice,
 	capacity?: OpticalCapacity,
@@ -515,6 +671,7 @@ export async function createResidentFieldGpuOps(
 		countRowsPipeline,
 		packRowsPipeline,
 		unpackRowsPipeline,
+		...pageKernels
 	] = await Promise.all([
 		device.createComputePipelineAsync({
 			layout: 'auto',
@@ -556,10 +713,13 @@ export async function createResidentFieldGpuOps(
 			layout: 'auto',
 			compute: { module, entryPoint: 'renameNotes' },
 		}),
-		...['countRows', 'packRows', 'unpackRows'].map((entryPoint) =>
+		...['countRows', 'packRows', 'unpackRows', ...PAGE_KERNELS].map((entryPoint) =>
 			device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } }),
 		),
 	]);
+	const pagePipelines = Object.fromEntries(
+		PAGE_KERNELS.map((name, i) => [name, pageKernels[i]!]),
+	) as Record<PageKernel, GpuPipeline>;
 	const addLayout = addSparsePipeline.getBindGroupLayout(0);
 	const filterLayout = filterPipeline.getBindGroupLayout(0);
 	const scatterLayout = scatterPipeline.getBindGroupLayout(0);
@@ -648,9 +808,150 @@ export async function createResidentFieldGpuOps(
 		}
 	}
 
-	return {
+	/** Runs kernels over pages, one after the other, in one submission. */
+	function overPages(
+		runs: readonly {
+			readonly kernel: PageKernel;
+			readonly rows: number;
+			readonly set: readonly number[];
+			readonly bound: Readonly<Record<number, GpuBuffer>>;
+		}[],
+	): boolean {
+		const lease =
+			capacity?.reserve(
+				'gpu-resident-field-ops',
+				{ gpu: 32 * runs.length, cpu: 0 },
+				'job-scratch',
+			) ?? null;
+		if (capacity && !lease) return false;
+		const buffers: GpuBuffer[] = [];
+		const objects: unknown[] = [];
+		try {
+			makeSmall(() => {
+				for (const _ of runs)
+					buffers.push(device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.to }));
+			});
+			const enc = device.createCommandEncoder();
+			for (const [i, { kernel, rows, set, bound }] of runs.entries()) {
+				if (rows === 0) continue;
+				device.queue.writeBuffer(buffers[i]!, 0, Uint32Array.of(rows, ...set, 0));
+				const group = device.createBindGroup({
+					layout: pagePipelines[kernel].getBindGroupLayout(0),
+					entries: [
+						{ binding: 0, resource: { buffer: buffers[i]! } },
+						...Object.entries(bound).map(([binding, buffer]) => ({
+							binding: Number(binding),
+							resource: { buffer },
+						})),
+					],
+				});
+				objects.push(group);
+				const pass = enc.beginComputePass();
+				pass.setPipeline(pagePipelines[kernel]);
+				pass.setBindGroup(0, group);
+				pass.dispatchWorkgroups(Math.ceil(rows / 64));
+				pass.end();
+			}
+			device.queue.submit([enc.finish()]);
+			return true;
+		} finally {
+			void letGo(device, { objects, buffers, leases: [lease] });
+		}
+	}
+	/** Rows of `light` that belong to pages with this flag, added to where they are now. */
+	const bringRuns = (
+		{ light, taken, into, placeRows, cells, flags, lost }: PageReplacement,
+		wanted: 0 | 1,
+	) =>
+		FIELDS.flatMap((field) => {
+			const words = ROW_WORDS[field];
+			const { base, replaced } = light;
+			const rowsOf = (run: KeptLight['base']) => (field === 'leaf' ? run.leafRows : run.momentRows);
+			const own = replaced?.run ?? base;
+			const bound = (run: KeptLight['base']) => ({
+				1: rowsOf(run).data,
+				2: rowsOf(run).index,
+				3: into[field],
+				4: placeRows,
+				5: flags,
+				// Nothing is taken from what is brought last, and the kernel writes none of it.
+				8: wanted ? taken[field] : lost.buffer,
+			});
+			const set = [words, own.cells, cells, wanted, light.cells, lost.word] as const;
+			return [
+				{
+					kernel: 'replaceOwn' as const,
+					rows: rowsOf(own).count,
+					set,
+					bound: bound(own),
+				},
+				...(replaced
+					? [
+							{
+								kernel: 'replaceBase' as const,
+								rows: rowsOf(base).count,
+								set: [words, base.cells, cells, wanted, light.cells, lost.word],
+								bound: {
+									...bound(base),
+									6: replaced.placeRows,
+									7: replaced.pageFlags,
+								},
+							},
+						]
+					: []),
+			];
+		});
+
+	const ops: ResidentFieldGpuOps = {
 		device,
 		sure: () => sure,
+		async unpackLight({ base, replaced, cells }, into) {
+			const whole = replaced?.run ?? base;
+			const added = await ops.unpackRows([
+				{ ...whole.leafRows, field: into.leaf },
+				{ ...whole.momentRows, field: into.moment },
+			]);
+			if (!added || !replaced) return added;
+			return overPages(
+				FIELDS.map((field) => {
+					const { data, index, count } = field === 'leaf' ? base.leafRows : base.momentRows;
+					return {
+						kernel: 'unpackPages',
+						rows: count,
+						set: [ROW_WORDS[field], base.cells, cells, 0, cells, 0],
+						bound: {
+							1: data,
+							2: index,
+							3: into[field],
+							4: replaced.placeRows,
+							5: replaced.pageFlags,
+						},
+					};
+				}),
+			);
+		},
+		async replacePages(input) {
+			const { light, taken, into, replicates, placeRows, cells, flags, lost } = input;
+			const set = (field: (typeof FIELDS)[number]) =>
+				[ROW_WORDS[field], light.cells, cells, 1, light.cells, lost.word] as const;
+			const rows = { leaf: replicates * light.cells, moment: light.cells };
+			return overPages([
+				...FIELDS.map((field) => ({
+					kernel: 'settleDelta' as const,
+					rows: rows[field],
+					set: set(field),
+					bound: { 1: taken[field], 3: into[field], 4: placeRows, 5: flags },
+				})),
+				...bringRuns(input, 1),
+				...FIELDS.map((field) => ({
+					kernel: 'countLost' as const,
+					rows: rows[field],
+					set: set(field),
+					bound: { 1: taken[field], 4: placeRows, 8: lost.buffer },
+				})),
+			]);
+		},
+		bringRest: async (input) => overPages(bringRuns(input, 0)),
 		async addSparseI64(target, targetSlots, packedDeltas) {
 			const count = Math.floor(packedDeltas.length / 4);
 			if (count === 0) return true;
@@ -1278,4 +1579,5 @@ export async function createResidentFieldGpuOps(
 			}
 		},
 	};
+	return ops;
 }

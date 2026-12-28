@@ -64,8 +64,33 @@ export type ResidentPageDirectory = {
 	readonly leafIndexById: ReadonlyMap<string, number>;
 };
 
-/** Build the chart-aligned 1 m page directory from a `ReceiverMesh`. */
+const directories = new WeakMap<ReceiverMesh, ResidentPageDirectory>();
+/** Leaves between two pauses. */
+const STEP = 8192;
+/** No page, or no leaf, of another World. */
+export const NO_PLACE = 0xffffffff;
+
+/** The chart-aligned 1 m page directory of a mesh: the plan and the field read the same one. */
+export function* residentPageDirectorySteps(
+	mesh: ReceiverMesh,
+): Generator<void, ResidentPageDirectory, void> {
+	const known = directories.get(mesh);
+	if (known) return known;
+	const made = yield* directorySteps(mesh);
+	directories.set(mesh, made);
+	return made;
+}
+
+/** The same at once. */
 export function buildResidentPageDirectory(mesh: ReceiverMesh): ResidentPageDirectory {
+	const steps = residentPageDirectorySteps(mesh);
+	for (;;) {
+		const step = steps.next();
+		if (step.done) return step.value;
+	}
+}
+
+function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirectory, void> {
 	const leaves = mesh.cells
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
@@ -85,9 +110,12 @@ export function buildResidentPageDirectory(mesh: ReceiverMesh): ResidentPageDire
 		readonly members: number[];
 		area: number;
 	};
-	const bucketMap = new Map<string, PageBucket>();
+	const buckets: PageBucket[] = [];
+	const byChart = new Map<string, Map<string, PageBucket>>();
+	yield;
 
 	for (let i = 0; i < leafCount; i++) {
+		if (i % STEP === STEP - 1) yield;
 		const cell = leaves[i]!;
 		leafIndexById.set(cell.cellId, i);
 		leafAreasM2[i] = cell.coveredAreaM2;
@@ -95,11 +123,14 @@ export function buildResidentPageDirectory(mesh: ReceiverMesh): ResidentPageDire
 		const cy = cell.centroidChart[1];
 		const gx = Math.floor(cx / RESIDENT_PAGE_SIZE_M);
 		const gy = Math.floor(cy / RESIDENT_PAGE_SIZE_M);
-		const key = `${cell.chartKey}\0${gx},${gy}`;
-		let bucket = bucketMap.get(key);
+		let own = byChart.get(cell.chartKey);
+		if (!own) byChart.set(cell.chartKey, (own = new Map()));
+		const key = `${gx},${gy}`;
+		let bucket = own.get(key);
 		if (!bucket) {
 			bucket = { chartKey: cell.chartKey, gridX: gx, gridY: gy, members: [], area: 0 };
-			bucketMap.set(key, bucket);
+			own.set(key, bucket);
+			buckets.push(bucket);
 		}
 		bucket.members.push(i);
 		bucket.area += cell.coveredAreaM2;
@@ -120,7 +151,7 @@ export function buildResidentPageDirectory(mesh: ReceiverMesh): ResidentPageDire
 	}
 
 	// Deterministic page order: chartKey, gridY, gridX.
-	const orderedBuckets = [...bucketMap.values()].sort(
+	const orderedBuckets = buckets.sort(
 		(a, b) =>
 			(a.chartKey < b.chartKey ? -1 : a.chartKey > b.chartKey ? 1 : 0) ||
 			a.gridY - b.gridY ||
@@ -159,6 +190,65 @@ export function buildResidentPageDirectory(mesh: ReceiverMesh): ResidentPageDire
 		pages,
 		leafIndexById,
 	};
+}
+
+/** What of a directory outlives its World. */
+export type PageTable = Pick<
+	ResidentPageDirectory,
+	'pages' | 'pageCount' | 'pageLeaves' | 'leafToPage' | 'leafCount'
+>;
+
+/** Where the cells of one World are in another, and in which of its pages. */
+export type CellPlaces = {
+	/** `[leaf, page]` of every leaf of the first World; `NO_PLACE` twice where it is no more. */
+	readonly words: Uint32Array;
+	/** Leaves of the second World. */
+	readonly leafCount: number;
+};
+
+export function cellPlaces(leafNow: Uint32Array, now: PageTable): CellPlaces {
+	const words = new Uint32Array(2 * leafNow.length);
+	for (const [i, leaf] of leafNow.entries()) {
+		words[2 * i] = leaf;
+		words[2 * i + 1] = leaf === NO_PLACE ? NO_PLACE : now.leafToPage[leaf]!;
+	}
+	return { words, leafCount: now.leafCount };
+}
+
+/** From the first World to the third, by way of the second. */
+export function throughPlaces(first: CellPlaces, then: CellPlaces): CellPlaces {
+	const words = new Uint32Array(first.words.length).fill(NO_PLACE);
+	for (let i = 0; i < words.length; i += 2) {
+		const leaf = first.words[i]!;
+		if (leaf !== NO_PLACE) words.set(then.words.subarray(2 * leaf, 2 * leaf + 2), i);
+	}
+	return { words, leafCount: then.leafCount };
+}
+
+/**
+ * For every page of the present World the page of an earlier one that has the same leaves, all of them
+ * and no others; `NO_PLACE` without one. Leaves of a page come by name, so the same are in one order.
+ */
+export function samePages(
+	then: PageTable,
+	now: PageTable,
+	{ words }: CellPlaces,
+): Uint32Array {
+	const same = new Uint32Array(now.pageCount).fill(NO_PLACE);
+	for (const { pageId, leafStart, leafEnd } of then.pages) {
+		const page = words[2 * then.pageLeaves[leafStart]! + 1]!;
+		if (page === NO_PLACE) continue;
+		const other = now.pages[page]!;
+		if (other.leafEnd - other.leafStart !== leafEnd - leafStart) continue;
+		let k = leafStart;
+		while (
+			k < leafEnd &&
+			words[2 * then.pageLeaves[k]!] === now.pageLeaves[other.leafStart + k - leafStart]
+		)
+			k++;
+		if (k === leafEnd) same[page] = pageId;
+	}
+	return same;
 }
 
 /**
@@ -345,7 +435,11 @@ export class ResidentSourceAccumulator {
 		leafIndices: readonly number[],
 		lane: number,
 		totalAreaM2?: number,
-	): { readonly mean: number; readonly se: number; readonly perReplicate: readonly number[] } {
+	): {
+		readonly mean: number;
+		readonly se: number;
+		readonly perReplicate: readonly number[];
+	} {
 		const R = this.replicates;
 		const vals = new Array<number>(R);
 		const invQ = 1 / this.quantums[lane]!;

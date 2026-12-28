@@ -1,19 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
 	addLimbsAt,
+	buildResidentPageDirectory,
+	cellPlaces,
 	chooseFrozenQuantum,
 	i53ToLimbs,
 	limbsToSigned,
+	NO_PLACE,
 	RESIDENT_EVENT_LIMIT,
 	residentQuantum,
 	residentRootsFit,
 	ResidentSourceAccumulator,
 	roundPartitionTelescoping,
 	roundUnbiased,
+	samePages,
+	throughPlaces,
 } from '$lib/render/g4/resident-pages';
 import { WS6_TARGET_CAP_ROOTS } from '$lib/render/g4/ws6-allocation';
 import { Ws6CasterScreenTally } from '$lib/render/g4/ws6-terminal-checks';
 import { verifyReconstructedFieldScaling } from '$lib/render/g4/receiver-bridge';
+import type { ReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { OpticalScene } from '$lib/render/optics/scene';
 import {
@@ -410,5 +416,69 @@ describe('resident-pages: deterministic i64 accumulation, repair, telescoping & 
 		expect(statusAfter.residentHoldingCount).toBe(0);
 		expect(statusAfter.peakLiveBytes.cpu).toBe(0);
 		expect(capacity.stats().used.cpu).toBe(0);
+	});
+});
+
+describe('pages of one World in the next', () => {
+	/** Cells of a quarter metre along one line, by name and place. */
+	const worldOf = (cells: Record<string, number>) => {
+		const mesh = {
+			cells: Object.entries(cells).map(([cellId, at]) => ({
+				cellId,
+				isLeaf: true,
+				chartKey: 'floor',
+				coveredAreaM2: 0.0625,
+				centroidChart: [at, 0.125],
+				bounds: { uMin: at - 0.125, uMax: at + 0.125, vMin: 0, vMax: 0.25 },
+			})),
+		} as unknown as ReceiverMesh;
+		return buildResidentPageDirectory(mesh);
+	};
+	type Directory = ReturnType<typeof worldOf>;
+	const placesOf = (then: Directory, now: Directory) =>
+		cellPlaces(
+			Uint32Array.from(then.leafIds, (id) => now.leafIndexById.get(id) ?? NO_PLACE),
+			now,
+		);
+	const pageOf = (world: Directory, id: string) => world.leafToPage[world.leafIndexById.get(id)!]!;
+
+	const before = worldOf({ a: 0.125, b: 0.375, c: 1.125, d: 1.375, e: 2.125 });
+	/** A cell of the middle page was cut in two, which moves the places of all that come after it. */
+	const split = worldOf({ a: 0.125, b: 0.375, 'c.0': 1.0625, 'c.1': 1.1875, d: 1.375, e: 2.125 });
+
+	it('keeps the directory of a mesh, which the plan and the light both read', () => {
+		const mesh = { cells: [] } as unknown as ReceiverMesh;
+		expect(buildResidentPageDirectory(mesh)).toBe(buildResidentPageDirectory(mesh));
+	});
+
+	it('are the same where all cells are there and no others, whatever their places', () => {
+		const same = samePages(before, split, placesOf(before, split));
+		expect(same[pageOf(split, 'a')]).toBe(pageOf(before, 'a'));
+		expect(same[pageOf(split, 'e')]).toBe(pageOf(before, 'e'));
+		expect(same[pageOf(split, 'd')]).toBe(NO_PLACE);
+		expect(split.leafIndexById.get('e')).not.toBe(before.leafIndexById.get('e'));
+	});
+
+	it('are others when a cell joins, leaves or merges', () => {
+		const back = samePages(split, before, placesOf(split, before));
+		expect(back[pageOf(before, 'c')]).toBe(NO_PLACE);
+		for (const [then, now] of [
+			[before, worldOf({ a: 0.125, c: 1.125, d: 1.375, e: 2.125 })],
+			[before, worldOf({ a: 0.125, aa: 0.625, b: 0.375, c: 1.125, d: 1.375, e: 2.125 })],
+		] as const) {
+			const same = samePages(then, now, placesOf(then, now));
+			expect(same[pageOf(now, 'a')]).toBe(NO_PLACE);
+			expect(same[pageOf(now, 'd')]).toBe(pageOf(then, 'd'));
+		}
+	});
+
+	it('are found from an earlier World by way of the one between, but for what was gone there', () => {
+		const through = throughPlaces(placesOf(before, split), placesOf(split, before));
+		const direct = placesOf(before, before);
+		for (const [i, id] of before.leafIds.entries())
+			expect([...through.words.subarray(2 * i, 2 * i + 2)]).toEqual(
+				// It has its old name again, and other light than it had.
+				id === 'c' ? [NO_PLACE, NO_PLACE] : [...direct.words.subarray(2 * i, 2 * i + 2)],
+			);
 	});
 });
