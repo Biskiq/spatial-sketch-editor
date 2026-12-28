@@ -181,7 +181,7 @@ try {
 				const lossless = name === 'loses nothing';
 				// Elimination is good to about this share of the greatest light.
 				const slip = 1e-9;
-				const pass = lossless ? solved === null : solved !== null && solved.error <= solved.bound + slip * solved.peak && (!solved.settled || (solved.bound <= tolerance * Math.max(solved.peak, 1e-30) * (1 + 1e-3) && solved.remoteError <= tolerance * solved.peak));
+				const pass = lossless ? solved === null : solved !== null && solved.error <= solved.bound + slip * solved.peak && (!solved.settled || (solved.bound <= tolerance * Math.max(solved.peak, 1e-30) * (1 + 1e-3) && solved.remoteError <= tolerance * solved.peak && solved.worstRow <= 1.001));
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  certified to ${tolerance}, ${name}  ${JSON.stringify(solved, (_, value) => (typeof value === 'number' ? Number(value.toPrecision(4)) : value))}`);
 			}

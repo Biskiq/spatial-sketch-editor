@@ -532,7 +532,7 @@ export const SOLVE_ROWS = [
 @group(0) @binding(2) var<storage, read> pairs: array<vec2u>;
 @group(0) @binding(3) var<storage, read> gives: array<vec4f>;
 @group(0) @binding(4) var<storage, read_write> v: array<vec4f>;
-/** Greatest of: residual over weight, residual, x; rows that are not settled; q; w. */
+/** Greatest of: residual over weight, residual, x; rows that are not settled; q; w; bound; rows over theirs. */
 @group(0) @binding(5) var<storage, read_write> stats: array<atomic<u32>, 8>;
 struct Sums { s: vec3f, all: vec3f, links: u32 }
 fn sumsOf(i: u32, from_: u32) -> Sums {
@@ -547,10 +547,12 @@ fn sumsOf(i: u32, from_: u32) -> Sums {
 }
 /**
  * What rounding may take from or add to a sum of so many terms, as a share of them all, with what
- * rounding what passes on and what comes to a patch to 32 bits took from them. A shading language
- * may round to either neighbour, so one operation is off by up to 2^-23, not by half of that.
+ * rounding what passes on and what comes to a patch to 32 bits took from them, and what rounding
+ * did to each area as it was made of a mean, two scales and a hold. So a bound holds for those
+ * products in 64 bits. A shading language may round to either neighbour, so one operation is off by
+ * up to 2^-23, not by half of that.
  */
-fn slack(links: u32) -> f32 { return (f32(links) + 8.) * 1.2e-7; }
+fn slack(links: u32) -> f32 { return (f32(links) + 16.) * 1.2e-7; }
 /** The bits of floats from zero up are in their order; those of what is no number come last. */
 fn greatest(at: u32, x: vec3f) {
 	let bits = bitcast<vec3u>(x) & vec3u(0x7fffffffu);
@@ -587,10 +589,34 @@ fn greatest(at: u32, x: vec3f) {
 	let sums = sumsOf(i, u.from_);
 	let r = abs(b - x + v[i].xyz * sums.s);
 	let most = (r + slack(sums.links) * (abs(b) + abs(x) + v[i].xyz * sums.all)) * 1.000001;
+	v[5u * u.patches + i] = vec4f(most, 0.);
 	greatest(0u, most / v[2u * u.patches + i].xyz);
 	greatest(1u, r);
 	let dim = ${LOCAL_FLOOR} * bitcast<f32>(atomicLoad(&stats[2]));
 	if (any(most > bitcast<f32>(u.spare2) * max(abs(x), vec3f(dim)))) { atomicAdd(&stats[3], 1u); }
+}
+// A bound patch by patch. The error is at most any z with z >= r + K z, where r is the most that the
+// residual may be. The weight times the global bound is such a z, and each step from it is another,
+// no greater: what is far from all residual and dim gets a bound of its own.
+@compute @workgroup_size(64) fn boundStart(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	v[u.to + i] = vec4f(v[2u * u.patches + i].xyz * bitcast<f32>(u.spare0), 0.);
+}
+@compute @workgroup_size(64) fn boundRows(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	let sums = sumsOf(i, u.from_);
+	v[u.to + i] = vec4f((v[5u * u.patches + i].xyz + v[i].xyz * sums.s) * (1. + slack(sums.links)), 0.);
+}
+@compute @workgroup_size(64) fn boundLook(@builtin(global_invocation_id) id: vec3u) {
+	let i = id.x;
+	if (i >= u.patches) { return; }
+	let z = v[u.from_ + i].xyz;
+	greatest(6u, z);
+	let x = v[u.to + i].xyz;
+	let dim = ${LOCAL_FLOOR} * bitcast<f32>(atomicLoad(&stats[2]));
+	if (any(z > bitcast<f32>(u.spare2) * max(abs(x), vec3f(dim)))) { atomicAdd(&stats[7], 1u); }
 }
 `,
 ].join('');

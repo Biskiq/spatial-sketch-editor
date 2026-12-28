@@ -2,7 +2,8 @@
  * G4 C1e · whether what the device solve proves holds, asked of made-up exchanges that it is free to
  * get wrong: far weak links, dark rows, light of both signs, rows that see nothing, rows that lose
  * almost nothing. The reference owes nothing to any solver of the renderer: elimination in 64 bits of
- * the operator as its links stand, with what patches pass on and what comes to them not rounded.
+ * the operator in 64 bits, whose areas the device holds rounded to 32, with what patches pass on and
+ * what comes to them not rounded either.
  */
 import { openDevice, USAGE, type GpuBuffer, type GpuDevice } from '$lib/render/gpu-view/device';
 import {
@@ -31,6 +32,8 @@ export type Certified = {
 		/** Greatest error against the reference, and that where the reference is not greatest. */
 		readonly error: number;
 		readonly peak: number;
+		/** Greatest error of a row over what the tolerance allows its own light, or the dim floor. */
+		readonly worstRow: number;
 		/** Over the rows that the source does not see: greatest error and greatest light. */
 		readonly remoteError: number;
 		readonly remotePeak: number;
@@ -58,7 +61,7 @@ function chain(n: number, degree: number, give: (i: number) => number, reach: nu
 		sum[j]! += a;
 	}
 	const scale = Array.from({ length: n }, (_, i) => (sum[i]! > 0 ? Math.min(1, give(i) / sum[i]!) : 1));
-	return links.map(([i, j, a]) => [i, j, Math.fround(a * Math.min(scale[i]!, scale[j]!))] as const);
+	return links.map(([i, j, a]) => [i, j, a * Math.min(scale[i]!, scale[j]!)] as const);
 }
 function exchange(
 	n: number,
@@ -96,6 +99,12 @@ const EXCHANGES: Record<string, () => Exchange> = {
 	'rows of many links': () => exchange(400, 300, { reach: 399 }),
 	'ten orders of light': () => exchange(200, 3, { source: (i) => 10 ** (i % 11) * 1e-5 }),
 	'loses very little': () => exchange(100, 4, { send: () => 0.995 }),
+	// Two rooms with a slit between: the far one is dim by what the slit lets by.
+	'a dim room behind a slit': () => {
+		const made = exchange(200, 4, { source: (i) => (i < 5 ? 1e4 : 0) });
+		const links = made.links.filter(([i, j]) => i < 100 === j < 100);
+		return { ...made, links: [...links, [99, 100, 1e-4] as const] };
+	},
 	// A ring in which every row gives all it has to two others, and passes all of it on.
 	'loses nothing': () => ({
 		n: 100,
@@ -207,20 +216,23 @@ export async function certified(tolerance: number): Promise<Certified[]> {
 			const near = new Uint8Array(n);
 			for (const [i, j] of both)
 				if (b[3 * j!] || b[3 * j! + 1] || b[3 * j! + 2]) near[i!] = 1;
-			let [error, peak, remoteError, remotePeak] = [0, 0, 0, 0];
+			let [error, peak, remoteError, remotePeak, worstRow] = [0, 0, 0, 0, 0];
+			const solutions = [0, 1, 2].map((c) => exactly(asked, c));
+			const floor = 1e-6 * Math.max(...solutions.flatMap((one) => Array.from(one, Math.abs)));
 			for (let c = 0; c < 3; c++) {
-				const exact = exactly(asked, c);
+				const exact = solutions[c]!;
 				for (let i = 0; i < n; i++) {
 					const off = Math.abs(found.x[3 * i + c]! - exact[i]!);
 					error = Math.max(error, off);
 					peak = Math.max(peak, Math.abs(exact[i]!));
+					worstRow = Math.max(worstRow, off / (tolerance * Math.max(Math.abs(exact[i]!), floor)));
 					if (near[i]) continue;
 					remoteError = Math.max(remoteError, off);
 					remotePeak = Math.max(remotePeak, Math.abs(exact[i]!));
 				}
 			}
 			const { settled, steps, q, bound } = found;
-			solved = { settled, steps, q, bound, error, peak, remoteError, remotePeak };
+			solved = { settled, steps, q, bound, error, peak, worstRow, remoteError, remotePeak };
 		}
 		for (const buffer of made) buffer.destroy();
 		out.push({ name, solved });

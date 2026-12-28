@@ -98,6 +98,9 @@ const KERNELS = {
 	stepRows: [SOLVE_ROWS, 'rrrww'],
 	peakRows: [SOLVE_ROWS, 'rrrww'],
 	lookRows: [SOLVE_ROWS, 'rrrww'],
+	boundStart: [SOLVE_ROWS, 'rrrww'],
+	boundRows: [SOLVE_ROWS, 'rrrww'],
+	boundLook: [SOLVE_ROWS, 'rrrww'],
 } as const;
 type Name = keyof typeof KERNELS;
 export type OperatorKernels = Record<
@@ -496,7 +499,7 @@ export type SolveMemory = {
 	/** The solution there, and which of the last two vectors has it. */
 	last: { readonly x: Float64Array; readonly slot: number } | null;
 };
-export const SOLVE_VECTORS = 5;
+export const SOLVE_VECTORS = 8;
 /** Terms of the weight, as in `diffuse/solve.ts`. */
 const TERMS = 64;
 /** Steps between two looks at the residual, and how many a solve gets before the host takes over. */
@@ -504,6 +507,9 @@ const SOLVE_STEPS = 16;
 const MOST_STEPS = 512;
 /** What is left of the residual after so many steps where they no longer help. */
 const STUCK = 0.95;
+/** Steps of the bound by patch between two looks, and how many looks it gets. */
+const BOUND_STEPS = 32;
+const BOUND_LOOKS = 8;
 
 const same = (a: Float64Array, b: Float64Array) =>
 	a === b || (a.length === b.length && a.every((v, i) => Object.is(v, b[i])));
@@ -512,7 +518,9 @@ const same = (a: Float64Array, b: Float64Array) =>
  * Plain steps to the fixed point, which lose nothing to the order of rows. The proof is that of
  * `diffuse/solve.ts`: a residual weighed by w bounds the error, for any w that a step shrinks. Both
  * sides of it are rounded up by what sums of 32 bits can be off, so it holds for these links as
- * they are. `null` where no weight shrinks or a number is none.
+ * they are. It is settled only where the error of every patch, however dim and far from the
+ * source, is proved to be within tolerance of its own light. `null` where no weight shrinks or a
+ * number is none.
  */
 export async function solveLinks(
 	device: GpuDevice,
@@ -546,6 +554,28 @@ export async function solveLinks(
 			to: n * into,
 		});
 	const clear = () => device.queue.writeBuffer(stats, 0, new Uint32Array(8));
+	const bits = (value: number) => new Uint32Array(Float32Array.of(value).buffer)[0]!;
+	/** Narrows the bound of each patch from the global one. The greatest of them, and patches over theirs. */
+	async function byPatch(of: number, over: number) {
+		let [from, into] = [6, 7];
+		to.add('boundStart', bound, groups, n, { ...uniforms, spare0: bits(over), to: n * from });
+		let [most, left] = [Infinity, n];
+		for (let look = 0; look < BOUND_LOOKS && left; look++) {
+			for (let k = 0; k < BOUND_STEPS; k++) {
+				step('boundRows', from, into);
+				[from, into] = [into, from];
+			}
+			device.queue.writeBuffer(stats, 24, new Uint32Array(2));
+			step('boundLook', from, of);
+			await send();
+			const seen = await own.read(stats, 8, 24);
+			const was = left;
+			[most, left] = [new Float32Array(seen)[0]!, new Uint32Array(seen)[1]!];
+			// No fewer rows over: what is left of the bound is residual, which more steps of this keep.
+			if (left >= was) break;
+		}
+		return { most, left };
+	}
 
 	if (!memory.weighed || !same(memory.weighed.passes, passes)) {
 		memory.weighed = memory.last = null;
@@ -578,9 +608,16 @@ export async function solveLinks(
 		const loose = new Uint32Array(seen)[3]!;
 		if (!(weighed! < Infinity && peak! < Infinity)) return null;
 		const error = (most * weighed!) / (1 - q);
-		const settled = error <= tolerance * Math.max(peak!, peakOfB, 1e-30) && !loose;
+		let settled = error <= tolerance * Math.max(peak!, peakOfB, 1e-30) && !loose;
 		// Rounding is all that is left to see: more steps say no more.
 		const stuck = weighed! > STUCK * before;
+		let proved = error;
+		if (settled) {
+			// Rounded up, so that the start is above the fixed point it narrows to.
+			const by = await byPatch(slot, (weighed! / (1 - q)) * 1.00001);
+			settled = by.left === 0;
+			proved = Math.min(error, by.most);
+		}
 		before = weighed!;
 		if (settled || stuck || steps >= MOST_STEPS) {
 			// The light comes to the host once, when it is final: nothing has been sent since.
@@ -590,7 +627,7 @@ export async function solveLinks(
 				(_, k) => four[4 * Math.floor(k / 3) + (k % 3)]!,
 			);
 			memory.last = { x, slot };
-			return { x, residual: residual!, bound: error, q, steps, settled };
+			return { x, residual: residual!, bound: proved, q, steps, settled };
 		}
 		for (let k = 0; k < SOLVE_STEPS; k++) {
 			const into = slot === 3 ? 4 : 3;
