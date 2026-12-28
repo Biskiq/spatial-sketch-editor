@@ -79,11 +79,9 @@ export async function exchangePhase(args: {
 		const { stale, target } = proposalChanged
 			? { stale: Array.from({ length: kept.stored }, (_, k) => k), target: null }
 			: staleRecords(kept, previous!.set, set, reused, boxes);
-		// Under a new proposal every record is recast: the row takes the previous
-		// epoch's arrays over, and an emptied row replaces it there, so old and new
-		// records never coexist and a cancelled update leaves a consistent epoch.
-		if (proposalChanged) previous!.rows[old] = emptyRow(kept.key);
-		const row = retainRow(kept, stale.length > 0 && !proposalChanged, target);
+		// A solve is not written to once it was published: others may keep it, and an update that is
+		// stopped leaves it to the next.
+		const row = retainRow(kept, stale.length > 0, target);
 		if (proposalChanged) {
 			row.proposal = proposal;
 			row.streamDomain = guide?.streamDomain ?? '';
