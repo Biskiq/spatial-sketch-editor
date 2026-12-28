@@ -26,7 +26,7 @@
 // MODE=incumbent, resident-stochastic or resident-integrated picks the arm that the worker solves with; the shipped one is resident-integrated.
 // SALT=<text> gives every estimation stream (photons, gather, planar) other random numbers; pilots and the plan they make keep theirs.
 // REUSE=off has no solve answered from a whole finished World, so an edit shows what each stage repairs by itself.
-// REPAIR=off traces every root and pilot and gathers every cell again after an edit, where the GPU would keep those that it does not touch.
+// REPAIR=off has an edit and an undo take nothing over from an earlier World: see FORGET, which names every place. arm.json counts under `forgotten` what they would have found there. Add REUSE=off for the relightable solve.
 // FRESH=<number> makes every kernel of the worker that solves new to the driver, so that it is compiled as for the first time.
 // arm.json holds the settings, the arm, the salt, the head of the checkout and, for every step, the raw per-source results and the counters of the GPU stages.
 // PLAN=1 prints the settings that a run would have now, and PLAN=here what it would run on: browser, adapter, screen, power, fixture as drawn. Neither measures.
@@ -128,11 +128,35 @@ const opened = {
 		return code;
 	},
 };
+/**
+ * What an edit would take over from an earlier World, by the place where it is looked up: nothing is found
+ * there with REPAIR=off, and REFUSE counts how often something would have been. Parts of one World still
+ * share what they made for it. The aims of the paths stay: they pick the estimator, which must not differ.
+ */
+const FORGET = [
+	['charts-and-supports', 'g4/receiver-coverage', 'const recent = recentMeshes.flatMap((ref) => {', 'REFUSE(recentMeshes.length); const recent = ([] as typeof recentMeshes).flatMap((ref) => {'],
+	['receivers', 'g4/receiver-geometry-cache', 'const found = state.left.find(', 'REFUSE(state.left.length); const found = ([] as typeof state.left).find('],
+	['overlaps', 'g4/kept-overlaps', 'const found = find(worlds[i]!);', 'const mine = worlds[i] === same; REFUSE(!mine && find(worlds[i]!)); const found = mine ? find(worlds[i]!) : undefined;'],
+	['design', 'g4/kept-design', 'const at = held.findIndex(({ keys }) => keys.has(key));', 'REFUSE(held.some(({ keys }) => keys.has(key))); const at = -1 as number;'],
+	['lanes', 'g4/kept-lanes', 'get: (slot) => solves.flatMap(({ lanes }) => lanes.get(slot) ?? []),', 'get: (slot) => (REFUSE(solves.length), []),'],
+	['pilot-paths', 'g4/pilot-repair', 'if (!list || list.length === 0) return null;', 'if (!list || list.length === 0 || !REFUSE(true)) return null;'],
+	['paths', 'gpu-photons/kept-paths', 'if (!entry || entry.key !== keys.get(range.sourceId)) return null;', 'if (!entry || !REFUSE(true)) return null;'],
+	['photon-pages', 'gpu-photons/resident-photons', 'const prevSnap = repairBySlot.get(slotKey);', 'REFUSE(repairBySlot.has(slotKey)); const prevSnap = undefined as ReturnType<typeof repairBySlot.get>;'],
+	['photon-undo', 'gpu-photons/resident-photons', 'const undoList = undoBySlot.get(slotKey);', 'REFUSE(undoBySlot.get(slotKey)?.some((entry) => entry.exactKey === exactKey)); const undoList = undefined as ReturnType<typeof undoBySlot.get>;'],
+	['gather', 'gpu-photons/kept-gather', 'const own = kept;', 'REFUSE(kept); const own = null as typeof kept;'],
+	['pilots', 'gpu-photons/kept-pilots', 'if (!best) return null;', 'if (!best || !REFUSE(true)) return null;'],
+	['table-ranges', 'gpu-view/shared-tables', 'const before = tables.last.get(kind);', 'const before = tables.last.get(kind); REFUSE(before);'],
+	['table-copies', 'gpu-view/shared-tables', 'const from = before?.buffer && before.words.length === words.length ? before : null;', 'const from = null as typeof before | null;'],
+	['ordinary-rays', 'diffuse/engine', 'let previous = prior && prior.optionsKey === optionsKey ? prior : null;', 'let previous = prior && prior.optionsKey === optionsKey && !(request.changes.length && !REFUSE(true)) ? prior : null;'],
+	['ordinary-solves', 'diffuse/kept-solves', 'const found = left.find(({ kept }) => kept.key === key)?.kept;', 'REFUSE(left.some(({ kept }) => kept.key === key)); const found = undefined as KeptSolve<Told> | undefined;'],
+];
+const forgotten = new Set();
 /** Picks the arm, the random numbers and what may be reused, inside the worker that solves. */
 const arm = {
 	name: 'pick-arm',
 	enforce: 'pre',
 	transform(code, id) {
+		const given = code;
 		const put = (at, text) => {
 			if (code.split(at).length !== 2) throw new Error(`${id} no longer has one "${at}".`);
 			code = code.replace(at, () => text);
@@ -142,19 +166,13 @@ const arm = {
 			if (REUSE === 'off') put('CausticRelightableStore | null = observers.relightable ?? null;', 'CausticRelightableStore | null = null;');
 			return code;
 		}
-		if (REPAIR === 'off' && /gpu-photons\/resident-photons\.ts/.test(id)) {
-			put('const prevSnap = repairBySlot.get(slotKey);', 'const prevSnap = undefined as ReturnType<typeof repairBySlot.get>;');
-			return code;
-		}
-		if (REPAIR === 'off' && /gpu-photons\/kept-gather\.ts/.test(id) && !/wgsl/.test(id)) {
-			put('const own = kept;', 'const own = null as typeof kept;');
-			return code;
-		}
-		if (REPAIR === 'off' && /gpu-photons\/kept-pilots\.ts/.test(id)) {
-			put('if (!best) return null;', 'if (best || !best) return null;');
-			return code;
-		}
-		if (!/optics\/scene-host\.ts/.test(id)) return;
+		if (REPAIR === 'off')
+			for (const [name, file, at, text] of FORGET) {
+				if (!new RegExp(`/${file}\\.ts(\\?|$)`).test(id)) continue;
+				put(at, text.replace('REFUSE(', `((globalThis as any).__forgotten ??= {}, (globalThis as any).__forget ??= ((name: string, there: unknown) => ((globalThis as any).__forgotten[name] = ((globalThis as any).__forgotten[name] ?? 0) + (there ? 1 : 0), false)))('${name}', `));
+				forgotten.add(name);
+			}
+		if (!/optics\/scene-host\.ts/.test(id)) return code === given ? undefined : code;
 		if (MODE) code = `(globalThis as any).__biskiqG4Mode = ${JSON.stringify(MODE)};\n${code}`;
 		put('const gpuPhotons =', 'const gpuPhotons = (globalThis as any).__gpuPhotons =');
 		// What is copied from the device to here, by the function that asked for it.
@@ -495,7 +513,7 @@ try {
 	const stages = async () => {
 		for (const [id, w] of workers) {
 			if (!/scene\.worker/.test(w.name)) continue;
-			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), freshened: globalThis.__freshened ?? 0, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
+			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), freshened: globalThis.__freshened ?? 0, forgotten: globalThis.__forgotten ?? null, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
 			if (result?.value) return result.value;
 		}
 		return null;
@@ -656,7 +674,7 @@ try {
 		}
 		clocks.accuracy = await accuracy(which);
 		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, terminal: terminalOf(clocks.accuracy), timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
-		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, here, round: ROUND ?? null, began, complete: raw.length === STEPS.split(',').length, loaded: loaded(), raw }, null, 1));
+		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, here, round: ROUND ?? null, began, complete: raw.length === STEPS.split(',').length && (REPAIR !== 'off' || forgotten.size === FORGET.length), forgets: [...forgotten], loaded: loaded(), raw }, null, 1));
 		if (DRAWS) {
 			await page.waitForTimeout(1000);
 			draws.push({ step: name, holds: await holds(), log: await page.evaluate(() => window.drawLog.splice(0)) });
