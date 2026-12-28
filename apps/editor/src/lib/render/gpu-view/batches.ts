@@ -30,6 +30,12 @@ export const UNIFORM_STRIDE = 512;
 const SUBMISSION_MS = 10;
 const AHEAD = 2;
 
+/**
+ * How late a device that draws a page says that work is done: about once a frame, whatever the size
+ * of a piece. A piece that is judged by that alone shrinks, takes a frame all the same, and shrinks on.
+ */
+const FRAME_MS = 1000 / 60;
+
 /** Units of work that fill one submission. It is kept from job to job. */
 export type Pace = { units: number };
 
@@ -47,6 +53,9 @@ export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) 
 	const waiting: Promise<void>[] = [];
 	let flying = 0;
 	const aim = device.submissionMs ?? SUBMISSION_MS;
+	const late = device.submissionMs === undefined ? 0 : FRAME_MS;
+	/** Pieces are often done in pairs, and then the first has the time of both. */
+	let last: { readonly units: number; readonly ms: number } | null = null;
 	return {
 		async submit(commands: unknown, units: number): Promise<void> {
 			// When nothing is already in flight, the measured wall time includes Canvas RAF slot
@@ -63,8 +72,11 @@ export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) 
 					const ms = now - Math.max(lastDone.get(device) ?? 0, sent);
 					lastDone.set(device, now);
 					onDone(ms);
-					const fits = (units * aim) / Math.max(0.1, ms);
 					if (idle) return;
+					const two = last ?? { units, ms };
+					last = { units, ms };
+					const took = (two.ms + ms) / 2 - late;
+					const fits = (((two.units + units) / 2) * aim) / Math.max(0.1, took);
 					pace.units = Math.max(256, Math.min(2 * pace.units, 0.5 * (pace.units + fits)));
 				}, lost),
 			);
