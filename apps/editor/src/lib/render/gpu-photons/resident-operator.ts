@@ -573,10 +573,7 @@ export async function solveLinks(
 		step('peakRows', slot);
 		step('lookRows', slot);
 		await send();
-		const [seen, light] = await Promise.all([
-			own.read(stats, 32),
-			own.read(v, 16 * n, 16 * n * slot),
-		]);
+		const seen = await own.read(stats, 32);
 		const [weighed, residual, peak] = new Float32Array(seen);
 		const loose = new Uint32Array(seen)[3]!;
 		if (!(weighed! < Infinity && peak! < Infinity)) return null;
@@ -586,7 +583,8 @@ export async function solveLinks(
 		const stuck = weighed! > STUCK * before;
 		before = weighed!;
 		if (settled || stuck || steps >= MOST_STEPS) {
-			const four = new Float32Array(light);
+			// The light comes to the host once, when it is final: nothing has been sent since.
+			const four = new Float32Array(await own.read(v, 16 * n, 16 * n * slot));
 			const x = Float64Array.from(
 				{ length: 3 * n },
 				(_, k) => four[4 * Math.floor(k / 3) + (k % 3)]!,

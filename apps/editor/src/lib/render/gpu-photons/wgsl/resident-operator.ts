@@ -545,8 +545,12 @@ fn sumsOf(i: u32, from_: u32) -> Sums {
 	}
 	return out;
 }
-/** What rounding may take from or add to a sum of so many terms, as a share of them all. */
-fn slack(links: u32) -> f32 { return (f32(links) + 8.) * 6e-8; }
+/**
+ * What rounding may take from or add to a sum of so many terms, as a share of them all, with what
+ * rounding what passes on and what comes to a patch to 32 bits took from them. A shading language
+ * may round to either neighbour, so one operation is off by up to 2^-23, not by half of that.
+ */
+fn slack(links: u32) -> f32 { return (f32(links) + 8.) * 1.2e-7; }
 /** The bits of floats from zero up are in their order; those of what is no number come last. */
 fn greatest(at: u32, x: vec3f) {
 	let bits = bitcast<vec3u>(x) & vec3u(0x7fffffffu);
