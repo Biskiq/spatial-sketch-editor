@@ -10,11 +10,14 @@
  *   room loses energy systematically (measured by the D1 furnace);
  * - `balance` finds the symmetric diagonal scaling s with Σj si sj Sij = ai
  *   (symmetric Sinkhorn sweeps), keeping reciprocity and conserving every row, then
- *   applies the clamp as a guard wherever balancing did not converge.
+ *   applies the clamp as a guard wherever balancing did not converge. `balance` in the
+ *   result says which parts did, and proves why the others cannot (see balance.ts).
  * The mass moved by projection is recorded. Empty rows stay empty (ai = 0 ⇒ si = 0).
  * F = S / A is frozen for one solve; new rays make a new generation.
  */
 import { drainSteps } from '../optics/cooperative';
+import { balanceSteps, type BalanceReport } from './balance';
+import { Pacer } from './pacer';
 import { rayBeer, type Fog } from '../weather/bounds';
 import {
 	chordModeScalar,
@@ -46,6 +49,8 @@ export type Operator = {
 	rawMass: number;
 	projection: Projection;
 	balanceSweeps: number;
+	/** How each part of the exchange balanced, per channel. Empty for `clamp`. */
+	balance: readonly BalanceReport[];
 	bytes: number;
 };
 
@@ -56,21 +61,6 @@ export const operatorRowSum = (op: Operator, i: number, channel: number) =>
 	op.rowSumRgb ? op.rowSumRgb[i * 3 + channel]! : op.rowSum[i]!;
 export const operatorObserved = (op: Operator, i: number, channel: number) =>
 	op.observedRgb ? op.observedRgb[i * 3 + channel]! : op.observed[i]!;
-
-/** Exchange entries handled between two pauses of an assembly; about a third of a millisecond. */
-const ENTRIES_PER_PAUSE = 16_384;
-
-/** Says when `ENTRIES_PER_PAUSE` entries have been handled since the last pause. */
-class Pacer {
-	private entries = 0;
-	did(entries: number): boolean {
-		// One is added so that empty rows count too.
-		this.entries += entries + 1;
-		if (this.entries < ENTRIES_PER_PAUSE) return false;
-		this.entries = 0;
-		return true;
-	}
-}
 
 /** Hit counts per (i → j) from retained rows. */
 export function countRows(rows: readonly RayRow[], fog?: Fog, chordMode: ChordMode = 'rgb') {
@@ -234,6 +224,7 @@ export function* operatorSteps(
 	const observed = new Float64Array(n);
 	const observedRgb = channels === 3 ? new Float64Array(n * 3) : null;
 	let balanceSweeps = 0;
+	const balance: BalanceReport[] = [];
 	let projectionMass = 0;
 	let rawMass = 0;
 	for (let c = 0; c < channels; c++) {
@@ -247,24 +238,14 @@ export function* operatorSteps(
 			observed[i]! += seen / channels;
 			if (observedRgb) observedRgb[i * 3 + c] = seen;
 		}
-		const scale = new Float64Array(n).fill(1);
-		if (projection === 'balance') {
-			let sweeps = 0;
-			for (; sweeps < 500; sweeps++) {
-				let deviation = 0;
-				for (let i = 0; i < n; i++) {
-					const end = rowPtr[i + 1]!;
-					let sum = 0;
-					for (let e = rowPtr[i]!; e < end; e++) sum += mean[e]! * scale[col[e]!]!;
-					if (!(sum > 0)) continue;
-					const factor = available[i]! > 0 ? Math.sqrt(available[i]! / (scale[i]! * sum)) : 0;
-					deviation = Math.max(deviation, Math.abs(factor - 1));
-					scale[i]! *= factor;
-					if (pacer.did((end - rowPtr[i]!) >> 2)) yield;
-				}
-				if (deviation < 1e-12) break;
-			}
-			balanceSweeps = Math.max(balanceSweeps, sweeps);
+		const balanced =
+			projection === 'balance'
+				? yield* balanceSteps({ n, rowPtr, col, mean, available }, pacer)
+				: null;
+		const scale = balanced?.scale ?? new Float64Array(n).fill(1);
+		if (balanced) {
+			balanceSweeps = Math.max(balanceSweeps, balanced.sweeps);
+			balance.push(balanced.report);
 		}
 		// Guard: no row gives away more than it observed (exact when balancing converged).
 		const clamp = new Float64Array(n);
@@ -276,6 +257,7 @@ export function* operatorSteps(
 			if (pacer.did(rowPtr[i + 1]! - rowPtr[i]!)) yield;
 		}
 		for (let i = 0; i < n; i++) {
+			let given = 0;
 			for (let e = rowPtr[i]!; e < rowPtr[i + 1]!; e++) {
 				const j = col[e]!;
 				const scaled = mean[e]! * scale[i]! * scale[j]! * Math.min(1, clamp[i]!, clamp[j]!);
@@ -286,7 +268,10 @@ export function* operatorSteps(
 				if (rowSumRgb) rowSumRgb[i * 3 + c]! += f;
 				projectionMass += Math.abs(scaled - own[e]!);
 				rawMass += own[e]!;
+				given += scaled;
 			}
+			const part = balanced?.report.member[i] ?? -1;
+			if (part >= 0) balanced!.report.components[part]!.missing += available[i]! - given;
 			if (pacer.did(rowPtr[i + 1]! - rowPtr[i]!)) yield;
 		}
 	}
@@ -306,11 +291,13 @@ export function* operatorSteps(
 		rawMass,
 		projection,
 		balanceSweeps,
+		balance,
 		bytes:
 			rowPtr.byteLength +
 			col.byteLength +
 			value.byteLength +
 			3 * n * 8 +
+			balance.reduce((sum, { member }) => sum + member.byteLength, 0) +
 			// The solve weight kept with the operator, with the ρ and withheld patches it holds for.
 			(6 * 8 + 1) * n +
 			(valueRgb?.byteLength ?? 0) +
