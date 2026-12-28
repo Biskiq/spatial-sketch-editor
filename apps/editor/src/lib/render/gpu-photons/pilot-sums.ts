@@ -35,6 +35,7 @@ import {
 	type GpuEncoder,
 	type GpuPipeline,
 } from '../gpu-view/device';
+import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
 import { holdTable, type SharedTable } from '../gpu-view/shared-tables';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
@@ -270,8 +271,7 @@ export function createGpuPilotSums(options: {
 	const { capacity } = options;
 	const kept = createKeptPilots(OWNER, capacity);
 	const pace: Pace = { units: 4096 };
-	let opening: Promise<Kernels | null> | null = null;
-	let failure: string | null = null;
+	const faults = createFaults();
 	let status: PilotSumsStatus = {
 		refused: null,
 		roots: 0,
@@ -287,15 +287,11 @@ export function createGpuPilotSums(options: {
 		longestSubmissionMs: 0,
 	};
 
-	function kernels(): Promise<Kernels | null> {
-		opening ??= (options.device ?? openDevice)()
-			.then((device) => device && build(device))
-			.catch((error) => {
-				failure = `gpu-pilot-kernels: ${String(error).slice(0, 200)}`;
-				return null;
-			});
-		return opening.then((held) => (failure ? null : held));
-	}
+	const opening = keepOpening('gpu-pilot-kernels', faults, async () => {
+		const device = await (options.device ?? openDevice)();
+		return device && build(device);
+	});
+	const kernels = () => opening.get();
 
 	async function build(device: GpuDevice): Promise<Kernels> {
 		const visible = { visibility: COMPUTE };
@@ -319,13 +315,12 @@ export function createGpuPilotSums(options: {
 			],
 		});
 		void device.lost.then(() => {
-			opening = null;
-			// What went wrong on this device says nothing of the next.
-			failure = null;
+			opening.forget();
+			faults.note('gpu-lost');
 			kept.release();
 		});
 		device.addEventListener('uncapturederror', ({ error }) => {
-			failure ??= `gpu-pilot-error: ${error.message.slice(0, 200)}`;
+			faults.note(`gpu-pilot-error: ${error.message}`);
 		});
 		const module = device.createShaderModule({ code: PILOT_SUM_PROGRAM });
 		const [trace, keep, ...sums] = await Promise.all([
@@ -364,6 +359,7 @@ export function createGpuPilotSums(options: {
 		replicates: number,
 	): PilotSession {
 		let done = false;
+		const fault = faults.since();
 		let busy = 0;
 		const born = kept.life();
 		const own = {
@@ -496,7 +492,7 @@ export function createGpuPilotSums(options: {
 		};
 		const opened = (async (): Promise<State | null> => {
 			const held = await kernels();
-			if (!held || done) return refuse(failure ?? 'no-gpu');
+			if (!held || done) return refuse(fault() ?? 'no-gpu');
 			device = held.device;
 			// The World is packed here, then again beside its receivers; measured once it is.
 			if (!hold(HOST_BYTES + HOST_LEAF_BYTES * input.mesh.leafCount)) return null;
@@ -659,7 +655,7 @@ export function createGpuPilotSums(options: {
 			if (busy || retired) return;
 			retired = true;
 			void opened
-				.then((state) => (state && whole && !failure ? keepThem(state) : undefined))
+				.then((state) => (state && whole && !fault() ? keepThem(state) : undefined))
 				.catch(() => {})
 				.then(free);
 		};
@@ -667,11 +663,11 @@ export function createGpuPilotSums(options: {
 		/** Runs one step of the session; `null` when it ended, failed or found no room. */
 		async function during<T>(work: (state: State) => Promise<T | null>): Promise<T | null> {
 			const state = await opened;
-			if (!state || done || retiring || failure) return failure ? refuse(failure) : null;
+			if (!state || done || retiring || fault()) return fault() ? refuse(fault()!) : null;
 			busy++;
 			try {
 				const result = await work(state);
-				if (failure) return refuse(failure);
+				if (fault()) return refuse(fault()!);
 				return done ? null : result;
 			} catch (error) {
 				return refuse(`gpu-pilots: ${String(error).slice(0, 200)}`);
@@ -996,7 +992,7 @@ export function createGpuPilotSums(options: {
 			})
 				.then((room) => {
 					if (!room) capacity?.noteShortage();
-					if (!room || failure || born.ended) return false;
+					if (!room || fault() || born.ended) return false;
 					const encoder = held.device.createCommandEncoder();
 					for (const [i, from] of [made.rows, made.roots].entries())
 						encoder.copyBufferToBuffer(from, 0, buffers[i]!, 0, sizes[i]!);
@@ -1018,7 +1014,7 @@ export function createGpuPilotSums(options: {
 				during(async (state) => {
 					const { held, world, made, lights, aims, headWords, room } = state;
 					const { queue } = held.device;
-					const over = () => done || stopped() || failure !== null;
+					const over = () => done || stopped() || fault() !== null;
 					const places = new Map<string, readonly (readonly Uint32Array[])[]>();
 					const parts: {
 						readonly light: number;

@@ -177,7 +177,7 @@ type Kernel = (typeof KERNELS)[number];
 
 export async function createResidentLightSolver(
 	device: GpuDevice,
-	ops: ResidentFieldGpuOps,
+	everywhere: ResidentFieldGpuOps,
 	reconstructor: GpuNeumannReconstructor,
 	capacity?: OpticalCapacity,
 ): Promise<ResidentLightSolver> {
@@ -292,6 +292,7 @@ export async function createResidentLightSolver(
 	return {
 		status: () => mapped,
 		async solve({ areasM2, replicates, signed, sources, slots, whole = false, noise, stopped }) {
+			const ops = everywhere.scope();
 			const cells = areasM2.length;
 			if (cells === 0 || replicates > 8) return { refused: 'light-shape' };
 			const operators = sources.flatMap((s) => [s.fieldOperator, s.momentOperator]);
@@ -927,6 +928,7 @@ export async function createResidentLightSolver(
 		from: number,
 		lanes: number,
 	): Promise<Part | null> {
+		const ops = everywhere.scope();
 		let most = 0;
 		for (const value of values) most = Math.max(most, Math.abs(value));
 		const quantum = 2 ** (50 - Math.ceil(Math.log2(Math.max(most, 1e-30))));

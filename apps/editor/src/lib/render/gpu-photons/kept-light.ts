@@ -109,6 +109,7 @@ export function bytesFreedBy(lights: Iterable<KeptLight>): number {
 }
 
 export type LightKeeper = {
+	/** Of one scope for a whole edit: its light counts only if everything that made it had room. */
 	readonly ops: ResidentFieldGpuOps;
 	readonly capacity: OpticalCapacity | undefined;
 	readonly replicates: number;
@@ -209,7 +210,10 @@ function lightOf(
 }
 
 /** The light of photons that were all traced. */
-export async function keepWhole(keeper: LightKeeper, from: LightFields): Promise<KeptLight | null> {
+export const keepWhole = (keeper: LightKeeper, from: LightFields): Promise<KeptLight | null> =>
+	packWhole({ ...keeper, ops: keeper.ops.scope() }, from);
+
+async function packWhole(keeper: LightKeeper, from: LightFields): Promise<KeptLight | null> {
 	const counts = await keeper.ops.countRows([...fieldsOf(keeper, from)]);
 	if (!counts || keeper.ended()) return null;
 	const run = await packRun(keeper, from, counts as number[]);
@@ -310,7 +314,7 @@ export async function openPageEdit(
 				if (!counts || ended()) return null;
 				if (runBytes(counts as number[]) > MOST_REPLACED * light.base.bytes) {
 					if (!lostIn || !(await ops.bringRest(input(into, lostIn)))) return null;
-					const whole = await keepWhole(keeper, into);
+					const whole = await packWhole(keeper, into);
 					if (whole)
 						done({
 							pages,

@@ -44,6 +44,7 @@ function setup(gpu = 2 ** 20) {
 	};
 	const ops = {
 		device: fake.device,
+		scope: () => ops,
 		sure: async () => told.sure,
 		countRows: async () => told.counts,
 		packRows: async () => told.packs,

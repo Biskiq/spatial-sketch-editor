@@ -8,6 +8,7 @@ export function fakeDevice() {
 	let lose!: (info: { reason: string }) => void;
 	const lost = new Promise<{ reason: string }>((resolve) => (lose = resolve));
 	const alive = new Set<string>();
+	const listeners: ((event: { error: { message: string } }) => void)[] = [];
 	const named = (kind: string) => ({ name: `${kind}${++names}` });
 	const nameOf = (object: unknown) => (object as { name: string }).name;
 	const device = {
@@ -92,7 +93,8 @@ export function fakeDevice() {
 			scopeError = null;
 			return found;
 		},
-		addEventListener() {},
+		addEventListener: (_: string, tell: (event: { error: { message: string } }) => void) =>
+			void listeners.push(tell),
 		destroy: () => void log.push('destroyed'),
 	};
 	return {
@@ -101,5 +103,9 @@ export function fakeDevice() {
 		alive,
 		lose,
 		failNext: (message: string) => (scopeError = { message }),
+		/** An error that no scope caught. */
+		fault: (message: string) => {
+			for (const tell of listeners) tell({ error: { message } });
+		},
 	};
 }

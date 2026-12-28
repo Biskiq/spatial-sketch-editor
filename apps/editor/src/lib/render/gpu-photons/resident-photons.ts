@@ -64,6 +64,7 @@ import {
 	type GpuDevice,
 	type GpuPipeline,
 } from '../gpu-view/device';
+import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
 import {
 	holdTable,
@@ -428,8 +429,7 @@ export function createGpuResidentPhotons(options: {
 }) {
 	const { capacity, repairShare = REPAIR_SHARE } = options;
 	const pace: Pace = { units: 4096 };
-	let opening: Promise<Kernels | null> | null = null;
-	let failure: string | null = null;
+	const faults = createFaults();
 	let status: ResidentPhotonStatus = {
 		refused: null,
 		packMs: 0,
@@ -618,15 +618,11 @@ export function createGpuResidentPhotons(options: {
 		releaseRepairs();
 	};
 
-	function kernels(): Promise<Kernels | null> {
-		opening ??= (options.device ?? openDevice)()
-			.then((device) => device && build(device))
-			.catch((error) => {
-				failure = `gpu-resident-photons: ${String(error).slice(0, 200)}`;
-				return null;
-			});
-		return opening.then((held) => (failure ? null : held));
-	}
+	const opening = keepOpening('gpu-resident-photons', faults, async () => {
+		const device = await (options.device ?? openDevice)();
+		return device && build(device);
+	});
+	const kernels = () => opening.get();
 
 	async function build(device: GpuDevice): Promise<Kernels> {
 		const storage = (binding: number, type: string) => ({
@@ -650,12 +646,13 @@ export function createGpuResidentPhotons(options: {
 			],
 		});
 		void device.lost.then(() => {
-			opening = null;
+			opening.forget();
+			faults.note('gpu-lost');
 			releaseUndo();
 			releaseRepairs();
 		});
 		device.addEventListener('uncapturederror', ({ error }) => {
-			failure ??= `gpu-resident-error: ${error.message.slice(0, 200)}`;
+			faults.note(`gpu-resident-error: ${error.message}`);
 		});
 		const [pipeline, ops] = await Promise.all([
 			device.createComputePipelineAsync({
@@ -700,6 +697,7 @@ export function createGpuResidentPhotons(options: {
 			readonly replicates: number;
 		}): ResidentPhotonSession {
 			let done = false;
+			const fault = faults.since();
 			const own: {
 				buffers: GpuBuffer[];
 				shared: SharedTable[];
@@ -753,7 +751,7 @@ export function createGpuResidentPhotons(options: {
 			const ready = (async (): Promise<boolean> => {
 				const held = await kernels();
 				if (done || !held) {
-					status = { ...status, refused: failure ?? 'no-gpu' };
+					status = { ...status, refused: fault() ?? 'no-gpu' };
 					return false;
 				}
 				const t0 = performance.now();
@@ -969,7 +967,7 @@ export function createGpuResidentPhotons(options: {
 				if (!ctx || sourceRow === undefined || replicates > state.replicates) return null;
 				const t0 = performance.now();
 				const {
-					held: { device, pipeline, layout, ops },
+					held,
 					places,
 					pages,
 					leafIdsHash,
@@ -1000,6 +998,7 @@ export function createGpuResidentPhotons(options: {
 					labels,
 					paths,
 				} = state;
+				const { device, pipeline, layout, ops: everywhere } = held;
 
 				const noted = rootsPerReplicate <= NOTED_ROOTS;
 				const noteStride = noted ? rootsPerReplicate : 0;
@@ -1118,6 +1117,7 @@ export function createGpuResidentPhotons(options: {
 				// 2 · Exact GPU `sum - old + new` incremental repair if a compatible GPU snapshot exists!
 				let usedGpuRepair = false;
 				let preReadMeta: Uint32Array | null = null;
+				const ops = everywhere.scope();
 				const keeper: LightKeeper = {
 					ops,
 					capacity,
@@ -1125,7 +1125,7 @@ export function createGpuResidentPhotons(options: {
 					cells: places.leafCount,
 					leafQ,
 					momentQ: uQ,
-					ended: () => done || failure !== null,
+					ended: () => done || fault() !== null,
 				};
 				const fields = { leaf: accumLeaf, moment: accumU };
 				const activeMetaBytes = replicates * metaSlotWords * 4;
@@ -1386,7 +1386,7 @@ export function createGpuResidentPhotons(options: {
 								let from = 0;
 								for (const { r, slice, dirty } of parts) {
 									for (let first = 0; first < dirty.length; ) {
-										if (stopped() || done || failure) return false;
+										if (stopped() || done || fault()) return false;
 										const fits = 64 * Math.max(1, Math.round(pace.units / 64));
 										if (units >= fits || pieces.length === REPAIR_PARTS) await flush();
 										// Whole workgroups, but for what ends its part.
@@ -1414,7 +1414,7 @@ export function createGpuResidentPhotons(options: {
 							};
 							try {
 								for (const part of parts) {
-									if (stopped() || done || failure) return null;
+									if (stopped() || done || fault()) return null;
 									const { r, built, dirty } = part;
 									// Map Pass B compacted dirty indices back to original root ordinals!
 									const dirtyPlaces = new Uint32Array(dirty.length);
@@ -1430,7 +1430,7 @@ export function createGpuResidentPhotons(options: {
 								// Pass A takes away what the old roots left, as the exact integers that they were.
 								if (!(await traceAgain(oldGroup, prevSnap.sourceRow, prevSnap.uniformsBase, -1)))
 									return null;
-								if (stopped() || done || failure) return null;
+								if (stopped() || done || fault()) return null;
 								// What was noted moves to where its receivers and casters are in this World.
 								{
 									const enc = device.createCommandEncoder();
@@ -1518,7 +1518,7 @@ export function createGpuResidentPhotons(options: {
 
 							// What was repaired is taken only when nothing in it overflowed; else all is traced afresh.
 							const sure = ops.sure();
-							if (repairOk && !stopped() && !done && !failure) {
+							if (repairOk && !stopped() && !done && !fault()) {
 								const checkEnc = device.createCommandEncoder();
 								checkEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
 								device.queue.submit([checkEnc.finish()]);
@@ -1585,7 +1585,7 @@ export function createGpuResidentPhotons(options: {
 				}
 
 				for (let r = 0; !usedGpuRepair && r < replicates; r++) {
-					if (stopped() || done || failure) return null;
+					if (stopped() || done || fault()) return null;
 					const replicateId = `r${r}`;
 					const startOrd = firstOrdinal;
 					const slicePlaces: { firstOrd: number; places: Uint32Array }[] = [];
@@ -1595,7 +1595,7 @@ export function createGpuResidentPhotons(options: {
 						firstOrd < startOrd + rootsPerReplicate;
 						firstOrd += SLICE_ROOTS, sliceIdx++
 					) {
-						if (stopped() || done || failure) return null;
+						if (stopped() || done || fault()) return null;
 						const count = Math.min(SLICE_ROOTS, startOrd + rootsPerReplicate - firstOrd);
 						const range = {
 							sourceId,
@@ -1612,7 +1612,7 @@ export function createGpuResidentPhotons(options: {
 						}
 						device.queue.writeBuffer(asked, 0, built.asked);
 						for (let first = 0; first < totalAsk; ) {
-							if (stopped() || done || failure) return null;
+							if (stopped() || done || fault()) return null;
 							const fits = 64 * Math.max(1, Math.round(pace.units / 64));
 							const piece = Math.min(fits, totalAsk - first);
 							const words = uniformsBase.slice();
@@ -1643,7 +1643,7 @@ export function createGpuResidentPhotons(options: {
 					}
 				}
 
-				if (stopped() || done || failure) return null;
+				if (stopped() || done || fault()) return null;
 
 				// Compact GPU readback: map `metaOut` first, run CPU fallback for any tiny undecided roots,
 				// fold undecided + optional planar deltas via GPU `addSparseI64`, then run GPU `reduceLeafStats`
@@ -1664,7 +1664,7 @@ export function createGpuResidentPhotons(options: {
 					end();
 					return null;
 				}
-				if (done || failure) return null;
+				if (done || fault()) return null;
 
 				for (let r = 0; r < replicates; r++) {
 					const mBase = r * metaSlotWords;
@@ -1861,7 +1861,7 @@ export function createGpuResidentPhotons(options: {
 				// Kept for a repair: only what the GPU itself settled. Roots that the CPU is about to finish are
 				// traced again each time, so nothing of theirs is ever taken away.
 				const kept =
-					done || failure
+					done || fault()
 						? null
 						: await (inHand.edit ? inHand.edit.keep(fields) : keepWhole(keeper, fields));
 				if (!kept) {
@@ -2108,7 +2108,7 @@ export function createGpuResidentPhotons(options: {
 	/** Brings what photons left to the CPU, for whoever cannot read it where it is. */
 	async function mirrorOf({
 		device,
-		ops,
+		ops: everywhere,
 		light,
 		places,
 		replicates,
@@ -2122,6 +2122,7 @@ export function createGpuResidentPhotons(options: {
 		readonly stopped: () => boolean;
 	}): Promise<ResidentPhotonSourceResult | null> {
 		const t0 = performance.now();
+		const ops = everywhere.scope();
 		const { sourceId, rootsPerReplicate, kept, settled: folded } = light;
 		const { leafQ, momentQ: uQ } = kept;
 		const invLeafQ = 1 / leafQ;
