@@ -236,6 +236,8 @@ export function createGpuPatchRays(options: {
 	readonly capacity?: OpticalCapacity;
 	readonly device?: () => Promise<GpuDevice | null>;
 }) {
+	/** Rays that were answered here, by what asked for them. */
+	const cast = { points: 0, exchange: 0, shadows: 0 };
 	const runner = createRecordRunner(
 		{
 			owner: 'gpu-patch-rays',
@@ -306,7 +308,7 @@ export function createGpuPatchRays(options: {
 
 	return {
 		warm: runner.warm,
-		status: runner.status,
+		status: () => ({ ...runner.status(), cast: { ...cast } }),
 		/** Casts the rays of one update; `others` do it where the GPU cannot. */
 		begin(scene: OpticalScene, others: () => PointHelp): PointHelp {
 			let opened: PointOccurrences | null = null;
@@ -321,16 +323,23 @@ export function createGpuPatchRays(options: {
 					if (!above.has(stride)) above.set(stride, hemisphereOf(directionSet(stride)));
 					return above.get(stride)!;
 				};
-				const take = <B extends Block>(rays: Rays) => helper.take(rays) as Promise<B | null>;
+				const take = async <B extends Block>(kind: keyof typeof cast, rays: Rays) => {
+					const block = (await helper.take(rays)) as B | null;
+					if (block) cast[kind] += block.work.rays;
+					return block;
+				};
 				return {
 					alone: true,
 					get room() {
 						return helper.room;
 					},
 					cast: (request) =>
-						take<PointBlock>(pointRays(scene, occurrences, request, sides(request.stride))),
-					exchange: (request) => take<RowBlock>(rowRays(scene, occurrences, request)),
-					shadows: (request) => take<ShadowBlock>(shadowRays(scene, request)),
+						take<PointBlock>(
+							'points',
+							pointRays(scene, occurrences, request, sides(request.stride)),
+						),
+					exchange: (request) => take<RowBlock>('exchange', rowRays(scene, occurrences, request)),
+					shadows: (request) => take<ShadowBlock>('shadows', shadowRays(scene, request)),
 				};
 			};
 			let helper: PointHelper | null = null;

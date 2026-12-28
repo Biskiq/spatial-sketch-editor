@@ -187,6 +187,7 @@ const arm = {
 		if (!/optics\/scene-host\.ts/.test(id)) return code === given ? undefined : code;
 		if (MODE) code = `(globalThis as any).__biskiqG4Mode = ${JSON.stringify(MODE)};\n${code}`;
 		put('const gpuPhotons =', 'const gpuPhotons = (globalThis as any).__gpuPhotons =');
+		put('const gpuRays =', 'const gpuRays = (globalThis as any).__gpuRays =');
 		// What is copied from the device to here, by the function that asked for it.
 		put(`opened ??= ${openerIn(code)}`, `opened ??= ${openerIn(code)}.then((device: any) => {
 			const maps: Record<string, { count: number; bytes: number }> = ((globalThis as any).__maps ??= {});
@@ -525,7 +526,7 @@ try {
 	const stages = async () => {
 		for (const [id, w] of workers) {
 			if (!/scene\.worker/.test(w.name)) continue;
-			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), freshened: globalThis.__freshened ?? 0, forgotten: globalThis.__forgotten ?? null, peak: globalThis.__peak ?? null, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
+			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), rays: globalThis.__gpuRays?.status().cast ?? null, freshened: globalThis.__freshened ?? 0, forgotten: globalThis.__forgotten ?? null, peak: globalThis.__peak ?? null, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
 			if (result?.value) return result.value;
 		}
 		return null;
