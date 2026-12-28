@@ -134,7 +134,7 @@ type Hits = { ptr: Int32Array; col: Int32Array; value: Float64Array[] };
  * A weight that glass takes a share of, in whole steps like every other: what adds them up in 32
  * bits then has the same sums.
  */
-const shared = (weight: number, share: number) =>
+export const shared = (weight: number, share: number) =>
 	share === 1
 		? weight
 		: Math.floor(

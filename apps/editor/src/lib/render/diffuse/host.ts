@@ -359,10 +359,13 @@ export function createDiffuseHost(
 					if (material && entry) reflectance.set(material.id, entry);
 				}
 			// A solve with caustic light has its helpers already.
-			helping = job.display || !(same || job.caustic) ? (help?.() ?? null) : null;
+			helping = help?.() ?? null;
+			const helped = job.display || !(same || job.caustic);
 			if (job.display) unhurry = hurry(URGENCY.display);
 			const result = await activeEngine.update(scene, {
-				...(helping ? { help: helping } : {}),
+				...(helping && helped ? { help: helping } : {}),
+				// What it goes on from is on the device, whoever asks.
+				resident: helping?.display ?? null,
 				// Patch arrays are only at hand in a solve.
 				...(same && (job.caustic || !job.patches) ? { same } : {}),
 				reflectance,

@@ -17,10 +17,12 @@ import {
 	emptyRow,
 	rayOf,
 	REJECTED,
+	WEIGHT_STEP,
+	type CastWork,
 	type PatchSet,
 	type RayRow,
 } from './exchange';
-import { disagreement } from './operator';
+import { disagreement, shared } from './operator';
 import type { DiffuseWork } from './passes';
 import { newPortalStats, PortalGuide } from './portal';
 import { streamForKey, vec3 } from './random';
@@ -37,6 +39,7 @@ import {
 import { samePatch, type Box } from './retention';
 import type { DiffuseOptions, Rgb } from './types';
 import { fogDepth, type Fog } from '../weather/bounds';
+import { queryOpticalScene } from '../optics/query';
 
 /** Rays that one chunk may have: what the device adds up at a time. */
 const CHUNK_MOST = 256;
@@ -49,6 +52,8 @@ export type RowSums = {
 	readonly accepted: number;
 	/** What each of its first chunks adds up to, with the ray that it begins with. */
 	readonly chunks: readonly { readonly from: number; readonly sums: RaySums }[];
+	/** Where a ray starts and leads, as the device has it. */
+	readonly way: (k: number) => { readonly origin: Vec3; readonly direction: Vec3 };
 	/** The weight of one ray, and what fog leaves of it. */
 	readonly weigh: (k: number) => { readonly weight: number; readonly through: number };
 };
@@ -220,18 +225,25 @@ export async function residentExchangePhase(args: {
 			sums: known!.of.get(chunkKey(names[i]!, c))!,
 		}));
 		const accepted = chunks.reduce((sum, { sums }) => sum + sums.accepted, 0);
-		const weigh = (k: number) => {
+		const rayAt = (k: number) => {
 			const patch = set.patches[i]!;
 			const sample = streamForKey(o.seed, patch.samplingKey ?? patch.key, '');
-			const ray = rayOf(patch, scene.occurrences.get(patch.path)!, sample, k, o.offset, again)!;
+			return rayOf(patch, scene.occurrences.get(patch.path)!, sample, k, o.offset, again)!;
+		};
+		const at = (v: Vec3) => vec3((c) => Math.fround(v[c]!));
+		const way = (k: number) => {
+			const { origin, direction } = rayAt(k);
+			return { origin: at(origin), direction: at(direction) };
+		};
+		const weigh = (k: number) => {
+			const ray = rayAt(k);
 			if (!fog?.length) return { weight: ray.weight, through: ray.weight };
 			const { from, sums } = chunks.findLast(({ from }) => from <= k)!;
 			const { distance } = sums.dimmed.find((one) => one.k === k - from)!;
-			const at = (v: Vec3) => vec3((c) => Math.fround(v[c]!));
 			const depth = fogDepth(fog, at(ray.origin), at(ray.direction), distance);
 			return { weight: ray.weight, through: ray.weight * Math.exp(-depth) };
 		};
-		return { cast: bounds[depth[i]!]!, accepted, chunks, weigh };
+		return { cast: bounds[depth[i]!]!, accepted, chunks, way, weigh };
 	};
 	const rows = names.map((_, i) => rowOf(i));
 	const summed = (): SummedRows => ({ rows, patchAt: known!.patchAt });
@@ -289,12 +301,58 @@ export async function residentExchangePhase(args: {
 	};
 }
 
+/** Sums with the spectral weights of glass, by those that they were made of. */
+const spectral = new WeakMap<RaySums, RaySums>();
+/**
+ * The exchange as `completeSpectralChords` weighs it: the light that glass leaves on the way to a
+ * patch, by wavelength. It takes one query for each such ray, once for as long as the ray stands.
+ */
+export async function spectralExchange(
+	scene: OpticalScene,
+	exchange: ResidentExchange,
+	work: CastWork,
+	checkpoint: () => Promise<void>,
+): Promise<ResidentExchange> {
+	const rows: RowSums[] = [];
+	for (const row of exchange.rows) {
+		const chunks: { from: number; sums: RaySums }[] = [];
+		for (const { from, sums } of row.chunks) {
+			let own = spectral.get(sums);
+			if (!own) {
+				const dimmed = sums.dimmed.map((one) => {
+					if (one.seat < 0) return one;
+					const result = queryOpticalScene(scene, {
+						kind: 'incident',
+						ray: { ...row.way(from + one.k), mip: 0, blockBackfaces: true },
+						dielectrics: 'chord',
+						spectral: { kind: 'dual-lane' },
+					});
+					work.triangles += result.work.triangles;
+					work.spectralChords = (work.spectralChords ?? 0) + 1;
+					const found = result.status === 'incident' ? result.dielectric?.spectral : undefined;
+					// Stored rays are FP32: one that now grazes another edge keeps its RGB weight.
+					if (found?.kind !== 'dual-lane') return one;
+					return { ...one, left: vec3((c) => Math.fround(found.laneWeights[c]!)) };
+				});
+				own = dimmed.some(({ seat }) => seat >= 0) ? { ...sums, dimmed } : sums;
+				spectral.set(sums, own);
+				if (own !== sums) await checkpoint();
+			}
+			chunks.push({ from, sums: own });
+		}
+		rows.push({ ...row, chunks });
+	}
+	return { ...exchange, rows };
+}
+
 /** What the patches exchange along these rays, put together where the rays are. */
 export function residentLinks(
 	set: PatchSet,
-	{ rays, names, rows }: ResidentExchange,
+	{ rays, names, rows, patchAt }: ResidentExchange,
 	fog: Fog,
 	checkpoint: () => Promise<void>,
+	/** Whether light that was dimmed is as `rows` say, and not as the rays on the device do. */
+	reweighed = false,
 ): Promise<OwnLinks | null> {
 	let most = 0;
 	const chunks = rows.flatMap(({ chunks: own }, patch) =>
@@ -306,7 +364,18 @@ export function residentLinks(
 	const areas = Float64Array.from(set.patches, ({ area }, i) =>
 		rows[i]!.cast ? area / rows[i]!.cast : 0,
 	);
-	return rays.links({ chunks, areas, fog, most: Math.max(1, most), checkpoint });
+	const asked = { chunks, areas, fog, most: Math.max(1, most), checkpoint };
+	if (!reweighed) return rays.links(asked);
+	const dimmed: number[] = [];
+	for (const [patch, { chunks: own, weigh }] of rows.entries())
+		for (const { from, sums } of own)
+			for (const { k, seat, left } of sums.dimmed) {
+				if (seat < 0) continue;
+				const { through } = weigh(from + k);
+				const steps = left.map((share) => shared(through, share) / WEIGHT_STEP);
+				if (steps.some((some) => some > 0)) dimmed.push(patch, patchAt[seat]!, ...steps);
+			}
+	return rays.links({ ...asked, dimmed: Uint32Array.from(dimmed) });
 }
 
 /** `skyIrradiance` of every patch. A row that met the same under the same sky is not added up again. */

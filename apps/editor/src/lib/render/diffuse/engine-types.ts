@@ -82,6 +82,8 @@ export type DiffuseRequest = {
 	same?: boolean;
 	/** Who may cast some of the display rays. */
 	help?: PointHelp;
+	/** Keeps rays between patches and to lamps where they are cast, also when nobody else helps. */
+	resident?: import('./resident-rays').ResidentDisplay | null;
 	/** Polled at every checkpoint; true abandons the update without committing. */
 	shouldStop?: () => boolean;
 	/** Awaited at checkpoints once a time slice has elapsed (a worker yields its task here). */

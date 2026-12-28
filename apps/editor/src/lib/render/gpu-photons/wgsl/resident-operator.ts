@@ -72,7 +72,8 @@ fn emitRuns(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index
 			var left = vec3f(1.);
 			if (ray.x >= ${RAY.odd}u && ray.x < ${RAY.dark}u) {
 				let odd = odds[ray.x - ${RAY.odd}u];
-				place = odd.w;
+				// Its weight may be for the host to say.
+				place = select(odd.w, 0u, u.spare0 == 1u);
 				left = bitcast<vec3f>(odd.xyz);
 			} else if (ray.x < ${RAY.odd}u) { place = ray.x; }
 			if (place > 0u) {

@@ -239,6 +239,8 @@ export type LinksInput = {
 	readonly patchAt: Uint32Array;
 	/** Area that one step of weight of each patch stands for. */
 	readonly steps: Float32Array;
+	/** Five words for each run that the host weighs: `ResidentRays.links`. */
+	readonly dimmed: Uint32Array | null;
 	/** No more runs than this. */
 	readonly most: number;
 	readonly held: {
@@ -287,14 +289,25 @@ export async function assembleLinks(
 				room: most,
 				airs,
 				air: 2 * chunks,
+				spare0: input.dimmed ? 1 : 0,
 				from,
 			});
 		await send();
-		const [count, astray] = new Uint32Array(await own.read(used!, 8));
-		if (astray || count! > most) return null;
+		const [there, astray] = new Uint32Array(await own.read(used!, 8));
+		const told = (input.dimmed?.length ?? 0) / 5;
+		const count = there! + told;
+		if (astray || count > most) return null;
+		if (told) {
+			const added = new Uint32Array(4 * told);
+			for (let i = 0; i < told; i++) {
+				const [from, to_, ...steps] = input.dimmed!.subarray(5 * i, 5 * i + 5);
+				added.set([((from! << bits) | to_!) >>> 0, ...steps], 4 * i);
+			}
+			device.queue.writeBuffer(runs!, 16 * there!, added);
+		}
 
 		// Both directions of every pair side by side.
-		const both = 2 * count!;
+		const both = 2 * count;
 		const blocks = Math.ceil(both / BLOCK);
 		const [one, two, digits, marks, starts] = await first.make([
 			8 * Math.max(1, both),
@@ -304,7 +317,7 @@ export async function assembleLinks(
 			4 * (both + 1),
 		]);
 		const [rows] = await keep.make([levelBytes(n + 1)]);
-		to.add('pairKeys', [runs!, one!], few(count!), count!, { count: count!, bits });
+		to.add('pairKeys', [runs!, one!], few(count), count, { count, bits });
 		let [from, into] = [one!, two!];
 		for (let shift = 0; shift < 2 * bits; shift += DIGIT) {
 			to.add('countDigits', [from, digits!], blocks, both, { count: both, shift });

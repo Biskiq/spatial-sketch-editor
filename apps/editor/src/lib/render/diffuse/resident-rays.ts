@@ -186,6 +186,11 @@ export type ResidentRays = {
 		/** Of each patch the area that a ray of weight one stands for. */
 		readonly areas: Float64Array;
 		readonly fog: Fog;
+		/**
+		 * Runs of rays that something dimmed on their way to a patch, where the caller weighs those
+		 * itself: from which patch to which, and whole steps for three colours.
+		 */
+		readonly dimmed?: Uint32Array;
 		/** No more pairs of a point and a patch than this. */
 		readonly most: number;
 		readonly checkpoint: () => Promise<void>;

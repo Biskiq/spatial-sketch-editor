@@ -36,6 +36,7 @@ import {
 	residentExchangePhase,
 	residentLinks,
 	residentSky,
+	spectralExchange,
 	type ResidentExchange,
 } from './resident-exchange';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
@@ -808,12 +809,10 @@ export class DiffuseEngine {
 		let rows: import('./exchange').RayRow[];
 		let exchangeChanged: boolean;
 		let exchange: ResidentExchange | null = null;
+		const resident = request.resident ?? request.help?.display ?? null;
 		try {
-			// What a histogram measures and what spectral glass leaves takes single rays.
-			const device =
-				o.portals !== 'histogram' && !sharedExchange && chordMode === 'rgb'
-					? (request.help?.display ?? null)
-					: null;
+			// What a histogram measures takes single rays.
+			const device = o.portals !== 'histogram' && !sharedExchange ? resident : null;
 			const there =
 				device &&
 				(await residentExchangePhase({
@@ -855,18 +854,22 @@ export class DiffuseEngine {
 		await lap('refine');
 
 		const chordsWeighed = exchange ? dimmedSums(exchange) : hasWeighedChords(rows);
-		if (chordMode === 'spectral' && chordsWeighed)
-			await runWith(completeSpectralChords(scene, rows, work.exchange), checkpoint);
+		const reweighed = chordMode === 'spectral' && chordsWeighed;
+		/** The exchange as this solve weighs it. */
+		let weighed = exchange;
+		if (reweighed)
+			if (exchange) weighed = await spectralExchange(scene, exchange, work.exchange, checkpoint);
+			else await runWith(completeSpectralChords(scene, rows, work.exchange), checkpoint);
 
 		const mediumKey = JSON.stringify(fog ?? []);
 		const assembled = async () => {
-			if (!exchange || o.projection !== 'balance') return null;
-			const links = await residentLinks(set, exchange, fog, checkpoint);
-			return links && operatorOfLinks(set, exchange, ++this.#generation, links);
+			if (!weighed || o.projection !== 'balance') return null;
+			const links = await residentLinks(set, weighed, fog, checkpoint, reweighed);
+			return links && operatorOfLinks(set, weighed, ++this.#generation, links);
 		};
 		const ownOperator = () =>
 			runWith(
-				operatorSteps(set, exchange ?? rows, ++this.#generation, o.projection, fog, chordMode),
+				operatorSteps(set, weighed ?? rows, ++this.#generation, o.projection, fog, chordMode),
 				checkpoint,
 			);
 		const operator: AnyOperator =
@@ -943,7 +946,7 @@ export class DiffuseEngine {
 				skyIrradiance(row, radiance, h0, i * 3);
 			});
 		const lamps =
-			request.help?.display && request.sources.lights.length
+			resident && request.sources.lights.length
 				? await residentShadowPhase({
 						scene,
 						set,
@@ -952,7 +955,7 @@ export class DiffuseEngine {
 						boxes,
 						options: o,
 						work,
-						device: request.help.display,
+						device: resident,
 						lights: request.sources.lights,
 						sources: request.sources,
 						h0,

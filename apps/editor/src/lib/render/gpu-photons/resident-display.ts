@@ -1725,7 +1725,7 @@ export function createResidentDisplay(options: {
 		if (asked.chunks.some(({ key }) => !own.places.has(key))) return null;
 		await turnTo(kernels, store, own);
 		own.used = ++clock;
-		const { chunks, areas, fog, most, checkpoint } = asked;
+		const { chunks, areas, fog, dimmed, most, checkpoint } = asked;
 		const list = new Uint32Array(2 * chunks.length + 4 * AIR_ROWS * (fog?.length ?? 0));
 		for (const [i, { key, patch }] of chunks.entries())
 			list.set([own.places.get(key)!.id, patch], 2 * i);
@@ -1750,6 +1750,7 @@ export function createResidentDisplay(options: {
 					airs: fog?.length ?? 0,
 					patchAt,
 					steps: Float32Array.from(areas, (area) => area * WEIGHT_STEP),
+					dimmed: dimmed ?? null,
 					most,
 					held: {
 						points: table('points'),

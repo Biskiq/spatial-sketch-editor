@@ -8,7 +8,9 @@ import type { DisplayProduct, DisplayRequest } from '$lib/render/diffuse/display
 import { recordedSamples } from '$lib/render/diffuse/display-pages';
 import { displayPointKey, gatherDisplay } from '$lib/render/diffuse/display';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
-import { buildOperator, isHeld, operatorRows } from '$lib/render/diffuse/operator';
+import { buildOperator, dimmedSums, isHeld, operatorOfLinks, operatorRows } from '$lib/render/diffuse/operator';
+import { residentLinks, spectralExchange } from '$lib/render/diffuse/resident-exchange';
+import { completeSpectralChords } from '$lib/render/diffuse/exchange';
 import { solve as solveExactly } from '$lib/render/diffuse/solve';
 import type { PointHelp } from '$lib/render/diffuse/point-blocks';
 import type { GatherAsked, ResidentRays } from '$lib/render/diffuse/resident-rays';
@@ -239,8 +241,25 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 		const there = a.state.exchange;
 		// What the host makes of the sums, in 64 bits: that of its own rays to the last bit.
 		const summed = there && buildOperator(a.state.set, there, 0, 'balance', sources.fog);
+		// The same rays with the spectral weights of glass, as a solve with caustic light has them.
+		const spectral = { links: Infinity, apart: Infinity, moved: 0, dimmed: false };
+		if (there) {
+			const work = { rays: 0, triangles: 0, uncertain: 0 };
+			const weighed = await spectralExchange(scene, there, work, async () => {});
+			const links = await residentLinks(a.state.set, weighed, sources.fog, async () => {}, true);
+			const mine = links && (await operatorRows(operatorOfLinks(a.state.set, weighed, 0, links)));
+			for (const _ of completeSpectralChords(scene, b.state.rows, work));
+			const theirs = buildOperator(b.state.set, b.state.rows, 0, 'balance', sources.fog, 'spectral');
+			if (mine) {
+				spectral.links = unlike(mine.rowPtr, theirs.rowPtr) + unlike(mine.col, theirs.col);
+				spectral.apart = Math.max(far(mine.value, theirs.value), mine.valueRgb || theirs.valueRgb ? far(mine.valueRgb!, theirs.valueRgb!) : 0);
+				spectral.moved = far(theirs.value, q.value);
+			}
+			spectral.dimmed = dimmedSums(there);
+		}
 		return {
 			there: there !== null,
+			spectral,
 			/** Whether openings of the World guide its rays, which then weigh all kinds of shares. */
 			guided: !!there?.guide?.table.portals.length,
 			patches: q.n,

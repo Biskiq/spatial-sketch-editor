@@ -184,6 +184,17 @@ const arm = {
 				put(at, text.replace('REFUSE(', `((globalThis as any).__forgotten ??= {}, (globalThis as any).__forget ??= ((name: string, there: unknown) => ((globalThis as any).__forgotten[name] = ((globalThis as any).__forgotten[name] ?? 0) + (there ? 1 : 0), false)))('${name}', `));
 				forgotten.add(name);
 			}
+		// How the exchange of patches was put together, balanced and solved, for every update.
+		if (/diffuse\/engine\.ts/.test(id)) {
+			put("await lap('hierarchy');", `if (work.operatorRebuilt) {
+				const parts: Record<string, [number, number]> = {};
+				for (const { components } of operator.balance) for (const { outcome, rows } of components) parts[outcome] = [(parts[outcome]?.[0] ?? 0) + 1, (parts[outcome]?.[1] ?? 0) + rows];
+				((globalThis as any).__exchange ??= []).push({ held: isHeld(operator), rows: operator.n, links: isHeld(operator) ? operator.nonzeros : operator.col.length, ...operator.device, sweeps: operator.balanceSweeps, parts });
+			}
+			await lap('hierarchy');`);
+			put('const solveLiveFailure =', `((globalThis as any).__solves ??= []).push({ device: !!solution.device, caustic: !!causticResolution?.inject, status: solution.status, steps: solution.sweeps, q: solution.q, bound: solution.bound, ms: { ...work.milliseconds } });
+			const solveLiveFailure =`);
+		}
 		if (!/optics\/scene-host\.ts/.test(id)) return code === given ? undefined : code;
 		if (MODE) code = `(globalThis as any).__biskiqG4Mode = ${JSON.stringify(MODE)};\n${code}`;
 		put('const gpuPhotons =', 'const gpuPhotons = (globalThis as any).__gpuPhotons =');
@@ -526,7 +537,7 @@ try {
 	const stages = async () => {
 		for (const [id, w] of workers) {
 			if (!/scene\.worker/.test(w.name)) continue;
-			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), rays: globalThis.__gpuRays?.status().cast ?? null, freshened: globalThis.__freshened ?? 0, forgotten: globalThis.__forgotten ?? null, peak: globalThis.__peak ?? null, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
+			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), rays: globalThis.__gpuRays?.status().cast ?? null, onDevice: globalThis.__gpuRays?.status().display ?? null, exchange: structuredClone(globalThis.__exchange ?? null), solves: structuredClone(globalThis.__solves ?? null), freshened: globalThis.__freshened ?? 0, forgotten: globalThis.__forgotten ?? null, peak: globalThis.__peak ?? null, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
 			if (result?.value) return result.value;
 		}
 		return null;
