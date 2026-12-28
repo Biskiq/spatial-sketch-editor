@@ -133,6 +133,8 @@ export type State = {
 	mediumKey?: string;
 	/** WS1b dielectric medium/caster revision key this state was built for. */
 	dielectricKey?: string;
+	/** Exchange rays on the device; then `rows` has none. */
+	exchange: import('./resident-exchange').ResidentExchange | null;
 	x: Float64Array;
 	/** What of `x` left by the matte part of each patch. */
 	matte: Float64Array;

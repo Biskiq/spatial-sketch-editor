@@ -25,6 +25,7 @@ import type { SurfaceLayout } from '../skylight/surface-layout';
 import { type LiveKit, liveKitSteps, livePoints } from '../live-light/kit';
 import type { PointHelp } from './point-blocks';
 import type { ReadRays } from './resident-rays';
+import { residentRows } from './resident-exchange';
 
 /** A resolved resident caustic generation for the WS2 navigation term. */
 export type CausticNavigationGeneration = {
@@ -540,7 +541,15 @@ export function createDiffuseHost(
 				: solve.display.points;
 			if (shouldStop() || !fit()) return refused('superseded');
 			if (!points) return refused('display-rays');
-			const steps = liveKitSteps({ scene, ...solve, ...shown, display: { points } });
+			const { exchange } = solve;
+			const rows = exchange
+				? await residentRows(exchange, scene, solve.set, solve.options, yieldDisplay).catch(
+						() => null,
+					)
+				: solve.rows;
+			if (shouldStop() || !fit()) return refused('superseded');
+			if (!rows) return refused('exchange-rays');
+			const steps = liveKitSteps({ scene, ...solve, ...shown, rows, display: { points } });
 			let step = steps.next();
 			for (let since = performance.now(); !step.done; step = steps.next()) {
 				if (performance.now() - since < 4) continue;

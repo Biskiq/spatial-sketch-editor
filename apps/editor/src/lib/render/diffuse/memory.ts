@@ -12,6 +12,7 @@
  * worker moves (not copies) to the main thread. Typed arrays are exact; JS object
  * overhead (keys, maps, small vectors) is the stated per-entry estimate.
  */
+import type { RaySums } from './resident-rays';
 import { type DirectRow, directBytes } from './direct';
 import type { DisplayLevel, DisplayProduct, DisplayState } from './display';
 import type { PatchGeometry } from './patches';
@@ -96,6 +97,7 @@ export function preflightDiffuseEnvelope(input: {
 type Retained = {
 	set: PatchSet;
 	rows: readonly RayRow[];
+	exchange?: import('./resident-exchange').ResidentExchange | null;
 	shadows: Map<string, ShadowRow[]>;
 	receivers: Iterable<{ row: RayRow; shadows: Map<string, ShadowRow> }>;
 	operator: { bytes: number };
@@ -134,6 +136,15 @@ function patchBytes(patch: PatchGeometry): number {
 type Category = 'exchange' | 'shadows' | 'receivers' | 'geometry' | 'operator' | 'solution';
 type Held = Partial<Record<DisplayLevel, number>> & Record<Category, number>;
 
+/** What rays on the device add up to: the host holds that, and a name for each chunk. */
+export const sumsBytes = ({ seats, hits, through, open, dimmed }: RaySums) =>
+	seats.byteLength +
+	hits.byteLength +
+	(through === hits ? 0 : through.byteLength) +
+	open.byteLength +
+	48 * dimmed.length +
+	POINT_OVERHEAD;
+
 /**
  * Every retained allocation of a state once, by the object that owns its bytes:
  * a record array, a patch's triangle array (repainted copies share it), the
@@ -169,6 +180,8 @@ function visitHeld(
 			);
 	};
 	for (const row of state.rows) ray(row, 'exchange');
+	for (const { chunks } of state.exchange?.rows ?? [])
+		for (const { sums } of chunks) visit(sums, sumsBytes(sums), 'exchange');
 	for (const list of state.shadows.values()) for (const row of list) shadow(row, 'shadows');
 	for (const g of state.receivers) {
 		ray(g.row, 'receivers');

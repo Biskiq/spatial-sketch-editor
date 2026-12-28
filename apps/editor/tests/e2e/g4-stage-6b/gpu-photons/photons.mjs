@@ -67,6 +67,8 @@ const FAINT = { share: 1e-3, under: 2.38e-7 };
  * Display rays that stay on the GPU. Carried through edits they say what new ones say, to the bit.
  * `host`: light that the host gathers in 64 bits, as a share of the brightest; a half float has 11 bits.
  */
+/** Exchange rays on the device make the operator of those on the host: to the last bit where there is no fog, which the device takes off each ray in 32 bits. */
+const exchangeSame = (world, of) => of?.there && of.castsDiffer + of.acceptedDiffer + of.linksDiffer === 0 && (world === 'misty' ? of.valuesApart < 1e-6 : of.valuesDiffer === 0) && of.firstApart === 0 && of.lightApart < 2e-3;
 const DISPLAY = { product: 0, host: 2e-3, parts: 1e-5, hostRays: 1e-4 };
 /** Roots of a replicate that a solve traces after its first look: more than one slice of the GPU's. */
 const PREFIX = 28_672;
@@ -170,7 +172,7 @@ try {
 			const { results, capacity } = await page.evaluate(([world, sites, parts, edits]) => window.displayFollowed(world, sites, parts, edits), [name, Number(process.env.SITES ?? 160), name === 'samples', process.env.EDITS && Number(process.env.EDITS)]);
 			for (const { name: edit, refused, ...sum } of results) {
 				report('display');
-				const pass = !refused.length && sum.rays > 0 && sum.differ === 0 && sum.gathersDiffer === 0 && sum.hostDiffers <= DISPLAY.hostRays * sum.rays && sum.productApart <= DISPLAY.product && sum.hostApart <= DISPLAY.host && sum.partsApart <= DISPLAY.parts && sum.dropped === (edit.includes('had to go') ? 1 : 0) && (!edit.startsWith('more places') || (sum.stopped > 0 && sum.cast < sum.rays));
+				const pass = !refused.length && sum.rays > 0 && sum.differ === 0 && sum.gathersDiffer === 0 && sum.hostDiffers <= DISPLAY.hostRays * sum.rays && sum.productApart <= DISPLAY.product && sum.hostApart <= DISPLAY.host && sum.partsApart <= DISPLAY.parts && sum.dropped === (edit.includes('had to go') ? 2 : 0) && exchangeSame(name, sum.exchange) && (!edit.startsWith('more places') || (sum.stopped > 0 && sum.cast < sum.rays));
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} display, ${edit}  ${refused.length ? `refused ${JSON.stringify(refused)}  ` : ''}${JSON.stringify(sum)}`);
 			}

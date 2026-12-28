@@ -574,6 +574,12 @@ export type PatchRay = {
 	readonly weight: number;
 };
 
+/**
+ * Weights go in steps of this, which is as fine as a float between two and four: sums of them are
+ * whole numbers of steps, the same whoever adds them up and in whatever order.
+ */
+export const WEIGHT_STEP = 2 ** -22;
+
 /** Ray `k` of a patch, or `null` where covered material lies on it. */
 export function rayOf(
 	patch: PatchGeometry,
@@ -590,7 +596,8 @@ export function rayOf(
 	const direction =
 		proposal?.direction ??
 		cosineDirection(point.normal, basis(point.normal), sample(k, 3), sample(k, 4));
-	return { origin, direction, weight: proposal?.weight ?? 1 };
+	const weight = proposal ? Math.round(proposal.weight / WEIGHT_STEP) * WEIGHT_STEP : 1;
+	return { origin, direction, weight };
 }
 
 export function rejectRay(row: RayRow, k: number) {

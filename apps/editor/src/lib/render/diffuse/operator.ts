@@ -23,10 +23,19 @@ import {
 	chordModeScalar,
 	chordModeWeight,
 	hasChromaticChords,
+	WEIGHT_STEP,
 	type ChordMode,
 	type PatchSet,
 	type RayRow,
 } from './exchange';
+import type { SummedRows } from './resident-exchange';
+
+/** Exchange rays that the host holds, or what those on the device add up to. */
+export type ExchangeRows = readonly RayRow[] | SummedRows;
+const isSummed = (rows: ExchangeRows): rows is SummedRows => 'patchAt' in rows;
+/** How many rays of each row count. */
+const countsOf = (rows: ExchangeRows): readonly { cast: number; accepted: number }[] =>
+	isSummed(rows) ? rows.rows : rows;
 
 export type Operator = {
 	generation: number;
@@ -67,6 +76,18 @@ export function countRows(rows: readonly RayRow[], fog?: Fog, chordMode: ChordMo
 	return rows.map((row) => countRow(row, fog, chordMode));
 }
 
+const countSums = ({ ptr, col, value }: Hits) =>
+	Array.from(
+		{ length: ptr.length - 1 },
+		(_, i) =>
+			new Map(
+				Array.from({ length: ptr[i + 1]! - ptr[i]! }, (_, e) => [
+					col[ptr[i]! + e]!,
+					value[0]![ptr[i]! + e]!,
+				]),
+			),
+	);
+
 function countRow(row: RayRow, fog: Fog | undefined, chordMode: ChordMode) {
 	const counts = new Map<number, number>();
 	for (let k = 0; k < row.cast; k++) {
@@ -81,7 +102,8 @@ function countRow(row: RayRow, fog: Fog | undefined, chordMode: ChordMode) {
 	return counts;
 }
 
-export function coveredArea(set: PatchSet, rows: readonly RayRow[]) {
+export function coveredArea(set: PatchSet, exchange: ExchangeRows) {
+	const rows = countsOf(exchange);
 	return Float64Array.from(set.patches, (patch, i) => {
 		const row = rows[i]!;
 		return row.cast ? (patch.area * row.accepted) / row.cast : patch.area;
@@ -135,6 +157,72 @@ function* hitSteps(
 	return { ptr, col: col.subarray(0, used), value: value.map((v) => v.subarray(0, used)) };
 }
 
+/** Whether the light of a patch comes to another in a colour that glass gave it. */
+export const chromaticSums = ({ rows }: SummedRows): boolean =>
+	rows.some(({ chunks }) =>
+		chunks.some(({ sums }) =>
+			sums.dimmed.some(
+				({ seat, left: [r, g, b] }) =>
+					seat >= 0 && (Math.fround(r) !== Math.fround(g) || Math.fround(g) !== Math.fround(b)),
+			),
+		),
+	);
+/** Whether any light passes glass from patch to patch. */
+export const dimmedSums = ({ rows }: SummedRows): boolean =>
+	rows.some(({ chunks }) => chunks.some(({ sums }) => sums.dimmed.some(({ seat }) => seat >= 0)));
+
+/** `hitSteps` of rays that the device added up. */
+function* summedSteps(
+	{ rows, patchAt }: SummedRows,
+	channels: 1 | 3,
+	foggy: boolean,
+	pacer: Pacer,
+): Generator<void, Hits, void> {
+	const n = rows.length;
+	let most = 0;
+	for (const { chunks } of rows)
+		for (const { sums } of chunks) most += sums.seats.length + sums.dimmed.length;
+	const ptr = new Int32Array(n + 1);
+	const col = new Int32Array(most);
+	const value = Array.from({ length: channels }, () => new Float64Array(most));
+	const seenBy = new Int32Array(n).fill(-1);
+	const slot = new Int32Array(n);
+	let used = 0;
+	for (let i = 0; i < n; i++) {
+		const start = used;
+		const slotOf = (seat: number) => {
+			const t = patchAt[seat]!;
+			if (t < 0) throw new RangeError('exchange-place');
+			if (seenBy[t] !== i) {
+				seenBy[t] = i;
+				slot[t] = used;
+				col[used++] = t;
+			}
+			return slot[t]!;
+		};
+		const { chunks, weigh } = rows[i]!;
+		for (const { from, sums } of chunks) {
+			for (const [e, seat] of sums.seats.entries()) {
+				const at = slotOf(seat);
+				const weight = (foggy ? sums.through : sums.hits)[e]! * WEIGHT_STEP;
+				for (const own of value) own[at]! += weight;
+			}
+			for (const { seat, left, k } of sums.dimmed) {
+				if (seat < 0) continue;
+				const ray = weigh(from + k);
+				const base = foggy ? ray.through : ray.weight;
+				const at = slotOf(seat);
+				const [r, g, b] = left.map(Math.fround) as [number, number, number];
+				if (channels === 1) value[0]![at]! += base * ((r + g + b) / 3);
+				else for (const [c, w] of [r, g, b].entries()) value[c]![at]! += base * w;
+			}
+		}
+		ptr[i + 1] = used;
+		if (pacer.did(used - start)) yield;
+	}
+	return { ptr, col: col.subarray(0, used), value: value.map((v) => v.subarray(0, used)) };
+}
+
 /** Rows and columns exchanged. Its rows come out in ascending column order. */
 function* transposeSteps(hits: Hits, pacer: Pacer): Generator<void, Hits, void> {
 	const n = hits.ptr.length - 1;
@@ -157,7 +245,7 @@ function* transposeSteps(hits: Hits, pacer: Pacer): Generator<void, Hits, void> 
 
 export function buildOperator(
 	set: PatchSet,
-	rows: readonly RayRow[],
+	rows: ExchangeRows,
 	generation: number,
 	projection: Projection = 'balance',
 	fog?: Fog,
@@ -169,19 +257,23 @@ export function buildOperator(
 /** The same assembly, pausing after every few thousand exchange entries. */
 export function* operatorSteps(
 	set: PatchSet,
-	rows: readonly RayRow[],
+	rows: ExchangeRows,
 	generation: number,
 	projection: Projection = 'balance',
 	fog?: Fog,
 	chordMode: ChordMode = 'rgb',
 ): Generator<void, Operator, void> {
-	const channels = hasChromaticChords(rows, chordMode) ? 3 : 1;
+	const summed = isSummed(rows);
+	const channels = (summed ? chromaticSums(rows) : hasChromaticChords(rows, chordMode)) ? 3 : 1;
 	const pacer = new Pacer();
 	const n = set.patches.length;
 	const area = coveredArea(set, rows);
-	const from = yield* transposeSteps(yield* hitSteps(rows, channels, fog, chordMode, pacer), pacer);
+	const hits = summed
+		? yield* summedSteps(rows, channels, true, pacer)
+		: yield* hitSteps(rows, channels, fog, chordMode, pacer);
+	const from = yield* transposeSteps(hits, pacer);
 	const to = yield* transposeSteps(from, pacer);
-	const share = Float64Array.from(rows, (row) => (row.accepted ? 1 / row.accepted : 0));
+	const share = Float64Array.from(countsOf(rows), (row) => (row.accepted ? 1 / row.accepted : 0));
 
 	// Every pair either side observed, with A F̂ of row i kept beside the symmetric mean.
 	const rowPtr = new Int32Array(n + 1);
@@ -310,10 +402,13 @@ export function* operatorSteps(
  * Reciprocity disagreement per row: mean z² of Ai F̂ij − Aj F̂ji over the row's
  * pairs, with Poisson variances. Rows above `threshold` are refined.
  */
-export function disagreement(set: PatchSet, rows: readonly RayRow[]): Float64Array {
+export function disagreement(set: PatchSet, exchange: ExchangeRows): Float64Array {
+	const rows = countsOf(exchange);
 	const n = set.patches.length;
-	const area = coveredArea(set, rows);
-	const counts = countRows(rows);
+	const area = coveredArea(set, exchange);
+	const counts = isSummed(exchange)
+		? countSums(drainSteps(summedSteps(exchange, 1, false, new Pacer())))
+		: countRows(exchange);
 	const out = new Float64Array(n);
 	const pairs = new Float64Array(n);
 	for (let i = 0; i < n; i++)

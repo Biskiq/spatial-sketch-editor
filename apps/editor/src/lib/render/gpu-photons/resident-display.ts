@@ -13,9 +13,13 @@ import { castPoint, type PointRays } from '../diffuse/display-rays';
 import type { CastWork, PatchSet } from '../diffuse/exchange';
 import { hemisphereOf, type PointOccurrences } from '../diffuse/point-blocks';
 import {
+	OWN_WAYS,
 	RESIDENT_RAY_BYTES,
 	type GatherAsked,
 	type Gathered,
+	type HostAnswer,
+	type OwnRays,
+	type RaySums,
 	type ReadRays,
 	type ResidentDisplay,
 	type ResidentFollow,
@@ -39,10 +43,15 @@ import { letGo } from '../gpu-view/let-go';
 import { holdTable, type SharedTable } from '../gpu-view/shared-tables';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
+import type { Fog } from '../weather/bounds';
 import {
+	AIR_ROWS,
 	CAST_DISPLAY,
+	CAST_EXCHANGE,
+	CHUNK_RAYS,
 	COLLECT_PENDING,
 	COUNT_STALE,
+	COUNT_STALE_EXCHANGE,
 	DISPLAY_UNIFORM_WORDS,
 	GATHER_COUNTS,
 	GATHER_DISPLAY,
@@ -55,6 +64,10 @@ import {
 	READ_RAYS,
 	SHORT_NAMES,
 	TAKE_STALE,
+	TAKE_STALE_EXCHANGE,
+	TALLY_HEAD,
+	TALLY_RAYS,
+	TALLY_WORDS,
 	WRITE_RAYS,
 } from './wgsl/resident-display';
 import { ALL_LIGHT, MET } from './wgsl/patch-rays';
@@ -68,6 +81,8 @@ const SPARE = 1.25;
 const PENDING_ROOM = 65_536;
 const ANSWERS = 4096;
 const STEP_RAYS = 32;
+/** Rays whose ways the host works out between two looks at the clock. */
+const WAYS_STEP = 2048;
 /** What one gather may leave before it is read. */
 const GATHER_BYTES = 16 * 2 ** 20;
 /** The length of a ray that ends nowhere. */
@@ -109,6 +124,21 @@ const KERNELS = {
 	castListed: { code: CAST_DISPLAY, entry: 'castListed', bound: 'rrrrrrrw', points: false },
 	countStale: { code: COUNT_STALE, entry: 'judgePoints', bound: 'rrrrrww', points: true },
 	takeStale: { code: TAKE_STALE, entry: 'judgePoints', bound: 'rrrrrwww', points: true },
+	castOwn: { code: CAST_EXCHANGE, entry: 'castPoints', bound: 'rrrrrrrw', points: true },
+	castOwnListed: { code: CAST_EXCHANGE, entry: 'castListed', bound: 'rrrrrrrw', points: false },
+	countOwnStale: {
+		code: COUNT_STALE_EXCHANGE,
+		entry: 'judgePoints',
+		bound: 'rrrrrww',
+		points: true,
+	},
+	takeOwnStale: {
+		code: TAKE_STALE_EXCHANGE,
+		entry: 'judgePoints',
+		bound: 'rrrrrwww',
+		points: true,
+	},
+	tally: { code: TALLY_RAYS, entry: 'tallyRays', bound: 'rrrrwwww', points: true },
 	collectPoints: { code: COLLECT_PENDING, entry: 'collectPoints', bound: 'rrwww', points: true },
 	collectListed: { code: COLLECT_PENDING, entry: 'collectListed', bound: 'rrwww', points: false },
 	put: { code: WRITE_RAYS, entry: 'put', bound: 'ww', points: false },
@@ -133,6 +163,8 @@ type Place = {
 	readonly count: number;
 	readonly origin: Vec3;
 	readonly indices: Uint16Array;
+	/** Of rays that bring their own ways: how the host casts one now. */
+	own: OwnRays | null;
 	holders: number;
 };
 /** Where the light of each patch of a set is. */
@@ -152,6 +184,8 @@ type Generation = {
 	complete: boolean;
 	gone: boolean;
 	used: number;
+	/** What rays added up to when last asked; a point whose rays changed since has none. */
+	readonly sums: Map<Place, { readonly air: string; readonly sums: RaySums }>;
 	readonly shown: ResidentRays;
 };
 /** Names in 16 bits, and what is left of light along rays that something tints. */
@@ -197,6 +231,8 @@ export type ResidentDisplayStatus = {
 	/** Bytes that came to the host, and that it sent. */
 	readBytes: number;
 	writtenBytes: number;
+	/** Of those, the bytes of sums over exchange rays. */
+	sumReadBytes: number;
 	/** Of those, the bytes of whole rays, for a consumer that needs them on the host. */
 	rayReadBytes: number;
 	maps: number;
@@ -208,6 +244,24 @@ export type ResidentDisplayStatus = {
 	/** Stores that were lost: to a fault, with a device, or to make room. */
 	dropped: number;
 };
+
+/** Volumes of fog as the kernels read them. */
+const airRows = (fog: Fog): number[] =>
+	(fog ?? []).flatMap(({ center, halfSize, yaw, density }) => [
+		...center,
+		density,
+		...halfSize,
+		Math.cos(yaw),
+		Math.sin(yaw),
+		0,
+		0,
+		0,
+	]);
+
+const NO_INDICES = new Uint16Array(0);
+/** Rays that one item of work has at most. */
+const raysOf = ({ stride }: Store) =>
+	stride === OWN_WAYS ? CHUNK_RAYS : directionSet(stride).direction.length;
 
 class Refused extends Error {}
 
@@ -236,6 +290,7 @@ export function createResidentDisplay(options: {
 		gatheredPoints: 0,
 		readBytes: 0,
 		writtenBytes: 0,
+		sumReadBytes: 0,
 		rayReadBytes: 0,
 		maps: 0,
 		swapped: 0,
@@ -308,6 +363,7 @@ export function createResidentDisplay(options: {
 			}
 			own.beside.clear();
 			own.places.clear();
+			own.sums.clear();
 		}
 		store.held.clear();
 		store.generations.clear();
@@ -342,7 +398,7 @@ export function createResidentDisplay(options: {
 			byId: [],
 			ways: new Map(),
 			wayRows: 0,
-			above: hemisphereOf(directionSet(stride)),
+			above: stride === OWN_WAYS ? () => NO_INDICES : hemisphereOf(directionSet(stride)),
 			odds: { left: [], seat: [] },
 			mirror: null,
 			dropped: false,
@@ -507,6 +563,7 @@ export function createResidentDisplay(options: {
 			places: new Map(),
 			uncast: new Set(),
 			seats,
+			sums: new Map(),
 			beside: new Map(),
 			complete: false,
 			gone: false,
@@ -527,6 +584,7 @@ export function createResidentDisplay(options: {
 						gather(store, own, { ...asked, checkpoint: stopping(asked.checkpoint) }),
 					),
 				read: (keys) => guarded(store, () => read(store, own, keys)),
+				sums: (keys, fog) => guarded(store, () => sums(store, own, keys, fog)),
 			},
 		};
 		store.generations.add(own);
@@ -550,6 +608,7 @@ export function createResidentDisplay(options: {
 		if (store.mirror?.of === own) store.mirror = null;
 		for (const place of own.places.values()) leave(store, place);
 		own.places.clear();
+		own.sums.clear();
 		own.uncast.clear();
 		own.gone = true;
 		store.generations.delete(own);
@@ -630,52 +689,8 @@ export function createResidentDisplay(options: {
 	}
 	const seatCount = ({ of }: Seats) => of.reduce((most, seat) => Math.max(most, seat + 1), 1);
 
-	/** Gives points their places and tells the device of those that are new. */
-	async function settle(store: Store, own: Generation, points: ResidentFollow['points']) {
-		const lacking = () => {
-			const free = new Map<number, number>();
-			let rays = 0;
-			for (const { key, hemisphere } of points) {
-				if (own.places.has(key)) continue;
-				const { length } = store.above(hemisphere);
-				const left = free.get(length) ?? store.free.get(length)?.length ?? 0;
-				free.set(length, left - 1);
-				if (left <= 0) rays += length;
-			}
-			return (store.rays + rays) * RESIDENT_RAY_BYTES;
-		};
-		try {
-			await room(store, 'rays', lacking());
-		} catch (error) {
-			if (!(error instanceof Refused)) throw error;
-			// Rays that only an undo would want make way for those that are wanted now.
-			while (thin(store, store.generations.size - 1, own));
-			await room(store, 'rays', lacking());
-		}
-		const fresh: Place[] = [];
-		for (const { key, origin, hemisphere } of points) {
-			if (own.places.has(key)) continue;
-			const indices = store.above(hemisphere);
-			const count = indices.length;
-			const found = store.free.get(count)?.pop();
-			const place: Place = {
-				key,
-				id: found?.id ?? store.points++,
-				first: found?.first ?? store.rays,
-				count,
-				origin,
-				indices,
-				holders: 1,
-			};
-			if (!found) store.rays += count;
-			store.byId[place.id] = place;
-			own.places.set(key, place);
-			own.uncast.add(place);
-			fresh.push(place);
-		}
-		if (store.rays >= 2 ** 32) throw new Refused('display-size');
-		await room(store, 'odds', 16);
-		// Directions first: points name them.
+	/** Tells the device of directions that points look along; those points name them. */
+	async function directions(store: Store, fresh: readonly Place[]): Promise<void> {
 		const known = store.wayRows;
 		const added: Uint16Array[] = [];
 		for (const { indices } of fresh)
@@ -695,6 +710,73 @@ export function createResidentDisplay(options: {
 				at += 4;
 			}
 		write(store, ways, 16 * known, rows);
+	}
+	/** Gives points their places and tells the device of those that are new. */
+	async function settle(
+		store: Store,
+		own: Generation,
+		points: ResidentFollow['points'],
+		ways_: ReadonlyMap<string, Float32Array>,
+	): Promise<Place[]> {
+		const lacking = () => {
+			const free = new Map<number, number>();
+			let rays = 0;
+			for (const { key, hemisphere, own: brings } of points) {
+				if (own.places.has(key)) continue;
+				const length = brings?.count ?? store.above(hemisphere).length;
+				const left = free.get(length) ?? store.free.get(length)?.length ?? 0;
+				free.set(length, left - 1);
+				if (left <= 0) rays += length;
+			}
+			return (store.rays + rays) * RESIDENT_RAY_BYTES;
+		};
+		try {
+			await room(store, 'rays', lacking());
+		} catch (error) {
+			if (!(error instanceof Refused)) throw error;
+			// Rays that only an undo would want make way for those that are wanted now.
+			while (thin(store, store.generations.size - 1, own));
+			await room(store, 'rays', lacking());
+		}
+		const fresh: Place[] = [];
+		for (const { key, origin, hemisphere, own: brings } of points) {
+			if (own.places.has(key)) continue;
+			const indices = store.above(hemisphere);
+			const count = brings?.count ?? indices.length;
+			const found = store.free.get(count)?.pop();
+			const place: Place = {
+				key,
+				id: found?.id ?? store.points++,
+				first: found?.first ?? store.rays,
+				count,
+				origin,
+				indices,
+				own: brings ?? null,
+				holders: 1,
+			};
+			if (!found) store.rays += count;
+			store.byId[place.id] = place;
+			own.places.set(key, place);
+			own.uncast.add(place);
+			fresh.push(place);
+		}
+		if (store.rays >= 2 ** 32) throw new Refused('display-size');
+		await room(store, 'odds', 16);
+		if (store.stride === OWN_WAYS) {
+			const ways = await room(store, 'ways', 32 * store.rays);
+			fresh.sort((a, b) => a.first - b.first);
+			for (let from = 0; from < fresh.length; ) {
+				let to = from + 1;
+				let count = fresh[from]!.count;
+				while (to < fresh.length && fresh[to]!.first === fresh[from]!.first + count)
+					count += fresh[to++]!.count;
+				const rows = new Float32Array(8 * count);
+				for (let i = from; i < to; i++)
+					rows.set(ways_.get(fresh[i]!.key)!, 8 * (fresh[i]!.first - fresh[from]!.first));
+				write(store, ways, 32 * fresh[from]!.first, rows);
+				from = to;
+			}
+		} else await directions(store, fresh);
 		const table = await room(store, 'points', 4 * POINT_WORDS * store.points);
 		fresh.sort((a, b) => a.id - b.id);
 		for (let from = 0; from < fresh.length; ) {
@@ -705,11 +787,15 @@ export function createResidentDisplay(options: {
 			for (let i = from; i < to; i++) {
 				const { origin, first, count, indices } = fresh[i]!;
 				floats.set(origin, POINT_WORDS * (i - from));
-				words.set([first, count, store.ways.get(indices)!], POINT_WORDS * (i - from) + 3);
+				words.set(
+					[first, count, store.ways.get(indices) ?? 2 * first],
+					POINT_WORDS * (i - from) + 3,
+				);
 			}
 			write(store, table, 4 * POINT_WORDS * fresh[from]!.id, words);
 			from = to;
 		}
+		return fresh;
 	}
 
 	/** Takes down what the stale rays of these points said, and empties them. All or nothing. */
@@ -745,7 +831,8 @@ export function createResidentDisplay(options: {
 				judged,
 				Uint32Array.of(0),
 			);
-			const each = directionSet(store.stride).direction.length;
+			const each = raysOf(store);
+			const ownWays = store.stride === OWN_WAYS;
 			const held = (name: Tables) => store.held.get(name)!.buffer;
 			const bound = [
 				held('points'),
@@ -759,7 +846,10 @@ export function createResidentDisplay(options: {
 			const uniforms = { boxes: boxes.length };
 			// Cheap to judge: eight of them for one that is cast.
 			const work = { total: places.length, each: Math.ceil((each * (1 + boxes.length)) / 8) };
-			await run(kernels, own, 'countStale', bound, { ...work, uniforms });
+			await run(kernels, own, ownWays ? 'countOwnStale' : 'countStale', bound, {
+				...work,
+				uniforms,
+			});
 			for (const { count } of places) counts.judged += count;
 			const count = new Uint32Array(await own.read(tally!, 4))[0]!;
 			if (!count) return null;
@@ -771,7 +861,7 @@ export function createResidentDisplay(options: {
 			if (capacity && !lease) throw new Refused('optical-budget');
 			const [buffer] = await scratch(store, [bytes], [lease]);
 			write(store, tally!, 0, Uint32Array.of(0));
-			await run(kernels, own, 'takeStale', [...bound, buffer!], {
+			await run(kernels, own, ownWays ? 'takeOwnStale' : 'takeStale', [...bound, buffer!], {
 				...work,
 				uniforms: { ...uniforms, room: count },
 			});
@@ -782,11 +872,12 @@ export function createResidentDisplay(options: {
 	}
 
 	/** What a ray that the host cast says in two words. */
-	function answerOf(store: Store, seats: Seats, rays: PointRays): readonly [number, number] {
-		const target = rays.target[0]!;
-		const distance = Math.min(ENDLESS, rays.distance[0]!);
-		const [length] = bitsOf(Float32Array.of(distance));
-		const left = rays.transmission.get(0);
+	function answerOf(
+		store: Store,
+		seats: Seats,
+		{ target, distance, left }: HostAnswer,
+	): readonly [number, number] {
+		const [length] = bitsOf(Float32Array.of(Math.min(ENDLESS, distance)));
 		if (target < 0 && target !== ESCAPE) return [RAY.dark | -target, length!];
 		const seat = target < 0 ? 0 : seats.of[target]! + 1;
 		if (!left) {
@@ -823,7 +914,20 @@ export function createResidentDisplay(options: {
 	): Promise<void> {
 		const { scene, work, checkpoint } = cast;
 		if (!over.total) return;
-		const ds = directionSet(store.stride);
+		const byHost = (place: Place, k: number): HostAnswer => {
+			if (place.own) return place.own.cast(k, work);
+			const one: PointRays = {
+				origin: place.origin,
+				indices: place.indices.subarray(k, k + 1),
+				target: new Int32Array(1),
+				distance: new Float32Array(1),
+				transmission: new Map(),
+				direct: new Map(),
+			};
+			castPoint(scene, seats.set, directionSet(store.stride), one, 0, work);
+			const left = one.transmission.get(0) as Vec3 | undefined;
+			return { target: one.target[0]!, distance: one.distance[0]!, left: left ?? null };
+		};
 		const held = (name: Tables) => store.held.get(name)!.buffer;
 		const [tally, found, answers] = await own.make([4, 8 * PENDING_ROOM, 4 * LOG_WORDS * ANSWERS]);
 		for (;;) {
@@ -845,16 +949,8 @@ export function createResidentDisplay(options: {
 				const rows = new Uint32Array(LOG_WORDS * (to - from));
 				for (let i = from; i < to; i++) {
 					const [at, id] = [asked[2 * i]!, asked[2 * i + 1]!];
-					const { origin, indices, first } = store.byId[id]!;
-					const one: PointRays = {
-						origin,
-						indices: indices.subarray(at - first, at - first + 1),
-						target: new Int32Array(1),
-						distance: new Float32Array(1),
-						transmission: new Map(),
-						direct: new Map(),
-					};
-					castPoint(scene, seats.set, ds, one, 0, work);
+					const place = store.byId[id]!;
+					const one = byHost(place, at - place.first);
 					// The device counted it already.
 					work.rays--;
 					rows.set([at, id, ...answerOf(store, seats, one)], LOG_WORDS * (i - from));
@@ -879,65 +975,24 @@ export function createResidentDisplay(options: {
 		}
 	}
 
-	async function follow(
+	/** Casts rays that were found stale, and those of points that have none yet. */
+	async function castAll(
 		kernels: Kernels,
 		store: Store,
-		scene: OpticalScene,
+		own: Generation,
+		undo: Undo | null,
+		uncast: readonly Place[],
 		tables: WorldTables,
-		asked: ResidentFollow,
-	): ReturnType<ResidentDisplay['follow']> {
-		const { points, set, reused, boxes, checkpoint, work } = asked;
+		scene: OpticalScene,
+		{ work, checkpoint }: ResidentFollow,
+	): Promise<void> {
 		const { device } = store;
-		const known = asked.previous ? generationOf.get(asked.previous.rays) : undefined;
-		const before =
-			known &&
-			known.store === store &&
-			!known.own.gone &&
-			known.own.seats.set === asked.previous!.set
-				? known.own
-				: null;
-		if (before) await turnTo(kernels, store, before);
-		const still = before !== null && before.seats.set === set && boxes.length === 0;
-		if (before) before.used = ++clock;
-		let recast = 0;
-		if (still && before.complete && points.every(({ key }) => before.places.has(key))) {
-			asked.onStart(before.shown);
-			let retained = 0;
-			for (const { key } of points) retained += before.places.get(key)!.count;
-			return { rays: before.shown, recast, retained };
-		}
-		const seats = seatsFor(store, set, before && { seats: before.seats, reused });
-		const own = begin(store, seats);
-		const wanted = new Set(points.map(({ key }) => key));
-		const carried: Place[] = [];
-		for (const [key, place] of before?.places ?? []) {
-			// Points that nobody asks for stay until the update is done, where nothing else changed.
-			if (!still && !wanted.has(key)) continue;
-			place.holders++;
-			own.places.set(key, place);
-			if (before!.uncast.has(place)) own.uncast.add(place);
-			else carried.push(place);
-		}
-		await settle(store, own, points);
-		const undo =
-			still && before.complete ? null : await takeStale(kernels, store, carried, seats, boxes);
-		// One that begins anew shares no ray with those that are there, so nothing tells them apart.
-		if (store.head) {
-			store.head.beside.set(own, undo);
-			own.beside.set(store.head, undo);
-		}
-		store.head = own;
-		asked.onStart(own.shown);
-		thin(store, GENERATIONS);
-		settleBytes(store);
-
+		const { seats } = own;
 		const mine = scope(store);
 		const shared: SharedTable[] = [];
-		const each = directionSet(store.stride).direction.length;
+		const each = raysOf(store);
+		const ownWays = store.stride === OWN_WAYS;
 		try {
-			const uncast = [...own.places.entries()].flatMap(([key, place]) =>
-				own.uncast.has(place) && wanted.has(key) ? [place] : [],
-			);
 			if (undo || uncast.length) {
 				for (const [kind, words] of [
 					['geometry', tables.geometry],
@@ -973,8 +1028,7 @@ export function createResidentDisplay(options: {
 					work.rays += rays;
 				};
 				if (undo) {
-					recast = undo.count;
-					await run(kernels, mine, 'castListed', bound(undo.buffer), {
+					await run(kernels, mine, ownWays ? 'castOwnListed' : 'castListed', bound(undo.buffer), {
 						total: undo.count,
 						uniforms,
 						checkpoint,
@@ -982,7 +1036,7 @@ export function createResidentDisplay(options: {
 					});
 				}
 				if (uncast.length)
-					await run(kernels, mine, 'castPoints', bound(list!), {
+					await run(kernels, mine, ownWays ? 'castOwn' : 'castPoints', bound(list!), {
 						total: uncast.length,
 						each,
 						uniforms,
@@ -1016,6 +1070,241 @@ export function createResidentDisplay(options: {
 			mine.close();
 			for (const table of shared) table.release();
 		}
+	}
+
+	/** Which points an undo record tells apart: what the others add up to is what it was. */
+	async function carrySums(
+		kernels: Kernels,
+		store: Store,
+		from: Generation,
+		to: Generation,
+		undo: Undo | null,
+	): Promise<void> {
+		if (!from.sums.size) return;
+		const changed = new Set<number>();
+		if (undo) {
+			const mine = scope(store);
+			try {
+				const rows = new Uint32Array(await mine.read(undo.buffer, 4 * LOG_WORDS * undo.count));
+				for (let i = 1; i < rows.length; i += LOG_WORDS) changed.add(rows[i]!);
+			} finally {
+				mine.close();
+			}
+		}
+		for (const [place, sums] of from.sums)
+			if (!changed.has(place.id) && to.places.get(place.key) === place) to.sums.set(place, sums);
+	}
+
+	async function sums(
+		store: Store,
+		own: Generation,
+		keys: readonly string[],
+		fog: Fog,
+	): ReturnType<ResidentRays['sums']> {
+		const kernels = await opening.get();
+		if (!kernels || own.gone || !own.complete) return null;
+		if (keys.some((key) => !own.places.has(key))) return null;
+		await turnTo(kernels, store, own);
+		own.used = ++clock;
+		const before = counts.readBytes;
+		const air = JSON.stringify(fog ?? []);
+		const places = keys.map((key) => own.places.get(key)!);
+		const lacking = [...new Set(places)].filter((place) => own.sums.get(place)?.air !== air);
+		const mine = scope(store);
+		try {
+			let rays = 0;
+			for (const { count } of lacking) rays += count;
+			if (lacking.length) {
+				const listed = new Uint32Array(lacking.length + 4 * AIR_ROWS * (fog?.length ?? 0));
+				for (const [i, { id }] of lacking.entries()) listed[i] = id;
+				listed.set(bitsOf(Float32Array.from(airRows(fog))), lacking.length);
+				const [list] = await mine.filled(listed);
+				const [used, heads, found_] = await mine.make([
+					8,
+					4 * TALLY_HEAD * lacking.length,
+					4 * TALLY_WORDS * rays,
+				]);
+				const held = (name: Tables) => store.held.get(name)!.buffer;
+				let dimmed = new Uint32Array(0);
+				let summed = 0;
+				for (let most = Math.min(rays, PENDING_ROOM); ; ) {
+					const [odd] = await mine.make([16 * most]);
+					write(store, used!, 0, new Uint32Array(2));
+					await run(
+						kernels,
+						mine,
+						'tally',
+						[held('points'), held('ways'), list!, held('rays'), used!, heads!, found_!, odd!],
+						{
+							total: lacking.length,
+							each: CHUNK_RAYS / 4,
+							uniforms: { room: most, sky: rays, air: lacking.length, airs: fog?.length ?? 0 },
+						},
+					);
+					const [n, odds] = new Uint32Array(await mine.read(used!, 8));
+					summed = n!;
+					if (odds! > most) {
+						most = odds!;
+						continue;
+					}
+					if (odds) dimmed = new Uint32Array(await mine.read(odd!, 16 * odds));
+					break;
+				}
+				const head = new Uint32Array(await mine.read(heads!, 4 * TALLY_HEAD * lacking.length));
+				const rows = summed
+					? new Uint32Array(await mine.read(found_!, 4 * TALLY_WORDS * summed))
+					: new Uint32Array(0);
+				const dims = new Map<number, { k: number; seat: number; left: Vec3; distance: number }[]>();
+				for (let at = 0; at < dimmed.length; at += 4) {
+					const [i, k, a, b] = dimmed.subarray(at, at + 4);
+					const [name, left] = shortOf(store, a!, b!);
+					let of = dims.get(i!);
+					if (!of) dims.set(i!, (of = []));
+					const open = a! >= MET.nothing;
+					const [distance] = new Float32Array(Uint32Array.of(b!).buffer);
+					of.push({
+						k: k!,
+						seat: open ? -1 : seatOf(store, a!, name),
+						left: left!,
+						distance: open ? Infinity : distance!,
+					});
+				}
+				for (const [i, place] of lacking.entries()) {
+					const at = TALLY_HEAD * i;
+					const [first, packed, lost] = [head[at]!, head[at + 1]!, head[at + 2]!];
+					const count = packed & 511;
+					const seats = new Uint32Array(count);
+					const hits = new Uint32Array(count);
+					const through = fog?.length ? new Uint32Array(count) : hits;
+					for (let e = 0; e < count; e++) {
+						const from = TALLY_WORDS * (first + e);
+						seats[e] = rows[from]!;
+						hits[e] = rows[from + 1]!;
+						if (through !== hits) through[e] = rows[from + 2]!;
+					}
+					const summed: RaySums = {
+						accepted: (packed >>> 9) & 511,
+						uncertain: (packed >>> 18) & 511,
+						lost,
+						seats,
+						hits,
+						through,
+						open: head.slice(at + 3, at + 3 + Math.ceil(place.count / 32)),
+						dimmed: (dims.get(i) ?? []).sort((a, b) => a.k - b.k),
+					};
+					own.sums.set(place, { air, sums: summed });
+				}
+			}
+			const patchAt = new Int32Array(seatCount(own.seats)).fill(-1);
+			for (const [i, seat] of own.seats.of.entries()) patchAt[seat] = i;
+			return {
+				of: new Map(places.map((place) => [place.key, own.sums.get(place)!.sums])),
+				patchAt,
+			};
+		} finally {
+			counts.sumReadBytes += counts.readBytes - before;
+			mine.close();
+		}
+	}
+	/** The place that an odd answer names, however many places there are; -1 for the open. */
+	const seatOf = (store: Store, a: number, name: number) =>
+		a >= RAY.odd && a < RAY.dark ? store.odds.seat[a - RAY.odd]! - 1 : name;
+
+	async function follow(
+		kernels: Kernels,
+		store: Store,
+		scene: OpticalScene,
+		tables: WorldTables,
+		asked: ResidentFollow,
+	): ReturnType<ResidentDisplay['follow']> {
+		const { points, set, reused, boxes, checkpoint, work } = asked;
+		const { device } = store;
+		const known = asked.previous ? generationOf.get(asked.previous.rays) : undefined;
+		const before =
+			known &&
+			known.store === store &&
+			!known.own.gone &&
+			known.own.seats.set === asked.previous!.set
+				? known.own
+				: null;
+		if (before) await turnTo(kernels, store, before);
+		const still = before !== null && before.seats.set === set && boxes.length === 0;
+		if (before) before.used = ++clock;
+		let recast = 0;
+		if (still && before.complete && points.every(({ key }) => before.places.has(key))) {
+			asked.onStart(before.shown);
+			let retained = 0;
+			for (const { key } of points) retained += before.places.get(key)!.count;
+			return { rays: before.shown, recast, retained };
+		}
+		// Worked out before anything changes: it takes a while, and may be stopped.
+		const ways = new Map<string, Float32Array>();
+		let worked = 0;
+		for (const { key, own: brings } of points) {
+			const place = before?.places.get(key);
+			if (place) place.own = brings ?? null;
+			else if (brings) {
+				ways.set(key, brings.rows());
+				worked += brings.count;
+				if (worked >= WAYS_STEP) {
+					worked = 0;
+					await checkpoint();
+				}
+			}
+		}
+		if (asked.grow && still && before.complete) {
+			const lacking = points.filter(({ key }) => !before.places.has(key));
+			let added: Place[] = [];
+			try {
+				added = await settle(store, before, lacking, ways);
+				await castAll(kernels, store, before, null, added, tables, scene, asked);
+			} catch (error) {
+				for (const { key } of lacking) {
+					const place = before.places.get(key);
+					if (!place) continue;
+					before.places.delete(key);
+					before.uncast.delete(place);
+					leave(store, place);
+				}
+				throw error;
+			}
+			settleBytes(store);
+			let retained = 0;
+			for (const { key } of points) retained += before.places.get(key)!.count;
+			for (const { count } of added) retained -= count;
+			return { rays: before.shown, recast, retained };
+		}
+		const seats = seatsFor(store, set, before && { seats: before.seats, reused });
+		const own = begin(store, seats);
+		const wanted = new Set(points.map(({ key }) => key));
+		const carried: Place[] = [];
+		for (const [key, place] of before?.places ?? []) {
+			// Points that nobody asks for stay until the update is done, where nothing else changed.
+			if (!still && !wanted.has(key)) continue;
+			place.holders++;
+			own.places.set(key, place);
+			if (before!.uncast.has(place)) own.uncast.add(place);
+			else carried.push(place);
+		}
+		await settle(store, own, points, ways);
+		const undo =
+			still && before.complete ? null : await takeStale(kernels, store, carried, seats, boxes);
+		// One that begins anew shares no ray with those that are there, so nothing tells them apart.
+		if (store.head) {
+			store.head.beside.set(own, undo);
+			own.beside.set(store.head, undo);
+		}
+		store.head = own;
+		if (before && store.stride === OWN_WAYS) await carrySums(kernels, store, before, own, undo);
+		asked.onStart(own.shown);
+		thin(store, GENERATIONS);
+		settleBytes(store);
+
+		const uncast = [...own.places.entries()].flatMap(([key, place]) =>
+			own.uncast.has(place) && wanted.has(key) ? [place] : [],
+		);
+		recast = undo?.count ?? 0;
+		await castAll(kernels, store, own, undo, uncast, tables, scene, asked);
 		for (const [key, place] of [...own.places])
 			if (!wanted.has(key)) {
 				own.places.delete(key);
@@ -1090,8 +1379,7 @@ export function createResidentDisplay(options: {
 				light[at + 3] = ds.omega[j]!;
 			}
 		const air = rows.length / 4;
-		for (const { center, halfSize, yaw, density } of fog ?? [])
-			rows.push(...center, density, ...halfSize, Math.cos(yaw), Math.sin(yaw), 0, 0, 0);
+		rows.push(...airRows(fog));
 		const mine = scope(store);
 		try {
 			const [list, lit, tables] = await mine.filled(items, light, Float32Array.from(rows));

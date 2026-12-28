@@ -12,7 +12,24 @@ export type ResidentPoint = {
 	readonly key: string;
 	readonly origin: Vec3;
 	readonly hemisphere: Vec3 | null;
+	/** Rays that share no origin and no directions, as those of a patch; then `hemisphere` says nothing. */
+	readonly own?: OwnRays;
 };
+/** What the host finds along a ray that the device leaves to it. */
+export type HostAnswer = {
+	readonly target: number;
+	readonly distance: number;
+	/** What is left of light on the way, where something may have dimmed it. */
+	readonly left: Vec3 | null;
+};
+export type OwnRays = {
+	readonly count: number;
+	/** Direction and a word that is not 0 where covered material rejects the ray, then start and weight. */
+	readonly rows: () => Float32Array;
+	readonly cast: (k: number, work: CastWork) => HostAnswer;
+};
+/** The direction set of rays that bring their own. */
+export const OWN_WAYS = 0;
 
 /** Of one ray on the device. */
 export const RESIDENT_RAY_BYTES = 8;
@@ -53,6 +70,30 @@ export type ReadRays = {
 	readonly transmission: ReadonlyMap<number, Vec3 | [number, number, number]>;
 };
 
+/** What the rays of one point met, for those who add up and need no single ray. Never changes. */
+export type RaySums = {
+	/** Rays that covered material did not reject; those of them that are uncertain, and that were lost. */
+	readonly accepted: number;
+	readonly uncertain: number;
+	readonly lost: number;
+	/**
+	 * Places of patches, and the weight of the rays that met each and that nothing dimmed on the way,
+	 * in whole steps; then the same less what fog takes of it.
+	 */
+	readonly seats: Uint32Array;
+	readonly hits: Uint32Array;
+	readonly through: Uint32Array;
+	/** A bit for each ray that leaves the World. */
+	readonly open: Uint32Array;
+	/** Rays that something dimmed: the place of the patch, or -1 for the open, and what is left. */
+	readonly dimmed: readonly {
+		readonly k: number;
+		readonly seat: number;
+		readonly left: Vec3;
+		readonly distance: number;
+	}[];
+};
+
 /** One generation of rays. It never changes, and may be gone: then whoever asks gets `null`. */
 export type ResidentRays = {
 	/** Rays of all its points. */
@@ -64,6 +105,15 @@ export type ResidentRays = {
 	gather(asked: GatherAsked): Promise<Gathered[] | null>;
 	/** Brings rays to the host, for the few who need them there. */
 	read(keys: readonly string[]): Promise<ReadonlyMap<string, ReadRays> | null>;
+	/** Adds up what rays that bring their own ways met. Only points that changed are read. */
+	sums(
+		keys: readonly string[],
+		fog: Fog,
+	): Promise<{
+		readonly of: ReadonlyMap<string, RaySums>;
+		/** Which patch each place is of, or -1. */
+		readonly patchAt: Int32Array;
+	} | null>;
 };
 
 export type ResidentFollow = {
@@ -83,6 +133,8 @@ export type ResidentFollow = {
 	 * is a sound one that the next can go on from; rays that it lacks are cast then.
 	 */
 	readonly onStart: (rays: ResidentRays) => void;
+	/** Adds points to `previous` itself, where nothing else changed. A stop leaves it as it was. */
+	readonly grow?: boolean;
 };
 
 export type ResidentDisplay = {

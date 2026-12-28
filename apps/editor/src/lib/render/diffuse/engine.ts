@@ -22,7 +22,8 @@ import {
 } from './exchange';
 import { closureOf } from './closure';
 import { applyGather, compressGather } from './gather';
-import { operatorSteps } from './operator';
+import { dimmedSums, operatorSteps } from './operator';
+import { residentExchangePhase, residentSky, type ResidentExchange } from './resident-exchange';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
 import { buildFineGraph } from './graph';
 import { FactorCache } from './coarse';
@@ -44,7 +45,7 @@ import { vec3 } from './random';
 import { changedBoxes, retentionDomain } from './retention';
 import { allFinite, runWith, type Solution, solve, solveCooperative } from './solve';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
-import { memoryLedger, unsharedBytes } from './memory';
+import { memoryLedger, sumsBytes, unsharedBytes } from './memory';
 import { newPortalStats } from './portal';
 import { committedPortalEpoch, measurePortalTable, preparePortalGuides } from './portal-phase';
 import { exchangePhase } from './exchange-phase';
@@ -452,6 +453,7 @@ export class DiffuseEngine {
 	live(level: 'coarse' | 'fine'):
 		| (Omit<LiveSolve, 'scene' | 'sites' | 'charts' | 'chartOwners' | 'display'> & {
 				readonly display: import('./display').DisplayState;
+				readonly exchange: ResidentExchange | null;
 		  })
 		| null {
 		const [state, published] = [this.#state, this.#published];
@@ -467,6 +469,7 @@ export class DiffuseEngine {
 			set: state.set,
 			operator: state.operator,
 			rows: state.rows,
+			exchange: state.exchange,
 			lamps,
 			light: state.x,
 			withheld: this.#withheld,
@@ -781,20 +784,45 @@ export class DiffuseEngine {
 		}
 		let rows: import('./exchange').RayRow[];
 		let exchangeChanged: boolean;
+		let exchange: ResidentExchange | null = null;
 		try {
-			const phase = await exchangePhase({
-				scene,
-				set,
-				previous,
-				reused,
-				boxes,
-				options: o,
-				work,
-				guide: exchangeGuide,
-				checkpoint,
-				shared: sharedExchange,
-				help: request.help ?? null,
-			});
+			// What a histogram measures and what spectral glass leaves takes single rays.
+			const device =
+				o.portals !== 'histogram' && !sharedExchange && chordMode === 'rgb'
+					? (request.help?.display ?? null)
+					: null;
+			const there =
+				device &&
+				(await residentExchangePhase({
+					scene,
+					set,
+					previous: previous?.exchange ? { exchange: previous.exchange, set: previous.set } : null,
+					reused,
+					boxes,
+					options: o,
+					work,
+					device,
+					guide: exchangeGuide,
+					fog,
+					checkpoint,
+				}));
+			exchange = there?.exchange ?? null;
+			const phase = there
+				? { rows: [], exchangeChanged: there.exchangeChanged }
+				: await exchangePhase({
+						scene,
+						set,
+						// Rays that are on the device are no use to rows that the host casts.
+						previous: previous?.exchange ? null : previous,
+						reused,
+						boxes,
+						options: o,
+						work,
+						guide: exchangeGuide,
+						checkpoint,
+						shared: sharedExchange,
+						help: request.help ?? null,
+					});
 			rows = phase.rows;
 			exchangeChanged = phase.exchangeChanged;
 		} finally {
@@ -803,7 +831,7 @@ export class DiffuseEngine {
 		await lap('exchange');
 		await lap('refine');
 
-		const chordsWeighed = hasWeighedChords(rows);
+		const chordsWeighed = exchange ? dimmedSums(exchange) : hasWeighedChords(rows);
 		if (chordMode === 'spectral' && chordsWeighed)
 			await runWith(completeSpectralChords(scene, rows, work.exchange), checkpoint);
 
@@ -817,7 +845,7 @@ export class DiffuseEngine {
 				: previous.operatorChordMode === chordMode)
 				? previous.operator
 				: await runWith(
-						operatorSteps(set, rows, ++this.#generation, o.projection, fog, chordMode),
+						operatorSteps(set, exchange ?? rows, ++this.#generation, o.projection, fog, chordMode),
 						checkpoint,
 					);
 		work.operatorRebuilt = operator !== previous?.operator;
@@ -871,9 +899,13 @@ export class DiffuseEngine {
 				)
 			: null;
 		const h0 = new Float64Array(3 * n);
-		rows.forEach((row, i) => {
-			skyIrradiance(row, radiance, h0, i * 3);
-		});
+		if (exchange) {
+			const key = `${request.sources.key}|${mediumKey}`;
+			await residentSky(exchange, scene, set, o, radiance, key, h0, checkpoint);
+		} else
+			rows.forEach((row, i) => {
+				skyIrradiance(row, radiance, h0, i * 3);
+			});
 		const shadows = await shadowPhase(
 			pass,
 			request.sources.lights,
@@ -1170,7 +1202,11 @@ export class DiffuseEngine {
 		}
 		await checkpoint();
 		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
+		for (const { chunks } of exchange?.rows ?? [])
+			for (const { sums } of chunks) work.retainedBytes += sumsBytes(sums);
 		const retained = retainedDiagnostics(rows, shadows, gathered);
+		retained.uncertain += exchange?.uncertain ?? 0;
+		retained.lost += exchange?.lost ?? 0;
 		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
 		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
 		await checkpoint();
@@ -1180,6 +1216,7 @@ export class DiffuseEngine {
 			optionsKey,
 			set,
 			rows,
+			exchange,
 			shadows,
 			receivers: receiverStates,
 			operator,

@@ -3,6 +3,7 @@
  * an edit made stale, cast them, and gather light along them. What a ray meets is told by `answer`,
  * as for rays that go back to the host.
  */
+import { WEIGHT_STEP } from '../../diffuse/exchange';
 import { ALL_LIGHT, MET, RAY_ANSWER_WGSL } from './patch-rays';
 
 /** Words of a point: its origin and first ray; its rays and the first of its directions. */
@@ -54,9 +55,30 @@ fn pointOf(id: u32) -> Point {
 }
 `;
 
-export const CAST_DISPLAY = [
-	STRUCT,
-	/* wgsl */ `
+/**
+ * Where a ray starts and leads. Those of a point share its origin and look along rows of directions
+ * that points share; exchange rays have two rows each, and a direction whose last word is not 0
+ * belongs to one that covered material rejects.
+ */
+const rayWays = (own: boolean) =>
+	own
+		? /* wgsl */ `
+fn wayOf(p: Point, k: u32) -> vec3f { return ways[p.way + 2u * k].xyz; }
+fn startOf(p: Point, k: u32) -> vec3f { return ways[p.way + 2u * k + 1u].xyz; }
+fn rejected(p: Point, k: u32) -> bool { return ways[p.way + 2u * k].w != 0.; }
+`
+		: /* wgsl */ `
+fn wayOf(p: Point, k: u32) -> vec3f { return ways[p.way + k].xyz; }
+fn startOf(p: Point, k: u32) -> vec3f { return p.origin; }
+fn rejected(p: Point, k: u32) -> bool { return false; }
+`;
+/** The name of a ray that covered material rejects, as those of `types.ts` less their sign. */
+export const REJECTED_NAME = 8;
+
+const cast = (own: boolean) =>
+	[
+		STRUCT,
+		/* wgsl */ `
 @group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
 @group(0) @binding(2) var<storage, read> patches: array<vec4u>;
 @group(0) @binding(3) var<storage, read> world: array<vec4f>;
@@ -67,12 +89,14 @@ export const CAST_DISPLAY = [
 @group(0) @binding(7) var<storage, read> names: array<u32>;
 @group(0) @binding(8) var<storage, read_write> rays: array<vec2u>;
 `,
-	POINT,
-	RAY_ANSWER_WGSL,
-	/* wgsl */ `
+		POINT,
+		rayWays(own),
+		RAY_ANSWER_WGSL,
+		/* wgsl */ `
 fn castOne(p: Point, k: u32) {
+	if (rejected(p, k)) { rays[p.first + k] = vec2u(${RAY.dark | 8}u, 0u); return; }
 	backsBlock = true;
-	let met = answer(p.origin, FAR, ways[p.way + k].xyz);
+	let met = answer(startOf(p, k), FAR, wayOf(p, k));
 	var out = met;
 	if (met.x < ${MET.nothing}u) {
 		if (met.x == ${MET.unknown}u || met.x == ${MET.surface}u) { out = vec2u(${RAY.pending}u, 0u); }
@@ -95,10 +119,41 @@ fn castListed(@builtin(global_invocation_id) id: vec3u) {
 	castOne(p, list[at] - p.first);
 }
 `,
-].join('\n');
+	].join('\n');
+/** What fog leaves of light along a way; `airRow` reads its volumes. */
+const LEFT_IN_AIR = /* wgsl */ `
+fn leftInAir(from_: vec3f, d: vec3f, most: f32) -> f32 {
+	var depth = 0.;
+	for (var v = 0u; v < u.airs; v++) {
+		let a = airRow(${AIR_ROWS}u * v);
+		let half = airRow(${AIR_ROWS}u * v + 1u);
+		let sine = airRow(${AIR_ROWS}u * v + 2u).x;
+		let cosine = half.w;
+		let q = from_ - a.xyz;
+		let o = vec3f(q.x * cosine - q.z * sine, q.y, q.x * sine + q.z * cosine);
+		let e = vec3f(d.x * cosine - d.z * sine, d.y, d.x * sine + d.z * cosine);
+		var start = 0.;
+		var end = most;
+		for (var k = 0u; k < 3u; k++) {
+			if (abs(e[k]) < 1e-12) {
+				if (abs(o[k]) >= half[k]) { end = -1.; }
+				continue;
+			}
+			let s = (-half[k] - o[k]) / e[k];
+			let t = (half[k] - o[k]) / e[k];
+			start = max(start, min(s, t));
+			end = min(end, max(s, t));
+		}
+		if (start < end) { depth += (end - start) * a.w; }
+	}
+	return exp(-depth);
+}
+`;
+export const CAST_DISPLAY = cast(false);
+export const CAST_EXCHANGE = cast(true);
 
 /** Which rays of points are stale: counts them, or takes down what they said and empties them. */
-const judge = (write: boolean) =>
+const judge = (write: boolean, own: boolean) =>
 	[
 		STRUCT,
 		/* wgsl */ `
@@ -113,6 +168,7 @@ const judge = (write: boolean) =>
 ${write ? '@group(0) @binding(8) var<storage, read_write> undo: array<vec4u>;' : ''}
 `,
 		POINT,
+		rayWays(own),
 		/* wgsl */ `
 const ENVELOPE = 1e4;
 /** How far a ray that says this goes, or less than nothing when it is stale whatever changed. */
@@ -156,8 +212,9 @@ fn judgePoints(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_in
 	for (var k = i; k < p.rays; k += 64u) {
 		let at = p.first + k;
 		let ray = rays[at];
+		if (ray.x == ${RAY.dark | 8}u) { continue; }
 		let most = reach(ray);
-		if (most >= 0. && !crosses(p.origin, ways[p.way + k].xyz, most)) { continue; }
+		if (most >= 0. && !crosses(startOf(p, k), wayOf(p, k), most)) { continue; }
 		let n = atomicAdd(&tally, 1u);
 		${
 			write
@@ -171,8 +228,10 @@ fn judgePoints(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_in
 }
 `,
 	].join('\n');
-export const COUNT_STALE = judge(false);
-export const TAKE_STALE = judge(true);
+export const COUNT_STALE = judge(false, false);
+export const TAKE_STALE = judge(true, false);
+export const COUNT_STALE_EXCHANGE = judge(false, true);
+export const TAKE_STALE_EXCHANGE = judge(true, true);
 
 /** Finds the rays that the host has yet to answer. */
 export const COLLECT_PENDING = [
@@ -264,6 +323,7 @@ export const GATHER_DISPLAY = [
 	POINT,
 	/* wgsl */ `
 const FAR = 1e30;
+fn airRow(i: u32) -> vec4f { return tables[u.air + i]; }
 var<workgroup> comes: array<vec3f, 64>;
 var<workgroup> way: array<vec3f, 64>;
 var<workgroup> peak: atomic<u32>;
@@ -272,33 +332,9 @@ var<workgroup> lost: atomic<u32>;
 var<workgroup> hits: atomic<u32>;
 var<workgroup> unknown: atomic<u32>;
 
-fn leftInAir(from_: vec3f, d: vec3f, most: f32) -> f32 {
-	var depth = 0.;
-	for (var v = 0u; v < u.airs; v++) {
-		let a = tables[u.air + ${AIR_ROWS}u * v];
-		let half = tables[u.air + ${AIR_ROWS}u * v + 1u];
-		let sine = tables[u.air + ${AIR_ROWS}u * v + 2u].x;
-		let cosine = half.w;
-		let q = from_ - a.xyz;
-		let o = vec3f(q.x * cosine - q.z * sine, q.y, q.x * sine + q.z * cosine);
-		let e = vec3f(d.x * cosine - d.z * sine, d.y, d.x * sine + d.z * cosine);
-		var start = 0.;
-		var end = most;
-		for (var k = 0u; k < 3u; k++) {
-			if (abs(e[k]) < 1e-12) {
-				if (abs(o[k]) >= half[k]) { end = -1.; }
-				continue;
-			}
-			let s = (-half[k] - o[k]) / e[k];
-			let t = (half[k] - o[k]) / e[k];
-			start = max(start, min(s, t));
-			end = min(end, max(s, t));
-		}
-		if (start < end) { depth += (end - start) * a.w; }
-	}
-	return exp(-depth);
-}
-
+`,
+	LEFT_IN_AIR,
+	/* wgsl */ `
 @compute @workgroup_size(64)
 fn gather(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i: u32) {
 	let asked = list[u.first + group.x];
@@ -411,6 +447,119 @@ fn readRays(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index
 	let p = pointOf(list[asked].x);
 	for (var k = 2u * i; k < p.rays; k += 128u) {
 		out[list[asked].y + (k >> 1u)] = short(asked, p, k) | (short(asked, p, k + 1u) << 16u);
+	}
+}
+`,
+].join('\n');
+
+/** Rays of a chunk of exchange rays at most, and words of its head: see `TALLY_RAYS`. */
+export const CHUNK_RAYS = 256;
+export const TALLY_HEAD = 3 + CHUNK_RAYS / 32;
+/** Words of what a chunk met of one patch. */
+export const TALLY_WORDS = 3;
+
+/**
+ * Adds up what chunks of exchange rays met. The head of each says where its patches are among `sums`
+ * and how many, how many of its rays were accepted, are uncertain and were lost, and has a bit for
+ * each that leaves the World. A patch comes once, by its place, with the weight of the rays that met
+ * it in whole steps, and what fog leaves of that.
+ * What something tints is not added: `found` has the chunk, the ray and its two words.
+ */
+export const TALLY_RAYS = [
+	STRUCT,
+	/* wgsl */ `
+@group(0) @binding(1) var<storage, read> points: array<vec4u>;
+@group(0) @binding(2) var<storage, read> ways: array<vec4f>;
+/** Points; from \`u.air\` on volumes of fog. */
+@group(0) @binding(3) var<storage, read> list: array<u32>;
+@group(0) @binding(4) var<storage, read> rays: array<vec2u>;
+@group(0) @binding(5) var<storage, read_write> used: array<atomic<u32>, 2>;
+@group(0) @binding(6) var<storage, read_write> heads: array<u32>;
+@group(0) @binding(7) var<storage, read_write> sums: array<u32>;
+@group(0) @binding(8) var<storage, read_write> found: array<vec4u>;
+fn airRow(i: u32) -> vec4f {
+	let at = u.air + 4u * i;
+	return bitcast<vec4f>(vec4u(list[at], list[at + 1u], list[at + 2u], list[at + 3u]));
+}
+`,
+	POINT,
+	rayWays(true),
+	LEFT_IN_AIR,
+	/* wgsl */ `
+const NONE_MET = 0xffffffffu;
+/** The place that each ray met, its weight, and what fog leaves of it. */
+var<workgroup> met: array<vec3u, ${CHUNK_RAYS}>;
+var<workgroup> open: array<atomic<u32>, ${CHUNK_RAYS / 32}>;
+var<workgroup> kinds: array<atomic<u32>, 4>;
+var<workgroup> base: u32;
+
+fn note(asked: u32, k: u32, ray: vec2u) {
+	let n = atomicAdd(&used[1], 1u);
+	if (n < u.room) { found[n] = vec4u(asked, k, ray); }
+}
+@compute @workgroup_size(64)
+fn tallyRays(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i: u32) {
+	let asked = u.first + group.x;
+	let p = pointOf(list[asked]);
+	for (var k = i; k < ${CHUNK_RAYS}u; k += 64u) {
+		var one = vec3u(NONE_MET, 0u, 0u);
+		if (k < p.rays) {
+			let ray = rays[p.first + k];
+			if (ray.x != ${RAY.dark | 8}u) { atomicAdd(&kinds[0], 1u); }
+			if (ray.x >= ${MET.nothing}u) {
+				atomicOr(&open[k >> 5u], 1u << (k & 31u));
+				if (!(ray.x == ${(MET.nothing | (ALL_LIGHT << 10) | (ALL_LIGHT >>> 11)) >>> 0}u && ray.y == ${((ALL_LIGHT << 21) | ALL_LIGHT) >>> 0}u)) { note(asked, k, ray); }
+			}
+			else if (ray.x == 0u || ray.x >= ${RAY.pending}u || ray.x == ${RAY.dark | 4}u) { atomicAdd(&kinds[1], 1u); }
+			else if (ray.x == ${RAY.dark | 5}u || ray.x == ${RAY.dark | 6}u) { atomicAdd(&kinds[2], 1u); }
+			else if (ray.x >= ${RAY.odd}u && ray.x < ${RAY.dark}u) { note(asked, k, ray); }
+			else if (ray.x < ${RAY.odd}u) {
+				let weight = ways[p.way + 2u * k + 1u].w * ${1 / WEIGHT_STEP}.;
+				one = vec3u(ray.x - 1u, u32(weight), u32(weight));
+				if (u.airs > 0u) { one.z = u32(round(weight * leftInAir(startOf(p, k), wayOf(p, k), bitcast<f32>(ray.y)))); }
+			}
+		}
+		met[k] = one;
+	}
+	workgroupBarrier();
+	// A bitonic network over all of them: those that met nothing come last.
+	for (var size = 2u; size <= ${CHUNK_RAYS}u; size <<= 1u) {
+		for (var step = size >> 1u; step > 0u; step >>= 1u) {
+			for (var t = i; t < ${CHUNK_RAYS / 2}u; t += 64u) {
+				let low = (t / step) * 2u * step + (t % step);
+				// The first step of a size compares from both ends, so that all sort upwards.
+				let high = select(low + step, (t / step) * size + size - 1u - (t % step), step == (size >> 1u));
+				let a = met[low]; let b = met[high];
+				if (a.x > b.x) { met[low] = b; met[high] = a; }
+			}
+			workgroupBarrier();
+		}
+	}
+	for (var k = i; k < ${CHUNK_RAYS}u; k += 64u) {
+		if (met[k].x != NONE_MET && (k == 0u || met[k - 1u].x != met[k].x)) { atomicAdd(&kinds[3], 1u); }
+	}
+	workgroupBarrier();
+	if (i == 0u) {
+		let count = atomicLoad(&kinds[3]);
+		base = atomicAdd(&used[0], count);
+		let at = asked * ${TALLY_HEAD}u;
+		heads[at] = base;
+		heads[at + 1u] = count | (atomicLoad(&kinds[0]) << 9u) | (atomicLoad(&kinds[1]) << 18u);
+		heads[at + 2u] = atomicLoad(&kinds[2]);
+		for (var w = 0u; w < ${CHUNK_RAYS / 32}u; w++) { heads[at + 3u + w] = atomicLoad(&open[w]); }
+		// One after the other: what a run begins with says how long the one before was.
+		var n = 0u;
+		var run = vec3u(met[0].x, 0u, 0u);
+		for (var k = 0u; k <= ${CHUNK_RAYS}u; k++) {
+			if (run.x == NONE_MET) { break; }
+			if (k < ${CHUNK_RAYS}u && met[k].x == run.x) { run += vec3u(0u, met[k].yz); continue; }
+			if (base + n < u.sky) {
+				let to = ${TALLY_WORDS}u * (base + n);
+				sums[to] = run.x; sums[to + 1u] = run.y; sums[to + 2u] = run.z;
+			}
+			n++;
+			if (k < ${CHUNK_RAYS}u) { run = met[k]; }
+		}
 	}
 }
 `,

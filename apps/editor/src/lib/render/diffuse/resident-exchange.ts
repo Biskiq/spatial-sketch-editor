@@ -1,0 +1,406 @@
+/**
+ * G4 C1e · exchange rays that stay on the device that cast them. The host works out once where the
+ * rays of a patch start and lead, and from then on reads only what they add up to: how many met each
+ * patch, which leave the World, and the few that something dimmed. After an edit it reads that of
+ * patches with a stale ray alone. Rays weigh whole steps, so the sums are exact and the operator is
+ * that of the same rays held on the host; only what fog takes is rounded once for each ray.
+ *
+ * A row grows by whole chunks, each as long as all before it, so any prefix that refinement asks for
+ * is a sum of chunks.
+ */
+import type { Vec3 } from '../atmosphere/types';
+import type { OpticalScene } from '../optics/scene';
+import {
+	castRay,
+	classify,
+	countHit,
+	emptyRow,
+	rayOf,
+	REJECTED,
+	type PatchSet,
+	type RayRow,
+} from './exchange';
+import { disagreement } from './operator';
+import type { DiffuseWork } from './passes';
+import { newPortalStats, PortalGuide } from './portal';
+import { streamForKey, vec3 } from './random';
+import {
+	OWN_WAYS,
+	ResidentLost,
+	type OwnRays,
+	type RaySums,
+	type ResidentDisplay,
+	type ResidentPoint,
+	type ResidentRays,
+} from './resident-rays';
+import { samePatch, type Box } from './retention';
+import type { DiffuseOptions, Rgb } from './types';
+import { fogDepth, type Fog } from '../weather/bounds';
+
+/** Rays that one chunk may have: what the device adds up at a time. */
+const CHUNK_MOST = 256;
+/** Rejected by covered material, as the device names it. */
+const REJECTED_THERE = -8;
+
+/** What the rays of a row met, without the rays. */
+export type RowSums = {
+	readonly cast: number;
+	readonly accepted: number;
+	/** What each of its first chunks adds up to, with the ray that it begins with. */
+	readonly chunks: readonly { readonly from: number; readonly sums: RaySums }[];
+	/** The weight of one ray, and what fog leaves of it. */
+	readonly weigh: (k: number) => { readonly weight: number; readonly through: number };
+};
+export type SummedRows = {
+	readonly rows: readonly RowSums[];
+	/** Which patch each place is of, or -1. */
+	readonly patchAt: Int32Array;
+};
+type SkySum = {
+	readonly key: string;
+	readonly chunks: readonly RaySums[];
+	readonly value: Rgb;
+};
+export type ResidentExchange = SummedRows & {
+	readonly rays: ResidentRays;
+	/** What the rays of each patch are called for as long as it stays. */
+	readonly names: readonly string[];
+	/** Chunks that each patch has, of which refinement may use fewer. */
+	readonly stored: readonly number[];
+	/** What rays were drawn with, to work one out again. */
+	readonly guide: PortalGuide | null;
+	readonly uncertain: number;
+	readonly lost: number;
+	/** The proposal that the rays were drawn from; `''` for none. */
+	readonly proposal: string;
+	/** Light of the sky by the name of a patch, for the sky and the rays that it was added up of. */
+	readonly sky: Map<string, SkySum>;
+};
+
+let serial = 0;
+const chunkKey = (name: string, chunk: number) => `${name}/${chunk}`;
+
+/** Where chunks begin and the last one ends, or `null` where one would be too long. */
+export function chunkBounds({ rays, maxRays }: DiffuseOptions): number[] | null {
+	const bounds = [0, rays];
+	while (bounds.at(-1)! < maxRays) bounds.push(Math.min(maxRays, 2 * bounds.at(-1)!));
+	return bounds.every((to, i) => i === 0 || to - bounds[i - 1]! <= CHUNK_MOST) ? bounds : null;
+}
+
+/** The same guide with counts of its own: rays that are worked out again are no new ones. */
+function guideOf(guide: PortalGuide | null): PortalGuide | null | undefined {
+	if (!guide) return null;
+	const plain = guide.plain();
+	return plain ? new PortalGuide(plain.table, plain.shares, null, newPortalStats()) : undefined;
+}
+/** Whether the device can add up rays drawn like this: 256 of them must weigh less than 1024. */
+export const canSum = (guide: PortalGuide | null): boolean =>
+	!guide || (guide.streamDomain === '' && guide.stats.cosineShare > 0.25 && !!guide.plain());
+
+/** The rays `from … to` of a patch, as `castInto` casts them. */
+function chunkRays(
+	scene: OpticalScene,
+	set: PatchSet,
+	index: number,
+	from: number,
+	to: number,
+	{ seed, offset }: DiffuseOptions,
+	guide: PortalGuide | null,
+	again: PortalGuide | null,
+): OwnRays {
+	const patch = set.patches[index]!;
+	const occurrence = scene.occurrences.get(patch.path)!;
+	const ray = (k: number) => {
+		const sample = streamForKey(seed, patch.samplingKey ?? patch.key, '');
+		return rayOf(patch, occurrence, sample, k, offset, again);
+	};
+	return {
+		count: to - from,
+		rows() {
+			const sample = streamForKey(seed, patch.samplingKey ?? patch.key, '');
+			const rows = new Float32Array(8 * (to - from));
+			for (let k = from; k < to; k++) {
+				const found = rayOf(patch, occurrence, sample, k, offset, guide);
+				const at = 8 * (k - from);
+				if (!found) rows[at + 3] = 1;
+				else {
+					rows.set(found.direction, at);
+					rows.set(found.origin, at + 4);
+					rows[at + 7] = found.weight;
+				}
+			}
+			return rows;
+		},
+		cast(k, work) {
+			const { origin, direction } = ray(from + k)!;
+			const hit = classify(set, castRay(scene, origin, direction, work));
+			countHit(work, hit.target);
+			const { target, distance, transmission } = hit;
+			// A way through glass is told apart even where the glass takes nothing.
+			const dims = target >= 0 ? hit.chord : target === -1 && transmission.some((t) => t !== 1);
+			return { target, distance, left: dims ? transmission : null };
+		},
+	};
+}
+
+export async function residentExchangePhase(args: {
+	readonly scene: OpticalScene;
+	readonly set: PatchSet;
+	/** The exchange to go on from, and the patches that it is of. */
+	readonly previous: { readonly exchange: ResidentExchange; readonly set: PatchSet } | null;
+	readonly reused: ReadonlySet<string>;
+	readonly boxes: readonly Box[];
+	readonly options: DiffuseOptions;
+	readonly work: DiffuseWork;
+	readonly device: ResidentDisplay;
+	readonly guide: PortalGuide | null;
+	readonly fog: Fog;
+	readonly checkpoint: () => Promise<void>;
+}): Promise<{ exchange: ResidentExchange; exchangeChanged: boolean } | null> {
+	const { scene, set, reused, boxes, options: o, work, device, guide, fog, checkpoint } = args;
+	const bounds = chunkBounds(o);
+	const again = guideOf(guide);
+	if (!bounds || again === undefined || !canSum(guide)) return null;
+	const proposal = guide?.key ?? '';
+	// Rays of another proposal lead elsewhere.
+	const previous = args.previous?.exchange.proposal === proposal ? args.previous : null;
+	const names: string[] = [];
+	const stored: number[] = [];
+	/** Rays that each row used before; none of a new one. */
+	const before: number[] = [];
+	let exchangeChanged = !previous || previous.set.patches.length !== set.patches.length;
+	for (const [i, patch] of set.patches.entries()) {
+		const old = previous ? samePatch(previous.set, patch, reused) : undefined;
+		if (old !== i) exchangeChanged = true;
+		names.push(old === undefined ? `patch-${++serial}` : previous!.exchange.names[old]!);
+		stored.push(old === undefined ? 1 : previous!.exchange.stored[old]!);
+		before.push(old === undefined ? 0 : previous!.exchange.rows[old]!.cast);
+	}
+	const pointsOf = (index: number, first: number, end: number): ResidentPoint[] =>
+		Array.from({ length: end - first }, (_, n) => {
+			const c = first + n;
+			return {
+				key: chunkKey(names[index]!, c),
+				origin: vec3((k) => set.patches[index]!.triangles[k]!),
+				hemisphere: null,
+				own: chunkRays(scene, set, index, bounds[c]!, bounds[c + 1]!, o, guide, again),
+			};
+		});
+	const all: ResidentPoint[] = [];
+	for (const [i, chunks] of stored.entries()) {
+		all.push(...pointsOf(i, 0, chunks));
+		if (i % 64 === 63) await checkpoint();
+	}
+	const asked = { stride: OWN_WAYS, set, checkpoint, work: work.exchange };
+	const followed = await device.follow({
+		...asked,
+		points: all,
+		previous: previous && { rays: previous.exchange.rays, set: previous.set },
+		reused,
+		boxes,
+		onStart() {},
+	});
+	if (!followed) return null;
+	const { rays } = followed;
+	work.exchange.recast += followed.recast;
+	work.exchange.retained += followed.retained;
+	if (followed.recast) exchangeChanged = true;
+
+	/** Of every chunk that there is, as rows use more of them. */
+	let known = await rays.sums(
+		all.map(({ key }) => key),
+		fog,
+	);
+	if (!known) return null;
+	const depth = names.map(() => 1);
+	const rowOf = (i: number): RowSums => {
+		const chunks = Array.from({ length: depth[i]! }, (_, c) => ({
+			from: bounds[c]!,
+			sums: known!.of.get(chunkKey(names[i]!, c))!,
+		}));
+		const accepted = chunks.reduce((sum, { sums }) => sum + sums.accepted, 0);
+		const weigh = (k: number) => {
+			const patch = set.patches[i]!;
+			const sample = streamForKey(o.seed, patch.samplingKey ?? patch.key, '');
+			const ray = rayOf(patch, scene.occurrences.get(patch.path)!, sample, k, o.offset, again)!;
+			if (!fog?.length) return { weight: ray.weight, through: ray.weight };
+			const { from, sums } = chunks.findLast(({ from }) => from <= k)!;
+			const { distance } = sums.dimmed.find((one) => one.k === k - from)!;
+			const at = (v: Vec3) => vec3((c) => Math.fround(v[c]!));
+			const depth = fogDepth(fog, at(ray.origin), at(ray.direction), distance);
+			return { weight: ray.weight, through: ray.weight * Math.exp(-depth) };
+		};
+		return { cast: bounds[depth[i]!]!, accepted, chunks, weigh };
+	};
+	const rows = names.map((_, i) => rowOf(i));
+	const summed = (): SummedRows => ({ rows, patchAt: known!.patchAt });
+	for (let pass = 1; pass < bounds.length - 1; pass++) {
+		await checkpoint();
+		const z = disagreement(set, summed());
+		const finer = rows.flatMap((_, i) => (z[i]! > 2 && depth[i]! < bounds.length - 1 ? [i] : []));
+		if (!finer.length) break;
+		const added = finer.flatMap((i) =>
+			depth[i]! < stored[i]! ? [] : pointsOf(i, depth[i]!, depth[i]! + 1),
+		);
+		if (added.length) {
+			const grown = await device.follow({
+				...asked,
+				points: added,
+				previous: { rays, set },
+				reused: new Set(),
+				boxes: [],
+				grow: true,
+				onStart() {},
+			});
+			// The same generation, or its rays went and others came.
+			if (grown?.rays !== rays) return null;
+			const more = await rays.sums(
+				added.map(({ key }) => key),
+				fog,
+			);
+			if (!more) return null;
+			known = { of: new Map([...known.of, ...more.of]), patchAt: more.patchAt };
+		}
+		for (const i of finer) {
+			depth[i]!++;
+			stored[i] = Math.max(stored[i]!, depth[i]!);
+			rows[i] = rowOf(i);
+		}
+	}
+	for (const [i, { cast }] of rows.entries())
+		if (cast !== before[i]) {
+			exchangeChanged = true;
+			if (cast > o.rays) work.refinedRows++;
+		}
+	let [uncertain, lost] = [0, 0];
+	for (const sums of known.of.values()) {
+		uncertain += sums.uncertain;
+		lost += sums.lost;
+	}
+	const sky = new Map<string, SkySum>();
+	for (const name of names) {
+		const old = previous?.exchange.sky.get(name);
+		if (old) sky.set(name, old);
+	}
+	return {
+		exchange: { ...summed(), rays, names, stored, uncertain, lost, proposal, guide: again, sky },
+		exchangeChanged,
+	};
+}
+
+/** `skyIrradiance` of every patch. A row that met the same under the same sky is not added up again. */
+export async function residentSky(
+	{ rows, names, sky, guide: again }: ResidentExchange,
+	scene: OpticalScene,
+	set: PatchSet,
+	{ seed, offset }: DiffuseOptions,
+	radiance: (d: Vec3, o?: Vec3) => Rgb,
+	/** Names the sky that `radiance` tells of. */
+	key: string,
+	out: Float64Array,
+	checkpoint: () => Promise<void>,
+): Promise<void> {
+	for (const [i, { chunks, accepted }] of rows.entries()) {
+		const known = sky.get(names[i]!);
+		let value: Rgb;
+		if (
+			known?.key === key &&
+			known.chunks.length === chunks.length &&
+			chunks.every(({ sums }, c) => sums === known.chunks[c])
+		)
+			value = known.value;
+		else {
+			await checkpoint();
+			const patch = set.patches[i]!;
+			const occurrence = scene.occurrences.get(patch.path)!;
+			const sample = streamForKey(seed, patch.samplingKey ?? patch.key, '');
+			const sum = [0, 0, 0];
+			for (const { from, sums } of chunks) {
+				const dimmed = new Map(sums.dimmed.map(({ k, left }) => [k, left]));
+				for (const [w, bits] of sums.open.entries())
+					for (let left = bits; left !== 0; left &= left - 1) {
+						const k = 32 * w + 31 - Math.clz32(left & -left);
+						const ray = rayOf(patch, occurrence, sample, from + k, offset, again)!;
+						const l = radiance(
+							vec3((c) => Math.fround(ray.direction[c]!)),
+							vec3((c) => Math.fround(ray.origin[c]!)),
+						);
+						const t = dimmed.get(k);
+						for (let c = 0; c < 3; c++)
+							sum[c]! += ray.weight * (t ? Math.fround(t[c]!) : 1) * l[c]!;
+					}
+				// Some that leave by way of glass in two words that hold no such light.
+				for (const { k, seat, left } of sums.dimmed) {
+					if (seat >= 0 || (sums.open[k >> 5]! >>> (k & 31)) & 1) continue;
+					const ray = rayOf(patch, occurrence, sample, from + k, offset, again)!;
+					const l = radiance(ray.direction, ray.origin);
+					for (let c = 0; c < 3; c++) sum[c]! += ray.weight * Math.fround(left[c]!) * l[c]!;
+				}
+			}
+			const scale = accepted ? Math.PI / accepted : 0;
+			value = [sum[0]! * scale, sum[1]! * scale, sum[2]! * scale];
+			sky.set(names[i]!, { key, chunks: chunks.map(({ sums }) => sums), value });
+		}
+		out.set(value, 3 * i);
+	}
+}
+
+/** The rows as the host would hold them, for the few who need single rays. Distances are left out. */
+export async function residentRows(
+	{ rays, names, rows, guide: again }: ResidentExchange,
+	scene: OpticalScene,
+	set: PatchSet,
+	options: DiffuseOptions,
+	pause: () => Promise<unknown>,
+): Promise<RayRow[]> {
+	const read = await rays.read(
+		rows.flatMap(({ chunks }, i) => chunks.map((_, c) => chunkKey(names[i]!, c))),
+	);
+	if (!read) throw new ResidentLost('exchange-rays');
+	const out: RayRow[] = [];
+	for (const [i, { cast, accepted, chunks }] of rows.entries()) {
+		const patch = set.patches[i]!;
+		const row: RayRow = {
+			...emptyRow(patch.key),
+			cast,
+			stored: cast,
+			accepted,
+			target: new Int32Array(cast),
+			distance: new Float32Array(cast),
+			origin: new Float32Array(3 * cast),
+			direction: new Float32Array(3 * cast),
+			transmission: new Float32Array(3 * cast),
+			chord: new Uint8Array(cast),
+			spectralChord: new Uint8Array(cast),
+			weight: new Float32Array(cast),
+		};
+		for (const [c, { from }] of chunks.entries()) {
+			const { target, transmission } = read.get(chunkKey(names[i]!, c))!;
+			const ways = chunkRays(
+				scene,
+				set,
+				i,
+				from,
+				from + target.length,
+				options,
+				again,
+				again,
+			).rows();
+			for (let k = 0; k < target.length; k++) {
+				const at = from + k;
+				const met = target[k]! === REJECTED_THERE ? REJECTED : target[k]!;
+				row.target[at] = met;
+				row.weight[at] = ways[8 * k + 7]!;
+				row.direction.set(ways.subarray(8 * k, 8 * k + 3), 3 * at);
+				row.origin.set(ways.subarray(8 * k + 4, 8 * k + 7), 3 * at);
+				const left = transmission.get(k);
+				if (left) row.transmission.set(left, 3 * at);
+				else if (met === -1) row.transmission.fill(1, 3 * at, 3 * at + 3);
+				row.chord[at] = met >= 0 && left ? 1 : 0;
+			}
+		}
+		out.push(row);
+		if (i % 32 === 31) await pause();
+	}
+	return out;
+}

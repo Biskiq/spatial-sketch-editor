@@ -176,8 +176,9 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 	};
 	type Own = ReturnType<typeof open>;
 	const nobody: PointHelp = { fewest: 0, open() {}, helpers: () => [], end() {} };
-	const solve = async ({ engine, rays }: Own, changes: readonly OccurrenceBoundsChange[], stopAfter = Infinity, same = false) => {
-		const begun = rays.begin(scene, () => nobody);
+	const solve = async ({ engine, rays }: Own, changes: readonly OccurrenceBoundsChange[], stopAfter = Infinity, same = false, held = false) => {
+		const here = rays.begin(scene, () => nobody);
+		const begun: PointHelp = held ? { ...here, display: null } : here;
 		let checks = 0;
 		const from = performance.now();
 		const result = await engine.update(scene, { reflectance: table, sources, receivers: [], changes, same, display, help: begun, slice: 0, pause: yieldCooperative, shouldStop: () => ++checks > stopAfter });
@@ -198,6 +199,50 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 		const gathered = await gatherDisplay(scene, set, { x, first, fog: sources.fog }, display, none, async () => {}, sources.lights, offset, shadowRays, seed, here ? { ...begun, display: null } : begun);
 		begun.end();
 		return { ...gathered, set, ms: performance.now() - from, status: own.status().display };
+	};
+	/** How the solve of `mine` differs from one that begins anew with exchange rays on the host. */
+	const exchangeApart = async ({ engine }: Own) => {
+		const other = open();
+		const whole = display;
+		display = { ...display, sites: [], charts: null };
+		const { ms } = await solve(other, [], Infinity, false, true);
+		display = whole;
+		const [a, b] = [engine.solve()!, other.engine.solve()!];
+		const unlike = (x: ArrayLike<number> | undefined, y: ArrayLike<number> | undefined) => {
+			if (!x || !y) return x === y ? 0 : Infinity;
+			if (x.length !== y.length) return Infinity;
+			let count = 0;
+			for (let i = 0; i < x.length; i++) if (!Object.is(x[i], y[i])) count++;
+			return count;
+		};
+		const far = (x: Float64Array, y: Float64Array) => {
+			let [off, most] = [0, 1e-30];
+			for (let i = 0; i < y.length; i++) {
+				if (Number.isNaN(x[i]!) && Number.isNaN(y[i]!)) continue;
+				off = Math.max(off, Math.abs(x[i]! - y[i]!));
+				most = Math.max(most, Math.abs(y[i]!));
+			}
+			return x.length === y.length ? off / most : Infinity;
+		};
+		const [p, q] = [a.state.operator, b.state.operator];
+		const there = a.state.exchange;
+		return {
+			there: there !== null,
+			/** Whether openings of the World guide its rays, which then weigh all kinds of shares. */
+			guided: !!there?.guide?.table.portals.length,
+			patches: q.n,
+			castRays: b.state.rows.reduce((sum, { cast }) => sum + cast, 0),
+			castsDiffer: there ? unlike(there.rows.map(({ cast }) => cast), b.state.rows.map(({ cast }) => cast)) : Infinity,
+			acceptedDiffer: there ? unlike(there.rows.map(({ accepted }) => accepted), b.state.rows.map(({ accepted }) => accepted)) : Infinity,
+			linksDiffer: unlike(p.rowPtr, q.rowPtr) + unlike(p.col, q.col),
+			/** Entries that are not the same to the last bit, and how far they are apart. */
+			valuesDiffer: unlike(p.value, q.value) + unlike(p.valueRgb, q.valueRgb),
+			valuesApart: far(p.value, q.value),
+			firstApart: far(a.published.first, b.published.first),
+			/** A warm start ends elsewhere within the tolerance. */
+			lightApart: far(a.published.x, b.published.x),
+			heldMs: Math.round(ms),
+		};
 	};
 	const asked = (set: PatchSet): GatherAsked => ({ points: keys, sent: madeUp(set), sky: () => ({ name: 'made up', radiance: () => Array.from({ length: 384 }, (_, j) => [1 + (j % 5), 2, 0.1 * (j % 7)] as [number, number, number]) }), fog: sources.fog, checkpoint: async () => {} });
 
@@ -257,6 +302,7 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 		typical = ours.checks;
 		kept.push({ solve: mine.engine.solve(), places: new Map(now) });
 		const after = mine.rays.status().display;
+		const exchange = await exchangeApart(mine);
 		const [theirs, here] = [await anew(mine, false), await anew(mine, true)];
 		const product = ours.result.display!;
 		const { set } = theirs;
@@ -320,6 +366,10 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			rayReadKb,
 			allRaysKb: Math.round((2 * rays) / 1024),
 			maps: after.maps - before.maps,
+			sumsKb: Math.round((after.sumReadBytes - before.sumReadBytes) / 1024),
+			exchangeMs: Math.round(ours.result.work.milliseconds.exchange + ours.result.work.milliseconds.refine),
+			skyMs: Math.round(ours.result.work.milliseconds.shadows),
+			exchange,
 			deviceKb: Math.round(after.bytes / 1024),
 			generations: after.generations,
 			dropped: after.dropped,
