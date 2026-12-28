@@ -104,6 +104,19 @@ describe('ordinary light of a World that comes back', () => {
 		expect(light(back)).toEqual(light(before));
 	});
 
+	it('casts no ray again for other lamps after an undo', async () => {
+		const { to, solve } = await room();
+		await to(-2);
+		published(await solve());
+		await to(-1.5);
+		published(await solve());
+		await to(-2);
+		expect(published(await solve()).reused).toBe(true);
+		const other = published(await solve(20));
+		expect(other.reused).not.toBe(true);
+		expect(other.work.exchange).toMatchObject({ recast: 0, rays: 0 });
+	});
+
 	it('costs time and changes no light when it was forgotten', async () => {
 		const [kept, evicted] = [await room(), await room()];
 		for (const each of [kept, evicted]) {
