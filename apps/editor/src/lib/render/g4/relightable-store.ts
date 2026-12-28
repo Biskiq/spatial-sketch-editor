@@ -173,6 +173,8 @@ export type RetainedRelightEntry = {
 	readonly retainedChannels: readonly string[];
 	readonly residualSources: readonly string[];
 	readonly orderedSourceIds: readonly string[];
+	/** What the paths of each source say of their physics, such as a texture taken as one colour. */
+	readonly pathLabels: Readonly<Record<string, readonly string[]>>;
 	/** Names the random streams that it was traced with. */
 	readonly randomization?: string;
 	readonly baseSources: Readonly<Record<string, RelightableSourceDescriptor>>;
@@ -751,6 +753,7 @@ type RetainInput = {
 	readonly statistics: readonly RetainedSourceMoment[];
 	readonly reconstruction: CausticReconstructionReport;
 	readonly recomputeCostMs: number;
+	readonly pathLabels?: RetainedRelightEntry['pathLabels'];
 	readonly ws6Design?: Ws6RetainedDesign;
 	readonly receivers?: RetainedReceivers;
 	/** Skip a lower-root first-light retention when a richer entry already exists. */
@@ -1000,7 +1003,9 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				...(field.daylight ? { daylight: field.daylight } : {}),
 			} as const;
 
+			const pathLabels = input.pathLabels ?? {};
 			const retainedGraph = {
+				pathLabels,
 				cellIds: field.cellIds,
 				retained,
 				baseSourceSummaries,
@@ -1054,6 +1059,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				retainedChannels,
 				residualSources,
 				orderedSourceIds: sourceIds,
+				pathLabels,
 				...(context.randomization ? { randomization: context.randomization } : {}),
 				baseSources,
 				retainedBytes: chargedBytes,

@@ -358,6 +358,11 @@ describe('WS6 producer single continuation', () => {
 
 	it('retains a continuation final seal for gain-only relight reuse', async () => {
 		const fixture = await settled();
+		// What paths meet is said of their light, however often it is used again.
+		const textured = (job: ReturnType<typeof fixture.causticJob>) => ({
+			...job,
+			shading: job.shading.map(([id, own]) => [id, { ...own, labels: [...own.labels, 'textured-shading-approximate'] }] as const),
+		}) as typeof job;
 		const budget = { replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.5, maxLeaves: 2048 } as const;
 		const plan = {
 			...tinyPlan(2, 256, 1),
@@ -392,7 +397,7 @@ describe('WS6 producer single continuation', () => {
 				d1: fixture.host,
 				id: 11,
 				epoch: fixture.epoch(),
-				job: fixture.causticJob(budget),
+				job: textured(fixture.causticJob(budget)),
 				stopped: () => false,
 				observers: { relightable: store },
 				continuationId: 'cont-relight-retain',
@@ -410,6 +415,7 @@ describe('WS6 producer single continuation', () => {
 			});
 			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 			expect(outcome.report.labels).toContain('relight-retained');
+			expect(outcome.report.labels).toContain('textured-shading-approximate');
 			expect(outcome.report.labels).toContain('ws6-adaptive-replayed');
 			expect(outcome.report.lifecycle.receiverGeometryKey).toContain('g4-ws6-adaptive-geometry/v1');
 			expect(outcome.report.lifecycle.relight.outcome).toBe('retained');
@@ -430,12 +436,15 @@ describe('WS6 producer single continuation', () => {
 				fixture.host,
 				13,
 				fixture.epoch(),
-				fixture.causticJob(budget),
+				textured(fixture.causticJob(budget)),
 				() => false,
 				{ capacity, relightable: store },
 			);
 			if (relit.status !== 'published') throw new Error(JSON.stringify(relit));
 			expect(relit.report.labels).toContain('relight-reused');
+			expect(relit.report.labels).toContain('textured-shading-approximate');
+			// How the first light was made is not what it is.
+			expect(relit.report.labels).not.toContain('relight-retained');
 			expect(relit.report.labels).toContain('ws6-adaptive-replayed');
 			expect(relit.report.lifecycle.receiverGeometryKey).toContain('g4-ws6-adaptive-geometry/v1');
 			expect(relit.report.roots).toBe(0);

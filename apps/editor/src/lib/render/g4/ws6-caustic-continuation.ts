@@ -1495,6 +1495,16 @@ async function runProductionSession(
 	let residentSession: ResidentPhotonSession | null = null;
 	const residentFields = new Map<string, ResidentSourceField>();
 	const residentCommitted: Record<string, number[]> = {};
+	/** What the paths of each light say of their physics, which its kept light has to go on saying. */
+	const pathLabels = new Map<string, Set<string>>();
+	const labelPaths = (sourceId: string, named: Iterable<string>) => {
+		const own = pathLabels.get(sourceId) ?? new Set<string>();
+		pathLabels.set(sourceId, own);
+		for (const label of named) {
+			own.add(label);
+			labels.add(label);
+		}
+	};
 	/** Sources whose photons the GPU keeps; one that it loses is traced into the store from its first root. */
 	const residentSources = new Set<string>();
 	const residentSlices = new Map<string, number>();
@@ -1649,6 +1659,8 @@ async function runProductionSession(
 					plannedPartition = relightEntry.partitionRefinement;
 				sourceIds = [...relightEntry.orderedSourceIds];
 				labels.add('relight-reused');
+				for (const [sourceId, named] of Object.entries(relightEntry.pathLabels))
+					if (relightGains[sourceId] !== 0) for (const label of named) labels.add(label);
 				if (relightEntry.residualSources.length > 0) labels.add('relight-residual-bucket');
 				if (Object.values(relightGains).some((gain) => gain === 0))
 					labels.add('relight-hidden-source');
@@ -4231,7 +4243,7 @@ async function runProductionSession(
 					}
 				}
 			}
-			for (const label of res.ledger.labels) labels.add(label);
+			labelPaths(sourceId, res.ledger.labels);
 			labels.add('gpu-resident-photons');
 			roots += res.totalRoots;
 			slices += replicates;
@@ -4354,7 +4366,7 @@ async function runProductionSession(
 						tally.add(paths[path[i]!]!, replicate, score[i]!, aimedAt || undefined);
 					}
 				}
-				for (const label of exec.labels) labels.add(label);
+				labelPaths(context.source.sourceId, exec.labels);
 				offset += sliceCount;
 				roots += sliceCount;
 				slices += 1;
@@ -5422,6 +5434,9 @@ async function runProductionSession(
 						field,
 						sourcesInOrder: sourceIds,
 						statistics: retainedStatistics,
+						pathLabels: Object.fromEntries(
+							[...pathLabels].map(([sourceId, named]) => [sourceId, [...named].sort()]),
+						),
 						reconstruction,
 						uStoreOutcome,
 						recomputeCostMs: measuredRecomputeCostMs,
