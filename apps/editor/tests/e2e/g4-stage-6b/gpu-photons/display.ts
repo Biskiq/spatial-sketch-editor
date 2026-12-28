@@ -269,6 +269,7 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 		// The rays, one by one.
 		const names = keys.map(({ key }) => key);
 		const [left, right] = [await a.read(names), await b.read(names)];
+		const rayReadKb = Math.round((mine.rays.status().display.rayReadBytes - after.rayReadBytes) / 1024);
 		let [rays, differ, hostDiffers, tinted] = [0, 0, 0, 0];
 		for (const key of names) {
 			const [x, y, z] = [left!.get(key)!, right!.get(key)!, here.state.points.get(key)!];
@@ -315,7 +316,9 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			swapped: after.swapped - before.swapped,
 			readKb: Math.round((after.readBytes - before.readBytes) / 1024),
 			sentKb: Math.round((after.writtenBytes - before.writtenBytes) / 1024),
-			rayReadKb: Math.round((after.rayReadBytes - before.rayReadBytes) / 1024),
+			/** Rays brought to the host for whoever needs them there, of this many in all. */
+			rayReadKb,
+			allRaysKb: Math.round((2 * rays) / 1024),
 			maps: after.maps - before.maps,
 			deviceKb: Math.round(after.bytes / 1024),
 			generations: after.generations,

@@ -229,6 +229,22 @@ fn swap(@builtin(global_invocation_id) id: vec3u) {
 `,
 ].join('\n');
 
+/** Says what the rays of undo records say now. */
+export const PEEK_RAYS = [
+	STRUCT,
+	/* wgsl */ `
+@group(0) @binding(1) var<storage, read> undo: array<vec4u>;
+@group(0) @binding(2) var<storage, read> rays: array<vec2u>;
+@group(0) @binding(3) var<storage, read_write> out: array<vec4u>;
+@compute @workgroup_size(64)
+fn peek(@builtin(global_invocation_id) id: vec3u) {
+	if (id.x >= u.count) { return; }
+	let row = undo[u.first + id.x];
+	out[u.room + u.first + id.x] = vec4u(row.xy, rays[row.x]);
+}
+`,
+].join('\n');
+
 /** Gathers for one point in each group: 64 rays at a time, then all normals over them. */
 export const GATHER_DISPLAY = [
 	STRUCT,

@@ -49,6 +49,7 @@ import {
 	GATHER_NORMALS,
 	GATHER_WORDS,
 	LOG_WORDS,
+	PEEK_RAYS,
 	POINT_WORDS,
 	RAY,
 	READ_RAYS,
@@ -112,6 +113,7 @@ const KERNELS = {
 	collectListed: { code: COLLECT_PENDING, entry: 'collectListed', bound: 'rrwww', points: false },
 	put: { code: WRITE_RAYS, entry: 'put', bound: 'ww', points: false },
 	swap: { code: WRITE_RAYS, entry: 'swap', bound: 'ww', points: false },
+	peek: { code: PEEK_RAYS, entry: 'peek', bound: 'rrw', points: false },
 	gather: { code: GATHER_DISPLAY, entry: 'gather', bound: 'rrrrrrrw', points: true },
 	read: { code: READ_RAYS, entry: 'readRays', bound: 'rrrrwww', points: true },
 } as const;
@@ -125,6 +127,7 @@ type Kernels = {
 
 /** Where the rays of a point are. It is the point's for as long as a generation has the point. */
 type Place = {
+	readonly key: string;
 	readonly id: number;
 	readonly first: number;
 	readonly count: number;
@@ -151,6 +154,9 @@ type Generation = {
 	used: number;
 	readonly shown: ResidentRays;
 };
+/** Names in 16 bits, and what is left of light along rays that something tints. */
+type Mirrored = { readonly met: Uint16Array; readonly tints: Map<number, Vec3> };
+type Mirror = { of: Generation; readonly places: Map<Place, Mirrored>; bytes: number };
 type Growing = { buffer: GpuBuffer; bytes: number; lease: CapacityLease | null };
 type Tables = 'rays' | 'points' | 'ways' | 'odds';
 type Store = {
@@ -171,6 +177,8 @@ type Store = {
 	readonly above: ReturnType<typeof hemisphereOf>;
 	/** Light left of odd answers, three each, and their patches plus one. */
 	readonly odds: { readonly left: number[]; readonly seat: number[] };
+	/** What the host was last told that rays say, by place, and of which generation. */
+	mirror: Mirror | null;
 	/** Whether something went wrong here, or its room was needed: then all of it is gone. */
 	dropped: boolean;
 	fault: () => string | null;
@@ -304,6 +312,7 @@ export function createResidentDisplay(options: {
 		store.held.clear();
 		store.generations.clear();
 		store.head = null;
+		store.mirror = null;
 		void letGo(store.device, { buffers, leases });
 	}
 	const bytesOf = (store: Store) => {
@@ -313,7 +322,7 @@ export function createResidentDisplay(options: {
 			// Each record stands between two.
 			for (const undo of own.beside.values()) gpu += undo ? undo.buffer.size / 2 : 0;
 		}
-		return { gpu, cpu: 0 };
+		return { gpu, cpu: store.mirror?.bytes ?? 0 };
 	};
 	const settleBytes = (store: Store) => {
 		if (!store.dropped) capacity?.resizeCache(store.id, bytesOf(store));
@@ -335,6 +344,7 @@ export function createResidentDisplay(options: {
 			wayRows: 0,
 			above: hemisphereOf(directionSet(stride)),
 			odds: { left: [], seat: [] },
+			mirror: null,
 			dropped: false,
 			fault: faults.since(),
 		};
@@ -536,6 +546,8 @@ export function createResidentDisplay(options: {
 			if (undo) void letGo(store.device, { buffers: [undo.buffer], leases: [undo.lease] });
 		}
 		own.beside.clear();
+		// Nothing leads from it to the others any more.
+		if (store.mirror?.of === own) store.mirror = null;
 		for (const place of own.places.values()) leave(store, place);
 		own.places.clear();
 		own.uncast.clear();
@@ -556,22 +568,27 @@ export function createResidentDisplay(options: {
 		}
 		return went;
 	}
-	/** Makes the buffer say what this generation does. */
-	async function turnTo(kernels: Kernels, store: Store, to: Generation): Promise<void> {
-		if (store.head === to) return;
+	/** The generations to go through from one to another, without the first. */
+	function wayTo(start: Generation, to: Generation): Generation[] {
 		const from = new Map<Generation, Generation>();
-		const queue = [store.head!];
+		const queue = [start];
 		for (const at of queue)
 			for (const next of at.beside.keys())
-				if (next !== store.head && !from.has(next)) {
+				if (next !== start && !from.has(next)) {
 					from.set(next, at);
 					queue.push(next);
 				}
 		const way: Generation[] = [];
-		for (let at = to; at !== store.head; at = from.get(at)!) {
+		for (let at = to; at !== start; at = from.get(at)!) {
 			if (!from.has(at)) throw new Error('display-generations-apart');
 			way.unshift(at);
 		}
+		return way;
+	}
+	/** Makes the buffer say what this generation does. */
+	async function turnTo(kernels: Kernels, store: Store, to: Generation): Promise<void> {
+		if (store.head === to) return;
+		const way = wayTo(store.head!, to);
 		const own = scope(store);
 		try {
 			for (const next of way) {
@@ -642,6 +659,7 @@ export function createResidentDisplay(options: {
 			const count = indices.length;
 			const found = store.free.get(count)?.pop();
 			const place: Place = {
+				key,
 				id: found?.id ?? store.points++,
 				first: found?.first ?? store.rays,
 				count,
@@ -1123,6 +1141,126 @@ export function createResidentDisplay(options: {
 		}
 	}
 
+	/** What two words of a ray say in short, and what is left of light if something tints it. */
+	function shortOf(store: Store, a: number, b: number): readonly [number, Vec3 | null] {
+		const { odds } = store;
+		if (a >= MET.nothing) {
+			const left: Vec3 = [
+				((a >>> 10) & ALL_LIGHT) / ALL_LIGHT,
+				(((a & 0x3ff) << 11) | (b >>> 21)) / ALL_LIGHT,
+				(b & ALL_LIGHT) / ALL_LIGHT,
+			];
+			return [SHORT_NAMES | 1, left.every((share) => share === 1) ? null : left];
+		}
+		if (a >= RAY.pending || a === RAY.unfinished) return [SHORT_NAMES | 4, null];
+		if (a >= RAY.dark) return [SHORT_NAMES | (a & 15), null];
+		if (a < RAY.odd) return [a - 1, null];
+		const odd = a - RAY.odd;
+		const left: Vec3 = [odds.left[3 * odd]!, odds.left[3 * odd + 1]!, odds.left[3 * odd + 2]!];
+		return [odds.seat[odd]! ? odds.seat[odd]! - 1 : SHORT_NAMES | 1, left];
+	}
+	/** Brings the mirror up to a generation by the rays that tell it from the one it is of. */
+	async function mirrorChanged(
+		kernels: Kernels,
+		store: Store,
+		mine: Scope,
+		own: Generation,
+	): Promise<void> {
+		const { mirror } = store;
+		if (!mirror || mirror.of === own) return;
+		const undos: Undo[] = [];
+		let at = mirror.of;
+		for (const next of wayTo(at, own)) {
+			const undo = at.beside.get(next);
+			if (undo) undos.push(undo);
+			at = next;
+		}
+		const count = undos.reduce((sum, undo) => sum + undo.count, 0);
+		let kept = 0;
+		for (const [place, { met }] of mirror.places)
+			if (own.places.get(place.key) === place) kept += met.byteLength;
+			else {
+				mirror.places.delete(place);
+				mirror.bytes -= met.byteLength;
+			}
+		// Not worth it when all that is kept is no more to read.
+		if (4 * LOG_WORDS * count >= kept) {
+			store.mirror = null;
+			return;
+		}
+		if (count) {
+			const [out] = await mine.make([4 * LOG_WORDS * count]);
+			let room = 0;
+			for (const undo of undos) {
+				const bound = [undo.buffer, store.held.get('rays')!.buffer, out!];
+				await run(kernels, mine, 'peek', bound, { total: undo.count, uniforms: { room } });
+				room += undo.count;
+			}
+			const rows = new Uint32Array(await mine.read(out!, 4 * LOG_WORDS * count));
+			for (let i = 0; i < rows.length; i += LOG_WORDS) {
+				const [ray, id, a, b] = rows.subarray(i, i + LOG_WORDS);
+				const place = store.byId[id!]!;
+				// A record may be of a point that this generation has no more.
+				const known = mirror.places.get(place);
+				if (!known || ray! < place.first || ray! >= place.first + place.count) continue;
+				const [name, left] = shortOf(store, a!, b!);
+				known.met[ray! - place.first] = name;
+				if (left) known.tints.set(ray! - place.first, left);
+				else known.tints.delete(ray! - place.first);
+			}
+		}
+		mirror.of = own;
+	}
+	/** Reads all rays of points that the mirror lacks. */
+	async function mirrorPlaces(
+		kernels: Kernels,
+		store: Store,
+		mine: Scope,
+		mirror: Mirror,
+		places: readonly Place[],
+	): Promise<void> {
+		if (!places.length) return;
+		const list = new Uint32Array(2 * places.length);
+		let words = 0;
+		for (const [i, place] of places.entries()) {
+			list.set([place.id, words], 2 * i);
+			words += Math.ceil(place.count / 2);
+		}
+		const [asked] = await mine.filled(list);
+		const [out, tally] = await mine.make([4 * words, 4]);
+		let tinted = new Uint32Array(0);
+		const held = (name: Tables) => store.held.get(name)!.buffer;
+		for (let most = PENDING_ROOM; ; ) {
+			const [found] = await mine.make([16 * most]);
+			write(store, tally!, 0, Uint32Array.of(0));
+			const bound = [held('points'), asked!, held('rays'), held('odds'), tally!, found!, out!];
+			await run(kernels, mine, 'read', bound, {
+				total: places.length,
+				each: 64,
+				uniforms: { room: most },
+			});
+			const count = new Uint32Array(await mine.read(tally!, 4))[0]!;
+			if (count > most) {
+				most = count;
+				continue;
+			}
+			if (count) tinted = new Uint32Array(await mine.read(found!, 16 * count));
+			break;
+		}
+		const met = new Uint16Array(await mine.read(out!, 4 * words));
+		for (const [i, place] of places.entries()) {
+			const from = 2 * list[2 * i + 1]!;
+			const own = met.slice(from, from + place.count);
+			mirror.places.set(place, { met: own, tints: new Map() });
+			mirror.bytes += own.byteLength;
+		}
+		for (let at = 0; at < tinted.length; at += 4) {
+			const [i, k, a, b] = tinted.subarray(at, at + 4);
+			const [, left] = shortOf(store, a!, b!);
+			if (left) mirror.places.get(places[i!]!)!.tints.set(k!, left);
+		}
+	}
+
 	async function read(
 		store: Store,
 		own: Generation,
@@ -1131,69 +1269,29 @@ export function createResidentDisplay(options: {
 		const kernels = await opening.get();
 		if (!kernels || own.gone || !own.complete) return null;
 		if (seatCount(own.seats) > SHORT_NAMES) throw new Refused('patch-count');
+		if (keys.some((key) => !own.places.has(key))) return null;
 		await turnTo(kernels, store, own);
 		own.used = ++clock;
-		const patchAt = new Int32Array(seatCount(own.seats)).fill(-1);
-		for (const [i, seat] of own.seats.of.entries()) patchAt[seat] = i;
-		const places: Place[] = [];
-		const list = new Uint32Array(2 * keys.length);
-		let words = 0;
-		for (const [i, key] of keys.entries()) {
-			const place = own.places.get(key);
-			if (!place) return null;
-			places.push(place);
-			list.set([place.id, words], 2 * i);
-			words += Math.ceil(place.count / 2);
-		}
 		const mine = scope(store);
 		const before = counts.readBytes;
 		try {
-			const [asked] = await mine.filled(list);
-			const [out, tally] = await mine.make([4 * words, 4]);
-			let tinted = new Uint32Array(0);
-			const held = (name: Tables) => store.held.get(name)!.buffer;
-			for (let most = PENDING_ROOM; ; ) {
-				const [found] = await mine.make([16 * most]);
-				write(store, tally!, 0, Uint32Array.of(0));
-				await run(
-					kernels,
-					mine,
-					'read',
-					[held('points'), asked!, held('rays'), held('odds'), tally!, found!, out!],
-					{ total: keys.length, each: 64, uniforms: { room: most } },
-				);
-				const count = new Uint32Array(await mine.read(tally!, 4))[0]!;
-				if (count > most) {
-					most = count;
-					continue;
-				}
-				if (count) tinted = new Uint32Array(await mine.read(found!, 16 * count));
-				break;
-			}
-			const met = words ? new Uint16Array(await mine.read(out!, 4 * words)) : new Uint16Array(0);
-			const tints = places.map(() => [] as [number, Vec3][]);
-			for (let at = 0; at < tinted.length; at += 4) {
-				const [i, k, a, b] = tinted.subarray(at, at + 4);
-				const odd = 3 * (a! - RAY.odd);
-				tints[i!]!.push([
-					k!,
-					a! >= MET.nothing
-						? [
-								((a! >>> 10) & ALL_LIGHT) / ALL_LIGHT,
-								(((a! & 0x3ff) << 11) | (b! >>> 21)) / ALL_LIGHT,
-								(b! & ALL_LIGHT) / ALL_LIGHT,
-							]
-						: [store.odds.left[odd]!, store.odds.left[odd + 1]!, store.odds.left[odd + 2]!],
-				]);
-			}
+			await mirrorChanged(kernels, store, mine, own);
+			const mirror: Mirror = store.mirror ?? { of: own, places: new Map(), bytes: 0 };
+			store.mirror = mirror;
+			const places = keys.map((key) => own.places.get(key)!);
+			const lacking = [...new Set(places)].filter((place) => !mirror.places.has(place));
+			await mirrorPlaces(kernels, store, mine, mirror, lacking);
+			settleBytes(store);
+			const patchAt = new Int32Array(seatCount(own.seats)).fill(-1);
+			for (const [i, seat] of own.seats.of.entries()) patchAt[seat] = i;
 			return new Map(
-				places.map(({ origin, indices, count }, i): [string, ReadRays] => {
-					const from = 2 * list[2 * i + 1]!;
-					const target = Int32Array.from(met.subarray(from, from + count), (name) =>
+				places.map(({ key, origin, indices }, i): [string, ReadRays] => {
+					const { met, tints } = mirror.places.get(places[i]!)!;
+					const target = Int32Array.from(met, (name) =>
 						name >= SHORT_NAMES ? -(name & 15) : patchAt[name]!,
 					);
-					const transmission = new Map(tints[i]!.sort(([a], [b]) => a - b));
-					return [keys[i]!, { origin, indices, target, transmission }];
+					const transmission = new Map([...tints].sort(([a], [b]) => a - b));
+					return [key, { origin, indices, target, transmission }];
 				}),
 			);
 		} finally {
