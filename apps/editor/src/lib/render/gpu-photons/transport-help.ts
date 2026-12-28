@@ -7,7 +7,7 @@ import { createGpuGatherTracer } from './gather-tracer';
 import { createGpuPhotonTracer } from './photon-tracer';
 import { openDevice } from '../gpu-view/device';
 import { createLightSolverOpener } from './resident-light';
-import { createGpuPilotSums } from './pilot-sums';
+import { createGpuPilotSums, type PilotSumsStatus } from './pilot-sums';
 import { createGpuResidentPhotons, type ResidentPhotonStatus } from './resident-photons';
 import { createGpuLaneHelper } from './resident-reconstruct-gpu';
 
@@ -22,6 +22,7 @@ export function createGpuTransport(options: {
 		residentStatus(): ResidentPhotonStatus & {
 			readonly gatherCellsKept: number;
 			readonly gatherCellsAgain: number;
+			readonly pilots: PilotSumsStatus;
 		};
 	} {
 	const photons = createGpuPhotonTracer(options);
@@ -57,7 +58,12 @@ export function createGpuTransport(options: {
 		refused: () => photons.status().refused ?? gathering.status().refused,
 		residentStatus() {
 			const { asked, kept } = gathering.status().repair;
-			return { ...resident.status(), gatherCellsKept: kept, gatherCellsAgain: asked - kept };
+			return {
+				...resident.status(),
+				gatherCellsKept: kept,
+				gatherCellsAgain: asked - kept,
+				pilots: pilotSums.status(),
+			};
 		},
 		/** Compiles the kernels ahead of the first solve. */
 		warm() {

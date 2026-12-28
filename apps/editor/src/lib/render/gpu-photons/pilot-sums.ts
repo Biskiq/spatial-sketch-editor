@@ -724,9 +724,10 @@ export function createGpuPilotSums(options: {
 		async function cellsWithin(state: State, floorM: number, room: number) {
 			const { held, made, lights, leaves, world } = state;
 			const [L, N] = [lights.length, leaves.length];
-			const widest = Math.max(
-				...leaves.map(({ bounds: b }) => Math.max(b.uMax - b.uMin, b.vMax - b.vMin)),
-			);
+			// A World has more cells than a call has room for arguments.
+			let widest = 0;
+			for (const { bounds: b } of leaves)
+				widest = Math.max(widest, b.uMax - b.uMin, b.vMax - b.vMin);
 			const levels = Math.max(
 				1,
 				Math.min(WS6_MAX_SUPPORT_DEPTH, Math.floor(Math.log2(widest / (2 * floorM)) + 1e-6) + 1),
