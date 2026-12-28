@@ -4,15 +4,20 @@
 
 ## Start a session
 
-1. **Current agent** — finish only the task already underway, record the handoff below and stop. Do not start another task or the adoption campaign. This is a change of implementer within CP3C.1.
+1. **Previous agent** — stopped after C1b in part and recorded the handoff below. This is a change of implementer within CP3C.1.
 2. **Successor** — compare the handoff head and working tree, reconcile the active rows below with code and evidence, then continue the unfinished [CP3C.1 work](./g4-synthesis.md#cp3c1-structural-work-elimination). Do not restart completed work. Stop at the milestone boundary for focused review.
 3. Follow the [evidence rules](./g4-synthesis.md#evidence-and-decisions). Update this file in place. Link detailed runs and reviews on the PR. Keep the latest instructions and unresolved work here, never solely in chat, a local report or a temporary checkout.
 
 ### Current handoff
 
 - **Base** — accepted CP3B `212ff3440`, reviewed CP3C candidate `83f289893` (production `bad94064b`). Branch `feat/g4-gpu-completion`.
-- **Work in progress at consolidation** — local `5ceb4a3b3` addresses C1a and changes the study tools. It has no independent acceptance. Local `c9a6288d6` changes chart, support, overlap and reconstruction reuse (C1c–d). Neither commit establishes completion of a row.
-- **Replace this entry at handoff** — give the task ID, committed head and remaining local changes, production path and observable outcome, checks run and failures, work removed or still repeated, evidence location and the next uncompleted task. Include anything unsafe to reuse. Leave independent decisions to the reviewer.
+- **State** — production head `5367b031a` on top of `5ceb4a3b3` (C1a), `c9a6288d6` (C1d, some of C1c) and the plan at `0f60d5ce7`. Nothing is left uncommitted. None of the three has independent acceptance and CP3C.1 is not complete.
+- **Finished task, C1b in part** — `gpu-view/shared-tables.ts` holds one geometry buffer and one photon material buffer per World and device for photons, pilots, gathers and exchange rays. The view holds the same geometry. An edit copies the last buffer on the GPU and writes the changed ranges. Pane numbers moved from the geometry to the view's patches. Mounted cold, move, Undo: 2, 4, 5 tables made and 13, 25, 25 joined in total. The move wrote 152 bytes and copied 279,728.
+- **Checks at this head** — 3,006 render tests, 298 architecture tests, types and lint pass. Real-GPU `rays`, `resident`, `resident-repair`, `pilots`, `light` (samples), `gather-repair` (gallery) and all 116 `gpu-parity` comparisons pass. Parity first caught a duplicate WGSL function that had put the view on its CPU fallback, since renamed.
+- **Mounted effect, preliminary** — one profiled run each against `83f289893`, same draws, gallery. Flux, noise, terminal summaries and cells are identical. Finished 24.92 → 24.23 s cold, 16.04 → 14.17 s move, 3.14 → 2.92 s Undo. This covers all three commits, mostly chart and support reuse. It is no adoption evidence.
+- **Still repeated on a move** — worker time: validation allocation 747 ms, D1 `operatorSteps` 628 (balance over all rows), display samples 455, gather asks 420, mesh steps 409, receiver geometry 387, meshes from cells 300, production plan 262. The exchange map is unchanged at 47.75 MB cold and 48.5 MB after the move.
+- **Risks** — GPU peak 840 MB cold and 990 MB after the move against 754 and 900 for the control run. It was already 855 and 987 before C1b, so look in the two earlier commits. `kept-pilots.ts` release with readers is not audited and it charges host bytes as 0. `forward-blocks.test.ts` differed once in a full run and has passed since. The byte estimate then depended on earlier meshes and no longer does, which is the likely cause but not a proved one. Photon problems captured before `c9a6288d6` hold an older sealed plan and are refused, so capture them again.
+- **Next** — C1c, the persistent page directory in `g4/resident-pages.ts`. Then C1e, which holds the largest remaining map. Run the C1 exit with its negative control and larger World only after both.
 
 ## Open items
 
@@ -20,11 +25,11 @@ IDs refer to the [one execution order](./g4-synthesis.md#execution-order). The i
 
 | Row | Starting evidence and outstanding gap | Status |
 | --- | --- | --- |
-| [C1a](./g4-synthesis.md#cp3c1-structural-work-elimination) | 21-bit exchange packing rounded seven 0.1 transmissions to zero. Simulated device offered reuse before validation and leaked two scratch leases on two pipeline rejections. Verify corrections including failed evidence reads. | Implemented locally, verification to reconcile |
-| C1b | Independent `packScene` use by photon, gather, exchange and view consumers. Check shared identity and range uploads. | Open |
-| C1c | CP3B solved dense adaptive cells. The directory planned splits. Verify persistent replacement and surviving backing. | Open |
-| C1d | Pilot records reduced to sums on measured paths, including glass edit. Repair saved time. Confirm transfer accounting, exact affected state and downstream local work beyond photon and sky reuse. | Partial |
-| C1e | Exchange mapped 47.75 MB cold, down from 95.49 MB. Worker assembly and global correction still need residency evidence. | Open |
+| [C1a](./g4-synthesis.md#cp3c1-structural-work-elimination) | 21-bit exchange packing rounded seven 0.1 transmissions to zero. Simulated device offered reuse before validation and leaked two scratch leases on two pipeline rejections. `5ceb4a3b3` corrects all three. The tests in `kept-gather-lifecycle.test.ts` cover pending and failed allocation, lost notes, repeated rejection and recovery. The GPU `rays` witness fails with the old packing. | Implemented, awaiting review |
+| C1b | `5367b031a` shares geometry and photon materials and counts builds, joins and uploads. Source tables, the view's own materials and the live-light copy are still packed apart. View-only change and Canvas handover are uncounted on the mounted path. Loss is covered by unit tests only. | Partial |
+| C1c | CP3B solved dense adaptive cells. The directory planned splits. `c9a6288d6` keeps charts and supports on the host. The directory itself is unchanged. Verify persistent replacement and surviving backing. | Open |
+| C1d | Pilot records reduced to sums on measured paths, including glass edit. Repair saved time. `c9a6288d6` also keeps charts, links, supports, overlaps and domain checks that an edit leaves alone, compared with fresh builds in unit tests. Pilot decisions, allocation, gathers and Q/U still run whole. Confirm transfer accounting and exact affected state. | Partial |
+| C1e | Exchange mapped 47.75 MB cold, down from 95.49 MB. Untouched by this work. Worker assembly and global correction still need residency evidence. | Open |
 | [C2a–b](./g4-synthesis.md#cp3c2-transport-and-accuracy) | Preserve the CP3B plinth/contact correction. Broad sky reverted to sampling on measured loss. Cover joint support, residuals and B controls. | Partial |
 | C2c–d | [Coverage and accuracy](#coverage-and-accuracy) below. All measured results stay limited. | Open |
 | [C3a](./g4-synthesis.md#cp3c3-integration-and-adoption) | Keep planner on Canvas despite its earlier cost. Confirm geographic sky device retirement and pilot transfer closure. Protect display smoothing, U scaling, rollback and the no-dielectric view regression. Consolidate replaced production paths. | Partial |
