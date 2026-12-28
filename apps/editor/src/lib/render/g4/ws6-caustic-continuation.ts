@@ -1495,7 +1495,7 @@ async function runProductionSession(
 	let residentSession: ResidentPhotonSession | null = null;
 	const residentFields = new Map<string, ResidentSourceField>();
 	const residentCommitted: Record<string, number[]> = {};
-	/** What the paths of each light say of their physics, which its kept light has to go on saying. */
+	/** What each light says of its physics and of how it was estimated, which its kept light goes on saying. */
 	const pathLabels = new Map<string, Set<string>>();
 	const labelPaths = (sourceId: string, named: Iterable<string>) => {
 		const own = pathLabels.get(sourceId) ?? new Set<string>();
@@ -3668,7 +3668,8 @@ async function runProductionSession(
 				if (uCollector.active)
 					for (const entry of receiverFamilies)
 						if (entry.class === 'U' && entry.qualified)
-							labels.add(`u-receiver-transport:${entry.transport}`);
+							for (const sourceId of sourceIds)
+								labelPaths(sourceId, [`u-receiver-transport:${entry.transport}`]);
 			}
 			if (gatherSheets) {
 				const collector = uCollector?.active ? uCollector : null;
@@ -3706,7 +3707,8 @@ async function runProductionSession(
 						distantSamples: GATHER_DISTANT_SAMPLES_PER_BATCH,
 						reflectedSamples: GATHER_REFLECTED_SAMPLES_PER_BATCH,
 					});
-				labels.add('receiver-gathered-daylight');
+				for (const { sourceId } of gatheredSources)
+					labelPaths(sourceId, ['receiver-gathered-daylight']);
 				help ??= beginHelp(null);
 				const light = gatheredLight;
 				help?.gather(light.setup, {
@@ -3765,7 +3767,8 @@ async function runProductionSession(
 					planarFields = integrated.value;
 					timings['planar-cohort'] = performance.now() - tPlanar0;
 					timings['planar-work'] = planarSpent.totalWorkMs;
-					labels.add('planar-cohort-active');
+					for (const sourceId of planarFields.keys())
+						labelPaths(sourceId, ['planar-cohort-active']);
 					planarReport = [...planarFields.values()].map((res) => ({
 						sourceId: res.sourceId,
 						words: dispatchForPlanar.bySource.get(res.sourceId)?.length ?? 0,
