@@ -17,6 +17,7 @@ import {
 	type GpuPipeline,
 } from '../gpu-view/device';
 import { letGo } from '../gpu-view/let-go';
+import { holdTable, type SharedTable, type TableKind } from '../gpu-view/shared-tables';
 import { ROOT_BITS } from '../g4/photon-records';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { yieldBehind } from '../optics/yield';
@@ -85,6 +86,8 @@ export type Sink = {
 export type RecordTask<Request, Block> = {
 	/** Read-only tables of the kernel, in the order of its bindings. */
 	readonly parts: readonly (Uint32Array | Float32Array)[];
+	/** What each of them is of, where others read the very same table. The last is always its own. */
+	readonly shared?: readonly (TableKind | null)[];
 	/** Bytes kept free at the end of the last table. */
 	readonly spare?: number;
 	readonly uniforms: Uint32Array;
@@ -168,6 +171,8 @@ export type RecordSession<Request, Block> = {
 type Own = {
 	buffers: GpuBuffer[];
 	sink: GpuBuffer[];
+	/** Tables that others read too. */
+	shared: SharedTable[];
 	groups: unknown[];
 	device: GpuDevice | null;
 	lease: CapacityLease | null;
@@ -312,8 +317,10 @@ export function createRecordRunner(
 			device.limits.maxStorageBufferBindingSize
 		)
 			return refuse('buffer-size');
+		const kindOf = (i: number) => (i < PARTS - 1 && task.shared?.[i]) || null;
 		const gpu =
-			bytes.reduce((sum, size) => sum + size, 0) + BATCHES * (task.sink ? sunkBytes : slotBytes);
+			bytes.reduce((sum, size, i) => sum + (kindOf(i) ? 0 : size), 0) +
+			BATCHES * (task.sink ? sunkBytes : slotBytes);
 		// What a batch brings is copied out of its buffer, and its rows once more into their order.
 		const cpu = BATCHES * 2 * (task.sink ? LANDED_BYTES : resultBytes) + (task.sink?.host ?? 0);
 		own.lease = capacity?.reserve(kernel.owner, { gpu, cpu }, 'job-scratch') ?? null;
@@ -334,11 +341,21 @@ export function createRecordRunner(
 			return made;
 		};
 		const slots: Slot[] = [];
+		const common: (GpuBuffer | null)[] = [];
+		for (const [i, part] of parts.entries()) {
+			const kind = kindOf(i);
+			const table = kind && (await holdTable(device, kind, part, capacity));
+			if (typeof table === 'string') return refuse(table);
+			if (table) own.shared.push(table);
+			if (ended()) return null;
+			common.push(table ? table.buffer : null);
+		}
 		let tables: GpuBuffer[] = [];
 		let sink: Open<Request, Block>['sink'] = null;
 		const room = await hasRoom(device, () => {
-			tables = bytes.map((size) => buffer(size, USAGE.storage | USAGE.to));
-			for (const [i, part] of parts.entries()) device.queue.writeBuffer(tables[i]!, 0, part);
+			tables = bytes.map((size, i) => common[i] ?? buffer(size, USAGE.storage | USAGE.to));
+			for (const [i, part] of parts.entries())
+				if (!common[i]) device.queue.writeBuffer(tables[i]!, 0, part);
 			if (task.sink) {
 				const written = USAGE.storage | USAGE.from | USAGE.to;
 				sink = {
@@ -565,6 +582,7 @@ export function createRecordRunner(
 			const own: Own = {
 				buffers: [],
 				sink: [],
+				shared: [],
 				groups: [],
 				device: null,
 				lease: null,
@@ -581,6 +599,7 @@ export function createRecordRunner(
 				const [objects, buffers] = [own.groups.splice(0), own.buffers.splice(0)];
 				if (device) void letGo(device, { objects, buffers, leases: [lease] });
 				else lease?.release();
+				for (const table of own.shared.splice(0)) table.release();
 				if (holders) return;
 				own.sinkLease = own.recordsLease = null;
 				const left = [...own.sink.splice(0), ...own.records.splice(0)];

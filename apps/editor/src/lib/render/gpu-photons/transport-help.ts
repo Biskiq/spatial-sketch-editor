@@ -2,6 +2,7 @@
 import type { PathRecorder, PhotonHelp } from '../g4/solve-help';
 import { resolveG4ExecutionMode } from '../g4/execution-mode';
 import type { GpuDevice } from '../gpu-view/device';
+import { sharedTableCounts } from '../gpu-view/shared-tables';
 import type { OpticalCapacity } from '../optics/capacity';
 import { createGpuGatherTracer } from './gather-tracer';
 import { createGpuPhotonTracer } from './photon-tracer';
@@ -23,6 +24,8 @@ export function createGpuTransport(options: {
 			readonly gatherCellsKept: number;
 			readonly gatherCellsAgain: number;
 			readonly pilots: PilotSumsStatus;
+			/** Tables of the World that all kernels here share. */
+			readonly tables: ReturnType<typeof sharedTableCounts>;
 		};
 	} {
 	const photons = createGpuPhotonTracer(options);
@@ -63,6 +66,7 @@ export function createGpuTransport(options: {
 				gatherCellsKept: kept,
 				gatherCellsAgain: asked - kept,
 				pilots: pilotSums.status(),
+				tables: sharedTableCounts(),
 			};
 		},
 		/** Compiles the kernels ahead of the first solve. */

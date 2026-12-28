@@ -524,6 +524,20 @@ export async function plainDataAccountedBytesCooperative(
 	return counted ? counted.value : null;
 }
 
+/**
+ * Cells of an earlier mesh have corner points and a chart of their own beside those of new cells. What
+ * a mesh is charged must not tell which cells it took over: equal points of a chart are counted once,
+ * and the chart with every cell, which is the most that there can be.
+ */
+function countedAlike(cells: readonly ReceiverCell[]): unknown {
+	const points = new PointPool();
+	return cells.map((cell) => ({
+		...cell,
+		chart: { ...cell.chart },
+		polygon: cell.polygon.map((point) => points.register(point)),
+	}));
+}
+
 /** Accounted structural bytes of one receiver mesh (retained V8 object graph). */
 export function receiverMeshAccountedBytes(mesh: ReceiverMesh): number {
 	return plainDataAccountedBytes(mesh);
@@ -1224,7 +1238,7 @@ function* meshFromCellsSteps(
 		charts.set(key, {
 			cells: Object.freeze(own),
 			sources: own.map(sourceOf),
-			bytes: yield* plainDataAccountedSteps(own),
+			bytes: yield* plainDataAccountedSteps(countedAlike(own)),
 			support: null,
 		});
 	}

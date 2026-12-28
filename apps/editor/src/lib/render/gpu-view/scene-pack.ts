@@ -9,6 +9,7 @@ import { after, boxBy, placeBy, turnBy, type Way } from './way';
 import { OPTICAL_TREE_NODE, opticalTreeArrays, type OpticalTree } from '../bvh-adapter';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { OpticalMaterial } from '../optics/types';
+import { byteDirections } from '../transport/pixel-sampler';
 import { buildBoxTree, LEAF, NODE_WORDS, writeChild, writeNoChild } from './box-tree';
 
 /** 32-bit words of one entry, and of one triangle: corners, each with a spare word. */
@@ -43,7 +44,7 @@ export type PackedEntry = {
 };
 
 export type PackedScene = {
-	/** Upper tree, lower trees, entries, triangles, normals. */
+	/** Upper tree, lower trees, entries, triangles, normals, and the directions that the view draws from. */
 	readonly geometry: Uint32Array;
 	/** Where each part begins, in groups of four words. */
 	readonly at: {
@@ -51,6 +52,7 @@ export type PackedScene = {
 		readonly entries: number;
 		readonly triangles: number;
 		readonly normals: number;
+		readonly directions: number;
 	};
 	readonly entries: readonly PackedEntry[];
 	/** Occurrence paths in V1's order, by the number an entry gives. */
@@ -73,7 +75,23 @@ export function sceneRefusal(scene: OpticalScene): string | null {
 	return scene.unqualified.length ? 'unqualified-participants' : null;
 }
 
+/** The pack of each scene as it stands since its last update. */
+const PACKS = new WeakMap<OpticalScene, { readonly epoch: object; readonly packed: PackedScene }>();
+
+/**
+ * The scene for the GPU, packed once for all who read it: nobody may write to it. Updates of a scene
+ * give it a new epoch, and its pack is made anew.
+ */
 export function packScene(scene: OpticalScene): PackedScene {
+	const epoch = scene.epoch();
+	const known = PACKS.get(scene);
+	if (epoch && known?.epoch === epoch) return known.packed;
+	const packed = packAnew(scene);
+	if (epoch) PACKS.set(scene, { epoch, packed });
+	return packed;
+}
+
+function packAnew(scene: OpticalScene): PackedScene {
 	const paths = [...scene.occurrences.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 	const nodeParts: Uint32Array[] = [];
 	const trianglePart: number[][] = [];
@@ -201,7 +219,9 @@ export function packScene(scene: OpticalScene): PackedScene {
 	const entryAt = (upperNodes + nodes) * NODE_WORDS;
 	const triangleAt = entryAt + entries.length * ENTRY_WORDS;
 	const normalAt = triangleAt + triangles * TRIANGLE_WORDS;
-	const geometry = new Uint32Array(normalAt + normals * TRIANGLE_WORDS);
+	const directionsAt = normalAt + normals * TRIANGLE_WORDS;
+	const geometry = new Uint32Array(directionsAt + byteDirections.length);
+	geometry.set(byteDirections, directionsAt);
 	geometry.set(upper, 0);
 	let cursor = upper.length;
 	for (const part of nodeParts) {
@@ -230,6 +250,7 @@ export function packScene(scene: OpticalScene): PackedScene {
 			entries: entryAt / 4,
 			triangles: triangleAt / 4,
 			normals: normalAt / 4,
+			directions: directionsAt / 4,
 		},
 		entries,
 		paths,

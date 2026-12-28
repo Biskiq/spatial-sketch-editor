@@ -223,7 +223,8 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 	}
 	const { entries, triangles, normals } = packed.at;
 	return {
-		geometry: packed.geometry,
+		// Its own copy, since the page changes it as things move.
+		geometry: packed.geometry.slice(0, 4 * packed.at.directions),
 		at: { entries, triangles, normals },
 		sheets,
 		materials: packed.materials.map(({ id, drawableId }) => drawableId ?? id),

@@ -94,6 +94,36 @@ export function* packPhotonMaterialsSteps(
 	materials: PackedScene['materials'],
 	shading: ReadonlyMap<string, SurfaceShading>,
 ): Generator<void, PackedPhotonMaterials | null, undefined> {
+	const known = MATERIAL_PACKS.get(materials);
+	if (known && sameShading(known.shading, shading)) return known.packed;
+	const packed = yield* packAnewSteps(materials, shading);
+	MATERIAL_PACKS.set(materials, { shading: new Map(shading), packed });
+	return packed;
+}
+
+/** What was packed last for the materials of a scene. Paths, pilots and gathers all read the same. */
+const MATERIAL_PACKS = new WeakMap<
+	object,
+	{
+		readonly shading: ReadonlyMap<string, SurfaceShading>;
+		readonly packed: PackedPhotonMaterials | null;
+	}
+>();
+
+const sameShading = (
+	a: ReadonlyMap<string, SurfaceShading>,
+	b: ReadonlyMap<string, SurfaceShading>,
+): boolean =>
+	a.size === b.size &&
+	[...b].every(([id, own]) => {
+		const other = a.get(id);
+		return other === own || (!!other && JSON.stringify(other) === JSON.stringify(own));
+	});
+
+function* packAnewSteps(
+	materials: PackedScene['materials'],
+	shading: ReadonlyMap<string, SurfaceShading>,
+): Generator<void, PackedPhotonMaterials | null, undefined> {
 	const packed = yield* packMaterialsSteps(materials, shading);
 	const labels: string[] = [];
 	const more: number[] = [];

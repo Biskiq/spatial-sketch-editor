@@ -54,6 +54,7 @@ import {
 } from './device';
 import { createGpuFilter, type GpuFilter } from './filter-gpu';
 import { letGo } from './let-go';
+import { closeTables, holdTable, type SharedTable } from './shared-tables';
 import { openResidentTileDisplay, type ResidentTileAccumulator } from './resident-tile-gpu';
 import { solvePatches, type PatchSweep } from './patch-paths';
 import { createProbeSorter, type ProbeSorter } from './probe-classes';
@@ -184,7 +185,9 @@ type Kernels = {
 type World = {
 	readonly device: GpuDevice;
 	readonly key: readonly unknown[];
+	/** The first is that of `table`, which others read too. */
 	readonly buffers: readonly GpuBuffer[];
+	readonly table: SharedTable;
 	readonly packed: PackedWorld;
 	readonly lease: CapacityLease | null;
 	/** Lists that are made for ordinary and for caustic light. */
@@ -311,7 +314,8 @@ export function createGpuView(options: {
 	function drop(): void {
 		if (!world) return;
 		world.gone = true;
-		void letGo(world.device, { buffers: world.buffers, leases: [world.lease] });
+		void letGo(world.device, { buffers: world.buffers.slice(1), leases: [world.lease] });
+		world.table.release();
 		capacity?.unregisterCache(OWNER);
 		world = null;
 		status = { ...status, bytes: 0 };
@@ -360,7 +364,8 @@ export function createGpuView(options: {
 		const own = parts.map((part) => part.byteLength);
 		const most = device.limits.maxStorageBufferBindingSize;
 		if (Math.max(...own) > most) return 'buffer-size';
-		const cpu = own.reduce((sum, size) => sum + size, 0);
+		// The geometry is that of all kernels, and charged where it is held.
+		const cpu = own.reduce((sum, size, i) => sum + (i ? size : 0), 0);
 		const reserve = ({ bytes }: AimLists) =>
 			capacity?.reserve(OWNER, { gpu: cpu + bytes, cpu }, 'reproducible-cache') ?? null;
 		let { lists } = whole;
@@ -374,6 +379,11 @@ export function createGpuView(options: {
 			}
 			if (last) return 'optical-budget';
 		}
+		const table = await holdTable(device, 'geometry', whole.geometry, capacity);
+		if (typeof table === 'string') {
+			lease?.release();
+			return table;
+		}
 		const packed: PackedWorld = { ...whole, lists };
 		const sizes = [...own, lists.bytes];
 		const bytes = { gpu: cpu + lists.bytes, cpu };
@@ -382,17 +392,21 @@ export function createGpuView(options: {
 			device,
 			key,
 			buffers,
+			table,
 			packed,
 			lease,
 			listed: [0, 0],
 			lit: null,
 			gone: false,
 		};
+		drop();
 		world = held;
 		const room = await hasRoom(device, () => {
-			for (const size of sizes)
+			for (const [i, size] of sizes.entries())
 				buffers.push(
-					device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
+					i === 0
+						? table.buffer
+						: device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
 				);
 		});
 		if (held.gone) return null;
@@ -401,7 +415,7 @@ export function createGpuView(options: {
 			drop();
 			return 'out-of-memory';
 		}
-		for (const [i, part] of parts.entries()) device.queue.writeBuffer(buffers[i]!, 0, part);
+		for (const [i, part] of parts.entries()) if (i) device.queue.writeBuffer(buffers[i]!, 0, part);
 		if (whole.resident) {
 			const { late, ...view } = whole.resident;
 			const shown =
@@ -967,7 +981,9 @@ export function createGpuView(options: {
 		release: () => {
 			retainedDisplay?.dispose();
 			retainedDisplay = null;
+			const device = world?.device;
 			drop();
+			if (device) closeTables(device);
 		},
 		status: () => status,
 	};

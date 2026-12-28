@@ -63,6 +63,12 @@ import {
 	type GpuPipeline,
 } from '../gpu-view/device';
 import { letGo } from '../gpu-view/let-go';
+import {
+	holdTable,
+	type SharedTable,
+	type TableKind,
+	type TableWords,
+} from '../gpu-view/shared-tables';
 import { NONE, packScene } from '../gpu-view/scene-pack';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { createSliceClock, runCooperativeSteps } from '../optics/cooperative';
@@ -515,6 +521,7 @@ export function createGpuResidentPhotons(options: {
 	// Bounded GPU-resident repair snapshots (exact 64-bit i64 `sum - old + new` across edits).
 	/** A World as the kernels read it, once for all sources that were traced in it. */
 	type KeptScene = {
+		readonly shared: readonly SharedTable[];
 		readonly geomBuf: GpuBuffer;
 		readonly matBuf: GpuBuffer;
 		readonly launchBuf: GpuBuffer;
@@ -564,9 +571,10 @@ export function createGpuResidentPhotons(options: {
 		if (--scene.readers > 0) return;
 		repairGpuTotal = Math.max(0, repairGpuTotal - scene.bytes);
 		void letGo(device, {
-			buffers: [scene.geomBuf, scene.matBuf, scene.launchBuf],
+			buffers: [scene.launchBuf],
 			leases: [scene.lease],
 		});
+		for (const table of scene.shared) table.release();
 	};
 
 	const dropRepairSnapshot = (slotKey: string) => {
@@ -673,11 +681,13 @@ export function createGpuResidentPhotons(options: {
 			let done = false;
 			const own: {
 				buffers: GpuBuffer[];
+				shared: SharedTable[];
 				lease: CapacityLease | null;
 				device: GpuDevice | null;
 			} = {
 				device: null,
 				buffers: [],
+				shared: [],
 				lease: null,
 			};
 			let state: {
@@ -696,8 +706,7 @@ export function createGpuResidentPhotons(options: {
 				readonly geomBuf: GpuBuffer;
 				readonly matBuf: GpuBuffer;
 				readonly launchBuf: GpuBuffer;
-				readonly geomBytes: number;
-				readonly matBytes: number;
+				readonly tables: readonly (readonly [TableKind, TableWords])[];
 				readonly launchBytes: number;
 				readonly accumLeaf: GpuBuffer;
 				readonly accumU: GpuBuffer;
@@ -765,8 +774,6 @@ export function createGpuResidentPhotons(options: {
 				}
 				const leafDomainBytes = Math.max(16, places.leafCount * 4);
 				const totalGpuBytes =
-					packed.geometry.byteLength +
-					world.materials.byteLength +
 					combinedLaunch.byteLength +
 					askedBytes +
 					uniformBytes +
@@ -787,13 +794,22 @@ export function createGpuResidentPhotons(options: {
 					return false;
 				}
 
+				const geometry = await holdTable(device, 'geometry', packed.geometry, capacity);
+				if (typeof geometry !== 'string') own.shared.push(geometry);
+				const materials = await holdTable(device, 'photon-materials', world.materials, capacity);
+				if (typeof materials !== 'string') own.shared.push(materials);
+				const missing = [geometry, materials].find((table) => typeof table === 'string');
+				if (missing || done) {
+					status = { ...status, refused: done ? 'ended' : (missing as string) };
+					return false;
+				}
+				const { buffer: geomBuf } = geometry as SharedTable;
+				const { buffer: matBuf } = materials as SharedTable;
 				const makeBuf = (size: number, usage: number, label?: string) => {
 					const b = device.createBuffer({ size, usage, ...(label ? { label } : {}) });
 					own.buffers.push(b);
 					return b;
 				};
-				let geomBuf!: GpuBuffer;
-				let matBuf!: GpuBuffer;
 				let launchBuf!: GpuBuffer;
 				let askedBuf!: GpuBuffer;
 				let uniformBuf!: GpuBuffer;
@@ -805,11 +821,7 @@ export function createGpuResidentPhotons(options: {
 
 				const ok = await hasRoom(device, () => {
 					const sceneUsage = USAGE.storage | USAGE.from | USAGE.to;
-					geomBuf = makeBuf(packed.geometry.byteLength, sceneUsage);
-					matBuf = makeBuf(world.materials.byteLength, sceneUsage);
 					launchBuf = makeBuf(combinedLaunch.byteLength, sceneUsage);
-					device.queue.writeBuffer(geomBuf, 0, packed.geometry);
-					device.queue.writeBuffer(matBuf, 0, world.materials);
 					device.queue.writeBuffer(launchBuf, 0, combinedLaunch);
 
 					askedBuf = makeBuf(askedBytes, USAGE.storage | USAGE.to);
@@ -874,8 +886,10 @@ export function createGpuResidentPhotons(options: {
 					geomBuf,
 					matBuf,
 					launchBuf,
-					geomBytes: packed.geometry.byteLength,
-					matBytes: world.materials.byteLength,
+					tables: [
+						['geometry', packed.geometry],
+						['photon-materials', world.materials],
+					],
 					launchBytes: combinedLaunch.byteLength,
 					accumLeaf,
 					accumU,
@@ -903,6 +917,7 @@ export function createGpuResidentPhotons(options: {
 				if (done) return;
 				done = true;
 				const device = state?.held.device ?? own.device;
+				for (const table of own.shared.splice(0)) table.release();
 				const made = { buffers: [...own.buffers], leases: [own.lease] };
 				const objects = state ? [state.group] : [];
 				own.buffers.length = 0;
@@ -949,8 +964,7 @@ export function createGpuResidentPhotons(options: {
 						geomBuf,
 						matBuf,
 						launchBuf,
-						geomBytes,
-						matBytes,
+						tables,
 						launchBytes,
 						accumLeaf,
 						accumU,
@@ -1729,7 +1743,7 @@ export function createGpuResidentPhotons(options: {
 					};
 					const keepForRepair = async (light: KeptLight): Promise<void> => {
 						const own = activeMetaBytes + notesBytes;
-						const sceneBytes = geomBytes + matBytes + launchBytes;
+						const sceneBytes = launchBytes;
 						const room = (scene: KeptScene | null) => own + light.bytes + (scene ? 0 : sceneBytes);
 						dropRepairSnapshot(slotKey);
 						const most = mostRepairBytes();
@@ -1759,16 +1773,25 @@ export function createGpuResidentPhotons(options: {
 						};
 						let sMeta!: GpuBuffer;
 						let sNotes!: GpuBuffer;
-						let fresh: GpuBuffer[] = [];
+						let fresh: GpuBuffer | null = null;
+						// The World itself is held as it is, not copied.
+						const shared: SharedTable[] = [];
+						if (!scene)
+							for (const [kind, words] of tables) {
+								const table = await holdTable(device, kind, words, capacity);
+								if (typeof table !== 'string') shared.push(table);
+							}
 						const stands =
 							(!capacity || (!!lease && (scene !== null || !!sceneLease))) &&
+							(scene !== null || shared.length === tables.length) &&
 							(await hasRoom(device, () => {
 								sMeta = make(activeMetaBytes);
 								sNotes = make(notesBytes);
-								if (!scene) fresh = [geomBytes, matBytes, launchBytes].map(make);
+								if (!scene) fresh = make(launchBytes);
 							}).catch(() => false));
 						if (!stands || done) {
 							void letGo(device, { buffers: made, leases: [lease ?? null, sceneLease ?? null] });
+							for (const table of shared) table.release();
 							if (scene) leaveScene(device, scene);
 							return;
 						}
@@ -1776,13 +1799,12 @@ export function createGpuResidentPhotons(options: {
 						enc.copyBufferToBuffer(metaOut, 0, sMeta, 0, activeMetaBytes);
 						enc.copyBufferToBuffer(notesOut, 0, sNotes, 0, notesBytes);
 						if (!scene) {
-							const [sGeom, sMat, sLaunch] = fresh as [GpuBuffer, GpuBuffer, GpuBuffer];
-							enc.copyBufferToBuffer(geomBuf, 0, sGeom, 0, geomBytes);
-							enc.copyBufferToBuffer(matBuf, 0, sMat, 0, matBytes);
+							const sLaunch = fresh as unknown as GpuBuffer;
 							enc.copyBufferToBuffer(launchBuf, 0, sLaunch, 0, launchBytes);
 							scene = {
-								geomBuf: sGeom,
-								matBuf: sMat,
+								shared,
+								geomBuf: shared[0]!.buffer,
+								matBuf: shared[1]!.buffer,
 								launchBuf: sLaunch,
 								lease: sceneLease ?? null,
 								bytes: sceneBytes,

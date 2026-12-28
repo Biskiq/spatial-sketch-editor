@@ -170,7 +170,7 @@ fn sheetVertex(v: Vertex) -> bool {
 	let t = tint(sheetTransmission(m, c), p.band);
 	let total = r + luminance(t);
 	let turn = select(1., r / total, total > 0.);
-	let pane = geometry[entryAt(v.hit.entry) + 8u].x;
+	let pane = paneAt(v.hit.entry);
 	var turns: bool;
 	if (aim.on) {
 		// An aimed ray has no choice; the others count how likely theirs was.

@@ -132,6 +132,7 @@ export function createGpuPhotonTracer(options: {
 		const earlier = new WeakMap<OrderedRootRange, EarlierRoots>();
 		return {
 			parts: [packed.geometry, materials.rows, launch.rows],
+			shared: ['geometry', 'photon-materials', null],
 			uniforms,
 			accepts: ({ sourceId, count }) => launch.sources.has(sourceId) && count <= most,
 			// biome-ignore lint/correctness/useYield: there is nothing to wait for.

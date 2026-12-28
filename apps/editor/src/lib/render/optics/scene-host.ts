@@ -70,6 +70,7 @@ import {
 } from '../gpu-photons/resident-d1-gpu';
 import { createGpuTransport } from '../gpu-photons/transport-help';
 import { openDevice } from '../gpu-view/device';
+import { closeTables } from '../gpu-view/shared-tables';
 import { createGpuView } from '../gpu-view/tile-gpu';
 import { createTraceHost } from '../transport/host';
 import {
@@ -1676,6 +1677,7 @@ export function createSceneHost(
 		tileHelpers?.release();
 		gpuView?.release();
 		gpuPhotons?.release();
+		void opened?.then((held) => held && closeTables(held));
 		gpuD1Ref?.release();
 		gpuD1Ref = null;
 		gpuD1Opening = null;

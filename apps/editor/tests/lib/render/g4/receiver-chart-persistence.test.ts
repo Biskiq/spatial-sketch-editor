@@ -95,9 +95,8 @@ function edit(world: World, next: () => number): World {
 /** All that is read of a mesh. */
 function contentOf(coverage: Coverage, mesh: Parameters<Coverage['receiverMeshLeaves']>[0]) {
 	const support = coverage.getRegisteredReceiverMeshSupport(mesh)!;
-	const { estimatedBytes: _, ...values } = mesh;
 	return {
-		...values,
+		...mesh,
 		faceLinks: mesh.faceLinks,
 		neighbors: mesh.neighbors,
 		support: support.entries.map(({ context, cells, index, restriction }) => ({
@@ -151,9 +150,6 @@ describe('receiver charts between meshes', () => {
 				contentOf(alone, refine(alone, aloneBase, picks)),
 			);
 			expect(contentOf(coverage, base)).toEqual(contentOf(alone, aloneBase));
-			// Cells of two meshes share fewer corner points, which are counted as they are.
-			expect(base.estimatedBytes).toBeGreaterThanOrEqual(aloneBase.estimatedBytes);
-			expect(base.estimatedBytes).toBeLessThan(1.05 * aloneBase.estimatedBytes);
 			world = round === 9 ? first : edit(world, next);
 		}
 		expect(held).toHaveLength(28);

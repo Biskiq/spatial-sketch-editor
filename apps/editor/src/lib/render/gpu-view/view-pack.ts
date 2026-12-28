@@ -2,7 +2,6 @@
 import { drainSteps } from '../optics/cooperative';
 import type { FlatSheet } from '../optics/flat-sheet';
 import { MAX_STACK } from '../transport/vertex';
-import { byteDirections } from '../transport/pixel-sampler';
 import type { StackEntry, TraceContext } from '../transport/context';
 import { patchTargets } from '../diffuse/guide-targets';
 import type { DiffuseSources } from '../diffuse/types';
@@ -145,8 +144,7 @@ export function* packWorldSteps(
 			? { resident: { ...light.resident, cellsAt: cellsAt!, bandsAt: bandsAt! } }
 			: {}),
 		scene,
-		// The panes have got their numbers by now.
-		geometry: joined(Uint32Array, scene.geometry, Uint32Array.from(byteDirections)),
+		geometry: scene.geometry,
 		world,
 		patches: closure ? joined(Uint32Array, ...words) : new Uint32Array(4),
 		patchLight: closure ? joined(Float32Array, ...lit) : new Float32Array(4),
@@ -154,7 +152,7 @@ export function* packWorldSteps(
 			scene.at.entries,
 			scene.at.triangles,
 			scene.at.normals,
-			scene.geometry.length / 4,
+			scene.at.directions,
 			base,
 			lights.far,
 			lights.near,

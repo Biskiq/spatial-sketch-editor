@@ -272,6 +272,7 @@ export function createGpuPatchRays(options: {
 		uniforms.set([packed.at.entries, packed.at.triangles, packed.at.normals]);
 		return {
 			parts: [packed.geometry, references, sheetsOf(packed)],
+			shared: ['geometry', null, null],
 			uniforms,
 			accepts: () => true,
 			*ask(rays) {

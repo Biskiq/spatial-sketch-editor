@@ -36,6 +36,7 @@ import {
 	type GpuPipeline,
 } from '../gpu-view/device';
 import { letGo } from '../gpu-view/let-go';
+import { holdTable, type SharedTable } from '../gpu-view/shared-tables';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { createSliceClock, runCooperativeSteps } from '../optics/cooperative';
 import { askPaths } from './photon-pack';
@@ -361,7 +362,11 @@ export function createGpuPilotSums(options: {
 	): PilotSession {
 		let done = false;
 		let busy = 0;
-		const own = { buffers: [] as GpuBuffer[], leases: [] as CapacityLease[] };
+		const own = {
+			buffers: [] as GpuBuffer[],
+			shared: [] as SharedTable[],
+			leases: [] as CapacityLease[],
+		};
 		const refuse = (refused: string) => {
 			status = { ...status, refused };
 			return null;
@@ -370,6 +375,7 @@ export function createGpuPilotSums(options: {
 		const free = () => {
 			if (busy || !device) return;
 			void letGo(device, { buffers: own.buffers.splice(0), leases: own.leases.splice(0) });
+			for (const table of own.shared.splice(0)) table.release();
 			for (const source of sources.splice(0)) kept.done(source);
 		};
 		/** Earlier pilots that this session reads. */
@@ -498,11 +504,7 @@ export function createGpuPilotSums(options: {
 			if (typeof world === 'string') return refuse(world);
 			if (world.accepted.length !== input.contexts.length) return refuse('source');
 			const { places } = world;
-			hosted =
-				world.packed.geometry.byteLength +
-				world.materials.byteLength +
-				world.launch.byteLength +
-				(32 + 64) * places.leafCount;
+			hosted = world.launch.byteLength + (32 + 64) * places.leafCount;
 			const measured = host as CapacityLease | null;
 			if (measured && !measured.commit({ gpu: 0, cpu: hosted })) return refuse('optical-budget');
 			const lights = world.accepted.map(({ source }) => source.sourceId);
@@ -511,9 +513,21 @@ export function createGpuPilotSums(options: {
 			const room = LIGHT_ROOTS * ROWS_PER_ROOT * lights.length;
 			const byId = new Map(input.mesh.cells.map((cell) => [cell.cellId, cell]));
 			const leaves = places.leafIds.map((id) => byId.get(id)!);
-			const made: Lasting | null = await make({
-				geometry: world.packed.geometry.byteLength,
-				materials: world.materials.byteLength,
+			const common: GpuBuffer[] = [];
+			for (const [kind, words] of [
+				['geometry', world.packed.geometry],
+				['photon-materials', world.materials],
+			] as const) {
+				const table = await holdTable(held.device, kind, words, capacity);
+				if (typeof table === 'string') return refuse(table);
+				if (done) {
+					table.release();
+					return null;
+				}
+				own.shared.push(table);
+				common.push(table.buffer);
+			}
+			const buffers = await make({
 				launch: world.launch.byteLength,
 				heads: 4 * (PILOT_HEAD_BASE + headWords * lights.length),
 				roots: 4 * PILOT_ROOT_WORDS * room,
@@ -522,9 +536,8 @@ export function createGpuPilotSums(options: {
 				cells: 32 * leaves.length,
 				placeOf: 4 * room,
 			});
-			if (!made || done) return null;
-			device.queue.writeBuffer(made.geometry, 0, world.packed.geometry);
-			device.queue.writeBuffer(made.materials, 0, world.materials);
+			if (!buffers || done) return null;
+			const made: Lasting = { ...buffers, geometry: common[0]!, materials: common[1]! };
 			device.queue.writeBuffer(made.launch, 0, world.launch);
 			const cells = new Float32Array(8 * leaves.length);
 			for (const [i, { bounds, depth }] of leaves.entries())
