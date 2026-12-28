@@ -8,7 +8,7 @@
  * way. Where two surfaces lie in one plane, as a wall's top and the lid on it, rounding decides on
  * the CPU too which of them is met, so a World that has such places may differ in more paths. That
  * only excuses paths whose light stays where it was: light that lands in other cells is limited by
- * itself, whatever the total. Needs WebGPU. `KEEP=<folder>` keeps the planned solves and reuses them.
+ * itself, whatever the total. `ONLY=<part>` and `WORLDS=<names>` choose what is compared. Needs WebGPU. `KEEP=<folder>` keeps the planned solves and reuses them.
  */
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -74,7 +74,36 @@ const UNDECIDED = 0.01;
 const keep = process.env.KEEP;
 const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
 mkdirSync(folder, { recursive: true });
-const names = process.env.ONLY === 'sheets' ? [] : (process.env.WORLDS ?? 'samples,profiled,gallery,misty,far').split(',');
+const WORLDS = ['samples', 'profiled', 'gallery', 'misty', 'far'];
+const LIT = ['samples', 'profiled', 'gallery', 'misty'];
+/** The Worlds that each part looks at; `null` where it needs none. */
+const PARTS = {
+	rays: LIT,
+	gather: ['gallery', 'misty'],
+	'gather-repair': ['gallery', 'misty'],
+	sheets: null,
+	light: LIT,
+	pilots: LIT,
+	resident: LIT,
+	launch: ['far'],
+	replay: LIT,
+	repair: ['samples'],
+	'resident-repair': ['samples'],
+	compare: LIT,
+};
+const only = process.env.ONLY || null;
+if (only && !Object.hasOwn(PARTS, only)) throw new Error(`ONLY=${only} is none of ${Object.keys(PARTS).join(', ')}.`);
+const asked = process.env.WORLDS === undefined ? WORLDS : process.env.WORLDS.split(',');
+for (const name of asked) if (!WORLDS.includes(name)) throw new Error(`WORLDS names ${JSON.stringify(name)}, which is none of ${WORLDS.join(', ')}.`);
+const parts = only ? [only] : Object.keys(PARTS);
+/** Worlds that a part of this run looks at. The others are not planned. */
+const names = asked.filter((name) => parts.some((part) => PARTS[part]?.includes(name)));
+const worldsOf = (part) => (parts.includes(part) ? names.filter((name) => PARTS[part].includes(name)) : []);
+if (only && PARTS[only] && !names.length) throw new Error(`ONLY=${only} looks at ${PARTS[only].join(', ')}, and WORLDS has none of them.`);
+/** What each part reported. A part that was asked for and reported nothing has failed. */
+const reports = Object.fromEntries(parts.filter((part) => !PARTS[part] || worldsOf(part).length).map((part) => [part, 0]));
+if (!Object.keys(reports).length) throw new Error('Nothing was asked for.');
+const report = (part) => reports[part]++;
 let failed = false;
 try {
 	const started = performance.now();
@@ -116,10 +145,11 @@ try {
 		);
 		await page.goto(`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`);
 		await page.waitForFunction(() => window.compare, null, { timeout: 120_000 });
-		for (const name of process.env.ONLY && process.env.ONLY !== 'rays' ? [] : [...names.filter((name) => name !== 'far'), 'panes', 'dark-panes']) {
+		for (const name of parts.includes('rays') ? [...worldsOf('rays'), 'panes', 'dark-panes'] : []) {
 			const result = await page.evaluate(([world, rays]) => window.patchRays(world, rays), [name, Number(process.env.RAYS ?? (['gallery', 'misty'].includes(name) ? 32 : 256))]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			for (const [kind, limit] of Object.entries(RAYS)) {
+				report('rays');
 				const { rays, apart, sure, kinds, gpuMs, cpuMs, distance, tint, dimmed, faintest, share } = result[kind];
 				const pass = rays > 0 && apart <= limit.apart * rays && sure <= limit.sure * rays && distance <= limit.distance && tint <= limit.tint && (!name.endsWith('panes') || kind === 'shadows' || dimmed > 0) && share <= FAINT.share && (name !== 'dark-panes' || kind === 'shadows' || faintest < FAINT.under);
 				failed ||= !pass;
@@ -130,10 +160,11 @@ try {
 				console.log(`FAIL  ${name} rays refused ${JSON.stringify(result.refused)}`);
 			}
 		}
-		for (const name of process.env.ONLY && process.env.ONLY !== 'gather' ? [] : names.filter((name) => ['gallery', 'misty'].includes(name))) {
+		for (const name of worldsOf('gather')) {
 			const result = await page.evaluate(([world, cells]) => window.gathered(world, cells), [name, Number(process.env.CELLS ?? 3000)]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			for (const [id, { cells, apart, returned, samples, cpu, gpu, squares, moved, shown, glossy }] of Object.entries(result.kinds ?? {})) {
+				report('gather');
 				const pass = apart / cells <= GATHER.apart && returned === 0 && shown <= GATHER.shown * cpu && glossy.off <= GATHER.glossy && Math.abs(gpu - cpu) <= LIMITS.light * cpu + 3 * Math.sqrt(squares);
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gathered ${id.slice(-24)}  cells ${cells}  apart ${((100 * apart) / cells).toFixed(3)} %  returned ${returned}  samples ${samples}  light ${cpu.toPrecision(5)} → ${gpu.toPrecision(5)}, moved ${((100 * moved) / cpu).toFixed(3)} %  shown ${shown.toExponential(1)}  glossy power ${glossy.power.toPrecision(4)} off ${glossy.off.toExponential(1)}`);
@@ -141,9 +172,10 @@ try {
 			failed ||= !result.kinds;
 			console.log(JSON.stringify({ name, gpuMs: Math.round(result.gpuMs), cpuMs: Math.round(result.cpuMs), cells: result.cells, ...result.status }));
 		}
-		for (const name of process.env.ONLY && process.env.ONLY !== 'gather-repair' ? [] : names.filter((name) => ['gallery', 'misty'].includes(name))) {
+		for (const name of worldsOf('gather-repair')) {
 			const edits = await page.evaluate(([world, cells]) => window.gatherRepaired(world, cells), [name, Number(process.env.CELLS ?? 6000)]);
 			for (const { edit, ...sum } of edits) {
+				report('gather-repair');
 				const pass = sum.apart === 0 && sum.lit > 0 && sum.sameNotes && sum.refused === 0;
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gather repaired, ${edit}  ${JSON.stringify(sum)}`);
@@ -158,20 +190,21 @@ try {
 			failed ||= taken('nothing changed') !== 1 || !(taken('a bench moved') > 0 && taken('a bench moved') < 1) || taken('a sheet moved') > 0 || taken('other draws') > 0 || taken('moved out of the World') > 0;
 		}
 		// Seventeen sheets were one more than a record held; 130 are more than any holds.
-		for (const count of process.env.ONLY && !['gather', 'sheets'].includes(process.env.ONLY) ? [] : [16, 17, 40, 130]) {
+		for (const count of parts.includes('sheets') || parts.includes('gather') ? [16, 17, 40, 130] : []) {
 			const { watched, unwatched, incomplete, worst, fallback, asked, refused } = await page.evaluate((n) => window.manySheets(n), count);
+			report('sheets');
 			const most = Math.min(count, 128);
 			const pass = !refused && fallback === Math.floor(asked / 2) && asked > 0 && watched === most && unwatched === count - most && incomplete === count - most && worst <= SHEETS;
 			failed ||= !pass;
 			console.log(`${pass ? 'pass' : 'FAIL'}  ${count} sheets  evidence for ${watched}, unresolved ${unwatched}, reported ${incomplete}  worst off ${worst.toExponential(1)}  blocks on the CPU ${fallback} of ${asked}${refused ? `  refused ${refused}` : ''}`);
 		}
-		if (!process.env.ONLY || process.env.ONLY === 'resident') {
+		if (parts.includes('resident')) {
 			const { expected, totals } = await page.evaluate(() => window.domainOfDimCells());
 			const pass = totals.length > 0 && totals.every((total) => total === expected);
 			failed ||= !pass;
 			console.log(`${pass ? 'pass' : 'FAIL'}  a domain of dim cells holds ${[...new Set(totals)].join(', ')} of ${expected} W`);
 		}
-		for (const name of process.env.ONLY && process.env.ONLY !== 'light' ? [] : names.filter((name) => name !== 'far')) {
+		for (const name of worldsOf('light')) {
 			const { refused, worst, ...sum } = await page.evaluate(([world, roots]) => window.lit(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);
 			if (refused) {
 				failed = true;
@@ -179,6 +212,7 @@ try {
 				continue;
 			}
 			for (const [part, off] of Object.entries(worst)) {
+				report('light');
 				const pass = off <= (LIGHT[part] ?? LIGHT.other);
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} light on the GPU, ${part}  off ${off.toExponential(1)}`);
@@ -186,7 +220,7 @@ try {
 			failed ||= sum.checks > 0;
 			console.log(`      ${JSON.stringify(sum)}`);
 		}
-		if (!process.env.ONLY || process.env.ONLY === 'pilots') {
+		if (parts.includes('pilots')) {
 			const { sameInEveryOrder, cases } = await page.evaluate(() => window.pilotDecisions());
 			failed ||= !sameInEveryOrder;
 			console.log(`${sameInEveryOrder ? 'pass' : 'FAIL'}  made-up pilots add up alike in every order`);
@@ -195,7 +229,7 @@ try {
 				console.log(`${agrees ? 'pass' : 'FAIL'}  made-up pilots, ${name}  ESS ${ess.map((value) => value.toPrecision(9)).join(' and ')}${uncertain ? ', asked of the rows' : ''}`);
 			}
 		}
-		for (const name of !process.env.ONLY || process.env.ONLY === 'pilots' ? names.filter((name) => name === 'samples') : []) {
+		for (const name of worldsOf('pilots').filter((name) => name === 'samples')) {
 			const edits = await page.evaluate((world) => window.keptPilots(world), name);
 			for (const { edit, apart, ...sum } of edits) {
 				failed ||= apart.length > 0;
@@ -205,7 +239,7 @@ try {
 			failed ||= !whole;
 			console.log(`${whole ? 'pass' : 'FAIL'}  ${name} pilots kept in part after an edit, and all of them once it was undone`);
 		}
-		for (const name of process.env.ONLY && process.env.ONLY !== 'pilots' ? [] : names.filter((name) => name !== 'far')) {
+		for (const name of worldsOf('pilots')) {
 			const { refused, worst = {}, traced = {}, missing = [], ...sum } = await page.evaluate(([world, roots]) => window.pilots(world, roots), [name, Number(process.env.ROOTS ?? 4096)]);
 			if (refused) {
 				failed = true;
@@ -213,6 +247,7 @@ try {
 				continue;
 			}
 			for (const [part, off] of Object.entries(worst)) {
+				report('pilots');
 				const pass = off <= (part === 'region variances' ? PILOTS.variances : PILOTS.sums);
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} pilots, ${part}  off ${off.toExponential(1)}`);
@@ -226,7 +261,7 @@ try {
 			failed ||= !whole;
 			console.log(`${whole ? 'pass' : 'FAIL'}  ${name} pilots  ${JSON.stringify(sum)} ${missing.join('; ')}`);
 		}
-		for (const name of process.env.ONLY && process.env.ONLY !== 'resident' ? [] : names.filter((name) => name !== 'far')) {
+		for (const name of worldsOf('resident')) {
 			const result = await page.evaluate(([world, roots]) => window.resident(world, roots), [name, Number(process.env.ROOTS ?? RESIDENT_ROOTS[name] ?? 1024)]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			const limit = RESIDENT[name];
@@ -236,6 +271,7 @@ try {
 					console.log(`      ${name} resident ${sum.kind} ${id.slice(-24)} declined`);
 					continue;
 				}
+				report('resident');
 				const pass = !sum.refused && sum.undecided <= UNDECIDED * sum.roots && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} resident ${sum.kind} ${id.slice(-24)}  ${JSON.stringify(sum, (_, value) => (typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(3)) : value))}`);
@@ -248,27 +284,30 @@ try {
 			}
 			console.log(JSON.stringify({ name, refused: result.refused, leaves: result.leaves, ...result.status }));
 		}
-		for (const name of process.env.ONLY && process.env.ONLY !== 'launch' ? [] : names.filter((name) => name === 'far'))
+		for (const name of worldsOf('launch'))
 			for (const { sourceId, kind, exact, roots, gpu, cpu } of await page.evaluate((world) => window.launched(world), name)) {
 				const off = (a, share, error = 0) => (a.share - share) / Math.hypot(a.error, error);
 				const errors = [off(gpu, cpu.share, cpu.error), ...(exact === null ? [] : [off(gpu, exact), off(cpu, exact)])];
+				report('launch');
 				const pass = gpu.share > 0 && gpu.error < 0.03 * gpu.share && errors.every((error) => Math.abs(error) <= 4);
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} into the panes, ${kind} ${sourceId.slice(-24)}  roots ${roots}  share GPU ${gpu.share.toExponential(3)} ± ${gpu.error.toExponential(1)}, CPU ${cpu.share.toExponential(3)}, exact ${exact?.toExponential(3) ?? '-'}  off by ${errors.map((e) => e.toFixed(1)).join(', ')} s.e.`);
 			}
-		for (const name of process.env.ONLY && process.env.ONLY !== 'replay' ? [] : names.filter((name) => name !== 'far')) {
+		for (const name of worldsOf('replay')) {
 			// Repair takes away single paths: these have no limit but nothing.
 			const result = await page.evaluate(([world, blocks]) => window.replayed(world, blocks), [name, Number(process.env.BLOCKS ?? 64)]);
 			for (const [how, { roots, differ, named, changed, missed, examples }] of Object.entries(result)) {
+				report('replay');
 				const wrong = differ ? Object.values(differ).reduce((a, b) => a + b, 0) : missed;
 				failed ||= !(roots > 0) || wrong > 0;
 				console.log(`${wrong ? 'FAIL' : 'pass'}  ${name} again, ${how}  roots ${roots}  ${differ ? `differ ${wrong} ${JSON.stringify(differ)}` : `named ${named}  changed ${changed}  changed without a name ${missed}`}`);
 				if (wrong) console.log(JSON.stringify(examples).slice(0, Number(process.env.SHOW ?? 1500)));
 			}
 		}
-		for (const name of !process.env.ONLY || process.env.ONLY === 'repair' ? names.filter((name) => name === 'samples') : []) {
+		for (const name of worldsOf('repair')) {
 			let kept = 0;
 			for (const { edit, example, ...sum } of await page.evaluate((world) => window.repaired(world), name)) {
+				report('repair');
 				const pass = sum.blocks > 0 && sum.apart === 0;
 				failed ||= !pass;
 				kept += sum.kept;
@@ -277,9 +316,10 @@ try {
 			// A repair that repairs nothing would be exact too.
 			failed ||= !kept;
 		}
-		for (const name of !process.env.ONLY || process.env.ONLY === 'resident-repair' ? names.filter((name) => name === 'samples') : []) {
+		for (const name of worldsOf('resident-repair')) {
 			const edits = await page.evaluate(([world, roots]) => window.repairedResident(world, roots), [name, Number(process.env.ROOTS ?? PREFIX)]);
 			for (const { edit, apart, ...sum } of edits) {
+				report('resident-repair');
 				failed ||= apart.length > 0;
 				console.log(`${apart.length ? 'FAIL' : 'pass'}  ${name} resident repaired, ${edit}  ${JSON.stringify(sum)}${apart.length ? ` apart in ${apart.join('; ')}` : ''}`);
 			}
@@ -288,7 +328,7 @@ try {
 			// Light that an edit leaves alone stays in the buffers that it was in.
 			failed ||= !some(({ pages, backing }) => pages.kept > pages.replaced && pages.replaced > 0 && backing.same > 0) || some(({ backing }) => backing.other > 0);
 		}
-		for (const name of process.env.ONLY && process.env.ONLY !== 'compare' ? [] : names.filter((name) => name !== 'far')) {
+		for (const name of worldsOf('compare')) {
 			const result = await page.evaluate(([world, blocks]) => window.compare(world, blocks), [
 				name,
 				Number(process.env.BLOCKS ?? BLOCKS[name]),
@@ -300,6 +340,7 @@ try {
 				continue;
 			}
 			for (const [id, { kind, roots, returned, reasons, balance, light }] of Object.entries(result.bySource)) {
+				report('compare');
 				const apart = Object.values(reasons).reduce((a, b) => a + b, 0) / roots;
 				const shift = light.cpu ? light.apart / light.cpu : light.gpu ? 1 : 0;
 				const pass =
@@ -321,7 +362,12 @@ try {
 		await browser.close();
 		await server.close();
 	}
-	console.log(JSON.stringify({ problemMs, all: Math.round(performance.now() - started) }));
+	for (const [part, count] of Object.entries(reports))
+		if (!count) {
+			failed = true;
+			console.log(`FAIL  ${part} compared nothing`);
+		}
+	console.log(JSON.stringify({ reports, problemMs, all: Math.round(performance.now() - started) }));
 } finally {
 	if (!keep) rmSync(folder, { recursive: true, force: true });
 }
