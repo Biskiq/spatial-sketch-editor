@@ -1385,7 +1385,7 @@ export function createGpuResidentPhotons(options: {
 								};
 								let from = 0;
 								for (const { r, slice, dirty } of parts) {
-									for (let first = 0; first < dirty.length;) {
+									for (let first = 0; first < dirty.length; ) {
 										if (stopped() || done || failure) return false;
 										const fits = 64 * Math.max(1, Math.round(pace.units / 64));
 										if (units >= fits || pieces.length === REPAIR_PARTS) await flush();
@@ -1611,7 +1611,7 @@ export function createGpuResidentPhotons(options: {
 							continue;
 						}
 						device.queue.writeBuffer(asked, 0, built.asked);
-						for (let first = 0; first < totalAsk;) {
+						for (let first = 0; first < totalAsk; ) {
 							if (stopped() || done || failure) return null;
 							const fits = 64 * Math.max(1, Math.round(pace.units / 64));
 							const piece = Math.min(fits, totalAsk - first);

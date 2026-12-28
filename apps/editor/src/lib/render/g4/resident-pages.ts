@@ -229,11 +229,7 @@ export function throughPlaces(first: CellPlaces, then: CellPlaces): CellPlaces {
  * For every page of the present World the page of an earlier one that has the same leaves, all of them
  * and no others; `NO_PLACE` without one. Leaves of a page come by name, so the same are in one order.
  */
-export function samePages(
-	then: PageTable,
-	now: PageTable,
-	{ words }: CellPlaces,
-): Uint32Array {
+export function samePages(then: PageTable, now: PageTable, { words }: CellPlaces): Uint32Array {
 	const same = new Uint32Array(now.pageCount).fill(NO_PLACE);
 	for (const { pageId, leafStart, leafEnd } of then.pages) {
 		const page = words[2 * then.pageLeaves[leafStart]! + 1]!;

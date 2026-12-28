@@ -64,10 +64,7 @@ export const pilotHostBytes = ({
 	paths,
 }: Pick<KeptPilots, 'objects' | 'lights' | 'leafIds' | 'paths'>) =>
 	sumOf(objects, ([path, { is }]) => OBJECT_BYTES + stringBytes(path) + stringBytes(is)) +
-	sumOf(
-		lights,
-		([id, { waves }]) => OBJECT_BYTES + stringBytes(id) + sumOf(waves, stringBytes),
-	) +
+	sumOf(lights, ([id, { waves }]) => OBJECT_BYTES + stringBytes(id) + sumOf(waves, stringBytes)) +
 	sumOf(leafIds, stringBytes) +
 	sumOf(paths, stringBytes);
 
@@ -134,9 +131,7 @@ export function createKeptPilots(owner: string, capacity?: OpticalCapacity) {
 		},
 		/** Room for as much, or `null`. It is charged before it is made. */
 		reserve: (bytes: CapacityBytes): CapacityLease | null | undefined =>
-			capacity
-				? capacity.reserve(owner, bytes, 'reproducible-cache', RECOMPUTE_MS)
-				: undefined,
+			capacity ? capacity.reserve(owner, bytes, 'reproducible-cache', RECOMPUTE_MS) : undefined,
 		/** Takes them over with their charge, unless all was let go of since their solve began. */
 		keep(pilots: KeptPilots, lease: CapacityLease | null, born: PilotLife): void {
 			const entry: Entry = {

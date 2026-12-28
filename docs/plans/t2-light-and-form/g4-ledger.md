@@ -11,7 +11,7 @@
 ### Current handoff
 
 - **Base** — accepted CP3B `212ff3440`, reviewed CP3C candidate `83f289893`. Branch `feat/g4-gpu-completion`.
-- **State** — production head `56f5fe0fe`. Nothing since `83f289893` has independent acceptance.
+- **State** — production head `56f5fe0fe`. Four source files were only reformatted after it, for CI. Run `npm run lint:ci` before a push, since `biome lint` does not check the format. Nothing since `83f289893` has independent acceptance.
 - **Checks at this head** — 298 architecture and 1,060 `g4` tests, types (one old error in `scene-model-mounted.test.ts`) and lint pass. All 116 `gpu-parity` comparisons pass. The full render run passed 3,051 of 3,052. `display-denoiser.test.ts` failed once there, on a fixed 20 ms wait, and passed five times alone. The cause is not proved. GPU `rays`, `sheets` and `resident-repair` pass on samples, `gather`, `light`, `pilots` and `resident` on samples and gallery, `gather-repair` on gallery and misty. `profiled`, `far` and the other misty cases were not run. `ONLY` takes one name. A list runs nothing and still exits 0.
 - **Mounted evidence** — [eight clean runs](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3c1-arms.json) at `56f5fe0fe`, one of each, 16 GB M2. The control refuses all sixteen places where an earlier World is looked up and counts what each would have found. It keeps the aims of paths, which choose the estimator, and the exchange rays when nothing moved, as at the hour. Flux, field noise, terminal summaries and cell counts are identical in all ten pairs. Cell by cell equality is checked by the GPU and unit tests, not here. Cold runs of the two arms do the same work and differ by up to 3.1 s, so smaller differences say nothing.
 

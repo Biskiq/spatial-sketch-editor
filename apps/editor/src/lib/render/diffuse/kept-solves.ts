@@ -38,7 +38,8 @@ export function createKeptSolves<Told>(capacity?: OpticalCapacity) {
 		if (!entries.length) return [];
 		const solves = [present?.solve ?? null, ...entries.map(({ kept }) => kept.solve)];
 		const known = sized.find(
-			(one) => one.solves.length === solves.length && one.solves.every((own, i) => own === solves[i]),
+			(one) =>
+				one.solves.length === solves.length && one.solves.every((own, i) => own === solves[i]),
 		);
 		if (known) return known.each;
 		const each = unsharedSolveBytes(solves[0]!, solves.slice(1).toReversed() as DiffuseSolve[]);
