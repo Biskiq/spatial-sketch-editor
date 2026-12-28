@@ -4214,8 +4214,8 @@ async function runProductionSession(
 					own.push(traced);
 				} else {
 					// It was traced before the light had to come here.
-					const { kept, mirror } = traced;
-					traced = await mirror(halted);
+					const { kept } = traced;
+					traced = await traced.mirror(halted);
 					kept.letGo();
 				}
 			}

@@ -155,6 +155,54 @@ export function rowsNow(
 	);
 }
 
+/** What of the receivers is needed to bring light here. */
+type MirrorPlaces = Pick<
+	PackedReceiverPlaces,
+	'leafIds' | 'domainKeys' | 'leafDomainIndex' | 'leafCount'
+>;
+/** The World that light was traced in, as far as it tells one from another. */
+export type TracedWorld = {
+	readonly key: string;
+	readonly objects: WorldObjects;
+	readonly places: MirrorPlaces;
+	/** Host memory, by estimate. */
+	readonly bytes: number;
+};
+
+export function tracedWorldOf(
+	key: string,
+	objects: WorldObjects,
+	{ leafIds, domainKeys, leafDomainIndex, leafCount }: MirrorPlaces,
+): TracedWorld {
+	let bytes = leafDomainIndex.byteLength;
+	for (const id of leafIds) bytes += 16 + 2 * id.length;
+	for (const id of domainKeys) bytes += 16 + 2 * id.length;
+	for (const [path, { is }] of objects) bytes += 160 + 2 * (path.length + is.length);
+	// Without the packed table, which only the trace reads.
+	return { key, objects, places: { leafIds, domainKeys, leafDomainIndex, leafCount }, bytes };
+}
+
+const alike = (a: ArrayLike<unknown>, b: ArrayLike<unknown>) => {
+	if (a === b) return true;
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+};
+
+export function sameTracedWorld(a: TracedWorld, b: TracedWorld): boolean {
+	if (a === b) return true;
+	if (a.key !== b.key || a.objects.size !== b.objects.size) return false;
+	for (const [path, now] of a.objects) {
+		const then = b.objects.get(path);
+		if (then?.is !== now.is || !alike(then.min, now.min) || !alike(then.max, now.max)) return false;
+	}
+	return (
+		alike(a.places.leafIds, b.places.leafIds) &&
+		alike(a.places.domainKeys, b.places.domainKeys) &&
+		alike(a.places.leafDomainIndex, b.places.leafDomainIndex)
+	);
+}
+
 /**
  * Derive a conservative physical upper bound on a single root's deposited channel magnitude
  * from the source's calibrated radiance/irradiance, aperture/emitter area, importance-sampling
@@ -456,11 +504,12 @@ export function createGpuResidentPhotons(options: {
 	// Bounded exact-key Undo cache (LRU of 2 worlds per source slice, accounted in OpticalCapacity).
 	type UndoEntry = {
 		readonly exactKey: string;
+		readonly launchKey: string;
+		readonly world: TracedWorld;
 		readonly light: Omit<ResidentPhotonLight, 'elapsedMs'>;
 		readonly bytes: number;
 	};
 	const undoBySlot = new Map<string, UndoEntry[]>();
-	let undoBytes = 0;
 	let undoLease: CapacityLease | null = null;
 	let undoCharging = false;
 	const UNDO_CACHE_ID = 'gpu-resident-photons-undo';
@@ -469,7 +518,6 @@ export function createGpuResidentPhotons(options: {
 	const releaseUndo = () => {
 		for (const list of undoBySlot.values()) for (const { light } of list) light.kept.letGo();
 		undoBySlot.clear();
-		undoBytes = 0;
 		if (!undoLease) return;
 		capacity?.unregisterCache(UNDO_CACHE_ID);
 		undoLease.release();
@@ -479,6 +527,23 @@ export function createGpuResidentPhotons(options: {
 	/** Charged with the light itself, which others may hold as well. */
 	const undoGpuBytes = () =>
 		lightBytes([...undoBySlot.values()].flat().map(({ light }) => light.kept));
+
+	/** The same World as light is kept for already, so that it is held once. */
+	const keptWorldLike = (traced: TracedWorld): TracedWorld => {
+		for (const list of undoBySlot.values())
+			for (const { world } of list) if (sameTracedWorld(world, traced)) return world;
+		return traced;
+	};
+
+	/** Host memory of all that is kept, with each World counted once. */
+	const undoHostBytes = (): number => {
+		const all = [...undoBySlot.values()].flat();
+		const worlds = new Set(all.map(({ world }) => world));
+		return (
+			all.reduce((sum, { bytes }) => sum + bytes, 0) +
+			[...worlds].reduce((sum, { bytes }) => sum + bytes, 0)
+		);
+	};
 
 	/** What of the light is free with one more cache, once `gone` have let go of theirs. */
 	const freedWith = (gone: ReadonlySet<string>, own: KeptLight | null, id: string): number => {
@@ -491,7 +556,7 @@ export function createGpuResidentPhotons(options: {
 
 	const syncUndoCharge = (): boolean => {
 		if (!capacity) return true;
-		const wanted = { gpu: 0, cpu: Math.max(4096, undoBytes) };
+		const wanted = { gpu: 0, cpu: Math.max(4096, undoHostBytes()) };
 		undoCharging = true;
 		const fits = undoLease
 			? undoLease.resize(wanted)
@@ -517,7 +582,7 @@ export function createGpuResidentPhotons(options: {
 	/** Keeps the light of a source for the World it was traced in: an LRU of 2 a prefix. */
 	const rememberLight = (
 		slotKey: string,
-		exactKey: string,
+		{ exactKey, launchKey, world }: Pick<UndoEntry, 'exactKey' | 'launchKey' | 'world'>,
 		light: Omit<ResidentPhotonLight, 'elapsedMs'>,
 	) => {
 		const bytes = 4096 + (light.settled?.byteLength ?? 0) + 512 * light.undecidedDeposits.length;
@@ -526,15 +591,13 @@ export function createGpuResidentPhotons(options: {
 		const drop = (at: number) => {
 			const [gone] = list.splice(at, 1);
 			if (!gone) return;
-			undoBytes -= gone.bytes;
 			gone.light.kept.letGo();
 		};
 		const same = list.findIndex((entry) => entry.exactKey === exactKey);
 		if (same >= 0) drop(same);
 		while (list.length >= MAX_UNDO_PER_SLOT) drop(list.length - 1);
 		light.kept.hold();
-		list.unshift({ exactKey, light, bytes });
-		undoBytes += bytes;
+		list.unshift({ exactKey, launchKey, world, light, bytes });
 		if (!syncUndoCharge()) drop(0);
 	};
 
@@ -716,6 +779,7 @@ export function createGpuResidentPhotons(options: {
 				readonly leafIdsHash: string;
 				readonly worldKey: string;
 				readonly looksKey: string;
+				readonly traced: TracedWorld;
 				readonly objects: WorldObjects;
 				readonly grid: SpatialNoteGrid;
 				readonly paths: readonly string[];
@@ -897,6 +961,7 @@ export function createGpuResidentPhotons(options: {
 					leafIdsHash,
 					worldKey,
 					looksKey,
+					traced: keptWorldLike(tracedWorldOf(worldKey, currentObjects, places)),
 					objects: currentObjects,
 					grid: spatialGrid,
 					paths: packed.paths,
@@ -973,6 +1038,7 @@ export function createGpuResidentPhotons(options: {
 					leafIdsHash,
 					worldKey,
 					looksKey,
+					traced,
 					objects: currentObjects,
 					grid: spatialGrid,
 					uniformsBase,
@@ -1012,7 +1078,13 @@ export function createGpuResidentPhotons(options: {
 				);
 				const undoList = undoBySlot.get(slotKey);
 				if (undoList) {
-					const hitIdx = undoList.findIndex((entry) => entry.exactKey === exactKey);
+					// A hash finds it. What it was traced in says whether it is the same.
+					const hitIdx = undoList.findIndex(
+						(entry) =>
+							entry.exactKey === exactKey &&
+							entry.launchKey === launchKey &&
+							sameTracedWorld(entry.world, traced),
+					);
 					if (hitIdx >= 0) {
 						const hit = undoList[hitIdx]!;
 						if (hitIdx > 0) {
@@ -2061,17 +2133,9 @@ export function createGpuResidentPhotons(options: {
 						undecidedDeposits,
 						undecidedCount: undecidedList.length,
 						totalRoots,
-						mirror: (over) =>
-							mirrorOf({
-								device,
-								ops,
-								light,
-								places,
-								replicates,
-								stopped: over ?? stopped,
-							}),
+						mirror: mirrorBy({ device, ops, places: traced.places, replicates }),
 					};
-					rememberLight(slotKey, exactKey, light);
+					rememberLight(slotKey, { exactKey, launchKey, world: traced }, light);
 					handed = true;
 					return { ...light, elapsedMs: performance.now() - t0 };
 				} finally {
@@ -2105,6 +2169,18 @@ export function createGpuResidentPhotons(options: {
 		},
 	};
 
+	/**
+	 * How light is brought here later on. Made apart from the trace, so that light which is kept keeps
+	 * nothing else of the trace alive.
+	 */
+	function mirrorBy(
+		by: Pick<Parameters<typeof mirrorOf>[0], 'device' | 'ops' | 'places' | 'replicates'>,
+	): ResidentPhotonLight['mirror'] {
+		return function (this: Omit<ResidentPhotonLight, 'elapsedMs'>, stopped = () => false) {
+			return mirrorOf({ ...by, light: this, stopped });
+		};
+	}
+
 	/** Brings what photons left to the CPU, for whoever cannot read it where it is. */
 	async function mirrorOf({
 		device,
@@ -2117,7 +2193,7 @@ export function createGpuResidentPhotons(options: {
 		readonly device: GpuDevice;
 		readonly ops: ResidentFieldGpuOps;
 		readonly light: Omit<ResidentPhotonLight, 'elapsedMs'>;
-		readonly places: PackedReceiverPlaces;
+		readonly places: MirrorPlaces;
 		readonly replicates: number;
 		readonly stopped: () => boolean;
 	}): Promise<ResidentPhotonSourceResult | null> {
