@@ -1,4 +1,5 @@
 /** Plans two solves with budgeted paths and writes them down: `vite-node problem.ts <folder> <name>`. */
+import { PROFILE } from '../gpu-parity/profile';
 import { writeFileSync } from 'node:fs';
 import { BoxGeometry, DoubleSide, Mesh, MeshStandardMaterial, PlaneGeometry, SphereGeometry } from 'three';
 import { createDiffuseHost, type DiffuseJob } from '$lib/render/diffuse/host';
@@ -122,7 +123,8 @@ async function far(): Promise<World> {
 }
 
 /** Every kind of light and of surface that the kernels trace, in one small World. */
-async function* samples(): AsyncGenerator<World & { readonly name: string }> {
+/** `profiled`: its near lamps have a measured profile, one of them within a cone. */
+async function* samples(profiled = false): AsyncGenerator<World & { readonly name: string }> {
 	const surface = (over: Partial<SurfaceShading> = {}): SurfaceShading => ({
 		rho: [0, 0, 0],
 		f0: [0, 0, 0],
@@ -159,10 +161,11 @@ async function* samples(): AsyncGenerator<World & { readonly name: string }> {
 		sky: null,
 		lights: [
 			{ kind: 'distant', key: 'sun', direction: down, irradiance: [10, 9, 8] },
-			{ kind: 'point', key: 'bulb', position: [0.5, 1.8, 0.6], intensity: [5, 5, 5], range: 9 },
+			{ kind: 'point', key: 'bulb', position: [0.5, 1.8, 0.6], intensity: [5, 5, 5], range: 9, ...(profiled && { profile: PROFILE }) },
 			{
 				kind: 'point',
 				key: 'spot',
+				...(profiled && { profile: PROFILE }),
 				position: [-0.6, 1.8, 0.4],
 				intensity: [8, 7, 6],
 				cone: { axis: [0, -1, 0], cosOuter: 0.6, cosInner: 0.8 },
@@ -283,7 +286,10 @@ const [first, ...edits] = await (async () => {
 	if (name === 'gallery') return [{ name, ...(await plan(await gallery())) }];
 	if (name === 'misty') return [{ name, ...(await plan(await gallery(true))) }];
 	if (name === 'far') return [{ name, ...(await plan(await far())) }];
-	for await (const world of samples()) states.push({ name: world.name, ...(await plan(world)) });
+	for await (const world of samples(name === 'profiled')) {
+		states.push({ name: world.name, ...(await plan(world)) });
+		if (name === 'profiled') break;
+	}
 	return states;
 })();
 const problem: PhotonProblem = { ...first!, edits };

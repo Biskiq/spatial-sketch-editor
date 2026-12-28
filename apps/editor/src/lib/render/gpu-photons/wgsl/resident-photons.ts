@@ -19,6 +19,7 @@ import { NO_CASTER, ROOT_STATE, ROULETTE_POWER } from '../../g4/photon-records';
 import { RESIDENT_EVENT_LIMIT } from '../../g4/resident-pages';
 import { CHART_ROWS, NON_SEPARABLE_U } from '../receiver-places';
 import { airWgsl } from '../../gpu-view/wgsl/air';
+import { profileWgsl } from '../../gpu-view/wgsl/profile';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
 import { LANES_WGSL, STRIDE } from './lanes';
 import { FOGGED_WGSL, OCCURRENCE, ROULETTE_START, SOURCE_FLAG } from './photons';
@@ -1076,6 +1077,7 @@ export const RESIDENT_PHOTON_PROGRAM = [
 	SCATTER_WGSL,
 	LANES_WGSL,
 	SHEET_WGSL,
+	profileWgsl('launch'),
 	LAUNCH_WGSL,
 	airWgsl('launch', 'u.rects + 3u * u.rectCount'),
 	RESIDENT_WALK_WGSL,

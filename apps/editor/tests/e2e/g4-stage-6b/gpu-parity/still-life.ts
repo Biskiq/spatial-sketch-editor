@@ -12,6 +12,7 @@ import { lambert } from '../../../lib/render/diffuse/fixtures';
 import { freeze } from './freeze';
 import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
 import { gallerySources } from './gallery-sources';
+import { PROFILE } from './profile';
 import { MISTY_LIFE, STILL_LIFE } from './trace';
 
 const [folder, kind] = process.argv.slice(2);
@@ -87,7 +88,7 @@ if (misty) {
 			...lights.filter((light) => light.kind === 'distant'),
 			// This one has no clouds before it, but the fog that it lights has.
 			{ kind: 'distant', key: 'beam', direction: [x, y, z], irradiance: [2e4, 1e4, 1e4] },
-			{ kind: 'point', key: 'bulb', position: [-0.9, 0.7, 0.4], intensity: [3e3, 4e3, 5e3], range: 6 },
+			{ kind: 'point', key: 'bulb', position: [-0.9, 0.7, 0.4], intensity: [3e3, 4e3, 5e3], range: 6, profile: PROFILE },
 			{
 				kind: 'rect',
 				key: 'panel',

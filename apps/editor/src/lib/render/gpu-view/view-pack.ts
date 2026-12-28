@@ -16,7 +16,7 @@ import {
 	type AimTree,
 } from './aim-tree';
 import { packClosure, packPatchLight } from './closure-pack';
-import { lightRefusal, packLights } from './light-pack';
+import { packLights } from './light-pack';
 import { materialRefusal, packMaterialsSteps } from './material-pack';
 import { packDaylight } from './daylight-pack';
 import {
@@ -77,9 +77,7 @@ export function* packWorldSteps(
 ): Generator<undefined, PackedWorld | { readonly refused: string }, undefined> {
 	const state = ctx.closure?.state?.();
 	const early =
-		sceneRefusal(ctx.scene) ??
-		lightRefusal(sources) ??
-		(caustic && (state ? causticRefusal(caustic) : 'no-closure'));
+		sceneRefusal(ctx.scene) ?? (caustic && (state ? causticRefusal(caustic) : 'no-closure'));
 	if (early) return { refused: early };
 	if (state && state.patches.length > MOST_PATCHES) return { refused: 'patch-count' };
 	const scene = packScene(ctx.scene);

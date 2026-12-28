@@ -18,6 +18,7 @@ import {
 	ROULETTE_POWER,
 } from '../../g4/photon-records';
 import { airWgsl } from '../../gpu-view/wgsl/air';
+import { profileWgsl } from '../../gpu-view/wgsl/profile';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
 import { LANES_WGSL, STRIDE, TABLES_WGSL } from './lanes';
 import { SHEET_WGSL } from './sheet';
@@ -659,6 +660,7 @@ export const PHOTON_PROGRAM = [
 	SCATTER_WGSL,
 	LANES_WGSL,
 	SHEET_WGSL,
+	profileWgsl('launch'),
 	LAUNCH_WGSL,
 	airWgsl('launch', 'u.rects + 3u * u.rectCount'),
 	WALK_WGSL,

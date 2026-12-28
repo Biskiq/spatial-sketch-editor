@@ -1,5 +1,6 @@
 /** WS8 · lamps, sun and sky (\`transport/lights.ts\`). */
 import { airWgsl } from './air';
+import { profileWgsl } from './profile';
 import { coneSolidAngle } from '../../emitters/sampling';
 import { DISTANT_ANGULAR_RADIUS } from '../../transport/lights';
 
@@ -34,6 +35,7 @@ const AIR_AT = 'u.skyImage + select(0u, 3u + u.skyWidth * u.skyHeight, u.skyWidt
 
 export const WORLD_WGSL = /* wgsl */ `
 ${airWgsl('world', AIR_AT)}
+${profileWgsl('world')}
 const L_SKY = 0u; const L_DISTANT = 1u; const L_POINT = 2u; const L_RECT = 3u;
 /** Solid angle of the sun's disc. */
 const DISC = ${coneSolidAngle(DISTANT_ANGULAR_RADIUS).toExponential(9)};
@@ -76,6 +78,7 @@ fn pointFalloff(l: u32, d: f32, to: vec3f) -> f32 {
 		let c = -dot(to, r3.xyz);
 		v *= select(select(0., 1., c >= r3.w), smoothstep(r3.w, max(r4.x, r3.w + 1e-6), c), r4.x > r3.w);
 	}
+	if (r4.z != 0.) { v *= profileFactor(u.lights + u32(r4.z), -to); }
 	return v;
 }
 /** What a near light would send here, unblocked and face on. */

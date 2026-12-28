@@ -1,4 +1,6 @@
 /** WS9 · what the photon kernels read: materials, sources and what each path is asked to do. */
+import { pointProposalFor } from '../g4/forward-emission';
+import { profileRows } from '../gpu-view/profile-pack';
 import { airRows } from '../gpu-view/air-pack';
 import { coneSolidAngle, emitterArea, emitterNormal, type RectEmitter } from '../emitters/sampling';
 import type { AdmittedForwardSource } from '../g4/forward-source-admission';
@@ -36,7 +38,6 @@ export function sourceRefusal(ctx: ForwardTransportContext): string | null {
 	if (ctx.skyCasterGuide) return 'sky-caster-guide';
 	if ((ctx.opaqueProposalMode ?? 's-only-proposal') !== 's-only-proposal') return 'proposal-mode';
 	if (source.kind === 'emissive-mesh') return 'emissive-mesh';
-	if (source.kind === 'point' && source.light.profile) return 'profiled-light';
 	const reach = reachOf(source);
 	if (reach && startsInGlass(scene, reach.center, reach.half)) return 'starts-in-glass';
 	return null;
@@ -303,7 +304,7 @@ function packSource(rows: Rows, ctx: ForwardTransportContext, paths: readonly st
 			break;
 		}
 		case 'point': {
-			const { position, intensity, cone, decay = 2, range = 0 } = source.light;
+			const { position, intensity, cone, profile, decay = 2, range = 0 } = source.light;
 			rows.floats(at + 2, [...position, 0]);
 			rows.floats(at + 3, [...(cone?.axis ?? [0, 1, 0]), 0]);
 			light(intensity, 0);
@@ -312,6 +313,21 @@ function packSource(rows: Rows, ctx: ForwardTransportContext, paths: readonly st
 				rows.floats(at + 6, [cone.cosInner], 3);
 			}
 			rows.floats(at + 7, [decay, range]);
+			const proposal = pointProposalFor(source);
+			if (!profile || !proposal) break;
+			const table = profileRows(profile);
+			const shape = rows.add(table.length / 4);
+			rows.floats(shape, table);
+			const { cdf, mass, omega, totalMass, uniformShare } = proposal;
+			const ways = rows.add(cdf.length / 2);
+			for (let i = 0; i < cdf.length; i++)
+				rows.floats(
+					ways + (i >> 1),
+					[cdf[i]!, totalMass > 0 ? mass[i]! / (totalMass * omega[i]!) : 0],
+					2 * (i & 1),
+				);
+			rows.words(at + 8, [shape, ways]);
+			rows.floats(at + 7, [1 - uniformShare], 3);
 			break;
 		}
 		case 'rect':

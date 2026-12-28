@@ -2,6 +2,7 @@
 import type { LightSet } from '../transport/lights';
 import type { DiffuseSources } from '../diffuse/types';
 import { airRows, scatterRows } from './air-pack';
+import { profileRows } from './profile-pack';
 import { SKY_COLUMNS, SKY_ROWS } from '../transport/sky-sampler';
 
 /** Groups of four floats of one light. */
@@ -20,13 +21,9 @@ export type PackedLights = {
 	readonly skyHeight: number;
 };
 
-/** Why the GPU cannot draw light from these sources, or `null`. */
-export function lightRefusal(sources: DiffuseSources): string | null {
-	return sources.lights.some((l) => l.kind === 'point' && l.profile) ? 'profiled-light' : null;
-}
-
 export function packLights(sources: DiffuseSources, set: LightSet): PackedLights {
 	const rows: number[] = [];
+	const profiles: { readonly at: number; readonly table: Float32Array }[] = [];
 	const isNear = (kind: string) => kind === 'point' || kind === 'rect';
 	const ordered = [
 		...set.lights.filter((l) => !isNear(l.kind)),
@@ -51,7 +48,9 @@ export function packLights(sources: DiffuseSources, set: LightSet): PackedLights
 				...new Array<number>(8).fill(0),
 			);
 		else if (light.kind === 'point') {
-			const { position, intensity, decay, range, cone, shadow } = light.light;
+			const { position, intensity, decay, range, cone, shadow, profile } = light.light;
+			// Where its table begins is known once all lights are there.
+			if (profile) profiles.push({ at: rows.length + 18, table: profileRows(profile) });
 			rows.push(
 				kind,
 				0,
@@ -84,6 +83,10 @@ export function packLights(sources: DiffuseSources, set: LightSet): PackedLights
 				0,
 			);
 		}
+	}
+	for (const { at, table } of profiles) {
+		rows[at] = rows.length / 4;
+		for (const value of table) rows.push(value);
 	}
 	const skyTable = rows.length / 4;
 	const sky = ordered.find((l) => l.kind === 'sky');
