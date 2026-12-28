@@ -359,6 +359,58 @@ function fluxTargetFraction(regionKind: Ws6RegionKind): number {
 }
 
 /**
+ * What `createWs6FluxObjective` makes of nonnegative light at the gains of the pilot, from the variance
+ * and the mean of each source in the order of `sourceIds`, which is that of their names. A plan has a
+ * hundred thousand of these, so the parts are not sealed one by one. `null` when it is for the checked
+ * constructor to say what is wrong.
+ */
+export function plainWs6FluxObjective(input: {
+	readonly objectiveId: string;
+	readonly regionId: string;
+	readonly regionKind: Ws6RegionKind;
+	readonly sourceIds: readonly string[];
+	readonly pilots: readonly Ws6PilotMoments[];
+	readonly chartAbsoluteFlux: number;
+}): Ws6AllocationObjective | null {
+	const { sourceIds, pilots, regionKind, chartAbsoluteFlux } = input;
+	if (!input.objectiveId || !input.regionId || !sourceIds.length) return null;
+	const vBySource: Record<string, number> = {};
+	const deterministicZeroSources: string[] = [];
+	let pilotAbsolute = 0;
+	for (let i = 0; i < sourceIds.length; i++) {
+		const { roots, mean, variance, allZero, absoluteMean = Math.abs(mean) } = pilots[i]!;
+		if (!Number.isSafeInteger(roots) || roots < 2 || !(variance >= 0) || variance === Infinity)
+			return null;
+		if (!Number.isFinite(mean) || !(absoluteMean >= 0 && absoluteMean < Infinity)) return null;
+		if (allZero && variance !== 0) return null;
+		vBySource[sourceIds[i]!] = variance;
+		if (allZero || (variance === 0 && mean === 0)) deterministicZeroSources.push(sourceIds[i]!);
+		pilotAbsolute += Math.abs(mean);
+	}
+	const fraction = fluxTargetFraction(regionKind);
+	const floor = regionKind === 'chart-component' ? 0 : 0.01 * chartAbsoluteFlux;
+	const target = fraction * pilotAbsolute;
+	const floored = floor > target;
+	if (!(chartAbsoluteFlux >= 0 && Math.max(floor, pilotAbsolute) < Infinity)) return null;
+	return {
+		objectiveId: input.objectiveId,
+		kind: 'flux',
+		regionId: input.regionId,
+		regionKind,
+		target: floored ? floor : target,
+		targetFraction: fraction,
+		scaleFloorApplied: floored,
+		scaleFloorValue: floor,
+		sparseRequired: false,
+		sparseReasons: [],
+		sparseSources: [],
+		pilotScale: pilotAbsolute,
+		vBySource,
+		deterministicZeroSources,
+	};
+}
+
+/**
  * Flux/regional objective: 3% for other regions, 2% at footprints and 0.75% at
  * D1 patches. Local objectives take a 1% chart absolute flux scale floor;
  * the whole-chart objective omits that floor.
@@ -1205,6 +1257,12 @@ export function* allocateWs6TargetsSteps(
 		perSourceZeroOnly.set(source.sourceId, true);
 	}
 	let costed = 0;
+	const sourceCount = sortedSources.length;
+	const ids = sortedSources.map(({ sourceId }) => sourceId);
+	const work = sortedSources.map(({ validationWork }) => validationWork);
+	const desired = new Array<number>(sourceCount).fill(WS6_BASE_ROOTS);
+	const zeroOnly = new Array<boolean>(sourceCount).fill(true);
+	const variances = new Array<number>(sourceCount).fill(0);
 	for (const objective of input.objectives) {
 		if (++costed % ALLOCATION_STEP === 0) yield;
 		const T = objective.target;
@@ -1231,40 +1289,37 @@ export function* allocateWs6TargetsSteps(
 						.add(`zero-denominator:${objective.objectiveId}`);
 					perSourceReasons.get(source.sourceId)!.add(`zero-denominator:${objective.objectiveId}`);
 				}
-				if (v > 0) perSourceZeroOnly.set(source.sourceId, false);
+				if (v > 0) zeroOnly[ids.indexOf(source.sourceId)] = false;
 			}
 			continue;
 		}
 		// Freeze costs from validation mean work, independent of machine time.
 		let K = 0;
-		for (const source of sortedSources) {
-			const v = objective.vBySource[source.sourceId]!;
-			K += Math.sqrt(v * source.validationWork);
+		for (let i = 0; i < sourceCount; i++) {
+			const v = (variances[i] = objective.vBySource[ids[i]!]!);
+			K += Math.sqrt(v * work[i]!);
 		}
 		if (!(Number.isFinite(K) && K >= 0))
 			return allocationFailure(
 				'numerical-overflow',
 				`WS6 objective ${objective.objectiveId} cost-relaxation sum overflowed.`,
 			);
-		for (const source of sortedSources) {
-			const v = objective.vBySource[source.sourceId]!;
-			const c = source.validationWork;
-			const zeroContribution = v === 0;
-			let n = 0;
-			if (!zeroContribution) {
-				const raw = (Math.sqrt(v / c) * K) / (T * T);
-				n = raw;
-				if (Number.isNaN(raw))
-					return allocationFailure(
-						'invalid-allocation',
-						`WS6 objective ${objective.objectiveId} produced NaN for ${source.sourceId}.`,
-					);
-				if (Number.isFinite(n) && n > perSourceDesired.get(source.sourceId)!)
-					perSourceDesired.set(source.sourceId, n);
-				else if (!Number.isFinite(n)) perSourceDesired.set(source.sourceId, n);
-				perSourceZeroOnly.set(source.sourceId, false);
-			}
+		for (let i = 0; i < sourceCount; i++) {
+			const v = variances[i]!;
+			if (v === 0) continue;
+			const n = (Math.sqrt(v / work[i]!) * K) / (T * T);
+			if (Number.isNaN(n))
+				return allocationFailure(
+					'invalid-allocation',
+					`WS6 objective ${objective.objectiveId} produced NaN for ${ids[i]}.`,
+				);
+			if (n > desired[i]! || !Number.isFinite(n)) desired[i] = n;
+			zeroOnly[i] = false;
 		}
+	}
+	for (const [i, id] of ids.entries()) {
+		perSourceDesired.set(id, desired[i]!);
+		perSourceZeroOnly.set(id, zeroOnly[i]!);
 	}
 	const sourceAllocations: Ws6SourceAllocation[] = [];
 	for (const source of sortedSources) {

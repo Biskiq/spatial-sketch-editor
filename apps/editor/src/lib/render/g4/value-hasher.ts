@@ -114,7 +114,25 @@ export class ValueHasher {
 	uints(values: Uint32Array): void {
 		this.word(TAG_UINTS);
 		this.word(values.length);
-		for (let i = 0; i < values.length; i++) this.word(values[i]!);
+		// `word`, with the lanes at hand: a sealed plan feeds millions of these.
+		let [h1, h2, h3, h4] = [this.h1, this.h2, this.h3, this.h4];
+		for (let i = 0; i < values.length; i++) {
+			const w = values[i]!;
+			const a = Math.imul(w, 0x239b961b);
+			h1 ^= Math.imul((a << 15) | (a >>> 17), 0xab0e9789);
+			h1 = (Math.imul((h1 << 19) | (h1 >>> 13), 5) + 0x561ccd1b) | 0;
+			const b = Math.imul(w, 0xab0e9789);
+			h2 ^= Math.imul((b << 16) | (b >>> 16), 0x38b34ae5);
+			h2 = (Math.imul((h2 << 17) | (h2 >>> 15), 5) + 0x0bcaa747) | 0;
+			const c = Math.imul(w, 0x38b34ae5);
+			h3 ^= Math.imul((c << 17) | (c >>> 15), 0xa1e38b93);
+			h3 = (Math.imul((h3 << 15) | (h3 >>> 17), 5) + 0x96cd1c35) | 0;
+			const d = Math.imul(w, 0xa1e38b93);
+			h4 ^= Math.imul((d << 18) | (d >>> 14), 0x239b961b);
+			h4 = (Math.imul((h4 << 13) | (h4 >>> 19), 5) + 0x32ac3b17) | 0;
+		}
+		[this.h1, this.h2, this.h3, this.h4] = [h1, h2, h3, h4];
+		this.words += values.length;
 	}
 
 	value(value: unknown): void {
