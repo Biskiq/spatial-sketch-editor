@@ -15,13 +15,7 @@ import type { GpuBuffer } from '../gpu-view/device';
 import { rowLookup } from './packed-views';
 import type { DiffuseCausticIdentity, DiffuseCausticRequest } from '../diffuse/engine-types';
 import type { PatchSet } from '../diffuse/exchange';
-import {
-	materialsOf,
-	overlapOf,
-	type ChartPatch,
-	type KeptOverlaps,
-	type Overlaps,
-} from './kept-overlaps';
+import type { ChartPatch, KeptOverlaps, Overlaps } from './kept-overlaps';
 import type { ReflectanceTable } from '../diffuse/types';
 import { compareCodeUnits, freezeContract } from './contract';
 import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
@@ -789,7 +783,7 @@ function* restrictionCsrSteps(
 			}
 		}
 		if (supportPatches.length === 0) continue;
-		let overlap = input.overlaps && overlapOf(input.overlaps, entry, supportPatches);
+		let overlap = input.overlaps?.overlapOf(entry, supportPatches);
 		if (!overlap) {
 			const found = yield* restrictionOverlapSteps({
 				forest: { context: ctx, fragments },
@@ -812,7 +806,7 @@ function* restrictionCsrSteps(
 				columnError: most(found.margins.fragmentErrors),
 				patches: supportPatches.map(({ patchId, polygon }) => ({ patchId, polygon })),
 			};
-			input.overlaps?.entries.set(entry, overlap);
+			input.overlaps?.addOverlap(entry, overlap);
 		}
 		maxRowAreaMarginErrorM2 = Math.max(maxRowAreaMarginErrorM2, overlap.rowError);
 		maxColumnError = Math.max(maxColumnError, overlap.columnError);
@@ -1884,12 +1878,12 @@ async function resolveCellResponseCooperative(
 		let own = materialsBelow.get(cell.chartKey);
 		if (!own) {
 			const patches = patchesOf.get(cell.chartKey) ?? [];
-			own = input.overlaps && materialsOf(input.overlaps, chart, patches);
+			own = input.overlaps?.materialsOf(chart, patches);
 			if (!own) {
 				const found = chart.cells.map((at) => locate(at)?.material);
 				own = found;
 				if (found.every((material) => material !== undefined))
-					input.overlaps?.materials.set(chart, { patches, materials: found });
+					input.overlaps?.addMaterials(chart, { patches, materials: found as string[] });
 			}
 			materialsBelow.set(cell.chartKey, own);
 		}
@@ -1945,6 +1939,51 @@ async function resolveCellResponseCooperative(
 		responseByCell[cell.cellId] = [rho[0], rho[1], rho[2]];
 	}
 	return { ok: true, leaves, responseByCell };
+}
+
+/** What every cell gives to every patch. Only a restriction that is whole is left for the next World. */
+async function restrict(
+	input: CausticRhsInput,
+	targets: CausticPatchTargets,
+	overlaps: Overlaps | undefined,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+) {
+	const response = await resolveCellResponseCooperative(
+		{
+			overlaps,
+			mesh: input.mesh,
+			reflectance: input.reflectance,
+			targets,
+			...(input.responseByCell ? { responseByCell: input.responseByCell } : {}),
+		},
+		clock,
+		shouldStop,
+	);
+	if (!response.ok) return failure(input, response.reason, response.message);
+	const hasBoundedQuadrature = response.leaves.some(
+		(cell) => cell.coverageMethod === 'bounded-quadrature',
+	);
+	const integration = await runCooperativeSteps(
+		restrictionCsrSteps({
+			mesh: input.mesh,
+			field: input.field,
+			set: input.set,
+			targets,
+			responseByCell: response.responseByCell,
+			allowUncoveredPatches: hasBoundedQuadrature,
+			overlaps,
+			collectGpuPayload: Boolean(input.gpuProjectQToPatches),
+			late: input.resident !== undefined,
+		}),
+		clock,
+		shouldStop,
+	);
+	if (!integration) return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
+	const csr = integration.value;
+	if (csr.kind === 'failure') return failure(input, csr.reason, csr.message);
+	overlaps?.keep();
+	return { response, hasBoundedQuadrature, csr };
 }
 
 /**
@@ -2100,40 +2139,11 @@ export async function buildCausticQOnlyRhsCooperative(
 	);
 	if (!targets.ok) return failure(input, targets.reason, targets.message);
 	const overlaps = input.kept?.open(input.mesh, input.set, input.bindings);
-	const response = await resolveCellResponseCooperative(
-		{
-			overlaps,
-			mesh: input.mesh,
-			reflectance: input.reflectance,
-			targets,
-			...(input.responseByCell ? { responseByCell: input.responseByCell } : {}),
-		},
-		clock,
-		shouldStop,
+	const found = await restrict(input, targets, overlaps, clock, shouldStop).finally(() =>
+		overlaps?.close(),
 	);
-	if (!response.ok) return failure(input, response.reason, response.message);
-	const hasBoundedQuadrature = response.leaves.some(
-		(cell) => cell.coverageMethod === 'bounded-quadrature',
-	);
-	const integration = await runCooperativeSteps(
-		restrictionCsrSteps({
-			mesh: input.mesh,
-			field: input.field,
-			set: input.set,
-			targets,
-			responseByCell: response.responseByCell,
-			allowUncoveredPatches: hasBoundedQuadrature,
-			overlaps,
-			collectGpuPayload: Boolean(input.gpuProjectQToPatches),
-			late: input.resident !== undefined,
-		}),
-		clock,
-		shouldStop,
-	);
-	if (!integration) return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
-	const csr = integration.value;
-	if (csr.kind === 'failure') return failure(input, csr.reason, csr.message);
-	if (overlaps) input.kept!.keep(overlaps);
+	if (!('csr' in found)) return found;
+	const { response, hasBoundedQuadrature, csr } = found;
 	if (shouldStop?.() || !(await clock.checkpoint(shouldStop)))
 		return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
 	const n = input.set.patches.length;

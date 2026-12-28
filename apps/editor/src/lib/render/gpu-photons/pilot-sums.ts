@@ -44,6 +44,7 @@ import { packResidentWorldSteps } from './resident-photons';
 import { above, exactCasterPilots, pilotTallyWords, readPilotTally } from './pilot-evidence';
 import {
 	createKeptPilots,
+	pilotHostBytes,
 	pilotLaunchName,
 	type KeptPilots,
 	type PilotSource,
@@ -319,6 +320,8 @@ export function createGpuPilotSums(options: {
 		});
 		void device.lost.then(() => {
 			opening = null;
+			// What went wrong on this device says nothing of the next.
+			failure = null;
 			kept.release();
 		});
 		device.addEventListener('uncapturederror', ({ error }) => {
@@ -362,6 +365,7 @@ export function createGpuPilotSums(options: {
 	): PilotSession {
 		let done = false;
 		let busy = 0;
+		const born = kept.life();
 		const own = {
 			buffers: [] as GpuBuffer[],
 			shared: [] as SharedTable[],
@@ -377,6 +381,8 @@ export function createGpuPilotSums(options: {
 			void letGo(device, { buffers: own.buffers.splice(0), leases: own.leases.splice(0) });
 			for (const table of own.shared.splice(0)) table.release();
 			for (const source of sources.splice(0)) kept.done(source);
+			host?.release();
+			host = null;
 		};
 		/** Earlier pilots that this session reads. */
 		const sources: PilotSource[] = [];
@@ -971,42 +977,40 @@ export function createGpuPilotSums(options: {
 				lights.map((id, place) => [id, { place, waves: launches.get(id) ?? [] }] as const),
 			);
 			const { leafIds } = world.places;
-			if (kept.holds(objects, ofLights, leafIds)) return;
+			if (born.ended || kept.holds(held.device, objects, ofLights, leafIds)) return;
 			const waves = Math.max(...[...ofLights.values()].map((own) => own.waves.length));
 			const perWave = slotsPerWave * lights.length;
 			const sizes = [4 * PILOT_ROW_WORDS * landed, 4 * PILOT_ROOT_WORDS * waves * perWave].map(
 				(size) => Math.max(16, size),
 			) as [number, number];
 			const bytes = sizes[0] + sizes[1];
-			const lease = kept.reserve(bytes);
+			const names = { objects, lights: ofLights, leafIds, paths: world.packed.paths };
+			const hostBytes = pilotHostBytes(names);
+			const lease = kept.reserve({ gpu: bytes, cpu: hostBytes });
 			if (lease === null) return;
 			const buffers: GpuBuffer[] = [];
 			const usage = USAGE.storage | USAGE.to;
-			const room = await hasRoom(held.device, () => {
+			const copied = await hasRoom(held.device, () => {
 				for (const size of sizes)
 					buffers.push(held.device.createBuffer({ size, usage, label: `${OWNER}:kept` }));
-			}).catch(() => false);
-			if (!room || failure) {
+			})
+				.then((room) => {
+					if (!room) capacity?.noteShortage();
+					if (!room || failure || born.ended) return false;
+					const encoder = held.device.createCommandEncoder();
+					for (const [i, from] of [made.rows, made.roots].entries())
+						encoder.copyBufferToBuffer(from, 0, buffers[i]!, 0, sizes[i]!);
+					held.device.queue.submit([encoder.finish()]);
+					return true;
+				})
+				.catch(() => false);
+			if (!copied) {
 				void letGo(held.device, { buffers, leases: [lease] });
 				return;
 			}
-			const encoder = held.device.createCommandEncoder();
-			for (const [i, from] of [made.rows, made.roots].entries())
-				encoder.copyBufferToBuffer(from, 0, buffers[i]!, 0, sizes[i]!);
-			held.device.queue.submit([encoder.finish()]);
-			kept.keep(
-				{
-					device: held.device,
-					objects,
-					lights: ofLights,
-					leafIds,
-					paths: world.packed.paths,
-					rows: buffers[0]!,
-					roots: buffers[1]!,
-					bytes,
-				},
-				lease ?? null,
-			);
+			const [rows, roots] = [buffers[0]!, buffers[1]!];
+			const { device } = held;
+			kept.keep({ ...names, device, rows, roots, bytes, hostBytes }, lease ?? null, born);
 		}
 
 		return {
@@ -1421,8 +1425,6 @@ export function createGpuPilotSums(options: {
 			end() {
 				if (done) return;
 				done = true;
-				host?.release();
-				host = null;
 				retire();
 			},
 		};

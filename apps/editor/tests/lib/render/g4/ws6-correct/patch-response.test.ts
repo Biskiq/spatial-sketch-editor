@@ -130,27 +130,86 @@ describe('WS6 restriction response', () => {
 			);
 			return result.ok ? { ...result } : result;
 		};
-		const opened = () => kept.open(built.mesh, { patches: patchesOf() } as never, bindings);
 		expect(await solve(1, true)).toEqual(await solve(1, false));
-		const found = opened();
-		expect(found.entries.size).toBeGreaterThan(0);
-		expect([...found.materials.values()].flatMap((own) => own.materials)).toHaveLength(leaves.length);
-		expect(capacity.stats().used.cpu).toBeGreaterThan(0);
+		const { made, bytes } = kept.stats();
+		expect(made).toBeGreaterThan(0);
+		expect(capacity.stats().used.cpu).toBe(bytes);
 
 		// Every solve has a patch set of its own. The light and the colour differ, the areas do not.
 		for (const entry of reflectance.values()) (entry as { rho: readonly number[] }).rho = [0.2, 0.5, 0.7];
 		expect(await solve(7, true)).toEqual(await solve(7, false));
-		expect(opened()).toBe(found);
+		expect(kept.stats()).toEqual({ worlds: 1, bytes, made, taken: made });
 
 		// Other patches, or the same in another order, share other areas.
 		expect(await solve(7, true, patchesOf().reverse())).toEqual(await solve(7, false, patchesOf().reverse()));
-		// Those from before are still there for an undo, until a third set needs the room.
-		expect(opened()).toBe(found);
+		expect(kept.stats().made).toBe(2 * made);
+		// Those from before are still there for an undo, until a third set takes their place.
+		await solve(7, true);
+		expect(kept.stats().made).toBe(2 * made);
+		await solve(7, true, [...patchesOf().slice(1), patchesOf()[0]!]);
+		const third = kept.stats().made;
+		expect(third).toBeGreaterThan(2 * made);
+		expect(kept.stats().worlds).toBe(2);
 		await solve(7, true, patchesOf().reverse());
-		await solve(7, true, patchesOf().slice(1));
-		expect(opened()).not.toBe(found);
+		expect(kept.stats().made).toBeGreaterThan(third);
 		kept.release();
 		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('leaves nothing behind when it is stopped at any point, and the next build is whole', async () => {
+		const built = await splitFloor();
+		const bindings = built.patchBindings;
+		const leaves = built.mesh.cells.filter((cell) => cell.isLeaf);
+		const capacity = createOpticalCapacity();
+		const kept = createKeptOverlaps(capacity);
+		let time = 0;
+		const solve = (own: typeof kept | undefined, stop: () => boolean) =>
+			buildCausticQOnlyRhsCooperative(
+				{
+					mesh: built.mesh,
+					field: makeRgbField(
+						built.mesh,
+						Object.fromEntries(leaves.map((leaf, i) => [leaf.cellId, [i, 1, 3]])),
+					),
+					set: {
+						patches: bindings.map((binding) => ({
+							key: binding.patchKey,
+							path: binding.path,
+							range: binding.range,
+							side: binding.side,
+							area: binding.area * binding.chartAreaScaleM2,
+						})),
+					} as never,
+					bindings,
+					reflectance: new Map(
+						bindings.map(({ material }) => [material, { rho: [0.8, 0.3, 0.1] }]),
+					) as never,
+					identity: IDENTITY,
+					expected: IDENTITY,
+					...(own ? { kept: own } : {}),
+				},
+				// Every pause that is offered is taken, and asks whether to go on.
+				createSliceClock({ yieldTask: async () => {}, now: () => (time += 100) } as never),
+				stop,
+			);
+		let asked = 0;
+		const whole = await solve(undefined, () => ++asked < 0);
+		let stoppedWithMade = 0;
+		for (let at = 1; at < asked; at++) {
+			let count = 0;
+			const before = kept.stats().made;
+			const result = await solve(kept, () => ++count >= at);
+			expect(result.ok).toBe(false);
+			if (kept.stats().worlds) break;
+			stoppedWithMade += kept.stats().made > before ? 1 : 0;
+			expect(kept.stats().taken).toBe(0);
+			expect(kept.stats().bytes).toBe(0);
+			expect(capacity.stats().leases).toBe(0);
+		}
+		expect(stoppedWithMade).toBeGreaterThan(0);
+		expect({ ...(await solve(kept, () => false)) }).toEqual({ ...whole });
+		kept.release();
+		expect(capacity.stats().leases).toBe(0);
 	});
 
 	it('takes the areas of charts that an edit left alone, and only under the same patches', async () => {
@@ -159,9 +218,10 @@ describe('WS6 restriction response', () => {
 		const capacity = createOpticalCapacity();
 		const kept = createKeptOverlaps(capacity);
 		const solve = async (built: typeof before, own?: typeof kept, dyed = '') => {
-			const bindings = built.patchBindings.map((binding) => ({
+			// An object that an edit leaves alone keeps its material as well.
+			const bindings = built.patchBindings.map((binding, i) => ({
 				...binding,
-				material: binding.material + dyed,
+				material: before.patchBindings[i]!.material + dyed,
 			}));
 			const set = {
 				patches: bindings.map((binding) => ({
@@ -192,19 +252,22 @@ describe('WS6 restriction response', () => {
 				createSliceClock({ yieldTask: async () => {} } as never),
 			);
 			if (!result.ok) throw new Error(result.message);
-			return { result: { ...result }, found: own?.open(built.mesh, set, bindings) };
+			return { ...result };
 		};
-		const first = await solve(before, kept);
-		const second = await solve(after, kept);
-		expect(second.result).toEqual((await solve(after)).result);
-		expect(second.found).not.toBe(first.found);
-		expect(second.found!.entries.size).toBeGreaterThan(0);
-		for (const [entry, { areasM2 }] of second.found!.entries)
-			expect(areasM2).toBe(first.found!.entries.get(entry)?.areasM2);
+		await solve(before, kept);
+		const { made, bytes } = kept.stats();
+		expect(await solve(after, kept)).toEqual(await solve(after));
+		const second = kept.stats();
+		expect(second.taken).toBeGreaterThan(0);
+		expect(second.made).toBe(made);
+		// Both Worlds hold the same areas, which are charged once. Only the names of the patches are not.
+		expect(second.worlds).toBe(2);
+		expect(second.bytes - bytes).toBeLessThan(0.1 * bytes);
+		expect(capacity.stats().used.cpu).toBe(second.bytes);
 		// The same patches of another colour cover the same areas with another material.
 		const dyed = await solve(after, kept, '-dyed');
-		expect(dyed.result).toEqual((await solve(after, undefined, '-dyed')).result);
-		expect(dyed.result).not.toEqual(second.result);
+		expect(dyed).toEqual(await solve(after, undefined, '-dyed'));
+		expect(dyed).not.toEqual(await solve(after));
 		kept.release();
 		expect(capacity.stats().used.cpu).toBe(0);
 	});

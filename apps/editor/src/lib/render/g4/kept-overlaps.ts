@@ -37,14 +37,6 @@ export type ChartMaterials = {
 	readonly materials: readonly string[];
 };
 
-/** What two objects share; whoever finds nothing here adds it. */
-export type Overlaps = {
-	readonly entries: Map<object, Overlap>;
-	readonly materials: Map<ReceiverChart, ChartMaterials>;
-	/** Those of earlier Worlds, for the charts that are the same. */
-	before: readonly Overlaps[];
-};
-
 export const samePolygons = (a: readonly Polygon2[], b: readonly Polygon2[]) =>
 	a.length === b.length &&
 	a.every(
@@ -79,139 +71,241 @@ const sameChartPatches = (a: readonly ChartPatch[], b: readonly ChartPatch[]) =>
 		);
 	});
 
-/** What is known of a support entry under these patches, of this World or an earlier one. */
-export function overlapOf(
-	{ entries, before }: Overlaps,
-	entry: object,
-	patches: Overlap['patches'],
-): Overlap | undefined {
-	const own = entries.get(entry);
-	if (own) return own;
-	const same = before
-		.map((earlier) => earlier.entries.get(entry))
-		.find((overlap) => overlap && samePatches(overlap.patches, patches));
-	if (!same) return undefined;
-	const now = { ...same, patches };
-	entries.set(entry, now);
-	return now;
-}
-
-/** The same for the materials of a chart. */
-export function materialsOf(
-	{ materials, before }: Overlaps,
-	chart: ReceiverChart,
-	patches: readonly ChartPatch[],
-): readonly string[] | undefined {
-	const own = materials.get(chart);
-	if (own) return own.materials;
-	const same = before
-		.map((earlier) => earlier.materials.get(chart))
-		.find((found) => found && sameChartPatches(found.patches, patches));
-	if (same) materials.set(chart, { patches, materials: same.materials });
-	return same?.materials;
-}
+/**
+ * What one build of patch light finds and makes. Nobody else finds any of it before `keep`, and all that
+ * it took from earlier Worlds stays charged until `close`, whatever becomes of them in the meantime.
+ */
+export type Overlaps = {
+	overlapOf(entry: object, patches: Overlap['patches']): Overlap | undefined;
+	addOverlap(entry: object, overlap: Overlap): void;
+	materialsOf(chart: ReceiverChart, patches: readonly ChartPatch[]): readonly string[] | undefined;
+	addMaterials(chart: ReceiverChart, materials: ChartMaterials): void;
+	/** Leaves all of it to later builds, unless some of it had no room. For a build that is whole. */
+	keep(): void;
+	/** Ends the build. What was not kept is forgotten. */
+	close(): void;
+};
 
 export type KeptOverlaps = {
 	open(mesh: ReceiverMesh, set: PatchSet, bindings: readonly V1PatchChartBinding[]): Overlaps;
-	/** Charge what was added. Without room it is forgotten. */
-	keep(overlaps: Overlaps): void;
+	/** `bytes` counts what several Worlds share once; `taken` and `made` count over all builds. */
+	stats(): {
+		readonly worlds: number;
+		readonly bytes: number;
+		readonly taken: number;
+		readonly made: number;
+	};
 	release(): void;
 };
 
 const OWNER = 'g4-kept-overlaps';
-/** The time that they save on the floor tier. */
+/** The time that those of a World save on the floor tier, and what they take there. */
 const COST_MS = 1000;
+const WORLD_BYTES = 2 ** 23;
 const ID_BYTES = 80;
 /** A piece of a patch and its outline of three or four points. */
 const PIECE_BYTES = 400;
 
-const bytesOf = ({ entries, materials }: Overlaps) => {
-	let bytes = 0;
-	for (const own of materials.values()) bytes += 8 * (own.materials.length + own.patches.length);
-	for (const { patchIds, fragmentIds, rowOffsets, columnIndices, areasM2 } of entries.values())
-		bytes +=
-			// Names are those of `patchIds`; the outlines are those of the bindings' targets.
-			PIECE_BYTES * patchIds.length +
-			ID_BYTES * (patchIds.length + fragmentIds.length) +
-			8 * (rowOffsets.length + columnIndices.length + areasM2.length);
-	return bytes;
-};
+const overlapBytes = ({ patchIds, fragmentIds, rowOffsets, columnIndices, areasM2 }: Overlap) =>
+	PIECE_BYTES * patchIds.length +
+	ID_BYTES * (patchIds.length + fragmentIds.length) +
+	8 * (rowOffsets.length + columnIndices.length + areasM2.length);
+const materialBytes = ({ patches, materials }: ChartMaterials) =>
+	8 * materials.length +
+	patches.reduce((sum, { polygons }) => sum + PIECE_BYTES * (1 + polygons.length), 0);
 
 /** The present World and the one before the last edit, which an undo brings back. */
 const WORLDS = 2;
 
-type Held = {
+/** By support entry and by chart. These may go before the areas do, so they are not held. */
+type Found = {
+	readonly overlaps: WeakMap<object, Overlap>;
+	readonly materials: WeakMap<ReceiverChart, ChartMaterials>;
+	/** Everything that it keeps alive. */
+	readonly parts: Set<object>;
+};
+const nothing = (): Found => ({
+	overlaps: new WeakMap(),
+	materials: new WeakMap(),
+	parts: new Set(),
+});
+
+type World = Found & {
+	readonly id: string;
 	readonly mesh: WeakRef<ReceiverMesh>;
+	readonly bindings: WeakRef<readonly V1PatchChartBinding[]>;
 	/** The bindings say where they lie, so their names tell sets apart. */
 	readonly patches: readonly string[];
-	readonly bindings: WeakRef<readonly V1PatchChartBinding[]>;
-	readonly overlaps: Overlaps;
-	readonly id: string;
-	lease: CapacityLease | null;
 };
 
 export function createKeptOverlaps(capacity: OpticalCapacity): KeptOverlaps {
 	/** The latest used comes last. */
-	let held: Held[] = [];
+	let worlds: World[] = [];
 	let serial = 0;
-	const drop = (one: Held) => {
-		held = held.filter((other) => other !== one);
-		if (!one.lease) return;
-		capacity.unregisterCache(one.id);
-		one.lease.release();
-		one.lease = null;
+	let released = 0;
+	const counts = { taken: 0, made: 0 };
+	/** Whatever a World or a build holds: its bytes, and how many hold it. */
+	const live = new Map<object, { readonly bytes: number; holders: number }>();
+	let bytes = 0;
+	/** Pays for all that is live, once. */
+	let lease: CapacityLease | null = null;
+
+	function pay(): void {
+		if (bytes > 0) lease?.commit({ gpu: 0, cpu: bytes });
+		else {
+			lease?.release();
+			lease = null;
+		}
+	}
+	/** Makes room for more, and charges it. What saves less for its bytes goes for it. */
+	function admit(more: number): boolean {
+		const saves = (COST_MS * more) / WORLD_BYTES;
+		const room = capacity.reserve(OWNER, { gpu: 0, cpu: more }, 'reproducible-cache', saves);
+		if (!room) return false;
+		if (lease) room.release();
+		else lease = room;
+		return true;
+	}
+	/** Another holder of a part; `false` without room for one that is new. */
+	function hold(part: object, size: number): boolean {
+		const known = live.get(part);
+		if (known) {
+			known.holders++;
+			return true;
+		}
+		if (!admit(size)) return false;
+		live.set(part, { bytes: size, holders: 1 });
+		bytes += size;
+		pay();
+		return true;
+	}
+	function drop(parts: Iterable<object>): void {
+		for (const part of parts) {
+			const known = live.get(part)!;
+			if (--known.holders > 0) continue;
+			live.delete(part);
+			bytes -= known.bytes;
+		}
+		pay();
+	}
+	const forget = (world: World) => {
+		if (!worlds.includes(world)) return;
+		worlds = worlds.filter((other) => other !== world);
+		capacity.unregisterCache(world.id);
+		drop(world.parts);
 	};
 	/** What the present World does not read makes way for any work. */
-	const charge = (one: Held, yields: boolean) => {
-		if (!one.lease) return;
+	const offer = (world: World, yields: boolean) =>
 		capacity.registerCache({
-			id: one.id,
+			id: world.id,
 			owner: OWNER,
-			bytes: one.lease.bytes(),
+			bytes: {
+				gpu: 0,
+				cpu: [...world.parts].reduce((sum, part) => sum + live.get(part)!.bytes, 0),
+			},
 			recomputeCostMs: COST_MS,
 			yields,
-			evict: () => drop(one),
+			frees: (gone) => {
+				const others = worlds.filter(({ id }) => id !== world.id && gone.has(id));
+				let cpu = 0;
+				for (const part of world.parts) {
+					const { bytes: own, holders } = live.get(part)!;
+					if (holders === 1 + others.filter(({ parts }) => parts.has(part)).length) cpu += own;
+				}
+				return { gpu: 0, cpu };
+			},
+			evict: () => forget(world),
 		});
-	};
+
 	return {
 		open(mesh, set, bindings) {
-			for (const one of held) if (!one.mesh.deref() || !one.bindings.deref()) drop(one);
-			const found = held.find(
+			const same = worlds.find(
 				(one) =>
 					one.mesh.deref() === mesh &&
 					one.bindings.deref() === bindings &&
 					one.patches.length === set.patches.length &&
 					one.patches.every((key, i) => key === set.patches[i]!.key),
 			);
-			for (const one of held) charge(one, one !== found);
-			if (found) {
-				held = [...held.filter((one) => one !== found), found];
-				return found.overlaps;
-			}
-			const before = held.map((one) => Object.assign(one.overlaps, { before: [] })).reverse();
-			while (held.length >= WORLDS) drop(held[0]!);
-			const overlaps: Overlaps = { entries: new Map(), materials: new Map(), before };
-			held.push({
-				mesh: new WeakRef(mesh),
-				patches: set.patches.map(({ key }) => key),
-				bindings: new WeakRef(bindings),
-				overlaps,
-				id: `${OWNER}:${serial++}`,
-				lease: null,
-			});
-			return overlaps;
+			if (same) worlds = [...worlds.filter((one) => one !== same), same];
+			for (const one of worlds) offer(one, one !== same);
+			const own = nothing();
+			const born = released;
+			let whole = true;
+			let open = true;
+			const add = (part: object, size: number): boolean => {
+				if (!open || own.parts.has(part)) return open;
+				if (!hold(part, size)) return (whole = false);
+				own.parts.add(part);
+				return true;
+			};
+			/** The latest of the Worlds that has it. */
+			const earlier = <T>(find: (world: World) => T | undefined): T | undefined => {
+				for (let i = worlds.length - 1; i >= 0; i--) {
+					const found = find(worlds[i]!);
+					if (found) return found;
+				}
+				return undefined;
+			};
+			return {
+				overlapOf(entry, patches) {
+					const found =
+						own.overlaps.get(entry) ??
+						earlier(({ overlaps }) => {
+							const known = overlaps.get(entry);
+							return known && samePatches(known.patches, patches) ? known : undefined;
+						});
+					if (!found) return undefined;
+					counts.taken++;
+					if (add(found, overlapBytes(found))) own.overlaps.set(entry, found);
+					return found;
+				},
+				addOverlap(entry, overlap) {
+					counts.made++;
+					if (add(overlap, overlapBytes(overlap))) own.overlaps.set(entry, overlap);
+				},
+				materialsOf(chart, patches) {
+					const found =
+						own.materials.get(chart) ??
+						earlier(({ materials }) => {
+							const known = materials.get(chart);
+							return known && sameChartPatches(known.patches, patches) ? known : undefined;
+						});
+					if (!found) return undefined;
+					if (add(found, materialBytes(found))) own.materials.set(chart, found);
+					return found.materials;
+				},
+				addMaterials(chart, materials) {
+					if (add(materials, materialBytes(materials))) own.materials.set(chart, materials);
+				},
+				keep() {
+					if (!open || !whole || born !== released) return;
+					const patches = set.patches.map(({ key }) => key);
+					if (!add(patches, ID_BYTES * patches.length)) return;
+					const world: World = {
+						...own,
+						id: `${OWNER}:${serial++}`,
+						mesh: new WeakRef(mesh),
+						bindings: new WeakRef(bindings),
+						patches,
+					};
+					// The build held them; now the World does.
+					open = false;
+					if (same) forget(same);
+					worlds.push(world);
+					offer(world, false);
+					while (worlds.length > WORLDS) forget(worlds[0]!);
+				},
+				close() {
+					if (!open) return;
+					open = false;
+					drop(own.parts);
+				},
+			};
 		},
-		keep(overlaps) {
-			overlaps.before = [];
-			const one = held.find((other) => other.overlaps === overlaps);
-			if (!one || one.lease) return;
-			const bytes = { gpu: 0, cpu: bytesOf(overlaps) };
-			one.lease = capacity.reserve(OWNER, bytes, 'reproducible-cache', COST_MS);
-			if (!one.lease) return drop(one);
-			charge(one, false);
-		},
+		stats: () => ({ worlds: worlds.length, bytes, ...counts }),
 		release() {
-			for (const one of held) drop(one);
+			released++;
+			for (const one of [...worlds]) forget(one);
 		},
 	};
 }
