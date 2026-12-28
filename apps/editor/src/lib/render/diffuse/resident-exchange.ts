@@ -23,6 +23,7 @@ import {
 	type RayRow,
 } from './exchange';
 import { coveredArea, disagreement, shared } from './operator';
+import { keepLinks, type KeptLinks } from './kept-links';
 import type { DiffuseWork } from './passes';
 import { newPortalStats, PortalGuide } from './portal';
 import { streamForKey, vec3 } from './random';
@@ -81,7 +82,11 @@ export type ResidentExchange = SummedRows & {
 	readonly proposal: string;
 	/** Light of the sky by the name of a patch, for the sky and the rays that it was added up of. */
 	readonly sky: Map<string, SkySum>;
+	/** What this exchange and those before it were put together into, the last one first. */
+	readonly links: KeptLinks[];
 };
+/** As many as the device keeps. */
+const KEPT_LINKS = 4;
 
 let serial = 0;
 const chunkKey = (name: string, chunk: number) => `${name}/${chunk}`;
@@ -296,7 +301,18 @@ export async function residentExchangePhase(args: {
 		if (old) sky.set(name, old);
 	}
 	return {
-		exchange: { ...summed(), rays, names, stored, uncertain, lost, proposal, guide: again, sky },
+		exchange: {
+			...summed(),
+			rays,
+			names,
+			stored,
+			uncertain,
+			lost,
+			proposal,
+			guide: again,
+			sky,
+			links: [...(previous?.exchange.links ?? [])],
+		},
 		exchangeChanged,
 	};
 }
@@ -346,35 +362,51 @@ export async function spectralExchange(
 }
 
 /** What the patches exchange along these rays, put together where the rays are. */
-export function residentLinks(
+export async function residentLinks(
 	set: PatchSet,
-	{ rays, names, rows, patchAt }: ResidentExchange,
+	{ rays, names, rows, patchAt, links }: ResidentExchange,
 	fog: Fog,
 	checkpoint: () => Promise<void>,
 	/** Whether light that was dimmed is as `rows` say, and not as the rays on the device do. */
 	reweighed = false,
 ): Promise<OwnLinks | null> {
-	let most = 0;
-	const chunks = rows.flatMap(({ chunks: own }, patch) =>
-		own.map(({ sums }, c) => {
-			most += sums.seats.length + sums.dimmed.length;
-			return { key: chunkKey(names[patch]!, c), patch };
-		}),
-	);
 	const covered = coveredArea(set, { rows, patchAt });
 	const shares = Float64Array.from(rows, ({ accepted }) => (accepted ? 1 / accepted : 0));
-	const asked = { chunks, covered, shares, names, fog, most: Math.max(1, most), checkpoint };
-	if (!reweighed) return rays.links(asked);
-	const dimmed: number[] = [];
-	for (const [patch, { chunks: own, weigh }] of rows.entries())
-		for (const { from, sums } of own)
-			for (const { k, seat, left } of sums.dimmed) {
-				if (seat < 0) continue;
-				const { through } = weigh(from + k);
-				const steps = left.map((share) => shared(through, share) / WEIGHT_STEP);
-				if (steps.some((some) => some > 0)) dimmed.push(patch, patchAt[seat]!, ...steps);
-			}
-	return rays.links({ ...asked, dimmed: Uint32Array.from(dimmed) });
+	const sums = rows.map(({ chunks }) => chunks.map((chunk) => chunk.sums));
+	const now = { names, covered, shares, sums, patchAt, fog };
+	const kept = await keepLinks(now, links, (only, group) => {
+		let most = 0;
+		const rowOf = new Int32Array(rows.length).fill(-1);
+		for (const [row, patch] of only.entries()) rowOf[patch] = row;
+		const chunks = Array.from(only, (patch, row) =>
+			sums[patch]!.map(({ seats, dimmed }, c) => {
+				most += seats.length + dimmed.length;
+				return { key: chunkKey(names[patch]!, c), patch: row };
+			}),
+		).flat();
+		const of = (values: Float64Array) => Float64Array.from(only, (patch) => values[patch]!);
+		const asked = {
+			...{ chunks, only, group, fog, checkpoint },
+			...{ covered: of(covered), shares: of(shares), most: Math.max(1, most) },
+		};
+		if (!reweighed) return rays.links(asked);
+		const dimmed: number[] = [];
+		for (const [row, patch] of only.entries()) {
+			const { chunks: own, weigh } = rows[patch]!;
+			for (const { from, sums } of own)
+				for (const { k, seat, left } of sums.dimmed) {
+					if (seat < 0) continue;
+					const { through } = weigh(from + k);
+					const steps = left.map((share) => shared(through, share) / WEIGHT_STEP);
+					if (steps.some((some) => some > 0)) dimmed.push(row, rowOf[patchAt[seat]!]!, ...steps);
+				}
+		}
+		return rays.links({ ...asked, dimmed: Uint32Array.from(dimmed) });
+	});
+	if (!kept) return null;
+	links.unshift(kept);
+	links.length = Math.min(links.length, KEPT_LINKS);
+	return kept.links;
 }
 
 type OpenSkyRay = {

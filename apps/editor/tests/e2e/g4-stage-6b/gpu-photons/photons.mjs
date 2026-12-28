@@ -204,11 +204,11 @@ try {
 		}
 		// Parts that an edit leaves alone keep what they give, and come to what an assembly afresh does.
 		if (parts.includes('retain')) {
-			for (const { name, kept, unchanged, differ, links } of await page.evaluate(() => window.retained())) {
+			for (const { name, assembled, solved, changed, differ, apart, bound, links } of await page.evaluate(() => window.retained())) {
 				report('retain');
-				const pass = kept === unchanged && differ === 0 && links > 0;
+				const pass = solved === changed && differ === 0 && links > 0 && apart <= bound;
 				failed ||= !pass;
-				console.log(`${pass ? 'pass' : 'FAIL'}  links kept, ${name}  ${JSON.stringify({ kept, unchanged, differ, links })}`);
+				console.log(`${pass ? 'pass' : 'FAIL'}  links kept, ${name}  ${JSON.stringify({ assembled, solved, differ, apart, bound, links })}`);
 			}
 		}
 		for (const name of worldsOf('display')) {

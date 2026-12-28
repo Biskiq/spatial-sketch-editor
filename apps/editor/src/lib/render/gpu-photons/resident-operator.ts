@@ -4,7 +4,7 @@
  * says what becomes of them (`diffuse/balance.ts`). The device never damps, joins or drops a part.
  */
 import { folded, groupsOf } from '../gpu-view/folding';
-import { type BalanceComponent, balanceSteps, exchanged } from '../diffuse/balance';
+import { balanceSteps, exchanged } from '../diffuse/balance';
 import { WEIGHT_STEP } from '../diffuse/exchange';
 import type { LinkSolution, LinkSolve, OwnLinks } from '../diffuse/resident-rays';
 import { Pacer } from '../diffuse/pacer';
@@ -32,7 +32,6 @@ import {
 	GIVE_LINKS,
 	GUARD_ROWS,
 	HOLD_ROWS,
-	KEEP_LINKS,
 	LABEL_ROWS,
 	MEND_ROWS,
 	MOVE_DIGITS,
@@ -40,11 +39,9 @@ import {
 	OPEN_ROWS,
 	PAIR_KEYS,
 	PUT_LINKS,
-	SAME_ROWS,
 	SCAN,
 	SLOWEST_MEND,
 	SOLVE_ROWS,
-	START_ROWS,
 	SUM_LINKS,
 	SUM_ROWS,
 	TAKE_OFF,
@@ -99,15 +96,12 @@ const KERNELS = {
 	markOff: [FIND, 'rrrrwwww'],
 	loudRows: [FREEZE, 'wrrrrwrw'],
 	stillRows: [FREEZE, 'wrrrrwrw'],
-	sameRows: [SAME_ROWS, 'rrrrrrrw'],
-	startRows: [START_ROWS, 'rrww'],
-	keepLinks: [KEEP_LINKS, 'rrrrrwww'],
 	beginLabels: [LABEL_ROWS, 'rrrrrww'],
 	labelRows: [LABEL_ROWS, 'rrrrrww'],
 	takeOff: [TAKE_OFF, 'rrrrrrww'],
 	giveLinks: [GIVE_LINKS, 'rrrw'],
 	putLinks: [PUT_LINKS, 'rw'],
-	openRows: [OPEN_ROWS, 'rrrrrww'],
+	openRows: [OPEN_ROWS, 'rrrrww'],
 	misfit: [MEND_ROWS, 'rrrrrww'],
 	mendRows: [MEND_ROWS, 'rrrrrww'],
 	mended: [MEND_ROWS, 'rrrrrww'],
@@ -329,8 +323,6 @@ export type LinksInput = {
 	readonly dimmed: Uint32Array | null;
 	/** No more runs than this. */
 	readonly most: number;
-	/** An assembly before this one, and for each patch the row that it was in it, or `NO_ROW`. */
-	readonly before?: { readonly links: LinkBuffers; readonly rowOf: Uint32Array } | null;
 	readonly held: {
 		readonly points: GpuBuffer;
 		readonly ways: GpuBuffer;
@@ -346,15 +338,11 @@ export async function assembleLinks(
 	own: OperatorScope,
 	/** For the links, which outlast this. */
 	keep: OperatorScope,
-	/** For what the next assembly may go by, which may go on its own; `null` to keep nothing. */
-	spare: OperatorScope | null,
 	/** For what is only needed for a while. */
 	open: () => OperatorScope & { close(): void },
 	input: LinksInput,
 	checkpoint: () => Promise<void>,
-): Promise<
-	(Omit<OwnLinks, 'held'> & { readonly links: LinkBuffers; readonly keptRows: number }) | null
-> {
+): Promise<(Omit<OwnLinks, 'held' | 'keptRows'> & { readonly links: LinkBuffers }) | null> {
 	const { chunks, most, held, airs } = input;
 	const n = input.covered.length;
 	const bits = Math.max(1, Math.ceil(Math.log2(n)));
@@ -488,38 +476,11 @@ export async function assembleLinks(
 		const finding = [off!, logs!, labels, budget!, past!, stats!, sizes!, bad!];
 		to.add('countParts', finding, few(n), n, patches);
 
-		// Scales, until every row gives what it saw or no more comes of it. Parts that are as they
-		// were give over what they did then, which is what they would come to again.
+		// Scales, until every row gives what it saw or no more comes of it.
 		let [scale, next] = [scaleA!, scaleB!];
-		let keptRows = 0;
-		let openRows = n;
-		const before = input.before;
-		let words: GpuBuffer | null = null;
-		if (before?.links.settled) {
-			const { patches: m, count: l, rows: oldRows, pairs: oldPairs, settled } = before.links;
-			[words] = (await own.make([4 * (n + m + 1 + 2 * l)])) as [GpuBuffer];
-			const brief = open();
-			const [old, changed] = await brief.make([16 * (l + m), 16 * n + 8]);
-			device.queue.writeBuffer(words, 0, before.rowOf);
-			const copy = device.createCommandEncoder();
-			copy.copyBufferToBuffer(oldRows, 0, words, 4 * n, 4 * (m + 1));
-			copy.copyBufferToBuffer(oldPairs, 0, words, 4 * (n + m + 1), 8 * l);
-			copy.copyBufferToBuffer(settled.counts, 0, old!, 0, 16 * l);
-			copy.copyBufferToBuffer(settled.budget, 0, old!, 16 * l, 16 * m);
-			device.queue.submit([copy.finish()]);
-			const sizes = { patches: n, count: m, room: l };
-			const same = [rows!, pairs!, counts!, budget!, labels, words, old!, changed!];
-			to.add('sameRows', same, few(n), links, sizes);
-			to.add('startRows', [labels, budget!, changed!, off!], few(n), n, sizes);
-			await send();
-			const told = new Uint32Array(await own.read(changed!, 8, 16 * n));
-			[keptRows, openRows] = [told[0]!, told[1]!];
-			brief.close();
-		}
 		const [loud] = await own.make([16 * n]);
 		let taken = 0;
 		let left = Infinity;
-		if (!openRows) left = 0;
 		for (let look = 0; look < LOOKS && left; look++) {
 			for (let k = 0; k < STEPS; k++) {
 				to.add(
@@ -552,16 +513,14 @@ export async function assembleLinks(
 		const [hold, given] = await own.make([16 * n, 48 * n]);
 		to.add('giveLinks', [pairs!, mean!, judged, gives!], few(links), links, { count: links });
 		const proof = { walks: 0, bytes: 0, milliseconds: 0 };
-		if (openRows) {
-			to.add('markOff', finding, few(n), n, { ...patches, spare1: kernels.fine ? 0 : 1 });
-			await send();
-			const start = performance.now();
-			if (kernels.fine) await boundScales();
-			proof.milliseconds = performance.now() - start;
-		}
+		to.add('markOff', finding, few(n), n, { ...patches, spare1: kernels.fine ? 0 : 1 });
+		await send();
+		const proving = performance.now();
+		if (kernels.fine) await boundScales();
+		proof.milliseconds = performance.now() - proving;
 		const components: PartReport[] = [];
 		let found = new Uint32Array(0);
-		for (let room = 4096; openRows; ) {
+		for (let room = 4096; ; ) {
 			const brief = open();
 			try {
 				const [there] = await brief.make([16 * room]);
@@ -601,25 +560,8 @@ export async function assembleLinks(
 			}
 		}
 
-		// What the next assembly compares with.
-		let settled: LinkBuffers['settled'] = null;
-		const kept = spare && links ? await spare.make([16 * links, 16 * n]).catch(() => null) : null;
-		if (kept) {
-			const [countsKept, budgetKept] = kept;
-			const copy = device.createCommandEncoder();
-			copy.copyBufferToBuffer(counts!, 0, countsKept!, 0, 16 * links);
-			copy.copyBufferToBuffer(budget!, 0, budgetKept!, 0, 16 * n);
-			device.queue.submit([copy.finish()]);
-			settled = { counts: countsKept!, budget: budgetKept! };
-		}
-
 		const holding = [rows!, gives!, budget!, labels, bad!, hold!, room!];
 		to.add('holdRows', holding, few(n), links, patches);
-		if (words && keptRows) {
-			const { gives: gave, room: had } = before!.links;
-			const keeping = [rows!, words, gave, had, off!, gives!, hold!, room!];
-			to.add('keepLinks', keeping, few(n), links, patches);
-		}
 		const guard = [rows!, pairs!, counts!, steps!, hold!, gives!, given!];
 		to.add('guardRows', guard, few(n), links, patches);
 		await send();
@@ -632,9 +574,7 @@ export async function assembleLinks(
 				pairs: pairs!,
 				gives: gives!,
 				room: room!,
-				settled,
 			},
-			keptRows,
 			rows: new Float32Array(await own.read(given!, 48 * n)),
 			parts,
 			steps: taken,
@@ -650,7 +590,7 @@ export async function assembleLinks(
 			try {
 				const [work, fine, overlap] = await brief.make([80 * n, 32 * n, 16 * Math.max(1, links)]);
 				const all = { patches: n, count: links, spare2: ONE };
-				to.add('openRows', [budget!, labels, off!, bad!, judged, work!, fine!], few(n), n, all);
+				to.add('openRows', [budget!, labels, bad!, judged, work!, fine!], few(n), n, all);
 				const mending = [rows!, pairs!, mean!, budget!, gives!, fine!, work!];
 				// Each link goes through those of both its rows.
 				const met = links * Math.max(1, Math.ceil((2 * links) / n));
@@ -739,10 +679,7 @@ export type LinkBuffers = {
 	 * that of the balance in 64 bits.
 	 */
 	readonly room: GpuBuffer;
-	/** What the next assembly tells unchanged parts by. */
-	readonly settled: { readonly counts: GpuBuffer; readonly budget: GpuBuffer } | null;
 };
-export const NO_ROW = 0xffffffff;
 /** What a solve leaves for the next one of the same links. */
 export type SolveMemory = {
 	/** The vectors of `SOLVE_ROWS`. */
@@ -750,8 +687,6 @@ export type SolveMemory = {
 	readonly stats: GpuBuffer;
 	/** What the weight is for, how far one step shrinks an error, and the greatest weight. */
 	weighed: { readonly passes: Float64Array; readonly q: number; readonly most: number } | null;
-	/** The solution there, and which of the last two vectors has it. */
-	last: { readonly x: Float64Array; readonly slot: number } | null;
 };
 export const SOLVE_VECTORS = 5;
 /** Terms of the weight, as in `diffuse/solve.ts`. */
@@ -832,7 +767,7 @@ export async function solveLinks(
 	}
 
 	if (!memory.weighed || !same(memory.weighed.passes, passes)) {
-		memory.weighed = memory.last = null;
+		memory.weighed = null;
 		put(0, passes);
 		put(2, null);
 		put(3, null);
@@ -846,9 +781,8 @@ export async function solveLinks(
 	}
 	const { q, most } = memory.weighed;
 	put(1, b);
-	let slot = memory.last?.slot ?? 3;
-	if (!x0 || memory.last?.x !== x0) put(slot, x0 ?? b);
-	memory.last = null;
+	let slot = 3;
+	put(slot, x0 ?? b);
 	let peakOfB = 0;
 	for (const value of b) peakOfB = Math.max(peakOfB, value);
 	let before = Infinity;
@@ -880,8 +814,7 @@ export async function solveLinks(
 				{ length: 3 * n },
 				(_, k) => four[4 * Math.floor(k / 3) + (k % 3)]!,
 			);
-			memory.last = { x, slot };
-			return { x, residual: residual!, bound: proved, q, steps, settled };
+			return { x, residual: residual!, bound: proved, q, steps, solved: n, settled };
 		}
 		for (let k = 0; k < SOLVE_STEPS; k++) {
 			const into = slot === 3 ? 4 : 3;
@@ -892,7 +825,7 @@ export async function solveLinks(
 	}
 }
 
-type PartReport = BalanceComponent & { readonly channel: number };
+type PartReport = OwnLinks['components'][number];
 
 /** The steps of a word pair of `TAKE_OFF`. */
 const stepsOf = (found: Uint32Array, at: number) =>
@@ -991,6 +924,10 @@ async function balanceOff(
 			if (part >= 0) report.components[part]!.missing += available[i]! - given[i]!;
 		}
 		const rows = hits.reduce((sum, one) => sum + (one > 0 ? 1 : 0), 0);
-		return { put, rows, components: report.components };
+		const components = report.components.map((one, part) => ({
+			...one,
+			first: report.member.indexOf(part),
+		}));
+		return { put, rows, components };
 	}
 }

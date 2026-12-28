@@ -29,8 +29,6 @@ export const OPERATOR_UNIFORMS = [
 
 /** What operations round: a shading language may go to either neighbour, so by up to 2^-23 each. */
 export const ULP = 1.2e-7;
-/** Colours of a part that are frozen, as bits, and those that are as they were in the assembly before. */
-const KEPT = 8;
 
 /** Whole steps of three colours, which may be more than a word holds: ten higher bits of each in one. */
 const COUNTS = /* wgsl */ `
@@ -495,8 +493,7 @@ fn markOff(${FOLDED}) {
 	let id = vec2u(${PLACE}, 0u);
 	if (id.x >= u.patches) { return; }
 	for (var c = 0u; c < 3u; c++) {
-		let kept = (u32(off[id.x].w) & (${KEPT}u << c)) != 0u;
-		if (budget[id.x][c] > 0. && !kept && (u.spare1 == 1u || isFew(id.x, c))) { atomicOr(&bad[labels[id.x][c]], 1u << c); }
+		if (budget[id.x][c] > 0. && (u.spare1 == 1u || isFew(id.x, c))) { atomicOr(&bad[labels[id.x][c]], 1u << c); }
 	}
 }
 `,
@@ -504,7 +501,7 @@ fn markOff(${FOLDED}) {
 
 /**
  * Freezes each part whose rows have all settled at this look. So the scales of a part are those
- * that it would come to with no other part beside it, which lets the next assembly keep them.
+ * that it would come to with no other part beside it, so a part may be put together by itself.
  */
 export const FREEZE_PARTS = (budget: number, rest: number) =>
 	[
@@ -556,108 +553,6 @@ fn stillRows(${FOLDED}) {
 }
 `,
 	].join('\n');
-
-/**
- * Which parts are, step for step, those of the assembly before: `words` has for each patch the row
- * that it was then, or none, then where the rows of then begin and their links; `old` has the steps
- * of those links, then what each row saw. `changed` has a bit for each colour of a part that is not
- * so. After those come two counts: rows with a part that is, and rows with one that is not.
- */
-export const SAME_ROWS = [
-	UNIFORM,
-	/* wgsl */ `
-@group(0) @binding(1) var<storage, read> rows: array<u32>;
-@group(0) @binding(2) var<storage, read> links: array<vec2u>;
-@group(0) @binding(3) var<storage, read> counts: array<vec4u>;
-@group(0) @binding(4) var<storage, read> budget: array<vec4f>;
-@group(0) @binding(5) var<storage, read> labels: array<vec4u>;
-@group(0) @binding(6) var<storage, read> words: array<u32>;
-@group(0) @binding(7) var<storage, read> old: array<vec4u>;
-@group(0) @binding(8) var<storage, read_write> changed: array<atomic<u32>>;
-fn same(i: u32) -> bool {
-	let k = words[i];
-	if (k == 0xffffffffu) { return false; }
-	let begin = words[u.patches + k];
-	let count = rows[i + 1u] - rows[i];
-	if (words[u.patches + k + 1u] - begin != count) { return false; }
-	for (var e = 0u; e < count; e++) {
-		let j = links[rows[i] + e].y;
-		let then = begin + e;
-		if (words[j] != words[u.patches + u.count + 1u + 2u * then + 1u] || any(old[then] != counts[rows[i] + e])) { return false; }
-		// A neighbour that has lost its budget, or gained one, has left this part or joined it, though
-		// this row reads as before.
-		if (any((bitcast<vec4f>(old[u.room + words[j]]) > vec4f(0.)) != (budget[j] > vec4f(0.)))) { return false; }
-	}
-	return true;
-}
-@compute @workgroup_size(64)
-fn sameRows(${FOLDED}) {
-	let id = vec2u(${PLACE}, 0u);
-	let i = id.x;
-	if (i >= u.patches || same(i)) { return; }
-	for (var c = 0u; c < 3u; c++) {
-		if (budget[i][c] > 0.) { atomicOr(&changed[labels[i][c]], 1u << c); }
-	}
-}
-`,
-].join('\n');
-
-/** Freezes the rows of parts that are unchanged: what their links gave is what they will give. */
-export const START_ROWS = [
-	UNIFORM,
-	/* wgsl */ `
-@group(0) @binding(1) var<storage, read> labels: array<vec4u>;
-@group(0) @binding(2) var<storage, read> budget: array<vec4f>;
-@group(0) @binding(3) var<storage, read_write> changed: array<atomic<u32>>;
-@group(0) @binding(4) var<storage, read_write> off: array<vec4f>;
-@compute @workgroup_size(64)
-fn startRows(${FOLDED}) {
-	let id = vec2u(${PLACE}, 0u);
-	let i = id.x;
-	if (i >= u.patches) { return; }
-	var still = 0u;
-	var open = false;
-	for (var c = 0u; c < 3u; c++) {
-		if (!(budget[i][c] > 0.)) { continue; }
-		if ((atomicLoad(&changed[labels[i][c]]) & (1u << c)) == 0u) { still |= ${1 + KEPT}u << c; } else { open = true; }
-	}
-	off[i] = vec4f(0., 0., 0., f32(still));
-	if (still != 0u) { atomicAdd(&changed[4u * u.patches], 1u); }
-	if (open) { atomicAdd(&changed[4u * u.patches + 1u], 1u); }
-}
-`,
-].join('\n');
-
-/** Gives the links of parts that are unchanged what they gave, and their rows the bound they had. */
-export const KEEP_LINKS = [
-	UNIFORM,
-	/* wgsl */ `
-@group(0) @binding(1) var<storage, read> rows: array<u32>;
-@group(0) @binding(2) var<storage, read> words: array<u32>;
-@group(0) @binding(3) var<storage, read> gave: array<vec4f>;
-@group(0) @binding(4) var<storage, read> had: array<vec4f>;
-@group(0) @binding(5) var<storage, read> off: array<vec4f>;
-@group(0) @binding(6) var<storage, read_write> gives: array<vec4f>;
-@group(0) @binding(7) var<storage, read_write> hold: array<vec4f>;
-@group(0) @binding(8) var<storage, read_write> room: array<vec4f>;
-@compute @workgroup_size(64)
-fn keepLinks(${FOLDED}) {
-	let id = vec2u(${PLACE}, 0u);
-	let i = id.x;
-	if (i >= u.patches) { return; }
-	let bits = u32(off[i].w) / ${KEPT}u;
-	if (bits == 0u) { return; }
-	let kept = vec4<bool>((bits & 1u) != 0u, (bits & 2u) != 0u, (bits & 4u) != 0u, false);
-	let k = words[i];
-	let begin = words[u.patches + k];
-	for (var e = 0u; e < rows[i + 1u] - rows[i]; e++) {
-		gives[rows[i] + e] = select(gives[rows[i] + e], gave[begin + e], kept);
-	}
-	hold[i] = select(hold[i], vec4f(1.), kept);
-	room[i] = select(room[i], had[k], kept);
-}
-`,
-].join('\n');
 
 /** Names each part of the exchange, per colour, by the first of its rows. */
 export const LABEL_ROWS = [
@@ -799,19 +694,17 @@ export const OPEN_ROWS = [
 	/* wgsl */ `
 @group(0) @binding(1) var<storage, read> budget: array<vec4f>;
 @group(0) @binding(2) var<storage, read> labels: array<vec4u>;
-@group(0) @binding(3) var<storage, read> off: array<vec4f>;
-@group(0) @binding(4) var<storage, read> bad: array<u32>;
-@group(0) @binding(5) var<storage, read> scale: array<vec4f>;
-@group(0) @binding(6) var<storage, read_write> work: array<vec4f>;
-@group(0) @binding(7) var<storage, read_write> fine: array<vec4f>;
+@group(0) @binding(3) var<storage, read> bad: array<u32>;
+@group(0) @binding(4) var<storage, read> scale: array<vec4f>;
+@group(0) @binding(5) var<storage, read_write> work: array<vec4f>;
+@group(0) @binding(6) var<storage, read_write> fine: array<vec4f>;
 @compute @workgroup_size(64)
 fn openRows(${FOLDED}) {
 	let i = ${PLACE};
 	if (i >= u.patches) { return; }
 	var judged = 0u;
 	for (var c = 0u; c < 3u; c++) {
-		let kept = (u32(off[i].w) & (${KEPT}u << c)) != 0u;
-		if (budget[i][c] > 0. && !kept && (bad[labels[i][c]] & (1u << c)) == 0u) { judged |= 1u << c; }
+		if (budget[i][c] > 0. && (bad[labels[i][c]] & (1u << c)) == 0u) { judged |= 1u << c; }
 	}
 	work[i] = vec4f(0., 0., 0., f32(judged));
 	fine[i] = scale[i];
@@ -1132,7 +1025,7 @@ export const GUARD_ROWS = [
 @group(0) @binding(4) var<storage, read> steps: array<f32>;
 @group(0) @binding(5) var<storage, read> hold: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> gives: array<vec4f>;
-/** What a row gives, by how much that is not what it saw link by link, and what it saw. */
+/** What a row gives and how many links it has, by how much that is not what it saw link by link, and what it saw. */
 @group(0) @binding(7) var<storage, read_write> given: array<array<vec4f, 3>>;
 @compute @workgroup_size(64)
 fn guardRows(${FOLDED}) {
@@ -1148,6 +1041,7 @@ fn guardRows(${FOLDED}) {
 		row[1] += abs(gone - own);
 		row[2] += own;
 	}
+	row[0].w = f32(rows[i + 1u] - rows[i]);
 	given[i] = row;
 }
 `,

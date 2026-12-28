@@ -13,11 +13,12 @@ const held = (settled: boolean) => {
 		area: Float64Array.of(1, 1, 2, 2),
 		links: {
 			there: () => true,
+			join: () => {},
 			rows: async () => null,
 			async solve(what) {
 				asked.push(what);
 				const { b } = what;
-				const found: LinkSolution = { x: b.slice(), residual: 0, bound: 0, q: 0.5, steps: 16, settled };
+				const found: LinkSolution = { x: b.slice(), residual: 0, bound: 0, q: 0.5, steps: 16, solved: 4, settled };
 				return found;
 			},
 		},

@@ -7,13 +7,14 @@
  */
 import { balanceSteps, exchanged, type BalanceInput } from '$lib/render/diffuse/balance';
 import { WEIGHT_STEP } from '$lib/render/diffuse/exchange';
+import { type Assemble, keepLinks, type KeptLinks, type LinkRows } from '$lib/render/diffuse/kept-links';
+import type { RaySums } from '$lib/render/diffuse/resident-rays';
 import { Pacer } from '$lib/render/diffuse/pacer';
 import { drainSteps } from '$lib/render/optics/cooperative';
 import { openDevice, USAGE, type GpuBuffer, type GpuDevice } from '$lib/render/gpu-view/device';
 import {
 	assembleLinks,
 	type LinkBuffers,
-	NO_ROW,
 	openOperatorKernels,
 	solveLinks,
 	SOLVE_VECTORS,
@@ -216,8 +217,8 @@ export async function certified(tolerance: number): Promise<Certified[]> {
 			device,
 			kernels,
 			own,
-			{ patches: n, count: both.length, rows: rowsB!, pairs: pairsB!, gives: givesB!, room: room!, settled: null },
-			{ v: v!, stats: stats!, weighed: null, last: null },
+			{ patches: n, count: both.length, rows: rowsB!, pairs: pairsB!, gives: givesB!, room: room! },
+			{ v: v!, stats: stats!, weighed: null },
 			{ passes, b, x0: null, grey: false, tolerance, checkpoint: async () => {} },
 		);
 		let solved: Certified['solved'] = null;
@@ -252,17 +253,46 @@ export async function certified(tolerance: number): Promise<Certified[]> {
 
 export type Retained = {
 	readonly name: string;
-	/** Rows that kept their scales, and how many those of unchanged parts are. */
-	readonly kept: number;
-	readonly unchanged: number;
+	/** Rows that were put together anew and that were solved, and how many of either an edit should take. */
+	readonly assembled: number;
+	readonly solved: number;
+	readonly changed: number;
 	/** Numbers of the rows and links that are not, bit for bit, those of an assembly afresh. */
 	readonly differ: number;
+	/** How far the light is from that of a solve afresh, and how far both may be together. */
+	readonly apart: number;
+	readonly bound: number;
 	readonly links: number;
 };
-/** A part of the exchange: its patches by name, and whole steps of weight from one to another. */
-type Part = { readonly names: readonly string[]; readonly runs: readonly (readonly [number, number, number])[] };
-
-function part(name: string, size: number, from: number): Part {
+/** A part of the exchange: its patches by name, what each of them met, and how much light comes to them. */
+type Part = {
+	readonly names: readonly string[];
+	readonly sums: readonly RaySums[];
+	readonly light: number;
+};
+/** Places of patches, which last for as long as the patch does. */
+const seats = new Map<string, number>();
+const seatOf = (name: string) => seats.get(name) ?? (seats.set(name, seats.size), seats.size - 1);
+type Runs = readonly (readonly [from: number, to: number, steps: number])[];
+/** The same runs of the same names have the very same sums, as rays that stay have. */
+const madeSums = new Map<string, RaySums>();
+function partOf(name: string, size: number, runs: Runs, light = 1): Part {
+	const names = Array.from({ length: size }, (_, i) => `${name}:${i}`);
+	const own = names.map(() => new Map<number, number>());
+	for (const [i, j, steps] of runs) own[i]!.set(seatOf(names[j]!), (own[i]!.get(seatOf(names[j]!)) ?? 0) + steps);
+	const sums = own.map((hits, i): RaySums => {
+		const key = `${names[i]} ${JSON.stringify([...hits])}`;
+		let one = madeSums.get(key);
+		if (!one) {
+			const [to, steps] = [Uint32Array.from(hits.keys()), Uint32Array.from(hits.values())];
+			one = { accepted: 1, uncertain: 0, lost: 0, seats: to, hits: steps, through: steps, open: new Uint32Array(8), dimmed: [] };
+			madeSums.set(key, one);
+		}
+		return one;
+	});
+	return { names, sums, light };
+}
+function mixed(size: number, from: number): Runs {
 	seed = from;
 	const runs: [number, number, number][] = [];
 	for (let i = 0; i < size; i++)
@@ -271,16 +301,16 @@ function part(name: string, size: number, from: number): Part {
 			const j = (i + (k === 1 ? 1 : 2 + Math.floor(random() * 9))) % size;
 			if (i !== j) runs.push([i, j, 1 + Math.floor(random() * 4000)], [j, i, 1 + Math.floor(random() * 4000)]);
 		}
-	return { names: Array.from({ length: size }, (_, i) => `${name}:${i}`), runs };
+	return runs;
 }
 
 /** A step of weight stands for one 4096th of an area. */
 const EVEN = (n: number) => ({ covered: new Float64Array(n).fill(1), shares: new Float64Array(n).fill(1 / (4096 * WEIGHT_STEP)) });
 
 /**
- * Whether parts that an edit leaves alone keep their scales and still come, bit for bit, to what an
- * assembly afresh comes to. The parts share nothing; the edit changes one, removes one or adds one,
- * which moves the rows of those after it.
+ * Whether parts that an edit leaves alone keep their links and their light, take no work, and still
+ * come, bit for bit, to what an assembly afresh comes to. The parts share nothing; an edit changes
+ * one, removes one or adds one, which moves the patches of those after it.
  */
 export async function retained(): Promise<Retained[]> {
 	const device = (await openDevice())!;
@@ -288,80 +318,151 @@ export async function retained(): Promise<Retained[]> {
 	const made: GpuBuffer[] = [];
 	const own = scope(device, made);
 	const [points, ways, rays, odds] = await own.make([16, 16, 16, 16]);
-	async function assemble(parts: readonly Part[], before: { links: LinkBuffers; names: string[] } | null) {
+	const now = async () => {};
+	/** Rows that the device put together. */
+	let assembled = 0;
+	/** As `ResidentRays.links` does it, from sums that no rays stand behind. */
+	const assembler =
+		(from: LinkRows): Assemble =>
+		async (only) => {
+			assembled += only.length;
+			const rowOf = new Map([...only].map((patch, row) => [patch, row]));
+			const dimmed: number[] = [];
+			for (const [row, patch] of only.entries())
+				for (const { seats: to, hits } of from.sums[patch]!)
+					for (const [k, seat] of to.entries()) dimmed.push(row, rowOf.get(from.patchAt[seat]!)!, hits[k]!, hits[k]!, hits[k]!);
+			const out = await assembleLinks(
+				device,
+				kernels,
+				scope(device, made),
+				own,
+				() => {
+					// Closed as the renderer closes them, so that what is used after that shows here.
+					const mine: GpuBuffer[] = [];
+					return { ...scope(device, mine), close: () => mine.forEach((buffer) => buffer.destroy()) };
+				},
+				{
+					list: new Uint32Array(4),
+					chunks: 0,
+					airs: 0,
+					patchAt: new Uint32Array(Math.max(4, only.length)),
+					...EVEN(only.length),
+					dimmed: Uint32Array.from(dimmed),
+					most: Math.max(1, dimmed.length / 5),
+					held: { points: points!, ways: ways!, rays: rays!, odds: odds! },
+				},
+				now,
+			);
+			if (!out) return null;
+			const { links, ...rest } = out;
+			const [v, stats] = await own.make([16 * SOLVE_VECTORS * only.length, 32]);
+			const memory = { v: v!, stats: stats!, weighed: null };
+			return {
+				...rest,
+				held: {
+					there: () => true,
+					join: () => {},
+					rows: async () => ({
+						ends: new Uint32Array(await own.read(links.pairs, 8 * Math.max(1, links.count))).subarray(0, 2 * links.count),
+						gives: new Float32Array(await own.read(links.gives, 16 * Math.max(1, links.count))).subarray(0, 4 * links.count),
+						off: new Float32Array(await own.read(links.room, 16 * links.patches)),
+					}),
+					solve: (asked) => solveLinks(device, kernels, scope(device, made), links, memory, asked),
+				},
+			};
+		};
+	async function assemble(parts: readonly Part[], earlier: readonly KeptLinks[]) {
 		const names = parts.flatMap((one) => one.names);
 		const n = names.length;
-		const dimmed: number[] = [];
-		let at = 0;
-		for (const one of parts) {
-			for (const [i, j, steps] of one.runs) dimmed.push(at + i, at + j, steps, steps, steps);
-			at += one.names.length;
-		}
-		const row = new Map(before?.names.map((name, i) => [name, i]));
-		const out = await assembleLinks(
-			device,
-			kernels,
-			scope(device, made),
-			own,
-			own,
-			() => {
-				// Closed as the renderer closes them, so that what is used after that shows here.
-				const mine: GpuBuffer[] = [];
-				return { ...scope(device, mine), close: () => mine.forEach((buffer) => buffer.destroy()) };
-			},
-			{
-				list: new Uint32Array(4),
-				chunks: 0,
-				airs: 0,
-				patchAt: new Uint32Array(Math.max(4, n)),
-				...EVEN(n),
-				dimmed: Uint32Array.from(dimmed),
-				most: dimmed.length / 5,
-				before: before && { links: before.links, rowOf: Uint32Array.from(names, (name) => row.get(name) ?? NO_ROW) },
-				held: { points: points!, ways: ways!, rays: rays!, odds: odds! },
-			},
-			async () => {},
-		);
-		const { links, keptRows, rows } = out!;
-		const gives = new Uint32Array(await own.read(links.gives, 16 * links.count));
-		const pairs = new Uint32Array(await own.read(links.pairs, 8 * links.count));
-		return { links, names, keptRows, words: [new Uint32Array(rows.buffer), pairs, gives] };
+		const patchAt = new Int32Array(seats.size).fill(-1);
+		for (const [i, name] of names.entries()) patchAt[seatOf(name)] = i;
+		const from: LinkRows = { names, ...EVEN(n), sums: parts.flatMap((one) => one.sums.map((sums) => [sums])), patchAt, fog: undefined };
+		assembled = 0;
+		const kept = (await keepLinks(from, earlier, assembler(from)))!;
+		const mine = assembled;
+		// Each patch passes on half of what comes to it; the first of a part is lit.
+		const passes = Float64Array.from({ length: 3 * n }, (_, k) => 0.5 / Math.max(1e-3, kept.links.rows[12 * Math.floor(k / 3) + (k % 3)]!));
+		const b = Float64Array.from(parts.flatMap(({ names, light }) => names.flatMap((_, i) => (i ? [0, 0, 0] : [light, light, light]))));
+		const found = (await kept.links.held.solve({ passes, b, x0: null, grey: false, tolerance: 1e-3, checkpoint: now }))!;
+		const { ends, gives, off } = (await kept.links.held.rows())!;
+		const words = [kept.links.rows, ends, gives, off, kept.links.parts].map((all) => new Uint32Array(all.buffer, all.byteOffset, all.length));
+		return { kept, assembled: mine, found, words };
 	}
-	const [a, b, c, d] = [part('a', 300, 2), part('b', 200, 3), part('c', 150, 4), part('d', 100, 5)];
+	const [aRuns, bRuns, cRuns, dRuns] = [mixed(300, 2), mixed(200, 3), mixed(150, 4), mixed(100, 5)];
+	const [a, b, c, d] = [partOf('a', 300, aRuns), partOf('b', 200, bRuns), partOf('c', 150, cRuns), partOf('d', 100, dRuns)];
 	// One whose budgets no exchange meets, which the host balances: the rim saw more than the hub did.
-	const star: Part = {
-		names: Array.from({ length: 90 }, (_, i) => `star:${i}`),
-		runs: Array.from({ length: 89 }, (_, i) => [[i + 1, 0, 4000 + i], [0, i + 1, 7]] as const).flat(),
-	};
-	const heavier: Part = { ...b, runs: b.runs.map(([i, j, s], k) => [i, j, k === 7 ? s + 1 : s] as const) };
-	const first = await assemble([a, b, c, star], null);
+	const starRuns = Array.from({ length: 89 }, (_, i) => [[i + 1, 0, 4000 + i], [0, i + 1, 7]] as const).flat();
+	const star = partOf('star', 90, starRuns);
+	const heavier = partOf('b', 200, bRuns.map(([i, j, s], k) => [i, j, k === 7 ? s + 1 : s] as const));
 	// A patch that stops seeing anything of its own loses its budget: rows that link to it are as
 	// they were, and their part is not.
-	const darker: Part = { ...b, runs: b.runs.filter(([i]) => i !== 7) };
-	const edits: readonly (readonly [string, readonly Part[], number])[] = [
-		['nothing changed', [a, b, c, star], 740],
-		['one run of one part changed', [a, heavier, c, star], 540],
-		['a part new before the others', [d, a, b, c, star], 740],
-		['a part gone', [a, c, star], 540],
-		['one patch without a budget', [a, darker, c, star], 540],
-		['the unbalanced part changed', [a, b, c, { ...star, runs: star.runs.slice(2) }], 650],
-		['all new', [d], 0],
+	const darker = partOf('b', 200, bRuns.filter(([i]) => i !== 7));
+	/** Many times the rest, and nobody's neighbour. */
+	const far = partOf('far', 1500, mixed(1500, 6));
+	type Edit = readonly [name: string, before: readonly Part[], after: readonly Part[], assembled: number, solved?: number];
+	const whole = [a, b, c, star];
+	const edits: readonly Edit[] = [
+		['nothing changed', whole, whole, 0],
+		['one run of one part changed', whole, [a, heavier, c, star], 200],
+		['the same beside a part far larger', [...whole, far], [a, heavier, c, star, far], 200],
+		['a part new before the others', whole, [d, ...whole], 100],
+		['a part gone', whole, [a, c, star], 0],
+		['one patch without a budget', whole, [a, darker, c, star], 200],
+		['the unbalanced part changed', whole, [a, b, c, partOf('star', 90, starRuns.slice(2))], 90],
+		// Two parts that see one another from now on, and that no longer do.
+		['two parts joined', whole, [partOf('a', 300, aRuns), b, c, star].map((one, k) => (k ? one : { ...one, sums: joinedTo(one, b) })), 500],
+		['two parts taken apart', [{ ...a, sums: joinedTo(a, b) }, b, c, star], whole, 500],
+		// All of a block is solved, whichever of its parts has other light on it.
+		['other light on one part', whole, [a, { ...b, light: 2 }, c, star], 0, 740],
+		['all new', whole, [d], 100],
 	];
+	function joinedTo(one: Part, other: Part): RaySums[] {
+		const [first, ...rest] = one.sums;
+		const key = `${one.names[0]} joined`;
+		if (!madeSums.has(key)) {
+			const steps = Uint32Array.of(...first!.hits, 900);
+			madeSums.set(key, { ...first!, seats: Uint32Array.of(...first!.seats, seatOf(other.names[3]!)), hits: steps, through: steps });
+		}
+		return [madeSums.get(key)!, ...rest];
+	}
 	const out: Retained[] = [];
-	for (const [name, parts, unchanged] of edits) {
-		const from = await assemble(parts, first);
-		const fresh = await assemble(parts, null);
-		let differ = 0;
+	const compare = (name: string, from: Awaited<ReturnType<typeof assemble>>, fresh: typeof from, changed: number) => {
+		let [differ, apart] = [0, 0];
 		for (const [k, words] of fresh.words.entries()) {
 			differ += Math.abs(words.length - from.words[k]!.length);
 			for (let i = 0; i < words.length; i++) if (words[i] !== from.words[k]![i]) differ++;
 		}
-		out.push({ name, kept: from.keptRows, unchanged, differ, links: fresh.links.count });
+		for (const [k, x] of fresh.found.x.entries()) apart = Math.max(apart, Math.abs(x - from.found.x[k]!));
+		const bound = fresh.found.settled && from.found.settled ? fresh.found.bound + from.found.bound : 0;
+		out.push({ name, assembled: from.assembled, solved: from.found.solved, changed, differ, apart, bound, links: fresh.kept.links.count });
+	};
+	for (const [name, before, after, changed, solved = changed] of edits) {
+		const first = await assemble(before, []);
+		const from = await assemble(after, [first.kept]);
+		const fresh = await assemble(after, []);
+		if (from.assembled !== changed) throw new Error(`${name}: ${from.assembled} rows put together, not ${changed}`);
+		compare(name, from, fresh, solved);
 	}
+	// One part after the other, there and back: blocks come and go, and the last is as if there had been none.
+	const chain: KeptLinks[] = [];
+	const more = [a, b, c, d, star, ...Array.from({ length: 8 }, (_, k) => partOf(`e${k}`, 70 + k, mixed(70 + k, 20 + k)))];
+	let last = await assemble(more, []);
+	for (let k = 0; k < more.length; k++) {
+		chain.unshift(last.kept);
+		const all = more.map((one, i) => (i <= k ? { ...one, sums: one.sums.map((sums, r) => (r ? sums : madeAnew(sums))) } : one));
+		last = await assemble(all, chain);
+	}
+	function madeAnew(sums: RaySums): RaySums {
+		const again = remade.get(sums) ?? { ...sums };
+		remade.set(sums, again);
+		return again;
+	}
+	compare('one part after the other', last, await assemble(more, []), last.found.solved);
 	for (const buffer of made) buffer.destroy();
 	device.destroy?.();
 	return out;
 }
+const remade = new Map<RaySums, RaySums>();
 
 /** Whole steps that one row saw of another, for each colour. */
 type Seen = readonly [from: number, to: number, r: number, g: number, b: number];
@@ -510,7 +611,6 @@ export async function balancedRight(): Promise<BalanceProof[]> {
 			coarse ? { ...kernels, fine: false } : kernels,
 			own,
 			own,
-			own,
 			() => ({ ...own, close() {} }),
 			{
 				list: new Uint32Array(4),
@@ -606,7 +706,7 @@ export async function balancedRight(): Promise<BalanceProof[]> {
 			kernels,
 			own,
 			links,
-			{ v: v!, stats: stats!, weighed: null, last: null },
+			{ v: v!, stats: stats!, weighed: null },
 			{ passes, b, x0: null, grey: false, tolerance: 1e-3, checkpoint: async () => {} },
 		);
 		let solved: BalanceProof['solved'] = null;

@@ -125,12 +125,16 @@ export type LinkSolution = {
 	readonly bound: number;
 	readonly q: number;
 	readonly steps: number;
+	/** Rows that it was worked out for. The others had the same light on them before. */
+	readonly solved: number;
 	/** Whether the bound and every patch on its own are within the tolerance. */
 	readonly settled: boolean;
 };
 /** Links on the device. They may go when others need the room; then whoever asks gets `null`. */
 export type HeldLinks = {
 	there(): boolean;
+	/** Links that belong to the same group come and go together, those of the group used last at the end. */
+	join(group: object): void;
 	/** Brings to the host of each its row and its patch, in ascending order, and what it gives over
 	 * for three colours and nothing. Both directions have the same. The logarithm of each is within
 	 * the sum of what `off` has for both its rows, four numbers each, of that of the balance in full. */
@@ -147,11 +151,14 @@ export type OwnLinks = {
 	readonly count: number;
 	/** The links themselves, where they were put together. */
 	readonly held: HeldLinks;
-	/** Of each row what it gives, how far that is off link by link, and what it saw; four numbers each. */
+	/**
+	 * Of each row what it gives, how far that is off link by link, and what it saw; four numbers each,
+	 * of which the very first four end in how many links it has.
+	 */
 	readonly rows: Float32Array;
 	/** The part of each row by the number of its first row; four per row, for three colours and nothing. */
 	readonly parts: Uint32Array;
-	/** Rows whose parts were as in the assembly before, and kept what they gave in it. */
+	/** Rows whose parts were as they were before, and that nothing was done for. */
 	readonly keptRows: number;
 	/** Steps of scaling, and how many rows and colours those left unsettled. */
 	readonly steps: number;
@@ -169,7 +176,11 @@ export type OwnLinks = {
 		readonly bytes: number;
 		readonly milliseconds: number;
 	};
-	readonly components: readonly (BalanceComponent & { readonly channel: number })[];
+	readonly components: readonly (BalanceComponent & {
+		readonly channel: number;
+		/** One of its rows. */
+		readonly first: number;
+	})[];
 };
 
 /** One generation of rays. It never changes, and may be gone: then whoever asks gets `null`. */
@@ -194,23 +205,25 @@ export type ResidentRays = {
 	} | null>;
 	/** The exchange of patches along rays that bring their own ways; `null` where it cannot be had. */
 	links(asked: {
-		/** Each point with its patch. */
+		/** Each point with its row. */
 		readonly chunks: readonly { readonly key: string; readonly patch: number }[];
-		/** Of each patch the area that it covers, and the share of it that a ray of weight one has. */
+		/** The patch of each row. They see one another alone. */
+		readonly only: Uint32Array;
+		/** What the links belong with, and which others of that group there are. */
+		readonly group: object;
+		/** Of each row the area that it covers, and the share of it that a ray of weight one has. */
 		readonly covered: Float64Array;
 		readonly shares: Float64Array;
-		/** Of each patch a name that lasts from one assembly to the next. */
-		readonly names: readonly string[];
 		readonly fog: Fog;
 		/**
 		 * Runs of rays that something dimmed on their way to a patch, where the caller weighs those
-		 * itself: from which patch to which, and whole steps for three colours.
+		 * itself: from which row to which, and whole steps for three colours.
 		 */
 		readonly dimmed?: Uint32Array;
 		/** No more pairs of a point and a patch than this. */
 		readonly most: number;
 		readonly checkpoint: () => Promise<void>;
-	}): Promise<OwnLinks | null>;
+	}): Promise<Omit<OwnLinks, 'keptRows'> | null>;
 };
 
 export type ResidentFollow = {
