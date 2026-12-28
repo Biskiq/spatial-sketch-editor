@@ -27,6 +27,7 @@
 // SALT=<text> gives every estimation stream (photons, gather, planar) other random numbers; pilots and the plan they make keep theirs.
 // REUSE=off has no solve answered from a whole finished World, so an edit shows what each stage repairs by itself.
 // REPAIR=off has an edit and an undo take nothing over from an earlier World: see FORGET, which names every place. arm.json counts under `forgotten` what they would have found there. Add REUSE=off for the relightable solve.
+// PEAKS=1 says in arm.json who held the memory of the GPU at its highest.
 // FRESH=<number> makes every kernel of the worker that solves new to the driver, so that it is compiled as for the first time.
 // arm.json holds the settings, the arm, the salt, the head of the checkout and, for every step, the raw per-source results and the counters of the GPU stages.
 // PLAN=1 prints the settings that a run would have now, and PLAN=here what it would run on: browser, adapter, screen, power, fixture as drawn. Neither measures.
@@ -40,7 +41,7 @@ import { cpus, loadavg, release, totalmem } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS } = process.env;
 if (MODE && !['incumbent', 'resident-stochastic', 'resident-integrated'].includes(MODE)) throw new Error(`No arm is called ${MODE}.`);
 if (FAULT && !['before', 'after'].includes(FAULT)) throw new Error('FAULT is before or after.');
 const [tag] = process.argv.slice(2);
@@ -164,6 +165,16 @@ const arm = {
 		if (/g4\/ws6-caustic-continuation\.ts/.test(id)) {
 			if (SALT) put("const pathStream = (stage: string) => `${job.designEpochTag ?? ''}:${stage}`;", `const pathStream = (stage: string) => \`\${job.designEpochTag ?? ''}:\${stage}\${stage.startsWith('pilot-') ? '' : ${JSON.stringify(':' + SALT)}}\`;`);
 			if (REUSE === 'off') put('CausticRelightableStore | null = observers.relightable ?? null;', 'CausticRelightableStore | null = null;');
+			return code;
+		}
+		// Who held what whenever the memory of the GPU stood higher than ever, by owner and class.
+		if (PEAKS && /optics\/capacity\.ts/.test(id)) {
+			put('peak.gpu = Math.max(peak.gpu, used.gpu);', `if (used.gpu > peak.gpu) {
+				const now: Record<string, number> = {};
+				for (const own of live) now[own.owner + '|' + own.residencyClass] = (now[own.owner + '|' + own.residencyClass] ?? 0) + own.gpu;
+				(globalThis as any).__peak = { at: performance.timeOrigin + performance.now(), gpu: used.gpu, by: Object.fromEntries(Object.entries(now).filter(([, bytes]) => bytes > 0).sort((a, b) => b[1] - a[1])) };
+			}
+			peak.gpu = Math.max(peak.gpu, used.gpu);`);
 			return code;
 		}
 		if (REPAIR === 'off')
@@ -513,7 +524,7 @@ try {
 	const stages = async () => {
 		for (const [id, w] of workers) {
 			if (!/scene\.worker/.test(w.name)) continue;
-			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), freshened: globalThis.__freshened ?? 0, forgotten: globalThis.__forgotten ?? null, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
+			const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: '({ mode: globalThis.__biskiqG4Mode ?? null, stages: globalThis.__gpuPhotons?.residentStatus?.() ?? null, maps: structuredClone(globalThis.__maps ?? null), freshened: globalThis.__freshened ?? 0, forgotten: globalThis.__forgotten ?? null, peak: globalThis.__peak ?? null, capacity: globalThis.__capacity?.stats() ?? null })' }, id);
 			if (result?.value) return result.value;
 		}
 		return null;

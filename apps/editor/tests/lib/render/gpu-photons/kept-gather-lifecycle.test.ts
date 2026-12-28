@@ -98,8 +98,8 @@ describe('light that is kept for the next World', () => {
 		['had no room', true],
 	])('goes with all that it was charged when it %s, and the next is kept', async (_, whole) => {
 		const { offer, repair, capacity, alive, failNext } = setup();
-		if (whole) failNext('out of memory');
 		const { made, evidence } = offer();
+		if (whole) failNext('out of memory');
 		expect(await made!.settle(whole)).toBe(false);
 		await settled();
 		expect(repair()).toBeNull();
@@ -110,11 +110,12 @@ describe('light that is kept for the next World', () => {
 	});
 
 	it('is charged until the GPU is done with it', async () => {
-		const { offer, capacity, device } = setup();
+		const { offer, capacity, device, failNext } = setup();
 		let retire!: () => void;
 		device.queue.onSubmittedWorkDone = () => new Promise<void>((resolve) => (retire = resolve));
 		const { made } = offer();
-		await made!.settle(false);
+		failNext('out of memory');
+		await made!.settle(true);
 		expect(capacity.held().gpu).toBe(PLANES + EVIDENCE);
 		retire();
 		await settled();
@@ -131,14 +132,22 @@ describe('light that is kept for the next World', () => {
 		expect(capacity.stats().leases).toBe(0);
 	});
 
-	it('leaves the evidence where it was when there is no room for more', async () => {
-		const { offer, capacity, alive } = setup(EVIDENCE + PLANES - 1);
-		const { made, evidence, own } = offer();
-		expect(made).toBeNull();
-		await settled();
-		expect(own!.released()).toBe(false);
+	it('takes no room for a copy while a solve still reads the light', async () => {
+		const { offer, capacity } = setup();
+		const { made } = offer();
 		expect(capacity.held().gpu).toBe(EVIDENCE);
-		expect(alive.has(evidence.name)).toBe(true);
+		await made!.settle(true);
+		expect(capacity.held().gpu).toBe(PLANES + EVIDENCE);
+	});
+
+	it('goes with its evidence when the budget has no room for the copy', async () => {
+		const { offer, repair, capacity, alive } = setup(EVIDENCE + PLANES - 1);
+		const { made, evidence } = offer();
+		expect(await made!.settle(true)).toBe(false);
+		await settled();
+		expect(repair()).toBeNull();
+		expect(capacity.stats().leases).toBe(0);
+		expect(alive.has(evidence.name)).toBe(false);
 	});
 
 	it('is there until its last reader is done', async () => {

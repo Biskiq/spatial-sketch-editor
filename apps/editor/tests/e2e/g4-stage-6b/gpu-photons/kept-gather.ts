@@ -99,18 +99,23 @@ function gatherer(device: GpuDevice, contexts: readonly ForwardTransportContext[
 		const mend = breaking(device, fault === 'no-kernel' ? null : fault);
 		const planes = held.kept!()!;
 		held.end();
+		/** What is kept is copied out of the planes when they are let go of, faults and all. */
+		const leave = async () => {
+			planes.letGo();
+			await device.queue.onSubmittedWorkDone();
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			mend();
+		};
 		if (fault === 'unread' || fault === 'unreadable') {
 			const lost = fault === 'unread' || (await planes.notes().then((found) => !found, () => true));
-			mend();
-			planes.letGo();
+			await leave();
 			return { refused: lost ? 0 : 1, notes: null, light: [], ms: 0, repair: tracer.status().repair };
 		}
 		const notes = await planes.notes();
-		mend();
 		const ms = performance.now() - from;
 		const light = [];
 		for (const s of sources.keys()) light.push(await planes.read(s));
-		planes.letGo();
+		await leave();
 		return { refused, notes, light, ms, repair: tracer.status().repair };
 	};
 }

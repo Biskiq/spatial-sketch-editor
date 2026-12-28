@@ -754,6 +754,8 @@ export function createGpuGatherTracer(options: {
 						takeEvidence: held.takeRecords,
 					})
 				: null;
+		/** Light that nobody looked over is not known to be whole. */
+		let whole = false;
 		const notes = async (): ReturnType<GatheredPlanes['notes']> => {
 			const all = await mapped(device, landed, 0, sources * 16 * words * 4);
 			if (!all) return null;
@@ -794,19 +796,16 @@ export function createGpuGatherTracer(options: {
 			sheetPaths,
 			at,
 			letGo() {
-				// Light that nobody looked over is not known to be whole.
-				void offer?.settle(false);
-				held.letGo();
+				const settled = offer?.settle(whole && !held.failed());
+				// What is kept of the planes is copied out of them first.
+				if (settled) void settled.finally(held.letGo);
+				else held.letGo();
 			},
 			async notes() {
-				let whole = false;
-				try {
-					const found = await notes();
-					whole = found !== null && !held.failed();
-					return found;
-				} finally {
-					await offer?.settle(whole);
-				}
+				whole = false;
+				const found = await notes();
+				whole = found !== null && !held.failed();
+				return found;
 			},
 			async read(source) {
 				const { from, count, quantum } = at[source]!;

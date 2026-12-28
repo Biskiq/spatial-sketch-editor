@@ -83,8 +83,9 @@ type Kept = SkyGather & {
 /** Light that was gathered and is not yet known to be whole. Nobody can find it before it is. */
 export type KeptOffer = {
 	/**
-	 * Settles it, once: the light can be taken over from now on if it is `whole` and the GPU had room
-	 * for it, and goes otherwise. Resolves when that is decided; says whether it stayed.
+	 * Settles it, once, when nobody else reads the planes: the light is copied out of them and can be
+	 * taken over from then on if it is `whole` and the GPU had room for it, and goes otherwise. The
+	 * planes have to stand until this resolves; it says whether the light stayed.
 	 */
 	settle(whole: boolean): Promise<boolean>;
 };
@@ -479,9 +480,9 @@ export function createKeptGather(options: {
 			}
 		},
 		/**
-		 * Offers what was gathered in place of what was kept before: its light copied, its evidence taken.
-		 * It counts for nothing until it is settled. `null` when there was no room, and then the evidence
-		 * stays with whoever had it.
+		 * Offers what was gathered in place of what was kept before, and takes its evidence. It counts for
+		 * nothing until it is settled, and its light is copied no sooner: a solve needs the most room while
+		 * it still reads the planes. `null` when there is nothing to keep, or what is kept is being read.
 		 */
 		offer(
 			device: GpuDevice,
@@ -500,28 +501,32 @@ export function createKeptGather(options: {
 			const values = GATHERED_PLANE.sky * cells.count;
 			const planeBytes = 8 * values * places.length;
 			const evidenceBytes = 4 * skyEvidenceWords(cells.count, sheetCount) * places.length;
-			const lease =
-				capacity?.reserve(
-					OWNER,
-					{ gpu: planeBytes, cpu: hostBytesOf(now) },
-					'reproducible-cache',
-					RECOMPUTE_MS,
-				) ?? null;
-			if (capacity && !lease) return null;
+			let lease: CapacityLease | null = null;
 			const buffers: GpuBuffer[] = [];
-			const room = hasRoom(device, () => {
-				buffers.push(device.createBuffer({ size: planeBytes, usage: USAGE.storage | USAGE.to }));
-				const encoder = device.createCommandEncoder();
-				for (const [i, place] of places.entries())
-					encoder.copyBufferToBuffer(
-						from.planes,
-						8 * place.planes,
-						buffers[0]!,
-						8 * values * i,
-						8 * values,
-					);
-				device.queue.submit([encoder.finish()]);
-			}).catch(() => false);
+			const copy = async (): Promise<boolean> => {
+				if (!open) return false;
+				lease =
+					capacity?.reserve(
+						OWNER,
+						{ gpu: planeBytes, cpu: hostBytesOf(now) },
+						'reproducible-cache',
+						RECOMPUTE_MS,
+					) ?? null;
+				if (capacity && !lease) return false;
+				return hasRoom(device, () => {
+					buffers.push(device.createBuffer({ size: planeBytes, usage: USAGE.storage | USAGE.to }));
+					const encoder = device.createCommandEncoder();
+					for (const [i, place] of places.entries())
+						encoder.copyBufferToBuffer(
+							from.planes,
+							8 * place.planes,
+							buffers[0]!,
+							8 * values * i,
+							8 * values,
+						);
+					device.queue.submit([encoder.finish()]);
+				}).catch(() => false);
+			};
 			const charged = from.takeEvidence();
 			let settled: Promise<boolean> | null = null;
 			let open = true;
@@ -584,8 +589,8 @@ export function createKeptGather(options: {
 			};
 			return {
 				settle(whole) {
-					settled ??= room.then((stands) => {
-						if (whole && stands) return install();
+					settled ??= (whole ? copy() : Promise.resolve(false)).then((stands) => {
+						if (stands) return install();
 						drop();
 						return false;
 					});
