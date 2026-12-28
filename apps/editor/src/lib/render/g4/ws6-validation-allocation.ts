@@ -282,12 +282,7 @@ export function* ws6ValidationAllocationSteps(
 						potentiallyLit,
 					}),
 				);
-			freezeLinear(
-				region.leafIds,
-				channel,
-				fluxBySource(region, channel),
-				floors,
-			);
+			freezeLinear(region.leafIds, channel, fluxBySource(region, channel), floors);
 			if (region.regionKind !== 'voted-interior') continue;
 			const leafFluxVariancesBySource: Record<string, Record<string, number>> = {};
 			const pilotFluxBySource: Record<string, number> = {};

@@ -91,8 +91,8 @@ export function createKeptLit(capacity?: OpticalCapacity) {
 		if (!capacity) return;
 		const cost = { gpu: 0, cpu: bytes() };
 		if (lease) {
-			if (!lease.resize(cost)) return release();
-			capacity.resizeCache(id, cost);
+			if (lease.resize(cost)) capacity.resizeCache(id, cost);
+			else release();
 			return;
 		}
 		lease = capacity.reserve(OWNER, cost, 'reproducible-cache', RECOMPUTE_MS);
