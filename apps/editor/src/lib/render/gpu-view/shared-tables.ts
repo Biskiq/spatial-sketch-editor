@@ -14,8 +14,9 @@ export type TableWords = Uint32Array | Float32Array;
 /** What a table is of. The last of each kind is what the next one is made from. */
 export type TableKind =
 	| 'geometry'
-	| 'photon-materials'
-	| 'view-materials'
+	| 'materials'
+	| 'sheet-materials'
+	| 'view-sources'
 	| 'view-patches'
 	| 'cell-places'
 	| 'patch-places';
@@ -73,17 +74,23 @@ export function sharedTableCounts() {
 	return { ...counts, now };
 }
 
-/** Where two tables of equal length differ, as `[from, to)` in words. */
+/** Where two tables differ, as `[from, to)` in words (including any grown tail). */
 export function changedRanges(before: TableWords, after: TableWords): [number, number][] {
 	const wordsOf = ({ buffer, byteOffset, length }: TableWords) =>
 		new Uint32Array(buffer, byteOffset, length);
 	const [a, b] = [wordsOf(before), wordsOf(after)];
+	const common = Math.min(a.length, b.length);
 	const ranges: [number, number][] = [];
-	for (let i = 0; i < b.length; i++) {
+	for (let i = 0; i < common; i++) {
 		if (a[i] === b[i]) continue;
 		const last = ranges.at(-1);
 		if (last && i - last[1] < GAP_WORDS) last[1] = i + 1;
 		else ranges.push([i, i + 1]);
+	}
+	if (b.length > common) {
+		const last = ranges.at(-1);
+		if (last && common - last[1] < GAP_WORDS) last[1] = b.length;
+		else ranges.push([common, b.length]);
 	}
 	return ranges;
 }
@@ -136,19 +143,21 @@ async function bring(
 		return 'out-of-memory';
 	}
 	const before = tables.last.get(kind);
-	const from = before?.buffer && before.words.length === words.length ? before : null;
+	const from = before?.buffer ? before : null;
+	const common = from ? Math.min(from.words.length, words.length) : 0;
 	const ranges = from
 		? changedRanges(from.words, words)
 		: words.length > 0
 			? [[0, words.length] as const]
 			: [];
 	const written = ranges.reduce((sum, [a, b]) => sum + b - a, 0);
-	if (from && written < words.length / 2) {
+	if (from && common > 0 && written < words.length / 2) {
+		const copyBytes = 4 * common;
 		const encoder = device.createCommandEncoder();
-		encoder.copyBufferToBuffer(from.buffer!, 0, entry.buffer!, 0, size);
+		encoder.copyBufferToBuffer(from.buffer!, 0, entry.buffer!, 0, copyBytes);
 		device.queue.submit([encoder.finish()]);
 		for (const [a, b] of ranges) device.queue.writeBuffer(entry.buffer!, 4 * a, words, a, b - a);
-		counts.copiedBytes += size;
+		counts.copiedBytes += copyBytes;
 		counts.writtenBytes += 4 * written;
 	} else if (words.length > 0) {
 		device.queue.writeBuffer(entry.buffer!, 0, words);

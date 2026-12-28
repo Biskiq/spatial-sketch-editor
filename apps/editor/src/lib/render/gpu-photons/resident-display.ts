@@ -143,6 +143,7 @@ export type WorldTables = {
 	readonly geometry: Uint32Array;
 	readonly references: Uint32Array;
 	readonly sheets: Float32Array;
+	readonly sheetsKind: 'materials' | 'sheet-materials';
 	readonly at: { readonly entries: number; readonly triangles: number; readonly normals: number };
 	/** What the back of each entry is, by the names of `types.ts`. */
 	readonly backs: readonly number[];
@@ -348,6 +349,7 @@ export function createResidentDisplay(options: {
 		links: LinkBuffers;
 		/** Of each row, the patch. */
 		readonly names: readonly string[];
+		readonly signature: { readonly chunks: number; readonly dimmed: boolean };
 		close(): void;
 		bytes(): number;
 	};
@@ -1129,6 +1131,7 @@ export function createResidentDisplay(options: {
 				for (const [kind, words] of [
 					['geometry', tables.geometry],
 					['patch-places', tables.references],
+					[tables.sheetsKind, tables.sheets],
 				] as const) {
 					const table = await holdTable(device, kind, words, capacity);
 					if (typeof table === 'string') throw new Refused(table);
@@ -1137,8 +1140,7 @@ export function createResidentDisplay(options: {
 				const names = new Uint32Array(seats.of.length + Math.max(1, tables.backs.length));
 				for (const [i, seat] of seats.of.entries()) names[i] = seat + 1;
 				for (const [i, back] of tables.backs.entries()) names[seats.of.length + i] = -back;
-				const [sheets, naming, list] = await mine.filled(
-					tables.sheets,
+				const [naming, list] = await mine.filled(
 					names,
 					Uint32Array.from(uncast, ({ id }) => id),
 				);
@@ -1146,7 +1148,7 @@ export function createResidentDisplay(options: {
 				const bound = (what: GpuBuffer) => [
 					shared[0]!.buffer,
 					shared[1]!.buffer,
-					sheets!,
+					shared[2]!.buffer,
 					held('points'),
 					held('ways'),
 					what,
@@ -1745,24 +1747,35 @@ export function createResidentDisplay(options: {
 		for (const [i, seat] of own.seats.of.entries()) patchAt[seat] = i;
 		const table = (name: Tables) => store.held.get(name)!.buffer;
 		let mine = scope(store);
-		// Those that were last used longest ago make way before the new ones are made.
-		for (const old of [...held].slice(0, Math.max(0, held.size + 1 - HELD_LINKS))) old.close();
-		// The latest links on this device say which parts are as they were.
-		const latest = [...held].filter((one) => one.device === store.device).at(-1) ?? null;
+		// Match equivalent solve generations (same chunk count and dimmed/spectral mode) BEFORE
+		// evicting old entries, so first-look compares against prior first-look and final-look
+		// compares against prior final-look while keeping at most HELD_LINKS entries after assembly.
+		const signature = { chunks: chunks.length, dimmed: Boolean(dimmed?.length) };
+		const onDevice = [...held].filter((one) => one.device === store.device && one.links.settled);
+		const latest =
+			onDevice
+				.filter(
+					(one) =>
+						one.signature.chunks === signature.chunks && one.signature.dimmed === signature.dimmed,
+				)
+				.at(-1) ??
+			onDevice.filter((one) => one.signature.dimmed === signature.dimmed).at(-1) ??
+			onDevice.at(-1) ??
+			null;
+		const stands = capacity?.stats();
+		const roomy =
+			!stands ||
+			stands.limits.gpu - stands.used.gpu > ROOM_TO_KEEP * (24 * most + 64 * names.length);
+		for (const old of [...held]) {
+			if (held.size < (roomy ? HELD_LINKS + 1 : HELD_LINKS)) break;
+			if (old !== latest) old.close();
+		}
 		let before = null;
 		if (latest) {
 			const then = new Map(latest.names.map((name, row) => [name, row]));
 			const rowOf = Uint32Array.from(names, (name) => then.get(name) ?? NO_ROW);
 			before = { links: latest.links, rowOf };
 		}
-		// Keeping unchanged parts takes room for a while, and keeps the links it goes by from making
-		// way. Where there is none, assemble without, as if there were no assembly before.
-		// Keeping unchanged parts costs room for the links of two assemblies at once, and only saves
-		// work. It is done where the ledger has many times that room to spare.
-		const stands = capacity?.stats();
-		const roomy =
-			!stands ||
-			stands.limits.gpu - stands.used.gpu > ROOM_TO_KEEP * (24 * most + 64 * names.length);
 		for (let from = roomy ? before : null; ; from = null, mine = scope(store)) {
 			const keep = scope(store, 'reproducible-cache');
 			const spare = scope(store, 'reproducible-cache');
@@ -1799,7 +1812,7 @@ export function createResidentDisplay(options: {
 					return null;
 				}
 				const { links: buffers, ...rest } = made;
-				return { ...rest, held: hold(store, operator, buffers, keep, spare, names) };
+				return { ...rest, held: hold(store, operator, buffers, keep, spare, names, signature) };
 			} catch (error) {
 				keep.close();
 				spare.close();
@@ -1821,6 +1834,7 @@ export function createResidentDisplay(options: {
 		keep: Scope,
 		spare: Scope,
 		names: readonly string[],
+		signature: { readonly chunks: number; readonly dimmed: boolean },
 	): HeldLinks {
 		const { patches, count, rows, pairs, gives, settled } = buffers;
 		let memory: SolveMemory | null = null;
@@ -1837,6 +1851,7 @@ export function createResidentDisplay(options: {
 			device,
 			links: buffers,
 			names,
+			signature,
 			close() {
 				if (!held.delete(own)) return;
 				capacity?.unregisterCache(id);
@@ -1846,6 +1861,10 @@ export function createResidentDisplay(options: {
 			bytes: () => bytes + (own.links.settled ? spared : 0),
 		};
 		held.add(own);
+		for (const old of [...held]) {
+			if (held.size <= HELD_LINKS) break;
+			if (old !== own && old !== using && old !== reading) old.close();
+		}
 		capacity?.registerCache({
 			id,
 			owner: OWNER,
@@ -1874,6 +1893,10 @@ export function createResidentDisplay(options: {
 					if (!there()) return null;
 					held.delete(own);
 					held.add(own);
+					for (const old of [...held]) {
+						if (held.size <= HELD_LINKS) break;
+						if (old !== own && old !== using && old !== reading) old.close();
+					}
 					capacity?.touchCache(id);
 					using = own;
 					const mine = scope({ device, fault });

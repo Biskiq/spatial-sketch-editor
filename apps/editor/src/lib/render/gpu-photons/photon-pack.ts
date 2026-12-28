@@ -7,14 +7,11 @@ import type { AdmittedForwardSource } from '../g4/forward-source-admission';
 import type { ForwardTransportContext } from '../g4/forward-transport';
 import { pathShares, pathAim, pathSeed } from '../g4/path-budgets';
 import type { OrderedRootRange } from '../g4/measure-types';
-import { reflectsBroadly } from '../g4/reflected-gather';
 import { wavelengthTables, WAVELENGTH_NODES } from '../g4/wavelength-lanes';
 import {
-	bakeAlbedo,
-	MATERIAL_ROWS,
 	materialRefusal,
-	packMaterialsSteps,
-	sameShading,
+	packOpticalMaterialsSteps,
+	type PackedOpticalMaterials,
 } from '../gpu-view/material-pack';
 import { sceneRefusal, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalScene } from '../optics/scene';
@@ -23,7 +20,7 @@ import { hashed } from '../transport/random';
 import { createSkySampler } from '../transport/sky-sampler';
 import { evaluateForwardSkyField } from '../g4/forward-emission';
 import { BOX_ROWS, FACE_TABLE_WORDS, SOURCE_KIND, SOURCE_ROWS } from './wgsl/launch';
-import { OCCURRENCE, SOURCE_FLAG, SURFACE_LABELS } from './wgsl/photons';
+import { OCCURRENCE, SOURCE_FLAG } from './wgsl/photons';
 
 const NONE = 0xffffffff;
 type Vec3 = readonly [number, number, number];
@@ -81,77 +78,17 @@ export function photonRefusal(
 	return sceneRefusal(scene) ?? materialRefusal(materials, shading);
 }
 
-export type PackedPhotonMaterials = {
-	readonly rows: Float32Array;
-	/** What each bit of a path's labels says. */
-	readonly labels: readonly string[];
-};
+export type PackedPhotonMaterials = PackedOpticalMaterials;
 
 /**
- * The records of the view, and in their last row what only photons ask: the two tables of a metal,
- * whether receivers gather what it reflects, and its labels. `null` when it has too many labels.
+ * The canonical optical material records shared by view, photons, pilots, gather and exchange.
+ * Returns `null` when the scene has too many distinct surface labels.
  */
 export function* packPhotonMaterialsSteps(
 	materials: PackedScene['materials'],
 	shading: ReadonlyMap<string, SurfaceShading>,
 ): Generator<void, PackedPhotonMaterials | null, undefined> {
-	const known = MATERIAL_PACKS.get(materials);
-	if (known && sameShading(known.shading, shading)) return known.packed;
-	const packed = yield* packAnewSteps(materials, shading);
-	MATERIAL_PACKS.set(materials, { shading: new Map(shading), packed });
-	return packed;
-}
-
-/** What was packed last for the materials of a scene. Paths, pilots and gathers all read the same. */
-const MATERIAL_PACKS = new WeakMap<
-	object,
-	{
-		readonly shading: ReadonlyMap<string, SurfaceShading>;
-		readonly packed: PackedPhotonMaterials | null;
-	}
->();
-
-function* packAnewSteps(
-	materials: PackedScene['materials'],
-	shading: ReadonlyMap<string, SurfaceShading>,
-): Generator<void, PackedPhotonMaterials | null, undefined> {
-	const packed = (yield* packMaterialsSteps(materials, shading)).slice();
-	const labels: string[] = [];
-	const more: number[] = [];
-	const tables = new Map<string, number>();
-	const tableOf = function* (roughness: number, fresnel: 'schlick-rise' | null) {
-		const key = `${roughness}|${fresnel}`;
-		if (!tables.has(key)) {
-			tables.set(key, (packed.length + more.length) / 4);
-			more.push(...(yield* bakeAlbedo(roughness, fresnel)));
-		}
-		return tables.get(key)!;
-	};
-	for (const [i, { id, drawableId }] of materials.entries()) {
-		const s = shading.get(drawableId ?? id);
-		if (!s) continue;
-		let bits = 0;
-		for (const label of s.labels) {
-			let bit = labels.indexOf(label);
-			if (bit < 0) bit = labels.push(label) - 1;
-			if (bit >= SURFACE_LABELS) return null;
-			bits += bits & (1 << bit) ? 0 : 1 << bit;
-		}
-		const metal = s.metalness > 0;
-		packed.set(
-			[
-				metal ? yield* tableOf(s.roughness, null) : 0,
-				metal ? yield* tableOf(s.roughness, 'schlick-rise') : 0,
-				reflectsBroadly(s) ? 1 : 0,
-				bits,
-			],
-			(i * MATERIAL_ROWS + MATERIAL_ROWS - 1) * 4,
-		);
-	}
-	const rows = new Float32Array(packed.length + more.length);
-	rows.set(packed);
-	rows.set(more, packed.length);
-	return { rows, labels };
+	return yield* packOpticalMaterialsSteps(materials, shading);
 }
 
 /** Grows by whole rows of four words. */

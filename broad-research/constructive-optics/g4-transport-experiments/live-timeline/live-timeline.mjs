@@ -1,6 +1,6 @@
 // The live editor, clock by clock: mounts the exhibition as the qualification harness does and times
-//   first      the first caustic light on the screen with the ordinary light it belongs to
-//   traced     the first traced picture, of whatever light there is
+//   first      first observed publication (may precede the draw)
+//   traced     first observed draw of the current traced light, including a prefix
 //   lit        the first traced picture of the finished light
 //   settled    the last pass of that picture
 // for each step of STEPS: cold, preview, stage (switch views), camera (move the view), cpu or gpu (the same view by that tracer), relight (one lamp at half), sky (× 1.5), hour (the sun moves), move (a bench or a column, half a metre), moveglass (the glass orb), movedim (as move, beside a lamp at half), undo (as it was), replace (another source), supersede (a second edit AFTER=6 seconds into the first), supersedelook (a second edit once the first shows its first look), previewcold (as cold, in the detached Preview).
@@ -26,22 +26,30 @@
 // MODE=incumbent, resident-stochastic or resident-integrated picks the arm that the worker solves with; the shipped one is resident-integrated.
 // SALT=<text> gives every estimation stream (photons, gather, planar) other random numbers; pilots and the plan they make keep theirs.
 // REUSE=off has no solve answered from a whole finished World, so an edit shows what each stage repairs by itself.
-// REPAIR=off has an edit and an undo take nothing over from an earlier World: see FORGET, which names every place. arm.json counts under `forgotten` what they would have found there. Add REUSE=off for the relightable solve.
+// REPAIR=off disables the routes in FORGET. Add REUSE=off for the relightable solve.
+// Check arm.json's forgotten and per-consumer counters before claiming fresh work.
 // PEAKS=1 says in arm.json who held the memory of the GPU at its highest.
 // FRESH=<number> makes every kernel of the worker that solves new to the driver, so that it is compiled as for the first time.
 // arm.json holds the settings, the arm, the salt, the head of the checkout and, for every step, the raw per-source results and the counters of the GPU stages.
-// PLAN=1 prints the settings that a run would have now, and PLAN=here what it would run on: browser, adapter, screen, power, fixture as drawn. Neither measures.
+// PLAN=1 prints settings. PLAN=check parses the requested probes without starting a server or browser.
+// PLAN=here reports browser, adapter, screen and power. None of these measure.
 // ROUND=<text> names the runs that were taken one after the other to be compared.
 // `complete` in arm.json says that every step of STEPS was measured; a study resumes no run without it.
 // `loaded` in arm.json lists every file of the checkout that the page or a worker of it was made of, which is what may be told from the rest of the fixture.
+// QUICK=1 skips screenshots and stops at lit by default. SETTLE=1 also observes the final draw.
 // SETTLE=0 leaves a step at its first finished picture. `timeline-pictures.py` scores the saved pictures.
+// A GPU view refusal stops the run. ALLOW_FALLBACK=1 records it and continues for diagnosis only.
+import { measureStep, observeDraws } from './timeline-clocks.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, release, totalmem } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS } = process.env;
+const quick = process.env.QUICK === '1';
+const allowFallback = process.env.ALLOW_FALLBACK === '1';
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = quick ? '0' : '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS } = process.env;
+if (!['0', '1'].includes(SETTLE)) throw new Error('Use SETTLE=0 or SETTLE=1.');
 if (MODE && !['incumbent', 'resident-stochastic', 'resident-integrated'].includes(MODE)) throw new Error(`No arm is called ${MODE}.`);
 if (FAULT && !['before', 'after'].includes(FAULT)) throw new Error('FAULT is before or after.');
 const [tag] = process.argv.slice(2);
@@ -54,22 +62,24 @@ const FIXTURE = [
 ];
 const settings = {
 	ed, head: git('rev-parse', 'HEAD'), sources: git('rev-parse', 'HEAD:apps/editor/src'), changed: git('status', '--short', '--', 'src').split('\n').filter(Boolean).length,
-	harness: createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex'),
+	harness: createHash('sha256').update(readFileSync(new URL(import.meta.url)))
+		.update(readFileSync(new URL('./timeline-clocks.mjs', import.meta.url))).digest('hex'),
+	drawClock: 1, quick, allowFallback,
 	fixture: createHash('sha256').update(git('ls-files', '--full-name', '-s', '--', ...FIXTURE)).digest('hex'),
 	fixtureChanged: git('status', '--short', '--', ...FIXTURE).split('\n').filter(Boolean).length,
 	mode: MODE ?? null, salt: SALT ?? null, reuse: REUSE ?? 'on', repair: REPAIR ?? 'on', fresh: FRESH ?? null, budget: JSON.parse(process.env.BUDGET ?? 'null'),
 	pose: POSE, camera: CAMERA, steps: STEPS, settle: SETTLE, limit: LIMIT, device: DEVICE ?? 'canvas', cpu: cpus()[0].model,
 	// Whatever else changes what is drawn, or costs time while it is measured.
-	other: Object.fromEntries(['LOAD', 'TRACER', 'SURFACE', 'LAMP', 'HOUR', 'AFTER', 'FAULT', 'PROFILE', 'REFERENCE', 'FRAMES', 'TASKS', 'HEAP', 'ALLOC', 'LIVE', 'DRAWS', 'GPULOG'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
+	other: Object.fromEntries(['LOAD', 'TRACER', 'SURFACE', 'LAMP', 'HOUR', 'AFTER', 'FAULT', 'PROFILE', 'REFERENCE', 'FRAMES', 'TASKS', 'HEAP', 'ALLOC', 'LIVE', 'DRAWS', 'GPULOG', 'PEAKS', 'SPANS'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
 };
-if (PLAN && PLAN !== 'here') {
+if (PLAN && PLAN !== 'here' && PLAN !== 'check') {
 	console.log(JSON.stringify(settings));
 	process.exit(0);
 }
 const dir = `${OUT}/${tag}`;
 if (!PLAN) mkdirSync(dir, { recursive: true });
 const req = createRequire(ed + '/package.json');
-const { createServer } = await import(req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
+const { createServer, transformWithEsbuild } = await import(req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
 const { chromium } = req('playwright');
 const PORT = 9300 + (process.pid % 600);
 /** How the worker opens its device, here and in checkouts from before the Canvas lent it one. */
@@ -131,8 +141,8 @@ const opened = {
 };
 /**
  * What an edit would take over from an earlier World, by the place where it is looked up: nothing is found
- * there with REPAIR=off, and REFUSE counts how often something would have been. Parts of one World still
- * share what they made for it. The aims of the paths stay: they pick the estimator, which must not differ.
+ * there with REPAIR=off, and REFUSE counts how often something would have been. This stress control can
+ * also remove reuse within a solve. Do not attribute the whole time difference to one cache. Preserve aims.
  */
 const FORGET = [
 	['charts-and-supports', 'g4/receiver-coverage', 'const recent = recentMeshes.flatMap((ref) => {', 'REFUSE(recentMeshes.length); const recent = ([] as typeof recentMeshes).flatMap((ref) => {'],
@@ -151,6 +161,8 @@ const FORGET = [
 	['table-copies', 'gpu-view/shared-tables', 'const from = before?.buffer && before.words.length === words.length ? before : null;', 'const from = null as typeof before | null;'],
 	['ordinary-rays', 'diffuse/engine', 'let previous = prior && prior.optionsKey === optionsKey ? prior : null;', 'let previous = prior && prior.optionsKey === optionsKey && !(request.changes.length && !REFUSE(true)) ? prior : null;'],
 	['ordinary-solves', 'diffuse/kept-solves', 'const found = left.find(({ kept }) => kept.key === key)?.kept;', 'REFUSE(left.some(({ kept }) => kept.key === key)); const found = undefined as KeptSolve<Told> | undefined;'],
+	['balance', 'gpu-photons/resident-display', 'if (latest) {', 'if (latest && REFUSE(latest)) {'],
+	['restrictions', 'gpu-photons/kept-restrictions', 'if (at < 0) return null;', 'if (at < 0) return null; REFUSE(true); drop(kept[at]!); return null;'],
 ];
 const forgotten = new Set();
 /** Picks the arm, the random numbers and what may be reused, inside the worker that solves. */
@@ -158,11 +170,17 @@ const arm = {
 	name: 'pick-arm',
 	enforce: 'pre',
 	transform(code, id) {
+		if (/\/render\/transport\/stage\.ts(\?|$)/.test(id)) return observeDraws(code);
 		const given = code;
 		const put = (at, text) => {
 			if (code.split(at).length !== 2) throw new Error(`${id} no longer has one "${at}".`);
 			code = code.replace(at, () => text);
 		};
+		if (/\/render\/transport\/host\.ts(\?|$)/.test(id)) {
+			// A missing GPU never reaches gpu.begin(), so the production refusal label is absent.
+			put('if (gpu && !gpuTile)', "if (!gpu && job.tracer !== 'cpu') labels.add('gpu-view-refused:unavailable'); if (gpu && !gpuTile)");
+			return code;
+		}
 		if (/g4\/ws6-caustic-continuation\.ts/.test(id)) {
 			if (SALT) put("const pathStream = (stage: string) => `${job.designEpochTag ?? ''}:${stage}`;", `const pathStream = (stage: string) => \`\${job.designEpochTag ?? ''}:\${stage}\${stage.startsWith('pilot-') ? '' : ${JSON.stringify(':' + SALT)}}\`;`);
 			if (REUSE === 'off') put('CausticRelightableStore | null = observers.relightable ?? null;', 'CausticRelightableStore | null = null;');
@@ -181,7 +199,8 @@ const arm = {
 		if (REPAIR === 'off')
 			for (const [name, file, at, text] of FORGET) {
 				if (!new RegExp(`/${file}\\.ts(\\?|$)`).test(id)) continue;
-				put(at, text.replace('REFUSE(', `((globalThis as any).__forgotten ??= {}, (globalThis as any).__forget ??= ((name: string, there: unknown) => ((globalThis as any).__forgotten[name] = ((globalThis as any).__forgotten[name] ?? 0) + (there ? 1 : 0), false)))('${name}', `));
+				const anchor = name === 'table-copies' && !code.includes(at) ? 'const from = before?.buffer ? before : null;' : at;
+				put(anchor, text.replace('REFUSE(', `((globalThis as any).__forgotten ??= {}, (globalThis as any).__forget ??= ((name: string, there: unknown) => ((globalThis as any).__forgotten[name] = ((globalThis as any).__forgotten[name] ?? 0) + (there ? 1 : 0), false)))('${name}', `));
 				forgotten.add(name);
 			}
 		// SPANS=1: when each step of the resident exchange began, and how long it took with what waited in it.
@@ -269,8 +288,25 @@ const counted = {
 		return code.replace(at, () => `${at}\nnew BroadcastChannel('gpu-devices').postMessage(String(globalThis.location?.pathname).split('/').pop());`);
 	},
 };
+const plugins = [arm, counted, ...(DRAWS ? [opened] : [])];
+if (PLAN === 'check') {
+	const files = new Set(['transport/stage', 'transport/host', 'optics/scene-host', 'gpu-view/device',
+		'g4/ws6-caustic-continuation', 'diffuse/engine']);
+	if (PEAKS) files.add('optics/capacity');
+	if (process.env.SPANS) files.add('gpu-photons/resident-display').add('diffuse/resident-exchange');
+	if (REPAIR === 'off') for (const [, file] of FORGET) files.add(file);
+	for (const file of files) {
+		const id = ed + '/src/lib/render/' + file + '.ts';
+		let code = readFileSync(id, 'utf8');
+		for (const plugin of plugins) code = plugin.transform(code, id) ?? code;
+		await transformWithEsbuild(code, id, { loader: 'ts', tsconfigRaw: {} });
+	}
+	if (REPAIR === 'off' && forgotten.size !== FORGET.length) throw new Error('Incomplete repair control.');
+	console.log(JSON.stringify({ parsed: files.size, disabled: [...forgotten], harness: settings.harness }));
+	process.exit(0);
+}
 const server = await createServer({
-	plugins: [arm, counted, ...(DRAWS ? [opened] : [])],
+	plugins,
 	root: ed,
 	configFile: ed + '/tests/e2e/g4-stage-6b/vite.config.ts',
 	server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
@@ -291,7 +327,7 @@ const loaded = () => {
 	const tracked = new Set(git('ls-files', '--full-name', '--', ':(top)').split('\n'));
 	return [...new Set(own)].filter((file) => tracked.has(file)).sort();
 };
-const record = { tag, ed, steps: [], events: [], pictures: [], memory: [], log: [], load: [loadavg()], cpu: cpus()[0].model };
+const record = { tag, ed, drawClock: settings.drawClock, quick, allowFallback, settle: SETTLE, steps: [], events: [], pictures: [], memory: [], log: [], load: [loadavg()], cpu: cpus()[0].model };
 const t0 = performance.now();
 const began = new Date().toISOString();
 const at = () => +((performance.now() - t0) / 1000).toFixed(2);
@@ -413,6 +449,12 @@ try {
 				epoch: v.epochKey,
 				d1: v.skylight?.bounce?.fine ?? 0,
 				gen: v.caustic?.generationId?.split('/').pop() ?? null,
+				generation: v.caustic?.generationId ?? null,
+				canvasId: g.canvasId ?? null,
+				version: g.caustic?.version ?? null,
+				presented: g.presented ?? null,
+				viewFailure: g.viewFailure ?? null,
+				wrong: g.wrongEpochPresentations ?? 0,
 				status: v.caustic?.lastStatus ?? null,
 				reason: v.caustic?.lastReason ?? null,
 				starts: v.caustic?.starts ?? 0,
@@ -655,45 +697,45 @@ try {
 		else if (name === 'replace')
 			await page.evaluate(() => window.edit({ ...window.world, revisionId: 'g4-stage-6b-6', skyGain: 1.5 }));
 		else throw new Error(`Unknown step ${name}.`);
-		const clocks = { name, from };
-		// A picture of earlier light stays on the screen when an update ends, so a new one must come.
-		let early = before?.published ?? 0;
-		const opens = ['cold', 'previewcold', 'preview', 'stage'].includes(name);
-		if (opens || name.startsWith('lose')) early = 0;
-		// After an edit, neither a new picture nor a status counts until there is new light.
-		const edit = ['relight', 'sky', 'hour', 'move', 'moveglass', 'movedim', 'undo', 'replace', 'supersede', 'supersedelook', 'losemid'].includes(name);
+		const clocks = { name, from, index: record.steps.length };
 		let seen = '';
 		/** When it last had something to wait for. */
 		let idle = at();
-		// A view that was not unmounted still shows its old picture: wait until that has gone.
-		let fresh = opens;
+		let fresh = !before;
 		for (;;) {
 			const s = await read(which);
 			const key = JSON.stringify(s);
 			if (s && key !== seen) {
 				seen = key;
-				record.events.push({ at: at(), step: name, ...s });
-				if (!fresh && (!s.shown || s.epoch !== before?.epoch || s.published !== before?.published)) fresh = true;
+				const time = at();
+				const elapsed = +(time - from).toFixed(2);
+				const measured = measureStep(name, before, s);
+				record.events.push({ at: time, step: name, ...s });
+				if (measured.failure) {
+					clocks.fallback = measured.failure;
+					if (!allowFallback || measured.failure === 'wrong-epoch') break;
+				}
+				if (!fresh && (!s.shown || s.epoch !== before.epoch || s.canvasId !== before.canvasId ||
+					s.published !== before.published || s.generation !== before.generation)) fresh = true;
 				if (fresh) {
-					const file = `${String(record.pictures.length).padStart(3, '0')}-${name}.png`;
-					const time = at();
-					await page.screenshot({ path: `${dir}/${file}`, clip: { x: which === 'stage' ? 0 : 960, y: 0, width: 960, height: 600 } });
-					record.pictures.push({ file, at: time, step: name, gen: s.gen, shown: s.shown, spp: s.shown ? s.spp : 0 });
-					// A new Canvas counts its generations from one again.
-					const newLight = !edit || name === 'losemid' || s.gen !== before?.gen;
-					if (clocks.first === undefined && newLight && s.status === 'published' && s.gen) clocks.first = +(time - from).toFixed(2);
-					if (clocks.traced === undefined && s.shown) clocks.traced = +(time - from).toFixed(2);
-					if (s.running) early = s.published;
-					const done = newLight && s.status === 'published' && !s.running && s.shown && s.published > early;
-					if (clocks.lit === undefined && done) {
-						clocks.lit = +(time - from).toFixed(2);
-						await heap(`${name}:lit`);
+					if (measured.first) clocks.first ??= elapsed;
+					if (measured.traced) clocks.traced ??= elapsed;
+					if (measured.lit && clocks.lit === undefined) {
+						clocks.lit = elapsed;
+						clocks.litPass = s.presented;
 					}
-					if (done && s.finals > (clocks.finals ??= ['camera', 'cpu', 'gpu', 'relight', 'sky', 'hour', 'replace'].includes(name) ? (before?.finals ?? 0) : 0)) {
-						clocks.settled = +(at() - from).toFixed(2);
-						break;
+					if (measured.settled) {
+						clocks.settled = elapsed;
+						clocks.finalPass = s.presented;
 					}
-					if (SETTLE === '0' && clocks.lit !== undefined) break;
+					if (!quick) {
+						const file = `${String(record.pictures.length).padStart(3, '0')}-${name}.png`;
+						await page.screenshot({ path: `${dir}/${file}`, clip: { x: which === 'stage' ? 0 : 960, y: 0, width: 960, height: 600 } });
+						record.pictures.push({ file, at: time, index: clocks.index, step: name, gen: s.gen, shown: s.shown, spp: s.shown ? s.spp : 0, current: measured.traced, settled: measured.settled });
+						if (measured.settled) clocks.finalPicture = file;
+					}
+					if (elapsed === clocks.lit && !quick) await heap(`${name}:lit`);
+					if (measured.settled || (SETTLE === '0' && measured.lit)) break;
 				}
 			}
 			const refused = seen && /withheld|failed/.test(seen) && !JSON.parse(seen).running;
@@ -705,15 +747,16 @@ try {
 			}
 			await page.waitForTimeout(150);
 		}
-		delete clocks.finals;
-		if (FRAMES) {
+		const failure = (clocks.fallback && !allowFallback) || clocks.fallback === 'wrong-epoch' || clocks.limit;
+		if (failure) process.exitCode = 1;
+		if (FRAMES && !failure) {
 			const gaps = (await page.evaluate(() => window.frameGaps.splice(0))).sort((a, b) => a - b);
 			const at = (share) => +gaps[Math.min(gaps.length - 1, Math.floor(share * gaps.length))].toFixed(1);
 			clocks.frames = { count: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), most: at(1) };
 		}
 		clocks.accuracy = await accuracy(which);
-		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, terminal: terminalOf(clocks.accuracy), timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
-		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, here, round: ROUND ?? null, began, complete: raw.length === STEPS.split(',').length && (REPAIR !== 'off' || forgotten.size === FORGET.length), forgets: [...forgotten], loaded: loaded(), raw }, null, 1));
+		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused, fallback: clocks.fallback }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, terminal: terminalOf(clocks.accuracy), timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
+		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, here, round: ROUND ?? null, began, complete: !process.exitCode && raw.length === STEPS.split(',').length && (REPAIR !== 'off' || forgotten.size === FORGET.length), forgets: [...forgotten], loaded: loaded(), raw }, null, 1));
 		if (DRAWS) {
 			await page.waitForTimeout(1000);
 			draws.push({ step: name, holds: await holds(), log: await page.evaluate(() => window.drawLog.splice(0)) });
@@ -723,7 +766,10 @@ try {
 		record.steps.push(clocks);
 		console.log(JSON.stringify({ ...clocks, accuracy: undefined }));
 	}
-	for (const name of STEPS.split(',')) await step(name);
+	for (const name of STEPS.split(',')) {
+		await step(name);
+		if (process.exitCode) break;
+	}
 	record.privateDevices = await page.evaluate(() => window.privateDevices);
 	await heap('end');
 	if (TASKS) {

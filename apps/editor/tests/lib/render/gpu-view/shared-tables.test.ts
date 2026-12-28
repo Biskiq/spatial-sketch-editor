@@ -91,6 +91,25 @@ describe('tables that several kernels read', () => {
 		expect(changedRanges(table(), table())).toEqual([]);
 		expect(changedRanges(table(), table({ 0: 1, 80: 1 }))).toEqual([[0, 1], [80, 81]]);
 		expect(changedRanges(Float32Array.of(0, NaN), Float32Array.of(-0, NaN))).toEqual([[0, 1]]);
+		expect(changedRanges(Uint32Array.of(1, 2, 3), Uint32Array.of(1, 2, 3, 4, 5))).toEqual([[3, 5]]);
+		expect(changedRanges(Uint32Array.of(1, 2, 3, 4, 5), Uint32Array.of(1, 2, 3))).toEqual([]);
+	});
+
+	it('copies the unchanged prefix on the device when a table grows or shrinks', async () => {
+		const { hold, read, writes } = setup();
+		const first = table();
+		const grown = Uint32Array.from({ length: WORDS + 10 }, (_, i) => (i === 5 ? 99 : i));
+		const shrunk = first.slice(0, WORDS - 10);
+		const h1 = good(await hold(first));
+		const h2 = good(await hold(grown));
+		expect(read(h2)).toEqual([...grown]);
+		// Only word 5 (4 B) and the 10-word tail (40 B) are uploaded, not the whole grown table.
+		expect(writes).toEqual([4 * WORDS, 4, 40]);
+		const h3 = good(await hold(shrunk));
+		expect(read(h3)).toEqual([...shrunk]);
+		// Shrinking with one changed word (word 5 back to 5) uploads only 4 bytes.
+		expect(writes).toEqual([4 * WORDS, 4, 40, 4]);
+		for (const h of [h1, h2, h3]) h.release();
 	});
 
 	it('refuses without room, keeps no charge, and works once there is room', async () => {

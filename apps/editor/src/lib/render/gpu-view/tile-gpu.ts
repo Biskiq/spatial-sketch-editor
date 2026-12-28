@@ -187,8 +187,9 @@ type World = {
 	readonly key: readonly unknown[];
 	/** The first is that of `table`, which others read too. */
 	readonly buffers: readonly GpuBuffer[];
-	/** Tables that are charged where they are held: the first buffers of `buffers`. */
+	/** Tables that are charged where they are held: geometry, materials, patches, and sources. */
 	readonly tables: readonly SharedTable[];
+	readonly sources: GpuBuffer;
 	readonly packed: PackedWorld;
 	readonly lease: CapacityLease | null;
 	/** Lists that are made for ordinary and for caustic light. */
@@ -212,6 +213,7 @@ export function createGpuView(options: {
 }) {
 	const { capacity, onMap } = options;
 	let opening: Promise<Kernels | null> | null = null;
+	let deviceUsed: GpuDevice | null = null;
 	/** What went wrong on the device. It answers with zeros from then on, so it is not asked again. */
 	let failure: string | null = null;
 	let world: World | null = null;
@@ -245,6 +247,7 @@ export function createGpuView(options: {
 		return held?.lost ? null : held;
 	}
 	function build(device: GpuDevice): Kernels {
+		deviceUsed = device;
 		const storage = (binding: number, type: string) => ({
 			binding,
 			visibility: COMPUTE,
@@ -257,7 +260,7 @@ export function createGpuView(options: {
 					visibility: COMPUTE,
 					buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: UNIFORM_BYTES },
 				},
-				...[1, 2, 3, 4, 5, 6].map((binding) => storage(binding, 'read-only-storage')),
+				...[1, 2, 3, 4, 5, 6, 8].map((binding) => storage(binding, 'read-only-storage')),
 				storage(7, 'storage'),
 			],
 		});
@@ -315,7 +318,7 @@ export function createGpuView(options: {
 	function drop(): void {
 		if (!world) return;
 		world.gone = true;
-		const own = world.buffers.slice(world.tables.length);
+		const own = world.buffers.slice(3);
 		void letGo(world.device, { buffers: own, leases: [world.lease] });
 		for (const table of world.tables) table.release();
 		capacity?.unregisterCache(OWNER);
@@ -362,10 +365,10 @@ export function createGpuView(options: {
 		for (; !step.done; step = steps.next()) if (due() && !(await pause())) return null;
 		const whole = step.value;
 		if ('refused' in whole) return whole.refused;
-		const parts = [whole.geometry, whole.world, whole.patches, whole.patchLight];
+		const parts = [whole.geometry, whole.materials, whole.patches, whole.patchLight];
 		const own = parts.map((part) => part.byteLength);
 		const most = device.limits.maxStorageBufferBindingSize;
-		if (Math.max(...own) > most) return 'buffer-size';
+		if (Math.max(...own, whole.sources.byteLength) > most) return 'buffer-size';
 		// The geometry is that of all kernels. It, the materials with the lights and the patches are
 		// tables, of which an edit sends only what it changed; only the light of the patches, which is
 		// written in place, is a buffer of this World.
@@ -386,8 +389,9 @@ export function createGpuView(options: {
 		const tables: SharedTable[] = [];
 		for (const [kind, words] of [
 			['geometry', whole.geometry],
-			['view-materials', whole.world],
+			['materials', whole.materials],
 			['view-patches', whole.patches],
+			['view-sources', whole.sources],
 		] as const) {
 			const table = await holdTable(device, kind, words, capacity);
 			if (typeof table === 'string') {
@@ -406,6 +410,7 @@ export function createGpuView(options: {
 			key,
 			buffers,
 			tables,
+			sources: tables[3]!.buffer,
 			packed,
 			lease,
 			listed: [0, 0],
@@ -417,8 +422,9 @@ export function createGpuView(options: {
 		const room = await hasRoom(device, () => {
 			for (const [i, size] of sizes.entries())
 				buffers.push(
-					tables[i]?.buffer ??
-						device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
+					i < 3
+						? tables[i]!.buffer
+						: device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
 				);
 		});
 		if (held.gone) return null;
@@ -554,6 +560,7 @@ export function createGpuView(options: {
 			device,
 			layout,
 			world: buffers,
+			sources: held.sources,
 			owner: OWNER,
 			capacity,
 			onDone,
@@ -812,7 +819,7 @@ export function createGpuView(options: {
 				const { device } = ready;
 				// A driver may put off some of its work until a program first runs, so run them on nothing.
 				const usage = USAGE.uniform | USAGE.storage;
-				const parts = Array.from({ length: 8 }, () =>
+				const parts = Array.from({ length: 9 }, () =>
 					device.createBuffer({ size: UNIFORM_STRIDE, usage }),
 				);
 				const { pipeline, probes, paths, layout } = await ready.view;
@@ -824,7 +831,7 @@ export function createGpuView(options: {
 				const encoder = device.createCommandEncoder();
 				const pass = encoder.beginComputePass();
 				pass.setPipeline(pipeline);
-				const all = [0, 1, 2, 3, 4, 5, 6, 7].map(entry);
+				const all = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(entry);
 				const warmViewGroup = device.createBindGroup({ layout, entries: all });
 				pass.setBindGroup(0, warmViewGroup, [0]);
 				pass.dispatchWorkgroups(1);
@@ -903,6 +910,7 @@ export function createGpuView(options: {
 					device: ready.device,
 					layout,
 					world: held.buffers,
+					sources: held.sources,
 					owner: OWNER,
 					capacity,
 					onDone,
@@ -993,7 +1001,7 @@ export function createGpuView(options: {
 		release: () => {
 			retainedDisplay?.dispose();
 			retainedDisplay = null;
-			const device = world?.device;
+			const device = world?.device ?? deviceUsed;
 			drop();
 			if (device) closeTables(device);
 		},

@@ -25,10 +25,10 @@ fn fogTurn(from_: f32, until_: f32, to: vec3f, d: vec3f, even: bool) -> vec3f {
 	var sum = vec3f(0.);
 	for (var i = 0u; i < boxes; i++) {
 		if (!(fogFrom[i] <= from_ && fogTo[i] >= until_)) { continue; }
-		let row = world[scatterRow() + 1u + i];
+		let row = sources[scatterRow() + 1u + i];
 		var lobe = 1.;
 		if (!even) { lobe = (1. - row.w * row.w) / (4. * PI * pow(max(1e-8, 1. + row.w * row.w - 2. * row.w * dot(to, d)), 1.5)); }
-		sum += world[airRow() + ${AIR_ROWS.header}u + ${AIR_ROWS.fog}u * i].w * lobe * row.xyz;
+		sum += sources[airRow() + ${AIR_ROWS.header}u + ${AIR_ROWS.fog}u * i].w * lobe * row.xyz;
 	}
 	return sum;
 }
@@ -44,7 +44,7 @@ fn reachesAir(x: vec3f, to: vec3f, far: f32, casts: bool) -> vec3f {
 }
 fn fogLight(x: vec3f, d: vec3f, from_: f32, until_: f32) -> vec3f {
 	var sum = vec3f(0.);
-	let even = world[scatterRow()].xyz;
+	let even = sources[scatterRow()].xyz;
 	if (any(even > vec3f(0.))) {
 		var open_ = vec3f(0.);
 		for (var i = 0u; i < 6u; i++) {
@@ -106,7 +106,7 @@ fn fogOnWay(o: vec3f, d: vec3f, far: f32) -> Foggy {
 			if (!(fogFrom[i] < fogTo[i])) { continue; }
 			if (fogFrom[i] > at) { next_ = min(next_, fogFrom[i]); }
 			if (fogTo[i] > at) { next_ = min(next_, fogTo[i]); }
-			if (fogFrom[i] <= at && fogTo[i] > at) { thick += world[airRow() + ${AIR_ROWS.header}u + ${AIR_ROWS.fog}u * i].w; }
+			if (fogFrom[i] <= at && fogTo[i] > at) { thick += sources[airRow() + ${AIR_ROWS.header}u + ${AIR_ROWS.fog}u * i].w; }
 		}
 		if (thick > 0. && next_ < FAR) {
 			let ds = (next_ - at) / ${FOG_STEPS}.;

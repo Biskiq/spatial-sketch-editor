@@ -162,12 +162,12 @@ fn sheetFilter(m: u32) -> vec3f {
 }
 
 fn crosses(sheet: u32, x: vec3f, n: vec3f, d: vec3f, exit: f32, slack: f32) -> bool {
-	let c = world[sheet].xyz - x;
+	let c = sources[sheet].xyz - x;
 	let t = dot(c, n) / exit;
 	if (!(t > 0.)) { return false; }
 	let q = t * d - c;
-	let a = world[sheet + 1u].xyz;
-	let b = world[sheet + 2u].xyz;
+	let a = sources[sheet + 1u].xyz;
+	let b = sources[sheet + 2u].xyz;
 	return abs(dot(q, a)) <= dot(a, a) * slack && abs(dot(q, b)) <= dot(b, b) * slack;
 }
 /** Whether a lamp's face stands between a point and what lies \`far\` along \`d\`. */
@@ -215,11 +215,11 @@ fn gathered(v: Vertex, m: u32) -> vec3f {
 	var sum = vec3f(0.);
 	backsBlock = true;
 	for (var s = 0u; s < u.sunCount; s++) {
-		let axis = world[u.suns + 2u * s];
-		let light = world[u.suns + 2u * s + 1u].xyz;
+		let axis = sources[u.suns + 2u * s];
+		let light = sources[u.suns + 2u * s + 1u].xyz;
 		for (var g = 0u; g < u.groupCount; g++) {
-			let g0 = world[u.groups + 2u * g];
-			let g1 = world[u.groups + 2u * g + 1u];
+			let g0 = sources[u.groups + 2u * g];
+			let g1 = sources[u.groups + 2u * g + 1u];
 			let n = g0.xyz;
 			let firstSheet = u.suns + u32(g0.w);
 			let count = u32(g1.x);
@@ -250,7 +250,7 @@ fn gathered(v: Vertex, m: u32) -> vec3f {
 				if (h.t >= FAR) { continue; }
 				found = false;
 				let place = f32(entryInfo(h.entry).z);
-				for (var i = 0u; i < count && !found; i++) { found = world[firstSheet + 3u * i].w == place; }
+				for (var i = 0u; i < count && !found; i++) { found = sources[firstSheet + 3u * i].w == place; }
 				if (!found || lampBetween(v.x.position, way, h.t)) { continue; }
 				let x = surfacePoint(h, v.start, way);
 				let through = wayToSource(Start(x.position, x.normal, h.entry, h.slot), d);
@@ -260,7 +260,7 @@ fn gathered(v: Vertex, m: u32) -> vec3f {
 				let tint_ = select(vec3f(1.), sheetFilter(pane), s1.transmitted);
 				let scale = s1.weight * entry * cosine / abs(leaves) / f32(draws * lanes);
 				var air = throughFog(v.x.position, way, h.t);
-				if (world[u.suns + 2u * s + 1u].w != 0.) { air *= throughCloud(x.position, d); }
+				if (sources[u.suns + 2u * s + 1u].w != 0.) { air *= throughCloud(x.position, d); }
 				let angular = select(1., 1. - albedoAt(u32(r6.x), wi), coupled) * scale * air / PI;
 				for (var j = 0u; j < lanes; j++) {
 					let node = node0 + 100u * j;
@@ -268,7 +268,7 @@ fn gathered(v: Vertex, m: u32) -> vec3f {
 					let weight = max(0., upsample(tint_, l)) * max(0., upsample(through, l)) * max(0., upsample(light, l));
 					var rho = upsample(r0.xyz, l);
 					if (coupled) { rho = select(min(1., rho / left), rho / left, metal) / left; }
-					sum += angular * weight * rho * world[u.nodes + node].xyz;
+					sum += angular * weight * rho * sources[u.nodes + node].xyz;
 				}
 			}
 		}

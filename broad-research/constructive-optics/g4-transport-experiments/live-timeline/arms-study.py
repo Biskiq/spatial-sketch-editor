@@ -46,7 +46,7 @@ OUTSIDE = ("record-runner:trace gpu-patch-rays:records",)
 # Every way back to the whole of the light, or to a part of it, for something that runs on the CPU.
 FALLBACK = ("resident-light:fetch", "device-leave:taken", "batches:Object.sweep")
 FIXTURE = [":(top,glob)apps/editor/tests/e2e/g4-stage-6b/*", ":(top)apps/editor/tests/e2e/i2-qualification", ":(top)apps/editor/static", ":(top)packages", ":(top)package-lock.json", ":(top,glob)apps/editor/tests/lib/render/g4/stage-6*"]
-COMMON = {"DRAWS": "1", "LIMIT": "120"}
+COMMON = {"DRAWS": "1", "LIMIT": "120", "SETTLE": "1", "QUICK": "0", "ALLOW_FALLBACK": "0"}
 FOUR_TIMES = json.dumps({"rootsPerReplicate": 131072})
 
 
@@ -83,9 +83,33 @@ def asked(ed, own, plan):
 
 def missing(arm, timeline):
     """Steps that a run was asked for and did not measure to their end."""
-    timed = {s["name"]: s for s in timeline["steps"]}
-    done = {s["step"] for s in arm["raw"] if s.get("flux") and timed.get(s["step"], {}).get("lit") is not None and not timed[s["step"]].get("limit")}
-    return [s for s in arm["steps"].split(",") if s not in done]
+    names = arm["steps"].split(",")
+    diagnostic = any(
+        r.get("drawClock") != 1 or r.get("quick") or r.get("allowFallback") for r in (arm, timeline)
+    )
+    if (diagnostic or not arm.get("complete") or arm.get("changed") or arm.get("fixtureChanged")
+            or arm.get("other", {}).get("TRACER") == "cpu"):
+        return ["complete non-diagnostic draw evidence"]
+    if (len(set(names)) != len(names) or names != [s["step"] for s in arm["raw"]]
+            or names != [s["name"] for s in timeline["steps"]]
+            or timeline.get("settle") != arm.get("settle") or arm.get("settle") not in ("0", "1")):
+        return ["matching steps and endpoint"]
+    left = []
+    for raw, step in zip(arm["raw"], timeline["steps"]):
+        lit = step.get("litPass") or {}
+        final = step.get("finalPass") or {}
+        clocks = ("first", "traced", "lit") + (("settled",) if arm["settle"] == "1" else ())
+        times = [step.get(k) for k in clocks]
+        if (not raw.get("flux") or step.get("limit") or step.get("fallback") or step.get("refused")
+                or any(t is None or t < 0 or t != raw["clocks"].get(k) for k, t in zip(clocks, times))
+                or times != sorted(times) or lit.get("interim") is not False
+                or not all(lit.get(k) for k in ("generation", "version", "epoch", "pass"))
+                or (arm["settle"] == "1" and (
+                    not final.get("final") or final.get("interim") is not False
+                    or final.get("pass", 0) < lit["pass"]
+                    or any(final.get(k) != lit[k] for k in ("generation", "version", "epoch"))))):
+            left.append(step["name"])
+    return left
 
 
 def unusable(folder, settings, here):
@@ -126,8 +150,11 @@ def run(study, out, first, last, *checkouts):
     for n in range(int(first), int(last) + 1):
         own_runs = [(tag, where[arm], own) for tag, arm, own in rounds(study, n) if arm in where]
         for _, ed, _ in own_runs:
-            known.setdefault(ed, None)
-            known[ed] = known[ed] or asked(ed, {}, "here")
+            if ed not in known:
+                settings = asked(ed, {}, "1")
+                if settings["changed"] or settings["fixtureChanged"]:
+                    raise SystemExit(f"Uncommitted sources or fixtures in {ed}. Use live-timeline directly for diagnostics.")
+                known[ed] = asked(ed, {}, "here")
         there = [f"{out}/{tag}" for tag, _, _ in own_runs if os.path.isdir(f"{out}/{tag}")]
         if there:
             why = next((f"{tag}: {w}" for tag, ed, own in own_runs if (w := unusable(f"{out}/{tag}", asked(ed, own, "1"), known[ed]))), None) or apart(there)
@@ -143,6 +170,10 @@ def run(study, out, first, last, *checkouts):
             with open(f"{out}/{tag}.log", "w") as log:
                 code = subprocess.run(["node", f"{HERE}/live-timeline.mjs", tag], env=env, stdout=log, stderr=log).returncode
             print(tag, "exit", code, flush=True)
+            if code:
+                raise SystemExit(f"{tag} failed. Inspect {out}/{tag}.log before continuing.")
+            if why := unusable(f"{out}/{tag}", asked(ed, own, "1"), known[ed]):
+                raise SystemExit(f"{tag}: {why}")
 
 
 def terminal(own):
@@ -170,8 +201,15 @@ def rows(out):
         timeline = json.load(open(path.replace("arm.json", "timeline.json")))
         times = {s["name"]: s for s in timeline["steps"]}
         if left := missing(arm, timeline):
-            print(f"{tag} left out: without {', '.join(left)}", file=sys.stderr)
-            continue
+            raise SystemExit(f"{tag} lacks {', '.join(left)}")
+        expected = next((own for key, _, own in rounds(study, int(n)) if key == tag), None)
+        if (not expected or arm["steps"] != expected["STEPS"]
+                or arm["settle"] != expected.get("SETTLE", COMMON["SETTLE"])
+                or arm.get("salt") != expected.get("SALT")
+                or arm.get("mode") != expected.get("MODE")
+                or arm["repair"] != expected.get("REPAIR", "on") or arm["reuse"] != expected.get("REUSE", "on")
+                or arm["budget"] != json.loads(expected.get("BUDGET", "null"))):
+            raise SystemExit(f"{tag} does not match its study settings")
         mapped = {}
         counted = {}
         done = {}
@@ -235,8 +273,14 @@ def interval(more):
 
 def pairs(found, a, b, step, value):
     """`value` of `b` less that of `a`, by round."""
-    of = {(r["arm"], r["round"]): value(r) for r in found if r["step"] == step}
-    both = [(of[a, n], of[b, n]) for _, n in sorted(k for k in of if k[0] == a) if of.get((b, n)) is not None and of[a, n] is not None]
+    selected = [r for r in found if r["step"] == step and r["arm"] in (a, b)]
+    if len({r["arm"] for r in selected}) < 2:
+        return
+    of = {(r["arm"], r["round"]): value(r) for r in selected}
+    numbers = sorted({n for _, n in of})
+    if len(of) != len(selected) or len(of) != 2 * len(numbers) or None in of.values():
+        raise SystemExit(f"Incomplete or duplicate pair for {a}, {b}, {step}")
+    both = [(of[a, n], of[b, n]) for n in numbers]
     if len(both) < 2:
         return
     mean, low, high = interval([y - x for x, y in both])
@@ -245,6 +289,8 @@ def pairs(found, a, b, step, value):
 
 def read(out, file):
     found = list(rows(out))
+    if not found:
+        raise SystemExit("No complete study")
     for arm in {(r["study"], r["arm"]) for r in found}:
         if len(made := {(r["sources"], r["changed"]) for r in found if (r["study"], r["arm"]) == arm}) > 1:
             raise SystemExit(f"The runs of {arm} come from several sources: {made}")
@@ -256,6 +302,11 @@ def read(out, file):
         raise SystemExit("The runs of a study differ in harness or machine")
     for study, n in {(r["study"], r["round"]) for r in found}:
         folders = sorted({f"{out}/{r['tag']}" for r in found if (r["study"], r["round"]) == (study, n)})
+        optional = {"start", "cp3b"} if study == "arms" else set()
+        requested = {r["arm"] for r in found if r["study"] == study}
+        expected = {tag for tag, arm, _ in rounds(study, n) if arm not in optional or arm in requested}
+        if {os.path.basename(folder) for folder in folders} != expected:
+            raise SystemExit(f"{study} {n} has an incomplete block")
         if why := apart(folders):
             raise SystemExit(f"{study} {n}: {why}")
     if without := [r for r in found if not r["terminal"]]:
@@ -370,7 +421,12 @@ def pictures(out):
     from PIL import Image
 
     def of(tag, side):
-        path = sorted(glob.glob(f"{out}/{tag}/*-cold.png"))[-1]
+        arm, timeline = (json.load(open(f"{out}/{tag}/{key}.json")) for key in ("arm", "timeline"))
+        cold = timeline["steps"][0]
+        if (missing(arm, timeline) or arm["settle"] != "1" or cold["name"] != "cold"
+                or not cold.get("finalPicture")):
+            raise SystemExit(f"{tag} lacks a settled cold picture")
+        path = f"{out}/{tag}/{cold['finalPicture']}"
         graded = np.asarray(Image.open(path).convert("RGB"), dtype=float) @ (0.2126, 0.7152, 0.0722)
         h, w = (n // side * side for n in graded.shape)
         return graded[:h, :w].reshape(h // side, side, w // side, side).mean((1, 3))

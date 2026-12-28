@@ -4516,6 +4516,7 @@ async function runProductionSession(
 				whole: Boolean(targets && observers.onTerminalBreakdown),
 				noise: last,
 				stopped: halted,
+				cacheKey: `${worldKeyOf(scene)}|${replicates}|${last ? 1 : 0}|${sources.map((s) => `${s.sourceId}:${s.fieldOperator.operatorKey}:${s.momentOperator.operatorKey}`).join(',')}`,
 			});
 			sliceClock.beginUnit(SESSION_PHASE);
 			if (!light) return 'stopped';

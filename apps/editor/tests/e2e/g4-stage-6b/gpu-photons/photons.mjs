@@ -69,9 +69,9 @@ const FAINT = { share: 1e-3, under: 2.38e-7 };
  */
 /** Exchange rays on the device make the operator of those on the host: to the last bit where there is no fog, which the device takes off each ray in 32 bits. */
 /** Light with a caustic: no further off than was proved, by whoever solves it, near and far. */
-const coupledRight = ({ name, gpu, worker, exact, peak, assembled, remote }) => gpu.status === 'converged' && gpu.near && (name !== 'alone' || gpu.device) && gpu.error <= gpu.bound + exact && worker.error <= worker.bound + exact && assembled <= 1e-3 * peak
+const coupledRight = ({ name, gpu, worker, exact, hostExact = exact, peak, assembled, remote }) => gpu.status === 'converged' && gpu.near && (name !== 'alone' || gpu.device) && gpu.error <= gpu.bound + exact && gpu.endToEndError <= gpu.bound + hostExact && worker.error <= worker.bound + exact && assembled <= 1e-3 * peak
 	// Far from the caustic there are patches, and their light is as right as the tolerance asks of all.
-	&& remote.patches > 0 && remote.error <= gpu.bound + exact && remote.error <= 1e-3 * remote.peak + exact;
+	&& remote.patches > 0 && remote.error <= gpu.bound + exact && remote.endToEndError <= gpu.bound + hostExact && remote.error <= 1e-3 * remote.peak + exact && remote.endToEndError <= 1e-3 * remote.peak + hostExact;
 const exchangeSame = (world, of) => of?.there && of.lamps && of.castsDiffer + of.acceptedDiffer + of.linksDiffer === 0 && (world === 'misty' ? of.valuesApart < 1e-6 : of.valuesDiffer === 0) && of.firstApart < 1e-12 && of.device && of.deviceApart < 1e-4 && of.seenApart < 1e-6 && of.lightApart < 2e-3 && of.spectral.links === 0 && of.spectral.apart < 1e-4 && of.coupled.length === 2 && of.coupled.every(coupledRight) && of.held && of.solve.device && of.solve.status === 'converged' && of.solve.error <= of.solve.bound + of.solve.exact;
 const DISPLAY = { product: 0, host: 2e-3, parts: 1e-5, hostRays: 1e-4 };
 /** Roots of a replicate that a solve traces after its first look: more than one slice of the GPU's. */

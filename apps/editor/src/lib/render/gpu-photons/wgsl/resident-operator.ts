@@ -627,6 +627,31 @@ fn putLinks(@builtin(workgroup_id) id: vec3u) {
 }
 `,
 ].join('\n');
+/** Writes host-refined FP64 scales into the retained snapshot and freezes their settled channels. */
+export const PUT_SCALES = [
+	UNIFORM,
+	/* wgsl */ `
+@group(0) @binding(1) var<storage, read> put: array<vec4u>;
+@group(0) @binding(2) var<storage, read_write> scale: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> off: array<vec4f>;
+@compute @workgroup_size(64)
+fn putScales(@builtin(global_invocation_id) id: vec3u) {
+	let k = id.x;
+	if (k >= u.count) { return; }
+	let head = put[2u * k];
+	let vals = put[2u * k + 1u];
+	let row = head.x;
+	let mask = head.y;
+	var s = scale[row];
+	for (var c = 0u; c < 3u; c++) {
+		if ((mask & (1u << c)) != 0u) { s[c] = bitcast<f32>(vals[c]); }
+	}
+	scale[row] = s;
+	let bits = u32(off[row].w) | mask;
+	off[row].w = f32(bits);
+}
+`,
+].join('\n');
 export const GUARD_ROWS = [
 	UNIFORM,
 	/* wgsl */ `
@@ -699,13 +724,11 @@ fn sumsOf(i: u32, from_: u32) -> Sums {
 	return out;
 }
 /**
- * What rounding may take from or add to a sum of so many terms, as a share of them all, with what
- * rounding what passes on and what comes to a patch to 32 bits took from them, and what rounding
- * did to each area as it was made of a mean, two scales and a hold. So a bound holds for those
- * products in 64 bits. A shading language may round to either neighbour, so one operation is off by
- * up to 2^-23, not by half of that.
+ * What rounding and device balance discrepancy may take from or add to a sum of so many terms, as
+ * a share of them all: FP32 rounding to either neighbour (2^-23 per operation) plus the certified
+ * balance perturbation bound (u.room) relative to the exact FP64 balanced operator.
  */
-fn slack(links: u32) -> f32 { return (f32(links) + 16.) * 1.2e-7; }
+fn slack(links: u32) -> f32 { return (f32(links) + 16.) * 1.2e-7 + bitcast<f32>(u.room); }
 /** The bits of floats from zero up are in their order; those of what is no number come last. */
 fn greatest(at: u32, x: vec3f) {
 	let bits = bitcast<vec3u>(x) & vec3u(0x7fffffffu);

@@ -378,6 +378,14 @@ export function residentLinks(
 	return rays.links({ ...asked, dimmed: Uint32Array.from(dimmed) });
 }
 
+type OpenSkyRay = {
+	readonly origin: Vec3;
+	readonly direction: Vec3;
+	readonly weight: number;
+	readonly t: readonly [number, number, number] | null;
+};
+const openSkyRays = new WeakMap<RaySums, readonly OpenSkyRay[]>();
+
 /** `skyIrradiance` of every patch. A row that met the same under the same sky is not added up again. */
 export async function residentSky(
 	{ rows, names, sky, guide: again }: ResidentExchange,
@@ -401,30 +409,47 @@ export async function residentSky(
 			value = known.value;
 		else {
 			await checkpoint();
-			const patch = set.patches[i]!;
-			const occurrence = scene.occurrences.get(patch.path)!;
-			const sample = streamForKey(seed, patch.samplingKey ?? patch.key, '');
 			const sum = [0, 0, 0];
+			let patch: PatchSet['patches'][number] | null = null;
+			let occurrence: ReturnType<OpticalScene['occurrences']['get']> | undefined;
+			let sample: ReturnType<typeof streamForKey> | null = null;
 			for (const { from, sums } of chunks) {
-				const dimmed = new Map(sums.dimmed.map(({ k, left }) => [k, left]));
-				for (const [w, bits] of sums.open.entries())
-					for (let left = bits; left !== 0; left &= left - 1) {
-						const k = 32 * w + 31 - Math.clz32(left & -left);
+				let cached = openSkyRays.get(sums);
+				if (!cached) {
+					patch ??= set.patches[i]!;
+					occurrence ??= scene.occurrences.get(patch.path)!;
+					sample ??= streamForKey(seed, patch.samplingKey ?? patch.key, '');
+					const list: OpenSkyRay[] = [];
+					const dimmed = new Map(sums.dimmed.map(({ k, left }) => [k, left]));
+					for (const [w, bits] of sums.open.entries())
+						for (let left = bits; left !== 0; left &= left - 1) {
+							const k = 32 * w + 31 - Math.clz32(left & -left);
+							const ray = rayOf(patch, occurrence, sample, from + k, offset, again)!;
+							const t = dimmed.get(k);
+							list.push({
+								origin: vec3((c) => Math.fround(ray.origin[c]!)),
+								direction: vec3((c) => Math.fround(ray.direction[c]!)),
+								weight: ray.weight,
+								t: t ? [Math.fround(t[0]!), Math.fround(t[1]!), Math.fround(t[2]!)] : null,
+							});
+						}
+					// Some that leave by way of glass in two words that hold no such light.
+					for (const { k, seat, left } of sums.dimmed) {
+						if (seat >= 0 || (sums.open[k >> 5]! >>> (k & 31)) & 1) continue;
 						const ray = rayOf(patch, occurrence, sample, from + k, offset, again)!;
-						const l = radiance(
-							vec3((c) => Math.fround(ray.direction[c]!)),
-							vec3((c) => Math.fround(ray.origin[c]!)),
-						);
-						const t = dimmed.get(k);
-						for (let c = 0; c < 3; c++)
-							sum[c]! += ray.weight * (t ? Math.fround(t[c]!) : 1) * l[c]!;
+						list.push({
+							origin: ray.origin,
+							direction: ray.direction,
+							weight: ray.weight,
+							t: [Math.fround(left[0]!), Math.fround(left[1]!), Math.fround(left[2]!)],
+						});
 					}
-				// Some that leave by way of glass in two words that hold no such light.
-				for (const { k, seat, left } of sums.dimmed) {
-					if (seat >= 0 || (sums.open[k >> 5]! >>> (k & 31)) & 1) continue;
-					const ray = rayOf(patch, occurrence, sample, from + k, offset, again)!;
-					const l = radiance(ray.direction, ray.origin);
-					for (let c = 0; c < 3; c++) sum[c]! += ray.weight * Math.fround(left[c]!) * l[c]!;
+					cached = list;
+					openSkyRays.set(sums, cached);
+				}
+				for (const { origin, direction, weight, t } of cached) {
+					const l = radiance(direction, origin);
+					for (let c = 0; c < 3; c++) sum[c]! += weight * (t ? t[c]! : 1) * l[c]!;
 				}
 			}
 			const scale = accepted ? Math.PI / accepted : 0;

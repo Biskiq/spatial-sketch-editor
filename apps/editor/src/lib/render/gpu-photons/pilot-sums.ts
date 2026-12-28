@@ -518,7 +518,7 @@ export function createGpuPilotSums(options: {
 			const common: GpuBuffer[] = [];
 			for (const [kind, words] of [
 				['geometry', world.packed.geometry],
-				['photon-materials', world.materials],
+				['materials', world.materials],
 			] as const) {
 				const table = await holdTable(held.device, kind, words, capacity);
 				if (typeof table === 'string') return refuse(table);
@@ -636,7 +636,11 @@ export function createGpuPilotSums(options: {
 				const pass = encoder.beginComputePass();
 				pass.setPipeline(pipeline);
 				pass.setBindGroup(0, group);
-				pass.dispatchWorkgroups(Math.ceil(over / 64));
+				const groups = Math.ceil(over / 64);
+				const maxWg = held.device.limits.maxComputeWorkgroupsPerDimension;
+				const wgX = Math.min(groups, maxWg);
+				const wgY = wgX > 0 ? Math.ceil(groups / wgX) : 0;
+				pass.dispatchWorkgroups(wgX, wgY);
 				pass.end();
 			}
 		}

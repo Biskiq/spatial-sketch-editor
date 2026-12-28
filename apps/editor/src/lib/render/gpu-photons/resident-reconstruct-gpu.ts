@@ -65,6 +65,7 @@ function seriesOfGpu(tau: number): Float64Array | null {
 
 /** Packed GPU-resident operator for `ws6-neumann-1` across all eligible components. */
 export type PackedGpuNeumannOperator = {
+	readonly operatorKey: string;
 	readonly cellCount: number;
 	readonly edgeCount: number;
 	readonly maxTerms: number;
@@ -91,13 +92,24 @@ export type PackedGpuNeumannOperator = {
 	readonly compTermCounts: Uint32Array;
 };
 
+const PACKED_OP_CACHE = new WeakMap<Ws6NeumannOperator, PackedGpuNeumannOperator>();
+
 /** Pack a `Ws6NeumannOperator` into flat CSR + double-float arrays ready for Canvas GPU upload. */
 export function packWs6OperatorForGpu(operator: Ws6NeumannOperator): PackedGpuNeumannOperator {
-	return packWs6LaneShapeForGpu(ws6LaneShapeOf(operator));
+	const cached = PACKED_OP_CACHE.get(operator);
+	if (cached) return cached;
+	const packed = packWs6LaneShapeForGpu(ws6LaneShapeOf(operator), operator.operatorKey);
+	PACKED_OP_CACHE.set(operator, packed);
+	return packed;
 }
 
+let laneShapeSerial = 0;
+
 /** Pack a `Ws6LaneShape` directly (as handed to `LaneHelper.solve`) for GPU reconstruction. */
-export function packWs6LaneShapeForGpu(shape: Ws6LaneShape): PackedGpuNeumannOperator {
+export function packWs6LaneShapeForGpu(
+	shape: Ws6LaneShape,
+	operatorKey = `ws6-lane-shape:${++laneShapeSerial}`,
+): PackedGpuNeumannOperator {
 	const { areas, components } = shape;
 	const n = areas.length;
 	const compCount = components.length;
@@ -218,6 +230,7 @@ export function packWs6LaneShapeForGpu(shape: Ws6LaneShape): PackedGpuNeumannOpe
 	}
 
 	return {
+		operatorKey,
 		cellCount: n,
 		edgeCount,
 		maxTerms,
@@ -398,12 +411,16 @@ fn dfMul(a: vec2f, b: vec2f, one: f32) -> vec2f {
 	return quickTwoSum(p, err, one);
 }
 
-@compute @workgroup_size(64) fn neumannStep(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn neumannStep(
+	@builtin(global_invocation_id) g: vec3u,
+	@builtin(num_workgroups) nw: vec3u,
+) {
 	let total = u.cellCount * u.laneCount;
-	if (g.x >= total) { return; }
+	let flat = g.y * nw.x * 64u + g.x;
+	if (flat >= total) { return; }
 	let one = bitcast<f32>(u.oneBits);
-	let lane = g.x / u.cellCount;
-	let i = g.x - lane * u.cellCount;
+	let lane = flat / u.cellCount;
+	let i = flat - lane * u.cellCount;
 	let base = lane * u.cellCount;
 	let idx = base + i;
 
@@ -643,7 +660,9 @@ export async function createGpuNeumannReconstructor(
 	// every entry charged to I2 and evictable by `OpticalCapacity` or `release()`.
 	const MAX_CACHED_OPS = 4;
 	type CachedOp = {
-		readonly key: PackedGpuNeumannOperator;
+		readonly key: string;
+		readonly cellCount: number;
+		readonly colIdxLen: number;
 		readonly opU32: GpuBuffer;
 		readonly opDf: GpuBuffer;
 		readonly bytes: number;
@@ -660,7 +679,7 @@ export async function createGpuNeumannReconstructor(
 		readonly cacheId: string;
 		inUse: number;
 	};
-	const cachedOps = new Map<PackedGpuNeumannOperator, CachedOp>();
+	const cachedOps = new Map<string, CachedOp>();
 	let opCacheSerial = 0;
 	let lost = false;
 
@@ -682,11 +701,11 @@ export async function createGpuNeumannReconstructor(
 
 	async function ensureOperatorBuffers(op: PackedGpuNeumannOperator): Promise<CachedOp | null> {
 		if (lost) return null;
-		const hit = cachedOps.get(op);
-		if (hit) {
+		const hit = cachedOps.get(op.operatorKey);
+		if (hit && hit.cellCount === op.cellCount && hit.colIdxLen === op.colIdx.length) {
 			// Refresh LRU position & pin immediately so concurrent reservations cannot evict it.
-			cachedOps.delete(op);
-			cachedOps.set(op, hit);
+			cachedOps.delete(hit.key);
+			cachedOps.set(hit.key, hit);
 			hit.inUse++;
 			capacity?.touchCache(hit.cacheId);
 			return hit;
@@ -763,7 +782,9 @@ export async function createGpuNeumannReconstructor(
 		}
 		const cacheId = `gpu-ws6-reconstruct-op:${++opCacheSerial}`;
 		const entry: CachedOp = {
-			key: op,
+			key: op.operatorKey,
+			cellCount: op.cellCount,
+			colIdxLen: op.colIdx.length,
 			opU32,
 			opDf,
 			bytes: totalGpuBytes,
@@ -780,16 +801,20 @@ export async function createGpuNeumannReconstructor(
 			cacheId,
 			inUse: 1,
 		};
-		const existing = cachedOps.get(op);
+		const existing = cachedOps.get(op.operatorKey);
 		if (existing && existing.inUse === 0) dropCachedOp(existing);
-		else if (existing) {
+		else if (
+			existing &&
+			existing.cellCount === op.cellCount &&
+			existing.colIdxLen === op.colIdx.length
+		) {
 			// Another concurrent call already uploaded and pinned this operator.
 			void letGo(device, { buffers: made, leases: [lease] });
 			existing.inUse++;
 			capacity?.touchCache(existing.cacheId);
 			return existing;
 		}
-		cachedOps.set(op, entry);
+		cachedOps.set(op.operatorKey, entry);
 		capacity?.registerCache({
 			id: cacheId,
 			owner: 'gpu-ws6-reconstruct-op',
@@ -1019,6 +1044,9 @@ export async function createGpuNeumannReconstructor(
 				// Encode clear + all Horner steps + save solved + 4 forward verification steps + verify
 				// into ONE single GPU command submission (cuts ~70 slot round-trips to 1!).
 				{
+					const maxWg = device.limits.maxComputeWorkgroupsPerDimension;
+					const wgX = Math.min(workgroups, maxWg);
+					const wgY = wgX > 0 ? Math.ceil(workgroups / wgX) : 0;
 					const enc = device.createCommandEncoder();
 					enc.clearBuffer(pingBuf, 0, dfBytes);
 					let nowIsPing = true;
@@ -1028,7 +1056,7 @@ export async function createGpuNeumannReconstructor(
 						pass.setBindGroup(0, nowIsPing ? groupPingToPong : groupPongToPing, [
 							k * STEP_UNIFORM_STRIDE,
 						]);
-						pass.dispatchWorkgroups(workgroups);
+						pass.dispatchWorkgroups(wgX, wgY);
 						pass.end();
 						nowIsPing = !nowIsPing;
 					}
@@ -1039,7 +1067,7 @@ export async function createGpuNeumannReconstructor(
 						pass.setBindGroup(0, nowIsPing ? groupPingToPong : groupPongToPing, [
 							operator.maxTerms * STEP_UNIFORM_STRIDE,
 						]);
-						pass.dispatchWorkgroups(workgroups);
+						pass.dispatchWorkgroups(wgX, wgY);
 						pass.end();
 						nowIsPing = !nowIsPing;
 					}

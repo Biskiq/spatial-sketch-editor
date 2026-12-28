@@ -6,6 +6,7 @@
  */
 import { hasRoom, USAGE, type GpuBuffer, type GpuDevice } from '../gpu-view/device';
 import { letGo } from '../gpu-view/let-go';
+import { changedRanges } from '../gpu-view/shared-tables';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 
 export type Restriction = {
@@ -57,7 +58,7 @@ export type HeldRestriction = {
 export function createKeptRestrictions(device: GpuDevice, capacity?: OpticalCapacity) {
 	/** The last one used stands last. */
 	const kept: Kept[] = [];
-	const counts = { made: 0, reused: 0, writtenBytes: 0 };
+	const counts = { made: 0, reused: 0, writtenBytes: 0, copiedBytes: 0 };
 	let lost = false;
 	/** Raised by each teardown: what was asked for before it must not be installed after it. */
 	let cleared = 0;
@@ -112,15 +113,35 @@ export function createKeptRestrictions(device: GpuDevice, capacity?: OpticalCapa
 				const copies = parts.map((part) => part.slice());
 				const made = await hasRoom(device, () => {
 					for (const size of sizes)
-						buffers.push(device.createBuffer({ size, usage: USAGE.storage | USAGE.to }));
+						buffers.push(
+							device.createBuffer({ size, usage: USAGE.storage | USAGE.from | USAGE.to }),
+						);
 				});
 				if (!made || lost || cleared !== asOf) return null;
 				// Whoever asked for the same meanwhile was served first.
 				const meanwhile = find(copies);
 				if (meanwhile) return use(meanwhile);
-				for (const [i, copy] of copies.entries()) device.queue.writeBuffer(buffers[i]!, 0, copy);
+				const prev = kept.at(-1) ?? null;
+				for (const [i, copy] of copies.entries()) {
+					const before = prev?.parts[i];
+					const common = before ? Math.min(before.length, copy.length) : 0;
+					const ranges = before ? changedRanges(before, copy) : null;
+					const written = ranges ? ranges.reduce((sum, [a, b]) => sum + b - a, 0) : copy.length;
+					if (prev && common > 0 && ranges && written < copy.length / 2) {
+						const copyBytes = 4 * common;
+						const enc = device.createCommandEncoder();
+						enc.copyBufferToBuffer(prev.buffers[i]!, 0, buffers[i]!, 0, copyBytes);
+						device.queue.submit([enc.finish()]);
+						for (const [a, b] of ranges)
+							device.queue.writeBuffer(buffers[i]!, 4 * a, copy, a, b - a);
+						counts.copiedBytes += copyBytes;
+						counts.writtenBytes += 4 * written;
+					} else {
+						device.queue.writeBuffer(buffers[i]!, 0, copy);
+						counts.writtenBytes += copy.byteLength;
+					}
+				}
 				counts.made++;
-				counts.writtenBytes += cpu;
 				const id = `${OWNER}:${++serial}`;
 				const one: Kept = { id, parts: copies, buffers, lease, users: 0, gone: false };
 				capacity?.registerCache({

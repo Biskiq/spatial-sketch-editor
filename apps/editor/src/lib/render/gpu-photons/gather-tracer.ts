@@ -387,7 +387,7 @@ export function createGpuGatherTracer(options: {
 		return {
 			...(sink ? { sink } : {}),
 			parts: [packed.geometry, materials.rows, table],
-			shared: ['geometry', 'photon-materials', null],
+			shared: ['geometry', 'materials', null],
 			spare: mirrored ? sources.length * GATHER_BATCHES * LIT_FLOATS * 4 : 0,
 			uniforms,
 			close: blocks.close,
@@ -633,7 +633,7 @@ export function createGpuGatherTracer(options: {
 		const mirrored = sources.some(({ kind }) => kind === 'distant');
 		return {
 			parts: [packed.geometry, materials.rows, table],
-			shared: ['geometry', 'photon-materials', null],
+			shared: ['geometry', 'materials', null],
 			spare: mirrored ? sources.length * GATHER_BATCHES * LIT_FLOATS * 4 : 0,
 			uniforms,
 			close: blocks.close,

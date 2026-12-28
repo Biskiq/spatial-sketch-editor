@@ -159,8 +159,15 @@ export type ResidentLightSolver = {
 		readonly whole?: boolean;
 		readonly noise: boolean;
 		readonly stopped: () => boolean;
+		/** Exact semantic key for retaining and reattaching this production field on Undo. */
+		readonly cacheKey?: string;
 	}): Promise<ResidentLight | { readonly refused: string } | null>;
-	readonly status: () => { readonly mappedBytes: number; readonly mapCount: number };
+	readonly status: () => {
+		readonly mappedBytes: number;
+		readonly mapCount: number;
+		readonly retainedHits: number;
+		readonly retainedEvictions: number;
+	};
 };
 
 const KERNELS = [
@@ -192,7 +199,38 @@ export async function createResidentLightSolver(
 		Kernel,
 		GpuPipeline
 	>;
-	let mapped = { mappedBytes: 0, mapCount: 0 };
+	let mapped = { mappedBytes: 0, mapCount: 0, retainedHits: 0, retainedEvictions: 0 };
+	let retainedSerial = 0;
+	type RetainedEntry = {
+		readonly key: string;
+		readonly id: string;
+		readonly light: ResidentLight;
+		readonly keptPhotons: readonly (readonly unknown[])[];
+		readonly gatheredBufs: readonly (readonly (GpuBuffer | null)[] | null)[];
+		readonly hasPlanar: boolean;
+		readonly hasExtra: boolean;
+	};
+	const MAX_RETAINED_LIGHTS = 2;
+	const retained = new Map<string, RetainedEntry>();
+	const dropRetained = (entry: RetainedEntry, evicted = false) => {
+		if (retained.get(entry.key) !== entry) return;
+		retained.delete(entry.key);
+		if (evicted) mapped = { ...mapped, retainedEvictions: mapped.retainedEvictions + 1 };
+		capacity?.unregisterCache(entry.id);
+		entry.light.letGo();
+	};
+	void device.lost.then(() => {
+		for (const entry of [...retained.values()]) dropRetained(entry);
+	});
+	const gatheredKeyOf = (g: GatheredParts | null) =>
+		g
+			? [
+					g.direct.buffer,
+					g.reflected?.buffer ?? null,
+					g.moments?.buffer ?? null,
+					g.shown?.buffer ?? null,
+				]
+			: null;
 
 	/** Buffers and groups of one piece of work, let go together. */
 	function workshop() {
@@ -249,8 +287,12 @@ export async function createResidentLightSolver(
 				const pass = enc.beginComputePass();
 				pass.setPipeline(pipeline);
 				pass.setBindGroup(0, group);
-				// Lanes of a large World are more than one row of workgroups may be.
-				pass.dispatchWorkgroups(Math.ceil(count / 64));
+				// Lanes of a large World can exceed 65,535 workgroups in X; fold into 2D (x, y).
+				const groups = Math.ceil(count / 64);
+				const maxWg = device.limits.maxComputeWorkgroupsPerDimension;
+				const wgX = Math.min(groups, maxWg);
+				const wgY = wgX > 0 ? Math.ceil(groups / wgX) : 0;
+				pass.dispatchWorkgroups(wgX, wgY);
 				pass.end();
 				device.queue.submit([enc.finish()]);
 			},
@@ -282,7 +324,7 @@ export async function createResidentLightSolver(
 		await back[0]!.mapAsync(MAP_READ, 0, bytes);
 		const out = back[0]!.getMappedRange(0, bytes).slice(0);
 		back[0]!.unmap();
-		mapped = { mappedBytes: mapped.mappedBytes + bytes, mapCount: mapped.mapCount + 1 };
+		mapped = { ...mapped, mappedBytes: mapped.mappedBytes + bytes, mapCount: mapped.mapCount + 1 };
 		return out;
 	}
 	const readPairs = async (shop: Workshop, from: GpuBuffer, count: number) => {
@@ -292,7 +334,46 @@ export async function createResidentLightSolver(
 
 	return {
 		status: () => mapped,
-		async solve({ areasM2, replicates, signed, sources, slots, whole = false, noise, stopped }) {
+		async solve({
+			areasM2,
+			replicates,
+			signed,
+			sources,
+			slots,
+			whole = false,
+			noise,
+			stopped,
+			cacheKey,
+		}) {
+			const hasPlanar = sources.some((s) => s.planar !== null);
+			const hasExtra = sources.some((s) => Boolean(s.extraMoments?.cells.length));
+			if (cacheKey && !hasPlanar && !hasExtra) {
+				const hit = retained.get(cacheKey);
+				if (
+					hit &&
+					!hit.light.gone &&
+					!hit.hasPlanar &&
+					!hit.hasExtra &&
+					hit.keptPhotons.length === sources.length &&
+					hit.keptPhotons.every(
+						(arr, si) =>
+							arr.length === sources[si]!.photons.length &&
+							arr.every((k, pi) => k === sources[si]!.photons[pi]!.kept),
+					) &&
+					hit.gatheredBufs.every((g, si) => {
+						const cur = gatheredKeyOf(sources[si]!.gathered);
+						if (!g && !cur) return true;
+						return Boolean(g && cur && g.every((b, bi) => b === cur[bi]));
+					})
+				) {
+					retained.delete(cacheKey);
+					retained.set(cacheKey, hit);
+					capacity?.touchCache(hit.id);
+					hit.light.hold();
+					mapped = { ...mapped, retainedHits: mapped.retainedHits + 1 };
+					return hit.light;
+				}
+			}
 			const ops = everywhere.scope();
 			const cells = areasM2.length;
 			if (cells === 0 || replicates > 8) return { refused: 'light-shape' };
@@ -742,7 +823,7 @@ export async function createResidentLightSolver(
 				settled = true;
 				const [all, seen] = [irradiance!, shownOfAll!];
 				irradiance = shownOfAll = null;
-				return handOver({
+				const result = handOver({
 					cells,
 					pages,
 					tallies,
@@ -755,6 +836,37 @@ export async function createResidentLightSolver(
 						dropPages();
 					},
 				});
+				if (cacheKey && !hasPlanar && !hasExtra && !result.gone) {
+					const existing = retained.get(cacheKey);
+					if (existing) dropRetained(existing);
+					while (retained.size >= MAX_RETAINED_LIGHTS) {
+						const oldest = retained.values().next().value;
+						if (!oldest) break;
+						dropRetained(oldest);
+					}
+					result.hold();
+					const id = `gpu-resident-light-cache:${++retainedSerial}`;
+					const entry: RetainedEntry = {
+						key: cacheKey,
+						id,
+						light: result,
+						keptPhotons: sources.map((s) => s.photons.map((p) => p.kept)),
+						gatheredBufs: sources.map((s) => gatheredKeyOf(s.gathered)),
+						hasPlanar,
+						hasExtra,
+					};
+					retained.set(cacheKey, entry);
+					capacity?.registerCache({
+						id,
+						owner: 'gpu-resident-light-cache',
+						bytes: { gpu: 0, cpu: 0 },
+						recomputeCostMs: 400,
+						yields: true,
+						isPinned: () => false,
+						evict: () => dropRetained(entry, true),
+					});
+				}
+				return result;
 			} finally {
 				shop.close();
 				if (!settled) dropPages();
@@ -911,7 +1023,11 @@ export async function createResidentLightSolver(
 				await back[0]!.mapAsync(MAP_READ, 0, size);
 				const values = new Float32Array(back[0]!.getMappedRange(0, size)).slice();
 				back[0]!.unmap();
-				mapped = { mappedBytes: mapped.mappedBytes + size, mapCount: mapped.mapCount + 1 };
+				mapped = {
+					...mapped,
+					mappedBytes: mapped.mappedBytes + size,
+					mapCount: mapped.mapCount + 1,
+				};
 				return values;
 			} finally {
 				own.close();

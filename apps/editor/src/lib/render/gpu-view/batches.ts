@@ -164,11 +164,12 @@ export async function openBatches(options: {
 	readonly device: GpuDevice;
 	readonly layout: unknown;
 	readonly world: readonly GpuBuffer[];
+	readonly sources: GpuBuffer;
 	readonly owner: string;
 	readonly capacity: OpticalCapacity | undefined;
 	readonly onDone: (ms: number) => void;
 }): Promise<Batches | null> {
-	const { device, layout, world, owner, capacity } = options;
+	const { device, layout, world, sources, owner, capacity } = options;
 	const bytes = BATCHES * (2 * BATCH * SUM_BYTES + 4 * BATCH + RUN * UNIFORM_STRIDE);
 	const lease: CapacityLease | null =
 		capacity?.reserve(owner, { gpu: bytes, cpu: 0 }, 'job-scratch') ?? null;
@@ -181,10 +182,13 @@ export async function openBatches(options: {
 		const uniform = buffer(RUN * UNIFORM_STRIDE, USAGE.uniform | USAGE.to);
 		const group = device.createBindGroup({
 			layout,
-			entries: [uniform, ...world, list, sums].map((part, binding) => ({
-				binding,
-				resource: binding === 0 ? { buffer: part, size: UNIFORM_BYTES } : { buffer: part },
-			})),
+			entries: [
+				...[uniform, ...world, list, sums].map((part, binding) => ({
+					binding,
+					resource: binding === 0 ? { buffer: part, size: UNIFORM_BYTES } : { buffer: part },
+				})),
+				{ binding: 8, resource: { buffer: sources } },
+			],
 		});
 		return {
 			list,

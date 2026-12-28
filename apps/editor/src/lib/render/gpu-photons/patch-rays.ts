@@ -36,7 +36,7 @@ import {
 import { BURIED, ESCAPE, NON_RECEIVING, OCCLUDED } from '../diffuse/types';
 import { packPatchReferences } from '../gpu-view/closure-pack';
 import type { GpuDevice } from '../gpu-view/device';
-import { MATERIAL_ROWS, packSheet } from '../gpu-view/material-pack';
+import { knownMaterials, packSheets } from '../gpu-view/material-pack';
 import { packScene, sceneRefusal, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
@@ -277,10 +277,12 @@ export function createGpuPatchRays(options: {
 			occurrences.get(path)?.local.closed ? BURIED : NON_RECEIVING,
 		);
 		const { entries, triangles, normals } = packed.at;
+		const sharedMaterials = knownMaterials(packed.materials);
 		const tables: WorldTables = {
 			geometry: packed.geometry,
 			references,
-			sheets: sheetsOf(packed),
+			sheets: sharedMaterials ?? packSheets(packed.materials),
+			sheetsKind: sharedMaterials ? 'materials' : 'sheet-materials',
 			at: { entries, triangles, normals },
 			backs,
 		};
@@ -305,12 +307,12 @@ export function createGpuPatchRays(options: {
 	): Generator<void, RecordTask<Rays, Block> | string, undefined> {
 		const tables = yield* pack(scene, occurrences);
 		if (typeof tables === 'string') return tables;
-		const { geometry, references, sheets, at, backs } = tables;
+		const { geometry, references, sheets, sheetsKind, at, backs } = tables;
 		const uniforms = new Uint32Array(RAY_UNIFORM_WORDS);
 		uniforms.set([at.entries, at.triangles, at.normals]);
 		return {
 			parts: [geometry, references, sheets],
-			shared: ['geometry', 'patch-places', null],
+			shared: ['geometry', 'patch-places', sheetsKind],
 			uniforms,
 			accepts: () => true,
 			*ask(rays) {
@@ -416,16 +418,6 @@ export function createGpuPatchRays(options: {
 			};
 		},
 	};
-}
-
-/** What only a sheet needs of its material, where the kernel looks for it. */
-function sheetsOf({ materials }: PackedScene): Float32Array {
-	const out = new Float32Array(Math.max(1, materials.length) * MATERIAL_ROWS * 4);
-	for (const [i, material] of materials.entries()) {
-		const at = i * MATERIAL_ROWS * 4;
-		out[at + 11] = packSheet(material, out, at);
-	}
-	return out;
 }
 
 /** Reads an answer of the kernel as D1 names what its rays meet (`classify`). */

@@ -1,11 +1,14 @@
 /** WS8 · the materials of the GPU view: one record each, in linear light. */
 import { ggxLobeAlbedo } from '@portfolio/project-model/materials';
+import { reflectsBroadly } from '../g4/reflected-gather';
 import { diffuseResponseFamily } from '../g4/response-eval';
 import type { OpticalMaterial, SurfaceShading } from '../optics/types';
 import { effectiveEta, isLayered } from '../transport/surface';
 
 /** Groups of four floats in one record. */
 export const MATERIAL_ROWS = 8;
+/** Maximum distinct surface label bits carried in row 7 (`gpu-photons/wgsl/photons.ts`). */
+export const OPTICAL_SURFACE_LABELS = 24;
 
 /** Which features a record's `flags` name. */
 export const MATERIAL_FLAG = { filtered: 1, dispersive: 2, matte: 4, coupled: 8 } as const;
@@ -76,11 +79,37 @@ export const sameShading = (
 		return other === own || (!!other && JSON.stringify(other) === JSON.stringify(own));
 	});
 
-/** What was packed last for the materials of a scene: the view and photons begin with the same rows. */
+export type PackedOpticalMaterials = {
+	readonly rows: Float32Array;
+	/** What each bit of a path's labels says. */
+	readonly labels: readonly string[];
+};
+
+/** What was packed last for the materials of a scene: view, photons, pilots, gather and exchange share it. */
 const PACKS = new WeakMap<
 	object,
-	{ readonly shading: ReadonlyMap<string, SurfaceShading>; readonly rows: Float32Array }
+	{
+		readonly shading: ReadonlyMap<string, SurfaceShading>;
+		readonly base: Float32Array;
+		readonly optical: PackedOpticalMaterials | null;
+	}
 >();
+const SHEETS = new WeakMap<object, Float32Array>();
+
+/**
+ * The canonical optical material records of a World, packed once for all consumers (view, photons,
+ * pilots, gather, and patch rays). Returns `null` only when the scene exceeds `OPTICAL_SURFACE_LABELS`.
+ */
+export function* packOpticalMaterialsSteps(
+	materials: readonly OpticalMaterial[],
+	shading: ReadonlyMap<string, SurfaceShading>,
+): Generator<undefined, PackedOpticalMaterials | null, undefined> {
+	const known = PACKS.get(materials);
+	if (known && sameShading(known.shading, shading)) return known.optical;
+	const built = yield* packBothSteps(materials, shading);
+	PACKS.set(materials, { shading: new Map(shading), ...built });
+	return built.optical;
+}
 
 /** The records of a World, packed once for whoever asks. Nobody may write to them. */
 export function* packMaterialsSteps(
@@ -88,10 +117,86 @@ export function* packMaterialsSteps(
 	shading: ReadonlyMap<string, SurfaceShading>,
 ): Generator<undefined, Float32Array, undefined> {
 	const known = PACKS.get(materials);
-	if (known && sameShading(known.shading, shading)) return known.rows;
-	const rows = yield* packAnewSteps(materials, shading);
-	PACKS.set(materials, { shading: new Map(shading), rows });
-	return rows;
+	if (known && sameShading(known.shading, shading)) return known.optical?.rows ?? known.base;
+	const built = yield* packBothSteps(materials, shading);
+	PACKS.set(materials, { shading: new Map(shading), ...built });
+	return built.optical?.rows ?? built.base;
+}
+
+/** Returns the already-packed canonical material rows for this scene's materials, if any. */
+export function knownMaterials(materials: readonly OpticalMaterial[]): Float32Array | null {
+	const known = PACKS.get(materials);
+	return known ? (known.optical?.rows ?? known.base) : null;
+}
+
+/** Sheet-only rows for consumers without shading; memoized per scene material list. */
+export function packSheets(materials: readonly OpticalMaterial[]): Float32Array {
+	const known = SHEETS.get(materials);
+	if (known) return known;
+	const out = new Float32Array(Math.max(1, materials.length) * MATERIAL_ROWS * 4);
+	for (const [i, material] of materials.entries()) {
+		const at = i * MATERIAL_ROWS * 4;
+		out[at + 11] = packSheet(material, out, at);
+	}
+	SHEETS.set(materials, out);
+	return out;
+}
+
+function* packBothSteps(
+	materials: readonly OpticalMaterial[],
+	shading: ReadonlyMap<string, SurfaceShading>,
+): Generator<
+	undefined,
+	{ readonly base: Float32Array; readonly optical: PackedOpticalMaterials | null },
+	undefined
+> {
+	const base = yield* packAnewSteps(materials, shading);
+	const optical = yield* extendOpticalSteps(base, materials, shading);
+	return { base, optical };
+}
+
+function* extendOpticalSteps(
+	base: Float32Array,
+	materials: readonly OpticalMaterial[],
+	shading: ReadonlyMap<string, SurfaceShading>,
+): Generator<undefined, PackedOpticalMaterials | null, undefined> {
+	const packed = base.slice();
+	const labels: string[] = [];
+	const more: number[] = [];
+	const tables = new Map<string, number>();
+	const tableOf = function* (roughness: number, fresnel: 'schlick-rise' | null) {
+		const key = `${roughness}|${fresnel}`;
+		if (!tables.has(key)) {
+			tables.set(key, (packed.length + more.length) / 4);
+			more.push(...(yield* bakeAlbedo(roughness, fresnel)));
+		}
+		return tables.get(key)!;
+	};
+	for (const [i, { id, drawableId }] of materials.entries()) {
+		const s = shading.get(drawableId ?? id);
+		if (!s) continue;
+		let bits = 0;
+		for (const label of s.labels) {
+			let bit = labels.indexOf(label);
+			if (bit < 0) bit = labels.push(label) - 1;
+			if (bit >= OPTICAL_SURFACE_LABELS) return null;
+			bits += bits & (1 << bit) ? 0 : 1 << bit;
+		}
+		const metal = s.metalness > 0;
+		packed.set(
+			[
+				metal ? yield* tableOf(s.roughness, null) : 0,
+				metal ? yield* tableOf(s.roughness, 'schlick-rise') : 0,
+				reflectsBroadly(s) ? 1 : 0,
+				bits,
+			],
+			(i * MATERIAL_ROWS + MATERIAL_ROWS - 1) * 4,
+		);
+	}
+	const rows = new Float32Array(packed.length + more.length);
+	rows.set(packed);
+	rows.set(more, packed.length);
+	return { rows, labels };
 }
 
 /**

@@ -156,8 +156,8 @@ fn placeIn(row: Row) -> u32 { return row.named & 0xffu; }
 fn countOf(row: Row) -> u32 { return (row.named >> 8u) & 0xffu; }
 
 /** What each light brought by way of each caster, and how much noise each of its aims left. */
-@compute @workgroup_size(64) fn tally(@builtin(global_invocation_id) g: vec3u) {
-	let i = g.x;
+@compute @workgroup_size(64) fn tally(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
+	let i = g.y * nw.x * 64u + g.x;
 	if (i >= u.rows) { return; }
 	let row = rows[i];
 	let byCaster = u.casters * u.replicates * ${PILOT_CASTER_WORDS}u;
@@ -179,8 +179,8 @@ fn countOf(row: Row) -> u32 { return (row.named >> 8u) & 0xffu; }
 }
 
 /** The light of every cell in each replicate, beside the brightest row of the cell. */
-@compute @workgroup_size(64) fn addCells(@builtin(global_invocation_id) g: vec3u) {
-	let i = g.x;
+@compute @workgroup_size(64) fn addCells(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
+	let i = g.y * nw.x * 64u + g.x;
 	if (i >= u.rows) { return; }
 	let row = rows[i];
 	let peak = 2u * u.leaves * u.replicates + row.leaf;
@@ -193,8 +193,8 @@ fn childOf(box: vec4f, at_: vec2f) -> u32 {
 	return select(0u, 1u, at_.x >= middle.x) + select(0u, 2u, at_.y >= middle.y);
 }
 /** Counts the rows of what may be a node: a cell first, then the children of every node. */
-@compute @workgroup_size(64) fn countRows(@builtin(global_invocation_id) g: vec3u) {
-	let i = g.x;
+@compute @workgroup_size(64) fn countRows(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
+	let i = g.y * nw.x * 64u + g.x;
 	if (i >= u.rows) { return; }
 	let row = rows[i];
 	var key = row.leaf;
@@ -207,8 +207,8 @@ fn childOf(box: vec4f, at_: vec2f) -> u32 {
 	if (key != NONE) { atomicAdd(&sums[2u * (key * u.lights + row.light) + (row.replicate & 1u)], 1u); }
 }
 /** Makes a node of each that has enough rows of one light in both halves, and may still be split. */
-@compute @workgroup_size(64) fn makeNodes(@builtin(global_invocation_id) g: vec3u) {
-	let key = g.x;
+@compute @workgroup_size(64) fn makeNodes(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
+	let key = g.y * nw.x * 64u + g.x;
 	if (key >= u.items) { return; }
 	nodeOf[key] = NONE;
 	var enough = false;
@@ -237,16 +237,16 @@ fn childOf(box: vec4f, at_: vec2f) -> u32 {
 	nodes[id] = Node(leaf, parent, child, u.level, box);
 	nodeOf[key] = id;
 }
-@compute @workgroup_size(64) fn takeNodes(@builtin(global_invocation_id) g: vec3u) {
-	let i = g.x;
+@compute @workgroup_size(64) fn takeNodes(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
+	let i = g.y * nw.x * 64u + g.x;
 	if (i >= u.rows) { return; }
 	let key = keyOf[i];
 	placeOf[i] = NONE;
 	if (key != NONE) { placeOf[i] = nodeOf[key]; }
 }
 /** What each root brought to a node and to its children, once for the root. */
-@compute @workgroup_size(64) fn addNodes(@builtin(global_invocation_id) g: vec3u) {
-	let i = g.x;
+@compute @workgroup_size(64) fn addNodes(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
+	let i = g.y * nw.x * 64u + g.x;
 	if (i >= u.rows) { return; }
 	let node = placeOf[i];
 	if (node == NONE) { return; }
@@ -272,14 +272,15 @@ fn childOf(box: vec4f, at_: vec2f) -> u32 {
 	}
 }
 /** 64-bit integers as floats, for the CPU to read. */
-@compute @workgroup_size(64) fn settle(@builtin(global_invocation_id) g: vec3u) {
-	if (g.x >= u.items) { return; }
-	settled[g.x] = f32(atomicLoad(&sums[2u * g.x + 1u])) * 4294967296. + f32(atomicLoad(&sums[2u * g.x]));
+@compute @workgroup_size(64) fn settle(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
+	let idx = g.y * nw.x * 64u + g.x;
+	if (idx >= u.items) { return; }
+	settled[idx] = f32(atomicLoad(&sums[2u * idx + 1u])) * 4294967296. + f32(atomicLoad(&sums[2u * idx]));
 }
 
 /** Finds the cell of every row once the cells are settled. */
-@compute @workgroup_size(64) fn placeRows(@builtin(global_invocation_id) g: vec3u) {
-	let i = g.x;
+@compute @workgroup_size(64) fn placeRows(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
+	let i = g.y * nw.x * 64u + g.x;
 	if (i >= u.rows) { return; }
 	let row = rows[i];
 	var box = cells[2u * row.leaf];
@@ -305,8 +306,8 @@ fn isIn(j: u32, region: u32) -> bool {
 	return false;
 }
 /** What each root of one light brought to a region, once for the root. */
-@compute @workgroup_size(64) fn addRegions(@builtin(global_invocation_id) g: vec3u) {
-	let i = g.x;
+@compute @workgroup_size(64) fn addRegions(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
+	let i = g.y * nw.x * 64u + g.x;
 	if (i >= u.rows || rows[i].light != u.light) { return; }
 	let cell = placeOf[i];
 	if (cell == NONE) { return; }
@@ -337,9 +338,10 @@ fn isIn(j: u32, region: u32) -> bool {
 	}
 }
 /** The regions that were lit, one after another. */
-@compute @workgroup_size(64) fn packRegions(@builtin(global_invocation_id) g: vec3u) {
-	if (g.x >= u.items) { return; }
-	let at_ = ${PILOT_REGION_WORDS}u * g.x;
+@compute @workgroup_size(64) fn packRegions(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
+	let idx = g.y * nw.x * 64u + g.x;
+	if (idx >= u.items) { return; }
+	let at_ = ${PILOT_REGION_WORDS}u * idx;
 	let count = atomicLoad(&sums[at_]);
 	if (count == 0u) { return; }
 	let to = atomicAdd(&made[0], 1u);

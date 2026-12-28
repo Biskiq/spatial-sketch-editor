@@ -32,13 +32,28 @@ type Vec3 = readonly [number, number, number];
 /** One right-hand side solved on the device, in the worker with the packed rows, and there in 64 bits. */
 type Coupled = {
 	readonly name: string;
-	readonly gpu: { readonly status: string; readonly near: boolean; readonly sweeps: number; readonly device: boolean; readonly refinedMs: number; readonly error: number; readonly bound: number };
+	readonly gpu: {
+		readonly status: string;
+		readonly near: boolean;
+		readonly sweeps: number;
+		readonly device: boolean;
+		readonly refinedMs: number;
+		readonly error: number;
+		readonly endToEndError: number;
+		readonly bound: number;
+	};
 	readonly worker: { readonly error: number; readonly bound: number; readonly packing: number };
 	readonly exact: number;
+	readonly hostExact: number;
 	readonly referenceMs: number;
 	readonly peak: number;
 	readonly assembled: number;
-	readonly remote: { readonly patches: number; readonly peak: number; readonly error: number };
+	readonly remote: {
+		readonly patches: number;
+		readonly peak: number;
+		readonly error: number;
+		readonly endToEndError: number;
+	};
 };
 type Update = PhotonProblem['update'];
 type Record_ = Update['changed'][number];
@@ -295,14 +310,29 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 					const zero = new Float64Array(b.length);
 					coupled.push({
 						name,
-						gpu: { status: gpu.status, near: there.near !== null, sweeps: gpu.sweeps, device: !!gpu.device, refinedMs: Math.round(refinedMs), error: off(gpu.x, reference.x), bound: gpu.bound },
+						gpu: {
+							status: gpu.status,
+							near: there.near !== null,
+							sweeps: gpu.sweeps,
+							device: !!gpu.device,
+							refinedMs: Math.round(refinedMs),
+							error: off(gpu.x, reference.x),
+							endToEndError: off(gpu.x, fromHost.x),
+							bound: gpu.bound,
+						},
 						worker: { error: off(inWorker.x, reference.x), bound: inWorker.certifiedBound, packing: packed.packedPerturbationNorm },
 						exact: reference.bound,
+						hostExact: fromHost.bound,
 						referenceMs: Math.round(ms),
 						peak: off(reference.x, zero),
 						/** What assembling and balancing on the device in 32 bits comes to in the light. */
 						assembled: off(reference.x, fromHost.x),
-						remote: { patches: near.reduce((n, one) => n + (one ? 0 : 1), 0), peak: off(reference.x, zero, remote), error: off(gpu.x, reference.x, remote) },
+						remote: {
+							patches: near.reduce((n, one) => n + (one ? 0 : 1), 0),
+							peak: off(reference.x, zero, remote),
+							error: off(gpu.x, reference.x, remote),
+							endToEndError: off(gpu.x, fromHost.x, remote),
+						},
 					});
 				}
 			}

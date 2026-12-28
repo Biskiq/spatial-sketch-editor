@@ -51,6 +51,8 @@ export type SkyPlace = {
 	readonly planes: number;
 	readonly evidence: number;
 	readonly quantum: number;
+	/** True for distant sources whose plane block also holds `shown` at `GATHERED_PLANE.shown`. */
+	readonly hasShown: boolean;
 };
 
 /** Everything that the light of the skies of a World follows from. */
@@ -194,7 +196,7 @@ export function* sameCellsSteps(
 	return out;
 }
 
-/** What a sky sends the cells, and how they ask for it, by name. */
+/** What a distant or sky source sends the cells, and how they ask for it, by name. */
 function skyName(
 	{ sources, air, seed }: GatherSetup,
 	source: number,
@@ -205,6 +207,10 @@ function skyName(
 	hasher.text(JSON.stringify([source, samples, seed, quantum, air.fog, air.weather]));
 	hasher.text(JSON.stringify(air.rectEmitters ?? null));
 	const own = sources[source]!;
+	if (own.kind === 'distant') {
+		hasher.text(JSON.stringify(own));
+		return hasher.digest();
+	}
 	if (own.kind !== 'sky') throw new Error('gather-not-a-sky');
 	const { field } = own;
 	if (field.kind === 'uniform') hasher.text(JSON.stringify(field.radiance));
@@ -228,7 +234,9 @@ export function describeSkies(input: {
 	const objects = worldObjects(scene, setup.surfaces);
 	const words = skyEvidenceWords(setup.cells.count, sheets.byPath.size);
 	const lit = setup.sources.flatMap(({ kind }, source) =>
-		kind === 'sky' && planesFrom[source + 1]! > planesFrom[source]! ? [source] : [],
+		(kind === 'sky' || kind === 'distant') && planesFrom[source + 1]! > planesFrom[source]!
+			? [source]
+			: [],
 	);
 	return {
 		cells: setup.cells,
@@ -246,6 +254,8 @@ export function describeSkies(input: {
 			planes: planesFrom[source]!,
 			evidence: i * words,
 			quantum: quanta[source]!,
+			hasShown:
+				planesFrom[source + 1]! - planesFrom[source]! >= GATHERED_PLANE.values * setup.cells.count,
 		})),
 	};
 }
@@ -411,6 +421,7 @@ export function createKeptGather(options: {
 				);
 				new Float32Array(words.buffer)[at + 9] = place.quantum;
 				words[at + 10] = noteWords;
+				words[at + 11] = place.hasShown ? 1 : 0;
 			}
 			device.queue.writeBuffer(uniform, 0, words);
 			const bound = [uniform, asked, from.planes, from.evidence, planes, evidence, notes, taken];
@@ -498,8 +509,15 @@ export function createKeptGather(options: {
 			offered?.drop();
 			if (!places.length || (kept && kept.readers > 0)) return null;
 			forget(kept);
-			const values = GATHERED_PLANE.sky * cells.count;
-			const planeBytes = 8 * values * places.length;
+			const baseValues = GATHERED_PLANE.sky * cells.count;
+			const shownValues = 3 * cells.count;
+			const offsets: number[] = [];
+			let totalValues = 0;
+			for (const place of places) {
+				offsets.push(totalValues);
+				totalValues += baseValues + (place.hasShown ? shownValues : 0);
+			}
+			const planeBytes = 8 * totalValues;
 			const evidenceBytes = 4 * skyEvidenceWords(cells.count, sheetCount) * places.length;
 			let lease: CapacityLease | null = null;
 			const buffers: GpuBuffer[] = [];
@@ -516,14 +534,24 @@ export function createKeptGather(options: {
 				return hasRoom(device, () => {
 					buffers.push(device.createBuffer({ size: planeBytes, usage: USAGE.storage | USAGE.to }));
 					const encoder = device.createCommandEncoder();
-					for (const [i, place] of places.entries())
+					for (const [i, place] of places.entries()) {
+						const dst = offsets[i]!;
 						encoder.copyBufferToBuffer(
 							from.planes,
 							8 * place.planes,
 							buffers[0]!,
-							8 * values * i,
-							8 * values,
+							8 * dst,
+							8 * baseValues,
 						);
+						if (place.hasShown)
+							encoder.copyBufferToBuffer(
+								from.planes,
+								8 * (place.planes + GATHERED_PLANE.shown * cells.count),
+								buffers[0]!,
+								8 * (dst + baseValues),
+								8 * shownValues,
+							);
+					}
 					device.queue.submit([encoder.finish()]);
 				}).catch(() => false);
 			};
@@ -561,7 +589,7 @@ export function createKeptGather(options: {
 				const evidenceLease = chargeKept();
 				const own: Kept = {
 					...now,
-					places: places.map((place, i) => ({ ...place, planes: values * i })),
+					places: places.map((place, i) => ({ ...place, planes: offsets[i]! })),
 					device,
 					planes: buffers[0]!,
 					evidence: from.evidence,

@@ -888,22 +888,27 @@ export class DiffuseEngine {
 			(entries ??= (await operatorRows(operator)) ?? (await ownOperator()));
 		work.operatorRebuilt = operator !== previous?.operator;
 		// D2: the hierarchy is a function of the frozen operator's measured links.
-		// A new operator generation invalidates it; a repaint does not.
-		let accelerator: Accelerator | null = null;
-		let hierarchy: Hierarchy | null = null;
+		// When the operator is held on the device and the sweep solver can run there, defer reading
+		// links back and building the host hierarchy until a host fallback is actually needed.
+		let accelerator = null as Accelerator | null;
+		let hierarchy = null as Hierarchy | null;
 		let hierarchyKey = '';
-		if (o.multigrid !== 'off' && set.patches.length > o.mgTarget && !operator.rowSumRgb) {
-			const operator = await onHost();
-			const graph = buildFineGraph(set, operator, scene);
-			hierarchyKey = `${o.multigrid}|${o.mgTarget}|${operator.generation}|${operator.n}`;
+		const mgArm = o.multigrid === 'off' ? null : o.multigrid;
+		const wantHierarchy = mgArm !== null && set.patches.length > o.mgTarget && !operator.rowSumRgb;
+		const ensureAccelerator = async (): Promise<Accelerator | null> => {
+			if (!wantHierarchy || mgArm === null) return null;
+			if (accelerator) return accelerator;
+			const hostOp = await onHost();
+			const graph = buildFineGraph(set, hostOp, scene);
+			hierarchyKey = `${mgArm}|${o.mgTarget}|${hostOp.generation}|${hostOp.n}`;
 			const retained = previous?.hierarchyKey === hierarchyKey ? previous.hierarchy : null;
-			hierarchy = retained ?? buildHierarchy(graph, o.multigrid, o.mgTarget);
+			hierarchy = retained ?? buildHierarchy(graph, mgArm, o.mgTarget);
 			let compression: { tree: PatchTree; plan: CompressionPlan } | null = null;
 			if (o.mgBudget > 0) {
 				const tree = buildPatchTree(graph);
-				compression = { tree, plan: buildPlan(tree, operator, o.mgBudget, operator.bytes) };
+				compression = { tree, plan: buildPlan(tree, hostOp, o.mgBudget, hostOp.bytes) };
 			}
-			accelerator = { graph, hierarchy, cache: this.#factors, compression };
+			accelerator = { graph, hierarchy, cache: this.#factors, compression, cacheKey: hierarchyKey };
 			work.hierarchy = {
 				built: retained === null,
 				arm: hierarchy.arm,
@@ -913,7 +918,9 @@ export class DiffuseEngine {
 				dipoles: hierarchy.dipoles,
 				bytes: hierarchy.bytes,
 			};
-		}
+			return accelerator;
+		};
+		if (wantHierarchy && (!isHeld(operator) || o.solver !== 'sweep')) await ensureAccelerator();
 		await lap('hierarchy');
 		await lap('operator');
 
@@ -992,7 +999,7 @@ export class DiffuseEngine {
 				from = there.near ?? from;
 			}
 			const own = await onHost();
-			const faster = accelerator ?? undefined;
+			const faster = (await ensureAccelerator()) ?? undefined;
 			return request.pause
 				? solveCooperative(own, send, h0, from, o, checkpoint, faster, caustic, rho)
 				: solve(own, send, h0, from, o, faster, caustic, rho);

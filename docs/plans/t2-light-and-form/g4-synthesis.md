@@ -6,6 +6,8 @@
 
 ## Execution order
 
+**Optimize editing first.** On browser WebGPU on the 16 GB M2, protect current light during lamp and object motion, Undo, camera movement and global light changes. Then minimize the wait for accurate stationary light. Loading can mask cold preparation but its clock starts at the request. Keep the cold adoption gate. Never buy a shorter wait with missing transport, old light, less support, weaker confidence or an uncharged cache. Use the [picture clocks](#picture-clocks) and [fast iteration rule](#fast-iteration) throughout.
+
 Read the assigned row, its linked design sections and the [evidence rules](#evidence-and-decisions). Follow the production result through its consumers. Each row is a bounded unit of work, with **no separate sign-off or benchmark campaign**. Reuse existing components that already satisfy the row. Within a milestone follow dependencies, combine related edits and keep going unless the owner requested an earlier handoff.
 
 | Order | Work and stopping point |
@@ -21,7 +23,7 @@ Read the assigned row, its linked design sections and the [evidence rules](#evid
 
 ### Nine commitments
 
-The outcomes and mathematical constraints below are binding. The implementer owns module boundaries within repository rules, algorithms where left open, kernel decomposition, packing details and tuning. “Compare” and “try” require evaluating the eligible alternative, with selection by the evidence rules. For example, local adaptive support is required, 1 m pooling is a candidate, and dense cascades stay out of scope. An unsuccessful optimization leaves its parent outcome due. The [research decisions](#what-determines-the-design) give the reasons. Downstream ideas carry no implementation obligation here.
+The architecture, production path and mathematical constraints are decided. Implement them directly. Choose packing, indexing, kernel boundaries, batching and tuning within them. Use the stated comparisons to verify the result at the owning milestone. Earlier “try” language and research variants give design rationale, not an open-ended search. Local adaptive support is required, 1 m pooling is a layout choice and dense cascades stay out of scope. A failed optimization leaves its parent outcome due. See [research decisions](#what-determines-the-design) and [departures](#when-evidence-can-change-a-decision).
 
 | # | Invariant retained across handoffs | Remaining proof |
 | --- | --- | --- |
@@ -48,6 +50,10 @@ Use [preparation and exchange](#from-world-acceptance-to-the-frame), [page repre
 | C1e | Build and retain exchange rays, paired sparse rows, balance factors, restrictions and solutions on the device. Replace the routine per-ray map into host assembly. Repair visibility locally, rebalance affected components and certify the **global** correction. Keep guarded FP64 fallback for degenerate components. | Trace `diffuse/operator.ts`, `gpu-photons/resident-d1-gpu.ts` and `optics/scene-host.ts` through returned light. Reconcile maps by owner. Compare raw and paired rows, missing mass, reciprocity, loss, packed perturbation, remote readings and residuals to fresh FP64. Smaller per-ray copies still fail. |
 
 **Repair proof.** For each retained unit show unchanged semantic inputs and conservative dependency coverage. At fixed design, split the previous integer sum into unchanged and dirty contributions. Subtract the exact old dirty terms and add all new dirty terms, including births, deaths and sign changes. Equality to fresh follows only if the partition is exhaustive and rounding keys, bounds and normalization still match. Changed support or proposals require rebinning, reclipping or replay of all affected terms. Recheck global response after local changes.
+
+**Carry the edit through the last consumer.** In C1b–d preserve stable ranges across insertion, deletion and reorder. Share the common backing, derive only the differing fields. Partition oversized dispatches by device limits, with exact last-range coverage. Drive work queues from the [edit dependencies](#what-survives-an-edit) through both gathers, mesh, operator, Q/U and display. Track changed, reused and visited units separately. A full scan to discover every unchanged item is still work. On a disconnected unchanged component, doubling its size must leave expensive retrace, assembly and reconstruction counts unchanged while admitted. Report any remaining indexing cost.
+
+**C1e keeps like results across edits.** Match the previous compatible prefix to prefix and final to final by inputs. Reuse unchanged exchange components through balance, hierarchy and solve. Seed changed ones only where valid. Keep ray disagreement, refinement, new-hour sky evaluation and link consumption on device on the ordinary route. Certify against the intended FP64 operator including balance changes, packing and arithmetic. A small residual against the device's own rows alone fails. Zero retained eligible rows in the mounted witness disproves reuse. Isolate an actual global dependency or eviction from a key miss.
 
 **Exit.** Show cold → local edit → Undo on the mounted path with the work counts below. Include an affected negative control and a larger World or disconnected unchanged region that distinguishes local repair from rebuilding everything. Isolate necessary global propagation. A full rebuild is valid on a proved global dependency or safe fallback, with trigger, frequency and cost visible. Do not trade support for locality. C1 tests the representation on eligible paths. C2 owns remaining physical families and estimator changes.
 
@@ -88,11 +94,44 @@ Use the same resident solution, [dynamic handoff](../../../broad-research/constr
 2. **L2 · Changing scene.** Extend the same path to opaque, metal and glass motion, sun/hour and camera. Bound `live-light` inside the measured renderer frame or schedule it through the existing slot. Exercise reversal, jump, stop, recovery, cancellation and real Undo. A camera move changes only the suffix.
 3. **L3 · Presented result.** Run the six locked takes on Stage and detached Preview against independent settled frozen poses at fixed exposure, white balance and grade. Show current direct, indirect and focused light with zero missing thrown light. Require first/settled total within 3%/1%, old-picture share ≤5%/1%, and all locked input, frame, colour and flicker limits. Check moving peaks, leaks and clipping. Retain the gesture diagnostic separately.
 
+**View scheduling decision (C3b → L2).** C3b accounts for actual frame headroom in the Canvas coordinator. L2 spends it on the newest valid view first. Coalesce superseded inputs, discard invalid history at disocclusions and material or lighting changes, and prioritize newly exposed, moving, high-error and high-contrast tiles. Preserve a complete current prefix everywhere and bounded progress elsewhere. At rest restore full refinement. Measure queue wait, fixed service and pixel-dependent service separately. When fixed work consumes the frame, split or eliminate it. Reducing pixels cannot solve that case.
+
+Adapt [ThreeRT's resolution controller](https://github.com/meshy-dev/ThreeRT/blob/9424826318df67a8018bb6215e5831b8d5fda47b/renderer/src/live/mod.rs#L1186) for the **view suffix**. Use elapsed time as well as frames, fast backoff, hysteresis and slower recovery. For pixel-linear work scale the current linear resolution by `sqrt(remaining pixel budget / measured pixel cost)` within validated limits. Prefer deferring extra samples when scale changes would discard valid history. Protect narrow features and the reconstruction floor. Hold fixed quality in placement comparisons. Reject a controller that hides a stall, oscillates, leaks history or fails locked takes. Keep one scheduler. Direct reuse, replacement and improvement of compatible ThreeRT code are in scope. Pin the source, preserve [its notice](https://github.com/meshy-dev/ThreeRT/blob/9424826318df67a8018bb6215e5831b8d5fda47b/LICENSE) for copied or ported code and replace superseded paths after parity. No native runtime dependency.
+
 ### WS7 Integrated qualification
 
 On authorization, freeze one integrated design and evidence manifest. Reconcile the [closeout contract](#closeout-contract) and [WS7 handoff](./g4-transport-handoff.md#ws7-integrated-audit). Run the numerical audit and both named campaigns once on that tree, including Stage and detached Preview motion videos, synchronized traces, linear and graded differences, repeats without capture, independent review and owner P6 in motion and at rest. A changed configuration reopens affected calibration and evidence.
 
 ## Evidence and decisions
+
+### Fast iteration
+
+1. **Localize once.** From a failing capture choose the first wrong value or largest exposed cost. State what must disappear, what must stay equal and what observation would disprove the fix. Reproduce on the smallest real operator, page pair, disconnected islands or dispatch boundary. Replay fixed inputs through the production code and fresh reference. Include the failing case. Bundle fixes on that dependency before mounting again.
+2. **Check the affected path.** Use focused unit tests and the matching `ONLY` part of [GPU parity](../../../apps/editor/tests/e2e/g4-stage-6b/gpu-photons/photons.mjs) such as `certify`, `retain` or `resident-repair`. For mounted work counts use [live-timeline](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/live-timeline.mjs) with `QUICK=1 STEPS=cold,move,undo` or the shortest relevant sequence. Compare the same inputs to `REUSE=off REPAIR=off` and verify actual misses at the changed consumer. If it still reuses state, the control fails. Quick skips screenshots and defaults to stopping at lit. It proves neither picture quality nor adoption.
+3. **Escalate by claim.** Use normal capture with `SETTLE=1` for display or convergence. Use a large scene only for a scale-dependent failure or the integrated proof. Fail early on a wrong epoch, GPU refusal, invalid control, crash or timeout. Preserve the failure. `ALLOW_FALLBACK=1` diagnoses fallback only. Fix the small witness first. One refuting example stops a universal claim. A timing fluctuation does not. Reuse unaffected evidence by source, harness, inputs and dependency. Run the frozen paired study at C3, once per affected comparison. No repeated full campaigns to tune a kernel.
+
+From the repository root, check changed probes offline before spending GPU time. Use one output directory per comparison. The disabled-cache run stresses correctness and can also suppress reuse within a solve. Isolate a single mechanism for any claim of time saved.
+
+```sh
+timeline=broad-research/constructive-optics/g4-transport-experiments/live-timeline/live-timeline.mjs
+export ED="$PWD/apps/editor" OUT="$(mktemp -d)" STEPS=cold,move,undo
+PLAN=check REUSE=off REPAIR=off node "$timeline"
+QUICK=1 node "$timeline" kept
+QUICK=1 REUSE=off REPAIR=off node "$timeline" fresh
+```
+
+### Picture clocks
+
+Start cold at the load request and warm at the actual input, including queueing. Report from boot separately if startup precedes load. Follow the requested revision, Canvas, epoch, generation, version and pass. A loading screen, publication, stale pixel or CPU fallback cannot count as a new GPU picture.
+
+| Clock | Evidence |
+| --- | --- |
+| `first` / `traced` | First current publication / first actual overlay draw of its current light, possibly an interim prefix. |
+| Useful | First current draw meeting the [visible controls](#how-fast-could-the-whole-solve-be). Freeze lit, dark, focus and changed-region probes before the run. Compare to an independent settled pose at fixed grade. For live takes apply the locked first-picture tests to the **first** updated frame. Do not search later frames to excuse a miss. |
+| `lit` / `settled` | First draw of finished transport / actual last requested refinement drawn for that result. Require the new pass and final marker even if an older solve already finished. Report sample count. Identical successive screenshots or the last frame before a timeout prove neither. |
+| Qualified | Later of finished draw and independent accuracy pass. A settled `limited` picture has no qualified time. Report failure and latency separately. |
+
+The timeline polls for observations. Use presentation and input timestamps from the locked driver for frame deadlines. Self-comparison to the last screenshot measures stability only. [Lumen's published 30/60 fps budgets](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine) motivate budgeting per frame. No engine comparison or percentage score. Aim for 60 fps interaction with 30 fps sustained on the target laptop. Keep the [actual limits](../../qa/g4-stage-6b/ws7-evidence.md) including camera p95 ≤33.3 ms, moving lamp/object p50/p95 ≤50/100 ms, input ≤150 ms and sun ≤2 s. Aim for the same ≤150 ms feedback on warm Undo and global scrubs. These design aims do not move qualification limits or bring CP4 into C1.
 
 ### Evidence proportional to the claim
 

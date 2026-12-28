@@ -32,7 +32,8 @@ export type PackedWorld = {
 	readonly scene: PackedScene;
 	/** The buffers, in the order of their bindings after the uniforms. */
 	readonly geometry: Uint32Array;
-	readonly world: Float32Array;
+	readonly materials: Float32Array;
+	readonly sources: Float32Array;
 	readonly patches: Uint32Array;
 	readonly patchLight: Float32Array;
 	/** Light of the cells that the GPU writes into `patchLight` itself. */
@@ -90,8 +91,7 @@ export function* packWorldSteps(
 	const closure = state && packClosure(scene, state);
 	yield;
 	const daylight = caustic && packDaylight(ctx.scene, scene, caustic.runtime);
-	const world = joined(Float32Array, materials, lights.rows, daylight?.rows);
-	const base = materials.length / 4;
+	const sourcesRows = joined(Float32Array, lights.rows, daylight?.rows);
 	yield;
 	const places = caustic && state ? yield* packPlacesSteps(scene, state, caustic) : null;
 	if (places && 'refused' in places) return places;
@@ -138,14 +138,15 @@ export function* packWorldSteps(
 		];
 		yield;
 	}
-	const sun = base + lights.rows.length / 4;
+	const sun = lights.rows.length / 4;
 	return {
 		...(light?.resident
 			? { resident: { ...light.resident, cellsAt: cellsAt!, bandsAt: bandsAt! } }
 			: {}),
 		scene,
 		geometry: scene.geometry,
-		world,
+		materials,
+		sources: sourcesRows.length ? sourcesRows : new Float32Array(4),
 		patches: closure ? joined(Uint32Array, ...words) : new Uint32Array(4),
 		patchLight: closure ? joined(Float32Array, ...lit) : new Float32Array(4),
 		uniforms: [
@@ -153,11 +154,11 @@ export function* packWorldSteps(
 			scene.at.triangles,
 			scene.at.normals,
 			scene.at.directions,
-			base,
+			0,
 			lights.far,
 			lights.near,
-			base + lights.skyTable,
-			base + lights.skyImage,
+			lights.skyTable,
+			lights.skyImage,
 			lights.skyWidth,
 			lights.skyHeight,
 			closure ? 1 : 0,

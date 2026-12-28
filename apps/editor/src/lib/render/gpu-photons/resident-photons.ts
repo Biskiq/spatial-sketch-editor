@@ -880,7 +880,7 @@ export function createGpuResidentPhotons(options: {
 
 				const geometry = await holdTable(device, 'geometry', packed.geometry, capacity);
 				if (typeof geometry !== 'string') own.shared.push(geometry);
-				const materials = await holdTable(device, 'photon-materials', world.materials, capacity);
+				const materials = await holdTable(device, 'materials', world.materials, capacity);
 				if (typeof materials !== 'string') own.shared.push(materials);
 				const missing = [geometry, materials].find((table) => typeof table === 'string');
 				if (missing || done) {
@@ -974,7 +974,7 @@ export function createGpuResidentPhotons(options: {
 					launchBuf,
 					tables: [
 						['geometry', packed.geometry],
-						['photon-materials', world.materials],
+						['materials', world.materials],
 					],
 					launchBytes: combinedLaunch.byteLength,
 					accumLeaf,

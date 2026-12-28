@@ -83,11 +83,15 @@ struct Raise {
 @group(0) @binding(3) var<storage, read_write> lanes: array<vec2f>;
 
 /** Adds light to lanes of densities, weighing each replicate. */
-@compute @workgroup_size(64) fn raise(@builtin(global_invocation_id) g: vec3u) {
-	if (g.x >= ra.cells * ra.lanes) { return; }
+@compute @workgroup_size(64) fn raise(
+	@builtin(global_invocation_id) g: vec3u,
+	@builtin(num_workgroups) nw: vec3u,
+) {
+	let idx = g.y * nw.x * 64u + g.x;
+	if (idx >= ra.cells * ra.lanes) { return; }
 	let one = bitcast<f32>(ra.oneBits);
-	let lane = g.x / ra.cells;
-	let cell = g.x - lane * ra.cells;
+	let lane = idx / ra.cells;
+	let cell = idx - lane * ra.cells;
 	var sum = vec2f(0.);
 	for (var r = 0u; r < ra.replicates; r++) {
 		let k = ra.at + 2u * (r * ra.perReplicate + cell * ra.perCell + lane);
