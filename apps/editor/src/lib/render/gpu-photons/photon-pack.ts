@@ -14,6 +14,7 @@ import {
 	MATERIAL_ROWS,
 	materialRefusal,
 	packMaterialsSteps,
+	sameShading,
 } from '../gpu-view/material-pack';
 import { sceneRefusal, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalScene } from '../optics/scene';
@@ -110,21 +111,11 @@ const MATERIAL_PACKS = new WeakMap<
 	}
 >();
 
-const sameShading = (
-	a: ReadonlyMap<string, SurfaceShading>,
-	b: ReadonlyMap<string, SurfaceShading>,
-): boolean =>
-	a.size === b.size &&
-	[...b].every(([id, own]) => {
-		const other = a.get(id);
-		return other === own || (!!other && JSON.stringify(other) === JSON.stringify(own));
-	});
-
 function* packAnewSteps(
 	materials: PackedScene['materials'],
 	shading: ReadonlyMap<string, SurfaceShading>,
 ): Generator<void, PackedPhotonMaterials | null, undefined> {
-	const packed = yield* packMaterialsSteps(materials, shading);
+	const packed = (yield* packMaterialsSteps(materials, shading)).slice();
 	const labels: string[] = [];
 	const more: number[] = [];
 	const tables = new Map<string, number>();

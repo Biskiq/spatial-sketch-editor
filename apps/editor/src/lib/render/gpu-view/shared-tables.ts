@@ -49,8 +49,23 @@ const devices = new WeakMap<GpuDevice, Tables>();
 let serial = 0;
 const counts = { made: 0, joined: 0, writtenBytes: 0, copiedBytes: 0 };
 
-/** What was done so far: tables brought, holders that found one there, and bytes sent or copied. */
-export const sharedTableCounts = (): Readonly<typeof counts> => ({ ...counts });
+/** Every table that is on a device. */
+const standing = new Set<Entry>();
+
+/**
+ * What was done so far: tables brought, holders that found one there, and bytes sent or copied. And
+ * what stands now, by kind: a World has one table of each, however many read it.
+ */
+export function sharedTableCounts() {
+	const now: Partial<Record<TableKind, { tables: number; holders: number; bytes: number }>> = {};
+	for (const { kind, holders, words } of standing) {
+		const own = (now[kind] ??= { tables: 0, holders: 0, bytes: 0 });
+		own.tables++;
+		own.holders += holders;
+		own.bytes += Math.max(16, words.byteLength);
+	}
+	return { ...counts, now };
+}
 
 /** Where two tables of equal length differ, as `[from, to)` in words. */
 export function changedRanges(before: TableWords, after: TableWords): [number, number][] {
@@ -84,6 +99,7 @@ function tablesOf(device: GpuDevice): Tables {
 function drop(device: GpuDevice, tables: Tables, entry: Entry): void {
 	if (entry.gone) return;
 	entry.gone = true;
+	standing.delete(entry);
 	if (tables.byWords.get(entry.words) === entry) tables.byWords.delete(entry.words);
 	if (tables.last.get(entry.kind) === entry) tables.last.delete(entry.kind);
 	entry.capacity?.unregisterCache(entry.id);
@@ -133,6 +149,7 @@ async function bring(
 		counts.writtenBytes += words.byteLength;
 	}
 	counts.made++;
+	standing.add(entry);
 	tables.last.set(kind, entry);
 	if (before && before !== entry && before.holders === 0) drop(device, tables, before);
 	capacity?.registerCache({

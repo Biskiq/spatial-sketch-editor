@@ -65,11 +65,40 @@ export function packMedium({ surface }: OpticalMaterial, out: Float32Array, at: 
 	return b > 0 ? MATERIAL_FLAG.dispersive : 0;
 }
 
+/** Whether two Worlds shade their materials alike, by value. */
+export const sameShading = (
+	a: ReadonlyMap<string, SurfaceShading>,
+	b: ReadonlyMap<string, SurfaceShading>,
+): boolean =>
+	a.size === b.size &&
+	[...b].every(([id, own]) => {
+		const other = a.get(id);
+		return other === own || (!!other && JSON.stringify(other) === JSON.stringify(own));
+	});
+
+/** What was packed last for the materials of a scene: the view and photons begin with the same rows. */
+const PACKS = new WeakMap<
+	object,
+	{ readonly shading: ReadonlyMap<string, SurfaceShading>; readonly rows: Float32Array }
+>();
+
+/** The records of a World, packed once for whoever asks. Nobody may write to them. */
+export function* packMaterialsSteps(
+	materials: readonly OpticalMaterial[],
+	shading: ReadonlyMap<string, SurfaceShading>,
+): Generator<undefined, Float32Array, undefined> {
+	const known = PACKS.get(materials);
+	if (known && sameShading(known.shading, shading)) return known.rows;
+	const rows = yield* packAnewSteps(materials, shading);
+	PACKS.set(materials, { shading: new Map(shading), rows });
+	return rows;
+}
+
 /**
  * Rows: matte colour + roughness, mirror colour + metalness, emission + flags, a sheet's filter, a
  * solid's medium (two), a surface's albedo table. The tables follow the records.
  */
-export function* packMaterialsSteps(
+function* packAnewSteps(
 	materials: readonly OpticalMaterial[],
 	shading: ReadonlyMap<string, SurfaceShading>,
 ): Generator<undefined, Float32Array, undefined> {
