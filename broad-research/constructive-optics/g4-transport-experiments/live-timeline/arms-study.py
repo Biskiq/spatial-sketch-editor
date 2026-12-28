@@ -42,6 +42,9 @@ ROOTS = ("repairHits", "undoHits", "repairRootsReused", "repairRootsRetraced", "
 OUTSIDE = ("record-runner:trace gpu-patch-rays:records",)
 # Every way back to the whole of the light, or to a part of it, for something that runs on the CPU.
 FALLBACK = ("resident-light:fetch", "device-leave:taken", "batches:Object.sweep")
+# The harness counts these to the fixture, and the page that is measured loads none of them (its module graph, 2026-12-27).
+NOT_LOADED = "apps/editor/tests/lib/render/g4/stage-6"
+FIXTURE = [":(top,glob)apps/editor/tests/e2e/g4-stage-6b/*", ":(top)apps/editor/tests/e2e/i2-qualification", ":(top)apps/editor/static", ":(top)packages", ":(top)package-lock.json", f":(top,glob){NOT_LOADED}*"]
 COMMON = {"DRAWS": "1", "LIMIT": "120"}
 FOUR_TIMES = json.dumps({"rootsPerReplicate": 131072})
 
@@ -146,7 +149,9 @@ def terminal(own):
     # `arm.json` of the run has the reason for each caster and the name of each worst aim.
     return {
         "groups": {g["group"]: {k: g[k] for k in ("objectives", "missed", "unsupported", "worstSe", "worstTarget")} for g in own["groups"]},
-        "fieldNoise": own.get("fieldNoise"), "sparse": by_source(own.get("casters")), "dark": by_source(own.get("dark")), "casterCount": own.get("casterCount"),
+        "fieldNoise": own.get("fieldNoise"), "sparse": by_source(own.get("casters")), "dark": by_source(own.get("dark")),
+        # No root showed these at all, so nothing measured bounds what was missed.
+        "unseen": by_source([c for c in own.get("casters") or [] if "unobserved-caster" in c["reasons"]]), "casterCount": own.get("casterCount"),
     }
 
 
@@ -198,6 +203,19 @@ def rows(out):
             }
 
 
+def drawn(out, found):
+    """One name for fixtures that differ, by commit, only in files that the page does not load."""
+    heads = {}
+    for r in found:
+        heads.setdefault(r["fixture"], json.load(open(f"{out}/{r['tag']}/arm.json"))["head"])
+    first, *others = sorted(heads)
+    for other in others:
+        names = subprocess.run(["git", "-C", HERE, "diff", "--name-only", heads[first], heads[other], "--", *FIXTURE], check=True, capture_output=True, text=True).stdout.split()
+        if not names or any(not name.startswith(NOT_LOADED) for name in names):
+            raise SystemExit(f"Runs differ in what they draw: {names or 'the commits do not say how'}")
+        print(f"The fixtures {first} and {other} draw the same: they differ in {len(names)} files that the page does not load", file=sys.stderr)
+
+
 def interval(more):
     """The mean of paired differences and the bounds of its 95 % bootstrap interval."""
     draw = random.Random(20261227)
@@ -222,9 +240,10 @@ def read(out, file):
             raise SystemExit(f"The runs of {arm} come from several sources: {made}")
     if lost := [r["tag"] for r in found if r["pilotsRefused"] and r["arm"] == "integrated"]:
         raise SystemExit(f"The GPU refused the pilots of {lost}")
-    made = {(r["study"], r["harness"], r["fixture"], r["here"]) for r in found}
+    drawn(out, found)
+    made = {(r["study"], r["harness"], r["here"]) for r in found}
     if len(made) > len({r["study"] for r in found}):
-        raise SystemExit("The runs of a study differ in harness, fixture or machine")
+        raise SystemExit("The runs of a study differ in harness or machine")
     for study, n in {(r["study"], r["round"]) for r in found}:
         folders = sorted({f"{out}/{r['tag']}" for r in found if (r["study"], r["round"]) == (study, n)})
         if why := apart(folders):

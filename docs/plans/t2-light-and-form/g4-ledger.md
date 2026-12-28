@@ -1,6 +1,6 @@
 # G4 synthesis implementation ledger
 
-**CP1 and CP2 accepted with explicit carry-forward obligations at `8ab6cee36`, CP3A at `56e2f7d03`, CP3B at `212ff3440` · CP3C authorized and in progress · CP3 open · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. CP3 is delivered in three milestones, [CP3A, CP3B and CP3C](#cp3-milestones), each with one independent review. CP3A was reviewed at `8320ae706` with three P1 findings, which were [corrected](#corrections-after-8320ae706) and independently verified closed at `56e2f7d03`. CP3B was rejected at `11736881e` and `13c1a0482`, corrected, and accepted at `212ff3440`. Its [results](#cp3b-results) stand as reviewed. CP3C carries [five groups of obligations](#obligations-inherited-from-cp3b) from it and starts from its [entry point](#cp3c-entry-point). The [inherited items](#open-items) remain governed by this ledger. CP4, merge and WS7 need the owner's authorization.
+**CP1 and CP2 accepted with explicit carry-forward obligations at `8ab6cee36`, CP3A at `56e2f7d03`, CP3B at `212ff3440` · CP3C candidate awaits independent review · CP3 open · G4 open.** Baseline `ec636bbca` on `feat/g4-gpu-completion`. CP3 is delivered in three milestones, [CP3A, CP3B and CP3C](#cp3-milestones), each with one independent review. CP3A was reviewed at `8320ae706` with three P1 findings, which were [corrected](#corrections-after-8320ae706) and independently verified closed at `56e2f7d03`. CP3B was rejected at `11736881e` and `13c1a0482`, corrected, and accepted at `212ff3440`. Its [results](#cp3b-results) stand as reviewed. CP3C carries [five groups of obligations](#obligations-inherited-from-cp3b) from it and starts from its [entry point](#cp3c-entry-point); its [results](#cp3c-results) are unreviewed. The [inherited items](#open-items) remain governed by this ledger. CP4, merge and WS7 need the owner's authorization.
 
 ## Start a session
 
@@ -33,7 +33,7 @@ At handoff the implementer updates progress, candidate SHA and open items here, 
 | CP3 | Open from `8ab6cee36`, authorized by the owner on 2026-12-26 and divided into three milestones the same day | Closes only with CP3C |
 | CP3A | [`8320ae706`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8113296290), then the [corrections](#corrections-after-8320ae706). Submitted at [`56e2f7d03`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8114889496) | **Three P1 findings** at `8320ae706`: ownership after a handover, admission and retirement, failed submissions. The owner keeps the planner on the Canvas device. The owner then asked whether the display denoiser breaks the rule of one group. It did and is [corrected](#one-gpu-group-per-canvas) too. **[Accept with explicit carry-forward obligations](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8115140178)** at `56e2f7d03`: independent re-review verified the three P1 closed and accepted the denoiser's correction. It found one P2, [carried into CP3B](#open-items). Recorded by the owner on 2026-12-27 |
 | CP3B | `11736881e`, then `13c1a0482`, then [`212ff3440`](https://github.com/Biskiq/spatial-sketch-editor/pull/647#issuecomment-8131822252) | **Reject** at `11736881e` (seven findings). **Reject** at `13c1a0482`: [seven obligations outstanding](#rejection-at-13c1a0482-and-what-was-done). **Accept with explicit carry-forward obligations** at `212ff3440`: independent review passed, with the [obligations](#obligations-inherited-from-cp3b) that CP3C inherits. Recorded by the owner on 2026-12-27 |
-| CP3C | In progress from `212ff3440`, authorized by the owner on 2026-12-27 | Unreviewed |
+| CP3C | From `212ff3440`, authorized by the owner on 2026-12-27. Candidate on production sources `bad94064b`, [results](#cp3c-results) | Unreviewed |
 | CP4 | Pending | Unreviewed |
 | WS7 | Reserved for authorized frozen integration | Unqualified |
 
@@ -394,7 +394,7 @@ CP3C began on 2026-12-27 from `212ff3440`. Scope is the [CP3C row](#cp3-mileston
 
 Expensive studies run on frozen sources only. Independent evidence that a later change does not touch is kept, and only comparisons that it invalidates are repeated. Adoption still needs eight alternating pairs with comparable controls.
 
-**Row 3, first light, in progress.** Two pieces of work moved to where nothing waited for them. The numbers are the same bit for bit in every step measured.
+**Row 3, first light, as it was begun.** Two pieces of work moved to where nothing waited for them. The numbers are the same bit for bit in every step measured.
 
 - Planar light is drawn on the two helpers as soon as the cells of a plan are settled (`g4/planar-ahead.ts`).
 - The first look begins then too (`beginCausticLook`). Every plan starts with the same 32,768 roots of each light and the same gathered samples, so the GPU traces them while the CPU still counts out the rest. A look whose roots, aims or cells differ from the finished plan is dropped, and the solve is opened in its turn.
@@ -408,26 +408,127 @@ One diagnostic run each on `POSE=gallery CAMERA=west`, seconds, before (sources 
 | Undo | 2.54 → 2.22 | 3.08 → 2.89 |
 | Move the glass | 18.40 → 15.03 | 21.71 → 18.71 |
 
-### Where to start
+## CP3C results
 
-- Take the resident path across the World: atmosphere (`geographic-sky.worker.ts` off its private device), all receiver families, curved and broad residuals, the exchange (`gpu-patch-rays:records`, 95.49 MB cold) and World-wide replacement and repair of pages.
-- Close or explain every accuracy miss, and bring finished light to no later than `3ff1f64db`.
-- Remove the paths that are replaced, after parity, and close the one slow change of view (`20.80 s`).
+**Candidate:** production sources `bad94064b`, unreviewed. Commits after it touch only documents and the reader of the studies. Every result keeps the label `limited`. Not everything in the [CP3C row](#cp3-milestones) is done: what is not is in the table below and under [open items](#open-items), for the reviewer to accept or refuse.
+
+### State of the obligations
+
+| # | State | Evidence and what is left |
+| --- | --- | --- |
+| 1 · World | **Partly done** | On the GPU now: the sky's tables on the Canvas device, photons, gather and view through fog and under clouds, lights with a measured profile, spatial repair of pilots and of the gather of skies. The exchange still copies 47.75 MB cold (95.49 before). Left: [families the GPU refuses](#what-the-gpu-still-refuses), replacement of pages across the World, curved and broad residuals, removal of the replaced paths |
+| 2 · Planner readback | **Closed, for review** | No record of a pilot is read, in the gallery or the Grand Hall, cold or after an edit that invalidates pilots. Only sums are, about 6.17 MB a solve in the gallery and 13.6 MB in the hall |
+| 3 · Time and memory | **Partly recovered** | First light is earlier than at CP3B and at `3ff1f64db`, and repair saves 2.9 s. **GPU memory grew again**, to 900 MB. Cold finished light is level with `3ff1f64db`, not shown to be earlier. Preview, the return to Stage and frames during Undo are worse than there |
+| 4 · Accuracy | **Reported, not resolved** | Misses are as at CP3B. Unseen strata are listed [by seed](#accuracy). Single misses have no proven cause |
+| 5 · Evidence | **Done** | Committed rows hold terminal accuracy and unseen strata. A study resumes only from whole rounds of the same sources, settings, harness, fixture and machine |
+
+**Findings of the preliminary review.** Pilot evidence is summed in 64-bit integers with a scale for each caster and replicate, so dim roots count and the order of records does not: the adversarial case gives an ESS of 19.56 on GPU and CPU, in four orders. Pilots are kept over an edit and equal fresh ones, old misses, launch changes and Undo included. Readback staging, host copies, planar blocks and concurrent planning are charged before they are allocated. No capacity was refused in any run of the eight pairs.
+
+### Found outside the gallery
+
+- **Light that never finished, already in CP3B.** Without dispersive glass (`noDielectric`), the kernel that shows light wrote rows of bands where no room was kept for them, over the tree of lights. The view then looped for ever and the queue of the Canvas hung. `3ff1f64db` was not affected. Fixed, with a witness that fails when the fault is put back.
+- **Pilots of the Grand Hall went to the CPU**, 37 MB, since a very long argument list overflowed the stack. Fixed.
+- **Pieces of GPU work shrank to nothing** where a slow page reports them late. The pacer now learns that delay.
+
+The studies had covered one World. The hall is part of them now.
+
+### Studies
+
+On the 16 GB M2, exhibition, `POSE=gallery CAMERA=west`, a browser and server for each run. Seconds and MB, mean of paired differences, 95 % paired bootstrap over eight rounds, then the worst pair.
+
+| | CP3B | `3ff1f64db` | Candidate | Less CP3B | Less `3ff1f64db` |
+| --- | ---: | ---: | ---: | --- | --- |
+| Cold, first light | 22.73 | 23.11 | 20.81 | −1.93 (−2.31 to −1.62), −1.46 | −2.31 (−2.80 to −1.85), −1.42 |
+| Cold, finished light | 26.01 | 24.18 | 24.29 | −1.72 (−2.18 to −1.35), −1.16 | **+0.12 (−0.46 to +0.67), +1.23** |
+| Move, first light | 17.75 | 20.67 | 12.67 | −5.08 (−5.29 to −4.93), −4.83 | −8.00 (−8.18 to −7.83), −7.70 |
+| Move, finished light | 20.96 | 21.54 | 15.77 | −5.19 (−5.45 to −4.96), −4.76 | −5.76 (−5.98 to −5.53), −5.22 |
+| Undo, finished light | 3.01 | 7.58 | 3.04 | +0.03 (−0.08 to +0.14), +0.24 | −4.54 (−4.63 to −4.46), −4.41 |
+| Undo, frame p95 (ms) | 49.98 | 33.32 | 47.91 | −2.06 (−6.23 to +0.05), +0.10 | **+14.59 (+10.44 to +16.69), +16.70** |
+| Preview, finished light | 2.43 | 2.24 | 2.38 | −0.05 (−0.12 to +0.02), +0.07 | **+0.14 (+0.09 to +0.19), +0.25** |
+| Back to Stage, finished light | 3.19 | 2.54 | 3.22 | +0.04 (−0.07 to +0.12), +0.23 | **+0.68 (+0.60 to +0.75), +0.83** |
+| Copied to the CPU, cold | 135 | 1,361 | 68 | −67 | −1,293 |
+| Copied to the CPU, move | 16 | 1,076 | 22 | **+6** | −1,054 |
+| Peak GPU lease, cold | 640 | 228 | 819 | **+179** | **+591** |
+| Peak GPU lease, after the move | 775 | 229 | 900 | **+125** | **+672** |
+
+Against the incumbent, finished light comes 22.20 s earlier cold and 19.99 s earlier after a move. Its first look still comes 10.70 and 6.64 s before the candidate's.
+
+- **Repair**, eight pairs with no World reused: first light −2.88 s (−3.01 to −2.77), finished light −2.94 s (−3.08 to −2.79), worst pair −2.52. Fluxes and errors equal the fresh solve exactly. Work avoided, apart from time: 1,744,632 roots kept and 67,848 traced, 78,454 cells of the sky gather kept and 11,144 gathered.
+- **Grand Hall**, three runs, no comparison: first / finished light 37.74 / 44.80 s cold, 28.97 / 35.88 after a move, 6.36 / 8.23 on Undo. In one diagnostic run each, `3ff1f64db` refused its light within 180 s a step (`rhs-allocation-refused`) and CP3B lost it cold.
+- **Kernels the driver never saw**, four pairs with CP3B: first light −0.47 s (−1.03 to −0.12), finished −0.30 s (−0.64 to −0.01).
+- **Pictures**, graded levels of 255 against the reference, single pixels, mean of eight: RMS 0.32 as at CP3B (0.36 at `3ff1f64db`), darkest pixel −1.85 (−1.86, −12.58), largest step +2.72 (+2.75, +5.19), brightest 0.1 % 0.00. No new dark, seam or lost peak by these measures, in one still view.
+
+**How the set was admitted.** The reader first refused it, for two reasons. One repair run was on battery, so its round was taken again. The start's fixture hash differs from the others' in three files under `tests/lib/render/g4/stage-6*`. The module graph of the measured page loads none of them, so the reader now admits a difference in those files only and names it.
+
+### Accuracy
+
+Objectives missed, mean and range over seeds, cold:
+
+| | CP3B | Candidate | Four times the roots (6 runs) | Hall (3 runs) |
+| --- | --- | --- | --- | --- |
+| Base tiles | 3,160 of 104,046 | 3,160 (3,072–3,258) of 104,055 | 2,547 | 5,424 of 132,654 |
+| D1 patches | 1,040 of 6,927 | 1,043 (1,034–1,053) of 6,933 | 883 | 3,308 of 31,395 |
+| Display footprints | 1,992 of 26,913 | 1,994 (1,975–2,038) of 26,919 | 1,666 | 4,664 of 110,454 |
+| Charts | 107 of 399 | 111 (103–117), 13 unsupported | 96 | 259 of 630 |
+| Interiors, flux | 0.8 of 63 | 0.8 (0–3) | 0 of 69 | 17 of 144 |
+| Interiors, peak | 12 of 63 | 12 (5–21) | 26 of 69 | 52 of 144 |
+
+Regional misses fall by a tenth to a fifth for four times the roots, so more photons alone do not close them. The missed peaks rise there, which is not explained.
+
+**Unseen strata by seed** (rounds in which no root showed them). They are the same in all four arms, so they come from the samples and not from the path:
+
+| Light | Object | Rounds of 8 | Four times the roots, of 6 |
+| --- | --- | --- | --- |
+| Moon | North panes, west, centre and east | all | all |
+| Moon | Mirror sphere | all but 7 | 1, 2 |
+| Sun | South pane | all | all |
+| East lamp | Mirror sphere | 2, 3, 7, 8 | none |
+| East lamp | North-west pane | 2, 4, 6, 7, 8 | none |
+| West lamp | North-east pane | 2, 3, 5, 6 | none |
+| West lamp | Mirror panel | 2 | none |
+
+They stay sparse, and nothing measured bounds what was missed. 49 to 52 pairs of light and object are sparse in a run, 47 of them in every run. The hall has 19 that went unseen in some run.
+
+**One lamp to watch.** The flux of the west gallery lamp is 0.23 W below the reference of 53.05 W, z = −2.9, in all four arms alike. Of 28 such comparisons that share their samples this may be chance; it is not settled.
+
+### What the GPU still refuses
+
+- **Fog and clouds light nothing new yet.** The solve ends on the GPU in about 45 s, but `readbackQualified` (`g4/caustic-readback.ts`, unchanged) admits only three labels of D1, and fog and clouds add others (`fog-extinction-only-surface-transport`, `fog-spatial-quadrature`, `cloud-column-closure`). The solve says `published`; no version is drawn on Stage. Admitting them would loosen a gate, so it is left to the owner.
+- **Materials without shading.** `ws8U` and `ws8Dielectric` are refused with `unshaded-material`, `matteCourt` with `rhs-missing-cell-reflectance`, all three also at CP3B and `3ff1f64db`. Which material is meant was not found.
+- **Other refusals in the code:** in the view layered and wet materials, some response families, media around the camera, dispersive replay; for photons emissive meshes, starts inside glass, a guide for objects under the sky; in the gather separate receivers and sheets that are not aligned with the World's axes; in the exchange solids that are not qualified. They keep the path they had.
+
+### What bounds the rest
+
+- **A move is bounded by the CPU now:** support of receivers 1.27 s, operators of the exchange 0.97, validation 0.84, mesh 0.64, D1 operator 0.55, sealing of targets 0.40, in one trace.
+- **GPU memory** is what residency and repair keep: photons 210 MB, light 125, kept gather 103, view 59, bounce layers 45 in one run. It is elastic and charged, and was not reduced below CP3B.
+- **Long submissions** are waits behind the page, not kernel time: a finished piece is reported a frame to about 100 ms late.
+- **Slow change of view:** six changes in one run finished in 2.32 to 2.72 s. The 20.8 s stall did not come back and its cause is unproven.
+
+### Checks and reproduction
+
+On `bad94064b`: 2,987 tests of `tests/lib/render`, 298 architecture tests, 311 component checks of photons and resident light, 116 gates of the view and 30 of the sky, `svelte-check` and `biome` without errors.
+
+[`cp3c-arms.json`](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3c-arms.json) has each run and step. With checkouts of `212ff3440` and `3ff1f64db` that have their dependencies:
+
+```bash
+python3 -I broad-research/constructive-optics/g4-transport-experiments/live-timeline/arms-study.py run arms "$OUT" 1 8 cp3b="$CP3B" start="$START"
+```
+
+`repair 1 8`, `hall 1 3`, `ref 1 6` and `fresh 1 4 cp3b="$CP3B"` take the same form, then `read "$OUT" <file>` and `pictures "$OUT"`.
 
 ## Open items
 
 CP3 inherits every item below that names it. Existing thresholds and the limited label stand until an item is closed with evidence.
 
-- **Records of pilots go to the CPU planner · implementer · CP3C.** 25.46 MB, cold and again after an edit of a caster that invalidates the pilots. Accepted through CP3B only. Closes when the planner's sums are made on the GPU.
-- **Accuracy of regions and peaks · implementer · CP3C.** Under unchanged targets the exhibition misses 3,181 of 104,046 base tiles, 1,949 of about 26,913 display footprints, 1,028 of 6,927 D1 patches and 103 of 399 charts, 16 of them unsupported, and 2 fluxes and 6 peaks of 63 interiors in round 1. Over eight rounds 6 to 13 peaks are missed, by points alone 29 to 39. About 51 casters are listed as sparse. At CP3A 64 times the roots still missed 1,626, 979, 501 and 52, so more photons alone do not close them. Closes when CP3C's integrated field meets the targets, or shows each remaining miss with its cause.
-- **Finished light comes later · implementer · CP3C.** 26.17 s cold, against 28.04 s at CP3A. Closes when it is no later than at `3ff1f64db`.
-- **First light and memory · implementer · CP3C.** +0.54 s cold and +0.61 s after a move against CP3A, and 775 MB of GPU leases against 316 MB. Closes with both explained and reduced, or accepted.
-- **Repair saves no time · implementer · CP3C.** 96 % of the roots are kept after a move and light is finished no sooner. Closes when it is, or with the stage named that bounds it.
-- **Five unseen strata · implementer · CP3C.** Two moonlit panes and three objects under the gallery lamps showed no light at the usual budget, and nothing bounds what was missed. They stay sparse. Closes with a bound that covers the actual scattering weights at the confidence that WS6 asks for, or with samples enough to pass.
-- **Pilots after a geometric edit · implementer · CP3C (World scale).** Works for the slice. Closes for the World.
-- **Planner on the Canvas device costs time · implementer · CP3C.** Part of the later first light above. Closes with it.
-- **Long submissions · implementer · CP3C.** Up to 2.9 s by the clock, waits included. Closes when each is bounded without them.
+- **Fog and clouds · owner · before CP3 closes.** Light is solved and then withheld, since D1 names approximations that no gate admits. Closes when the owner admits those labels with their loss declared, or D1 is qualified for air.
+- **The rest of the World · implementer · CP3C.** Families the GPU refuses, replacement of pages across the World, curved and broad residuals, 47.75 MB of the exchange on the CPU, and removal of the replaced paths. Closes when done, or accepted with the [stated causes](#what-the-gpu-still-refuses).
+- **Accuracy of regions and peaks · implementer · CP3C.** The [counts](#accuracy) are unchanged from CP3B. Closes when the targets are met or each miss has its cause.
+- **Unseen strata · implementer · CP3C.** Nine pairs in the gallery, four of them in every seed. Closes with a bound that covers the actual scattering weights at the confidence that WS6 asks for, or with samples enough to pass.
+- **Finished light against `3ff1f64db` · implementer · CP3C.** Earlier after a move and on Undo. Cold the difference is +0.12 s (−0.46 to +0.67), so "no later" is not shown. Closes with an interval that excludes later, or accepted.
+- **GPU memory · implementer · CP3C.** 900 MB against 775 at CP3B and 229 at `3ff1f64db`. Closes reduced or accepted.
+- **Preview, Stage and Undo · implementer · CP3C.** Finished light in Preview +0.14 s, back on Stage +0.68 s, frames on Undo +14.6 ms at p95, all against `3ff1f64db`. Closes recovered or accepted.
+- **Records of pilots, pilots after an edit, repair that saves no time, the sky's private device · reviewer · CP3C.** Done in the [candidate](#cp3c-results). Close on review.
+- **Long submissions · reviewer · CP3C.** Explained as waits, not removed.
 - **First useful light · owner and reviewer · WS7.** The first look is timed, and the blinded graded comparison that would call it useful has not been made. Qualified time does not exist while accuracy targets are missed.
-- **One slow change of view · implementer · CP3C.** Unchanged from CP3A (`20.80 s` stall on one Canvas remount, cause unproven). Closes with a trace or a Canvas change that needs no new device.
-- **Private device of the sky · implementer · CP3C.** `geographic-sky.worker.ts` remains the sole private device opened outside the Canvas device. Closes when the atmosphere joins the resident path.
+- **One slow change of view · implementer · CP3C.** The `20.80 s` stall on one Canvas remount did not recur in six changes, and its cause is unproven. Closes with a trace or a Canvas change that needs no new device.
 - **Live light outside the slot · implementer · CP4.** Unchanged; closes when CP4 bounds it as part of the frame or gives it the slot.
