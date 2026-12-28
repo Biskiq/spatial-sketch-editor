@@ -125,6 +125,7 @@ import {
 } from './ownership';
 import { resolveRawReceiverFieldFromReaderCooperative } from './receiver-bridge';
 import {
+	domainLeafOf,
 	getRegisteredReceiverMeshSupport,
 	prepareReceiverMeshSupportCooperative,
 	accountFinishedGraphsSteps,
@@ -255,6 +256,7 @@ import {
 	type ProductionUStoreOutcome,
 } from './production-u-store';
 import { createUFieldSmootherSteps } from './u-field-smoother';
+import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
 import { measureWs6FieldNoiseSteps, type Ws6FieldNoise } from './ws6-field-noise';
 import {
 	GATHER_BATCHES,
@@ -1467,6 +1469,23 @@ async function runProductionSession(
 		planarDrawing?.end();
 		planarDrawing = null;
 	};
+	/**
+	 * What the operators of the first look are made of. Those of the last look have other radii over
+	 * the same cells and edges, so it is charged and kept until then.
+	 */
+	const operatorTopologies: Ws6KeptTopologies = { open: null, closed: null };
+	let topologyRoom: CapacityLease | null = null;
+	const keepTopologies = (keep: boolean) => {
+		topologyRoom?.release();
+		topologyRoom = null;
+		const cpu = keep ? keptTopologyBytes(operatorTopologies) : 0;
+		if (cpu > 0)
+			topologyRoom =
+				sharedCapacity?.reserve('g4-operator-topology', { gpu: 0, cpu }, 'job-scratch') ?? null;
+		if (topologyRoom || (keep && !sharedCapacity)) return;
+		operatorTopologies.open = null;
+		operatorTopologies.closed = null;
+	};
 	let planarRoom: CapacityLease | null = null;
 	const releasePlanarRoom = () => {
 		planarRoom?.release();
@@ -1573,6 +1592,7 @@ async function runProductionSession(
 		residentSession?.end();
 		residentSession = null;
 		releaseAllNumericHoldings();
+		keepTopologies(false);
 		releasePlanarRoom();
 		help?.end();
 		help = null;
@@ -2266,20 +2286,7 @@ async function runProductionSession(
 					snapshotKey,
 					coverageRevision: snapshot.coverage.revision,
 					contactRevision: snapshot.coverage.contactRevision,
-					leaves: targetLeaves.map((cell) => ({
-						leafId: cell.cellId,
-						domainKey: cell.domainKey,
-						occurrencePath: cell.occurrencePath,
-						meshRevision: cell.meshRevision,
-						side: cell.side,
-						component: cell.component,
-						chart: cell.chart,
-						bounds: cell.bounds,
-						geometricAreaM2: cell.geometricAreaM2,
-						coveredAreaM2: cell.coveredAreaM2,
-						supportErrorM2: cell.supportErrorM2,
-						coverageStatus: cell.coverageStatus,
-					})),
+					leaves: targetLeaves.map(domainLeafOf),
 				},
 				supportRegistration && supportRegistration.indexes.length > 0
 					? { supportIndexes: supportRegistration.indexes }
@@ -4422,6 +4429,7 @@ async function runProductionSession(
 						operators,
 						broadSources,
 						responseOf: uCollector.responseOf,
+						topologies: operatorTopologies,
 					}),
 					sliceClock,
 					halted,
@@ -4699,6 +4707,7 @@ async function runProductionSession(
 						committedBySource,
 						sourceIds,
 						broadSources,
+						topologies: operatorTopologies,
 					}),
 					sliceClock,
 					halted,
@@ -4810,6 +4819,7 @@ async function runProductionSession(
 							operators: pooled.operators,
 							broadSources,
 							responseOf: uCollector.responseOf,
+							topologies: operatorTopologies,
 							helpers: () => help?.smoothers() ?? [],
 							kept: holdScratch ? undefined : keptLanes,
 						}),
@@ -5334,6 +5344,7 @@ async function runProductionSession(
 				phase('coupled-d1');
 				if (halted()) return cancelled();
 			}
+			keepTopologies(holdScratch);
 			if (timelineLease) {
 				if (holdScratch) {
 					timelineLease.advancePhase('forward');

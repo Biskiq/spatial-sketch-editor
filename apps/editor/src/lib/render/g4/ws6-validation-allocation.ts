@@ -197,6 +197,7 @@ export function* ws6ValidationAllocationSteps(
 			(id) => Math.abs(leafSummary(id, leafId, channel).mean) / areaByLeaf.get(leafId)!,
 		);
 	/** Freeze the scale of a linear objective the allocator just accepted. */
+	const placesOf = new Map<readonly string[], readonly number[]>();
 	const freezeLinear = (
 		leafIds: readonly string[],
 		channel: number,
@@ -205,12 +206,17 @@ export function* ws6ValidationAllocationSteps(
 	): void => {
 		const objective = objectives.at(-1);
 		if (failure || !objective || (objective.kind !== 'flux' && objective.kind !== 'peak')) return;
+		let leaves = placesOf.get(leafIds);
+		if (!leaves) {
+			leaves = leafIds.map((id) => leafIndex.get(id)!);
+			placesOf.set(leafIds, leaves);
+		}
 		terminal.push({
 			objectiveId: objective.objectiveId,
 			kind: objective.kind,
 			regionKind: objective.regionKind,
 			channel,
-			leaves: leafIds.map((id) => leafIndex.get(id)!),
+			leaves,
 			areasM2: objective.kind === 'peak' ? leafIds.map((id) => areaByLeaf.get(id)!) : null,
 			fraction: objective.targetFraction ?? 0,
 			scaleBySource,

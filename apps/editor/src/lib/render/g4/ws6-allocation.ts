@@ -165,7 +165,7 @@ export function createWs6Objective(input: {
 			);
 	}
 	// Every part is new here, so it is sealed as it stands: a plan makes thousands of these.
-	return sealContract({
+	return Object.freeze({
 		ok: true as const,
 		objective: sealContract({
 			objectiveId: input.objectiveId,
@@ -235,9 +235,9 @@ function resolvePilotEvidence(evidence: Ws6PilotEvidence, gain: number): Ws6Pilo
 			reason: 'invalid-pilot-moments',
 			message: 'WS6 pilot moments need at least two roots and finite nonnegative spread.',
 		});
-	return sealContract({
+	return Object.freeze({
 		ok: true as const,
-		summary: sealContract({
+		summary: Object.freeze({
 			roots: moments.roots,
 			meanBase: moments.mean,
 			mean,

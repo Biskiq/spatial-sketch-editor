@@ -10,7 +10,7 @@ import { opticalWorld } from '../../diffuse/world';
 import { IDENTITY, makeRgbField } from '../stage-3a-fixtures';
 
 /** One flat 2 m floor whose two materials meet at x = 0.3, off the cell grid. */
-async function splitFloor() {
+async function splitFloor(partitionGeneration = 'split-1') {
 	const seam = 0.3;
 	const geometry = new BufferGeometry();
 	const quad = (x0: number, x1: number) => [
@@ -34,7 +34,7 @@ async function splitFloor() {
 	world.take();
 	const built = buildV1ReceiverGeometry({
 		scene: world.scene,
-		partitionGeneration: 'split-1',
+		partitionGeneration,
 		coverageRevision: 'coverage',
 		contactRevision: 'contact',
 		patchSizeM: 0.5,
@@ -134,7 +134,7 @@ describe('WS6 restriction response', () => {
 		expect(await solve(1, true)).toEqual(await solve(1, false));
 		const found = opened();
 		expect(found.entries.size).toBeGreaterThan(0);
-		expect(found.materials).toHaveLength(leaves.length);
+		expect([...found.materials.values()].flatMap((own) => own.materials)).toHaveLength(leaves.length);
 		expect(capacity.stats().used.cpu).toBeGreaterThan(0);
 
 		// Every solve has a patch set of its own. The light and the colour differ, the areas do not.
@@ -149,6 +149,62 @@ describe('WS6 restriction response', () => {
 		await solve(7, true, patchesOf().reverse());
 		await solve(7, true, patchesOf().slice(1));
 		expect(opened()).not.toBe(found);
+		kept.release();
+		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('takes the areas of charts that an edit left alone, and only under the same patches', async () => {
+		const [before, after] = [await splitFloor(), await splitFloor('split-2')];
+		expect(after.mesh).not.toBe(before.mesh);
+		const capacity = createOpticalCapacity();
+		const kept = createKeptOverlaps(capacity);
+		const solve = async (built: typeof before, own?: typeof kept, dyed = '') => {
+			const bindings = built.patchBindings.map((binding) => ({
+				...binding,
+				material: binding.material + dyed,
+			}));
+			const set = {
+				patches: bindings.map((binding) => ({
+					key: binding.patchKey,
+					path: binding.path,
+					range: binding.range,
+					side: binding.side,
+					area: binding.area * binding.chartAreaScaleM2,
+				})),
+			} as never;
+			const leaves = built.mesh.cells.filter((cell) => cell.isLeaf);
+			const result = await buildCausticQOnlyRhsCooperative(
+				{
+					mesh: built.mesh,
+					field: makeRgbField(
+						built.mesh,
+						Object.fromEntries(leaves.map((leaf, i) => [leaf.cellId, [i, 1, 3]])),
+					),
+					set,
+					bindings,
+					reflectance: new Map(
+						bindings.map(({ material }, i) => [material, { rho: [0.8, dyed ? 0.1 : 0.3, i / 100] }]),
+					) as never,
+					identity: IDENTITY,
+					expected: IDENTITY,
+					...(own ? { kept: own } : {}),
+				},
+				createSliceClock({ yieldTask: async () => {} } as never),
+			);
+			if (!result.ok) throw new Error(result.message);
+			return { result: { ...result }, found: own?.open(built.mesh, set, bindings) };
+		};
+		const first = await solve(before, kept);
+		const second = await solve(after, kept);
+		expect(second.result).toEqual((await solve(after)).result);
+		expect(second.found).not.toBe(first.found);
+		expect(second.found!.entries.size).toBeGreaterThan(0);
+		for (const [entry, { areasM2 }] of second.found!.entries)
+			expect(areasM2).toBe(first.found!.entries.get(entry)?.areasM2);
+		// The same patches of another colour cover the same areas with another material.
+		const dyed = await solve(after, kept, '-dyed');
+		expect(dyed.result).toEqual((await solve(after, undefined, '-dyed')).result);
+		expect(dyed.result).not.toEqual(second.result);
 		kept.release();
 		expect(capacity.stats().used.cpu).toBe(0);
 	});

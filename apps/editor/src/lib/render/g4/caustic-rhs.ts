@@ -15,7 +15,13 @@ import type { GpuBuffer } from '../gpu-view/device';
 import { rowLookup } from './packed-views';
 import type { DiffuseCausticIdentity, DiffuseCausticRequest } from '../diffuse/engine-types';
 import type { PatchSet } from '../diffuse/exchange';
-import type { KeptOverlaps, Overlaps } from './kept-overlaps';
+import {
+	materialsOf,
+	overlapOf,
+	type ChartPatch,
+	type KeptOverlaps,
+	type Overlaps,
+} from './kept-overlaps';
 import type { ReflectanceTable } from '../diffuse/types';
 import { compareCodeUnits, freezeContract } from './contract';
 import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
@@ -30,6 +36,7 @@ import {
 } from './chart-geometry';
 import {
 	getRegisteredReceiverMeshSupport,
+	receiverCharts,
 	type ReceiverCell,
 	type ReceiverMesh,
 } from './receiver-coverage';
@@ -449,28 +456,39 @@ type ProjectedPatch = {
 	readonly area: number;
 };
 
+/** The patches that lie on each chart, those under glass last. */
+function patchesByChart(targets: CausticPatchTargets): ReadonlyMap<string, readonly ChartPatch[]> {
+	const charts = new Map<string, ChartPatch[]>();
+	for (const { binding, polygons } of [
+		...targets.projectedByPatchKey.values(),
+		...targets.underDielectric,
+	]) {
+		const chart = charts.get(binding.chartKey);
+		if (chart) chart.push({ binding, polygons });
+		else charts.set(binding.chartKey, [{ binding, polygons }]);
+	}
+	return charts;
+}
+
 /** Finds the patch that covers most of a cell, looking only at patches near it. */
 function bindingLocator(
-	targets: CausticPatchTargets,
+	patchesOf: ReadonlyMap<string, readonly ChartPatch[]>,
 ): (cell: ReceiverCell) => V1PatchChartBinding | null {
-	const charts = new Map<string, { patches: ProjectedPatch[]; index: ChartBoxIndex | null }>();
-	for (const projected of [...targets.projectedByPatchKey.values(), ...targets.underDielectric]) {
-		const chart = charts.get(projected.binding.chartKey);
-		if (chart) chart.patches.push(projected);
-		else charts.set(projected.binding.chartKey, { patches: [projected], index: null });
-	}
+	const indexes = new Map<string, ChartBoxIndex>();
 	return (cell) => {
-		const chart = charts.get(cell.chartKey);
-		if (!chart) return null;
-		chart.index ??= createChartBoxIndex(
-			chart.patches.map((patch) => polygonBox(patch.polygons.flat())),
-		);
+		const patches = patchesOf.get(cell.chartKey);
+		if (!patches) return null;
+		let index = indexes.get(cell.chartKey);
+		if (!index) {
+			index = createChartBoxIndex(patches.map((patch) => polygonBox(patch.polygons.flat())));
+			indexes.set(cell.chartKey, index);
+		}
 		const side = cell.side === 'front' ? 0 : 1;
 		const tolerance = bindingTolerance(cell.coveredAreaM2);
 		let best: V1PatchChartBinding | null = null;
 		let most = tolerance;
-		for (const at of chart.index.query(polygonBox(cell.polygon))) {
-			const patch = chart.patches[at]!;
+		for (const at of index.query(polygonBox(cell.polygon))) {
+			const patch = patches[at]!;
 			const binding = patch.binding;
 			if (
 				binding.path !== cell.occurrencePath ||
@@ -728,6 +746,14 @@ function* restrictionCsrSteps(
 	let maxColumnError = 0;
 	let totalFragments = 0;
 	let coveredCellPieces = new Set<string>();
+	/** Patches by the chart they lie on, in their order. */
+	const patchesOn = new Map<string, [string, ProjectedPatch][]>();
+	for (const [patchKey, projected] of input.targets.projectedByPatchKey) {
+		const list = patchesOn.get(projected.binding.chartId);
+		if (list) list.push([patchKey, projected]);
+		else patchesOn.set(projected.binding.chartId, [[patchKey, projected]]);
+	}
+	yield;
 	for (const entry of support.entries) {
 		const ctx = entry.context;
 		const frameJac = ctx.frame.worldAreaJacobian;
@@ -740,10 +766,9 @@ function* restrictionCsrSteps(
 		yield;
 		const supportPatches: SupportPatchInput[] = [];
 		const parentBySubpatch = new Map<string, string>();
-		for (const [patchKey, projected] of input.targets.projectedByPatchKey) {
+		for (const [patchKey, projected] of patchesOn.get(ctx.chartId) ?? []) {
 			const binding = projected.binding;
 			if (
-				binding.chartId !== ctx.chartId ||
 				binding.path !== ctx.occurrencePath ||
 				binding.component !== ctx.component ||
 				binding.barrierGroup !== ctx.barrierGroup ||
@@ -764,7 +789,7 @@ function* restrictionCsrSteps(
 			}
 		}
 		if (supportPatches.length === 0) continue;
-		let overlap = input.overlaps?.entries.get(entry);
+		let overlap = input.overlaps && overlapOf(input.overlaps, entry, supportPatches);
 		if (!overlap) {
 			const found = yield* restrictionOverlapSteps({
 				forest: { context: ctx, fragments },
@@ -785,6 +810,7 @@ function* restrictionCsrSteps(
 				...found.csr,
 				rowError: most(found.margins.patchErrors),
 				columnError: most(found.margins.fragmentErrors),
+				patches: supportPatches.map(({ patchId, polygon }) => ({ patchId, polygon })),
 			};
 			input.overlaps?.entries.set(entry, overlap);
 		}
@@ -1017,7 +1043,7 @@ function resolveCellResponse(input: {
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
 	const responseByCell: Record<string, readonly number[]> = {};
-	const locate = bindingLocator(input.targets);
+	const locate = bindingLocator(patchesByChart(input.targets));
 	for (const cell of leaves) {
 		if (input.responseByCell) {
 			const direct = input.responseByCell[cell.cellId];
@@ -1846,9 +1872,32 @@ async function resolveCellResponseCooperative(
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
 	const responseByCell: Record<string, readonly number[]> = {};
-	const locate = bindingLocator(input.targets);
-	const known = input.overlaps?.materials;
-	const materials: string[] = [];
+	const patchesOf = patchesByChart(input.targets);
+	const locate = bindingLocator(patchesOf);
+	/** The material under each cell of a chart, once one of its cells asks. */
+	const materialsBelow = new Map<string, readonly (string | undefined)[]>();
+	const charts = receiverCharts(input.mesh);
+	const places = new Map<string, number>();
+	const materialBelow = (cell: ReceiverCell): string | undefined => {
+		const chart = charts.get(cell.chartKey);
+		if (!chart) return locate(cell)?.material;
+		let own = materialsBelow.get(cell.chartKey);
+		if (!own) {
+			const patches = patchesOf.get(cell.chartKey) ?? [];
+			own = input.overlaps && materialsOf(input.overlaps, chart, patches);
+			if (!own) {
+				const found = chart.cells.map((at) => locate(at)?.material);
+				own = found;
+				if (found.every((material) => material !== undefined))
+					input.overlaps?.materials.set(chart, { patches, materials: found });
+			}
+			materialsBelow.set(cell.chartKey, own);
+		}
+		// Leaves come by ascending id, and so do the cells of a chart.
+		const place = places.get(cell.chartKey) ?? 0;
+		places.set(cell.chartKey, place + 1);
+		return own[place];
+	};
 	for (let li = 0; li < leaves.length; li++) {
 		if (li > 0 && (li % 128 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
 			return { ok: false, reason: 'cancelled', message: 'Cooperative RHS build cancelled.' };
@@ -1868,14 +1917,13 @@ async function resolveCellResponseCooperative(
 			responseByCell[cell.cellId] = [direct[0]!, direct[1]!, direct[2]!];
 			continue;
 		}
-		const material = known ? known[li] : locate(cell)?.material;
+		const material = materialBelow(cell);
 		if (material === undefined)
 			return {
 				ok: false,
 				reason: 'cell-patch-binding-missing',
 				message: `Receiver cell ${cell.cellId} has no matching D1 patch footprint.`,
 			};
-		materials.push(material);
 		const entry = input.reflectance.get(material);
 		if (!entry)
 			return {
@@ -1896,7 +1944,6 @@ async function resolveCellResponseCooperative(
 			};
 		responseByCell[cell.cellId] = [rho[0], rho[1], rho[2]];
 	}
-	if (input.overlaps && !input.responseByCell) input.overlaps.materials = materials;
 	return { ok: true, leaves, responseByCell };
 }
 

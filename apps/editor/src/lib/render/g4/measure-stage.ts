@@ -3,7 +3,7 @@
  * interval conflict checks and complete numerical state-transition staging.
  */
 import {
-	encodeCanonicalElement,
+	encodeCanonicalTuple,
 	freezeContract,
 	issue,
 	isFiniteNumber,
@@ -763,29 +763,36 @@ export function* digest128Steps(text: string): Generator<void, string, void> {
 	return hasher.digest();
 }
 
-/** Rows encoded between two pauses. */
-const ROW_STEP = 256;
+/** Rows hashed between two pauses. */
+const ROW_STEP = 1024;
 
 /**
- * The 128-bit digest of `encodeCanonicalTuple([...head, ...tables])`, in small steps. The text
- * of a large table is never held: every cell and face of a scene is megabytes.
+ * The 128-bit digest of a head and its tables, in small steps. Rows are hashed as the numbers and
+ * names they are, each with its kind: no text of them is made, which for the cells and faces of a
+ * scene is megabytes.
  */
 export function* digestCanonicalTablesSteps(
 	head: readonly unknown[],
-	tables: readonly { readonly count: number; readonly row: (index: number) => unknown }[],
+	tables: readonly {
+		readonly count: number;
+		readonly row: (index: number) => readonly (string | number)[];
+	}[],
 ): Generator<void, string, void> {
-	const hasher = new String128Hasher();
-	hasher.update('["arr",[');
-	hasher.update(head.map(encodeCanonicalElement).join(','));
-	for (const [t, { count, row }] of tables.entries()) {
-		hasher.update(head.length + t > 0 ? ',["arr",[' : '["arr",[');
+	const hasher = new ValueHasher();
+	hasher.text('g4-canonical-tables/v2');
+	hasher.text(encodeCanonicalTuple(head));
+	hasher.beginList(tables.length);
+	for (const { count, row } of tables) {
+		hasher.beginList(count);
 		for (let i = 0; i < count; i++) {
 			if (i % ROW_STEP === 0) yield;
-			hasher.update((i > 0 ? ',' : '') + encodeCanonicalElement(row(i)));
+			const values = row(i);
+			hasher.beginList(values.length);
+			for (const value of values)
+				if (typeof value === 'number') hasher.number(value);
+				else hasher.text(value);
 		}
-		hasher.update(']]');
 	}
-	hasher.update(']]');
 	return hasher.digest();
 }
 

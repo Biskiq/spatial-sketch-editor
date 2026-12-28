@@ -9,8 +9,8 @@
  */
 import type { Ws6FieldNoise } from './ws6-field-noise';
 import { freezeContract } from './contract';
-import { digest128Steps } from './measure-stage';
 import type { Ws6RegionKind } from './ws6-allocation';
+import { ValueHasher } from './value-hasher';
 
 export const WS6_SPARSE_POSITIVE_ROOT_MINIMUM = 32;
 export const WS6_SPARSE_MAX_ROOT_FRACTION = 0.01;
@@ -145,17 +145,30 @@ function slotCount(objective: Ws6TerminalObjective): number {
  * on the way would take a quarter of that in the largest World.
  */
 export type Ws6SealedTerminalTargets = {
-	readonly contract: 'g4-ws6-sealed-terminal-targets/v2';
-	/** Digest of every chunk in order; binds the targets to the plan key. */
+	readonly contract: 'g4-ws6-sealed-terminal-targets/v3';
+	/** Digest of every section in order; binds the targets to the plan key. */
 	readonly digest: string;
-	/** JSON of the shared header, then of each group of objectives. Numbers round-trip exactly. */
+	/**
+	 * Five sections: numbers of each objective, areas of peak leaves, leaf lists, where each list ends,
+	 * and JSON of the header and the names. Objectives with the same leaves share one list.
+	 */
 	readonly bytes: Uint8Array;
 	/** Where each of them ends. */
 	readonly ends: Uint32Array;
 };
 
-/** Objectives in one chunk, sealed or opened between two pauses. */
-const SEAL_STEP_OBJECTIVES = 32;
+/** Objectives sealed or opened between two pauses. */
+const SEAL_STEP_OBJECTIVES = 256;
+/** Words hashed or copied between two pauses. */
+const SEAL_STEP_WORDS = 65_536;
+/** Kind, name of the region kind, channel, the two fractions and the leaf list. */
+const ROW_HEAD = 6;
+
+type SealedText = {
+	readonly header: TargetsHeader;
+	readonly objectiveIds: readonly string[];
+	readonly regionKinds: readonly Ws6RegionKind[];
+};
 
 type TargetsHeader = Omit<Ws6TerminalTargets, 'objectives'>;
 
@@ -168,12 +181,15 @@ function validHeader(header: TargetsHeader): boolean {
 	);
 }
 
+const validLeaves = (leaves: readonly number[], count: number) =>
+	leaves.every((leaf) => Number.isInteger(leaf) && leaf >= 0 && leaf < count);
+
+/** Everything but the leaves, which many objectives share. */
 function validObjective(o: Ws6TerminalObjective, header: TargetsHeader): boolean {
 	const nonnegative = (value: number) => Number.isFinite(value) && value >= 0;
 	const sources = header.sourceIds.length;
 	return (
 		o.leaves.length > 0 &&
-		o.leaves.every((leaf) => Number.isInteger(leaf) && leaf >= 0 && leaf < header.leafCount) &&
 		Number.isInteger(o.channel) &&
 		o.channel >= 0 &&
 		nonnegative(o.fraction) &&
@@ -194,28 +210,73 @@ export function* sealWs6TerminalTargetsSteps(
 ): Generator<void, Ws6SealedTerminalTargets | null, void> {
 	const { objectives, ...header } = targets;
 	if (!validHeader(header)) return null;
-	const parts: Uint8Array[] = [];
-	const digests: string[] = [];
-	const text = new TextEncoder();
-	function* add(value: unknown): Generator<void, void, void> {
-		const chunk = JSON.stringify(value);
-		parts.push(text.encode(chunk));
-		digests.push(yield* digest128Steps(chunk));
+	const sources = header.sourceIds.length;
+	const stride = ROW_HEAD + 2 * sources;
+	const rows = new Float64Array(stride * objectives.length);
+	const regionKinds: Ws6RegionKind[] = [];
+	const lists = new Map<readonly number[], number>();
+	const listEnds: number[] = [];
+	const areas: number[] = [];
+	let entries = 0;
+	for (const [i, objective] of objectives.entries()) {
+		if (i % SEAL_STEP_OBJECTIVES === 0) yield;
+		if (!validObjective(objective, header)) return null;
+		let list = lists.get(objective.leaves);
+		if (list === undefined) {
+			if (!validLeaves(objective.leaves, header.leafCount)) return null;
+			list = lists.size;
+			lists.set(objective.leaves, list);
+			listEnds.push((entries += objective.leaves.length));
+		}
+		let region = regionKinds.indexOf(objective.regionKind);
+		if (region < 0) region = regionKinds.push(objective.regionKind) - 1;
+		const at = i * stride;
+		rows[at] = objective.kind === 'peak' ? 1 : 0;
+		rows[at + 1] = region;
+		rows[at + 2] = objective.channel;
+		rows[at + 3] = objective.fraction;
+		rows[at + 4] = objective.floorFraction;
+		rows[at + 5] = list;
+		rows.set(objective.scaleBySource, at + ROW_HEAD);
+		rows.set(objective.floorBySource, at + ROW_HEAD + sources);
+		for (const area of objective.areasM2 ?? []) areas.push(area);
 	}
-	yield* add(header);
-	for (let at = 0; at < objectives.length; at += SEAL_STEP_OBJECTIVES) {
-		yield;
-		const group = objectives.slice(at, at + SEAL_STEP_OBJECTIVES);
-		if (!group.every((objective) => validObjective(objective, header))) return null;
-		yield* add(group);
-	}
+	yield;
+	const text = new TextEncoder().encode(
+		JSON.stringify({
+			header,
+			objectiveIds: objectives.map(({ objectiveId }) => objectiveId),
+			regionKinds,
+		} satisfies SealedText),
+	);
+	const sizes = [rows.byteLength, 8 * areas.length, 4 * entries, 4 * listEnds.length, text.length];
 	let size = 0;
-	const ends = Uint32Array.from(parts, (part) => (size += part.length));
-	const bytes = new Uint8Array(size);
-	for (const [i, part] of parts.entries()) bytes.set(part, ends[i]! - part.length);
+	const ends = Uint32Array.from(sizes, (own) => (size += own));
+	// Whole words, so that the text is hashed as such with the rest.
+	const bytes = new Uint8Array(4 * Math.ceil(size / 4));
+	yield;
+	bytes.set(new Uint8Array(rows.buffer), 0);
+	new Float64Array(bytes.buffer, ends[0]!, areas.length).set(areas);
+	const leaves = new Uint32Array(bytes.buffer, ends[1]!, entries);
+	let put = 0;
+	for (const list of lists.keys()) {
+		leaves.set(list, put);
+		put += list.length;
+		if (put % SEAL_STEP_WORDS < list.length) yield;
+	}
+	new Uint32Array(bytes.buffer, ends[2]!, listEnds.length).set(listEnds);
+	bytes.set(text, ends[3]!);
+	const hasher = new ValueHasher();
+	hasher.text('g4-ws6-sealed-terminal-targets/v3');
+	hasher.uints(ends);
+	for (let at = 0; at < bytes.length; at += 4 * SEAL_STEP_WORDS) {
+		yield;
+		const words = Math.min(SEAL_STEP_WORDS, (bytes.length - at) / 4);
+		hasher.uints(new Uint32Array(bytes.buffer, at, words));
+	}
 	return Object.freeze({
-		contract: 'g4-ws6-sealed-terminal-targets/v2' as const,
-		digest: yield* digest128Steps(digests.join()),
+		contract: 'g4-ws6-sealed-terminal-targets/v3' as const,
+		digest: hasher.digest(),
 		bytes,
 		ends,
 	});
@@ -225,15 +286,46 @@ export function* sealWs6TerminalTargetsSteps(
 export function* openWs6TerminalTargetsSteps(
 	sealed: Ws6SealedTerminalTargets,
 ): Generator<void, Ws6TerminalTargets, void> {
-	const { bytes, ends } = sealed;
-	const text = new TextDecoder();
-	const read = (i: number) =>
-		JSON.parse(text.decode(bytes.subarray(i === 0 ? 0 : ends[i - 1]!, ends[i]!)));
-	const header = read(0) as TargetsHeader;
+	const { ends } = sealed;
+	// A message may hand the bytes on as a view that starts anywhere.
+	const bytes = sealed.bytes.byteOffset % 8 === 0 ? sealed.bytes : sealed.bytes.slice();
+	const [rowsEnd, areasEnd, leavesEnd, listsEnd, textEnd] = ends as unknown as number[];
+	const text = JSON.parse(
+		new TextDecoder().decode(bytes.subarray(listsEnd, textEnd)),
+	) as SealedText;
+	const { header, objectiveIds, regionKinds } = text;
+	const { buffer, byteOffset } = bytes;
+	const rows = new Float64Array(buffer, byteOffset, rowsEnd! / 8);
+	const areas = new Float64Array(buffer, byteOffset + rowsEnd!, (areasEnd! - rowsEnd!) / 8);
+	const leaves = new Uint32Array(buffer, byteOffset + areasEnd!, (leavesEnd! - areasEnd!) / 4);
+	const listEnds = new Uint32Array(buffer, byteOffset + leavesEnd!, (listsEnd! - leavesEnd!) / 4);
+	yield;
+	const lists: (readonly number[])[] = [];
+	for (const [i, end] of listEnds.entries()) {
+		if (i % SEAL_STEP_OBJECTIVES === 0) yield;
+		lists.push(Array.from(leaves.subarray(i === 0 ? 0 : listEnds[i - 1]!, end)));
+	}
+	const sources = header.sourceIds.length;
+	const stride = ROW_HEAD + 2 * sources;
 	const objectives: Ws6TerminalObjective[] = [];
-	for (let i = 1; i < ends.length; i++) {
-		yield;
-		objectives.push(...(read(i) as Ws6TerminalObjective[]));
+	let area = 0;
+	for (const [i, objectiveId] of objectiveIds.entries()) {
+		if (i % SEAL_STEP_OBJECTIVES === 0) yield;
+		const at = i * stride;
+		const own = lists[rows[at + 5]!]!;
+		const peak = rows[at] === 1;
+		objectives.push({
+			objectiveId,
+			kind: peak ? 'peak' : 'flux',
+			regionKind: regionKinds[rows[at + 1]!]!,
+			channel: rows[at + 2]!,
+			leaves: own,
+			areasM2: peak ? Array.from(areas.subarray(area, (area += own.length))) : null,
+			fraction: rows[at + 3]!,
+			scaleBySource: Array.from(rows.subarray(at + ROW_HEAD, at + ROW_HEAD + sources)),
+			floorFraction: rows[at + 4]!,
+			floorBySource: Array.from(rows.subarray(at + ROW_HEAD + sources, at + stride)),
+		});
 	}
 	return { ...header, objectives };
 }
@@ -241,14 +333,15 @@ export function* openWs6TerminalTargetsSteps(
 /** Whether a value received with a plan is a sealed target set. */
 export function validWs6SealedTerminalTargets(sealed: Ws6SealedTerminalTargets): boolean {
 	return (
-		sealed?.contract === 'g4-ws6-sealed-terminal-targets/v2' &&
+		sealed?.contract === 'g4-ws6-sealed-terminal-targets/v3' &&
 		typeof sealed.digest === 'string' &&
 		sealed.digest.length > 0 &&
 		sealed.bytes instanceof Uint8Array &&
 		sealed.ends instanceof Uint32Array &&
-		sealed.ends.length > 0 &&
-		sealed.ends.every((end, i) => end > (sealed.ends[i - 1] ?? 0)) &&
-		sealed.ends.at(-1) === sealed.bytes.length
+		sealed.ends.length === 5 &&
+		sealed.ends.every((end, i) => end >= (sealed.ends[i - 1] ?? 0)) &&
+		sealed.ends.subarray(0, 2).every((end) => end % 8 === 0) &&
+		4 * Math.ceil(sealed.ends[4]! / 4) === sealed.bytes.length
 	);
 }
 

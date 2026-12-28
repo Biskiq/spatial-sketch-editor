@@ -96,6 +96,7 @@ import {
 import {
 	widerWs6OperatorSteps,
 	ws6NeumannOperatorFromMeshSteps,
+	type Ws6KeptTopologies,
 	resolveWs6MinimumCumulativeRoots,
 	type Ws6LaneReconstructionResult,
 	type Ws6NeumannOperator,
@@ -1381,7 +1382,9 @@ export function* ws6OperatorReportSteps({
 
 /** The operators that the light fields of a mesh are reconstructed with. */
 export function* ws6FieldOperatorSteps(
-	input: Pick<Ws6FieldInput, 'mesh' | 'committedBySource' | 'sourceIds' | 'broadSources'>,
+	input: Pick<Ws6FieldInput, 'mesh' | 'committedBySource' | 'sourceIds' | 'broadSources'> & {
+		readonly topologies?: Ws6KeptTopologies;
+	},
 ): Generator<
 	void,
 	| { readonly ok: true; readonly operators: Ws6FieldOperators }
@@ -1403,6 +1406,7 @@ export function* ws6FieldOperatorSteps(
 		minimumCumulativeRoots,
 		topologyRevision: input.mesh.partitionGeneration,
 		laneOrdering: sourceIds,
+		...(input.topologies ? { kept: input.topologies } : {}),
 	};
 	const base = yield* ws6NeumannOperatorFromMeshSteps(shared);
 	if (!base.ok) return base;

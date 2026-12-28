@@ -33,6 +33,7 @@ import {
 	sharedOutlineFragments,
 	type PolygonOutline,
 	triangulatePolygon,
+	type ChartBox,
 	type ChartRect2,
 	type Point2,
 	type Polygon2,
@@ -62,13 +63,16 @@ import {
 	type DomainLeaf,
 	type LeafChartDomain,
 } from './domain';
-import { chartKeyOfLeaf } from './domain-validation';
+import { chartKeyOfLeaf, freezeDomainLeaf } from './domain-validation';
 import { createChartBoxIndex } from './chart-box-index';
+import { digestCanonicalTablesSteps } from './measure-stage';
 import { packedStorage } from './packed-views';
 import {
 	attachPackedLinks,
 	createLinkPacker,
 	packedLinkBytes,
+	packedLinksOf,
+	type PackedFaceLinks,
 	receiverNeighbors,
 } from './receiver-links';
 import {
@@ -251,7 +255,7 @@ export type ReceiverDomainMeshOptions = {
 	readonly provedSeams?: readonly ReceiverSeamProof[];
 };
 
-type CoverageSource =
+export type CoverageSource =
 	| { readonly kind: 'full-cell'; readonly chartAreaScaleM2: number }
 	| {
 			readonly kind: 'polygons';
@@ -272,9 +276,43 @@ type MeshRuntime = {
 	/** Only non-full-cell coverage sources need retained per-base-cell detail. */
 	readonly sourceByBaseCellId: ReadonlyMap<string, CoverageSource>;
 	readonly provedSeams: ReadonlyMap<string, ReceiverSeamProof>;
+	readonly charts: ReadonlyMap<string, ReceiverChart>;
+};
+
+/**
+ * The leaves of one chart, by ascending id. A mesh takes the chart of an earlier one when every cell
+ * and what covers it is the same, so whatever follows from a chart alone is made once: links, bytes,
+ * support, and what others keep by this object.
+ */
+export type ReceiverChart = {
+	readonly cells: readonly ReceiverCell[];
+	readonly sources: readonly (CoverageSource | undefined)[];
+	readonly bytes: number;
+	/** Its lookup support, once a mesh needed it. */
+	support: ChartSupport | null;
+};
+
+type ChartSupport = {
+	readonly parts: readonly {
+		readonly key: string;
+		readonly entry: ReceiverMeshSupportEntry | null;
+		readonly diagnostic: ReceiverMeshSupportDiagnostic | null;
+	}[];
+	readonly bytes: number;
 };
 
 const REGISTERED_MESHES = new WeakMap<ReceiverMesh, MeshRuntime>();
+
+/**
+ * Meshes whose charts the next one may take, the last one first. They live as long as their owners
+ * keep them; a mesh that nobody kept is only not found.
+ */
+const recentMeshes: WeakRef<ReceiverMesh>[] = [];
+const RECENT_MESHES = 6;
+
+/** The charts of a mesh, by chart key. */
+export const receiverCharts = (mesh: ReceiverMesh): ReadonlyMap<string, ReceiverChart> =>
+	REGISTERED_MESHES.get(mesh)?.charts ?? new Map();
 
 /** Diagnostics recorded while building a mesh's WS6 support registration. */
 export type ReceiverMeshSupportDiagnostic = {
@@ -893,25 +931,109 @@ type MeshBuildMeta = {
 	readonly sourceByBaseCellId: ReadonlyMap<string, CoverageSource>;
 };
 
-/** Link, group and freeze cells into a registered mesh. */
+const sameNumbers = (a: readonly number[], b: readonly number[]) =>
+	a.length === b.length && a.every((value, i) => value === b[i]);
+const samePolygon = (a: Polygon2, b: Polygon2) =>
+	a.length === b.length && a.every(([u, v], i) => u === b[i]![0] && v === b[i]![1]);
+
+function sameSource(a: CoverageSource | undefined, b: CoverageSource | undefined): boolean {
+	if (a === b) return true;
+	return (
+		a?.kind === 'polygons' &&
+		b?.kind === 'polygons' &&
+		a.chartAreaScaleM2 === b.chartAreaScaleM2 &&
+		a.polygons.length === b.polygons.length &&
+		a.polygons.every((polygon, i) => samePolygon(polygon, b.polygons[i]!))
+	);
+}
+
+/** Whether two leaves are one: all that is known of a cell before it is linked to others. */
+function sameLeaf(a: ReceiverCell, b: ReceiverCell): boolean {
+	if (a === b) return true;
+	return (
+		a.cellId === b.cellId &&
+		a.coveredAreaM2 === b.coveredAreaM2 &&
+		a.geometricAreaM2 === b.geometricAreaM2 &&
+		a.chartAreaScaleM2 === b.chartAreaScaleM2 &&
+		a.supportErrorM2 === b.supportErrorM2 &&
+		a.coverageErrorM2 === b.coverageErrorM2 &&
+		a.bounds.uMin === b.bounds.uMin &&
+		a.bounds.uMax === b.bounds.uMax &&
+		a.bounds.vMin === b.bounds.vMin &&
+		a.bounds.vMax === b.bounds.vMax &&
+		samePolygon(a.polygon, b.polygon) &&
+		sameNumbers(a.centroidChart, b.centroidChart) &&
+		a.meshRevision === b.meshRevision &&
+		a.barrierGroup === b.barrierGroup &&
+		a.coverageMethod === b.coverageMethod &&
+		a.depth === b.depth &&
+		a.measureLeafId === b.measureLeafId &&
+		a.baseCellId === b.baseCellId &&
+		a.parentCellId === b.parentCellId &&
+		a.chartKey === b.chartKey &&
+		a.domainKey === b.domainKey &&
+		a.occurrencePath === b.occurrencePath &&
+		a.side === b.side &&
+		a.component === b.component &&
+		a.coverageStatus === b.coverageStatus &&
+		supportChartId(a.chart) === supportChartId(b.chart) &&
+		a.chart.kind === b.chart.kind
+	);
+}
+
+/** What a new mesh takes of an earlier one in one chart. */
+type EarlierChart = {
+	readonly links: PackedFaceLinks;
+	readonly chart: ReceiverChart;
+	/** Per new leaf of the chart, the same leaf there, or -1. */
+	readonly at: Int32Array;
+	readonly same: number;
+};
+
+/** The earlier chart that shares the most leaves. A chart joined to another by a seam has none. */
+function earlierChart(
+	key: string,
+	cells: readonly ReceiverCell[],
+	sources: readonly (CoverageSource | undefined)[],
+	recent: readonly { readonly runtime: MeshRuntime; readonly links: PackedFaceLinks }[],
+): EarlierChart | null {
+	let best: EarlierChart | null = null;
+	const tried = new Set<ReceiverChart>();
+	for (const { runtime, links } of recent) {
+		const chart = runtime.charts.get(key);
+		if (!chart || tried.has(chart) || runtime.provedSeams.size > 0) continue;
+		tried.add(chart);
+		const at = new Int32Array(cells.length).fill(-1);
+		let same = 0;
+		for (let i = 0, k = 0; i < cells.length && k < chart.cells.length; ) {
+			const [mine, other] = [cells[i]!, chart.cells[k]!];
+			if (mine.cellId < other.cellId) i++;
+			else if (mine.cellId > other.cellId) k++;
+			else {
+				if (sameLeaf(mine, other) && sameSource(sources[i], chart.sources[k])) {
+					at[i] = k;
+					same++;
+				}
+				i++;
+				k++;
+			}
+		}
+		if (same > (best?.same ?? 0)) best = { links, chart, at, same };
+		if (same === cells.length && same === chart.cells.length) break;
+	}
+	return best;
+}
+
+/**
+ * Link, group and freeze cells into a registered mesh. Cells that an earlier mesh has are taken from
+ * it, and links are looked for only around the others. The mesh is the one that would be built alone,
+ * bit for bit.
+ */
 function* meshFromCellsSteps(
 	baseCells: readonly ReceiverCell[],
 	meta: MeshBuildMeta,
 	areaErrorBase: number,
 ): Generator<void, ReceiverMesh, void> {
-	const points = new PointPool();
-	for (let i = 0; i < baseCells.length; i++) {
-		if (i % 256 === 255) yield;
-		const { polygon } = baseCells[i]!;
-		if (Object.isFrozen(polygon)) {
-			// Cells of a previous mesh: register their points so that children reuse them.
-			for (const point of polygon) points.register(point);
-		} else {
-			const owned = polygon as Point2[];
-			for (let k = 0; k < owned.length; k++) owned[k] = points.intern(owned[k]![0], owned[k]![1]);
-		}
-	}
-	yield;
 	// Work on leaf positions in id order: comparing positions compares ids.
 	const leafCells = baseCells
 		.filter((cell) => cell.isLeaf)
@@ -924,6 +1046,44 @@ function* meshFromCellsSteps(
 		if (group) group.push(i);
 		else byChart.set(key, [i]);
 	}
+	yield;
+	/** What stands for a cell that was given, when that is another object. */
+	const standIn = new Map<ReceiverCell, ReceiverCell>();
+	const sourceOf = (cell: ReceiverCell) => meta.sourceByBaseCellId.get(cell.baseCellId);
+	const earlier = new Map<string, EarlierChart>();
+	if (meta.provedSeamMap.size === 0) {
+		const recent = recentMeshes.flatMap((ref) => {
+			const mesh = ref.deref();
+			const links = mesh && packedLinksOf(mesh);
+			return links ? [{ runtime: REGISTERED_MESHES.get(mesh)!, links }] : [];
+		});
+		for (const [key, group] of byChart) {
+			yield;
+			const cells = group.map((leaf) => leafCells[leaf]!);
+			const found = earlierChart(key, cells, cells.map(sourceOf), recent);
+			if (!found) continue;
+			earlier.set(key, found);
+			for (let i = 0; i < group.length; i++) {
+				const own = found.chart.cells[found.at[i]!];
+				if (!own || own === cells[i]) continue;
+				standIn.set(cells[i]!, own);
+				leafCells[group[i]!] = own;
+			}
+		}
+	}
+	const points = new PointPool();
+	for (let i = 0; i < baseCells.length; i++) {
+		if (i % 256 === 255) yield;
+		const { polygon } = standIn.get(baseCells[i]!) ?? baseCells[i]!;
+		if (Object.isFrozen(polygon)) {
+			// Cells of a previous mesh: register their points so that children reuse them.
+			for (const point of polygon) points.register(point);
+		} else {
+			const owned = polygon as Point2[];
+			for (let k = 0; k < owned.length; k++) owned[k] = points.intern(owned[k]![0], owned[k]![1]);
+		}
+	}
+	yield;
 	const packer = createLinkPacker(leafCells);
 	const sharedChartLength = new Float64Array(leafCells.length);
 	const parent = Uint32Array.from(leafCells.keys());
@@ -960,12 +1120,19 @@ function* meshFromCellsSteps(
 		packer.add(ia, ib, edges, acrossSeam);
 		sharedChartLength[ia]! += totalChart;
 		sharedChartLength[ib]! += totalChart;
+		join(ia, ib);
+	};
+	const join = (ia: number, ib: number): void => {
 		const ra = find(ia);
 		const rb = find(ib);
 		parent[Math.max(ra, rb)] = Math.min(ra, rb);
 	};
 	let visited = 0;
+	/** Leaves whose links or outline may differ from those of the earlier mesh. */
+	const open = new Uint8Array(leafCells.length).fill(1);
+	yield* settleKeptLinks({ byChart, earlier, leafCells, open, copy: packer.copy, join });
 	for (const group of byChart.values()) {
+		if (group.every((leaf) => !open[leaf])) continue;
 		const sorted = [...group].sort(
 			(a, b) => leafCells[a]!.bounds.uMin - leafCells[b]!.bounds.uMin || a - b,
 		);
@@ -977,7 +1144,11 @@ function* meshFromCellsSteps(
 		for (let i = 0; i < sorted.length; i++) {
 			if (++visited % 16 === 0) yield;
 			for (const j of grid.query(boxes[i]!, 1e-9))
-				if (j > i && connects(leafCells[sorted[i]!]!, leafCells[sorted[j]!]!))
+				if (
+					j > i &&
+					(open[sorted[i]!] || open[sorted[j]!]) &&
+					connects(leafCells[sorted[i]!]!, leafCells[sorted[j]!]!)
+				)
 					linkIfShared(sorted[i]!, sorted[j]!, false);
 		}
 	}
@@ -1022,19 +1193,41 @@ function* meshFromCellsSteps(
 	yield;
 	// Freshly built cells are owned and updated in place. Immutable cells of an
 	// earlier mesh are replaced only when a value changed.
-	const finalLeaf = new Map<ReceiverCell, ReceiverCell>();
 	for (let i = 0; i < leafCells.length; i++) {
 		if (i % 256 === 255) yield;
 		const cell = leafCells[i]!;
 		const connectedComponentId = componentIdOf.get(find(i))!;
-		const boundary = sharedChartLength[i]! < polygonPerimeter(cell.polygon) - 1e-8;
+		const boundary = open[i]
+			? sharedChartLength[i]! < polygonPerimeter(cell.polygon) - 1e-8
+			: cell.boundary;
 		if (!Object.isFrozen(cell)) Object.assign(cell, { connectedComponentId, boundary });
-		else if (cell.connectedComponentId !== connectedComponentId || cell.boundary !== boundary)
-			finalLeaf.set(cell, { ...cell, connectedComponentId, boundary });
+		else if (cell.connectedComponentId !== connectedComponentId || cell.boundary !== boundary) {
+			leafCells[i] = { ...cell, connectedComponentId, boundary };
+			standIn.set(cell, leafCells[i]!);
+		}
 	}
-	const cells = finalLeaf.size
-		? baseCells.map((cell) => finalLeaf.get(cell) ?? cell)
-		: [...baseCells];
+	const current = (cell: ReceiverCell): ReceiverCell => {
+		const own = standIn.get(cell);
+		return own ? (standIn.get(own) ?? own) : cell;
+	};
+	const cells = standIn.size ? baseCells.map(current) : [...baseCells];
+	yield;
+	const charts = new Map<string, ReceiverChart>();
+	for (const [key, group] of byChart) {
+		yield;
+		const own = group.map((leaf) => leafCells[leaf]!);
+		const kept = earlier.get(key)?.chart;
+		if (kept?.cells.length === own.length && own.every((cell, i) => cell === kept.cells[i])) {
+			charts.set(key, kept);
+			continue;
+		}
+		charts.set(key, {
+			cells: Object.freeze(own),
+			sources: own.map(sourceOf),
+			bytes: yield* plainDataAccountedSteps(own),
+			support: null,
+		});
+	}
 	const leaves = cells.filter((cell) => cell.isLeaf);
 	const draft = {
 		contract: 'g4-receiver-mesh/v1' as const,
@@ -1051,7 +1244,19 @@ function* meshFromCellsSteps(
 		estimatedBytes: 0,
 	};
 	yield;
-	draft.estimatedBytes = (yield* plainDataAccountedSteps(draft)) + links.bytes;
+	// Charts are counted one by one, and their cells once; ids are those of the cells.
+	draft.estimatedBytes =
+		links.bytes +
+		(yield* plainDataAccountedSteps({
+			...draft,
+			cells: cells.filter((cell) => !cell.isLeaf),
+			leafIds: [],
+			components: components.map((part) => ({ ...part, cellIds: [], chartKeys: [] })),
+		})) +
+		[...charts.values()].reduce((sum, chart) => sum + chart.bytes, 0) +
+		// The three lists of the leaves, and the chart names of the components.
+		ACCOUNT_SLOT_BYTES *
+			(3 * leafCells.length + components.reduce((n, part) => n + part.chartKeys.length, 0));
 	// Freeze in small steps so that large meshes never hold up a frame.
 	for (let i = 0; i < cells.length; i++) {
 		if (i % 64 === 63) yield;
@@ -1067,9 +1272,91 @@ function* meshFromCellsSteps(
 		cellById: null,
 		sourceByBaseCellId: new Map(meta.sourceByBaseCellId),
 		provedSeams: meta.provedSeamMap,
+		charts,
 	});
+	const known = recentMeshes.filter((ref) => ref.deref());
+	recentMeshes.splice(0, Infinity, new WeakRef(mesh), ...known.slice(0, RECENT_MESHES - 1));
 	return mesh;
 }
+
+/**
+ * Takes over the links between cells that stay among cells that stay, and closes those cells. Open
+ * stay the new ones, their neighbours, and the neighbours that a cell of the earlier mesh lost.
+ */
+function* settleKeptLinks(input: {
+	readonly byChart: ReadonlyMap<string, readonly number[]>;
+	readonly earlier: ReadonlyMap<string, EarlierChart>;
+	readonly leafCells: readonly ReceiverCell[];
+	readonly open: Uint8Array;
+	readonly copy: (links: PackedFaceLinks, k: number, a: number, b: number) => void;
+	readonly join: (a: number, b: number) => void;
+}): Generator<void, void, void> {
+	const { byChart, earlier, leafCells, open } = input;
+	/** Per earlier mesh, the new position of each of its leaves; -1 where it has none here. */
+	const stays = new Map<PackedFaceLinks, Int32Array>();
+	const reads = new Map<PackedFaceLinks, Uint8Array>();
+	for (const [key, { links, chart, at, same }] of earlier) {
+		yield;
+		const group = byChart.get(key)!;
+		let to = stays.get(links);
+		if (!to) {
+			stays.set(links, (to = new Int32Array(links.leaves.length).fill(-1)));
+			reads.set(links, new Uint8Array(links.leaves.length));
+		}
+		const read = reads.get(links)!;
+		const place = new Uint32Array(chart.cells.length);
+		// Both lists ascend by id, so one walk finds the chart's leaves among those of the mesh.
+		for (let k = 0, from = 0; k < chart.cells.length; k++) {
+			const { cellId } = chart.cells[k]!;
+			let end = links.leaves.length;
+			while (from < end) {
+				const middle = (from + end) >> 1;
+				if (links.leaves[middle]!.cellId < cellId) from = middle + 1;
+				else end = middle;
+			}
+			read[from] = 1;
+			to[from] = -1;
+			place[k] = from;
+		}
+		for (let i = 0; i < group.length; i++) {
+			if (at[i]! < 0) continue;
+			to[place[at[i]!]!] = group[i]!;
+			open[group[i]!] = 0;
+		}
+		if (same === group.length) continue;
+		// A new cell may touch any cell beside it.
+		const boxes = group.map((leaf) => chartBoxOf(leafCells[leaf]!));
+		const grid = createChartBoxIndex(boxes);
+		for (let i = 0; i < group.length; i++) {
+			if (at[i]! >= 0) continue;
+			for (const j of grid.query(boxes[i]!, 1e-9)) open[group[j]!] = 1;
+		}
+	}
+	for (const [links, to] of stays) {
+		const read = reads.get(links)!;
+		for (let k = 0; k < links.cellA.length; k++) {
+			if (k % 8192 === 8191) yield;
+			const [a, b] = [links.cellA[k]!, links.cellB[k]!];
+			if (!read[a]) continue;
+			if (to[a]! < 0 !== to[b]! < 0) open[Math.max(to[a]!, to[b]!)] = 1;
+		}
+	}
+	for (const [links, to] of stays)
+		for (let k = 0; k < links.cellA.length; k++) {
+			if (k % 8192 === 8191) yield;
+			const [a, b] = [to[links.cellA[k]!]!, to[links.cellB[k]!]!];
+			if (a < 0 || b < 0 || open[a] || open[b]) continue;
+			input.copy(links, k, a, b);
+			input.join(a, b);
+		}
+}
+
+const chartBoxOf = ({ bounds }: ReceiverCell): ChartBox => ({
+	minU: bounds.uMin,
+	maxU: bounds.uMax,
+	minV: bounds.vMin,
+	maxV: bounds.vMax,
+});
 
 function supportChartId(chart: LeafChartDomain): string {
 	if (chart.kind === 's1-chart') return chart.chartId;
@@ -1286,7 +1573,7 @@ export async function prepareReceiverMeshSupportCooperative(
 ): Promise<boolean> {
 	const runtime = REGISTERED_MESHES.get(mesh);
 	if (!runtime || REGISTERED_MESH_SUPPORT.has(mesh)) return true;
-	const steps = receiverMeshSupportSteps(mesh, runtime.sourceByBaseCellId);
+	const steps = receiverMeshSupportSteps(mesh, runtime.charts);
 	while (!steps.next().done) {
 		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return false;
 	}
@@ -1302,41 +1589,129 @@ const SUPPORT_TILE_CELLS = 4;
 
 function* receiverMeshSupportSteps(
 	mesh: ReceiverMesh,
-	sourceByBaseCellId: ReadonlyMap<string, CoverageSource>,
+	charts: ReadonlyMap<string, ReceiverChart>,
 ): Generator<void, void, void> {
-	const diagnostics: ReceiverMeshSupportDiagnostic[] = [];
-	const entries: ReceiverMeshSupportEntry[] = [];
+	const parts: ChartSupport['parts'][number][] = [];
 	let bytes = 0;
-	const leaves = mesh.cells
-		.filter((cell) => cell.isLeaf)
-		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
-	const groups = new Map<string, ReceiverCell[]>();
-	let grouped = 0;
-	for (const cell of leaves) {
-		if (++grouped % 64 === 0) yield;
-		const key = encodeCanonicalTuple([
-			'g4-support-group/v1',
-			cell.chartKey,
-			cell.barrierGroup,
-			cell.chartAreaScaleM2,
-		]);
-		const group = groups.get(key) ?? [];
-		group.push(cell);
-		groups.set(key, group);
+	for (const chart of charts.values()) {
+		chart.support ??= yield* chartSupportSteps(chart, mesh.partitionGeneration);
+		parts.push(...chart.support.parts);
+		bytes += chart.support.bytes;
 	}
-	for (const [, cells] of [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-		if (cells.length === 0) continue;
+	parts.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+	const entries = parts.flatMap(({ entry }) => entry ?? []);
+	for (const { index } of entries) bindSupportIndexPartition(index, mesh.partitionGeneration);
+	const registration: ReceiverMeshSupportRegistration = Object.freeze({
+		entries: Object.freeze(entries),
+		indexes: Object.freeze(entries.map((entry) => entry.index)),
+		diagnostics: Object.freeze(parts.flatMap(({ diagnostic }) => diagnostic ?? [])),
+		bytes,
+	});
+	REGISTERED_MESH_SUPPORT.set(mesh, registration);
+}
+
+/** Names a chart by its cells and what covers them. Only a classifier has no name but its mesh. */
+function* chartNameSteps(
+	{ cells, sources }: ReceiverChart,
+	partitionGeneration: string,
+): Generator<void, string, void> {
+	const classified = sources.some((source) => source?.kind === 'quadrature');
+	const cuts = sources.flatMap((source) => (source?.kind === 'polygons' ? [source.polygons] : []));
+	const cut = sources.map((source) => (source?.kind === 'polygons' ? 1 : 0));
+	/** What cells share, once each. */
+	const owners = new Map<string, number>();
+	const ownerOf = cells.map(({ meshRevision, barrierGroup }) => {
+		const owner = encodeCanonicalTuple([meshRevision, barrierGroup]);
+		if (!owners.has(owner)) owners.set(owner, owners.size);
+		return owners.get(owner)!;
+	});
+	yield;
+	const digest = yield* digestCanonicalTablesSteps(
+		[
+			'g4-receiver-chart/v1',
+			cells[0]!.chartKey,
+			classified ? partitionGeneration : null,
+			[...owners.keys()],
+		],
+		[
+			{
+				count: cells.length,
+				row: (i) => {
+					const cell = cells[i]!;
+					const { uMin, uMax, vMin, vMax } = cell.bounds;
+					return [
+						cell.cellId,
+						ownerOf[i]!,
+						cut[i]!,
+						cell.chartAreaScaleM2,
+						cell.coveredAreaM2,
+						cell.coverageErrorM2,
+						cell.supportErrorM2,
+						uMin,
+						uMax,
+						vMin,
+						vMax,
+						...cell.polygon.flat(),
+					];
+				},
+			},
+			...cuts.map((polygons) => ({
+				count: polygons.length,
+				row: (i: number) => polygons[i]!.flat(),
+			})),
+		],
+	);
+	return `g4-receiver-chart:${digest}`;
+}
+
+/** The support of one chart, one index per barrier group. It depends on nothing outside the chart. */
+function* chartSupportSteps(
+	chart: ReceiverChart,
+	partitionGeneration: string,
+): Generator<void, ChartSupport, void> {
+	const name = yield* chartNameSteps(chart, partitionGeneration);
+	const sourceByBaseCellId = new Map(
+		chart.cells.flatMap((cell, i) => {
+			const source = chart.sources[i];
+			return source ? [[cell.baseCellId, source] as const] : [];
+		}),
+	);
+	const parts: ChartSupport['parts'][number][] = [];
+	let bytes = 0;
+	const keys = new Map<string, string>();
+	const groups = new Map<string, ReceiverCell[]>();
+	for (const cell of chart.cells) {
+		const group = `${cell.chartAreaScaleM2} ${cell.barrierGroup}`;
+		let key = keys.get(group);
+		if (key === undefined) {
+			key = encodeCanonicalTuple([
+				'g4-support-group/v1',
+				cell.chartKey,
+				cell.barrierGroup,
+				cell.chartAreaScaleM2,
+			]);
+			keys.set(group, key);
+			groups.set(key, []);
+		}
+		groups.get(key)!.push(cell);
+	}
+	yield;
+	for (const [key, cells] of groups) {
 		const first = cells[0]!;
 		const diagnostic = (reason: string, message: string): void => {
-			diagnostics.push(
-				Object.freeze({
+			parts.push({
+				key,
+				entry: null,
+				diagnostic: Object.freeze({
 					chartKey: first.chartKey,
 					barrierGroup: first.barrierGroup,
 					reason,
 					message,
 				}),
-			);
+			});
 		};
+		const add = (entry: ReceiverMeshSupportEntry) =>
+			parts.push({ key, entry: Object.freeze(entry), diagnostic: null });
 		const scale = first.chartAreaScaleM2;
 		const uniformScale = cells.every(
 			(cell) => Math.abs(cell.chartAreaScaleM2 - scale) <= 1e-9 * Math.max(1, scale),
@@ -1374,8 +1749,8 @@ function* receiverMeshSupportSteps(
 			continue;
 		}
 		const context = {
-			geometryKey: `g4-receiver-mesh:${mesh.partitionGeneration}`,
-			supportRevision: mesh.coverageRevision,
+			geometryKey: name,
+			supportRevision: 'g4-chart-support/v1',
 			domainKey: first.domainKey,
 			occurrencePath: first.occurrencePath,
 			meshRevision: first.meshRevision,
@@ -1395,30 +1770,21 @@ function* receiverMeshSupportSteps(
 		const countExplicit = (index: SupportIndex) =>
 			plainDataAccountedSteps(supportIndexRetained(index));
 		if (cells.some((cell) => isRegularCell(cell, hasSource(cell)))) {
-			const regular = yield* regularSupportSteps(
-				context,
-				cells,
-				mesh.partitionGeneration,
-				hasSource,
-				(cell) => {
-					const built = supportFacesForCell(cell, sourceByBaseCellId.get(cell.baseCellId));
-					return built.ok ? built.faces : null;
-				},
-			);
+			const regular = yield* regularSupportSteps(context, cells, name, hasSource, (cell) => {
+				const built = supportFacesForCell(cell, sourceByBaseCellId.get(cell.baseCellId));
+				return built.ok ? built.faces : null;
+			});
 			if (regular) {
-				bindSupportIndexPartition(regular.index, mesh.partitionGeneration);
 				bytes += regular.gridBytes;
 				if (regular.irregular) bytes += yield* countExplicit(regular.irregular);
-				entries.push(
-					Object.freeze({
-						chartKey: first.chartKey,
-						barrierGroup: first.barrierGroup,
-						context,
-						cells,
-						index: regular.index,
-						restriction: regular.restriction,
-					}),
-				);
+				add({
+					chartKey: first.chartKey,
+					barrierGroup: first.barrierGroup,
+					context,
+					cells,
+					index: regular.index,
+					restriction: regular.restriction,
+				});
 				continue;
 			}
 		}
@@ -1445,26 +1811,17 @@ function* receiverMeshSupportSteps(
 			diagnostic(indexResult.reason, indexResult.message);
 			continue;
 		}
-		bindSupportIndexPartition(indexResult.index, mesh.partitionGeneration);
 		bytes += yield* countExplicit(indexResult.index);
-		entries.push(
-			Object.freeze({
-				chartKey: first.chartKey,
-				barrierGroup: first.barrierGroup,
-				context: forestResult.forest.context,
-				cells,
-				index: indexResult.index,
-				restriction: () => explicitRestriction(indexResult.index),
-			}),
-		);
+		add({
+			chartKey: first.chartKey,
+			barrierGroup: first.barrierGroup,
+			context: forestResult.forest.context,
+			cells,
+			index: indexResult.index,
+			restriction: () => explicitRestriction(indexResult.index),
+		});
 	}
-	const registration: ReceiverMeshSupportRegistration = Object.freeze({
-		entries: Object.freeze(entries),
-		indexes: Object.freeze(entries.map((entry) => entry.index)),
-		diagnostics: Object.freeze(diagnostics),
-		bytes,
-	});
-	REGISTERED_MESH_SUPPORT.set(mesh, registration);
+	return { parts, bytes };
 }
 
 /**
@@ -1478,7 +1835,7 @@ export function getRegisteredReceiverMeshSupport(
 	const runtime = REGISTERED_MESHES.get(mesh);
 	if (!runtime) return null;
 	if (!REGISTERED_MESH_SUPPORT.has(mesh))
-		drainSteps(receiverMeshSupportSteps(mesh, runtime.sourceByBaseCellId));
+		drainSteps(receiverMeshSupportSteps(mesh, runtime.charts));
 	return REGISTERED_MESH_SUPPORT.get(mesh) ?? null;
 }
 
@@ -2183,6 +2540,31 @@ function* refineReceiverMeshSteps(
 			createdCells: created.length,
 		}),
 	};
+}
+
+const DOMAIN_LEAVES = new WeakMap<ReceiverCell, DomainLeaf>();
+
+/** A cell as the domain knows it. The same cell always gives the same leaf, checked once. */
+export function domainLeafOf(cell: ReceiverCell): DomainLeaf {
+	let leaf = DOMAIN_LEAVES.get(cell);
+	if (!leaf) {
+		leaf = freezeDomainLeaf({
+			leafId: cell.cellId,
+			domainKey: cell.domainKey,
+			occurrencePath: cell.occurrencePath,
+			meshRevision: cell.meshRevision,
+			side: cell.side,
+			component: cell.component,
+			chart: cell.chart,
+			bounds: cell.bounds,
+			geometricAreaM2: cell.geometricAreaM2,
+			coveredAreaM2: cell.coveredAreaM2,
+			supportErrorM2: cell.supportErrorM2,
+			coverageStatus: cell.coverageStatus,
+		});
+		DOMAIN_LEAVES.set(cell, leaf);
+	}
+	return leaf;
 }
 
 export function receiverMeshLeaves(mesh: ReceiverMesh): readonly ReceiverCell[] {

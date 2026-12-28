@@ -12,6 +12,7 @@ import {
 	openWs6TerminalTargetsSteps,
 	scaleWs6TerminalTargets,
 	sealWs6TerminalTargetsSteps,
+	validWs6SealedTerminalTargets,
 	ws6GainsBreakTargets,
 	Ws6CasterScreenTally,
 	type Ws6TerminalTargets,
@@ -233,7 +234,7 @@ describe('WS6 terminal checks', () => {
 		const irrational = (i: number) => Math.sqrt(i + 2) * 1e-7;
 		const many: Ws6TerminalTargets = {
 			...targets,
-			objectives: Array.from({ length: 200 }, (_, i) => ({
+			objectives: Array.from({ length: 2000 }, (_, i) => ({
 				...targets.objectives[i % 2]!,
 				objectiveId: `o${i}`,
 				scaleBySource: [irrational(i), irrational(i) / 3],
@@ -244,9 +245,28 @@ describe('WS6 terminal checks', () => {
 		let step = steps.next();
 		for (; !step.done; step = steps.next()) pauses += 1;
 		const sealed = step.value!;
-		expect(pauses).toBeGreaterThan(200 / 32);
-		expect(sealed.bytes.buffer.byteLength).toBe(sealed.ends.at(-1));
+		expect(pauses).toBeGreaterThan(5);
+		expect(sealed.bytes.buffer.byteLength - sealed.ends.at(-1)!).toBeLessThan(4);
+		expect(validWs6SealedTerminalTargets(sealed)).toBe(true);
 		expect(drainSteps(openWs6TerminalTargetsSteps(sealed))).toEqual(many);
+		// The same after a message has put the bytes elsewhere.
+		const shifted = new Uint8Array(sealed.bytes.length + 4);
+		shifted.set(sealed.bytes, 4);
+		expect(drainSteps(openWs6TerminalTargetsSteps({ ...sealed, bytes: shifted.subarray(4) }))).toEqual(many);
+		// Objectives over the same leaves share one list, and every number counts.
+		expect(new Set(drainSteps(openWs6TerminalTargetsSteps(sealed)).objectives.map((o) => o.leaves)).size).toBe(2);
+		const digestWith = (change: object) =>
+			drainSteps(sealWs6TerminalTargetsSteps({ ...many, objectives: many.objectives.map((o, i) => (i === 7 ? { ...o, ...change } : o)) }))?.digest;
+		const seventh = many.objectives[7]!;
+		for (const change of [
+			{ objectiveId: 'other' },
+			{ channel: seventh.channel + 1 },
+			{ fraction: seventh.fraction * (1 + 1e-15) },
+			{ floorBySource: seventh.floorBySource.map((v) => v + 1e-12) },
+			{ leaves: [...seventh.leaves].reverse() },
+		])
+			expect(Object.keys(change).concat(digestWith(change)!)).not.toContain(sealed.digest);
+		expect(digestWith({ leaves: seventh.leaves.map(() => many.leafCount) })).toBeUndefined();
 		expect(drainSteps(sealWs6TerminalTargetsSteps(many))!.digest).toBe(sealed.digest);
 		const moved = { ...many, objectives: [...many.objectives].reverse() };
 		expect(drainSteps(sealWs6TerminalTargetsSteps(moved))!.digest).not.toBe(sealed.digest);

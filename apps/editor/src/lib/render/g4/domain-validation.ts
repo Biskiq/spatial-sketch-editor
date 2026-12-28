@@ -6,6 +6,7 @@ import {
 	encodeCanonicalTuple,
 	issue,
 	isFiniteNumber,
+	freezeContract,
 	isNonEmptyString,
 	isNonNegativeFinite,
 	isNonNegativeInteger,
@@ -19,7 +20,26 @@ import type { DomainLeaf, SupportCoverageStatus, SupportRectBounds } from './dom
 import { acceptedSnapshotKey, type AcceptedSnapshot, type ParticipantTransform } from './snapshot';
 import { IMPLICIT_MATERIAL_GROUP } from './surface-address';
 
+const CHART_KEYS = new WeakMap<DomainLeaf, string>();
+const FROZEN_LEAVES = new WeakSet<object>();
+
+/** A leaf that can never change. One that this returned is returned as it is. */
+export function freezeDomainLeaf(leaf: DomainLeaf): DomainLeaf {
+	if (FROZEN_LEAVES.has(leaf)) return leaf;
+	const frozen = freezeContract(leaf);
+	FROZEN_LEAVES.add(frozen);
+	return frozen;
+}
+
 export function chartKeyOfLeaf(leaf: DomainLeaf): string {
+	const known = CHART_KEYS.get(leaf);
+	if (known !== undefined) return known;
+	const key = encodedChartKey(leaf);
+	if (FROZEN_LEAVES.has(leaf)) CHART_KEYS.set(leaf, key);
+	return key;
+}
+
+function encodedChartKey(leaf: DomainLeaf): string {
 	if (leaf.chart.kind === 's1-chart')
 		return encodeCanonicalTuple([
 			leaf.domainKey,
@@ -44,6 +64,26 @@ export function chartKeyOfLeaf(leaf: DomainLeaf): string {
 function rectsOverlapHalfOpen(a: SupportRectBounds, b: SupportRectBounds): boolean {
 	return a.uMin < b.uMax && b.uMin < a.uMax && a.vMin < b.vMax && b.vMin < a.vMax;
 }
+
+/**
+ * Leaves found valid in all that is their own, and lists of leaves of one chart found not to overlap,
+ * by the first of them. Neither can change once frozen, so neither is checked twice.
+ */
+const VALID_LEAVES = new WeakSet<object>();
+const APART = new WeakMap<DomainLeaf, readonly DomainLeaf[]>();
+
+const knownValid = (
+	raw: unknown,
+	participants: ReadonlyMap<string, ParticipantTransform>,
+	seenLeafIds: Set<string>,
+): DomainLeaf | null => {
+	if (typeof raw !== 'object' || raw === null || !VALID_LEAVES.has(raw)) return null;
+	const leaf = raw as DomainLeaf;
+	if (seenLeafIds.has(leaf.leafId)) return null;
+	if (participants.get(leaf.occurrencePath)?.meshRevision !== leaf.meshRevision) return null;
+	seenLeafIds.add(leaf.leafId);
+	return leaf;
+};
 
 function validateDomainLeaf(
 	raw: unknown,
@@ -285,14 +325,13 @@ export function* validateDomainPartitionSteps(
 	const leaves: readonly unknown[] = partitionInput.leaves;
 	for (let index = 0; index < leaves.length; index++) {
 		if (index % DOMAIN_STEP_LEAVES === DOMAIN_STEP_LEAVES - 1) yield;
-		const leaf = validateDomainLeaf(
-			leaves[index],
-			`${path}.leaves[${index}]`,
-			participants,
-			seenLeafIds,
-			issues,
-		);
-		if (!leaf) continue;
+		let leaf = knownValid(leaves[index], participants, seenLeafIds);
+		if (!leaf) {
+			const base = `${path}.leaves[${index}]`;
+			leaf = validateDomainLeaf(leaves[index], base, participants, seenLeafIds, issues);
+			if (!leaf) continue;
+			if (FROZEN_LEAVES.has(leaf)) VALID_LEAVES.add(leaf);
+		}
 		const key = chartKeyOfLeaf(leaf);
 		const group = byChartDomain.get(key);
 		if (group) group.push({ leaf, index });
@@ -301,6 +340,10 @@ export function* validateDomainPartitionSteps(
 	// A regular base puts thousands of leaves in one chart, too many to compare in pairs.
 	for (const group of byChartDomain.values()) {
 		yield;
+		const first = group[0]!.leaf;
+		const apart = APART.get(first);
+		if (apart?.length === group.length && group.every(({ leaf }, i) => leaf === apart[i])) continue;
+		const issuesBefore = issues.length;
 		const boxes = group.map(({ leaf: { bounds } }) => ({
 			minU: bounds.uMin,
 			maxU: bounds.uMax,
@@ -323,6 +366,11 @@ export function* validateDomainPartitionSteps(
 					);
 			}
 		}
+		if (issues.length === issuesBefore && group.every(({ leaf }) => VALID_LEAVES.has(leaf)))
+			APART.set(
+				first,
+				group.map(({ leaf }) => leaf),
+			);
 	}
 	return issues;
 }

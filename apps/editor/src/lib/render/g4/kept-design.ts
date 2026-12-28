@@ -188,10 +188,16 @@ export function* fitTargetsSteps(
 		moved.push(now === undefined ? undefined : place.get(now));
 	}
 	const objectives: Ws6TerminalObjective[] = [];
+	/** Objectives share their lists of leaves, before and after. */
+	const lists = new Map<readonly number[], number[]>();
 	for (const [i, objective] of targets.objectives.entries()) {
 		if (i % 256 === 0) yield;
-		const leaves = objective.leaves.map((leaf) => moved[leaf]).filter((leaf) => leaf !== undefined);
-		if (new Set(leaves).size !== objective.leaves.length) return null;
+		let leaves = lists.get(objective.leaves);
+		if (!leaves) {
+			leaves = objective.leaves.map((leaf) => moved[leaf]).filter((leaf) => leaf !== undefined);
+			if (new Set(leaves).size !== objective.leaves.length) return null;
+			lists.set(objective.leaves, leaves);
+		}
 		objectives.push({
 			...objective,
 			leaves,

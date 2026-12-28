@@ -34,6 +34,9 @@ export type ReceiverFace = Omit<ReceiverFaceLink, 'linkId'>;
 
 const PACKED_LINKS = new WeakMap<ReceiverMesh, PackedFaceLinks>();
 
+export const packedLinksOf = (mesh: ReceiverMesh): PackedFaceLinks | undefined =>
+	PACKED_LINKS.get(mesh);
+
 export function packedLinkBytes(mesh: ReceiverMesh): number {
 	return PACKED_LINKS.get(mesh)?.bytes ?? 0;
 }
@@ -56,6 +59,15 @@ export function createLinkPacker(leaves: readonly ReceiverCell[]) {
 			seams.push(acrossSeam ? 1 : 0);
 			for (const { lengthChart, startChart, endChart } of edges)
 				numbers.push(lengthChart * scale, startChart[0], startChart[1], endChart[0], endChart[1]);
+		},
+		/** Link `k` of an earlier mesh, whose cells `a` and `b` are the same. */
+		copy(links: PackedFaceLinks, k: number, a: number, b: number): void {
+			const from = links.edgeStart[k]!;
+			const to = links.edgeStart[k + 1]!;
+			pairs.push(Math.min(a, b), Math.max(a, b));
+			counts.push(to - from);
+			seams.push(links.acrossProvedSeam[k]!);
+			for (let e = from * EDGE_STRIDE; e < to * EDGE_STRIDE; e++) numbers.push(links.edges[e]!);
 		},
 		*finish(): Generator<void, PackedFaceLinks, void> {
 			const n = counts.length;

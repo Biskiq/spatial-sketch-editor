@@ -15,6 +15,7 @@ import { ws6OperatorOf, type Ws6FieldOperators } from './caustic-producer';
 import {
 	widerWs6OperatorSteps,
 	ws6NeumannOperatorFromMeshSteps,
+	type Ws6KeptTopologies,
 	type Ws6NeumannOperator,
 	type Ws6NeumannOperatorResult,
 } from './ws6-reconstruction';
@@ -26,6 +27,7 @@ export function* createUFieldSmootherSteps(input: {
 	readonly broadSources: ReadonlySet<string>;
 	/** Which response a cell has; cells without moments share one group. */
 	readonly responseOf: (cellId: string) => number;
+	readonly topologies?: Ws6KeptTopologies;
 	readonly helpers?: (() => readonly LaneHelper[]) | undefined;
 	/** Light of surfaces that an edit left as they were. */
 	readonly kept?: KeptLanes | undefined;
@@ -56,6 +58,7 @@ export function* createUFieldSmootherSteps(input: {
 			topologyRevision: mesh.partitionGeneration,
 			barrierRevision: 'u-response',
 			barrierOf: responseOf,
+			...(input.topologies ? { kept: input.topologies } : {}),
 		});
 		if (!split.ok) return split;
 		base = split.operator;
