@@ -489,6 +489,11 @@ export type CausticReport = {
 	readonly reconciliation?: Ws6TerminalReconciliation | null;
 	/** Production unseen-stratum accounting for required casters/sheets and pilot flags. */
 	readonly strata?: Ws6ProductionStrataReport | null;
+	/** Present when a bounded worker reply elided oversized optional D5 tables; full tables stay in the in-process report and terminal observers. */
+	readonly transportElision?: {
+		readonly elided: readonly ('baselineInventory' | 'reconciliation' | 'strata')[];
+		readonly rowLimit: number;
+	};
 	/** Coverage gap trace from actual inputs, refusals and fallbacks to the drawn result. */
 	readonly coverage?: Ws6CoverageReport | null;
 	/** Geometry launch-guide key bound into guided transport, when applied. */
