@@ -167,6 +167,10 @@ import {
 } from './ws6-terminal-checks';
 import { buildWs6BaselineInventory, type Ws6BaselineInventory } from './ws6-baseline-inventory';
 import {
+	replicateSlotValues,
+	type Ws6TechniqueReplicates,
+} from './ws6-attribution';
+import {
 	ws6ValidationAllocationSteps,
 	type Ws6ValidationAllocation,
 	type Ws6ValidationAllocationSource,
@@ -3973,11 +3977,17 @@ async function runProductionSession(
 			const gatherVarBySource: (readonly number[] | null)[] = [];
 			const planarVarBySource: (readonly number[] | null)[] = [];
 			const gatherScaleBySource: (readonly number[] | null)[] = [];
+			const replicateTechniques: Ws6TechniqueReplicates[] = [];
 			const planarScaleBySource: (readonly number[] | null)[] = [];
 			for (const sourceId of targets.sourceIds) {
 				yield undefined;
 				const tallies = stayed?.late.light.tallies.get(sourceId);
-				if (tallies && !observers.onTerminalBreakdown && !observers.onTerminalInventory) {
+				if (
+					tallies &&
+					!observers.onTerminalBreakdown &&
+					!observers.onTerminalInventory &&
+					!observers.onTerminalReplicates
+				) {
 					// The GPU has found the spread of every slot, of all kinds of light together.
 					const variance = Array.from(tallies.variance.subarray(3));
 					if (!variance.every(Number.isFinite)) return null;
@@ -4019,6 +4029,35 @@ async function runProductionSession(
 				planarVarBySource.push(planarMoments ? planarMoments.variance : null);
 				gatherScaleBySource.push(gathered ? gathered.scale : null);
 				planarScaleBySource.push(planarMoments ? planarMoments.scale : null);
+				if (observers.onTerminalReplicates) {
+					const forwardSlots = sums ? replicateSlotValues(targets, sums) : null;
+					if (forwardSlots)
+						replicateTechniques.push({
+							sourceId,
+							technique: 'forward',
+							roots: sums!.roots,
+							slots: forwardSlots,
+						});
+					const gatherBatches = !stayed ? light?.batches : null;
+					const gatherSlots = gatherBatches ? replicateSlotValues(targets, gatherBatches) : null;
+					if (gatherSlots)
+						replicateTechniques.push({
+							sourceId,
+							technique: 'gather',
+							roots: gatherBatches!.roots,
+							slots: gatherSlots,
+						});
+					const planarSlots = planarRes
+						? replicateSlotValues(targets, planarRes.replicateSums)
+						: null;
+					if (planarSlots)
+						replicateTechniques.push({
+							sourceId,
+							technique: 'planar',
+							roots: planarRes!.replicateSums.roots,
+							slots: planarSlots,
+						});
+				}
 				// Photons, gathered samples, and planar-word draws are independent, so variances add.
 				// Note: the blind `allocate` pilot already includes planar words in `scaleBySource`
 				// (whereas `gathered` sheets are excluded from the pilot), so ONLY `gathered.scale`
@@ -4105,6 +4144,14 @@ async function runProductionSession(
 					slots ?? (varianceBySource[s] ?? []).map(() => 0),
 				),
 			};
+			if (observers.onTerminalReplicates)
+				observers.onTerminalReplicates({
+					targets,
+					designEpoch: productionDesignEpoch,
+					planKey: plan?.planKey ?? null,
+					techniques: replicateTechniques,
+					...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
+				});
 			return {
 				varianceBySource,
 				...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
@@ -4642,7 +4689,12 @@ async function runProductionSession(
 				signed,
 				sources,
 				slots,
-				whole: Boolean(targets && (observers.onTerminalBreakdown || observers.onTerminalInventory)),
+				whole: Boolean(
+						targets &&
+							(observers.onTerminalBreakdown ||
+								observers.onTerminalInventory ||
+								observers.onTerminalReplicates)
+					),
 				noise: last,
 				stopped: halted,
 			});

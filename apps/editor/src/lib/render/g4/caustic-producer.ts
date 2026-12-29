@@ -36,6 +36,7 @@ import type { AimsBySource, DesignStore } from './kept-design';
 import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { Ws6TerminalReport } from './ws6-terminal-checks';
 import type { Ws6BaselineInventory } from './ws6-baseline-inventory';
+import type { Ws6TerminalReplicates } from './ws6-attribution';
 import { runDirectCausticProduction } from './ws6-caustic-continuation';
 import type { DiffuseJob } from '../diffuse/host';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
@@ -607,6 +608,8 @@ export type CausticProducerObservers = {
 	}) => void;
 	/** Complete six-family inventory at the final seal (evidence only). */
 	readonly onTerminalInventory?: (inventory: Ws6BaselineInventory) => void;
+	/** Per-source, per-technique production replicate values at the final seal (evidence only). */
+	readonly onTerminalReplicates?: (capture: Ws6TerminalReplicates) => void;
 	/** Optional per-objective terminal SE breakdown (evidence only). */
 	readonly onTerminalBreakdown?: (
 		entries: readonly {

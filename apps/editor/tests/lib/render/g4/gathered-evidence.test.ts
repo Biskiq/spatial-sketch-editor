@@ -8,6 +8,7 @@ import {
 import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
 import { mirrorScene } from './stage-6a-fixtures';
 import type { Ws6BaselineInventory } from '$lib/render/g4/ws6-baseline-inventory';
+import { analyzeWs6Attribution, type Ws6TerminalReplicates } from '$lib/render/g4/ws6-attribution';
 
 /** A frosted pane over the floor is all that throws light. */
 async function solve(tag?: string) {
@@ -33,9 +34,13 @@ async function solve(tag?: string) {
 	if (!planned.ok) throw new Error(JSON.stringify(planned).slice(0, 1000));
 	const { plan } = planned;
 	let inventory: Ws6BaselineInventory | null = null;
+	let replicates: Ws6TerminalReplicates | null = null;
 	const opened = await openCausticContinuation({
 		...common,
-		observers: { onTerminalInventory: (value) => (inventory = value) },
+		observers: {
+			onTerminalInventory: (value) => (inventory = value),
+			onTerminalReplicates: (value) => (replicates = value),
+		},
 		job: { ...job, ws6Allocation: planned.allocation },
 		id: 3,
 		continuationId: 'gathered',
@@ -50,14 +55,20 @@ async function solve(tag?: string) {
 		const finalSeal = step === plan.milestones.length - 1;
 		const outcome = await opened.continuation.runStep({ step, ranges, finalSeal });
 		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome).slice(0, 1000));
-		if (finalSeal) return { planned, report: outcome.report, inventory: inventory as Ws6BaselineInventory | null };
+		if (finalSeal)
+			return {
+				planned,
+				report: outcome.report,
+				inventory: inventory as Ws6BaselineInventory | null,
+				replicates: replicates as Ws6TerminalReplicates | null,
+			};
 	}
 	throw new Error('no milestones');
 }
 
 describe('gathered light as evidence', () => {
 	it('judges a frosted pane by the samples of the receivers, and never calls it dark', async () => {
-		const { planned, report, inventory } = await solve();
+		const { planned, report, inventory, replicates } = await solve();
 		const [{ flux, standardError }] = Object.values(report.variability!.perSource) as [{ flux: number; standardError: number }];
 		expect(flux).toBeGreaterThan(0);
 		expect(standardError).toBeGreaterThan(0);
@@ -83,6 +94,12 @@ describe('gathered light as evidence', () => {
 		expect(inventory!.rows).toHaveLength(groups.reduce((total, group) => total + group.objectives, 0));
 		expect(new Set(inventory!.rows.map((row) => row.objectiveId)).size).toBe(inventory!.rows.length);
 		expect(inventory!.rows.every((row) => row.seeds.length === 8 && row.scoredRoots === 32768)).toBe(true);
+		const attribution = analyzeWs6Attribution(replicates!);
+		expect(attribution.arms[0]!.label).toBe('production-independent');
+		expect(attribution.arms[0]!.missed).toBe(
+			groups.reduce((total, group) => total + group.missed, 0),
+		);
+		expect(replicates!.techniques.some((entry) => entry.technique === 'gather' && entry.slots.some((slot) => slot.values.some((value) => value > 0)))).toBe(true);
 		expect(
 			inventory!.families
 				.filter(({ objectives }) => objectives > 0)
