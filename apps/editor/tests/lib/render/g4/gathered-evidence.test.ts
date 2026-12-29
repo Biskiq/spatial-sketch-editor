@@ -83,6 +83,40 @@ describe('gathered light as evidence', () => {
 		expect(charts.unsupported).toBe(0);
 		// The sealed report carries every baseline family by stable physical ID.
 		expect(report.baselineInventory).toEqual(inventory);
+		// D5 production wiring: reconciliation covers every stable ID exactly once and
+		// matches the frozen group counts; required strata and coverage are exposed.
+		expect(report.reconciliation).not.toBeNull();
+		expect(report.reconciliation!.objectives).toHaveLength(inventory!.rows.length);
+		expect(new Set(report.reconciliation!.objectives.map((row) => row.objectiveId)).size).toBe(
+			inventory!.rows.length,
+		);
+		const reconciledCauses = report.reconciliation!.causes.reduce(
+			(total, entry) => total + entry.objectives,
+			0,
+		);
+		expect(reconciledCauses).toBe(inventory!.rows.length);
+		for (const group of groups) {
+			const rows = report.reconciliation!.objectives.filter(
+				(row) => `${row.kind}:${row.regionKind}` === group.group,
+			);
+			expect(rows.filter((row) => row.status === 'missed')).toHaveLength(group.missed);
+			expect(rows.filter((row) => row.status === 'unsupported')).toHaveLength(group.unsupported);
+		}
+		for (const row of inventory!.rows) {
+			const reconciled = report.reconciliation!.objectives.find(
+				(entry) => entry.objectiveId === row.objectiveId,
+			)!;
+			expect(row.status).toBe(reconciled.status);
+			expect(row.cause).toBe(reconciled.cause);
+		}
+		expect(report.strata?.contract).toBe('g4-ws6-production-strata/v1');
+		expect(report.strata!.required).toBeGreaterThan(0);
+		expect(report.strata!.limited.every((id) => report.strata!.strata.some((row) => row.stratumId === id))).toBe(true);
+		expect(report.coverage).toMatchObject({
+			contract: 'g4-ws6-coverage-report/v1',
+			outcome: 'published',
+			drawn: true,
+		});
 		expect(inventory!.families.map(({ family }) => family)).toEqual([
 			'flux:base-tile',
 			'flux:chart-component',

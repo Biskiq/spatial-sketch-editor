@@ -37,6 +37,8 @@ import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { Ws6TerminalReport } from './ws6-terminal-checks';
 import type { Ws6BaselineInventory } from './ws6-baseline-inventory';
 import type { Ws6TerminalReplicates } from './ws6-attribution';
+import type { Ws6TerminalReconciliation } from './ws6-terminal-reconciliation';
+import type { Ws6CoverageReport, Ws6ProductionStrataReport } from './ws6-coverage-accounting';
 import { runDirectCausticProduction } from './ws6-caustic-continuation';
 import type { DiffuseJob } from '../diffuse/host';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
@@ -483,6 +485,12 @@ export type CausticReport = {
 	readonly terminal?: Ws6TerminalReport | null;
 	/** Six-family baseline inventory by stable physical ID; null before the final seal. */
 	readonly baselineInventory?: Ws6BaselineInventory | null;
+	/** D5 causal reconciliation of every terminal objective; null before the final seal. */
+	readonly reconciliation?: Ws6TerminalReconciliation | null;
+	/** Production unseen-stratum accounting for required casters/sheets and pilot flags. */
+	readonly strata?: Ws6ProductionStrataReport | null;
+	/** Coverage gap trace from actual inputs, refusals and fallbacks to the drawn result. */
+	readonly coverage?: Ws6CoverageReport | null;
 	/** Geometry launch-guide key bound into guided transport, when applied. */
 	readonly guideKey?: string | null;
 	readonly sliceTelemetry?: SliceClockStats;

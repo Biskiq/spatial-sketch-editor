@@ -167,6 +167,17 @@ import {
 } from './ws6-terminal-checks';
 import { buildWs6BaselineInventory, type Ws6BaselineInventory } from './ws6-baseline-inventory';
 import {
+	reconcileWs6TerminalChecks,
+	type Ws6TerminalReconciliation,
+} from './ws6-terminal-reconciliation';
+import {
+	buildWs6CoverageReport,
+	buildWs6ProductionStrata,
+	ws6ProductionSupportObserved,
+	type Ws6CoverageReport,
+	type Ws6ProductionStrataReport,
+} from './ws6-coverage-accounting';
+import {
 	replicateSlotValues,
 	type Ws6TechniqueReplicates,
 } from './ws6-attribution';
@@ -1148,6 +1159,13 @@ async function runProductionSession(
 		};
 	let terminalReport: Ws6TerminalReport | null = null;
 	let terminalInventory: Ws6BaselineInventory | null = null;
+	let terminalReconciliation: Ws6TerminalReconciliation | null = null;
+	let terminalStrata: Ws6ProductionStrataReport | null = null;
+	const coverageState: {
+		published: boolean;
+		readbackQualified: boolean;
+		d1Labels: readonly string[];
+	} = { published: false, readbackQualified: true, d1Labels: [] };
 	let measuredInventoryContext: {
 		readonly rootsBySource: readonly (readonly number[])[];
 		readonly forward: readonly (readonly number[])[];
@@ -1155,8 +1173,51 @@ async function runProductionSession(
 		readonly planar: readonly (readonly number[])[];
 	} | null = null;
 	const report = (
-		extra: Partial<Pick<CausticReport, 'memory' | 'variability' | 'reconstruction'>> = {},
-	): CausticReport => ({
+		extra: Partial<Pick<CausticReport, 'memory' | 'variability' | 'reconstruction'>> & {
+			readonly outcome?: 'published' | 'withheld' | 'absent';
+			readonly outcomeReason?: string | null;
+		} = {},
+	): CausticReport => {
+		const outcome = extra.outcome ?? 'withheld';
+		const coverage: Ws6CoverageReport = buildWs6CoverageReport({
+			outcome,
+			outcomeReason: extra.outcomeReason ?? null,
+			published: coverageState.published,
+			readbackQualified: coverageState.readbackQualified,
+			d1Labels: [...coverageState.d1Labels],
+			labels: [...labels],
+			untransported: [...untransported],
+			casterAdmission: casterAdmission.map((entry) => ({
+				caster: entry.caster,
+				kind: entry.kind,
+				admitted: entry.admitted,
+				reason: entry.reason,
+			})),
+			transmissionFallback: labels.has('preview-approx-transmission')
+				? 'preview-approx-transmission'
+				: null,
+			fogCount: job.sources.fog?.length ?? 0,
+			weatherBodies: job.sources.sky?.field.weather?.bodies?.length ?? 0,
+			gathered: gatheredReport.map((entry) => ({
+				sourceId: entry.sourceId,
+				fallbackOverlaps: 0,
+			})),
+			planar: planarReport.map((entry) => ({
+				sourceId: entry.sourceId,
+				fallbackOverlaps: entry.fallbackOverlaps,
+			})),
+			allocationSources: (allocationReport?.sources ?? []).map((entry) => ({
+				sourceId: entry.sourceId,
+				sparse: entry.sparse,
+				unresolvedFlags: entry.unresolvedFlags,
+			})),
+			dispersiveReplay: {
+				required: dispersiveReplayReport.required,
+				admitted: dispersiveReplayReport.admitted,
+				reason: dispersiveReplayReport.reason,
+			},
+		});
+		return {
 		version: CAUSTIC_PRODUCER_VERSION,
 		route,
 		receiverFamilies,
@@ -1201,11 +1262,15 @@ async function runProductionSession(
 		allocation: allocationReport,
 		terminal: terminalReport,
 		baselineInventory: terminalInventory,
+		reconciliation: terminalReconciliation,
+		strata: terminalStrata,
+		coverage,
 		guideKey,
 		sliceTelemetry: sliceTelemetry(),
 		labels: [...labels].sort(),
 		detail,
-	});
+		};
+	};
 	const refuse = (
 		status: 'absent' | 'withheld',
 		reason: string,
@@ -1217,7 +1282,7 @@ async function runProductionSession(
 		if (casterAdmission.some((entry) => entry.kind === 'dielectric'))
 			labels.add('preview-approx-transmission');
 		if (message) detail = message;
-		return { status, epoch, sourcesKey, reason, report: report() };
+		return { status, epoch, sourcesKey, reason, report: report({ outcome: status, outcomeReason: reason }) };
 	};
 	const cancelled = (): CausticContinuationRefusal => ({
 		status: scene.current(epoch) ? 'cancelled' : 'superseded',
@@ -1403,7 +1468,7 @@ async function runProductionSession(
 	for (const id of skipped) labels.add(`untransported-${id}`);
 	// The lat-long field encodes the frozen sky map at cell centres; spatially
 	// varying cloud and fog are not evaluated at the launch origin.
-	if (job.sources.sky && (job.sources.sky.field.weather || job.sources.fog?.length))
+	if ((job.sources.sky && job.sources.sky.field.weather) || job.sources.fog?.length)
 		labels.add('sky-field-origin-independent');
 	const admission = admitForwardSources(candidates);
 	for (const withheld of admission.withheldSources)
@@ -1674,6 +1739,8 @@ async function runProductionSession(
 			if (lookup.hit) {
 				relightEntry = lookup.entry;
 				relightGains = { ...lookup.gains };
+				if (Object.values(relightGains).some((gain) => gain !== 1))
+					labels.add('relight-gains-changed');
 				relightPinned = true;
 				if (!plannedPartition && relightEntry.partitionRefinement)
 					plannedPartition = relightEntry.partitionRefinement;
@@ -1724,7 +1791,11 @@ async function runProductionSession(
 						count >= WS6_BASE_ROOTS &&
 						Number.isInteger(Math.log2(count / WS6_BASE_ROOTS)),
 				);
-			if (redesign) labels.add('relight-redesign');
+			if (redesign) {
+				labels.add('relight-redesign');
+				if (relightGains && Object.values(relightGains).some((gain) => gain !== 1))
+					labels.add('ws6-gain-repilot');
+			}
 			if (reusable) {
 				// Gains rescale transport but never add evidence: the retained
 				// design's limitations and frozen targets carry over.
@@ -4865,6 +4936,17 @@ async function runProductionSession(
 					const targets = await openTargets(plan.terminalTargets);
 					if (!targets) return cancelled();
 					terminalReport = evaluateWs6TerminalChecks(targets, retainedEvidence, gainsForRelight);
+					terminalReconciliation = reconcileWs6TerminalChecks({
+						targets,
+						evidence: retainedEvidence,
+						gains: gainsForRelight,
+						supportObserved: ws6ProductionSupportObserved(targets, retainedEvidence),
+					});
+					terminalStrata = buildWs6ProductionStrata({
+						targets,
+						evidence: retainedEvidence,
+						allocation: allocationReport,
+					});
 				}
 				retainedStatistics = retained.statistics;
 				uStoreOutcome = retained.uStoreOutcome;
@@ -5385,11 +5467,23 @@ async function runProductionSession(
 						terminalEvidence = { ...terminalEvidence, fieldNoise: noise };
 					if (terminalEvidence) {
 						terminalReport = evaluateWs6TerminalChecks(targets, terminalEvidence);
+						const supportObserved = ws6ProductionSupportObserved(targets, terminalEvidence);
+						terminalReconciliation = reconcileWs6TerminalChecks({
+							targets,
+							evidence: terminalEvidence,
+							supportObserved,
+						});
+						terminalStrata = buildWs6ProductionStrata({
+							targets,
+							evidence: terminalEvidence,
+							allocation: allocationReport,
+						});
 						if (measuredInventoryContext) {
 							const replicates = plan!.replicateCount;
 							terminalInventory = buildWs6BaselineInventory({
 								targets,
 								evidence: terminalEvidence,
+								supportObserved,
 								rootsBySource: measuredInventoryContext.rootsBySource,
 								randomizationIdsBySource: Object.fromEntries(
 									targets.sourceIds.map((sourceId) => [
@@ -5830,6 +5924,9 @@ async function runProductionSession(
 				labels.add(`d1-${combined.quality}`);
 				for (const label of combined.labels) labels.add(`d1-${label}`);
 			}
+			coverageState.published = true;
+			coverageState.readbackQualified = readback.qualified;
+			coverageState.d1Labels = combined ? [...combined.labels] : [];
 			return {
 				status: 'published',
 				epoch,
@@ -5840,7 +5937,7 @@ async function runProductionSession(
 				reflectance: [...reflectance],
 				casterKey: casters.join('|'),
 				maxCasterRoughness: scan.maxRoughness,
-				report: report({ memory, variability, reconstruction }),
+				report: report({ memory, variability, reconstruction, outcome: 'published' }),
 			};
 		};
 

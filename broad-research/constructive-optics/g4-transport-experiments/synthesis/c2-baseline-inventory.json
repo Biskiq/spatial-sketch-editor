@@ -1,6 +1,6 @@
 {
   "contract": "g4-cp3c2-baseline-inventory-evidence/v1",
-  "commit": "6c96bfef56353ae244fa12c9d9677f181d58b42b",
+  "commit": "1b82dcaf9780db48553b020a44cfe99be22f65bc",
   "scene": "mirrorScene",
   "budget": {
     "replicates": 8,
@@ -150,10 +150,10 @@
       {
         "family": "flux:chart-component",
         "objectives": 9,
-        "met": 3,
+        "met": 9,
         "missed": 0,
         "unsupported": 0,
-        "limited": 6,
+        "limited": 0,
         "scoredRootsBySource": {
           "sun": 32768
         },
@@ -4618,8 +4618,8 @@
         "target": 0,
         "se": 0,
         "ratio": 0,
-        "status": "limited",
-        "cause": "dark-support-unobserved",
+        "status": "met",
+        "cause": "met",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
@@ -4729,8 +4729,8 @@
         "target": 0,
         "se": 0,
         "ratio": 0,
-        "status": "limited",
-        "cause": "dark-support-unobserved",
+        "status": "met",
+        "cause": "met",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
@@ -4840,8 +4840,8 @@
         "target": 0,
         "se": 0,
         "ratio": 0,
-        "status": "limited",
-        "cause": "dark-support-unobserved",
+        "status": "met",
+        "cause": "met",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
@@ -5284,8 +5284,8 @@
         "target": 0,
         "se": 0,
         "ratio": 0,
-        "status": "limited",
-        "cause": "dark-support-unobserved",
+        "status": "met",
+        "cause": "met",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
@@ -5395,8 +5395,8 @@
         "target": 0,
         "se": 0,
         "ratio": 0,
-        "status": "limited",
-        "cause": "dark-support-unobserved",
+        "status": "met",
+        "cause": "met",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
@@ -5506,8 +5506,8 @@
         "target": 0,
         "se": 0,
         "ratio": 0,
-        "status": "limited",
-        "cause": "dark-support-unobserved",
+        "status": "met",
+        "cause": "met",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
