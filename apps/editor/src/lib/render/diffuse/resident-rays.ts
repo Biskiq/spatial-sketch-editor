@@ -130,6 +130,8 @@ export type LinkSolution = {
 	readonly solved: number;
 	/** Whether the bound and every patch on its own are within the tolerance. */
 	readonly settled: boolean;
+	/** Smallest active peak for which every row's proved error bound still satisfies the local floor. */
+	readonly floorPeak?: number;
 };
 /** Links on the device. They may go when others need the room; then whoever asks gets `null`. */
 export type HeldLinks = {

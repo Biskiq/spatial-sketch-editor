@@ -156,31 +156,48 @@ export function chargeCuts(
 		}
 	if (all === 0) return;
 	const forget = () => {
-		for (const world of worlds) kept.delete(world);
+		for (const world of worlds) {
+			const own = kept.get(world);
+			if (own) {
+				for (const [patch, { found }] of own.pieces) {
+					cuts.delete(patch);
+					for (const piece of found.pieces) cuts.delete(piece);
+				}
+				kept.delete(world);
+			}
+		}
 	};
 	const savesMs = PIECE_MS * all;
-	const lease = capacity.reserve(OWNER, { gpu: 0, cpu }, 'reproducible-cache', savesMs);
-	if (!lease) {
-		forget();
-		return;
-	}
-	const id = `${OWNER}:${++serial}`;
-	capacity.registerCache({
-		id,
-		owner: OWNER,
-		bytes: { gpu: 0, cpu },
-		recomputeCostMs: savesMs,
-		yields: true,
-		evict: () => {
+	let lease: ReturnType<OpticalCapacity['reserve']> = null;
+	try {
+		lease = capacity.reserve(OWNER, { gpu: 0, cpu }, 'reproducible-cache', savesMs);
+		if (!lease) {
 			forget();
-			lease.release();
-			charges.delete(scene);
-		},
-	});
-	charges.set(scene, () => {
-		capacity.unregisterCache(id);
-		lease.release();
-	});
+			return;
+		}
+		const owned = lease;
+		const id = `${OWNER}:${++serial}`;
+		capacity.registerCache({
+			id,
+			owner: OWNER,
+			bytes: { gpu: 0, cpu },
+			recomputeCostMs: savesMs,
+			yields: true,
+			evict: () => {
+				forget();
+				owned.release();
+				charges.delete(scene);
+			},
+		});
+		charges.set(scene, () => {
+			capacity.unregisterCache(id);
+			owned.release();
+		});
+	} catch (err) {
+		forget();
+		lease?.release();
+		throw err;
+	}
 }
 
 /** Lets go of all that is kept of this World. */

@@ -623,12 +623,17 @@ export function createGpuView(options: {
 								const pace = paces.sample;
 								const pacer = pacerOf(device, pace);
 								const order = tiled(pixels, width);
+								const maxChunk = Math.max(64, 64 * device.limits.maxComputeWorkgroupsPerDimension);
 								let at = 0;
 								for (let turn = 0; at < order.length; turn++) {
 									const slot = slots[turn % BATCHES]!;
 									if (stopped()) return null;
 									if (held.gone) break;
-									const chunk = Math.min(BATCH, Math.max(1024, Math.ceil(pace.units / 64) * 64));
+									const chunk = Math.min(
+										BATCH,
+										maxChunk,
+										Math.max(1024, Math.ceil(pace.units / 64) * 64),
+									);
 									const batch = order.subarray(at, at + chunk);
 									const sample = new Uint32Array((RUN * UNIFORM_STRIDE) / 4);
 									for (let s = from; s < to; s++) {
@@ -764,13 +769,18 @@ export function createGpuView(options: {
 					if (sums && !ended) result.unmap();
 					for (const pixel of batch.subarray(done)) left.push(pixel);
 				};
+				const maxChunk = Math.max(64, 64 * device.limits.maxComputeWorkgroupsPerDimension);
 				let at = 0;
 				for (let turn = 0; at < order.length; turn++) {
 					const slot = slots[turn % BATCHES]!;
 					await readings[turn % BATCHES];
 					if (stopped()) return null;
 					if (held.gone) break;
-					const chunk = Math.min(BATCH, Math.max(1024, Math.ceil(pace.units / 64) * 64));
+					const chunk = Math.min(
+						BATCH,
+						maxChunk,
+						Math.max(1024, Math.ceil(pace.units / 64) * 64),
+					);
 					const batch = order.subarray(at, at + chunk);
 					const sample = new Uint32Array((RUN * UNIFORM_STRIDE) / 4);
 					for (let s = from; s < to; s++) {

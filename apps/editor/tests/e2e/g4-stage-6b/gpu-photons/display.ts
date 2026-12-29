@@ -248,13 +248,32 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			return count;
 		};
 		const far = (x: Float64Array, y: Float64Array) => {
+			if (x.length !== y.length) return Infinity;
 			let [off, most] = [0, 1e-30];
 			for (let i = 0; i < y.length; i++) {
 				if (Number.isNaN(x[i]!) && Number.isNaN(y[i]!)) continue;
 				off = Math.max(off, Math.abs(x[i]! - y[i]!));
 				most = Math.max(most, Math.abs(y[i]!));
 			}
-			return x.length === y.length ? off / most : Infinity;
+			return off / most;
+		};
+		/** Per-patch, per-colour local parity check with finite requirement and dark floor (no peak masking). */
+		const localParity = (x: Float64Array, y: Float64Array, rel = 2e-6, darkFloor = 1e-7) => {
+			if (x.length !== y.length) return { ok: false, worstRatio: Infinity, nonFinite: 1 };
+			let worstRatio = 0;
+			let nonFinite = 0;
+			for (let i = 0; i < y.length; i++) {
+				const a = x[i]!;
+				const b = y[i]!;
+				if (!Number.isFinite(a) || !Number.isFinite(b)) {
+					nonFinite++;
+					continue;
+				}
+				const allowance = rel * Math.abs(b) + darkFloor;
+				const ratio = Math.abs(a - b) / allowance;
+				if (ratio > worstRatio) worstRatio = ratio;
+			}
+			return { ok: nonFinite === 0 && worstRatio <= 1, worstRatio, nonFinite };
 		};
 		const held = isHeld(a.state.operator);
 		// The display may have needed the room of the links once the light was there. As the next solve would.
@@ -366,6 +385,7 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			seenApart: far(p.observed, q.observed),
 			massApart: Math.abs(p.projectionMass / q.projectionMass - 1),
 			firstApart: far(a.published.first, b.published.first),
+			firstLocal: localParity(a.published.first, b.published.first),
 			/** Whether the ways to lamps are there, too. */
 			lamps: a.state.lamps !== null,
 			sweeps: p.balanceSweeps,

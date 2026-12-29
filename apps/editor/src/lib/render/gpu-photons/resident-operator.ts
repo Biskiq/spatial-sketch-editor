@@ -808,22 +808,27 @@ export async function solveLinks(
 	async function byPatch(of: number, over: number) {
 		let [from, into] = [1, 2];
 		to.add('boundStart', bound, groups, n, { ...uniforms, spare0: bitsOf(over), to: n * from });
-		let [most, left] = [Infinity, n];
+		let [most, left, floorPeak] = [Infinity, n, Infinity];
 		for (let look = 0; look < BOUND_LOOKS && left; look++) {
 			for (let k = 0; k < BOUND_STEPS; k++) {
 				step('boundRows', from, into);
 				[from, into] = [into, from];
 			}
+			device.queue.writeBuffer(stats, 12, new Uint32Array(1));
 			device.queue.writeBuffer(stats, 24, new Uint32Array(2));
 			step('boundLook', from, of);
 			await send();
-			const seen = await own.read(stats, 8, 24);
+			const seen = await own.read(stats, 20, 12);
 			const was = left;
-			[most, left] = [new Float32Array(seen)[0]!, new Uint32Array(seen)[1]!];
+			[floorPeak, most, left] = [
+				new Float32Array(seen)[0]!,
+				new Float32Array(seen)[3]!,
+				new Uint32Array(seen)[4]!,
+			];
 			// No fewer rows over: what is left of the bound is residual, which more steps of this keep.
 			if (left >= was) break;
 		}
-		return { most, left };
+		return { most, left, floorPeak };
 	}
 
 	if (!memory.weighed || !same(memory.weighed.passes, passes)) {
@@ -860,11 +865,13 @@ export async function solveLinks(
 		// Rounding is all that is left to see: more steps say no more.
 		const stuck = weighed! > STUCK * before;
 		let proved = error;
+		let floorPeak = Math.max(peak!, peakOfB);
 		if (settled) {
 			// Rounded up, so that the start is above the fixed point it narrows to.
 			const by = await byPatch(slot, (weighed! / (1 - q)) * 1.00001);
 			settled = by.left === 0;
 			proved = Math.min(error, by.most);
+			floorPeak = by.floorPeak;
 		}
 		before = weighed!;
 		if (settled || stuck || steps >= MOST_STEPS) {
@@ -874,7 +881,7 @@ export async function solveLinks(
 				{ length: 3 * n },
 				(_, k) => four[4 * Math.floor(k / 3) + (k % 3)]!,
 			);
-			return { x, residual: residual!, bound: proved, q, steps, solved: n, settled };
+			return { x, residual: residual!, bound: proved, q, steps, solved: n, settled, floorPeak };
 		}
 		for (let k = 0; k < SOLVE_STEPS; k++) {
 			const into = slot === 3 ? 4 : 3;

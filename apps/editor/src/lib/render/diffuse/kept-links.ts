@@ -11,6 +11,7 @@
  */
 import type { Fog } from '../weather/bounds';
 import type { LinkSolution, LinkSolve, HeldLinks, OwnLinks, RaySums } from './resident-rays';
+import { LOCAL_FLOOR } from './solve';
 
 /** Blocks that one exchange may be in. Past that the smallest is put together anew with what changed. */
 const MOST_BLOCKS = 8;
@@ -32,6 +33,8 @@ export type LinkRows = {
 type Solved = {
 	readonly asked: Pick<LinkSolve, 'passes' | 'b' | 'grey' | 'tolerance'>;
 	readonly found: LinkSolution;
+	/** Active peak at the time `found` was certified, used to validate local floors on shrunken masks. */
+	readonly peak: number;
 };
 /** Links that were put together at once. */
 type Block = {
@@ -248,11 +251,6 @@ export async function keepLinks(
 			blocks.push({ held: fresh.held, size: only.length, names, solved: [] });
 		}
 
-		/** How many patches see each that sees none. */
-		const seers = new Uint32Array(n);
-		for (let i = 0; i < n; i++)
-			for (const j of new Set(seenBy(now, i, true))) if (closed[j]) seers[j]!++;
-
 		// What is told of each patch goes along with it.
 		const rows = new Float32Array(12 * n);
 		const named = new Uint32Array(4 * n);
@@ -263,8 +261,6 @@ export async function keepLinks(
 		) => {
 			for (const [k, i] of to) {
 				rows.set(from.rows.subarray(12 * k, 12 * k + 12), 12 * i);
-				// Those of a block are no more than the patches there that see it.
-				if (closed[i]) rows[12 * i + 3] = seers[i]!;
 				for (let c = 0; c < 4; c++) named[4 * i + c] = to.get(from.parts[4 * k + c]!) ?? i;
 			}
 			for (const one of from.components) {
@@ -276,6 +272,13 @@ export async function keepLinks(
 		for (let i = 0; i < n; i++) if (block[i]! < beside.length) stayed.set(same[i]!, i);
 		if (before && stayed.size) place(before.links, stayed);
 		if (fresh) place(fresh, new Map(news.map((i) => [row[i]!, i])));
+		/** How many patches that actually emitted links see each patch that sees none. */
+		const seers = new Uint32Array(n);
+		for (let i = 0; i < n; i++) {
+			if (closed[i] || !(rows[12 * i + 3]! > 0)) continue;
+			for (const j of new Set(seenBy(now, i, true))) if (closed[j]) seers[j]!++;
+		}
+		for (let i = 0; i < n; i++) if (closed[i]) rows[12 * i + 3] = seers[i]!;
 		let count = 0;
 		for (let i = 0; i < n; i++) count += rows[12 * i + 3]!;
 		const { steps, off, proof, host } = fresh ?? NOTHING_DONE;
@@ -380,7 +383,7 @@ function heldBlocks(
 				};
 				const asked = { passes: local(passes), b: local(b), grey, tolerance };
 				if (asked.b.every((value) => value === 0)) continue;
-				const alike = (then: Solved['asked']) =>
+				const sameSurviving = (then: Solved['asked']) =>
 					then.grey === grey &&
 					then.tolerance <= tolerance &&
 					patches.every((i) =>
@@ -389,13 +392,72 @@ function heldBlocks(
 							return then.b[at] === asked.b[at] && then.passes[at] === asked.passes[at];
 						}),
 					);
-				let found = own.solved.find((one) => alike(one.asked))?.found ?? null;
+				const sameWholeBlock = (then: Solved['asked']) =>
+					then.b.length === asked.b.length &&
+					then.b.every((v, idx) => v === asked.b[idx] && then.passes[idx] === asked.passes[idx]);
+				const certifies = (one: Solved) => {
+					if (!sameSurviving(one.asked)) return false;
+					if (sameWholeBlock(one.asked)) return true;
+					// Active domain changed (e.g. a bright disconnected patch was removed from this block):
+					// verify the cached certificate still satisfies both global and local tolerances for
+					// the current active peak.
+					let peakNow = 0;
+					for (const i of patches)
+						for (let c = 0; c < 3; c++) {
+							const at = 3 * row[i]! + c;
+							peakNow = Math.max(peakNow, Math.abs(one.found.x[at]!), Math.abs(asked.b[at]!));
+						}
+					const targetNow = tolerance * Math.max(peakNow, 1e-30);
+					if (!(one.found.bound <= targetNow)) return false;
+					if (one.found.floorPeak !== undefined) return one.found.floorPeak <= peakNow;
+					if (one.peak <= peakNow) return true;
+					// The historical peak was larger, so the old local floor was looser than the current one.
+					// Reuse without re-solving only if every surviving entry was already above the old floor
+					// (so its local bound was governed by |x|, not the floor), or is certified by the global
+					// bound / exact zero residual under the new floor.
+					const oldFloor = LOCAL_FLOOR * one.peak;
+					const newFloor = LOCAL_FLOOR * peakNow;
+					for (const i of patches)
+						for (let c = 0; c < 3; c++) {
+							const at = 3 * row[i]! + c;
+							const mag = Math.abs(one.found.x[at]!);
+							if (mag >= oldFloor) continue;
+							if (one.found.bound <= tolerance * Math.max(mag, newFloor, 1e-30)) continue;
+							if (one.found.residual === 0 && mag === 0 && asked.b[at] === 0) continue;
+							return false;
+						}
+					return true;
+				};
+				const hit = own.solved.find(certifies) ?? null;
+				let found = hit?.found ?? null;
 				if (!found) {
-					found = await own.held.solve({ ...asked, x0: x0 && local(x0), checkpoint });
+					// If a prior solve matched surviving rows but failed recertification on the tighter
+					// current peak, reuse its surviving values as a warm seed and refine/recertify.
+					const warm = own.solved.find((one) => sameSurviving(one.asked))?.found.x ?? null;
+					const seed = warm
+						? (() => {
+								const out = new Float64Array(3 * own.size);
+								for (const i of patches)
+									for (let c = 0; c < 3; c++) {
+										const at = 3 * row[i]! + c;
+										out[at] = warm[at]!;
+									}
+								return out;
+							})()
+						: x0 && local(x0);
+					found = await own.held.solve({ ...asked, x0: seed, checkpoint });
 					if (!found) return null;
 					solved += own.size;
 					steps = Math.max(steps, found.steps);
-					if (found.settled) own.solved = [{ asked, found }, ...own.solved].slice(0, SOLVED);
+					if (found.settled) {
+						let peak = 0;
+						for (const i of patches)
+							for (let c = 0; c < 3; c++) {
+								const at = 3 * row[i]! + c;
+								peak = Math.max(peak, Math.abs(found.x[at]!), Math.abs(asked.b[at]!));
+							}
+						own.solved = [{ asked, found, peak }, ...own.solved].slice(0, SOLVED);
+					}
 				}
 				for (const i of patches)
 					for (let c = 0; c < 3; c++) x[3 * i + c] = found.x[3 * row[i]! + c]!;
@@ -419,5 +481,5 @@ export function* keptArrays(kept: KeptLinks | KeptDoubts): Iterable<ArrayBufferV
 	}
 	yield* [kept.closed, kept.block, kept.row, kept.links.rows, kept.links.parts];
 	for (const { solved } of kept.blocks)
-		for (const { asked, found } of solved) yield* [asked.b, found.x];
+		for (const { asked, found } of solved) yield* [asked.passes, asked.b, found.x];
 }

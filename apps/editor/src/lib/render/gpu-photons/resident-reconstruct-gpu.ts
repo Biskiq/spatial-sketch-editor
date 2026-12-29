@@ -684,6 +684,7 @@ export async function createGpuNeumannReconstructor(
 	const MAX_CACHED_OPS = 4;
 	type CachedOp = {
 		readonly key: string;
+		readonly op: PackedGpuNeumannOperator;
 		readonly cellCount: number;
 		readonly colIdxLen: number;
 		readonly opU32: GpuBuffer;
@@ -702,9 +703,33 @@ export async function createGpuNeumannReconstructor(
 		readonly cacheId: string;
 		inUse: number;
 	};
+	const sameArr = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
+		if (a.length !== b.length) return false;
+		for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+		return true;
+	};
+	const samePackedOperator = (a: PackedGpuNeumannOperator, b: PackedGpuNeumannOperator): boolean =>
+		a === b ||
+		(a.cellCount === b.cellCount &&
+			a.edgeCount === b.edgeCount &&
+			a.compCount === b.compCount &&
+			a.maxTerms === b.maxTerms &&
+			a.allSeriesEligible === b.allSeriesEligible &&
+			sameArr(a.rowStart, b.rowStart) &&
+			sameArr(a.colIdx, b.colIdx) &&
+			sameArr(a.colWeightDf, b.colWeightDf) &&
+			sameArr(a.ownWeightDf, b.ownWeightDf) &&
+			sameArr(a.cellTauDf, b.cellTauDf) &&
+			sameArr(a.cellAreaDf, b.cellAreaDf) &&
+			sameArr(a.cellComp, b.cellComp) &&
+			sameArr(a.compCellStart, b.compCellStart) &&
+			sameArr(a.compCellIdx, b.compCellIdx) &&
+			sameArr(a.compTermsDf, b.compTermsDf) &&
+			sameArr(a.compTermCounts, b.compTermCounts));
 	const cachedOps = new Map<string, CachedOp>();
 	let opCacheSerial = 0;
 	let lost = false;
+	let releaseGen = 0;
 
 	function dropCachedOp(entry: CachedOp): void {
 		if (cachedOps.get(entry.key) !== entry) return;
@@ -714,6 +739,7 @@ export async function createGpuNeumannReconstructor(
 	}
 
 	function dropAllCachedOps(): void {
+		releaseGen++;
 		for (const entry of [...cachedOps.values()]) dropCachedOp(entry);
 	}
 
@@ -724,8 +750,9 @@ export async function createGpuNeumannReconstructor(
 
 	async function ensureOperatorBuffers(op: PackedGpuNeumannOperator): Promise<CachedOp | null> {
 		if (lost) return null;
+		const gen = releaseGen;
 		const hit = cachedOps.get(op.operatorKey);
-		if (hit && hit.cellCount === op.cellCount && hit.colIdxLen === op.colIdx.length) {
+		if (hit && samePackedOperator(hit.op, op)) {
 			// Refresh LRU position & pin immediately so concurrent reservations cannot evict it.
 			cachedOps.delete(hit.key);
 			cachedOps.set(hit.key, hit);
@@ -733,6 +760,7 @@ export async function createGpuNeumannReconstructor(
 			capacity?.touchCache(hit.cacheId);
 			return hit;
 		}
+		if (hit && hit.inUse === 0) dropCachedOp(hit);
 		while (cachedOps.size >= MAX_CACHED_OPS) {
 			let victim: CachedOp | undefined;
 			for (const candidate of cachedOps.values()) {
@@ -786,26 +814,38 @@ export async function createGpuNeumannReconstructor(
 		const made: GpuBuffer[] = [];
 		let opU32!: GpuBuffer;
 		let opDf!: GpuBuffer;
-		const ok = await hasRoom(device, () => {
-			opU32 = device.createBuffer({
-				size: u32Bytes,
-				usage: USAGE.storage | USAGE.to,
+		let ok = false;
+		try {
+			ok = await hasRoom(device, () => {
+				opU32 = device.createBuffer({
+					size: u32Bytes,
+					usage: USAGE.storage | USAGE.to,
+				});
+				made.push(opU32);
+				opDf = device.createBuffer({
+					size: dfBytes,
+					usage: USAGE.storage | USAGE.to,
+				});
+				made.push(opDf);
+				device.queue.writeBuffer(opU32, 0, packedU32);
+				device.queue.writeBuffer(opDf, 0, packedDf);
 			});
-			opDf = device.createBuffer({
-				size: dfBytes,
-				usage: USAGE.storage | USAGE.to,
-			});
-			made.push(opU32, opDf);
-			device.queue.writeBuffer(opU32, 0, packedU32);
-			device.queue.writeBuffer(opDf, 0, packedDf);
-		});
-		if (!ok || lost) {
+		} catch (err) {
+			void letGo(device, { buffers: made, leases: [lease] });
+			throw err;
+		}
+		if (!ok || lost || gen !== releaseGen) {
 			void letGo(device, { buffers: made, leases: [lease] });
 			return null;
 		}
 		const cacheId = `gpu-ws6-reconstruct-op:${++opCacheSerial}`;
+		const entryKey =
+			cachedOps.has(op.operatorKey) && !samePackedOperator(cachedOps.get(op.operatorKey)!.op, op)
+				? `${op.operatorKey}#${opCacheSerial}`
+				: op.operatorKey;
 		const entry: CachedOp = {
-			key: op.operatorKey,
+			key: entryKey,
+			op,
 			cellCount: op.cellCount,
 			colIdxLen: op.colIdx.length,
 			opU32,
@@ -824,20 +864,16 @@ export async function createGpuNeumannReconstructor(
 			cacheId,
 			inUse: 1,
 		};
-		const existing = cachedOps.get(op.operatorKey);
+		const existing = cachedOps.get(entryKey);
 		if (existing && existing.inUse === 0) dropCachedOp(existing);
-		else if (
-			existing &&
-			existing.cellCount === op.cellCount &&
-			existing.colIdxLen === op.colIdx.length
-		) {
+		else if (existing && samePackedOperator(existing.op, op)) {
 			// Another concurrent call already uploaded and pinned this operator.
 			void letGo(device, { buffers: made, leases: [lease] });
 			existing.inUse++;
 			capacity?.touchCache(existing.cacheId);
 			return existing;
 		}
-		cachedOps.set(op.operatorKey, entry);
+		cachedOps.set(entryKey, entry);
 		capacity?.registerCache({
 			id: cacheId,
 			owner: 'gpu-ws6-reconstruct-op',
@@ -899,7 +935,7 @@ export async function createGpuNeumannReconstructor(
 			const partBytes = Math.max(16, told * operator.compCount * PART_WORDS * 4);
 			const peakGpuBytes =
 				(gpuLightDf ? 0 : dfBytes) +
-				(keepOnGpu ? 2 : 3) * dfBytes +
+				3 * dfBytes +
 				(readback ? dfBytes : 0) +
 				stepUniformBytes +
 				32 +
@@ -944,45 +980,34 @@ export async function createGpuNeumannReconstructor(
 				let solvedReadBuf = null as GpuBuffer | null;
 
 				const rw = USAGE.storage | USAGE.from | USAGE.to;
+				const makeBuf = (desc: { readonly size: number; readonly usage: number; readonly label?: string }) => {
+					const buf = device.createBuffer(desc);
+					tempBuffers.push(buf);
+					return buf;
+				};
 				const ok = await hasRoom(device, () => {
-					if (gpuLightDf) {
-						lightBuf = gpuLightDf;
-					} else {
-						lightBuf = device.createBuffer({ size: dfBytes, usage: USAGE.storage | USAGE.to });
-						tempBuffers.push(lightBuf);
-					}
-					pingBuf = device.createBuffer({ size: dfBytes, usage: rw });
-					pongBuf = device.createBuffer({ size: dfBytes, usage: rw });
-					solvedBuf = device.createBuffer({ size: dfBytes, usage: rw });
-					stepUniformsBuf = device.createBuffer({
+					lightBuf = gpuLightDf ?? makeBuf({ size: dfBytes, usage: USAGE.storage | USAGE.to });
+					pingBuf = makeBuf({ size: dfBytes, usage: rw });
+					pongBuf = makeBuf({ size: dfBytes, usage: rw });
+					solvedBuf = makeBuf({ size: dfBytes, usage: rw });
+					stepUniformsBuf = makeBuf({
 						size: stepUniformBytes,
 						usage: USAGE.uniform | USAGE.to,
 					});
-					verifyUniformsBuf = device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.to });
-					summaryBuf = device.createBuffer({ size: summaryBytes, usage: rw });
-					partsBuf = device.createBuffer({ size: partBytes, usage: rw });
-					summaryReadBuf = device.createBuffer({
+					verifyUniformsBuf = makeBuf({ size: 32, usage: USAGE.uniform | USAGE.to });
+					summaryBuf = makeBuf({ size: summaryBytes, usage: rw });
+					partsBuf = makeBuf({ size: partBytes, usage: rw });
+					summaryReadBuf = makeBuf({
 						size: summaryBytes + (told ? partBytes : 0),
 						usage: USAGE.read | USAGE.to,
 						label: 'gpu-reconstruct:verify-summary',
 					});
-					tempBuffers.push(
-						pingBuf,
-						pongBuf,
-						solvedBuf,
-						stepUniformsBuf,
-						verifyUniformsBuf,
-						summaryBuf,
-						partsBuf,
-						summaryReadBuf,
-					);
 					if (readback) {
-						solvedReadBuf = device.createBuffer({
+						solvedReadBuf = makeBuf({
 							size: dfBytes,
 							usage: USAGE.read | USAGE.to,
 							label: 'gpu-reconstruct:solved-lanes',
 						});
-						tempBuffers.push(solvedReadBuf);
 					}
 				});
 				if (!ok) return null;

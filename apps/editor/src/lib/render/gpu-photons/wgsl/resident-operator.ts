@@ -85,7 +85,7 @@ fn fineArea(a: Wide, h: f32, l: f32, one: vec3f) -> Fine {
  * nine bits each, as shares of 2^-24 of the upper, so to `TUCKED` of the number. Bit 29 set and the
  * two over it not make it an ordinary number whatever the others are.
  */
-const TUCKED = 1.2e-10;
+const TUCKED = 2.5e-10;
 const TUCK = /* wgsl */ `
 fn tucked(a: Fine) -> vec4f {
 	let share = select(vec3f(0.), a.l / a.h, a.h > vec3f(0.)) * 4294967296.;
@@ -814,7 +814,9 @@ fn misfit(${FOLDED}) {
 			if ((judged & (1u << c)) == 0u) { continue; }
 			let e = left.h[c] / gone.h[c];
 			// What is far off, or no number, is not worth a correction, and has no bound.
-			let near = abs(e) < 1e-2;
+			// On the proof pass (spare0 == 1) enforce |e| < 2e-4 so r/a replacement is strictly within PAD.
+			let limit = select(1e-2, 2e-4, u.spare0 == 1u);
+			let near = abs(e) < limit;
 			if (u.spare0 == 1u) { out[c] = select(1., 1.01 * abs(e) + known, near); } else { out[c] = select(0., e, near); }
 		}
 	}
@@ -1074,7 +1076,7 @@ fn holdRows(${FOLDED}) {
 	}
 	hold[i] = held;
 	// What holding takes, and half the roundings of a link and of its hold: the other row has the rest.
-	room[i] = most * 1.001 + 1.01 * (vec4f(1.) - held) + 2.5 * ${ULP};
+	room[i] = most * 1.001 + 1.01 * (vec4f(1.) - held) + 3.0 * ${ULP};
 }
 `,
 ].join('\n');
@@ -1226,8 +1228,12 @@ fn greatest(at: u32, x: vec3f) {
 	let z = far[u.from_ + i].xyz;
 	greatest(6u, z);
 	let x = v[u.to + i].xyz;
+	let tol = bitcast<f32>(u.spare2);
 	let dim = ${LOCAL_FLOOR} * bitcast<f32>(atomicLoad(&stats[2]));
-	if (any(z > bitcast<f32>(u.spare2) * max(abs(x), vec3f(dim)))) { atomicAdd(&stats[7], 1u); }
+	if (any(z > tol * max(abs(x), vec3f(dim)))) { atomicAdd(&stats[7], 1u); }
+	let denom = tol * ${LOCAL_FLOOR};
+	let needed = select(vec3f(0.), z / denom, z > tol * abs(x));
+	greatest(3u, needed);
 }
 `,
 ].join('');

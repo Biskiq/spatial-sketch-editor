@@ -222,22 +222,25 @@ fn stir(v_: vec4u) -> vec4u {
 	}
 	return v;
 }
-/** Adds the light of each cell to the digest of its part, whatever the order. No light adds nothing. */
+/** Adds the light of each cell to the digest of its part, whatever the order. Word 4 is an exact nonzero flag. */
 @compute @workgroup_size(64) fn digest(${FOLDED}) {
 	let cell = ${PLACE};
 	if (cell >= di.cells) { return; }
 	let own = inPart[cell];
 	var sum = vec4u(0u);
+	var nonzero = false;
 	for (var r = 0u; r < di.replicates; r++) {
 		for (var lane = 0u; lane < di.lanes; lane++) {
 			let k = di.at + 2u * (r * di.perReplicate + cell * di.perCell + lane);
 			let value = vec2u(light[k], light[k + 1u]);
 			if ((value.x | value.y) == 0u) { continue; }
+			nonzero = true;
 			sum += stir(vec4u(value, own.y, (di.kind << 16u) + r * di.lanes + lane));
 		}
 	}
-	let o = di.into + 4u * own.x;
+	let o = di.into + 5u * own.x;
 	for (var w = 0u; w < 4u; w++) { if (sum[w] != 0u) { atomicAdd(&digests[o + w], sum[w]); } }
+	if (nonzero) { atomicOr(&digests[o + 4u], 1u); }
 }
 
 struct Pick { cells: u32, lanes: u32, picked: u32, _p0: u32 }

@@ -328,10 +328,19 @@ export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void
 		const settled = sound && deviation < BALANCE_TOLERANCE;
 		const found = settled ? null : overdrawn(input, group, { scale, power });
 		if (!settled) yield;
+		let finalSettled = settled;
+		let finalDeviation = deviation;
+		if (sound && !settled && !found) {
+			const refined = refineEquilibrium(input, group, { scale, power });
+			if (refined !== null) {
+				finalSettled = true;
+				finalDeviation = refined;
+			}
+		}
 		const witness = found && { rows: found.rows, excess: found.excess };
 		const outcome: BalanceOutcome = !sound
 			? 'failed'
-			: settled
+			: finalSettled
 				? 'settled'
 				: !found
 					? 'slow'
@@ -339,7 +348,182 @@ export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void
 						? 'boundary'
 						: 'infeasible';
 		if (!sound) for (const i of group) set(i, Number.NaN, 0);
-		components.push({ ...about, outcome, sweeps, deviation, witness, missing: 0 });
+		components.push({
+			...about,
+			outcome,
+			sweeps,
+			deviation: finalDeviation,
+			witness,
+			missing: 0,
+		});
 	}
 	return { scale, power, sweeps: longest, report: { closed, components, member } };
+}
+
+/**
+ * Newton-PCG equilibrium refinement for a feasible component that was slow under plain Sinkhorn.
+ * Solves `(diag(r) + G) z = a - r` in FP64 (symmetric positive definite on non-bipartite components)
+ * and commits the updated scales only when the exact relative row-sum misfit is below
+ * `BALANCE_TOLERANCE` with finite positive scales. Returns the achieved deviation, or `null` if
+ * equilibrium was not certified.
+ */
+function refineEquilibrium(
+	{ rowPtr, col, mean, available }: BalanceInput,
+	group: readonly number[],
+	{ scale, power }: Pick<Balance, 'scale' | 'power'>,
+): number | null {
+	const m = group.length;
+	if (m < 2) return null;
+	const localOf = new Map<number, number>();
+	for (let k = 0; k < m; k++) localOf.set(group[k]!, k);
+	const localScale = Float64Array.from(group, (i) => scale[i]!);
+	const localPower = Int32Array.from(group, (i) => power[i]!);
+	// Build local adjacency list for fast inner matvecs on this component only.
+	const ptr = new Int32Array(m + 1);
+	const nbrs: number[] = [];
+	const wt: number[] = [];
+	for (let k = 0; k < m; k++) {
+		const i = group[k]!;
+		for (let e = rowPtr[i]!; e < rowPtr[i + 1]!; e++) {
+			const l = localOf.get(col[e]!);
+			if (l === undefined || !(mean[e]! > 0)) continue;
+			nbrs.push(l);
+			wt.push(mean[e]!);
+		}
+		ptr[k + 1] = nbrs.length;
+	}
+	const localCol = Int32Array.from(nbrs);
+	const localMean = Float64Array.from(wt);
+	const localAvail = Float64Array.from(group, (i) => available[i]!);
+	const g = new Float64Array(localCol.length);
+	const rowSum = new Float64Array(m);
+	const rhs = new Float64Array(m);
+
+	const evalState = (sc: Float64Array, pw: Int32Array): number => {
+		let maxMisfit = 0;
+		for (let k = 0; k < m; k++) {
+			let sum = 0;
+			for (let e = ptr[k]!; e < ptr[k + 1]!; e++) {
+				const l = localCol[e]!;
+				const by = pw[k]! + pw[l]!;
+				const val =
+					by === 0
+						? localMean[e]! * sc[k]! * sc[l]!
+						: lift(localMean[e]! * sc[k]! * sc[l]!, by);
+				if (!Number.isFinite(val) || val < 0) return Number.NaN;
+				g[e] = val;
+				sum += val;
+			}
+			if (!(sum > 0) || !Number.isFinite(sum)) return Number.NaN;
+			rowSum[k] = sum;
+			rhs[k] = localAvail[k]! - sum;
+			const misfit = Math.abs(localAvail[k]! / sum - 1);
+			if (!Number.isFinite(misfit)) return Number.NaN;
+			if (misfit > maxMisfit) maxMisfit = misfit;
+		}
+		return maxMisfit;
+	};
+
+	const applyStep = (
+		srcS: Float64Array,
+		srcP: Int32Array,
+		z: Float64Array,
+		alpha: number,
+		dstS: Float64Array,
+		dstP: Int32Array,
+	): boolean => {
+		for (let k = 0; k < m; k++) {
+			const dz = alpha * z[k]!;
+			if (!Number.isFinite(dz)) return false;
+			const factor = Math.exp(Math.max(-2, Math.min(2, dz)));
+			const own = split(srcS[k]!);
+			const next = split(own.value * factor);
+			const at = next.exponent + own.exponent + srcP[k]!;
+			if (!Number.isFinite(next.value) || !Number.isFinite(at) || !(next.value > 0)) return false;
+			if (Math.abs(at) <= FAR) {
+				dstS[k] = lift(next.value, at);
+				dstP[k] = 0;
+			} else {
+				dstS[k] = next.value;
+				dstP[k] = at;
+			}
+		}
+		return true;
+	};
+
+	let misfit = evalState(localScale, localPower);
+	if (!Number.isFinite(misfit)) return null;
+
+	const z = new Float64Array(m);
+	const r = new Float64Array(m);
+	const y = new Float64Array(m);
+	const p = new Float64Array(m);
+	const ap = new Float64Array(m);
+	const candS = new Float64Array(m);
+	const candP = new Int32Array(m);
+	const maxCg = Math.min(m, 96);
+
+	for (let step = 0; step < 16 && misfit >= BALANCE_TOLERANCE; step++) {
+		// Solve (diag(rowSum) + G) z = rhs via Jacobi-preconditioned CG.
+		z.fill(0);
+		let rNorm = 0;
+		let ry = 0;
+		for (let k = 0; k < m; k++) {
+			r[k] = rhs[k]!;
+			rNorm = Math.max(rNorm, Math.abs(r[k]!));
+			y[k] = r[k]! / rowSum[k]!;
+			p[k] = y[k]!;
+			ry += r[k]! * y[k]!;
+		}
+		if (!(ry > 0) || !Number.isFinite(ry)) break;
+		const cgTarget = Math.max(1e-15, 1e-5 * rNorm);
+		for (let iter = 0; iter < maxCg; iter++) {
+			let pAp = 0;
+			for (let k = 0; k < m; k++) {
+				let sum = rowSum[k]! * p[k]!;
+				for (let e = ptr[k]!; e < ptr[k + 1]!; e++) sum += g[e]! * p[localCol[e]!]!;
+				ap[k] = sum;
+				pAp += p[k]! * sum;
+			}
+			if (!(pAp > 1e-300) || !Number.isFinite(pAp)) break;
+			const alpha = ry / pAp;
+			let maxR = 0;
+			let ryNext = 0;
+			for (let k = 0; k < m; k++) {
+				z[k] = z[k]! + alpha * p[k]!;
+				r[k] = r[k]! - alpha * ap[k]!;
+				maxR = Math.max(maxR, Math.abs(r[k]!));
+				y[k] = r[k]! / rowSum[k]!;
+				ryNext += r[k]! * y[k]!;
+			}
+			if (!Number.isFinite(ryNext) || maxR <= cgTarget) break;
+			const beta = ryNext / ry;
+			for (let k = 0; k < m; k++) p[k] = y[k]! + beta * p[k]!;
+			ry = ryNext;
+		}
+		// Backtracking line search on exact misfit.
+		let accepted = false;
+		for (let alpha = 1; alpha >= 0.0625; alpha *= 0.5) {
+			if (!applyStep(localScale, localPower, z, alpha, candS, candP)) continue;
+			const nextMisfit = evalState(candS, candP);
+			if (Number.isFinite(nextMisfit) && nextMisfit < misfit) {
+				localScale.set(candS);
+				localPower.set(candP);
+				misfit = nextMisfit;
+				accepted = true;
+				break;
+			}
+		}
+		if (!accepted) break;
+	}
+
+	if (!(misfit < BALANCE_TOLERANCE)) return null;
+	// Verify all scales and row sums are finite and positive before committing.
+	const finalMisfit = evalState(localScale, localPower);
+	if (!(finalMisfit < BALANCE_TOLERANCE)) return null;
+	for (let k = 0; k < m; k++) {
+		scale[group[k]!] = localScale[k]!;
+		power[group[k]!] = localPower[k]!;
+	}
+	return finalMisfit;
 }

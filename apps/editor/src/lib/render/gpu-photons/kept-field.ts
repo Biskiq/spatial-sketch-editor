@@ -10,8 +10,8 @@
 import { NO_PLACE } from '../g4/resident-pages';
 import type { PackedGpuNeumannOperator } from './resident-reconstruct-gpu';
 
-/** Numbers of the digest of a part. */
-export const DIGEST = 4;
+/** Numbers of the digest of a part: 4 hash words plus 1 exact nonzero flag word. */
+export const DIGEST = 5;
 const MOST_TERMS = 128;
 
 const placed = new WeakMap<PackedGpuNeumannOperator, Uint32Array>();
@@ -28,10 +28,16 @@ export function placesInParts(op: PackedGpuNeumannOperator): Uint32Array {
 	return words;
 }
 
+type ComparedEntry = { readonly snap: Uint32Array; readonly same: Int32Array };
 const compared = new WeakMap<
 	PackedGpuNeumannOperator,
-	WeakMap<PackedGpuNeumannOperator, Int32Array>
+	WeakMap<PackedGpuNeumannOperator, WeakMap<Uint32Array, ComparedEntry>>
 >();
+const sameMapping = (a: Uint32Array, b: Uint32Array): boolean => {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+};
 /**
  * Of each part of `now` the one of `then` with the very same cells in the same order, areas and
  * edges; -1 where there is none. `cellThen` has of every cell now what it was then, or `NO_PLACE`.
@@ -43,11 +49,12 @@ export function sameParts(
 ): Int32Array {
 	let known = compared.get(now);
 	if (!known) compared.set(now, (known = new WeakMap()));
-	let same = known.get(then);
-	if (!same) {
-		same = Int32Array.from({ length: now.compCount }, (_, p) => partThen(p));
-		known.set(then, same);
-	}
+	let byMap = known.get(then);
+	if (!byMap) known.set(then, (byMap = new WeakMap()));
+	const hit = byMap.get(cellThen);
+	if (hit && sameMapping(hit.snap, cellThen)) return hit.same;
+	const same = Int32Array.from({ length: now.compCount }, (_, p) => partThen(p));
+	byMap.set(cellThen, { snap: cellThen.slice(), same });
 	return same;
 
 	function partThen(p: number): number {
@@ -112,6 +119,8 @@ export type PartLight = {
 	readonly key: string;
 	readonly digests: Uint32Array;
 	readonly extra: ExtraLight | null;
+	/** Optional canonical per-part data (e.g. exact words or provenance token) to confirm digest hits. */
+	readonly canonical?: readonly unknown[];
 };
 
 /** What becomes of each part, given the one that it was. */
@@ -123,6 +132,8 @@ export function statesOf(
 		readonly light: PartLight;
 		readonly same: Int32Array;
 		readonly cellThen: Uint32Array;
+		/** Optional canonical confirmation predicate; when supplied, false rejects a digest hit. */
+		readonly confirm?: (partNow: number, partThen: number) => boolean;
 	} | null,
 ): Uint8Array {
 	const extra = extraOf(op, now.extra);
@@ -141,8 +152,27 @@ export function statesOf(
 			if (!alike) other[place[2 * cell]!] = 1;
 		}
 	}
+	// Exact resident nonzero flag in word 4: never infer darkness from colliding hash words.
 	const dark = (light: PartLight, count: Uint32Array, p: number) =>
-		!count[p] && [0, 1, 2, 3].every((w) => light.digests[DIGEST * p + w] === 0);
+		!count[p] && light.digests[DIGEST * p + 4] === 0;
+	const canonicalMatch = (p: number, q: number): boolean => {
+		if (before?.confirm && !before.confirm(p, q)) return false;
+		const a = now.canonical;
+		const b = before?.light.canonical;
+		if (a !== undefined || b !== undefined) {
+			if (!a || !b) return false;
+			const va = a[p];
+			const vb = b[q];
+			if (va === undefined || vb === undefined) return false;
+			if (va instanceof Uint32Array && vb instanceof Uint32Array) {
+				if (va.length !== vb.length) return false;
+				for (let k = 0; k < va.length; k++) if (va[k] !== vb[k]) return false;
+				return true;
+			}
+			return Object.is(va, vb);
+		}
+		return true;
+	};
 	return Uint8Array.from({ length: op.compCount }, (_, p) => {
 		const nothing = dark(now, extra.count, p);
 		const q = before ? before.same[p]! : -1;
@@ -152,9 +182,10 @@ export function statesOf(
 				now.key === before!.light.key &&
 				!other[p] &&
 				extra.count[p] === had!.count[q] &&
-				[0, 1, 2, 3].every(
+				[0, 1, 2, 3, 4].every(
 					(w) => now.digests[DIGEST * p + w] === before!.light.digests[DIGEST * q + w],
-				)
+				) &&
+				canonicalMatch(p, q)
 			)
 				return SAME;
 		}

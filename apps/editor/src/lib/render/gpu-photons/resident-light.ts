@@ -316,6 +316,7 @@ export async function createResidentLightSolver(
 	let cleared = 0;
 	const clear = () => {
 		cleared++;
+		recent = [];
 		while (staying.length) void dropStaying(staying[0]!);
 	};
 	void device.lost.then(clear);
@@ -828,24 +829,33 @@ export async function createResidentLightSolver(
 					const lease =
 						capacity?.reserve(OWNER, { gpu: size, cpu: 0 }, 'committed-optical') ?? null;
 					if (capacity && !lease) return null;
-					let buffer!: GpuBuffer;
-					const ok = await hasRoom(device, () => {
-						buffer = device.createBuffer({ size, usage: RW });
-					});
+					let buffer: GpuBuffer | null = null;
+					let ok = false;
+					try {
+						ok = await hasRoom(device, () => {
+							buffer = device.createBuffer({ size, usage: RW });
+						});
+					} catch (err) {
+						void letGo(device, { buffers: buffer ? [buffer] : [], leases: [lease] });
+						throw err;
+					}
+					if (!ok || !buffer) {
+						void letGo(device, { buffers: buffer ? [buffer] : [], leases: [lease] });
+						return null;
+					}
+					const owned = buffer;
 					let holders = 1;
 					const run: Run = {
-						buffer,
+						buffer: owned,
 						rows,
 						get holders() {
 							return holders;
 						},
 						hold: () => void holders++,
 						letGo: () =>
-							--holders === 0 ? letGo(device, { buffers: [buffer], leases: [lease] }) : null,
+							--holders === 0 ? letGo(device, { buffers: [owned], leases: [lease] }) : null,
 					};
-					if (ok) return run;
-					void run.letGo();
-					return null;
+					return run;
 				};
 				const origins: {
 					readonly origin: Origin;
@@ -1372,8 +1382,10 @@ export async function createResidentLightSolver(
 						return dropPages();
 					},
 				});
-				recent = [{ light, names, areasM2, noises }, ...recent].slice(0, RECENT);
-				if (cleared === asOf) stay(light, runs);
+				if (cleared === asOf) {
+					recent = [{ light, names, areasM2, noises }, ...recent].slice(0, RECENT);
+					stay(light, runs);
+				}
 				return light;
 			} finally {
 				for (const { light } of earlier) light.letGo();

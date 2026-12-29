@@ -255,12 +255,18 @@ export const LOCAL_FLOOR = 1e-6;
  * bound compares all of it with the brightest patch, which the sun decides: on its own it would
  * leave a room by lamplight unsolved, and keep the light of a lamp where it was before an edit.
  */
-function settledLocally(r: Float64Array, x: Float64Array, tolerance: number): boolean {
+function settledLocally(
+	r: Float64Array,
+	x: Float64Array,
+	tolerance: number,
+	stray: Float64Array | null = null,
+): boolean {
 	let peak = 0;
 	for (const v of x) peak = Math.max(peak, Math.abs(v));
 	const floor = LOCAL_FLOOR * peak;
 	for (let k = 0; k < r.length; k++)
-		if (Math.abs(r[k]!) > tolerance * Math.max(Math.abs(x[k]!), floor)) return false;
+		if (Math.abs(r[k]!) + (stray?.[k] ?? 0) > tolerance * Math.max(Math.abs(x[k]!), floor))
+			return false;
 	return true;
 }
 
@@ -346,10 +352,9 @@ export function solve(
 	norm = residual(op, rho, b, x, r);
 	const anyWithheld = withheld.some(Boolean);
 	const slack = strayOf(op, rho, w);
-	const finalBound = bound(
-		strayOf(op, rho, x),
-		slack ? slack.reduce((most, v, k) => Math.max(most, q + v / w[k]!), q) : q,
-	);
+	const qUsed = slack ? slack.reduce((most, v, k) => Math.max(most, q + v / w[k]!), q) : q;
+	const stray = strayOf(op, rho, x);
+	const finalBound = bound(stray, qUsed);
 	const finite =
 		allFinite(x) &&
 		allFinite(b) &&
@@ -362,7 +367,7 @@ export function solve(
 		x,
 		residual: norm,
 		bound: finalBound,
-		q,
+		q: qUsed,
 		sweeps,
 		multigrid: mg ? mg.stats : null,
 		status: !finite
@@ -374,7 +379,7 @@ export function solve(
 					: Number.isFinite(finalBound)
 						? 'unconverged'
 						: 'unbounded',
-		settledLocally: settledLocally(r, x, tolerance),
+		settledLocally: settledLocally(r, x, tolerance, stray),
 		withheld,
 		milliseconds: performance.now() - start,
 	};
@@ -475,10 +480,9 @@ export async function solveCooperative(
 	norm = residual(op, rho, b, x, r);
 	const anyWithheld = withheld.some(Boolean);
 	const slack = strayOf(op, rho, w);
-	const finalBound = bound(
-		strayOf(op, rho, x),
-		slack ? slack.reduce((most, v, k) => Math.max(most, q + v / w[k]!), q) : q,
-	);
+	const qUsed = slack ? slack.reduce((most, v, k) => Math.max(most, q + v / w[k]!), q) : q;
+	const stray = strayOf(op, rho, x);
+	const finalBound = bound(stray, qUsed);
 	const finite =
 		allFinite(x) &&
 		allFinite(b) &&
@@ -491,7 +495,7 @@ export async function solveCooperative(
 		x,
 		residual: norm,
 		bound: finalBound,
-		q,
+		q: qUsed,
 		sweeps,
 		multigrid: mg ? mg.stats : null,
 		status: !finite
@@ -503,7 +507,7 @@ export async function solveCooperative(
 					: Number.isFinite(finalBound)
 						? 'unconverged'
 						: 'unbounded',
-		settledLocally: settledLocally(r, x, options.tolerance),
+		settledLocally: settledLocally(r, x, options.tolerance, stray),
 		withheld,
 		milliseconds: performance.now() - start,
 	};

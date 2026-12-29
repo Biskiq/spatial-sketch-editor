@@ -673,9 +673,6 @@ export async function balancedRight(): Promise<BalanceProof[]> {
 			const input = { n, rowPtr, col, mean, available };
 			const mine = held(input);
 			const { member, components } = mine.balance.report;
-			// Swept on for far longer than the renderer would.
-			const start = { scale: mine.balance.scale.map((s) => s || 1), sweeps: 40_000 };
-			const last = components.every(({ outcome }) => outcome === 'infeasible') ? mine : held({ ...input, start });
 			const over = (e: number, right: number) => {
 				const got = gives[4 * e + c]!;
 				if (!(right > 1e-37) && !(got > 1e-37)) return 0;
@@ -683,14 +680,15 @@ export async function balancedRight(): Promise<BalanceProof[]> {
 				worstRoom = Math.max(worstRoom, most);
 				return Math.abs(Math.log(got / right)) / most;
 			};
-			// Parts of one colour differ in how many rows they have, by which they are told apart.
-			const theirs = new Set(found.components.filter(({ channel }) => channel === c).map(({ rows }) => rows));
+			// Match host vs device components by exact row membership (component root in found.parts).
+			const hostRoots = new Set(found.components.filter(({ channel }) => channel === c).map(({ first }) => found.parts[4 * first + c]!));
 			const right = Float64Array.from(mine.gone);
 			for (let e = 0; e < links.count; e++) {
-				const part = components[member[pairs[2 * e]!]!];
-				if (part && !theirs.has(part.rows)) {
-					right[e] = last.gone[e]!;
-					overBalance = Math.max(overBalance, over(e, last.gone[e]!));
+				const i = pairs[2 * e]!;
+				const part = components[member[i]!];
+				const isHost = hostRoots.has(found.parts[4 * i + c]!);
+				if (part && !isHost) {
+					overBalance = Math.max(overBalance, over(e, mine.gone[e]!));
 					if (part.outcome === 'settled') overReference = Math.max(overReference, over(e, mine.gone[e]!));
 				} else overHost = Math.max(overHost, over(e, mine.gone[e]!));
 			}

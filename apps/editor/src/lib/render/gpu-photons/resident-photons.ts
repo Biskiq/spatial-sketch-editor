@@ -1952,10 +1952,12 @@ export function createGpuResidentPhotons(options: {
 					const leafIndexById = new Map(places.leafIds.map((id, i) => [id, i]));
 					const undecidedLeafDeltas: {
 						readonly rep: number;
+						readonly randomizationId: string;
+						readonly ordinal: number;
 						readonly leafIndices: number[];
 						readonly values: [number[], number[], number[]];
-						readonly u: number;
 					}[] = [];
+					const planSpec = ctx.plan.getSpec();
 					if (undecidedList.length > 0) {
 						const traceUndecided = function* (): Generator<void, boolean> {
 							const bindingsByRep = new Map<
@@ -2025,14 +2027,15 @@ export function createGpuResidentPhotons(options: {
 									if (Number.isFinite(ranking) && ranking > 0) score += ranking;
 								}
 								if (depLeafIdx.length > 0) {
-									// Deterministic root-keyed uniform in [0, 1) for telescoping unbiased i64 rounding
-									const uHash =
-										((ordinal * 2654435761 + replicateIndex * 2246822519) >>> 0) / 4294967296;
+									const randomizationId =
+										planSpec.replicates[replicateIndex]?.randomizationId ??
+										`${planSpec.designEpoch}:${repId}`;
 									undecidedLeafDeltas.push({
 										rep: replicateIndex,
+										randomizationId,
+										ordinal,
 										leafIndices: depLeafIdx,
 										values: depVals,
-										u: uHash,
 									});
 								}
 								if (score > 0) {
@@ -2079,7 +2082,13 @@ export function createGpuResidentPhotons(options: {
 									leafIndices: entry.leafIndices,
 									values: entry.values[lane]!,
 									quantum: leafQ,
-									uniformU: (entry.u + lane * 0.3333333333333333) % 1,
+									uniformU: undecidedRoundingUniform(
+										entry.randomizationId,
+										sourceId,
+										entry.rep,
+										entry.ordinal,
+										lane,
+									),
 									sign: 1,
 								});
 								if (packed.length > 0) {
@@ -2372,4 +2381,40 @@ export function createGpuResidentPhotons(options: {
 
 		return result;
 	}
+}
+
+/**
+ * Frozen unbiased rounding uniform in [0, 1) for CPU undecided telescoping i64 deposits.
+ * Bound to run seed / replicate randomization, source identity, replicate, absolute root ordinal,
+ * and lane so independent run seeds and sources never repeat a fixed rounding offset at (0, 0).
+ */
+export function undecidedRoundingUniform(
+	randomizationId: string,
+	sourceId: string,
+	replicateIndex: number,
+	ordinal: number,
+	lane: number,
+): number {
+	let h = 0x811c9dc5;
+	const mix = (x: number) => {
+		h ^= x >>> 0;
+		h = Math.imul(h, 0x01000193) >>> 0;
+	};
+	const mixStr = (s: string) => {
+		for (let i = 0; i < s.length; i++) mix(s.charCodeAt(i));
+		mix(0xff);
+	};
+	mixStr('g4-undecided-round-v1');
+	mixStr(randomizationId);
+	mixStr(sourceId);
+	mix(replicateIndex);
+	mix(ordinal);
+	mix(lane);
+	// Murmur3 fmix32 avalanche
+	h ^= h >>> 16;
+	h = Math.imul(h, 0x85ebca6b) >>> 0;
+	h ^= h >>> 13;
+	h = Math.imul(h, 0xc2b2ae35) >>> 0;
+	h ^= h >>> 16;
+	return (h >>> 0) / 4294967296;
 }

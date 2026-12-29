@@ -490,23 +490,33 @@ export async function operatorRows(op: AnyOperator): Promise<Operator | null> {
 	const { links, nonzeros, parts, ...totals } = op;
 	const { n, area } = op;
 	const { ends, gives } = read;
+	if (ends.length % 2 !== 0) return null;
+	const actual = ends.length >>> 1;
+	if (gives.length < 4 * actual || read.off.length < 4 * n) return null;
 	const off = Float64Array.from(
 		{ length: 3 * n },
 		(_, k) => read.off[4 * Math.floor(k / 3) + (k % 3)]!,
 	);
+	for (let k = 0; k < off.length; k++) if (!Number.isFinite(off[k]!)) return null;
 	const rowPtr = new Int32Array(n + 1);
-	const col = new Int32Array(nonzeros);
-	const value = new Float64Array(nonzeros);
+	const col = new Int32Array(actual);
+	const value = new Float64Array(actual);
 	const channels = op.rowSumRgb ? 3 : 1;
-	const valueRgb = channels === 3 ? new Float64Array(3 * nonzeros) : null;
+	const valueRgb = channels === 3 ? new Float64Array(3 * actual) : null;
 	const rowSum = new Float64Array(n);
 	const rowSumRgb = channels === 3 ? new Float64Array(3 * n) : null;
-	for (let e = 0; e < nonzeros; e++) {
+	let prevRow = 0;
+	for (let e = 0; e < actual; e++) {
 		const i = ends[2 * e]!;
+		const j = ends[2 * e + 1]!;
+		if (i < prevRow || i >= n || j >= n) return null;
+		prevRow = i;
 		rowPtr[i + 1]!++;
-		col[e] = ends[2 * e + 1]!;
+		col[e] = j;
 		for (let c = 0; c < channels; c++) {
-			const f = area[i]! > 0 ? gives[4 * e + c]! / area[i]! : 0;
+			const g = gives[4 * e + c]!;
+			if (!Number.isFinite(g) || g < 0) return null;
+			const f = area[i]! > 0 ? g / area[i]! : 0;
 			value[e]! += f / channels;
 			rowSum[i]! += f / channels;
 			if (valueRgb) valueRgb[3 * e + c] = f;

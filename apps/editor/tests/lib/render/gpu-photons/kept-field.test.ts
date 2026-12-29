@@ -33,7 +33,7 @@ function chains(parts: readonly (readonly number[])[], weight = 0.25, area = 1):
 }
 const light = (digests: readonly number[], key = 'one'): PartLight => ({
 	key,
-	digests: Uint32Array.from(digests.flatMap((value) => [value, 0, 0, value])),
+	digests: Uint32Array.from(digests.flatMap((value) => [value, 0, 0, value, value === 0 ? 0 : 1])),
 	extra: null,
 });
 
