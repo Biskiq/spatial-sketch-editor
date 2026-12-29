@@ -15,11 +15,12 @@ Read the assigned row, its linked design sections and the [evidence rules](#evid
 | CP1, CP2, CP3A, CP3B | Accepted with recorded transfers. Preserve their controls and reopen only claims affected by a change. |
 | [CP3C.1](#cp3c1-structural-work-elimination) | Establish the persistent representation and incremental production path. Focused review at the milestone boundary. |
 | [CP3C.2](#cp3c2-transport-and-accuracy) | Apply that path across the World and account for error. Focused review at the milestone boundary. |
-| [CP3C.3](#cp3c3-integration-and-adoption) | Consolidate, measure and submit one frozen candidate. One independent CP3C decision closes CP3 only if all three parts and transfers are covered. |
+| [CP3C.2.5](#cp3c25-semantic-demand) · proposed | Prioritize optically relevant refinement of the persistent World solution. Compare against C2 at fixed design. No change to C1 or C2 dispatch. |
+| [CP3C.3](#cp3c3-integration-and-adoption) | Consolidate, measure and submit one frozen candidate. One independent CP3C decision closes CP3 only if C1, C2, C3, all transfers and C2.5 if adopted are covered. |
 | [CP4](#cp4-live-illumination) | After authorization, deliver and review live illumination on both surfaces. |
 | [WS7](#ws7-integrated-qualification) | Only on the authorized frozen integrated tree. No checkpoint review grants merge or qualification. |
 
-**Reading key.** C1, C2 and C3 below abbreviate CP3C.1, CP3C.2 and CP3C.3. L denotes CP4. D1 is the retained diffuse exchange solve. [Q and U](./g4-architecture.md#path-partition) distinguish eligible scalar Lambert terms on that partition from explicit diffuse responses. A word is an ordered physical event sequence. R8 means eight independent replicate streams within one solve.
+**Reading key.** C1, C2, C2.5 and C3 abbreviate the CP3C rows above. C2.5 is proposed only. The [ledger](./g4-ledger.md) remains the authority for dispatch and decisions. L denotes CP4. D1 is the retained diffuse exchange solve. [Q and U](./g4-architecture.md#path-partition) distinguish eligible scalar Lambert terms on that partition from explicit diffuse responses. A word is an ordered physical event sequence. R8 means eight independent replicate streams within one solve.
 
 ### Nine commitments
 
@@ -117,6 +118,106 @@ Moving edges use disjoint integration, never a signed proxy (1.11% against 1.73%
 | [Reservoirs with pairwise weights](https://github.com/meshy-dev/ThreeRT/blob/9424826318df67a8018bb6215e5831b8d5fda47b/renderer/shaders/kernel/reservoirs_passes.wgsl) | Candidate for the view suffix in CP4. Not for World light: reuse between neighbours correlates the replicates that SE is taken from. |
 | [Radiance cache](https://github.com/meshy-dev/ThreeRT/blob/9424826318df67a8018bb6215e5831b8d5fda47b/renderer/shaders/kernel/radiance_cache.wgsl) and denoiser | Not for World light. Cells follow the camera and samples are clamped, so neither physical ownership nor a bound survives. |
 
+### CP3C.2.5 Semantic demand
+
+**Proposal for the interval between C2 and C3.** Make foreground detail follow the transport
+needed by a reading. Keep a complete coarse World and converge the entire requested solution.
+Use the [architecture and error test](./g4-architecture.md#semantic-demand-and-independent-refinement)
+and [research decisions](#evidence-for-semantic-demand).
+C1 repairs known work after a change. C2 establishes what can contribute and how to measure it.
+This slice decides which compatible refinements can reach the draw independently, including on
+cold entry. C3 still owns one integrated adoption comparison. CP4 owns live changes.
+
+**C1 continues as assigned.** No blocking interface change found. Preserve its stable support
+and source identities, exact input comparisons, missed and rejected paths, reverse incidence,
+separate raw, balanced and solved rows, prefix identity and immutable publication leases.
+Dense indices remain local to a generation. Keep the disconnected doubling and global repair
+proofs intact. The in-flight directory, objective incidence and per-patch error bounds on
+top of `202afe7d8` are reusable candidates pending review. The synthetic A+B versus A+B+B′
+footprint check alone cannot prove relevance in a connected World.
+No regional planner, new sampling law or gallery campaign belongs to C1.
+
+| Step | Extend the existing production path | What would disprove the result |
+| --- | --- | --- |
+| 1 · Admit the base | First census support, sources, patch rows and live bytes at 1, 4, 8, 16 and 100 galleries. Extend [receiver admission](../../../apps/editor/src/lib/render/g4/receiver-base.ts) and [resident pages](../../../apps/editor/src/lib/render/g4/resident-pages.ts) so logical coverage can exceed one resident batch. Retain compact complete parents, page detail and stream bounded row, source and objective ranges through I2. | A whole fine mesh, Cartesian product of objectives and sources, or simultaneous scratch for all galleries is still required before useful light. A refusal stays visible and fails delivery. |
+| 2 · Find causes | Join V1, D3 and C2 support to C1 dependencies in both directions. Use [I2 demand](../../../apps/editor/src/lib/render/skylight/surface-residency.ts) and I1 to prioritize discovery, gather, focused bundles, reconstruction and return. Revisit newly possible paths after edits. | A mirror disappears without an old hit, a glass-filled Opening leaks, or removing semantic hints changes physical support. A whole-World scan in a new planner still counts. |
+| 3 · Propagate and present | Extend [kept exchange](../../../apps/editor/src/lib/render/diffuse/kept-links.ts), [local certificates](../../../apps/editor/src/lib/render/diffuse/solve.ts) and [WS6 continuation](../../../apps/editor/src/lib/render/g4/ws6-caustic-continuation.ts) through actual draws. Promote compatible refinements over the same balanced base. Expose cause, coverage, outstanding error, cost and fallback per term. | Local residual passes while remote return changes, mixed generations draw, or reordered demand changes the final estimator. Check against unpartitioned FP64, C2 force-fresh and independent physical truth separately. |
+
+**Measure the unavoidable work first.** The [WS9–10 trials](../../qa/g4-stage-6b/ws9-evidence.md#large-worlds)
+refused 12 and 16 copies. At `202afe7d8` the [default](../../../apps/editor/src/lib/render/g4/caustic-producer.ts)
+still allows 131,072 leaves. Area coarsening stops at patch scale. Bigger batches cannot cure a
+minimum representation that does not fit. Separate logical extent from working capacity,
+preserve exact cuts, positive slivers, barriers and fixed physical probes, and check wide offsets
+before dispatch. Stream old and new vectors in dependency order, reducing certificates over
+all blocks. Never silently raise caps, discard unsupported cases or change D1 patch size to fit.
+If mandatory parents, geometry or global closure dominate, report the measured limit first.
+
+The [C1 steering run](https://github.com/Biskiq/spatial-sketch-editor/blob/e6f45e0b99e6af59f9211cd2d4ae2992ddff1b71/docs/plans/t2-light-and-form/g4-ledger.md#handoff-for-preliminary-review)
+kept 11,772 of 14,224 exchange rows on a four-gallery move, yet reconstruction took 3,579 ms
+against 4,247 ms fresh. [Earlier balance replay](../../../broad-research/constructive-optics/g4-transport-experiments/dynamic/README.md)
+spread 93 changed glass rows to 2,114 after balancing. Neither observation predicts a speedup.
+Measure discovery, pilot and plan sealing, rebalance, global checks and presentation even on a hit.
+At the [WS6 base rung](../../../apps/editor/src/lib/render/g4/ws6-allocation.ts), 100 stochastic
+sources alone require 3,276,800 root slots before higher rungs. Cold ingestion,
+all-source coverage and full qualification can grow with World size. Test bounded foreground
+**refinement and repair** separately and include those global costs in every end-to-end clock.
+
+#### Gallery witnesses
+
+**Four connected galleries.** Build a new editable witness. The [existing copies](../../../apps/editor/tests/e2e/g4-stage-6b/exhibition.ts)
+stand apart. In metres, at height 1.5, use horizontal coordinates (x,z). Put a shadow-enabled
+finite rectangle at (14,−1.5) facing +z and a polished planar mirror at (14,0) with normal
+parallel to (−1,−1) in Gallery 4. Align 0.4 m wide Openings at x = 12, 8, 4 centred on z = 0.
+Face a matte target at (2,0) toward +x in Gallery 1. From Gallery 1 frame the target with the
+mirror out of view. The ideal central reflection travels along −x through all three. The
+direct centre line meets the first partition at z = −1.25. Check finite extents, wall thickness
+and the actual lobe independently. Keep a black surround control to separate indirect spill.
+
+- Establish the source → mirror → first diffuse footprint and its return in scene-linear readings
+  and graded draws. Compare flux, peak, centroid, shape, neighbouring dark probes, Q/U ownership
+  and returned light with an independent converged reference under the actual material. The
+  ideal construction checks geometry only. Suppress the redirected term deliberately to test
+  sensitivity. In a diagnostic run delay fine receiver work elsewhere in Gallery 4 until
+  the protected reading passes. In normal operation log every Gallery 4 task and prove
+  **zero unrelated fine solves on the dependency path**.
+- Block and reopen a middle Opening, rotate the mirror away and back, move a blocker into an
+  old miss, then Undo. Include a narrow offset, glass, an unlabelled bypass and diffuse feedback.
+  Check the changed term, fresh parity and correct widening. Move the camera 1 → 4 → 1 during
+  refinement and after eviction. Compare World launch IDs, exchange, final pages and error
+  against a stationary run of the same plan. Require zero camera-triggered World transport.
+
+**One hundred galleries.** Preserve the four-gallery path. Add sealed optically independent
+wings, then weakly connected heterogeneous wings, then open a second remote path. Also test an
+open atrium, high reflectance, a shared exterior and a global sky change where work must expand.
+Use a fixed outer envelope and source/proposal design for the isolation control. Separately
+grow the emitter population and aperture bounds. Check actual accepted geometry and counts.
+
+1. Freeze demand, physical probes, seeds, local resolution, sample laws and available capacity.
+   Compare 4 → 8 → 16 → 100 with the same relevant subgraph. With the base resident and
+   unchanged dependencies admitted, adding sealed wings must add **zero** unrelated fine
+   traces, gathers, assembly or reconstruction to the foreground edit. Count index visits,
+   uploads and global reductions too. Fix N = 100 and grow only relevant connections to show
+   the extra work follows the new paths. A disconnected-only win establishes C1 locality alone.
+2. On the connected, sparse case compare the same plan under demand, neutral ordering and
+   proximity alone. Freeze budgets, tolerances and a dependency census independent of scheduler
+   logs. At 100 require a positive paired lower 95% bound on time saved to the protected useful
+   draw against neutral ordering at matched accuracy. For the scaling claim, add the same set
+   of galleries first with negligible bounded coupling, then with consequential paths. Require
+   the added foreground service cost in the first case to be smaller than in the second by a
+   positive paired margin. Count all blocking work including scans. Report both curves, the
+   unchanged foreground detail and the share spent on proved dependencies. A linear scan
+   through every unrelated receiver fails locality. Dense cases must expand or explicitly
+   remain unresolved. No universal sublinear claim. If the eager control cannot fit, stream
+   it in fixed order and report that change. A crash or refusal gives no timing ratio.
+3. Record cold, edit, Undo, rapid traversal, re-entry, pressure and concurrent demand on mounted
+   Stage and detached Preview. Split prerequisite, foreground, background and displaced work
+   through the real draw, including competing queue time. Measure worst wait for remote progress,
+   frame tails and simultaneous peak bytes. Verify recovery with eviction and loss. Drain to
+   the same full-World endpoints and audit off-camera controls. No smaller comparison population,
+   local finish flag or repeated statistical looks. Use the [existing clocks](#picture-clocks),
+   [decision rules](#when-evidence-can-change-a-decision) and [gates](#closeout-contract).
+   Screen mechanisms here, confirm adopted changes at C3 and retain the full WS7 campaigns.
+
 ### CP3C.3 Integration and adoption
 
 | ID | Required outcome | Evidence on the frozen candidate |
@@ -204,6 +305,45 @@ For changed transport supply the [three proofs](./g4-programme.md#qualification-
 | [B · finite sources](../../../broad-research/constructive-optics/g4-transport-experiments/flux/README.md) and [cold discovery](../../../broad-research/constructive-optics/g4-transport-experiments/flux/cold/README.md) | Adopt conditional footprints and shared aperture prefixes. Try joint position/slope integration on eligible planes. The isolated planar ratios were 20.16× and 10.69×, sphere 3.54×. Cold hybrid versus conditional area was 33×, falling to 13× on the finer test. Reserve bounded pupil sampling for curved concentration. Defer general symbolic beam enumeration and fitted controls. The lamp census rejected 11/30 pairs geometrically. The [exhibition](../../../apps/editor/tests/e2e/g4-stage-6b/exhibition.ts) uses shadow-off point fixtures. Never introduce lamp refraction to match a benchmark. |
 | [Joint experiments](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/README.md) | Keep the **east pane, dispersive block and direct receiver gather together** as a control. Of 39 peak objectives, 33 missed. Erasing all forward noise still left 18 misses, erasing gather noise left 27. Erasing the east cohort across sources plus direct gather left zero, but reducing their noise amplitudes 16× still left one. The cohort includes side paths. A single ideal transmission word cannot establish coverage. |
 | [Accumulation and CPU comparisons](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/README.md#does-compiled-cpu-code-pay-for-its-boundary) | Prefer disjoint integration over a signed proxy at moving edges. On an enumerable GPU strip, joint regional SE tracked measured error within 1%, independent cells overstated it by 79%. Rust/WASM beat packed TypeScript by 0.55 ms on one warm gallery reduction while adding 2.88 MB of linear memory. Keep both reduction and clipping resident where possible. No production Rust adoption on this evidence. |
+
+### Evidence for semantic demand
+
+**No further mathematical advisory round is needed.** [Hierarchical radiosity](https://graphics.stanford.edu/papers/rad/)
+and [importance-driven refinement](https://www.graphics.cornell.edu/pubs/1992/SAS92.pdf) already
+motivate spending precision on the exchange that influences a reading. The [ADR test](./g4-architecture.md#hierarchical-diffuse-exchange)
+uses the current D1 residual proof. C2 specifies a full-support route when geometry alone
+cannot decide. What remains unknown is how often the bounds are tight enough, how much work
+escapes a global dependency and what fits on real hardware. Test those questions on the actual
+rows, proposals and devices. Revisit the mathematics only if a measured bottleneck requires
+an approximation outside those guarantees.
+
+- **Diffuse hierarchy.** [D2](./transport.md#d2--architectural-multigrid-as-a-guarded-acceleration)
+  removed only 0.6% of the Hall residual per cycle with its coarse correction. Start with
+  conventional sparse rows. [D4](./transport.md#d4--shared-assembly-response-with-global-closure)
+  shares eligible prototype rays, defaults off and retired its boundary solver. For a small
+  stable interface only, a later comparison could eliminate interior I into boundary A with
+  `T = (I_d − K_II)⁻¹` (identity `I_d`), adding `K_AI T K_IA` to `K_AA` **and** `K_AI T b_I`
+  to `b_A`. Recover interiors and check the full residual. Dense fill, instability or frequent
+  rebuilds can erase the gain. No factorization, learned transfer or new light field is required.
+- **Apertures.** The [two-opening test](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/README.md#two-openings-and-the-reverse-calculation)
+  reproduced the enumerated transfer on matched lines. Multiplying average visibilities gave
+  19.9–26.4% normalized L1 error. [Cold discovery](../../../broad-research/constructive-optics/g4-transport-experiments/flux/cold/README.md)
+  demonstrated structured planar cases. Neither proves arbitrary multi-room visibility.
+  Keep [directional boundary fields](../../../broad-research/constructive-optics/constructive-transport.md#25-portal-boundary-fields-a-different-reuse-opportunity)
+  as possible guides only. A narrow bright path can cross a mostly dark boundary.
+
+| External evidence | Useful transfer and limit |
+| --- | --- |
+| [Godot SDFGI](https://docs.godotengine.org/en/stable/tutorials/3d/global_illumination/using_sdfgi.html) · [MIT](https://github.com/godotengine/godot/blob/4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41/LICENSE.txt) | Port candidates are [disjoint dirty slab enumeration](https://github.com/godotengine/godot/blob/4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41/servers/rendering/renderer_rd/environment/gi.cpp#L1434-L1488) for overlapping page ranges and [staggered light updates](https://github.com/godotengine/godot/blob/4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41/servers/rendering/renderer_rd/environment/gi.cpp#L1268-L1281) for fair background batches. Test diagonal changes and jumps against exact set difference. Keep stable surface addresses and edit invalidation. Camera-scrolled SDF cascades can lag moving blockers. |
+| [Lumen surface cache](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-technical-details-in-unreal-engine) and [performance guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine) | Adopt coverage diagnostics and separate direct and indirect update budgets within I1. A missing card, distance cap or short list of lights per tile cannot remove physical contributions. Design reference only under the [Unreal licence](https://www.unrealengine.com/eula/unrealengine). |
+| [Unity APV](https://docs.unity3d.com/6000.0/Documentation/Manual/urp/probevolumes-concept.html) and [streaming](https://docs.unity3d.com/6000.0/Documentation/Manual/urp/probevolumes-streaming.html) | Separate logical adaptive coverage from bounded transfers. Reuse [I2 parent fallback](./i2-qualification.md#what-shipped) on covered surfaces. Baked probes and frustum residency cannot determine current optical reach. Design reference only under the [package licence](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.core/LICENSE.md). |
+| [ThreeRT deferred WGSL pass](https://github.com/meshy-dev/ThreeRT/blob/9424826318df67a8018bb6215e5831b8d5fda47b/renderer/shaders/kernel/radiance_cache.wgsl#L716-L756) · [MIT](https://github.com/meshy-dev/ThreeRT/blob/9424826318df67a8018bb6215e5831b8d5fda47b/LICENSE) | Reuse C2's compacted exceptional work for sparse expensive paths. Preserve World ordinals and resume state, check capacity before emission and replay overflow safely. Keep its controller on the CP4 view suffix. Camera-scaled cache cells, clamping and history cannot certify World light. |
+| [pbrt-v4 light hierarchy](https://github.com/mmp/pbrt-v4/blob/b606ad9939ba076952c99e3a1a3e0a5d10f37fd9/src/pbrt/lightsamplers.cpp#L109-L238) · [Apache-2.0](https://github.com/mmp/pbrt-v4/blob/b606ad9939ba076952c99e3a1a3e0a5d10f37fd9/LICENSE.txt) | If group discovery dominates, the bucket split and spatial and directional bounds are portable to a source index beside the shared scene tree. [Direct-light importance](https://pbr-book.org/4ed/Light_Sources/Light_Sampling) can rank candidates. It cannot bound redirected light or change C2 selection probabilities. |
+
+Prefer the matching Biskiq primitive when it already exists. No code or dependency is imported
+here. For any later port follow [dependency admission](../../reference/resources.md#dependency-licensing),
+pin the exact files, preserve copyright and licence notices and document modifications and
+applicable notices in the shipped build. Compare total cost, including the extra pass.
 
 ## One estimator
 
