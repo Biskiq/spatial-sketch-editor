@@ -38,6 +38,15 @@ import {
 	type ValidationIssue,
 } from './contract';
 import { createChartBoxIndex } from './chart-box-index';
+import {
+	cellsOf,
+	cutsOf,
+	keepPatches,
+	patchesKept,
+	piecesKept,
+	type CutCell,
+	type KeptPatches,
+} from './kept-cuts';
 import { hashString128 } from './measure-stage';
 import { areaOf } from './receiver-areas';
 import {
@@ -94,7 +103,7 @@ export type V1ReceiverGeometryOptions = {
 export type V1GeometryPreparation = {
 	readonly scene: OpticalScene;
 	readonly patchSizeM: number;
-	readonly patches: Map<string, ReturnType<typeof occurrencePatches>>;
+	readonly patches: Map<string, KeptPatches>;
 	readonly solids: Map<string, Solid>;
 	readonly pieces: Map<PatchGeometry, ReceiverPieces>;
 	readonly planes: Map<string, ChartPlaneGroup[]>;
@@ -110,6 +119,7 @@ type PieceOutline = {
 	readonly boundsArea: number;
 	/** It fills its bounds. */
 	readonly full: boolean;
+	readonly cuts: ReturnType<typeof cutsOf>;
 };
 
 type ReceiverPieces = {
@@ -125,15 +135,21 @@ function receiverPieces(
 	solids: readonly Solid[],
 	scene: OpticalScene,
 ): ReceiverPieces {
-	const touching = touchingSolids(patch, solids);
+	return piecesOfTouching(patch, touchingSolids(patch, solids), scene);
+}
+const isDielectric = (scene: OpticalScene, solid: Solid) =>
+	scene.occurrences.get(solid.path)!.materials.some((m) => m?.surface.kind === 'dielectric');
+function piecesOfTouching(
+	patch: PatchGeometry,
+	touching: readonly Solid[],
+	scene: OpticalScene,
+): ReceiverPieces {
 	const split = touching.length > 0 ? contactSplit(patch, touching) : null;
 	if (!split) return { pieces: [patch], d1Count: 1, cut: false };
-	const isDielectric = (solid: Solid) =>
-		scene.occurrences.get(solid.path)!.materials.some((m) => m?.surface.kind === 'dielectric');
 	const under = contactUnderDielectric(
 		patch,
-		touching.filter((solid) => !isDielectric(solid)),
-		touching.filter(isDielectric),
+		touching.filter((solid) => !isDielectric(scene, solid)),
+		touching.filter((solid) => isDielectric(scene, solid)),
 	);
 	return { pieces: [...split.patches, ...under], d1Count: split.patches.length, cut: true };
 }
@@ -190,9 +206,24 @@ const cellSizeOf = (
 	{ centroid }: PatchGeometry,
 ) => cellSizeM && Math.max(least, cellSizeAt?.(centroid) ?? cellSizeM);
 
-function piecesOf(prepared: V1GeometryPreparation, patch: PatchGeometry, solids: readonly Solid[]) {
+function piecesOf(
+	prepared: V1GeometryPreparation,
+	occurrence: BuiltOccurrence,
+	patch: PatchGeometry,
+	solids: readonly Solid[],
+) {
 	let found = prepared.pieces.get(patch);
-	if (!found) prepared.pieces.set(patch, (found = receiverPieces(patch, solids, prepared.scene)));
+	if (!found) {
+		const { scene } = prepared;
+		const touching = touchingSolids(patch, solids);
+		found = piecesKept(
+			occurrence,
+			patch,
+			touching.map((solid) => ({ solid, dielectric: isDielectric(scene, solid) })),
+			() => piecesOfTouching(patch, touching, scene),
+		);
+		prepared.pieces.set(patch, found);
+	}
 	return found;
 }
 
@@ -210,15 +241,32 @@ function outlineOf(
 	let groups = prepared.planes.get(side);
 	if (!groups) prepared.planes.set(side, (groups = []));
 	const planeGroup = chartPlaneGroup(piece, parity, path, sideName, groups);
-	const projected = projectedTriangles(piece, planeGroup.frame);
-	const { bounds, polygons, area } = projected;
-	const boundsArea = (bounds.uMax - bounds.uMin) * (bounds.vMax - bounds.vMin);
-	const outline =
-		polygons.length === 0 || !(area > 1e-12) || !(boundsArea > 0)
+	const cuts = cutsOf(piece, planeGroup.frame, () => {
+		const projected = projectedTriangles(piece, planeGroup.frame);
+		const { bounds, polygons, area } = projected;
+		const boundsArea = (bounds.uMax - bounds.uMin) * (bounds.vMax - bounds.vMin);
+		return polygons.length === 0 || !(area > 1e-12) || !(boundsArea > 0)
 			? null
-			: { planeGroup, projected, boundsArea, full: coversFullRect(polygons, area, boundsArea) };
+			: { projected, boundsArea, full: coversFullRect(polygons, area, boundsArea) };
+	});
+	const outline = cuts.outline && { ...cuts.outline, planeGroup, cuts };
 	prepared.outlines.set(piece, outline);
 	return outline;
+}
+
+/** The cells of a piece without cutouts. One that its polygons cover all over has none of them. */
+function cellsOfPiece({ projected, full, cuts }: PieceOutline, size: number): readonly CutCell[] {
+	const { bounds, polygons } = projected;
+	return cellsOf(cuts, size, () =>
+		full
+			? subdivideRect(bounds, size)
+			: subdivideLeaf(bounds, polygons, size).map((cell) => {
+					// Overlapping pieces must not hide an uncovered gap behind a matching sum of areas.
+					if (!coversFullRect(cell.polygons!, cell.area, cell.boundsArea)) return cell;
+					const { polygons: _, ...whole } = cell;
+					return whole;
+				}),
+	);
 }
 
 /**
@@ -245,18 +293,20 @@ export async function countReceiverCells(
 			let count = counts.get(area);
 			if (!count) counts.set(area, (count = sizes.map(() => 0)));
 			const least = prepared.outward(patch) ? prepared.patchSizeM : 0;
-			for (const piece of piecesOf(prepared, patch, solids).pieces) {
+			for (const piece of piecesOf(prepared, occurrence, patch, solids).pieces) {
 				const outline = outlineOf(prepared, piece, occurrence.parity, path);
 				if (!outline) continue;
-				const { projected, full } = outline;
+				const { projected, full, cuts } = outline;
 				for (const [i, finest] of sizes.entries()) {
 					const size = Math.max(least, finest);
-					count[i]! +=
-						material.coverage !== null
-							? 1
-							: full
-								? subdivideRect(projected.bounds, size).length
-								: subdivideLeaf(projected.bounds, projected.polygons, size).length;
+					let cells = material.coverage !== null ? 1 : cuts.counts.get(size);
+					if (cells === undefined) {
+						cells = full
+							? subdivideRect(projected.bounds, size).length
+							: subdivideLeaf(projected.bounds, projected.polygons, size).length;
+						cuts.counts.set(size, cells);
+					}
+					count[i]! += cells;
 				}
 			}
 		}
@@ -1336,10 +1386,12 @@ export async function buildV1ReceiverGeometryCooperative(
 	const patchesByPath = prepared.patches;
 	const solids: Solid[] = [];
 	for (const [path, occurrence] of entries) {
-		const patches =
-			patchesByPath.get(path) ??
-			(await occurrencePatchesCooperative(occurrence, patchSize, clock, shouldStop));
-		if (patches === null) return cancelledV1Geometry();
+		let patches = patchesByPath.get(path) ?? patchesKept(occurrence, patchSize);
+		if (!patches) {
+			const cut = await occurrencePatchesCooperative(occurrence, patchSize, clock, shouldStop);
+			if (cut === null) return cancelledV1Geometry();
+			patches = keepPatches(occurrence, patchSize, cut);
+		}
 		patchesByPath.set(path, patches);
 		if (patches.solid) {
 			const solid =
@@ -1350,6 +1402,30 @@ export async function buildV1ReceiverGeometryCooperative(
 			solids.push(solid);
 		}
 		if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledV1Geometry();
+	}
+	// Cells that were counted before say at once when there is no room for all of them.
+	if (given && Number.isFinite(maxLeaves)) {
+		let known = 0;
+		for (const [path, occurrence] of entries)
+			for (const patch of patchesByPath.get(path)!.patches) {
+				if (clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+					return cancelledV1Geometry();
+				const { materialIndex } = occurrence.mesh.ranges[patch.range]?.range ?? {};
+				const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
+				if (!material || material.surface.kind !== 'opaque' || material.coverage) continue;
+				const least = options.wholeOutward && prepared.outward(patch) ? patchSize : 0;
+				const size = cellSizeOf(options, least, patch);
+				for (const piece of piecesOf(prepared, occurrence, patch, solids).pieces) {
+					const outline = outlineOf(prepared, piece, occurrence.parity, path);
+					if (outline && size) known += outline.cuts.counts.get(size) ?? 0;
+				}
+			}
+		if (known > maxLeaves)
+			return {
+				ok: false,
+				reason: 'receiver-leaf-budget-exceeded',
+				message: `Receiver geometry needs more than ${maxLeaves} leaves at ${finest} m.`,
+			};
 	}
 	// Stage 2: contact split, projection & leaf subdivision.
 	const cells: ReceiverLeafSpec[] = [];
@@ -1385,7 +1461,7 @@ export async function buildV1ReceiverGeometryCooperative(
 			const materialIndex = occurrence.mesh.ranges[patch.range]?.range.materialIndex;
 			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
 			if (!material || material.surface.kind !== 'opaque') continue;
-			const { pieces, d1Count, cut } = piecesOf(prepared, patch, solids);
+			const { pieces, d1Count, cut } = piecesOf(prepared, occurrence, patch, solids);
 			const cellSize = cellSizeOf(
 				options,
 				options.wholeOutward && prepared.outward(patch) ? patchSize : 0,
@@ -1487,9 +1563,7 @@ export async function buildV1ReceiverGeometryCooperative(
 						barrierGroup,
 					};
 				} else if (cellSize !== undefined) {
-					const children = fullRectBounds
-						? subdivideRect(bounds, cellSize)
-						: subdivideLeaf(bounds, projected.polygons, cellSize);
+					const children = cellsOfPiece(outline, cellSize);
 					if (children.length === 0) continue;
 					if (cells.length + children.length > maxLeaves)
 						return {
@@ -1506,9 +1580,6 @@ export async function buildV1ReceiverGeometryCooperative(
 						)
 							return cancelledV1Geometry();
 						const child = children[ci]!;
-						const fullChild =
-							child.polygons === undefined ||
-							coversFullRect(child.polygons, child.area, child.boundsArea);
 						childSpecs.push({
 							leaf: {
 								leafId: nameCell(chartOwner, child.bounds, child.area),
@@ -1526,9 +1597,7 @@ export async function buildV1ReceiverGeometryCooperative(
 							},
 							chartKey,
 							chartAreaScaleM2,
-							...(child.polygons !== undefined && !fullChild
-								? { coveragePolygons: child.polygons }
-								: {}),
+							...(child.polygons ? { coveragePolygons: child.polygons } : {}),
 							barrierGroup,
 						});
 					}
@@ -1682,13 +1751,6 @@ function snapEdge(value: number): number {
 	return Math.round(value * EDGE_QUANTUM) / EDGE_QUANTUM;
 }
 
-type SubdividedLeaf = {
-	readonly bounds: ReceiverBounds;
-	readonly boundsArea: number;
-	readonly area: number;
-	readonly polygons?: Polygon2[];
-};
-
 /** Pieces that support may cut one piece of a cell into: some of them must be more than rounding. */
 const SUPPORT_SPLITS = 16;
 
@@ -1696,12 +1758,12 @@ function subdivideLeaf(
 	bounds: ReceiverBounds,
 	polygons: readonly Polygon2[],
 	cellSize: number,
-): SubdividedLeaf[] {
+): CutCell[] {
 	const nu = Math.max(1, Math.ceil((bounds.uMax - bounds.uMin) / cellSize - 1e-9));
 	const nv = Math.max(1, Math.ceil((bounds.vMax - bounds.vMin) / cellSize - 1e-9));
 	const du = (bounds.uMax - bounds.uMin) / nu;
 	const dv = (bounds.vMax - bounds.vMin) / nv;
-	const out: SubdividedLeaf[] = [];
+	const out: CutCell[] = [];
 	for (let j = 0; j < nv; j++)
 		for (let i = 0; i < nu; i++) {
 			// Neighbouring patches of one chart reach a shared edge through different
@@ -1738,12 +1800,12 @@ function subdivideLeaf(
  * Split an exactly rectangular covered patch into the same snapped grid as
  * `subdivideLeaf`, without creating or clipping redundant coverage polygons.
  */
-function subdivideRect(bounds: ReceiverBounds, cellSize: number): SubdividedLeaf[] {
+function subdivideRect(bounds: ReceiverBounds, cellSize: number): CutCell[] {
 	const nu = Math.max(1, Math.ceil((bounds.uMax - bounds.uMin) / cellSize - 1e-9));
 	const nv = Math.max(1, Math.ceil((bounds.vMax - bounds.vMin) / cellSize - 1e-9));
 	const du = (bounds.uMax - bounds.uMin) / nu;
 	const dv = (bounds.vMax - bounds.vMin) / nv;
-	const out: SubdividedLeaf[] = [];
+	const out: CutCell[] = [];
 	for (let j = 0; j < nv; j++)
 		for (let i = 0; i < nu; i++) {
 			const rect: ReceiverBounds = {

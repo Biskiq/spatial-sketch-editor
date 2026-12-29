@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type Assemble, keepDoubts, keepLinks, type KeptLinks, type LinkRows, partsOf } from '$lib/render/diffuse/kept-links';
 import type { LinkSolve, RaySums } from '$lib/render/diffuse/resident-rays';
+import { memoryLedger } from '$lib/render/diffuse/memory';
 
 /** What a patch met: patches by name, and for others that something dimmed on the way. */
 const saw = (to: readonly number[], dimmed: readonly number[] = []): RaySums => ({
@@ -124,6 +125,38 @@ describe('links that an edit leaves alone', () => {
 		expect((await keepLinks(turned, [before], gpu.from(turned)))!.links.keptRows).toBe(0);
 		const wider = { ...first, covered: first.covered.map((v, i) => (i === 4 ? v + 1e-15 * 4 : v)) };
 		expect((await keepLinks(wider, [before], gpu.from(wider)))!.links.keptRows).toBe(3);
+	});
+
+	it('has the arrays of the host charged once, with those of the exchange before', async () => {
+		const gpu = device();
+		const first = rowsOf(world());
+		const before = (await keepLinks(first, [], gpu.from(first)))!;
+		const now = rowsOf(world().set(10, saw([12])));
+		const kept = (await keepLinks(now, [before], gpu.from(now)))!;
+		const none = { points: new Map(), set: null };
+		const exchange = (links: KeptLinks[]) =>
+			memoryLedger(
+				{
+					set: { patches: [] },
+					rows: [],
+					exchange: { rows: [], links, doubts: [] },
+					shadows: new Map(),
+					receivers: [],
+					operator: { bytes: 0 },
+					x: new Float64Array(0),
+					matte: new Float64Array(0),
+					display: new Map([['coarse', { state: none, set: { patches: [] } }]]),
+				} as unknown as Parameters<typeof memoryLedger>[0],
+				0,
+				null,
+				null,
+			).exchange;
+		const one = exchange([before]);
+		expect(one).toBeGreaterThan(0);
+		expect(exchange([before, before])).toBe(one);
+		expect(exchange([kept, before])).toBeGreaterThan(one);
+		await solve(before, light(6, { 0: 1 }));
+		expect(exchange([before])).toBeGreaterThan(one);
 	});
 
 	it('solves only where the light or the links are others', async () => {

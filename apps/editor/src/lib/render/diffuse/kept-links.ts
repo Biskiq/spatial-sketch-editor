@@ -408,3 +408,16 @@ function heldBlocks(
 		},
 	};
 }
+
+/** The host's own arrays of kept links or doubts, each with what it holds. The links are on the device. */
+export function* keptArrays(kept: KeptLinks | KeptDoubts): Iterable<ArrayBufferView> {
+	const { from } = kept;
+	yield* [from.covered, from.shares, from.patchAt, kept.part, kept.sizes];
+	if ('doubts' in kept) {
+		yield kept.doubts;
+		return;
+	}
+	yield* [kept.closed, kept.block, kept.row, kept.links.rows, kept.links.parts];
+	for (const { solved } of kept.blocks)
+		for (const { asked, found } of solved) yield* [asked.b, found.x];
+}

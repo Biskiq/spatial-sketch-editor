@@ -9,6 +9,7 @@
  * entry is never a second solver, scheduler or capacity authority.
  */
 import { holdShared, type SharedCharge } from '../optics/shared-charge';
+import { releaseCuts } from './kept-cuts';
 import { coarsestCellM, type BaseCells } from './receiver-areas';
 import type { ReceiverMesh } from './receiver-coverage';
 import type { OpticalScene } from '../optics/scene';
@@ -474,6 +475,7 @@ export type ReceiverGeometryCache = ReturnType<typeof receiverGeometryCache>;
  * tests. Counters remain available for the next epoch's report.
  */
 export function releaseReceiverGeometry(scene: OpticalScene): void {
+	releaseCuts(scene);
 	const state = caches.get(scene);
 	if (!state) return;
 	for (const entry of state.left) unregisterEntry(entry);

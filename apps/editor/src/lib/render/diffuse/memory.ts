@@ -12,6 +12,7 @@
  * worker moves (not copies) to the main thread. Typed arrays are exact; JS object
  * overhead (keys, maps, small vectors) is the stated per-entry estimate.
  */
+import { keptArrays } from './kept-links';
 import { keptWays } from './resident-exchange';
 import type { RaySums } from './resident-rays';
 import { type DirectRow, directBytes } from './direct';
@@ -184,12 +185,17 @@ function visitHeld(
 			);
 	};
 	for (const row of state.rows) ray(row, 'exchange');
-	for (const { chunks } of state.exchange?.rows ?? [])
-		for (const { sums } of chunks) {
-			visit(sums, sumsBytes(sums), 'exchange');
-			const ways = keptWays(sums);
-			if (ways) visit(ways, ways.byteLength, 'exchange');
-		}
+	const summed = (sums: RaySums) => {
+		visit(sums, sumsBytes(sums), 'exchange');
+		const ways = keptWays(sums);
+		if (ways) visit(ways, ways.byteLength, 'exchange');
+	};
+	for (const { chunks } of state.exchange?.rows ?? []) for (const { sums } of chunks) summed(sums);
+	// Exchanges before this one, which an undo finds again, still name the sums that they are of.
+	for (const kept of [...(state.exchange?.links ?? []), ...(state.exchange?.doubts ?? [])]) {
+		for (const own of keptArrays(kept)) visit(own, own.byteLength, 'exchange');
+		for (const chunks of kept.from.sums) for (const sums of chunks) summed(sums);
+	}
 	for (const list of state.shadows.values()) for (const row of list) shadow(row, 'shadows');
 	for (const { received } of state.lamps?.lamps.values() ?? [])
 		for (const one of received) visit(one, RECEIVED_BYTES + sumsBytes(one.sums), 'shadows');

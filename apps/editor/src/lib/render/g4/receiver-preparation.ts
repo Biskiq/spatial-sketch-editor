@@ -11,6 +11,7 @@ import { yieldCooperative } from '../optics/yield';
 import type { OpticalScene } from '../optics/scene';
 import { epochKey } from '../optics/types';
 import type { CausticBudget } from './caustic-producer';
+import { chargeCuts } from './kept-cuts';
 import { buildBaseReceivers } from './receiver-base';
 import { prepareReceiverMeshSupportCooperative } from './receiver-coverage';
 import {
@@ -90,6 +91,7 @@ export function prepareReceivers(input: {
 				},
 				clock,
 			);
+			chargeCuts(scene, capacity);
 			// Which areas may be coarser is for the casters to say, and they are not known yet.
 			if (!base.ok || base.cells.coarser.length > 0 || stopped()) return;
 			if (looksUp) await prepareReceiverMeshSupportCooperative(base.built.mesh, clock, stopped);

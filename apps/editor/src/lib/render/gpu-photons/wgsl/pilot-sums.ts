@@ -99,6 +99,8 @@ export const PILOT_NOISE_WORDS = 3;
 /** Of a node, a light, a half and one of its four children or itself: the light of its roots and its square. */
 export const PILOT_MOMENT_WORDS = 4;
 export const PILOT_NODE_WORDS = 8;
+/** Of a node and a light that lit it: which they are, the brightest root, and the sums of both halves. */
+export const PILOT_PAIR_WORDS = 2 + 5 * PILOT_MOMENT_WORDS;
 /** Of a region: its roots, luminance and three channels, the squares of the four, and its brightest root. */
 export const PILOT_REGION_WORDS = 18;
 /** Its number, light and roots, the eight sums, and the exponent that they are beside. */
@@ -271,6 +273,20 @@ fn childOf(box: vec4f, at_: vec2f) -> u32 {
 		if (share == 0.) { continue; }
 		add(from_ + ${PILOT_MOMENT_WORDS}u * k, share);
 		add(from_ + ${PILOT_MOMENT_WORDS}u * k + 2u, share * share);
+	}
+}
+/** The nodes that a light lit, one after another. */
+@compute @workgroup_size(64) fn packNodes(${FOLDED}) {
+	let idx = ${PLACE};
+	if (idx >= u.items) { return; }
+	let peak = atomicLoad(&sums[${10 * PILOT_MOMENT_WORDS}u * u.items + idx]);
+	if (peak == 0u) { return; }
+	let to = ${PILOT_PAIR_WORDS}u * atomicAdd(&made[1], 1u);
+	packed[to] = idx;
+	packed[to + 1u] = peak;
+	for (var k = 0u; k < ${5 * PILOT_MOMENT_WORDS}u; k++) {
+		let from_ = ${10 * PILOT_MOMENT_WORDS}u * idx + 2u * k;
+		packed[to + 2u + k] = bitcast<u32>(f32(atomicLoad(&sums[from_ + 1u])) * 4294967296. + f32(atomicLoad(&sums[from_])));
 	}
 }
 /** 64-bit integers as floats, for the CPU to read. */

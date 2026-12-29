@@ -1001,8 +1001,14 @@ describe('WS8 production explicit-U receiver responses', () => {
 				() => stop,
 				{ capacity, onPhase: (phase) => void (stop ||= phase === stopIn) },
 			);
-			const { peak, used } = capacity.stats();
-			return { outcome, peak: peak.cpu - (limit - free), used: used.cpu - (limit - free) };
+			const { peak, used, owners } = capacity.stats();
+			// How the cells were cut is kept for the next World as long as nobody needs the room.
+			const yielding = owners['g4-receiver-cuts']?.cpu ?? 0;
+			return {
+				outcome,
+				peak: peak.cpu - yielding - (limit - free),
+				used: used.cpu - (limit - free),
+			};
 		};
 		const roomy = await run(limit / 4);
 		const full = requirePublished(roomy.outcome);

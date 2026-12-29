@@ -73,6 +73,7 @@ import {
 } from './receiver-geometry-cache';
 import { receiverDependenciesOf } from './receiver-preparation';
 import { coarsestCellM, type BaseCells } from './receiver-areas';
+import { chargeCuts } from './kept-cuts';
 import { buildBaseReceivers } from './receiver-base';
 import {
 	causticDesignKey,
@@ -1969,6 +1970,7 @@ async function runProductionSession(
 				},
 				sliceClock,
 			);
+			chargeCuts(scene, capacity);
 			sliceClock.beginUnit(SESSION_PHASE);
 			if (!base.ok)
 				return failOpen(

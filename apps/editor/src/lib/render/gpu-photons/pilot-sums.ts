@@ -64,6 +64,7 @@ import {
 	PILOT_MOMENT_WORDS,
 	PILOT_NODE_WORDS,
 	PILOT_PACKED_WORDS,
+	PILOT_PAIR_WORDS,
 	PILOT_REGION_WORDS,
 	PILOT_ROOT_WORDS,
 	PILOT_ROW_WORDS,
@@ -90,6 +91,7 @@ const KERNELS = [
 	'makeNodes',
 	'takeNodes',
 	'addNodes',
+	'packNodes',
 	'settle',
 	'placeRows',
 	'addRegions',
@@ -757,7 +759,7 @@ export function createGpuPilotSums(options: {
 				lightRead: 4 * N * replicates,
 				counts: countBytes,
 				moments: 8 * momentValues + 4 * room * L,
-				momentsRead: 4 * momentValues,
+				packed: 4 * PILOT_PAIR_WORDS * room * L,
 				nodes: 4 * PILOT_NODE_WORDS * room,
 				made: 16,
 				keyOf: 4 * landed,
@@ -821,10 +823,10 @@ export function createGpuPilotSums(options: {
 							];
 						}).flat(),
 						{
-							kernel: 'settle',
-							over: momentValues,
-							bound: { sums: step.moments, settled: step.momentsRead },
-							set: { items: momentValues },
+							kernel: 'packNodes',
+							over: room * L,
+							bound: { sums: step.moments, made: step.made, packed: step.packed },
+							set: { items: room * L },
 						},
 					],
 					commonOf(state, floorM),
@@ -836,13 +838,12 @@ export function createGpuPilotSums(options: {
 					{ from: step.light, at: 8 * N * replicates, bytes: 4 * N },
 				]);
 				if (!first || done) return null;
-				const count = first[0]![0]!;
+				const [count, pairs] = first[0]! as unknown as [number, number];
 				if (count > room) return 'room' as const;
-				const perNode = momentValues / room;
 				const second = await read([
 					{ from: nodes, bytes: 4 * PILOT_NODE_WORDS * count },
-					{ from: step.momentsRead, bytes: 4 * perNode * count },
-					{ from: step.moments, at: 8 * momentValues, bytes: 4 * L * count },
+					// No light at all still takes a read of something.
+					{ from: step.packed, bytes: 4 * PILOT_PAIR_WORDS * Math.max(1, pairs) },
 				]);
 				if (!second || done) return null;
 				status = { ...status, nodes: count };
@@ -855,7 +856,12 @@ export function createGpuPilotSums(options: {
 					for (let r = 0; r < replicates; r++)
 						light[r * N + leaf] =
 							cellLight[leaf * replicates + r]! * 2 ** (above(cellPeaks[leaf]!) - PILOT_BITS);
-				const [record, values, peaks] = [second[0]!, floatsOf(second[1]!), floatsOf(second[2]!)];
+				const [record, packed] = [second[0]!, second[1]!];
+				const values = floatsOf(packed);
+				/** Of each node and light where its sums are, after the first word. */
+				const pairAt = new Uint32Array(L * count);
+				for (let i = 0; i < pairs; i++)
+					pairAt[packed[PILOT_PAIR_WORDS * i]!] = PILOT_PAIR_WORDS * i + 1;
 				type Building = SplitMoments & { children: (SplitMoments | null)[] };
 				const all: Building[] = [];
 				const bases: SplitMoments[] = [];
@@ -863,13 +869,13 @@ export function createGpuPilotSums(options: {
 				for (let node = 0; node < count; node++) {
 					const [leaf, parent, child] = record.subarray(PILOT_NODE_WORDS * node);
 					const sources = lights.flatMap((id, place): SplitSums[] => {
+						const pair = pairAt[node * L + place]!;
+						if (pair === 0) return [];
 						const sums = new Float64Array(10);
 						const squares = new Float64Array(10);
-						const peak = peaks[node * L + place]!;
-						if (!(peak > 0)) return [];
-						const unit = above(peak);
+						const unit = above(values[pair]!);
 						for (let k = 0; k < 10; k++) {
-							const at = perNode * node + 20 * place + 2 * k;
+							const at = pair + 1 + 2 * k;
 							sums[k] = values[at]! * 2 ** (unit - PILOT_BITS);
 							squares[k] = values[at + 1]! * 2 ** (2 * unit - PILOT_BITS);
 						}
