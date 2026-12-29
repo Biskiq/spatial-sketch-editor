@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { releaseGpuObject, type GpuDevice } from '$lib/render/gpu-view/device';
 import { openRelayedDevice, type RelayPort } from '$lib/render/gpu-view/device-relay';
 import { createResidentFieldGpuOps } from '$lib/render/gpu-photons/resident-field-gpu';
@@ -500,6 +500,7 @@ describe('the renderer device as the worker uses it', () => {
 		const exported = service.residentPass('tile:1:1:1');
 		expect(exported).not.toBeNull();
 		expect(exported!.display).toBeDefined();
+		exported!.release();
 		// Texture bytes are tracked in bufferBytes: 3×16×16×16 + 16×16×8 = 14,336 B.
 		expect(service.stats().bufferBytes).toBe(14336);
 		releaseGpuObject(device, bg);
@@ -514,6 +515,58 @@ describe('the renderer device as the worker uses it', () => {
 		expect(service.stats().bufferBytes).toBe(0);
 		expect(real.alive.size).toBe(0);
 		await service.close('done');
+	});
+
+	it('keeps what a reader has on loan until the reader is done and the GPU with it', async () => {
+		const real = fakeDevice();
+		const { service, relayed } = connect(real.device);
+		const device = (await relayed)!;
+		const names = ['color', 'albedo', 'normal', 'display'] as const;
+		const made = names.map((name) =>
+			device.createTexture!({
+				size: [16, 16],
+				format: name === 'display' ? 'rgba16float' : 'rgba32float',
+				usage: 0x0c,
+			}),
+		);
+		const [color, albedo, normal, display] = made as [never, never, never, never];
+		device.exportResidentPass!('pass', { color, albedo, normal, display });
+		await device.queue.onSubmittedWorkDone();
+		const guides = service.residentPass('pass', ['color', 'albedo', 'normal'])!;
+		const shown = service.residentPass('pass', ['display'])!;
+		const again = service.residentPass('pass', ['display'])!;
+		expect(shown.display).toBe(again.display);
+		expect(shown.color).toBeUndefined();
+
+		// A new view stops the trace while the picture is being cleaned.
+		device.dropResidentPass!('pass');
+		for (const texture of made) texture.destroy();
+		await device.queue.onSubmittedWorkDone();
+		expect(real.alive.size).toBe(4);
+		expect(service.stats().bufferBytes).toBe(14336);
+		expect(service.residentPass('pass')).toBeNull();
+
+		let done!: () => void;
+		vi.spyOn(real.device.queue, 'onSubmittedWorkDone').mockReturnValueOnce(
+			new Promise((resolve) => (done = () => resolve(undefined as never))),
+		);
+		guides.release();
+		guides.release();
+		await new Promise((resolve) => setTimeout(resolve));
+		// It has submitted its last work, which the GPU still reads them for.
+		expect(real.alive.size).toBe(4);
+		done();
+		await vi.waitFor(() => expect(real.alive.size).toBe(1));
+		shown.release();
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(real.alive.size).toBe(1);
+
+		// The worker leaves; the picture on screen outlives it, and nobody waits for it.
+		await service.close('done');
+		expect(real.alive.size).toBe(1);
+		again.release();
+		await vi.waitFor(() => expect(real.alive.size).toBe(0));
+		expect(service.stats().bufferBytes).toBe(0);
 	});
 
 	it('keeps relayed planner reservations charged across unconfirmed retirement until actual device loss', async () => {

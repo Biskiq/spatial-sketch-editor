@@ -67,6 +67,8 @@ export function createTileOverlay(
 	let tex: DataTexture | null = null;
 	/** A cleaned tile that already lies on the GPU; its maker owns the memory. */
 	let external: ExternalTexture | null = null;
+	/** Tells the maker that nothing drawn from here on reads it. */
+	let giveBack: (() => void) | null = null;
 	let boundEpoch: string | null = null;
 	let bytes = 0;
 	const material = new MeshBasicNodeMaterial({
@@ -124,6 +126,8 @@ export function createTileOverlay(
 		external?.dispose();
 		tex = null;
 		external = null;
+		giveBack?.();
+		giveBack = null;
 		boundEpoch = null;
 		bytes = 0;
 	}
@@ -140,9 +144,15 @@ export function createTileOverlay(
 		comes: () => mesh.visible && share < 1,
 		/**
 		 * Show one pass: upload it (premultiplied half float; alpha is the ownership mask), or bind
-		 * `clean`, the same tile as the display denoiser left it on the GPU.
+		 * `clean`, the same tile as the display denoiser left it on the GPU. A tile on loan stays until
+		 * another takes its place, and `release` gives it back.
 		 */
-		install(pass: TracePass, epoch: string | null = null, clean: object | null = null) {
+		install(
+			pass: TracePass,
+			epoch: string | null = null,
+			clean: object | null = null,
+			release: (() => void) | null = null,
+		) {
 			if (clean) {
 				if (external?.sourceTexture !== clean) {
 					drop();
@@ -155,7 +165,8 @@ export function createTileOverlay(
 					external.flipY = false;
 					external.needsUpdate = true;
 					sample(external);
-				}
+				} else giveBack?.();
+				giveBack = release;
 				boundEpoch = epoch;
 				bytes = overlayBytes(pass, true);
 				return;

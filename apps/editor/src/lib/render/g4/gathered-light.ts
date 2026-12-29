@@ -18,10 +18,14 @@ import {
 	LIT_PHOTONS,
 	openGatherBlocks,
 	packGatherCellsSteps,
+	reverseReceiverOf,
 	type GatherBlock,
 	type GatherRequest,
 	type GatherSetup,
 } from './gather-block';
+import { resolveG4ExecutionMode } from './execution-mode';
+import { freezeReverseGatherSteps } from './reverse-gather-dispatch';
+import { openReverseGather } from './reverse-planar-gather';
 import { GATHERED_PLANE, type GatheredNotes, type GatheredPlanes } from './solve-help';
 import type { GatheredDeposit, GatheredMomentsDeposit } from './production-u-store';
 import { U_BAND_STRIDE } from './u-receiver-table';
@@ -148,6 +152,10 @@ export function* createGatheredLightSteps(input: {
 		readonly sourceIds: ReadonlySet<string>;
 		readonly shading: ReadonlyMap<string, SurfaceShading>;
 	};
+	/** The GPU gathers: see `device-gather` in `reverse-gather-dispatch.ts`. */
+	readonly deviceGather?: boolean;
+	/** Kinds of source whose certified cells the reverse integral may own; else what production admits. */
+	readonly reverseAdmitted?: ReadonlySet<GatheredSource['kind']>;
 	/** Told every sample of light that stays with the cells. */
 	readonly onSample?: (deposit: GatheredDeposit) => void;
 	/** Told pre-reduced separable U-moments + bands for lit cells (single-writer GPU gather). */
@@ -169,8 +177,24 @@ export function* createGatheredLightSteps(input: {
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
 	const cellIds = Object.freeze(leaves.map((leaf) => leaf.cellId));
+	const cells = yield* packGatherCellsSteps(
+		input.mesh,
+		leaves,
+		input.bindings,
+		input.leafPatchKeys,
+	);
+	const reverse = yield* freezeReverseGatherSteps({
+		mode: resolveG4ExecutionMode(),
+		deviceGather: input.deviceGather === true,
+		sources: input.sources,
+		count: cells.count,
+		receiver: (i) => reverseReceiverOf(cells, i),
+		open: () => openReverseGather(input.ctx, input.sheets),
+		...(input.reverseAdmitted ? { admitted: input.reverseAdmitted } : {}),
+	});
 	const setup: GatherSetup = {
-		cells: yield* packGatherCellsSteps(input.mesh, leaves, input.bindings, input.leafPatchKeys),
+		cells,
+		reverse,
 		sources: input.sources,
 		sheetCount: input.sheets.byPath.size,
 		air,

@@ -46,7 +46,7 @@ import {
 import { LEFT, serveDevice } from './device-service';
 import { inGpuSlot, type SlotRun } from './gpu-slot';
 import { offerDevice } from './lent-device';
-import type { GpuDevice } from '../gpu-view/device';
+import type { GpuDevice, ResidentPassTextures } from '../gpu-view/device';
 import type { RelayPort, RelayReply } from '../gpu-view/device-relay';
 import { planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
 import {
@@ -1419,8 +1419,9 @@ export function createWorldOpticalQueries(
 		},
 		/** What the worker did on the device of this Canvas. */
 		deviceStats: () => deviceService?.stats() ?? null,
-		/** Canvas-resident GPU textures exported by a view-tile pass (zero bulk readback). */
-		residentPass: (key: string) => deviceService?.residentPass(key) ?? null,
+		/** Lends textures of a view-tile pass that stayed on the Canvas. */
+		residentPass: (key: string, names?: readonly (keyof ResidentPassTextures)[]) =>
+			deviceService?.residentPass(key, names) ?? null,
 		gpuGroup,
 		coordinatorStats: () => coordinator?.stats() ?? null,
 		handOver,

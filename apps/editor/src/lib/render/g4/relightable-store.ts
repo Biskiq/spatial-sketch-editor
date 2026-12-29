@@ -143,11 +143,8 @@ export type Ws6RetainedDesign = {
 	}[];
 	readonly terminalTargets: import('./ws6-terminal-checks').Ws6SealedTerminalTargets | null;
 	readonly terminalEvidence: import('./ws6-terminal-checks').Ws6TerminalEvidence | null;
-	/** Controlled-replay residuals as fractions of each objective's target. */
-	readonly terminalDiagnosticFractions?: ReadonlyMap<
-		string,
-		import('./ws6-terminal-reconciliation').Ws6ObjectiveDiagnostics
-	> | null;
+	/** Names the streams that the light was drawn from. */
+	readonly designEpoch: string;
 };
 
 /** The cells that a light lies on, with what is known of their places and surfaces. */

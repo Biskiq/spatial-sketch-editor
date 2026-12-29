@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera, Scene } from 'three';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createOpticalCoordinator } from '$lib/render/optics/coordinator';
+import type { ResidentPassLoan } from '$lib/render/gpu-view/device';
 import type { GpuRetirement } from '$lib/render/optics/gpu-completion';
 import { inGpuSlot } from '$lib/render/optics/gpu-slot';
 import {
@@ -136,7 +137,7 @@ describe('the turn of the display denoiser at the GPU slot', () => {
 	beforeAll(() => Promise.all([import('denoiser/core'), import('denoiser/wgsl')]));
 
 	/** A device that writes down the work of its queue, and the real slot, whose GPU finishes when told. */
-	function setup() {
+	function setup(lend?: () => ResidentPassLoan | null) {
 		const log: string[] = [];
 		network.load = async (device) => {
 			log.push('load');
@@ -196,6 +197,7 @@ describe('the turn of the display denoiser at the GPU slot', () => {
 			capacity: () => capacity,
 			owner: 'd',
 			group: inSlot,
+			...(lend ? { residentTextures: lend } : {}),
 		});
 		return { denoiser, log, coordinator, capacity, inSlot, retire, lose };
 	}
@@ -241,6 +243,53 @@ describe('the turn of the display denoiser at the GPU slot', () => {
 		await settled();
 		expect(log).toContain('destroy');
 		expect(capacity.stats().used.gpu).toBe(0);
+	});
+
+	it('holds the images of a pass from its arrival until the GPU has retired the work on them', async () => {
+		const lent = { alive: false, times: 0 };
+		const texture = () => ({
+			createView() {
+				if (!lent.alive) throw new Error('destroyed-texture');
+				return {};
+			},
+			destroy() {},
+		});
+		const { denoiser, log, inSlot, retire } = setup(() => {
+			lent.alive = true;
+			lent.times += 1;
+			return {
+				color: texture() as never,
+				albedo: texture() as never,
+				normal: texture() as never,
+				release: () => void (lent.alive = false),
+			};
+		});
+		// The worker has the slot when the pass arrives.
+		await inSlot(() => {});
+		const clean = denoiser.clean({ ...pass, residentKey: 'pass', radiance: new Float32Array() });
+		expect(lent).toEqual({ alive: true, times: 1 });
+		await until(() => log.includes('load'));
+		retire.shift()!({ status: 'retired' });
+		await until(() => retire.length > 0);
+		await settled();
+		expect(log).toContain('submit');
+		expect(lent.alive).toBe(true);
+		retire.shift()!({ status: 'retired' });
+		expect(await clean).not.toBeNull();
+		expect(lent).toEqual({ alive: false, times: 1 });
+	});
+
+	it('returns the images it never came to read', async () => {
+		let alive = true;
+		const { denoiser, retire, inSlot } = setup(() => ({ release: () => void (alive = false) }));
+		await inSlot(() => {});
+		const clean = denoiser.clean({ ...pass, residentKey: 'pass' });
+		denoiser.dispose();
+		retire.shift()!({ status: 'retired' });
+		await until(() => !alive || retire.length > 0);
+		retire.shift()?.({ status: 'retired' });
+		expect(await clean).toBeNull();
+		expect(alive).toBe(false);
 	});
 
 	it('gives the slot back when the network fails', async () => {

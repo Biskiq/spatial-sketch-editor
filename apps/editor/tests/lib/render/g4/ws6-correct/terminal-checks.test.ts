@@ -13,7 +13,7 @@ import {
 	scaleWs6TerminalTargets,
 	sealWs6TerminalTargetsSteps,
 	validWs6SealedTerminalTargets,
-	ws6GainsBreakTargets,
+	ws6ObjectivesBrokenByGains,
 	Ws6CasterScreenTally,
 	type Ws6TerminalTargets,
 } from '$lib/render/g4/ws6-terminal-checks';
@@ -104,11 +104,37 @@ describe('WS6 terminal checks', () => {
 	it('asks for a new design only when a gain edit breaks a target that was met', () => {
 		// Source a is quiet and bright, source b is noisy: dimming a exposes b.
 		const evidence = { varianceBySource: [[0, 0], [1, 0]], casters: [] };
-		expect(ws6GainsBreakTargets(targets, evidence, { a: 1, b: 1 })).toBe(false);
-		expect(ws6GainsBreakTargets(targets, evidence, { a: 3, b: 3 })).toBe(false);
-		expect(ws6GainsBreakTargets(targets, evidence, { a: 0.01, b: 1 })).toBe(true);
+		expect(ws6ObjectivesBrokenByGains(targets, evidence, { a: 1, b: 1 })).toEqual([]);
+		expect(ws6ObjectivesBrokenByGains(targets, evidence, { a: 3, b: 3 })).toEqual([]);
+		expect(ws6ObjectivesBrokenByGains(targets, evidence, { a: 0.01, b: 1 })).toHaveLength(1);
 		const missed = { varianceBySource: [[100, 0], [100, 0]], casters: [] };
-		expect(ws6GainsBreakTargets(targets, missed, { a: 0.01, b: 1 })).toBe(false);
+		expect(ws6ObjectivesBrokenByGains(targets, missed, { a: 0.01, b: 1 })).toEqual([]);
+	});
+
+	it('asks for one even when the same edit settles as many others of the family as it breaks', () => {
+		const flux = targets.objectives.find(({ kind }) => kind === 'flux')!;
+		const pair: Ws6TerminalTargets = {
+			...targets,
+			objectives: [
+				// Lit by b alone and noisy; lit by a and disturbed by b.
+				{ ...flux, objectiveId: 'was-missed', scaleBySource: [10, 0], floorBySource: [0, 0] },
+				{ ...flux, objectiveId: 'was-met', scaleBySource: [0, 10], floorBySource: [0, 0] },
+			],
+		};
+		const limit = flux.fraction * 10;
+		const evidence = {
+			varianceBySource: [
+				[0, (0.5 * limit) ** 2],
+				[(2 * limit) ** 2, 0],
+			],
+			casters: [],
+		};
+		const gains = { a: 4, b: 1 };
+		const missedAt = (own: Record<string, number>) =>
+			evaluateWs6TerminalChecks(scaleWs6TerminalTargets(pair, own), evidence, own).groups[0]!.missed;
+		// The count of misses is the same before and after.
+		expect([missedAt({}), missedAt(gains)]).toEqual([1, 1]);
+		expect(ws6ObjectivesBrokenByGains(pair, evidence, gains)).toEqual(['was-met']);
 	});
 
 	it('marks spread without any pilot scale as unsupported rather than passed', () => {

@@ -576,6 +576,7 @@ export function createTileHelpers(options: {
 			const room = (helper: Helper) => (helper.gone ? 0 : SOLVE_AHEAD - helper.waiting.size);
 			return {
 				refused: () => options.photons?.refused?.() ?? null,
+				gathersOnDevice: () => !!options.photons && !options.photons.refused?.(),
 				gathered() {
 					const planes = gathering?.kept?.() ?? null;
 					// All of it is there: whatever else it was gathered with can go.

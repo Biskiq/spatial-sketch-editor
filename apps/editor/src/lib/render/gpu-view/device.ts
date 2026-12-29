@@ -25,6 +25,11 @@ export type ResidentPassTextures = {
 	readonly normal: GpuTexture;
 	readonly display: GpuTexture;
 };
+/**
+ * Textures of a pass, for someone who reads them on the Canvas. Whoever made them may drop them at any
+ * time; what is lent is destroyed only after `release`, once the GPU is done with the work before it.
+ */
+export type ResidentPassLoan = Partial<ResidentPassTextures> & { release(): void };
 export type GpuPipeline = { getBindGroupLayout(index: number): unknown };
 type GpuPass = {
 	setPipeline(pipeline: GpuPipeline): void;

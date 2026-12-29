@@ -9,6 +9,7 @@
  */
 import {
 	evaluateWs6TerminalChecks,
+	ws6ObjectiveNumbers,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalObjective,
 	type Ws6TerminalTargets,
@@ -36,17 +37,18 @@ export type Ws6InventoryTechnique = 'forward' | 'gather' | 'planar' | 'combined'
 
 export type Ws6InventoryTechniqueShare = {
 	readonly sourceId: string;
+	/** `combined` where only the spread of all techniques together was measured. */
 	readonly technique: Ws6InventoryTechnique;
 	/** Standard error of the production mean on the same worst slot as the row. */
 	readonly se: number;
-	/** Share of this source's variance in the combined row variance. */
+	/** Share of this technique's variance in the combined row variance. */
 	readonly varianceShare: number;
-	/** Share of this source's target contribution in the row target. */
+	/** Share of the source's target contribution in the row target. */
 	readonly targetShare: number;
-	/** Production roots scored for this source across replicates. */
-	readonly scoredRoots: number;
-	readonly rootsPerReplicate: readonly number[];
-	readonly seeds: readonly string[];
+	/** Replicates in which it brought this slot any light; `null` when nobody kept them apart. */
+	readonly scoringReplicates: number | null;
+	/** Roots that lit this slot, counted one by one; `null` where nobody counted. */
+	readonly scoredRoots: number | null;
 };
 
 export type Ws6InventoryRow = {
@@ -62,8 +64,6 @@ export type Ws6InventoryRow = {
 	readonly status: Ws6TerminalObjectiveStatus;
 	readonly cause: Ws6TerminalCause;
 	readonly dominantTechnique: Ws6InventoryTechnique;
-	readonly scoredRoots: number;
-	readonly seeds: readonly string[];
 	readonly sources: readonly Ws6InventoryTechniqueShare[];
 };
 
@@ -74,20 +74,22 @@ export type Ws6InventoryFamilySummary = {
 	readonly missed: number;
 	readonly unsupported: number;
 	readonly limited: number;
-	readonly scoredRootsBySource: Readonly<Record<string, number>>;
-	readonly seedsBySource: Readonly<Record<string, readonly string[]>>;
 	readonly dominantTechniques: Readonly<Record<string, number>>;
 };
 
 export type Ws6BaselineInventory = {
-	readonly contract: 'g4-ws6-baseline-inventory/v1';
+	readonly contract: 'g4-ws6-baseline-inventory/v2';
 	readonly designEpoch: string | null;
 	readonly planKey: string | null;
 	readonly replicates: number;
 	readonly sources: readonly {
 		readonly sourceId: string;
-		readonly scoredRoots: number;
-		readonly rootsPerReplicate: readonly number[];
+		/** What each technique drew for the whole source: never what reached one objective. */
+		readonly techniques: readonly {
+			readonly technique: Ws6InventoryTechnique;
+			/** `null` where the draws were not kept with the light. */
+			readonly drawnPerReplicate: readonly number[] | null;
+		}[];
 		readonly seeds: readonly string[];
 	}[];
 	readonly families: readonly Ws6InventoryFamilySummary[];
@@ -96,25 +98,31 @@ export type Ws6BaselineInventory = {
 	readonly fieldNoise: Ws6FieldNoise | null;
 };
 
-export type Ws6InventoryTechniqueEvidence = {
-	/** Per-source variance slots for photons, direct gather and planar integration. */
-	readonly forward?: readonly (readonly number[])[];
-	readonly gather?: readonly (readonly number[])[];
-	readonly planar?: readonly (readonly number[])[];
+export type Ws6TechniqueEvidence = {
+	/** Of the mean on every objective slot. */
+	readonly variance: readonly number[];
+	readonly drawnPerReplicate: readonly number[] | null;
+	readonly scoringReplicates?: readonly number[] | null;
+	readonly scoredRoots?: readonly number[] | null;
 };
+
+/** What each technique of a source measured by itself. A technique that did not run is absent. */
+export type Ws6SourceTechniques = Partial<
+	Record<Exclude<Ws6InventoryTechnique, 'combined'>, Ws6TechniqueEvidence>
+>;
 
 export type Ws6BaselineInventoryInput = {
 	readonly targets: Ws6TerminalTargets;
 	readonly evidence: Ws6TerminalEvidence;
 	/** Current gains relative to the evidence radiometry; targets are already current. */
 	readonly gains?: Readonly<Record<string, number>>;
-	/** Per-source roots per replicate that scored the evidence. */
-	readonly rootsBySource?: readonly (readonly number[])[];
 	/** Production randomization identities, one per replicate for each source. */
 	readonly randomizationIdsBySource?: Readonly<Record<string, readonly string[]>>;
 	readonly designEpoch?: string | null;
 	readonly planKey?: string | null;
-	readonly technique?: Ws6InventoryTechniqueEvidence;
+	/** By source in order; `null` where the techniques were only measured together. */
+	readonly techniques?: readonly (Ws6SourceTechniques | null)[];
+	readonly replicates?: number;
 	readonly supportObserved?: ReadonlySet<string> | readonly boolean[];
 	readonly diagnostics?: ReadonlyMap<string, Ws6ObjectiveDiagnostics>;
 };
@@ -127,75 +135,64 @@ const familyOf = (objective: Ws6TerminalObjective): string =>
 
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
+const techniquesOf = (own: Ws6SourceTechniques) =>
+	(['forward', 'gather', 'planar'] as const).flatMap((technique) => {
+		const measured = own[technique];
+		return measured ? [{ technique, measured }] : [];
+	});
+
 function buildSourceShares(
 	objective: Ws6TerminalObjective,
+	index: number,
 	slot: number,
-	targets: Ws6TerminalTargets,
-	evidence: Ws6TerminalEvidence,
+	{ targets, evidence, techniques }: Ws6BaselineInventoryInput,
 	gains: Readonly<Record<string, number>>,
-	rootsBySource: readonly (readonly number[])[] | undefined,
-	randomizationIdsBySource: Readonly<Record<string, readonly string[]>> | undefined,
-	technique: Ws6InventoryTechniqueEvidence | undefined,
-): { readonly shares: readonly Ws6InventoryTechniqueShare[]; readonly dominant: Ws6InventoryTechnique } {
-	const hasBreakdown =
-		technique?.forward !== undefined ||
-		technique?.gather !== undefined ||
-		technique?.planar !== undefined;
-	const totalVariance = targets.sourceIds.reduce((total, id, s) => {
-		const factor = gains[id] ?? 1;
-		return total + factor * factor * (evidence.varianceBySource[s]?.[slot] ?? 0);
-	}, 0);
-	const fraction = objective.fraction;
-	const floorFraction = objective.floorFraction;
-	const sourceWeights = targets.sourceIds.map((id, s) => {
-		const factor = gains[id] ?? 1;
-		const gathered = factor * (evidence.gatheredBySource?.[s]?.[slot] ?? 0);
-		const scale = fraction * ((objective.scaleBySource[s] ?? 0) + gathered);
-		const floor = floorFraction * (objective.floorBySource[s] ?? 0);
-		return Math.max(0, Math.max(scale, floor));
+): {
+	readonly shares: readonly Ws6InventoryTechniqueShare[];
+	readonly dominant: Ws6InventoryTechnique;
+} {
+	const squared = targets.sourceIds.map((id) => (gains[id] ?? 1) ** 2);
+	const totalVariance = sum(
+		squared.map((factor, s) => factor * evidence.varianceBySource[s]![slot]!),
+	);
+	const weights = targets.sourceIds.map((id, s) => {
+		const gathered = (gains[id] ?? 1) * (evidence.gatheredBySource?.[s]?.[index] ?? 0);
+		return Math.max(
+			objective.fraction * ((objective.scaleBySource[s] ?? 0) + gathered),
+			objective.floorFraction * (objective.floorBySource[s] ?? 0),
+		);
 	});
-	const weightTotal = sum(sourceWeights);
-	const shares: Ws6InventoryTechniqueShare[] = [];
-	for (const [s, sourceId] of targets.sourceIds.entries()) {
-		const roots = rootsBySource?.[s] ?? [];
-		const seeds = randomizationIdsBySource?.[sourceId] ?? [];
-		const factor = gains[sourceId] ?? 1;
-		const combinedVar = factor * factor * (evidence.varianceBySource[s]?.[slot] ?? 0);
-		const forwardVar = hasBreakdown ? factor * factor * (technique?.forward?.[s]?.[slot] ?? 0) : null;
-		const gatherVar = hasBreakdown ? factor * factor * (technique?.gather?.[s]?.[slot] ?? 0) : null;
-		const planarVar = hasBreakdown ? factor * factor * (technique?.planar?.[s]?.[slot] ?? 0) : null;
-		const parts: readonly { readonly technique: Ws6InventoryTechnique; readonly variance: number }[] = hasBreakdown
-			? [
-					{ technique: 'forward', variance: forwardVar ?? 0 },
-					{ technique: 'gather', variance: gatherVar ?? 0 },
-					{ technique: 'planar', variance: planarVar ?? 0 },
-				]
-			: [{ technique: 'combined', variance: combinedVar }];
-		const ownTotal = hasBreakdown
-			? (forwardVar ?? 0) + (gatherVar ?? 0) + (planarVar ?? 0)
-			: combinedVar;
-		const sourceShare = weightTotal > 0 ? sourceWeights[s]! / weightTotal : 1 / targets.sourceIds.length;
-		for (const part of parts) {
-			shares.push({
-				sourceId,
-				technique: part.technique,
-				se: Math.sqrt(Math.max(0, part.variance)),
-				varianceShare: totalVariance > 0 ? part.variance / totalVariance : 0,
-				targetShare: sourceShare,
-				scoredRoots: sum(roots),
-				rootsPerReplicate: roots,
-				seeds,
-			});
-		}
-	}
-	let dominant: Ws6InventoryTechnique = shares[0]?.technique ?? 'combined';
-	let dominantShare = shares[0]?.varianceShare ?? -1;
-	for (const share of shares)
-		if (share.varianceShare > dominantShare) {
-			dominant = share.technique;
-			dominantShare = share.varianceShare;
-		}
-	return { shares, dominant };
+	const weightTotal = sum(weights);
+	const shares = targets.sourceIds.flatMap((sourceId, s): Ws6InventoryTechniqueShare[] => {
+		const combined = evidence.varianceBySource[s]![slot]!;
+		const own = techniques?.[s];
+		const share = (
+			technique: Ws6InventoryTechnique,
+			variance: number,
+			measured?: Ws6TechniqueEvidence,
+		): Ws6InventoryTechniqueShare => ({
+			sourceId,
+			technique,
+			se: Math.sqrt(squared[s]! * variance),
+			varianceShare: totalVariance > 0 ? (squared[s]! * variance) / totalVariance : 0,
+			targetShare: weightTotal > 0 ? weights[s]! / weightTotal : 0,
+			scoringReplicates: measured?.scoringReplicates?.[slot] ?? null,
+			scoredRoots: measured?.scoredRoots?.[slot] ?? null,
+		});
+		if (!own) return [share('combined', combined)];
+		const parts = techniquesOf(own);
+		const apart = sum(parts.map(({ measured }) => measured.variance[slot]!));
+		if (!(Math.abs(apart - combined) <= 1e-9 * Math.max(apart, combined)))
+			throw new Error(`ws6-inventory-technique-mismatch:${sourceId}:${objective.objectiveId}`);
+		return parts.map(({ technique, measured }) =>
+			share(technique, measured.variance[slot]!, measured),
+		);
+	});
+	const widest = shares.reduce<Ws6InventoryTechniqueShare | null>(
+		(best, own) => (best && best.varianceShare >= own.varianceShare ? best : own),
+		null,
+	);
+	return { shares, dominant: widest?.technique ?? 'combined' };
 }
 
 /**
@@ -203,9 +200,7 @@ function buildSourceShares(
  * evidence. Counts, SE and targets are reproduced through the same equations as
  * `evaluateWs6TerminalChecks` and cross-checked against `reconcileWs6TerminalChecks`.
  */
-export function buildWs6BaselineInventory(
-	input: Ws6BaselineInventoryInput,
-): Ws6BaselineInventory {
+export function buildWs6BaselineInventory(input: Ws6BaselineInventoryInput): Ws6BaselineInventory {
 	const { targets, evidence } = input;
 	const gains = input.gains ?? {};
 	const report = evaluateWs6TerminalChecks(targets, evidence, gains);
@@ -217,75 +212,32 @@ export function buildWs6BaselineInventory(
 		...(input.diagnostics ? { diagnostics: input.diagnostics } : {}),
 	});
 	const reconciledById = new Map(reconciliation.objectives.map((o) => [o.objectiveId, o]));
-	const squared = targets.sourceIds.map((id) => (gains[id] ?? 1) ** 2);
-	const gatheredLight = (index: number) =>
-		(evidence.gatheredBySource ?? []).reduce(
-			(total, scales, s) => total + (gains[targets.sourceIds[s]!] ?? 1) * (scales[index] ?? 0),
-			0,
-		);
+	const { slot: scoredSlots } = ws6ObjectiveNumbers(targets, evidence, gains);
 	const rows: Ws6InventoryRow[] = [];
-	let slotBase = 0;
 	for (const [index, objective] of targets.objectives.entries()) {
-		const slots = slotCount(objective);
-		let worstSlot = 0;
-		let maxVariance = -1;
-		for (let slot = 0; slot < slots; slot++) {
-			let combined = 0;
-			for (let s = 0; s < squared.length; s++)
-				combined += squared[s]! * (evidence.varianceBySource[s]?.[slotBase + slot] ?? 0);
-			if (combined > maxVariance) {
-				maxVariance = combined;
-				worstSlot = slot;
-			}
-		}
-		const se = Math.sqrt(Math.max(0, maxVariance));
-		const target = Math.max(
-			objective.fraction * (sum(objective.scaleBySource) + gatheredLight(index)),
-			objective.floorFraction * sum(objective.floorBySource),
-		);
-		const ratio = target === 0 ? (se === 0 ? 0 : Number.POSITIVE_INFINITY) : se / target;
-		const slot = slotBase + worstSlot;
 		const { shares, dominant } = buildSourceShares(
 			objective,
-			slot,
-			targets,
-			evidence,
+			index,
+			scoredSlots[index]!,
+			input,
 			gains,
-			input.rootsBySource,
-			input.randomizationIdsBySource,
-			input.technique,
 		);
 		const reconciled = reconciledById.get(objective.objectiveId)!;
-		const allSeeds = [...new Set(shares.flatMap((share) => share.seeds))];
-		const scoredRoots = shares
-			.filter((share) => share.technique === (shares[0]?.technique ?? 'combined'))
-			.reduce((total, share) => total + share.scoredRoots, 0);
 		rows.push({
 			objectiveId: objective.objectiveId,
 			family: familyOf(objective),
 			kind: objective.kind,
 			regionKind: objective.regionKind,
 			channel: objective.channel,
-			leafCount: slots,
+			leafCount: slotCount(objective),
 			target: reconciled.target,
 			se: reconciled.se,
 			ratio: reconciled.ratio,
 			status: reconciled.status,
 			cause: reconciled.cause,
 			dominantTechnique: dominant,
-			scoredRoots,
-			seeds: allSeeds,
 			sources: shares,
 		});
-		// Guard the duplicate numeric equation against the authoritative reconciliation.
-		if (
-			Math.abs(target - reconciled.target) > 1e-12 * Math.max(1, Math.abs(target)) ||
-			Math.abs(se - reconciled.se) > 1e-12 * Math.max(1, se) ||
-			(Number.isFinite(ratio) && Number.isFinite(reconciled.ratio) && Math.abs(ratio - reconciled.ratio) > 1e-12 * Math.max(1, ratio))
-		) {
-			throw new Error(`ws6-inventory-accounting-mismatch:${objective.objectiveId}`);
-		}
-		slotBase += slots;
 	}
 	const familyMap = new Map<string, Ws6InventoryRow[]>();
 	for (const family of WS6_INVENTORY_FAMILIES) familyMap.set(family, []);
@@ -294,23 +246,24 @@ export function buildWs6BaselineInventory(
 		list.push(row);
 		familyMap.set(row.family, list);
 	}
-	const rootsBySource = input.rootsBySource ?? [];
-	const sources = targets.sourceIds.map((sourceId, s) => ({
-		sourceId,
-		scoredRoots: sum(rootsBySource[s] ?? []),
-		rootsPerReplicate: [...(rootsBySource[s] ?? [])],
-		seeds: [...(input.randomizationIdsBySource?.[sourceId] ?? [])],
-	}));
+	const sources = targets.sourceIds.map((sourceId, s) => {
+		const own = input.techniques?.[s];
+		return {
+			sourceId,
+			techniques: own
+				? techniquesOf(own).map(({ technique, measured }) => ({
+						technique,
+						drawnPerReplicate: measured.drawnPerReplicate,
+					}))
+				: [{ technique: 'combined' as const, drawnPerReplicate: null }],
+			seeds: [...(input.randomizationIdsBySource?.[sourceId] ?? [])],
+		};
+	});
 	const families: Ws6InventoryFamilySummary[] = [...familyMap.entries()].map(([family, list]) => {
-		const scoredRootsBySource: Record<string, number> = {};
-		const seedsBySource: Record<string, readonly string[]> = {};
 		const dominantTechniques: Record<string, number> = {};
-		for (const sourceId of targets.sourceIds) {
-			scoredRootsBySource[sourceId] = sum(input.rootsBySource?.[targets.sourceIds.indexOf(sourceId)] ?? []);
-			seedsBySource[sourceId] = [...(input.randomizationIdsBySource?.[sourceId] ?? [])];
-		}
 		for (const row of list)
-			dominantTechniques[row.dominantTechnique] = (dominantTechniques[row.dominantTechnique] ?? 0) + 1;
+			dominantTechniques[row.dominantTechnique] =
+				(dominantTechniques[row.dominantTechnique] ?? 0) + 1;
 		return {
 			family,
 			objectives: list.length,
@@ -318,8 +271,6 @@ export function buildWs6BaselineInventory(
 			missed: list.filter((row) => row.status === 'missed').length,
 			unsupported: list.filter((row) => row.status === 'unsupported').length,
 			limited: list.filter((row) => row.status === 'limited').length,
-			scoredRootsBySource,
-			seedsBySource,
 			dominantTechniques,
 		};
 	});
@@ -340,16 +291,10 @@ export function buildWs6BaselineInventory(
 		}
 	}
 	return {
-		contract: 'g4-ws6-baseline-inventory/v1',
+		contract: 'g4-ws6-baseline-inventory/v2',
 		designEpoch: input.designEpoch ?? null,
 		planKey: input.planKey ?? null,
-		replicates: Math.max(
-			0,
-			...targets.sourceIds.map(
-				(sourceId) => input.randomizationIdsBySource?.[sourceId]?.length ?? 0,
-			),
-			...rootsBySource.map((roots) => roots.length),
-		),
+		replicates: input.replicates ?? Math.max(0, ...sources.map(({ seeds }) => seeds.length)),
 		sources,
 		families,
 		rows,

@@ -17,7 +17,8 @@ import {
 } from './ws6-terminal-reconciliation';
 
 export type Ws6CoverageDisposition = 'dispatched' | 'refused' | 'fallback' | 'withheld';
-export type Ws6CoverageDraw = 'drawn' | 'withheld' | 'no-draw';
+/** Only a consumer that drew the light can say `drawn`; until then it is `awaiting-draw`. */
+export type Ws6CoverageDraw = 'drawn' | 'awaiting-draw' | 'withheld' | 'no-draw';
 
 export type Ws6CoverageGap = {
 	readonly id: string;
@@ -31,21 +32,24 @@ export type Ws6CoverageGap = {
 };
 
 export type Ws6ConsumerPublication = {
-	readonly admitted: boolean;
-	readonly outcome: 'published' | 'withheld' | 'absent' | 'invalid';
+	/** The resident generation that the consumer had. */
+	readonly generationId: string | null;
+	readonly outcome: 'drawn' | 'refused';
 	readonly reason: string | null;
 	readonly labels: readonly string[];
 };
 
 export type Ws6CoverageReport = {
-	readonly contract: 'g4-ws6-coverage-report/v1';
-	/** True only when the producer published light that the consumer publication path admitted. */
+	readonly contract: 'g4-ws6-coverage-report/v2';
+	/** True only once a consumer has drawn this very light. */
 	readonly drawn: boolean;
 	readonly outcome: 'published' | 'withheld' | 'absent';
 	readonly outcomeReason: string | null;
-	/** Consumer publication admission observed for the published candidate, if any. */
+	/** What a consumer made of it; null while none has said. */
 	readonly publication: Ws6ConsumerPublication | null;
 	readonly gaps: readonly Ws6CoverageGap[];
+	/** Gaps by disposition that a worker counted but did not send: `gaps` lacks them. */
+	readonly elidedGaps?: Readonly<Record<string, number>>;
 };
 
 export type Ws6BoundedCoverageInput = {
@@ -106,7 +110,7 @@ export function ws6CoverageDraw(
 			(input.fogCount > 0 && (label.includes('fog') || label.includes('medium'))) ||
 			(input.weatherBodies > 0 && (label.includes('cloud') || label.includes('weather'))),
 	);
-	return atmosphereUnqualified ? 'withheld' : 'drawn';
+	return atmosphereUnqualified ? 'withheld' : 'awaiting-draw';
 }
 
 /**
@@ -137,7 +141,9 @@ export function buildWs6CoverageReport(input: Ws6CoverageInput): Ws6CoverageRepo
 			input: `fog:${input.fogCount}`,
 			disposition: withheld ? 'withheld' : 'dispatched',
 			rule: 'caustic-readback readbackQualified (fog/medium D1 physics)',
-			reason: fogLabel ?? (input.readbackQualified ? 'sky-field-origin-independent' : unqualifiedReason()),
+			reason:
+				fogLabel ??
+				(input.readbackQualified ? 'sky-field-origin-independent' : unqualifiedReason()),
 			drawnResult,
 		});
 	}
@@ -149,7 +155,9 @@ export function buildWs6CoverageReport(input: Ws6CoverageInput): Ws6CoverageRepo
 			input: `weather-bodies:${input.weatherBodies}`,
 			disposition: withheld ? 'withheld' : 'dispatched',
 			rule: 'caustic-readback readbackQualified (cloud/weather D1 physics)',
-			reason: cloudLabel ?? (input.readbackQualified ? 'sky-field-origin-independent' : unqualifiedReason()),
+			reason:
+				cloudLabel ??
+				(input.readbackQualified ? 'sky-field-origin-independent' : unqualifiedReason()),
 			drawnResult,
 		});
 	}
@@ -246,7 +254,9 @@ export function buildWs6CoverageReport(input: Ws6CoverageInput): Ws6CoverageRepo
 			input: 'dispersive admitted dielectric caster',
 			disposition: admitted ? 'dispatched' : 'withheld',
 			rule: 'validated dispersive eye-suffix replay admission',
-			reason: admitted ? null : (input.dispersiveReplay.reason ?? 'dispersive-eye-suffix-replay-required'),
+			reason: admitted
+				? null
+				: (input.dispersiveReplay.reason ?? 'dispersive-eye-suffix-replay-required'),
 			drawnResult,
 		});
 	}
@@ -262,8 +272,7 @@ export function buildWs6CoverageReport(input: Ws6CoverageInput): Ws6CoverageRepo
 			});
 		}
 		for (const flag of source.unresolvedFlags) {
-			if (!flag.startsWith('sparse-objective:') && !flag.startsWith('zero-denominator:'))
-				continue;
+			if (!flag.startsWith('sparse-objective:') && !flag.startsWith('zero-denominator:')) continue;
 			push({
 				id: `unresolved-objective:${source.sourceId}:${flag}`,
 				input: `source:${source.sourceId}`,
@@ -274,7 +283,12 @@ export function buildWs6CoverageReport(input: Ws6CoverageInput): Ws6CoverageRepo
 			});
 		}
 	}
-	if (!input.readbackQualified && d1UnqualifiedLabels.length > 0 && input.fogCount === 0 && input.weatherBodies === 0) {
+	if (
+		!input.readbackQualified &&
+		d1UnqualifiedLabels.length > 0 &&
+		input.fogCount === 0 &&
+		input.weatherBodies === 0
+	) {
 		for (const label of d1UnqualifiedLabels) {
 			push({
 				id: `d1-unqualified:${label}`,
@@ -287,8 +301,8 @@ export function buildWs6CoverageReport(input: Ws6CoverageInput): Ws6CoverageRepo
 		}
 	}
 	return {
-		contract: 'g4-ws6-coverage-report/v1',
-		drawn: drawnResult === 'drawn',
+		contract: 'g4-ws6-coverage-report/v2',
+		drawn: false,
 		outcome: input.outcome,
 		outcomeReason: input.outcomeReason ?? null,
 		publication: null,
@@ -296,40 +310,37 @@ export function buildWs6CoverageReport(input: Ws6CoverageInput): Ws6CoverageRepo
 	};
 }
 
-/**
- * Fold a consumer publication refusal into the producer coverage report. A
- * producer-side `drawn` result is only final when the publication binding
- * admitted the candidate; a later refusal turns every drawn result into
- * `withheld` and records the refusing point and labels.
- */
+/** The producer's report with what a consumer made of its light. */
 export function applyWs6ConsumerPublication(
 	report: Ws6CoverageReport,
 	publication: Ws6ConsumerPublication,
 ): Ws6CoverageReport {
-	if (publication.admitted) return { ...report, publication };
+	const drawn = publication.outcome === 'drawn';
+	const drawnResult = drawn ? 'drawn' : 'withheld';
+	const gaps = report.gaps.map((gap) => ({ ...gap, drawnResult }) as const);
+	if (drawn) return { ...report, drawn, publication, gaps };
 	const reason = publication.reason ?? publication.outcome;
-	const gaps = report.gaps.map((gap) =>
-		gap.drawnResult === 'drawn' ? { ...gap, drawnResult: 'withheld' as const } : gap,
-	);
-	gaps.push({
-		id: `consumer-publication:${reason}`,
-		input: `publication:${publication.outcome}`,
-		disposition: 'withheld',
-		rule: 'caustic publication binding admission',
-		reason,
-		drawnResult: report.drawn ? 'withheld' : (report.gaps[0]?.drawnResult ?? 'no-draw'),
-	});
 	return {
 		...report,
-		drawn: false,
+		drawn,
 		outcomeReason: reason,
 		publication,
-		gaps,
+		gaps: [
+			...gaps,
+			{
+				id: `consumer-publication:${reason}`,
+				input: `generation:${publication.generationId ?? 'inline'}`,
+				disposition: 'withheld',
+				rule: 'caustic publication binding admission',
+				reason,
+				drawnResult,
+			},
+		],
 	};
 }
 
 export type Ws6ProductionStrataReport = {
-	readonly contract: 'g4-ws6-production-strata/v1';
+	readonly contract: 'g4-ws6-production-strata/v2';
 	readonly strata: readonly Ws6StratumStatus[];
 	readonly limited: readonly string[];
 	readonly required: number;
@@ -337,44 +348,13 @@ export type Ws6ProductionStrataReport = {
 	readonly bounded: number;
 };
 
-const stratumId = (sourceId: string, casterId: string): string => `${sourceId}\u0000${casterId}`;
-
-const screenProved = (screen: Ws6CasterScreen | undefined): boolean =>
-	screen !== undefined && (screen.blocked === true || !screen.sparse);
+const stratumId = (...parts: readonly string[]): string => parts.join('\u0000');
 
 /**
- * Objectives whose required caster support was actually observed (or proved
- * blocked). Zero/zero objectives outside this set stay `limited`.
- */
-export function ws6ProductionSupportObserved(
-	targets: Ws6TerminalTargets,
-	evidence: Ws6TerminalEvidence,
-): Set<string> {
-	const sourceObserved = new Map<string, boolean>();
-	for (const [index, sourceId] of targets.sourceIds.entries()) {
-		const screensForSource = evidence.casters.filter((screen) => screen.sourceId === sourceId);
-		const required = targets.requiredCasters[index] ?? [];
-		const requiredObserved = required.every((casterId) => {
-			const matches = screensForSource.filter((screen) => screen.casterId === casterId);
-			return matches.length === 0 ? false : matches.some(screenProved);
-		});
-		const gatheredObserved = screensForSource
-			.filter((screen) => screen.gathered === true)
-			.every(screenProved);
-		sourceObserved.set(sourceId, requiredObserved && gatheredObserved);
-	}
-	const observed = new Set<string>();
-	for (const objective of targets.objectives) {
-		if (targets.sourceIds.every((sourceId) => sourceObserved.get(sourceId) === true))
-			observed.add(objective.objectiveId);
-	}
-	return observed;
-}
-
-/**
- * Account for every required production stratum: each required caster/sheet
- * screen and every unresolved pilot flag. A stratum with no finite bound stays
- * `limited`; observation or a proved blocked bound settles it.
+ * Account for every required production stratum: each required caster, each sheet that receivers
+ * gather through, and every unresolved pilot flag. Only paths that were found observe a stratum. A
+ * proof that no straight light reaches a sheet bounds the straight light at zero and says nothing of
+ * what another caster sends there, which stays a stratum of its own. The rest stays `limited`.
  */
 export function buildWs6ProductionStrata(input: {
 	readonly targets: Ws6TerminalTargets;
@@ -387,60 +367,56 @@ export function buildWs6ProductionStrata(input: {
 		}[];
 	} | null;
 }): Ws6ProductionStrataReport {
-	const rows = new Map<string, Ws6UnseenStratum>();
-	const screensBySource = new Map<string, Ws6CasterScreen[]>();
-	for (const screen of input.evidence.casters) {
-		const list = screensBySource.get(screen.sourceId) ?? [];
-		list.push(screen);
-		screensBySource.set(screen.sourceId, list);
-	}
+	const rows: Ws6UnseenStratum[] = [];
+	const screens = new Map<string, Ws6CasterScreen>();
+	for (const screen of input.evidence.casters)
+		screens.set(stratumId(screen.sourceId, screen.casterId), screen);
+	const watched = new Set<string>();
 	for (const [index, sourceId] of input.targets.sourceIds.entries()) {
-		const screens = screensBySource.get(sourceId) ?? [];
-		const required = new Set(input.targets.requiredCasters[index] ?? []);
-		for (const screen of screens) if (screen.gathered) required.add(screen.casterId);
+		const required = input.targets.requiredCasters[index] ?? [];
 		for (const casterId of required) {
 			const id = stratumId(sourceId, casterId);
-			const matches = screens.filter((screen) => screen.casterId === casterId);
-			const observed = matches.some(screenProved);
-			const blocked = matches.some((screen) => screen.blocked === true);
-			rows.set(id, {
-				stratumId: id,
+			const screen = screens.get(id);
+			if (screen?.gathered) continue;
+			watched.add(id);
+			rows.push({ stratumId: id, required: true, observed: screen ? !screen.sparse : false });
+		}
+	}
+	for (const [id, screen] of screens) {
+		if (watched.has(id)) continue;
+		rows.push({
+			stratumId: id,
+			required: screen.gathered === true,
+			observed: !screen.sparse,
+			...(screen.blocked ? { supportBound: 0 } : {}),
+		});
+		const others = input.targets.requiredCasters[input.targets.sourceIds.indexOf(screen.sourceId)];
+		if (screen.blocked && others?.some((casterId) => casterId !== screen.casterId))
+			rows.push({
+				stratumId: stratumId(screen.sourceId, screen.casterId, 'redirected'),
 				required: true,
-				observed,
-				...(blocked ? { supportBound: 0 } : {}),
+				observed: false,
 			});
-		}
-		for (const screen of screens) {
-			const id = stratumId(sourceId, screen.casterId);
-			if (rows.has(id)) continue;
-			rows.set(id, {
-				stratumId: id,
-				required: screen.gathered === true,
-				observed: screenProved(screen),
-				...(screen.blocked ? { supportBound: 0 } : {}),
-			});
-		}
 	}
 	for (const source of input.allocation?.sources ?? []) {
-		const flags = new Set<string>();
+		const flags = new Set(
+			source.unresolvedFlags.filter(
+				(flag) => flag.startsWith('sparse-objective:') || flag.startsWith('zero-denominator:'),
+			),
+		);
 		if (source.sparse) flags.add('sparse-caster-support');
-		for (const flag of source.unresolvedFlags)
-			if (flag.startsWith('sparse-objective:') || flag.startsWith('zero-denominator:'))
-				flags.add(flag);
-		for (const flag of flags) {
-			const id = stratumId(source.sourceId, flag);
-			rows.set(id, { stratumId: id, required: true, observed: false });
-		}
+		for (const flag of flags)
+			rows.push({ stratumId: stratumId(source.sourceId, flag), required: true, observed: false });
 	}
-	const reconciled = reconcileWs6Strata([...rows.values()]);
-	const strata = reconciled.strata;
+	const { strata, limited } = reconcileWs6Strata(rows);
+	const count = (status: Ws6StratumStatus['status']) =>
+		strata.filter((row) => row.status === status).length;
 	return {
-		contract: 'g4-ws6-production-strata/v1',
+		contract: 'g4-ws6-production-strata/v2',
 		strata,
-		limited: reconciled.limited,
-		required: strata.filter((row) => row.status !== 'optional-unobserved').length,
-		observed: strata.filter((row) => row.status === 'observed').length,
-		bounded: strata.filter((row) => row.status === 'bounded').length,
+		limited,
+		required: strata.length - count('optional-unobserved'),
+		observed: count('observed'),
+		bounded: count('bounded'),
 	};
 }
-

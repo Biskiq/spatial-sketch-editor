@@ -9,7 +9,6 @@ import {
 	applyWs6ConsumerPublication,
 	buildWs6CoverageReport,
 	buildWs6ProductionStrata,
-	ws6ProductionSupportObserved,
 } from '$lib/render/g4/ws6-coverage-accounting';
 import { buildCausticPublication } from '$lib/render/g4/publication';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
@@ -17,12 +16,14 @@ import { produceCaustic } from '$lib/render/g4/caustic-producer';
 import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
 import { createWs6FluxObjective, summarizeWs6PilotVariance } from '$lib/render/g4/ws6-allocation';
 import {
+	evaluateWs6TerminalChecks,
 	scaleWs6TerminalTargets,
-	ws6GainsBreakTargets,
+	ws6ObjectivesBrokenByGains,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalObjective,
 	type Ws6TerminalTargets,
 } from '$lib/render/g4/ws6-terminal-checks';
+import { summarizeWs6Accuracy } from '$lib/render/g4/ws6-accuracy-summary';
 import { reconcileWs6TerminalChecks } from '$lib/render/g4/ws6-terminal-reconciliation';
 import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
 import { mirrorScene } from './stage-6a-fixtures';
@@ -64,7 +65,7 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 			],
 			dispersiveReplay: { required: true, admitted: false, reason: 'dispersive-eye-suffix-replay-required' },
 		});
-		expect(report.contract).toBe('g4-ws6-coverage-report/v1');
+		expect(report.contract).toBe('g4-ws6-coverage-report/v2');
 		expect(report.drawn).toBe(false);
 		expect(report.outcome).toBe('published');
 		const byId = new Map(report.gaps.map((gap) => [gap.id, gap]));
@@ -259,9 +260,7 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 				{ sourceId: 'sun', casterId: 'pane', sparse: true, reasons: [], gathered: true, blocked: true },
 			],
 		};
-		const support = ws6ProductionSupportObserved(targets, evidence);
-		expect(support.size).toBe(0);
-		const reconciliation = reconcileWs6TerminalChecks({ targets, evidence, supportObserved: support });
+		const reconciliation = reconcileWs6TerminalChecks({ targets, evidence });
 		expect(reconciliation.objectives.every((row) => row.status === 'limited')).toBe(true);
 		expect(reconciliation.objectives.every((row) => row.cause === 'dark-support-unobserved')).toBe(true);
 
@@ -280,7 +279,9 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 		});
 		const byId = new Map(strata.strata.map((row) => [row.stratumId, row]));
 		expect(byId.get('sun\u0000mirror')).toMatchObject({ status: 'observed' });
-		expect(byId.get('sun\u0000pane')).toMatchObject({ status: 'observed', supportBound: 0 });
+		// No straight light reaches the pane. What the mirror sends there was not looked for.
+		expect(byId.get('sun\u0000pane')).toMatchObject({ status: 'bounded', supportBound: 0 });
+		expect(byId.get('sun\u0000pane\u0000redirected')).toMatchObject({ status: 'limited' });
 		expect(byId.get('sun\u0000glass')).toMatchObject({ status: 'limited', supportBound: null });
 		expect(byId.get('sun\u0000sparse-caster-support')).toMatchObject({ status: 'limited' });
 		expect(byId.get('sun\u0000sparse-objective:peak:voted-interior')).toMatchObject({ status: 'limited' });
@@ -296,7 +297,28 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 				{ sourceId: 'sun', casterId: 'pane', sparse: false, reasons: [], gathered: true },
 			],
 		};
-		expect(ws6ProductionSupportObserved(targets, observed).size).toBe(2);
+		// Every caster was seen somewhere; that says nothing of these two dark regions.
+		expect(buildWs6ProductionStrata({ targets, evidence: observed }).limited).toEqual([]);
+		expect(
+			reconcileWs6TerminalChecks({ targets, evidence: observed }).objectives.map(
+				({ status }) => status,
+			),
+		).toEqual(['limited', 'limited']);
+		const summary = summarizeWs6Accuracy(
+			targets,
+			observed,
+			evaluateWs6TerminalChecks(targets, observed),
+			strata,
+			'not-requested',
+		);
+		expect(summary).toMatchObject({
+			objectives: 2,
+			met: 0,
+			limited: 2,
+			limitedByFamily: { 'flux:base-tile': 2 },
+			tables: 'not-requested',
+		});
+		expect(summary.strata.limited).toBe(strata.limited.length);
 	});
 
 	it('folds a real consumer publication refusal into coverage.drawn', () => {
@@ -354,17 +376,18 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 			allocationSources: [],
 			dispersiveReplay: { required: false, admitted: false, reason: null },
 		});
-		expect(base.drawn).toBe(true);
+		// The producer cannot know what a view will make of it.
+		expect(base).toMatchObject({ drawn: false, publication: null });
 		const folded = applyWs6ConsumerPublication(base, {
-			admitted: false,
-			outcome: refused.status === 'invalid' ? 'invalid' : refused.status,
+			generationId: 'gen',
+			outcome: 'refused',
 			reason: refused.reason,
 			labels: refused.labels,
 		});
 		expect(folded.drawn).toBe(false);
 		expect(folded.publication).toMatchObject({
-			admitted: false,
-			outcome: 'invalid',
+			generationId: 'gen',
+			outcome: 'refused',
 			reason: 'invalid-roughness',
 		});
 		expect(folded.gaps).toEqual(
@@ -377,8 +400,8 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 			]),
 		);
 		const admitted = applyWs6ConsumerPublication(base, {
-			admitted: true,
-			outcome: 'published',
+			generationId: 'gen',
+			outcome: 'drawn',
 			reason: null,
 			labels: [],
 		});
@@ -423,7 +446,7 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 			if (!planned.ok) throw new Error(JSON.stringify(planned.outcome).slice(0, 1000));
 			const opened = await openCausticContinuation({
 				...common,
-				observers: { relightable: store },
+				observers: { relightable: store, onTerminalInventory: () => undefined },
 				job: { ...job, ws6Allocation: planned.allocation },
 				id: id++,
 				continuationId: 'cp3c2-relight',
@@ -451,8 +474,19 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 			expect(sealed.report.baselineInventory).not.toBeNull();
 			const missed = sealed.report.reconciliation!.objectives.filter((row) => row.status === 'missed');
 			expect(missed.length).toBeGreaterThan(0);
-			expect(missed.every((row) => row.cause === 'variance')).toBe(true);
-			expect(sealed.report.reconciliation!.causes.some((row) => row.cause === 'unproven')).toBe(false);
+			// One solve cannot tell why its own spread is too wide.
+			expect(missed.every((row) => row.cause === 'unproven')).toBe(true);
+			const seeds = sealed.report.baselineInventory!.sources[0]!.seeds;
+			// The roots that lit a region are fewer than the roots that were launched.
+			const drawn = sealed.report
+				.baselineInventory!.sources[0]!.techniques.find(({ technique }) => technique === 'forward')!
+				.drawnPerReplicate!.reduce((sum, count) => sum + count, 0);
+			const scored = sealed.report.baselineInventory!.rows.map(
+				({ sources }) => sources.find(({ technique }) => technique === 'forward')!.scoredRoots!,
+			);
+			expect(Math.max(...scored)).toBeGreaterThan(0);
+			expect(scored.every((count) => count < drawn)).toBe(true);
+			expect(new Set(scored).size).toBeGreaterThan(1);
 
 			const doubled = sourcesAt(2);
 			const doubledJob = { ...fixture.causticJob(budget), sources: doubled };
@@ -464,7 +498,7 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 				epoch,
 				doubledJob,
 				() => false,
-				{ capacity, relightable: store },
+				{ capacity, relightable: store, onTerminalInventory: () => undefined },
 			);
 			if (relit.status !== 'published') throw new Error(JSON.stringify(relit).slice(0, 1000));
 			expect(relit.report.labels).toContain('relight-reused');
@@ -478,8 +512,12 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 			const relitMissed = relit.report.reconciliation!.objectives.filter(
 				(row) => row.status === 'missed',
 			);
-			expect(relitMissed.every((row) => row.cause === 'variance')).toBe(true);
-			expect(relit.report.reconciliation!.causes.some((row) => row.cause === 'unproven')).toBe(false);
+			expect(relitMissed.every((row) => row.cause === 'unproven')).toBe(true);
+			// Its light was drawn before the edit, under the names it had then, and nobody kept it apart.
+			expect(relit.report.baselineInventory!.sources[0]!.seeds).toEqual(seeds);
+			expect(relit.report.baselineInventory!.sources[0]!.techniques).toEqual([
+				{ technique: 'combined', drawnPerReplicate: null },
+			]);
 			expect(relit.report.strata).not.toBeNull();
 			expect(relit.report.coverage).not.toBeNull();
 			expect(relit.report.baselineInventory).not.toBeNull();
@@ -543,7 +581,7 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 		};
 		const evidence: Ws6TerminalEvidence = { varianceBySource: [[0], [20]], casters: [] };
 		// Moon noise does not scale the frozen sun-only target, so raising the moon gain breaks it.
-		expect(ws6GainsBreakTargets(targets, evidence, { moon: 3 })).toBe(true);
+		expect(ws6ObjectivesBrokenByGains(targets, evidence, { moon: 3 })).toEqual(['o']);
 		const scaled = scaleWs6TerminalTargets(targets, { moon: 3 });
 		const reconciled = reconcileWs6TerminalChecks({ targets: scaled, evidence, gains: { moon: 3 } });
 		expect(reconciled.objectives[0]).toMatchObject({ target: 10, se: Math.sqrt(180), status: 'missed' });

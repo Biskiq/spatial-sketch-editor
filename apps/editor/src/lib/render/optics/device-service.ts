@@ -11,6 +11,7 @@ import type {
 	GpuDevice,
 	GpuEncoder,
 	GpuTexture,
+	ResidentPassLoan,
 	ResidentPassTextures,
 } from '../gpu-view/device';
 import { MAP_READ, USAGE } from '../gpu-view/device';
@@ -68,6 +69,10 @@ export function serveDevice(options: {
 	const textures = new Map<GpuTexture, number>();
 	const textureViews = new Map<number, Set<number>>();
 	const residentPasses = new Map<string, ResidentPassTextures>();
+	/** How many readers on the Canvas have each texture on loan. */
+	const loans = new Map<GpuTexture, number>();
+	/** Dropped by the worker while on loan. */
+	const awaited = new Set<GpuTexture>();
 	const bindGroups = new Set<number>();
 	/** Maps a buffer's remote id to bind group remote ids that reference it, for automatic pruning. */
 	const bufferBindGroups = new Map<number, Set<number>>();
@@ -191,17 +196,63 @@ export function serveDevice(options: {
 		}
 	}
 	function free(): void {
-		for (const buffer of buffers) buffer.destroy();
+		for (const buffer of buffers) {
+			buffer.destroy();
+			count(-buffer.size);
+		}
 		buffers.clear();
-		for (const texture of textures.keys()) texture.destroy();
-		textures.clear();
-		count(-stats.bufferBytes);
+		// What a reader still has on loan goes when the reader is done, which the worker need not await.
+		for (const texture of [...textures.keys()]) dropTexture(texture);
+		count(0);
 		try {
 			port.postMessage({ kind: 'freed' } satisfies RelayReply, []);
 		} catch {
 			// Port already closed by peer.
 		}
 		port.close();
+	}
+	function dropTexture(texture: GpuTexture): void {
+		if (loans.has(texture)) {
+			awaited.add(texture);
+			return;
+		}
+		awaited.delete(texture);
+		const bytes = textures.get(texture);
+		if (bytes === undefined) return;
+		textures.delete(texture);
+		texture.destroy();
+		count(-bytes);
+	}
+	function lend(
+		key: string,
+		names: readonly (keyof ResidentPassTextures)[] = ['color', 'albedo', 'normal', 'display'],
+	): ResidentPassLoan | null {
+		const pass = closed ? undefined : residentPasses.get(key);
+		// The export may name what the worker has dropped since.
+		if (!pass || names.some((name) => !textures.has(pass[name]) || awaited.has(pass[name])))
+			return null;
+		const lent = names.map((name) => pass[name]);
+		for (const texture of lent) loans.set(texture, (loans.get(texture) ?? 0) + 1);
+		let released = false;
+		return {
+			...Object.fromEntries(names.map((name) => [name, pass[name]])),
+			release() {
+				if (released) return;
+				released = true;
+				const back = () => {
+					for (const texture of lent) {
+						const others = loans.get(texture)! - 1;
+						if (others > 0) loans.set(texture, others);
+						else {
+							loans.delete(texture);
+							if (awaited.has(texture)) dropTexture(texture);
+						}
+					}
+				};
+				// The reader has submitted its last work by now; a device that is lost has none.
+				void device!.queue.onSubmittedWorkDone().then(back, back);
+			},
+		};
 	}
 	function count(bytes: number) {
 		const bufferBytes = stats.bufferBytes + bytes;
@@ -217,7 +268,7 @@ export function serveDevice(options: {
 		return {
 			close,
 			stats: () => stats,
-			residentPass: (_key: string): ResidentPassTextures | null => null,
+			residentPass: (): ResidentPassLoan | null => null,
 		};
 	}
 	const { maxBufferSize, maxStorageBufferBindingSize, maxComputeWorkgroupsPerDimension } =
@@ -410,15 +461,9 @@ export function serveDevice(options: {
 			}
 			syncObjectCounts();
 			if (tex) {
-				const dropTex = () => {
-					const bytes = textures.get(tex);
-					if (bytes === undefined) return;
-					textures.delete(tex);
-					tex.destroy();
-					count(-bytes);
-				};
-				if (busy) void gpuDone(device!, retired).then(dropTex);
-				else dropTex();
+				const drop = () => dropTexture(tex);
+				if (busy) void gpuDone(device!, retired).then(drop);
+				else drop();
 			}
 		} else if ('dropObject' in command) {
 			objects.delete(command.dropObject.gpu);
@@ -538,7 +583,6 @@ export function serveDevice(options: {
 	return {
 		close,
 		stats: () => stats,
-		residentPass: (key: string): ResidentPassTextures | null =>
-			closed ? null : (residentPasses.get(key) ?? null),
+		residentPass: lend,
 	};
 }

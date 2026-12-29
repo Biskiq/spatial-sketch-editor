@@ -24,11 +24,16 @@ import {
 
 type SkySource = Extract<GatheredSource, { readonly kind: 'sky' }>;
 import {
-	integrateReversePlanarGather,
+	certifyReverseGather,
+	openReverseGather,
 	receiverSheetFootprintArea,
+	reverseGatherReplicates,
 	type ReverseGatherReceiver,
 } from '$lib/render/g4/reverse-planar-gather';
+import { freezeReverseGatherSteps } from '$lib/render/g4/reverse-gather-dispatch';
+import { reverseReceiverOf } from '$lib/render/g4/gather-block';
 import { planarPrefixId } from '$lib/render/g4/planar-support';
+import { holedPane } from '../optics/flat-sheet-cover.fixture';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from '$lib/render/g4/spectral-contract';
 import { projectSpectralBundle } from '$lib/render/g4/wavelength-lanes';
 
@@ -75,7 +80,8 @@ async function buildFixture(
 	options: {
 		readonly roughness?: number;
 		readonly paneX?: number;
-		readonly extra?: 'blocker' | 'sheet';
+		readonly extra?: 'blocker' | 'aside' | 'above';
+		readonly opening?: true;
 	} = {},
 ): Promise<Fixture> {
 	const read = createOpticalCapture();
@@ -84,9 +90,13 @@ async function buildFixture(
 		createThinPaneMaterial({ colour: '#f0f0f0', roughness: options.roughness ?? 0.04 }).material,
 		'rev-pane-mat',
 	);
-	const pane = new Mesh(new PlaneGeometry(1, 1), paneMat);
+	const pane = new Mesh(
+		options.opening
+			? holedPane(-0.4, 0, -0.4, 0.2)
+			: new PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+		paneMat,
+	);
 	pane.position.set(options.paneX ?? 0, 1.5, 0);
-	pane.rotation.set(-Math.PI / 2, 0, 0);
 	pane.uuid = 'pane';
 	pane.updateMatrixWorld(true);
 	const floorMat = stableMaterial(new MeshStandardMaterial({ side: FrontSide }), 'rev-floor-mat');
@@ -96,26 +106,18 @@ async function buildFixture(
 	floor.uuid = 'floor';
 	floor.updateMatrixWorld(true);
 	roots.push(pane, floor);
-	if (options.extra === 'blocker') {
-		const blockerMat = stableMaterial(new MeshStandardMaterial({ side: FrontSide }), 'rev-blocker-mat');
-		const blocker = new Mesh(new PlaneGeometry(0.2, 0.2), blockerMat);
-		blocker.position.set(0, 0.75, 0);
-		blocker.rotation.set(-Math.PI / 2, 0, 0);
-		blocker.uuid = 'blocker';
-		blocker.updateMatrixWorld(true);
-		roots.push(blocker);
-	}
-	if (options.extra === 'sheet') {
-		const secondMat = stableMaterial(
-			createThinPaneMaterial({ colour: '#f0f0f0', roughness: 0.04 }).material,
-			'rev-pane-2-mat',
+	const at = { blocker: [0, 0.75, 0], aside: [0.9, 0.75, 0.9], above: [0.9, 3.5, 1.2] } as const;
+	if (options.extra) {
+		const extra = new Mesh(
+			new PlaneGeometry(0.2, 0.2),
+			stableMaterial(new MeshStandardMaterial({ side: FrontSide }), 'rev-blocker-mat'),
 		);
-		const second = new Mesh(new PlaneGeometry(1, 1), secondMat);
-		second.position.set(1.4, 1.5, 0);
-		second.rotation.set(-Math.PI / 2, 0, 0);
-		second.uuid = 'pane-2';
-		second.updateMatrixWorld(true);
-		roots.push(second);
+		const [x, y, z] = at[options.extra];
+		extra.position.set(x, y, z);
+		extra.rotation.set(-Math.PI / 2, 0, 0);
+		extra.uuid = 'blocker';
+		extra.updateMatrixWorld(true);
+		roots.push(extra);
 	}
 	const captured = await read(roots, EPOCH, null);
 	const scene = new OpticalScene();
@@ -152,7 +154,6 @@ function floorReceiver(
 	const c: Vec3 = [x1, 0, z0];
 	const d: Vec3 = [x0, 0, z0];
 	return {
-		cellId: 'floor-cell',
 		occurrencePath,
 		normal: [0, 1, 0],
 		triangles: [
@@ -170,7 +171,6 @@ function wallReceiver(occurrencePath: string): ReverseGatherReceiver {
 	const c: Vec3 = [x1, y1, z];
 	const d: Vec3 = [x0, y1, z];
 	return {
-		cellId: 'wall-cell',
 		occurrencePath,
 		normal: [0, 0, 1],
 		triangles: [
@@ -235,19 +235,38 @@ function pointGather(
 	return { mean, se };
 }
 
+/** Two estimates of one irradiance agree within five joint standard errors. */
 function expectMatch(
-	actual: { readonly meanRgb: readonly [number, number, number]; readonly standardErrorRgb: readonly [number, number, number] },
-	reference: { readonly mean: readonly [number, number, number]; readonly se: readonly [number, number, number] },
-	relativeTolerance: number,
+	reverse: readonly (readonly [number, number, number])[],
+	reference: ReturnType<typeof pointGather>,
 ): void {
+	const n = reverse.length;
 	for (let c = 0; c < 3; c++) {
-		const joint = Math.hypot(actual.standardErrorRgb[c]!, reference.se[c]!);
-		const scale = Math.max(Math.abs(reference.mean[c]!), 1e-9);
-		expect(Math.abs(actual.meanRgb[c]! - reference.mean[c]!)).toBeLessThanOrEqual(
-			5 * joint + relativeTolerance * scale,
+		const mean = reverse.reduce((sum, rep) => sum + rep[c]!, 0) / n;
+		const se = Math.sqrt(reverse.reduce((sum, rep) => sum + (rep[c]! - mean) ** 2, 0) / (n * (n - 1)));
+		expect(mean).toBeGreaterThan(0);
+		expect(Math.abs(mean - reference.mean[c]!)).toBeLessThanOrEqual(
+			5 * Math.hypot(se, reference.se[c]!),
 		);
 	}
 }
+
+const sheetsOf = (scene: OpticalScene, ...sourceIds: string[]) =>
+	drainSteps(gatherSheetsSteps(scene, sourceIds.map((sourceId) => ({ sourceId }))));
+
+const FLOOR = [-1, 0, 1, 1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, -1, 0, -1];
+const oneCell = (floorPath: string): GatherCells => ({
+	count: 1,
+	names: Uint32Array.of(123),
+	starts: Uint32Array.of(0, 2),
+	corners: Float64Array.from(FLOOR),
+	areas: Float64Array.of(2, 4),
+	frames: Float64Array.of(0, 1, 0, 4),
+	material: Int32Array.of(0),
+	materials: ['rev-floor-mat'],
+	occurrence: Int32Array.of(0),
+	occurrences: [floorPath],
+});
 
 describe('CP3C.2 reverse integrated direct gather', () => {
 	it('clips the exact receiver footprint against the shared sheet support', async () => {
@@ -297,266 +316,193 @@ describe('CP3C.2 reverse integrated direct gather', () => {
 		}
 	});
 
-	it('matches the production point gather for a distant source through a smooth sheet', async () => {
-		const fixture = await buildFixture({ roughness: 0.04 });
-		try {
-			const sheets = drainSteps(gatherSheetsSteps(fixture.scene, [{ sourceId: 'sun' }]));
-			const result = integrateReversePlanarGather({
-				scene: fixture.scene,
-				receiver: floorReceiver(fixture.floorPath),
-				sheets,
-				sheetPath: fixture.panePath,
-				source: fixture.sun,
-				replicates: 8,
-				samplesPerReplicate: 32,
-				seed: 1234,
-			});
-			expect(result.certified).toBe(true);
-			expect(result.reason).toBeNull();
-			expect(result.prefixId).toBe(planarPrefixId('sun', fixture.panePath));
-			expect(result.footprintOverlaps).toBeGreaterThan(0);
-			expect(result.meanRgb[0]).toBeGreaterThan(0);
-			const reference = pointGather(fixture.scene, sheets, fixture.sun, 32, 8, 1234);
-			expectMatch(result, reference, 0.01);
-			// Repeated calls are deterministic.
-			const again = integrateReversePlanarGather({
-				scene: fixture.scene,
-				receiver: floorReceiver(fixture.floorPath),
-				sheets,
-				sheetPath: fixture.panePath,
-				source: fixture.sun,
-				replicates: 8,
-				samplesPerReplicate: 32,
-				seed: 1234,
-			});
-			expect(again.replicateRgb).toEqual(result.replicateRgb);
-		} finally {
-			void fixture.scene;
-		}
+	it('matches the point gather for a distant source, and names its shared prefix', async () => {
+		const { scene, floorPath, panePath, sun } = await buildFixture();
+		const sheets = sheetsOf(scene, 'sun');
+		const found = certifyReverseGather(openReverseGather({ scene }, sheets), sun, floorReceiver(floorPath));
+		if (!found.certified) throw new Error(found.reason);
+		expect(found.prefixIds).toEqual([planarPrefixId('sun', panePath)]);
+		const options = { replicates: 8, samples: 64, seed: 1234 };
+		const reverse = reverseGatherReplicates(found, sun, options);
+		expect(reverseGatherReplicates(found, sun, options)).toEqual(reverse);
+		expectMatch(reverse, pointGather(scene, sheets, sun, 4096, 8, 1234));
 	});
 
-	it('matches the point gather for a rough sheet via production sheet scattering', async () => {
-		const fixture = await buildFixture({ roughness: 0.3 });
-		try {
-			const sheets = drainSteps(gatherSheetsSteps(fixture.scene, [{ sourceId: 'sun' }]));
-			const result = integrateReversePlanarGather({
-				scene: fixture.scene,
-				receiver: floorReceiver(fixture.floorPath),
-				sheets,
-				sheetPath: fixture.panePath,
-				source: fixture.sun,
-				replicates: 8,
-				samplesPerReplicate: 64,
-				roughScatterDraws: 8,
-				seed: 4321,
-			});
-			expect(result.certified).toBe(true);
-			expect(result.scatterSamples).toBe(8 * 64 * 8);
-			expect(result.meanRgb[0]).toBeGreaterThan(0);
-			const reference = pointGather(fixture.scene, sheets, fixture.sun, 64, 8, 4321);
-			expectMatch(result, reference, 0.02);
-		} finally {
-			void fixture.scene;
-		}
-	}, 120_000);
+	it('matches the point gather for a sky with a narrow bright cap', async () => {
+		const { scene, floorPath, sky } = await buildFixture();
+		const sheets = sheetsOf(scene, 'sky');
+		const found = certifyReverseGather(openReverseGather({ scene }, sheets), sky, floorReceiver(floorPath));
+		if (!found.certified) throw new Error(found.reason);
+		expectMatch(
+			reverseGatherReplicates(found, sky, { replicates: 16, samples: 4096, seed: 77 }),
+			pointGather(scene, sheets, sky, 4096, 16, 77),
+		);
+	}, 60_000);
 
-	it('splits sky emission into halo and even parts and matches the point gather', async () => {
-		const fixture = await buildFixture({ roughness: 0.04 });
-		try {
-			const sheets = drainSteps(
-				gatherSheetsSteps(fixture.scene, [{ sourceId: 'sky' }]),
-			);
-			const result = integrateReversePlanarGather({
-				scene: fixture.scene,
-				receiver: floorReceiver(fixture.floorPath),
-				sheets,
-				sheetPath: fixture.panePath,
-				source: fixture.sky,
-				replicates: 8,
-				samplesPerReplicate: 2048,
-				seed: 77,
-			});
-			expect(result.certified).toBe(true);
-			expect(result.prefixId).toBe(planarPrefixId('sky', fixture.panePath));
-			expect(result.meanRgb[0]).toBeGreaterThan(0);
-			const reference = pointGather(fixture.scene, sheets, fixture.sky, 2048, 8, 77);
-			expectMatch(result, reference, 0.03);
-		} finally {
-			void fixture.scene;
-		}
-	}, 120_000);
-
-	it('falls back on blockers, extra sheets, missing shared prefixes and unowned sources', async () => {
-		const blocked = await buildFixture({ extra: 'blocker' });
-		try {
-			const sheets = drainSteps(gatherSheetsSteps(blocked.scene, [{ sourceId: 'sun' }]));
-			const result = integrateReversePlanarGather({
-				scene: blocked.scene,
-				receiver: floorReceiver(blocked.floorPath),
-				sheets,
-				sheetPath: blocked.panePath,
-				source: blocked.sun,
-				replicates: 2,
-				samplesPerReplicate: 4,
-				seed: 1,
-			});
-			expect(result).toMatchObject({
+	it('leaves the light of a pane with an opening to the photons, on every route', async () => {
+		const { scene, floorPath, sun, sky } = await buildFixture({ opening: true });
+		const sheets = sheetsOf(scene, 'sun', 'sky');
+		// No sheet is found, so nothing is taken from the general sampler either.
+		expect(sheets.byPath.size).toBe(0);
+		expect(sheets.apertures!.prefixes.size).toBe(0);
+		for (const source of [sun, sky])
+			expect(certifyReverseGather(openReverseGather({ scene }, sheets), source, floorReceiver(floorPath))).toEqual({
 				certified: false,
-				reason: 'scene-has-other-occurrences',
-				fallbackDraws: 1,
+				reason: 'no-sheet-in-reach',
 			});
-			expect(result.meanRgb).toEqual([0, 0, 0]);
-		} finally {
-			void blocked.scene;
-		}
-		const twoSheets = await buildFixture({ extra: 'sheet' });
-		try {
-			const sheets = drainSteps(gatherSheetsSteps(twoSheets.scene, [{ sourceId: 'sun' }]));
-			// Each shared source -> sheet prefix appears once; the reverse kernel does
-			// not claim either sheet while a second occurrence could occlude it.
-			const owned = [...sheets.apertures!.prefixes.values()]
-				.filter((prefix) => prefix.sourceId === 'sun' && prefix.sheetPath)
-				.map((prefix) => prefix.sheetPath);
-			expect(new Set(owned).size).toBe(owned.length);
-			expect(owned.length).toBe(2);
-			const result = integrateReversePlanarGather({
-				scene: twoSheets.scene,
-				receiver: floorReceiver(twoSheets.floorPath),
-				sheets,
-				sheetPath: twoSheets.panePath,
-				source: twoSheets.sun,
-				replicates: 2,
-				samplesPerReplicate: 4,
-				seed: 1,
-			});
-			expect(result.reason).toBe('scene-has-other-occurrences');
-		} finally {
-			void twoSheets.scene;
-		}
-		const clean = await buildFixture();
-		try {
-			// Sheets without source prefixes are not owned by the source.
-			const unowned = drainSteps(gatherSheetsSteps(clean.scene));
-			const result = integrateReversePlanarGather({
-				scene: clean.scene,
-				receiver: floorReceiver(clean.floorPath),
-				sheets: unowned,
-				sheetPath: clean.panePath,
-				source: clean.sun,
-				replicates: 2,
-				samplesPerReplicate: 4,
-				seed: 1,
-			});
-			expect(result).toMatchObject({ certified: false, reason: 'missing-shared-prefix' });
-		} finally {
-			void clean.scene;
+	});
+
+	it('certifies up to the roughness that the sheet law calls smooth and no further', async () => {
+		for (const [roughness, reason] of [
+			[0.03, null],
+			[0.04, null],
+			[0.045, null],
+			[0.0451, 'sheet-not-smooth'],
+			[0.05, 'sheet-not-smooth'],
+			[0.3, 'sheet-not-smooth'],
+		] as const) {
+			const { scene, floorPath, sun } = await buildFixture({ roughness });
+			const found = certifyReverseGather(
+				openReverseGather({ scene }, sheetsOf(scene, 'sun')),
+				sun,
+				floorReceiver(floorPath),
+			);
+			expect(found.certified ? null : found.reason).toBe(reason);
 		}
 	});
 
-	it('production gather-block uses the certified reverse integral for upper sky and falls back on a blocker', async () => {
-		const fixture = await buildFixture({ roughness: 0.04 });
-		try {
-			const sheets = drainSteps(gatherSheetsSteps(fixture.scene, [{ sourceId: 'sky' }]));
-			const cells: GatherCells = {
-				count: 1,
-				names: Uint32Array.of(123),
-				starts: Uint32Array.of(0, 2),
-				corners: Float64Array.from([
-					-1, 0, 1, 1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, -1, 0, -1,
-				]),
-				areas: Float64Array.of(2, 4),
-				frames: Float64Array.of(0, 1, 0, 4),
-				material: Int32Array.of(0),
-				materials: ['rev-floor-mat'],
-				cellIds: ['floor-cell'],
-				occurrencePaths: [fixture.floorPath],
-			};
-			const setup: GatherSetup = {
-				cells,
-				sources: [fixture.sky],
-				sheetCount: 1,
-				air: {},
-				seed: 123,
-				receivers: new Map(),
-				surfaces: new Map(),
-			};
-			const blocks = openGatherBlocks(fixture.scene, sheets, setup);
+	it('proves the beam of a disc clear of what stands beside it, and refuses what is in it', async () => {
+		for (const [extra, reason] of [
+			['aside', null],
+			['blocker', 'beam-not-clear'],
+			// Between the pane and the sun: no segment to the receiver meets it.
+			['above', 'beam-not-clear'],
+		] as const) {
+			const { scene, floorPath, sun, sky } = await buildFixture({ extra });
+			const sheets = sheetsOf(scene, 'sun', 'sky');
+			const ctx = openReverseGather({ scene }, sheets);
+			const found = certifyReverseGather(ctx, sun, floorReceiver(floorPath));
+			expect([extra, found.certified ? null : found.reason]).toEqual([extra, reason]);
+			// The sky comes from everywhere, so whatever else stands in the scene may hide some of it.
+			expect(certifyReverseGather(ctx, sky, floorReceiver(floorPath))).toMatchObject({
+				reason: 'sky-beam-unbounded',
+			});
+			if (found.certified)
+				expectMatch(
+					reverseGatherReplicates(found, sun, { replicates: 8, samples: 64, seed: 5 }),
+					pointGather(scene, sheets, sun, 4096, 8, 5),
+				);
+		}
+	});
+
+	it('refuses fog, cloud, missing prefixes and cells that no sheet can light', async () => {
+		const { scene, floorPath, sun } = await buildFixture();
+		const sheets = sheetsOf(scene, 'sun');
+		const floor = floorReceiver(floorPath);
+		const reasonOf = (...args: Parameters<typeof certifyReverseGather>) => {
+			const found = certifyReverseGather(...args);
+			return found.certified ? null : found.reason;
+		};
+		const open = openReverseGather({ scene }, sheets);
+		expect(reasonOf({ ...open, fog: [{}] as never }, sun, floor)).toBe('heterogeneous-medium');
+		expect(reasonOf({ ...open, weather: {} as never }, { ...sun, cloud: true } as never, floor)).toBe(
+			'heterogeneous-medium',
+		);
+		expect(reasonOf(openReverseGather({ scene }, sheetsOf(scene)), sun, floor)).toBe('missing-shared-prefix');
+		expect(reasonOf(open, sun, floorReceiver(floorPath, { cx: 6 }))).toBe('no-sheet-in-reach');
+	});
+
+	it('gives every cell one owner before drawing, and keeps the controls free of the integral', async () => {
+		const { scene, floorPath, sun, sky } = await buildFixture();
+		const sheets = sheetsOf(scene, 'sun', 'sky');
+		const cells = oneCell(floorPath);
+		const freeze = (mode: 'incumbent' | 'resident-stochastic' | 'resident-integrated', all: boolean, deviceGather = false) =>
+			drainSteps(
+				freezeReverseGatherSteps({
+					mode,
+					deviceGather,
+					sources: [sun, sky],
+					count: 1,
+					receiver: (i) => reverseReceiverOf(cells, i),
+					open: () => openReverseGather({ scene }, sheets),
+					...(all ? { admitted: new Set(['distant', 'sky'] as const) } : {}),
+				}),
+			);
+		for (const mode of ['incumbent', 'resident-stochastic'] as const)
+			expect(freeze(mode, true)).toMatchObject({
+				rows: [],
+				excluded: [{ reason: 'control-mode' }, { reason: 'control-mode' }],
+			});
+		// Production holds what the paired comparison decided.
+		expect(freeze('resident-integrated', false)).toMatchObject({
+			rows: [{ source: 0 }],
+			excluded: [{ source: 1, reason: 'not-admitted' }],
+		});
+		// The GPU has no program for the integral, so it keeps every cell where it gathers.
+		expect(freeze('resident-integrated', true, true)).toMatchObject({
+			rows: [],
+			excluded: [{ reason: 'device-gather' }, { reason: 'device-gather' }],
+		});
+		const table = freeze('resident-integrated', true);
+		expect(table.rows.map(({ source, cells: own }) => [source, [...own]])).toEqual([
+			[0, [0]],
+			[1, [0]],
+		]);
+		const setup: GatherSetup = {
+			cells,
+			sources: [sun, sky],
+			sheetCount: 1,
+			air: {},
+			seed: 123,
+			receivers: new Map(),
+			surfaces: new Map(),
+		};
+		const gather = (reverse: typeof table | null, source: number) => {
+			const blocks = openGatherBlocks(scene, sheets, { ...setup, ...(reverse ? { reverse } : {}) });
 			const samples = 2048;
 			const block = drainSteps(
-				blocks.steps({ source: 0, from: 0, to: 1, samples, batches: GATHER_BATCHES, batch: null, visit: 0 }),
+				blocks.steps({ source, from: 0, to: 1, samples, batches: GATHER_BATCHES, batch: null, visit: 0 }),
 			);
 			blocks.close();
-			expect(block.work.queries).toBe(0);
-			expect(block.cells.length).toBeGreaterThan(0);
-			const mean: [number, number, number] = [0, 0, 0];
-			for (let b = 0; b < GATHER_BATCHES; b++)
-				for (let c = 0; c < 3; c++) mean[c]! += block.sums[(b * 1 + 0) * 3 + c]! / (samples * GATHER_BATCHES);
-			const reference = pointGather(fixture.scene, sheets, fixture.sky, samples, GATHER_BATCHES, 123);
-			expect(mean[0]).toBeGreaterThan(0);
-			for (let c = 0; c < 3; c++) {
-				const scale = Math.max(Math.abs(reference.mean[c]!), 1e-9);
-				expect(Math.abs(mean[c]! - reference.mean[c]!)).toBeLessThanOrEqual(
-					4 * reference.se[c]! + 0.06 * scale,
-				);
-			}
-		} finally {
-			void fixture.scene;
-		}
-		const blocked = await buildFixture({ roughness: 0.04, extra: 'blocker' });
-		try {
-			const sheets = drainSteps(gatherSheetsSteps(blocked.scene, [{ sourceId: 'sky' }]));
-			const cells: GatherCells = {
-				count: 1,
-				names: Uint32Array.of(123),
-				starts: Uint32Array.of(0, 2),
-				corners: Float64Array.from([
-					-1, 0, 1, 1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, -1, 0, -1,
-				]),
-				areas: Float64Array.of(2, 4),
-				frames: Float64Array.of(0, 1, 0, 4),
-				material: Int32Array.of(0),
-				materials: ['rev-floor-mat'],
-				cellIds: ['floor-cell'],
-				occurrencePaths: [blocked.floorPath],
-			};
-			const blocks = openGatherBlocks(blocked.scene, sheets, {
-				cells,
-				sources: [blocked.sky],
-				sheetCount: 1,
-				air: {},
-				seed: 123,
-				receivers: new Map(),
-				surfaces: new Map(),
-			});
-			const block = drainSteps(
-				blocks.steps({ source: 0, from: 0, to: 1, samples: 16, batches: GATHER_BATCHES, batch: null, visit: 0 }),
+			const reps = Array.from({ length: GATHER_BATCHES }, (_, b) =>
+				[0, 1, 2].map((c) => block.sums[3 * b + c]! / samples),
+			) as unknown as [number, number, number][];
+			return { reps, queries: block.work.queries, block };
+		};
+		for (const source of [0, 1]) {
+			const owned = gather(table, source);
+			const points = gather(null, source);
+			expect(owned.queries).toBe(0);
+			expect(points.queries).toBeGreaterThan(0);
+			const n = GATHER_BATCHES;
+			const mean = [0, 1, 2].map((c) => points.reps.reduce((sum, r) => sum + r[c]!, 0) / n);
+			const se = [0, 1, 2].map((c) =>
+				Math.sqrt(points.reps.reduce((sum, r) => sum + (r[c]! - mean[c]!) ** 2, 0) / (n * (n - 1))),
 			);
-			blocks.close();
-			expect(block.work.queries).toBeGreaterThan(0);
-		} finally {
-			void blocked.scene;
+			expectMatch(owned.reps, { mean, se } as never);
 		}
-	});
+	}, 60_000);
 
-	it('integrates a footprint outside the sheet to zero without falling back', async () => {
-		const fixture = await buildFixture();
-		try {
-			const sheets = drainSteps(gatherSheetsSteps(fixture.scene, [{ sourceId: 'sun' }]));
-			const result = integrateReversePlanarGather({
-				scene: fixture.scene,
-				receiver: floorReceiver(fixture.floorPath, { cx: 3 }),
-				sheets,
-				sheetPath: fixture.panePath,
-				source: fixture.sun,
-				replicates: 2,
-				samplesPerReplicate: 4,
-				seed: 1,
-			});
-			expect(result.certified).toBe(true);
-			expect(result.footprintOverlaps).toBe(0);
-			expect(result.meanRgb).toMatchObject([0, 0, 0]);
-		} finally {
-			void fixture.scene;
-		}
+	it('will not compute a cell whose proof is gone', async () => {
+		const [clear, blocked] = [await buildFixture(), await buildFixture({ extra: 'blocker' })];
+		const cells = oneCell(clear.floorPath);
+		const table = {
+			contract: 'g4-reverse-gather-dispatch/v1' as const,
+			rows: [{ source: 0, cells: Uint32Array.of(0) }],
+			excluded: [],
+		};
+		const blocks = openGatherBlocks(blocked.scene, sheetsOf(blocked.scene, 'sun'), {
+			cells,
+			sources: [blocked.sun],
+			sheetCount: 1,
+			air: {},
+			seed: 1,
+			receivers: new Map(),
+			surfaces: new Map(),
+			reverse: table,
+		});
+		expect(() =>
+			drainSteps(blocks.steps({ source: 0, from: 0, to: 1, samples: 4, batches: 1, batch: null, visit: 0 })),
+		).toThrow('reverse-gather-dispatch-mismatch');
 	});
 });

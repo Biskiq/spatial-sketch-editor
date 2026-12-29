@@ -46,7 +46,7 @@ import {
 	type Ws6MilestoneRequest,
 	ws6PublishedReplyFlags,
 } from '../g4/ws6-delivery';
-import { transferableCausticReport } from '../g4/ws6-transfer-report';
+import { compactIdentity, transferableCausticReport } from '../g4/ws6-transfer-report';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
 import { leaveReceiverGeometry, releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
 import { hasGlass, prepareReceivers } from '../g4/receiver-preparation';
@@ -737,7 +737,21 @@ export function createSceneHost(
 				readonly ok: false;
 				readonly outcome: Exclude<CausticResidentOutcome, { status: 'published' }>;
 		  } {
-		let effective = produced;
+		const sent = transferableCausticReport(produced.report);
+		if (!sent.ok) {
+			const { epoch, sourcesKey } = produced;
+			return {
+				ok: false,
+				outcome: {
+					status: 'withheld',
+					epoch,
+					sourcesKey,
+					reason: sent.reason,
+					report: sent.report,
+				},
+			};
+		}
+		let effective = { ...produced, report: sent.report };
 		const retentionId = effective.candidate.retentionId;
 		const retentionPinned = retentionId !== undefined && relightStore.pinEntry(retentionId);
 		if (retentionId !== undefined && !retentionPinned) {
@@ -999,8 +1013,8 @@ export function createSceneHost(
 			// A deterministic refusal/absence on a new key supersedes any stale generation.
 			if (produced.status === 'absent' || produced.status === 'withheld') {
 				generations.releaseAll('superseded');
-			}
-			outcome = produced;
+				outcome = { ...produced, report: transferableCausticReport(produced.report).report };
+			} else outcome = produced;
 			emit(context, { outcome }, true);
 		} catch {
 			if (!context.signal.aborted)
@@ -1149,14 +1163,20 @@ export function createSceneHost(
 								ok: true,
 								plan: result.plan,
 								allocation: result.allocation,
-								guideKey: result.guideKey,
+								guideKey: result.guideKey && compactIdentity(result.guideKey),
 								labels: result.labels,
 							};
 						} else {
 							reply = {
 								contract: WS6_ALLOCATION_REPLY_CONTRACT,
 								ok: false,
-								outcome: result.outcome,
+								outcome:
+									'report' in result.outcome && result.outcome.report
+										? {
+												...result.outcome,
+												report: transferableCausticReport(result.outcome.report).report,
+											}
+										: result.outcome,
 							};
 						}
 					}
@@ -1442,10 +1462,7 @@ export function createSceneHost(
 								sealedBySource,
 								outcome: 'publication',
 								...(progressFlags ? { flags: progressFlags } : {}),
-								candidate: {
-									...published,
-									report: transferableCausticReport(published.report),
-								},
+								candidate: published,
 							};
 							deliveredGenerationId = published.generation.generationId;
 							if (request.finalSeal) releaseEntry(entry, 'sealed');

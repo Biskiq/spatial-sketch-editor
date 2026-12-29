@@ -35,6 +35,8 @@ import type { Ws6PartitionRefinement, Ws6ProductionPlan } from './ws6-allocation
 import type { AimsBySource, DesignStore } from './kept-design';
 import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { Ws6TerminalReport } from './ws6-terminal-checks';
+import type { Ws6ReportElision } from './ws6-transfer-report';
+import type { Ws6AccuracySummary } from './ws6-accuracy-summary';
 import type { Ws6BaselineInventory } from './ws6-baseline-inventory';
 import type { Ws6TerminalReplicates } from './ws6-attribution';
 import type { Ws6TerminalReconciliation } from './ws6-terminal-reconciliation';
@@ -483,17 +485,16 @@ export type CausticReport = {
 	readonly allocation?: CausticAllocationReport | null;
 	/** Terminal accuracy checks of a sealed production plan; null before the final seal. */
 	readonly terminal?: Ws6TerminalReport | null;
-	/** Six-family baseline inventory by stable physical ID; null before the final seal. */
+	/** Counts of the accuracy goals and of what nobody saw; null before the final seal. */
+	readonly accuracy?: Ws6AccuracySummary | null;
+	/** Six-family baseline inventory by stable physical ID; null unless an observer asked for tables. */
 	readonly baselineInventory?: Ws6BaselineInventory | null;
-	/** D5 causal reconciliation of every terminal objective; null before the final seal. */
+	/** Every terminal objective by status and cause; null unless an observer asked for tables. */
 	readonly reconciliation?: Ws6TerminalReconciliation | null;
-	/** Production unseen-stratum accounting for required casters/sheets and pilot flags. */
+	/** Every required stratum by name; null unless an observer asked for tables. */
 	readonly strata?: Ws6ProductionStrataReport | null;
-	/** Present when a bounded worker reply elided oversized optional D5 tables; full tables stay in the in-process report and terminal observers. */
-	readonly transportElision?: {
-		readonly elided: readonly ('baselineInventory' | 'reconciliation' | 'strata')[];
-		readonly rowLimit: number;
-	};
+	/** Only on the copy that a worker sent without some of its details: those are elsewhere, not empty. */
+	readonly transportElision?: Ws6ReportElision;
 	/** Coverage gap trace from actual inputs, refusals and fallbacks to the drawn result. */
 	readonly coverage?: Ws6CoverageReport | null;
 	/** Geometry launch-guide key bound into guided transport, when applied. */

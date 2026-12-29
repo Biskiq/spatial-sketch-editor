@@ -109,13 +109,14 @@ describe('gathered light as evidence', () => {
 			expect(row.status).toBe(reconciled.status);
 			expect(row.cause).toBe(reconciled.cause);
 		}
-		expect(report.strata?.contract).toBe('g4-ws6-production-strata/v1');
+		expect(report.strata?.contract).toBe('g4-ws6-production-strata/v2');
 		expect(report.strata!.required).toBeGreaterThan(0);
 		expect(report.strata!.limited.every((id) => report.strata!.strata.some((row) => row.stratumId === id))).toBe(true);
 		expect(report.coverage).toMatchObject({
-			contract: 'g4-ws6-coverage-report/v1',
+			contract: 'g4-ws6-coverage-report/v2',
 			outcome: 'published',
-			drawn: true,
+			drawn: false,
+			publication: null,
 		});
 		expect(inventory!.families.map(({ family }) => family)).toEqual([
 			'flux:base-tile',
@@ -127,7 +128,17 @@ describe('gathered light as evidence', () => {
 		]);
 		expect(inventory!.rows).toHaveLength(groups.reduce((total, group) => total + group.objectives, 0));
 		expect(new Set(inventory!.rows.map((row) => row.objectiveId)).size).toBe(inventory!.rows.length);
-		expect(inventory!.rows.every((row) => row.seeds.length === 8 && row.scoredRoots === 32768)).toBe(true);
+		expect(inventory!.sources[0]!.seeds).toHaveLength(8);
+		expect(
+			inventory!.sources[0]!.techniques.map(({ technique, drawnPerReplicate }) => [
+				technique,
+				drawnPerReplicate!.length,
+			]),
+		).toEqual([
+			['forward', 8],
+			['gather', 8],
+		]);
+		expect(replicates!.missingSources).toEqual([]);
 		const attribution = analyzeWs6Attribution(replicates!);
 		expect(attribution.arms[0]!.label).toBe('production-independent');
 		expect(attribution.arms[0]!.missed).toBe(

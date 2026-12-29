@@ -12,8 +12,9 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { discoverPlanarWords } from '$lib/render/g4/planar-words';
-import { admitForwardSources } from '$lib/render/g4/forward-source-admission';
-import { computeOpticalSceneAperture } from '$lib/render/g4/forward-aperture';
+import { admitForwardSources, type ForwardSourceCandidate } from '$lib/render/g4/forward-source-admission';
+import { computeOpticalSceneAperture, type SceneAperture, type SkyCasterGuide } from '$lib/render/g4/forward-aperture';
+import type { LaunchGuide } from '$lib/render/g4/launch-guide';
 import {
 	deriveForwardProducerRecipe,
 	type ForwardProducerRecipe,
@@ -49,6 +50,8 @@ export type EastCohortOptions = {
 	readonly lid?: true;
 	readonly ceiling?: true;
 	readonly plinthShift?: number;
+	/** Room between the block and its plinth, metres. They touch otherwise. */
+	readonly blockLift?: number;
 	readonly floorWall?: true;
 };
 
@@ -77,7 +80,7 @@ export async function buildEastCohortScene(options: EastCohortOptions = {}) {
 	});
 	stableUuid(blockMat, 'c2-glass-block-material');
 	const blockMesh = new Mesh(new BoxGeometry(0.5, 0.8, 0.42), blockMat);
-	blockMesh.position.set(11.4, 1.0, 4.4);
+	blockMesh.position.set(11.4, 1.0 + (options.blockLift ?? 0), 4.4);
 	blockMesh.rotation.set(0, 0.18, 0);
 	blockMesh.name = 'exhibit-glass-block';
 	blockMesh.uuid = 'exhibit-glass-block';
@@ -196,8 +199,22 @@ export function eastShading(scene: OpticalScene): Map<string, SurfaceShading> {
 }
 
 /** Build the receiver mesh, resolver, admitted sun, spectral config and planar dispatch. */
-export function buildEastRig(scene: OpticalScene, mode: 'spectral-first' | 'rgb-control' = 'spectral-first') {
-	const shading = eastShading(scene);
+export function buildEastRig(
+	scene: OpticalScene,
+	mode: 'spectral-first' | 'rgb-control' = 'spectral-first',
+	light: {
+		/** What lights it; the east sun otherwise. */
+		readonly source?: ForwardSourceCandidate;
+		readonly skyCasterGuide?: SkyCasterGuide;
+		/** For scenes of another kind: their surfaces, cells, words and aims. */
+		readonly shading?: ReadonlyMap<string, SurfaceShading>;
+		readonly cellSizeM?: number;
+		readonly words?: Parameters<typeof discoverPlanarWords>[2];
+		readonly aperture?: SceneAperture;
+		readonly launchGuide?: LaunchGuide;
+	} = {},
+) {
+	const shading = light.shading ?? eastShading(scene);
 	const lanes = causticLanesFor(mode);
 	const snapshot = buildProducerSnapshot(
 		scene,
@@ -210,7 +227,7 @@ export function buildEastRig(scene: OpticalScene, mode: 'spectral-first' | 'rgb-
 		partitionGeneration: 'gen-c2',
 		coverageRevision: snapshot.coverage.revision,
 		contactRevision: snapshot.coverage.contactRevision,
-		cellSizeM: 0.5,
+		cellSizeM: light.cellSizeM ?? 0.5,
 	});
 	if (!v1.ok) throw new Error(v1.message);
 	const domain = drainSteps(
@@ -296,7 +313,7 @@ export function buildEastRig(scene: OpticalScene, mode: 'spectral-first' | 'rgb-
 		rules,
 	});
 	const sun = admitForwardSources([
-		{
+		light.source ?? {
 			kind: 'distant',
 			sourceId: 'sun',
 			storedGain: 1,
@@ -305,7 +322,7 @@ export function buildEastRig(scene: OpticalScene, mode: 'spectral-first' | 'rgb-
 			calibration: 'exact-normal-irradiance',
 		},
 	]).admitted[0]!;
-	const aperture = computeOpticalSceneAperture(scene);
+	const aperture = light.aperture ?? computeOpticalSceneAperture(scene);
 	const spectral =
 		mode === 'rgb-control'
 			? { mode: 'rgb-control' as const }
@@ -315,7 +332,7 @@ export function buildEastRig(scene: OpticalScene, mode: 'spectral-first' | 'rgb-
 					spectralBasisId: DEFAULT_SPECTRAL_BASIS.basisId,
 					measureTag: SPECTRAL_MEASURE_TAG,
 				};
-	const dispatch = discoverPlanarWords(scene, [sun]);
+	const dispatch = discoverPlanarWords(scene, [sun], light.words);
 	const ownedPlanarWords = dispatch.entries.map((e) => ({
 		sheetPath: e.sheet ? e.sheet.path : null,
 		solidPath: e.solid.occurrencePath,
@@ -325,7 +342,20 @@ export function buildEastRig(scene: OpticalScene, mode: 'spectral-first' | 'rgb-
 		replicates: number,
 		rootsPerReplicate: number,
 		withGuard: boolean,
+		/** Whether receivers gather the light of the pane, directly and after a reflection. */
+		gathers: { readonly sheets?: boolean; readonly reflected?: boolean } = {},
 	): { ctx: ForwardTransportContext; recipe: ForwardProducerRecipe } => {
+		const gatheredSheets =
+			(gathers.sheets ?? dispatch.entries.some((e) => e.sheet))
+				? [...scene.occurrences.keys()].filter((k) => k.includes('pane-east'))
+				: [];
+		const own = {
+			gatheredSheets,
+			...(gathers.reflected ? { gathersReflected: true } : {}),
+			...(light.skyCasterGuide ? { skyCasterGuide: light.skyCasterGuide } : {}),
+			...(light.launchGuide ? { launchGuide: light.launchGuide } : {}),
+			...(withGuard ? { ownedPlanarWords } : {}),
+		};
 		const recipe = deriveForwardProducerRecipe({
 			source: sun,
 			aperture,
@@ -333,8 +363,7 @@ export function buildEastRig(scene: OpticalScene, mode: 'spectral-first' | 'rgb-
 			scene,
 			shading,
 			resolveSurfaceAddress,
-			gatheredSheets: dispatch.entries.some((e) => e.sheet) ? [[...scene.occurrences.keys()].find((k) => k.includes('pane-east'))!] : [],
-			...(withGuard ? { ownedPlanarWords } : {}),
+				...own,
 		});
 		const plan = planForSource(
 			lanes,
@@ -343,6 +372,7 @@ export function buildEastRig(scene: OpticalScene, mode: 'spectral-first' | 'rgb-
 			recipe,
 			{ replicates, rootsPerReplicate },
 			designEpoch,
+			light.launchGuide,
 		);
 		return {
 			recipe,
@@ -356,8 +386,7 @@ export function buildEastRig(scene: OpticalScene, mode: 'spectral-first' | 'rgb-
 				coverageRevision: v1.mesh.coverageRevision,
 				resolveSurfaceAddress,
 				spectral,
-				gatheredSheets: dispatch.entries.some((e) => e.sheet) ? [[...scene.occurrences.keys()].find((k) => k.includes('pane-east'))!] : [],
-				...(withGuard ? { ownedPlanarWords } : {}),
+				...own,
 			},
 		};
 	};

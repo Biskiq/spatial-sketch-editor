@@ -550,25 +550,68 @@ export function evaluateWs6TerminalChecks(
 	});
 }
 
+/** Target, error and scored slot of every objective, by the equations of the gate. */
+export type Ws6ObjectiveNumbers = {
+	readonly target: Float64Array;
+	readonly se: Float64Array;
+	/** Slot with the widest spread, counted over the slots of all objectives. */
+	readonly slot: Uint32Array;
+};
+
+export function ws6ObjectiveNumbers(
+	targets: Ws6TerminalTargets,
+	evidence: Ws6TerminalEvidence,
+	/** As for `evaluateWs6TerminalChecks`: `targets` are already current. */
+	gains: Readonly<Record<string, number>> = {},
+): Ws6ObjectiveNumbers {
+	const own = targets.sourceIds.map((id) => gains[id] ?? 1);
+	const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
+	const count = targets.objectives.length;
+	const out = {
+		target: new Float64Array(count),
+		se: new Float64Array(count),
+		slot: new Uint32Array(count),
+	};
+	let at = 0;
+	for (const [index, objective] of targets.objectives.entries()) {
+		let variance = 0;
+		out.slot[index] = at;
+		for (const end = at + slotCount(objective); at < end; at++) {
+			let combined = 0;
+			for (let s = 0; s < own.length; s++)
+				combined += own[s]! ** 2 * evidence.varianceBySource[s]![at]!;
+			if (combined > variance) {
+				variance = combined;
+				out.slot[index] = at;
+			}
+		}
+		let gathered = 0;
+		for (const [s, scales] of (evidence.gatheredBySource ?? []).entries())
+			gathered += own[s]! * (scales[index] ?? 0);
+		out.target[index] = Math.max(
+			objective.fraction * (total(objective.scaleBySource) + gathered),
+			objective.floorFraction * total(objective.floorBySource),
+		);
+		out.se[index] = Math.sqrt(variance);
+	}
+	return out;
+}
+
 /**
- * Whether a gain edit breaks an accuracy target that the captured radiometry met.
- * Misses that already existed are known refusals, not a reason to sample again.
+ * The objectives that the captured radiometry met and a gain edit breaks, each by its own name: one
+ * that a brighter source settles never hides another that it breaks. Misses that already existed are
+ * known refusals, not a reason to sample again.
  */
-export function ws6GainsBreakTargets(
+export function ws6ObjectivesBrokenByGains(
 	captured: Ws6TerminalTargets,
 	evidence: Ws6TerminalEvidence,
 	gains: Readonly<Record<string, number>>,
-): boolean {
-	const before = evaluateWs6TerminalChecks(captured, evidence);
-	const after = evaluateWs6TerminalChecks(
-		scaleWs6TerminalTargets(captured, gains),
-		evidence,
-		gains,
+): readonly string[] {
+	const before = ws6ObjectiveNumbers(captured, evidence);
+	const after = ws6ObjectiveNumbers(scaleWs6TerminalTargets(captured, gains), evidence, gains);
+	return captured.objectives.flatMap(({ objectiveId }, i) =>
+		after.se[i]! > after.target[i]! && !(before.se[i]! > before.target[i]!) ? [objectiveId] : [],
 	);
-	return after.groups.some((group, index) => {
-		const prior = before.groups[index]!;
-		return group.missed + group.unsupported > prior.missed + prior.unsupported;
-	});
 }
 
 /** Streaming sparse-screen tallies of one source's casters over production roots. */

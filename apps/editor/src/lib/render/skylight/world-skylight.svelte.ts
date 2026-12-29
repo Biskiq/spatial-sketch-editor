@@ -180,7 +180,7 @@ export function provideSpatialSkylight(
 			? {
 					read: () => ((telemetry?.causticGate?.() ?? true) ? causticController.read() : null),
 					updating: () => (telemetry?.causticGate?.() ?? true) && causticController.updating(),
-					onPublished: (outcome) => causticController.publishOutcome(outcome),
+					onOutcome: (outcome) => causticController.consumed(outcome),
 				}
 			: undefined);
 	g3 = optical

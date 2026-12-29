@@ -232,6 +232,8 @@ export type SolveHelp = {
 	): {
 		/** Why the GPU left its last task to the workers. */
 		refused(): string | null;
+		/** Whether the GPU is there to gather, as far as anybody knows before it is asked. */
+		gathersOnDevice?(): boolean;
 		/** With `keep` the light stays with whoever makes it, if it can: see `gathered`. */
 		gather(
 			setup: GatherSetup,

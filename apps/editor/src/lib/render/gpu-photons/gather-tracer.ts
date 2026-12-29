@@ -291,6 +291,8 @@ export function createGpuGatherTracer(options: {
 		tracked: number,
 		keep: ((planes: KeptPlanes) => void) | null,
 	): Generator<void, RecordTask<GatherRequest, GatherBlock> | string, undefined> {
+		// This program draws points for every cell, so it may not touch a run in which some are owned.
+		if (input.setup.reverse?.rows.length) return 'reverse-gather-owned' as const;
 		const base = yield* packBase(input);
 		if (typeof base === 'string') return base;
 		const { cells, sources } = input.setup;

@@ -31,8 +31,8 @@ export type Ws6ObjectiveSlotValues = {
 export type Ws6TechniqueReplicates = {
 	readonly sourceId: string;
 	readonly technique: Ws6AttributionTechnique;
-	/** Roots or draws per replicate behind `values`. */
-	readonly roots: readonly number[];
+	/** Roots or draws per replicate behind `values`; `null` where only their means were kept. */
+	readonly roots: readonly number[] | null;
 	readonly slots: readonly Ws6ObjectiveSlotValues[];
 };
 
@@ -41,6 +41,8 @@ export type Ws6TerminalReplicates = {
 	readonly designEpoch: string | null;
 	readonly planKey: string | null;
 	readonly techniques: readonly Ws6TechniqueReplicates[];
+	/** Sources whose replicate values stayed where they were measured: nothing here speaks for them. */
+	readonly missingSources: readonly string[];
 	/** Same objective-level gathered scale as terminal evidence, per source. */
 	readonly gatheredBySource?: readonly (readonly number[])[];
 };
@@ -177,13 +179,40 @@ export function replicateSlotValues(
 	return out;
 }
 
+/** The same from tallies `[slot][replicate]` of means that the GPU took, whose slots name objectives. */
+export function tallySlotValues(
+	targets: Ws6TerminalTargets,
+	slots: readonly { readonly objective?: number; readonly perArea?: number }[],
+	tally: Float64Array,
+	replicates: number,
+): Ws6ObjectiveSlotValues[] | null {
+	if (tally.length !== slots.length * replicates) return null;
+	const next = new Map<number, number>();
+	const out: Ws6ObjectiveSlotValues[] = [];
+	for (const [at, { objective = -1, perArea = 1 }] of slots.entries()) {
+		if (objective < 0) continue;
+		const slot = next.get(objective) ?? 0;
+		next.set(objective, slot + 1);
+		out.push({
+			objectiveId: targets.objectives[objective]!.objectiveId,
+			slot,
+			values: Array.from(
+				tally.subarray(at * replicates, (at + 1) * replicates),
+				(value) => value * perArea,
+			),
+		});
+	}
+	return out;
+}
+
 function objectiveTarget(
 	capture: Ws6TerminalReplicates,
 	objective: Ws6TerminalObjective,
 	objectiveIndex: number,
 ): number {
 	const gathered = (capture.gatheredBySource ?? []).reduce(
-		(total, scales, s) => total + (capture.targets.sourceIds[s]! ? (scales[objectiveIndex] ?? 0) : 0),
+		(total, scales, s) =>
+			total + (capture.targets.sourceIds[s]! ? (scales[objectiveIndex] ?? 0) : 0),
 		0,
 	);
 	const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
@@ -208,6 +237,9 @@ function initialReplicates(capture: Ws6TerminalReplicates): number {
  */
 export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6AttributionAnalysis {
 	const { targets } = capture;
+	// A stream that was not captured is unknown, not zero.
+	if (capture.missingSources.length > 0)
+		throw new Error(`ws6-attribution-incomplete-capture:${capture.missingSources.join()}`);
 	const replicates = initialReplicates(capture);
 	if (replicates < 2) throw new Error('ws6-attribution-needs-two-replicates');
 	const sources = targets.sourceIds;
@@ -222,11 +254,15 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 		if (!map) continue;
 		for (const slot of entry.slots) {
 			const values = slot.values;
-			if (values.length === replicates) map.set(objectiveSlotKey(slot.objectiveId, slot.slot), values);
+			if (values.length === replicates)
+				map.set(objectiveSlotKey(slot.objectiveId, slot.slot), values);
 		}
 	}
-	const valuesOf = (sourceId: string, technique: Ws6AttributionTechnique, key: string): readonly number[] =>
-		maps.get(`${sourceId}\0${technique}`)?.get(key) ?? zeroValues();
+	const valuesOf = (
+		sourceId: string,
+		technique: Ws6AttributionTechnique,
+		key: string,
+	): readonly number[] => maps.get(`${sourceId}\0${technique}`)?.get(key) ?? zeroValues();
 
 	// Production baseline: independent streams by source and technique.
 	const independentBySlot = new Map<string, number>();
@@ -248,7 +284,7 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 		}
 		objectiveWorst.set(objective.objectiveId, { slot: worst, variance: worstVariance });
 	}
-	
+
 	type MutableGroup = { -readonly [K in keyof Ws6AttributionGroup]: Ws6AttributionGroup[K] } & {
 		worstRatio: number;
 	};
@@ -314,15 +350,15 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 		};
 	};
 
-	const productionArm = summarize('production-independent', [], 'independent-stream', (_o, _s, key) =>
-		independentBySlot.get(key) ?? 0,
+	const productionArm = summarize(
+		'production-independent',
+		[],
+		'independent-stream',
+		(_o, _s, key) => independentBySlot.get(key) ?? 0,
 	);
 
 	// Joint replicate arm: dependent streams of one source add inside each replicate.
-	const jointSe = (
-		key: string,
-		substituted: ReadonlySet<Ws6AttributionTechnique>,
-	): number => {
+	const jointSe = (key: string, substituted: ReadonlySet<Ws6AttributionTechnique>): number => {
 		const variancesBySource: number[] = [];
 		for (const sourceId of sources) {
 			const byReplicate = new Array<number>(replicates).fill(0);
@@ -354,11 +390,8 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 	];
 	for (const subset of subsets)
 		arms.push(
-			summarize(
-				`mean-substitute:${subset.join('+')}`,
-				subset,
-				'joint-replicate',
-				(_o, _s, key) => jointSe(key, new Set(subset)),
+			summarize(`mean-substitute:${subset.join('+')}`, subset, 'joint-replicate', (_o, _s, key) =>
+				jointSe(key, new Set(subset)),
 			),
 		);
 
@@ -373,8 +406,8 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 		const beforeSe = Math.sqrt(Math.max(0, worst.variance));
 		const missedBefore = target > 0 && beforeSe > target;
 		if (missedBefore) missedObjectiveIds.push(objective.objectiveId);
-		const sourceRows: (Ws6AttributionCovariance['sources'][number])[] = [];
-		const contributors: (Ws6SurvivorAttribution['contributors'][number])[] = [];
+		const sourceRows: Ws6AttributionCovariance['sources'][number][] = [];
+		const contributors: Ws6SurvivorAttribution['contributors'][number][] = [];
 		for (const sourceId of sources) {
 			const techValues = new Map<Ws6AttributionTechnique, readonly number[]>();
 			const techVar = new Map<Ws6AttributionTechnique, number>();
@@ -400,7 +433,10 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 			const jointVariance = sampleVarianceOfMean(byReplicate);
 			let independent = 0;
 			for (const technique of WS6_ATTRIBUTION_TECHNIQUES) independent += techVar.get(technique)!;
-			const pairSum: { pair: readonly [Ws6AttributionTechnique, Ws6AttributionTechnique]; crossTerm: number }[] = [];
+			const pairSum: {
+				pair: readonly [Ws6AttributionTechnique, Ws6AttributionTechnique];
+				crossTerm: number;
+			}[] = [];
 			for (let a = 0; a < WS6_ATTRIBUTION_TECHNIQUES.length; a++)
 				for (let b = a + 1; b < WS6_ATTRIBUTION_TECHNIQUES.length; b++) {
 					const ta = WS6_ATTRIBUTION_TECHNIQUES[a]!;
@@ -408,8 +444,7 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 					const va = techValues.get(ta)!;
 					const vb = techValues.get(tb)!;
 					const pairValues = va.map((value, r) => value + vb[r]!);
-					const crossTerm =
-						sampleVarianceOfMean(pairValues) - techVar.get(ta)! - techVar.get(tb)!;
+					const crossTerm = sampleVarianceOfMean(pairValues) - techVar.get(ta)! - techVar.get(tb)!;
 					pairSum.push({ pair: [ta, tb], crossTerm });
 				}
 			sourceRows.push({
@@ -420,7 +455,10 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 				pairs: pairSum,
 			});
 		}
-		const independentVariance = sourceRows.reduce((total, row) => total + row.independentVariance, 0);
+		const independentVariance = sourceRows.reduce(
+			(total, row) => total + row.independentVariance,
+			0,
+		);
 		const jointVariance = sourceRows.reduce((total, row) => total + row.jointVariance, 0);
 		covariance.push({
 			objectiveId: objective.objectiveId,
@@ -462,8 +500,7 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 			contributors,
 			survivorVarianceShareAfterForward:
 				jointVariance > 0 ? afterForwardVariance / jointVariance : 0,
-			survivorVarianceShareAfterGather:
-				jointVariance > 0 ? afterGatherVariance / jointVariance : 0,
+			survivorVarianceShareAfterGather: jointVariance > 0 ? afterGatherVariance / jointVariance : 0,
 			survivorVarianceShareAfterBoth: jointVariance > 0 ? afterBothVariance / jointVariance : 0,
 		});
 	}

@@ -11,6 +11,7 @@
  * Uses counter-based deterministic streams keyed by `(seed, sourceId, wordId, replicate, draw)`
  * independent of worker scheduling, page order, or unrelated edits.
  */
+import { planarLampBound, samplePlanarLamp } from './planar-lamp';
 import { bulgeOf } from './curved-charts';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
@@ -554,6 +555,7 @@ export type PlanarSetup = {
 		readonly distantSmooth?: number;
 		readonly distantRough?: number;
 		readonly sky?: number;
+		readonly lamp?: number;
 	};
 	/** Whether receivers ask from where the light came. */
 	readonly directions: boolean;
@@ -630,6 +632,7 @@ function planarDrawsOf(
 	source: AdmittedForwardSource,
 ): number {
 	if (source.kind === 'sky') return draws?.sky ?? 8;
+	if (source.kind === 'rect') return draws?.lamp ?? 32;
 	return dispatch.bySource.get(source.sourceId)?.some((w) => w.solid.regime === 'rough-ggx')
 		? (draws?.distantRough ?? 32)
 		: (draws?.distantSmooth ?? 8);
@@ -722,6 +725,14 @@ export function openPlanarDraws(
 				const rad = evaluateForwardSkyField(source.field, toward).radiance;
 				const sr = skyCone!.solidAngle;
 				sourceRgb = [rad[0]! * sr, rad[1]! * sr, rad[2]! * sr];
+			} else if (source.kind === 'rect' && word.lamp) {
+				const { travel, solidAngle } = samplePlanarLamp(word.lamp, uDir1, uDir2);
+				toward = neg(travel);
+				sourceRgb = [
+					source.radiance[0]! * solidAngle,
+					source.radiance[1]! * solidAngle,
+					source.radiance[2]! * solidAngle,
+				];
 			} else {
 				continue;
 			}
@@ -1175,6 +1186,10 @@ function planarQuantum(
 			}
 		}
 		sourceRadiometricBound = maxRad * 4 * Math.PI;
+	} else if (source.kind === 'rect') {
+		sourceRadiometricBound =
+			Math.max(1, ...source.radiance.map(Math.abs)) *
+			Math.max(1, ...words.map((word) => (word.lamp ? planarLampBound(word.lamp) : 0)));
 	}
 	const conservativeBound =
 		sourceRadiometricBound *

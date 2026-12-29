@@ -11,6 +11,7 @@ import {
 	type GatherSamples,
 } from '$lib/render/g4/gather-block';
 import type { GatheredDeposit } from '$lib/render/g4/production-u-store';
+import { projectSpectralBundle } from '$lib/render/g4/wavelength-lanes';
 import type { ReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import { gatherSheetsSteps, isGatheredSource, newGatherWork } from '$lib/render/g4/receiver-gather';
 import type { V1PatchChartBinding } from '$lib/render/g4/receiver-v1-geometry';
@@ -99,8 +100,13 @@ async function room() {
 	};
 }
 type Room = Awaited<ReturnType<typeof room>>;
+const lightOf = (input: Room) => drainSteps(createGatheredLightSteps(input));
 
-async function gather(input: Room, helpers?: () => readonly GatherHelper[]) {
+async function gather(
+	input: Room,
+	helpers?: () => readonly GatherHelper[],
+	options?: Parameters<ReturnType<typeof lightOf>['ask']>[2],
+) {
 	const samples: GatheredDeposit[] = [];
 	const opening = createGatheredLightSteps({
 		...input,
@@ -108,7 +114,7 @@ async function gather(input: Room, helpers?: () => readonly GatherHelper[]) {
 		...(helpers ? { helpers } : {}),
 	});
 	const light = drainSteps(opening);
-	light.ask(8, 2);
+	light.ask(8, 2, options);
 	const steps = light.finishSteps();
 	for (let step = steps.next(); !step.done; step = steps.next())
 		await new Promise((resolve) => setTimeout(resolve));
@@ -160,6 +166,52 @@ describe('gathered light', () => {
 		task.end();
 		pool.release();
 		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('tells the U receivers as much light as it draws when it is seen directly and reflected at unequal counts', async () => {
+		const input = await room();
+		const options = { distantSamples: 7, reflectedSamples: 3 };
+		const whole = await gather(input, undefined, options);
+		const power = (samples: readonly GatheredDeposit[], source: string) => {
+			const by = new Map<string, number>();
+			for (const { leafId, sourceId, payload } of samples)
+				if (sourceId === source && payload.kind === 'spectral-bundle')
+					by.set(leafId, (by.get(leafId) ?? 0) + projectSpectralBundle(payload)[1]);
+			return by;
+		};
+		for (const field of whole.fields) {
+			const own = power(whole.samples, field!.source.sourceId);
+			let [most, off] = [0, 0];
+			for (let k = 0; k < N * N; k++) {
+				// One count per source divides all of it, and what eye paths see for themselves is not told.
+				const drawn = (field!.density[3 * k + 1]! - (field!.direct?.[3 * k + 1] ?? 0)) * field!.samplesPerCell;
+				most = Math.max(most, drawn);
+				off = Math.max(off, Math.abs(drawn - (own.get(`c${String(k).padStart(4, '0')}`) ?? 0)));
+			}
+			expect(most).toBeGreaterThan(0);
+			expect(off).toBeLessThan(1e-9 * most);
+		}
+		// More looks at the reflected light change its noise and not its amount.
+		const [sun, denser] = [whole, await gather(input, undefined, { distantSamples: 7, reflectedSamples: 24 })].map(
+			({ fields }) => fields.find((field) => field!.source.sourceId === 'sun')!.density.reduce((sum, v) => sum + v, 0),
+		);
+		expect(Math.abs(denser! / sun! - 1)).toBeLessThan(0.05);
+		// A helper that leaves in the middle of the sun: what it did stays, the rest is computed here.
+		let asked = 0;
+		const blocks = openGatherBlocks(input.ctx.scene, input.sheets, lightOf(input).setup);
+		const half = await gather(
+			input,
+			() => [
+				{
+					room: asked < 5 ? 1 : 0,
+					gather: async (request: GatherRequest) => (++asked < 4 ? drainSteps(blocks.steps(request)) : null),
+				},
+			],
+			options,
+		);
+		expect(asked).toBeGreaterThanOrEqual(4);
+		expect(half.fields).toEqual(whole.fields);
+		expect(half.samples).toEqual(whole.samples);
 	});
 
 	it('says when some of it is still elsewhere, whoever gathered the rest', async () => {

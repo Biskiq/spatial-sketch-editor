@@ -7,6 +7,7 @@ import {
 } from '$lib/render/g4/planar-words';
 import { buildEastCohortScene, buildEastRig } from './c2-fixture';
 import {
+	PlanarBranchHistory,
 	PlanarOwnershipTracker,
 	classifyPlanarPointArrival,
 	type PlanarOwnedWord,
@@ -150,10 +151,37 @@ describe('CP3C.2 sheet law, eligibility and exact ownership', () => {
 		expect(tracker.classification([]).owned).toBe(false);
 	});
 
-	it('keeps guarded recipe/draw identity matched and suppresses exactly the exact-owned deposits per root', async () => {
+	it('gives each parted wavelength the history before the parting and none of a sibling', () => {
+		const words: PlanarOwnedWord[] = [{ sheetPath: 'pane', solidPath: 'block' }];
+		const glass = (side: 'front' | 'back', event: 'transmission' | 'reflection', insideAfter: boolean): PlanarWalkDiagnosticEvent => ({
+			kind: 'dielectric', path: 'block', side, event, delta: true, insideAfter, normal: [side === 'front' ? 1 : -1, 0, 0],
+		});
+		const floor: PlanarWalkDiagnosticEvent = { kind: 'opaque', path: 'floor', insidePaths: [], deposited: true };
+		const tracker = new PlanarOwnershipTracker(words);
+		const history = new PlanarBranchHistory();
+		const owned: boolean[] = [];
+		const lengths: number[] = [];
+		const walk = (...events: PlanarWalkDiagnosticEvent[]) => {
+			for (const event of events) {
+				if (event.kind === 'opaque') owned.push(tracker.classification(event.insidePaths).owned);
+				tracker.observe(event);
+				history.observe(event);
+				if (event.kind === 'opaque') lengths.push(history.current().length);
+			}
+		};
+		walk({ kind: 'sheet', path: 'pane', outcome: 'transmit', eligible: true }, { kind: 'part' });
+		// The first sibling lands and goes on; it must not end the ownership of the others.
+		walk({ kind: 'resume', branch: 0 }, glass('front', 'transmission', true), glass('back', 'transmission', false), floor, floor);
+		walk({ kind: 'resume', branch: 1 }, glass('front', 'transmission', true), glass('back', 'reflection', true), glass('back', 'reflection', true), glass('back', 'transmission', false), floor);
+		walk({ kind: 'resume', branch: 2 }, glass('front', 'reflection', false), floor);
+		expect(owned).toEqual([true, false, false, true]);
+		expect(lengths).toEqual([4, 5, 6, 3]);
+	});
+
+	it.each(['rgb-control', 'spectral-first'] as const)('keeps guarded recipe/draw identity matched and suppresses exactly the exact-owned deposits per root in %s', async (mode) => {
 		const scene = await buildEastCohortScene({ blockRoughness: 0.03, paneRoughness: 0.04 });
 		try {
-			const rig = buildEastRig(scene.scene, 'rgb-control');
+			const rig = buildEastRig(scene.scene, mode);
 			const base = rig.makeContext('cp3c2-unit', 8, 512, false);
 			const guarded = rig.makeContext('cp3c2-unit', 8, 512, true);
 			expect(guarded.recipe.samplingRecipeKey).toBe(base.recipe.samplingRecipeKey);

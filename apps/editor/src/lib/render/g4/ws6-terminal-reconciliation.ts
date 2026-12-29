@@ -8,6 +8,7 @@
  */
 import {
 	evaluateWs6TerminalChecks,
+	ws6ObjectiveNumbers,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalGroup,
 	type Ws6TerminalObjective,
@@ -39,8 +40,8 @@ export type Ws6TerminalReconciliationInput = {
 	/** Current gains relative to the radiometry of `evidence`; targets are already current. */
 	readonly gains?: Readonly<Record<string, number>>;
 	/**
-	 * Objectives whose support was explicitly observed (even when both frozen target
-	 * and production SE are zero). Unlisted zero/zero objectives stay `limited`.
+	 * Objectives without target or spread that are proven dark, each by evidence of its own leaves.
+	 * What was seen of a caster elsewhere proves nothing here: unlisted ones stay `limited`.
 	 */
 	readonly supportObserved?: ReadonlySet<string> | readonly boolean[];
 	readonly diagnostics?: ReadonlyMap<string, Ws6ObjectiveDiagnostics>;
@@ -74,9 +75,6 @@ export type Ws6TerminalReconciliation = {
 	readonly objectives: readonly Ws6ObjectiveReconciliation[];
 };
 
-const slotCount = (objective: Ws6TerminalObjective): number =>
-	objective.kind === 'peak' ? objective.leaves.length : 1;
-
 const DIAGNOSTIC_CAUSES = [
 	'bias',
 	'discretization',
@@ -109,39 +107,6 @@ function pickDiagnosticCause(
 	return best;
 }
 
-/** Per-objective target and SE under the same equations as the numeric gate. */
-function objectiveAccounting(
-	targets: Ws6TerminalTargets,
-	evidence: Ws6TerminalEvidence,
-	gains: Readonly<Record<string, number>>,
-): { readonly target: number; readonly se: number }[] {
-	const squared = targets.sourceIds.map((id) => (gains[id] ?? 1) ** 2);
-	const gatheredLight = (index: number) =>
-		(evidence.gatheredBySource ?? []).reduce(
-			(sum, scales, s) =>
-				sum + (gains[targets.sourceIds[s]!] ?? 1) * (scales[index] ?? 0),
-			0,
-		);
-	const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
-	let slotBase = 0;
-	return targets.objectives.map((objective, index) => {
-		const slots = slotCount(objective);
-		let variance = 0;
-		for (let slot = 0; slot < slots; slot++) {
-			let combined = 0;
-			for (let s = 0; s < squared.length; s++)
-				combined += squared[s]! * evidence.varianceBySource[s]![slotBase + slot]!;
-			variance = Math.max(variance, combined);
-		}
-		slotBase += slots;
-		const target = Math.max(
-			objective.fraction * (total(objective.scaleBySource) + gatheredLight(index)),
-			objective.floorFraction * total(objective.floorBySource),
-		);
-		return { target, se: Math.sqrt(variance) };
-	});
-}
-
 /**
  * Reconcile every objective at the current gains. Each objective lands in exactly
  * one cause account; sums of cause counts equal the frozen objective count.
@@ -155,11 +120,12 @@ export function reconcileWs6TerminalChecks(
 	// weighting relative to the radiometry of `evidence`. Callers rescale targets with
 	// `scaleWs6TerminalTargets` first when they change after the evidence was measured.
 	const report = evaluateWs6TerminalChecks(targets, evidence, gains);
-	const accounting = objectiveAccounting(targets, evidence, gains);
+	const numbers = ws6ObjectiveNumbers(targets, evidence, gains);
 	const byCause = new Map<Ws6TerminalCause, string[]>();
 	const objectives: Ws6ObjectiveReconciliation[] = [];
 	for (const [index, objective] of targets.objectives.entries()) {
-		const { target, se } = accounting[index]!;
+		const target = numbers.target[index]!;
+		const se = numbers.se[index]!;
 		const diagnostic = pickDiagnosticCause(input.diagnostics?.get(objective.objectiveId));
 		let status: Ws6TerminalObjectiveStatus;
 		let cause: Ws6TerminalCause;
@@ -224,21 +190,34 @@ export type Ws6UnseenStratum = {
 export type Ws6StratumStatus = {
 	readonly stratumId: string;
 	readonly status: 'observed' | 'bounded' | 'limited' | 'optional-unobserved';
+	/** Mass that may be missing from a bounded stratum; what paths observed needs no bound. */
 	readonly supportBound: number | null;
 };
 
 /** Every required unseen stratum is either observed or carries a finite bound; else `limited`. */
-export function reconcileWs6Strata(
-	strata: readonly Ws6UnseenStratum[],
-): { readonly strata: readonly Ws6StratumStatus[]; readonly limited: readonly string[] } {
+export function reconcileWs6Strata(strata: readonly Ws6UnseenStratum[]): {
+	readonly strata: readonly Ws6StratumStatus[];
+	readonly limited: readonly string[];
+} {
 	const rows = strata.map((stratum): Ws6StratumStatus => {
 		if (stratum.observed)
-			return { stratumId: stratum.stratumId, status: 'observed', supportBound: 0 };
+			return { stratumId: stratum.stratumId, status: 'observed', supportBound: null };
 		if (!stratum.required)
 			return { stratumId: stratum.stratumId, status: 'optional-unobserved', supportBound: null };
-		if (stratum.supportBound !== undefined && Number.isFinite(stratum.supportBound) && stratum.supportBound >= 0)
-			return { stratumId: stratum.stratumId, status: 'bounded', supportBound: stratum.supportBound };
+		if (
+			stratum.supportBound !== undefined &&
+			Number.isFinite(stratum.supportBound) &&
+			stratum.supportBound >= 0
+		)
+			return {
+				stratumId: stratum.stratumId,
+				status: 'bounded',
+				supportBound: stratum.supportBound,
+			};
 		return { stratumId: stratum.stratumId, status: 'limited', supportBound: null };
 	});
-	return { strata: rows, limited: rows.filter((row) => row.status === 'limited').map((row) => row.stratumId) };
+	return {
+		strata: rows,
+		limited: rows.filter((row) => row.status === 'limited').map((row) => row.stratumId),
+	};
 }

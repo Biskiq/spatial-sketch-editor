@@ -36,6 +36,14 @@ import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { intersectEmitter, type RectEmitter, tangentFrame } from '../emitters/sampling';
 import type { FlatSheet } from '../optics/flat-sheet';
+import {
+	isPlanarLampSource,
+	LAMP_WORDS_ADMITTED,
+	lampReachesSolid,
+	planarLampTowards,
+	type PlanarLamp,
+} from './planar-lamp';
+import { FLAT_M, tilesFill } from '../optics/flat-tiles';
 import { queryOpticalScene } from '../optics/query';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { Interface, OpticalMaterial, SolidMedium } from '../optics/types';
@@ -75,6 +83,7 @@ export {
 	smoothSheetTransfer,
 };
 export type { PlanarSheetEligibility } from './planar-sheet';
+export { tilesFill } from '../optics/flat-tiles';
 
 /** Exact `(exp(z) - 1) / z`, free of cancellation near `z = 0`. */
 export function phi1(z: number): number {
@@ -399,8 +408,10 @@ export function extractConvexPlanarSolid(
 export type PlanarWordEntry = {
 	readonly wordId: number;
 	readonly sourceId: string;
-	readonly sourceKind: 'distant' | 'sky';
+	readonly sourceKind: 'distant' | 'sky' | 'rect';
 	readonly sheet: FlatSheet | null;
+	/** The lamp of a `rect` source: its light starts there, and nothing behind it is in the way. */
+	readonly lamp?: PlanarLamp;
 	readonly sheetRoughness: number;
 	readonly sheetColour: readonly [number, number, number] | null;
 	readonly solid: ConvexPlanarSolid;
@@ -614,14 +625,22 @@ function skyReachesSheetThenSolid(
 export function discoverPlanarWords(
 	scene: OpticalScene,
 	sources: readonly AdmittedForwardSource[],
-	options?: { readonly maxSkyConeSr?: number },
+	options?: {
+		readonly maxSkyConeSr?: number;
+		/** What the receivers' gather already found in this scene; found here otherwise. */
+		readonly apertures?: PlanarApertureDiscovery;
+		/** Whether words may start at a lamp; `LAMP_WORDS_ADMITTED` says so for production. */
+		readonly lamps?: boolean;
+	},
 ): PlanarWordDispatchTable {
 	const maxSkyConeSr = options?.maxSkyConeSr ?? DEFAULT_MAX_SKY_PLANAR_CONE_SR;
 	// One shared aperture discovery serves forward planar words and reverse gather.
-	const apertures = discoverPlanarApertures(
-		scene,
-		sources.filter((source) => source.kind === 'distant' || source.kind === 'sky'),
-	);
+	const apertures =
+		options?.apertures ??
+		discoverPlanarApertures(
+			scene,
+			sources.filter((source) => source.kind === 'distant' || source.kind === 'sky'),
+		);
 	const sheets = apertures.eligible.map((support) => ({
 		sheet: support.sheet,
 		roughness: support.roughness,
@@ -635,7 +654,39 @@ export function discoverPlanarWords(
 	const entries: PlanarWordEntry[] = [];
 	const ownedKeySet = new Set<string>();
 	const bySource = new Map<string, PlanarWordEntry[]>();
+	const entrust = (word: PlanarWordEntry) => {
+		entries.push(word);
+		ownedKeySet.add(
+			planarWordKey(word.sourceId, word.sheet?.path ?? null, word.solid.occurrencePath),
+		);
+		const list = bySource.get(word.sourceId) ?? [];
+		list.push(word);
+		bySource.set(word.sourceId, list);
+	};
 	for (const source of sources) {
+		if ((options?.lamps ?? LAMP_WORDS_ADMITTED) && isPlanarLampSource(source))
+			for (const solid of solids) {
+				const lamp = planarLampTowards(
+					source.emitter,
+					solid.faces.flatMap((face) => face.vertices),
+				);
+				const path = solid.occurrencePath;
+				if (!lamp || !lampReachesSolid(scene, lamp, path, [solid.center])) continue;
+				entrust({
+					wordId: entries.length,
+					sourceId: source.sourceId,
+					sourceKind: 'rect',
+					sheet: null,
+					lamp,
+					sheetRoughness: 0,
+					sheetColour: null,
+					solid,
+					aperturePrefixId: planarPrefixId(source.sourceId, null),
+					wordPrefixId: planarPrefixId(source.sourceId, null, path),
+					beamBoundsMin: solid.boundsMin,
+					beamBoundsMax: solid.boundsMax,
+				});
+			}
 		if (source.kind !== 'distant' && source.kind !== 'sky') continue;
 		if ('shadow' in source && source.shadow === false) continue;
 		if (source.kind === 'distant') {
@@ -717,11 +768,7 @@ export function discoverPlanarWords(
 					beamBoundsMin: solid.boundsMin,
 					beamBoundsMax: solid.boundsMax,
 				};
-				entries.push(directEntry);
-				ownedKeySet.add(planarWordKey(source.sourceId, null, solid.occurrencePath));
-				const dList = bySource.get(source.sourceId) ?? [];
-				dList.push(directEntry);
-				bySource.set(source.sourceId, dList);
+				entrust(directEntry);
 			}
 		for (const { sheet, roughness, colour } of sheets) {
 			for (const solid of solids) {
@@ -760,11 +807,7 @@ export function discoverPlanarWords(
 					beamBoundsMin,
 					beamBoundsMax,
 				};
-				entries.push(entry);
-				ownedKeySet.add(planarWordKey(source.sourceId, sheet.path, solid.occurrencePath));
-				const list = bySource.get(source.sourceId) ?? [];
-				list.push(entry);
-				bySource.set(source.sourceId, list);
+				entrust(entry);
 			}
 		}
 	}
@@ -852,7 +895,9 @@ export function buildRefractedPlanarBeams(
 	lambdaNm: number,
 	ggxDraws?: readonly [number, number, number, number],
 ): RefractedPlanarBeam[] {
-	const { sheet, solid } = word;
+	const { solid } = word;
+	/** What the light comes through first. */
+	const sheet = word.sheet ?? word.lamp;
 	let wSheet = 1;
 	let ts0Sheet = 0;
 	let tsuSheet = 0;
@@ -869,15 +914,19 @@ export function buildRefractedPlanarBeams(
 	if (sheet) {
 		const dnSheet = dot(d0, sheet.normal);
 		if (Math.abs(dnSheet) < 1e-6) return [];
-		const sheetTransfer = smoothSheetTransfer(
-			Math.abs(dnSheet),
-			word.sheetRoughness,
-			word.sheetColour,
-			lambdaNm,
-		);
-		if (!sheetTransfer.smooth || !(sheetTransfer.transmitWeight[0] > 0)) return [];
-		// Spectral sheet weight is scalar at `lambdaNm` (tintSpectralRgb gives equal channels).
-		wSheet = sheetTransfer.transmitWeight[0];
+		if (word.lamp) {
+			if (!(dnSheet > 0)) return [];
+		} else {
+			const sheetTransfer = smoothSheetTransfer(
+				Math.abs(dnSheet),
+				word.sheetRoughness,
+				word.sheetColour,
+				lambdaNm,
+			);
+			if (!sheetTransfer.smooth || !(sheetTransfer.transmitWeight[0] > 0)) return [];
+			// Spectral sheet weight is scalar at `lambdaNm` (tintSpectralRgb gives equal channels).
+			wSheet = sheetTransfer.transmitWeight[0];
+		}
 		// Sheet plane: dot(n_s, p0 + t*d0) = dot(n_s, sheet.centre)
 		// => tSheet(u, v) = ts0 + tsu*u + tsv*v
 		const sheetD = dot(sheet.normal, sheet.centre);
@@ -1360,46 +1409,9 @@ function boundsOf(points: readonly Vec3[]) {
 	};
 }
 
-/** How far a vertex may be from the plane, or from an edge, of a face that it belongs to. */
-const FLAT_M = 1e-6;
-
 /** Light ends on every point of a surface of this material. A mask or a tint may let some through. */
 function coversAll(material: OpticalMaterial | null | undefined): boolean {
 	return material?.surface.kind === 'opaque' && material.coverage === null;
-}
-
-/**
- * Whether triangles in one plane leave no opening inside a convex outline. Seen from one side, every
- * edge that two of them do not share has to lie on the outline: then the same number of triangles is
- * over each point inside. Areas cannot tell, for an overlap makes up for a hole. An edge that ends
- * in the middle of another counts as open, so such a face is not certified and its light is sampled.
- */
-export function tilesFill(
-	tiles: readonly (readonly [Vec3, Vec3, Vec3])[],
-	normal: Vec3,
-	edges: SceneBlockerFace['edgePlanes'],
-): boolean {
-	const open = new Map<string, { readonly ends: readonly [Vec3, Vec3]; more: number }>();
-	for (const [a, b, c] of tiles) {
-		const turned = dot(cross3(sub3(b, a), sub3(c, a)), normal) >= 0 ? [a, b, c] : [a, c, b];
-		for (let i = 0; i < 3; i++) {
-			const ends = [turned[i]!, turned[(i + 1) % 3]!] as const;
-			const [from, to] = ends.map((p) => p.join());
-			const forth = from! < to!;
-			const key = forth ? `${from}|${to}` : `${to}|${from}`;
-			const edge = open.get(key) ?? { ends, more: 0 };
-			edge.more += forth ? 1 : -1;
-			open.set(key, edge);
-		}
-	}
-	return (
-		tiles.length > 0 &&
-		[...open.values()].every(
-			({ ends, more }) =>
-				more === 0 ||
-				edges.some((edge) => ends.every((p) => Math.abs(dot(edge.normal, p) + edge.d) <= FLAT_M)),
-		)
-	);
 }
 
 /** Pre-extract world-space per-triangle AABBs for exact conservative blocker frustum culling
@@ -1713,8 +1725,11 @@ export function preCullDrawBlockers(
 	word: PlanarWordEntry,
 	d0: Vec3,
 ): PreCulledDrawBlockers {
-	const { sheet, solid } = word;
-	const emitters = blockers.flatMap(({ emitter }) => (emitter ? [emitter] : []));
+	const { solid } = word;
+	const sheet = word.sheet ?? word.lamp;
+	const emitters = blockers.flatMap(({ emitter }) =>
+		emitter && emitter !== word.lamp?.emitter ? [emitter] : [],
+	);
 	let s1MinX = Infinity,
 		s1MinY = Infinity,
 		s1MinZ = Infinity;
@@ -1816,28 +1831,31 @@ export function preCullDrawBlockers(
 			}
 	const seg1Tris: SceneBlockerTri[] = [];
 	const seg2Tris: SceneBlockerTri[] = [];
-	const sheetPath = sheet ? sheet.path : null;
+	const sheetPath = word.sheet?.path ?? null;
 	for (let oi = 0; oi < blockers.length; oi++) {
 		const occ = blockers[oi]!;
 		if (occ.occurrencePath === sheetPath || occ.occurrencePath === solid.occurrencePath) continue;
-		const hit1 = rayBoxFrustumHitsBox(
-			s1MinX,
-			s1MinY,
-			s1MinZ,
-			s1MaxX,
-			s1MaxY,
-			s1MaxZ,
-			upDir,
-			1e-3,
-			Infinity,
-			occ.minX,
-			occ.minY,
-			occ.minZ,
-			occ.maxX,
-			occ.maxY,
-			occ.maxZ,
-			PAD,
-		);
+		if (word.lamp && occ.emitter === word.lamp.emitter) continue;
+		const hit1 =
+			!word.lamp &&
+			rayBoxFrustumHitsBox(
+				s1MinX,
+				s1MinY,
+				s1MinZ,
+				s1MaxX,
+				s1MaxY,
+				s1MaxZ,
+				upDir,
+				1e-3,
+				Infinity,
+				occ.minX,
+				occ.minY,
+				occ.minZ,
+				occ.maxX,
+				occ.maxY,
+				occ.maxZ,
+				PAD,
+			);
 		const hit2 =
 			maxT2 > 1e-3 &&
 			rayBoxFrustumHitsBox(
@@ -2575,6 +2593,7 @@ export function evaluateBeamOnReceiverTriangle(
 			const hit1 =
 				!mayBlock1 &&
 				!own &&
+				!word.lamp &&
 				rayBoxFrustumHitsBox(
 					s1MinX,
 					s1MinY,

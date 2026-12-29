@@ -37,6 +37,7 @@ import type {
 	CausticOutcome,
 	CausticReport,
 } from '$lib/render/g4/caustic-producer';
+import { buildWs6CoverageReport } from '$lib/render/g4/ws6-coverage-accounting';
 import type { CausticResidentPublished } from '$lib/render/g4/resident-generation';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 import {
@@ -67,6 +68,7 @@ function cumulativeRanges(plan: Ws6ProductionPlan, step: number) {
 function publicationReply(
 	request: Ws6MilestoneRequest,
 	plan: Ws6ProductionPlan,
+	candidate = residentPublished(EPOCH),
 ): Ws6MilestoneReply<CausticResidentPublished> {
 	const milestone = plan.milestones[request.step]!;
 	const sealedBySource: Record<string, number[]> = {};
@@ -90,7 +92,7 @@ function publicationReply(
 		sealedRanges: cumulativeRanges(plan, request.step),
 		sealedBySource,
 		outcome: 'publication',
-		candidate: residentPublished(EPOCH),
+		candidate,
 	};
 }
 
@@ -1000,6 +1002,73 @@ describe('WS6 controller single-continuation protocol', () => {
 		}
 	});
 
+	it('reports light as drawn only from the consumer of the very generation at hand', async () => {
+		const coverage = buildWs6CoverageReport({
+			outcome: 'published',
+			published: true,
+			readbackQualified: true,
+			d1Labels: [],
+			labels: [],
+			untransported: [],
+			casterAdmission: [],
+			transmissionFallback: null,
+			fogCount: 0,
+			weatherBodies: 0,
+			gathered: [],
+			planar: [],
+			allocationSources: [],
+			dispersiveReplay: { required: false, admitted: false, reason: null },
+		});
+		let second!: () => void;
+		const waits = new Promise<void>((resolve) => (second = resolve));
+		const h = controllerHarness({
+			onMilestone: async (request, plan) => {
+				if (request.step > 0) await waits;
+				const light = residentPublished(EPOCH);
+				return publicationReply(request, plan, {
+					...light,
+					report: { ...light.report, coverage },
+				});
+			},
+		});
+		const reported = () => h.controller.stats().lastReport!.coverage!;
+		h.controller.read();
+		await until(() => h.controller.stats().ws6Milestones === 1);
+		const early = h.controller.read()!;
+		expect(reported()).toMatchObject({ drawn: false, publication: null });
+		h.controller.consumed({
+			status: 'drawn',
+			candidate: early.candidate,
+			version: 'v1',
+			labels: [],
+		});
+		const drawn = reported();
+		expect(drawn).toMatchObject({ drawn: true, publication: { outcome: 'drawn' } });
+
+		// Finer light arrives. That the light before it was drawn says nothing of it.
+		second();
+		await until(() => h.controller.stats().ws6Milestones === 2);
+		expect(reported()).toMatchObject({ drawn: false, publication: null });
+		h.controller.consumed({
+			status: 'drawn',
+			candidate: early.candidate,
+			version: 'v1',
+			labels: [],
+		});
+		expect(reported()).toMatchObject({ drawn: false, publication: null });
+		const { candidate } = h.controller.read()!;
+		h.controller.consumed({ status: 'refused', candidate, reason: 'worker-realm-lost', labels: [] });
+		expect(reported()).toMatchObject({
+			drawn: false,
+			outcomeReason: 'worker-realm-lost',
+			publication: { outcome: 'refused' },
+		});
+		h.controller.consumed({ status: 'drawn', candidate, version: 'v2', labels: [] });
+		expect(reported().drawn).toBe(true);
+		expect(reported().publication!.generationId).not.toBe(drawn.publication!.generationId);
+		h.controller.dispose();
+	});
+
 	it('cancels a pending continuation on dispose and releases the late candidate', async () => {
 		let releaseReply!: (reply: Ws6MilestoneReply<CausticResidentPublished> | null) => void;
 		let capturedRequest: Ws6MilestoneRequest | null = null;
@@ -1048,23 +1117,27 @@ describe('WS6 controller single-continuation protocol', () => {
 		}
 	});
 
-	it('counts the first atomic milestone when first light was cancelled', async () => {
-		const harness = controllerHarness({
-			firstLight: () =>
-				({ status: 'cancelled', reason: 'relight-ready', epoch: EPOCH }) as CausticOutcome,
-		});
-		try {
-			harness.controller.read();
-			await until(
-				() => harness.milestoneCalls.length === 2 && !harness.controller.stats().running,
-			);
-			expect(harness.controller.stats().published).toBe(1);
-			expect(harness.controller.stats().ws6FirstLightMs).not.toBeNull();
-			expect(harness.controller.stats().lastStatus).toBe('published');
-		} finally {
-			harness.controller.dispose();
-		}
-	});
+	it.each(['relight-ready', 'design-ready'])(
+		'counts one publication and no first light when %s answers without a first look',
+		async (reason) => {
+			const harness = controllerHarness({
+				firstLight: () => ({ status: 'cancelled', reason, epoch: EPOCH }) as CausticOutcome,
+			});
+			try {
+				harness.controller.read();
+				await until(
+					() => harness.milestoneCalls.length === 2 && !harness.controller.stats().running,
+				);
+				const stats = harness.controller.stats();
+				expect(stats.published).toBe(1);
+				expect(stats.ws6Milestones).toBe(2);
+				expect(stats.ws6FirstLightMs).toBeNull();
+				expect(stats.lastStatus).toBe('published');
+			} finally {
+				harness.controller.dispose();
+			}
+		},
+	);
 
 	it('keeps the legacy path for a canonical client without causticAllocate', async () => {
 		const harness = controllerHarness({ canonical: true, withAllocate: false });

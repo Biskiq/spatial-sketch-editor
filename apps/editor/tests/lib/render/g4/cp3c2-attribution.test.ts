@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	analyzeWs6Attribution,
 	replicateSlotValues,
+	tallySlotValues,
 	type Ws6TerminalReplicates,
 } from '$lib/render/g4/ws6-attribution';
 import {
@@ -108,6 +109,7 @@ describe('CP3C.2 ownership attribution and mean substitution', () => {
 			targets,
 			designEpoch: 'seed-1',
 			planKey: 'plan-1',
+			missingSources: [],
 			techniques: [
 				{ sourceId: 'sun', technique: 'forward', roots: flat(8), slots: slots('sun') },
 				{
@@ -163,5 +165,51 @@ describe('CP3C.2 ownership attribution and mean substitution', () => {
 		// Zero target and zero SE skips the numeric miss but is not counted as met.
 		const dark = analysis.arms[0]!.groups.find((g) => g.group === 'flux:d1-patch')!;
 		expect(dark).toMatchObject({ objectives: 1, missed: 0, unsupported: 0 });
+	});
+
+	it('refuses to read a stream that was not captured as one without spread', () => {
+		const targets: Ws6TerminalTargets = {
+			contract: 'g4-ws6-terminal-targets/v1',
+			sourceIds: ['sun'],
+			leafCount: 1,
+			objectives: [objective('flux', { scaleBySource: [10], floorBySource: [0] })],
+			requiredCasters: [[]],
+		};
+		expect(() =>
+			analyzeWs6Attribution({
+				targets,
+				designEpoch: null,
+				planKey: null,
+				techniques: [],
+				missingSources: ['sun'],
+			}),
+		).toThrow('ws6-attribution-incomplete-capture:sun');
+	});
+
+	it('names the slots of a GPU tally by objective and scales them as the gate does', () => {
+		const targets: Ws6TerminalTargets = {
+			contract: 'g4-ws6-terminal-targets/v1',
+			sourceIds: ['sun'],
+			leafCount: 2,
+			objectives: [
+				objective('flux'),
+				objective('peak', { kind: 'peak', leaves: [0, 1], areasM2: [2, 4] }),
+			],
+			requiredCasters: [[]],
+		};
+		const slots = [
+			{},
+			{ objective: 0 },
+			{ objective: 1, perArea: 0.5 },
+			{ objective: 1, perArea: 0.25 },
+		];
+		const tally = Float64Array.of(9, 9, 1, 2, 4, 6, 8, 12);
+		expect(tallySlotValues(targets, slots, tally, 2)).toEqual([
+			{ objectiveId: 'flux', slot: 0, values: [1, 2] },
+			{ objectiveId: 'peak', slot: 0, values: [2, 3] },
+			{ objectiveId: 'peak', slot: 1, values: [2, 3] },
+		]);
+		// Only the totals came: nothing is made up for the others.
+		expect(tallySlotValues(targets, slots, tally.subarray(0, 2), 2)).toBeNull();
 	});
 });

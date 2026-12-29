@@ -101,7 +101,7 @@ describe('CP3C.2 D5 causal reconciliation and unseen strata', () => {
 			{ stratumId: 'optional', required: false, observed: false },
 		]);
 		expect(result.strata).toEqual([
-			{ stratumId: 'seen', status: 'observed', supportBound: 0 },
+			{ stratumId: 'seen', status: 'observed', supportBound: null },
 			{ stratumId: 'bounded', status: 'bounded', supportBound: 0.02 },
 			{ stratumId: 'unbounded', status: 'limited', supportBound: null },
 			{ stratumId: 'optional', status: 'optional-unobserved', supportBound: null },

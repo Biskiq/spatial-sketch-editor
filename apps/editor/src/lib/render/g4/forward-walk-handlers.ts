@@ -762,6 +762,7 @@ function partWavelengths(
 	physicalDepth: number,
 ): void {
 	const parts = lanes.part();
+	ws.onPhysicalEvent?.({ kind: 'part' });
 	const {
 		currentNode,
 		stack,
@@ -807,6 +808,7 @@ function startBranch(ws: ForwardWalkState, branch: WaitingBranch): void {
 	ws.lanes = branch.lanes;
 	ws.gathering = 'off';
 	ws.branch = { index: branch.index, count: branch.count };
+	ws.onPhysicalEvent?.({ kind: 'resume', branch: branch.index });
 	syncLanePower(ws, branch.lanes);
 }
 

@@ -43,7 +43,29 @@ export type PlanarWalkDiagnosticEvent =
 			/** Enclosing dielectric occurrences immediately before this opaque hit. */
 			readonly insidePaths: readonly string[];
 			readonly deposited: boolean;
-	  };
+	  }
+	/** The wavelengths of a bundle part at a solid: what follows is told once for each of them. */
+	| { readonly kind: 'part' }
+	/** The walk goes on from where the wavelengths parted, with one of them. */
+	| { readonly kind: 'resume'; readonly branch: number };
+
+type PlanarSurfaceEvent = Exclude<PlanarWalkDiagnosticEvent, { kind: 'part' | 'resume' }>;
+
+/** The surfaces met so far on the branch being walked: siblings share only what came before they parted. */
+export class PlanarBranchHistory {
+	private events: PlanarSurfaceEvent[] = [];
+	private common: readonly PlanarSurfaceEvent[] = [];
+
+	observe(event: PlanarWalkDiagnosticEvent): void {
+		if (event.kind === 'part') this.common = [...this.events];
+		else if (event.kind === 'resume') this.events = [...this.common];
+		else this.events.push(event);
+	}
+
+	current(): readonly PlanarSurfaceEvent[] {
+		return this.events;
+	}
+}
 
 /** Physical partition label of one point arrival. */
 export type PlanarPointPartition = {
@@ -79,6 +101,26 @@ const wordKey = (sheetPath: string | null, solidPath: string): string =>
 
 const OPPOSITE_DOT = -1 + 1e-6;
 
+/** What a branch has done so far. Never changed in place, so one kept at a parting stays as it was. */
+type TrackedPath = {
+	readonly sheetPath: string | null;
+	readonly phase: 'start' | 'sheet' | 'entered' | 'left' | 'front-reflect' | 'residual';
+	readonly enteredPath: string | null;
+	readonly entryNormal: Vec3 | null;
+	readonly exitNormal: Vec3 | null;
+	readonly internalOrder: number;
+	readonly deltaInternal: boolean;
+};
+const START: TrackedPath = Object.freeze({
+	sheetPath: null,
+	phase: 'start',
+	enteredPath: null,
+	entryNormal: null,
+	exitNormal: null,
+	internalOrder: 0,
+	deltaInternal: true,
+});
+
 /**
  * Stateful per-root observer. Feed every diagnostic event in walk order; call
  * `classification()` immediately before/at an opaque hit to label that arrival.
@@ -87,13 +129,9 @@ const OPPOSITE_DOT = -1 + 1e-6;
  */
 export class PlanarOwnershipTracker {
 	private readonly words: ReadonlySet<string>;
-	private sheetPath: string | null = null;
-	private phase: 'start' | 'sheet' | 'entered' | 'left' | 'front-reflect' | 'residual' = 'start';
-	private enteredPath: string | null = null;
-	private entryNormal: Vec3 | null = null;
-	private exitNormal: Vec3 | null = null;
-	private internalOrder = 0;
-	private deltaInternal = true;
+	private path: TrackedPath = START;
+	/** The path at the parting of the wavelengths, which each of them goes on from. */
+	private parted: TrackedPath = START;
 
 	constructor(ownedWords: readonly PlanarOwnedWord[]) {
 		this.words = new Set(ownedWords.map((word) => wordKey(word.sheetPath, word.solidPath)));
@@ -105,90 +143,45 @@ export class PlanarOwnershipTracker {
 
 	/** Forget per-path state for a new root. */
 	reset(): void {
-		this.sheetPath = null;
-		this.phase = 'start';
-		this.enteredPath = null;
-		this.entryNormal = null;
-		this.exitNormal = null;
-		this.internalOrder = 0;
-		this.deltaInternal = true;
+		this.path = this.parted = START;
 	}
 
 	/** Consume one observed physical event. */
 	observe(event: PlanarWalkDiagnosticEvent): void {
-		if (event.kind === 'sheet') {
-			if (this.phase !== 'start') {
-				this.phase = 'residual';
-				return;
-			}
-			if (event.outcome === 'transmit' && event.eligible) {
-				this.sheetPath = event.path;
-				this.phase = 'sheet';
-			} else {
-				this.phase = 'residual';
-			}
-			return;
-		}
-		if (event.kind === 'dielectric') {
-			this.observeDielectric(event);
-			return;
-		}
-		// Opaque hits end the owned segment; the production guard resets to 4.
-		this.phase = 'residual';
+		if (event.kind === 'part') this.parted = this.path;
+		else if (event.kind === 'resume') this.path = this.parted;
+		else this.path = this.after(event) ?? { ...this.path, phase: 'residual' };
 	}
 
-	private observeDielectric(
-		event: Extract<PlanarWalkDiagnosticEvent, { kind: 'dielectric' }>,
-	): void {
-		if (this.phase === 'start' || this.phase === 'sheet') {
-			const sheetPath = this.phase === 'sheet' ? this.sheetPath : null;
-			if (!this.matches(sheetPath, event.path)) {
-				this.phase = 'residual';
-				return;
-			}
-			if (event.side === 'front' && event.event === 'transmission' && event.insideAfter) {
-				this.phase = 'entered';
-				this.enteredPath = event.path;
-				this.entryNormal = event.normal;
-				this.exitNormal = null;
-				this.internalOrder = 0;
-				this.deltaInternal = true;
-				return;
-			}
-			if (event.side === 'front' && event.event === 'reflection' && event.delta) {
-				this.phase = 'front-reflect';
-				this.enteredPath = event.path;
-				this.entryNormal = event.normal;
-				return;
-			}
-			this.phase = 'residual';
-			return;
+	/** The path after an event, or null once no planar word can own what follows. */
+	private after(event: PlanarSurfaceEvent): TrackedPath | null {
+		const { path } = this;
+		// Opaque hits end the owned segment; the production guard resets to 4.
+		if (event.kind === 'opaque') return null;
+		if (event.kind === 'sheet')
+			return path.phase === 'start' && event.outcome === 'transmit' && event.eligible
+				? { ...path, sheetPath: event.path, phase: 'sheet' }
+				: null;
+		if (path.phase === 'start' || path.phase === 'sheet') {
+			if (!this.matches(path.sheetPath, event.path) || event.side !== 'front') return null;
+			const met = { ...path, enteredPath: event.path, entryNormal: event.normal };
+			if (event.event === 'transmission' && event.insideAfter) return { ...met, phase: 'entered' };
+			return event.event === 'reflection' && event.delta
+				? { ...met, phase: 'front-reflect' }
+				: null;
 		}
-		if (this.phase === 'entered') {
-			if (event.path !== this.enteredPath) {
-				this.phase = 'residual';
-				return;
-			}
-			if (event.event === 'reflection' && event.insideAfter) {
-				this.internalOrder += 1;
-				if (!event.delta) this.deltaInternal = false;
-				return;
-			}
-			if (
-				event.event === 'transmission' &&
-				event.side === 'back' &&
-				!event.insideAfter
-			) {
-				this.phase = 'left';
-				this.exitNormal = event.normal;
-				return;
-			}
-			this.phase = 'residual';
-			return;
-		}
-		// Once exited or reflected at the front, any further dielectric hit before
-		// the receiving opaque surface leaves the disjoint planar owner.
-		this.phase = 'residual';
+		// Once exited or reflected at the front, any further dielectric hit before the receiving
+		// opaque surface leaves the disjoint planar owner.
+		if (path.phase !== 'entered' || event.path !== path.enteredPath) return null;
+		if (event.event === 'reflection' && event.insideAfter)
+			return {
+				...path,
+				internalOrder: path.internalOrder + 1,
+				deltaInternal: path.deltaInternal && event.delta,
+			};
+		return event.event === 'transmission' && event.side === 'back' && !event.insideAfter
+			? { ...path, phase: 'left', exitNormal: event.normal }
+			: null;
 	}
 
 	/**
@@ -197,9 +190,10 @@ export class PlanarOwnershipTracker {
 	 * matched solid (contact / under-dielectric). Does not mutate state.
 	 */
 	classification(insidePaths: readonly string[]): PlanarPointPartition {
-		if (this.phase === 'front-reflect' && this.enteredPath !== null) {
-			const sheetPath = this.sheetPath;
-			const solidPath = this.enteredPath;
+		const { path } = this;
+		if (path.phase === 'front-reflect' && path.enteredPath !== null) {
+			const sheetPath = path.sheetPath;
+			const solidPath = path.enteredPath;
 			return Object.freeze({
 				label: `${sheetPath ? 'sheet' : 'direct'}:front-reflection:o0`,
 				source: sheetPath ? 'sheet' : 'direct',
@@ -212,47 +206,47 @@ export class PlanarOwnershipTracker {
 				owned: true,
 			});
 		}
-		if (this.phase === 'entered' && this.enteredPath !== null) {
-			if (!insidePaths.includes(this.enteredPath)) return RESIDUAL;
-			const sheetPath = this.sheetPath;
-			const order = this.internalOrder;
+		if (path.phase === 'entered' && path.enteredPath !== null) {
+			if (!insidePaths.includes(path.enteredPath)) return RESIDUAL;
+			const sheetPath = path.sheetPath;
+			const order = path.internalOrder;
 			const owned =
-				this.matches(sheetPath, this.enteredPath) &&
+				this.matches(sheetPath, path.enteredPath) &&
 				order <= 1 &&
-				(order === 0 || this.deltaInternal);
+				(order === 0 || path.deltaInternal);
 			return Object.freeze({
-				label: `${sheetPath ? 'sheet' : 'direct'}:contact:o${order}${this.deltaInternal ? '' : ':nondelta'}`,
+				label: `${sheetPath ? 'sheet' : 'direct'}:contact:o${order}${path.deltaInternal ? '' : ':nondelta'}`,
 				source: sheetPath ? 'sheet' : 'direct',
 				mode: 'contact',
 				exitFace: 'contact',
 				internalOrder: order,
-				deltaInternal: this.deltaInternal,
+				deltaInternal: path.deltaInternal,
 				sheetPath,
-				solidPath: this.enteredPath,
+				solidPath: path.enteredPath,
 				owned,
 			});
 		}
-		if (this.phase === 'left' && this.enteredPath !== null && this.entryNormal && this.exitNormal) {
+		if (path.phase === 'left' && path.enteredPath !== null && path.entryNormal && path.exitNormal) {
 			const dot =
-				this.entryNormal[0] * this.exitNormal[0] +
-				this.entryNormal[1] * this.exitNormal[1] +
-				this.entryNormal[2] * this.exitNormal[2];
+				path.entryNormal[0] * path.exitNormal[0] +
+				path.entryNormal[1] * path.exitNormal[1] +
+				path.entryNormal[2] * path.exitNormal[2];
 			const exitFace = dot <= OPPOSITE_DOT ? ('opposite' as const) : ('side' as const);
-			const sheetPath = this.sheetPath;
-			const order = this.internalOrder;
+			const sheetPath = path.sheetPath;
+			const order = path.internalOrder;
 			const owned =
-				this.matches(sheetPath, this.enteredPath) &&
+				this.matches(sheetPath, path.enteredPath) &&
 				order <= 1 &&
-				(order === 0 || this.deltaInternal);
+				(order === 0 || path.deltaInternal);
 			return Object.freeze({
-				label: `${sheetPath ? 'sheet' : 'direct'}:${exitFace}:o${order}${this.deltaInternal ? '' : ':nondelta'}`,
+				label: `${sheetPath ? 'sheet' : 'direct'}:${exitFace}:o${order}${path.deltaInternal ? '' : ':nondelta'}`,
 				source: sheetPath ? 'sheet' : 'direct',
 				mode: 'exit',
 				exitFace,
 				internalOrder: order,
-				deltaInternal: this.deltaInternal,
+				deltaInternal: path.deltaInternal,
 				sheetPath,
-				solidPath: this.enteredPath,
+				solidPath: path.enteredPath,
 				owned,
 			});
 		}
