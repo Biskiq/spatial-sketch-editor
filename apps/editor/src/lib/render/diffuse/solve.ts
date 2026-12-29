@@ -251,23 +251,63 @@ export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
 export const LOCAL_FLOOR = 1e-6;
 
 /**
- * Whether what is left to pass on is little beside the light of the very patch it falls on. The
- * bound compares all of it with the brightest patch, which the sun decides: on its own it would
- * leave a room by lamplight unsolved, and keep the light of a lamp where it was before an edit.
+ * Propagates residual + packed operator perturbation into a patch-by-patch solution error bound
+ * via supersolution tightening `e_{t+1} = min(e_t, d + K e_t + stray(e_t))` starting from the
+ * valid global weighted-norm supersolution `w * max(d/w) / (1 - qUsed)`.
+ * Returns true only when every patch-channel's certified solution error is within local tolerance.
  */
-function settledLocally(
+function certifiedLocally(
+	op: Operator,
+	rho: Float64Array,
+	withheld: Uint8Array,
 	r: Float64Array,
+	stray: Float64Array | null,
+	w: Float64Array,
+	qUsed: number,
 	x: Float64Array,
 	tolerance: number,
-	stray: Float64Array | null = null,
 ): boolean {
+	if (!(qUsed < 1) || !Number.isFinite(qUsed)) return false;
+	const len = r.length;
 	let peak = 0;
-	for (const v of x) peak = Math.max(peak, Math.abs(v));
+	for (let k = 0; k < len; k++) peak = Math.max(peak, Math.abs(x[k]!));
 	const floor = LOCAL_FLOOR * peak;
-	for (let k = 0; k < r.length; k++)
-		if (Math.abs(r[k]!) + (stray?.[k] ?? 0) > tolerance * Math.max(Math.abs(x[k]!), floor))
-			return false;
-	return true;
+	const d = new Float64Array(len);
+	let weighted = 0;
+	for (let k = 0; k < len; k++) {
+		const dk = Math.abs(r[k]!) + (stray?.[k] ?? 0);
+		d[k] = dk;
+		weighted = Math.max(weighted, dk / w[k]!);
+	}
+	const scale = weighted / (1 - qUsed);
+	if (!Number.isFinite(scale)) return false;
+	const far = new Float64Array(len);
+	for (let k = 0; k < len; k++) far[k] = w[k]! * scale;
+	const ok = () => {
+		for (let k = 0; k < len; k++) {
+			if (withheld[(k / 3) | 0]) continue;
+			if (far[k]! > tolerance * Math.max(Math.abs(x[k]!), floor)) return false;
+		}
+		return true;
+	};
+	if (ok()) return true;
+	const kFar = new Float64Array(len);
+	for (let step = 0; step < 12; step++) {
+		exchangeMultiply(op, far, kFar);
+		const farStray = strayOf(op, rho, far);
+		let moved = false;
+		for (let k = 0; k < len; k++) {
+			const i = (k / 3) | 0;
+			const next = withheld[i] ? 0 : d[k]! + rho[k]! * kFar[k]! + (farStray?.[k] ?? 0);
+			if (next < far[k]!) {
+				far[k] = next;
+				moved = true;
+			}
+		}
+		if (ok()) return true;
+		if (!moved) break;
+	}
+	return ok();
 }
 
 export function solve(
@@ -337,7 +377,10 @@ export function solve(
 			? new Multigrid(op, rho, b, withheld, active)
 			: null;
 	let fresh = false;
-	while ((bound() > aim() || !settledLocally(r, x, tolerance)) && sweeps < maxSweeps) {
+	while (
+		(bound() > aim() || !certifiedLocally(op, rho, withheld, r, null, w, q, x, tolerance)) &&
+		sweeps < maxSweeps
+	) {
 		if (mg?.enabled && sweeps + 2 <= maxSweeps) {
 			sweeps += mg.cycle(x, r);
 			norm = mg.lastNorm;
@@ -379,7 +422,7 @@ export function solve(
 					: Number.isFinite(finalBound)
 						? 'unconverged'
 						: 'unbounded',
-		settledLocally: settledLocally(r, x, tolerance, stray),
+		settledLocally: certifiedLocally(op, rho, withheld, r, stray, w, qUsed, x, tolerance),
 		withheld,
 		milliseconds: performance.now() - start,
 	};
@@ -462,7 +505,8 @@ export async function solveCooperative(
 			: null;
 	let fresh = false;
 	while (
-		(bound() > aim() || !settledLocally(r, x, options.tolerance)) &&
+		(bound() > aim() ||
+			!certifiedLocally(op, rho, withheld, r, null, w, q, x, options.tolerance)) &&
 		sweeps < options.maxSweeps
 	) {
 		if (mg?.enabled && sweeps + 2 <= options.maxSweeps) {
@@ -507,7 +551,7 @@ export async function solveCooperative(
 					: Number.isFinite(finalBound)
 						? 'unconverged'
 						: 'unbounded',
-		settledLocally: settledLocally(r, x, options.tolerance, stray),
+		settledLocally: certifiedLocally(op, rho, withheld, r, stray, w, qUsed, x, options.tolerance),
 		withheld,
 		milliseconds: performance.now() - start,
 	};

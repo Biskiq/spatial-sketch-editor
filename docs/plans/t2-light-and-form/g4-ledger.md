@@ -105,6 +105,31 @@
 
 **Start with** the balance proof, then the keys of `kept-links.ts` and `kept-field.ts`: a wrong key there would give stale light. Then gaps 1, 2 and 7, which decide whether C1 can close.
 
+### Follow-up on `202afe7d8` (working tree, awaiting commit and independent C1 review)
+
+**Pinned parent:** `202afe7d8` on `feat/g4-gpu-completion`. Changes stay strictly within CP3C.1 (C2 producers, C3 adoption, CP4 and WS7 untouched).
+
+- **Correctness blockers closed:**
+  - **Scale-independent cooperative Newton–PCG** (`diffuse/balance.ts`): `refineEquilibrium` is now a cooperative generator (`yield*` via `Pacer`) using exact power-of-two component normalization (`availExp = split(maxAvail).exponent`) and scale-free relative PCG stopping (`1e-6 * rNorm`, no `1e-15` floor). Verified on WebGPU `sweep.mjs` across every scale from `2^0` down to `2^-32`: `outcome: ["settled"]`, `err500 = 3.3285e-6 <= bound = 9.6396e-6`, bitwise identical at all 9 exponents.
+  - **Actual emitted closed-destination pairs** (`diffuse/kept-links.ts`, `diffuse/operator.ts`): `Block` stores actual post-quantization emitted incoming link counts (`closedCounts`, `openCount`) from `fresh.rows[12*k+3]` (falling back to actual `held.rows()` pairs if open rows were dropped from a retained block). `operatorRows` rejects `actual !== nonzeros`. Verified on `extra.mjs` (`declared count 2 actual 2`) and unit regressions.
+  - **Supersolution local certification** (`diffuse/solve.ts`): `certifiedLocally` propagates `d = |r| + stray` through `(I − K)^{-1}` via 12-step supersolution tightening starting from `w * max(d/w) / (1 - qUsed)` in both `solve` and `solveCooperative`.
+  - **Warm-cache teardown fencing** (`gpu-photons/resident-reconstruct-gpu.ts`): `CachedOp` tracks `detached` and `retired` flags so `dropCachedOp` detaches synchronously and defers buffer destruction until `inUse === 0` (`unpinOp`), checks `lost` before binding/submission, and charges CPU packed operator bytes in `OpticalCapacity`. Verified on `extra.mjs` (`bound destroyed buffers [] status true`).
+  - **Canonical field provenance** (`gpu-photons/kept-field.ts`, `gpu-photons/kept-light.ts`, `gpu-photons/resident-light.ts`, `g4/solve-help.ts`): `statesOf` refuses nonzero reuse without `confirm` or `canonical` provenance; `KeptRun` carries monotonic `id`, `KeptLight` exposes O(1) `cellOwner(cell)`, and `resident-light.ts` passes `confirm` at both `from()` and `keptSquares()` (covering field, moments, shown, and noise).
+  - **Undo undecided rounding invariance** (`gpu-photons/resident-photons.ts`): `undecidedRoundingUniform` now hashes the launch-invariant `launchKey` instead of `planSpec.designEpoch`, closing a 1-quantum Undo mismatch on `samples` `resident-repair` (`32/32` pass).
+  - **Sky-only & dark parity bounds + missing-term negative controls** (`tests/e2e/g4-stage-6b/gpu-photons/display.ts`, `photons.mjs`): `exchangeApart` now checks `skyLocal` (`4 * GAMMA_10 ~= 2.38e-6`, `darkFloor = 1e-12`) separately from `lampLocal` (`5e-4`, `darkFloor = 1e-11`, plus `32 * EPSILON * |skyHost|` subtraction floor) and asserts `parityNegatives.allCaught` (dropped `5e-8` ray next to `1.0` peak, channel swap, and paired `NaN` all fail).
+- **Unified directory & incremental planning:**
+  - Extended `g4/resident-pages.ts` (`ResidentPageDirectory`, `diffPageDirectories`, `ResidentDirectoryPublication`) with immutable `generation`, `leafChartKeys`, `leafCentroids`, `leafBounds`, `leafCoverageRevision`, `pageCoverageRevision`, `pageOccupancyMask`, `pageSplitMask`, and reverse `chartToPages` index; wired `directory` into `resident-light.ts` and `ws6-caustic-continuation.ts`.
+  - Added `g4/kept-planning.ts` (`incrementalDisplayFootprints`, `buildObjectiveIncidence`, `dirtyObjectivesOf`, sealed plan reuse) wired into `ws6-caustic-continuation.ts`, plus `tests/lib/render/g4/cp3c1-locality-witness.test.ts` verifying A+B vs A+B+B′ fixed-design doubling locality (`moveDirtyPages = 1`, `moveVisitedLeaves = 64` invariant across sizes, `undoVisitedLeaves = 0`), connecting-aperture negative control, and exact signed replacement + R8 joint SE.
+- **Same-head checks (working tree on `202afe7d8`):**
+  - Static & arch: `npm run check` 0 errors (17 pre-existing Svelte warnings), `npm run lint:ci` 0 errors, `npm run test:arch` 298/298.
+  - Focused Vitest: `cp3c1-review-regressions.test.ts` 10/10, `cp3c1-locality-witness.test.ts` 3/3, `resident-pages.test.ts` 12/12, `kept-links.test.ts` 13/13, `kept-field.test.ts` 4/4, `kept-light.test.ts` 9/9, plus full `diffuse/` and `gpu-photons/` suites (206/206).
+  - External probes: `extra.mjs` (`declared count 2 actual 2`, `bound destroyed buffers [] status true`), `sweep.mjs` (`e = 0..-32` all `settled`, `err500 = 3.3285e-6`).
+  - WebGPU (`GROUPS=60`): `certify` 20/20, `balance` 13/13, `retain` 13/13, `display` `samples` 13/13 & `gallery` 13/13 (all with `skyLocal`, `lampLocal`, `parityNegatives`), `light` `samples` 39/39, `resident-repair` `samples` 32/32 (including shaken + eviction + Undo).
+- **Remaining CP3C.1 gaps still open for next pass:**
+  1. Mounted fixed-design A+B vs A+B+B′ `live-timeline` campaign (cold → move into old miss → Undo → repeat vs fresh, plus connecting-aperture negative control and separate adaptive, pressure, cancellation, and device-loss mounted runs).
+  2. Per-component decoupling inside `diffuse/kept-links.ts` `solve()` so a one-part RHS edit solves only the changed component rather than the whole backing block (currently 740 rows on the harness one-part test), and per-component incremental Neumann operator assembly in `ws6-reconstruction.ts` + incremental `ws6ValidationRegionsSteps` / `ws6RegionSummariesSteps`.
+  3. Remaining host-path exceptions unchanged from above (histogram portals, shared assemblies, spectral chords, live-kit private tree, skies with weather).
+
 ### What C1e has and still needs
 
 History up to `f74878003`. Where it differs from the [handoff](#handoff-for-preliminary-review), the handoff holds.

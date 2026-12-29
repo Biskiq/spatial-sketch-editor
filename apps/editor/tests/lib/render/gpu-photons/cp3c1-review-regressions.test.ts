@@ -77,6 +77,68 @@ describe('CP3C.1 review regressions', () => {
 			expect(maxMisfit).toBeLessThan(1e-12);
 		});
 
+		it('refines scaled weak-link components identically from 2^0 down to 2^-32 and yields cooperatively', () => {
+			const n = 40;
+			const half = n >> 1;
+			const adj = Array.from({ length: n }, () => new Map<number, number>());
+			const add = (i: number, j: number, w: number) => {
+				if (i === j || !(w > 0)) return;
+				adj[i]!.set(j, (adj[i]!.get(j) ?? 0) + w);
+				adj[j]!.set(i, (adj[j]!.get(i) ?? 0) + w);
+			};
+			for (let i = 0; i < half; i++) {
+				for (let k = 0; k < 4; k++) add(i, half + ((i + k) % half), 1 + ((i * 7 + k) % 5) * 0.1);
+			}
+			for (let i = 0; i < half; i++) {
+				add(i, (i + 1) % half, 3e-6);
+				add(half + i, half + ((i + 1) % half), 3e-6);
+			}
+			const rowPtr = new Int32Array(n + 1);
+			const col: number[] = [];
+			const baseMean: number[] = [];
+			const baseAvail = new Float64Array(n);
+			for (let i = 0; i < n; i++) {
+				const entries = [...adj[i]!.entries()].sort((a, b) => a[0] - b[0]);
+				let sum = 0;
+				for (const [j, w] of entries) {
+					col.push(j);
+					baseMean.push(w);
+					sum += w;
+				}
+				rowPtr[i + 1] = col.length;
+				baseAvail[i] = sum * (i < half ? 1.05 : 0.95);
+			}
+			for (const exp of [0, -12, -24, -32]) {
+				const factor = 2 ** exp;
+				const input: BalanceInput = {
+					n,
+					rowPtr,
+					col: Int32Array.from(col),
+					mean: Float64Array.from(baseMean, (v) => v * factor),
+					available: Float64Array.from(baseAvail, (v) => v * factor),
+				};
+				let yields = 0;
+				const gen = balanceSteps(input, new Pacer());
+				let step = gen.next();
+				while (!step.done) {
+					yields++;
+					step = gen.next();
+				}
+				const bal = step.value;
+				expect(yields).toBeGreaterThan(0);
+				expect(bal.report.components).toHaveLength(1);
+				expect(bal.report.components[0]!.outcome).toBe('settled');
+				let maxMisfit = 0;
+				for (let i = 0; i < n; i++) {
+					let sum = 0;
+					for (let e = rowPtr[i]!; e < rowPtr[i + 1]!; e++)
+						sum += exchanged(bal, input.mean[e]!, i, col[e]!);
+					maxMisfit = Math.max(maxMisfit, Math.abs(input.available[i]! / sum - 1));
+				}
+				expect(maxMisfit).toBeLessThan(1e-12);
+			}
+		});
+
 		it('exposes perturbed q and propagates op.off uncertainty into settledLocally', () => {
 			const op = {
 				n: 2,
@@ -92,6 +154,7 @@ describe('CP3C.1 review regressions', () => {
 				projection: 'balance' as const,
 				balanceSweeps: 1,
 				balance: [],
+				generation: 1,
 				bytes: 0,
 			};
 			const rho = new Float64Array(6).fill(0.8);
@@ -155,13 +218,13 @@ describe('CP3C.1 review regressions', () => {
 							gives: new Float32Array(0),
 							off: new Float32Array(4 * n),
 						}),
-						solve: async (asked) => {
+						solve: async (asked: { readonly b: Float64Array }) => {
 							solveCalls++;
 							const peak = Math.max(...asked.b.map(Math.abs));
 							// Simulate a loose solve certified at 1e-3 * peak (e.g. bound = 3840 when peak = 1e9).
 							const bound = peak > 1e6 ? 3840 : 1e-5;
 							return {
-								x: asked.b.map((v) => (peak > 1e6 && v < 10 ? v : 2 * v)),
+								x: asked.b.map((v: number) => (peak > 1e6 && v < 10 ? v : 2 * v)),
 								residual: bound * 0.1,
 								bound,
 								q: 0.5,
@@ -255,6 +318,51 @@ describe('CP3C.1 review regressions', () => {
 			))!;
 			expect(r.links.count).toBe(0);
 			expect((await r.links.held.rows())!.ends.length / 2).toBe(0);
+
+			// Mixed closed destinations: one real closed destination + one dimmed 1e-7 destination that rounds to 0.
+			const mixedRow = {
+				...one,
+				seats: Uint32Array.of(1),
+				hits: Uint32Array.of(1),
+				through: Uint32Array.of(1),
+				dimmed: [{ k: 0, seat: 2, left: [1e-7, 1e-7, 1e-7] as [number, number, number], distance: 1 }],
+			};
+			const mixedRows = new Float32Array(36);
+			mixedRows[3] = 1;
+			mixedRows[15] = 1;
+			const mixed = (await keepLinks(
+				{
+					names: ['a', 'b', 'c'],
+					covered: Float64Array.of(1, 1, 1),
+					shares: Float64Array.of(1, 1, 1),
+					sums: [[mixedRow], [one], [one]],
+					patchAt: Int32Array.of(0, 1, 2),
+					fog: undefined,
+				},
+				[],
+				async () => ({
+					count: 2,
+					steps: 1,
+					off: 0,
+					proof: { walks: 0, bytes: 0, milliseconds: 0 },
+					host: { rows: 0, links: 0, bytes: 0, milliseconds: 0 },
+					rows: mixedRows,
+					parts: new Uint32Array(12),
+					components: [],
+					held: {
+						join() {},
+						there: () => true,
+						rows: async () => ({
+							ends: Uint32Array.of(0, 1, 1, 0),
+							gives: new Float32Array(8),
+							off: new Float32Array(12),
+						}),
+						solve: async () => null,
+					},
+				}),
+			))!;
+			expect(mixed.links.count).toBe(2);
+			expect((await mixed.links.held.rows())!.ends.length / 2).toBe(2);
 
 			// Corrupt held operator (out-of-range endpoint) must return null from operatorRows.
 			const badOp = {
@@ -383,6 +491,54 @@ describe('CP3C.1 review regressions', () => {
 				expect(alive.size).toBe(0);
 				expect(cap.stats().cacheCount).toBe(0);
 			}
+		});
+
+		it('delays operator buffer destruction until pinned warm-cache readers finish', async () => {
+			const shape = {
+				areas: Float64Array.of(1, 1),
+				components: [0, 1].map((i) => ({
+					globalIndices: [i],
+					pcg: { invalid: false, a: [], b: [], quarter: [] },
+				})),
+			} as unknown as Parameters<typeof packWs6LaneShapeForGpu>[0];
+			const operator = packWs6LaneShapeForGpu(shape);
+			const { device, alive } = fakeDevice();
+			const cap = createOpticalCapacity({ gpu: 1e7, cpu: 1e7 });
+			const rec = (await createGpuNeumannReconstructor(device, cap))!;
+			const run = () =>
+				rec.reconstructLanes({
+					operator,
+					gpuLightDf: { name: 'caller', size: 384 } as never,
+					laneCount: 24,
+					nonnegative: [],
+					readback: false,
+					keepOnGpu: true,
+					told: 3,
+				});
+			const first = (await run())!;
+			first.gpuSolvedDf?.destroy();
+			first.gpuLease?.release();
+
+			const bind = device.createBindGroup;
+			const destroyedBound: string[] = [];
+			device.createBindGroup = (a) => {
+				for (const entry of (a as { entries: readonly { resource: { buffer?: { name?: string } } }[] }).entries) {
+					const buf = entry.resource?.buffer;
+					if (buf?.name?.startsWith('buffer') && !alive.has(buf.name))
+						destroyedBound.push(buf.name);
+				}
+				return bind(a);
+			};
+			const second = run();
+			rec.release();
+			const solved = await second;
+			expect(destroyedBound).toEqual([]);
+			expect(solved?.ok).toBe(true);
+			solved?.gpuSolvedDf?.destroy();
+			solved?.gpuLease?.release();
+			await new Promise((r) => setTimeout(r, 10));
+			expect(alive.size).toBe(0);
+			expect(cap.held()).toEqual({ gpu: 0, cpu: 0 });
 		});
 
 		it('includes asked.passes in keptArrays memory accounting', async () => {

@@ -9,8 +9,10 @@ import { recordedSamples } from '$lib/render/diffuse/display-pages';
 import { displayPointKey, gatherDisplay } from '$lib/render/diffuse/display';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
 import { buildOperator, dimmedSums, isHeld, operatorOfLinks, operatorRows } from '$lib/render/diffuse/operator';
-import { residentLinks, spectralExchange } from '$lib/render/diffuse/resident-exchange';
+import { residentLinks, residentSky, spectralExchange } from '$lib/render/diffuse/resident-exchange';
 import { completeSpectralChords } from '$lib/render/diffuse/exchange';
+import { skyIrradiance, skyRadiance as skyRadianceOf } from '$lib/render/diffuse/sources';
+import { DEFAULT_OPTIONS } from '$lib/render/diffuse/types';
 import { solve as solveExactly } from '$lib/render/diffuse/solve';
 import { solveHeld } from '$lib/render/diffuse/held-solve';
 import { packD1OperatorForGpu, solvePackedD1CpuReference } from '$lib/render/gpu-photons/resident-d1-gpu';
@@ -257,8 +259,21 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			}
 			return off / most;
 		};
-		/** Per-patch, per-colour local parity check with finite requirement and dark floor (no peak masking). */
-		const localParity = (x: Float64Array, y: Float64Array, rel = 2e-6, darkFloor = 1e-7) => {
+		/**
+		 * Per-patch, per-colour local parity check with finite requirement and arithmetic-derived
+		 * dark floor (no global peak masking). For 8-level FP32 binary reduction + 2 products,
+		 * gamma_10 = 10u / (1 - 10u) ~= 5.96e-7 (u = 2^-24); darkFloor = 1e-12 catches any missing
+		 * faint term (e.g. 5e-8) even next to a 1.0 peak.
+		 */
+		const U_F32 = 2 ** -24;
+		const GAMMA_10 = (10 * U_F32) / (1 - 10 * U_F32);
+		const localParity = (
+			x: Float64Array,
+			y: Float64Array,
+			rel = 4 * GAMMA_10,
+			darkFloor = 1e-12,
+			subtracted?: Float64Array,
+		) => {
 			if (x.length !== y.length) return { ok: false, worstRatio: Infinity, nonFinite: 1 };
 			let worstRatio = 0;
 			let nonFinite = 0;
@@ -269,12 +284,53 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 					nonFinite++;
 					continue;
 				}
-				const allowance = rel * Math.abs(b) + darkFloor;
+				const cancelFloor = subtracted ? 32 * Number.EPSILON * Math.abs(subtracted[i]!) : 0;
+				const allowance = rel * Math.abs(b) + cancelFloor + darkFloor;
 				const ratio = Math.abs(a - b) / allowance;
 				if (ratio > worstRatio) worstRatio = ratio;
 			}
 			return { ok: nonFinite === 0 && worstRatio <= 1, worstRatio, nonFinite };
 		};
+		// Missing-term negative controls: verify dropped faint 5e-8 ray, channel swap, and paired NaN all fail.
+		const parityNegatives = (() => {
+			const ref = Float64Array.of(1.0, 0.5, 5e-8, 0.2, 0.1, 0.05);
+			const dropped = Float64Array.of(1.0, 0.5, 0.0, 0.2, 0.1, 0.05);
+			const swapped = Float64Array.of(0.5, 1.0, 5e-8, 0.2, 0.1, 0.05);
+			const nanRef = Float64Array.of(1.0, Number.NaN, 0.0);
+			const nanGot = Float64Array.of(1.0, Number.NaN, 0.0);
+			const caughtDropped = !localParity(dropped, ref).ok;
+			const caughtSwapped = !localParity(swapped, ref).ok;
+			const caughtPairedNan = !localParity(nanGot, nanRef).ok;
+			return {
+				caughtDropped,
+				caughtSwapped,
+				caughtPairedNan,
+				allCaught: caughtDropped && caughtSwapped && caughtPairedNan,
+			};
+		})();
+		// Separate sky-only and lamp-only parity against the same inputs.
+		const skyGpu = new Float64Array(a.published.first.length);
+		const skyHost = new Float64Array(b.published.first.length);
+		const skyRadiance = skyRadianceOf(sources.sky);
+		if (a.state.exchange) {
+			await residentSky(
+				a.state.exchange,
+				scene,
+				a.state.set,
+				DEFAULT_OPTIONS,
+				sources.sky?.field ?? null,
+				sources.fog,
+				skyRadiance,
+				`${sources.key}|sky-parity`,
+				skyGpu,
+				async () => {},
+			);
+		}
+		b.state.rows.forEach((row, i) => {
+			skyIrradiance(row, skyRadiance, skyHost, i * 3);
+		});
+		const lampGpu = Float64Array.from(a.published.first, (v, i) => v - skyGpu[i]!);
+		const lampHost = Float64Array.from(b.published.first, (v, i) => v - skyHost[i]!);
 		const held = isHeld(a.state.operator);
 		// The display may have needed the room of the links once the light was there. As the next solve would.
 		let mineNow = a.state.operator;
@@ -386,6 +442,9 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 			massApart: Math.abs(p.projectionMass / q.projectionMass - 1),
 			firstApart: far(a.published.first, b.published.first),
 			firstLocal: localParity(a.published.first, b.published.first),
+			skyLocal: localParity(skyGpu, skyHost),
+			lampLocal: localParity(lampGpu, lampHost, 5e-4, 1e-11, skyHost),
+			parityNegatives,
 			/** Whether the ways to lamps are there, too. */
 			lamps: a.state.lamps !== null,
 			sweeps: p.balanceSweeps,

@@ -702,6 +702,8 @@ export async function createGpuNeumannReconstructor(
 		readonly lease: ReturnType<OpticalCapacity['reserve']>;
 		readonly cacheId: string;
 		inUse: number;
+		detached: boolean;
+		retired: boolean;
 	};
 	const sameArr = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
 		if (a.length !== b.length) return false;
@@ -731,11 +733,22 @@ export async function createGpuNeumannReconstructor(
 	let lost = false;
 	let releaseGen = 0;
 
-	function dropCachedOp(entry: CachedOp): void {
-		if (cachedOps.get(entry.key) !== entry) return;
-		cachedOps.delete(entry.key);
-		capacity?.unregisterCache(entry.cacheId);
+	function retireCachedOp(entry: CachedOp): void {
+		if (entry.retired) return;
+		entry.retired = true;
 		void letGo(device, { buffers: [entry.opU32, entry.opDf], leases: [entry.lease] });
+	}
+
+	function dropCachedOp(entry: CachedOp): void {
+		if (cachedOps.get(entry.key) === entry) cachedOps.delete(entry.key);
+		capacity?.unregisterCache(entry.cacheId);
+		entry.detached = true;
+		if (entry.inUse === 0) retireCachedOp(entry);
+	}
+
+	function unpinOp(entry: CachedOp): void {
+		entry.inUse = Math.max(0, entry.inUse - 1);
+		if (entry.detached && entry.inUse === 0) retireCachedOp(entry);
 	}
 
 	function dropAllCachedOps(): void {
@@ -863,6 +876,8 @@ export async function createGpuNeumannReconstructor(
 			lease,
 			cacheId,
 			inUse: 1,
+			detached: false,
+			retired: false,
 		};
 		const existing = cachedOps.get(entryKey);
 		if (existing && existing.inUse === 0) dropCachedOp(existing);
@@ -873,11 +888,23 @@ export async function createGpuNeumannReconstructor(
 			capacity?.touchCache(existing.cacheId);
 			return existing;
 		}
+		const packedCpuBytes =
+			op.rowStart.byteLength +
+			op.colIdx.byteLength +
+			op.colWeightDf.byteLength +
+			op.ownWeightDf.byteLength +
+			op.cellTauDf.byteLength +
+			op.cellAreaDf.byteLength +
+			op.cellComp.byteLength +
+			op.compCellStart.byteLength +
+			op.compCellIdx.byteLength +
+			op.compTermsDf.byteLength +
+			op.compTermCounts.byteLength;
 		cachedOps.set(entryKey, entry);
 		capacity?.registerCache({
 			id: cacheId,
 			owner: 'gpu-ws6-reconstruct-op',
-			bytes: { gpu: totalGpuBytes, cpu: 0 },
+			bytes: { gpu: totalGpuBytes, cpu: packedCpuBytes },
 			recomputeCostMs: 200,
 			yields: true,
 			isPinned: () => entry.inUse > 0,
@@ -951,7 +978,7 @@ export async function createGpuNeumannReconstructor(
 					'job-scratch',
 				) ?? null;
 			if (capacity && !scratchLease) {
-				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
+				unpinOp(opBufs);
 				return null;
 			}
 			const keptLease = keepOnGpu
@@ -960,7 +987,7 @@ export async function createGpuNeumannReconstructor(
 				: null;
 			if (keepOnGpu && capacity && !keptLease) {
 				scratchLease?.release();
-				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
+				unpinOp(opBufs);
 				return null;
 			}
 			const tempBuffers: GpuBuffer[] = [];
@@ -980,7 +1007,11 @@ export async function createGpuNeumannReconstructor(
 				let solvedReadBuf = null as GpuBuffer | null;
 
 				const rw = USAGE.storage | USAGE.from | USAGE.to;
-				const makeBuf = (desc: { readonly size: number; readonly usage: number; readonly label?: string }) => {
+				const makeBuf = (desc: {
+					readonly size: number;
+					readonly usage: number;
+					readonly label?: string;
+				}) => {
 					const buf = device.createBuffer(desc);
 					tempBuffers.push(buf);
 					return buf;
@@ -1010,7 +1041,7 @@ export async function createGpuNeumannReconstructor(
 						});
 					}
 				});
-				if (!ok) return null;
+				if (!ok || lost) return null;
 
 				if (!gpuLightDf && densities) {
 					const df = new Float32Array(totalElems * 2);
@@ -1218,7 +1249,7 @@ export async function createGpuNeumannReconstructor(
 					buffers: tempBuffers.filter((b) => b !== keptSolvedBuf),
 					leases: [scratchLease, keptSolvedBuf ? null : keptLease],
 				});
-				opBufs.inUse = Math.max(0, opBufs.inUse - 1);
+				unpinOp(opBufs);
 			}
 		},
 	};

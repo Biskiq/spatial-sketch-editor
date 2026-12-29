@@ -25,7 +25,7 @@ import {
 } from '../gpu-view/device';
 import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
-import { NO_PLACE } from '../g4/resident-pages';
+import { diffPageDirectories, NO_PLACE, type ResidentPageDirectory } from '../g4/resident-pages';
 import {
 	ANEW,
 	cellsThen,
@@ -97,6 +97,11 @@ type Part = {
 	/** It is power on a cell, and not yet its density. */
 	readonly power: boolean;
 };
+/** Immutable per-cell provenance for a gathered plane block. */
+export type GatheredProvenance = {
+	/** Returns the immutable `(originToken, slotIndex)` for `cell`, or `null` if unproved. */
+	readonly cellOwner: (cell: number) => { readonly token: object; readonly slot: number } | null;
+};
 export type GatheredParts = {
 	readonly direct: Part;
 	/** Light that a mirror sent, which is always the receiver's own. */
@@ -107,6 +112,8 @@ export type GatheredParts = {
 	readonly shown: Part | null;
 	/** Eye paths sample its direct light for themselves. */
 	readonly seen: boolean;
+	/** Optional immutable per-cell provenance for canonical reuse verification. */
+	readonly provenance?: GatheredProvenance;
 };
 
 export type ResidentSourceLight = {
@@ -157,11 +164,39 @@ type Run = {
 	/** A promise where that was the last one: of when its memory is free. */
 	letGo(): Promise<unknown> | null;
 };
+/** Lightweight immutable provenance for a source's inputs (no retained GPU buffer references). */
+type SourceProvenance = {
+	readonly replicates: number;
+	readonly cells: number;
+	readonly photons: readonly {
+		readonly cellOwner?: (cell: number) => { readonly runId: number; readonly slot: number };
+		readonly rootsPerReplicate: number;
+		readonly settledByCell: ReadonlyMap<number, readonly number[]> | null;
+	}[];
+	readonly gathered: {
+		readonly directBuf: WeakRef<GpuBuffer>;
+		readonly directAt: number;
+		readonly reflectedBuf: WeakRef<GpuBuffer> | null;
+		readonly reflectedAt: number;
+		readonly momentsBuf: WeakRef<GpuBuffer> | null;
+		readonly momentsAt: number;
+		readonly shownBuf: WeakRef<GpuBuffer> | null;
+		readonly shownAt: number;
+		readonly seen: boolean;
+		readonly provenance?: GatheredProvenance;
+	} | null;
+	readonly planar: {
+		readonly words: Uint32Array;
+		readonly draws: number;
+	} | null;
+};
 /** What a page came of, for the solve after it. */
 type Origin = {
 	readonly operators: readonly [field: PackedGpuNeumannOperator, moments: PackedGpuNeumannOperator];
 	/** Light of the field, of the moments and that is shown as it is. */
 	readonly lights: readonly [PartLight, PartLight, PartLight];
+	/** Immutable provenance of each input family for canonical reuse confirmation. */
+	readonly provenance: SourceProvenance;
 	/** `[lane][component][PART_WORDS]` of the first lanes of the field. */
 	readonly told: Float32Array;
 	/** Power of the moments by component. */
@@ -180,13 +215,18 @@ export type LightPage = {
 /** Squares of the noise of all light that shares an operator, by component. */
 type KeptNoise = {
 	readonly operator: PackedGpuNeumannOperator;
-	readonly sources: readonly (readonly [sourceId: string, light: PartLight])[];
+	readonly sources: readonly (readonly [
+		sourceId: string,
+		light: PartLight,
+		provenance: SourceProvenance,
+	])[];
 	readonly squares: Float64Array;
 };
 type Recent = {
 	readonly light: ResidentLight;
 	readonly names: readonly string[];
 	readonly areasM2: ArrayLike<number>;
+	readonly directory?: ResidentPageDirectory;
 	readonly noises: readonly KeptNoise[];
 };
 /** Cells by what a solve did for them, once for each source. */
@@ -251,6 +291,8 @@ export type ResidentLightSolver = {
 		/** The name of each cell, by which the next World finds it. */
 		readonly names: readonly string[];
 		readonly areasM2: ArrayLike<number>;
+		/** Optional unified immutable page directory shared with photons and gathers. */
+		readonly directory?: ResidentPageDirectory;
 		readonly replicates: number;
 		/** Whether a channel of the light may be less than nothing. */
 		readonly signed: readonly boolean[];
@@ -455,6 +497,7 @@ export async function createResidentLightSolver(
 		async solve({
 			names,
 			areasM2,
+			directory,
 			replicates,
 			signed,
 			sources,
@@ -478,7 +521,13 @@ export async function createResidentLightSolver(
 			const work = { field: 0, moments: 0, kept: 0, written: 0, dark: 0, noise: 0 };
 			// Nobody may let go of these while pages are made of them.
 			recent = recent.filter(({ light }) => !light.gone);
-			const earlier = recent.map((one) => ({ ...one, cellThen: cellsThen(one.names, names) }));
+			const earlier = recent.map((one) => ({
+				...one,
+				cellThen:
+					directory && one.directory
+						? diffPageDirectories(one.directory, directory).cellThen
+						: cellsThen(one.names, names),
+			}));
 			for (const { light } of earlier) light.hold();
 			const placedBuffers: GpuBuffer[] = [];
 			const runs: Run[] = [];
@@ -990,6 +1039,137 @@ export async function createResidentLightSolver(
 							extra: null,
 						},
 					];
+					const buildSettledMap = (
+						settled: Uint32Array | null,
+					): ReadonlyMap<number, readonly number[]> | null => {
+						if (!settled || settled.length === 0) return null;
+						const map = new Map<number, number[]>();
+						for (let k = 0; k < settled.length; k += 4) {
+							const slot = settled[k]!;
+							const cell = Math.floor(slot / 3) % cells;
+							const rep = Math.floor(slot / (3 * cells));
+							const ch = slot % 3;
+							let list = map.get(cell);
+							if (!list) map.set(cell, (list = []));
+							list.push(rep, ch, settled[k + 1]!, settled[k + 2]!);
+						}
+						return map;
+					};
+					const provenanceNow: SourceProvenance = {
+						replicates,
+						cells,
+						photons: source.photons.map(({ kept, settled, rootsPerReplicate }) => ({
+							cellOwner: kept.cellOwner,
+							rootsPerReplicate,
+							settledByCell: buildSettledMap(settled),
+						})),
+						gathered: gathered
+							? {
+									directBuf: new WeakRef(gathered.direct.buffer),
+									directAt: gathered.direct.at,
+									reflectedBuf: gathered.reflected ? new WeakRef(gathered.reflected.buffer) : null,
+									reflectedAt: gathered.reflected?.at ?? -1,
+									momentsBuf: gathered.moments ? new WeakRef(gathered.moments.buffer) : null,
+									momentsAt: gathered.moments?.at ?? -1,
+									shownBuf: gathered.shown ? new WeakRef(gathered.shown.buffer) : null,
+									shownAt: gathered.shown?.at ?? -1,
+									seen: gathered.seen,
+									provenance: gathered.provenance,
+								}
+							: null,
+						planar: planar ? { words: planar.words, draws: planar.draws } : null,
+					};
+					const sameGatheredCell = (
+						a: SourceProvenance['gathered'],
+						b: SourceProvenance['gathered'],
+						kind: 0 | 1 | 2,
+						i: number,
+						old: number,
+					): boolean => {
+						if (!a && !b) return true;
+						if (!a || !b) return false;
+						if (a.provenance && b.provenance) {
+							const oa = a.provenance.cellOwner(i);
+							const ob = b.provenance.cellOwner(old);
+							if (oa && ob && oa.token === ob.token && oa.slot === ob.slot) return true;
+						}
+						if (old !== i) return false;
+						if (kind === 0) {
+							const dA = a.directBuf.deref();
+							const dB = b.directBuf.deref();
+							if (!dA || dA !== dB || a.directAt !== b.directAt || a.seen !== b.seen) return false;
+							if (a.reflectedBuf || b.reflectedBuf) {
+								const rA = a.reflectedBuf?.deref();
+								const rB = b.reflectedBuf?.deref();
+								if (!rA || rA !== rB || a.reflectedAt !== b.reflectedAt) return false;
+							}
+							return true;
+						}
+						if (kind === 1) {
+							if (!a.momentsBuf && !b.momentsBuf) return true;
+							const mA = a.momentsBuf?.deref();
+							const mB = b.momentsBuf?.deref();
+							return Boolean(mA && mA === mB && a.momentsAt === b.momentsAt);
+						}
+						if (!a.shownBuf && !b.shownBuf) return true;
+						const sA = a.shownBuf?.deref();
+						const sB = b.shownBuf?.deref();
+						return Boolean(sA && sA === sB && a.shownAt === b.shownAt);
+					};
+					const confirmPartProvenance = (
+						operator: PackedGpuNeumannOperator,
+						g: 0 | 1 | 2,
+						nowP: SourceProvenance,
+						prevP: SourceProvenance,
+						cellThen: Uint32Array,
+						partNow: number,
+					): boolean => {
+						if (nowP.replicates !== prevP.replicates) return false;
+						const start = operator.compCellStart[partNow]!;
+						const end = operator.compCellStart[partNow + 1]!;
+						if (g === 0 || g === 1) {
+							if (nowP.photons.length !== prevP.photons.length) return false;
+							for (let m = 0; m < nowP.photons.length; m++) {
+								if (nowP.photons[m]!.rootsPerReplicate !== prevP.photons[m]!.rootsPerReplicate)
+									return false;
+							}
+						}
+						if (g === 0 && Boolean(nowP.planar) !== Boolean(prevP.planar)) return false;
+						if (g === 0 && nowP.planar && prevP.planar && nowP.planar.draws !== prevP.planar.draws)
+							return false;
+						for (let k = start; k < end; k++) {
+							const i = operator.compCellIdx[k]!;
+							const old = cellThen[i]!;
+							if (old === NO_PLACE) return false;
+							if (g === 0 || g === 1) {
+								for (let m = 0; m < nowP.photons.length; m++) {
+									const pa = nowP.photons[m]!;
+									const pb = prevP.photons[m]!;
+									if (!pa.cellOwner || !pb.cellOwner) return false;
+									const oa = pa.cellOwner(i);
+									const ob = pb.cellOwner(old);
+									if (!(oa.runId > 0) || oa.runId !== ob.runId || oa.slot !== ob.slot) return false;
+									const sa = pa.settledByCell?.get(i);
+									const sb = pb.settledByCell?.get(old);
+									if (sa || sb) {
+										if (!sa || !sb || sa.length !== sb.length) return false;
+										for (let w = 0; w < sa.length; w++) if (sa[w] !== sb[w]) return false;
+									}
+								}
+							}
+							if (!sameGatheredCell(nowP.gathered, prevP.gathered, g, i, old)) return false;
+							if (g === 0 && nowP.planar && prevP.planar) {
+								const wa = nowP.planar.words;
+								const wb = prevP.planar.words;
+								for (let r = 0; r < nowP.replicates; r++) {
+									const baseA = (r * nowP.cells + i) * 6;
+									const baseB = (r * prevP.cells + old) * 6;
+									for (let w = 0; w < 6; w++) if (wa[baseA + w] !== wb[baseB + w]) return false;
+								}
+							}
+						}
+						return true;
+					};
 					const shared = [fieldOperator, momentOperator, fieldOperator] as const;
 					const parted = shared.map(placesInParts);
 					/** What becomes of the parts of all three, if it goes on from this page. */
@@ -1016,6 +1196,15 @@ export async function createResidentLightSolver(
 											light: page.origin.lights[g]!,
 											same: same[g]!,
 											cellThen: one.cellThen,
+											confirm: (partNow) =>
+												confirmPartProvenance(
+													operator,
+													g as 0 | 1 | 2,
+													provenanceNow,
+													page.origin.provenance,
+													one.cellThen,
+													partNow,
+												),
 										}
 									: null,
 							),
@@ -1231,6 +1420,7 @@ export async function createResidentLightSolver(
 					const origin: Origin = {
 						operators: [fieldOperator, momentOperator],
 						lights,
+						provenance: provenanceNow,
 						told,
 						powers: powerNow,
 					};
@@ -1266,7 +1456,7 @@ export async function createResidentLightSolver(
 								const old = one.cellThen[i]!;
 								if (old === NO_PLACE || one.areasM2[old] !== areasM2[i]) same[place[2 * i]!] = -1;
 							}
-							const states = mine.map(([, light], k) =>
+							const states = mine.map(([, light, nowP], k) =>
 								statesOf(
 									operator,
 									light,
@@ -1276,6 +1466,88 @@ export async function createResidentLightSolver(
 												light: then.sources[k]![1],
 												same,
 												cellThen: one.cellThen,
+												confirm: (partNow) => {
+													const prevP = then.sources[k]![2];
+													if (nowP.replicates !== prevP.replicates) return false;
+													const start = operator.compCellStart[partNow]!;
+													const end = operator.compCellStart[partNow + 1]!;
+													if (nowP.photons.length !== prevP.photons.length) return false;
+													for (let m = 0; m < nowP.photons.length; m++)
+														if (
+															nowP.photons[m]!.rootsPerReplicate !==
+															prevP.photons[m]!.rootsPerReplicate
+														)
+															return false;
+													if (Boolean(nowP.planar) !== Boolean(prevP.planar)) return false;
+													if (
+														nowP.planar &&
+														prevP.planar &&
+														nowP.planar.draws !== prevP.planar.draws
+													)
+														return false;
+													for (let idx = start; idx < end; idx++) {
+														const i = operator.compCellIdx[idx]!;
+														const old = one.cellThen[i]!;
+														if (old === NO_PLACE) return false;
+														for (let m = 0; m < nowP.photons.length; m++) {
+															const pa = nowP.photons[m]!;
+															const pb = prevP.photons[m]!;
+															if (!pa.cellOwner || !pb.cellOwner) return false;
+															const oa = pa.cellOwner(i);
+															const ob = pb.cellOwner(old);
+															if (!(oa.runId > 0) || oa.runId !== ob.runId || oa.slot !== ob.slot)
+																return false;
+															const sa = pa.settledByCell?.get(i);
+															const sb = pb.settledByCell?.get(old);
+															if (sa || sb) {
+																if (!sa || !sb || sa.length !== sb.length) return false;
+																for (let w = 0; w < sa.length; w++)
+																	if (sa[w] !== sb[w]) return false;
+															}
+														}
+														if (Boolean(nowP.gathered) !== Boolean(prevP.gathered)) return false;
+														if (nowP.gathered && prevP.gathered) {
+															const ga = nowP.gathered;
+															const gb = prevP.gathered;
+															let gMatch = false;
+															if (ga.provenance && gb.provenance) {
+																const oa = ga.provenance.cellOwner(i);
+																const ob = gb.provenance.cellOwner(old);
+																if (oa && ob && oa.token === ob.token && oa.slot === ob.slot)
+																	gMatch = true;
+															}
+															if (!gMatch) {
+																if (old !== i) return false;
+																const dA = ga.directBuf.deref();
+																const dB = gb.directBuf.deref();
+																if (
+																	!dA ||
+																	dA !== dB ||
+																	ga.directAt !== gb.directAt ||
+																	ga.seen !== gb.seen
+																)
+																	return false;
+																if (ga.reflectedBuf || gb.reflectedBuf) {
+																	const rA = ga.reflectedBuf?.deref();
+																	const rB = gb.reflectedBuf?.deref();
+																	if (!rA || rA !== rB || ga.reflectedAt !== gb.reflectedAt)
+																		return false;
+																}
+															}
+														}
+														if (nowP.planar && prevP.planar) {
+															const wa = nowP.planar.words;
+															const wb = prevP.planar.words;
+															for (let r = 0; r < nowP.replicates; r++) {
+																const baseA = (r * nowP.cells + i) * 6;
+																const baseB = (r * prevP.cells + old) * 6;
+																for (let w = 0; w < 6; w++)
+																	if (wa[baseA + w] !== wb[baseB + w]) return false;
+															}
+														}
+													}
+													return true;
+												},
 											}
 										: null,
 								),
@@ -1300,11 +1572,11 @@ export async function createResidentLightSolver(
 					if (!out) return refuse('light-budget');
 					let sum = 0;
 					for (const [operator, light] of contrasts) {
-						const mine = sources.flatMap(({ sourceId, fieldOperator }) =>
-							fieldOperator === operator
-								? [[sourceId, pages.get(sourceId)!.origin.lights[0]] as const]
-								: [],
-						);
+						const mine = sources.flatMap(({ sourceId, fieldOperator }) => {
+							if (fieldOperator !== operator) return [];
+							const orig = pages.get(sourceId)!.origin;
+							return [[sourceId, orig.lights[0], orig.provenance] as const];
+						});
 						const { squares, anew } = keptSquares(operator, mine);
 						if (anew.length) {
 							const solved = await solveParts(
@@ -1383,7 +1655,7 @@ export async function createResidentLightSolver(
 					},
 				});
 				if (cleared === asOf) {
-					recent = [{ light, names, areasM2, noises }, ...recent].slice(0, RECENT);
+					recent = [{ light, names, areasM2, directory, noises }, ...recent].slice(0, RECENT);
 					stay(light, runs);
 				}
 				return light;

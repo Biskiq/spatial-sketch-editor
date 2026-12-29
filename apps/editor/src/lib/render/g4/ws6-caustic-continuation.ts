@@ -183,7 +183,6 @@ import {
 	ws6PilotSpreadSteps,
 	ws6RegionSummariesSteps,
 	ws6ValidationRegionsSteps,
-	fixedWs6DisplayFootprintSteps,
 } from './ws6-adaptive-mesh';
 import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
 import { basisLayoutKey } from './units';
@@ -287,6 +286,14 @@ import { reflectedSourcesOf } from './reflected-gather';
 import { buildOpaqueBlockerCacheSteps, certifiedDistantOcclusionSteps } from './caster-visibility';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
 import { buildResidentPageDirectory, evaluateAdaptivePageSplits } from './resident-pages';
+import {
+	buildObjectiveIncidence,
+	incrementalDisplayFootprints,
+	keptPlanningBytes,
+	type KeptPlanningState,
+} from './kept-planning';
+
+const keptPlanningByDesign = new WeakMap<object, KeptPlanningState>();
 import {
 	mergeResidentFields,
 	residentFieldBytes,
@@ -3159,13 +3166,14 @@ async function runProductionSession(
 				// The same pilot supplies every allocation mean, variance and cost, read on
 				// the selected mesh. It never enters the estimate, so choosing cells and
 				// root counts from one block biases neither.
-				const footprintRun = await runCooperativeSteps(
-					fixedWs6DisplayFootprintSteps(activeMesh, WS6_DISPLAY_FOOTPRINT_M),
-					sliceClock,
-					designStopped,
+				const activePlanningDir = buildResidentPageDirectory(activeMesh);
+				const prevPlanning = designs ? (keptPlanningByDesign.get(designs) ?? null) : null;
+				const fpInc = incrementalDisplayFootprints(
+					activePlanningDir,
+					WS6_DISPLAY_FOOTPRINT_M,
+					prevPlanning,
 				);
-				if (!footprintRun) return failOpen(stoppedOutcome());
-				const displayFootprints = footprintRun.value;
+				const displayFootprints = fpInc.footprints;
 				await pause();
 				sliceClock.beginUnit('ws6-validation-variance');
 				const regionRun = await runWs6MeshSteps(
@@ -3395,25 +3403,21 @@ async function runProductionSession(
 				].sort();
 				await pause();
 				if (halted()) return failOpen(cancelled());
-				const sealing = ws6ProductionPlanSteps({
-					sources: planned.map((entry) => ({
-						...aimsOf(entry.source.sourceId),
-						sourceId: entry.source.sourceId,
-						targetRoots: entry.targetRoots,
-						exponent: entry.exponent,
-						sparse: entry.sparse,
-						unresolvedFlags: entry.source.unresolvedFlags,
-						planReasons: [
-							...entry.source.planReasons,
-							...(entry.targetRoots < entry.desiredRoots
-								? [`predicted-target-shortfall:${entry.source.sourceId}`]
-								: []),
-						],
-					})),
-					replicateCount: WS6_REPLICATE_COUNT,
-					// Whoever traces paths in seconds shows the base roots, then all of them: the rest are
-					// traced while the first are reconstructed. Pilots that an edit repairs are not traced
-					// anew, and its paths are cut like those before it: only like ranges can be repaired.
+				const planSources = planned.map((entry) => ({
+					...aimsOf(entry.source.sourceId),
+					sourceId: entry.source.sourceId,
+					targetRoots: entry.targetRoots,
+					exponent: entry.exponent,
+					sparse: entry.sparse,
+					unresolvedFlags: entry.source.unresolvedFlags,
+					planReasons: [
+						...entry.source.planReasons,
+						...(entry.targetRoots < entry.desiredRoots
+							? [`predicted-target-shortfall:${entry.source.sourceId}`]
+							: []),
+					],
+				}));
+				const planFlags = {
 					...(resolveG4ExecutionMode() === 'incumbent'
 						? recorded
 							? { oneLook: true }
@@ -3422,8 +3426,6 @@ async function runProductionSession(
 							? { twoLooks: true }
 							: {}),
 					unresolvedFlags,
-					// The continuation runs in its own session, so design deficits travel
-					// with the plan rather than with this session's labels.
 					planReasons: DESIGN_DEFICITS.flatMap(([label, reason]) =>
 						labels.has(label) ? [reason] : [],
 					),
@@ -3431,13 +3433,64 @@ async function runProductionSession(
 						? { terminalTargets: design!.allocation.terminalTargets }
 						: {}),
 					...(adaptiveRefinement ? { partitionRefinement: adaptiveRefinement } : {}),
+				};
+				const sealedKey = JSON.stringify({
+					replicateCount: WS6_REPLICATE_COUNT,
+					sources: planSources,
+					flags: planFlags,
 				});
-				const sealed = await runCooperativeSteps(sealing, sliceClock, halted);
-				if (!sealed) return failOpen(cancelled());
-				const created = sealed.value;
-				if (!created.ok)
-					return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
-				const allocatedPlan = created.plan;
+				const prevPlanningSeal = designs ? (keptPlanningByDesign.get(designs) ?? null) : null;
+				let allocatedPlan: Ws6ProductionPlan;
+				if (
+					prevPlanningSeal &&
+					prevPlanningSeal.sealedKey === sealedKey &&
+					prevPlanningSeal.sealedPlan
+				) {
+					allocatedPlan = prevPlanningSeal.sealedPlan;
+				} else {
+					const sealing = ws6ProductionPlanSteps({
+						sources: planSources,
+						replicateCount: WS6_REPLICATE_COUNT,
+						...planFlags,
+					});
+					const sealed = await runCooperativeSteps(sealing, sliceClock, halted);
+					if (!sealed) return failOpen(cancelled());
+					const created = sealed.value;
+					if (!created.ok)
+						return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
+					allocatedPlan = created.plan;
+				}
+				if (designs) {
+					const dirNow = buildResidentPageDirectory(activeMesh);
+					const fpNow = incrementalDisplayFootprints(
+						dirNow,
+						WS6_DISPLAY_FOOTPRINT_M,
+						prevPlanningSeal,
+					);
+					const incidence = buildObjectiveIncidence(
+						prevPlanningSeal
+							? [...prevPlanningSeal.regionToLeaves].map(([regionId, leafIds]) => ({
+									regionId,
+									leafIds,
+								}))
+							: [],
+					);
+					const nextState: KeptPlanningState = {
+						directory: dirNow,
+						edgeM: WS6_DISPLAY_FOOTPRINT_M,
+						footprintsByChart: fpNow.footprintsByChart,
+						chartRevision: fpNow.chartRevision,
+						leafToRegions: incidence.leafToRegions,
+						regionToLeaves: incidence.regionToLeaves,
+						sealedKey,
+						sealedPlan: allocatedPlan,
+						bytes: 0,
+					};
+					keptPlanningByDesign.set(designs, {
+						...nextState,
+						bytes: keptPlanningBytes(nextState),
+					});
+				}
 				// Sending the plan to the page is work of its own.
 				await pause();
 				if (halted()) return failOpen(cancelled());
@@ -4512,6 +4565,7 @@ async function runProductionSession(
 			const light = await solver.solve({
 				names: sortedLeafIds,
 				areasM2,
+				directory: buildResidentPageDirectory(activeMesh),
 				replicates,
 				signed,
 				sources,

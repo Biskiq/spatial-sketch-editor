@@ -2027,12 +2027,9 @@ export function createGpuResidentPhotons(options: {
 									if (Number.isFinite(ranking) && ranking > 0) score += ranking;
 								}
 								if (depLeafIdx.length > 0) {
-									const randomizationId =
-										planSpec.replicates[replicateIndex]?.randomizationId ??
-										`${planSpec.designEpoch}:${repId}`;
 									undecidedLeafDeltas.push({
 										rep: replicateIndex,
-										randomizationId,
+										randomizationId: launchKey,
 										ordinal,
 										leafIndices: depLeafIdx,
 										values: depVals,

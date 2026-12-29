@@ -156,7 +156,11 @@ export function statesOf(
 	const dark = (light: PartLight, count: Uint32Array, p: number) =>
 		!count[p] && light.digests[DIGEST * p + 4] === 0;
 	const canonicalMatch = (p: number, q: number): boolean => {
-		if (before?.confirm && !before.confirm(p, q)) return false;
+		let proved = false;
+		if (before?.confirm) {
+			if (!before.confirm(p, q)) return false;
+			proved = true;
+		}
 		const a = now.canonical;
 		const b = before?.light.canonical;
 		if (a !== undefined || b !== undefined) {
@@ -171,7 +175,8 @@ export function statesOf(
 			}
 			return Object.is(va, vb);
 		}
-		return true;
+		// Never accept nonzero reuse on digest equality alone without immutable provenance or canonical confirmation.
+		return proved;
 	};
 	return Uint8Array.from({ length: op.compCount }, (_, p) => {
 		const nothing = dark(now, extra.count, p);

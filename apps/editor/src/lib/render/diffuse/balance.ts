@@ -331,7 +331,7 @@ export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void
 		let finalSettled = settled;
 		let finalDeviation = deviation;
 		if (sound && !settled && !found) {
-			const refined = refineEquilibrium(input, group, { scale, power });
+			const refined = yield* refineEquilibrium(input, group, { scale, power }, pacer);
 			if (refined !== null) {
 				finalSettled = true;
 				finalDeviation = refined;
@@ -361,24 +361,33 @@ export function* balanceSteps(input: BalanceInput, pacer: Pacer): Generator<void
 }
 
 /**
- * Newton-PCG equilibrium refinement for a feasible component that was slow under plain Sinkhorn.
- * Solves `(diag(r) + G) z = a - r` in FP64 (symmetric positive definite on non-bipartite components)
- * and commits the updated scales only when the exact relative row-sum misfit is below
- * `BALANCE_TOLERANCE` with finite positive scales. Returns the achieved deviation, or `null` if
- * equilibrium was not certified.
+ * Scale-independent cooperative Newton-PCG equilibrium refinement for a feasible component that was
+ * slow under plain Sinkhorn. Normalizes the component by an exact power-of-two factor so row sums
+ * and budgets are O(1) regardless of physical area scale, solves `(diag(r) + G) z = a - r` in FP64
+ * with relative Jacobi-PCG stopping, and commits updated scales only when the exact relative
+ * row-sum misfit is below `BALANCE_TOLERANCE` with finite positive scales.
  */
-function refineEquilibrium(
+function* refineEquilibrium(
 	{ rowPtr, col, mean, available }: BalanceInput,
 	group: readonly number[],
 	{ scale, power }: Pick<Balance, 'scale' | 'power'>,
-): number | null {
+	pacer: Pacer,
+): Generator<void, number | null, void> {
 	const m = group.length;
 	if (m < 2) return null;
 	const localOf = new Map<number, number>();
-	for (let k = 0; k < m; k++) localOf.set(group[k]!, k);
+	let maxAvail = 0;
+	for (let k = 0; k < m; k++) {
+		const i = group[k]!;
+		localOf.set(i, k);
+		const av = available[i]!;
+		if (av > maxAvail) maxAvail = av;
+	}
+	if (!(maxAvail > 0) || !Number.isFinite(maxAvail)) return null;
+	// Exact power-of-two normalization: zero rounding error, makes avail in (0, 1] with max in [0.5, 1).
+	const availExp = split(maxAvail).exponent;
 	const localScale = Float64Array.from(group, (i) => scale[i]!);
 	const localPower = Int32Array.from(group, (i) => power[i]!);
-	// Build local adjacency list for fast inner matvecs on this component only.
 	const ptr = new Int32Array(m + 1);
 	const nbrs: number[] = [];
 	const wt: number[] = [];
@@ -391,10 +400,11 @@ function refineEquilibrium(
 			wt.push(mean[e]!);
 		}
 		ptr[k + 1] = nbrs.length;
+		if (pacer.did((rowPtr[i + 1]! - rowPtr[i]!) >> 2)) yield;
 	}
 	const localCol = Int32Array.from(nbrs);
 	const localMean = Float64Array.from(wt);
-	const localAvail = Float64Array.from(group, (i) => available[i]!);
+	const normAvail = Float64Array.from(group, (i) => lift(available[i]!, -availExp));
 	const g = new Float64Array(localCol.length);
 	const rowSum = new Float64Array(m);
 	const rhs = new Float64Array(m);
@@ -405,19 +415,17 @@ function refineEquilibrium(
 			let sum = 0;
 			for (let e = ptr[k]!; e < ptr[k + 1]!; e++) {
 				const l = localCol[e]!;
-				const by = pw[k]! + pw[l]!;
+				const by = pw[k]! + pw[l]! - availExp;
 				const val =
-					by === 0
-						? localMean[e]! * sc[k]! * sc[l]!
-						: lift(localMean[e]! * sc[k]! * sc[l]!, by);
+					by === 0 ? localMean[e]! * sc[k]! * sc[l]! : lift(localMean[e]! * sc[k]! * sc[l]!, by);
 				if (!Number.isFinite(val) || val < 0) return Number.NaN;
 				g[e] = val;
 				sum += val;
 			}
 			if (!(sum > 0) || !Number.isFinite(sum)) return Number.NaN;
 			rowSum[k] = sum;
-			rhs[k] = localAvail[k]! - sum;
-			const misfit = Math.abs(localAvail[k]! / sum - 1);
+			rhs[k] = normAvail[k]! - sum;
+			const misfit = Math.abs(normAvail[k]! / sum - 1);
 			if (!Number.isFinite(misfit)) return Number.NaN;
 			if (misfit > maxMisfit) maxMisfit = misfit;
 		}
@@ -461,10 +469,11 @@ function refineEquilibrium(
 	const ap = new Float64Array(m);
 	const candS = new Float64Array(m);
 	const candP = new Int32Array(m);
-	const maxCg = Math.min(m, 96);
+	const maxCg = Math.min(m, 256);
+	const edgeWork = Math.max(1, localCol.length >> 2);
 
-	for (let step = 0; step < 16 && misfit >= BALANCE_TOLERANCE; step++) {
-		// Solve (diag(rowSum) + G) z = rhs via Jacobi-preconditioned CG.
+	for (let step = 0; step < 24 && misfit >= BALANCE_TOLERANCE; step++) {
+		// Solve (diag(rowSum) + G) z = rhs via scale-independent Jacobi-preconditioned CG.
 		z.fill(0);
 		let rNorm = 0;
 		let ry = 0;
@@ -475,8 +484,8 @@ function refineEquilibrium(
 			p[k] = y[k]!;
 			ry += r[k]! * y[k]!;
 		}
-		if (!(ry > 0) || !Number.isFinite(ry)) break;
-		const cgTarget = Math.max(1e-15, 1e-5 * rNorm);
+		if (!(ry > 0) || !Number.isFinite(ry) || !(rNorm > 0)) break;
+		const cgTarget = 1e-6 * rNorm;
 		for (let iter = 0; iter < maxCg; iter++) {
 			let pAp = 0;
 			for (let k = 0; k < m; k++) {
@@ -485,8 +494,9 @@ function refineEquilibrium(
 				ap[k] = sum;
 				pAp += p[k]! * sum;
 			}
-			if (!(pAp > 1e-300) || !Number.isFinite(pAp)) break;
+			if (!(pAp > 0) || !Number.isFinite(pAp)) break;
 			const alpha = ry / pAp;
+			if (!Number.isFinite(alpha)) break;
 			let maxR = 0;
 			let ryNext = 0;
 			for (let k = 0; k < m; k++) {
@@ -498,10 +508,12 @@ function refineEquilibrium(
 			}
 			if (!Number.isFinite(ryNext) || maxR <= cgTarget) break;
 			const beta = ryNext / ry;
+			if (!Number.isFinite(beta)) break;
 			for (let k = 0; k < m; k++) p[k] = y[k]! + beta * p[k]!;
 			ry = ryNext;
+			if (pacer.did(edgeWork)) yield;
 		}
-		// Backtracking line search on exact misfit.
+		// Backtracking line search on exact relative misfit.
 		let accepted = false;
 		for (let alpha = 1; alpha >= 0.0625; alpha *= 0.5) {
 			if (!applyStep(localScale, localPower, z, alpha, candS, candP)) continue;
@@ -513,8 +525,10 @@ function refineEquilibrium(
 				accepted = true;
 				break;
 			}
+			if (pacer.did(edgeWork)) yield;
 		}
 		if (!accepted) break;
+		if (pacer.did(edgeWork)) yield;
 	}
 
 	if (!(misfit < BALANCE_TOLERANCE)) return null;

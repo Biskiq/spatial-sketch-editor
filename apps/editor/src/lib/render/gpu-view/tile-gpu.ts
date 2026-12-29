@@ -776,11 +776,7 @@ export function createGpuView(options: {
 					await readings[turn % BATCHES];
 					if (stopped()) return null;
 					if (held.gone) break;
-					const chunk = Math.min(
-						BATCH,
-						maxChunk,
-						Math.max(1024, Math.ceil(pace.units / 64) * 64),
-					);
+					const chunk = Math.min(BATCH, maxChunk, Math.max(1024, Math.ceil(pace.units / 64) * 64));
 					const batch = order.subarray(at, at + chunk);
 					const sample = new Uint32Array((RUN * UNIFORM_STRIDE) / 4);
 					for (let s = from; s < to; s++) {

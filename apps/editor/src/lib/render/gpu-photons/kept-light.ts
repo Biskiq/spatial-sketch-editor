@@ -26,6 +26,7 @@ const OWNER = 'gpu-resident-photons';
 const RECOMPUTE_MS = 1200;
 /** With more than this of the first run replaced, all is packed anew. */
 const MOST_REPLACED = 1 / 2;
+let nextRunId = 1;
 
 const tables = new WeakMap<ResidentPageDirectory, PageTable>();
 export function pageTableOf(directory: ResidentPageDirectory): PageTable {
@@ -43,6 +44,7 @@ export const pageTableBytes = ({ pageCount, leafCount }: PageTable) =>
 export type PageStep = {
 	readonly places: CellPlaces;
 	readonly same: Uint32Array;
+	readonly leafToPage?: Uint32Array;
 };
 
 const steps = new WeakMap<PageTable, WeakMap<PageTable, PageStep>>();
@@ -65,7 +67,7 @@ function remembered<A extends object, B extends object, T>(
 export const pageStepOf = (then: PageTable, now: PageTable, leafNow: () => Uint32Array): PageStep =>
 	remembered(steps, then, now, () => {
 		const places = cellPlaces(leafNow(), now);
-		return { places, same: samePages(then, now, places) };
+		return { places, same: samePages(then, now, places), leafToPage: now.leafToPage };
 	});
 
 /** Pages that cannot be as they were: other cells, or light that is in the second run already. */
@@ -169,7 +171,9 @@ async function packRun(
 	}
 	if (!packed) return null;
 	let holders = 1;
+	const id = nextRunId++;
 	return {
+		id,
 		leafRows,
 		momentRows,
 		cells,
@@ -188,8 +192,26 @@ function lightOf(
 	base: KeptRun,
 	replaced: KeptLight['replaced'],
 	free: () => void,
+	leafToPage?: Uint32Array,
 ): KeptLight {
 	let holders = 1;
+	const baseId = base.id ?? 0;
+	const replacedId = replaced?.run.id ?? 0;
+	let oldLeafOf: Int32Array | null = null;
+	const cellOwner = (cell: number): { readonly runId: number; readonly slot: number } => {
+		if (!replaced || !leafToPage) return { runId: baseId, slot: cell };
+		const pg = leafToPage[cell]!;
+		if (replaced.pages[pg]) return { runId: replacedId, slot: cell };
+		if (!oldLeafOf) {
+			oldLeafOf = new Int32Array(cells).fill(-1);
+			const words = replaced.places.words;
+			for (let old = 0; old < words.length; old++) {
+				const nowCell = words[old]!;
+				if (nowCell < cells) oldLeafOf[nowCell] = old;
+			}
+		}
+		return { runId: baseId, slot: oldLeafOf[cell]! };
+	};
 	return {
 		device: ops.device,
 		cells,
@@ -197,6 +219,7 @@ function lightOf(
 		replaced,
 		leafQ,
 		momentQ,
+		cellOwner,
 		bytes: base.bytes + (replaced ? replaced.run.bytes + replaced.pageFlags.size : 0),
 		holders: () => holders,
 		hold: () => void holders++,
@@ -383,6 +406,7 @@ export async function openPageEdit(
 					placeRows: found.buffer,
 				},
 				free,
+				step.leafToPage,
 			);
 			done({
 				pages,

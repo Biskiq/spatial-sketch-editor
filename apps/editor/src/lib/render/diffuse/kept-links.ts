@@ -42,6 +42,10 @@ type Block = {
 	readonly size: number;
 	/** The patch of each of its rows, some of which stand only beside those that see them. */
 	readonly names: readonly string[];
+	/** Actual emitted incoming link counts for closed rows when this block was assembled. */
+	readonly closedCounts: ReadonlyMap<string, number>;
+	/** Number of open rows that were assembled into this block. */
+	readonly openCount: number;
 	solved: readonly Solved[];
 };
 /** An exchange and where its links are. It never changes. */
@@ -246,9 +250,26 @@ export async function keepLinks(
 		if (news.length && !fresh) return null;
 		if (fresh) {
 			const mine = new Set(news);
-			for (const [k, i] of only.entries()) if (mine.has(i)) [block[i], row[i]] = [blocks.length, k];
+			const closedCounts = new Map<string, number>();
+			let openCount = 0;
+			for (const [k, i] of only.entries()) {
+				if (mine.has(i)) [block[i], row[i]] = [blocks.length, k];
+				if (closed[i]) {
+					const emitted = fresh.rows[12 * k + 3]!;
+					if (emitted > 0) closedCounts.set(now.names[i]!, emitted);
+				} else {
+					openCount++;
+				}
+			}
 			const names = Array.from(only, (i) => now.names[i]!);
-			blocks.push({ held: fresh.held, size: only.length, names, solved: [] });
+			blocks.push({
+				held: fresh.held,
+				size: only.length,
+				names,
+				closedCounts,
+				openCount,
+				solved: [],
+			});
 		}
 
 		// What is told of each patch goes along with it.
@@ -272,11 +293,35 @@ export async function keepLinks(
 		for (let i = 0; i < n; i++) if (block[i]! < beside.length) stayed.set(same[i]!, i);
 		if (before && stayed.size) place(before.links, stayed);
 		if (fresh) place(fresh, new Map(news.map((i) => [row[i]!, i])));
-		/** How many patches that actually emitted links see each patch that sees none. */
+		/** Actual emitted link count into each closed patch across retained and new blocks. */
 		const seers = new Uint32Array(n);
-		for (let i = 0; i < n; i++) {
-			if (closed[i] || !(rows[12 * i + 3]! > 0)) continue;
-			for (const j of new Set(seenBy(now, i, true))) if (closed[j]) seers[j]!++;
+		const placeByName = new Map(now.names.map((name, i) => [name, i]));
+		const liveOpenInBlock = new Uint32Array(blocks.length);
+		for (let i = 0; i < n; i++) if (!closed[i]) liveOpenInBlock[block[i]!]!++;
+		for (let b = 0; b < blocks.length; b++) {
+			const own = blocks[b]!;
+			if (own.closedCounts.size === 0) continue;
+			if (liveOpenInBlock[b] === own.openCount) {
+				// All open rows in this block are still live: its emitted closed counts are exact.
+				for (const [name, emitted] of own.closedCounts) {
+					const j = placeByName.get(name);
+					if (j !== undefined && closed[j]) seers[j]! += emitted;
+				}
+			} else {
+				// Some open rows were dropped from this retained block: count actual emitted pairs from live open rows.
+				const liveOpenRows = new Set<number>();
+				for (let i = 0; i < n; i++) if (!closed[i] && block[i] === b) liveOpenRows.add(row[i]!);
+				if (liveOpenRows.size === 0) continue;
+				const emittedRows = await own.held.rows();
+				if (!emittedRows) return null;
+				const { ends } = emittedRows;
+				for (let e = 0; e < ends.length; e += 2) {
+					const rFrom = ends[e]!;
+					if (!liveOpenRows.has(rFrom)) continue;
+					const j = placeByName.get(own.names[ends[e + 1]!]!);
+					if (j !== undefined && closed[j]) seers[j]!++;
+				}
+			}
 		}
 		for (let i = 0; i < n; i++) if (closed[i]) rows[12 * i + 3] = seers[i]!;
 		let count = 0;

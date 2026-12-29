@@ -49,7 +49,13 @@ function device() {
 				...{ count: n, steps: 32, off: 0, components: [], parts: Uint32Array.from({ length: 4 * n }, (_, k) => k >> 2) },
 				proof: { walks: 6, bytes: 8, milliseconds: 0 },
 				host: { rows: 0, links: 0, bytes: 0, milliseconds: 0 },
-				rows: Float32Array.from({ length: 12 * n }, (_, k) => (k % 12 === 3 ? 1 : Number(rows.names[only[Math.floor(k / 12)]!]))),
+				rows: Float32Array.from({ length: 12 * n }, (_, k) => {
+					const r = Math.floor(k / 12);
+					if (k % 12 !== 3) return Number(rows.names[only[r]!]!);
+					const patch = only[r]!;
+					// This mock device links every open patch to itself alone and emits 0 links to closed patches.
+					return rows.sums[patch]!.every((s) => s.seats.length === 0 && s.dimmed.length === 0) ? 0 : 1;
+				}),
 				held: {
 					there: () => !own.gone,
 					join: (group) => void groups.add(group),
@@ -227,8 +233,8 @@ describe('links that an edit leaves alone', () => {
 		const { ends, gives } = (await kept.links.held.rows())!;
 		expect([...ends].filter((_, k) => k % 2 === 0)).toEqual([0, 1, 2, 3, 4, 5, 7]);
 		expect([...gives].filter((_, k) => k % 4 === 0)).toEqual([0, 1, 2, 10, 11, 12, 21]);
-		// One for each of the others, and as many for the ground as see it, wherever they are.
-		expect(kept.links.count).toBe(7 + 3);
+		// Actual emitted count matches `ends.length / 2` (this mock emits self-links only for open rows).
+		expect(kept.links.count).toBe(ends.length / 2);
 		// Light on it is its own.
 		const found = (await solve(kept, light(8, { 6: 3 })))!;
 		expect([...found.x].slice(18, 21)).toEqual([6, 6, 6]);

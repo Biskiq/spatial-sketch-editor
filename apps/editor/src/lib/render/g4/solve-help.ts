@@ -67,6 +67,8 @@ export type ResidentPhotonSourceResult = {
 
 /** Rows of light that were packed together. Nobody changes them, and Worlds may share them. */
 export type KeptRun = {
+	/** Monotonic immutable run identity for provenance checks without retaining GPU buffers. */
+	readonly id?: number;
 	/** Rows of `[replicate][cell]` with light: three 64-bit integers, in watts times `leafQ`. */
 	readonly leafRows: PackedRows;
 	/** Rows of cells with light: 40 integers, times `momentQ` but for the power, which is times `leafQ`. */
@@ -100,6 +102,8 @@ export type KeptLight = {
 	} | null;
 	readonly leafQ: number;
 	readonly momentQ: number;
+	/** Immutable provenance of each leaf cell: owning `KeptRun` id and its leaf index within that run. */
+	readonly cellOwner?: (cell: number) => { readonly runId: number; readonly slot: number };
 	/** Of all that it reads, whoever else does as well. */
 	readonly bytes: number;
 	holders(): number;

@@ -492,7 +492,7 @@ export async function operatorRows(op: AnyOperator): Promise<Operator | null> {
 	const { ends, gives } = read;
 	if (ends.length % 2 !== 0) return null;
 	const actual = ends.length >>> 1;
-	if (gives.length < 4 * actual || read.off.length < 4 * n) return null;
+	if (actual !== nonzeros || gives.length < 4 * actual || read.off.length < 4 * n) return null;
 	const off = Float64Array.from(
 		{ length: 3 * n },
 		(_, k) => read.off[4 * Math.floor(k / 3) + (k % 3)]!,

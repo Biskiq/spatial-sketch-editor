@@ -43,18 +43,35 @@ export type ResidentPage = {
 
 /**
  * Immutable chart-aligned 1 m page directory over a `ReceiverMesh`.
+ * Single authoritative directory for photons, gathers, production fields, and reverse dependencies.
  * Leaves are ordered deterministically by `cellId` (matching `ws6-terminal-checks`).
  */
 export type ResidentPageDirectory = {
+	/** Monotonic immutable generation ID for this directory publication. */
+	readonly generation: number;
 	readonly leafCount: number;
 	readonly pageCount: number;
 	readonly leafIds: readonly string[];
+	/** Chart key (occurrence/face/side) of leaf `i`. */
+	readonly leafChartKeys: readonly string[];
 	/** Covered area of leaf `i` (m²). */
 	readonly leafAreasM2: Float64Array;
+	/** Chart-space centroid `[u, v]` of leaf `i` (`2 * leafCount`). */
+	readonly leafCentroids: Float64Array;
+	/** Chart-space bounds `[uMin, vMin, uMax, vMax]` of leaf `i` (`4 * leafCount`). */
+	readonly leafBounds: Float64Array;
+	/** Deterministic content revision of leaf `i` (chart, area, centroid, bounds, depth, local coords). */
+	readonly leafCoverageRevision: Uint32Array;
 	/** Page index of leaf `i`. */
 	readonly leafToPage: Uint32Array;
 	/** Leaf indices grouped contiguously by page (`page.leafStart .. page.leafEnd`). */
 	readonly pageLeaves: Uint32Array;
+	/** Combined content revision of page `p` over its ordered leaves. */
+	readonly pageCoverageRevision: Uint32Array;
+	/** 4×4 sub-tile occupancy mask within each 1 m page. */
+	readonly pageOccupancyMask: Uint32Array;
+	/** Sub-tile split mask (leaves refined deeper than 0.125 m base) within each 1 m page. */
+	readonly pageSplitMask: Uint32Array;
 	/** Morton/quadtree depth of leaf `i` relative to its 1 m page (0 = 1 m, 3 = 0.125 m, 4+ = refined). */
 	readonly leafDepth: Uint8Array;
 	/** Local 2D grid coordinates within its 1 m page at level `leafDepth[i]`. */
@@ -62,9 +79,58 @@ export type ResidentPageDirectory = {
 	readonly leafLocalY: Uint16Array;
 	readonly pages: readonly ResidentPage[];
 	readonly leafIndexById: ReadonlyMap<string, number>;
+	/** Reverse dependency index: chartKey -> ordered pageIds belonging to that chart. */
+	readonly chartToPages: ReadonlyMap<string, Uint32Array>;
 };
 
+/** Exact structural diff between two immutable `ResidentPageDirectory` generations. */
+export type ResidentDirectoryDiff = {
+	/** For each leaf of `now`, its index in `before` if identity and coverage revision match, else `NO_PLACE`. */
+	readonly cellThen: Uint32Array;
+	/** For each leaf of `before`, its index in `now` if identity and coverage revision match, else `NO_PLACE`. */
+	readonly leafNow: Uint32Array;
+	/** For each page of `now`, its matching unchanged page in `before`, else `NO_PLACE`. */
+	readonly samePage: Uint32Array;
+	/** Ordered list of page IDs in `now` that changed or are new. */
+	readonly dirtyPages: Uint32Array;
+	/** Ordered list of leaf indices in `now` whose identity or coverage changed. */
+	readonly dirtyLeaves: Uint32Array;
+	readonly untouchedPages: number;
+	readonly untouchedLeaves: number;
+};
+
+/**
+ * Unified immutable publication root binding photons, gathers, production fields,
+ * reverse dependencies, and C2-preserved bounds/energy records to one directory generation.
+ */
+export type ResidentDirectoryPublication<TPhoton = unknown, TGather = unknown, TField = unknown> = {
+	readonly directory: ResidentPageDirectory;
+	readonly photons: ReadonlyMap<string, TPhoton>;
+	readonly gathers: ReadonlyMap<string, TGather>;
+	readonly field: TField | null;
+	readonly reverseDeps: {
+		readonly chartToPages: ReadonlyMap<string, Uint32Array>;
+		readonly leafToPatch?: ReadonlyMap<string, string>;
+		readonly objectiveToLeaves?: ReadonlyMap<string, Uint32Array>;
+	};
+	readonly energyRecords?: ReadonlyMap<
+		string,
+		{
+			readonly launchPowerW: number;
+			readonly absorbedPowerW: number;
+			readonly escapedPowerW: number;
+			readonly diffuseRemovedW: number;
+			readonly uncertainPowerW: number;
+		}
+	>;
+};
+
+let nextDirectoryGeneration = 1;
 const directories = new WeakMap<ReceiverMesh, ResidentPageDirectory>();
+const directoryDiffs = new WeakMap<
+	ResidentPageDirectory,
+	WeakMap<ResidentPageDirectory, ResidentDirectoryDiff>
+>();
 /** Leaves between two pauses. */
 const STEP = 8192;
 /** No page, or no leaf, of another World. */
@@ -90,13 +156,33 @@ export function buildResidentPageDirectory(mesh: ReceiverMesh): ResidentPageDire
 	}
 }
 
+function hashMixU32(h: number, v: number): number {
+	return Math.imul(h ^ (v >>> 0), 0x01000193) >>> 0;
+}
+
+const f64Scratch = new Float64Array(1);
+const u32Scratch = new Uint32Array(f64Scratch.buffer);
+function hashMixF64(h: number, v: number): number {
+	f64Scratch[0] = v;
+	return hashMixU32(hashMixU32(h, u32Scratch[0]!), u32Scratch[1]!);
+}
+
+function hashMixStr(h: number, s: string): number {
+	for (let i = 0; i < s.length; i++) h = hashMixU32(h, s.charCodeAt(i));
+	return h;
+}
+
 function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirectory, void> {
 	const leaves = mesh.cells
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
 	const leafCount = leaves.length;
 	const leafIds = leaves.map((c) => c.cellId);
+	const leafChartKeys = leaves.map((c) => c.chartKey);
 	const leafAreasM2 = new Float64Array(leafCount);
+	const leafCentroids = new Float64Array(leafCount * 2);
+	const leafBounds = new Float64Array(leafCount * 4);
+	const leafCoverageRevision = new Uint32Array(leafCount);
 	const leafToPage = new Uint32Array(leafCount);
 	const leafDepth = new Uint8Array(leafCount);
 	const leafLocalX = new Uint16Array(leafCount);
@@ -109,6 +195,8 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 		readonly gridY: number;
 		readonly members: number[];
 		area: number;
+		occupancyMask: number;
+		splitMask: number;
 	};
 	const buckets: PageBucket[] = [];
 	const byChart = new Map<string, Map<string, PageBucket>>();
@@ -121,6 +209,12 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 		leafAreasM2[i] = cell.coveredAreaM2;
 		const cx = cell.centroidChart[0];
 		const cy = cell.centroidChart[1];
+		leafCentroids[2 * i] = cx;
+		leafCentroids[2 * i + 1] = cy;
+		leafBounds[4 * i] = cell.bounds.uMin;
+		leafBounds[4 * i + 1] = cell.bounds.vMin;
+		leafBounds[4 * i + 2] = cell.bounds.uMax;
+		leafBounds[4 * i + 3] = cell.bounds.vMax;
 		const gx = Math.floor(cx / RESIDENT_PAGE_SIZE_M);
 		const gy = Math.floor(cy / RESIDENT_PAGE_SIZE_M);
 		let own = byChart.get(cell.chartKey);
@@ -128,7 +222,15 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 		const key = `${gx},${gy}`;
 		let bucket = own.get(key);
 		if (!bucket) {
-			bucket = { chartKey: cell.chartKey, gridX: gx, gridY: gy, members: [], area: 0 };
+			bucket = {
+				chartKey: cell.chartKey,
+				gridX: gx,
+				gridY: gy,
+				members: [],
+				area: 0,
+				occupancyMask: 0,
+				splitMask: 0,
+			};
 			own.set(key, bucket);
 			buckets.push(bucket);
 		}
@@ -146,8 +248,28 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 		const cellsPerSide = 1 << depth;
 		const fracX = (cx - gx * RESIDENT_PAGE_SIZE_M) / RESIDENT_PAGE_SIZE_M;
 		const fracY = (cy - gy * RESIDENT_PAGE_SIZE_M) / RESIDENT_PAGE_SIZE_M;
-		leafLocalX[i] = Math.max(0, Math.min(cellsPerSide - 1, Math.floor(fracX * cellsPerSide)));
-		leafLocalY[i] = Math.max(0, Math.min(cellsPerSide - 1, Math.floor(fracY * cellsPerSide)));
+		const lx = Math.max(0, Math.min(cellsPerSide - 1, Math.floor(fracX * cellsPerSide)));
+		const ly = Math.max(0, Math.min(cellsPerSide - 1, Math.floor(fracY * cellsPerSide)));
+		leafLocalX[i] = lx;
+		leafLocalY[i] = ly;
+
+		const subX = Math.max(0, Math.min(3, Math.floor(fracX * 4)));
+		const subY = Math.max(0, Math.min(3, Math.floor(fracY * 4)));
+		const subBit = 1 << (subY * 4 + subX);
+		bucket.occupancyMask |= subBit;
+		if (depth > 3) bucket.splitMask |= subBit;
+
+		let rev = 0x811c9dc5;
+		rev = hashMixStr(rev, cell.chartKey);
+		rev = hashMixF64(rev, cell.coveredAreaM2);
+		rev = hashMixF64(rev, cx);
+		rev = hashMixF64(rev, cy);
+		rev = hashMixF64(rev, cell.bounds.uMin);
+		rev = hashMixF64(rev, cell.bounds.vMin);
+		rev = hashMixF64(rev, cell.bounds.uMax);
+		rev = hashMixF64(rev, cell.bounds.vMax);
+		rev = hashMixU32(rev, (depth << 16) | (lx << 8) | ly);
+		leafCoverageRevision[i] = rev;
 	}
 
 	// Deterministic page order: chartKey, gridY, gridX.
@@ -159,14 +281,26 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 	);
 	const pages: ResidentPage[] = [];
 	const pageLeaves = new Uint32Array(leafCount);
+	const pageCoverageRevision = new Uint32Array(orderedBuckets.length);
+	const pageOccupancyMask = new Uint32Array(orderedBuckets.length);
+	const pageSplitMask = new Uint32Array(orderedBuckets.length);
+	const chartPageLists = new Map<string, number[]>();
 	let cursor = 0;
 	for (let p = 0; p < orderedBuckets.length; p++) {
 		const b = orderedBuckets[p]!;
 		const start = cursor;
+		let pRev = hashMixU32(hashMixU32(0x811c9dc5, b.gridX), b.gridY);
 		for (const leafIdx of b.members) {
 			pageLeaves[cursor++] = leafIdx;
 			leafToPage[leafIdx] = p;
+			pRev = hashMixU32(pRev, leafCoverageRevision[leafIdx]!);
 		}
+		pageCoverageRevision[p] = pRev;
+		pageOccupancyMask[p] = b.occupancyMask;
+		pageSplitMask[p] = b.splitMask;
+		let list = chartPageLists.get(b.chartKey);
+		if (!list) chartPageLists.set(b.chartKey, (list = []));
+		list.push(p);
 		pages.push({
 			pageId: p,
 			chartKey: b.chartKey,
@@ -177,19 +311,140 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 			coveredAreaM2: b.area,
 		});
 	}
+	const chartToPages = new Map<string, Uint32Array>();
+	for (const [chartKey, list] of chartPageLists) {
+		chartToPages.set(chartKey, Uint32Array.from(list));
+	}
 	return {
+		generation: nextDirectoryGeneration++,
 		leafCount,
 		pageCount: pages.length,
 		leafIds,
+		leafChartKeys,
 		leafAreasM2,
+		leafCentroids,
+		leafBounds,
+		leafCoverageRevision,
 		leafToPage,
 		pageLeaves,
+		pageCoverageRevision,
+		pageOccupancyMask,
+		pageSplitMask,
 		leafDepth,
 		leafLocalX,
 		leafLocalY,
 		pages,
 		leafIndexById,
+		chartToPages,
 	};
+}
+
+/**
+ * Compute (and memoize) the exact structural diff between two immutable `ResidentPageDirectory`
+ * generations. Shared across photons, gathers, production fields, and incremental planning.
+ */
+export function diffPageDirectories(
+	before: ResidentPageDirectory,
+	now: ResidentPageDirectory,
+): ResidentDirectoryDiff {
+	let byNow = directoryDiffs.get(before);
+	if (!byNow) directoryDiffs.set(before, (byNow = new WeakMap()));
+	const cached = byNow.get(now);
+	if (cached) return cached;
+
+	const cellThen = new Uint32Array(now.leafCount).fill(NO_PLACE);
+	const leafNow = new Uint32Array(before.leafCount).fill(NO_PLACE);
+	const dirtyLeavesList: number[] = [];
+	let untouchedLeaves = 0;
+
+	if (before === now) {
+		for (let i = 0; i < now.leafCount; i++) {
+			cellThen[i] = i;
+			leafNow[i] = i;
+		}
+		const samePage = Uint32Array.from({ length: now.pageCount }, (_, p) => p);
+		const diff: ResidentDirectoryDiff = {
+			cellThen,
+			leafNow,
+			samePage,
+			dirtyPages: new Uint32Array(0),
+			dirtyLeaves: new Uint32Array(0),
+			untouchedPages: now.pageCount,
+			untouchedLeaves: now.leafCount,
+		};
+		byNow.set(now, diff);
+		return diff;
+	}
+
+	for (let i = 0; i < now.leafCount; i++) {
+		const id = now.leafIds[i]!;
+		const old = before.leafIndexById.get(id);
+		if (
+			old !== undefined &&
+			before.leafCoverageRevision[old] === now.leafCoverageRevision[i] &&
+			before.leafAreasM2[old] === now.leafAreasM2[i] &&
+			before.leafChartKeys[old] === now.leafChartKeys[i]
+		) {
+			cellThen[i] = old;
+			leafNow[old] = i;
+			untouchedLeaves++;
+		} else {
+			dirtyLeavesList.push(i);
+		}
+	}
+
+	const samePage = new Uint32Array(now.pageCount).fill(NO_PLACE);
+	const dirtyPagesList: number[] = [];
+	let untouchedPages = 0;
+	for (let p = 0; p < now.pageCount; p++) {
+		const pg = now.pages[p]!;
+		if (pg.leafStart >= pg.leafEnd) {
+			dirtyPagesList.push(p);
+			continue;
+		}
+		const firstOld = cellThen[now.pageLeaves[pg.leafStart]!]!;
+		if (firstOld === NO_PLACE) {
+			dirtyPagesList.push(p);
+			continue;
+		}
+		const oldPageId = before.leafToPage[firstOld]!;
+		const oldPg = before.pages[oldPageId]!;
+		const len = pg.leafEnd - pg.leafStart;
+		if (
+			oldPg.leafEnd - oldPg.leafStart !== len ||
+			before.pageCoverageRevision[oldPageId] !== now.pageCoverageRevision[p]
+		) {
+			dirtyPagesList.push(p);
+			continue;
+		}
+		let allMatch = true;
+		for (let k = 0; k < len; k++) {
+			const nowLeaf = now.pageLeaves[pg.leafStart + k]!;
+			const expectedOld = before.pageLeaves[oldPg.leafStart + k]!;
+			if (cellThen[nowLeaf] !== expectedOld) {
+				allMatch = false;
+				break;
+			}
+		}
+		if (allMatch) {
+			samePage[p] = oldPageId;
+			untouchedPages++;
+		} else {
+			dirtyPagesList.push(p);
+		}
+	}
+
+	const diff: ResidentDirectoryDiff = {
+		cellThen,
+		leafNow,
+		samePage,
+		dirtyPages: Uint32Array.from(dirtyPagesList),
+		dirtyLeaves: Uint32Array.from(dirtyLeavesList),
+		untouchedPages,
+		untouchedLeaves,
+	};
+	byNow.set(now, diff);
+	return diff;
 }
 
 /** What of a directory outlives its World. */

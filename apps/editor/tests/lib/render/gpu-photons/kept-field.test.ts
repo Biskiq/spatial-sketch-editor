@@ -58,23 +58,28 @@ describe('light that an edit leaves alone', () => {
 	it('solves a part anew for other light, for other weights and for what the CPU adds', () => {
 		const cellThen = cellsThen(names, names);
 		const same = sameParts(then, then, cellThen);
+		const withCanon = (p: PartLight, canon: readonly number[]): PartLight => ({ ...p, canonical: canon });
 		const states = (now: PartLight, was: PartLight) => [...statesOf(then, now, { operator: then, light: was, same, cellThen })];
 		expect([...statesOf(then, light([7, 0]), null)]).toEqual([ANEW, DARK]);
-		expect(states(light([7, 8]), light([7, 8]))).toEqual([SAME, SAME]);
-		expect(states(light([7, 9]), light([7, 8]))).toEqual([SAME, ANEW]);
-		expect(states(light([7, 0]), light([7, 8]))).toEqual([SAME, DARK]);
+		// Without canonical provenance or confirm, nonzero digest equality alone must not reuse.
+		expect(states(light([7, 8]), light([7, 8]))).toEqual([ANEW, ANEW]);
+		expect(states(withCanon(light([7, 8]), [7, 8]), withCanon(light([7, 8]), [7, 8]))).toEqual([SAME, SAME]);
+		// Forced equal digest with mismatched canonical data must recompute.
+		expect(states(withCanon(light([7, 8]), [7, 99]), withCanon(light([7, 8]), [7, 8]))).toEqual([SAME, ANEW]);
+		expect(states(withCanon(light([7, 9]), [7, 9]), withCanon(light([7, 8]), [7, 8]))).toEqual([SAME, ANEW]);
+		expect(states(withCanon(light([7, 0]), [7, 0]), withCanon(light([7, 8]), [7, 8]))).toEqual([SAME, DARK]);
 		// No light weighs the same however it is weighed.
-		expect(states(light([7, 0], 'two'), light([7, 0]))).toEqual([ANEW, SAME]);
+		expect(states(withCanon(light([7, 0], 'two'), [7, 0]), withCanon(light([7, 0]), [7, 0]))).toEqual([ANEW, SAME]);
 		const extra = (cell: number, value: number, quantum = 4) => ({
-			...light([7, 0]),
+			...withCanon(light([7, 0]), [7, 0]),
 			extra: { cells: Uint32Array.of(cell), values: Float64Array.of(value), lanes: 1, quantum },
 		});
 		expect(states(extra(3, 1), extra(3, 1))).toEqual([SAME, SAME]);
 		expect(states(extra(3, 2), extra(3, 1))).toEqual([SAME, ANEW]);
 		expect(states(extra(4, 1), extra(3, 1))).toEqual([SAME, ANEW]);
 		expect(states(extra(3, 1, 8), extra(3, 1))).toEqual([SAME, ANEW]);
-		expect(states(light([7, 0]), extra(3, 1))).toEqual([SAME, DARK]);
-		expect(states(extra(3, 1), light([7, 0]))).toEqual([SAME, ANEW]);
+		expect(states(withCanon(light([7, 0]), [7, 0]), extra(3, 1))).toEqual([SAME, DARK]);
+		expect(states(extra(3, 1), withCanon(light([7, 0]), [7, 0]))).toEqual([SAME, ANEW]);
 	});
 
 	it('cuts out parts with their edges in the same order', () => {
