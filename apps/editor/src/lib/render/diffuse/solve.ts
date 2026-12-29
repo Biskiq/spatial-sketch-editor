@@ -286,7 +286,7 @@ function certifiedLocally(
 	const ok = () => {
 		for (let k = 0; k < len; k++) {
 			if (withheld[(k / 3) | 0]) continue;
-			if (far[k]! > tolerance * Math.max(Math.abs(x[k]!), floor)) return false;
+			if (!(far[k]! <= tolerance * Math.max(Math.abs(x[k]!), floor))) return false;
 		}
 		return true;
 	};
@@ -378,7 +378,8 @@ export function solve(
 			: null;
 	let fresh = false;
 	while (
-		(bound() > aim() || !certifiedLocally(op, rho, withheld, r, null, w, q, x, tolerance)) &&
+		(bound() > aim() ||
+			!certifiedLocally(op, rho, withheld, r, null, w, q, x, (op.off ? 0.5 : 1) * tolerance)) &&
 		sweeps < maxSweeps
 	) {
 		if (mg?.enabled && sweeps + 2 <= maxSweeps) {
@@ -506,7 +507,17 @@ export async function solveCooperative(
 	let fresh = false;
 	while (
 		(bound() > aim() ||
-			!certifiedLocally(op, rho, withheld, r, null, w, q, x, options.tolerance)) &&
+			!certifiedLocally(
+				op,
+				rho,
+				withheld,
+				r,
+				null,
+				w,
+				q,
+				x,
+				(op.off ? 0.5 : 1) * options.tolerance,
+			)) &&
 		sweeps < options.maxSweeps
 	) {
 		if (mg?.enabled && sweeps + 2 <= options.maxSweeps) {

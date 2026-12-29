@@ -285,7 +285,11 @@ import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiv
 import { reflectedSourcesOf } from './reflected-gather';
 import { buildOpaqueBlockerCacheSteps, certifiedDistantOcclusionSteps } from './caster-visibility';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
-import { buildResidentPageDirectory, evaluateAdaptivePageSplits } from './resident-pages';
+import {
+	buildResidentPageDirectory,
+	diffPageDirectories,
+	evaluateAdaptivePageSplits,
+} from './resident-pages';
 import {
 	buildObjectiveIncidence,
 	incrementalDisplayFootprints,
@@ -3176,18 +3180,51 @@ async function runProductionSession(
 				const displayFootprints = fpInc.footprints;
 				await pause();
 				sliceClock.beginUnit('ws6-validation-variance');
+				const votesKeyNow = JSON.stringify(selection.splitRegions ?? []);
 				const regionRun = await runWs6MeshSteps(
 					ws6ValidationRegionsSteps({
 						mesh: activeMesh,
 						votes: selection.splitRegions,
 						leafPatchKeys: activeLeafPatchKeys,
 						displayFootprints,
+						directory: activePlanningDir,
+						previous:
+							prevPlanning?.validationRegions && prevPlanning.votesKey !== undefined
+								? {
+										directory: prevPlanning.directory,
+										votesKey: prevPlanning.votesKey,
+										leafPatchKeys: prevPlanning.leafPatchKeys,
+										regions: prevPlanning.validationRegions,
+									}
+								: null,
 					}),
 					sliceClock,
 					designStopped,
 				);
 				if (!regionRun) return failOpen(stoppedOutcome());
 				const regions = regionRun.value;
+				if (designs) {
+					const incidence = buildObjectiveIncidence(regions.regions);
+					const partialState: KeptPlanningState = {
+						directory: activePlanningDir,
+						edgeM: WS6_DISPLAY_FOOTPRINT_M,
+						footprintsByChart: fpInc.footprintsByChart,
+						chartRevision: fpInc.chartRevision,
+						leafToRegions: incidence.leafToRegions,
+						regionToLeaves: incidence.regionToLeaves,
+						validationRegions: regions,
+						votesKey: votesKeyNow,
+						leafPatchKeys: activeLeafPatchKeys,
+						topologies: prevPlanning?.topologies ?? null,
+						sealedKey: prevPlanning?.sealedKey ?? null,
+						sealedPlan: prevPlanning?.sealedPlan ?? null,
+						bytes: 0,
+					};
+					keptPlanningByDesign.set(designs, {
+						...partialState,
+						bytes: keptPlanningBytes(partialState),
+					});
+				}
 				let spread: Awaited<ReturnType<PilotSession['spread']>> = null;
 				if (sums) {
 					sliceClock.endUnit();
@@ -3462,34 +3499,37 @@ async function runProductionSession(
 				}
 				if (designs) {
 					const dirNow = buildResidentPageDirectory(activeMesh);
-					const fpNow = incrementalDisplayFootprints(
-						dirNow,
-						WS6_DISPLAY_FOOTPRINT_M,
-						prevPlanningSeal,
-					);
-					const incidence = buildObjectiveIncidence(
-						prevPlanningSeal
-							? [...prevPlanningSeal.regionToLeaves].map(([regionId, leafIds]) => ({
-									regionId,
-									leafIds,
-								}))
-							: [],
-					);
-					const nextState: KeptPlanningState = {
-						directory: dirNow,
-						edgeM: WS6_DISPLAY_FOOTPRINT_M,
-						footprintsByChart: fpNow.footprintsByChart,
-						chartRevision: fpNow.chartRevision,
-						leafToRegions: incidence.leafToRegions,
-						regionToLeaves: incidence.regionToLeaves,
-						sealedKey,
-						sealedPlan: allocatedPlan,
-						bytes: 0,
-					};
-					keptPlanningByDesign.set(designs, {
-						...nextState,
-						bytes: keptPlanningBytes(nextState),
-					});
+					if (prevPlanningSeal && prevPlanningSeal.directory === dirNow) {
+						keptPlanningByDesign.set(designs, {
+							...prevPlanningSeal,
+							sealedKey,
+							sealedPlan: allocatedPlan,
+						});
+					} else {
+						const fpNow = incrementalDisplayFootprints(
+							dirNow,
+							WS6_DISPLAY_FOOTPRINT_M,
+							prevPlanningSeal,
+						);
+						const emptyIncidence = buildObjectiveIncidence([]);
+						const nextState: KeptPlanningState = {
+							directory: dirNow,
+							edgeM: WS6_DISPLAY_FOOTPRINT_M,
+							footprintsByChart: fpNow.footprintsByChart,
+							chartRevision: fpNow.chartRevision,
+							leafToRegions: emptyIncidence.leafToRegions,
+							regionToLeaves: emptyIncidence.regionToLeaves,
+							validationRegions: null,
+							topologies: prevPlanningSeal?.topologies ?? null,
+							sealedKey,
+							sealedPlan: allocatedPlan,
+							bytes: 0,
+						};
+						keptPlanningByDesign.set(designs, {
+							...nextState,
+							bytes: keptPlanningBytes(nextState),
+						});
+					}
 				}
 				// Sending the plan to the page is work of its own.
 				await pause();
@@ -4776,6 +4816,18 @@ async function runProductionSession(
 				}
 				rootRanges = sealedRangesMutable.map((range) => ({ ...range }));
 				sliceClock.beginUnit('ws6-reconstruction');
+				const reconDir = buildResidentPageDirectory(activeMesh);
+				const prevForTop = designs ? (keptPlanningByDesign.get(designs) ?? null) : null;
+				if (
+					prevForTop?.topologies &&
+					prevForTop.directory.leafCount === reconDir.leafCount &&
+					diffPageDirectories(prevForTop.directory, reconDir).dirtyPages.length === 0
+				) {
+					if (!operatorTopologies.open && prevForTop.topologies.open)
+						operatorTopologies.open = prevForTop.topologies.open;
+					if (!operatorTopologies.closed && prevForTop.topologies.closed)
+						operatorTopologies.closed = prevForTop.topologies.closed;
+				}
 				const operatorRun = await runCooperativeSteps(
 					ws6FieldOperatorSteps({
 						mesh: activeMesh,
@@ -4793,6 +4845,18 @@ async function runProductionSession(
 					labels.add('failed-physical-law');
 					labels.add('ws6-reconstruction-failed');
 					return refuse('withheld', `ws6-reconstruction-${pooled.reason}`, pooled.message);
+				}
+				if (designs && (operatorTopologies.open || operatorTopologies.closed)) {
+					const cur = keptPlanningByDesign.get(designs);
+					if (cur && cur.directory === reconDir) {
+						keptPlanningByDesign.set(designs, {
+							...cur,
+							topologies: {
+								open: operatorTopologies.open,
+								closed: operatorTopologies.closed,
+							},
+						});
+					}
 				}
 				const terminalTargets =
 					kind === 'continuation' && !holdScratch && plan?.terminalTargets

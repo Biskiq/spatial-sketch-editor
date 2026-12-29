@@ -7,8 +7,9 @@
  */
 import { encodeCanonicalTuple } from './contract';
 import { diffPageDirectories, type ResidentPageDirectory } from './resident-pages';
-import type { Ws6DisplayFootprint } from './ws6-adaptive-mesh';
+import type { Ws6DisplayFootprint, Ws6ValidationRegions } from './ws6-adaptive-mesh';
 import type { Ws6ProductionPlan } from './ws6-allocation';
+import type { Ws6KeptTopologies } from './ws6-reconstruction';
 
 export type KeptPlanningStats = {
 	readonly reusedCharts: number;
@@ -27,6 +28,12 @@ export type KeptPlanningState = {
 	readonly leafToRegions: ReadonlyMap<string, readonly string[]>;
 	/** Forward index: regionId -> ordered leafIds. */
 	readonly regionToLeaves: ReadonlyMap<string, readonly string[]>;
+	/** Last validation regions, votes key, and patch keys for incremental chart-level reuse. */
+	readonly validationRegions?: Ws6ValidationRegions | null;
+	readonly votesKey?: string;
+	readonly leafPatchKeys?: Readonly<Record<string, string>>;
+	/** Retained operator topologies when mesh directory is unchanged across edits/Undo. */
+	readonly topologies?: Ws6KeptTopologies | null;
 	/** Last sealed production plan and its canonical input key. */
 	readonly sealedKey: string | null;
 	readonly sealedPlan: Ws6ProductionPlan | null;
@@ -98,7 +105,15 @@ export function incrementalDisplayFootprints(
 		const prevRev = canReuse ? previous.chartRevision.get(chartKey) : undefined;
 		const curRev = chartRevision.get(chartKey);
 		const prevList = canReuse ? previous.footprintsByChart.get(chartKey) : undefined;
-		if (canReuse && prevList !== undefined && prevRev === curRev && !dirtyCharts.has(chartKey)) {
+		const prevPages = canReuse ? previous.directory.chartToPages.get(chartKey) : undefined;
+		if (
+			canReuse &&
+			prevList !== undefined &&
+			prevPages !== undefined &&
+			prevPages.length === pageIds.length &&
+			prevRev === curRev &&
+			!dirtyCharts.has(chartKey)
+		) {
 			footprintsByChart.set(chartKey, prevList);
 			for (let k = 0; k < prevList.length; k++) allFootprints.push(prevList[k]!);
 			reusedCharts++;

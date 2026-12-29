@@ -205,8 +205,8 @@ function lightOf(
 		if (!oldLeafOf) {
 			oldLeafOf = new Int32Array(cells).fill(-1);
 			const words = replaced.places.words;
-			for (let old = 0; old < words.length; old++) {
-				const nowCell = words[old]!;
+			for (let old = 0; 2 * old < words.length; old++) {
+				const nowCell = words[2 * old]!;
 				if (nowCell < cells) oldLeafOf[nowCell] = old;
 			}
 		}

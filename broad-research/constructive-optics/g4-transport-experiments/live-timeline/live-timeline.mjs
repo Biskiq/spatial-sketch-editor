@@ -146,7 +146,8 @@ const opened = {
  */
 const FORGET = [
 	['charts-and-supports', 'g4/receiver-coverage', 'const recent = recentMeshes.flatMap((ref) => {', 'REFUSE(recentMeshes.length); const recent = ([] as typeof recentMeshes).flatMap((ref) => {'],
-	['cuts', 'g4/kept-cuts', 'const own = kept.get(world);', 'REFUSE(kept.has(world)); const own = undefined as Kept | undefined;'],
+	['cuts', 'g4/kept-cuts', 'const pieces = kept.get(occurrence.world)?.pieces;', 'REFUSE(kept.has(occurrence.world)); const pieces = undefined as ReturnType<typeof kept.get>["pieces"] | undefined;'],
+	['planning', 'g4/kept-planning', 'const canReuse = previous !== null && previous.edgeM === edgeM;', 'REFUSE(previous !== null); const canReuse = false;'],
 	['receivers', 'g4/receiver-geometry-cache', 'const found = state.left.find(', 'REFUSE(state.left.length); const found = ([] as typeof state.left).find('],
 	['overlaps', 'g4/kept-overlaps', 'const found = find(worlds[i]!);', 'const mine = worlds[i] === same; REFUSE(!mine && find(worlds[i]!)); const found = mine ? find(worlds[i]!) : undefined;'],
 	['design', 'g4/kept-design', 'const at = held.findIndex(({ keys }) => keys.has(key));', 'REFUSE(held.some(({ keys }) => keys.has(key))); const at = -1 as number;'],

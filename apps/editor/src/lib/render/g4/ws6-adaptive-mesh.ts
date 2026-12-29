@@ -11,6 +11,7 @@ import { cellFinder } from './receiver-v1-geometry';
 import { createChartBoxIndex, type ChartBoxIndex } from './chart-box-index';
 import type { ChartBox } from './chart-geometry';
 import { encodeCanonicalTuple } from './contract';
+import { diffPageDirectories, type ResidentPageDirectory } from './resident-pages';
 import type { Point2 } from './chart-geometry';
 import type { SliceClock } from '../optics/cooperative';
 import {
@@ -546,6 +547,15 @@ type Ws6ValidationRegionInput = {
 	readonly votes?: readonly Ws6ValidationRegionVote[];
 	readonly leafPatchKeys?: Readonly<Record<string, string>>;
 	readonly displayFootprints?: readonly Ws6DisplayFootprint[];
+	/** Optional unified immutable page directory for incremental chart-level reuse. */
+	readonly directory?: ResidentPageDirectory;
+	/** Optional previous validation regions for O(dirty charts) incremental reuse. */
+	readonly previous?: {
+		readonly directory: ResidentPageDirectory;
+		readonly votesKey: string;
+		readonly leafPatchKeys?: Readonly<Record<string, string>>;
+		readonly regions: Ws6ValidationRegions;
+	} | null;
 };
 
 export type Ws6ValidationRegionVarianceInput = Ws6ValidationRegionInput & {
@@ -595,6 +605,58 @@ const boxOf = ({ uMin, uMax, vMin, vMax }: ChartBounds): ChartBox => ({
 export function* ws6ValidationRegionsSteps(
 	input: Ws6ValidationRegionInput,
 ): Ws6MeshSteps<Ws6ValidationRegions> {
+	const votesKeyNow = input.previous ? JSON.stringify(input.votes ?? []) : '';
+	let reusableCharts: ReadonlySet<string> | null = null;
+	if (input.directory && input.previous && input.previous.votesKey === votesKeyNow) {
+		const diff = diffPageDirectories(input.previous.directory, input.directory);
+		const samePageAndLeafCounts =
+			diff.dirtyPages.length === 0 &&
+			input.previous.directory.pageCount === input.directory.pageCount &&
+			diff.untouchedLeaves === input.previous.directory.leafCount;
+		const samePatchKeys =
+			input.leafPatchKeys === input.previous.leafPatchKeys ||
+			(Boolean(input.leafPatchKeys) === Boolean(input.previous.leafPatchKeys) &&
+				samePageAndLeafCounts &&
+				input.directory.leafIds.every(
+					(id) => input.leafPatchKeys?.[id] === input.previous!.leafPatchKeys?.[id],
+				));
+		const prevFpIds = new Set(
+			input.previous.regions.regions
+				.filter((r) => r.regionKind === 'display-footprint')
+				.map((r) => r.regionId.slice('display-footprint:'.length)),
+		);
+		const curFps = input.displayFootprints ?? [];
+		const sameFootprints =
+			prevFpIds.size === curFps.length && curFps.every((fp) => prevFpIds.has(fp.footprintId));
+		if (samePageAndLeafCounts && samePatchKeys && sameFootprints) {
+			return input.previous.regions;
+		}
+		const dirtyCharts = new Set<string>();
+		for (let k = 0; k < diff.dirtyPages.length; k++) {
+			dirtyCharts.add(input.directory.pages[diff.dirtyPages[k]!]!.chartKey);
+		}
+		if (input.leafPatchKeys !== input.previous.leafPatchKeys) {
+			for (let i = 0; i < input.directory.leafCount; i++) {
+				const id = input.directory.leafIds[i]!;
+				if (input.leafPatchKeys?.[id] !== input.previous.leafPatchKeys?.[id]) {
+					dirtyCharts.add(input.directory.leafChartKeys[i]!);
+				}
+			}
+		}
+		const clean = new Set<string>();
+		for (const [chartKey, pageIds] of input.directory.chartToPages) {
+			const prevPages = input.previous.directory.chartToPages.get(chartKey);
+			if (
+				!dirtyCharts.has(chartKey) &&
+				prevPages !== undefined &&
+				prevPages.length === pageIds.length &&
+				sameFootprints
+			) {
+				clean.add(chartKey);
+			}
+		}
+		if (clean.size > 0) reusableCharts = clean;
+	}
 	const leaves = input.mesh.cells.filter((cell) => cell.isLeaf);
 	const leafById = new Map(leaves.map((cell) => [cell.cellId, cell] as const));
 	yield;
@@ -735,19 +797,28 @@ export function* ws6ValidationRegionsSteps(
 		point[1] >= bounds.vMin &&
 		point[1] <= bounds.vMax;
 	// A regular base has a footprint for every few cells, too many to test against every cell.
+	// Skip building spatial grids for unchanged charts whose spatial regions are reused directly.
 	const leafGrid = new Map<string, ChartBoxIndex>();
 	for (const [chartKey, chartLeaves] of leavesByChart) {
+		if (reusableCharts?.has(chartKey)) continue;
 		yield;
 		leafGrid.set(chartKey, createChartBoxIndex(chartLeaves.map((leaf) => boxOf(leaf.bounds))));
 	}
 	/** Leaves whose centroid lies in `bounds`, on one chart or on all of them. */
 	const leavesInside = (bounds: ChartBounds, chartKey?: string): string[] => {
 		const found: string[] = [];
-		for (const key of chartKey ? [chartKey] : leavesByChart.keys())
+		for (const key of chartKey ? [chartKey] : leavesByChart.keys()) {
+			if (!leafGrid.has(key)) {
+				leafGrid.set(
+					key,
+					createChartBoxIndex(leavesByChart.get(key)!.map((leaf) => boxOf(leaf.bounds))),
+				);
+			}
 			for (const at of leafGrid.get(key)?.query(boxOf(bounds)) ?? []) {
 				const leaf = leavesByChart.get(key)![at]!;
 				if (inside(bounds, leaf.centroidChart)) found.push(leaf.cellId);
 			}
+		}
 		return found.sort(compareCodeUnits);
 	};
 	const addSpatialRegion = (def: RegionDef): void => {
@@ -760,9 +831,21 @@ export function* ws6ValidationRegionsSteps(
 			spatialRegionsByChart.set(def.chartKey, list);
 		}
 	};
+	if (reusableCharts && input.previous) {
+		for (const prevDef of input.previous.regions.regions) {
+			if (
+				(prevDef.regionKind === 'voted-interior' || prevDef.regionKind === 'display-footprint') &&
+				prevDef.chartKey !== null &&
+				reusableCharts.has(prevDef.chartKey)
+			) {
+				addSpatialRegion(prevDef);
+			}
+		}
+	}
 	for (const vote of input.votes ?? []) {
 		yield;
 		if (typeof vote.chartKey !== 'string' || !vote.chartKey) continue;
+		if (reusableCharts?.has(vote.chartKey)) continue;
 		const layout = chartLayoutsMap.get(vote.chartKey);
 		if (!layout) continue;
 		if (!Number.isInteger(vote.level) || vote.level <= 0) continue;
@@ -785,6 +868,7 @@ export function* ws6ValidationRegionsSteps(
 		});
 	}
 	for (const footprint of input.displayFootprints ?? []) {
+		if (footprint.chartKey && reusableCharts?.has(footprint.chartKey)) continue;
 		yield;
 		if (typeof footprint.footprintId !== 'string' || footprint.footprintId.length === 0) continue;
 		if (

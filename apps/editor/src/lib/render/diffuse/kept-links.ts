@@ -10,7 +10,7 @@
  * patch beside those that see it, for they lose what they saw of it.
  */
 import type { Fog } from '../weather/bounds';
-import type { LinkSolution, LinkSolve, HeldLinks, OwnLinks, RaySums } from './resident-rays';
+import type { HeldLinks, OwnLinks, RaySums } from './resident-rays';
 import { LOCAL_FLOOR } from './solve';
 
 /** Blocks that one exchange may be in. Past that the smallest is put together anew with what changed. */
@@ -30,11 +30,21 @@ export type LinkRows = {
 	readonly fog: Fog;
 };
 
-type Solved = {
-	readonly asked: Pick<LinkSolve, 'passes' | 'b' | 'grey' | 'tolerance'>;
-	readonly found: LinkSolution;
-	/** Active peak at the time `found` was certified, used to validate local floors on shrunken masks. */
+/** Cached solution for one connected component within a block. */
+type SolvedComp = {
+	readonly grey: boolean;
+	readonly tolerance: number;
+	readonly passes: Float64Array;
+	readonly b: Float64Array;
+	readonly x: Float64Array;
+	readonly residual: number;
+	readonly bound: number;
+	readonly q: number;
+	readonly steps: number;
+	readonly settled: boolean;
+	/** Active peak at the time this component was certified. */
 	readonly peak: number;
+	readonly floorPeak?: number;
 };
 /** Links that were put together at once. */
 type Block = {
@@ -46,7 +56,8 @@ type Block = {
 	readonly closedCounts: ReadonlyMap<string, number>;
 	/** Number of open rows that were assembled into this block. */
 	readonly openCount: number;
-	solved: readonly Solved[];
+	/** Per-component cached solutions keyed by sorted block-local row indices. */
+	readonly solved: Map<string, readonly SolvedComp[]>;
 };
 /** An exchange and where its links are. It never changes. */
 export type KeptLinks = {
@@ -268,7 +279,7 @@ export async function keepLinks(
 				names,
 				closedCounts,
 				openCount,
-				solved: [],
+				solved: new Map(),
 			});
 		}
 
@@ -328,7 +339,7 @@ export async function keepLinks(
 		for (let i = 0; i < n; i++) count += rows[12 * i + 3]!;
 		const { steps, off, proof, host } = fresh ?? NOTHING_DONE;
 		const where = { block, row, blocks };
-		const held = heldBlocks(where, group, now.names, closed);
+		const held = heldBlocks(where, group, now.names, closed, parts.part);
 		const links = {
 			count,
 			held,
@@ -350,6 +361,7 @@ function heldBlocks(
 	group: object,
 	names: readonly string[],
 	closed: Uint8Array,
+	part: Int32Array,
 ): HeldLinks {
 	const n = block.length;
 	/** Of each block the patches that count, and their rows in it. */
@@ -419,93 +431,193 @@ function heldBlocks(
 			let [residual, bound, q, steps, solved, settled] = [0, 0, 0, 0, 0, true];
 			for (const [k, own] of blocks.entries()) {
 				const patches = live[k]!;
-				/** Values of patches by the rows of the block; patches that are gone have none. */
-				const local = (values: Float64Array) => {
-					const out = new Float64Array(3 * own.size);
-					for (const i of patches)
-						for (let c = 0; c < 3; c++) out[3 * row[i]! + c] = values[3 * i + c]!;
-					return out;
+				if (patches.length === 0) continue;
+
+				// Group live patches in this block by connected component so unchanged components
+				// are never re-solved when another component's RHS changes.
+				const byPart = new Map<number, number[]>();
+				for (const i of patches) {
+					const root = part[i]!;
+					let list = byPart.get(root);
+					if (!list) byPart.set(root, (list = []));
+					list.push(i);
+				}
+
+				type CompWork = {
+					readonly compKey: string;
+					readonly members: readonly number[];
+					readonly compPasses: Float64Array;
+					readonly compB: Float64Array;
+					readonly hasLight: boolean;
+					hit: SolvedComp | null;
 				};
-				const asked = { passes: local(passes), b: local(b), grey, tolerance };
-				if (asked.b.every((value) => value === 0)) continue;
-				const sameSurviving = (then: Solved['asked']) =>
-					then.grey === grey &&
-					then.tolerance <= tolerance &&
-					patches.every((i) =>
-						[0, 1, 2].every((c) => {
-							const at = 3 * row[i]! + c;
-							return then.b[at] === asked.b[at] && then.passes[at] === asked.passes[at];
-						}),
-					);
-				const sameWholeBlock = (then: Solved['asked']) =>
-					then.b.length === asked.b.length &&
-					then.b.every((v, idx) => v === asked.b[idx] && then.passes[idx] === asked.passes[idx]);
-				const certifies = (one: Solved) => {
-					if (!sameSurviving(one.asked)) return false;
-					if (sameWholeBlock(one.asked)) return true;
-					// Active domain changed (e.g. a bright disconnected patch was removed from this block):
-					// verify the cached certificate still satisfies both global and local tolerances for
-					// the current active peak.
-					let peakNow = 0;
-					for (const i of patches)
+				const comps: CompWork[] = [];
+				let activePeak = 0;
+				for (const members of byPart.values()) {
+					const compPasses = new Float64Array(3 * members.length);
+					const compB = new Float64Array(3 * members.length);
+					let hasLight = false;
+					for (let m = 0; m < members.length; m++) {
+						const i = members[m]!;
 						for (let c = 0; c < 3; c++) {
-							const at = 3 * row[i]! + c;
-							peakNow = Math.max(peakNow, Math.abs(one.found.x[at]!), Math.abs(asked.b[at]!));
+							const pv = passes[3 * i + c]!;
+							const bv = b[3 * i + c]!;
+							compPasses[3 * m + c] = pv;
+							compB[3 * m + c] = bv;
+							if (bv !== 0) hasLight = true;
+							activePeak = Math.max(activePeak, Math.abs(bv));
 						}
-					const targetNow = tolerance * Math.max(peakNow, 1e-30);
-					if (!(one.found.bound <= targetNow)) return false;
-					if (one.found.floorPeak !== undefined) return one.found.floorPeak <= peakNow;
-					if (one.peak <= peakNow) return true;
-					// The historical peak was larger, so the old local floor was looser than the current one.
-					// Reuse without re-solving only if every surviving entry was already above the old floor
-					// (so its local bound was governed by |x|, not the floor), or is certified by the global
-					// bound / exact zero residual under the new floor.
-					const oldFloor = LOCAL_FLOOR * one.peak;
-					const newFloor = LOCAL_FLOOR * peakNow;
-					for (const i of patches)
-						for (let c = 0; c < 3; c++) {
-							const at = 3 * row[i]! + c;
-							const mag = Math.abs(one.found.x[at]!);
-							if (mag >= oldFloor) continue;
-							if (one.found.bound <= tolerance * Math.max(mag, newFloor, 1e-30)) continue;
-							if (one.found.residual === 0 && mag === 0 && asked.b[at] === 0) continue;
-							return false;
-						}
+					}
+					const compKey = members.map((i) => row[i]!).join(',');
+					comps.push({ compKey, members, compPasses, compB, hasLight, hit: null });
+				}
+
+				const sameCompInput = (one: SolvedComp, c: CompWork): boolean => {
+					if (one.grey !== grey || one.tolerance > tolerance) return false;
+					if (one.b.length !== c.compB.length) return false;
+					for (let idx = 0; idx < one.b.length; idx++) {
+						if (one.b[idx] !== c.compB[idx] || one.passes[idx] !== c.compPasses[idx]) return false;
+					}
 					return true;
 				};
-				const hit = own.solved.find(certifies) ?? null;
-				let found = hit?.found ?? null;
-				if (!found) {
-					// If a prior solve matched surviving rows but failed recertification on the tighter
-					// current peak, reuse its surviving values as a warm seed and refine/recertify.
-					const warm = own.solved.find((one) => sameSurviving(one.asked))?.found.x ?? null;
-					const seed = warm
-						? (() => {
-								const out = new Float64Array(3 * own.size);
-								for (const i of patches)
-									for (let c = 0; c < 3; c++) {
-										const at = 3 * row[i]! + c;
-										out[at] = warm[at]!;
-									}
-								return out;
-							})()
-						: x0 && local(x0);
-					found = await own.held.solve({ ...asked, x0: seed, checkpoint });
-					if (!found) return null;
-					solved += own.size;
-					steps = Math.max(steps, found.steps);
-					if (found.settled) {
-						let peak = 0;
-						for (const i of patches)
-							for (let c = 0; c < 3; c++) {
-								const at = 3 * row[i]! + c;
-								peak = Math.max(peak, Math.abs(found.x[at]!), Math.abs(asked.b[at]!));
-							}
-						own.solved = [{ asked, found, peak }, ...own.solved].slice(0, SOLVED);
+
+				// First pass: find matching cached entries to establish current active peak across retained + dirty comps.
+				for (const c of comps) {
+					if (!c.hasLight) continue;
+					const list = own.solved.get(c.compKey);
+					if (!list) continue;
+					const match = list.find((one) => sameCompInput(one, c)) ?? null;
+					if (match) {
+						for (let idx = 0; idx < match.x.length; idx++) {
+							activePeak = Math.max(activePeak, Math.abs(match.x[idx]!));
+						}
 					}
 				}
-				for (const i of patches)
-					for (let c = 0; c < 3; c++) x[3 * i + c] = found.x[3 * row[i]! + c]!;
+
+				// Second pass: certify each component against the current active peak (global + local floor).
+				const dirtyComps: CompWork[] = [];
+				for (const c of comps) {
+					if (!c.hasLight) continue;
+					const list = own.solved.get(c.compKey);
+					const cert =
+						list?.find((one) => {
+							if (!sameCompInput(one, c)) return false;
+							const targetNow = tolerance * Math.max(activePeak, 1e-30);
+							if (!(one.bound <= targetNow)) return false;
+							if (one.floorPeak !== undefined) return one.floorPeak <= activePeak;
+							if (one.peak <= activePeak) return true;
+							const oldFloor = LOCAL_FLOOR * one.peak;
+							const newFloor = LOCAL_FLOOR * activePeak;
+							for (let idx = 0; idx < one.x.length; idx++) {
+								const mag = Math.abs(one.x[idx]!);
+								if (mag >= oldFloor) continue;
+								if (one.bound <= tolerance * Math.max(mag, newFloor, 1e-30)) continue;
+								if (one.residual === 0 && mag === 0 && c.compB[idx] === 0) continue;
+								return false;
+							}
+							return true;
+						}) ?? null;
+					if (cert) {
+						c.hit = cert;
+					} else {
+						dirtyComps.push(c);
+					}
+				}
+
+				// Apply retained components directly (0 rows solved).
+				for (const c of comps) {
+					if (!c.hit) continue;
+					for (let m = 0; m < c.members.length; m++) {
+						const i = c.members[m]!;
+						for (let ch = 0; ch < 3; ch++) x[3 * i + ch] = c.hit.x[3 * m + ch]!;
+					}
+					residual = Math.max(residual, c.hit.residual);
+					bound = Math.max(bound, c.hit.bound);
+					q = Math.max(q, c.hit.q);
+					settled &&= c.hit.settled;
+				}
+
+				if (dirtyComps.length === 0) continue;
+
+				// Solve ONLY dirty components by masking retained components to 0 (early-out in SOLVE_ROWS).
+				const dirtyPasses = new Float64Array(3 * own.size);
+				const dirtyB = new Float64Array(3 * own.size);
+				let hasSeed = false;
+				const dirtySeed = new Float64Array(3 * own.size);
+				let dirtyRowCount = 0;
+				for (const c of dirtyComps) {
+					dirtyRowCount += c.members.length;
+					const warm = own.solved.get(c.compKey)?.find((one) => sameCompInput(one, c))?.x ?? null;
+					for (let m = 0; m < c.members.length; m++) {
+						const i = c.members[m]!;
+						const r = row[i]!;
+						for (let ch = 0; ch < 3; ch++) {
+							dirtyPasses[3 * r + ch] = c.compPasses[3 * m + ch]!;
+							dirtyB[3 * r + ch] = c.compB[3 * m + ch]!;
+							if (warm) {
+								dirtySeed[3 * r + ch] = warm[3 * m + ch]!;
+								hasSeed = true;
+							} else if (x0) {
+								dirtySeed[3 * r + ch] = x0[3 * i + ch]!;
+								hasSeed = true;
+							}
+						}
+					}
+				}
+				const found = await own.held.solve({
+					passes: dirtyPasses,
+					b: dirtyB,
+					x0: hasSeed ? dirtySeed : null,
+					grey,
+					tolerance,
+					checkpoint,
+				});
+				if (!found) return null;
+				solved += dirtyRowCount;
+				steps = Math.max(steps, found.steps);
+				let dirtyPeak = 0;
+				for (const c of dirtyComps) {
+					for (let m = 0; m < c.members.length; m++) {
+						const r = row[c.members[m]!]!;
+						for (let ch = 0; ch < 3; ch++) {
+							dirtyPeak = Math.max(
+								dirtyPeak,
+								Math.abs(found.x[3 * r + ch]!),
+								Math.abs(dirtyB[3 * r + ch]!),
+							);
+						}
+					}
+				}
+				for (const c of dirtyComps) {
+					const compX = new Float64Array(3 * c.members.length);
+					for (let m = 0; m < c.members.length; m++) {
+						const i = c.members[m]!;
+						const r = row[i]!;
+						for (let ch = 0; ch < 3; ch++) {
+							const v = found.x[3 * r + ch]!;
+							compX[3 * m + ch] = v;
+							x[3 * i + ch] = v;
+						}
+					}
+					if (found.settled) {
+						const prevList = own.solved.get(c.compKey) ?? [];
+						const entry: SolvedComp = {
+							grey,
+							tolerance,
+							passes: c.compPasses,
+							b: c.compB,
+							x: compX,
+							residual: found.residual,
+							bound: found.bound,
+							q: found.q,
+							steps: found.steps,
+							settled: found.settled,
+							peak: dirtyPeak,
+							...(found.floorPeak !== undefined ? { floorPeak: found.floorPeak } : {}),
+						};
+						own.solved.set(c.compKey, [entry, ...prevList].slice(0, SOLVED));
+					}
+				}
 				residual = Math.max(residual, found.residual);
 				bound = Math.max(bound, found.bound);
 				q = Math.max(q, found.q);
@@ -526,5 +638,5 @@ export function* keptArrays(kept: KeptLinks | KeptDoubts): Iterable<ArrayBufferV
 	}
 	yield* [kept.closed, kept.block, kept.row, kept.links.rows, kept.links.parts];
 	for (const { solved } of kept.blocks)
-		for (const { asked, found } of solved) yield* [asked.passes, asked.b, found.x];
+		for (const list of solved.values()) for (const one of list) yield* [one.passes, one.b, one.x];
 }

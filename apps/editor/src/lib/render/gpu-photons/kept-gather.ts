@@ -56,6 +56,11 @@ export type SkyPlace = {
 	readonly hasShown: boolean;
 };
 
+/** Immutable per-cell provenance lookup for gathered planes. */
+export type GatherCellOwner = (
+	cell: number,
+) => { readonly token: object; readonly slot: number } | null;
+
 /** Everything that the light of the skies of a World follows from. */
 export type SkyGather = {
 	readonly cells: GatherCells;
@@ -67,6 +72,8 @@ export type SkyGather = {
 	readonly sheetCount: number;
 	readonly grid: GatherGrid;
 	readonly places: readonly SkyPlace[];
+	/** Optional immutable per-cell provenance by source index (carried transitively across repairs). */
+	readonly provenanceBySource?: ReadonlyMap<number, GatherCellOwner>;
 };
 
 type Kept = SkyGather & {
@@ -74,6 +81,8 @@ type Kept = SkyGather & {
 	readonly planes: GpuBuffer;
 	readonly evidence: GpuBuffer;
 	readonly id: string;
+	readonly token: object;
+	readonly provenanceByPlace: readonly GatherCellOwner[];
 	/** One for the light with what is held here, one for the evidence. */
 	leases: readonly (CapacityLease | null)[];
 	readers: number;
@@ -276,6 +285,8 @@ export type SkyRepair = {
 		/** Words of the notes of one batch. */
 		readonly noteWords: number;
 	}): Promise<Uint32Array | null>;
+	/** Build transitive per-cell provenance map for `taken` cells and freshly gathered cells. */
+	provenanceFor(taken: Uint32Array, nowToken: object): ReadonlyMap<number, GatherCellOwner>;
 	done(): void;
 };
 
@@ -482,6 +493,23 @@ export function createKeptGather(options: {
 				return {
 					grid: own.grid,
 					take: (into) => take(own, now, same, changed, into),
+					provenanceFor(taken, nowToken) {
+						const map = new Map<number, GatherCellOwner>();
+						const n = now.cells.count;
+						for (const [placeIdx, place] of now.places.entries()) {
+							const oldIdx = own.places.findIndex(({ name }) => name === place.name);
+							const prevOwner = oldIdx >= 0 ? own.provenanceByPlace[oldIdx]! : null;
+							const offset = placeIdx * n;
+							map.set(place.source, (cell: number) => {
+								if (prevOwner && taken[offset + cell] === 1) {
+									const oldCell = same[cell]!;
+									if (oldCell !== NONE) return prevOwner(oldCell);
+								}
+								return { token: nowToken, slot: cell };
+							});
+						}
+						return map;
+					},
 					done() {
 						if (held) doneWith(own);
 						held = false;
@@ -588,6 +616,12 @@ export function createKeptGather(options: {
 				offered = null;
 				forget(kept);
 				const evidenceLease = chargeKept();
+				const ownToken = {};
+				const provenanceByPlace = places.map(
+					(place): GatherCellOwner =>
+						now.provenanceBySource?.get(place.source) ??
+						((cell: number) => ({ token: ownToken, slot: cell })),
+				);
 				const own: Kept = {
 					...now,
 					places: places.map((place, i) => ({ ...place, planes: offsets[i]! })),
@@ -595,6 +629,8 @@ export function createKeptGather(options: {
 					planes: buffers[0]!,
 					evidence: from.evidence,
 					id: `${OWNER}:${made++}`,
+					token: ownToken,
+					provenanceByPlace,
 					leases: [lease, evidenceLease],
 					readers: 0,
 					left: false,

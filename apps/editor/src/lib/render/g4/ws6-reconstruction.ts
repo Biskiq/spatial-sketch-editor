@@ -1486,6 +1486,12 @@ export function* ws6NeumannOperatorSteps(
 	return yield* ws6OperatorOfTopologySteps(topology, input);
 }
 
+const MAX_CACHED_OPERATORS_PER_TOPOLOGY = 8;
+const cachedOperatorsByTopology = new WeakMap<
+	Ws6OperatorTopology,
+	Map<string, Ws6NeumannOperatorResult>
+>();
+
 /** The operator of one root count. */
 export function* ws6OperatorOfTopologySteps(
 	topology: Ws6OperatorTopology,
@@ -1496,6 +1502,10 @@ export function* ws6OperatorOfTopologySteps(
 	const { minimumCumulativeRoots } = input;
 	const bandwidth = ws6BandwidthOf(topology.bandwidth, minimumCumulativeRoots, input);
 	if (!bandwidth.ok) return bandwidth;
+	const cacheKey = `${minimumCumulativeRoots}|${bandwidth.bandwidthKey}|${input.arithmeticVersion ?? ''}|${skewFaceCount}|${input.laneOrdering?.join(',') ?? ''}`;
+	let byKey = cachedOperatorsByTopology.get(topology);
+	const cached = byKey?.get(cacheKey);
+	if (cached) return cached;
 	const { radii } = bandwidth;
 	yield;
 	// Conductances of pairs; the edges of a pair sum.
@@ -1610,7 +1620,7 @@ export function* ws6OperatorOfTopologySteps(
 			),
 		conductanceScale: 1,
 	};
-	return Object.freeze({
+	const built: Ws6NeumannOperatorResult = Object.freeze({
 		ok: true as const,
 		operator: operatorOf(runtime, {
 			metadata,
@@ -1618,6 +1628,12 @@ export function* ws6OperatorOfTopologySteps(
 			areasM2: Object.freeze(Array.from(areas)),
 		}),
 	});
+	if (!byKey) cachedOperatorsByTopology.set(topology, (byKey = new Map()));
+	byKey.set(cacheKey, built);
+	if (byKey.size > MAX_CACHED_OPERATORS_PER_TOPOLOGY) {
+		byKey.delete(byKey.keys().next().value!);
+	}
+	return built;
 }
 
 /** What an operator offers, over what its lanes are solved with. */

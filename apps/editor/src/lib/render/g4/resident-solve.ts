@@ -452,5 +452,6 @@ export function gatheredPartsOf(
 		moments: own ? part(GATHERED_PLANE.moments, 1, GATHER_BATCHES * own) : null,
 		shown: seen ? part(GATHERED_PLANE.shown, 1, GATHER_BATCHES * samples.direct) : null,
 		seen,
+		...(planes.provenanceOf ? { provenance: planes.provenanceOf(source) } : {}),
 	};
 }

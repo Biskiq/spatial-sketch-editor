@@ -815,10 +815,22 @@ export async function createGpuNeumannReconstructor(
 		const u32Bytes = Math.max(16, packedU32.byteLength);
 		const dfBytes = Math.max(16, packedDf.byteLength);
 		const totalGpuBytes = u32Bytes + dfBytes;
+		const packedCpuBytes =
+			op.rowStart.byteLength +
+			op.colIdx.byteLength +
+			op.colWeightDf.byteLength +
+			op.ownWeightDf.byteLength +
+			op.cellTauDf.byteLength +
+			op.cellAreaDf.byteLength +
+			op.cellComp.byteLength +
+			op.compCellStart.byteLength +
+			op.compCellIdx.byteLength +
+			op.compTermsDf.byteLength +
+			op.compTermCounts.byteLength;
 		const lease =
 			capacity?.reserve(
 				'gpu-ws6-reconstruct-op',
-				{ gpu: totalGpuBytes, cpu: 0 },
+				{ gpu: totalGpuBytes, cpu: packedCpuBytes },
 				'reproducible-cache',
 				200,
 			) ?? null;
@@ -888,18 +900,6 @@ export async function createGpuNeumannReconstructor(
 			capacity?.touchCache(existing.cacheId);
 			return existing;
 		}
-		const packedCpuBytes =
-			op.rowStart.byteLength +
-			op.colIdx.byteLength +
-			op.colWeightDf.byteLength +
-			op.ownWeightDf.byteLength +
-			op.cellTauDf.byteLength +
-			op.cellAreaDf.byteLength +
-			op.cellComp.byteLength +
-			op.compCellStart.byteLength +
-			op.compCellIdx.byteLength +
-			op.compTermsDf.byteLength +
-			op.compTermCounts.byteLength;
 		cachedOps.set(entryKey, entry);
 		capacity?.registerCache({
 			id: cacheId,

@@ -198,6 +198,14 @@ export type GatheredPlanes = {
 	>;
 	/** Brings the values of a source here, for when the CPU has to go on with them. */
 	read(source: number): Promise<Float64Array | null>;
+	/** Optional immutable per-cell provenance lookup for canonical reuse verification. */
+	readonly provenanceOf?: (source: number) =>
+		| {
+				readonly cellOwner: (
+					cell: number,
+				) => { readonly token: object; readonly slot: number } | null;
+		  }
+		| undefined;
 	letGo(): void;
 };
 /** Values of one cell of one source in `GatheredPlanes`, and where its parts begin. */

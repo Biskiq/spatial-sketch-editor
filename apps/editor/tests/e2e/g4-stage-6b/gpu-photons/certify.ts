@@ -409,15 +409,15 @@ export async function retained(): Promise<Retained[]> {
 		['the same beside a part far larger', [...whole, far], [a, heavier, c, star, far], 200],
 		['a part new before the others', whole, [d, ...whole], 100],
 		['a part gone', whole, [a, c, star], 0],
-		['one patch without a budget', whole, [a, darker, c, star], 200],
-		['the unbalanced part changed', whole, [a, b, c, partOf('star', 90, starRuns.slice(2))], 90],
+		['one patch without a budget', whole, [a, darker, c, star], 200, 199],
+		['the unbalanced part changed', whole, [a, b, c, partOf('star', 90, starRuns.slice(2))], 90, 89],
 		// Two parts that see one another from now on, and that no longer do.
 		['two parts joined', whole, [partOf('a', 300, aRuns), b, c, star].map((one, k) => (k ? one : { ...one, sums: joinedTo(one, b) })), 500],
 		['two parts taken apart', [{ ...a, sums: joinedTo(a, b) }, b, c, star], whole, 500],
 		// Both see the ground, which sees none: it stands beside whichever is put together.
-		['a patch that sees none between two parts', [overGround(a), overGround(b), ground], [overGround(a), overGround(heavier), ground], 201],
-		// All of a block is solved, whichever of its parts has other light on it.
-		['other light on one part', whole, [a, { ...b, light: 2 }, c, star], 0, 740],
+		['a patch that sees none between two parts', [overGround(a), overGround(b), ground], [overGround(a), overGround(heavier), ground], 201, 200],
+		// Only the component whose light changed is solved; unchanged components in the same block are retained.
+		['other light on one part', whole, [a, { ...b, light: 2 }, c, star], 0, 200],
 		['all new', whole, [d], 100],
 	];
 	function overGround(one: Part): Part {

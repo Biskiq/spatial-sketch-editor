@@ -187,6 +187,7 @@ type SourceProvenance = {
 	} | null;
 	readonly planar: {
 		readonly words: Uint32Array;
+		readonly quanta: readonly number[];
 		readonly draws: number;
 	} | null;
 };
@@ -1077,7 +1078,9 @@ export async function createResidentLightSolver(
 									provenance: gathered.provenance,
 								}
 							: null,
-						planar: planar ? { words: planar.words, draws: planar.draws } : null,
+						planar: planar
+							? { words: planar.words, quanta: Array.from(planar.quanta), draws: planar.draws }
+							: null,
 					};
 					const sameGatheredCell = (
 						a: SourceProvenance['gathered'],
@@ -1088,6 +1091,7 @@ export async function createResidentLightSolver(
 					): boolean => {
 						if (!a && !b) return true;
 						if (!a || !b) return false;
+						if (kind === 0 && a.seen !== b.seen) return false;
 						if (a.provenance && b.provenance) {
 							const oa = a.provenance.cellOwner(i);
 							const ob = b.provenance.cellOwner(old);
@@ -1135,7 +1139,14 @@ export async function createResidentLightSolver(
 							}
 						}
 						if (g === 0 && Boolean(nowP.planar) !== Boolean(prevP.planar)) return false;
-						if (g === 0 && nowP.planar && prevP.planar && nowP.planar.draws !== prevP.planar.draws)
+						if (
+							g === 0 &&
+							nowP.planar &&
+							prevP.planar &&
+							(nowP.planar.draws !== prevP.planar.draws ||
+								nowP.planar.quanta.length !== prevP.planar.quanta.length ||
+								nowP.planar.quanta.some((q, idx) => !Object.is(q, prevP.planar!.quanta[idx])))
+						)
 							return false;
 						for (let k = start; k < end; k++) {
 							const i = operator.compCellIdx[k]!;
@@ -1482,7 +1493,11 @@ export async function createResidentLightSolver(
 													if (
 														nowP.planar &&
 														prevP.planar &&
-														nowP.planar.draws !== prevP.planar.draws
+														(nowP.planar.draws !== prevP.planar.draws ||
+															nowP.planar.quanta.length !== prevP.planar.quanta.length ||
+															nowP.planar.quanta.some(
+																(q, idx) => !Object.is(q, prevP.planar!.quanta[idx]),
+															))
 													)
 														return false;
 													for (let idx = start; idx < end; idx++) {
@@ -1509,6 +1524,7 @@ export async function createResidentLightSolver(
 														if (nowP.gathered && prevP.gathered) {
 															const ga = nowP.gathered;
 															const gb = prevP.gathered;
+															if (ga.seen !== gb.seen) return false;
 															let gMatch = false;
 															if (ga.provenance && gb.provenance) {
 																const oa = ga.provenance.cellOwner(i);

@@ -318,6 +318,11 @@ export function createGpuGatherTracer(options: {
 		/** Cells of each source whose blocks went through the GPU, or were taken over. */
 		const gathered = new Map<number, number>();
 		let placeOf: ReadonlyMap<number, number> = new Map();
+		const gatherToken = {};
+		let provenanceBySource: ReadonlyMap<
+			number,
+			(cell: number) => { readonly token: object; readonly slot: number } | null
+		> = new Map();
 		if (keep) {
 			if (!cellCanReduce.every((can) => can === 1)) return 'separate-receivers';
 			const noteWords = 4 + 4 * tracked;
@@ -333,10 +338,26 @@ export function createGpuGatherTracer(options: {
 				words: noteWords,
 				skies: () =>
 					skies?.places.every(({ source }) => gathered.get(source) === cells.count) ? skies : null,
+				provenanceOf: (source: number) => ({
+					cellOwner:
+						provenanceBySource.get(source) ??
+						((cell: number) => ({ token: gatherToken, slot: cell })),
+				}),
 			});
 			uniforms.set([base.planeRow, cells.count, noteWords], 16);
 			if (input.samples && sheetPaths.length > 0) {
-				skies = describeSkies({ ...input, ...base, samples: input.samples });
+				const baseSkies = describeSkies({ ...input, ...base, samples: input.samples });
+				const coldProv = new Map<
+					number,
+					(cell: number) => { readonly token: object; readonly slot: number } | null
+				>(
+					baseSkies.places.map(({ source }) => [
+						source,
+						(cell: number) => ({ token: gatherToken, slot: cell }),
+					]),
+				);
+				provenanceBySource = coldProv;
+				skies = { ...baseSkies, provenanceBySource: coldProv };
 				const words = new Uint32Array(table.buffer, table.byteOffset, table.length);
 				for (const { source, evidence } of skies.places)
 					words[4 * (base.planeRow + source) + 2] = evidence + 1;
@@ -373,7 +394,8 @@ export function createGpuGatherTracer(options: {
 							}
 							if (!taken) return;
 							useGrid(repair.grid);
-							skies = { ...own, grid: repair.grid };
+							provenanceBySource = repair.provenanceFor(taken, gatherToken);
+							skies = { ...own, grid: repair.grid, provenanceBySource };
 							placeOf = new Map(own.places.map(({ source }, i) => [source, i]));
 						},
 					};
@@ -746,7 +768,7 @@ export function createGpuGatherTracer(options: {
 
 	function keptPlanes(
 		held: NonNullable<ReturnType<RecordSession<GatherRequest, GatherBlock>['kept']>>,
-		{ cells, sheetPaths, at, words, skies }: KeptPlanes,
+		{ cells, sheetPaths, at, words, skies, provenanceOf }: KeptPlanes,
 		sources: number,
 	): GatheredPlanes {
 		const { device, rows, landed, records } = held;
@@ -823,6 +845,7 @@ export function createGpuGatherTracer(options: {
 					)
 				);
 			},
+			provenanceOf,
 		};
 	}
 
@@ -921,7 +944,7 @@ export function createGpuGatherTracer(options: {
 	} satisfies Pick<PhotonHelp, 'gather'> & Record<string, unknown>;
 }
 
-type KeptPlanes = Pick<GatheredPlanes, 'cells' | 'sheetPaths' | 'at'> & {
+type KeptPlanes = Pick<GatheredPlanes, 'cells' | 'sheetPaths' | 'at' | 'provenanceOf'> & {
 	readonly words: number;
 	/** What the light of the skies follows from, where all of it is there for the next World. */
 	readonly skies: () => SkyGather | null;

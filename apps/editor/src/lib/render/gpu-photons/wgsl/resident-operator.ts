@@ -1167,6 +1167,10 @@ fn greatest(at: u32, x: vec3f) {
 	let id = vec2u(${PLACE}, 0u);
 	let i = id.x;
 	if (i >= u.patches) { return; }
+	if (all(v[i].xyz == vec3f(0.))) {
+		v[u.to + i] = vec4f(0.);
+		return;
+	}
 	let term = v[i].xyz * sumsOf(i, u.from_).s;
 	v[u.to + i] = vec4f(term, 0.);
 	v[2u * u.patches + i] += vec4f(term, 0.);
@@ -1175,6 +1179,10 @@ fn greatest(at: u32, x: vec3f) {
 	let id = vec2u(${PLACE}, 0u);
 	let i = id.x;
 	if (i >= u.patches) { return; }
+	if (all(v[i].xyz == vec3f(0.))) {
+		greatest(5u, vec3f(1.));
+		return;
+	}
 	let w = v[2u * u.patches + i].xyz;
 	let sums = sumsOf(i, 2u * u.patches);
 	greatest(4u, v[i].xyz * (sums.s + 1.01 * sums.off) / w * (1. + slack(sums.links)));
@@ -1184,6 +1192,10 @@ fn greatest(at: u32, x: vec3f) {
 	let id = vec2u(${PLACE}, 0u);
 	let i = id.x;
 	if (i >= u.patches) { return; }
+	if (all(v[i].xyz == vec3f(0.)) && all(v[u.patches + i].xyz == vec3f(0.))) {
+		v[u.to + i] = vec4f(0.);
+		return;
+	}
 	v[u.to + i] = vec4f(v[u.patches + i].xyz + v[i].xyz * sumsOf(i, u.from_).s, 0.);
 }
 @compute @workgroup_size(64) fn peakRows(${FOLDED}) {
@@ -1196,6 +1208,10 @@ fn greatest(at: u32, x: vec3f) {
 	if (i >= u.patches) { return; }
 	let b = v[u.patches + i].xyz;
 	let x = v[u.from_ + i].xyz;
+	if (all(v[i].xyz == vec3f(0.)) && all(b == vec3f(0.)) && all(x == vec3f(0.))) {
+		far[i] = vec4f(0.);
+		return;
+	}
 	let sums = sumsOf(i, u.from_);
 	let r = abs(b - x + v[i].xyz * sums.s);
 	let most = (r + slack(sums.links) * (abs(b) + abs(x) + v[i].xyz * sums.all) + 1.01 * v[i].xyz * sums.off) * 1.000001;
@@ -1212,12 +1228,20 @@ fn greatest(at: u32, x: vec3f) {
 	let id = vec2u(${PLACE}, 0u);
 	let i = id.x;
 	if (i >= u.patches) { return; }
+	if (all(v[i].xyz == vec3f(0.)) && all(v[u.patches + i].xyz == vec3f(0.))) {
+		far[u.to + i] = vec4f(0.);
+		return;
+	}
 	far[u.to + i] = vec4f(v[2u * u.patches + i].xyz * bitcast<f32>(u.spare0), 0.);
 }
 @compute @workgroup_size(64) fn boundRows(${FOLDED}) {
 	let id = vec2u(${PLACE}, 0u);
 	let i = id.x;
 	if (i >= u.patches) { return; }
+	if (all(v[i].xyz == vec3f(0.)) && all(v[u.patches + i].xyz == vec3f(0.))) {
+		far[u.to + i] = vec4f(0.);
+		return;
+	}
 	let sums = farSums(i, u.from_);
 	far[u.to + i] = vec4f((far[i].xyz + v[i].xyz * (sums.s + 1.01 * sums.off)) * (1. + slack(sums.links)), 0.);
 }
