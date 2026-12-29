@@ -7,9 +7,13 @@
  */
 import { encodeCanonicalTuple } from './contract';
 import { diffPageDirectories, type ResidentPageDirectory } from './resident-pages';
-import type { Ws6DisplayFootprint, Ws6ValidationRegions } from './ws6-adaptive-mesh';
+import type {
+	Ws6DisplayFootprint,
+	Ws6ValidationRegionSummary,
+	Ws6ValidationRegions,
+} from './ws6-adaptive-mesh';
 import type { Ws6ProductionPlan } from './ws6-allocation';
-import type { Ws6KeptTopologies } from './ws6-reconstruction';
+import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
 
 export type KeptPlanningStats = {
 	readonly reusedCharts: number;
@@ -32,6 +36,9 @@ export type KeptPlanningState = {
 	readonly validationRegions?: Ws6ValidationRegions | null;
 	readonly votesKey?: string;
 	readonly leafPatchKeys?: Readonly<Record<string, string>>;
+	/** Last region variance summaries indexed by regionId (reused for clean objectives). */
+	readonly regionSummariesById?: ReadonlyMap<string, Ws6ValidationRegionSummary> | null;
+	readonly regionSummarySignature?: string | null;
 	/** Retained operator topologies when mesh directory is unchanged across edits/Undo. */
 	readonly topologies?: Ws6KeptTopologies | null;
 	/** Last sealed production plan and its canonical input key. */
@@ -183,6 +190,97 @@ export function buildObjectiveIncidence(
 }
 
 /**
+ * Incrementally update bidirectional objective <-> support incidence using `dirtyObjectivesOf`.
+ * Reuses the previous incidence maps in O(1) when validation regions are unchanged, and otherwise
+ * updates only the regions touched by dirty leaves or changed region memberships.
+ */
+export function incrementalObjectiveIncidence(
+	regions: Ws6ValidationRegions,
+	directory: ResidentPageDirectory,
+	previous: KeptPlanningState | null,
+): {
+	readonly leafToRegions: ReadonlyMap<string, readonly string[]>;
+	readonly regionToLeaves: ReadonlyMap<string, readonly string[]>;
+	readonly dirtyObjectives: ReadonlySet<string>;
+	readonly reusedRegions: number;
+	readonly rebuiltRegions: number;
+} {
+	if (previous && previous.validationRegions === regions) {
+		return {
+			leafToRegions: previous.leafToRegions,
+			regionToLeaves: previous.regionToLeaves,
+			dirtyObjectives: new Set<string>(),
+			reusedRegions: regions.regions.length,
+			rebuiltRegions: 0,
+		};
+	}
+	if (!previous || previous.regionToLeaves.size === 0) {
+		const built = buildObjectiveIncidence(regions.regions);
+		return {
+			...built,
+			dirtyObjectives: new Set(regions.regions.map((r) => r.regionId)),
+			reusedRegions: 0,
+			rebuiltRegions: regions.regions.length,
+		};
+	}
+	const dirtyObjectives = new Set(dirtyObjectivesOf(previous, directory));
+	const nextRegionToLeaves = new Map<string, readonly string[]>();
+	const currentIds = new Set<string>();
+	let reusedRegions = 0;
+	let rebuiltRegions = 0;
+	for (const r of regions.regions) {
+		currentIds.add(r.regionId);
+		const prevLeaves = previous.regionToLeaves.get(r.regionId);
+		if (!dirtyObjectives.has(r.regionId) && prevLeaves === r.leafIds) {
+			nextRegionToLeaves.set(r.regionId, prevLeaves);
+			reusedRegions++;
+		} else {
+			dirtyObjectives.add(r.regionId);
+			nextRegionToLeaves.set(r.regionId, r.leafIds);
+			rebuiltRegions++;
+		}
+	}
+	for (const prevId of previous.regionToLeaves.keys()) {
+		if (!currentIds.has(prevId)) dirtyObjectives.add(prevId);
+	}
+	// Clone only leaf lists touched by removed or rebuilt regions; keep clean leaf lists by reference.
+	const leafMap = new Map<string, readonly string[]>(previous.leafToRegions);
+	const touchedLeaves = new Set<string>();
+	for (const regId of dirtyObjectives) {
+		const oldLeaves = previous.regionToLeaves.get(regId);
+		if (oldLeaves) for (const leafId of oldLeaves) touchedLeaves.add(leafId);
+		const newLeaves = nextRegionToLeaves.get(regId);
+		if (newLeaves) for (const leafId of newLeaves) touchedLeaves.add(leafId);
+	}
+	const rebuiltLists = new Map<string, string[]>();
+	for (const leafId of touchedLeaves) {
+		const prevList = previous.leafToRegions.get(leafId);
+		const kept = prevList ? prevList.filter((regId) => !dirtyObjectives.has(regId)) : [];
+		rebuiltLists.set(leafId, kept);
+	}
+	for (const regId of dirtyObjectives) {
+		const newLeaves = nextRegionToLeaves.get(regId);
+		if (!newLeaves) continue;
+		for (const leafId of newLeaves) {
+			let list = rebuiltLists.get(leafId);
+			if (!list) rebuiltLists.set(leafId, (list = []));
+			list.push(regId);
+		}
+	}
+	for (const [leafId, list] of rebuiltLists) {
+		if (list.length === 0) leafMap.delete(leafId);
+		else leafMap.set(leafId, list);
+	}
+	return {
+		leafToRegions: leafMap,
+		regionToLeaves: nextRegionToLeaves,
+		dirtyObjectives,
+		reusedRegions,
+		rebuiltRegions,
+	};
+}
+
+/**
  * Return the exact set of objective/region IDs affected by dirty leaves in `diff`.
  */
 export function dirtyObjectivesOf(
@@ -209,9 +307,47 @@ export function dirtyObjectivesOf(
 
 export function keptPlanningBytes(state: KeptPlanningState | null): number {
 	if (!state) return 0;
+	// Directories own their numeric tables. Packed links belong to the receiver mesh
+	// and are deliberately excluded. Topologies can retain the same directory (or
+	// share backing buffers with it), so charge each backing buffer once.
+	const buffers = new Set<ArrayBufferLike>();
+	let directoryBytes = 0;
+	const countView = (view: ArrayBufferView | null) => {
+		if (view && !buffers.has(view.buffer)) {
+			buffers.add(view.buffer);
+			directoryBytes += view.buffer.byteLength;
+		}
+	};
+	const countDirectory = (directory: ResidentPageDirectory) => {
+		for (const value of Object.values(directory)) {
+			if (ArrayBuffer.isView(value)) countView(value);
+		}
+		for (const pages of directory.chartToPages.values()) countView(pages);
+	};
+	countDirectory(state.directory);
+	if (state.topologies?.open) countDirectory(state.topologies.open.directory);
+	if (state.topologies?.closed) countDirectory(state.topologies.closed.directory);
 	let fpCount = 0;
 	for (const list of state.footprintsByChart.values()) fpCount += list.length;
 	let incEntries = 0;
 	for (const list of state.regionToLeaves.values()) incEntries += list.length;
-	return 128 * fpCount + 64 * state.chartRevision.size + 24 * incEntries + 4096;
+	const topoBytes = state.topologies ? keptTopologyBytes(state.topologies) : 0;
+	const validationBytes = state.validationRegions
+		? 96 * state.validationRegions.regions.length + 16 * state.validationRegions.leafById.size
+		: 0;
+	const summaryBytes = state.regionSummariesById ? 160 * state.regionSummariesById.size : 0;
+	const patchBytes = state.leafPatchKeys ? 48 * Object.keys(state.leafPatchKeys).length : 0;
+	const sealedBytes = state.sealedKey ? 2 * state.sealedKey.length + 4096 : 0;
+	return (
+		128 * fpCount +
+		64 * state.chartRevision.size +
+		24 * incEntries +
+		topoBytes +
+		directoryBytes +
+		validationBytes +
+		summaryBytes +
+		patchBytes +
+		sealedBytes +
+		4096
+	);
 }

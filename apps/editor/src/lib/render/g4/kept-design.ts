@@ -13,6 +13,7 @@ import {
 	type CausticJob,
 } from './caustic-producer';
 import { encodeCanonicalTuple } from './contract';
+import { keptPlanningBytes, type KeptPlanningState } from './kept-planning';
 import type { ReceiverMesh } from './receiver-coverage';
 import type { PlannedAims } from './path-budgets';
 import { cellFinder } from './receiver-v1-geometry';
@@ -50,6 +51,10 @@ export type DesignStore = {
 	used(mesh: ReceiverMesh): void;
 	/** Hands them over: the solve that takes them accounts for them. */
 	receivers(partitionGeneration: string): ReceiverMesh | null;
+	/** Retained incremental planning, validation regions, sealed plan, and operator topologies. */
+	planning(): KeptPlanningState | null;
+	/** Retain incremental planning state charged to capacity, or clear it when `null`. */
+	keepPlanning(state: KeptPlanningState | null): void;
 	release(): void;
 };
 
@@ -75,6 +80,13 @@ export function createDesignStore(capacity: OpticalCapacity): DesignStore {
 	}[] = [];
 	let mesh: ReceiverMesh | null = null;
 	let last: WeakRef<ReceiverMesh> | null = null;
+	let planningEntry: { readonly state: KeptPlanningState; readonly forget: () => void } | null =
+		null;
+	let planningSeq = 0;
+	const dropPlanning = () => {
+		planningEntry?.forget();
+		planningEntry = null;
+	};
 	const forget = (gone: (design: KeptDesign, place: number) => boolean) => {
 		const before = held;
 		held = before.filter(({ design }, i) => !gone(design, i));
@@ -140,7 +152,42 @@ export function createDesignStore(capacity: OpticalCapacity): DesignStore {
 			if (found === mesh) mesh = null;
 			return found ?? null;
 		},
+		planning() {
+			return planningEntry?.state ?? null;
+		},
+		keepPlanning(next) {
+			dropPlanning();
+			if (!next) return;
+			const cpu = keptPlanningBytes(next);
+			const bytes = { gpu: 0, cpu };
+			const lease = capacity.reserve('g4-kept-planning', bytes, 'reproducible-cache', 250);
+			if (!lease) return;
+			const id = `planning:${next.directory.generation}:${++planningSeq}`;
+			const state: KeptPlanningState = { ...next, bytes: cpu };
+			let active = true;
+			const entry = {
+				state,
+				forget() {
+					if (!active) return;
+					active = false;
+					capacity.unregisterCache(id);
+					lease.release();
+				},
+			};
+			capacity.registerCache({
+				id,
+				owner: 'g4-kept-planning',
+				bytes,
+				recomputeCostMs: 250,
+				yields: true,
+				evict: () => {
+					if (planningEntry === entry) dropPlanning();
+				},
+			});
+			planningEntry = entry;
+		},
 		release() {
+			dropPlanning();
 			forget(() => true);
 			mesh = null;
 		},

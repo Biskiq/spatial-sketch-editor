@@ -101,9 +101,9 @@ export type KeptOffer = {
 };
 
 /** Bytes that a World's description keeps here beside what it has on the GPU. */
-function hostBytesOf({ cells, looks, objects, sheets }: SkyGather): number {
+function hostBytesOf({ cells, looks, objects, sheets, places }: SkyGather): number {
 	const { names, starts, corners, areas, frames, material, materials } = cells;
-	let bytes = 2 * sheets.length;
+	let bytes = 2 * sheets.length + 12 * cells.count * places.length;
 	for (const part of [names, starts, corners, areas, frames, material]) bytes += part.byteLength;
 	for (const text of [...materials, ...looks]) bytes += 2 * text.length;
 	for (const [path, { is }] of objects) bytes += 2 * (path.length + is.length) + OBJECT_BYTES;
@@ -500,12 +500,25 @@ export function createKeptGather(options: {
 							const oldIdx = own.places.findIndex(({ name }) => name === place.name);
 							const prevOwner = oldIdx >= 0 ? own.provenanceByPlace[oldIdx]! : null;
 							const offset = placeIdx * n;
-							map.set(place.source, (cell: number) => {
+							const tokens = new Array<object | null>(n);
+							const slots = new Uint32Array(n);
+							for (let cell = 0; cell < n; cell++) {
+								let resolved: { readonly token: object; readonly slot: number } | null = null;
 								if (prevOwner && taken[offset + cell] === 1) {
 									const oldCell = same[cell]!;
-									if (oldCell !== NONE) return prevOwner(oldCell);
+									if (oldCell !== NONE) resolved = prevOwner(oldCell);
 								}
-								return { token: nowToken, slot: cell };
+								if (resolved) {
+									tokens[cell] = resolved.token;
+									slots[cell] = resolved.slot;
+								} else {
+									tokens[cell] = nowToken;
+									slots[cell] = cell;
+								}
+							}
+							map.set(place.source, (cell: number) => {
+								const token = tokens[cell];
+								return token ? { token, slot: slots[cell]! } : null;
 							});
 						}
 						return map;

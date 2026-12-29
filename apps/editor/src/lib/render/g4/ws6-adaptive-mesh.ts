@@ -613,21 +613,53 @@ export function* ws6ValidationRegionsSteps(
 			diff.dirtyPages.length === 0 &&
 			input.previous.directory.pageCount === input.directory.pageCount &&
 			diff.untouchedLeaves === input.previous.directory.leafCount;
-		const samePatchKeys =
-			input.leafPatchKeys === input.previous.leafPatchKeys ||
-			(Boolean(input.leafPatchKeys) === Boolean(input.previous.leafPatchKeys) &&
-				samePageAndLeafCounts &&
-				input.directory.leafIds.every(
-					(id) => input.leafPatchKeys?.[id] === input.previous!.leafPatchKeys?.[id],
-				));
-		const prevFpIds = new Set(
-			input.previous.regions.regions
-				.filter((r) => r.regionKind === 'display-footprint')
-				.map((r) => r.regionId.slice('display-footprint:'.length)),
-		);
+		const resolvedPatch = (
+			keys: Readonly<Record<string, string>> | undefined,
+			dir: ResidentPageDirectory,
+			i: number,
+		): string | undefined =>
+			keys
+				? leafPatchKeyOf(keys, {
+						cellId: dir.leafIds[i]!,
+						baseCellId: dir.leafBaseCellIds[i]!,
+					})
+				: undefined;
+		let samePatchKeys = input.leafPatchKeys === input.previous.leafPatchKeys;
+		if (!samePatchKeys && samePageAndLeafCounts) {
+			samePatchKeys = true;
+			for (let i = 0; i < input.directory.leafCount; i++) {
+				const old = diff.cellThen[i]!;
+				if (
+					old >= input.previous.directory.leafCount ||
+					resolvedPatch(input.leafPatchKeys, input.directory, i) !==
+						resolvedPatch(input.previous.leafPatchKeys, input.previous.directory, old)
+				) {
+					samePatchKeys = false;
+					break;
+				}
+			}
+		}
+		const prevFpById = new Map<string, RegionDef>();
+		for (const r of input.previous.regions.regions) {
+			if (r.regionKind === 'display-footprint') {
+				prevFpById.set(r.regionId.slice('display-footprint:'.length), r);
+			}
+		}
 		const curFps = input.displayFootprints ?? [];
 		const sameFootprints =
-			prevFpIds.size === curFps.length && curFps.every((fp) => prevFpIds.has(fp.footprintId));
+			prevFpById.size === curFps.length &&
+			curFps.every((fp) => {
+				const prev = prevFpById.get(fp.footprintId);
+				return (
+					prev !== undefined &&
+					(prev.chartKey ?? null) === (fp.chartKey ?? null) &&
+					prev.bounds !== null &&
+					prev.bounds.uMin === fp.minU &&
+					prev.bounds.uMax === fp.maxU &&
+					prev.bounds.vMin === fp.minV &&
+					prev.bounds.vMax === fp.maxV
+				);
+			});
 		if (samePageAndLeafCounts && samePatchKeys && sameFootprints) {
 			return input.previous.regions;
 		}
@@ -637,8 +669,12 @@ export function* ws6ValidationRegionsSteps(
 		}
 		if (input.leafPatchKeys !== input.previous.leafPatchKeys) {
 			for (let i = 0; i < input.directory.leafCount; i++) {
-				const id = input.directory.leafIds[i]!;
-				if (input.leafPatchKeys?.[id] !== input.previous.leafPatchKeys?.[id]) {
+				const old = diff.cellThen[i]!;
+				if (
+					old >= input.previous.directory.leafCount ||
+					resolvedPatch(input.leafPatchKeys, input.directory, i) !==
+						resolvedPatch(input.previous.leafPatchKeys, input.previous.directory, old)
+				) {
 					dirtyCharts.add(input.directory.leafChartKeys[i]!);
 				}
 			}
@@ -1071,6 +1107,49 @@ export function* ws6ValidationRegionVarianceSteps(
 	);
 }
 
+function sameVarianceSummary(
+	a: Ws6ValidationVarianceSummary | undefined,
+	b: Ws6ValidationVarianceSummary,
+): boolean {
+	if (a === b) return true;
+	return (
+		a !== undefined &&
+		a.roots === b.roots &&
+		a.observedRoots === b.observedRoots &&
+		a.mean === b.mean &&
+		a.variance === b.variance &&
+		a.allZero === b.allZero
+	);
+}
+
+/** Canonical signature of source ids, root counts, and channel count for region summary reuse. */
+export function ws6RegionSummarySignature(
+	channelCount: number,
+	spread: readonly Pick<Ws6PilotSpread, 'sourceId' | 'roots'>[],
+): string {
+	return `${channelCount}|${spread.map(({ sourceId, roots }) => `${sourceId}:${roots}`).join(',')}`;
+}
+
+function sameRegionMembership(prev: Ws6ValidationRegionSummary, region: RegionDef): boolean {
+	if (prev.regionKind !== region.regionKind || prev.chartKey !== region.chartKey) return false;
+	if (prev.leafIds.length !== region.leafIds.length) return false;
+	if (Boolean(prev.bounds) !== Boolean(region.bounds)) return false;
+	if (
+		prev.bounds &&
+		region.bounds &&
+		(prev.bounds.uMin !== region.bounds.uMin ||
+			prev.bounds.uMax !== region.bounds.uMax ||
+			prev.bounds.vMin !== region.bounds.vMin ||
+			prev.bounds.vMax !== region.bounds.vMax)
+	) {
+		return false;
+	}
+	for (let i = 0; i < region.leafIds.length; i++) {
+		if (prev.leafIds[i] !== region.leafIds[i]) return false;
+	}
+	return true;
+}
+
 /** Puts the spread of every source beside the region that it lies in. */
 export function* ws6RegionSummariesSteps(
 	{ regions }: Ws6ValidationRegions,
@@ -1078,6 +1157,12 @@ export function* ws6RegionSummariesSteps(
 		channelCount,
 		spread,
 	}: { readonly channelCount: number; readonly spread: readonly Ws6PilotSpread[] },
+	previous?: {
+		readonly summariesByRegionId: ReadonlyMap<string, Ws6ValidationRegionSummary>;
+		readonly dirtyObjectives: ReadonlySet<string>;
+		readonly signature: string;
+	} | null,
+	onSummary?: (stats: { readonly reusedRegions: number; readonly rebuiltRegions: number }) => void,
 ): Ws6MeshSteps<Ws6ValidationRegionVarianceResult> {
 	const channelsOf = (slots: readonly Ws6ValidationVarianceSummary[]) =>
 		Object.freeze(slots.slice(1));
@@ -1087,9 +1172,55 @@ export function* ws6RegionSummariesSteps(
 			Object.freeze(Array.from({ length: channelCount }, () => darkSummary(roots))),
 		]),
 	);
+	const canReuse =
+		previous != null && previous.signature === ws6RegionSummarySignature(channelCount, spread);
+	let reusedRegions = 0;
+	let rebuiltRegions = 0;
 	const summaries: Ws6ValidationRegionSummary[] = [];
 	for (const region of regions) {
 		yield;
+		if (canReuse && !previous.dirtyObjectives.has(region.regionId)) {
+			const prev = previous.summariesByRegionId.get(region.regionId);
+			if (prev && sameRegionMembership(prev, region)) {
+				let same = true;
+				for (const { sourceId, roots, regions: lit } of spread) {
+					const slots = lit.get(region.regionId);
+					const main = slots?.[0] ?? darkSummary(roots);
+					if (!sameVarianceSummary(prev.bySource[sourceId], main)) {
+						same = false;
+						break;
+					}
+					const prevChannels = prev.channelsBySource[sourceId];
+					if (!prevChannels || prevChannels.length !== channelCount) {
+						same = false;
+						break;
+					}
+					if (!slots) {
+						const d = darkSummary(roots);
+						for (let c = 0; c < channelCount; c++) {
+							if (!sameVarianceSummary(prevChannels[c], d)) {
+								same = false;
+								break;
+							}
+						}
+					} else {
+						for (let c = 0; c < channelCount; c++) {
+							if (!sameVarianceSummary(prevChannels[c], slots[c + 1]!)) {
+								same = false;
+								break;
+							}
+						}
+					}
+					if (!same) break;
+				}
+				if (same) {
+					summaries.push(prev);
+					reusedRegions++;
+					continue;
+				}
+			}
+		}
+		rebuiltRegions++;
 		const bySource: Record<string, Ws6ValidationVarianceSummary> = {};
 		const channelsBySource: Record<string, readonly Ws6ValidationVarianceSummary[]> = {};
 		for (const { sourceId, roots, regions: lit } of spread) {
@@ -1109,6 +1240,7 @@ export function* ws6RegionSummariesSteps(
 			}),
 		);
 	}
+	onSummary?.({ reusedRegions, rebuiltRegions });
 	const leafChannelsBySource: Record<
 		string,
 		Readonly<Record<string, readonly Ws6ValidationVarianceSummary[]>>

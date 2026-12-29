@@ -182,6 +182,7 @@ import {
 	WS6_ADAPTIVE_FLOOR_M,
 	ws6PilotSpreadSteps,
 	ws6RegionSummariesSteps,
+	ws6RegionSummarySignature,
 	ws6ValidationRegionsSteps,
 } from './ws6-adaptive-mesh';
 import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
@@ -285,19 +286,12 @@ import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiv
 import { reflectedSourcesOf } from './reflected-gather';
 import { buildOpaqueBlockerCacheSteps, certifiedDistantOcclusionSteps } from './caster-visibility';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
-import {
-	buildResidentPageDirectory,
-	diffPageDirectories,
-	evaluateAdaptivePageSplits,
-} from './resident-pages';
+import { buildResidentPageDirectory, evaluateAdaptivePageSplits } from './resident-pages';
 import {
 	buildObjectiveIncidence,
 	incrementalDisplayFootprints,
-	keptPlanningBytes,
-	type KeptPlanningState,
+	incrementalObjectiveIncidence,
 } from './kept-planning';
-
-const keptPlanningByDesign = new WeakMap<object, KeptPlanningState>();
 import {
 	mergeResidentFields,
 	residentFieldBytes,
@@ -3171,7 +3165,7 @@ async function runProductionSession(
 				// the selected mesh. It never enters the estimate, so choosing cells and
 				// root counts from one block biases neither.
 				const activePlanningDir = buildResidentPageDirectory(activeMesh);
-				const prevPlanning = designs ? (keptPlanningByDesign.get(designs) ?? null) : null;
+				const prevPlanning = designs?.planning() ?? null;
 				const fpInc = incrementalDisplayFootprints(
 					activePlanningDir,
 					WS6_DISPLAY_FOOTPRINT_M,
@@ -3203,9 +3197,11 @@ async function runProductionSession(
 				);
 				if (!regionRun) return failOpen(stoppedOutcome());
 				const regions = regionRun.value;
+				let dirtyObjectives: ReadonlySet<string> | null = null;
 				if (designs) {
-					const incidence = buildObjectiveIncidence(regions.regions);
-					const partialState: KeptPlanningState = {
+					const incidence = incrementalObjectiveIncidence(regions, activePlanningDir, prevPlanning);
+					dirtyObjectives = incidence.dirtyObjectives;
+					designs.keepPlanning({
 						directory: activePlanningDir,
 						edgeM: WS6_DISPLAY_FOOTPRINT_M,
 						footprintsByChart: fpInc.footprintsByChart,
@@ -3215,14 +3211,12 @@ async function runProductionSession(
 						validationRegions: regions,
 						votesKey: votesKeyNow,
 						leafPatchKeys: activeLeafPatchKeys,
+						regionSummariesById: null,
+						regionSummarySignature: null,
 						topologies: prevPlanning?.topologies ?? null,
 						sealedKey: prevPlanning?.sealedKey ?? null,
 						sealedPlan: prevPlanning?.sealedPlan ?? null,
 						bytes: 0,
-					};
-					keptPlanningByDesign.set(designs, {
-						...partialState,
-						bytes: keptPlanningBytes(partialState),
 					});
 				}
 				let spread: Awaited<ReturnType<PilotSession['spread']>> = null;
@@ -3256,7 +3250,19 @@ async function runProductionSession(
 					spread = spreadRun.value;
 				}
 				const varianceRun = await runWs6MeshSteps(
-					ws6RegionSummariesSteps(regions, spread),
+					ws6RegionSummariesSteps(
+						regions,
+						spread,
+						dirtyObjectives &&
+							prevPlanning?.regionSummariesById &&
+							prevPlanning.regionSummarySignature
+							? {
+									summariesByRegionId: prevPlanning.regionSummariesById,
+									dirtyObjectives,
+									signature: prevPlanning.regionSummarySignature,
+								}
+							: null,
+					),
 					sliceClock,
 					designStopped,
 				);
@@ -3265,6 +3271,16 @@ async function runProductionSession(
 				const variance = varianceRun.value;
 				if (!variance.ok)
 					return failOpen(refuse('withheld', 'ws6-allocation-refused', variance.message));
+				if (designs) {
+					const curPlanning = designs.planning();
+					if (curPlanning && curPlanning.directory === activePlanningDir) {
+						designs.keepPlanning({
+							...curPlanning,
+							regionSummariesById: new Map(variance.regions.map((r) => [r.regionId, r] as const)),
+							regionSummarySignature: ws6RegionSummarySignature(spread.channelCount, spread.spread),
+						});
+					}
+				}
 				await pause();
 				sliceClock.beginUnit('ws6-allocation');
 				const allocationRun = await runCooperativeSteps(
@@ -3476,7 +3492,7 @@ async function runProductionSession(
 					sources: planSources,
 					flags: planFlags,
 				});
-				const prevPlanningSeal = designs ? (keptPlanningByDesign.get(designs) ?? null) : null;
+				const prevPlanningSeal = designs?.planning() ?? null;
 				let allocatedPlan: Ws6ProductionPlan;
 				if (
 					prevPlanningSeal &&
@@ -3500,7 +3516,7 @@ async function runProductionSession(
 				if (designs) {
 					const dirNow = buildResidentPageDirectory(activeMesh);
 					if (prevPlanningSeal && prevPlanningSeal.directory === dirNow) {
-						keptPlanningByDesign.set(designs, {
+						designs.keepPlanning({
 							...prevPlanningSeal,
 							sealedKey,
 							sealedPlan: allocatedPlan,
@@ -3512,7 +3528,7 @@ async function runProductionSession(
 							prevPlanningSeal,
 						);
 						const emptyIncidence = buildObjectiveIncidence([]);
-						const nextState: KeptPlanningState = {
+						designs.keepPlanning({
 							directory: dirNow,
 							edgeM: WS6_DISPLAY_FOOTPRINT_M,
 							footprintsByChart: fpNow.footprintsByChart,
@@ -3524,10 +3540,6 @@ async function runProductionSession(
 							sealedKey,
 							sealedPlan: allocatedPlan,
 							bytes: 0,
-						};
-						keptPlanningByDesign.set(designs, {
-							...nextState,
-							bytes: keptPlanningBytes(nextState),
 						});
 					}
 				}
@@ -4817,12 +4829,8 @@ async function runProductionSession(
 				rootRanges = sealedRangesMutable.map((range) => ({ ...range }));
 				sliceClock.beginUnit('ws6-reconstruction');
 				const reconDir = buildResidentPageDirectory(activeMesh);
-				const prevForTop = designs ? (keptPlanningByDesign.get(designs) ?? null) : null;
-				if (
-					prevForTop?.topologies &&
-					prevForTop.directory.leafCount === reconDir.leafCount &&
-					diffPageDirectories(prevForTop.directory, reconDir).dirtyPages.length === 0
-				) {
+				const prevForTop = designs?.planning() ?? null;
+				if (prevForTop?.topologies) {
 					if (!operatorTopologies.open && prevForTop.topologies.open)
 						operatorTopologies.open = prevForTop.topologies.open;
 					if (!operatorTopologies.closed && prevForTop.topologies.closed)
@@ -4847,9 +4855,9 @@ async function runProductionSession(
 					return refuse('withheld', `ws6-reconstruction-${pooled.reason}`, pooled.message);
 				}
 				if (designs && (operatorTopologies.open || operatorTopologies.closed)) {
-					const cur = keptPlanningByDesign.get(designs);
+					const cur = designs.planning();
 					if (cur && cur.directory === reconDir) {
-						keptPlanningByDesign.set(designs, {
+						designs.keepPlanning({
 							...cur,
 							topologies: {
 								open: operatorTopologies.open,

@@ -662,7 +662,7 @@ export function projectWs6TwoOneRadii(
 }
 
 /** Neighbour order and repeats do not matter: the minorant is unique. */
-function* projectWs6TwoOneRadiiSteps(
+export function* projectWs6TwoOneRadiiSteps(
 	cellIds: readonly string[],
 	sByIndex: Float64Array,
 	adjacency: readonly (readonly number[])[],

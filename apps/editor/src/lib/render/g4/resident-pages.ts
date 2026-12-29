@@ -23,7 +23,9 @@
  *   in the region (`SE² = Σ_r (x_r − mean)² / (R * (R - 1))`), never diagonal
  *   cell-variance sums.
  */
+import type { Polygon2 } from './chart-geometry';
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
+import { packedLinksOf, type PackedFaceLinks } from './receiver-links';
 
 /** Chart-aligned root page edge in metres (level 0). */
 export const RESIDENT_PAGE_SIZE_M = 1.0;
@@ -54,13 +56,33 @@ export type ResidentPageDirectory = {
 	readonly leafIds: readonly string[];
 	/** Chart key (occurrence/face/side) of leaf `i`. */
 	readonly leafChartKeys: readonly string[];
+	/** Base cell ID of leaf `i` (used for inherited patch and base-tile membership). */
+	readonly leafBaseCellIds: readonly string[];
+	/** Barrier group of leaf `i` (semantic connectivity boundary). */
+	readonly leafBarrierGroups: readonly string[];
+	/** Connected component ID of leaf `i` (semantic component membership). */
+	readonly leafComponentIds: readonly string[];
+	/** Chart area scale of leaf `i` (m² per unit chart area). */
+	readonly leafChartAreaScaleM2: Float64Array;
 	/** Covered area of leaf `i` (m²). */
 	readonly leafAreasM2: Float64Array;
 	/** Chart-space centroid `[u, v]` of leaf `i` (`2 * leafCount`). */
 	readonly leafCentroids: Float64Array;
 	/** Chart-space bounds `[uMin, vMin, uMax, vMax]` of leaf `i` (`4 * leafCount`). */
 	readonly leafBounds: Float64Array;
-	/** Deterministic content revision of leaf `i` (chart, area, centroid, bounds, depth, local coords). */
+	/** Exact chart-space polygon of leaf `i` (reference into mesh cell, or `null` for synthetic cells). */
+	readonly leafPolygons: readonly (Polygon2 | null)[];
+	/** Exact count of incident face links touching leaf `i`. */
+	readonly leafFaceCount: Uint32Array;
+	/** Deterministic revision of all incident face links & proved seams touching leaf `i`. */
+	readonly leafFaceRevision: Uint32Array;
+	/** Packed face links of the owning mesh when available (for exact face/seam equality verification). */
+	readonly packedLinks: PackedFaceLinks | null;
+	/** Per-leaf CSR offsets into `leafFaceOrder` (`length === leafCount + 1`) when `packedLinks` is present. */
+	readonly leafFaceStart: Uint32Array | null;
+	/** Incident packed link indices per leaf in canonical link order when `packedLinks` is present. */
+	readonly leafFaceOrder: Uint32Array | null;
+	/** Deterministic content revision of leaf `i` (chart, area, centroid, bounds, polygon, faces, depth, local coords). */
 	readonly leafCoverageRevision: Uint32Array;
 	/** Page index of leaf `i`. */
 	readonly leafToPage: Uint32Array;
@@ -172,6 +194,65 @@ function hashMixStr(h: number, s: string): number {
 	return h;
 }
 
+function samePolygon(a: Polygon2 | null, b: Polygon2 | null): boolean {
+	if (a === b) return true;
+	if (!a || !b || a.length !== b.length) return false;
+	for (let k = 0; k < a.length; k++) {
+		if (a[k]![0] !== b[k]![0] || a[k]![1] !== b[k]![1]) return false;
+	}
+	return true;
+}
+
+function sameCanonicalIncidentFaces(
+	before: ResidentPageDirectory,
+	oldIdx: number,
+	now: ResidentPageDirectory,
+	nowIdx: number,
+): boolean {
+	const count = now.leafFaceCount[nowIdx]!;
+	if (before.leafFaceCount[oldIdx] !== count) return false;
+	if (count === 0) return true;
+	const linksA = before.packedLinks;
+	const linksB = now.packedLinks;
+	const startA = before.leafFaceStart;
+	const orderA = before.leafFaceOrder;
+	const startB = now.leafFaceStart;
+	const orderB = now.leafFaceOrder;
+	if (!linksA || !linksB || !startA || !orderA || !startB || !orderB) {
+		// Conservative refusal when exact canonical adjacency proof is unavailable.
+		return false;
+	}
+	const offA = startA[oldIdx]!;
+	const offB = startB[nowIdx]!;
+	if (startA[oldIdx + 1]! - offA !== count || startB[nowIdx + 1]! - offB !== count) return false;
+	for (let m = 0; m < count; m++) {
+		const kA = orderA[offA + m]!;
+		const kB = orderB[offB + m]!;
+		const partnerA =
+			linksA.cellA[kA] === oldIdx
+				? before.leafIds[linksA.cellB[kA]!]!
+				: before.leafIds[linksA.cellA[kA]!]!;
+		const partnerB =
+			linksB.cellA[kB] === nowIdx
+				? now.leafIds[linksB.cellB[kB]!]!
+				: now.leafIds[linksB.cellA[kB]!]!;
+		if (partnerA !== partnerB) return false;
+		if (linksA.acrossProvedSeam[kA] !== linksB.acrossProvedSeam[kB]) return false;
+		const eStartA = linksA.edgeStart[kA]!;
+		const eEndA = linksA.edgeStart[kA + 1]!;
+		const eStartB = linksB.edgeStart[kB]!;
+		const eEndB = linksB.edgeStart[kB + 1]!;
+		const fragCount = eEndA - eStartA;
+		if (eEndB - eStartB !== fragCount) return false;
+		const baseA = eStartA * 5;
+		const baseB = eStartB * 5;
+		for (let f = 0; f < fragCount * 5; f++) {
+			if (linksA.edges[baseA + f] !== linksB.edges[baseB + f]) return false;
+		}
+	}
+	return true;
+}
+
 function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirectory, void> {
 	const leaves = mesh.cells
 		.filter((cell) => cell.isLeaf)
@@ -179,9 +260,16 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 	const leafCount = leaves.length;
 	const leafIds = leaves.map((c) => c.cellId);
 	const leafChartKeys = leaves.map((c) => c.chartKey);
+	const leafBaseCellIds = leaves.map((c) => c.baseCellId ?? c.cellId);
+	const leafBarrierGroups = leaves.map((c) => c.barrierGroup ?? '');
+	const leafComponentIds = leaves.map((c) => c.connectedComponentId ?? '');
+	const leafChartAreaScaleM2 = new Float64Array(leafCount);
 	const leafAreasM2 = new Float64Array(leafCount);
 	const leafCentroids = new Float64Array(leafCount * 2);
 	const leafBounds = new Float64Array(leafCount * 4);
+	const leafPolygons: (Polygon2 | null)[] = new Array(leafCount);
+	const leafFaceCount = new Uint32Array(leafCount);
+	const leafFaceRevision = new Uint32Array(leafCount).fill(0x811c9dc5);
 	const leafCoverageRevision = new Uint32Array(leafCount);
 	const leafToPage = new Uint32Array(leafCount);
 	const leafDepth = new Uint8Array(leafCount);
@@ -206,6 +294,8 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 		if (i % STEP === STEP - 1) yield;
 		const cell = leaves[i]!;
 		leafIndexById.set(cell.cellId, i);
+		const chartAreaScale = cell.chartAreaScaleM2 ?? 1;
+		leafChartAreaScaleM2[i] = chartAreaScale;
 		leafAreasM2[i] = cell.coveredAreaM2;
 		const cx = cell.centroidChart[0];
 		const cy = cell.centroidChart[1];
@@ -215,6 +305,8 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 		leafBounds[4 * i + 1] = cell.bounds.vMin;
 		leafBounds[4 * i + 2] = cell.bounds.uMax;
 		leafBounds[4 * i + 3] = cell.bounds.vMax;
+		const poly = Array.isArray(cell.polygon) ? cell.polygon : null;
+		leafPolygons[i] = poly;
 		const gx = Math.floor(cx / RESIDENT_PAGE_SIZE_M);
 		const gy = Math.floor(cy / RESIDENT_PAGE_SIZE_M);
 		let own = byChart.get(cell.chartKey);
@@ -261,6 +353,10 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 
 		let rev = 0x811c9dc5;
 		rev = hashMixStr(rev, cell.chartKey);
+		rev = hashMixStr(rev, leafBaseCellIds[i]!);
+		rev = hashMixStr(rev, leafBarrierGroups[i]!);
+		rev = hashMixStr(rev, leafComponentIds[i]!);
+		rev = hashMixF64(rev, chartAreaScale);
 		rev = hashMixF64(rev, cell.coveredAreaM2);
 		rev = hashMixF64(rev, cx);
 		rev = hashMixF64(rev, cy);
@@ -268,8 +364,79 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 		rev = hashMixF64(rev, cell.bounds.vMin);
 		rev = hashMixF64(rev, cell.bounds.uMax);
 		rev = hashMixF64(rev, cell.bounds.vMax);
+		if (poly) {
+			rev = hashMixU32(rev, poly.length);
+			for (let v = 0; v < poly.length; v++) {
+				rev = hashMixF64(rev, poly[v]![0]);
+				rev = hashMixF64(rev, poly[v]![1]);
+			}
+		}
 		rev = hashMixU32(rev, (depth << 16) | (lx << 8) | ly);
 		leafCoverageRevision[i] = rev;
+	}
+
+	// Fold incident face geometry, adjacency, and proved-seam flags into each leaf's revision.
+	const packedLinks = packedLinksOf(mesh) ?? null;
+	let leafFaceStart: Uint32Array | null = null;
+	let leafFaceOrder: Uint32Array | null = null;
+	if (packedLinks && packedLinks.leaves.length === leafCount) {
+		const { cellA, cellB, edgeStart, edges, acrossProvedSeam } = packedLinks;
+		for (let k = 0; k < cellA.length; k++) {
+			if (k % STEP === STEP - 1) yield;
+			const ia = cellA[k]!;
+			const ib = cellB[k]!;
+			const eStart = edgeStart[k]!;
+			const eEnd = edgeStart[k + 1]!;
+			let fh = 0x811c9dc5;
+			fh = hashMixStr(fh, leafIds[ia]!);
+			fh = hashMixStr(fh, leafIds[ib]!);
+			fh = hashMixU32(fh, acrossProvedSeam[k]!);
+			fh = hashMixU32(fh, eEnd - eStart);
+			for (let e = eStart * 5; e < eEnd * 5; e++) fh = hashMixF64(fh, edges[e]!);
+			leafFaceCount[ia]!++;
+			leafFaceCount[ib]!++;
+			leafFaceRevision[ia] = hashMixU32(leafFaceRevision[ia]!, fh);
+			leafFaceRevision[ib] = hashMixU32(leafFaceRevision[ib]!, fh);
+		}
+		leafFaceStart = new Uint32Array(leafCount + 1);
+		for (let i = 0; i < leafCount; i++)
+			leafFaceStart[i + 1] = leafFaceStart[i]! + leafFaceCount[i]!;
+		const faceCursor = leafFaceStart.slice();
+		leafFaceOrder = new Uint32Array(2 * cellA.length);
+		for (let k = 0; k < cellA.length; k++) {
+			leafFaceOrder[faceCursor[cellA[k]!]!++] = k;
+			leafFaceOrder[faceCursor[cellB[k]!]!++] = k;
+		}
+	} else if (Array.isArray(mesh.faceLinks) && mesh.faceLinks.length > 0) {
+		for (let k = 0; k < mesh.faceLinks.length; k++) {
+			if (k % STEP === STEP - 1) yield;
+			const link = mesh.faceLinks[k]!;
+			const ia = leafIndexById.get(link.cellA);
+			const ib = leafIndexById.get(link.cellB);
+			if (ia === undefined || ib === undefined) continue;
+			let fh = 0x811c9dc5;
+			fh = hashMixStr(fh, link.cellA);
+			fh = hashMixStr(fh, link.cellB);
+			fh = hashMixU32(fh, link.acrossProvedSeam ? 1 : 0);
+			fh = hashMixU32(fh, link.fragments.length);
+			for (const frag of link.fragments) {
+				fh = hashMixF64(fh, frag.lengthM);
+				fh = hashMixF64(fh, frag.startChart[0]);
+				fh = hashMixF64(fh, frag.startChart[1]);
+				fh = hashMixF64(fh, frag.endChart[0]);
+				fh = hashMixF64(fh, frag.endChart[1]);
+			}
+			leafFaceCount[ia]!++;
+			leafFaceCount[ib]!++;
+			leafFaceRevision[ia] = hashMixU32(leafFaceRevision[ia]!, fh);
+			leafFaceRevision[ib] = hashMixU32(leafFaceRevision[ib]!, fh);
+		}
+	}
+	for (let i = 0; i < leafCount; i++) {
+		leafCoverageRevision[i] = hashMixU32(
+			hashMixU32(leafCoverageRevision[i]!, leafFaceCount[i]!),
+			leafFaceRevision[i]!,
+		);
 	}
 
 	// Deterministic page order: chartKey, gridY, gridX.
@@ -321,9 +488,19 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 		pageCount: pages.length,
 		leafIds,
 		leafChartKeys,
+		leafBaseCellIds,
+		leafBarrierGroups,
+		leafComponentIds,
+		leafChartAreaScaleM2,
 		leafAreasM2,
 		leafCentroids,
 		leafBounds,
+		leafPolygons,
+		leafFaceCount,
+		leafFaceRevision,
+		packedLinks,
+		leafFaceStart,
+		leafFaceOrder,
 		leafCoverageRevision,
 		leafToPage,
 		pageLeaves,
@@ -383,7 +560,24 @@ export function diffPageDirectories(
 			old !== undefined &&
 			before.leafCoverageRevision[old] === now.leafCoverageRevision[i] &&
 			before.leafAreasM2[old] === now.leafAreasM2[i] &&
-			before.leafChartKeys[old] === now.leafChartKeys[i]
+			before.leafChartKeys[old] === now.leafChartKeys[i] &&
+			before.leafBaseCellIds[old] === now.leafBaseCellIds[i] &&
+			before.leafBarrierGroups[old] === now.leafBarrierGroups[i] &&
+			before.leafComponentIds[old] === now.leafComponentIds[i] &&
+			before.leafChartAreaScaleM2[old] === now.leafChartAreaScaleM2[i] &&
+			before.leafCentroids[2 * old] === now.leafCentroids[2 * i] &&
+			before.leafCentroids[2 * old + 1] === now.leafCentroids[2 * i + 1] &&
+			before.leafBounds[4 * old] === now.leafBounds[4 * i] &&
+			before.leafBounds[4 * old + 1] === now.leafBounds[4 * i + 1] &&
+			before.leafBounds[4 * old + 2] === now.leafBounds[4 * i + 2] &&
+			before.leafBounds[4 * old + 3] === now.leafBounds[4 * i + 3] &&
+			before.leafFaceCount[old] === now.leafFaceCount[i] &&
+			before.leafFaceRevision[old] === now.leafFaceRevision[i] &&
+			samePolygon(before.leafPolygons[old] ?? null, now.leafPolygons[i] ?? null) &&
+			sameCanonicalIncidentFaces(before, old, now, i) &&
+			before.leafDepth[old] === now.leafDepth[i] &&
+			before.leafLocalX[old] === now.leafLocalX[i] &&
+			before.leafLocalY[old] === now.leafLocalY[i]
 		) {
 			cellThen[i] = old;
 			leafNow[old] = i;
@@ -412,6 +606,9 @@ export function diffPageDirectories(
 		const len = pg.leafEnd - pg.leafStart;
 		if (
 			oldPg.leafEnd - oldPg.leafStart !== len ||
+			oldPg.chartKey !== pg.chartKey ||
+			oldPg.gridX !== pg.gridX ||
+			oldPg.gridY !== pg.gridY ||
 			before.pageCoverageRevision[oldPageId] !== now.pageCoverageRevision[p]
 		) {
 			dirtyPagesList.push(p);

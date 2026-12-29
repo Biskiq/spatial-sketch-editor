@@ -23,10 +23,17 @@ import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/coop
 
 import {
 	WS6_NEUMANN_RECIPE,
+	projectWs6TwoOneRadiiSteps,
 	ws6BandwidthOf,
 	ws6BandwidthTopologyOfSteps,
 	type Ws6BandwidthTopology,
 } from './receiver-bandwidth';
+import {
+	buildResidentPageDirectory,
+	diffPageDirectories,
+	NO_PLACE,
+	type ResidentPageDirectory,
+} from './resident-pages';
 import {
 	createFiniteVolumeGraph,
 	type FiniteVolumeGraph,
@@ -1282,6 +1289,10 @@ export type Ws6OperatorTopology = {
 	readonly edgePair: Uint32Array;
 	readonly edgeLengthM: Float64Array;
 	readonly edgeAcrossM: Float64Array;
+	/** Per-pair edge offset table (`length === pairA.length + 1`) into `pairEdgeOrder`. */
+	readonly pairEdgeStart: Uint32Array;
+	/** Edge indices grouped by pair in original subface order. */
+	readonly pairEdgeOrder: Uint32Array;
 	readonly components: readonly {
 		readonly globalIndices: Int32Array;
 		readonly area: Float64Array;
@@ -1289,6 +1300,8 @@ export type Ws6OperatorTopology = {
 		readonly a: Int32Array;
 		readonly b: Int32Array;
 		readonly pairs: Uint32Array;
+		/** Immutable identity token of this component's internal geometry, faces, barriers, and bandwidth. */
+		readonly kernel: object;
 	}[];
 	readonly componentByIndex: Int32Array;
 	readonly maxComponentSize: number;
@@ -1430,12 +1443,15 @@ export function* ws6OperatorTopologySteps(
 			a: Int32Array.from(pairs, (k) => localIndex[pairA[k]!]!),
 			b: Int32Array.from(pairs, (k) => localIndex[pairB[k]!]!),
 			pairs,
+			kernel: {},
 		};
 	});
 	yield;
 	// Edges by pair, and within a pair as they were given.
-	const from = new Uint32Array(pairA.length + 1);
-	for (let k = 0; k < pairA.length; k++) from[k + 1] = from[k]! + subfaceCount[k]!;
+	const pairEdgeStart = new Uint32Array(pairA.length + 1);
+	for (let k = 0; k < pairA.length; k++)
+		pairEdgeStart[k + 1] = pairEdgeStart[k]! + subfaceCount[k]!;
+	const from = pairEdgeStart.slice();
 	const byPair = new Uint32Array(edges);
 	for (let e = 0; e < edges; e++) byPair[from[edgePair[e]!]!++] = e;
 	yield;
@@ -1464,6 +1480,8 @@ export function* ws6OperatorTopologySteps(
 		edgePair,
 		edgeLengthM: edgeLengthM.slice(0, edges),
 		edgeAcrossM: edgeAcrossM.slice(0, edges),
+		pairEdgeStart,
+		pairEdgeOrder: byPair,
 		components,
 		componentByIndex,
 		maxComponentSize: members.reduce((most, own) => Math.max(most, own.length), 0),
@@ -1491,56 +1509,130 @@ const cachedOperatorsByTopology = new WeakMap<
 	Ws6OperatorTopology,
 	Map<string, Ws6NeumannOperatorResult>
 >();
+const cachedComponentOperators = new WeakMap<
+	object,
+	Map<
+		number,
+		{
+			readonly pairConductances: Float64Array;
+			readonly pcg: OperatorComponent['pcg'];
+		}
+	>
+>();
+
+export type Ws6OperatorAssemblyStats = {
+	readonly rebuiltComponents: number;
+	readonly reusedComponents: number;
+	readonly conductanceEvaluations: number;
+	readonly diagonalRowsAssembled: number;
+};
 
 /** The operator of one root count. */
 export function* ws6OperatorOfTopologySteps(
 	topology: Ws6OperatorTopology,
-	input: Omit<Ws6NeumannOperatorInput, 'cells' | 'subfaces'>,
+	input: Omit<Ws6NeumannOperatorInput, 'cells' | 'subfaces'> & {
+		readonly onAssembly?: (stats: Ws6OperatorAssemblyStats) => void;
+	},
 	skewFaceCount = 0,
 ): Generator<void, Ws6NeumannOperatorResult, void> {
-	const { cells, areas, pairA, pairB, subfaceCount, edgePair, edgeLengthM, edgeAcrossM } = topology;
+	const {
+		cells,
+		areas,
+		pairA,
+		pairB,
+		subfaceCount,
+		edgeLengthM,
+		edgeAcrossM,
+		pairEdgeStart,
+		pairEdgeOrder,
+	} = topology;
 	const { minimumCumulativeRoots } = input;
 	const bandwidth = ws6BandwidthOf(topology.bandwidth, minimumCumulativeRoots, input);
 	if (!bandwidth.ok) return bandwidth;
 	const cacheKey = `${minimumCumulativeRoots}|${bandwidth.bandwidthKey}|${input.arithmeticVersion ?? ''}|${skewFaceCount}|${input.laneOrdering?.join(',') ?? ''}`;
 	let byKey = cachedOperatorsByTopology.get(topology);
 	const cached = byKey?.get(cacheKey);
-	if (cached) return cached;
+	if (cached) {
+		input.onAssembly?.({
+			rebuiltComponents: 0,
+			reusedComponents: topology.components.length,
+			conductanceEvaluations: 0,
+			diagonalRowsAssembled: 0,
+		});
+		return cached;
+	}
 	const { radii } = bandwidth;
 	yield;
-	// Conductances of pairs; the edges of a pair sum.
+	// Conductances and diagonals are assembled per component; unchanged components reuse cached numerics.
 	const conductances = new Float64Array(pairA.length);
-	for (let e = 0; e < edgePair.length; e++) {
-		if (e % 8192 === 8191) yield;
-		const pair = edgePair[e]!;
-		const rA = radii[pairA[pair]!]!;
-		const rB = radii[pairB[pair]!]!;
-		const conductance = ((rA * rA + rB * rB) / 16) * (edgeLengthM[e]! / edgeAcrossM[e]!);
-		if (!(Number.isFinite(conductance) && conductance > 0))
-			return failureResult(
-				'nonpositive-permeable-weight',
-				`WS6 subface ${cells[pairA[pair]!]!.cellId}/${cells[pairB[pair]!]!.cellId} computed a nonpositive or nonfinite conductance.`,
-			);
-		conductances[pair]! += conductance;
-		if (!Number.isFinite(conductances[pair]))
-			return failureResult('numerical-overflow', 'WS6 aggregated conductance overflowed.');
-	}
-	yield;
 	const components: OperatorComponent[] = [];
-	for (const { globalIndices, area, a, b, pairs } of topology.components) {
+	let rebuiltComponents = 0;
+	let reusedComponents = 0;
+	let conductanceEvaluations = 0;
+	let diagonalRowsAssembled = 0;
+	for (let c = 0; c < topology.components.length; c++) {
 		yield;
+		const comp = topology.components[c]!;
+		const { globalIndices, area, a, b, pairs, kernel } = comp;
+		const compCache = cachedComponentOperators.get(kernel);
+		const hit = compCache?.get(minimumCumulativeRoots);
+		if (hit) {
+			for (let j = 0; j < pairs.length; j++) {
+				conductances[pairs[j]!] = hit.pairConductances[j]!;
+			}
+			components.push({ globalIndices, pcg: hit.pcg });
+			reusedComponents++;
+			continue;
+		}
+		rebuiltComponents++;
+		const pairConductances = new Float64Array(pairs.length);
+		for (let j = 0; j < pairs.length; j++) {
+			const pair = pairs[j]!;
+			const eStart = pairEdgeStart[pair]!;
+			const eEnd = pairEdgeStart[pair + 1]!;
+			let sum = 0;
+			for (let m = eStart; m < eEnd; m++) {
+				if ((m & 8191) === 8191) yield;
+				const e = pairEdgeOrder[m]!;
+				const rA = radii[pairA[pair]!]!;
+				const rB = radii[pairB[pair]!]!;
+				const conductance = ((rA * rA + rB * rB) / 16) * (edgeLengthM[e]! / edgeAcrossM[e]!);
+				conductanceEvaluations++;
+				if (!(Number.isFinite(conductance) && conductance > 0))
+					return failureResult(
+						'nonpositive-permeable-weight',
+						`WS6 subface ${cells[pairA[pair]!]!.cellId}/${cells[pairB[pair]!]!.cellId} computed a nonpositive or nonfinite conductance.`,
+					);
+				sum += conductance;
+				if (!Number.isFinite(sum))
+					return failureResult('numerical-overflow', 'WS6 aggregated conductance overflowed.');
+			}
+			conductances[pair] = sum;
+			pairConductances[j] = sum;
+		}
 		const quarter = Float64Array.from(pairs, (k) => 0.25 * conductances[k]!);
 		const diagonal = Float64Array.from(area);
+		diagonalRowsAssembled += area.length;
 		for (let e = 0; e < quarter.length; e++) {
 			diagonal[a[e]!]! += quarter[e]!;
 			diagonal[b[e]!]! += quarter[e]!;
 		}
 		const invalid = diagonal.every(Number.isFinite) ? null : 'invalid-component-diagonal';
-		components.push({
-			globalIndices,
-			pcg: { n: area.length, area, diagonal, a, b, quarter, invalid },
-		});
+		const pcg = { n: area.length, area, diagonal, a, b, quarter, invalid };
+		let byRoots = compCache;
+		if (!byRoots) cachedComponentOperators.set(kernel, (byRoots = new Map()));
+		byRoots.set(minimumCumulativeRoots, { pairConductances, pcg });
+		if (byRoots.size > MAX_CACHED_OPERATORS_PER_TOPOLOGY) {
+			byRoots.delete(byRoots.keys().next().value!);
+		}
+		components.push({ globalIndices, pcg });
 	}
+	input.onAssembly?.({
+		rebuiltComponents,
+		reusedComponents,
+		conductanceEvaluations,
+		diagonalRowsAssembled,
+	});
 	yield;
 	const laneOrdering = input.laneOrdering ? [...input.laneOrdering] : [];
 	const arithmeticVersion = input.arithmeticVersion ?? WS6_OPERATOR_ARITHMETIC;
@@ -1772,15 +1864,574 @@ export type Ws6MeshOperatorInput = {
 	readonly arithmeticVersion?: string;
 	/** What earlier operators of this solve were made of. */
 	readonly kept?: Ws6KeptTopologies;
+	/** Optional per-call observer reporting actual component numerical assembly work. */
+	readonly onAssembly?: (stats: Ws6OperatorAssemblyStats) => void;
 };
 
 type MeshTopology = {
 	readonly mesh: ReceiverMesh;
+	readonly directory: ResidentPageDirectory;
 	/** The barrier group of each leaf where edges between two are closed. */
 	readonly barriers: readonly (string | number)[] | null;
 	readonly topology: Ws6OperatorTopology;
 	readonly skewFaceCount: number;
+	/** Per-component skew face counts aligned with `topology.components`. */
+	readonly componentSkewCounts: Uint32Array;
+	/** Per-pair edge offset table (`length === pairA.length + 1`) into `pairEdgeOrder`. */
+	readonly pairEdgeStart: Uint32Array;
+	/** Edge indices grouped by pair in original subface order. */
+	readonly pairEdgeOrder: Uint32Array;
 };
+
+function buildPairEdgeIndex(
+	pairCount: number,
+	edgePair: Uint32Array,
+	subfaceCount: Uint32Array,
+): { readonly pairEdgeStart: Uint32Array; readonly pairEdgeOrder: Uint32Array } {
+	const pairEdgeStart = new Uint32Array(pairCount + 1);
+	for (let k = 0; k < pairCount; k++) pairEdgeStart[k + 1] = pairEdgeStart[k]! + subfaceCount[k]!;
+	const cursor = pairEdgeStart.slice();
+	const pairEdgeOrder = new Uint32Array(edgePair.length);
+	for (let e = 0; e < edgePair.length; e++) {
+		pairEdgeOrder[cursor[edgePair[e]!]!++] = e;
+	}
+	return { pairEdgeStart, pairEdgeOrder };
+}
+
+function* ws6IncrementalMeshTopologySteps(
+	known: MeshTopology,
+	nowMesh: ReceiverMesh,
+	nowDir: ResidentPageDirectory,
+	leaves: readonly ReceiverCell[],
+	barriers: readonly (string | number)[] | null,
+	barrierOf: ((cellId: string) => string | number) | undefined,
+): Generator<
+	void,
+	| { readonly kind: 'fallback' }
+	| { readonly kind: 'error'; readonly result: Ws6NeumannOperatorResult }
+	| { readonly kind: 'ok'; readonly built: MeshTopology },
+	void
+> {
+	if (Boolean(barriers) !== Boolean(known.barriers)) return { kind: 'fallback' };
+	const diff = diffPageDirectories(known.directory, nowDir);
+	const n = leaves.length;
+	const dirtyOldCompIds = new Set<string>();
+	const dirtyNowCompIds = new Set<string>();
+	for (let oldIdx = 0; oldIdx < diff.leafNow.length; oldIdx++) {
+		if (diff.leafNow[oldIdx] === NO_PLACE) {
+			dirtyOldCompIds.add(known.directory.leafComponentIds[oldIdx]!);
+		}
+	}
+	for (let k = 0; k < diff.dirtyLeaves.length; k++) {
+		dirtyNowCompIds.add(nowDir.leafComponentIds[diff.dirtyLeaves[k]!]!);
+	}
+	if (barriers && known.barriers) {
+		for (let nowIdx = 0; nowIdx < n; nowIdx++) {
+			const oldIdx = diff.cellThen[nowIdx]!;
+			if (oldIdx === NO_PLACE || barriers[nowIdx] !== known.barriers[oldIdx]) {
+				dirtyNowCompIds.add(nowDir.leafComponentIds[nowIdx]!);
+				if (oldIdx !== NO_PLACE) {
+					dirtyOldCompIds.add(known.directory.leafComponentIds[oldIdx]!);
+				}
+			}
+		}
+	}
+	const reusedOldCompOfNowLeaf = new Int32Array(n).fill(-1);
+	const reusedOldComps: number[] = [];
+	const oldTop = known.topology;
+	for (let oldC = 0; oldC < oldTop.components.length; oldC++) {
+		const comp = oldTop.components[oldC]!;
+		let clean = comp.globalIndices.length > 0;
+		for (let j = 0; j < comp.globalIndices.length; j++) {
+			const oldIdx = comp.globalIndices[j]!;
+			const nowIdx = diff.leafNow[oldIdx]!;
+			if (
+				nowIdx === NO_PLACE ||
+				dirtyOldCompIds.has(known.directory.leafComponentIds[oldIdx]!) ||
+				dirtyNowCompIds.has(nowDir.leafComponentIds[nowIdx]!)
+			) {
+				clean = false;
+				break;
+			}
+		}
+		if (clean) {
+			reusedOldComps.push(oldC);
+			for (let j = 0; j < comp.globalIndices.length; j++) {
+				const oldIdx = comp.globalIndices[j]!;
+				reusedOldCompOfNowLeaf[diff.leafNow[oldIdx]!] = oldC;
+			}
+		}
+	}
+	if (reusedOldComps.length === 0) return { kind: 'fallback' };
+	yield;
+
+	const cells: Ws6NeumannCell[] = new Array(n);
+	const cellIndexById = new Map<string, number>();
+	const areas = new Float64Array(n);
+	const s = new Float64Array(n);
+	const dirtyCellGlobal: number[] = [];
+	const dirtyLocalOfGlobal = new Int32Array(n).fill(-1);
+	for (let i = 0; i < n; i++) {
+		if (i % 8192 === 8191) yield;
+		const leaf = leaves[i]!;
+		cellIndexById.set(leaf.cellId, i);
+		if (reusedOldCompOfNowLeaf[i]! >= 0) {
+			const oldIdx = diff.cellThen[i]!;
+			const prevCell = oldTop.cells[oldIdx]!;
+			cells[i] = prevCell;
+			areas[i] = oldTop.areas[oldIdx]!;
+			s[i] = oldTop.bandwidth.s[oldIdx]!;
+		} else {
+			const boundsArea =
+				(leaf.bounds.uMax - leaf.bounds.uMin) * (leaf.bounds.vMax - leaf.bounds.vMin);
+			const nominalSideM = Math.sqrt(Math.max(0, boundsArea) * leaf.chartAreaScaleM2);
+			if (!(Number.isFinite(leaf.coveredAreaM2) && leaf.coveredAreaM2 > 0)) {
+				return {
+					kind: 'error',
+					result: failureResult(
+						'invalid-area',
+						`WS6 cell ${leaf.cellId} area must be finite and positive.`,
+					),
+				};
+			}
+			if (!(Number.isFinite(nominalSideM) && nominalSideM > 0)) {
+				return {
+					kind: 'error',
+					result: failureResult(
+						'invalid-nominal-side',
+						`WS6 cell ${leaf.cellId} nominalSideM must be finite and positive.`,
+					),
+				};
+			}
+			cells[i] = Object.freeze({
+				cellId: leaf.cellId,
+				areaM2: leaf.coveredAreaM2,
+				nominalSideM,
+			});
+			areas[i] = leaf.coveredAreaM2;
+			s[i] = Math.min(nominalSideM, Math.sqrt(leaf.coveredAreaM2));
+			dirtyLocalOfGlobal[i] = dirtyCellGlobal.push(i) - 1;
+		}
+	}
+	yield;
+
+	// Extract permeable subfaces ONLY for dirty components; skip faces internal to reused components.
+	const dirtyEdgeA: number[] = [];
+	const dirtyEdgeB: number[] = [];
+	const dirtyEdgeLengthM: number[] = [];
+	const dirtyEdgeAcrossM: number[] = [];
+	const dirtyEdgeSkew: number[] = [];
+	const faces = receiverFaces(nowMesh);
+	for (let k = 0; k < faces.count; k++) {
+		if (k % 256 === 255) yield;
+		const link = faces.at(k);
+		const ia = cellIndexById.get(link.cellA);
+		const ib = cellIndexById.get(link.cellB);
+		if (ia === undefined || ib === undefined) {
+			return {
+				kind: 'error',
+				result: failureResult(
+					'unknown-face-cell',
+					`WS6 mesh face ${link.cellA}|${link.cellB} references an unknown or non-leaf cell.`,
+				),
+			};
+		}
+		const ca = reusedOldCompOfNowLeaf[ia]!;
+		const cb = reusedOldCompOfNowLeaf[ib]!;
+		if (ca >= 0 && ca === cb) continue;
+		const cellA = leaves[ia]!;
+		const cellB = leaves[ib]!;
+		if (cellA.barrierGroup !== cellB.barrierGroup) continue;
+		if (barrierOf && barrierOf(link.cellA) !== barrierOf(link.cellB)) continue;
+		if (ca >= 0 || cb >= 0) return { kind: 'fallback' };
+		for (const fragment of link.fragments) {
+			const lengthM = fragment.lengthM;
+			if (!(Number.isFinite(lengthM) && lengthM > 0)) {
+				return {
+					kind: 'error',
+					result: failureResult(
+						'invalid-subface-length',
+						`WS6 mesh face ${link.cellA}|${link.cellB} has an invalid fragment length.`,
+					),
+				};
+			}
+			const distA = fragmentCentroidDistance(cellA, fragment);
+			const distB = fragmentCentroidDistance(cellB, fragment);
+			if (
+				!(distA.distanceM > 0) ||
+				!(distB.distanceM > 0) ||
+				!Number.isFinite(distA.distanceM) ||
+				!Number.isFinite(distB.distanceM)
+			) {
+				return {
+					kind: 'error',
+					result: failureResult(
+						'nonpositive-permeable-weight',
+						`WS6 mesh face ${link.cellA}|${link.cellB} has a zero or invalid centroid-to-face distance.`,
+					),
+				};
+			}
+			dirtyEdgeA.push(ia);
+			dirtyEdgeB.push(ib);
+			dirtyEdgeLengthM.push(lengthM);
+			dirtyEdgeAcrossM.push(distA.distanceM + distB.distanceM);
+			dirtyEdgeSkew.push(distA.skew || distB.skew ? 1 : 0);
+		}
+	}
+	yield;
+
+	// Build dirty pairs, dirty union-find components, and dirty 2:1 bandwidth projection ONLY.
+	const dn = dirtyCellGlobal.length;
+	const dirtyKeys = new Float64Array(dirtyEdgeA.length);
+	for (let e = 0; e < dirtyEdgeA.length; e++) {
+		const a = dirtyEdgeA[e]!;
+		const b = dirtyEdgeB[e]!;
+		dirtyKeys[e] = Math.min(a, b) * n + Math.max(a, b);
+	}
+	const sortedDirtyKeys = dirtyKeys.slice().sort();
+	const dirtyPairKeys = sortedDirtyKeys.filter(
+		(key, k) => k === 0 || key !== sortedDirtyKeys[k - 1],
+	);
+	const dirtyPairOfKey = new Map<number, number>();
+	const dirtyPairA = new Uint32Array(dirtyPairKeys.length);
+	const dirtyPairB = new Uint32Array(dirtyPairKeys.length);
+	const dirtyAdj: number[][] = Array.from({ length: dn }, () => []);
+	const dParent = Uint32Array.from({ length: dn }, (_, i) => i);
+	const dFind = (x: number): number => {
+		let root = x;
+		while (dParent[root] !== root) root = dParent[root]!;
+		while (dParent[x] !== root) [x, dParent[x]] = [dParent[x]!, root];
+		return root;
+	};
+	for (let k = 0; k < dirtyPairKeys.length; k++) {
+		const key = dirtyPairKeys[k]!;
+		const gb = key % n;
+		const ga = (key - gb) / n;
+		const la = dirtyLocalOfGlobal[ga]!;
+		const lb = dirtyLocalOfGlobal[gb]!;
+		dirtyPairOfKey.set(key, k);
+		dirtyPairA[k] = ga;
+		dirtyPairB[k] = gb;
+		dirtyAdj[la]!.push(lb);
+		dirtyAdj[lb]!.push(la);
+		const [ra, rb] = [dFind(la), dFind(lb)];
+		dParent[Math.max(ra, rb)] = Math.min(ra, rb);
+	}
+	const dirtyEdgePair = new Uint32Array(dirtyEdgeA.length);
+	const dirtySubfaceCount = new Uint32Array(dirtyPairKeys.length);
+	for (let e = 0; e < dirtyEdgeA.length; e++) {
+		const dp = dirtyPairOfKey.get(dirtyKeys[e]!)!;
+		dirtyEdgePair[e] = dp;
+		dirtySubfaceCount[dp]!++;
+	}
+	const dirtyEdgeIndex = buildPairEdgeIndex(dirtyPairKeys.length, dirtyEdgePair, dirtySubfaceCount);
+	yield;
+
+	// Bandwidth `b`: reuse unchanged components' `b`, project ONLY dirty cells.
+	const b = new Float64Array(n);
+	for (let i = 0; i < n; i++) {
+		if (reusedOldCompOfNowLeaf[i]! >= 0) {
+			b[i] = oldTop.bandwidth.b[diff.cellThen[i]!]!;
+		}
+	}
+	if (dn > 0) {
+		const dirtyIds = dirtyCellGlobal.map((gi) => cells[gi]!.cellId);
+		const dirtyS = Float64Array.from(dirtyCellGlobal, (gi) => s[gi]!);
+		const dirtyB = yield* projectWs6TwoOneRadiiSteps(dirtyIds, dirtyS, dirtyAdj);
+		for (let li = 0; li < dn; li++) b[dirtyCellGlobal[li]!] = dirtyB[li]!;
+	}
+	yield;
+
+	// Group dirty cells into dirty components (ordered by smallest global index).
+	const dirtyCompOfLocal = new Int32Array(dn);
+	const dirtyLocalPos = new Int32Array(dn);
+	const dirtyMembers: number[][] = [];
+	for (let li = 0; li < dn; li++) {
+		const root = dFind(li);
+		const at = root === li ? dirtyMembers.push([]) - 1 : dirtyCompOfLocal[root]!;
+		dirtyCompOfLocal[li] = at;
+		dirtyLocalPos[li] = dirtyMembers[at]!.push(dirtyCellGlobal[li]!) - 1;
+	}
+	const dirtyPairsOfComp: number[][] = dirtyMembers.map(() => []);
+	for (let dp = 0; dp < dirtyPairA.length; dp++) {
+		dirtyPairsOfComp[dirtyCompOfLocal[dirtyLocalOfGlobal[dirtyPairA[dp]!]!]!]!.push(dp);
+	}
+	const dirtySkewOfComp = new Uint32Array(dirtyMembers.length);
+	for (let e = 0; e < dirtyEdgeA.length; e++) {
+		if (dirtyEdgeSkew[e]) {
+			const c = dirtyCompOfLocal[dirtyLocalOfGlobal[dirtyEdgeA[e]!]!]!;
+			dirtySkewOfComp[c]!++;
+		}
+	}
+
+	// Build unified pair list sorted by canonical `min(a,b)*n + max(a,b)`.
+	type PairDesc =
+		| {
+				readonly key: number;
+				readonly a: number;
+				readonly b: number;
+				readonly reused: true;
+				readonly oldPair: number;
+				readonly compSlot: number;
+				readonly localPairIdx: number;
+		  }
+		| {
+				readonly key: number;
+				readonly a: number;
+				readonly b: number;
+				readonly reused: false;
+				readonly dirtyPair: number;
+				readonly compSlot: number;
+				readonly localPairIdx: number;
+		  };
+	type CompEntry =
+		| {
+				readonly reused: true;
+				readonly oldC: number;
+				readonly globalIndices: Int32Array;
+				readonly sameGlobal: boolean;
+				readonly skewCount: number;
+		  }
+		| {
+				readonly reused: false;
+				readonly dirtyC: number;
+				readonly globalIndices: Int32Array;
+				readonly skewCount: number;
+		  };
+
+	const compEntries: CompEntry[] = [];
+	for (const oldC of reusedOldComps) {
+		const oldComp = oldTop.components[oldC]!;
+		const globalIndices = new Int32Array(oldComp.globalIndices.length);
+		let sameGlobal = true;
+		for (let j = 0; j < oldComp.globalIndices.length; j++) {
+			const nowIdx = diff.leafNow[oldComp.globalIndices[j]!]!;
+			globalIndices[j] = nowIdx;
+			if (nowIdx !== oldComp.globalIndices[j]!) sameGlobal = false;
+		}
+		compEntries.push({
+			reused: true,
+			oldC,
+			globalIndices,
+			sameGlobal,
+			skewCount: known.componentSkewCounts[oldC]!,
+		});
+	}
+	for (let dc = 0; dc < dirtyMembers.length; dc++) {
+		compEntries.push({
+			reused: false,
+			dirtyC: dc,
+			globalIndices: Int32Array.from(dirtyMembers[dc]!),
+			skewCount: dirtySkewOfComp[dc]!,
+		});
+	}
+	compEntries.sort((x, y) => x.globalIndices[0]! - y.globalIndices[0]!);
+
+	const pairDescs: PairDesc[] = [];
+	let totalEdges = 0;
+	for (let c = 0; c < compEntries.length; c++) {
+		const entry = compEntries[c]!;
+		if (entry.reused) {
+			const oldComp = oldTop.components[entry.oldC]!;
+			for (let j = 0; j < oldComp.pairs.length; j++) {
+				const oldPair = oldComp.pairs[j]!;
+				const ga = entry.globalIndices[oldComp.a[j]!]!;
+				const gb = entry.globalIndices[oldComp.b[j]!]!;
+				const lo = Math.min(ga, gb);
+				const hi = Math.max(ga, gb);
+				pairDescs.push({
+					key: lo * n + hi,
+					a: lo,
+					b: hi,
+					reused: true,
+					oldPair,
+					compSlot: c,
+					localPairIdx: j,
+				});
+				totalEdges += oldTop.subfaceCount[oldPair]!;
+			}
+		} else {
+			const dPairs = dirtyPairsOfComp[entry.dirtyC]!;
+			for (let j = 0; j < dPairs.length; j++) {
+				const dp = dPairs[j]!;
+				const ga = dirtyPairA[dp]!;
+				const gb = dirtyPairB[dp]!;
+				pairDescs.push({
+					key: ga * n + gb,
+					a: ga,
+					b: gb,
+					reused: false,
+					dirtyPair: dp,
+					compSlot: c,
+					localPairIdx: j,
+				});
+				totalEdges += dirtySubfaceCount[dp]!;
+			}
+		}
+	}
+	pairDescs.sort((x, y) => x.key - y.key);
+	yield;
+
+	const totalPairs = pairDescs.length;
+	const pairA = new Uint32Array(totalPairs);
+	const pairB = new Uint32Array(totalPairs);
+	const subfaceCount = new Uint32Array(totalPairs);
+	const edgePair = new Uint32Array(totalEdges);
+	const edgeLengthM = new Float64Array(totalEdges);
+	const edgeAcrossM = new Float64Array(totalEdges);
+	const pairEdgeStart = new Uint32Array(totalPairs + 1);
+	const pairEdgeOrder = new Uint32Array(totalEdges);
+	const compPairs: Uint32Array[] = compEntries.map(
+		(entry) =>
+			new Uint32Array(
+				entry.reused
+					? oldTop.components[entry.oldC]!.pairs.length
+					: dirtyPairsOfComp[entry.dirtyC]!.length,
+			),
+	);
+	let edgeCursor = 0;
+	for (let k = 0; k < totalPairs; k++) {
+		const desc = pairDescs[k]!;
+		pairA[k] = desc.a;
+		pairB[k] = desc.b;
+		compPairs[desc.compSlot]![desc.localPairIdx] = k;
+		pairEdgeStart[k] = edgeCursor;
+		if (desc.reused) {
+			const eStart = known.pairEdgeStart[desc.oldPair]!;
+			const eEnd = known.pairEdgeStart[desc.oldPair + 1]!;
+			subfaceCount[k] = eEnd - eStart;
+			for (let m = eStart; m < eEnd; m++) {
+				const oldE = known.pairEdgeOrder[m]!;
+				edgePair[edgeCursor] = k;
+				edgeLengthM[edgeCursor] = oldTop.edgeLengthM[oldE]!;
+				edgeAcrossM[edgeCursor] = oldTop.edgeAcrossM[oldE]!;
+				pairEdgeOrder[edgeCursor] = edgeCursor;
+				edgeCursor++;
+			}
+		} else {
+			const eStart = dirtyEdgeIndex.pairEdgeStart[desc.dirtyPair]!;
+			const eEnd = dirtyEdgeIndex.pairEdgeStart[desc.dirtyPair + 1]!;
+			subfaceCount[k] = eEnd - eStart;
+			for (let m = eStart; m < eEnd; m++) {
+				const de = dirtyEdgeIndex.pairEdgeOrder[m]!;
+				edgePair[edgeCursor] = k;
+				edgeLengthM[edgeCursor] = dirtyEdgeLengthM[de]!;
+				edgeAcrossM[edgeCursor] = dirtyEdgeAcrossM[de]!;
+				pairEdgeOrder[edgeCursor] = edgeCursor;
+				edgeCursor++;
+			}
+		}
+	}
+	pairEdgeStart[totalPairs] = edgeCursor;
+	yield;
+
+	const componentByIndex = new Int32Array(n);
+	const componentSkewCounts = new Uint32Array(compEntries.length);
+	let skewFaceCount = 0;
+	let maxComponentSize = 0;
+	const components = compEntries.map((entry, c) => {
+		componentSkewCounts[c] = entry.skewCount;
+		skewFaceCount += entry.skewCount;
+		if (entry.globalIndices.length > maxComponentSize)
+			maxComponentSize = entry.globalIndices.length;
+		for (let j = 0; j < entry.globalIndices.length; j++) {
+			componentByIndex[entry.globalIndices[j]!] = c;
+		}
+		if (entry.reused) {
+			const oldComp = oldTop.components[entry.oldC]!;
+			const pairs = compPairs[c]!;
+			let samePairs = entry.sameGlobal && pairs.length === oldComp.pairs.length;
+			if (samePairs) {
+				for (let j = 0; j < pairs.length; j++) {
+					if (pairs[j] !== oldComp.pairs[j]) {
+						samePairs = false;
+						break;
+					}
+				}
+			}
+			if (samePairs) return oldComp;
+			return {
+				globalIndices: entry.globalIndices,
+				area: oldComp.area,
+				a: oldComp.a,
+				b: oldComp.b,
+				pairs,
+				kernel: oldComp.kernel,
+			};
+		}
+		const pairs = compPairs[c]!;
+		const dPairs = dirtyPairsOfComp[entry.dirtyC]!;
+		return {
+			globalIndices: entry.globalIndices,
+			area: Float64Array.from(entry.globalIndices, (gi) => areas[gi]!),
+			a: Int32Array.from(dPairs, (dp) => dirtyLocalPos[dirtyLocalOfGlobal[dirtyPairA[dp]!]!]!),
+			b: Int32Array.from(dPairs, (dp) => dirtyLocalPos[dirtyLocalOfGlobal[dirtyPairB[dp]!]!]!),
+			pairs,
+			kernel: {},
+		};
+	});
+	yield;
+
+	const frozenCells = Object.freeze(cells);
+	const bwDigest = yield* digestCanonicalTablesSteps(
+		['g4-ws6-bandwidth-topology/v2'],
+		[
+			{
+				count: n,
+				row: (i) => {
+					const cell = frozenCells[i]!;
+					return [cell.cellId, cell.areaM2, cell.nominalSideM, b[i]!];
+				},
+			},
+		],
+	);
+	const bandwidth: Ws6BandwidthTopology = { ok: true, cells: frozenCells, s, b, digest: bwDigest };
+	const digest = yield* digestCanonicalTablesSteps(
+		['g4-ws6-operator-topology/v2', bwDigest],
+		[
+			{
+				count: totalEdges,
+				row: (k) => {
+					const pair = edgePair[k]!;
+					return [pairA[pair]!, pairB[pair]!, edgeLengthM[k]!, edgeAcrossM[k]!];
+				},
+			},
+		],
+	);
+	const topology: Ws6OperatorTopology = {
+		ok: true,
+		cells: frozenCells,
+		cellIndexById,
+		areas,
+		bandwidth,
+		pairA,
+		pairB,
+		subfaceCount,
+		edgePair,
+		edgeLengthM,
+		edgeAcrossM,
+		pairEdgeStart,
+		pairEdgeOrder,
+		components,
+		componentByIndex,
+		maxComponentSize,
+		digest,
+		bytes: 240 * n + 32 * pairA.length + 20 * totalEdges,
+	};
+	return {
+		kind: 'ok',
+		built: {
+			mesh: nowMesh,
+			directory: nowDir,
+			barriers,
+			topology,
+			skewFaceCount,
+			componentSkewCounts,
+			pairEdgeStart,
+			pairEdgeOrder,
+		},
+	};
+}
 
 /**
  * The topologies of a solve: of its field, and of its moments, where edges between two responses
@@ -1789,7 +2440,18 @@ type MeshTopology = {
 export type Ws6KeptTopologies = { open: MeshTopology | null; closed: MeshTopology | null };
 
 export const keptTopologyBytes = ({ open, closed }: Ws6KeptTopologies): number =>
-	(open?.topology.bytes ?? 0) + (closed?.topology.bytes ?? 0);
+	(open
+		? open.topology.bytes +
+			open.pairEdgeStart.byteLength +
+			open.pairEdgeOrder.byteLength +
+			open.componentSkewCounts.byteLength
+		: 0) +
+	(closed
+		? closed.topology.bytes +
+			closed.pairEdgeStart.byteLength +
+			closed.pairEdgeOrder.byteLength +
+			closed.componentSkewCounts.byteLength
+		: 0);
 
 export function createWs6NeumannOperatorFromMesh(
 	input: Ws6MeshOperatorInput,
@@ -1824,6 +2486,22 @@ export function* ws6NeumannOperatorFromMeshSteps(
 		(!barriers || barriers.every((group, i) => group === known.barriers![i]))
 	)
 		return yield* ws6OperatorOfTopologySteps(known.topology, input, known.skewFaceCount);
+	const nowDir = buildResidentPageDirectory(input.mesh);
+	if (known) {
+		const inc = yield* ws6IncrementalMeshTopologySteps(
+			known,
+			input.mesh,
+			nowDir,
+			leaves,
+			barriers,
+			barrierOf,
+		);
+		if (inc.kind === 'error') return inc.result;
+		if (inc.kind === 'ok') {
+			if (kept) kept[slot] = inc.built;
+			return yield* ws6OperatorOfTopologySteps(inc.built.topology, input, inc.built.skewFaceCount);
+		}
+	}
 	const leafById = new Map(leaves.map((cell) => [cell.cellId, cell]));
 	yield;
 	const cells: Ws6NeumannCell[] = [];
@@ -1835,6 +2513,7 @@ export function* ws6NeumannOperatorFromMeshSteps(
 	}
 	yield;
 	const subfaces: Ws6NeumannSubface[] = [];
+	const subfaceSkew: number[] = [];
 	let skewFaceCount = 0;
 	const faces = receiverFaces(input.mesh);
 	for (let k = 0; k < faces.count; k++) {
@@ -1858,7 +2537,8 @@ export function* ws6NeumannOperatorFromMeshSteps(
 				);
 			const distA = fragmentCentroidDistance(cellA, fragment);
 			const distB = fragmentCentroidDistance(cellB, fragment);
-			if (distA.skew || distB.skew) skewFaceCount += 1;
+			const isSkew = distA.skew || distB.skew;
+			if (isSkew) skewFaceCount += 1;
 			if (
 				!(distA.distanceM > 0) ||
 				!(distB.distanceM > 0) ||
@@ -1876,12 +2556,35 @@ export function* ws6NeumannOperatorFromMeshSteps(
 				centerToFaceA: distA.distanceM,
 				centerToFaceB: distB.distanceM,
 			});
+			subfaceSkew.push(isSkew ? 1 : 0);
 		}
 	}
 	yield;
 	const topology = yield* ws6OperatorTopologySteps({ cells, subfaces });
 	if (!topology.ok) return topology;
-	if (kept) kept[slot] = { mesh: input.mesh, barriers, topology, skewFaceCount };
+	const componentSkewCounts = new Uint32Array(topology.components.length);
+	for (let e = 0; e < subfaceSkew.length; e++) {
+		if (subfaceSkew[e]) {
+			const pair = topology.edgePair[e]!;
+			componentSkewCounts[topology.componentByIndex[topology.pairA[pair]!]!]!++;
+		}
+	}
+	const { pairEdgeStart, pairEdgeOrder } = buildPairEdgeIndex(
+		topology.pairA.length,
+		topology.edgePair,
+		topology.subfaceCount,
+	);
+	if (kept)
+		kept[slot] = {
+			mesh: input.mesh,
+			directory: nowDir,
+			barriers,
+			topology,
+			skewFaceCount,
+			componentSkewCounts,
+			pairEdgeStart,
+			pairEdgeOrder,
+		};
 	return yield* ws6OperatorOfTopologySteps(topology, input, skewFaceCount);
 }
 

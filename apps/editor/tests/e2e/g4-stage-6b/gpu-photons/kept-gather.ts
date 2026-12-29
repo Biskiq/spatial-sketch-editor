@@ -2,6 +2,7 @@
 import { GATHER_BATCHES, type GatherRequest, type GatherSetup } from '$lib/render/g4/gather-block';
 import type { ForwardTransportContext } from '$lib/render/g4/forward-surface-address';
 import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
+import { reflectedSourcesOf } from '$lib/render/g4/reflected-gather';
 import { createGpuGatherTracer } from '$lib/render/gpu-photons/gather-tracer';
 import { openDevice, type GpuDevice } from '$lib/render/gpu-view/device';
 import { drainSteps } from '$lib/render/optics/cooperative';
@@ -59,8 +60,16 @@ function breaking(device: GpuDevice, fault: Fault | null): () => void {
 
 type CellsOf = (scene: OpticalScene) => GatherSetup['cells'];
 function gatherer(device: GpuDevice, contexts: readonly ForwardTransportContext[], cellsOf: CellsOf) {
-	const samples = 4;
 	const sources = contexts.map(({ source }) => source).filter(isGatheredSource);
+	const sampleCounts = sources.map((source) =>
+		source.kind === 'distant'
+			? Math.max(...source.irradiance.map(Math.abs)) < 1
+				? 2
+				: 16
+			: source.field.kind === 'uniform'
+				? 4
+				: 8,
+	);
 	return async (tracer: ReturnType<typeof createGpuGatherTracer>, scene: OpticalScene, seed: number, fault: Fault | null = null) => {
 		const { fog, weather, rectEmitters, shading } = contexts[0]!;
 		const setup: GatherSetup = {
@@ -74,22 +83,41 @@ function gatherer(device: GpuDevice, contexts: readonly ForwardTransportContext[
 		};
 		let tell = () => {};
 		const from = performance.now();
-		const held = tracer.gather({ scene, setup, keep: true, samples: sources.map(() => samples), onRoom: () => tell() });
+		const held = tracer.gather({ scene, setup, keep: true, samples: sampleCounts, onRoom: () => tell() });
 		for (let i = 0; i < 3000 && !(held.helpers()[0]?.room! > 0) && !tracer.status().refused; i++) await new Promise((resolve) => setTimeout(resolve, 10));
 		const [helper] = held.helpers();
 		if (!helper) throw new Error(`no-gatherer: ${tracer.status().refused}`);
 		const blocks: Promise<unknown>[] = [];
-		const requests: GatherRequest[] = sources.flatMap((_, source) =>
-			Array.from({ length: Math.ceil(setup.cells.count / 256) }, (_, i) => ({
-				source,
-				from: 256 * i,
-				to: Math.min(setup.cells.count, 256 * (i + 1)),
-				samples,
-				batches: GATHER_BATCHES,
-				batch: null,
-				visit: 0,
-			})),
-		);
+		const reflected = reflectedSourcesOf(sources, shading.values());
+		const requests: GatherRequest[] = [];
+		for (const [source, src] of sources.entries()) {
+			for (let i = 0; i < Math.ceil(setup.cells.count / 256); i++) {
+				requests.push({
+					source,
+					from: 256 * i,
+					to: Math.min(setup.cells.count, 256 * (i + 1)),
+					samples: sampleCounts[source]!,
+					batches: GATHER_BATCHES,
+					batch: null,
+					visit: 0,
+				});
+			}
+			if (reflected.has(src.sourceId)) {
+				for (let batch = 0; batch < GATHER_BATCHES; batch++) {
+					for (let from = 0; from < setup.cells.count; from += 1024) {
+						requests.push({
+							source,
+							from,
+							to: Math.min(from + 1024, setup.cells.count),
+							samples: 2,
+							batches: GATHER_BATCHES,
+							batch,
+							visit: 0,
+						});
+					}
+				}
+			}
+		}
 		const mine = requests.filter((_, i) => fault !== 'mixed' || i % ELSEWHERE > 0);
 		for (const request of mine) {
 			while (helper.room <= 0) await new Promise<void>((resolve) => (tell = resolve));

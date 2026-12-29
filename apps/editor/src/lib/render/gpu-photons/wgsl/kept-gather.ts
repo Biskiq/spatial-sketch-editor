@@ -136,10 +136,11 @@ ${WORDS_WGSL}
 			noteSheet(note, s, oldEvidence[at], oldEvidence[at + 1u], bitcast<f32>(oldEvidence[at + 2u]) * u.scale);
 		}
 	}
-	for (var k = 0u; k < 40u; k++) {
-		planes[u.planes + ${GATHERED_PLANE.moments}u * u.cells + 40u * cell + k] = oldPlanes[u.oldPlanes + ${GATHERED_PLANE.moments}u * u.oldCells + 40u * old + k];
-	}
-	if (u.spare != 0u) {
+	if (u.spare == 0u) {
+		for (var k = 0u; k < 40u; k++) {
+			planes[u.planes + ${GATHERED_PLANE.moments}u * u.cells + 40u * cell + k] = oldPlanes[u.oldPlanes + ${GATHERED_PLANE.moments}u * u.oldCells + 40u * old + k];
+		}
+	} else {
 		for (var c = 0u; c < 3u; c++) {
 			planes[u.planes + ${GATHERED_PLANE.shown}u * u.cells + 3u * cell + c] = oldPlanes[u.oldPlanes + ${GATHERED_PLANE.sky}u * u.oldCells + 3u * old + c];
 		}

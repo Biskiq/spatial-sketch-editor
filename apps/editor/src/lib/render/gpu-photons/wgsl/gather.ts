@@ -1140,7 +1140,7 @@ const KEEP_WGSL = (laws: GatherLaws) => /* wgsl */ `	if (!inBounds) { return; }
 	// What the next World needs to take this cell over: where its rays went, and its own evidence.
 	let own = place.z;
 	let items = own - 1u + ${GATHER_NOTE_WORDS}u * u.planeCells + (3u + 3u * u.noteCells.w) * (8u * cell + batch);
-	if (own > 0u) {
+	if (own > 0u && mirrored == 0u) {
 		for (var w = 0u; w < ${GATHER_NOTE_WORDS}u; w++) {
 			if (passed[w] != 0u) { atomicOr(&roots[own - 1u + ${GATHER_NOTE_WORDS}u * cell + w], passed[w]); }
 		}
@@ -1163,7 +1163,7 @@ const KEEP_WGSL = (laws: GatherLaws) => /* wgsl */ `	if (!inBounds) { return; }
 	for (var s = 0u; s < ${laws.trackedSheets}u; s++) {
 		if (sheetPos[s] == 0u) { continue; }
 		noteSheet(note, s, sheetPos[s], bitcast<u32>(sheetMax[s]), sheetTot[s] * scale);
-		if (own > 0u) {
+		if (own > 0u && mirrored == 0u) {
 			let at = items + 3u + 3u * s;
 			atomicStore(&roots[at], sheetPos[s]);
 			atomicStore(&roots[at + 1u], bitcast<u32>(sheetMax[s]));

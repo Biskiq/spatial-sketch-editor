@@ -1091,34 +1091,41 @@ export async function createResidentLightSolver(
 					): boolean => {
 						if (!a && !b) return true;
 						if (!a || !b) return false;
-						if (kind === 0 && a.seen !== b.seen) return false;
-						if (a.provenance && b.provenance) {
-							const oa = a.provenance.cellOwner(i);
-							const ob = b.provenance.cellOwner(old);
-							if (oa && ob && oa.token === ob.token && oa.slot === ob.slot) return true;
-						}
-						if (old !== i) return false;
-						if (kind === 0) {
+						if (a.seen !== b.seen) return false;
+						// Direct provenance (`a.provenance`) authenticates direct/shown planes and
+						// non-seen moments only. Whenever reflected data is present (kind===0 with
+						// reflected, or kind===1 with seen===true), reflected must also match by
+						// immutable buffer identity.
+						const reflectedPresent = Boolean(a.reflectedBuf || b.reflectedBuf);
+						const sameDirectProv = (() => {
+							if (a.provenance && b.provenance) {
+								const oa = a.provenance.cellOwner(i);
+								const ob = b.provenance.cellOwner(old);
+								if (oa && ob && oa.token === ob.token && oa.slot === ob.slot) return true;
+							}
+							if (old !== i) return false;
 							const dA = a.directBuf.deref();
 							const dB = b.directBuf.deref();
-							if (!dA || dA !== dB || a.directAt !== b.directAt || a.seen !== b.seen) return false;
-							if (a.reflectedBuf || b.reflectedBuf) {
-								const rA = a.reflectedBuf?.deref();
-								const rB = b.reflectedBuf?.deref();
-								if (!rA || rA !== rB || a.reflectedAt !== b.reflectedAt) return false;
-							}
-							return true;
+							return Boolean(dA && dA === dB && a.directAt === b.directAt);
+						})();
+						if (kind === 0) {
+							if (!sameDirectProv) return false;
+							if (!reflectedPresent) return true;
+							if (old !== i) return false;
+							const rA = a.reflectedBuf?.deref();
+							const rB = b.reflectedBuf?.deref();
+							return Boolean(rA && rA === rB && a.reflectedAt === b.reflectedAt);
 						}
 						if (kind === 1) {
 							if (!a.momentsBuf && !b.momentsBuf) return true;
+							if (!a.seen) return sameDirectProv;
+							if (old !== i) return false;
 							const mA = a.momentsBuf?.deref();
 							const mB = b.momentsBuf?.deref();
 							return Boolean(mA && mA === mB && a.momentsAt === b.momentsAt);
 						}
 						if (!a.shownBuf && !b.shownBuf) return true;
-						const sA = a.shownBuf?.deref();
-						const sB = b.shownBuf?.deref();
-						return Boolean(sA && sA === sB && a.shownAt === b.shownAt);
+						return sameDirectProv;
 					};
 					const confirmPartProvenance = (
 						operator: PackedGpuNeumannOperator,
@@ -1525,30 +1532,25 @@ export async function createResidentLightSolver(
 															const ga = nowP.gathered;
 															const gb = prevP.gathered;
 															if (ga.seen !== gb.seen) return false;
-															let gMatch = false;
+															let directMatch = false;
 															if (ga.provenance && gb.provenance) {
 																const oa = ga.provenance.cellOwner(i);
 																const ob = gb.provenance.cellOwner(old);
 																if (oa && ob && oa.token === ob.token && oa.slot === ob.slot)
-																	gMatch = true;
+																	directMatch = true;
 															}
-															if (!gMatch) {
+															if (!directMatch) {
 																if (old !== i) return false;
 																const dA = ga.directBuf.deref();
 																const dB = gb.directBuf.deref();
-																if (
-																	!dA ||
-																	dA !== dB ||
-																	ga.directAt !== gb.directAt ||
-																	ga.seen !== gb.seen
-																)
+																if (!dA || dA !== dB || ga.directAt !== gb.directAt) return false;
+															}
+															if (ga.reflectedBuf || gb.reflectedBuf) {
+																if (old !== i) return false;
+																const rA = ga.reflectedBuf?.deref();
+																const rB = gb.reflectedBuf?.deref();
+																if (!rA || rA !== rB || ga.reflectedAt !== gb.reflectedAt)
 																	return false;
-																if (ga.reflectedBuf || gb.reflectedBuf) {
-																	const rA = ga.reflectedBuf?.deref();
-																	const rB = gb.reflectedBuf?.deref();
-																	if (!rA || rA !== rB || ga.reflectedAt !== gb.reflectedAt)
-																		return false;
-																}
 															}
 														}
 														if (nowP.planar && prevP.planar) {
