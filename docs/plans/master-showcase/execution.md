@@ -4,6 +4,10 @@
 
 The commission sets the pictures, physical behaviours, editable relationships and evidence needed from the estate. The engineering pass follows the completed G4 and creative work. It selects methods, product integration and sequencing. These studies make no production solver, dependency, format, service, Factory or deployment commitments.
 
+**Order.** G4 closes. [One session](three-lights/README.md#one-session-after-g4) then checks [M0 · Three Lights](three-lights/README.md) against it and asks for authorization. M0 is built and launched. This consolidation for House follows, with M0's accepted record as an input. No step starts the next one by itself.
+
+Where M0's [transfer table](three-lights/README.md#what-house-may-inherit) reads qualified, consume that result here and do not commission it again. Where it reads fallback, not delivered or open, commission the work here in full.
+
 ## Read the current implementation first
 
 At [main 44e3ea2ce](https://github.com/Biskiq/spatial-sketch-editor/tree/44e3ea2ce7cc06ca8b3505f69b2cbb73425a8645), the old through-6a baseline substantially understates the engine. Use the current [G4 gate](../t2-light-and-form/g4-programme.md#qualification-contract) and [compute programme](../t2-light-and-form/g4-stage-6b.md#63-ws9-and-ws10-before-ws7).

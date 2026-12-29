@@ -20,7 +20,7 @@
 
 **Kind** follows the first planning rule in the [documentation router](../../README.md#planning-non-trivial-work), and it stands in for a size. **Wire**: the capability exists and lacks its interface. **Extend**: an existing planner, evaluator or format has to grow. **New**: no semantics exist yet. No estimates are given, because nothing here was prototyped in the production code.
 
-IDs are this page's own and never mean a programme milestone, stage or track. Tracks are the repository's own: **T1** World and shared Stage, **T2** surface and light, **T3** Experience, **T4** release, **T5** Studio geometry. Where no document names an owner, the row says so.
+IDs are this page's own and never mean a programme milestone, stage or track. Where a gap below says M2 to M5, it uses the programme's earlier numbering, retired when the plan became returns H1 to H9. None of them is [M0 · Three Lights](../../plans/master-showcase/three-lights/README.md), the public room that now comes first. Tracks are the repository's own: **T1** World and shared Stage, **T2** surface and light, **T3** Experience, **T4** release, **T5** Studio geometry. Where no document names an owner, the row says so.
 
 ## The rules everything inherits
 

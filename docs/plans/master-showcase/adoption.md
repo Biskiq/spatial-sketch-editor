@@ -65,7 +65,7 @@ At consolidation read the current command, operation, runtime and owning test fo
 
 ## Construction register
 
-The first tables identify actual entries and owning evidence. Use these named rows when commissioning the **delta** from those entries. Each row joins an estate need to a test in another World. Every expansion is proposed. Recheck landed operations before writing a new one. [Dossiers](roadmap.md) distinguish artistic completion, the reusable result due and subsequent growth.
+The first tables identify actual entries and owning evidence. Use these named rows when commissioning the **delta** from those entries. Each row joins an estate need to a test in another World. Every expansion is proposed. Recheck landed operations before writing a new one. [M0](three-lights/README.md#what-house-may-inherit) may give Light, Move, Air, Pond and Edition a qualified start. It closes none of the sixteen rows, because each closes with its own independent use. [Dossiers](roadmap.md) distinguish artistic completion, the reusable result due and subsequent growth.
 
 | Key · first use → proof | Start here and identify the gap | Creator outcome and evidence | Close with an independent use |
 |---|---|---|---|

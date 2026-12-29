@@ -2,6 +2,8 @@
 
 [Custody and activation limits](custody.md#delivery) · [T4 design](../t4-release/prepared-release-design.md) · [Exhibits](experience.md) · [Sound](sound.md)
 
+[M0](three-lights/README.md)'s public page is a fixed route inside the app. It is not this reader, opens no `/p` route and satisfies no gate below.
+
 ## Prepare from the first furnished bay
 
 T4 owns the eventual private proof. At H3 exercise its interfaces on an isolated captured closure with named Guides, one free place, an import, registered texture, default material, lamp profile, reversed Travel, pane, roof sound, explicit silent alternative and a stale derivative. If the reader is outstanding, use a build-side inventory and validation rehearsal. Keep independent reader proof open. No live publication or new hosting assumed.

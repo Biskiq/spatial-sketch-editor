@@ -14,6 +14,12 @@ This is a house for a musician who makes prints. In the morning there are two pl
 
 Chopin lends the house its changes of pace, its intimacy and the pause before a return. The architecture belongs to a fictional French orchard. The collection spans generations. Some of the best things here are ordinary.
 
+## First, one room
+
+![Three tall windows, a prism, a basin and a mirror](three-lights/plates/room-view.svg)
+
+**[M0 · Three Lights](three-lights/README.md)** comes before the house. One public room where a visitor moves light and sees what changed. It stands on its own. House may take from it what it proves, and nothing it only assumes.
+
 ## Open the book
 
 | To do this | Start here |
@@ -24,6 +30,7 @@ Chopin lends the house its changes of pace, its intimacy and the pause before a 
 | Source or make | [Source drawer](samples.md) · [Finish book and texture files](materials.md) · [Acquisition and use rights](assets.md) · [48 household candidates](sources-objects.md) |
 | Light and inhabit | [A year of sittings](environment.md) · [Rendering priorities](rendering.md) · [Visit and sound](experience.md) |
 | Test a difficult edit | [Interactive fitting room and evidence](workshop/README.md) · [Creator workflow](creation.md) · [Landscape](site.md) · [Construction register](adoption.md#construction-register) |
+| Begin | [M0 · Three Lights](three-lights/README.md) · [What House may inherit](three-lights/README.md#what-house-may-inherit) · [The session after G4](three-lights/README.md#one-session-after-g4) |
 | Lead production | [Nine cumulative returns](roadmap.md) · [Capability matrix](adoption.md) · [Engineering handoff and research](execution.md) |
 | Verify and retain | [Qualification](qualification.md) · [The private master](custody.md) · [Independent edition](delivery.md) |
 
@@ -33,6 +40,6 @@ Chopin lends the house its changes of pace, its intimacy and the pause before a 
 
 The [programme](roadmap.md) owns the creative sequence. Set out from the metric drawings, register and component book. For colour and atmosphere use the named views with the corrections in the photographic register. Test in motion at ordinary eye level. An illustrated target is not a rendered result. The research shelf preserves proof obligations and candidate methods, with the final engineering pass following G4. Domain contracts continue to govern product meaning.
 
-Build one cumulative, editable World. It can start and finish independently of Chopin’s Study and the Asset Factory. This is the production direction, with construction, asset clearance, actual World qualification and independent delivery ahead. No application implementation, spend, release or activation is authorized by these pages.
+Build one cumulative, editable World after M0, which is a separate small World. House can start and finish independently of Chopin’s Study and the Asset Factory. This is the production direction, with construction, asset clearance, actual World qualification and independent delivery ahead. No application implementation, spend, release or activation is authorized by these pages.
 
 ![Return in rain](plates/rain.jpg)

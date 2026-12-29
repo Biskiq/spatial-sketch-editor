@@ -2,7 +2,7 @@
 
 **Technical reference** · [Index and current status](execution.md). Preserve applicable owner gates and physical tests. Methods, proposed contracts and sequencing below are engineering inputs only. Lettered views and preflight numbers identify test cases at the research cut. They set no estate dimensions, delivery order or asset dependencies.
 
-[Programme](README.md) · [Capability adoption](adoption.md) · [Reconciliation](#before-dispatch) · [First milestone](roadmap.md)
+[Programme](README.md) · [Capability adoption](adoption.md) · [Reconciliation](#before-dispatch) · [First return](roadmap.md)
 
 **Planning cut [398202d2c](https://github.com/Biskiq/spatial-sketch-editor/tree/398202d2cf04a1ae4530620d61ec9865fbab8804), #624.** This is a repository and evidence audit, with no new device runs or World measurements. Read alongside the newer [G4 comparison](execution.md). Never use that assumption as a passed test. The table carries forward [the earlier audit](https://github.com/Biskiq/spatial-sketch-editor/blob/398202d2cf04a1ae4530620d61ec9865fbab8804/docs/plans/master-showcase/baseline.md) and its pinned evidence, including reports whose runners have since retired. [Factory 15855ec](https://github.com/Biskiq/3d-asset-factory/blob/15855ec20f6788365331f4f0e668f1609f1e6f75/docs/research/codevember-2026-retention-plan.md#2-suspension-and-resumption-point) remains the suspension record. Landed means present on the cut. Qualified applies only to the tested witness. A proposed interaction or open branch earns neither.
 
