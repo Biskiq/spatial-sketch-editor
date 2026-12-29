@@ -46,6 +46,7 @@ import {
 	type Ws6MilestoneRequest,
 	ws6PublishedReplyFlags,
 } from '../g4/ws6-delivery';
+import { transferableCausticReport } from '../g4/ws6-transfer-report';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
 import { leaveReceiverGeometry, releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
 import { hasGlass, prepareReceivers } from '../g4/receiver-preparation';
@@ -1441,7 +1442,10 @@ export function createSceneHost(
 								sealedBySource,
 								outcome: 'publication',
 								...(progressFlags ? { flags: progressFlags } : {}),
-								candidate: published,
+								candidate: {
+									...published,
+									report: transferableCausticReport(published.report),
+								},
 							};
 							deliveredGenerationId = published.generation.generationId;
 							if (request.finalSeal) releaseEntry(entry, 'sealed');

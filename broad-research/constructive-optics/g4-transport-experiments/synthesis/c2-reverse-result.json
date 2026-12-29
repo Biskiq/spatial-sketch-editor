@@ -1,0 +1,205 @@
+{
+  "contract": "g4-cp3c2-reverse-gather-evidence/v1",
+  "commit": "c44087b888387062412b5a4feeab266cb7f93605",
+  "comparisons": [
+    {
+      "case": "smooth-sun",
+      "sourceId": "sun",
+      "certified": true,
+      "reason": null,
+      "prefixId": "sun\u0000[\"mesh\",\"pane\"]\u0000",
+      "samplesPerReplicate": 32,
+      "replicates": 8,
+      "sourceSamples": 256,
+      "scatterSamples": 0,
+      "footprintOverlaps": 512,
+      "reverseMs": 3.4377920000001723,
+      "pointMs": 6.780874999999924,
+      "reverse": {
+        "mean": [
+          57.457484444760134,
+          51.06543834440899,
+          38.299669131101325
+        ],
+        "se": [
+          0.011048281006088909,
+          0.016076599967079712,
+          0.01841877389105626
+        ]
+      },
+      "point": {
+        "mean": [
+          57.4751004494507,
+          51.09212602115176,
+          38.31222170787841
+        ],
+        "se": [
+          0.020651142643082897,
+          0.013304332290992508,
+          0.017902897017673447
+        ]
+      },
+      "maxDiffJointSE": 1.2788967256370969,
+      "relativeDiff": [
+        0.0003064980235408151,
+        0.0005223442205502686,
+        0.0003276389678675607
+      ],
+      "matched": true
+    },
+    {
+      "case": "smooth-sky",
+      "sourceId": "sky",
+      "certified": true,
+      "reason": null,
+      "prefixId": "sky\u0000[\"mesh\",\"pane\"]\u0000",
+      "samplesPerReplicate": 65536,
+      "replicates": 8,
+      "sourceSamples": 524288,
+      "scatterSamples": 0,
+      "footprintOverlaps": 143971,
+      "reverseMs": 409.191875,
+      "pointMs": 2263.639167,
+      "reverse": {
+        "mean": [
+          0.21465345464681146,
+          0.21469737153650964,
+          0.21464077904377216
+        ],
+        "se": [
+          0.0013524694465166219,
+          0.0013727033046861468,
+          0.00134889588054217
+        ]
+      },
+      "point": {
+        "mean": [
+          0.21582102636269282,
+          0.21582828628485742,
+          0.21581682843972552
+        ],
+        "se": [
+          0.00035995363987439624,
+          0.00036187142205675895,
+          0.00035988134303193195
+        ]
+      },
+      "maxDiffJointSE": 0.8423949992578397,
+      "relativeDiff": [
+        0.005409907160385874,
+        0.005239881981248575,
+        0.0054492942207322774
+      ],
+      "matched": true
+    },
+    {
+      "case": "rough-sun",
+      "sourceId": "sun",
+      "certified": true,
+      "reason": null,
+      "prefixId": "sun\u0000[\"mesh\",\"pane\"]\u0000",
+      "samplesPerReplicate": 64,
+      "replicates": 8,
+      "sourceSamples": 512,
+      "scatterSamples": 4096,
+      "footprintOverlaps": 6878,
+      "reverseMs": 10.965374999999767,
+      "pointMs": 21.369416000000456,
+      "reverse": {
+        "mean": [
+          46.12095575020411,
+          40.975273988958655,
+          30.71742077043014
+        ],
+        "se": [
+          0.42479587722992346,
+          0.38043746916048843,
+          0.2851055357619098
+        ]
+      },
+      "point": {
+        "mean": [
+          46.129853889362735,
+          41.004748782106866,
+          30.76067609058136
+        ],
+        "se": [
+          0.44627098316337993,
+          0.3976704524223966,
+          0.2962258072908027
+        ]
+      },
+      "maxDiffJointSE": 0.10520862534010089,
+      "relativeDiff": [
+        0.00019289328728345118,
+        0.0007188141379632718,
+        0.0014061888634646165
+      ],
+      "matched": true
+    }
+  ],
+  "footprintChecks": {
+    "vertical": {
+      "expected": 1,
+      "areaM2": 1,
+      "fraction": 0.0625,
+      "pieces": 2
+    },
+    "tiltedParallel": {
+      "expected": 1,
+      "areaM2": 1,
+      "fraction": 0.0625,
+      "pieces": 1
+    },
+    "nonParallelWall": {
+      "expected": 0.75,
+      "areaM2": 0.7499999999999998,
+      "fraction": 0.2884615384615384,
+      "pieces": 2
+    },
+    "outside": {
+      "expected": 0,
+      "areaM2": 0,
+      "fraction": 0,
+      "pieces": 0
+    }
+  },
+  "fallbacks": {
+    "missingSharedPrefix": {
+      "certified": false,
+      "reason": "missing-shared-prefix"
+    },
+    "blocker": {
+      "certified": false,
+      "reason": "scene-has-other-occurrences"
+    }
+  },
+  "production": {
+    "certifiedSky": {
+      "queries": 0,
+      "keptPayloads": 2242,
+      "samplesPerBatch": 2048,
+      "batches": 8,
+      "mean": [
+        0.190034,
+        0.190054,
+        0.190317
+      ],
+      "pointMean": [
+        0.189416,
+        0.189671,
+        0.189466
+      ],
+      "matched": true
+    },
+    "blockedFallback": {
+      "queries": 240
+    }
+  },
+  "limitations": [
+    "Certified path requires a flat receiver cell, one flat thin sheet and no other scene occurrence, fog, rect emitter or distant cloud shadow; other cases return certified=false for the general gather route.",
+    "Source direction, rough-sheet scatter and hero wavelength remain sampled; receiver area is integrated exactly in the receiver plane.",
+    "Production gather-block wiring integrates certified upper-sky direct gathers over a flat upward receiver and preserves each integrated spectral payload; distant sources stay on the point route where eye-path shown radiance is a separate term, and blocked, foggy, rough-sky, tilted or multi-occurrence scenes remain on the general route.",
+    "Reflected gather and general residuals are untouched."
+  ]
+}

@@ -4211,7 +4211,7 @@ async function runProductionSession(
 			// that stayed on the device, and only when a captured stream exists.
 			for (const sourceId of fastPathSources) {
 				yield undefined;
-				const forwardSums = store.readReplicateLeafSums(sourceId, leafIds);
+				const forwardSums = store?.readReplicateLeafSums(sourceId, leafIds) ?? null;
 				const forwardSlots = forwardSums ? replicateSlotValues(targets, forwardSums) : null;
 				if (forwardSums && forwardSlots)
 					replicateTechniques.push({

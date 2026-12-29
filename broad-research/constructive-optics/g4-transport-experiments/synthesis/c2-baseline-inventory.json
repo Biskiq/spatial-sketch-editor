@@ -1,6 +1,6 @@
 {
   "contract": "g4-cp3c2-baseline-inventory-evidence/v1",
-  "commit": "14b8e2eceba7e217b4a6d79313dbe0ea1d16c34f",
+  "commit": "c44087b888387062412b5a4feeab266cb7f93605",
   "scene": "mirrorScene",
   "budget": {
     "replicates": 8,
@@ -22712,7 +22712,7 @@
         "se": 0.19197585393080066,
         "ratio": 2.45431320699036,
         "status": "missed",
-        "cause": "unproven",
+        "cause": "variance",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
@@ -22934,7 +22934,7 @@
         "se": 0.1965184001966784,
         "ratio": 2.521411868762902,
         "status": "missed",
-        "cause": "unproven",
+        "cause": "variance",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
@@ -23156,7 +23156,7 @@
         "se": 0.1954947486179935,
         "ratio": 2.4817057702237726,
         "status": "missed",
-        "cause": "unproven",
+        "cause": "variance",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
@@ -24044,7 +24044,7 @@
         "se": 0.3810434885612204,
         "ratio": 4.8714463161111095,
         "status": "missed",
-        "cause": "unproven",
+        "cause": "variance",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
@@ -24266,7 +24266,7 @@
         "se": 0.38218180183935924,
         "ratio": 4.903549643282917,
         "status": "missed",
-        "cause": "unproven",
+        "cause": "variance",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [
@@ -24488,7 +24488,7 @@
         "se": 0.37794460626521265,
         "ratio": 4.797813326567282,
         "status": "missed",
-        "cause": "unproven",
+        "cause": "variance",
         "dominantTechnique": "forward",
         "scoredRoots": 32768,
         "seeds": [

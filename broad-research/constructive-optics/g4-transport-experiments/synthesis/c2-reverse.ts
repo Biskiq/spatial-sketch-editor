@@ -488,25 +488,43 @@ function integrateReceiverProbe(scene: OpticalScene, floorPath: string): Reverse
 // 4 · production gather-block wiring: certified upper sky uses the reverse
 // integral with zero ray queries and keeps each integrated payload; a blocker
 // refuses certification and stays on the point gather route.
+function productionCells(receiver: ReverseGatherReceiver): GatherCells {
+	const corners: number[] = [];
+	const areas: number[] = [];
+	let total = 0;
+	for (const [a, b, c] of receiver.triangles) {
+		const ab: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+		const ac: Vec3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+		const cross: Vec3 = [
+			ab[1] * ac[2] - ab[2] * ac[1],
+			ab[2] * ac[0] - ab[0] * ac[2],
+			ab[0] * ac[1] - ab[1] * ac[0],
+		];
+		total += 0.5 * Math.hypot(cross[0], cross[1], cross[2]);
+		areas.push(total);
+		corners.push(...a, ...b, ...c);
+	}
+	return {
+		count: 1,
+		names: Uint32Array.of(123),
+		starts: Uint32Array.of(0, receiver.triangles.length),
+		corners: Float64Array.from(corners),
+		areas: Float64Array.from(areas),
+		frames: Float64Array.of(...receiver.normal, receiver.coveredAreaM2),
+		material: Int32Array.of(0),
+		materials: ['rev-floor-mat'],
+		cellIds: [receiver.cellId],
+		occurrencePaths: [receiver.occurrencePath],
+	};
+}
+
 const production: Record<string, unknown> = {};
 {
 	const clean = await buildFixture({ roughness: 0.04 });
 	try {
 		const sheets = drainSteps(gatherSheetsSteps(clean.scene, [{ sourceId: 'sky' }]));
-		const cells: GatherCells = {
-			count: 1,
-			names: Uint32Array.of(123),
-			starts: Uint32Array.of(0, 2),
-			corners: Float64Array.from([
-				-1, 0, 1, 1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, -1, 0, -1,
-			]),
-			areas: Float64Array.of(2, 4),
-			frames: Float64Array.of(0, 1, 0, 4),
-			material: Int32Array.of(0),
-			materials: ['rev-floor-mat'],
-			cellIds: ['floor-cell'],
-			occurrencePaths: [clean.floorPath],
-		};
+		const geometry = floorGeometryNear(clean.scene, clean.floorPath, 0, 0);
+		const cells = productionCells(geometry.receiver);
 		const blocks = openGatherBlocks(clean.scene, sheets, {
 			cells,
 			sources: [clean.sky],
@@ -524,7 +542,17 @@ const production: Record<string, unknown> = {};
 		const mean: [number, number, number] = [0, 0, 0];
 		for (let b = 0; b < GATHER_BATCHES; b++)
 			for (let c = 0; c < 3; c++) mean[c]! += block.sums[(b * 1 + 0) * 3 + c]! / (samples * GATHER_BATCHES);
-		const reference = pointGather(clean.scene, sheets, clean.sky, samples, GATHER_BATCHES, 123);
+		const reference = pointGather(
+			geometry.mesh,
+			geometry.cell,
+			geometry.binding,
+			clean.scene,
+			sheets,
+			clean.sky,
+			samples,
+			GATHER_BATCHES,
+			123,
+		);
 		let matched = true;
 		for (let c = 0; c < 3; c++) {
 			const scale = Math.max(Math.abs(reference.mean[c]!), 1e-9);
@@ -548,22 +576,9 @@ const production: Record<string, unknown> = {};
 	const blocked = await buildFixture({ roughness: 0.04, blocker: true });
 	try {
 		const sheets = drainSteps(gatherSheetsSteps(blocked.scene, [{ sourceId: 'sky' }]));
-		const cells: GatherCells = {
-			count: 1,
-			names: Uint32Array.of(123),
-			starts: Uint32Array.of(0, 2),
-			corners: Float64Array.from([
-				-1, 0, 1, 1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, -1, 0, -1,
-			]),
-			areas: Float64Array.of(2, 4),
-			frames: Float64Array.of(0, 1, 0, 4),
-			material: Int32Array.of(0),
-			materials: ['rev-floor-mat'],
-			cellIds: ['floor-cell'],
-			occurrencePaths: [blocked.floorPath],
-		};
+		const geometry = floorGeometryNear(blocked.scene, blocked.floorPath, 0, 0);
 		const blocks = openGatherBlocks(blocked.scene, sheets, {
-			cells,
+			cells: productionCells(geometry.receiver),
 			sources: [blocked.sky],
 			sheetCount: 1,
 			air: {},
