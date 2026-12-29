@@ -164,7 +164,11 @@ export function raySheetSupportHit(
 	if (Math.abs(exit) <= 1e-12) return null;
 	const t = dot(sub(sheet.centre, at), sheet.normal) / exit;
 	if (!(t > 0)) return null;
-	const point: Vec3 = [at[0] + t * direction[0], at[1] + t * direction[1], at[2] + t * direction[2]];
+	const point: Vec3 = [
+		at[0] + t * direction[0],
+		at[1] + t * direction[1],
+		at[2] + t * direction[2],
+	];
 	const rel = sub(point, sheet.centre);
 	const u = dot(rel, sheet.u);
 	const v = dot(rel, sheet.v);
@@ -251,10 +255,7 @@ export function planarWordPrefix(
 			sheetPath,
 			solidPath,
 			stage: 'source-sheet-solid',
-			dependsOn: [
-				...(sheetPath ? [sourceId, sheetPath] : [sourceId]),
-				solidPath,
-			],
+			dependsOn: [...(sheetPath ? [sourceId, sheetPath] : [sourceId]), solidPath],
 		}
 	);
 }

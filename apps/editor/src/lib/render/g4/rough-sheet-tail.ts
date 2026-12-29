@@ -48,13 +48,11 @@ function clampCosine(cosTheta: number): number {
  * `(1 - F) F^127` is maximised at `F = 127/128`.
  */
 export const ROUGH_SHEET_MAX_TAIL =
-	(1 / ROUGH_SHEET_BOUNCE_LIMIT) * (1 - 1 / ROUGH_SHEET_BOUNCE_LIMIT) ** (ROUGH_SHEET_BOUNCE_LIMIT - 1);
+	(1 / ROUGH_SHEET_BOUNCE_LIMIT) *
+	(1 - 1 / ROUGH_SHEET_BOUNCE_LIMIT) ** (ROUGH_SHEET_BOUNCE_LIMIT - 1);
 
 /** Compute the exact capped rough-sheet tail and a conservative residual bound. */
-export function roughSheetTail(
-	cosTheta: number,
-	roughness: number,
-): RoughSheetTail {
+export function roughSheetTail(cosTheta: number, roughness: number): RoughSheetTail {
 	const c = clampCosine(cosTheta);
 	const base = {
 		contract: 'g4-rough-sheet-tail/v1' as const,
@@ -134,11 +132,7 @@ export function roughSheetTailBound(cosTheta: number, roughness: number): number
 
 /** True when the incidence/roughness pair is a capped rough-sheet crossing. */
 export function isCappedRoughSheet(roughness: number): boolean {
-	return (
-		Number.isFinite(roughness) &&
-		roughness > 0 &&
-		roughness <= DIELECTRIC_SMOOTH_ROUGHNESS
-	);
+	return Number.isFinite(roughness) && roughness > 0 && roughness <= DIELECTRIC_SMOOTH_ROUGHNESS;
 }
 
 /**
@@ -155,5 +149,9 @@ export function roughSheetCloses(
 	const c = clampCosine(cosTheta);
 	if (!(c > 1e-9)) return true;
 	const closed = smoothSheetTransfer(c, roughness, null, null);
-	return Math.abs(closed.transmitProb + closed.reflectProb + roughSheetTail(c, roughness).lostMass - 1) <= allowance;
+	return (
+		Math.abs(
+			closed.transmitProb + closed.reflectProb + roughSheetTail(c, roughness).lostMass - 1,
+		) <= allowance
+	);
 }

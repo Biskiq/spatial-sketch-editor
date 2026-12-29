@@ -788,7 +788,8 @@ export function gatherCell(
 				firstFace.kind === 'thin-sheet' &&
 				isPlanarSheetEligible(firstFace) &&
 				smoothSheetTransfer(1, firstFace.roughness ?? 0, null, null).smooth;
-			if (!isSmoothGroup) gatherFromSource(ctx, sheets, source, point, group, lanes, random, work, deposit);
+			if (!isSmoothGroup)
+				gatherFromSource(ctx, sheets, source, point, group, lanes, random, work, deposit);
 			const [a, b] = [spread(2, k), spread(3, k)];
 			for (const sheet of group)
 				gatherEvenSky(ctx, source, point, sheet, a, b, lanes, random, work, deposit);

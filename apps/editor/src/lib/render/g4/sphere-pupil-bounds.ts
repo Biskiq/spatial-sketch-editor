@@ -129,8 +129,7 @@ export type SpherePupilSample = {
 };
 
 const TWO_PI = 2 * Math.PI;
-const clamp = (value: number, lo: number, hi: number): number =>
-	Math.min(hi, Math.max(lo, value));
+const clamp = (value: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, value));
 
 function finitePositive(value: number, name: string): number {
 	if (!(Number.isFinite(value) && value > 0)) {
@@ -202,7 +201,9 @@ export function sphereTransmissionDeflection(
 	return Math.abs(Math.asin(sinT) - i);
 }
 
-function indexNodes(index: SphereIndexSpec): readonly (SphereIndexNode | { readonly wavelengthNm: null; readonly index: number })[] {
+function indexNodes(
+	index: SphereIndexSpec,
+): readonly (SphereIndexNode | { readonly wavelengthNm: null; readonly index: number })[] {
 	if (typeof index === 'number') {
 		return [{ wavelengthNm: null, index: finitePositive(index, 'index') }];
 	}
@@ -225,7 +226,12 @@ function indexNodes(index: SphereIndexSpec): readonly (SphereIndexNode | { reado
 function branchProbabilityRange(
 	fLo: number,
 	fHi: number,
-	kind: 'entry-reflection' | 'direct-transmission-outside' | 'direct-transmission-inside' | 'reflection-orders-outside' | 'reflection-orders-inside',
+	kind:
+		| 'entry-reflection'
+		| 'direct-transmission-outside'
+		| 'direct-transmission-inside'
+		| 'reflection-orders-outside'
+		| 'reflection-orders-inside',
 	order: number,
 ): readonly [number, number] {
 	const lo = Math.min(fLo, fHi);
@@ -238,9 +244,7 @@ function branchProbabilityRange(
 		return [Math.max(0, 1 - hi), Math.max(0, 1 - lo)];
 	}
 	const p = (f: number) =>
-		kind === 'reflection-orders-outside'
-			? (1 - f) ** 2 * f ** order
-			: (1 - f) * f ** order;
+		kind === 'reflection-orders-outside' ? (1 - f) ** 2 * f ** order : (1 - f) * f ** order;
 	if (kind === 'reflection-orders-outside') {
 		const star = order / (order + 2);
 		const max = Math.max(p(lo), p(hi), star > lo && star < hi ? p(star) : 0);
@@ -251,7 +255,12 @@ function branchProbabilityRange(
 	return [Math.min(p(lo), p(hi)), Math.max(0, max)];
 }
 
-function higherOrderBound(fLo: number, fHi: number, kind: 'outside' | 'inside', order: number): number {
+function higherOrderBound(
+	fLo: number,
+	fHi: number,
+	kind: 'outside' | 'inside',
+	order: number,
+): number {
 	const lo = Math.min(fLo, fHi);
 	const hi = Math.max(fLo, fHi);
 	const p = (f: number) => (kind === 'outside' ? (1 - f) * f ** order : f ** order);
@@ -267,7 +276,10 @@ function annulusBranches(
 	index: number,
 	launch: SpherePupilLaunch,
 	critical: number,
-): { readonly branches: readonly SpherePupilBranch[]; readonly fresnelRange: readonly [number, number] } {
+): {
+	readonly branches: readonly SpherePupilBranch[];
+	readonly fresnelRange: readonly [number, number];
+} {
 	const cosLo = Math.sqrt(Math.max(0, 1 - lo));
 	const cosHi = Math.sqrt(Math.max(0, 1 - hi));
 	const ratio = launch === 'outside' ? index : 1 / index;
@@ -421,13 +433,7 @@ export function spherePupilBounds(input: SpherePupilInput): SpherePupilBounds {
 		for (let k = 0; k < annulusCount; k++) {
 			const lo = k / annulusCount;
 			const hi = (k + 1) / annulusCount;
-			const { branches, fresnelRange } = annulusBranches(
-				lo,
-				hi,
-				node.index,
-				launch,
-				critical,
-			);
+			const { branches, fresnelRange } = annulusBranches(lo, hi, node.index, launch, critical);
 			const support: SpherePupilAnnulus['support'] =
 				lo >= critical && critical < 1
 					? 'tir-trapped'
@@ -521,7 +527,8 @@ export function sampleSpherePupilAnnulus(
 	const count = row.annuli.length;
 	const index = Math.min(count - 1, Math.max(0, Math.floor(clamp(uAnnulus, 0, 1) * count)));
 	const annulus = row.annuli[index]!;
-	const b2 = annulus.b2OverR2Lower + clamp(uWithin, 0, 1) * (annulus.b2OverR2Upper - annulus.b2OverR2Lower);
+	const b2 =
+		annulus.b2OverR2Lower + clamp(uWithin, 0, 1) * (annulus.b2OverR2Upper - annulus.b2OverR2Lower);
 	const tir = b2 > row.criticalB2OverR2;
 	if (tir && !options.includeTir) return null;
 	return {
