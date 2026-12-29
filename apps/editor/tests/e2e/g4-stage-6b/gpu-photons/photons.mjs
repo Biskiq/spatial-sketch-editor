@@ -43,6 +43,9 @@ const LIMITS = {
 /** The same for cells that gather. */
 const GATHER = { apart: 0.02, shown: 1e-4, glossy: 0.002 };
 
+/** The integral's own cells in the planes, off the sums of this thread: the step of a plane's integers. */
+const OWNED = 1e-6;
+
 /** Evidence by sheet, GPU against CPU, as a share of the sheet's own. */
 const SHEETS = 0.01;
 
@@ -96,6 +99,7 @@ const PARTS = {
 	display: LIT.filter((name) => name !== 'profiled'),
 	gather: ['gallery', 'misty'],
 	'gather-repair': ['gallery', 'misty'],
+	'gather-owned': ['gallery'],
 	sheets: null,
 	light: LIT,
 	pilots: LIT,
@@ -234,6 +238,15 @@ try {
 			}
 			failed ||= !result.kinds;
 			console.log(JSON.stringify({ name, gpuMs: Math.round(result.gpuMs), cpuMs: Math.round(result.cpuMs), cells: result.cells, ...result.status }));
+		}
+		// The integral's cells are computed beside the GPU, which has to leave them and only them alone.
+		for (const name of worldsOf('gather-owned')) {
+			for (const { edit, ...sum } of await page.evaluate(([world, cells]) => window.gatherOwned(world, cells), [name, Number(process.env.CELLS ?? 6000)])) {
+				report('gather-owned');
+				const pass = sum.ownedCells > 0 && sum.ownedLit > 0 && sum.worst <= OWNED && sum.othersApart === 0 && sum.apart === 0 && sum.sameNotes && sum.refused === 0;
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gather beside the integral, ${edit}  ${JSON.stringify(sum)}`);
+			}
 		}
 		for (const name of worldsOf('gather-repair')) {
 			const edits = await page.evaluate(([world, cells]) => window.gatherRepaired(world, cells), [name, Number(process.env.CELLS ?? 6000)]);

@@ -3,8 +3,8 @@
  "runs": [
   {
    "run": "gallery",
-   "head": "a4f6ce2f0",
-   "changedFiles": 39,
+   "head": "07071ab0b",
+   "changedFiles": 33,
    "mode": "resident-integrated",
    "salt": null,
    "pose": "gallery",
@@ -16,22 +16,22 @@
     {
      "step": "cold",
      "seconds": {
-      "first": 20.8,
-      "traced": 22.02,
-      "lit": 23.99
+      "first": 25.11,
+      "traced": 26.33,
+      "lit": 28.16
      },
      "objectives": {
-      "flux:base-tile": "3187 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1026 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2043 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
+      "flux:base-tile": "3020 missed, 0 unsupported of 104055",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "990 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1947 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131970,
-      "missed": 6381,
+      "met": 132276,
+      "missed": 6075,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
@@ -45,14 +45,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.009388562795727279,
+      "relativeRms": 0.0071617225872460345,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/572dd751/world:1:9:14:23/2",
+      "generationId": "g4g/20807db3/world:1:9:14:23/2",
       "reason": null
      },
      "gaps": [
@@ -71,12 +71,12 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/572dd751/world:1:9:14:23/2",
-     "drawn": "7575719f9744c0a3",
+     "generation": "g4g/20807db3/world:1:9:14:23/2",
+     "drawn": "cc5d8da4d4f237a8",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 131903,
+      "encodedBytes": 133684,
       "elided": [
        {
         "path": "guideKey",
@@ -92,7 +92,7 @@
        "beamsEvaluated": 5632,
        "cellOverlaps": 751423,
        "fallbackOverlaps": 200134,
-       "elapsedMs": 4999.699999809265,
+       "elapsedMs": 4505.700000762939,
        "flux": [
         13140.490533189848,
         14795.762847007252,
@@ -101,32 +101,32 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 80979.2,
-      "gather-reflected-sum": 40966.4,
-      "planar-cohort": 1975.3,
-      "planar-work": 194.8,
-      "gather-finish": 3854
+      "gather-direct-sum": 76923.1,
+      "gather-reflected-sum": 15643.0,
+      "planar-cohort": 3440.6,
+      "planar-work": 1814.6,
+      "gather-finish": 3618.9
      }
     },
     {
      "step": "preview",
      "seconds": {
-      "first": 1.37,
-      "traced": 2.45,
-      "lit": 2.45
+      "first": 1.36,
+      "traced": 2.28,
+      "lit": 2.28
      },
      "objectives": {
-      "flux:base-tile": "3187 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1026 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2043 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
+      "flux:base-tile": "3020 missed, 0 unsupported of 104055",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "990 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1947 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131970,
-      "missed": 6381,
+      "met": 132276,
+      "missed": 6075,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
@@ -140,14 +140,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.009388562795727279,
+      "relativeRms": 0.0071617225872460345,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/572dd751/world:1:9:14:23/2",
+      "generationId": "g4g/20807db3/world:1:9:14:23/2",
       "reason": null
      },
      "gaps": [
@@ -166,12 +166,12 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/572dd751/world:1:9:14:23/2",
-     "drawn": "e51033e47f98c840",
+     "generation": "g4g/20807db3/world:1:9:14:23/2",
+     "drawn": "bbe22bc775bfd1a3",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 131903,
+      "encodedBytes": 133684,
       "elided": [
        {
         "path": "guideKey",
@@ -187,7 +187,7 @@
        "beamsEvaluated": 5632,
        "cellOverlaps": 751423,
        "fallbackOverlaps": 200134,
-       "elapsedMs": 4999.699999809265,
+       "elapsedMs": 4505.700000762939,
        "flux": [
         13140.490533189848,
         14795.762847007252,
@@ -196,32 +196,32 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 80979.2,
-      "gather-reflected-sum": 40966.4,
-      "planar-cohort": 1975.3,
-      "planar-work": 194.8,
-      "gather-finish": 3854
+      "gather-direct-sum": 76923.1,
+      "gather-reflected-sum": 15643.0,
+      "planar-cohort": 3440.6,
+      "planar-work": 1814.6,
+      "gather-finish": 3618.9
      }
     },
     {
      "step": "stage",
      "seconds": {
-      "first": 1.48,
-      "traced": 2.86,
-      "lit": 2.86
+      "first": 1.49,
+      "traced": 2.41,
+      "lit": 2.41
      },
      "objectives": {
-      "flux:base-tile": "3187 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1026 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2043 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
+      "flux:base-tile": "3020 missed, 0 unsupported of 104055",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "990 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1947 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131970,
-      "missed": 6381,
+      "met": 132276,
+      "missed": 6075,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
@@ -235,14 +235,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.009388562795727279,
+      "relativeRms": 0.0071617225872460345,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/572dd751/world:1:9:14:23/2",
+      "generationId": "g4g/20807db3/world:1:9:14:23/2",
       "reason": null
      },
      "gaps": [
@@ -261,12 +261,12 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/572dd751/world:1:9:14:23/2",
-     "drawn": "7575719f9744c0a3",
+     "generation": "g4g/20807db3/world:1:9:14:23/2",
+     "drawn": "cc5d8da4d4f237a8",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 131903,
+      "encodedBytes": 133684,
       "elided": [
        {
         "path": "guideKey",
@@ -282,7 +282,7 @@
        "beamsEvaluated": 5632,
        "cellOverlaps": 751423,
        "fallbackOverlaps": 200134,
-       "elapsedMs": 4999.699999809265,
+       "elapsedMs": 4505.700000762939,
        "flux": [
         13140.490533189848,
         14795.762847007252,
@@ -291,55 +291,62 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 80979.2,
-      "gather-reflected-sum": 40966.4,
-      "planar-cohort": 1975.3,
-      "planar-work": 194.8,
-      "gather-finish": 3854
+      "gather-direct-sum": 76923.1,
+      "gather-reflected-sum": 15643.0,
+      "planar-cohort": 3440.6,
+      "planar-work": 1814.6,
+      "gather-finish": 3618.9
      }
     },
     {
      "step": "relight",
      "seconds": {
-      "first": 5.1,
-      "traced": 6.02,
-      "lit": 6.02
+      "first": 5.08,
+      "traced": 5.84,
+      "lit": 5.84
      },
      "objectives": {
-      "flux:base-tile": "3197 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1027 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2047 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
+      "flux:base-tile": "3030 missed, 0 unsupported of 104055",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "991 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1950 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131955,
-      "missed": 6396,
+      "met": 132262,
+      "missed": 6089,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
        "flux:chart-component": 68
       },
       "strata": {
-       "required": 72,
+       "required": 79,
        "observed": 19,
        "bounded": 2,
-       "limited": 51
+       "limited": 58
       }
      },
      "fieldNoise": null,
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/572dd751/world:1:9:14:23/3",
+      "generationId": "g4g/20807db3/world:1:9:14:23/3",
       "reason": null
      },
      "gaps": [
-      "dispersive-eye-replay: withheld, drawn"
+      "dispersive-eye-replay: withheld, drawn",
+      "sparse-source:gallery-light-centre: withheld, drawn",
+      "sparse-source:gallery-light-east: withheld, drawn",
+      "sparse-source:gallery-light-west: withheld, drawn",
+      "sparse-source:moon: withheld, drawn",
+      "sparse-source:sky-ground: withheld, drawn",
+      "sparse-source:sky: withheld, drawn",
+      "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/572dd751/world:1:9:14:23/3",
-     "drawn": "74c77703bcba42e7",
+     "generation": "g4g/20807db3/world:1:9:14:23/3",
+     "drawn": "15e44990f77dfc5c",
      "wrongEpochDraws": 0,
      "transportElision": null,
      "planar": null,
@@ -348,45 +355,52 @@
     {
      "step": "camera",
      "seconds": {
-      "first": 0.15,
-      "traced": 1.08,
-      "lit": 1.08
+      "first": 0.16,
+      "traced": 1.23,
+      "lit": 1.23
      },
      "objectives": {
-      "flux:base-tile": "3197 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1027 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2047 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
+      "flux:base-tile": "3030 missed, 0 unsupported of 104055",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "991 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1950 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131955,
-      "missed": 6396,
+      "met": 132262,
+      "missed": 6089,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
        "flux:chart-component": 68
       },
       "strata": {
-       "required": 72,
+       "required": 79,
        "observed": 19,
        "bounded": 2,
-       "limited": 51
+       "limited": 58
       }
      },
      "fieldNoise": null,
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/572dd751/world:1:9:14:23/3",
+      "generationId": "g4g/20807db3/world:1:9:14:23/3",
       "reason": null
      },
      "gaps": [
-      "dispersive-eye-replay: withheld, drawn"
+      "dispersive-eye-replay: withheld, drawn",
+      "sparse-source:gallery-light-centre: withheld, drawn",
+      "sparse-source:gallery-light-east: withheld, drawn",
+      "sparse-source:gallery-light-west: withheld, drawn",
+      "sparse-source:moon: withheld, drawn",
+      "sparse-source:sky-ground: withheld, drawn",
+      "sparse-source:sky: withheld, drawn",
+      "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/572dd751/world:1:9:14:23/3",
-     "drawn": "3d8b17f49c154888",
+     "generation": "g4g/20807db3/world:1:9:14:23/3",
+     "drawn": "62b8abab79e87f67",
      "wrongEpochDraws": 0,
      "transportElision": null,
      "planar": null,
@@ -395,22 +409,22 @@
     {
      "step": "moveglass",
      "seconds": {
-      "first": 14.58,
-      "traced": 15.66,
-      "lit": 17.48
+      "first": 18.89,
+      "traced": 19.81,
+      "lit": 21.64
      },
      "objectives": {
-      "flux:base-tile": "3155 missed, 0 unsupported of 104052",
-      "flux:chart-component": "114 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1031 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2039 missed, 0 unsupported of 26916",
+      "flux:base-tile": "2986 missed, 0 unsupported of 104052",
+      "flux:chart-component": "108 missed, 13 unsupported of 399",
+      "flux:d1-patch": "994 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1940 missed, 0 unsupported of 26916",
       "flux:voted-interior": "0 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138426,
-      "met": 131997,
-      "missed": 6348,
+      "met": 132308,
+      "missed": 6037,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
@@ -424,14 +438,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.009390412811246352,
+      "relativeRms": 0.007162600506013867,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/572dd751/world:1:14:14:28/5",
+      "generationId": "g4g/20807db3/world:1:14:14:28/5",
       "reason": null
      },
      "gaps": [
@@ -450,12 +464,12 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/572dd751/world:1:14:14:28/5",
-     "drawn": "c2dd7377f9c4e053",
+     "generation": "g4g/20807db3/world:1:14:14:28/5",
+     "drawn": "21e2b82e7c01a1ea",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 131080,
+      "encodedBytes": 132927,
       "elided": [
        {
         "path": "guideKey",
@@ -471,7 +485,7 @@
        "beamsEvaluated": 5632,
        "cellOverlaps": 751423,
        "fallbackOverlaps": 200134,
-       "elapsedMs": 5077.399999856949,
+       "elapsedMs": 4218.700000047684,
        "flux": [
         13140.490533189848,
         14795.762847007252,
@@ -480,32 +494,32 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 107862.1,
-      "gather-reflected-sum": 3124.2,
-      "planar-cohort": 2551.3,
-      "planar-work": 167.7,
-      "gather-finish": 3008.7
+      "gather-direct-sum": 76409.1,
+      "gather-reflected-sum": 14089.1,
+      "planar-cohort": 3053.9,
+      "planar-work": 1533.1,
+      "gather-finish": 3856.2
      }
     },
     {
      "step": "undo",
      "seconds": {
-      "first": 9.93,
-      "traced": 11,
-      "lit": 12.98
+      "first": 16.91,
+      "traced": 17.83,
+      "lit": 19.66
      },
      "objectives": {
-      "flux:base-tile": "3187 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1026 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2043 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
+      "flux:base-tile": "3020 missed, 0 unsupported of 104055",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "990 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1947 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131970,
-      "missed": 6381,
+      "met": 132276,
+      "missed": 6075,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
@@ -519,14 +533,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.009388562795727279,
+      "relativeRms": 0.0071617225872460345,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/572dd751/world:1:19:14:33/7",
+      "generationId": "g4g/20807db3/world:1:19:14:33/7",
       "reason": null
      },
      "gaps": [
@@ -545,12 +559,12 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/572dd751/world:1:19:14:33/7",
-     "drawn": "fd71c87d238d07f9",
+     "generation": "g4g/20807db3/world:1:19:14:33/7",
+     "drawn": "089571c391d8eb6f",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 125962,
+      "encodedBytes": 132169,
       "elided": [
        {
         "path": "guideKey",
@@ -566,7 +580,7 @@
        "beamsEvaluated": 5632,
        "cellOverlaps": 751423,
        "fallbackOverlaps": 200134,
-       "elapsedMs": 4036.400000333786,
+       "elapsedMs": 4056.899999856949,
        "flux": [
         13140.490533189848,
         14795.762847007252,
@@ -575,11 +589,11 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 44035.0,
-      "gather-reflected-sum": 6180.8,
-      "planar-cohort": 2844.5,
-      "planar-work": 253.4,
-      "gather-finish": 0.2
+      "gather-direct-sum": 44430.3,
+      "gather-reflected-sum": 14580.3,
+      "planar-cohort": 2979.5,
+      "planar-work": 1620.4,
+      "gather-finish": 2121.1
      }
     }
    ],
@@ -587,8 +601,8 @@
   },
   {
    "run": "gallery-resident-stochastic",
-   "head": "a4f6ce2f0",
-   "changedFiles": 39,
+   "head": "07071ab0b",
+   "changedFiles": 33,
    "mode": "resident-stochastic",
    "salt": null,
    "pose": "gallery",
@@ -600,22 +614,22 @@
     {
      "step": "cold",
      "seconds": {
-      "first": 19.85,
-      "traced": 21.22,
-      "lit": 23.05
+      "first": 20.91,
+      "traced": 22.13,
+      "lit": 23.96
      },
      "objectives": {
-      "flux:base-tile": "3187 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1032 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2047 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
-      "peak:voted-interior": "35 missed, 0 unsupported of 63"
+      "flux:base-tile": "3021 missed, 0 unsupported of 104055",
+      "flux:chart-component": "109 missed, 13 unsupported of 399",
+      "flux:d1-patch": "990 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1947 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
+      "peak:voted-interior": "30 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131934,
-      "missed": 6417,
+      "met": 132252,
+      "missed": 6099,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
@@ -629,14 +643,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.0186614515173569,
+      "relativeRms": 0.010881862606520774,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/258020be/world:1:9:14:23/2",
+      "generationId": "g4g/3fb121f8/world:1:9:14:23/2",
       "reason": null
      },
      "gaps": [
@@ -654,24 +668,24 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/258020be/world:1:9:14:23/2",
-     "drawn": "2e774b14d35c1ce8",
+     "generation": "g4g/3fb121f8/world:1:9:14:23/2",
+     "drawn": "782262b39cf12927",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 129888,
+      "encodedBytes": 128533,
       "elided": [
        {
         "path": "guideKey",
-        "entries": 548245
+        "entries": 548210
        }
       ]
      },
      "planar": null,
      "ms": {
-      "gather-direct-sum": 83391.7,
-      "gather-reflected-sum": 11091.9,
-      "gather-finish": 3271.8
+      "gather-direct-sum": 80331.6,
+      "gather-reflected-sum": 16788.1,
+      "gather-finish": 3186.5
      }
     }
    ],
@@ -679,8 +693,8 @@
   },
   {
    "run": "gallery-incumbent",
-   "head": "a4f6ce2f0",
-   "changedFiles": 39,
+   "head": "07071ab0b",
+   "changedFiles": 33,
    "mode": "incumbent",
    "salt": null,
    "pose": "gallery",
@@ -692,22 +706,22 @@
     {
      "step": "cold",
      "seconds": {
-      "first": 10.74,
-      "traced": 11.66,
-      "lit": 49.05
+      "first": 11.14,
+      "traced": 12.52,
+      "lit": 51.08
      },
      "objectives": {
-      "flux:base-tile": "3181 missed, 0 unsupported of 104043",
-      "flux:chart-component": "114 missed, 0 unsupported of 399",
-      "flux:d1-patch": "1031 missed, 0 unsupported of 6927",
-      "flux:display-footprint": "2046 missed, 0 unsupported of 26913",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
-      "peak:voted-interior": "35 missed, 0 unsupported of 63"
+      "flux:base-tile": "3019 missed, 0 unsupported of 104043",
+      "flux:chart-component": "104 missed, 0 unsupported of 399",
+      "flux:d1-patch": "989 missed, 0 unsupported of 6927",
+      "flux:display-footprint": "1942 missed, 0 unsupported of 26913",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
+      "peak:voted-interior": "30 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138408,
-      "met": 131914,
-      "missed": 6407,
+      "met": 132235,
+      "missed": 6086,
       "unsupported": 0,
       "limited": 87,
       "limitedByFamily": {
@@ -721,14 +735,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.018665640253906983,
+      "relativeRms": 0.010882836108404627,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/d494c382/world:1:9:14:23/3",
+      "generationId": "g4g/b3aa3b0d/world:1:9:14:23/3",
       "reason": null
      },
      "gaps": [
@@ -746,12 +760,12 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/d494c382/world:1:9:14:23/3",
-     "drawn": "0a32f0823eb0bcfe",
+     "generation": "g4g/b3aa3b0d/world:1:9:14:23/3",
+     "drawn": "030273dfb99876d3",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 134546,
+      "encodedBytes": 133782,
       "elided": [
        {
         "path": "guideKey",
@@ -761,9 +775,9 @@
      },
      "planar": null,
      "ms": {
-      "gather-direct-sum": 80625.7,
-      "gather-reflected-sum": 23213.0,
-      "gather-finish": 3659.9
+      "gather-direct-sum": 79334.2,
+      "gather-reflected-sum": 33014.7,
+      "gather-finish": 3787.6
      }
     }
    ],
@@ -771,8 +785,8 @@
   },
   {
    "run": "gallery-preview",
-   "head": "a4f6ce2f0",
-   "changedFiles": 39,
+   "head": "07071ab0b",
+   "changedFiles": 33,
    "mode": "resident-integrated",
    "salt": null,
    "pose": "gallery",
@@ -784,22 +798,22 @@
     {
      "step": "cold",
      "seconds": {
-      "first": 43.49,
-      "traced": 44.72,
-      "lit": 46.24
+      "first": 26.4,
+      "traced": 27.46,
+      "lit": 29.34
      },
      "objectives": {
-      "flux:base-tile": "3187 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1026 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2043 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
+      "flux:base-tile": "3020 missed, 0 unsupported of 104055",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "990 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1947 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131970,
-      "missed": 6381,
+      "met": 132276,
+      "missed": 6075,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
@@ -813,14 +827,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.009396016464372872,
+      "relativeRms": 0.007172129341137403,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/cb36449a/world:1:9:14:23/2",
+      "generationId": "g4g/28aad2bf/world:1:9:14:23/2",
       "reason": null
      },
      "gaps": [
@@ -839,16 +853,16 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/cb36449a/world:1:9:14:23/2",
-     "drawn": "860f8cbdc3889461",
+     "generation": "g4g/28aad2bf/world:1:9:14:23/2",
+     "drawn": "1702e2cec5cc3dd2",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 132101,
+      "encodedBytes": 134681,
       "elided": [
        {
         "path": "guideKey",
-        "entries": 548245
+        "entries": 548210
        }
       ]
      },
@@ -860,7 +874,7 @@
        "beamsEvaluated": 5632,
        "cellOverlaps": 751400,
        "fallbackOverlaps": 200125,
-       "elapsedMs": 5619.800000190735,
+       "elapsedMs": 4836.400000572205,
        "flux": [
         13144.067932360806,
         14794.888454587199,
@@ -869,55 +883,62 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 102275.7,
-      "gather-reflected-sum": 15706.8,
-      "planar-cohort": 2644.9,
-      "planar-work": 183.7,
-      "gather-finish": 4994.7
+      "gather-direct-sum": 76760.7,
+      "gather-reflected-sum": 16728.0,
+      "planar-cohort": 3712.7,
+      "planar-work": 1939.4,
+      "gather-finish": 3415
      }
     },
     {
      "step": "relight",
      "seconds": {
-      "first": 3.81,
-      "traced": 4.27,
-      "lit": 4.27
+      "first": 1.83,
+      "traced": 2.3,
+      "lit": 2.3
      },
      "objectives": {
-      "flux:base-tile": "3197 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1027 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2047 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
+      "flux:base-tile": "3030 missed, 0 unsupported of 104055",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "991 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1950 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131955,
-      "missed": 6396,
+      "met": 132262,
+      "missed": 6089,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
        "flux:chart-component": 68
       },
       "strata": {
-       "required": 71,
+       "required": 78,
        "observed": 19,
        "bounded": 1,
-       "limited": 51
+       "limited": 58
       }
      },
      "fieldNoise": null,
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/cb36449a/world:1:9:14:23/3",
+      "generationId": "g4g/28aad2bf/world:1:9:14:23/3",
       "reason": null
      },
      "gaps": [
-      "dispersive-eye-replay: withheld, drawn"
+      "dispersive-eye-replay: withheld, drawn",
+      "sparse-source:gallery-light-centre: withheld, drawn",
+      "sparse-source:gallery-light-east: withheld, drawn",
+      "sparse-source:gallery-light-west: withheld, drawn",
+      "sparse-source:moon: withheld, drawn",
+      "sparse-source:sky-ground: withheld, drawn",
+      "sparse-source:sky: withheld, drawn",
+      "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/cb36449a/world:1:9:14:23/3",
-     "drawn": "974cc00fc0b7674b",
+     "generation": "g4g/28aad2bf/world:1:9:14:23/3",
+     "drawn": "d279a1a2c598b66e",
      "wrongEpochDraws": 0,
      "transportElision": null,
      "planar": null,
@@ -926,22 +947,22 @@
     {
      "step": "moveglass",
      "seconds": {
-      "first": 11.14,
-      "traced": 12.06,
-      "lit": 13.73
+      "first": 17.26,
+      "traced": 18.02,
+      "lit": 19.85
      },
      "objectives": {
-      "flux:base-tile": "3155 missed, 0 unsupported of 104052",
-      "flux:chart-component": "114 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1031 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2039 missed, 0 unsupported of 26916",
+      "flux:base-tile": "2986 missed, 0 unsupported of 104052",
+      "flux:chart-component": "108 missed, 13 unsupported of 399",
+      "flux:d1-patch": "994 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1940 missed, 0 unsupported of 26916",
       "flux:voted-interior": "0 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138426,
-      "met": 131997,
-      "missed": 6348,
+      "met": 132308,
+      "missed": 6037,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
@@ -955,14 +976,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.009397864899962458,
+      "relativeRms": 0.007173005829177485,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/cb36449a/world:1:14:14:28/5",
+      "generationId": "g4g/28aad2bf/world:1:14:14:28/5",
       "reason": null
      },
      "gaps": [
@@ -981,16 +1002,16 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/cb36449a/world:1:14:14:28/5",
-     "drawn": "6b5abdf491604570",
+     "generation": "g4g/28aad2bf/world:1:14:14:28/5",
+     "drawn": "f6e01a5a7ef82396",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 131698,
+      "encodedBytes": 133328,
       "elided": [
        {
         "path": "guideKey",
-        "entries": 548245
+        "entries": 548210
        }
       ]
      },
@@ -1002,7 +1023,7 @@
        "beamsEvaluated": 5632,
        "cellOverlaps": 751400,
        "fallbackOverlaps": 200125,
-       "elapsedMs": 5359.099999904633,
+       "elapsedMs": 4177.500000476837,
        "flux": [
         13144.067932360806,
         14794.888454587199,
@@ -1011,60 +1032,67 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 52062.5,
-      "gather-reflected-sum": 4947.8,
-      "planar-cohort": 2586.1,
-      "planar-work": 166.2,
-      "gather-finish": 641.9
+      "gather-direct-sum": 45186.0,
+      "gather-reflected-sum": 14681.9,
+      "planar-cohort": 3008.3,
+      "planar-work": 1634.3,
+      "gather-finish": 2161
      }
     },
     {
      "step": "undo",
      "seconds": {
-      "first": 2.51,
-      "traced": 4.19,
-      "lit": 4.19
+      "first": 2.52,
+      "traced": 4.06,
+      "lit": 4.06
      },
      "objectives": {
-      "flux:base-tile": "3187 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1026 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2043 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
+      "flux:base-tile": "3020 missed, 0 unsupported of 104055",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "990 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1947 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131970,
-      "missed": 6381,
+      "met": 132276,
+      "missed": 6075,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
        "flux:chart-component": 68
       },
       "strata": {
-       "required": 71,
+       "required": 78,
        "observed": 19,
        "bounded": 1,
-       "limited": 51
+       "limited": 58
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.009396016464372872,
+      "relativeRms": 0.007172129341137403,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/cb36449a/world:1:19:14:33/6",
+      "generationId": "g4g/28aad2bf/world:1:19:14:33/6",
       "reason": null
      },
      "gaps": [
-      "dispersive-eye-replay: withheld, drawn"
+      "dispersive-eye-replay: withheld, drawn",
+      "sparse-source:gallery-light-centre: withheld, drawn",
+      "sparse-source:gallery-light-east: withheld, drawn",
+      "sparse-source:gallery-light-west: withheld, drawn",
+      "sparse-source:moon: withheld, drawn",
+      "sparse-source:sky-ground: withheld, drawn",
+      "sparse-source:sky: withheld, drawn",
+      "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/cb36449a/world:1:19:14:33/6",
-     "drawn": "5a643e74099048b8",
+     "generation": "g4g/28aad2bf/world:1:19:14:33/6",
+     "drawn": "17038d3babcc901f",
      "wrongEpochDraws": 0,
      "transportElision": null,
      "planar": null,
@@ -1075,8 +1103,8 @@
   },
   {
    "run": "gallery-lost",
-   "head": "a4f6ce2f0",
-   "changedFiles": 39,
+   "head": "07071ab0b",
+   "changedFiles": 33,
    "mode": "resident-integrated",
    "salt": null,
    "pose": "gallery",
@@ -1088,22 +1116,22 @@
     {
      "step": "cold",
      "seconds": {
-      "first": 19.56,
-      "traced": 20.78,
-      "lit": 22.76
+      "first": 26.57,
+      "traced": 27.94,
+      "lit": 29.77
      },
      "objectives": {
-      "flux:base-tile": "3187 missed, 0 unsupported of 104055",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1026 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2043 missed, 0 unsupported of 26919",
-      "flux:voted-interior": "0 missed, 0 unsupported of 63",
+      "flux:base-tile": "3020 missed, 0 unsupported of 104055",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "990 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1947 missed, 0 unsupported of 26919",
+      "flux:voted-interior": "2 missed, 0 unsupported of 63",
       "peak:voted-interior": "9 missed, 0 unsupported of 63"
      },
      "accuracy": {
       "objectives": 138432,
-      "met": 131970,
-      "missed": 6381,
+      "met": 132276,
+      "missed": 6075,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
@@ -1117,14 +1145,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.009388562795727279,
+      "relativeRms": 0.0071617225872460345,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/fbb61035/world:1:9:14:23/2",
+      "generationId": "g4g/752384f6/world:1:9:14:23/2",
       "reason": null
      },
      "gaps": [
@@ -1143,16 +1171,16 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/fbb61035/world:1:9:14:23/2",
-     "drawn": "101467db3764569f",
+     "generation": "g4g/752384f6/world:1:9:14:23/2",
+     "drawn": "1edb702170d7768d",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 130416,
+      "encodedBytes": 134388,
       "elided": [
        {
         "path": "guideKey",
-        "entries": 548210
+        "entries": 548245
        }
       ]
      },
@@ -1164,7 +1192,7 @@
        "beamsEvaluated": 5632,
        "cellOverlaps": 751423,
        "fallbackOverlaps": 200134,
-       "elapsedMs": 5010.700000047684,
+       "elapsedMs": 5006,
        "flux": [
         13140.490533189848,
         14795.762847007252,
@@ -1173,32 +1201,32 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 80966.5,
-      "gather-reflected-sum": 9174.6,
-      "planar-cohort": 2210.7,
-      "planar-work": 172.5,
-      "gather-finish": 3651.3
+      "gather-direct-sum": 79428.9,
+      "gather-reflected-sum": 15898.3,
+      "planar-cohort": 3214.1,
+      "planar-work": 1525.9,
+      "gather-finish": 4015.5
      }
     },
     {
      "step": "losemid",
      "seconds": {
-      "first": 25.82,
-      "traced": 27.04,
-      "lit": 29.03
+      "first": 32.41,
+      "traced": 33.78,
+      "lit": 35.61
      },
      "objectives": {
-      "flux:base-tile": "3291 missed, 0 unsupported of 104079",
-      "flux:chart-component": "116 missed, 13 unsupported of 399",
-      "flux:d1-patch": "1026 missed, 0 unsupported of 6933",
-      "flux:display-footprint": "2054 missed, 0 unsupported of 26925",
-      "flux:voted-interior": "0 missed, 0 unsupported of 60",
+      "flux:base-tile": "3112 missed, 0 unsupported of 104079",
+      "flux:chart-component": "107 missed, 13 unsupported of 399",
+      "flux:d1-patch": "989 missed, 0 unsupported of 6933",
+      "flux:display-footprint": "1958 missed, 0 unsupported of 26925",
+      "flux:voted-interior": "2 missed, 0 unsupported of 60",
       "peak:voted-interior": "9 missed, 0 unsupported of 60"
      },
      "accuracy": {
       "objectives": 138456,
-      "met": 131879,
-      "missed": 6496,
+      "met": 132198,
+      "missed": 6177,
       "unsupported": 13,
       "limited": 68,
       "limitedByFamily": {
@@ -1212,14 +1240,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.009388661267906034,
+      "relativeRms": 0.007161830625470103,
       "target": 0.05,
       "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/e1fe215d/world:2:9:14:23/2",
+      "generationId": "g4g/ffd7ad8f/world:2:9:14:23/2",
       "reason": null
      },
      "gaps": [
@@ -1238,16 +1266,16 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/e1fe215d/world:2:9:14:23/2",
-     "drawn": "1e7690436bdf7c57",
+     "generation": "g4g/ffd7ad8f/world:2:9:14:23/2",
+     "drawn": "ab7d58bf5ee7fcf3",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 130996,
+      "encodedBytes": 134859,
       "elided": [
        {
         "path": "guideKey",
-        "entries": 548210
+        "entries": 548245
        }
       ]
      },
@@ -1259,7 +1287,7 @@
        "beamsEvaluated": 5632,
        "cellOverlaps": 751423,
        "fallbackOverlaps": 200134,
-       "elapsedMs": 4772.700000286102,
+       "elapsedMs": 4661.900000572205,
        "flux": [
         13140.490533189848,
         14795.762847007252,
@@ -1268,11 +1296,11 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 75741.6,
-      "gather-reflected-sum": 15846.5,
-      "planar-cohort": 2250.5,
-      "planar-work": 174.7,
-      "gather-finish": 2779.1
+      "gather-direct-sum": 76164.4,
+      "gather-reflected-sum": 16170.8,
+      "planar-cohort": 3612.1,
+      "planar-work": 1865.3,
+      "gather-finish": 3442.6
      }
     }
    ],
@@ -1282,8 +1310,8 @@
   },
   {
    "run": "hall",
-   "head": "a4f6ce2f0",
-   "changedFiles": 39,
+   "head": "07071ab0b",
+   "changedFiles": 33,
    "mode": "resident-integrated",
    "salt": null,
    "pose": "hall",
@@ -1295,22 +1323,22 @@
     {
      "step": "cold",
      "seconds": {
-      "first": 38.62,
-      "traced": 41.52,
-      "lit": 45.64
+      "first": 47.06,
+      "traced": 50,
+      "lit": 54.28
      },
      "objectives": {
-      "flux:base-tile": "5411 missed, 0 unsupported of 132654",
-      "flux:chart-component": "262 missed, 24 unsupported of 630",
-      "flux:d1-patch": "3277 missed, 0 unsupported of 31395",
-      "flux:display-footprint": "4671 missed, 0 unsupported of 110454",
-      "flux:voted-interior": "10 missed, 0 unsupported of 144",
-      "peak:voted-interior": "55 missed, 0 unsupported of 144"
+      "flux:base-tile": "4953 missed, 0 unsupported of 132654",
+      "flux:chart-component": "240 missed, 24 unsupported of 630",
+      "flux:d1-patch": "3150 missed, 0 unsupported of 31395",
+      "flux:display-footprint": "4260 missed, 0 unsupported of 110454",
+      "flux:voted-interior": "14 missed, 0 unsupported of 144",
+      "peak:voted-interior": "51 missed, 0 unsupported of 144"
      },
      "accuracy": {
       "objectives": 275421,
-      "met": 261606,
-      "missed": 13686,
+      "met": 262624,
+      "missed": 12668,
       "unsupported": 24,
       "limited": 105,
       "limitedByFamily": {
@@ -1324,14 +1352,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.08254005859292526,
+      "relativeRms": 0.04072195968009068,
       "target": 0.05,
-      "met": false,
+      "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/5f8eeea2/world:1:9:16:25/2",
+      "generationId": "g4g/e27abde0/world:1:9:16:25/2",
       "reason": null
      },
      "gaps": [
@@ -1354,16 +1382,16 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/5f8eeea2/world:1:9:16:25/2",
-     "drawn": "2481729367fb7c0f",
+     "generation": "g4g/e27abde0/world:1:9:16:25/2",
+     "drawn": "e77630e58d693bb9",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 170767,
+      "encodedBytes": 171883,
       "elided": [
        {
         "path": "guideKey",
-        "entries": 742275
+        "entries": 742339
        }
       ]
      },
@@ -1375,7 +1403,7 @@
        "beamsEvaluated": 3328,
        "cellOverlaps": 75345,
        "fallbackOverlaps": 62171,
-       "elapsedMs": 1250.2000002861023,
+       "elapsedMs": 1166.2999997138977,
        "flux": [
         1134.6887388993055,
         1227.0839375257492,
@@ -1384,32 +1412,32 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 169607.7,
-      "gather-reflected-sum": 24434.4,
-      "planar-cohort": 2519.3,
-      "planar-work": 89.8,
-      "gather-finish": 9714.2
+      "gather-direct-sum": 179923.0,
+      "gather-reflected-sum": 26952.4,
+      "planar-cohort": 1642.3,
+      "planar-work": 755.7,
+      "gather-finish": 12052.8
      }
     },
     {
      "step": "preview",
      "seconds": {
-      "first": 1.3,
-      "traced": 3.66,
-      "lit": 3.66
+      "first": 1.13,
+      "traced": 2.98,
+      "lit": 2.98
      },
      "objectives": {
-      "flux:base-tile": "5411 missed, 0 unsupported of 132654",
-      "flux:chart-component": "262 missed, 24 unsupported of 630",
-      "flux:d1-patch": "3277 missed, 0 unsupported of 31395",
-      "flux:display-footprint": "4671 missed, 0 unsupported of 110454",
-      "flux:voted-interior": "10 missed, 0 unsupported of 144",
-      "peak:voted-interior": "55 missed, 0 unsupported of 144"
+      "flux:base-tile": "4953 missed, 0 unsupported of 132654",
+      "flux:chart-component": "240 missed, 24 unsupported of 630",
+      "flux:d1-patch": "3150 missed, 0 unsupported of 31395",
+      "flux:display-footprint": "4260 missed, 0 unsupported of 110454",
+      "flux:voted-interior": "14 missed, 0 unsupported of 144",
+      "peak:voted-interior": "51 missed, 0 unsupported of 144"
      },
      "accuracy": {
       "objectives": 275421,
-      "met": 261606,
-      "missed": 13686,
+      "met": 262624,
+      "missed": 12668,
       "unsupported": 24,
       "limited": 105,
       "limitedByFamily": {
@@ -1423,14 +1451,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.08254005859292526,
+      "relativeRms": 0.04072195968009068,
       "target": 0.05,
-      "met": false,
+      "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/5f8eeea2/world:1:9:16:25/2",
+      "generationId": "g4g/e27abde0/world:1:9:16:25/2",
       "reason": null
      },
      "gaps": [
@@ -1453,16 +1481,16 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/5f8eeea2/world:1:9:16:25/2",
-     "drawn": "aa1ac24049b8e954",
+     "generation": "g4g/e27abde0/world:1:9:16:25/2",
+     "drawn": "0e761588aef7057c",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 170767,
+      "encodedBytes": 171883,
       "elided": [
        {
         "path": "guideKey",
-        "entries": 742275
+        "entries": 742339
        }
       ]
      },
@@ -1474,7 +1502,7 @@
        "beamsEvaluated": 3328,
        "cellOverlaps": 75345,
        "fallbackOverlaps": 62171,
-       "elapsedMs": 1250.2000002861023,
+       "elapsedMs": 1166.2999997138977,
        "flux": [
         1134.6887388993055,
         1227.0839375257492,
@@ -1483,32 +1511,32 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 169607.7,
-      "gather-reflected-sum": 24434.4,
-      "planar-cohort": 2519.3,
-      "planar-work": 89.8,
-      "gather-finish": 9714.2
+      "gather-direct-sum": 179923.0,
+      "gather-reflected-sum": 26952.4,
+      "planar-cohort": 1642.3,
+      "planar-work": 755.7,
+      "gather-finish": 12052.8
      }
     },
     {
      "step": "stage",
      "seconds": {
-      "first": 1.25,
-      "traced": 3.25,
-      "lit": 3.25
+      "first": 1.23,
+      "traced": 3.22,
+      "lit": 3.22
      },
      "objectives": {
-      "flux:base-tile": "5411 missed, 0 unsupported of 132654",
-      "flux:chart-component": "262 missed, 24 unsupported of 630",
-      "flux:d1-patch": "3277 missed, 0 unsupported of 31395",
-      "flux:display-footprint": "4671 missed, 0 unsupported of 110454",
-      "flux:voted-interior": "10 missed, 0 unsupported of 144",
-      "peak:voted-interior": "55 missed, 0 unsupported of 144"
+      "flux:base-tile": "4953 missed, 0 unsupported of 132654",
+      "flux:chart-component": "240 missed, 24 unsupported of 630",
+      "flux:d1-patch": "3150 missed, 0 unsupported of 31395",
+      "flux:display-footprint": "4260 missed, 0 unsupported of 110454",
+      "flux:voted-interior": "14 missed, 0 unsupported of 144",
+      "peak:voted-interior": "51 missed, 0 unsupported of 144"
      },
      "accuracy": {
       "objectives": 275421,
-      "met": 261606,
-      "missed": 13686,
+      "met": 262624,
+      "missed": 12668,
       "unsupported": 24,
       "limited": 105,
       "limitedByFamily": {
@@ -1522,14 +1550,14 @@
       }
      },
      "fieldNoise": {
-      "relativeRms": 0.08254005859292526,
+      "relativeRms": 0.04072195968009068,
       "target": 0.05,
-      "met": false,
+      "met": true,
       "contrasts": 7
      },
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/5f8eeea2/world:1:9:16:25/2",
+      "generationId": "g4g/e27abde0/world:1:9:16:25/2",
       "reason": null
      },
      "gaps": [
@@ -1552,16 +1580,16 @@
       "sparse-source:sky: withheld, drawn",
       "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/5f8eeea2/world:1:9:16:25/2",
-     "drawn": "2481729367fb7c0f",
+     "generation": "g4g/e27abde0/world:1:9:16:25/2",
+     "drawn": "e77630e58d693bb9",
      "wrongEpochDraws": 0,
      "transportElision": {
       "limitBytes": 262144,
-      "encodedBytes": 170767,
+      "encodedBytes": 171883,
       "elided": [
        {
         "path": "guideKey",
-        "entries": 742275
+        "entries": 742339
        }
       ]
      },
@@ -1573,7 +1601,7 @@
        "beamsEvaluated": 3328,
        "cellOverlaps": 75345,
        "fallbackOverlaps": 62171,
-       "elapsedMs": 1250.2000002861023,
+       "elapsedMs": 1166.2999997138977,
        "flux": [
         1134.6887388993055,
         1227.0839375257492,
@@ -1582,55 +1610,63 @@
       }
      ],
      "ms": {
-      "gather-direct-sum": 169607.7,
-      "gather-reflected-sum": 24434.4,
-      "planar-cohort": 2519.3,
-      "planar-work": 89.8,
-      "gather-finish": 9714.2
+      "gather-direct-sum": 179923.0,
+      "gather-reflected-sum": 26952.4,
+      "planar-cohort": 1642.3,
+      "planar-work": 755.7,
+      "gather-finish": 12052.8
      }
     },
     {
      "step": "relight",
      "seconds": {
-      "first": 12.57,
-      "traced": 15.03,
-      "lit": 15.03
+      "first": 12.87,
+      "traced": 15.18,
+      "lit": 15.18
      },
      "objectives": {
-      "flux:base-tile": "5429 missed, 0 unsupported of 132654",
-      "flux:chart-component": "262 missed, 24 unsupported of 630",
-      "flux:d1-patch": "3287 missed, 0 unsupported of 31395",
-      "flux:display-footprint": "4690 missed, 0 unsupported of 110454",
-      "flux:voted-interior": "10 missed, 0 unsupported of 144",
-      "peak:voted-interior": "55 missed, 0 unsupported of 144"
+      "flux:base-tile": "4965 missed, 0 unsupported of 132654",
+      "flux:chart-component": "240 missed, 24 unsupported of 630",
+      "flux:d1-patch": "3161 missed, 0 unsupported of 31395",
+      "flux:display-footprint": "4267 missed, 0 unsupported of 110454",
+      "flux:voted-interior": "14 missed, 0 unsupported of 144",
+      "peak:voted-interior": "51 missed, 0 unsupported of 144"
      },
      "accuracy": {
       "objectives": 275421,
-      "met": 261559,
-      "missed": 13733,
+      "met": 262594,
+      "missed": 12698,
       "unsupported": 24,
       "limited": 105,
       "limitedByFamily": {
        "flux:chart-component": 105
       },
       "strata": {
-       "required": 101,
+       "required": 109,
        "observed": 22,
        "bounded": 5,
-       "limited": 74
+       "limited": 82
       }
      },
      "fieldNoise": null,
      "outcome": {
       "outcome": "drawn",
-      "generationId": "g4g/5f8eeea2/world:1:9:16:25/3",
+      "generationId": "g4g/e27abde0/world:1:9:16:25/3",
       "reason": null
      },
      "gaps": [
-      "dispersive-eye-replay: withheld, drawn"
+      "dispersive-eye-replay: withheld, drawn",
+      "sparse-source:hall-lamp-east: withheld, drawn",
+      "sparse-source:hall-lamp-gallery: withheld, drawn",
+      "sparse-source:hall-lamp-west: withheld, drawn",
+      "sparse-source:hall-west-fixture: withheld, drawn",
+      "sparse-source:moon: withheld, drawn",
+      "sparse-source:sky-ground: withheld, drawn",
+      "sparse-source:sky: withheld, drawn",
+      "sparse-source:sun: withheld, drawn"
      ],
-     "generation": "g4g/5f8eeea2/world:1:9:16:25/3",
-     "drawn": "911749206f6a0e94",
+     "generation": "g4g/e27abde0/world:1:9:16:25/3",
+     "drawn": "2c3135cdc20cbae1",
      "wrongEpochDraws": 0,
      "transportElision": null,
      "planar": null,

@@ -132,6 +132,16 @@ export type CausticBudget = {
 	readonly cellsByArea?: boolean;
 	/** WS9 · fixed numbers of paths for each source and glass object. */
 	readonly pathBudgets?: boolean;
+	/**
+	 * Whole multiple of the samples that receivers gather. More roots leave those as they are, so a
+	 * replay that asks why gathered light missed its goal has to ask for more of them too.
+	 */
+	readonly gatherScale?: number;
+	/**
+	 * How many times the roots of the others the one source that makes most of the noise of the field
+	 * may have, where the field misses its target without them. 1 when absent.
+	 */
+	readonly dominantRootsScale?: number;
 	/** G4's worker CPU residency ceiling (ADR §7: 128 MiB). */
 	readonly cpuBytes: number;
 	readonly maxBounces: number;
@@ -144,6 +154,7 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	pathBudgets: true,
 	replicates: 8,
 	rootsPerReplicate: 32_768,
+	dominantRootsScale: 4,
 	sliceRoots: 256,
 	cellSizeM: 0.125,
 	maxLeaves: 131_072,
@@ -353,6 +364,8 @@ export type CausticAllocationReport = {
 	readonly budgetCapped: boolean;
 	/** Cells the design settled on, and what they cost with their support; sizes the updates. */
 	readonly receiver: { readonly leaves: number; readonly bytes: number };
+	/** What its pilots say of the field, for when the lights change their strength. */
+	readonly fieldPilot?: import('./ws6-field-targets').Ws6FieldPilot;
 	/** Slices of the design stage; the production run that follows adds its own to them. */
 	readonly sliceTelemetry?: SliceClockStats;
 };

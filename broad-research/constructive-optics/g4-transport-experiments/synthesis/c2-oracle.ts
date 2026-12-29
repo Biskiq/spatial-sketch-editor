@@ -112,11 +112,12 @@ const leafAt = (() => {
 	};
 })();
 
-/** Light by replicate, cell and way. The extra ways hold what the two ownership rules would take. */
-const [EXACT, BROAD] = [W, W + 1];
-const field = (replicates: number) => new Float64Array(replicates * L * (W + 2) * 3);
+/** Light by replicate, cell and way. The extra ways hold what the two ownership rules would take, by way too. */
+const [EXACT, BROAD] = [W, 2 * W];
+const SLOTS = 3 * W;
+const field = (replicates: number) => new Float64Array(replicates * L * SLOTS * 3);
 const add = (into: Float64Array, r: number, leaf: number, way: number, rgb: ArrayLike<number>, scale = 1) => {
-	const at = ((r * L + leaf) * (W + 2) + way) * 3;
+	const at = ((r * L + leaf) * SLOTS + way) * 3;
 	for (let c = 0; c < 3; c++) into[at + c]! += rgb[c]! * scale;
 };
 
@@ -160,8 +161,8 @@ function forward(name: string, roots: number, seeds: readonly number[], guard: b
 					const rgb = projectSpectralBundle(sink.payload);
 					const { way, exact, broad } = ways[k]!;
 					add(out, s * REPLICATES + r, leaf, way, rgb, 1 / roots);
-					if (exact) add(out, s * REPLICATES + r, leaf, EXACT, rgb, 1 / roots);
-					if (broad) add(out, s * REPLICATES + r, leaf, BROAD, rgb, 1 / roots);
+					if (exact) add(out, s * REPLICATES + r, leaf, EXACT + way, rgb, 1 / roots);
+					if (broad) add(out, s * REPLICATES + r, leaf, BROAD + way, rgb, 1 / roots);
 				}
 			}
 		}
@@ -220,7 +221,7 @@ const seen = leaves.map((_, i) => {
 	let [caustic, total] = [0, 0];
 	for (let r = 0; r < REPLICATES; r++)
 		for (let w = 0; w < W; w++) {
-			const l = pilot.out[((r * L + i) * (W + 2) + w) * 3 + 1]!;
+			const l = pilot.out[((r * L + i) * SLOTS + w) * 3 + 1]!;
 			total += l;
 			if (w === 1 || w === 2) caustic += l;
 		}
@@ -275,10 +276,11 @@ const stats = (values: readonly number[]) => {
 };
 const plain = (from: Float64Array): Score => (r, i, c) => from[(r * L + i) * 3 + c]!;
 const ways = (from: Float64Array, ...of: number[]): Score => (r, i, c) =>
-	of.reduce((sum, w) => sum + from[((r * L + i) * (W + 2) + w) * 3 + c]!, 0);
+	of.reduce((sum, w) => sum + from[((r * L + i) * SLOTS + w) * 3 + c]!, 0);
 const sum = (...of: Score[]): Score => (r, i, c) => of.reduce((total, f) => total + f(r, i, c), 0);
 const less = (a: Score, b: Score): Score => (r, i, c) => a(r, i, c) - b(r, i, c);
 const EVERY = WAYS.map((_, w) => w);
+const taken = (rule: number) => EVERY.map((w) => rule + w);
 // Without an owned word the photons cannot tell its light from that of other solids.
 const apart = rig.ownedPlanarWords.length > 0;
 const tests: { name: string; score: Score; ways: number[]; role: 'implemented' | 'experiment'; rest?: Score }[] = [
@@ -295,8 +297,8 @@ const tests: { name: string; score: Score; ways: number[]; role: 'implemented' |
 		? [
 				{ name: 'planar', score: plain(words), ways: [1], role: 'implemented' as const },
 				{ name: 'whole:resident-integrated', score: sum(ways(guarded.out, ...EVERY), plain(gatherBoth), plain(words)), rest: ways(guarded.out, ...EVERY), ways: EVERY, role: 'implemented' as const },
-				{ name: 'subset:exact', score: sum(less(ways(besideGather.out, ...EVERY), ways(besideGather.out, EXACT)), plain(gatherBoth), plain(words)), rest: less(ways(besideGather.out, ...EVERY), ways(besideGather.out, EXACT)), ways: EVERY, role: 'experiment' as const },
-				{ name: 'subset:broad', score: sum(less(ways(besideGather.out, ...EVERY), ways(besideGather.out, BROAD)), plain(gatherBoth), plain(words)), rest: less(ways(besideGather.out, ...EVERY), ways(besideGather.out, BROAD)), ways: EVERY, role: 'experiment' as const },
+				{ name: 'subset:exact', score: sum(less(ways(besideGather.out, ...EVERY), ways(besideGather.out, ...taken(EXACT))), plain(gatherBoth), plain(words)), rest: less(ways(besideGather.out, ...EVERY), ways(besideGather.out, ...taken(EXACT))), ways: EVERY, role: 'experiment' as const },
+				{ name: 'subset:broad', score: sum(less(ways(besideGather.out, ...EVERY), ways(besideGather.out, ...taken(BROAD))), plain(gatherBoth), plain(words)), rest: less(ways(besideGather.out, ...EVERY), ways(besideGather.out, ...taken(BROAD))), ways: EVERY, role: 'experiment' as const },
 			]
 		: []),
 ];
@@ -360,48 +362,130 @@ const compare = (test: (typeof tests)[number], cells: readonly number[]) =>
 			z: se > 0 ? (est.mean - ref.mean) / se : null,
 		};
 	});
+/**
+ * One seed is what a solve has: eight replicates. How often its own standard error covers the truth
+ * is asked of the cells that all seeds together can judge.
+ */
+const T7 = 3.499; // Two-sided 1 % of Student's t with seven degrees of freedom.
+const ofSeed = (test: (typeof tests)[number], seed: number, s: number) => {
+	let [compared, outside, silent] = [0, 0, 0];
+	const relative: number[] = [];
+	for (const probe of probes) {
+		if (!compare(test, [probe.i]).every(sound)) continue;
+		for (let c = 0; c < 3; c++) {
+			const { mean, se } = stats(Array.from({ length: REPLICATES }, (_, r) => test.score(s * REPLICATES + r, probe.i, c)));
+			const ref = truthAt([probe.i], test.ways, c);
+			compared++;
+			if (se === 0) silent++;
+			else if (Math.abs(mean - ref.mean) > T7 * Math.hypot(se, ref.se)) outside++;
+			if (ref.mean) relative.push(se / Math.abs(ref.mean));
+		}
+	}
+	const region = (cells: readonly number[]) => {
+		const { mean, se } = stats(Array.from({ length: REPLICATES }, (_, r) => cells.reduce((t, i) => t + test.score(s * REPLICATES + r, i, 1), 0)));
+		return { mean, se };
+	};
+	return { seed, comparisons: compared, outside, withoutSpread: silent, medianRelativeSe: relative.sort((a, b) => a - b)[relative.length >> 1] ?? null, green: Object.fromEntries(Object.entries(regions).map(([name, cells]) => [name, region(cells)])) };
+};
 const report = tests.map((test) => {
 	const at = probes.map((probe) => {
 		const channels = compare(test, [probe.i]);
 		return { cell: leaves[probe.i]!.cellId, chosen: probe.chosen, status: channels.every(sound) ? 'judged' : channels.every((c) => c.lit === 0) && channels.every((c) => c.truth === 0) ? 'dark' : 'limited', channels };
 	});
 	const total = Object.fromEntries(Object.entries(regions).map(([name, cells]) => [name, compare(test, cells)]));
-	const judged = [...at.filter((p) => p.status === 'judged').flatMap((p) => p.channels), ...Object.values(total).flat().filter(sound)];
-	const bound = critical(0.01 / Math.max(1, judged.length));
-	const worst = Math.max(0, ...judged.map((c) => Math.abs(c.z ?? 0)));
+	const judgedCells = at.filter((p) => p.status === 'judged');
+	const [ofCells, ofRegions] = [judgedCells.flatMap((p) => p.channels), Object.values(total).flat().filter(sound)];
+	// One family of comparisons shares its chance of a false alarm, whichever account they are in.
+	const bound = critical(0.01 / Math.max(1, ofCells.length + ofRegions.length));
+	const account = (channels: typeof ofCells) => {
+		const worst = Math.max(0, ...channels.map((c) => Math.abs(c.z ?? 0)));
+		return {
+			comparisons: channels.length,
+			worst,
+			rms: channels.length ? Math.sqrt(channels.reduce((s, c) => s + (c.z ?? 0) ** 2, 0) / channels.length) : null,
+			// Nothing was compared, so nothing agrees.
+			agrees: channels.length ? worst <= bound : null,
+		};
+	};
 	return {
 		name: test.name,
 		role: test.role,
-		judged: judged.length,
-		limited: at.filter((p) => p.status === 'limited').length,
-		dark: at.filter((p) => p.status === 'dark').length,
 		bound,
-		worst,
-		rms: Math.sqrt(judged.reduce((s, c) => s + (c.z ?? 0) ** 2, 0) / Math.max(1, judged.length)),
-		agrees: judged.length ? worst <= bound : null,
+		cells: { judged: judgedCells.length, limited: at.filter((p) => p.status === 'limited').length, dark: at.filter((p) => p.status === 'dark').length, rgb: account(ofCells) },
+		/** Totals of the floor and the plinth, by channel: they say nothing of where the light lies. */
+		regionalTotals: { judged: Object.values(total).filter((channels) => channels.every(sound)).length, of: Object.keys(total).length, rgb: account(ofRegions) },
+		seeds: SEEDS.map((seed, s) => ofSeed(test, seed, s)),
 		probes: at,
 		regions: total,
 	};
 });
-/** What a mean in place of the sampled part saves, with the covariance of both within a replicate. */
-const substitution = words
-	? (['exact', 'broad'] as const).map((rule) => {
-			const taken = rule === 'exact' ? EXACT : BROAD;
-			const rows = [...probes.map((p) => ({ name: leaves[p.i]!.cellId, cells: [p.i] })), ...Object.entries(regions).map(([name, cells]) => ({ name, cells }))].map(({ name, cells }) => {
-				const values = (score: Score) => Array.from({ length: R }, (_, r) => cells.reduce((t, i) => t + score(r, i, 1), 0));
-				const all = values(ways(besideGather.out, ...EVERY));
-				const part = values(ways(besideGather.out, taken));
-				const [ma, mp] = [stats(all).mean, stats(part).mean];
-				const cov = all.reduce((t, a, r) => t + (a - ma) * (part[r]! - mp), 0) / (R - 1);
-				const variance = (v: readonly number[]) => stats(v).se ** 2 * R;
-				return { name, varianceAll: variance(all), variancePart: variance(part), covariance: cov, varianceRest: variance(all) + variance(part) - 2 * cov, variancePlanar: variance(values(plain(words))) };
-			});
-			return { rule, rows };
-		})
-	: null;
+/**
+ * What a part's own integral in its place saves, by channel, from the same draws. The variance is that
+ * of eight replicates, as one solve has them, with the covariance of both parts within a stream. The
+ * spread only compares arms that estimate the same light, so the two means are held against each other
+ * first; where they differ the arm is another estimate, and only its distance to the truth counts.
+ */
+const rowsOf = [...probes.map((p) => ({ name: leaves[p.i]!.cellId, cells: [p.i] })), ...Object.entries(regions).map(([name, cells]) => ({ name, cells }))];
+type Part = { readonly arm: string; readonly taken: Score; readonly put: Score | null; readonly from: Score };
+const beside = ways(besideGather.out, ...EVERY);
+const parts: Part[] = [
+	...(words
+		? ([['exact', EXACT], ['broad', BROAD]] as const).map(([rule, at]) => ({ arm: `ownership:${rule}`, taken: ways(besideGather.out, ...taken(at)), put: plain(words), from: sum(beside, plain(gatherBoth)) }))
+		: []),
+	// Their own means in their place: the share of the spread that each part has, and no saving.
+	{ arm: 'mean:forward', taken: beside, put: null, from: sum(beside, plain(gatherBoth)) },
+	{ arm: 'mean:gather', taken: plain(gatherBoth), put: null, from: sum(beside, plain(gatherBoth)) },
+	{ arm: 'mean:forward+gather', taken: sum(beside, plain(gatherBoth)), put: null, from: sum(beside, plain(gatherBoth)) },
+];
+const substitution = parts.map(({ arm, taken: part, put, from }) => ({
+	arm,
+	rows: rowsOf.map(({ name, cells }) => ({
+		name,
+		channels: [0, 1, 2].map((c) => {
+			const values = (score: Score) => Array.from({ length: R }, (_, r) => cells.reduce((t, i) => t + score(r, i, c), 0));
+			const [all, own] = [values(from), values(part)];
+			// Within a seed, so that no difference between seeds counts as spread of a stream.
+			const within = (a: readonly number[], b: readonly number[]) => {
+				let total = 0;
+				for (let s = 0; s < SEEDS.length; s++) {
+					const [x, y] = [a, b].map((v) => v.slice(s * REPLICATES, (s + 1) * REPLICATES));
+					const [mx, my] = [stats(x!).mean, stats(y!).mean];
+					total += x!.reduce((t, v, r) => t + (v - mx) * (y![r]! - my), 0) / (REPLICATES * (REPLICATES - 1));
+				}
+				return total / SEEDS.length;
+			};
+			const [before, ofPart, covariance] = [within(all, all), within(own, own), within(all, own)];
+			const placed = put && values(put);
+			const gap = placed && [stats(placed), stats(own)];
+			const z = gap && (Math.hypot(gap[0]!.se, gap[1]!.se) > 0 ? (gap[0]!.mean - gap[1]!.mean) / Math.hypot(gap[0]!.se, gap[1]!.se) : gap[0]!.mean === gap[1]!.mean ? 0 : null);
+			return {
+				variance: before,
+				taken: ofPart,
+				covariance,
+				left: Math.max(0, before + ofPart - 2 * covariance) + (placed ? within(placed, placed) : 0),
+				...(gap ? { means: { put: gap[0]!.mean, sampled: gap[1]!.mean, z, sameLight: z !== null && Math.abs(z) <= 4 && carried(own) >= R / 2 } } : {}),
+			};
+		}),
+	})),
+}));
+/** What is left for the photons once a rule took its part: by way, on the green of both regions. */
+const survivors = ([['exact', EXACT], ['broad', BROAD]] as const).map(([rule, at]) => ({
+	rule,
+	regions: Object.fromEntries(
+		Object.entries(regions).map(([name, cells]) => [
+			name,
+			Object.fromEntries(
+				WAYS.map((way, w) => {
+					const left = stats(Array.from({ length: R }, (_, r) => cells.reduce((t, i) => t + less(ways(besideGather.out, w), ways(besideGather.out, at + w))(r, i, 1), 0)));
+					return [way, { mean: left.mean, se: left.se }];
+				}),
+			),
+		]),
+	),
+}));
 
 const result = {
-	contract: 'c2-oracle/v2',
+	contract: 'c2-oracle/v3',
 	source: kind,
 	command: `vite-node synthesis/c2-oracle.ts ${kind}`,
 	seeds: SEEDS,
@@ -414,11 +498,13 @@ const result = {
 	timings,
 	tests: report,
 	substitution,
+	survivors,
 };
-writeFileSync(new URL(`./c2-oracle-${kind}.json`, import.meta.url), `${JSON.stringify(result, (_, v) => (typeof v === 'number' && !Number.isInteger(v) ? Number(v.toPrecision(6)) : v), '\t')}\n`);
+writeFileSync(process.env.OUT ?? new URL(`./c2-oracle-${kind}.json`, import.meta.url), `${JSON.stringify(result, (_, v) => (typeof v === 'number' && !Number.isInteger(v) ? Number(v.toPrecision(6)) : v), '\t')}\n`);
+const say = (a: { comparisons: number; worst: number; agrees: boolean | null }) => `${a.comparisons} rgb worst ${a.worst.toFixed(2)} ${a.agrees === null ? 'none' : a.agrees ? 'agrees' : 'DISAGREES'}`;
 for (const t of report) {
 	const f = t.regions.floor![1]!;
 	const p = t.regions.plinth![1]!;
-	console.log(`${t.name.padEnd(28)} judged ${String(t.judged).padStart(3)} limited ${t.limited} dark ${t.dark} worst ${t.worst.toFixed(2)}/${t.bound.toFixed(2)} rms ${t.rms.toFixed(2)} ${t.agrees === null ? 'none' : t.agrees ? 'agrees' : 'DISAGREES'} | floor ${f.estimate.toPrecision(5)}±${f.se.toPrecision(2)} vs ${f.truth.toPrecision(5)}±${f.truthSe.toPrecision(2)} | plinth ${p.estimate.toPrecision(5)}±${p.se.toPrecision(2)} vs ${p.truth.toPrecision(5)}±${p.truthSe.toPrecision(2)}`);
+	console.log(`${t.name.padEnd(28)} cells ${String(t.cells.judged).padStart(2)} judged ${t.cells.limited} limited ${t.cells.dark} dark, ${say(t.cells.rgb)} | totals ${t.regionalTotals.judged}/${t.regionalTotals.of}, ${say(t.regionalTotals.rgb)} | bound ${t.bound.toFixed(2)} | R8 outside ${t.seeds.map((own) => `${own.outside}/${own.comparisons}`).join(' ')} | floor ${f.estimate.toPrecision(5)}±${f.se.toPrecision(2)} vs ${f.truth.toPrecision(5)}±${f.truthSe.toPrecision(2)} | plinth ${p.estimate.toPrecision(5)}±${p.se.toPrecision(2)} vs ${p.truth.toPrecision(5)}±${p.truthSe.toPrecision(2)}`);
 }
 console.log(JSON.stringify({ truth: result.truth, unresolved: result.unresolvedRoots, words: result.ownedWords }));

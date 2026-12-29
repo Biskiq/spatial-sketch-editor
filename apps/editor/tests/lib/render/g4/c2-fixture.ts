@@ -15,6 +15,7 @@ import { discoverPlanarWords } from '$lib/render/g4/planar-words';
 import { admitForwardSources, type ForwardSourceCandidate } from '$lib/render/g4/forward-source-admission';
 import { computeOpticalSceneAperture, type SceneAperture, type SkyCasterGuide } from '$lib/render/g4/forward-aperture';
 import type { LaunchGuide } from '$lib/render/g4/launch-guide';
+import type { PathBudget } from '$lib/render/g4/path-budgets';
 import {
 	deriveForwardProducerRecipe,
 	type ForwardProducerRecipe,
@@ -162,6 +163,8 @@ export async function buildEastCohortScene(options: EastCohortOptions = {}) {
 		blockPath,
 		plinthPath,
 		floorPath,
+		/** For whoever solves it as a World of its own. */
+		meshes: roots,
 		dispose: () => {
 			for (const m of roots) m.geometry.dispose();
 			paneMat.dispose();
@@ -212,6 +215,8 @@ export function buildEastRig(
 		readonly words?: Parameters<typeof discoverPlanarWords>[2];
 		readonly aperture?: SceneAperture;
 		readonly launchGuide?: LaunchGuide;
+		/** Aims the roots of one design epoch at the boxes of the guide, as production does. */
+		readonly pathBudget?: (designEpoch: string, rootsPerReplicate: number) => PathBudget;
 	} = {},
 ) {
 	const shading = light.shading ?? eastShading(scene);
@@ -354,6 +359,7 @@ export function buildEastRig(
 			...(gathers.reflected ? { gathersReflected: true } : {}),
 			...(light.skyCasterGuide ? { skyCasterGuide: light.skyCasterGuide } : {}),
 			...(light.launchGuide ? { launchGuide: light.launchGuide } : {}),
+			...(light.pathBudget ? { pathBudget: light.pathBudget(designEpoch, rootsPerReplicate) } : {}),
 			...(withGuard ? { ownedPlanarWords } : {}),
 		};
 		const recipe = deriveForwardProducerRecipe({
@@ -363,7 +369,7 @@ export function buildEastRig(
 			scene,
 			shading,
 			resolveSurfaceAddress,
-				...own,
+			...own,
 		});
 		const plan = planForSource(
 			lanes,

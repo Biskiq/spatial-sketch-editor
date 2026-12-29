@@ -72,8 +72,11 @@ const FINISH = /* wgsl */ `
 export type DisplayDenoiser = {
 	/** The cleaned tile on the renderer's device, or null when the pass has to do. */
 	clean(pass: TracePass): Promise<object | null>;
+	/** What is on screen now, a tile from here or not. A tile stays as it is while it is shown. */
+	shown(tile: object | null): void;
 	/** Free the working memory; tiles handed out stay. */
 	rest(): void;
+	/** After whoever shows the tiles has gone. */
 	dispose(): void;
 	status(): DisplayDenoiserStatus;
 };
@@ -155,6 +158,9 @@ export function createDisplayDenoiser(options: {
 		null;
 	/** One tile is on screen while the next one is made. */
 	let tiles: { size: string; textures: GpuTexture[]; next: number } | null = null;
+	let onScreen: object | null = null;
+	/** Of another size or no longer wanted, but still on screen. */
+	let leaving: GpuTexture | null = null;
 	let lease: CapacityLease | null = null;
 	let queue: Promise<unknown> = Promise.resolve();
 	let disposed = false;
@@ -175,12 +181,12 @@ export function createDisplayDenoiser(options: {
 
 	function release() {
 		dropWorking();
-		const [leaving, left] = [network, lease];
+		const [old, left] = [network, lease];
 		network = null;
 		lease = null;
 		whenDone(() => {
 			// Its `dispose` would keep the memory of the last image size.
-			leaving?.then((it) => it.destroyDevice()).catch(() => {});
+			old?.then((it) => it.destroyDevice()).catch(() => {});
 			left?.release();
 		});
 		status = { ...status, bytes: 0 };
@@ -189,9 +195,22 @@ export function createDisplayDenoiser(options: {
 	function dropTiles() {
 		const old = tiles;
 		tiles = null;
-		whenDone(() => {
-			for (const texture of old?.textures ?? []) texture.destroy();
+		const going = (old?.textures ?? []).filter((texture) => {
+			if (texture !== onScreen) return true;
+			leaving = texture;
+			return false;
 		});
+		whenDone(() => {
+			for (const texture of going) texture.destroy();
+		});
+	}
+
+	function show(tile: object | null) {
+		onScreen = tile;
+		const old = leaving;
+		if (!old || old === tile) return;
+		leaving = null;
+		whenDone(() => old.destroy());
 	}
 
 	/** A new renderer generation has a new device; nothing of the old one can be used on it. */
@@ -199,6 +218,7 @@ export function createDisplayDenoiser(options: {
 		if (current === device) return;
 		release();
 		tiles = null;
+		leaving = null;
 		finish = null;
 		device = current;
 	}
@@ -316,6 +336,7 @@ export function createDisplayDenoiser(options: {
 			layout: 'auto',
 			compute: { module: current.createShaderModule({ code: FINISH }), entryPoint: 'main' },
 		});
+		if (tiles.textures[tiles.next] === onScreen) tiles.next = 1 - tiles.next;
 		const tile = tiles.textures[tiles.next]!;
 		tiles.next = 1 - tiles.next;
 		const commands = current.createCommandEncoder();
@@ -354,6 +375,7 @@ export function createDisplayDenoiser(options: {
 			queue = result;
 			return result;
 		},
+		shown: show,
 		rest() {
 			queue = queue.then(release);
 		},
@@ -363,6 +385,7 @@ export function createDisplayDenoiser(options: {
 			queue = queue.then(() => {
 				release();
 				dropTiles();
+				show(null);
 			});
 		},
 		status: () => status,

@@ -64,6 +64,18 @@ export function worldKeyOf(scene: OpticalScene): string {
 	return key;
 }
 
+/** Names one physical question: objects with their surfaces, lights and rules of transport. */
+export function physicalKeyOf(
+	scene: OpticalScene,
+	shading: ReadonlyMap<string, SurfaceShading>,
+	rest: readonly (string | number)[],
+): string {
+	const objects = [...worldObjects(scene, shading)]
+		.map(([path, { is }]) => [path, is])
+		.sort(([a], [b]) => (a! < b! ? -1 : 1));
+	return `physical:${objects.length}:${hashString128(JSON.stringify([objects, rest]))}`;
+}
+
 export function worldObjects(
 	scene: OpticalScene,
 	shading: ReadonlyMap<string, SurfaceShading>,

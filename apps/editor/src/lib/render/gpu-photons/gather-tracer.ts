@@ -48,6 +48,7 @@ import {
 	type SkyGather,
 } from './kept-gather';
 import { yieldBehind } from '../optics/yield';
+import { addOwnedSteps, ownedCellsOf, ownedSeedSteps, writeOwnedSeeds } from './owned-gather';
 import { packPhotonMaterialsSteps, photonRefusal, Rows } from './photon-pack';
 import {
 	createRecordRunner,
@@ -151,7 +152,8 @@ export function createGpuGatherTracer(options: {
 		const refusal = photonRefusal(scene, packed.materials, surfaces);
 		if (refusal) return refusal;
 		yield;
-		const sheets = yield* gatherSheetsSteps(scene);
+		// The integral proves its cells by the prefixes of the sources, as the table was frozen by them.
+		const sheets = yield* gatherSheetsSteps(scene, sources);
 		const materials = yield* packPhotonMaterialsSteps(packed.materials, surfaces);
 		if (!materials) return 'too-many-labels' as const;
 		yield;
@@ -291,8 +293,9 @@ export function createGpuGatherTracer(options: {
 		tracked: number,
 		keep: ((planes: KeptPlanes) => void) | null,
 	): Generator<void, RecordTask<GatherRequest, GatherBlock> | string, undefined> {
-		// This program draws points for every cell, so it may not touch a run in which some are owned.
-		if (input.setup.reverse?.rows.length) return 'reverse-gather-owned' as const;
+		const owned = ownedCellsOf(input.setup);
+		// Light that stays is whole after one visit, whose size has to be known to compute the owned cells.
+		if (keep && owned.count > 0 && !input.samples) return 'reverse-gather-owned' as const;
 		const base = yield* packBase(input);
 		if (typeof base === 'string') return base;
 		const { cells, sources } = input.setup;
@@ -347,6 +350,19 @@ export function createGpuGatherTracer(options: {
 				}),
 			});
 			uniforms.set([base.planeRow, cells.count, noteWords], 16);
+			const seeds = owned.count ? yield* ownedSeedSteps(blocks, input.setup, input.samples!) : [];
+			const seed = (device: GpuDevice, planes: GpuBuffer, notes: GpuBuffer) =>
+				writeOwnedSeeds(device, { planes, notes }, seeds, {
+					...base,
+					cells: cells.count,
+					noteWords,
+					sheetPaths: trackedSheetPaths,
+				});
+			if (seeds.length)
+				sink = {
+					...sink,
+					prepare: async (device, { rows, landed }) => seed(device, rows, landed),
+				};
 			if (input.samples && sheetPaths.length > 0) {
 				const baseSkies = describeSkies({ ...input, ...base, samples: input.samples });
 				const coldProv = new Map<
@@ -378,6 +394,7 @@ export function createGpuGatherTracer(options: {
 						// Which cells were taken over.
 						host: 4 * cells.count * own.places.length,
 						async prepare(device, { rows, landed, records }) {
+							seed(device, rows, landed);
 							const steps = keptSkies.repairSteps(device, own);
 							let step = steps.next();
 							for (; !step.done; step = steps.next()) await yieldBehind();
@@ -428,6 +445,15 @@ export function createGpuGatherTracer(options: {
 				)
 					return false;
 				if (skies && request.batch === null && batches !== GATHER_BATCHES) return false;
+				if (
+					sink &&
+					owned.count > 0 &&
+					request.batch === null &&
+					(request.visit > 0 ||
+						batches !== GATHER_BATCHES ||
+						request.samples !== input.samples![request.source])
+				)
+					return false;
 				for (let i = request.from; i < request.to; i++) if (!cellCanReduce[i]) return false;
 				return true;
 			},
@@ -447,12 +473,14 @@ export function createGpuGatherTracer(options: {
 				let at = 0;
 				for (let i = from; i < to; i++) {
 					if (taken && batch === null && isTaken(request, i)) continue;
+					const elsewhere = batch === null && owned.has(request.source, i);
+					if (sink && elsewhere) continue;
 					for (let b = 0; b < batches; b++, at += GATHER_ASKED) {
 						asked.set(
 							batch === null
 								? [
 										i,
-										samples,
+										elsewhere ? 0 : samples,
 										stream + b,
 										visit,
 										sourceRows[request.source]!,
@@ -476,7 +504,6 @@ export function createGpuGatherTracer(options: {
 				}
 				return asked.subarray(0, at);
 			},
-			// biome-ignore lint/correctness/useYield: compact sparse direct gather unpack.
 			*assemble(request, { records, rows, starts }) {
 				const { from, to } = request;
 				const batches = batchesOf(request);
@@ -616,7 +643,7 @@ export function createGpuGatherTracer(options: {
 						mIdx++;
 					}
 				}
-				return {
+				return yield* addOwnedSteps(blocks, owned, request, {
 					sums,
 					shown,
 					flux,
@@ -628,7 +655,7 @@ export function createGpuGatherTracer(options: {
 						? { moments: { cells: momCells, moments: momValues!, bands: momBands } }
 						: {}),
 					work,
-				};
+				});
 			},
 		};
 	}
@@ -638,6 +665,7 @@ export function createGpuGatherTracer(options: {
 	): Generator<void, RecordTask<GatherRequest, GatherBlock> | string, undefined> {
 		const base = yield* packBase(input);
 		if (typeof base === 'string') return base;
+		const owned = ownedCellsOf(input.setup);
 		const { cells, sources } = input.setup;
 		const {
 			packed,
@@ -686,7 +714,7 @@ export function createGpuGatherTracer(options: {
 							batch === null
 								? [
 										i,
-										samples,
+										owned.has(request.source, i) ? 0 : samples,
 										stream + b,
 										visit,
 										sourceRows[request.source]!,
@@ -715,7 +743,7 @@ export function createGpuGatherTracer(options: {
 					work.queries += records[at + 1]!;
 				}
 				const floats = new Float32Array(samples.buffer, samples.byteOffset, samples.length);
-				return yield* blocks.fromSamples(request, {
+				const block = yield* blocks.fromSamples(request, {
 					work,
 					starts,
 					direction(k) {
@@ -742,6 +770,7 @@ export function createGpuGatherTracer(options: {
 						return samples[k * GATHER_SAMPLE + SAMPLE.draw]!;
 					},
 				} satisfies GatherSamples);
+				return yield* addOwnedSteps(blocks, owned, request, block);
 			},
 		};
 	}

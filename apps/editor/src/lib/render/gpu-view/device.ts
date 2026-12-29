@@ -27,7 +27,8 @@ export type ResidentPassTextures = {
 };
 /**
  * Textures of a pass, for someone who reads them on the Canvas. Whoever made them may drop them at any
- * time; what is lent is destroyed only after `release`, once the GPU is done with the work before it.
+ * time; what is lent is neither written nor destroyed until `release`, and until the GPU is done with
+ * the work before it.
  */
 export type ResidentPassLoan = Partial<ResidentPassTextures> & { release(): void };
 export type GpuPipeline = { getBindGroupLayout(index: number): unknown };
@@ -84,6 +85,11 @@ export type GpuDevice = {
 	/** Exports Canvas-resident pass textures by handle key so display denoiser/overlay read them directly without readback. */
 	exportResidentPass?(key: string, textures: ResidentPassTextures): void;
 	dropResidentPass?(key: string): void;
+	/**
+	 * Takes the textures of an exported pass back to write them again: `false`, and no change, while a
+	 * reader has one on loan. Otherwise nobody can borrow them by this key any more.
+	 */
+	reclaimResidentPass?(key: string, textures: ResidentPassTextures): Promise<boolean>;
 	/** Releases a non-buffer handle (e.g. a transient bind group) on a relayed device. */
 	releaseObject?(object: unknown): void;
 	/** On a relayed device: names the buffers whose bytes go along should its World leave this Canvas. */

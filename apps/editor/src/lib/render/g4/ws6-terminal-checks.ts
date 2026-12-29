@@ -96,6 +96,8 @@ export type Ws6CasterScreen = {
 	readonly gathered?: true;
 	/** Geometry proves that receivers gather none. Light that mirrors send through is not covered. */
 	readonly blocked?: true;
+	/** Geometry proves that no light of the source reaches it, by mirrors and glass neither. */
+	readonly unreachable?: true;
 };
 
 /**
@@ -130,7 +132,15 @@ export type Ws6TerminalReport = {
 	readonly casters: readonly Ws6CasterScreen[];
 	/** Noise of the whole field, an aim of its own. Absent where the light was not measured as it is. */
 	readonly fieldNoise?: Ws6FieldNoise;
+	/** Why the noise of the whole field is not told, though the light was measured. */
+	readonly fieldNoiseUnresolved?: Ws6FieldNoiseUnresolved;
 };
+
+/**
+ * `relit-sources-reweighed`: the noise was measured of all sources together, and their gains have
+ * changed against each other since, so nobody knows it for this light. It is neither met nor missed.
+ */
+export type Ws6FieldNoiseUnresolved = 'relit-sources-reweighed';
 
 /** Leaf slots of an objective: one region sum, or one density per peak leaf. */
 function slotCount(objective: Ws6TerminalObjective): number {
@@ -543,11 +553,20 @@ export function evaluateWs6TerminalChecks(
 			.sort((a, b) => (a.group < b.group ? -1 : 1))
 			.map(({ worstRatio: _worstRatio, ...group }) => group),
 		casters: evidence.casters,
-		// Other gains weigh the sources anew, and their noise was measured together.
-		...(evidence.fieldNoise && squared.every((gain) => gain === 1)
-			? { fieldNoise: evidence.fieldNoise }
-			: {}),
+		...fieldNoiseUnder(evidence.fieldNoise, squared),
 	});
+}
+
+/** The noise is relative, so one gain for all sources keeps it. Others weigh them anew. */
+function fieldNoiseUnder(
+	noise: Ws6FieldNoise | undefined,
+	squaredGains: readonly number[],
+): Pick<Ws6TerminalReport, 'fieldNoise' | 'fieldNoiseUnresolved'> {
+	if (!noise) return {};
+	const [first = 1] = squaredGains;
+	return first > 0 && squaredGains.every((gain) => gain === first)
+		? { fieldNoise: noise }
+		: { fieldNoiseUnresolved: 'relit-sources-reweighed' };
 }
 
 /** Target, error and scored slot of every objective, by the equations of the gate. */

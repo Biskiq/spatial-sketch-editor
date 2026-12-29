@@ -23,6 +23,7 @@ import {
 	type GpuPipeline,
 } from '../gpu-view/device';
 import { letGo } from '../gpu-view/let-go';
+import { ownedCellsOf } from './owned-gather';
 import {
 	GATHER_NOTE_WORDS,
 	gatherItemWords,
@@ -72,6 +73,8 @@ export type SkyGather = {
 	readonly sheetCount: number;
 	readonly grid: GatherGrid;
 	readonly places: readonly SkyPlace[];
+	/** Cells that some source's reverse integral owns: no ray says where their light passed. */
+	readonly owned?: readonly number[];
 	/** Optional immutable per-cell provenance by source index (carried transitively across repairs). */
 	readonly provenanceBySource?: ReadonlyMap<number, GatherCellOwner>;
 };
@@ -206,6 +209,21 @@ export function* sameCellsSteps(
 	return out;
 }
 
+/**
+ * Leaves out the cells that the reverse integral owns, or owned before. They were computed without
+ * rays, so nothing noted what a change could have come between, and who owns a cell may differ.
+ */
+export function leaveOwned(
+	same: Uint32Array,
+	before: readonly number[],
+	now: readonly number[],
+): void {
+	for (const cell of now) same[cell] = NONE;
+	if (before.length === 0) return;
+	const gone = new Set(before);
+	for (const [cell, old] of same.entries()) if (gone.has(old)) same[cell] = NONE;
+}
+
 /** What a distant or sky source sends the cells, and how they ask for it, by name. */
 function skyName(
 	{ sources, air, seed }: GatherSetup,
@@ -257,6 +275,7 @@ export function describeSkies(input: {
 			[...sheets.byPath.keys()].map((path) => [path, objects.get(path)?.is]),
 		]),
 		sheetCount: sheets.byPath.size,
+		owned: ownedCellsOf(setup).cells,
 		grid: gridOver(setup.cells, sheets),
 		places: lit.map((source, i) => ({
 			source,
@@ -488,6 +507,7 @@ export function createKeptGather(options: {
 			let whole = false;
 			try {
 				const same = yield* sameCellsSteps(own, now);
+				leaveOwned(same, own.owned ?? [], now.owned ?? []);
 				whole = true;
 				let held = true;
 				return {

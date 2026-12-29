@@ -1,0 +1,391 @@
+{
+	"contract": "c2-controls-gpu/v1",
+	"rows": [
+		{
+			"control": "sphere",
+			"budget": 1,
+			"pairs": 48,
+			"aims": {
+				"general": 0.5,
+				"aimed": [
+					0.5
+				]
+			},
+			"work": {
+				"general": 1024,
+				"draws": 1024,
+				"residual": 0
+			},
+			"design": [
+				{
+					"draws": 256,
+					"residual": 0,
+					"ms": 15.3,
+					"ratio": 1.095
+				},
+				{
+					"draws": 512,
+					"residual": 0,
+					"ms": 15.5,
+					"ratio": 0.7716
+				},
+				{
+					"draws": 1024,
+					"residual": 0,
+					"ms": 17.3,
+					"ratio": 0.6617
+				},
+				{
+					"draws": 2048,
+					"residual": 0,
+					"ms": 19.9,
+					"ratio": 0.3756
+				}
+			],
+			"ms": {
+				"general": 17.6,
+				"other": 19.3,
+				"integral": 0
+			},
+			"speed": 0.9119,
+			"speed95": [
+				0.8838,
+				0.9577
+			],
+			"peakErrorRatio": 0.7819,
+			"peakErrorRatio95": [
+				0.572,
+				1.032
+			],
+			"apartZ": -1.278,
+			"generalPeak": 0.983,
+			"undecided": 0,
+			"clearsTen": false
+		},
+		{
+			"control": "sphere",
+			"budget": 32,
+			"pairs": 12,
+			"aims": {
+				"general": 0.5,
+				"aimed": [
+					0.5
+				]
+			},
+			"work": {
+				"general": 32768,
+				"draws": 32768,
+				"residual": 0
+			},
+			"design": [
+				{
+					"draws": 256,
+					"residual": 0,
+					"ms": 15.3,
+					"ratio": 1.095
+				},
+				{
+					"draws": 512,
+					"residual": 0,
+					"ms": 15.5,
+					"ratio": 0.7716
+				},
+				{
+					"draws": 1024,
+					"residual": 0,
+					"ms": 17.3,
+					"ratio": 0.6617
+				},
+				{
+					"draws": 2048,
+					"residual": 0,
+					"ms": 19.9,
+					"ratio": 0.3756
+				}
+			],
+			"ms": {
+				"general": 106.9,
+				"other": 118.7,
+				"integral": 0
+			},
+			"speed": 0.9006,
+			"speed95": [
+				0.873,
+				0.9169
+			],
+			"peakErrorRatio": 0.4349,
+			"peakErrorRatio95": [
+				0.2072,
+				0.741
+			],
+			"apartZ": -0.6935,
+			"generalPeak": 0.9889,
+			"undecided": 0,
+			"clearsTen": false
+		},
+		{
+			"control": "block",
+			"budget": 1,
+			"pairs": 48,
+			"aims": {
+				"general": 0.25,
+				"aimed": [
+					0.5
+				]
+			},
+			"work": {
+				"general": 1024,
+				"draws": 64,
+				"residual": 1024
+			},
+			"design": [
+				{
+					"draws": 16,
+					"residual": 128,
+					"ms": 84.6,
+					"ratio": 1.492
+				},
+				{
+					"draws": 16,
+					"residual": 256,
+					"ms": 83.2,
+					"ratio": 1.316
+				},
+				{
+					"draws": 16,
+					"residual": 512,
+					"ms": 82.6,
+					"ratio": 1.452
+				},
+				{
+					"draws": 16,
+					"residual": 1024,
+					"ms": 84.9,
+					"ratio": 1.379
+				},
+				{
+					"draws": 64,
+					"residual": 128,
+					"ms": 236.6,
+					"ratio": 0.832
+				},
+				{
+					"draws": 64,
+					"residual": 256,
+					"ms": 237.5,
+					"ratio": 0.6664
+				},
+				{
+					"draws": 64,
+					"residual": 512,
+					"ms": 237.6,
+					"ratio": 0.4372
+				},
+				{
+					"draws": 64,
+					"residual": 1024,
+					"ms": 236.3,
+					"ratio": 0.4974
+				}
+			],
+			"ms": {
+				"general": 19.1,
+				"other": 238,
+				"integral": 209.4
+			},
+			"speed": 0.08025,
+			"speed95": [
+				0.07951,
+				0.08084
+			],
+			"peakErrorRatio": 0.5291,
+			"peakErrorRatio95": [
+				0.4025,
+				0.6887
+			],
+			"apartZ": -0.4148,
+			"generalPeak": 1.835,
+			"undecided": 1,
+			"clearsTen": false
+		},
+		{
+			"control": "block",
+			"budget": 32,
+			"pairs": 12,
+			"aims": {
+				"general": 0.25,
+				"aimed": [
+					0.5
+				]
+			},
+			"work": {
+				"general": 32768,
+				"draws": 2048,
+				"residual": 32768
+			},
+			"design": [
+				{
+					"draws": 16,
+					"residual": 128,
+					"ms": 84.6,
+					"ratio": 1.492
+				},
+				{
+					"draws": 16,
+					"residual": 256,
+					"ms": 83.2,
+					"ratio": 1.316
+				},
+				{
+					"draws": 16,
+					"residual": 512,
+					"ms": 82.6,
+					"ratio": 1.452
+				},
+				{
+					"draws": 16,
+					"residual": 1024,
+					"ms": 84.9,
+					"ratio": 1.379
+				},
+				{
+					"draws": 64,
+					"residual": 128,
+					"ms": 236.6,
+					"ratio": 0.832
+				},
+				{
+					"draws": 64,
+					"residual": 256,
+					"ms": 237.5,
+					"ratio": 0.6664
+				},
+				{
+					"draws": 64,
+					"residual": 512,
+					"ms": 237.6,
+					"ratio": 0.4372
+				},
+				{
+					"draws": 64,
+					"residual": 1024,
+					"ms": 236.3,
+					"ratio": 0.4974
+				}
+			],
+			"ms": {
+				"general": 152.3,
+				"other": 7222,
+				"integral": 7086
+			},
+			"speed": 0.02109,
+			"speed95": [
+				0.02037,
+				0.02114
+			],
+			"peakErrorRatio": 0.3722,
+			"peakErrorRatio95": [
+				0.2711,
+				0.5049
+			],
+			"apartZ": 0.2787,
+			"generalPeak": 1.905,
+			"undecided": 2,
+			"clearsTen": false
+		},
+		{
+			"control": "mirror",
+			"budget": 1,
+			"pairs": 48,
+			"aims": {
+				"general": 0.25,
+				"aimed": [
+					0.5,
+					0.25
+				]
+			},
+			"work": {
+				"general": 1024,
+				"draws": 4,
+				"residual": 256
+			},
+			"design": [
+				{
+					"draws": 4,
+					"residual": 256,
+					"ms": 39.9,
+					"ratio": null
+				},
+				{
+					"draws": 16,
+					"residual": 256,
+					"ms": 85.2,
+					"ratio": null
+				}
+			],
+			"ms": {
+				"general": 25,
+				"other": 41.1,
+				"integral": 25.7
+			},
+			"speed": 0.6083,
+			"speed95": [
+				0.5596,
+				0.6397
+			],
+			"peakErrorRatio": null,
+			"peakErrorRatio95": null,
+			"apartZ": null,
+			"generalPeak": 1.111,
+			"undecided": 0,
+			"clearsTen": false
+		},
+		{
+			"control": "mirror",
+			"budget": 32,
+			"pairs": 12,
+			"aims": {
+				"general": 0.25,
+				"aimed": [
+					0.5,
+					0.25
+				]
+			},
+			"work": {
+				"general": 32768,
+				"draws": 128,
+				"residual": 8192
+			},
+			"design": [
+				{
+					"draws": 4,
+					"residual": 256,
+					"ms": 39.9,
+					"ratio": null
+				},
+				{
+					"draws": 16,
+					"residual": 256,
+					"ms": 85.2,
+					"ratio": null
+				}
+			],
+			"ms": {
+				"general": 140,
+				"other": 587.9,
+				"integral": 521.6
+			},
+			"speed": 0.2381,
+			"speed95": [
+				0.215,
+				0.2848
+			],
+			"peakErrorRatio": null,
+			"peakErrorRatio95": null,
+			"apartZ": null,
+			"generalPeak": 0.972,
+			"undecided": 1,
+			"clearsTen": false
+		}
+	]
+}

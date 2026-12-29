@@ -23,6 +23,7 @@ import {
 } from '$lib/render/g4/u-receiver';
 import {
 	U_MOMENT_STRIDE,
+	evaluateUReceiverTable,
 	evaluateUReceiverTableAt,
 	validateUReceiverTable,
 	type UReceiverTable,
@@ -302,6 +303,32 @@ describe('WS8 compact U table', () => {
 			expect(relit.identity.fieldGeneration).not.toBe(store.identity.fieldGeneration);
 			expect(relit.table!.moments).toBe(store.table!.moments);
 			expect(relightUReceiverStore(store, { key: 1, fill: 1 })).toBe(store);
+		}
+	});
+
+	it('scales moments, power and every band of a brighter sky by 1.5, and nothing of the other source', () => {
+		for (const shading of [PLAIN, CHARLIE_SHADING as unknown as SurfaceShading]) {
+			const { roots, input } = scene(shading, 'front');
+			const store = build({ ...input, keepSpectrum: true }, roots).outcome.store!;
+			const table = store.table!;
+			const relit = relightUReceiverStore(store, { key: 1.5, fill: 1 }).table!;
+			expect(relit.spectrum).toBe(table.spectrum);
+			expect(table.spectrum).toBeDefined();
+			const leaf = table.leafIds.indexOf('lit');
+			for (const [id, gain] of [['key', 1.5], ['fill', 1]] as const) {
+				const source = table.sourceIds.indexOf(id);
+				for (const wo of EXITS) {
+					const [before, after] = [table, relit].map((own) => evaluateUReceiverTable(own, leaf, source, wo));
+					expect(after!.incidentPower).toBeCloseTo(gain * before!.incidentPower, 9);
+					after!.rgb.forEach((value, c) => expect(value).toBeCloseTo(gain * before!.rgb[c]!, 12));
+					for (const nm of [410, 480, 550, 620, 690]) {
+						const band = evaluateUReceiverTableAt(table, leaf, source, wo, nm)!;
+						evaluateUReceiverTableAt(relit, leaf, source, wo, nm)!.forEach((value, c) =>
+							expect(value).toBeCloseTo(gain * band[c]!, 12),
+						);
+					}
+				}
+			}
 		}
 	});
 

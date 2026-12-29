@@ -289,6 +289,18 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 		expect(strata.limited).toContain('sun\u0000glass');
 		expect(strata.required).toBeGreaterThanOrEqual(5);
 
+		// Where nothing that redirects light is lit either, nothing is left to look for.
+		const unreachable = buildWs6ProductionStrata({
+			targets,
+			evidence: {
+				casters: evidence.casters.map((own) =>
+					own.blocked ? { ...own, unreachable: true as const } : own,
+				),
+			},
+		});
+		expect(unreachable.limited).toEqual(['sun\u0000glass']);
+		expect(unreachable.bounded).toBe(1);
+
 		const observed: Ws6TerminalEvidence = {
 			...evidence,
 			casters: [

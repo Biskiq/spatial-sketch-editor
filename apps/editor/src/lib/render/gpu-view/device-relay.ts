@@ -58,6 +58,11 @@ export type RelayCommand =
 			readonly display: RemoteRef;
 	  }
 	| { readonly dropPass: string }
+	| {
+			readonly reclaimPass: string;
+			readonly textures: readonly RemoteRef[];
+			readonly reply: number;
+	  }
 	/** Replaces what was named before. */
 	| { readonly takeAlong: readonly RemoteRef[] };
 export const MAKES = [
@@ -313,6 +318,12 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 							display: refOf(textures.display),
 						}),
 					dropResidentPass: (key) => tell({ dropPass: key }),
+					reclaimResidentPass: (key, { color, albedo, normal, display }) =>
+						ask<boolean>((reply) => ({
+							reclaimPass: key,
+							textures: [color, albedo, normal, display].map(refOf),
+							reply,
+						})),
 					releaseObject: (object) => {
 						if (isRemote(object)) tell({ dropObject: refOf(object) });
 					},

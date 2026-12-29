@@ -292,6 +292,33 @@ describe('the turn of the display denoiser at the GPU slot', () => {
 		expect(alive).toBe(false);
 	});
 
+	it('never writes the tile on screen, and frees it only once another is shown', async () => {
+		const { denoiser, retire, log } = setup();
+		const clean = async (of = pass) => {
+			const tile = denoiser.clean(of);
+			await until(() => retire.length > 0);
+			retire.shift()!({ status: 'retired' });
+			return (await tile)!;
+		};
+		const first = await clean();
+		denoiser.shown(first);
+		// These come while the view refuses what it gets: the first stays on screen.
+		const second = await clean();
+		expect(second).not.toBe(first);
+		expect(await clean()).toBe(second);
+		expect(await clean()).toBe(second);
+		denoiser.shown(second);
+		expect(await clean()).toBe(first);
+
+		// Another size: three inputs, a clean image and the tile that is not shown go now.
+		const other = await clean({ ...pass, width: 24, height: 16 });
+		expect(log.filter((step) => step === 'destroy')).toHaveLength(5);
+		denoiser.shown(other);
+		expect(log.filter((step) => step === 'destroy')).toHaveLength(6);
+		denoiser.dispose();
+		await until(() => log.filter((step) => step === 'destroy').length === 12);
+	});
+
 	it('gives the slot back when the network fails', async () => {
 		const { denoiser, inSlot, retire } = setup();
 		network.denoiseTextures = async () => {
@@ -343,6 +370,7 @@ describe('stage with a display denoiser', () => {
 		const denoiser = {
 			clean: (pass: TracePass) =>
 				new Promise<object | null>((done) => cleaning.push({ pass, done })),
+			shown: vi.fn(),
 			rest: vi.fn(),
 			dispose: vi.fn(),
 			status: () => ({ cleaned: 0, skipped: null, milliseconds: 0, bytes: 0 }),
@@ -393,6 +421,7 @@ describe('stage with a display denoiser', () => {
 		h.cleaning[0]!.done(tile);
 		await h.flush();
 		expect(h.stage.stats()).toMatchObject({ shown: true, finals: 1, textureBytes: 48 * 32 * 16 });
+		expect(h.denoiser.shown.mock.calls).toEqual([[tile]]);
 		const { colorNode } = h.stage.overlay.material as unknown as { colorNode: object };
 		expect(colorNode).toBeTruthy();
 		expect(h.seen[0]).toBe(last.status === 'pass' && last.pass);

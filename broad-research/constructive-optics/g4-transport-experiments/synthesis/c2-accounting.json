@@ -2,7 +2,7 @@
 	"contract": "c2-accounting/v1",
 	"production": {
 		"rootsPerReplicate": 4096,
-		"ms": 4089.1359580000003,
+		"ms": 3127.809083,
 		"designEpoch": "g4-6a:d1:1:0:1:3:1q8iyjl:c2-accounting-production",
 		"families": [
 			{
@@ -154,15 +154,255 @@
 		}
 	],
 	"replay": {
-		"more": 16,
-		"ms": 21112.997542,
+		"more": 4,
+		"moreGathered": 128,
+		"ms": 180928.737375,
 		"designEpoch": "g4-6a:d1:1:0:1:3:1q8iyjl:c2-accounting-replay",
 		"refusal": null,
 		"missedThere": 3,
 		"causes": {
-			"variance": 0,
+			"variance": 3,
 			"bias": 0,
-			"unproven": 3
-		}
+			"unproven": 0
+		},
+		"missed": [
+			{
+				"objectiveId": "flux:chart-component:[\"arr\",[[\"str\",\"g4-receiver-component/v1\"],[\"str\",\"v1-cell-3e6b45c2hyuchzm4751e5b\"]]]:c0",
+				"target": 0.0052696346932363915,
+				"se": 0.025217171294623884,
+				"dominantTechnique": "gather",
+				"refusal": null,
+				"diagnosis": {
+					"variance": 0.022037306996586035
+				},
+				"production": [
+					{
+						"sourceId": "sun",
+						"technique": "forward",
+						"roots": 4096,
+						"values": [
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"spreadCarriedBy": 0
+					},
+					{
+						"sourceId": "sun",
+						"technique": "gather",
+						"roots": 128,
+						"values": [
+							0.04738717039750533,
+							0.20162332392013796,
+							0.1429254579064504,
+							0.1397352743906546,
+							0.23063912176667392,
+							0.1812550358236444,
+							0.28990278524830876,
+							0.17176774874299594
+						],
+						"spreadCarriedBy": 2.796514926857929
+					}
+				],
+				"replay": [
+					{
+						"sourceId": "sun",
+						"technique": "forward",
+						"roots": 16384,
+						"values": [
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"spreadCarriedBy": 0
+					},
+					{
+						"sourceId": "sun",
+						"technique": "gather",
+						"roots": 16384,
+						"values": [
+							0.23711051166463623,
+							0.23934410424033473,
+							0.24777504133910178,
+							0.23512876136235278,
+							0.215678731721723,
+							0.23287408916505678,
+							0.23294817495485104,
+							0.2340529218108389
+						],
+						"spreadCarriedBy": 2.069566584000804
+					}
+				],
+				"seThere": 0.0031798642980378506
+			},
+			{
+				"objectiveId": "flux:chart-component:[\"arr\",[[\"str\",\"g4-receiver-component/v1\"],[\"str\",\"v1-cell-3e6b45c2hyuchzm4751e5b\"]]]:c1",
+				"target": 0.005242893026268276,
+				"se": 0.02562888714761298,
+				"dominantTechnique": "gather",
+				"refusal": null,
+				"diagnosis": {
+					"variance": 0.02252324904391781
+				},
+				"production": [
+					{
+						"sourceId": "sun",
+						"technique": "forward",
+						"roots": 4096,
+						"values": [
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"spreadCarriedBy": 0
+					},
+					{
+						"sourceId": "sun",
+						"technique": "gather",
+						"roots": 128,
+						"values": [
+							0.04483855859383279,
+							0.20369291856736005,
+							0.14501056865000336,
+							0.1373148907751867,
+							0.22687347100210525,
+							0.17621043980975742,
+							0.2932768982184404,
+							0.17088706138818768
+						],
+						"spreadCarriedBy": 2.744132303148434
+					}
+				],
+				"replay": [
+					{
+						"sourceId": "sun",
+						"technique": "forward",
+						"roots": 16384,
+						"values": [
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"spreadCarriedBy": 0
+					},
+					{
+						"sourceId": "sun",
+						"technique": "gather",
+						"roots": 16384,
+						"values": [
+							0.23654774275734047,
+							0.23966167508451713,
+							0.24707977347921506,
+							0.23463643879258933,
+							0.21590977222693214,
+							0.23268321466075878,
+							0.23288513976572142,
+							0.23380546693915022
+						],
+						"spreadCarriedBy": 2.0894127339741093
+					}
+				],
+				"seThere": 0.003105638103695171
+			},
+			{
+				"objectiveId": "flux:chart-component:[\"arr\",[[\"str\",\"g4-receiver-component/v1\"],[\"str\",\"v1-cell-3e6b45c2hyuchzm4751e5b\"]]]:c2",
+				"target": 0.005228009864914501,
+				"se": 0.02529558824177767,
+				"dominantTechnique": "gather",
+				"refusal": null,
+				"diagnosis": {
+					"variance": 0.022230793338807432
+				},
+				"production": [
+					{
+						"sourceId": "sun",
+						"technique": "forward",
+						"roots": 4096,
+						"values": [
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"spreadCarriedBy": 0
+					},
+					{
+						"sourceId": "sun",
+						"technique": "gather",
+						"roots": 128,
+						"values": [
+							0.04580022068773555,
+							0.20516264112811372,
+							0.13827122003479803,
+							0.14191099605520016,
+							0.22889918566160167,
+							0.1788124339795098,
+							0.28817501999361483,
+							0.16710424643662636
+						],
+						"spreadCarriedBy": 2.832362854734968
+					}
+				],
+				"replay": [
+					{
+						"sourceId": "sun",
+						"technique": "forward",
+						"roots": 16384,
+						"values": [
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"spreadCarriedBy": 0
+					},
+					{
+						"sourceId": "sun",
+						"technique": "gather",
+						"roots": 16384,
+						"values": [
+							0.23646744454851742,
+							0.2396384496998859,
+							0.24737921450422956,
+							0.23524902106859674,
+							0.21651990128045945,
+							0.23235534876852787,
+							0.23336460448799737,
+							0.23399269075138426
+						],
+						"spreadCarriedBy": 2.112344000260804
+					}
+				],
+				"seThere": 0.0030647949029702407
+			}
+		]
 	}
 }

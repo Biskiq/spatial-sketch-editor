@@ -21,6 +21,7 @@
  * realm/snapshot residency change, invalidation and disposal release the token
  * and request the worker release explicitly.
  */
+import { ws6MostRoots } from './ws6-field-targets';
 import { momentEntryBytes, touchedMomentEntries } from './forward-executor';
 import { rootNodeLimit } from './forward-surface-address';
 import { fieldBoundBytes } from './packed-field';
@@ -810,11 +811,16 @@ export function createCausticController(options: {
 		const replicates = budget.replicates ?? DEFAULT_CAUSTIC_BUDGET.replicates;
 		const rootsPerReplicate = budget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
 		const cap = replicates * rootsPerReplicate;
+		const most = ws6MostRoots({ ...DEFAULT_CAUSTIC_BUDGET, ...budget });
+		let raised = false;
 		if (plan.sources.length === 0) return 'ws6-allocation-empty-plan';
 		for (const source of plan.sources) {
 			if (typeof source.sourceId !== 'string' || !isCanonicalWs6TargetRoots(source.targetRoots))
 				return `ws6-allocation-target:${source.sourceId}`;
-			if (source.targetRoots > cap) return `ws6-allocation-cap:${source.sourceId}`;
+			// One source may have more, where the field needs it.
+			if (source.targetRoots > cap && (raised || source.targetRoots > most))
+				return `ws6-allocation-cap:${source.sourceId}`;
+			raised ||= source.targetRoots > cap;
 			if (source.targetRoots % replicates !== 0) return `ws6-allocation-target:${source.sourceId}`;
 			const allocated = allocation.sources.find((entry) => entry.sourceId === source.sourceId);
 			if (!allocated) return `ws6-allocation-source-missing:${source.sourceId}`;

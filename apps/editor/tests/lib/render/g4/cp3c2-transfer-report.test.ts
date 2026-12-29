@@ -191,6 +191,50 @@ describe('CP3C.2 worker transport of the report', () => {
 		expect(sizeOf(sent.report)).toBeLessThan(WS6_REPORT_BYTES);
 	});
 
+	it('fits when every key of the World and every field that grows is huge, refused or not', () => {
+		const huge = (name: string) => `${name}:${'漢'.repeat(200_000)}`;
+		const small = reportOf(8, 2, 2);
+		const keys = {
+			lifecycle: { receiverGeometryKey: huge('geometry'), relight: { transportFingerprint: huge('transport') } },
+			dispersiveReplay: { required: true, identityKey: huge('replay'), casterKey: huge('casters') },
+			spectral: { basisKey: huge('basis') },
+		};
+		const compact = transferableCausticReport({ ...small, ...keys } as unknown as CausticReport);
+		expect(compact.ok).toBe(true);
+		expect(sizeOf(compact.report)).toBeLessThanOrEqual(WS6_REPORT_BYTES);
+		expect(compact.report.dispersiveReplay.required).toBe(true);
+		expect(compact.report.lifecycle.receiverGeometryKey).toMatch(/^digest:/);
+		expect(compact.report.accuracy).toEqual(small.accuracy);
+		expect(compact.report.transportElision!.elided).toEqual([{ path: 'identities', entries: expect.any(Number) }]);
+
+		// The same long name, again and again: structured clone writes a string every time.
+		const names = Array.from({ length: 64 }, () => huge('name'));
+		const report = {
+			...small,
+			...keys,
+			sources: names,
+			untransported: names,
+			receiverFamilies: names.map((family) => ({ family })),
+			gathered: names.map((sourceId) => ({ sourceId })),
+			memory: { names },
+			variability: { names },
+			reconstruction: { names },
+			timingsMs: Object.fromEntries(names.map((name, i) => [name + i, i])),
+			detail: huge('detail'),
+			guideKey: huge('guide'),
+			labels: ['failed-physical-law', 'preview-approx-transmission', ...names],
+			transmissionFallback: 'preview-approx-transmission',
+			accuracy: { ...small.accuracy!, strata: { ...small.accuracy!.strata, limitedNames: names } },
+		} as unknown as CausticReport;
+		const refused = transferableCausticReport(report);
+		expect(refused.ok).toBe(false);
+		expect(sizeOf(refused.report)).toBeLessThan(WS6_REPORT_BYTES / 16);
+		// What a page decides by is what it was.
+		expect(refused.report.labels).toEqual(['failed-physical-law', 'preview-approx-transmission', WS6_REPORT_REFUSED]);
+		expect(refused.report.transmissionFallback).toBe('preview-approx-transmission');
+		expect(refused.report.accuracy).toMatchObject({ limited: small.accuracy!.limited, missed: small.accuracy!.missed });
+	});
+
 	it('does not walk a table that is longer than the limit', () => {
 		let reads = 0;
 		const rows = new Proxy([] as unknown[], {

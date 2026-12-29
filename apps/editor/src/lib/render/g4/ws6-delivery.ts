@@ -259,17 +259,12 @@ function positiveRoots(progress: Ws6Progress): boolean {
 }
 
 /**
- * Convert optional milestone/progress flags into the exact optional fields
- * accepted by `evaluateWs6Progress`. Shared by the delivery transaction and
- * the progressive receiver session.
- */
-/**
  * Derive terminal progress flags from a published production report. These
  * flags only classify the final barrier; they never add samples or change the
  * frozen work target.
  */
 export function ws6PublishedReplyFlags(
-	report: Pick<CausticReport, 'labels' | 'terminal' | 'allocation'>,
+	report: Pick<CausticReport, 'labels' | 'terminal' | 'allocation' | 'accuracy'>,
 ): Ws6MilestoneReplyFlags | undefined {
 	const labels = new Set(report.labels);
 	const supportDiagnostics = report.labels.filter(
@@ -288,7 +283,7 @@ export function ws6PublishedReplyFlags(
 	// Production answers the same question about casters as the pilots, with far more paths.
 	const casters = report.terminal?.casters ?? [];
 	const missingCasters = casters.length
-		? casters.some((caster) => caster.sparse)
+		? casters.some((caster) => caster.sparse && !caster.unreachable)
 		: labels.has('ws6-sparse-pilot-view') ||
 			allocationSources.some(
 				(source) =>
@@ -298,8 +293,12 @@ export function ws6PublishedReplyFlags(
 							flag === 'sparse-caster-support' || flag === 'wholly-unobserved-active-support',
 					),
 			);
+	// The checks by family name the worst number and pass over regions that nobody saw light in.
+	const accuracy = report.accuracy;
+	const unresolvedStrata = accuracy?.strata.limited ?? 0;
 	const missingSampledStrata =
 		missingCasters ||
+		unresolvedStrata > 0 ||
 		allocationSources.some((source) =>
 			source.unresolvedFlags.some(
 				(flag) => flag.startsWith('sparse-objective:') || flag.startsWith('zero-denominator:'),
@@ -318,8 +317,11 @@ export function ws6PublishedReplyFlags(
 			});
 	const flags: Ws6MilestoneReplyFlags = {
 		...(unresolvedDiscovery ? { unresolvedDiscovery: true } : {}),
-		// Without frozen targets the final accuracy cannot be judged at all.
-		...(terminal ? {} : { unsupportedUncertainty: true }),
+		// Without frozen targets, or an account of every goal, the final accuracy cannot be judged.
+		...(terminal && accuracy && accuracy.limited === 0 && accuracy.unsupported === 0
+			? {}
+			: { unsupportedUncertainty: true }),
+		...(unresolvedStrata > 0 ? { unresolvedStrata } : {}),
 		...(unqualifiedCoverage ? { unqualifiedCoverage: true } : {}),
 		...(missingSampledStrata ? { missingSampledStrata: true } : {}),
 		...(unboundedTails ? { unboundedTails: true } : {}),
@@ -328,6 +330,11 @@ export function ws6PublishedReplyFlags(
 	return Object.keys(flags).length > 0 ? flags : undefined;
 }
 
+/**
+ * Convert optional milestone/progress flags into the exact optional fields
+ * accepted by `evaluateWs6Progress`. Shared by the delivery transaction and
+ * the progressive receiver session.
+ */
 export function ws6ProgressFlagFields(flags: Ws6MilestoneReplyFlags): Partial<Ws6ProgressInput> {
 	return {
 		...(flags.pilotRootsBySource ? { pilotRootsBySource: flags.pilotRootsBySource } : {}),

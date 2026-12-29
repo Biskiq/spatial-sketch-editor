@@ -36,6 +36,7 @@ import {
 	WAVELENGTH_NODES,
 	wavelengthTables,
 } from '../g4/wavelength-lanes';
+import { LAMBDA_PDF } from '../transport/spectrum';
 import {
 	changedObjectsNote,
 	pilotLaunchKeyOf,
@@ -204,6 +205,9 @@ export function sameTracedWorld(a: TracedWorld, b: TracedWorld): boolean {
 	);
 }
 
+/** The spectral dual norm, about four, and what Russian roulette can add, at most 64×. */
+const DEPOSIT_MARGIN = 4 * 64;
+
 /**
  * Derive a conservative physical upper bound on a single root's deposited channel magnitude
  * from the source's calibrated radiance/irradiance, aperture/emitter area, importance-sampling
@@ -294,7 +298,16 @@ export function computeConservativeSourceBound(ctx: ForwardTransportContext): nu
 		units.kind === 'relative'
 			? 1
 			: Math.max(1, Math.abs(units.spectrumScale * units.powerConversion));
-	return Math.max(1e-6, basePower * unitScale * Math.min(maxInvShare, 1024) * 4 * 64);
+	return Math.max(1e-6, basePower * unitScale * Math.min(maxInvShare, 1024) * DEPOSIT_MARGIN);
+}
+
+/**
+ * The most that the ledger counts of a root. A root that starts anywhere has its light over the density
+ * of its wavelength, twice that where its colour is far from grey, before it meets anything. That is
+ * more than it can leave, and only the ledger pays for it: a coarser unit of light moves more of it.
+ */
+export function computeConservativeLedgerBound(ctx: ForwardTransportContext): number {
+	return computeConservativeSourceBound(ctx) * Math.max(1, 2 / LAMBDA_PDF / DEPOSIT_MARGIN);
 }
 
 /** A World, its lights and its receivers as the kernels read them, or why they cannot. */
@@ -1108,7 +1121,7 @@ export function createGpuResidentPhotons(options: {
 				const leafQ = residentQuantum(most);
 				// The terms of a response are thousandths of the watts that they come from.
 				const uQ = residentQuantum(most * (termMost || 1));
-				const ledgerQ = leafQ;
+				const ledgerQ = residentQuantum(computeConservativeLedgerBound(ctx));
 				const invLeafQ = 1 / leafQ;
 				const invUQ = 1 / uQ;
 				const invLedgerQ = 1 / ledgerQ;

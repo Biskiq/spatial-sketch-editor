@@ -39,6 +39,8 @@ const resident = createGpuView({
 			keeper &&
 			Object.assign(keeper, {
 				exportResidentPass: (key: string, textures: ResidentPassTextures) => kept.set(key, textures),
+				// Nothing here holds a pass beyond the picture that it was read for.
+				reclaimResidentPass: async (key: string) => (kept.delete(key), true),
 				dropResidentPass: (key: string) => kept.delete(key),
 			})
 		);
@@ -85,7 +87,7 @@ const failing: Pick<typeof gpu, 'begin' | 'status' | 'run'> = {
 	async begin(...asked) {
 		const tile = await resident.begin(...asked);
 		const { resident: own } = tile ?? {};
-		return tile && own ? { ...tile, resident: { ...own, resolve: async () => false } } : tile;
+		return tile && own ? { ...tile, resident: { ...own, resolve: async () => 'lost' as const } } : tile;
 	},
 };
 Object.assign(window, {

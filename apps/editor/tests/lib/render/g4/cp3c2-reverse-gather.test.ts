@@ -438,10 +438,10 @@ describe('CP3C.2 reverse integrated direct gather', () => {
 			rows: [{ source: 0 }],
 			excluded: [{ source: 1, reason: 'not-admitted' }],
 		});
-		// The GPU has no program for the integral, so it keeps every cell where it gathers.
+		// Where the GPU gathers, this thread computes the sun's own cells and leaves it the rest.
 		expect(freeze('resident-integrated', true, true)).toMatchObject({
-			rows: [],
-			excluded: [{ reason: 'device-gather' }, { reason: 'device-gather' }],
+			rows: [{ source: 0 }],
+			excluded: [{ source: 1, reason: 'device-gather' }],
 		});
 		const table = freeze('resident-integrated', true);
 		expect(table.rows.map(({ source, cells: own }) => [source, [...own]])).toEqual([

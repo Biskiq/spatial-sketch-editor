@@ -677,9 +677,11 @@ export function createTraceHost(
 						if (!residentFailed && residentDisplay) {
 							done = target;
 							const passKey = `tile:${id}:${++residentPassSeq}:${done}`;
-							const resolved = await residentDisplay.resolve(passKey);
+							const resolved = await residentDisplay.resolve(passKey, target === final, stopped);
 							if (stopped()) return stop(epoch, scene);
-							if (resolved) {
+							// The Canvas still works on the passes before. The next one has these samples too.
+							if (resolved === 'busy') continue;
+							if (resolved === 'shown') {
 								let g4Pass: TracePassG4 | undefined;
 								if (g4 && job.caustic) {
 									if (residentBanded) g4.labels.add('dispersive-rgb-boundary');

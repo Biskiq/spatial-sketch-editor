@@ -38,6 +38,10 @@ export type Ws6TechniqueReplicates = {
 
 export type Ws6TerminalReplicates = {
 	readonly targets: Ws6TerminalTargets;
+	/** Names the objects, surfaces, lights and transport that were solved; `null` when nobody knows. */
+	readonly physicalKey?: string | null;
+	/** Stable names of the cells that the leaves of `targets` count. */
+	readonly leafIds?: readonly string[];
 	readonly designEpoch: string | null;
 	readonly planKey: string | null;
 	readonly techniques: readonly Ws6TechniqueReplicates[];
@@ -267,7 +271,7 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 	// Production baseline: independent streams by source and technique.
 	const independentBySlot = new Map<string, number>();
 	const objectiveWorst = new Map<string, { slot: number; variance: number }>();
-	for (const [index, objective] of targets.objectives.entries()) {
+	for (const objective of targets.objectives) {
 		let worst = 0;
 		let worstVariance = -1;
 		for (let slot = 0; slot < slotCount(objective); slot++) {

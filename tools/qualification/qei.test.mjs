@@ -431,15 +431,15 @@ test('re-enabled caustics keep their guides and leave nothing out', () => {
 
 test('a brighter sky brings its own light times its gain and leaves the others alone', () => {
 	const w = mounted.WITNESSES.find((item) => item.phases?.includes('journey-ws8-u-gain'));
-	const disposition = (sky, sun) => {
-		const view = (flux, u) => ({
+	const disposition = (sky, sun, skyError = 3, sunError = 2) => {
+		const view = (flux, u, error = [2, 2]) => ({
 			caustic: {
 				stage: {
 					lastReport: {
 						variability: {
 							perSource: {
-								sky: { flux: flux[0], standardError: 2 },
-								sun: { flux: flux[1], standardError: 2 },
+								sky: { flux: flux[0], standardError: error[0] },
+								sun: { flux: flux[1], standardError: error[1] },
 							},
 						},
 					},
@@ -452,13 +452,63 @@ test('a brighter sky brings its own light times its gain and leaves the others a
 			},
 		});
 		const { gates } = evaluateWitness(w, {
-			row: { ws8U: view([100, 100], 1), ws8UGain: view([sky, sun], 1.2) },
+			row: { ws8U: view([100, 100], 1), ws8UGain: view([sky, sun], 1.2, [skyError, sunError]) },
 		});
 		return gates.find((g) => g.id === 'ws8.gain.explicit-u-scales').disposition;
 	};
-	assert.equal(disposition(151, 99), 'pass');
-	assert.equal(disposition(120, 100), 'fail');
+	assert.equal(disposition(150, 100), 'pass');
+	assert.equal(disposition(150 * (1 + 2e-8), 100), 'pass');
+	// Another set of draws would agree within its noise; this light has the same ones.
+	assert.equal(disposition(151, 99), 'fail');
 	assert.equal(disposition(150, 150), 'fail');
+	// The variance goes with the square of the gain, and only where there is one.
+	assert.equal(disposition(150, 100, 2), 'fail');
+	assert.equal(disposition(150, 100, 3, 3), 'fail');
+});
+
+test('kept light is recombined for a brighter sky, and nothing else changes its strength', () => {
+	const w = mounted.WITNESSES.find((item) => item.phases?.includes('journey-ws8-u-gain'));
+	const dispositions = (relight, labels = ['relight-reused', 'u-store-relit'], memory = {}) => {
+		const kept = {
+			uStoreEntries: 6,
+			uStoreEvents: 40,
+			uStoreWithheldReason: null,
+			uStoreWithheldLeaves: 0,
+		};
+		const view = (lastReport) => ({ caustic: { stage: { lastReport } } });
+		const { gates } = evaluateWitness(w, {
+			row: {
+				ws8U: view({ labels: ['u-store-built'], memory: kept }),
+				ws8UGain: view({
+					labels,
+					memory: { ...kept, ...memory },
+					lifecycle: {
+						relight: {
+							mode: 'recombined',
+							outcome: 'recombined',
+							forwardSkipped: true,
+							statisticsRecomputed: true,
+							missReason: null,
+							gains: { sky: 1.5, sun: 1 },
+							...relight,
+						},
+					},
+				}),
+			},
+		});
+		return ['relight-report', 'store-relit'].map(
+			(id) => gates.find((g) => g.id === `ws8.gain.${id}`).disposition,
+		);
+	};
+	assert.deepEqual(dispositions({}), ['pass', 'pass']);
+	assert.deepEqual(dispositions({ gains: { sky: 1.5, sun: 1.5 } }), ['fail', 'pass']);
+	assert.deepEqual(dispositions({ gains: { sun: 1 } }), ['fail', 'pass']);
+	assert.deepEqual(dispositions({ mode: 'traced', outcome: 'retained', forwardSkipped: false }), [
+		'fail',
+		'pass',
+	]);
+	assert.deepEqual(dispositions({}, ['relight-reused', 'u-store-built']), ['pass', 'fail']);
+	assert.deepEqual(dispositions({}, undefined, { uStoreEvents: 41 }), ['pass', 'fail']);
 });
 
 test('an unfinished or early-withheld Preview job does not pass the refusal gates', () => {

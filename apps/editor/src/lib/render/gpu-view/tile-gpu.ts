@@ -55,7 +55,11 @@ import {
 import { createGpuFilter, type GpuFilter } from './filter-gpu';
 import { letGo } from './let-go';
 import { closeTables, holdTable, type SharedTable } from './shared-tables';
-import { openResidentTileDisplay, type ResidentTileAccumulator } from './resident-tile-gpu';
+import {
+	openResidentTileDisplay,
+	type ResidentTileAccumulator,
+	type ResolvedPass,
+} from './resident-tile-gpu';
 import { solvePatches, type PatchSweep } from './patch-paths';
 import { createProbeSorter, type ProbeSorter } from './probe-classes';
 import { createPatchLightSolver, type PatchLightSolver, type PatchTrace } from './patch-solve';
@@ -147,7 +151,7 @@ export type GpuTile = {
 			readonly settled: number;
 		} | null>;
 		patch(block: TileBlock): Promise<boolean>;
-		resolve(passKey: string): Promise<boolean>;
+		resolve(passKey: string, last: boolean, stopped: () => boolean): Promise<ResolvedPass>;
 		selectUneven(pixels: readonly number[], share: number): Promise<number[]>;
 	};
 	/** Whether it can trace more. */
@@ -612,7 +616,8 @@ export function createGpuView(options: {
 							setAlpha: (alpha: Float32Array, only: ReadonlySet<number>) =>
 								nextDisplay.setAlpha(alpha, only),
 							patch: (block: TileBlock) => nextDisplay.patchCpuBlock(block),
-							resolve: (passKey: string) => nextDisplay.resolve(passKey),
+							resolve: (passKey: string, last: boolean, stopped: () => boolean) =>
+								nextDisplay.resolve(passKey, last, stopped),
 							selectUneven: (pixels: readonly number[], share: number) =>
 								nextDisplay.selectUneven(pixels, share),
 							async trace({ pixels, from, to, stopped }) {

@@ -450,6 +450,11 @@ export function serveDevice(options: {
 			along = command.takeAlong;
 		} else if ('dropPass' in command) {
 			residentPasses.delete(command.dropPass);
+		} else if ('reclaimPass' in command) {
+			// Asked and taken in one turn: nobody can borrow it in between.
+			const free = !command.textures.some((ref) => loans.has(objectOf<GpuTexture>(ref)));
+			if (free) residentPasses.delete(command.reclaimPass);
+			reply({ kind: 'answer', reply: command.reply, value: free });
 		} else if ('dropTexture' in command) {
 			const texId = command.dropTexture.gpu;
 			const tex = objects.get(texId) as GpuTexture | undefined;

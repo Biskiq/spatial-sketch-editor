@@ -6,6 +6,7 @@
  * for an observer that asked, and this summary says whether they were.
  */
 import type { Ws6ProductionStrataReport } from './ws6-coverage-accounting';
+import { ws6ProvenDark, type Ws6DarkProofs } from './ws6-dark-support';
 import {
 	ws6ObjectiveNumbers,
 	type Ws6TerminalEvidence,
@@ -44,12 +45,14 @@ export function summarizeWs6Accuracy(
 	strata: Ws6ProductionStrataReport,
 	tables: Ws6AccuracySummary['tables'],
 	gains: Readonly<Record<string, number>> = {},
+	darkProofs?: Ws6DarkProofs,
 ): Ws6AccuracySummary {
 	const limitedByFamily: Record<string, number> = {};
 	let limited = 0;
 	const { target, se } = ws6ObjectiveNumbers(targets, evidence, gains);
-	for (const [index, { kind, regionKind }] of targets.objectives.entries()) {
+	for (const [index, { objectiveId, kind, regionKind }] of targets.objectives.entries()) {
 		if (target[index] !== 0 || se[index] !== 0) continue;
+		if (ws6ProvenDark(objectiveId, targets.sourceIds, gains, darkProofs)) continue;
 		const family = `${kind}:${regionKind}`;
 		limitedByFamily[family] = (limitedByFamily[family] ?? 0) + 1;
 		limited += 1;

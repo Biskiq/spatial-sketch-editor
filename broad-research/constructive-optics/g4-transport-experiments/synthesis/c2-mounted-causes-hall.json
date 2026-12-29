@@ -1,0 +1,65 @@
+{
+	"contract": "c2-mounted-causes/v1",
+	"name": "hall",
+	"designEpoch": "g4-6a:world:1:9:16:25:1960:1c0d9ef",
+	"physicalKey": "physical:43:u94:25ef2ec91ce3f16e9a0d5fe6c3775262",
+	"saltedRuns": 4,
+	"refusal": null,
+	"status": {
+		"missed": 12668,
+		"unsupported": 24
+	},
+	"causes": {
+		"missed:variance": 5486,
+		"missed:unproven": 7182,
+		"unsupported:support-gap": 24
+	},
+	"refused": {
+		"admitted": 12668
+	},
+	"byFamily": {
+		"flux:base-tile": {
+			"missed:variance": 2476,
+			"missed:unproven": 2477
+		},
+		"flux:chart-component": {
+			"missed:unproven": 184,
+			"missed:variance": 56,
+			"unsupported:support-gap": 24
+		},
+		"flux:d1-patch": {
+			"missed:variance": 1079,
+			"missed:unproven": 2071
+		},
+		"flux:display-footprint": {
+			"missed:unproven": 2420,
+			"missed:variance": 1840
+		},
+		"peak:voted-interior": {
+			"missed:variance": 22,
+			"missed:unproven": 29
+		},
+		"flux:voted-interior": {
+			"missed:variance": 13,
+			"missed:unproven": 1
+		}
+	},
+	"dominant": {
+		"forward": 7498,
+		"gather": 5159,
+		"planar": 11
+	},
+	"ratio": {
+		"variance": {
+			"median": 1.5962291480231858,
+			"p95": 6.832829775925531,
+			"most": 359.68797688839084
+		},
+		"unproven": {
+			"median": 3.811911716462987,
+			"p95": 32.3417637191663,
+			"most": 60663.84230039223
+		},
+		"bias": null
+	}
+}

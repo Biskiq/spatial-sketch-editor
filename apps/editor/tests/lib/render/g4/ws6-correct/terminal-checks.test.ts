@@ -5,6 +5,10 @@ import {
 	evaluateWs6Progress,
 	WS6_BASE_ROOTS,
 } from '$lib/render/g4/ws6-allocation';
+import { summarizeWs6Accuracy } from '$lib/render/g4/ws6-accuracy-summary';
+import { buildWs6ProductionStrata } from '$lib/render/g4/ws6-coverage-accounting';
+import type { Ws6DarkProofs } from '$lib/render/g4/ws6-dark-support';
+import { ws6ProgressFlagFields, ws6PublishedReplyFlags } from '$lib/render/g4/ws6-delivery';
 import {
 	evaluateWs6TerminalChecks,
 	screenGatheredSheets,
@@ -341,5 +345,68 @@ describe('WS6 terminal checks', () => {
 				terminalTargets: { ...targets, leafCount: 1 },
 			}),
 		).toMatchObject({ ok: false, reason: 'invalid-terminal-targets' });
+	});
+
+	it('never settles a goal without target or spread until it is proven dark', () => {
+		const dark: Ws6TerminalTargets = {
+			...targets,
+			objectives: targets.objectives.map((own) => ({
+				...own,
+				scaleBySource: own.scaleBySource.map(() => 0),
+				floorBySource: own.floorBySource.map(() => 0),
+			})),
+			requiredCasters: targets.sourceIds.map(() => []),
+		};
+		const slots = dark.objectives.reduce(
+			(sum, own) => sum + (own.kind === 'peak' ? own.leaves.length : 1),
+			0,
+		);
+		const evidence = {
+			varianceBySource: dark.sourceIds.map(() => new Array<number>(slots).fill(0)),
+			casters: [],
+		};
+		const created = createWs6ProductionPlan({
+			sources: dark.sourceIds.map((sourceId) => ({
+				sourceId,
+				targetRoots: WS6_BASE_ROOTS,
+				exponent: 0,
+			})),
+			terminalTargets: dark,
+		});
+		if (!created.ok) throw new Error(created.message);
+		const terminal = evaluateWs6TerminalChecks(dark, evidence);
+		// The gate has nothing to say of them, which is what used to pass for an answer.
+		expect(terminal.groups.every(({ worstObjectiveId }) => worstObjectiveId === '')).toBe(true);
+		const finish = (proofs?: Ws6DarkProofs) => {
+			const accuracy = summarizeWs6Accuracy(
+				dark,
+				evidence,
+				terminal,
+				buildWs6ProductionStrata({ targets: dark, evidence }),
+				'not-requested',
+				{},
+				proofs,
+			);
+			const flags = ws6PublishedReplyFlags({ labels: [], allocation: null, terminal, accuracy });
+			const committed = new Array<number>(8).fill(WS6_BASE_ROOTS / 8);
+			const result = evaluateWs6Progress({
+				plan: created.plan,
+				committedBySource: Object.fromEntries(dark.sourceIds.map((id) => [id, committed])),
+				realizationKey: 'r',
+				...(flags ? ws6ProgressFlagFields(flags) : {}),
+			});
+			if (!result.ok || result.disposition !== 'publication') throw new Error('unexpected');
+			return result.progress;
+		};
+		expect(finish()).toMatchObject({ state: 'limited', reason: ['unsupported-uncertainty'] });
+		const proofs = (sourceIds: readonly string[]) =>
+			new Map(
+				dark.objectives.map(({ objectiveId }) => [
+					objectiveId,
+					sourceIds.map((sourceId) => ({ sourceId, rule: 'behind-opaque', bound: 0 })),
+				]),
+			);
+		expect(finish(proofs(dark.sourceIds.slice(1))).state).toBe('limited');
+		expect(finish(proofs(dark.sourceIds)).state).toBe('settled');
 	});
 });

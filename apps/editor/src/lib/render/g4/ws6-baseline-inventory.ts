@@ -20,6 +20,7 @@ import {
 	type Ws6TerminalObjectiveStatus,
 	type Ws6TerminalCause,
 } from './ws6-terminal-reconciliation';
+import type { Ws6DarkProofs } from './ws6-dark-support';
 import type { Ws6FieldNoise } from './ws6-field-noise';
 
 export const WS6_INVENTORY_FAMILIES = [
@@ -123,7 +124,7 @@ export type Ws6BaselineInventoryInput = {
 	/** By source in order; `null` where the techniques were only measured together. */
 	readonly techniques?: readonly (Ws6SourceTechniques | null)[];
 	readonly replicates?: number;
-	readonly supportObserved?: ReadonlySet<string> | readonly boolean[];
+	readonly darkProofs?: Ws6DarkProofs;
 	readonly diagnostics?: ReadonlyMap<string, Ws6ObjectiveDiagnostics>;
 };
 
@@ -208,7 +209,7 @@ export function buildWs6BaselineInventory(input: Ws6BaselineInventoryInput): Ws6
 		targets,
 		evidence,
 		gains,
-		...(input.supportObserved ? { supportObserved: input.supportObserved } : {}),
+		...(input.darkProofs ? { darkProofs: input.darkProofs } : {}),
 		...(input.diagnostics ? { diagnostics: input.diagnostics } : {}),
 	});
 	const reconciledById = new Map(reconciliation.objectives.map((o) => [o.objectiveId, o]));

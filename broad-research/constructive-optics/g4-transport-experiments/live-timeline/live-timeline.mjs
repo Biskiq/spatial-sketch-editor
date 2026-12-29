@@ -25,6 +25,8 @@
 // GPULOG=1 writes to gpu.json when the worker submitted to its device, with which kernels, had it done, and read back. Needs DRAWS=1.
 // MODE=incumbent, resident-stochastic or resident-integrated picks the arm that the worker solves with; the shipped one is resident-integrated.
 // SALT=<text> gives every estimation stream (photons, gather, planar) other random numbers; pilots and the plan they make keep theirs.
+// CAPTURE=1 writes capture.json: the replicates of every goal that the finished light missed or that had no support,
+// by stable ID, or of the goals that WANT=<another capture.json> lists. It makes the tables, so its times are not to be compared.
 // REUSE=off has no solve answered from a whole finished World, so an edit shows what each stage repairs by itself.
 // REPAIR=off disables the routes in FORGET. Add REUSE=off for the relightable solve.
 // Check arm.json's forgotten and per-consumer counters before claiming fresh work.
@@ -48,7 +50,7 @@ import { createHash } from 'node:crypto';
 
 const quick = process.env.QUICK === '1';
 const allowFallback = process.env.ALLOW_FALLBACK === '1';
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = quick ? '0' : '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = quick ? '0' : '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS, CAPTURE, WANT } = process.env;
 if (!['0', '1'].includes(SETTLE)) throw new Error('Use SETTLE=0 or SETTLE=1.');
 if (MODE && !['incumbent', 'resident-stochastic', 'resident-integrated'].includes(MODE)) throw new Error(`No arm is called ${MODE}.`);
 if (FAULT && !['before', 'after'].includes(FAULT)) throw new Error('FAULT is before or after.');
@@ -171,6 +173,8 @@ const FORGET = [
 	['restrictions', 'gpu-photons/kept-restrictions', 'if (at < 0) return null;', 'if (at < 0) return null; REFUSE(true); drop(kept[at]!); return null;'],
 ];
 const forgotten = new Set();
+const wanted = WANT ? JSON.parse(readFileSync(WANT, 'utf8')).rows.map((row) => row.objectiveId) : null;
+let captures = 0;
 /** Picks the arm, the random numbers and what may be reused, inside the worker that solves. */
 const arm = {
 	name: 'pick-arm',
@@ -189,7 +193,40 @@ const arm = {
 		}
 		if (/g4\/ws6-caustic-continuation\.ts/.test(id)) {
 			if (SALT) put("const pathStream = (stage: string) => `${job.designEpochTag ?? ''}:${stage}`;", `const pathStream = (stage: string) => \`\${job.designEpochTag ?? ''}:\${stage}\${stage.startsWith('pilot-') ? '' : ${JSON.stringify(':' + SALT)}}\`;`);
+			if (CAPTURE) {
+				put('const wantsTables = Boolean(', 'const wantsTables = Boolean(true ||');
+				put(`if (observers.onTerminalReplicates)
+				observers.onTerminalReplicates({`, `if (wantsTables)
+				((own: any) => ((globalThis as any).__replicates = own))({`);
+				put('observers.onTerminalInventory?.(terminalInventory);', `{
+					const own = (globalThis as any).__replicates;
+					const listed: string[] | null = ${JSON.stringify(wanted)};
+					const rows = terminalInventory.rows.filter((row: any) => listed ? false : row.status === 'missed' || row.status === 'unsupported');
+					const ids = new Set(listed ?? rows.map((row: any) => row.objectiveId));
+					const kept = own.targets.objectives.flatMap((objective: any, i: number) => ids.has(objective.objectiveId) ? [i] : []);
+					void fetch(self.location.origin + '/__capture', { method: 'POST', body: JSON.stringify({
+						salt: ${JSON.stringify(SALT ?? null)},
+						families: terminalInventory.families,
+						reverse: (globalThis as any).__reverse ?? null,
+						rows: rows.map(({ objectiveId, family, status, cause, target, se, dominantTechnique }: any) => ({ objectiveId, family, status, cause, target, se, dominantTechnique })),
+						capture: {
+							...own,
+							designEpoch: own.designEpoch + ${JSON.stringify(SALT ? ':' + SALT : '')},
+							targets: { ...own.targets, requiredCasters: [], objectives: kept.map((i: number) => own.targets.objectives[i]) },
+							gatheredBySource: own.gatheredBySource?.map((scales: number[]) => scales.length ? kept.map((i: number) => scales[i]) : []),
+							techniques: own.techniques.map((stream: any) => ({ ...stream, slots: stream.slots.filter((slot: any) => ids.has(slot.objectiveId)) })),
+						},
+					}) });
+				}`);
+			}
 			if (REUSE === 'off') put('CausticRelightableStore | null = observers.relightable ?? null;', 'CausticRelightableStore | null = null;');
+			return code;
+		}
+		// Which cells the reverse integral owned, and why it left the others.
+		if (CAPTURE && /g4\/gathered-light\.ts/.test(id)) {
+			put('const reverse = yield* freezeReverseGatherSteps({', 'const reverseFrom = performance.now();\n\tconst reverse = yield* freezeReverseGatherSteps({');
+			put('const setup: GatherSetup = {', `(globalThis as any).__reverse = { ms: performance.now() - reverseFrom, cells: cells.count, sources: input.sources.map(({ sourceId, kind }: any) => [sourceId, kind]), owned: reverse.rows.map((row: any) => [row.source, row.cells.length]), excluded: reverse.excluded };
+	const setup: GatherSetup = {`);
 			return code;
 		}
 		// Who held what whenever the memory of the GPU stood higher than ever, by owner and class.
@@ -311,6 +348,21 @@ if (PLAN === 'check') {
 	console.log(JSON.stringify({ parsed: files.size, disabled: [...forgotten], harness: settings.harness }));
 	process.exit(0);
 }
+/** Takes what CAPTURE sends from the worker. */
+const captured = Promise.withResolvers();
+if (CAPTURE)
+	plugins.push({
+		name: 'take-capture',
+		configureServer: ({ middlewares }) =>
+			void middlewares.use('/__capture', async (request, response) => {
+				const parts = [];
+				for await (const part of request) parts.push(part);
+				writeFileSync(`${dir}/capture.json`, Buffer.concat(parts));
+				captures++;
+				response.end();
+				captured.resolve();
+			}),
+	});
 const server = await createServer({
 	plugins,
 	root: ed,
@@ -506,6 +558,8 @@ try {
 					planReasons: source.planReasons?.slice(0, 12),
 					flags: source.unresolvedFlags?.length,
 				})),
+				/** Noise of one root by source, and their light multiplied, as the pilots of the design had them. */
+				fieldPilot: r.allocation?.fieldPilot ?? null,
 				labels: r.labels,
 				flux: r.variability?.perSource,
 				cells: { largestM: r.cellSizeM, count: r.memory?.receiverLeaves, coarserAreas: r.coarserAreas },
@@ -765,7 +819,7 @@ try {
 			clocks.frames = { count: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), most: at(1) };
 		}
 		clocks.accuracy = await accuracy(which);
-		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused, fallback: clocks.fallback }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, terminal: terminalOf(clocks.accuracy), told: clocks.accuracy?.told, timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
+		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused, fallback: clocks.fallback }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, fieldPilot: clocks.accuracy?.fieldPilot, terminal: terminalOf(clocks.accuracy), told: clocks.accuracy?.told, timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
 		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, here, round: ROUND ?? null, began, complete: !process.exitCode && raw.length === STEPS.split(',').length && (REPAIR !== 'off' || forgotten.size === FORGET.length), forgets: [...forgotten], loaded: loaded(), raw }, null, 1));
 		if (DRAWS) {
 			await page.waitForTimeout(1000);
@@ -779,6 +833,10 @@ try {
 	for (const name of STEPS.split(',')) {
 		await step(name);
 		if (process.exitCode) break;
+	}
+	if (CAPTURE) {
+		await Promise.race([captured.promise, new Promise((_, reject) => setTimeout(() => reject(new Error('Nothing was captured.')), 30000))]);
+		record.captures = captures;
 	}
 	record.privateDevices = await page.evaluate(() => window.privateDevices);
 	await heap('end');

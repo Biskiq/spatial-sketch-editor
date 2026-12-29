@@ -492,7 +492,8 @@ describe('WS6 producer single continuation', () => {
 				d1: fixture.host,
 				id: 2,
 				epoch: fixture.epoch(),
-				job: fixture.causticJob(COARSE),
+				// One milestone: no source may have more roots than the budget gives each.
+				job: fixture.causticJob({ ...COARSE, dominantRootsScale: 1 }),
 				stopped: () => false,
 			});
 			if (!planned.ok) throw new Error(JSON.stringify(planned.outcome));

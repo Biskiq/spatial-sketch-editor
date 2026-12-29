@@ -593,6 +593,7 @@ export function createG3Stage(options: G3StageOptions) {
 				}
 			}
 			tile.install(outcome.pass, epochKey(outcome.epoch), boundTexture, lent?.release ?? null);
+			options.denoiser?.shown(boundTexture);
 			stats.textureBytes = tile.bytes();
 			if (caustic && activeCaustic && !caustic.reportOverlayBytes(tile.bytes())) {
 				tile.clear();

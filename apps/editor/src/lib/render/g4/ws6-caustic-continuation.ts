@@ -15,7 +15,7 @@ import type { GatheredPlanes, ResidentPhotonLight } from './solve-help';
 import type { ResidentIrradiance } from './caustic-rhs';
 import type { GatheredSource } from './receiver-gather';
 import type { Ws6NeumannOperator } from './ws6-reconstruction';
-import { WS6_FIELD_NOISE_TARGET } from './ws6-validation-allocation';
+import { WS6_FIELD_NOISE_TARGET } from './ws6-field-targets';
 import { ws6OperatorOf, ws6OperatorReportSteps } from './caustic-producer';
 import { jointMomentOf } from './joint-moments';
 import type { LightSlot, ResidentSourceLight } from '../gpu-photons/resident-light';
@@ -93,7 +93,7 @@ import {
 	type RetainedRelightEntry,
 	type RetainedSourceMoment,
 } from './relightable-store';
-import { worldKeyOf } from './world-objects';
+import { physicalKeyOf, worldKeyOf } from './world-objects';
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
 import { prepareSurfaceAlbedoSteps } from '../transport/surface';
 import { acceptedDomainSteps, type AcceptedDomain } from './domain';
@@ -284,6 +284,14 @@ import {
 } from './production-u-store';
 import { createUFieldSmootherSteps } from './u-field-smoother';
 import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
+import {
+	validWs6FieldPilot,
+	ws6DominantSource,
+	ws6GainAllocation,
+	ws6MostRoots,
+	ws6PlanAllocation,
+	ws6ShortfallReason,
+} from './ws6-field-targets';
 import { measureWs6FieldNoiseSteps, type Ws6FieldNoise } from './ws6-field-noise';
 import {
 	GATHER_BATCHES,
@@ -474,7 +482,7 @@ const GATHER_SAMPLES_PER_BATCH = 32;
 /** Direct distant (sun) gather samples per batch (2D stratified over each cell; zero rays on non-sunlit cells). */
 const GATHER_DISTANT_SAMPLES_PER_BATCH = 128;
 /** Reflected gather samples per batch (smooth indirect reflection). */
-const GATHER_REFLECTED_SAMPLES_PER_BATCH = 2;
+const GATHER_REFLECTED_SAMPLES_PER_BATCH = 16;
 /** First light gathers one sample in each of these batches. */
 const GATHER_FIRST_LIGHT_BATCHES = 2;
 /** Slice label for session work outside a named phase. */
@@ -834,6 +842,7 @@ function trustedWs6AllocationReport(
 		unresolvedFlags: [...supplied.unresolvedFlags],
 		budgetCapped: supplied.budgetCapped,
 		receiver: { ...supplied.receiver },
+		...(validWs6FieldPilot(supplied.fieldPilot) ? { fieldPilot: supplied.fieldPilot } : {}),
 	};
 }
 
@@ -1355,7 +1364,7 @@ async function runProductionSession(
 				'ws6-continuation-replicate-mismatch',
 				`plan replicates ${own.replicateCount} != budget replicates ${budget.replicates}`,
 			);
-		const maxBudgetRootsPerSource = budget.replicates * budget.rootsPerReplicate;
+		const maxBudgetRootsPerSource = ws6MostRoots(budget);
 		if (
 			!Number.isSafeInteger(maxBudgetRootsPerSource) ||
 			maxBudgetRootsPerSource <= 0 ||
@@ -1810,6 +1819,15 @@ async function runProductionSession(
 			const retainedRoots = admittedIds.map(
 				(sourceId) => WS6_REPLICATE_COUNT * (designBySource.get(sourceId)?.rootsPerReplicate ?? 0),
 			);
+			/** By its pilots, whose draws are not in the light that they judge. */
+			const regained = design?.fieldPilot
+				? ws6GainAllocation(
+						design.fieldPilot,
+						Object.fromEntries(admittedIds.map((id, i) => [id, retainedRoots[i]!])),
+						Math.min(budgetCap, WS6_TARGET_CAP_ROOTS),
+						relightGains!,
+					)
+				: null;
 			const retainedTargets = design?.terminalTargets
 				? await openTargets(design.terminalTargets)
 				: null;
@@ -1819,6 +1837,7 @@ async function runProductionSession(
 			const redesign =
 				!retainedTargets ||
 				!design?.terminalEvidence ||
+				(regained?.short.length ?? 0) > 0 ||
 				(retainedRoots.some((count) => count < budgetCap) &&
 					ws6ObjectivesBrokenByGains(retainedTargets, design.terminalEvidence, relightGains!)
 						.length > 0);
@@ -1828,7 +1847,7 @@ async function runProductionSession(
 				design.sources.length === admittedIds.length &&
 				retainedRoots.every(
 					(count) =>
-						count <= budgetCap &&
+						count <= ws6MostRoots(budget) &&
 						count <= WS6_TARGET_CAP_ROOTS &&
 						count >= WS6_BASE_ROOTS &&
 						Number.isInteger(Math.log2(count / WS6_BASE_ROOTS)),
@@ -1856,7 +1875,13 @@ async function runProductionSession(
 					replicateCount: WS6_REPLICATE_COUNT,
 					// The light is finished already: an earlier milestone would show the same.
 					oneLook: true,
-					planReasons: design?.planReasons ?? [],
+					// A budget that fell short still does; the new gains can only add to that.
+					planReasons: [
+						...new Set([
+							...(design?.planReasons ?? []),
+							...(regained?.capped ?? []).map(ws6ShortfallReason),
+						]),
+					],
 					...(retainedTargets
 						? {
 								terminalTargets: scaleWs6TerminalTargets(retainedTargets, relightGains!),
@@ -1868,29 +1893,13 @@ async function runProductionSession(
 				if (!sealed) return failOpen(cancelled());
 				const created = sealed.value;
 				if (created.ok) {
-					const allocation: CausticAllocationReport = {
-						status: 'allocated',
-						reason: 'relight-reused',
-						planKey: created.plan.planKey,
-						pilotReplicates: 0,
-						pilotRootsPerReplicate: 0,
-						sources: created.plan.sources.map((source) => ({
-							sourceId: source.sourceId,
-							allocatedRoots: source.targetRoots,
-							actualRootsPerReplicate: source.targetPerReplicate,
-							budgetCapped: false,
-							sparse: source.sparse,
-							unresolvedFlags: source.unresolvedFlags,
-						})),
-						unresolvedFlags: created.plan.unresolvedFlags,
-						budgetCapped: false,
-						receiver: {
-							leaves: entry.cellIds.length,
-							bytes: entry.cellIds.length * RECEIVER_LEAF_BYTES,
-						},
-					};
+					const allocation = ws6PlanAllocation(created.plan, 'relight-reused', {
+						leaves: entry.cellIds.length,
+						bytes: entry.cellIds.length * RECEIVER_LEAF_BYTES,
+					});
 					allocationReport = allocation;
 					labels.add('ws6-allocation');
+					if (allocation.budgetCapped) labels.add('ws6-allocation-capped');
 					if (design.key) designs?.scaled(design.key, causticDesignKey(scene, job), relightGains!);
 					release();
 					return {
@@ -3550,7 +3559,16 @@ async function runProductionSession(
 							`budget admits ${budgetCap} roots per source; canonical base requires ${WS6_BASE_ROOTS}`,
 						),
 					);
-				const budgetExponent = Math.floor(Math.log2(budgetCap / WS6_BASE_ROOTS));
+				const { fieldPilot } = design!.allocation;
+				const dominant = fieldPilot && ws6DominantSource(fieldPilot, budgetCap);
+				const exponentOf = (sourceId: string) =>
+					Math.floor(
+						Math.log2(
+							(sourceId === dominant
+								? Math.min(ws6MostRoots(budget), WS6_TARGET_CAP_ROOTS)
+								: budgetCap) / WS6_BASE_ROOTS,
+						),
+					);
 				const planned = allocated.sources.map((source) => {
 					const desiredRoots = Math.max(
 						source.targetRoots,
@@ -3558,7 +3576,7 @@ async function runProductionSession(
 					);
 					const exponent = Math.min(
 						Math.round(Math.log2(desiredRoots / WS6_BASE_ROOTS)),
-						budgetExponent,
+						exponentOf(source.sourceId),
 					);
 					return {
 						source,
@@ -3599,7 +3617,7 @@ async function runProductionSession(
 					planReasons: [
 						...entry.source.planReasons,
 						...(entry.targetRoots < entry.desiredRoots
-							? [`predicted-target-shortfall:${entry.source.sourceId}`]
+							? [ws6ShortfallReason(entry.source.sourceId)]
 							: []),
 					],
 				}));
@@ -3703,6 +3721,7 @@ async function runProductionSession(
 						leaves: activeMesh.leafCount,
 						bytes: receiverAccountedBytes,
 					},
+					...(design!.allocation.fieldPilot ? { fieldPilot: design!.allocation.fieldPilot } : {}),
 				};
 				const estimationBySource = new Map(
 					admitted.map((source) => [
@@ -3741,33 +3760,12 @@ async function runProductionSession(
 						if (trusted.budgetCapped) labels.add('ws6-allocation-capped');
 					} else {
 						if (supplied) labels.add('ws6-allocation-untrusted');
-						const allocationSources: CausticAllocationSourceReport[] = frozenPlan.sources.map(
-							(ps) => ({
-								sourceId: ps.sourceId,
-								allocatedRoots: ps.targetRoots,
-								actualRootsPerReplicate: ps.targetPerReplicate,
-								budgetCapped: false,
-								sparse: ps.sparse,
-								unresolvedFlags: ps.unresolvedFlags,
-							}),
-						);
-						allocationReport = {
-							status: 'allocated',
-							reason: 'frozen-production-plan',
-							planKey: frozenPlan.planKey,
-							pilotReplicates: 0,
-							pilotRootsPerReplicate: 0,
-							sources: allocationSources.sort((a, b) =>
-								a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0,
-							),
-							unresolvedFlags: [...frozenPlan.unresolvedFlags],
-							budgetCapped: false,
-							receiver: {
-								leaves: activeMesh.leafCount,
-								bytes: receiverAccountedBytes,
-							},
-						};
+						allocationReport = ws6PlanAllocation(frozenPlan, 'frozen-production-plan', {
+							leaves: activeMesh.leafCount,
+							bytes: receiverAccountedBytes,
+						});
 						labels.add('ws6-allocation-frozen');
+						if (allocationReport.budgetCapped) labels.add('ws6-allocation-capped');
 					}
 					if (trusted && designs) {
 						const designed = causticDesignKey(scene, job);
@@ -3944,11 +3942,13 @@ async function runProductionSession(
 				gatheredLight = gathered.value;
 				// Every sample is asked for at once: helpers gather while this worker traces photons.
 				if (kind === 'direct') gatheredLight.ask(GATHER_FIRST_LIGHT_BATCHES, 1);
-				else
-					gatheredLight.ask(GATHER_BATCHES, GATHER_SAMPLES_PER_BATCH, {
-						distantSamples: GATHER_DISTANT_SAMPLES_PER_BATCH,
-						reflectedSamples: GATHER_REFLECTED_SAMPLES_PER_BATCH,
+				else {
+					const scale = Math.max(1, Math.floor(budget.gatherScale ?? 1));
+					gatheredLight.ask(GATHER_BATCHES, scale * GATHER_SAMPLES_PER_BATCH, {
+						distantSamples: scale * GATHER_DISTANT_SAMPLES_PER_BATCH,
+						reflectedSamples: scale * GATHER_REFLECTED_SAMPLES_PER_BATCH,
 					});
+				}
 				for (const { sourceId } of gatheredSources)
 					labelPaths(sourceId, ['receiver-gathered-daylight']);
 				const light = gatheredLight;
@@ -4336,6 +4336,13 @@ async function runProductionSession(
 			if (observers.onTerminalReplicates)
 				observers.onTerminalReplicates({
 					targets,
+					physicalKey: physicalKeyOf(scene, shading, [
+						sourcesKey,
+						route,
+						lanes.spectrumKey,
+						budget.maxBounces,
+					]),
+					leafIds,
 					designEpoch: productionDesignEpoch,
 					planKey: plan?.planKey ?? null,
 					techniques: replicateTechniques,
@@ -4382,7 +4389,7 @@ async function runProductionSession(
 				({ gathered, reasons }) => gathered && reasons.includes('unobserved-caster'),
 			);
 			const from = performance.now();
-			const blocked = new Set<Ws6CasterScreen>();
+			const blocked = new Map<Ws6CasterScreen, Pick<Ws6CasterScreen, 'blocked' | 'unreachable'>>();
 			for (const source of admitted) {
 				if (source.kind !== 'distant') continue;
 				const own = unseen.filter(({ sourceId }) => sourceId === source.sourceId);
@@ -4392,10 +4399,14 @@ async function runProductionSession(
 				let proof = proving.next();
 				for (; !proof.done; proof = proving.next()) yield undefined;
 				for (const screen of own)
-					if (proof.value.directOccluded.has(screen.casterId)) blocked.add(screen);
+					if (proof.value.directOccluded.has(screen.casterId))
+						blocked.set(screen, {
+							blocked: true,
+							...(proof.value.unreachable.has(screen.casterId) ? { unreachable: true } : {}),
+						});
 			}
 			if (unseen.length) timings['unseen-sheets'] = performance.now() - from;
-			return screens.map((screen) => (blocked.has(screen) ? { ...screen, blocked: true } : screen));
+			return screens.map((screen) => ({ ...screen, ...blocked.get(screen) }));
 		};
 
 		const sortedLeafIds = activeMesh.cells
@@ -5063,6 +5074,14 @@ async function runProductionSession(
 				if (!recomputed) return refuse('withheld', 'relight-invalid-gains');
 				variability = recomputed;
 				stagedVariability = variability;
+				if (plan) {
+					// Kept light has the limits of the budget that it was traced under.
+					allocationReport = ws6PlanAllocation(plan, 'relight-reused', {
+						leaves: retained.cellIds.length,
+						bytes: retained.cellIds.length * RECEIVER_LEAF_BYTES,
+					});
+					if (allocationReport.budgetCapped) labels.add('ws6-allocation-capped');
+				}
 				const retainedEvidence = retained.ws6Design?.terminalEvidence;
 				const sealedRetainedTargets = retained.ws6Design?.terminalTargets;
 				if (!holdScratch && (plan?.terminalTargets || sealedRetainedTargets) && retainedEvidence) {
@@ -5886,6 +5905,9 @@ async function runProductionSession(
 										})),
 										terminalTargets: plan.terminalTargets ?? null,
 										terminalEvidence,
+										...(allocationReport?.fieldPilot
+											? { fieldPilot: allocationReport.fieldPilot }
+											: {}),
 										designEpoch: productionDesignEpoch,
 									},
 								}

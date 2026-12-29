@@ -10,7 +10,7 @@
 
 ### Current handoff
 
-The [C2 implementation pass](#c2-implementation-pass-working-tree-over-99f371596) corrects the findings of the review of `a4f6ce2f0` and waits for independent re-review. It preserves the [C1 corrections](#follow-up-on-93222d300-cp3c1-acceptance-review-correction-pass): exact combined direct/reflected gather replacement, canonical page and face comparisons, immutable planning generations, component-local D1 and Neumann work, capacity admission, cancellation and recovery. Keep fresh and affected negative controls. The disconnected Neumann witness measures 112 conductance evaluations and 64 assembled rows in both layouts. The one- and two-gallery timings involve different sources and connected transport. They remain steering evidence.
+The [C2 implementation pass](#c2-implementation-pass-working-tree-over-99f371596) corrects the findings of the reviews of `a4f6ce2f0` and `07071ab0b` and waits for independent re-review. It preserves the [C1 corrections](#follow-up-on-93222d300-cp3c1-acceptance-review-correction-pass): exact combined direct/reflected gather replacement, canonical page and face comparisons, immutable planning generations, component-local D1 and Neumann work, capacity admission, cancellation and recovery. Keep fresh and affected negative controls. The disconnected Neumann witness measures 112 conductance evaluations and 64 assembled rows in both layouts. The one- and two-gallery timings involve different sources and connected transport. They remain steering evidence.
 
 ### C2 dispatch
 
@@ -37,7 +37,7 @@ node "$probes/c2-east.mjs"
 <a id="c2-implementation-pass-working-tree-over-99f371596"></a>
 ### C2 implementation pass, corrected after review
 
-**Scope.** C2a–d over accepted C1 `99f371596`: first pass `cd63bf522` to `a4f6ce2f0`, then a correction of the findings of the focused review of `a4f6ce2f0`. C2.5, C3, CP4, WS7 and merge are untouched. The first pass closed rows on evidence that did not carry them. Its results `c2-truth`, `c2-inventory`, `c2-attribution` and `c2-coverage` are deleted with their scripts, and its claims are withdrawn below. **Every scene still finishes `limited`.**
+**Scope.** C2a–d over accepted C1 `99f371596`: first pass `cd63bf522` to `a4f6ce2f0`, then corrections after the reviews of `a4f6ce2f0` and `07071ab0b`. C2.5, C3, CP4, WS7 and merge are untouched. The first pass closed rows on evidence that did not carry them. Its results `c2-truth`, `c2-inventory`, `c2-attribution` and `c2-coverage` are deleted with their scripts, and its claims are withdrawn below. **Every scene still finishes `limited`.**
 
 **What was wrong and what stands now.**
 
@@ -45,11 +45,11 @@ node "$probes/c2-east.mjs"
 | --- | --- | --- |
 | The reverse integral certified openings it had not proven | A sheet counts as covered only where its triangles tile a rectangle without a gap (`flat-tiles.ts`, `flat-sheet.ts`). A cell is owned only where separating lines prove its beam clear (`reverse-planar-gather.ts`). Anything else stays with the general route. | `flat-sheet-cover`, `cp3c2-reverse-gather` tests; [`c2-reverse`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-reverse.ts) |
 | Ownership was wrong once wavelengths part | The history of a path is kept per branch (`planar-ownership.ts`). | [`c2-ownership`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-ownership.ts): 0 of 31 former mismatches left, spectral and RGB. `cp3c2-partition`: contact, 1 mm and 25 cm of air, overhang, side exits, first internal order, roughness 0, 0.03, 0.04, 0.045 and refusal at 0.05, each recovered from its complement |
-| Accuracy rested on a mirror fixture and on the estimator itself | East cohort, sun and sky, eight fresh seeds × R8 × 8,192 roots, fixed probes, against a tracer that shares no transport code with production. | [`c2-oracle`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-oracle.ts), below |
+| Accuracy rested on a mirror fixture and on the estimator itself | East cohort, sun and sky, eight fresh seeds × R8 × 32,768 roots, fixed probes, against a tracer that shares no transport code with production. | [`c2-oracle`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-oracle.ts), below |
 | A miss was called variance because its own mean had no variance | Only another solve can name a cause, with its own design epoch, its own streams and more roots. Otherwise the miss stays `unproven` (`ws6-cause-diagnostics.ts`). Gain edits are judged per objective and piloted again. | `cp3c2-cause-diagnostics`, `cp3c2-coverage-accounting` tests; [`c2-accounting`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-accounting.ts) |
 | Roots of a source stood in for roots of an objective | Roots are counted where they score (`ws6-scored-roots.ts`), or the row says that nobody counted. | `cp3c2-baseline-inventory` tests |
 | First light and retained relight were confused, outcomes were told before a draw | The controller again separates them. A consumer reports `drawn` or `refused` for one generation, and only the current one is heard. | `continuation-delivery`, `stage-3c-host-stage` tests |
-| Destroyed textures were submitted | Consumers borrow textures. What is on loan is destroyed after release and after the queue is done (`device-service.ts`). | `device-relay`, `display-denoiser` tests; no device warning in the mounted runs below |
+| Destroyed textures were submitted | Consumers borrow textures. What is on loan is destroyed after release and after the queue is done (`device-service.ts`), and is not written again before that (`pass-sets.ts`). | `device-relay`, `display-denoiser` tests; no device warning in the mounted runs below |
 | Row counts did not bound the reply of the worker | 256 KiB by encoded size, details left behind in a fixed order, named in `transportElision`, refusal when it still does not fit (`ws6-transfer-report.ts`). | `cp3c2-transfer-report`, `cp3c2-host-transfer` tests |
 
 **Two faults that only mounted runs showed.**
@@ -57,92 +57,115 @@ node "$probes/c2-east.mjs"
 - The launch guide's key alone is 548 KB for the gallery. The row limit never saw it, and the first version of the byte limit refused the gallery's light because of it. It now crosses as a digest.
 - The kernels that assemble the diffuse exchange outlived the device of an earlier view (`resident-operator.ts`). After Stage → Preview → Stage every edit fell back to the CPU view with `unknown-gpu-object`. The fault is in `a4f6ce2f0` too. Single runs, relight after a view switch: 19.87 s before, 6.20 s after.
 
-**Accuracy against independent light.** Regions agree when they differ by less than the joint error allows over all probes of a test. Zero scores stay in, and shared draws keep their covariance.
+**Accuracy against independent light** (`c2-oracle`, east cohort, seeds 9201–9208 × R8 × 32,768 roots, truth 524,288). Judged cells, RGB comparisons and the totals of the plinth and the floor are counted apart. A cell is *judged* only where both sides resolve it. Worst is in joint standard errors, against the bound for that many comparisons.
 
-| Estimator | Sun: worst of judged, bound | Sky: worst of judged, bound |
+| Estimator | Sun | Sky |
 | --- | --- | --- |
-| Photons, the exact word | 2.60 of 21, 3.69; 6 limited | — |
-| **Integral, the exact word** | 2.76 of 39, 3.88 | — |
-| Photons through a sheet once | 1.90 of 12, 3.51; 2 limited | 1.75 of 42, 3.90; 3 limited |
-| Photons, other caustics | limited (10) | 2.52 of 36, 3.85; 9 limited |
-| Photons through a sheet, then reflected | 0.38 of 6, 3.29; 6 limited | 1.34 of 6, 3.29; 8 limited |
-| Photons, other reflected | 0.70 of 4, 3.15; 15 limited | 2.69 of 9, 3.42; 18 limited |
-| Photons, sheet and mirror | dark | 2.81 of 9, 3.42; 14 limited |
-| Gather, direct | 1.47 of 18, 3.64 | 1.88 of 51, 3.96 |
-| Gather, direct and reflected | 1.29 of 27, 3.77; 4 limited | — |
-| All, photons only | 2.18 of 24, 3.73; 9 limited | 1.93 of 57, 3.99; 2 limited |
-| All, resident stochastic | 1.52 of 21, 3.69; 10 limited | 3.51 of 39, 3.88; 8 limited |
-| All, resident integrated | 1.23 of 3, 3.05; 15 limited | — |
-| Experiment: exact subset | 1.76 of 5, 3.23; 15 limited | — |
-| Experiment: broad subset | **10.54 of 12, 3.51: disagrees**; 13 limited | — |
+| `forward:sheet` | 4 judged, 0 limited, 15 dark; RGB 12, worst 1.15 of 3.64; totals 2/2, worst 1.03 | 14 judged, 1 limited, 9 dark; RGB 42, worst 2.42 of 3.94; totals 2/2, worst 2.12 |
+| `forward:word` | 8 judged, 3 limited, 8 dark; RGB 24, worst 2.50 of 3.80; totals 2/2, worst 0.91 | — |
+| `forward:caustic` | 2 judged, 8 limited, 9 dark; RGB 6, worst 1.65 of 3.42; totals 1/2, worst 1.12 | 15 judged, 4 limited, 5 dark; RGB 45, worst 2.63 of 3.96; totals 2/2, worst 2.35 |
+| `forward:sheet-reflected` | 0 judged, 6 limited, 13 dark; RGB 0, worst none of 3.29; totals 2/2, worst 1.84 | 0 judged, 9 limited, 15 dark; RGB 0, worst none of 3.29; totals 2/2, worst 2.54 |
+| `forward:reflected` | 0 judged, 15 limited, 4 dark; RGB 0, worst none of 3.29; totals 2/2, worst 1.86 | 4 judged, 15 limited, 5 dark; RGB 12, worst 1.16 of 3.64; totals 2/2, worst 1.40 |
+| `forward:sheet-mirror` | 0 judged, 0 limited, 19 dark; RGB 0, worst none of 2.66; totals 0/2, worst none | 4 judged, 11 limited, 9 dark; RGB 12, worst 1.31 of 3.64; totals 2/2, worst 1.59 |
+| `gather:direct` | 4 judged, 0 limited, 15 dark; RGB 12, worst 1.43 of 3.64; totals 2/2, worst 0.64 | 15 judged, 0 limited, 9 dark; RGB 45, worst 1.90 of 3.96; totals 2/2, worst 2.33 |
+| `gather:direct+reflected` | 7 judged, 4 limited, 8 dark; RGB 21, worst 1.17 of 3.77; totals 2/2, worst 1.20 | — |
+| `whole:forward` | 8 judged, 7 limited, 4 dark; RGB 24, worst 1.61 of 3.80; totals 2/2, worst 1.08 | 18 judged, 1 limited, 5 dark; RGB 54, worst 2.64 of 4.01; totals 2/2, worst 0.84 |
+| `whole:resident-stochastic` | 8 judged, 7 limited, 4 dark; RGB 24, worst 1.35 of 3.80; totals 2/2, worst 1.04 | 13 judged, 6 limited, 5 dark; RGB 39, worst 2.79 of 3.92; totals 2/2, worst 2.27 |
+| `planar` | 11 judged, 0 limited, 8 dark; RGB 33, worst 2.46 of 3.88; totals 2/2, worst 2.14 | — |
+| `whole:resident-integrated` | 1 judged, 14 limited, 4 dark; RGB 3, worst 0.98 of 3.42; totals 2/2, worst 0.65 | — |
+| `subset:exact` | 1 judged, 14 limited, 4 dark; RGB 3, worst 1.57 of 3.42; totals 2/2, worst 0.81 | — |
+| `subset:broad` | **disagrees**: 5 judged, 10 limited, 4 dark; RGB 15, worst 14.22 of 3.69; totals 2/2, worst 25.54 | — |
 
-Worst is the largest deviation in standard errors among probes that both sides resolve, against the bound for that many probes. *Limited* probes were too rarely hit to judge. The integrated arm has only 3 judged probes, because what noise it has left rests on a few bright photons. It must not be read as qualified.
+- **The integrated sun rests on one judged cell** (3 RGB comparisons), 14 are limited, and both totals agree. The earlier "3 judged probes" counted RGB comparisons as probes. It is not qualified cell by cell.
+- **Taking the broad east tag for the exact word is biased**: plinth 71.79 ± 0.24 against 66.05, floor 206.8 ± 0.3 against 203.8. Photons still score 5.75 ± 0.21 on the plinth and 3.11 ± 0.14 on the floor that the integral has already counted. The exact rule leaves none.
+- Heavy-tailed cells under the block stay `limited`, neither passed nor failed.
+- **What carries the spread** ([`c2-seeds`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-seeds.ts), eight production solves each; terminal counts and SE are found again from the captured replicates with no difference). Means of missed goals: sun 74.1 (51 to 87), sky 162 (148 to 181). With forward light replaced by its mean 40.8 and 36.1, gathered light 71.2 and 157.1, the planar word 68.0 for the sun, forward and gathered together 5.6 and 0. This names a carrier, never a cause. It was taken before the higher root ceiling and the larger reflected sample.
 
+**B controls.** All costs charged. None clears 10× in either comparison, so all three words stay with photons.
 
-- Taking the broad east tag for the exact word is **biased**: 70.74 ± 0.45 against 65.98 on the plinth, 10.5 standard errors. It stays a diagnostic.
-- Cells under the block are heavy-tailed for photons. At this budget rare hits are still missing there, so they stay `limited`, neither passed nor failed.
+*Photons on the GPU, integral on the CPU*, as production would run them ([`c2-controls-gpu`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-controls-gpu.json), `gpu-controls/controls.mjs`). Work and launch split were chosen on other seeds. 32× is about what production gives one source.
 
-**B controls, through production samplers** ([`c2-controls`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-controls.ts)). Forty-eight pairs, budgets chosen on other seeds, all light of the scene drawn, with discovery, index, clipping, fan-out, accumulation and residual photons charged. CPU against CPU. Production runs the general arm on the GPU, which can only narrow these ratios.
+| Control | Budget, pairs | General / other, ms | Speed [95%] | Peak error ratio [95%] |
+| --- | --- | --- | --- | --- |
+| Sphere | 1×, 48 | 17.6 / 19.3 | 0.91× [0.88, 0.96] | 0.78 [0.57, 1.03] |
+| Sphere | 32×, 12 | 106.9 / 118.7 | 0.90× [0.87, 0.92] | 0.43 [0.21, 0.74] |
+| Block | 1×, 48 | 19.1 / 238 | 0.080× [0.080, 0.081] | 0.53 [0.40, 0.69] |
+| Block | 32×, 12 | 152 / 7,222 | 0.021× [0.020, 0.021] | 0.37 [0.27, 0.50] |
+| Mirror and pane | 1×, 48 | 25 / 41.1 | 0.61× [0.56, 0.64] | not judged |
+| Mirror and pane | 32×, 12 | 140 / 588 | 0.24× [0.22, 0.28] | not judged |
 
-| Word | Draws + residual photons per replicate | Speed [95%] | Peak error ratio [95%] | Worst cell | Clears 10× |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Block | 64 + 512 | 2.03× [1.98, 2.12] | 0.71 [0.56, 0.87] | 0.87 | no |
-| Mirror and pane | 16 + 256 | 1.98× [1.90, 2.03] | 0.35 [0.27, 0.47] | 0.72 | no |
-| Sphere, pupil disc | 1,024 | **0.67×** [0.65, 0.69] | 0.70 [0.53, 0.97] | 1.05 | no |
-
-None clears 10×, so all three words stay with photons. The 20.16×, 10.69× and 3.54× of `flux/` hold for one known word on one known patch. They leave out the light around it, which production has to draw too. Fewer than 256 residual photons per replicate would have shown 9.9× for the mirror by not seeing the rare bright hits at all.
+The other side often had less error than it needed, so these are not speeds at equal error. The mirror's error is not judged, because nothing on the GPU leaves out what its integral owns. CPU against CPU ([`c2-controls`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-controls.ts), 48 pairs): block 2.03× [1.98, 2.12], mirror 1.98× [1.90, 2.03], sphere 0.67× [0.65, 0.69]. The 20.16×, 10.69× and 3.54× of `flux/` leave out the light around the word.
 
 **Routing.**
 
 - *Forward planar* — owned in production for the sun through smooth sheets into convex planar solids. The sky of the east pane has no owned word: its sheet–solid cone exceeds 0.05 sr. Lamps and mirrors: excluded by the controls above (`LAMP_WORDS_ADMITTED`). The sun's word was admitted before and has no 10× control of its own. What it brings mounted is below.
-- *Reverse gather* — admitted for distant sources where workers gather. On the east cohort it owns 34 of 1,035 cells, 27 of them lit. Variance × time falls 65× [56, 76] on those cells, with proof and refused cells charged, and they stay within 1.56 standard errors of independent light. One lit sliver was missed by every point sample. The sky owns no cell there: its beam is unbounded or no sheet is in reach.
-- *Reverse on the GPU: excluded.* The gather kernels have no program for the integral, and one owned cell takes the whole gather off the GPU. Mounted, the gallery's cold solve was then not done after 4 minutes, against 24 s. The table is therefore empty where the GPU gathers, which is every mounted run below.
+- *Reverse gather* — admitted for distant sources. On the east cohort it owns 34 of 1,035 cells, 27 of them lit. Variance × time falls 65× [56, 76] on those cells, with proof and refused cells charged, and they stay within 1.56 standard errors of independent light. One lit sliver was missed by every point sample. The sky owns no cell there: its beam is unbounded or no sheet is in reach.
+- *Reverse with GPU gathering: a mixed path.* The CPU integrates the cells whose beam is proven clear, and the GPU gathers the others and the samples of every other source (`owned-gather.ts`, `reverse-gather-dispatch.ts`). Mounted it owns few cells: gallery 345 of the sun and 99 of the moon among 44,799, proven in 1.5 s; Hall 68 and 235 among 65,913, in 2.6 s. Nearly all others have no sheet in reach. The sky stays with sampling. `gather-owned` passes 4 of 4 on the GPU. What it gains mounted was not isolated.
 - *Curved* — `sphere-pupil-bounds.ts` bounds a pupil and samples nothing in production. Its control loses. The general sampler keeps true spheres.
 
-**Accounting on the mirror room with a rough pane.** Of 216 objectives 210 are met, 3 missed and 3 limited. All six are chart components, and gathering dominates the misses. Forward roots are counted per objective; nobody counts gathered ones there, and the rows say so. A replay with 16 times the roots was accepted and still names no cause, so the three stay `unproven`.
+**Accounting, mounted, by physical ID** ([`c2-mounted-causes`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-mounted-causes.ts); every row in `c2-mounted-causes-gallery.tsv.gz` and `-hall.tsv.gz`). The replay is four more solves of the same World and plan with other photon, gather and planar streams, averaged replicate by replicate, so four times the draws of every technique. Pilots and plan are shared, estimation streams are not. No independent reference was given, so *no bias found* is not evidence of none.
 
-**Mounted, 16 GB M2, one run each, diagnostic** ([`c2-mounted.json`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-mounted.json)). Gallery and Hall are separate Worlds and are never pooled. Every step was drawn on the GPU, without fallback or wrong-epoch draws. The only device warning is the loss that was forced.
+| World | Missed | `variance`: the replay meets the target and agrees | `unproven` | Unsupported | Limited |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gallery | 6,075 | 2,996 | 3,079 | 13 | 68 |
+| Hall | 12,668 | 5,486 | 7,182 | 24 | 105 |
+
+- `variance` and `unproven` by family. Gallery: flux:base-tile 1,756 and 1,264; flux:chart-component 21 and 86; flux:d1-patch 316 and 674; flux:display-footprint 892 and 1,055; peak:voted-interior 9 and 0; flux:voted-interior 2 and 0. Hall: flux:base-tile 2,476 and 2,477; flux:chart-component 56 and 184; flux:d1-patch 1,079 and 2,071; flux:display-footprint 1,840 and 2,420; peak:voted-interior 22 and 29; flux:voted-interior 13 and 1.
+- Four times the draws halve an error, so a goal missed by much more than a factor of two could not be settled here. The median unproven miss is 3.3 times its target in the gallery and 3.8 in the Hall. A diagnosed miss is still a miss.
+- **Mirror room with a rough pane**: three misses of 216, all `variance` by a replay with 4 times the roots and 128 times the gathered samples. That budget was reached by steps of 16, 32 and 128. The replay's means lie 2.2 to 2.3 standard errors above production, and it misses three goals of its own.
+
+**Mounted, 16 GB M2, one run each, diagnostic** ([`c2-mounted.json`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-mounted.json)), all on one frozen working tree. Gallery and Hall are separate Worlds and are never pooled. The current generation of every step was drawn, with no draw of a wrong epoch. The sun's `planar-fallback` stratum was drawn too: what no planar word owns comes from the general sampler. The only device warning is the loss that was forced.
 
 | Run | Step | Lit s | Goals missed + never seen, of all | Field noise | Drawn generation |
 | --- | --- | ---: | ---: | ---: | --- |
-| Gallery | cold | 23.99 | 6,381 + 13, 138,432 | 0.94% | `world:1:9:14:23/2` |
-| Gallery | preview | 2.45 | 6,381 + 13, 138,432 | 0.94% | `world:1:9:14:23/2` |
-| Gallery | stage | 2.86 | 6,381 + 13, 138,432 | 0.94% | `world:1:9:14:23/2` |
-| Gallery | relight | 6.02 | 6,396 + 13, 138,432 | not told | `world:1:9:14:23/3` |
-| Gallery | camera | 1.08 | 6,396 + 13, 138,432 | not told | `world:1:9:14:23/3` |
-| Gallery | moveglass | 17.48 | 6,348 + 13, 138,426 | 0.94% | `world:1:14:14:28/5` |
-| Gallery | undo | 12.98 | 6,381 + 13, 138,432 | 0.94% | `world:1:19:14:33/7` |
-| Gallery, resident stochastic | cold | 23.05 | 6,417 + 13, 138,432 | 1.87% | `world:1:9:14:23/2` |
-| Gallery, incumbent | cold | 49.05 | 6,407 + 0, 138,408 | 1.87% | `world:1:9:14:23/3` |
-| Gallery in detached Preview | cold | 46.24 | 6,381 + 13, 138,432 | 0.94% | `world:1:9:14:23/2` |
-| Gallery in detached Preview | relight | 4.27 | 6,396 + 13, 138,432 | not told | `world:1:9:14:23/3` |
-| Gallery in detached Preview | moveglass | 13.73 | 6,348 + 13, 138,426 | 0.94% | `world:1:14:14:28/5` |
-| Gallery in detached Preview | undo | 4.19 | 6,381 + 13, 138,432 | 0.94% | `world:1:19:14:33/6` |
-| Gallery, GPU process killed mid-solve | cold | 22.76 | 6,381 + 13, 138,432 | 0.94% | `world:1:9:14:23/2` |
-| Gallery, GPU process killed mid-solve | losemid | 29.03 | 6,496 + 13, 138,456 | 0.94% | `world:2:9:14:23/2` |
-| Hall | cold | 45.64 | 13,686 + 24, 275,421 | 8.25% | `world:1:9:16:25/2` |
-| Hall | preview | 3.66 | 13,686 + 24, 275,421 | 8.25% | `world:1:9:16:25/2` |
-| Hall | stage | 3.25 | 13,686 + 24, 275,421 | 8.25% | `world:1:9:16:25/2` |
-| Hall | relight | 15.03 | 13,733 + 24, 275,421 | not told | `world:1:9:16:25/3` |
+| Gallery | cold | 28.16 | 6,075 + 13, 138,432 | 0.72% | `world:1:9:14:23/2` |
+| Gallery | preview | 2.28 | 6,075 + 13, 138,432 | 0.72% | `world:1:9:14:23/2` |
+| Gallery | stage | 2.41 | 6,075 + 13, 138,432 | 0.72% | `world:1:9:14:23/2` |
+| Gallery | relight | 5.84 | 6,089 + 13, 138,432 | unresolved | `world:1:9:14:23/3` |
+| Gallery | camera | 1.23 | 6,089 + 13, 138,432 | unresolved | `world:1:9:14:23/3` |
+| Gallery | moveglass | 21.64 | 6,037 + 13, 138,426 | 0.72% | `world:1:14:14:28/5` |
+| Gallery | undo | 19.66 | 6,075 + 13, 138,432 | 0.72% | `world:1:19:14:33/7` |
+| Gallery, resident stochastic | cold | 23.96 | 6,099 + 13, 138,432 | 1.09% | `world:1:9:14:23/2` |
+| Gallery, incumbent | cold | 51.08 | 6,086 + 0, 138,408 | 1.09% | `world:1:9:14:23/3` |
+| Gallery in detached Preview | cold | 29.34 | 6,075 + 13, 138,432 | 0.72% | `world:1:9:14:23/2` |
+| Gallery in detached Preview | relight | 2.30 | 6,089 + 13, 138,432 | unresolved | `world:1:9:14:23/3` |
+| Gallery in detached Preview | moveglass | 19.85 | 6,037 + 13, 138,426 | 0.72% | `world:1:14:14:28/5` |
+| Gallery in detached Preview | undo | 4.06 | 6,075 + 13, 138,432 | 0.72% | `world:1:19:14:33/6` |
+| Gallery, GPU process killed mid-solve | cold | 29.77 | 6,075 + 13, 138,432 | 0.72% | `world:1:9:14:23/2` |
+| Gallery, GPU process killed mid-solve | losemid | 35.61 | 6,177 + 13, 138,456 | 0.72% | `world:2:9:14:23/2` |
+| Hall | cold | 54.28 | 12,668 + 24, 275,421 | 4.07% | `world:1:9:16:25/2` |
+| Hall | preview | 2.98 | 12,668 + 24, 275,421 | 4.07% | `world:1:9:16:25/2` |
+| Hall | stage | 3.22 | 12,668 + 24, 275,421 | 4.07% | `world:1:9:16:25/2` |
+| Hall | relight | 15.18 | 12,698 + 24, 275,421 | unresolved | `world:1:9:16:25/3` |
 
-- Gallery, cold, by family: flux base-tile 3187 missed, 0 unsupported of 104055; flux chart-component 116 missed, 13 unsupported of 399; flux d1-patch 1026 missed, 0 unsupported of 6933; flux display-footprint 2043 missed, 0 unsupported of 26919; flux voted-interior 0 missed, 0 unsupported of 63; peak voted-interior 9 missed, 0 unsupported of 63. Close to the means of eight seeds at the rejected head (3,160, 1,043, 1,994, 111), so the corrected pass does not claim fewer misses there.
-- Hall, cold, by family: flux base-tile 5411 missed, 0 unsupported of 132654; flux chart-component 262 missed, 24 unsupported of 630; flux d1-patch 3277 missed, 0 unsupported of 31395; flux display-footprint 4671 missed, 0 unsupported of 110454; flux voted-interior 10 missed, 0 unsupported of 144; peak voted-interior 55 missed, 0 unsupported of 144.
-- **The sun's exact word pays in the gallery**: field noise 0.94% against 1.87% and 9 missed peaks against 35, with the same photons and about the same time to lit. Base tiles, patches and footprints barely change.
-- **The Hall misses its goal for field noise**, 8.25% against 5%, exactly as at `a4f6ce2f0`.
-- Required strata, cold: gallery {'required': 79, 'observed': 19, 'bounded': 2, 'limited': 58}; Hall {'required': 109, 'observed': 22, 'bounded': 5, 'limited': 82}. The limited ones were neither seen nor bounded.
-- The detached Preview's cold run took 46.2 s here. Repeated: 23.1 s, and 24.7 s at `a4f6ce2f0`. It is treated as a disturbed run, not as a cost.
-- Everything ran once. These are checks of delivery, not a comparison of speed. A relight that recombines kept light reports no field noise.
+- **The Hall meets its unchanged 5% for field noise**: 4.07%, and 3.70% to 4.08% in the four replays, against 8.25% at `07071ab0b`. The sun may have four times the roots of the others there (`dominantRootsScale`, [allocation](./ws6-correct.md)), and reflected gather draws 16 samples per batch instead of 2.
+- **It costs time.** Cold, Hall 45.64 → 54.28 s and gallery 23.99 → 28.16 s. Moving the glass and Undo on Stage read 17.48 → 21.64 s and 12.98 → 19.66 s. Single runs.
+- **The gallery gets the extra roots too, though it met the target without them** (0.94%, now 0.72%). The pilots predict 12.3% there and 86% in the Hall. They leave out gathered light and count photons that the planar word integrates. No cut between the two Worlds would be more than a fit to them, so none was made.
+- Missed goals fell from 6,381 to 6,075 and from 13,686 to 12,668. Goals that say nothing are now `limited` and no longer count as met: 68 and 105.
+- Gallery, cold, by family: flux:base-tile 3020 missed, 0 unsupported of 104055; flux:chart-component 107 missed, 13 unsupported of 399; flux:d1-patch 990 missed, 0 unsupported of 6933; flux:display-footprint 1947 missed, 0 unsupported of 26919; flux:voted-interior 2 missed, 0 unsupported of 63; peak:voted-interior 9 missed, 0 unsupported of 63.
+- Hall, cold, by family: flux:base-tile 4953 missed, 0 unsupported of 132654; flux:chart-component 240 missed, 24 unsupported of 630; flux:d1-patch 3150 missed, 0 unsupported of 31395; flux:display-footprint 4260 missed, 0 unsupported of 110454; flux:voted-interior 14 missed, 0 unsupported of 144; peak:voted-interior 51 missed, 0 unsupported of 144.
+- Required strata, cold: gallery 79, of which 19 observed, 2 bounded and 58 limited; Hall 109, 22, 5 and 82.
+- A relight that recombines kept light has no field noise of its own, which stays unresolved. Goals are judged again at the new gains.
 
-**Layers on Stage and Preview.** The gates of `tests/e2e/g4-stage-6b/mounted.mjs`, diagnostic since the tree was not committed.
+**Layers and journeys.** `mounted.mjs`, run `20261229T210559Z-749fff`, diagnostic since the tree was not committed: **329 of 347 gates over 19 witnesses.** Production code is unchanged since.
 
-- Direct, returned and summed light: Preview's initial publication 10/10, full-scene Stage 25/25, explicit U 9/9, spectral first 24/24, dispersive replay 8/8. Layers add up to the combined image within tolerance on both surfaces.
-- `ws1.full-scene-readback` 33 of 41: the page has no D1 field to read, since D1 stays on the GPU. The same eight gates are unmet at `a4f6ce2f0`.
-- `ws8.u-gain-replay` 5 of 7: **two gates contradict the retained relight.** They want a sky-gain edit in a new revision to be traced again. The solve recombines kept light instead, and the sky scales by exactly 1.5 on both views. At `a4f6ce2f0` Preview did the same, while Stage traced again only because its first report lacked the sun. The gates are unchanged. The reviewer should say which of the two is wanted.
+- Pass: Preview's initial publication 10/10, full-scene readback 41/41, explicit U 9/9, `ws8.u-gain-replay` 7/7, spectral first 24/24, dispersive replay 8/8, epoch journeys 31/31, lifecycle 48/48.
+- The eight D1 gates failed because the field was lost on its way to the readback (`bounce-d1.ts`), not because D1 stays on the GPU. No validation-only copy was needed.
+- `ws8.u-gain-replay` now holds what a retained sky gain has to do: 1.5 times the sky, other channels unchanged, 2.25 times its variance, scaled covariance, U moments and bands, a fresh binding and a current draw. Changed support still replays.
+- **Two gates fail because of this pass**: `stage.variability.roots-per-replicate` and `stage.roots.complete` want 32,768 roots per replicate of every source, and the gallery's sun has 131,072. The gates are unchanged. **For the reviewer to decide**: accept a planned higher count for one source, or drop the rule and let the Hall miss 5% again.
+- Two witnesses fail at `07071ab0b` too: the matte court never shows a G4 product (14 gates failed or not observed), and Stage telemetry drops ordinary GPU job events past its limit of 20,000 (4,336 there, 4,171 here).
+- `clean-source` fails on the uncommitted tree.
 - Unequal direct and reflected samples, and a helper that leaves in the middle of a source: U receives what is drawn, to 1e-9 of the brightest cell (`gathered-light` test).
-- Changed support: `moveglass` and `undo` above, on Stage and Preview.
 - Fog, cloud and the other atmosphere solvers stay withheld (`cp3c2-coverage-accounting` test).
 
-**Reproduce**, from `apps/editor`, each about a minute or as stated. 
+**Faults found on the way.**
+
+- *A source could be refused by the GPU* with `i64-overflow`. The bound of the photon ledger left out the weight of the wavelength. Only the ledger's unit is now wider (`resident-photons.ts`, `resident-source-bound` test). The light keeps its unit.
+- *A borrowed texture was protected from destruction but not from being written again.* Late denoising could read a newer resolve. A set of textures now returns only once its readers are done (`pass-sets.ts`, `pass-sets` and `display-denoiser` tests).
+- *Parallel test failures*: three suites and the type check at once on 8 cores gave 21 timeouts and no failed assertion. The same 17 files alone pass, 134 of 134.
+
+**Reproduce**, from `apps/editor`, each about a minute or as stated.
+
 ```sh
 S=../../broad-research/constructive-optics/g4-transport-experiments
 run() { ../../node_modules/.bin/vite-node --config vitest.config.ts "$@"; }
@@ -151,9 +174,18 @@ run $S/synthesis/c2-oracle.ts sun      # several minutes
 run $S/synthesis/c2-oracle.ts sky      # several minutes
 run $S/synthesis/c2-reverse.ts
 run $S/synthesis/c2-accounting.ts
+for light in sun sky; do run $S/synthesis/c2-seeds.ts $light; done
+(cd ../.. && node apps/editor/tests/e2e/g4-stage-6b/gpu-controls/controls.mjs)
 for word in sphere block mirror; do run $S/synthesis/c2-controls.ts $word; done   # 3 to 5 minutes each, needs python3 with NumPy
 OUT=$(mktemp -d); export OUT ED=$PWD QUICK=1 DRAWS=1
 STEPS=cold,preview,stage,relight,camera,moveglass,undo node $S/live-timeline/live-timeline.mjs gallery
+hall() { env LOAD='{"variant":"hall"}' POSE=hall CAMERA=hallLower "$@"; }
+CAPTURE=1 node $S/live-timeline/live-timeline.mjs cap-gallery; hall CAPTURE=1 node $S/live-timeline/live-timeline.mjs cap-hall
+for s in 1 2 3 4; do
+  CAPTURE=1 SALT=r$s WANT=$OUT/cap-gallery/capture.json node $S/live-timeline/live-timeline.mjs rep-gallery-$s
+  hall CAPTURE=1 SALT=r$s WANT=$OUT/cap-hall/capture.json node $S/live-timeline/live-timeline.mjs rep-hall-$s
+done
+for w in gallery hall; do run $S/synthesis/c2-mounted-causes.ts $w $OUT/cap-$w/capture.json $OUT/rep-$w-{1,2,3,4}/capture.json; done
 for m in resident-stochastic incumbent; do MODE=$m STEPS=cold node $S/live-timeline/live-timeline.mjs gallery-$m; done
 SURFACE=preview STEPS=cold,relight,moveglass,undo node $S/live-timeline/live-timeline.mjs gallery-preview
 STEPS=cold,losemid node $S/live-timeline/live-timeline.mjs gallery-lost
@@ -163,12 +195,14 @@ python3 $S/synthesis/c2-mounted.py $OUT/gallery{,-resident-stochastic,-incumbent
 
 **Open.**
 
-- Objectives are still missed in every scene. No cause is named for them, since no replay settled them.
-- Causes and the oracle cover the mirror room and the east cohort, not the whole gallery or Hall.
-- The reverse integral needs a GPU program before it can help a mounted World.
-- The Hall's field noise.
+- The two root-count gates above need a decision.
+- 6,075 and 12,668 goals are still missed. For 3,079 and 7,182 of them no cause is proven.
+- 58 and 82 required strata were neither seen nor bounded, and production supplies no proof that a region is dark. Every World therefore ends `limited`.
+- The integrated sun is judged on one cell. The oracle covers the east cohort, not the gallery or Hall.
+- The sky has no owned word, forward or reverse, and curved transport stays with the general sampler. `addOwnedSteps` has no unit test, only the GPU comparison.
+- The older check that a gain breaks goals (`ws6ObjectivesBrokenByGains`) still reads the spread of production.
+- The matte court and the telemetry limit, both older than this pass.
 - The sun's word has no paired cost control.
-- Unseen casters keep a bound only where geometry proves one. The rest stay `limited`.
 - Air stays withheld. Frozen adoption, whole-job latency and simultaneous residency belong to C3.
 
 ### Earlier handoff at `e87313e69`

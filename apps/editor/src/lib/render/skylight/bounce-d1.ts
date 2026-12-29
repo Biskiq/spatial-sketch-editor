@@ -507,7 +507,7 @@ export function createD1Stage(options: D1StageOptions) {
 	};
 	/** The sky of the display on screen, also while that follows an edit; null without one. */
 	let shownSky: GeographicOpticalProduct | null = null;
-	/** The lamps that it follows. */
+	/** The lamps that it was solved for, or follows since. */
 	let followedLamps = '';
 	/**
 	 * Whether the light on screen is right for the World as it stands, so that nothing but the solve
@@ -727,6 +727,8 @@ export function createD1Stage(options: D1StageOptions) {
 			if (level === 'fine') {
 				installed = key;
 				shownSky = product;
+				// Solved under these lamps: until its first picture this light only seems to follow others.
+				followedLamps = punctualSources(world).key;
 				options.live?.settled(basis);
 			}
 			Object.assign(stats, {

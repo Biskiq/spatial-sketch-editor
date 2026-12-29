@@ -137,6 +137,7 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		const scene = new Scene().add(lamp);
 		const calls: string[] = [];
 		let can = true;
+		let fresh = false;
 		let meanwhile = () => Promise.resolve();
 		const live = {
 			settled: () => void calls.push('settled'),
@@ -145,7 +146,7 @@ describe('the display of a D1 stage while a lamp moves', () => {
 				calls.push(`follow ${lights[0]!.position[0]} ${sky.field.data}`);
 				return can;
 			},
-			following: () => calls.at(-1)?.startsWith('follow') ?? false,
+			following: () => fresh || (calls.at(-1)?.startsWith('follow') ?? false),
 			drop: () => void calls.push('drop'),
 		};
 		const jobs: string[] = [];
@@ -179,6 +180,8 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		return {
 			stage, calls, jobs,
 			refuse: () => (can = false),
+			/** Its light is on screen, and no picture was drawn with it yet. */
+			undrawn: () => (fresh = true),
 			/** What happens while the solve that is done gets ready to be followed. */
 			during: (edit: () => void) => (meanwhile = async () => edit()),
 			move(x: number) {
@@ -291,6 +294,24 @@ describe('the display of a D1 stage while a lamp moves', () => {
 		stage.refresh();
 		stage.refresh();
 		expect(calls).toEqual(['follow 0 dusk', 'follow 1 dusk']);
+	});
+
+	it('keeps its field and stays installed when a picture comes before the solve was drawn', async () => {
+		const { stage, calls, moveUnseen, run, undrawn } = open();
+		await run();
+		const field = stage.illumination();
+		expect(field).not.toBeNull();
+		undrawn();
+		calls.length = 0;
+		stage.refresh();
+		expect(calls).toEqual([]);
+		expect(stage.illumination()).toBe(field);
+		expect(stage.stats().installed).toBe(true);
+		// Lamps that did move are followed all the same, and the field was that before the edit.
+		moveUnseen(1);
+		stage.refresh();
+		expect(calls).toEqual(['follow 1 noon']);
+		expect(stage.illumination()).toBeNull();
 	});
 
 	it('follows another sky, and the lamps under it, until that sky is solved', async () => {

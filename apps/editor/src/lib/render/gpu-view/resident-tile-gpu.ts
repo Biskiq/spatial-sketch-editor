@@ -29,6 +29,7 @@ import { BATCH } from './batches';
 import { SOUND_WGSL, SUM_ROWS } from './wgsl/sums';
 import { openBounceLayers, type GpuBounceLayers } from './bounce-layers';
 import type { GpuFilter } from './filter-gpu';
+import { openPassSets, type PassSets } from './pass-sets';
 import type { PackedEntry } from './scene-pack';
 
 const OWNER = 'gpu-resident-tile';
@@ -231,6 +232,9 @@ fn pixelContrastU8(idx: u32) -> u32 {
 }
 `;
 
+/** `lost`: the display is gone, and what it held with it. */
+export type ResolvedPass = 'shown' | 'busy' | 'lost';
+
 export type ResidentTileAccumulator = {
 	readonly width: number;
 	readonly height: number;
@@ -253,8 +257,12 @@ export type ResidentTileAccumulator = {
 	 * pixels only caustic light brings in.
 	 */
 	setAlpha(alpha: Float32Array, only: ReadonlySet<number>): void;
-	/** Resolve GPU accumulator directly into Canvas-resident textures and export under `passKey`. */
-	resolve(passKey: string): Promise<boolean>;
+	/**
+	 * Resolve GPU accumulator directly into Canvas-resident textures and export under `passKey`. While
+	 * the Canvas still reads every set of them an interim pass is `busy` and shown by a later one; the
+	 * last one waits, until `stopped`.
+	 */
+	resolve(passKey: string, last: boolean, stopped: () => boolean): Promise<ResolvedPass>;
 	/** Select the top `share` highest-contrast pixels on GPU (1 byte/pixel compact readback, once at refinement threshold). */
 	selectUneven(pixels: readonly number[], share: number): Promise<number[]>;
 	/** The tile is done: keeps only what is shown. */
@@ -349,7 +357,8 @@ export async function openResidentTileDisplay(input: {
 	readonly entries: readonly PackedEntry[];
 }): Promise<ResidentTileAccumulator | null> {
 	const { device, width, height, caustic, capacity, filter, entries } = input;
-	if (!device.createTexture || !device.exportResidentPass) return null;
+	if (!device.createTexture || !device.exportResidentPass || !device.reclaimResidentPass)
+		return null;
 	const compiled = await compileResidentTile(device);
 	if (!compiled) return null;
 
@@ -357,8 +366,7 @@ export async function openResidentTileDisplay(input: {
 	const accumBytes = Math.max(16, pixels * ACCUM_VEC4 * 16);
 	const alphaBytes = Math.max(16, pixels * 4);
 	const statusBytes = (4 + BATCH) * 4;
-	// Double-buffered pass textures (2 sets × 56 B/px) so an in-flight denoiser or overlay
-	// reading pass N never races with pass N+1 resolving into the alternate set.
+	// Two sets of pass textures (56 B/px each): one may be read while the next is written.
 	const textureBytes = pixels * 56 * 2;
 	const totalGpuBytes = accumBytes + alphaBytes + statusBytes * 2 + 32 + textureBytes;
 	const lease: CapacityLease | null =
@@ -381,7 +389,6 @@ export async function openResidentTileDisplay(input: {
 	const buffers: GpuBuffer[] = [];
 	const textures: GpuTexture[] = [];
 	const views: unknown[] = [];
-	const exportedKeys: string[] = [];
 	let disposed = false;
 	let disposeRequested = false;
 	let resting = false;
@@ -395,13 +402,13 @@ export async function openResidentTileDisplay(input: {
 	let accUniformBuf!: GpuBuffer;
 	let resolveUniformBuf!: GpuBuffer;
 	const passSets: { textures: ResidentPassTextures; resolveGroup: unknown }[] = [];
-	let nextSet = 0;
+	let sets: PassSets | null = null;
 
 	const finalizeCleanup = () => {
 		if (disposed) return;
 		disposed = true;
 		layers.dispose();
-		for (const key of exportedKeys.splice(0)) device.dropResidentPass?.(key);
+		sets?.forget();
 		for (const set of passSets.splice(0)) releaseGpuObject(device, set.resolveGroup);
 		for (const v of views.splice(0)) releaseGpuObject(device, v);
 		void letGo(device, {
@@ -475,6 +482,10 @@ export async function openResidentTileDisplay(input: {
 		cleanup();
 		return null;
 	}
+	const written = (sets = openPassSets(
+		device,
+		passSets.map((set) => set.textures),
+	));
 
 	// Clear persistent accumulator once at tile start.
 	{
@@ -646,13 +657,14 @@ export async function openResidentTileDisplay(input: {
 			device.queue.writeBuffer(alphaBuf, 0, alpha);
 		},
 
-		async resolve(passKey) {
-			if (disposed || disposeRequested || passSets.length === 0) return false;
+		async resolve(passKey, last, stopped) {
+			if (disposed || disposeRequested) return 'lost';
 			activeOps++;
-			const set = passSets[nextSet]!;
-			nextSet = (nextSet + 1) % passSets.length;
 			try {
-				if (!(await layers.average()) || disposed || disposeRequested) return false;
+				if (!(await layers.average())) return 'lost';
+				const taken = await written.take(last, () => stopped() || disposeRequested);
+				if (disposed || disposeRequested) return 'lost';
+				if (taken === null) return 'busy';
 				device.queue.writeBuffer(
 					resolveUniformBuf,
 					0,
@@ -661,20 +673,15 @@ export async function openResidentTileDisplay(input: {
 				const enc = device.createCommandEncoder();
 				const pass = enc.beginComputePass();
 				pass.setPipeline(compiled.resolvePipeline);
-				pass.setBindGroup(0, set.resolveGroup);
+				pass.setBindGroup(0, passSets[taken]!.resolveGroup);
 				pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
 				pass.end();
 				device.queue.submit([enc.finish()]);
-				device.exportResidentPass!(passKey, set.textures);
-				exportedKeys.push(passKey);
-				if (exportedKeys.length > 2) {
-					const stale = exportedKeys.shift();
-					if (stale) device.dropResidentPass?.(stale);
-				}
+				written.name(taken, passKey);
 				await device.queue.onSubmittedWorkDone();
-				return !disposed && !disposeRequested;
+				return disposed || disposeRequested ? 'lost' : 'shown';
 			} catch {
-				return false;
+				return 'lost';
 			} finally {
 				finishOp();
 			}

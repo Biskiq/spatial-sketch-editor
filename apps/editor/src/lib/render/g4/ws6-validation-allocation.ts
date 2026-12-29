@@ -5,18 +5,16 @@
  * block, zeros included. The block never enters the estimate.
  */
 import type { ReceiverMesh } from './receiver-coverage';
-import { WS6_BROAD_RADIUS_SCALE, ws6RetainedNoise } from './receiver-bandwidth';
 import { drainSteps, sortedSteps } from '../optics/cooperative';
 
 import type { Ws6ValidationRegionSummary, Ws6ValidationVarianceSummary } from './ws6-adaptive-mesh';
+import { ws6FieldTargetsUnder, type Ws6FieldPilot } from './ws6-field-targets';
 import type {
 	Ws6TerminalObjective,
 	Ws6TerminalTargets,
 	Ws6SparseReplicateSums,
 } from './ws6-terminal-checks';
 import {
-	WS6_BASE_ROOTS,
-	WS6_TARGET_CAP_ROOTS,
 	allocateWs6TargetsSteps,
 	applyWs6SparseScreen,
 	createWs6FluxObjective,
@@ -56,71 +54,6 @@ const ZERO: Ws6ValidationVarianceSummary = {
 	allZero: true,
 };
 
-/**
- * Relative RMS noise of the reconstructed field at which more roots stop paying. How much of the
- * raw noise reconstruction leaves depends on the radius, so it is predicted per source.
- */
-export const WS6_FIELD_NOISE_TARGET = 0.05;
-
-type Ws6FieldTargetInput = {
-	readonly sources: readonly {
-		readonly sourceId: string;
-		readonly meanWork: number;
-		/** Squared field error of one root, integrated over the receivers. */
-		readonly rootNoise: number;
-		readonly broad?: boolean;
-	}[];
-	/** Squared field value integrated over the receivers. */
-	readonly signal: number;
-	readonly maxRootsPerSource: number;
-};
-
-/**
- * Roots per source that bring the predicted field noise to the target. When the
- * budget cannot reach it, the result asks for more than the budget admits, so
- * the plan reports the shortfall instead of calling the capped count enough.
- */
-export function ws6FieldTargets(input: Ws6FieldTargetInput): Readonly<Record<string, number>> {
-	const within = fieldRoots(input, input.maxRootsPerSource);
-	const wanted = within.met ? within.roots : fieldRoots(input, WS6_TARGET_CAP_ROOTS).roots;
-	return Object.fromEntries(
-		input.sources.map((source, index) => [
-			source.sourceId,
-			Math.max(within.roots[index]!, wanted[index]!),
-		]),
-	);
-}
-
-/** Double the source that removes the most squared error per unit of work, until the target. */
-function fieldRoots(
-	input: Ws6FieldTargetInput,
-	maxRootsPerSource: number,
-): { readonly roots: readonly number[]; readonly met: boolean } {
-	const roots = input.sources.map(() => WS6_BASE_ROOTS as number);
-	const allowed = WS6_FIELD_NOISE_TARGET ** 2 * Math.max(0, input.signal);
-	for (;;) {
-		// Every source is smoothed by the radius of the smallest count.
-		const fewest = Math.min(...roots);
-		const retained = [ws6RetainedNoise(fewest), ws6RetainedNoise(fewest, WS6_BROAD_RADIUS_SCALE)];
-		let noise = 0;
-		let best = -1;
-		let bestRate = 0;
-		input.sources.forEach((source, index) => {
-			const current = (source.rootNoise * retained[source.broad ? 1 : 0]!) / roots[index]!;
-			noise += current;
-			if (roots[index]! * 2 > maxRootsPerSource) return;
-			const rate = current / (roots[index]! * source.meanWork);
-			if (rate > bestRate) {
-				best = index;
-				bestRate = rate;
-			}
-		});
-		if (noise <= allowed) return { roots, met: true };
-		if (best < 0) return { roots, met: false };
-		roots[best] = roots[best]! * 2;
-	}
-}
-
 /** Relative slack that still counts as a tie with the highest pilot density. */
 const PEAK_TIE_SLACK = 1e-12;
 
@@ -143,6 +76,8 @@ export type Ws6ValidationAllocation = {
 	readonly result: Ws6AllocationResult;
 	/** Roots per source at which the predicted field noise meets its target; may exceed the budget. */
 	readonly fieldTargets: Readonly<Record<string, number>>;
+	/** What those targets follow from, also under other gains. */
+	readonly fieldPilot: Ws6FieldPilot | null;
 	readonly labels: readonly string[];
 	readonly terminalTargets: Ws6TerminalTargets | null;
 };
@@ -356,6 +291,7 @@ export function* ws6ValidationAllocationSteps(
 		return {
 			result: { ok: false, ...(failure as { reason: string; message: string }) },
 			fieldTargets: {},
+			fieldPilot: null,
 			labels: [],
 			terminalTargets: null,
 		};
@@ -390,7 +326,8 @@ export function* ws6ValidationAllocationSteps(
 		replicateCount: input.replicateCount,
 	});
 	yield;
-	let signal = 0;
+	/** Of each pair of sources; the field is lit by all of them together. */
+	const products = new Float64Array(sourceIds.length ** 2);
 	const rootNoise = sourceIds.map(() => 0);
 	const channelsOf = sourceIds.map((id) => input.leafChannelsBySource[id]);
 	let summed = 0;
@@ -398,30 +335,30 @@ export function* ws6ValidationAllocationSteps(
 		if (++summed % 1024 === 0) yield;
 		const own = channelsOf.map((leaves) => leaves?.[leafId]);
 		for (let channel = 0; channel < input.channelCount; channel++) {
-			let mean = 0;
-			let pilotNoise = 0;
 			for (let i = 0; i < own.length; i++) {
-				const summary = own[i]?.[channel] ?? ZERO;
-				mean += summary.mean;
-				pilotNoise += summary.variance / summary.roots;
+				const summary = own[i]?.[channel];
+				if (!summary) continue;
 				rootNoise[i]! += summary.variance / area;
+				for (let j = 0; j < own.length; j++)
+					products[i * own.length + j]! += (summary.mean * (own[j]?.[channel]?.mean ?? 0)) / area;
+				// The square of a noisy mean overstates the signal by its own variance.
+				products[i * own.length + i]! -= summary.variance / summary.roots / area;
 			}
-			// The square of a noisy mean overstates the signal by its own variance.
-			signal += (mean * mean - pilotNoise) / area;
 		}
 	}
+	const fieldPilot: Ws6FieldPilot = {
+		sources: input.sources.map((source, i) => ({
+			sourceId: source.sourceId,
+			meanWork: source.meanWork,
+			rootNoise: rootNoise[i]! * (source.noiseRatio ?? 1),
+			broad: source.broad === true,
+		})),
+		products: [...products],
+	};
 	return {
 		result,
-		fieldTargets: ws6FieldTargets({
-			sources: input.sources.map((source, i) => ({
-				sourceId: source.sourceId,
-				meanWork: source.meanWork,
-				rootNoise: rootNoise[i]! * (source.noiseRatio ?? 1),
-				broad: source.broad === true,
-			})),
-			signal,
-			maxRootsPerSource: input.maxRootsPerSource,
-		}),
+		fieldTargets: ws6FieldTargetsUnder(fieldPilot, input.maxRootsPerSource),
+		fieldPilot,
 		labels: [...labels].sort(),
 		terminalTargets: {
 			contract: 'g4-ws6-terminal-targets/v1',

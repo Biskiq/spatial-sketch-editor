@@ -91,6 +91,21 @@ export function compactIdentity(name: string): string {
 				.join('')}`;
 }
 
+/** `value` with every key in it that is too long as its digest, and the characters that this saved. */
+function compactIdentities<T>(value: T): { readonly value: T; readonly characters: number } {
+	let characters = 0;
+	const walk = (own: unknown): unknown => {
+		if (typeof own === 'string') {
+			if (own.length > NAME_CHARACTERS) characters += own.length;
+			return compactIdentity(own);
+		}
+		if (own === null || typeof own !== 'object' || ArrayBuffer.isView(own)) return own;
+		if (Array.isArray(own)) return own.map(walk);
+		return Object.fromEntries(Object.entries(own).map(([key, item]) => [key, walk(item)]));
+	};
+	return { value: walk(value) as T, characters };
+}
+
 const DETAILS: readonly Detail[] = [
 	{
 		path: 'guideKey',
@@ -101,6 +116,20 @@ const DETAILS: readonly Detail[] = [
 				report: { ...report, guideKey: compactIdentity(guideKey) },
 				entries: guideKey.length,
 			};
+		},
+	},
+	{
+		// Keys of the scene, its geometry and its transport: they grow with the World like the guide's.
+		path: 'identities',
+		leave: (report) => {
+			const { lifecycle, dispersiveReplay, spectral, allocation } = report;
+			const { value, characters } = compactIdentities({
+				lifecycle,
+				dispersiveReplay,
+				spectral,
+				allocation,
+			});
+			return characters > 0 ? { report: { ...report, ...value }, entries: characters } : null;
 		},
 	},
 	{
@@ -180,6 +209,71 @@ export type Ws6ReportTransfer =
 			readonly report: CausticReport;
 	  };
 
+/** Labels that a page decides by. Those of a refused report cross as well. */
+const VERDICT_LABELS: ReadonlySet<string> = new Set([
+	'failed-physical-law',
+	'invalid-solver',
+	'preview-approx-transmission',
+]);
+
+/**
+ * What crosses in place of a report that is too large: made up here field by field, so that nothing
+ * which grows with the World can come along. The accuracy counts stay, without the names in them.
+ */
+function refusedReport(report: CausticReport, limitBytes: number): CausticReport {
+	const { version, route, modes, transmissionFallback, cellSizeM, roots, slices, accuracy } =
+		report;
+	const { value: keys } = compactIdentities({
+		spectral: report.spectral,
+		dispersiveReplay: report.dispersiveReplay,
+		lifecycle: {
+			...report.lifecycle,
+			relight: {
+				...report.lifecycle.relight,
+				retainedChannels: [],
+				residualSources: [],
+				gains: {},
+			},
+		},
+	});
+	return {
+		version,
+		route,
+		modes,
+		...keys,
+		transmissionFallback,
+		cellSizeM,
+		roots,
+		slices,
+		accuracy: accuracy ? { ...accuracy, strata: { ...accuracy.strata, limitedNames: [] } } : null,
+		receiverFamilies: [],
+		casters: [],
+		casterAdmission: [],
+		sources: [],
+		untransported: [],
+		coarserAreas: [],
+		rootRanges: [],
+		gathered: [],
+		planar: [],
+		timingsMs: {},
+		memory: null,
+		variability: null,
+		reconstruction: null,
+		allocation: null,
+		terminal: null,
+		baselineInventory: null,
+		reconciliation: null,
+		strata: null,
+		coverage: null,
+		guideKey: null,
+		labels: [
+			WS6_REPORT_REFUSED,
+			...[...VERDICT_LABELS].filter((label) => report.labels.includes(label)),
+		].sort(),
+		detail: `limit=${limitBytes}B`,
+	};
+}
+
 export function transferableCausticReport(
 	report: CausticReport,
 	limitBytes = WS6_REPORT_BYTES,
@@ -201,31 +295,5 @@ export function transferableCausticReport(
 				report: { ...own, transportElision: { limitBytes, encodedBytes, elided } },
 			};
 	}
-	return {
-		ok: false,
-		reason: WS6_REPORT_REFUSED,
-		report: {
-			...own,
-			labels: [WS6_REPORT_REFUSED],
-			detail: `limit=${limitBytes}B`,
-			casters: [],
-			casterAdmission: [],
-			receiverFamilies: [],
-			sources: [],
-			untransported: [],
-			gathered: [],
-			planar: [],
-			allocation: null,
-			terminal: null,
-			coverage: null,
-			variability: null,
-			accuracy: null,
-			memory: null,
-			timingsMs: {},
-			lifecycle: {
-				...own.lifecycle,
-				relight: { ...own.lifecycle.relight, retainedChannels: [], residualSources: [], gains: {} },
-			},
-		},
-	};
+	return { ok: false, reason: WS6_REPORT_REFUSED, report: refusedReport(report, limitBytes) };
 }

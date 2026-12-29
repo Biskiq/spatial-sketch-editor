@@ -1,0 +1,63 @@
+{
+	"contract": "c2-mounted-causes/v1",
+	"name": "gallery",
+	"designEpoch": "g4-6a:world:1:9:14:23:1831:4hydu4",
+	"physicalKey": "physical:34:lwr:9f3176351f61d0a339b7d54df05a41a3",
+	"saltedRuns": 4,
+	"refusal": null,
+	"status": {
+		"missed": 6075,
+		"unsupported": 13
+	},
+	"causes": {
+		"missed:unproven": 3079,
+		"missed:variance": 2996,
+		"unsupported:support-gap": 13
+	},
+	"refused": {
+		"admitted": 6075
+	},
+	"byFamily": {
+		"flux:base-tile": {
+			"missed:unproven": 1264,
+			"missed:variance": 1756
+		},
+		"flux:chart-component": {
+			"missed:unproven": 86,
+			"missed:variance": 21,
+			"unsupported:support-gap": 13
+		},
+		"flux:d1-patch": {
+			"missed:variance": 316,
+			"missed:unproven": 674
+		},
+		"flux:display-footprint": {
+			"missed:variance": 892,
+			"missed:unproven": 1055
+		},
+		"peak:voted-interior": {
+			"missed:variance": 9
+		},
+		"flux:voted-interior": {
+			"missed:variance": 2
+		}
+	},
+	"dominant": {
+		"forward": 4437,
+		"gather": 1637,
+		"planar": 1
+	},
+	"ratio": {
+		"variance": {
+			"median": 1.5622721711758343,
+			"p95": 4.065673501954854,
+			"most": 146.5013633524096
+		},
+		"unproven": {
+			"median": 3.336184985112484,
+			"p95": 37.05715948509014,
+			"most": 1923516230.4105468
+		},
+		"bias": null
+	}
+}

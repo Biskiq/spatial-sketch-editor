@@ -12,7 +12,7 @@ import {
 import {
 	WS6_FIELD_NOISE_TARGET,
 	ws6FieldTargets,
-} from '$lib/render/g4/ws6-validation-allocation';
+} from '$lib/render/g4/ws6-field-targets';
 import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import { createPilotEpochRegistry } from '$lib/render/g4/receiver-epochs';
 import { ws6PublishedReplyFlags } from '$lib/render/g4/ws6-delivery';
@@ -470,7 +470,8 @@ describe('WS6 adaptive transport mesh selection', () => {
 				target: 3,
 			},
 		]);
-		expect(progressFlags?.unsupportedUncertainty).toBeUndefined();
+		// Nobody counted the goals, so nobody can call them met.
+		expect(progressFlags?.unsupportedUncertainty).toBe(true);
 		// Production casters outrank what a pilot could not see.
 		const seen = (sparse: boolean) =>
 			ws6PublishedReplyFlags({

@@ -363,7 +363,7 @@
 		"ws8.gain.epoch-changed",
 		"ws8.gain.terminal",
 		"ws8.gain.relight-report",
-		"ws8.gain.store-rebuilt",
+		"ws8.gain.store-relit",
 		"ws8.gain.identity-authority",
 		"ws8.gain.explicit-u-scales",
 		"ws8.gain.g4-current-additive"

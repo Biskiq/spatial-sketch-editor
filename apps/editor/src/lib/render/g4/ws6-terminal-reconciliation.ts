@@ -14,6 +14,7 @@ import {
 	type Ws6TerminalObjective,
 	type Ws6TerminalTargets,
 } from './ws6-terminal-checks';
+import { ws6ProvenDark, type Ws6DarkProofs } from './ws6-dark-support';
 
 export type Ws6TerminalCause =
 	| 'met'
@@ -39,11 +40,8 @@ export type Ws6TerminalReconciliationInput = {
 	readonly evidence: Ws6TerminalEvidence;
 	/** Current gains relative to the radiometry of `evidence`; targets are already current. */
 	readonly gains?: Readonly<Record<string, number>>;
-	/**
-	 * Objectives without target or spread that are proven dark, each by evidence of its own leaves.
-	 * What was seen of a caster elsewhere proves nothing here: unlisted ones stay `limited`.
-	 */
-	readonly supportObserved?: ReadonlySet<string> | readonly boolean[];
+	/** Proofs that nothing arrives at an objective. One without a complete proof stays `limited`. */
+	readonly darkProofs?: Ws6DarkProofs;
 	readonly diagnostics?: ReadonlyMap<string, Ws6ObjectiveDiagnostics>;
 };
 
@@ -84,16 +82,6 @@ const DIAGNOSTIC_CAUSES = [
 	'variance',
 ] as const;
 
-function supportFlag(
-	support: Ws6TerminalReconciliationInput['supportObserved'],
-	id: string,
-	index: number,
-): boolean {
-	if (!support) return false;
-	if (Array.isArray(support)) return support[index] === true;
-	return (support as ReadonlySet<string>).has(id);
-}
-
 function pickDiagnosticCause(
 	diagnostics: Ws6ObjectiveDiagnostics | undefined,
 ): { cause: Ws6TerminalCause; residual: number } | null {
@@ -131,7 +119,7 @@ export function reconcileWs6TerminalChecks(
 		let cause: Ws6TerminalCause;
 		let residual: number | null = null;
 		if (target === 0 && se === 0) {
-			if (supportFlag(input.supportObserved, objective.objectiveId, index)) {
+			if (ws6ProvenDark(objective.objectiveId, targets.sourceIds, gains, input.darkProofs)) {
 				status = 'met';
 				cause = 'met';
 			} else {
@@ -185,16 +173,21 @@ export type Ws6UnseenStratum = {
 	readonly observed: boolean;
 	/** Conservative nonnegative mass bound when the stratum was not observed. */
 	readonly supportBound?: number;
+	/** Most missing mass that its goals can take, in the unit of the bound. Zero when not given. */
+	readonly allowance?: number;
 };
 
 export type Ws6StratumStatus = {
 	readonly stratumId: string;
 	readonly status: 'observed' | 'bounded' | 'limited' | 'optional-unobserved';
-	/** Mass that may be missing from a bounded stratum; what paths observed needs no bound. */
+	/** Mass that may be missing, where a rule bounds it; what paths observed needs no bound. */
 	readonly supportBound: number | null;
 };
 
-/** Every required unseen stratum is either observed or carries a finite bound; else `limited`. */
+/**
+ * Every required unseen stratum is observed or bounded within its allowance; else `limited`. A bound
+ * wider than that is reported and settles nothing.
+ */
 export function reconcileWs6Strata(strata: readonly Ws6UnseenStratum[]): {
 	readonly strata: readonly Ws6StratumStatus[];
 	readonly limited: readonly string[];
@@ -204,17 +197,14 @@ export function reconcileWs6Strata(strata: readonly Ws6UnseenStratum[]): {
 			return { stratumId: stratum.stratumId, status: 'observed', supportBound: null };
 		if (!stratum.required)
 			return { stratumId: stratum.stratumId, status: 'optional-unobserved', supportBound: null };
-		if (
-			stratum.supportBound !== undefined &&
-			Number.isFinite(stratum.supportBound) &&
-			stratum.supportBound >= 0
-		)
-			return {
-				stratumId: stratum.stratumId,
-				status: 'bounded',
-				supportBound: stratum.supportBound,
-			};
-		return { stratumId: stratum.stratumId, status: 'limited', supportBound: null };
+		const { supportBound: bound = Number.NaN, allowance = 0 } = stratum;
+		if (!(Number.isFinite(bound) && bound >= 0))
+			return { stratumId: stratum.stratumId, status: 'limited', supportBound: null };
+		return {
+			stratumId: stratum.stratumId,
+			status: bound <= allowance ? 'bounded' : 'limited',
+			supportBound: bound,
+		};
 	});
 	return {
 		strata: rows,

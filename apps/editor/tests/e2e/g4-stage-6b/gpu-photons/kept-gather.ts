@@ -1,5 +1,8 @@
 /** Light of the skies taken over from the World before, against the same light gathered afresh. */
-import { GATHER_BATCHES, type GatherRequest, type GatherSetup } from '$lib/render/g4/gather-block';
+import { GATHER_BATCHES, openGatherBlocks, reverseReceiverOf, type GatherRequest, type GatherSetup } from '$lib/render/g4/gather-block';
+import { freezeReverseGatherSteps } from '$lib/render/g4/reverse-gather-dispatch';
+import { openReverseGather } from '$lib/render/g4/reverse-planar-gather';
+import { GATHERED_PLANE } from '$lib/render/g4/solve-help';
 import type { ForwardTransportContext } from '$lib/render/g4/forward-surface-address';
 import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
 import { reflectedSourcesOf } from '$lib/render/g4/reflected-gather';
@@ -59,7 +62,23 @@ function breaking(device: GpuDevice, fault: Fault | null): () => void {
 }
 
 type CellsOf = (scene: OpticalScene) => GatherSetup['cells'];
-function gatherer(device: GpuDevice, contexts: readonly ForwardTransportContext[], cellsOf: CellsOf) {
+
+/** The cells that the reverse integral owns while the GPU gathers, as a solve settles them. */
+function ownedBy(scene: OpticalScene, contexts: readonly ForwardTransportContext[], sources: GatherSetup['sources'], cells: GatherSetup['cells']) {
+	const { fog, weather, rectEmitters } = contexts[0]!;
+	return drainSteps(
+		freezeReverseGatherSteps({
+			mode: 'resident-integrated',
+			deviceGather: true,
+			sources,
+			count: cells.count,
+			receiver: (i) => reverseReceiverOf(cells, i),
+			open: () => openReverseGather({ scene, fog, weather, rectEmitters }, drainSteps(gatherSheetsSteps(scene, sources))),
+		}),
+	);
+}
+
+function gatherer(device: GpuDevice, contexts: readonly ForwardTransportContext[], cellsOf: CellsOf, owned = false) {
 	const sources = contexts.map(({ source }) => source).filter(isGatheredSource);
 	const sampleCounts = sources.map((source) =>
 		source.kind === 'distant'
@@ -80,6 +99,7 @@ function gatherer(device: GpuDevice, contexts: readonly ForwardTransportContext[
 			seed,
 			receivers: shading,
 			surfaces: shading,
+			...(owned ? { reverse: ownedBy(scene, contexts, sources, cellsOf(scene)) } : {}),
 		};
 		let tell = () => {};
 		const from = performance.now();
@@ -137,14 +157,14 @@ function gatherer(device: GpuDevice, contexts: readonly ForwardTransportContext[
 		if (fault === 'unread' || fault === 'unreadable') {
 			const lost = fault === 'unread' || (await planes.notes().then((found) => !found, () => true));
 			await leave();
-			return { refused: lost ? 0 : 1, notes: null, light: [], ms: 0, repair: tracer.status().repair };
+			return { refused: lost ? 0 : 1, notes: null, light: [], ms: 0, repair: tracer.status().repair, setup, samples: sampleCounts };
 		}
 		const notes = await planes.notes();
 		const ms = performance.now() - from;
 		const light = [];
 		for (const s of sources.keys()) light.push(await planes.read(s));
 		await leave();
-		return { refused, notes, light, ms, repair: tracer.status().repair };
+		return { refused, notes, light, ms, repair: tracer.status().repair, setup, samples: sampleCounts };
 	};
 }
 type Gathered = Awaited<ReturnType<ReturnType<typeof gatherer>>>;
@@ -189,6 +209,71 @@ export async function gatherRepaired(update: Update, contexts: readonly ForwardT
 			...compared(mine, theirs),
 			ms: Math.round(mine.ms),
 			freshMs: Math.round(theirs.ms),
+		});
+	}
+	own.release();
+	return result;
+}
+
+/** The cell whose value stands at a place of the planes. */
+function cellAt(at: number, cells: number): number {
+	if (at < GATHERED_PLANE.moments * cells) return Math.floor(at / 3) % cells;
+	if (at < GATHERED_PLANE.reflected * cells) return Math.floor((at - GATHERED_PLANE.moments * cells) / 40);
+	return Math.floor((at - (at < GATHERED_PLANE.shown * cells ? GATHERED_PLANE.reflected : GATHERED_PLANE.shown) * cells) / 3) % cells;
+}
+
+/**
+ * The integral's cells beside a gather on the GPU: they hold what this thread computes, all others hold
+ * what they would without them, and edits that keep light come to the same as a gather afresh.
+ */
+export async function gatherOwned(update: Update, contexts: readonly ForwardTransportContext[], cellsOf: CellsOf) {
+	const device = (await openDevice())!;
+	const [gather, points] = [true, false].map((owned) => gatherer(device, contexts, cellsOf, owned));
+	const own = createGpuGatherTracer({ device: async () => device });
+	const result = [];
+	for (const edit of ['before', 'nothing changed', 'a bench moved', 'all moved back']) {
+		const { path, by } = EDITS.find(({ name }) => name === edit)!;
+		const changed = update.changed.map((record) =>
+			path && record.path.includes(path) ? { ...record, world: record.world.map((value, i) => value + (i >= 12 && i < 15 ? by![i - 12]! : 0)) } : record,
+		);
+		const scene = new OpticalScene();
+		const installed = scene.install({ ...update, changed } as Update);
+		if (installed.status !== 'installed') throw new Error(installed.reason);
+		const mine = await gather!(own, scene, 12345);
+		const fresh = createGpuGatherTracer({ device: async () => device });
+		const [theirs, without] = [await gather!(fresh, scene, 12345), await points!(fresh, scene, 12345)];
+		fresh.release();
+		const { cells, sources, reverse } = mine.setup;
+		const blocks = openGatherBlocks(scene, drainSteps(gatherSheetsSteps(scene, sources)), mine.setup);
+		let [ownedCells, ownedLit, worst, othersApart, integralMs] = [0, 0, 0, 0, 0];
+		for (const [source, light] of mine.light.entries()) {
+			const table = new Set(reverse!.rows.find((row) => row.source === source)?.cells);
+			for (let at = 0; at < light!.length; at++)
+				if (!table.has(cellAt(at, cells.count)) && light![at] !== without.light[source]![at]) othersApart++;
+			for (const cell of table) {
+				const from = performance.now();
+				const block = drainSteps(blocks.steps({ source, from: cell, to: cell + 1, samples: mine.samples[source]!, batches: GATHER_BATCHES, batch: null, visit: 0 }));
+				integralMs += performance.now() - from;
+				const most = Math.max(...block.sums.map(Math.abs), 1e-30);
+				ownedCells++;
+				if (most > 1e-30) ownedLit++;
+				for (let k = 0; k < block.sums.length; k++)
+					worst = Math.max(worst, Math.abs(light![3 * (Math.floor(k / 3) * cells.count + cell) + (k % 3)]! - block.sums[k]!) / most);
+				for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(light![GATHERED_PLANE.shown * cells.count + 3 * cell + c]! - block.shown![c]!) / most);
+			}
+		}
+		result.push({
+			edit,
+			...mine.repair,
+			...compared(mine, theirs),
+			ownedCells,
+			ownedLit,
+			worst,
+			othersApart,
+			integralMs: Math.round(integralMs),
+			ms: Math.round(mine.ms),
+			pointsMs: Math.round(without.ms),
+			reasons: Object.fromEntries(reverse!.excluded.map(({ source, reason, cells: n }) => [`${source}:${reason}`, n])),
 		});
 	}
 	own.release();

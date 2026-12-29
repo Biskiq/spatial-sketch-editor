@@ -28,8 +28,8 @@ export type ReverseGatherExclusion =
 	/** The mode compares other estimators, so it must not hold this one. */
 	| 'control-mode'
 	/**
-	 * The GPU gathers, and it has no program for the integral. One owned cell would take the whole
-	 * gather off it, which costs far more than the integral saves.
+	 * The GPU gathers, and only cells whose light needs no samples of its own can be computed beside
+	 * it (`gpu-photons/owned-gather.ts`): those of a source that eye paths sample for themselves.
 	 */
 	| 'device-gather'
 	/** The paired comparison did not admit this kind of source. */
@@ -73,7 +73,7 @@ export function* freezeReverseGatherSteps(input: {
 				? 'control-mode'
 				: !admitted.has(source.kind)
 					? 'not-admitted'
-					: input.deviceGather
+					: input.deviceGather && source.kind !== 'distant'
 						? 'device-gather'
 						: null;
 		if (all) {

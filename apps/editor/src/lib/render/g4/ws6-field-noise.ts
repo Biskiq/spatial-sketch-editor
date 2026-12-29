@@ -13,7 +13,7 @@
 import { ws6OperatorOf, type Ws6FieldOperators } from './caustic-producer';
 import { reconstructLanesSteps, type LaneHelper } from './shared-lanes';
 import type { Ws6ReplicateLeafSums } from './ws6-terminal-checks';
-import { WS6_FIELD_NOISE_TARGET } from './ws6-validation-allocation';
+import { WS6_FIELD_NOISE_TARGET } from './ws6-field-targets';
 
 export type Ws6FieldNoise = {
 	/** Standard error of the field over its own size, both as RMS over the receivers. */

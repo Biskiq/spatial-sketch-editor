@@ -354,7 +354,8 @@ const stratumId = (...parts: readonly string[]): string => parts.join('\u0000');
  * Account for every required production stratum: each required caster, each sheet that receivers
  * gather through, and every unresolved pilot flag. Only paths that were found observe a stratum. A
  * proof that no straight light reaches a sheet bounds the straight light at zero and says nothing of
- * what another caster sends there, which stays a stratum of its own. The rest stays `limited`.
+ * what another caster sends there, which stays a stratum of its own unless nothing that redirects
+ * light is lit either. The rest stays `limited`.
  */
 export function buildWs6ProductionStrata(input: {
 	readonly targets: Ws6TerminalTargets;
@@ -391,7 +392,11 @@ export function buildWs6ProductionStrata(input: {
 			...(screen.blocked ? { supportBound: 0 } : {}),
 		});
 		const others = input.targets.requiredCasters[input.targets.sourceIds.indexOf(screen.sourceId)];
-		if (screen.blocked && others?.some((casterId) => casterId !== screen.casterId))
+		if (
+			screen.blocked &&
+			!screen.unreachable &&
+			others?.some((casterId) => casterId !== screen.casterId)
+		)
 			rows.push({
 				stratumId: stratumId(screen.sourceId, screen.casterId, 'redirected'),
 				required: true,

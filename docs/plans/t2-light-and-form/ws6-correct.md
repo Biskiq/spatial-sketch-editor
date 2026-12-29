@@ -261,8 +261,16 @@ squared error per unit of traced work doubles until the target or the ceiling is
 ```text
 noise = Σ_i ρ_i · rootNoise_i / N_i ≤ 0.05² · signal
 ρ_i = mean over grid waves of (1 + r²/(32 h²) · λ)⁻⁸,  r/h = (1 + min N/1000)^(−1/6), times 4 for the sky
-N_i ∈ 32768 · 2^e, N_i ≤ budget ceiling (131,072 in the default budget)
+N_i ∈ 32768 · 2^e, N_i ≤ budget ceiling (262,144 in the default budget)
 ```
+
+**One source may have four times the ceiling** (`dominantRootsScale`, `ws6-field-targets.ts`): the one
+that makes more than half of the predicted noise when every source has the common ceiling, and only
+where that prediction misses the target. It is decided from the pilots, before production draws.
+The pilots leave out light that receivers gather, from the noise and from `signal` alike, and still
+count the photons that a planar word integrates in production. So they overstate the noise of the
+field, about tenfold in both mounted Worlds. The gallery is therefore given the roots although it met
+the target without them. A gain edit is judged against the same pilots (`ws6GainAllocation`).
 
 If the ceiling stops this, the plan asks for the count it needed, up to 2²⁴, and reports
 `predicted-target-shortfall`. It never calls the capped count enough. A required caster with

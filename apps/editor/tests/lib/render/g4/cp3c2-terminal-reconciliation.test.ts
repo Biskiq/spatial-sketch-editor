@@ -50,8 +50,18 @@ describe('CP3C.2 D5 causal reconciliation and unseen strata', () => {
 			casters: [],
 		};
 		const diagnostics = new Map<string, { bias?: number }>([['miss:bias', { bias: 4 }]]);
-		const support = new Set(['dark:observed']);
-		const result = reconcileWs6TerminalChecks({ targets, evidence, supportObserved: support, diagnostics });
+		const darkProofs = new Map([
+			['dark:observed', [{ sourceId: 'sun', rule: 'leaf-behind-opaque', bound: 0 }]],
+			// A small bound is not darkness, and a proof for another light is none for this one.
+			[
+				'dark:limited',
+				[
+					{ sourceId: 'sun', rule: 'energy', bound: 1e-9 },
+					{ sourceId: 'lamp', rule: 'leaf-behind-opaque', bound: 0 },
+				],
+			],
+		]);
+		const result = reconcileWs6TerminalChecks({ targets, evidence, darkProofs, diagnostics });
 		const byId = new Map(result.objectives.map((o) => [o.objectiveId, o]));
 		expect(byId.get('met:id')).toMatchObject({ status: 'met', cause: 'met', target: 10 });
 		expect(byId.get('miss:variance')).toMatchObject({ status: 'missed', cause: 'unproven', target: 10 });
@@ -83,7 +93,7 @@ describe('CP3C.2 D5 causal reconciliation and unseen strata', () => {
 			targets: scaleWs6TerminalTargets(targets, { sun: 2 }),
 			evidence,
 			gains: { sun: 2 },
-			supportObserved: support,
+			darkProofs,
 			diagnostics,
 		});
 		const relitById = new Map(relit.objectives.map((o) => [o.objectiveId, o]));
@@ -96,16 +106,42 @@ describe('CP3C.2 D5 causal reconciliation and unseen strata', () => {
 	it('bounds or observes every required unseen stratum and leaves unproved endpoints limited', () => {
 		const result = reconcileWs6Strata([
 			{ stratumId: 'seen', required: true, observed: true },
-			{ stratumId: 'bounded', required: true, observed: false, supportBound: 0.02 },
+			{ stratumId: 'bounded', required: true, observed: false, supportBound: 0.02, allowance: 0.02 },
+			{ stratumId: 'wide', required: true, observed: false, supportBound: 0.03, allowance: 0.02 },
+			{ stratumId: 'no-allowance', required: true, observed: false, supportBound: 0.02 },
+			{ stratumId: 'dark', required: true, observed: false, supportBound: 0 },
 			{ stratumId: 'unbounded', required: true, observed: false },
 			{ stratumId: 'optional', required: false, observed: false },
 		]);
 		expect(result.strata).toEqual([
 			{ stratumId: 'seen', status: 'observed', supportBound: null },
 			{ stratumId: 'bounded', status: 'bounded', supportBound: 0.02 },
+			{ stratumId: 'wide', status: 'limited', supportBound: 0.03 },
+			{ stratumId: 'no-allowance', status: 'limited', supportBound: 0.02 },
+			{ stratumId: 'dark', status: 'bounded', supportBound: 0 },
 			{ stratumId: 'unbounded', status: 'limited', supportBound: null },
 			{ stratumId: 'optional', status: 'optional-unobserved', supportBound: null },
 		]);
-		expect(result.limited).toEqual(['unbounded']);
+		expect(result.limited).toEqual(['wide', 'no-allowance', 'unbounded']);
+	});
+
+	it('asks for a proof of every source that shines, and none of one that is off', () => {
+		const targets: Ws6TerminalTargets = {
+			contract: 'g4-ws6-terminal-targets/v1',
+			sourceIds: ['sun', 'sky'],
+			leafCount: 1,
+			objectives: [objective('dark', { scaleBySource: [0, 0], floorBySource: [0, 0] })],
+			requiredCasters: [[], []],
+		};
+		const evidence: Ws6TerminalEvidence = { varianceBySource: [[0], [0]], casters: [] };
+		const darkProofs = new Map([
+			['dark', [{ sourceId: 'sun', rule: 'leaf-behind-opaque', bound: 0 }]],
+		]);
+		const status = (over: object) =>
+			reconcileWs6TerminalChecks({ targets, evidence, ...over }).objectives[0]!.status;
+		expect(status({ darkProofs })).toBe('limited');
+		expect(status({ darkProofs, gains: { sky: 0 } })).toBe('met');
+		expect(status({ gains: { sky: 0 } })).toBe('limited');
+		expect(status({ gains: { sun: 0, sky: 0 } })).toBe('met');
 	});
 });

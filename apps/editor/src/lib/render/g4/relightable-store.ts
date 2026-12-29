@@ -143,6 +143,8 @@ export type Ws6RetainedDesign = {
 	}[];
 	readonly terminalTargets: import('./ws6-terminal-checks').Ws6SealedTerminalTargets | null;
 	readonly terminalEvidence: import('./ws6-terminal-checks').Ws6TerminalEvidence | null;
+	/** What the pilots of the design say of the field, apart from the light itself. */
+	readonly fieldPilot?: import('./ws6-field-targets').Ws6FieldPilot;
 	/** Names the streams that the light was drawn from. */
 	readonly designEpoch: string;
 };

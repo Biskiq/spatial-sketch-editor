@@ -23,7 +23,7 @@ import { balancedRight, certified, retained } from './certify';
 import { displayFollowed } from './display';
 import { castBoth, castThroughPanes } from './patch-rays';
 import type { PhotonProblem } from './problem';
-import { gatherAfterFaults, gatherRepaired } from './kept-gather';
+import { gatherAfterFaults, gatherOwned, gatherRepaired } from './kept-gather';
 import { manySheets } from './many-sheets';
 import { pilotDecisions, pilotsCompared, pilotsKept } from './pilots';
 import { gatheredMoments, residentCompared, residentLit, residentLitEdited, domainOfDimCells, residentRepaired } from './resident';
@@ -83,7 +83,7 @@ async function openWorld(update: PhotonProblem['update'], setup: PhotonProblem['
 
 /** Cells on whatever the World shows: every triangle, cut until its pieces are small. */
 function cellsOf(scene: OpticalScene, most: number): GatherCells {
-	const pieces: { corners: Vector3[]; material: string }[] = [];
+	const pieces: { corners: Vector3[]; material: string; path: string }[] = [];
 	const { geometry, at, entries } = packScene(scene);
 	const floats = new Float32Array(geometry.buffer);
 	for (const { occurrence, material, first, count } of entries) {
@@ -100,13 +100,14 @@ function cellsOf(scene: OpticalScene, most: number): GatherCells {
 					const middle = p!.clone().add(q!).multiplyScalar(0.5);
 					queue.push([p!, middle, r!], [middle, q!, r!]);
 				} else if (new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a)).length() > 1e-4)
-					pieces.push({ corners: [a, b, c], material: material.drawableId ?? material.id });
+					pieces.push({ corners: [a, b, c], material: material.drawableId ?? material.id, path: occurrence.record.path });
 			}
 		}
 	}
 	const step = Math.max(1, pieces.length / most);
 	const kept = Array.from({ length: Math.min(most, pieces.length) }, (_, i) => pieces[Math.floor(i * step)]!);
 	const materials = [...new Set(kept.map(({ material }) => material))];
+	const occurrences = [...new Set(kept.map(({ path }) => path))];
 	const areas = kept.map(({ corners: [a, b, c] }) => new Vector3().subVectors(b!, a!).cross(new Vector3().subVectors(c!, a!)).length() / 2);
 	return {
 		count: kept.length,
@@ -122,6 +123,8 @@ function cellsOf(scene: OpticalScene, most: number): GatherCells {
 		),
 		material: Int32Array.from(kept, ({ material }) => materials.indexOf(material)),
 		materials,
+		occurrence: Int32Array.from(kept, ({ path }) => occurrences.indexOf(path)),
+		occurrences,
 	};
 }
 
@@ -509,6 +512,10 @@ Object.assign(window, {
 	gatherRepaired: async (name: string, cells: number) => {
 		const { update, tracer, setup } = await worldOf(name);
 		return gatherRepaired(update, setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId)), (scene) => cellsOf(scene, cells));
+	},
+	gatherOwned: async (name: string, cells: number) => {
+		const { update, tracer, setup } = await worldOf(name);
+		return gatherOwned(update, setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId)), (scene) => cellsOf(scene, cells));
 	},
 	gatherAfterFaults: async (name: string, cells: number) => {
 		const { update, tracer, setup } = await worldOf(name);
