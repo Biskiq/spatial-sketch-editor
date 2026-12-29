@@ -121,7 +121,7 @@ describe('CP3C.2 six-family baseline inventory', () => {
 		}
 		// The sun has far more variance than the sky and forward dominates; the peak row misses.
 		const peak = inventory.rows.find((row) => row.family === 'peak:voted-interior')!;
-		expect(peak).toMatchObject({ status: 'missed', cause: 'variance', dominantTechnique: 'forward' });
+		expect(peak).toMatchObject({ status: 'missed', cause: 'unproven', dominantTechnique: 'forward' });
 		expect(peak.target).toBeCloseTo(Math.max(0.1 * (150 + 0.075), 0), 12);
 	});
 });

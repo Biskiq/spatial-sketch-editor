@@ -298,7 +298,12 @@ import type {
 	ResidentPhotonSourceResult,
 	SolveHelp,
 } from './solve-help';
-import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
+import {
+	gatherSheetsSteps,
+	gatheredSheetPathsForSource,
+	isGatheredSource,
+	type GatherSheets,
+} from './receiver-gather';
 import { reflectedSourcesOf } from './reflected-gather';
 import { buildOpaqueBlockerCacheSteps, certifiedDistantOcclusionSteps } from './caster-visibility';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
@@ -2193,7 +2198,12 @@ async function runProductionSession(
 			);
 		const leaves = activeMesh.cells.filter((cell) => cell.isLeaf);
 		if (!relightMode && spectralFirst && admitted.some(isGatheredSource)) {
-			const found = await runCooperativeSteps(gatherSheetsSteps(scene), sliceClock, halted);
+			const gatheredAdmitted = admitted.filter(isGatheredSource);
+			const found = await runCooperativeSteps(
+				gatherSheetsSteps(scene, gatheredAdmitted),
+				sliceClock,
+				halted,
+			);
 			if (!found) return failOpen(cancelled());
 			if (found.value.byPath.size > 0) gatherSheets = found.value;
 		}
@@ -2207,7 +2217,7 @@ async function runProductionSession(
 		const gatheredSheetsOf = (source: ForwardTransportContext['source']) =>
 			gatherSheets && isGatheredSource(source)
 				? {
-						gatheredSheets: gatheredSheetPaths,
+						gatheredSheets: gatheredSheetPathsForSource(gatherSheets, source.sourceId),
 						...(reflectedSources.has(source.sourceId) ? { gathersReflected: true } : {}),
 					}
 				: {};

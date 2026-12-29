@@ -54,7 +54,7 @@ describe('CP3C.2 D5 causal reconciliation and unseen strata', () => {
 		const result = reconcileWs6TerminalChecks({ targets, evidence, supportObserved: support, diagnostics });
 		const byId = new Map(result.objectives.map((o) => [o.objectiveId, o]));
 		expect(byId.get('met:id')).toMatchObject({ status: 'met', cause: 'met', target: 10 });
-		expect(byId.get('miss:variance')).toMatchObject({ status: 'missed', cause: 'variance', target: 10 });
+		expect(byId.get('miss:variance')).toMatchObject({ status: 'missed', cause: 'unproven', target: 10 });
 		expect(byId.get('miss:bias')).toMatchObject({
 			status: 'missed',
 			cause: 'bias',

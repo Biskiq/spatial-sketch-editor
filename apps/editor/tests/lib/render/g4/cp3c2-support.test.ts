@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildEastCohortScene, buildEastRig } from './c2-fixture';
 import { drainSteps } from '$lib/render/optics/cooperative';
-import { gatherSheetsSteps } from '$lib/render/g4/receiver-gather';
+import { gatherSheetsSteps, gatheredSheetPathsForSource } from '$lib/render/g4/receiver-gather';
 import {
 	clipAffinePolygonBySupportPlanes,
 	clipSegmentToSupportPlanes,
@@ -34,12 +34,42 @@ describe('CP3C.2 shared planar aperture support and prefixes', () => {
 					dependsOn: ['sun', scene.panePath],
 				});
 			}
-			const gather = drainSteps(gatherSheetsSteps(scene.scene));
+			const gather = drainSteps(gatherSheetsSteps(scene.scene, [{ sourceId: 'sun' }]));
 			expect(gather.byPath.has(scene.panePath)).toBe(true);
 			const reverse = gather.supports!.get(scene.panePath)!;
 			expect(reverse.corners).toEqual(pane.corners);
 			expect(reverse.eligibility).toEqual(pane.eligibility);
 			expect(gather.apertures!.byPath.get(scene.panePath)).toBe(reverse);
+			const forwardPrefix = apertures.prefixes.get(planarPrefixId('sun', scene.panePath))!;
+			const reversePrefix = gather.apertures!.prefixes.get(planarPrefixId('sun', scene.panePath))!;
+			expect(reversePrefix).toEqual(forwardPrefix);
+			expect(reversePrefix).toMatchObject({
+				sourceId: 'sun',
+				sheetPath: scene.panePath,
+				solidPath: null,
+				dependsOn: ['sun', scene.panePath],
+			});
+			// Reverse production dispatch consumes the shared prefix paths, not a private list.
+			expect(gatheredSheetPathsForSource(gather, 'sun')).toContain(scene.panePath);
+			expect(gatheredSheetPathsForSource(gather, 'sky')).toEqual([]);
+		} finally {
+			scene.dispose();
+		}
+	});
+
+	it('keeps shared source-sheet prefixes for rough gather sheets outside planar eligibility', async () => {
+		const scene = await buildEastCohortScene({ paneRoughness: 0.2 });
+		try {
+			const gather = drainSteps(gatherSheetsSteps(scene.scene, [{ sourceId: 'sun' }]));
+			const support = gather.apertures!.byPath.get(scene.panePath)!;
+			expect(support.eligibility.eligible).toBe(false);
+			expect(gather.byPath.has(scene.panePath)).toBe(true);
+			expect(gather.apertures!.prefixes.get(planarPrefixId('sun', scene.panePath))).toMatchObject({
+				sourceId: 'sun',
+				sheetPath: scene.panePath,
+				stage: 'source-sheet',
+			});
+			expect(gatheredSheetPathsForSource(gather, 'sun')).toContain(scene.panePath);
 		} finally {
 			scene.dispose();
 		}

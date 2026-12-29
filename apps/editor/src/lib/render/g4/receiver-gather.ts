@@ -84,10 +84,14 @@ export type GatherSheets = {
 };
 
 /** Every flat rough sheet of the scene. */
-export function* gatherSheetsSteps(scene: OpticalScene): Generator<void, GatherSheets, void> {
+export function* gatherSheetsSteps(
+	scene: OpticalScene,
+	sources: readonly { readonly sourceId: string }[] = [],
+): Generator<void, GatherSheets, void> {
 	// Share aperture discovery with forward planar transport. Gather keeps every
-	// rough flat sheet, including ones above the smooth-delta planar limit.
-	const apertures = discoverPlanarApertures(scene);
+	// rough flat sheet, including ones above the smooth-delta planar limit, and
+	// owns the same source -> sheet prefixes when sources are supplied.
+	const apertures = discoverPlanarApertures(scene, sources);
 	const byPath = new Map<string, GatherSheet>();
 	const groups = new Map<string, GatherSheet[]>();
 	for (const support of apertures.supports) {
@@ -109,6 +113,18 @@ export function* gatherSheetsSteps(scene: OpticalScene): Generator<void, GatherS
 }
 
 /** Fog and area lights between two points, as light travelling from `b` to `a` meets them. */
+/** Sheet paths owned for a source through the shared source -> sheet prefixes. */
+export function gatheredSheetPathsForSource(sheets: GatherSheets, sourceId: string): string[] {
+	const discovery = sheets.apertures;
+	if (!discovery) return [...sheets.byPath.keys()].sort();
+	const owned = new Set<string>();
+	for (const prefix of discovery.prefixes.values()) {
+		if (prefix.sourceId !== sourceId || prefix.sheetPath === null) continue;
+		if (sheets.byPath.has(prefix.sheetPath)) owned.add(prefix.sheetPath);
+	}
+	return [...owned].sort();
+}
+
 export function airTransmission(
 	ctx: ReceiverGatherContext,
 	a: Vec3,

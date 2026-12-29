@@ -63,6 +63,29 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 			disposition: 'withheld',
 			drawnResult: 'withheld',
 		});
+		// Even a qualified readback cannot dispatch light while fog/cloud D1 labels remain.
+		const qualifiedFog = buildWs6CoverageReport({
+			outcome: 'published',
+			published: true,
+			readbackQualified: true,
+			d1Labels: ['fog-extinction-only-surface-transport'],
+			labels: [],
+			untransported: [],
+			casterAdmission: [],
+			transmissionFallback: null,
+			fogCount: 1,
+			weatherBodies: 0,
+			gathered: [],
+			planar: [],
+			allocationSources: [],
+			dispersiveReplay: { required: false, admitted: false, reason: null },
+		});
+		expect(qualifiedFog.drawn).toBe(false);
+		expect(qualifiedFog.gaps.find((gap) => gap.id === 'atmosphere-fog')).toMatchObject({
+			disposition: 'withheld',
+			reason: 'fog-extinction-only-surface-transport',
+			drawnResult: 'withheld',
+		});
 		expect(byId.get('untransported-source:emissive-mesh')).toMatchObject({
 			disposition: 'refused',
 			reason: 'untransported-emissive-mesh',

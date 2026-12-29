@@ -17,6 +17,7 @@ import {
 export type Ws6TerminalCause =
 	| 'met'
 	| 'variance'
+	| 'unproven'
 	| 'support-gap'
 	| 'bias'
 	| 'discretization'
@@ -176,8 +177,9 @@ export function reconcileWs6TerminalChecks(
 			residual = diagnostic?.residual ?? null;
 		} else if (se > target) {
 			// A diagnosed miss is still a miss: diagnosis satisfies accounting only.
+			// Without controlled-replay diagnostics the miss cause is unproven, not assumed variance.
 			status = 'missed';
-			cause = diagnostic?.cause ?? 'variance';
+			cause = diagnostic?.cause ?? 'unproven';
 			residual = diagnostic?.residual ?? null;
 		} else {
 			status = 'met';

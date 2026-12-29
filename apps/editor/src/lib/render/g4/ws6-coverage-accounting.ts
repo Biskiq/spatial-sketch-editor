@@ -8,7 +8,6 @@
 import type {
 	Ws6CasterScreen,
 	Ws6TerminalEvidence,
-	Ws6TerminalReport,
 	Ws6TerminalTargets,
 } from './ws6-terminal-checks';
 import {
@@ -74,9 +73,20 @@ export type Ws6CoverageInput = {
 };
 
 /** Whether the app can draw the focused light from this outcome. */
-export function ws6CoverageDraw(input: Pick<Ws6CoverageInput, 'outcome' | 'published' | 'readbackQualified'>): Ws6CoverageDraw {
+export function ws6CoverageDraw(
+	input: Pick<
+		Ws6CoverageInput,
+		'outcome' | 'published' | 'readbackQualified' | 'd1Labels' | 'fogCount' | 'weatherBodies'
+	>,
+): Ws6CoverageDraw {
 	if (!input.published || input.outcome !== 'published') return 'no-draw';
-	return input.readbackQualified ? 'drawn' : 'withheld';
+	if (!input.readbackQualified) return 'withheld';
+	const atmosphereUnqualified = input.d1Labels.some(
+		(label) =>
+			(input.fogCount > 0 && (label.includes('fog') || label.includes('medium'))) ||
+			(input.weatherBodies > 0 && (label.includes('cloud') || label.includes('weather'))),
+	);
+	return atmosphereUnqualified ? 'withheld' : 'drawn';
 }
 
 /**
@@ -90,33 +100,36 @@ export function buildWs6CoverageReport(input: Ws6CoverageInput): Ws6CoverageRepo
 	const d1UnqualifiedLabels = input.d1Labels.filter(
 		(label) => !['metallic', 'emissive', 'mean-reflectance'].includes(label),
 	);
-	const atmosphereReason = (kind: 'fog' | 'cloud'): string | null => {
-		const match = input.d1Labels.find((label) =>
+	const atmosphereLabel = (kind: 'fog' | 'cloud'): string | null =>
+		input.d1Labels.find((label) =>
 			kind === 'fog'
 				? label.includes('fog') || label.includes('medium')
 				: label.includes('cloud') || label.includes('weather'),
-		);
-		return match ?? (input.readbackQualified ? null : (d1UnqualifiedLabels[0] ?? 'd1-unqualified'));
-	};
+		) ?? null;
+	const unqualifiedReason = (): string => d1UnqualifiedLabels[0] ?? 'd1-unqualified';
 	if (input.fogCount > 0) {
-		const withheld = !input.readbackQualified || !input.published;
+		const fogLabel = atmosphereLabel('fog');
+		// Atmosphere stays withheld while its D1 physics is unqualified, even if
+		// some other readback happens to mark itself qualified.
+		const withheld = !input.readbackQualified || !input.published || fogLabel !== null;
 		push({
 			id: 'atmosphere-fog',
 			input: `fog:${input.fogCount}`,
 			disposition: withheld ? 'withheld' : 'dispatched',
-			rule: 'caustic-readback readbackQualified (fog-isotropic-sky-inscatter)',
-			reason: atmosphereReason('fog') ?? 'sky-field-origin-independent',
+			rule: 'caustic-readback readbackQualified (fog/medium D1 physics)',
+			reason: fogLabel ?? (input.readbackQualified ? 'sky-field-origin-independent' : unqualifiedReason()),
 			drawnResult,
 		});
 	}
 	if (input.weatherBodies > 0) {
-		const withheld = !input.readbackQualified || !input.published;
+		const cloudLabel = atmosphereLabel('cloud');
+		const withheld = !input.readbackQualified || !input.published || cloudLabel !== null;
 		push({
 			id: 'atmosphere-cloud',
 			input: `weather-bodies:${input.weatherBodies}`,
 			disposition: withheld ? 'withheld' : 'dispatched',
-			rule: 'caustic-readback readbackQualified (cloud/weather labels)',
-			reason: atmosphereReason('cloud') ?? 'sky-field-origin-independent',
+			rule: 'caustic-readback readbackQualified (cloud/weather D1 physics)',
+			reason: cloudLabel ?? (input.readbackQualified ? 'sky-field-origin-independent' : unqualifiedReason()),
 			drawnResult,
 		});
 	}
@@ -368,16 +381,3 @@ export function buildWs6ProductionStrata(input: {
 	};
 }
 
-export type Ws6TerminalCoverageSummary = {
-	readonly reconciliation: import('./ws6-terminal-reconciliation').Ws6TerminalReconciliation;
-	readonly strata: Ws6ProductionStrataReport;
-};
-
-/** Convenience record of the production terminal report, if one exists. */
-export function terminalReportHasUnseenLimits(
-	report: Ws6TerminalReport | null,
-	strata: Ws6ProductionStrataReport | null,
-): boolean {
-	if (!report || !strata) return true;
-	return strata.limited.length > 0 || report.casters.some((caster) => caster.sparse);
-}

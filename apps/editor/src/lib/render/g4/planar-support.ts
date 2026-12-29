@@ -40,7 +40,7 @@ export type PlanarApertureDiscovery = {
 	/** Supports admitted to the frozen planar dispatch. */
 	readonly eligible: readonly SheetApertureSupport[];
 	readonly byPath: ReadonlyMap<string, SheetApertureSupport>;
-	/** Shared source -> sheet prefixes, one per source and eligible sheet. */
+	/** Shared source -> sheet prefixes, one per source and flat thin sheet (incl. rough gather sheets). */
 	readonly prefixes: ReadonlyMap<string, PlanarAperturePrefix>;
 };
 
@@ -219,7 +219,9 @@ export function discoverPlanarApertures(
 	}
 	const prefixes = new Map<string, PlanarAperturePrefix>();
 	for (const source of sources) {
-		for (const support of eligible) {
+		// Reverse gather keeps rough sheets above the planar limit, so prefix ownership
+		// covers every flat thin sheet; forward dispatch still uses `eligible` only.
+		for (const support of supports) {
 			const prefixId = planarPrefixId(source.sourceId, support.path);
 			prefixes.set(prefixId, {
 				prefixId,
