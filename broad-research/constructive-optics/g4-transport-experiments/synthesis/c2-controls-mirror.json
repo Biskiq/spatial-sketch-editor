@@ -1,0 +1,103 @@
+{
+	"contract": "c2-controls/v1",
+	"control": "mirror",
+	"pairs": 48,
+	"designSeeds": 16,
+	"general": {
+		"rootsPerReplicate": 1024,
+		"replicates": 8,
+		"medianMs": 406.76,
+		"peakSd": 0.70151
+	},
+	"other": {
+		"kind": "flux integral with guarded photons",
+		"draws": 16,
+		"residual": 256,
+		"ms": 200.04,
+		"peak": 0.22445,
+		"medianMs": 205.88,
+		"peakSd": 0.24541,
+		"fanOut": {
+			"beams": 8136,
+			"overlaps": 89008,
+			"fallbacks": 0,
+			"words": 1
+		}
+	},
+	"design": {
+		"target": 0.6612,
+		"choices": [
+			{
+				"draws": 4,
+				"residual": 256,
+				"ms": 151.42,
+				"peak": 0.50948
+			},
+			{
+				"draws": 4,
+				"residual": 512,
+				"ms": 255.97,
+				"peak": 0.50948
+			},
+			{
+				"draws": 4,
+				"residual": 1024,
+				"ms": 458.63,
+				"peak": 0.50948
+			},
+			{
+				"draws": 16,
+				"residual": 256,
+				"ms": 200.04,
+				"peak": 0.22445
+			},
+			{
+				"draws": 16,
+				"residual": 512,
+				"ms": 327.53,
+				"peak": 0.22445
+			},
+			{
+				"draws": 16,
+				"residual": 1024,
+				"ms": 533.79,
+				"peak": 0.22445
+			}
+		]
+	},
+	"wordOnlySd": {
+		"general": 0.6612,
+		"other": 0.24541
+	},
+	"speed": {
+		"median": 1.9757,
+		"interval95": [
+			1.9002,
+			2.0293
+		]
+	},
+	"peakErrorRatio": {
+		"value": 0.34983,
+		"interval95": [
+			0.26743,
+			0.46546
+		]
+	},
+	"worstCellErrorRatio": 0.72497,
+	"truth": {
+		"wordAgainstReference": {
+			"rmsZ": 1.1599,
+			"worstZ": 3.5423,
+			"total": 1.0257,
+			"totalSe": 0.018983
+		},
+		"patchDifferenceZ": 1.4626,
+		"patchRelative": 0.029726,
+		"patchRelativeSe": 0.020324
+	},
+	"decision": {
+		"matchedPeakError": true,
+		"clearsTen": false,
+		"faster": true
+	}
+}

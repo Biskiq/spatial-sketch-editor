@@ -1,0 +1,7783 @@
+{
+	"contract": "c2-oracle/v2",
+	"source": "sky",
+	"command": "vite-node synthesis/c2-oracle.ts sky",
+	"seeds": [
+		9201,
+		9202,
+		9203,
+		9204,
+		9205,
+		9206,
+		9207,
+		9208
+	],
+	"designSeed": 777,
+	"replicatesPerSeed": 8,
+	"rootsPerReplicate": 8192,
+	"truth": {
+		"shifts": 16,
+		"raysPerShift": [
+			262144,
+			524288
+		],
+		"droppedGreenPower": [
+			6.25239e-8,
+			0.0000134208
+		],
+		"outsideCells": 5.66252e-8
+	},
+	"ownedWords": 0,
+	"unresolvedRoots": {
+		"everything": 0,
+		"besideGather": 0,
+		"guarded": null
+	},
+	"timings": {
+		"design": 1187,
+		"truth-before-plaster": 7747,
+		"truth-after-plaster": 34559,
+		"forward-everything": 31500,
+		"forward-beside-gather": 29474,
+		"gather-direct": 3226
+	},
+	"tests": [
+		{
+			"name": "forward:sheet",
+			"role": "implemented",
+			"judged": 42,
+			"limited": 3,
+			"dark": 9,
+			"bound": 3.89996,
+			"worst": 1.74942,
+			"rms": 0.718134,
+			"agrees": true,
+			"probes": [
+				{
+					"cell": "v1-cell-387637dchr0ahwls7cd38c",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwet2b75a7",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwls69f084",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchqzghwfv278d10",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhw9a15389d",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0267655,
+							"se": 0.000994685,
+							"truth": 0.0268242,
+							"truthSe": 0.000625214,
+							"lit": 64,
+							"carried": 58.8772,
+							"truthCarried": 15.8707,
+							"z": -0.0499669
+						},
+						{
+							"estimate": 0.0586438,
+							"se": 0.00216728,
+							"truth": 0.0595336,
+							"truthSe": 0.00165805,
+							"lit": 64,
+							"carried": 58.9294,
+							"truthCarried": 15.816,
+							"z": -0.326058
+						},
+						{
+							"estimate": 0.103966,
+							"se": 0.00385822,
+							"truth": 0.105738,
+							"truthSe": 0.00229966,
+							"lit": 64,
+							"carried": 58.8905,
+							"truthCarried": 15.8873,
+							"z": -0.394537
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhwls97391e",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0246784,
+							"se": 0.00106191,
+							"truth": 0.025455,
+							"truthSe": 0.00127035,
+							"lit": 64,
+							"carried": 57.3143,
+							"truthCarried": 15.4238,
+							"z": -0.469062
+						},
+						{
+							"estimate": 0.0540154,
+							"se": 0.00232194,
+							"truth": 0.0541079,
+							"truthSe": 0.00165904,
+							"lit": 64,
+							"carried": 57.3264,
+							"truthCarried": 15.7775,
+							"z": -0.0323946
+						},
+						{
+							"estimate": 0.0958804,
+							"se": 0.00412149,
+							"truth": 0.0989609,
+							"truthSe": 0.00287547,
+							"lit": 64,
+							"carried": 57.3266,
+							"truthCarried": 15.7999,
+							"z": -0.612988
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chw9a97391e",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0103467,
+							"se": 0.000658581,
+							"truth": 0.0108545,
+							"truthSe": 0.000727999,
+							"lit": 64,
+							"carried": 50.9861,
+							"truthCarried": 14.9887,
+							"z": -0.517299
+						},
+						{
+							"estimate": 0.0226868,
+							"se": 0.00143808,
+							"truth": 0.0252428,
+							"truthSe": 0.00078133,
+							"lit": 64,
+							"carried": 51.0718,
+							"truthCarried": 15.7733,
+							"z": -1.56176
+						},
+						{
+							"estimate": 0.0404394,
+							"se": 0.00259392,
+							"truth": 0.0430578,
+							"truthSe": 0.00193891,
+							"lit": 64,
+							"carried": 50.8257,
+							"truthCarried": 15.5277,
+							"z": -0.808544
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chwls15389d",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0115439,
+							"se": 0.000709913,
+							"truth": 0.011418,
+							"truthSe": 0.000729165,
+							"lit": 64,
+							"carried": 51.6855,
+							"truthCarried": 15.0777,
+							"z": 0.123667
+						},
+						{
+							"estimate": 0.0253716,
+							"se": 0.00154057,
+							"truth": 0.0253272,
+							"truthSe": 0.000911645,
+							"lit": 64,
+							"carried": 51.9364,
+							"truthCarried": 15.695,
+							"z": 0.024766
+						},
+						{
+							"estimate": 0.0450291,
+							"se": 0.00269275,
+							"truth": 0.0464069,
+							"truthSe": 0.00155593,
+							"lit": 64,
+							"carried": 52.2324,
+							"truthCarried": 15.7347,
+							"z": -0.443055
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrighxoo751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0109914,
+							"se": 0.000639917,
+							"truth": 0.0106813,
+							"truthSe": 0.000511999,
+							"lit": 63,
+							"carried": 52.7382,
+							"truthCarried": 15.4669,
+							"z": 0.378359
+						},
+						{
+							"estimate": 0.0241791,
+							"se": 0.0014068,
+							"truth": 0.0228549,
+							"truthSe": 0.000529996,
+							"lit": 63,
+							"carried": 52.7502,
+							"truthCarried": 15.872,
+							"z": 0.880908
+						},
+						{
+							"estimate": 0.0427778,
+							"se": 0.0025025,
+							"truth": 0.0419256,
+							"truthSe": 0.000855874,
+							"lit": 63,
+							"carried": 52.6489,
+							"truthCarried": 15.9006,
+							"z": 0.322237
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhp74huzg751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00299771,
+							"se": 0.000196298,
+							"truth": 0.00303995,
+							"truthSe": 0.00035512,
+							"lit": 63,
+							"carried": 50.3881,
+							"truthCarried": 13.2814,
+							"z": -0.10409
+						},
+						{
+							"estimate": 0.00653406,
+							"se": 0.000427056,
+							"truth": 0.00679698,
+							"truthSe": 0.000499766,
+							"lit": 63,
+							"carried": 50.4287,
+							"truthCarried": 14.7998,
+							"z": -0.399955
+						},
+						{
+							"estimate": 0.0115894,
+							"se": 0.000766892,
+							"truth": 0.0122977,
+							"truthSe": 0.000976689,
+							"lit": 63,
+							"carried": 50.1623,
+							"truthCarried": 14.617,
+							"z": -0.570333
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhsa8hwj0751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0055,
+							"se": 0.00046855,
+							"truth": 0.00610128,
+							"truthSe": 0.000599456,
+							"lit": 55,
+							"carried": 43.9192,
+							"truthCarried": 13.9763,
+							"z": -0.790277
+						},
+						{
+							"estimate": 0.011983,
+							"se": 0.00101772,
+							"truth": 0.0121313,
+							"truthSe": 0.000669043,
+							"lit": 55,
+							"carried": 44.0036,
+							"truthCarried": 15.3019,
+							"z": -0.121769
+						},
+						{
+							"estimate": 0.021092,
+							"se": 0.00180553,
+							"truth": 0.0219726,
+							"truthSe": 0.00121787,
+							"lit": 55,
+							"carried": 43.7861,
+							"truthCarried": 15.2952,
+							"z": -0.404375
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohvr8751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00272508,
+							"se": 0.000353686,
+							"truth": 0.00274113,
+							"truthSe": 0.000614033,
+							"lit": 42,
+							"carried": 31.0491,
+							"truthCarried": 10.8009,
+							"z": -0.0226507
+						},
+						{
+							"estimate": 0.00602195,
+							"se": 0.000775999,
+							"truth": 0.00704133,
+							"truthSe": 0.000676088,
+							"lit": 42,
+							"carried": 31.2785,
+							"truthCarried": 14.0562,
+							"z": -0.990451
+						},
+						{
+							"estimate": 0.0106767,
+							"se": 0.00136592,
+							"truth": 0.0131982,
+							"truthSe": 0.00131666,
+							"lit": 42,
+							"carried": 31.5094,
+							"truthCarried": 13.9217,
+							"z": -1.32908
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohulk751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00367478,
+							"se": 0.000381496,
+							"truth": 0.00270617,
+							"truthSe": 0.000401269,
+							"lit": 50,
+							"carried": 38.1183,
+							"truthCarried": 12.0319,
+							"z": 1.74942
+						},
+						{
+							"estimate": 0.00806906,
+							"se": 0.000841726,
+							"truth": 0.00714519,
+							"truthSe": 0.000572133,
+							"lit": 50,
+							"carried": 37.9699,
+							"truthCarried": 14.5962,
+							"z": 0.907746
+						},
+						{
+							"estimate": 0.0144019,
+							"se": 0.00150246,
+							"truth": 0.0113107,
+							"truthSe": 0.000930889,
+							"lit": 50,
+							"carried": 37.9674,
+							"truthCarried": 14.5243,
+							"z": 1.74896
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfht20hz88751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00353077,
+							"se": 0.000353687,
+							"truth": 0.00460162,
+							"truthSe": 0.00111678,
+							"lit": 48,
+							"carried": 39.2114,
+							"truthCarried": 9.31173,
+							"z": -0.914122
+						},
+						{
+							"estimate": 0.00768076,
+							"se": 0.000766805,
+							"truth": 0.00706811,
+							"truthSe": 0.00140763,
+							"lit": 48,
+							"carried": 39.3141,
+							"truthCarried": 10.0318,
+							"z": 0.382202
+						},
+						{
+							"estimate": 0.0137022,
+							"se": 0.0013677,
+							"truth": 0.0141184,
+							"truthSe": 0.00244193,
+							"lit": 48,
+							"carried": 39.3196,
+							"truthCarried": 11.0441,
+							"z": -0.14869
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrwchz88751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00435104,
+							"se": 0.000438596,
+							"truth": 0.0047353,
+							"truthSe": 0.00137029,
+							"lit": 54,
+							"carried": 39.0207,
+							"truthCarried": 11.963,
+							"z": -0.267077
+						},
+						{
+							"estimate": 0.00950853,
+							"se": 0.000959889,
+							"truth": 0.00841242,
+							"truthSe": 0.00141889,
+							"lit": 54,
+							"carried": 38.9761,
+							"truthCarried": 11.3298,
+							"z": 0.639853
+						},
+						{
+							"estimate": 0.0170216,
+							"se": 0.00171414,
+							"truth": 0.0160079,
+							"truthSe": 0.00239813,
+							"lit": 54,
+							"carried": 39.0505,
+							"truthCarried": 11.9703,
+							"z": 0.343862
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhtfwhxoo751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00340268,
+							"se": 0.000374676,
+							"truth": 0.00319789,
+							"truthSe": 0.000598919,
+							"lit": 47,
+							"carried": 36.2842,
+							"truthCarried": 10.8068,
+							"z": 0.289884
+						},
+						{
+							"estimate": 0.00745009,
+							"se": 0.000818804,
+							"truth": 0.00655764,
+							"truthSe": 0.000564909,
+							"lit": 47,
+							"carried": 36.3432,
+							"truthCarried": 14.3974,
+							"z": 0.897145
+						},
+						{
+							"estimate": 0.0132193,
+							"se": 0.00146063,
+							"truth": 0.0120807,
+							"truthSe": 0.00129015,
+							"lit": 47,
+							"carried": 36.1759,
+							"truthCarried": 13.6627,
+							"z": 0.584275
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhttshtts751e5b",
+					"chosen": "unseen",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00293929,
+							"se": 0.000366129,
+							"truth": 0.00323474,
+							"truthSe": 0.000451014,
+							"lit": 44,
+							"carried": 32.3639,
+							"truthCarried": 12.444,
+							"z": -0.508583
+						},
+						{
+							"estimate": 0.00647228,
+							"se": 0.000803884,
+							"truth": 0.00639222,
+							"truthSe": 0.00048914,
+							"lit": 44,
+							"carried": 32.4563,
+							"truthCarried": 14.7081,
+							"z": 0.0850784
+						},
+						{
+							"estimate": 0.0114868,
+							"se": 0.00143357,
+							"truth": 0.0120066,
+							"truthSe": 0.000757398,
+							"lit": 44,
+							"carried": 32.3028,
+							"truthCarried": 15.0988,
+							"z": -0.320598
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhwj0hxoo751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000949158,
+							"se": 0.000199191,
+							"truth": 0.000595854,
+							"truthSe": 0.000171007,
+							"lit": 19,
+							"carried": 16.9553,
+							"truthCarried": 11.3915,
+							"z": 1.34578
+						},
+						{
+							"estimate": 0.00208216,
+							"se": 0.000433745,
+							"truth": 0.00234893,
+							"truthSe": 0.000246334,
+							"lit": 19,
+							"carried": 17.1403,
+							"truthCarried": 13.7343,
+							"z": -0.534802
+						},
+						{
+							"estimate": 0.00367802,
+							"se": 0.000760914,
+							"truth": 0.00357651,
+							"truthSe": 0.000382309,
+							"lit": 19,
+							"carried": 17.3142,
+							"truthCarried": 13.6589,
+							"z": 0.119199
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhyuchyuc751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000397415,
+							"se": 0.00012688,
+							"truth": 0.000609685,
+							"truthSe": 0.000208821,
+							"lit": 9,
+							"carried": 8.62355,
+							"truthCarried": 12.1938,
+							"z": -0.86873
+						},
+						{
+							"estimate": 0.000847198,
+							"se": 0.000269235,
+							"truth": 0.000646393,
+							"truthSe": 0.000208827,
+							"lit": 9,
+							"carried": 8.69258,
+							"truthCarried": 8.249,
+							"z": 0.589342
+						},
+						{
+							"estimate": 0.00140196,
+							"se": 0.000443649,
+							"truth": 0.00145371,
+							"truthSe": 0.000289869,
+							"lit": 9,
+							"carried": 8.75651,
+							"truthCarried": 10.2778,
+							"z": -0.0976646
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hpywi668751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hsa8i334751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hulki0dw751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hwj0i48s751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hyuci15o751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				}
+			],
+			"regions": {
+				"floor": [
+					{
+						"estimate": 2.49597,
+						"se": 0.00777988,
+						"truth": 2.50485,
+						"truthSe": 0.00370021,
+						"lit": 64,
+						"carried": 63.9609,
+						"truthCarried": 15.9995,
+						"z": -1.03082
+					},
+					{
+						"estimate": 5.45884,
+						"se": 0.017061,
+						"truth": 5.47627,
+						"truthSe": 0.00574166,
+						"lit": 64,
+						"carried": 63.9606,
+						"truthCarried": 15.9997,
+						"z": -0.968305
+					},
+					{
+						"estimate": 9.67825,
+						"se": 0.0301806,
+						"truth": 9.72314,
+						"truthSe": 0.0129604,
+						"lit": 64,
+						"carried": 63.9608,
+						"truthCarried": 15.9996,
+						"z": -1.36679
+					}
+				],
+				"plinth": [
+					{
+						"estimate": 0.284884,
+						"se": 0.00317922,
+						"truth": 0.287876,
+						"truthSe": 0.00166548,
+						"lit": 64,
+						"carried": 63.5018,
+						"truthCarried": 15.992,
+						"z": -0.833604
+					},
+					{
+						"estimate": 0.623457,
+						"se": 0.00698185,
+						"truth": 0.625302,
+						"truthSe": 0.00382553,
+						"lit": 64,
+						"carried": 63.4983,
+						"truthCarried": 15.991,
+						"z": -0.231716
+					},
+					{
+						"estimate": 1.10628,
+						"se": 0.0123901,
+						"truth": 1.11164,
+						"truthSe": 0.00695553,
+						"lit": 64,
+						"carried": 63.4982,
+						"truthCarried": 15.9906,
+						"z": -0.377137
+					}
+				]
+			}
+		},
+		{
+			"name": "forward:caustic",
+			"role": "implemented",
+			"judged": 36,
+			"limited": 9,
+			"dark": 5,
+			"bound": 3.85342,
+			"worst": 2.51908,
+			"rms": 1.13409,
+			"agrees": true,
+			"probes": [
+				{
+					"cell": "v1-cell-387637dchr0ahwls7cd38c",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.280799,
+							"se": 0.00400209,
+							"truth": 0.289766,
+							"truthSe": 0.00347489,
+							"lit": 64,
+							"carried": 63.1913,
+							"truthCarried": 15.9656,
+							"z": -1.69195
+						},
+						{
+							"estimate": 0.293014,
+							"se": 0.00418448,
+							"truth": 0.293687,
+							"truthSe": 0.00292081,
+							"lit": 64,
+							"carried": 63.1881,
+							"truthCarried": 15.9763,
+							"z": -0.131911
+						},
+						{
+							"estimate": 0.262997,
+							"se": 0.00413889,
+							"truth": 0.259762,
+							"truthSe": 0.00138079,
+							"lit": 64,
+							"carried": 63.0168,
+							"truthCarried": 15.9932,
+							"z": 0.74144
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwet2b75a7",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.281279,
+							"se": 0.00396265,
+							"truth": 0.276387,
+							"truthSe": 0.00458648,
+							"lit": 64,
+							"carried": 63.2096,
+							"truthCarried": 15.9342,
+							"z": 0.807016
+						},
+						{
+							"estimate": 0.293648,
+							"se": 0.00421228,
+							"truth": 0.293394,
+							"truthSe": 0.00407057,
+							"lit": 64,
+							"carried": 63.181,
+							"truthCarried": 15.9539,
+							"z": 0.0433196
+						},
+						{
+							"estimate": 0.264372,
+							"se": 0.00412577,
+							"truth": 0.25866,
+							"truthSe": 0.00436809,
+							"lit": 64,
+							"carried": 63.0329,
+							"truthCarried": 15.9318,
+							"z": 0.950718
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwls69f084",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.257399,
+							"se": 0.0042308,
+							"truth": 0.262446,
+							"truthSe": 0.00373963,
+							"lit": 64,
+							"carried": 62.9289,
+							"truthCarried": 15.9514,
+							"z": -0.893824
+						},
+						{
+							"estimate": 0.269697,
+							"se": 0.0044414,
+							"truth": 0.268803,
+							"truthSe": 0.00392476,
+							"lit": 64,
+							"carried": 62.9249,
+							"truthCarried": 15.949,
+							"z": 0.15095
+						},
+						{
+							"estimate": 0.239977,
+							"se": 0.00434451,
+							"truth": 0.250065,
+							"truthSe": 0.00288927,
+							"lit": 64,
+							"carried": 62.7053,
+							"truthCarried": 15.968,
+							"z": -1.93335
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchqzghwfv278d10",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.272488,
+							"se": 0.00476615,
+							"truth": 0.261159,
+							"truthSe": 0.00378676,
+							"lit": 64,
+							"carried": 62.7898,
+							"truthCarried": 15.9497,
+							"z": 1.86097
+						},
+						{
+							"estimate": 0.284055,
+							"se": 0.00476118,
+							"truth": 0.273326,
+							"truthSe": 0.00339399,
+							"lit": 64,
+							"carried": 62.8869,
+							"truthCarried": 15.9631,
+							"z": 1.83492
+						},
+						{
+							"estimate": 0.251587,
+							"se": 0.00467504,
+							"truth": 0.245078,
+							"truthSe": 0.0036291,
+							"lit": 64,
+							"carried": 62.6374,
+							"truthCarried": 15.9475,
+							"z": 1.09982
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhw9a15389d",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.125563,
+							"se": 0.00268818,
+							"truth": 0.125069,
+							"truthSe": 0.00170848,
+							"lit": 64,
+							"carried": 62.2038,
+							"truthCarried": 15.9553,
+							"z": 0.155031
+						},
+						{
+							"estimate": 0.138333,
+							"se": 0.00300308,
+							"truth": 0.137968,
+							"truthSe": 0.00193509,
+							"lit": 64,
+							"carried": 62.1546,
+							"truthCarried": 15.9529,
+							"z": 0.102211
+						},
+						{
+							"estimate": 0.138687,
+							"se": 0.00308542,
+							"truth": 0.141295,
+							"truthSe": 0.00194389,
+							"lit": 64,
+							"carried": 62.0647,
+							"truthCarried": 15.9547,
+							"z": -0.715258
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhwls97391e",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.118134,
+							"se": 0.00266047,
+							"truth": 0.119312,
+							"truthSe": 0.00178782,
+							"lit": 64,
+							"carried": 62.0184,
+							"truthCarried": 15.9463,
+							"z": -0.367508
+						},
+						{
+							"estimate": 0.130383,
+							"se": 0.00295622,
+							"truth": 0.130777,
+							"truthSe": 0.00178942,
+							"lit": 64,
+							"carried": 61.9922,
+							"truthCarried": 15.9552,
+							"z": -0.114153
+						},
+						{
+							"estimate": 0.129904,
+							"se": 0.00307745,
+							"truth": 0.131101,
+							"truthSe": 0.00234028,
+							"lit": 64,
+							"carried": 61.8144,
+							"truthCarried": 15.9239,
+							"z": -0.309568
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chw9a97391e",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.127691,
+							"se": 0.00294743,
+							"truth": 0.123288,
+							"truthSe": 0.00199275,
+							"lit": 64,
+							"carried": 61.9215,
+							"truthCarried": 15.9375,
+							"z": 1.23755
+						},
+						{
+							"estimate": 0.145865,
+							"se": 0.00320949,
+							"truth": 0.138626,
+							"truthSe": 0.00177407,
+							"lit": 64,
+							"carried": 62.1057,
+							"truthCarried": 15.9608,
+							"z": 1.97389
+						},
+						{
+							"estimate": 0.147194,
+							"se": 0.00322481,
+							"truth": 0.137045,
+							"truthSe": 0.00241454,
+							"lit": 64,
+							"carried": 62.1215,
+							"truthCarried": 15.9258,
+							"z": 2.51908
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chwls15389d",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.121763,
+							"se": 0.00264745,
+							"truth": 0.123662,
+							"truthSe": 0.00166979,
+							"lit": 64,
+							"carried": 62.149,
+							"truthCarried": 15.9564,
+							"z": -0.606654
+						},
+						{
+							"estimate": 0.13757,
+							"se": 0.00297635,
+							"truth": 0.135414,
+							"truthSe": 0.00122259,
+							"lit": 64,
+							"carried": 62.1668,
+							"truthCarried": 15.9805,
+							"z": 0.670121
+						},
+						{
+							"estimate": 0.139281,
+							"se": 0.00310028,
+							"truth": 0.14546,
+							"truthSe": 0.00199067,
+							"lit": 64,
+							"carried": 62.0627,
+							"truthCarried": 15.9552,
+							"z": -1.67722
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrighxoo751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00802024,
+							"se": 0.00052441,
+							"truth": 0.00744439,
+							"truthSe": 0.000574951,
+							"lit": 64,
+							"carried": 50.4197,
+							"truthCarried": 14.686,
+							"z": 0.739986
+						},
+						{
+							"estimate": 0.00893912,
+							"se": 0.000581704,
+							"truth": 0.0109449,
+							"truthSe": 0.00069361,
+							"lit": 64,
+							"carried": 50.5218,
+							"truthCarried": 15.0909,
+							"z": -2.21577
+						},
+						{
+							"estimate": 0.0091489,
+							"se": 0.000580614,
+							"truth": 0.0102637,
+							"truthSe": 0.000529416,
+							"lit": 64,
+							"carried": 51.0475,
+							"truthCarried": 15.386,
+							"z": -1.41884
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhp74huzg751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00449729,
+							"se": 0.000640382,
+							"truth": 0.00384272,
+							"truthSe": 0.000650861,
+							"lit": 38,
+							"carried": 28.1026,
+							"truthCarried": 12.0187,
+							"z": 0.716889
+						},
+						{
+							"estimate": 0.00483887,
+							"se": 0.000697832,
+							"truth": 0.00447928,
+							"truthSe": 0.000854273,
+							"lit": 38,
+							"carried": 27.7026,
+							"truthCarried": 10.352,
+							"z": 0.325992
+						},
+						{
+							"estimate": 0.00468724,
+							"se": 0.000657013,
+							"truth": 0.00416754,
+							"truthSe": 0.000548476,
+							"lit": 38,
+							"carried": 28.5994,
+							"truthCarried": 12.7004,
+							"z": 0.60723
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhsa8hwj0751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0118807,
+							"se": 0.00111499,
+							"truth": 0.0121822,
+							"truthSe": 0.000758486,
+							"lit": 62,
+							"carried": 41.1609,
+							"truthCarried": 15.1208,
+							"z": -0.223596
+						},
+						{
+							"estimate": 0.0147355,
+							"se": 0.00123183,
+							"truth": 0.0133598,
+							"truthSe": 0.000681161,
+							"lit": 62,
+							"carried": 44.4363,
+							"truthCarried": 15.3995,
+							"z": 0.977315
+						},
+						{
+							"estimate": 0.0156408,
+							"se": 0.00126322,
+							"truth": 0.0159234,
+							"truthSe": 0.000709091,
+							"lit": 62,
+							"carried": 45.3598,
+							"truthCarried": 15.5378,
+							"z": -0.195056
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohvr8751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000822549,
+							"se": 0.000286144,
+							"truth": 0.000670592,
+							"truthSe": 0.000160158,
+							"lit": 22,
+							"carried": 7.4211,
+							"truthCarried": 11.9997,
+							"z": 0.463402
+						},
+						{
+							"estimate": 0.00127148,
+							"se": 0.000365339,
+							"truth": 0.00140977,
+							"truthSe": 0.000221686,
+							"lit": 22,
+							"carried": 10.3204,
+							"truthCarried": 11.6711,
+							"z": -0.323604
+						},
+						{
+							"estimate": 0.0014596,
+							"se": 0.000451086,
+							"truth": 0.00126375,
+							"truthSe": 0.000262378,
+							"lit": 22,
+							"carried": 9.12048,
+							"truthCarried": 9.71712,
+							"z": 0.375293
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohulk751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000759505,
+							"se": 0.000249995,
+							"truth": 0.00113179,
+							"truthSe": 0.000243224,
+							"lit": 12,
+							"carried": 8.17826,
+							"truthCarried": 10.2067,
+							"z": -1.06736
+						},
+						{
+							"estimate": 0.000951871,
+							"se": 0.000286996,
+							"truth": 0.00109422,
+							"truthSe": 0.000196407,
+							"lit": 12,
+							"carried": 9.51373,
+							"truthCarried": 10.7869,
+							"z": -0.409316
+						},
+						{
+							"estimate": 0.00105246,
+							"se": 0.000314207,
+							"truth": 0.00104522,
+							"truthSe": 0.000206144,
+							"lit": 12,
+							"carried": 9.67483,
+							"truthCarried": 10.1379,
+							"z": 0.0192704
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfht20hz88751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00208603,
+							"se": 0.000385835,
+							"truth": 0.00136086,
+							"truthSe": 0.000380308,
+							"lit": 27,
+							"carried": 20.2836,
+							"truthCarried": 9.77322,
+							"z": 1.33855
+						},
+						{
+							"estimate": 0.00225022,
+							"se": 0.000421779,
+							"truth": 0.00174842,
+							"truthSe": 0.000384878,
+							"lit": 27,
+							"carried": 19.9166,
+							"truthCarried": 9.37533,
+							"z": 0.878825
+						},
+						{
+							"estimate": 0.00221582,
+							"se": 0.000424229,
+							"truth": 0.00119309,
+							"truthSe": 0.000239005,
+							"lit": 27,
+							"carried": 19.3396,
+							"truthCarried": 9.9878,
+							"z": 2.1004
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrwchz88751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00151861,
+							"se": 0.000254077,
+							"truth": 0.00236655,
+							"truthSe": 0.000420534,
+							"lit": 32,
+							"carried": 23.1631,
+							"truthCarried": 10.8574,
+							"z": -1.72582
+						},
+						{
+							"estimate": 0.00169266,
+							"se": 0.000283715,
+							"truth": 0.00209544,
+							"truthSe": 0.000273424,
+							"lit": 32,
+							"carried": 23.338,
+							"truthCarried": 12.745,
+							"z": -1.02222
+						},
+						{
+							"estimate": 0.00179473,
+							"se": 0.000295839,
+							"truth": 0.00267288,
+							"truthSe": 0.000503829,
+							"lit": 32,
+							"carried": 23.6006,
+							"truthCarried": 10.4373,
+							"z": -1.503
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhtfwhxoo751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00201417,
+							"se": 0.000370303,
+							"truth": 0.00240773,
+							"truthSe": 0.000401618,
+							"lit": 27,
+							"carried": 20.4511,
+							"truthCarried": 11.2887,
+							"z": -0.720437
+						},
+						{
+							"estimate": 0.00243147,
+							"se": 0.00043245,
+							"truth": 0.00240651,
+							"truthSe": 0.000288338,
+							"lit": 27,
+							"carried": 21.3843,
+							"truthCarried": 13.1651,
+							"z": 0.0480327
+						},
+						{
+							"estimate": 0.00247735,
+							"se": 0.000465966,
+							"truth": 0.00288281,
+							"truthSe": 0.000340865,
+							"lit": 27,
+							"carried": 19.8215,
+							"truthCarried": 13.2263,
+							"z": -0.702295
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhttshtts751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00078369,
+							"se": 0.000230173,
+							"truth": 0.00145168,
+							"truthSe": 0.000279357,
+							"lit": 15,
+							"carried": 9.94635,
+							"truthCarried": 11.433,
+							"z": -1.84546
+						},
+						{
+							"estimate": 0.000943951,
+							"se": 0.000253743,
+							"truth": 0.00131254,
+							"truthSe": 0.000200781,
+							"lit": 15,
+							"carried": 11.8054,
+							"truthCarried": 11.8431,
+							"z": -1.13914
+						},
+						{
+							"estimate": 0.000977443,
+							"se": 0.000246702,
+							"truth": 0.000988229,
+							"truthSe": 0.000204787,
+							"lit": 15,
+							"carried": 12.766,
+							"truthCarried": 9.96253,
+							"z": -0.0336411
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhwj0hxoo751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00035404,
+							"se": 0.000166562,
+							"truth": 0.000394533,
+							"truthSe": 0.000135527,
+							"lit": 6,
+							"carried": 4.28263,
+							"truthCarried": 8.88803,
+							"z": -0.188572
+						},
+						{
+							"estimate": 0.000461236,
+							"se": 0.00020446,
+							"truth": 0.000232833,
+							"truthSe": 0.0000955479,
+							"lit": 6,
+							"carried": 4.78335,
+							"truthCarried": 6.69131,
+							"z": 1.01205
+						},
+						{
+							"estimate": 0.000495884,
+							"se": 0.000233453,
+							"truth": 0.000366204,
+							"truthSe": 0.000103443,
+							"lit": 6,
+							"carried": 4.27721,
+							"truthCarried": 7.72161,
+							"z": 0.507864
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhyuchyuc751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000198854,
+							"se": 0.000139597,
+							"truth": 0.0000852654,
+							"truthSe": 0.0000292686,
+							"lit": 2,
+							"carried": 1.99703,
+							"truthCarried": 6.69979,
+							"z": 0.796368
+						},
+						{
+							"estimate": 0.000227144,
+							"se": 0.000159708,
+							"truth": 0.0000161372,
+							"truthSe": 0.0000113088,
+							"lit": 2,
+							"carried": 1.99096,
+							"truthCarried": 5.29602,
+							"z": 1.3179
+						},
+						{
+							"estimate": 0.000294208,
+							"se": 0.000214947,
+							"truth": 0.0000234855,
+							"truthSe": 0.0000118565,
+							"lit": 2,
+							"carried": 1.84824,
+							"truthCarried": 3.65756,
+							"z": 1.25757
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hpywi668751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hsa8i334751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hulki0dw751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hwj0i48s751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hyuci15o751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				}
+			],
+			"regions": {
+				"floor": [
+					{
+						"estimate": 1.06122,
+						"se": 0.00778962,
+						"truth": 1.05803,
+						"truthSe": 0.00484596,
+						"lit": 64,
+						"carried": 63.7835,
+						"truthCarried": 15.995,
+						"z": 0.348145
+					},
+					{
+						"estimate": 1.22366,
+						"se": 0.00887489,
+						"truth": 1.22217,
+						"truthSe": 0.00537264,
+						"lit": 64,
+						"carried": 63.7886,
+						"truthCarried": 15.9954,
+						"z": 0.143427
+					},
+					{
+						"estimate": 1.2467,
+						"se": 0.00954373,
+						"truth": 1.24553,
+						"truthSe": 0.0039852,
+						"lit": 64,
+						"carried": 63.7646,
+						"truthCarried": 15.9975,
+						"z": 0.113085
+					}
+				],
+				"plinth": [
+					{
+						"estimate": 1.58519,
+						"se": 0.00947342,
+						"truth": 1.58113,
+						"truthSe": 0.00717105,
+						"lit": 64,
+						"carried": 63.8563,
+						"truthCarried": 15.9951,
+						"z": 0.341081
+					},
+					{
+						"estimate": 1.6926,
+						"se": 0.00994554,
+						"truth": 1.67202,
+						"truthSe": 0.00455456,
+						"lit": 64,
+						"carried": 63.8611,
+						"truthCarried": 15.9982,
+						"z": 1.88068
+					},
+					{
+						"estimate": 1.574,
+						"se": 0.00989205,
+						"truth": 1.56853,
+						"truthSe": 0.00716567,
+						"lit": 64,
+						"carried": 63.8411,
+						"truthCarried": 15.995,
+						"z": 0.447917
+					}
+				]
+			}
+		},
+		{
+			"name": "forward:sheet-reflected",
+			"role": "implemented",
+			"judged": 6,
+			"limited": 8,
+			"dark": 16,
+			"bound": 3.28792,
+			"worst": 1.34357,
+			"rms": 0.938416,
+			"agrees": true,
+			"probes": [
+				{
+					"cell": "v1-cell-387637dchr0ahwls7cd38c",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwet2b75a7",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwls69f084",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchqzghwfv278d10",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhw9a15389d",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhwls97391e",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chw9a97391e",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chwls15389d",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrighxoo751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00000766901,
+							"se": 0.00000563618,
+							"truth": 0.00000550745,
+							"truthSe": 0.00000208416,
+							"lit": 2,
+							"carried": 1.82713,
+							"truthCarried": 9.54127,
+							"z": 0.35971
+						},
+						{
+							"estimate": 0.0000167475,
+							"se": 0.0000122799,
+							"truth": 0.00000922803,
+							"truthSe": 0.00000290332,
+							"lit": 2,
+							"carried": 1.83533,
+							"truthCarried": 7.97084,
+							"z": 0.595912
+						},
+						{
+							"estimate": 0.0000324323,
+							"se": 0.0000237986,
+							"truth": 0.0000340478,
+							"truthSe": 0.00000977872,
+							"lit": 2,
+							"carried": 1.83263,
+							"truthCarried": 7.21374,
+							"z": -0.0627896
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhp74huzg751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00000282669,
+							"se": 0.00000198311,
+							"truth": 0.00000572764,
+							"truthSe": 6.63204e-7,
+							"lit": 2,
+							"carried": 1.99948,
+							"truthCarried": 13.321,
+							"z": -1.3873
+						},
+						{
+							"estimate": 0.00000625055,
+							"se": 0.00000438524,
+							"truth": 0.00000730945,
+							"truthSe": 0.0000010885,
+							"lit": 2,
+							"carried": 1.99942,
+							"truthCarried": 12.0062,
+							"z": -0.234359
+						},
+						{
+							"estimate": 0.000011193,
+							"se": 0.00000786571,
+							"truth": 0.0000170561,
+							"truthSe": 0.00000176955,
+							"lit": 2,
+							"carried": 1.99306,
+							"truthCarried": 13.7758,
+							"z": -0.727217
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhsa8hwj0751e5b",
+					"chosen": "spread",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohvr8751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 5.9718e-8,
+							"truthSe": 5.9718e-8,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 1,
+							"z": -1
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": -8.86497e-8,
+							"truthSe": 8.86497e-8,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 1,
+							"z": 1
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.00000129639,
+							"truthSe": 0.00000129639,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 1,
+							"z": -1
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohulk751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 5.79564e-7,
+							"truthSe": 5.79564e-7,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 1,
+							"z": -1
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": -7.95144e-8,
+							"truthSe": 7.95144e-8,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 1,
+							"z": 1
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 5.07893e-9,
+							"truthSe": 5.07893e-9,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 1,
+							"z": -1
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfht20hz88751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00000317228,
+							"se": 0.00000317228,
+							"truth": 0.00000121935,
+							"truthSe": 6.98904e-7,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 2.69905,
+							"z": 0.601206
+						},
+						{
+							"estimate": 0.00000689922,
+							"se": 0.00000689922,
+							"truth": -1.28518e-7,
+							"truthSe": 5.99532e-8,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 3.7521,
+							"z": 1.01859
+						},
+						{
+							"estimate": 0.0000119273,
+							"se": 0.0000119273,
+							"truth": 1.52977e-7,
+							"truthSe": 1.45769e-7,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 1.0944,
+							"z": 0.9871
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrwchz88751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": -3.79174e-7,
+							"truthSe": 2.09394e-7,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 2.90708,
+							"z": 1.81082
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 7.25946e-7,
+							"truthSe": 5.50397e-7,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 1.6665,
+							"z": -1.31895
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.00000185271,
+							"truthSe": 0.00000121729,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 2.25289,
+							"z": -1.522
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhtfwhxoo751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": -6.88684e-7,
+							"truthSe": 0.00000213029,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 3.22691,
+							"z": 0.323281
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000046733,
+							"truthSe": 0.00000379195,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 2.29047,
+							"z": -1.23243
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.00000749446,
+							"truthSe": 0.00000762634,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 1.03785,
+							"z": -0.982707
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhttshtts751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": -8.05157e-8,
+							"truthSe": 2.33994e-7,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 3.19822,
+							"z": 0.344093
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 9.80741e-7,
+							"truthSe": 5.5299e-7,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 2.77349,
+							"z": -1.77352
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": -4.6999e-9,
+							"truthSe": 3.76293e-8,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 2.88962,
+							"z": 0.1249
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhwj0hxoo751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhyuchyuc751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hpywi668751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hsa8i334751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hulki0dw751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hwj0i48s751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hyuci15o751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				}
+			],
+			"regions": {
+				"floor": [
+					{
+						"estimate": 0.00350938,
+						"se": 0.0000973741,
+						"truth": 0.00345065,
+						"truthSe": 0.000219503,
+						"lit": 64,
+						"carried": 61.0394,
+						"truthCarried": 15.0844,
+						"z": 0.244559
+					},
+					{
+						"estimate": 0.0073887,
+						"se": 0.000207724,
+						"truth": 0.00689153,
+						"truthSe": 0.000342966,
+						"lit": 64,
+						"carried": 60.9643,
+						"truthCarried": 15.4269,
+						"z": 1.23993
+					},
+					{
+						"estimate": 0.0129396,
+						"se": 0.000365536,
+						"truth": 0.0136464,
+						"truthSe": 0.000723634,
+						"lit": 64,
+						"carried": 60.9364,
+						"truthCarried": 15.3525,
+						"z": -0.871785
+					}
+				],
+				"plinth": [
+					{
+						"estimate": 0.00412811,
+						"se": 0.0000845392,
+						"truth": 0.00440874,
+						"truthSe": 0.000251886,
+						"lit": 64,
+						"carried": 62.3526,
+						"truthCarried": 15.2532,
+						"z": -1.05622
+					},
+					{
+						"estimate": 0.00853197,
+						"se": 0.000174146,
+						"truth": 0.00901782,
+						"truthSe": 0.000316921,
+						"lit": 64,
+						"carried": 62.3632,
+						"truthCarried": 15.709,
+						"z": -1.34357
+					},
+					{
+						"estimate": 0.0148899,
+						"se": 0.000308409,
+						"truth": 0.0149464,
+						"truthSe": 0.000679661,
+						"lit": 64,
+						"carried": 62.3157,
+						"truthCarried": 15.5187,
+						"z": -0.0758154
+					}
+				]
+			}
+		},
+		{
+			"name": "forward:reflected",
+			"role": "implemented",
+			"judged": 9,
+			"limited": 18,
+			"dark": 5,
+			"bound": 3.42038,
+			"worst": 2.69154,
+			"rms": 1.68869,
+			"agrees": true,
+			"probes": [
+				{
+					"cell": "v1-cell-387637dchr0ahwls7cd38c",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00226946,
+							"se": 0.000137456,
+							"truth": 0.00232511,
+							"truthSe": 0.0000462199,
+							"lit": 64,
+							"carried": 51.9855,
+							"truthCarried": 15.9057,
+							"z": -0.383773
+						},
+						{
+							"estimate": 0.000905294,
+							"se": 0.000051574,
+							"truth": 0.000972001,
+							"truthSe": 0.0000227809,
+							"lit": 64,
+							"carried": 53.1356,
+							"truthCarried": 15.8692,
+							"z": -1.18313
+						},
+						{
+							"estimate": 0.000106738,
+							"se": 0.0000158493,
+							"truth": 0.000114812,
+							"truthSe": 0.00000290165,
+							"lit": 64,
+							"carried": 30.3005,
+							"truthCarried": 15.8482,
+							"z": -0.501141
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwet2b75a7",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00242267,
+							"se": 0.000157038,
+							"truth": 0.00232015,
+							"truthSe": 0.0000482106,
+							"lit": 64,
+							"carried": 50.6048,
+							"truthCarried": 15.897,
+							"z": 0.624082
+						},
+						{
+							"estimate": 0.000924143,
+							"se": 0.0000580152,
+							"truth": 0.000950698,
+							"truthSe": 0.0000173726,
+							"lit": 64,
+							"carried": 51.2705,
+							"truthCarried": 15.9203,
+							"z": -0.438478
+						},
+						{
+							"estimate": 0.000120045,
+							"se": 0.0000212979,
+							"truth": 0.000116927,
+							"truthSe": 0.00000340951,
+							"lit": 64,
+							"carried": 24.6654,
+							"truthCarried": 15.7985,
+							"z": 0.144583
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwls69f084",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00205107,
+							"se": 0.000109865,
+							"truth": 0.00218109,
+							"truthSe": 0.0000510302,
+							"lit": 64,
+							"carried": 54.2026,
+							"truthCarried": 15.8697,
+							"z": -1.07333
+						},
+						{
+							"estimate": 0.000885578,
+							"se": 0.0000538579,
+							"truth": 0.0009147,
+							"truthSe": 0.0000251105,
+							"lit": 64,
+							"carried": 51.9053,
+							"truthCarried": 15.8212,
+							"z": -0.490064
+						},
+						{
+							"estimate": 0.000109396,
+							"se": 0.0000150096,
+							"truth": 0.000106293,
+							"truthSe": 0.00000240039,
+							"lit": 64,
+							"carried": 32.0686,
+							"truthCarried": 15.8785,
+							"z": 0.204109
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchqzghwfv278d10",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00199889,
+							"se": 0.000111153,
+							"truth": 0.0021389,
+							"truthSe": 0.0000498422,
+							"lit": 64,
+							"carried": 53.5651,
+							"truthCarried": 15.8707,
+							"z": -1.14934
+						},
+						{
+							"estimate": 0.000792242,
+							"se": 0.0000532773,
+							"truth": 0.000909447,
+							"truthSe": 0.0000238799,
+							"lit": 64,
+							"carried": 49.8089,
+							"truthCarried": 15.8362,
+							"z": -2.00747
+						},
+						{
+							"estimate": 0.000112458,
+							"se": 0.0000187905,
+							"truth": 0.000109249,
+							"truthSe": 0.00000315907,
+							"lit": 64,
+							"carried": 24.8019,
+							"truthCarried": 15.8018,
+							"z": 0.168406
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhw9a15389d",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.0000743641,
+							"se": 0.0000146182,
+							"truth": 0.000260644,
+							"truthSe": 0.0000163061,
+							"lit": 34,
+							"carried": 21.2981,
+							"truthCarried": 15.1128,
+							"z": -8.50622
+						},
+						{
+							"estimate": 0.0000684889,
+							"se": 0.000013392,
+							"truth": 0.000230805,
+							"truthSe": 0.0000111814,
+							"lit": 34,
+							"carried": 19.1409,
+							"truthCarried": 15.4559,
+							"z": -9.30377
+						},
+						{
+							"estimate": 0.0000396703,
+							"se": 0.0000111884,
+							"truth": 0.000137955,
+							"truthSe": 0.0000101357,
+							"lit": 34,
+							"carried": 11.4875,
+							"truthCarried": 14.8015,
+							"z": -6.51032
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhwls97391e",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.0000500069,
+							"se": 0.0000125401,
+							"truth": 0.000253553,
+							"truthSe": 0.0000158635,
+							"lit": 28,
+							"carried": 14.2496,
+							"truthCarried": 15.1126,
+							"z": -10.0659
+						},
+						{
+							"estimate": 0.0000552999,
+							"se": 0.0000133808,
+							"truth": 0.000234827,
+							"truthSe": 0.0000104789,
+							"lit": 28,
+							"carried": 14.3809,
+							"truthCarried": 15.536,
+							"z": -10.5631
+						},
+						{
+							"estimate": 0.0000347946,
+							"se": 0.0000107424,
+							"truth": 0.000124865,
+							"truthSe": 0.00000590872,
+							"lit": 28,
+							"carried": 9.48471,
+							"truthCarried": 15.48,
+							"z": -7.34659
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chw9a97391e",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.0000494778,
+							"se": 0.0000127954,
+							"truth": 0.00025131,
+							"truthSe": 0.0000127303,
+							"lit": 28,
+							"carried": 13.6696,
+							"truthCarried": 15.407,
+							"z": -11.1822
+						},
+						{
+							"estimate": 0.0000376464,
+							"se": 0.0000102257,
+							"truth": 0.000230151,
+							"truthSe": 0.0000141159,
+							"lit": 28,
+							"carried": 12.0289,
+							"truthCarried": 15.1454,
+							"z": -11.0441
+						},
+						{
+							"estimate": 0.000034803,
+							"se": 0.0000162006,
+							"truth": 0.000131183,
+							"truthSe": 0.00000610578,
+							"lit": 28,
+							"carried": 4.67939,
+							"truthCarried": 15.4964,
+							"z": -5.56695
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chwls15389d",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000115333,
+							"se": 0.0000223312,
+							"truth": 0.000242636,
+							"truthSe": 0.00000834193,
+							"lit": 38,
+							"carried": 19.5667,
+							"truthCarried": 15.7213,
+							"z": -5.34028
+						},
+						{
+							"estimate": 0.000113343,
+							"se": 0.0000214316,
+							"truth": 0.000219986,
+							"truthSe": 0.00000723655,
+							"lit": 38,
+							"carried": 19.9901,
+							"truthCarried": 15.7444,
+							"z": -4.71451
+						},
+						{
+							"estimate": 0.0000822807,
+							"se": 0.0000181583,
+							"truth": 0.000143612,
+							"truthSe": 0.0000121264,
+							"lit": 38,
+							"carried": 16.0644,
+							"truthCarried": 14.4542,
+							"z": -2.80885
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrighxoo751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00000404349,
+							"se": 0.00000371411,
+							"truth": 0.000321033,
+							"truthSe": 0.0000378556,
+							"lit": 4,
+							"carried": 1.18181,
+							"truthCarried": 13.2388,
+							"z": -8.33363
+						},
+						{
+							"estimate": 0.00000846695,
+							"se": 0.0000081072,
+							"truth": 0.000414397,
+							"truthSe": 0.0000290964,
+							"lit": 4,
+							"carried": 1.08917,
+							"truthCarried": 14.8983,
+							"z": -13.4393
+						},
+						{
+							"estimate": 0.0000071538,
+							"se": 0.00000693731,
+							"truth": 0.000598464,
+							"truthSe": 0.0000394608,
+							"lit": 4,
+							"carried": 1.07015,
+							"truthCarried": 15.0204,
+							"z": -14.7584
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhp74huzg751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 3.0645e-8,
+							"se": 3.0645e-8,
+							"truth": 0.0000708373,
+							"truthSe": 0.0000153306,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 13.6455,
+							"z": -4.61864
+						},
+						{
+							"estimate": 6.34089e-8,
+							"se": 6.34089e-8,
+							"truth": 0.000118346,
+							"truthSe": 0.000060072,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 3.28893,
+							"z": -1.96902
+						},
+						{
+							"estimate": 1.04168e-7,
+							"se": 1.04168e-7,
+							"truth": 0.000137157,
+							"truthSe": 0.0000254745,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 10.544,
+							"z": -5.37995
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhsa8hwj0751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000622466,
+							"se": 0.000610644,
+							"truth": 0.00037624,
+							"truthSe": 0.0000184163,
+							"lit": 5,
+							"carried": 1.04063,
+							"truthCarried": 15.4449,
+							"z": 0.40304
+						},
+						{
+							"estimate": 0.000773438,
+							"se": 0.000760239,
+							"truth": 0.000458852,
+							"truthSe": 0.0000258586,
+							"lit": 5,
+							"carried": 1.03446,
+							"truthCarried": 15.2724,
+							"z": 0.41356
+						},
+						{
+							"estimate": 0.00111918,
+							"se": 0.00111033,
+							"truth": 0.000581357,
+							"truthSe": 0.0000245966,
+							"lit": 5,
+							"carried": 1.01591,
+							"truthCarried": 15.5816,
+							"z": 0.484259
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohvr8751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000142693,
+							"truthSe": 0.00000388315,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 9.83575,
+							"z": -3.67466
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000175999,
+							"truthSe": 0.00000380204,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 9.41171,
+							"z": -4.62907
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000215431,
+							"truthSe": 0.0000036721,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 11.1435,
+							"z": -5.86669
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohulk751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.000012942,
+							"truthSe": 0.00000264665,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 10.1327,
+							"z": -4.88996
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000133582,
+							"truthSe": 0.00000244863,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 10.6382,
+							"z": -5.45538
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.000019128,
+							"truthSe": 0.00000497589,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 7.95718,
+							"z": -3.84414
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfht20hz88751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000186035,
+							"truthSe": 0.00000473349,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 8.88608,
+							"z": -3.93018
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000188585,
+							"truthSe": 0.00000312704,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 11.328,
+							"z": -6.03079
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000238577,
+							"truthSe": 0.00000461503,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 10.248,
+							"z": -5.16956
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrwchz88751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00000379326,
+							"se": 0.00000379326,
+							"truth": 0.0000254496,
+							"truthSe": 0.00000567406,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 9.42885,
+							"z": -3.17299
+						},
+						{
+							"estimate": 0.0000038535,
+							"se": 0.0000038535,
+							"truth": 0.0000312582,
+							"truthSe": 0.00000951009,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 6.92955,
+							"z": -2.67072
+						},
+						{
+							"estimate": 0.00000359177,
+							"se": 0.00000359177,
+							"truth": 0.0000774289,
+							"truthSe": 0.0000229192,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 6.91363,
+							"z": -3.18278
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhtfwhxoo751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000318051,
+							"truthSe": 0.00000371888,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 13.2771,
+							"z": -8.55234
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000367026,
+							"truthSe": 0.00000264106,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 14.8468,
+							"z": -13.8969
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000979114,
+							"truthSe": 0.0000359124,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 5.30158,
+							"z": -2.72639
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhttshtts751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000151971,
+							"truthSe": 0.00000496329,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 6.23183,
+							"z": -3.0619
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.000016589,
+							"truthSe": 0.00000412303,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 8.62036,
+							"z": -4.0235
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.0000263823,
+							"truthSe": 0.00000502937,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 10.6735,
+							"z": -5.24566
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhwj0hxoo751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.00000379783,
+							"truthSe": 0.00000143337,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 7.44386,
+							"z": -2.64957
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.00000189527,
+							"truthSe": 8.68845e-7,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 6.64615,
+							"z": -2.18137
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.00000757378,
+							"truthSe": 0.00000419755,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 2.867,
+							"z": -1.80433
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhyuchyuc751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 5.31224e-7,
+							"truthSe": 5.26761e-7,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 7.88095,
+							"z": -1.00847
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.00000177803,
+							"truthSe": 5.48437e-7,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 7.47709,
+							"z": -3.242
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0.00000255739,
+							"truthSe": 0.0000011352,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 4.38665,
+							"z": -2.2528
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hpywi668751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hsa8i334751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hulki0dw751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hwj0i48s751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hyuci15o751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				}
+			],
+			"regions": {
+				"floor": [
+					{
+						"estimate": 0.0998877,
+						"se": 0.00787569,
+						"truth": 0.0784779,
+						"truthSe": 0.00111667,
+						"lit": 64,
+						"carried": 45.9887,
+						"truthCarried": 15.9516,
+						"z": 2.69154
+					},
+					{
+						"estimate": 0.12658,
+						"se": 0.0102161,
+						"truth": 0.100865,
+						"truthSe": 0.00148854,
+						"lit": 64,
+						"carried": 45.3778,
+						"truthCarried": 15.9479,
+						"z": 2.49078
+					},
+					{
+						"estimate": 0.175682,
+						"se": 0.014224,
+						"truth": 0.137826,
+						"truthSe": 0.00180701,
+						"lit": 64,
+						"carried": 45.2944,
+						"truthCarried": 15.9589,
+						"z": 2.64021
+					}
+				],
+				"plinth": [
+					{
+						"estimate": 0.134318,
+						"se": 0.00977435,
+						"truth": 0.145406,
+						"truthSe": 0.00220961,
+						"lit": 64,
+						"carried": 47.9898,
+						"truthCarried": 15.9448,
+						"z": -1.10654
+					},
+					{
+						"estimate": 0.16486,
+						"se": 0.0125482,
+						"truth": 0.180604,
+						"truthSe": 0.00207373,
+						"lit": 64,
+						"carried": 46.8871,
+						"truthCarried": 15.9684,
+						"z": -1.23785
+					},
+					{
+						"estimate": 0.235028,
+						"se": 0.018493,
+						"truth": 0.2543,
+						"truthSe": 0.00314202,
+						"lit": 64,
+						"carried": 46.0416,
+						"truthCarried": 15.9634,
+						"z": -1.02738
+					}
+				]
+			}
+		},
+		{
+			"name": "forward:sheet-mirror",
+			"role": "implemented",
+			"judged": 9,
+			"limited": 14,
+			"dark": 9,
+			"bound": 3.42038,
+			"worst": 2.80626,
+			"rms": 1.56948,
+			"agrees": true,
+			"probes": [
+				{
+					"cell": "v1-cell-387637dchr0ahwls7cd38c",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwet2b75a7",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwls69f084",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchqzghwfv278d10",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhw9a15389d",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00295773,
+							"se": 0.000512212,
+							"truth": 0.00321283,
+							"truthSe": 0.000177169,
+							"lit": 25,
+							"carried": 22.1499,
+							"truthCarried": 15.302,
+							"z": -0.470685
+						},
+						{
+							"estimate": 0.00380675,
+							"se": 0.000657001,
+							"truth": 0.00421461,
+							"truthSe": 0.000201114,
+							"lit": 25,
+							"carried": 22.2488,
+							"truthCarried": 15.4716,
+							"z": -0.593604
+						},
+						{
+							"estimate": 0.00553432,
+							"se": 0.000955009,
+							"truth": 0.00593327,
+							"truthSe": 0.000224156,
+							"lit": 25,
+							"carried": 22.2533,
+							"truthCarried": 15.6646,
+							"z": -0.406697
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhwls97391e",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00231244,
+							"se": 0.000492518,
+							"truth": 0.00306771,
+							"truthSe": 0.000218786,
+							"lit": 19,
+							"carried": 16.5894,
+							"truthCarried": 14.8658,
+							"z": -1.40143
+						},
+						{
+							"estimate": 0.0029209,
+							"se": 0.000619844,
+							"truth": 0.00382863,
+							"truthSe": 0.000100749,
+							"lit": 19,
+							"carried": 16.6793,
+							"truthCarried": 15.8355,
+							"z": -1.44548
+						},
+						{
+							"estimate": 0.0042609,
+							"se": 0.000906116,
+							"truth": 0.00511687,
+							"truthSe": 0.000158663,
+							"lit": 19,
+							"carried": 16.6273,
+							"truthCarried": 15.7725,
+							"z": -0.9305
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chw9a97391e",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000880214,
+							"se": 0.000306888,
+							"truth": 0.00127669,
+							"truthSe": 0.0000705793,
+							"lit": 8,
+							"carried": 7.39189,
+							"truthCarried": 15.2987,
+							"z": -1.25906
+						},
+						{
+							"estimate": 0.00110237,
+							"se": 0.000384864,
+							"truth": 0.00143824,
+							"truthSe": 0.0000860386,
+							"lit": 8,
+							"carried": 7.37418,
+							"truthCarried": 15.1849,
+							"z": -0.851678
+						},
+						{
+							"estimate": 0.00158556,
+							"se": 0.0005509,
+							"truth": 0.00225462,
+							"truthSe": 0.00011061,
+							"lit": 8,
+							"carried": 7.43721,
+							"truthCarried": 15.4425,
+							"z": -1.19073
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chwls15389d",
+					"chosen": "bright",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000735833,
+							"se": 0.000309317,
+							"truth": 0.00100504,
+							"truthSe": 0.0000608039,
+							"lit": 6,
+							"carried": 5.27512,
+							"truthCarried": 15.1673,
+							"z": -0.853983
+						},
+						{
+							"estimate": 0.000950336,
+							"se": 0.000397562,
+							"truth": 0.00123809,
+							"truthSe": 0.0000727033,
+							"lit": 6,
+							"carried": 5.32206,
+							"truthCarried": 15.2131,
+							"z": -0.711995
+						},
+						{
+							"estimate": 0.00139853,
+							"se": 0.000587601,
+							"truth": 0.00169845,
+							"truthSe": 0.0000983489,
+							"lit": 6,
+							"carried": 5.27987,
+							"truthCarried": 15.2338,
+							"z": -0.503414
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrighxoo751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00189359,
+							"se": 0.000494658,
+							"truth": 0.00279852,
+							"truthSe": 0.000184987,
+							"lit": 14,
+							"carried": 12.0775,
+							"truthCarried": 15.0158,
+							"z": -1.71351
+						},
+						{
+							"estimate": 0.00244,
+							"se": 0.000634568,
+							"truth": 0.00299576,
+							"truthSe": 0.000157826,
+							"lit": 14,
+							"carried": 12.1649,
+							"truthCarried": 15.3605,
+							"z": -0.849909
+						},
+						{
+							"estimate": 0.00349581,
+							"se": 0.000917947,
+							"truth": 0.00499986,
+							"truthSe": 0.000189884,
+							"lit": 14,
+							"carried": 11.9763,
+							"truthCarried": 15.6612,
+							"z": -1.60452
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhp74huzg751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0109831,
+							"se": 0.000556699,
+							"truth": 0.0111414,
+							"truthSe": 0.000669589,
+							"lit": 64,
+							"carried": 55.0842,
+							"truthCarried": 15.1777,
+							"z": -0.181792
+						},
+						{
+							"estimate": 0.0141096,
+							"se": 0.000716234,
+							"truth": 0.0138353,
+							"truthSe": 0.000715327,
+							"lit": 64,
+							"carried": 55.0614,
+							"truthCarried": 15.3832,
+							"z": 0.270999
+						},
+						{
+							"estimate": 0.0204607,
+							"se": 0.00103476,
+							"truth": 0.0191527,
+							"truthSe": 0.000818641,
+							"lit": 64,
+							"carried": 55.1186,
+							"truthCarried": 15.5732,
+							"z": 0.991396
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhsa8hwj0751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000598118,
+							"se": 0.000234648,
+							"truth": 0.00034456,
+							"truthSe": 0.0000607362,
+							"lit": 6,
+							"carried": 5.98344,
+							"truthCarried": 10.9135,
+							"z": 1.04611
+						},
+						{
+							"estimate": 0.000766148,
+							"se": 0.000300343,
+							"truth": 0.000471481,
+							"truthSe": 0.0000406963,
+							"lit": 6,
+							"carried": 5.99158,
+							"truthCarried": 14.3916,
+							"z": 0.972219
+						},
+						{
+							"estimate": 0.00111259,
+							"se": 0.000437165,
+							"truth": 0.000610084,
+							"truthSe": 0.0000628992,
+							"lit": 6,
+							"carried": 5.96644,
+							"truthCarried": 13.7997,
+							"z": 1.13774
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohvr8751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000429764,
+							"se": 0.000209802,
+							"truth": 0.000507021,
+							"truthSe": 0.0000847866,
+							"lit": 4,
+							"carried": 3.99647,
+							"truthCarried": 11.2719,
+							"z": -0.34141
+						},
+						{
+							"estimate": 0.000551555,
+							"se": 0.000269543,
+							"truth": 0.000585957,
+							"truthSe": 0.0000823699,
+							"lit": 4,
+							"carried": 3.98855,
+							"truthCarried": 12.3418,
+							"z": -0.12206
+						},
+						{
+							"estimate": 0.000797729,
+							"se": 0.000389943,
+							"truth": 0.000832889,
+							"truthSe": 0.000126007,
+							"lit": 4,
+							"carried": 3.98671,
+							"truthCarried": 11.9918,
+							"z": -0.0857987
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohulk751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000208613,
+							"se": 0.000146383,
+							"truth": 0.000547127,
+							"truthSe": 0.0000844278,
+							"lit": 2,
+							"carried": 1.99876,
+							"truthCarried": 11.7892,
+							"z": -2.00322
+						},
+						{
+							"estimate": 0.000265175,
+							"se": 0.0001861,
+							"truth": 0.000711228,
+							"truthSe": 0.0000648565,
+							"lit": 2,
+							"carried": 1.99817,
+							"truthCarried": 14.2256,
+							"z": -2.26333
+						},
+						{
+							"estimate": 0.000381827,
+							"se": 0.000267872,
+							"truth": 0.000959113,
+							"truthSe": 0.000147299,
+							"lit": 2,
+							"carried": 1.99956,
+							"truthCarried": 11.8186,
+							"z": -1.88841
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfht20hz88751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000646427,
+							"se": 0.000233012,
+							"truth": 0.000777802,
+							"truthSe": 0.000069052,
+							"lit": 7,
+							"carried": 6.96729,
+							"truthCarried": 14.3084,
+							"z": -0.540577
+						},
+						{
+							"estimate": 0.000819581,
+							"se": 0.00029549,
+							"truth": 0.000861122,
+							"truthSe": 0.0000863402,
+							"lit": 7,
+							"carried": 6.96467,
+							"truthCarried": 13.9034,
+							"z": -0.134941
+						},
+						{
+							"estimate": 0.00117629,
+							"se": 0.000424801,
+							"truth": 0.00130599,
+							"truthSe": 0.0000863929,
+							"lit": 7,
+							"carried": 6.94413,
+							"truthCarried": 15.0145,
+							"z": -0.299197
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrwchz88751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00143365,
+							"se": 0.00036465,
+							"truth": 0.00112146,
+							"truthSe": 0.000146996,
+							"lit": 14,
+							"carried": 12.609,
+							"truthCarried": 12.7215,
+							"z": 0.794031
+						},
+						{
+							"estimate": 0.00184367,
+							"se": 0.0004681,
+							"truth": 0.0014748,
+							"truthSe": 0.000114235,
+							"lit": 14,
+							"carried": 12.6453,
+							"truthCarried": 14.679,
+							"z": 0.765559
+						},
+						{
+							"estimate": 0.00270529,
+							"se": 0.000688994,
+							"truth": 0.00194485,
+							"truthSe": 0.000171489,
+							"lit": 14,
+							"carried": 12.5825,
+							"truthCarried": 14.3289,
+							"z": 1.07102
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhtfwhxoo751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000749568,
+							"se": 0.000269508,
+							"truth": 0.000594115,
+							"truthSe": 0.0000631147,
+							"lit": 7,
+							"carried": 6.99881,
+							"truthCarried": 13.6836,
+							"z": 0.56161
+						},
+						{
+							"estimate": 0.000974284,
+							"se": 0.000350392,
+							"truth": 0.000887019,
+							"truthSe": 0.0000737253,
+							"lit": 7,
+							"carried": 6.99568,
+							"truthCarried": 14.4977,
+							"z": 0.243714
+						},
+						{
+							"estimate": 0.00138871,
+							"se": 0.000499961,
+							"truth": 0.00119985,
+							"truthSe": 0.0000960584,
+							"lit": 7,
+							"carried": 6.98264,
+							"truthCarried": 14.5967,
+							"z": 0.370961
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhttshtts751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000612601,
+							"se": 0.000240164,
+							"truth": 0.000562295,
+							"truthSe": 0.0000889938,
+							"lit": 6,
+							"carried": 5.99095,
+							"truthCarried": 11.6301,
+							"z": 0.196414
+						},
+						{
+							"estimate": 0.000782296,
+							"se": 0.000306566,
+							"truth": 0.000776795,
+							"truthSe": 0.0000967397,
+							"lit": 6,
+							"carried": 5.99537,
+							"truthCarried": 12.9803,
+							"z": 0.0171111
+						},
+						{
+							"estimate": 0.00115205,
+							"se": 0.00045216,
+							"truth": 0.00123948,
+							"truthSe": 0.000125875,
+							"lit": 6,
+							"carried": 5.97864,
+							"truthCarried": 13.8564,
+							"z": -0.186295
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhwj0hxoo751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000223155,
+							"se": 0.000156539,
+							"truth": 0.000274691,
+							"truthSe": 0.0000366388,
+							"lit": 2,
+							"carried": 1.99995,
+							"truthCarried": 12.6296,
+							"z": -0.320561
+						},
+						{
+							"estimate": 0.000281897,
+							"se": 0.000197779,
+							"truth": 0.000220085,
+							"truthSe": 0.0000344766,
+							"lit": 2,
+							"carried": 1.99929,
+							"truthCarried": 11.6951,
+							"z": 0.307885
+						},
+						{
+							"estimate": 0.000392338,
+							"se": 0.000275218,
+							"truth": 0.000348456,
+							"truthSe": 0.0000555526,
+							"lit": 2,
+							"carried": 1.99995,
+							"truthCarried": 11.5837,
+							"z": 0.156293
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhyuchyuc751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00005357,
+							"se": 0.00005357,
+							"truth": 0.000113039,
+							"truthSe": 0.000034414,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 8.61231,
+							"z": -0.934001
+						},
+						{
+							"estimate": 0.0000718951,
+							"se": 0.0000718951,
+							"truth": 0.0000928394,
+							"truthSe": 0.0000244309,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 8.88975,
+							"z": -0.275827
+						},
+						{
+							"estimate": 0.0000958809,
+							"se": 0.0000958809,
+							"truth": 0.000165745,
+							"truthSe": 0.0000261455,
+							"lit": 1,
+							"carried": 1,
+							"truthCarried": 11.8602,
+							"z": -0.702989
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hpywi668751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hsa8i334751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hulki0dw751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hwj0i48s751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hyuci15o751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				}
+			],
+			"regions": {
+				"floor": [
+					{
+						"estimate": 0.877901,
+						"se": 0.00691767,
+						"truth": 0.880495,
+						"truthSe": 0.0024481,
+						"lit": 64,
+						"carried": 63.7506,
+						"truthCarried": 15.9981,
+						"z": -0.353425
+					},
+					{
+						"estimate": 1.12885,
+						"se": 0.00883499,
+						"truth": 1.13099,
+						"truthSe": 0.0024508,
+						"lit": 64,
+						"carried": 63.754,
+						"truthCarried": 15.9989,
+						"z": -0.233667
+					},
+					{
+						"estimate": 1.6306,
+						"se": 0.012901,
+						"truth": 1.63134,
+						"truthSe": 0.00442969,
+						"lit": 64,
+						"carried": 63.7486,
+						"truthCarried": 15.9982,
+						"z": -0.0546848
+					}
+				],
+				"plinth": [
+					{
+						"estimate": 0.0314783,
+						"se": 0.00137067,
+						"truth": 0.035471,
+						"truthSe": 0.000381571,
+						"lit": 64,
+						"carried": 57.171,
+						"truthCarried": 15.9723,
+						"z": -2.80626
+					},
+					{
+						"estimate": 0.0404242,
+						"se": 0.00177161,
+						"truth": 0.0450513,
+						"truthSe": 0.000325756,
+						"lit": 64,
+						"carried": 57.0918,
+						"truthCarried": 15.9875,
+						"z": -2.56874
+					},
+					{
+						"estimate": 0.0583395,
+						"se": 0.00254179,
+						"truth": 0.0649482,
+						"truthSe": 0.000581311,
+						"lit": 64,
+						"carried": 57.1638,
+						"truthCarried": 15.9808,
+						"z": -2.53459
+					}
+				]
+			}
+		},
+		{
+			"name": "gather:direct",
+			"role": "implemented",
+			"judged": 51,
+			"limited": 0,
+			"dark": 9,
+			"bound": 3.95818,
+			"worst": 1.88425,
+			"rms": 0.859123,
+			"agrees": true,
+			"probes": [
+				{
+					"cell": "v1-cell-387637dchr0ahwls7cd38c",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwet2b75a7",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwls69f084",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchqzghwfv278d10",
+					"chosen": "bright",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhw9a15389d",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0302698,
+							"se": 0.000556973,
+							"truth": 0.030037,
+							"truthSe": 0.000648975,
+							"lit": 64,
+							"carried": 62.6634,
+							"truthCarried": 15.8887,
+							"z": 0.272204
+						},
+						{
+							"estimate": 0.0632623,
+							"se": 0.00120363,
+							"truth": 0.0637482,
+							"truthSe": 0.00162098,
+							"lit": 64,
+							"carried": 62.573,
+							"truthCarried": 15.8463,
+							"z": -0.24064
+						},
+						{
+							"estimate": 0.111296,
+							"se": 0.00212399,
+							"truth": 0.111672,
+							"truthSe": 0.0022841,
+							"lit": 64,
+							"carried": 62.5645,
+							"truthCarried": 15.9002,
+							"z": -0.120442
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhwls97391e",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0278524,
+							"se": 0.000471058,
+							"truth": 0.0285227,
+							"truthSe": 0.00119663,
+							"lit": 64,
+							"carried": 62.8671,
+							"truthCarried": 15.5884,
+							"z": -0.521227
+						},
+						{
+							"estimate": 0.0581719,
+							"se": 0.00097628,
+							"truth": 0.0579365,
+							"truthSe": 0.00164591,
+							"lit": 64,
+							"carried": 62.8842,
+							"truthCarried": 15.8086,
+							"z": 0.123024
+						},
+						{
+							"estimate": 0.101809,
+							"se": 0.00185124,
+							"truth": 0.104078,
+							"truthSe": 0.00285672,
+							"lit": 64,
+							"carried": 62.6941,
+							"truthCarried": 15.8212,
+							"z": -0.666523
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chw9a97391e",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0120481,
+							"se": 0.000378294,
+							"truth": 0.0121312,
+							"truthSe": 0.000699428,
+							"lit": 64,
+							"carried": 60.2574,
+							"truthCarried": 15.2401,
+							"z": -0.104546
+						},
+						{
+							"estimate": 0.0254374,
+							"se": 0.000834066,
+							"truth": 0.0266811,
+							"truthSe": 0.000798789,
+							"lit": 64,
+							"carried": 59.9401,
+							"truthCarried": 15.7877,
+							"z": -1.07687
+						},
+						{
+							"estimate": 0.0446851,
+							"se": 0.00146156,
+							"truth": 0.0453125,
+							"truthSe": 0.00197086,
+							"lit": 64,
+							"carried": 59.9589,
+							"truthCarried": 15.5585,
+							"z": -0.255686
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chwls15389d",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0123294,
+							"se": 0.000416144,
+							"truth": 0.0124231,
+							"truthSe": 0.000715847,
+							"lit": 64,
+							"carried": 59.7143,
+							"truthCarried": 15.2409,
+							"z": -0.113112
+						},
+						{
+							"estimate": 0.0261814,
+							"se": 0.000894719,
+							"truth": 0.0265653,
+							"truthSe": 0.000909692,
+							"lit": 64,
+							"carried": 59.6139,
+							"truthCarried": 15.7234,
+							"z": -0.300881
+						},
+						{
+							"estimate": 0.0463129,
+							"se": 0.00157963,
+							"truth": 0.0481054,
+							"truthSe": 0.00152469,
+							"lit": 64,
+							"carried": 59.6297,
+							"truthCarried": 15.7625,
+							"z": -0.816461
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrighxoo751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0130558,
+							"se": 0.0000488289,
+							"truth": 0.0134799,
+							"truthSe": 0.000499009,
+							"lit": 64,
+							"carried": 63.9437,
+							"truthCarried": 15.6777,
+							"z": -0.845735
+						},
+						{
+							"estimate": 0.0263291,
+							"se": 0.0000927691,
+							"truth": 0.0258506,
+							"truthSe": 0.000615319,
+							"lit": 64,
+							"carried": 63.95,
+							"truthCarried": 15.8652,
+							"z": 0.768972
+						},
+						{
+							"estimate": 0.0454663,
+							"se": 0.000182395,
+							"truth": 0.0469254,
+							"truthSe": 0.000936489,
+							"lit": 64,
+							"carried": 63.9352,
+							"truthCarried": 15.905,
+							"z": -1.52932
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhp74huzg751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0140341,
+							"se": 0.000161993,
+							"truth": 0.0141813,
+							"truthSe": 0.000808868,
+							"lit": 64,
+							"carried": 63.4673,
+							"truthCarried": 15.2555,
+							"z": -0.178399
+						},
+						{
+							"estimate": 0.0209545,
+							"se": 0.000264801,
+							"truth": 0.0206323,
+							"truthSe": 0.000913461,
+							"lit": 64,
+							"carried": 63.3625,
+							"truthCarried": 15.543,
+							"z": 0.338836
+						},
+						{
+							"estimate": 0.0326609,
+							"se": 0.000435398,
+							"truth": 0.0314503,
+							"truthSe": 0.00128603,
+							"lit": 64,
+							"carried": 63.2914,
+							"truthCarried": 15.6085,
+							"z": 0.891606
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhsa8hwj0751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00584784,
+							"se": 0.00036798,
+							"truth": 0.00644584,
+							"truthSe": 0.00060456,
+							"lit": 64,
+							"carried": 51.2222,
+							"truthCarried": 14.1349,
+							"z": -0.844936
+						},
+						{
+							"estimate": 0.0125364,
+							"se": 0.000794462,
+							"truth": 0.0126028,
+							"truthSe": 0.000660794,
+							"lit": 64,
+							"carried": 51.077,
+							"truthCarried": 15.3663,
+							"z": -0.064244
+						},
+						{
+							"estimate": 0.022046,
+							"se": 0.0014267,
+							"truth": 0.0225827,
+							"truthSe": 0.00120447,
+							"lit": 64,
+							"carried": 50.6392,
+							"truthCarried": 15.3452,
+							"z": -0.287469
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohvr8751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00374989,
+							"se": 0.0000850698,
+							"truth": 0.00324815,
+							"truthSe": 0.000598636,
+							"lit": 64,
+							"carried": 61.9901,
+							"truthCarried": 11.2122,
+							"z": 0.829795
+						},
+						{
+							"estimate": 0.00779217,
+							"se": 0.000187259,
+							"truth": 0.00762729,
+							"truthSe": 0.000680685,
+							"lit": 64,
+							"carried": 61.7532,
+							"truthCarried": 14.2925,
+							"z": 0.233554
+						},
+						{
+							"estimate": 0.0136249,
+							"se": 0.000328392,
+							"truth": 0.0140311,
+							"truthSe": 0.00133836,
+							"lit": 64,
+							"carried": 61.7404,
+							"truthCarried": 14.0786,
+							"z": -0.294742
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohulk751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00374528,
+							"se": 0.0000576894,
+							"truth": 0.0032533,
+							"truthSe": 0.000385913,
+							"lit": 64,
+							"carried": 63.0575,
+							"truthCarried": 13.2115,
+							"z": 1.26086
+						},
+						{
+							"estimate": 0.00775258,
+							"se": 0.000122018,
+							"truth": 0.00785642,
+							"truthSe": 0.000598643,
+							"lit": 64,
+							"carried": 63.0166,
+							"truthCarried": 14.7182,
+							"z": -0.169957
+						},
+						{
+							"estimate": 0.013543,
+							"se": 0.000218718,
+							"truth": 0.0122698,
+							"truthSe": 0.000955727,
+							"lit": 64,
+							"carried": 62.9654,
+							"truthCarried": 14.6653,
+							"z": 1.29858
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfht20hz88751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00346496,
+							"se": 0.0000141252,
+							"truth": 0.00537942,
+							"truthSe": 0.00117251,
+							"lit": 64,
+							"carried": 63.9331,
+							"truthCarried": 9.86912,
+							"z": -1.63267
+						},
+						{
+							"estimate": 0.00697099,
+							"se": 0.0000245626,
+							"truth": 0.00792923,
+							"truthSe": 0.00146349,
+							"lit": 64,
+							"carried": 63.95,
+							"truthCarried": 10.5891,
+							"z": -0.654673
+						},
+						{
+							"estimate": 0.0121072,
+							"se": 0.0000468684,
+							"truth": 0.0154244,
+							"truthSe": 0.00248268,
+							"lit": 64,
+							"carried": 63.9396,
+							"truthCarried": 11.5223,
+							"z": -1.33588
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrwchz88751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.005125,
+							"se": 0.0000181281,
+							"truth": 0.00585676,
+							"truthSe": 0.00139466,
+							"lit": 64,
+							"carried": 63.9496,
+							"truthCarried": 11.376,
+							"z": -0.524645
+						},
+						{
+							"estimate": 0.010174,
+							"se": 0.0000336945,
+							"truth": 0.00988722,
+							"truthSe": 0.00141799,
+							"lit": 64,
+							"carried": 63.9558,
+							"truthCarried": 12.2275,
+							"z": 0.202167
+						},
+						{
+							"estimate": 0.0175664,
+							"se": 0.0000608057,
+							"truth": 0.0179528,
+							"truthSe": 0.00235303,
+							"lit": 64,
+							"carried": 63.9517,
+							"truthCarried": 12.7218,
+							"z": -0.164167
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhtfwhxoo751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00365677,
+							"se": 0.0000515336,
+							"truth": 0.003792,
+							"truthSe": 0.000581128,
+							"lit": 64,
+							"carried": 63.2091,
+							"truthCarried": 11.8318,
+							"z": -0.231798
+						},
+						{
+							"estimate": 0.00743492,
+							"se": 0.000104909,
+							"truth": 0.00744466,
+							"truthSe": 0.000600301,
+							"lit": 64,
+							"carried": 63.2072,
+							"truthCarried": 14.5782,
+							"z": -0.0159826
+						},
+						{
+							"estimate": 0.012907,
+							"se": 0.000177862,
+							"truth": 0.0132805,
+							"truthSe": 0.00130963,
+							"lit": 64,
+							"carried": 63.2434,
+							"truthCarried": 13.9632,
+							"z": -0.282605
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhttshtts751e5b",
+					"chosen": "unseen",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00332568,
+							"se": 0.0000285504,
+							"truth": 0.00379703,
+							"truthSe": 0.000454659,
+							"lit": 64,
+							"carried": 63.7042,
+							"truthCarried": 13.168,
+							"z": -1.03469
+						},
+						{
+							"estimate": 0.00678247,
+							"se": 0.0000571431,
+							"truth": 0.00716902,
+							"truthSe": 0.000515574,
+							"lit": 64,
+							"carried": 63.7151,
+							"truthCarried": 14.8481,
+							"z": -0.745187
+						},
+						{
+							"estimate": 0.0118275,
+							"se": 0.000103777,
+							"truth": 0.0132461,
+							"truthSe": 0.000745699,
+							"lit": 64,
+							"carried": 63.6911,
+							"truthCarried": 15.2739,
+							"z": -1.88425
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhwj0hxoo751e5b",
+					"chosen": "unseen",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00109663,
+							"se": 0.00000955657,
+							"truth": 0.000870545,
+							"truthSe": 0.000164577,
+							"lit": 64,
+							"carried": 63.6953,
+							"truthCarried": 13.2289,
+							"z": 1.37145
+						},
+						{
+							"estimate": 0.00222471,
+							"se": 0.0000198754,
+							"truth": 0.00256901,
+							"truthSe": 0.000254548,
+							"lit": 64,
+							"carried": 63.6798,
+							"truthCarried": 13.9462,
+							"z": -1.34852
+						},
+						{
+							"estimate": 0.00387027,
+							"se": 0.0000345127,
+							"truth": 0.00392497,
+							"truthSe": 0.000381268,
+							"lit": 64,
+							"carried": 63.681,
+							"truthCarried": 14.0162,
+							"z": -0.142892
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhyuchyuc751e5b",
+					"chosen": "unseen",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.000519593,
+							"se": 0.00000435212,
+							"truth": 0.000722725,
+							"truthSe": 0.000196341,
+							"lit": 64,
+							"carried": 63.7184,
+							"truthCarried": 11.6837,
+							"z": -1.03433
+						},
+						{
+							"estimate": 0.00105545,
+							"se": 0.00000891482,
+							"truth": 0.000739232,
+							"truthSe": 0.000209013,
+							"lit": 64,
+							"carried": 63.7136,
+							"truthCarried": 8.41759,
+							"z": 1.51155
+						},
+						{
+							"estimate": 0.00183341,
+							"se": 0.0000154394,
+							"truth": 0.00161946,
+							"truthSe": 0.000284231,
+							"lit": 64,
+							"carried": 63.7153,
+							"truthCarried": 10.9435,
+							"z": 0.751611
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hpywi668751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hsa8i334751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hulki0dw751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hwj0i48s751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hyuci15o751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				}
+			],
+			"regions": {
+				"floor": [
+					{
+						"estimate": 3.39036,
+						"se": 0.00330414,
+						"truth": 3.38535,
+						"truthSe": 0.00460636,
+						"lit": 64,
+						"carried": 63.9962,
+						"truthCarried": 15.9996,
+						"z": 0.883393
+					},
+					{
+						"estimate": 6.62288,
+						"se": 0.00707477,
+						"truth": 6.60726,
+						"truthSe": 0.00741472,
+						"lit": 64,
+						"carried": 63.9954,
+						"truthCarried": 15.9997,
+						"z": 1.5237
+					},
+					{
+						"estimate": 11.3676,
+						"se": 0.01206,
+						"truth": 11.3545,
+						"truthSe": 0.0161399,
+						"lit": 64,
+						"carried": 63.9955,
+						"truthCarried": 15.9995,
+						"z": 0.649659
+					}
+				],
+				"plinth": [
+					{
+						"estimate": 0.319042,
+						"se": 0.0020387,
+						"truth": 0.323347,
+						"truthSe": 0.00153399,
+						"lit": 64,
+						"carried": 63.8358,
+						"truthCarried": 15.9946,
+						"z": -1.68741
+					},
+					{
+						"estimate": 0.667405,
+						"se": 0.00439339,
+						"truth": 0.670353,
+						"truthSe": 0.00390646,
+						"lit": 64,
+						"carried": 63.8258,
+						"truthCarried": 15.9919,
+						"z": -0.501543
+					},
+					{
+						"estimate": 1.16952,
+						"se": 0.00795794,
+						"truth": 1.17658,
+						"truthSe": 0.00704406,
+						"lit": 64,
+						"carried": 63.8139,
+						"truthCarried": 15.9914,
+						"z": -0.665026
+					}
+				]
+			}
+		},
+		{
+			"name": "whole:forward",
+			"role": "implemented",
+			"judged": 57,
+			"limited": 2,
+			"dark": 5,
+			"bound": 3.99133,
+			"worst": 1.93241,
+			"rms": 0.846222,
+			"agrees": true,
+			"probes": [
+				{
+					"cell": "v1-cell-387637dchr0ahwls7cd38c",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.283068,
+							"se": 0.00401492,
+							"truth": 0.292091,
+							"truthSe": 0.00349851,
+							"lit": 64,
+							"carried": 63.199,
+							"truthCarried": 15.9656,
+							"z": -1.6944
+						},
+						{
+							"estimate": 0.293919,
+							"se": 0.00417635,
+							"truth": 0.294659,
+							"truthSe": 0.00292183,
+							"lit": 64,
+							"carried": 63.1962,
+							"truthCarried": 15.9764,
+							"z": -0.145156
+						},
+						{
+							"estimate": 0.263104,
+							"se": 0.00413644,
+							"truth": 0.259877,
+							"truthSe": 0.00138134,
+							"lit": 64,
+							"carried": 63.0187,
+							"truthCarried": 15.9932,
+							"z": 0.739953
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwet2b75a7",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.283702,
+							"se": 0.00393709,
+							"truth": 0.278708,
+							"truthSe": 0.00458758,
+							"lit": 64,
+							"carried": 63.2328,
+							"truthCarried": 15.9352,
+							"z": 0.826089
+						},
+						{
+							"estimate": 0.294572,
+							"se": 0.00421921,
+							"truth": 0.294345,
+							"truthSe": 0.00407573,
+							"lit": 64,
+							"carried": 63.1834,
+							"truthCarried": 15.9541,
+							"z": 0.0387297
+						},
+						{
+							"estimate": 0.264492,
+							"se": 0.00411966,
+							"truth": 0.258777,
+							"truthSe": 0.00436878,
+							"lit": 64,
+							"carried": 63.0365,
+							"truthCarried": 15.9319,
+							"z": 0.951823
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwls69f084",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.25945,
+							"se": 0.00424244,
+							"truth": 0.264627,
+							"truthSe": 0.00374973,
+							"lit": 64,
+							"carried": 62.9398,
+							"truthCarried": 15.952,
+							"z": -0.914354
+						},
+						{
+							"estimate": 0.270583,
+							"se": 0.00444775,
+							"truth": 0.269717,
+							"truthSe": 0.00391811,
+							"lit": 64,
+							"carried": 62.9288,
+							"truthCarried": 15.9495,
+							"z": 0.146027
+						},
+						{
+							"estimate": 0.240087,
+							"se": 0.00434621,
+							"truth": 0.250171,
+							"truthSe": 0.00288842,
+							"lit": 64,
+							"carried": 62.7054,
+							"truthCarried": 15.9681,
+							"z": -1.93241
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchqzghwfv278d10",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.274486,
+							"se": 0.00476624,
+							"truth": 0.263298,
+							"truthSe": 0.00377446,
+							"lit": 64,
+							"carried": 62.807,
+							"truthCarried": 15.9508,
+							"z": 1.84026
+						},
+						{
+							"estimate": 0.284847,
+							"se": 0.0047638,
+							"truth": 0.274236,
+							"truthSe": 0.00339365,
+							"lit": 64,
+							"carried": 62.8918,
+							"truthCarried": 15.9633,
+							"z": 1.81428
+						},
+						{
+							"estimate": 0.2517,
+							"se": 0.00467348,
+							"truth": 0.245188,
+							"truthSe": 0.00362979,
+							"lit": 64,
+							"carried": 62.6395,
+							"truthCarried": 15.9476,
+							"z": 1.10051
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhw9a15389d",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.155361,
+							"se": 0.00296942,
+							"truth": 0.155367,
+							"truthSe": 0.00216556,
+							"lit": 64,
+							"carried": 62.5602,
+							"truthCarried": 15.9535,
+							"z": -0.00171234
+						},
+						{
+							"estimate": 0.200852,
+							"se": 0.00392016,
+							"truth": 0.201947,
+							"truthSe": 0.00266185,
+							"lit": 64,
+							"carried": 62.5001,
+							"truthCarried": 15.9584,
+							"z": -0.231037
+						},
+						{
+							"estimate": 0.248227,
+							"se": 0.00512017,
+							"truth": 0.253105,
+							"truthSe": 0.00293839,
+							"lit": 64,
+							"carried": 62.3293,
+							"truthCarried": 15.9677,
+							"z": -0.826248
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhwls97391e",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.145175,
+							"se": 0.00287702,
+							"truth": 0.148089,
+							"truthSe": 0.00209567,
+							"lit": 64,
+							"carried": 62.4547,
+							"truthCarried": 15.9521,
+							"z": -0.818533
+						},
+						{
+							"estimate": 0.187374,
+							"se": 0.00374598,
+							"truth": 0.188948,
+							"truthSe": 0.0019614,
+							"lit": 64,
+							"carried": 62.4281,
+							"truthCarried": 15.9742,
+							"z": -0.372284
+						},
+						{
+							"estimate": 0.23008,
+							"se": 0.00519812,
+							"truth": 0.235304,
+							"truthSe": 0.00309635,
+							"lit": 64,
+							"carried": 62.0061,
+							"truthCarried": 15.9585,
+							"z": -0.863313
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chw9a97391e",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.138967,
+							"se": 0.00302532,
+							"truth": 0.13567,
+							"truthSe": 0.00202308,
+							"lit": 64,
+							"carried": 62.1445,
+							"truthCarried": 15.9468,
+							"z": 0.905886
+						},
+						{
+							"estimate": 0.169692,
+							"se": 0.00358606,
+							"truth": 0.165537,
+							"truthSe": 0.00177179,
+							"lit": 64,
+							"carried": 62.2486,
+							"truthCarried": 15.9726,
+							"z": 1.03858
+						},
+						{
+							"estimate": 0.189253,
+							"se": 0.00441717,
+							"truth": 0.182489,
+							"truthSe": 0.00295862,
+							"lit": 64,
+							"carried": 61.8764,
+							"truthCarried": 15.9372,
+							"z": 1.27235
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chwls15389d",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.134158,
+							"se": 0.00291416,
+							"truth": 0.136328,
+							"truthSe": 0.00166228,
+							"lit": 64,
+							"carried": 62.1525,
+							"truthCarried": 15.9644,
+							"z": -0.646666
+						},
+						{
+							"estimate": 0.164006,
+							"se": 0.00367912,
+							"truth": 0.1622,
+							"truthSe": 0.00122301,
+							"lit": 64,
+							"carried": 62.0333,
+							"truthCarried": 15.9864,
+							"z": 0.465857
+						},
+						{
+							"estimate": 0.185791,
+							"se": 0.00459439,
+							"truth": 0.193709,
+							"truthSe": 0.00199026,
+							"lit": 64,
+							"carried": 61.6258,
+							"truthCarried": 15.9747,
+							"z": -1.58152
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrighxoo751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.020917,
+							"se": 0.000988929,
+							"truth": 0.0212508,
+							"truthSe": 0.000904022,
+							"lit": 64,
+							"carried": 56.0998,
+							"truthCarried": 15.5771,
+							"z": -0.249154
+						},
+						{
+							"estimate": 0.0355835,
+							"se": 0.00169086,
+							"truth": 0.0372192,
+							"truthSe": 0.00101146,
+							"lit": 64,
+							"carried": 56.0297,
+							"truthCarried": 15.8247,
+							"z": -0.83018
+						},
+						{
+							"estimate": 0.0554621,
+							"se": 0.00276812,
+							"truth": 0.0578217,
+							"truthSe": 0.00102284,
+							"lit": 64,
+							"carried": 55.3186,
+							"truthCarried": 15.9252,
+							"z": -0.799568
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhp74huzg751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0184809,
+							"se": 0.000901711,
+							"truth": 0.0181006,
+							"truthSe": 0.00105867,
+							"lit": 64,
+							"carried": 55.6532,
+							"truthCarried": 15.2191,
+							"z": 0.273493
+						},
+						{
+							"estimate": 0.0254889,
+							"se": 0.00110582,
+							"truth": 0.0252372,
+							"truthSe": 0.00136695,
+							"lit": 64,
+							"carried": 57.2154,
+							"truthCarried": 15.3256,
+							"z": 0.143127
+						},
+						{
+							"estimate": 0.0367487,
+							"se": 0.00142402,
+							"truth": 0.0357721,
+							"truthSe": 0.00138847,
+							"lit": 64,
+							"carried": 58.4689,
+							"truthCarried": 15.6464,
+							"z": 0.491046
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhsa8hwj0751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0186013,
+							"se": 0.00130803,
+							"truth": 0.0190043,
+							"truthSe": 0.00104043,
+							"lit": 64,
+							"carried": 48.7983,
+							"truthCarried": 15.3116,
+							"z": -0.241133
+						},
+						{
+							"estimate": 0.0282581,
+							"se": 0.00170685,
+							"truth": 0.0264215,
+							"truthSe": 0.000715723,
+							"lit": 64,
+							"carried": 52.0388,
+							"truthCarried": 15.8258,
+							"z": 0.992323
+						},
+						{
+							"estimate": 0.0389646,
+							"se": 0.00237693,
+							"truth": 0.0390875,
+							"truthSe": 0.00125932,
+							"lit": 64,
+							"carried": 51.8453,
+							"truthCarried": 15.7547,
+							"z": -0.0456969
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohvr8751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00397739,
+							"se": 0.000495587,
+							"truth": 0.00393307,
+							"truthSe": 0.000552229,
+							"lit": 51,
+							"carried": 32.3543,
+							"truthCarried": 12.3484,
+							"z": 0.0597317
+						},
+						{
+							"estimate": 0.00784499,
+							"se": 0.000899886,
+							"truth": 0.00905457,
+							"truthSe": 0.000585687,
+							"lit": 51,
+							"carried": 34.9927,
+							"truthCarried": 15.0551,
+							"z": -1.12656
+						},
+						{
+							"estimate": 0.012934,
+							"se": 0.00148877,
+							"truth": 0.0153177,
+							"truthSe": 0.00127965,
+							"lit": 51,
+							"carried": 34.8832,
+							"truthCarried": 14.4838,
+							"z": -1.21421
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohulk751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0046429,
+							"se": 0.000485801,
+							"truth": 0.00439861,
+							"truthSe": 0.000391112,
+							"lit": 53,
+							"carried": 37.8759,
+							"truthCarried": 14.3037,
+							"z": 0.391691
+						},
+						{
+							"estimate": 0.0092861,
+							"se": 0.000916765,
+							"truth": 0.00896391,
+							"truthSe": 0.000620236,
+							"lit": 53,
+							"carried": 39.6523,
+							"truthCarried": 14.928,
+							"z": 0.291084
+						},
+						{
+							"estimate": 0.0158362,
+							"se": 0.00156578,
+							"truth": 0.0133342,
+							"truthSe": 0.000951636,
+							"lit": 53,
+							"carried": 39.6068,
+							"truthCarried": 14.8643,
+							"z": 1.36553
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfht20hz88751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00626641,
+							"se": 0.000496475,
+							"truth": 0.0067601,
+							"truthSe": 0.00108279,
+							"lit": 58,
+							"carried": 45.8631,
+							"truthCarried": 11.5537,
+							"z": -0.414457
+						},
+						{
+							"estimate": 0.0107575,
+							"se": 0.000829103,
+							"truth": 0.00969638,
+							"truthSe": 0.00154963,
+							"lit": 58,
+							"carried": 46.5715,
+							"truthCarried": 11.5681,
+							"z": 0.603745
+						},
+						{
+							"estimate": 0.0171063,
+							"se": 0.00139993,
+							"truth": 0.0166415,
+							"truthSe": 0.00251576,
+							"lit": 58,
+							"carried": 45.0091,
+							"truthCarried": 11.9154,
+							"z": 0.161437
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrwchz88751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00730708,
+							"se": 0.000633244,
+							"truth": 0.00824839,
+							"truthSe": 0.00127935,
+							"lit": 60,
+							"carried": 43.4445,
+							"truthCarried": 12.1047,
+							"z": -0.659408
+						},
+						{
+							"estimate": 0.0130487,
+							"se": 0.00114232,
+							"truth": 0.0120146,
+							"truthSe": 0.00129142,
+							"lit": 60,
+							"carried": 43.1611,
+							"truthCarried": 13.6367,
+							"z": 0.599765
+						},
+						{
+							"estimate": 0.0215252,
+							"se": 0.00195395,
+							"truth": 0.0207049,
+							"truthSe": 0.00229992,
+							"lit": 60,
+							"carried": 42.1295,
+							"truthCarried": 13.5011,
+							"z": 0.271788
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhtfwhxoo751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00616642,
+							"se": 0.000516998,
+							"truth": 0.00623085,
+							"truthSe": 0.000772971,
+							"lit": 57,
+							"carried": 44.3568,
+							"truthCarried": 12.9992,
+							"z": -0.0692863
+						},
+						{
+							"estimate": 0.0108558,
+							"se": 0.00087349,
+							"truth": 0.00989254,
+							"truthSe": 0.000726473,
+							"lit": 57,
+							"carried": 45.4585,
+							"truthCarried": 14.8026,
+							"z": 0.847897
+						},
+						{
+							"estimate": 0.0170854,
+							"se": 0.0014489,
+							"truth": 0.0162687,
+							"truthSe": 0.00144282,
+							"lit": 57,
+							"carried": 44.0447,
+							"truthCarried": 14.3115,
+							"z": 0.399385
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhttshtts751e5b",
+					"chosen": "unseen",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00433559,
+							"se": 0.00047071,
+							"truth": 0.00526383,
+							"truthSe": 0.000549254,
+							"lit": 50,
+							"carried": 36.7268,
+							"truthCarried": 13.7538,
+							"z": -1.28325
+						},
+						{
+							"estimate": 0.00819853,
+							"se": 0.000870813,
+							"truth": 0.00849913,
+							"truthSe": 0.000572941,
+							"lit": 50,
+							"carried": 37.4105,
+							"truthCarried": 14.979,
+							"z": -0.288378
+						},
+						{
+							"estimate": 0.0136163,
+							"se": 0.0014962,
+							"truth": 0.0142607,
+							"truthSe": 0.000766908,
+							"lit": 50,
+							"carried": 36.3497,
+							"truthCarried": 15.3348,
+							"z": -0.383279
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhwj0hxoo751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00152635,
+							"se": 0.00033102,
+							"truth": 0.00126888,
+							"truthSe": 0.000233743,
+							"lit": 24,
+							"carried": 16.1491,
+							"truthCarried": 12.4131,
+							"z": 0.635389
+						},
+						{
+							"estimate": 0.00282529,
+							"se": 0.000538248,
+							"truth": 0.00280374,
+							"truthSe": 0.000283202,
+							"lit": 24,
+							"carried": 19.4734,
+							"truthCarried": 13.8764,
+							"z": 0.0354355
+						},
+						{
+							"estimate": 0.00456624,
+							"se": 0.000853261,
+							"truth": 0.00429875,
+							"truthSe": 0.000360905,
+							"lit": 24,
+							"carried": 20.0012,
+							"truthCarried": 14.4701,
+							"z": 0.28873
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhyuchyuc751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000649839,
+							"se": 0.000211297,
+							"truth": 0.000808521,
+							"truthSe": 0.000197878,
+							"lit": 11,
+							"carried": 8.3544,
+							"truthCarried": 11.833,
+							"z": -0.548153
+						},
+						{
+							"estimate": 0.00114624,
+							"se": 0.000346641,
+							"truth": 0.000757147,
+							"truthSe": 0.000205353,
+							"lit": 11,
+							"carried": 9.46507,
+							"truthCarried": 8.32553,
+							"z": 0.96572
+						},
+						{
+							"estimate": 0.00179205,
+							"se": 0.000546857,
+							"truth": 0.0016455,
+							"truthSe": 0.000282741,
+							"lit": 11,
+							"carried": 9.32044,
+							"truthCarried": 11.089,
+							"z": 0.23804
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hpywi668751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hsa8i334751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hulki0dw751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hwj0i48s751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hyuci15o751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				}
+			],
+			"regions": {
+				"floor": [
+					{
+						"estimate": 4.5385,
+						"se": 0.0140077,
+						"truth": 4.52531,
+						"truthSe": 0.00698192,
+						"lit": 64,
+						"carried": 63.9616,
+						"truthCarried": 15.9994,
+						"z": 0.842635
+					},
+					{
+						"estimate": 7.94531,
+						"se": 0.0211398,
+						"truth": 7.93718,
+						"truthSe": 0.00975411,
+						"lit": 64,
+						"carried": 63.9715,
+						"truthCarried": 15.9996,
+						"z": 0.349067
+					},
+					{
+						"estimate": 12.7442,
+						"se": 0.0339285,
+						"truth": 12.7515,
+						"truthSe": 0.0168072,
+						"lit": 64,
+						"carried": 63.9714,
+						"truthCarried": 15.9996,
+						"z": -0.193328
+					}
+				],
+				"plinth": [
+					{
+						"estimate": 2.03999,
+						"se": 0.0141952,
+						"truth": 2.0543,
+						"truthSe": 0.00760488,
+						"lit": 64,
+						"carried": 63.8054,
+						"truthCarried": 15.9967,
+						"z": -0.888061
+					},
+					{
+						"estimate": 2.52987,
+						"se": 0.0184401,
+						"truth": 2.532,
+						"truthSe": 0.00697337,
+						"lit": 64,
+						"carried": 63.7865,
+						"truthCarried": 15.9982,
+						"z": -0.107978
+					},
+					{
+						"estimate": 2.98853,
+						"se": 0.0258682,
+						"truth": 3.01436,
+						"truthSe": 0.00940522,
+						"lit": 64,
+						"carried": 63.6993,
+						"truthCarried": 15.9977,
+						"z": -0.938221
+					}
+				]
+			}
+		},
+		{
+			"name": "whole:resident-stochastic",
+			"role": "implemented",
+			"judged": 39,
+			"limited": 8,
+			"dark": 5,
+			"bound": 3.87762,
+			"worst": 3.50792,
+			"rms": 1.26427,
+			"agrees": true,
+			"probes": [
+				{
+					"cell": "v1-cell-387637dchr0ahwls7cd38c",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.280177,
+							"se": 0.00357925,
+							"truth": 0.292091,
+							"truthSe": 0.00349851,
+							"lit": 64,
+							"carried": 63.3487,
+							"truthCarried": 15.9656,
+							"z": -2.38039
+						},
+						{
+							"estimate": 0.291462,
+							"se": 0.00372352,
+							"truth": 0.294659,
+							"truthSe": 0.00292183,
+							"lit": 64,
+							"carried": 63.3486,
+							"truthCarried": 15.9764,
+							"z": -0.675464
+						},
+						{
+							"estimate": 0.258425,
+							"se": 0.00344797,
+							"truth": 0.259877,
+							"truthSe": 0.00138134,
+							"lit": 64,
+							"carried": 63.2902,
+							"truthCarried": 15.9932,
+							"z": -0.390923
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwet2b75a7",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.286264,
+							"se": 0.0040307,
+							"truth": 0.278708,
+							"truthSe": 0.00458758,
+							"lit": 64,
+							"carried": 63.2105,
+							"truthCarried": 15.9352,
+							"z": 1.23736
+						},
+						{
+							"estimate": 0.295358,
+							"se": 0.00435178,
+							"truth": 0.294345,
+							"truthSe": 0.00407573,
+							"lit": 64,
+							"carried": 63.1365,
+							"truthCarried": 15.9541,
+							"z": 0.169888
+						},
+						{
+							"estimate": 0.261228,
+							"se": 0.00426146,
+							"truth": 0.258777,
+							"truthSe": 0.00436878,
+							"lit": 64,
+							"carried": 62.9447,
+							"truthCarried": 15.9319,
+							"z": 0.401605
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchr7chwls69f084",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.263772,
+							"se": 0.00383066,
+							"truth": 0.264627,
+							"truthSe": 0.00374973,
+							"lit": 64,
+							"carried": 63.1608,
+							"truthCarried": 15.952,
+							"z": -0.159523
+						},
+						{
+							"estimate": 0.273343,
+							"se": 0.00387443,
+							"truth": 0.269717,
+							"truthSe": 0.00391811,
+							"lit": 64,
+							"carried": 63.2001,
+							"truthCarried": 15.9495,
+							"z": 0.658024
+						},
+						{
+							"estimate": 0.23933,
+							"se": 0.00374001,
+							"truth": 0.250171,
+							"truthSe": 0.00288842,
+							"lit": 64,
+							"carried": 63.0303,
+							"truthCarried": 15.9681,
+							"z": -2.29422
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-387637dchqzghwfv278d10",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.261071,
+							"se": 0.00383573,
+							"truth": 0.263298,
+							"truthSe": 0.00377446,
+							"lit": 64,
+							"carried": 63.1413,
+							"truthCarried": 15.9508,
+							"z": -0.413779
+						},
+						{
+							"estimate": 0.270319,
+							"se": 0.00385999,
+							"truth": 0.274236,
+							"truthSe": 0.00339365,
+							"lit": 64,
+							"carried": 63.1883,
+							"truthCarried": 15.9633,
+							"z": -0.762059
+						},
+						{
+							"estimate": 0.23977,
+							"se": 0.00364039,
+							"truth": 0.245188,
+							"truthSe": 0.00362979,
+							"lit": 64,
+							"carried": 63.0839,
+							"truthCarried": 15.9476,
+							"z": -1.05375
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhw9a15389d",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.151057,
+							"se": 0.00293982,
+							"truth": 0.155367,
+							"truthSe": 0.00216556,
+							"lit": 64,
+							"carried": 61.9814,
+							"truthCarried": 15.9535,
+							"z": -1.18041
+						},
+						{
+							"estimate": 0.195977,
+							"se": 0.00350159,
+							"truth": 0.201947,
+							"truthSe": 0.00266185,
+							"lit": 64,
+							"carried": 62.061,
+							"truthCarried": 15.9584,
+							"z": -1.35718
+						},
+						{
+							"estimate": 0.244593,
+							"se": 0.00426174,
+							"truth": 0.253105,
+							"truthSe": 0.00293839,
+							"lit": 64,
+							"carried": 61.9496,
+							"truthCarried": 15.9677,
+							"z": -1.64423
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hquuhwls97391e",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.146006,
+							"se": 0.00241353,
+							"truth": 0.148089,
+							"truthSe": 0.00209567,
+							"lit": 64,
+							"carried": 62.4532,
+							"truthCarried": 15.9521,
+							"z": -0.65158
+						},
+						{
+							"estimate": 0.187837,
+							"se": 0.00283286,
+							"truth": 0.188948,
+							"truthSe": 0.0019614,
+							"lit": 64,
+							"carried": 62.2853,
+							"truthCarried": 15.9742,
+							"z": -0.322567
+						},
+						{
+							"estimate": 0.230728,
+							"se": 0.00332636,
+							"truth": 0.235304,
+							"truthSe": 0.00309635,
+							"lit": 64,
+							"carried": 62.0876,
+							"truthCarried": 15.9585,
+							"z": -1.0069
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chw9a97391e",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.133839,
+							"se": 0.00272942,
+							"truth": 0.13567,
+							"truthSe": 0.00202308,
+							"lit": 64,
+							"carried": 62.0153,
+							"truthCarried": 15.9468,
+							"z": -0.53915
+						},
+						{
+							"estimate": 0.164388,
+							"se": 0.00302855,
+							"truth": 0.165537,
+							"truthSe": 0.00177179,
+							"lit": 64,
+							"carried": 62.1652,
+							"truthCarried": 15.9726,
+							"z": -0.327496
+						},
+						{
+							"estimate": 0.184582,
+							"se": 0.00332823,
+							"truth": 0.182489,
+							"truthSe": 0.00295862,
+							"lit": 64,
+							"carried": 61.9973,
+							"truthCarried": 15.9372,
+							"z": 0.470112
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-b42abf57hr7chwls15389d",
+					"chosen": "bright",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.135999,
+							"se": 0.00235698,
+							"truth": 0.136328,
+							"truthSe": 0.00166228,
+							"lit": 64,
+							"carried": 62.7079,
+							"truthCarried": 15.9644,
+							"z": -0.114059
+						},
+						{
+							"estimate": 0.166161,
+							"se": 0.00296893,
+							"truth": 0.1622,
+							"truthSe": 0.00122301,
+							"lit": 64,
+							"carried": 62.5911,
+							"truthCarried": 15.9864,
+							"z": 1.23366
+						},
+						{
+							"estimate": 0.189142,
+							"se": 0.00369942,
+							"truth": 0.193709,
+							"truthSe": 0.00199026,
+							"lit": 64,
+							"carried": 62.2716,
+							"truthCarried": 15.9747,
+							"z": -1.08729
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrighxoo751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0235061,
+							"se": 0.00117991,
+							"truth": 0.0212508,
+							"truthSe": 0.000904022,
+							"lit": 64,
+							"carried": 35.7868,
+							"truthCarried": 15.5771,
+							"z": 1.51727
+						},
+						{
+							"estimate": 0.0378565,
+							"se": 0.00133526,
+							"truth": 0.0372192,
+							"truthSe": 0.00101146,
+							"lit": 64,
+							"carried": 35.1705,
+							"truthCarried": 15.8247,
+							"z": 0.380453
+						},
+						{
+							"estimate": 0.0570506,
+							"se": 0.00126618,
+							"truth": 0.0578217,
+							"truthSe": 0.00102284,
+							"lit": 64,
+							"carried": 38.0501,
+							"truthCarried": 15.9252,
+							"z": -0.473762
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhp74huzg751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.017521,
+							"se": 0.000727002,
+							"truth": 0.0181006,
+							"truthSe": 0.00105867,
+							"lit": 64,
+							"carried": 17.3781,
+							"truthCarried": 15.2191,
+							"z": -0.451301
+						},
+						{
+							"estimate": 0.0249219,
+							"se": 0.000917713,
+							"truth": 0.0252372,
+							"truthSe": 0.00136695,
+							"lit": 64,
+							"carried": 15.221,
+							"truthCarried": 15.3256,
+							"z": -0.191485
+						},
+						{
+							"estimate": 0.0370265,
+							"se": 0.00126792,
+							"truth": 0.0357721,
+							"truthSe": 0.00138847,
+							"lit": 64,
+							"carried": 10.8103,
+							"truthCarried": 15.6464,
+							"z": 0.667143
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhsa8hwj0751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.0143182,
+							"se": 0.000837878,
+							"truth": 0.0190043,
+							"truthSe": 0.00104043,
+							"lit": 64,
+							"carried": 40.6894,
+							"truthCarried": 15.3116,
+							"z": -3.50792
+						},
+						{
+							"estimate": 0.0233818,
+							"se": 0.00109403,
+							"truth": 0.0264215,
+							"truthSe": 0.000715723,
+							"lit": 64,
+							"carried": 44.4009,
+							"truthCarried": 15.8258,
+							"z": -2.3251
+						},
+						{
+							"estimate": 0.0336444,
+							"se": 0.00159871,
+							"truth": 0.0390875,
+							"truthSe": 0.00125932,
+							"lit": 64,
+							"carried": 42.0614,
+							"truthCarried": 15.7547,
+							"z": -2.67454
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohvr8751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00486605,
+							"se": 0.000277379,
+							"truth": 0.00393307,
+							"truthSe": 0.000552229,
+							"lit": 64,
+							"carried": 14.7223,
+							"truthCarried": 12.3484,
+							"z": 1.50974
+						},
+						{
+							"estimate": 0.00948541,
+							"se": 0.00039212,
+							"truth": 0.00905457,
+							"truthSe": 0.000585687,
+							"lit": 64,
+							"carried": 18.0335,
+							"truthCarried": 15.0551,
+							"z": 0.611262
+						},
+						{
+							"estimate": 0.015505,
+							"se": 0.000537784,
+							"truth": 0.0153177,
+							"truthSe": 0.00127965,
+							"lit": 64,
+							"carried": 15.8906,
+							"truthCarried": 14.4838,
+							"z": 0.134895
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhu7ohulk751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00477032,
+							"se": 0.000323663,
+							"truth": 0.00439861,
+							"truthSe": 0.000391112,
+							"lit": 64,
+							"carried": 9.2959,
+							"truthCarried": 14.3037,
+							"z": 0.732199
+						},
+						{
+							"estimate": 0.00899713,
+							"se": 0.000374173,
+							"truth": 0.00896391,
+							"truthSe": 0.000620236,
+							"lit": 64,
+							"carried": 11.2376,
+							"truthCarried": 14.928,
+							"z": 0.045856
+						},
+						{
+							"estimate": 0.0148993,
+							"se": 0.000419103,
+							"truth": 0.0133342,
+							"truthSe": 0.000951636,
+							"lit": 64,
+							"carried": 11.9279,
+							"truthCarried": 14.8643,
+							"z": 1.50514
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfht20hz88751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00513846,
+							"se": 0.000299966,
+							"truth": 0.0067601,
+							"truthSe": 0.00108279,
+							"lit": 64,
+							"carried": 21.6343,
+							"truthCarried": 11.5537,
+							"z": -1.44329
+						},
+						{
+							"estimate": 0.00880264,
+							"se": 0.000330233,
+							"truth": 0.00969638,
+							"truthSe": 0.00154963,
+							"lit": 64,
+							"carried": 21.5088,
+							"truthCarried": 11.5681,
+							"z": -0.564083
+						},
+						{
+							"estimate": 0.0138438,
+							"se": 0.000319265,
+							"truth": 0.0166415,
+							"truthSe": 0.00251576,
+							"lit": 64,
+							"carried": 22.1241,
+							"truthCarried": 11.9154,
+							"z": -1.10322
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhrwchz88751e5b",
+					"chosen": "spread",
+					"status": "judged",
+					"channels": [
+						{
+							"estimate": 0.00710311,
+							"se": 0.000227101,
+							"truth": 0.00824839,
+							"truthSe": 0.00127935,
+							"lit": 64,
+							"carried": 34.9643,
+							"truthCarried": 12.1047,
+							"z": -0.881417
+						},
+						{
+							"estimate": 0.0124618,
+							"se": 0.000257659,
+							"truth": 0.0120146,
+							"truthSe": 0.00129142,
+							"lit": 64,
+							"carried": 35.4543,
+							"truthCarried": 13.6367,
+							"z": 0.339538
+						},
+						{
+							"estimate": 0.0199563,
+							"se": 0.000280221,
+							"truth": 0.0207049,
+							"truthSe": 0.00229992,
+							"lit": 64,
+							"carried": 34.0213,
+							"truthCarried": 13.5011,
+							"z": -0.323135
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhtfwhxoo751e5b",
+					"chosen": "spread",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00632362,
+							"se": 0.000456124,
+							"truth": 0.00623085,
+							"truthSe": 0.000772971,
+							"lit": 64,
+							"carried": 22.9088,
+							"truthCarried": 12.9992,
+							"z": 0.103359
+						},
+						{
+							"estimate": 0.0106025,
+							"se": 0.000534648,
+							"truth": 0.00989254,
+							"truthSe": 0.000726473,
+							"lit": 64,
+							"carried": 23.8267,
+							"truthCarried": 14.8026,
+							"z": 0.787067
+						},
+						{
+							"estimate": 0.0158581,
+							"se": 0.00052294,
+							"truth": 0.0162687,
+							"truthSe": 0.00144282,
+							"lit": 64,
+							"carried": 23.9796,
+							"truthCarried": 14.3115,
+							"z": -0.267579
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhttshtts751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.0042709,
+							"se": 0.000263143,
+							"truth": 0.00526383,
+							"truthSe": 0.000549254,
+							"lit": 64,
+							"carried": 11.1109,
+							"truthCarried": 13.7538,
+							"z": -1.63034
+						},
+						{
+							"estimate": 0.00795995,
+							"se": 0.000325555,
+							"truth": 0.00849913,
+							"truthSe": 0.000572941,
+							"lit": 64,
+							"carried": 12.1277,
+							"truthCarried": 14.979,
+							"z": -0.818206
+						},
+						{
+							"estimate": 0.0131833,
+							"se": 0.000382656,
+							"truth": 0.0142607,
+							"truthSe": 0.000766908,
+							"lit": 64,
+							"carried": 11.5591,
+							"truthCarried": 15.3348,
+							"z": -1.25702
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhwj0hxoo751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.00123102,
+							"se": 0.0000964105,
+							"truth": 0.00126888,
+							"truthSe": 0.000233743,
+							"lit": 64,
+							"carried": 1.874,
+							"truthCarried": 12.4131,
+							"z": -0.149705
+						},
+						{
+							"estimate": 0.00240465,
+							"se": 0.000114914,
+							"truth": 0.00280374,
+							"truthSe": 0.000283202,
+							"lit": 64,
+							"carried": 2.33635,
+							"truthCarried": 13.8764,
+							"z": -1.30581
+						},
+						{
+							"estimate": 0.00405446,
+							"se": 0.000115047,
+							"truth": 0.00429875,
+							"truthSe": 0.000360905,
+							"lit": 64,
+							"carried": 2.62513,
+							"truthCarried": 14.4701,
+							"z": -0.644908
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-4005aacfhyuchyuc751e5b",
+					"chosen": "unseen",
+					"status": "limited",
+					"channels": [
+						{
+							"estimate": 0.000664558,
+							"se": 0.000112696,
+							"truth": 0.000808521,
+							"truthSe": 0.000197878,
+							"lit": 64,
+							"carried": 1.62762,
+							"truthCarried": 11.833,
+							"z": -0.632196
+						},
+						{
+							"estimate": 0.00123996,
+							"se": 0.000131702,
+							"truth": 0.000757147,
+							"truthSe": 0.000205353,
+							"lit": 64,
+							"carried": 1.91753,
+							"truthCarried": 8.32553,
+							"z": 1.9791
+						},
+						{
+							"estimate": 0.0020202,
+							"se": 0.000131468,
+							"truth": 0.0016455,
+							"truthSe": 0.000282741,
+							"lit": 64,
+							"carried": 1.97007,
+							"truthCarried": 11.089,
+							"z": 1.20166
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hpywi668751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hsa8i334751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hulki0dw751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hwj0i48s751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				},
+				{
+					"cell": "v1-cell-ea0a8016hyuci15o751e5b",
+					"chosen": "unseen",
+					"status": "dark",
+					"channels": [
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						},
+						{
+							"estimate": 0,
+							"se": 0,
+							"truth": 0,
+							"truthSe": 0,
+							"lit": 0,
+							"carried": 0,
+							"truthCarried": 0,
+							"z": null
+						}
+					]
+				}
+			],
+			"regions": {
+				"floor": [
+					{
+						"estimate": 4.51462,
+						"se": 0.0108922,
+						"truth": 4.52531,
+						"truthSe": 0.00698192,
+						"lit": 64,
+						"carried": 63.6556,
+						"truthCarried": 15.9994,
+						"z": -0.826547
+					},
+					{
+						"estimate": 7.9312,
+						"se": 0.0140955,
+						"truth": 7.93718,
+						"truthSe": 0.00975411,
+						"lit": 64,
+						"carried": 63.6494,
+						"truthCarried": 15.9996,
+						"z": -0.349151
+					},
+					{
+						"estimate": 12.7372,
+						"se": 0.0192644,
+						"truth": 12.7515,
+						"truthSe": 0.0168072,
+						"lit": 64,
+						"carried": 63.4958,
+						"truthCarried": 15.9996,
+						"z": -0.557213
+					}
+				],
+				"plinth": [
+					{
+						"estimate": 2.02666,
+						"se": 0.0156743,
+						"truth": 2.0543,
+						"truthSe": 0.00760488,
+						"lit": 64,
+						"carried": 63.6873,
+						"truthCarried": 15.9967,
+						"z": -1.5863
+					},
+					{
+						"estimate": 2.51138,
+						"se": 0.0198307,
+						"truth": 2.532,
+						"truthSe": 0.00697337,
+						"lit": 64,
+						"carried": 63.6056,
+						"truthCarried": 15.9982,
+						"z": -0.980723
+					},
+					{
+						"estimate": 2.96518,
+						"se": 0.0277741,
+						"truth": 3.01436,
+						"truthSe": 0.00940522,
+						"lit": 64,
+						"carried": 63.2304,
+						"truthCarried": 15.9977,
+						"z": -1.677
+					}
+				]
+			}
+		}
+	],
+	"substitution": null
+}

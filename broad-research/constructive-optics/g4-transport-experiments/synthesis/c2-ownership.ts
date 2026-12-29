@@ -5,10 +5,12 @@ import { strict as assert } from 'node:assert';
 import { writeFileSync } from 'node:fs';
 import { buildEastCohortScene, buildEastRig } from '../../../../apps/editor/tests/lib/render/g4/c2-fixture';
 import {
+	PlanarBranchHistory,
 	PlanarOwnershipTracker,
 	type PlanarOwnedWord,
 	type PlanarWalkDiagnosticEvent,
 } from '../../../../apps/editor/src/lib/render/g4/planar-ownership';
+import { projectSpectralBundle } from '../../../../apps/editor/src/lib/render/g4/wavelength-lanes';
 import { traceForwardRoot, validateForwardProducerBinding } from '../../../../apps/editor/src/lib/render/g4/forward-transport';
 
 
@@ -29,6 +31,7 @@ type Sample = {
 	readonly broadSelected: boolean;
 };
 
+async function run(mode: 'rgb-control' | 'spectral-first') {
 const samples: Sample[] = [];
 const guardMismatchSamples: string[] = [];
 let totalRoots = 0;
@@ -38,7 +41,7 @@ let exactGuardChecked = true;
 for (const seed of SEEDS) {
 	const scene = await buildEastCohortScene({ blockRoughness: 0.03, paneRoughness: 0.04 });
 	try {
-		const rig = buildEastRig(scene.scene, 'rgb-control');
+		const rig = buildEastRig(scene.scene, mode);
 		assert.equal(rig.dispatch.entries.length, 2, 'expected sheet+direct planar words');
 		const designEpoch = `cp3c2-dev-seed-${seed}`;
 		const base = rig.makeContext(designEpoch, REPLICATES, ROOTS, false);
@@ -63,16 +66,20 @@ for (const seed of SEEDS) {
 			for (let o = 0; o < ROOTS; o++) {
 				totalRoots += 1;
 				const tracker = new PlanarOwnershipTracker(ownedWords);
-				const events: PlanarWalkDiagnosticEvent[] = [];
+				// Per branch: parted wavelengths share only what came before they parted.
+				const history = new PlanarBranchHistory();
 				const observed: { classification: ReturnType<PlanarOwnershipTracker['classification']>; event: Extract<PlanarWalkDiagnosticEvent, { kind: 'opaque' }>; third: string | null; eastPair: boolean }[] = [];
 				tracker.reset();
 				const baseRes = traceForwardRoot(base.ctx, rep, o, baseBinding, undefined, (event) => {
 					if (event.kind !== 'opaque') {
-						events.push(event);
+						history.observe(event);
 						tracker.observe(event);
 						return;
 					}
 					const classification = tracker.classification(event.insidePaths);
+					// The arrival is itself the third event of light that lands while still in the solid.
+					history.observe(event);
+					const events = history.current();
 					const first = events.find((e) => e.kind === 'sheet' && e.outcome === 'transmit' && e.path.includes('pane-east'));
 					const entry = events.find((e) => e.kind === 'dielectric' && e.side === 'front' && e.event === 'transmission' && e.path.includes('exhibit-glass-block'));
 					const firstIdx = first ? events.indexOf(first) : -1;
@@ -80,24 +87,25 @@ for (const seed of SEEDS) {
 					const eastPair = firstIdx >= 0 && entryIdx > firstIdx;
 					const thirdEvent = eastPair ? events[entryIdx + 1] : undefined;
 					const third = eastPair ? tagOf(thirdEvent?.kind === 'opaque' ? thirdEvent.path : thirdEvent?.path) : null;
-					events.push(event);
 					tracker.observe(event);
 					if (event.deposited) observed.push({ classification, event, third, eastPair });
 				});
-				const bundleSinks = baseRes.rawHistory.sink.filter((sink) => sink.payload.kind === 'rgb-control');
+				const bundleSinks = baseRes.rawHistory.sink.filter((sink) => sink.payload.kind !== 'no-deposit');
 				assert.equal(bundleSinks.length, observed.length, 'observer deposit count mismatch');
 				const guardRes = traceForwardRoot(guarded.ctx, rep, o, guardBinding);
-				const guardSinks = guardRes.rawHistory.sink.filter((sink) => sink.payload.kind === 'rgb-control');
+				const guardSinks = guardRes.rawHistory.sink.filter((sink) => sink.payload.kind !== 'no-deposit');
 				// Per-root guard deposits must be exactly those observed deposits not owned by planar words.
 				const expectedIndices = observed.flatMap((entry, index) =>
 					entry.classification.owned ? [] : [index],
 				);
 
-				assert.equal(guardSinks.length, expectedIndices.length, `guard count mismatch seed=${seed} rep=${rep} ord=${o} baseObserved=${observed.length} owned=${observed.filter((x) => x.classification.owned).length} guard=${guardSinks.length}`);
 				let localIndex = 0;
 				for (const entry of observed) {
-					const payload = bundleSinks[localIndex]!.payload as Extract<(typeof bundleSinks)[number]['payload'], { kind: 'rgb-control' }>;
-					const rgb = payload.linearRgb;
+					const { payload } = bundleSinks[localIndex]!;
+					const rgb =
+						payload.kind === 'spectral-bundle'
+							? projectSpectralBundle(payload)
+							: (payload as { readonly linearRgb: readonly number[] }).linearRgb;
 					const score = 0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!;
 					const broadSelected = entry.eastPair && entry.third !== null;
 					samples.push({
@@ -193,8 +201,8 @@ function seedTotals() {
 	});
 }
 
-const result = {
-	contract: 'g4-cp3c2-ownership/v1',
+return {
+	mode,
 	seeds: SEEDS,
 	replicates: REPLICATES,
 	rootsPerReplicate: ROOTS,
@@ -212,6 +220,13 @@ const result = {
 	labels: labelSummary,
 	freshSeedReplicateTotals: seedTotals(),
 };
-console.log(JSON.stringify(result, null, 2));
+}
+
+const result = {
+	contract: 'g4-cp3c2-ownership/v2',
+	modes: [await run('spectral-first'), await run('rgb-control')],
+};
+for (const m of result.modes) console.log(JSON.stringify({ ...m, freshSeedReplicateTotals: undefined }, null, 1));
+for (const { mode, guardMismatchCount } of result.modes) assert.equal(guardMismatchCount, 0, mode);
 const outPath = new URL('./c2-ownership-result.json', import.meta.url);
 writeFileSync(outPath, JSON.stringify(result, null, 2) + '\n');

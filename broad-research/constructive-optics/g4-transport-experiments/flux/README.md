@@ -6,6 +6,8 @@
 
 On three isolated paths, two **beat the requested 10× work reduction** at lower peak error, even charging CPU time for the whole measured patch. The sphere beat the point baseline but missed 10× on the conservative comparison. **Do not approve a gallery replacement yet.** The benchmark knows the receiver patch, each path sequence and its support. It measures neither the cost of finding all of them in a building nor the remaining variance in the gallery. If rare high orders dominate, this change alone will fail.
 
+**Production did not reach these ratios.** Through the samplers of production, with discovery and all other light of the scene charged, the block and the mirror gain 2.0× and the sphere loses. [Controls](../synthesis/README.md#cp3c2-evidence). `cp3c2-check.json` and `results-cp3c2.txt` repeat the benchmark below, not production. [`export_reference.py`](export_reference.py) hands its references over.
+
 [Program](flux.py) · [Independent references](reference.py) · [All work levels](results.txt) · [Per-cell results for every seed](runs.csv.gz) · [Checks](check.py)
 
 ## What the experiment established

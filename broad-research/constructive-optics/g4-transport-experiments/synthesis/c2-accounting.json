@@ -1,0 +1,168 @@
+{
+	"contract": "c2-accounting/v1",
+	"production": {
+		"rootsPerReplicate": 4096,
+		"ms": 4089.1359580000003,
+		"designEpoch": "g4-6a:d1:1:0:1:3:1q8iyjl:c2-accounting-production",
+		"families": [
+			{
+				"family": "flux:base-tile",
+				"objectives": 48,
+				"met": 48,
+				"missed": 0,
+				"unsupported": 0,
+				"limited": 0,
+				"dominantTechniques": {
+					"forward": 24,
+					"gather": 24
+				}
+			},
+			{
+				"family": "flux:chart-component",
+				"objectives": 9,
+				"met": 3,
+				"missed": 3,
+				"unsupported": 0,
+				"limited": 3,
+				"dominantTechniques": {
+					"gather": 6,
+					"forward": 3
+				}
+			},
+			{
+				"family": "flux:d1-patch",
+				"objectives": 48,
+				"met": 48,
+				"missed": 0,
+				"unsupported": 0,
+				"limited": 0,
+				"dominantTechniques": {
+					"gather": 24,
+					"forward": 24
+				}
+			},
+			{
+				"family": "flux:display-footprint",
+				"objectives": 105,
+				"met": 105,
+				"missed": 0,
+				"unsupported": 0,
+				"limited": 0,
+				"dominantTechniques": {
+					"forward": 68,
+					"gather": 37
+				}
+			},
+			{
+				"family": "flux:voted-interior",
+				"objectives": 3,
+				"met": 3,
+				"missed": 0,
+				"unsupported": 0,
+				"limited": 0,
+				"dominantTechniques": {
+					"gather": 3
+				}
+			},
+			{
+				"family": "peak:voted-interior",
+				"objectives": 3,
+				"met": 3,
+				"missed": 0,
+				"unsupported": 0,
+				"limited": 0,
+				"dominantTechniques": {
+					"forward": 3
+				}
+			}
+		],
+		"dominant": {
+			"gather": 3
+		},
+		"scoredRootsCounted": {
+			"forward:counted": 216,
+			"gather:nobody": 216
+		},
+		"causesWithoutReplay": {
+			"unproven": 3
+		},
+		"accuracy": {
+			"contract": "g4-ws6-accuracy-summary/v1",
+			"objectives": 216,
+			"met": 210,
+			"missed": 3,
+			"unsupported": 0,
+			"limited": 3,
+			"limitedByFamily": {
+				"flux:chart-component": 3
+			},
+			"strata": {
+				"required": 2,
+				"observed": 2,
+				"bounded": 0,
+				"limited": 0,
+				"limitedNames": []
+			},
+			"tables": "complete"
+		}
+	},
+	"arms": [
+		{
+			"label": "production-independent",
+			"missed": 3,
+			"unsupported": 0
+		},
+		{
+			"label": "joint-base",
+			"missed": 5,
+			"unsupported": 0
+		},
+		{
+			"label": "mean-substitute:forward",
+			"missed": 3,
+			"unsupported": 0
+		},
+		{
+			"label": "mean-substitute:gather",
+			"missed": 0,
+			"unsupported": 0
+		},
+		{
+			"label": "mean-substitute:planar",
+			"missed": 5,
+			"unsupported": 0
+		},
+		{
+			"label": "mean-substitute:forward+gather",
+			"missed": 0,
+			"unsupported": 0
+		},
+		{
+			"label": "mean-substitute:forward+planar",
+			"missed": 3,
+			"unsupported": 0
+		},
+		{
+			"label": "mean-substitute:gather+planar",
+			"missed": 0,
+			"unsupported": 0
+		},
+		{
+			"label": "mean-substitute:forward+gather+planar",
+			"missed": 0,
+			"unsupported": 0
+		}
+	],
+	"replay": {
+		"more": 16,
+		"ms": 21112.997542,
+		"designEpoch": "g4-6a:d1:1:0:1:3:1q8iyjl:c2-accounting-replay",
+		"refusal": null,
+		"missedThere": 3,
+		"causes": {
+			"variance": 0,
+			"bias": 0,
+			"unproven": 3
+		}
+	}
+}

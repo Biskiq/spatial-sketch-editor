@@ -1,0 +1,93 @@
+{
+	"contract": "c2-controls/v1",
+	"control": "sphere",
+	"pairs": 48,
+	"designSeeds": 16,
+	"general": {
+		"rootsPerReplicate": 1024,
+		"replicates": 8,
+		"medianMs": 1067.7,
+		"peakSd": 0.06039
+	},
+	"other": {
+		"kind": "pupil-disc launch",
+		"draws": 1024,
+		"residual": 0,
+		"ms": 1349,
+		"peak": 0.030316,
+		"medianMs": 1592.9,
+		"peakSd": 0.042213,
+		"fanOut": {
+			"beams": 0,
+			"overlaps": 0,
+			"fallbacks": 0,
+			"words": 0
+		}
+	},
+	"design": {
+		"target": 0.053248,
+		"choices": [
+			{
+				"draws": 256,
+				"residual": 0,
+				"ms": 351.66,
+				"peak": 0.08186
+			},
+			{
+				"draws": 512,
+				"residual": 0,
+				"ms": 660.15,
+				"peak": 0.062909
+			},
+			{
+				"draws": 768,
+				"residual": 0,
+				"ms": 1013.4,
+				"peak": 0.052165
+			},
+			{
+				"draws": 1024,
+				"residual": 0,
+				"ms": 1349,
+				"peak": 0.030316
+			},
+			{
+				"draws": 1536,
+				"residual": 0,
+				"ms": 1852.8,
+				"peak": 0.030479
+			}
+		]
+	},
+	"speed": {
+		"median": 0.67027,
+		"interval95": [
+			0.64907,
+			0.68602
+		]
+	},
+	"peakErrorRatio": {
+		"value": 0.699,
+		"interval95": [
+			0.52762,
+			0.97012
+		]
+	},
+	"worstCellErrorRatio": 1.0547,
+	"truth": {
+		"wordAgainstReference": {
+			"rmsZ": 1.2374,
+			"worstZ": 3.148,
+			"total": 0.99325,
+			"totalSe": 0.0052454
+		},
+		"patchDifferenceZ": 0.5264,
+		"patchRelative": 0.0026078,
+		"patchRelativeSe": 0.004954
+	},
+	"decision": {
+		"matchedPeakError": true,
+		"clearsTen": false,
+		"faster": false
+	}
+}

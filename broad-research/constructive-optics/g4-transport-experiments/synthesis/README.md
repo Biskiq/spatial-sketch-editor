@@ -114,3 +114,17 @@ The original s1 census recorded only the peak subset. The later full export repr
 Against [#626 at 6b5e46438](https://github.com/Biskiq/spatial-sketch-editor/blob/6b5e464383b78946b8dd5e66eccb349f05496ed3/docs/plans/master-showcase/radiance.md), run `python3 "$D/slots.py"`. [Exact rational control](./slots.py) · [output](./slots.txt). The draft's own scalar controls also ran successfully from that snapshot with Node.
 
 For 256 lateral launch sites, 33 discrete slopes, screens at depths 1 and 3, eight unequal bins and three offsets, clipping both restrictions on the same line reproduced every enumerated source-to-receiver entry. The area-weighted reverse dot test was exact. The plain transpose of means failed all three. Multiplying marginal visibilities per receiver gave 19.9–26.4% normalized integrated absolute error. A four-plane linear interpolation sweep retaining directions gave 0.32–0.55%. This short discrete example isolates support and measure error. It gives no general sweep bound or full cascade comparison. Use matched overlaps for eligible paths and hold the actual direction through visibility.
+
+## CP3C.2 evidence
+
+What it says and what stays open: [ledger](../../../../docs/plans/t2-light-and-form/g4-ledger.md#c2-implementation-pass-working-tree-over-99f371596), with the commands. Every script imports production code of the working tree and writes its result beside itself.
+
+| Script | Asks | Result |
+| --- | --- | --- |
+| [`c2-oracle.ts`](./c2-oracle.ts) with [`c2-independent.ts`](./c2-independent.ts) | Do the samplers of production agree with a tracer that shares no transport code with them? East cohort, sun and sky, eight seeds. | [sun](./c2-oracle-sun.json), [sky](./c2-oracle-sky.json) |
+| [`c2-ownership.ts`](./c2-ownership.ts) | Does the photon guard name the word that the integral owns, also once wavelengths part? | [result](./c2-ownership-result.json) |
+| [`c2-controls.ts`](./c2-controls.ts) | Is the integral ten times cheaper at the same peak error, with all light of the scene drawn? References come from [`export_reference.py`](../flux/export_reference.py). | [sphere](./c2-controls-sphere.json), [block](./c2-controls-block.json), [mirror](./c2-controls-mirror.json) |
+| [`c2-reverse.ts`](./c2-reverse.ts) | Is the reverse integral right and worth its proof? On the CPU. | [result](./c2-reverse-result.json) |
+| [`c2-accounting.ts`](./c2-accounting.ts) | Who scored, what was missed, and does a replay name why? | [result](./c2-accounting.json) |
+| [`c2-curved.ts`](./c2-curved.ts) | Bounds of a sphere's pupil. A report, not a sampler of production. | [result](./c2-curved-result.json) |
+| [`c2-mounted.py`](./c2-mounted.py) | Mounted runs of the [live timeline](../live-timeline/README.md) in brief, gallery and Hall apart. | [result](./c2-mounted.json) |

@@ -1,6 +1,6 @@
 {
   "contract": "g4-cp3c2-curved-transport-evidence/v1",
-  "commit": "829ad9a8698ad1b51af903b08017a0c49ac9a505",
+  "commit": "a4f6ce2f04974e80a50cd593d92813c01e23c1ce",
   "sphere": {
     "radiusM": 0.1,
     "annulusCount": 8,

@@ -345,6 +345,8 @@ try {
 	});
 	if (DEVICE) await page.addInitScript((device) => (globalThis.__biskiqG4Device = device), DEVICE);
 	page.on('console', (m) => m.type() === 'error' && record.log.push([at(), m.text().slice(0, 1800)]));
+	// Chrome only warns about work on what was destroyed, and the picture may still look right.
+	page.on('console', (m) => m.type() === 'warning' && /destroy|submit|validation|invalid|WebGPU/i.test(m.text()) && record.log.push([at(), 'warning: ' + m.text().slice(0, 600)]));
 	page.on('request', (request) => {
 		const { origin, pathname } = new URL(request.url());
 		if (origin === new URL(server.resolvedUrls.local[0]).origin) asked.add(decodeURIComponent(pathname));
@@ -488,6 +490,8 @@ try {
 				/** How many tiles were cleaned for the screen, and why the last one was not. */
 				denoiser: v.g3?.denoiser ?? null,
 				groups: r.terminal?.groups,
+				/** What the report says of itself once its light was drawn, or was refused. */
+				told: { accuracy: r.accuracy ?? null, coverage: r.coverage ?? null, transportElision: r.transportElision ?? null, gathered: r.gathered, planar: r.planar, generation: v.caustic?.generationId ?? null, drawn: v.g3?.drawnCaustic ?? null, wrongEpochDraws: v.g3?.wrongEpochPresentations ?? null },
 				fieldNoise: r.terminal?.fieldNoise,
 				/** What each phase of the last solve took. */
 				timingsMs: r.timingsMs,
@@ -761,7 +765,7 @@ try {
 			clocks.frames = { count: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), most: at(1) };
 		}
 		clocks.accuracy = await accuracy(which);
-		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused, fallback: clocks.fallback }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, terminal: terminalOf(clocks.accuracy), timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
+		raw.push({ step: name, clocks: { first: clocks.first, traced: clocks.traced, lit: clocks.lit, settled: clocks.settled, refused: clocks.refused, fallback: clocks.fallback }, flux: clocks.accuracy?.flux, fieldNoise: clocks.accuracy?.fieldNoise, terminal: terminalOf(clocks.accuracy), told: clocks.accuracy?.told, timingsMs: clocks.accuracy?.timingsMs, labels: clocks.accuracy?.labels, cells: clocks.accuracy?.cells, ...(await stages()) });
 		writeFileSync(`${dir}/arm.json`, JSON.stringify({ ...settings, here, round: ROUND ?? null, began, complete: !process.exitCode && raw.length === STEPS.split(',').length && (REPAIR !== 'off' || forgotten.size === FORGET.length), forgets: [...forgotten], loaded: loaded(), raw }, null, 1));
 		if (DRAWS) {
 			await page.waitForTimeout(1000);
