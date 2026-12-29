@@ -35,6 +35,7 @@ import type { Ws6PartitionRefinement, Ws6ProductionPlan } from './ws6-allocation
 import type { AimsBySource, DesignStore } from './kept-design';
 import { WS6_BROAD_RADIUS_SCALE } from './receiver-bandwidth';
 import type { Ws6TerminalReport } from './ws6-terminal-checks';
+import type { Ws6BaselineInventory } from './ws6-baseline-inventory';
 import { runDirectCausticProduction } from './ws6-caustic-continuation';
 import type { DiffuseJob } from '../diffuse/host';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
@@ -479,6 +480,8 @@ export type CausticReport = {
 	readonly allocation?: CausticAllocationReport | null;
 	/** Terminal accuracy checks of a sealed production plan; null before the final seal. */
 	readonly terminal?: Ws6TerminalReport | null;
+	/** Six-family baseline inventory by stable physical ID; null before the final seal. */
+	readonly baselineInventory?: Ws6BaselineInventory | null;
 	/** Geometry launch-guide key bound into guided transport, when applied. */
 	readonly guideKey?: string | null;
 	readonly sliceTelemetry?: SliceClockStats;
@@ -602,6 +605,8 @@ export type CausticProducerObservers = {
 			readonly flux: readonly [number, number, number];
 		}[];
 	}) => void;
+	/** Complete six-family inventory at the final seal (evidence only). */
+	readonly onTerminalInventory?: (inventory: Ws6BaselineInventory) => void;
 	/** Optional per-objective terminal SE breakdown (evidence only). */
 	readonly onTerminalBreakdown?: (
 		entries: readonly {

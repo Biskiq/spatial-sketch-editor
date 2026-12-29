@@ -165,6 +165,7 @@ import {
 	type Ws6TerminalEvidence,
 	type Ws6TerminalReport,
 } from './ws6-terminal-checks';
+import { buildWs6BaselineInventory, type Ws6BaselineInventory } from './ws6-baseline-inventory';
 import {
 	ws6ValidationAllocationSteps,
 	type Ws6ValidationAllocation,
@@ -1038,6 +1039,7 @@ async function runProductionSession(
 	const key = epochKeyOf(epoch);
 	const worldKey = worldKeyOf(scene);
 	const sourcesKey = job.sources.key;
+	const productionDesignEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}${job.designEpochTag ? `:${job.designEpochTag}` : ''}`;
 	let geometryKey: string | null = null;
 	let relightContext: RelightTransportContext | null = null;
 	let relightEntry: RetainedRelightEntry | null = null;
@@ -1141,6 +1143,13 @@ async function runProductionSession(
 			recomputeCostMs: 0,
 		};
 	let terminalReport: Ws6TerminalReport | null = null;
+	let terminalInventory: Ws6BaselineInventory | null = null;
+	let measuredInventoryContext: {
+		readonly rootsBySource: readonly (readonly number[])[];
+		readonly forward: readonly (readonly number[])[];
+		readonly gather: readonly (readonly number[])[];
+		readonly planar: readonly (readonly number[])[];
+	} | null = null;
 	const report = (
 		extra: Partial<Pick<CausticReport, 'memory' | 'variability' | 'reconstruction'>> = {},
 	): CausticReport => ({
@@ -1187,6 +1196,7 @@ async function runProductionSession(
 		reconstruction: extra.reconstruction ?? stagedReconstruction,
 		allocation: allocationReport,
 		terminal: terminalReport,
+		baselineInventory: terminalInventory,
 		guideKey,
 		sliceTelemetry: sliceTelemetry(),
 		labels: [...labels].sort(),
@@ -2388,7 +2398,7 @@ async function runProductionSession(
 			const rectEmitters = job.sources.lights.flatMap((l) =>
 				l.kind === 'rect' ? [l.emitter] : [],
 			);
-			const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}${job.designEpochTag ? `:${job.designEpochTag}` : ''}`;
+			const designEpoch = productionDesignEpoch;
 			const pilotNamespaceBase = encodeCanonicalTuple([
 				'g4-ws6-pilot-run/v1',
 				snapshotKey,
@@ -3967,7 +3977,7 @@ async function runProductionSession(
 			for (const sourceId of targets.sourceIds) {
 				yield undefined;
 				const tallies = stayed?.late.light.tallies.get(sourceId);
-				if (tallies && !observers.onTerminalBreakdown) {
+				if (tallies && !observers.onTerminalBreakdown && !observers.onTerminalInventory) {
 					// The GPU has found the spread of every slot, of all kinds of light together.
 					const variance = Array.from(tallies.variance.subarray(3));
 					if (!variance.every(Number.isFinite)) return null;
@@ -4085,6 +4095,16 @@ async function runProductionSession(
 				observers.onTerminalBreakdown(missedEntries);
 			}
 			yield undefined;
+			measuredInventoryContext = {
+				rootsBySource,
+				forward: forwardVarBySource,
+				gather: gatherVarBySource.map((slots, s) =>
+					slots ?? (varianceBySource[s] ?? []).map(() => 0),
+				),
+				planar: planarVarBySource.map((slots, s) =>
+					slots ?? (varianceBySource[s] ?? []).map(() => 0),
+				),
+			};
 			return {
 				varianceBySource,
 				...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
@@ -4622,7 +4642,7 @@ async function runProductionSession(
 				signed,
 				sources,
 				slots,
-				whole: Boolean(targets && observers.onTerminalBreakdown),
+				whole: Boolean(targets && (observers.onTerminalBreakdown || observers.onTerminalInventory)),
 				noise: last,
 				stopped: halted,
 			});
@@ -5311,8 +5331,31 @@ async function runProductionSession(
 					if (noise === 'cancelled') return cancelled();
 					if (terminalEvidence && noise)
 						terminalEvidence = { ...terminalEvidence, fieldNoise: noise };
-					if (terminalEvidence)
+					if (terminalEvidence) {
 						terminalReport = evaluateWs6TerminalChecks(targets, terminalEvidence);
+						if (measuredInventoryContext) {
+							const replicates = plan!.replicateCount;
+							terminalInventory = buildWs6BaselineInventory({
+								targets,
+								evidence: terminalEvidence,
+								rootsBySource: measuredInventoryContext.rootsBySource,
+								randomizationIdsBySource: Object.fromEntries(
+									targets.sourceIds.map((sourceId) => [
+										sourceId,
+										productionEstimationIdentity(productionDesignEpoch, sourceId, replicates).randomizationIds,
+									]),
+								),
+								designEpoch: productionDesignEpoch,
+								planKey: plan!.planKey,
+								technique: {
+									forward: measuredInventoryContext.forward,
+									gather: measuredInventoryContext.gather,
+									planar: measuredInventoryContext.planar,
+								},
+							});
+							observers.onTerminalInventory?.(terminalInventory);
+						}
+					}
 					sliceClock.beginUnit(SESSION_PHASE);
 				}
 				// Nothing reads the statistics after the last milestone.
