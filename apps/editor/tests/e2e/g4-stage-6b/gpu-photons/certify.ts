@@ -389,6 +389,8 @@ export async function retained(): Promise<Retained[]> {
 		return { kept, assembled: mine, found, words };
 	}
 	const [aRuns, bRuns, cRuns, dRuns] = [mixed(300, 2), mixed(200, 3), mixed(150, 4), mixed(100, 5)];
+	/** Seen by others and seeing none, as the ground outside. */
+	const ground = partOf('ground', 1, []);
 	const [a, b, c, d] = [partOf('a', 300, aRuns), partOf('b', 200, bRuns), partOf('c', 150, cRuns), partOf('d', 100, dRuns)];
 	// One whose budgets no exchange meets, which the host balances: the rim saw more than the hub did.
 	const starRuns = Array.from({ length: 89 }, (_, i) => [[i + 1, 0, 4000 + i], [0, i + 1, 7]] as const).flat();
@@ -412,16 +414,21 @@ export async function retained(): Promise<Retained[]> {
 		// Two parts that see one another from now on, and that no longer do.
 		['two parts joined', whole, [partOf('a', 300, aRuns), b, c, star].map((one, k) => (k ? one : { ...one, sums: joinedTo(one, b) })), 500],
 		['two parts taken apart', [{ ...a, sums: joinedTo(a, b) }, b, c, star], whole, 500],
+		// Both see the ground, which sees none: it stands beside whichever is put together.
+		['a patch that sees none between two parts', [overGround(a), overGround(b), ground], [overGround(a), overGround(heavier), ground], 201],
 		// All of a block is solved, whichever of its parts has other light on it.
 		['other light on one part', whole, [a, { ...b, light: 2 }, c, star], 0, 740],
 		['all new', whole, [d], 100],
 	];
-	function joinedTo(one: Part, other: Part): RaySums[] {
+	function overGround(one: Part): Part {
+		return { ...one, sums: joinedTo(one, ground, 0) };
+	}
+	function joinedTo(one: Part, other: Part, at = 3): RaySums[] {
 		const [first, ...rest] = one.sums;
-		const key = `${one.names[0]} joined`;
+		const key = `${one.names[0]} joined ${other.names[at]}`;
 		if (!madeSums.has(key)) {
 			const steps = Uint32Array.of(...first!.hits, 900);
-			madeSums.set(key, { ...first!, seats: Uint32Array.of(...first!.seats, seatOf(other.names[3]!)), hits: steps, through: steps });
+			madeSums.set(key, { ...first!, seats: Uint32Array.of(...first!.seats, seatOf(other.names[at]!)), hits: steps, through: steps });
 		}
 		return [madeSums.get(key)!, ...rest];
 	}

@@ -158,8 +158,9 @@ fn emitRuns(${FOLDED_GROUP}, @builtin(local_invocation_index) i: u32) {
 				if (u.airs > 0u) { weight = round(weight * leftInAir(startOf(p, k), wayOf(p, k), bitcast<f32>(ray.y))); }
 				let steps = vec3u(floor(weight * left + .5));
 				let patch_ = patchAt[place - 1u];
-				if (patch_ == NONE_MET) { atomicOr(&used[1], 1u); }
-				else if (u.spare1 == 1u || any(steps > vec3u(0u))) { one = vec4u(patch_, steps); }
+				if (u.spare1 == 1u || any(steps > vec3u(0u))) {
+					if (patch_ == NONE_MET) { atomicOr(&used[1], 1u); } else { one = vec4u(patch_, steps); }
+				}
 			}
 		}
 		met[k] = one;

@@ -4,6 +4,10 @@
  * for it, and its light where the light on it is the same. Only the others are assembled, balanced and
  * solved. The links of patches that are gone stay beside those of their neighbours until the block
  * they are in is let go; nothing asks for them, and they are never more than those in use.
+ *
+ * A patch that sees no other is given no budget, so it gives nothing and hands nothing on: one that
+ * two parts see, as the ground outside of two buildings, does not join them. Each block has such a
+ * patch beside those that see it, for they lose what they saw of it.
  */
 import type { Fog } from '../weather/bounds';
 import type { LinkSolution, LinkSolve, HeldLinks, OwnLinks, RaySums } from './resident-rays';
@@ -33,6 +37,8 @@ type Solved = {
 type Block = {
 	readonly held: HeldLinks;
 	readonly size: number;
+	/** The patch of each of its rows, some of which stand only beside those that see them. */
+	readonly names: readonly string[];
 	solved: readonly Solved[];
 };
 /** An exchange and where its links are. It never changes. */
@@ -42,6 +48,8 @@ export type KeptLinks = {
 	/** The part of each patch over all colours, by the first patch in it, and how many patches that has. */
 	readonly part: Int32Array;
 	readonly sizes: Int32Array;
+	/** Patches that see no other. */
+	readonly closed: Uint8Array;
 	readonly blocks: readonly Block[];
 	/** The block of each patch, and its row there. */
 	readonly block: Int32Array;
@@ -49,24 +57,40 @@ export type KeptLinks = {
 	readonly links: OwnLinks;
 };
 
-/** The parts of an exchange: patches that see one another, by whatever way. */
-export function partsOf({ sums, patchAt }: Pick<LinkRows, 'sums' | 'patchAt'>) {
-	const n = sums.length;
+/**
+ * The patches that a patch sees, by whatever way, some more than once. Where `lit`, a way that no
+ * light is left on leads nowhere: no link comes of it.
+ */
+function* seenBy({ sums, patchAt }: Pick<LinkRows, 'sums' | 'patchAt'>, i: number, lit: boolean) {
+	for (const { seats, hits, through, dimmed } of sums[i]!) {
+		for (let k = 0; k < seats.length; k++)
+			if ((!lit || hits[k]! > 0 || through[k]! > 0) && patchAt[seats[k]!]! >= 0)
+				yield patchAt[seats[k]!]!;
+		for (const { seat, left } of dimmed)
+			if (seat >= 0 && (!lit || left.some((share) => share > 0)) && patchAt[seat]! >= 0)
+				yield patchAt[seat]!;
+	}
+}
+/** Which patches see no other. */
+export const closedRows = (rows: Pick<LinkRows, 'sums' | 'patchAt'>): Uint8Array =>
+	Uint8Array.from(rows.sums, (_, i) => (seenBy(rows, i, true).next().done ? 1 : 0));
+
+/**
+ * The parts of an exchange: patches that see one another by any way at all, or by those alone that
+ * light is left on and that do not lead to a patch of `apart`.
+ */
+export function partsOf(rows: Pick<LinkRows, 'sums' | 'patchAt'>, apart?: Uint8Array) {
+	const n = rows.sums.length;
 	const part = Int32Array.from({ length: n }, (_, i) => i);
 	const find = (i: number) => {
 		while (part[i] !== i) i = part[i] = part[part[i]!]!;
 		return i;
 	};
-	const join = (i: number, seat: number) => {
-		const j = seat < 0 ? -1 : patchAt[seat]!;
-		if (j < 0) return;
-		const [a, b] = [find(i), find(j)];
-		part[Math.max(a, b)] = Math.min(a, b);
-	};
 	for (let i = 0; i < n; i++)
-		for (const { seats, dimmed } of sums[i]!) {
-			for (const seat of seats) join(i, seat);
-			for (const { seat } of dimmed) join(i, seat);
+		for (const j of seenBy(rows, i, !!apart)) {
+			if (apart?.[j]) continue;
+			const [a, b] = [find(i), find(j)];
+			part[Math.max(a, b)] = Math.min(a, b);
 		}
 	const sizes = new Int32Array(n);
 	for (let i = 0; i < n; i++) sizes[(part[i] = find(i))]!++;
@@ -81,6 +105,8 @@ export function unchangedRows(
 	now: LinkRows,
 	{ part, sizes }: ReturnType<typeof partsOf>,
 	before: Pick<KeptLinks, 'from' | 'medium' | 'part' | 'sizes'>,
+	/** Patches that see no other, now and before, where the parts were told without the ways to them. */
+	apart?: { readonly now: Uint8Array; readonly before: Uint8Array },
 ): Int32Array {
 	const n = now.names.length;
 	const same = new Int32Array(n).fill(-1);
@@ -105,6 +131,13 @@ export function unchangedRows(
 		)
 			changed[root] = 1;
 		else last[root] = same[i] = old;
+		// The sums are the same, but a patch that they lead to may have begun to see others.
+		if (apart && !changed[root])
+			for (const j of seenBy(now, i, true)) {
+				if (!apart.now[j]) continue;
+				const beside = then.get(now.names[j]!);
+				if (beside === undefined || !apart.before[beside]) changed[root] = 1;
+			}
 	}
 	for (let i = 0; i < n; i++) if (changed[part[i]!]) same[i] = -1;
 	return same;
@@ -160,14 +193,15 @@ export async function keepLinks(
 	assemble: Assemble,
 ): Promise<KeptLinks | null> {
 	const n = now.names.length;
-	const parts = partsOf(now);
+	const closed = closedRows(now);
+	const parts = partsOf(now, closed);
 	let before: KeptLinks | null = null;
 	let same: Int32Array = new Int32Array(n).fill(-1);
 	let kept = 0;
 	for (const one of earlier) {
 		if (kept === n) break;
 		if (!one.links.held.there()) continue;
-		const found = unchangedRows(now, parts, one);
+		const found = unchangedRows(now, parts, one, { now: closed, before: one.closed });
 		const count = found.reduce((sum, old) => sum + (old >= 0 ? 1 : 0), 0);
 		if (count > kept) [before, same, kept] = [one, found, count];
 	}
@@ -199,15 +233,25 @@ export async function keepLinks(
 		if (before && news.length === n) return null;
 
 		const group = {};
-		const only = Uint32Array.from(news);
+		// With them the patches that they see and that see none, which may have their row elsewhere.
+		const beyond = new Set(news);
+		for (const i of news) for (const j of seenBy(now, i, true)) beyond.add(j);
+		const only = Uint32Array.from(beyond).sort();
 		const beside = blocks.map(({ held }) => held);
 		for (const held of beside) held.join(group);
 		const fresh = news.length ? await assemble(only, group) : null;
 		if (news.length && !fresh) return null;
 		if (fresh) {
-			for (const [k, i] of news.entries()) [block[i], row[i]] = [blocks.length, k];
-			blocks.push({ held: fresh.held, size: news.length, solved: [] });
+			const mine = new Set(news);
+			for (const [k, i] of only.entries()) if (mine.has(i)) [block[i], row[i]] = [blocks.length, k];
+			const names = Array.from(only, (i) => now.names[i]!);
+			blocks.push({ held: fresh.held, size: only.length, names, solved: [] });
 		}
+
+		/** How many patches see each that sees none. */
+		const seers = new Uint32Array(n);
+		for (let i = 0; i < n; i++)
+			for (const j of new Set(seenBy(now, i, true))) if (closed[j]) seers[j]!++;
 
 		// What is told of each patch goes along with it.
 		const rows = new Float32Array(12 * n);
@@ -219,6 +263,8 @@ export async function keepLinks(
 		) => {
 			for (const [k, i] of to) {
 				rows.set(from.rows.subarray(12 * k, 12 * k + 12), 12 * i);
+				// Those of a block are no more than the patches there that see it.
+				if (closed[i]) rows[12 * i + 3] = seers[i]!;
 				for (let c = 0; c < 4; c++) named[4 * i + c] = to.get(from.parts[4 * k + c]!) ?? i;
 			}
 			for (const one of from.components) {
@@ -229,12 +275,12 @@ export async function keepLinks(
 		const stayed = new Map<number, number>();
 		for (let i = 0; i < n; i++) if (block[i]! < beside.length) stayed.set(same[i]!, i);
 		if (before && stayed.size) place(before.links, stayed);
-		if (fresh) place(fresh, new Map(news.map((i, k) => [k, i])));
+		if (fresh) place(fresh, new Map(news.map((i) => [row[i]!, i])));
 		let count = 0;
 		for (let i = 0; i < n; i++) count += rows[12 * i + 3]!;
 		const { steps, off, proof, host } = fresh ?? NOTHING_DONE;
 		const where = { block, row, blocks };
-		const held = heldBlocks(where, group);
+		const held = heldBlocks(where, group, now.names, closed);
 		const links = {
 			count,
 			held,
@@ -247,13 +293,15 @@ export async function keepLinks(
 			host,
 			components,
 		};
-		return { from: now, medium: JSON.stringify(now.fog), ...parts, ...where, links };
+		return { from: now, medium: JSON.stringify(now.fog), ...parts, closed, ...where, links };
 	}
 }
 
 function heldBlocks(
 	{ block, row, blocks }: Pick<KeptLinks, 'block' | 'row' | 'blocks'>,
 	group: object,
+	names: readonly string[],
+	closed: Uint8Array,
 ): HeldLinks {
 	const n = block.length;
 	/** Of each block the patches that count, and their rows in it. */
@@ -281,25 +329,38 @@ function heldBlocks(
 				for (let i = 0; i < blocks[k]!.size; i++) at[i + 1]! += at[i]!;
 				return at;
 			});
-			const patch = blocks.map(({ size }) => new Uint32Array(size));
-			for (let i = 0; i < n; i++) patch[block[i]!]![row[i]!] = i;
+			const place = new Map(names.map((name, i) => [name, i]));
+			const patch = blocks.map((own) =>
+				Int32Array.from(own.names, (name) => place.get(name) ?? -1),
+			);
+			/** The row of each patch, from its block, or from all who see one that sees none. */
+			const links = Array.from(
+				{ length: n },
+				() => [] as (readonly [j: number, k: number, e: number])[],
+			);
 			let count = 0;
 			for (let i = 0; i < n; i++) {
-				const at = starts[block[i]!]!;
-				count += at[row[i]! + 1]! - at[row[i]!]!;
+				if (closed[i]) continue;
+				const [k, r] = [block[i]!, row[i]!];
+				for (let e = starts[k]![r]!; e < starts[k]![r + 1]!; e++) {
+					const j = patch[k]![read[k]!.ends[2 * e + 1]!]!;
+					links[i]!.push([j, k, e]);
+					count++;
+					if (!closed[j]) continue;
+					links[j]!.push([i, k, e]);
+					count++;
+				}
 			}
 			const ends = new Uint32Array(2 * count);
 			const gives = new Float32Array(4 * count);
 			const off = new Float32Array(4 * n);
 			let to = 0;
-			for (let i = 0; i < n; i++) {
-				const [k, r] = [block[i]!, row[i]!];
-				const own = read[k]!;
-				off.set(own.off.subarray(4 * r, 4 * r + 4), 4 * i);
-				for (let e = starts[k]![r]!; e < starts[k]![r + 1]!; e++, to++) {
-					ends[2 * to] = i;
-					ends[2 * to + 1] = patch[k]![own.ends[2 * e + 1]!]!;
-					gives.set(own.gives.subarray(4 * e, 4 * e + 4), 4 * to);
+			for (const [i, own] of links.entries()) {
+				const r = row[i]!;
+				off.set(read[block[i]!]!.off.subarray(4 * r, 4 * r + 4), 4 * i);
+				for (const [j, k, e] of own) {
+					ends.set([i, j], 2 * to);
+					gives.set(read[k]!.gives.subarray(4 * e, 4 * e + 4), 4 * to++);
 				}
 			}
 			return { ends, gives, off };

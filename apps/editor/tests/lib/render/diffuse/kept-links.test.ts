@@ -178,6 +178,46 @@ describe('links that an edit leaves alone', () => {
 		}
 	});
 
+	it('has a patch that sees none beside each part that sees it, and joins no parts by it', async () => {
+		const gpu = device();
+		// Both parts see the ground at 20, which sees none; 21 sees it alone.
+		const [ground, over] = [saw([]), saw([20])];
+		const both = (at = world()) => new Map([...at.set(0, saw0).set(10, saw10), [20, ground], [21, over]]);
+		const [saw0, saw10] = [saw([1, 20]), saw([11, 20])];
+		const first = rowsOf(both());
+		const before = (await keepLinks(first, [], gpu.from(first)))!;
+		const moved = rowsOf(both(world().set(11, saw([10, 12]))));
+		const kept = (await keepLinks(moved, [before], gpu.from(moved)))!;
+		expect(gpu.asked[1]).toEqual(['10', '11', '12', '20']);
+		expect(kept.links.keptRows).toBe(5);
+		// This device links every patch to itself alone, and what sees none has only the links of others.
+		const { ends, gives } = (await kept.links.held.rows())!;
+		expect([...ends].filter((_, k) => k % 2 === 0)).toEqual([0, 1, 2, 3, 4, 5, 7]);
+		expect([...gives].filter((_, k) => k % 4 === 0)).toEqual([0, 1, 2, 10, 11, 12, 21]);
+		// One for each of the others, and as many for the ground as see it, wherever they are.
+		expect(kept.links.count).toBe(7 + 3);
+		// Light on it is its own.
+		const found = (await solve(kept, light(8, { 6: 3 })))!;
+		expect([...found.x].slice(18, 21)).toEqual([6, 6, 6]);
+		// Once it sees one of them, it hands light on: then all that see it are one part.
+		const open = rowsOf(new Map([...both(world().set(11, saw([10, 12]))), [20, saw([1])]]));
+		await keepLinks(open, [kept], gpu.from(open));
+		expect([...gpu.asked[2]!].sort()).toEqual(['0', '1', '10', '11', '12', '2', '20', '21']);
+	});
+
+	it('joins no parts by a way that no light is left on', async () => {
+		const gpu = device();
+		const dark = { ...saw([1, 11], [12]), hits: Uint32Array.of(4, 0), through: Uint32Array.of(4, 0) };
+		const crossed = { ...dark, dimmed: dark.dimmed.map((one) => ({ ...one, left: [0, 0, 0] as const })) };
+		const first = rowsOf(world().set(0, crossed));
+		const before = (await keepLinks(first, [], gpu.from(first)))!;
+		const moved = rowsOf(world().set(0, crossed).set(11, saw([10, 12])));
+		expect((await keepLinks(moved, [before], gpu.from(moved)))!.links.keptRows).toBe(3);
+		expect(gpu.asked[1]).toEqual(['10', '11', '12']);
+		// How far patches are from agreeing counts such a pair too.
+		expect([...partsOf(first).sizes]).toEqual([6, 0, 0, 0, 0, 0]);
+	});
+
 	it('asks how far patches are from agreeing only for the parts that changed', async () => {
 		const asked: number[][] = [];
 		const ask = async (only: Uint32Array) => {

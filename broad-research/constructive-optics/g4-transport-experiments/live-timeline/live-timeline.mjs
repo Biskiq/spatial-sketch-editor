@@ -161,7 +161,7 @@ const FORGET = [
 	['table-copies', 'gpu-view/shared-tables', 'const from = before?.buffer && before.words.length === words.length ? before : null;', 'const from = null as typeof before | null;'],
 	['ordinary-rays', 'diffuse/engine', 'let previous = prior && prior.optionsKey === optionsKey ? prior : null;', 'let previous = prior && prior.optionsKey === optionsKey && !(request.changes.length && !REFUSE(true)) ? prior : null;'],
 	['ordinary-solves', 'diffuse/kept-solves', 'const found = left.find(({ kept }) => kept.key === key)?.kept;', 'REFUSE(left.some(({ kept }) => kept.key === key)); const found = undefined as KeptSolve<Told> | undefined;'],
-	['balance', 'gpu-photons/resident-display', 'if (latest) {', 'if (latest && REFUSE(latest)) {'],
+	['links', 'diffuse/kept-links', 'if (JSON.stringify(now.fog) !== before.medium) return same;', 'REFUSE(true); if (before) return same;'],
 	['restrictions', 'gpu-photons/kept-restrictions', 'if (at < 0) return null;', 'if (at < 0) return null; REFUSE(true); drop(kept[at]!); return null;'],
 ];
 const forgotten = new Set();
