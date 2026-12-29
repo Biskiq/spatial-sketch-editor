@@ -2,7 +2,7 @@
 
 [Estate](README.md) · [Rooms](rooms.md) · [Views](plates/README.md) · [Native components](native.md) · [Assets](assets.md) · [Materials](materials.md) · [Separate coverage matrix](adoption.md)
 
-**First, [M0 · Three Lights](three-lights/README.md).** One public room, delivered on its own before House proper, in its own small World. Its concept is locked. Building it, or any return below, waits for the owner's authorization.
+**First, [M0 · Three Lights](three-lights/README.md).** The approved concept is one public work in its own small World. [One joint reconciliation](execution.md) after G4 precedes programme acceptance. House follows launch or explicit closure unless the owner authorizes overlap. Building either work requires separate authorization.
 
 House starts at the breakfast table. Keep nine artistic returns. H1 now includes an early estate rehearsal and H6 separates bare grading from living planting within the same return. H2–H5 can overlap on the same saved project through coordinated edits. Never combine conflicting revisions by copying an entire room over later work.
 
@@ -10,7 +10,7 @@ House starts at the breakfast table. Keep nine artistic returns. H1 now includes
 
 Record each outcome separately on the checkpoint. A cleared equivalent can close a picture. An outstanding capability stays open against its named transfer and must be proved before that return is complete. Work on independent spaces may continue. Preserve a retained sample with dimensions, use rights, subject scope, variant, rejection case and a second-site insertion. Never satisfy a missing creator operation with a manually assembled beauty shot.
 
-**From M0.** Each return names what it may take from M0. Take it only when the [transfer table](three-lights/README.md#what-house-may-inherit) reads qualified for that scope and links the evidence. Until then the proof is still due here in full. A fallback in M0 transfers nothing.
+**From M0.** Each return names what it may take from M0. Take it only when the [transfer table](three-lights/README.md#what-house-may-inherit) reads qualified for that scope and links the evidence. Until then the proof is still due here in full. Split mixed results by capability. A fallback earns no credit for the intended capability. Closure before launch preserves every House obligation.
 
 **Continuity.** Every return leaves a place that can be inhabited, photographed and changed. **One new, privately recoverable estate project** from the first retained work to final edition. No mandatory asset identity, single-level checkpoint, Chopin room, Factory sign-off or later substitution. Prove behaviour with test objects while sourcing. A successful equivalent can stay. A placeholder alone cannot close a finished picture.
 
@@ -26,7 +26,7 @@ Record each outcome separately on the checkpoint. A cleared equivalent can close
 
 **Required now.** Adopt wall development, hosted cuts, Studio, catalogue recipes, Align and Preview. Fit, Face, Seat, Load and Edition begin with one measured change each. Reject a sliver, unsupported mug or unreported replacement. Verify east sun, penumbra and local bounce with the window actually blocked. Transfer a cupboard to the wash room and compare recovery on the full proxy load. Batch tools and following supports can mature later.
 
-**From M0, if qualified.** How sun, sky and returned colour follow an hour and one moved object. The wall that really blocks the sun, the furnished floor and a maker's edits are proved here either way.
+**From M0, if qualified.** How sun, sky and returned colour follow an hour and one moved object. Reuse the screen's blocked and newly clear paths, matched footprint checks and work trace when moving the first chair. The wall that really blocks the sun, the furnished floor and a maker's edits are proved here either way.
 
 ## H2 · The rooms where friends stay late
 
@@ -40,7 +40,7 @@ Record each outcome separately on the checkpoint. A cleared equivalent can close
 
 **Required now.** Adopt true opening, Form chart revision, detached copy and current brush or sheen response where adequate. Demonstrate Section on the half round and Face at a grain reversal. Hold one chair during a six-seat revision. Compare lamp-only, closed shutter and offscreen arch reflection. Separate refraction from the sun patch at C. Transfer the trim to a picture frame. Move can begin with distinct legal poses. A segmented lining may carry the picture while a refit still needs proof.
 
-**From M0, if qualified.** How focused light behaves after an edit, from a mirror and a flat prism. The weight at C bends light through curves, so its focusing is proved here either way. Before-and-after light can help compare lamps.
+**From M0, if qualified.** How focused light behaves after an edit, from a mirror and a flat prism. The weight at C bends light through curves, so its focusing is proved here either way. Use the matched light diff for lamp comparisons, including equal-luminance colour. Keep independent readings and real lamp controls.
 
 ## H3 · A coat downstairs, a light above
 
@@ -64,7 +64,7 @@ Record each outcome separately on the checkpoint. A cleared equivalent can close
 
 **Required now.** Use Studio variation, Artwork and Finish copy. Close Fit and Face with a held folio, 10 mm loss of span and a shortened linen version, then Climb on an unfamiliar landing. Confirm privacy from below, compound glazing and lamplight through a folded hem. Try the first Air change outside Q using leaf-on and bare obstructions. A distinct reversible state suffices here. Animated growth can wait.
 
-**From M0, if qualified.** Light through one flat cloth. The towel's edge, the folded hem, overlap and wet cloth are proved here either way. If M0 opened with frosted glass, all fabric transmission starts here.
+**From M0, if qualified.** One planar reflection and light through one flat cloth, assessed separately. The towel's edge, the folded hem, overlap and wet cloth are proved here either way. If M0 opened with frosted glass, all fabric transmission starts here.
 
 ## H5 · An impression drying
 
@@ -78,7 +78,7 @@ Record each outcome separately on the checkpoint. A cleared equivalent can close
 
 **Required now.** Adopt profile holes, key correspondence, groups and supported light operations. Close Seat and Batch on the socket exchange, including a blocked member, stale request and second bench. Repeat the stop in another mechanism. Move and Listen need one timed stop, one equivalent description and recovery. Inspect positive and negative under exchanged rakes, shaft occlusion and drying paper from behind. Real audio spatialization can continue after the silent rehearsal.
 
-**From M0, if qualified.** The look of a beam cut by a real edge, a sheet lit from behind, and an object a stranger can move within limits. Light lost and scattered in the room's air, the lever's stop and its sound are proved here. M0's dust is drawn separately and does not close Air.
+**From M0, if qualified.** Take the blocker test, any verified [thin-air terms](three-lights/README.md#light-in-air), flat transmission and bounded handling separately. Reuse the comparison for the two rakes. Prove attenuation and scatter under the moving press shutter, paper response, lever stop and sound here. A separately drawn shaft supplies no coupled transport. Air remains open through H7.
 
 ## H6 · A chair at the water
 
@@ -92,7 +92,7 @@ Record each outcome separately on the checkpoint. A cleared equivalent can close
 
 **Required now.** Adopt Region and wall tools where planar, repeat the grip for Section and the post pattern with exceptions. Close Grade and Grove through reversed fall, setback and a held graft. Require a convincing still Pond and independently triggered ring. Inspect transmission onto soil and reflection against a side view. Transfer the frame to a screen and the bank to a basin. Imported specimens can fill distant rows. Replacing all training with static meshes leaves Grove open.
 
-**From M0, if qualified.** First optics for calm water and small ripples in a shallow basin. Depth, silt, banks, plants and the timed ring are proved here. If M0 opened with still water, all moving water optics start here. Light through leaves was never part of M0.
+**From M0, if qualified.** Check planar reflection, basin contact and moving reflection separately. Reuse only accepted controls against the actual pond. Depth, silt, banks, plants and the timed ring are proved here. If M0 opened with still water, all moving water optics start here. Light through leaves was never part of M0.
 
 ## H7 · The weather comes through
 
@@ -118,7 +118,7 @@ Record each outcome separately on the checkpoint. A cleared equivalent can close
 
 **Required now.** Adopt Camera-owned motion, cuts, occurrence-aware playback, Save and Preview. Close Light, Listen and Load on one integrated run. Verify opt-in hearing, failed media, accessibility, ungraded comparison, resumed occurrence and unassisted editing on a different site. Silence is a complete visitor choice. It cannot waive the sound proof. All required reusable outcomes through H8 need their demonstrations before portfolio acceptance.
 
-**From M0, if qualified.** Free walking for a visitor. Guides, resume, captions, sound and the joined run are proved here.
+**From M0, if qualified.** Take free walking only if delivered. Standing places leave it due. Reuse measured entry, refusal, stale return and eviction controls for the joined run. The rehearsal still needs estate-scale cost, unscripted walking, Guides, resume, captions, sound and recovery.
 
 ## H9 · A visit without the studio
 
@@ -130,7 +130,7 @@ Record each outcome separately on the checkpoint. A cleared equivalent can close
 
 **Required now.** Reuse validated readers, immutable pins and shared evaluators where admitted. Close Edition with an offline-from-editor visit, the same storm, accessible audio and an unseen second portfolio. Compare representative views, seek, memory pressure and device loss. The private edition is the deliverable. Optional public distribution is a separate rights decision.
 
-**From M0.** Lessons about loading and the first picture. M0 is a fixed page inside the app, so it proves nothing about an independent edition.
+**From M0, if qualified.** Reuse only the loading and first-edit controls. The public room runs in the app. The independent edition still owes every delivery gate.
 
 ## At each return
 

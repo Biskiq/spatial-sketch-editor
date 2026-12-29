@@ -18,7 +18,7 @@ Chopin lends the house its changes of pace, its intimacy and the pause before a 
 
 ![Three tall windows, a prism, a basin and a mirror](three-lights/plates/room-view.svg)
 
-**[M0 · Three Lights](three-lights/README.md)** comes before the house. One public room where a visitor moves light and sees what changed. It stands on its own. House may take from it what it proves, and nothing it only assumes.
+**[M0 · Three Lights](three-lights/README.md)** comes first. Slide a red screen out of a beam. Find where the light went, what the room kept and how much work the change took. One public room stands alone. [Only qualified results](three-lights/README.md#what-house-may-inherit) carry into the house.
 
 ## Open the book
 
@@ -38,8 +38,8 @@ Chopin lends the house its changes of pace, its intimacy and the pause before a 
 
 ## One place
 
-The [programme](roadmap.md) owns the creative sequence. Set out from the metric drawings, register and component book. For colour and atmosphere use the named views with the corrections in the photographic register. Test in motion at ordinary eye level. An illustrated target is not a rendered result. The research shelf preserves proof obligations and candidate methods, with the final engineering pass following G4. Domain contracts continue to govern product meaning.
+The [programme](roadmap.md) owns the creative sequence. Set out from the metric drawings, register and component book. For colour and atmosphere use the named views with the corrections in the photographic register. Test in motion at ordinary eye level. An illustrated target is not a rendered result. The research shelf preserves proof obligations and candidate methods, with [one engineering pass for both works](execution.md) after qualified G4 closure. Domain contracts continue to govern product meaning.
 
-Build one cumulative, editable World after M0, which is a separate small World. House can start and finish independently of Chopin’s Study and the Asset Factory. This is the production direction, with construction, asset clearance, actual World qualification and independent delivery ahead. No application implementation, spend, release or activation is authorized by these pages.
+Build one cumulative, editable World after the separate M0 launches or the owner closes it. House can start and finish independently of Chopin’s Study and the Asset Factory. This is the production direction, with construction, asset clearance, actual World qualification and independent delivery ahead. No application implementation, spend, release or activation is authorized by these pages.
 
 ![Return in rain](plates/rain.jpg)

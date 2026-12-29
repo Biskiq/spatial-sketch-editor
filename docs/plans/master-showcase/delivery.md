@@ -2,7 +2,7 @@
 
 [Custody and activation limits](custody.md#delivery) · [T4 design](../t4-release/prepared-release-design.md) · [Exhibits](experience.md) · [Sound](sound.md)
 
-[M0](three-lights/README.md)'s public page is a fixed route inside the app. It is not this reader, opens no `/p` route and satisfies no gate below.
+[M0](three-lights/README.md) uses a fixed World inside the app. Its no-account entry, unsupported-device explanation and first live edit can supply test cases. Neither in-app route qualifies this reader, activates `/p` or satisfies an Edition gate. Keep its public rights and authorization separate from the private House handoff.
 
 ## Prepare from the first furnished bay
 

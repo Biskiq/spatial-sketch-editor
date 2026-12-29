@@ -4,7 +4,7 @@
 
 Read across. **Tool** has a creator entry. **Bounded** means only named subsets are present. **Design** requires new work. **G4** denotes anticipated reuse pending final qualification. The right column describes the required showing, never evidence of completion. Keep companion tests out of the house.
 
-At consolidation read the current command, operation, runtime and owning test for changed rows. Where a named entry has disappeared, follow its accepted successor or record a specific gap. Reconcile [G4 by workstream](execution.md), including supported default, actual exposure in Stage and Preview, and a link to the landed witness. Mark each changed row on the existing PR record as reached, partial, blocked or intentionally companion-only with a proof link. Never infer reached from a passing codec or one screenshot. A row can cite one shared demonstration. No parallel register.
+In the [joint post-G4 session](three-lights/README.md#one-session-after-g4) read the current command, operation, runtime and owning test for changed rows. Where a named entry has disappeared, follow its accepted successor or record a specific gap. Reconcile [G4 by workstream](execution.md), including supported default, actual exposure in Stage and Preview, and a link to the landed witness. Mark each changed row on the existing PR record as reached, partial, blocked or intentionally companion-only with a proof link. Never infer reached from a passing codec or one screenshot. A row can cite one shared demonstration. No parallel register.
 
 ## Building and seeing
 
@@ -65,7 +65,7 @@ At consolidation read the current command, operation, runtime and owning test fo
 
 ## Construction register
 
-The first tables identify actual entries and owning evidence. Use these named rows when commissioning the **delta** from those entries. Each row joins an estate need to a test in another World. Every expansion is proposed. Recheck landed operations before writing a new one. [M0](three-lights/README.md#what-house-may-inherit) may give Light, Move, Air, Pond and Edition a qualified start. It closes none of the sixteen rows, because each closes with its own independent use. [Dossiers](roadmap.md) distinguish artistic completion, the reusable result due and subsequent growth.
+The first tables identify actual entries and owning evidence. Use these named rows when commissioning the **delta** from those entries. Each row joins an estate need to a test in another World. Every expansion is proposed. Recheck landed operations before writing a new one. [M0](three-lights/README.md#what-house-may-inherit) can contribute to Light, Move, Air and Pond. Keep its public entry evidence as a loading control only. Edition still needs an independent reader. No M0 outcome closes any of the sixteen rows. Link each accepted result and its counterexample to the relevant row, leaving the second use and every unqualified case due. [Dossiers](roadmap.md) distinguish artistic completion, the reusable result due and subsequent growth.
 
 | Key · first use → proof | Start here and identify the gap | Creator outcome and evidence | Close with an independent use |
 |---|---|---|---|

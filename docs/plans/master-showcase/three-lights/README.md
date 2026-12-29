@@ -1,235 +1,199 @@
 # M0 · Three Lights
 
-[House programme](../README.md) · [Nine returns](../roadmap.md) · [Transfers to House](#what-house-may-inherit) · [After G4](#one-session-after-g4)
+[House programme](../README.md) · [Seven invitations](#seven-things-to-do) · [Launch test](#done) · [Transfers](#what-house-may-inherit) · [After G4](#one-session-after-g4)
 
-![Concept view of the room](plates/room-view.svg)
+![From the east, an oak-backed mirror, a pool and a glass bar. A bright oval on madder, a small spectrum and a high patch on lime.](plates/room-view.svg)
 
-**One room, three lights, and a world that remembers its illumination.** Three tall windows face south. Each feeds one thing a visitor can touch: a prism, a basin of water and a mirror. Architects call each part of a divided window a light.
+**Where does the light go when you move the red screen?** Three tall openings face south. Each is a *light* in the architectural sense. One feeds a prism, one a shallow basin and one a mirror aimed across the room.
 
-M0 is a small public work that stands on its own and comes before House. It introduces Biskiq to people who build with Three.js, and to people who build with the help of AI. It also takes foundational light work out of House, so that House can be mostly architecture and storytelling.
+A visitor can answer the question twice. First with their eyes, then by asking the room to show what changed on its surfaces and what the computer kept. **A diff for light** names the instrument. The reason to build it is to let someone challenge a world that remembers its illumination.
 
-| State on 28 December 2026 | |
+**Approved concept, open engineering.** One independent public work before [A House of Impressions](../roadmap.md), one launch. The owner has approved the direction. The set-out and controls below are design decisions to test. G4 remains open. Programme acceptance waits for [one joint reconciliation](#one-session-after-g4). No building, commissioning, extraction or publication is authorized.
+
+## The first minute
+
+| A · Catch the spot | B · Let it through |
 |---|---|
-| Concept and artistic direction | **Locked** by the owner |
-| House roadmap | **Reconciled** with M0 on this page and in the pages it links |
-| Engineering that depends on evidence | **Recorded as conditional** below |
-| Agenda for the session after G4 | **Ready** |
-| Implementation, assets, engine extraction, publication | **Not authorized.** Each needs the owner's word |
+| ![Light hits madder. The mirror is outside the view.](plates/diff-before.svg) | ![The screen moves away and the light lands on the wall behind it.](plates/diff-after.svg) |
 
-M0 is this programme's own label. The M2 to M5 in the [design handoff](../../../design-system/design-master/HANDOFF.md) are retired milestone names, and M1 to M4 in the [finish schedule](../materials.md#finish-schedule) are metals.
+1. Arrive in silence. Let the eye follow the three cuts of sun to the red face. After a pause, one invitation at its brass edge, **Slide me**. Drag the edge or take a single step to B. The oval slips off the paint onto pale plaster. Look for the quieter change in the red return on the floor.
+2. Turn until the mirror and windows leave the frame. Move again from an arbitrary intermediate position. Follow the spot from another angle. The reflection seen **in** a mirror should move with the eye. Light thrown **by** it should stay on its receiver until a physical input changes.
+3. **Before** brings the screen back under the same eye. **Show changes** follows the old patch on the moving face and the newly lit plaster. **How much work?** opens the receipt. Undo and try to catch the spectrum on madder instead. There is no forced tour or score.
+
+![Three challenges to the demonstration](plates/change-and-work.svg)
+
+**The proof needs both halves.** A fresh solve could draw every one of those pictures. For the screen move, show a changed path and its indirect consequence against a fresh reference **and** identify real, still valid transport reused in producing B. Follow a retained contribution through to an installed result. Include a formerly clear path that becomes blocked in reverse. Check the eye-only move separately for unexpected World sampling and charge view work. A cache entry, unchanged pixel, common seed or held A cannot establish reuse across an edit. Repeat with an unprepared position. A global rebuild on an hour change is a useful contrast. If every physical edit starts from scratch, the central demonstration is missing.
 
 ## The room
 
-![Plan](plates/plan.svg)
+![Plan showing both screen positions, the fixed mirror aim and the three clear openings](plates/plan.svg)
 
-- **Shell.** 7.8 × 5.4 × 3.6 m inside. South wall 0.35 m thick with three openings, 1.6 m wide, sill 0.3 m, head 3.0 m, 0.5 m between them. Door in the east wall.
-- **Opening moment.** 8 October, 11:00 UTC, at House's [fictional orchard](../environment.md). The plates call this 1 PM, which is UTC+2. House's calendar uses a fixed +01:00 and would show 12:00. Store the instant, not the label.
-- **Reach.** By the set-out geometry all three branches can catch sun between about 12:15 and 3 PM on the plates' clock.
+Keep the 7.8 × 5.4 × 3.6 m interior. The window heads keep direct sun off the upper north wall at noon. The long diagonal lets a visitor see the screen release the spot without standing in front of the mirror. Keep the middle low and the north aisle empty. Raising the basin to the glass axis would flatten the view into the water. Stagger the two benches in depth.
 
-![When each object can catch sun](plates/hours.svg)
+**Set-out in metres.** The plate origin is the inside southwest corner. Read triples as east, north, height, mapped to World (east, height, −north). The south reveal is 0.35 deep. Clear openings 1.60 wide centred at 1.85, 3.95 and 6.05 run from 0.30 to 3.00, with 0.50 piers. No unaccounted panes or bars. Close the east door flush during the visit. Use [House's orchard and clock](../environment.md), 8 October 2027 at 11:00 UTC, **12:00 at fixed +01**. Keep sky, air and exposure fixed for the screen pair.
 
-| Prism | Water |
+- **Entrance.** From (7.55, 2.90, 1.58), look level toward (2.55, 1.75, 1.58). The wide study crops the nearest opening. Frame with Camera, keeping the spot, prism return and high water patch separated at the target crop. Let the near brass rim and turned oak back explain the mirror's pivot. Show the silver face on approach from the other side. Give the wall behind the screen enough quiet space for B to read.
+- **Mirror.** Radius 0.24, centre (5.65, 1.45, 1.25). Bring the whole bench 0.35 closer to the window. In the former set-out the window head shaded part of the disc. Bisect the directions to the sun and to (0.61, 3.60, 1.15) once at opening. The continuation meets the west wall near north 3.86, height 1.14. Never steer automatically to keep a hit.
+- **Screen.** Foot centres (0.50, 3.00) and (0.72, 4.20), top 1.85. B translates both 2.00 east and 0.70 north. Keep the 0.44 feet and stiles inside the dashed area, including during turns. The bright face returns colour into the room. Avoid a red halo through the back. In the close view of B the screen hides the spectrum from the eye. Step sideways to check that light is still there.
+- **Making.** Use [L1 lime, W1 oak, M2 brass, T1 linen and P2 madder](../materials.md#finish-schedule), with the slate basin as the darkest mass. Let the window reveals stay warm against cool shadow. Carry the same small brass pivot detail into screen shoes and glass supports. Resolve end grain, frame thickness, contacts and the waterline at hand distance. Stock or native shapes first. No required import, decorative props or commissioned set.
+
+![Quarter-hour access checks at fixed opening positions](plates/hours.svg)
+
+The dots check the sun centre through both reveals at the fixed bar corners, water centre and 40 mirror rim samples. All pass together at the sampled times from 11:45 through 13:00. That gives a starting neighbourhood for tuning. It says nothing about where a reflected beam lands. **Keep misses.** A grazing cut, an instrument in shade and a completely quiet hour must still make good pictures. Give the visitor a way back to noon without moving anything else.
+
+| Prism · low on lime | Water · above it |
 |---|---|
-| ![Section through the prism](plates/section-prism.svg) | ![Section through the water](plates/section-water.svg) |
-| A 45° bar of dense glass turns the sun almost level, so the spectrum lands on shaded plaster at eye level. | A flat surface returns about 4% of this sunlight. A ripple 1 mm high and 30 cm long would swing that patch by about 18 cm. |
+| ![Two-face prism sample rays reach the north wall](plates/section-prism.svg) | ![Incoming and reflected rays clear the slate rim](plates/section-water.svg) |
+| A 0.60 long, 45° dense glass bar, section altitude 0.12, axis (1.65, 1.80, 1.20), roll 195° from up toward north. The 415 and 690 nm sample rays leave different points and land about 0.20 apart. | Basin from east 3.00–4.90 and north 1.35–2.25. Rim 0.45 high, 0.08 wide. Water 0.12 deep at 0.39. Trimming both legs against the lip puts the opening reflection about 2.75–3.16 up the wall. |
 
-Three separate branches won over one chain and over a single roof opening. A visitor can spoil one and still have two. The two others stay here as the record of that choice: [one line](plates/layout-one-line.svg), [three lights](plates/layout-three-lights.svg), [lantern](plates/layout-lantern.svg).
-
-**How the plates were made.** [Four small scripts](geometry/plates.py) calculate the sun, the shadows and the rays. Glow, ripples, dust and the colours of the light diff are drawn. No plate came from the engine and none is evidence.
-
-### Its place beside House
-
-Three Lights is a separate small World. Nothing in it is part of the estate, and House starts from its own project.
-
-They should still look like the work of one hand. The room uses House's orchard sun and House's [finish schedule](../materials.md#finish-schedule): lime plaster (L1), oak (W1), brass (M2), linen (T1), slate and one red, the madder (P2) of the sitting room.
-
-It has to be beautiful with every overlay off, by proportion, material, making and light. Joints, edges, thickness and the way a panel meets its rail carry it. Every object is a simple native shape, and existing stock materials or plain colour controls come first. No imported model is required. If the room seems to need one, look at the composition first. Judge it by the [artistic table](../art-direction.md#artistic-qualification) House uses.
+**Use the drawings to find mistakes.** Run `python3 -B geometry/plates.py` here with NumPy. [Set-out](geometry/layout.py), [sun and glass](geometry/phys.py), [perspective](geometry/draw.py) and [plates](geometry/plates.py) use simplified geometry. Colours, air, shadow shapes and change marks are illustration. Sample separation is neither spectrum width nor a visibility guarantee. [One line](plates/layout-one-line.svg) loses everything at one obstruction. [One lantern](plates/layout-lantern.svg) lacks independent control. [Three lights](plates/layout-three-lights.svg) can be isolated, then made to interact.
 
 ## Seven things to do
 
-There is no toolbar. A slim white mark appears when an object is within reach.
+A handle belongs to the object. On focus show one verb, its travel and the real stop. Provide the same named actions in a small **Things to try** list from arrival, including keyboard steps, direct destination buttons and touch targets large enough for a finger. Show the affected receiver on request via Camera, with **Back to my view**. No hover, precise drag, sustained press or colour discrimination required. Use cuts for reduced motion. A single handle owns the gesture until release or Escape. Cancel restores the last committed pose. Navigation never grabs a drag.
 
-| Touch | Motion and limit | What it shows |
+| Invitation | Allowed move and discovery | What should surprise the visitor |
 |---|---|---|
-| **Madder screen** | Slides and turns inside the dashed zone on the plan | Coloured light spreading from an ordinary painted object |
-| **Mirror** | Slides along its bench, turns, tilts | Aimed light that can cross the room |
-| **Prism** | Slides along its bench, rolls about its length | Bending and colour. Past the right angle the spectrum leaves |
-| **Linen panel** | Slides along the windows, covers one at a time | A hard patch of sun turning soft |
-| **Water** | Touch or draw a finger through it. It settles | Light written on a wall by a moving surface |
-| **Hour** | A slim arc from morning to evening | The whole room answering at once |
-| **Before** | Hold to see the light before the last change | The light diff |
+| **Slide the screen** | Translate by a shoe, turn by the stile. Offer A and B as reachable stops, allow intermediate positions. | The lit area leaves the face. A nearby neutral surface loses some red even outside the spot. |
+| **Aim the mirror** | Slide its foot along the east bench. Turn the rim or tilt by the pin, one axis at a time. Give the opening aim a tactile index. | Walk around the disc to separate changing reflections from the moving pool on plaster. A small turn can miss the screen. |
+| **Roll the prism** | Slide along the west bench, roll with the knurled end. Index the opening roll and a second useful setting. | Near minimum deviation the band slows and turns back. Find the roll where part of the band disappears. |
+| **Draw the linen** | One taut 0.76 wide strip on a rail 0.12 inside the wall. Park at east 6.94–7.70. Detents at the three openings. | Sweep just an edge across a beam. Compare the transmitted patch with the uncovered part. It cannot black out a 1.60 opening and may straddle a pier. |
+| **Touch the water** | Prefer one bounded impulse at the touch point, with a centre button and replay. If still, offer **Look across / Look down** at the basin instead. | Find the high return, then break it into moving lines. At rest compare reflection and visible bed from two angles. Shade the middle opening to test what feeds the high patch. |
+| **Change the hour** | Scrub one day, step by keyboard, return to noon. Mark useful times only after verifying them. | Watch a colour disappear as the reveal cuts off its source. Leave the instruments where the visitor put them. |
+| **Before** | Hold or toggle, then choose ordinary A, ordinary B or changes. A fixed pair remains explorable. | What looked dramatic in the picture may have changed little arriving light. Ask for the work separately. |
 
-Undo steps back. **Put it back** restores the opening arrangement and hour. The visitor walks freely. Objects cannot leave their zones, so any arrangement still reads as a room.
+Prefer free walking within the shell. Keep visitors clear of glass, slate, doors and the moving feet. Check the entire sweep against other objects and the eye, including at corners and on reversal. Limit motion at the first real stop with a visible reason. Do not silently move the eye, teleport a blocked object or constrain the optics to successful poses. Offer a clear return View and **Put it back** from anywhere. Camera owns all Views, standing places, routes and pose evaluation. Visitor changes stay in this visit and never edit the World.
+
+### Where the experiments can fail
+
+Use the same room for these controls. Freeze the accepted travel and useful angular ranges from clearance and optical checks before launch. Start with the screen, mirror, prism and hour in plain finishes, including a cold entry, one continuous drag and a reversal. Check the risky basin contact and panel law before dressing. If a mark needs a single pixel-perfect setting, change the throw, stops or contrast. Do not paint the mark onto the receiver.
+
+| Question | Discriminating check in the eventual room |
+|---|---|
+| Is the coloured return real? | Compare madder with an equal-lightness neutral screen at the same pose. Separate the hard occlusion from changed diffuse return on a shaded floor patch. Check the opposite face and a remote control. Move the blocker into a previously empty beam and back. |
+| Does the mirror actually redirect the sun? | Check reflected direction and footprint with finite disc, projected area, support shadows and reveal clipping. Sweep the edge across screen and wall, then remove direct sun. No spot follows the camera, shines through the frame or remains on both receivers at full strength. |
+| Is the spectrum earned? | Test the finite source, bar ends, support, wavelength-dependent loss, competing exits and total internal reflection at opening, either side of minimum deviation and near cutoff. Check band order, width, overlap and integrated return against the same glass with dispersion disabled. Reject three painted stripes or an unearned rainbow in shade. |
+| Is the sheet doing optical work? | Compare open, partial, centred and opaque controls. Check front and back, transmitted width, remaining direct core, absorption and return. Include the sheet in the mirror and across the prism. A blurred shadow alone cannot qualify fabric. |
+| Can water belong in stone? | Check admitted boundaries first against [the water table](../dynamics.md#the-water-table). One interface per crossing, no coincident shells or invented luminous gap. Compare near-normal and grazing reflection, refraction to the bed, lip clipping and loss into the basin. Confirm that the weak high return survives sky fill at fixed exposure. For motion, share phase and normals between the seen water and its thrown light. Test edge, pause, repeat and decay back to calm. |
+| Can the visitor spoil the composition? | Sweep limits and nearby settings, combine shade with a turned mirror and a displaced screen, then scrub out of direct sun. Check from the entrance, reverse, close to the rim and with the source offscreen. Require credible contact, believable darkness, a readable way home and no stale mark. No promise of three simultaneous hits. |
 
 ## Two diffs, never merged
 
-| The room before | What the light did | Where paths were cast again |
-|---|---|---|
-| ![Before](plates/diff-before.svg) | ![Light diff](plates/diff-light.svg) | ![Paths](plates/diff-work.svg) |
-
-A small spectrum may need every focused path again. A moved screen may change a whole wall and keep most of them. So the light and the work are shown apart.
-
 ### The light diff
 
-**The quantity.** For a point on a surface, the difference in light arriving there:
+![A gain marked plus on plaster, a loss marked minus on the translated screen and a separate hatched colour-only control](plates/diff-light.svg)
 
-`ΔE = E(after) − E(before)`
+**Ask what arrived.** At matched oriented surface footprints show `ΔE = E(B) − E(A)`, scene-linear RGB irradiance in declared World units and primaries, before local reflectance, view response, exposure, grade or encoding. Use the published physical solution. Clay is a display pass over those values. Never solve a repainted room. Never subtract pictures or divide a shaded pixel by albedo.
 
-E is irradiance on the lit side of the surface, in scene-linear RGB and in the World's own declared unit. It is taken before the surface's reflectance, the viewing direction, exposure, white balance, highlight shoulder and display encoding. It is the sum of light straight from the sun, from the sky, returned by matte surfaces, and focused by the mirror, glass or water together with its return. Each part counts once.
+- **One owner per contribution.** Reconcile the full direct and sky terms, ordinary returns, focused light from mirror, glass and water, and subsequent returns, including any admitted medium. Count each physical path once across replacements, corrections and residuals. Recombine to the installed total at the test marks. A correction alone, an empty focused channel, a view-only highlight or a double deposit fails. A local repaint alone cannot change incident light there except through physical feedback.
+- **Two visible signals.** Gold **+** and blue **−** encode signed `ΔY` with the declared luminance weights. Independently hatch a resolved colour change, including over a gain or loss. Compare chromaticity on reliable positive signals, for example the difference of linear RGB divided by its own Y on each side. Guard dark denominators, show signed channel differences on inspection and retain significant changes out of display gamut. Near black use absolute channel limits and label undefined chromaticity. A pure intensity scaling must not acquire colour stripes.
+- **Try to hide a change.** Add `(+0.07152, −0.02126, 0)` to an unsaturated neutral in linear Rec. 709. With weights (0.2126, 0.7152, 0.0722) the signed luminance difference is zero. The resolved pair must still hatch, read “colour changed” and count once in area, also in greyscale. Run the real prism edge and a neutral brightness change through the same display. The synthetic pair tests the key, never certifies the prism.
+- **Same place.** Match occurrence, semantic surface, side and local footprint. Carry the screen's face and normal with it. Integrate both grids over common physical support after resampling, splitting at edges. A wall hidden only from the eye still counts. A newly shadowed patch still has a reading. A foot in contact, missing side or lost correspondence gets a coverage mark, never an invented zero. Outline the old pose. Exclude the optical interfaces themselves and report their matte receivers. No screen pixels, mesh indices or nearest wall substitutions.
+- **Same confidence.** Lock the scale to a declared opening neutral reference and keep the key visible, including saturation. Predeclare minimum meaningful luminance and colour differences, dynamic range and uncertainty treatment by footprint under [measurement](../qualification.md#measurement). Bound the paired difference including covariance of shared samples, bias, registration, reconstruction and both solves. Use simultaneous bounds for the displayed claim. Separate resolved change, within tolerance, inconclusive and no reading with text and distinct marks. An interval crossing a decision boundary stays uncertain. Predeclare required regions and coverage so dropping weak or difficult marks cannot pass.
 
-It is never one picture subtracted from another. Repainting a wall changes the picture of that wall. It changes ΔE only where other surfaces receive the difference.
+### Who holds before
 
-- **Shown on clay.** The room turns to plain clay. Gold is a gain, blue a loss, by the luminance of ΔE. Keep the three channels, because a colour change at equal luminance would read as no change. The prism is the case to test.
-- **Fixed scale.** One scale for the whole visit, set from a neutral card in the opening arrangement. Never rescaled for each edit. Changing exposure or moving the camera must leave every value of ΔE as it was.
-- **No reading** on the mirror, clear glass and water, where arriving light on a matte surface is the wrong question. Leave them neutral.
-- **Unresolved is not zero.** Where the difference is smaller than the two solves can tell apart, show no change and say so in the key.
-- **Settled against settled.** Both sides are finished solves of the same kind and quality. A live preview is never one side. Early live pictures came out [5 to 10% dark](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/docs/plans/t2-light-and-form/g4-ledger.md#open-items), which would paint a loss that never happened.
+**One settled A and current B, owned by the visit.** Start with the qualified opening arrangement. On the first physical gesture retain the last settled predecessor, including its hour and physical inputs. Release commits one action. While B settles, say so. Superseding edits before settlement keep that A and label the whole span. The next new physical edit from a settled B promotes B to A. Undo is the return check below. No preview may become A. Looking, toggling the comparison and changing exposure do not advance it. For a ripple, compare only an explicitly frozen, qualified phase or the final calm state. Never report a moving peak as the settled difference.
 
-**The same place on the same surface.** Compare by object, surface, side and position on that surface, not by position in the room or in the picture.
-
-| Case | Rule |
-|---|---|
-| A wall or floor that stayed | The same point, even if the solver sampled it on another grid. Evaluate both solves at common points when the grids differ |
-| An object that moved | Its own surface against itself. The screen's face can lose light by moving |
-| Where the object stood | No surface is there now, so no value. Draw an outline |
-| Covered or uncovered area, such as under a foot | No value on the covered side. Mark it as covered, not as a loss |
-| Water after a touch | Compare the walls. The water surface itself has no reading |
-
-**Who owns "before".** The visit does, as one held state. It is the previous arrangement and hour together with its settled light, reserved for as long as it is held. It ends on a new hold, on Put it back, on leaving and on loss of the graphics device. It is never saved, never written to the project and never a list. If there is no room in memory, the hold is refused in one line and Undo remains.
-
-**What the code has today**, read at [f7487800](https://github.com/Biskiq/spatial-sketch-editor/tree/f748780034e839a741217e44628f39ffe455a63e) and not run. G4 is open, so every row is a lead to check again and none is acceptance.
-
-| Question | Interim observation | To settle with G4 |
-|---|---|---|
-| Is there such a quantity? | [An illumination interface](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/apps/editor/src/lib/render/illumination/field.ts) already defines irradiance by part for drawn styles. [Its source](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/apps/editor/src/lib/render/illumination/display-field.ts) fills sky, direct and matte return. It leaves focused light empty | Can focused light and its return join it once each? Without them the prism, mirror and water have no diff |
-| Is it the full direct light? | The complete direct part is computed only when components are asked for. The ordinary bank stores a correction to the drawn light | Cost of asking for components in this room |
-| Does live light have it? | Live focused light reaches the view as [a picture for that view](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/apps/editor/src/lib/render/live-light/stage.ts) | Keep the diff to settled light |
-| Do places correspond? | Moved surfaces keep the charts they were solved with while live. A new solve may sample them again | A common set of points for both sides |
-| Can Undo's store be "before"? | [Two earlier solves](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/apps/editor/src/lib/render/diffuse/kept-solves.ts) are kept as a cache that may be dropped at any time | Reserve a kept solve, or copy only the values the clay view needs. Take the smaller |
+- Toggle ordinary A/B with the **same current Camera and display**. In a pose unsafe in either state use an explicit common comparison View with a return. Show the clay diff on B. Keep the pair until the next edit, reset, exit or loss. Reserve a bounded immutable read of A or enough data to reconstruct it faithfully. A smaller matched receiver copy plus an ordinary A redraw is admissible if both modes pass. No second history, saved state, guaranteed residency in an evictable Undo cache or mandatory second live Canvas.
+- **Undo** reverses a committed action. In the simple A → B → A case hold the original A through the return check. Report the return against A, explicitly distinguished from the inverse B → A edit. If a burst is only partly undone, compare the actual endpoint to the named A. **Put it back** cancels outstanding work, clears comparison and action history and restores opening poses, hour, calm water and entrance View. It establishes a new A after settlement. Neither operation promises a cache hit.
+- Bind each presentation and receipt to visit, input identity, request and installed generation. On reversal during a solve, late results from the first A or B must never publish over the new A. Reconstruct from semantic inputs after eviction if needed. On device loss release both reads, explain the interruption and offer a clean restart. Refuse an unaffordable hold visibly, keep ordinary reversal available and withhold the comparison claim. Repeated refusal on the reference visit blocks launch.
 
 ### The receipt
 
-After the room settles, a short receipt says what the engine did. Any touch dismisses it.
+![Field guide separating surface area, transport, other work and elapsed time](plates/diff-work.svg)
 
-| Line | Rule |
+Lead with what happened, for example **The spot left the screen and reached the plaster.** Use that sentence only for the demonstrated pair. Offer **Show changes** and **How much work?** independently, with a persistent way to reopen the last result. Keep the room clear until asked. The short reading and technical detail refer to the same span. While settling show progress or refusal, never the last bill under a new edit.
+
+| Line | What must be recoverable |
 |---|---|
-| **You did** | The action, in words |
-| **Light** | How much of the room's surface changed by more than the solves can tell apart |
-| **Paths** | Kept and cast again, by kind, each in its own unit. Never added together |
-| **Other work** | Exchange between surfaces, reconstruction, gathering and display. Each marked reused, partly redone or redone |
-| **Time** | From the action to the first useful picture and to the settled one, on this machine |
+| **You did** | Starting and ending state, action or burst, hour, profile, live or settled status. Account for superseded gestures in the span. Keep the last action distinct from a multi-edit light comparison. |
+| **Light** | Square metres resolved changed over comparable oriented area, including colour-only changes once. Also give total eligible, uncertain, unmatched and excluded scope. Weight by physical area, independent of tessellation or camera. Include a small bright patch in the explanation even when its area rounds away. |
+| **Transport** | Per family name the unit, scope and identity. Partition old units into kept unchanged, repaired, replaced and retired. Reconcile the new inventory with survivors, replacements and additions. Show actual work including retries, discarded and partial work separately. Never pool launches, segments, exchange rows, samples and bytes. A newly cast path sharing a seed counts as new work. |
+| **Other work** | Report planning and validation, exchange, gather, reconstruction, uploads, display and comparison as reused, partly redone, redone, inapplicable or unrecorded. Include setup, cancellation, waits and release. Use trace spans to explain overlap. Adding GPU service and elapsed CPU time does not measure wall time. |
+| **Elapsed here** | Measure from gesture start through first useful current presentation, from release through first useful committed and settled presentations and to comparison ready. Identify any subsequent on-demand wait. For bursts retain total elapsed too. Include queueing and actual draw. Capture peaks with A, B, in-flight and retiring allocations together. |
+| **Return** | Distinguish retained solution rebound, partial repair and fresh solve. Show time, work and agreement separately. Same input, same pixels, within qualified error and bit-identical restoration are different claims. |
 
-**Kept paths are not saved time.** The receipt never turns one into the other and never prints a percentage beside a time. In the interim ledger a moved bench kept about 96% of its photon launches, and single runs finished in 13.54 s with reuse against 19.01 s without. That is 29% less time, not 96%. These are [steering runs under review](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/docs/plans/t2-light-and-form/g4-ledger.md#current-handoff), used here only to show why the lines stay apart.
+**Kept transport is not a speedup.** Show one cheap-looking change that was expensive if observed. An unmeasured stage reads “unrecorded”. The installed reuse witness, other-work disclosure and presented clocks are indispensable. Omit a spatial work map unless the engine can attribute it. A line through a bounding box cannot establish path ownership.
 
-A saving can be claimed only on the evidence page, from repeated pairs of the same edit with and without reuse, at the same error. Work the engine did not record is printed as not recorded.
-
-![Expected spread of the actions](plates/change-and-work.svg)
-
-**This room is a hard case for reuse.** The interim code casts every photon path again when a glass or mirror object moves, and again for the sun and sky when the hour changes. Judging by what its [reuse key](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/apps/editor/src/lib/render/gpu-photons/kept-paths.ts) holds, moving the linen would do the same. The room has no lamp, so the madder screen may be the only touch that keeps most of its photon paths. Ordinary light between surfaces is kept more often. If this still holds after G4, the receipt says so.
-
-"A diff for light" remains the thesis. It promises that a visitor can see what changed. It does not promise that little was redone. The final wording waits for evidence.
+Only claim savings on the evidence page. Use [the warm comparison](../editing.md#the-warm-comparison) and [paired rule](../qualification.md#decisions) on the same frozen edit with reuse enabled and disabled. Match initial state, cache warmth outside that intervention, quality, error, device, output and instrumentation. Include setup, retained memory and amortization, preview, settling, diff and presentation. Isolate cold, warm, Undo hit and eviction. Alternate at least eight independent AB/BA pairs, report distributions, paired 95% interval, failures and adverse tails. Require positive savings at the claimed endpoint without unhandled regression. Publish a loss or inconclusive result as such. No speedup is needed to launch.
 
 ## Scope
 
-| Needed to launch | Can slip | Cut |
-|---|---|---|
-| The room, walking and the hour. Screen, mirror and prism with live light. Before, the light diff and the receipt. A flat sheet at the window. Visible dust in the window beams. Still water with its reflection. The link, the film and the evidence page | Moving ripples. Dust in the mirror's beam. Dragging the light patch itself. Light prepared before arrival. Path blocks in the receipt | A glass sphere, a lamp, a folded curtain, a list of saved arrangements, dust behind the prism |
-
-No new capability without a use in this room. No cloth, fluid, weather, authoring or publishing system.
+**One release gate.** Every row below must have its intended outcome or the explicit substitute, verified in the same visit. A substitute is a decision recorded with evidence and owner disposition, never a silent device downgrade. Where no substitute is listed, repair the gap or bring a hold or closure decision to the owner.
 
 ### A fallback is not a foundation
 
-A fallback lets the room open. It establishes nothing for House.
+| Required outcome | Preferred treatment | Permitted launch substitute and residual |
+|---|---|---|
+| Beautiful room, three physical branches, live screen, mirror, prism, shade and hour, credible motion and settlement | Direct manipulation with clear stops | No stills, baked transitions or preset-only interactions. Drop direct dragging of a light patch before compromising the object controls. |
+| Reach, reverse and inspect all seven invitations | Camera-owned free walking | Connected Camera standing places with look-around, near and reverse views, source out of frame and both safe comparison angles. No walking credit for H8. |
+| One previous settled state, matched physical diff, installed edit reuse, receipt and restoration check | Reserved result with quick A/B toggle | Bounded lawful redraw as above. No Undo-only or photograph substitute. A receipt on request still has to be complete and timely. |
+| Window strip changes physical transmission | Measured flat linen, front and back | Call it **frosted glass** and qualify that law. No cloth or paper credit. |
+| Basin with legible reflection, transmission and high return | Touch, replay and reflected ripples | Still water with the two-angle invitation and physical shade test. No dead touch prompt. All dynamic water stays with H6–7. |
+| Light visible in the window air, cut by real blockers | [Thin air](#light-in-air) with restrained dust | A qualified faint shaft may omit motes. A separately drawn shaft earns no coupled-air credit. A painted cone through a blocker fails. |
+| Entry to a live, editable visit | Prepared opening keyed to the same physical state | A labelled still or plain wait within the entry budget. No new service or format. The first edit must work in either case. |
+| One public link, straight film, inspectable source and evidence | Fixed World in the existing visitor player | A dedicated page in the same app using the same runtime-safe evaluators and WebGPU path. No editor session, general reader, Publish or `/p` activation. |
 
-| Intended | What it would qualify | Fallback that may launch | What the fallback leaves open |
-|---|---|---|---|
-| Taut linen carrying light by its own measured transmission | One flat, thin cloth, front and back | Frosted glass | **All fabric transmission.** H4 keeps towel, bed linen and folded hem. H5 keeps drying paper. H6 and H7 keep leaves |
-| Small ripples whose reflected light moves | Bounded moving water optics in one shallow basin | Still water | **All dynamic water optics.** H6 keeps the pond's moving surface and ring. H7 keeps wind, rain and any moving underwater light |
-| Dust seen in the window beams, drawn separately from the solved light, with its error stated | The look of a beam, blocked correctly by the shutter edge and objects | A faint shaft without motes | **Coupled participating media**, in either case. The dust neither dims nor returns light. H5 keeps the shutter shaft in the air of the room. H7 keeps haze, mist and rain |
-| A lit room on arrival | One prepared state handed over to live light | The opening still, or a plain wait, while the room solves | Nothing in H9 changes. Prepared light never blocks the launch and justifies no new format, service or cache |
+### Light in air
 
-Still water has a condition of its own. The engine admits only [closed optical solids that do not touch](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/apps/editor/src/lib/render/optics/solid-admission.ts) another optical solid, and House's notes already ask for a [basin with one shared boundary](../dynamics.md#the-water-table). Check early that water resting in slate is admitted.
+First ask whether qualified transport can support a **small, physically coupled thin medium** at proportionate cost. Limit the question to this room's window shafts. Compare clear and thin air at an open and partly screened bay. Check transmittance to the receiver, light scattered into view, any consequential return, energy ownership with the sky, and the moving shadow edge from both sides and offscreen. Include low sun and the mirror path. Bound omitted orders and check the light diff uses the same attenuated solution. Prefer coupling where it passes the physical, motion, memory and settlement budgets.
+
+If it cannot, judge a separate, occlusion-aware reading against the same control at the admitted density. State what attenuation or return it omits. Bound the discrepancy in the room and at receivers, including the effect on the diff. Keep display-only air out of irradiance and disclose its display cost. Reduce density or omit motes if needed. A visible unexplained error, unbounded omission or double dimming fails. No weather model, general volume system or new research track.
+
+## One public invitation
+
+The link opens the room without an account. A visitor without supported WebGPU gets the captioned straight recording, text alternative, evidence and a short explanation. Show the screen move, look away, change the angle, inspect, Undo and make one expensive edit in the same take. Keep the pointer, waits and actual profile visible. A recording provides access and cannot pass the interactive gate.
+
+**Give people a reason to send the link.** End the first comparison with an optional challenge, “Can you put the spectrum on the red screen without moving the glass?” Offer a second, “Can you take the light off the wall without touching the mirror?” Share the same URL with short human instructions, the hour and marked stops. Verify a fresh visitor can repeat the finding. No accounts, uploaded scenes, saved arrangements or replay protocol.
+
+On one evidence page, connect the recording to the pinned build, actual limits, supported browser/device, methods, independent checks, raw trace and repeat instructions.
+
+- **For Three.js builders**, follow one prism gesture through its real scene record, constraint, World update, transport, WebGPU presentation and clay reading. Link to the actual files and locked dependencies. Show which work belongs to Three.js, which to Biskiq and which effects are approximations.
+- **For graphics engineers**, pair the screen receipt with the fresh control, a miss, a return after eviction and the most expensive edit. Give the sensor locations, accepted errors, seeds, work units and how to challenge the result.
+- **For AI-assisted creators**, give one bounded, reproducible reading exercise. Predict what moving the screen halfway will change, find the limit in the source, try it in the room and explain any disagreement using the receipt. Obtain the owner's source licence decision and explicit redistribution clearance for the materials before launch. Keep reading, running and adaptation permissions distinct. Promise no kit.
+
+Ask one question at the source link. **Which edit would you use to catch stale light?** Invite the hour, gesture, View, device and first unexpected mark in the existing project discussion. No new submission system.
 
 ## What House may inherit
 
-**Every row is conditional.** A return may drop its own first proof only when this column reads *qualified* and links accepted evidence for the scope named. Until then the return keeps its whole obligation, and a fallback changes nothing. H1 to H9 stay complete without M0.
+**All entries are open.** These are ceilings on credit. Carry forward a working use and its adverse case, with input, enabled revision, result, limits and accepted evidence link. Mark each independently **qualified**, **fallback** or **not delivered** at disposition. Split a row for mixed results. Only the exact qualified portion can replace a first proof. Recheck changed assumptions in the actual estate. A fallback earns no credit for the capability it replaces. Early closure returns all obligations to House.
 
-| Foundation | Used in M0 by | What a qualified M0 would prove | What House could inherit | What stays with House | M0 result |
-|---|---|---|---|---|---|
-| **Sun and hour** | The hour arc | One day of direct, sky and returned light in one room | H1 morning light, H2 afternoon, H3 borrowed light, H7 scrubbing the day | H1 aperture search and the sun really blocked by the wall. H7 seasons, cloud and practical lamps | Open |
-| **Moving solid** | Madder screen | Returned colour follows an opaque object | H1 and H2 furniture and colour trials | A whole furnished floor, many lamps, creator edits. **Load** and **Light** at H8 | Open |
-| **Mirror and flat dispersing glass** | Mirror, prism | Focused light follows an edit and settles to the reference | H2 the behaviour of light after an edit. H4 and H6 flat reflections | **H2 the glass weight itself.** A prism has flat faces and says nothing about curved focusing. H2 lacquer and coats, H6 many panes | Open |
-| **Flat thin sheet** | Linen panel | Hard light turned soft by one flat cloth | H4 towel, H5 paper seen from behind | Folds, overlap, hems, weave up close, wet cloth, leaves with veins | Open |
-| **Bounded water** | Basin | Reflection from a surface with a few small waves | H6 first optics for still water and ring | Depth, silt, banks, plants, wind, rain, impact timing, sound, overflow. **Pond** stays open at H6 and H7 | Open |
-| **Visible beam** | Window beams | A beam shaped by real blockers, with a stated error | H5 the look of the shaft | Light lost and scattered in the air. **Air** stays open at H4 to H7 | Open |
-| **Walking and bounded handling** | Every touch | Strangers move and handle authored things without breaking the room | H5 lever, H8 free exploration | Swept collision, stops, sound, captions, Guides. **Move** stays open at H2 to H7 | Open |
-| **Hold and compare** | Before | One earlier light state held and shown on surfaces | H2 and H5 lamp and layer comparisons, as an aid | Artistic judgment, and the [paired tests](../rendering.md#paired-controls-in-motion) with their references | Open |
-| **Public visitor page** | The link | One fixed World opens without an account | H9 lessons about loading and first picture | The independent reader, editions, rights, recovery and rollback. **Edition** stays open at H9 | Open |
+| Consumer in this room | Smallest result worth retaining | What House still proves | Result |
+|---|---|---|---|
+| Hour and opening detent | One daylight sweep with a real reveal miss for H1–3 and H7 | Aperture search, stair well, seasons, cloud and lamps | Open |
+| Screen and formerly clear beam | Opaque edit, shadow and coloured return, repair against fresh for H1–2 | Furniture, many emitters, creator actions, estate Load and Light | Open |
+| Mirror aim and prism roll | Per optic, a finite footprint, exit and recovery for H2, planar reflection for H4/6 | Curved weight, coats, roughness, overlapping panes | Open |
+| Sliding sheet | One measured two-sided strip and edge for H4–5 | Towel, folds, paper response, overlap, wet fabric, leaves | Open |
+| Basin | Shared boundary and, separately, moving reflection if qualified for H6 | Pond bed, silt, banks, plants, impact and ring timing, wind, rain and sound at H6–7 | Open |
+| Window shaft | H5 blocker control and only the qualified thin-air terms | Shutter in the press room, longer paths, heterogeneous mist and the Air seasons at H4–7 | Open |
+| Handles and walking | Separate bounded stops for H5 and Camera reach for H8 | Swept mechanisms, obstruction, Guides, captions, audio and resume | Open |
+| Before and clay | Matched readings and uncertainty masks for H2/5 light comparisons | Actual lamp and layer pairs, independent references and artistic judgement | Open |
+| Receipt and Undo | Installed-work attribution, negative dependency and return after eviction for H1/8 | Joined load, many rooms, creator history, actual Save and recovery | Open |
+| Entry and first edit | Cold handover, admission, rejection and retry evidence for H8/9 | Private custody, separate T4 reader, rights, recovery and rollback | Open |
 
-**What cannot move.** Ten [construction rows](../adoption.md#construction-register) serve the maker of a house: Load, Fit, Face, Seat, Batch, Section, Skin, Climb, Grade and Grove. This room gives them no use, so they stay. Listen stays because M0 is silent. The rest stay for the reasons in the table: curved glass, folded and living materials, air that takes part in the light, weather, a loaded estate, and a visit that survives without the editor.
-
-M0 can shorten the light work in H1, H2, H5 and H6. It cannot remove any return, and it does not touch most of the maker's work.
-
-## Decisions
-
-### Settled
-
-- Audience: the Three.js community first, people building with AI second.
-- Three separate branches, the room above, its materials and seven touches.
-- A light diff on clay and a receipt, never merged.
-- One launch: one room, one link, one straight recording, one evidence page, readable source and one question to the community.
-- M0 comes before House proper. House keeps its own project and its own proofs until M0's are accepted.
-
-### Conditional
-
-| Decision | Preferred | If it fails |
-|---|---|---|
-| Light diff | Clay room with gold and blue | Before and after in the ordinary view, with no claim about amounts |
-| Before | One held settled state | Undo alone |
-| Player | A fixed route in the existing app on the visitor player | A separate page in the same app. No engine package |
-| Walking | A free-move controller owned by Camera. The visitor page shows [Walk as not built yet](../../../../apps/editor/src/lib/visitor/VisitorExploration.svelte) | Today's look-around with a few standing places |
-| Arrival | Prepared light, then live | A still or a plain wait |
-| Water | Ripples from a few simple waves | Still water |
-| Linen | Flat cloth with measured transmission | Frosted glass, described as glass |
-| Dust | Drawn over solved light, error stated | A faint shaft |
-| Slow settling | The receipt appears when it is true | Leave it on request, if waiting spoils the room |
-
-### Waiting for qualified G4
-
-Frame rate and settling targets. How much is kept, by kind of edit. Whether Undo returns the same light. Whether mirror and prism stay smooth in the hand. What moving the camera costs. Accuracy of the first and the settled picture. Memory on the 16 GB reference Mac. Any comparison with other engines. The sentences "only redoes what changed", "looking is free" and "Undo is exact".
-
-### Open dependencies
-
-| Needed | From | Holds up |
-|---|---|---|
-| G4 closed, with its live light stage and integrated audit. On 28 December [the first was not begun and the second not authorized](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/docs/plans/t2-light-and-form/g4-ledger.md#open-items) | G4's owner | Everything that is live |
-| A licence for the repository. It is public and has no licence file, so others may read it and not reuse it | The owner | The promise of source people can learn from and adapt |
-| Permission to redistribute each material map in a public page | The [source drawer](../samples.md) and its records | Launch |
-| The owner's word to publish. `/p` stays inactive and [T4](../../t4-release/README.md) keeps its reader | The owner | Launch |
-| Whether H1's shell and load work may begin while M0 finishes. Default: House waits for M0's launch or its closure | The owner | The start of House |
+Use the [existing construction register](../adoption.md#construction-register) and [dossiers](../roadmap.md). M0 closes no row and removes no return. Keep maker tools, multi-room load, weather, sound and editions in House. Reuse existing Camera, Scene, illumination, scheduling, capacity and visitor boundaries first. No second solver, general editor, SDK, engine extraction, publishing system or speculative format. Every addition has to earn its place through a gesture, a visible reading or recovery here.
 
 ## One session after G4
 
-It checks this design against the finished engine. It does not reopen the programme. Pin the accepted revision first.
+**One engineering reconciliation for both works.** Read the accepted G4 closure, enabled defaults, independent references and integrated Stage and detached Preview results on the pinned tree. Include the actual live and device campaigns, exclusions and owner dispositions. Track revision, fixture, profile, source, harness and evidence separately. If qualification excluded a needed case, record a gap. Do not rerun or redefine G4 here.
 
-1. **Evidence.** Read what G4 accepted. Mark each touch supported, supported with limits, or missing. Ask the same of water resting in slate.
-2. **Light diff.** Confirm the quantity, with focused light in it, at common points on both sides. Choose who reserves "before" and its cost in memory.
-3. **Receipt.** List what the engine really records for each stage. Drop any line it cannot fill honestly.
-4. **Mirror, prism and linen.** Are they smooth in the hand, and what is kept or cast again? How long until the room settles?
-5. **Changing shape and air.** Today a surface that changes shape, a changed glass recipe or changed air [ends live light](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/apps/editor/src/lib/render/live-light/surfaces.ts). Decide whether ripples are worth lifting that. Name the acceptable error for dust.
-6. **Prepared to live.** Can a saved lit room accept an edit without solving again? If not, take the plain wait and move on.
-7. **Words and targets.** Rewrite the public claims to match what was proved. Set targets from evidence. Where there is none, take them from the first playable room: screen, mirror, prism and hour in plain materials.
+Two dated leads are useful. The [interim field](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/apps/editor/src/lib/render/illumination/display-field.ts) and [evictable solves](https://github.com/Biskiq/spatial-sketch-editor/blob/f748780034e839a741217e44628f39ffe455a63e/apps/editor/src/lib/render/diffuse/kept-solves.ts) prompt the ownership questions. The later [live plan](https://github.com/Biskiq/spatial-sketch-editor/blob/a4f6ce2f04974e80a50cd593d92813c01e23c1ce/docs/plans/t2-light-and-form/g4-synthesis.md#cp4-live-illumination) and [closeout contract](https://github.com/Biskiq/spatial-sketch-editor/blob/a4f6ce2f04974e80a50cd593d92813c01e23c1ce/docs/plans/t2-light-and-form/g4-synthesis.md#closeout-contract) describe intended checks. Neither revision establishes delivered coverage.
 
-It returns a list of gaps, the fallbacks accepted, the transfer table brought up to date and one request for authorization. Anything not on that list is outside M0.
+| Decide together | Bring to the decision | Record the answer here and in House |
+|---|---|---|
+| Physical coverage and live response | Map each gesture and its adverse neighbour to the actual qualified route, including focused returns, sheet, contact, shape change, moving eye and reversals. Separate a live picture from a settled field. | Adopt, expose, extend narrowly, substitute or block. Keep H1–7 residuals against [paired controls](../rendering.md#paired-controls-in-motion). |
+| Diff and retention | Locate full terms, signed replacements, correspondence, common footprint cost and uncertainty. Identify the unit retained across the screen edit, the fresh comparison and its final consumer. | Select the least costly passing A/B ownership and attribution path. State which comparisons and claims survive. Missing required evidence stays blocking for launch. |
+| Timing, restoration and capacity | Trace a burst, Undo hit, eviction, loss and first edit after entry. Price competing reads, component extraction, device headroom and publication. | Pin budgets for input, useful, stable, settled, comparison, opening, release and peaks against [in-use requirements](../qualification.md#in-use) and stricter gates on the 16 GB M2, WebGPU, 1280 × 720. Keep H8 scale separate. |
+| Ambition and delivery | Price coupled air, dynamic water, cloth, free walking and prepared arrival against the same visit. Inspect visitor isolation, source licence, map redistribution and accessible alternatives. | Select the launch configuration, residual costs, explicit refusals and safe words. Reserve H9 and T4. No engine comparison or “only computes what changed” by inference. |
+
+Update [House execution](../execution.md), [adoption](../adoption.md), affected returns and this table in the same pass. For each gap give the owning domain, smallest room case, pass or stop criterion, House consumer and obligation left. If only a playable room could answer, assign that check to its first authorized use with a decision rule and a limit fixed **before** judging it. No estimate becomes qualification. Delete redundant proposals. Return one bounded owner decision on acceptance, scope and authorization. Later M0 results update transfer credit and affected evidence only. House starts after launch or explicit closure unless the owner separately authorizes overlap.
 
 ## Done
 
-- With all overlays off, the owner accepts the room as a place worth visiting.
-- A stranger opens the link on the reference Mac, walks, uses all seven touches within their limits and puts the room back. A visitor without WebGPU gets the film and one line saying why.
-- The light diff passes its own traps. Exposure and camera leave it unchanged. An edit that is undone returns to no resolved change. The moved screen, the covered floor and the prism's colour read as the rules say. A sample agrees with an independent reference under House's [measurement rules](../qualification.md#measurement).
-- The receipt matches the engine's own record, expensive cases included.
-- The film is a straight capture. The evidence page gives the method, the limits and the way to repeat it, credits stock Three.js for drawing the room, and names each library.
-- "How this room is built" follows the prism from its record in the scene, to its limits, to the light that answers, with the real files. It promises no kit.
-- Every row of the transfer table reads qualified, fallback or not delivered, with a link.
+The owner can consider launch only when the selected [scope](#scope) passes together.
 
-**How it ends.** When everything needed to launch passes, anything in "can slip" that is not ready takes its fallback and its obligation stays in House. The owner launches or closes M0. If it is closed early, House proceeds with every obligation it has today.
+- **Place and visit.** Owner accepts the room [artistically](../art-direction.md#artistic-qualification) without marks at opening, a miss, a reverse view and after free manipulation. An uncoached visitor finds the first move, predicts where light went, reaches all seven invitations by the selected means, distinguishes light from work, reverses a mistake and reproduces a shared challenge. Check keyboard, touch, reduced motion, narrow crop and the unsupported path.
+- **Evidence.** Pass the optical controls, offscreen and intermediate edit, equal-luminance and intensity controls, matched area and fresh agreement at the spot, spill and protected marks. Camera and exposure leave the diff unchanged. A → B → A returns within the predeclared band. Reject deliberately stale light, missing or doubled focus, swapped side and false reuse. Reconcile receipt to trace, including the expensive case.
+- **Resilience.** Meet the reconciled budgets in the actual visitor build. Check cold start, rapid reversal, cancelled comparison, eviction, allocation refusal, reset during settle and device recovery. No stale install, leaked read, endless wait or unlabelled downgrade. A slow required case remains a failure even with its receipt hidden.
+- **Public record.** Check the one link, recording, repeatable source trail, credits, licence and asset permissions, evidence and invitation against the same release. Resolve every transfer with a link. Owner authorization to publish is separate. If a required case fails, hold launch or explicitly close M0. House keeps every outstanding proof.

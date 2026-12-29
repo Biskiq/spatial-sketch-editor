@@ -1,4 +1,4 @@
-"""Room in metres, X east, Y north, Z up. Run for the sun and prism table. Times are UTC+2."""
+"""Plate coordinates in metres, east / north / up. Display clock is House UTC+01."""
 from phys import *
 W,D,H,T=7.8,5.4,3.6,.35
 bays=[1.85,3.95,6.05];bw=1.6;sill,head=.3,3.0
@@ -33,16 +33,37 @@ def pr(d,roll,n,A=45):
                     o=refr(t,ns[j],n)
                     if o is not None:r.append((i,j,o,-d@ns[i]))
     return r
-if __name__=='__main__':
-    M=np.array([5.8,1.5,1.05]);PR=np.array([3.7,1.5,1.2]);BA=np.array([1.5,2.0,.45])
-    for ut in np.arange(8,16.1,.5):
-        el,az=sun(281,ut);d=sdir(el,az)
-        print(ut+2,round(el,1),round(az,1),'lit m/p/b',lit(M,d),lit(PR,d),lit(BA,d),'floor y %.2f-%.2f drift %.2f'%(sill/-d[2]*d[1],head/-d[2]*d[1],d[0]/d[1]),'basin',[ (w,np.round(q,2).tolist()) for w,q in[hit(BA,d*[1,1,-1])]])
-    el,az=sun(281,11);d=sdir(el,az);print(el,az,d)
-    for roll in range(180,300,5):
-        s=''
-        for l in(.42,.55,.68):
-            for i,j,o,c in pr(d,roll,flint(l)):
-                if (i,j) in((0,1),(1,0)):
-                    w,q=hit(PR,o);s+=f' {int(l*1000)}:{w}({q[0]:.2f},{q[1]:.2f},{q[2]:.2f})'
-        if s:print(roll,s)
+
+# A and B are drawing set-outs. No runtime state or engine measurements here.
+V=lambda *a:np.array(a,float)
+MIR=V(5.65,1.45,1.25)
+PRI=V(1.65,1.8,1.2)
+BAS=(3.0,4.9,1.35,2.25,.45)
+SCR=(V(.5,3.0,0),V(.72,4.2,0),1.85)
+STEP=V(2,.70,0)
+ROLL=195
+DAY=281
+UTC=11
+def prism_section(roll=ROLL):
+    # 45 degree apex, 120 mm altitude. Axis through the centroid.
+    a=radians(roll)
+    axis=V(0,sin(a),cos(a))
+    side=V(0,cos(a),-sin(a))
+    half=.12*tan(pi/8)
+    return (.08*axis,-.04*axis+half*side,-.04*axis-half*side)
+
+def prism_ray(d,l,roll=ROLL):
+    # Sample the middle of the south face. Check the exit is on the finite
+    # north face. Skip other orders, end faces and internal reflections.
+    apex,south,north=prism_section(roll)
+    start=(south+apex)/2
+    angle=radians(roll+67.5)
+    if d@V(0,sin(angle),cos(angle))>=0:return None
+    n=flint(l)
+    inside=refr(d,V(0,sin(angle),cos(angle)),1/n)
+    for i,j,v,_ in pr(d,roll,n):
+        if (i,j)!=(0,1):continue
+        t,u=np.linalg.solve(np.column_stack((inside,apex-north))[1:],(apex-start)[1:])
+        end=start+t*inside
+        if t>0 and 0<u<1 and abs(end[0])<.3:
+            return PRI+start,PRI+end,v,hit(PRI+end,v)
