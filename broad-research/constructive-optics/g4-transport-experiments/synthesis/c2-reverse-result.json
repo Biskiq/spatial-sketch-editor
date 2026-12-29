@@ -1,6 +1,6 @@
 {
   "contract": "g4-cp3c2-reverse-gather-evidence/v1",
-  "commit": "c44087b888387062412b5a4feeab266cb7f93605",
+  "commit": "829ad9a8698ad1b51af903b08017a0c49ac9a505",
   "comparisons": [
     {
       "case": "smooth-sun",
@@ -13,8 +13,8 @@
       "sourceSamples": 256,
       "scatterSamples": 0,
       "footprintOverlaps": 512,
-      "reverseMs": 3.4377920000001723,
-      "pointMs": 6.780874999999924,
+      "reverseMs": 3.5022919999996702,
+      "pointMs": 6.267707999999857,
       "reverse": {
         "mean": [
           57.457484444760134,
@@ -58,8 +58,8 @@
       "sourceSamples": 524288,
       "scatterSamples": 0,
       "footprintOverlaps": 143971,
-      "reverseMs": 409.191875,
-      "pointMs": 2263.639167,
+      "reverseMs": 410.0758329999999,
+      "pointMs": 2256.150916,
       "reverse": {
         "mean": [
           0.21465345464681146,
@@ -103,8 +103,8 @@
       "sourceSamples": 512,
       "scatterSamples": 4096,
       "footprintOverlaps": 6878,
-      "reverseMs": 10.965374999999767,
-      "pointMs": 21.369416000000456,
+      "reverseMs": 10.515833000000384,
+      "pointMs": 21.845750000000407,
       "reverse": {
         "mean": [
           46.12095575020411,

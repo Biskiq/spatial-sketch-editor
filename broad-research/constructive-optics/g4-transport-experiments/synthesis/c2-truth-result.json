@@ -1,6 +1,6 @@
 {
   "contract": "g4-cp3c2-truth-evidence/v1",
-  "commit": "c44087b888387062412b5a4feeab266cb7f93605",
+  "commit": "829ad9a8698ad1b51af903b08017a0c49ac9a505",
   "scene": "mirrorScene (Stage 6a fixture, canonical six-family inventory scene)",
   "budget": {
     "replicates": 8,
@@ -278,43 +278,43 @@
   },
   "costs": {
     "production": {
-      "wallMs": 1271.7164169999996,
-      "allocationWallMs": 723.5104580000002,
-      "continuationTotalMs": 1290.8031250000004,
+      "wallMs": 1197.4816250000003,
+      "allocationWallMs": 665.4592500000003,
+      "continuationTotalMs": 1213.5390419999999,
       "phaseMs": {
-        "admission": 0.48429200000009587,
-        "receivers": 16.196500000000015,
-        "forward": 1202.461625,
-        "field-noise": 4.954083000000537,
-        "reconstruction": 45.739582999999584,
-        "rhs": 15.33258300000034,
-        "coupled-d1": 5.47583399999985
+        "admission": 0.43958299999985684,
+        "receivers": 13.331750000000284,
+        "forward": 1139.7749580000004,
+        "field-noise": 5.324499999999716,
+        "reconstruction": 30.8090830000001,
+        "rhs": 16.621749999999338,
+        "coupled-d1": 7.198959000000286
       },
       "roots": 32768,
       "receiverLeaves": 195,
       "replicates": 8,
       "rootsPerReplicate": 4096,
-      "reconstructionMs": 45.739582999999584
+      "reconstructionMs": 30.8090830000001
     },
     "reference": {
       "runs": 16,
-      "totalWallMs": 23675.734709999997,
-      "meanWallMs": 1479.7334193749998,
-      "maxWallMs": 1849.8750419999997,
+      "totalWallMs": 20972.892622999996,
+      "meanWallMs": 1310.8057889374998,
+      "maxWallMs": 1356.2200830000002,
       "totalRoots": 524288,
       "rootsPerRun": 32768,
-      "meanContinuationTotalMs": 1492.3307760625003
+      "meanContinuationTotalMs": 1323.1888176874993
     },
     "negativeControl": {
-      "wallMs": 1144.0173329999998,
-      "allocationWallMs": 1113.7429999999986,
+      "wallMs": 1110.2920000000013,
+      "allocationWallMs": 983.5632499999992,
       "roots": 32768
     },
     "summary": {
-      "referenceOverProductionWallRatio": 18.61714954175983,
+      "referenceOverProductionWallRatio": 17.514166551824953,
       "referenceOverProductionRootRatio": 16,
-      "productionMsPerRoot": 0.03880970510864257,
-      "referenceMsPerRoot": 0.045157880229949945,
+      "productionMsPerRoot": 0.036544239044189464,
+      "referenceMsPerRoot": 0.04000261807060241,
       "note": "In-process Node worker wall clock on this host, no mounted Canvas/WebGPU display; reference repeats the frozen plan with fresh seeds and charges every run including D1 and continuation overhead."
     }
   },
@@ -11045,5 +11045,5 @@
     "Costs are in-process Node worker wall-clock measurements on this host with no mounted Canvas/WebGPU display and no qualification harness. They are not C3 adoption timings or a performance-gate claim.",
     "Support proof covers the mirrorScene positive fixture, the hidden-mirror negative control and the production strata/reconciliation accounting; it does not replace the full C2c coverage census."
   ],
-  "runAt": "2026-12-29T15:35:03.433Z"
+  "runAt": "2026-12-29T16:45:10.058Z"
 }
