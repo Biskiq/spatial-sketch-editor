@@ -1048,6 +1048,24 @@ describe('WS6 controller single-continuation protocol', () => {
 		}
 	});
 
+	it('counts the first atomic milestone when first light was cancelled', async () => {
+		const harness = controllerHarness({
+			firstLight: () =>
+				({ status: 'cancelled', reason: 'relight-ready', epoch: EPOCH }) as CausticOutcome,
+		});
+		try {
+			harness.controller.read();
+			await until(
+				() => harness.milestoneCalls.length === 2 && !harness.controller.stats().running,
+			);
+			expect(harness.controller.stats().published).toBe(1);
+			expect(harness.controller.stats().ws6FirstLightMs).not.toBeNull();
+			expect(harness.controller.stats().lastStatus).toBe('published');
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
 	it('keeps the legacy path for a canonical client without causticAllocate', async () => {
 		const harness = controllerHarness({ canonical: true, withAllocate: false });
 		try {

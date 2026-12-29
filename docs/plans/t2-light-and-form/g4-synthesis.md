@@ -79,14 +79,14 @@ Use [physical ownership and allocation](#one-estimator), [joint error](#the-fiel
 
 #### Decided before C2 is built
 
-Settled from evidence already in the repository. Nothing here is implemented. All of it is **development evidence**: one realized design for the peaks, eight seeds for the counts. It chooses what to build and when to stop, and qualifies nothing.
+The historical evidence covers one realized peak design and eight seeds for the counts. The [C2 experiments](#c2-evidence-before-implementation) distinguish the existing implementation from changes still to test. All results here steer development only.
 
 **Where the error is.** Peaks from the [replay](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/README.md#where-accuracy-is-lost), counts from the [cold rows](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3c-arms.json), means per run.
 
 | Objective | Missed | What is known | What follows |
 | --- | ---: | --- | --- |
-| Peaks, replayed design | 33 of 39 | Free lamps and moon leave 33. Free forward leaves 18, free gather 27. Free east cohort plus all direct gather leaves 0, worst 0.48× target. | Forward and gather are one piece of work. No peak work on lamps or moon. |
-| The same, if noise only falls | 9, 1, 0 | Amplitude ÷8, ÷16, ÷32 on that cohort. | By draws alone that is 64×, 256×, 1,024× the count. The allocator's ceiling is 64× the default. **More roots cannot do it**. |
+| Peaks, replayed design | 33 of 39 | Free lamps and moon leave 33. Free forward leaves 18, free gather 27. Free east cohort plus all direct gather leaves 0, worst 0.48× target. | Test forward and gather together. Revisit lamps or moon only if current attribution implicates them. |
+| The same, if noise only falls | 9, 1, 0 | Amplitude ÷8, ÷16, ÷32 on that cohort. | Under inverse-square-root scaling those reductions would cost 64×, 256×, 1,024× the draws. Test variance reduction before increasing counts. |
 | Base tiles, patches, footprints, charts | 3,160 of 104,055 · 1,043 of 6,933 · 1,994 of 26,919 · 111 of 399 | The 4× rows still miss 2,547, 883, 1,666 and 96. They also change the method, so this is no slope. Median worst ratios are above 1,000, and some targets are 0. | A tail of dark objectives, not general noise. Sort it by cause before spending on it. Unattributed today. |
 | Interior flux, field noise | 0.8 of 63 · 0.96% against 5% | Met or nearly so in the gallery. Hall misses both (17 of 144, 7.4–8.3%). | Gallery needs no field work. Hall is its own case. |
 | Support | 51 source and caster pairs per run below the evidence rule | Nine pairs unseen across seeds. | Support, not variance. No variance technique clears it. |
@@ -98,8 +98,8 @@ Settled from evidence already in the repository. Nothing here is implemented. Al
 | Order | Family | Prescribed strategy | Stop or change course when |
 | --- | --- | --- | --- |
 | 0 | Attribution | Export every missed objective by physical ID: mean, SE, target, roots that scored, share by source and technique. No estimator change. | The export does not reproduce the published SE and counts exactly. |
-| 1 | Oracle on fresh development seeds | Replace the terms of rows 2 and 3 by their means on at least eight seeds. | Any peak is still missed. Its owner joins the scope **before** kernels are written. |
-| 2 | Sun and sky, pane and block, opposite faces | Clip position over the finite faces, sample direction and wavelength, condition **both** transmissions on their actual probability. Side exits, TIR, reflection and rough tails stay with the general sampler. Integrating area alone is ruled out: it raised total SD from 0.237% to 0.903%. | Variance × time is not at least 10× better on two of the three B controls, paired lower 95%. Or 36 overlaps per draw cost more than they save on real cells. |
+| 1 | Oracle on fresh development seeds | Compare the exact proposed owners with the broader occurrence tags on at least eight seeds as [specified below](#c2-evidence-before-implementation). | A peak survives. Identify its physical contributors and support before choosing a kernel. |
+| 2 | Sun and sky, pane and block | Start with incumbent beams including contact, side exits and eligible reflections. Clip finite faces, sample direction and wavelength and condition each admitted event. Keep the general sampler for unowned histories. Keep area alone as a negative control. In the [isolated plane](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/README.md#can-an-integral-share-the-field-with-points) it raised total SD from 0.237% to 0.903% at the tested counts. | Real fan-out erases savings or independent error regresses. Measure the overlap count on current cells (36 per draw in isolation). Use the B comparison above for the 10× claim. Variance × time only screens variants. |
 | 3 | Direct gather of sun and sky | The same clipping in reverse, over covered area and direction, with disc, upper sky, horizon and ground apart. Built with row 2 on shared aperture prefixes. | Disagreement with resident points beyond joint error, or any score with two owners. Broad sky already lost to sampling once and needs a new reason to return. |
 | 4 | Pairs below the evidence rule | Aimed quota per caster and support, then a proved bounded score. A direct blocker proves nothing about redirected light. | The bound is wider than the objective. The pair then stays `limited`. |
 | 5 | Dark tiles and patches | By the cause that row 0 finds: allocation for variance, a proved floor for negligible flux, a rule from WS6 where the target itself is 0. | The remedy would loosen a target. That needs the owner of the gate. |
@@ -108,6 +108,38 @@ Settled from evidence already in the repository. Nothing here is implemented. Al
 Moving edges use disjoint integration, never a signed proxy (1.11% against 1.73% at 16 draws). SE is taken over whole replicates: independent cells overstated it by 79%.
 
 **What only an experiment can settle.** (1) Whether rows 2 and 3 clear every peak on fresh seeds. (2) What the dark misses are made of. (3) Fan-out and clipping cost on real gallery cells, on the device. (4) How much discovery is shared between forward and gather. (5) Whether Hall fails for the same reasons. Each is an offline replay or an isolated kernel first. None needs a mounted campaign.
+
+#### C2 evidence before implementation
+
+**Start from the incumbent at `99f371596`.** [Continuation](../../../apps/editor/src/lib/render/g4/ws6-caustic-continuation.ts) already discovers planar words for resident-integrated, spectral-first production without fog or weather. The allocation pilot follows a different route. [Beam construction](../../../apps/editor/src/lib/render/g4/planar-words.ts) and the [photon deposit guard](../../../apps/editor/src/lib/render/gpu-photons/wgsl/photons.ts) already cover more than two opposite-face transmissions. Trace both through the actual dispatched source and receiver. An occurrence pair can select candidates, but only matching physical events may suppress a point deposit.
+
+**What the archived peaks constrain.** The [sensitivity replay](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-replay.py) reproduces the stored forward and gather variances at `7b7fb7682`. Each row holds selected fluctuations at zero and keeps their means. East means first caster pane-east, second query block, for sun and sky. Third-query tags describe occurrences. They can include correlated descendants and cannot identify an exit face, lobe or owner.
+
+| Selected forward scores | Selected direct gather | Misses of 39 | Worst SE / target |
+| --- | --- | ---: | ---: |
+| None | None | 33 | 15.741 |
+| East, third query block | All | 8 | 4.905 |
+| East, third query block or wall | All | 6 | 4.905 |
+| East, third query block or plinth | All | 2 | 1.065 |
+| East, solar only | All | 1 | 1.761 |
+| East | Solar only | 6 | 9.219 |
+| East | Sun and sky | 0 | 0.479 |
+
+For each source and leaf let `F` be the selected forward contribution, `D` selected direct gather, and `C,B` their respective remainders. Center each R8 vector after normalizing by the original draw counts. In this recording forward and gather are independent. The variance of the mean at remaining amplitudes `a,b` is `(‖C + aF‖² + ‖B + bD‖²) / 56`. Sum independent source variances, then take the worst leaf against the fixed target. This retains covariance within each stream. With all east and all direct selected, the largest common amplitude clearing this design was **0.0612** (SD ÷16.34). With east fluctuations set to zero, direct SD still had to fall by a factor of 13.93. With direct fluctuations set to zero, east SD had to fall by a factor of 10.96. These are sensitivities of a single realization. They neither predict new-estimator variance nor set acceptance thresholds.
+
+**A discriminating physical case.** The [east fixture probe](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-east.mjs) isolates opaque contact while still inside the block. At 550 nm, the test sun direction, pane 0.04 and block 0.03, contact contributed 0.034006 of 0.055851 modeled plinth-top flux (60.9%). Opposite-face transmission contributed 0.018954. The test's point tracer restricted to contact gave 0.033974 (SE 0.000605, 250,000 launches). Shifting the plinth +2 m in x gave zero contact by both routes while front reflection remained. Preserve contact separately from a completed exit. Repeat with the guard on and off and require the combined answer to recover the reference. This fixture cannot assign the archived plinth-tagged scores.
+
+**Condition the correct event.** Given fixed incident direction, wavelength and sampled normal, the [importance sampler](../../../packages/project-model/src/materials/dielectric.ts) returns a density including the event probability. For each forced solid transmission use `pT × fT × |cos θout| / pdf_joint` with that normal's Fresnel probability. Equivalently use the conditional density `pdf_joint / pT` without a second probability factor. A delta transmission contributes `pT` in this mode. Total internal reflection gives zero transmission and keeps its reflection owner. Condition only where the remaining spatial dependence is integrated or sampled. Carry Beer, refraction, filters and spectral weights exactly once.
+
+The [sheet probe](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-sheet.ts) checks the actual [point law](../../../apps/editor/src/lib/render/g4/forward-scattering.ts) against the planar helper and enumerates the positive-roughness delta orders. For `0 < r ≤ 0.045` the [128-event cap](../../../apps/editor/src/lib/render/gpu-photons/wgsl/sheet.ts) gives untinted transmission `(1−F)/(1+F) × (1−F^128)` and remaining mass `(1−F)F^127` for single-interface Fresnel F. Account for that remainder and filter transmission once. At normal incidence the isolated TT term is 0.9216 versus 0.923077 including the other transmitted orders. Above the boundary retain the actual rough law.
+
+At `r = 0` the filtered point law uses the uncapped series. At cosine 0.001, white RGB, it gives 0.002906 versus 0.001525 from the capped helper. A synthetic constant 0.5 sheet without a colour filter gives 0.5 versus 0.923077 at normal incidence. These are helper counterexamples. [Capture](../../../apps/editor/src/lib/render/optics/capture.ts) supplies a colour for qualified panes. Establish reachability and compare the actual spectral CPU and WGSL paths. For reachable inputs use the matching law or leave the score with its correct general owner. Demonstrate refusal for excluded inputs. Keep this separate from the 0.04 gallery result.
+
+**First code experiment.** On at least eight fresh development seeds, freeze physical probes, design and targets within each comparison. Reproduce counts and SE before intervening. Record the incumbent, unguarded resident points and the proposed exact ownership predicate on point histories. Separate front reflection, contact, exit face, internal order, direct and reflected gather and residuals. Retain zero scores. Verify that selected plus complement recovers the unpartitioned score per root and destination. Compare mean substitution for the exact subset against the broad table above, including forward-only and gather-only changes. If only the broad substitution clears a miss, locate the excluded events. If both miss, inspect the residual and support. If the exact subset clears it, test the real estimator against independent truth and charge its full cost. No substitution establishes bias, support or speed.
+
+Share geometry freely. Where draws are shared, combine all dependent terms within each replicate before computing SE. Add variances only for independent streams. Recompute live targets on actual arms. Follow [terminal checks](../../../apps/editor/src/lib/render/g4/ws6-terminal-checks.ts) for dark objectives. Zero target with positive SE is unsupported. A zero target and zero SE skips a numeric miss but leaves the separate support obligation intact.
+
+#### Existing technique decisions
 
 **ThreeRT** at the [pinned source](https://github.com/meshy-dev/ThreeRT/tree/9424826318df67a8018bb6215e5831b8d5fda47b), MIT, notice to be kept with any ported code.
 

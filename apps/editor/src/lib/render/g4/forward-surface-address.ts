@@ -55,6 +55,7 @@ import { EMPTY_PREFIX_FLAGS, advancePrefixFlags } from './path';
 import type { SamplingPlan } from './sampling-plan';
 import type { QualifiedUnitConversion } from './units';
 import { dispersive, SPECTRAL_BUNDLE_LANES, type SpectralLanes } from './wavelength-lanes';
+import type { PlanarWalkDiagnosticEvent } from './planar-ownership';
 
 export type ForwardSpectralConfig =
 	| {
@@ -447,17 +448,12 @@ export function deriveForwardProducerRecipe(input: {
 					],
 				]
 			: []),
-		...(input.ownedPlanarWords?.length
-			? [
-					[
-						'planar-words-owned/v1',
-						[...input.ownedPlanarWords]
-							.map((w) => `${w.sheetPath ?? ''}\0${w.solidPath}`)
-							.sort(compareCodeUnits),
-					],
-				]
-			: []),
 	]);
+	// `ownedPlanarWords` is an estimator partition, not a sampling or physical law
+	// change. Keeping it out of the recipe key lets the guarded complement and the
+	// unguarded resident points use identical rows/draws for matched comparisons and
+	// for exact per-root conservation. Repair keys still include ownership explicitly
+	// (`kept-paths.ts`, `pilot-repair.ts`) so changed ownership never reuses raw roots.
 	const proposalKey = recipeKey('g4-forward-proposal/v2', [
 		sourceProposalFamily(input.source),
 		opaqueMode,
@@ -730,6 +726,8 @@ export type ForwardWalkState = {
 	rouletteResidual: number;
 	/** Optional per-call ray observer for conservative spatial note marking. */
 	readonly onRay?: (origin: Vec3, direction: Vec3, distance: number) => void;
+	/** Optional physical-event observer for exact planar ownership attribution. */
+	readonly onPhysicalEvent?: (event: PlanarWalkDiagnosticEvent) => void;
 	passivityExcess: number;
 	nonPassiveEvents: number;
 };

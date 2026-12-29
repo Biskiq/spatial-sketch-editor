@@ -25,7 +25,7 @@ import { shadow as cloudShadow } from '../weather/clouds';
 import { dot3 as dot } from './contract';
 import { evaluateForwardSkyField, skyFieldCellOf } from './forward-emission';
 import { scatterForwardSheet } from './forward-scattering';
-import { smoothSheetTransfer } from './planar-words';
+import { isPlanarSheetEligible, smoothSheetTransfer } from './planar-words';
 import type { AdmittedForwardSource } from './forward-source-admission';
 import { nearestRectEmitterHit, type ForwardTransportContext } from './forward-surface-address';
 import {
@@ -319,8 +319,10 @@ function gatherFromSource(
 	const photon = neg(s.direction);
 	const template = group[0]!.hits[dot(photon, n) < 0 ? 0 : 1];
 	const face = template.mediumInterface;
+	// Use the shared planar eligibility so a synthetic unfiltered constant sheet is
+	// never given the Fresnel law here; it stays with the general sheet sampler.
 	const smooth =
-		face.kind === 'thin-sheet'
+		face.kind === 'thin-sheet' && isPlanarSheetEligible(face)
 			? smoothSheetTransfer(entry, face.roughness ?? 0, face.sheetColour ?? null, null)
 			: null;
 
@@ -452,7 +454,7 @@ function gatherEvenSky(
 	const face = seen.hit.mediumInterface;
 	const entryCos = Math.abs(dot(direction, seen.hit.normal as Vec3));
 	const smooth =
-		face.kind === 'thin-sheet'
+		face.kind === 'thin-sheet' && isPlanarSheetEligible(face)
 			? smoothSheetTransfer(entryCos, face.roughness ?? 0, face.sheetColour ?? null, null)
 			: null;
 
@@ -516,7 +518,9 @@ export function gatherAtPoint(
 		const exit = dot(towards, group[0]!.normal);
 		const face = group[0]!.hits[0].mediumInterface;
 		const isSmooth =
-			face.kind === 'thin-sheet' && smoothSheetTransfer(1, face.roughness ?? 0, null, null).smooth;
+			face.kind === 'thin-sheet' &&
+			isPlanarSheetEligible(face) &&
+			smoothSheetTransfer(1, face.roughness ?? 0, null, null).smooth;
 		const aimed =
 			!isSmooth &&
 			Math.abs(exit) > 1e-9 &&
@@ -747,6 +751,7 @@ export function gatherCell(
 			const firstFace = group[0]!.hits[0].mediumInterface;
 			const isSmoothGroup =
 				firstFace.kind === 'thin-sheet' &&
+				isPlanarSheetEligible(firstFace) &&
 				smoothSheetTransfer(1, firstFace.roughness ?? 0, null, null).smooth;
 			if (!isSmoothGroup) gatherFromSource(ctx, source, point, group, lanes, random, work, deposit);
 			const [a, b] = [spread(2, k), spread(3, k)];

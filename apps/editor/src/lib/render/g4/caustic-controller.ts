@@ -969,6 +969,10 @@ export function createCausticController(options: {
 					installAtomic: (candidate, meta) => {
 						if (disposed || controller.signal.aborted || key !== nextKey)
 							return { ok: false, reason: 'stale' };
+						// First-light may have returned a limited outcome instead of publishing.
+						// The first atomic milestone then is this key's first drawn publication;
+						// later milestones for the same key must not count as another first.
+						const alreadyPublishedForKey = current?.key === nextKey;
 						const labels = [...new Set([...candidate.report.labels, meta.progress.state])].sort();
 						const labeled: CausticResidentPublished = {
 							...candidate,
@@ -1006,6 +1010,10 @@ export function createCausticController(options: {
 						lastReport = labeled.report;
 						ws6Progress = meta.progress;
 						ws6Milestones += 1;
+						if (!alreadyPublishedForKey) {
+							published += 1;
+							ws6FirstLightMs = performance.now() - requestedAtMs;
+						}
 						emit(
 							'published',
 							nextKey,

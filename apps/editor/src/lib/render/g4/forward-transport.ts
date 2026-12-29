@@ -67,6 +67,7 @@ import {
 	resumeForwardBranch,
 } from './forward-walk-handlers';
 import type { RootHistoryInput } from './incident-history';
+import type { PlanarWalkDiagnosticEvent } from './planar-ownership';
 import { EMPTY_PREFIX_FLAGS } from './path';
 import { SpectralLanes } from './wavelength-lanes';
 export {
@@ -589,6 +590,7 @@ export function traceForwardRoot(
 		direction: readonly [number, number, number],
 		distance: number,
 	) => void,
+	onPhysicalEvent?: (event: PlanarWalkDiagnosticEvent) => void,
 ): ForwardRootTraceResult {
 	let proposalId: string;
 	let generation: ValidatedForwardGeneration;
@@ -768,6 +770,7 @@ export function traceForwardRoot(
 		passivityExcess: 0,
 		nonPassiveEvents: 0,
 		...(onRay ? { onRay } : {}),
+		...(onPhysicalEvent ? { onPhysicalEvent } : {}),
 	};
 	if (scalarPower === null) ws.labels.add('relative-rgb-ledger');
 

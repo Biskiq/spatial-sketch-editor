@@ -47,6 +47,7 @@ import {
 import { advancePrefixFlags, prefixAllowsIncidentDeposit } from './path';
 import { reflectsBroadly } from './reflected-gather';
 import type { SpectralLanes } from './wavelength-lanes';
+import { isPlanarSheetEligible } from './planar-words';
 
 export const curWalkPower = (ws: ForwardWalkState): number => {
 	const base = ws.scalarPower !== null ? ws.scalarPower : fallbackRelativePower(ws.throughput);
@@ -408,6 +409,12 @@ export function handleOpaqueWalkHit(
 		if (depState === 'unresolved') return false;
 		depositedHere = depState === 'deposited';
 	}
+	ws.onPhysicalEvent?.({
+		kind: 'opaque',
+		path: hit.instancePath,
+		insidePaths: ws.stack.map((entry) => entry.occurrencePath),
+		deposited: depositedHere,
+	});
 
 	const specRes = hasSpecularLobe(shading)
 		? scatterForwardOpaqueSpecular(
@@ -498,6 +505,12 @@ export function handleNonOpaqueWalkHit(
 					lane: lane === 0 ? sheetLane++ : 1_000_000 + lane * 1024 + sheetLane++,
 				}),
 		);
+		ws.onPhysicalEvent?.({
+			kind: 'sheet',
+			path: hit.instancePath,
+			outcome: res.outcome,
+			eligible: isPlanarSheetEligible(face),
+		});
 		if (res.outcome === 'absorbed') {
 			ws.absorbedPower += pBefore * sheetAlb.absorbed;
 			ws.rouletteResidual += pBefore * (sheetAlb.reflected + sheetAlb.transmitted);
@@ -523,7 +536,7 @@ export function handleNonOpaqueWalkHit(
 		if (ws.planarWordStage === 0) {
 			const owned =
 				res.outcome === 'transmit' &&
-				(face.roughness ?? 0) <= 0.045 &&
+				isPlanarSheetEligible(face) &&
 				(ws.ctx.ownedPlanarWords?.some((w) => w.sheetPath === hit.instancePath) ?? false);
 			if (owned) {
 				ws.planarWordStage = 1;
@@ -614,6 +627,15 @@ export function handleNonOpaqueWalkHit(
 			terminateNoDepositWalk(ws, 'absorbed', res.reason);
 			return false;
 		}
+		ws.onPhysicalEvent?.({
+			kind: 'dielectric',
+			path: hit.instancePath,
+			side: hit.side,
+			event: res.event,
+			delta: res.delta,
+			insideAfter: res.nextStack.some((entry) => entry.occurrencePath === hit.instancePath),
+			normal: [hit.normal[0], hit.normal[1], hit.normal[2]],
+		});
 		scaleThroughputAndPower(ws, [res.weight, res.weight, res.weight], res.weight);
 		const pAfter = curWalkPower(ws);
 		if (res.bsdfWeight > 1 + 1e-6) {
