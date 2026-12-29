@@ -7,6 +7,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { chargeCuts } from '$lib/render/g4/kept-cuts';
 import { buildBaseReceivers } from '$lib/render/g4/receiver-base';
 import { cellSizeByArea } from '$lib/render/g4/receiver-areas';
+import {
+	leaveReceiverGeometry,
+	receiverGeometryCache,
+	releaseReceiverGeometry,
+} from '$lib/render/g4/receiver-geometry-cache';
 import { buildV1ReceiverGeometry } from '$lib/render/g4/receiver-v1-geometry';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createSliceClock } from '$lib/render/optics/cooperative';
@@ -60,7 +65,10 @@ function rooms() {
 type Rooms = ReturnType<typeof rooms>;
 
 async function build({ world }: Rooms, maxLeaves = 1e6, cellSizeM = 0.125) {
+	// As the host of the scene has it: every edit leaves the receivers of the World before.
+	receiverGeometryCache(world.scene);
 	await world.install();
+	leaveReceiverGeometry(world.scene);
 	work.done = 0;
 	const base = await buildBaseReceivers(
 		{
@@ -154,6 +162,13 @@ describe('kept cuts', () => {
 		const control = rooms();
 		control.here.block.position.x += 0.11;
 		expect((await build(control, most)).cells).toEqual(moved.cells);
+	});
+
+	it('lets go of all of it with the scene', async () => {
+		const at = rooms();
+		const cold = await build(at);
+		releaseReceiverGeometry(at.world.scene);
+		expect((await build(at)).cut).toBe(cold.cut);
 	});
 
 	it('charges what it keeps, and keeps nothing where there is no room or once it is evicted', async () => {

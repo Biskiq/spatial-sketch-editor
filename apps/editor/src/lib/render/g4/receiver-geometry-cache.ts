@@ -477,7 +477,9 @@ export type ReceiverGeometryCache = ReturnType<typeof receiverGeometryCache>;
 export function releaseReceiverGeometry(scene: OpticalScene): void {
 	releaseCuts(scene);
 	const state = caches.get(scene);
-	if (!state) return;
+	if (state) releaseEntries(state);
+}
+function releaseEntries(state: CacheState): void {
 	for (const entry of state.left) unregisterEntry(entry);
 	state.left = [];
 	if (state.arriving) state.arriving.unwanted = true;
@@ -492,7 +494,7 @@ export function releaseReceiverGeometry(scene: OpticalScene): void {
 
 /**
  * The World was edited. Nothing of the old one is found any more, but its receivers are kept while there
- * is room, in case an undo brings it back.
+ * is room, in case an undo brings it back. So are the cuts of its occurrences, for the next World.
  */
 export function leaveReceiverGeometry(scene: OpticalScene): void {
 	const state = caches.get(scene);
@@ -511,7 +513,7 @@ export function leaveReceiverGeometry(scene: OpticalScene): void {
 		kept.pins = 0;
 		delete kept.slices;
 	}
-	releaseReceiverGeometry(scene);
+	releaseEntries(state);
 	if (kept) {
 		left.push(kept);
 		registerEntry(state, kept, true);
