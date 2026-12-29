@@ -15,6 +15,9 @@ export const PAGE = {
 	shown: 6 + MOMENT_LANES,
 	stride: 9 + MOMENT_LANES,
 } as const;
+/** Numbers of an entry of `Listed`, and of what is known of the power of a part. */
+export const LISTED = 4;
+export const POWER_WORDS = 3;
 /** Least power of a cell, as a share of the brightest, for its response to be shown. */
 export const DARK_POWER = 1e-9;
 
@@ -191,27 +194,96 @@ struct Spread {
 	}
 }
 
+struct Digest {
+	cells: u32,
+	lanes: u32,
+	/** Where the light begins, in words, and how far apart replicates and cells are, in values. */
+	at: u32,
+	replicates: u32,
+	perReplicate: u32,
+	perCell: u32,
+	/** Which light this is, and where the digests of its parts begin. */
+	kind: u32,
+	into: u32,
+}
+@group(0) @binding(0) var<uniform> di: Digest;
+/** Of each cell its part, and its place in that. */
+@group(0) @binding(4) var<storage, read> inPart: array<vec2u>;
+@group(0) @binding(5) var<storage, read_write> digests: array<atomic<u32>>;
+
+/** Mixes four words so that no two inputs have one outcome (pcg4d, twice over). */
+fn stir(v_: vec4u) -> vec4u {
+	var v = v_;
+	for (var k = 0u; k < 2u; k++) {
+		v = v * 1664525u + 1013904223u;
+		v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;
+		v ^= v >> vec4u(16u);
+		v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;
+	}
+	return v;
+}
+/** Adds the light of each cell to the digest of its part, whatever the order. No light adds nothing. */
+@compute @workgroup_size(64) fn digest(${FOLDED}) {
+	let cell = ${PLACE};
+	if (cell >= di.cells) { return; }
+	let own = inPart[cell];
+	var sum = vec4u(0u);
+	for (var r = 0u; r < di.replicates; r++) {
+		for (var lane = 0u; lane < di.lanes; lane++) {
+			let k = di.at + 2u * (r * di.perReplicate + cell * di.perCell + lane);
+			let value = vec2u(light[k], light[k + 1u]);
+			if ((value.x | value.y) == 0u) { continue; }
+			sum += stir(vec4u(value, own.y, (di.kind << 16u) + r * di.lanes + lane));
+		}
+	}
+	let o = di.into + 4u * own.x;
+	for (var w = 0u; w < 4u; w++) { if (sum[w] != 0u) { atomicAdd(&digests[o + w], sum[w]); } }
+}
+
+struct Pick { cells: u32, lanes: u32, picked: u32, _p0: u32 }
+@group(0) @binding(0) var<uniform> pk: Pick;
+@group(0) @binding(1) var<storage, read> allLanes: array<vec2f>;
+@group(0) @binding(4) var<storage, read> pickedCells: array<u32>;
+@group(0) @binding(3) var<storage, read_write> someLanes: array<vec2f>;
+/** Lanes of some cells alone. */
+@compute @workgroup_size(64) fn pick(${FOLDED}) {
+	let idx = ${PLACE};
+	if (idx >= pk.picked * pk.lanes) { return; }
+	let lane = idx / pk.picked;
+	someLanes[idx] = allLanes[lane * pk.cells + pickedCells[idx - lane * pk.picked]];
+}
+
 struct Page {
+	/** How many cells are listed, and the stride of the lanes that they come from. */
 	cells: u32,
 	lanes: u32,
 	/** First value of the page that the lanes fill, and which of its lanes holds the power or NONE. */
 	into: u32,
 	power: u32,
 	dark: f32,
-	_p0: u32, _p1: u32, _p2: u32,
+	stride: u32,
+	_p1: u32, _p2: u32,
 }
 @group(0) @binding(0) var<uniform> pg: Page;
 @group(0) @binding(1) var<storage, read> solved: array<vec2f>;
 @group(0) @binding(2) var<storage, read_write> peak: atomic<u32>;
 @group(0) @binding(3) var<storage, read_write> page: array<f32>;
+/** Where a cell is among the lanes, its row of the page, its part. */
+@group(0) @binding(4) var<storage, read> listed: array<vec4u>;
+/** Of each part the most power of a cell, the most of one that counts as dark, and the least of any other, inverted. */
+@group(0) @binding(5) var<storage, read_write> powers: array<atomic<u32>>;
 
 fn powerOf(cell: u32) -> f32 {
-	let at = solved[pg.power * pg.cells + cell];
+	let at = solved[pg.power * pg.stride + cell];
 	return at.x + at.y;
 }
 @compute @workgroup_size(64) fn findPeak(${FOLDED}) {
 	let g = vec2u(${PLACE}, 0u);
-	if (g.x < pg.cells) { atomicMax(&peak, bitcast<u32>(max(0., powerOf(g.x)))); }
+	if (g.x >= pg.cells) { return; }
+	let own = listed[g.x];
+	let power = bitcast<u32>(max(0., powerOf(own.x)));
+	atomicMax(&peak, power);
+	atomicMax(&powers[${POWER_WORDS}u * own.z], power);
 }
 /**
  * Rounds solved lanes into a page; a response is kept where its cell has power. The lane of the power
@@ -220,34 +292,69 @@ fn powerOf(cell: u32) -> f32 {
 @compute @workgroup_size(64) fn fillPage(${FOLDED}) {
 	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= pg.cells) { return; }
+	let own = listed[g.x];
+	let row = own.y * ${PAGE.stride}u;
 	var lit = true;
 	if (pg.power == 0xfffffffeu) {
-		lit = page[g.x * ${PAGE.stride}u + ${PAGE.moments + 3}u] > 0.;
+		lit = page[row + ${PAGE.moments + 3}u] > 0.;
 	} else if (pg.power != 0xffffffffu) {
-		lit = powerOf(g.x) > pg.dark * bitcast<f32>(atomicLoad(&peak));
+		let power = max(0., powerOf(own.x));
+		lit = power > pg.dark * bitcast<f32>(atomicLoad(&peak));
+		if (lit) { atomicMax(&powers[${POWER_WORDS}u * own.z + 2u], ~bitcast<u32>(power)); }
+		else { atomicMax(&powers[${POWER_WORDS}u * own.z + 1u], bitcast<u32>(power)); }
 	}
 	for (var l = 0u; l < pg.lanes; l++) {
-		let value = solved[l * pg.cells + g.x];
-		page[g.x * ${PAGE.stride}u + pg.into + l] = select(0., value.x + value.y, lit);
+		let value = solved[l * pg.stride + own.x];
+		page[row + pg.into + l] = select(0., value.x + value.y, lit);
 	}
 }
 
-struct Squares { cells: u32, lanes: u32, oneBits: u32, _p0: u32 }
+/** A page is two runs of rows, the first of which may be that of an earlier World. */
+@group(0) @binding(1) var<storage, read> pageIn: array<f32>;
+@group(0) @binding(7) var<storage, read> pageBefore: array<f32>;
+/** Of each cell its row in the first run, with the highest bit set in the second; all bits for a dark one. */
+@group(0) @binding(6) var<storage, read> places: array<u32>;
+fn valueAt(place: u32, lane: u32) -> f32 {
+	if (place == 0xffffffffu) { return 0.; }
+	if ((place & 0x80000000u) != 0u) { return pageIn[(place & 0x7fffffffu) * ${PAGE.stride}u + lane]; }
+	return pageBefore[place * ${PAGE.stride}u + lane];
+}
+
+struct Carry { rows: u32, _p0: u32, _p1: u32, _p2: u32 }
+@group(0) @binding(0) var<uniform> ca: Carry;
+/** Takes over values of an earlier World: by row where they were, and which groups of lanes. */
+@compute @workgroup_size(64) fn carry(${FOLDED}) {
+	let id = ${PLACE};
+	if (id >= ca.rows) { return; }
+	let own = listed[id];
+	for (var l = 0u; l < ${PAGE.stride}u; l++) {
+		let group = select(select(1u, 2u, l >= ${PAGE.moments}u), 4u, l >= ${PAGE.shown}u);
+		if ((own.z & group) != 0u) { page[own.x * ${PAGE.stride}u + l] = valueAt(own.y, l); }
+	}
+}
+
+struct Squares { cells: u32, lanes: u32, oneBits: u32, parts: u32 }
 @group(0) @binding(0) var<uniform> sq: Squares;
 @group(0) @binding(1) var<storage, read> squared: array<vec2f>;
 @group(0) @binding(3) var<storage, read_write> squareSums: array<vec2f>;
+/** Where the cells of each part begin, and after the last one end; then of each where it is among the lanes and in all. */
+@group(0) @binding(4) var<storage, read> partCells: array<u32>;
 
-/** Area times square of each lane, over all cells. */
+/** Area times square over all lanes, of the cells of each part. */
 @compute @workgroup_size(64) fn squares(${FOLDED}) {
-	let g = vec2u(${PLACE}, 0u);
-	if (g.x >= sq.lanes) { return; }
+	let part = ${PLACE};
+	if (part >= sq.parts) { return; }
 	let one = bitcast<f32>(sq.oneBits);
 	var sum = vec2f(0.);
-	for (var i = 0u; i < sq.cells; i++) {
-		let v = squared[g.x * sq.cells + i];
-		sum = dfAdd(sum, dfMul(areas[i].xy, dfMul(v, v, one), one), one);
+	for (var k = partCells[part]; k < partCells[part + 1u]; k++) {
+		let own = sq.parts + 1u + 2u * k;
+		let area = areas[partCells[own + 1u]].xy;
+		for (var l = 0u; l < sq.lanes; l++) {
+			let v = squared[l * sq.cells + partCells[own]];
+			sum = dfAdd(sum, dfMul(area, dfMul(v, v, one), one), one);
+		}
 	}
-	squareSums[g.x] = sum;
+	squareSums[part] = sum;
 }
 
 @group(0) @binding(4) var<storage, read> shown: array<f32>;
@@ -266,16 +373,15 @@ struct Squares { cells: u32, lanes: u32, oneBits: u32, _p0: u32 }
 
 struct Blend { cells: u32, gain: f32, lane: u32, _p0: u32 }
 @group(0) @binding(0) var<uniform> bl: Blend;
-@group(0) @binding(1) var<storage, read> pageIn: array<f32>;
 @group(0) @binding(2) var<storage, read_write> irradiance: array<f32>;
 
 /** Adds three values a cell of one source, from \`lane\` on, to those of all. */
 @compute @workgroup_size(64) fn blend(${FOLDED}) {
 	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= bl.cells) { return; }
-	for (var c = 0u; c < 3u; c++) {
-		irradiance[3u * g.x + c] += bl.gain * pageIn[g.x * ${PAGE.stride}u + bl.lane + c];
-	}
+	let place = places[g.x];
+	if (place == 0xffffffffu) { return; }
+	for (var c = 0u; c < 3u; c++) { irradiance[3u * g.x + c] += bl.gain * valueAt(place, bl.lane + c); }
 }
 
 struct Show { cells: u32, gain: f32, first: u32, cellsAt: u32, bandsAt: u32, _p0: u32, _p1: u32, _p2: u32 }
@@ -298,20 +404,20 @@ struct Show { cells: u32, gain: f32, first: u32, cellsAt: u32, bandsAt: u32, _p0
 	var held = patchLight[o];
 	if (sh.first == 1u) { held = vec4f(0., 0., 0., f32(viewCells[g.x].z)); }
 	if (row != 0xffffffffu) {
-		let at = row * ${PAGE.stride}u;
-		let m = at + ${PAGE.moments}u;
+		let at = places[row];
+		let m = ${PAGE.moments}u;
 		if (viewCells[g.x].y == 1u) {
 			// An uncoupled matte surface shows the irradiance itself.
-			let seen = vec3f(pageIn[at + 3u], pageIn[at + 4u], pageIn[at + 5u]);
-			let whole = vec3f(pageIn[at], pageIn[at + 1u], pageIn[at + 2u]);
+			let seen = vec3f(valueAt(at, 3u), valueAt(at, 4u), valueAt(at, 5u));
+			let whole = vec3f(valueAt(at, 0u), valueAt(at, 1u), valueAt(at, 2u));
 			held += vec4f(sh.gain * matteRho[g.x].xyz * (whole - seen), 0.);
 		} else {
-			held += vec4f(sh.gain * vec3f(pageIn[m], pageIn[m + 1u], pageIn[m + 2u]), 0.);
+			held += vec4f(sh.gain * vec3f(valueAt(at, m), valueAt(at, m + 1u), valueAt(at, m + 2u)), 0.);
 		}
 		for (var q = 0u; banded && q < 9u; q++) {
 			var add = vec4f(0.);
 			for (var k = 0u; k < 4u; k++) {
-				add[k] = sh.gain * bandWorth[(4u * q + k) / 3u] * pageIn[m + 4u + 4u * q + k];
+				add[k] = sh.gain * bandWorth[(4u * q + k) / 3u] * valueAt(at, m + 4u + 4u * q + k);
 			}
 			let b = sh.bandsAt + 9u * g.x + q;
 			if (sh.first == 1u) { patchLight[b] = add; } else { patchLight[b] += add; }

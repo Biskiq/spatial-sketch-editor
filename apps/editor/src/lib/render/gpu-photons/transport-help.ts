@@ -7,7 +7,7 @@ import type { OpticalCapacity } from '../optics/capacity';
 import { createGpuGatherTracer } from './gather-tracer';
 import { createGpuPhotonTracer } from './photon-tracer';
 import { openDevice } from '../gpu-view/device';
-import { createLightSolverOpener } from './resident-light';
+import { createLightSolverOpener, type ResidentLightSolver } from './resident-light';
 import { createGpuPilotSums, type PilotSumsStatus } from './pilot-sums';
 import { createGpuResidentPhotons, type ResidentPhotonStatus } from './resident-photons';
 import { createGpuLaneHelper } from './resident-reconstruct-gpu';
@@ -24,6 +24,8 @@ export function createGpuTransport(options: {
 			readonly gatherCellsKept: number;
 			readonly gatherCellsAgain: number;
 			readonly pilots: PilotSumsStatus;
+			/** What was solved of the light, and what stayed; `null` before there is any. */
+			readonly light: ReturnType<ResidentLightSolver['status']> | null;
 			/** Tables of the World that all kernels here share. */
 			readonly tables: ReturnType<typeof sharedTableCounts>;
 		};
@@ -33,11 +35,13 @@ export function createGpuTransport(options: {
 	const resident = createGpuResidentPhotons(options);
 	const pilotSums = createGpuPilotSums(options);
 	const lanes = createGpuLaneHelper(options);
-	const lightSolver = createLightSolverOpener({
+	const openSolver = createLightSolverOpener({
 		...options,
 		device: options.device ?? openDevice,
 		reconstructor: lanes.reconstructor,
 	});
+	let solver: ResidentLightSolver | null = null;
+	const lightSolver = async () => (solver = (await openSolver()) ?? solver);
 	return {
 		lightSolver,
 		begin: photons.begin,
@@ -57,6 +61,7 @@ export function createGpuTransport(options: {
 			resident.release();
 			pilotSums.release();
 			lanes.release();
+			solver?.clear();
 		},
 		refused: () => photons.status().refused ?? gathering.status().refused,
 		residentStatus() {
@@ -66,6 +71,7 @@ export function createGpuTransport(options: {
 				gatherCellsKept: kept,
 				gatherCellsAgain: asked - kept,
 				pilots: pilotSums.status(),
+				light: solver?.status() ?? null,
 				tables: sharedTableCounts(),
 			};
 		},

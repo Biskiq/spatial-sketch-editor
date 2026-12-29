@@ -162,6 +162,7 @@ const FORGET = [
 	['ordinary-rays', 'diffuse/engine', 'let previous = prior && prior.optionsKey === optionsKey ? prior : null;', 'let previous = prior && prior.optionsKey === optionsKey && !(request.changes.length && !REFUSE(true)) ? prior : null;'],
 	['ordinary-solves', 'diffuse/kept-solves', 'const found = left.find(({ kept }) => kept.key === key)?.kept;', 'REFUSE(left.some(({ kept }) => kept.key === key)); const found = undefined as KeptSolve<Told> | undefined;'],
 	['links', 'diffuse/kept-links', 'if (JSON.stringify(now.fog) !== before.medium) return same;', 'REFUSE(true); if (before) return same;'],
+	['light', 'gpu-photons/resident-light', 'const earlier = recent.map((one) =>', 'REFUSE(recent.length); const earlier = ([] as typeof recent).map((one) =>'],
 	['restrictions', 'gpu-photons/kept-restrictions', 'if (at < 0) return null;', 'if (at < 0) return null; REFUSE(true); drop(kept[at]!); return null;'],
 ];
 const forgotten = new Set();

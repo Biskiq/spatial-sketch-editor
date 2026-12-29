@@ -26,7 +26,7 @@ import type { PhotonProblem } from './problem';
 import { gatherAfterFaults, gatherRepaired } from './kept-gather';
 import { manySheets } from './many-sheets';
 import { pilotDecisions, pilotsCompared, pilotsKept } from './pilots';
-import { gatheredMoments, residentCompared, residentLit, domainOfDimCells, residentRepaired } from './resident';
+import { gatheredMoments, residentCompared, residentLit, residentLitEdited, domainOfDimCells, residentRepaired } from './resident';
 
 const BLOCK = 256;
 const FIELDS = [
@@ -518,6 +518,12 @@ Object.assign(window, {
 	lit: async (name: string, roots: number) => {
 		const { scene, setup } = await worldOf(name);
 		return residentLit(scene, setup, roots);
+	},
+	async litEdited(name: string, roots: number) {
+		const world = await worldOf(name);
+		const opened = [];
+		for (const { name: edit, update, setup } of [{ name: 'before', update: world.update, setup: world.setup }, ...world.edits]) opened.push({ name: edit, ...(await openWorld(update, setup)) });
+		return residentLitEdited(opened, roots);
 	},
 	pilotDecisions,
 	async keptPilots(name: string) {

@@ -22,10 +22,10 @@ import { helmert } from '$lib/render/g4/ws6-field-noise';
 import { createGpuGatherTracer } from '$lib/render/gpu-photons/gather-tracer';
 import { PAGE } from '$lib/render/gpu-photons/wgsl/resident-light';
 import { terminalMomentsOf } from '$lib/render/g4/resident-solve';
-import { createResidentLightSolver, type LightSlot, type ResidentSourceLight } from '$lib/render/gpu-photons/resident-light';
+import { createResidentLightSolver, type LightSlot, type ResidentLight, type ResidentLightSolver, type ResidentSourceLight } from '$lib/render/gpu-photons/resident-light';
 import { createGpuNeumannReconstructor, packWs6OperatorForGpu } from '$lib/render/gpu-photons/resident-reconstruct-gpu';
 import { i53ToLimbs, residentQuantum } from '$lib/render/g4/resident-pages';
-import { openDevice, USAGE } from '$lib/render/gpu-view/device';
+import { type GpuDevice, openDevice, USAGE } from '$lib/render/gpu-view/device';
 import { CELL } from '$lib/render/gpu-view/receiver-pack';
 import { drainSteps } from '$lib/render/optics/cooperative';
 import type { OpticalScene } from '$lib/render/optics/scene';
@@ -397,9 +397,34 @@ export function gatheredMoments(block: GatherBlock, setup: GatherSetup, _request
  * The light of a solve that never leaves the GPU, against the same integers brought here, added in
  * doubles and reconstructed by the CPU: every page, the sums of slots and the noise of the field.
  */
-export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup, roots: number) {
-	const asked = await askedOf(scene, setup);
+/** Numbers of two solves of one light that are not the same to the last bit. */
+async function unlikeLight(a: ResidentLight, b: ResidentLight): Promise<number> {
+	const differ = (one: Float32Array | null, other: Float32Array | null) => {
+		if (!one || !other || one.length !== other.length) return Infinity;
+		const [mine, theirs] = [one, other].map((all) => new Uint32Array(all.buffer, all.byteOffset, all.length));
+		return mine!.reduce((sum, word, i) => sum + (word === theirs![i] ? 0 : 1), 0);
+	};
+	const told = (light: ResidentLight) =>
+		JSON.stringify([light.noise, [...light.pages].map(([id, { checks }]) => [id, checks]), [...light.tallies].map(([id, all]) => [id, ...Object.values(all).map((own) => own && Array.from(own))])]);
+	let sum = told(a) === told(b) ? 0 : 1;
+	for (const id of a.pages.keys()) sum += differ(await a.read(id), await b.read(id));
+	return sum + differ(await a.readIrradiance(), await b.readIrradiance()) + differ(await a.readShown(), await b.readShown());
+}
+
+/** Lights of one World after the other, all by one solver, against one that saw none of the others. */
+export async function residentLitEdited(states: readonly { name: string; scene: OpticalScene; setup: ForwardTracerSetup }[], roots: number) {
 	const device = (await openDevice())!;
+	const ops = await createResidentFieldGpuOps(device);
+	const chain = { device, solver: await createResidentLightSolver(device, ops, await createGpuNeumannReconstructor(device)), held: [] as ResidentLight[] };
+	const out = [];
+	for (const { name, scene, setup } of states) out.push({ edit: name, ...(await residentLit(scene, setup, roots, chain)) });
+	for (const light of chain.held) light.letGo();
+	return out;
+}
+
+export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup, roots: number, chain?: { device: GpuDevice; solver: ResidentLightSolver; held: ResidentLight[] }) {
+	const asked = await askedOf(scene, setup);
+	const device = chain?.device ?? (await openDevice())!;
 	const photons = createGpuResidentPhotons({ device: async () => device });
 	const session = photons.begin({ scene, ...asked });
 	if (!(await session.ready)) return { refused: photons.status().refused };
@@ -503,7 +528,8 @@ export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup
 	}
 
 	const ops = await createResidentFieldGpuOps(device);
-	const solver = await createResidentLightSolver(device, ops, await createGpuNeumannReconstructor(device));
+	const anew = async () => createResidentLightSolver(device, ops, await createGpuNeumannReconstructor(device));
+	const solver = chain?.solver ?? (await anew());
 	const sourceIds = contexts.map(({ source }) => source.sourceId).filter((id) => session.accepts(id));
 	const created = drainSteps(
 		ws6FieldOperatorSteps({
@@ -594,9 +620,82 @@ export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup
 		lanes.push([...field, ...moment]);
 	}
 	const started = performance.now();
-	const solved = await solver.solve({ areasM2: areas, replicates, signed: [true, true, true], sources: lights, slots, whole: true, noise: true, stopped: () => false });
+	const names = leaves.map(({ cellId }) => cellId);
+	const solve = async (by: ResidentLightSolver, sources: readonly ResidentSourceLight[]) => {
+		const light = await by.solve({ names, areasM2: areas, replicates, signed: [true, true, true], sources, slots, whole: true, noise: true, stopped: () => false });
+		if (!light || 'refused' in light) throw new Error(light?.refused ?? 'stopped');
+		return light;
+	};
+	const solved = await solve(solver, lights);
 	const gpuMs = performance.now() - started;
-	if (!solved || 'refused' in solved) return { refused: solved?.refused ?? 'stopped' };
+	const end = () => {
+		for (const { photons: parts } of lights) for (const { kept } of parts) kept.letGo();
+		planes?.letGo();
+		rows?.held.end();
+		kept?.held.end();
+		session.end();
+		photons.release();
+	};
+	if (chain) {
+		const fresh = await solve(await anew(), lights);
+		const differ = await unlikeLight(solved, fresh);
+		chain.held.push(solved);
+		const work = { mine: solved.work, fresh: fresh.work, bytes: solved.bytes, freshBytes: fresh.bytes };
+		fresh.letGo();
+		end();
+		return { differ, cells: n, sources: sourceIds.length, parts: operator.compCount, ms: gpuMs, ...work };
+	}
+	/** What a solver that knows the light before makes of an edit, against one that knows none. */
+	const edits: { edit: string; differ: number; work: ResidentLight['work']; ms: number; left?: number; evictions?: number; stayingBytes?: number; leftAtLast?: number }[] = [];
+	const other = (source: ResidentSourceLight, cell: number, planarTo: number, extraTo: number): ResidentSourceLight => {
+		const words = source.planar!.words.slice();
+		words.set(i53ToLimbs(planarTo), 6 * cell);
+		const values = source.extraMoments!.values.slice();
+		values[3] = extraTo;
+		return { ...source, planar: { ...source.planar!, words }, extraMoments: { ...source.extraMoments!, values } };
+	};
+	for (const [edit, sources] of [
+		['nothing changed', lights],
+		['light on a cell', lights.map((own, k) => (k ? own : other(own, 5, 123456789, 2.5)))],
+		['undone', lights],
+		['a cell so bright that others count as dark', lights.map((own, k) => (k ? own : other(own, 5, 123456789, 1e12)))],
+		['and none as bright any more', lights],
+		['other weights', lights.map((own) => ({ ...own, planar: { ...own.planar!, draws: 32 } }))],
+	] as const) {
+		const from = performance.now();
+		const mine = await solve(solver, sources);
+		const ms = performance.now() - from;
+		const theirs = await solve(await anew(), sources);
+		edits.push({ edit, differ: await unlikeLight(mine, theirs), work: mine.work, ms });
+		mine.letGo();
+		theirs.letGo();
+	}
+	// Lights that nobody holds any more stay as long as nothing else has need of their room.
+	const capacity = createOpticalCapacity({ gpu: 2 ** 31, cpu: 2 ** 31 });
+	const staying = await createResidentLightSolver(device, await createResidentFieldGpuOps(device, capacity), await createGpuNeumannReconstructor(device), capacity);
+	const settledBytes = async () => {
+		await device.queue.onSubmittedWorkDone();
+		await capacity.settled();
+		await new Promise((done) => setTimeout(done, 50));
+		return capacity.held().gpu;
+	};
+	(await solve(staying, lights)).letGo();
+	const stayingBytes = await settledBytes();
+	for (const edit of ['let go of by everybody', 'evicted']) {
+		if (edit === 'evicted') {
+			const room = capacity.reserve('somebody-else', { gpu: 2 ** 31 - 1024, cpu: 0 }, 'job-scratch', 0, true);
+			room?.release();
+		}
+		const left = await settledBytes();
+		const { evictions } = capacity.stats();
+		const from = performance.now();
+		const mine = await solve(staying, lights);
+		const ms = performance.now() - from;
+		edits.push({ edit, differ: await unlikeLight(mine, solved), work: mine.work, ms, left, evictions, stayingBytes });
+		mine.letGo();
+	}
+	staying.clear();
+	edits.at(-1)!.leftAtLast = await settledBytes();
 	const cpuFrom = performance.now();
 	const reconstruct = (densities: readonly Float64Array[]) => {
 		const out: Float64Array[] = [];
@@ -706,11 +805,6 @@ export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup
 	}
 	regained.letGo();
 	solved.letGo();
-	for (const { photons: parts } of lights) for (const { kept } of parts) kept.letGo();
-	planes?.letGo();
-	rows?.held.end();
-	kept?.held.end();
-	session.end();
-	photons.release();
-	return { worst, noise, cells: n, sources: sourceIds.length, gathered: gathered.length, gpuMs, cpuMs, rowsMs: rows?.ms, keptMs: kept?.ms, mapped, checks: [...solved.pages.values()].flatMap(({ checks }) => checks).filter(({ ok }) => !ok).length };
+	end();
+	return { worst, edits, work: solved.work, parts: operator.compCount, noise, cells: n, sources: sourceIds.length, gathered: gathered.length, gpuMs, cpuMs, rowsMs: rows?.ms, keptMs: kept?.ms, mapped, checks: [...solved.pages.values()].flatMap(({ checks }) => checks).filter(({ ok }) => !ok).length };
 }

@@ -354,6 +354,8 @@ export function verifyLaneComponentsFp64(input: {
  * - `forwardStep`: `next[l, i] = (1 + tau) * now[l, i] - B * now[l, i]` (computes `(I + D) x`)
  * - `verifyLane`: computes per-lane max residual, max RHS, massIn, massOut, minVal, nonFinite
  */
+/** Numbers told of a component: residual, drift, light before and after and its size as pairs, least value. */
+export const PART_WORDS = 9;
 export const RECONSTRUCT_NEUMANN_WGSL = /* wgsl */ `
 struct RecUniforms {
 	cellCount: u32,
@@ -456,7 +458,8 @@ struct VerifyUniforms {
 	compCellStartOff: u32,
 	compCellIdxOff: u32,
 	oneBits: u32,
-	_p1: u32,
+	/** Of so many lanes, from the first on, every component is told of by itself. */
+	told: u32,
 }
 
 @group(0) @binding(0) var<uniform> vu: VerifyUniforms;
@@ -467,6 +470,8 @@ struct VerifyUniforms {
 @group(0) @binding(5) var<storage, read> vReconstructedRhs: array<vec2f>;
 /** Per-lane verification summary (10 f32): [maxResInf, maxCompDrift, massInHi, massInLo, massOutHi, massOutLo, absMassInHi, absMassInLo, minVal, badFlags]. */
 @group(0) @binding(6) var<storage, read_write> vSummary: array<f32>;
+/** The same but for the flags, \`[lane][component]\`. */
+@group(0) @binding(7) var<storage, read_write> vParts: array<f32>;
 
 var<workgroup> wgMaxResInf: array<f32, 64>;
 var<workgroup> wgMaxCompDrift: array<f32, 64>;
@@ -501,6 +506,9 @@ var<workgroup> wgBad: array<f32, 64>;
 		var cMaxRes = 0.0f;
 		var cMaxRhs = 0.0f;
 		var cAnyNonZero = false;
+		var cMinVal = 1e38f;
+		var cDrift = 0.0f;
+		var cResInf = 0.0f;
 		for (var k = cStart; k < cEnd; k++) {
 			let i = vOpU32[vu.compCellIdxOff + k];
 			let area = vOpDf[vu.areaOff + i];
@@ -510,7 +518,7 @@ var<workgroup> wgBad: array<f32, 64>;
 			let lVal = li.x + li.y;
 			let xVal = xi.x + xi.y;
 			if (!(xVal == xVal) || abs(xVal) > 1e30 || !(lVal == lVal) || abs(lVal) > 1e30) { bad = 1.0; }
-			if (xVal < minVal) { minVal = xVal; }
+			if (xVal < cMinVal) { cMinVal = xVal; }
 			if (lVal != 0.0 || xVal != 0.0) { cAnyNonZero = true; }
 			let mIn = dfMul(area, li, one);
 			let mOut = dfMul(area, xi, one);
@@ -528,10 +536,23 @@ var<workgroup> wgBad: array<f32, 64>;
 		if (cAnyNonZero) {
 			let cScale = max(1e-30, cAbsMassIn.x + cAbsMassIn.y);
 			let cDiffDf = dfSub(cMassOut, cMassIn, one);
-			let cDrift = abs(cDiffDf.x + cDiffDf.y) / cScale;
+			cDrift = abs(cDiffDf.x + cDiffDf.y) / cScale;
 			if (cDrift > maxCompDrift) { maxCompDrift = cDrift; }
-			let cResInf = select(cMaxRes, cMaxRes / cMaxRhs, cMaxRhs > 0.0);
+			cResInf = select(cMaxRes, cMaxRes / cMaxRhs, cMaxRhs > 0.0);
 			if (cResInf > maxResInf) { maxResInf = cResInf; }
+		}
+		minVal = min(minVal, cMinVal);
+		if (lane < vu.told) {
+			let at = (lane * vu.compCount + ci) * ${PART_WORDS}u;
+			vParts[at] = cResInf;
+			vParts[at + 1u] = cDrift;
+			vParts[at + 2u] = cMassIn.x;
+			vParts[at + 3u] = cMassIn.y;
+			vParts[at + 4u] = cMassOut.x;
+			vParts[at + 5u] = cMassOut.y;
+			vParts[at + 6u] = cAbsMassIn.x;
+			vParts[at + 7u] = cAbsMassIn.y;
+			vParts[at + 8u] = cMinVal;
 		}
 		massIn = dfAdd(massIn, cMassIn, one);
 		massOut = dfAdd(massOut, cMassOut, one);
@@ -593,6 +614,8 @@ export type GpuNeumannReconstructResult = {
 	readonly gpuSolvedDf?: GpuBuffer;
 	/** What that buffer is charged with: whoever takes the one lets go of both. */
 	readonly gpuLease?: CapacityLease | null;
+	/** `[lane][component][PART_WORDS]` of the lanes that were asked for. */
+	readonly parts?: Float32Array;
 };
 
 export type GpuNeumannReconstructor = {
@@ -610,6 +633,8 @@ export type GpuNeumannReconstructor = {
 		readonly nonnegative: readonly boolean[];
 		readonly readback?: boolean;
 		readonly keepOnGpu?: boolean;
+		/** So many lanes, from the first on, whose components are told of one by one. */
+		readonly told?: number;
 	}): Promise<GpuNeumannReconstructResult | null>;
 	/** Destroy cached operator buffers and release their capacity lease. */
 	release(): void;
@@ -836,6 +861,7 @@ export async function createGpuNeumannReconstructor(
 			nonnegative,
 			readback = true,
 			keepOnGpu = false,
+			told = 0,
 		}) {
 			if (!operator.allSeriesEligible || operator.cellCount === 0 || laneCount <= 0) return null;
 			// Zero-lane short-circuit: identically zero CPU-supplied lanes require zero GPU dispatches and zero readbacks!
@@ -870,13 +896,15 @@ export async function createGpuNeumannReconstructor(
 			const dfBytes = Math.max(16, totalElems * 8);
 			const stepUniformBytes = (operator.maxTerms + 1) * STEP_UNIFORM_STRIDE;
 			const summaryBytes = Math.max(40, laneCount * 10 * 4);
+			const partBytes = Math.max(16, told * operator.compCount * PART_WORDS * 4);
 			const peakGpuBytes =
 				(gpuLightDf ? 0 : dfBytes) +
 				(keepOnGpu ? 2 : 3) * dfBytes +
 				(readback ? dfBytes : 0) +
 				stepUniformBytes +
 				32 +
-				2 * summaryBytes;
+				2 * summaryBytes +
+				(told ? 2 : 1) * partBytes;
 			const peakCpuBytes =
 				(gpuLightDf ? 0 : dfBytes) + (readback ? dfBytes : 0) + summaryBytes + stepUniformBytes;
 			const scratchLease =
@@ -912,6 +940,7 @@ export async function createGpuNeumannReconstructor(
 				let verifyUniformsBuf!: GpuBuffer;
 				let summaryBuf!: GpuBuffer;
 				let summaryReadBuf!: GpuBuffer;
+				let partsBuf!: GpuBuffer;
 				let solvedReadBuf = null as GpuBuffer | null;
 
 				const rw = USAGE.storage | USAGE.from | USAGE.to;
@@ -931,8 +960,9 @@ export async function createGpuNeumannReconstructor(
 					});
 					verifyUniformsBuf = device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.to });
 					summaryBuf = device.createBuffer({ size: summaryBytes, usage: rw });
+					partsBuf = device.createBuffer({ size: partBytes, usage: rw });
 					summaryReadBuf = device.createBuffer({
-						size: summaryBytes,
+						size: summaryBytes + (told ? partBytes : 0),
 						usage: USAGE.read | USAGE.to,
 						label: 'gpu-reconstruct:verify-summary',
 					});
@@ -943,6 +973,7 @@ export async function createGpuNeumannReconstructor(
 						stepUniformsBuf,
 						verifyUniformsBuf,
 						summaryBuf,
+						partsBuf,
 						summaryReadBuf,
 					);
 					if (readback) {
@@ -1017,7 +1048,7 @@ export async function createGpuNeumannReconstructor(
 						opBufs.compCellStartOff,
 						opBufs.compCellIdxOff,
 						ONE_F32_BITS,
-						0,
+						told,
 					),
 				);
 
@@ -1035,6 +1066,7 @@ export async function createGpuNeumannReconstructor(
 						{ binding: 4, resource: { buffer: solvedBuf } },
 						{ binding: 5, resource: { buffer: reconstructedRhsBuf } },
 						{ binding: 6, resource: { buffer: summaryBuf } },
+						{ binding: 7, resource: { buffer: partsBuf } },
 					],
 				});
 				tempGroups.push(verifyGroup);
@@ -1073,14 +1105,16 @@ export async function createGpuNeumannReconstructor(
 					vPass.dispatchWorkgroups(laneCount);
 					vPass.end();
 					enc.copyBufferToBuffer(summaryBuf, 0, summaryReadBuf, 0, summaryBytes);
+					if (told) enc.copyBufferToBuffer(partsBuf, 0, summaryReadBuf, summaryBytes, partBytes);
 					if (solvedReadBuf) {
 						enc.copyBufferToBuffer(solvedBuf, 0, solvedReadBuf, 0, dfBytes);
 					}
 					device.queue.submit([enc.finish()]);
 				}
 
-				await summaryReadBuf.mapAsync(MAP_READ, 0, summaryBytes);
-				const summary = new Float32Array(summaryReadBuf.getMappedRange(0, summaryBytes)).slice();
+				const readBytes = summaryBytes + (told ? partBytes : 0);
+				await summaryReadBuf.mapAsync(MAP_READ, 0, readBytes);
+				const summary = new Float32Array(summaryReadBuf.getMappedRange(0, readBytes)).slice();
 				summaryReadBuf.unmap();
 
 				const checks: GpuNeumannLaneCheck[] = [];
@@ -1150,6 +1184,7 @@ export async function createGpuNeumannReconstructor(
 					ok: allOk,
 					checks,
 					...(values ? { values } : {}),
+					...(told ? { parts: summary.subarray(summaryBytes / 4) } : {}),
 					...(keptSolvedBuf ? { gpuSolvedDf: keptSolvedBuf, gpuLease: keptLease } : {}),
 				};
 			} finally {

@@ -4508,6 +4508,7 @@ async function runProductionSession(
 			const signed = lanes.basis.channels.map((channel) => channel.signed);
 			sliceClock.endUnit();
 			const light = await solver.solve({
+				names: sortedLeafIds,
 				areasM2,
 				replicates,
 				signed,

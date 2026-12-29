@@ -268,7 +268,7 @@ try {
 			console.log(`${pass ? 'pass' : 'FAIL'}  a domain of dim cells holds ${[...new Set(totals)].join(', ')} of ${expected} W`);
 		}
 		for (const name of worldsOf('light')) {
-			const { refused, worst, ...sum } = await page.evaluate(([world, roots]) => window.lit(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);
+			const { refused, worst, edits, ...sum } = await page.evaluate(([world, roots]) => window.lit(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);
 			if (refused) {
 				failed = true;
 				console.log(`FAIL  ${name} light on the GPU refused: ${refused}`);
@@ -282,6 +282,22 @@ try {
 			}
 			failed ||= sum.checks > 0;
 			console.log(`      ${JSON.stringify(sum)}`);
+			for (const { edit, differ, ...own } of edits) {
+				const anew = own.work.field + own.work.moments;
+				// What did not change takes no work, and an edit takes less than all.
+				const evicted = edit !== 'evicted' || (own.evictions > 0 && own.left === 0 && own.leftAtLast === 0 && own.work.kept === 0);
+				const pass = differ === 0 && evicted && (['nothing changed', 'undone', 'let go of by everybody'].includes(edit) ? anew + own.work.written + own.work.noise === 0 : edit !== 'light on a cell' || (anew > 0 && anew < sum.work.field + sum.work.moments));
+				report('light');
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} light kept, ${edit}  ${JSON.stringify({ differ, ...own })}`);
+			}
+			if (name !== 'samples') continue;
+			for (const { edit, refused, differ, ...own } of await page.evaluate(([world, roots]) => window.litEdited(world, roots), [name, Number(process.env.ROOTS ?? 1024)])) {
+				const pass = !refused && differ === 0;
+				report('light');
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} light kept from World to World, ${edit}  ${JSON.stringify({ refused, differ, ...own })}`);
+			}
 		}
 		if (parts.includes('pilots')) {
 			const { sameInEveryOrder, cases } = await page.evaluate(() => window.pilotDecisions());
