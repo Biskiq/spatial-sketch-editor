@@ -53,7 +53,7 @@ import {
 	assembleLinks,
 	doubtLinks,
 	type LinkBuffers,
-	openOperatorKernels,
+	keepOperatorKernels,
 	type OperatorKernels,
 	SOLVE_VECTORS,
 	solveLinks,
@@ -1770,10 +1770,7 @@ export function createResidentDisplay(options: {
 		}
 	}
 
-	const assembling = keepOpening<OperatorKernels>('gpu-operator', faults, async () => {
-		const kernels = await opening.get();
-		return kernels && openOperatorKernels(kernels.device);
-	});
+	const assembling = keepOperatorKernels(faults, async () => (await opening.get())?.device ?? null);
 	/** What the kernels of the exchange go by for these rows; `null` where not all rays are there. */
 	async function countable(
 		store: Store,

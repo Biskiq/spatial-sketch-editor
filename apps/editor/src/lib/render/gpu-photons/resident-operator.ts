@@ -3,6 +3,7 @@
  * parts of the exchange that did not settle come to the host, which balances them in 64 bits and
  * says what becomes of them (`diffuse/balance.ts`). The device never damps, joins or drops a part.
  */
+import { keepOpening, type Faults } from '../gpu-view/faults';
 import { folded, groupsOf } from '../gpu-view/folding';
 import { balanceSteps, exchanged } from '../diffuse/balance';
 import { WEIGHT_STEP } from '../diffuse/exchange';
@@ -161,6 +162,16 @@ export async function openOperatorKernels(device: GpuDevice): Promise<OperatorKe
 	const kernels = Object.fromEntries(made) as unknown as OperatorKernels;
 	return { ...kernels, fine: await keepsHalves(device, kernels) };
 }
+
+/** These kernels for whichever device `deviceNow` tells of, as long as that is there. */
+export const keepOperatorKernels = (faults: Faults, deviceNow: () => Promise<GpuDevice | null>) =>
+	keepOpening<OperatorKernels>('gpu-operator', faults, async (gone) => {
+		const device = await deviceNow();
+		if (!device) return null;
+		// Another view brings another device, where the names of these kernels mean something else.
+		void device.lost.then(gone);
+		return openOperatorKernels(device);
+	});
 
 /** Sums and products of numbers whose rounding 64 bits hold in full, against what the device makes of them. */
 async function keepsHalves(device: GpuDevice, kernels: OperatorKernels): Promise<boolean> {
