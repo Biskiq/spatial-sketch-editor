@@ -168,8 +168,18 @@ import {
 import { buildWs6BaselineInventory, type Ws6BaselineInventory } from './ws6-baseline-inventory';
 import {
 	reconcileWs6TerminalChecks,
+	type Ws6ObjectiveDiagnostics,
 	type Ws6TerminalReconciliation,
 } from './ws6-terminal-reconciliation';
+import {
+	buildWs6ReplayDiagnostics,
+	normalizeWs6ReplayDiagnostics,
+	scaleWs6ReplayDiagnostics,
+	ws6ObjectiveTargetMap,
+} from './ws6-cause-diagnostics';
+import { ROUGH_SHEET_MAX_TAIL, isCappedRoughSheet } from './rough-sheet-tail';
+import { spherePupilBounds } from './sphere-pupil-bounds';
+import { mediumIndex } from '../optical/solid-medium';
 import {
 	buildWs6CoverageReport,
 	buildWs6ProductionStrata,
@@ -180,6 +190,7 @@ import {
 import {
 	replicateSlotValues,
 	type Ws6TechniqueReplicates,
+	type Ws6TerminalReplicates,
 } from './ws6-attribution';
 import {
 	ws6ValidationAllocationSteps,
@@ -1166,6 +1177,8 @@ async function runProductionSession(
 	let terminalInventory: Ws6BaselineInventory | null = null;
 	let terminalReconciliation: Ws6TerminalReconciliation | null = null;
 	let terminalStrata: Ws6ProductionStrataReport | null = null;
+	let terminalDiagnostics: ReadonlyMap<string, Ws6ObjectiveDiagnostics> | null = null;
+	let terminalDiagnosticFractions: ReadonlyMap<string, Ws6ObjectiveDiagnostics> | null = null;
 	const coverageState: {
 		published: boolean;
 		readbackQualified: boolean;
@@ -1184,6 +1197,44 @@ async function runProductionSession(
 		} = {},
 	): CausticReport => {
 		const outcome = extra.outcome ?? 'withheld';
+		const boundedCoverage = [
+			...(gatherSheets?.supports?.values() ?? gatherSheets?.apertures?.supports ?? []),
+		]
+			.filter((support) => isCappedRoughSheet(support.roughness))
+			.map((support) => ({
+				id: `rough-sheet-tail:${support.path}`,
+				input: `sheet:${support.path}`,
+				disposition: 'dispatched' as const,
+				rule: 'smoothSheetTransfer 128-event rough-sheet residual bound',
+				reason: `residualBound<=${ROUGH_SHEET_MAX_TAIL}`,
+			}));
+		for (const [path, occurrence] of scene.occurrences) {
+			if (occurrence.exact?.kind !== 'sphere') continue;
+			const medium =
+				(occurrence.solid?.status === 'qualified' ? occurrence.solid.medium : null) ??
+				occurrence.materials
+					.map((material) =>
+						material?.surface.kind === 'dielectric' ? material.surface.medium : null,
+					)
+					.find((entry) => entry !== null) ??
+				null;
+			if (!medium) continue;
+			const index =
+				medium.refraction.kind === 'constant'
+					? medium.refraction.ior
+					: [380, 450, 520, 590, 660, 740, 780].map((wavelengthNm) => ({
+							wavelengthNm,
+							index: mediumIndex(medium, wavelengthNm / 1000),
+						}));
+			const bounds = spherePupilBounds({ radiusM: occurrence.exact.radius, index });
+			boundedCoverage.push({
+				id: `sphere-pupil-bounds:${path}`,
+				input: `sphere:${path}`,
+				disposition: 'dispatched' as const,
+				rule: 'conservative sphere pupil bounds (impact-parameter-squared annuli, all orders and folds)',
+				reason: `radius=${occurrence.exact.radius}m;annuli=${bounds.annulusCount};b2Max=${occurrence.exact.radius ** 2}m2;tir=preserved`,
+			});
+		}
 		const coverage: Ws6CoverageReport = buildWs6CoverageReport({
 			outcome,
 			outcomeReason: extra.outcomeReason ?? null,
@@ -1205,12 +1256,13 @@ async function runProductionSession(
 			weatherBodies: job.sources.sky?.field.weather?.bodies?.length ?? 0,
 			gathered: gatheredReport.map((entry) => ({
 				sourceId: entry.sourceId,
-				fallbackOverlaps: 0,
+				unresolved: gatheredLight?.unresolvedOf(entry.sourceId) ?? 0,
 			})),
 			planar: planarReport.map((entry) => ({
 				sourceId: entry.sourceId,
 				fallbackOverlaps: entry.fallbackOverlaps,
 			})),
+			...(boundedCoverage.length > 0 ? { bounded: boundedCoverage } : {}),
 			allocationSources: (allocationReport?.sources ?? []).map((entry) => ({
 				sourceId: entry.sourceId,
 				sparse: entry.sparse,
@@ -4036,6 +4088,8 @@ async function runProductionSession(
 			stayed: StayedLight | null,
 		): Generator<undefined, Ws6TerminalEvidence | null, undefined> {
 			if (!store) return null;
+			terminalDiagnostics = null;
+			terminalDiagnosticFractions = null;
 			const replicates = plan!.replicateCount;
 			const gatheredOf = (sourceId: string) =>
 				stayed ? stayed.evidence.get(sourceId) : gatheredLight?.read(sourceId);
@@ -4059,6 +4113,7 @@ async function runProductionSession(
 			const planarVarBySource: (readonly number[] | null)[] = [];
 			const gatherScaleBySource: (readonly number[] | null)[] = [];
 			const replicateTechniques: Ws6TechniqueReplicates[] = [];
+			const fastPathSources: string[] = [];
 			const planarScaleBySource: (readonly number[] | null)[] = [];
 			for (const sourceId of targets.sourceIds) {
 				yield undefined;
@@ -4070,6 +4125,7 @@ async function runProductionSession(
 					!observers.onTerminalReplicates
 				) {
 					// The GPU has found the spread of every slot, of all kinds of light together.
+					fastPathSources.push(sourceId);
 					const variance = Array.from(tallies.variance.subarray(3));
 					if (!variance.every(Number.isFinite)) return null;
 					rootsBySource.push(residentCommitted[sourceId]!);
@@ -4110,35 +4166,33 @@ async function runProductionSession(
 				planarVarBySource.push(planarMoments ? planarMoments.variance : null);
 				gatherScaleBySource.push(gathered ? gathered.scale : null);
 				planarScaleBySource.push(planarMoments ? planarMoments.scale : null);
-				if (observers.onTerminalReplicates) {
-					const forwardSlots = sums ? replicateSlotValues(targets, sums) : null;
-					if (forwardSlots)
-						replicateTechniques.push({
-							sourceId,
-							technique: 'forward',
-							roots: sums!.roots,
-							slots: forwardSlots,
-						});
-					const gatherBatches = !stayed ? light?.batches : null;
-					const gatherSlots = gatherBatches ? replicateSlotValues(targets, gatherBatches) : null;
-					if (gatherSlots)
-						replicateTechniques.push({
-							sourceId,
-							technique: 'gather',
-							roots: gatherBatches!.roots,
-							slots: gatherSlots,
-						});
-					const planarSlots = planarRes
-						? replicateSlotValues(targets, planarRes.replicateSums)
-						: null;
-					if (planarSlots)
-						replicateTechniques.push({
-							sourceId,
-							technique: 'planar',
-							roots: planarRes!.replicateSums.roots,
-							slots: planarSlots,
-						});
-				}
+				const forwardSlots = sums ? replicateSlotValues(targets, sums) : null;
+				if (forwardSlots)
+					replicateTechniques.push({
+						sourceId,
+						technique: 'forward',
+						roots: sums!.roots,
+						slots: forwardSlots,
+					});
+				const gatherBatches = !stayed ? light?.batches : null;
+				const gatherSlots = gatherBatches ? replicateSlotValues(targets, gatherBatches) : null;
+				if (gatherSlots)
+					replicateTechniques.push({
+						sourceId,
+						technique: 'gather',
+						roots: gatherBatches!.roots,
+						slots: gatherSlots,
+					});
+				const planarSlots = planarRes
+					? replicateSlotValues(targets, planarRes.replicateSums)
+					: null;
+				if (planarSlots)
+					replicateTechniques.push({
+						sourceId,
+						technique: 'planar',
+						roots: planarRes!.replicateSums.roots,
+						slots: planarSlots,
+					});
 				// Photons, gathered samples, and planar-word draws are independent, so variances add.
 				// Note: the blind `allocate` pilot already includes planar words in `scaleBySource`
 				// (whereas `gathered` sheets are excluded from the pilot), so ONLY `gathered.scale`
@@ -4153,6 +4207,45 @@ async function runProductionSession(
 				);
 				gatheredBySource.push(gathered ? gathered.scale : []);
 			}
+			// GPU tallies carry no replicate vectors; recover them only for sources
+			// that stayed on the device, and only when a captured stream exists.
+			for (const sourceId of fastPathSources) {
+				yield undefined;
+				const forwardSums = store.readReplicateLeafSums(sourceId, leafIds);
+				const forwardSlots = forwardSums ? replicateSlotValues(targets, forwardSums) : null;
+				if (forwardSums && forwardSlots)
+					replicateTechniques.push({
+						sourceId,
+						technique: 'forward',
+						roots: forwardSums.roots,
+						slots: forwardSlots,
+					});
+				const light = !stayed ? gatheredLight?.read(sourceId) : null;
+				const gatherSlots = light ? replicateSlotValues(targets, light.batches) : null;
+				if (light && gatherSlots)
+					replicateTechniques.push({
+						sourceId,
+						technique: 'gather',
+						roots: light.batches.roots,
+						slots: gatherSlots,
+					});
+				const planarRes = planarFields?.get(sourceId);
+				const planarSlots = planarRes ? replicateSlotValues(targets, planarRes.replicateSums) : null;
+				if (planarRes && planarSlots)
+					replicateTechniques.push({
+						sourceId,
+						technique: 'planar',
+						roots: planarRes.replicateSums.roots,
+						slots: planarSlots,
+					});
+			}
+			const capture: Ws6TerminalReplicates = {
+				targets,
+				designEpoch: productionDesignEpoch,
+				planKey: plan?.planKey ?? null,
+				techniques: replicateTechniques,
+				...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
+			};
 			if (observers.onTerminalBreakdown) {
 				const missedEntries: {
 					objectiveId: string;
@@ -4225,18 +4318,8 @@ async function runProductionSession(
 					slots ?? (varianceBySource[s] ?? []).map(() => 0),
 				),
 			};
-			if (observers.onTerminalReplicates)
-				observers.onTerminalReplicates({
-					targets,
-					designEpoch: productionDesignEpoch,
-					planKey: plan?.planKey ?? null,
-					techniques: replicateTechniques,
-					...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
-				});
-			return {
-				varianceBySource,
-				...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
-				casters: yield* proveBlockedSteps([
+			if (observers.onTerminalReplicates) observers.onTerminalReplicates(capture);
+			const casters = yield* proveBlockedSteps([
 					...targets.sourceIds.flatMap(
 						(sourceId, index) =>
 							casterScreens
@@ -4248,9 +4331,20 @@ async function runProductionSession(
 									rootsBySource[index],
 								) ?? [],
 					),
-					...sheets,
-				]),
+				...sheets,
+			]);
+			const evidence: Ws6TerminalEvidence = {
+				varianceBySource,
+				...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
+				casters,
 			};
+			terminalDiagnostics = buildWs6ReplayDiagnostics(targets, capture, { evidence });
+			terminalDiagnosticFractions = normalizeWs6ReplayDiagnostics(
+				terminalDiagnostics,
+				targets,
+				evidence,
+			);
+			return evidence;
 		};
 
 		/**
@@ -4942,21 +5036,70 @@ async function runProductionSession(
 				variability = recomputed;
 				stagedVariability = variability;
 				const retainedEvidence = retained.ws6Design?.terminalEvidence;
-				if (!holdScratch && plan?.terminalTargets && retainedEvidence) {
-					const targets = await openTargets(plan.terminalTargets);
-					if (!targets) return cancelled();
+				const sealedRetainedTargets = retained.ws6Design?.terminalTargets;
+				if (!holdScratch && (plan?.terminalTargets || sealedRetainedTargets) && retainedEvidence) {
+					const openedTargets = plan?.terminalTargets
+						? await openTargets(plan.terminalTargets)
+						: sealedRetainedTargets
+							? await openTargets(sealedRetainedTargets)
+							: null;
+					if (!openedTargets) return cancelled();
+					// A continuation relight plan already carries targets scaled by its
+					// gains; a direct relight reuses the retained sealed targets and
+					// scales them here.
+					const targets = plan?.terminalTargets
+						? openedTargets
+						: scaleWs6TerminalTargets(openedTargets, gainsForRelight);
 					terminalReport = evaluateWs6TerminalChecks(targets, retainedEvidence, gainsForRelight);
+					const supportObserved = ws6ProductionSupportObserved(targets, retainedEvidence);
+					const retainedFractions = retained.ws6Design?.terminalDiagnosticFractions;
+					const relightDiagnostics = retainedFractions
+						? scaleWs6ReplayDiagnostics(
+								retainedFractions,
+								ws6ObjectiveTargetMap(targets, retainedEvidence, gainsForRelight),
+							)
+						: null;
+					terminalDiagnostics = relightDiagnostics;
+					terminalDiagnosticFractions = retainedFractions ?? null;
 					terminalReconciliation = reconcileWs6TerminalChecks({
 						targets,
 						evidence: retainedEvidence,
 						gains: gainsForRelight,
-						supportObserved: ws6ProductionSupportObserved(targets, retainedEvidence),
+						supportObserved,
+						...(relightDiagnostics ? { diagnostics: relightDiagnostics } : {}),
 					});
 					terminalStrata = buildWs6ProductionStrata({
 						targets,
 						evidence: retainedEvidence,
 						allocation: allocationReport,
 					});
+					if (retained.ws6Design) {
+						const design = retained.ws6Design;
+						const replicates = retained.replicates;
+						terminalInventory = buildWs6BaselineInventory({
+							targets,
+							evidence: retainedEvidence,
+							gains: gainsForRelight,
+							supportObserved,
+							...(relightDiagnostics ? { diagnostics: relightDiagnostics } : {}),
+							rootsBySource: targets.sourceIds.map((sourceId) => {
+								const per =
+									design.sources.find((source) => source.sourceId === sourceId)?.rootsPerReplicate ??
+									retained.rootsPerReplicate;
+								return new Array<number>(replicates).fill(per);
+							}),
+							randomizationIdsBySource: Object.fromEntries(
+								targets.sourceIds.map((sourceId) => [
+									sourceId,
+									productionEstimationIdentity(productionDesignEpoch, sourceId, replicates)
+										.randomizationIds,
+								]),
+							),
+							designEpoch: productionDesignEpoch,
+							planKey: plan?.planKey ?? null,
+						});
+						observers.onTerminalInventory?.(terminalInventory);
+					}
 				}
 				retainedStatistics = retained.statistics;
 				uStoreOutcome = retained.uStoreOutcome;
@@ -5482,6 +5625,7 @@ async function runProductionSession(
 							targets,
 							evidence: terminalEvidence,
 							supportObserved,
+							...(terminalDiagnostics ? { diagnostics: terminalDiagnostics } : {}),
 						});
 						terminalStrata = buildWs6ProductionStrata({
 							targets,
@@ -5494,6 +5638,7 @@ async function runProductionSession(
 								targets,
 								evidence: terminalEvidence,
 								supportObserved,
+								...(terminalDiagnostics ? { diagnostics: terminalDiagnostics } : {}),
 								rootsBySource: measuredInventoryContext.rootsBySource,
 								randomizationIdsBySource: Object.fromEntries(
 									targets.sourceIds.map((sourceId) => [
@@ -5785,6 +5930,7 @@ async function runProductionSession(
 										})),
 										terminalTargets: plan.terminalTargets ?? null,
 										terminalEvidence,
+										terminalDiagnosticFractions: terminalDiagnosticFractions ?? null,
 									},
 								}
 							: {}),

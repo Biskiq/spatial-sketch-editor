@@ -6,10 +6,15 @@ import {
 	openCausticContinuation,
 } from '$lib/render/g4/ws6-caustic-continuation';
 import {
+	applyWs6ConsumerPublication,
 	buildWs6CoverageReport,
 	buildWs6ProductionStrata,
 	ws6ProductionSupportObserved,
 } from '$lib/render/g4/ws6-coverage-accounting';
+import { buildCausticPublication } from '$lib/render/g4/publication';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { produceCaustic } from '$lib/render/g4/caustic-producer';
+import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
 import { createWs6FluxObjective, summarizeWs6PilotVariance } from '$lib/render/g4/ws6-allocation';
 import {
 	scaleWs6TerminalTargets,
@@ -21,6 +26,7 @@ import {
 import { reconcileWs6TerminalChecks } from '$lib/render/g4/ws6-terminal-reconciliation';
 import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
 import { mirrorScene } from './stage-6a-fixtures';
+import { makeQProviderFixture } from './stage-3b-fixtures';
 
 describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 	it('traces present inputs, refusals and fallbacks to the actual drawn result', () => {
@@ -42,8 +48,17 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 			transmissionFallback: 'preview-approx-transmission',
 			fogCount: 1,
 			weatherBodies: 2,
-			gathered: [],
+			gathered: [{ sourceId: 'sun', unresolved: 2 }],
 			planar: [{ sourceId: 'sun', fallbackOverlaps: 3 }],
+			bounded: [
+				{
+					id: 'rough-sheet-tail:pane',
+					input: 'sheet:pane',
+					disposition: 'dispatched',
+					rule: 'smoothSheetTransfer 128-event rough-sheet residual bound',
+					reason: 'residualBound<=0.0029',
+				},
+			],
 			allocationSources: [
 				{ sourceId: 'sun', sparse: true, unresolvedFlags: ['sparse-objective:peak:voted-interior'] },
 			],
@@ -100,6 +115,15 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 		expect(byId.get('planar-fallback:sun')).toMatchObject({
 			disposition: 'fallback',
 			reason: 'fallbackOverlaps=3',
+		});
+		expect(byId.get('gather-unresolved:sun')).toMatchObject({
+			disposition: 'withheld',
+			reason: 'unresolvedWork=2',
+			drawnResult: 'withheld',
+		});
+		expect(byId.get('rough-sheet-tail:pane')).toMatchObject({
+			disposition: 'dispatched',
+			reason: 'residualBound<=0.0029',
 		});
 		expect(byId.get('sparse-source:sun')).toMatchObject({ disposition: 'withheld' });
 		expect(byId.get('unresolved-objective:sun:sparse-objective:peak:voted-interior')).toMatchObject({
@@ -274,6 +298,197 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 		};
 		expect(ws6ProductionSupportObserved(targets, observed).size).toBe(2);
 	});
+
+	it('folds a real consumer publication refusal into coverage.drawn', () => {
+		const fixture = makeQProviderFixture();
+		const candidate = {
+			readback: fixture.readback,
+			field: fixture.field,
+			mesh: fixture.fixture.mesh,
+			bindings: [fixture.fixture.binding],
+			uStore: null,
+		};
+		const reflectance = new Map(
+			[...fixture.reflectance].map(([id, entry]) => [
+				id,
+				{
+					rho: [...entry.rho] as [number, number, number],
+					...(entry.labels ? { labels: [...entry.labels] } : {}),
+				},
+			]),
+		);
+		const identity = {
+			surface: 'stage' as const,
+			viewKey: 'view-1',
+			width: 64,
+			height: 48,
+			sceneRevision: 'cabinet-v1',
+			dependencies: {
+				lensPresent: true,
+				roughness: 0.04,
+				sizeM: 0.6,
+				spectrumKey: 'rgb-d65',
+			},
+			expected: fixture.expected,
+			reflectance,
+		};
+		const refused = buildCausticPublication(candidate, {
+			...identity,
+			dependencies: { ...identity.dependencies, roughness: Number.NaN },
+		});
+		expect(refused.ok).toBe(false);
+		if (refused.ok) return;
+		const base = buildWs6CoverageReport({
+			outcome: 'published',
+			published: true,
+			readbackQualified: true,
+			d1Labels: [],
+			labels: [],
+			untransported: [],
+			casterAdmission: [],
+			transmissionFallback: null,
+			fogCount: 0,
+			weatherBodies: 0,
+			gathered: [],
+			planar: [],
+			allocationSources: [],
+			dispersiveReplay: { required: false, admitted: false, reason: null },
+		});
+		expect(base.drawn).toBe(true);
+		const folded = applyWs6ConsumerPublication(base, {
+			admitted: false,
+			outcome: refused.status === 'invalid' ? 'invalid' : refused.status,
+			reason: refused.reason,
+			labels: refused.labels,
+		});
+		expect(folded.drawn).toBe(false);
+		expect(folded.publication).toMatchObject({
+			admitted: false,
+			outcome: 'invalid',
+			reason: 'invalid-roughness',
+		});
+		expect(folded.gaps).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					id: 'consumer-publication:invalid-roughness',
+					disposition: 'withheld',
+					drawnResult: 'withheld',
+				}),
+			]),
+		);
+		const admitted = applyWs6ConsumerPublication(base, {
+			admitted: true,
+			outcome: 'published',
+			reason: null,
+			labels: [],
+		});
+		expect(admitted.drawn).toBe(true);
+	});
+
+	it('recombines a retained seal after a gain change with reconciliation, strata and coverage intact', async () => {
+		const fixture = await mirrorScene();
+		const epoch = fixture.epoch();
+		const capacity = createOpticalCapacity();
+		const store = createCausticRelightableStore(capacity);
+		let id = 1;
+		const sourcesAt = (gain: number) => ({
+			...fixture.sources,
+			key: `sun:gain=${gain}`,
+			lights: fixture.sources.lights.map((light) =>
+				light.kind === 'distant'
+					? {
+							...light,
+							irradiance: light.irradiance.map((value) => value * gain) as [
+								number,
+								number,
+								number,
+							],
+						}
+					: light,
+			),
+		});
+		try {
+			const budget = {
+				replicates: 8,
+				rootsPerReplicate: 4096,
+				cellSizeM: 0.5,
+				maxLeaves: 4096,
+				pathBudgets: true,
+			} as const;
+			const sources = sourcesAt(1);
+			const job = { ...fixture.causticJob(budget), sources };
+			expect((await fixture.host.run(id++, epoch, { ...fixture.d1Job(), sources })).status).toBe('published');
+			const common = { scene: fixture.world.scene, d1: fixture.host, epoch, job, stopped: () => false };
+			const planned = await allocateCausticProductionPlan({ ...common, observers: {}, id: id++ });
+			if (!planned.ok) throw new Error(JSON.stringify(planned.outcome).slice(0, 1000));
+			const opened = await openCausticContinuation({
+				...common,
+				observers: { relightable: store },
+				job: { ...job, ws6Allocation: planned.allocation },
+				id: id++,
+				continuationId: 'cp3c2-relight',
+				plan: planned.plan,
+				physicalKey: 'cp3c2-relight-physical',
+				realizationKey: 'cp3c2-relight-realization',
+				epochKey: `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`,
+				captureKey: 'cp3c2-relight-capture',
+			});
+			if (!opened.ok) throw new Error(JSON.stringify(opened.outcome).slice(0, 1000));
+			let sealed: Awaited<ReturnType<typeof opened.continuation.runStep>> | null = null;
+			for (const [step, { ranges }] of planned.plan.milestones.entries()) {
+				sealed = await opened.continuation.runStep({
+					step,
+					ranges,
+					finalSeal: step === planned.plan.milestones.length - 1,
+				});
+				if (sealed.status !== 'published') throw new Error(JSON.stringify(sealed).slice(0, 1000));
+			}
+			if (!sealed || sealed.status !== 'published') throw new Error('no sealed outcome');
+			expect(sealed.report.labels).toContain('relight-retained');
+			expect(sealed.report.reconciliation).not.toBeNull();
+			expect(sealed.report.strata).not.toBeNull();
+			expect(sealed.report.coverage).not.toBeNull();
+			expect(sealed.report.baselineInventory).not.toBeNull();
+			const missed = sealed.report.reconciliation!.objectives.filter((row) => row.status === 'missed');
+			expect(missed.length).toBeGreaterThan(0);
+			expect(missed.every((row) => row.cause === 'variance')).toBe(true);
+			expect(sealed.report.reconciliation!.causes.some((row) => row.cause === 'unproven')).toBe(false);
+
+			const doubled = sourcesAt(2);
+			const doubledJob = { ...fixture.causticJob(budget), sources: doubled };
+			expect((await fixture.host.run(id++, epoch, { ...fixture.d1Job(), sources: doubled })).status).toBe('published');
+			const relit = await produceCaustic(
+				fixture.world.scene,
+				fixture.host,
+				id++,
+				epoch,
+				doubledJob,
+				() => false,
+				{ capacity, relightable: store },
+			);
+			if (relit.status !== 'published') throw new Error(JSON.stringify(relit).slice(0, 1000));
+			expect(relit.report.labels).toContain('relight-reused');
+			expect(relit.report.labels).toContain('relight-gains-changed');
+			expect(relit.report.lifecycle.relight.mode).toBe('recombined');
+			expect(relit.report.roots).toBe(0);
+			expect(relit.report.reconciliation).not.toBeNull();
+			expect(relit.report.reconciliation!.objectives.length).toBe(
+				sealed.report.reconciliation!.objectives.length,
+			);
+			const relitMissed = relit.report.reconciliation!.objectives.filter(
+				(row) => row.status === 'missed',
+			);
+			expect(relitMissed.every((row) => row.cause === 'variance')).toBe(true);
+			expect(relit.report.reconciliation!.causes.some((row) => row.cause === 'unproven')).toBe(false);
+			expect(relit.report.strata).not.toBeNull();
+			expect(relit.report.coverage).not.toBeNull();
+			expect(relit.report.baselineInventory).not.toBeNull();
+			expect(relit.report.baselineInventory!.rows.length).toBeGreaterThan(0);
+		} finally {
+			store.releaseAll();
+			(fixture as unknown as { dispose?: () => void }).dispose?.();
+		}
+	}, 180_000);
 
 	it('recomputes independent pilot objectives on a gain change', () => {
 		const roots = [1, 2, 3, 4];

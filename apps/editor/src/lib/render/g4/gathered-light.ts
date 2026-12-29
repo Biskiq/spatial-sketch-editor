@@ -112,6 +112,8 @@ export type GatheredLight = {
 	readonly away: boolean;
 	/** Samples that a cell took in each batch. */
 	samplesOf(sourceId: string): { readonly direct: number; readonly reflected: number } | null;
+	/** Uncertain optical queries met by this source's gather blocks. */
+	unresolvedOf(sourceId: string): number;
 	/** What `read` says of the samples themselves, of light that stayed: from the notes of the GPU. */
 	evidenceOf(
 		sourceId: string,
@@ -200,6 +202,8 @@ export function* createGatheredLightSteps(input: {
 				/** Direct samples per batch for the latest `ask` (used to scale reflected blocks to match). */
 				lastDirectSamples: 0,
 				lastReflectedSamples: 0,
+				/** Uncertain optical queries met by this source's blocks. */
+				unresolved: 0,
 				visits: 0,
 			},
 		]),
@@ -281,6 +285,7 @@ export function* createGatheredLightSteps(input: {
 		work.queries += block.work.queries;
 		work.triangles += block.work.triangles;
 		work.unresolved += block.work.unresolved;
+		entry.unresolved += block.work.unresolved;
 		if (block.moments && input.onMoments) {
 			const { cells: mCells, moments, bands } = block.moments;
 			for (let k = 0; k < mCells.length; k++) {
@@ -472,6 +477,9 @@ export function* createGatheredLightSteps(input: {
 			return entry
 				? { direct: entry.lastDirectSamples, reflected: entry.lastReflectedSamples }
 				: null;
+		},
+		unresolvedOf(sourceId) {
+			return held.get(sourceId)?.unresolved ?? 0;
 		},
 		evidenceOf(sourceId, { sheetPaths }, notes, perBatch) {
 			const entry = held.get(sourceId)!;

@@ -30,7 +30,7 @@ export type Ws6TerminalObjectiveStatus = 'met' | 'missed' | 'unsupported' | 'lim
 
 /** Controlled-replay residuals for one objective, in the target's units. */
 export type Ws6ObjectiveDiagnostics = Partial<
-	Record<'bias' | 'discretization' | 'arithmetic' | 'projection' | 'solver', number>
+	Record<'variance' | 'bias' | 'discretization' | 'arithmetic' | 'projection' | 'solver', number>
 >;
 
 export type Ws6TerminalReconciliationInput = {
@@ -83,6 +83,7 @@ const DIAGNOSTIC_CAUSES = [
 	'arithmetic',
 	'projection',
 	'solver',
+	'variance',
 ] as const;
 
 function supportFlag(

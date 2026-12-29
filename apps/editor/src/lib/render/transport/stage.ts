@@ -112,6 +112,9 @@ export type G3StageOptions = {
 		readonly owner?: string;
 		readonly read: () => CausticStageRequest | null;
 		readonly updating?: () => boolean;
+		readonly onPublished?: (
+			outcome: import('../g4/publication').CausticPublicationOutcome | null,
+		) => void;
 	};
 	/** Shared with the caustic controller so one shading table serves both. */
 	readonly shadingMemo?: TransportShadingMemo;
@@ -677,7 +680,8 @@ export function createG3Stage(options: G3StageOptions) {
 					const observed = stats.withheldReason ? null : (options.caustic?.read() ?? null);
 					const requested = settled ? observed : null;
 					causticScene = requested?.identity.sceneRevision ?? '';
-					caustic.publish(requested);
+					const published = caustic.publish(requested);
+					options.caustic?.onPublished?.(published);
 					caustic.observeFrame();
 					navigation = settled ? observed : null;
 				}

@@ -425,7 +425,11 @@ export function serveTiles(port: TilePort, device?: () => Promise<GpuDevice | nu
 			port.postMessage({ kind: 'block', id: message.id, block }, []);
 		} else if (message.kind === 'gather-setup') {
 			if (task !== message.id) return;
-			gathering = openGatherBlocks(scene!, drainSteps(gatherSheetsSteps(scene!)), message.setup);
+			gathering = openGatherBlocks(
+				scene!,
+				drainSteps(gatherSheetsSteps(scene!, message.setup.sources)),
+				message.setup,
+			);
 			port.postMessage({ kind: 'ready', id: message.id, skill: 'gather' }, []);
 		} else if (message.kind === 'gather-block') {
 			const block = drainSteps(gathering!.steps(message.request));

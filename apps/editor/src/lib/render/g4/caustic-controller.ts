@@ -72,6 +72,11 @@ import {
 	type DegradationLevel,
 } from '../optics/resource-policy';
 import type { CausticStageRequest } from './publication-binding';
+import type { CausticPublicationOutcome } from './publication';
+import {
+	applyWs6ConsumerPublication,
+	type Ws6ConsumerPublication,
+} from './ws6-coverage-accounting';
 import type { EyeDispersiveReplayInput } from './eye-transport';
 import {
 	bindCausticOutcomeDependencies,
@@ -405,6 +410,8 @@ export function createCausticController(options: {
 	let lastStatus: string | null = null;
 	let lastReason: string | null = null;
 	let lastReport: CausticReport | null = null;
+	/** Latest outcome of the presentation publication binding, if any was reported. */
+	let lastPublication: CausticPublicationOutcome | null = null;
 	let lastRoute: CausticRoute | null = null;
 	let lastDependencyProof: DependencyProof | null = null;
 	let releasedGenerations = 0;
@@ -1584,6 +1591,7 @@ export function createCausticController(options: {
 					lastRoute = null;
 					lastDependencyProof = null;
 					lastReport = null;
+					lastPublication = null;
 					lastStatus = 'withheld';
 					lastReason = 'webgpu-required';
 					withheld++;
@@ -1837,6 +1845,10 @@ export function createCausticController(options: {
 		},
 		/** True while an update is in flight: the current product will be replaced. */
 		updating: (): boolean => running !== null,
+		/** Consumer publication admission reported by the Stage binding before each draw. */
+		publishOutcome(outcome: CausticPublicationOutcome | null): void {
+			lastPublication = outcome;
+		},
 		stats(): CausticControllerStats {
 			// A11 cold start: before the first report arrives, a scene that actually
 			// holds a dielectric caster is pending, so the labelled raster-only
@@ -1853,6 +1865,31 @@ export function createCausticController(options: {
 							: null
 						: (lastReport.transmissionFallback ??
 							(hasDielectric ? 'preview-approx-transmission' : null));
+			const publication: Ws6ConsumerPublication | null = lastPublication
+				? lastPublication.ok
+					? {
+							admitted: true,
+							outcome: 'published',
+							reason: null,
+							labels: lastPublication.publication.labels ?? [],
+						}
+					: {
+							admitted: false,
+							outcome:
+								lastPublication.status === 'invalid'
+									? 'invalid'
+									: lastPublication.status,
+							reason: lastPublication.reason,
+							labels: lastPublication.labels,
+						}
+				: null;
+			const reported =
+				lastReport && publication && lastReport.coverage
+					? {
+							...lastReport,
+							coverage: applyWs6ConsumerPublication(lastReport.coverage, publication),
+						}
+					: lastReport;
 			return {
 				starts,
 				published,
@@ -1871,7 +1908,7 @@ export function createCausticController(options: {
 				route: current?.route ?? lastRoute,
 				lastStatus,
 				lastReason,
-				lastReport,
+				lastReport: reported,
 				lastGeneration: current?.generation ?? null,
 				transmissionFallback: fallback,
 				lastDependencyProof,

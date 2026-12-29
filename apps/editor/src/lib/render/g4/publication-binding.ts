@@ -54,6 +54,8 @@ export type CausticStageSource = {
 	readonly read: () => CausticStageRequest | null;
 	/** True while an update runs, so any product `read` returns is about to be replaced. */
 	readonly updating?: () => boolean;
+	/** Called with each publication outcome so coverage can fold consumer refusals. */
+	readonly onPublished?: (outcome: CausticPublicationOutcome | null) => void;
 };
 
 export type CausticPresentationConsumer = {

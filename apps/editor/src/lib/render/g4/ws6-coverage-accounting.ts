@@ -30,13 +30,30 @@ export type Ws6CoverageGap = {
 	readonly drawnResult: Ws6CoverageDraw;
 };
 
+export type Ws6ConsumerPublication = {
+	readonly admitted: boolean;
+	readonly outcome: 'published' | 'withheld' | 'absent' | 'invalid';
+	readonly reason: string | null;
+	readonly labels: readonly string[];
+};
+
 export type Ws6CoverageReport = {
 	readonly contract: 'g4-ws6-coverage-report/v1';
-	/** True only when the producer published light that the publication path may draw. */
+	/** True only when the producer published light that the consumer publication path admitted. */
 	readonly drawn: boolean;
 	readonly outcome: 'published' | 'withheld' | 'absent';
 	readonly outcomeReason: string | null;
+	/** Consumer publication admission observed for the published candidate, if any. */
+	readonly publication: Ws6ConsumerPublication | null;
 	readonly gaps: readonly Ws6CoverageGap[];
+};
+
+export type Ws6BoundedCoverageInput = {
+	readonly id: string;
+	readonly input: string;
+	readonly disposition: Ws6CoverageDisposition;
+	readonly rule: string;
+	readonly reason: string | null;
 };
 
 export type Ws6CoverageInput = {
@@ -58,8 +75,11 @@ export type Ws6CoverageInput = {
 	readonly transmissionFallback: string | null;
 	readonly fogCount: number;
 	readonly weatherBodies: number;
-	readonly gathered: readonly { readonly sourceId: string; readonly fallbackOverlaps: number }[];
+	/** Per-source receiver-gather queries the optical query could not resolve. */
+	readonly gathered: readonly { readonly sourceId: string; readonly unresolved: number }[];
 	readonly planar: readonly { readonly sourceId: string; readonly fallbackOverlaps: number }[];
+	/** Conservative residual or support bounds carried by coverage (rough tails, pupil bounds). */
+	readonly bounded?: readonly Ws6BoundedCoverageInput[];
 	readonly allocationSources: readonly {
 		readonly sourceId: string;
 		readonly sparse: boolean;
@@ -188,13 +208,23 @@ export function buildWs6CoverageReport(input: Ws6CoverageInput): Ws6CoverageRepo
 		});
 	}
 	for (const entry of input.gathered) {
-		if (entry.fallbackOverlaps <= 0) continue;
+		if (entry.unresolved <= 0) continue;
 		push({
-			id: `gather-fallback:${entry.sourceId}`,
+			id: `gather-unresolved:${entry.sourceId}`,
 			input: `source:${entry.sourceId}`,
-			disposition: 'fallback',
-			rule: 'receiver gather residual falls back to the general route',
-			reason: `fallbackOverlaps=${entry.fallbackOverlaps}`,
+			disposition: 'withheld',
+			rule: 'receiver gather uncertain queries are not counted in drawn light',
+			reason: `unresolvedWork=${entry.unresolved}`,
+			drawnResult,
+		});
+	}
+	for (const entry of input.bounded ?? []) {
+		push({
+			id: entry.id,
+			input: entry.input,
+			disposition: entry.disposition,
+			rule: entry.rule,
+			reason: entry.reason,
 			drawnResult,
 		});
 	}
@@ -261,6 +291,39 @@ export function buildWs6CoverageReport(input: Ws6CoverageInput): Ws6CoverageRepo
 		drawn: drawnResult === 'drawn',
 		outcome: input.outcome,
 		outcomeReason: input.outcomeReason ?? null,
+		publication: null,
+		gaps,
+	};
+}
+
+/**
+ * Fold a consumer publication refusal into the producer coverage report. A
+ * producer-side `drawn` result is only final when the publication binding
+ * admitted the candidate; a later refusal turns every drawn result into
+ * `withheld` and records the refusing point and labels.
+ */
+export function applyWs6ConsumerPublication(
+	report: Ws6CoverageReport,
+	publication: Ws6ConsumerPublication,
+): Ws6CoverageReport {
+	if (publication.admitted) return { ...report, publication };
+	const reason = publication.reason ?? publication.outcome;
+	const gaps = report.gaps.map((gap) =>
+		gap.drawnResult === 'drawn' ? { ...gap, drawnResult: 'withheld' as const } : gap,
+	);
+	gaps.push({
+		id: `consumer-publication:${reason}`,
+		input: `publication:${publication.outcome}`,
+		disposition: 'withheld',
+		rule: 'caustic publication binding admission',
+		reason,
+		drawnResult: report.drawn ? 'withheld' : (report.gaps[0]?.drawnResult ?? 'no-draw'),
+	});
+	return {
+		...report,
+		drawn: false,
+		outcomeReason: reason,
+		publication,
 		gaps,
 	};
 }

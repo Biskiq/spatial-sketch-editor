@@ -29,6 +29,11 @@ import { hashString128 } from './measure-stage';
 import type { KeptLitWorld, LitLoan } from './kept-lit';
 import { gatherReflected, litPointsSteps, type LitPoints } from './reflected-gather';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
+import {
+	certifyReversePlanarGather,
+	integrateReversePlanarGather,
+	type ReverseGatherReceiver,
+} from './reverse-planar-gather';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
 import {
 	projectSpectralBundle,
@@ -59,6 +64,9 @@ export type GatherCells = {
 	/** Index into `materials`, or −1. */
 	readonly material: Int32Array;
 	readonly materials: readonly string[];
+	/** Stable cell identity and receiver occurrence, when packed by production. */
+	readonly cellIds?: readonly string[];
+	readonly occurrencePaths?: readonly (string | null)[];
 };
 const FRAME = 4;
 
@@ -99,6 +107,8 @@ export function* packGatherCellsSteps(
 		frames,
 		material,
 		materials,
+		cellIds: leaves.map((leaf) => leaf.cellId),
+		occurrencePaths: leaves.map((leaf) => leaf.occurrencePath),
 	};
 }
 
@@ -137,6 +147,45 @@ function cellAt(cells: GatherCells, i: number): GatherCell {
 		corners: points,
 		cumulativeArea: areas.subarray(from, to),
 	};
+}
+
+/** Production receiver view of one packed cell for the reverse integral. */
+function reverseReceiverOf(cells: GatherCells, i: number): ReverseGatherReceiver | null {
+	const cellId = cells.cellIds?.[i];
+	const occurrencePath = cells.occurrencePaths?.[i] ?? null;
+	if (!cellId || occurrencePath === null) return null;
+	const [from, to] = [cells.starts[i]!, cells.starts[i + 1]!];
+	if (!(to > from)) return null;
+	const { corners } = cells;
+	const triangles: [Vec3, Vec3, Vec3][] = [];
+	for (let k = 9 * from; k + 8 < 9 * to; k += 9)
+		triangles.push([
+			[corners[k]!, corners[k + 1]!, corners[k + 2]!],
+			[corners[k + 3]!, corners[k + 4]!, corners[k + 5]!],
+			[corners[k + 6]!, corners[k + 7]!, corners[k + 8]!],
+		]);
+	if (triangles.length === 0) return null;
+	return {
+		cellId,
+		occurrencePath,
+		normal: gatherCellNormal(cells, i),
+		triangles,
+		coveredAreaM2: cells.frames[i * FRAME + 3]!,
+	};
+}
+
+/** Lat-long upper sky over zero ground, with even rows so every draw stays above the horizon. */
+function upperSkyOnly(source: Extract<GatheredSource, { readonly kind: 'sky' }>): boolean {
+	const field = source.field;
+	if (!field || field.kind !== 'lat-long-grid' || field.rows % 2 !== 0) return false;
+	const horizon = (field.rows / 2) * field.columns;
+	let upper = false;
+	for (let i = 0; i < horizon; i++)
+		if (field.rgb[3 * i]! + field.rgb[3 * i + 1]! + field.rgb[3 * i + 2]! > 0) upper = true;
+	for (let i = horizon; i < field.rows * field.columns; i++)
+		if (field.rgb[3 * i]! !== 0 || field.rgb[3 * i + 1]! !== 0 || field.rgb[3 * i + 2]! !== 0)
+			return false;
+	return upper;
 }
 
 /** Everything blocks read besides the scene; plain data. */
@@ -400,14 +449,78 @@ export function openGatherBlocks(
 		const { out, of } = depositor(request);
 		const { work, sums, shown, flux, lit, sheetLit } = out;
 		let sinceYield = SAMPLE_STEP;
+		const reverseSheetPath =
+			sheets.byPath.size === 1 ? ([...sheets.byPath.keys()][0] ?? null) : null;
+		const reverseSky =
+			reverseSheetPath !== null &&
+			source.kind === 'sky' &&
+			upperSkyOnly(source) &&
+			cells.cellIds !== undefined &&
+			cells.occurrencePaths !== undefined;
 		for (let i = from; i < to; i++) {
 			if (cells.material[i]! < 0) continue;
 			const cell = cellAt(cells, i);
 			const add = of(i);
+			let receiver: ReverseGatherReceiver | null = null;
+			if (reverseSky && Math.abs(gatherCellNormal(cells, i)[1]) >= 1 - 1e-9) {
+				const candidate = reverseReceiverOf(cells, i);
+				if (candidate) {
+					const certified = certifyReversePlanarGather({
+						scene,
+						receiver: candidate,
+						sheets,
+						sheetPath: reverseSheetPath,
+						source,
+						replicates: 1,
+						samplesPerReplicate: samples,
+						seed: 0,
+						fog: ctx.fog,
+						weather: ctx.weather,
+						rectEmitters: ctx.rectEmitters,
+					});
+					if (certified.certified) receiver = candidate;
+				}
+			}
 			for (let b = 0; b < batches; b++) {
 				if (sinceYield >= SAMPLE_STEP) {
 					sinceYield = 0;
 					yield;
+				}
+				if (receiver && reverseSheetPath) {
+					const stream = gatherStream(
+						seed,
+						cells.names[i]!,
+						request.source * GATHER_BATCHES + b,
+						visit,
+					);
+					const reverseSeed = Math.floor(stream() * 0x100000000) >>> 0;
+					let lastSample: number | null = null;
+					let deposited = 0;
+					const result = integrateReversePlanarGather({
+						scene,
+						receiver,
+						sheets,
+						sheetPath: reverseSheetPath,
+						source,
+						replicates: 1,
+						samplesPerReplicate: samples,
+						seed: reverseSeed,
+						fog: ctx.fog,
+						weather: ctx.weather,
+						rectEmitters: ctx.rectEmitters,
+						onDeposit: (entry) => {
+							if (lastSample !== null && entry.sample !== lastSample) out.endDraw(b);
+							lastSample = entry.sample;
+							deposited++;
+							add(b, entry.payload, entry.direction, entry.sheetPath);
+						},
+					});
+					if (lastSample !== null) out.endDraw(b);
+					if (result.certified && result.fallbackDraws === 0) {
+						sinceYield += samples;
+						continue;
+					}
+					if (deposited > 0) throw new Error('reverse-gather-partial');
 				}
 				const queries = work.queries;
 				const deposit: GatherDeposit = (light, incomingDirection, sheetPath) =>

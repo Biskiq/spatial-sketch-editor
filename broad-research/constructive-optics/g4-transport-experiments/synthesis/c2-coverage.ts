@@ -9,7 +9,9 @@ import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
 } from '../../../../apps/editor/src/lib/render/g4/ws6-caustic-continuation';
-import type { CausticReport } from '../../../../apps/editor/src/lib/render/g4/caustic-producer';
+import { produceCaustic, type CausticReport } from '../../../../apps/editor/src/lib/render/g4/caustic-producer';
+import { createCausticRelightableStore } from '../../../../apps/editor/src/lib/render/g4/relightable-store';
+import { createOpticalCapacity } from '../../../../apps/editor/src/lib/render/optics/capacity';
 import { createThinPaneMaterial } from '../../../../apps/editor/src/lib/render/resources/thin-pane-material';
 import { mirrorScene } from '../../../../apps/editor/tests/lib/render/g4/stage-6a-fixtures';
 
@@ -191,13 +193,146 @@ async function atmosphereRun() {
 	}
 }
 
+async function relightGainChange() {
+	const fixture = await mirrorScene();
+	const epoch = fixture.epoch();
+	const capacity = createOpticalCapacity();
+	const store = createCausticRelightableStore(capacity);
+	let id = 1;
+	const sourcesAt = (gain: number) => ({
+		...fixture.sources,
+		key: `sun:gain=${gain}`,
+		lights: fixture.sources.lights.map((light) =>
+			light.kind === 'distant'
+				? {
+						...light,
+						irradiance: light.irradiance.map((value) => value * gain) as [
+							number,
+							number,
+							number,
+						],
+					}
+				: light,
+		),
+	});
+	try {
+		const sources = sourcesAt(1);
+		const job = { ...fixture.causticJob(BUDGET), sources };
+		assert.equal((await fixture.host.run(id++, epoch, { ...fixture.d1Job(), sources })).status, 'published');
+		const common = { scene: fixture.world.scene, d1: fixture.host, epoch, job, stopped: () => false };
+		const planned = await allocateCausticProductionPlan({ ...common, observers: {}, id: id++ });
+		if (!planned.ok) throw new Error(JSON.stringify(planned.outcome).slice(0, 2000));
+		const opened = await openCausticContinuation({
+			...common,
+			observers: { relightable: store },
+			job: { ...job, ws6Allocation: planned.allocation },
+			id: id++,
+			continuationId: 'cp3c2-coverage-relight',
+			plan: planned.plan,
+			physicalKey: 'cp3c2-coverage-relight-physical',
+			realizationKey: 'cp3c2-coverage-relight-realization',
+			epochKey: `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`,
+			captureKey: 'cp3c2-coverage-relight-capture',
+		});
+		if (!opened.ok) throw new Error(JSON.stringify(opened.outcome).slice(0, 2000));
+		let sealed: Awaited<ReturnType<typeof opened.continuation.runStep>> | null = null;
+		for (const [step, { ranges }] of planned.plan.milestones.entries()) {
+			sealed = await opened.continuation.runStep({
+				step,
+				ranges,
+				finalSeal: step === planned.plan.milestones.length - 1,
+			});
+			if (sealed.status !== 'published') throw new Error(JSON.stringify(sealed).slice(0, 2000));
+		}
+		if (!sealed || sealed.status !== 'published') throw new Error('no sealed outcome');
+		assert.ok(sealed.report.labels.includes('relight-retained'));
+		assert.ok(sealed.report.reconciliation, 'sealed relight reconciliation missing');
+		assert.ok(sealed.report.strata, 'sealed relight strata missing');
+		assert.ok(sealed.report.coverage, 'sealed relight coverage missing');
+		assert.ok(sealed.report.baselineInventory, 'sealed relight inventory missing');
+		const sealedCauses = sealed.report.reconciliation.causes;
+		assert.ok(
+			sealed.report.reconciliation.objectives
+				.filter((row) => row.status === 'missed')
+				.every((row) => row.cause === 'variance'),
+			'sealed misses must have controlled-replay variance causes',
+		);
+		assert.ok(!sealedCauses.some((row) => row.cause === 'unproven'), 'sealed misses remained unproven');
+		const doubled = sourcesAt(2);
+		const doubledJob = { ...fixture.causticJob(BUDGET), sources: doubled };
+		assert.equal((await fixture.host.run(id++, epoch, { ...fixture.d1Job(), sources: doubled })).status, 'published');
+		const relit = await produceCaustic(
+			fixture.world.scene,
+			fixture.host,
+			id++,
+			epoch,
+			doubledJob,
+			() => false,
+			{ capacity, relightable: store },
+		);
+		if (relit.status !== 'published') throw new Error(JSON.stringify(relit).slice(0, 2000));
+		assert.ok(relit.report.labels.includes('relight-reused'));
+		assert.ok(relit.report.labels.includes('relight-gains-changed'));
+		assert.equal(relit.report.lifecycle.relight.mode, 'recombined');
+		assert.equal(relit.report.roots, 0);
+		assert.ok(relit.report.reconciliation, 'relight reconciliation missing');
+		assert.equal(
+			relit.report.reconciliation.objectives.length,
+			sealed.report.reconciliation.objectives.length,
+			'relight objective count changed',
+		);
+		assert.ok(
+			relit.report.reconciliation.objectives
+				.filter((row) => row.status === 'missed')
+				.every((row) => row.cause === 'variance'),
+			'relight misses must have controlled-replay variance causes',
+		);
+		assert.ok(
+			!relit.report.reconciliation.causes.some((row) => row.cause === 'unproven'),
+			'relight misses remained unproven',
+		);
+		assert.ok(relit.report.strata, 'relight strata missing');
+		assert.ok(relit.report.coverage, 'relight coverage missing');
+		assert.ok(relit.report.baselineInventory, 'relight inventory missing');
+		assert.ok(relit.report.baselineInventory.rows.length > 0, 'relight inventory empty');
+		const summarize = (report: CausticReport) => ({
+			labels: report.labels,
+			roots: report.roots,
+			relightMode: report.lifecycle.relight.mode,
+			coverage: report.coverage,
+			reconciliation: {
+				contract: report.reconciliation!.contract,
+				causes: report.reconciliation!.causes,
+				objectives: report.reconciliation!.objectives.length,
+				statuses: report.reconciliation!.objectives.reduce<Record<string, number>>((counts, row) => {
+					counts[row.status] = (counts[row.status] ?? 0) + 1;
+					return counts;
+				}, {}),
+			},
+			strata: {
+				required: report.strata!.required,
+				observed: report.strata!.observed,
+				bounded: report.strata!.bounded,
+				limited: report.strata!.limited.length,
+			},
+			inventoryRows: report.baselineInventory!.rows.length,
+		});
+		return { sealed: summarize(sealed.report), relit: summarize(relit.report), recombined: true };
+	} finally {
+		store.releaseAll();
+		fixture.dispose?.();
+	}
+}
+
 const gain = await gainChange();
 const atmosphere = await atmosphereRun();
+const relight = await relightGainChange();
 const result = {
 	contract: 'g4-cp3c2-coverage-evidence/v1',
 	commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
 	gainChange: gain,
 	atmosphere,
+	relight,
 };
 writeFileSync(
 	new URL('./c2-coverage-result.json', import.meta.url),
@@ -224,6 +359,21 @@ console.log(
 					observed: atmosphere.strata.observed,
 					bounded: atmosphere.strata.bounded,
 					limited: atmosphere.strata.limited,
+				},
+			},
+			relight: {
+				sealed: {
+					labels: relight.sealed.labels.filter((label) => label.startsWith('relight-')),
+					causes: relight.sealed.reconciliation.causes,
+					coverageDrawn: relight.sealed.coverage.drawn,
+				},
+				relit: {
+					labels: relight.relit.labels.filter((label) => label.startsWith('relight-')),
+					mode: relight.relit.relightMode,
+					roots: relight.relit.roots,
+					causes: relight.relit.reconciliation.causes,
+					coverageDrawn: relight.relit.coverage.drawn,
+					inventoryRows: relight.relit.inventoryRows,
 				},
 			},
 		},
