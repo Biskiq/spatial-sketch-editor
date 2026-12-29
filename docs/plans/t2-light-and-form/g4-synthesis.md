@@ -76,6 +76,47 @@ Use [physical ownership and allocation](#one-estimator), [joint error](#the-fiel
 
 **Exit.** Show coverage and physical parity on the affected routes, the comparisons above and a reconciled error account. Keep unresolved endpoints `limited`. A diagnosed miss satisfies the accounting task only. It cannot pass a quality gate. Evidence of non-discovery without a valid bound remains open.
 
+#### Decided before C2 is built
+
+Settled from evidence already in the repository. Nothing here is implemented. All of it is **development evidence**: one realized design for the peaks, eight seeds for the counts. It chooses what to build and when to stop, and qualifies nothing.
+
+**Where the error is.** Peaks from the [replay](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/README.md#where-accuracy-is-lost), counts from the [cold rows](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3c-arms.json), means per run.
+
+| Objective | Missed | What is known | What follows |
+| --- | ---: | --- | --- |
+| Peaks, replayed design | 33 of 39 | Free lamps and moon leave 33. Free forward leaves 18, free gather 27. Free east cohort plus all direct gather leaves 0, worst 0.48× target. | Forward and gather are one piece of work. No peak work on lamps or moon. |
+| The same, if noise only falls | 9, 1, 0 | Amplitude ÷8, ÷16, ÷32 on that cohort. | By draws alone that is 64×, 256×, 1,024× the count. The allocator's ceiling is 64× the default. **More roots cannot do it**. |
+| Base tiles, patches, footprints, charts | 3,160 of 104,055 · 1,043 of 6,933 · 1,994 of 26,919 · 111 of 399 | The 4× rows still miss 2,547, 883, 1,666 and 96. They also change the method, so this is no slope. Median worst ratios are above 1,000, and some targets are 0. | A tail of dark objectives, not general noise. Sort it by cause before spending on it. Unattributed today. |
+| Interior flux, field noise | 0.8 of 63 · 0.96% against 5% | Met or nearly so in the gallery. Hall misses both (17 of 144, 7.4–8.3%). | Gallery needs no field work. Hall is its own case. |
+| Support | 51 source and caster pairs per run below the evidence rule | Nine pairs unseen across seeds. | Support, not variance. No variance technique clears it. |
+
+**What can be saved at most.** In the 24.15 s capture trace, gather and aims took 2.14 s of device time. If all three were free and all on the critical path, cold would fall by 9%. C2 is therefore bought for **accuracy at affordable work**, not for time at today's accuracy. A local 33× is worth 10× overall only if it covers 93% of the time. The 20.16×, 10.69× and 3.54× of the isolated paths exclude discovery in a building, fan-out and repair, and are not forecasts.
+
+**What to build, in this order.** One physical owner for each score, by the [dispatch table](#one-estimator). A row that loses goes back to the general route before production draws.
+
+| Order | Family | Prescribed strategy | Stop or change course when |
+| --- | --- | --- | --- |
+| 0 | Attribution | Export every missed objective by physical ID: mean, SE, target, roots that scored, share by source and technique. No estimator change. | The export does not reproduce the published SE and counts exactly. |
+| 1 | Oracle on fresh development seeds | Replace the terms of rows 2 and 3 by their means on at least eight seeds. | Any peak is still missed. Its owner joins the scope **before** kernels are written. |
+| 2 | Sun and sky, pane and block, opposite faces | Clip position over the finite faces, sample direction and wavelength, condition **both** transmissions on their actual probability. Side exits, TIR, reflection and rough tails stay with the general sampler. Integrating area alone is ruled out: it raised total SD from 0.237% to 0.903%. | Variance × time is not at least 10× better on two of the three B controls, paired lower 95%. Or 36 overlaps per draw cost more than they save on real cells. |
+| 3 | Direct gather of sun and sky | The same clipping in reverse, over covered area and direction, with disc, upper sky, horizon and ground apart. Built with row 2 on shared aperture prefixes. | Disagreement with resident points beyond joint error, or any score with two owners. Broad sky already lost to sampling once and needs a new reason to return. |
+| 4 | Pairs below the evidence rule | Aimed quota per caster and support, then a proved bounded score. A direct blocker proves nothing about redirected light. | The bound is wider than the objective. The pair then stays `limited`. |
+| 5 | Dark tiles and patches | By the cause that row 0 finds: allocation for variance, a proved floor for negligible flux, a rule from WS6 where the target itself is 0. | The remedy would loosen a target. That needs the owner of the gate. |
+| 6 | True spheres | Pupil annuli per wavelength, all folds and orders. | No paired whole-job win. 3.54× alone does not meet the B threshold. |
+
+Moving edges use disjoint integration, never a signed proxy (1.11% against 1.73% at 16 draws). SE is taken over whole replicates: independent cells overstated it by 79%.
+
+**What only an experiment can settle.** (1) Whether rows 2 and 3 clear every peak on fresh seeds. (2) What the dark misses are made of. (3) Fan-out and clipping cost on real gallery cells, on the device. (4) How much discovery is shared between forward and gather. (5) Whether Hall fails for the same reasons. Each is an offline replay or an isolated kernel first. None needs a mounted campaign.
+
+**ThreeRT** at the [pinned source](https://github.com/meshy-dev/ThreeRT/tree/9424826318df67a8018bb6215e5831b8d5fda47b), MIT, notice to be kept with any ported code.
+
+| Technique | Decision |
+| --- | --- |
+| [Few expensive paths in a pass of their own](https://github.com/meshy-dev/ThreeRT/blob/9424826318df67a8018bb6215e5831b8d5fda47b/renderer/shaders/kernel/radiance_cache.wgsl#L716) | **Use in C2** for side exits, reflections and rough tails left over from integrated rows. It changes no estimator. ThreeRT notes 8.06 → 6.54 ms on its own scene, before the cost of the extra pass. Measure it here. |
+| [Resolution controller](https://github.com/meshy-dev/ThreeRT/blob/9424826318df67a8018bb6215e5831b8d5fda47b/renderer/src/live/mod.rs#L1186) | CP4, view suffix only, as already planned. |
+| [Reservoirs with pairwise weights](https://github.com/meshy-dev/ThreeRT/blob/9424826318df67a8018bb6215e5831b8d5fda47b/renderer/shaders/kernel/reservoirs_passes.wgsl) | Candidate for the view suffix in CP4. Not for World light: reuse between neighbours correlates the replicates that SE is taken from. |
+| [Radiance cache](https://github.com/meshy-dev/ThreeRT/blob/9424826318df67a8018bb6215e5831b8d5fda47b/renderer/shaders/kernel/radiance_cache.wgsl) and denoiser | Not for World light. Cells follow the camera and samples are clamped, so neither physical ownership nor a bound survives. |
+
 ### CP3C.3 Integration and adoption
 
 | ID | Required outcome | Evidence on the frozen candidate |
