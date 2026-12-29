@@ -16,7 +16,7 @@ import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { sampleEmitter } from '../emitters/sampling';
 import { queryOpticalScene } from '../optics/query';
-import { flatSheet, type FlatSheet } from '../optics/flat-sheet';
+import type { FlatSheet } from '../optics/flat-sheet';
 import type { OpticalScene } from '../optics/scene';
 import type { OpticalHit } from '../optics/types';
 import { neg } from '../transport/context';
@@ -25,7 +25,13 @@ import { shadow as cloudShadow } from '../weather/clouds';
 import { dot3 as dot } from './contract';
 import { evaluateForwardSkyField, skyFieldCellOf } from './forward-emission';
 import { scatterForwardSheet } from './forward-scattering';
-import { isPlanarSheetEligible, smoothSheetTransfer } from './planar-words';
+import { isPlanarSheetEligible, smoothSheetTransfer } from './planar-sheet';
+import {
+	discoverPlanarApertures,
+	raySheetSupportHit,
+	type PlanarApertureDiscovery,
+	type SheetApertureSupport,
+} from './planar-support';
 import type { AdmittedForwardSource } from './forward-source-admission';
 import { nearestRectEmitterHit, type ForwardTransportContext } from './forward-surface-address';
 import {
@@ -71,27 +77,35 @@ export type GatherSheetGroup = readonly GatherSheet[];
 export type GatherSheets = {
 	readonly byPath: ReadonlyMap<string, GatherSheet>;
 	readonly groups: readonly GatherSheetGroup[];
+	/** Shared sheet aperture supports from the planar discovery pass. */
+	readonly supports?: ReadonlyMap<string, SheetApertureSupport>;
+	/** Full shared aperture discovery (supports and prefix identities). */
+	readonly apertures?: PlanarApertureDiscovery;
 };
 
 /** Every flat rough sheet of the scene. */
 export function* gatherSheetsSteps(scene: OpticalScene): Generator<void, GatherSheets, void> {
+	// Share aperture discovery with forward planar transport. Gather keeps every
+	// rough flat sheet, including ones above the smooth-delta planar limit.
+	const apertures = discoverPlanarApertures(scene);
 	const byPath = new Map<string, GatherSheet>();
 	const groups = new Map<string, GatherSheet[]>();
-	for (const [path, occurrence] of scene.occurrences) {
-		const surface = occurrence.materials[0]?.surface;
-		if (surface?.kind !== 'thin-sheet' || !((surface.roughness ?? 0) > 0)) continue;
-		if (new Set(occurrence.materials.map((material) => material?.id)).size !== 1) continue;
+	for (const support of apertures.supports) {
+		if (!(support.roughness > 0)) continue;
 		yield;
-		const { min, max } = occurrence.bounds;
-		const sheet = flatSheet(scene, path, [min.x, min.y, min.z], [max.x, max.y, max.z]);
-		if (!sheet) continue;
-		byPath.set(path, sheet);
+		const sheet = support.sheet;
+		byPath.set(support.path, sheet);
 		const key = `${sheet.normal.join()}|${sheet.hits[0].materialId}`;
 		const group = groups.get(key);
 		if (group) group.push(sheet);
 		else groups.set(key, [sheet]);
 	}
-	return { byPath, groups: [...groups.values()] };
+	return {
+		byPath,
+		groups: [...groups.values()],
+		supports: apertures.byPath,
+		apertures,
+	};
 }
 
 /** Fog and area lights between two points, as light travelling from `b` to `a` meets them. */
@@ -299,6 +313,7 @@ export type GatherWeigh = (direction: Vec3, exit: number) => Rgb | null;
  */
 function gatherFromSource(
 	ctx: ReceiverGatherContext,
+	sheets: GatherSheets,
 	source: GatheredSource,
 	point: GatherPoint,
 	group: GatherSheetGroup,
@@ -330,7 +345,7 @@ function gatherFromSource(
 		const cos = dot(direction, point.normal);
 		const exit = dot(direction, n);
 		if (!(cos > 0) || Math.abs(exit) < 1e-9) return;
-		if (!group.some((sheet) => crosses(sheet, point.position, direction, exit))) return;
+		if (!group.some((sheet) => crosses(sheets, sheet, point.position, direction, exit))) return;
 		const worth = weigh?.(direction, exit);
 		if (worth === null) return;
 		const seen = seenSheet(ctx, point, direction, group, work);
@@ -525,12 +540,13 @@ export function gatherAtPoint(
 			!isSmooth &&
 			Math.abs(exit) > 1e-9 &&
 			dot(towards, point.normal) > 0 &&
-			group.some((sheet) => crosses(sheet, point.position, towards, exit, AIMED_MARGIN));
+			group.some((sheet) => crosses(sheets, sheet, point.position, towards, exit, AIMED_MARGIN));
 		const draws = aimed ? AIMED_DRAWS : 1;
 		const share = 1 / draws;
 		for (let draw = 0; draw < draws; draw++)
 			gatherFromSource(
 				ctx,
+				sheets,
 				source,
 				point,
 				group,
@@ -546,14 +562,17 @@ export function gatherAtPoint(
 	}
 }
 
-/** Whether the ray meets the rectangle; a hair too large, as the query decides. */
+/** Whether the ray meets the shared sheet support; a hair too large, as the query decides. */
 function crosses(
+	sheets: GatherSheets,
 	sheet: GatherSheet,
 	at: Vec3,
 	direction: Vec3,
 	exit: number,
 	slack = 1 + 1e-6,
 ): boolean {
+	const support = sheets.supports?.get(sheet.path);
+	if (support) return raySheetSupportHit(support, at, direction, slack) !== null;
 	const x = sheet.centre[0] - at[0];
 	const y = sheet.centre[1] - at[1];
 	const z = sheet.centre[2] - at[2];
@@ -753,7 +772,7 @@ export function gatherCell(
 				firstFace.kind === 'thin-sheet' &&
 				isPlanarSheetEligible(firstFace) &&
 				smoothSheetTransfer(1, firstFace.roughness ?? 0, null, null).smooth;
-			if (!isSmoothGroup) gatherFromSource(ctx, source, point, group, lanes, random, work, deposit);
+			if (!isSmoothGroup) gatherFromSource(ctx, sheets, source, point, group, lanes, random, work, deposit);
 			const [a, b] = [spread(2, k), spread(3, k)];
 			for (const sheet of group)
 				gatherEvenSky(ctx, source, point, sheet, a, b, lanes, random, work, deposit);

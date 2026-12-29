@@ -35,8 +35,7 @@ import {
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { intersectEmitter, type RectEmitter, tangentFrame } from '../emitters/sampling';
-import { SHEET_IOR } from '../optical/sheet-optics';
-import { flatSheet, type FlatSheet } from '../optics/flat-sheet';
+import type { FlatSheet } from '../optics/flat-sheet';
 import { queryOpticalScene } from '../optics/query';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { Interface, OpticalMaterial, SolidMedium } from '../optics/types';
@@ -44,7 +43,14 @@ import { dot, neg, toLocal, toWorld } from '../transport/context';
 import { upsample } from '../transport/spectrum';
 import type { AdmittedForwardSource } from './forward-source-admission';
 import { evaluateForwardSkyField } from './forward-emission';
-import { mediumSigmaAt, tintSpectralRgb } from './forward-scattering';
+import { mediumSigmaAt } from './forward-scattering';
+import {
+	clipAffinePolygonBySupportPlanes,
+	discoverPlanarApertures,
+	planarPrefixId,
+	sheetSupportPlanes,
+	type PlanarApertureDiscovery,
+} from './planar-support';
 import {
 	NODE_BAND,
 	SPECTRAL_BUNDLE_LANES,
@@ -56,133 +62,19 @@ import {
 type Point2 = readonly [number, number];
 type Poly2 = readonly Point2[];
 
-/** Matches `MAX_ROUGH_SHEET_BOUNCES` in `forward-scattering.ts` and `wgsl/sheet.ts`. */
-export const ROUGH_SHEET_BOUNCE_LIMIT = 128;
-
-/**
- * Exact smooth-delta thin-sheet transfer matching the actual production sheet
- * law at `roughness <= 0.045`.
- *
- * `roughness === 0` is the uncapped two-interface series shared by
- * `sheet-optics.ts`, `scatterForwardSheet` and WGSL `crossSheet`/`sheetReturn`:
- * `T = (1 - F) / (1 + F)`, `R = 2F / (1 + F)`.
- *
- * `0 < roughness <= 0.045` goes through `sampleDielectric`/`crossRough`, whose
- * loop has `ROUGH_SHEET_BOUNCE_LIMIT = 128` events. At bounce 0 (entry),
- * probability `F` reflects; `1 - F` enters glass. Inside glass, each exit hit
- * reflects with identical Fresnel `F` and transmits with `1 - F`. Even bounce
- * indices `2k` inside glass (`k = 0..63`, bounce index `2k + 1 <= 127`) transmit
- * in the exact incident direction; odd internal bounce indices (`2k + 1`, bounce
- * index `2k + 2 <= 126`) exit back along the reflected direction. The remainder
- * `(1 - F) F^127` is lost at the cap, so both branches match the point law.
- */
-export function smoothSheetTransfer(
-	cosTheta: number,
-	roughness: number,
-	sheetColour: readonly [number, number, number] | null,
-	lambdaNm: number | null,
-): {
-	readonly smooth: boolean;
-	readonly transmitProb: number;
-	readonly reflectProb: number;
-	readonly filter: Rgb;
-	readonly transmitWeight: Rgb;
-} {
-	const smooth =
-		Number.isFinite(roughness) &&
-		roughness >= 0 &&
-		isSmoothDielectric({ eta: SHEET_IOR, roughness });
-	const c = Math.min(1, Math.max(0, Math.abs(cosTheta)));
-	if (!smooth || !(c > 1e-9)) {
-		return {
-			smooth,
-			transmitProb: 0,
-			reflectProb: 0,
-			filter: [1, 1, 1],
-			transmitWeight: [0, 0, 0],
-		};
-	}
-	const f = fresnelDielectricSided(c, SHEET_IOR);
-	if (f >= 1) {
-		return {
-			smooth: true,
-			transmitProb: 0,
-			reflectProb: 1,
-			filter: [1, 1, 1],
-			transmitWeight: [0, 0, 0],
-		};
-	}
-	let transmitProb: number;
-	let reflectProb: number;
-	if (roughness === 0) {
-		const denom = 1 + f;
-		transmitProb = (1 - f) / denom;
-		reflectProb = (2 * f) / denom;
-	} else {
-		// Exact geometric sums for `bounce = 0 .. ROUGH_SHEET_BOUNCE_LIMIT - 1`:
-		// Transmitted at bounce = 1, 3, ..., 127 (64 terms): (1 - f)^2 * sum_{k=0}^{63} f^{2k}
-		// Reflected at bounce = 0 plus 2, 4, ..., 126 (63 internal terms): f + (1 - f)^2 * f * sum_{k=0}^{62} f^{2k}
-		const denom = 1 + f;
-		const fPow128 = f ** ROUGH_SHEET_BOUNCE_LIMIT;
-		const fPow126 = f ** (ROUGH_SHEET_BOUNCE_LIMIT - 2);
-		transmitProb = ((1 - f) / denom) * (1 - fPow128);
-		reflectProb = f + (((1 - f) * f) / denom) * (1 - fPow126);
-	}
-	const filter = sheetColour ? tintSpectralRgb(sheetColour, lambdaNm) : ([1, 1, 1] as Rgb);
-	const transmitWeight: Rgb = [
-		transmitProb * filter[0],
-		transmitProb * filter[1],
-		transmitProb * filter[2],
-	];
-	return {
-		smooth: true,
-		transmitProb: Math.max(0, transmitProb),
-		reflectProb: Math.max(0, reflectProb),
-		filter,
-		transmitWeight,
-	};
-}
-
-/** Why a thin sheet is or is not eligible for the frozen planar dispatch. */
-export type PlanarSheetEligibility =
-	| { readonly eligible: true; readonly roughness: number }
-	| {
-			readonly eligible: false;
-			readonly reason:
-				| 'not-thin-sheet'
-				| 'invalid-roughness'
-				| 'roughness-above-smooth'
-				| 'missing-sheet-colour';
-	  };
-
-/**
- * Production eligibility for a planar sheet word. Reachable qualified panes always
- * carry `sheetColour` (capture supplies it), so the Fresnel planar helper is exact
- * for them at `0 <= roughness <= 0.045`. A constant-transmission sheet without a
- * colour filter follows `scatterForwardSheet`'s constant law instead, not the
- * Fresnel series, and therefore stays with the general point owner.
- */
-export function planarSheetEligibility(
-	surface: Interface | null | undefined,
-): PlanarSheetEligibility {
-	if (!surface || surface.kind !== 'thin-sheet') {
-		return { eligible: false, reason: 'not-thin-sheet' };
-	}
-	const roughness = surface.roughness;
-	if (!Number.isFinite(roughness) || roughness < 0) {
-		return { eligible: false, reason: 'invalid-roughness' };
-	}
-	if (!isSmoothDielectric({ eta: SHEET_IOR, roughness })) {
-		return { eligible: false, reason: 'roughness-above-smooth' };
-	}
-	if (!surface.sheetColour) {
-		return { eligible: false, reason: 'missing-sheet-colour' };
-	}
-	return { eligible: true, roughness };
-}
-
-export const isPlanarSheetEligible = (surface: Interface | null | undefined): boolean =>
-	planarSheetEligibility(surface).eligible;
+import {
+	isPlanarSheetEligible,
+	planarSheetEligibility,
+	ROUGH_SHEET_BOUNCE_LIMIT,
+	smoothSheetTransfer,
+} from './planar-sheet';
+export {
+	isPlanarSheetEligible,
+	planarSheetEligibility,
+	ROUGH_SHEET_BOUNCE_LIMIT,
+	smoothSheetTransfer,
+};
+export type { PlanarSheetEligibility } from './planar-sheet';
 
 /** Exact `(exp(z) - 1) / z`, free of cancellation near `z = 0`. */
 export function phi1(z: number): number {
@@ -512,6 +404,10 @@ export type PlanarWordEntry = {
 	readonly sheetRoughness: number;
 	readonly sheetColour: readonly [number, number, number] | null;
 	readonly solid: ConvexPlanarSolid;
+	/** Shared source -> sheet (or direct source -> null) aperture prefix for this word. */
+	readonly aperturePrefixId: string;
+	/** Full source -> sheet -> solid prefix identity for this frozen word. */
+	readonly wordPrefixId: string;
 	/** Conservative world-space AABB enclosing sheet (if any) + solid for repair invalidation. */
 	readonly beamBoundsMin: Vec3;
 	readonly beamBoundsMax: Vec3;
@@ -523,6 +419,8 @@ export type PlanarWordDispatchTable = {
 	/** Fast lookup by `(sourceId, sheetPath, solidPath)` for the guarded point complement. */
 	readonly ownedKeySet: ReadonlySet<string>;
 	readonly bySource: ReadonlyMap<string, readonly PlanarWordEntry[]>;
+	/** Shared aperture supports and source -> sheet prefixes discovered for this table. */
+	readonly apertures?: PlanarApertureDiscovery;
 };
 
 export const planarWordKey = (
@@ -719,27 +617,16 @@ export function discoverPlanarWords(
 	options?: { readonly maxSkyConeSr?: number },
 ): PlanarWordDispatchTable {
 	const maxSkyConeSr = options?.maxSkyConeSr ?? DEFAULT_MAX_SKY_PLANAR_CONE_SR;
-	const sheets: {
-		sheet: FlatSheet;
-		roughness: number;
-		colour: readonly [number, number, number] | null;
-	}[] = [];
-	for (const [path, occ] of scene.occurrences) {
-		const surf = occ.materials[0]?.surface;
-		// Use the same exact-law eligibility as the guarded point complement. Only
-		// smooth-delta sheets with a colour filter (`roughness <= 0.045`) preserve
-		// parallel rays; synthetic constant-transmission sheets stay general.
-		const eligibility = planarSheetEligibility(surf);
-		if (!eligibility.eligible) continue;
-		if (new Set(occ.materials.map((m) => m?.id)).size !== 1) continue;
-		const roughness = eligibility.roughness;
-		const { min, max } = occ.bounds;
-		const s = flatSheet(scene, path, [min.x, min.y, min.z], [max.x, max.y, max.z]);
-		if (!s) continue;
-		const face = s.hits[0].mediumInterface;
-		const colour = face.kind === 'thin-sheet' ? (face.sheetColour ?? null) : null;
-		sheets.push({ sheet: s, roughness, colour });
-	}
+	// One shared aperture discovery serves forward planar words and reverse gather.
+	const apertures = discoverPlanarApertures(
+		scene,
+		sources.filter((source) => source.kind === 'distant' || source.kind === 'sky'),
+	);
+	const sheets = apertures.eligible.map((support) => ({
+		sheet: support.sheet,
+		roughness: support.roughness,
+		colour: support.colour,
+	}));
 	const solids: ConvexPlanarSolid[] = [];
 	for (const [path, occ] of scene.occurrences) {
 		const s = extractConvexPlanarSolid(path, occ);
@@ -825,6 +712,8 @@ export function discoverPlanarWords(
 					sheetRoughness: 0,
 					sheetColour: null,
 					solid,
+					aperturePrefixId: planarPrefixId(source.sourceId, null),
+					wordPrefixId: planarPrefixId(source.sourceId, null, solid.occurrencePath),
 					beamBoundsMin: solid.boundsMin,
 					beamBoundsMax: solid.boundsMax,
 				};
@@ -847,28 +736,7 @@ export function discoverPlanarWords(
 					}
 				}
 				const wordId = entries.length;
-				const sheetCorners = [
-					[
-						sheet.centre[0] - sheet.u[0] - sheet.v[0],
-						sheet.centre[1] - sheet.u[1] - sheet.v[1],
-						sheet.centre[2] - sheet.u[2] - sheet.v[2],
-					],
-					[
-						sheet.centre[0] + sheet.u[0] + sheet.v[0],
-						sheet.centre[1] + sheet.u[1] + sheet.v[1],
-						sheet.centre[2] + sheet.u[2] + sheet.v[2],
-					],
-					[
-						sheet.centre[0] + sheet.u[0] - sheet.v[0],
-						sheet.centre[1] + sheet.u[1] - sheet.v[1],
-						sheet.centre[2] + sheet.u[2] - sheet.v[2],
-					],
-					[
-						sheet.centre[0] - sheet.u[0] + sheet.v[0],
-						sheet.centre[1] - sheet.u[1] + sheet.v[1],
-						sheet.centre[2] - sheet.u[2] + sheet.v[2],
-					],
-				] as const;
+				const sheetCorners = apertures.byPath.get(sheet.path)!.corners;
 				const beamBoundsMin: Vec3 = [
 					Math.min(solid.boundsMin[0], ...sheetCorners.map((p) => p[0])),
 					Math.min(solid.boundsMin[1], ...sheetCorners.map((p) => p[1])),
@@ -887,6 +755,8 @@ export function discoverPlanarWords(
 					sheetRoughness: roughness,
 					sheetColour: colour,
 					solid,
+					aperturePrefixId: planarPrefixId(source.sourceId, sheet.path),
+					wordPrefixId: planarPrefixId(source.sourceId, sheet.path, solid.occurrencePath),
 					beamBoundsMin,
 					beamBoundsMax,
 				};
@@ -898,7 +768,7 @@ export function discoverPlanarWords(
 			}
 		}
 	}
-	return { entries, ownedKeySet, bySource };
+	return { entries, ownedKeySet, bySource, apertures };
 }
 
 /**
@@ -1021,15 +891,8 @@ export function buildRefractedPlanarBeams(
 		];
 		pSU = [eu[0] + tsuSheet * d0[0], eu[1] + tsuSheet * d0[1], eu[2] + tsuSheet * d0[2]];
 		pSV = [ev[0] + tsvSheet * d0[0], ev[1] + tsvSheet * d0[1], ev[2] + tsvSheet * d0[2]];
-		const lu2 = dot(sheet.u, sheet.u);
-		const lv2 = dot(sheet.v, sheet.v);
-		// Sheet 4 half-spaces: |dot(p - centre, u)| <= lu2, |dot(p - centre, v)| <= lv2.
-		sheetPlanes = [
-			{ hn: sheet.u, hd: lu2 - dot(sheet.u, sheet.centre) },
-			{ hn: neg(sheet.u), hd: lu2 + dot(sheet.u, sheet.centre) },
-			{ hn: sheet.v, hd: lv2 - dot(sheet.v, sheet.centre) },
-			{ hn: neg(sheet.v), hd: lv2 + dot(sheet.v, sheet.centre) },
-		];
+		// Sheet 4 half-spaces from the shared planar-support module.
+		sheetPlanes = sheetSupportPlanes(sheet);
 	}
 	// Helper: 2D half-plane constraints for a 3D half-space `dot(hn, p(u,v)) + hd >= 0`
 	// given affine point `p(u, v) = p0 + u*pU + v*pV`.
@@ -1092,11 +955,8 @@ export function buildRefractedPlanarBeams(
 				return [dot(rel, eu), dot(rel, ev)] as Point2;
 			}),
 		);
-		// Clip against sheet aperture.
-		for (const sp of sheetPlanes) {
-			polyIn = clipAffineHalfSpace(polyIn, sp.hn, sp.hd, pS0, pSU, pSV);
-			if (polyIn.length < 3) break;
-		}
+		// Clip against the shared sheet aperture support.
+		if (sheet) polyIn = clipAffinePolygonBySupportPlanes(polyIn, sheetPlanes, pS0, pSU, pSV);
 		if (polyIn.length < 3) continue;
 
 		// Affine entry plane: tIn(u, v) = (fIn.d - dot(fIn.normal, origin + u*eu + v*ev)) / dnIn

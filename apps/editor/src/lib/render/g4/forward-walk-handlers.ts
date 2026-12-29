@@ -47,7 +47,7 @@ import {
 import { advancePrefixFlags, prefixAllowsIncidentDeposit } from './path';
 import { reflectsBroadly } from './reflected-gather';
 import type { SpectralLanes } from './wavelength-lanes';
-import { isPlanarSheetEligible } from './planar-words';
+import { isPlanarSheetEligible } from './planar-sheet';
 
 export const curWalkPower = (ws: ForwardWalkState): number => {
 	const base = ws.scalarPower !== null ? ws.scalarPower : fallbackRelativePower(ws.throughput);
