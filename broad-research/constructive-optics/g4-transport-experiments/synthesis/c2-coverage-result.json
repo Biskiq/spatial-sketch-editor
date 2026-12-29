@@ -1,6 +1,6 @@
 {
   "contract": "g4-cp3c2-coverage-evidence/v1",
-  "commit": "1b82dcaf9780db48553b020a44cfe99be22f65bc",
+  "commit": "14b8e2eceba7e217b4a6d79313dbe0ea1d16c34f",
   "gainChange": {
     "base": {
       "gain": 1,
@@ -100,7 +100,7 @@
           "id": "atmosphere-fog",
           "input": "fog:1",
           "disposition": "withheld",
-          "rule": "caustic-readback readbackQualified (fog-isotropic-sky-inscatter)",
+          "rule": "caustic-readback readbackQualified (fog/medium D1 physics)",
           "reason": "fog-extinction-only-surface-transport",
           "drawnResult": "withheld"
         }
