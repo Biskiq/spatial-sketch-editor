@@ -11,6 +11,12 @@ import type { Ws6TerminalTargets } from './ws6-terminal-checks';
 /** Goals are met channel by channel, in three. */
 const CHANNELS = 3;
 
+/** Samples that a cell takes of each gathered source, over all its batches. */
+export type Ws6GatherSamples = {
+	readonly direct: readonly number[];
+	readonly reflected: readonly number[];
+};
+
 export type Ws6GoalLeaf = {
 	readonly chartKey: string;
 	readonly areaM2: number;
@@ -26,13 +32,38 @@ function densityOf(gathered: Ws6GatherPilot | null, chartKey: string): number[] 
 	return out;
 }
 
+/** Variance by channel of the drawn gathered light on a cell of one chart. */
+function drawnOf(
+	gathered: Ws6GatherPilot | null,
+	samples: Ws6GatherSamples | null,
+	chartKey: string,
+): number[] {
+	const out = new Array<number>(CHANNELS).fill(0);
+	for (const path of ['direct', 'reflected'] as const) {
+		const own = samples && gathered?.[path].get(chartKey);
+		if (!own) continue;
+		for (let i = 0; i < own.length; i++) {
+			const count = samples[path][Math.floor(i / CHANNELS)] ?? 0;
+			if (count > 0) out[i % CHANNELS]! += own[i]! / count;
+		}
+	}
+	return out;
+}
+
 export function ws6PhotonGoals(
 	targets: Ws6TerminalTargets,
 	/** In the order of the sorted cell ids that the targets count by. */
 	leaves: readonly Ws6GoalLeaf[],
 	gathered: Ws6GatherPilot | null,
-): { readonly objectives: readonly Ws6PhotonObjective[]; readonly gatheredSignal: number } {
+	samples: Ws6GatherSamples | null = null,
+): {
+	readonly objectives: readonly Ws6PhotonObjective[];
+	readonly gatheredSignal: number;
+	readonly gatheredNoise: number;
+} {
 	const byChart = new Map<string, number[]>();
+	const drawnByChart = new Map<string, number[]>();
+	let gatheredNoise = 0;
 	const areaOf = new Map<string, number>();
 	/** What gathered light adds to the squared field over what the photons alone would have. */
 	let gatheredSignal = 0;
@@ -40,6 +71,10 @@ export function ws6PhotonGoals(
 		let density = byChart.get(leaf.chartKey);
 		if (!density) byChart.set(leaf.chartKey, (density = densityOf(gathered, leaf.chartKey)));
 		areaOf.set(leaf.chartKey, (areaOf.get(leaf.chartKey) ?? 0) + leaf.areaM2);
+		let drawn = drawnByChart.get(leaf.chartKey);
+		if (!drawn)
+			drawnByChart.set(leaf.chartKey, (drawn = drawnOf(gathered, samples, leaf.chartKey)));
+		for (let c = 0; c < CHANNELS; c++) gatheredNoise += drawn[c]! * leaf.areaM2;
 		for (let c = 0; c < CHANNELS; c++)
 			gatheredSignal += 2 * (leaf.flux[c] ?? 0) * density[c]! + density[c]! ** 2 * leaf.areaM2;
 	}
@@ -52,7 +87,14 @@ export function ws6PhotonGoals(
 		else
 			for (const k of own) light += byChart.get(leaves[k]!.chartKey)![channel]! * leaves[k]!.areaM2;
 		const chart = byChart.get(chartKey)![channel]! * (kind === 'peak' ? 1 : areaOf.get(chartKey)!);
+		// Cells draw by themselves: a sum over them adds their variances.
+		let fixed = 0;
+		if (kind === 'peak') fixed = drawnByChart.get(chartKey)![channel]!;
+		else
+			for (const k of own)
+				fixed += drawnByChart.get(leaves[k]!.chartKey)![channel]! * leaves[k]!.areaM2 ** 2;
 		return {
+			fixed,
 			target: Math.max(
 				objective.fraction * (total(objective.scaleBySource) + light),
 				objective.floorFraction * (total(objective.floorBySource) + chart),
@@ -60,7 +102,7 @@ export function ws6PhotonGoals(
 			variance: objective.varianceBySource ?? [],
 		};
 	});
-	return { objectives, gatheredSignal };
+	return { objectives, gatheredSignal, gatheredNoise };
 }
 
 /** What a design keeps for the sealing of its plan, to give roots above the base count by. */
@@ -70,6 +112,8 @@ export type Ws6PhotonDesign = {
 	readonly sourceIds: readonly string[];
 	/** Squared field value integrated over the receivers, gathered light and all. */
 	readonly signal: number;
+	/** Squared field error of the drawn gathered light. */
+	readonly gatheredNoise: number;
 	readonly fieldPilot: Ws6FieldPilot;
 };
 
@@ -78,12 +122,19 @@ export function ws6PhotonDesign(
 	leaves: readonly Ws6GoalLeaf[],
 	gathered: Ws6GatherPilot | null,
 	fieldPilot: Ws6FieldPilot,
+	samples: Ws6GatherSamples | null = null,
 ): Ws6PhotonDesign {
-	const { objectives, gatheredSignal } = ws6PhotonGoals(targets, leaves, gathered);
+	const { objectives, gatheredSignal, gatheredNoise } = ws6PhotonGoals(
+		targets,
+		leaves,
+		gathered,
+		samples,
+	);
 	return {
 		objectives,
 		sourceIds: targets.sourceIds,
 		signal: ws6PilotSignal(fieldPilot) + gatheredSignal,
+		gatheredNoise,
 		fieldPilot,
 	};
 }
@@ -115,6 +166,7 @@ export function ws6PhotonRoots(
 		}),
 		objectives: design.objectives,
 		signal: design.signal,
+		fixedNoise: design.gatheredNoise,
 		workRoots: budget.workMultiple * budget.cap * design.sourceIds.length,
 	});
 	return new Map(design.sourceIds.map((id, i) => [id, roots[i]!] as const));

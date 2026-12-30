@@ -90,6 +90,20 @@ export type GatheredField = {
 };
 
 /** Someone else who computes blocks. */
+/** Samples that a cell takes of a source in each batch, of light that comes straight. */
+export function gatherDirectSamples(
+	source: GatheredSource,
+	samples: number,
+	distantSamples?: number,
+): number {
+	if (source.kind === 'distant' && distantSamples !== undefined) {
+		const irradiance = Math.max(...source.irradiance.slice(0, 3).map(Math.abs), 0);
+		// A dim disc, as the moon, needs next to none.
+		return irradiance < 1 ? Math.min(distantSamples, 2) : distantSamples;
+	}
+	return source.kind === 'sky' && source.field.kind === 'uniform' && samples > 16 ? 16 : samples;
+}
+
 export type GatherHelper = {
 	/** How many more blocks it can take now. */
 	readonly room: number;
@@ -643,22 +657,7 @@ export function* createGatheredLightSteps(input: {
 					});
 			};
 			for (const entry of entries) {
-				const distantIrradiance =
-					entry.source.kind === 'distant'
-						? Math.max(
-								Math.abs(entry.source.irradiance[0] ?? 0),
-								Math.abs(entry.source.irradiance[1] ?? 0),
-								Math.abs(entry.source.irradiance[2] ?? 0),
-							)
-						: 0;
-				const directSamples =
-					entry.source.kind === 'distant' && options?.distantSamples !== undefined
-						? distantIrradiance < 1
-							? Math.min(options.distantSamples, 2)
-							: options.distantSamples
-						: entry.source.kind === 'sky' && entry.source.field.kind === 'uniform' && samples > 16
-							? 16
-							: samples;
+				const directSamples = gatherDirectSamples(entry.source, samples, options?.distantSamples);
 				const reflectedSamples = options?.reflectedSamples ?? samples;
 				entry.lastDirectSamples = directSamples;
 				entry.lastReflectedSamples = entry.reflected ? reflectedSamples : 0;

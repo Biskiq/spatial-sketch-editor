@@ -2,10 +2,16 @@
  * WS6 · a small gather of its own for the plan: how much light receivers gather on each chart.
  *
  * Photons leave gathered sheets to the receivers, so the photon pilots do not see that light, and a
- * goal is a share of all light. A few cells of every chart take one sample each, from streams that
- * nothing drawn uses. What this says only chooses numbers of roots and samples.
+ * goal is a share of all light. A few cells of every chart take one sample in each of some batches,
+ * from streams that nothing drawn uses. What this says only chooses numbers of roots and samples.
  */
-import { openGatherBlocks, packGatherCellsSteps, type GatherSetup } from './gather-block';
+import {
+	openGatherBlocks,
+	packGatherCellsSteps,
+	type GatherBlock,
+	type GatherRequest,
+	type GatherSetup,
+} from './gather-block';
 import type { GatheredSource, GatherSheets, ReceiverGatherContext } from './receiver-gather';
 import type { ReceiverMesh } from './receiver-coverage';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
@@ -20,9 +26,15 @@ export type Ws6GatherPilot = {
 	readonly sourceIds: readonly string[];
 	/** Of each chart the light on its area, `[source * 3 + channel]`, as its asked cells saw it. */
 	readonly density: ReadonlyMap<string, Float64Array>;
+	/**
+	 * The variance of one sample of that light on a cell, laid out as the density: of the light
+	 * that comes straight, and of the light that reflected once. Zero from a pilot of one batch.
+	 */
+	readonly direct: ReadonlyMap<string, Float64Array>;
+	readonly reflected: ReadonlyMap<string, Float64Array>;
 };
 
-export function* ws6GatherPilotSteps(input: {
+export type Ws6GatherPilotInput = {
 	readonly ctx: ReceiverGatherContext;
 	readonly mesh: ReceiverMesh;
 	readonly bindings: readonly V1PatchChartBinding[];
@@ -31,8 +43,28 @@ export function* ws6GatherPilotSteps(input: {
 	readonly sources: readonly GatheredSource[];
 	readonly seed: number;
 	readonly shadingByMaterialId: ReadonlyMap<string, SurfaceShading>;
-}): Generator<void, Ws6GatherPilot, void> {
+	/** Batches to measure the spread from; 1 asks for the light alone. */
+	readonly batches?: number;
+	/** The sources whose light off broad surfaces is asked too, and the surfaces it leaves. */
+	readonly reflected?: {
+		readonly sourceIds: ReadonlySet<string>;
+		readonly surfaces: GatherSetup['surfaces'];
+	};
+};
+
+/** A pilot before it is gathered: what to ask, and what to do with the answers. */
+export type Ws6GatherPilotWork = {
+	readonly setup: GatherSetup;
+	readonly requests: readonly GatherRequest[];
+	take(request: GatherRequest, block: Pick<GatherBlock, 'sums'>): void;
+	finish(): Ws6GatherPilot;
+};
+
+export function* ws6GatherPilotWorkSteps(
+	input: Ws6GatherPilotInput,
+): Generator<void, Ws6GatherPilotWork, void> {
 	const { scene, ...air } = input.ctx;
+	const batches = Math.max(1, Math.floor(input.batches ?? 1));
 	const charts = new Map<string, ReceiverMesh['cells'][number][]>();
 	for (const cell of input.mesh.cells) {
 		if (!cell.isLeaf) continue;
@@ -60,32 +92,72 @@ export function* ws6GatherPilotSteps(input: {
 		air,
 		seed: input.seed,
 		receivers: input.shadingByMaterialId,
-		surfaces: new Map(),
+		surfaces: input.reflected?.surfaces ?? new Map(),
 	};
-	const blocks = openGatherBlocks(scene, input.sheets, setup);
-	const sums = chartKeys.map(() => new Float64Array(3 * input.sources.length));
-	const taken = new Uint32Array(chartKeys.length);
-	for (const chart of chartOf) taken[chart]! += 1;
-	for (const source of input.sources.keys()) {
+	const requests: GatherRequest[] = [];
+	const whole = { from: 0, to: asked.length, samples: 1, visit: PILOT_VISIT };
+	for (const [source, { sourceId }] of input.sources.entries()) {
 		if (!asked.length) break;
-		const block = yield* blocks.steps({
-			source,
-			from: 0,
-			to: asked.length,
-			samples: 1,
-			batches: 1,
-			batch: null,
-			visit: PILOT_VISIT,
-		});
-		for (const [i, chart] of chartOf.entries())
-			for (let c = 0; c < 3; c++) sums[chart]![3 * source + c]! += block.sums[3 * i + c]!;
+		requests.push({ ...whole, source, batches, batch: null });
+		if (input.reflected?.sourceIds.has(sourceId))
+			for (let batch = 0; batch < batches; batch++)
+				requests.push({ ...whole, source, batches, batch });
 	}
-	for (const [chart, own] of sums.entries())
-		for (let i = 0; i < own.length; i++) own[i]! /= taken[chart]!;
+	/** Of each path, source, asked cell, channel: the sum over batches and the sum of squares. */
+	const size = 3 * input.sources.length * asked.length;
+	const [sum, square] = [new Float64Array(2 * size), new Float64Array(2 * size)];
 	return {
-		sourceIds: input.sources.map(({ sourceId }) => sourceId),
-		density: new Map(chartKeys.map((key, c) => [key, sums[c]!] as const)),
+		setup,
+		requests,
+		take({ source, batch }, block) {
+			const first = batch ?? 0;
+			const count = batch === null ? batches : 1;
+			for (let b = first; b < first + count; b++)
+				for (let i = 0; i < asked.length; i++)
+					for (let c = 0; c < 3; c++) {
+						const value = block.sums[3 * ((b - first) * asked.length + i) + c]!;
+						const at = (batch === null ? 0 : size) + 3 * (source * asked.length + i) + c;
+						sum[at]! += value;
+						square[at]! += value * value;
+					}
+		},
+		finish() {
+			const each = () => chartKeys.map(() => new Float64Array(3 * input.sources.length));
+			const [density, direct, reflected] = [each(), each(), each()];
+			const taken = new Uint32Array(chartKeys.length);
+			for (const chart of chartOf) taken[chart]! += 1;
+			for (const [path, spread] of [direct, reflected].entries())
+				for (let source = 0; source < input.sources.length; source++)
+					for (const [i, chart] of chartOf.entries())
+						for (let c = 0; c < 3; c++) {
+							const at = path * size + 3 * (source * asked.length + i) + c;
+							const mean = sum[at]! / batches;
+							const to = 3 * source + c;
+							density[chart]![to]! += mean / taken[chart]!;
+							if (batches > 1)
+								spread[chart]![to]! +=
+									Math.max(0, square[at]! - batches * mean * mean) / (batches - 1) / taken[chart]!;
+						}
+			const byChart = (own: Float64Array[]) =>
+				new Map(chartKeys.map((key, c) => [key, own[c]!] as const));
+			return {
+				sourceIds: input.sources.map(({ sourceId }) => sourceId),
+				density: byChart(density),
+				direct: byChart(direct),
+				reflected: byChart(reflected),
+			};
+		},
 	};
+}
+
+/** A pilot gathered on this thread. */
+export function* ws6GatherPilotSteps(
+	input: Ws6GatherPilotInput,
+): Generator<void, Ws6GatherPilot, void> {
+	const work = yield* ws6GatherPilotWorkSteps(input);
+	const blocks = openGatherBlocks(input.ctx.scene, input.sheets, work.setup);
+	for (const request of work.requests) work.take(request, yield* blocks.steps(request));
+	return work.finish();
 }
 
 /** Share of a chart's sky light that a cell is held to, over the root of a patch and of the chart. */

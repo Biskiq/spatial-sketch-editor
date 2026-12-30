@@ -30,6 +30,8 @@ export type Ws6PhotonObjective = {
 	readonly weight?: number;
 	/** Variance of one root of each source, in the order of the sources. */
 	readonly variance: ArrayLike<number>;
+	/** Variance that no number of roots takes away, as that of gathered light. */
+	readonly fixed?: number;
 };
 
 export type Ws6PhotonAllocationInput = {
@@ -37,6 +39,8 @@ export type Ws6PhotonAllocationInput = {
 	readonly objectives: readonly Ws6PhotonObjective[];
 	/** Squared field value integrated over the receivers; no field goal where it is not positive. */
 	readonly signal: number;
+	/** Squared field error that no number of roots takes away. */
+	readonly fixedNoise?: number;
 	/** Most roots of all sources together; base counts are spent from it too. */
 	readonly workRoots: number;
 };
@@ -67,7 +71,8 @@ export function allocateWs6Photons(input: Ws6PhotonAllocationInput): readonly nu
 		(sources[i]!.rootNoise * ws6RetainedNoise(n, sources[i]!.broad ? WS6_BROAD_RADIUS_SCALE : 1)) /
 		n;
 	const allowed = WS6_FIELD_NOISE_PLANNED ** 2 * signal;
-	while (signal > 0 && roots.reduce((sum, n, i) => sum + noiseOf(i, n), 0) > allowed) {
+	const fixed = input.fixedNoise ?? 0;
+	while (signal > 0 && roots.reduce((sum, n, i) => sum + noiseOf(i, n), fixed) > allowed) {
 		const next = best((i) => noiseOf(i, roots[i]!) - noiseOf(i, roots[i]! * 2));
 		if (next < 0) break;
 		give(next);
@@ -76,7 +81,7 @@ export function allocateWs6Photons(input: Ws6PhotonAllocationInput): readonly nu
 	const wanted = objectives.filter((objective) => objective.target > 0);
 	/** Variance of each goal at the roots given so far. */
 	const variance = Float64Array.from(wanted, (objective) =>
-		roots.reduce((sum, n, i) => sum + (objective.variance[i] ?? 0) / n, 0),
+		roots.reduce((sum, n, i) => sum + (objective.variance[i] ?? 0) / n, objective.fixed ?? 0),
 	);
 	/** A goal far from its target weighs what a goal just over it does, and no more. */
 	const unmet = (value: number, { target, weight = 1 }: Ws6PhotonObjective) => {

@@ -499,6 +499,30 @@ fn drawDirect(header: vec4f, count: u32, n: u32, source: u32, sky: bool) {
 					'if (observers.onTerminalReplicates)\n\t\t\t\tobservers.onTerminalReplicates({',
 					'if (wantsTables)\n\t\t\t\t((own: any) => ((globalThis as any).__probe = own))({',
 				);
+				// Of each source and goal, the fewest roots of a replicate on any cell the source lit (-1 where
+				// it lit none) and whether the pilots saw it light the goal: what a support rule judges.
+				// Only where the solve judges support at all.
+				if (code.includes('const judgeSupport =')) put(
+					'const judgeSupport = (sourceId: string, drawn: readonly number[] | undefined) =>',
+					`const captureSupport = (sourceId: string, drawn: readonly number[] | undefined) => {
+					const roots = slotRootsOf(sourceId, drawn), source = targets.sourceIds.indexOf(sourceId);
+					const out: number[] = [];
+					let at = 0;
+					for (const goal of targets.objectives) {
+						let fewest = -1;
+						for (const end = at + (goal.kind === 'peak' ? goal.leaves.length : 1); at < end; at++) {
+							if (!roots) continue;
+							let low = Infinity, high = 0;
+							for (let r = 0; r < replicates; r++) { const n = roots(at, r); low = Math.min(low, n); high = Math.max(high, n); }
+							if (high) fewest = fewest < 0 ? low : Math.min(fewest, low);
+						}
+						out.push(fewest, (goal.varianceBySource?.[source] ?? 0) > 0 ? 1 : 0);
+					}
+					((globalThis as any).__support ??= {})[sourceId] = { out, counted: !!roots, elsewhere: !!planarFields?.has(sourceId) };
+				}, judgeSupport = (sourceId: string, drawn: readonly number[] | undefined) =>
+					(captureSupport(sourceId, drawn), judged(sourceId, drawn)),
+				judged = (sourceId: string, drawn: readonly number[] | undefined) =>`,
+				);
 				put(
 					'observers.onTerminalInventory?.(terminalInventory);',
 					`{
@@ -521,6 +545,7 @@ fn drawDirect(header: vec4f, count: u32, n: u32, source: u32, sky: bool) {
 					});
 					const post = (name: string, body: any) => void fetch(self.location.origin + '/__probe/' + name, { method: 'POST', body });
 					post('slots.bin', new Blob([table]));
+					post('support.json', JSON.stringify((globalThis as any).__support ?? {}));
 					post('slots.json', JSON.stringify({ streams, slots, goals }));
 				}`,
 				);

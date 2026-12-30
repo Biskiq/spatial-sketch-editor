@@ -98,9 +98,19 @@ describe('WS6 photon allocation', () => {
 			{ chartKey: 'a', areaM2: 2, flux: [1, 0, 0] },
 			{ chartKey: 'a', areaM2: 6, flux: [3, 0, 0] },
 		];
-		const gathered = { sourceIds: ['sun'], density: new Map([['a', Float64Array.of(5, 0, 0)]]) };
+		const gathered = {
+			sourceIds: ['sun'],
+			density: new Map([['a', Float64Array.of(5, 0, 0)]]),
+			direct: new Map([['a', Float64Array.of(32, 0, 0)]]),
+			reflected: new Map([['a', Float64Array.of(8, 0, 0)]]),
+		};
 		expect(ws6PhotonGoals(targets, leaves, null).objectives[0]!.target).toBeCloseTo(0.4, 12);
 		const seen = ws6PhotonGoals(targets, leaves, gathered);
+		// Gathered light adds variance that roots do not take away: per cell by its samples, and a
+		// sum over cells by the squares of their areas.
+		const drawn = ws6PhotonGoals(targets, leaves, gathered, { direct: [16], reflected: [4] });
+		expect(drawn.objectives[0]!.fixed).toBeCloseTo((32 / 16 + 8 / 4) * 2 ** 2, 9);
+		expect(drawn.gatheredNoise).toBeCloseTo((32 / 16 + 8 / 4) * 8, 9);
 		expect(seen.objectives[0]!.target).toBeCloseTo(0.1 * (4 + 5 * 2), 12);
 		expect(seen.gatheredSignal).toBe(2 * (1 + 3) * 5 + 25 * 8);
 	});
@@ -143,5 +153,23 @@ describe('WS6 photon allocation', () => {
 		}
 		expect(Math.abs(independent / trials - 1)).toBeLessThan(0.02);
 		expect(reused / trials).toBeLessThan(0.96);
+	});
+
+	it('spends on the goal that roots can meet, not on the one that gathered light drowns', () => {
+		const source = { baseRoots: 1024, maxRoots: 8192, broad: false, rootNoise: 1 };
+		const goal = (own: number, fixed: number) => ({
+			target: 0.03,
+			variance: own ? [0, 1] : [1, 0],
+			fixed,
+		});
+		const roots = (fixed: number) =>
+			allocateWs6Photons({
+				sources: [source, source],
+				objectives: [goal(0, fixed), goal(1, 0)],
+				signal: 0,
+				workRoots: 3 * 1024,
+			});
+		expect(roots(0)).toEqual([2048, 1024]);
+		expect(roots(1)).toEqual([1024, 2048]);
 	});
 });
