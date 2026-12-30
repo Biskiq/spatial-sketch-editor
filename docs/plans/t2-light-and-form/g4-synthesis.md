@@ -160,14 +160,18 @@ C1 repairs known work after a change. C2 establishes what can contribute and how
 This slice decides which compatible refinements can reach the draw independently, including on
 cold entry. C3 still owns one integrated adoption comparison. CP4 owns live changes.
 
-**C1 continues as assigned.** No blocking interface change found. Preserve its stable support
+**C1 and Recovery CP3 continue as assigned.** No blocking interface or sequencing change found. Preserve C1's stable support
 and source identities, exact input comparisons, missed and rejected paths, reverse incidence,
-separate raw, balanced and solved rows, prefix identity and immutable publication leases.
+separate raw, balanced and solved rows, prefix identity and immutable publication leases, alongside
+[CP3's C2.5 compatibility invariants](./g4-ledger.md#cp3-production-plan) (stable physical keying on GPU scored roots,
+sparse per-objective pilot summaries, chart-local `IND_BYPLACE` floors with per-cell sample counts in `kept-gather`, and
+ordinal-indexed, stable-ID-seeded nested Owen-scrambled Sobol prefixes so C2.5 can execute coarse `[0, usual/8)` everywhere
+and append `[n_old, n_new)` per demanded chart/page with zero wasted rays and bit-identical settled light).
 Dense indices remain local to a generation. Keep the disconnected doubling and global repair
 proofs intact. The in-flight directory, objective incidence and per-patch error bounds on
 top of `202afe7d8` are reusable candidates pending review. The synthetic A+B versus A+B+B′
 footprint check alone cannot prove relevance in a connected World.
-No regional planner, new sampling law or gallery campaign belongs to C1.
+No regional planner, new sampling law or gallery campaign belongs to C1 or CP3.
 
 | Step | Extend the existing production path | What would disprove the result |
 | --- | --- | --- |
@@ -340,14 +344,18 @@ For changed transport supply the [three proofs](./g4-programme.md#qualification-
 
 ### Evidence for semantic demand
 
-**No further mathematical advisory round is needed.** [Hierarchical radiosity](https://graphics.stanford.edu/papers/rad/)
+**No further mathematical advisory round is needed to start C2.5's scheduling and hierarchical-D1 engineering.** [Hierarchical radiosity](https://graphics.stanford.edu/papers/rad/)
 and [importance-driven refinement](https://www.graphics.cornell.edu/pubs/1992/SAS92.pdf) already
 motivate spending precision on the exchange that influences a reading. The [ADR test](./g4-architecture.md#hierarchical-diffuse-exchange)
 uses the current D1 residual proof. C2 specifies a full-support route when geometry alone
 cannot decide. What remains unknown is how often the bounds are tight enough, how much work
 escapes a global dependency and what fits on real hardware. Test those questions on the actual
-rows, proposals and devices. Revisit the mathematics only if a measured bottleneck requires
-an approximation outside those guarantees.
+rows, proposals and devices. Independently, the 100× mathematical commissions
+([Brief D](../../../broad-research/constructive-optics/g4-transport-experiments/briefs/d-persistent-world-transport.md)
+and [Brief E](../../../broad-research/constructive-optics/g4-transport-experiments/briefs/e-certified-portal-and-visibility-transport.md))
+explicitly incorporate C2.5's coarse-everywhere + demand-refined World model so long-term transport research can exploit
+goal-oriented adjoint sensitivity, multi-opening visibility chains, and coarse-to-fine residual operators without
+blocking C2.5 or C3.
 
 - **Diffuse hierarchy.** [D2](./transport.md#d2--architectural-multigrid-as-a-guarded-acceleration)
   removed only 0.6% of the Hall residual per cycle with its coarse correction. Start with

@@ -10,9 +10,11 @@ You need no other document; you have no repository access. Derive, falsify and m
 
 Biskiq is a browser-based architectural editor computing physically accurate light across every wall, floor, ceiling and object in furnished rooms on a laptop GPU (**WebGPU, 32-bit floats, no hardware ray tracing**, ≤ 100 MB transport memory budget, compute passes ≤ 50 ms), while **keeping transport state alive across continuous user edits** (moving furniture, dimming/brightening lamps, Undo, camera moves).
 
-### What must be delivered
+### What must be delivered (persistent coarse-everywhere + demand-driven refinement)
 
-The solver computes linear irradiance and directional moments on an adaptive surface mesh and must produce a **trustworthy standard error** for every one of **100,000 to 300,000 linear goals** in three linear colour channels:
+The solver maintains **one persistent physical World solution** with **complete coarse illumination coverage across all surfaces**, while refining accuracy selectively according to **semantic demand, optical dependencies, physical edits, and hardware capacity** — it does **not** require simultaneous uniform convergence across every surface in a large (e.g., 4–100 gallery) World before delivering accurate foreground light.
+
+At settled World evaluation (or on demanded regions and their optically coupled dependencies), the solver computes linear irradiance and directional moments on an adaptive surface mesh and must produce a **trustworthy standard error** for each linear goal in three linear colour channels (100,000–300,000 goals in a single room/hall; millions across a 100-gallery World):
 
 - **Base tiles** (12.5 cm × 12.5 cm cells, refined via 2:1 quadtree down to ~1 mm at sharp caustics/edges): target SE ≤ 3 % of the goal's flux.
 - **Display footprints** (25 cm × 25 cm): target SE ≤ 2 %.
@@ -20,24 +22,27 @@ The solver computes linear irradiance and directional moments on an adaptive sur
 - **Whole chart components** (continuous wall/floor/object faces): target SE ≤ 3 % (no floor).
 - **Voted-interior peaks** (refined caustic/edge peaks): target SE ≤ 1 % of peak irradiance.
 - **Chart floor** (all non-chart goals): `target = max(fraction × goal_flux, 0.01 × owning_chart_flux)`.
-- **Whole-field relative RMS noise** (area-weighted over the entire World): **≤ 5 %**.
+- **Whole-field relative RMS noise** (area-weighted over the admitted World): **≤ 5 %**.
 
 ### Why Biskiq's World is NOT a one-shot triangle-soup renderer
 
-Most rendering literature optimizes a one-shot camera-view image over arbitrary unstructured triangles. Biskiq's problem is structurally different in six ways that may permit order-of-magnitude mathematical leverage:
+Most rendering literature optimizes either a one-shot camera-view image over arbitrary unstructured triangles or uniform full-scene radiosity. Biskiq's problem is structurally different in seven ways that open order-of-magnitude mathematical leverage:
 
-1. **Object-space, view-independent equilibrium:** We solve light on **all surfaces** of the World (not one camera image), so camera movement costs zero transport rays.
-2. **Persistent and continuously editable:** A user moves one object, dims a lamp, or hits Undo. Building a persistent geometric, visibility, or operator representation on cold load is amortized across edits **if** it supports exact local invalidation (touching only what changed).
-3. **Semantically understood, piecewise-planar geometry:** Rooms are authored from explicit planar **Walls, Floors, Ceilings**, rectangular **Openings**, flat thin **Glass Sheets** (smooth `r = 0`, near-smooth `r ≤ 0.045`, or frosted/rough GGX transmission `r = 0.05–0.30`), convex planar **Glass Solids**, **exact analytic Spheres**, **Mirrors**, and discrete **Objects**. Every receiver surface is parameterized in metric planar **V1 charts** with exact polygon clipping and contact cuts.
-4. **Low-dimensional light sources:** Interior lighting enters from a small number of explicit sources (7–8 in our benchmark Worlds): collimated **sun** (0.5° disc) and **moon**, nonuniform tabulated **sky** and **ground** hemispheres entering through a handful of rectangular openings, and a few interior **lamps**.
-5. **Separated matte vs glossy/specular surfaces:** Surfaces split into a Lambertian matte component (`D1`) and a GGX microfacet specular component (Smith height-correlated masking-shadowing, Schlick Fresnel `F0 ≈ 0.04`, roughness `r`, `α = r²`):
+1. **Object-space equilibrium with demand-driven progressive refinement:** We maintain one view-independent physical World solution (camera moves never trigger World transport rays or invalidate World keys), with **complete coarse global light everywhere** so remote diffuse return is never dropped, while **advancing fine accuracy first on demanded readings** (visible footprints, surfaces seen through mirrors/glass, edited regions, protected peaks) **and their exact optically coupled ancestor paths**. Reordering demand must **never** bias the settled World estimator; at rest the frozen plan drains to the exact same settled World solution.
+2. **Full physical coupling — distance alone never culls a path:** A distant surface can simultaneously be a low-priority receiver, a required blocker, a diffuse-return contributor, and a specular shortcut. Two governing counterexamples constrain any demand-driven formulation:
+   - *Multi-room specular shortcut (4-gallery witness):* A finite emitter in Gallery 4 reflects off a planar mirror through three aligned 0.4 m Openings (`x = 12, 8, 4`) onto a matte target in Gallery 1 while the mirror is out of view. Gallery 1's demanded reading must refine the source → mirror → opening chain without refining unrelated Gallery 4 receivers.
+   - *Diffuse-chain tail:* On 100 equal-area patches with `K(i, i±1) = q/2` and forcing on patches 12–100, the tail bound `q¹¹/(1−q)` is `< 1e-3` at `q = 0.5` but `89.5` at `q = 0.99`, and a single unit specular arrival at patch 1 jumps its solution from `7.5e-7` to `1.07`. Local detail may advance independently only when projected RHS `P(ρE_c)` matches the balanced coarse base or componentwise defect bounds `d ≥ |b + Kx − x|`, `u ≥ d + K u`, `|cᵀ(B − x)| ≤ |c|ᵀu` (or exact adjoint sensitivity `(I − K)ᵀ z = c`) certify that remote errors are immaterial to the reading `c`.
+3. **Persistent and continuously editable:** A user moves one object, dims a lamp, or hits Undo. Building a persistent geometric, visibility, or operator representation on cold load is amortized across edits **if** it supports exact local invalidation (touching only what changed).
+4. **Semantically understood, piecewise-planar geometry:** Rooms are authored from explicit planar **Walls, Floors, Ceilings**, rectangular **Openings**, flat thin **Glass Sheets** (smooth `r = 0`, near-smooth `r ≤ 0.045`, or frosted/rough GGX transmission `r = 0.05–0.30`), convex planar **Glass Solids**, **exact analytic Spheres**, **Mirrors**, and discrete **Objects**. Every receiver surface is parameterized in metric planar **V1 charts** with exact polygon clipping and contact cuts.
+5. **Low-dimensional light sources:** Interior lighting enters from explicit sources (7–8 in single-room Worlds; up to ~100 in multi-gallery Worlds): collimated **sun** (0.5° disc) and **moon**, nonuniform tabulated **sky** and **ground** hemispheres entering through rectangular openings, and interior **lamps**.
+6. **Separated matte vs glossy/specular surfaces:** Surfaces split into a Lambertian matte component (`D1`) and a GGX microfacet specular component (Smith height-correlated masking-shadowing, Schlick Fresnel `F0 ≈ 0.04`, roughness `r`, `α = r²`):
    $$f(\omega_i,\omega_o) = \frac{\alpha^2}{\pi\big((\mathbf{n}\cdot\mathbf{h})^2(\alpha^2-1)+1\big)^2} \cdot \frac{1}{2\big(\mu_o\sqrt{\mu_i^2(1-\alpha^2)+\alpha^2} + \mu_i\sqrt{\mu_o^2(1-\alpha^2)+\alpha^2}\big)} \cdot \big(F_0 + (1-F_0)(1-\omega_i\cdot\mathbf{h})^5\big)$$
    Most architectural area (plaster walls, floors, ceilings, stone, wood) has rough specular `r = 0.70–0.90`, alongside smaller smooth mirrors, glass blocks, lenses, and frosted panes.
-6. **Hard statistical and physical invariants (non-negotiable):**
+7. **Hard statistical and physical invariants (non-negotiable):**
    - **Unbiased, or with a rigorous, computable bias bound** included in every goal's reported error. Biased radiance caches without residual closure are inadmissible.
    - **Strict R8 replicate independence:** Uncertainty is estimated from **8 strictly independent replicates** (`df = 7`). Planning pilots (mesh refinement, source budgets, guiding/control-variate training) must be strictly disjoint from production draws; anything shared across replicates must be deterministic (zero stochastic variance) or have its uncertainty accounted for explicitly.
    - **Free gain-only linear relighting:** Light is strictly linear in per-source gain; dimming or brightening a source must trace **zero new rays**.
-   - **Exact local edit invalidation:** Moving one object must leave untouched state valid and match a fresh solve to within joint Monte Carlo error.
+   - **Exact local edit invalidation & order-invariance:** Moving one object must leave untouched state valid and match a fresh solve to within joint Monte Carlo error. Changing view/demand order must change only scheduling order, never the final settled estimator.
    - **Full physical fidelity:** Preserve spectral dispersion through glass solids, thin-sheet multi-bounce Fresnel transmission `(1−F)/(1+F)·(1−F^{128})`, sharp caustic peaks (`peak:voted-interior`), and explicit directional moments (`U`) for glossy viewing.
 
 ---
@@ -119,39 +124,43 @@ We explicitly invite you to challenge whether the breakthrough lies in one or a 
    `pane1` is the **#1 missed-goal category** in both Worlds (4,012 misses in Gallery; 9,213 in Hall), yet it is currently treated as accidental forward photons passing through a rough sheet! A frosted pane lit by sun/sky has a smooth exitant radiance field on a small 2D rectangle — turning it into a first-class secondary area/directional emitter (coupled directly to receivers and to the 1-bounce operator via MIS or control variates) could collapse `pane1` noise directly.
 6. **Certified Visibility, Discontinuity Meshing, Analytic/LTC Portal Quadrature & Shadow-Volume Integration:**
    For direct and portal light (77–82 % of GPU time), separating exact visibility structure (`V ≡ 1`, `V ≡ 0`, penumbra) from smooth integration over known planar polygons eliminates millions of redundant BVH rays. (Focused companion commission: Brief E.)
+7. **Goal-Oriented / Adjoint-Driven Transport & Two-Scale Coarse-Global + Demand-Refined Formulations:**
+   Because Biskiq does **not** require simultaneous uniform convergence on every surface of a multi-room World, a complete cheap **coarse global equilibrium** (e.g., coarse `0.5 m` patch radiosity + nested `usual / 8` Sobol gather + coarse base photon rung) can preserve full physical coupling everywhere while **adjoint sensitivity `(I − K)ᵀ z = c`**, **importance-driven hierarchical/wavelet radiosity**, **goal-oriented bidirectional / VCM transport**, and **two-scale local residual refinement** concentrate fine computation strictly on **demanded readings and their certified optical dependency closure**. In particular, this directly addresses the sub-patch spatial residual barrier we saw in our `0.5 m` patch-`D1` test: coarse patches cover the World globally while fine sub-patch / signed-residual work runs only where demanded!
 
 ---
 
 ## 4. Working backward from 100×: the core research questions
 
-Do not start by tweaking one existing subroutine. **Work backward from a 10–100× reduction in `variance × work` across the whole World solve (on 12.5 cm cells, 1 m squares, whole walls, AND peaks):**
+Do not start by tweaking one existing subroutine, and **do not assume every surface in a large World must converge uniformly at once.** **Work backward from a 10–100× reduction in `variance × work` — both (a) on single-room whole-World accuracy (`12.5 cm` cells, `1 m` squares, whole walls, peaks) AND (b) on time-to-demanded-accuracy in multi-room / multi-gallery Worlds while maintaining complete coarse global light:**
 
-1. **What mathematical properties would have to hold** for total transport work to scale with **geometric / illumination complexity** (number of rooms, walls, openings, blockers, and caustic events) rather than $O(N_{\text{cells}} \cdot N_{\text{samples}})$?
-2. **What computation that Biskiq currently performs is fundamentally unnecessary** given its persistent, semantically structured, piecewise-planar World?
+1. **What mathematical properties would have to hold** for total transport work to scale with **demanded-reading + optically-coupled geometric complexity** (number of active openings, mirrors, frosted sheets, blockers, and caustic events feeding demanded readings) rather than $O(N_{\text{all\_World\_cells}} \cdot N_{\text{samples}})$?
+2. **What computation that Biskiq currently performs is fundamentally unnecessary** given its persistent, semantically structured, piecewise-planar, coarse-everywhere + demand-refined World?
 3. **Which architectural decomposition is right?** Should Biskiq:
-   - extend its persistent linear operator (`D1`) to a unified spatial-angular / hierarchical / $\mathcal{H}$-matrix / wavelet operator + safe unbiased residual?
-   - unify direct, frosted-sheet (`pane1`), and rough-bounce (`open1`) transport via VCM/UPS + world-space guiding + unbiased RIS/ReSTIR?
-   - use a pilot-fitted control-variate radiance field (analytic, hierarchical, SH/SG, or compact parametric) closed by residual transport?
-   - or combine two or more of these into a fundamentally cleaner architecture?
+   - pair a complete coarse persistent linear operator (`D1` / coarse hierarchical / $\mathcal{H}$-matrix / wavelet spatial-angular operator) with **demand-localized residual / sub-patch refinement** certified by exact defect/adjoint bounds (`u ≥ d + K u`, `(I − K)ᵀ z = c`)?
+   - unify direct, frosted-sheet (`pane1`), and rough-bounce (`open1`) transport via goal-oriented VCM/UPS + world-space guiding + unbiased RIS/ReSTIR + nested Owen-scrambled Sobol prefixes?
+   - use a pilot-fitted control-variate radiance field (analytic, hierarchical, SH/SG, or compact parametric) closed by demand-ordered residual transport?
+   - or combine two or more of these into a fundamentally cleaner unified formulation?
 4. **How does your proposed formulation simultaneously handle all hard constraints?**
+   - Complete coarse global coverage everywhere (zero dark unlit rooms, zero lost remote return or remote mirror shortcuts).
    - Strict unbiasedness (or provable, computable error bound) across **all** goal scales (`12.5 cm` cells, `1 m` squares, whole walls, sharp peaks) and **all** roughnesses `r ∈ [0.0, 1.0]` and **grazing collimated sun** (`μ_i ≈ 0.05–0.1`).
-   - Strict **R8 replicate independence** (exact `t_7` confidence interval coverage — no hidden cross-replicate coupling or optimistic SE).
+   - **Order-invariance & strict R8 replicate independence:** Demand order may schedule refinement and nest prefixes, but must never create camera-dependent World keys, bias the settled estimator, or break `t_7` coverage.
    - **Free gain-only linear relighting** (exact linearity in per-source gain; zero rays on gain edits).
    - **Local edit invalidation** when one interior object moves (exact rule, measured dirty fraction, fresh-vs-repaired parity).
-   - **WebGPU FP32 & ≤ 100 MB memory** at 100,000 receiver cells, with cheap pre-dispatch fallback when a scene violates the method's assumptions.
+   - **WebGPU FP32 & ≤ 100 MB working residency** even when logical World size reaches 100 galleries (~2M cells), with cheap pre-dispatch fallback when a scene violates the method's assumptions.
 
 ---
 
 ## 5. What to return (derivation + executable falsification)
 
 1. **Mathematical diagnosis & architectural recommendation.**
-   - Diagnose where our current `gather + D1 + forward photons + planar` split is mathematically mismatched to a persistent semantic World.
+   - Diagnose where our current `gather + D1 + forward photons + planar` split is mathematically mismatched to a persistent, semantically structured, coarse-everywhere + demand-refined World.
    - Identify which previously rejected or overlooked methods (if any) deserve rehabilitation and why.
-   - Present your recommended formulation (established, combined, or novel), with complete derivations of unbiasedness (or computable bias bounds), non-blowup across all `(r, μ_i)`, variance scaling in measurable terms, R8 uncertainty validity, gain linearity, memory footprint at 100,000 cells, and local edit invalidation.
-2. **A standalone Python benchmark (NumPy only, zero external dependencies)** implementing the closed `6 × 3 × 5 m` room (`LO = [2.2, 0.0, 1.6]`, `HI = [3.4, 1.1, 2.6]`, window on `x = 0` at `y ∈ [0.9, 2.4]`, `z ∈ [1.2, 3.4]`, `8,064` receiver cells of `12.5 cm`, `1 m` squares, whole walls, GGX `F0 = 0.04`) across **three realistic regimes**:
-   - **Regime 1 (diffuse sky-like window + rough walls):** `r ∈ {0.40, 0.70, 0.85, 0.90}`.
+   - Present your recommended formulation (established, combined, or novel), with complete derivations of unbiasedness (or computable bias bounds), non-blowup across all `(r, μ_i)`, coarse-to-fine coupling and defect/adjoint certification, order-invariance, variance scaling in measurable terms, R8 uncertainty validity, gain linearity, working-residency footprint, and local edit invalidation.
+2. **A standalone Python benchmark (NumPy only, zero external dependencies)** implementing the closed `6 × 3 × 5 m` room (`LO = [2.2, 0.0, 1.6]`, `HI = [3.4, 1.1, 2.6]`, window on `x = 0` at `y ∈ [0.9, 2.4]`, `z ∈ [1.2, 3.4]`, `8,064` receiver cells of `12.5 cm`, `1 m` squares, whole walls, GGX `F0 = 0.04`) across **four realistic regimes**:
+   - **Regime 1 (diffuse sky-like window + rough walls):** `r ∈ {0.40, 0.70, 0.85, 0.90}` (whole-room convergence).
    - **Regime 2 (collimated grazing sun entering the window, `μ_i ≈ 0.1` on floor/wall + rough walls):** `r ∈ {0.40, 0.70, 0.85}`.
    - **Regime 3 (frosted window pane `r_sheet = 0.15` lit by sun + sky, measuring direct-through-sheet + 1-bounce `pane1`):** `r_wall = 0.85`.
-   Compare **plain Monte Carlo baseline** (uniform gather + forward photons) against **your proposed formulation** (and, if you combine methods, each major component ablated) at **equal total work** (charging all cold build + pilot + residual rays/evals) AND **equal amortized/marginal work** (reusing persistent state across edits), with **8 independent replicates per run × ≥ 12 runs** against an independent high-sample reference. Report `Var × work` speedup, empirical `t_7` coverage, max/RMS `z`-score vs reference, and **moving the box by `+0.5 m` in `x`** (dirty fraction + fresh-vs-repaired parity).
-3. **Mandatory negative controls** that MUST fail quantitatively (e.g., removing your residual/bias closure; breaking R8 independence by reusing pilot draws in production; pushing into an adversarial failure case such as grazing `r = 0.40` or dense occlusion without your safeguard).
-4. **Honest ceiling & pre-dispatch detector:** If 100× (or even 25×) cannot be reached simultaneously on all three regimes and all three goal scales (12.5 cm, 1 m, wall), prove which exact mathematical term bounds the speedup, name the failure regime where your method loses to plain Monte Carlo, and give the cheap measurable pre-dispatch test that switches back cleanly.
+   - **Regime 4 (demand-driven multi-room witness):** extend the room with 3 additional connected galleries (matching the 4-gallery witness: a remote emitter + planar mirror in Gallery 4 aligned through 0.4 m Openings onto a demanded target patch in Gallery 1, while keeping coarse light everywhere). Measure work-to-target-accuracy on the demanded Gallery 1 reading vs whole-World uniform convergence, and prove that suppressing or missing the remote mirror shortcut is caught!
+   Compare **plain Monte Carlo baseline** (uniform gather + forward photons) against **your proposed formulation** (and, if you combine methods, each major component ablated) at **equal total work** (charging all cold build + pilot + coarse base + residual rays/evals) AND **equal amortized/marginal work** (reusing persistent state across edits), with **8 independent replicates per run × ≥ 12 runs** against an independent high-sample reference. Report `Var × work` speedup, empirical `t_7` coverage, max/RMS `z`-score vs reference, order-invariance check (two different demand orders yielding the same settled light), and **moving the box by `+0.5 m` in `x`** (dirty fraction + fresh-vs-repaired parity).
+3. **Mandatory negative controls** that MUST fail quantitatively (e.g., removing your residual/bias closure; breaking R8 independence by reusing pilot draws in production; culling the remote Gallery 4 mirror by distance; pushing into grazing `r = 0.40` or dense occlusion without your safeguard).
+4. **Honest ceiling & pre-dispatch detector:** If 100× (or even 25×) cannot be reached simultaneously across all regimes and goal scales (12.5 cm, 1 m, wall, demanded reading), prove which exact mathematical term bounds the speedup, name the failure regime where your method loses to plain Monte Carlo, and give the cheap measurable pre-dispatch test that switches back cleanly.

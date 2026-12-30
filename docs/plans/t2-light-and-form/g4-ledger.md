@@ -137,6 +137,24 @@ planning and stopping included. Pooled accuracy uses exact $(8K - 1)$-df pooled 
 Photon prefixes nest and photon allocation is decoupled from GPU-ms gather cost tables, so stronger GPUs extend the same
 deterministic plan directly. WS8 denoising is not part of any gate.
 
+**CP3C.2.5 compatibility & compounding invariants (no change to CP3 scope or gates).** CP3 establishes the exact
+foundations that [C2.5 semantic demand](./g4-synthesis.md#cp3c25-semantic-demand) compounds with — committed
+view-independent draw sets, zero-trace relight, GPU per-replicate support evidence, sparse decoupled allocation, and
+nested power-of-two Sobol gather prefixes. To avoid rework when C2.5 lands after CP3, preserve four zero-cost invariants
+in Steps 3–6:
+- *Step 3:* key per-replicate hit/scored-root outputs by stable physical objective / cell / source identity (dense indices
+  local to one dispatch only), queryable per region/page without a dense `sources × all_World_cells` table.
+- *Step 4:* implement the 2-phase photon allocator as a pure function over sparse per-objective/per-region pilot summaries
+  (accepting optional objective weights, uniform `1` in CP3) with strictly view-independent, prefix-nestable plans.
+- *Step 5:* keep the `IND_BYPLACE` chart-flux floor strictly **chart-local** (no World-wide global reduction), keep the
+  per-cell power-of-two target count `allProd(c) ∈ [usual/8, usual]` decoupled from sample-range execution so C2.5 can
+  later run coarse `[0, usual/8)` everywhere first and append `[n_old, n_new)` per demanded chart/page, and store
+  per-cell `samplesTaken` in `kept-gather` keyed by stable cell identity (not a source-wide scalar).
+- *Step 6:* index Owen-scrambled Sobol draws strictly by sample ordinal `k ∈ [0, n)` (so `2 → 4 → 8 → 16 → 32` prefixes
+  nest without discarding prior draws) and seed scrambles strictly from **stable physical cell identity + source +
+  replicate** (never dense array index `0..N-1`), ensuring order-invariance and bit-identical draws when unrelated
+  galleries are added or removed.
+
 **Carried forward from checkpoint 1, all still open.** Every item at the end of the
 [second corrections](#c2-checkpoint-1-second-corrections) and every [open item](#open-items) remains preserved:
 1. *Mounted replay cause diagnostics:* no mounted miss yet has a proven cause because GPU-resident photons lack
