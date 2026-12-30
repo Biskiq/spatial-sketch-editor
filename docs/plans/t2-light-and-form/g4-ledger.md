@@ -12,6 +12,8 @@
 
 ### Current handoff
 
+**Recovery CP3 is implemented and not accepted: one gate decision is open.** Read the [CP3 handoff](#cp3-handoff) first.
+
 The [corrections over `603d451ed`](#c2-checkpoint-1-second-corrections) are the latest change; read them first. The [C2 implementation pass](#c2-implementation-pass-working-tree-over-99f371596) corrects the findings of the reviews of `a4f6ce2f0` and `07071ab0b` and waits for independent re-review. It preserves the [C1 corrections](#follow-up-on-93222d300-cp3c1-acceptance-review-correction-pass): exact combined direct/reflected gather replacement, canonical page and face comparisons, immutable planning generations, component-local D1 and Neumann work, capacity admission, cancellation and recovery. Keep fresh and affected negative controls. The disconnected Neumann witness measures 112 conductance evaluations and 64 assembled rows in both layouts. The one- and two-gallery timings involve different sources and connected transport. They remain steering evidence.
 
 ### C2 dispatch
@@ -166,6 +168,64 @@ in Steps 3–6:
 5. *Stage telemetry limit:* still exceeded (> 20,000 events).
 6. *Stage Undo time breakdown:* belongs to C3.
 7. *Full qualification suite:* runs on the corrected head at integrated acceptance.
+
+<a id="cp3-handoff"></a>
+### Recovery checkpoint 3: implementation handoff (decision open)
+
+**State.** Steps 1–6 of the [production plan](#cp3-production-plan) are on `feat/g4-gpu-completion`. No candidate is
+frozen. The combined estimator misses the Gallery "no more time" gate. Shipped means `bb0dbbc9b`; everything was measured
+on one Apple M2 (16 GB). Do not read one head's numbers as another's.
+
+**Time and accuracy, eight salts, candidate `d00b2a036`** (before the Step 4 completion and the counting fix below):
+
+| Paired means | Gallery shipped → candidate | Hall shipped → candidate |
+| --- | ---: | ---: |
+| Cold lit | 26.09 → 28.89 s (+2.80 [+2.26, +3.34], 0/8 faster) | 51.30 → 53.00 s (+1.70 [+0.83, +2.57], 1/8) |
+| Solve `total` | 17.13 → 14.42 s | 31.60 → 25.14 s |
+| Pooled 63-df misses | 8,290 → 4,961 (−40.2%) | 17,549 → 15,041 (−14.3%) |
+| Field noise (Hall limit 5%) | 0.86–0.96% → 0.65–0.70% | 5.83–6.66% → 3.56–3.89% |
+
+On `4f793610c` the eight-salt pooled misses are 8,290 → 5,011 (−39.6%) Gallery and 17,549 → 14,755 (−15.9%) Hall, whole
+light B/A 0.99988 and 1.00003. Peak misses did not rise. Time on that head is one salt: lit 30.32 s Gallery and 54.47 s
+Hall against 25.65 and 52.29 s shipped in the same session. Field noise 0.68% and 3.89%. No run reported a `light-budget`
+fallback.
+
+**Where the time goes.** The candidate's solve is faster; the delay is before it. Planning takes 7.3 s (Gallery) and
+15.3 s (Hall) shipped against 10.0–10.3 and 18.9–20.3 s on `c95fbdaf9` (one salt each, temporary marks). The Step 4
+completion added a second photon pilot (2.2 / 3.1 s), a second allocation (1.0 / 1.6 s) and a gather pilot (0.9 / 1.0 s).
+Removing the whole planning excess would not by itself recover the Gallery delay (2.8 s of 4.7 s); the rest is not
+attributed. Extra roots are part of the candidate (5.7M against 1.8M Gallery, 6.6M against 2.1M Hall).
+
+**Gather only** (source headroom 1 and no per-source smoothing, over `c95fbdaf9`): one-salt lit 23.32 / 44.33 s and field
+0.89% / 6.68%; eight-salt misses −2.1% / +2.0%. It was measured while no roots were counted, so its time excludes that
+kernel work.
+
+**Open decision.**
+- **A · stop rule:** drop the Step 4 budget. Meets time, fails the ≥25% Gallery gate and the Hall 5% field limit.
+- **B · keep Steps 1–6 and waive "no more time":** keeps the miss reduction and the Hall field noise.
+The written stop rule keeps the better of Step 4 and Step 5; Step 4 alone was not measured. The implementer recommends B.
+Planning latency is the open engineering question if time may not move.
+
+**Step 3, two faults.** Mounted solves counted no scored roots: the count table was built from the early look, which has
+no goals (fixed in `4f793610c`, with a test). The 32-root floor then still left about 15 Gallery goals `met`. The
+collapse-only rule was qualified on eight salts and adopted (`4f6cf3ac1`); measurements and limits are in
+[goal support in one solve](./ws6-statistics.md#goal-support-in-one-solve). Under 1% of goals are told `met` against about
+132,000 (Gallery) and 263,000 (Hall) shipped, whose `met` was false for 22.8% and 33.0% of severe or collapsed goal-solves.
+
+**For review.**
+- Forward streams given more roots read higher on some base tiles at `d00b2a036`: `sun` Hall sum B/A 1.024, `sky-ground`
+  Gallery 1.015, mean z 0.3–0.45. Heavy tails seen at more roots would explain it; no independent reference has shown that.
+- Step 3 changes what users are told far more than it changes light.
+
+**Not yet done.** The edit comparisons (cold, relight, move, undo), `c2-oracle` physical references, and the frozen-head
+campaign. The full GPU probe suite last passed (536 of 536) on `d00b2a036`; no GPU kernel has changed since. Render tests,
+`test:arch`, `check` and Biome pass on this head's code. Every [CP1 carry-forward](#c2-checkpoint-1-second-corrections)
+and [open item](#open-items) stays open; GPU counting now reaches mounted solves, but no replay cause capture was taken.
+
+**Tooling.** [`probe.mjs`](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/probe.mjs) captures,
+[`paired.py`](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/paired.py) compares arms and
+[`qualify-support.py`](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/qualify-support.py)
+judges support rules. Raw captures (5.4 GB) are in a local session scratch folder and are not in the repository.
 
 <a id="c2-checkpoint-1-second-corrections"></a>
 ### C2 checkpoint 1, corrections over `603d451ed`
